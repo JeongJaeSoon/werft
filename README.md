@@ -29,7 +29,7 @@ scripts/local.sh up --fake-model
 
 The first run builds the images and can take about 10 minutes. Then open <http://127.0.0.1:3000> and sign in with a [demo account](docs/quickstart.md#웹-콘솔-데모-계정) (Korean page). The fake model needs no Anthropic key and only replies from scripts. `scripts/local.sh down` removes the stack **and all its data**.
 
-For real Claude and API keys, see [Run a local trial server](https://jeongjaesoon.github.io/werft/en/run-server/dev-server/).
+For real Claude and API keys, see [Run a local trial server](https://jeongjaesoon.github.io/werft/en/getting-started/quickstart/).
 
 ## Documentation
 

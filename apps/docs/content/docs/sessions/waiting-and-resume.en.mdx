@@ -1,67 +1,55 @@
 ---
 title: "Approve and answer from the inbox"
-description: Answer the approval requests and questions an agent is waiting on, and see what denying or stopping does.
+description: "Answer the approvals and questions an agent waits for, and pick up work that was denied or stopped."
 ---
 
-When an agent asks to use a tool or has a question, it waits for the answer. Signed in, the turn requester, agent managers, team members of the responsible and added teams, and workspace owners can answer. An "Only me" or DM session is answered only by that person, and one in a private channel only by someone in that channel ([Tool permissions and approval](/agents/permissions)). An API key cannot. To answer over the HTTP API, see [section 3 of the API guide](/reference/api-guide#answers).
+When an agent asks for permission or has a question, it waits for the answer. Answer in the console's **Inbox** or on the card in Slack, and it goes on.
+
+The person who asked for the work, agent managers, team members and owners can answer. Only the person can answer in an **Only me** session or a DM, and only people in the channel now can answer for a private channel. API keys cannot answer.
 
 ## The inbox [#inbox]
 
-What needs you in the console collects in the **Inbox**. Pick a row and answer approval requests and questions there. For a session an agent proposed, **Start** opens it with you as the requester, and **Skip** removes it from your list only. Stopped work and settings an agent manager has to fix show up there too.
+What needs you is gathered here. Choose an approval or question and answer it on the spot. For an agent's proposal, **Start** opens a session and **Skip** removes it only from your list. Stopped work and settings an agent manager has to make show here too.
 
 ## Waiting requests [#requests]
 
-On a session's screen in the web console, waiting requests come up one at a time right above the message field. When there are several, the arrows beside "3 requests waiting" page through them, and an answer goes only to the request in view. A permission request is one folded line that shows the first line of the command an allow would run. A longer command ends in "…". Unfold the line to see the whole command, what the agent says it is for, until when it can be answered and how long it has waited. For the tools that write files and the GitHub tools, what decides what the call does and to what, such as a file path or a pull request number, comes first, and any long text follows in full. A tool whose effect depends on the folder it is called in shows that **Folder** too, and the approval card in Slack has the same line. Invisible characters in a command are spelled out, such as `\u{202e}`. A wait of more than an hour turns the warning color.
+On the session screen they show right above the message box. Open the row, read the whole command, and press **Allow** or **Deny**. One press answers at once. To stop being asked about the same kind, choose **Allow for session** from the arrow beside **Allow**. The conversation keeps who decided what.
 
-There are always two buttons, **Deny** and **Allow**, and one press answers at once. So that no press lands on the wrong request, one that has just come up takes none for half a second. A question with one choice to make shows its options as buttons that answer at once, and a question that takes an answer of your own is answered in the message field. A request that was decided stays in the conversation with who decided it, when and how. If someone else answered first, you are told the result, such as "This request was already allowed." A request opened from the inbox and a card in Slack show the command from the start. Answering in the inbox shows an "Answered." notice.
+**Allow for session** ends when the session is started over or when a call it covers is denied later. It is not offered for questions, for tools set to always ask, or for tools outside the allow list. Over the API it is `remember: "session"` ([Send an answer](/reference/api-guide#answers)).
 
-When you open a session that started in Slack after more than an hour away, the console shows a **Progress** box above the message field. It gathers what the agent last wrote in its progress message, the requests that are yours to answer, and whom the work is waiting for, and you can answer right there. When you last looked is kept in that browser only, so no one else sees it.
+## When the answer is late [#expiry]
 
-## Parking and expiry rules
+| When | What happens |
+| --- | --- |
+| After 5 minutes | The session pauses and gives up its slot. An answer goes on |
+| After 7 days | The request expires. The paused session stays, and a late answer or a new message goes on |
+| After 30 minutes (when it cannot be saved) | When the state cannot be saved, such as while another tool was running, the turn ends and says so. A new message goes on |
 
-- **Auto-pause (park)**: After 5 minutes without an answer—or immediately when no execution slot is free and another session is waiting—the session pauses (`pause_reason: awaiting_input`) and releases its worker. The notice is posted where the work started ([Who is called, and where](#who-is-called)).
-- **Expiry (default 7 days)**: When `on_expiry` is `hold` (parked), an expired request keeps the session paused (`expired: true`, omitted from `pending_request_count`) and still accepts late answers without `409`. When `on_expiry` is `carry_on` (unparked), expiry declines and continues. After expiry, a human message (web or Slack thread; response includes `resumed: true`) or `resume` treats the request as declined and continues (API keys and Slack bots do not wake it). Once a human takes over the pause or the session resumes, late answers return `409 REQUEST_EXPIRED`.
-- **Non-parkable requests**: Requests without an approval checkpoint (for example, one asked while another tool was running) expire after 30 minutes. The agent does not go on without the answer: its turn ends there (turn `interrupted`, `terminal_reason: input_wait_expired`), and the expiry cancels any other request that turn was waiting on. A notice that the request expired and the work stopped posts to the linked Slack thread (or the requester's Slack DM) and web chat, and a human message carries the session on. Answers after the expiry return `409 REQUEST_EXPIRED`, those to the other requests included. An answer given just before the expiry that nothing had acted on yet shows as cancelled by the expiry, not as allowed.
-- **Outside work cut off by an expiry**: When the result of work under way outside at the expiry (a call to an MCP tool that is not read-only, a request to an allowed address) cannot be confirmed, the same notice says so, after why it was cut off. A person who asked for the work and whom that notice does not reach is told in a Slack DM or the console's inbox; if they are no longer a member, the agent's managers are. If the agent has none either, it appears only in the workspace owners' inbox. Calls the server knows only read, and web requests that all went out through public web read, are not reported.
-- **Calls `auto` mode hands to a person**: These are calls the classifier [blocked repeatedly or could not judge](/agents/permissions). Their requests park and expire by the same rules. If you allow it after the session parked, the call runs once when the agent makes the same call again in the turn that continues; if the agent does not make it again, nothing runs. If the agent's permission settings changed in the meantime, the call does not run in that turn. If you deny it, it expires, or the person who allowed it can no longer approve by then, an identical call is refused without asking again until a person sends a new message.
-- **Queued messages while parked**: Messages sent during `awaiting_input` queue as turns (receipt `accepted`). When answered or woken, turns run in order: pre-park queued messages → answered turn → post-park queued messages. When a person's message in the Slack thread goes to the work while a request waits, even a reply without a mention, a notice only they see says at once that the work waits for an approval or an answer and that their message is kept. The request and its card stay as they are. After a human takes over the pause, messages return `409 SESSION_PAUSED`.
-- **The folder of an allow**: For a call whose effect depends on the working folder, such as a command or a search, an allow given after the session parked counts only in the folder the card showed. The shell of the turn that continues starts at the top of the workspace, so the agent is told that folder and goes there before it makes the call again. If the call is made in another folder, the allow names no folder, or the folder is outside the workspace, you are asked again with a card that names the current folder. "Allow for session" does not follow this rule.
+Five minutes and 7 days are defaults that owners can change. Messages sent meanwhile are kept and handled after the answer. If an expiry left the result of outside work unconfirmed, the notice says why.
+
+When you allow a call that `auto` mode handed to a person after the session paused, it runs once when the agent makes the same call again.
 
 ## A denial stops the work [#denial]
 
-When a person denies a tool permission, the running turn stops at once (turn `interrupted`, `terminal_reason: request_denied`). It is the same as pressing **Stop**: what was done so far stays, and the commands and subagents under way stop too, as does what this session handed to other agents. The agent does not get to read the denial and choose another way on. A denial given after the worker was released does the same.
+Denying a tool permission stops the running turn at once. What was done stays, and running commands and work handed to other agents stop too. Requests waiting beside it are closed.
 
-- **Requests waiting beside it**: The turn's other requests close as "Cancelled · a request waiting beside it was denied". If they are still needed once the work goes on, you are asked again.
-- **Going on**: When a person sends a message, the work goes on from what it says. A message sent before the denial is what the work goes on with once it has stopped. The agent is told what was denied. If you ask it for the same thing again, the call is decided anew by the [permission settings](/agents/permissions): one that always asks asks you again, and one `auto` mode judges is judged again.
-- **Any other input**: Input no person sent, such as the CI result it waited for, an answer that had come back from work it handed on, a scheduled second look or a message sent with a service key, starts no turn, whether it came before the denial or after. The conversation says it did not run on its own, and it goes to the agent with what a person says next, as material that came in while the work was stopped. When there is a lot of it, a long text goes in with its start only, and of the oldest only how many there were. The denied turn does not run again by itself, whether its worker ends or is replaced. A turn at work on what a person said since goes on as usual when its worker is lost. A denial does not hold back a routine's runs, and a routine's run does not end the stop.
-- **API keys**: No message sent with a service key, whichever key it is, takes on work a person denied. The work goes on when a person writes in the console, in Slack or with their personal key.
-- **Allowing another request**: Only what you allowed goes on, and the session stops and waits again after it. What came in meanwhile stays until a person writes.
-- **Handed work**: Denying a call in work another agent handed over ends that work, and the agent that handed it over is told of the denial, even when its answer is still awaited or waiting there.
-- **What is not a denial**: A call the check in `auto` mode blocked, a request that expired and [**Stop**](#stopped) are recorded apart from a person's denial, and each follows its own rules. Answering a question does not stop the turn either.
-
-A `reason` on a `deny` answer is kept in the record only and is not passed to the agent. Write why, or what to do next, in a message.
+- A message from a person goes on with it. Put what to do next, or why, in the message. `reason` in the API is only recorded and does not reach the agent.
+- CI results, scheduled checks and messages from a service key do not go on. A person has to write in the console, in Slack or with a personal key.
+- If another agent handed over the work, it ends there and that agent is told of the denial.
 
 ## Stopped work waits for a person [#stopped]
 
-**Stop** in the console or in Slack, and `interrupt` in the API, stop the running turn. What was done so far stays, and the next message goes on with the earlier work known. What follows depends on who stopped it.
+Pressing **Stop** or calling `interrupt` in the API stops the running turn. What was done stays, and writing again goes on. Until then, CI results and scheduled checks do not start it.
 
-**When someone who can control the session stops it** (whoever started it, the responsible team, agent managers, or workspace owners), or an API key does, the session stays stopped until a person writes again.
-
-- **Input no person sent**: The CI result it waited for, a scheduled second look or a message sent with a service key starts no turn, whether it came before the stop or after. The conversation says it did not run on its own, and it goes to the agent with what a person says next, as material that came in while the work was stopped. Reminders set in this thread before the stop wait too, including those someone else asked for, and end with the session if it closes before anyone writes again.
-- **Work that waited for an account**: Work that [would go on once an account is connected](/agents/mcp-servers#mcp-connection-wait) stops too. Connecting the account later does not start it by itself; it goes on when a person writes again. A session that runs no turn and only waits for a connection is stopped in Slack, with the stop button, the 🛑 emoji or `stop`.
-- **Work handed to other agents**: Work still under way ends with the stop, and no answer comes from it. An answer that had come back before the stop goes to the agent once, with the next message. When a person writes again, the agent is told which work was not finished.
-- **What people sent before the stop**: After a stop in the console or through the API, the session goes on at once with the messages already in line. A stop in Slack [cancels them](/integrations/slack-use#stop).
-- **A request stopped before it began**: When a request is cancelled before the agent had it, the agent of the next turn is told of it, with the reason. So is one an emergency stop ended, one that could not be started, and one that ran out of time. The agent does not take it up by itself, only when the new message asks for that work to go on. A message edited in Slack meanwhile is passed on as edited (when the request was made of several messages, the agent is only told it was edited), and a deleted one is not passed on. Neither is a request from before the session was started over, or one whose asker may no longer use the agent.
-- **Background work**: When a person stops [background work](/sessions/start#console-screen) left after a turn, the agent of the next turn is told that a person stopped it and what stopped. When it is not known whether the work stopped, the agent is told so and looks first. Either way, writing again carries the session on.
-- **The stopped turn**: It does not run again by itself, whether its worker loses its connection or goes while it stops, or the server restarts.
-- **A stop by an API key**: The next message sent with the same key goes on, and so does a person's. A service key does not end a person's stop.
-- **Routines**: A stop does not hold back a routine's new runs, and a run does not end the stop.
-
-**When someone who can stop only the running turn stops it** (they can write to the session but not control it), only that turn stops, and the place they pressed says so. That turn does not run again, but a message from someone else, or anything else that comes in, can start the session again. A CI wait the stopped turn set, and the answer to work it handed on, go on once whoever stopped it, whoever asked for that turn, or anyone who can control the session writes again. A message from anyone else does not release them. Work handed on at the request of the person who stopped it ends.
+- **Waiting messages**: Stopped in the console or over the API, the session goes on with them at once. Stopped in Slack, they are [cancelled](/integrations/slack-use#stop).
+- **A request stopped before it began**: It is not done by itself. The agent is told of it and does it only when a new message asks for it.
+- **Work handed to other agents**: It ends too. An answer that already came is passed on with the next message.
+- **A stop by an API key** goes on with a message from the same key or from a person. A person's stop is not lifted by a service key.
+- **When someone who cannot control the session** stops it, only the running turn stops. Another person's message or other work can start it again.
 
 ## Who is called, and where [#who-is-called]
 
-The agent asks where the work started, and with no answer it calls people again in the same place. Only someone it cannot reach there gets a direct message, from that agent's Slack app. A routine's run [asks no one](/agents/permissions#routine-asks-no-one), so nobody is called for it.
+The agent asks where the work began, and sends a DM only to people it cannot reach there. The DM has only the expiry time and an **Open session** button, and nothing about the work. [Routines](/agents/permissions#routine-asks-no-one) ask nobody.
 
 | Where the work started | Where people are called | If that does not reach them |
 | --- | --- | --- |
@@ -70,21 +58,9 @@ The agent asks where the work started, and with no answer it calls people again 
 | Web or API | The web chat and the inbox | A DM, from the auto-pause on |
 | A direct conversation, or a session only you can see | That conversation | Nobody else is called. If your own session has no thread, you get a DM |
 
-When the call cannot be posted, such as when the thread is closed or muted or the channel is gone, the people it would have called get a DM while the work still waits. For a private channel's work, Werft checks again just before sending that the person is in the channel, and sends nothing if they are not or if it cannot tell.
+With no answer, it calls the person who asked when the session pauses, the agent's managers 4 hours later, and then both once a day and a day before the expiry. People who have not linked their Slack account cannot be called in Slack, so they check the inbox.
 
-| When | Who is called |
-| --- | --- |
-| At the auto-pause | Whoever asked for the work. If that person left the workspace, the agent's managers |
-| Four hours after the pause | The agent's managers |
-| Once a day after that, and the day before expiry | Whoever asked and the agent's managers |
-
-The DM is a fixed message with the expiry time and an **Open session** button. It does not describe the work, and names the channel only for someone who is not in the public channel the work started in. People without a linked Slack account are not called in Slack. When that is everyone there is to call, the thread the work started in only gets one line as the work pauses, saying that it waits for approval, with a link to open it on the web. Once someone answers, no one is called again: the call in the thread is removed, and DMs already sent change to say no answer is needed. After the request expires, both stay as they are for as long as an answer still carries the work on.
-
-## Allow for session (`remember: "session"`)
-
-When a permission request proposes a rule, include `remember: "session"` on `allow` (Slack card button **Allow for session**; in the web console, behind the arrow beside **Allow**) to skip repeated prompts for that rule in this session. The grant stays bound to the approver (re-checked for `session.approve` and private-channel membership on every call). It lasts only for the worker run it was given to, or, when given after the turn parked, for the next worker run that receives it. Starting the session over ends it. So does denying a later call that the rule covers, and you are then asked again. It cannot be used on `deny`, questions, requests without a suggested rule, `auto`-mode ask rules, or tools outside the server allowlist.
-
-## Next steps
+## Read next
 
 - [Start and follow a session](/sessions/start): start over, pause and end a session
 - [Session state and control](/sessions/lifecycle#pause-resume): pause and resume over the HTTP API

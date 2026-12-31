@@ -1,17 +1,13 @@
 ---
 title: "セッションの状態と制御"
-description: HTTP API でセッションとターンの状態を読み、中断、一時停止、終了を行う。
+description: "HTTP API でセッションとターンの状態を読み、止め、一時停止し、終え、復旧します。"
 ---
 
-HTTP API 開発者向けに、セッションの実行状態（`status`）、入力受付状態（`admission_state`）、ターンのライフサイクルを読み、`interrupt`・一時停止・終了を行う方法を説明します。セッションの作成と回答の手順は [API ガイド](/reference/api-guide)を参照してください。
+セッションの今の様子は `state` 1 つで読みます。ターンだけを止めるなら `interrupt`、後で続けるなら `pause`、完全に終えるなら `close` か `terminate` を使います。セッションを作って回答を受け取る順序は [API ガイド](/reference/api-guide)にあります。
 
 ## 例のセッション [#example-session]
 
-セッションを作成すると最初のメッセージがターン 1 として受け付けられ、scheduler が作業用の worker コンテナを起動します（必要 scope: `sessions:write`）。以下の例は[API で最初のセッションまで](/getting-started/quickstart)で設定した `API`・`KEY` シェル変数と、エージェント ID を入れた `WERFT_AGENT_ID` 環境変数を使います（[エージェントの作成と設定](/agents/create)）。
-
-<Callout>
-例の `GATE-SPEC {…}` 文字列は[開発用サーバー](/run-server/dev-server)の fake モデル用スクリプトである。実際のモデルで起動したサーバーには通常の指示文を送る。
-</Callout>
+以下の例は、[API で最初のセッションまで](/getting-started/quickstart)で決めた `API` と `KEY`、エージェント ID を入れた `WERFT_AGENT_ID` を使います。`GATE-SPEC {…}` は開発用サーバーの偽のモデルが読む台本なので、実際のモデルには普通の指示を送ります。セッションを作るには scope `sessions:write` が必要です。
 
 ```bash
 created=$(curl -sS "$API/v1/sessions" \
@@ -38,9 +34,7 @@ SID=$(echo "$created" | jq -r .session_id)
 
 ## セッション状態を読む
 
-セッション詳細（`GET /v1/sessions/{id}`）は実行状態を示す `status` と新規入力の受付状態を示す `admission_state` を返します。`revision` は `pause`・`resume`・`close` などの制御操作でのみ増加し（ターン終了では増えません）、制御リクエストに `expected_revision` として渡します。以下の例は[例のセッション](#example-session)で作ったセッション（`SID`）を参照します。
-
-`state` は、この 2 つとそのほかの事実を合わせて決めた 1 つの言葉です。コンソールのすべての画面と Slack がこの言葉を使います。
+`GET /v1/sessions/{id}` が状態を返します。`state` はコンソールと Slack が使う言葉と同じです。複数に当てはまる場合は、表で先に出るものになります。
 
 | `state` | 画面の言葉 | 意味 |
 | --- | --- | --- |
@@ -58,14 +52,7 @@ SID=$(echo "$created" | jq -r .session_id)
 | `queued` | 開始待ち | 始まる順番を待っている |
 | `running` | 進行中 | ターンが動いている |
 
-複数に当てはまる場合は、表で先に出るものがそのセッションの `state` です。言葉だけでは理由が分からないときは `state_reason` が示します: `pr_merged`（PR マージ済み）、`unfinished`（未完了）、`turn_failed`（最後の作業が失敗）、`workspace_unopened`（作業スペースを開けません）、`waiting_for_slot`（空きを待機）。セッション詳細の `workspace` は、作業スペースが起動しているか（`on`）、保存されているか（`saved`）、削除したか（`gone`）を示します。古いサーバーは、この 3 つのフィールドを省略することがあります。
-
-一覧と件数の取得には同じ状態フィルターを使えます。`state` には `GET /v1/sessions?state=needs_approval,needs_input` のように上の値をコンマでつなぎ、件数に `by=state` を付けると `state` ごとの件数を `states` で返します。`status` と `admission_state` でも絞り込めます。たとえば `GET /v1/sessions?status=idle,stopped,failed&admission_state=closed,stopped` は各フィルターの値に一つ以上一致するセッションを返します。`agent_id` も一覧と件数の両方で同じように使えます。次のページを取得するには、同じフィルターを指定し、`next_cursor` を `cursor` として渡します。`GET /v1/sessions/counts` に同じフィルターを指定すると、全ページの件数を取得できます。
-
-セッションの概要の `routine_source` には、セッションを開始したルーティンの `id`、`name`、スケジュールとタイムゾーンを示す `schedule_text` が入ります。呼び出し元にルーティンの読み取り権限がない場合は `{ "withheld": true }` を返します。ルーティンが開始していないセッションでは `null` を返します。以前のサーバーではこのフィールドが省略されることがあります。
-セッションを開始したルーティンが削除された場合も `{ "withheld": true }` を返します。
-
-セッション詳細の `audience_count` は、共有範囲でセッションを読めるワークスペースメンバーの数です。作成者、共有した人とチーム、`workspace` ならすべてのメンバー（管理チームが閲覧者を限ったエージェントならそのエージェント内の人）を1人1回ずつ数えます。非公開 Slack チャンネルのセッションとワークスペースのないセッションでは `null` です。`agent_emergency_stop` はセッションを止めたエージェントの緊急停止の `stopped_at`、`stopped_by`、`reason` で、エージェントを再びオンにした後もセッションを再開するまで残ります。誰が・なぜ（`stopped_by`、`reason`）はそのエージェントを読める人（ワークスペースオーナーとエージェント内のメンバー）だけが受け取り、セッションだけを読むほかの人と API キーは `stopped_at` だけを受け取ります（2つは `null`）。Slack チャンネルやワークスペースの緊急停止で止まったセッションでは `null` です。成果物一覧（`GET /v1/sessions/{id}/outputs`）の `lines` はテキストファイルの行数で、行数を記録しない worker では `null` です。以前のサーバーでは3つのフィールドが省略されることがあります。
+言葉だけでは理由が分からないときは `state_reason` が示します: `pr_merged`（PR マージ済み）、`unfinished`（未完了）、`turn_failed`（最後の作業が失敗）、`workspace_unopened`（作業スペースを開けません）、`waiting_for_slot`（空きを待機）。セッション詳細の `workspace` は、作業スペースが起動しているか（`on`）、保存されているか（`saved`）、削除したか（`gone`）を示します。
 
 ```bash
 until [ "$(curl -sS "$API/v1/sessions/$SID/turns/1" -H "Authorization: Bearer $KEY" | jq -r .status)" = completed ]; do
@@ -76,6 +63,8 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" \
 ```
 
 リファレンス: [`GET /v1/sessions/{id}`](/reference/http-api/sessions/getSession)
+
+`pause`、`resume`、`close` などの制御リクエストには、ここで読んだ `revision` を `expected_revision` として送ります。その間に別の制御があれば `409 REVISION_CONFLICT` が返ります。
 
 ### `status`
 
@@ -88,7 +77,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" \
 | `stopped` | `close`・`terminate` による終了、またはターンが止まったままセッションが停止 |
 | `failed` | 最後のターンが失敗、または復旧判断を待機中（理由は `attention` に記載） |
 
-`admission_state` が `active` のセッションの `status` はターンから決まる。実行中のターン、待機中のターン、最後のターンの失敗の順に見て、どれもなければ `idle` になる。ターンを人が止めても取り消してもセッションは `idle` で、止めたことはそのターンの `status` に残る。失敗の後に新しいメッセージを送ると `queued` になり、失敗はそのターンに残る。接続からモデルが外れて開始できなかったセッションは、待機中のターンがあっても `failed` で（その一部を取り消しても同じ）、モデルを戻してメッセージを送ると続く。
+失敗した後も、新しいメッセージを送ると続きます。接続からモデルが外れて開始できなかった場合は、モデルを戻してから送ります。
 
 ### `admission_state`
 
@@ -103,7 +92,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" \
 
 ### `wait_reason` と `wait_position`
 
-サーバーの空きや空き実行スロットがない間、`wait_reason` と `waiting_since`（通常は `null`）が入ります。待機中にターンや受付が失敗することはなく、待機をやめるにはセッションを停止します。
+worker を起動する場所がないときは、`wait_reason` と `waiting_since` に値が入ります。待っている間、入力は失敗しません。
 
 | `wait_reason` | 原因 | 30 秒後のコンソール表示 |
 | --- | --- | --- |
@@ -111,13 +100,11 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" \
 | `waiting_for_slot` | 空き実行スロットがなく scheduler の列で待機 | 作業枠を待っています |
 | `waiting_after_slot_return` | 枠を譲るか返却して再び待機 | 枠を譲って再び待っています |
 
-何を待つ場合でも、Slack で人が頼んだ作業が、始められるようになってから 1 分たっても始まらなければ、そのスレッドに「開始が遅れています。準備ができしだい始めます」という一行が依頼ごとに一度投稿され、始まるか止まると削除されます。`progress` 報告形式では、新しい投稿の代わりに進捗メッセージがそう変わります。ルーティンのように人が頼んでいない作業と、前の作業や承認を待つ作業には投稿されません。Kubernetes で 15 分間 worker Pod を配置できる node がなければスロットを返却して列の後ろに並び直し（`waiting_after_slot_return`）、`resuming` セッションはその状態のまま待って復元します。予算超過や復元延期で起動できないセッションにはスロット待機値は付きません。
-
-セッション詳細の `wait_position` は待機順位です（`place: 1` が次の空きスロットを取得）。実行中セッションが最も少ない所有者が優先されるため到着順とは異なる場合があります。先頭 `counted`（50）番目まで数え、それ以降や長時間作業用の枠が埋まってスキップされたセッションは `place` または `wait_position` が `null` になります（一覧応答には含まれません）。
+セッション詳細の `wait_position.place` が `1` なら、次に空いた枠を受け取ります。今少なく使っている人のセッションが先に受け取るため、受け付けた順とは違うことがあります。
 
 ## 一覧と詳細の確認 [#list]
 
-呼び出し元が閲覧できるセッションのみ返る。次のページは、レスポンスの `next_cursor` を `cursor` クエリに渡して読む。
+閲覧できるセッションだけが返ります。次のページは、フィルターをそのままにして `next_cursor` を `cursor` として送ります。
 
 ```bash
 curl -sS "$API/v1/sessions?limit=5" -H "Authorization: Bearer $KEY" | jq -c '.items[] | {id, title, status}'
@@ -134,7 +121,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .reposi
 | クエリパラメータ | 説明 |
 | --- | --- |
 | `limit`、`cursor` | ページ件数と `next_cursor` の次ページカーソル |
-| `status` | セッション状態で絞り込み |
+| `state`, `status`, `admission_state` | 状態。値はカンマでつなぎます（`state=needs_approval,needs_input`） |
 | `relation` | `all`（既定）、`started`（自分が開始）、`shared`（明示共有）、`assigned`（管理対象エージェント） |
 | `q` | タイトル部分一致（大小文字無視）、セッション ID 前方一致、またはそのセッションが開いた PR の番号（`42`、`#42`）かアドレス |
 | `agent_id` | 特定エージェントのセッションのみ抽出 |
@@ -142,23 +129,17 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .reposi
 | `finished_since`、`failed_since` | 最後のターンがこの時刻以降に完了した（`finished_since`）、または失敗した（`failed_since`）セッション。[概要](/sessions/start#overview)の数と同じルール |
 | `long_wait` | `true` なら 30 分以上回答を待つセッション |
 
-`GET /v1/sessions/counts`（HTTP API 専用。ログイン Cookie `$WERFT_COOKIE` で呼び、API キーは `403` `web_session_required` で拒否される。Cookie の受け取り方は [API ガイド](/reference/api-guide#before-you-start)の「始める前に」）は状態別件数・`total`・`idle` のうち最終ターンが lease 喪失で中断した `cut_off` 件数を返す。一覧と同じ `status`・`admission_state`・`relation`・`agent_id`・`finished_since`・`failed_since`・`long_wait`・`q` フィルターを受け付け、その条件の件数を返す。ワークスペースのすべてのセッションを一覧できるオーナーの応答には `out_of_view` も含まれ、呼び出し元が読み取れないため `counts` から除かれたセッションを、同じフィルターで状態別に数える。数値のみを含み、`q`、`finished_since`、`failed_since`、`long_wait` のいずれかを指定すると含まれない。コンソールはこの数を一覧の下に「見られないセッション N件」と表示する。コンソールのセッション一覧の **すべて**・**待機中・停止**・**要確認**・**終了** タブは、件数が 1,000 を超えると `1,000+` と表示される。各項目には `agent`（エージェントと、そのセッションが使う設定の情報）、`created_by`（引き継ぎ後も不変）、`channel`（`web`・`api`・`slack`）、Slack 起点時の `slack_permalink` と `slack_channel`（開始チャンネルの `name`・`is_private`。[非公開チャンネル名が見える範囲](/integrations/slack)）が含まれる。`repository` は作成時点の `id`・`full_name`・clone した `branch` のスナップショットであり、リポジトリ URL 自体は返さない。
-
-別のセッションのチェックポイントから分岐したセッションでは、詳細の `forked_from` が分岐元のセッションとそのチェックポイントの `revision` を、`forks` がここから分岐したセッションを新しい順に最大 20 件返す（呼び出し元が閲覧できないセッションは名前とリンクを隠すか、一覧から除く）。
-
-一覧と詳細の `wakeup` は、エージェントが後で確認し直すために自ら設定したリマインドを、セッションの最新 worker を基準に示す。`{ "state": "next", "at": ... }` はその worker が動作中でリマインドがまだ設定されていることを示し、`at` は最も早い時刻である。`{ "state": "paused", "at": ... }` はリマインドが実行されなかったことを示す。worker がリマインドを残したまま終了した場合、またはセッションの待機や人によるターン停止で worker がリマインドを破棄し、その後に開始したターンがない場合である。リマインドは新しい worker に引き継がれないため、続けるにはセッションにメッセージを送る。新しい worker が受け取る最初の入力の先頭には、実行されなかったリマインドの時刻が 1 行で付き、エージェントは必要なら設定し直す。設定されたリマインドがない場合、クローズ済みのセッション、記録がアーカイブ済みの場合は `null` となる。
+`GET /v1/sessions/counts` は、同じフィルターで状態ごとの数と `total` を返します。`by=state` を付けると `state` ごとに数えます。Web ログインの Cookie でだけ呼び出せます（[Cookie を受け取る例](/reference/api-guide#before-you-start)）。
 
 ## 共有範囲と引き継ぎ [#share-api]
 
-セッションを閲覧できるログイン済みのユーザーは共有範囲を取得できる（[`getSessionShare`](/reference/http-api/sessions/getSessionShare)）。取得と変更（[`setSessionShare`](/reference/http-api/sessions/setSessionShare)）はどちらも Web ログイン専用で、API キーで呼び出すと `403 FORBIDDEN`（`reason_code: web_session_required`）になる。
+見られる人の種類は[共有範囲](/sessions/start#공유-범위)にあります。取得（[`getSessionShare`](/reference/http-api/sessions/getSessionShare)）と変更（[`setSessionShare`](/reference/http-api/sessions/setSessionShare)）は Web ログインでだけでき、API キーには `403`（`reason_code: web_session_required`）が返ります。
 
-API では [`POST /v1/sessions/{id}/carry`](/reference/http-api/sessions/carrySession) に最初の `message` と `share_scope`（既定は `private`、担当チームなら `workspace`）を送る。個人の API キーでは自分だけが見る新しいセッションだけを開け、エージェントキーでは呼び出せない。同じアドレスを `GET` で呼ぶと、引き継がれる言葉を先に読める。引き継いだ言葉は新しいセッションの `GET /v1/sessions/{id}/carried-turns` で読む。今続けられるかどうかは、セッション詳細の `carry_on` が知らせる。
-
-各範囲で誰が見られるかは[共有範囲](/sessions/start#공유-범위)にあります。
+API では [`POST /v1/sessions/{id}/carry`](/reference/http-api/sessions/carrySession) に最初の `message` と `share_scope`（既定は `private`、担当チームなら `workspace`）を送ります。個人の API キーでは自分だけが見る新しいセッションだけを開け、エージェントキーでは呼び出せません。同じアドレスを `GET` で呼ぶと、引き継がれる言葉を先に読めます。引き継いだ言葉は新しいセッションの `GET /v1/sessions/{id}/carried-turns` で読みます。今続けられるかどうかは、セッション詳細の `carry_on` が知らせます。
 
 ## タイトルの変更 [#rename]
 
-タイトル変更は作成者、エージェント管理者、担当チームと追加したチームのチームメンバー、ワークスペースオーナーが、Webコンソールではセッションタイトル下の **名前を変更** ボタンで、API ではログイン Cookie で `PATCH /v1/sessions/{id}`（`Idempotency-Key` 不要）を呼んで行う。API キーは `403` `web_session_required` で拒否される。セッション詳細の `renamable` は、呼び出し元がいま変更できるかを示し、API キーで読むと常に `false` になる。変更されると更新後の `title` を載せた `status` SSE イベントが届く。
+始めた人、エージェント管理者、チームメンバー、オーナーが変更できます。ログイン Cookie でだけ呼び出せ、API キーは拒否されます。セッション詳細の `renamable` が、今変更できるかを示します。
 
 ```bash
 curl -sS -X PATCH "$API/v1/sessions/$SID" -H "Cookie: $WERFT_COOKIE" -H 'X-Requested-With: werft-web' \
@@ -175,31 +156,40 @@ curl -sS "$API/v1/sessions/$SID/turns" -H "Authorization: Bearer $KEY" | jq -c '
 
 リファレンス: [`GET /v1/sessions/{id}/turns`](/reference/http-api/messages-and-turns/listSessionTurns)
 
-未完了状態は `queued`・`running`・`needs_input`、終了状態は `completed`・`failed`・`interrupted`・`cancelled`・`outcome_unknown` です。`completed` はエンジンが正常終了した意味にとどまるため、依頼の達成は `result` ではなく `assistant`・`tool_result` イベントで確認します。`failed` のターンの `error_code` は、ターンを終わらせたエラーのコードです。モデルが混み合っていて回答できなかった場合は `PROVIDER_BUSY` で、ログとメトリクスにも同じコードが残ります。当てはまるコードがない失敗では `null` です。
+終わっていないターンは `queued`、`running`、`needs_input`、終わったターンは `completed`、`failed`、`interrupted`、`cancelled`、`outcome_unknown` です。`completed` はエンジンが正常に終わったという意味にとどまります。頼んだことができたかは `assistant` と `tool_result` のイベントで確認します。`failed` の理由は `error_code` にあり、当てはまるコードがなければ `null` です。
 
-- **worker の途切れ**: lease を失った場合は `failed`（`terminal_reason: worker_ownership_lost`、受付 `WORKER_OWNERSHIP_LOST`）、OOM・強制終了・ノード喪失などは `failed`（`terminal_reason: worker_gone`）で終わります。セッションは `idle` のまま最後の checkpoint から続けられ、やり直さない途切れたターンではコンソールの入力欄の上に、途切れたという案内と **続きから進める**（`POST /v1/sessions/{id}/turns/{turn_id}/continue`、Slack スレッドも同様）が出ます。メンバーが保存したルーティンの途切れたターンも同じです。続けられないときは、コンソールではボタンの代わりに理由が表示され、API ではターンの `continue_refused` に理由が入ります（続けられるときは `null`）。どちらかで続けるともう一方のボタンも消え、途切れた場所には続きを進めているという行が残ります。この行は、続けたターンが終わると続きを終えたと、失敗したか止まったときは途中で止まったと変わります（API ではターンの `notices[].came_to`）。何度押しても新規ターンは 1 つだけ追加され、後続ターンがすでにあると `409 CONTROL_SUPERSEDED` です。途切れたターンの Slack メッセージが変更されていれば `409 REQUEST_STALE`（`reason_code: source_edited`）で拒否し、次のターンの前にも付加しません。Werft が確認した変更と削除までを反映します。Werft が止まっていた間の変更は反映されないことがあります。後続ターンには途切れたターンの入力が先頭に一度だけ付加されます（`prepended_turn_id`、原文削除や続きから進めるで作成したターンは除外）。ゲストが保存したルーティンと、保存した人がメンバーか確認できないルーティンの途切れた入力は付加せず、その前に途切れた入力があればそれを付加します。途切れたターンが外に届いた痕跡を残していれば、同じ作業が二度行われるおそれがあるためやり直しません。次のターンのエージェントには、途切れた依頼があり、外部ですでに行ったことがあるかもしれないと伝えます。その依頼がまだ必要なら送り直します。**続きから進める**で続けると、すでに行ったことがないか先に確認し、確認する方法がなければ行う前に一度尋ねるよう伝えます。コンソールと Slack のボタンの横にもこの説明が出て、API のターンには `may_have_reached_outside` が付きます。人の要求による終了（`terminate`・`close`・実行権限取り消し・対象ターンの `interrupt`）の途中で worker が消えた場合のみ、ターンが `outcome_unknown` になります。`terminate`・`close` ならセッションは `closed` で（[外で進めていた作業の結果](/sessions/start#unconfirmed-work)）、それ以外は次の項目の規則に従います。
-- **途切れた後に最後の checkpoint から続ける**: 途切れたときに一部が保存されていなくても、信頼できる checkpoint があればセッションは止まりません。次のターンはその checkpoint の会話とファイルで始まり、その後に変えたファイルは残っていません。すでに push したものと開いた PR はそのまま残り、その後のターンはやり直しません。次のターンの入力の先頭には、checkpoint の後に人が頼んだ内容と、外ですでに済んだものがあるかを先に見るようにという案内が付きます。
-  - **確認できない作業があれば人のメッセージを待ちます。** push、GitHub ツール、何かを変える MCP ツールの結果が戻らないまま途切れたか、ターンが `outcome_unknown` なら、Werft はその作業が済んだかを GitHub で読み取りだけで最大 15 分確認します。すべて確認できればすぐに続けます。確認する方法がないか、15 分たっても分からなければ、頼んだ人に一度知らせ、人が次のメッセージを送るまでターンを始めません。待っている間、`status` は `idle`、`admission_state` は `recovery_required` です。メッセージを送ると確認をそれ以上待たずに続け、並んでいたメッセージが来た順に動きます。エージェントは GitHub で済んだと確認できた作業と、確認できなかった作業の一覧を受け取り、確認する方法のない作業をもう一度行う必要があれば、その前に一度尋ねるよう案内されます。
-  - セッション詳細の `continues_from_save` がこの状態を示します。`saved_at` は続ける checkpoint の時刻、`waits` は人のメッセージを待っているか、`unconfirmed_work` は確認できなかった作業です。個人キーで送ったメッセージはその人のメッセージとして扱いますが、エージェントキーで送ったメッセージは待っているセッションを続けさせません。エージェントキーは[復旧判断](#recovery-decision)を使います。
-  - checkpoint がないか信頼できないセッションと、checkpoint を開けなかったセッションは、このようには続けません。人が終了したセッション、オーナーが止めたセッション、緊急停止で一時停止したセッション、非表示のセッションも同じです。ただし、保存できなかったことを知らせて worker が自ら終了したセッションは、checkpoint が一度もなくても止まらず、次のメッセージで新しく始めます。保存に失敗し続けて実行枠を返すとき、セッションの費用・トークンの上限に達したとき、セッションのモデルがモデル接続から外れたとき、worker イメージを入れ替えるとき、ターンの合間にサーバーが停止するとき（ノードの退避など）がこれに当たります。何が残っていないか、なぜ終了したかはスレッドとセッション画面に表示され、次のターンのエージェントにも伝わります。上限に達したセッションは、オーナーが[セッションの上限](/usage-and-limits)を上げたあとに始まります。結果が分からないターンがある場合は、この扱いになりません。
-- **最初の返答の前に止まったセッション**: 最初の返答を出す前に止まり、保存されたものがないセッションは、次のメッセージで新しい文脈から続けます。Slack では同じスレッドでエージェントに続けて話し、コンソールでは **新しいコンテキストで開始** が最初のリクエストを入力欄に入れます。送るのは人で、止まったリクエストが自動でやり直されることはありません。エージェントには、前の試みが途切れたことと、外で行ったことを確認できなかったかどうかも伝わります。API ではセッション詳細の `stopped_before_answer` で分かり、人のログインか個人キーでメッセージを送ると続きます。
-- **始まらなかった依頼**: エージェントに渡る前に止まった、始められなかった、または時間が切れた依頼は、自動でもう一度実行されず、次のターンのエージェントに[理由と一緒に伝わります](/sessions/waiting-and-resume#stopped)。
-- **サーバーが停止するとき**: worker が終了シグナルを受け取ると（ノードの退避、Pod の削除、予告が終了シグナルに変換された spot 回収）、実行中のターンは送信中のモデル要求を終えてから次のツールの手前で止まり、checkpoint を残して `interrupted`（`terminal_reason: worker_drained`）で終わります。受付は `succeeded` です。同じ持ち主の新しい `queued` ターンが別の worker で人を介さずその checkpoint から続け、コンソールには **サーバー停止のため別のサーバーで継続** と表示されます。ツールを呼ばないターン、background task があるターン、checkpoint を残せないターンは止まりません。こうしたターンが終了猶予内に自ら終わらなければ、上の途切れたターンになります。止まった後の保存が二回とも失敗した場合や、エンジンが 5 秒以内に止まれない場合（オブジェクトストレージが塞がっているときなど）は、引き継ぐターンを作らず、上の途切れたターン（`worker_gone`）になります。元の依頼は残るのでそこから続けられ、ミュートした Slack の作業スレッドにも保存できなかったことが一行で知らされます。引き継いだターンがツールを一つも終えないままサーバー停止で止まることが三回続くと、四回目は引き継がず、人の返信を待ちます。コンソールと Slack スレッド（ミュートしたものも含め、報告方法にかかわらず）に理由が残り、返信すると最後の checkpoint から続け、回数は 0 に戻ります。エラーで終わったツールも終えたものに数え、停止のときに断ったツールは数えません。
-- **別のサーバーで続けるときに残るもの**: スロットの引き継ぎ、サーバーの停止、回答待ちの後などにセッションが新しいサーバーで続くときは、作業フォルダー（ワークスペース）のファイルだけが checkpoint から戻ります（`.gitignore` が除くパスは対象外）。ホームフォルダー（`$HOME`）や `/tmp` のファイル、実行中だったプログラムは引き継がれません。エージェントには新しいサーバーでの最初の入力の前に一度だけそのことを伝えます。残したいファイルは作業フォルダー内に置いてください。
-- **リポジトリから保存されるもの**: セッションが作ったコミットとローカルブランチ、コミットしていない変更、`git add` したもの、stash、追跡していないファイルを保存します。git が追跡していないシンボリックリンクは、どこを指していてもたどらず保存しません。戻したあと、その名前をエージェントとスレッドに知らせます。リポジトリのリモートから受け取った履歴は保存せず、戻すときにそのリポジトリからもう一度受け取ります。選んで開いたリポジトリも途中で付けたリポジトリも同じで、複数あればリポジトリごとにこうします。そのため、続けるときにもエージェントがそれらのリポジトリを読める必要があります。1 つでも拒否するとセッションは止まり、スレッドとセッション画面に知らせます。途中で付けたリポジトリの場合は、どれなのかも伝えます。それまでの作業は checkpoint にそのまま残ります。受け取ったコミットがリモートから消えていた場合（強制 push で外れたコミットは GitHub が後で削除することがあります）は、現在のブランチを新しく受け取り、セッションのコミット、ローカルブランチ、stash をその上に移してスレッドに知らせます。移したコミットはメッセージと作成者がそのままで、コミット ID は変わり、署名はなくなります。競合すると、その前のコミットまでを移します。作業していたブランチで移せなかったコミットはコミットしていない変更になり、他のブランチで移せなかったコミットと stash は戻りません。セッションが push したコミットも保存しますが、入れると保存の上限を超えるときは除いて保存します。そのコミットがリモートから消えていた場合は戻りません。スレッドには数だけを知らせるため、名前はエージェントに尋ねます。長く休ませるセッションでは、今作業しているブランチを新しい名前で push しておきます。そのブランチがリモートに残っていれば、その履歴の上で作ったコミット、他のブランチ、stash はそのまま戻ります。
-- **submodule**: リポジトリに元からある submodule は、指しているコミットだけを保存します。戻した後のフォルダーは空で、必要なら取得し直せるようにエージェントに知らせます。フォルダー内にコミットしていない変更、リモートにないコミットやタグ、stash があると保存しません。submodule で作ったコミットは親リポジトリを push しても送られないため、その submodule からもブランチかタグとして push すると保存されます。セッションが新しく加えた submodule、作業フォルダー内に別に clone したリポジトリ、リモートがサーバー内のフォルダーである submodule で作ったコミットも保存できません。保存できないと、どの submodule が理由か、何をすればよいかをセッション画面とスレッドに知らせ、エージェントが直せる場合は次のターンでエージェントにも知らせます。保存のたびに、submodule のコミットが今リモートのブランチかタグにあるかを、そのリモートに問い合わせます。応答を待つのは 1 回の保存につき 10 秒まで、直近 2 分間の合計で 20 秒までです。その間に応答がないと、フォルダー内で何も変更していなくても保存できないことがあります。submodule のないブランチに移った作業フォルダーは、この理由では拒否せずに保存します。以前に取得した submodule に、リモートで確認できなかったコミットが残っている場合は、その後セッションを戻すたび、また会話を新しく始めるたびに、その名前をエージェントに知らせます。エージェントに接続したリポジトリにはセッションと同じ権限で、それ以外には `http(s)` で問い合わせます。SSH のアドレスは、同じサーバーの `https` アドレスに置き換えて問い合わせます。戻すときは submodule のアドレスに接続しません。
-- **途切れたターンの自動やり直し**: 途切れたターンが外に届いた痕跡（許可アドレスへ出る呼び出しを許可された印、受け付けた MCP ツール呼び出し）を残していなければ、プラットフォームがその入力そのままで新しいターンをキューに入れ、30 秒後（二度目に途切れたときは 60 秒後）に次の worker が最後の checkpoint から続けます。一つの依頼は最初の実行を含めて 3 回まで動きます。3 は自動のやり直しが終わる位置で、受け付ける作業の数ではなく、人が押す **続きから進める** と新しいメッセージは回数に関係なく受け付けます。Slack スレッドには最初に途切れたときに「作業中のターンが途切れたため、再試行します。」の一行だけが投稿され、3 回目も途切れると最後のターンに「作業中のターンが途切れ、再試行しましたが続けられませんでした。」と **続きから進める** ボタンが投稿されます。誰がセッションを始めたか（人、API key、エージェント、ルーティン）に関係なく同じです。ただし、ターンを求めた側が今そのエージェントを使えないとき（ユーザーやメンバーシップが無効、API key の取り消し・期限切れ、ルーティンが停止、Slack bot が許可リストから外れた）、エージェントが削除されたとき、セッションが一時停止中のときはやり直しません。痕跡のある途切れたターンも自動ではやり直されません。運用者が upgrade の最後に書く時刻（`cut_turn_retry_since`、[Compose upgrade の 4 段階目](/run-server/self-hosting/upgrade-compose#4-끊긴-턴-재시도-시각-적기)）より前に始まったターンは痕跡があるものとみなし、値がなければ再試行は行われません。そのターンを動かした worker が起動時に外へ出る呼び出しのトークンを自分のアドレスに結び付けられなかったとき（結び付けが失敗した、または応答を受け取れなかった）、そのトークンが別のアドレスで使われて取り消されたときも、呼び出しが印なしで出た可能性があるため痕跡があるものとみなします。最後の checkpoint より後にそのターンが行ったことは残っている場合があるので確認します。
-- **停滞ターン**: 1 ターンのツール呼び出し回数は数えず、長時間ターンはターン時間経過後に次のツール手前で止めて継続します。モデルのストリーミング出力もツール出力もないまま `turn_stall_after_sec`（既定 30 分、人への回答待ちやエンジン投入前を除く、単一の長いツール呼び出しは含む）を経過すると `failed`（`terminal_reason: turn_stalled`）で終わり Slack スレッドに 1 行残ります。猶予内にエンジンが応答しなければ `outcome_unknown` です。ただし、ツールの実行中で、そのプロセスが 1 分間に CPU 時間 1 秒以上または読み書き 1 MiB 以上を使っていれば終了せず、時間を測り直します（ネットワークの応答を待つだけのツールは対象外）。ターン時間を過ぎた後はこの例外はありません。
-- **保存サーバーの障害**: ターンの途中でオブジェクトストレージが応答しなくなると（接続拒否、名前解決の失敗、応答ヘッドを受け取る前のタイムアウト、応答ヘッドを受け取る前の接続切断）、worker は会話記録の書き込みを保持したまま再送し、復旧すれば順番どおりに書き込んでターンをそのまま終えます。2 分を超えて復旧しない場合、そのターンは `failed`（`terminal_reason: storage_unavailable`）で終わり、worker は終了します。ストレージが応答しなくなってからターンが実際に終わるまで、最大で約 3 分 30 秒かかることがあります。ストレージが失敗を返した場合（5xx など）はこれに当たらず、これまでどおり checkpoint が止まり、新しい入力は `409 CHECKPOINT_UNAVAILABLE` で拒否されます（終了した worker がそのターンの結果を不明のまま残した場合は `409 RECOVERY_REQUIRED`）。そのターンで変更したファイルは保存されません。セッションは `idle` のまま最後の checkpoint から続けられ、worker の途切れと同じく **続きから進める** が出て、次のターンの先頭に途切れたターンの入力が一度だけ付加されます（外に届いた痕跡を残したターンは付加しません）。自動での再実行は行いません。
-- **Slack チャンネル緊急停止**: 管理者がエージェントの Slack 画面から理由付きで **緊急停止**（`POST /v1/agents/{id}/slack-bindings/{binding_id}/emergency-stop`）を実行すると、同じ Slack team 内の全インストールで対象チャンネルが同時に止まります。実行中ターンは `failed`（`terminal_reason: emergency_stopped`）、待機入力は取り消され、checkpoint のあるセッションは `pause_reason: emergency_stopped` で一時停止します。最後の checkpoint のあとに行った作業は残りません。checkpoint が一つもなかったセッションは、緊急停止を解除したあと、再開しなくても新しく届いたメッセージで[新しく始めます](/agents/create#emergency-stop)。停止中のメッセージと再開は `403 FORBIDDEN` で、セッション画面の帯にどのチャンネルの緊急停止かが表示されます（`emergency_stop_channel`。今その非公開チャンネルにいない人には、名前の代わりに「非公開チャンネル」）。別のチャンネル、エージェント、ワークスペースの緊急停止も同時にかかっているときは、すべて解除する必要があると表示されます（`emergency_stop_channel_only` が `false`）。そのチャンネルのスレッドから始めた自分だけが見るセッションも一緒に止まります。[コードチャンネル](/integrations/github-work#code-channel)に移した仕事は、元のスレッドとコードチャンネルを 1 つの仕事として扱い、どちらのチャンネルを止めてもその仕事のセッションがすべて止まり、両方がオンになるまで解除されません。この仕事とつながっていない別のチャンネル、DM、Web から始めたセッションは止まりません。解除は理由付きで `POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable`（セッション詳細の `emergency_stop_binding_id`、非公開チャンネルは最大 5 分キャッシュの現在メンバーも可能、API キー不可）を呼び、その後手動で再開します。再開後の次のメッセージを受け取るエージェントは、緊急停止で止まった依頼を参考としてだけ知らされ、新しい依頼が続けるよう求めたときだけ行います。
-- **エージェントの緊急停止**: 一つのチャンネルではなく、エージェントのすべてのセッションを同じ方法で止めます。待っていた承認と質問も取り消されます。セッション画面には、エージェントが緊急停止されたことと止めた理由が表示されます。エージェント管理者かオーナーが緊急停止を解除したあと、一時停止したセッションは **再開** を押して続け、checkpoint が一つもなかったセッションは次のメッセージで新しく始めます（[エージェントの緊急停止](/agents/create#emergency-stop)）。チャンネル、エージェント、ワークスペースのどれを緊急停止しても、Slack でしようとしていた回答も取りやめ、解除したあとも、停止前の投稿に自分から答えることはしません。停止中は新しい投稿をせず、すでに投稿した行とカードだけを書き換えます（[緊急停止中の Slack 投稿](/integrations/slack-use#オンとオフ)）。メンションで任せたもののまだ始まっていない作業も取り消され、そのスレッドに「エージェントが緊急停止されたため取り消し」のように一度だけ残り、もう一度呼ぶと新しく始まります。この一行が緊急停止を解除したあとに送られるときは、現在は再び利用できると伝えます。見回りルーティンが見つけてまだ投稿していない提案も投稿しません。
-- **オーナーによる終了**: オーナーがセッション一覧のアイコンボタン（名前は `aria-label` の `オーナーによる終了: <セッション名>`）で理由を書いて止めたセッションは閉じ、続けられません。再開と `start_fresh` の復旧判断は `409 SESSION_CLOSED` です。セッション画面は入力欄を止め、「オーナーがこのセッションを停止しました。理由: …」、`オーナーによる終了 · <時刻>` の行、**このエージェントで新しいセッション** ボタンを表示します。入力欄の位置には再開できない旨の案内が出ます。続けるには新しいセッションを開きます。
-- **ワークスペース緊急停止**: ワークスペースオーナーが **ワークスペース設定 > 基本 > 一般** の **すべてのエージェントを緊急停止**（`POST /v1/workspaces/{id}/emergency-stop`）を理由付きで押すと、そのワークスペースの開いているセッションが、エージェントを問わず、エージェント緊急停止と同じ方法（`terminal_reason: emergency_stopped`、`pause_reason: emergency_stopped`）でまとめて止まります。待機中だった承認と質問は `closed_reason: workspace_emergency_stopped` で閉じられ（エージェント停止は従来どおり `agent_emergency_stopped`）、会話ターンと未送信の Slack 投稿も終わります。停止中は新しいセッションが `409 AGENT_NOT_RUNNABLE`、セッションのメッセージ・再開・復旧の判断・外部接続が `403 FORBIDDEN` になり、いずれも `reason_code: workspace_stopped` が付きます。すでに流れていた外部呼び出しは 30 秒以内に切れます。解除は同じ場所で理由を書いて **解除**（`POST /v1/workspaces/{id}/reenable`）を押します。どちらの呼び出しも API キーは拒否されます。解除後も自動では何も続かず、一時停止したセッションは人が再開し、checkpoint が一つもなかったセッションは新しく届いたメッセージで始まり、途切れたターンは **続きから進める** からだけ再開できます。現在の値は `GET /v1/auth/me` の `workspace.settings.kill_switch` です。
-- **停止中の GitHub への書き込み**: エージェント、チャンネル、ワークスペースの緊急停止、または実行権限の取り消しが続いている間と、オーナーが終了したセッションでは、Werft を通じて GitHub に書き込みません。push、PR の作成・変更・クローズ・マージ、コメント、レビュー、ワークフローの実行はすべて `409 SESSION_STOPPED`（`reason_code: session_stopped`）で拒否され、エージェント、コンソールの人、API キーの誰が呼んでも同じです。先に受け付けたリクエストも、送る直前にもう一度確認します。停止を解除すると再びできるようになりますが、拒否されたものが自動で送られることはないため、必要ならもう一度依頼します。オーナーが終了したセッションでは、オーナーがコンソールで理由を書いて行う PR のクローズだけができ、緊急停止中はそれも拒否されます（[凍結セッションの pull request を閉じる](/audit#outside-share-scope)）。読み取りはそのままでき、人は GitHub で自分のアカウントを使って操作できます。
+### ターンが途切れたとき [#cut-off-turns]
+
+worker が消えるかストレージが応答しないと、ターンは `failed` で終わり、セッションは最後の checkpoint から続きます。
+
+- **外に届いた作業がなければ**、Werft が同じ依頼を最初を含めて 3 回まで実行し直します。
+- **外に届いた可能性があれば**、自動ではやり直しません（`may_have_reached_outside`）。すでに終わったことを確認し、コンソールか Slack の**続きから進める**（続けられないときは、コンソールに理由が表示され、API では `continue_refused` に入ります）、または [`POST …/turns/{turn_id}/continue`](/reference/http-api/messages-and-turns/continueSessionTurn) で続けます。
+- **push やツール呼び出しの結果が分からなければ**、最大 15 分間 GitHub を読み取って確認し、それでも分からなければ人の次のメッセージを待ちます。その間 `status` は `idle`、`admission_state` は `recovery_required` で、確認できない作業は `continues_from_save.unconfirmed_work` にあります。エージェントキーのメッセージでは続かないので、[復旧判断](#recovery-decision)を送ります。
+- **30 分間何も出力がなければ**（サーバー設定 `turn_stall_after_sec`）、ターンを `failed`（`terminal_reason: turn_stalled`）で終えます。ツールが実際に動いていれば待ちます。
+
+### 続けるときに残るもの [#what-survives]
+
+<Callout type="warn" title="作業フォルダの外のファイルは残りません">
+  ホームフォルダと `/tmp` のファイル、動いていたプログラム、最後の checkpoint の後に変えたファイルは戻りません。残すファイルは作業フォルダに置き、大事な作業は push しておきます。
+</Callout>
+
+- **戻るもの**: セッションが作ったコミットとブランチ、コミットしていない変更、stash、追跡していないファイル。`.gitignore` が除くファイルと、追跡していないシンボリックリンクは戻りません。
+- **リポジトリを読める必要があります。** 履歴は保存せずに受け取り直すため、エージェントが 1 つでも読めないとセッションは止まり、知らせます。保存した作業はそのままです。
+- **強制 push でリモートのコミットが消えていれば**、セッションのコミットを今のブランチの上に移します。コミット ID が変わり、署名はなくなります。衝突すると、ほかのブランチのコミットと stash は戻らないことがあります。
+- **submodule の中の作業**は、その submodule でもブランチかタグとして push しないと保存されません。コミットしていない変更、リモートにないコミット、新しく加えた submodule、作業フォルダの中に別に clone したリポジトリがあると保存できず、原因をセッション画面とスレッドで知らせます。
+
+### 緊急停止とオーナーによる終了 [#emergency-stops]
+
+[緊急停止](/agents/create#emergency-stop)は、セッション 1 件、Slack チャンネル、エージェント、ワークスペースの単位でかけます。動いているターンは `failed`（`terminal_reason: emergency_stopped`）で終わり、待機中の入力、承認、質問は取り消されます。最後の checkpoint の後に行った作業は残りません。
+
+- **解除しても自動では続きません。** 一時停止したセッションは人が `resume` し、checkpoint がなかったセッションは新しいメッセージで新しく始まります。複数の停止がかかっていれば、すべて解除する必要があります。
+- **止まっている間**、メッセージと再開は `403 FORBIDDEN` です。ワークスペースを止めた場合は、新しいセッションも `409 AGENT_NOT_RUNNABLE` です。
+- **GitHub への書き込みも拒否します。** push、PR、コメント、レビュー、ワークフローの実行は、誰が呼んでも `409 SESSION_STOPPED` です。解除しても自動では送られないため、もう一度リクエストします。
+- **オーナーが終了したセッション**は閉じられ、続けられません（`409 SESSION_CLOSED`）。GitHub では、[オーナーが理由を書いて PR を閉じること](/audit#outside-share-scope)だけができます。
 
 ## 実行中のターンを止める（`interrupt`）
 
-`interrupt`（scope `sessions:control`）は実行中ターン 1 つだけを止め、worker は残します。そのセッションで動いていたバックグラウンドのコマンドも一緒に終了し、作業ファイルを保存します。次のターンを始めるときに、どのコマンドが終了したかをエージェントに伝え、リポジトリ設定の `start` サーバーが含まれていれば起動し直すよう伝えます。受理されると、そのターンのモデル呼び出しと外部呼び出し（パッケージ導入・git fetch・MCP・許可した宛先への Web リクエスト）はサーバーが拒否します。次のメッセージで新しいターンを開始すると再び動作します。止めたセッションは、人か、止めたそのキーが次のメッセージを送るまで[止まったまま](/sessions/waiting-and-resume#stopped)です。下の例は開発サーバーの fake モデル遅延（`finalDelayMs`）で `running` を維持して中断します。
+実行中のターン 1 つと、そのセッションのバックグラウンドのコマンドを止め、作業ファイルは保存します（scope `sessions:control`）。止めたセッションは、人か、止めたそのキーが次のメッセージを送るまで[止まったまま](/sessions/waiting-and-resume#stopped)です。
 
 ```bash
 turn=$(curl -sS "$API/v1/sessions/$SID/messages" \
@@ -228,29 +218,25 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{status, 
 
 ## 一時停止と再開 [#pause-resume]
 
-`pause` は作業ツリーと会話記録を checkpoint に保存して worker を落とし、`resume` は新しい worker で復元します。どちらも現在の `revision` を `expected_revision` に渡し、不一致なら `409 REVISION_CONFLICT` です。
+`pause` は作業ファイルと会話を checkpoint に保存して worker を停止し、`resume` は新しい worker で戻します。実行できる例は [API ガイド](/reference/api-guide#control-and-receipts)にあります。
 
 `paused` 中のメッセージは `409 SESSION_PAUSED` になります（`awaiting_input` と下の [`heavy_token_use`](#heavy-token-use) を除く）。drain が 60 秒を超えると `attention` が `PAUSE_BLOCKED` になるため、未回答リクエストへ回答するか `interrupt` します。
 
-順に実行できる例は [API ガイドの 6 節](/reference/api-guide#6-interruptpauseresumeterminate-と-receipt-の確認)にあります。リファレンス: [`POST /v1/sessions/{id}/pause`](/reference/http-api/session-control/pauseSession)、[`POST /v1/sessions/{id}/resume`](/reference/http-api/session-control/resumeSession)
+リファレンス: [`POST /v1/sessions/{id}/pause`](/reference/http-api/session-control/pauseSession)、[`POST /v1/sessions/{id}/resume`](/reference/http-api/session-control/resumeSession)
 
 ### 新しく始める（`restart`） [#restart]
 
-`restart` は未コミットの作業ファイルを含めそのまま残しつつ会話文脈だけ初期化して同じセッションを続けます（実行中ターンは停止し、待機メッセージとリクエストは破棄されます）。[`POST /v1/sessions/{id}/restart`](/reference/http-api/session-control/restartSession) を空本文で呼びます。
+作業ファイルは残し、会話の文脈だけを消します。何が残り何が消えるかは[最初からやり直す](/sessions/start#restart)にあります。
 
 ```bash
 curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)"
 ```
 
-ファイルはそのまま残ります。`?discard_unsaved=true` を付けると、セッション画面からやり直したときと同じになります。失われる可能性があることを、頼む人に先に知らせてください。
-
-何が残り、何が消えるかは[新しく始める](/sessions/start#restart)にあります。
-
-その行は [`GET /v1/sessions/{id}/restarts`](/reference/http-api/session-control/listSessionRestarts) を、**もう一度待つ** は [`POST /v1/sessions/{id}/rearm`](/reference/http-api/session-control/rearmSessionWait) を呼びます。どちらも Web ログインのみを受け付け、API キーは拒否します。
+`?discard_unsaved=true` を付けると、最後の保存の後のファイルを失うことがあります。頼んだ人に先に知らせます。リファレンス: [`POST /v1/sessions/{id}/restart`](/reference/http-api/session-control/restartSession)
 
 ## 大量トークン使用で自動一時停止したセッション [#heavy-token-use]
 
-課金しない接続のセッションは、前回の一時停止からモデルトークンを 10,000,000（固定値）消費するたびにターン間で自動一時停止します（`pause_reason: heavy_token_use`、実行中ターンは正常終了）。Web 会話に「トークンを多く使ったため一時停止しました。続けるにはメッセージを残してください。」が残り、Slack スレッドでメンションせず返信すると一時停止ごとに一度通知されます。課金の有無にかかわらず、ルーティンに 1回あたりの最大トークンを設定した場合も、開いている回がその数を使うとターン間で同じ一時停止（`heavy_token_use`）になります（[ルーティン](/autonomy/routines)）。
+課金しない接続のセッションは、モデルトークンを 10,000,000 使うたびにターンの間で止まります（`pause_reason: heavy_token_use`）。[ルーティン](/autonomy/routines)に決めた 1 回あたりの最大トークンを使い切ったときも同じです。
 
 - **再開方法**: 人のメッセージ（Web、Slack メンション、個人キー）で再開し応答に `resumed: true` が付きます。ボットメンション・エージェントキー・メンションなしの Slack 返信は待機入力として積まれるだけで、API 専用セッションは `resume` で再開します。
 - **セッション予算に達している場合**: 費用またはトークン予算に達していると人のメッセージも待機扱いになり `held_by: "session_limit"` が返ります。`resume` も `403 BUDGET_EXCEEDED` で拒否されるため、オーナーが[使用量と予算](/usage-and-limits)で予算を引き上げてから再開します。
@@ -277,15 +263,15 @@ curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY"
 
 ### `terminate` [#terminate]
 
-`terminate` は実行を即時停止しますが、すでに発生した外部効果は取り消しません（`external_effects_reverted: false`）。
+<Callout type="warn" title="実行をすぐに切り、外で行ったことは元に戻しません">
+  途切れたターンは結果が分からないまま（`outcome_unknown`）残ることがあり、やり直しません。外部で直接確認します（[終了後に確認できなかった作業](/sessions/start#unconfirmed-work)）。
+</Callout>
 
-- セッションはどの状態でも要求と同時に `closed` になり、続きはできません。あとで続けるつもりなら `pause` を使います。
+- セッションはリクエストと同時に `closed` になります。続けるつもりなら `pause` を使います。
 - 止める実行がなければ receipt はすぐ `succeeded` です。実行があれば、消えたことを確認するまで `accepted` のままで、その間セッション詳細の `ending` は `true` です。最後まで確認できなければ `unknown` になります。
-- 途切れたターンは `outcome_unknown` のまま残ることがあります。やり直さず、復旧判断も待ちません。
 - 保存されていないファイルがありうる場合、作業スペースを 14 日間保管します（`workspace_retained_until`）。
-- 以前のリリースで終了し `stopped` のまま残ったセッションは、そのまま `resume` できます。もう一度終了すると閉じます。
 
-中断したターンが外で進めていた作業は[終了後に確認できなかった作業](/sessions/start#unconfirmed-work)を参照してください。リファレンス: [`POST /v1/sessions/{id}/terminate`](/reference/http-api/session-control/terminateSession)
+リファレンス: [`POST /v1/sessions/{id}/terminate`](/reference/http-api/session-control/terminateSession)
 
 ### 復旧判断 [#recovery-decision]
 
@@ -303,9 +289,9 @@ curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY"
 
 `abandon` と `confirm_completed` には `target_turn_id` が必須で、他の判断に指定すると `400` になります。`abandon` の receipt で `result.resumable` が `true` なら `resume` で再開できます。
 
-リファレンス: [`POST /v1/sessions/{id}/recovery-decisions`](/reference/http-api/recovery/decideSessionRecovery)。実行できる例は API ガイドの [6 節](/reference/api-guide#6-interruptpauseresumeterminate-と-receipt-の確認)と [7 節](/reference/api-guide#7-outcome_unknown-と-recovery_required-の復旧判断)にあります。
+リファレンス: [`POST /v1/sessions/{id}/recovery-decisions`](/reference/http-api/recovery/decideSessionRecovery)。実行できる例は [API ガイド](/reference/api-guide#recovery)にあります。
 
-Slack で開始した作業セッションが `recovery_required` で実行停止が確認された後、14 日間動きや判断がないか（作業の基準値に達していても 7 日ではなく 14 日、人が `abandon` を選ぶと 14 日を再計測）、作業化後の PR がマージまたは未マージのまま閉じて開いている PR がなくなると、Werft がシステム `abandon`（`recovery_decision` イベント、actor `{kind: system}`）を記録して `closed` にします（`outcome_unknown` は維持）。残っていた作業スペースは 14 日間保管（`workspace_retained_until`、コンソール **作業スペースは…まで保管します**）された後回収されます。
+Slack で開いたセッションは、判断がないまま 14 日たつか、その作業の PR がすべて閉じると自動で閉じます。残った作業スペースは、その後 14 日間だけ保管します（`workspace_retained_until`）。
 
 ## `attention` コード
 
@@ -332,31 +318,27 @@ curl -sS "$API/v1/sessions/$SID/usage" -H "Authorization: Bearer $KEY" \
 
 リファレンス: [`GET /v1/sessions/{id}/usage`](/reference/http-api/sessions/getSessionUsage)
 
-期間合計（`GET /v1/usage/summary`）と個人向けセッション設定値（`GET /v1/limits?scope=me`）は、サインイン済みの Web セッションの Cookie（`$WERFT_COOKIE`。受け取り方は [API ガイド](/reference/api-guide#before-you-start)の「始める前に」）から HTTP API で取得します。API キーは `403` `web_session_required` で拒否されます。`since` は `YYYY-MM-DD`（UTC 00:00）またはオフセット付き時刻で、`until` を省くと現在までです。`group_by=agent` または `group_by=user` を付けると `groups[{id, name, session_count, run_seconds, cost_usd, cost_complete}]` が返ります（メールは含まず、`scope=me` の本人以外の `name` は `null`、エージェントや作成者なしのセッションは `id: null`）。
+期間の合計とセッションの設定値はログイン Cookie でだけ読め、API キーは拒否されます。`since` は `YYYY-MM-DD`（UTC）かオフセット付きの時刻で、`until` を省くと今までです。`group_by` には `agent` か `user` を入れます。
 
 ```bash
 curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" -H "Cookie: $WERFT_COOKIE" \
   | jq '{session_count, cost_usd, cost_complete, groups: [.groups[] | {name, session_count, cost_usd}]}'
 ```
 
-- `scope=me`: 期間内に自分が開始したセッションの合計。
-- `scope=agent&agent_id=…`: 対象エージェントの全セッション合計。ワークスペースオーナーと、そのエージェントの管理者・チームメンバーのみ閲覧可能（その他メンバーは `403`、存在しないエージェントは `404`、`group_by` 併用不可）。
-- `scope=installation` と `GET /v1/limits`: ログイン済みワークスペースオーナー専用（一般メンバーは `403`、API キーは `403` `web_session_required`）。`GET /v1/limits` の `usage.outputs` は `out/` 成果物のサイズ（`used_bytes`、`updated_at`、`complete`）で checkpoint 間の重複を除いて集計され、`usage.storage` や `storage_limit_bytes` とは別管理です。
-- `GET /v1/limits?scope=me`: ログイン済みメンバーなら誰でもセッション単位の設定値（`max_turn_seconds`、`session_cost_limit_usd`、`session_token_limit`）のみ取得可能（`usage` なし、API キーは `403`）。
+- `scope=me`: 自分が始めたセッション。メンバーなら誰でも読めます。
+- `scope=agent&agent_id=…`: そのエージェントのすべてのセッション。オーナー、そのエージェントの管理者とチームメンバーが読めます。`group_by` とは併用できません。
+- `scope=installation`: インストール全体。オーナーだけが読めます。`GET /v1/limits` もオーナーだけですが、`scope=me` を付けると、誰でも自分に適用されるセッション単位の値を読めます。
 
 リファレンス: [`GET /v1/usage/summary`](/reference/http-api/limits-and-receipts/getUsageSummary), [`GET /v1/limits`](/reference/http-api/limits-and-receipts/getInstallationLimits)
 
 ## ブロックした宛先
 
-egress proxy が許可リストにない接続を遮断すると、セッション履歴に `ブロックした宛先: api.example.com:443（許可リストにありません）` が残ります。`host:port` のみ記録しパスや本文は残しません。同一ターン内の重複や同じ実行試行（attempt）内 5 秒キャッシュでの再試行は 1 行にまとまります。
+許可リストにないアドレスをブロックすると、セッションの記録に `ブロックした宛先: api.example.com:443（許可リストにありません）` が残ります。`GET /v1/sessions/{id}/egress-denials` で読みます。オーナー、エージェント管理者、チームメンバーが読めて、読むたびに監査記録が残ります。
 
-各記録には拒否の理由（`reason`）、開いて検査したリクエストならそのメソッド（`method`）、git clone・fetch が拒否されたなら案内の種類（`hint: "git_fetch"`）も入ります。このときもパスは残さず、これらの欄ができる前の記録には 3 つともありません。値の意味は[拒否されたアドレスを確認する](/agents/network-access#拒否されたアドレスを確認する)にあります。
+残るのは `host:port` だけで、パスと本文は残りません。この記録は、監査保存期間を過ぎても削除しません。理由の意味は[拒否されたアドレスを確認する](/agents/network-access#check-refused-addresses)にあります。
 
-一覧は `GET /v1/sessions/{id}/egress-denials`（cursor ページネーション）で取得します。閲覧できるのはワークスペースオーナー、対象エージェントの管理者、担当チームと追加したチームのチームメンバー（セッション非公開なら `404`、それ以外は `403`）で、閲覧ごとに監査記録が残ります。記録は試行が終わっても、ワークスペースの監査保存期間（`audit_retention_days`）を過ぎても削除しません。
-
-## 次のステップ
+## 次に読む
 
 - [API ガイド](/reference/api-guide): セッションの作成から結果の取得まで
 - [受信トレイで承認して回答する](/sessions/waiting-and-resume): 権限リクエストと質問
-- [受領書（receipt）](/integrations/github-work#receipts): 制御コマンドの結果を追う
 - [使用量と予算](/usage-and-limits): エージェントの月間予算とセッションのルール
