@@ -12,7 +12,6 @@ import {
   type ApprovalReminderRecipient,
   type ApprovalReminderStage,
   type ApproverCandidate,
-  approvalBar,
   approvalKeptToChannels,
   approvalThreadSays,
   approversOf,
@@ -32,13 +31,13 @@ import {
 } from "drizzle-orm";
 import {
   approverCandidatePages,
-  createPostgresOutsiderReads,
   createPostgresSessionShareStore,
   turnRowPlace,
 } from "../access-control/index.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { pendingRequests, sessions, users } from "../schema.ts";
+import { groupApprovalBar } from "./group-approval-bar.ts";
 import { heldAfterExpiry } from "./pending-status.ts";
 
 /** Where a person's Slack account is, in the agent's live install. */
@@ -180,28 +179,11 @@ async function recipientsOf(
   )) {
     candidates.push(...page);
   }
-  // A question still open in the group is one an outsider may answer.
-  const [question] = await db
-    .select({ one: sql<number>`1` })
-    .from(pendingRequests)
-    .where(
-      and(
-        eq(pendingRequests.turnId, turnRowId),
-        eq(pendingRequests.kind, "question"),
-        isNull(pendingRequests.answeredAt),
-      ),
-    )
-    .limit(1);
   const approvers = await approversOf(
     at,
     candidates,
     inThread,
-    question === undefined
-      ? approvalBar(
-          { sessions: shares, outsiders: createPostgresOutsiderReads(db) },
-          { workspaceId, sessionId },
-        )
-      : undefined,
+    await groupApprovalBar(db, { workspaceId, sessionId, turnRowId }),
   );
   const told = stages.map((stage) => ({
     stage,

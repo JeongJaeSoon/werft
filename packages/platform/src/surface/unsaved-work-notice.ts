@@ -1,6 +1,7 @@
 import {
   CHECK_ON_GITHUB,
   DEFAULT_USER_LOCALE,
+  type LateWork,
   SAVES_NEVER_MADE,
   type SaveBlock,
   type SaveBlockKind,
@@ -11,6 +12,7 @@ import {
   type UnsavedLeftFor,
   type UserLocale,
   waitingMaySave,
+  withLateWork,
 } from "@werft-ai/contracts";
 import {
   CONSOLE_NAMES,
@@ -497,6 +499,13 @@ const WAITS_COPY: Record<
       `Reply in this thread and I go on from the last save (${savedAt}). The files changed after that are gone.`,
   },
 };
+
+/** A `waitsAtSaveNoticeText` sent before, `late` being of its outside tools. */
+export const waitsAtSaveWithLateWork = (
+  locale: UserLocale,
+  text: string,
+  late: LateWork,
+): string => withLateWork(locale, text, late, WAITS_COPY[locale].tool);
 
 /**
  * What the thread hears of a session that waits at its last save over `work`

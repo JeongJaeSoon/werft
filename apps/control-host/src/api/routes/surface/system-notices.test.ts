@@ -29,6 +29,9 @@ function send(
   store: Partial<SystemNoticeStore>,
   path: string,
   body?: unknown,
+  warn: (message: string, fields?: unknown) => void = () => {
+    throw new Error("nothing to warn of");
+  },
 ): Response | Promise<Response> {
   const unused = async () => {
     throw new Error("not expected");
@@ -38,6 +41,7 @@ function send(
       privateChannelsOf: async () => ({ agentIds: [], conversationIds: [] }),
     } as unknown as AuthorizationPolicy,
     notices: { list: unused, markRead: unused, ...store },
+    logger: { warn },
   });
   return createApiApp({
     registerRoutes: (router) => registerSystemNoticeRoutes(router, service),
@@ -91,6 +95,44 @@ describe("GET /v1/notices", () => {
       expect(items.map(({ read }) => read).indexOf(false)).toBe(1);
     },
   );
+
+  test("lists the others where one cannot be drawn, and logs that one by its id", async () => {
+    const [good] = listed;
+    if (good === undefined) throw new Error("no notice");
+    const rows = [
+      good,
+      // One its words throw on, and one the answer's shape refuses.
+      { kind: "owner_added", facts: null },
+      { kind: "slack_app_disconnected", facts: { by: { user: "no id" } } },
+      good,
+    ].map((notice) => ({
+      id: randomUUID(),
+      notice: notice as ListedNotice,
+      createdAt: new Date(0),
+      readAt: null,
+    }));
+    const warned: unknown[] = [];
+    const response = await send(
+      { list: async () => rows },
+      LIST,
+      undefined,
+      (...of) => void warned.push(of),
+    );
+    expect(response.status).toBe(200);
+    const { items } = listSystemNoticesResponseSchema.parse(
+      await response.json(),
+    );
+    expect(items.map(({ id }) => id)).toEqual([
+      rows[0]?.id as string,
+      rows[3]?.id as string,
+    ]);
+    expect(warned).toEqual(
+      [rows[1], rows[2]].map((row) => [
+        "System notice not drawn",
+        { id: row?.id, kind: row?.notice.kind },
+      ]),
+    );
+  });
 
   test("refuses a query without a language it speaks", async () => {
     for (const query of ["", "?locale=fr"]) {

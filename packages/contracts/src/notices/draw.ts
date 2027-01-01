@@ -52,31 +52,39 @@ function parts(value: NoticeValue, locale: UserLocale): NoticePart[] {
   if ("channel" in value) return [{ channel: value.channel }];
   const time: NoticePart = { at: value.at, day: value.day === true };
   if (value.said === undefined) return [time];
-  return slots(value.said[locale], { at: time });
+  return slots(value.said[locale], new Map([["at", [time]]]));
 }
 
-/** The text with each `{name}` that has a piece replaced by it. */
+/**
+ * The notice's own words with what stands for each `{x}` in its place. What is
+ * put in is never read for more of them.
+ */
 const slots = (
-  text: string,
-  pieces: Readonly<Record<string, NoticePart>>,
+  words: string,
+  named: ReadonlyMap<string, NoticePart[]>,
 ): NoticePart[] =>
-  text
+  words
     .split(/(\{\w+\})/)
     .filter((piece) => piece !== "")
-    .map((piece) => pieces[piece.slice(1, -1)] ?? { text: piece });
+    .flatMap(
+      (piece) =>
+        (piece.startsWith("{") ? named.get(piece.slice(1, -1)) : undefined) ?? [
+          { text: piece },
+        ],
+    );
 
 export function drawNoticeView(
   view: NoticeView,
   locale: UserLocale,
 ): DrawnNotice {
-  const people = Object.fromEntries(
-    Object.entries(view.people ?? {}).map(([name, person]) => [
+  const named = new Map(
+    Object.entries(view.named ?? {}).map(([name, value]) => [
       name,
-      personPart(person),
+      parts(value, locale),
     ]),
   );
   return {
-    title: slots(view.title[locale], people),
+    title: slots(view.title[locale], named),
     lines: view.lines.flatMap(([label, value]) => {
       const drawn = parts(value, locale);
       return drawn.length === 0 ? [] : [{ label: label[locale], value: drawn }];

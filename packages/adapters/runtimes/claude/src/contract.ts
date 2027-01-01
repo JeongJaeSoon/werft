@@ -408,7 +408,13 @@ export class ClaudeAgentRuntime implements AgentRuntime {
       start.toolDecisions,
     );
     const { precheckTool, endsTurn, commandEnded, toolRan } = this.deps;
-    const { privateRepositories, repositoryEnvironments, takeNotes } = start;
+    const {
+      allowRules,
+      allowRulesLeftOut,
+      privateRepositories,
+      repositoryEnvironments,
+      takeNotes,
+    } = start;
     return claudeContractRun(
       (hooks) =>
         driver.start(config, {
@@ -418,6 +424,8 @@ export class ClaudeAgentRuntime implements AgentRuntime {
             ? {}
             : { repositoryEnvironments }),
           ...(takeNotes === undefined ? {} : { takeNotes }),
+          ...(allowRules === undefined ? {} : { allowRules }),
+          ...(allowRulesLeftOut === undefined ? {} : { allowRulesLeftOut }),
           ...(privateRepositories === undefined ? {} : { privateRepositories }),
           ...(endsTurn === undefined ? {} : { endsTurn }),
           ...(commandEnded === undefined ? {} : { commandEnded }),

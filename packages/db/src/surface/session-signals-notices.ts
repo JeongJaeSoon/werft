@@ -62,11 +62,7 @@ export async function asTheyGoOut<
     rows.flatMap((row) => waitOf(row) ?? []),
   );
   for (const each of rows) {
-    const row = await withNoticeNow(
-      db,
-      await withoutClosedSession(db, each),
-      true,
-    );
+    const row = await withNoticeNow(db, await withoutClosedSession(db, each));
     const waitId = waitOf(row);
     const offer = offers.get(waitId ?? "");
     going.push(
@@ -99,11 +95,10 @@ export const asTheyAreEdited = (
       const now = {
         workspaceId: row.workspace_id as string,
         installationId: install.installationId,
-        sessionId: null,
+        sessionId: (row.session_id as string | null) ?? null,
         body,
       };
-      // Slack is asked of no private channel's members for an edit.
-      return { ...row, body: (await withNoticeNow(db, now, false)).body };
+      return { ...row, body: (await withNoticeNow(db, now)).body };
     }),
   );
 

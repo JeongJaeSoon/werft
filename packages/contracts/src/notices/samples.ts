@@ -40,7 +40,7 @@ const NO_ACCOUNTS = {
   invites: 0,
   agents: [],
 } satisfies NoticeFacts<"company_accounts_off">;
-const MAIL = "jiwoo@example.com";
+const MAIL = { holder: JIWOO.user, mail: "jiwoo@example.com" };
 
 const booked = {
   talk: TALK,
@@ -114,8 +114,13 @@ export const NOTICE_SAMPLES: {
     },
   },
   primary_owner_received: {
-    handed: { from: HARIN, by_operator: false, deletions: 0 },
-    handed_with_deletions: { from: HARIN, by_operator: false, deletions: 2 },
+    handed: { from: HARIN, by_operator: false, deletions: 0, still: false },
+    handed_with_deletions: {
+      from: HARIN,
+      by_operator: false,
+      deletions: 2,
+      still: true,
+    },
     operator: { from: HARIN, by_operator: true },
     first: { from: null, by_operator: true },
   },
@@ -159,7 +164,10 @@ export const NOTICE_SAMPLES: {
     held_off: { ...NO_ACCOUNTS, held_off: [MAIL] },
     unlinked: { ...NO_ACCOUNTS, unlinked: [MAIL] },
     unlinked_off: { ...NO_ACCOUNTS, unlinked_off: [MAIL] },
-    held: { ...NO_ACCOUNTS, held: [MAIL, "dohyun@example.com"] },
+    held: {
+      ...NO_ACCOUNTS,
+      held: [MAIL, { holder: DOHYUN.user, mail: "dohyun@example.com" }],
+    },
     primary_owner: { ...NO_ACCOUNTS, primary_owner: [MAIL] },
     renamed: { ...NO_ACCOUNTS, renamed: [MAIL] },
     unnumbered: { ...NO_ACCOUNTS, unnumbered: [MAIL] },
@@ -223,6 +231,30 @@ export const NOTICE_SAMPLES: {
       urls: [],
     },
     unpushable: { ...ending, cause: "saves_failing", unpushable: true },
+    came_out: {
+      ...ending,
+      cause: "closed",
+      late: {
+        came_out: [
+          { work: "merge", result: "done" },
+          { work: "comment", result: "not_done" },
+          { work: "workflow_run", result: "done" },
+        ],
+        left: true,
+      },
+    },
+    came_out_whole: {
+      ...ending,
+      cause: "cut_off",
+      late: {
+        came_out: [
+          { work: "merge", result: "not_done" },
+          { work: "comment", result: "done" },
+          { work: "workflow_run", result: "not_done" },
+        ],
+        left: false,
+      },
+    },
   },
   work_finished: {
     finished: {

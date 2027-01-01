@@ -430,14 +430,17 @@ const logOf = ({ version, ...result }: Said) =>
 test("the chart's check is read by its last line, with names and no address", () => {
   expect(
     workerCheckResultOf(
-      logOf({
-        reached: ["api 10.96.0.7:3000", "metadata 169.254.169.254:80"],
-        verdict: "reachable",
-        version: "v0.7.0",
-      }),
+      `UNKNOWN  node port 10250 over IPv6 was not determined: this Pod has no IPv6 address
+WARNING  node port 2222 over IPv6: an address not confirmed to be the node's answers a Pod with the worker labels
+WARNING  node port 22 answers a Pod with the worker labels over IPv6: a worker can reach its own node
+${logOf({
+  reached: ["api 10.96.0.7:3000", "metadata 169.254.169.254:80"],
+  verdict: "reachable",
+  version: "v0.7.0",
+})}`,
     ),
   ).toEqual({
-    nodePorts: [10250],
+    nodePorts: [22, 10250],
     reached: ["api", "metadata"],
     verdict: "failed",
     version: "v0.7.0",

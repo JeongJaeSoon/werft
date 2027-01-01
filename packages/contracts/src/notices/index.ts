@@ -69,9 +69,10 @@ export function noticeTo({ kind, facts }: Notice): NoticeTo {
 }
 
 /** Whether the line above every screen tells it, and if before the others. */
-export function noticeBand(kind: NoticeKind): "first" | "rest" | null {
+export function noticeBand({ kind, facts }: Notice): "first" | "rest" | null {
   const definition = definitionOf(kind);
   if (definition.web !== "tab" || !definition.band) return null;
+  if (definition.band !== true && !definition.band(facts)) return null;
   return definition.first ? "first" : "rest";
 }
 

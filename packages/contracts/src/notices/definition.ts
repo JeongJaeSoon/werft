@@ -7,6 +7,8 @@ export const say = (ko: string, en: string, ja: string): NoticeText => ({
   en,
   ja,
 });
+/** What somebody typed, the same in every language. */
+export const typed = (text: string): NoticeText => say(text, text, text);
 
 /**
  * A person as a fact. Stored by their id alone; what they are called now is
@@ -19,6 +21,12 @@ export type NoticePerson = {
   /** They can no longer sign in here. */
   off?: boolean;
 };
+
+/**
+ * A member's email as a fact. Stored by the member's id alone; the address is
+ * filled in as the notice is sent or opened.
+ */
+export type NoticeAddress = { holder: string; mail?: string };
 
 /** An agent as a fact. A null `name`: the reader may not see it. */
 export type NoticeAgent = { agent: string; name?: string | null };
@@ -80,9 +88,12 @@ export type NoticeRow = {
 };
 
 export type NoticeView = {
-  /** Who did what. `{name}` is the person given for it in `people`. */
+  /**
+   * Who did what, in the notice's own words. What anybody typed is never part
+   * of them: `{x}` stands for it, and it is given in `named`.
+   */
   title: NoticeText;
-  people?: Readonly<Record<string, NoticePerson>>;
+  named?: Readonly<Record<string, NoticePerson | NoticeAgent | NoticeText>>;
   /** Never says again what the title said. */
   lines: readonly (readonly [label: NoticeText, value: NoticeValue])[];
   /** What to do, or what the lines cannot say. */
@@ -132,8 +143,8 @@ export type NoticeDefinition<Facts> = Base<Facts> &
   (
     | {
         web: "tab";
-        /** It is told in the line above every screen, too. */
-        band?: true;
+        /** It is told in the line above every screen, too, or while this says so. */
+        band?: true | ((facts: Facts) => boolean);
         /** About the reader's own account: before the others in that line. */
         first?: true;
         view(facts: Facts): ListedNoticeView;

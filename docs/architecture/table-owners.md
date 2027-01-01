@@ -313,7 +313,7 @@
 | `slack_uninstall_purges` | `surface` | Wache. 앱을 지운 설치의 Slack 유래 내용 삭제 예약이자 무엇을 언제 지웠는지의 기록. 지우지 않는다 |
 | `slack_thread_status` | `surface` | Wache |
 | `surface_bindings` | `surface` | Wache |
-| `system_notices` | `surface` | Wache. 수신함의 "알림" 탭에 보이는 알림. 일 × 알림 종류 × 사람마다 하나이고, Slack으로 보냈는지와 상관없이 적는다. 사람, 에이전트, 세션은 ID만 두고 이름은 열 때 찾는다. 90일 뒤에 지우되, 할 일이 남은 알림은 끝날 때까지 둔다 |
+| `system_notices` | `surface` | Wache. 수신함의 "알림" 탭에 보이는 알림. 일 × 알림 종류 × 사람마다 하나이고, Slack으로 보냈는지와 상관없이 적는다. 사람과 그 메일 주소, 에이전트, 세션은 ID만 두고 이름과 주소는 열 때 찾는다. API 키와 로그인 서비스와 패키지의 이름, 요청한 바깥 주소, 거절하며 적은 사유는 그대로 둔다. ID를 모르고 이름이나 주소만 아는 사람은 그것을 둔다. 90일 뒤에 지우되, 할 일이 남은 알림은 끝날 때까지 둔다 |
 | `task_thread_mirrors` | `surface` | Wache |
 | `thread_personal_sessions` | `surface` | Wache. Slack 스레드에서 부탁해 본인만 쓰는 개인 세션과 그 스레드의 이음. 스레드 × 사람마다 하나. 세션 link는 두지 않는다. 세션이 지워지면 같이 지워진다 |
 | `agent_usage_targets` | `usage` | 걸침 |

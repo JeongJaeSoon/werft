@@ -1,5 +1,9 @@
 import type { components } from "@werft-ai/client";
-import type { AgentDetail, SavedSettings } from "@werft-ai/contracts";
+import type {
+  AgentDetail,
+  AutoModeAllowRuleChanges,
+  SavedSettings,
+} from "@werft-ai/contracts";
 import {
   Badge,
   ConfirmDialog,
@@ -24,6 +28,7 @@ import {
 } from "../../auth/limits.ts";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { MemberPhoto } from "../../components/agent-avatar.tsx";
+import { useAllowRuleChanges } from "../../components/allow-rules-data.ts";
 import { usePeopleNames } from "../../components/people-names.ts";
 import { settingsLine } from "../../components/settings-id.tsx";
 import {
@@ -31,7 +36,7 @@ import {
   PHONE_ROW,
   WRAPPED_CELL,
 } from "../../components/stacked-cells.ts";
-import { useI18n } from "../../i18n/i18n.tsx";
+import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
 import {
   mcpChange,
   receiptTitle,
@@ -120,6 +125,38 @@ function InstructionsNote({ settings }: { readonly settings: SavedSettings }) {
   );
 }
 
+type AllowRuleChange = AutoModeAllowRuleChanges["items"][number];
+
+const ALLOW_RULE_CHANGED = {
+  added: "allowRules.changed.added",
+  edited: "allowRules.changed.edited",
+  deleted: "allowRules.changed.deleted",
+} as const satisfies Record<AllowRuleChange["change"], MessageKey>;
+
+function AllowRuleChangeLines({
+  change,
+}: {
+  readonly change: AllowRuleChange;
+}) {
+  const { t } = useI18n();
+  const line = (label: MessageKey, text: string | null) =>
+    text === null ? null : (
+      <Text
+        as="span"
+        variant="meta"
+        className="whitespace-pre-wrap wrap-anywhere"
+      >
+        {t(label)}: {text}
+      </Text>
+    );
+  return (
+    <>
+      {line("agentAccess.activity.before", change.text_before)}
+      {line("agentAccess.activity.after", change.text_after)}
+    </>
+  );
+}
+
 function McpChangeLines({ receipt }: { readonly receipt: Receipt }) {
   const { t } = useI18n();
   const change = mcpChange(receipt, t);
@@ -143,7 +180,12 @@ type Entry =
       readonly at: string;
       readonly item: SavedSettings;
     }
-  | { readonly kind: "access"; readonly at: string; readonly item: Receipt };
+  | { readonly kind: "access"; readonly at: string; readonly item: Receipt }
+  | {
+      readonly kind: "allowRule";
+      readonly at: string;
+      readonly item: AllowRuleChange;
+    };
 
 export function SettingsHistory({
   detail,
@@ -165,7 +207,12 @@ export function SettingsHistory({
   const used = everUsed(detail);
   const labels = used.flatMap((item) => (item.label ? [item.label] : []));
   const activity = useAgentGitHubActivity(detail.agent.id, shown);
-  const known = [...(detail.people ?? []), ...(activity.data?.people ?? [])];
+  const allowRules = useAllowRuleChanges(detail.agent.id, shown);
+  const known = [
+    ...(detail.people ?? []),
+    ...(activity.data?.people ?? []),
+    ...(allowRules.data?.people ?? []),
+  ];
   const names = usePeopleNames(known);
   const people = new Map(known.map((person) => [person.user_id, person]));
   const nameOf = (userId: string | null | undefined) =>
@@ -200,6 +247,9 @@ export function SettingsHistory({
           receipt.status !== "failed",
       )
       .map((item): Entry => ({ kind: "access", at: item.created_at, item })),
+    ...(allowRules.data?.items ?? []).map(
+      (item): Entry => ({ kind: "allowRule", at: item.changed_at, item }),
+    ),
   ].sort((a, b) => b.at.localeCompare(a.at));
   const cards = new Map(detail.versions.map((v) => [v.id, v.card]));
   const cardOf = (versionId: string) => cards.get(versionId);
@@ -263,6 +313,33 @@ export function SettingsHistory({
             </TableHeader>
             <TableBody>
               {entries.map((entry) => {
+                if (entry.kind === "allowRule") {
+                  const { item } = entry;
+                  return (
+                    <TableRow
+                      key={item.receipt_id}
+                      data-kind="allow-rule"
+                      className={PHONE_ROW}
+                    >
+                      <TableCell className={WHEN_CELL}>
+                        {at(item.changed_at)}
+                      </TableCell>
+                      {madeBy(nameOf(item.changed_by), item.changed_by)}
+                      <TableCell keepOnPhone className={WRAPPED_CELL}>
+                        <div className="flex min-w-0 flex-col gap-[var(--werft-row-line-gap)]">
+                          <Text as="span" weight="medium">
+                            {t(ALLOW_RULE_CHANGED[item.change])}
+                          </Text>
+                          <AllowRuleChangeLines change={item} />
+                          <Text as="span" variant="meta">
+                            {t("agent.settingsHistory.accessKept")}
+                          </Text>
+                        </div>
+                      </TableCell>
+                      <TableCell variant="actions">{null}</TableCell>
+                    </TableRow>
+                  );
+                }
                 if (entry.kind === "access") {
                   const { actor } = entry.item;
                   return (

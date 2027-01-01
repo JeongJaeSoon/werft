@@ -132,7 +132,7 @@ export const CONVERSATION_NOTICES = {
               "{by} scheduled a conversation for deletion",
               "{by}さんが会話の削除を予約しました",
             ),
-            people: { by: f.by },
+            named: { by: f.by },
             lines: [
               [LABEL.reason, reasonOf(f.reason)],
               [
@@ -180,7 +180,7 @@ export const CONVERSATION_NOTICES = {
                     "{by} cancelled the deletion of a conversation",
                     "{by}さんが会話の削除予約を取り消しました",
                   ),
-            ...(f.over && { people: { by: f.over } }),
+            ...(f.over && { named: { by: f.over } }),
             lines: [agent],
             note: f.returned ? RETURNED : STAYS_HIDDEN,
             open: f.returned ? null : openHidden(f.hidden),
@@ -420,7 +420,7 @@ export const CONVERSATION_NOTICES = {
               "{by} cancelled the deletion you scheduled",
               "あなたが予約した会話の削除を、{by}さんが取り消しました",
             ),
-      ...(f.by && { people: { by: f.by } }),
+      ...(f.by && { named: { by: f.by } }),
       lines: [[LABEL.agent, f.talk.agent]],
       note: f.hidden === null ? RETURNED : STAYS_HIDDEN,
       open: f.hidden === null ? null : openHidden(f.hidden),

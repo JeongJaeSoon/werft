@@ -1,5 +1,6 @@
 import type {
   Notice,
+  NoticeAddress,
   NoticeAgent,
   NoticePerson,
   NoticeSession,
@@ -24,6 +25,7 @@ import {
   memberships,
   sessions,
   users,
+  workspaces,
 } from "../schema.ts";
 import { surelyOpensSession } from "./surely-opens-session.ts";
 
@@ -32,6 +34,7 @@ type Filling = {
   person(person: NoticePerson): NoticePerson;
   agent(agent: NoticeAgent): NoticeAgent;
   session(session: NoticeSession): NoticeSession;
+  address(address: NoticeAddress): NoticeAddress;
 };
 
 /** The facts with everything in them that is held by an id put in anew. */
@@ -39,6 +42,7 @@ function filled(value: unknown, by: Filling): unknown {
   if (Array.isArray(value)) return value.map((one) => filled(one, by));
   if (typeof value !== "object" || value === null) return value;
   if ("user" in value) return by.person(value as NoticePerson);
+  if ("holder" in value) return by.address(value as NoticeAddress);
   if ("agent" in value && typeof value.agent === "string") {
     return by.agent(value as NoticeAgent);
   }
@@ -53,12 +57,16 @@ function filled(value: unknown, by: Filling): unknown {
 const refilled = (notice: Notice, by: Filling): Notice =>
   ({ kind: notice.kind, facts: filled(notice.facts, by) }) as Notice;
 
-/** The notice as it is kept: people, agents and sessions by their ids. */
+/**
+ * The notice as it is kept: people, agents and sessions by their ids, and no
+ * address at all but whose it is.
+ */
 export const byIdAlone = (notice: Notice): Notice =>
   refilled(notice, {
     person: (one) => (one.user === null ? one : { user: one.user }),
     agent: (one) => (one.agent === "" ? one : { agent: one.agent }),
     session: ({ session }) => ({ session }),
+    address: ({ holder }) => ({ holder }),
   });
 
 /** The notice with no session called by its title. */
@@ -67,6 +75,7 @@ export const untitled = (notice: Notice): Notice =>
     person: (one) => one,
     agent: (one) => one,
     session: (one) => ({ ...one, title: null }),
+    address: (one) => one,
   });
 
 /** The only notices that may say what a session is called. */
@@ -81,6 +90,7 @@ function namedIn(notices: readonly Notice[]) {
     people: new Set<string>(),
     agents: new Set<string>(),
     sessions: new Set<string>(),
+    holders: new Set<string>(),
   };
   const add = (to: Set<string>, id: string | null) => {
     if (id !== null && UUID.test(id)) to.add(id);
@@ -99,6 +109,10 @@ function namedIn(notices: readonly Notice[]) {
         add(found.sessions, one.session);
         return one;
       },
+      address: (one) => {
+        add(found.holders, one.holder);
+        return one;
+      },
     });
   }
   return found;
@@ -110,8 +124,9 @@ export const peopleIn = (notices: readonly Notice[]): string[] => [
 
 /**
  * The notices as their reader may have them now: people by what they are
- * called, agents only where the reader sees them, and a session's title and
- * the way into it only where `opens` says that the reader opens it.
+ * called, members' addresses, agents only where the reader sees them, and a
+ * session's title and the way into it only where `opens` says that the reader
+ * opens it.
  */
 export async function noticesNow(
   db: Database,
@@ -121,11 +136,14 @@ export async function noticesNow(
 ): Promise<Notice[]> {
   const named = namedIn(notices);
   const people = new Map<string, NoticePerson>();
-  if (named.people.size > 0) {
+  const mails = new Map<string, string>();
+  if (named.people.size + named.holders.size > 0) {
     const rows = await db
       .select({
         user: users.id,
         name: users.displayName,
+        mail: sql<string | null>`CASE WHEN ${memberships.userId} IS NOT NULL
+          AND ${inArray(users.id, [...named.holders])} THEN ${users.email} END`,
         on: sql<boolean>`(${users.disabledAt} IS NULL AND ${memberships.userId} IS NOT NULL
           AND ${memberships.disabledAt} IS NULL)`,
       })
@@ -137,9 +155,10 @@ export async function noticesNow(
           eq(memberships.workspaceId, workspaceId),
         ),
       )
-      .where(inArray(users.id, [...named.people]));
-    for (const { user, name, on } of rows) {
+      .where(inArray(users.id, [...named.people, ...named.holders]));
+    for (const { user, name, mail, on } of rows) {
       people.set(user, { user, name, ...(!on && { off: true }) });
+      if (mail !== null) mails.set(user, mail);
     }
   }
   const shown = new Map<string, string>();
@@ -175,11 +194,11 @@ export async function noticesNow(
       .where(eq(sessions.id, sessionId));
     opened.set(sessionId, row?.title ?? null);
   }
-  const waiting = notices.some(({ kind }) => kind === "primary_owner_received")
-    ? await deletionsWaitingOn(db, { workspaceId, userId })
-    : 0;
+  const primary = notices.some(({ kind }) => kind === "primary_owner_received")
+    ? await asPrimaryOwner(db, { workspaceId, userId })
+    : null;
   return notices.map((notice) =>
-    refilled(withDeletions(notice, waiting), {
+    refilled(ofPrimaryOwner(notice, primary), {
       person: (one) =>
         one.user === null
           ? one
@@ -194,14 +213,38 @@ export async function noticesNow(
         opens: opened.has(session),
         title: TITLED.has(notice.kind) ? (opened.get(session) ?? null) : null,
       }),
+      // One whose holder is not known here has what it was told with, if any.
+      address: (one) => {
+        const mail = mails.get(one.holder);
+        return mail === undefined ? one : { holder: one.holder, mail };
+      },
     }),
   );
 }
 
-const withDeletions = (notice: Notice, deletions: number): Notice =>
-  notice.kind === "primary_owner_received"
-    ? { kind: notice.kind, facts: { ...notice.facts, deletions } }
+type AsPrimaryOwner = { still: boolean; deletions: number };
+const ofPrimaryOwner = (notice: Notice, now: AsPrimaryOwner | null): Notice =>
+  notice.kind === "primary_owner_received" && now !== null
+    ? { kind: notice.kind, facts: { ...notice.facts, ...now } }
     : notice;
+
+/** Whether they are the primary owner now, and what then waits on them. */
+async function asPrimaryOwner(
+  db: Database,
+  { workspaceId, userId }: NoticeReader,
+): Promise<AsPrimaryOwner> {
+  const still = await db.$count(
+    workspaces,
+    and(
+      eq(workspaces.id, workspaceId),
+      eq(workspaces.primaryOwnerUserId, userId),
+    ),
+  );
+  return {
+    still: still > 0,
+    deletions: await deletionsWaitingOn(db, { workspaceId, userId }),
+  };
+}
 
 /** How many booked deletions the person, if the primary owner now, looks after. */
 async function deletionsWaitingOn(

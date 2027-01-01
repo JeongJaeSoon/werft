@@ -47,9 +47,15 @@ const claimOf = (channelId: string): SurfaceCardClaim => ({
 });
 
 /** What one pass over the call does to its message, and how it leaves it. */
-async function settleWith(channelId: string, waits: boolean) {
+async function settleWith(
+  channelId: string,
+  waits: boolean,
+  more: Partial<SurfaceCardClaim["body"]> = {},
+  row: Partial<SurfaceCardClaim> = {},
+) {
   const calls: unknown[][] = [];
-  const batches = [[claimOf(channelId)], []];
+  const claim = { ...claimOf(channelId), ...row };
+  const batches = [[{ ...claim, body: { ...claim.body, ...more } }], []];
   const did = async (name: string, input?: unknown) => {
     calls.push([name, input]);
     return true;
@@ -60,6 +66,7 @@ async function settleWith(channelId: string, waits: boolean) {
       markDue: async () => 0,
       claim: async () => batches.shift() ?? [],
       turnWaits: async () => waits,
+      standing: async () => ({ standing: "over" }),
       beginSend: async () => new Date(0),
       finish: () => did("finish"),
       skip: () => did("skip"),
@@ -77,6 +84,7 @@ async function settleWith(channelId: string, waits: boolean) {
     } as never,
     botToken: async () => "test-credential",
     logger: { info: () => {}, warn: () => {} },
+    consoleOrigin: "https://console.example",
     batchSize: 10,
     deadline: 1_000,
     now: () => 0,
@@ -88,6 +96,52 @@ test("a call is left as it is while its request waits", async () => {
   for (const channelId of ["C0ROOM1", "U0ADMIN"]) {
     expect(await settleWith(channelId, true)).toEqual([["skip", undefined]]);
   }
+});
+
+test("a DM on a private channel's work is left to a pass that can ask who is in it", async () => {
+  const member_of = {
+    user_id: crypto.randomUUID(),
+    channels: [{ agent_id: crypto.randomUUID(), channel_id: "C0ROOM1" }],
+  };
+  expect(await settleWith("U0ADMIN", false, { member_of })).toEqual([
+    ["defer", undefined],
+  ]);
+});
+
+test("the notice of an ended session still links it when it is drawn again", async () => {
+  const session = crypto.randomUUID();
+  const calls = await settleWith(
+    "U0ADMIN",
+    false,
+    {
+      called: false,
+      tells: "ending.closed",
+      person_notice: {
+        to: crypto.randomUUID(),
+        said: {
+          kind: "session_ended",
+          facts: {
+            as: "requester",
+            agent: { agent: "a1", name: "배포 지기" },
+            session: { session, title: null, opens: true },
+            cause: "closed",
+            work: ["push"],
+            urls: [],
+            at: "2026-12-25T00:00:00.000Z",
+          },
+        },
+      },
+    },
+    {
+      dedupeKey: `session_ending:${session}`,
+      rendered: "said:ending.closed",
+      inherited: true,
+    },
+  );
+  const edit = calls.find(([method]) => method === "updateMessage");
+  expect(JSON.stringify(edit)).toContain(
+    `https://console.example/sessions/${session}`,
+  );
 });
 
 test("once the request waits no more the thread's call is taken down, and a DM says no answer is needed, with no button", async () => {

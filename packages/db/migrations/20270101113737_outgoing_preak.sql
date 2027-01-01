@@ -1,0 +1,1 @@
+ALTER TABLE "session_sent_files" ADD COLUMN "unchecked_why" text;

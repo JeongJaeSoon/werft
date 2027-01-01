@@ -37,7 +37,7 @@ outcome: "남는 것마다 저장 위치, 가림, 삭제 시점, 읽을 수 있�
 | D20 | 스킬과 확장 묶음(모든 버전) | bucket `workspaces/<id>/bundles/` | 없음. 비밀 값으로 보이는 것이 있으면 저장하지 않음 | 삭제하지 않음 |
 | D21 | 웹 콘솔에서 올린 파일 | bucket `uploads/<workspace id>/`. 세션에 간 사본은 `sessions/<id>/` | 없음 | 보내지 않으면 `24`시간 뒤, 보내면 사본이 생긴 뒤. 사본은 D9와 같음. 객체 보호를 쓰지 않는 bucket에는 남음 |
 | D22 | [로그인 서비스가 알려 준 계정](#login-accounts) | PostgreSQL `login_directory_people`, `login_directories`, `login_methods`, `unlinked_members`, `held_address_notices` | 없음 | 로그인 서비스를 삭제할 때. 일부는 남음 |
-| D23 | 수신함의 [알림](/integrations/slack#notices). 사람, 에이전트, 세션은 ID만 | PostgreSQL `system_notices` | 없음 | `90`일 뒤. 할 일이 남은 알림은 끝난 뒤 |
+| D23 | 수신함의 [알림](/integrations/slack#notices). 사람과 그 메일 주소, 에이전트, 세션은 ID로만 남고 이름은 열 때 찾습니다. 글에 필요한 그 밖의 값은 그대로 남습니다: API 키와 로그인 서비스와 패키지의 이름, 요청한 바깥 주소, 거절하며 적은 사유. ID를 적지 않던 버전에서 온 알림은 이름이나 주소가 남을 수 있습니다 | PostgreSQL `system_notices` | 없음 | `90`일 뒤. 할 일이 남은 알림은 끝난 뒤 |
 
 DB와 bucket의 백업에는 위 내용이 그대로 들어간다. 백업의 보존과 열람은 Werft 밖에서 정한다.
 

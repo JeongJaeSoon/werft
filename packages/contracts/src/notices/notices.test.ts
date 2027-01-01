@@ -8,8 +8,10 @@ import {
   type ListedNotice,
   NOTICES,
   type Notice,
+  type NoticeAddress,
   type NoticeKind,
   type NoticePart,
+  noticeBand,
 } from "./index.ts";
 import { everyNotice, NOTICE_SAMPLES } from "./samples.ts";
 
@@ -93,11 +95,79 @@ test("a notice says something of each of its facts", () => {
     const given = new Set<string>();
     for (const facts of Object.values(NOTICE_SAMPLES[kind])) {
       for (const key of Object.keys(facts)) given.add(key);
-      wordsOf({ kind, facts: noting(facts, read) } as Notice, "ko");
+      const notice = { kind, facts: noting(facts, read) } as Notice;
+      wordsOf(notice, "ko");
+      noticeBand(notice);
     }
     for (const key of given) if (!read.has(key)) unread.push(`${kind}.${key}`);
   }
   expect(unread).toEqual([]);
+});
+
+/** Reasons that are Werft's own words, by the value. */
+const OWN_REASONS = new Set(["requested", "written"]);
+/** What anybody typed, by the fact it is in; an id, a state or a time is not. */
+const TYPED = new Set([
+  ...["name", "title", "mail", "method", "team", "repository", "reason"],
+  ...["from", "version", "addresses"],
+]);
+/** The facts with each typed text in `names` put in another's place. */
+function renamed(
+  value: unknown,
+  names: (was: string) => string,
+  key = "",
+): unknown {
+  if (typeof value === "string") {
+    return TYPED.has(key) && !OWN_REASONS.has(value) ? names(value) : value;
+  }
+  if (Array.isArray(value)) return value.map((one) => renamed(one, names, key));
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([at, one]) => [at, renamed(one, names, at)]),
+  );
+}
+
+test("what anybody typed is said as it was typed, whatever its letters", () => {
+  // Every name a title has a place for, and those any object answers to.
+  const places = new Set(["constructor", "toString", "__proto__"]);
+  for (const { notice } of everyNotice()) {
+    const { title } = NOTICES[notice.kind].view(notice.facts as never);
+    for (const [, name] of title.en.matchAll(/\{(\w+)\}/g)) {
+      places.add(name as string);
+    }
+  }
+  expect(places.size).toBeGreaterThan(5);
+  for (const { state, notice } of everyNotice()) {
+    for (const locale of USER_LOCALE_VALUES) {
+      const said = (names: (was: string) => string) =>
+        wordsOf(
+          { kind: notice.kind, facts: renamed(notice.facts, names) } as Notice,
+          locale,
+        ).words;
+      const plain = said((was) => `⟦${was}⟧`);
+      for (const place of places) {
+        const hostile = (was: string) => `{${place}}$&${was}{${place}}`;
+        expect([state, ...said(hostile)]).toEqual([
+          state,
+          ...plain.map((word) =>
+            word.replace(/⟦(.*?)⟧/g, (_, was) => hostile(was)),
+          ),
+        ]);
+      }
+    }
+  }
+});
+
+test("the line above every screen tells of the primary owner's role while the reader has it", () => {
+  const { handed, handed_with_deletions, first } =
+    NOTICE_SAMPLES.primary_owner_received;
+  const band = (facts: typeof handed) =>
+    facts && noticeBand({ kind: "primary_owner_received", facts });
+  expect([band(handed_with_deletions), band(handed), band(first)]).toEqual([
+    "rest",
+    null,
+    null,
+  ]);
 });
 
 test("nothing that only some readers may see is said to the others", () => {
@@ -114,12 +184,15 @@ test("nothing that only some readers may see is said to the others", () => {
 test("a sign-in provider's notice names ten and counts the rest, and never tells who cannot sign in to do it", () => {
   const [sample] = Object.values(NOTICE_SAMPLES.company_accounts_off);
   if (sample === undefined) throw new Error("no sample");
-  const many = Array.from({ length: 12 }, (_, at) => `p${at}@acme.test`);
+  const many = Array.from({ length: 12 }, (_, at) => ({
+    holder: `${at}`,
+    mail: `p${at}@acme.test`,
+  }));
   const nobody = Object.fromEntries(
     Object.entries(sample).filter(([, value]) => Array.isArray(value)),
   );
   for (const key of Object.keys(nobody)) nobody[key] = [];
-  const said = (stuck: string[]) =>
+  const said = (stuck: NoticeAddress[]) =>
     wordsOf(
       {
         kind: "company_accounts_off",

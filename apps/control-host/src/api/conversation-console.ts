@@ -105,6 +105,7 @@ export function conversationConsoleRoutes(deps: {
   /** Tells whether an owner is in one, as it is deleted. */
   channelMembers: Parameters<typeof createChannelOwners>[1];
   moves: DmMoves;
+  logger: StructuredLogger;
 }): {
   register: (router: ApiRouter) => void;
   talks: {
@@ -205,6 +206,7 @@ export function conversationConsoleRoutes(deps: {
   const systemNotices = createSystemNoticeService({
     authorization,
     notices: createPostgresSystemNoticeStore(db),
+    logger: deps.logger,
   });
   return {
     talks: { directMessages, hiding },

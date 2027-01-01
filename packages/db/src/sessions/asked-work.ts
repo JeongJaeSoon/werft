@@ -7,7 +7,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { sqlLiterals } from "../sql-literals.ts";
 import { CARRIED_BY_BOUNDARY_STOP } from "./boundary-stop.ts";
 import type { Expression } from "./session-fragments.ts";
-import { stopNames } from "./session-rest.ts";
+import { stopNames, timeOf } from "./session-rest.ts";
 import { ownTurn } from "./turn-projections.ts";
 
 // The work a person asked for, as the turn that began it and every turn that
@@ -24,6 +24,26 @@ export const askedPost = (t: SQL) => sql`coalesce(${t}.slack_message, (
   WHERE ap.session_id = ${t}.session_id AND ap.sequence = ${t}.asked_sequence))`;
 
 const askedOf = (t: SQL) => sql`coalesce(${t}.asked_sequence, ${t}.sequence)`;
+
+const setBy = (t: SQL) => sql`coalesce(${t}.asked_sequence,
+  CASE WHEN ${timeOf(t)} IS NOT NULL
+    THEN (${t}.requester_auth #>> '{carried_from,turn}')::int END)`;
+
+/**
+ * The turn whose words the turns row `t` answers: that of its work, and for
+ * one a time woke, that of the turn that set the time, which may itself be one
+ * a time woke.
+ */
+export const answeredTurn = (t: SQL) => sql`CASE
+  WHEN ${t}.requester_auth ->> 'method' = 'wait' THEN (
+    WITH RECURSIVE back (sequence, since) AS (
+      SELECT ${t}.sequence, ${setBy(t)}
+      UNION
+      SELECT bt.sequence, ${setBy(sql`bt`)} FROM back
+      JOIN turns bt ON bt.session_id = ${t}.session_id
+        AND bt.sequence = back.since)
+    SELECT min(back.sequence) FROM back)
+  ELSE ${askedOf(t)} END`;
 
 const ofWork = (t: SQL, session: Expression, asked: Expression) =>
   sql`${t}.session_id = ${session} AND ${askedOf(t)} = ${asked}`;

@@ -106,7 +106,7 @@ export const PEOPLE_NOTICES = {
             "{person} is now an owner",
             "{person}さんがオーナーになりました",
           ),
-      ...(!f.you && { people: { person: f.person } }),
+      ...(!f.you && { named: { person: f.person } }),
       lines: [
         [
           f.via === "role_change" ? LABEL.addedBy : LABEL.invitedBy,
@@ -132,6 +132,8 @@ export const PEOPLE_NOTICES = {
     by_operator: boolean;
     /** Conversations waiting to be deleted, counted as it is sent or opened. */
     deletions?: number;
+    /** The reader is the primary owner now, looked at as it is opened. */
+    still?: boolean;
   }>()({
     to: "self",
     app: "werft",
@@ -142,7 +144,7 @@ export const PEOPLE_NOTICES = {
       "自分がプライマリーオーナーになった",
     ),
     web: "tab",
-    band: true,
+    band: (f) => f.still === true,
     view(f) {
       const handed = !f.by_operator && f.from !== null;
       return {
@@ -158,7 +160,7 @@ export const PEOPLE_NOTICES = {
               "You are now the primary owner",
               "プライマリーオーナーになりました",
             ),
-        ...(handed && f.from && { people: { from: f.from } }),
+        ...(handed && f.from && { named: { from: f.from } }),
         lines: [
           ...(f.by_operator && f.from ? [[LABEL.before, f.from] as const] : []),
           ...(f.by_operator ? [[LABEL.changedBy, OPERATOR] as const] : []),
@@ -218,7 +220,7 @@ export const PEOPLE_NOTICES = {
             "You made {to} the primary owner",
             "{to}さんにプライマリーオーナーを譲渡しました",
           ),
-      people: { to: f.to },
+      named: { to: f.to },
       lines: f.by_operator ? [[LABEL.changedBy, OPERATOR]] : [],
       note: f.by_operator ? ASK.operator : ASK.tellOwner,
       open: MEMBERS,
@@ -268,7 +270,7 @@ export const PEOPLE_NOTICES = {
     ),
     web: "tab",
     view(f) {
-      const people = { person: f.person };
+      const named = { person: f.person };
       switch (f.how) {
         case "disabled": {
           const agents = agentNames(f.agents);
@@ -280,7 +282,7 @@ export const PEOPLE_NOTICES = {
               "{person}'s Werft account was disabled",
               "{person}さんの Werft アカウントが無効化されました",
             ),
-            people,
+            named,
             lines: [
               [LABEL.reason, SLACK_OFF.line],
               [
@@ -324,7 +326,7 @@ export const PEOPLE_NOTICES = {
               "{person} can no longer sign in",
               "{person}さんのログインを停止しました",
             ),
-            people,
+            named,
             lines: [[LABEL.reason, SLACK_OFF.line]],
             note: say(
               "이 사람이 없으면 워크스페이스를 관리할 수 없게 되어 비활성화하지 않고, 로그인과 개인 API 키만 막았습니다. 오너 역할은 그대로입니다. 회사를 떠난 사람이라면 서버 운영자에게 다른 오너를 프라이머리 오너로 지정해 달라고 하세요. 로그인할 수 있는 다른 오너가 자리를 이어받으면 비활성화됩니다. 계속 일하는 사람이라면 멤버 화면에서 막은 것을 풀 수 있습니다.",
@@ -347,7 +349,7 @@ export const PEOPLE_NOTICES = {
               "One of {person}'s Slack accounts was deactivated",
               "{person}さんの Slack アカウントの 1 つが無効化されました",
             ),
-            people,
+            named,
             lines: [],
             note: say(
               "다른 Slack 계정이 있어 그대로 두었습니다. 회사를 떠났다면 멤버 화면에서 비활성화하세요.",

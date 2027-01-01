@@ -4,6 +4,7 @@ import {
   type NoticeText,
   notice,
   say,
+  typed,
 } from "./definition.ts";
 import { LABEL, listed } from "./words.ts";
 
@@ -47,7 +48,7 @@ type AddressAsk = {
 
 const firstAddress = ({ addresses }: AddressAsk): NoticeText => {
   const [first = ""] = addresses;
-  return say(first, first, first);
+  return typed(first);
 };
 
 export const AGENT_NOTICES = {
@@ -63,11 +64,12 @@ export const AGENT_NOTICES = {
     web: "none",
     view: ({ agent, team }) => ({
       title: say(
-        `${agent.name ?? ""} 에이전트를 게시했습니다`,
-        `${agent.name ?? ""} is published`,
-        `${agent.name ?? ""} を公開しました`,
+        "{agent} 에이전트를 게시했습니다",
+        "{agent} is published",
+        "{agent} を公開しました",
       ),
-      lines: [[LABEL.team, say(team, team, team)]],
+      named: { agent },
+      lines: [[LABEL.team, typed(team)]],
       open: openAgent(agent, null),
     }),
   }),
@@ -188,10 +190,11 @@ export const AGENT_NOTICES = {
     web: "inbox",
     view: ({ agent, repository }) => ({
       title: say(
-        `${repository} 저장소에서 Docker 사용을 요청했습니다`,
-        `${repository} requested Docker`,
-        `${repository} が Docker の利用をリクエストしました`,
+        "{repository} 저장소에서 Docker 사용을 요청했습니다",
+        "{repository} requested Docker",
+        "{repository} が Docker の利用をリクエストしました",
       ),
+      named: { repository: typed(repository) },
       lines: [[LABEL.agent, agent]],
       note: say(
         "막으면 이 에이전트의 모든 저장소에서 Docker를 쓸 수 없습니다.",
@@ -215,10 +218,11 @@ export const AGENT_NOTICES = {
     view: ({ agent }) => ({
       icon: "shield-minus",
       title: say(
-        `${agent.name ?? ""} 에이전트가 설정보다 낮은 격리 수준으로 시작되었습니다`,
-        `${agent.name ?? ""} started at a lower isolation level than set`,
-        `${agent.name ?? ""} が設定より低い分離レベルで起動しました`,
+        "{agent} 에이전트가 설정보다 낮은 격리 수준으로 시작되었습니다",
+        "{agent} started at a lower isolation level than set",
+        "{agent} が設定より低い分離レベルで起動しました",
       ),
+      named: { agent },
       lines: [
         [
           LABEL.level,
@@ -277,10 +281,11 @@ export const AGENT_NOTICES = {
     view: (f) => ({
       icon: "ban",
       title: say(
-        `${f.agent.name ?? ""} 에이전트의 세션에서 차단이 반복되고 있습니다`,
-        `A ${f.agent.name ?? ""} session keeps getting blocked`,
-        `${f.agent.name ?? ""} のセッションでブロックが続いています`,
+        "{agent} 에이전트의 세션에서 차단이 반복되고 있습니다",
+        "A {agent} session keeps getting blocked",
+        "{agent} のセッションでブロックが続いています",
       ),
+      named: { agent: f.agent },
       lines: [
         [
           LABEL.signals,
@@ -401,11 +406,7 @@ export const AGENT_NOTICES = {
               "Your address request was refused",
               "アドレスの許可申請が拒否されました",
             ),
-            lines: [
-              [LABEL.reason, say(f.reason, f.reason, f.reason)],
-              addresses,
-              agent,
-            ],
+            lines: [[LABEL.reason, typed(f.reason)], addresses, agent],
             open,
             row: {
               short: say(

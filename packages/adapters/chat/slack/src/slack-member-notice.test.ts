@@ -346,6 +346,23 @@ describe("a pass", () => {
     ]);
   });
 
+  test("one that cannot be drawn is not sent, and the next still goes", async () => {
+    const undrawable = { ...claimOf("ada"), notice: null as never };
+    const posted: string[] = [];
+    const { settled } = await pass(
+      [undrawable, claimOf("bo")],
+      async (_token, { channelId }) => {
+        posted.push(channelId);
+        return answer({});
+      },
+    );
+    expect(posted).toEqual(["U0BO"]);
+    expect(settled.map(([id, { status }]) => [id, status])).toEqual([
+      ["ada", "uncertain"],
+      ["bo", "sent"],
+    ]);
+  });
+
   test("with no readable token nothing is posted, and it waits", async () => {
     let calls = 0;
     const { settled } = await pass(

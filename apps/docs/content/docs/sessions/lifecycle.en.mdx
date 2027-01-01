@@ -164,7 +164,7 @@ When the worker goes away or storage does not answer, the turn ends as `failed` 
 
 - **When nothing reached outside**, Werft runs the same request again, up to three times counting the first.
 - **When it may have reached outside**, it is not run again by itself (`may_have_reached_outside`). Check what was already done, then go on with **Continue** in the console or Slack (when that is not possible, the console shows why, and the API says so in `continue_refused`), or [`POST …/turns/{turn_id}/continue`](/reference/http-api/messages-and-turns/continueSessionTurn).
-- **When the result of a push or tool call is unknown**, Werft checks it on GitHub by reading for up to 15 minutes, and then waits for a person's next message. Meanwhile `status` is `idle` and `admission_state` is `recovery_required`, and the unconfirmed work is in `continues_from_save.unconfirmed_work`. A message from an agent key does not go on, so send a [recovery decision](#recovery-decision).
+- **When the result of a push or tool call is unknown**, Werft checks it on GitHub by reading for up to 15 minutes, and then waits for a person's next message. Meanwhile `status` is `idle` and `admission_state` is `recovery_required`, and the unconfirmed work is in `continues_from_save.unconfirmed_work`. A message from an agent key does not go on, so send a [recovery decision](#recovery-decision). When the result of a GitHub comment, a PR merge or a workflow run is confirmed within 15 minutes of saying it was not, the message already sent changes to that result. A direct message to someone who cannot see the session now does not change. For a workflow it says only whether the run was started.
 - **After 30 minutes with no output** (server setting `turn_stall_after_sec`), the turn ends as `failed` (`terminal_reason: turn_stalled`). It waits while a tool is really working.
 
 ### What remains when a session goes on [#what-survives]
@@ -222,6 +222,8 @@ Targeting a queued turn returns `409 TURN_NOT_STARTED`; targeting an already fin
 `pause` saves the files and the conversation in a checkpoint and shuts the worker down. `resume` restores them on a new worker. The [API guide](/reference/api-guide#control-and-receipts) has an example to run.
 
 Messages sent while `paused` return `409 SESSION_PAUSED` (except `awaiting_input` and [`heavy_token_use`](#heavy-token-use)). If draining takes over 60 seconds, `attention` becomes `PAUSE_BLOCKED`—answer or interrupt open requests.
+
+A turn waiting on a question or an approval does not hold the pause: it is saved and stopped at once. Answering the request meanwhile returns `409 SESSION_PAUSED`. After `resume` the session waits for the same request again with `pause_reason: awaiting_input`, and the answer carries the work on. An answer given before the pause is kept and used after the `resume`. A turn whose work cannot be saved at that point is not stopped at once: as before, it waits for the answer, or until the request expires, and then pauses.
 
 Reference: [`POST /v1/sessions/{id}/pause`](/reference/http-api/session-control/pauseSession), [`POST /v1/sessions/{id}/resume`](/reference/http-api/session-control/resumeSession)
 

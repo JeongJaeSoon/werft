@@ -299,9 +299,7 @@ export * from "./access-control/view-marks.ts";
 export * from "./access-control/workspace-settings.ts";
 export * from "./action/pull-requests.ts";
 export * from "./action/session-pushes.ts";
-export * from "./agents/agents.ts";
-export * from "./agents/release-mcp.ts";
-export * from "./agents/repository-configs.ts";
+export * from "./agents/exports.ts";
 export { applyDeletionRecords } from "./apply-deletion-records.ts";
 export {
   listSlotHoldingWorkerSessions,
@@ -544,6 +542,7 @@ export {
 } from "./sessions/repository-inputs.ts";
 export { lockedNotRunnable } from "./sessions/runnable-gates.ts";
 export * from "./sessions/scheduler-wake.ts";
+export * from "./sessions/session-allow-rules.ts";
 export {
   parkDueRequests,
   timedParkDecision,
@@ -1342,18 +1341,6 @@ export {
   credentialLifetimesSection,
   workspaceSettingsSection,
 } from "./access-control/setting-section.ts";
-export * from "./agents/agent-budget.ts";
-export * from "./agents/agent-emergency-stop.ts";
-export * from "./agents/channel-search.ts";
-export * from "./agents/dm-enabled.ts";
-export * from "./agents/public-web-read.ts";
-export { agentNameOf } from "./agents/release-agent-name.ts";
-export {
-  type ActiveAgentCard,
-  activeAgentCard,
-} from "./agents/session-agents-md.ts";
-export * from "./agents/web-search.ts";
-export * from "./agents/workspace-emergency-stop.ts";
 export { apiConnectionsSection } from "./extensions/api-connections/setting-section.ts";
 export { mcpServersSection } from "./extensions/mcp/setting-section.ts";
 export {

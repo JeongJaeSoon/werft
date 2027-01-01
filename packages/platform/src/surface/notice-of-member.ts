@@ -1,5 +1,6 @@
 import type {
   Notice,
+  NoticeAddress,
   NoticeAgent,
   NoticeFacts,
   NoticePerson,
@@ -148,12 +149,26 @@ export function noticeOf(row: MemberNotice): Notice {
         disabled_ids,
         blocked_ids,
         agent_ids,
+        address_ids,
         ...facts
       } = row.facts;
+      const holders = new Map(Object.entries(address_ids ?? {}));
+      const addresses = (of: readonly string[] = []): NoticeAddress[] =>
+        of.map((mail) => ({ holder: holders.get(mail) ?? "", mail }));
       return {
         kind: row.kind,
         facts: {
           ...facts,
+          unmatched: addresses(facts.unmatched),
+          held: addresses(facts.held),
+          held_off: addresses(facts.held_off),
+          unlinked: addresses(facts.unlinked),
+          unlinked_off: addresses(facts.unlinked_off),
+          primary_owner: addresses(facts.primary_owner),
+          renamed: addresses(facts.renamed),
+          unnumbered: addresses(facts.unnumbered),
+          sign_in_changed: addresses(facts.sign_in_changed),
+          stuck: addresses(facts.stuck),
           from: provider_name,
           disabled: people(facts.disabled, disabled_ids),
           blocked: people(facts.blocked, blocked_ids),

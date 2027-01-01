@@ -7,7 +7,8 @@ import { migrate } from "./migrate.ts";
 import * as schema from "./schema.ts";
 import { sessions } from "./schema.ts";
 import { ATTEMPT_PHASE_ORDER } from "./sessions/heartbeat.ts";
-import { runnableCondition, runsHere } from "./sessions/worker-unit-of-work.ts";
+import { runsHere } from "./sessions/placement-here.ts";
+import { runnableCondition } from "./sessions/worker-unit-of-work.ts";
 import { sessionPinColumns } from "./testing/spec-pins.ts";
 
 // The claim picks candidates with runnableCondition in SQL and re-checks the

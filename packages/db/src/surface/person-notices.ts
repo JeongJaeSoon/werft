@@ -54,26 +54,25 @@ export async function personNoticeBody(
 }
 
 /**
- * The row with its notice as its person may have it now. `asks`: Slack is asked
- * about the members of the row's private channels before it goes, so its session
- * may be named to them. Where a row names its session, its person opened it as
- * the row was taken: they are not told otherwise, only not what it is called
- * unless that is sure. What cannot be read leaves the row its plain text.
+ * The row with its notice as its person may have it now. Slack is asked about
+ * the members of the private channels it names (`member_of`) before it goes or
+ * is edited, so its session may be named to them. Where a row names its session,
+ * its person opened it as the row was taken: they are not told otherwise, only
+ * not what it is called unless that is sure. What cannot be read leaves the row
+ * its plain text.
  */
 export async function withNoticeNow<
   T extends Pick<
     SurfaceOutboxEntry,
     "body" | "installationId" | "sessionId" | "workspaceId"
   >,
->(db: Database, row: T, asks: boolean): Promise<T> {
+>(db: Database, row: T): Promise<T> {
   const { person_notice: notice, ...body } = row.body;
   if (notice === undefined) return row;
   const reader = { workspaceId: row.workspaceId, userId: notice.to };
   try {
     const channels =
-      asks && body.member_of?.user_id === notice.to
-        ? body.member_of.channels
-        : [];
+      body.member_of?.user_id === notice.to ? body.member_of.channels : [];
     const [judged = notice.said] = await noticesNow(
       db,
       reader,

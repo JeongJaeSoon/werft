@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PermissionRequest } from "./driver.ts";
 import { buildSdkOptions } from "./runtime.ts";
@@ -11,7 +10,9 @@ let base: string;
 let workspace: string;
 
 beforeEach(async () => {
-  base = await mkdtemp(join(tmpdir(), "working-folder-"));
+  // The rules name the folder many times and have a size to keep to, so a long
+  // temporary path would end the session these gates stand for.
+  base = await mkdtemp("/tmp/working-folder-");
   workspace = join(base, "workspace");
   await mkdir(join(workspace, "payments", "api"), { recursive: true });
   await mkdir(join(workspace, "..hidden"));
@@ -58,6 +59,10 @@ describe("workingFolder", () => {
 });
 
 describe("the folder a person is asked about", () => {
+  // No folder on disk: the system's temp path can be too long for the rules.
+  const base = "/gone";
+  const workspace = "/gone/workspace";
+
   /** The gates of a run, and what it asked people. */
   function gates() {
     const asked: PermissionRequest[] = [];

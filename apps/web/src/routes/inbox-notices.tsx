@@ -121,7 +121,7 @@ function Row({
     <li
       data-selected={picked || undefined}
       className={cn(
-        "relative -mx-3 flex cursor-pointer items-center gap-3 rounded-row px-3 py-2.5 after:absolute after:inset-x-3 after:bottom-0 after:h-px after:bg-border last:after:hidden hover:bg-hover max-md:min-h-(--werft-phone-row-two) max-md:py-2",
+        "relative -mx-3 flex cursor-pointer items-center gap-3 rounded-row px-3 py-2.5 after:absolute after:inset-x-3 after:bottom-0 after:h-px after:bg-border last:after:hidden hover:bg-hover max-md:min-h-(--werft-phone-row-two) max-md:py-3",
         picked && "beside:bg-picked beside:hover:bg-picked",
       )}
       onClick={() => open(id)}

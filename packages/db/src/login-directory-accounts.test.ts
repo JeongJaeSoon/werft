@@ -217,7 +217,7 @@ const waiting = async () =>
 /** Every address told of, whatever was said of it. */
 const heldTold = async () =>
   (await waiting()).flatMap((facts) => APART.flatMap((as) => facts[as]));
-/** The same in the console's list. */
+/** Whose each of them is, in the console's list. */
 const heldListed = async () =>
   (
     await db
@@ -229,7 +229,7 @@ const heldListed = async () =>
           eq(systemNotices.kind, "company_accounts_off"),
         ),
       )
-  ).flatMap(({ facts }) => APART.flatMap((as) => (facts as Facts)[as]));
+  ).flatMap(({ facts }) => APART.flatMap((as) => facts[as]));
 const toldAs = async (as: keyof Omit<Facts, "provider_id">) =>
   (await waiting()).flatMap((facts) => facts[as]);
 
@@ -2895,10 +2895,10 @@ describe("what the owners are told to do", () => {
     const tries = () =>
       d.store.addressHeld({ issuer: d.provider.issuer, address });
     await tries();
-    expect(await heldListed()).toEqual([address]);
+    expect(await heldListed()).toEqual([{ holder: idOf(w.member) }]);
     await db.insert(linkedAccounts).values(links);
     await tries();
-    expect(await heldListed()).toEqual([address]);
+    expect(await heldListed()).toEqual([{ holder: idOf(w.member) }]);
     expect(await heldTold()).toEqual([]);
   });
 });
@@ -2966,7 +2966,7 @@ describe("the owners are told of a held address", () => {
     await noticesOn();
     await tries();
     expect(await heldTold()).toEqual([]);
-    expect(await heldListed()).toEqual([address]);
+    expect(await heldListed()).toEqual([{ holder: idOf(w.member) }]);
     // Past the time in which news of one provider is gathered.
     await db
       .update(systemNotices)
@@ -2976,7 +2976,8 @@ describe("the owners are told of a held address", () => {
     await tries();
     await tries();
     expect(await heldTold()).toEqual([address]);
-    expect(await heldListed()).toEqual([address, address]);
+    const theirs = { holder: idOf(w.member) };
+    expect(await heldListed()).toEqual([theirs, theirs]);
   });
 });
 

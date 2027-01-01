@@ -1,3 +1,4 @@
+import type { LateWork, LateWorkCameOut } from "../domain/late-work.ts";
 import type {
   EndingAskedAs,
   EndingCause,
@@ -9,6 +10,7 @@ import {
   type NoticeText,
   notice,
   say,
+  typed,
 } from "./definition.ts";
 import { LABEL } from "./words.ts";
 
@@ -22,7 +24,7 @@ export function titleLine(title: string): NoticeText {
     chars.length > TITLE_MAX
       ? `${chars.slice(0, TITLE_MAX - 1).join("")}…`
       : chars.join("");
-  return say(shown, shown, shown);
+  return typed(shown);
 }
 
 const sessionLine = ({ title }: NoticeSession) =>
@@ -84,6 +86,57 @@ const UNCONFIRMED = say(
   "Its work may already have reached outside services. We could not confirm whether it finished.",
   "作業がすでに外部サービスに反映されている可能性があります。終わったかどうかは確認できませんでした。",
 );
+const CAME_OUT: Readonly<
+  Record<
+    LateWorkCameOut["work"],
+    Readonly<Record<LateWorkCameOut["result"], NoticeText>>
+  >
+> = {
+  comment: {
+    done: say(
+      "GitHub 댓글은 올라갔습니다.",
+      "The GitHub comment was posted.",
+      "GitHub のコメントは投稿されました。",
+    ),
+    not_done: say(
+      "GitHub 댓글은 올라가지 않았습니다.",
+      "The GitHub comment was not posted.",
+      "GitHub のコメントは投稿されませんでした。",
+    ),
+  },
+  merge: {
+    done: say(
+      "PR은 병합되었습니다.",
+      "The PR was merged.",
+      "PR はマージされました。",
+    ),
+    not_done: say(
+      "PR은 병합되지 않았습니다.",
+      "The PR was not merged.",
+      "PR はマージされませんでした。",
+    ),
+  },
+  workflow_run: {
+    done: say(
+      "워크플로 실행은 시작되었습니다.",
+      "The workflow run was started.",
+      "ワークフローの実行は開始されました。",
+    ),
+    not_done: say(
+      "워크플로 실행은 시작되지 않았습니다.",
+      "The workflow run was not started.",
+      "ワークフローの実行は開始されませんでした。",
+    ),
+  },
+};
+
+/** What came out since, each once, then that the rest is not known. */
+const cameOut = ({ came_out, left }: LateWork): NoticeText =>
+  sentences(
+    ...new Set(came_out.map(({ work, result }) => CAME_OUT[work][result])),
+    left ? UNCONFIRMED : undefined,
+  );
+
 const LOST_UNSAVED = say(
   "끝내 저장하지 못하면 변경 사항과 대화가 사라집니다.",
   "If saving keeps failing, the changes and the conversation are lost.",
@@ -172,15 +225,16 @@ export const WORK_NOTICES = {
       return {
         title: f.agent.name
           ? say(
-              `${f.agent.name} 에이전트가 답을 기다립니다`,
-              `${f.agent.name} is waiting for your answer`,
-              `${f.agent.name} が回答を待っています`,
+              "{agent} 에이전트가 답을 기다립니다",
+              "{agent} is waiting for your answer",
+              "{agent} が回答を待っています",
             )
           : say(
               "에이전트가 답을 기다립니다",
               "An agent is waiting for your answer",
               "エージェントが回答を待っています",
             ),
+        named: { agent: f.agent },
         lines: [
           ...sessionLine(f.session),
           ...(f.channel === null
@@ -208,6 +262,8 @@ export const WORK_NOTICES = {
     at: string;
     /** No push can keep what was not saved. */
     unpushable?: boolean;
+    /** What of the work was confirmed since, for who sees the session. */
+    late?: LateWork;
   }>()({
     to: "self",
     app: "agent",
@@ -231,7 +287,9 @@ export const WORK_NOTICES = {
           ? LOST_UNSAVED
           : f.cause === "handed_unconfirmed"
             ? NOT_FAILED
-            : UNCONFIRMED;
+            : sees && f.late
+              ? cameOut(f.late)
+              : UNCONFIRMED;
       const hidden = UNSEEN[f.as === "requester" ? "requester" : "manager"];
       const next =
         f.cause === "saves_failing" && f.unpushable ? undefined : NEXT[f.cause];
@@ -284,15 +342,16 @@ export const WORK_NOTICES = {
     view: ({ agent, url }) => ({
       title: agent.name
         ? say(
-            `${agent.name} 에이전트가 부탁한 일을 마쳤습니다`,
-            `${agent.name} finished what you asked for`,
-            `${agent.name} が依頼された作業を終えました`,
+            "{agent} 에이전트가 부탁한 일을 마쳤습니다",
+            "{agent} finished what you asked for",
+            "{agent} が依頼された作業を終えました",
           )
         : say(
             "에이전트가 부탁한 일을 마쳤습니다",
             "An agent finished what you asked for",
             "エージェントが依頼された作業を終えました",
           ),
+      named: { agent },
       lines: [],
       links: [{ label: say("결과 보기", "See the result", "結果を見る"), url }],
       // What it opens is the post in Slack.

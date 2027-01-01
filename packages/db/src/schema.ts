@@ -6,6 +6,7 @@ export * from "./access-control/schema-login-directories.ts";
 export * from "./access-control/schema-permissions.ts";
 export * from "./action/schema.ts";
 export * from "./agents/schema.ts";
+export * from "./agents/schema-auto-mode-allow-rules.ts";
 export * from "./agents/schema-repository-notices.ts";
 export * from "./checkpoints/schema.ts";
 export * from "./conversations/schema.ts";

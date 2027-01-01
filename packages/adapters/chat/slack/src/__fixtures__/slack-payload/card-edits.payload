@@ -1,4 +1,29 @@
 {
+  "person-prompt-of-a-paused-session": [
+    [
+      "updateMessage",
+      {
+        "blocks": [
+          {
+            "elements": [
+              {
+                "text": "🛑 *The session is stopped. Resume it to answer*",
+                "type": "mrkdwn"
+              }
+            ],
+            "type": "context"
+          }
+        ],
+        "channelId": "C0OPS",
+        "text": "The session is stopped. Resume it to answer\nCheck it in the web console",
+        "ts": "200.000200"
+      }
+    ],
+    [
+      "finish",
+      "now:held"
+    ]
+  ],
   "request-gone": [
     [
       "abandon",

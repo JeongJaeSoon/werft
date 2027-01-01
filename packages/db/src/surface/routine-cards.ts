@@ -424,30 +424,6 @@ export function createPostgresRoutineCardStore(db: Database): RoutineCardStore {
       return rows.map(cardOf).reverse();
     },
 
-    async turnsOf(cards) {
-      const turnIds = new Map<string, string>();
-      const inSessions: string[] = [];
-      for (const { id, place } of cards) {
-        if ("turnId" in place) turnIds.set(id, place.turnId);
-        else inSessions.push(id);
-      }
-      if (inSessions.length > 0) {
-        const rows = rowsOf<{ id: string; turn_id: string }>(
-          await db.execute(sql`
-            SELECT card.id, turns.id::text AS turn_id
-            FROM routine_cards AS card
-            JOIN turns ON turns.session_id = card.session_id
-              AND turns.sequence = card.turn_sequence
-            WHERE card.id IN (${sql.join(
-              inSessions.map((id) => sql`${id}::uuid`),
-              sql`, `,
-            )})`),
-        );
-        for (const row of rows) turnIds.set(row.id, row.turn_id);
-      }
-      return turnIds;
-    },
-
     refresh: (card, routine) =>
       db.transaction(async (tx) => {
         const [row] = rowsOf<CardRow>(

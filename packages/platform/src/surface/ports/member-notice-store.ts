@@ -90,6 +90,8 @@ export type MemberNotice =
         disabled_ids?: string[];
         blocked_ids?: string[];
         agent_ids?: string[];
+        /** The member whose each address above is, by the address. */
+        address_ids?: Record<string, string>;
       };
     }
   /** To the owners: a provider's accounts have not been read since `since`. */

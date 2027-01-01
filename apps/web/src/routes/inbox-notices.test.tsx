@@ -40,7 +40,7 @@ function item(
     kind,
     created_at: new Date().toISOString(),
     read: false,
-    band: noticeBand(notice.kind),
+    band: noticeBand(notice),
     ...row,
     ...drawn,
     ...over,
@@ -93,14 +93,31 @@ describe("the notices tab", () => {
     expect(await screen.findByText("아직 알림이 없습니다.")).toBeDefined();
   });
 
-  test("says that the notices could not be read, not that there are none", async () => {
+  test("says that there are none only once they were read: until then that they load, or that they could not and how to try again", async () => {
+    const none = () => screen.queryByText("아직 알림이 없습니다.");
+    const answers: ((answer: Response) => void)[] = [];
     renderAt("/inbox?tab=notice", {
       [ME]: () => json(200, me()),
-      [NOTICES]: () => apiError(503, "INTERNAL", "Not now"),
+      "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
+      [NOTICES]: () =>
+        new Promise<Response>((resolve) => void answers.push(resolve)),
     });
-    expect(
-      await screen.findByText("알림을 불러오지 못했습니다."),
-    ).toBeDefined();
+    await tab("알림");
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await waitFor(() =>
+      expect(document.querySelector("main output")).not.toBeNull(),
+    );
+    expect(none()).toBeNull();
+    answers[0]?.(apiError(503, "INTERNAL", "Not now"));
+    await screen.findByText("알림을 불러오지 못했습니다.");
+    expect(none()).toBeNull();
+    const user = await setupUser();
+    await user.click(screen.getByRole("button", { name: "다시 시도" }));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    expect(none()).toBeNull();
+    answers[1]?.(json(200, { items: [] }));
+    await screen.findByText("아직 알림이 없습니다.");
+    expect(screen.queryByText("알림을 불러오지 못했습니다.")).toBeNull();
   });
 
   test("lists what is left to do first, then the rest by its day", async () => {

@@ -10,6 +10,7 @@ import {
   FOLLOW_UP_CHANNEL,
   followUpSession,
 } from "@werft-ai/db/testing/follow-ups";
+import { jsonResult, onPersonsClock } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { createTopicSessionsMoved } from "../api/api-metrics.ts";
 import {
@@ -85,6 +86,33 @@ describe("turnClockNotes", () => {
     if (woken == null) throw new Error("the reminder woke nothing");
     expect(await notes.ofConversation(woken)).toStartWith(TOKYO);
     expect(asked).toEqual(Array(3).fill(w.person.slackUserId));
+  });
+
+  test("a time a tool gives is told on the person's clock in a channel and in a one-to-one talk in Slack, and in UTC where Slack does not say", async () => {
+    const at = "2026-12-26T21:04:00.000Z";
+    const told = async (deps: SlackTimeZoneDeps, turnId: string) => {
+      const { content } = await onPersonsClock(
+        { call: async () => jsonResult({ started_at: at, id: "1" }) } as never,
+        () => notesOf(deps).zoneOfConversation(turnId),
+      ).call({}, {} as never);
+      return JSON.parse(content[0]?.text ?? "");
+    };
+    const { topicId } = await w.newThread();
+    const { turnId } = await w.askedTurn(topicId);
+    const tokyo = { started_at: "2026-12-27 06:04 (Asia/Tokyo)", id: "1" };
+    const { deps } = slack(async () => "Asia/Tokyo");
+    expect(await told(deps, turnId)).toEqual(tokyo);
+    await client.query(
+      `UPDATE conversation_turns SET slack_subject = jsonb_set(
+         slack_subject, '{subject,surface,channel_kind}', '"im"') WHERE id = $1`,
+      [turnId],
+    );
+    expect(await told(deps, turnId)).toEqual(tokyo);
+    expect(await told(slack(async () => null).deps, turnId)).toEqual({
+      started_at: at,
+      id: "1",
+    });
+    await w.answered(turnId);
   });
 
   test("a turn whose person's zone Slack does not say, refuses to say or is slow to say is told UTC, with the name of it", async () => {

@@ -956,6 +956,7 @@ describe("Slack interactions", () => {
             expireInflight: async () => 0,
             claim: async () => due.splice(0),
             turnWaits: async () => false,
+            standing: async () => ({ standing: "over" }),
             beginSend: async () => new Date(),
             finish: async () => true,
             defer: async (_claim: unknown, as: { failed: boolean }) => {

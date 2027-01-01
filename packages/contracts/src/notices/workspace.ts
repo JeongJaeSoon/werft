@@ -35,7 +35,7 @@ export const WORKSPACE_NOTICES = {
               "{by} disconnected the Werft app from Slack",
               "{by}さんが Slack で Werft アプリの連携を解除しました",
             ),
-      ...(by && { people: { by } }),
+      ...(by && { named: { by } }),
       lines: [],
       note:
         by === null

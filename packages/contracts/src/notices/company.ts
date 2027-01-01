@@ -1,11 +1,13 @@
 import { type Apart, COMPANY_SENTENCES } from "./company-words.ts";
 import {
+  type NoticeAddress,
   type NoticeAgent,
   type NoticeIcon,
   type NoticePerson,
   type NoticeText,
   notice,
   say,
+  typed,
 } from "./definition.ts";
 import { agentNames, CHECK_LEFT, managerless } from "./people.ts";
 import { counted, LABEL, listed } from "./words.ts";
@@ -13,23 +15,23 @@ import { counted, LABEL, listed } from "./words.ts";
 // What a sign-in provider's word did to members' access, and what it left
 // undecided. The last cases name people by their address here.
 
+/** The facts that are addresses. */
+type Addressed = Apart | "unmatched" | "held_off" | "stuck";
+
 type AccountsOff = {
   /** The provider's name. */
   from: string;
   disabled: NoticePerson[];
   /** Only their sign-ins ended: the workspace cannot do without them. */
   blocked: NoticePerson[];
-  unmatched: string[];
-  held_off: string[];
-  /** Those who cannot sign in and connect an account. */
-  stuck: string[];
   /** The pending invites that ended with those disabled. */
   invites: number;
   /** The agents left with no active manager. */
   agents: NoticeAgent[];
   /** What of it is not done yet, as it is opened. */
   waiting?: { agents: NoticeAgent[]; blocked: boolean };
-} & Record<Apart, string[]>;
+  /** `stuck`: those who cannot sign in and connect an account. */
+} & Record<Addressed, NoticeAddress[]>;
 
 /** One title, and every paragraph told under it. */
 type Case = {
@@ -43,6 +45,8 @@ type Case = {
 
 const namesOf = (people: readonly NoticePerson[]) =>
   people.map(({ name }) => name ?? "");
+const mailsOf = (addresses: readonly NoticeAddress[]) =>
+  addresses.flatMap(({ mail }) => mail || []);
 
 const each = (
   make: (words: ReturnType<(typeof COMPANY_SENTENCES)["ko"]>) => string,
@@ -56,8 +60,9 @@ const each = (
 
 /** The paragraphs of one case: what to do is another one for the stuck. */
 function apart(f: AccountsOff, as: Apart): NoticeText[] {
-  const names = [...new Set(f[as])];
-  const isStuck = (name: string) => f.stuck.includes(name);
+  const names = [...new Set(mailsOf(f[as]))];
+  const stuck = new Set(mailsOf(f.stuck));
+  const isStuck = (name: string) => stuck.has(name);
   const can = names.filter((name) => !isStuck(name));
   const cannot = names.filter(isStuck);
   return [
@@ -119,6 +124,8 @@ const blockedTitle = (names: readonly string[], one: string): NoticeText =>
 function casesOf(f: AccountsOff): Case[] {
   const disabled = namesOf(f.disabled);
   const blocked = namesOf(f.blocked);
+  const unmatched = mailsOf(f.unmatched);
+  const heldOff = mailsOf(f.held_off);
   const cases: Case[] = [
     {
       title: disabledTitle(disabled),
@@ -156,19 +163,19 @@ function casesOf(f: AccountsOff): Case[] {
       ),
       short: TO_CHECK,
       icon: "unlink",
-      who: [...f.unmatched, ...f.held_off],
+      who: [...unmatched, ...heldOff],
       fact: say(
         "누구의 계정인지 모름",
         "Unknown whose account it is",
         "誰のアカウントか不明",
       ),
       notes: [
-        ...(f.unmatched.length === 0
+        ...(unmatched.length === 0
           ? []
-          : [each((words) => words.unmatched(words.all(f.unmatched)), f.from)]),
-        ...(f.held_off.length === 0
+          : [each((words) => words.unmatched(words.all(unmatched)), f.from)]),
+        ...(heldOff.length === 0
           ? []
-          : [each((words) => words.held_off(words.all(f.held_off)), f.from)]),
+          : [each((words) => words.held_off(words.all(heldOff)), f.from)]),
       ],
     },
     {
@@ -179,7 +186,7 @@ function casesOf(f: AccountsOff): Case[] {
       ),
       short: TO_CHECK,
       icon: "unlink",
-      who: [...f.unlinked, ...f.unlinked_off],
+      who: mailsOf([...f.unlinked, ...f.unlinked_off]),
       fact: say(
         "멤버와 연결이 끊김",
         "No longer linked to a member",
@@ -195,7 +202,7 @@ function casesOf(f: AccountsOff): Case[] {
       ),
       short: TO_CHECK,
       icon: "unlink",
-      who: f.held,
+      who: mailsOf(f.held),
       fact: say(
         "이메일이 다른 사람에게 남아 있음",
         "The email stays with someone else",
@@ -211,12 +218,12 @@ function casesOf(f: AccountsOff): Case[] {
       ),
       short: TO_CHECK,
       icon: "unlink",
-      who: [
+      who: mailsOf([
         ...f.primary_owner,
         ...f.renamed,
         ...f.unnumbered,
         ...f.sign_in_changed,
-      ],
+      ]),
       fact: say(
         "멤버와 연결되지 않음",
         "Not linked to a member",
@@ -245,7 +252,7 @@ const paragraphs = (notes: readonly NoticeText[]): NoticeText =>
 function firstOf(names: readonly string[]): NoticeText {
   const [first = "", ...rest] = [...new Set(names)];
   return rest.length === 0
-    ? say(first, first, first)
+    ? typed(first)
     : say(
         `${first} 외 ${rest.length}명`,
         `${first} and ${rest.length} more`,
@@ -283,7 +290,7 @@ export const COMPANY_NOTICES = {
       return {
         icon: top.icon,
         title: top.title,
-        ...(person && { people: { person } }),
+        ...(person && { named: { person } }),
         lines:
           f.disabled.length === 0
             ? []
@@ -347,10 +354,11 @@ export const COMPANY_NOTICES = {
     view: (f) => ({
       icon: "unplug",
       title: say(
-        `${f.from} 계정을 확인하지 못하고 있습니다`,
-        `${f.from} accounts cannot be checked`,
-        `${f.from} のアカウントを確認できていません`,
+        "{from} 계정을 확인하지 못하고 있습니다",
+        "{from} accounts cannot be checked",
+        "{from} のアカウントを確認できていません",
       ),
+      named: { from: typed(f.from) },
       lines: [[LABEL.unread, { at: f.since }]],
       note: say(
         "다시 연결할 때까지 회사에서 비활성화된 사람이 Werft에서는 비활성화되지 않습니다. 로그인 설정에서 Google 관리자가 다시 연결해야 합니다.",
@@ -371,7 +379,7 @@ export const COMPANY_NOTICES = {
           "Company accounts not checked",
           "会社アカウントの確認失敗",
         ),
-        who: say(f.from, f.from, f.from),
+        who: typed(f.from),
         fact: say(
           "비활성화가 반영되지 않음",
           "Deactivations don't reach Werft",

@@ -8,6 +8,7 @@ import {
   OPTIONAL_MCP_PARTS,
   type RuntimeConfig,
   repositoryInstructionsOn,
+  TOLD_ERRORS_READ_MAX,
 } from "@werft-ai/contracts";
 import {
   type CheckpointObjectStore,
@@ -352,7 +353,12 @@ export function createWorkerHost(
         (command) =>
           commandErrors(
             async (since_ms) =>
-              host && gateway.toldErrors?.({ ...host.scope, since_ms }),
+              host &&
+              gateway.toldErrors?.({
+                ...host.scope,
+                since_ms,
+                max: TOLD_ERRORS_READ_MAX,
+              }),
             command,
           ),
         (tool, input) =>
@@ -521,6 +527,12 @@ export function runtimeStart(
       ? {}
       : { repositoryEnvironments: launch.repositoryEnvironments }),
     ...(launch.takeNotes === undefined ? {} : { takeNotes: launch.takeNotes }),
+    ...(launch.allowRules === undefined
+      ? {}
+      : { allowRules: launch.allowRules }),
+    ...(launch.allowRulesLeftOut === undefined
+      ? {}
+      : { allowRulesLeftOut: launch.allowRulesLeftOut }),
     ...(launch.privateRepositories === undefined
       ? {}
       : { privateRepositories: launch.privateRepositories }),

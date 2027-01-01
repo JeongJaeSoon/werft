@@ -1,4 +1,4 @@
-import { type NoticeText, notice, say } from "./definition.ts";
+import { type NoticeText, notice, say, typed } from "./definition.ts";
 import { AN_OWNER, ASK, OPERATOR } from "./words.ts";
 
 type LoginChange = {
@@ -60,9 +60,9 @@ function changed({ method, change }: LoginChange): {
           }
         : {
             title: say(
-              `내 계정에 ${method} 로그인이 추가되었습니다`,
-              `${method} sign-in was added to your account`,
-              `アカウントに ${method} ログインが追加されました`,
+              "내 계정에 {method} 로그인이 추가되었습니다",
+              "{method} sign-in was added to your account",
+              "アカウントに {method} ログインが追加されました",
             ),
             short: say(
               `${method} 로그인 추가`,
@@ -84,9 +84,9 @@ function changed({ method, change }: LoginChange): {
           }
         : {
             title: say(
-              `내 계정에서 ${method} 로그인 연결이 해제되었습니다`,
-              `${method} sign-in was removed from your account`,
-              `アカウントの ${method} ログインの連携が解除されました`,
+              "내 계정에서 {method} 로그인 연결이 해제되었습니다",
+              "{method} sign-in was removed from your account",
+              "アカウントの {method} ログインの連携が解除されました",
             ),
             short: say(
               `${method} 로그인 해제`,
@@ -117,6 +117,7 @@ export const ACCOUNT_NOTICES = {
       return {
         icon: f.method === null ? "rectangle-ellipsis" : ICON[f.change],
         title,
+        ...(f.method !== null && { named: { method: typed(f.method) } }),
         lines: [],
         note,
         open: {
@@ -169,10 +170,11 @@ export const ACCOUNT_NOTICES = {
               "オーナーがあなたの API キーを失効させました",
             )
           : say(
-              `오너가 ‘${name}’ API 키를 폐기했습니다`,
-              `An owner revoked your API key “${name}”`,
-              `オーナーが API キー「${name}」を失効させました`,
+              "오너가 ‘{key}’ API 키를 폐기했습니다",
+              "An owner revoked your API key “{key}”",
+              "オーナーが API キー「{key}」を失効させました",
             ),
+      ...(name !== null && { named: { key: typed(name) } }),
       lines: [],
       note: say(
         "이 키로는 더 이상 접속할 수 없습니다.",
@@ -189,7 +191,7 @@ export const ACCOUNT_NOTICES = {
         fact:
           name === null
             ? say("더 이상 접속할 수 없음", "Can no longer connect", "接続不可")
-            : say(name, name, name),
+            : typed(name),
       },
     }),
   }),

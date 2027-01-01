@@ -197,15 +197,14 @@ describe("up.sh KIND_WORKERS", () => {
     });
   }
 
-  test("OrbStack's one-node cluster refuses workers", () => {
-    const run = up({ KIND_WORKERS: "3", CLUSTER_PROVIDER: "orbstack" });
+  test("a k3s cluster refuses workers", () => {
+    const run = up({
+      KIND_WORKERS: "3",
+      CLUSTER_PROVIDER: "k3s",
+      K3S_KUBECONFIG: "/dev/null",
+    });
     expect(run.code).toBe(1);
     expect(run.err).toContain("KIND_WORKERS needs CLUSTER_PROVIDER=kind");
-  });
-
-  test("OrbStack with no workers asked for installs", () => {
-    const run = up({ CLUSTER_PROVIDER: "orbstack" });
-    expect(run.code).toBe(9);
   });
 });
 

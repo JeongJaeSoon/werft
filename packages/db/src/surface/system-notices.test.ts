@@ -5,6 +5,7 @@ import {
   LISTED_NOTICE_KINDS,
   type Notice,
   type NoticeFacts,
+  noticeBand,
 } from "@werft-ai/contracts/notices";
 import type { Caller } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -13,10 +14,11 @@ import { drizzle } from "drizzle-orm/pglite";
 import {
   consumePasswordReset,
   issueOperatorPasswordReset,
+  issuePasswordReset,
 } from "../access-control/identity.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { agentAdmins, receipts, systemNotices } from "../schema.ts";
+import { agentAdmins, receipts, systemNotices, users } from "../schema.ts";
 import { type HidingWorld, hidingWorld } from "../testing/hiding.ts";
 import { idOf, person } from "../testing/people.ts";
 import {
@@ -142,6 +144,121 @@ test("a password the server operator's link set is told once, as set or as chang
   ]);
   expect(await listed(world.primaryOwner)).toEqual([]);
   expect(await listed(world.member)).toEqual([]);
+});
+
+test("a password set through an owner's link is told to nobody", async () => {
+  const tokenHash = randomBytes(32);
+  const [issuer] = await db
+    .select({ hash: users.passwordHash })
+    .from(users)
+    .where(eq(users.id, idOf(world.admin)));
+  const issued = await issuePasswordReset(db, {
+    id: randomUUID(),
+    userId: idOf(world.member),
+    workspaceId: world.workspaceId,
+    tokenHash,
+    issuedBy: idOf(world.admin),
+    issuerPasswordHash: issuer?.hash ?? "",
+    ttlMs: 60_000,
+    receiptId: randomUUID(),
+    requestId: randomUUID(),
+  });
+  expect(issued.outcome).toBe("issued");
+  const used = await consumePasswordReset(db, {
+    tokenHash,
+    passwordHash: randomBytes(16).toString("hex"),
+    receiptId: randomUUID(),
+    requestId: randomUUID(),
+  });
+  expect(used?.outcome).toBe("reset");
+  await collectNoticesOfReceipts(db, 200);
+  const here = eq(systemNotices.workspaceId, world.workspaceId);
+  expect(await db.$count(systemNotices, here)).toBe(0);
+});
+
+test("a notice is kept by ids alone: no name, title or address that came with it", async () => {
+  const [who, agent, session] = [
+    idOf(world.member),
+    world.agentId,
+    randomUUID(),
+  ];
+  const person_ = { user: who, name: "Kim Dohyun", off: true };
+  const address = { holder: who, mail: "dohyun@example.invalid" };
+  const nobody = {
+    ...{ unmatched: [], held_off: [], unlinked: [], unlinked_off: [] },
+    ...{ primary_owner: [], renamed: [], unnumbered: [], sign_in_changed: [] },
+  };
+  await keep(world.admin, {
+    kind: "company_accounts_off",
+    facts: {
+      ...nobody,
+      from: "Okta",
+      disabled: [person_],
+      blocked: [],
+      held: [address],
+      stuck: [address],
+      invites: 0,
+      agents: [{ agent, name: "Deploy keeper" }],
+    },
+  });
+  await keep(world.admin, {
+    kind: "address_requests_settled",
+    facts: {
+      agent: { agent, name: "Deploy keeper" },
+      addresses: ["api.example.com:443"],
+      state: "allowed",
+      asked_in: { session, title: "Fix the payment", opens: true },
+    },
+  });
+  const rows = await db
+    .select({ kind: systemNotices.kind, facts: systemNotices.facts })
+    .from(systemNotices);
+  expect(
+    Object.fromEntries(rows.map(({ kind, facts }) => [kind, facts])),
+  ).toEqual({
+    company_accounts_off: {
+      ...nobody,
+      from: "Okta",
+      disabled: [{ user: who }],
+      blocked: [],
+      held: [{ holder: who }],
+      stuck: [{ holder: who }],
+      invites: 0,
+      agents: [{ agent }],
+    },
+    address_requests_settled: {
+      agent: { agent },
+      addresses: ["api.example.com:443"],
+      state: "allowed",
+      asked_in: { session },
+    },
+  });
+  const held = async () =>
+    (await listed(world.admin)).flatMap(({ notice }) =>
+      notice.kind === "company_accounts_off" ? notice.facts.held : [],
+    );
+  await db.execute(sql`
+    UPDATE users SET email = 'renamed@example.invalid' WHERE id = ${who}::uuid`);
+  expect(await held()).toEqual([
+    { holder: who, mail: "renamed@example.invalid" },
+  ]);
+  // Who is no member here has no address to tell of.
+  await db.execute(sql`DELETE FROM memberships WHERE user_id = ${who}::uuid`);
+  expect(await held()).toEqual([{ holder: who }]);
+});
+
+test("the notice of the primary owner's role says whether they have it still", async () => {
+  await keep(world.primaryOwner, {
+    kind: "primary_owner_received",
+    facts: { from: null, by_operator: true },
+  });
+  const bands = async () =>
+    (await listed(world.primaryOwner)).map(({ notice }) => noticeBand(notice));
+  expect(await bands()).toEqual(["rest"]);
+  await db.execute(sql`
+    UPDATE workspaces SET primary_owner_user_id = ${idOf(world.admin)}::uuid
+    WHERE id = ${world.workspaceId}::uuid`);
+  expect(await bands()).toEqual([null]);
 });
 
 test("the end of the workspace's Slack app is told to the primary owner, but not of their own doing", async () => {

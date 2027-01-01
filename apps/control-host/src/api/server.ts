@@ -783,6 +783,7 @@ const slackBindings = wireSlackBindings(db, logger, {
 });
 const conversationConsole = conversationConsoleRoutes({
   db,
+  logger,
   secretKey,
   authorization,
   agents: agentStore,

@@ -45,7 +45,7 @@ const WEB = {
     "**通知**タブ、画面の一番上",
   ),
   tab: say("**알림** 탭", "**Notices** tab", "**通知**タブ"),
-  inbox: say("수신함의 다른 탭", "Another inbox tab", "受信箱のほかのタブ"),
+  inbox: say("수신함의 다른 탭", "Another inbox tab", "受信トレイのほかのタブ"),
   none: say("—", "—", "—"),
 };
 

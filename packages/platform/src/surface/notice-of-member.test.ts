@@ -83,6 +83,23 @@ const ROWS: { [Row in MemberNotice as Row["kind"]]: Row["facts"] } = {
   test: {},
 };
 
+test("an address is its member's where the ledger says whose it is", () => {
+  const member = crypto.randomUUID();
+  const facts = {
+    ...ROWS.company_accounts_off,
+    held: ["mina@example.com", "constructor"],
+    stuck: ["mina@example.com"],
+    address_ids: { "mina@example.com": member },
+  };
+  const drawn = noticeOf({ kind: "company_accounts_off", facts });
+  const mina = { holder: member, mail: "mina@example.com" };
+  expect(drawn.facts).toMatchObject({
+    held: [mina, { holder: "", mail: "constructor" }],
+    stuck: [mina],
+  });
+  expect(drawn.facts).not.toHaveProperty("address_ids");
+});
+
 test("[보안] each kind of the ledger is for the same person as the notice it is drawn from", () => {
   const drawnFor = Object.fromEntries(
     Object.entries(ROWS).map(([kind, facts]) => [

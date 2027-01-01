@@ -268,6 +268,21 @@ test("a closed session whose work outside nobody could confirm is stopped work t
   expect(history.location.pathname).toBe(`/sessions/${SESSION}`);
 });
 
+test("what was confirmed since is said by its name, and what is left as unconfirmed", async () => {
+  endingAt({
+    late_work: {
+      came_out: [
+        { work: "merge", result: "done" },
+        { work: "comment", result: "not_done" },
+      ],
+      left: true,
+    },
+  });
+  expect((await detail()).textContent).toContain(
+    "PR은 병합되었습니다. GitHub 댓글은 올라가지 않았습니다. 하던 일이 외부 서비스에 이미 반영되었을 수 있습니다. 끝났는지는 확인하지 못했습니다.",
+  );
+});
+
 test("work cut off by a request that expired says so first, and never that the session was closed", async () => {
   endingAt({ cause: "wait_expired" });
   const text = (await detail()).textContent ?? "";

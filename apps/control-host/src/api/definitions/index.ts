@@ -26,6 +26,7 @@ import { agentBudgetAlertsApi } from "./agents/agent-budget-alerts.ts";
 import { agentEmergencyStopApi } from "./agents/agent-emergency-stop.ts";
 import { agentsApi } from "./agents/agents.ts";
 import { assistantApi } from "./agents/assistant.ts";
+import { autoModeAllowRulesApi } from "./agents/auto-mode-allow-rules.ts";
 import { channelSearchApi } from "./agents/channel-search.ts";
 import { dmSettingsApi } from "./agents/dm-settings.ts";
 import { publicWebReadApi } from "./agents/public-web-read.ts";
@@ -237,4 +238,5 @@ export const API = {
   ...receiptsApi,
   ...modelCallsApi,
   ...packageSecurityApi,
+  ...autoModeAllowRulesApi,
 };

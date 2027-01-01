@@ -52,6 +52,7 @@ import {
   slackOutboxPresentation,
   slackOutboxText,
 } from "./slack-outbox-render.ts";
+import { withNoticeOrigin } from "./slack-person-notice.ts";
 import type { SlackPostFootReader } from "./slack-post-foot.ts";
 import { SLACK_REACTION_NAME } from "./slack-reaction.ts";
 import { slackRoutineProposalBody } from "./slack-routine-proposal.ts";
@@ -743,13 +744,8 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
               deps.consoleOrigin,
             ).toString()
           : modelLink;
-    const { person_notice: notice } = claim.body;
     const body = {
-      ...claim.body,
-      ...(notice !== undefined &&
-        deps.consoleOrigin !== null && {
-          person_notice: { ...notice, origin: deps.consoleOrigin },
-        }),
+      ...withNoticeOrigin(claim.body, deps.consoleOrigin),
       ...(link === undefined ? {} : { link_url: link }),
       ...(foot === null ? {} : { foot }),
     };

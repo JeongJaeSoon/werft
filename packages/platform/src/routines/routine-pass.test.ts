@@ -19,6 +19,7 @@ import {
 } from "../conversations/index.ts";
 import type { AuthorStanding } from "../conversations/text-authors.ts";
 import { InstallationConfigUnavailableError } from "../limits/index.ts";
+import type { UpdateUnderWay } from "../package-security/index.ts";
 import type { SessionService } from "../sessions/index.ts";
 import type {
   SessionLinkRecord,
@@ -614,7 +615,10 @@ function stage(
       | "unchanged"
       | "source_unreadable"
       | ((room: number) => string)
+      | UpdateUnderWay
     )[],
+    /** What each run skipped is kept with. */
+    underWay: [] as (UpdateUnderWay | undefined)[],
     /** What the channels it watches came to; null while one is still read. */
     channels: [] as LookAroundChannel[] | null,
     /** What the turns that read them read, and what Slack says of the writers. */
@@ -667,6 +671,7 @@ function stage(
         const at = decision.start ?? decision.skipped?.at ?? null;
         let run: RoutineRunRecord | null = null;
         if (at !== null && !world.runs.some((r) => r.scheduledAt === at)) {
+          if (decision.start === null) world.underWay.push(decision.underWay);
           run = {
             id: crypto.randomUUID(),
             routineId: routine.id,
@@ -739,7 +744,8 @@ function stage(
               providerTokens: tokens,
             };
       },
-      skipRun: async (runId, reason) => {
+      skipRun: async (runId, reason, underWay) => {
+        world.underWay.push(underWay);
         const run = world.runs.find((r) => r.id === runId);
         if (run === undefined || run.state !== "open") throw new Error("run");
         Object.assign(run, {
@@ -792,9 +798,10 @@ function stage(
       expect(updatesRepositoryId).toBe(routine.updatesRepositoryId as string);
       const [next = "unchanged", ...later] = world.updates;
       if (later.length > 0) world.updates = later;
-      return typeof next === "string"
-        ? { block: next }
-        : { block: null, say: next };
+      if (typeof next === "string") return { block: next };
+      return typeof next === "function"
+        ? { block: null, say: next }
+        : { block: "unchanged", underWay: next };
     },
     judgeLookAroundRuns: async (limit) => {
       world.judgesAsked.push(limit);
@@ -1082,6 +1089,27 @@ describe("a routine that updates a repository's packages", () => {
       { state: "skipped", reason: "unchanged", sessionId: null },
     ]);
     expect([world.noticed, world.opened]).toEqual([[], []]);
+  });
+
+  test("keeps with the run skipped which update was open, before it opened or as it did; with nothing to update, none", async () => {
+    const open: UpdateUnderWay = {
+      by: "pull_request",
+      sessionId: crypto.randomUUID(),
+      pullRequest: { number: 7, url: "https://example.invalid/pull/7" },
+    };
+    for (const [updates, kept] of [
+      [[open], open],
+      [[() => "lib 1.0.6 -> 1.0.8", open], open],
+      [["unchanged" as const], undefined],
+    ] as const) {
+      const { world, pass } = updating();
+      world.updates = [...updates];
+      await pass();
+      expect(world.runs).toMatchObject([
+        { state: "skipped", reason: "unchanged" },
+      ]);
+      expect(world.underWay).toEqual([kept]);
+    }
   });
 
   test("says it could not tell what there is to update, and not that nothing is", async () => {

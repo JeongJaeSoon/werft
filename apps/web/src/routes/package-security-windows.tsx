@@ -82,7 +82,8 @@ export function PackageWindow({
         ref={content}
         tabIndex={-1}
         aria-describedby={undefined}
-        className="max-h-[85vh] overflow-y-auto p-6 outline-none sm:max-w-140"
+        // A line cut short counts at its whole width in an `auto` column.
+        className="max-h-[85vh] grid-cols-[minmax(0,1fr)] overflow-y-auto p-6 outline-none sm:max-w-140"
         onCloseAutoFocus={focusBack(opener)}
       >
         {children}
@@ -186,7 +187,7 @@ export function OutsideLink({
       title={title}
       target="_blank"
       underline="hover"
-      className="font-normal"
+      className="max-w-full font-normal"
       newTabLabel={` (${t("packageSecurity.newTab")})`}
     >
       {children}

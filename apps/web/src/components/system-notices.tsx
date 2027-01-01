@@ -68,7 +68,7 @@ export function useSystemNotices() {
     items,
     /** What is left to do: the inbox lists it with the rest and the menu counts it. */
     todos: items.filter(({ todo }) => todo !== null),
-    error: read.data ? null : read.error,
+    error: read.error,
     retry: () => void read.refetch(),
     known: !enabled || read.isSuccess,
   };

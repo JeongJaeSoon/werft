@@ -33,6 +33,7 @@ export {
   saveAskedSlackScopes,
 } from "./asked-slack-scopes.ts";
 export {
+  answeredTurn,
   askedPost,
   doneForMessage,
   doneWithMessage,
@@ -63,6 +64,7 @@ export {
 export { auditSlackTextHidden } from "./audit-reads.ts";
 export {
   afterTurnTelling,
+  type BackgroundLost,
   backgroundEndMark,
   backgroundMark,
   heldWith,
@@ -149,6 +151,7 @@ export {
   type EndingMessages,
   type EndingNoticeOf,
   sessionOfEnding,
+  turnOfEnding,
 } from "./ending-rows.ts";
 export { enqueueWithin } from "./enqueue.ts";
 export { eventWithNeutralFields } from "./event-payload.ts";
@@ -159,6 +162,7 @@ export {
   holdAttemptFence,
 } from "./fence.ts";
 export { sessionFrozen } from "./frozen.ts";
+export { groupApprovalBar } from "./group-approval-bar.ts";
 export { handedFilesOf } from "./handed-files.ts";
 export type {
   AccountWaitsParticipation,
@@ -245,6 +249,7 @@ export {
   awaitingInputAt,
   awaitingOfSession,
   publicStatusOfSessionIs,
+  requestHeldByPause,
   sessionNeedsInput,
   sessionStanding,
   takesAnswers,

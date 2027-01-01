@@ -89,7 +89,12 @@ export async function tellOwnersOfAccess(
   }
 }
 
-type AccountNews = { workspaceId: string; providerId: string; account: string };
+type AccountNews = {
+  workspaceId: string;
+  providerId: string;
+  account: string;
+  userId: string;
+};
 
 /** Tells the owners of an account that could not be said to be a member's. */
 export async function tellOwnersOfUnmatched(
@@ -100,6 +105,7 @@ export async function tellOwnersOfUnmatched(
   const owners = await ownersBeside(tx, news.workspaceId, null);
   await gather(tx, news.workspaceId, news.providerId, owners, {
     [as]: [news.account],
+    address_ids: { [news.account]: news.userId },
   });
 }
 
@@ -109,7 +115,7 @@ export async function tellOwnersOfUnmatched(
  */
 export async function tellOwnersOfHeldAddress(
   tx: Database,
-  { workspaceId, providerId, account }: AccountNews,
+  { workspaceId, providerId, account, userId }: AccountNews,
   as: HeldAs | "primary_owner",
   stuck: boolean,
 ): Promise<boolean> {
@@ -117,6 +123,7 @@ export async function tellOwnersOfHeldAddress(
   await gather(tx, workspaceId, providerId, owners, {
     [as]: [account],
     stuck: stuck ? [account] : [],
+    address_ids: { [account]: userId },
   });
   return owners.length > 0;
 }
@@ -163,6 +170,7 @@ const NO_NEWS: News = {
   disabled_ids: [],
   blocked_ids: [],
   agent_ids: [],
+  address_ids: {},
 };
 
 /** Adds the news to what is still to be told of the provider, or starts it. */
@@ -254,9 +262,13 @@ const numbered = (facts: Company): Company => ({
   disabled_ids: facts.disabled_ids ?? facts.disabled.map(() => ""),
   blocked_ids: facts.blocked_ids ?? facts.blocked.map(() => ""),
   agent_ids: facts.agent_ids ?? facts.agents.map(() => ""),
+  address_ids: facts.address_ids ?? {},
 });
 
-/** Every list with the other's after it, and every count with the other's. */
+const isLookup = (one: unknown): one is object =>
+  typeof one === "object" && one !== null && !Array.isArray(one);
+
+/** Every list and lookup with the other's too, and every count with the other's. */
 function joined(
   told: Record<string, unknown>,
   more: Record<string, unknown>,
@@ -267,6 +279,7 @@ function joined(
       if (Array.isArray(one) && Array.isArray(other)) {
         return [key, [...one, ...other]];
       }
+      if (isLookup(one) && isLookup(other)) return [key, { ...one, ...other }];
       return typeof one === "number" && typeof other === "number"
         ? [key, one + other]
         : [key, one];

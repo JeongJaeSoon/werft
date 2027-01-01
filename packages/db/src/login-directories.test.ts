@@ -544,7 +544,11 @@ describe("whose account it is", () => {
     expect(await told()).toMatchObject([
       {
         kind: "company_accounts_off",
-        facts: { provider_id: providerId, unmatched: [addressOf(w.member)] },
+        facts: {
+          provider_id: providerId,
+          unmatched: [addressOf(w.member)],
+          address_ids: { [addressOf(w.member)]: idOf(w.member) },
+        },
       },
     ]);
   });

@@ -43,7 +43,6 @@ import {
   type FailResumeResult,
   type FinalizeInput,
   type FinalizeResult,
-  type InstalledEngine,
   legacyExtensions,
   mostWorkspaceServers,
   type NextInputInput,
@@ -70,7 +69,6 @@ import {
   runtimeShipped,
   type SecretBox,
   type SessionBudget,
-  type SessionPlacement,
   sameCombination,
   type WorkerBinding,
   type WorkerFence,
@@ -147,6 +145,7 @@ import {
   turnEndedLastBy,
   turnWroteEvents,
 } from "./attempt-stream.ts";
+import { recordBackgroundLost } from "./background-news.ts";
 import {
   backgroundStopAsked,
   settleBackgroundStops,
@@ -237,10 +236,18 @@ import { recordTurnStart } from "./look-around-interjection.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
 import { memoryColumns, memoryHandedTo } from "./memory-turns.ts";
 import { queueHead } from "./next-turn.ts";
-import { parkAndRedraw, parkSession } from "./park-and-redraw.ts";
+import { parkAndRedraw, parkSession, recordParked } from "./park-and-redraw.ts";
 import { endExpiredWait, settleContinuationInputs } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
+import {
+  engineUninstalled,
+  modelRemoved,
+  placementOf,
+  type RunnableFields,
+  runsHere,
+  runtimeRunsHere,
+} from "./placement-here.ts";
 import { gapAtClaim, messageStartsOver } from "./recovery-control.ts";
 import { type FollowSources, followActiveRelease } from "./release-follow.ts";
 import { releaseRunOf } from "./release-run.ts";
@@ -252,6 +259,7 @@ import {
 } from "./restore-failures.ts";
 import { completeResume, failResume } from "./resume-control.ts";
 import { noteRetiredCatalogMcp } from "./retired-catalog-mcp-note.ts";
+import { workOfGoneAskers } from "./revoked-turns.ts";
 import { sameEvent } from "./same-event.ts";
 import { recordPendingReason } from "./save-block-row.ts";
 import { UNSAVED_TOLD_CLEARED } from "./saved-point.ts";
@@ -259,7 +267,6 @@ import { wakeScheduler } from "./scheduler-wake.ts";
 import {
   notBefore,
   recordEvent,
-  recordInputWaitStage,
   recordStatus,
   settleStatus,
   streamClock,
@@ -869,95 +876,6 @@ function storedPendingReason(
   value: string | null,
 ): CheckpointBlockReason | null {
   return value === null ? null : checkpointBlockReasonSchema.parse(value);
-}
-
-type RunnableFields = Pick<
-  SessionRow,
-  | "runtimeSpec"
-  | "model"
-  | "repositoryMode"
-  | "repositoryId"
-  | "repoUrl"
-  | "branch"
->;
-
-/** The session row as `placementRefusal` reads it. */
-function placementOf(session: RunnableFields): SessionPlacement {
-  return {
-    connectionId: specConnectionId(session),
-    model: session.model,
-    runtime: specRuntime(session),
-    repository:
-      session.repositoryMode === "none"
-        ? null
-        : {
-            id: session.repositoryId,
-            url: session.repoUrl,
-            branch: session.branch,
-          },
-  };
-}
-
-/**
- * Whether this host runs the session as it was created, with no model move
- * applied. `runnableCondition` is its SQL form.
- */
-export function runsHere(
-  session: RunnableFields,
-  runnable: ClaimCatalog,
-): boolean {
-  return placementRefusal(placementOf(session), runnable) === null;
-}
-
-/** Whether the session's model left its connection's list. */
-const modelRemoved = (
-  session: RunnableFields,
-  runnable: ClaimCatalog,
-): boolean =>
-  placementRefusal(placementOf(session), runnable) === "model_removed";
-
-/**
- * Whether this host runs the session's runtime as its stored spec names it,
- * and, once a checkpoint named its engine, that engine.
- */
-function runtimeRunsHere(
-  session: SessionRow,
-  runnable: ClaimCatalog,
-  installed: readonly InstalledEngine[] | undefined,
-): boolean {
-  const runtime = specRuntime(session);
-  if (runtime === null || !runtimeShipped(runnable, runtime)) return false;
-  return (
-    installed === undefined ||
-    session.runtimeEngine === null ||
-    installed.some((each) => each.engine === session.runtimeEngine)
-  );
-}
-
-async function engineUninstalled(
-  tx: Database,
-  fenced: { session: SessionRow; attempt: AttemptRow },
-  installed: readonly InstalledEngine[] | undefined,
-): Promise<boolean> {
-  if (installed === undefined) return false;
-  // Read raw from the stored spec: a session of a removed runtime has no
-  // engine on its row or launch until its first checkpoint.
-  const runtime = specRuntime(fenced.session);
-  if (
-    runtime !== null &&
-    !installed.some((each) => each.runtime === runtime.kind)
-  ) {
-    return true;
-  }
-  const known = (engine: string | null) =>
-    engine === null || installed.some((each) => each.engine === engine);
-  if (!known(fenced.session.runtimeEngine)) return true;
-  const [launch] = await tx
-    .select({ engine: workerLaunches.runtimeEngine })
-    .from(workerLaunches)
-    .where(eq(workerLaunches.claimedAttemptId, fenced.attempt.id))
-    .limit(1);
-  return launch !== undefined && !known(launch.engine);
 }
 
 async function replayableBinding(
@@ -2233,7 +2151,17 @@ export function createPostgresWorkerUnitOfWork(
       );
     },
 
-    heartbeatAtomic: writeBeat,
+    async heartbeatAtomic(input, gone) {
+      const beat = await writeBeat(input, gone);
+      if (beat.outcome !== "ok" || beat.askerGone !== true) return beat;
+      // Never at the cost of the lease: one not read in time comes with the
+      // next beat.
+      const stopWorkOf = await Promise.race([
+        workOfGoneAskers(db, input.fence).catch(() => []),
+        new Promise<string[]>((resolve) => setTimeout(resolve, 1_000, [])),
+      ]);
+      return { ...beat, stopWorkOf };
+    },
 
     commitEventsAtomic(input: CommitEventsInput): Promise<CommitEventsResult> {
       const { fence } = input;
@@ -2685,13 +2613,8 @@ export function createPostgresWorkerUnitOfWork(
               ),
             );
         }
-        await recordInputWaitStage(tx, {
-          sessionId: fence.sessionId,
-          stage: "parked",
-          requestIds: parked,
-          turnRowId: turn.id,
-          now,
-        });
+        const put = { requestIds: parked, turnRowId: turn.id, now };
+        await recordParked(tx, fenced.session, put, sources);
         const endedTurn = { sessionId: fence.sessionId, turnRowId: turn.id };
         if (ended.reason === TURN_INPUT_WAIT_EXPIRED_REASON)
           await endExpiredWait(tx, sources, endedTurn, now);
@@ -3226,6 +3149,8 @@ export function confirmExecutionGone(
         endReason: input.endReason,
         now,
       });
+      // Before the stops of it settle and the row lets go of the execution.
+      const background = await recordBackgroundLost(tx, session.id, now);
       if (session.checkpointPendingAttemptId !== null) {
         await settleBackgroundStops(tx, sources, {
           attemptId: session.checkpointPendingAttemptId,
@@ -3308,6 +3233,12 @@ export function confirmExecutionGone(
         (await raiseExitContextGap(tx, session, settlement, observedAt));
       await failPauseOnUnknownTurn(tx, session, settlement, observedAt);
       await settleKillReceipts(tx, session, { now, controlResults });
+      if (background !== null) {
+        await sources.notices.enqueueBackgroundLostNotice(tx, {
+          sessionId: session.id,
+          ...background,
+        });
+      }
       if (atSave === null) {
         await signalNextWorker(tx, session, settlement, {
           startupOutcome,

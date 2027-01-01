@@ -10,7 +10,10 @@ import type {
   SurfaceCardSettleStore,
   SurfaceToldPlace,
 } from "@werft-ai/platform";
-import { SURFACE_CARD_SETTLE_WINDOW_MS } from "@werft-ai/platform";
+import {
+  APPROVAL_WAIT_DEDUPE_PREFIX,
+  SURFACE_CARD_SETTLE_WINDOW_MS,
+} from "@werft-ai/platform";
 import { checkedAside } from "@werft-ai/system";
 import { publicChannelsOf } from "./channel-read-audience.ts";
 import { slackPostAgain, slackReplyInstead } from "./outbox-delivery.ts";
@@ -34,7 +37,7 @@ import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { slackNoticeNow } from "./slack-notice-over.ts";
 import { slackOutboxFoot } from "./slack-outbox-foot.ts";
 import { sessionUrl, slackOutboxGuard } from "./slack-outbox-render.ts";
-import { slackPersonNotice } from "./slack-person-notice.ts";
+import { slackPersonNotice, withNoticeOrigin } from "./slack-person-notice.ts";
 import type { SlackPostFootReader } from "./slack-post-foot.ts";
 import { withPromptExpiry } from "./slack-prompt-expiry.ts";
 import {
@@ -42,6 +45,7 @@ import {
   guardSlackCardBlocks,
   slackDoneCard,
   slackGuardedCardText,
+  slackPausedCard,
   slackSettledCard,
 } from "./slack-prompts.ts";
 import { slackRoutineCardBlocks } from "./slack-routine-card.ts";
@@ -74,6 +78,10 @@ export const SLACK_CARD_SETTLE_TIMING = {
   minLeaseLeftMs: 15_000,
   batchSize: 20,
   retryMs: 30_000,
+  /** Between looks for a reader who is out of the work's private channel. */
+  readerBackMs: 60 * 60_000,
+  /** From when it was posted, how long a message is looked at for them. */
+  readerAwaitedMs: 30 * 24 * 60 * 60_000,
   backoffMs: [30_000, 2 * 60_000, 10 * 60_000, 30 * 60_000],
   /** Failures, rate limits not counted, before a card is given up. */
   maxAttempts: 5,
@@ -331,10 +339,20 @@ async function drawChoice(
   }
   if (claim.kind !== "input_notice" && claim.body.tells !== undefined) {
     const standing = await store.standing(claim);
-    return slackNoticeNow(row, claim.body.tells, standing);
+    const again = { ...row, body: withNoticeOrigin(row.body, consoleOrigin) };
+    return slackNoticeNow(again, claim.body.tells, standing);
   }
   if (claim.detached || prefix !== "prompt") {
     if (await store.turnWaits(claim)) return open;
+    if ((await store.standing(claim)).forNow) {
+      return {
+        rendered: "now:held",
+        ...slackPausedCard(
+          claim.body.locale ?? DEFAULT_USER_LOCALE,
+          claim.body.link_url ?? null,
+        ),
+      };
+    }
     return {
       rendered: "done",
       ...slackDoneCard(
@@ -348,7 +366,9 @@ async function drawChoice(
   const result = slackSettledResult(card.display);
   if (result !== null) {
     const settled = await checkedAside(() => slackSettledCard(card, guard));
-    return settled === null ? null : { rendered: result, ...settled };
+    return settled === null
+      ? null
+      : { rendered: result === "paused" ? "now:held" : result, ...settled };
   }
   return {
     ...open,
@@ -418,6 +438,13 @@ export async function settleSlackCards(deps: {
    * now. Without it such a card is left to the next pass.
    */
   mayTell?: (told: SurfaceToldPlace) => Promise<"yes" | "no" | "unknown">;
+  /**
+   * Whether the reader of a direct message on work of private channels is in
+   * each now (`member_of`). Without it such a message is left to the next pass.
+   */
+  mayRead?: (
+    claim: Pick<SurfaceCardClaim, "workspaceId" | "body">,
+  ) => Promise<"yes" | "no" | "unknown">;
   /** As `mayTell`, of work moved to a code channel: null for any other row's. */
   codeChannels?:
     | {
@@ -506,6 +533,49 @@ export async function settleSlackCards(deps: {
             error: null,
           });
           pass.deferred += 1;
+          continue;
+        }
+        // A direct message changes only for a reader who may still be told.
+        const reads = claim.body.member_of
+          ? await deps.mayRead?.(claim)
+          : "yes";
+        // One that asks for an answer ends in words that say nothing of the
+        // work, to whoever may not give it any more; while its reader is out
+        // of the channel it stays, and is looked at for a while for their return.
+        const asks = claim.dedupeKey.startsWith(APPROVAL_WAIT_DEDUPE_PREFIX);
+        if (
+          asks &&
+          now() - Number(claim.messageTs) * 1000 < timing.readerAwaitedMs &&
+          (reads === "no" ||
+            (reads === "unknown" && claim.attempts + 1 >= timing.maxAttempts))
+        ) {
+          await store.defer(claim, {
+            retryInMs: timing.readerBackMs,
+            failed: false,
+            error: reads === "no" ? "reader_gone" : "member_unconfirmed",
+          });
+          pass.deferred += 1;
+          continue;
+        }
+        if (
+          reads === "no" ||
+          (claim.kind === "approval_dm" && !asks && claim.detached === true)
+        ) {
+          await store.abandon(claim, "reader_gone");
+          pass.abandoned += 1;
+          continue;
+        }
+        if (reads === undefined) {
+          await store.defer(claim, {
+            retryInMs: 1_000,
+            failed: false,
+            error: null,
+          });
+          pass.deferred += 1;
+          continue;
+        }
+        if (reads === "unknown") {
+          await failed(claim, "member_unconfirmed");
           continue;
         }
         const told = claim.told ? await deps.mayTell?.(claim.told) : "yes";

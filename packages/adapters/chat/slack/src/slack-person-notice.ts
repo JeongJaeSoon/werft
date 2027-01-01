@@ -83,6 +83,20 @@ const mrkdwn = (about: SlackNoticeAbout) => (part: NoticePart) => {
   );
 };
 
+/** The body of a row as it is sent or drawn again: its notice opens the console. */
+export const withNoticeOrigin = <
+  T extends Pick<SurfaceOutboxBody, "person_notice">,
+>(
+  body: T,
+  consoleOrigin: string | null,
+): T =>
+  body.person_notice === undefined || consoleOrigin === null
+    ? body
+    : {
+        ...body,
+        person_notice: { ...body.person_notice, origin: consoleOrigin },
+      };
+
 /** The blocks of an outbox row that is a notice to one person. */
 export function slackPersonNoticeRowBlocks(
   body: SurfaceOutboxBody,

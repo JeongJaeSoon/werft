@@ -715,15 +715,25 @@ function Inbox() {
   } else {
     body = (
       <>
-        {listed.length === 0 ? (
+        {listed.length === 0 && tab === "notice" && !notices.known ? (
+          notices.error ? (
+            <div role="alert" className={cn(EMPTY, "grid gap-3")}>
+              <span>{t("inbox.notice.loadFailed")}</span>
+              <Button
+                size="sm"
+                variant="outline"
+                className="justify-self-start"
+                onClick={notices.retry}
+              >
+                {t("common.retry")}
+              </Button>
+            </div>
+          ) : (
+            <Skeleton width="60%" label={t("status.loading.title")} />
+          )
+        ) : listed.length === 0 ? (
           <p ref={emptyRef} tabIndex={-1} className={EMPTY}>
-            {t(
-              tab !== "notice"
-                ? "inbox.nothing"
-                : notices.error
-                  ? "inbox.notice.loadFailed"
-                  : "inbox.notice.none",
-            )}
+            {t(tab === "notice" ? "inbox.notice.none" : "inbox.nothing")}
           </p>
         ) : tab === "notice" ? (
           <NoticeList
@@ -1220,6 +1230,7 @@ function EndingDetail({ ending }: { readonly ending: EndingNoticeItem }) {
       urls: [],
       at: ending.ended_at,
       unpushable: ending.pushable === false,
+      ...(ending.late_work && { late: ending.late_work }),
     },
     locale,
   );
