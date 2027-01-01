@@ -6,7 +6,7 @@
   "license": "PolyForm-Small-Business-1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "bun --bun vite",
+    "dev": "bun ../../scripts/generate-api.ts && bun --bun vite",
     "build": "bun --bun vite build",
     "typecheck": "tsc -p tsconfig.json"
   },

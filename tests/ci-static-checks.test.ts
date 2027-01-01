@@ -482,6 +482,10 @@ describe("the typecheck pool", () => {
   });
 });
 
+// For a repository with no API to make files from.
+const NO_API =
+  "export const generateApi = () => {};\nexport const generatedFrom = () => [];\n";
+
 describe("scripts/typecheck.ts as a command", () => {
   // The script finds its repository from its own place, so a copy inside a
   // small repository of its own runs against that one.
@@ -507,6 +511,7 @@ describe("scripts/typecheck.ts as a command", () => {
       "scripts/typecheck.ts",
       readFileSync(join(import.meta.dir, "../scripts/typecheck.ts"), "utf8"),
     );
+    put("scripts/generate-api.ts", NO_API);
     return dir;
   }
   const typecheck = (dir: string, ...args: string[]) =>
@@ -2917,6 +2922,7 @@ describe("scripts/changed.ts as a command", () => {
         mkdirSync(join(dir, file, ".."), { recursive: true });
         copyFileSync(join(repo, file), join(dir, file));
       }
+      writeFileSync(join(dir, "scripts/generate-api.ts"), NO_API);
       expect(Bun.spawnSync(["git", "init", "-q"], { cwd: dir }).exitCode).toBe(
         0,
       );
@@ -2943,6 +2949,7 @@ describe("scripts/changed.ts as a command", () => {
         mkdirSync(join(dir, file, ".."), { recursive: true });
         copyFileSync(join(repo, file), join(dir, file));
       }
+      writeFileSync(join(dir, "scripts/generate-api.ts"), NO_API);
       // The typecheck targets must exist even when only tests are picked.
       const manifests: Record<string, object> = {
         "package.json": { workspaces: ["packages/*", "apps/*"] },

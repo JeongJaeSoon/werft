@@ -13,7 +13,7 @@
     "reconciler": "bun run src/main.ts reconciler --once",
     "bootstrap-owner": "bun run src/main.ts admin bootstrap-owner",
     "master-key-rewrap": "bun run src/cli/master-key-rewrap.ts",
-    "openapi:generate": "bun run scripts/generate-openapi.ts",
+    "reference:generate": "bun run scripts/generate-api-reference.ts",
     "migrate-workspace": "bun run src/scheduler/migrate-workspace.ts"
   },
   "dependencies": {

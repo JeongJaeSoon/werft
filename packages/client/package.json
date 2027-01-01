@@ -9,7 +9,6 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "api:generate": "bun run scripts/generate-api.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {

@@ -6,8 +6,8 @@
   "license": "PolyForm-Small-Business-1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
+    "dev": "bun ../../scripts/generate-api.ts && next dev",
+    "build": "bun ../../scripts/generate-api.ts && next build",
     "typecheck": "next typegen && tsc -p tsconfig.json"
   },
   "devDependencies": {
