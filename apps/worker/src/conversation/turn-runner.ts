@@ -220,7 +220,7 @@ export function laterInstructions(
   const instead = () => {
     if (drafts) return "draft it with propose_routine.";
     if (tasksKeepTimes === "once") {
-      return `start a task for it with spawn_task: the task sets the time itself and answers here then. Until it has, never say that it is set. To change or cancel one that is set, hand their message to that task with route_to_task. Only for something that repeats, such as every morning, call ${SCHEDULED_WORK_TOOL} with make, and never say that anything is set.`;
+      return `start a task for it with spawn_task: the task sets the time itself and answers here then. Until it has, never say that it is set. To change or cancel one that is set, find its task with find_work and hand their message to it with route_to_task: start no other. Only for something that repeats, such as every morning, call ${SCHEDULED_WORK_TOOL} with make, and never say that anything is set.`;
     }
     if (tasksKeepTimes) {
       return "start a task for it with spawn_task: the task sets the reminder or drafts the routine. Until it has, never say that it is set.";

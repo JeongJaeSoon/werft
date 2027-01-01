@@ -116,7 +116,7 @@ const COPY: Record<UserLocale, Copy> = {
       "팀과 함께 보려면 어느 채널에 올릴지 말해 주세요. 제가 루틴으로 만들게요.",
     noSlack: {
       assistant:
-        "저는 Slack에 연결되어 있지 않아 되풀이하는 일을 맡을 수 없어요. Werft 비서에게 아래 글을 언제 받을지와 함께 보내 주세요.",
+        "저는 Slack에 연결되어 있지 않아 되풀이하는 일을 맡을 수 없어요. 아래 글에 언제 받을지를 덧붙여 Werft 비서에게 보내 주세요.",
       none: "되풀이하는 일은 제가 Slack에 연결되어야 맡을 수 있어요. 에이전트 관리자에게 연결해 달라고 부탁하세요.",
     },
   },
@@ -157,7 +157,7 @@ const COPY: Record<UserLocale, Copy> = {
       "To share it with your team, tell me which channel to post in and I will make it a routine.",
     noSlack: {
       assistant:
-        "I am not connected to Slack, so I cannot take on work that repeats. Send the text below to the Werft Assistant, and say when you want it.",
+        "I am not connected to Slack, so I cannot take on work that repeats. Add when you want it to the text below and send it to the Werft Assistant.",
       none: "I can take on work that repeats only once I am connected to Slack. Ask an agent manager to connect me.",
     },
   },
@@ -199,7 +199,7 @@ const COPY: Record<UserLocale, Copy> = {
       "チームと一緒に見るには、どのチャンネルに投稿するかを教えてください。私がルーティンにします。",
     noSlack: {
       assistant:
-        "私はSlackに接続されていないため、繰り返す仕事は引き受けられません。下の文に受け取りたい日時を添えて、Werft アシスタントに送ってください。",
+        "私はSlackに接続されていないため、繰り返す仕事は引き受けられません。下の文に受け取りたい日時を書き足して、Werft アシスタントに送ってください。",
       none: "繰り返す仕事は、私がSlackに接続されてから引き受けられます。エージェント管理者に接続を頼んでください。",
     },
   },

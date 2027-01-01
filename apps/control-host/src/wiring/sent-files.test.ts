@@ -800,7 +800,7 @@ describe("files an agent picked for its answer", () => {
       "en",
       "`a.zip`: it has a password, so it could not be checked for secret values",
       "`b.zip`: it is too large to be fully checked for secret values",
-      "`c.7z`: it is of a form that cannot be checked for secret values",
+      "`c.7z`: it is in a format that cannot be checked for secret values",
     ],
     [
       "ja",

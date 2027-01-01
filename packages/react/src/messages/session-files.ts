@@ -135,7 +135,7 @@ export const sessionFilesEn: Record<keyof typeof sessionFilesKo, string> = {
   "session.unsentFile.unchecked.too_large":
     "too large to be fully checked for secret values",
   "session.unsentFile.unchecked.form":
-    "of a form that cannot be checked for secret values",
+    "in a format that cannot be checked for secret values",
   "session.unsentFile.too_large": "too large to keep in the session",
   "session.unsentFile.missing": "not there when the work ended",
   "session.unsentFile.shared":

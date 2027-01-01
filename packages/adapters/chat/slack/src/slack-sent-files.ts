@@ -118,7 +118,7 @@ const UNCHECKED: Record<UserLocale, Record<UncheckedWhy, string>> = {
   en: {
     locked: "it has a password, so it could not be checked for secret values",
     too_large: "it is too large to be fully checked for secret values",
-    form: "it is of a form that cannot be checked for secret values",
+    form: "it is in a format that cannot be checked for secret values",
   },
 };
 
