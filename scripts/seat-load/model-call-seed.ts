@@ -87,6 +87,12 @@ export async function seedModelCalls(
       ],
     );
   }
+  // What the agents' trigger writes, which is off: who is inside an agent sees
+  // its sessions by it.
+  await query(
+    `INSERT INTO agent_team_periods (agent_id, workspace_id, team_id, started_at)
+     SELECT id, workspace_id, managing_team_id, '-infinity' FROM agents`,
+  );
   const own = agents[0];
   if (own === undefined) throw new Error("no agent");
   await query(

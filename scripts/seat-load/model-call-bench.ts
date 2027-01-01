@@ -306,6 +306,18 @@ try {
       string,
       ModelCallReader,
     ][];
+    for (const [who, reader] of readers.slice(0, 1)) {
+      const month = periods.at(-1)?.period;
+      const filter = { kinds: ["session" as const] };
+      const page = { sort: "recent" as const, limit: 1 };
+      if (
+        month === undefined ||
+        (await modelCallPage(after.db, reader, month, filter, page)).length ===
+          0
+      ) {
+        throw new Error(`${who} sees no session's call: the seed is stale`);
+      }
+    }
     const failed: ModelCallFilter = {
       results: ["busy", "refused", "model_error", "interrupted"],
     };

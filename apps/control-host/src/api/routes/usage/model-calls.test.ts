@@ -564,6 +564,26 @@ test("a text is looked for in the channel names one is told", async () => {
   }
 });
 
+test("of a model's busy hours, those of the channel a text names are counted for who is told its name, and for nobody else", async () => {
+  await channelCalls();
+  await db
+    .update(modelCalls)
+    .set({ endedAs: "busy", httpStatus: 429, endedAt: ago(3 * HOUR) });
+  const failedFor = async (who: Person, text: string) =>
+    (
+      await read(
+        who,
+        `/busy?scope=all&period=24h&q=${text}`,
+        modelCallBusyResponseSchema,
+      )
+    ).spells.map((spell) => spell.failed_count);
+  expect(await failedFor("lead", "Secret-OPS")).toEqual([1]);
+  expect(await failedFor("lead", "model-a")).toEqual([3]);
+  expect(await failedFor("admin", "Secret-OPS")).toEqual([]);
+  // The calls they do see, one of them in a channel with no name to them.
+  expect(await failedFor("admin", "model-a")).toEqual([3]);
+});
+
 test.each(["24h", "30d"])(
   "a channel name kept from one finds what a name there is none of does: %s",
   async (period) => {
