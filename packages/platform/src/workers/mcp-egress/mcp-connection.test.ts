@@ -1,12 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { parseUserId } from "@werft-ai/contracts";
 import { agentError } from "@werft-ai/contracts/agent-error";
-import type { SessionToolsGate } from "../../access-control/index.ts";
+import {
+  createMcpConnections,
+  type SessionToolsGate,
+} from "../../access-control/index.ts";
+import type {
+  McpPlace,
+  McpPlaceChannel,
+} from "../../access-control/ports/mcp-connection-facts.ts";
 import type { WorkspaceMcpSubject } from "../../extensions/index.ts";
 import { openTools } from "../../testing/session-tools.ts";
 import type {
-  WorkspaceMcpAudience,
-  WorkspaceMcpAudienceChannel,
   WorkspaceMcpCallRecord,
   WorkspaceMcpEgressStore,
   WorkspaceMcpSessionState,
@@ -28,17 +33,16 @@ const search = {
   registeredUpstream: true,
 };
 
-const channel = (
-  over: Partial<WorkspaceMcpAudienceChannel> = {},
-): WorkspaceMcpAudienceChannel => ({
+const channel = (over: Partial<McpPlaceChannel> = {}): McpPlaceChannel => ({
   installationId: INSTALL,
   channelId: "C0ON",
   agentAccount: "on",
   ...over,
 });
-const inChannels = (
-  ...channels: WorkspaceMcpAudienceChannel[]
-): WorkspaceMcpAudience => ({ kind: "channels", routine: false, channels });
+const inChannels = (...channels: McpPlaceChannel[]): McpPlace => ({
+  kind: "channels",
+  channels,
+});
 
 const state: WorkspaceMcpSessionState = {
   ownerId: "owner-a",
@@ -58,7 +62,8 @@ const state: WorkspaceMcpSessionState = {
     toolBlocks: {},
   },
   personConnection: null,
-  audience: inChannels(channel()),
+  place: inChannels(channel()),
+  askedBy: "user",
   network: null,
   tools: ["mcp__docs__search"],
   toolBlocks: {},
@@ -98,7 +103,8 @@ function world(
       return "recorded";
     },
   };
-  const deps = {
+  const connections = createMcpConnections({
+    facts: store,
     tools,
     ...(guests === null
       ? {}
@@ -115,15 +121,12 @@ function world(
           },
         }),
     onPauseError: (error: unknown) => pauseErrors.push(error),
-  };
-  const decide = createWorkspaceMcpEgress({
-    store,
     credentialFor: async (_ws, _server, subject) => {
       subjects.push(subject);
       return { kind: "bearer", token: `sent-for-${subject.kind}` };
     },
-    ...deps,
   });
+  const decide = createWorkspaceMcpEgress({ store, connections });
   /** The account the exchange goes out on, or why it was refused. */
   const goesOutOn = async (request: typeof search = search) => {
     const decision = await decide(fenced, request);
@@ -135,7 +138,7 @@ function world(
   return {
     now,
     store,
-    deps,
+    connections,
     calls,
     refusals,
     asked,
@@ -160,7 +163,7 @@ describe("whose connection a workspace MCP call goes out on", () => {
         },
       },
       { requesterSlackKind: null },
-      { audience: { ...inChannels(channel()), routine: true } as never },
+      { askedBy: "routine" },
     ];
     for (const asker of askers) {
       const at = world(asker);
@@ -176,7 +179,7 @@ describe("whose connection a workspace MCP call goes out on", () => {
 
   test("a channel that is off uses the workspace's, asks about no guest, and says so in the receipt", async () => {
     const at = world({
-      audience: inChannels(channel({ agentAccount: "off" })),
+      place: inChannels(channel({ agentAccount: "off" })),
     });
     expect(await at.goesOutOn()).toBe("workspace");
     expect(at.asked).toEqual([]);
@@ -195,8 +198,8 @@ describe("whose connection a workspace MCP call goes out on", () => {
       tools: ["mcp__docs__search"],
       toolBlocks: {},
     } as const;
-    const audience = { kind: "personal", insideAgent: true } as const;
-    for (const over of [{}, { personConnection, audience }]) {
+    const place = { kind: "personal", insideAgent: true } as const;
+    for (const over of [{}, { personConnection, place }]) {
       const at = world(over as never, undefined, false, async () => ({
         refused: null,
         shared: true,
@@ -209,16 +212,16 @@ describe("whose connection a workspace MCP call goes out on", () => {
   test("a switch turned off changes the very next call", async () => {
     const at = world();
     expect(await at.goesOutOn()).toBe("agent");
-    at.now.audience = inChannels(channel({ agentAccount: "off" }));
+    at.now.place = inChannels(channel({ agentAccount: "off" }));
     expect(await at.goesOutOn()).toBe("workspace");
-    at.now.audience = inChannels(channel());
+    at.now.place = inChannels(channel());
     expect(await at.goesOutOn()).toBe("agent");
   });
 
   test("a switch turned off refuses the very next call where only the agent is connected", async () => {
     const at = world({ connection: { state: "none", generation: 0 } });
     expect(await at.goesOutOn()).toBe("agent");
-    at.now.audience = inChannels(channel({ agentAccount: "off" }));
+    at.now.place = inChannels(channel({ agentAccount: "off" }));
     expect(await at.goesOutOn()).toBe("CREDENTIAL_UNBOUND");
     expect(at.calls).toHaveLength(1);
   });
@@ -227,21 +230,19 @@ describe("whose connection a workspace MCP call goes out on", () => {
     const both = (agentAccount: "on" | "off") =>
       inChannels(channel(), channel({ channelId: "C0TWO", agentAccount }));
     const guests = { C0ON: "absent", C0TWO: "absent" } as const;
-    expect(await world({ audience: both("on") }, guests).goesOutOn()).toBe(
+    expect(await world({ place: both("on") }, guests).goesOutOn()).toBe(
       "agent",
     );
-    expect(await world({ audience: both("off") }, guests).goesOutOn()).toBe(
+    expect(await world({ place: both("off") }, guests).goesOutOn()).toBe(
       "workspace",
     );
     expect(
       await world(
-        { audience: both("on") },
+        { place: both("on") },
         { ...guests, C0TWO: "present" },
       ).goesOutOn(),
     ).toBe("workspace");
-    expect(await world({ audience: inChannels() }).goesOutOn()).toBe(
-      "workspace",
-    );
+    expect(await world({ place: inChannels() }).goesOutOn()).toBe("workspace");
   });
 
   test("a guest in the channel moves the call to the workspace's and pauses the channel, the event that told of the guest lost or not", async () => {
@@ -266,20 +267,21 @@ describe("whose connection a workspace MCP call goes out on", () => {
 
   test("a paused channel uses the workspace's though its guests have left", async () => {
     const at = world({
-      audience: inChannels(channel({ agentAccount: "paused" })),
+      place: inChannels(channel({ agentAccount: "paused" })),
     });
     expect(await at.goesOutOn()).toBe("workspace");
   });
 
   test("outside a channel: the team's web sessions and a person's own use the agent's, wider ones the workspace's", async () => {
-    for (const [audience, account] of [
-      [{ kind: "team_web" }, "agent"],
+    for (const [place, account] of [
+      [{ kind: "team_web", insideAgent: true }, "agent"],
+      [{ kind: "team_web", insideAgent: false }, "workspace"],
       [{ kind: "personal", insideAgent: true }, "agent"],
       [{ kind: "personal", insideAgent: false }, "workspace"],
       [{ kind: "wide_web" }, "workspace"],
     ] as const) {
-      const at = world({ audience });
-      expect([audience, await at.goesOutOn()]).toEqual([audience, account]);
+      const at = world({ place });
+      expect([place, await at.goesOutOn()]).toEqual([place, account]);
       expect(at.asked).toEqual([]);
     }
   });
@@ -301,8 +303,8 @@ describe("whose connection a workspace MCP call goes out on", () => {
         connection: { state: "none" as const, generation: 0 },
       },
     ]) {
-      const audience = { kind: "personal", insideAgent: false } as const;
-      const at = world({ personConnection, audience, ...over });
+      const place = { kind: "personal", insideAgent: false } as const;
+      const at = world({ personConnection, place, ...over });
       expect(await at.goesOutOn()).toBe("user");
       expect(at.subjects).toEqual([{ kind: "user", userId }]);
       expect(at.calls[0]?.result).toMatchObject({
@@ -312,27 +314,30 @@ describe("whose connection a workspace MCP call goes out on", () => {
         connection_generation: 5,
       });
     }
-    for (const [audience, account] of [
-      [inChannels(channel()), "agent"],
-      [{ kind: "team_web" }, "agent"],
-      [{ kind: "wide_web" }, "workspace"],
-      [{ ...inChannels(channel()), routine: true } as never, "agent"],
+    const personal = { kind: "personal", insideAgent: true } as const;
+    for (const [place, askedBy, account] of [
+      [inChannels(channel()), "user", "agent"],
+      [{ kind: "team_web", insideAgent: true }, "user", "agent"],
+      [{ kind: "wide_web" }, "user", "workspace"],
+      [inChannels(channel()), "routine", "agent"],
+      [personal, "routine", "agent"],
+      [personal, "api_key", "agent"],
     ] as const) {
-      const at = world({ personConnection, audience });
+      const at = world({ personConnection, place, askedBy });
       expect(await at.goesOutOn()).toBe(account);
       expect(at.calls[0]?.result.connection_user_id).toBeUndefined();
     }
   });
 
   test("the receipt keeps that the person's own was not used: always while it is to be signed in to, and with none connected only for a write on the agent's", async () => {
-    const audience = { kind: "personal", insideAgent: true } as const;
+    const place = { kind: "personal", insideAgent: true } as const;
     const kept = async (
       ownAccountUnused: NonNullable<
         WorkspaceMcpSessionState["ownAccountUnused"]
       > | null,
       over: Partial<WorkspaceMcpSessionState> = {},
     ) => {
-      const at = world({ audience, ownAccountUnused, ...over });
+      const at = world({ place, ownAccountUnused, ...over });
       await at.goesOutOn();
       return at.calls[0]?.result.own_account_unused;
     };
@@ -370,13 +375,11 @@ describe("whose connection a workspace MCP call goes out on", () => {
       result: { reason: "tool_not_allowed", tool: "search" },
     });
     // Off, the channel's calls are the workspace's, which is listed it.
-    const audience = inChannels(channel({ agentAccount: "off" }));
-    expect(await world({ ...agentLacks, audience }).goesOutOn()).toBe(
-      "workspace",
-    );
+    const place = inChannels(channel({ agentAccount: "off" }));
+    expect(await world({ ...agentLacks, place }).goesOutOn()).toBe("workspace");
     const workspaceLacks = { tools: [], unlisted: state.tools };
     expect(await world(workspaceLacks).goesOutOn()).toBe("agent");
-    expect(await world({ ...workspaceLacks, audience }).goesOutOn()).toBe(
+    expect(await world({ ...workspaceLacks, place }).goesOutOn()).toBe(
       "FORBIDDEN",
     );
   });
@@ -426,7 +429,7 @@ describe("whose connection a workspace MCP call goes out on", () => {
 
   test("the person's own gone in the middle of a turn, with no other to use, is refused without a word of whose it was", async () => {
     const at = world({
-      audience: { kind: "personal", insideAgent: false },
+      place: { kind: "personal", insideAgent: false },
       personConnection: {
         userId: parseUserId(crypto.randomUUID()),
         generation: 5,
@@ -497,14 +500,14 @@ describe("whose connection a workspace MCP call goes out on", () => {
     const personal = { kind: "personal", insideAgent: true } as const;
     let before = agents;
     for (const change of [
-      { audience: inChannels(channel({ agentAccount: "off" })) },
-      { audience: personal, personConnection: own },
+      { place: inChannels(channel({ agentAccount: "off" })) },
+      { place: personal, personConnection: own },
       {
         personConnection: { ...own, userId: parseUserId(crypto.randomUUID()) },
       },
       // The same person's, signed in to again.
       { personConnection: { ...own, generation: 9 } },
-      { audience: inChannels(channel()), personConnection: null },
+      { place: inChannels(channel()), personConnection: null },
       {
         agentConnection: agentConnection && {
           ...agentConnection,
@@ -545,12 +548,12 @@ describe("whose connection a workspace MCP call goes out on", () => {
     for (const status of [401, 403] as const) {
       const at = world();
       expect(await at.goesOutOn()).toBe("agent");
-      await recordWorkspaceMcpServerRefusal(
-        at.store,
-        fenced,
-        { server: "docs", method: "tools/call", tool: "search", status },
-        at.deps,
-      );
+      await recordWorkspaceMcpServerRefusal(at, fenced, {
+        server: "docs",
+        method: "tools/call",
+        tool: "search",
+        status,
+      });
       expect(at.refusals[0]?.result).toMatchObject({
         upstream_status: status,
         connection_owner: "agent",

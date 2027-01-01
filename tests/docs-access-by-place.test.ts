@@ -54,6 +54,7 @@ import {
   releaseAgent,
   sessionPinColumns,
 } from "../packages/db/src/testing/spec-pins.ts";
+import { createMcpConnections } from "../packages/platform/src/access-control/index.ts";
 import { createAgentPublicWebReadService } from "../packages/platform/src/agents/agent-public-web-read.ts";
 import { workspaceMcpToolBlocker } from "../packages/platform/src/catalog/mcp-tool-decision.ts";
 import { createApiConnectionService } from "../packages/platform/src/extensions/api-connections/service.ts";
@@ -684,15 +685,8 @@ async function goesOutOn({ id, attemptId }: Session) {
   let used = null as Connection | null;
   const refusals: string[] = [];
   const store = createPostgresWorkspaceMcpEgressStore(db);
-  const decision = await createWorkspaceMcpEgress({
-    store: {
-      ...store,
-      recordRefusal: async (record) => {
-        refusals.push(String(record.result.reason));
-        return record.id;
-      },
-      recordCall: async () => "recorded",
-    },
+  const connections = createMcpConnections({
+    facts: store,
     tools,
     agentAccount: {
       guestsIn: async (_workspace, _agent, channelId) =>
@@ -708,6 +702,17 @@ async function goesOutOn({ id, attemptId }: Session) {
       used = subject.kind === "user" ? "mine" : subject.kind;
       return { kind: "none" };
     },
+  });
+  const decision = await createWorkspaceMcpEgress({
+    store: {
+      ...store,
+      recordRefusal: async (record) => {
+        refusals.push(String(record.result.reason));
+        return record.id;
+      },
+      recordCall: async () => "recorded",
+    },
+    connections,
   })({ sessionId: id, attemptId }, {
     server: SERVER.name,
     registeredUpstream: true,
@@ -1073,6 +1078,79 @@ test("the agent's account is not used once someone outside spoke, though someone
       "workspace",
     ]);
   }
+});
+
+test("what changes while a turn runs holds from its next call on: a guest who joins, an allow taken back, a person who left, a server turned off", async () => {
+  const at = await channel("public_channel", { agentAccount: true });
+  const inChannel = await inThread(at, "workspace");
+  expect((await goesOutOn(inChannel)).used).toBe("agent");
+  await db
+    .update(schema.slackChannelMemberCache)
+    .set({ memberIds: ["U1", "U2"] })
+    .where(eq(schema.slackChannelMemberCache.channelId, at.channelId));
+  expect((await goesOutOn(inChannel)).used).toBe("workspace");
+
+  // Opened from the channel's thread, for its person alone.
+  const own = await web("private", people.added);
+  const threadTs = "200.1";
+  await db.insert(schema.threadPersonalSessions).values({
+    sessionId: own.id,
+    workspaceId: WORKSPACE,
+    agentId,
+    installationId,
+    channelId: at.channelId,
+    threadTs,
+    requesterUserId: people.added,
+    postMode: "allow",
+  });
+  const choose = (chosen: "allow" | "decline", turnSequence: number) =>
+    db.insert(schema.mcpAccountAsks).values({
+      id: randomUUID(),
+      workspaceId: WORKSPACE,
+      agentId,
+      serverId: SERVER.id,
+      sessionId: inChannel.id,
+      turnSequence,
+      requesterUserId: people.added,
+      requesterSlackUserId: "UADDED",
+      slackTeamId: TEAM,
+      slackChannelId: at.channelId,
+      slackThreadTs: threadTs,
+      offered: ["allow", "decline"],
+      state: "chosen",
+      chosen,
+      remember: false,
+      openedAt: new Date(),
+      expiresAt: new Date(Date.now() + 60_000),
+      chosenAt: new Date(Date.now() + turnSequence * 1_000),
+    });
+  expect((await goesOutOn(own)).used).toBe("agent");
+  await choose("allow", 1);
+  expect((await goesOutOn(own)).used).toBe("mine");
+  await choose("decline", 2);
+  expect((await goesOutOn(own)).used).toBe("agent");
+
+  const mine = await web("private", people.added);
+  expect((await goesOutOn(mine)).used).toBe("mine");
+  const left = (disabledAt: Date | null) =>
+    db
+      .update(schema.memberships)
+      .set({ disabledAt })
+      .where(eq(schema.memberships.userId, people.added));
+  await left(new Date());
+  expect((await goesOutOn(mine)).used).toBe("workspace");
+  await left(null);
+  expect((await goesOutOn(mine)).used).toBe("mine");
+
+  await db
+    .insert(schema.agentWorkspaceMcpServersOff)
+    .values({ agentId, workspaceId: WORKSPACE, serverId: SERVER.id });
+  expect(await goesOutOn(mine)).toEqual({
+    used: null,
+    refused: "workspace_server_unavailable",
+  });
+  await db.delete(schema.agentWorkspaceMcpServersOff);
+  expect((await goesOutOn(mine)).used).toBe("mine");
 });
 
 test("no guest and no one of another organization calls an agent in Slack, even where the workspace let guests before", async () => {

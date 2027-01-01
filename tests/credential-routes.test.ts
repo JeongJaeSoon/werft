@@ -19,6 +19,7 @@ import { launchSession } from "@werft-ai/db/testing/launches";
 import { createLogger } from "@werft-ai/observability";
 import {
   admitsReservations,
+  createMcpConnections,
   createWorkerGateway,
   GitHubGateError,
   type GitHubGrant,
@@ -1512,6 +1513,7 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
       });
     }
 
+    const mcpStore = createPostgresWorkspaceMcpEgressStore(db);
     const gateway = createWorkerGateway({
       work: createPostgresWorkerUnitOfWork(db),
       catalog: {
@@ -1537,9 +1539,12 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
         leaseTtlMs: 60_000,
       },
       workspaceMcp: {
-        store: createPostgresWorkspaceMcpEgressStore(db),
-        credentialFor: async () => ({ kind: "bearer", token: SERVER_TOKEN }),
-        tools: openTools,
+        store: mcpStore,
+        connections: createMcpConnections({
+          facts: mcpStore,
+          credentialFor: async () => ({ kind: "bearer", token: SERVER_TOKEN }),
+          tools: openTools,
+        }),
       },
       privateUpstream: { deny: async () => gates.deny ?? ["api", "postgres"] },
     });

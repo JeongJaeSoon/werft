@@ -378,7 +378,7 @@ describe("the account of whoever holds a session only they see", () => {
         authKind: "bearer",
         tools: ["mcp__tracker__mine"],
       },
-      audience: { kind: "personal" },
+      place: { kind: "personal" },
     });
 
     sessionId = await privateSession(other);
@@ -495,7 +495,7 @@ describe("the account of whoever holds a session only they see", () => {
       .update(sessionShares)
       .set({ scope: "private_channel" })
       .where(eq(sessionShares.sessionId, sessionId));
-    expect((await state()).audience?.kind).toBe("channels");
+    expect((await state()).place?.kind).toBe("channels");
     expect(await whose()).toBeNull();
     expect(await nextListed(asked(owner))).toEqual(["mcp__tracker__create"]);
   });

@@ -10,12 +10,14 @@ import {
   type AgentWorkspaceMcpStore,
   blockedWorkspaceMcpTools,
   changedList,
-  chooseMcpAccount,
-  type McpAccountPlace,
+  chosenMcpConnection,
+  type McpSituation,
+  mcpConnectionServes,
   mcpToolsOffFor,
   orderSessionExtensions,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
   savedToolWords,
+  workspaceAccountServes,
   workspaceMcpSubjectRef,
   workspaceMcpToolBlocker,
 } from "@werft-ai/platform";
@@ -170,7 +172,7 @@ type OfAgent = { workspaceId: string; agentId: string };
 export type SessionMcpTurn = {
   /** Who holds the session: the one person whose own account it might use. */
   holderId: string | null;
-  placeOf(agent: OfAgent): Promise<McpAccountPlace>;
+  situationOf(agent: OfAgent): Promise<McpSituation>;
   /** Of these servers, those a call in it may use that person's account on. */
   ownAccountOn(
     agent: OfAgent,
@@ -181,12 +183,15 @@ export type SessionMcpTurn = {
 type ServerOn = Awaited<ReturnType<typeof serversOnFor>>[number];
 
 /** The assistant never uses the company's account, only its person's own. */
-const ownOnly = (row: Pick<ServerOn, "agentKind" | "authKind">) =>
-  row.agentKind === "assistant" && row.authKind !== "none";
+const ownOnly = ({
+  agentKind,
+  authKind,
+}: Pick<ServerOn, "agentKind" | "authKind">) =>
+  !workspaceAccountServes({ assistant: agentKind === "assistant", authKind });
 
 /**
  * The servers (`rows`) as the account a call to each would use now is listed
- * them (`chooseMcpAccount`), without those no account is there for. Of these,
+ * them (`chosenMcpConnection`), without those no account is there for. Of these,
  * `signInAgain` are the ones the holder's own would be used on, were it signed
  * in to again, and `agentAccountOff` the ones only the agent's is connected to.
  */
@@ -229,12 +234,13 @@ async function listedToAccounts(
         ne(workspaceMcpConnections.state, "none"),
       ),
     );
-  const place: McpAccountPlace = held.some((row) => row.subject !== SUBJECT)
-    ? await turn.placeOf(agent)
-    : { kind: "wide_web" };
+  const situation: McpSituation = held.some((row) => row.subject !== SUBJECT)
+    ? await turn.situationOf(agent)
+    : { place: null, askedBy: null, guests: "unknown" };
+  const { place } = situation;
   const own = held.filter((row) => row.subject === ownSubject);
   const ownOn =
-    place.kind === "personal" && own.length > 0
+    own.length > 0 && mcpConnectionServes("user", situation)
       ? await turn.ownAccountOn(
           agent,
           rows.filter((row) => own.some(({ serverId }) => serverId === row.id)),
@@ -251,28 +257,27 @@ async function listedToAccounts(
       : undefined;
     // One to be signed in to again is as none, as for a call.
     const persons = theirs?.state === "active" ? theirs : undefined;
-    const choice = chooseMcpAccount({
-      place,
-      personalChosen: false,
-      connections: {
-        user: persons === undefined ? null : holderId,
-        agent: agents === undefined ? null : (agent.agentId as AgentId),
-        workspace: connectionOf(SUBJECT) !== undefined && !ownOnly(row),
-      },
+    const owner = chosenMcpConnection(situation, {
+      user: persons !== undefined,
+      agent: agents !== undefined,
+      workspace: connectionOf(SUBJECT) !== undefined && !ownOnly(row),
     });
-    if (choice.outcome === "refused") {
+    if (owner === null) {
       const { id, name } = row;
       if (theirs !== undefined) {
         signInAgain.push({ id, name, generation: theirs.generation });
-      } else if (agents !== undefined && "todo" in place && place.todo) {
+      } else if (
+        agents !== undefined &&
+        place !== null &&
+        "todo" in place &&
+        place.todo
+      ) {
         const { generation } = agents;
         agentAccountOff.push({ id, name, generation, todo: place.todo });
       }
       return [];
     }
-    const used = { user: persons, agent: agents, workspace: undefined }[
-      choice.account.kind
-    ];
+    const used = { user: persons, agent: agents, workspace: undefined }[owner];
     return [used === undefined ? row : listedTo(row, used)];
   });
   return { listed, signInAgain, agentAccountOff };
@@ -352,26 +357,17 @@ export async function accountsUsedIn(
   const [some] = rows;
   if (some === undefined) return new Map();
   const agent = { workspaceId: some.workspaceId, agentId: some.agentId };
-  const heard = await turn.placeOf(agent);
-  const place: McpAccountPlace =
-    "guests" in heard && heard.guests === "unknown"
-      ? { ...heard, guests: "absent" }
-      : heard;
-  const uses = (account: "agent" | "workspace") =>
-    chooseMcpAccount({
-      place,
-      personalChosen: false,
-      connections: {
-        user: null,
-        agent: account === "agent" ? (agent.agentId as AgentId) : null,
-        workspace: account === "workspace",
-      },
-    }).outcome === "use";
-  const shared = (["agent", "workspace"] as const).filter(uses);
-  const own =
-    place.kind === "personal"
-      ? await turn.ownAccountOn(agent, rows.filter(takesOwnAccount))
-      : [];
+  const heard = await turn.situationOf(agent);
+  const situation: McpSituation = {
+    ...heard,
+    guests: heard.guests === "unknown" ? "absent" : heard.guests,
+  };
+  const shared = (["agent", "workspace"] as const).filter((account) =>
+    mcpConnectionServes(account, situation),
+  );
+  const own = mcpConnectionServes("user", situation)
+    ? await turn.ownAccountOn(agent, rows.filter(takesOwnAccount))
+    : [];
   return new Map(
     rows.map((row) => [
       row.id,
