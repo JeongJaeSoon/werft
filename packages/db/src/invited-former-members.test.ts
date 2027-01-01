@@ -14,7 +14,9 @@ import { hasAgentRelation } from "./access-control/relations.ts";
 import { sessionShownToPerson } from "./access-control/session-shown-to-person.ts";
 import {
   createPostgresInviteStore,
+  createPostgresLoginDirectoryAdminStore,
   createPostgresLoginMethodStore,
+  createPostgresLoginProviderAdminStore,
   createPostgresMemberStore,
 } from "./index.ts";
 import type { Database } from "./queries.ts";
@@ -137,6 +139,7 @@ const memberRow = async (userId: string) => {
 
 /** A company's sign-in service, and the accounts it has. */
 type Service = {
+  id: string;
   enters: (
     id: string,
     email?: string,
@@ -162,6 +165,7 @@ async function service(kind: Kind): Promise<Service> {
   const at = new Map<string, string>();
   const by = { id: provider.id, configRevision: provider.configRevision };
   return {
+    id: provider.id,
     async enters(id, email = address, jitRole = "member") {
       const entered = await signInWithExternalIdentity(db, {
         provider: by,
@@ -690,6 +694,95 @@ describe("the account of before, once its address has a new one", () => {
     expect((await memberRow(userId)).departure?.replaced).toBe(true);
     expect((await memberRow(userId)).email).toBe(address);
     expect((await memberRow(w.userId)).email).toBe(address);
+  });
+});
+
+// The order the SSO page gives: the next service comes on beside the one in
+// use, everyone signs in there once, and only then does the old one go.
+describe.each([
+  ["no list", "no list"],
+  ["no list", "SCIM"],
+  ["Google list", "no list"],
+  ["Google list", "SCIM"],
+] as const)("moving from Google (%s) to OneLogin (%s)", (from, to) => {
+  const audit = () => ({
+    userId: idOf(admin),
+    workspaceId: w.workspaceId,
+    receiptId: randomUUID(),
+    requestId: randomUUID(),
+  });
+  const providers = () => createPostgresLoginProviderAdminStore(db, key);
+  const goes = async ({ id }: Service) => {
+    const off = await providers().disable({ id, audit: audit() });
+    const gone = await providers().delete({ id, audit: audit() });
+    return [off.outcome, gone.outcome];
+  };
+  const toConnect = async ({ id }: Service) =>
+    (
+      await createPostgresLoginDirectoryAdminStore(
+        db,
+        key,
+      ).toConnectOnceDeleted(id)
+    ).map(({ userId, stuck }) => ({ userId, stuck }));
+  const stands = async () => {
+    const { web_sessions: _, ...rest } = await standingOf(db, w);
+    return rest;
+  };
+
+  test("everyone keeps their account and what is theirs", async () => {
+    const old = await service(from);
+    await old.has(OLD, address);
+    expect((await old.enters(OLD)).userId).toBe(w.userId);
+    const before = await stands();
+    const next = await service(to);
+    await next.has(NEW, address);
+    expect(await next.enters(NEW)).toEqual({
+      outcome: "verified_email",
+      userId: w.userId,
+    });
+    expect(await toConnect(old)).toHaveLength(0);
+    expect(await goes(old)).toEqual(["disabled", "deleted"]);
+    expect(await next.enters(NEW)).toEqual({
+      outcome: "linked",
+      userId: w.userId,
+    });
+    expect(await stands()).toEqual(before);
+    expect(await accessOf(db, w.member)).toBe("in");
+  });
+
+  test("a member who was off stays off, whatever the next list says of them", async () => {
+    const old = await service(from);
+    await old.has(OLD, address);
+    await old.enters(OLD);
+    if (from === "Google list") await old.has(OLD, address, false);
+    else await press(true);
+    const off = await accessOf(db, w.member);
+    expect(off).toStartWith("disabled:");
+    const next = await service(to);
+    await next.has(NEW, address);
+    expect((await next.enters(NEW)).userId).toBe(undefined);
+    await goes(old);
+    await next.has(NEW, address, false);
+    await next.has(NEW, address);
+    expect((await next.enters(NEW)).userId).toBe(undefined);
+    expect(await accessOf(db, w.member)).toBe(off);
+  });
+
+  test("a member turned on again is named until they connected the next one, and comes in by it once the old one is gone", async () => {
+    const old = await service(from);
+    await old.has(OLD, address);
+    await old.enters(OLD);
+    await press(true);
+    await press(false);
+    const next = await service(to);
+    await next.has(NEW, address);
+    expect((await next.enters(NEW)).outcome).toBe("address_held");
+    expect((await old.enters(OLD)).userId).toBe(w.userId);
+    expect(await toConnect(old)).toMatchObject([{ userId: w.userId }]);
+    expect(await next.connects(NEW, w.userId)).toBe("linked");
+    expect(await toConnect(old)).toHaveLength(0);
+    expect(await goes(old)).toEqual(["disabled", "deleted"]);
+    expect((await next.enters(NEW)).userId).toBe(w.userId);
   });
 });
 
