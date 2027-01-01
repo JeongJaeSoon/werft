@@ -21,6 +21,7 @@ import {
   TURN_TAKEN_ALONG_REASON,
   TURN_WORKER_DRAINED_REASON,
   type TurnEventMessageKey,
+  type TurnEventPart,
   type TurnSummary,
   unrestoredPathsOf,
   unsavedWorkOf,
@@ -50,7 +51,7 @@ export const isSaidInChat = (data: Record<string, unknown>): boolean =>
  * Only the checked names go in: an engine_event beside them would otherwise
  * steer presentTurnEvent to its own summary.
  */
-export function stoppedCommandsSummary(data: unknown): TurnSummary | null {
+export function stoppedCommandsSummary(data: unknown): TurnEventPart[] | null {
   const commands = stoppedEarly(data) ? null : stoppedBackgroundCommands(data);
   if (commands === null || commands.length === 0) return null;
   return [
