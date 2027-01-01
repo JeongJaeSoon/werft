@@ -19373,6 +19373,11 @@ export interface components {
                     principal_id: string | null;
                     user_id: string | null;
                     agent_id: string | null;
+                    /**
+                     * @description Only on a row of an agent the caller is not told of: `agent_id` is null then. Filtering by that agent's id answers as for an id that is no agent's. Absent from a server older than the field.
+                     * @constant
+                     */
+                    agent_hidden?: true;
                 };
                 /** @description A decision's action, or a receipt's operation. */
                 action: string;
@@ -19441,6 +19446,17 @@ export interface components {
                  * @constant
                  */
                 automatic?: true;
+                /** @description Only on an `automatic` receipt of what the platform did on another service's word, such as disabling a member whose account was turned off there: Slack, or the company's sign-in service by the `name` it had then. `name` is null for Slack, and where the row does not keep it. Absent from a server older than the field. */
+                cause?: {
+                    /** @enum {string} */
+                    kind: "slack" | "login_provider";
+                    name: string | null;
+                };
+                /**
+                 * Format: uuid
+                 * @description The `id` of the first receipt of the same request, on a receipt written because a session's outgoing request was authorized again after the answer was lost. Absent otherwise, and on rows from before it was kept.
+                 */
+                recheck_of?: string;
                 /** @description Only on an ordinary allow of a read: the row stands for every such read by the same principal of the same target within one hour (UTC). `count` is how many there were, `at` the first and `last_at` the last; `request_id` is the first one's. */
                 counted?: {
                     count: number;
@@ -19493,6 +19509,11 @@ export interface components {
                 principal_id: string | null;
                 user_id: string | null;
                 agent_id: string | null;
+                /**
+                 * @description Only on a row of an agent the caller is not told of: `agent_id` is null then. Filtering by that agent's id answers as for an id that is no agent's. Absent from a server older than the field.
+                 * @constant
+                 */
+                agent_hidden?: true;
             };
             /** @description A decision's action, or a receipt's operation. */
             action: string;
@@ -19561,6 +19582,17 @@ export interface components {
              * @constant
              */
             automatic?: true;
+            /** @description Only on an `automatic` receipt of what the platform did on another service's word, such as disabling a member whose account was turned off there: Slack, or the company's sign-in service by the `name` it had then. `name` is null for Slack, and where the row does not keep it. Absent from a server older than the field. */
+            cause?: {
+                /** @enum {string} */
+                kind: "slack" | "login_provider";
+                name: string | null;
+            };
+            /**
+             * Format: uuid
+             * @description The `id` of the first receipt of the same request, on a receipt written because a session's outgoing request was authorized again after the answer was lost. Absent otherwise, and on rows from before it was kept.
+             */
+            recheck_of?: string;
             /** @description Only on an ordinary allow of a read: the row stands for every such read by the same principal of the same target within one hour (UTC). `count` is how many there were, `at` the first and `last_at` the last; `request_id` is the first one's. */
             counted?: {
                 count: number;

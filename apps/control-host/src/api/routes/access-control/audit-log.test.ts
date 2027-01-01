@@ -164,7 +164,14 @@ function readerWith(hooks: Hooks): AuditLogReader & {
       actor: { ...one.actor, agent_id: hooks.agentId ?? null },
       mcp: hooks.mcp ?? null,
       ...(hooks.counted && { counted: hooks.counted }),
-      ...(hooks.revoked && { token_revocation: hooks.revoked }),
+      // One name on both, so a read that masks it must mask it twice.
+      ...(hooks.revoked && {
+        token_revocation: hooks.revoked,
+        cause: {
+          kind: "login_provider" as const,
+          name: hooks.revoked.server,
+        },
+      }),
       ...hooks.justified,
     };
   });
