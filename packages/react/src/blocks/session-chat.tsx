@@ -1,8 +1,6 @@
 import {
   addEventText,
-  BACKGROUND_STOPPED_EARLY,
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
-  backgroundTasksStoppedKey,
   continuesText,
   EGRESS_TURN_STOPPED_REASON,
   eventText,
@@ -15,8 +13,6 @@ import {
   pullRequestFoundOf,
   type SessionDetail,
   type SettledRequest,
-  stoppedBackgroundCommands,
-  stoppedEarly,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   type TurnSummary,
@@ -71,6 +67,7 @@ import { type AddressAsk, addressAskOf } from "./session-address-ask.ts";
 import {
   groupTools,
   isSaidInChat,
+  stoppedCommandsSummary,
   stoppedTurnKey,
   withRestarts,
 } from "./session-chat-lines.ts";
@@ -532,22 +529,8 @@ export function chatItems(
       continue;
     }
     if (payload.event === "system") {
-      const stopped = stoppedBackgroundCommands(payload.data);
-      // Only the checked names go in: an engine_event beside them would
-      // otherwise steer presentTurnEvent to its own summary.
-      const text = stoppedEarly(payload.data)
-        ? turnSummaryText([{ key: BACKGROUND_STOPPED_EARLY }], formatMessage)
-        : stopped !== null && stopped.length > 0
-          ? turnSummaryText(
-              [
-                {
-                  key: backgroundTasksStoppedKey(payload.data),
-                  params: { commands: stopped.join(", ") },
-                },
-              ],
-              formatMessage,
-            )
-          : "";
+      const stopped = stoppedCommandsSummary(payload.data);
+      const text = stopped && turnSummaryText(stopped, formatMessage);
       if (text) {
         items.push({
           kind: "notice",

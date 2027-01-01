@@ -829,16 +829,11 @@ describe("chatItems for background work stopped while idle", () => {
     ]);
   });
 
-  test("says that work which went with its worker stopped, with no command to name", () => {
-    expect(
-      shape(
-        chatItems(
-          [stopped("5", "1", { commands: [], reason: "worker_gone" })],
-          [],
-          format,
-        ),
-      ),
-    ).toEqual([
+  test.each([
+    { commands: [], reason: "worker_gone" },
+    { commands: ["bun"], reason: "asker_gone" },
+  ])("says only that work stopped early: %o", (data) => {
+    expect(shape(chatItems([stopped("5", "1", data)], [], format))).toEqual([
       ["notice", "session.event.backgroundTasksStopped.workerGone()"],
     ]);
   });

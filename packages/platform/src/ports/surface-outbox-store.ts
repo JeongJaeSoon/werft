@@ -1408,10 +1408,7 @@ export interface SurfaceOutboxStore {
       late?: "tried" | "untried";
     })[]
   >;
-  /**
-   * `uncertain` replies that Slack could not say of either
-   * (`UnsureAnswerStore`), whose thread has not been told so yet.
-   */
+  /** `uncertain` replies Slack could not settle either, not told of yet. */
   untoldUncertain(limit: number): Promise<SurfaceOutboxLost[]>;
   /**
    * Due `pending` rows under a lease from the database clock. They stay

@@ -407,10 +407,6 @@ function lostBranchesMessage({
     : message("session.event.mergedBranchesLost", { names });
 }
 
-/** The words for one that names no command (`stoppedEarly`). */
-export const BACKGROUND_STOPPED_EARLY =
-  "session.event.backgroundTasksStopped.workerGone";
-
 /** The words for a `background_tasks_stopped` event, by why the work stopped. */
 export function backgroundTasksStoppedKey(
   data: unknown,
@@ -890,7 +886,10 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
       };
     }
     if (stoppedEarly(data)) {
-      return { label, summary: [message(BACKGROUND_STOPPED_EARLY)] };
+      return {
+        label,
+        summary: [message("session.event.backgroundTasksStopped.workerGone")],
+      };
     }
     const stopped = stoppedBackgroundCommands(data);
     if (stopped !== null && stopped.length > 0) {

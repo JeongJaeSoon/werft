@@ -111,12 +111,18 @@ const turnToStart = (row: Expression) =>
     THEN substring(split_part(${row}.dedupe_key, ':', 4) FROM '^[0-9]{1,9}$')::int
     ELSE ${numberOf(row)} END`);
 
+/** The ending a line about its session's last save is keyed by. */
+const endingOf = (row: Expression) =>
+  expression(
+    sql`substring(split_part(${row}.dedupe_key, ':', 2) FROM ${`^${UUID_AT_END}`}::text)::uuid`,
+  );
+
 // A row that names no turn in a column names it in its key, or none.
 const turnOf = (row: Expression) =>
   expression(sql`coalesce(${row}.sources_turn, CASE
     WHEN ${row}.dedupe_key LIKE 'failure:%' THEN ${numberOf(row)}
     WHEN ${row}.dedupe_key LIKE 'checkpoint-waits:%'
-      THEN ${turnOfEnding(idAt(row, 2))} END)`);
+      THEN ${turnOfEnding(endingOf(row))} END)`);
 
 /** The routine a routine's row is about: its own, or its run's. */
 const routineOf = (row: SQL) => sql`coalesce(
