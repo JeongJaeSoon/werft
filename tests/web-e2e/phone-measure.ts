@@ -16,16 +16,16 @@ export type PhoneFault = {
 };
 
 /** Words, and lines of them, on a phone. */
-const MIN_FONT = 13;
+const MIN_FONT = 14;
 const MIN_LEADING = 1.5;
 /** 44px, less the pixel a fractional edge can lose. */
 const MIN_TARGET = 43;
 /** A row's room above and below its words: what two sizes of type differ by. */
 const UNEVEN = 3;
 
-/** The only words under 13px: a tab's count, and the letters of a face or of a service with no icon. */
+/** The only words under 14px: the tab bar's, and the letters of a face or of a service with no icon. */
 const SMALL_ON_PURPOSE =
-  "[data-slot=phone-tab-bar] [data-slot=item-count], [data-slot=avatar], [data-slot=avatar-fallback], [data-slot=service-mark]";
+  "[data-slot=phone-tab-bar], [data-slot=avatar], [data-slot=avatar-fallback], [data-slot=service-mark]";
 
 export async function phoneFaults(
   page: Page,

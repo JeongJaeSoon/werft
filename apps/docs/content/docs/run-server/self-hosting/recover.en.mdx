@@ -267,7 +267,6 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 | --- | --- |
 | Integration secret | Enter it again in the console, or delete it |
 | Installation CA key | Press **Replace now** under **TLS inspection certificate** in [allowed addresses](/agents/network-access). If the broken row is `next`, press it once more |
-| Secret of a Slack app you made yourself | Call `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}` from an owner's sign-in session |
 | Bot token of a Slack app Werft made | Install the app again from the agent's Slack screen |
 | Signing secret or client secret of a Slack app Werft made | Delete the app in the console, create it again, and install it. If the bot token is broken too, revoke that token yourself in the Slack app settings (OAuth & Permissions at api.slack.com/apps) |
 

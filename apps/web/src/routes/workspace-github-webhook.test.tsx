@@ -19,7 +19,7 @@ const APPS = `/v1/workspaces/${WORKSPACE_ID}/github-apps`;
 const REPOSITORIES = `/v1/workspaces/${WORKSPACE_ID}/github-repositories`;
 const BASE = "https://hooks.example.test/in";
 const URL = `${BASE}/v1/github/webhook`;
-const TITLE = "GitHub 알림을 받는 주소";
+const TITLE = "수신 주소";
 const RECEIPT = "019a0000-0000-7000-8000-0000000000e1";
 
 const APP_LIST = [

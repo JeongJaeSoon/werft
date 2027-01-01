@@ -10,6 +10,7 @@ import { cn } from "../foundations/cn.ts";
 import { RowList } from "../primitives/row-list.tsx";
 import { DisabledReason } from "./disabled-reason.tsx";
 import { RowAction } from "./row-action.tsx";
+import { PART_TITLE } from "./section.tsx";
 import { SettingRow } from "./setting-row.tsx";
 
 export type DangerZoneProps = Omit<ComponentProps<"section">, "title"> & {
@@ -52,10 +53,7 @@ export function DangerZone({
       {/* A page may zero the row padding so unframed rows sit on its edge;
           rows inside the card need it back, as in SettingsSection. */}
       <div className="flex flex-col gap-(--werft-space-heading) [--werft-row-padding-x:var(--werft-space-4)]">
-        <Heading
-          id={headingId}
-          className="m-0 font-semibold text-destructive text-part tracking-[-0.01em]"
-        >
+        <Heading id={headingId} className={cn(PART_TITLE, "text-destructive")}>
           {title}
         </Heading>
         <RowList variant="joined">{children}</RowList>

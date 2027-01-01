@@ -6,7 +6,7 @@ import { withLeading } from "./leading.ts";
 const TEXT_VARIANT = {
   // The text itself, 14px on a 20px line.
   body: { size: "text-control", leading: "leading-5", tone: "text-foreground" },
-  // Notes, 13px on the same line: what explains the line above.
+  // Notes, the same size in a fainter colour: what explains the line above.
   sub: {
     size: "text-description",
     leading: "leading-5",
@@ -25,7 +25,7 @@ export type TextProps = ComponentProps<"p"> & {
   readonly variant?: keyof typeof TEXT_VARIANT | undefined;
   /** 500 in the foreground colour. */
   readonly weight?: "medium" | undefined;
-  /** The mono face at 13px, on the variant's line. */
+  /** The mono face, on the variant's line. */
   readonly mono?: boolean | undefined;
   /** Figures of one width, for columns of numbers. */
   readonly numeric?: boolean | undefined;

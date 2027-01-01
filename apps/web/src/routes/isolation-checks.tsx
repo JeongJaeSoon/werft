@@ -12,7 +12,7 @@ import type { ReactNode } from "react";
 import { DockerGuide } from "../components/docker-guide.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
-import { sectionTarget } from "./integration-sections.tsx";
+import { sectionTarget } from "./section-target.ts";
 
 type Results = Pick<
   InstallationConfig,

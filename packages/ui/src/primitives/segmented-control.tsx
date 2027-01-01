@@ -217,7 +217,7 @@ export function SegmentedControlItem({
         if (!event.defaultPrevented) group.onValueChange(value);
       }}
       className={cn(
-        "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--werft-radius-sm)] border-0 bg-transparent font-normal text-description text-muted-foreground transition-[color,background-color,box-shadow] hover:text-foreground motion-reduce:transition-none",
+        "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[var(--werft-radius-sm)] border-0 bg-transparent font-normal text-description text-muted-foreground transition-[color,background-color,box-shadow] hover:text-foreground motion-reduce:transition-none",
         segmentItemSizeClassNames[group.size],
         TOUCH_CLASS,
         // Side by side, an end one is pressed past the track's end instead of

@@ -114,6 +114,7 @@ const unlistableView = (
 function toolView(
   record: WorkspaceMcpServerRecord,
   tool: ListedWorkspaceMcpTool,
+  available: boolean,
 ): WorkspaceMcpServer["tools"][number] {
   const choice = Object.hasOwn(record.toolChoices, tool.name)
     ? record.toolChoices[tool.name]
@@ -129,6 +130,7 @@ function toolView(
     choice:
       choice === undefined ? null : choice === "allow" ? "allow" : "block",
     allowed: workspaceMcpToolBlocker(rules, tool.name, []) === null,
+    ...(available ? {} : { unavailable: true as const }),
     ...offView(record.toolsOff, tool.name),
   };
 }
@@ -176,13 +178,14 @@ export function workspaceMcpServerViewOf(
     tool_default: toolDefaultView(record.toolDefault),
     tools: [
       ...record.tools.map((tool) =>
-        toolView(record, {
-          ...tool,
-          readOnly: record.toolsReadOnly.includes(tool.name),
-        }),
+        toolView(
+          record,
+          { ...tool, readOnly: record.toolsReadOnly.includes(tool.name) },
+          connection.state === "active" || record.agentToolsNow.has(tool.name),
+        ),
       ),
       ...record.agentTools.map((tool) => ({
-        ...toolView(record, tool),
+        ...toolView(record, tool, record.agentToolsNow.has(tool.name)),
         agent_account_only: true as const,
       })),
     ],

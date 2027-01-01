@@ -18,7 +18,7 @@ export const workspaceSlackSystemKo = {
   "slackSystem.team": "Slack 워크스페이스 {team}",
   "slackSystem.installedBy": "{who} 님이 {at}에 설치",
   "slackSystem.installedAt": "{at}에 설치",
-  "slackSystem.install.title": "알림을 Slack으로 보내려면 설치하세요",
+  "slackSystem.install.title": "Werft 앱 설치",
   "slackSystem.install.hint":
     "누르면 Slack의 승인 화면이 열립니다. 이름, 아이콘, 권한은 Werft가 미리 채웁니다. 요청하는 권한은 메시지 보내기(chat:write) 하나입니다. 설치하기 전에는 알림이 콘솔에만 보입니다.",
   "slackSystem.install.action": "Slack에 설치",
@@ -29,7 +29,7 @@ export const workspaceSlackSystemKo = {
   "slackSystem.broken.hint":
     "{at}에 확인했습니다. 그동안의 알림은 콘솔에 남아 있고, 다시 설치해도 지난 알림을 DM으로 다시 보내지는 않습니다.",
   "slackSystem.broken.action": "다시 설치",
-  "slackSystem.reach": "DM을 받을 수 있는 멤버",
+  "slackSystem.reach": "DM 수신 멤버",
   "slackSystem.reach.hint":
     "Slack 계정을 연결하지 않은 사람은 콘솔에서 봅니다.",
   "slackSystem.reach.value": "활성 {active}명 중 {reachable}명",
@@ -53,11 +53,11 @@ export const workspaceSlackSystemKo = {
     "알림 연결을 해제했습니다. 이제 알림은 콘솔에만 보입니다.",
   "slackSystem.off.tokenKept":
     "알림 연결을 해제했습니다. 다만 Slack에 봇 토큰을 폐기해 달라고 한 요청을 확인하지 못했습니다. 확실히 하려면 Slack의 앱 관리 화면에서 이 앱을 삭제하세요.",
-  "slackSystem.notices": "보내는 알림",
+  "slackSystem.notices": "알림 종류",
   "slackSystem.notices.show": "{count}가지 보기",
   "slackSystem.notices.what": "알림",
   "slackSystem.notices.who": "받는 사람",
-  "slackSystem.notices.where": "콘솔에서 보이는 곳",
+  "slackSystem.notices.where": "콘솔 위치",
   "slackSystem.notices.key": "오너가 개인 API 키를 폐기함",
   "slackSystem.notices.key.who": "키 주인",
   "slackSystem.notices.key.where": "콘솔 위 알림 띠, 내 API 키",
@@ -127,7 +127,7 @@ export const workspaceSlackSystemEn: Record<
   "slackSystem.team": "Slack workspace {team}",
   "slackSystem.installedBy": "installed by {who} on {at}",
   "slackSystem.installedAt": "installed on {at}",
-  "slackSystem.install.title": "Install it to send notices to Slack",
+  "slackSystem.install.title": "Install the Werft app",
   "slackSystem.install.hint":
     "This opens Slack's approval screen. Werft fills in the name, icon and permissions. It asks for one permission: sending messages (chat:write). Until then notices show in the console only.",
   "slackSystem.install.action": "Install to Slack",
@@ -138,7 +138,7 @@ export const workspaceSlackSystemEn: Record<
   "slackSystem.broken.hint":
     "Found on {at}. Notices since then are in the console. Reinstalling does not send past notices again.",
   "slackSystem.broken.action": "Reinstall",
-  "slackSystem.reach": "Members who can get a DM",
+  "slackSystem.reach": "DM recipients",
   "slackSystem.reach.hint":
     "People who haven't linked a Slack account see notices in the console.",
   "slackSystem.reach.value": "{reachable} of {active} active",
@@ -162,11 +162,11 @@ export const workspaceSlackSystemEn: Record<
     "Disconnected notices. They now show in the console only.",
   "slackSystem.off.tokenKept":
     "Disconnected notices, but could not confirm that Slack revoked the bot token. To be sure, delete the app in Slack's app settings.",
-  "slackSystem.notices": "Notices it sends",
+  "slackSystem.notices": "Notification types",
   "slackSystem.notices.show": "Show all {count}",
   "slackSystem.notices.what": "Notice",
   "slackSystem.notices.who": "Sent to",
-  "slackSystem.notices.where": "In the console",
+  "slackSystem.notices.where": "Place in the console",
   "slackSystem.notices.key": "An owner revoked a personal API key",
   "slackSystem.notices.key.who": "The key's owner",
   "slackSystem.notices.key.where":
@@ -243,7 +243,7 @@ export const workspaceSlackSystemJa: Record<
   "slackSystem.team": "Slack ワークスペース {team}",
   "slackSystem.installedBy": "{who} さんが {at} にインストール",
   "slackSystem.installedAt": "{at} にインストール",
-  "slackSystem.install.title": "通知を Slack に送るにはインストールが必要です",
+  "slackSystem.install.title": "Werft アプリのインストール",
   "slackSystem.install.hint":
     "押すと Slack の承認画面が開きます。名前・アイコン・権限は Werft が設定済みです。求める権限は、メッセージの送信（chat:write）の1つだけです。インストールするまで、通知はコンソールにのみ表示されます。",
   "slackSystem.install.action": "Slack にインストール",
@@ -254,7 +254,7 @@ export const workspaceSlackSystemJa: Record<
   "slackSystem.broken.hint":
     "{at} に確認しました。その間の通知はコンソールに残っています。再インストールしても、過去の通知は DM で再送しません。",
   "slackSystem.broken.action": "再インストール",
-  "slackSystem.reach": "DM を受け取れるメンバー",
+  "slackSystem.reach": "DM を受け取るメンバー",
   "slackSystem.reach.hint":
     "Slack アカウントを連携していない人はコンソールで確認します。",
   "slackSystem.reach.value": "有効な{active}名のうち{reachable}名",
@@ -278,11 +278,11 @@ export const workspaceSlackSystemJa: Record<
     "通知の接続を解除しました。通知はコンソールにのみ表示されます。",
   "slackSystem.off.tokenKept":
     "通知の接続を解除しました。ただし、Slack でボットトークンが失効したことを確認できませんでした。確実にするには、Slack のアプリ管理画面でこのアプリを削除してください。",
-  "slackSystem.notices": "送信する通知",
+  "slackSystem.notices": "通知の種類",
   "slackSystem.notices.show": "{count}件を見る",
   "slackSystem.notices.what": "通知",
   "slackSystem.notices.who": "送信先",
-  "slackSystem.notices.where": "コンソールの表示場所",
+  "slackSystem.notices.where": "コンソールの場所",
   "slackSystem.notices.key": "オーナーが個人 API キーを失効",
   "slackSystem.notices.key.who": "キーの所有者",
   "slackSystem.notices.key.where": "コンソール上部の通知バー、自分の API キー",

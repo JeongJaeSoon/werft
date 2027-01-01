@@ -255,7 +255,7 @@ function Approvals({ all }: { readonly all: ListSlackAppApprovalsResponse }) {
             {finished === undefined ? (
               <Text variant="sub">{resume}</Text>
             ) : (
-              <span className="flex items-center gap-1.5">
+              <span className="flex items-center gap-2">
                 <StatusDot status="done" />
                 <Text as="span" variant="sub" className="min-w-0 wrap-anywhere">
                   {t("slackApprovals.back", { agent: finished, count: left })}

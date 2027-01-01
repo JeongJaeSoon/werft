@@ -545,7 +545,7 @@ describe("tokens.css", () => {
     }
   });
 
-  test("글자는 여섯 크기에 숫자 둘이고, 폰에서는 본문까지 한 단계씩 크다", () => {
+  test("글자는 다섯 크기이고 13은 없으며, 폰에서는 표지 14와 본문 16만 커진다", () => {
     const px = (phone: boolean) => {
       const found: Record<string, number> = {};
       for (const { atRules, property, value } of tokenDeclarations) {
@@ -559,7 +559,7 @@ describe("tokens.css", () => {
     expect(px(false)).toEqual({
       "3xs": 10,
       xs: 12,
-      note: 13,
+      note: 14,
       sm: 14,
       button: 14,
       part: 16,
@@ -567,14 +567,7 @@ describe("tokens.css", () => {
       number: 24,
       total: 32,
     });
-    // The page's title and the figures are large enough in a hand already.
-    expect(px(true)).toEqual({
-      xs: 13,
-      note: 14,
-      sm: 16,
-      button: 15,
-      part: 18,
-    });
+    expect(px(true)).toEqual({ xs: 14, sm: 16 });
   });
 
   test("폰에서 줄 높이는 글자 크기의 1.5배 이상이다", () => {

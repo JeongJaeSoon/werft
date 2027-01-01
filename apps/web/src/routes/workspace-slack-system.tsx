@@ -17,7 +17,6 @@ import {
   Button,
   ConfirmDialog,
   DangerZoneRow,
-  Fold,
   formatTableDateTime,
   linkVariants,
   RowAction,
@@ -36,6 +35,7 @@ import {
   TableRow,
   Text,
 } from "@werft-ai/ui";
+import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { worthAsking } from "../api/retry.ts";
@@ -50,7 +50,7 @@ import { SlackAppCheck } from "../components/slack-app-check.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useAppServices } from "../services.tsx";
 import { slackFailure } from "./agent-detail/slack/shared.ts";
-import { sectionTarget } from "./integration-sections.tsx";
+import { sectionTarget } from "./section-target.ts";
 import type { OnOutcome } from "./workspace-settings.tsx";
 import { reasonCodeOf } from "./workspace-slack.tsx";
 import { useWorkspaceSlackApps } from "./workspace-slack-apps.tsx";
@@ -152,10 +152,10 @@ const uncertainCreation = (error: ApiError) =>
   (error.details as { uncertain?: unknown } | null)?.uncertain === true;
 
 /**
- * The workspace's own Slack app: its state, whom it can reach, a test to
- * oneself, and what it sends.
+ * The workspace's own Slack app: its state, whom it can reach and a test to
+ * oneself.
  */
-export function SlackSystemSections({
+export function SlackSystemSection({
   app,
   issuerTeam,
 }: {
@@ -173,50 +173,48 @@ export function SlackSystemSections({
       ({ slack_app }) => slack_app.kind === "link" && slack_app.uncertain,
     );
   return (
-    <>
-      <SettingsSection
-        {...sectionTarget("slack-system")}
-        titleAs="h3"
-        title={t("slackSystem.title")}
-        description={t("slackSystem.hint")}
-        rows={
-          app.data ? (
-            <>
-              <NameKeptRow app={app.data} />
-              {app.data.state === "connected" ? (
-                <ConnectedRows app={app.data} onTested={setTested} />
-              ) : cutShort ? (
-                <CutShortRow app={app.data} onOutcome={setOutcome} />
-              ) : (
-                <InstallRow app={app.data} onOutcome={setOutcome} />
-              )}
-            </>
-          ) : (
-            <RowListItem>
-              {app.isError ? (
-                <LoadFailure
-                  error={app.error}
-                  onRetry={() => void app.refetch()}
-                />
-              ) : (
-                <Skeleton width="50%" label={t("status.loading.title")} />
-              )}
-            </RowListItem>
-          )
-        }
-        result={<ResultLine outcome={tested} />}
-      >
-        {app.data && !cutShort ? (
-          <Head app={app.data} issuerTeam={issuerTeam} />
-        ) : null}
-        <OutcomeLine outcome={outcome} live />
-      </SettingsSection>
-      {app.data ? <Notices /> : null}
-    </>
+    <SettingsSection
+      {...sectionTarget("slack-system")}
+      titleAs="h3"
+      title={t("slackSystem.title")}
+      description={t("slackSystem.hint")}
+      rows={
+        app.data ? (
+          <>
+            {cutShort ? null : (
+              <Standing app={app.data} issuerTeam={issuerTeam} />
+            )}
+            <NameKeptRow app={app.data} />
+            {app.data.state === "connected" ? (
+              <ConnectedRows app={app.data} onTested={setTested} />
+            ) : cutShort ? (
+              <CutShortRow app={app.data} onOutcome={setOutcome} />
+            ) : (
+              <InstallRow app={app.data} onOutcome={setOutcome} />
+            )}
+          </>
+        ) : (
+          <RowListItem>
+            {app.isError ? (
+              <LoadFailure
+                error={app.error}
+                onRetry={() => void app.refetch()}
+              />
+            ) : (
+              <Skeleton width="50%" label={t("status.loading.title")} />
+            )}
+          </RowListItem>
+        )
+      }
+      result={<ResultLine outcome={tested} />}
+    >
+      <OutcomeLine outcome={outcome} live />
+    </SettingsSection>
   );
 }
 
-function Head({
+/** The card's first row: the app by its name in Slack, and how it stands. */
+function Standing({
   app,
   issuerTeam,
 }: {
@@ -235,36 +233,37 @@ function Head({
         ? t("slackSystem.installedAt", { at })
         : t("slackSystem.installedBy", { who: install.installed_by, at }),
   ].filter((part) => part !== null);
+  const standing =
+    state === "connected" ? (
+      <StatusText status="done">{t("slackSystem.connected")}</StatusText>
+    ) : state === "disconnected" ? (
+      <StatusText status="failed">{t("slackSystem.broken")}</StatusText>
+    ) : (
+      <StatusText status="idle">{t("slackSystem.notInstalled")}</StatusText>
+    );
   return (
-    <div className="flex items-center gap-3">
+    <RowListItem className="flex-nowrap gap-3">
       <img
         src="/werft-face-180.png"
         alt=""
         className="size-(--werft-size-tile-two-line) shrink-0 self-start rounded-control"
       />
-      <div className="flex min-w-0 flex-col">
-        <span className="flex flex-wrap items-center gap-2">
-          <Text as="span" weight="medium" className="wrap-anywhere">
-            {appNameOf(app, t)}
-          </Text>
-          {state === "connected" ? (
-            <StatusText status="done">{t("slackSystem.connected")}</StatusText>
-          ) : state === "disconnected" ? (
-            <StatusText status="failed">{t("slackSystem.broken")}</StatusText>
-          ) : (
-            <StatusText status="idle">
-              {t("slackSystem.notInstalled")}
-            </StatusText>
-          )}
-        </span>
-        {parts.length > 0 ? (
-          <Text variant="meta" className="wrap-anywhere">
-            {parts.join(" · ")}
-          </Text>
-        ) : null}
-        <Text variant="meta">{t("slackSystem.nameRule")}</Text>
+      {/* The state stands by the name on a phone, and ends the row elsewhere. */}
+      <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,max-content)_1fr] items-center gap-x-2 md:grid-cols-[minmax(0,1fr)_auto] md:gap-x-3">
+        <Text as="span" weight="medium" className="wrap-anywhere">
+          {appNameOf(app, t)}
+        </Text>
+        <div className="md:row-span-2">{standing}</div>
+        <div className="flex min-w-0 flex-col max-md:col-span-2">
+          {parts.length > 0 ? (
+            <Text variant="meta" className="wrap-anywhere">
+              {parts.join(" · ")}
+            </Text>
+          ) : null}
+          <Text variant="meta">{t("slackSystem.nameRule")}</Text>
+        </div>
       </div>
-    </div>
+    </RowListItem>
   );
 }
 
@@ -504,16 +503,29 @@ const NOTICES = [
   },
 ] as const satisfies readonly Record<"what" | "who" | "where", MessageKey>[];
 
-function Notices() {
+/** One row that opens on the list of them. */
+export function SlackSystemNotices() {
   const { t } = useI18n();
   return (
-    <SettingsSection
+    <details
       {...sectionTarget("slack-system-notices")}
-      titleAs="h3"
-      title={t("slackSystem.notices")}
+      className="group/notices scroll-mt-4 rounded-card bg-card shadow-card outline-none"
     >
-      <Fold label={t("slackSystem.notices.show", { count: NOTICES.length })}>
-        <TableContainer label={t("slackSystem.notices")} framed>
+      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-card px-4 hover:bg-accent focus-visible:outline-2 focus-visible:outline-focus-ring [&::-webkit-details-marker]:hidden">
+        <Text as="span" weight="medium">
+          {t("slackSystem.notices")}
+        </Text>
+        <span className="flex items-center gap-2 text-description text-muted-foreground">
+          {t("slackSystem.notices.show", { count: NOTICES.length })}
+          <ChevronDown
+            strokeWidth={1.5}
+            aria-hidden="true"
+            className="size-4 transition-transform group-open/notices:rotate-180 motion-reduce:transition-none"
+          />
+        </span>
+      </summary>
+      <div className="border-t">
+        <TableContainer label={t("slackSystem.notices")} framed={false}>
           <Table stackOnPhone aria-label={t("slackSystem.notices")}>
             <TableHeader>
               <TableRow>
@@ -550,8 +562,8 @@ function Notices() {
             </TableBody>
           </Table>
         </TableContainer>
-      </Fold>
-    </SettingsSection>
+      </div>
+    </details>
   );
 }
 

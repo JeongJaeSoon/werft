@@ -112,6 +112,8 @@ async function routineOf(who: keyof typeof people) {
     {
       principal: actorOf(people[who]),
       receiptId: randomUUID(),
+      idempotencyKey: randomUUID(),
+      payloadHash: randomUUID(),
     },
   );
   if ("refused" in made) throw new Error(made.refused);

@@ -68,6 +68,7 @@ function appWith(
           workspaceAllowed: true,
           agentBlocked: blocked.includes("search_issues"),
           agentAccountOnly: false,
+          available: true,
         },
         {
           name: "close_issue",
@@ -75,6 +76,7 @@ function appWith(
           workspaceAllowed: false,
           agentBlocked: blocked.includes("close_issue"),
           agentAccountOnly: false,
+          available: true,
         },
       ],
     },

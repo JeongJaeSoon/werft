@@ -17,7 +17,7 @@ type MoreLinkShape =
       readonly arrow?: undefined;
     }
   | {
-      /** `control`: 13px, as on the home and agent overview sections. */
+      /** `control`: 14px, as on the home and agent overview sections. */
       readonly size: "control";
       /** A trailing 14px chevron, kept on the text's line. */
       readonly arrow?: boolean | undefined;

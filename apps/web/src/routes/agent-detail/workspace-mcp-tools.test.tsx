@@ -56,7 +56,7 @@ function server(
 
 async function opened() {
   const mcp = (
-    await screen.findByRole("heading", { level: 2, name: "MCP 서버" })
+    await screen.findByRole("heading", { level: 2, name: "서버" })
   ).closest("section") as HTMLElement;
   const user = await setupUser();
   await user.click(await within(mcp).findByRole("button", { name: "wiki" }));
@@ -86,7 +86,7 @@ describe("에이전트의 워크스페이스 MCP 도구", () => {
     });
     const { mcp, user } = await opened();
     expect(mcp.textContent).toContain(
-      "설정 안 한 도구: 읽기 허용·쓰기 차단(새 서버 기본)",
+      "기본 도구 권한: 읽기 허용·쓰기 차단(새 서버 기본)",
     );
     await user.click(
       within(mcp).getByRole("checkbox", {
@@ -195,11 +195,11 @@ describe("에이전트의 워크스페이스 MCP 도구", () => {
     const { mcp } = await opened();
     const tools = within(mcp).getByRole("list", { name: "wiki의 도구" });
     const [search, edit, remove] = within(tools).getAllByRole("listitem");
-    expect(search?.textContent).toContain("서버 표시: 읽기");
-    expect(search?.textContent).not.toContain("서버 표시: 쓰기");
-    expect(edit?.textContent).toContain("서버 표시: 쓰기");
-    expect(edit?.textContent).not.toContain("서버 표시: 읽기");
-    expect(remove?.textContent).toContain("서버 표시: 쓰기");
+    expect(search?.textContent).toContain("서버가 밝힌 종류: 읽기");
+    expect(search?.textContent).not.toContain("서버가 밝힌 종류: 쓰기");
+    expect(edit?.textContent).toContain("서버가 밝힌 종류: 쓰기");
+    expect(edit?.textContent).not.toContain("서버가 밝힌 종류: 읽기");
+    expect(remove?.textContent).toContain("서버가 밝힌 종류: 쓰기");
   });
 
   test("a tool's name draws as text, never as markup", async () => {
