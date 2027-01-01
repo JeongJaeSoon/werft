@@ -273,13 +273,10 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // Bringing back, as it was, a session the cleanup of unused sessions hid.
   "session.cleanup_restore",
   // Hiding a conversation with its sessions, stopping what runs in them, and
-  // bringing it back. Which ones an owner finds is judged for each: it opens
-  // no content.
+  // bringing it back. Which ones a person may is judged for each
+  // (`conversationRefusal`): it opens no content.
   "conversation.hide",
-  // Asking the owners to hide a conversation one started.
-  "conversation.hide_request",
-  // Deleting a hidden conversation, and hiding or bringing back one nobody
-  // else may. The primary owner's alone.
+  // Deleting a conversation, and calling it off, judged for each likewise.
   "conversation.delete",
   // Revoking and restoring any session's execution Grant by its id, share
   // and private channel aside: it stops the run and opens no content.

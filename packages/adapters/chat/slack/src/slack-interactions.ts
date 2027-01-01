@@ -86,7 +86,6 @@ import {
   createHandoffPress,
   type HandoffViewer,
 } from "./slack-handoff-line.ts";
-import type { HideAskDeps } from "./slack-hide-ask.ts";
 import { homeAtOf, type SlackHome } from "./slack-home.ts";
 import { createHomePress, type PressedCard } from "./slack-home-press.ts";
 import { SLACK_HOME_UNLINK_CALLBACK } from "./slack-home-view.ts";
@@ -212,8 +211,6 @@ export type SlackInteractionDeps = WorkPressDeps & {
   }): Promise<AskedRequest | null>;
   /** Changes a card one person alone sees, at the address of its press. */
   answerPress?: SlackEmojiPicker["answer"];
-  /** Takes the request of whoever pressed [Ask to hide]. */
-  hides?: HideAskDeps["hides"];
   slack: Pick<SlackBotApi, "userInfo"> &
     Required<
       Pick<

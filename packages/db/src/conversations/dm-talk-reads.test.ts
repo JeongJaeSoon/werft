@@ -28,8 +28,8 @@ import { asks, PERMISSION, QUESTION } from "../testing/asking-session.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
+import { actIn, hiddenBy } from "../testing/hiding.ts";
 import { leavesWork } from "../testing/left-work.ts";
-import { idOf, person } from "../testing/people.ts";
 import { createPostgresConversationAccess } from "./conversation-access.ts";
 import { createPostgresConversationCalls } from "./conversation-call-store.ts";
 import { createPostgresConversationReadToolStore } from "./conversation-read-tools.ts";
@@ -701,36 +701,10 @@ describe("[보안] a DM's talk and threads", () => {
     await dm.decided(kept.turnId, "hi");
     const asked = await askedFor(dm, "look into the leak");
     await ended(asked.sessionId, 1, "The leak is there.");
-    const owner = await person(db, world.workspaceId, "owner");
-    await client.query(
-      "UPDATE workspaces SET primary_owner_user_id = $2 WHERE id = $1",
-      [world.workspaceId, idOf(owner)],
-    );
-    const hiding = createPostgresConversationHiding(db, "disabled");
-    const act = () => ({
-      workspaceId: world.workspaceId,
-      userId: idOf(owner),
-      viewer: {
-        userId: idOf(owner),
-        apiKeyId: null,
-        keyAgentId: null,
-        agentIds: [world.agentId],
-        privateChannels: [],
-      },
-      all: true,
-      principal: owner,
-      receiptId: randomUUID(),
-    });
-    let hidden: Awaited<ReturnType<typeof hiding.hide>> | undefined;
+    let hiddenId = "";
     const told = await toldBy(async () => {
-      hidden = await hiding.hide({
-        ...act(),
-        ref: { by: "id", id: asked.topicId },
-        reason: "sensitive",
-        keep: [],
-      });
+      hiddenId = await hiddenBy(db, world, dm.caller, asked.topicId);
     });
-    if (hidden?.outcome !== "hidden") throw new Error(hidden?.outcome);
     expect(told).toEqual([talkWord(dm)]);
     const read = await talkOf(dm);
     expect(linesOf(read)).toEqual(["hello"]);
@@ -742,10 +716,12 @@ describe("[보안] a DM's talk and threads", () => {
       limit: 50,
     });
     expect(messages.messages.map((message) => message.body)).toEqual(["hello"]);
-    const { hiddenId } = hidden;
-    expect(await toldBy(() => hiding.restore({ ...act(), hiddenId }))).toEqual([
-      talkWord(dm),
-    ]);
+    const hiding = createPostgresConversationHiding(db, "disabled");
+    expect(
+      await toldBy(() =>
+        hiding.restore({ ...actIn(world, dm.caller), hiddenId }),
+      ),
+    ).toEqual([talkWord(dm)]);
     expect(linesOf(await talkOf(dm))).toHaveLength(3);
   });
 

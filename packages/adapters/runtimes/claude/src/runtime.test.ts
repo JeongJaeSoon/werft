@@ -31,7 +31,7 @@ import { engineGuardPath, waitForEngineGuard } from "./engine-guard.ts";
 import { MirrorProgress } from "./mirror-progress.ts";
 import { remoteMcpRelay } from "./remote-mcp.ts";
 import {
-  hidingIsAskedFor,
+  HIDING_IS_DONE_IN_THE_CONSOLE,
   MEMORY_SEEN_FROM_HERE,
   WHEN_SOMETHING_FAILS,
 } from "./repository-instructions.ts";
@@ -509,7 +509,7 @@ describe("Claude SDK adapter options", () => {
     expect(options.systemPrompt).toEqual({
       type: "preset",
       preset: "claude_code",
-      append: `platform rules\n\n${hidingIsAskedFor()}\n\n${WHEN_SOMETHING_FAILS}\n\n${MEMORY_SEEN_FROM_HERE}`,
+      append: `platform rules\n\n${HIDING_IS_DONE_IN_THE_CONSOLE}\n\n${WHEN_SOMETHING_FAILS}\n\n${MEMORY_SEEN_FROM_HERE}`,
       snapshot: true,
     });
     expect(options.plugins).toEqual([

@@ -176,7 +176,6 @@ export class WorkerStartup {
       RuntimeStartConfig,
       | "gitEnvironment"
       | "egressTrust"
-      | "hideAsk"
       | "sessionEnvironment"
       | "shellEnvironment"
       | "telemetry"
@@ -220,7 +219,6 @@ export class WorkerStartup {
           }),
       ...(gitEnvironment === undefined ? {} : { gitEnvironment }),
       ...(egressTrust === undefined ? {} : { egressTrust }),
-      ...(claim.hide_ask === undefined ? {} : { hideAsk: claim.hide_ask }),
       ...(telemetry === undefined ? {} : { telemetry }),
     };
   }

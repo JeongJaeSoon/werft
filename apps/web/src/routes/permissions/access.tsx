@@ -111,7 +111,6 @@ const AREA_OF: Record<AuthorizationAction, Area> = {
   "conversation.view": "conversation",
   "conversation.post": "conversation",
   "conversation.hide": "conversation",
-  "conversation.hide_request": "conversation",
   "conversation.delete": "conversation",
   "task.spawn": "conversation",
   "judgment.read": "conversation",

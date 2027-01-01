@@ -296,7 +296,7 @@ function refuse(
   if (decision?.reason_code === "conversation_hidden") {
     throw new SessionServiceError(
       "NOT_FOUND",
-      "An owner hid this conversation",
+      "This conversation is hidden",
       undefined,
       { reason_code: "conversation_hidden" },
     );

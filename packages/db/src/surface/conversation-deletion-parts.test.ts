@@ -8,7 +8,7 @@ import { markDeletionsReplayed, servedBy } from "../memory/deletion-replay.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
-  actIn,
+  deletedBy,
   HIDING_CHANNEL,
   HIDING_TEAM,
   type HidingTopic,
@@ -18,7 +18,6 @@ import {
 } from "../testing/hiding.ts";
 import { idOf } from "../testing/people.ts";
 import { createPostgresConversationDeletion } from "./conversation-deletion.ts";
-import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 
 // A conversation of more messages than one statement of its deletion takes.
 
@@ -87,22 +86,10 @@ beforeEach(async () => {
     ].join(";"),
   );
   await client.exec("SET session_replication_role = origin");
-  const hiding = createPostgresConversationHiding(db, "disabled");
-  const as = actIn(world, world.primaryOwner);
-  const done = await hiding.hide({
-    ...as,
-    ref: { by: "id", id: mine.topicId },
-    reason: "sensitive",
-    keep: [],
-  });
-  if (done.outcome !== "hidden") throw new Error(done.outcome);
-  // Booked, and its days over.
+  await deletedBy(db, world, world.primaryOwner, mine.topicId);
   await db.execute(sql`
-    UPDATE hidden_conversations SET state = 'delete_scheduled',
-      delete_reason = 'personal_data',
-      delete_by_user_id = ${idOf(world.primaryOwner)}::uuid,
-      delete_after = now() - interval '1 minute'
-    WHERE id = ${done.hiddenId}::uuid`);
+    UPDATE hidden_conversations
+    SET delete_after = now() - interval '1 minute'`);
 }, 120_000);
 
 afterEach(() => client.close());

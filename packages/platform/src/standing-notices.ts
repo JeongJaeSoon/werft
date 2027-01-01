@@ -256,7 +256,6 @@ export const STANDING_RULES = {
   "account.connect": ACCOUNT,
   "account.hold": REQUEST,
   "everyone.confirmationAwaited": ASK,
-  hideAsk: ASK,
   "emoji.pick": ASK,
 
   agentAccountGuestPaused: [["guest_pause_over", "over"]],

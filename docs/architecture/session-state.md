@@ -50,7 +50,7 @@
 
 복제한 말에는 온 Slack 자리가 함께 가므로, Slack에서 지운 글은 복제한 세션에서도 가려집니다. `folders_read`는 `context`를 따라갑니다. 기억하는 것에 폴더의 내용이 들어 있기 때문입니다.
 
-오너가 대화를 숨기거나 삭제할 때는 `carry`와 `fork`로 연 세션이 똑같이 따라갑니다. 어느 세션이 따라가는지는 `packages/db/src/surface/hiding-places.ts`의 `heldAt` 하나가 찾습니다.
+대화를 숨기거나 삭제할 때 `carry`와 `fork`로 연 세션은 똑같이 다룹니다. 모두 찾는 것은 `packages/db/src/surface/hiding-places.ts`의 `heldAt`이고, 삭제는 그 모두를, 숨기기는 그 가운데 `copyGoesWith`가 고른 것만 데려갑니다.
 
 ## 새로 시작의 경계
 

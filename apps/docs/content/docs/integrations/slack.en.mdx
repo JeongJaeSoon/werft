@@ -140,7 +140,15 @@ The workspace has one of these. Members use it to link their Slack accounts, and
 2. Click **Allow** in Slack within 10 minutes.
 3. Click **Send me a test** and see whether the DM arrives. Your own Slack account must be linked first.
 
-It tells people about revoked API keys, changes to sign-in methods, new owners and a new primary owner, hidden conversations and scheduled deletions, and Slack apps to approve. Members cannot turn it off. Key values, the titles and contents of conversations, and channel names are never in a notice.
+It tells people about revoked API keys, changes to sign-in methods, new owners and a new primary owner, hidden and deleted conversations, cancelled deletions, and Slack apps to approve. Members cannot turn it off. Key values, the titles and contents of conversations, channel names, and the names of those who spoke in a conversation are never in a notice.
+
+| What happened to a conversation | Who is told, except whoever did it |
+| --- | --- |
+| [Hidden](/hidden-conversations#once-hidden) | Those who spoke in it |
+| [To be deleted in 7 days](/hidden-conversations#once-deleted) | Those who spoke in it and the primary owner |
+| Its deletion cancelled | Those told of the deletion and the owner who scheduled it |
+
+Those who spoke are the people who wrote to the agent. Those who only read are not told. Someone who spoke only in a session carried on from it is pointed to their own session alone. Nobody is told when a conversation is restored, or when its content is deleted 7 days later.
 
 The app does not read channel messages, DMs, email addresses or the member list. If its state is **Disconnected**, click **Reinstall**. To stop using it, click **Disconnect notices** in the **Danger zone**. Members' linked Slack accounts stay.
 

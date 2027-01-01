@@ -6,6 +6,7 @@ import {
   expect,
   test,
 } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
@@ -24,11 +25,12 @@ import { rowsOf } from "../statement-rows.ts";
 import { deletionBucket } from "../testing/deletion-bucket.ts";
 import {
   actIn,
+  deletedBy,
   type HidingWorld,
+  hidingTeamTalk,
   hidingThread,
   hidingWorld,
 } from "../testing/hiding.ts";
-import { idOf } from "../testing/people.ts";
 import { releaseBookedDeletions } from "./booked-deletions.ts";
 import { createPostgresConversationDeletion } from "./conversation-deletion.ts";
 import { createPostgresConversationHiding } from "./conversation-hiding.ts";
@@ -65,38 +67,12 @@ const act = (hiddenId: string) => ({
   hiddenId,
 });
 
-async function hidden(sessionId: string, records: Records) {
-  const done = await storeOf(records).hide({
-    ...actIn(world, world.primaryOwner),
-    ref: { by: "id", id: sessionId },
-    reason: "sensitive",
-    keep: [],
-  });
-  if (done.outcome !== "hidden") throw new Error(done.outcome);
-  return done.hiddenId;
-}
-
-async function book(hiddenId: string, records: Records) {
-  const [user] = rowsOf<{ hash: string }>(
-    await db.execute(sql`
-      SELECT password_hash AS hash FROM users
-      WHERE id = ${idOf(world.primaryOwner)}::uuid`),
-  );
-  expect(
-    await storeOf(records).scheduleDeletion({
-      ...act(hiddenId),
-      reason: "personal_data",
-      sessionCount: 1,
-      proof: { kind: "password", passwordHash: user?.hash ?? "" },
-    }),
-  ).toEqual({ outcome: "done" });
-}
+const book = (sessionId: string, records: Records) =>
+  deletedBy(db, world, world.primaryOwner, sessionId, records);
 
 async function booked(records: Records) {
   const topic = await hidingThread(db, world, thread());
-  const id = await hidden(topic.sessionId, records);
-  await book(id, records);
-  return { ...topic, id };
+  return { ...topic, id: await book(topic.sessionId, records) };
 }
 
 /** What the API does before it takes a request. */
@@ -176,6 +152,31 @@ describe("a deletion called off after the backup", () => {
     60_000,
   );
 
+  test("leaves a closed team's talk as it was before in the restored database too", async () => {
+    const { store } = deletionBucket();
+    const team = randomUUID();
+    await db.execute(sql`
+      INSERT INTO member_teams (id, workspace_id, name)
+      VALUES (${team}::uuid, ${world.workspaceId}::uuid, 'former team')`);
+    const talk = await hidingTeamTalk(db, world, { teamId: team });
+    const id = await book(talk.topicId, store);
+    const backup = await client.dumpDataDir("none");
+    expect(await storeOf(store).cancelDeletion(act(id))).toEqual({
+      outcome: "done",
+    });
+    expect(await bookingsIn(db)).toEqual({});
+
+    const older = await PGlite.create({ loadDataDir: backup });
+    try {
+      const back = drizzle(older, { schema }) as unknown as Database;
+      expect(await bookingsIn(back)).toEqual({ [id]: "delete_scheduled" });
+      await start(back, store);
+      expect(await bookingsIn(back)).toEqual({});
+    } finally {
+      await older.close();
+    }
+  }, 60_000);
+
   test("is recorded once the object store is back", async () => {
     const bucket = deletionBucket();
     const { id } = await booked(bucket.store);
@@ -222,7 +223,8 @@ describe("a booked deletion when the database server is another", () => {
   ] as const)("%s", async (_name, how, stored, count) => {
     const bucket = deletionBucket();
     const records = stored === false ? "disabled" : bucket.store;
-    const ids = [(await booked(records)).id, (await booked(records)).id];
+    const mine = await booked(records);
+    const ids = [mine.id, (await booked(records)).id];
     if (stored === "lost") bucket.objects.clear();
     await db.execute(markedBy(how));
     expect(await start(db, records)).toBe(count);
@@ -258,7 +260,7 @@ describe("a booked deletion when the database server is another", () => {
     expect(await releasedDeletions(db, other.workspaceId, at)).toBeNull();
 
     // Booked again, it is no longer among those let go.
-    await book(ids[0] as string, records);
+    expect(await book(mine.sessionId, records)).toBe(mine.id);
     expect((await releasedDeletions(db, world.workspaceId, at))?.count).toBe(1);
   });
 

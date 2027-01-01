@@ -54,6 +54,7 @@ function app(service: Partial<MemoryFileService>) {
         editMemoryFile: unused,
         deleteMemoryFileLines: unused,
         listMemoryUnplacedFiles: unused,
+        listConversationMemory: unused,
         getMemoryUnplacedFile: unused,
         previewMemoryFiles: unused,
         moveMemoryFiles: unused,
@@ -307,6 +308,17 @@ describe("the files of an agent's memory", () => {
     expect(await response.json()).toMatchObject({
       error: { code: "REVISION_CONFLICT", details: { reason_code } },
     });
+  });
+
+  test("a conversation's files are asked for by its name, and refused to whoever is no person", async () => {
+    const path = "/v1/workspace/conversation-memory";
+    expect((await app({}).request(path, { headers: owner })).status).toBe(400);
+    const refused = await app({
+      listConversationMemory: async () => {
+        throw new SessionServiceError("FORBIDDEN", "refused");
+      },
+    }).request(`${path}?conversation=${DOCUMENT}`, { headers: owner });
+    expect(refused.status).toBe(403);
   });
 
   test("a search for nothing is a 400", async () => {

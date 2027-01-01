@@ -543,15 +543,14 @@ export const RECEIPT_OPERATION_VALUES = [
   // days ran out with a push request or a recovery decision still open: the
   // reason, the times and the admission state it stayed in; no title or text.
   "defer_inactive_session",
-  // A conversation an owner hid or brought back, and a person's request to
-  // hide one that an owner turned down: ids, times and the chosen reason,
-  // never its title or a word of it.
+  // A conversation a person hid or brought back: ids and times, never its
+  // title or a word of it.
   "hide_conversation",
   "restore_conversation",
+  // Written no more: up to v0.9.0 owners turned down requests to hide.
   "refuse_hide_request",
-  // An owner's delete of a hidden conversation, put off for its days
-  // and taken back within them, and the delete carried out: the same, and
-  // counts.
+  // An owner's delete of a conversation, put off for its days and taken back
+  // within them, and the delete carried out: the same, and counts.
   "schedule_conversation_deletion",
   "cancel_conversation_deletion",
   // By the installation itself: ids of the hidden conversations and a count.

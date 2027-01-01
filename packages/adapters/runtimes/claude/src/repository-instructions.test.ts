@@ -9,7 +9,7 @@ import {
   CHANGE_ENDS_IN_PULL_REQUEST,
   CHANGE_STAYS_HERE,
   GITHUB_TOOLS_NOT_GH,
-  hidingIsAskedFor,
+  HIDING_IS_DONE_IN_THE_CONSOLE,
   instructionsChangedNotice,
   MEMORY_SEEN_FROM_HERE,
   SESSION_TOOLS,
@@ -18,7 +18,7 @@ import {
 } from "./repository-instructions.ts";
 
 /** What every run is told, a session's and a conversation turn's alike. */
-const EVERY_RUN = `${hidingIsAskedFor()}\n\n${WHEN_SOMETHING_FAILS}\n\n${MEMORY_SEEN_FROM_HERE}`;
+const EVERY_RUN = `${HIDING_IS_DONE_IN_THE_CONSOLE}\n\n${WHEN_SOMETHING_FAILS}\n\n${MEMORY_SEEN_FROM_HERE}`;
 
 describe("the appended system prompt of a profile", () => {
   const PLATFORM = "platform words";
@@ -69,39 +69,6 @@ describe("the appended system prompt of a profile", () => {
     );
     expect(appended([])).toBe(`${EVERY_RUN}\n\n${REPO_HEADING}\n\nrepo rules`);
     expect(appended([], null)).toBe(EVERY_RUN);
-  });
-});
-
-describe("the words on hiding", () => {
-  const said = {
-    ko: ["이 대화 숨겨 줘", "숨기기 부탁"],
-    ja: ["この会話を非表示にして", "非表示を依頼"],
-    en: ["hide this conversation", "Ask to hide"],
-  } as const;
-  const every = Object.values(said).flat();
-  const quoted = (text: string) =>
-    every.filter((words) => text.includes(words));
-
-  test.each(["ko", "ja", "en"] as const)(
-    "%s: they give that language's words alone, and the button only where there is a page",
-    (locale) => {
-      const at = (page: boolean) =>
-        systemPromptAppend({ hideAsk: { locale, page, mention: !page } });
-      expect(quoted(at(true))).toEqual([...said[locale]]);
-      expect(quoted(at(false))).toEqual([said[locale][0]]);
-      expect(at(false)).not.toContain("console");
-    },
-  );
-
-  test("where the mention is needed, the person is told that it is", () => {
-    const at = (mention: boolean) =>
-      hidingIsAskedFor({ locale: "ko", page: true, mention });
-    expect(at(true)).toContain("say that they must mention you");
-    expect(at(false)).not.toContain("mention");
-  });
-
-  test("told of no language, they are in English", () => {
-    expect(quoted(systemPromptAppend({}))).toEqual([...said.en]);
   });
 });
 

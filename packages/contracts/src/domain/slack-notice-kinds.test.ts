@@ -112,7 +112,6 @@ describe("the exceptions decided one by one", () => {
       "account.connect",
       "account.hold",
       "emoji.pick",
-      "hideAsk",
       "addressAsk",
     ]);
   });

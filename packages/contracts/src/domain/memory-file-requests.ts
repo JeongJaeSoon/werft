@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { conversationNameSchema } from "../shared/conversation-name.ts";
 import {
   MEMORY_BODY_MAX_BYTES,
   MEMORY_FOLDER_MAX_FILES,
@@ -14,6 +15,10 @@ export const listMemoryFilesQuerySchema = z
     q: z.string().trim().min(1).max(200).optional(),
   })
   .strict();
+
+export const listConversationMemoryQuerySchema = z.object({
+  conversation: conversationNameSchema,
+});
 
 export const memoryFileParamsSchema = z
   .object({ id: z.uuid(), document_id: memoryDocumentIdSchema })

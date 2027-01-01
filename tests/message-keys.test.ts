@@ -65,6 +65,7 @@ const BUILT = [
   "github.role.*Hint",
   "github.table.state.*",
   "github.table.type.*",
+  "hiddenConversations.deleteReason.*",
   "inbox.why.*",
   "limits.*.detail",
   "limits.*.hint",

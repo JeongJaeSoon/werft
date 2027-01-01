@@ -18,15 +18,17 @@ import { createDatabaseIdentityReader } from "../access-control/identity-reader.
 import { createPostgresSessionShareStore } from "../access-control/session-shares.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { sessionHidingOf } from "../sessions/index.ts";
 import {
   allowCodeChannels,
   begunWork,
   moveWork,
 } from "../testing/code-channel-hiding.ts";
 import { putWords } from "../testing/conversation-words.ts";
-import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import {
+  actIn,
   besideAgent,
+  deletedBy,
   HIDING_CHANNEL,
   type HidingWorld,
   hidingDm,
@@ -101,77 +103,95 @@ async function adminsKey(): Promise<Caller> {
 }
 
 /**
- * What the person may do to a conversation: ask to hide it, hide it, find it
- * in the list once hidden, have to do with its deletion, and bring it back.
- * Nothing is booked, so who may is told so.
+ * What becomes of a hidden conversation for each: whether it is in their
+ * list, what they are told of a deletion nobody booked, and who brings it
+ * back, the last of them being one who may.
  */
-async function may(who: Caller, sessionId: string) {
-  const asks = await answer(
-    service.request(who, { conversation_id: sessionId, reason: null }),
-  );
-  const hide = (caller: Caller) =>
-    service.hide(caller, {
-      conversation: sessionId,
-      reason: "sensitive",
-      keep_session_ids: [],
-    });
-  const hides = await answer(hide(who));
-  if (hides !== "ok") await hide(world.primaryOwner);
-  const { items } = await service.list(world.primaryOwner, { limit: 1 });
-  const hiddenId = items[0]?.id ?? "";
-  const listed = await service.list(who, { limit: 1 }).then(
-    ({ items: [row] }) =>
-      row?.id !== hiddenId
-        ? "not there"
-        : row.conversation === null
-          ? "id alone"
-          : "whole",
-    () => "refused",
-  );
-  const deletes = await answer(service.cancelDeletion(who, hiddenId));
-  const restores = await answer(service.restore(who, hiddenId));
-  return [asks, hides, listed, deletes, restores];
+async function afterHiding(hiddenId: string, who: Caller) {
+  const { items } = await service.list(who, { limit: 100 });
+  const row = items.find((item) => item.id === hiddenId);
+  return [
+    row === undefined ? "not there" : row.conversation ? "whole" : "id alone",
+    await answer(service.cancelDeletion(who, hiddenId)),
+    await answer(service.restore(who, hiddenId, {})),
+  ];
 }
 
-describe("the permission table", () => {
-  const PEOPLE = {
-    "the primary owner": async () => world.primaryOwner,
-    "an owner": async () => world.admin,
-    "the agent's manager": async () => {
-      const lead = await person(db, world.workspaceId, "member");
-      await joinFixtureTeam(db, world.workspaceId, idOf(lead));
-      return lead;
-    },
-    "who started it": async () => world.member,
-    "another member": () => person(db, world.workspaceId, "member"),
-    "an owner's API key": adminsKey,
-  };
+test("[보안] who stopped being an owner since the policy let them in hides, deletes and calls off nothing", async () => {
+  const store = createPostgresConversationHiding(db, "disabled");
+  const demoted = await person(db, world.workspaceId, "owner");
+  const [thread, dm] = [await newThread(), await hidingDm(db, world)];
+  const booked = await deletedBy(db, world, demoted, thread.sessionId);
+  await db.execute(sql`
+    UPDATE memberships SET role = 'member'
+    WHERE user_id = ${idOf(demoted)}::uuid`);
+  const act = () => actIn(world, demoted);
+  const refused = { outcome: "refused", refusal: "owner_only" } as const;
+  const other = await newThread();
+  const ref = { by: "id", id: other.sessionId } as const;
+  expect(await store.hide({ ...act(), ref })).toEqual(refused);
+  expect(
+    await store.scheduleDeletion({ ...act(), ref, reason: "requested" }),
+  ).toEqual(refused);
+  expect(
+    await store.scheduleDeletion({
+      ...act(),
+      ref: { by: "id", id: dm.sessionId },
+      reason: "requested",
+    }),
+  ).toEqual({ outcome: "refused", refusal: "not_found" });
+  expect(await store.cancelDeletion({ ...act(), hiddenId: booked })).toEqual(
+    refused,
+  );
+  for (const { sessionId } of [other, dm]) {
+    expect(await sessionHidingOf(db, sessionId)).toBeNull();
+  }
+});
 
-  test.each([
-    ["the primary owner", ["NOT_FOUND", "ok", "whole", "wrong_state", "ok"]],
-    ["an owner", ["NOT_FOUND", "ok", "whole", "wrong_state", "ok"]],
-    ["the agent's manager", ["NOT_FOUND", "role", "refused", "role", "role"]],
-    ["who started it", ["ok", "role", "refused", "role", "role"]],
-    ["another member", ["NOT_FOUND", "role", "refused", "role", "role"]],
-    ["an owner's API key", ["role", "role", "refused", "role", "role"]],
-  ] as const)("a thread everyone sees, %s", async (who, expected) => {
-    const { sessionId } = await newThread();
-    expect(await may(await PEOPLE[who](), sessionId)).toEqual([...expected]);
-  });
+test("[보안] a member who saw a channel's conversation reads nothing of it by its link once it is hidden", async () => {
+  const { member, admin } = world;
+  const { sessionId } = await newThread();
+  const shown = await service.preview(member, sessionId);
+  expect(shown).toMatchObject({ state: "shown", hide_refusal: "role" });
+  expect(shown).toHaveProperty("conversation.session_id", sessionId);
+  await service.hide(admin, { conversation: sessionId });
+  expect(await service.preview(member, sessionId)).toEqual({
+    ...shown,
+    conversation: null,
+  } as never);
+});
 
-  test.each([
-    ["the primary owner", ["NOT_FOUND", "ok", "whole", "wrong_state", "ok"]],
-    [
-      "an owner",
-      ["NOT_FOUND", "ok", "id alone", "wrong_state", "primary_owner_only"],
-    ],
-    ["the agent's manager", ["NOT_FOUND", "role", "refused", "role", "role"]],
-    ["who started it", ["ok", "role", "refused", "role", "role"]],
-    ["another member", ["NOT_FOUND", "role", "refused", "role", "role"]],
-  ] as const)("another's DM, %s", async (who, expected) => {
-    const { sessionId } = await hidingDm(db, world);
-    expect(await may(await PEOPLE[who](), sessionId)).toEqual([...expected]);
-  });
+test("a hidden channel's conversation is the owners' who see it, and a 1:1 its person's", async () => {
+  const { member, admin, primaryOwner } = world;
+  const other = await person(db, world.workspaceId, "member");
+  const [thread, dm] = [await newThread(), await hidingDm(db, world)];
+  const hidden = async (by: Caller, conversation: string) =>
+    (await service.hide(by, { conversation })).id;
+  const [team, own] = [
+    await hidden(admin, thread.sessionId),
+    await hidden(member, dm.sessionId),
+  ];
+  const OUT = ["not there", "role", "NOT_FOUND"];
+  for (const who of [member, other]) {
+    const answers = await afterHiding(team, who);
+    expect(answers.slice(0, 2)).toEqual(OUT.slice(0, 2));
+    expect(answers[2]).not.toBe("ok");
+  }
+  expect(await afterHiding(team, primaryOwner)).toEqual([
+    "whole",
+    "wrong_state",
+    "ok",
+  ]);
+  expect(await afterHiding(own, other)).toEqual(OUT);
+  for (const who of [admin, primaryOwner]) {
+    // An owner may delete it by its link, so they are told how it stands.
+    expect(await afterHiding(own, who)).toEqual([
+      "not there",
+      "wrong_state",
+      "conversation_unseen",
+    ]);
+  }
+  expect(await afterHiding(own, member)).toEqual(["whole", "role", "ok"]);
 });
 
 test("a conversation is placed by its thread, and its channel named only to who may know the name", async () => {
@@ -297,12 +317,11 @@ describe("a session of a hidden conversation", () => {
     const [seen, dm] = [await newThread(), await hidingDm(db, world)];
     const key = await adminsKey();
     expect(await read(key, seen.sessionId)).toBe("ok");
-    for (const { sessionId } of [seen, dm]) {
-      await service.hide(world.primaryOwner, {
-        conversation: sessionId,
-        reason: "other",
-        keep_session_ids: [],
-      });
+    for (const [by, { sessionId }] of [
+      [world.admin, seen],
+      [world.member, dm],
+    ] as const) {
+      await service.hide(by, { conversation: sessionId });
     }
     expect([
       await read(world.member, seen.sessionId),

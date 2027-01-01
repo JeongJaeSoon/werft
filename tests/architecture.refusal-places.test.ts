@@ -49,9 +49,13 @@ const allowed: Record<string, { count: number; why: string }> = {
     count: 1,
     why: IN_PLACE,
   },
-  "apps/web/src/routes/hidden-conversation-detail.tsx": {
-    count: 4,
+  "apps/web/src/routes/delete-conversation.tsx": {
+    count: 2,
     why: `${IN_PLACE}; ${STATE}`,
+  },
+  "apps/web/src/routes/hidden-conversation-detail.tsx": {
+    count: 2,
+    why: STATE,
   },
   "apps/web/src/routes/inbox.tsx": { count: 1, why: READ },
   "apps/web/src/routes/invites.tsx": { count: 1, why: READ },
@@ -104,13 +108,17 @@ const MOVED = "what it was about has changed, and its row goes with the button";
 
 /** Errors a screen says over the page's foot, away from any button. */
 const aside: Record<string, { count: number; why: string }> = {
+  "apps/web/src/components/conversation-memory.tsx": {
+    count: 1,
+    why: CONFIRMED,
+  },
   "apps/web/src/components/hidden-conversation.tsx": {
     count: 2,
     why: `${CONFIRMED}; ${MOVED}`,
   },
   "apps/web/src/components/own-conversation-hiding.tsx": {
-    count: 2,
-    why: `${CONFIRMED}; ${MOVED}`,
+    count: 1,
+    why: "a menu's item, which goes as the menu closes",
   },
   "apps/web/src/components/toast.tsx": {
     count: 1,
@@ -118,7 +126,6 @@ const aside: Record<string, { count: number; why: string }> = {
   },
   "apps/web/src/routes/conversation-runtimes.tsx": { count: 1, why: CONFIRMED },
   "apps/web/src/routes/dm-talk.tsx": { count: 1, why: MOVED },
-  "apps/web/src/routes/hidden-conversations.tsx": { count: 1, why: CONFIRMED },
   "apps/web/src/routes/invites.tsx": { count: 1, why: CONFIRMED },
   "apps/web/src/routes/layout.tsx": {
     count: 1,

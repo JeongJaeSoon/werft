@@ -128,7 +128,6 @@ export {
 export { callerKindOf, userKindNow } from "./person-kind.ts";
 export { conversationToldTo, sessionToldTo } from "./place-readers.ts";
 export { namedLoginMethod } from "./primary-owner.ts";
-export { onceProven } from "./reauth.ts";
 export {
   type AgentTeamNeed,
   agentNamedInSession,
@@ -141,6 +140,7 @@ export {
   liveMember,
   staffsAgent,
   withoutManager,
+  workspaceAdmin,
 } from "./relations.ts";
 export { requestAuditOf } from "./request-audit.ts";
 export {
@@ -172,6 +172,7 @@ export {
   keepChosenShares,
   ownerPrivateChannels,
   placeMostlySeen,
+  placeWithheldFrom,
   readScope,
   requestPlace,
   scopeOfShare,
@@ -185,6 +186,7 @@ export {
   sessionStarter,
   sessionVisibilityBranches,
   sessionVisibleTo,
+  sharedWithPerson,
   shareScope,
   submittedSessionsInShare,
   turnPlace,
