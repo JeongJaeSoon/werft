@@ -1,5 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
+import { printNodesBriefly } from "./brief-nodes.ts";
+
 // Screens show times in the reader's zone; every run reads them from one
 // zone, so a test reads the same on macOS and the CI runner. A test of
 // another zone sets TZ itself and puts this one back.
@@ -27,6 +29,7 @@ GlobalRegistrator.register({ url: "https://ui.test/" });
 // and others keep the timers they find while loading, and the window's die
 // with it.
 Object.assign(globalThis, runtime);
+printNodesBriefly({ Node, NodeList, HTMLCollection });
 try {
   await import("@werft-ai/ui");
 } finally {
