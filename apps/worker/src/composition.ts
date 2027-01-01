@@ -73,6 +73,11 @@ import {
   uvConfiguration,
   writePackageManagerConfig,
 } from "./package-managers.ts";
+import {
+  makeRepositoryGuidesDirectory,
+  repositoryGuides,
+  repositoryGuidesDirectory,
+} from "./repository-guides.ts";
 import { writeRepositoryRoutes } from "./repository-routes.ts";
 import { scrubbingLogger } from "./secret-scrubber.ts";
 import {
@@ -294,6 +299,11 @@ export function createWorkerHost(
         signal,
       }),
     memory: sessionMemoryFolder(config.runtime.home, gateway),
+    guides: repositoryGuides({
+      home: config.runtime.home,
+      root: config.runtime.cwd,
+      instructionFiles,
+    }),
     turnFiles,
     sentFiles: sentFileCheck({ gateway, objects, outputs, warn }),
     placeInstructions: (claim, signal) =>
@@ -431,6 +441,7 @@ export function workerRuntimeRegistry(
         start: (launch) => {
           const start = runtimeStart(config, module, launch);
           makeTurnFilesDirectory(config.runtime.home);
+          makeRepositoryGuidesDirectory(config.runtime.home);
           return runtime.start(start);
         },
       };
@@ -492,7 +503,10 @@ export function runtimeStart(
       ...(launch.memoryDirectory === undefined
         ? {}
         : { memoryDirectory: launch.memoryDirectory }),
-      readableDirectories: [turnFilesDirectory(config.runtime.home)],
+      readableDirectories: [
+        turnFilesDirectory(config.runtime.home),
+        repositoryGuidesDirectory(config.runtime.home),
+      ],
       tmpDir: temporaryDirectory(config.runtime.home),
       ...(launch.gitEnvironment === undefined
         ? {}
@@ -526,6 +540,9 @@ export function runtimeStart(
     ...(launch.repositoryEnvironments === undefined
       ? {}
       : { repositoryEnvironments: launch.repositoryEnvironments }),
+    ...(launch.repositoryGuides === undefined
+      ? {}
+      : { repositoryGuides: launch.repositoryGuides }),
     ...(launch.takeNotes === undefined ? {} : { takeNotes: launch.takeNotes }),
     ...(launch.allowRules === undefined
       ? {}

@@ -7,7 +7,10 @@ import type {
   WorkerScope,
   WorkerStartKind,
 } from "@werft-ai/contracts";
-import { REPOSITORY_PINS_MAX } from "@werft-ai/contracts";
+import {
+  REPOSITORY_PINS_MAX,
+  repositoryInstructionsOn,
+} from "@werft-ai/contracts";
 import {
   type AgentRun,
   type RuntimeStart,
@@ -43,6 +46,14 @@ import {
   firstInputLine,
 } from "./workspace-mcp-left-out.ts";
 import { reportReuseDeclined } from "./workspace-reuse.ts";
+
+/**
+ * Whether the session follows what its repositories say. The switch is only on
+ * the claim of a session that has one from the start; no other is ever off.
+ */
+const followsRepositories = (claim: BootstrapClaimResponse) =>
+  claim.workspace.repository === null ||
+  repositoryInstructionsOn(claim.runtime_config.project_settings);
 
 /** What the startup steps read of the host, and the host's waits they run under. */
 export type WorkerStartupDeps = {
@@ -80,6 +91,8 @@ export class WorkerStartup {
   // Repository id to the pinned commit startup could not fetch: an order
   // queued before the failure still names that commit.
   private readonly restoreFailures = new Map<string, string>();
+  /** What startup fetched of the additional repositories, by id. */
+  private fetched: ReadonlyMap<string, string> = new Map();
   /** Said before the first input: servers and restore paths left out. */
   unrestoredLine: string | undefined;
   /**
@@ -186,9 +199,10 @@ export class WorkerStartup {
         | "allowRulesLeftOut"
         | "privateRepositories"
         | "repositoryEnvironments"
+        | "repositoryGuides"
       >
   > {
-    const { gateway, engineTelemetry } = this.deps.options;
+    const { gateway, engineTelemetry, guides } = this.deps.options;
     const telemetry =
       claim.engine_telemetry && engineTelemetry?.open(claim.engine_telemetry);
     if (telemetry)
@@ -218,6 +232,7 @@ export class WorkerStartup {
             repositoryEnvironments: () =>
               attachedEnvironments(() => attached({ ...this.deps.scope })),
           }),
+      ...(guides === undefined ? {} : { repositoryGuides: () => guides.all() }),
       ...(written === undefined
         ? {}
         : {
@@ -360,6 +375,14 @@ export class WorkerStartup {
         known.commit = commit;
       }
       await this.writeEngineRoutes(claim);
+      // Before the report, which is what the agent's call waits on.
+      if (followsRepositories(claim)) {
+        await this.deps.options.guides?.take(
+          { id: order.id, url: repository.url, own: false },
+          { commit },
+          this.deps.preparation.signal,
+        );
+      }
     } catch (error) {
       if (this.deps.preparation.signal.aborted) return;
       result = {
@@ -394,6 +417,7 @@ export class WorkerStartup {
   ): Promise<RuntimeResumePlan | undefined> {
     const began = performance.now();
     const plan = await this.prepareWorkspace(claim);
+    if (plan !== undefined) await this.takeGuides(claim, plan);
     if (plan !== undefined) {
       // Without it they stay in HOME, where a large install may not fit.
       await this.deps.options.packageDirectories?.().catch((error: unknown) =>
@@ -405,6 +429,35 @@ export class WorkerStartup {
     const at = performance.now();
     this.workspaceDone = { at, ms: at - began };
     return plan;
+  }
+
+  /** What the repositories in place now say, before the engine is told. */
+  private async takeGuides(
+    claim: BootstrapClaimResponse,
+    plan: RuntimeResumePlan,
+  ): Promise<void> {
+    const { guides, workspace } = this.deps.options;
+    if (guides === undefined || !followsRepositories(claim)) return;
+    const { repository, additional_repositories: others = [] } =
+      claim.workspace;
+    const commit = workspace.instructionsCommit();
+    const own = plan.instructionsPin ?? (commit === null ? null : { commit });
+    const { signal } = this.deps.preparation;
+    await this.deps.untilStopped(
+      Promise.all([
+        ...(repository === null || own === null
+          ? []
+          : [guides.take({ ...repository, own: true }, own, signal)]),
+        ...others.flatMap(({ id, url, commit: pinned }) => {
+          const at = this.fetched.has(id) && (pinned ?? this.fetched.get(id));
+          return at
+            ? [guides.take({ id, url, own: false }, { commit: at }, signal)]
+            : [];
+        }),
+      ]).catch((error: unknown) => {
+        if (!signal.aborted) throw error;
+      }),
+    );
   }
 
   /**
@@ -505,6 +558,7 @@ export class WorkerStartup {
       attached: attached.attached,
       failed: attached.failed,
     });
+    this.fetched = attached.commits;
     const pinned = await this.deps.untilStopped(
       this.pinRepositories(claim, attached, plan.placedRepositories),
     );

@@ -77,9 +77,9 @@ export interface WorkspacePreparer {
   /**
    * The repository's root CLAUDE.md as committed on the session's branch,
    * read by the last `prepare` from what it had just fetched and before any
-   * engine ran; null when there is none. Throws when the committed file is
-   * one the worker will not hand over (see `readCommittedInstructions`), or when
-   * that `prepare` fetched nothing to read it from (a restore).
+   * engine ran; null when there is none, or one the worker will not hand over
+   * (see `readCommittedInstructions`). Throws when that `prepare` fetched
+   * nothing to read it from (a restore).
    */
   committedInstructions(): string | null;
   /**
@@ -162,19 +162,12 @@ const NOTHING_PINNED: PinnedInstructions = {
   commit: null,
 };
 
-/** How `committedInstructions` answers for what `pinInstructions` found. */
-export function committedInstructionsOf(
-  file: CommittedInstructions,
-): string | null {
-  switch (file.kind) {
-    case "text":
-      return file.text;
-    case "absent":
-      return null;
-    case "refused":
-      throw new Error(`Repository instruction file refused: ${file.reason}`);
-  }
-}
+/**
+ * How `committedInstructions` answers for what `pinInstructions` found. A
+ * refused file stops no session: the repository's guide says why it is not there.
+ */
+export const committedInstructionsOf = (file: CommittedInstructions) =>
+  file.kind === "text" ? file.text : null;
 
 export type GitResult = { code: number; stdout: string; stderr: string };
 export type Git = (
@@ -217,7 +210,8 @@ export type Git = (
  * download does.
  */
 export class GitWorkspace implements WorkspacePreparer {
-  private instructions: PinnedInstructions = NOTHING_PINNED;
+  /** Null once a restore is due: nothing was fetched to read them from. */
+  private instructions: PinnedInstructions | null = NOTHING_PINNED;
   private cloned: string | null = null;
 
   constructor(
@@ -237,11 +231,16 @@ export class GitWorkspace implements WorkspacePreparer {
   ) {}
 
   committedInstructions(): string | null {
+    if (this.instructions === null) {
+      throw new Error(
+        "A restored workspace has no freshly fetched commit to read instructions from",
+      );
+    }
     return committedInstructionsOf(this.instructions.file);
   }
 
   instructionsCommit(): string | null {
-    return this.instructions.commit;
+    return this.instructions?.commit ?? null;
   }
 
   clonedCommit(): string | null {
@@ -605,13 +604,7 @@ export class GitWorkspace implements WorkspacePreparer {
   }
 
   private restored(): "restore" {
-    this.instructions = {
-      file: {
-        kind: "refused",
-        reason: "a restored workspace has no freshly fetched commit behind it",
-      },
-      commit: null,
-    };
+    this.instructions = null;
     return "restore";
   }
 
@@ -1096,7 +1089,7 @@ export async function readCommittedInstructions(
  * The tree at `rev` as `cwd`'s object store holds it — never a working
  * tree, which the engine writes.
  */
-function gitTree(git: Git, cwd: string, rev: string): CommittedTree {
+export function gitTree(git: Git, cwd: string, rev: string): CommittedTree {
   const run = async (args: string[], what: string) => {
     const result = await git(args, { cwd });
     await check(Promise.resolve(result), what);

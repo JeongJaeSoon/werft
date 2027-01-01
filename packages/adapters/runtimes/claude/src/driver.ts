@@ -13,6 +13,7 @@ import type {
   CommandEnded,
   ParkReadiness,
   RepositoryEnvironment,
+  RepositoryGuide,
   SavedCost,
   ToolRan,
 } from "@werft-ai/runtime-core";
@@ -126,6 +127,8 @@ export type RuntimeHooks = {
   ) => Promise<string | null>;
   /** What each attached repository's commands may see (`RuntimeStart`). */
   repositoryEnvironments?: () => Promise<readonly RepositoryEnvironment[]>;
+  /** What each repository says to the agent (`RuntimeStart`). */
+  repositoryGuides?: () => readonly RepositoryGuide[];
   /** What the model reads beside the next tool result (`RuntimeStart`). */
   takeNotes?: () => readonly string[];
   /** What auto mode judges by (`RuntimeStart`). */

@@ -8,6 +8,7 @@ import type { AgentRun } from "./agent-run.ts";
 import type { TranscriptMirror } from "./checkpoint-manifest.ts";
 import type { RuntimeDescriptor } from "./descriptor.ts";
 import type { GitEnvironment } from "./git-environment.ts";
+import type { RepositoryGuide } from "./repository-guide.ts";
 import type { ToolDecisionObserver } from "./tool-decision.ts";
 
 export type AgentInput = {
@@ -372,6 +373,12 @@ export type RuntimeStart = {
    * replaced by its values while it is checked out. Absent, none are set.
    */
   repositoryEnvironments?: () => Promise<readonly RepositoryEnvironment[]>;
+  /**
+   * The guides of the repositories the session has now, its own first: asked
+   * as the run starts, after the agent attached one and when the conversation
+   * was compacted. Absent, the model is told of none.
+   */
+  repositoryGuides?: () => readonly RepositoryGuide[];
   /**
    * Asked as each tool call ends: what the platform has for the model to read
    * beside that call's result, each given once. Absent, never anything.

@@ -1,6 +1,7 @@
-import type { InstructionPart } from "@werft-ai/runtime-core";
+import type { InstructionPart, RepositoryGuide } from "@werft-ai/runtime-core";
 
 import type { ClaudeRuntimeConfig } from "./config.ts";
+import { guidesPrompt, guidesResumed } from "./repository-guides.ts";
 
 /** How an instruction part reads in the appended prompt: as it is. */
 export function instructionText(part: InstructionPart): string {
@@ -116,8 +117,12 @@ export function systemPromptAppend(
     | "responseLanguage"
   > &
     Partial<Pick<ClaudeRuntimeConfig, "tools">>,
+  guides: readonly RepositoryGuide[] = [],
 ): string {
-  const instructions = config.repositoryClaudeMd?.contents ?? null;
+  // A guide of the session's own repository holds the same text.
+  const instructions = guides.some(({ own }) => own)
+    ? null
+    : (config.repositoryClaudeMd?.contents ?? null);
   const shell = config.tools?.includes("Bash") === true;
   const github =
     config.mcpServers !== undefined &&
@@ -137,6 +142,7 @@ export function systemPromptAppend(
     instructions === null || instructions.trim() === ""
       ? undefined
       : `Contents of the instruction file (AGENTS.md, else CLAUDE.md) at the root of the repository you are working in (project instructions checked into it):\n\n${instructions}`,
+    guidesPrompt(guides),
   ]
     .filter((part) => part !== undefined)
     .join("\n\n");
@@ -145,17 +151,21 @@ export function systemPromptAppend(
 /**
  * What a resume puts ahead of its first input. The engine replays the system
  * prompt it recorded, so what may differ from it comes with word that it wins:
- * the answer language, always, as nothing here knows the recorded one, and an
- * instruction file that changed.
+ * the answer language and the repositories' guides, always, as nothing here
+ * knows the recorded ones, and an instruction file that changed.
  */
 export function resumeNotice(
   config: Parameters<typeof instructionsChangedNotice>[0] &
     Parameters<typeof answerLanguage>[0],
+  guides?: readonly RepositoryGuide[],
 ): string | undefined {
   const language =
     config.mode === "resume" ? answerLanguage(config) : undefined;
   const parts = [
     instructionsChangedNotice(config),
+    config.mode === "resume" && guides !== undefined
+      ? guidesResumed(guides)
+      : undefined,
     language === undefined
       ? undefined
       : `The language to answer in, as it is set now. This replaces what you were told about it before:\n\n${language}`,

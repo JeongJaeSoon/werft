@@ -59,6 +59,7 @@ import type { EgressTrustFiles } from "./egress-trust.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
 import type { MemoryHarvested } from "./memory-folder.ts";
 import { messageOf as describe } from "./message-of.ts";
+import type { RepositoryGuides } from "./repository-guides.ts";
 import { RestoreRefused } from "./restore-plan-parts.ts";
 import type { EngineTelemetryRelay } from "./telemetry/engine-relay.ts";
 import type { TelemetryFactory } from "./telemetry/session.ts";
@@ -120,6 +121,7 @@ export type RuntimeLaunch = RuntimeResumePlan & {
   runtimeConfig: RuntimeConfig;
   toolDecisions?: ToolDecisionObserver;
   repositoryEnvironments?: RuntimeStart["repositoryEnvironments"];
+  repositoryGuides?: RuntimeStart["repositoryGuides"];
   takeNotes?: RuntimeStart["takeNotes"];
   allowRules?: RuntimeStart["allowRules"];
   allowRulesLeftOut?: RuntimeStart["allowRulesLeftOut"];
@@ -227,6 +229,8 @@ export type WorkerHostOptions = {
     claim: BootstrapClaimResponse,
     signal: AbortSignal,
   ) => Promise<unknown>;
+  /** Absent, the engine is told of no repository's own skills. */
+  guides?: RepositoryGuides;
   /**
    * The agent's memory folder, on a claim that carries `agent_memory`.
    * `mount` lays it out before the engine starts and answers the directory

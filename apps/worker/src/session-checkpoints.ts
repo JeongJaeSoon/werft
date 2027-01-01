@@ -784,6 +784,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       // Unset on a replaced base: the preparer read them from its clone.
       const instructions = current && {
         committedInstructions: () => committedInstructionsOf(current.file),
+        ...(current.pins.fetched && { instructionsPin: current.pins.fetched }),
       };
       const cloned = replaced
         ? this.#options.instructionsCommit?.()

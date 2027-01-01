@@ -23,6 +23,7 @@ import {
 import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
 import type {
   EndedCommand,
+  RepositoryGuide,
   RuntimeProcessObserver,
   ToolDecisionObserver,
 } from "@werft-ai/runtime-core";
@@ -67,6 +68,7 @@ import {
   relayedToolDescriptions,
   unlistedServers,
 } from "./remote-mcp.ts";
+import { guideHooks } from "./repository-guides.ts";
 import { resumeNotice, systemPromptAppend } from "./repository-instructions.ts";
 import { ResumedHistory } from "./resumed-history.ts";
 import { GO_ON_AFTER_A_RULE, ruleRefusalNote } from "./rule-refusals.ts";
@@ -309,7 +311,8 @@ export class ClaudeSdkRuntime {
         ? config
         : { ...config, sessionStore: mirror.watch(config.sessionStore) },
     );
-    const input = new InputStream(resumeNotice(config));
+    const guides = hooks.repositoryGuides?.();
+    const input = new InputStream(resumeNotice(config, guides));
     const abortController = new AbortController();
     const ledger = new TurnLedger(config.resume);
     const options = buildSdkOptions(
@@ -319,6 +322,7 @@ export class ClaudeSdkRuntime {
       abortController,
       this.processObserver,
       this.toolDecisions,
+      guides,
     );
     if (hooks.onMcpAsk !== undefined) {
       askThrough(launched.mcpServers, {
@@ -354,6 +358,11 @@ export class ClaudeSdkRuntime {
         matcher: ATTACH_TOOL,
         hooks: [attachedValuesHook(hooks.repositoryEnvironments, shell.attach)],
       });
+    }
+    if (hooks.repositoryGuides !== undefined && guides !== undefined) {
+      const later = guideHooks(hooks.repositoryGuides, guides, ATTACH_TOOL);
+      options.hooks?.PostToolUse?.push(later.PostToolUse);
+      options.hooks = { ...options.hooks, SessionStart: [later.SessionStart] };
     }
     const { autoMode } = options.settings as {
       autoMode?: typeof PLATFORM_AUTO_MODE;
@@ -515,6 +524,7 @@ export function buildSdkOptions(
   abortController = new AbortController(),
   processObserver?: RuntimeProcessObserver,
   toolDecisions?: ToolDecisionObserver,
+  guides?: readonly RepositoryGuide[],
 ): Options {
   const decisions = new ToolDecisions(toolDecisions);
   const trustedTools = new Set(config.trustedTools ?? []);
@@ -1172,7 +1182,7 @@ export function buildSdkOptions(
     systemPrompt: {
       type: "preset",
       preset: "claude_code",
-      append: systemPromptAppend(config),
+      append: systemPromptAppend(config, guides),
       snapshot: true,
     },
     // The built-in set only; an MCP server's tools come with the server and
