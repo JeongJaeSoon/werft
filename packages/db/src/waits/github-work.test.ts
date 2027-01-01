@@ -1579,6 +1579,16 @@ describe("a turn a comment on GitHub asked for", () => {
         expect(await asks()).toEqual(after);
       });
 
+      test("but not by what came back to that one only after it answered", async () => {
+        const third = await waitSession(db, world);
+        await called(third);
+        await running(second);
+        await ends(second);
+        await comesBack(first, second);
+        await comesBack(second, third);
+        expect(await asks()).toEqual(saves);
+      });
+
       test("what its tools are lent stays as it was", async () => {
         await called();
         await comesBack(first, second);
