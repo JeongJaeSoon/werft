@@ -60,7 +60,7 @@ export function isTransientPullFailure(error: unknown): boolean {
 
 /** The line of a pull's progress stream that says it failed, if one does. */
 function pullFailureIn(stream: string): string | undefined {
-  return stream.split("\n").findLast((line) => {
+  return stream.split("\n").find((line) => {
     try {
       return typeof JSON.parse(line)?.error === "string";
     } catch {
