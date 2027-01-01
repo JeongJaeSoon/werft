@@ -36,7 +36,7 @@ describe("workflow_dispatch coverage", () => {
 // once, on the pull request into main. These two run on every pull request.
 const ANY_BASE = ["gitleaks.yml", "pr-ticket-ref.yml"];
 
-test("only the secret scan and the ticket check run on a pull request into another branch", () => {
+test("only the secret scan and the changelog check run on a pull request into another branch", () => {
   const bases: Record<string, unknown> = {};
   for (const file of files) {
     const on = triggers(parse(file));

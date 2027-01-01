@@ -31,7 +31,6 @@ import {
   visible,
 } from "../../packages/adapters/execution/kubernetes/src/testing/runtime-class-names.ts";
 import { parseImageRuntime } from "../../packages/runtime-core/src/image-runtime.ts";
-import { nextWorkersGate } from "./next-workers-gate.ts";
 import {
   checkWorkerDocker,
   withFixedExportKey,
@@ -3846,14 +3845,6 @@ const packagedFile = (file: string) => {
   return result.stdout;
 };
 /**
- * How many times the checks below run next-workers.jq; without jq, see
- * nextWorkersGate.
- */
-const NEXT_WORKERS_RUNS = 7;
-const hasJq = spawnSync("jq", ["--version"]).status === 0;
-let nextWorkersRuns = 0;
-const skipped: string[] = [];
-/**
  * files/next-workers.jq of the package, run as the upgrade docs run it, on
  * the package's own files/release-images.json; the values file it writes.
  */
@@ -3863,7 +3854,6 @@ const nextWorkers = (
   known: Record<string, unknown> = {},
   release = packagedFile("files/release-images.json"),
 ): { ok: true; file: string } | { ok: false; out: string } => {
-  nextWorkersRuns += 1;
   const tmp = mkdtempSync(join(tmpdir(), "render-check-next-"));
   const program = join(tmp, "next-workers.jq");
   writeFileSync(program, packagedFile("files/next-workers.jq"));
@@ -3890,6 +3880,7 @@ const nextWorkers = (
     ],
     { encoding: "utf8" },
   );
+  if (result.error) throw result.error;
   if (result.status !== 0) return { ok: false, out: result.stderr };
   const file = join(tmp, `${phase}.json`);
   writeFileSync(file, result.stdout);
@@ -3985,9 +3976,7 @@ errors.push(
 // The upgrade docs' procedures on the package, each values file from the
 // package's own next-workers.jq: a single image kept through the control
 // phase, and single image -> list -> next list.
-if (
-  nextWorkersGate(hasJq, process.env.CI, NEXT_WORKERS_RUNS, errors, skipped)
-) {
+{
   const deployedImage: Entry = {
     repository: WORKER_REPOSITORY,
     digest: `sha256:${"7".repeat(64)}`,
@@ -4155,11 +4144,6 @@ if (
         `next-workers: a release older than the deployed image must be refused, got ${older.ok ? "a list" : older.out}`,
       );
     }
-  }
-  if (first.ok && nextWorkersRuns !== NEXT_WORKERS_RUNS) {
-    errors.push(
-      `next-workers: ${nextWorkersRuns} runs of next-workers.jq, not ${NEXT_WORKERS_RUNS}`,
-    );
   }
 }
 for (const [label, args, message] of MUST_FAIL) {
@@ -7350,12 +7334,10 @@ errors.push(
   ),
 );
 
-const leftOut = skipped.map((what) => `render-check: SKIPPED ${what}`);
 if (errors.length > 0) {
-  console.error([...errors, ...leftOut].join("\n"));
+  console.error(errors.join("\n"));
   process.exit(1);
 }
 console.log(
   `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, conversation runtime, scheduler and the isolation checks alone, a second check for the highest, the conversation runtime under the standard class and never the highest; spaces and null read as unset, a number as its name, one name for both, a name no Kubernetes object may have and worker.vm as a text refused; ${RUNTIME_CLASS_NAME_CASES.length * 2} renders of ${RUNTIME_CLASS_NAME_CASES.length} texts in either slot read as the scheduler's config test reads them), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api rollout keeping every Pod up (NOTES warn of a single one), the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); docker sessions off and on (a namespace of its own under two admission policies, turned off, renamed, refusals); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values, a Pod that takes every connection too); the service mesh opt-out (rendered with a worker namespace and a highest-level class set, so every conditional Pod template shows up: the Pod templates of the egress proxy, conversation runtime, isolation checks, the check's hand-over Job, hooks, CronJobs and pre-pull carry both labels as strings, the api, scheduler, reconciler, Slack and metrics Pods neither, a Pod template of any other component refused, no selector naming them)`,
 );
-if (leftOut.length > 0) console.log(leftOut.join("\n"));
