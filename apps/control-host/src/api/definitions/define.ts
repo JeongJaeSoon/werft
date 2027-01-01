@@ -44,6 +44,9 @@ export type ApiDefinition = {
   csrf?: "always";
   query?: ApiSchema;
   body?: ApiSchema;
+  // The handler reads the body itself, once the caller may make the change: a
+  // caller who may not is refused whatever the body holds.
+  bodyAfterAccess?: true;
   form?: true;
   // The body is one file's bytes, its name in `UPLOAD_NAME_HEADER`.
   upload?: true;

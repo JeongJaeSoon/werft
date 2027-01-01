@@ -24,7 +24,15 @@ type Input<D> = {
   caller: Caller;
   params: D extends { params: infer S } ? Read<S> : undefined;
   query: D extends { query: infer S } ? Read<S> : undefined;
-  body: D extends { body: infer S } ? Read<S> : undefined;
+  body: D extends { bodyAfterAccess: true }
+    ? undefined
+    : D extends { body: infer S }
+      ? Read<S>
+      : undefined;
+  /** In place of `body`, with `bodyAfterAccess`. */
+  readBody: D extends { bodyAfterAccess: true; body: infer S }
+    ? () => Promise<Read<S>>
+    : undefined;
   key: D extends { method: "get" } | { idempotent: false } ? undefined : string;
 };
 
@@ -53,11 +61,11 @@ export function serve<A extends Record<string, ApiDefinition>>(
   handlers: Handlers<A>,
 ): void {
   for (const [id, handler] of Object.entries(handlers)) {
-    const { params, query, body, method, idempotent, success } = api[
-      id
-    ] as ApiDefinition;
+    const definition = api[id] as ApiDefinition;
+    const { params, query, body, method, idempotent, success } = definition;
     const answer = handler as (input: unknown) => Promise<unknown>;
     apiRoute(router, id as HandWrittenRouteId, async (context) => {
+      const readBody = body && (() => parseJsonBody(context, schemaOf(body)));
       const value = await answer({
         context,
         caller: context.get("caller"),
@@ -67,7 +75,9 @@ export function serve<A extends Record<string, ApiDefinition>>(
           method === "get" || idempotent === false
             ? undefined
             : requireIdempotencyKey(context),
-        body: body && (await parseJsonBody(context, schemaOf(body))),
+        ...(definition.bodyAfterAccess
+          ? { readBody }
+          : { body: await readBody?.() }),
       });
       return "schema" in success
         ? jsonWithSchema(

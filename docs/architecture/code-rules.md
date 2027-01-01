@@ -33,6 +33,7 @@ API를 하나 더할 때 고치는 파일은 셋입니다.
 3. `apps/control-host/src/api/routes/`의 같은 경로 파일: `serve(router, <기능>Api, { … })`에 처리 함수
 
 - 처리 함수는 확인이 끝난 `params`, `query`, `body`를 받고 응답 값을 돌려줍니다. 정의와 이름, 타입, 상태 코드가 다르면 타입 검사가 실패합니다.
+- 권한이 없는 사람에게 본문이 잘못됐다는 답보다 거절이 먼저 나가야 하면 정의에 `bodyAfterAccess: true`를 적습니다. 처리 함수는 `body` 대신 `readBody`를 받고, 권한을 확인한 뒤에 부릅니다.
 - 파일 내려받기, 올리기, 스트리밍은 `apiRoute`로 씁니다. 그 밖에 `apiRoute`를 쓰는 옛 API는 `old-routes.ts`에 있고, 이 목록은 줄기만 합니다. 처리 함수를 `serve`로 옮기면 목록에서 뺍니다.
 - `docs/openapi.json`, `packages/client/src/schema.gen.ts`, `packages/core/src/schemas/responses.gen.ts`는 정의에서 만들고 저장소에 넣지 않습니다. 설치, 타입 검사, 시험, 개발 서버가 필요할 때 만듭니다. 직접 만들려면 `bun run api:generate`를 돌립니다.
 - PR이 API를 바꾸면 `check (static)`의 알림과 run 요약에 더한 것, 바뀐 것, 뺀 것과 부르는 쪽이 깨질 수 있는 변화가 나옵니다.

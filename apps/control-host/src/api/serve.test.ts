@@ -1,10 +1,20 @@
 import { describe, expect, test } from "bun:test";
-import type { ApiRouter } from "./app.ts";
-import { apiRoute } from "./app.ts";
+import { REQUEST_BODY_MAX_BYTES } from "@werft-ai/contracts";
+import { SessionServiceError } from "@werft-ai/platform";
+import { type ApiRouter, apiRoute, createApiApp } from "./app.ts";
 import { teamsApi } from "./definitions/access-control/teams.ts";
 import { API } from "./definitions/index.ts";
 import { OLD_ROUTES } from "./old-routes.ts";
 import { type Handlers, serve } from "./serve.ts";
+import {
+  signedIn,
+  testKeyStore,
+  withTestPeople,
+} from "./test-support/bearer.ts";
+
+const readsLate = {
+  updateTeam: { ...teamsApi.updateTeam, bodyAfterAccess: true },
+} as const;
 
 // Each `@ts-expect-error` is the check: the typecheck fails once the line
 // under it compiles.
@@ -50,6 +60,18 @@ export function handlersAreHeldToTheirDefinition(
       good.createTeam({ ...input, body: { name: input.body.nmae } }),
   });
 
+  serve(router, readsLate, {
+    updateTeam: (input) =>
+      // @ts-expect-error the body is not read yet
+      good.updateTeam({ ...input, body: { name: input.body.name } }),
+  });
+
+  serve(router, teamsApi, {
+    ...good,
+    // @ts-expect-error the definition has no `bodyAfterAccess`
+    createTeam: async (input) => input.readBody(),
+  });
+
   // @ts-expect-error a served operation cannot be registered by hand
   apiRoute(router, "createTeam", async (context) => context.json({}));
 }
@@ -58,5 +80,71 @@ describe("the old routes", () => {
   test("are operations of the API, each named once and in order", () => {
     expect(OLD_ROUTES.filter((id) => !(id in API))).toEqual([]);
     expect([...OLD_ROUTES]).toEqual([...new Set(OLD_ROUTES)].sort());
+  });
+});
+
+describe("bodyAfterAccess", () => {
+  const TEAM = "019a0000-0000-7000-8000-00000000b0a1";
+  const { team } = teamsApi.updateTeam.success.example;
+  const send = async (body: string, late: boolean, refused: boolean) => {
+    const allow = () => {
+      if (refused) throw new SessionServiceError("FORBIDDEN", "not yours");
+    };
+    const response = await createApiApp({
+      keyStore: testKeyStore,
+      identity: withTestPeople(),
+      registerRoutes: (router) =>
+        late
+          ? serve(router, readsLate, {
+              updateTeam: async ({ readBody }) => {
+                allow();
+                const { name } = await readBody();
+                return { team: { ...team, name }, receipt_id: null };
+              },
+            })
+          : serve(
+              router,
+              { updateTeam: teamsApi.updateTeam },
+              {
+                updateTeam: async ({ body }) => {
+                  allow();
+                  return {
+                    team: { ...team, name: body.name },
+                    receipt_id: null,
+                  };
+                },
+              },
+            ),
+    }).request(`/v1/teams/${TEAM}`, {
+      method: "PATCH",
+      headers: signedIn(crypto.randomUUID(), {
+        "Content-Type": "application/json",
+      }),
+      body,
+    });
+    const answer = (await response.json()) as {
+      error?: { request_id?: string };
+    };
+    delete answer.error?.request_id;
+    return { status: response.status, answer };
+  };
+
+  test("refuses the caller before it reads a wrong body", async () => {
+    expect((await send("{}", true, true)).status).toBe(403);
+    expect((await send("{}", true, false)).status).toBe(400);
+  });
+
+  test("answers a caller who may as an operation without it does", async () => {
+    for (const [body, status] of [
+      [JSON.stringify({ name: "leads" }), 200],
+      ["{", 400],
+      [JSON.stringify({ name: 1 }), 400],
+      [JSON.stringify({ name: "leads", other: 1 }), 400],
+      [JSON.stringify({ name: "x".repeat(REQUEST_BODY_MAX_BYTES) }), 413],
+    ] as const) {
+      const answer = await send(body, true, false);
+      expect(answer.status).toBe(status);
+      expect(answer).toEqual(await send(body, false, false));
+    }
   });
 });
