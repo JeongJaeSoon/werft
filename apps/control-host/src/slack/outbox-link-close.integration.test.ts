@@ -633,7 +633,7 @@ describe.each(ENGINES)("closing a closed session's link on %s", (engine) => {
 
     await db
       .update(slackOutbox)
-      .set({ status: "uncertain" })
+      .set({ status: "uncertain", errorCode: "unconfirmed" })
       .where(eq(slackOutbox.id, reply.id));
     await outboxPass({ closeLinks: true });
     await outboxPass({ closeLinks: true });

@@ -1,4 +1,5 @@
 import {
+  CUT_OFF_TURN_REASONS,
   SLACK_FEATURES,
   type SlackStatusEmoji,
   UNFINISHED_TURN_STATUSES,
@@ -235,8 +236,10 @@ export const marksAsTheyStand = (db: Database, which: SQL) => sql`
     CASE
       WHEN marks.held THEN false
       WHEN marks.gone OR marks.left_thread THEN true
-      WHEN marks.newer THEN marks.asked_turn
-        NOT IN (${UNFINISHED})
+      -- A cut-off one may be taken on again for as long as it is looked at.
+      WHEN marks.newer THEN marks.asked_turn NOT IN (${UNFINISHED})
+        AND (marks.asked_turn = 'completed' OR NOT marks.asked_cut
+          OR marks.created_at < now() - make_interval(days => ${LEFT_DAYS}))
       -- Asked for and done, or left as it is for long: looked at no more.
       WHEN marks.session_id IS NOT NULL THEN marks.state LIKE 'closed:%'
         OR marks.state LIKE 'source_deleted:%'
@@ -275,7 +278,8 @@ export const marksAsTheyStand = (db: Database, which: SQL) => sql`
         AND ${leftItsThread(sessionAlias("s"))} AS left_thread,
       ${callsTurnedOff(sql`m.installation_id`, sql`m.channel_id`)} AS calls_off,
       CASE WHEN e.session_id IS NOT NULL THEN ${standing(db)} END AS state,
-      asked.status AS asked_turn, asked.sequence AS asked_sequence,
+      asked.cut AS asked_cut, coalesce(went_on.status, asked.status) AS asked_turn,
+      coalesce(went_on.sequence, asked.sequence) AS asked_sequence,
       -- Asked for again in the session since, by another message.
       asked.sequence IS NOT NULL AND EXISTS (
         SELECT 1 FROM turns later
@@ -295,10 +299,21 @@ export const marksAsTheyStand = (db: Database, which: SQL) => sql`
     ${leftJoinSession("e.session_id")}
     LEFT JOIN conversation_turns ct ON ct.id = e.conversation_turn_id
     LEFT JOIN LATERAL (
-      SELECT t.sequence, t.status FROM turns t
+      SELECT t.sequence, t.status, t.status = 'outcome_unknown'
+        OR (t.status = 'failed' AND coalesce(t.terminal_reason, '')
+          IN (${sqlLiterals(CUT_OFF_TURN_REASONS)})) AS cut
+      FROM turns t
       WHERE t.session_id = e.session_id
         AND t.slack_message->>'ts' = m.ask_ts
       ORDER BY t.sequence LIMIT 1) asked ON true
+    -- What took a cut-off turn on, by the rule its notice stands by.
+    LEFT JOIN LATERAL (
+      SELECT t.sequence, t.status FROM turns t
+      WHERE asked.cut AND t.session_id = e.session_id
+        AND t.sequence > asked.sequence
+        AND t.status IN ('completed', ${UNFINISHED})
+      ORDER BY t.status = 'completed' DESC, t.sequence DESC
+      LIMIT 1) went_on ON true
     WHERE ${which}
     OFFSET 0
   ) marks

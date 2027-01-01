@@ -97,13 +97,12 @@ ap_compose exec -T postgres psql -U postgres -d sessions -c "select a.slug, a.ac
 
 409 직후에는 revision과 version이 A가 활성화한 그대로여야 한다. B에서 "최신 상태 불러오기"를 누르면 보던 설정과 지금 설정, 카드 차이가 보이고, 그 뒤 같은 되돌리기는 성공한다("<label> · fake-messages의 설정으로 되돌렸습니다. …", revision +1).
 
-끝나면 `node $B <run id> stop`(`down.sh`도 부른다). Orca 탭을 열었으면 `orca tab close --page <id>`, profile은 `orca tab profile delete --profile <id>`로 지운다.
+끝나면 `node $B <run id> stop`(`down.sh`도 부른다).
 
 ## Gotchas
 
 - member가 만든 에이전트는 월 예산이 0이라 미리보기도 대화도 409 `agent_budget_zero`다. 이어서 써 보려면 owner cookie로 `ap_web PUT "/v1/agents/<id>/budget-limit" '{"cost_usd":100}'`을 먼저 부른다. 오너는 마법사에서 금액을 함께 정한다.
 - 마법사 ②단계를 넘기면 에이전트가 저장된다(게시 전). 같은 식별자로 다시 만들면 거절되니 run마다 이름을 바꾸거나 새 run에서 한다.
-- `orca click`을 ref로 눌러 "저장"이 거절되면 `orca click --selector '<css>'`로 누른다. `browser.mjs click`은 `el.click()`으로 누른다.
 - 비활성된 사람의 탭은 열린 채로는 `me`의 staleTime(30초)이 지나고 포커스가 돌아와야 로그인 화면으로 간다. 다시 열면 바로 간다.
 - `GET /v1/members`가 owner(`member.manage`) 전용이라 member는 멤버 목록을 못 본다. 권한 없음 화면이 맞는 결과다.
 - Slack 앱 설치 설정은 API로 한다([access-control.md](./access-control.md) g).

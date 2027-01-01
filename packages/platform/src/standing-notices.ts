@@ -125,8 +125,8 @@ const HIDDEN = ["session_hidden", "over", "for_now"] as const;
 const SESSION = [HIDDEN, ["session_over", "over"]] as const satisfies Rule;
 const WORK = [...SESSION, ["later_turn", "went_on"]] as const satisfies Rule;
 /**
- * A cut-off turn's, with its [Continue]. It says how what went on came out,
- * and until that is done, how it stands.
+ * A cut-off turn's, which a [Continue] or a person's words take on. It says
+ * how what went on came out, and until that is done, how it stands.
  */
 const CUT = [
   HIDDEN,
@@ -201,7 +201,7 @@ export const STANDING_RULES = {
   "repository.base_refused": WORK,
   "transcript.full": WORK,
   "save.dropped": WORK,
-  "save.waits": WORK,
+  "save.waits": CUT,
   "save.held_by_shutdown": WORK,
 
   taskClosingWait: [["wrapped_up", "over"]],

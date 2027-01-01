@@ -33,7 +33,7 @@ run=$(scripts/verify/keycloak-up.sh)
 scripts/verify/keycloak-login.sh "$run"
 ```
 
-단계마다 `ok <sub-feature>`를 찍고 끝에 `keycloak-login.sh: every step held`로 exit 0이다. 처음 어긋난 단계에서 `FAIL <sub-feature>: <무엇>`을 찍고 `evidence/fail-<sub-feature>.png`를 남기고 exit 1이다. 통과한 단계의 화면은 `evidence/<sub-feature>.png`다(1280px). 다른 폭이나 테마의 캡처가 필요하면 스크립트가 끝난 run에서 `W=390 browser.mjs <run> shot <이름> full`로 더 찍는다. `kc-pkce` 단계 중간의 `! failed request: POST /v1/auth/oidc/callback -> 400`은 예상한 줄이다. 흐름이 속하지 않는 주소로 돌아온 콜백을 API가 본문 검증에서 거절해, code가 쓰이지 않은 채 남는다.
+단계마다 `ok <sub-feature>`를 찍고 끝에 `keycloak-login.sh: every step held`로 exit 0이다. 처음 어긋난 단계에서 `FAIL <sub-feature>: <무엇>`을 찍고 `evidence/fail-<sub-feature>.png`를 남기고 exit 1이다. 통과한 단계의 화면은 `evidence/<sub-feature>.png`다(1280px). 다른 폭이나 테마의 캡처가 필요하면 스크립트가 끝난 run에서 `W=390 browser.mjs <run> shot <이름> full`로 더 찍는다. `kc-pkce` 단계 중간에는 `POST /v1/auth/oidc/callback`이 400을 받는다. 흐름이 속하지 않는 주소로 돌아온 콜백을 API가 본문 검증에서 거절해, code가 쓰이지 않은 채 남는다.
 
 한 단계만 손으로 다시 보고 싶으면 `lib.sh <run>`을 source하고 스크립트의 그 단계 줄을 따라 `browser.mjs`·`ap_web`을 부른다.
 

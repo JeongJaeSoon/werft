@@ -1,10 +1,13 @@
 import {
+  backgroundTasksStoppedKey,
   githubActionFailureOf,
   inputWaitNoticeStage,
   isUnattendedRefusal,
   pullRequestFoundOf,
   replacedBaseOf,
   stashLeftOutOf,
+  stoppedBackgroundCommands,
+  stoppedEarly,
   TURN_AGENT_DELETED_REASON,
   TURN_CODE_CHANNEL_ARCHIVED_REASON,
   TURN_CONVERSATION_HIDDEN_REASON,
@@ -18,6 +21,7 @@ import {
   TURN_TAKEN_ALONG_REASON,
   TURN_WORKER_DRAINED_REASON,
   type TurnEventMessageKey,
+  type TurnEventPart,
   type TurnSummary,
   unrestoredPathsOf,
   unsavedWorkOf,
@@ -39,7 +43,24 @@ export const isSaidInChat = (data: Record<string, unknown>): boolean =>
   pullRequestFoundOf(data) !== null ||
   inputWaitNoticeStage(data) !== null ||
   githubActionFailureOf(data) !== null ||
+  stoppedEarly(data) ||
   isUnattendedRefusal(data);
+
+/**
+ * The words that name the background commands Werft stopped, where it does.
+ * Only the checked names go in: an engine_event beside them would otherwise
+ * steer presentTurnEvent to its own summary.
+ */
+export function stoppedCommandsSummary(data: unknown): TurnEventPart[] | null {
+  const commands = stoppedEarly(data) ? null : stoppedBackgroundCommands(data);
+  if (commands === null || commands.length === 0) return null;
+  return [
+    {
+      key: backgroundTasksStoppedKey(data),
+      params: { commands: commands.join(", ") },
+    },
+  ];
+}
 
 /**
  * The words of a turn, started or not, that lost what it ran on, or never ran

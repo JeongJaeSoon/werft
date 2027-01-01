@@ -6,6 +6,7 @@ import {
   setSystemTime,
   test,
 } from "bun:test";
+import { TOLD_TOO_EARLY } from "./background-note.ts";
 import {
   PROGRESS_REMINDER,
   PROGRESS_REMINDER_MS,
@@ -113,8 +114,21 @@ function run(servedTools: string[] = [PROGRESS_TOOL]) {
     return (said as { hookSpecificOutput?: { additionalContext?: string } })
       .hookSpecificOutput?.additionalContext;
   }
+  /** What the model is told with the result of a note that asks to tell now. */
+  async function tellNow(): Promise<string | undefined> {
+    calls += 1;
+    const said = await fire("PostToolUse", {
+      tool_name: PROGRESS_TOOL,
+      tool_input: { tell_now: true },
+      tool_use_id: `call-${calls}`,
+    });
+    return (said as { hookSpecificOutput?: { additionalContext?: string } })
+      .hookSpecificOutput?.additionalContext;
+  }
   return {
     call,
+    tellNow,
+    beginTurn: () => ledger.queued("a"),
     endTurn: () =>
       ledger.observe({ type: "result", session_id: "s1" } as never),
   };
@@ -203,6 +217,13 @@ test("a subagent is not told, and the main thread still is", async () => {
     await call(PROGRESS_REMINDER_MS, { agent_id: "sub-1" }),
   ).toBeUndefined();
   expect(await call(0)).toBe(PROGRESS_REMINDER);
+});
+
+test("news told while a turn runs is said not to have been posted, and between turns is not", async () => {
+  const { tellNow, beginTurn } = run();
+  expect(await tellNow()).toBeUndefined();
+  beginTurn();
+  expect(await tellNow()).toBe(TOLD_TOO_EARLY);
 });
 
 test("a run without the tool hears nothing of it", async () => {
