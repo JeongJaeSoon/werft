@@ -23,7 +23,7 @@ Install Docker Engine and Compose first, following the [Docker documentation](ht
 | Docker Engine | 28 or later |
 | Docker Compose | 2.24.6 or later |
 | Disk | XFS Docker data-root mounted with `prjquota` (Docker Desktop unsupported) |
-| Time and boot | NTP synchronized, Docker starts automatically on reboot |
+| Time and boot | NTP synchronized (`timedatectl show -p NTPSynchronized` prints `NTPSynchronized=yes`), Docker starts automatically on reboot |
 | Tools (bundle install) | `jq`, `curl`, `openssl`, `sha256sum`, `tar` (with gzip), account with Docker daemon access |
 | Tools (checkout install) | `git`, `jq`, `curl`, `openssl`, Bun 1.4.5, Docker Buildx plugin, account with Docker daemon access |
 | Object store | Persistent AWS S3 bucket (custom endpoints unsupported) |
