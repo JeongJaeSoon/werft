@@ -184,6 +184,8 @@ const HAND_WRITTEN = [
   "function sessions_pin_required() trigger language plpgsql volatility=v parallel=u body md5 8c7a7d0511d31a3e8cb3167922d9b680",
   // 0273: entering paused stamps the workspace TTL's clock, leaving clears it.
   "function sessions_track_paused_at() trigger language plpgsql volatility=v parallel=u body md5 b076ce49aab13242b12bab969eadca0e",
+  // 20270101190504: left with no worker stamps the workspace TTL's clock, having one clears it.
+  "function sessions_track_rested_at() trigger language plpgsql volatility=v parallel=u body md5 389e2811a65b7af48f55f2f45c038ae4",
   // 20261226050124: takes the old figures of a corrected usage row back off its session.
   "function sessions_uncount_provider_tokens() trigger language plpgsql volatility=v parallel=u body md5 4b8b873b9efedd07a067ef3ee8908323",
   // A session start an earlier control-host writes keeps only the tools the rules allow.
@@ -301,6 +303,7 @@ const HAND_WRITTEN = [
   "trigger CREATE TRIGGER sessions_pin_required_insert BEFORE INSERT ON public.sessions FOR EACH ROW WHEN (((new.status <> ALL (ARRAY['failed'::session_status, 'stopped'::session_status])) AND ((new.agent_release_id IS NULL) OR (new.runtime_spec IS NULL) OR ((new.runtime_spec ->> 'model'::text) IS DISTINCT FROM new.model)))) EXECUTE FUNCTION sessions_pin_required() enabled=O",
   "trigger CREATE TRIGGER sessions_pin_required_update BEFORE UPDATE OF status, model, agent_release_id, runtime_spec, spec_source, spec_source_digest, spec_digest ON public.sessions FOR EACH ROW WHEN (((new.status <> ALL (ARRAY['failed'::session_status, 'stopped'::session_status])) AND ((new.agent_release_id IS NULL) OR (new.runtime_spec IS NULL) OR ((new.runtime_spec ->> 'model'::text) IS DISTINCT FROM new.model)))) EXECUTE FUNCTION sessions_pin_required() enabled=O",
   "trigger CREATE TRIGGER sessions_track_paused_at BEFORE UPDATE ON public.sessions FOR EACH ROW WHEN ((old.admission_state IS DISTINCT FROM new.admission_state)) EXECUTE FUNCTION sessions_track_paused_at() enabled=O",
+  "trigger CREATE TRIGGER sessions_track_rested_at BEFORE UPDATE ON public.sessions FOR EACH ROW WHEN (((old.admission_state IS DISTINCT FROM new.admission_state) OR (old.execution_id IS DISTINCT FROM new.execution_id) OR (old.pod_id IS DISTINCT FROM new.pod_id))) EXECUTE FUNCTION sessions_track_rested_at() enabled=O",
   "trigger CREATE TRIGGER sessions_workspace_mcp_tool_rules BEFORE INSERT OR UPDATE OF workspace_mcp_start ON public.sessions FOR EACH ROW WHEN ((new.workspace_mcp_start IS NOT NULL)) EXECUTE FUNCTION sessions_workspace_mcp_tool_rules() enabled=O",
   "trigger CREATE TRIGGER setup_link_epoch_on_membership_change AFTER UPDATE OF role, disabled_at ON public.memberships FOR EACH ROW WHEN (((old.role = 'owner'::text) AND (old.disabled_at IS NULL) AND ((new.role IS DISTINCT FROM 'owner'::text) OR (new.disabled_at IS NOT NULL)))) EXECUTE FUNCTION setup_link_epoch_bump() enabled=O",
   "trigger CREATE TRIGGER setup_link_epoch_on_membership_delete AFTER DELETE ON public.memberships FOR EACH ROW WHEN (((old.role = 'owner'::text) AND (old.disabled_at IS NULL))) EXECUTE FUNCTION setup_link_epoch_bump() enabled=O",

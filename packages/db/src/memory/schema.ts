@@ -299,10 +299,6 @@ export const memoryRevisions = pgTable(
       "memory_revisions_reverted_to_check",
       sql`${table.revertedTo} < ${table.revision}`,
     ),
-    // Which revisions a delete mark's place is in.
-    index("memory_revisions_sources_idx")
-      .using("gin", table.sources.op("jsonb_path_ops"))
-      .where(sql`${table.sources} IS NOT NULL`),
   ],
 );
 
@@ -520,10 +516,6 @@ export const memoryIndexLines = pgTable(
     check(
       "memory_index_lines_sha256_check",
       sql`${table.lineSha256} ~ ${SHA256_HEX_SQL}`,
-    ),
-    index("memory_index_lines_sources_idx").using(
-      "gin",
-      table.sources.op("jsonb_path_ops"),
     ),
   ],
 );

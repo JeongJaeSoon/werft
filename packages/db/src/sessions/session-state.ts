@@ -283,6 +283,7 @@ export const SESSION_COLUMN_ITEM = {
   partition: "agent_settings",
   pauseReason: "lifecycle",
   pausedAt: "lifecycle",
+  restedAt: "lifecycle",
   permissionWaitOverride: "agent_settings",
   githubPolicySource: "agent_settings",
   usageBasis: "requester",
