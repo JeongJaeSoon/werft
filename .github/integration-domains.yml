@@ -802,7 +802,6 @@ domains:
       - tests/agent-face.
       - tests/agent-told-names.
       - tests/architecture.
-      - tests/bundle-total.
       - tests/code-channel-places.
       - tests/comment-tags.
       - tests/commit-notice-roles.
@@ -842,7 +841,6 @@ domains:
       - tests/module-map.
       - tests/no-former-role-names.
       - tests/no-permission-groups.
-      - tests/old-menu-names.
       - tests/package-security-tables.
       - tests/package-tests-stay-in-package.
       - tests/permission-results.

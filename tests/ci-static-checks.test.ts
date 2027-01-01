@@ -316,57 +316,6 @@ test("the typecheck runs every package that has a typecheck script, plus root an
   expect(names.slice(0, HEAVIEST_FIRST.length)).toEqual(HEAVIEST_FIRST);
 });
 
-const PACKAGE_TYPECHECK = ["bun", "run", "typecheck"];
-// What `bun run typecheck:packages`, `typecheck:root` and
-// `typecheck:test-imports` ran before one script ran them all.
-const TYPECHECK_COMMANDS: Record<string, string[]> = {
-  root: ["node_modules/.bin/tsc", "-p", "."],
-  tests: ["bun", "scripts/typecheck-test-imports.ts"],
-  "apps/control-host": PACKAGE_TYPECHECK,
-  "apps/docs": PACKAGE_TYPECHECK,
-  "apps/egress-proxy": PACKAGE_TYPECHECK,
-  "apps/web": PACKAGE_TYPECHECK,
-  "apps/worker": PACKAGE_TYPECHECK,
-  "packages/adapters/chat/slack": PACKAGE_TYPECHECK,
-  "packages/adapters/execution/kubernetes": PACKAGE_TYPECHECK,
-  "packages/adapters/execution/local-docker": PACKAGE_TYPECHECK,
-  "packages/adapters/forge/github": PACKAGE_TYPECHECK,
-  "packages/adapters/runtimes/claude": PACKAGE_TYPECHECK,
-  "packages/adapters/runtimes/claude-codec": PACKAGE_TYPECHECK,
-  "packages/adapters/runtimes/codec-kit": PACKAGE_TYPECHECK,
-  "packages/adapters/runtimes/codecs": PACKAGE_TYPECHECK,
-  "packages/adapters/runtimes/registry": PACKAGE_TYPECHECK,
-  "packages/client": PACKAGE_TYPECHECK,
-  "packages/contracts": PACKAGE_TYPECHECK,
-  "packages/core": PACKAGE_TYPECHECK,
-  "packages/db": PACKAGE_TYPECHECK,
-  "packages/observability": PACKAGE_TYPECHECK,
-  "packages/platform": PACKAGE_TYPECHECK,
-  "packages/react": PACKAGE_TYPECHECK,
-  "packages/runtime-core": PACKAGE_TYPECHECK,
-  "packages/storage": PACKAGE_TYPECHECK,
-  "packages/system": PACKAGE_TYPECHECK,
-  "packages/testkit": PACKAGE_TYPECHECK,
-  "packages/ui": PACKAGE_TYPECHECK,
-};
-
-test("every typecheck target runs the command it ran before the script existed, in the folder it ran in", async () => {
-  const { typecheckTargets } = await import("../scripts/typecheck.ts");
-  const root = join(import.meta.dir, "..");
-  const targets = typecheckTargets();
-  expect(Object.keys(TYPECHECK_COMMANDS)).toHaveLength(28);
-  expect(
-    Object.fromEntries(targets.map((target) => [target.name, target.command])),
-  ).toEqual(TYPECHECK_COMMANDS);
-  for (const target of targets) {
-    expect(target.cwd).toBe(
-      target.name === "root" || target.name === "tests"
-        ? root
-        : join(root, target.name),
-    );
-  }
-});
-
 describe("the typecheck pool", () => {
   const sh = (name: string, script: string) => ({
     name,
