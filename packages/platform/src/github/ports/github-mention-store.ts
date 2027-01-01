@@ -84,8 +84,15 @@ export type GitHubMention = MentionPlace & {
   headSha: string | null;
 };
 
-/** When a text called the App, and on what. */
-export type MentionCall = { at: Date; headSha: string | null };
+/**
+ * When a text called the App, and on what. `base`: the branch the pull request
+ * was to be merged into as the text was read; null where not known.
+ */
+export type MentionCall = {
+  at: Date;
+  headSha: string | null;
+  base: string | null;
+};
 
 /** A turn in line for a mention, whose writer is to be asked of anew first. */
 export type MentionTurnInLine = {
@@ -131,6 +138,17 @@ export type MentionHolder = {
   hasPart: boolean;
   /** `busy`: a turn is to end first. `stopped`: a person has to act first. */
   stands: "open" | "busy" | "stopped" | "hidden" | "ended";
+};
+
+/**
+ * A turn that goes on for an issue or pull request in a session whose part
+ * there is over. `waitId`: of the wait that woke it, where one did.
+ */
+export type MentionTurnLeft = {
+  sessionId: string;
+  agentId: string;
+  sequence: number;
+  waitId: string | null;
 };
 
 /** What became of handing a mention to a session. */
@@ -305,6 +323,12 @@ export interface GitHubMentionStore {
   holder(item: MentionItem): Promise<MentionHolder | null>;
   /** The agents called to it beside the one that has it. */
   guests(item: MentionItem): Promise<MentionHolder[]>;
+  /**
+   * The turns not ended that an earlier comment there asked for or that what
+   * was waited for there woke, of the sessions whose part there is over, but
+   * for a session kept out of sight.
+   */
+  turnsLeft(mention: GitHubMention): Promise<MentionTurnLeft[]>;
   /** The agent called there last. */
   lastCalled(item: MentionItem): Promise<string | null>;
   /** Hands it to the session as a turn, where the session may take one now. */

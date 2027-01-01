@@ -109,7 +109,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   github_mention_reads: "repository_id app_slug",
   // `heard` is a digest of the ids GitHub gave the comments after it.
   github_mentions:
-    "repository_id source author_login state outcome answers head_sha heard told_attempt_id",
+    "repository_id source author_login state outcome answers head_sha +base heard told_attempt_id",
   github_work: "repository_id end_reason",
   inbound_events: "dedupe_key target_kind origin_ref facts payload reason",
   launch_plans:

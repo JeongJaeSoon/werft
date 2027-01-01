@@ -1,14 +1,27 @@
 import type { GitHubSessionContext, GitHubWork } from "../ports/github-gate.ts";
 import type { GitHubMentionApi } from "../ports/github-mention-api.ts";
 
-// A merge a comment on GitHub asked for over an hour ago. What it was asked
-// for on is the commit the pull request was on as the comment was read; what
-// was pushed there since is merged only where the same call had it pushed.
+// A merge a comment on GitHub asked for: whenever that was, only into the
+// branch the pull request was to be merged into as the comment was read. Over
+// an hour later, what it was asked for on is the commit the pull request was
+// on then; what was pushed there since is merged only where the same call had
+// it pushed.
 
-type LateCall = NonNullable<
-  NonNullable<GitHubSessionContext["mention"]>["late"]
->;
+export type Mention = NonNullable<GitHubSessionContext["mention"]>;
+type LateCall = NonNullable<Mention["late"]>;
 type Push = LateCall["pushes"][number];
+
+/** The branch the merge was asked for into; null where not known. */
+export const baseAsked = (
+  { into }: Pick<Mention, "into">,
+  { merges }: Pick<GitHubWork, "merges">,
+  repositoryId: string | null,
+): string | null =>
+  into !== null &&
+  into.number === merges?.number &&
+  into.repositoryId === repositoryId
+    ? into.base
+    : null;
 
 /** More commits than this are not looked through, and not merged. */
 const COMMITS_LOOKED_THROUGH = 500;

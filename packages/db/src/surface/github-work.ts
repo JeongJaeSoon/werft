@@ -17,6 +17,7 @@ export { dropMentionsSince, markMentionsSince } from "../sessions/index.ts";
 export {
   askerOfSession,
   budgetRootOfSession,
+  dropWokenTurns,
   signalWork,
   worksForMention,
 } from "../waits/index.ts";

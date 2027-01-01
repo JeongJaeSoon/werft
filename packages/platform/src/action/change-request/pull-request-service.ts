@@ -210,7 +210,8 @@ const refusedByGate = (error: GitHubGateError, refuse: Refuse) =>
     error.reasonCode === "not_own_pull_request" ||
       error.reasonCode === "session_stopped" ||
       error.reasonCode === "mention_not_permitted" ||
-      error.reasonCode === "mention_late"
+      error.reasonCode === "mention_late" ||
+      error.reasonCode === "mention_base_changed"
       ? { reason: error.message }
       : undefined,
   );

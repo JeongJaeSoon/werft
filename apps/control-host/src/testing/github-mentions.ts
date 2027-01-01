@@ -85,11 +85,11 @@ export function fakeGitHub() {
   /** What the App posted, in order: a comment upserted again is one. */
   const posts: { number: number; body: string; replyTo: number | null }[] = [];
   /** What GitHub answers with an error of its own for now. */
-  const failing = new Set<"permissions" | "posts">();
-  const answers = (what: "permissions" | "posts") => {
+  const failing = new Set<"permissions" | "posts" | "pulls">();
+  const answers = (what: "permissions" | "posts" | "pulls") => {
     if (failing.has(what)) throw new GitHubCallError(what, 502, null);
   };
-  const pull = { headSha: "a".repeat(40) };
+  const pull = { headSha: "a".repeat(40), base: "main" };
   /** What each commit that `main` has not was built on. */
   const builtOn = new Map<string, readonly string[]>([[pull.headSha, [MAIN]]]);
   const commits = (...on: string[]) => {
@@ -171,20 +171,23 @@ export function fakeGitHub() {
     }),
     listPullRequestFiles: async () => ({ files: [] }),
     getCommitCi: async () => ({ checkRuns: [], truncated: false }),
-    getPullRequest: async (number: number) => ({
-      pullRequest: {
-        number,
-        state: "open",
-        mergedAt: null,
-        head: HEAD,
-        headSha: pull.headSha,
-        base: "main",
-        title: "Fix login timeout",
-        openedBy: "octocat",
-        url: `https://github.com/acme/api/pull/${number}`,
-        changedFiles: 0,
-      },
-    }),
+    async getPullRequest(number: number) {
+      answers("pulls");
+      return {
+        pullRequest: {
+          number,
+          state: "open",
+          mergedAt: null,
+          head: HEAD,
+          headSha: pull.headSha,
+          base: pull.base,
+          title: "Fix login timeout",
+          openedBy: "octocat",
+          url: `https://github.com/acme/api/pull/${number}`,
+          changedFiles: 0,
+        },
+      };
+    },
     findPullRequestForBranch: async () => null,
     getBranchHead: async () => ({ commitSha: MAIN, treeSha: MAIN }),
     async parentsSince(_: string, head: string) {
@@ -282,6 +285,10 @@ export function fakeGitHub() {
     pushes(sha = commits(pull.headSha)) {
       pull.headSha = sha;
       return sha;
+    },
+    /** Each pull request is to be merged into this branch now. */
+    retargets(base: string) {
+      pull.base = base;
     },
     /** All that is written there becomes older by `ms`. */
     ages(ms: number) {

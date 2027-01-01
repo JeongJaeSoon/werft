@@ -109,6 +109,7 @@ const GITHUB_REFUSAL_BY: Record<
   agent_deleted: "platform",
   mention_not_permitted: "platform",
   mention_late: "platform",
+  mention_base_changed: "platform",
   answers_comment_only: "platform",
 };
 

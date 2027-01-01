@@ -15,6 +15,7 @@ import {
   githubMentionReads,
   githubMentions,
   githubWork,
+  pullRequests,
   sessionPushes,
   turns,
 } from "@werft-ai/db";
@@ -29,8 +30,8 @@ import {
 } from "../testing/github-mentions.ts";
 import { endLastTurn, runLastTurn } from "../testing/handoffs.ts";
 
-// A merge a comment on GitHub asked for, done by the agent's tool past an hour
-// after the comment was written: which commits it is still for.
+// A merge a comment on GitHub asked for, done by the agent's tool: into which
+// branch, and past an hour after the comment was written for which commits.
 
 const PULL = 42;
 const HOUR = 60 * 60_000;
@@ -175,8 +176,68 @@ test("one first read long after it was written has no commit to merge", async ()
   });
   await world.read();
   await runs();
-  expect(await world.mentionsOf()).toMatchObject([{ headSha: null }]);
+  expect(await world.mentionsOf()).toMatchObject([
+    { headSha: null, base: "main" },
+  ]);
   expect(await merges()).toBe("mention_late");
+});
+
+describe.each([
+  ["within the hour", 0],
+  ["past it", 2 * HOUR],
+])("into the branch it was to go into as it was read, %s", (_, ms) => {
+  /** As one that someone else opened, whose branch is on no record here. */
+  const notOfIts = () =>
+    db.delete(pullRequests).where(eq(pullRequests.ownerId, world.workspaceId));
+  const comes = async () => {
+    await world.ages(ms);
+    await runs();
+  };
+
+  test("it is merged", async () => {
+    const asked = await asks();
+    await notOfIts();
+    await comes();
+    expect(await world.mentionsOf()).toMatchObject([{ base: "main" }]);
+    expect(await merges()).toBe("merged");
+    expect(world.github.merges).toEqual([asked]);
+  });
+
+  test("into another one it is not", async () => {
+    await asks();
+    await notOfIts();
+    await comes();
+    world.github.retargets("release");
+    expect(await merges()).toBe("mention_base_changed");
+    expect(world.github.merges).toEqual([]);
+  });
+
+  test("nor where that branch is not known", async () => {
+    await asks();
+    await comes();
+    await db.update(githubMentions).set({ base: null });
+    expect(await merges()).toBe("mention_base_changed");
+    expect(world.github.merges).toEqual([]);
+  });
+
+  test("one the session opened is held as it goes into another one", async () => {
+    await asks();
+    await comes();
+    world.github.retargets("release");
+    expect(await merges()).toBe("merge_blocked");
+    expect(world.github.merges).toEqual([]);
+  });
+});
+
+test("one read while GitHub did not say where it goes is not merged", async () => {
+  world.github.failing.add("pulls");
+  await asks();
+  world.github.failing.delete("pulls");
+  await runs();
+  expect(await world.mentionsOf()).toMatchObject([
+    { headSha: null, base: null },
+  ]);
+  expect(await merges()).toBe("mention_base_changed");
 });
 
 describe("with what the agent pushed for it since", () => {
@@ -247,6 +308,16 @@ describe("with what the agent pushed for it since", () => {
         await db
           .update(sessionPushes)
           .set({ laterAnswer: "refused" })
+          .where(eq(sessionPushes.commit, world.github.head()));
+      },
+    ],
+    [
+      "one of them pushed to another repository",
+      async () => {
+        await world.pushes(sessionId);
+        await db
+          .update(sessionPushes)
+          .set({ repositoryId: "docs-site" })
           .where(eq(sessionPushes.commit, world.github.head()));
       },
     ],

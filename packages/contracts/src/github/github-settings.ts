@@ -146,6 +146,9 @@ export const GITHUB_REFUSAL_VALUES = [
   // A comment on GitHub asked for the merge over an hour ago, and the pull
   // request has new commits that were not pushed for it, or may have.
   "mention_late",
+  // A comment on GitHub asked for the merge, and the pull request's base branch
+  // is not the one it was as the comment was read, or that is not known.
+  "mention_base_changed",
   // A comment on GitHub asked for the turn, and `answer_comment` alone
   // comments in it.
   "answers_comment_only",
@@ -168,6 +171,7 @@ const GITHUB_POLICY_REFUSALS: ReadonlySet<GitHubRefusal> = new Set([
   "agent_deleted",
   "mention_not_permitted",
   "mention_late",
+  "mention_base_changed",
   "answers_comment_only",
 ]);
 

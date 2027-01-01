@@ -7,10 +7,12 @@ import {
 import {
   type BudgetRoot,
   budgetRootOfTurn,
+  type GitHubMention,
   type GitHubMentionStore,
   type MentionHolder,
   type MentionItem,
   type MentionTurnEnd,
+  type MentionTurnLeft,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -25,6 +27,7 @@ import { transactionWithBindingRetry } from "../control-shared.ts";
 import { newTurnSources } from "../conversations/index.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
 import {
+  commitsPushedFor,
   createMentionRows,
   endWorkOf,
   giveMentioned,
@@ -41,6 +44,7 @@ import {
   askerNow,
   type CutTurnRequesterParticipation,
   cancelQueuedInput,
+  cancelTurnsOfWait,
   expression,
   lastTurnSequence,
   lastTurnStatus,
@@ -119,6 +123,83 @@ async function worksOf(
         : stands,
     })),
   );
+}
+
+/**
+ * A wait on a commit of the pull request's branch is one on the pull request
+ * too. What a later comment asked for is not among them.
+ */
+async function turnsLeftOn(
+  db: Database,
+  mention: GitHubMention,
+): Promise<MentionTurnLeft[]> {
+  const { workspaceId, githubRepositoryId, repositoryId, number } = mention;
+  const rows = rowsOf<{
+    session_id: string;
+    agent_id: string;
+    owner_id: string;
+    sequence: number;
+    wait_id: string | null;
+  }>(
+    await db.execute(sql`
+      SELECT DISTINCT k.session_id, k.agent_id, s.owner_id, t.sequence,
+        w.id AS wait_id
+      FROM github_work k JOIN sessions s ON s.id = k.session_id
+      JOIN turns t ON t.session_id = s.id
+        AND t.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)})
+      LEFT JOIN agent_waits w ON w.session_id = s.id
+        AND w.id = (t.requester_auth ->> 'wait_id')::uuid
+      LEFT JOIN ${githubMentions} ON ${githubMentions.id} =
+        (t.requester_auth -> 'root' ->> 'mention_id')::uuid
+      WHERE k.workspace_id = ${workspaceId}::uuid
+        AND k.github_repository_id = ${githubRepositoryId}
+        AND k.pull_request_number = ${number} AND k.ended_at IS NOT NULL
+        AND (${githubMentions.id} IS NULL OR ${writtenBefore(mention)})
+        AND (${mentionsOnItem(mention)} OR (w.repository_id = ${repositoryId}
+          AND (w.pull_request_number = ${number}
+            OR (w.pull_request_number = 0
+              AND w.commit_sha IN ${commitsPushedFor(sql`k`)}))))
+      ORDER BY t.sequence`),
+  );
+  const seen = await Promise.all(
+    rows.map(async ({ session_id: sessionId, owner_id, ...row }) =>
+      (await sessionOutOfSight(db, owner_id, sessionId))
+        ? []
+        : [
+            {
+              sessionId,
+              agentId: row.agent_id,
+              sequence: row.sequence,
+              waitId: row.wait_id,
+            },
+          ],
+    ),
+  );
+  return seen.flat();
+}
+
+/**
+ * Takes the turns the wait woke and that have not started out of the session's
+ * line. False where there is none.
+ */
+export async function dropWokenTurns(
+  db: Database,
+  at: { sessionId: string; waitId: string },
+): Promise<boolean> {
+  const { sessionId } = at;
+  return await transactionWithBindingRetry(db, async (tx) => {
+    await tx
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId))
+      .for("update");
+    const now = await dbNow(tx);
+    const dropped = await cancelTurnsOfWait(tx, { ...at, now });
+    if (dropped.length === 0) return false;
+    await settleStatus(tx, { sessionId, now });
+    await notifyAfterCommit(tx, "session_events", sessionId);
+    return true;
+  });
 }
 
 /** The requester of the session's first turn: whose work it has always been. */
@@ -218,6 +299,8 @@ export function createMentionStoreWith(
     },
 
     guests: (item) => worksOf(db, item, "guest"),
+
+    turnsLeft: (mention) => turnsLeftOn(db, mention),
 
     async before(mention) {
       const rows = await db

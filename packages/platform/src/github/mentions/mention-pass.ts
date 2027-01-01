@@ -20,6 +20,7 @@ import type {
   MentionReasonTold,
   MentionRole,
   MentionTurnInLine,
+  MentionTurnLeft,
   NamedAgent,
 } from "../ports/github-mention-store.ts";
 import { agentAnswered, isCall, writtenBy } from "./mention-calls.ts";
@@ -98,11 +99,15 @@ export type MentionPassDeps = MentionPostDeps & {
     /** The session that had it before: carried on where the writer sees it. */
     after: string | null;
   }): Promise<MentionStart>;
-  /** Stops the session's work, as whoever asked for it first or the writer. */
+  /**
+   * Stops the session's work, as whoever asked for it first or the writer.
+   * With `turn` that one alone, and the session goes on with the rest.
+   */
   stop(input: {
     mention: GitHubMention;
     sessionId: string;
     writer: LinkedWriter | null;
+    turn?: Pick<MentionTurnLeft, "sequence" | "waitId">;
   }): Promise<"stopped" | "nothing_running" | "not_permitted">;
   checkText: WrittenTextCheck;
   logger: {
@@ -632,13 +637,14 @@ export function createMentionPass(deps: MentionPassDeps) {
       }
     }
     const task = there.find(({ agentId }) => agentId === agent?.id) ?? null;
-    const meant = asksStop
-      ? there.filter(({ agentId }) => only === null || agentId === only)
-      : [];
-    if (task?.stands === "hidden" && !meant.some(atWork)) {
+    const meant = ({ agentId }: { agentId: string }) =>
+      only === null || agentId === only;
+    const working = asksStop ? there.filter(atWork).filter(meant) : [];
+    const left = asksStop ? (await store.turnsLeft(mention)).filter(meant) : [];
+    if (task?.stands === "hidden" && working.length + left.length === 0) {
       return store.settle(mention, "session_hidden", { agentId: task.agentId });
     }
-    if (asksStop) return stop(found, meant.filter(atWork), agent, only);
+    if (asksStop) return stop(found, working, left, agent, only);
     const { words, writers } = found;
     const read: Read = {
       ...found,
@@ -677,11 +683,13 @@ export function createMentionPass(deps: MentionPassDeps) {
   /**
    * Stops what was asked for there before it, of the agent it means or, where
    * it means none, of each, one it did not wait for among them; and what the
-   * sessions `there` are doing on it, wherever that was asked for.
+   * sessions `there` are doing on it, wherever that was asked for. Of a session
+   * whose part there is over the turns `left` alone are stopped.
    */
   async function stop(
     read: Omit<Read, "later">,
     there: readonly MentionHolder[],
+    left: readonly MentionTurnLeft[],
     agent: NamedAgent | null,
     only: string | null,
   ): Promise<void> {
@@ -721,6 +729,12 @@ export function createMentionPass(deps: MentionPassDeps) {
       for (const one of earlier) {
         if (one.sessionId === sessionId) await store.settle(one, "stopped");
       }
+    }
+    for (const { sessionId, ...turn } of left) {
+      if (sessions.has(sessionId)) continue;
+      const stopped = await deps.stop({ mention, sessionId, writer, turn });
+      if (stopped === "not_permitted") kept = true;
+      if (stopped === "stopped") done = true;
     }
     const by = agent?.id ?? null;
     const { onPullRequest } = read.words;

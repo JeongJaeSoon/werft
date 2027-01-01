@@ -206,6 +206,8 @@ const REFUSAL_MESSAGES: Partial<Record<GitHubRefusal, string>> = {
     "Whoever wrote the comment on GitHub may not have this done: it takes write access to the repository, a GitHub account linked in Werft and the use of this agent. Say so in your answer, and do not try again",
   mention_late:
     "The comment on GitHub that asks for this was written over an hour ago, and the pull request has commits since then that you did not push for it, or may have. Nothing was merged. Say in your answer that it was not merged because of new commits, and that they can call you again if it is still to be merged; do not try again",
+  mention_base_changed:
+    "The pull request is to be merged into another branch than when the comment on GitHub that asks for this was read, or which one it was then is not known, as of a pull request the comment is not on. Nothing was merged. Say in your answer that it was not merged because the branch it goes into may have changed, and that they can call you again in a comment on that pull request if it is still to be merged; do not try again",
   answers_comment_only:
     "A comment on GitHub asked for this turn, and `answer_comment` is the only tool that comments on GitHub in it",
 };
@@ -331,7 +333,9 @@ export type GitHubSessionContext = {
   /**
    * The turn it runs goes on for a comment on GitHub: GitHub's number of who
    * wrote it, and whether they are linked and may use the agent now. A merge
-   * or a close is theirs, whoever first asked for the session's work. `late`:
+   * or a close is theirs, whoever first asked for the session's work. `into`:
+   * the pull request it is on and the branch that was to be merged into as it
+   * was read, the one merge it may ask for (null: not known). `late`:
    * it was written over an hour ago, and merges at most the pull request it is
    * on, as that was when it was read (null: not known) or with no more than
    * its own turns pushed since.
@@ -339,6 +343,7 @@ export type GitHubSessionContext = {
   mention?: {
     authorId: number;
     permitted: boolean;
+    into: { repositoryId: string; number: number; base: string } | null;
     late?: {
       read: { repositoryId: string; number: number; headSha: string } | null;
       /** What its turns pushed in the repository, and GitHub took. */

@@ -76,6 +76,7 @@ export const mentionOf = (
   const {
     outcome: _outcome,
     answers: _answers,
+    base: _base,
     heard: _heard,
     writerSeenAt: _writerSeenAt,
     toldAttemptId: _toldAttemptId,
@@ -257,6 +258,7 @@ export function createMentionRows(
   | "withdraw"
   | "holder"
   | "guests"
+  | "turnsLeft"
   | "hand"
   | "startedSession"
   | "started"
@@ -440,6 +442,7 @@ export function createMentionRows(
           authorLogin: author.login,
           calledAt: call.at,
           headSha: call.headSha,
+          base: call.base,
         })
         .onConflictDoNothing()
         .returning({ id: githubMentions.id });

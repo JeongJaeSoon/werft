@@ -4,6 +4,7 @@ import {
   askerOfSession,
   budgetRootOfSession,
   createPostgresMentionStore,
+  dropWokenTurns,
 } from "@werft-ai/db/github-work";
 import { sanitizeText } from "@werft-ai/observability";
 import {
@@ -167,15 +168,45 @@ function stopOf({
     stops: createPostgresSessionStops(db),
     interrupts,
   });
-  return async ({ mention: { id, workspaceId }, sessionId, writer }) => {
+  return async ({ mention: { id, workspaceId }, sessionId, writer, turn }) => {
     const userId =
       (await askerOfSession(db, sessionId)) ?? writer?.userId ?? null;
     if (userId === null) return "not_permitted";
-    const { outcome } = await service.stop(
-      askerCaller(workspaceId, { userId, auth: null }, randomUUID()),
-      sessionId,
-      { idempotencyKey: `github-mention:${id}:${sessionId}` },
+    const caller = askerCaller(
+      workspaceId,
+      { userId, auth: null },
+      randomUUID(),
     );
+    const idempotencyKey = `github-mention:${id}:${sessionId}`;
+    if (turn !== undefined) {
+      const { sequence, waitId } = turn;
+      try {
+        await interrupts.interrupt(caller, sessionId, {
+          idempotencyKey: `${idempotencyKey}:${sequence}`,
+          body: { target_turn_id: String(sequence) },
+          alone: true,
+        });
+        return "stopped";
+      } catch (error) {
+        if (!(error instanceof SessionServiceError)) throw error;
+        switch (error.code) {
+          case "TURN_NOT_STARTED":
+            return waitId !== null &&
+              (await dropWokenTurns(db, { sessionId, waitId }))
+              ? "stopped"
+              : "nothing_running";
+          case "FORBIDDEN":
+          case "NOT_FOUND":
+          case "UNSUPPORTED_CAPABILITY":
+            return "not_permitted";
+          default:
+            throw error;
+        }
+      }
+    }
+    const { outcome } = await service.stop(caller, sessionId, {
+      idempotencyKey,
+    });
     switch (outcome) {
       case "stopped":
         return "stopped";

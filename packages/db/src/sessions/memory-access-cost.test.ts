@@ -446,7 +446,7 @@ describe("with work handed on to many, and by one of them on and on, back to whe
         commentId: 1,
       },
       { id: 31, login: "mina", isBot: false },
-      { at: new Date(), headSha: null },
+      { at: new Date(), headSha: null, base: null },
     );
     const [call] = await db.select().from(schema.githubMentions);
     expect(await writes()).toBe(true);

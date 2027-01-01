@@ -36,6 +36,7 @@ CREATE TABLE "github_mentions" (
 	"meant_agent_id" uuid,
 	"called_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"head_sha" text,
+	"base" text,
 	"heard" text,
 	"writer_seen_at" timestamp with time zone,
 	"told_attempt_id" text,

@@ -14,6 +14,7 @@ import {
 } from "../ports/github-mention-api.ts";
 import type {
   GitHubMentionStore,
+  MentionCall,
   MentionItem,
   MentionReading,
   NamedAgent,
@@ -133,18 +134,19 @@ export function createMentionReads(deps: {
     return null;
   }
 
-  /** What it was written on, where nothing can have been pushed since. */
-  async function headThen(
+  /** What it was written on: the head where nothing can have come since. */
+  async function calledOn(
     api: GitHubMentionApi,
     { onPullRequest, number }: GitHubWords,
     at: Date,
-  ): Promise<string | null> {
-    if (!onPullRequest || now().getTime() - +at > HEAD_KNOWN_FOR_MS) {
-      return null;
-    }
-    // Not known, a late merge is asked for again: no reason to lose the call.
-    const read = await api.getPullRequest(number).catch(() => null);
-    return read?.pullRequest.headSha ?? null;
+  ): Promise<MentionCall> {
+    // Not known, a merge is asked for again: no reason to lose the call.
+    const read = onPullRequest
+      ? await api.getPullRequest(number).catch(() => null)
+      : null;
+    const { headSha = null, base = null } = read?.pullRequest ?? {};
+    const lately = now().getTime() - +at <= HEAD_KNOWN_FOR_MS;
+    return { at, headSha: lately ? headSha : null, base };
   }
 
   async function readList(
@@ -179,8 +181,8 @@ export function createMentionReads(deps: {
         const at = await calledAt(api, words, startedAt);
         if (at === null) continue;
         const place = { ...item, source, commentId: words.id };
-        const headSha = await headThen(api, words, at);
-        if (await store.take(place, author, { at, headSha })) taken += 1;
+        const call = await calledOn(api, words, at);
+        if (await store.take(place, author, call)) taken += 1;
       }
       if (!more) break;
     }

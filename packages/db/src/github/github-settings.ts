@@ -436,6 +436,7 @@ export function createPostgresGitHubGateStore(
                   })) ?? {
                 authorId: 0,
                 permitted: false,
+                into: null,
               },
             }),
         repositoryId: row.repositoryId,

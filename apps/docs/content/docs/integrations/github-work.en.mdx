@@ -47,10 +47,11 @@ A session that has the pull request finishes what it is doing and goes on with y
 ### When it is late or called off [#late-calls]
 
 - Several calls on one pull request or issue are done in the order they were written.
-- "Stop" stops all work going on there: what was asked for before it, and work begun in Slack or the console that has the pull request. `/name stop` stops only that agent's, at once, and what that agent was asked for earlier but has not begun is not begun. A session whose work there is done is not stopped. If there is nothing to stop, the answer says that no work is going on.
+- "Stop" stops all work going on there: what was asked for before it, and work begun in Slack or the console that has the pull request. `/name stop` stops only that agent's, at once, and what that agent was asked for earlier but has not begun is not begun. Once the pull request is closed, only what is still being done because of it is stopped, and the session's other work goes on. If there is nothing to stop, the answer says that no work is going on.
 - What someone who can write to the repository calls off there before it starts is not done.
 - When the work starts, the caller's write access to the repository is checked again. Without it, the work does not start. While GitHub does not answer, it waits until it does.
 - What could not start within a day is not done, and the agent asks once to be called again.
+- Ask for a merge on the pull request itself. If its target branch is not the one it had when Werft read the comment, or that one is not known, it is not merged, and the answer asks to be asked again. A merge asked for on another pull request or an issue is answered the same way.
 - More than an hour after the call, a pull request is merged only if it has no new commits since Werft read the comment, or only what the agent pushed for that request. Merging the target branch in is fine. With any other new commit, or when this cannot be confirmed, it is not merged, and the answer says that is because of new commits. Werft reads a comment within a minute, and a commit pushed in that minute counts.
 
 ### What it can and cannot do [#call-limits]

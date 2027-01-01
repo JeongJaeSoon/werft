@@ -12,6 +12,7 @@ import type { SessionId } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   agentWaits,
+  controlIntents,
   createPostgresWorkspaceEmergencyStopStore,
   type Database,
   githubApps,
@@ -44,6 +45,7 @@ import {
   type MentionWorld,
   mentionWorld,
   type Person,
+  REPOSITORY,
   SLUG,
   savePullRequest,
 } from "../testing/github-mentions.ts";
@@ -541,6 +543,204 @@ describe("stopping", () => {
     expect(posted()).toEqual([expect.stringContaining("모두 멈췄습니다")]);
   });
 
+  describe("once the pull request is closed", () => {
+    /** A session of its own that had it, whose first turn is over. */
+    const closed = async () => {
+      const sessionId = await held();
+      await db
+        .update(githubWork)
+        .set({ endedAt: new Date(), endReason: "closed", armAt: null })
+        .where(eq(githubWork.sessionId, sessionId));
+      return sessionId;
+    };
+    /** One more turn in the session's line, woken by a wait on that. */
+    const wokenOn = async (
+      sessionId: SessionId,
+      target: { repositoryId?: string; pullRequestNumber?: number } = {},
+      commit?: string,
+    ) => {
+      const [first] = await world.turnsOf(sessionId);
+      const last = await lastTurn(sessionId);
+      const waitId = await armedWait(
+        db,
+        {
+          workspaceId: world.workspaceId,
+          agentId: world.agentId,
+          sessionId,
+          asker: teammate.caller,
+        } as never,
+        {
+          target: {
+            kind: "pr_checks",
+            repositoryId: REPOSITORY,
+            pullRequestNumber: PULL,
+            ...target,
+          },
+        },
+      );
+      await db
+        .update(agentWaits)
+        .set({
+          state: "ended",
+          endReason: "done",
+          endedAt: new Date(),
+          note: null,
+          ...(commit && { pullRequestNumber: 0, commitSha: commit }),
+        })
+        .where(eq(agentWaits.id, waitId));
+      const {
+        id: _,
+        position: __,
+        ...row
+      } = first as NonNullable<typeof first> & { position?: 1 };
+      await db.insert(turns).values({
+        ...row,
+        sequence: last.sequence + 1,
+        clientMessageId: randomUUID(),
+        status: "queued",
+        attemptId: null,
+        startedAt: null,
+        endedAt: null,
+        terminalReason: null,
+        resultJson: null,
+        requesterAuth: { method: "wait", wait_id: waitId },
+      } as typeof turns.$inferInsert);
+      return last.sequence + 1;
+    };
+    const says = (sessionId: SessionId) =>
+      world.sessions.appendMessage(teammate.caller, sessionId, {
+        idempotencyKey: randomUUID(),
+        body: { message: "And the other thing.", mode: "enqueue" },
+      });
+    const interrupted = async (sessionId: SessionId) =>
+      (
+        await db
+          .select({ turn: turns.sequence })
+          .from(controlIntents)
+          .innerJoin(turns, eq(turns.id, controlIntents.targetTurnId))
+          .where(eq(controlIntents.sessionId, sessionId))
+      ).map(({ turn }) => turn);
+    const statuses = async (sessionId: SessionId) =>
+      (await world.turnsOf(sessionId)).slice(1).map(({ status }) => status);
+    const stops = async (words = "멈춰", by?: Person) => {
+      world.github.comments(PULL, by ?? teammate, `${CALL} ${words}`);
+      await world.look();
+    };
+    const NOTHING = "이 PR에서 하고 있는 일이 없습니다";
+
+    test.each(["the pull request", "a commit of its branch"])(
+      "the turn that what it waited for on %s woke is stopped, and the session goes on with the rest",
+      async (on) => {
+        const sessionId = await closed();
+        const commit =
+          on === "the pull request" ? undefined : await world.pushes(sessionId);
+        const sequence = await wokenOn(sessionId, {}, commit);
+        await runLastTurn(db, sessionId);
+        await says(sessionId);
+        await stops();
+        expect(await interrupted(sessionId)).toEqual([sequence]);
+        expect(await statuses(sessionId)).toEqual(["running", "queued"]);
+        expect(await world.mentionsOf()).toMatchObject([
+          { outcome: "stopped" },
+        ]);
+        expect(posted()).toEqual([expect.stringContaining("모두 멈췄습니다")]);
+      },
+    );
+
+    test("one in line is taken out of it, and no other", async () => {
+      const sessionId = await closed();
+      await says(sessionId);
+      await wokenOn(sessionId);
+      await wokenOn(sessionId, { pullRequestNumber: PULL + 1 });
+      await stops("/reviewer 멈춰");
+      expect(await statuses(sessionId)).toEqual([
+        "queued",
+        "cancelled",
+        "queued",
+      ]);
+      expect(await interrupted(sessionId)).toEqual([]);
+      expect(posted()).toEqual([expect.stringContaining("멈췄습니다")]);
+    });
+
+    test.each<[string, Parameters<typeof wokenOn>[1], string | undefined]>([
+      ["another pull request", { pullRequestNumber: PULL + 1 }, undefined],
+      [
+        "that number in another repository",
+        { repositoryId: "docs-site" },
+        undefined,
+      ],
+      ["a commit of no branch of it", {}, "e".repeat(40)],
+    ])("one woken on %s goes on, and is not told of", async (_, on, commit) => {
+      const sessionId = await closed();
+      await wokenOn(sessionId, on, commit);
+      await runLastTurn(db, sessionId);
+      await stops();
+      expect(await interrupted(sessionId)).toEqual([]);
+      expect(posted()).toEqual([expect.stringContaining(NOTHING)]);
+    });
+
+    test("nor is one of a session out of sight", async () => {
+      const sessionId = await closed();
+      await wokenOn(sessionId);
+      await runLastTurn(db, sessionId);
+      await hides(sessionId);
+      const before = await interrupted(sessionId);
+      await stops();
+      expect(await interrupted(sessionId)).toEqual(before);
+      expect(posted().join()).not.toContain("멈췄습니다");
+    });
+
+    test("nor is one of another agent than the one named", async () => {
+      await world.agent("Guest");
+      const sessionId = await closed();
+      await wokenOn(sessionId);
+      await runLastTurn(db, sessionId);
+      await stops("/guest 멈춰");
+      expect(await interrupted(sessionId)).toEqual([]);
+      expect(posted()).toEqual([expect.stringContaining(NOTHING)]);
+    });
+
+    test.each([
+      ["before", [2], "모두 멈췄습니다"],
+      ["after", [], NOTHING],
+    ] as const)(
+      "what a comment %s it asked for, and was answered in, is stopped as it came before",
+      async (when, stopped, said) => {
+        const sessionId = await closed();
+        world.judges(routes());
+        world.github.comments(PULL, teammate, `${CALL} add a test`);
+        await world.look();
+        await runLastTurn(db, sessionId);
+        const [call] = await db.select().from(githubMentions);
+        if (call === undefined) throw new Error("no call");
+        await world.store.settle(call, "answered");
+        if (when === "after") {
+          await db
+            .update(githubMentions)
+            .set({ calledAt: new Date(Date.now() + HOUR) });
+        }
+        await stops();
+        expect(await interrupted(sessionId)).toEqual([...stopped]);
+        expect(posted()).toEqual([expect.stringContaining(said)]);
+      },
+    );
+
+    test("one its writer may not stop is not told of as nothing", async () => {
+      const sessionId = await closed();
+      await wokenOn(sessionId);
+      await runLastTurn(db, sessionId);
+      await db
+        .update(turns)
+        .set({ requesterKind: "api_key", requesterId: randomUUID() })
+        .where(eq(turns.sessionId, sessionId));
+      await stops("멈춰", await world.writer({ linked: false }));
+      expect(await interrupted(sessionId)).toEqual([]);
+      expect(posted()).toEqual([
+        expect.stringContaining("이 일을 멈추지 못했습니다"),
+      ]);
+    });
+  });
+
   test("a session that only waits for what comes there is stopped too", async () => {
     const sessionId = await held();
     await armedWait(db, {
@@ -1026,6 +1226,33 @@ describe("a call that is worked on late", () => {
       "[later comment]",
     );
   });
+
+  test.each(["starts a session", "is a turn of one"])(
+    "one that comes while a model is asked has it judged once more, before it %s",
+    async (then) => {
+      const starts = then === "starts a session";
+      const sessionId = starts ? null : await held();
+      world.judges(({ scene }) => {
+        if (scene.later) {
+          return { outcome: "decided", decision: { tool: "no_reply" } };
+        }
+        world.github.comments(PULL, teammate, "Never mind.");
+        return starts ? spawns() : routes();
+      });
+      world.github.comments(PULL, teammate, `${CALL} fix this`);
+      await world.look();
+      await world.work();
+      expect(await world.mentionsOf()).toMatchObject([{ outcome: "no_reply" }]);
+      expect(world.asked.map(({ scene }) => scene.later)).toEqual([
+        false,
+        true,
+      ]);
+      expect(await allSessions()).toHaveLength(starts ? 0 : 1);
+      if (sessionId !== null) {
+        expect(await world.turnsOf(sessionId)).toHaveLength(1);
+      }
+    },
+  );
 
   test("one written after it is in line, before it begins, has it judged once more", async () => {
     world.judges(spawns());

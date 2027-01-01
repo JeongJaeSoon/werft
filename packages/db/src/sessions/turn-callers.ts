@@ -55,15 +55,15 @@ export async function callersBehind(
 
 /**
  * What came back of work handed on from `giver`: which session wrote it and
- * when, and when a turn was told of it. That turn is the last one stored
- * before then, in the same transaction (`markTold`).
+ * when, and since when a turn of the giver may read it. `read_handoffs` shows
+ * what a turn was told of, and work the giver stopped as soon as it did.
  */
 const backFrom = (giver: SQL) => sql`
   SELECT h.receiver_session_id AS session_id, h.ended_at AS written_at,
-    h.end_told_at AS told_at
+    CASE h.end_reason WHEN 'giver_stopped' THEN h.ended_at
+      ELSE h.end_told_at END AS shown_at
   FROM agent_handoffs h
-  WHERE h.giver_session_id = ${giver} AND h.end_told_at IS NOT NULL
-    AND h.receiver_session_id IS NOT NULL
+  WHERE h.giver_session_id = ${giver} AND h.receiver_session_id IS NOT NULL
   UNION ALL
   SELECT h.receiver_session_id, m.created_at, m.delivered_at
   FROM agent_handoffs h JOIN handoff_messages m ON m.handoff_id = h.id
@@ -80,43 +80,34 @@ const exactly = (at: SQL) =>
   sql`to_char(${at} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 /**
- * The sessions whose work came back to the turns, and those whose work had
- * come back to these by then. Most sessions handed nothing on, and read the
- * first statement alone. One statement that goes all the way is estimated so
- * high that PostgreSQL compiles it, which takes a second on any data.
+ * The sessions whose work the turns, one after another, were the first that may
+ * have read, and those whose work these may have read by then. What is shown
+ * between two turns is the later one's. Most sessions handed nothing on, and
+ * read the first statement alone. One statement that goes all the way is
+ * estimated so high that PostgreSQL compiles it, which takes a second on any
+ * data.
  */
 async function workBackTo(
   db: Database,
   ids: readonly number[],
 ): Promise<WorkBack[]> {
-  const back: (WorkBack & { giver: string; told_at: string })[] = [];
-  for (const some of inParts(ids, TURNS_AT_ONCE)) {
-    back.push(
-      ...rowsOf<(typeof back)[number]>(
-        await db.execute(sql`
-          SELECT giver.session_id AS giver, b.session_id,
-            ${exactly(sql`b.written_at`)} AS written_at,
-            ${exactly(sql`b.told_at`)} AS told_at
-          FROM (SELECT DISTINCT session_id FROM turns
-            WHERE id = ANY(${sql.param(some)}::bigint[])) giver
-          CROSS JOIN LATERAL (${backFrom(sql`giver.session_id`)}) b`),
-      ),
-    );
-  }
   let found: WorkBack[] = [];
-  for (const some of inParts(back, SESSIONS_AT_ONCE)) {
-    const all = (key: keyof (typeof back)[number]) =>
-      sql.param(some.map((one) => one[key]));
+  for (const some of inParts(ids, TURNS_AT_ONCE)) {
     found.push(
       ...rowsOf<WorkBack>(
         await db.execute(sql`
-          SELECT b.session_id, b.written_at
-          FROM unnest(${all("giver")}::uuid[], ${all("session_id")}::uuid[],
-            ${all("written_at")}::text[], ${all("told_at")}::timestamptz[])
-            AS b (giver, session_id, written_at, told_at)
-          WHERE (SELECT n.id FROM turns n
-            WHERE n.session_id = b.giver AND n.created_at <= b.told_at
-            ORDER BY n.sequence DESC LIMIT 1) = ANY(${sql.param(ids)}::bigint[])`),
+          SELECT b.session_id, ${exactly(sql`max(b.written_at)`)} AS written_at
+          FROM (SELECT session_id, min(sequence) AS first,
+              min(created_at) AS since,
+              max(coalesce(ended_at, 'infinity')) AS until
+            FROM turns WHERE id = ANY(${sql.param(some)}::bigint[])
+            GROUP BY session_id) giver
+          CROSS JOIN LATERAL (${backFrom(sql`giver.session_id`)}) b
+          WHERE b.shown_at < giver.until AND b.shown_at >= least(giver.since,
+            (SELECT p.ended_at FROM turns p
+              WHERE p.session_id = giver.session_id AND p.sequence < giver.first
+              ORDER BY p.sequence DESC LIMIT 1))
+          GROUP BY b.session_id`),
       ),
     );
   }
@@ -138,7 +129,7 @@ async function workBackTo(
               ${exactly(sql`max(b.written_at)`)} AS written_at
             FROM ${timesOf(some)}
             CROSS JOIN LATERAL (${backFrom(sql`back.session_id`)}) b
-            WHERE b.told_at <= back.written_at
+            WHERE b.shown_at <= back.written_at
             GROUP BY b.session_id`),
         ),
       );

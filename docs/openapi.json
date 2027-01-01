@@ -28314,6 +28314,7 @@
                     "agent_deleted",
                     "mention_not_permitted",
                     "mention_late",
+                    "mention_base_changed",
                     "answers_comment_only"
                   ]
                 },

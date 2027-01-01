@@ -70,7 +70,12 @@ import {
   createGitHubConnectionResolver,
   type GitHubConnectionResolver,
 } from "./github-connection-resolver.ts";
-import { mergeAsked, onlyItsOwn } from "./late-merge.ts";
+import {
+  baseAsked,
+  type Mention,
+  mergeAsked,
+  onlyItsOwn,
+} from "./late-merge.ts";
 import { privateRepositoriesOf } from "./private-repositories.ts";
 
 /**
@@ -437,11 +442,14 @@ export function createGitHubGate(deps: {
       if (context.mention?.permitted === false && mentionAsks(work)) {
         return await refuse("mention_not_permitted");
       }
-      if (
-        work.purpose === "merge" &&
-        mergeAsked(context.mention?.late, work, repositoryId) === "refused"
-      ) {
-        return await refuse("mention_late");
+      if (work.purpose === "merge" && context.mention !== undefined) {
+        const { mention } = context;
+        if (mergeAsked(mention.late, work, repositoryId) === "refused") {
+          return await refuse("mention_late");
+        }
+        if (baseAsked(mention, work, repositoryId) === null) {
+          return await refuse("mention_base_changed");
+        }
       }
       if (named === null) return await refuse("repository_not_allowed");
       if (repositoryId === null) {
@@ -815,6 +823,14 @@ export function createGitHubGate(deps: {
           !(await onlyItsOwn(late, merges.sha, asks))
         );
       };
+      const mergesElsewhere = async (mention: Mention): Promise<boolean> => {
+        const { purpose, merges } = work;
+        if (purpose !== "merge") return false;
+        const base = baseAsked(mention, work, repositoryId);
+        if (base === null || merges === undefined) return true;
+        const now = await asks?.getPullRequest(merges.number);
+        return now?.pullRequest.base !== base;
+      };
       const api = writes
         ? connection.writeApi(
             async () => {
@@ -829,6 +845,9 @@ export function createGitHubGate(deps: {
               }
               if (await mergesLate(now)) {
                 await refuse("mention_late", {}, now);
+              }
+              if (await mergesElsewhere(now.mention)) {
+                await refuse("mention_base_changed", {}, now);
               }
             },
             repo,

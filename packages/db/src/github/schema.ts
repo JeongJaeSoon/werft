@@ -556,6 +556,8 @@ export const githubMentions = pgTable(
       .defaultNow(),
     /** The pull request's head as it was written; null where not known. */
     headSha: text("head_sha"),
+    /** The branch it was to be merged into as it was read; the same. */
+    base: text(),
     /** A hash of which comments after it its turn was made with. */
     heard: text(),
     /** When GitHub last said that its writer may write to the repository. */

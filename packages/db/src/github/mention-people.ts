@@ -68,8 +68,9 @@ export async function mayUseAgent(
 
 /**
  * Who wrote the mention the session works for, and whether a merge or a close
- * may be done for it now. Past an hour a merge is held to what it was asked
- * for on, whichever turn of it merges and whenever that began.
+ * may be done for it now. A merge is held to the branch it was asked for into,
+ * and past an hour to what it was asked for on, whichever turn of it merges and
+ * whenever that began.
  */
 export async function mentionWriterOf(
   db: Database,
@@ -85,19 +86,22 @@ export async function mentionWriterOf(
       authorId: githubMentions.authorId,
       late: sql<boolean>`${githubMentions.calledAt} <= now() - interval '1 hour'`,
       headSha: githubMentions.headSha,
+      base: githubMentions.base,
       repositoryId: githubMentions.repositoryId,
       number: githubMentions.number,
     })
     .from(githubMentions)
     .where(eq(githubMentions.id, mentionId));
   if (mention === undefined) return null;
-  const { workspaceId, authorId, repositoryId, number, headSha } = mention;
+  const { workspaceId, authorId, repositoryId, number, headSha, base } =
+    mention;
   const writer = await linkedWriterOf(db, workspaceId, authorId);
   return {
     authorId,
     permitted:
       writer !== null &&
       (await mayUseAgent(db, { workspaceId, agentId, userId: writer.userId })),
+    into: base === null ? null : { repositoryId, number, base },
     ...(mention.late
       ? {
           late: {
