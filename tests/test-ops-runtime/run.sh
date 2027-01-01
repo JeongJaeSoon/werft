@@ -9,8 +9,6 @@
 #   tests/test-ops-runtime/run.sh
 #
 #   SCENE_OUT        directory for the logs of the containers; kept
-#   IMAGE_MIRROR     prefix the installation's third-party images are pulled
-#                    from instead, by the same digest
 #   and the images' own, as bundle.sh takes them
 set -euo pipefail
 
@@ -61,18 +59,6 @@ tar -xzf "$work/release/werft-test-ops-v0.0.0-scene.tar.gz" -C "$work"
 bundle="$work/werft-test-ops-v0.0.0-scene"
 export TEST_OPS_SCRIPT="$bundle/scripts/test-ops.sh"
 control_host="$(jq -r '.images["control-host"] | "\(.image)@\(.digest)"' "$bundle/release-manifest.json")"
-
-if [ -n "${IMAGE_MIRROR:-}" ]; then
-  # mirrored <service> <compose file>: the service's own digest, elsewhere.
-  mirrored() {
-    printf '  %s:\n    image: %s/%s@%s\n' "$1" "$IMAGE_MIRROR" "$1" \
-      "$(sed -nE "s#^ *image: .*$1:[^@ ]+@##p" "$2")"
-  }
-  {
-    mirrored postgres infra/compose.core.yml
-    mirrored localstack infra/compose.localstack.yml
-  } >>"$overlay"
-fi
 
 echo "== scripts/test-ops.sh deploy, with no option"
 echo '{"version":1,"connections":{},"repositories":{}}' >"$work/settings.json"
