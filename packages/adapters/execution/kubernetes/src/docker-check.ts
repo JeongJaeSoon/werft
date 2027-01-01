@@ -625,19 +625,17 @@ const dockerNamespacesOf = (config: KubernetesBackendConfig): string[] =>
 
 /**
  * Deletes the check Pods no check waits on any more: a scheduler that died
- * during one leaves it behind.
+ * during one leaves it behind. Without docker namespaces there was no check.
  */
 export async function removeOldDockerCheckPods(
   client: KubernetesClient,
   config: KubernetesBackendConfig,
   now: Date = new Date(),
 ): Promise<void> {
+  const docker = dockerNamespacesOf(config);
+  if (docker.length === 0) return;
   const left = config.previousNamespace ? [config.previousNamespace] : [];
-  for (const namespace of [
-    ...dockerNamespacesOf(config),
-    config.namespace,
-    ...left,
-  ]) {
+  for (const namespace of [...docker, config.namespace, ...left]) {
     const pods = await client.list(
       namespace,
       "pods",

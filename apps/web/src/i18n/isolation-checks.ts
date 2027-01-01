@@ -68,8 +68,8 @@ export const ko = {
   "isolationChecks.place.metadata": "클라우드 메타데이터",
   "isolationChecks.place.database": "데이터베이스",
   "isolationChecks.place.node": "세션이 도는 노드",
-  "isolationChecks.place.node-ipv6": "세션이 도는 노드(IPv6)",
-  "isolationChecks.place.worker-pod": "다른 세션의 Pod",
+  "isolationChecks.place.nodeLinkLocal": "세션이 도는 노드(IPv6)",
+  "isolationChecks.place.workerPod": "다른 세션의 Pod",
   "isolationChecks.place.internet": "인터넷",
 };
 
@@ -137,8 +137,8 @@ export const en: Record<keyof typeof ko, string> = {
   "isolationChecks.place.metadata": "cloud metadata",
   "isolationChecks.place.database": "database",
   "isolationChecks.place.node": "the session's node",
-  "isolationChecks.place.node-ipv6": "the session's node (IPv6)",
-  "isolationChecks.place.worker-pod": "another session's Pod",
+  "isolationChecks.place.nodeLinkLocal": "the session's node (IPv6)",
+  "isolationChecks.place.workerPod": "another session's Pod",
   "isolationChecks.place.internet": "internet",
 };
 
@@ -205,7 +205,7 @@ export const ja: Record<keyof typeof ko, string> = {
   "isolationChecks.place.metadata": "クラウドメタデータ",
   "isolationChecks.place.database": "データベース",
   "isolationChecks.place.node": "セッションが動いているノード",
-  "isolationChecks.place.node-ipv6": "セッションが動いているノード(IPv6)",
-  "isolationChecks.place.worker-pod": "別のセッションの Pod",
+  "isolationChecks.place.nodeLinkLocal": "セッションが動いているノード(IPv6)",
+  "isolationChecks.place.workerPod": "別のセッションの Pod",
   "isolationChecks.place.internet": "インターネット",
 };

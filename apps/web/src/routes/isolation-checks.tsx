@@ -84,8 +84,8 @@ const PLACES = {
   metadata: "isolationChecks.place.metadata",
   database: "isolationChecks.place.database",
   node: "isolationChecks.place.node",
-  "node-ipv6": "isolationChecks.place.node-ipv6",
-  "worker-pod": "isolationChecks.place.worker-pod",
+  "node-ipv6": "isolationChecks.place.nodeLinkLocal",
+  "worker-pod": "isolationChecks.place.workerPod",
   internet: "isolationChecks.place.internet",
 } as const;
 

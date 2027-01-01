@@ -211,9 +211,9 @@ describe("the isolation checks", () => {
               "dns",
               "internet",
               "metadata",
-              "node-ipv6",
+              "nodeLinkLocal",
               "node",
-              "worker-pod",
+              "workerPod",
             ] as const
           )
             .map((place) => said[`isolationChecks.place.${place}`])

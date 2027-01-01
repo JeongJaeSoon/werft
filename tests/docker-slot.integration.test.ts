@@ -106,6 +106,8 @@ describe.if(enabled)("docker slot start script in a dind image", () => {
         "docker",
         "run",
         "--rm",
+        // Else the probe is PID 1, which the timeout's signal does not end.
+        "--init",
         "--network",
         "none",
         ...rights,
