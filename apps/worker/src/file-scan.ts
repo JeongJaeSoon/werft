@@ -19,7 +19,19 @@ export type PdfText = (
   bounds: { maxBytes: number; deadline: number },
 ) => Promise<string | null>;
 
-const unchecked = () => new Error("The file could not be checked");
+class Unchecked extends Error {
+  constructor(readonly why: string) {
+    super("The file could not be checked");
+  }
+}
+/** `form`: locked, broken or of no form that is known here. */
+const unchecked = (why = "form") => new Unchecked(why);
+
+const whyOf = (error: unknown): string => {
+  if (error instanceof Unchecked) return error.why;
+  const { code, name } = (error ?? {}) as { code?: unknown; name?: unknown };
+  return String(code ?? name ?? "error");
+};
 
 const PIECE = 1024 * 1024;
 // Longer than any secret a session is given, so none is cut in two unseen.
@@ -264,6 +276,8 @@ export async function scanFile(
     /** As `performance.now()` counts. */
     deadline: number;
     cancelled?: () => boolean;
+    /** Told why when the answer is `unchecked`, in a word or an error's code. */
+    uncheckedFor?: (why: string) => void;
     bounds?: typeof SCAN_BOUNDS;
   },
 ): Promise<ScanResult> {
@@ -282,7 +296,8 @@ export async function scanFile(
   // The rest of the worker, its lease above all, goes on between two pieces.
   const breathe = async () => {
     await new Promise((resolve) => setImmediate(resolve));
-    if (by.cancelled?.() || performance.now() > by.deadline) throw unchecked();
+    if (by.cancelled?.()) throw unchecked("stopped");
+    if (performance.now() > by.deadline) throw unchecked("time");
   };
   const look = async (pieces: Iterable<string>) => {
     let seen = "";
@@ -308,14 +323,16 @@ export async function scanFile(
         resolve(error === null ? whole : null),
       ),
     );
-    if (out === null || out.length > left) throw unchecked();
+    if (out === null || out.length > left) throw unchecked("unpack");
     left -= out.length;
     return out;
   };
 
   const visit = async (bytes: Uint8Array, depth: number): Promise<void> => {
     parts += 1;
-    if (depth > bounds.depth || parts > bounds.parts) throw unchecked();
+    if (depth > bounds.depth || parts > bounds.parts) {
+      throw unchecked("bounds");
+    }
     await breathe();
     const encodings = encodingsOf(bytes);
     const pdf = text(bytes, 0, 5) === "%PDF-";
@@ -333,7 +350,7 @@ export async function scanFile(
         maxBytes: left,
         deadline: by.deadline,
       });
-      if (words === null) throw unchecked();
+      if (words === null) throw unchecked("pdf");
       left -= Buffer.byteLength(words);
       await look(cut(words));
       // A long value is broken over lines.
@@ -364,8 +381,10 @@ export async function scanFile(
     name = file.name;
     await visit(file.bytes, 0);
     return "clear";
-  } catch {
+  } catch (error) {
+    if (secret) return "secret";
     // Bytes no reader here expected are a file that could not be checked.
-    return secret ? "secret" : "unchecked";
+    by.uncheckedFor?.(whyOf(error));
+    return "unchecked";
   }
 }

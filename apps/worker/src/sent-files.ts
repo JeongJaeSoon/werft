@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
-import type { SentFileFound, WorkerScope } from "@werft-ai/contracts";
+import type {
+  SentFileFound,
+  SentFilesRequest,
+  SentFilesResponse,
+  WorkerScope,
+} from "@werft-ai/contracts";
 import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
 import {
   type CheckpointObjectStore,
@@ -9,9 +14,12 @@ import {
 } from "@werft-ai/runtime-core";
 import type { SecretScrubber } from "@werft-ai/system";
 import { type PdfText, scanFile } from "./file-scan.ts";
+import type { indexOutputs, OutputIndex } from "./workspace-outputs.ts";
 
 /** What checking one turn's files may take in all; the rest are unchecked. */
 const CHECK_MS = 120_000;
+/** The same for the look at a pick, which the agent's turn waits for. */
+const LOOK_MS = 10_000;
 const PDF_TEXT_MAX_BYTES = 32 * 1024 * 1024;
 const TRIES = 3;
 
@@ -42,6 +50,79 @@ export function pathRefusal(
   return paths.some(held)
     ? agentErrorJson(agentError("FILE_NAME_SECRET"))
     : null;
+}
+
+const sha256Of = (bytes: Uint8Array) =>
+  createHash("sha256").update(bytes).digest("hex");
+
+/** Reads the session's `out/` by the rules a checkpoint reads it by. */
+export type ReadOutputs = (
+  input: Required<Pick<Parameters<typeof indexOutputs>[0], "only" | "store">>,
+) => Promise<OutputIndex>;
+
+const HELD_NOW = {
+  secret:
+    "its name or contents have what looks like a secret value; write one that is only an example like <your-token>",
+  unchecked:
+    "it is locked, broken or of a form that cannot be opened to look for secret values",
+  too_large: "it is past the size the session keeps",
+  missing: "there is no such file, or it was still being written",
+};
+
+/**
+ * A look at the files a call just picked, so that the agent hears before it
+ * answers which of them will not be posted. Nothing is decided here: the check
+ * after the turn is, and a look that came to nothing says nothing.
+ */
+export async function lookAtPicked(
+  tool: string,
+  input: Record<string, unknown>,
+  by: {
+    outputs: ReadOutputs;
+    scrubber: Pick<SecretScrubber, "refuses"> | undefined;
+    pdfText?: PdfText;
+    lookMs?: number;
+  },
+): Promise<string | undefined> {
+  const { scrubber } = by;
+  if (tool !== SEND_FILES_TOOL || scrubber === undefined) return undefined;
+  const only = new Set((input.paths as string[] | undefined) ?? []);
+  const deadline = performance.now() + (by.lookMs ?? LOOK_MS);
+  const held = new Map<string, keyof typeof HELD_NOW>();
+  const { outputs, refused } = await by.outputs({
+    only,
+    store: async ({ bytes, path }) => {
+      let undecided = false;
+      const found = await scanFile(
+        { name: basename(path), bytes },
+        {
+          finds: (text, name) => scrubber.refuses(text, name),
+          pdfText: by.pdfText ?? pdfText,
+          deadline,
+          uncheckedFor: () => {
+            undecided = performance.now() > deadline;
+          },
+        },
+      );
+      if (found !== "clear" && !undecided) held.set(path, found);
+      return { path, bytes: bytes.byteLength, key: path, sha256: "" };
+    },
+  });
+  if (refused !== undefined) return undefined;
+  const there = new Map(outputs.map((output) => [output.path, output]));
+  for (const path of only) {
+    const output = there.get(path);
+    if (output === undefined) held.set(path, "missing");
+    else if ("omitted" in output) held.set(path, "too_large");
+  }
+  if (held.size === 0) return undefined;
+  return [
+    "Werft looked at the files now. As they are, these do not go to Slack:",
+    ...[...held].map(
+      ([path, why]) => `- ${JSON.stringify(path)}: ${HELD_NOW[why]}`,
+    ),
+    "Werft looks again when the turn ends, so one you mend under the same path by then can still go. If your answer goes to a Slack thread, name each that stays as it is in the answer, say why it is not posted, and never say that it was. A file that exists can be had in the session.",
+  ].join("\n");
 }
 
 /**
@@ -93,24 +174,24 @@ export const pdfText: PdfText = async (bytes, bounds) => {
 /**
  * Checks the files a turn's agent picked to send, once the turn is finalized,
  * and tells the server what it made of each. What is checked is the object the
- * server will send, not the workspace, which a tool may still write to. The
- * server is told of no value, only that one was found.
+ * server will send, not the workspace, which a tool may still write to; those
+ * no checkpoint holds are read from there once, and stored first. The server is
+ * told of no value, only that one was found.
  */
 export function sentFileCheck(options: {
   gateway: Pick<WorkerGatewayClient, "sentFiles">;
-  objects: Pick<CheckpointObjectStore, "get">;
+  objects: Pick<CheckpointObjectStore, "get" | "putImmutable">;
+  outputs: ReadOutputs;
   warn: (message: string, fields: Record<string, unknown>) => void;
   pdfText?: PdfText;
   checkMs?: number;
 }) {
   // A server from before the route has no such file, now or later.
   let known = options.gateway.sentFiles !== undefined;
-  const ask = async (
-    request: WorkerScope & { found?: { id: string; found: SentFileFound }[] },
-  ) => {
+  const ask = async (request: SentFilesRequest): Promise<SentFilesResponse> => {
     for (let left = TRIES - 1; ; left -= 1) {
       try {
-        return (await options.gateway.sentFiles?.(request))?.files ?? [];
+        return (await options.gateway.sentFiles?.(request)) ?? { files: [] };
       } catch (error) {
         if (error instanceof WorkerGatewayRequestError && !error.retryable) {
           if (error.status === 404) known = false;
@@ -119,6 +200,34 @@ export function sentFileCheck(options: {
         if (left <= 0) throw error;
       }
     }
+  };
+  const save = async (
+    unsaved: NonNullable<SentFilesResponse["unsaved"]>,
+  ): Promise<NonNullable<SentFilesRequest["saved"]>> => {
+    const keys = new Map(unsaved.map(({ path, key }) => [path, key]));
+    const { outputs, refused } = await options.outputs({
+      only: new Set(keys.keys()),
+      store: async ({ bytes, path }) => {
+        const key = keys.get(path) as string;
+        const put = await options.objects.putImmutable(key, bytes);
+        if (put.outcome === "conflict") throw new Error("Stored before");
+        return {
+          path,
+          key,
+          bytes: bytes.byteLength,
+          sha256: sha256Of(bytes),
+        };
+      },
+    });
+    if (refused !== undefined) throw new Error(refused);
+    const there = new Map(outputs.map((output) => [output.path, output]));
+    return unsaved.map(({ id, path }) => {
+      const output = there.get(path);
+      if (output === undefined) return { id, left_out: "missing" };
+      return "omitted" in output
+        ? { id, left_out: "too_large" }
+        : { id, sha256: output.sha256 };
+    });
   };
   return async (
     scope: WorkerScope,
@@ -129,23 +238,39 @@ export function sentFileCheck(options: {
     try {
       const deadline = performance.now() + (options.checkMs ?? CHECK_MS);
       const found: { id: string; found: SentFileFound }[] = [];
-      for (const { id, path, key, sha256 } of await ask(scope)) {
+      let { files, unsaved = [] } = await ask(scope);
+      if (unsaved.length > 0) {
+        ({ files } = await ask({ ...scope, saved: await save(unsaved) }));
+      }
+      for (const { id, path, key, sha256 } of files) {
+        const from = performance.now();
         const bytes = await options.objects.get(key).catch(() => undefined);
+        // No name and nothing of the contents: what it is called is the
+        // session's own.
+        const uncheckedFor = (why: string) =>
+          options.warn("worker.sent_files.unchecked", {
+            file_id: id,
+            why,
+            bytes: bytes?.byteLength,
+            took_ms: Math.round(performance.now() - from),
+          });
+        if (bytes === undefined || sha256Of(bytes) !== sha256) {
+          uncheckedFor("not_as_stored");
+          found.push({ id, found: "unchecked" });
+          continue;
+        }
         found.push({
           id,
-          found:
-            bytes === undefined ||
-            createHash("sha256").update(bytes).digest("hex") !== sha256
-              ? "unchecked"
-              : await scanFile(
-                  { name: basename(path), bytes },
-                  {
-                    finds: (text, name) => scrubber.refuses(text, name),
-                    pdfText: options.pdfText ?? pdfText,
-                    deadline,
-                    cancelled,
-                  },
-                ),
+          found: await scanFile(
+            { name: basename(path), bytes },
+            {
+              finds: (text, name) => scrubber.refuses(text, name),
+              pdfText: options.pdfText ?? pdfText,
+              deadline,
+              cancelled,
+              uncheckedFor,
+            },
+          ),
         });
       }
       if (found.length > 0) await ask({ ...scope, found });
