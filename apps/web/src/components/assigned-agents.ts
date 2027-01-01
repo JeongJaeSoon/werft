@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { AuthorizationAction } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import { assignedAgentsQuery } from "../api/queries.ts";
-import { useHasPermission } from "../auth/guard.tsx";
+import { useHasPermission, useMe } from "../auth/guard.tsx";
 
 /** contracts TEAM_LIST_LIMIT: a list this long may have left agents out. */
 export const ADMINISTERED_LIST_LIMIT = 200;
@@ -15,9 +15,11 @@ export const ADMINISTERED_LIST_LIMIT = 200;
 export function useAgentsAllowing(action: AuthorizationAction, enabled = true) {
   const { client } = useWerft();
   const everywhere = useHasPermission(action);
+  // Until the viewer is read, nobody knows whether to ask.
+  const known = useMe() !== undefined;
   const read = useQuery({
     ...assignedAgentsQuery(client),
-    enabled: enabled && !everywhere,
+    enabled: enabled && known && !everywhere,
   });
   // Another screen may have left the list in the cache.
   const agents = everywhere

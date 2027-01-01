@@ -14,8 +14,9 @@ const { act, fireEvent, renderAt, screen, waitFor, within } =
 
 const TAB = `/agents/${AGENT_ID}?tab=memory`;
 const FILES = `/v1/agents/${AGENT_ID}/memory/files`;
-const AGO = (days: number) =>
-  new Date(Date.now() - days * 86_400_000).toISOString();
+// Read once: files written the same days ago have the same time, to the millisecond.
+const NOW = Date.now();
+const AGO = (days: number) => new Date(NOW - days * 86_400_000).toISOString();
 
 const file = (path: string, name: string, over: object = {}) => ({
   document_id: crypto.randomUUID(),

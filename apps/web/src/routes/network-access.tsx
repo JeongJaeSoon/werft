@@ -30,6 +30,8 @@ import {
   RadioGroup,
   RadioGroupItem,
   RowAction,
+  RowMenu,
+  RowMenuItem,
   SearchInput,
   SettingsSection,
   Skeleton,
@@ -236,6 +238,34 @@ function NetworkAccess() {
             <Plus aria-hidden="true" />
             {t("networkAccess.add")}
           </Button>
+        </>
+      }
+      phoneActions={
+        <>
+          <Button
+            type="button"
+            onClick={(event) => {
+              setOutcome(null);
+              setOpener(event.currentTarget);
+              setAdding(true);
+            }}
+          >
+            <Plus aria-hidden="true" />
+            {t("networkAccess.add")}
+          </Button>
+          <RowMenu label={t("agentSkills.actions")}>
+            {(close) => (
+              <RowMenuItem
+                onSelect={() => {
+                  setOutcome(null);
+                  setOpener(close());
+                  setImporting(true);
+                }}
+              >
+                {t("networkAccess.preset.open")}
+              </RowMenuItem>
+            )}
+          </RowMenu>
         </>
       }
     >

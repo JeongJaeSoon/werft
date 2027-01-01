@@ -511,9 +511,10 @@ describe("Table 폰 꼴", () => {
   }
 
   test.each([
-    // Three columns of 151 each: on a phone all stay whole.
+    // On a phone always, though three columns of 151 each would fit.
     [390, 452, true],
-    [390, 453, false],
+    [390, 453, true],
+    [767, 700, true],
     // On a tablet the state gives way to 88.
     [820, 389, true],
     [820, 390, false],

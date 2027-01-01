@@ -77,15 +77,15 @@ export const executionLimitsKo = {
   "limits.archive.unavailable.unversioned":
     "파일 저장소가 옛 버전을 지켜 주지 않아(CHECKPOINT_OBJECT_PROTECTION=unversioned) 지금은 기록을 옮기지 않습니다. 값은 저장해 둘 수 있고, 옮길 수 있게 된 뒤의 실행부터 씁니다.",
   "limits.cleanup.offCount":
-    "이미 숨긴 세션 {count}개는 되살리지 않으면 정해진 날에 삭제됩니다.",
+    "이미 숨긴 세션 {count}개는 다시 보이게 하지 않으면 정해진 날에 삭제됩니다.",
   "limits.cleanup.offPlain":
-    "이미 숨긴 세션은 되살리지 않으면 정해진 날에 삭제됩니다.",
+    "이미 숨긴 세션은 다시 보이게 하지 않으면 정해진 날에 삭제됩니다.",
   "limits.cleanup.offLink": "숨긴 세션 보기",
   "limits.cleanup.confirmTitle": "안 쓰는 세션 정리를 켤까요?",
   "limits.cleanup.confirmDelete":
     "{days}일 동안 쓰지 않은 세션을 숨깁니다. 숨기기 7일 전에 Slack 스레드와 숨긴 대화 목록으로 알립니다.",
   "limits.cleanup.confirmRestore":
-    "숨긴 세션은 7일 동안 워크스페이스 오너가 되살릴 수 있습니다. 그 뒤에는 대화 기록, 저장본, 작업 공간의 파일을 완전히 삭제합니다.",
+    "숨긴 세션은 7일 동안 워크스페이스 오너가 다시 보이게 할 수 있습니다. 그 뒤에는 대화 기록, 저장본, 작업 공간의 파일을 완전히 삭제합니다.",
   "limits.cleanup.confirmKeep":
     "비용 기록, 감사 기록, PR 목록과 밖에 남긴 결과(PR·commit·Slack 글)는 남습니다.",
   "limits.cleanup.confirmSpared":
@@ -170,15 +170,15 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.archive.unavailable.unversioned":
       "File storage does not protect older versions (CHECKPOINT_OBJECT_PROTECTION=unversioned), so no history is moved now. The values can still be saved, and apply from the first run after moving becomes possible.",
     "limits.cleanup.offCount":
-      "The {count} sessions already hidden are still deleted on their set dates unless restored.",
+      "The {count} sessions already hidden are still deleted on their set dates unless shown again.",
     "limits.cleanup.offPlain":
-      "Sessions already hidden are still deleted on their set dates unless restored.",
+      "Sessions already hidden are still deleted on their set dates unless shown again.",
     "limits.cleanup.offLink": "See hidden sessions",
     "limits.cleanup.confirmTitle": "Turn on cleanup of unused sessions?",
     "limits.cleanup.confirmDelete":
       "Sessions unused for {days} days are hidden. The Slack thread and the list of hidden conversations say so 7 days before.",
     "limits.cleanup.confirmRestore":
-      "A workspace owner can restore a hidden session for 7 days. After that its conversation, saved copies and workspace files are deleted for good.",
+      "A workspace owner can show a hidden session again for 7 days. After that its conversation, saved copies and workspace files are deleted for good.",
     "limits.cleanup.confirmKeep":
       "Cost records, the audit log, the pull request list and what it left outside (pull requests, commits, Slack posts) stay.",
     "limits.cleanup.confirmSpared":
@@ -264,16 +264,16 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.archive.unavailable.unversioned":
       "ファイル保存先が古い版を守らない (CHECKPOINT_OBJECT_PROTECTION=unversioned) ため、今は記録を移しません。値は保存しておけ、移せるようになったあとの実行から使います。",
     "limits.cleanup.offCount":
-      "すでに非表示のセッション{count}件は、復元しなければ決められた日に削除されます。",
+      "すでに非表示のセッション{count}件は、再表示しなければ決められた日に削除されます。",
     "limits.cleanup.offPlain":
-      "すでに非表示のセッションは、復元しなければ決められた日に削除されます。",
+      "すでに非表示のセッションは、再表示しなければ決められた日に削除されます。",
     "limits.cleanup.offLink": "非表示のセッションを見る",
     "limits.cleanup.confirmTitle":
       "使っていないセッションの整理をオンにしますか？",
     "limits.cleanup.confirmDelete":
       "{days}日間使われていないセッションを非表示にします。7日前に Slack スレッドと非表示の会話の一覧でお知らせします。",
     "limits.cleanup.confirmRestore":
-      "非表示のセッションは7日間ワークスペースオーナーが復元できます。その後は会話の記録、保存データ、作業領域のファイルを完全に削除します。",
+      "非表示のセッションは7日間ワークスペースオーナーが再表示できます。その後は会話の記録、保存データ、作業領域のファイルを完全に削除します。",
     "limits.cleanup.confirmKeep":
       "コストの記録、監査記録、PR の一覧、外に残した結果 (PR・コミット・Slack の投稿) は残ります。",
     "limits.cleanup.confirmSpared":

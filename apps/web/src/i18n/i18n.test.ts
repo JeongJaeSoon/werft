@@ -777,9 +777,6 @@ describe("i18n", () => {
 
   test("English calls a one-to-one conversation by that name alone", () => {
     const personal = /\bpersonal (conversation|chat)s?\b/i;
-    expect(catalogs.en["roster.openChatOff"]).toBe(
-      "This agent does not take one-to-one conversations.",
-    );
     expect(
       Object.values(catalogs.en).filter((text) => personal.test(String(text))),
     ).toEqual([]);

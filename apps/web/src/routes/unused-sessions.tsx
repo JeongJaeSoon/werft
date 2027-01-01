@@ -13,18 +13,26 @@ import {
   Button,
   Code,
   ConfirmDialog,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   formatTableDateTime,
+  KeyValueList,
   Section,
   Table,
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
-  TableTime,
   Link as TextLink,
 } from "@werft-ai/ui";
+import { useState } from "react";
 import { queryKeysOf, scopedKey } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
 import {
@@ -126,63 +134,83 @@ export function UnusedRow({
 }) {
   const { t, locale } = useI18n();
   const restores = useHasPermission("session.cleanup_restore");
+  const [open, setOpen] = useState(false);
   const id = shortSessionId(one.session_id);
   const title = titleOf(t, one);
-  const cause = causeText(t, one);
-  const requester = <Requester id={one.requested_by_user_id} names={names} />;
+  const agent = names.agent(one.agent_id);
   const day = (iso: string) =>
     formatTableDateTime(iso, locale, { dateAlone: true });
-  const [until, then] =
+  const status =
     one.state === "purging"
-      ? [t("unusedSessions.purging"), null]
+      ? t("unusedSessions.purging")
       : one.restorable && one.purge_after
-        ? [
-            t("unusedSessions.untilDay", { at: day(one.purge_after) }),
-            t("unusedSessions.thenDeleted"),
-          ]
-        : [t("unusedSessions.over"), null];
+        ? t("hiddenConversations.deleteTag", { at: day(one.purge_after) })
+        : t("unusedSessions.over");
   return (
     <TableRow>
       <TableCell
         summary={
-          <>
-            <span className="block truncate">
-              <Code className="text-subtle-foreground">{id}</Code>
-              {` · ${names.agent(one.agent_id)} · `}
-              {requester}
-            </span>
-            <span className="block truncate">
-              {`${cause} · ${t("unusedSessions.auto")}${one.deleted_at ? ` ${day(one.deleted_at)}` : ""}`}
-            </span>
-            <span className="block truncate">
-              {then ? `${until}, ${then}` : until}
-            </span>
-          </>
+          <span className="block truncate">{`${agent} · ${status}`}</span>
         }
       >
-        {title}
+        <TextLink asChild variant="table">
+          <button
+            type="button"
+            className="max-w-full cursor-pointer truncate text-left align-middle"
+            onClick={() => setOpen(true)}
+          >
+            {title}
+          </button>
+        </TextLink>
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogContent aria-describedby={undefined}>
+            <DialogHeader>
+              <DialogTitle>{title}</DialogTitle>
+            </DialogHeader>
+            <KeyValueList
+              variant="grid"
+              items={[
+                { label: t("hiddenConversations.column.agent"), value: agent },
+                {
+                  label: t("hiddenConversations.column.requester"),
+                  value: (
+                    <Requester id={one.requested_by_user_id} names={names} />
+                  ),
+                },
+                {
+                  label: t("hiddenConversations.sessionId"),
+                  value: <Code title={one.session_id}>{id}</Code>,
+                },
+                {
+                  label: t("hiddenConversations.reason"),
+                  value: causeText(t, one),
+                },
+                {
+                  label: t("hiddenConversations.column.byAt"),
+                  value: `${t("unusedSessions.auto")}${one.deleted_at ? ` · ${day(one.deleted_at)}` : ""}`,
+                },
+                {
+                  label: t("unusedSessions.until"),
+                  value:
+                    one.restorable && one.purge_after
+                      ? `${t("unusedSessions.untilDay", { at: day(one.purge_after) })}, ${t("unusedSessions.thenDeleted")}`
+                      : status,
+                },
+              ]}
+            />
+            <DialogFooter>
+              <DialogClose asChild>
+                <Button type="button" variant="outline">
+                  {t("common.close")}
+                </Button>
+              </DialogClose>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </TableCell>
-      <TableCell>
-        <Code className="text-subtle-foreground" title={one.session_id}>
-          {id}
-        </Code>
-      </TableCell>
-      <TableCell>{names.agent(one.agent_id)}</TableCell>
-      <TableCell>{requester}</TableCell>
-      <TableCell>{cause}</TableCell>
-      <TableCell>
-        {`${t("unusedSessions.auto")} `}
-        {one.deleted_at ? (
-          <TableTime
-            value={one.deleted_at}
-            locale={locale}
-            className="text-muted-foreground"
-          />
-        ) : null}
-      </TableCell>
-      <TableCell>
-        {until}
-        {then ? <span className="text-subtle-foreground"> {then}</span> : null}
+      <TableCell>{agent}</TableCell>
+      <TableCell variant="nowrap" className="text-muted-foreground">
+        {status}
       </TableCell>
       <TableCell variant="actions" keepOnPhone>
         {restores && one.restorable ? (
@@ -330,15 +358,15 @@ export function SoonHidden({ names }: { readonly names: ConversationNames }) {
                   <TableRow key={one.session_id}>
                     <TableCell
                       summary={
-                        <>
-                          <span className="block truncate">{`${agent} · ${person}`}</span>
-                          <span className="block truncate">
-                            {`${t("unusedSessions.lastUsed")} ${day(one.last_used_at)} · ${t("unusedSessions.hideDay")} ${hides}`}
-                          </span>
-                          <span className="block truncate">
-                            {`${t("unusedSessions.told")} · ${told}`}
-                          </span>
-                        </>
+                        <TableFacts
+                          facts={[
+                            `${t("unusedSessions.hideDay")} ${hides}`,
+                            agent,
+                            person,
+                            `${t("unusedSessions.told")} ${told}`,
+                            `${t("unusedSessions.lastUsed")} ${day(one.last_used_at)}`,
+                          ]}
+                        />
                       }
                     >
                       <TextLink asChild variant="table">

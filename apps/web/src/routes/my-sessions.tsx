@@ -22,6 +22,7 @@ import {
   DetailPanel,
   DetailPanelRoot,
   EmptyState,
+  FilterBar,
   Heading,
   KeyValueList,
   Page,
@@ -48,6 +49,7 @@ import {
 import { Fragment, type RefObject, useEffect, useRef, useState } from "react";
 import { useMe } from "../auth/guard.tsx";
 import { SessionAgentTile } from "../components/agent-avatar.tsx";
+import { SessionRowMenu } from "../components/conversation-menu.tsx";
 import { useHeldRequests } from "../components/held-requests.ts";
 import {
   COUNT_STOPS,
@@ -79,6 +81,8 @@ import {
   useSessionSource,
 } from "./session-overview.tsx";
 import {
+  AgentFilter,
+  agentNamed,
   loadError,
   SESSION_TAB_LABEL,
   type SessionTabCounts,
@@ -106,13 +110,19 @@ const STARTED = { relation: "started" } as const;
 
 export interface MySessionsSearch {
   readonly tab?: Exclude<MySessionsTab, "all">;
+  /** One agent's sessions; absent for every agent's. */
+  readonly agent_id?: string;
 }
 
 export function mySessionsSearch(
   search: Record<string, unknown>,
 ): MySessionsSearch {
   const tab = TABS.find((name) => name === search.tab);
-  return tab && tab !== "all" ? { tab } : {};
+  const agentId = agentNamed(search);
+  return {
+    ...(tab && tab !== "all" ? { tab } : {}),
+    ...(agentId ? { agent_id: agentId } : {}),
+  };
 }
 
 function tabCounts(
@@ -135,21 +145,26 @@ function tabCounts(
   };
 }
 
-/** The work side's list of the sessions the person started, with the picked one's details beside it. */
+/** The sessions the person started, with the picked one's details beside the list. */
 export function MySessionsScreen() {
   const { t } = useI18n();
   const { client } = useWerft();
-  const { tab = "all" } = mySessionsSearch(
+  const { tab = "all", agent_id: agentId } = mySessionsSearch(
     useSearch({ from: "/authed/my-sessions" }),
   );
+  const of = agentId ? { agent_id: agentId } : {};
   const [from, goTo] = useListFrom();
   const navigate = useNavigate({ from: "/my-sessions" });
-  const started = useSessionTabCounts(STARTED);
-  const watches = useQuery(allWatchesQuery(client, {}, "open"));
+  const started = useSessionTabCounts({ ...STARTED, ...of });
+  const watches = useQuery(allWatchesQuery(client, of, "open"));
   const marks = useSessionMarks(watches.data?.items);
   const counts = tabCounts(started.data, watches.data?.open_count);
   const tabRow = useActiveTabInView(tab, Object.values(counts).join());
-  const sessions = useListedSessions({ ...STARTED, ...TAB_FILTER[tab] });
+  const sessions = useListedSessions({
+    ...STARTED,
+    ...of,
+    ...TAB_FILTER[tab],
+  });
   const stale = sessions.isPlaceholderData;
   const total = counts[tab];
   const listed = useCursorPage({
@@ -181,7 +196,7 @@ export function MySessionsScreen() {
       description={t("mySessions.intro")}
       actions={
         <Button asChild variant="outline">
-          <Link to="/sessions/hidden">{t("menu.hiddenConversations")}</Link>
+          <Link to="/sessions">{t("menu.sessions")}</Link>
         </Button>
       }
     >
@@ -196,7 +211,7 @@ export function MySessionsScreen() {
             activationMode="manual"
             onValueChange={(next) =>
               void navigate({
-                search: mySessionsSearch({ tab: next }),
+                search: mySessionsSearch({ tab: next, agent_id: agentId }),
                 replace: true,
               })
             }
@@ -205,7 +220,7 @@ export function MySessionsScreen() {
               variant="line"
               aria-label={t("sessionList.filter.label")}
               ref={tabRow}
-              className={cn(TAB_ROW, "gap-4.5")}
+              className={TAB_ROW}
             >
               {TABS.filter(
                 // A tab with nothing in it is left out; the open one stays.
@@ -225,7 +240,6 @@ export function MySessionsScreen() {
                     count={
                       counts[name] ? piledCountText(counts[name]) : undefined
                     }
-                    className="group-data-[variant=line]/tabs-list:h-9.25"
                   >
                     {t(TAB_LABEL[name])}
                   </TabsTrigger>
@@ -233,6 +247,17 @@ export function MySessionsScreen() {
               ))}
             </TabsList>
           </Tabs>
+          <FilterBar>
+            <AgentFilter
+              value={agentId}
+              onChange={(next) =>
+                void navigate({
+                  search: mySessionsSearch({ tab, agent_id: next }),
+                  replace: true,
+                })
+              }
+            />
+          </FilterBar>
           <DetailLayout>
             <div
               className={cn(
@@ -250,9 +275,11 @@ export function MySessionsScreen() {
                 <EmptyState
                   size="sm"
                   title={t(
-                    tab === "all"
-                      ? "mySessions.empty"
-                      : "sessionList.filter.empty",
+                    tab !== "all"
+                      ? "sessionList.filter.empty"
+                      : agentId
+                        ? "mySessions.emptyOf"
+                        : "mySessions.empty",
                   )}
                 />
               ) : (
@@ -279,7 +306,7 @@ export function MySessionsScreen() {
               (tab === "all" &&
                 watches.data &&
                 watches.data.open_count + watches.data.ended_count > 0) ? (
-                <MyWatches open={watches} />
+                <MyWatches open={watches} scope={of} />
               ) : tab === "all" && watches.isPending ? (
                 <Skeleton lines={2} label={t("agent.followUps.loading")} />
               ) : null}
@@ -409,6 +436,9 @@ function MySessionsTable({
             <TableHead scope="col" variant="numeric">
               {t("sessionList.admin.cost")}
             </TableHead>
+            <TableHead scope="col" variant="actions">
+              <span className="sr-only">{t("hiddenConversations.menu")}</span>
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -434,6 +464,7 @@ function MySessionsTable({
                 {cost === null ? t("sessionList.unknown") : usd(cost)}
               </TableSum>
             </TableCell>
+            <TableCell />
           </TableRow>
         </TableFooter>
       </Table>
@@ -475,7 +506,10 @@ function MySessionRow({
       selected={picked}
       className="cursor-pointer"
       onClick={(event) => {
-        if ((event.target as HTMLElement).closest("a, button")) return;
+        const on = event.target as HTMLElement;
+        // A press in its menu's window comes up to the row as well.
+        if (on.closest("a, button") || !event.currentTarget.contains(on))
+          return;
         // A closed sheet gives focus back to the row's link.
         event.currentTarget
           .querySelector<HTMLElement>("a")
@@ -487,8 +521,8 @@ function MySessionRow({
         summary={
           // Too narrow, the agent's name gives way first, then the state; the
           // time stays whole.
-          <span className="flex min-w-0 items-center gap-1.5 *:flex-none">
-            <span className="min-w-0 shrink! truncate *:mr-1.5 *:last:mr-0">
+          <span className="flex min-w-0 items-center gap-1 *:flex-none">
+            <span className="min-w-0 shrink! truncate *:mr-1 *:last:mr-0">
               <StatusText status={dot}>{status}</StatusText>
               {detail}
               <MarkWords session={session} marks={marks} />
@@ -541,6 +575,11 @@ function MySessionRow({
           ? t("sessionList.unknown")
           : usd(session.cost_usd)}
       </TableCell>
+      <TableCell variant="actions" keepOnPhone>
+        <span className="flex justify-end">
+          <SessionRowMenu session={session} />
+        </span>
+      </TableCell>
     </TableRow>
   );
 }
@@ -582,7 +621,7 @@ function SessionPanel({
       : [],
   );
   const openChat = (
-    <Button asChild={true} size="sm" variant="outline" className="px-2.5">
+    <Button asChild={true} size="sm" variant="outline" className="px-3">
       <Link to="/sessions/$id" params={{ id: session.id }}>
         {t("roster.openChat")}
       </Link>
@@ -655,7 +694,7 @@ function SessionPanel({
             label: t("session.info.agent"),
             value:
               session.agent || session.agent_hidden ? (
-                <span className="inline-flex min-w-0 items-center gap-1.5">
+                <span className="inline-flex min-w-0 items-center gap-2">
                   <SessionAgentTile session={session} />
                   {session.agent?.name ?? t("session.agent.hidden")}
                 </span>

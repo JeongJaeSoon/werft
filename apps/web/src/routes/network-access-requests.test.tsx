@@ -519,7 +519,7 @@ describe("열린 주소 요청 수", () => {
       ...routes([OPEN], [], memberMe()),
     });
     const rail = await screen.findByRole("navigation", { name: "주요 메뉴" });
-    await within(rail).findByRole("link", { name: "에이전트 관리" });
+    await within(rail).findByRole("link", { name: /^수신함/ });
     expect(api.calls.filter((call) => call.path === REQUESTS)).toEqual([]);
   });
 

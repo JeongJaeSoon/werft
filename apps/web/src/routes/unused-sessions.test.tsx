@@ -96,10 +96,26 @@ const rowOf = async (title: string) =>
     "tr",
   ) as HTMLElement;
 
+const restoreIn = (row: HTMLElement) =>
+  within(row).queryByRole("button", { name: /^다시 보이기: / });
+
+/** What the window behind a row's name says. */
+async function detailsOf(title: string): Promise<string> {
+  const user = await setupUser();
+  await user.click(
+    within(await rowOf(title)).getByRole("button", { name: title }),
+  );
+  const dialog = await screen.findByRole("dialog", { name: title });
+  const said = dialog.textContent ?? "";
+  await user.click(within(dialog).getByRole("button", { name: "닫기" }));
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+  return said;
+}
+
 const restored = (id: string) => `POST ${LIST}/${id}/restore`;
 
 describe("숨긴 대화 › 오래 쓰지 않아 숨긴 세션", () => {
-  test("까닭과 되살릴 수 있는 기한을 보이고, 삭제는 기한 뒤의 일로만 말한다", async () => {
+  test("삭제 예정일을 보이고, 줄을 누르면 까닭과 다시 보이게 할 수 있는 기한을 말한다", async () => {
     renderAt(
       PAGE,
       server({
@@ -121,23 +137,25 @@ describe("숨긴 대화 › 오래 쓰지 않아 숨긴 세션", () => {
       }),
     );
     const row = await rowOf("오래 둔 세션");
-    expect(row.textContent).toContain("오래 쓰지 않음");
-    expect(row.textContent).toContain("자동 정리");
-    expect(row.textContent).toMatch(/\d+일까지 그 뒤 삭제/);
+    expect(row.textContent).toMatch(/삭제 예정 · .*\d+일/);
+    const told = await detailsOf("오래 둔 세션");
+    expect(told).toContain("오래 쓰지 않음");
+    expect(told).toContain("자동 정리");
+    expect(told).toMatch(/\d+일까지, 그 뒤 삭제/);
     // It opens for nobody while it is hidden.
     expect(within(row).queryByRole("link") === null).toBe(true);
     await rowOf("제목을 볼 수 없는 세션");
     const purging = await rowOf("앱과 함께 사라짐");
-    expect(purging.textContent).toContain("Slack 앱이 삭제됨");
     expect(purging.textContent).toContain("삭제하는 중");
+    expect(await detailsOf("앱과 함께 사라짐")).toContain("Slack 앱이 삭제됨");
     const over = await rowOf("기한이 지난 세션");
     expect(over.textContent).toContain("기한이 지남");
     for (const gone of [purging, over]) {
-      expect(within(gone).queryByRole("button") === null).toBe(true);
+      expect(restoreIn(gone) === null).toBe(true);
     }
   });
 
-  test("되살리기는 한 번 더 묻고, 되살리면 줄이 사라진다", async () => {
+  test("다시 보이기는 한 번 더 묻고, 그러면 줄이 사라진다", async () => {
     const back = hiddenOf({ title: "되살릴 세션" });
     let hidden = [back];
     const { api } = renderAt(PAGE, {
@@ -154,14 +172,14 @@ describe("숨긴 대화 › 오래 쓰지 않아 숨긴 세션", () => {
     const user = await setupUser();
     await user.click(
       within(await rowOf("되살릴 세션")).getByRole("button", {
-        name: /^되살리기: 되살릴 세션/,
+        name: /^다시 보이기: 되살릴 세션/,
       }),
     );
     const dialog = within(await screen.findByRole("dialog"));
     const posts = () => api.calls.filter(({ method }) => method === "POST");
     expect(posts()).toHaveLength(0);
-    await user.click(dialog.getByRole("button", { name: "되살리기" }));
-    await screen.findByText("세션을 되살렸습니다.");
+    await user.click(dialog.getByRole("button", { name: "다시 보이기" }));
+    await screen.findByText("세션이 다시 보입니다.");
     await screen.findByText("숨긴 대화가 없습니다.");
     expect(posts().map(({ path }) => path)).toEqual([
       `${LIST}/${back.session_id}/restore`,
@@ -172,11 +190,11 @@ describe("숨긴 대화 › 오래 쓰지 않아 숨긴 세션", () => {
     [
       409,
       "REQUEST_STALE",
-      "이 세션은 이제 되살릴 수 없습니다. 목록을 다시 읽었습니다.",
+      "이 세션은 이제 다시 보이게 할 수 없습니다. 목록을 다시 읽었습니다.",
     ],
     [500, "INTERNAL", null],
   ] as const)(
-    "되살리기가 거절되면(%d) 까닭을 말하고 목록을 다시 읽는다",
+    "다시 보이기가 거절되면(%d) 까닭을 말하고 목록을 다시 읽는다",
     async (status, code, words) => {
       const back = hiddenOf({ title: "먼저 삭제된 세션" });
       let hidden = [back];
@@ -189,10 +207,10 @@ describe("숨긴 대화 › 오래 쓰지 않아 숨긴 세션", () => {
       });
       const user = await setupUser();
       await user.click(
-        within(await rowOf("먼저 삭제된 세션")).getByRole("button"),
+        restoreIn(await rowOf("먼저 삭제된 세션")) as HTMLElement,
       );
       const dialog = within(await screen.findByRole("dialog"));
-      await user.click(dialog.getByRole("button", { name: "되살리기" }));
+      await user.click(dialog.getByRole("button", { name: "다시 보이기" }));
       await waitFor(() => {
         const said = screen
           .getAllByRole("alert")
@@ -204,7 +222,7 @@ describe("숨긴 대화 › 오래 쓰지 않아 숨긴 세션", () => {
     },
   );
 
-  test("되살릴 권한이 없으면 줄은 보이고 버튼은 없다", async () => {
+  test("다시 보이게 할 권한이 없으면 줄은 보이고 버튼은 없다", async () => {
     renderAt(
       PAGE,
       server(
@@ -213,7 +231,8 @@ describe("숨긴 대화 › 오래 쓰지 않아 숨긴 세션", () => {
       ),
     );
     const row = await rowOf("남의 세션");
-    expect(within(row).queryByRole("button") === null).toBe(true);
+    expect(restoreIn(row) === null).toBe(true);
+    expect(within(row).getAllByRole("button")).toHaveLength(1);
   });
 });
 
@@ -269,9 +288,7 @@ describe("숨긴 대화 › 곧 숨겨질 세션", () => {
     );
     for (const name of odd) {
       expect((await rowOf(`알림 ${name}`)).textContent).toContain("—");
-      expect((await rowOf(`까닭 ${name}`)).textContent).toContain(
-        "저절로 정리됨",
-      );
+      expect(await detailsOf(`까닭 ${name}`)).toContain("저절로 정리됨");
     }
   });
 });
@@ -320,11 +337,11 @@ test("사람이 숨긴 것과 저절로 숨긴 것이 한 표에 나오고, 수�
 });
 
 describe("숨긴 대화의 권한", () => {
-  test("멤버에게는 정리된 것을 부르지 않고, 링크로 찾는 길도 없다", async () => {
+  test("멤버에게는 정리된 것을 부르지 않고, 링크로 삭제하는 길도 없다", async () => {
     const { api } = renderAt(PAGE, server({}, memberMe()));
     await screen.findByText("숨긴 대화가 없습니다.");
     screen.getByText(/^내가 숨긴 내 대화입니다\./);
-    expect(screen.queryByRole("button", { name: "링크로 찾기" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "링크로 삭제" })).toBeNull();
     expect(api.calls.some(({ path }) => path === LIST)).toBe(false);
   });
 

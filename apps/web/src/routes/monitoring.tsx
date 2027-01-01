@@ -389,7 +389,7 @@ function ConnectionCard({
 
   return (
     <>
-      <div className="flex min-w-0 flex-col gap-1.5">
+      <div className="flex min-w-0 flex-col gap-2">
         <div className="flex items-start justify-between gap-3">
           <Text weight="medium" className="min-w-0 wrap-anywhere">
             {name}
@@ -425,7 +425,7 @@ function ConnectionCard({
         </Button>
       </div>
       {/* Below the buttons: a test changes all of it. */}
-      <div className="flex min-w-0 flex-col gap-1.5 empty:hidden">
+      <div className="flex min-w-0 flex-col gap-2 empty:hidden">
         <ResultLine
           outcome={tested}
           pending={busy && t("monitoring.testing")}
@@ -436,7 +436,7 @@ function ConnectionCard({
         {same && failing[0] ? (
           <FieldError>{failureText(failing[0].failure)}</FieldError>
         ) : failing.length > 0 ? (
-          <ul className="m-0 grid list-none gap-x-3 gap-y-1.5 p-0 sm:grid-cols-[auto_minmax(0,1fr)]">
+          <ul className="m-0 grid list-none gap-x-3 gap-y-2 p-0 sm:grid-cols-[auto_minmax(0,1fr)]">
             {failing.map(({ signal, failure, last_sent_at }) => (
               <li
                 key={signal}

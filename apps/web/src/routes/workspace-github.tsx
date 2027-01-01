@@ -30,7 +30,6 @@ import {
   PopoverContent,
   PopoverTrigger,
   RelativeTime,
-  RowLines,
   RowMenu,
   RowMenuItem,
   RowMenuLink,
@@ -41,6 +40,7 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
@@ -617,7 +617,7 @@ function AppList({
         }
       >
         <TableContainer label={t("github.apps.label")} framed>
-          <Table aria-label={t("github.apps.label")}>
+          <Table aria-label={t("github.apps.label")} stackOnPhone>
             <TableHeader>
               <TableRow>
                 <TableHead scope="col" ratio={1}>
@@ -705,7 +705,19 @@ function AppRow({
               <WideBadge connection={connection} />
             </div>
             <Text as="span" variant="meta">
-              {meta}
+              <span className="as-rows:hidden">{meta}</span>
+              <span className="hidden as-rows:block">
+                <TableFacts
+                  facts={[
+                    <AppStateText
+                      key="state"
+                      state={state}
+                      pending={pending.length}
+                    />,
+                    meta,
+                  ]}
+                />
+              </span>
             </Text>
           </div>
           <AppNotes
@@ -726,7 +738,7 @@ function AppRow({
       <TableCell variant="nowrap">
         <AppStateText state={state} pending={pending.length} />
       </TableCell>
-      <TableCell variant="actions">
+      <TableCell variant="actions" keepOnPhone>
         {/* Disconnecting lives in the page's danger zone. */}
         <RowMenu label={t("github.apps.menu", { name: connection.name })}>
           {(close) => (
@@ -1247,29 +1259,30 @@ function Installations({
             {rows.map((row) => {
               const { connection, installation } = row;
               const label = `${installation.account} · ${connection.name}`;
-              const moved = [
-                type(installation),
-                repos(installation),
-                connection.name,
-              ];
               return (
                 <TableRow
                   key={`${connection.connection_id}:${installation.id}`}
                 >
                   <TableCell
                     role="rowheader"
-                    className="whitespace-normal py-2"
+                    className="whitespace-normal py-2 md:h-14"
                     summary={
-                      <RowLines>
-                        <span>{moved.filter(Boolean).join(" · ")}</span>
-                        <span>
-                          {named(row)
+                      <TableFacts
+                        facts={[
+                          <InstallationState
+                            key="state"
+                            installation={installation}
+                          />,
+                          type(installation),
+                          repos(installation),
+                          connection.name,
+                          named(row)
                             ? t("github.table.connectedLine", {
                                 by: connectedBy(installation),
                               })
-                            : connectedBy(installation)}
-                        </span>
-                      </RowLines>
+                            : connectedBy(installation),
+                        ]}
+                      />
                     }
                   >
                     <Text as="span" weight="medium" truncate>
@@ -1284,7 +1297,7 @@ function Installations({
                   <TableCell variant="numeric">{repos(installation)}</TableCell>
                   <TableCell>{connection.name}</TableCell>
                   <TableCell>{connectedBy(installation)}</TableCell>
-                  <TableCell variant="nowrap" keepOnPhone>
+                  <TableCell variant="nowrap">
                     <InstallationState installation={installation} />
                   </TableCell>
                   <TableCell variant="actions" keepOnPhone>

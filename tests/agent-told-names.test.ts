@@ -24,7 +24,13 @@ const EVERY = [
 ];
 
 /** Names a sentence uses as plain words, or that are a product's own. */
-const PLAIN = new Set(["GitHub", "MCP servers", "Slack"]);
+const PLAIN = new Set([
+  "GitHub",
+  "MCP servers",
+  "Slack",
+  "에이전트",
+  "エージェント",
+]);
 
 /** Names of the console, and ways through its menus, written out in `text`. */
 const writtenOut = (text: string): string[] => {
@@ -32,7 +38,9 @@ const writtenOut = (text: string): string[] => {
   const names = EVERY.flatMap(([, { en, ko, ja }]) => [
     // One English word is any sentence's; two in this case are a screen's.
     ...(/^[A-Z]\S* \S/.test(en) && !PLAIN.has(en) ? [en] : []),
-    ...[ko, ja].filter((name) => !/^[\x20-\x7e]*$/.test(name)),
+    ...[ko, ja].filter(
+      (name) => !/^[\x20-\x7e]*$/.test(name) && !PLAIN.has(name),
+    ),
   ]);
   return [
     ...names.filter((name) => code.includes(name)),
@@ -58,7 +66,7 @@ test("a name or a way written out is caught", () => {
     ['who: "ask in Session rules"', ["Session rules"]],
     ['menu: "설정 > 없는 화면"', ["설정 > 없"]],
     ['menu: "Settings > Nowhere"', ["Settings > N"]],
-    ['say: "에이전트 관리자"', ["에이전트 관리", "관리", "에이전트 관리자"]],
+    ['say: "에이전트 관리자"', ["관리", "에이전트 관리자"]],
   ] as const)
     expect(writtenOut(text)).toEqual(expect.arrayContaining([...found]));
 });

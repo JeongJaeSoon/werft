@@ -3,10 +3,7 @@ import {
   ArrowLeft,
   BookOpen,
   Bot,
-  Box,
-  Briefcase,
   FileText,
-  Gauge,
   Globe,
   IdCard,
   Inbox,
@@ -22,9 +19,6 @@ import {
   Shield,
   SlidersHorizontal,
   SquarePen,
-  Trophy,
-  UserRound,
-  Users,
 } from "lucide-react";
 import type { JSX, ReactNode, Ref } from "react";
 
@@ -37,8 +31,6 @@ import {
   AppNavKey,
   AppNavList,
   AppNavMore,
-  AppNavSwitch,
-  AppNavSwitchItem,
   AppNavTitle,
   useAppNavRows,
 } from "../patterns/app-nav.tsx";
@@ -48,24 +40,15 @@ import { StatusDot, type StatusDotStatus } from "../primitives/status-dot.tsx";
 /*
  * The sidebar in the five shapes the console draws it in, with the rows of
  * the design prototype in its order, so each row's place can be measured
- * against it: the owner side and the work side, each open and folded, and
- * the settings list. Each stands in a box as tall as the window it was
- * measured in.
+ * against it: the menu, open and folded, and the settings list. Each stands
+ * in a box as tall as the window it was measured in.
  */
 
 function noop(): void {}
 
-type Side = "work" | "admin";
-
-const ADMIN_ROWS: readonly (readonly [string, LucideIcon])[] = [
+const UNDER_ROWS: readonly (readonly [string, LucideIcon])[] = [
+  ["세션", List],
   ["현황", LayoutDashboard],
-  ["에이전트 관리", Bot],
-  ["세션 관리", List],
-  ["사용량", Gauge],
-  ["성과", Trophy],
-  ["멤버", UserRound],
-  ["팀", Users],
-  ["패키지 보안", Box],
   ["워크스페이스 설정", Settings],
 ];
 
@@ -77,15 +60,6 @@ const AGENT_ROWS: readonly (readonly [string, string, StatusDotStatus])[] = [
   // Drawn only when the list is longer than four.
   ["보안 점검", "보점", "idle"],
   ["데이터 정리", "데정", "idle"],
-];
-
-const SESSION_ROWS: readonly (readonly [string, string, StatusDotStatus])[] = [
-  ["결제 웹훅 재시도 고치기", "배지", "wait"],
-  ["12월 릴리스 노트 초안", "문지", "wait"],
-  ["주문 테이블에 환불 사유 칸 추가", "배지", "run"],
-  ["온보딩 문서 정리", "문지", "run"],
-  ["주간 문의 요약", "문분", "done"],
-  ["야간 빌드 실패 원인", "리도", "failed"],
 ];
 
 const SETTINGS_GROUPS: readonly (readonly [
@@ -166,14 +140,15 @@ function status(value: StatusDotStatus): JSX.Element {
 }
 
 function Shell({
-  side,
   collapsed,
+  under,
   foot,
   listRef,
   children,
 }: {
-  readonly side: Side;
   readonly collapsed: boolean;
+  /** The rows between the list and the foot. */
+  readonly under?: ReactNode;
   readonly foot?: ReactNode;
   readonly listRef?: Ref<HTMLElement>;
   readonly children: ReactNode;
@@ -187,20 +162,6 @@ function Shell({
           collapseLabel="사이드바 접기"
           expandLabel="사이드바 펼치기"
         />
-        <AppNavSwitch aria-label="쪽" value={side} onValueChange={noop}>
-          <AppNavSwitchItem
-            value="work"
-            icon={<Briefcase aria-hidden="true" />}
-          >
-            업무
-          </AppNavSwitchItem>
-          <AppNavSwitchItem
-            value="admin"
-            icon={<SlidersHorizontal aria-hidden="true" />}
-          >
-            관리
-          </AppNavSwitchItem>
-        </AppNavSwitch>
         <AppNavItem
           variant="search"
           icon={<Search aria-hidden="true" />}
@@ -212,6 +173,7 @@ function Shell({
         <AppNavList aria-label="주 메뉴" ref={listRef}>
           {children}
         </AppNavList>
+        {under}
         <AppNavFoot>
           {foot}
           <AppNavItem
@@ -227,36 +189,33 @@ function Shell({
   );
 }
 
-function AdminNav({ collapsed }: { readonly collapsed: boolean }): JSX.Element {
-  return (
-    <Shell side="admin" collapsed={collapsed}>
-      {ADMIN_ROWS.map(([label, Icon], index) => (
-        <AppNavItem
-          key={label}
-          icon={<Icon aria-hidden="true" />}
-          current={index === 0}
-          asChild={true}
-        >
-          <a href={`/admin/${index}`}>{label}</a>
-        </AppNavItem>
-      ))}
-    </Shell>
-  );
-}
-
-function WorkNav({
+function MenuNav({
   collapsed,
   agents = 4,
-  sessions = 8,
 }: {
   readonly collapsed: boolean;
-  /** The lists' totals, past the rows shown. */
+  /** The list's total, past the rows shown. */
   readonly agents?: number;
-  readonly sessions?: number;
 }): JSX.Element {
-  const { ref, shown } = useAppNavRows([agents, sessions]);
+  const { ref, shown } = useAppNavRows([agents]);
   return (
-    <Shell side="work" collapsed={collapsed} listRef={ref}>
+    <Shell
+      collapsed={collapsed}
+      listRef={ref}
+      under={
+        <nav aria-label="더보기" className="mt-2 flex flex-col gap-0.5">
+          {UNDER_ROWS.map(([label, Icon]) => (
+            <AppNavItem
+              key={label}
+              icon={<Icon aria-hidden="true" />}
+              asChild={true}
+            >
+              <a href={`/${label}`}>{label}</a>
+            </AppNavItem>
+          ))}
+        </nav>
+      }
+    >
       <AppNavItem variant="filled" icon={<SquarePen aria-hidden="true" />}>
         새 대화
       </AppNavItem>
@@ -300,36 +259,6 @@ function WorkNav({
           {(more) => <a href="/roster">{`${more}개 더 보기`}</a>}
         </AppNavMore>
       </AppNavGroup>
-      <AppNavGroup
-        label="세션"
-        only="open"
-        action={<AllLink href="/tasks">{`전체 ${sessions}`}</AllLink>}
-      >
-        <AppNavItem
-          only="collapsed"
-          icon={<List aria-hidden="true" />}
-          count={sessions}
-          asChild={true}
-        >
-          <a href="/tasks">세션 모두 보기</a>
-        </AppNavItem>
-        {SESSION_ROWS.slice(0, Math.min(sessions, shown)).map(
-          ([title, initials, state], index) => (
-            <AppNavItem
-              key={title}
-              only="open"
-              icon={tile(initials)}
-              end={status(state)}
-              asChild={true}
-            >
-              <a href={`/tasks/${index}`}>{title}</a>
-            </AppNavItem>
-          ),
-        )}
-        <AppNavMore total={sessions} shown={shown}>
-          {(more) => <a href="/tasks">{`${more}개 더 보기`}</a>}
-        </AppNavMore>
-      </AppNavGroup>
     </Shell>
   );
 }
@@ -337,7 +266,6 @@ function WorkNav({
 function SettingsNav(): JSX.Element {
   return (
     <Shell
-      side="admin"
       collapsed={false}
       foot={
         <AppNavItem
@@ -345,7 +273,7 @@ function SettingsNav(): JSX.Element {
           icon={<ArrowLeft aria-hidden="true" />}
           asChild={true}
         >
-          <a href="/admin/0">관리로 돌아가기</a>
+          <a href="/inbox">메뉴로 돌아가기</a>
         </AppNavItem>
       }
     >
@@ -371,14 +299,13 @@ function SettingsNav(): JSX.Element {
 export function AppNavExamples(): JSX.Element {
   return (
     <div className="gallery__row">
-      <AdminNav collapsed={false} />
-      <AdminNav collapsed={true} />
-      <WorkNav collapsed={false} />
-      <WorkNav collapsed={true} />
+      <MenuNav collapsed={false} />
+      <MenuNav collapsed={true} />
       <SettingsNav />
-      {/* Long lists. Open, each ends in a row saying how many more; folded, a two-figure total grows into the rail, a three-figure one stops inside its edge. */}
-      <WorkNav collapsed={false} agents={30} sessions={128} />
-      <WorkNav collapsed={true} agents={30} sessions={128} />
+      {/* Long lists. Open, one ends in a row saying how many more; folded, a two-figure total grows into the rail, a three-figure one stops inside its edge. */}
+      <MenuNav collapsed={false} agents={30} />
+      <MenuNav collapsed={true} agents={30} />
+      <MenuNav collapsed={true} agents={128} />
     </div>
   );
 }

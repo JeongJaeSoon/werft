@@ -920,7 +920,7 @@ function RequestBody({
     (options.length === 0 ? null : (
       <ul
         aria-label={messages.options}
-        className="m-0 flex list-none flex-wrap gap-1.5 p-0"
+        className="m-0 flex list-none flex-wrap gap-2 p-0"
       >
         {options.map((option, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: labels may repeat; the position tells them apart

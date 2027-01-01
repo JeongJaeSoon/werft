@@ -8,6 +8,7 @@ import {
   DetailPanelRoot,
   formatTableDateTime,
   KeyValueList,
+  PhoneMenuTile,
   type StatusDotStatus,
   StatusText,
   Table,
@@ -22,7 +23,7 @@ import {
   Text,
   useDetailPanelColumn,
 } from "@werft-ai/ui";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { Bot, ChevronDown, ChevronRight } from "lucide-react";
 import { Fragment, type ReactNode, useState } from "react";
 import { MemberPhoto } from "../components/agent-avatar.tsx";
 import { useOpened } from "../components/window-steps.tsx";
@@ -153,6 +154,22 @@ function Actor({
         {actorLabel(t, row, people, agents)}
       </span>
     </span>
+  );
+}
+
+/** At the front of a phone's row: a photo, or a mark for what is no person. */
+function ActorFace({
+  row,
+  people,
+}: {
+  readonly row: AuditEvent;
+  readonly people: People;
+}) {
+  const person = row.routine ? undefined : people.get(row.actor.user_id ?? "");
+  return person ? (
+    <MemberPhoto name={person.display_name} photo={person.photo_url} />
+  ) : (
+    <PhoneMenuTile icon={<Bot aria-hidden="true" />} />
   );
 }
 
@@ -387,11 +404,16 @@ function Rows({
         }}
       >
         <TableCell
+          lead={<ActorFace row={row} people={people} />}
+          leadOnPhone
+          className={cn(inside && "as-rows:pl-4")}
           summary={
             <TableFacts
               facts={[
-                at,
-                <Fragment key="actor">{actor}</Fragment>,
+                <time key="at" dateTime={row.at}>
+                  {at}
+                </time>,
+                actorLabel(t, row, people, agents),
                 ...(target === null ? [] : [target]),
               ]}
             />
@@ -403,7 +425,7 @@ function Rows({
             aria-label={`${at}, ${action}`}
             className={cn(
               "inline-flex max-w-full cursor-pointer items-center gap-1 text-left",
-              inside && "pl-4",
+              inside && "pl-4 as-rows:pl-0",
             )}
           >
             <time
@@ -411,7 +433,7 @@ function Rows({
               // The table keeps a folded line's times whole: two days stand on
               // two lines.
               data-gives={run ? "" : undefined}
-              className={cn("max-md:hidden", run ? "min-w-max" : "truncate")}
+              className={cn("as-rows:hidden", run ? "min-w-max" : "truncate")}
             >
               {run
                 ? at.split(/(?<=– )/).map((part) => (
@@ -421,7 +443,10 @@ function Rows({
                   ))
                 : at}
             </time>
-            <span data-slot="phone-title" className="truncate md:hidden">
+            <span
+              data-slot="phone-title"
+              className="hidden truncate font-medium as-rows:inline"
+            >
               {action}
             </span>
             {run ? (

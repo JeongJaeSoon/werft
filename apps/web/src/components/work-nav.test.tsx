@@ -11,11 +11,9 @@ import { appHarness } from "../test-support/render-app.tsx";
 import { SIDEBAR_FOLD_STORAGE_KEY } from "./sidebar-fold.ts";
 import {
   countFolded,
-  isWorkPath,
   rowsShown,
   startsConversations,
   workAgents,
-  workSessions,
 } from "./work-nav.tsx";
 
 const { fireEvent, renderAt, screen, waitFor, within } = await appHarness();
@@ -24,35 +22,16 @@ const signedIn = { "GET /v1/auth/me": () => json(200, me()) };
 
 afterEach(() => localStorage.clear());
 
-describe("which side an address is on", () => {
-  for (const [path, work] of [
-    ["/inbox", true],
-    ["/inbox/", true],
-    ["/my-sessions", true],
-    ["/dm", true],
-    ["/dm/abc", true],
-    ["/sessions/abc", true],
-    ["/sessions/abc/", true],
-    ["/sessions/abc/carry", true],
-    ["/sessions", false],
-    ["/sessions/", false],
-    ["/", false],
-    ["/agents", false],
-    ["/inboxes", false],
-    ["/dms", false],
-  ] as const) {
-    test(`${path} → ${work ? "work" : "admin"}`, () => {
-      expect(isWorkPath(path)).toBe(work);
-    });
-  }
-});
-
 describe("a phone's new-conversation button", () => {
   for (const [path, shown] of [
     ["/inbox", true],
     ["/my-sessions", true],
     ["/dm/abc", true],
     ["/sessions/abc", true],
+    ["/sessions/abc/carry", true],
+    ["/agents", false],
+    ["/sessions", false],
+    ["/inboxes", false],
     ["/account", false],
     ["/settings/linked-accounts", false],
     ["/teams", false],
@@ -65,7 +44,7 @@ describe("a phone's new-conversation button", () => {
   }
 });
 
-describe("the work side's order", () => {
+describe("the menu's order", () => {
   test("agents: waiting, then running, then the rest in the list's order; drafts and paused ones are left out, a stopped one stays", () => {
     const listed = workAgents([
       workAgent("쉬는 1"),
@@ -84,31 +63,6 @@ describe("the work side's order", () => {
       "쉬는 1",
       "정지됨",
       "쉬는 2",
-    ]);
-  });
-
-  test("sessions: each once, the first read of it kept; waiting, then running or queued, then the rest", () => {
-    const waitingOne = workSession("대기 1", "needs_input");
-    const running = workSession("진행 1", "running");
-    const ended = workSession("끝남 1", "idle");
-    const listed = workSessions([
-      [waitingOne],
-      [running],
-      [
-        ended,
-        // A later read that saw it before it began waiting.
-        { ...waitingOne, status: "running" },
-        workSession("줄 선 1", "queued"),
-        running,
-        workSession("실패 1", "failed"),
-      ],
-    ]);
-    expect(listed.map((session) => [session.title, session.status])).toEqual([
-      ["대기 1", "needs_input"],
-      ["진행 1", "running"],
-      ["줄 선 1", "queued"],
-      ["끝남 1", "idle"],
-      ["실패 1", "failed"],
     ]);
   });
 
@@ -148,218 +102,30 @@ describe("the work side's order", () => {
   }
 });
 
-describe("the work side's rows", () => {
-  const AGENT = "결제 담당";
-  // Newest first, as GET /v1/sessions answers.
-  const sessions = () => [
-    workSession("끝남 1", "idle"),
-    workSession("진행 1", "running"),
-    workSession("끝남 2", "idle"),
-    workSession("대기 1", "needs_input"),
-    workSession("줄 선 1", "queued"),
-    workSession("끝남 3", "idle"),
-    workSession("대기 2", "needs_input"),
-    workSession("실패 1", "failed"),
-  ];
+describe("the menu's rows", () => {
   const group = (name: string) => screen.getByRole("group", { name });
-  const sessionRows = () =>
-    within(group("세션"))
-      .getAllByRole("link")
-      .filter((link) => link.getAttribute("href")?.startsWith("/sessions/"))
-      .map((link) => link.getAttribute("title"));
   const agentRows = () =>
     within(group("에이전트"))
       .getAllByRole("link")
       .filter((link) => link.getAttribute("href")?.startsWith("/dm/"))
       .map((link) => link.getAttribute("title"));
-  const moreOf = (name: string) =>
-    within(group(name))
-      .queryAllByRole("link")
-      .filter((link) => link.textContent?.endsWith("더 보기"))
-      .map((link) => [link.textContent, link.getAttribute("href")]);
 
-  test("sessions read waiting first, six of them, the heading's total and the rest's count", async () => {
-    renderAt("/inbox", {
-      ...signedIn,
-      ...workRoutes({ sessions: sessions() }),
-    });
-    await waitFor(() => expect(sessionRows()).toHaveLength(6));
-    expect(sessionRows()).toEqual([
-      `${AGENT} · 대기 1`,
-      `${AGENT} · 대기 2`,
-      `${AGENT} · 진행 1`,
-      `${AGENT} · 줄 선 1`,
-      `${AGENT} · 끝남 1`,
-      `${AGENT} · 끝남 2`,
-    ]);
-    expect(moreOf("세션")).toEqual([]);
-    const all = within(group("세션")).getByRole("link", {
-      name: "전체 8, 세션 모두 보기",
-    });
-    expect([all.textContent, all.getAttribute("href")]).toEqual([
-      "전체 8",
-      "/my-sessions",
-    ]);
-  });
-
-  test("a session of an agent the person may not see says that and hints at no name", async () => {
+  test("no session has a row of its own", async () => {
+    const agent = workAgent("결제 담당");
     renderAt("/inbox", {
       ...signedIn,
       ...workRoutes({
-        sessions: [
-          {
-            ...workSession("가린 일", "idle"),
-            agent: null,
-            agent_hidden: true,
-          },
-        ],
+        agents: [agent],
+        sessions: [workSession("대기 1", "needs_input")],
       }),
     });
-    await waitFor(() =>
-      expect(sessionRows()).toEqual(["볼 수 없는 에이전트 · 가린 일"]),
-    );
-    const row = within(group("세션")).getByRole("link", { name: /가린 일/ });
-    expect(row.querySelector("[data-slot=hidden-agent]") === null).toBe(false);
-    expect(row.querySelector("[data-slot=avatar]") === null).toBe(true);
-  });
-
-  test("the open session is among the six when it is seventh", async () => {
-    const all = sessions();
-    const seventh = all[5];
-    renderAt(`/sessions/${seventh?.id}`, {
-      ...signedIn,
-      ...workRoutes({ sessions: all }),
-    });
-    await waitFor(() =>
-      expect(sessionRows()).toEqual([
-        `${AGENT} · 대기 1`,
-        `${AGENT} · 대기 2`,
-        `${AGENT} · 진행 1`,
-        `${AGENT} · 줄 선 1`,
-        `${AGENT} · 끝남 1`,
-        `${AGENT} · 끝남 3`,
-      ]),
-    );
-    expect(moreOf("세션")).toEqual([]);
+    await waitFor(() => expect(agentRows()).toEqual(["결제 담당"]));
+    const nav = screen.getByRole("navigation", { name: "주요 메뉴" });
     expect(
-      within(group("세션"))
-        .getByRole("link", { current: "page" })
-        .getAttribute("title"),
-    ).toBe(`${AGENT} · 끝남 3`);
-  });
-
-  test("an open session of mine that no list read holds shows last, from its own page's read", async () => {
-    const old = workSession("오래된 1", "idle");
-    renderAt(`/sessions/${old.id}`, {
-      ...signedIn,
-      ...workRoutes({ sessions: sessions(), total: 9 }),
-      [`GET /v1/sessions/${old.id}`]: () => json(200, workSessionDetail(old)),
-    });
-    await waitFor(() =>
-      expect(sessionRows()).toEqual([
-        `${AGENT} · 대기 1`,
-        `${AGENT} · 대기 2`,
-        `${AGENT} · 진행 1`,
-        `${AGENT} · 줄 선 1`,
-        `${AGENT} · 끝남 1`,
-        `${AGENT} · 오래된 1`,
-      ]),
-    );
-    expect(moreOf("세션")).toEqual([]);
-  });
-
-  test("someone else's open session is not put among mine", async () => {
-    const theirs = workSession("남의 것", "idle", AGENT, crypto.randomUUID());
-    renderAt(`/sessions/${theirs.id}`, {
-      ...signedIn,
-      ...workRoutes({ sessions: sessions() }),
-      [`GET /v1/sessions/${theirs.id}`]: () =>
-        json(200, workSessionDetail(theirs)),
-    });
-    // Its page has read it by the time the title shows.
-    await screen.findByRole("heading", { level: 1, name: /남의 것/ });
-    expect(sessionRows()).toEqual([
-      `${AGENT} · 대기 1`,
-      `${AGENT} · 대기 2`,
-      `${AGENT} · 진행 1`,
-      `${AGENT} · 줄 선 1`,
-      `${AGENT} · 끝남 1`,
-      `${AGENT} · 끝남 2`,
-    ]);
-  });
-
-  test("six sessions in all: no row for more", async () => {
-    renderAt("/inbox", {
-      ...signedIn,
-      ...workRoutes({ sessions: sessions().slice(0, 6) }),
-    });
-    await waitFor(() => expect(sessionRows()).toHaveLength(6));
-    expect(moreOf("세션")).toEqual([]);
-  });
-
-  test("past 1,000 the heading's total says it is more", async () => {
-    renderAt("/inbox", {
-      ...signedIn,
-      ...workRoutes({ sessions: sessions(), total: 1_001 }),
-    });
-    await waitFor(() => expect(sessionRows()).toHaveLength(6));
-    expect(
-      within(group("세션")).getByRole("link", {
-        name: "전체 1,000+, 세션 모두 보기",
-      }).textContent,
-    ).toBe("전체 1,000+");
-    expect(moreOf("세션")).toEqual([]);
-  });
-
-  test("exactly 1,000: the heading's total is a number, not 'more'", async () => {
-    renderAt("/inbox", {
-      ...signedIn,
-      ...workRoutes({ sessions: sessions(), total: 1_000 }),
-    });
-    await waitFor(() => expect(sessionRows()).toHaveLength(6));
-    expect(
-      within(group("세션")).getByRole("link", {
-        name: "전체 1000, 세션 모두 보기",
-      }).textContent,
-    ).toBe("전체 1000");
-    expect(moreOf("세션")).toEqual([]);
-  });
-
-  test("313 sessions: no 'more' row, and the heading's 전체 313 opens /my-sessions", async () => {
-    renderAt("/inbox", {
-      ...signedIn,
-      ...workRoutes({ sessions: sessions(), total: 313 }),
-    });
-    await waitFor(() => expect(sessionRows()).toHaveLength(6));
-    const all = within(group("세션")).getByRole("link", {
-      name: "전체 313, 세션 모두 보기",
-    });
-    expect([all.textContent, all.getAttribute("href")]).toEqual([
-      "전체 313",
-      "/my-sessions",
-    ]);
-    expect(moreOf("세션")).toEqual([]);
-    expect(sessionRows()).toHaveLength(6);
-  });
-
-  test("a session an owner stopped, with its agent or on its own, reads as stopped and not as resting", async () => {
-    const held = {
-      ...workSession("긴급 정지", "idle"),
-      admission_state: "paused",
-      pause_reason: "emergency_stopped",
-    } as SessionSummary;
-    const ended = {
-      ...workSession("관리자 종료", "idle"),
-      admission_state: "stopped",
-      termination: { at: held.created_at, reason: "a leak" },
-    } as SessionSummary;
-    renderAt("/inbox", {
-      ...signedIn,
-      ...workRoutes({ sessions: [held, ended] }),
-    });
-    await waitFor(() => expect(sessionRows()).toHaveLength(2));
-    expect(within(group("세션")).getAllByText(", 멈춤")).toHaveLength(2);
-    expect(within(group("세션")).queryByText(", 쉬는 중")).toBeNull();
+      within(nav)
+        .getAllByRole("link")
+        .filter((link) => link.getAttribute("href")?.startsWith("/sessions/")),
+    ).toHaveLength(0);
   });
 
   for (const [awaiting, words] of [
@@ -367,7 +133,7 @@ describe("the work side's rows", () => {
     // The approval is answered and the question is left.
     [["question"], "답변 대기"],
   ] as const) {
-    test(`waiting on ${awaiting.join(" and ")}: the head and the sidebar both say ${words}, and each request has its card`, async () => {
+    test(`waiting on ${awaiting.join(" and ")}: the head says ${words}, and each request has its card`, async () => {
       const waiting = {
         ...workSession("배포 점검", "needs_input"),
         awaiting: [...awaiting],
@@ -430,63 +196,24 @@ describe("the work side's rows", () => {
       expect(
         document.querySelector("main header [data-axis=session]")?.textContent,
       ).toBe(`상태: ${words}`);
-      expect(within(group("세션")).getByText(`, ${words}`).isConnected).toBe(
-        true,
-      );
     });
   }
 
-  test("a status this build has not learned reads as unknown; the screen still draws", async () => {
-    // The production client only warns on a contract mismatch, so the value
-    // reaches the screen as the server sent it.
-    const newer = {
-      ...workSession("새 상태", "idle"),
-      status: "archiving",
-    } as unknown as SessionSummary;
-    renderAt(
-      "/inbox",
-      {
-        ...signedIn,
-        ...workRoutes({ sessions: [newer, ...sessions().slice(0, 2)] }),
-      },
-      "ko",
-      "warn",
-    );
-    await waitFor(() => expect(sessionRows()).toHaveLength(3));
-    expect(sessionRows()).toContain(`${AGENT} · 새 상태`);
-    expect(
-      within(group("세션")).getByText(", 상태를 알지 못함").isConnected,
-    ).toBe(true);
-    expect(screen.queryByText("문제가 생겼습니다")).toBeNull();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-      "수신함",
-    );
-  });
-
-  test("agents: the open one shows when it is eighth, and the heading opens them all", async () => {
-    const agents = Array.from({ length: 8 }, (_, n) =>
+  test("agents: more than twenty show twenty, the open one among them, and the heading opens them all", async () => {
+    const agents = Array.from({ length: 24 }, (_, n) =>
       workAgent(`에이전트 ${n + 1}`),
     );
-    renderAt(`/dm/${agents[7]?.id}`, {
+    renderAt(`/dm/${agents[23]?.id}`, {
       ...signedIn,
       ...workRoutes({ agents }),
     });
-    await waitFor(() =>
-      expect(agentRows()).toEqual([
-        "에이전트 1",
-        "에이전트 2",
-        "에이전트 3",
-        "에이전트 4",
-        "에이전트 5",
-        "에이전트 8",
-      ]),
-    );
-    expect(moreOf("에이전트")).toEqual([]);
+    await waitFor(() => expect(agentRows()).toHaveLength(20));
+    expect(agentRows().slice(-2)).toEqual(["에이전트 19", "에이전트 24"]);
     expect(
       within(group("에이전트"))
-        .getByRole("link", { name: "전체 8, 에이전트 모두 보기" })
+        .getByRole("link", { name: "전체, 에이전트 모두 보기" })
         .getAttribute("href"),
-    ).toBe("/dm");
+    ).toBe("/agents");
   });
 
   test("an emergency-stopped agent says so beside its name", async () => {
@@ -541,7 +268,7 @@ describe("the work side's rows", () => {
     ],
   ] as const) {
     test(`the inbox's badge: ${shown}`, async () => {
-      renderAt("/dm", {
+      renderAt("/my-sessions", {
         ...signedIn,
         ...workRoutes({}),
         "GET /v1/pending-requests": () =>
@@ -576,7 +303,7 @@ describe("the work side's rows", () => {
   }
 
   test("with nothing waiting the inbox is its name alone, to the eye and to a screen reader", async () => {
-    const { api } = renderAt("/dm", {
+    const { api } = renderAt("/my-sessions", {
       ...signedIn,
       ...workRoutes({}),
       "GET /v1/pending-requests": () => json(200, { items: [], more: false }),
@@ -588,23 +315,22 @@ describe("the work side's rows", () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 100));
     const inbox = screen.getByRole("link", { name: "수신함" });
-    expect(inbox.querySelector("[data-slot=item-count]")).toBeNull();
+    expect(inbox.querySelector("[data-slot=item-count]") === null).toBe(true);
     expect(inbox.textContent).toBe("수신함");
   });
 
-  test("folded, each list is one row whose count past 1,000 reads 1k+", async () => {
+  test("folded, the agents are one row with their number", async () => {
     localStorage.setItem(SIDEBAR_FOLD_STORAGE_KEY, "folded");
     renderAt("/inbox", {
       ...signedIn,
-      ...workRoutes({ sessions: sessions(), total: 1_001 }),
+      ...workRoutes({
+        agents: [workAgent("결제 담당"), workAgent("문의 분류")],
+      }),
     });
     const row = await screen.findByRole("link", {
-      name: "세션 모두 보기 1,000+",
+      name: "에이전트 모두 보기 2",
     });
-    expect(row.getAttribute("href")).toBe("/my-sessions");
-    expect(row.querySelector("[data-slot=item-count]")?.textContent).toBe(
-      "1k+",
-    );
+    expect(row.getAttribute("href")).toBe("/agents");
   });
 
   test("/my-sessions opens the sessions the person started", async () => {
@@ -614,5 +340,23 @@ describe("the work side's rows", () => {
     });
     await screen.findByRole("heading", { level: 1, name: "내 세션" });
     expect(history.location.pathname).toBe("/my-sessions");
+  });
+
+  test("the address the agents' list had before opens the list", async () => {
+    const { history } = renderAt("/dm?tab=wait", {
+      ...signedIn,
+      ...workRoutes({}),
+    });
+    await waitFor(() => expect(history.location.pathname).toBe("/agents"));
+  });
+
+  test("the address of a talk with one agent stays its own", async () => {
+    const agent = workAgent("결제 담당");
+    const { history } = renderAt(`/dm/${agent.id}`, {
+      ...signedIn,
+      ...workRoutes({ agents: [agent] }),
+    });
+    await screen.findByRole("heading", { level: 1, name: "결제 담당" });
+    expect(history.location.pathname).toBe(`/dm/${agent.id}`);
   });
 });

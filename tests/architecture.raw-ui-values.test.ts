@@ -32,7 +32,7 @@ import { typescriptFiles } from "./typescript-files.ts";
 
 const root = join(import.meta.dir, "..");
 
-export type RawUiRule = "raw-color" | "raw-length";
+export type RawUiRule = "raw-color" | "raw-length" | "half-step";
 /** Count of each rule's matches, per file relative to the repository root. */
 export type RawUiCounts = Record<string, Partial<Record<RawUiRule, number>>>;
 
@@ -41,6 +41,8 @@ const rawUiRules: Record<RawUiRule, string> = {
     "raw color: use a colour token from @werft-ai/ui (a token utility or [var(--werft-…)]); if none fits, ask ui-kit for one",
   "raw-length":
     "raw length: use a spacing or layout token from @werft-ai/ui; if none fits, ask ui-kit for one",
+  "half-step":
+    "half step: gaps and side padding go in steps of 4px (gap-1, gap-2, px-3)",
 };
 
 /**
@@ -48,6 +50,19 @@ const rawUiRules: Record<RawUiRule, string> = {
  * are made; its styles.test.ts keeps colours in tokens.css instead.
  */
 const scopes = ["apps/web/src", "packages/react/src"];
+/** Where values are made: only its steps are counted. */
+const kit = "packages/ui/src";
+
+/**
+ * A gap, a margin or side padding between two steps of 4px. Not `py-1.5`:
+ * what is left over a line in a row of a set height is no gap. Not `mt-0.5`,
+ * which puts a 16px icon in the middle of the 20px line beside it, nor a
+ * negative one, which takes back what stands beside it.
+ */
+const halfStep =
+  /(?:^|:)(?:gap(?:-[xy])?|space-[xy]|[mp][xlrse]|m[tb])-\d+\.\d+$/;
+const isHalfStep = (word: string) =>
+  halfStep.test(word) && !/(?:^|:)mt-0\.5$/.test(word);
 
 /** Whether a file is scanned: tests, their fixtures and support, and the read-only demo's scaffolding are not. */
 export function isRawUiScanned(path: string): boolean {
@@ -346,6 +361,7 @@ export function rawUiValues(
           .map((match) => match[1])
           .join(" ");
         if (bracketed) add(rawIn(bracketed));
+        if (isHalfStep(word)) add(["half-step"]);
         if (lengthLiteral.test(word.replace(/\[[^\]]*\]/g, " ")))
           plainLength = true;
       }
@@ -474,6 +490,10 @@ describe("raw UI values in screens and domain parts", () => {
     const { counts, scanned } = await rawUiValuesIn(root, scopes);
     // A walk that read nothing would pass vacuously.
     expect(scanned).toBeGreaterThan(300);
+    const made = await rawUiValuesIn(root, [kit]);
+    expect(made.scanned).toBeGreaterThan(80);
+    for (const [file, { "half-step": steps }] of Object.entries(made.counts))
+      if (steps) counts[file] = { "half-step": steps };
     expect(rawUiRatchet(counts, rawUiValuesAllowlist)).toEqual([]);
   });
 
@@ -495,6 +515,19 @@ describe("raw UI values in screens and domain parts", () => {
     expect(
       count(`const a = \`grid w-[\${n}px] gap-[12px] \${x} h-[2rem]\`;`),
     ).toEqual({ "raw-length": 2 });
+  });
+
+  test("a gap, margin or side padding of half a step counts, room over a line and an icon's 2px do not", () => {
+    expect(
+      count(
+        `const a = "gap-1.5 md:gap-x-0.5 px-2.5 hover:mt-1.75 [&>li]:ml-3.25";`,
+      ),
+    ).toEqual({ "half-step": 5 });
+    expect(
+      count(
+        `const a = "gap-1 px-3 py-1.5 pt-0.5 size-3.5 mt-0.5 -mx-1.5 min-h-5.5";`,
+      ),
+    ).toEqual({});
   });
 
   test("a bracketed colour counts as raw-color", () => {
@@ -592,7 +625,7 @@ describe("raw UI values in screens and domain parts", () => {
           `const b = "[--werft-row-padding-x:var(--werft-space-4)] max-w-[var(--werft-w-page)]";`,
           `const c = "data-[open=true]:flex aria-[current=page]:font-medium has-[[data-x]]:p-2";`,
           `const d = "grid-cols-[1fr_auto] w-[40%] max-w-[60ch] h-[50vh] min-h-[100dvh] top-[0]";`,
-          `const e = "p-4 gap-1.5 text-caption bg-surface rounded-control #anchor";`,
+          `const e = "p-4 gap-2 text-caption bg-surface rounded-control #anchor";`,
         ].join("\n"),
       ),
     ).toEqual({});

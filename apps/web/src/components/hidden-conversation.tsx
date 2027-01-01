@@ -4,9 +4,10 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
+  ConversationHidingResponse,
   HiddenConversationView,
   HidingConversationView,
   HidingRefusalReason,
@@ -34,7 +35,7 @@ import {
   Textarea,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { assistantQuery } from "../api/assistant.ts";
 import {
   agentsQuery,
@@ -56,10 +57,6 @@ export const hiddenConversationsKey = (client: ApiClient) =>
 
 /** What a change came to, for the screen the person is taken to after it. */
 export interface HiddenConversationNews {
-  /** The conversation just hidden. */
-  readonly hid?: string;
-  /** Its deletion was just booked. */
-  readonly booked?: true;
   readonly restored?: true;
   /** Its deletion was called off, and it is hidden no more. */
   readonly undone?: true;
@@ -103,6 +100,19 @@ export const oneHiddenQuery = (client: ApiClient, id: string) =>
           params: { path: { id } },
         }),
       )) as HiddenConversationView,
+    retry: false,
+  });
+
+/** What the caller may do to one conversation, and whether it is hidden. */
+export const hidingQuery = (client: ApiClient, conversationId: string) =>
+  queryOptions({
+    queryKey: [...hiddenConversationsKey(client), "told", conversationId],
+    queryFn: async () =>
+      (await unwrap(
+        client.GET("/v1/conversation-hiding", {
+          params: { query: { conversation_id: conversationId } },
+        }),
+      )) as ConversationHidingResponse,
     retry: false,
   });
 
@@ -226,7 +236,7 @@ export function Requester({
   const name = names.person(id);
   if (name === "—") return name;
   return (
-    <span className="inline-flex max-w-full items-center gap-1.5 align-middle">
+    <span className="inline-flex max-w-full items-center gap-2 align-middle">
       <Avatar
         initials={personInitials(name)}
         photo={names.photo(id)}
@@ -237,59 +247,85 @@ export function Requester({
   );
 }
 
-/** A radio per reason in a row, one under another on a phone. */
+/** A radio per reason; `missing` says beside them that one has to be chosen. */
 export function ReasonChoice<R extends string>({
   choices,
   value,
+  missing = false,
   onChange,
 }: {
   readonly choices: readonly (readonly [R, string])[];
   readonly value: R | null;
+  readonly missing?: boolean;
   readonly onChange: (reason: R) => void;
 }) {
   const { t } = useI18n();
   const id = useId();
+  const group = useRef<HTMLDivElement>(null);
   return (
-    <RadioGroup
-      value={value ?? ""}
-      onValueChange={(next) => onChange(next as R)}
-      aria-label={t("hiddenConversations.reason")}
-      aria-required
-      className="flex flex-wrap gap-x-6 gap-y-0 max-md:flex-col"
-    >
-      {choices.map(([reason, label]) => (
-        <Field key={reason} orientation="horizontal" className="min-h-8 w-auto">
-          <RadioGroupItem id={`${id}-${reason}`} value={reason} />
-          <FieldLabel htmlFor={`${id}-${reason}`} className="font-normal">
-            {label}
-          </FieldLabel>
-        </Field>
-      ))}
-    </RadioGroup>
+    <div className="flex flex-col gap-1">
+      <Text weight="medium" id={id}>
+        {t("hiddenConversations.reason")}
+      </Text>
+      <RadioGroup
+        ref={group}
+        value={value ?? ""}
+        onValueChange={(next) => onChange(next as R)}
+        aria-labelledby={id}
+        aria-required
+        aria-invalid={missing || undefined}
+        className="flex flex-col gap-0"
+      >
+        {choices.map(([reason, label]) => (
+          <Field
+            key={reason}
+            orientation="horizontal"
+            className="min-h-8 max-lg:min-h-11"
+          >
+            <RadioGroupItem id={`${id}-${reason}`} value={reason} />
+            <FieldLabel htmlFor={`${id}-${reason}`} className="font-normal">
+              {label}
+            </FieldLabel>
+          </Field>
+        ))}
+      </RadioGroup>
+      <RefusalNote over={() => group.current}>
+        {missing ? t("hiddenConversations.reasonNeeded") : null}
+      </RefusalNote>
+    </div>
   );
 }
 
 /** The reason written for a conversation whose person has left. */
 export function WrittenReason({
   value,
+  missing = false,
   onChange,
 }: {
   readonly value: string;
+  /** It was sent without one. */
+  readonly missing?: boolean;
   readonly onChange: (text: string) => void;
 }) {
   const { t } = useI18n();
+  const box = useRef<HTMLTextAreaElement>(null);
   return (
     <Field>
       <FieldLabel>{t("hiddenConversations.written")}</FieldLabel>
       <Textarea
+        ref={box}
         required
         maxLength={1000}
         value={value}
+        aria-invalid={missing || undefined}
         onChange={(event) => onChange(event.target.value)}
       />
       <FieldDescription>
         {t("hiddenConversations.writtenHint")}
       </FieldDescription>
+      <RefusalNote over={() => box.current}>
+        {missing ? t("hiddenConversations.writtenNeeded") : null}
+      </RefusalNote>
     </Field>
   );
 }
@@ -328,18 +364,6 @@ export function ConversationHead({
   );
 }
 
-/**
- * The step's buttons, in reach whatever is opened above them. On a phone they
- * share the row, and one whose words do not fit goes to the next.
- */
-export function StepActions({ children }: { readonly children: ReactNode }) {
-  return (
-    <div className="sticky bottom-(--werft-shell-foot) z-10 flex justify-end gap-2 border-t bg-background pt-3 pb-4 max-md:flex-wrap max-md:[&>*]:min-w-fit max-md:[&>*]:flex-1">
-      {children}
-    </div>
-  );
-}
-
 /** One session, by its id and what else may be said of it. */
 export function SessionLine({
   id,
@@ -351,7 +375,7 @@ export function SessionLine({
   readonly children?: ReactNode;
 }) {
   return (
-    <span className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-0.5">
+    <span className="flex min-h-6 flex-wrap items-center gap-x-2">
       {title ? <span className="[overflow-wrap:anywhere]">{title}</span> : null}
       <Code className="text-subtle-foreground" title={id}>
         {shortSessionId(id)}
@@ -464,6 +488,125 @@ export const REFUSED = {
 export const hiddenRefusalKey = (error: ApiError): MessageKey =>
   reasonKey(error, REFUSED) ??
   (hasMoved(error) ? "hiddenConversations.moved" : errorKey(error.code));
+
+/**
+ * Hides a conversation where it stands: it is out of sight at once and a notice
+ * takes it back, so nothing is asked first. `leave` takes the reader off a
+ * screen that shows it; taking it back opens that screen again.
+ */
+export function useHide({
+  leave,
+  onHidden,
+  onError,
+}: {
+  readonly leave?: (() => unknown) | undefined;
+  readonly onHidden?: () => void;
+  readonly onError: (error: ApiError) => void;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const router = useRouter();
+  const notify = useNotify();
+  const reread = useRereadHidden();
+  const takeBack = async (
+    id: string,
+    justification: string | undefined,
+    from: string | null,
+  ) => {
+    try {
+      await unwrap(
+        client.POST("/v1/workspace/hidden-conversations/{id}/restore", {
+          params: { path: { id } },
+          body: justification ? { justification } : {},
+        }),
+      );
+    } catch (error) {
+      notify(t(hiddenRefusalKey(error as ApiError)), { tone: "error" });
+      void reread();
+      return;
+    }
+    await reread();
+    if (from) router.history.push(from);
+  };
+  return useMutation<
+    HiddenConversationView,
+    ApiError,
+    { conversation: string; justification?: string }
+  >({
+    mutationFn: async (body) =>
+      (await unwrap(
+        client.POST("/v1/workspace/hidden-conversations", { body }),
+      )) as HiddenConversationView,
+    onSuccess: async (row, { justification }) => {
+      const from = leave ? router.state.location.href : null;
+      await leave?.();
+      onHidden?.();
+      const done = notify(
+        <JustHidden
+          row={row}
+          onTakeBack={() => {
+            done();
+            void takeBack(row.id, justification, from);
+          }}
+        />,
+        { press: true },
+      );
+      void reread();
+    },
+    onError,
+  });
+}
+
+/** That it is hidden, what of it is still there to see to, and the way back. */
+function JustHidden({
+  row: { conversation, restorable },
+  onTakeBack,
+}: {
+  readonly row: HiddenConversationView;
+  readonly onTakeBack: () => void;
+}) {
+  const { t } = useI18n();
+  const slack = conversation?.place.thread_url;
+  return (
+    <span className="flex items-start gap-4">
+      <span className="flex min-w-0 flex-col gap-1">
+        <span>{t("hiddenConversations.done")}</span>
+        <Text as="span" variant="meta">
+          {t("hiddenConversations.doneTold")}
+        </Text>
+        {conversation?.threads_stay ? (
+          <Text as="span" variant="meta">
+            {t("hiddenConversations.threadsStay")}
+          </Text>
+        ) : null}
+        {slack ? (
+          <Text as="span" variant="meta">
+            {t("hiddenConversations.gone.slack")}{" "}
+            <TextLink
+              href={slack}
+              target="_blank"
+              underline="always"
+              newTabLabel={t("auditView.newTab")}
+            >
+              {t("hiddenConversations.slackOpen")}
+            </TextLink>
+          </Text>
+        ) : null}
+      </span>
+      {restorable ? (
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          className="h-auto flex-none p-0"
+          onClick={onTakeBack}
+        >
+          {t("hiddenConversations.takeBack")}
+        </Button>
+      ) : null}
+    </span>
+  );
+}
 
 /** Asks once more, then brings the conversation back. */
 export function RestoreDialog({

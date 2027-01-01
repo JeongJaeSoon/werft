@@ -77,6 +77,7 @@ import {
 } from "./agent-detail/navigation.ts";
 import {
   NewSessionAction,
+  NewSessionButton,
   useNewSessionStart,
 } from "./agent-detail/new-session.tsx";
 import { OverviewTab } from "./agent-detail/overview-tab.tsx";
@@ -97,7 +98,7 @@ import { shownVersion } from "./agent-detail/versions.tsx";
 
 // Sections 32px apart.
 const PANEL =
-  "@container flex flex-col gap-8 max-md:pt-2 [--werft-stack-gap:var(--werft-space-8)]";
+  "@container flex flex-col gap-8 [--werft-stack-gap:var(--werft-space-8)]";
 
 /** The section that says a page's title in other words. */
 const SECTION_SAID: Partial<Record<AgentTab, MessageKey>> = {
@@ -324,6 +325,15 @@ function AgentView({
       {words}
     </span>
   );
+  const stop = canStop ? (
+    <EmergencyStopButton
+      agent={agent}
+      landing={pageName}
+      onDone={(text) =>
+        onPlaced({ at: "page", outcome: { kind: "notice", text } })
+      }
+    />
+  ) : null;
   return (
     <Page
       // The way back is the trail above the title alone.
@@ -358,18 +368,13 @@ function AgentView({
                   audience={agent}
                   toHistory={historyLink}
                 />
-                {canStop ? (
-                  <EmergencyStopButton
-                    agent={agent}
-                    landing={pageName}
-                    onDone={(text) =>
-                      onPlaced({
-                        at: "page",
-                        outcome: { kind: "notice", text },
-                      })
-                    }
-                  />
-                ) : null}
+                {stop}
+              </>
+            ),
+            phoneActions: (
+              <>
+                {stop}
+                <NewSessionButton start={newSession} audience={agent} inMenu />
               </>
             ),
           }

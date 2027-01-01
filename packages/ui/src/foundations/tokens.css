@@ -343,6 +343,8 @@
     --werft-shell-notice-h: 0px;
     /* What the console shell covers at the screen's foot: a phone's tab line. */
     --werft-shell-foot: 0px;
+    /* And under the line on top of a phone: a page's tabs, where it has them. */
+    --werft-shell-tabs-h: 0px;
     /* The 720px reading column. */
     --werft-layout-reading-width: 45rem;
     --werft-layout-sidebar-width: 14.75rem;
@@ -350,26 +352,43 @@
     --werft-layout-sidebar-rail-width: 3rem;
     /* A page's own contents list beside its sections. */
     --werft-layout-toc-width: 12.5rem;
-    /* The detail panel beside a list. Beside a conversation, as the layout's
-     grid column, it takes 28% of the layout's width, from 344px up to the
-     same 420px; the percentage resolves where the token is used. */
-    --werft-layout-detail-panel-width: 26.25rem;
-    --werft-layout-chat-panel-width: clamp(
-      21.5rem,
-      28%,
-      var(--werft-layout-detail-panel-width)
+    /*
+     * The columns every page shares: 84px each and 32px between, counted from
+     * the frame's left edge, so a line stands every 116px. Twelve fit in the
+     * widest frame, ten in a 1440px window; what is left over goes to the last
+     * part. A contents list is two columns (200px), a settings page's body
+     * eight (896px). What stands to the right of something starts at 928px
+     * where twelve fit, at 812px where ten do, then at 696px and 580px. The
+     * percentages resolve where a token is used.
+     */
+    --werft-column-gap: 2rem;
+    --werft-line-side: calc(
+      36.25rem +
+      clamp(0px, (100% - 61.5rem) * 1000, 7.25rem) +
+      clamp(0px, (100% - 70.5rem) * 1000, 7.25rem) +
+      clamp(0px, (100% - 85rem) * 1000, 7.25rem)
     );
-    /* A talk's threads beside it, as the layout's grid column. */
-    --werft-layout-talk-threads-width: clamp(23.75rem, 36%, 30rem);
+    /* A list whose picked row is read beside it: two lines to the left of that. */
+    --werft-line-read: calc(
+      29rem +
+      clamp(0px, (100% - 70.5rem) * 1000, 7.25rem) +
+      clamp(0px, (100% - 85rem) * 1000, 7.25rem)
+    );
     /* A chat bubble's and an approval card's widest line, and the search dialog. */
     --werft-layout-message-width: 42.5rem;
     --werft-layout-command-width: 35rem;
     /* Phone: the header line on top and the tab line at the bottom. */
     --werft-layout-mobile-header-height: 3rem;
     --werft-layout-mobile-tabbar-height: 3.5rem;
+    /* A page's tabs right under the header line, over their own rule. */
+    --werft-phone-tabs-height: 2.75rem;
+    --werft-phone-tabs-room: calc(var(--werft-phone-tabs-height) + 1px);
+    /* A phone's row of two lines, and of one. */
+    --werft-phone-row-two: 4.5rem;
+    --werft-phone-row-one: 3.5rem;
     /*
      * Table and list rows: a row is at least 48px and a header row 40px. Lines
-     * stacked in one cell sit 2px apart. A GridTable row is denser: with a 28px
+     * stacked in one cell sit 4px apart. A GridTable row is denser: with a 28px
      * row button it stays at the 48px floor, so the one-line rows of a table
      * share one height.
      */
@@ -384,7 +403,7 @@
     --werft-row-min-height: 3rem;
     /* A row of a list or a setting with a second line, and its padding. */
     --werft-row-lines-min-height: 4rem;
-    --werft-list-row-padding-y: 0.625rem;
+    --werft-list-row-padding-y: 0.5rem;
     --werft-row-head-min-height: 2.5rem;
     --werft-row-line-gap: 0.25rem;
     /* An actions column's floor in a grid of rows. */
@@ -445,9 +464,7 @@
   /*
    * A phone is read closer and pressed with a thumb: labels are 14 and the
    * text itself 16 (notes, buttons, titles of parts, page titles and totals
-   * stay; only a tab's words are 12), every line height is at least 1.5 times
-   * its text, and
-   * controls are taller. foundations/touch.ts makes what is still drawn under
+   * stay; only a tab's words are 12), and controls are taller. foundations/touch.ts makes what is still drawn under
    * 44px pressable over 44px, on a tablet too.
    */
   @media (width < 48rem) {
@@ -456,11 +473,8 @@
       --werft-text-sm: 1rem;
 
       --werft-leading-tight: 1.5;
-      --werft-leading-caption: 1.3125rem;
+      --werft-leading-caption: 1.25rem;
       --werft-leading-body: 1.5rem;
-      --werft-leading-title: 2.25rem;
-      --werft-leading-number: 2.25rem;
-      --werft-leading-total: 3rem;
 
       --werft-control-height: 2.25rem;
       --werft-control-height-sm: 2rem;

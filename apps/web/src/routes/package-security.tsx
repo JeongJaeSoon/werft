@@ -187,7 +187,7 @@ function AlertBanner({ alert }: { readonly alert: PackageAlert }) {
         className="border-(color:--werft-tone-danger-border) bg-card"
       >
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-          <div className="flex min-w-0 grow basis-80 flex-col gap-0.5">
+          <div className="flex min-w-0 grow basis-80 flex-col gap-1">
             <AlertTitle className="font-semibold text-control">
               {t("packageSecurity.alert.title")}
             </AlertTitle>
