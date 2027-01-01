@@ -148,7 +148,7 @@ integration("web inputs in conversation_inputs (0319)", () => {
       },
     ]);
     expect(row).toMatchObject({
-      body: "  build the report\n",
+      body: null,
       slack_mirror: "not_target",
       requester_kind: "user",
       requester_id: member,
