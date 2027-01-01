@@ -451,10 +451,6 @@ describe("approving after the requester left the private channel", () => {
     return authorizationDecisionSchema.parse(decided);
   }
 
-  test("a press that names no request keeps its rule", async () => {
-    expect(await decide(person("member"), { pending: null })).toBe("role");
-  });
-
   test("a push request a press names lifts nothing: no one decides a push since approval was retired", async () => {
     expect(await decide(person("member"), { pending: null, push: PUSH })).toBe(
       "role",

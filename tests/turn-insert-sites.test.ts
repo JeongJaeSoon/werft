@@ -21,6 +21,7 @@ const SKIPPED = new Set([
   "dist",
   "migrations",
   "testing",
+  "test-support",
   "testkit",
 ]);
 

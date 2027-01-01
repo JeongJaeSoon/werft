@@ -439,6 +439,17 @@ describe("every workflow a pull request starts", () => {
   });
 });
 
+test("d2-gate.yml: a newer run replaces its branch's, and no run of main is cancelled", () => {
+  const { concurrency } =
+    workflows.find((w) => w.file === "d2-gate.yml")?.workflow ?? {};
+  expect(concurrency?.["cancel-in-progress"]).toBe(true);
+  const group = (ref: string, run_id: string) =>
+    interpolate(concurrency?.group ?? "", { github: { ref, run_id } });
+  expect(group("refs/heads/a", "1")).toBe(group("refs/heads/a", "2"));
+  expect(group("refs/heads/a", "1")).not.toBe(group("refs/heads/b", "2"));
+  expect(group("refs/heads/main", "1")).not.toBe(group("refs/heads/main", "2"));
+});
+
 describe("ci.yml main push group", () => {
   const ci = workflows.find((w) => w.file === "ci.yml")?.workflow;
   const sha = "5831371f23e0f3d92496ef3ce7f8860e6158bde9";

@@ -18,14 +18,13 @@ import slackNoHome from "./slack-no-home.json" with { type: "json" };
  * the images in baseline/, plus what a picture would not say: no screen
  * scrolls sideways, every settings screen starts its breadcrumb at the same
  * x, and an agent with no Slack home channel shows no channel table and no
- * emergency stop. WEB_SNAPSHOTS_UPDATE=1 writes the taken images under
- * WEB_SNAPSHOTS_OUT/baseline instead of comparing; a reviewer other than the
- * worker who made them checks them before they are committed.
+ * emergency stop. Each image that differs is kept under
+ * WEB_SNAPSHOTS_OUT/actual: the new baseline, once a reviewer other than the
+ * worker who changed the screen has checked it.
  */
 
 const BASELINE = join(import.meta.dir, "baseline");
 const OUT = process.env.WEB_SNAPSHOTS_OUT;
-const UPDATE = process.env.WEB_SNAPSHOTS_UPDATE === "1";
 const AT = Date.parse(DEMO_FIXTURES.recorded_at);
 const AGENT = "00000000-0000-4000-8000-000200000001";
 const TIMEOUT = 300_000;
@@ -130,10 +129,6 @@ async function compared(
   file: string,
   taken: Buffer,
 ): Promise<string[]> {
-  if (UPDATE) {
-    if (OUT) await write(join(OUT, "baseline", file), taken);
-    return [];
-  }
   const expected = Bun.file(join(BASELINE, file));
   if (!(await expected.exists())) {
     if (OUT) await write(join(OUT, "actual", file), taken);
