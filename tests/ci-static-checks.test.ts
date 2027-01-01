@@ -1686,6 +1686,7 @@ test("docs/ci/checks.md names each required check by the one job that reports it
     "e2e",
     "gitleaks",
     "integration",
+    "pr-ticket-ref",
     "quickstart",
     "supply-chain",
   ]);
@@ -1709,7 +1710,7 @@ test("a documentation-only pull request still gets a result from every required 
   const rows = [
     ...section.matchAll(/^\| `([^`]+)` \| `([^`]+)` · `([^`]+)` \|/gm),
   ].map(([, name, file, id]) => ({ name, file: file ?? "", id: id ?? "" }));
-  expect(rows).toHaveLength(6);
+  expect(rows).toHaveLength(7);
   for (const row of rows) {
     const { on, jobs } = Bun.YAML.parse(
       readFileSync(join(root, ".github/workflows", row.file), "utf8"),

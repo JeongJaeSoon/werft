@@ -679,8 +679,12 @@ describe("Werft가 저절로 한 일", () => {
   });
 
   test("사람이 비활성화한 줄에는 까닭 칸이 없다", async () => {
-    await show([receipt({ action: "disable_member" })]);
+    const grid = await show([
+      receipt({ action: "disable_member" }),
+      receipt({ action: "disable_member", actor: nobody, automatic: true }),
+    ]);
     expect(facts(beside())).not.toHaveProperty("까닭");
+    expect(lines(grid)[1]?.[1]).toBe("Werft"); // No cause is known.
   });
 });
 

@@ -15,6 +15,10 @@ const FIELDS = 5;
  * it does for a server's prepared statements. `PGlite.query` sends each as the
  * unnamed one, which is parsed and planned at every call.
  *
+ * A statement called again can answer otherwise than a fresh one in three cases:
+ * a time literal after the time zone changed, the literal 'now', and a column
+ * narrowed from bigint to int.
+ *
  * Returns what forgets the names, for a database put back to before them.
  */
 export function keepLongPlans(client: PGlite): () => void {
