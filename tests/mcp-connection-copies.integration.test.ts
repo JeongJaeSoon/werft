@@ -236,7 +236,7 @@ integration("the SQL that reads whose MCP connection a channel uses", () => {
       userId,
       name: "mine",
       instructions: "look",
-      askedOn: { method: "web_session", web_session_id: randomUUID() },
+      askedOn: { method: "web_session", web_session_id: randomUUID() } as never,
       schedule: { kind: "daily", time: "09:00" } as never,
       timeZone: "Asia/Seoul" as never,
       state: "on",
