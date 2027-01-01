@@ -17,6 +17,7 @@ export type {
 } from "../sessions/archive-objects.ts";
 export { LOST_VERSION } from "../sessions/archive-objects.ts";
 export { SESSION_DEFER_REASON_SQL } from "../sessions/cleanup-sweep.ts";
+export { purgeEndedWorkerCredentials } from "../sessions/ended-worker-credentials.ts";
 export {
   archiveSessionEvents,
   restoreSessionEvents,

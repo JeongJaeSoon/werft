@@ -503,11 +503,10 @@ sessionArchive:
   nodeSelector: {}
   tolerations: []
 
-# Purges the sessions deleted as long unused whose restore days ran out: their
-# objects, then their content rows. A session is deleted only while the
-# cleanup of unused sessions is on, so with it off this finds nothing. A
-# session comes due on any day, so it runs daily; one it finds later is purged
-# later, never earlier. Must not run while a backup is being taken.
+# Deletes the conversations and the sessions long unused whose seven days ran
+# out: their words, their sessions and the files of them, then the worker
+# tokens that ended some days ago. One comes due on any day, so it runs daily;
+# one it finds later is deleted later, never earlier. Must not run while a backup is being taken.
 sessionPurge:
   enabled: true
   schedule: "0 6 * * *"
