@@ -1,12 +1,21 @@
 import {
   keepPreviousData,
+  type QueryClient,
   queryOptions,
   useInfiniteQuery,
+  useQueries,
   useQuery,
+  useQueryClient,
 } from "@tanstack/react-query";
-import { type ApiClient, type components, unwrap } from "@werft-ai/client";
+import {
+  type ApiClient,
+  type components,
+  isApiError,
+  unwrap,
+} from "@werft-ai/client";
 import { queryKeysOf, readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
+import { retryWaitMs } from "../../dm-state.ts";
 import type { JudgmentAnswer, JudgmentReason } from "./judgment-reasons.ts";
 import { UNVERIFIED_POLL_MS } from "./shared.ts";
 
@@ -154,6 +163,118 @@ export function useSlackInstructionsHead(
   });
 }
 
+/** The ids one lookup takes. */
+const LOOKUP_IDS = 50;
+
+/**
+ * The last lookup sent for each cache. Slack is asked once per channel, so a
+ * lookup waits for the one before: never more than one's channels at once.
+ */
+const lastLookup = new WeakMap<QueryClient, Promise<unknown>>();
+
+const channelNamesKey = (client: ApiClient, agentId: string) =>
+  [...slackKey(client, agentId), "channel-names"] as const;
+
+const channelNamesQuery = (
+  client: ApiClient,
+  agentId: string,
+  wanted: readonly string[],
+) =>
+  queryOptions({
+    queryKey: [...channelNamesKey(client, agentId), wanted],
+    queryFn: ({ client: cache, signal }) => {
+      const before = lastLookup.get(cache);
+      const read = (async () => {
+        await before;
+        // Whoever asked may have left while it waited.
+        if (signal.aborted) throw signal.reason;
+        return unwrap(
+          client.GET("/v1/agents/{id}/slack-channels", {
+            params: { path: { id: agentId }, query: { ids: wanted.join(",") } },
+            signal,
+          }),
+        );
+      })();
+      lastLookup.set(
+        cache,
+        read.catch(() => {}),
+      );
+      return read;
+    },
+    staleTime: 60_000,
+    retry: false,
+  });
+
+/** An answer from before Slack stopped answering says nothing of now. */
+const saidNow = <T extends { archived?: boolean; deleted?: boolean }>(
+  said: T,
+  isError: boolean,
+) => ({
+  ...said,
+  archived: !isError && said.archived === true,
+  deleted: !isError && said.deleted === true,
+});
+
+/**
+ * What Slack says of every one of the IDs, by ID, however many: a part of
+ * them at a time, each told as it comes. A part Slack did not answer for is
+ * asked about again once its wait is over.
+ */
+export function useSlackChannelsSaid(
+  agentId: string,
+  ids: readonly string[],
+  enabled: boolean,
+) {
+  const { client } = useWerft();
+  const cache = useQueryClient();
+  const wanted = [...new Set(ids)].sort();
+  const parts = Array.from(
+    { length: Math.ceil(wanted.length / LOOKUP_IDS) },
+    (_, at) => wanted.slice(at * LOOKUP_IDS, (at + 1) * LOOKUP_IDS),
+  );
+  const reads = useQueries({
+    queries: parts.map((part) => {
+      const query = channelNamesQuery(client, agentId, part);
+      return {
+        ...query,
+        enabled,
+        refetchInterval: ({ state }: { state: { error: unknown } }) =>
+          isApiError(state.error, "BACKEND_UNAVAILABLE")
+            ? retryWaitMs(state.error)
+            : false,
+        // One id more or fewer moves the others between parts: until a new
+        // part is answered, what the last ones said of its ids stands.
+        placeholderData: () => {
+          const last = new Map(
+            cache
+              .getQueryCache()
+              .findAll({
+                queryKey: channelNamesKey(client, agentId),
+                predicate: ({ state }) => state.status === "success",
+              })
+              .sort((a, b) => a.state.dataUpdatedAt - b.state.dataUpdatedAt)
+              .flatMap(
+                ({ state }) =>
+                  (
+                    state.data as components["schemas"]["LookupSlackChannelsResponse"]
+                  ).items,
+              )
+              .map((item) => [item.id, item] as const),
+          );
+          return { items: part.flatMap((id) => last.get(id) ?? []) };
+        },
+      };
+    }),
+  });
+  return new Map(
+    reads.flatMap(({ data, isError }) =>
+      (data?.items ?? []).map(
+        (item) => [item.id, saidNow(item, isError)] as const,
+      ),
+    ),
+  );
+}
+
 /**
  * Channel names for the IDs, at most 50 per read. Whoever does not manage the
  * agent is named only the channels it is connected to.
@@ -164,20 +285,12 @@ export function useSlackChannelNames(
   enabled = true,
 ) {
   const { client } = useWerft();
-  const wanted = [...new Set(ids)].sort().slice(0, 50);
+  const wanted = [...new Set(ids)].sort().slice(0, LOOKUP_IDS);
   return useQuery({
+    ...channelNamesQuery(client, agentId, wanted),
     enabled: enabled && wanted.length > 0,
-    queryKey: [...slackKey(client, agentId), "channel-names", wanted],
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/agents/{id}/slack-channels", {
-          params: { path: { id: agentId }, query: { ids: wanted.join(",") } },
-        }),
-      ),
     // One id fewer to ask for keeps the other names on screen.
     placeholderData: keepPreviousData,
-    staleTime: 60_000,
-    retry: false,
   });
 }
 
@@ -193,13 +306,7 @@ export function useSlackHome(
   const id = home?.external_surface_id;
   const read = useSlackChannelNames(agentId, id ? [id] : [], enabled);
   const said = read.data?.items.find((item) => item.id === id);
-  return (
-    said && {
-      ...said,
-      archived: !read.isError && said.archived === true,
-      deleted: !read.isError && said.deleted === true,
-    }
-  );
+  return said && saidNow(said, read.isError);
 }
 
 export function useSlackProactive(agentId: string) {

@@ -4717,6 +4717,129 @@ describe("Slack private channel states", () => {
     },
   );
 
+  const connectedMany = (count: number) =>
+    Array.from({ length: count }, (_, at) => ({
+      ...gone,
+      status: "ready" as const,
+      id: `00000000-0000-4000-8000-${String(1000 + at).padStart(12, "0")}`,
+      external_surface_id: `C9${String(at).padStart(3, "0")}`,
+    }));
+  /** What Slack says of the ids a lookup asks about. */
+  const saidOf = (request: Request, archived: (id: string) => boolean) =>
+    (new URL(request.url).searchParams.get("ids") ?? "")
+      .split(",")
+      .map((id) => ({
+        id,
+        name: `old-${id}`,
+        state: "known" as const,
+        ...(archived(id) ? { archived: true } : {}),
+      }));
+
+  test.each([
+    ["all of them", "C9000", 60],
+    ["only those after the first fifty", "C9050", 10],
+  ])(
+    "every one of 60 connected channels is asked about, a part at a time: %s archived",
+    async (_, from, ended) => {
+      const archived = (id: string) => id >= from && id.startsWith("C9");
+      let [running, most] = [0, 0];
+      const asked: string[] = [];
+      renderAt(DETAIL, {
+        ...routes(APP, true),
+        [`GET ${PATH}/slack-bindings`]: () =>
+          json(200, { items: [BINDING, ...connectedMany(60)] }),
+        [`GET ${PATH}/slack-channels`]: async (request: Request) => {
+          const items = saidOf(request, archived);
+          most = Math.max(most, ++running);
+          await Bun.sleep(20);
+          running -= 1;
+          asked.push(...items.map(({ id }) => id));
+          expect(items.length).toBeLessThanOrEqual(50);
+          return json(200, { items });
+        },
+      });
+      const list = await screen.findByRole("list", { name: "연결된 채널" });
+      await waitFor(() =>
+        expect(within(list).queryAllByText("삭제됨")).toHaveLength(ended),
+      );
+      expect(
+        within(list).getAllByRole("button", { name: /빼기$/ }),
+      ).toHaveLength(ended);
+      expect(within(list).getAllByRole("switch")).toHaveLength(61 - ended);
+      expect(new Set(asked).size).toBe(61);
+      expect(most).toBe(1);
+    },
+  );
+
+  test("the part Slack does not answer for stays ordinary and is asked about again later, the rest still told", async () => {
+    let limited = true;
+    const {
+      services: { queryClient },
+    } = renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack-bindings`]: () =>
+        json(200, { items: [BINDING, ...connectedMany(60)] }),
+      [`GET ${PATH}/slack-channels`]: (request: Request) => {
+        const items = saidOf(request, (id) => id.startsWith("C9"));
+        if (limited && items.some(({ id }) => id === "C9000"))
+          return new Response(
+            apiError(503, "BACKEND_UNAVAILABLE", "limited").body,
+            { status: 503, headers: { "Retry-After": "40" } },
+          );
+        return json(200, { items });
+      },
+    });
+    const list = await screen.findByRole("list", { name: "연결된 채널" });
+    const ended = (count: number) =>
+      waitFor(() =>
+        expect(within(list).queryAllByText("삭제됨")).toHaveLength(count),
+      );
+    // The home and 49 more are in the part refused.
+    await ended(11);
+    const paces = pacesOf(queryClient, "channel-names");
+    expect(paces.filter(Boolean)).toEqual([40_000]);
+    limited = false;
+    await queryClient.refetchQueries({
+      predicate: ({ state }) => state.status === "error",
+    });
+    await ended(60);
+  });
+
+  test("taking one channel off leaves the others as Slack said, though they are asked about anew", async () => {
+    let rows = connectedMany(60);
+    let hold: Promise<unknown> = Promise.resolve();
+    const {
+      services: { queryClient },
+    } = renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack-bindings`]: () =>
+        json(200, { items: [BINDING, ...rows] }),
+      [`GET ${PATH}/slack-channels`]: async (request: Request) => {
+        await hold;
+        return json(200, {
+          items: saidOf(request, (id) => id.startsWith("C9")),
+        });
+      },
+    });
+    const list = await screen.findByRole("list", { name: "연결된 채널" });
+    const ended = (count: number) =>
+      waitFor(() =>
+        expect(within(list).queryAllByText("삭제됨")).toHaveLength(count),
+      );
+    await ended(60);
+    const answers = Promise.withResolvers<void>();
+    hold = answers.promise;
+    rows = rows.slice(1);
+    await queryClient.invalidateQueries({
+      predicate: ({ queryKey }) => queryKey.at(-1) === "bindings",
+    });
+    await waitFor(() =>
+      expect(within(list).queryAllByText(/^#old-C9/)).toHaveLength(59),
+    );
+    await ended(59);
+    answers.resolve();
+  });
+
   test("an archived channel is an ordinary one again once unarchived, and while Slack does not answer", async () => {
     let answer = () =>
       json(200, {

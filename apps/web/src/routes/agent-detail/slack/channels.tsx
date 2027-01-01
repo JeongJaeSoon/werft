@@ -81,8 +81,8 @@ import { JoinTrouble, joinTroubleOf } from "./join-trouble.tsx";
 import {
   slackKey,
   useSlackBindings,
-  useSlackChannelNames,
   useSlackChannels,
+  useSlackChannelsSaid,
   useSlackConversation,
   useSlackHome,
 } from "./queries.ts";
@@ -669,7 +669,7 @@ export function SlackChannels({
       ? [row.external_surface_id]
       : [],
   );
-  const lookedUpNames = useSlackChannelNames(
+  const lookedUp = useSlackChannelsSaid(
     agentId,
     unlistedIds,
     !manages || !unsearched.isPending,
@@ -758,37 +758,31 @@ export function SlackChannels({
   const changeAccount = (row: Binding, name: string, on: boolean) =>
     edit("account", row, name, { agent_account: on });
   const lookedUpOf = (row: Binding) =>
-    lookedUpNames.data?.items.find(
-      (item) => item.id === row.external_surface_id,
-    ) ?? (row.home ? homeInfo : undefined);
-  /**
-   * Why the channel can be used no more, by Slack's own word. An answer from
-   * before Slack stopped answering is not one.
-   */
+    lookedUp.get(row.external_surface_id ?? "") ??
+    (row.home ? homeInfo : undefined);
+  /** Why the channel can be used no more, by Slack's own word. */
   const endOf = (row: Binding): "deleted" | "archived" | null => {
     if (row.status === "gone") return "deleted";
-    const said = row.home
-      ? homeInfo
-      : lookedUpNames.isError
-        ? undefined
-        : lookedUpOf(row);
-    return said?.deleted ? "deleted" : said?.archived ? "archived" : null;
+    // The home is asked about alone too: either answer will do.
+    const said = [lookedUpOf(row), row.home ? homeInfo : undefined];
+    if (said.some((one) => one?.deleted)) return "deleted";
+    return said.some((one) => one?.archived) ? "archived" : null;
   };
   const inactive = (row: Binding) => !isLive(row) || endOf(row) !== null;
   const nameOf = (row: Binding): string => {
     const known = row.external_surface_id
       ? names[row.external_surface_id]
       : undefined;
-    const lookedUp = lookedUpOf(row);
+    const said = lookedUpOf(row);
     // The bot could not join an archived channel, and Slack says nothing new.
     const archived =
       endOf(row) === null && row.membership?.error === ARCHIVED_ERROR;
     const name =
-      known?.name ?? (lookedUp?.state === "known" ? lookedUp.name : undefined);
+      known?.name ?? (said?.state === "known" ? said.name : undefined);
     if (name)
       return archived ? t("slack.archivedChannel", { name }) : `#${name}`;
     return row.surface_kind === "private_channel" ||
-      (archived && lookedUp?.state === "unknown")
+      (archived && said?.state === "unknown")
       ? t("slack.privateChannel")
       : t("slack.channelId", { id: row.external_surface_id ?? "" });
   };
