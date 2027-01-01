@@ -20,7 +20,6 @@
 //   browser.mjs <run> type-password <css|@N> <who>  <who>'s password, for a form that asks for it again, never printed
 //   browser.mjs <run> press <text|css> [Key]     focus it, then a real key (Enter): click leaves focus where it was
 //   browser.mjs <run> key <Key> [count] | eval <expr>   @N: the Nth field in <main>, from 0
-//   browser.mjs <run> measure <name>              evidence/layout/<name>.json for layout-report.mjs
 //   browser.mjs <run> slack-consent [team] [nameless]  in-page Slack link start, mock consent, open the callback
 //   browser.mjs <run> slack-install-consent <agent id> [deny]   finish a UI-started install through mock consent
 //
@@ -795,22 +794,6 @@ switch (cmd) {
       await sleep(120);
       console.log(JSON.stringify(await focused()));
     }
-    break;
-  }
-  case "measure": {
-    // Geometry for layout-report.mjs; see measure-layout.js for the fields.
-    await settle();
-    const m = await evaluate(
-      readFileSync(new URL("./measure-layout.js", import.meta.url), "utf8"),
-    );
-    if (typeof m === "string") throw new Error(m);
-    m.path = masked(m.path);
-    const file = join(run, "evidence", "layout", `${args[0]}.json`);
-    mkdirSync(join(run, "evidence", "layout"), { recursive: true });
-    writeFileSync(file, `${JSON.stringify(m, null, 1)}\n`);
-    console.log(
-      `${file} ${m.path} ${W}px ${THEME} gaps=${m.gaps.length} cards=${m.cards.length} scrollWidth=${m.scrollWidth}`,
-    );
     break;
   }
   case "eval":
