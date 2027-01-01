@@ -7,6 +7,7 @@ import {
   approvalCallReach,
   type ChannelMembership,
   type DeliveryOutcome,
+  type PostFact,
   type SurfaceApprovalCalls,
   type SurfaceOutboxBody,
   type SurfaceOutboxWriter,
@@ -59,19 +60,24 @@ export function createSlackApprovalCalls(deps: {
       userId: user_id,
     }));
 
-  /** As `notMember`, of a message that is up and about to change. */
+  const inEach = (answers: readonly ChannelMembership[]): PostFact =>
+    answers.includes("not_member")
+      ? "no"
+      : answers.includes("unconfirmed")
+        ? "unknown"
+        : "yes";
+
+  /** As `isMember`, of a message that is up and about to change. */
   const mayRead = async ({
     workspaceId,
     body: { member_of },
   }: {
     workspaceId: string;
     body: SurfaceOutboxBody;
-  }): Promise<"yes" | "no" | "unknown"> => {
-    if (member_of === undefined) return "yes";
-    const answers = await answersOf(workspaceId, channelsOf(member_of));
-    if (answers.includes("not_member")) return "no";
-    return answers.includes("unconfirmed") ? "unknown" : "yes";
-  };
+  }): Promise<PostFact> =>
+    member_of === undefined
+      ? "yes"
+      : inEach(await answersOf(workspaceId, channelsOf(member_of)));
 
   // Each person's place in a channel as Slack says now, and the try to make
   // later while it does not; null once none is left.
@@ -107,19 +113,15 @@ export function createSlackApprovalCalls(deps: {
 
   /**
    * Work of private channels is told in a direct message only to a member of
-   * each, as Slack says now; null lets the message go.
+   * each, as Slack says now. `later`: when Slack is to be asked again.
    */
-  const notMember = async (
+  const isMember = async (
     input: RowDeliveryInput,
-  ): Promise<DeliveryOutcome | null> => {
+  ): Promise<{ may: PostFact; later: DeliveryOutcome | null }> => {
     const asked = input.row.body.member_of;
-    if (asked === undefined) return null;
+    if (asked === undefined) return { may: "yes", later: null };
     const { answers, later } = await membership(input, channelsOf(asked));
-    if (answers.includes("not_member")) {
-      return { kind: "failed", code: "not_member" };
-    }
-    if (!answers.includes("unconfirmed")) return null;
-    return later ?? { kind: "failed", code: "member_unconfirmed" };
+    return { may: inEach(answers), later };
   };
 
   /** The message opened with its work's channel, while Slack says it is public. */
@@ -235,5 +237,5 @@ export function createSlackApprovalCalls(deps: {
     return outcome;
   };
 
-  return { notMember, mayRead, namingChannel, call };
+  return { isMember, mayRead, namingChannel, call };
 }

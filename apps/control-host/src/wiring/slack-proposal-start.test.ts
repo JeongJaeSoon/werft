@@ -615,7 +615,10 @@ describe("a look-around run's card [Start] through the API role's interactions",
     wired.answerNextPost(slack.promise);
 
     await wired.press(slackUserId);
-    while (wired.posts.length === 0) await Bun.sleep(5);
+    while (wired.posts.length === 0) {
+      wired.sendPosts();
+      await Bun.sleep(5);
+    }
     await wired.press(slackUserId);
     expect(await wired.results(1)).toEqual(["proposal:already_started"]);
     slack.resolve({ ok: false, error: "channel_not_found" });

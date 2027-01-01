@@ -150,6 +150,7 @@ export * from "./access-control/ports/mcp-connection-facts.ts";
 export * from "./access-control/session-tools.ts";
 export * from "./access-control/shared-channel-use.ts";
 export * from "./access-control/use/api-connection.ts";
+export * from "./access-control/use/delivery-rules.ts";
 export * from "./access-control/use/mcp-connection.ts";
 export * from "./access-control/use/mcp-connection-rules.ts";
 export * from "./access-control/use/memory-rules.ts";

@@ -1439,6 +1439,7 @@ export { keepWebReadRefusal, threadOfRoutineRun } from "./surface/index.ts";
 export * from "./surface/judgment-answers.ts";
 export * from "./surface/judgment-review.ts";
 export * from "./surface/look-around-posts.ts";
+export { createPostgresLookAroundStartPosts } from "./surface/look-around-start-posts.ts";
 export * from "./surface/m1-judgments.ts";
 export * from "./surface/mcp-connection-impact.ts";
 export * from "./surface/member-notices.ts";

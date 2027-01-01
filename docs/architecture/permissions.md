@@ -460,6 +460,7 @@ DB의 표와 열 이름은 역할의 이름이 바뀌기 전의 것이 남아 �
 | 연결을 쓰지 않는 자리와 부탁한 사람 | `session-tools-gate.ts`, `access-control/attempt-requesters.ts` |
 | 도구의 허용과 차단 | `mcp-tool-decision.ts` |
 | 읽고 적는 기억 | `access-control/use/memory-rules.ts`, 자리는 `memory-audience.ts`([기억의 폴더](#기억의-폴더)) |
+| Slack에 글을 올릴 곳과 올려도 되는지 | `access-control/use/delivery-rules.ts`. 사실은 `slack-outbox.ts`가 보내기 바로 전에 읽는다 |
 | Werft에서 보는 사람 | `session-shares.ts`([대화와 세션을 누가 보나](view-permissions.md)) |
 | 내 계정으로 얻은 답 올리기 | `thread-posts.ts` |
 | 내 계정을 쓴 뒤 맡기기 | `handoff-confirmation.ts`, `handoff-confirmations.ts` |

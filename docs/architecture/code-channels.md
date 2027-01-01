@@ -78,7 +78,12 @@
 | `packages/adapters/chat/slack/src/slack-member-notice.ts` | 자기 계정에 대한 안내 | 그 사람의 DM에 가고 내용이 없다 |
 | `apps/control-host/src/slack/main.ts` | 쓴 사람에게 하는 안내 | 그 사람에게만 보인다 |
 | `apps/control-host/src/wiring/slack-account-asks.ts` | 자기 계정으로 일을 시작하지 못했다는 안내 | 부탁한 사람에게만 보이고 내용이 없다 |
-| `apps/control-host/src/wiring/slack-proposal-start.ts` | 시작한 제안 카드 | 세션이 생기기 전의 글이다 |
+| `packages/adapters/chat/slack/src/slack-close-card.ts` | 본인에게만 보이는 카드를 닫거나 지움 | 누른 사람에게만 보인다 |
+| `packages/adapters/chat/slack/src/slack-emoji-pick.ts` | 어느 에이전트인지 되물은 글을 지움 | 누른 사람에게만 보인다 |
+| `packages/adapters/chat/slack/src/slack-ask-menu.ts` | 메시지 메뉴로 부탁한 것의 답 | 누른 사람에게만 보이고 내용이 없다 |
+| `packages/adapters/chat/slack/src/slack-channel-join.ts` | 공개 채널에 참여 | 글이 나가지 않는다 |
+| `packages/adapters/chat/slack/src/slack-code-channel-pass.ts` | 코드 채널을 열고 닫고 PR의 상태를 보임 | 아래 표. 글은 outbox의 행으로 올린다 |
+| `apps/control-host/src/wiring/slack-proposal-start.ts` | 제안을 시작하지 못한 까닭 | 누른 사람에게만 보인다 |
 <!-- direct:end -->
 
 ## 코드 채널에만 있는 Slack 호출
