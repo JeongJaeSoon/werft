@@ -237,7 +237,7 @@ function Connections({
   return (
     <>
       <div className="flex min-h-11 flex-wrap items-center gap-x-2 max-md:py-1.5">
-        <span className="mr-2 inline-flex items-center gap-0.5 text-caption text-muted-foreground max-md:mr-0 max-md:w-full">
+        <span className="mr-2 inline-flex items-center gap-1 text-caption text-muted-foreground max-md:mr-0 max-md:w-full">
           {m.connections}
           {total > line.named.length ? (
             <b className="ml-1 font-medium text-foreground tabular-nums">
@@ -255,7 +255,7 @@ function Connections({
               {...pick(connection)}
               className={cn(
                 LINE_BUTTON,
-                "inline-flex min-h-7 min-w-0 max-w-full items-center gap-1.5 whitespace-nowrap rounded-control px-2 hover:bg-hover aria-pressed:bg-active max-lg:min-h-11 max-md:w-full max-md:rounded-none max-md:px-0",
+                "inline-flex min-h-7 min-w-0 max-w-full items-center gap-2 whitespace-nowrap rounded-control px-2 hover:bg-hover aria-pressed:bg-active max-lg:min-h-11 max-md:w-full max-md:rounded-none max-md:px-0",
               )}
             >
               <ConnectionDot state={connection.state} />
@@ -283,7 +283,7 @@ function Connections({
               aria-controls={`${id}${name}`}
               className={cn(
                 LINE_BUTTON,
-                "inline-flex min-h-7 items-center gap-1.5 whitespace-nowrap rounded-control px-2 text-muted-foreground hover:bg-hover max-lg:min-h-11 max-md:pl-0",
+                "inline-flex min-h-7 items-center gap-2 whitespace-nowrap rounded-control px-2 text-muted-foreground hover:bg-hover max-lg:min-h-11 max-md:pl-0",
               )}
               onClick={() => setOpen({ ...open, [name]: open[name] !== true })}
             >
@@ -327,7 +327,7 @@ function Connections({
                         {connection.connection_id}
                       </span>
                     </span>
-                    <span className="flex-none text-caption text-subtle-foreground max-md:flex-initial max-md:pl-3.5">
+                    <span className="flex-none text-caption text-subtle-foreground max-md:flex-initial max-md:pl-4">
                       {told(
                         m.states[connection.state],
                         factOf(connection, m, locale),

@@ -30,8 +30,12 @@ export const CONSOLE_NAMES = {
   teams: { ko: "팀", en: "Teams", ja: "チーム" },
 
   home: { ko: "현황", en: "Overview", ja: "概要" },
-  agents: { ko: "에이전트 관리", en: "Manage agents", ja: "エージェント管理" },
-  sessions: { ko: "세션 관리", en: "Sessions", ja: "セッション管理" },
+  agents: { ko: "에이전트", en: "Agents", ja: "エージェント" },
+  sessions: {
+    ko: "모든 세션",
+    en: "All sessions",
+    ja: "すべてのセッション",
+  },
   usage: { ko: "사용량", en: "Usage", ja: "利用状況" },
   achievements: { ko: "성과", en: "Achievements", ja: "成果" },
   members: { ko: "멤버", en: "Members", ja: "メンバー" },
@@ -196,7 +200,7 @@ export interface ConsoleRow {
   readonly hash?: string;
 }
 
-/** The screens beside the owner side's rows. */
+/** The screens everyone has: at the menu's top and in the account menu. */
 export const WORK_MENU = [
   { id: "inbox", to: "/inbox" },
   { id: "mySessions", to: "/my-sessions" },
@@ -209,13 +213,6 @@ export const ADMIN_MENU = [
   { id: "sessions", to: "/sessions" },
   { id: "usage", to: "/operations/usage", match: "/operations" },
   { id: "achievements", to: "/achievements" },
-  { id: "members", to: "/members", see: ["member.manage"] },
-  { id: "teams", to: "/teams", see: ["team.manage"] },
-  {
-    id: "packageSecurity",
-    to: "/package-security",
-    see: ["workspace.manage"],
-  },
   { id: "workspaceSettings", to: "/settings/workspace", see: "settings" },
 ] as const satisfies readonly ConsoleRow[];
 
@@ -283,8 +280,15 @@ export const WORKSPACE_MENU = {
       to: "/settings/workspace/conversation-runtimes",
       see: ["installation.settings.manage"],
     },
+    {
+      id: "packageSecurity",
+      to: "/package-security",
+      see: ["workspace.manage"],
+    },
   ],
   admin: [
+    { id: "members", to: "/members", see: ["member.manage"] },
+    { id: "teams", to: "/teams", see: ["team.manage"] },
     {
       id: "roles",
       to: "/settings/workspace/permissions",

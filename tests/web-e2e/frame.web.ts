@@ -40,10 +40,18 @@ const AGENT_PAGES = rows(AGENT_MENU).map((row) => pageOf(AGENT, row));
 const UNDER = (UNDER_MENU as readonly ConsoleRow[])
   .filter(({ hash }) => !hash)
   .map(({ to }) => to);
-// Everything about the workspace, an agent, a team or the person that is set.
 const ROLES = "/settings/workspace/permissions";
+// A table or two panes are these pages' whole work.
+const WHOLE_FRAME = [
+  "/audit-log",
+  "/members",
+  "/teams",
+  "/package-security",
+  ROLES,
+];
+// Everything about the workspace, an agent, a team or the person that is set.
 const SETTINGS = [
-  ...WORKSPACE.filter((path) => path !== "/audit-log" && path !== ROLES),
+  ...WORKSPACE.filter((path) => !WHOLE_FRAME.includes(path)),
   ...UNDER.filter((path) => /^\/(settings|account)/.test(path)),
   ASSISTANT,
   TEAM,
@@ -53,13 +61,8 @@ const SETTINGS = [
 ];
 // What stands over the first section here is still to go to the title's lines.
 const STARTS_LOWER = ["/settings/workspace/login", ASSISTANT];
-// The gaps inside these screens' own parts are still to go to the scale.
-const OWN_GAPS = [
-  "/settings/workspace/monitoring",
-  "/settings/workspace/transfer",
-  TEAM,
-  ...["permissions", "secrets"].map((tab) => `${AGENT}?tab=${tab}`),
-];
+const TALK = `/dm/${AGENT.slice("/agents/".length)}`;
+const SESSION = "/sessions/3bb67940-0000-4000-8000-000000000000";
 const EVERY = [
   ...new Set<string>([
     ...[...WORK_MENU, ...ADMIN_MENU, ACCOUNT_ROW].map(({ to }) => to),
@@ -275,6 +278,10 @@ function broken(width: number): string[] {
           (part) =>
             !tabs.contains(part) &&
             !part.contains(tabs) &&
+            // A phone's tabs stand over the frame, not in it, and what a
+            // finger presses of a field reaches past the line it is drawn on.
+            !part.querySelector("[data-slot=page-frame-body]") &&
+            !part.matches(".werft-line-field") &&
             box(part).top >= bottom - 1 &&
             !["absolute", "fixed"].includes(getComputedStyle(part).position),
         )
@@ -426,7 +433,10 @@ function offColumn([alone, beside]: readonly [number, number]): string[] {
   return bad;
 }
 
-/** What of a settings page is not in the sizes of type or the gaps, in words. */
+/**
+ * What of a page is not in the sizes of type, or whose gaps and room at the
+ * sides are no multiple of 4px, in words.
+ */
 function offScale(): string[] {
   const bad = new Set<string>();
   const phone = innerWidth < 768;
@@ -452,10 +462,28 @@ function offScale(): string[] {
       bad.add(`${size}px words: ${said(part)}`);
   }
   for (const part of main.querySelectorAll("*")) {
+    // The groove its choices sit in, a count on a corner, and the bars of a
+    // chart, which share its width by the number of days.
+    if (
+      !shown(part) ||
+      part.closest(
+        "[data-slot=segmented-control], [data-slot=item-count], [data-slot=bar-chart]",
+      )
+    )
+      continue;
     const style = getComputedStyle(part);
-    if (!/flex|grid/.test(style.display) || !shown(part)) continue;
-    // The groove its choices sit in.
-    if (part.matches("[data-slot=segmented-control]")) continue;
+    const room = (side: string) => {
+      const [inner, line] = [`padding-${side}`, `border-${side}-width`].map(
+        (name) => Number.parseFloat(style.getPropertyValue(name)) || 0,
+      ) as [number, number];
+      // A line round it takes its own 1px of the room.
+      return [inner, inner + line].some((px) => px % 4 === 0) ? null : inner;
+    };
+    for (const side of ["left", "right"]) {
+      const px = room(side);
+      if (px !== null) bad.add(`a gap of ${px}px ${side}: ${said(part)}`);
+    }
+    if (!/flex|grid/.test(style.display)) continue;
     if ([...part.children].filter(shown).length < 2) continue;
     for (const gap of [style.rowGap, style.columnGap])
       if ((Number.parseFloat(gap) || 0) % 4 !== 0)
@@ -510,14 +538,86 @@ describe("one frame on every screen of the menus", () => {
           ] as const))
             if (!(STARTS_LOWER.includes(path) && what.startsWith("a name at")))
               found.push(`${path}: ${what}`);
-          for (const what of await page.evaluate(offScale))
-            if (!(OWN_GAPS.includes(path) && what.startsWith("a gap")))
-              found.push(`${path}: ${what}`);
         },
         () => newPage(width),
       );
       expect(found.sort()).toEqual([]);
       expect(lists).toBeGreaterThan(5);
+    },
+    ALL_SCREENS_MS,
+  );
+
+  test.each([1440, 390])(
+    "at %d px every word is of one of the sizes of type and every gap is in steps of 4px",
+    async (width) => {
+      const found: string[] = [];
+      await spread(
+        [...new Set([...EVERY, ...SETTINGS, TALK, SESSION])],
+        4,
+        async (page, path) => {
+          await page.goto(`${site.url}${path}`);
+          await settle(page);
+          for (const what of await page.evaluate(offScale))
+            found.push(`${path}: ${what}`);
+        },
+        () => newPage(width),
+      );
+      expect(found.sort()).toEqual([]);
+    },
+    ALL_SCREENS_MS,
+  );
+
+  // Twelve columns fit a wide window, ten a laptop's. What stands beside
+  // something starts on the same line of them on every page.
+  test.each([
+    [2560, 928, 696],
+    [1440, 812, 580],
+  ])(
+    "at %d px what stands on the right starts at %d, or at %d to read what a list picked",
+    async (width, side, read) => {
+      const found: string[] = [];
+      const stands = [
+        [TALK, "[data-slot=talk-layout] > section > *", side],
+        [SESSION, "[data-slot=detail-panel]", side],
+        [
+          `/my-sessions?session=${SESSION.slice("/sessions/".length)}`,
+          "[data-slot=detail-panel]",
+          side,
+        ],
+        [ROLES, "[data-slot=detail-panel]", side],
+        ["/audit-log", "[data-slot=detail-panel]", side],
+        [AGENT, '[data-slot=section]:has(a[href*="tab=permissions"])', side],
+        ["/inbox", "[data-slot=detail-panel]", read],
+        [`${AGENT}?tab=memory`, "[data-slot=page-body] nav", 0],
+        [`${AGENT}?tab=memory`, "[data-slot=page-body] nav + *", 232],
+        // In a card, whose own room is 16px.
+        ["/operations/model-calls", "main aside", 16],
+        ["/operations/model-calls", "main aside + *", 16 + 232],
+      ] as const;
+      await spread(
+        stands,
+        4,
+        async (page, [path, part, line]) => {
+          await page.goto(`${site.url}${path}`);
+          await settle(page);
+          const at = await page
+            .locator(`main :is(${part})`)
+            .first()
+            .evaluate((element) => {
+              const frame = document.querySelector(
+                "main [data-slot=page-frame-body]",
+              ) as Element;
+              return (
+                element.getBoundingClientRect().left -
+                frame.getBoundingClientRect().left
+              );
+            });
+          if (Math.abs(at - line) > 1)
+            found.push(`${path}: ${part} at ${at}, not ${line}`);
+        },
+        () => auditedPage(width),
+      );
+      expect(found.sort()).toEqual([]);
     },
     ALL_SCREENS_MS,
   );
@@ -549,7 +649,7 @@ describe("one frame on every screen of the menus", () => {
           const frame = document.querySelector("[data-slot=page-frame-body]");
           const full = frame?.getBoundingClientRect();
           return [
-            // A phone says the title in its own bar, and the head is empty.
+            // A phone's line on top has the head's words.
             ...(innerWidth < 768 ? [] : ["[data-slot=page-header]"]),
             "[role=tablist]",
             '[role=tabpanel][data-state="active"]',
@@ -731,6 +831,21 @@ const FOLDED = ["20T06:51", "20T06:20", "18T23:55", "17T10:05"].map(
   }),
 );
 
+/** A page whose audit log has those; the demo has recorded none. */
+async function auditedPage(width: number, locale?: string) {
+  const page = await newPage(width, locale);
+  await page.route("**/v1/audit/events?*", (route) =>
+    route.fulfill({
+      json: {
+        items: FOLDED,
+        next_cursor: null,
+        retention_start: "2026-08-22T00:00:00.000Z",
+      },
+    }),
+  );
+  return page;
+}
+
 /** The folded lines' times a reader can't see whole, and how many lines. */
 function cutTimes(): string[] {
   const lines = [
@@ -739,11 +854,9 @@ function cutTimes(): string[] {
   const cut = lines.flatMap((button) => {
     const cell = button.closest("td") as HTMLElement;
     // A phone says it in the line under the name.
-    const time = [
-      ...cell.querySelectorAll<HTMLElement>(
-        "time, [data-slot=table-summary] > span > span > span:first-child",
-      ),
-    ].find((part) => part.offsetWidth > 0);
+    const time = [...cell.querySelectorAll<HTMLElement>("time")].find(
+      (part) => part.offsetWidth > 0,
+    );
     if (!time?.textContent?.includes("–")) return ["no time"];
     const range = new Range();
     range.selectNodeContents(time);
@@ -788,16 +901,7 @@ describe("in every language", () => {
     "in %s a folded line shows its first and last time whole, and a permission's code breaks between its words",
     async (locale) => {
       for (const width of [1440, 390]) {
-        const page = await newPage(width, locale);
-        await page.route("**/v1/audit/events?*", (route) =>
-          route.fulfill({
-            json: {
-              items: FOLDED,
-              next_cursor: null,
-              retention_start: "2026-08-22T00:00:00.000Z",
-            },
-          }),
-        );
+        const page = await auditedPage(width, locale);
         await page.goto(`${site.url}/audit-log`);
         await settle(page);
         expect(await page.evaluate(cutTimes)).toEqual(["2 folded"]);
@@ -1051,16 +1155,19 @@ describe("from screen to screen without a reload", () => {
 });
 
 /** Opens each window with a field that files go with. */
-const WRITES: Record<string, (page: Page) => Promise<void>> = {
+const WRITES: Record<string, (page: Page, width: number) => Promise<void>> = {
   "new conversation": async (page) => {
     await page.goto(`${site.url}/my-sessions`);
     await settle(page);
     await page.getByRole("button", { name: "새 대화", exact: true }).click();
   },
-  "new session with an agent": async (page) => {
+  "new session with an agent": async (page, width) => {
     await page.goto(`${site.url}${AGENT}`);
     await settle(page);
-    await page.locator("[data-slot=new-session] button").click();
+    if (width >= 768)
+      return page.locator("[data-slot=new-session] button").click();
+    await page.getByRole("button", { name: "더 보기", exact: true }).click();
+    await page.getByRole("menuitem", { name: "이 에이전트로 새 세션" }).click();
   },
 };
 
@@ -1075,7 +1182,7 @@ describe.each(Object.keys(WRITES))("the text of a %s", (name) => {
           json: { id: "file-1", name: "매출.csv", bytes: 12 },
         }),
       );
-      await WRITES[name]?.(page);
+      await WRITES[name]?.(page, width);
       const field = page.locator("[role=dialog] [data-slot=attach-box]");
       const text = field.locator("textarea");
       await text.waitFor();

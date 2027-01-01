@@ -41,6 +41,7 @@ export const sessionListKo = {
     "에이전트가 일하다가 걸어 둔 일입니다. PR에 소식이 오거나, 기다리던 답글이 달리거나, 스레드를 다시 보기로 한 때가 되면 이어서 합니다.",
   "mySessions.stopped": "사람이 볼 일",
   "mySessions.when": "시각",
+  "mySessions.emptyOf": "이 에이전트와 시작한 세션이 없습니다.",
   "mySessions.empty":
     "아직 세션이 없습니다. 에이전트에게 일을 맡기거나, 대화하다 길어지는 일을 세션으로 이어 갈 수 있습니다.",
   "sessionList.departed": "요청자가 나간 열린 세션만 보는 중입니다.",
@@ -198,6 +199,7 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
     "What agents set for themselves while working. They go on when a pull request has news, a reply they wait for comes, or it is time to look at a thread again.",
   "mySessions.stopped": "Needs a look",
   "mySessions.when": "When",
+  "mySessions.emptyOf": "You have not started a session with this agent.",
   "mySessions.empty":
     "No sessions yet. Start a session with an agent, or continue a longer conversation as a session.",
   "sessionList.departed": "Showing only open sessions whose requester left.",
@@ -358,6 +360,7 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
     "エージェントが作業の途中で見守ると決めたものです。PRに動きがあったとき、待っていた返信が来たとき、スレッドをもう一度見る時刻になったときに続けます。",
   "mySessions.stopped": "人の確認が必要",
   "mySessions.when": "日時",
+  "mySessions.emptyOf": "このエージェントと始めたセッションはありません。",
   "mySessions.empty":
     "セッションはまだありません。エージェントに作業を依頼するか、長くなる会話をセッションとして続けられます。",
   "sessionList.departed":

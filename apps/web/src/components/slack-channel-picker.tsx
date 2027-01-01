@@ -74,7 +74,7 @@ export function SlackChannelPicker({
   const settled = search !== null && !found.isFetching;
   const nothing = settled && !found.isError && items.length === 0;
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-2">
       <Input
         name="managing-slack-channel"
         className="max-w-80"

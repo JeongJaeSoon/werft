@@ -42,8 +42,8 @@ export function ChatHead({
     <header
       data-slot="page-header"
       data-under={under || undefined}
-      // A phone's room above is what a thumb needs to press the first line.
-      className="flex min-w-0 flex-none items-center justify-between gap-4 border-b border-transparent pb-4 transition-colors data-under:border-border motion-reduce:transition-none max-md:items-start max-md:pt-2.5"
+      // Its title starts where every other page's does.
+      className="flex min-w-0 flex-none items-center justify-between gap-4 border-b border-transparent pb-4 transition-colors data-under:border-border motion-reduce:transition-none max-md:items-start max-md:pb-2 md:pt-4"
     >
       <div className="flex min-w-0 gap-3">
         <span className="mt-0.5 flex size-10 flex-none max-md:hidden">
@@ -67,7 +67,7 @@ export function ChatHead({
                 {state}
               </span>
             ) : null}
-            <span className="flex flex-none items-center gap-1.5 empty:hidden">
+            <span className="flex flex-none items-center gap-2 empty:hidden">
               {tags}
             </span>
           </div>

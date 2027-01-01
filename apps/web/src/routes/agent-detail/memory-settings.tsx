@@ -110,7 +110,7 @@ export function MemorySettings({
   if (read.data === undefined) {
     return (
       // Shaped as below, so that `children` are not mounted, and read, twice.
-      <div className="flex min-w-0 flex-col gap-1.5">
+      <div className="flex min-w-0 flex-col gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
           {children}
         </div>
@@ -130,7 +130,7 @@ export function MemorySettings({
   );
   const title = t("memoryAccess.agent.title");
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-2">
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
         {children}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 max-md:w-full max-md:justify-between md:ml-auto">

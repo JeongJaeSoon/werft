@@ -183,7 +183,7 @@ export function SecretsTable({
                   )}
                 </TableCell>
                 <TableCell>
-                  <span className="flex items-center gap-1.5">
+                  <span className="flex items-center gap-2">
                     {changedOn(locale, secret.updated_at)} ·
                     {secret.updated_by_name === null ? null : (
                       <MemberPhoto

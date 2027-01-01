@@ -310,7 +310,7 @@ export const skillRepositoryPendingVersionSchema = z
     }),
     baseline: skillRepositoryNoticePointSchema.nullable().meta({
       description:
-        "The approved version its automatic check measured it from; null for a first version.",
+        "The approved version its security scan measured it from; null for a first version.",
     }),
     current: skillRepositoryNoticePointSchema.nullable().meta({
       description:
@@ -321,11 +321,11 @@ export const skillRepositoryPendingVersionSchema = z
         "GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same.",
     }),
     checked_at: timestampSchema.nullable().meta({
-      description: "When the automatic check passed it.",
+      description: "When the security scan passed it.",
     }),
     warnings: z.array(skillGateFindingSchema).meta({
       description:
-        "What the automatic check found and let through, in what changed since the baseline.",
+        "What the security scan found and let through, in what changed since the baseline.",
     }),
     notices: z.array(skillGateFindingSchema).meta({
       description:
@@ -489,7 +489,7 @@ export const skillRepositorySkillSchema = z
     }),
     pending_version: skillRepositoryPendingVersionSchema.nullable().meta({
       description:
-        "The one version of the skill waiting for a manager's approval, as its automatic check passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version.",
+        "The one version of the skill waiting for a manager's approval, as its security scan passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version.",
     }),
     last_check: skillRepositorySkillCheckSchema.nullable().meta({
       description:

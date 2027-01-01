@@ -125,7 +125,7 @@ export function ApprovalCard({
             {summary.target === null ? null : (
               <>
                 {" "}
-                <code className="rounded-control bg-muted px-1.5 py-0.5 font-mono text-caption">
+                <code className="rounded-control bg-muted px-2 py-0.5 font-mono text-caption">
                   {summary.target}
                 </code>
               </>
@@ -161,7 +161,7 @@ export function ApprovalCard({
           <Button
             type="button"
             size="sm"
-            className="border border-transparent px-2.5"
+            className="border border-transparent px-3"
             disabled={blocked && !pending}
             aria-disabled={pending || undefined}
             once={true}
@@ -178,7 +178,7 @@ export function ApprovalCard({
             type="button"
             variant="outline"
             size="sm"
-            className="border-border-strong bg-card px-2.5"
+            className="border-border-strong bg-card px-3"
             disabled={blocked && !pending}
             aria-disabled={pending || undefined}
             once={true}

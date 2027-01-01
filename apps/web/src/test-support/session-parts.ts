@@ -21,6 +21,20 @@ export async function sessionCommand(name: string): Promise<HTMLElement> {
   return within(await sessionMenu()).findByRole("menuitem", { name });
 }
 
+/** The ⋯ menu at the end of a listed session's row, opened and read in full. */
+export async function rowMenuOf(name: string): Promise<HTMLElement> {
+  const { screen, waitFor } = await liveTesting();
+  const label = `대화 메뉴: ${name}`;
+  await (await setupUser()).click(
+    await screen.findByRole("button", { name: label }),
+  );
+  const menu = await screen.findByRole("menu", { name: label });
+  await waitFor(() => {
+    if (menu.hasAttribute("aria-busy")) throw new Error("still reading");
+  });
+  return menu;
+}
+
 /** Opens what the details tab folds; the tab itself may be another. */
 export async function unfoldDetails(): Promise<void> {
   const { act, waitFor } = await liveTesting();

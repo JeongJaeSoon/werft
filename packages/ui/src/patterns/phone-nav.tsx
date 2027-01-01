@@ -29,6 +29,8 @@ export type PhoneHeaderProps = Omit<ComponentProps<"header">, "title"> & {
   readonly icon?: ReactNode;
   /** The page's title. The page's own `h1` should then not repeat it on a phone. */
   readonly title?: ReactNode;
+  /** Receives where a page puts a quiet line under its title. */
+  readonly underRef?: ((element: HTMLElement | null) => void) | undefined;
   /** `PhoneHeaderButton`s at the line's end. */
   readonly actions?: ReactNode;
 };
@@ -38,6 +40,7 @@ export function PhoneHeader({
   back,
   icon,
   title,
+  underRef,
   actions,
   className,
   ...props
@@ -61,14 +64,25 @@ export function PhoneHeader({
           {icon}
         </span>
       ) : null}
-      <span
-        data-slot="phone-header-title"
-        className="min-w-0 flex-1 truncate font-semibold text-part tracking-[-0.015em]"
-      >
-        {title}
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span
+          data-slot="phone-header-title"
+          className="truncate font-semibold text-part tracking-[-0.015em] has-[+:not(:empty)]:leading-5"
+        >
+          {title}
+        </span>
+        {underRef ? (
+          <span
+            ref={underRef}
+            className="flex min-w-0 items-center gap-2 truncate text-caption text-muted-foreground leading-4 empty:hidden [&_*]:text-caption [&_*]:leading-4"
+          />
+        ) : null}
       </span>
+      {/* A menu's own ⋯ button stands here as the others do. */}
       {actions ? (
-        <span className="flex flex-none items-center gap-2">{actions}</span>
+        <span className="flex flex-none items-center gap-2 [&_[data-size=icon-sm]>svg]:size-5 [&_[data-size=icon-sm]]:size-9">
+          {actions}
+        </span>
       ) : null}
     </header>
   );
@@ -186,7 +200,7 @@ export function PhoneTab({
     ...child?.props,
     "data-slot": "phone-tab",
     className: cn(
-      "flex min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-caption text-subtle-foreground [--werft-text-xs:0.75rem] leading-4 no-underline",
+      "flex min-w-0 flex-col items-center justify-center gap-1 text-caption text-subtle-foreground [--werft-text-xs:0.75rem] leading-4 no-underline",
       "hover:no-underline aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text",
       FOCUS,
       className,
@@ -231,7 +245,10 @@ export function PhoneMenuTile({
   );
 }
 
-/** The rows of a menu page such as the phone's "More": lines between them, no frame. */
+/**
+ * The rows of a menu page such as the phone's "More": lines between them, no
+ * frame. Once one row has a line under its title, all are as tall as it.
+ */
 export function PhoneMenu({
   className,
   ...props
@@ -239,14 +256,17 @@ export function PhoneMenu({
   return (
     <ul
       data-slot="phone-menu"
-      className={cn("m-0 flex list-none flex-col p-0", className)}
+      className={cn(
+        "m-0 flex list-none flex-col p-0 has-[[data-slot=phone-menu-description]]:[&_[data-slot=phone-menu-row]]:min-h-(--werft-phone-row-two)",
+        className,
+      )}
       {...props}
     />
   );
 }
 
 /**
- * One row of a `PhoneMenu`, at least a table row tall: the lead, the title
+ * One row of a `PhoneMenu`, as tall as a table's row: the lead, the title
  * with an optional line under it, then `end` and a chevron. Put it in an `li`.
  */
 export function PhoneMenuRow({
@@ -262,11 +282,16 @@ export function PhoneMenuRow({
 }: PhoneMenuRowProps): JSX.Element {
   const content = (
     <>
-      {lead}
+      <span className="grid size-8 flex-none place-items-center *:size-8">
+        {lead}
+      </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate font-medium">{title}</span>
         {description ? (
-          <span className="text-description text-subtle-foreground leading-5">
+          <span
+            data-slot="phone-menu-description"
+            className="mt-0.5 truncate text-description text-subtle-foreground leading-5"
+          >
             {description}
           </span>
         ) : null}
@@ -288,7 +313,7 @@ export function PhoneMenuRow({
     ...child?.props,
     "data-slot": "phone-menu-row",
     className: cn(
-      "flex min-h-(--werft-row-min-height) w-full min-w-0 items-center gap-3 border-0 border-b bg-transparent py-2.5 text-left font-normal text-control text-foreground no-underline",
+      "flex min-h-(--werft-phone-row-one) w-full min-w-0 items-center gap-3 border-0 border-b bg-transparent py-2 text-left font-normal text-control text-foreground no-underline",
       child && "hover:bg-hover hover:no-underline",
       FOCUS,
       className,

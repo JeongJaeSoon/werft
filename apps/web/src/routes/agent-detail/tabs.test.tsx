@@ -177,7 +177,7 @@ describe("에이전트 상세 탭", () => {
       within(trail)
         .getAllByRole("link")
         .map((link) => [link.textContent, link.getAttribute("href")]),
-    ).toEqual([["에이전트 관리", "/agents"]]);
+    ).toEqual([["에이전트", "/agents"]]);
     // The trail's link is the head's only one: no button back to the list.
     expect(within(header).getAllByRole("link")).toEqual(
       within(trail).getAllByRole("link"),
@@ -764,10 +764,15 @@ describe("에이전트 상세 탭", () => {
         `/sessions?status=running&agent_id=${AGENT_ID}`,
         `/sessions?status=needs_input&agent_id=${AGENT_ID}`,
       ]);
-      // Only the shell reads the list, for the characters it draws.
-      expect(
-        api.calls.filter((call) => call.path === "/v1/agents").length,
-      ).toBeLessThanOrEqual(1);
+      // Only the shell reads the list, for its rows and the characters it
+      // draws: one query, asked again by a row that comes after it failed.
+      expect([
+        ...new Set(
+          api.calls
+            .filter((call) => call.path === "/v1/agents")
+            .map((call) => call.search),
+        ),
+      ]).toEqual(["?include=summary&limit=100"]);
     });
   }
 
@@ -1117,7 +1122,7 @@ describe("에이전트 상세 탭", () => {
         [`GET ${GITHUB_SETTINGS}`]: () =>
           json(200, { ...githubSettings(), connections: [installedApp] }),
       },
-      ["Slack채널 2 · 홈 채널 #deploys연결됨", "GitHub저장소 2사용 중"],
+      ["Slack채널 2 · 홈 채널 #deploys연결됨", "GitHub저장소 2연결됨"],
     ],
     [
       "GitHub를 켰지만 고른 저장소가 없으면 저장소 수를 적지 않는다",
@@ -1127,7 +1132,7 @@ describe("에이전트 상세 탭", () => {
         [`GET ${GITHUB_SETTINGS}`]: () =>
           json(200, { ...githubSettings(), connections: [installedApp] }),
       },
-      ["Slack채널 2 · 홈 채널 #deploys연결됨", "GitHub사용 중"],
+      ["Slack채널 2 · 홈 채널 #deploys연결됨", "GitHub연결됨"],
     ],
     [
       "이름을 가린 홈 채널은 ID 없이 비공개 채널이라고만 말한다",

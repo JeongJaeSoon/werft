@@ -15,6 +15,12 @@ export {
   type TimestampLocale,
 } from "./format-timestamp.ts";
 export {
+  OwnPlaces,
+  type PhonePlaces,
+  PhonePlacesProvider,
+  usePhonePlaces,
+} from "./phone-places.tsx";
+export {
   PHONE_QUERY,
   type PhoneWindow,
   TABLET_QUERY,

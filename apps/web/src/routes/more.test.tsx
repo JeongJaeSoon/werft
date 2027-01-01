@@ -26,32 +26,44 @@ const rows = (region: HTMLElement) =>
       return [row.textContent, link?.getAttribute("href") ?? null];
     });
 
-// The owner rows of the prototype, each with what it holds under its name.
-const ADMIN_ROWS = [
+/** The rows the other tabs do not have. */
+const menu = () => screen.getByRole("list", { name: "더보기" });
+
+// Each with what it holds under its name.
+const OWNER_ROWS = [
   ["현황할 일과 오늘 완료한 작업", "/"],
-  ["에이전트 관리지침, 연결, 접속, 사람과 권한", "/agents"],
-  ["세션 관리볼 수 있는 세션과 전체 수", "/sessions"],
   ["사용량비용, 실행 현황, 도구, 에이전트 예산", "/operations/usage"],
   ["성과세션이 낸 결과와 그 비용", "/achievements"],
-  ["멤버사람과 초대", "/members"],
-  ["팀팀과 팀 멤버", "/teams"],
-  ["패키지 보안보안 업데이트, 차단, 설치 기록", "/package-security"],
   ["워크스페이스 설정연결, 실행 환경, 권한, 감사 기록", "/more/settings"],
 ];
 
-const ACCOUNT_NOTE = "언어·테마, 연동 계정, 로그인한 기기, 개인 API 키";
-
 describe("More", () => {
-  test("an owner sees every owner row, then the account: who (leading to it), logout", async () => {
+  test("an owner sees the overview, the usage, the achievements and the settings, then the account: who (leading to it), logout", async () => {
     setViewport({ width: 390, height: 844 });
     renderAt("/more", { "GET /v1/auth/me": () => json(200, me()) });
     await screen.findByRole("heading", { level: 1, name: "더보기" });
-    await waitFor(() => expect(rows(section("관리"))).toEqual(ADMIN_ROWS));
-    // The teams are a row above already.
+    await waitFor(() => expect(rows(menu())).toEqual(OWNER_ROWS));
+    // The teams are among the settings.
     expect(rows(section("내 계정"))).toEqual([
-      [`OWOwnerowner@example.com${ACCOUNT_NOTE}오너`, "/account"],
+      ["OWOwnerowner@example.com오너", "/account"],
       ["로그아웃", null],
     ]);
+  });
+
+  test("the agents and the sessions, which a tab opens, are no rows of More", async () => {
+    setViewport({ width: 390, height: 844 });
+    renderAt("/more", { "GET /v1/auth/me": () => json(200, me()) });
+    const main = within(await screen.findByRole("main"));
+    await waitFor(() => expect(rows(menu())).toHaveLength(4));
+    expect(main.queryByRole("link", { name: /에이전트$|세션$/ }) === null).toBe(
+      true,
+    );
+    const bar = within(screen.getByRole("navigation", { name: "탭 메뉴" }));
+    for (const [name, to] of [
+      ["에이전트", "/agents"],
+      ["세션", "/my-sessions"],
+    ] as const)
+      expect(bar.getByRole("link", { name }).getAttribute("href")).toBe(to);
   });
 
   test("the primary owner's own row says so, not owner", async () => {
@@ -62,19 +74,22 @@ describe("More", () => {
     });
     await screen.findByRole("heading", { level: 1, name: "더보기" });
     expect(rows(section("내 계정"))[0]).toEqual([
-      `OWOwnerowner@example.com${ACCOUNT_NOTE}프라이머리 오너`,
+      "OWOwnerowner@example.com프라이머리 오너",
       "/account",
     ]);
   });
 
   // The same rows as the sidebar gives them: the overview is the owners',
-  // members, teams and settings the managers'.
-  test("a member sees no admin-only row, and their account in its place", async () => {
+  // the settings, members and teams among them, whoever's may change some.
+  test("a member sees no admin-only row, and the teams with their account", async () => {
     renderAt("/more", { "GET /v1/auth/me": () => json(200, memberMe()) });
     await screen.findByRole("heading", { level: 1, name: "더보기" });
-    await waitFor(() =>
-      expect(rows(section("관리"))).toEqual(ADMIN_ROWS.slice(1, 5)),
-    );
+    await waitFor(() => expect(rows(menu())).toEqual(OWNER_ROWS.slice(1, 3)));
+    expect(rows(section("내 계정"))).toEqual([
+      ["OWOwnerowner@example.com멤버", "/account"],
+      ["팀팀과 팀 멤버", "/teams"],
+      ["로그아웃", null],
+    ]);
     const account = within(section("내 계정"));
     expect(account.getAllByText("멤버")).toHaveLength(1);
     expect(account.getByText("멤버").closest("a")?.getAttribute("href")).toBe(
@@ -124,10 +139,7 @@ describe("More", () => {
     });
     await screen.findByRole("heading", { level: 1, name: "더보기" });
     await waitFor(() =>
-      expect(rows(section("관리"))[0]).toEqual([
-        "현황할 일과 오늘 완료한 작업 1",
-        "/",
-      ]),
+      expect(rows(menu())[0]).toEqual(["현황할 일과 오늘 완료한 작업 1", "/"]),
     );
   });
 
@@ -140,9 +152,7 @@ describe("More", () => {
     });
     await screen.findByRole("heading", { level: 1, name: "더보기" });
     await waitFor(() =>
-      expect(rows(section("관리"))[0]?.[0]).toBe(
-        "현황할 일과 오늘 완료한 작업 1+",
-      ),
+      expect(rows(menu())[0]?.[0]).toBe("현황할 일과 오늘 완료한 작업 1+"),
     );
   });
 
@@ -161,7 +171,7 @@ describe("More", () => {
           }),
         ),
     });
-    await waitFor(() => expect(rows(section("관리"))[0]?.[0]).toMatch(/ 1$/));
+    await waitFor(() => expect(rows(menu())[0]?.[0]).toMatch(/ 1$/));
     expect(
       api.calls.filter((call) => call.path.startsWith("/v1/sessions/")),
     ).toEqual([]);
@@ -171,7 +181,7 @@ describe("More", () => {
     const { history } = renderAt("/more", {
       "GET /v1/auth/me": () => json(200, me()),
     });
-    const admin = await waitFor(() => section("관리"));
+    const admin = await waitFor(menu);
     const user = await setupUser();
     await user.click(within(admin).getByRole("link", { name: /^성과/ }));
     await waitFor(() =>
@@ -226,7 +236,7 @@ describe("More", () => {
     const { history } = renderAt("/more", {
       "GET /v1/auth/me": () => json(200, me()),
     });
-    const admin = await waitFor(() => section("관리"));
+    const admin = await waitFor(menu);
     const user = await setupUser();
     await user.click(
       within(admin).getByRole("link", { name: /^워크스페이스 설정/ }),
@@ -253,7 +263,7 @@ describe("the phone's list of the settings pages", () => {
     const { history } = renderAt("/more/settings", {
       "GET /v1/auth/me": () => json(200, me()),
     });
-    const back = await screen.findByRole("link", { name: "관리로 돌아가기" });
+    const back = await screen.findByRole("link", { name: "메뉴로 돌아가기" });
     expect(back.getAttribute("href")).toBe("/more");
     expect(back.compareDocumentPosition(section("관리"))).toBe(
       Node.DOCUMENT_POSITION_PRECEDING,

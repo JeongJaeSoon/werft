@@ -40,8 +40,10 @@ import {
   TableHeader,
   TableRow,
   Text,
+  usePhonePlaces,
 } from "@werft-ai/ui";
 import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { assistantQuery } from "../api/assistant.ts";
 import { connectionsQuery, queryKeysOf, scopedKey } from "../api/queries.ts";
 import {
@@ -366,6 +368,16 @@ function TurnOn() {
   );
 }
 
+/** On the title's line on a phone, as an agent's; elsewhere over the first part. */
+function OnPhoneLine({ children }: { readonly children: ReactNode }) {
+  const line = usePhonePlaces()?.actions;
+  return line ? (
+    createPortal(children, line)
+  ) : (
+    <div className="flex justify-end">{children}</div>
+  );
+}
+
 function Settings({ assistant }: { readonly assistant: Assistant }) {
   const { t } = useI18n();
   const notify = useNotify();
@@ -389,13 +401,13 @@ function Settings({ assistant }: { readonly assistant: Assistant }) {
         onDone={notify}
       />
       {assistant.emergency_stop || assistant.status === "archived" ? null : (
-        <div className="flex justify-end">
+        <OnPhoneLine>
           <EmergencyStopButton
             agent={assistant}
             landing={landing}
             onDone={notify}
           />
-        </div>
+        </OnPhoneLine>
       )}
       {failure === null ? null : (
         <Alert variant="amber" icon={null} role="status">

@@ -91,7 +91,7 @@ docker ps --filter label=werft.session-id --format '{{.Names}} {{.Label "werft.s
 kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
 ```
 
-- **A session in the console's session list**: press **Owner stop** at the end of its row and enter a reason. A running turn ends as failed, and the requester cannot continue the session.
+- **A session in the console's session list**: press **Owner stop** in the **⋯** menu at the end of its row and enter a reason. A running turn ends as failed, and the requester cannot continue the session.
 - **A session the list does not show**: [revoke its execution grant](/run-server/self-hosting/incident-response#2-실행-권한-회수) by its session id.
 - **A `recovery_required` session**: send the decision `close`.
 

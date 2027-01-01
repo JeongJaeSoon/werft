@@ -404,7 +404,7 @@ function AdminList({
                       lead={<MemberPhoto name={name} photo={photo} />}
                       summary={<TableFacts facts={[how, email]} />}
                     >
-                      <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <span className="flex min-w-0 flex-wrap items-center gap-2">
                         <Text as="span" weight="medium">
                           {name}
                         </Text>

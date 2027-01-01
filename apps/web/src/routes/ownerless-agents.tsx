@@ -13,6 +13,7 @@ import type {
 import { useWerft } from "@werft-ai/react";
 import { AgentFace } from "@werft-ai/react/components";
 import {
+  APP_NAV_BESIDE,
   Badge,
   Button,
   Code,
@@ -30,8 +31,15 @@ import {
   RefusalNote,
   RowList,
   SettingRow,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableFacts,
+  TableRow,
   Text,
   Link as TextLink,
+  useMediaQuery,
 } from "@werft-ai/ui";
 import { type FormEvent, useId, useState } from "react";
 import {
@@ -73,6 +81,7 @@ function OwnerlessAgents() {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const [assigning, setAssigning] = useState<Agent | null>(null);
+  const onPhone = !useMediaQuery(APP_NAV_BESIDE, true);
   const listed = useQuery(ownerlessAgentsQuery(client));
 
   if (listed.isPending) return <StatusScreen kind="loading" />;
@@ -90,67 +99,90 @@ function OwnerlessAgents() {
       />
     );
   }
+  const reasonOf = (reason: (typeof items)[number]["reason"]) =>
+    t(
+      reason === "no_manager"
+        ? "agentsWithoutManager.reason.no_manager"
+        : "agentsWithoutManager.reason.managers_inactive",
+    );
+  // A later reconciler pass marks it; until then there is no date.
+  const sinceOf = (agent: Agent) =>
+    agent.without_manager_since
+      ? t("agentsWithoutManager.since", {
+          at: formatTableDateTime(agent.without_manager_since, locale),
+        })
+      : t("agentsWithoutManager.sinceUnknown");
+  const nameOf = (agent: Agent) => (
+    <TextLink asChild className="text-foreground [overflow-wrap:anywhere]">
+      <Link to="/agents/$id" params={{ id: agent.id }}>
+        {agent.name}
+      </Link>
+    </TextLink>
+  );
+  const assign = (agent: Agent) => (
+    <Button
+      type="button"
+      size="sm"
+      variant="outline"
+      aria-label={t("agentsWithoutManager.assignFor", { name: agent.name })}
+      onClick={() => setAssigning(agent)}
+    >
+      {t("agentsWithoutManager.assign")}
+    </Button>
+  );
   return (
     <div className="flex flex-col gap-4">
-      <RowList
-        variant="joined"
-        aria-label={t("menu.agentsWithoutManager")}
-        // The settings layout zeroes the row inset; a framed list needs it.
-        className="[--werft-row-padding-x:var(--werft-space-4)]"
-      >
-        {items.map(({ agent, reason }) => (
-          <SettingRow
-            key={agent.id}
-            title={
-              <span className="flex min-w-0 items-center gap-2">
-                <AgentFace agent={agent} />
-                <TextLink asChild className="[overflow-wrap:anywhere]">
-                  <Link to="/agents/$id" params={{ id: agent.id }}>
-                    {agent.name}
-                  </Link>
-                </TextLink>
-              </span>
-            }
-            badge={
-              <Badge variant="amber">
-                {t(
-                  reason === "no_manager"
-                    ? "agentsWithoutManager.reason.no_manager"
-                    : "agentsWithoutManager.reason.managers_inactive",
-                )}
-              </Badge>
-            }
-            description={
-              <>
-                <Code>{agent.slug}</Code>
-                {" · "}
-                {/* A later reconciler pass marks it; until then there is no date. */}
-                {agent.without_manager_since
-                  ? t("agentsWithoutManager.since", {
-                      at: formatTableDateTime(
-                        agent.without_manager_since,
-                        locale,
-                      ),
-                    })
-                  : t("agentsWithoutManager.sinceUnknown")}
-              </>
-            }
-            actions={
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                aria-label={t("agentsWithoutManager.assignFor", {
-                  name: agent.name,
-                })}
-                onClick={() => setAssigning(agent)}
-              >
-                {t("agentsWithoutManager.assign")}
-              </Button>
-            }
-          />
-        ))}
-      </RowList>
+      {onPhone ? (
+        <TableContainer label={t("menu.agentsWithoutManager")}>
+          <Table stackOnPhone aria-label={t("menu.agentsWithoutManager")}>
+            <TableBody>
+              {items.map(({ agent, reason }) => (
+                <TableRow key={agent.id}>
+                  <TableCell
+                    lead={<AgentFace agent={agent} />}
+                    summary={
+                      <TableFacts facts={[reasonOf(reason), sinceOf(agent)]} />
+                    }
+                  >
+                    {nameOf(agent)}
+                  </TableCell>
+                  <TableCell variant="actions" keepOnPhone>
+                    {assign(agent)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      ) : (
+        <RowList
+          variant="joined"
+          aria-label={t("menu.agentsWithoutManager")}
+          // The settings layout zeroes the row inset; a framed list needs it.
+          className="[--werft-row-padding-x:var(--werft-space-4)]"
+        >
+          {items.map(({ agent, reason }) => (
+            <SettingRow
+              key={agent.id}
+              title={
+                <span className="flex min-w-0 items-center gap-2">
+                  <AgentFace agent={agent} />
+                  {nameOf(agent)}
+                </span>
+              }
+              badge={<Badge variant="amber">{reasonOf(reason)}</Badge>}
+              description={
+                <>
+                  <Code>{agent.slug}</Code>
+                  {" · "}
+                  {sinceOf(agent)}
+                </>
+              }
+              actions={assign(agent)}
+            />
+          ))}
+        </RowList>
+      )}
       {count > items.length ? (
         <Text variant="meta">
           {t("agentsWithoutManager.truncated", { shown: items.length, count })}

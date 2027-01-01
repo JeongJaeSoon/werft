@@ -97,7 +97,7 @@ function SayHowItEnded({ push }: { readonly push: SessionPush }) {
     onError: () => void queryClient.invalidateQueries({ queryKey }),
   });
   return (
-    <span className="flex min-w-0 flex-col gap-1.5">
+    <span className="flex min-w-0 flex-col gap-2">
       <Text as="span" variant="meta" data-slot="output-row-note">
         {t("session.github.unconfirmed.choose")}
       </Text>

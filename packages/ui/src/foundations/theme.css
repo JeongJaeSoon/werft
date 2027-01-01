@@ -45,6 +45,7 @@
   --text-description: var(--werft-text-note);
   --text-description--line-height: var(--werft-leading-body);
   --text-button: var(--werft-text-button);
+  --text-button--line-height: var(--werft-leading-body);
   --text-control: var(--werft-text-sm);
   --text-body: var(--werft-text-sm);
   --text-part: var(--werft-text-part);
@@ -123,6 +124,9 @@
   --color-series-4: var(--werft-color-series-4);
   --color-series-5: var(--werft-color-series-5);
   --color-series-rest: var(--werft-color-series-rest);
+  /* `@beside:`, a page wide enough for something on its right, by the line of
+     --werft-line-side. */
+  --container-beside: 62rem;
   --font-sans: var(--werft-font-sans);
   --font-mono: var(--werft-font-mono);
   --radius-control: var(--werft-radius-control);

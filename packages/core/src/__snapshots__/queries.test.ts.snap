@@ -374,17 +374,6 @@ exports[`query keys 1`] = `
       "shadowDayResults": true,
     },
   ],
-  "startedSessionCounts": [
-    {
-      "actor": "user:u-1",
-      "workspace": "w-1",
-    },
-    "sessions",
-    {
-      "counts": "started",
-    },
-  ],
-  "startedSessions": [Function],
   "team": [
     {
       "actor": "user:u-1",
@@ -1551,65 +1540,6 @@ exports[`query options and the request each query makes 1`] = `
           "shadowDayResults": true,
         },
       ],
-      "retry": false,
-    },
-  },
-  "startedSessionCountsQuery": {
-    "calls": [
-      [
-        "/v1/sessions/counts",
-        {
-          "params": {
-            "query": {
-              "relation": "started",
-            },
-          },
-        },
-      ],
-    ],
-    "options": {
-      "queryKey": [
-        {
-          "actor": "user:u-1",
-          "workspace": "w-1",
-        },
-        "sessions",
-        {
-          "counts": "started",
-        },
-      ],
-      "refetchInterval": [Function],
-      "retry": false,
-    },
-  },
-  "startedSessionsQuery": {
-    "calls": [
-      [
-        "/v1/sessions",
-        {
-          "params": {
-            "query": {
-              "limit": 6,
-              "relation": "started",
-              "status": "id-1",
-            },
-          },
-        },
-      ],
-    ],
-    "options": {
-      "queryKey": [
-        {
-          "actor": "user:u-1",
-          "workspace": "w-1",
-        },
-        "sessions",
-        {
-          "list": "started",
-          "status": "id-1",
-        },
-      ],
-      "refetchInterval": [Function],
       "retry": false,
     },
   },

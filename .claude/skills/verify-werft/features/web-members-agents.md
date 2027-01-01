@@ -20,7 +20,7 @@ owner는 웹 콘솔 `/members`에서 초대 대화상자로 링크를 만들어 
 
 ## How to get to it (user POV)
 
-- owner로 `$VERIFY_API/`에 로그인해 왼쪽 사이드바의 "멤버"·"에이전트"로 간다. member도 "에이전트" → "새 에이전트"로 `/agents/new`에 간다.
+- owner로 `$VERIFY_API/`에 로그인해 왼쪽 사이드바의 "워크스페이스 설정" > 관리 > "멤버"와 "에이전트" 옆 "전체"로 간다. member도 "전체" → "새 에이전트"로 `/agents/new`에 간다.
 - 초대받는 사람은 owner와 cookie를 나누지 않는 다른 브라우저(profile)로 링크를 연다.
 - 마법사 ②단계의 모델 연결은 `GET /v1/connections`에서 고른다. 카드 모델이 연결의 모델 목록에 없으면 서버가 거절한다.
 

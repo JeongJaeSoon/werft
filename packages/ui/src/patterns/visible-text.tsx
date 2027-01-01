@@ -32,7 +32,7 @@ export function VisibleText({ text }: { readonly text: string }): JSX.Element {
             key={index}
             data-slot="unseen-character"
             data-code={`\\u{${(part.codePointAt(0) ?? 0).toString(16)}}`}
-            className="mx-px inline-block rounded-[var(--werft-radius-key)] border border-current/40 px-0.5 indent-0 text-caption leading-none [unicode-bidi:isolate] before:content-[attr(data-code)]"
+            className="mx-px inline-block rounded-[var(--werft-radius-key)] border border-current/40 px-1 indent-0 text-caption leading-none [unicode-bidi:isolate] before:content-[attr(data-code)]"
           >
             {part}
           </span>

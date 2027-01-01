@@ -281,7 +281,7 @@ function SessionGroup({
       <Heading
         level={2}
         id={id}
-        className="flex items-baseline gap-1.5 text-control"
+        className="flex items-baseline gap-2 text-control"
       >
         {title}
         {counted ? (

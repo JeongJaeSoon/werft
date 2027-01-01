@@ -9,6 +9,7 @@ import {
 } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { PageTabs } from "../foundations/phone-places.tsx";
 import { LINK_TOUCH_CLASS } from "../foundations/touch.ts";
 import { ItemCount, type ItemCountTone } from "./item-count.tsx";
 
@@ -66,12 +67,14 @@ export function TabsList({
 }: ComponentProps<typeof TabsPrimitive.List> &
   VariantProps<typeof tabsListVariants>): JSX.Element {
   return (
-    <TabsPrimitive.List
-      data-slot="tabs-list"
-      data-variant={variant}
-      className={cn(tabsListVariants({ variant }), className)}
-      {...props}
-    />
+    <PageTabs own={variant !== "line"}>
+      <TabsPrimitive.List
+        data-slot="tabs-list"
+        data-variant={variant}
+        className={cn(tabsListVariants({ variant }), className)}
+        {...props}
+      />
+    </PageTabs>
   );
 }
 
