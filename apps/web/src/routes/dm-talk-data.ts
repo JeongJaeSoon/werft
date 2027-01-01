@@ -262,7 +262,7 @@ export function useTalkInStep(agentId: string) {
       queryKey: scopedKey(client, "dm-topics", agentId),
     });
   }, [said, client, queryClient, agentId]);
-  // The head says how the agent's work stands, by a read of its own.
+  // The agents' list says how its work stands, by a read of its own.
   const stand = threads?.pages
     .flatMap(({ items }) =>
       items.map(({ id, group, session }) => `${id} ${group} ${session?.state}`),
@@ -308,19 +308,38 @@ export function useDmThread(
 }
 
 /**
- * What the agent is at beside its name. The threads here are read more often
- * than the agent is, and by someone who is not told of its other sessions.
+ * What the agent is at in this talk, beside its name: a stop or a budget of 0,
+ * then what the talk's own threads are at, and never its work elsewhere. Null
+ * until the threads are read. They are listed with those waiting first, then
+ * those at work, so the pages read tell of the rest unless all they have at
+ * work is in the background: then the next one is read too.
  */
-export function useTalkStanding(agent: AgentListItem): RosterState {
-  const threads = useDmThreads(agent.id).data?.pages ?? [];
-  const at = rosterState(agent);
-  if (at !== "idle") return at;
-  const states = new Set(
-    threads.flatMap(({ items }) => items.map(({ session }) => session?.state)),
+export function useTalkStanding(agent: AgentListItem): RosterState | null {
+  const { data, hasNextPage, isFetching, fetchNextPage } = useDmThreads(
+    agent.id,
   );
-  if (states.has("needs_approval") || states.has("needs_input")) return "wait";
-  if (states.has("running") || states.has("queued")) return "run";
-  return states.has("background") ? "background" : "idle";
+  const threads = data?.pages.flatMap(({ items }) => items);
+  const working = threads?.filter(({ group }) => group === "working") ?? [];
+  const at: RosterState | null =
+    threads === undefined
+      ? null
+      : threads[0]?.group === "waiting"
+        ? "wait"
+        : working.some(({ session }) => session?.state !== "background")
+          ? "run"
+          : working.length > 0
+            ? "background"
+            : "idle";
+  const more =
+    at === "background" &&
+    threads?.at(-1)?.group === "working" &&
+    hasNextPage &&
+    !isFetching;
+  useEffect(() => {
+    if (more) void fetchNextPage();
+  }, [more, fetchNextPage]);
+  const held = rosterState(agent);
+  return held === "stop" || held === "budget" ? held : at;
 }
 
 /**

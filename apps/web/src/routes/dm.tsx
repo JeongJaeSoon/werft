@@ -136,7 +136,8 @@ function AgentTalk({
   const { opener, phoneOpener, panel } = useDmPanel(agent);
   const stop = agent.emergency_stop;
   const about = [aboutOf(agent), agent.managing_team_name].filter(Boolean);
-  const standing = <RosterStateText state={useTalkStanding(agent)} />;
+  const at = useTalkStanding(agent);
+  const standing = at === null ? null : <RosterStateText state={at} />;
   // On a phone it goes up with the conversation: the header line keeps the
   // name and the state.
   const head = (
