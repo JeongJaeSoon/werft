@@ -538,9 +538,6 @@ jobs:
       && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
       && !cancelled()
     runs-on: ubuntu-24.04
-    # The database fixtures took 20 minutes as one part, and tests/ with the
-    # other apps took over 16; the first runs as two parts now, the second as
-    # four.
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -558,6 +555,7 @@ jobs:
       - name: Tests of this part
         env:
           UNIT: ${{ matrix.unit }}
+          PROCESSES: ${{ matrix.processes }}
           # A reused run still plans domains, but its parts are the web-only plan's, so the domains are pinned to ["surface"].
           DOMAINS: ${{ needs.changes.outputs.reused != '' && '["surface"]' || needs.changes.outputs.domains }}
           ONLY: ${{ github.event.inputs.only || 'all' }}
@@ -571,7 +569,10 @@ jobs:
           fi
           files=$(bun .github/scripts/unit-part.ts "$UNIT" "${args[@]}")
           mapfile -t files <<<"$files"
-          bun test --timeout=15000 "${files[@]}"
+          # As an integration job runs its files, the migrated database its
+          # processes all open made once before them.
+          bun -e 'await (await import("./packages/testkit/src/pglite.ts")).migratedDataDir()'
+          bun test --parallel="$PROCESSES" --no-isolate --timeout=15000 "${files[@]}"
       - if: '!cancelled()'
         name: No temporary folder left by the tests
         run: bun .github/scripts/temp-left.ts after "$RUNNER_TEMP/temp-before.json"

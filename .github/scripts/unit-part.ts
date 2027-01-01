@@ -99,7 +99,16 @@ export function matrix(files: string[], only?: ReadonlySet<Part>) {
     (unit) =>
       (only === undefined || only.has(unit)) &&
       files.some((path) => partOf(path) === unit),
-  ).map((unit) => ({ part: LABELS[unit], unit }));
+  ).map((unit) => ({ part: LABELS[unit], unit, processes: processes(unit) }));
+}
+
+/**
+ * How many processes run the part's files. The repository tests start
+ * processes of their own, as the policy domain's do
+ * (.github/integration-domains.yml), and end well inside the limit in one.
+ */
+function processes(unit: Part): number {
+  return unit === "tests-slow" || unit === "tests" ? 1 : 3;
 }
 
 // A documentation-only change runs the repository policy and documentation
