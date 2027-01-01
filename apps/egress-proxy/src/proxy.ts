@@ -12,7 +12,7 @@ import {
   unconnectedReply,
   unresolvedReply,
 } from "./agent-reply.ts";
-import { createClientHolds } from "./authorizer-outage.ts";
+import { type Asking, createClientHolds } from "./authorizer-outage.ts";
 import { unchecked } from "./connection-request.ts";
 import { withDeadline } from "./deadline.ts";
 import { egressTraceIdOf } from "./denial-report.ts";
@@ -657,11 +657,10 @@ export async function startEgressProxy(
     }
     // Bytes pipelined in the same segment as the head are early bytes too.
     if (!holdEarly(socket, rest)) return;
-    let tried = 0;
     const last = await holdFor(
       state.remote,
       closed,
-    )(() => serveOnce(socket, request, tried++ > 0));
+    )((asking) => serveOnce(socket, request, asking));
     if (last !== null && !closed()) {
       told(socket, last, request);
     }
@@ -676,7 +675,7 @@ export async function startEgressProxy(
   async function serveOnce(
     socket: Socket<ClientState>,
     request: Extract<ProxyRequest, { kind: "connect" | "forward" }>,
-    waited: boolean,
+    asking: Asking,
   ): Promise<UnlistedReply | null> {
     const state = socket.data;
     const closed = (): boolean => socket.data.phase === "closed";
@@ -689,7 +688,7 @@ export async function startEgressProxy(
     // a wait.
     const inspect =
       request.kind === "forward" && request.inspected ? state.inspect : null;
-    if (inspect !== null && waited) {
+    if (inspect !== null && asking.waited) {
       const again = await judgeAgain(
         judgeUnlisted,
         inspect,
@@ -774,6 +773,7 @@ export async function startEgressProxy(
       const asked = {
         token: inspect?.token ?? "",
         client: state.remote,
+        exchangeId: asking.exchangeId,
         request,
         head,
         beyondRules:

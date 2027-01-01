@@ -887,16 +887,16 @@ export const conversationInputs = pgTable(
     /** Set on a web input only: the client's key for its retries. */
     clientMessageId: text("client_message_id"),
     /**
-     * A buffered Slack message's text, held until `buffer_expires_at`, or a
-     * web input's: a copy of its turn row's, kept while an image before
-     * 0345 may still read it here.
+     * A buffered Slack message's text, held until `buffer_expires_at`. A web
+     * input's is its turn row's `input_text`; one from before that was so
+     * still has a copy here, which goes with the turn's text.
      */
     body: text(),
     /** When a buffered `body` became an edit's text; null: never edited. */
     bodyEditedAt: timestamp("body_edited_at", { withTimezone: true }),
     /**
-     * A web input's turn row, which holds its text. Written with the input
-     * from 0345; an older one may have none.
+     * A web input's turn row, which holds its text. An API's start gives one
+     * to an input from before 0345 that has none (`web-input-texts.ts`).
      */
     conversationTurnId: uuid(
       "conversation_turn_id",

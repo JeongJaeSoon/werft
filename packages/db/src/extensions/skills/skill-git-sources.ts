@@ -17,9 +17,12 @@ import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import { lockActorAccount } from "../../access-control/index.ts";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
-import { memberships, skillGitSources, users } from "../../schema.ts";
-
-type Row = typeof skillGitSources.$inferSelect;
+import {
+  memberships,
+  skillGitSources,
+  skillRepositories,
+  users,
+} from "../../schema.ts";
 
 const record = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === "object"
@@ -113,29 +116,12 @@ function checkOf(value: unknown): SkillSyncCheck | null {
   };
 }
 
-export function sourceOf(row: Row): SkillGitSource {
-  return {
-    workspaceId: row.workspaceId,
-    name: row.name,
-    connectionId: row.connectionId,
-    installationId: row.installationId,
-    access: row.access === "public" ? "public" : "installation",
-    repositoryId: row.repositoryId,
-    repository: row.repository,
-    path: row.path,
-    ref: row.ref,
-    repositorySourceId: row.repositorySourceId,
-    lastCheck: checkOf(row.lastCheck),
-  };
-}
-
 const byName = (workspaceId: string, name: string) =>
   and(
     eq(skillGitSources.workspaceId, workspaceId),
     eq(skillGitSources.name, name),
   );
 
-/** The source row under its lock, for a write that reads its settings again. */
 /**
  * The other workspace name the engine calls by the same name: a bare `x` is
  * plugin `x`, folder `x`, as a repository's `x:x` is. Null for the rest.
@@ -166,13 +152,20 @@ export async function lockSkillName(
   }
 }
 
+/** Which directory of which repository the skill is, its row locked. */
 export async function lockedSource(
   tx: Database,
   workspaceId: string,
   name: string,
-): Promise<Row | undefined> {
+): Promise<
+  | Pick<typeof skillGitSources.$inferSelect, "repositorySourceId" | "path">
+  | undefined
+> {
   const [row] = await tx
-    .select()
+    .select({
+      repositorySourceId: skillGitSources.repositorySourceId,
+      path: skillGitSources.path,
+    })
     .from(skillGitSources)
     .where(byName(workspaceId, name))
     .limit(1)
@@ -245,11 +238,33 @@ export function createPostgresSkillGitSourceStore(
   return {
     async list(workspaceId) {
       const rows = await db
-        .select()
+        .select({
+          workspaceId: skillGitSources.workspaceId,
+          name: skillGitSources.name,
+          connectionId: skillRepositories.connectionId,
+          installationId: skillRepositories.installationId,
+          access: skillRepositories.access,
+          repositoryId: skillRepositories.repositoryId,
+          repository: skillRepositories.repository,
+          path: skillGitSources.path,
+          ref: skillRepositories.ref,
+          repositorySourceId: skillGitSources.repositorySourceId,
+          lastCheck: skillGitSources.lastCheck,
+        })
         .from(skillGitSources)
+        .innerJoin(
+          skillRepositories,
+          eq(skillRepositories.id, skillGitSources.repositorySourceId),
+        )
         .where(eq(skillGitSources.workspaceId, workspaceId))
         .orderBy(asc(skillGitSources.name));
-      return rows.map(sourceOf);
+      return rows.map(
+        (row): SkillGitSource => ({
+          ...row,
+          access: row.access === "public" ? "public" : "installation",
+          lastCheck: checkOf(row.lastCheck),
+        }),
+      );
     },
   };
 }

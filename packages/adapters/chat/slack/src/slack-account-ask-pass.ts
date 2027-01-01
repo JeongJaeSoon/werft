@@ -11,6 +11,7 @@ import {
   type AccountAskPassStore,
   type AttachedTurnUnposted,
   type ChannelSharingReadable,
+  ownAccountStep,
   type SurfaceOutboxWriter,
   surfaceDmRow,
 } from "@werft-ai/platform";
@@ -24,9 +25,6 @@ import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { SLACK_OUTBOX_MESSAGES, sessionUrl } from "./slack-outbox-render.ts";
 import { escapeMrkdwn, mention } from "./slack-prompts.ts";
 import { slackWerftSaid } from "./slack-werft-said.ts";
-
-/** How long a channel Slack says nothing of is asked about again. */
-const PLACE_UNKNOWN_FOR_MS = 10 * 60_000;
 
 type Said = SlackSaid & { blocks: unknown[] };
 
@@ -123,38 +121,34 @@ export function createSlackAccountAskPass(deps: {
     await Promise.allSettled([
       deps.sharing.sharingOf(due.workspaceId, due.agentId, due.channelId),
     ]);
-    const now = await store.standing(due);
-    if (!now.askable || now.place === "external") return store.drop(due.id);
-    if (now.place !== "internal") {
-      if (!due.connectedSince && due.waitedMs > PLACE_UNKNOWN_FOR_MS) {
-        await store.drop(due.id);
-      }
-      return;
-    }
+    const next = ownAccountStep({ ...due, ...(await store.standing(due)) });
     const locale = due.locale ?? DEFAULT_USER_LOCALE;
-    if (due.connectedSince) {
-      // Connecting it is no word to use it here: that is asked now.
-      if (now.connected) await show(due, locale, "open");
-      return;
-    }
-    if (now.chosen === "decline") {
-      const still = ownAccountWordAt(due.threadTs, "still");
-      const text = slackOwnAccountText(locale, still, {
-        name: mention(due.requesterSlackUserId),
-        server: escapeMrkdwn(due.serverName),
-      });
-      await deps.outbox.enqueue(
-        toRequester(due, "mcp_ask_still", lineOf("account.declined", text)),
-      );
-      return store.drop(due.id);
-    }
-    if (now.chosen !== null && now.connected) {
-      if (await store.asBefore(due.id, now.chosen)) {
-        await deps.carryOut(due.id);
+    switch (next.step) {
+      case "wait":
+        return;
+      case "drop":
+        return store.drop(due.id);
+      case "ask_to_connect":
+        return show(due, locale, "connect");
+      case "ask_to_use":
+        return show(due, locale, "open");
+      case "as_before":
+        if (await store.asBefore(due.id, next.choice)) {
+          await deps.carryOut(due.id);
+        }
+        return;
+      case "tell_declined": {
+        const still = ownAccountWordAt(due.threadTs, "still");
+        const text = slackOwnAccountText(locale, still, {
+          name: mention(due.requesterSlackUserId),
+          server: escapeMrkdwn(due.serverName),
+        });
+        await deps.outbox.enqueue(
+          toRequester(due, "mcp_ask_still", lineOf("account.declined", text)),
+        );
+        return store.drop(due.id);
       }
-      return;
     }
-    await show(due, locale, now.connected ? "open" : "connect");
   }
 
   async function show(

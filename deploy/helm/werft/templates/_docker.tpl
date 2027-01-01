@@ -114,6 +114,16 @@ spec:
         object.spec.containers.all(c, c.name == 'docker' || !({{ $privileged }}))
         && (!has(object.spec.initContainers) || object.spec.initContainers.all(c, !({{ $privileged }})))
       message: in the docker namespace only the container named docker is privileged
+    - expression: >-
+        size(object.spec.containers) == 2 && object.spec.containers.all(c, c.name in ['worker', 'docker'])
+      message: a Pod in the docker namespace has two containers, worker and docker
+    # Each container's own profile: the Pod's says nothing of one that has none.
+    - expression: >-
+        object.spec.containers.filter(c, c.name == 'docker').all(c, has(c.securityContext)
+          && has(c.securityContext.seccompProfile) && c.securityContext.seccompProfile.type == 'Unconfined')
+        && object.spec.containers.filter(c, c.name == 'worker').all(c, has(c.securityContext)
+          && has(c.securityContext.seccompProfile) && c.securityContext.seccompProfile.type == 'RuntimeDefault')
+      message: in the docker namespace the worker container names the seccomp profile RuntimeDefault and the docker container Unconfined
     # One init container makes the docker disk's image file, as the worker:
     # the worker's image, rights and no network values, the disk alone.
     - expression: >-

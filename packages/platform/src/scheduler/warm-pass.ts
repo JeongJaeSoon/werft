@@ -11,6 +11,7 @@ import {
 import type {
   EnsureExecutionResult,
   ExecutionRef,
+  ResourceRef,
   TerminateExecutionResult,
 } from "./ports/execution-backend.ts";
 import {
@@ -33,6 +34,11 @@ type TakeDownPass = PassWith<
 const warmRefOf = (launch: { executionId: string }): ExecutionRef => ({
   executionId: launch.executionId,
   generation: WARM_BOOT_GENERATION,
+});
+/** None is started ahead with Docker. */
+const warmResourceRefOf = (launch: { executionId: string }): ResourceRef => ({
+  ...warmRefOf(launch),
+  docker: false,
 });
 
 /**
@@ -59,7 +65,9 @@ async function takeDown(
   }
   let outcome: TerminateExecutionResult["outcome"];
   try {
-    ({ outcome } = await backend.terminate(ref, { waitForExit: false }));
+    ({ outcome } = await backend.terminate(warmResourceRefOf(launch), {
+      waitForExit: false,
+    }));
   } catch (error) {
     summary.killFailed.push(ref);
     logger.error("Taking a worker started ahead down failed; tried again", {
@@ -195,7 +203,7 @@ async function whyGone(
   if (launch.failed === "waiting") return null;
   if (launch.failed === "over") return "it failed, and its wait is over";
   if (!launch.claimable) return "its bootstrap credential ran out";
-  const observed = await backend.inspect(ref);
+  const observed = await backend.inspect(warmResourceRefOf(launch));
   if (!observed.found) return "its resource is gone";
   if (observed.stale) return "it was started under older settings";
   if (observed.state === "terminated") {
@@ -243,9 +251,11 @@ async function warmFailed(
     error,
     retry_in_ms: WARM_RETRY_MS,
   });
-  await backend.terminate(ref, { waitForExit: false }).catch(() => {
-    // Asked again when its wait is over.
-  });
+  await backend
+    .terminate(warmResourceRefOf(launch), { waitForExit: false })
+    .catch(() => {
+      // Asked again when its wait is over.
+    });
 }
 
 async function startWarm(

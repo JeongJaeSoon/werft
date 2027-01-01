@@ -4,13 +4,16 @@ import {
   type ThreadNotCarried,
 } from "@werft-ai/contracts";
 import type {
+  AcceptSessionInput,
   AcceptSessionResult,
   SessionThreadLinks,
   SessionViewer,
 } from "@werft-ai/platform";
 import { and, desc, eq, not, sql } from "drizzle-orm";
 import {
+  lockSessionReach,
   openedToPresentTeam,
+  type Requester,
   sessionVisibleTo,
   shareScope,
 } from "../access-control/index.ts";
@@ -19,6 +22,8 @@ import { sessionContinuations, sessions } from "../schema.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import type { SessionRow } from "./fence.ts";
 import type { HeldThread } from "./input-participation.ts";
+
+type Carry = NonNullable<AcceptSessionInput["carry"]>;
 
 // A thread whose work ended is gone on with in a new one. The ended session's
 // row is held (`lockCarried`) while a new one is looked for and written, so of
@@ -47,6 +52,51 @@ export async function continuedIn(
     .orderBy(desc(sessionContinuations.createdAt), desc(sessions.id))
     .limit(1);
   return next === undefined ? null : parseSessionId(next.id);
+}
+
+/** The channel whose limits a start is held to: where it was asked for, or goes on. */
+export const startChannelOf = ({
+  callerSubject,
+  carry,
+}: Pick<AcceptSessionInput, "callerSubject" | "carry">): string | null =>
+  callerSubject?.surface.channel_id ?? carry?.thread?.inChat?.channelId ?? null;
+
+/**
+ * The session a start takes along, of `carriedOn` held for it, or the answer
+ * the start ends with. Reading it is enough: whoever may only view it carries
+ * it on too. `uses`: the requester may use the new session's agent.
+ */
+export async function heldSource(
+  tx: Database,
+  requester: Requester,
+  start: {
+    carry?: Carry | undefined;
+    carriedOn?: SessionRow | undefined;
+    inChat: HeldThread | null | undefined;
+    uses: boolean;
+  },
+): Promise<{ source?: SessionRow; answer?: AcceptSessionResult }> {
+  const { carry, carriedOn, inChat } = start;
+  if (carry === undefined) return {};
+  const { thread } = carry;
+  if (
+    carriedOn === undefined ||
+    (await lockSessionReach(tx, requester, carriedOn, start.uses)) !== "ok"
+  ) {
+    return thread?.orAnew
+      ? {}
+      : { answer: { outcome: "carry_refused", reason: "not_found" } };
+  }
+  if (thread === undefined) return { source: carriedOn };
+  const next = await continuedIn(tx, carriedOn.id, thread.viewer);
+  if (next !== null) {
+    return { answer: { outcome: "continued", sessionId: next } };
+  }
+  const answer =
+    inChat === undefined
+      ? null
+      : await threadHeldFrom(tx, inChat, carriedOn.id, thread.viewer);
+  return answer === null ? { source: carriedOn } : { answer };
 }
 
 /**

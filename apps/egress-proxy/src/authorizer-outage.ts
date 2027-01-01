@@ -97,14 +97,24 @@ export function createDecided(
   };
 }
 
+/** One try at a forwarded request. */
+export type Asking = {
+  /** The request's own id, the same on each of its tries. */
+  exchangeId: string;
+  /** Whether an earlier try got no answer. */
+  waited: boolean;
+};
+
 /** The forward proxy's holds, counted by the client that asks. */
 export function createClientHolds(hold: EgressProxyOptions["undecidedHold"]) {
   const outages = createOutages(hold?.ms);
   const backoffMs = hold?.backoffMs ?? DEFAULT_UNDECIDED_BACKOFF_MS;
   return (asker: string, ended: () => boolean) =>
-    async <A>(ask: () => Promise<A>): Promise<A> => {
+    async <A>(ask: (asking: Asking) => Promise<A>): Promise<A> => {
       const wait = { outages, asker, backoffMs, sleep: Bun.sleep, ended };
-      return (await throughOutage(ask, marked, wait)).answer;
+      const exchangeId = crypto.randomUUID();
+      const again = (waited: boolean) => ask({ exchangeId, waited });
+      return (await throughOutage(again, marked, wait)).answer;
     };
 }
 
@@ -113,14 +123,14 @@ export function createClientHolds(hold: EgressProxyOptions["undecidedHold"]) {
  * hold is spent or `ended` says its request is over; the last answer then.
  */
 export async function throughOutage<A>(
-  ask: () => Promise<A>,
+  ask: (waited: boolean) => Promise<A>,
   unanswered: (answer: A) => boolean,
   { outages, asker, backoffMs, sleep, ended }: OutageWait,
 ): Promise<{ answer: A; waited: boolean }> {
   const from = performance.now();
   for (let asked = 0; ; asked += 1) {
-    const answer = await ask();
     const waited = asked > 0;
+    const answer = await ask(waited);
     if (!unanswered(answer)) {
       outages.answered(asker);
       return { answer, waited };

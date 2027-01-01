@@ -10,6 +10,8 @@ import {
   type AuthorizationPolicy,
   createAgentWorkspaceMcpService,
   createDocumentPlaces,
+  createMcpConnectionChoice,
+  createMcpConnections,
   type SessionToolsGate,
   type WorkspaceMcpService,
   type WorkspaceMcpStore,
@@ -50,30 +52,40 @@ export const wireDocumentPlaces = (
     store: createPostgresWorkspaceMcpEgressStore(db),
     tools,
     absent: createPostgresAccountNeedStore(db),
-    agentAccount: agentAccountOf(access),
+    chosen: createMcpConnectionChoice({ agentAccount: agentAccountOf(access) }),
     folderOf,
   });
 
-/** Whose connection a call to a workspace server uses, and what it reads for that. */
+/**
+ * What the calls to a workspace server are judged with. The function that
+ * opens a connection goes into `connections` and nowhere else: a call has one
+ * only through the answer that says whose it is.
+ */
 export function wireMcpEgress(
   db: Database,
   logger: StructuredLogger,
   access: AgentAccountAccess,
   authorization: AuthorizationPolicy,
   { credentialFor }: Pick<WorkspaceMcpService, "credentialFor">,
+  tools: SessionToolsGate,
 ) {
+  const store = createPostgresWorkspaceMcpEgressStore(db);
   return {
-    credentialFor,
-    store: createPostgresWorkspaceMcpEgressStore(db),
+    store,
+    connections: createMcpConnections({
+      facts: store,
+      tools,
+      credentialFor,
+      agentAccount: agentAccountOf(access),
+      onPauseError: (error: unknown) =>
+        logger.error("Channel agent account not paused for a guest", {
+          error: error instanceof Error ? error.name : "error",
+        }),
+    }),
     confirms: {
       store: createPostgresMcpConfirmStore(db),
       authorization,
       onJudgeError: workerAnswerLogs(logger).onAnswerJudgeError,
     },
-    agentAccount: agentAccountOf(access),
-    onPauseError: (error: unknown) =>
-      logger.error("Channel agent account not paused for a guest", {
-        error: error instanceof Error ? error.name : "error",
-      }),
   };
 }

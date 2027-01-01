@@ -20,7 +20,7 @@ import * as schema from "../schema.ts";
 import {
   agentWaits,
   catalogRepositories,
-  pullRequests,
+  sessionOutcomes,
   sessionPushes,
   turns,
 } from "../schema.ts";
@@ -383,12 +383,17 @@ describe("arming on a commit", () => {
     head: string,
     sessionId: SessionId = world.sessionId,
   ) =>
-    db.insert(pullRequests).values({
+    db.insert(sessionOutcomes).values({
+      id: randomUUID(),
+      ownerId: "wait-fixture",
       sessionId,
+      type: "github_pull_request",
       url: `https://github.com/acme/web/pull/${number}`,
       repositoryId: "web",
-      number,
-      head,
+      externalId: String(number),
+      state: "open",
+      stateChangedAt: new Date(),
+      metadata: { head },
     });
 
   test("with no pull request, the newest commit of a repository takes the earlier one's place", async () => {

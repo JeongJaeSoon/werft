@@ -2605,10 +2605,8 @@ export function createSlackSessionHandler(
         const parent = await conversation();
         await deps.threadSessions.open(caller, link, {
           message,
-          // A bot's message starts its own.
-          ...(!fromBot && { goesOn: true }),
-          // The channel's kind as the binding read it from Slack (its
-          // events say channel_type "C" too).
+          goesOn: !fromBot,
+          // As the binding read it: Slack's events say "C" of private ones too.
           shareScope: shareScopeOf({
             dm,
             channelKind: allowedOn?.channelKind,

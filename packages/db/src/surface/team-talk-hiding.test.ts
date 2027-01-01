@@ -141,8 +141,10 @@ async function talkWithThreads(kind: "team" | "dm") {
     async kept() {
       const words = async (topicId: string, sessionId: string) => {
         const row = await one<{ said: string | null; work: string | null }>(sql`
-          SELECT (SELECT string_agg(i.body, '|' ORDER BY i.seq)
-              FROM conversation_inputs i WHERE i.topic_id = ${topicId}::uuid
+          SELECT (SELECT string_agg(ct.input_text, '|' ORDER BY i.seq)
+              FROM conversation_inputs i
+              JOIN conversation_turns ct ON ct.id = i.conversation_turn_id
+              WHERE i.topic_id = ${topicId}::uuid
                 AND NOT EXISTS (SELECT 1 FROM conversation_message_threads mt
                   WHERE mt.message_id = i.id)) AS said,
             (SELECT string_agg(t.message, '|') FROM turns t

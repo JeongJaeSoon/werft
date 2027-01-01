@@ -169,6 +169,7 @@ export function createPostgresApiConnectionRequestStore(
         host: row.host,
         port: row.port,
         ...pathKept(row.path),
+        exchangeId: row.exchangeId,
       });
       return id;
     },

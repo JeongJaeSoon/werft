@@ -448,11 +448,12 @@ test("a skill whose repository was removed is not named", async () => {
     removedBy: manager,
   });
   await db.insert(skillGitSources).values({
-    ...repository,
+    workspaceId: repository.workspaceId,
     name: "acme:withdrawn",
     path: "withdrawn",
     syncEnabled: false,
     repositorySourceId,
+    createdBy: manager,
   });
   expect(
     await nameOf(viewer(member), "extension_bundle", skill.withdrawn),

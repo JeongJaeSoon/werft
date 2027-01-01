@@ -8232,8 +8232,8 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Take a deleted Slack channel off the agent's list
-         * @description Only for a binding that is `gone`: Slack deleted its channel, or no longer finds it. The binding is revoked and leaves `GET /v1/agents/{id}/slack-bindings`; what the agent answered there and the channel's sessions are kept, read by the same people as before, and posts still waiting to be sent there are cancelled. Any other binding answers 409 REVISION_CONFLICT with `details.reason_code` `not_gone`: set it `off` instead. Taking it off again answers the same id with a null `receipt_id`. If the bot joins the channel after all, the channel is bound anew. Owners and the agent's managers; API keys are refused. Writes a `set_surface_binding` receipt with the reason `removed_from_list`.
+         * Take a deleted or archived Slack channel off the agent's list
+         * @description For a binding that is `gone` (Slack deleted its channel, or no longer finds it), and for one whose channel Slack, asked at once, says is archived. The binding is revoked and leaves `GET /v1/agents/{id}/slack-bindings`; what the agent answered there and the channel's sessions are kept, read by the same people as before, and posts still waiting to be sent there are cancelled. Any other binding answers 409 REVISION_CONFLICT with `details.reason_code` `not_gone`: set it `off` instead. When Slack cannot be asked about a binding that is not `gone`, the answer is 503 with `details.reason_code` `slack_unavailable` and nothing changes. Taking it off again answers the same id with a null `receipt_id`. If the bot joins the channel after all, the channel is bound anew. Owners and the agent's managers; API keys are refused. Writes a `set_surface_binding` receipt with the reason `removed_from_list`.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -8274,7 +8274,7 @@ export interface paths {
         };
         /**
          * Resolve up to 50 Slack channel IDs by name
-         * @description Accepts comma-separated IDs only, with no cursor or full scan. Reads conversations.info concurrently and caches each app and channel for 60 seconds, coalescing concurrent reads. IDs Slack reports as missing or inaccessible return state and name unknown, and so does a private channel the caller is not in now or cannot be confirmed to be in. Transport failures and upstream errors answer 503 without caching; a revoked or invalid bot token answers 409 SLACK_NOT_INSTALLED. Slack rate limits answer 503 with Retry-After. Owners and the agent's managers; the people in its managing team and additional teams too, for the channels the agent is connected to (any other ID is unknown to them).
+         * @description Accepts comma-separated IDs only, with no cursor or full scan. Reads conversations.info concurrently and caches each app and channel for 60 seconds, coalescing concurrent reads. `archived` marks a channel Slack says is archived. IDs Slack reports as missing or inaccessible return state and name unknown; `deleted` marks one that is a connected public channel, whose binding becomes `gone`. A name is unknown too for a private channel the caller is not in now or cannot be confirmed to be in. Transport failures and upstream errors answer 503 without caching; a revoked or invalid bot token answers 409 SLACK_NOT_INSTALLED. Slack rate limits answer 503 with Retry-After. Owners and the agent's managers; the people in its managing team and additional teams too, for the channels the agent is connected to (any other ID is unknown to them).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -18050,6 +18050,11 @@ export interface components {
                 bytes_sent: number | null;
                 bytes_received: number | null;
                 end_reason: ("done" | "echo_cut" | "upstream_failed" | "client_closed") | null;
+                /**
+                 * Format: uuid
+                 * @description The first line of the same request, on a line written because its permission was asked for again after the answer was lost. Left out otherwise, and on lines from before it was kept.
+                 */
+                recheck_of?: string;
             }[];
             next_cursor: string | null;
             unseen?: {
@@ -19368,6 +19373,11 @@ export interface components {
                     principal_id: string | null;
                     user_id: string | null;
                     agent_id: string | null;
+                    /**
+                     * @description Only on a row of an agent the caller is not told of: `agent_id` is null then. Filtering by that agent's id answers as for an id that is no agent's. Absent from a server older than the field.
+                     * @constant
+                     */
+                    agent_hidden?: true;
                 };
                 /** @description A decision's action, or a receipt's operation. */
                 action: string;
@@ -19436,6 +19446,17 @@ export interface components {
                  * @constant
                  */
                 automatic?: true;
+                /** @description Only on an `automatic` receipt of what the platform did on another service's word, such as disabling a member whose account was turned off there: Slack, or the company's sign-in service by the `name` it had then. `name` is null for Slack, and where the row does not keep it. Absent from a server older than the field. */
+                cause?: {
+                    /** @enum {string} */
+                    kind: "slack" | "login_provider";
+                    name: string | null;
+                };
+                /**
+                 * Format: uuid
+                 * @description The `id` of the first receipt of the same request, on a receipt written because a session's outgoing request was authorized again after the answer was lost. Absent otherwise, and on rows from before it was kept.
+                 */
+                recheck_of?: string;
                 /** @description Only on an ordinary allow of a read: the row stands for every such read by the same principal of the same target within one hour (UTC). `count` is how many there were, `at` the first and `last_at` the last; `request_id` is the first one's. */
                 counted?: {
                     count: number;
@@ -19488,6 +19509,11 @@ export interface components {
                 principal_id: string | null;
                 user_id: string | null;
                 agent_id: string | null;
+                /**
+                 * @description Only on a row of an agent the caller is not told of: `agent_id` is null then. Filtering by that agent's id answers as for an id that is no agent's. Absent from a server older than the field.
+                 * @constant
+                 */
+                agent_hidden?: true;
             };
             /** @description A decision's action, or a receipt's operation. */
             action: string;
@@ -19556,6 +19582,17 @@ export interface components {
              * @constant
              */
             automatic?: true;
+            /** @description Only on an `automatic` receipt of what the platform did on another service's word, such as disabling a member whose account was turned off there: Slack, or the company's sign-in service by the `name` it had then. `name` is null for Slack, and where the row does not keep it. Absent from a server older than the field. */
+            cause?: {
+                /** @enum {string} */
+                kind: "slack" | "login_provider";
+                name: string | null;
+            };
+            /**
+             * Format: uuid
+             * @description The `id` of the first receipt of the same request, on a receipt written because a session's outgoing request was authorized again after the answer was lost. Absent otherwise, and on rows from before it was kept.
+             */
+            recheck_of?: string;
             /** @description Only on an ordinary allow of a read: the row stands for every such read by the same principal of the same target within one hour (UTC). `count` is how many there were, `at` the first and `last_at` the last; `request_id` is the first one's. */
             counted?: {
                 count: number;
@@ -32928,6 +32965,8 @@ export interface components {
                 state: "known" | "unknown";
                 /** @description True for a channel Slack says is archived, so nothing can be posted there. Left out otherwise, and for a channel whose name is not told. */
                 archived?: boolean;
+                /** @description True for a connected public channel Slack no longer finds: it was deleted, and its binding is `gone` from now on. Left out otherwise, and whenever Slack could not be asked. */
+                deleted?: boolean;
             }[];
         };
         OpenApiDocument: {

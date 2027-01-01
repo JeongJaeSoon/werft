@@ -50,6 +50,7 @@ import type { Database } from "../queries.ts";
 import {
   attempts,
   executions,
+  launchPlans,
   sessions,
   turns,
   workerImageRefusals,
@@ -845,6 +846,7 @@ export function createPostgresSchedulerStore(
           capacityWaitSince: workerLaunches.capacityWaitSince,
           claimedAttemptId: workerLaunches.claimedAttemptId,
           desiredState: executions.desiredState,
+          docker: launchPlans.docker,
           executionId: workerLaunches.executionId,
           generation: workerLaunches.generation,
           image: workerLaunches.image,
@@ -871,6 +873,8 @@ export function createPostgresSchedulerStore(
         // A launch with no execution row has not been claimed and was not
         // reserved here; whoever registered it owns its resource.
         .innerJoin(executions, eq(executions.id, workerLaunches.executionId))
+        // A launch from before plans were kept has none, and no Docker.
+        .leftJoin(launchPlans, eq(launchPlans.id, workerLaunches.planId))
         // A warm launch no session was given is no session's execution.
         .where(and(holdsExecutionSlot(), eq(workerLaunches.backend, backend)))
         .orderBy(asc(workerLaunches.slotReservedAt), asc(executions.id));
@@ -883,6 +887,7 @@ export function createPostgresSchedulerStore(
         claimed: row.claimedAttemptId !== null,
         desiredState:
           row.desiredState === "terminated" ? "terminated" : "running",
+        docker: row.docker === true,
         executionId: row.executionId,
         generation: row.generation,
         image: row.image,

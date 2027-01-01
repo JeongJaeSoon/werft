@@ -75,10 +75,10 @@ export type ThreadOpening = {
   /** The terms of a session opened as a task. */
   task?: SessionTask;
   /**
-   * A person asked for it: it goes on from the thread's last session, where
-   * that one's work ended and they may see it.
+   * A person asked for it, as a bot's message does not: it goes on from the
+   * thread's last session, where that one's work ended and they may see it.
    */
-  goesOn?: true;
+  goesOn?: boolean;
   /** The traceparent its first turn links back to: the Slack event's. */
   traceContext?: string;
 };

@@ -2,10 +2,16 @@ import { SLACK_CHANNEL_LIFECYCLE_EVENT_TYPES } from "@werft-ai/contracts";
 import type {
   AgentIdentityStore,
   ConversationStore,
+  SurfaceBindingLookup,
   SurfaceChannelLifecycle,
+  SurfaceInboundClaim,
 } from "@werft-ai/platform";
 import { z } from "zod";
-import { lifecycleTime } from "./slack-channel-join.ts";
+import {
+  createSlackChannelJoiner,
+  lifecycleTime,
+} from "./slack-channel-join.ts";
+import type { SlackBotApi } from "./slack-config-api.ts";
 import { agentForSlackEvent } from "./slack-decision.ts";
 import type { SlackInboundHandler } from "./slack-inbox.ts";
 
@@ -42,18 +48,39 @@ export function lifecycleChannelOf(event: unknown): string | null {
  * renamed or deleted (`SLACK_CHANNEL_LIFECYCLE_EVENT_TYPES`): the agent's
  * conversation of that channel, when it has one, notes the state or the new
  * name; a deletion also makes the channel's binding `gone`. The binding of
- * an archived channel is left as it is. Every other event goes to `next`.
+ * an archived channel is left as it is, and one the bot could not join for
+ * being archived is joined once it is not. Every other event goes to `next`.
  */
 export function createSlackChannelLifecycleHandler(deps: {
   agents: Pick<AgentIdentityStore, "resolveSlackEvent">;
-  bindings: Pick<SurfaceChannelLifecycle, "channelDeleted">;
+  bindings: Pick<SurfaceBindingLookup, "findLiveSlackChannel"> &
+    Pick<SurfaceChannelLifecycle, "channelDeleted"> &
+    Parameters<typeof createSlackChannelJoiner>[0]["bindings"];
   conversations: Pick<
     ConversationStore,
     "recordChannelState" | "recordChannelName"
   >;
+  slack: Pick<SlackBotApi, "channelMembership" | "joinChannel">;
+  botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
   next: SlackInboundHandler;
 }): SlackInboundHandler {
   const types = new Set<string>(SLACK_CHANNEL_LIFECYCLE_EVENT_TYPES);
+  async function joinAgain(
+    claim: SurfaceInboundClaim,
+    installationId: string,
+    channelId: string,
+  ) {
+    const binding = await deps.bindings.findLiveSlackChannel(
+      installationId,
+      channelId,
+    );
+    if (binding?.membership?.error !== "is_archived") return;
+    await createSlackChannelJoiner({
+      bindings: deps.bindings,
+      slack: deps.slack,
+      botToken: (workspaceId) => deps.botToken(workspaceId, claim.slackAppId),
+    })(binding);
+  }
   return async (claim) => {
     const event = (claim.payload as { event?: { type?: unknown } }).event;
     if (typeof event?.type !== "string" || !types.has(event.type)) {
@@ -97,6 +124,7 @@ export function createSlackChannelLifecycleHandler(deps: {
       case "channel_unarchive":
       case "group_unarchive":
         await deps.conversations.recordChannelState(key, "unarchived", at);
+        await joinAgain(claim, agent.installationId, channelId);
         return;
       case "channel_deleted":
       case "group_deleted":

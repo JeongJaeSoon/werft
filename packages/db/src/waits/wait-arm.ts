@@ -40,8 +40,8 @@ import type { Database } from "../queries.ts";
 import {
   agentReleases,
   agents,
-  pullRequests,
   routines,
+  sessionOutcomes,
   sessionPushes,
   sessions,
   turns,
@@ -51,6 +51,7 @@ import {
   carryingOnNeedsPerson,
   givenUpContext,
   insertAgentActReceipt,
+  isPullRequestRow,
   personWaitsOnTurn,
   requesterRootOf,
   resultTextOf,
@@ -152,26 +153,33 @@ async function subjectOf(
   }
   const { commitSha, repositoryId } = target;
   const [found] = await tx
-    .select({ number: pullRequests.number })
-    .from(pullRequests)
+    .select({ number: sessionOutcomes.externalId })
+    .from(sessionOutcomes)
     .innerJoin(
       sessionPushes,
       and(
-        eq(sessionPushes.sessionId, pullRequests.sessionId),
-        eq(sessionPushes.repositoryId, pullRequests.repositoryId),
-        eq(sessionPushes.ref, sql`'refs/heads/' || ${pullRequests.head}`),
+        eq(sessionPushes.sessionId, sessionOutcomes.sessionId),
+        eq(sessionPushes.repositoryId, sessionOutcomes.repositoryId),
+        eq(
+          sessionPushes.ref,
+          sql`'refs/heads/' || (${sessionOutcomes.metadata} ->> 'head')`,
+        ),
       ),
     )
     .where(
       and(
-        eq(pullRequests.sessionId, sessionId),
-        eq(pullRequests.repositoryId, repositoryId),
+        isPullRequestRow(sessionOutcomes.type),
+        eq(sessionOutcomes.sessionId, sessionId),
+        eq(sessionOutcomes.repositoryId, repositoryId),
         eq(sessionPushes.commit, commitSha),
       ),
     )
-    .orderBy(desc(pullRequests.createdAt))
+    .orderBy(desc(sessionOutcomes.createdAt))
     .limit(1);
-  return { commitSha, pullRequestNumber: found?.number ?? null };
+  return {
+    commitSha,
+    pullRequestNumber: found?.number ? Number(found.number) : null,
+  };
 }
 
 /**

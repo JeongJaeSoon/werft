@@ -17,6 +17,8 @@ export const agentSlackKo = {
   "agentSlack.left": "채널에서 내보내짐",
   "agentSlack.leftHint": "다시 쓰려면 Slack에서 초대하세요.",
   "agentSlack.goneHint": "Slack에서 삭제된 채널입니다.",
+  "agentSlack.archivedHint":
+    "Slack에서 보관된 채널입니다. 보관을 풀면 다시 쓸 수 있습니다.",
   "agentSlack.remove": "빼기",
   "agentSlack.removeOf": "{channel} 빼기",
   "agentSlack.removeTitle": "{channel} 채널을 목록에서 뺄까요?",
@@ -66,6 +68,8 @@ export const agentSlackEn: Record<keyof typeof agentSlackKo, string> = {
   "agentSlack.left": "Removed from the channel",
   "agentSlack.leftHint": "To use it again, invite it in Slack.",
   "agentSlack.goneHint": "This channel was deleted in Slack.",
+  "agentSlack.archivedHint":
+    "This channel is archived in Slack. Unarchive it to use it again.",
   "agentSlack.remove": "Remove",
   "agentSlack.removeOf": "Remove {channel}",
   "agentSlack.removeTitle": "Remove {channel} from the list?",
@@ -115,6 +119,8 @@ export const agentSlackJa: Record<keyof typeof agentSlackKo, string> = {
   "agentSlack.left": "チャンネルから外された",
   "agentSlack.leftHint": "再び使うには Slack で招待してください。",
   "agentSlack.goneHint": "Slack で削除されたチャンネルです。",
+  "agentSlack.archivedHint":
+    "Slack でアーカイブされたチャンネルです。アーカイブを解除すると、また使えます。",
   "agentSlack.remove": "外す",
   "agentSlack.removeOf": "{channel} を外す",
   "agentSlack.removeTitle": "{channel} を一覧から外しますか？",

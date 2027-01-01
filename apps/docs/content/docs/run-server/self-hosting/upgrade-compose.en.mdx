@@ -171,7 +171,7 @@ Read this only if your installation has a session that stopped in "Needs recover
 scripts/test-ops.sh status
 ```
 
-The `IMAGE` of the server containers, and `images.control_host`, `images.egress_proxy` and `images.worker` on the `release:` line, must match the release file you upgraded with, and there must be no `UNFINISHED upgrade to:` line. If you chose it before you confirmed this, confirm it and then send a message to the session again. The session goes on.
+The `IMAGE` of the server containers, and `images.control_host`, `images.egress_proxy` and `images.worker` on the `release:` line, must match the release file you upgraded with, and there must be no `UNFINISHED upgrade to:` line. If you chose it before you confirmed this, wait until you see the pending reply end in failure, then send the message again. A message sent before that can fail along with it. This can take a few minutes even after you have confirmed the new release.
 
 #### Release that saves only the settings you changed [#바꾼-설정만-저장하는-릴리스]
 
@@ -314,6 +314,7 @@ docker exec -i '<postgres-container>' \
 
 - Each line names one thing you made and the table or column it depends on. A view is shown as `rule _RETURN on view <name>`. If it prints no line, there is nothing to do.
 - Before you upgrade, remove what it prints, or change it so that it does not use that table or column. If one is left, migrate stops with `cannot drop`. Find it with this SQL, fix it, and run the same command again: the upgrade goes on from there.
+- An `upgrade` that also changes the worker image stops api, slack, scheduler, reconciler, maintenance and then runs migrate. If the migration stops because a view of your own is left or a lock could not be taken, the server stays down until you fix it and run the same command again. So run `find-own.sql` before you upgrade.
 - A function that only names a table or column inside its body is not printed and does not stop migrate. It fails when it is called after the upgrade, so change it yourself.
 - Releases from `v0.8.0` on do not use what is dropped. You cannot roll back to a release before `v0.8.0`.
 

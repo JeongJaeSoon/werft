@@ -4,6 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { GOOGLE_DRIVE_MCP } from "@werft-ai/contracts";
 import {
   createDocumentPlaces,
+  createMcpConnectionChoice,
   type TextAuthor,
   UNKNOWN_AUTHOR,
   unnamedInsideAuthor,
@@ -19,8 +20,8 @@ import {
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  agentMcpServerSettings,
   agents,
-  agentWorkspaceMcpServerTools,
   apiKeys,
   attempts,
   memberTeamMembers,
@@ -112,6 +113,8 @@ afterEach(async () => {
 
 const personal = (insideAgent: boolean) =>
   ({ kind: "personal", insideAgent }) as const;
+const team = (insideAgent: boolean) =>
+  ({ kind: "team_web", insideAgent }) as const;
 
 const agentSubject = () => `agent:${world.agentId}`;
 
@@ -149,9 +152,9 @@ const everyPublicChannel = () =>
     .where(eq(agents.id, world.agentId));
 
 const switchOf = async () => {
-  const { audience } = await state();
-  if (audience?.kind !== "channels") throw new Error("not in a channel");
-  return audience.channels.map((channel) => channel.agentAccount);
+  const { place } = await state();
+  if (place?.kind !== "channels") throw new Error("not in a channel");
+  return place.channels.map((channel) => channel.agentAccount);
 };
 
 const asked = (userId: string) => ({
@@ -272,18 +275,18 @@ async function share(scope: string, sessionId = world.sessionId) {
 }
 
 describe("the agent's own connection", () => {
-  test("is read beside the workspace's; none, or one never finished, reads as none and no audience is read", async () => {
+  test("is read beside the workspace's; none, or one never finished, reads as none and no place is read", async () => {
     expect(await state()).toMatchObject({
       connection: { state: "active", generation: 1 },
       authKind: "oauth",
       agentConnection: null,
-      audience: null,
+      place: null,
     });
     await connect(agentSubject(), 4);
     expect(await state()).toMatchObject({
       connection: { state: "active", generation: 1 },
       agentConnection: { state: "active", generation: 4, authKind: "bearer" },
-      audience: { kind: "channels" },
+      place: { kind: "channels" },
     });
     await db
       .update(workspaceMcpConnections)
@@ -317,6 +320,7 @@ test("a new spreadsheet goes to the folder of the account the channel uses, and 
     store: createPostgresWorkspaceMcpEgressStore(db),
     tools: async () => ({ refused: null, shared: false }),
     absent: { driveOn: async () => false, absentDrive: async () => null },
+    chosen: createMcpConnectionChoice({}),
     folderOf: async (_workspace, server, subject) => ({
       folder: {
         id: `${server === serverId ? "" : "another "}${subject.kind}`,
@@ -360,9 +364,8 @@ describe("a session's channels", () => {
   test("read off until an owner turns the channel on, and paused once a guest was seen", async () => {
     expect(await switchOf()).toEqual(["off"]);
     await setChannel({ agentAccount: true });
-    expect((await state()).audience).toEqual({
+    expect((await state()).place).toEqual({
       kind: "channels",
-      routine: false,
       channels: [
         {
           installationId: world.installationId,
@@ -398,7 +401,7 @@ describe("a session's channels", () => {
     await turn(1, asked(await outsider()));
     for (const scope of ["workspace", "private_channel"]) {
       await share(scope);
-      expect((await state()).audience?.kind).toBe("channels");
+      expect((await state()).place?.kind).toBe("channels");
     }
   });
 
@@ -413,13 +416,13 @@ describe("a session's channels", () => {
       .set({ channelId: "D1" })
       .where(eq(sessionLinks.sessionId, world.sessionId));
     await share("private");
-    expect((await state()).audience).toEqual(personal(true));
+    expect((await state()).place).toEqual(personal(true));
     // A team is never left empty.
     await teamPerson(db, world.workspaceId);
     await leaveTeam(insider);
-    expect((await state()).audience).toEqual(personal(false));
+    expect((await state()).place).toEqual(personal(false));
     await joinFixtureTeam(db, world.workspaceId, insider);
-    expect((await state()).audience).toEqual(personal(true));
+    expect((await state()).place).toEqual(personal(true));
   });
 
   test("only those it still answers in choose the account, from the next call on; one it left still decides on tools", async () => {
@@ -434,7 +437,7 @@ describe("a session's channels", () => {
     });
     expect(await switchOf()).toEqual(["on"]);
     await leaveSlack();
-    expect((await state()).audience).toEqual({ kind: "team_web" });
+    expect((await state()).place).toEqual(team(true));
     expect(await tools()).toBe("open");
     await db
       .update(sessionLinks)
@@ -443,7 +446,7 @@ describe("a session's channels", () => {
     expect(await switchOf()).toEqual(["on"]);
     await leaveSlack();
     await setChannel({ externalShared: true });
-    expect((await state()).audience).toEqual({ kind: "team_web" });
+    expect((await state()).place).toEqual(team(true));
     expect(await tools()).toBe("workspace_off");
   });
 
@@ -462,30 +465,30 @@ describe("a session's channels", () => {
     await leaveSlack();
     // Whoever may use the agent still reads it, being a public channel's; of
     // any other kind, they do not.
-    expect((await state()).audience).toEqual({ kind: "wide_web" });
+    expect((await state()).place).toEqual({ kind: "wide_web" });
     await setChannel({ surfaceKind: "private_channel" });
-    expect((await state()).audience).toEqual({ kind: "team_web" });
+    expect((await state()).place).toEqual(team(true));
     await setChannel({ surfaceKind: "public_channel" });
     await db.delete(sessionLinks).where(eq(sessionLinks.sessionId, sessionId));
     expect(await switchOf()).toEqual(["on"]);
     await share("private");
-    expect((await state()).audience).toEqual(personal(true));
+    expect((await state()).place).toEqual(personal(true));
   });
 
   for (const agentAccount of [false, true]) {
     test(`one it left, turned ${agentAccount ? "on" : "off"}, is not asked: the session's share is`, async () => {
       await setChannel({ agentAccount });
-      for (const [scope, audience] of [
+      for (const [scope, place] of [
         ["private", personal(true)],
         ["people", { kind: "wide_web" }],
         ["team", { kind: "wide_web" }],
       ] as const) {
         await share(scope);
-        expect((await state()).audience).toEqual(audience);
+        expect((await state()).place).toEqual(place);
       }
       await leaveSlack();
       await share("private");
-      expect((await state()).audience).toEqual(personal(true));
+      expect((await state()).place).toEqual(personal(true));
     });
   }
 });
@@ -496,11 +499,11 @@ describe("a session in no channel", () => {
     await leaveSlack();
   });
 
-  const seen = async () => (await state()).audience;
+  const seen = async () => (await state()).place;
 
   for (const [scope, whileInside, else_] of [
     ["private", personal(true), personal(false)],
-    ["workspace", { kind: "team_web" }, { kind: "wide_web" }],
+    ["workspace", team(true), team(false)],
   ] as const) {
     describe(`shown to ${scope}, lets the agent's account be used only while everyone whose words its turns take in is inside the agent`, () => {
       beforeEach(() => share(scope));
@@ -509,10 +512,6 @@ describe("a session in no channel", () => {
       };
       const notAll = async () => {
         expect(await seen()).toEqual(else_);
-      };
-      // No person's, a routine's turn is seen as the team's sessions are.
-      const notAllInRoutine = async () => {
-        expect(await seen()).toEqual({ kind: "wide_web" });
       };
 
       test("whoever asked, now and at every call", async () => {
@@ -653,9 +652,10 @@ describe("a session in no channel", () => {
           requesterKind: "routine",
           requesterId: randomUUID(),
         });
-        expect(await seen()).toEqual({ kind: "team_web" });
+        await inside();
+        expect((await state()).askedBy).toBe("routine");
         await answer(1, await outsider());
-        await notAllInRoutine();
+        await notAll();
       });
 
       test("whoever joined in on a routine's run, for every turn it goes on with, and not for its run in a new session", async () => {
@@ -680,17 +680,17 @@ describe("a session in no channel", () => {
         await turn(1, { attemptId: randomUUID(), ...routine });
         for (const next of [agentsOwn(), woken, routine]) {
           await turn(2, { status: "running", ...next });
-          expect(await seen()).toEqual({ kind: "team_web" });
+          await inside();
         }
         await answer(1, await outsider());
         for (const next of [agentsOwn(), woken, routine]) {
           await turn(2, { status: "running", ...next });
-          await notAllInRoutine();
+          await notAll();
         }
         await inNewSession();
         await share(scope);
         await turn(1, { status: "running", ...routine });
-        expect(await seen()).toEqual({ kind: "team_web" });
+        await inside();
       });
 
       test("before its attempt's first turn, of the turn it takes next", async () => {
@@ -726,11 +726,7 @@ describe("a session in no channel", () => {
 
   for (const [scope, whileInside, else_] of [
     ["private", personal(true), { ...personal(false), todo: "new_session" }],
-    [
-      "workspace",
-      { kind: "team_web" },
-      { kind: "wide_web", todo: "new_session" },
-    ],
+    ["workspace", team(true), { ...team(false), todo: "new_session" }],
   ] as const) {
     describe(`shown to ${scope}, lets the agent's account be used only while whoever started it is inside the agent, whoever asks now`, () => {
       beforeEach(() => share(scope));
@@ -754,9 +750,9 @@ describe("a session in no channel", () => {
           requesterId: randomUUID(),
         });
         await startedBy({ createdByUserId: insider });
-        expect(await seen()).toEqual({ kind: "team_web" });
+        expect(await seen()).toEqual(whileInside);
         await startedBy({ createdByUserId: await outsider() });
-        expect(await seen()).toEqual({ kind: "wide_web", todo: "new_session" });
+        expect(await seen()).toEqual(else_);
       });
 
       test("a key counts as its maker, and one without a maker as not inside", async () => {
@@ -859,12 +855,12 @@ describe("a session in no channel", () => {
 
     test("is the team's only while everyone on the giving agent's is inside this one", async () => {
       await handedFrom("workspace");
-      expect(await seen()).toEqual({ kind: "team_web" });
+      expect(await seen()).toEqual(team(true));
       const other = await outsider();
       await joinGiving(other);
       expect(await seen()).toEqual({ kind: "wide_web" });
       await joinFixtureTeam(db, world.workspaceId, other);
-      expect(await seen()).toEqual({ kind: "team_web" });
+      expect(await seen()).toEqual(team(true));
     });
 
     test("is seen by who started what it was handed on from, who is to be inside this agent and not only the giving one", async () => {
@@ -886,7 +882,7 @@ describe("a session in no channel", () => {
         .set({ managingTeamId })
         .where(eq(agents.id, world.agentId));
     await share("workspace");
-    expect(await seen()).toEqual({ kind: "team_web" });
+    expect(await seen()).toEqual(team(true));
     const next = randomUUID();
     await db
       .insert(memberTeams)
@@ -904,13 +900,13 @@ describe("a session in no channel", () => {
       .update(sessionShares)
       .set({ revision: 1, updatedAt: new Date(Date.now() + 1_000) })
       .where(eq(sessionShares.sessionId, world.sessionId));
-    expect(await seen()).toEqual({ kind: "team_web" });
+    expect(await seen()).toEqual(team(true));
   });
 
   test("shared with the workspace, or never shared, is the team's", async () => {
-    expect(await seen()).toEqual({ kind: "team_web" });
+    expect(await seen()).toEqual(team(true));
     await share("workspace");
-    expect(await seen()).toEqual({ kind: "team_web" });
+    expect(await seen()).toEqual(team(true));
   });
 
   test("seen by its owner alone is personal; by named people or teams, or a private channel's members, wide", async () => {
@@ -1085,11 +1081,12 @@ describe("the tools the session's next turn is listed", () => {
     await rule({ toolDefault: "allow_all", toolChoices: { look: "block" } });
     expect(await listed()).toEqual([["mcp__tracker__merge"]]);
     await rule({ toolChoices: {} });
-    await db.insert(agentWorkspaceMcpServerTools).values({
+    await db.insert(agentMcpServerSettings).values({
       agentId: world.agentId,
       workspaceId: world.workspaceId,
       serverId,
-      blocked: ["merge"],
+      blockedTools: ["merge"],
+      blockedAt: new Date(),
     });
     expect(await listed()).toEqual([["mcp__tracker__look"]]);
   });

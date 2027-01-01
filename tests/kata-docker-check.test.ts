@@ -48,10 +48,20 @@ describe("kata-docker-check workflow", () => {
   test("uses no secret or token and keeps no checkout credentials", () => {
     expect(workflowText).not.toContain("secrets.");
     expect(workflowText.toLowerCase()).not.toContain("github.token");
-    const checkout = Object.values(workflow.jobs)
+    const checkouts = Object.values(workflow.jobs)
       .flatMap((job) => job.steps)
-      .find((step) => step.uses?.startsWith("actions/checkout@"));
-    expect(checkout?.with?.["persist-credentials"]).toBe(false);
+      .filter((step) => step.uses?.startsWith("actions/checkout@"));
+    expect(checkouts.length).toBe(Object.keys(workflow.jobs).length);
+    for (const checkout of checkouts) {
+      expect(checkout.with?.["persist-credentials"]).toBe(false);
+    }
+  });
+
+  test("the installed Werft runs on the fake model and on the Docker image run.sh pins", () => {
+    const install = read("deploy/kata-check/install.sh");
+    expect(install).toContain("KIND_MODEL=fake");
+    expect(install).toContain('docker_image="$(<"$OUT_DIR/docker-image")"');
+    expect(install).not.toMatch(/@sha256:|docker:\d/);
   });
 
   test("passes the input through env, never into shell text", () => {
