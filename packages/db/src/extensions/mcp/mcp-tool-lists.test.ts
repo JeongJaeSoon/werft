@@ -68,6 +68,14 @@ describe("the tools a server lists to each account", () => {
     await client.close();
   });
 
+  /** More than is read of any server. */
+  const CUT_SHORT = [
+    [read("another")],
+    ...Array.from({ length: 100 }, () =>
+      Array.from({ length: 1000 }, () => ({ name: "bad name!" })),
+    ),
+  ];
+
   /** A server that lists other tools to the workspace, to an agent and to two people. */
   async function world() {
     const ws = randomUUID();
@@ -513,6 +521,15 @@ describe("the tools a server lists to each account", () => {
           eq(workspaceMcpConnections.serverId, at.server.id),
           eq(workspaceMcpConnections.subject, `agent:${at.agentId}`),
         );
+      /** As the release before this one does: it leaves the list as it is. */
+      const changeTeamBefore = (at: World) =>
+        db
+          .update(workspaceMcpConnections)
+          .set({
+            state: "none",
+            generation: sql`${workspaceMcpConnections.generation} + 1`,
+          })
+          .where(own(at));
       // Each way an account is taken out that is no change of team.
       const OUT: Record<string, (at: World) => Promise<unknown>> = {
         disconnecting: (at) =>
@@ -577,14 +594,7 @@ describe("the tools a server lists to each account", () => {
         await connectAgent(at, { name: "file_report" });
         await at.service.disconnectAgent(at.admin, at.agentId, at.server.id);
         expect(await shownOn(at)).toEqual(kept);
-        // It leaves the list as it is.
-        await db
-          .update(workspaceMcpConnections)
-          .set({
-            state: "none",
-            generation: sql`${workspaceMcpConnections.generation} + 1`,
-          })
-          .where(own(at));
+        await changeTeamBefore(at);
         expect(await shownOn(at)).toEqual(hidden);
         await at.service.disconnectAgent(at.admin, at.agentId, at.server.id);
         expect(await shownOn(at)).toEqual(hidden);
@@ -603,6 +613,68 @@ describe("the tools a server lists to each account", () => {
         );
         await at.service.disconnectAgent(at.admin, at.agentId, at.server.id);
         expect(await shownOn(at)).toEqual(hidden);
+      });
+
+      describe("where the account there is now is read, and not to the list's end", () => {
+        /** Another account, whose list is longer than is read of any server. */
+        const connectCutShort = async (at: World) => {
+          at.options.toolPages = CUT_SHORT;
+          await connectAgent(at);
+          delete at.options.toolPages;
+        };
+        const shows = async (at: World) => {
+          const { page, tab } = await shownOn(at);
+          return [page.file_report, tab.file_report];
+        };
+
+        test("of the new team, connected once and again", async () => {
+          const at = await world();
+          await connectAgent(at, { name: "file_report" });
+          await changeTeam(at);
+          await connectCutShort(at);
+          expect(await shows(at)).toEqual([undefined, undefined]);
+          expect(await listOf(at, agentOf(at.agentId))).toBe(null);
+          await connectCutShort(at);
+          expect(await shows(at)).toEqual([undefined, undefined]);
+
+          await connectAgent(at, { name: "own_report" });
+          expect(await listOf(at, agentOf(at.agentId))).toEqual(["own_report"]);
+        });
+
+        test.each([
+          ["this release", changeTeam],
+          ["the release before", changeTeamBefore],
+        ])(
+          "of the new team, where the account was out before %s changed it",
+          async (_, change) => {
+            const at = await world();
+            await connectAgent(at, { name: "file_report" });
+            await at.service.disconnectAgent(
+              at.admin,
+              at.agentId,
+              at.server.id,
+            );
+            await change(at);
+            await connectCutShort(at);
+            expect(await shows(at)).toEqual([undefined, undefined]);
+            await at.service.disconnectAgent(
+              at.admin,
+              at.agentId,
+              at.server.id,
+            );
+            expect(await shownOn(at)).toEqual(hidden);
+          },
+        );
+
+        test("of the same team the list before stands, signed in again or connected again", async () => {
+          const at = await world();
+          await connectAgent(at, { name: "file_report" });
+          await connectCutShort(at);
+          expect(await shows(at)).toEqual([true, true]);
+          await at.service.disconnectAgent(at.admin, at.agentId, at.server.id);
+          await connectCutShort(at);
+          expect(await shows(at)).toEqual([true, true]);
+        });
       });
     });
   });
@@ -864,13 +936,7 @@ describe("the tools a server lists to each account", () => {
         own.list(read("search"), read("look"));
         await own.refresh();
         const receiptsBefore = await receiptsOf(at, "read_workspace_mcp_tools");
-        // More than is read of any server.
-        at.options.toolPages = [
-          [read("another")],
-          ...Array.from({ length: 100 }, () =>
-            Array.from({ length: 1000 }, () => ({ name: "bad name!" })),
-          ),
-        ];
+        at.options.toolPages = CUT_SHORT;
 
         expect(await own.refresh()).toEqual({
           added: [],

@@ -300,6 +300,16 @@ async function storeList(
   };
 }
 
+/**
+ * Whether the list was the connection's, in use or still showing, right up to
+ * `generation`. Each write that takes an account out or puts one in is a
+ * generation: a list further back is of an account since taken away.
+ */
+const stoodUntil = (
+  list: WorkspaceMcpHeldToolList,
+  generation: number,
+): boolean => list.generation >= generation - 1 || list.kept === generation - 1;
+
 export const toolListWrites = (
   db: Database,
   systemReceipt: SystemReceipt,
@@ -348,7 +358,10 @@ export const toolListWrites = (
             said,
           );
         }
-      } else if (connection.toolList !== null) {
+      } else if (
+        connection.toolList !== null &&
+        stoodUntil(connection.toolList, generation)
+      ) {
         // The list before stands, for the credential there is now too.
         await tx
           .update(workspaceMcpConnections)
