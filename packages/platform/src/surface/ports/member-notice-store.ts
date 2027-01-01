@@ -47,6 +47,8 @@ export type MemberNotice =
         disabled: string[];
         /** Only their sign-ins ended: the workspace cannot do without them. */
         blocked: string[];
+        /** The one of `blocked` who is so only as the primary owner. */
+        blocked_primary_owner?: string;
         /** Accounts with the addresses of several members: nobody was changed. */
         unmatched: string[];
         /** Addresses that stay with another account here: nobody was joined. */

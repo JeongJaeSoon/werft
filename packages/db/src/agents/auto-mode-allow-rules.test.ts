@@ -309,8 +309,8 @@ describe("a change", () => {
 describe("the limits", () => {
   test("hold for one place at a time; past one nothing is saved or recorded", async () => {
     const place = workspaceOf(first);
-    const long = await added(place, "x".repeat(total - 300));
-    await added(place, "y".repeat(300));
+    const long = await added(place, "x".repeat(1_000));
+    await added(place, "y".repeat(total - 1_000));
     const before = (await receiptsIn(first.id)).length;
     expect(await store.add({ ...by(place), text: "zz" })).toEqual({
       outcome: "refused",
@@ -318,16 +318,14 @@ describe("the limits", () => {
     });
     // An edit counts the rule's new text in place of its old one.
     const change = { ...by(place), ruleId: long.id };
-    expect(
-      await store.edit({ ...change, text: "x".repeat(total - 299) }),
-    ).toEqual({
+    expect(await store.edit({ ...change, text: "x".repeat(1_001) })).toEqual({
       outcome: "refused",
       refusal: { reason_code: "allow_rules_too_long", max: total, over: 1 },
     });
     expect((await receiptsIn(first.id)).length).toBe(before);
     expect((await textsIn(place))?.map((text) => text.length)).toEqual([
-      total - 300,
-      300,
+      1_000,
+      total - 1_000,
     ]);
     // A full workspace takes nothing from its agents.
     await added(agentOf(first, 0), "z".repeat(1_000));

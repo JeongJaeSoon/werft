@@ -36,6 +36,29 @@ const read = (
 });
 const UNREADY = { emergency_login: { ready: false } };
 
+/** Signed in with one provider and no password. */
+const signedInWith = (google: boolean) => ({
+  methods: [
+    {
+      id: crypto.randomUUID(),
+      kind: "oidc",
+      provider: {
+        id: crypto.randomUUID(),
+        display_name: google ? "Google" : "Keycloak",
+        enabled: true,
+      },
+      issuer: google ? "https://accounts.google.com" : "https://keycloak.test",
+      current: true,
+      email_at_link: null,
+      created_at: "2026-10-01T03:00:00.000Z",
+      last_login_at: null,
+      usable: true,
+    },
+  ],
+  linkable: [],
+  can_change: true,
+});
+
 const LIFETIMES: CredentialLifetimes = {
   web_session_max_days: 30,
   personal_key_max_days: 365,
@@ -306,6 +329,65 @@ describe("비밀번호 로그인 설정", () => {
         .filter((call) => call.method !== "GET")
         .map((call) => call.body),
     ).toEqual([{ action: { kind: "create_password" }, new_password: chosen }]);
+  });
+
+  for (const [locale, title, close, said, doc, why] of [
+    [
+      "ko",
+      "위험 구역",
+      "비밀번호 로그인 끄기",
+      "비밀번호 로그인을 끄려면 먼저 비밀번호가 있어야 합니다. 로그인 서비스가 멈추면 이 비밀번호로 들어옵니다. 서버 운영자에게 비밀번호를 만드는 링크를 요청하세요. 비밀번호를 만들고 다시 로그인하면 끌 수 있습니다.",
+      "링크를 만드는 방법",
+      "프라이머리 오너에게 비밀번호가 없어 끌 수 없습니다.",
+    ],
+    [
+      "en",
+      "Danger zone",
+      "Turn off password login",
+      "Ask the server's operator for a link to create one.",
+      "How to make the link",
+      "It cannot be turned off, because the primary owner has no password.",
+    ],
+    [
+      "ja",
+      "危険な操作",
+      "パスワードログインをオフにする",
+      "パスワードを作成するリンクを、サーバーの運用者に依頼してください。",
+      "リンクの作成方法",
+      "プライマリーオーナーにパスワードがないため、オフにできません。",
+    ],
+  ] as const)
+    test(`Google로만 로그인하는 프라이머리 오너에게는 누르기 전에 링크를 요청하라고 말한다 (${locale})`, async () => {
+      renderAt(
+        LIST_PAGE,
+        {
+          ...routes(read(UNREADY)),
+          "GET /v1/auth/me/login-methods": () => json(200, signedInWith(true)),
+        },
+        locale,
+      );
+      const zone = await screen.findByRole("region", { name: title });
+      await waitFor(() => expect(zone.textContent).toContain(said));
+      expect(
+        within(zone)
+          .getByRole("link", { name: new RegExp(doc) })
+          .getAttribute("href"),
+      ).toContain("run-server/self-hosting/recover/");
+      expect(withheld(within(zone).getByRole("button", { name: close }))).toBe(
+        why,
+      );
+    });
+
+  test("로그인한 때를 알려 주는 서비스로 들어왔으면 끄는 창에서 비밀번호를 만든다", async () => {
+    renderAt(LIST_PAGE, {
+      ...routes(read(UNREADY)),
+      "GET /v1/auth/me/login-methods": () => json(200, signedInWith(false)),
+    });
+    const user = await setupUser();
+    const close = await closeButton();
+    await waitFor(() => expect(withheld(close)).toBe(null));
+    await user.click(close);
+    expect(await screen.findByLabelText("새 비밀번호")).toBeDefined();
   });
 
   for (const [when, settings, action, said] of [

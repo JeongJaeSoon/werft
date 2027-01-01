@@ -134,7 +134,7 @@ const DOCS = "github.com/acme/docs";
 const says = (rules: string, name: string) =>
   rules.includes("**Private repositories**") && rules.includes(name);
 
-test("auto's judge is told the repositories confirmed private as each turn starts, takes every other for public, and keeps its rules", async () => {
+test("auto's judge is told the repositories confirmed private as each turn starts, takes every other for public, and keeps the workspace's rules", async () => {
   const hostname = (message: string) => ({ message, command: "hostname" });
   const answers: (readonly string[] | Error)[] = [
     [APP, DOCS],
@@ -168,7 +168,6 @@ test("auto's judge is told the repositories confirmed private as each turn start
   ]);
   for (const { rules } of judged) {
     expect(rules).toContain("take a repository for public");
-    expect(rules).toContain("Werft Public Repository");
     expect(rules).toContain("Bash(git *add *.env)");
   }
   expect(judged.at(-1)?.body).toMatch(/has been denied/);

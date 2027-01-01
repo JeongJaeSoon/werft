@@ -183,7 +183,11 @@ integration("login-recovery on PostgreSQL", () => {
       line: {
         outcome: "ok",
         password_login: "on",
-        emergency_login: { email: admin.email, ready: true },
+        emergency_login: {
+          email: admin.email,
+          ready: true,
+          login_blocked: false,
+        },
         providers: [
           {
             id: alpha.id,
@@ -423,6 +427,14 @@ integration("login-recovery on PostgreSQL", () => {
     expect((await run(["status"])).line.emergency_login).toEqual({
       email: owner.email,
       ready: true,
+      login_blocked: false,
+    });
+    await db
+      .update(memberships)
+      .set({ blockedAt: new Date(), blockedVia: "slack" })
+      .where(eq(memberships.userId, owner.id));
+    expect((await run(["status"])).line.emergency_login).toMatchObject({
+      login_blocked: true,
     });
   });
 });

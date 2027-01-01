@@ -59,7 +59,7 @@ import {
   teamHasAssignment,
 } from "./permission-store.ts";
 import { teamRelationOf } from "./relations.ts";
-import { shownName } from "./user-names.ts";
+import { shownEmail, shownName } from "./user-names.ts";
 
 // Teams. Lock order, everywhere here: the people involved (users, then
 // memberships, in user_id order), the team, then team member rows — the order
@@ -660,7 +660,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
           // team of the page, not a read for each.
           managers: sql<TeamLead[]>`(
             SELECT coalesce(json_agg(json_build_object(
-                'userId', l.user_id, 'displayName', ${shownName({ displayName: sql`lu.display_name`, email: sql`lu.email` })})
+                'userId', l.user_id, 'displayName', ${shownName({ displayName: sql`lu.display_name`, email: sql`lu.email`, formerEmail: sql`lu.former_email` })})
               ORDER BY l.added_at, l.user_id), '[]'::json)
             FROM ${memberTeamMembers} AS l
             JOIN ${memberships} AS lms
@@ -789,7 +789,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
           const rows = await tx
             .select({
               userId: memberTeamMembers.userId,
-              email: users.email,
+              email: shownEmail(users),
               displayName: shownName(users),
               role: sql<TeamMemberRole>`${memberTeamMembers.role}`,
               addedBy: memberTeamMembers.addedBy,
