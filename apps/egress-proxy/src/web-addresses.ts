@@ -56,6 +56,13 @@ export function toolInputOf(
   };
 }
 
+/** A call asked about again while it goes on: nothing of its input is told. */
+export const AGAIN = {
+  inputHash: undefined,
+  toolFolder: undefined,
+  regrant: true,
+} as const;
+
 /**
  * The `parentId` in a tool's input. One that is no ID, or spelled as another
  * parser may read it too, is told as `?`, which is no folder's.

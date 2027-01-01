@@ -179,7 +179,7 @@ import { type TellAgent, telling } from "./told-report.ts";
 import { awaited, later, unawaited } from "./unawaited.ts";
 import { unbilledUsage, usageMeter } from "./usage.ts";
 import { usageSender } from "./usage-report.ts";
-import { createAddressNotes, toolInputOf } from "./web-addresses.ts";
+import { AGAIN, createAddressNotes, toolInputOf } from "./web-addresses.ts";
 import { WEB_READ_TIMEOUT_MS, webReadAnswer } from "./web-read.ts";
 
 /**
@@ -1217,12 +1217,7 @@ export function startCredentialProxy(
             token,
             route.purpose,
             route.purpose === "mcp" || route.purpose === "packages"
-              ? {
-                  ...question,
-                  inputHash: undefined,
-                  toolFolder: undefined,
-                  regrant: true,
-                }
+              ? { ...question, ...AGAIN }
               : question,
             exchangeId,
             undefined,
