@@ -118,7 +118,7 @@ export const slackKo = {
   "slack.error.consoleOrigin":
     "콘솔의 공개 주소(CONSOLE_ORIGIN)가 설정되지 않아 Slack 앱을 만들 수 없습니다. 운영자에게 설정을 요청하세요.",
   "slack.error.eventsUrl":
-    "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 오너가 {menu.workspaceSettings} > {menu.group.connections} > {menu.slack}의 'Slack 알림을 받는 주소'를 적으세요.",
+    "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 오너가 {menu.workspaceSettings} > {menu.group.connections} > {menu.slack}의 '{setting.slack_events_address.name}'를 적으세요.",
   "slack.error.creating":
     "앱을 만드는 중입니다. 잠시 뒤 새로고침하면 결과가 보입니다.",
   "slack.error.notInstalled": "Slack 앱을 설치한 뒤 채널을 연결하세요.",

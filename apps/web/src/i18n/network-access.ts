@@ -10,7 +10,7 @@ export const networkAccessKo = {
   "networkAccess.notice.credentialRoute":
     "'이미 열려 있음' 주소(GitHub, 모델 주소)는 Werft가 키를 붙여 따로 처리합니다. 추가해도 막지 않지만 그 줄이 하는 일은 없습니다.",
   "networkAccess.notice.packagesRoute":
-    "공개 패키지 레지스트리의 주소라서 이 줄이 여는 것은 없습니다. 패키지는 에이전트의 {menu.network}에서 '공개 레지스트리에서 받기'를 켜야 받습니다.",
+    "공개 패키지 레지스트리의 주소라서 이 줄이 여는 것은 없습니다. 패키지는 에이전트의 {menu.network}에서 '{agent.packages.switch}'를 켜야 받습니다.",
   "networkAccess.saved": "{address} 주소를 저장했습니다.",
   "networkAccess.alreadyOpen": "이미 열려 있음",
   "networkAccess.notice.directCalls":
@@ -67,7 +67,7 @@ export const networkAccessKo = {
   "networkAccess.block.credentialRoute":
     "이 차단은 모델, Git, MCP 요청에는 듣지 않습니다. 막으려면 그 연결을 지우세요.",
   "networkAccess.block.packagesRoute":
-    "이 차단은 패키지 받기에는 듣지 않습니다. 막으려면 에이전트의 {menu.network}에서 '공개 레지스트리에서 받기'를 끄세요.",
+    "이 차단은 패키지 받기에는 듣지 않습니다. 막으려면 에이전트의 {menu.network}에서 '{agent.packages.switch}'를 끄세요.",
   "networkAccess.block.added":
     "{address} 주소를 차단했습니다. 새 연결은 바로 막히고, 열려 있던 연결은 보통 30초 안에 끊깁니다.",
   "networkAccess.block.removed":
@@ -179,7 +179,7 @@ export const networkAccessKo = {
   "networkAccess.error.credential_route_host":
     "이 주소와 포트로는 자격 증명이 실려 갑니다(모델 연결, 저장소의 Git 호스트, object store, MCP 서버, 패키지 레지스트리). 에이전트는 그 길로만 닿으므로 허용 주소에 넣을 수 없습니다.",
   "networkAccess.error.packages_redirect_host":
-    "이 주소와 포트는 {menu.limits}의 '패키지 파일을 받아 올 다른 주소'에 있습니다. 패키지 저장소가 넘겨줄 때만 받아 오는 주소라 허용 주소에 넣을 수 없습니다.",
+    "이 주소와 포트는 {menu.network}의 '{setting.packages_redirect_hosts.name}'에 있습니다. 패키지 저장소가 넘겨줄 때만 받아 오는 주소라 허용 주소에 넣을 수 없습니다.",
   "networkAccess.error.resolves_to_private":
     "이 이름은 사설 주소로 풀려서 허용할 수 없습니다. 이름이 가리키는 주소는 나중에 바뀔 수 있기 때문입니다. 사설 목적지는 IP 주소로 적고 사설 주소 허용을 확인하세요.",
   "networkAccess.redirectOverlap":
@@ -382,7 +382,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.notice.credentialRoute":
     'Werft handles addresses marked "Already open" (GitHub, model addresses) itself, with its own key. Adding one is not refused, but the row does nothing.',
   "networkAccess.notice.packagesRoute":
-    "This is a public package registry's address, so the row opens nothing. Packages are fetched only while \"Fetch from public registries\" is on under the agent's {menu.network}.",
+    "This is a public package registry's address, so the row opens nothing. Packages are fetched only while \"{agent.packages.switch}\" is on under the agent's {menu.network}.",
   "networkAccess.saved": "Saved {address}.",
   "networkAccess.alreadyOpen": "Already open",
   "networkAccess.notice.directCalls":
@@ -440,7 +440,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.block.credentialRoute":
     "This block does not apply to model, Git or MCP requests. To stop them, remove that connection.",
   "networkAccess.block.packagesRoute":
-    'This block does not apply to fetching packages. To stop that, turn off "Fetch from public registries" under the agent\'s {menu.network}.',
+    'This block does not apply to fetching packages. To stop that, turn off "{agent.packages.switch}" under the agent\'s {menu.network}.',
   "networkAccess.block.added":
     "Blocked {address}. New connections are refused at once, and open connections usually close within 30 seconds.",
   "networkAccess.block.removed":
@@ -554,7 +554,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.error.credential_route_host":
     "A credential is carried to this address and port (a model connection, a repository's Git host, the object store, an MCP server or a package registry). Agents reach it only that way, so it cannot be an allowed address.",
   "networkAccess.error.packages_redirect_host":
-    "This address and port is under “Extra addresses for package files” in {menu.limits}. It is fetched from only when a package registry redirects there, so it cannot be an allowed address.",
+    "This address and port is under “{setting.packages_redirect_hosts.name}” in {menu.network}. It is fetched from only when a package registry redirects there, so it cannot be an allowed address.",
   "networkAccess.error.resolves_to_private":
     "This name resolves to a private address, so it cannot be allowed: the address a name points to can change later. Write a private destination as its IP address and confirm allowing a private address.",
   "networkAccess.redirectOverlap":
@@ -759,7 +759,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.notice.credentialRoute":
     "「接続済み」のアドレス（GitHub、モデル）は Werft がキーを付けて別に処理します。追加は拒否されませんが、その行は何もしません。",
   "networkAccess.notice.packagesRoute":
-    "公開パッケージレジストリのアドレスのため、この行で開くものはありません。パッケージは、エージェントの「{menu.network}」で「公開レジストリから取得」をオンにしたときだけ取得できます。",
+    "公開パッケージレジストリのアドレスのため、この行で開くものはありません。パッケージは、エージェントの「{menu.network}」で「{agent.packages.switch}」をオンにしたときだけ取得できます。",
   "networkAccess.saved": "{address} を保存しました。",
   "networkAccess.alreadyOpen": "接続済み",
   "networkAccess.notice.directCalls":
@@ -817,7 +817,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.block.credentialRoute":
     "この遮断はモデル・Git・MCP のリクエストには適用されません。止めるにはその接続を削除してください。",
   "networkAccess.block.packagesRoute":
-    "この遮断はパッケージの取得には適用されません。止めるにはエージェントの「{menu.network}」で「公開レジストリから取得」をオフにしてください。",
+    "この遮断はパッケージの取得には適用されません。止めるにはエージェントの「{menu.network}」で「{agent.packages.switch}」をオフにしてください。",
   "networkAccess.block.added":
     "{address} を遮断しました。新しい接続はすぐに拒否され、開いている接続は通常30秒以内に切れます。",
   "networkAccess.block.removed":
@@ -933,7 +933,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.error.credential_route_host":
     "このアドレスとポートには認証情報が付いて送られます(モデル接続、リポジトリの Git ホスト、object store、MCP サーバー、パッケージレジストリ)。エージェントはその経路でだけ届くため、許可するアドレスにはできません。",
   "networkAccess.error.packages_redirect_host":
-    "このアドレスとポートは{menu.limits}の「パッケージファイルの追加の取得先」にあります。パッケージレジストリがリダイレクトしたときだけ取得する場所のため、許可するアドレスにはできません。",
+    "このアドレスとポートは{menu.network}の「{setting.packages_redirect_hosts.name}」にあります。パッケージレジストリがリダイレクトしたときだけ取得する場所のため、許可するアドレスにはできません。",
   "networkAccess.error.resolves_to_private":
     "この名前はプライベートアドレスに解決されるため、許可できません。名前が指すアドレスは後で変わることがあるためです。プライベートな宛先は IP アドレスで入力し、プライベートアドレスの許可を確認してください。",
   "networkAccess.redirectOverlap":

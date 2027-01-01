@@ -369,7 +369,7 @@ describe("허용 요청 탭", () => {
     await user.click(within(dialog).getByRole("button", { name: "허용" }));
     expect(
       await screen.findByText(
-        "이 주소와 포트는 세션 규칙의 '패키지 파일을 받아 올 다른 주소'에 있습니다. 패키지 저장소가 넘겨줄 때만 받아 오는 주소라 허용 주소에 넣을 수 없습니다.",
+        "이 주소와 포트는 외부 사이트 접속의 '패키지 파일 추가 주소'에 있습니다. 패키지 저장소가 넘겨줄 때만 받아 오는 주소라 허용 주소에 넣을 수 없습니다.",
       ),
     ).toBeDefined();
     expect(postsTo(api.calls, DECISION).map((call) => call.body)).toEqual([

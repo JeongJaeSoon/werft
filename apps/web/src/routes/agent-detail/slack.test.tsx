@@ -3942,7 +3942,7 @@ describe("Slack management", () => {
         false,
         { reason_code: "events_url_unset" },
       ],
-      text: "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 오너가 워크스페이스 설정 > 연결 > Slack의 'Slack 알림을 받는 주소'를 적으세요.",
+      text: "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 오너가 워크스페이스 설정 > 연결 > Slack의 '수신 주소'를 적으세요.",
       absent: [],
     },
     {
@@ -4001,7 +4001,7 @@ describe("Slack management", () => {
         { reason_code: "events_url_unset" },
       ],
       lang: "ja",
-      text: "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースオーナーが ワークスペース設定 > 接続 > Slack の「Slack の通知を受け取るアドレス」を入力してください。",
+      text: "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースオーナーが ワークスペース設定 > 接続 > Slack の「受信アドレス」を入力してください。",
       absent: [],
     },
     {
