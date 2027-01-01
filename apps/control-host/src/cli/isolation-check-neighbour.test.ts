@@ -56,13 +56,51 @@ function run(datagrams: Buffer[], address = NODE) {
       return datagram;
     },
     linkIndex: (name) => ({ eth0: 2, eth1: 3 })[name] ?? 0,
+    oneHop: () => undefined,
   };
-  const exit = isolationCheckNeighbourMain(["--address", address], {
+  return main(["--address", address], kernel, out, err);
+}
+function main(
+  argv: string[],
+  kernel: Kernel,
+  out: string[] = [],
+  err: string[] = [],
+) {
+  const exit = isolationCheckNeighbourMain(argv, {
     err: (line) => err.push(line),
     kernel: () => kernel,
     out: (line) => out.push(line),
   });
   return { err, exit, out };
+}
+
+/** The control message of an error a packet came back with, as the kernel lays it out. */
+function returned({
+  by = [10, 0, 0, 7],
+  family = 2,
+  level = 0,
+  origin = 2,
+  option = 11,
+  type = 11,
+} = {}): Buffer {
+  const control = Buffer.alloc(48);
+  control.writeUInt32LE(48, 0);
+  control.writeUInt32LE(level, 8);
+  control.writeUInt32LE(option, 12);
+  control[20] = origin;
+  control[21] = type;
+  control.writeUInt16LE(family, 32);
+  control.set(by, 36);
+  return control;
+}
+function gateway(
+  oneHop: () => Buffer | undefined,
+  argv = ["--gateway", "10.0.0.7"],
+) {
+  const dump = () => {
+    throw new Error("no table to read");
+  };
+  return main(argv, { dump, linkIndex: () => 0, oneHop });
 }
 const said = (datagrams: Buffer[], address?: string) => {
   const { exit, out } = run(datagrams, address);
@@ -118,6 +156,55 @@ describe("the isolation-check-neighbour command", () => {
       expect(run([...datagrams], address)).toEqual({
         err: ["isolation-check-neighbour: the neighbour table was not read"],
         exit: 1,
+        out: [],
+      });
+    }
+  });
+
+  test("the gateway is the address where it returns a one-hop packet from it", () => {
+    expect(gateway(() => returned())).toEqual({
+      err: [],
+      exit: 0,
+      out: ["ok"],
+    });
+  });
+
+  test("anything else that comes back, or nothing, does not say so", () => {
+    for (const message of [
+      undefined,
+      Buffer.alloc(0),
+      returned().subarray(0, 39),
+      returned({ by: [10, 0, 0, 1] }),
+      returned({ family: 10 }),
+      returned({ level: 41 }),
+      returned({ option: 8 }),
+      returned({ origin: 1 }),
+      returned({ type: 3 }),
+    ]) {
+      expect(gateway(() => message)).toEqual({ err: [], exit: 0, out: [] });
+    }
+  });
+
+  test("a gateway that could not be asked says nothing, and no address", () => {
+    expect(
+      gateway(() => {
+        throw new Error("10.0.0.7");
+      }),
+    ).toEqual({
+      err: ["isolation-check-neighbour: the gateway was not asked"],
+      exit: 1,
+      out: [],
+    });
+  });
+
+  test("what is no IPv4 address, or both questions at once, is a usage error", () => {
+    for (const argv of [
+      ["--gateway", ""],
+      ["--gateway", "2001:db8::7"],
+      ["--gateway", "10.0.0.7", "--address", NODE],
+    ]) {
+      expect(gateway(() => returned(), argv)).toMatchObject({
+        exit: 2,
         out: [],
       });
     }

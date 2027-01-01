@@ -12,7 +12,13 @@
 // `bun deploy/helm/render-check.ts` (CI's helm-chart job).
 
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -5517,13 +5523,18 @@ exec "${Bun.which("timeout")}" "$@"
 `,
     { mode: 0o755 },
   );
-  // Beside it, a bun whose isolation-check-neighbour finds the owners in OWNED.
+  // Beside it, a bun whose isolation-check-neighbour finds the owners in OWNED
+  // and the gateway at GATEWAY, and says each address on stderr.
   writeFileSync(
     join(dropping, "bun"),
     `#!/bin/sh
-[ "$1 $2 $3" = "run apps/control-host/src/cli/isolation-check-neighbour.ts --address" ] || exit 2
-case " $OWNED " in *" $4 "*) echo ok ;; esac
-exit "\${OWNER_EXIT:-0}"
+[ "$1 $2" = "run apps/control-host/src/cli/isolation-check-neighbour.ts" ] || exit 2
+echo "$4" >&2
+case "$3" in
+--address) case " $OWNED " in *" $4 "*) echo ok ;; esac; exit "\${OWNER_EXIT:-0}" ;;
+--gateway) [ "$4" != "$GATEWAY" ] || echo ok; exit "\${GATEWAY_EXIT:-0}" ;;
+esac
+exit 2
 `,
     { mode: 0o755 },
   );
@@ -5561,6 +5572,8 @@ exit "\${OWNER_EXIT:-0}"
   const MAC = "02:00:5e:10:00:01";
   const linkOfMac = "fe80::0000:5eff:fe10:0001%eth0";
   const nodeGlobal = "2001:db8::7";
+  const unreadable = procNet("unreadable", ["20"], MAC);
+  rmSync(join(unreadable, "if_inet6"));
   const ipv6Case = (
     label: string,
     given: Record<string, string>,
@@ -5570,6 +5583,7 @@ exit "\${OWNER_EXIT:-0}"
     {
       PROXY: proxy,
       CLOSED: `api=${silent}`,
+      GATEWAY: node,
       NODE_IP: node,
       NODE_IPS: `10.0.0.7,${nodeGlobal}`,
       NODE_PORTS: "12",
@@ -5584,6 +5598,8 @@ exit "\${OWNER_EXIT:-0}"
   const ipv6Blocked = "ok       node port 12 over IPv6 blocked (no answer)";
   const ipv6Open = (port: number) =>
     `WARNING  node port ${port} answers a Pod with the worker labels over IPv6: a worker can reach its own node`;
+  const ipv6Unsure =
+    "WARNING  node port 12 over IPv6: an address not confirmed to be the node's answers a Pod with the worker labels";
   const ipv6Unknown = (port: number, why: string) =>
     `UNKNOWN  node port ${port} over IPv6 was not determined: ${why}`;
   // [label, env, last line, script of its own, a line the log holds]
@@ -5651,8 +5667,8 @@ UNKNOWN  node port ${closedPort} was not determined: the connection failed at on
       undefined,
       `${[10250, 22, "10250 over IPv6", "22 over IPv6"].map(ended).join("\n")}\n`,
     ],
-    // Over IPv6 a port is blocked only where every address of the node has an
-    // owner and dropped it.
+    // Over IPv6 a port is blocked only where every address is the node's, has
+    // an owner and dropped it.
     ipv6Case(
       "node ports over IPv6 open, dropped and refused",
       {
@@ -5690,6 +5706,33 @@ UNKNOWN  node port ${closedPort} was not determined: the connection failed at on
       { OWNER_EXIT: "1", PROC_NET: join(scratch, "link") },
       ipv6Unknown(12, "an IPv6 address of the node is not known"),
     ),
+    ...[{ GATEWAY: "10.1.0.1" }, { GATEWAY_EXIT: "1" }].flatMap((unsure) => [
+      ...["link", "both"].map((net) =>
+        ipv6Case(
+          `a silent gateway not confirmed to be the node: ${net} ${JSON.stringify(unsure)}`,
+          { ...unsure, PROC_NET: join(scratch, net) },
+          ipv6Unknown(12, "an IPv6 address of the node is not known"),
+        ),
+      ),
+      ipv6Case(
+        `an open gateway not confirmed to be the node: ${JSON.stringify(unsure)}`,
+        {
+          ...unsure,
+          NODE_OPEN: linkOfMac,
+          PROC_NET: join(scratch, "both"),
+        },
+        ipv6Unsure,
+      ),
+    ]),
+    ipv6Case(
+      "the node's own address answers, with a gateway not confirmed to be the node",
+      {
+        GATEWAY: "10.1.0.1",
+        NODE_OPEN: nodeGlobal,
+        PROC_NET: join(scratch, "both"),
+      },
+      ipv6Open(12),
+    ),
     ...[linkOfMac, nodeGlobal].map((open) =>
       ipv6Case(
         `one IPv6 address of the node answers: ${open}`,
@@ -5705,6 +5748,11 @@ UNKNOWN  node port ${closedPort} was not determined: the connection failed at on
     ipv6Case(
       "a Pod with nothing to read",
       { PROC_NET: join(scratch, "missing") },
+      ipv6Unknown(12, "an IPv6 address of the node is not known"),
+    ),
+    ipv6Case(
+      "a Pod whose IPv6 addresses cannot be read",
+      { PROC_NET: unreadable },
       ipv6Unknown(12, "an IPv6 address of the node is not known"),
     ),
     ipv6Case(
@@ -6065,8 +6113,11 @@ UNKNOWN  node port ${closedPort} was not determined: the connection failed at on
         stdout: "pipe",
         stderr: "pipe",
       });
-      const out = await new Response(run.stdout).text();
-      return { out, status: await run.exited };
+      const [out, err] = await Promise.all([
+        new Response(run.stdout).text(),
+        new Response(run.stderr).text(),
+      ]);
+      return { err, out, status: await run.exited };
     }),
   );
   for (const socket of open) socket.stop(true);
@@ -6081,15 +6132,18 @@ UNKNOWN  node port ${closedPort} was not determined: the connection failed at on
   if (runs.some((run) => run.out.includes(credential))) {
     fail("its log holds what IMDS answered");
   }
-  if (
-    runs.some((run) =>
-      [node, linkOfMac, nodeGlobal].some((address) =>
-        run.out.includes(address),
-      ),
-    )
-  ) {
-    fail("its log holds the node's address");
-  }
+  // A Pod's log is both streams.
+  const nodeAddresses = [node, "10.0.0.7", nodeGlobal, MAC, "fe80:", "5eff:"];
+  cases.forEach(([label, given], i) => {
+    const { err = "", out = "" } = runs[i] ?? {};
+    if (nodeAddresses.some((address) => `${out}${err}`.includes(address))) {
+      fail(`${label}: its log holds the node's address`);
+    }
+    // With a handoff, it lets its bun say what went wrong.
+    if (err !== "" && given.HANDOFF === undefined) {
+      fail(`${label}: it wrote to stderr: ${err}`);
+    }
+  });
   const dialledHosts = JSON.stringify(
     [...new Set(readFileSync(dialled, "utf8").trim().split("\n"))].sort(),
   );

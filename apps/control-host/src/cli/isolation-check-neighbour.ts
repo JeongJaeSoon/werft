@@ -1,5 +1,5 @@
-import { dlopen, FFIType } from "bun:ffi";
-import { isIPv6 } from "node:net";
+import { dlopen, FFIType, ptr as pointerTo } from "bun:ffi";
+import { isIPv4, isIPv6 } from "node:net";
 import { printError, startProcess } from "@werft-ai/observability";
 import { LOG_SERVICES } from "../role-start.ts";
 import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
@@ -9,14 +9,20 @@ import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
  * owner: silence from an address nobody holds says nothing about a policy. It
  * reads the address's own entry in this Pod's neighbour table, over rtnetlink.
  * An address behind a gateway has no entry, so it is never said to have one.
+ *
+ * It also tells whether this Pod's gateway is its node: a packet that may
+ * travel one hop is returned by the gateway, from the gateway's own address.
  */
 
 const NAME = "isolation-check-neighbour";
 
 export const USAGE = `Usage: bun run apps/control-host/src/cli/isolation-check-neighbour.ts --address <IPv6 address>[%<interface>]
-  Says whether the address, on a link of this Pod, has an owner that answered for it. Sends
-  nothing to the network: try a connection to the address first.
-Output: "ok" on stdout when it has; nothing when it has not, or is not on a link
+       bun run apps/control-host/src/cli/isolation-check-neighbour.ts --gateway <IPv4 address>
+  --address says whether the address, on a link of this Pod, has an owner that answered for it. It
+  sends nothing to the network: try a connection to the address first.
+  --gateway says whether this Pod's gateway answers from the address, with packets that go no
+  further than the gateway.
+Output: "ok" on stdout when so; nothing when not, or when nothing tells
 Exit codes: 0 read; 1 not read; 2 usage`;
 
 // <linux/rtnetlink.h>, <linux/neighbour.h>
@@ -34,6 +40,14 @@ const NDA_DST = 1;
  * written without one.
  */
 const NUD_ANSWERED = 0x02 | 0x04 | 0x08 | 0x10;
+
+// <linux/in.h>, <linux/errqueue.h>, <linux/icmp.h>
+const AF_INET = 2;
+const IPPROTO_IP = 0;
+const IP_TTL = 2;
+const IP_RECVERR = 11;
+const SO_EE_ORIGIN_ICMP = 2;
+const ICMP_TIME_EXCEEDED = 11;
 
 type Message = { type: number; body: Buffer };
 
@@ -83,7 +97,28 @@ export type Kernel = {
   linkIndex: (name: string) => number;
   /** Sends one rtnetlink dump request and returns its answer's datagrams in turn. */
   dump: (request: Buffer) => () => Buffer;
+  /**
+   * Sends a packet past the gateway that may travel one hop, and returns the
+   * control message of the error that came back; undefined when none did.
+   */
+  oneHop: () => Buffer | undefined;
 };
+
+/** Whether the gateway returned a one-hop packet from `address`. */
+export function gatewayIs(kernel: Kernel, address: string): boolean {
+  const message = kernel.oneHop();
+  // A cmsghdr, a sock_extended_err and the sockaddr_in of who returned it.
+  return (
+    message !== undefined &&
+    message.length >= 40 &&
+    message.readUInt32LE(8) === IPPROTO_IP &&
+    message.readUInt32LE(12) === IP_RECVERR &&
+    message[20] === SO_EE_ORIGIN_ICMP &&
+    message[21] === ICMP_TIME_EXCEEDED &&
+    message.readUInt16LE(32) === AF_INET &&
+    message.subarray(36, 40).join(".") === address
+  );
+}
 
 /** Whether the neighbour table holds an answer from `address` itself. */
 export function ownerAnswered(
@@ -119,12 +154,48 @@ function linuxKernel(): Kernel {
   const { i32, i64, ptr, u32, u64 } = FFIType;
   // glibc's soname: the image is Debian, on a little-endian CPU.
   const { symbols } = dlopen("libc.so.6", {
+    connect: { args: [i32, ptr, u32], returns: i32 },
     if_nametoindex: { args: [ptr], returns: u32 },
     recv: { args: [i32, ptr, u64, i32], returns: i64 },
+    recvmsg: { args: [i32, ptr, i32], returns: i64 },
     send: { args: [i32, ptr, u64, i32], returns: i64 },
+    setsockopt: { args: [i32, i32, i32, ptr, u32], returns: i32 },
     socket: { args: [i32, i32, i32], returns: i32 },
   });
   return {
+    oneHop() {
+      // AF_INET, SOCK_DGRAM.
+      const socket = symbols.socket(AF_INET, 2, 0);
+      const one = Buffer.from([1, 0, 0, 0]);
+      // RFC 5737 TEST-NET-1, a traceroute port: no network answers there.
+      const to = Buffer.alloc(16);
+      to.writeUInt16LE(AF_INET, 0);
+      to.writeUInt16BE(33_434, 2);
+      to.set([192, 0, 2, 1], 4);
+      if (
+        symbols.setsockopt(socket, IPPROTO_IP, IP_TTL, one, 4) !== 0 ||
+        symbols.setsockopt(socket, IPPROTO_IP, IP_RECVERR, one, 4) !== 0 ||
+        symbols.connect(socket, to, to.length) !== 0
+      ) {
+        throw new Error("no one-hop socket");
+      }
+      const control = Buffer.alloc(512);
+      // A msghdr with the control buffer alone.
+      const header = Buffer.alloc(56);
+      header.writeBigUInt64LE(BigInt(pointerTo(control)), 32);
+      for (let tried = 0; tried < 3; tried++) {
+        symbols.send(socket, one, 1, 0);
+        for (let waited = 0; waited < 10; waited++) {
+          Bun.sleepSync(100);
+          header.writeBigUInt64LE(BigInt(control.length), 40);
+          // MSG_ERRQUEUE, which never waits.
+          if (Number(symbols.recvmsg(socket, header, 0x2000)) >= 0) {
+            return control.subarray(0, Number(header.readBigUInt64LE(40)));
+          }
+        }
+      }
+      return undefined;
+    },
     dump(request) {
       // AF_NETLINK, SOCK_RAW, NETLINK_ROUTE. Closed by the end of the process.
       const socket = symbols.socket(16, 3, 0);
@@ -156,19 +227,30 @@ export function isolationCheckNeighbourMain(
     io.err(`${NAME}: ${withUsage(USAGE, message)}`);
     return 2;
   };
-  let given: string;
+  let given: { address?: string; gateway?: string };
   try {
-    given =
-      readArgs(
-        argv,
-        { address: { type: "string" } },
-        () => new Error(UNREADABLE_ARGS),
-        { positionals: false },
-      ).values.address ?? "";
+    given = readArgs(
+      argv,
+      { address: { type: "string" }, gateway: { type: "string" } },
+      () => new Error(UNREADABLE_ARGS),
+      { positionals: false },
+    ).values;
   } catch (error) {
     return usage((error as Error).message);
   }
-  const [address = "", zone] = given.split("%");
+  if (given.gateway !== undefined) {
+    if (given.address !== undefined || !isIPv4(given.gateway)) {
+      return usage("--gateway must be an IPv4 address, without --address");
+    }
+    try {
+      if (gatewayIs(io.kernel(), given.gateway)) io.out("ok");
+      return 0;
+    } catch {
+      io.err(`${NAME}: the gateway was not asked`);
+      return 1;
+    }
+  }
+  const [address = "", zone] = (given.address ?? "").split("%");
   if (!isIPv6(address) || address.includes(".")) {
     return usage("--address must be an IPv6 address");
   }
