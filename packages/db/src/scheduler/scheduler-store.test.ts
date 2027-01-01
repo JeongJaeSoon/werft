@@ -24,6 +24,7 @@ import {
   type WorkspaceTtls,
   yieldsWanted,
 } from "@werft-ai/platform";
+import { restoreRefusedReason } from "@werft-ai/runtime-core";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
@@ -2472,134 +2473,6 @@ describe("PostgresSchedulerStore", () => {
     ).toEqual({ kind: "retained" });
   });
 
-  test("an active task its time rules set aside gives up its workspace when a restore point covers it, and keeps it otherwise", async () => {
-    const setAside = { dormantSince: new Date(), checkpointRevision: 1 };
-    const dormant = await insertUnassigned(setAside);
-    // Set aside before any turn ran: the volume is all there is of it.
-    const unrestorable = await insertUnassigned({ dormantSince: new Date() });
-    const notSetAside = await insertUnassigned({ checkpointRevision: 1 });
-    const legacyPod = await insertUnassigned({ ...setAside, podId: "pod-1" });
-    const ids = [dormant, unrestorable, notSetAside, legacyPod];
-
-    expect(new Set(await store.filterRetainedSessions(ids, DAY))).toEqual(
-      new Set([unrestorable, notSetAside]),
-    );
-    const claim = (sessionId: string) =>
-      store.claimWorkspaceReclaim({
-        ...DAY,
-        sessionId,
-        workspaceId: `ap-ws-${sessionId}`,
-      });
-    expect(await claim(unrestorable)).toEqual({ kind: "retained" });
-    expect(await claim(notSetAside)).toEqual({ kind: "retained" });
-    expect(await claim(legacyPod)).toEqual({ kind: "retained" });
-    const claimed = await claim(dormant);
-    if (claimed.kind !== "claimed") throw new Error("not claimed");
-    await store.finishWorkspaceReclaim({
-      sessionId: dormant,
-      claimId: claimed.claimId,
-      outcome: "removed",
-    });
-    const [row] = await db
-      .select()
-      .from(sessions)
-      .where(eq(sessions.id, dormant));
-    expect(row?.workspaceReclaimedAt).not.toBeNull();
-    expect(row?.admissionState).toBe("active");
-  });
-
-  test("a task set aside whose checkpoint covers turn 1 only, turn 2 run since with its checkpoint refused, keeps its workspace and is woken", async () => {
-    const sessionId = await insertUnassigned({
-      dormantSince: new Date(),
-      checkpointRevision: 1,
-      checkpointPendingReason: "workspace_too_large",
-    });
-    const ran = (sequence: number) => ({
-      sessionId,
-      sequence,
-      message: `turn ${sequence}`,
-      status: "completed",
-      startedAt: new Date(),
-      deliveryStartedAt: new Date(),
-      endedAt: new Date(),
-    });
-    const [first] = await db
-      .insert(turns)
-      .values(ran(1))
-      .returning({ id: turns.id });
-    if (!first) throw new Error("no turn");
-    await db.insert(checkpoints).values({
-      sessionId,
-      revision: 1,
-      manifestRef: `manifests/${sessionId}/1`,
-      manifestSha256: createHash("sha256").update(sessionId).digest("hex"),
-      turnId: first.id,
-    });
-    // Queued and run by a release that does not clear the mark.
-    await db.insert(turns).values(ran(2));
-
-    const claim = await store.claimWorkspaceReclaim({
-      ...DAY,
-      sessionId,
-      workspaceId: `ap-ws-${sessionId}`,
-    });
-    expect(claim).toEqual({ kind: "retained" });
-    const [row] = await db
-      .select({
-        dormantSince: sessions.dormantSince,
-        claim: sessions.workspaceReclaimId,
-      })
-      .from(sessions)
-      .where(eq(sessions.id, sessionId));
-    expect(row).toEqual({ dormantSince: null, claim: null });
-  });
-
-  test("a task set aside whose launch holds its slot keeps its workspace, and a launch waits while its workspace's claim is pending", async () => {
-    const reserve = (sessionId: string) =>
-      store.reserveLaunch({
-        ...SPEC,
-        backend: "local_docker",
-        now: NOW,
-        sessionId,
-        slotLimit: 10,
-      });
-    const launched = await insertUnassigned({
-      dormantSince: new Date(),
-      checkpointRevision: 1,
-    });
-    expect(await reserve(launched)).not.toBeNull();
-    expect(
-      await store.claimWorkspaceReclaim({
-        ...DAY,
-        sessionId: launched,
-        workspaceId: "ap-ws-launched",
-      }),
-    ).toEqual({ kind: "retained" });
-
-    const reclaiming = await insertUnassigned({
-      dormantSince: new Date(),
-      checkpointRevision: 1,
-    });
-    const claimed = await store.claimWorkspaceReclaim({
-      ...DAY,
-      sessionId: reclaiming,
-      workspaceId: "ap-ws-reclaiming",
-    });
-    if (claimed.kind !== "claimed") throw new Error("not claimed");
-    // A turn queued for it since: back, and owed a launch.
-    await db
-      .update(sessions)
-      .set({ dormantSince: null })
-      .where(eq(sessions.id, reclaiming));
-    expect(await reserve(reclaiming)).toBeNull();
-    await store.finishWorkspaceReclaim({
-      sessionId: reclaiming,
-      claimId: claimed.claimId,
-      outcome: "removed",
-    });
-    expect(await reserve(reclaiming)).not.toBeNull();
-  });
-
   const DETACHED = { ...DAY, detachedTtlMs: DAY_MS };
 
   function ranTurn(sessionId: string, sequence: number) {
@@ -2686,6 +2559,137 @@ describe("PostgresSchedulerStore", () => {
     expect(await reserve()).not.toBeNull();
   });
 
+  /** A detached session whose last attempts ended so, each a failed restore. */
+  async function failedRestores(ends: string[]): Promise<string> {
+    const sessionId = await detached({ restoreFailureCount: ends.length });
+    for (const [index, endReason] of ends.entries()) {
+      const executionId = `exec-${sessionId}-${index}`;
+      await seedLaunch(executionId, sessionId, "local_docker");
+      await db
+        .update(workerLaunches)
+        .set({ slotReleasedAt: new Date() })
+        .where(eq(workerLaunches.executionId, executionId));
+      await db.insert(attempts).values({
+        id: `attempt-${sessionId}-${index}`,
+        sessionId,
+        executionId,
+        authRevision: 1,
+        executionGeneration: 1,
+        leaseEpoch: index + 1,
+        leaseExpiresAt: new Date(),
+        state: "lost",
+        endReason,
+        endedAt: new Date(),
+      });
+    }
+    return sessionId;
+  }
+
+  test("a detached session whose restores were only cut off gives up its workspace past its time, and not before", async () => {
+    const sessionId = await failedRestores(["lease_expired", "execution_gone"]);
+    const claim = (detachedTtlMs: number) =>
+      store.claimWorkspaceReclaim({
+        ...DAY,
+        detachedTtlMs,
+        sessionId,
+        workspaceId: `ap-ws-${sessionId}`,
+      });
+    expect((await claim(2 * DAY_MS)).kind).toBe("retained");
+    expect(await store.filterRetainedSessions([sessionId], DETACHED)).toEqual(
+      [],
+    );
+    expect((await claim(DAY_MS)).kind).toBe("claimed");
+  });
+
+  test("a task an earlier release set aside goes by how long idle workspaces are kept, and a turn queued for it launches it again", async () => {
+    const setAside = { dormantSince: new Date(Date.now() - 20 * DAY_MS) };
+    const sessionId = await detached(setAside);
+    const month = { ...DAY, detachedTtlMs: 30 * DAY_MS };
+    const claim = (ttls: WorkspaceTtls) =>
+      store.claimWorkspaceReclaim({
+        ...ttls,
+        sessionId,
+        workspaceId: `ap-ws-${sessionId}`,
+      });
+    expect(await store.filterRetainedSessions([sessionId], month)).toEqual([
+      sessionId,
+    ]);
+    expect((await claim(month)).kind).toBe("retained");
+    const claimed = await claim(DETACHED);
+    if (claimed.kind !== "claimed") throw new Error("not claimed");
+    await store.finishWorkspaceReclaim({
+      sessionId,
+      claimId: claimed.claimId,
+      outcome: "removed",
+    });
+    await db.insert(turns).values({
+      sessionId,
+      sequence: 2,
+      message: "back to it",
+      status: "queued",
+    });
+    expect(
+      await store.reserveLaunch({
+        ...SPEC,
+        backend: "local_docker",
+        now: NOW,
+        sessionId,
+        slotLimit: 10,
+      }),
+    ).not.toBeNull();
+  });
+
+  test("what changes an idle or stopped session meanwhile does not keep its workspace longer; one that rested before the clock was kept goes by its last change", async () => {
+    const rested = new Date(Date.now() - DAY_MS - 60_000);
+    const TTLS = { ...DETACHED, stoppedTtlMs: DAY_MS };
+    const verdictOf = async (sessionId: string) => {
+      const [kept] = await store.filterRetainedSessions([sessionId], TTLS);
+      const claim = await store.claimWorkspaceReclaim({
+        ...TTLS,
+        sessionId,
+        workspaceId: `ap-ws-${sessionId}`,
+      });
+      // The pass's pick and the claim under the lock read one clock.
+      expect(kept === undefined).toBe(claim.kind === "claimed");
+      return claim.kind;
+    };
+    for (const admissionState of ["active", "stopped"] as const) {
+      const known = await detached({ admissionState, restedAt: rested });
+      const unknown = await detached({ admissionState });
+      for (const id of [known, unknown]) {
+        await db
+          .update(sessions)
+          .set({ title: "renamed", updatedAt: new Date() })
+          .where(eq(sessions.id, id));
+      }
+      expect(await verdictOf(known)).toBe("claimed");
+      expect(await verdictOf(unknown)).toBe("retained");
+    }
+  });
+
+  test("the clock starts when the last worker leaves or the session stops, and stands still while it has one", async () => {
+    const sessionId = await insertUnassigned({ checkpointRevision: 1 });
+    const set = async (values: Partial<typeof sessions.$inferInsert>) => {
+      const [row] = await db
+        .update(sessions)
+        .set(values)
+        .where(eq(sessions.id, sessionId))
+        .returning({ at: sessions.restedAt });
+      return row?.at ?? null;
+    };
+    await seedLaunch(`exec-${sessionId}`, sessionId, "local_docker");
+    expect(await set({ title: "one" })).toBeNull();
+    expect(await set({ executionId: `exec-${sessionId}` })).toBeNull();
+    const left = await set({ executionId: null });
+    expect(left).not.toBeNull();
+    expect(await set({ title: "two", updatedAt: new Date() })).toEqual(left);
+    const stopped = await set({ admissionState: "stopped" });
+    expect(stopped?.getTime()).toBeGreaterThan(left?.getTime() ?? 0);
+    expect(await set({ admissionState: "resuming" })).toBeNull();
+    expect(await set({ admissionState: "recovery_required" })).toBeNull();
+    expect(await set({ admissionState: "active" })).not.toBeNull();
+  });
+
   test("a detached session keeps its workspace wherever its restore could come back short", async () => {
     // Input waiting for a launch: the volume is about to be mounted.
     const queued = await detached();
@@ -2745,7 +2749,15 @@ describe("PostgresSchedulerStore", () => {
       running,
       needsInput,
       // A restore stops before it clears the tree it replaces.
-      restoreFailed: await detached({ restoreFailureCount: 1 }),
+      restoreRefused: await failedRestores([
+        restoreRefusedReason("CHECKPOINT_DAMAGED", "digest"),
+      ]),
+      oneOfTwoRefused: await failedRestores([
+        restoreRefusedReason("CHECKPOINT_UNAVAILABLE", "store"),
+        "execution_gone",
+      ]),
+      restoreEndedUnknown: await failedRestores(["Error: no such file"]),
+      restoreUnrecorded: await detached({ restoreFailureCount: 1 }),
       legacyPod: await detached({ podId: "pod-1" }),
       bound,
       recovery: await detached({ admissionState: "recovery_required" }),
@@ -2774,7 +2786,6 @@ describe("PostgresSchedulerStore", () => {
         kept.recent,
         kept.aMinuteShortOfADay,
         kept.noRestorePoint,
-        kept.restoreFailed,
         kept.legacyPod,
         kept.bound,
         kept.recovery,
@@ -2924,7 +2935,7 @@ describe("PostgresSchedulerStore", () => {
     await store.confirmExecutionGone(intent.executionId, NOW, null);
     await db
       .update(sessions)
-      .set({ updatedAt: new Date(Date.now() - DAY_MS - 60_000) })
+      .set({ restedAt: new Date(Date.now() - DAY_MS - 60_000) })
       .where(eq(sessions.id, sessionId));
 
     expect((await claim()).kind).toBe("claimed");

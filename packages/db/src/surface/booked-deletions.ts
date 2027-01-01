@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { hidingRecordPrefix } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
-import { noteDeletionsReleased } from "../access-control/index.ts";
+import { eq, sql } from "drizzle-orm";
 import {
   putOffHiddenDeletions,
   restartHiddenDeletion,
@@ -9,6 +8,7 @@ import {
 import { dbNow } from "../db-clock.ts";
 import { databaseSinceReplay, markRestored } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
+import { workspaces } from "../schema.ts";
 import { insertSystemReceipt, startCleanupOver } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { deletedAfter } from "./conversation-hiding.ts";
@@ -80,12 +80,11 @@ export function restartBookedDeletions(
         },
         requestId: null,
       });
-      const owner = await noteDeletionsReleased(
-        tx,
-        workspaceId,
-        ids.length,
-        at,
-      );
+      const [workspace] = await tx
+        .select({ owner: workspaces.primaryOwnerUserId })
+        .from(workspaces)
+        .where(eq(workspaces.id, workspaceId));
+      const owner = workspace?.owner ?? null;
       if (owner !== null) {
         await enqueueMemberNotice(tx, {
           workspaceId,

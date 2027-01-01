@@ -120,7 +120,7 @@ describe("reconciler run", () => {
       applyTaskTimeRules: async (limit) => {
         // Its own cap, not the batch size.
         expect(limit).toBe(50);
-        return { dormant: 3, closed: 2, held: 1 };
+        return 2;
       },
       applySessionCleanup: async () => ({
         periodDays: 30,
@@ -184,7 +184,7 @@ describe("reconciler run", () => {
     });
     expect(result.slackMembersPurged).toBe(3);
     expect(result.handOffClosing).toEqual({ filled: 2, cleared: 1 });
-    expect(result.taskTimeRules).toEqual({ dormant: 3, closed: 2, held: 1 });
+    expect(result.taskTimeRules).toBe(2);
     expect(result.sessionCleanup).toMatchObject({ booked: 4, closed: 1 });
     expect(sink.records).toEqual([
       expect.objectContaining({
@@ -319,9 +319,7 @@ describe("reconciler run", () => {
         message: "Task time rules applied",
         fields: {
           dry_run: false,
-          dormant_count: 3,
           closed_count: 2,
-          held_count: 1,
         },
       }),
       // Counts alone: no session id, title or name.
@@ -578,7 +576,7 @@ describe("reconciler run", () => {
         purgeAuthAttemptWindows: async () => 0,
         purgeGitHubWebhookDeliveries: async () => 0,
         syncHandOffClosing: async () => ({ filled: 0, cleared: 0 }),
-        applyTaskTimeRules: async () => ({ dormant: 0, closed: 0, held: 0 }),
+        applyTaskTimeRules: async () => 0,
         applySessionCleanup: async () => null,
         purgeSlackUninstalls: async () => ({
           finished: 0,
@@ -671,7 +669,7 @@ describe("reconciler run", () => {
       purgeAuthAttemptWindows: async () => 0,
       purgeGitHubWebhookDeliveries: async () => 0,
       syncHandOffClosing: async () => ({ filled: 0, cleared: 0 }),
-      applyTaskTimeRules: async () => ({ dormant: 0, closed: 0, held: 0 }),
+      applyTaskTimeRules: async () => 0,
       // Not its hour, or off with nothing to see to: no line is logged.
       applySessionCleanup: async () => null,
       purgeSlackUninstalls: async () => ({

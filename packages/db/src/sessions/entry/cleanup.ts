@@ -21,12 +21,6 @@ export {
   startCleanupOver,
 } from "../cleanup-sweep.ts";
 export {
-  detachedReclaimable,
-  detachedSince,
-  keptWithoutClaim,
-  setAsideReclaimable,
-} from "../dormant.ts";
-export {
   type HiddenSession,
   hiddenSession,
   sessionHidden,
@@ -49,3 +43,8 @@ export {
   type SourceDeletionParticipation,
   stopSessionsOnDeletedSource,
 } from "../source-deletion.ts";
+export {
+  detachedReclaimable,
+  detachedSince,
+  restedAt,
+} from "../workspace-reclaim.ts";

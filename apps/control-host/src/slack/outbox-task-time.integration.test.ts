@@ -811,21 +811,20 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
         last_turn_at = last_turn_at - make_interval(days => ${days})
       WHERE id = ${sessionId}::uuid`);
 
-  /** A pass of the time rules: the tasks it set aside and closed. */
-  const closeIdle = async () => {
-    const applied = await schema
-      .createPostgresTaskCloses(db)
-      .applyTimeRules(50);
-    return applied.dormant + applied.closed;
-  };
+  /** A pass of the time rules: the tasks it closed. */
+  const closeIdle = () =>
+    schema.createPostgresTaskCloses(db).applyTimeRules(50);
 
-  const dormantOf = async (sessionId: string) =>
-    (
-      await db
-        .select({ since: sessions.dormantSince })
-        .from(sessions)
-        .where(eq(sessions.id, sessionId))
-    )[0]?.since != null;
+  /** Left to a recovery decision, the one state the time rule closes from. */
+  const leftUndecided = (sessionId: string) =>
+    db
+      .update(sessions)
+      .set({
+        admissionState: "recovery_required",
+        status: "failed",
+        executionId: null,
+      })
+      .where(eq(sessions.id, sessionId));
 
   const stateOf = async (sessionId: string) =>
     (
@@ -850,18 +849,15 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
     return slack.updates.map(({ text }) => text.split("\n")[0]);
   };
 
-  test("14 days without input: it is set aside, open, its link kept, and a mention in its thread runs its next turn in the same session", async () => {
+  test("however long without input it stays open, its link kept, and a mention in its thread runs its next turn in the same session", async () => {
     const sessionId = await sessionInThread(TASK_CLOSING_DEFAULT);
-    await daysPass(sessionId, 13);
+    await daysPass(sessionId, 40);
     expect(await closeIdle()).toBe(0);
-    await daysPass(sessionId, 1);
-    expect(await closeIdle()).toBe(1);
     expect(await stateOf(sessionId)).toEqual({
       admission: "active",
       reason: null,
     });
-    expect(await dormantOf(sessionId)).toBe(true);
-    // Set aside, its thread is told nothing.
+    // Its thread is told nothing.
     const before = posted().length;
     expect(await lastWords()).toEqual([]);
     expect(posted()).toHaveLength(before);
@@ -877,7 +873,6 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
     expect(kept).toEqual([
       { id: expect.any(String), sessionId, closedAt: null },
     ]);
-    expect(await closeIdle()).toBe(0);
 
     await mention(fixture, "1792900300.000001");
     const sequences = (
@@ -887,7 +882,6 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
         .where(eq(turns.sessionId, sessionId))
     ).map(({ sequence }) => sequence);
     expect(sequences.sort()).toEqual([1, 2]);
-    expect(await dormantOf(sessionId)).toBe(false);
     expect(await links()).toEqual(kept);
   });
 
@@ -993,6 +987,7 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
 
   test("a reply held for M1's judgment in its thread keeps it open, though no turn took it yet", async () => {
     const sessionId = await sessionInThread(TASK_CLOSING_DEFAULT);
+    await leftUndecided(sessionId);
     await daysPass(sessionId, 15);
     // The reply's topic, as the thread's first held reply makes it.
     const [link] = await db
@@ -1036,7 +1031,7 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
         AND tp.slack_thread_ts = ${link.threadId}`);
     expect(await closeIdle()).toBe(0);
     expect(await stateOf(sessionId)).toEqual({
-      admission: "active",
+      admission: "recovery_required",
       reason: null,
     });
   });
@@ -1079,11 +1074,12 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
 
   test("a person's post the inbox has yet to hand on keeps it open until it is older than the idle days", async () => {
     const sessionId = await sessionInThread(TASK_CLOSING_DEFAULT);
+    await leftUndecided(sessionId);
     await daysPass(sessionId, 15);
     await postInThread("EvOutWaiting");
     expect(await closeIdle()).toBe(0);
     expect(await stateOf(sessionId)).toEqual({
-      admission: "active",
+      admission: "recovery_required",
       reason: null,
     });
     await eventsAge(15);
@@ -1092,6 +1088,7 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
 
   test("a person's post M1 kept quiet starts its clock again once the inbox settled it, its payload and held input gone", async () => {
     const sessionId = await sessionInThread(TASK_CLOSING_DEFAULT);
+    await leftUndecided(sessionId);
     await daysPass(sessionId, 15);
     await postInThread("EvOutQuiet");
     // What the inbox leaves of a reply kept quiet (bound-replies.ts,
@@ -1101,7 +1098,7 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
       WHERE event_id = 'EvOutQuiet'`);
     expect(await closeIdle()).toBe(0);
     expect(await stateOf(sessionId)).toEqual({
-      admission: "active",
+      admission: "recovery_required",
       reason: null,
     });
     // The clock starts from the post: 13 days on it is still open, 14 closes it.
@@ -1113,6 +1110,7 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
 
   test("an allowed bot's post the inbox has yet to hand on does not start its clock again", async () => {
     const sessionId = await sessionInThread(TASK_CLOSING_DEFAULT);
+    await leftUndecided(sessionId);
     await daysPass(sessionId, 15);
     await postInThread("EvOutBot", { user: "UOTHERBOT", bot_id: "BOTHER" });
     const [row] = await db
@@ -1125,6 +1123,7 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
 
   test("a bot's post the inbox dropped keeps no thread and does not start its clock again", async () => {
     const sessionId = await sessionInThread(TASK_CLOSING_DEFAULT);
+    await leftUndecided(sessionId);
     await daysPass(sessionId, 15);
     await createPostgresSlackInboundEventStore(db).record({
       workspaceId: fixture.workspaceId,
@@ -1145,6 +1144,7 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
 
   test("a post an image before from_bot recorded is read as a person's", async () => {
     const sessionId = await sessionInThread(TASK_CLOSING_DEFAULT);
+    await leftUndecided(sessionId);
     await daysPass(sessionId, 15);
     await postInThread("EvOutOld", { user: "UOTHERBOT", bot_id: "BOTHER" });
     await db.execute(sql`
@@ -1189,13 +1189,13 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
     await daysPass(sessionId, 15);
     await botTurn(1);
     expect(await turnCount()).toBe(2);
-    expect(await closeIdle()).toBe(0);
     for (let n = 2; n <= 7; n += 1) await botTurn(n);
     expect(await turnCount()).toBe(8);
     // No count stops it: the eighth runs as the first did. The clock stays,
     // as bot talk with no person and no progress for 30 minutes waits.
     await botTurn(8);
     expect(await turnCount()).toBe(9);
+    await leftUndecided(sessionId);
     expect(await closeIdle()).toBe(0);
     slack.users.delete("UOTHERBOT");
   });

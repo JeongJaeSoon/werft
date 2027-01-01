@@ -29,7 +29,7 @@ outcome: "Check metric names, labels, and aggregation rules"
 | Name | Type | Labels | Meaning |
 |---|---|---|---|
 | `werft_sessions` | gauge | `state`, `status`, `admission` | Sessions. `state` follows the table below. `status` is the API status, and `admission` is `sessions.admission_state` |
-| `werft_sessions_open` | gauge | `agent`, `holding` | Sessions not closed. `holding` is what the session holds: `seat` (a worker slot), `paused` (paused), `checkpoint` (set aside by a task's time rules), `volume` (only its workspace, no worker). `agent="_none"` is a session with no agent, `agent="_unknown"` one whose agent could not be read |
+| `werft_sessions_open` | gauge | `agent`, `holding` | Sessions not closed. `holding` is what the session holds: `seat` (a worker slot), `paused` (paused), `checkpoint` (only its saved copy, its workspace reclaimed), `volume` (only its workspace, no worker). `agent="_none"` is a session with no agent, `agent="_unknown"` one whose agent could not be read |
 | `werft_sessions_by_worker_image` | gauge | `image` | Sessions not `ended`, by the worker image they last used. Sessions never launched are not counted |
 | `werft_turns_total` | counter | `status` | Turns ending as `completed`, `failed`, `interrupted`, or `cancelled` |
 | `werft_turns_failed_total` | counter | `code` | Failed turns, by the API's `error_code`. Failures on the model's side are `PROVIDER_BUSY` (too busy), `PROVIDER_FAILED` (an error of the model), `PROVIDER_INTERRUPTED` (the answer was cut off), `PROVIDER_REFUSED` (refused over a key, permissions, or billing), and `PROVIDER_UNREACHED` (not reached). `code="none"` is a failure without a code |

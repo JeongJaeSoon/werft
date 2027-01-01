@@ -8,10 +8,7 @@ import type {
   SlackUninstallPurgeRun,
   ToolCallProjection,
 } from "@werft-ai/db";
-import type {
-  SessionCleanupApplied,
-  TaskTimeRulesApplied,
-} from "@werft-ai/platform";
+import type { SessionCleanupApplied } from "@werft-ai/platform";
 
 export type LeaseReconcileOptions = {
   dryRun: boolean;
@@ -48,9 +45,8 @@ export type ReconcilerRun = {
   slackMembersPurged: number;
   // Hand-off sessions given closing rules, and taken-back ones losing them.
   handOffClosing: { filled: number; cleared: number };
-  // What this pass's time rules did to open tasks; null on a dry run,
-  // which sets aside and closes none.
-  taskTimeRules: TaskTimeRulesApplied | null;
+  // Tasks this pass's time rules closed; null on a dry run, which closes none.
+  taskTimeRules: number | null;
   // What this pass's cleanup of sessions long unused did; null on a dry run,
   // within the hour of the last run, or off with nothing to see to.
   sessionCleanup: SessionCleanupApplied | null;
@@ -176,9 +172,9 @@ export async function runReconciler(input: {
     dryRun: boolean;
     limit: number;
   }): Promise<{ filled: number; cleared: number }>;
-  // Open tasks idle, or quiet past their limits, at most `limit` of them:
-  // set aside, or closed as abandoned when left to a recovery decision.
-  applyTaskTimeRules(limit: number): Promise<TaskTimeRulesApplied>;
+  // Tasks left to a recovery decision nobody made for their idle days, at
+  // most `limit` of them: closed as abandoned.
+  applyTaskTimeRules(limit: number): Promise<number>;
   // Sessions long unused: told, their notices let go, deleted, and the
   // deleted closed as their restore days run out. After the time rules, so a
   // task they closed this pass is read closed. Null when it did not run.
@@ -384,14 +380,7 @@ export async function runReconciler(input: {
     : await input.applyTaskTimeRules(TASK_TIME_CLOSES_PER_PASS);
   input.logger.info("Task time rules applied", {
     dry_run: dryRun,
-    ...(taskTimeRules === null
-      ? {}
-      : {
-          dormant_count: taskTimeRules.dormant,
-          closed_count: taskTimeRules.closed,
-          // Due, but kept: their workspace holds work no checkpoint covers.
-          held_count: taskTimeRules.held,
-        }),
+    ...(taskTimeRules === null ? {} : { closed_count: taskTimeRules }),
   });
   const sessionCleanup = dryRun ? null : await input.applySessionCleanup();
   if (sessionCleanup !== null) {

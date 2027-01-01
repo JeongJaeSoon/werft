@@ -819,7 +819,7 @@ export const sessionTaskSchema = z.object({
     })
     .meta({
       description:
-        "The closing rules the task was opened under, fixed then: `event_rules`, whether its pull requests close it: one merged (`completed`), or one closed unmerged with none merged and none left open (`cancelled`), counting, for a session handed to a task from a DM, only those merged or closed at or after the hand-off; `idle_days`, the days without activity after which it is set aside; `quiet_after_limit_days`, the same once it reached `limits`.",
+        "The closing rules the task was opened under, fixed then: `event_rules`, whether its pull requests close it: one merged (`completed`), or one closed unmerged with none merged and none left open (`cancelled`), counting, for a session handed to a task from a DM, only those merged or closed at or after the hand-off; `idle_days`, the days without activity after which it closes as `abandoned` while it waits on a recovery decision (`recovery_required`); `quiet_after_limit_days`, no longer used.",
     }),
   limits: z.object({ turns: positiveInt, hours: positiveInt }).nullable().meta({
     description:
@@ -833,24 +833,23 @@ export const sessionTaskSchema = z.object({
       "How long its turns ran, in milliseconds, as its limits count it.",
   }),
   limits_reached: z.boolean().meta({
-    description:
-      "Whether `turns` or `worked_ms` reached `limits`, so `quiet_after_limit_days` applies; it does not to a task waiting on a recovery decision (`recovery_required`), which gets its full `idle_days`.",
+    description: "Whether `turns` or `worked_ms` reached `limits`.",
   }),
   last_activity_at: timestampSchema.meta({
     description:
-      "The task's last activity on the clock its time rules read: its creation, a turn queued, started or ended, a request answered, an input taken into its thread's topic, or a person's post in its thread (through its open link).",
+      "The task's last activity, which its time rule counts from: its creation, a turn queued, started or ended, a request answered, an input taken into its thread's topic, or a person's post in its thread (through its open link).",
   }),
   estimated_close_at: timestampSchema.nullable().meta({
     description:
-      "When its time rules come due, from `last_activity_at`, so new activity moves it later: it is set aside then, or, waiting on a recovery decision (`recovery_required`), closed as `abandoned` on its `idle_days` alone. A turn queued or running (but for input queued behind a recovery decision), or a session they cannot act on yet, holds it off. Null on a task set aside, closing or closed, and on one in a state they do not judge (`pausing`, `stopping`, `resuming`).",
+      "When a task waiting on a recovery decision (`recovery_required`) closes as `abandoned`: its `idle_days` after `last_activity_at`, so new activity moves it later. Null on any other task.",
   }),
   estimated_close_rule: z.enum(TASK_CLOSE_RULE_VALUES).nullable().meta({
     description:
-      "The rule `estimated_close_at` comes from: `idle` (`idle_days`) or `quiet_after_limit` (`quiet_after_limit_days`). Null when it is.",
+      "The rule `estimated_close_at` comes from: `idle` (`idle_days`). Null when it is. `quiet_after_limit` came from an older server.",
   }),
   dormant_since: timestampSchema.nullable().optional().meta({
     description:
-      "When its time rules set it aside: open, its workspace reclaimable. A turn queued clears it. Null otherwise; absent on an older server.",
+      "Always null: an older server set a long idle task aside and told when.",
   }),
   closed_reason: taskClosedReasonSchema.nullable().meta({
     description:
