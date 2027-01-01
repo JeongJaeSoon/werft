@@ -31,7 +31,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "허용되지 않은 연결·모델·저장소이거나 이 세션에서는 할 수 없는 작업입니다 — 목록에서 다시 고르거나 새 세션을 만드세요.",
   RATE_LIMITED: "요청이 몰렸습니다 — 잠시 뒤 다시 시도하세요.",
   STORAGE_LIMIT_EXCEEDED:
-    "저장 한도를 다 썼습니다 — 오너에게 ‘받은 메시지 보관 용량’을 늘려 달라고 요청하세요.",
+    "저장 한도를 다 썼습니다 — 오너에게 ‘메시지 저장 용량’을 늘려 달라고 요청하세요.",
   BUDGET_EXCEEDED:
     "세션 비용 또는 토큰 한도를 다 썼습니다 — 운영자에게 한도를 늘려 달라고 요청하세요.",
   WORKSPACE_QUOTA_EXCEEDED:
@@ -188,7 +188,7 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "This connection, model or repository isn't allowed, or this session can't do that — pick again from the list or start a new session.",
   RATE_LIMITED: "Too many requests at once — try again shortly.",
   STORAGE_LIMIT_EXCEEDED:
-    "The storage limit is used up — ask an owner to raise “Space for received messages”.",
+    "The storage limit is used up — ask an owner to raise “Message storage”.",
   BUDGET_EXCEEDED:
     "The session's cost or token limit is used up — ask an operator to raise it.",
   WORKSPACE_QUOTA_EXCEEDED:
@@ -354,7 +354,7 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   RATE_LIMITED:
     "リクエストが集中しています — しばらくしてからもう一度お試しください。",
   STORAGE_LIMIT_EXCEEDED:
-    "保存容量の上限に達しました — オーナーに「受け取ったメッセージの保存容量」を増やすよう依頼してください。",
+    "保存容量の上限に達しました — オーナーに「メッセージの保存容量」を増やすよう依頼してください。",
   BUDGET_EXCEEDED:
     "セッションの費用またはトークンの上限に達しました — 運用者に上限の引き上げを依頼してください。",
   WORKSPACE_QUOTA_EXCEEDED:

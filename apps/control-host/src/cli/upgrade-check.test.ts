@@ -60,6 +60,7 @@ async function run(
   },
   listWriters: () => Promise<readonly UpgradeImage[]> = async () => [],
   listWorkers: () => Promise<readonly string[]> = async () => [],
+  savedSettings: () => Promise<Record<string, unknown>> = async () => ({}),
 ) {
   const lines: string[] = [];
   const code = await runUpgradeCheck({
@@ -68,6 +69,7 @@ async function run(
     listSessions,
     listWriters,
     listWorkers,
+    savedSettings,
     databaseUnused,
     write: (line) => lines.push(line),
   });
@@ -76,6 +78,46 @@ async function run(
 }
 
 describe("runUpgradeCheck", () => {
+  const withSaved = (read: () => Promise<Record<string, unknown>>) =>
+    run({}, undefined, undefined, undefined, undefined, read);
+
+  test("saved settings this release no longer has are named with what they become, and stop nothing", async () => {
+    const { code, output } = await withSaved(async () => ({
+      trace_ingest_bytes_per_minute: 1_048_576,
+      workspace_gc_min_age_sec: 3600,
+      session_archive_dry_run: false,
+      session_archiving: { mode: "move", after_days: 180 },
+      worker_idle_sec: 300,
+    }));
+    expect(code).toBe(0);
+    expect(output).toMatchObject({
+      verdict: "proceed",
+      retired_settings: [
+        {
+          setting: "trace_ingest_bytes_per_minute",
+          saved: 1_048_576,
+          now: 33_554_432,
+        },
+        {
+          setting: "session_archive_dry_run",
+          saved: false,
+          now: { session_archiving: { mode: "move", after_days: 180 } },
+        },
+      ],
+    });
+  });
+
+  test("saved settings that cannot be read fail the check", async () => {
+    const { code, output } = await withSaved(async () => {
+      throw new Error("no answer");
+    });
+    expect(code).not.toBe(0);
+    expect(output).toMatchObject({
+      verdict: "check_failed",
+      reason: "could not read the saved settings: no answer",
+    });
+  });
+
   test("no affected session proceeds with exit 0", async () => {
     const { code, output } = await run({});
     expect(code).toBe(0);

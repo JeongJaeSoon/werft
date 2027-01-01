@@ -339,20 +339,14 @@ function FeatureRows({
       {features.map(({ feature, scopes, apps }) => (
         <SettingRow
           key={feature}
-          // Scope names are long: on a phone they go under the text.
-          className="max-md:*:last:[grid-area:3/1] max-md:*:last:justify-start"
           title={slackFeatureName(t, feature)}
           description={knownCodeLabel(t, "slackApprovals.featureHint", feature)}
-          actions={
-            <>
-              {apps === undefined ? null : (
-                <Text as="span" variant="sub">
-                  {t("slackApprovals.usedBy", { count: apps })}
-                </Text>
-              )}
-              <Code>{scopes.join(", ")}</Code>
-            </>
+          status={
+            apps === undefined
+              ? undefined
+              : t("slackApprovals.usedBy", { count: apps })
           }
+          details={<Code className="wrap-anywhere">{scopes.join(", ")}</Code>}
         />
       ))}
     </RowList>

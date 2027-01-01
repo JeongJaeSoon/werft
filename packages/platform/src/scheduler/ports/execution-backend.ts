@@ -268,6 +268,11 @@ export type ManagedWorkspace = {
   /** null when the resource carries no session label and cannot be judged. */
   sessionId: string | null;
   createdAt: Date;
+  /**
+   * Made by a release whose workspace GC age no installation sets. Without it
+   * the workspace may be from one that did, and the age set there holds.
+   */
+  ageFixed?: boolean;
 };
 
 export type WorkspaceRemovalResult = {

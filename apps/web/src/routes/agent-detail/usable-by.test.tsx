@@ -118,7 +118,10 @@ describe("사람과 권한 쪽의 에이전트 멤버", () => {
       '[data-slot="setting-row"]',
     ) as HTMLElement;
     const waiting = () => screen.queryAllByText("불러오는 중입니다").length;
-    within(row).getByText("불러오는 중입니다");
+    // On the line under the row.
+    within(row.nextElementSibling as HTMLElement).getByText(
+      "불러오는 중입니다",
+    );
     read.resolve();
     const picked = await screen.findByRole("checkbox", { name: TEAM.name });
     const group = picked.closest("fieldset") as HTMLElement;

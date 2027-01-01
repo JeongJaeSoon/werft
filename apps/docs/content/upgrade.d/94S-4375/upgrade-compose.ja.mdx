@@ -1,0 +1,40 @@
+#### 設定九つをなくし、二つを一つにまとめたリリース [#설정-아홉을-없애고-둘을-하나로-합친-릴리스]
+
+次の九つは画面と API からなくなり、どのインストールも同じ値で動きます。最初の値のまま使っていたインストールは、することがありません。
+
+| なくした設定 | これから使う値 |
+| --- | --- |
+| `queue_slot_hold_sec` | 120 秒 |
+| `queue_long_turn_sec` | 300 秒 |
+| `workspace_gc_min_age_sec` | 3600 秒 |
+| `event_replay_batch_bytes` | 1048576 bytes |
+| `trace_ingest_request_bytes` | 4194304 bytes |
+| `trace_ingest_bytes_per_minute` | 33554432 bytes |
+| `slack_input_hold_sec` | 3600 秒 |
+| `slack_task_reply_wait_sec` | 30 秒 |
+| `slack_channel_kind_check_utc_minute` | 240 (04:00 UTC) |
+
+**上げる前に**、保存した値を確認します。行が一つも出なければ、変えたことのないインストールです。
+
+```sql
+SELECT key, value
+FROM installation_config
+WHERE key IN (
+  'queue_slot_hold_sec', 'queue_long_turn_sec', 'workspace_gc_min_age_sec',
+  'event_replay_batch_bytes', 'trace_ingest_request_bytes',
+  'trace_ingest_bytes_per_minute', 'slack_input_hold_sec',
+  'slack_task_reply_wait_sec', 'slack_channel_kind_check_utc_minute',
+  'session_archive_after_days', 'session_archive_dry_run'
+)
+ORDER BY key;
+```
+
+- **トレースの上限を低くしていた場合**、上げた後は 1 リクエストにつき 4 MiB、worker ごとに 1 分あたり 32 MiB まで受け取ります。トレースを集めるサーバーがそれだけ受け取れるかを先に確認してください。
+- **作業スペースの保護時間を 1 時間より長くしていた場合**、以前のリリースが作った作業スペースは、戻していた間に作ったものも含めて、決めておいた時間だけそのまま守ります。このリリースが作るものは 1 時間です。セッションの作業スペースを長く残すには、**停止中のセッションの作業スペース保管期間**のように、セッションルールに残る保管期間を使います。
+- `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC` はもう読みません。書いてあってもそのまま上がるので、消してください。
+
+**記録の移動**は、`session_archive_after_days` と `session_archive_dry_run` をまとめた `session_archiving` 一つになりました。保存した値は migrate が移します。日数が 0 なら「移さない」、数えるだけだったら「件数の確認のみ」、移していたら「実際に移動」です。この二つを API で読み書きするプログラムは、新しい名前に直します。
+
+以前に書き出した設定ファイルはそのまま取り込めます。なくした設定は取り込まず、その名前を知らせます。
+
+**`vPREVIOUS` に戻すと**、なくした九つは前に保存した値で再び動きます。記録の移動は、戻している間は最初の値（180 日、件数の確認のみ）で動きます。もう一度上げると、前に決めた値がそのまま続きます。「実際に移動」だった場合は、また移し始めます。戻している間に以前のリリースで日数や移すかどうかを保存し直した場合は、保存したものだけが変わります。ただし、「実際に移動」で日数だけを短く保存した場合は前の日数が残り、「移さない」で移すかどうかだけを保存した場合は移さないままです。

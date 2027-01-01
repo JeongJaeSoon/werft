@@ -41,7 +41,25 @@ export function LandOnHash() {
   const hash = useLocation({ select: (location) => location.hash });
   useEffect(() => {
     if (!hash) return;
-    const land = () => document.getElementById(hash)?.scrollIntoView?.();
+    let marked = false;
+    const land = () => {
+      const named = document.getElementById(hash);
+      named?.scrollIntoView?.();
+      // A setting's row stands among many alike: the focus outlines it. In a
+      // fold that is still closed it takes none, and is tried again.
+      if (
+        marked ||
+        !named?.matches("[data-slot=setting-row],[data-slot=danger-zone-row]")
+      )
+        return;
+      // `focusVisible` is newer than TypeScript's DOM types.
+      const shown: FocusOptions & { focusVisible: boolean } = {
+        preventScroll: true,
+        focusVisible: true,
+      };
+      named.focus(shown);
+      marked = document.activeElement === named;
+    };
     land();
     const page = document.getElementById(MAIN_CONTENT_ID);
     if (!page) return;

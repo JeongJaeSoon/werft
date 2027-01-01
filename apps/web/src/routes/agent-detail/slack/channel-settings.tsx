@@ -126,11 +126,11 @@ export function SharedUseRows({
       <SettingRow
         key={use}
         title={t(title)}
-        description={t(open ? hint : "sharedChannels.workspaceOff")}
+        description={t(hint)}
+        locked={open ? undefined : t("sharedChannels.workspaceOff")}
         control={
           <Switch
             checked={open && row[use] === true}
-            disabled={!open}
             aria-disabled={busy || undefined}
             aria-invalid={refused === use || undefined}
             aria-describedby={refused === use ? refusalId : undefined}

@@ -104,7 +104,7 @@ Workers on a single server cannot run programs from `/tmp`. `go test` and `pip` 
 
 Do this only when you use private npm or RubyGems from GitHub Packages.
 
-1. Under **Workspace settings > Runtime > Session rules**, put `pkg-npm.githubusercontent.com:443` and `rubygemsregistryv2prod.blob.core.windows.net:443` in "Extra addresses for package files", one per line.
+1. Under **Workspace settings > Runtime > Website access**, put `pkg-npm.githubusercontent.com:443` and `rubygemsregistryv2prod.blob.core.windows.net:443` in "Extra package file addresses", one per line.
 2. For GitHub Enterprise Server, also set `GITHUB_PACKAGES_*_URL` ([Configuration reference](/run-server/self-hosting/reference/configuration)).
 3. Remove any line in the repository's `.npmrc` that sets `@<owner>:registry` to `https://npm.pkg.github.com`. Write the owner in lowercase in the `source` of a `Gemfile`.
 

@@ -4,19 +4,17 @@ import type {
   AuthMeResponse,
   RenameWorkspaceResponse,
 } from "@werft-ai/contracts";
-import { useWerft } from "@werft-ai/react";
+import { useWerft, VALUES } from "@werft-ai/react";
 import {
   Field,
   FieldLabel,
-  Input,
   RowAction,
+  SettingInput,
   SettingRow,
-  Text,
 } from "@werft-ai/ui";
 import { useState } from "react";
 import { queryKeys } from "../api/queries.ts";
 import { refusalText, useMe, useRole } from "../auth/guard.tsx";
-import { WORKSPACE_NAME_MAX } from "../auth/limits.ts";
 import { useNotify } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { FormDialog } from "./settings-entries.tsx";
@@ -64,24 +62,21 @@ export function WorkspaceNameRow() {
   return (
     <>
       <SettingRow
-        title={t("workspace.name")}
+        id="workspace_name"
+        title={t("setting.workspace_name.name")}
+        status={workspace?.name}
         actions={
-          <>
-            <Text as="span" className="max-w-80 wrap-anywhere">
-              {workspace?.name ?? ""}
-            </Text>
-            <RowAction
-              aria-label={t("workspace.rename.title")}
-              disabled={workspace === undefined}
-              onClick={(event) => {
-                rename.reset();
-                setOpener(event.currentTarget);
-                setReplacing(workspace?.name ?? "");
-              }}
-            >
-              {t("workspace.rename.action")}
-            </RowAction>
-          </>
+          <RowAction
+            aria-label={t("workspace.rename.title")}
+            disabled={workspace === undefined}
+            onClick={(event) => {
+              rename.reset();
+              setOpener(event.currentTarget);
+              setReplacing(workspace?.name ?? "");
+            }}
+          >
+            {t("workspace.rename.action")}
+          </RowAction>
         }
       />
       <FormDialog
@@ -97,11 +92,12 @@ export function WorkspaceNameRow() {
         onSubmit={(form) => rename.mutate(String(form.get("name")))}
       >
         <Field>
-          <FieldLabel>{t("workspace.name")}</FieldLabel>
-          <Input
+          <FieldLabel>{t("setting.workspace_name.name")}</FieldLabel>
+          <SettingInput
+            kind="text"
             name="name"
             defaultValue={replacing ?? ""}
-            maxLength={WORKSPACE_NAME_MAX}
+            maxLength={VALUES.workspace_name.max}
             autoComplete="organization"
             required
           />

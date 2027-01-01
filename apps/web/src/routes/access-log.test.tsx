@@ -229,7 +229,7 @@ describe("에이전트의 접속 기록", () => {
     );
     expect((await rows())[0]?.textContent).not.toContain("허용됨");
     for (const [host, says] of [
-      ["registry.npmjs.org", "'공개 레지스트리에서 받기'를 켜야 받습니다."],
+      ["registry.npmjs.org", "'공개 레지스트리 사용'를 켜야 받습니다."],
       ["pypi.org", "에이전트 없이 실행한 세션에서는 여는 방법이 없습니다."],
       ["npm.pkg.github.com", "연결한 저장소, MCP 서버, GitHub Packages로만"],
     ] as const) {

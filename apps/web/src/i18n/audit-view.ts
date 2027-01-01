@@ -92,11 +92,8 @@ export const auditViewKo = {
   "auditView.toolTruncated": "내용이 많아 뒤의 호출은 보이지 않습니다.",
   "auditView.opened": "연결된 세션",
   "auditView.settings": "감사 설정",
-  "auditView.slack": "Slack 원문 표시",
   "auditView.slackHint":
     "끄면 사람이 Slack에 쓴 글의 자리에 “설정으로 가려짐”과 Slack 링크만 나옵니다. 웹에서 쓴 글, 에이전트 답변, 세션 기록의 나머지는 그대로 보입니다. 에이전트 답변이 원문을 옮겨 적은 부분은 가려지지 않습니다. 프라이머리 오너만 바꾸고, 바꾼 일은 감사 기록에 남습니다.",
-  "auditView.slackShown": "지금은 원문이 보입니다.",
-  "auditView.slackHidden": "지금은 원문을 가립니다.",
   "auditView.slackOffTitle": "Slack 원문을 가릴까요?",
   "auditView.slackOffBody":
     "비공개 대화를 열람할 때 사람이 Slack에 쓴 글이 “설정으로 가려짐”으로 나옵니다. Slack에서 읽어 오지도 않습니다. 저장하면 바로 적용되고, 바꾼 일은 감사 기록에 남습니다.",
@@ -199,11 +196,8 @@ export const auditViewEn = {
     "There is too much to show. Later calls are left out.",
   "auditView.opened": "Related sessions",
   "auditView.settings": "Audit settings",
-  "auditView.slack": "Show Slack originals",
   "auditView.slackHint":
     "When off, what a person wrote in Slack shows only “Hidden by a setting” and a Slack link. Text written on the web, agent answers and the rest of a session record still show. Parts of the original that an agent's answer quotes are not hidden. Only the primary owner changes this, and each change is kept in the audit log.",
-  "auditView.slackShown": "Originals are shown now.",
-  "auditView.slackHidden": "Originals are hidden now.",
   "auditView.slackOffTitle": "Hide Slack originals?",
   "auditView.slackOffBody":
     "During a private chat review, what people wrote in Slack reads “Hidden by a setting”. It is not fetched from Slack either. It applies as soon as it is saved, and the change is kept in the audit log.",
@@ -305,11 +299,8 @@ export const auditViewJa = {
   "auditView.toolTruncated": "内容が多いため、後の呼び出しは表示されません。",
   "auditView.opened": "関連セッション",
   "auditView.settings": "監査の設定",
-  "auditView.slack": "Slack の原文を表示",
   "auditView.slackHint":
     "オフにすると、人が Slack に書いた文面の場所には「設定により非表示」と Slack へのリンクのみが表示されます。Web で書いた文面、エージェントの回答、セッション記録のその他はそのまま表示されます。エージェントの回答が原文を引用した部分は非表示になりません。プライマリーオーナーのみが変更でき、変更は監査ログに残ります。",
-  "auditView.slackShown": "現在、原文は表示されます。",
-  "auditView.slackHidden": "現在、原文は非表示です。",
   "auditView.slackOffTitle": "Slack の原文を非表示にしますか？",
   "auditView.slackOffBody":
     "非公開会話の閲覧時に、人が Slack に書いた文面は「設定により非表示」と表示されます。Slack からの読み込みも行いません。保存するとすぐに適用され、変更は監査ログに残ります。",

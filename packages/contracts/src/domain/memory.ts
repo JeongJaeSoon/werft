@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MEMORY_CEILING } from "../shared/setting-choices.ts";
 import { defineSettings } from "../shared/setting-definition.ts";
 
 /**
@@ -59,7 +60,7 @@ export const MEMORY_SCAN_STATUS_VALUES = [
  * The agent's setting, the workspace ceiling and each turn's place each pick
  * one, and the lowest wins.
  */
-export const MEMORY_ACCESS_VALUES = ["off", "read_only", "read_write"] as const;
+export const MEMORY_ACCESS_VALUES = MEMORY_CEILING.values;
 export const memoryAccessSchema = z.enum(MEMORY_ACCESS_VALUES);
 
 /** A memory_documents row's id. */

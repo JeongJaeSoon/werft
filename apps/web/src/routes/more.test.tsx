@@ -101,7 +101,7 @@ describe("More", () => {
     setViewport({ width: 390, height: 844 });
     renderAt("/more", { "GET /v1/auth/me": () => json(200, me()) });
     const field = await screen.findByRole("button", {
-      name: "에이전트, 세션, 화면 찾기",
+      name: "에이전트, 세션, 화면, 설정 찾기",
     });
     const user = await setupUser();
     await user.click(field);

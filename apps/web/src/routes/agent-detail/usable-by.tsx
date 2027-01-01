@@ -19,13 +19,11 @@ import {
   FieldSet,
   RefusalNote,
   RowListItem,
-  SegmentedControl,
-  SegmentedControlItem,
   SettingRow,
   Skeleton,
   Text,
 } from "@werft-ai/ui";
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { queryKeysOf } from "../../api/queries.ts";
 import { refusalText, useRole } from "../../auth/guard.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
@@ -103,7 +101,7 @@ export function UsableByRows({
   return (
     <SettingRow
       title={t("agentUsage.title")}
-      meta={
+      result={
         "loading" in read ? (
           <Skeleton lines={2} label={t("status.loading.title")} />
         ) : (
@@ -135,7 +133,6 @@ function UsageRows({
   const { choices, error: choicesError } = useTeamChoices();
   const usageKey = agentUsageQuery(client, agentId).queryKey;
   const id = useId();
-  const choice = useRef<HTMLSpanElement>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [failure, setFailure] = useState("");
@@ -277,33 +274,23 @@ function UsageRows({
   return (
     <>
       <SettingRow
+        id={`${id}-row`}
         title={t("agentUsage.title")}
-        description={<span id={`${id}-note`}>{note}</span>}
-        stackOnPhone={true}
-        actions={
-          <span ref={choice} className="contents">
-            <SegmentedControl
-              aria-label={t("agentUsage.title")}
-              aria-describedby={`${id}-note`}
-              value={scope}
-              onValueChange={(next) => edit({ scope: next as Scope })}
-            >
-              {(["workspace", "private"] as const).map((value) => (
-                <SegmentedControlItem
-                  key={value}
-                  value={value}
-                  disabled={save.isPending}
-                >
-                  {t(
-                    value === "workspace"
-                      ? "agentUsage.workspace"
-                      : "agentUsage.chosen",
-                  )}
-                </SegmentedControlItem>
-              ))}
-            </SegmentedControl>
-          </span>
-        }
+        description={note}
+        choice={{
+          side: true,
+          value: scope,
+          busy: save.isPending,
+          options: (["workspace", "private"] as const).map((value) => ({
+            value,
+            label: t(
+              value === "workspace"
+                ? "agentUsage.workspace"
+                : "agentUsage.chosen",
+            ),
+          })),
+          onChange: (next) => edit({ scope: next as Scope }),
+        }}
       />
       {scope === "private" || changed || failure ? (
         <RowListItem className="flex-col items-stretch gap-3">
@@ -335,10 +322,7 @@ function UsageRows({
         cancelLabel={t("common.cancel")}
         busy={save.isPending}
         // A saved change takes away the button that opened this.
-        fallbackFocus={() =>
-          choice.current?.querySelector<HTMLElement>('[aria-pressed="true"]') ??
-          null
-        }
+        fallbackFocus={() => document.getElementById(`${id}-row`)}
         onConfirm={() =>
           save.mutate({
             scope,

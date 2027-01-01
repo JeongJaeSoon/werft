@@ -173,19 +173,19 @@ describe("허용 주소 화면", () => {
   for (const [locale, opensNothing, stopsNothing, open] of [
     [
       "ko",
-      "이 줄이 여는 것은 없습니다. 패키지는 에이전트의 외부 사이트 접속에서 '공개 레지스트리에서 받기'를 켜야 받습니다.",
+      "이 줄이 여는 것은 없습니다. 패키지는 에이전트의 외부 사이트 접속에서 '공개 레지스트리 사용'를 켜야 받습니다.",
       "이 차단은 패키지 받기에는 듣지 않습니다.",
       "이미 열려 있음",
     ],
     [
       "en",
-      'the row opens nothing. Packages are fetched only while "Fetch from public registries" is on',
+      'the row opens nothing. Packages are fetched only while "Use public registries" is on',
       "This block does not apply to fetching packages.",
       "Already open",
     ],
     [
       "ja",
-      "この行で開くものはありません。パッケージは、エージェントの「外部サイトへのアクセス」で「公開レジストリから取得」をオンにしたときだけ",
+      "この行で開くものはありません。パッケージは、エージェントの「外部サイトへのアクセス」で「公開レジストリの使用」をオンにしたときだけ",
       "この遮断はパッケージの取得には適用されません。",
       "接続済み",
     ],
@@ -546,7 +546,7 @@ describe("허용 주소 화면", () => {
       400,
       "BAD_REQUEST",
       "packages_redirect_host",
-      "이 주소와 포트는 세션 규칙의 '패키지 파일을 받아 올 다른 주소'에 있습니다. 패키지 저장소가 넘겨줄 때만 받아 오는 주소라 허용 주소에 넣을 수 없습니다.",
+      "이 주소와 포트는 외부 사이트 접속의 '패키지 파일 추가 주소'에 있습니다. 패키지 저장소가 넘겨줄 때만 받아 오는 주소라 허용 주소에 넣을 수 없습니다.",
     ],
     [
       400,

@@ -7,7 +7,6 @@ import {
   otlpLogOf,
   turnTraceId,
 } from "@werft-ai/observability";
-import { InstallationConfigUnavailableError } from "@werft-ai/platform";
 import { LOG_LINES_BYTES } from "@werft-ai/system/log-forward";
 import { errorOf } from "../testing/api-error.ts";
 import {
@@ -33,7 +32,11 @@ import {
 } from "../testing/ingest.ts";
 import { expectRefusal, recordingLogger } from "../testing/listener-refusal.ts";
 import { ForwardQueue } from "./forward-queue.ts";
-import { createIngestHandler, type IngestLimits } from "./listener.ts";
+import {
+  createIngestHandler,
+  INGEST_SIZES,
+  type IngestLimits,
+} from "./listener.ts";
 import { INSTANCE_HEADER } from "./own-process-lane.ts";
 import type {
   AttemptAuthenticator,
@@ -47,16 +50,10 @@ const LIMITS: IngestLimits = {
   maxConcurrent: 8,
 };
 
-// The installation settings' defaults.
-const SIZES: IngestSizes = {
-  maxRequestBytes: 4 * 1024 * 1024,
-  maxBytesPerMinute: 32 * 1024 * 1024,
-};
-
 function setup(
   options: {
     limits?: Partial<IngestLimits>;
-    sizes?: Partial<IngestSizes> | (() => Promise<IngestSizes>);
+    sizes?: Partial<IngestSizes>;
     /** The signals that go nowhere. */
     unwanted?: readonly ("logs" | "traces")[];
     /** The service each sender token was given to. */
@@ -86,10 +83,7 @@ function setup(
     spansWanted: () => !unwanted.includes("traces"),
     ownProcesses: { serviceOf: async (token) => services[token] ?? null },
     drops,
-    sizes:
-      typeof sizes === "function"
-        ? sizes
-        : async () => ({ ...SIZES, ...sizes }),
+    sizes: { ...INGEST_SIZES, ...sizes },
     limits: { ...LIMITS, ...options.limits },
     logger,
     ...(options.now === undefined ? {} : { clock: { now: options.now } }),
@@ -211,18 +205,6 @@ describe("refusals", () => {
       status: 413,
       code: "PAYLOAD_TOO_LARGE",
       options: { sizes: { maxRequestBytes: 16 } },
-      send: (h) => h(post(body)),
-    },
-    {
-      status: 503,
-      code: "BACKEND_UNAVAILABLE",
-      options: {
-        sizes: async () => {
-          throw new InstallationConfigUnavailableError(
-            "trace_ingest_request_bytes",
-          );
-        },
-      },
       send: (h) => h(post(body)),
     },
     {
@@ -379,7 +361,7 @@ describe("limits", () => {
     expect((await handler(post(big))).status).toBe(413);
   });
 
-  test("the request size setting takes a body of exactly its bytes and answers 413 one byte past it", async () => {
+  test("the request size takes a body of exactly its bytes and answers 413 one byte past it", async () => {
     const body = batch({});
     const at = setup({ sizes: { maxRequestBytes: body.length } });
     expect((await at.handler(post(body))).status).toBe(200);
@@ -389,37 +371,11 @@ describe("limits", () => {
     expect((await errorOf(refused)).code).toBe("PAYLOAD_TOO_LARGE");
   });
 
-  test("each request is held to the settings as they stand then, not as the listener started", async () => {
-    const body = batch({});
-    let sizes: IngestSizes = { ...SIZES, maxRequestBytes: body.length - 1 };
-    let reads = 0;
-    const { handler } = setup({
-      sizes: async () => {
-        reads += 1;
-        return sizes;
-      },
+  test("a request is 4 MiB at most and a minute 32 MiB", () => {
+    expect(INGEST_SIZES).toEqual({
+      maxRequestBytes: 4_194_304,
+      maxBytesPerMinute: 33_554_432,
     });
-    expect((await handler(post(body))).status).toBe(413);
-    sizes = { ...SIZES, maxRequestBytes: body.length };
-    expect((await handler(post(body))).status).toBe(200);
-    sizes = { ...sizes, maxBytesPerMinute: body.length };
-    expect((await handler(post(body))).status).toBe(429);
-    expect(reads).toBe(3);
-  });
-
-  test("while the settings cannot be read a request is answered 503 with Retry-After 30 and nothing is sent", async () => {
-    const { handler, sink, flush } = setup({
-      sizes: async () => {
-        throw new InstallationConfigUnavailableError(
-          "trace_ingest_bytes_per_minute",
-        );
-      },
-    });
-    const refused = await handler(post(batch({})));
-    expect(refused.status).toBe(503);
-    expect(refused.headers.get("retry-after")).toBe("30");
-    await flush();
-    expect(sink.sent).toHaveLength(0);
   });
 
   test("while traces go nowhere a batch is answered 204 with when to ask again, and none is sent", async () => {
@@ -437,7 +393,7 @@ describe("limits", () => {
     const body = batch({
       attributes: [["gen_ai.tool.call.result", "x".repeat(3.9 * 1024 * 1024)]],
     });
-    expect(body.length).toBeLessThanOrEqual(SIZES.maxRequestBytes);
+    expect(body.length).toBeLessThanOrEqual(INGEST_SIZES.maxRequestBytes);
     expect((await handler(post(body))).status).toBe(200);
     await flush();
     expect(sink.sent).toHaveLength(1);
@@ -490,7 +446,6 @@ describe("limits", () => {
       queue,
       ...NOWHERE,
       drops,
-      sizes: async () => SIZES,
       limits: LIMITS,
       logger: recordingLogger().logger,
     });
@@ -514,7 +469,6 @@ describe("review findings", () => {
       queue: new ForwardQueue(sink, drops),
       ...NOWHERE,
       drops,
-      sizes: async () => SIZES,
       limits: LIMITS,
       clock: { now: () => now },
       logger: recordingLogger().logger,

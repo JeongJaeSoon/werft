@@ -919,6 +919,8 @@ domains:
       - tests/server-auth-wiring.
       - tests/server-file-read.
       - tests/server-heartbeat-wiring.
+      - tests/setting-places.
+      - tests/setting-widths.
       - tests/shared-channel-decisions.
       - tests/slack-data-page.
       - tests/slack-event-judgement.
