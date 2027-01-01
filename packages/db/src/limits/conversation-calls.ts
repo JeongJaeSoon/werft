@@ -42,6 +42,7 @@ import {
   conversationCalls,
 } from "../schema.ts";
 import {
+  conversationCallOf,
   lockBudgetCall,
   markBudgetUnknownIn,
   releaseBudgetIn,
@@ -240,7 +241,13 @@ export async function unknownPriceCallsIn(
       calls: sql<string>`count(*) FILTER (WHERE ${r.state} IN ('reserved', 'settled', 'resolved'))::text`,
     })
     .from(c)
-    .innerJoin(r, eq(r.callId, sql`${c.id}::text`))
+    .innerJoin(
+      r,
+      // From the side the WHERE starts at, each finds the other by its key.
+      accountId === null
+        ? eq(r.callId, sql`${c.id}::text`)
+        : conversationCallOf,
+    )
     .leftJoin(a, eq(a.callId, r.callId))
     .where(
       and(

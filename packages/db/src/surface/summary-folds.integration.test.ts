@@ -336,7 +336,7 @@ integration("channel summary folds", () => {
       }),
       egressUrl: "http://egress-proxy.invalid:3129",
       http,
-      logger: { warn: () => {} },
+      logger: { info: () => {}, warn: () => {} },
     });
     const gates = createPostgresM1JudgmentStore(db);
     const folder = createSummaryFolder({
