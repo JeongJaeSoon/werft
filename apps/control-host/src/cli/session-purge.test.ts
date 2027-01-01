@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import * as schema from "@werft-ai/db";
 import { createPostgresInstallationConfigStore } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { createLogger } from "@werft-ai/observability";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";

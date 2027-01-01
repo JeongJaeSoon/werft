@@ -606,7 +606,7 @@ describe("the publish DM", () => {
   });
 
   test("is a row in the person's own DM at no thread, under the agent's key in lower case, titled in the person's language", () => {
-    const entry = publishDmEntry(dmTarget("AGENT-1"));
+    const entry = publishDmEntry(dmTarget("AGENT-1"), null);
     expect(entry).toMatchObject({
       agentId: "agent-1",
       kind: "publish_dm",
@@ -616,18 +616,22 @@ describe("the publish DM", () => {
       dedupeKey: "publish-dm:agent-1",
     });
     const titles = (["ko", "en", "ja"] as const).map(
-      (locale) => publishDmEntry(dmTarget("agent-1", { locale })).body.text,
+      (locale) =>
+        publishDmEntry(dmTarget("agent-1", { locale }), null).body.text,
     );
     expect(titles).toEqual([
-      "게시를 마쳤습니다: Ops",
-      "Your agent is published: Ops",
-      "公開が完了しました: Ops",
+      "Ops 에이전트를 게시했습니다\n담당 팀: Platform",
+      "Ops is published\nTeam: Platform",
+      "Ops を公開しました\n担当チーム: Platform",
     ]);
   });
 
-  test("leaves out who published it, which the person knows", () => {
-    const body = JSON.stringify(publishDmEntry(dmTarget("agent-1")).body);
-    expect(body).toContain("Responsible team");
+  test("opens the agent and says how to reach it, not who published it, which the person knows", () => {
+    const body = JSON.stringify(
+      publishDmEntry(dmTarget("agent-1"), "https://werft.example.invalid").body,
+    );
+    expect(body).toContain("https://werft.example.invalid/agents/agent-1");
+    expect(body).toContain("How to reach it");
     expect(body).not.toContain("Published by");
   });
 
@@ -638,9 +642,11 @@ describe("the publish DM", () => {
         teamName: "<!here>",
         agentSummary: "```\n<!everyone>```",
       }),
+      null,
     );
+    // Slack reads no markup in rich text.
     const blocks = (body.blocks as { type: string }[]).filter(
-      (block) => block.type !== "header",
+      (block) => block.type !== "rich_text",
     );
     const text = JSON.stringify({ text: body.text, blocks });
     expect(text).not.toContain("<!");
@@ -671,6 +677,7 @@ describe("the publish DM", () => {
             return taken ? "duplicate" : "enqueued";
           },
         },
+        consoleOrigin: null,
         logger: { info() {}, warn: (message) => void warns.push(message) },
         now: () => 5_000,
       });

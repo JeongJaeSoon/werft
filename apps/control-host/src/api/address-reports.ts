@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { networkInterfaces } from "node:os";
-import * as schema from "@werft-ai/db";
 import {
   type INSPECTED_COMPONENT,
   type ReportingComponent,
   reportComponentAddresses,
 } from "@werft-ai/db/component-addresses";
 import { createEnforcedPool } from "@werft-ai/db/pool";
+import * as schema from "@werft-ai/db/schema";
 import type { StructuredLogger } from "@werft-ai/observability";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";

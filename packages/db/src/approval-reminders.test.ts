@@ -7,7 +7,11 @@ import {
   scopesForRole,
   TURN_EMERGENCY_STOPPED_REASON,
 } from "@werft-ai/contracts";
-import { callerFor, createPendingRequestService } from "@werft-ai/platform";
+import {
+  callerFor,
+  createPendingRequestService,
+  type SurfaceOutboxBody,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -48,6 +52,8 @@ import {
 } from "./schema.ts";
 import { cleanupKeepOf } from "./sessions/cleanup-keep.ts";
 import { closeWithoutSurface } from "./sessions/close-participation.ts";
+import { withNoticeNow } from "./surface/person-notices.ts";
+import { slackPeopleKinds } from "./surface/schema-slack-people.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
@@ -72,6 +78,7 @@ const DAY = 24 * HOUR;
 const ON = { limit: 100, dryRun: false };
 const THREAD = "1700000000.000300";
 const TEXT = SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE];
+const CALL_DM = "An agent is waiting for your answer\nAnswer by: {time}";
 // A line with its Slack date put back as the copy's placeholder.
 const undated = (text: string) =>
   text.replace(/<!date\^\d+\^[^|>]+\|[^>]+>/g, "{time}");
@@ -392,12 +399,56 @@ describe("a console session's parked turn", () => {
     });
     const said = (stage: string, userId: string) =>
       undated((byKey[w.keyOf(stage, userId)]?.body as { text: string }).text);
-    // The same fixed words at each stage, with nothing of the work.
-    expect(said("parked", w.requester)).toBe(TEXT.approvalCallDm);
-    expect(said("first", w.admin)).toBe(TEXT.approvalCallDm);
-    expect(said("last", w.requester)).toBe(TEXT.approvalCallDm);
+    // The same words at each stage, with nothing of the work; the agent is
+    // named to who sees it.
+    expect(said("parked", w.requester)).toBe(CALL_DM);
+    expect(said("first", w.admin)).toBe(CALL_DM.replace("An agent", "agent"));
+    expect(said("last", w.requester)).toBe(CALL_DM);
     const channels = new Set((await w.rows()).map((row) => row.channelId));
     expect([...channels].sort()).toEqual(["U0ADM", "U0REQ"]);
+  });
+
+  test("[보안] the DM names the work to who is sure to open it as it goes out or is edited, and says the same without it to the others", async () => {
+    const w = await world({ channel: "web", thread: false });
+    await db
+      .update(sessions)
+      .set({ title: "Roll back the release", titleSource: "user" })
+      .where(eq(sessions.id, w.sessionId));
+    await w.parkedAgo(5 * HOUR);
+    await remindParkedGroups(db, ON);
+    const rows = await w.rows();
+    const installationId = rows[0]?.installationId;
+    if (!installationId) throw new Error("no DM");
+    const plain = CALL_DM.replace("An agent", "agent");
+    const named = plain.replace("\n", "\nSession: Roll back the release\n");
+    const said = async (key = w.keyOf("first", w.admin)) => {
+      const row = rows.find(({ dedupeKey }) => dedupeKey === key);
+      const body = row?.body as SurfaceOutboxBody;
+      const { sessionId, workspaceId } = w;
+      const going = { installationId, workspaceId, sessionId, body };
+      return undated((await withNoticeNow(db, going)).body.text);
+    };
+    // Slack has not said yet whether they are a member.
+    expect(JSON.stringify(rows)).not.toContain("Roll back");
+    expect(await said()).toBe(plain);
+    for (const slackUserId of ["U0ADM", "U0REQ"]) {
+      await db.insert(slackPeopleKinds).values({
+        installationId,
+        slackUserId,
+        kind: "member",
+        seenAt: new Date(),
+      });
+    }
+    expect(await said()).toBe(named);
+    // Whoever asked for it no longer has the agent.
+    expect(await said(w.keyOf("parked", w.requester))).toBe(CALL_DM);
+    await db.insert(sessionShares).values({
+      sessionId: w.sessionId,
+      ownerId: w.workspaceId,
+      workspaceId: w.workspaceId,
+      scope: "private",
+    });
+    expect(await said()).toBe(plain);
   });
 
   test("a pass after an outage sends the stage it finds and the park's line, not the stages it missed", async () => {
@@ -443,6 +494,33 @@ describe("a console session's parked turn", () => {
     expect(await remindParkedGroups(db, ON)).toEqual([]);
     expect(await w.rows()).toEqual([]);
   });
+
+  for (const kind of ["guest", "external"] as const) {
+    test(`a manager told to be ${kind} is reminded of a question, not of an approval they may not give`, async () => {
+      const told = async (asks: "permission" | "question") => {
+        const w = await world({ channel: "web", thread: false });
+        await db
+          .update(pendingRequests)
+          .set({ kind: asks })
+          .where(eq(pendingRequests.requestId, w.requestIds[0] ?? ""));
+        const [install] = await db
+          .select({ id: agentIdentities.installationId })
+          .from(agentIdentities)
+          .where(eq(agentIdentities.agentId, w.agentId));
+        await db.insert(slackPeopleKinds).values({
+          installationId: install?.id ?? "",
+          slackUserId: "U0ADM",
+          kind,
+          seenAt: new Date(),
+        });
+        await w.parkedAgo(30 * HOUR);
+        await remindParkedGroups(db, ON);
+        return (await w.rows()).map((row) => row.channelId).sort();
+      };
+      expect(await told("permission")).toEqual(["U0REQ", "U0REQ"]);
+      expect(await told("question")).toEqual(["U0ADM", "U0REQ", "U0REQ"]);
+    });
+  }
 
   test("an approver with no linked Slack account is told nowhere in Slack", async () => {
     const w = await world({ channel: "web", thread: false });
@@ -642,7 +720,7 @@ describe("a parked turn of a session kept private", () => {
           TEXT.approvalWaitContinueThread,
         ),
       ],
-      ["web", false, TEXT.approvalCallDm],
+      ["web", false, CALL_DM],
     ] as const) {
       const w = await world({ channel, thread });
       await db.insert(sessionShares).values({
@@ -856,6 +934,37 @@ describe("the agent's summary for the owner home", () => {
     expect(await count()).toBe(0);
   });
 
+  for (const kind of ["guest", "external"] as const) {
+    test(`counts for a manager told to be ${kind} a question, not an approval they may not give`, async () => {
+      const w = await world({ channel: "web", thread: false });
+      const count = async () =>
+        (
+          await agentSummaries(db, w.workspaceId, [w.agentId], {
+            userId: w.admin,
+            apiKeyId: null,
+            agentIds: [],
+          })
+        ).get(w.agentId)?.parked_wait_count;
+      expect(await count()).toBe(1);
+      const [install] = await db
+        .select({ id: agentIdentities.installationId })
+        .from(agentIdentities)
+        .where(eq(agentIdentities.agentId, w.agentId));
+      await db.insert(slackPeopleKinds).values({
+        installationId: install?.id ?? "",
+        slackUserId: "U0ADM",
+        kind,
+        seenAt: new Date(),
+      });
+      expect(await count()).toBe(0);
+      await db
+        .update(pendingRequests)
+        .set({ kind: "question" })
+        .where(eq(pendingRequests.requestId, w.requestIds[0] ?? ""));
+      expect(await count()).toBe(1);
+    });
+  }
+
   test("does not count a session the cleanup of unused sessions hid, and counts it again once restored", async () => {
     const w = await world({ channel: "web", thread: false });
     const count = async () =>
@@ -1009,6 +1118,44 @@ describe("a private channel session's parked turn, its owner's DM", () => {
       user_id: w.admin,
       channels: [{ agent_id: w.agentId, channel_id: "C0CHAN" }],
     });
+  });
+
+  test("[보안] it names the work only where Slack is asked who is in the channel, which the row has to name", async () => {
+    const w = await world({
+      channel: "slack",
+      conversation: "private",
+      thread: false,
+    });
+    await db
+      .update(sessions)
+      .set({ title: "Roll back the release", titleSource: "user" })
+      .where(eq(sessions.id, w.sessionId));
+    const row = await adminRow(w);
+    if (!row?.installationId) throw new Error("no DM");
+    const { installationId, sessionId, workspaceId } = row;
+    const named = row.body as SurfaceOutboxBody;
+    const { member_of: _, ...unnamed } = named;
+    await db.insert(slackPeopleKinds).values({
+      installationId,
+      slackUserId: "U0ADM",
+      kind: "member",
+      seenAt: new Date(),
+    });
+    const said = async (body: SurfaceOutboxBody) => {
+      const going = { installationId, sessionId, workspaceId, body };
+      return (await withNoticeNow(db, going)).body.text;
+    };
+    expect(await said(named)).toContain("Roll back the release");
+    expect(await said(unnamed)).not.toContain("Roll back the release");
+    // Nor where what Slack is asked of is another person than is told.
+    const { member_of } = named;
+    if (!member_of) throw new Error("no channel named");
+    expect(
+      await said({
+        ...named,
+        member_of: { ...member_of, user_id: crypto.randomUUID() },
+      }),
+    ).not.toContain("Roll back the release");
   });
 
   test("a warm list without the owner writes no DM for them", async () => {

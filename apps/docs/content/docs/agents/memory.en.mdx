@@ -78,7 +78,7 @@ Werft looks through saved memory for lines that look like a secret. It looks aga
 - **If it is a real secret**, replace it where it is used first, then remove the line with **Delete a part**. With **Edit**, the value stays in the earlier revision.
 - **If it is an example value**, change it to a placeholder such as `<your-password>`.
 
-The [Werft Notifications app](/integrations/slack#werft-app) sends a DM with the file and the line numbers. It never includes the value, and it tells of a line once.
+The [Werft Notifications app](/integrations/slack#werft-app) sends a DM with the file and the line numbers. It never includes the value, and it tells of a line once. A notice you got is also on the **Notices** tab of the inbox, and a file leaves it once it is edited.
 
 | Where the file is | Who is told |
 | --- | --- |

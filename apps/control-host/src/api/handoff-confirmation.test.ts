@@ -16,7 +16,6 @@ import {
   type HandoffId,
   type SessionId,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   agentHandoffs,
   agents,
@@ -33,6 +32,7 @@ import {
   workspaceMcpConnections,
   workspaceMcpServers,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { answerAs } from "@werft-ai/db/testing/asking-session";
 import {
   type TestWorker,

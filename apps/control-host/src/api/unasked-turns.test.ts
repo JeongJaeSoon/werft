@@ -15,6 +15,7 @@ import {
   TASK_PROPOSAL_OPEN_FOR_MS,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import {
   type ConversationCalls,
@@ -419,7 +420,7 @@ describe("an agent's own proposal by the channel's listening, through the real s
   beforeEach(async () => {
     client = await migratedPGlite();
     await client.exec("SET session_replication_role = replica");
-    db = drizzle(client, { schema }) as unknown as schema.Database;
+    db = drizzle(client, { schema: tables }) as unknown as schema.Database;
   }, 60_000);
   afterEach(() => client.close());
 

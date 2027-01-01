@@ -6,7 +6,7 @@ import {
   scopesForRole,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
+import type * as schema from "@werft-ai/db";
 import {
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
@@ -19,6 +19,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as dbTables from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
@@ -176,7 +177,9 @@ describe("erasing an earlier revision of an agent's memory file", () => {
 
   beforeAll(async () => {
     pool = await migratedPGlite();
-    const db = drizzle(pool, { schema }) as unknown as schema.Database;
+    const db = drizzle(pool, {
+      schema: dbTables,
+    }) as unknown as schema.Database;
     authorization = createAuthorizationPolicy({
       identity: createDatabaseIdentityReader(db),
       agents: createDatabaseAgentAuthority(db),

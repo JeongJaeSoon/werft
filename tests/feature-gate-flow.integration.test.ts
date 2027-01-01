@@ -4,7 +4,6 @@ import {
   getSessionResponseSchema,
   listTurnsResponseSchema,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresSchedulerStore,
   createPostgresSessionControl,
@@ -13,6 +12,7 @@ import {
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   TEST_MODEL,
   TEST_RUNTIME_VERSION,

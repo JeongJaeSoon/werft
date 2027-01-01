@@ -20,7 +20,7 @@ Kiel은 Wache를 import하지 않습니다. Wache는 Kiel을 쓸 수 있습니�
 
 곁 모듈(`agents`, `access-control`, `extensions`, `memory`)은 Kiel과 Wache를 import하지 않습니다. 타입과 `ports/`도 검사합니다. 곁 모듈이 위층의 기능을 써야 한다면 자기 `ports/`에 필요한 인터페이스를 선언하고 위층에서 구현을 연결합니다.
 
-`Lotse`(`handoffs`)는 Kiel과 곁 모듈을 쓰고, Wache는 `Lotse`를 씁니다. Kiel과 곁 모듈은 `Lotse`를 import하지 않고, `Lotse`는 Wache를 import하지 않습니다. 거꾸로 불러야 하는 일은 부르는 쪽이 `ports/`에 인터페이스를 두고 `packages/db/src/index.ts`가 구현을 끼웁니다.
+`Lotse`(`handoffs`)는 Kiel과 곁 모듈을 쓰고, Wache는 `Lotse`를 씁니다. Kiel과 곁 모듈은 `Lotse`를 import하지 않고, `Lotse`는 Wache를 import하지 않습니다. 거꾸로 불러야 하는 일은 부르는 쪽이 `ports/`에 인터페이스를 두고 `packages/db/src/entry/`가 구현을 끼웁니다.
 
 `tests/architecture.test.ts`의 L1 시험은 `contracts`, `platform`, `db`, route 층(`apps/control-host/src/api/routes`)의 도메인 폴더를 아래 표의 모듈 칸에 따라 검사합니다. `apps/worker`는 패키지 전체를 Kiel로 봅니다. 걸침, 공용 폴더, 도메인 폴더 밖의 파일, 시험 파일과 그 밖의 Kiel 패키지는 제외합니다.
 
@@ -109,7 +109,7 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `titles` | Kiel | platform | 첫 메시지로 정하는 제목과, 작은 모델 호출로 다시 짓는 제목. db 몫은 아직 `sessions`에 있음 |
 | `worker-protocol` | Kiel | contracts | worker gateway 계약면 |
 | `workers` | Kiel | platform · route | `workers/mcp-egress`는 실행 중 MCP 호출 중계 |
-| `access-control` | Musterrolle | contracts · platform · db · route | 안에 다른 모듈과 걸친 파일이 있음(변수 부여). `slack-secrets.ts`는 이름과 달리 범용 비밀 목적 계약, 제자리는 contracts/secrets(이름 바꿈과 함께 뒤 PR). 스레드 알림(`surface/action-notices.ts`, `surface/model-cut-notices.ts`)은 Wache의 outbox에 쓰므로 surface에 있다. 세션 runtime이 스레드에 알리는 줄은 sessions의 `SessionThreadNotices`로 부르고, Slack 구현은 `packages/db/src/index.ts`가 끼운다 |
+| `access-control` | Musterrolle | contracts · platform · db · route | 안에 다른 모듈과 걸친 파일이 있음(변수 부여). `slack-secrets.ts`는 이름과 달리 범용 비밀 목적 계약, 제자리는 contracts/secrets(이름 바꿈과 함께 뒤 PR). 스레드 알림(`surface/action-notices.ts`, `surface/model-cut-notices.ts`)은 Wache의 outbox에 쓰므로 surface에 있다. 세션 runtime이 스레드에 알리는 줄은 sessions의 `SessionThreadNotices`로 부르고, Slack 구현은 `packages/db/src/entry/`가 끼운다 |
 | `agents` | Kollegium | contracts · platform · db · route |  |
 | `conversations` | Wache | contracts · platform · db | 결정·문맥은 대화 기능, 턴 큐·permit·호출 정산은 실행 책임(Kiel) |
 | `surface` | Wache | contracts · platform · db · route | 채널 연결 설정(binding, Slack 앱)은 Kollegium과 맞닿음. Slack 바깥 계약은 contracts의 `surface/slack/`(Kiel도 읽는 `slack-notices.ts`는 `domain/`) |
@@ -123,7 +123,9 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `github` | 걸침 | contracts · platform · db · route | 토큰 발급·작업 실행은 Kiel, App·workspace·에이전트 설정은 관리 권한 |
 | `monitoring` | 걸침 | db | 서버와 실행 엔진의 로그·메트릭·트레이스를 보낼 연결, 항목별 전송 결과, 메트릭을 보낼 차례, 다른 역할이 api로 보낼 때 쓰는 토큰. 보내는 코드는 `apps/control-host/src/monitoring`, route는 `limits`에 있음 |
 | `usage` | 걸침 | platform · db · route | 집계는 Kiel, 사람별 열람 권한과 보고서는 Musterrolle·Kollegium |
+| `entry` | 걸침 | platform · db | 패키지 진입점이 내보내는 이름을 기능마다 한 파일에 둔다. db에서는 도메인을 서로 끼우는 조립 함수도 그 기능의 파일에 있다. `index.ts`는 이 파일들을 내보내기만 하고, 도메인 폴더는 `entry`를 import하지 않는다 |
 | `domain` | 공용 | contracts | 소속을 정하지 않은 계약 |
+| `notices` | 공용 | contracts | 한 사람에게 가는 알림의 정의: 사실, 세 언어의 글, 할 일, 아이콘, 여는 곳. 세션이 끝났거나 승인을 기다린다는 사실은 Kiel이, 나머지는 다른 모듈이 채우므로 공용이다. 받을 사람을 정하고 보내는 코드와 표와 store, route는 `surface`에 있음. 자세한 것은 [slack-notices.md](slack-notices.md#한-사람에게-가는-알림) |
 | `ports` | 공용 | platform |  |
 | `shared` | 공용 | contracts |  |
 | `testing` | 공용 | platform · db |  |
@@ -136,7 +138,7 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 ## 세션 접수와 출처
 
 - 출처: 세션 생성과 이어 붙이기는 입력이 어디서 왔는지를 `origin`(`{surface, ref}`) 하나로만 받습니다. 접수에서 `ref`(`OriginRef`)를 해석하는 곳은 그 surface의 접수 참여뿐이고, Kiel 접수는 참여가 읽은 장소를 그대로 turn에 둡니다. 이 빌드가 모르는 surface의 출처는 접수가 거절합니다. 세션 읽기는 모르는 `channel`을 `null`로 내보내지만, turn의 Slack 칸(`slack_permalink`)은 아직 Kiel의 읽기 코드가 직접 읽습니다.
-- 접수 참여: 출처를 읽고, 그 surface가 접수 안에서 맡는 거절·잠금·행을 하는 자리는 `SessionInputParticipation`(`packages/db/src/sessions/input-participation.ts`)입니다. Slack 몫은 `packages/db/src/surface/session-input-participation.ts`가 구현하고, 둘은 `packages/db/src/index.ts`에서 묶습니다. 참여 없이 묶은 접수는 출처가 붙은 입력을 받지 않습니다.
+- 접수 참여: 출처를 읽고, 그 surface가 접수 안에서 맡는 거절·잠금·행을 하는 자리는 `SessionInputParticipation`(`packages/db/src/sessions/input-participation.ts`)입니다. Slack 몫은 `packages/db/src/surface/session-input-participation.ts`가 구현하고, 둘은 `packages/db/src/entry/`에서 묶습니다. 참여 없이 묶은 접수는 출처가 붙은 입력을 받지 않습니다.
 
 ## `extensions` 안
 
@@ -152,4 +154,4 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 
 이름이 `skill-`, `skills.`, `extension-bundle`, `workspace-mcp`, `agent-workspace-mcp`, `agent-mcp`, `werft-mcp`로 시작하는 파일은 세 코드 층에서 `extensions` 아래, 그 이름의 폴더에만 둡니다(port는 `extensions/ports`). 실행 중 MCP 호출을 중계하는 파일(이름이 `mcp-egress`로 끝남)은 Kiel 몫이라 예외이고, platform에서는 `workers/mcp-egress`(port는 `workers/ports`)에 모읍니다.
 
-control-host의 두 파일은 route 층(`apps/control-host/src/api/routes/`)에 있습니다. `extensions/builtin/werft-mcp.ts`는 내장 werft MCP 서버의 부품 목록을 만들고, 서버는 `apps/control-host/src/api/server.ts`가 조립합니다. `extensions/mcp/workspace-mcp.ts`는 workspace MCP의 서버 주소 검사와 바깥 연결 정책을 담고, route는 `extensions/mcp/workspace-mcp-servers.ts`가 등록합니다.
+control-host의 두 파일은 route 층(`apps/control-host/src/api/routes/`)에 있습니다. `extensions/builtin/werft-mcp.ts`는 내장 werft MCP 서버의 부품 목록을 만들고, 서버는 `apps/control-host/src/api/assembly/werft-mcp.ts`가 조립합니다. `extensions/mcp/workspace-mcp.ts`는 workspace MCP의 서버 주소 검사와 바깥 연결 정책을 담고, route는 `extensions/mcp/workspace-mcp-servers.ts`가 등록합니다.

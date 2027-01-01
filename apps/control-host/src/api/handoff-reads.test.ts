@@ -22,6 +22,7 @@ import {
   sessions,
   turns,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { idOf, person } from "@werft-ai/db/testing/people";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
@@ -58,7 +59,7 @@ let world: HandoffWorld;
 
 beforeAll(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as Database;
+  db = drizzle(client, { schema: tables }) as unknown as Database;
 }, 60_000);
 
 afterAll(async () => {

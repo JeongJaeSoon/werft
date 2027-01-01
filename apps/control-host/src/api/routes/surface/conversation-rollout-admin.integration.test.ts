@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   agentIdentities,
   createDatabaseAgentAuthority,
@@ -13,6 +12,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {

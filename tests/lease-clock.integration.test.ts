@@ -4,7 +4,6 @@ import {
   WORKER_HEARTBEAT_INTERVAL_MS,
   WORKER_LEASE_SAFETY_MARGIN_MS,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   attempts,
   createPostgresSessionControl,
@@ -14,6 +13,7 @@ import {
   createPostgresWorkerUnitOfWork,
   unassignedSessions,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   confirmExecutionGone,
   launchSession,

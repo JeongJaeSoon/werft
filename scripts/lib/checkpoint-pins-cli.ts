@@ -20,7 +20,6 @@
  * when capture or a repin refuses, 5 when a plan check fails.
  */
 
-import * as schema from "@werft-ai/db";
 import {
   createPostgresCatalogRepositoryStore,
   createPostgresCheckpointStore,
@@ -29,6 +28,7 @@ import {
   LOST_VERSION,
 } from "@werft-ai/db";
 import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
+import * as schema from "@werft-ai/db/schema";
 import { createLogger } from "@werft-ai/observability";
 import { claudeCheckpointCodec } from "@werft-ai/runtime-claude-codec";
 import type { RuntimeFingerprint } from "@werft-ai/runtime-core";

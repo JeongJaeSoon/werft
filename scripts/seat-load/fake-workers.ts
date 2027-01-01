@@ -944,7 +944,7 @@ try {
     },
   });
   // What a person's session detail and message go through, as
-  // apps/control-host/src/api/server.ts assembles it less its Slack parts:
+  // apps/control-host/src/api/assembly/ puts it together less its Slack parts:
   // the same stores on the api pool, so a person's request waits in the
   // same line a worker's does.
   const sessionService = createSessionService({

@@ -304,7 +304,7 @@
 | `slack_installations` | `surface` | Wache |
 | `slack_finish_tells` | `surface` | Wache. 부탁한 글에 🔔를 붙여 끝나면 알려 달라고 한 사람. 글의 자리와 Slack id만 둔다. DM을 보낼 줄을 만들었거나, 알릴 결과 없이 끝났거나, 세션이 스레드를 떠났으면 지운다 |
 | `slack_member_check_failures` | `surface` | Wache. 앱이 어느 채널의 멤버도 읽지 못하는 까닭과 다시 확인할 때. 설치마다 하나이고, Slack이 답하면 지운다 |
-| `slack_member_notices` | `surface` | Wache. 워크스페이스의 기본 Slack 앱이 멤버에게 보내는 알림 DM. 일 × 알림 종류 × 사람마다 하나이고, 같은 일을 두 번 알리지 않게 지우지 않는다. 글에 넣을 이름은 끝나면 비운다. 숨기기 부탁은 정해지면 결과로 고치도록, 그때까지 보낸 DM의 채널을 적어 둔다. 악성 패키지 알림은 비밀 값을 교체하라는 기록이라, 오너가 조치를 마쳐도 고치지 않고 남긴다 |
+| `slack_member_notices` | `surface` | Wache. 워크스페이스의 기본 Slack 앱이 멤버에게 보내는 알림 DM. 일 × 알림 종류 × 사람마다 하나이고, 같은 일을 두 번 알리지 않게 지우지 않는다. 글에 넣을 이름은 끝나면 비운다. 대화 삭제 예약 알림은 취소되거나 삭제되면 그 결과로 고치고, 숨기기 부탁은 정해지면 결과로 고치도록, 그때까지 보낸 DM의 채널을 적어 둔다. 악성 패키지 알림은 비밀 값을 교체하라는 기록이라, 오너가 조치를 마쳐도 고치지 않고 남긴다 |
 | `slack_outbox` | `surface` | Wache |
 | `slack_outbox_rate_blocks` | `surface` | Wache |
 | `slack_people_kinds` | `surface` | Wache. 설치의 Slack 사람마다 종류(member, guest, external)와 들은 때. id와 종류만 둔다. 설치를 폐기하면 지우고, 연결된 계정의 guest 줄만 남긴다 |
@@ -316,6 +316,7 @@
 | `slack_uninstall_purges` | `surface` | Wache. 앱을 지운 설치의 Slack 유래 내용 삭제 예약이자 무엇을 언제 지웠는지의 기록. 지우지 않는다 |
 | `slack_thread_status` | `surface` | Wache |
 | `surface_bindings` | `surface` | Wache |
+| `system_notices` | `surface` | Wache. 수신함의 "알림" 탭에 보이는 알림. 일 × 알림 종류 × 사람마다 하나이고, Slack으로 보냈는지와 상관없이 적는다. 사람과 그 메일 주소, 에이전트, 세션은 ID만 두고 이름과 주소는 열 때 찾는다. API 키와 로그인 서비스와 패키지의 이름, 요청한 바깥 주소, 거절하며 적은 사유는 그대로 둔다. ID를 모르고 이름이나 주소만 아는 사람은 그것을 둔다. 90일 뒤에 지우되, 할 일이 남은 알림은 끝날 때까지 둔다 |
 | `task_thread_mirrors` | `surface` | Wache |
 | `thread_personal_sessions` | `surface` | Wache. Slack 스레드에서 부탁해 본인만 쓰는 개인 세션과 그 스레드의 이음. 스레드 × 사람마다 하나. 세션 link는 두지 않는다. 세션이 지워지면 같이 지워진다 |
 | `agent_usage_targets` | `usage` | 걸침 |

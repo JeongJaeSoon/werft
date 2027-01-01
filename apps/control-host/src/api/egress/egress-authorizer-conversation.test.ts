@@ -11,6 +11,7 @@ import {
   createPostgresWorkerUnitOfWork,
   createProviderLine,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { createLogger } from "@werft-ai/observability";
 import {
@@ -42,7 +43,7 @@ const WORKSPACE = "00000000-0000-4000-8000-0000000000c3";
 const MODEL = "claude-haiku-4-5";
 
 let client: PGlite;
-let db: PgliteDatabase<typeof schema>;
+let db: PgliteDatabase<typeof tables>;
 let authorize: (request: Request) => Promise<Response>;
 let calls: ReturnType<typeof createConversationCalls>;
 let issue: ReturnType<typeof createConversationCalls>["issue"];
@@ -57,7 +58,7 @@ beforeEach(async () => {
   client = await migratedPGlite();
   // The agent and its team alone; their other rows are not under test.
   await client.exec("SET session_replication_role = replica");
-  db = drizzle(client, { schema });
+  db = drizzle(client, { schema: tables });
   const catalog = testCatalog({
     provider: {
       kind: "anthropic",

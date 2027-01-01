@@ -1,7 +1,5 @@
-import type { MembershipRole, NewAdmin } from "@werft-ai/platform";
+import type { MembershipRole } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
-import type { Database } from "../queries.ts";
-import { rowsOf } from "../statement-rows.ts";
 
 /**
  * What the receipt that gave somebody `role` adds to its `result` when that
@@ -37,8 +35,8 @@ function makesAdmin() {
 export function newAdminTold() {
   return sql`
     SELECT m.user_id, jsonb_build_object(
-        'owner_name', made.display_name,
-        'by_name', maker.display_name,
+        'owner_name', made.display_name, 'owner_id', made.id,
+        'by_name', maker.display_name, 'by_id', maker.id,
         'via', CASE WHEN made.id = m.user_id THEN
             CASE WHEN maker.id IS NULL THEN 'you_by_operator'
               ELSE 'you_by_role_change' END
@@ -62,23 +60,4 @@ export function newAdminTold() {
           AND later.operation IN ${makesAdmin()}
           AND later.created_at > r.created_at
           AND later.result #>> '{new_admin,user_id}' = m.user_id::text)`;
-}
-
-/** The owners made after `since` that this person is told of, newest first. */
-export async function newAdminsToldTo(
-  db: Database,
-  workspaceId: string,
-  userId: string,
-  since: Date,
-): Promise<NewAdmin[]> {
-  const rows = rowsOf<{ at: string; facts: Omit<NewAdmin, "at"> }>(
-    await db.execute(sql`
-      SELECT to_json(r.created_at) AS at, told.facts
-      FROM receipts r CROSS JOIN LATERAL (${newAdminTold()}) told
-      WHERE r.owner_id = ${workspaceId} AND r.operation IN ${makesAdmin()}
-        AND r.created_at > ${since.toISOString()}::timestamptz
-        AND told.user_id = ${userId}::uuid
-      ORDER BY r.created_at DESC, r.id DESC`),
-  );
-  return rows.map(({ at, facts }) => ({ ...facts, at: new Date(at) }));
 }

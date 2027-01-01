@@ -386,38 +386,6 @@ export async function lockedThreadHiding(
   return threadHidingOf(tx, at);
 }
 
-/** How many booked deletions of the workspace were last let go, if since `since`. */
-export async function releasedDeletions(
-  db: Database,
-  workspaceId: string,
-  since: Date,
-): Promise<{ count: number; at: Date } | null> {
-  const [row] = rowsOf<{ count: number; at: string }>(
-    await db.execute(sql`
-      SELECT deletions_released AS count, deletions_released_at AS at
-      FROM workspaces WHERE id = ${workspaceId}::uuid
-        AND deletions_released_at > ${since.toISOString()}::timestamptz`),
-  );
-  return row ? { count: row.count, at: new Date(row.at) } : null;
-}
-
-/** The deletions of the workspace that are booked, and when the first begins. */
-export async function bookedDeletions(
-  db: Database,
-  workspaceId: string,
-): Promise<{ count: number; firstAt: Date } | null> {
-  const [row] = rowsOf<{ count: number; first_at: string | null }>(
-    await db.execute(sql`
-      SELECT count(*)::int AS count, min(delete_after) AS first_at
-      FROM hidden_conversations
-      WHERE workspace_id = ${workspaceId}::uuid
-        AND state = 'delete_scheduled'`),
-  );
-  return row?.first_at
-    ? { count: row.count, firstAt: new Date(row.first_at) }
-    : null;
-}
-
 /** A Slack message, with the thread it is in when that is known. */
 type MessageAt = {
   teamId: string;

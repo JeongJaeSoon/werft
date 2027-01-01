@@ -5,7 +5,6 @@ import {
   type SessionScope,
   teamChangeResponseSchema,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
@@ -18,6 +17,7 @@ import {
   memberships,
   users,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   createAgentAdminService,
   createAgentService,
