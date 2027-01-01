@@ -5,11 +5,13 @@ import {
   createPostgresTalkToldStore,
   createPostgresTopicTurnContexts,
 } from "@werft-ai/db";
+import { createPostgresEarlierWork } from "@werft-ai/db/earlier-work";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type ChannelReadGate,
   createTalkFolder,
   createThreadPostTexts,
+  type EarlierWorkStore,
   type TalkBefore,
   type TalkFolder,
   type TalkToldStore,
@@ -26,10 +28,12 @@ export function wireTaskReads(
 ): {
   channelReads: ChannelReadGate;
   talkBefore: TalkBefore;
+  ownWordsBefore: TalkBefore;
+  earlier: EarlierWorkStore;
   talk: TalkToldStore;
 } {
   const { db, logger } = deps;
-  const { talkBefore } = createPostgresTopicTurnContexts(
+  const { talkBefore, ownWordsBefore } = createPostgresTopicTurnContexts(
     db,
     // A DM is shared with no organization: nothing of a channel is read here.
     async () => null,
@@ -44,6 +48,8 @@ export function wireTaskReads(
   return {
     channelReads: wireChannelReadGate(deps),
     talkBefore,
+    ownWordsBefore,
+    earlier: createPostgresEarlierWork(db),
     talk: createPostgresTalkToldStore(db),
   };
 }

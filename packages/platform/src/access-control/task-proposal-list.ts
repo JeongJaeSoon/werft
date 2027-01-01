@@ -8,7 +8,7 @@ import type {
   OpenTaskProposal,
   TaskProposalStore,
 } from "../conversations/ports/task-proposal-store.ts";
-import { type ChannelNameGate, channelNamesFor } from "./channel-names.ts";
+import { type ChannelNameGate, toldChannelsFor } from "./channel-names.ts";
 import {
   type AuthorizationPolicy,
   type Caller,
@@ -20,7 +20,7 @@ import { SessionServiceError } from "./service-errors.ts";
 function itemOf(
   row: OpenTaskProposal,
   routineShown: boolean,
-  toldName: Awaited<ReturnType<typeof channelNamesFor>>,
+  lookedAt: OpenTaskProposalItem["looked_at"],
 ): OpenTaskProposalItem {
   return {
     id: row.proposalId,
@@ -48,10 +48,7 @@ function itemOf(
       thread_ts: row.thread.threadTs,
       url: slackMessageUrl(row.thread.channelId, row.thread.threadTs),
     },
-    looked_at: row.lookedAt.map((channel) => ({
-      channel_id: channel.id,
-      ...toldName(channel),
-    })),
+    looked_at: lookedAt,
     ...(row.unpostedReason && { unposted_reason: row.unpostedReason }),
     // Stays for a console older than this server.
     withheld: false,
@@ -65,7 +62,8 @@ function itemOf(
  * so it is listed only to those who may view that conversation. The routine
  * is named to those who may read it, as its own page is. A list offers a
  * line, so no decision is kept; a press of [Start] judges again. The channels
- * a run read are named only on one routine's list, the one that shows them.
+ * a run read are told of by their ids, and named only on one routine's list,
+ * the one that shows them.
  */
 export function createTaskProposalListService(deps: {
   authorization: AuthorizationPolicy;
@@ -118,21 +116,25 @@ export function createTaskProposalListService(deps: {
           );
         }
       }
+      const gate = deps.channelNames.forOneRead?.() ?? deps.channelNames;
       const items = await Promise.all(
-        page.items.map(async (row) =>
-          itemOf(
-            row,
-            read.get(row.agentId) === true,
-            query.routine_id === undefined
-              ? () => ({ name: null })
-              : await channelNamesFor(
-                  deps.channelNames,
-                  caller,
-                  row.agentId,
-                  row.lookedAt,
-                ),
-          ),
-        ),
+        page.items.map(async (row) => {
+          const told = await toldChannelsFor(
+            gate,
+            caller,
+            row.agentId,
+            row.lookedAt,
+          );
+          const lookedAt = row.lookedAt.map((channel) => {
+            const { id, name, ...withheld } = told(channel);
+            return {
+              channel_id: id,
+              name: query.routine_id === undefined ? null : name,
+              ...withheld,
+            };
+          });
+          return itemOf(row, read.get(row.agentId) === true, lookedAt);
+        }),
       );
       return {
         items,

@@ -96,6 +96,8 @@ export const GROWING_TABLES: readonly string[] = [
   "memory_mounts",
   "memory_moves",
   "memory_revisions",
+  "memory_secret_scans",
+  "memory_unsaved_files",
   "message_files",
   "model_call_added_days",
   "model_call_archives",

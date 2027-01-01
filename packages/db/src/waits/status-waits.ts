@@ -16,6 +16,8 @@ export async function openWaitsOf(
     pull_request_number: number | null;
     commit_sha: string | null;
     note: string | null;
+    session_id: string | null;
+    armed_turn_id: string;
     state: string;
     since: string | Date;
     until: string | Date;
@@ -23,6 +25,7 @@ export async function openWaitsOf(
     await db.execute(sql`
       SELECT w.target_kind AS kind, r.owner || '/' || r.name AS repository,
         w.pull_request_number, w.commit_sha, w.note, w.state,
+        w.session_id, w.armed_turn_id,
         w.created_at AS since, w.expires_at AS until
       FROM agent_waits w
       LEFT JOIN catalog_repositories r ON r.id = w.repository_id
@@ -41,7 +44,17 @@ export async function openWaitsOf(
     return {
       for: row.kind,
       on: row.repository && thing ? `${row.repository}${thing}` : null,
-      note: row.note,
+      note:
+        row.note === null
+          ? null
+          : {
+              text: row.note,
+              // One or the other (`agent_waits_place_check`).
+              by:
+                row.session_id === null
+                  ? { turnId: row.armed_turn_id }
+                  : { sessionId: row.session_id },
+            },
       state: row.state,
       since: new Date(row.since),
       until: new Date(row.until),

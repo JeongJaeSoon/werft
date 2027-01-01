@@ -125,6 +125,16 @@ export async function putWords(
     INSERT INTO memory_dropped_paths (session_id, path)
     VALUES (${sessionId}::uuid, ${`notes/${word}.md`})`);
   await run(sql`
+    WITH folder AS (
+      INSERT INTO memory_folders (workspace_id, agent_id, kind, key,
+        slack_team_id, channel_id)
+      SELECT ${own}, 'channel', 'channel:T1:' || c, 'T1', c
+      FROM (SELECT gen_random_uuid()::text AS c) made RETURNING id)
+    INSERT INTO memory_unsaved_files (session_id, path, folder_id, reason,
+      lines, attempt_id)
+    SELECT ${sessionId}::uuid, ${`notes/${word}.md`}, id, 'path', '{}', 'att'
+    FROM folder`);
+  await run(sql`
     INSERT INTO memory_harvest_refusals (workspace_id, agent_id, path,
       body_sha256, reason, session_id)
     VALUES (${own}, ${`notes/${word}.md`}, ${randomBytes(32).toString("hex")},

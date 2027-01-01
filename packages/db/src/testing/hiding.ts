@@ -1,6 +1,6 @@
 // Test fixtures only: conversations an owner hides, with what was opened from
 // them, written through the stores where one makes the row.
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import type { ConversationId } from "@werft-ai/contracts";
 import type { Caller, HidingAct, SessionViewer } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
@@ -370,6 +370,20 @@ export async function deletedBy(
   });
   if (booked.outcome !== "hidden") throw new Error(JSON.stringify(booked));
   return booked.hiddenId;
+}
+
+/** What the DM's turn answers was written in Slack, in no thread. */
+export async function askedInSlack(
+  db: Database,
+  world: HidingWorld,
+  dm: HidingTopic,
+): Promise<void> {
+  await db.execute(sql`
+    INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+      channel_id, ts, kind, conversation_turn_id)
+    VALUES (${world.workspaceId}::uuid, ${world.agentId}::uuid,
+      ${HIDING_TEAM}, 'D0HIDE', ${`${Date.now()}.${randomInt(1_000_000)}`},
+      'reply', ${dm.turnId}::uuid)`);
 }
 
 /** A message its person wrote in the console, in the DM's topic. */

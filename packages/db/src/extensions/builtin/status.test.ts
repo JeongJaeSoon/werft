@@ -375,7 +375,9 @@ test("a wait of the session is told until it ends, and never one of another", as
       [of.workspaceId, of.agentId, of.sessionId, of === ask ? "mine" : "no"],
     );
   }
-  expect((await store().waits(ask)).map(({ note }) => note)).toEqual(["mine"]);
+  expect((await store().waits(ask)).map(({ note }) => note)).toEqual([
+    { text: "mine", by: { sessionId: ask.sessionId as string } },
+  ]);
   // One agent's thread does not read another's by its session.
   expect(
     await store().waits({ ...ask, sessionId: other.ask.sessionId }),

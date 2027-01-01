@@ -191,21 +191,35 @@ const deniedIn = (turn: SQL) => sql`(SELECT dr.payload ->> 'tool' AS tool,
     AND ${turn}.status = 'interrupted'
     AND dr.settled_reason = ${REQUEST_DENIED} LIMIT 1)`;
 
+/** Whether the post of the session's answer in `turn` was deleted. */
+const answerGone = (s: SessionAlias, turn: SQL) => sql`EXISTS (
+  SELECT 1 FROM slack_outbox o
+  WHERE o.session_id = ${s}.id AND o.kind = 'reply'
+    AND o.sources_turn = ${turn}.sequence AND ${POST_DELETED})`;
+
 /**
  * The tools whose calls failed in the session, the last to fail first; null
- * for none. Of a turn whose sources no longer stand, nothing; of a call whose
- * event was archived, whose turn is then not known, that it failed alone.
+ * for none. Of a turn whose sources no longer stand or whose answer was
+ * deleted, nothing; of a call whose event was archived, whose turn is then not
+ * known, that it failed alone. Each turn is judged once, however many it made.
  */
 const failedCallsOf = (s: SessionAlias, stands: (turn: SQL) => SQL) =>
-  sql`(SELECT jsonb_agg(jsonb_build_object('tool', failed.tool,
-        'times', failed.times) ORDER BY failed.last DESC)
-    FROM (SELECT CASE WHEN ct.id IS NOT NULL THEN c.name END AS tool,
-        count(*)::int AS times, max(c.use_event_id) AS last
+  sql`(WITH calls AS MATERIALIZED (SELECT ct.id AS turn_id, c.name,
+        count(*) AS times, max(c.use_event_id) AS last
       FROM tool_calls c
       LEFT JOIN events e ON e.id = c.use_event_id
       LEFT JOIN turns ct ON ct.id = e.turn_id
       WHERE c.session_id = ${s}.id AND c.outcome = 'failed'
-        AND (ct.id IS NULL OR ${stands(sql`ct`)})
+      GROUP BY ct.id, c.name),
+    told AS MATERIALIZED (SELECT ct.id FROM turns ct
+      WHERE ct.id IN (SELECT turn_id FROM calls)
+        AND NOT ${answerGone(s, sql`ct`)} AND ${stands(sql`ct`)})
+    SELECT jsonb_agg(jsonb_build_object('tool', failed.tool,
+        'times', failed.times) ORDER BY failed.last DESC)
+    FROM (SELECT CASE WHEN turn_id IS NOT NULL THEN name END AS tool,
+        sum(times)::int AS times, max(last) AS last
+      FROM calls
+      WHERE turn_id IS NULL OR turn_id IN (SELECT id FROM told)
       GROUP BY 1) failed)`;
 
 const unfinished = (s: SessionAlias) =>
@@ -233,10 +247,7 @@ function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
     stands(sql`first`),
   )} END`;
   const notPosted = sql`coalesce(denied.tool = ${THREAD_POST_REQUEST_TOOL}, false)`;
-  const answerOf = (turn: SQL) => sql`CASE WHEN NOT EXISTS (
-      SELECT 1 FROM slack_outbox o
-      WHERE o.session_id = ${s}.id AND o.kind = 'reply'
-        AND o.sources_turn = ${turn}.sequence AND ${POST_DELETED})
+  const answerOf = (turn: SQL) => sql`CASE WHEN NOT ${answerGone(s, turn)}
     THEN ${shownText(lastTextOfTurn(turn), stands(turn))} END`;
   const answer = sql`CASE WHEN ${wordless} THEN NULL
     WHEN ${notPosted}

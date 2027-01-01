@@ -36,6 +36,7 @@ import {
   createPostgresMessageFiles,
 } from "../sessions/message-files.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { createPostgresEarlierWork } from "../surface/earlier-work.ts";
 import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
 import { createPostgresWebTasks } from "../surface/web-tasks.ts";
 import type { dmTalkWorld } from "./dm-talk.ts";
@@ -78,6 +79,19 @@ const worksRead = (db: Database) => ({
     };
   },
 });
+
+/** What a new thread is told of its DM's talk. */
+export function talkReadsOf(
+  db: Database,
+  postTexts?: Parameters<typeof createPostgresTopicTurnContexts>[2],
+) {
+  const { talkBefore, ownWordsBefore } = createPostgresTopicTurnContexts(
+    db,
+    async () => null,
+    postTexts,
+  );
+  return { talkBefore, ownWordsBefore };
+}
 
 export function dmWork(db: Database, world: World) {
   const acceptance = createPostgresSessionUnitOfWork(db, world.secretKey);
@@ -187,8 +201,8 @@ export function dmWork(db: Database, world: World) {
             }),
       repositoriesOf: async () => null,
       channelReads: worksRead(db),
-      talkBefore: createPostgresTopicTurnContexts(db, async () => null)
-        .talkBefore,
+      ...talkReadsOf(db),
+      earlier: createPostgresEarlierWork(db),
       talk: createPostgresTalkToldStore(db),
       carriedAuthors: async () => [],
       logger: { info() {}, warn() {} },

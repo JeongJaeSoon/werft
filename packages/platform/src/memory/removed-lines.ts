@@ -13,6 +13,22 @@ export function memoryLineText(line: string): string | null {
 export const memoryLineTexts = (body: string): Set<string> =>
   new Set(body.split("\n").flatMap((line) => memoryLineText(line) ?? []));
 
+/** The numbers in `after` of the lines numbered `lines` in `before`. */
+export function memoryLinesIn(
+  after: string,
+  before: string,
+  lines: readonly number[],
+): number[] {
+  const numbered = before.split("\n");
+  const said = new Set(
+    lines.map((line) => memoryLineText(numbered[line - 1] ?? "")),
+  );
+  return after.split("\n").flatMap((line, at) => {
+    const text = memoryLineText(line);
+    return text !== null && said.has(text) ? [at + 1] : [];
+  });
+}
+
 /**
  * A session's copy of a file a person has deleted lines from since: without
  * the lines `isRemoved` says are deleted, and with those `current` still has

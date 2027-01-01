@@ -659,7 +659,8 @@ export function createPostgresTaskProposalStore(
         );
         if (made === undefined) return false;
         // The task goes by the proposal's words, whoever pressed [Start].
-        await takeWords(tx, { sessionId: input.sessionId }, made);
+        const { sessionId } = input;
+        await takeWords(tx, { sessionId, by: "opened" }, made);
         const rows = rowsOf(
           await tx.execute(sql`
             UPDATE task_proposals

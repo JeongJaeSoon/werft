@@ -69,6 +69,7 @@ const lookBack = (note: string, askedBy = ASKER): LookBack => ({
   kind: "follow_up",
   id: id(),
   note,
+  armedTurnId: id(),
   channelId: HERE,
   public: false,
   madeBy: "Dana",
@@ -107,6 +108,8 @@ function rig(
   const seen = {
     /** The routines the turn was kept as told of. */
     kept: [] as string[],
+    /** The turns whose notes it was kept as told. */
+    heard: [] as string[],
     stopped: [] as string[],
     ran: [] as string[],
     /** The cards that went up. */
@@ -136,8 +139,9 @@ function rig(
         if (kind === "unread") throw new Error("not read");
         return kind === "members" ? { kind, userIds: [id()] } : { kind };
       },
-      keepUpdatesTold: async (_turnId, { routineIds = [] }) => {
+      keepUpdatesTold: async (_turnId, { routineIds = [], turnIds = [] }) => {
         seen.kept.push(...routineIds);
+        seen.heard.push(...turnIds);
         return options.kept ?? true;
       },
       markInternalRead: async () => options.marked ?? true,
@@ -306,6 +310,21 @@ describe("a routine no guest is to know of", () => {
 });
 
 describe("what is told", () => {
+  test("[보안] the note of a look back is told once the turn is kept as having heard the turn that wrote it, and else nothing is", async () => {
+    const back = lookBack("See how the release went");
+    const told = rig([here, back]);
+    expect(names(await told.list())).toContain("See how the release went");
+    expect(told.seen.heard).toEqual([back.armedTurnId]);
+    const late = await rig([here, back], { kept: false }).call({
+      action: "list",
+    });
+    expect(late).toEqual({ outcome: "not_holder" });
+    // Where none is told, nobody was heard.
+    const bare = rig([here, { ...back, note: null }], { kept: false });
+    expect(names(await bare.list())).toHaveLength(2);
+    expect(bare.seen.heard).toEqual([]);
+  });
+
   test("a routine and a look back are told with their name, time, channel and maker", async () => {
     const back = lookBack("See how the release went");
     const { covers, time_zone, work, page_of_a_routine } = await rig([

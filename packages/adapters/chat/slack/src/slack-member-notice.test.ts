@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { UserLocale } from "@werft-ai/contracts";
 import type {
   MemberNotice,
   MemberNoticeClaim,
@@ -227,6 +228,37 @@ describe("what a notice says", () => {
       "ja",
       "会話の 1 つをオーナーが非表示にしました\n문서 との DMの 1 つをオーナーが非表示にしました（セッション ID 0a1b2c3d）。コンソールでは見られなくなり、エージェントも読みません。Slack に書いたメッセージは残っているので、必要なら自分で削除してください。再度見る必要がある場合は、オーナーにセッション ID を伝えてください。",
     ],
+    ...(
+      [
+        [
+          "ko",
+          "대화 하나를 오너가 삭제합니다\n문서 에이전트와 나눈 DM 하나의 삭제를 오너가 예약했습니다(세션 ID 0a1b2c3d). 이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다. 그대로 두어야 하면 오너에게 세션 ID를 알려 주세요. <!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>까지 오너가 취소할 수 있고, 그 뒤에는 되돌릴 수 없습니다.",
+        ],
+        [
+          "en",
+          "An owner is deleting one of your conversations\nAn owner scheduled the deletion of a DM with 문서 (session ID 0a1b2c3d). You can no longer see it in the console, and the agent no longer reads it. If it has to stay, give an owner the session ID. An owner can cancel it until <!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>; after that it cannot be undone.",
+        ],
+        [
+          "ja",
+          "会話の 1 つをオーナーが削除します\n문서 との DMの 1 つの削除をオーナーが予約しました（セッション ID 0a1b2c3d）。コンソールでは見られなくなり、エージェントも読みません。残す必要がある場合は、オーナーにセッション ID を伝えてください。<!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>まではオーナーが取り消せます。その後は元に戻せません。",
+        ],
+      ] as const
+    ).map(
+      ([locale, text]) =>
+        [
+          {
+            kind: "conversation_deletion_scheduled_yours",
+            facts: {
+              ...HAD,
+              place: "dm",
+              in_slack: false,
+              delete_after: SCHEDULED.facts.delete_after,
+            },
+          },
+          locale,
+          text,
+        ] as [MemberNotice, UserLocale, string],
+    ),
     [
       SCHEDULED,
       "ko",
@@ -309,12 +341,12 @@ describe("what a notice says", () => {
     [
       { kind: "conversation_deletions_released", facts: { count: 2 } },
       "ko",
-      "예약한 대화 삭제가 풀렸습니다\n예약한 대화 삭제 2개가 풀렸습니다. 대화는 삭제되지 않았고 숨긴 채로 있습니다. 삭제가 필요하면 다시 예약하세요.",
+      "예약한 대화 삭제가 풀렸습니다\n예약한 대화 삭제 2개가 풀렸습니다. 대화는 삭제되지 않았고 예약하기 전으로 돌아갔습니다. 삭제가 필요하면 다시 예약하세요.",
     ],
     [
       { kind: "conversation_deletions_released", facts: { count: 1 } },
       "en",
-      "Scheduled deletion called off\n1 scheduled conversation deletion was called off. The conversation was not deleted and stays hidden. Schedule it again if you still want it deleted.",
+      "Scheduled deletion called off\n1 scheduled conversation deletion was called off. The conversation was not deleted and is back to how it was before. Schedule it again if you still want it deleted.",
     ],
     [
       LINKED,
@@ -754,6 +786,75 @@ describe("what a notice says", () => {
     }
   });
 
+  test("of memory with lines that look like a secret it says which file and lines, each with its page", () => {
+    const file = { agent_id: "a1", agent_name: "Docs", document_id: "d1" };
+    const notice: MemberNotice = {
+      kind: "memory_secrets_found",
+      facts: {
+        files: [
+          {
+            ...file,
+            name: "deploy.md",
+            folder: { kind: "team", name: "Platform" },
+            lines: [3],
+          },
+          {
+            ...file,
+            document_id: "d2",
+            name: null,
+            folder: { kind: "channel", name: "ops" },
+            lines: [1, 2, 3, 4, 5, 6],
+          },
+          {
+            ...file,
+            document_id: "d3",
+            name: "me.md",
+            folder: { kind: "person", name: null },
+            lines: [7],
+          },
+          {
+            ...file,
+            document_id: "d4",
+            name: "old.md",
+            folder: { kind: null, name: null },
+            lines: [8],
+          },
+        ],
+        more: 2,
+      },
+    };
+    const about = (locale: "ko" | "en" | "ja") =>
+      message(notice, locale).text.split("\n").slice(2);
+    expect(about("ko")).toEqual([
+      "deploy.md · Docs · Platform · 3번째 줄",
+      "이름이나 설명에 있는 파일 · Docs · #ops · 1번째 줄, 2번째 줄, 3번째 줄, 4번째 줄, 5번째 줄 …",
+      "me.md · Docs · 나와의 개인 대화 · 7번째 줄",
+      "old.md · Docs · 미분류 기억 · 8번째 줄",
+      "그 밖에 2개 파일도 각 에이전트의 기억 화면에 표시되어 있어요.",
+    ]);
+    expect(about("en")).toEqual([
+      "deploy.md · Docs · Platform · Line 3",
+      "A file with it in its name or description · Docs · #ops · Lines 1, 2, 3, 4, 5 …",
+      "me.md · Docs · Our direct messages · Line 7",
+      "old.md · Docs · Unsorted memory · Line 8",
+      "2 more files are marked on their agents’ memory pages.",
+    ]);
+    expect(about("ja")[1]).toBe(
+      "名前か説明に含まれるファイル · Docs · #ops · 1行目、2行目、3行目、4行目、5行目 …",
+    );
+    const sent = JSON.stringify(message(notice));
+    expect(
+      [...sent.matchAll(/"url":"([^"]*)"/g)].map(([, url]) => url),
+    ).toEqual(
+      [
+        "/agents/a1?tab=memory&file=d1",
+        "/agents/a1?tab=memory&file=d2",
+        "/dm/a1?panel=1&file=d3",
+        "/agents/a1?tab=memory&file=d4",
+      ].map((path) => `${CONSOLE}${path}`),
+    );
+  });
+
   test("links to where the person sees it in the console", () => {
     const trial: MemberNotice = { kind: "test", facts: {} };
     const approve: MemberNotice = {
@@ -1046,6 +1147,7 @@ describe("a pass", () => {
       store: {
         collect: () => Promise.resolve(0),
         collectScopeAsks: () => Promise.reject(new Error("no such table")),
+        collectMemorySecrets: () => Promise.reject(new Error("no such table")),
         claim: () => Promise.resolve(claims.shift() ?? null),
         settle: (claim, result) => {
           settled.push([claim.id, result]);

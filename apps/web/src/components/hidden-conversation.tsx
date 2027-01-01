@@ -412,12 +412,14 @@ export function staysRows(
   const { place, pull_request_urls: pulls } = conversation;
   const unseen = conversation.routine_count - conversation.routines.length;
   return [
-    place.thread_url ? (
+    place.thread_url || place.in_slack ? (
       <SettingRow
         key="slack"
         title={t("hiddenConversations.slack")}
         description={t("hiddenConversations.slackHint")}
-        actions={<SlackThreadButton url={place.thread_url} />}
+        actions={
+          place.thread_url ? <SlackThreadButton url={place.thread_url} /> : null
+        }
       />
     ) : null,
     pulls.length > 0 ? (
@@ -492,7 +494,8 @@ export const hiddenRefusalKey = (error: ApiError): MessageKey =>
 /**
  * Hides a conversation where it stands: it is out of sight at once and a notice
  * takes it back, so nothing is asked first. `leave` takes the reader off a
- * screen that shows it; taking it back opens that screen again.
+ * screen that shows it; taking it back opens that screen again. One whose
+ * deletion was booked meanwhile is told as that.
  */
 export function useHide({
   leave,
@@ -541,6 +544,13 @@ export function useHide({
       const from = leave ? router.state.location.href : null;
       await leave?.();
       onHidden?.();
+      void reread();
+      if (row.state === "delete_scheduled" && row.delete_after) {
+        notify(<JustBooked id={row.id} at={row.delete_after} />, {
+          press: true,
+        });
+        return;
+      }
       const done = notify(
         <JustHidden
           row={row}
@@ -551,10 +561,32 @@ export function useHide({
         />,
         { press: true },
       );
-      void reread();
     },
     onError,
   });
+}
+
+/** When its words are deleted, and the way to where that is called off. */
+export function JustBooked({
+  id,
+  at,
+}: {
+  readonly id: string;
+  readonly at: string;
+}) {
+  const { t, locale } = useI18n();
+  return (
+    <span className="flex flex-col items-start gap-1">
+      {t("hiddenConversations.booked", {
+        at: formatTableDateTime(at, locale, { now: Date.now() }),
+      })}
+      <TextLink asChild underline="always">
+        <Link to="/sessions/hidden/$id" params={{ id }}>
+          {t("hiddenConversations.gone.open")}
+        </Link>
+      </TextLink>
+    </span>
+  );
 }
 
 /** That it is hidden, what of it is still there to see to, and the way back. */
@@ -716,8 +748,8 @@ export const hiddenByText = (
     : names.person(row.hidden_by_user_id);
 
 /**
- * Calls a booked deletion off. The conversation stays hidden, but for one the
- * booking alone had hidden: `onReturned` says so in place of the button.
+ * Calls a booked deletion off. Of a conversation that is hidden no more then,
+ * `onReturned` says so in place of the button.
  */
 export function UndoDeletionButton({
   row,

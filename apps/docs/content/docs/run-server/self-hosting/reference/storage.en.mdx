@@ -141,7 +141,7 @@ A session whose thread had activity after the notice, or that is waiting or runn
 
 - Helm runs it on `sessionPurge.schedule` (default `0 6 * * *`), and Compose `maintenance` once a day. Keep it clear of [backups](/run-server/self-hosting/backup-and-restore#kubernetes-설치).
 - Before deleting, it writes a [record of the deletion](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) to the bucket. While the object store is down, deletion waits too.
-- If the cleanup has not run for more than a day, it starts over from the notice. If settings cannot be read, it deletes nothing.
+- If the cleanup has not run for more than a day, or the database was restored from a backup, it starts over from the notice. If settings cannot be read, it deletes nothing.
 
 To run it now:
 

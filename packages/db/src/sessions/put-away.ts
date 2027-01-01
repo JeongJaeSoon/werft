@@ -34,6 +34,8 @@ type HiddenByPerson = {
   cause: "person_hid";
   hiddenId: string;
   sessions: readonly { sessionId: string; relation: HiddenSessionRelation }[];
+  /** The booked deletion of what was hidden before takes them along. */
+  byDeletion?: boolean | undefined;
 };
 
 /** The cleanup's notice ran out: hidden, and restorable for some days. */
@@ -76,6 +78,7 @@ export async function putAway(
             act.sessions.map((session) => ({
               ...session,
               hiddenId: act.hiddenId,
+              byDeletion: act.byDeletion ?? false,
             })),
           )
           .onConflictDoNothing();
@@ -143,16 +146,22 @@ export async function moveHidden(
 }
 
 /**
- * Brings back the sessions hidden with `hiddenId`, but for one hidden with
- * another conversation as well. The cleanup of unused sessions, which left
- * them alone, starts its days over: a notice given before is given again, and
- * one it had hidden can be restored for as long as at first.
+ * Brings back the sessions hidden with `hiddenId`, or those its deletion took
+ * along alone, but for one hidden with another conversation as well. The
+ * cleanup of unused sessions, which left them alone, starts its days over: a
+ * notice given before is given again, and one it had hidden can be restored
+ * for as long as at first.
  */
-async function showAgain(tx: Database, hiddenId: string): Promise<void> {
+async function showAgain(
+  tx: Database,
+  { hiddenId, byDeletion }: BackFromPerson,
+): Promise<void> {
   const shown = rowsOf<{ id: string }>(
     await tx.execute(sql`
       WITH gone AS (DELETE FROM hidden_sessions
-        WHERE hidden_id = ${hiddenId}::uuid RETURNING session_id)
+        WHERE hidden_id = ${hiddenId}::uuid
+          ${byDeletion ? sql`AND by_deletion` : sql``}
+        RETURNING session_id)
       SELECT session_id::text AS id FROM gone
       WHERE NOT EXISTS (SELECT 1 FROM hidden_sessions hs
         WHERE hs.session_id = gone.session_id
@@ -172,6 +181,13 @@ async function showAgain(tx: Database, hiddenId: string): Promise<void> {
     WHERE session_id IN ${ids} AND state = 'deleted'`);
 }
 
+type BackFromPerson = {
+  cause: "person_hid";
+  hiddenId: string;
+  /** Those alone that its booked deletion took along. */
+  byDeletion?: true;
+};
+
 /** One the cleanup hid, as it is once it is back. */
 type BackRow = {
   restored_at: Date | string;
@@ -188,10 +204,7 @@ type BackRow = {
  * restore days, or once those ran out by the cleanup itself, for the decision
  * `deferred` names, as SQL over the session `s`.
  */
-export function bringBack(
-  tx: Database,
-  act: { cause: "person_hid"; hiddenId: string },
-): Promise<null>;
+export function bringBack(tx: Database, act: BackFromPerson): Promise<null>;
 export function bringBack(
   tx: Database,
   act: { cause: "unused"; sessionId: string } & (
@@ -202,14 +215,14 @@ export function bringBack(
 export async function bringBack(
   tx: Database,
   act:
-    | { cause: "person_hid"; hiddenId: string }
+    | BackFromPerson
     | ({ cause: "unused"; sessionId: string } & (
         | { userId: string }
         | { deferred: SQL }
       )),
 ): Promise<BackRow | null> {
   if (act.cause === "person_hid") {
-    await showAgain(tx, act.hiddenId);
+    await showAgain(tx, act);
     return null;
   }
   const by =
