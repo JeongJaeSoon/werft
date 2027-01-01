@@ -113,13 +113,13 @@ describe("the owner sessions table's columns", () => {
       "numeric",
       "actions",
     ]);
-    // The stop column's heading is there for screen readers only.
-    const stopHead = heads[8]?.querySelector(".sr-only");
-    expect(stopHead?.textContent).toBe("오너 종료");
-    expect(heads[8]?.textContent).toBe("오너 종료");
+    // The menu column's heading is there for screen readers only.
+    const menuHead = heads[8]?.querySelector(".sr-only");
+    expect(menuHead?.textContent).toBe("대화 메뉴");
+    expect(heads[8]?.textContent).toBe("대화 메뉴");
   });
 
-  test("each cell's kind; on a phone only the stop button stays beside the title", async () => {
+  test("each cell's kind; on a phone only the row's menu stays beside the title", async () => {
     const session = summary({ title: "배포 점검", cost_usd: "0.25" });
     show([session]);
     const row = await rowOf(session);
@@ -331,32 +331,27 @@ describe("the owner sessions table's columns", () => {
     expect(await source(inPrivate)).toBe("Slack");
   });
 
-  test("each row takes one tab stop, and the owner's stop button beside it", async () => {
-    const session = summary({ title: "배포 점검" });
-    const stops = async () =>
-      Array.from(
-        (await rowOf(session)).querySelectorAll("a, button, [tabindex='0']"),
-      ).map((stop) => stop.tagName);
-    show([session]);
-    expect(await stops()).toEqual(["A", "BUTTON"]);
-  });
+  test.each([
+    ["an owner", adminMe()],
+    ["one who cannot stop it", me()],
+  ])(
+    "each row takes one tab stop, and its menu beside it: %s",
+    async (_, who) => {
+      const session = summary({ title: "배포 점검" });
+      show([session], undefined, who);
+      expect(
+        Array.from(
+          (await rowOf(session)).querySelectorAll("a, button, [tabindex='0']"),
+        ).map((stop) => stop.tagName),
+      ).toEqual(["A", "BUTTON"]);
+    },
+  );
 
-  test("a row whose reader cannot stop it takes one tab stop", async () => {
-    const session = summary({ title: "배포 점검" });
-    show([session], undefined, me());
-    const row = await rowOf(session);
-    expect(
-      Array.from(row.querySelectorAll("a, button, [tabindex='0']")).map(
-        (stop) => stop.tagName,
-      ),
-    ).toEqual(["A"]);
-  });
-
-  test("the owner stop: a grey ghost icon button with the stop circle", async () => {
+  test("the row's menu: a grey ghost icon button with three dots", async () => {
     const session = summary({ title: "배포 점검" });
     show([session]);
     const button = await screen.findByRole("button", {
-      name: "오너 종료: 배포 점검",
+      name: "대화 메뉴: 배포 점검",
     });
     expect(button.getAttribute("data-size")).toBe("icon-sm");
     for (const token of [
@@ -366,9 +361,7 @@ describe("the owner sessions table's columns", () => {
     ]) {
       expect(classes(button)).toContain(token);
     }
-    expect(classes(button.querySelector("svg"))).toContain(
-      "lucide-circle-stop",
-    );
+    expect(classes(button.querySelector("svg"))).toContain("lucide-ellipsis");
   });
 });
 
@@ -602,7 +595,7 @@ describe("the owner sessions table in other languages", () => {
       "開始",
       "所要時間",
       "費用",
-      "オーナーによる終了",
+      "会話のメニュー",
     ]);
     expect(
       Array.from(table.querySelectorAll("tfoot td")).map(

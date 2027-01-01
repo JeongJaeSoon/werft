@@ -1171,7 +1171,7 @@ describe("sessions list", () => {
       "Started",
       "Duration",
       "Cost",
-      "Owner stop",
+      "Conversation menu",
     ]);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
       "All sessions",
@@ -1271,7 +1271,7 @@ describe("sessions list", () => {
       "시작",
       "소요 시간",
       "비용",
-      "오너 종료",
+      "대화 메뉴",
     ]);
     const row = link.closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");

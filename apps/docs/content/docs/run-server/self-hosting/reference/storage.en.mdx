@@ -104,7 +104,7 @@ Most data is never deleted by itself. Content is deleted in two ways: you turn o
 | What Werft told a session's agent it blocked (`told_errors`) | PostgreSQL | Indefinite | Unused session cleanup purge | None |
 | Slack outbox (`slack_outbox`) | PostgreSQL | Indefinite | Unused session cleanup purge; conversation deletion, the text only | None |
 | Locations of the notices of deleted sessions still to be deleted or changed in Slack, with the fixed words to put there (`slack_post_removals`, no session content) | PostgreSQL | Until deleted or changed, at most `30` days | slack role | None |
-| Hidden conversations (`hidden_conversations`, `hidden_sessions`) and requests to hide received by an earlier release (`conversation_hide_requests`); no content | PostgreSQL | Indefinite (the hidden rows go when it is restored) | Restoring it | None |
+| Hidden conversations (`hidden_conversations`, `hidden_sessions`) and requests to hide received by an earlier release (`conversation_hide_requests`); no content | PostgreSQL | Indefinite (the hidden rows go when it is shown again) | Showing it again | None |
 | Source delete/edit markers (`deleted_sources`, `edited_sources`) | PostgreSQL | `70`m (kept while referenced). When a message is edited before it is handled, the edited text is kept encrypted for at most `15`m | Reconciler | None |
 | API keys, users, invites, links, encrypted secrets | PostgreSQL | Indefinite | Secrets deleted with connection/App | None |
 | Transcript and checkpoint objects | Bucket `sessions/<id>/` | Pointer + `3` parents | [Checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc), purge job | `checkpointGc.*`, Session rules |
@@ -121,13 +121,13 @@ Most data is never deleted by itself. Content is deleted in two ways: you turn o
 ## Unused session cleanup [#안-쓰는-세션-정리]
 
 <Callout type="warn" title="Turning it on deletes the content of long-idle sessions for good">
-You can restore a session only for `7` days after it is hidden. Before you turn it on, upgrade every component to a release that has this setting.
+You can show a session again only for `7` days after it is hidden. Before you turn it on, upgrade every component to a release that has this setting.
 </Callout>
 
 The primary owner sets `session_cleanup_after_days`. The default is `0` (off), and you can choose `30`–`3650` days.
 
 1. `7` days before expiry, Werft tells the thread and the console.
-2. On expiry it hides the session. You can restore it for `7` days.
+2. On expiry it hides the session. You can show it again for `7` days.
 3. After that it closes the session, and a daily job deletes the content.
 
 A session whose thread had activity after the notice, or that is waiting or running, is left out. A session with a wait the agent set or a [reminder](/autonomy/waiting-and-handoffs#follow-ups) still to come is neither told nor hidden.

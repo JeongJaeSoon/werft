@@ -549,7 +549,7 @@ describe("room", () => {
                 .filter((head) => head.checkVisibility())
                 .map((head) => head.textContent),
             ),
-        ).toEqual(["제목", "에이전트", "상태", "시작", "비용", "오너 종료"]);
+        ).toEqual(["제목", "에이전트", "상태", "시작", "비용", "대화 메뉴"]);
       await page.context().close();
     },
   );

@@ -18,12 +18,10 @@ import {
   budgetZeroRefusal,
   useBudgetZeroOnSession,
 } from "../components/budget-zero.tsx";
+import { useConversationActs } from "../components/conversation-menu.tsx";
 import { DockerGuide } from "../components/docker-guide.tsx";
 import { NoApproverAdminsLink } from "../components/no-approver-admins-link.tsx";
-import {
-  HiddenSession,
-  useSessionHideMenu,
-} from "../components/own-conversation-hiding.tsx";
+import { HiddenSession } from "../components/own-conversation-hiding.tsx";
 import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
 import { reasonCode, reasonKey } from "../components/refusal.ts";
 import { useBackAfterLong } from "../components/session-seen.ts";
@@ -216,7 +214,9 @@ function SessionScreen({ id }: { readonly id: string }) {
     agentNotices,
     stop,
   } = useSessionChatProps(id);
-  const hiding = useSessionHideMenu(id);
+  const hiding = useConversationActs(id, {
+    leave: () => navigate({ to: "/my-sessions" }),
+  });
   const phoneHeaderSlot = usePhoneHeaderSlot();
   const longAway = useBackAfterLong(id);
   const info = useOpened("panel");
@@ -269,6 +269,7 @@ function SessionScreen({ id }: { readonly id: string }) {
           dockerGuide={<DockerGuide />}
         />
         {stop.dialog}
+        {hiding.dialog}
       </ToastProvider>
     </div>
   );

@@ -1,13 +1,7 @@
-import { queryOptions, useMutation, useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
-import type {
-  ConversationHidingResponse,
-  DmHiddenTopic,
-  HiddenConversationView,
-} from "@werft-ai/contracts";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import type { DmHiddenTopic } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import type { SessionHostMenu } from "@werft-ai/react/blocks";
 import { shortSessionId } from "@werft-ai/react/components";
 import {
   Button,
@@ -16,18 +10,12 @@ import {
   Page,
   PageBreadcrumb,
   PageBreadcrumbLink,
-  RowMenuItem,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
 import type { ReactNode } from "react";
 import { useI18n } from "../i18n/i18n.tsx";
-import {
-  hiddenConversationsKey,
-  hiddenRefusalKey,
-  useRereadHidden,
-} from "./hidden-conversation.tsx";
-import { useNotify } from "./toast.tsx";
+import { hidingQuery } from "./hidden-conversation.tsx";
 
 /** In place of a conversation that is deleted, or on its way to be. */
 const DELETION = {
@@ -42,126 +30,6 @@ const DELETION = {
     topic: "hiddenConversations.gone.deletedTopic",
   },
 } as const;
-
-/** What the caller may do to one conversation, and whether it is hidden. */
-const hidingQuery = (client: ApiClient, conversationId: string) =>
-  queryOptions({
-    queryKey: [...hiddenConversationsKey(client), "told", conversationId],
-    queryFn: async () =>
-      (await unwrap(
-        client.GET("/v1/conversation-hiding", {
-          params: { query: { conversation_id: conversationId } },
-        }),
-      )) as ConversationHidingResponse,
-    retry: false,
-  });
-
-/**
- * Hides a conversation and goes where it is brought back: it is out of sight
- * at once, so nothing is asked first.
- */
-export function useHide(onError: (error: ApiError) => void) {
-  const { client } = useWerft();
-  const navigate = useNavigate();
-  const reread = useRereadHidden();
-  return useMutation<
-    HiddenConversationView,
-    ApiError,
-    { conversation: string; justification?: string }
-  >({
-    mutationFn: async (body) =>
-      (await unwrap(
-        client.POST("/v1/workspace/hidden-conversations", { body }),
-      )) as HiddenConversationView,
-    onSuccess: async ({ id }) => {
-      await navigate({
-        to: "/sessions/hidden",
-        state: (previous) => ({
-          ...previous,
-          hiddenConversations: { hid: id },
-        }),
-      });
-      void reread();
-    },
-    onError,
-  });
-}
-
-/** What the viewer may do to a conversation they have open. */
-function useConversationActs(conversationId: string) {
-  const { t } = useI18n();
-  const { client } = useWerft();
-  const navigate = useNavigate();
-  const notify = useNotify();
-  const reread = useRereadHidden();
-  const told = useQuery(hidingQuery(client, conversationId)).data;
-  const hide = useHide((error) => {
-    notify(t(hiddenRefusalKey(error)), { tone: "error" });
-    void reread();
-  });
-  return {
-    hide: told?.may_hide
-      ? () => {
-          if (!hide.isPending) hide.mutate({ conversation: conversationId });
-        }
-      : undefined,
-    remove: told?.may_delete
-      ? () =>
-          void navigate({
-            to: "/sessions/hidden/new",
-            search: { conversation: conversationId },
-          })
-      : undefined,
-  };
-}
-
-/** Hiding and deleting on the ⋯ menu of a session's head, for whoever may. */
-export function useSessionHideMenu(sessionId: string): SessionHostMenu {
-  const { t } = useI18n();
-  const { hide, remove } = useConversationActs(sessionId);
-  const item = (label: string, act: () => void, close: () => void) => (
-    <RowMenuItem
-      onSelect={() => {
-        close();
-        act();
-      }}
-    >
-      {label}
-    </RowMenuItem>
-  );
-  return {
-    items: hide
-      ? (close) => item(t("hiddenConversations.hide"), hide, close)
-      : undefined,
-    adminItems: remove
-      ? (close) => item(t("hiddenConversations.delete"), remove, close)
-      : undefined,
-  };
-}
-
-/** The same on the line a DM topic begins with. */
-export function TopicActs({ topicId }: { readonly topicId: string }) {
-  const { t } = useI18n();
-  const { hide, remove } = useConversationActs(topicId);
-  const link = (label: string, act: () => void) => (
-    <Button
-      type="button"
-      variant="link"
-      size="sm"
-      className="h-auto p-0 text-caption"
-      onClick={act}
-    >
-      {label}
-    </Button>
-  );
-  if (!hide && !remove) return null;
-  return (
-    <span className="inline-flex gap-3">
-      {hide ? link(t("hiddenConversations.hide"), hide) : null}
-      {remove ? link(t("hiddenConversations.delete"), remove) : null}
-    </span>
-  );
-}
 
 const RESTORED_BY = {
   person: "hiddenConversations.gone.person",

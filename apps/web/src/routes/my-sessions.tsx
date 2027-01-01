@@ -49,6 +49,7 @@ import {
 import { Fragment, type RefObject, useEffect, useRef, useState } from "react";
 import { useMe } from "../auth/guard.tsx";
 import { SessionAgentTile } from "../components/agent-avatar.tsx";
+import { SessionRowMenu } from "../components/conversation-menu.tsx";
 import { useHeldRequests } from "../components/held-requests.ts";
 import {
   COUNT_STOPS,
@@ -435,6 +436,9 @@ function MySessionsTable({
             <TableHead scope="col" variant="numeric">
               {t("sessionList.admin.cost")}
             </TableHead>
+            <TableHead scope="col" variant="actions">
+              <span className="sr-only">{t("hiddenConversations.menu")}</span>
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -460,6 +464,7 @@ function MySessionsTable({
                 {cost === null ? t("sessionList.unknown") : usd(cost)}
               </TableSum>
             </TableCell>
+            <TableCell />
           </TableRow>
         </TableFooter>
       </Table>
@@ -501,7 +506,10 @@ function MySessionRow({
       selected={picked}
       className="cursor-pointer"
       onClick={(event) => {
-        if ((event.target as HTMLElement).closest("a, button")) return;
+        const on = event.target as HTMLElement;
+        // A press in its menu's window comes up to the row as well.
+        if (on.closest("a, button") || !event.currentTarget.contains(on))
+          return;
         // A closed sheet gives focus back to the row's link.
         event.currentTarget
           .querySelector<HTMLElement>("a")
@@ -566,6 +574,11 @@ function MySessionRow({
         {session.cost_usd === undefined
           ? t("sessionList.unknown")
           : usd(session.cost_usd)}
+      </TableCell>
+      <TableCell variant="actions" keepOnPhone>
+        <span className="flex justify-end">
+          <SessionRowMenu session={session} />
+        </span>
       </TableCell>
     </TableRow>
   );

@@ -323,8 +323,8 @@ function AuthedShell() {
   const tabs =
     phone &&
     ((onAssistant && threadHead === null) ||
-      ![SESSION_PATH, CARRY_PATH, DM_AGENT_PATH, HIDDEN_STEP_PATH].some(
-        (path) => path.test(pathname),
+      ![SESSION_PATH, CARRY_PATH, DM_AGENT_PATH].some((path) =>
+        path.test(pathname),
       ));
 
   return (
@@ -424,9 +424,8 @@ function usePageIcon(pathname: string): ReactNode {
   return <Logo aria-hidden="true" />;
 }
 
-const HIDDEN_CONVERSATION_PATH = /^\/sessions\/hidden\/[^/]+/;
-// Their buttons stand at the screen's foot, where the tabs would be.
-const HIDDEN_STEP_PATH = /^\/sessions\/hidden\/(?:new|[^/]+\/delete)\/?$/;
+// `new` is a window over the list.
+const HIDDEN_CONVERSATION_PATH = /^\/sessions\/hidden\/(?!new\/?$)[^/]+/;
 
 interface PhoneHead {
   /** The words on the line: the page's title, or the list a screen is under. */

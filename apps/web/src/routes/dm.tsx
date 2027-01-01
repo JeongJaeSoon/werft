@@ -32,6 +32,7 @@ import { useDmPanel } from "./dm-panel.tsx";
 import { useTalkStanding } from "./dm-talk-data.ts";
 import {
   DmTalkScreen,
+  TalkMenu,
   TalkPlace,
   TalkThreads,
   UnderPhoneName,
@@ -164,6 +165,7 @@ function AgentTalk({
               </RouterLink>
             </Button>
           ) : null}
+          {phoneHeaderSlot ? null : <TalkMenu agentId={agent.id} />}
         </>
       }
     />
@@ -177,6 +179,7 @@ function AgentTalk({
             <>
               <TalkThreads agentId={agent.id} />
               {phoneOpener}
+              <TalkMenu agentId={agent.id} />
             </>,
             phoneHeaderSlot,
           )

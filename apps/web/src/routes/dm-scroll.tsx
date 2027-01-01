@@ -24,7 +24,6 @@ export function DmScroll({
   latest,
   read,
   head,
-  lead,
   sought = null,
   onSought,
   foot,
@@ -37,8 +36,6 @@ export function DmScroll({
   readonly read: UseInfiniteQueryResult<{ readonly pages: readonly unknown[] }>;
   /** Scrolls away with the messages, first above them. */
   readonly head?: ReactNode;
-  /** Above the first message read, under the way to the earlier ones. */
-  readonly lead?: ReactNode;
   /** A message to bring into view, earlier pages read until it is there. */
   readonly sought?: string | null;
   readonly onSought?: () => void;
@@ -132,7 +129,6 @@ export function DmScroll({
             {t("dm.messages.earlier")}
           </Button>
         ) : null}
-        {lead}
         {children}
       </section>
       <div className="sticky bottom-0 bg-background pb-4">{foot}</div>

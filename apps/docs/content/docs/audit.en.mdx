@@ -23,7 +23,7 @@ Filter by period, kind, person and agent in the console's **Audit log**. Click a
 
 Sessions not shared with you are not in the list or detail (`404`). Owners can do the following with a reason, which stays in the audit log.
 
-- **End it**: press **Owner stop** in the session list. If it is not in the list, call `POST /v1/workspace/sessions/{id}/terminate`. The reason also shows on the requester's session screen, and the session cannot be continued.
+- **End it**: press **Owner stop** in the **⋯** menu of its row in the session list. If it is not in the list, call `POST /v1/workspace/sessions/{id}/terminate`. The reason also shows on the requester's session screen, and the session cannot be continued.
 - **Find it**: `GET /v1/workspace/sessions` returns only who created it, the agent and the state. There is no title or message.
 - **Recover it**: send a [recovery decision](/run-server/self-hosting/recover#1-멈춘-세션-복구) with `POST /v1/workspace/sessions/{id}/recovery-decisions`.
 - **Clean up frozen sessions**: these are the "Only me" sessions of a disabled member. Open **Frozen sessions** on their row under **Members** to end them or close their open pull requests. Close any that could not be closed on GitHub yourself.

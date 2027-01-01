@@ -15,7 +15,6 @@ import type { RawUiCounts } from "./architecture.raw-ui-values.test.ts";
 export const rawUiValuesAllowlist: RawUiCounts = {
   "apps/web/src/components/agent-preview.tsx": { "raw-length": 2 },
   "apps/web/src/components/auth-page.tsx": { "raw-length": 1 },
-  "apps/web/src/components/hidden-conversation.tsx": { "half-step": 2 },
   "apps/web/src/components/new-agent-flow.tsx": { "raw-length": 1 },
   "apps/web/src/components/toast.tsx": { "raw-length": 1 },
   "apps/web/src/routes/achievement-rules.tsx": { "raw-length": 2 },
@@ -28,7 +27,6 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   "apps/web/src/routes/agent-detail/new-session.tsx": { "raw-length": 1 },
   "apps/web/src/routes/agent-detail/slack/channels.tsx": { "raw-length": 1 },
   "apps/web/src/routes/decision-model.tsx": { "raw-length": 1 },
-  "apps/web/src/routes/hidden-conversations.tsx": { "half-step": 1 },
   "apps/web/src/routes/home.tsx": { "raw-length": 3 },
   "apps/web/src/routes/model-billing.tsx": { "raw-length": 1 },
   "apps/web/src/routes/permissions/access.tsx": { "half-step": 1 },

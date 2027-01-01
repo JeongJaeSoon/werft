@@ -19,8 +19,8 @@ import {
 import { Lock } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { ConversationMenu } from "../components/conversation-menu.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { TopicActs } from "../components/own-conversation-hiding.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { DmComposer } from "./dm-composer.tsx";
 import { DmScroll } from "./dm-scroll.tsx";
@@ -242,6 +242,17 @@ export function TalkThreads({ agentId }: { readonly agentId: string }) {
   );
 }
 
+/**
+ * The ⋯ of the talk's title line: for what was written in the talk itself,
+ * which leaves a line where it was. Its threads have their own.
+ */
+export function TalkMenu({ agentId }: { readonly agentId: string }) {
+  const topicId = useDmTalk(agentId).data?.pages[0]?.topic_id;
+  return topicId ? (
+    <ConversationMenu key={topicId} conversation={topicId} />
+  ) : null;
+}
+
 function Talk({
   agent,
   openThread,
@@ -296,13 +307,6 @@ function Talk({
       head={head}
       sought={sought}
       onSought={onSought}
-      lead={
-        newest.topic_id === null ? null : (
-          <div className="flex flex-none justify-center text-caption text-muted-foreground empty:hidden">
-            <TopicActs topicId={newest.topic_id} />
-          </div>
-        )
-      }
       foot={
         <DmComposer
           agent={agent}

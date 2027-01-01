@@ -4,17 +4,21 @@
  */
 export const hiddenConversationsKo = {
   "hiddenConversations.hide": "대화 숨기기",
-  "hiddenConversations.restore": "되살리기",
+  "hiddenConversations.menu": "대화 메뉴",
+  "hiddenConversations.menuOf": "대화 메뉴: {name}",
+  "hiddenConversations.menuNone": "이 세션을 숨기거나 삭제할 권한이 없습니다.",
+  "hiddenConversations.restore": "다시 보이기",
   "hiddenConversations.desc":
-    "숨긴 대화는 언제든 되살릴 수 있고, 서버에 남습니다. 오래 쓰지 않아 숨겨진 세션도 여기서 되살립니다.",
+    "숨긴 대화는 서버에 남고, 언제든 다시 보이게 할 수 있습니다. 오래 쓰지 않아 숨겨진 세션도 여기서 다시 보이게 합니다.",
   "hiddenConversations.descOwn":
-    "내가 숨긴 내 대화입니다. 언제든 되살릴 수 있고, 서버에 남습니다.",
+    "내가 숨긴 내 대화입니다. 서버에 남고, 언제든 다시 보이게 할 수 있습니다.",
   "hiddenConversations.search": "사람, 에이전트, ID로 찾기",
-  "hiddenConversations.column.conversation": "대화",
-  "hiddenConversations.column.id": "ID",
+  "hiddenConversations.column.name": "이름",
   "hiddenConversations.column.agent": "에이전트",
+  "hiddenConversations.column.status": "상태",
+  "hiddenConversations.column.actions": "조작",
+  "hiddenConversations.hiddenTag": "숨김 · {at}",
   "hiddenConversations.column.requester": "요청자",
-  "hiddenConversations.column.by": "숨긴 사람",
   "hiddenConversations.column.byAt": "숨긴 사람·시각",
   "hiddenConversations.hiddenAt": "숨긴 시각",
   "hiddenConversations.none": "숨긴 대화가 없습니다.",
@@ -33,7 +37,7 @@ export const hiddenConversationsKo = {
   "hiddenConversations.place.web": "웹에서 시작한 세션",
   "hiddenConversations.place.routine": "루틴이 연 세션",
 
-  "hiddenConversations.byLink": "링크로 찾기",
+  "hiddenConversations.byLink": "링크로 삭제",
   "hiddenConversations.find": "Slack 메시지 링크, 세션 주소, 세션 ID",
   "hiddenConversations.findHint":
     "멤버가 자기 대화를 삭제해 달라고 보낸 링크를 넣으세요. 볼 수 없는 대화는 내용이 보이지 않습니다.",
@@ -45,8 +49,10 @@ export const hiddenConversationsKo = {
   "hiddenConversations.unseenHint":
     "내가 볼 수 없는 대화입니다. 내용도, 누구의 대화인지도 보이지 않습니다. 링크나 ID가 맞는지 부탁한 사람에게 확인하세요.",
 
-  "hiddenConversations.done":
-    "대화를 숨겼습니다. 언제든 여기서 되살릴 수 있습니다. 함께 대화하던 사람이 있으면 알립니다.",
+  "hiddenConversations.done": "대화를 숨겼습니다.",
+  "hiddenConversations.doneTold":
+    "언제든 숨긴 대화에서 다시 보이게 할 수 있습니다. 함께 대화하던 사람이 있으면 알립니다.",
+  "hiddenConversations.takeBack": "되돌리기",
   "hiddenConversations.threadsStay":
     "스레드는 남습니다. 스레드는 따로 숨기거나 삭제하세요.",
 
@@ -94,8 +100,8 @@ export const hiddenConversationsKo = {
     "한 파일에는 다른 대화에서 적은 내용도 있을 수 있습니다. 파일을 삭제하면 그 내용도 함께 삭제됩니다.",
   "hiddenConversations.memoryDeleteOf": "기억 삭제: {name}",
 
-  "hiddenConversations.restoreOf": "되살리기: {name}",
-  "hiddenConversations.restoreTitle": "이 대화를 되살릴까요?",
+  "hiddenConversations.restoreOf": "다시 보이기: {name}",
+  "hiddenConversations.restoreTitle": "이 대화를 다시 보이게 할까요?",
   "hiddenConversations.restoreBy": "숨긴 사람: {who}",
   "hiddenConversations.restoreSet":
     "함께 숨긴 것이 돌아옵니다({set}). 따로 숨긴 세션은 숨겨진 채로 둡니다.",
@@ -103,14 +109,14 @@ export const hiddenConversationsKo = {
     "지금 이 대화를 볼 권한이 있는 사람에게만 다시 보이고, 에이전트도 다시 읽습니다.",
   "hiddenConversations.restoreStopped":
     "멈춘 세션은 누가 글을 쓰면 이어집니다. 취소된 승인과 질문은 돌아오지 않습니다.",
-  "hiddenConversations.restored": "대화를 되살렸습니다.",
+  "hiddenConversations.restored": "대화가 다시 보입니다.",
   "hiddenConversations.moved":
     "그 사이 이 대화의 상태가 바뀌었습니다. 목록을 다시 확인하세요.",
 
   "hiddenConversations.oneHint":
     "제목은 대화의 말로 만들어져 여기에 보이지 않습니다. 내용은 감사 보기에서 사유를 적고 읽습니다.",
   "hiddenConversations.seenOne":
-    "제목은 대화의 말로 만들어져 여기에 보이지 않습니다. 내용은 되살리면 다시 볼 수 있습니다.",
+    "제목은 대화의 말로 만들어져 여기에 보이지 않습니다. 내용은 대화를 다시 보이게 하면 볼 수 있습니다.",
   "hiddenConversations.unseenOne": "내용도, 누구의 대화인지도 보이지 않습니다.",
   "hiddenConversations.last": "마지막 메시지",
   "hiddenConversations.sessionId": "세션 ID",
@@ -160,7 +166,10 @@ export const hiddenConversationsKo = {
   "hiddenConversations.backupDeletes": "백업을 복원해도 다시 삭제됩니다.",
   "hiddenConversations.backupReturns":
     "백업을 복원하면 되살아날 수 있습니다. 그때는 다시 삭제하세요.",
-  "hiddenConversations.deleteAction": "7일 뒤 삭제",
+  "hiddenConversations.deleteBody":
+    "바로 사라지고, 7일 뒤 내용이 지워집니다. 그 전에는 취소할 수 있습니다.",
+  "hiddenConversations.lostAndStays": "삭제되는 것과 남는 것",
+  "hiddenConversations.deleteAction": "삭제",
   "hiddenConversations.refusedTitle": "삭제를 예약하지 않았습니다",
   "hiddenConversations.cannotDelete": "이 대화는 삭제할 수 없습니다",
   "hiddenConversations.refused.conversation_unseen":
@@ -172,7 +181,7 @@ export const hiddenConversationsKo = {
   "hiddenConversations.refused.channel_unknown":
     "이 비공개 채널에 누가 있는지 Slack에서 확인하지 못했습니다. 채널에 앱을 다시 초대한 뒤 해 보세요.",
 
-  "hiddenConversations.deleteTag": "삭제 예정: {at}",
+  "hiddenConversations.deleteTag": "삭제 예정 · {at}",
   "hiddenConversations.releasedTag": "삭제 예약 풀림",
   "hiddenConversations.released": "{at}에 삭제 예약이 풀렸습니다",
   "hiddenConversations.releasedHint":
@@ -201,9 +210,9 @@ export const hiddenConversationsKo = {
 
   "hiddenConversations.gone.title": "숨긴 대화입니다",
   "hiddenConversations.gone.body":
-    "되살리기 전까지 볼 수 없고, 에이전트도 읽지 않습니다. 데이터는 서버에 남아 있습니다.",
+    "다시 보이게 하기 전까지 볼 수 없고, 에이전트도 읽지 않습니다. 데이터는 서버에 남아 있습니다.",
   "hiddenConversations.gone.person":
-    "이 대화를 하던 사람이 되살릴 수 있습니다.",
+    "이 대화를 하던 사람이 다시 보이게 할 수 있습니다.",
   "hiddenConversations.gone.owner":
     "다시 보아야 하면 오너에게 이 세션 ID를 알려 주세요.",
   "hiddenConversations.gone.primaryOwner":
@@ -231,17 +240,22 @@ export const hiddenConversationsEn: Record<
   string
 > = {
   "hiddenConversations.hide": "Hide conversation",
-  "hiddenConversations.restore": "Restore",
+  "hiddenConversations.menu": "Conversation menu",
+  "hiddenConversations.menuOf": "Conversation menu: {name}",
+  "hiddenConversations.menuNone":
+    "You don't have permission to hide or delete this session.",
+  "hiddenConversations.restore": "Show again",
   "hiddenConversations.desc":
-    "A hidden conversation stays on the server and can be restored at any time. Sessions hidden because they went unused for long are restored here too.",
+    "A hidden conversation stays on the server and can be shown again at any time. Sessions hidden because they went unused for long are shown again here too.",
   "hiddenConversations.descOwn":
-    "Your own conversations that you hid. They stay on the server and can be restored at any time.",
+    "Your own conversations that you hid. They stay on the server and can be shown again at any time.",
   "hiddenConversations.search": "Find by person, agent or ID",
-  "hiddenConversations.column.conversation": "Conversation",
-  "hiddenConversations.column.id": "ID",
+  "hiddenConversations.column.name": "Name",
   "hiddenConversations.column.agent": "Agent",
+  "hiddenConversations.column.status": "Status",
+  "hiddenConversations.column.actions": "Actions",
+  "hiddenConversations.hiddenTag": "Hidden · {at}",
   "hiddenConversations.column.requester": "Requester",
-  "hiddenConversations.column.by": "Hidden by",
   "hiddenConversations.column.byAt": "Hidden by, time",
   "hiddenConversations.hiddenAt": "Hidden",
   "hiddenConversations.none": "No hidden conversations.",
@@ -260,7 +274,7 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.place.web": "Session started on the web",
   "hiddenConversations.place.routine": "Session opened by a routine",
 
-  "hiddenConversations.byLink": "Find by link",
+  "hiddenConversations.byLink": "Delete by link",
   "hiddenConversations.find": "Slack message link, session address or ID",
   "hiddenConversations.findHint":
     "Enter the link a member sent you to have their conversation deleted. If you cannot see the conversation, its content is not shown.",
@@ -272,8 +286,10 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.unseenHint":
     "You cannot see this conversation. Its content and the person it belongs to are not shown. Check the link or ID with the person who asked.",
 
-  "hiddenConversations.done":
-    "Conversation hidden. You can restore it here at any time. Anyone else who was in it is notified.",
+  "hiddenConversations.done": "Conversation hidden.",
+  "hiddenConversations.doneTold":
+    "You can show it again from hidden conversations at any time. Anyone else who was in it is notified.",
+  "hiddenConversations.takeBack": "Undo",
   "hiddenConversations.threadsStay":
     "Threads stay. Hide or delete them separately.",
 
@@ -323,8 +339,8 @@ export const hiddenConversationsEn: Record<
     "A file may also hold what other conversations wrote. Deleting the file deletes that too.",
   "hiddenConversations.memoryDeleteOf": "Delete memory: {name}",
 
-  "hiddenConversations.restoreOf": "Restore: {name}",
-  "hiddenConversations.restoreTitle": "Restore this conversation?",
+  "hiddenConversations.restoreOf": "Show again: {name}",
+  "hiddenConversations.restoreTitle": "Show this conversation again?",
   "hiddenConversations.restoreBy": "Hidden by: {who}",
   "hiddenConversations.restoreSet":
     "What was hidden with it comes back ({set}). Sessions hidden separately stay hidden.",
@@ -332,14 +348,14 @@ export const hiddenConversationsEn: Record<
     "Only people who have access to it now see it again, and the agent reads it again.",
   "hiddenConversations.restoreStopped":
     "Stopped sessions go on when someone writes. Cancelled approvals and questions do not come back.",
-  "hiddenConversations.restored": "Conversation restored.",
+  "hiddenConversations.restored": "The conversation is shown again.",
   "hiddenConversations.moved":
     "This conversation changed in the meantime. Check the list again.",
 
   "hiddenConversations.oneHint":
     "The title is made from the words, so it is not shown here. Read the content in the audit view, with a reason.",
   "hiddenConversations.seenOne":
-    "The title is made from the words, so it is not shown here. Restore the conversation to see its content again.",
+    "The title is made from the words, so it is not shown here. Show the conversation again to see its content.",
   "hiddenConversations.unseenOne":
     "What it says and whose it is are not shown.",
   "hiddenConversations.last": "Last message",
@@ -396,7 +412,10 @@ export const hiddenConversationsEn: Record<
     "If a backup is restored, it is deleted again.",
   "hiddenConversations.backupReturns":
     "Restoring a backup may bring it back. If it does, delete it again.",
-  "hiddenConversations.deleteAction": "Delete in 7 days",
+  "hiddenConversations.deleteBody":
+    "It disappears now and its content is erased in 7 days. Until then you can cancel.",
+  "hiddenConversations.lostAndStays": "What is deleted and what stays",
+  "hiddenConversations.deleteAction": "Delete",
   "hiddenConversations.refusedTitle": "The deletion was not scheduled",
   "hiddenConversations.cannotDelete": "You cannot delete this conversation",
   "hiddenConversations.refused.conversation_unseen":
@@ -408,7 +427,7 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.refused.channel_unknown":
     "Slack did not confirm who is in this private channel. Invite the app to the channel again, then try again.",
 
-  "hiddenConversations.deleteTag": "To be deleted: {at}",
+  "hiddenConversations.deleteTag": "Deletes on {at}",
   "hiddenConversations.releasedTag": "Deletion called off",
   "hiddenConversations.released":
     "The scheduled deletion was called off on {at}",
@@ -438,9 +457,9 @@ export const hiddenConversationsEn: Record<
 
   "hiddenConversations.gone.title": "This conversation is hidden",
   "hiddenConversations.gone.body":
-    "It cannot be seen until it is restored, and the agent does not read it. Its data stays on the server.",
+    "It cannot be seen until it is shown again, and the agent does not read it. Its data stays on the server.",
   "hiddenConversations.gone.person":
-    "The person in this conversation can restore it.",
+    "The person in this conversation can show it again.",
   "hiddenConversations.gone.owner":
     "If you need it back, give an owner this session ID.",
   "hiddenConversations.gone.primaryOwner":
@@ -470,17 +489,22 @@ export const hiddenConversationsJa: Record<
   string
 > = {
   "hiddenConversations.hide": "会話を非表示にする",
-  "hiddenConversations.restore": "元に戻す",
+  "hiddenConversations.menu": "会話のメニュー",
+  "hiddenConversations.menuOf": "会話のメニュー: {name}",
+  "hiddenConversations.menuNone":
+    "このセッションを非表示にしたり削除したりする権限がありません。",
+  "hiddenConversations.restore": "再表示",
   "hiddenConversations.desc":
-    "非表示にした会話はサーバーに残り、いつでも元に戻せます。長く使われず非表示になったセッションも、ここで元に戻します。",
+    "非表示にした会話はサーバーに残り、いつでも再表示できます。長く使われず非表示になったセッションも、ここで再表示します。",
   "hiddenConversations.descOwn":
-    "自分が非表示にした自分の会話です。サーバーに残り、いつでも元に戻せます。",
+    "自分が非表示にした自分の会話です。サーバーに残り、いつでも再表示できます。",
   "hiddenConversations.search": "人、エージェント、ID で探す",
-  "hiddenConversations.column.conversation": "会話",
-  "hiddenConversations.column.id": "ID",
+  "hiddenConversations.column.name": "名前",
   "hiddenConversations.column.agent": "エージェント",
+  "hiddenConversations.column.status": "状態",
+  "hiddenConversations.column.actions": "操作",
+  "hiddenConversations.hiddenTag": "非表示 · {at}",
   "hiddenConversations.column.requester": "依頼者",
-  "hiddenConversations.column.by": "非表示にした人",
   "hiddenConversations.column.byAt": "非表示にした人・日時",
   "hiddenConversations.hiddenAt": "非表示にした日時",
   "hiddenConversations.none": "非表示の会話はありません。",
@@ -499,7 +523,7 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.place.web": "ウェブで始めたセッション",
   "hiddenConversations.place.routine": "ルーティンが開いたセッション",
 
-  "hiddenConversations.byLink": "リンクで探す",
+  "hiddenConversations.byLink": "リンクで削除",
   "hiddenConversations.find":
     "Slack のメッセージリンク、セッションの URL、セッション ID",
   "hiddenConversations.findHint":
@@ -513,8 +537,10 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.unseenHint":
     "自分が閲覧できない会話です。内容も、誰の会話かも表示しません。リンクや ID が正しいか、依頼した人に確認してください。",
 
-  "hiddenConversations.done":
-    "会話を非表示にしました。いつでもここで元に戻せます。ほかにこの会話をしていた人がいれば通知します。",
+  "hiddenConversations.done": "会話を非表示にしました。",
+  "hiddenConversations.doneTold":
+    "非表示の会話からいつでも再表示できます。ほかにこの会話をしていた人がいれば通知します。",
+  "hiddenConversations.takeBack": "元に戻す",
   "hiddenConversations.threadsStay":
     "スレッドは残ります。スレッドは別に非表示にするか、削除してください。",
 
@@ -562,8 +588,8 @@ export const hiddenConversationsJa: Record<
     "1つのファイルには、ほかの会話で書いた内容が入っていることもあります。ファイルを削除すると、その内容も一緒に削除されます。",
   "hiddenConversations.memoryDeleteOf": "メモリを削除: {name}",
 
-  "hiddenConversations.restoreOf": "元に戻す: {name}",
-  "hiddenConversations.restoreTitle": "この会話を元に戻しますか？",
+  "hiddenConversations.restoreOf": "再表示: {name}",
+  "hiddenConversations.restoreTitle": "この会話を再表示しますか？",
   "hiddenConversations.restoreBy": "非表示にした人: {who}",
   "hiddenConversations.restoreSet":
     "一緒に非表示にしたものが戻ります（{set}）。別に非表示にしたセッションはそのままです。",
@@ -571,14 +597,14 @@ export const hiddenConversationsJa: Record<
     "現在この会話を見る権限がある人にだけ再び表示され、エージェントも再び読みます。",
   "hiddenConversations.restoreStopped":
     "停止したセッションは、誰かが書き込むと続きます。取り消された承認や質問は戻りません。",
-  "hiddenConversations.restored": "会話を元に戻しました。",
+  "hiddenConversations.restored": "会話を再表示しました。",
   "hiddenConversations.moved":
     "その間にこの会話の状態が変わりました。一覧をもう一度確認してください。",
 
   "hiddenConversations.oneHint":
     "タイトルは会話の内容から作られるため、ここには表示しません。内容は監査閲覧で理由を入力して読みます。",
   "hiddenConversations.seenOne":
-    "タイトルは会話の内容から作られるため、ここには表示しません。内容は、元に戻すと再び閲覧できます。",
+    "タイトルは会話の内容から作られるため、ここには表示しません。内容は、会話を再表示すると閲覧できます。",
   "hiddenConversations.unseenOne": "内容も、誰の会話かも表示しません。",
   "hiddenConversations.last": "最後のメッセージ",
   "hiddenConversations.sessionId": "セッション ID",
@@ -631,7 +657,10 @@ export const hiddenConversationsJa: Record<
     "バックアップを復元しても、もう一度削除されます。",
   "hiddenConversations.backupReturns":
     "バックアップを復元すると、会話が戻ることがあります。そのときは、もう一度削除してください。",
-  "hiddenConversations.deleteAction": "7日後に削除",
+  "hiddenConversations.deleteBody":
+    "すぐに表示されなくなり、7日後に内容が消去されます。それまでは取り消せます。",
+  "hiddenConversations.lostAndStays": "削除されるものと残るもの",
+  "hiddenConversations.deleteAction": "削除",
   "hiddenConversations.refusedTitle": "削除を予約していません",
   "hiddenConversations.cannotDelete": "この会話は削除できません",
   "hiddenConversations.refused.conversation_unseen":
@@ -643,7 +672,7 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.refused.channel_unknown":
     "この非公開チャンネルに誰がいるか、Slack で確認できませんでした。チャンネルにアプリをもう一度招待してから、やり直してください。",
 
-  "hiddenConversations.deleteTag": "削除予定: {at}",
+  "hiddenConversations.deleteTag": "削除予定 · {at}",
   "hiddenConversations.releasedTag": "削除予約 解除済み",
   "hiddenConversations.released": "{at} に削除の予約が解除されました",
   "hiddenConversations.releasedHint":
@@ -672,8 +701,8 @@ export const hiddenConversationsJa: Record<
 
   "hiddenConversations.gone.title": "非表示の会話です",
   "hiddenConversations.gone.body":
-    "元に戻すまで閲覧できず、エージェントも読みません。データはサーバーに残っています。",
-  "hiddenConversations.gone.person": "この会話をしていた人が元に戻せます。",
+    "再表示するまで閲覧できず、エージェントも読みません。データはサーバーに残っています。",
+  "hiddenConversations.gone.person": "この会話をしていた人が再表示できます。",
   "hiddenConversations.gone.owner":
     "再度見る必要がある場合は、オーナーにこのセッション ID を伝えてください。",
   "hiddenConversations.gone.primaryOwner":

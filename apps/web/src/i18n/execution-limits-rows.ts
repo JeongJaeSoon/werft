@@ -169,9 +169,9 @@ export const ko = {
   "limits.auditExport.refused": "감사 기록의 사본을 만들지 않습니다.",
   "limits.cleanup.title": "안 쓰는 세션 삭제",
   "limits.cleanup.hint":
-    "7일 전에 알린 뒤 숨기고, 숨긴 뒤 7일 동안 되살리지 않으면 삭제합니다.",
+    "7일 전에 알린 뒤 숨기고, 숨긴 뒤 7일 동안 다시 보이게 하지 않으면 삭제합니다.",
   "limits.cleanup.detail":
-    "이 기간 동안 쓰지 않은 세션을 숨깁니다. 7일 전에 Slack 스레드와 숨긴 대화 목록으로 알립니다. 숨긴 세션은 7일 동안 워크스페이스 오너가 되살릴 수 있고, 그 뒤 대화 기록, 저장본, 작업 공간의 파일을 완전히 삭제합니다. 감사 기록은 남습니다. 비용 기록과 PR 목록은 남습니다. 저장하면 다음 정리부터 적용됩니다.",
+    "이 기간 동안 쓰지 않은 세션을 숨깁니다. 7일 전에 Slack 스레드와 숨긴 대화 목록으로 알립니다. 숨긴 세션은 7일 동안 워크스페이스 오너가 다시 보이게 할 수 있고, 그 뒤 대화 기록, 저장본, 작업 공간의 파일을 완전히 삭제합니다. 감사 기록은 남습니다. 비용 기록과 PR 목록은 남습니다. 저장하면 다음 정리부터 적용됩니다.",
   "limits.cleanup.zero": "정리하지 않음",
   "limits.cleanup.refused": "정리가 아무 세션도 알리거나 숨기지 않습니다.",
   "limits.closeLinks.title": "끝난 세션의 Slack 스레드 연결 끊기",
@@ -415,9 +415,9 @@ export const en: Record<keyof typeof ko, string> = {
   "limits.auditExport.refused": "no copy of the audit log is made.",
   "limits.cleanup.title": "Delete unused sessions",
   "limits.cleanup.hint":
-    "Announced 7 days before it is hidden, and deleted unless restored within 7 days.",
+    "Announced 7 days before it is hidden, and deleted unless shown again within 7 days.",
   "limits.cleanup.detail":
-    "Sessions unused for this long are hidden. The Slack thread and the list of hidden conversations say so 7 days before. A workspace owner can restore a hidden session for 7 days; after that its conversation, saved copies and workspace files are deleted for good. Audit records stay. Cost records and the pull request list stay. A save applies from the next cleanup.",
+    "Sessions unused for this long are hidden. The Slack thread and the list of hidden conversations say so 7 days before. A workspace owner can show a hidden session again for 7 days; after that its conversation, saved copies and workspace files are deleted for good. Audit records stay. Cost records and the pull request list stay. A save applies from the next cleanup.",
   "limits.cleanup.zero": "Off",
   "limits.cleanup.refused":
     "the cleanup neither announces nor hides any session.",
@@ -665,9 +665,9 @@ export const ja: Record<keyof typeof ko, string> = {
   "limits.auditExport.refused": "監査記録のコピーを作りません。",
   "limits.cleanup.title": "使っていないセッションの削除",
   "limits.cleanup.hint":
-    "7日前に知らせてから非表示にし、7日以内に復元しなければ削除します。",
+    "7日前に知らせてから非表示にし、7日以内に再表示しなければ削除します。",
   "limits.cleanup.detail":
-    "この期間使われていないセッションを非表示にします。7日前に Slack スレッドと非表示の会話の一覧でお知らせします。非表示のセッションは7日間ワークスペースオーナーが復元でき、その後は会話の記録、保存データ、作業領域のファイルを完全に削除します。監査記録は残ります。コストの記録と PR の一覧は残ります。保存すると次の整理から適用されます。",
+    "この期間使われていないセッションを非表示にします。7日前に Slack スレッドと非表示の会話の一覧でお知らせします。非表示のセッションは7日間ワークスペースオーナーが再表示でき、その後は会話の記録、保存データ、作業領域のファイルを完全に削除します。監査記録は残ります。コストの記録と PR の一覧は残ります。保存すると次の整理から適用されます。",
   "limits.cleanup.zero": "整理しない",
   "limits.cleanup.refused":
     "整理はどのセッションもお知らせせず、非表示にもしません。",

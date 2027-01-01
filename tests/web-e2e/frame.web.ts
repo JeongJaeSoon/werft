@@ -62,7 +62,7 @@ const SETTINGS = [
 // What stands over the first section here is still to go to the title's lines.
 const STARTS_LOWER = ["/settings/workspace/login", ASSISTANT];
 // The gaps inside these screens' own parts are still to go to the scale.
-const OWN_GAPS = [ROLES, "/sessions/hidden"];
+const OWN_GAPS = [ROLES];
 const TALK = `/dm/${AGENT.slice("/agents/".length)}`;
 const SESSION = "/sessions/3bb67940-0000-4000-8000-000000000000";
 const EVERY = [

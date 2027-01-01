@@ -30,6 +30,7 @@ import { DmRoutines } from "./dm-routines.tsx";
 import type { TalkAgent } from "./dm-talk-data.ts";
 import {
   DmTalkScreen,
+  TalkMenu,
   TalkPlace,
   TalkThreads,
   UnderPhoneName,
@@ -72,6 +73,7 @@ export function AssistantTalk({
           <>
             {view === null ? <TalkThreads agentId={assistant.id} /> : null}
             <AssistantGear />
+            {view === null ? <TalkMenu agentId={assistant.id} /> : null}
           </>
         )
       }
@@ -87,6 +89,7 @@ export function AssistantTalk({
             <>
               {view === null ? <TalkThreads agentId={assistant.id} /> : null}
               <AssistantGear phone={true} />
+              {view === null ? <TalkMenu agentId={assistant.id} /> : null}
             </>,
             phoneHeaderSlot,
           )

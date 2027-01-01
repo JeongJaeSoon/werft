@@ -30,13 +30,13 @@ import {
   TableRow,
   TableSum,
   TableTime,
-  TOUCH_GAP,
 } from "@werft-ai/ui";
 import { Fragment } from "react";
+import { SessionRowMenu } from "../components/conversation-menu.tsx";
 import { isLate, LATE, useWaitText } from "../components/wait-time.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 import { scheduleText } from "./agent-detail/routines.tsx";
-import { AdminStopButton } from "./session-admin-stop.tsx";
+import { useAdminStop } from "./session-admin-stop.tsx";
 
 const ASKING: readonly SessionState[] = SESSION_TAB_STATES.needs_input;
 
@@ -56,7 +56,7 @@ export function pageCost(sessions: readonly SessionSummary[]): number | null {
 
 /**
  * Every session the owner can see, one row each: cost is the last data
- * column, its sum under it, and the owner's stop after it.
+ * column, its sum under it, and the row's menu after it.
  */
 export function SessionsOverview({
   sessions,
@@ -102,7 +102,7 @@ export function SessionsOverview({
               {t("sessionList.admin.cost")}
             </TableHead>
             <TableHead scope="col" variant="actions">
-              <span className="sr-only">{t("sessionList.adminStop")}</span>
+              <span className="sr-only">{t("hiddenConversations.menu")}</span>
             </TableHead>
           </TableRow>
         </TableHeader>
@@ -292,6 +292,7 @@ function Row({
   const requester = useSessionRequester()(session);
   const cost = session.cost_usd === undefined ? unknown : usd(session.cost_usd);
   const state = sessionStateName(session);
+  const stop = useAdminStop(session);
   const finishedTurns =
     session.turn_time_ms > 0
       ? formatDuration(session.turn_time_ms, locale)
@@ -432,8 +433,8 @@ function Row({
         {cost}
       </TableCell>
       <TableCell variant="actions" keepOnPhone={true}>
-        <span className={cn("flex justify-end", TOUCH_GAP)}>
-          <AdminStopButton session={session} />
+        <span className="flex justify-end">
+          <SessionRowMenu session={session} first={stop} />
         </span>
       </TableCell>
     </TableRow>
