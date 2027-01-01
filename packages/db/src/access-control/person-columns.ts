@@ -153,6 +153,8 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
   session_ending_notices: { user_id: "asked" },
   session_forks: { requested_by: "record" },
   session_links: { created_by: "record" },
+  session_own_work: { requester_user_id: "asked" },
+  session_posts: { requester_user_id: "record" },
   session_pushes: { actor: "record" },
   session_share_targets: { user_id: "asked", added_by: "record" },
   session_shares: { updated_by: "record" },

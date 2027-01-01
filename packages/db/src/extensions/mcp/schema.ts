@@ -478,10 +478,11 @@ export const mcpAccountAsks = pgTable(
     turnSequence: integer("turn_sequence").notNull(),
     /** No foreign key: a person gone leaves a question no one can answer. */
     requesterUserId: uuid("requester_user_id").notNull(),
-    requesterSlackUserId: text("requester_slack_user_id").notNull(),
-    slackTeamId: text("slack_team_id").notNull(),
-    slackChannelId: text("slack_channel_id").notNull(),
-    slackThreadTs: text("slack_thread_ts").notNull(),
+    /** The Slack thread it is asked in; all four null when asked on the web. */
+    requesterSlackUserId: text("requester_slack_user_id"),
+    slackTeamId: text("slack_team_id"),
+    slackChannelId: text("slack_channel_id"),
+    slackThreadTs: text("slack_thread_ts"),
     offered: text().array().$type<McpAskChoice[]>().notNull(),
     /**
      * `needed`: a turn asked for it and its card is not sent yet, so nothing
@@ -540,7 +541,7 @@ export const mcpAccountAsks = pgTable(
     ),
     check(
       "mcp_account_asks_slack_check",
-      sql`${table.requesterSlackUserId} ~ '^[A-Za-z0-9]{1,64}$' AND ${table.slackTeamId} ~ '^[A-Za-z0-9]{1,64}$' AND ${table.slackChannelId} ~ '^[A-Za-z0-9]{1,64}$' AND ${table.slackThreadTs} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'`,
+      sql`num_nonnulls(${table.requesterSlackUserId}, ${table.slackTeamId}, ${table.slackChannelId}, ${table.slackThreadTs}) IN (0, 4) AND ${table.requesterSlackUserId} ~ '^[A-Za-z0-9]{1,64}$' AND ${table.slackTeamId} ~ '^[A-Za-z0-9]{1,64}$' AND ${table.slackChannelId} ~ '^[A-Za-z0-9]{1,64}$' AND ${table.slackThreadTs} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'`,
     ),
     check(
       "mcp_account_asks_expiry_check",
