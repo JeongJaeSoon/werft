@@ -323,12 +323,17 @@ export type SchedulerOptions = {
   workspaceTtls?: Setting<WorkspaceTtls>;
   /**
    * How old a listed workspace must be before a reclaim judges it, in
-   * seconds, read once per reclaim: a launch makes its workspace before its
-   * worker, and a younger one may be such a launch's. Left out,
-   * `DEFAULT_WORKSPACE_GC_MIN_AGE_SEC`. While a read fails no listed
-   * workspace is reclaimed.
+   * seconds: a launch makes its workspace before its worker, and a younger
+   * one may be such a launch's. Left out, `DEFAULT_WORKSPACE_GC_MIN_AGE_SEC`.
    */
-  workspaceGcMinAgeSec?: Setting<number>;
+  workspaceGcMinAgeSec?: number;
+  /**
+   * The longer age an installation once set, in seconds, for the workspaces
+   * not known to be made under the fixed one (`ManagedWorkspace.ageFixed`),
+   * read once per reclaim; null where none was set. While a read fails no
+   * listed workspace is reclaimed.
+   */
+  workspaceGcSetAgeSec?: Setting<number | null>;
   /**
    * Shutdown: the pass stops where it would stop on losing its lock, so
    * nothing is reserved or launched after it and the next pass re-observes
@@ -342,7 +347,12 @@ export type SchedulerOptions = {
 
 export type ReclaimOptions = Pick<
   SchedulerOptions,
-  "backend" | "logger" | "store" | "workspaceTtls" | "workspaceGcMinAgeSec"
+  | "backend"
+  | "logger"
+  | "store"
+  | "workspaceTtls"
+  | "workspaceGcMinAgeSec"
+  | "workspaceGcSetAgeSec"
 >;
 
 /**

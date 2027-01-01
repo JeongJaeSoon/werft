@@ -84,6 +84,8 @@ export type DangerZoneRowProps = (
       readonly actionName: string;
     }
 ) & {
+  /** What an address and the search call the row. */
+  readonly id?: string | undefined;
   /** One line on what is lost. */
   readonly description: ReactNode;
   /** The button's word alone: "Delete". */
@@ -97,6 +99,7 @@ export type DangerZoneRowProps = (
 };
 
 export function DangerZoneRow({
+  id,
   title,
   description,
   actionLabel,
@@ -122,10 +125,10 @@ export function DangerZoneRow({
   );
   return (
     <SettingRow
-      data-slot="danger-zone-row"
+      danger
+      id={id}
       title={title}
       description={description}
-      stackOnPhone
       actions={
         withheld ? (
           <DisabledReason reason={reason} label={name}>

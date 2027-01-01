@@ -102,6 +102,11 @@ describe("a write held, then refused, moves nothing and says why beside its butt
     readonly button: (page: Page) => Promise<Locator> | Locator;
     /** Of a list to choose from: the choice made, in place of a press. */
     readonly pick?: string;
+    /**
+     * A phone's row of settings and the choice made in its window, which
+     * leaves with it: the row is the button that stays.
+     */
+    readonly inRow?: readonly [row: RegExp, choice: string];
   };
   const SESSION = "/sessions/3bb67940-0000-4000-8000-000000000000";
   const fromLog = async (page: Page) => {
@@ -128,6 +133,7 @@ describe("a write held, then refused, moves nothing and says why beside its butt
     "a switch far down a long settings screen": {
       path: "/settings/workspace/integrations/github",
       button: (page) => page.getByRole("switch").last(),
+      inRow: [/^PR 병합/, "켬"],
     },
     "a choice an agent's screen saves at once": {
       path: `/agents/${AGENT}?tab=memory`,
@@ -157,7 +163,8 @@ describe("a write held, then refused, moves nothing and says why beside its butt
     "an agent's name": {
       path: `/agents/${AGENT}?tab=general`,
       button: async (page) => {
-        await page.getByRole("button", { name: "이름 변경" }).click();
+        // On a phone the row is pressed, named with what the name is now.
+        await page.getByRole("button", { name: /^이름( 변경$| 리뷰)/ }).click();
         const window = page.getByRole("dialog");
         await window.getByRole("textbox").fill("환불 도우미");
         return window.getByRole("button", { name: "저장" });
@@ -166,11 +173,13 @@ describe("a write held, then refused, moves nothing and says why beside its butt
     "a switch on an agent's general page": {
       path: `/agents/${AGENT}?tab=general`,
       button: (page) => page.getByRole("switch", { name: "개인 대화" }),
+      inRow: [/^개인 대화/, "끔"],
     },
     "an agent's language": {
       path: `/agents/${AGENT}?tab=instructions`,
       button: (page) => page.getByRole("combobox", { name: "답변 언어" }),
       pick: "en",
+      inRow: [/^답변 언어/, "English"],
     },
     "an agent's new secret": {
       path: `/agents/${AGENT}?tab=secrets`,
@@ -198,6 +207,7 @@ describe("a write held, then refused, moves nothing and says why beside its butt
     "an agent's web search": {
       path: `/agents/${AGENT}?tab=network#con-web`,
       button: (page) => page.getByRole("switch", { name: /웹 검색/ }),
+      inRow: [/^이 에이전트의 웹 검색/, "끔"],
     },
     "a booked deletion called off": {
       path: `/sessions/hidden/${BOOKED}`,
@@ -274,12 +284,15 @@ describe("a write held, then refused, moves nothing and says why beside its butt
     },
   };
 
-  for (const [name, { path, button, pick }] of Object.entries(SCENES))
+  for (const [name, { path, button, pick, inRow }] of Object.entries(SCENES))
     for (const width of [1440, 390])
       test(`${name} at ${width}`, async () => {
         const page = await open(linked, path, width);
+        const row = width === 390 ? inRow : undefined;
         try {
-          const pressed = await button(page);
+          const pressed = row
+            ? page.getByRole("button", { name: row[0] })
+            : await button(page);
           await pressed.waitFor();
           await page.evaluate(() => document.fonts.ready);
           // What the page reads after it shows; its event streams never end.
@@ -287,14 +300,22 @@ describe("a write held, then refused, moves nothing and says why beside its butt
           // After a session has gone to its newest line by itself.
           await pressed.scrollIntoViewIfNeeded();
           const chosen = async () =>
-            pick === undefined
-              ? ((await pressed.getAttribute("aria-checked")) ??
-                (await pressed.getAttribute("aria-pressed")))
-              : pressed.inputValue();
+            row
+              ? pressed.locator("xpath=..").innerText()
+              : pick === undefined
+                ? ((await pressed.getAttribute("aria-checked")) ??
+                  (await pressed.getAttribute("aria-pressed")))
+                : pressed.inputValue();
           const before = await chosen();
           const moved = await watch(page);
           const write = holdWrite(page);
-          if (pick === undefined) await pressed.click();
+          if (row) {
+            await pressed.click();
+            await page
+              .getByRole("dialog")
+              .getByRole("button", { name: row[1], exact: true })
+              .click();
+          } else if (pick === undefined) await pressed.click();
           else {
             await pressed.focus();
             await pressed.selectOption(pick);
@@ -331,6 +352,8 @@ describe("a choice pressed stays where it was, while it is read and after", () =
   const CEILING = "**/v1/workspaces/*/memory-ceiling";
   const TEAM = "/teams/00000000-0000-4000-8000-000300000001";
   const PERMISSIONS = "/settings/workspace/permissions";
+  // A phone chooses these in the row's window, which leaves with the choice.
+  const inRow = ["the language", "memory off", "memory read only"];
   for (const [name, path, press] of [
     ["the language", "/account", /^English$/],
     ["memory off", "/settings/workspace", /^끄기$/],
@@ -341,7 +364,7 @@ describe("a choice pressed stays where it was, while it is read and after", () =
     ["an area of the permissions", PERMISSIONS, /^세션/],
     ["a team's person", TEAM, /님 고르기$/],
   ] as const)
-    for (const width of [1440, 390])
+    for (const width of inRow.includes(name) ? [1440] : [1440, 390])
       test(`${name} at ${width}`, async () => {
         const page = await open(linked, path, width);
         try {
@@ -392,7 +415,10 @@ for (const width of [1440, 390])
   test(`[다시 설치] comes back from every refusal and failure, at ${width}`, async () => {
     const page = await open(linked, `/agents/${AGENT}?tab=slack`, width);
     try {
-      const press = page.getByRole("button", { name: "다시 설치" });
+      const install = page.getByRole("button", { name: "다시 설치" });
+      // On a phone it is in the window of the app's row, and leaves with it.
+      const row = page.getByRole("button", { name: /^리뷰 도우미 앱/ });
+      const press = width === 390 ? row : install;
       await press.waitFor();
       await page.waitForTimeout(500);
       // Slack may take its time over the channels: the install waits for none.
@@ -408,11 +434,13 @@ for (const width of [1440, 390])
       for (let turn = 1; turn <= 40; turn += 1) {
         const start = page.waitForRequest("**/slack/install/start");
         await press.click();
+        if (press === row) await install.click();
         await start;
-        await page
-          .locator("button:not([aria-disabled], :disabled)")
-          .filter({ hasText: /^다시 설치$/ })
-          .waitFor();
+        if (press === install)
+          await page
+            .locator("button:not([aria-disabled], :disabled)")
+            .filter({ hasText: /^다시 설치$/ })
+            .waitFor();
         await note(page).waitFor();
         expect(asked).toBe(turn);
       }
@@ -511,6 +539,8 @@ for (const [name, path] of [
         await page
           .context()
           .grantPermissions(["clipboard-read", "clipboard-write"]);
+        const row = page.getByRole("button", { name: /^식별자/ });
+        if (name === "in a row of settings" && width === 390) await row.click();
         const copy = page.getByRole("button", { name: /복사$/ }).last();
         await copy.waitFor();
         await page.evaluate(() => document.fonts.ready);

@@ -88,9 +88,9 @@ checkpoint 하나에 담는 대화 기록은 합쳐서 `512` MiB, 파일 하나�
 
 | 데이터 | 위치 | 보존 기간 | 삭제 주체 | 설정 위치 |
 | --- | --- | --- | --- | --- |
-| 세션·turn·입력·receipt·도구·PR·사용량 원장 | PostgreSQL | 무기한 | 안 쓰는 세션 정리 시 본문·push 기록만 삭제 | 세션 규칙 "안 쓰는 세션 삭제" |
+| 세션·turn·입력·receipt·도구·PR·사용량 원장 | PostgreSQL | 무기한 | 안 쓰는 세션 정리 시 본문·push 기록만 삭제 | 세션 규칙 "미사용 세션 삭제" |
 | 모델 호출의 결과와 걸린 시간(`model_calls`) | PostgreSQL / `model-call-archive/` | 무기한. [오래된 날의 호출은 bucket으로 옮길 수 있다](#모델-호출-보관). 적는 칸은 표 아래에 있다 | 없음(세션을 정리해도 남는다) | 없음 |
-| 세션 이벤트 | PostgreSQL / `session-archive/` | 무기한 | 보관 job 이관 후 DB 제거, purge 시 삭제 | 세션 규칙 "이만큼 쉰 세션의 기록을 옮김"·"안 쓰는 세션 삭제" |
+| 세션 이벤트 | PostgreSQL / `session-archive/` | 무기한 | 보관 job 이관 후 DB 제거, purge 시 삭제 | 세션 규칙 "기록 옮기기"·"미사용 세션 삭제" |
 | 권한 판정·도구 감사·바깥 접속 기록(닿은 주소, 막힌 주소, 등록한 연결로 나간 요청) | PostgreSQL | 무기한. 감사 기록 화면에는 기본 `90`일(`30`–`3650`일) 안의 것만 보인다 | 없음 | `POST /v1/workspaces/{id}/audit-retention`(화면에 보이는 기간) |
 | worker 실행 결정·에이전트를 움직인 일·Slack 앱을 지운 기록 | PostgreSQL | 무기한 | 없음 | 없음 |
 | 설치한 공개 패키지의 버전(`package_versions`·`session_package_versions`) | PostgreSQL | 무기한. 어느 버전이 처음과 마지막으로 언제 설치되었는지와, 세션마다 설치한 버전. 새 버전을 기다리지 않고 받았으면 그 까닭도 적는다 | 세션마다의 줄은 안 쓰는 세션 정리와 대화 삭제 때. 버전의 줄은 남는다(세션을 적지 않는다) | 없음 |
@@ -112,7 +112,7 @@ checkpoint 하나에 담는 대화 기록은 합쳐서 `512` MiB, 파일 하나�
 | 삭제·수정 표식(`deleted_sources`·`edited_sources`) | PostgreSQL | `70`분(참조가 있으면 유지). 처리하기 전에 고쳐진 글은 고친 본문을 암호화해 최대 `15`분 둔다 | reconciler | 없음 |
 | API key·사용자·초대·연동·암호화 비밀값 | PostgreSQL | 무기한 | 비밀값은 연결·App 삭제 시 | 없음 |
 | transcript·checkpoint 객체 | bucket `sessions/<id>/` | 포인터 + 부모 `3`개 | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)·purge job | `checkpointGc.*`, 세션 규칙 |
-| 보관한 세션 이벤트 | bucket `session-archive/` | 무기한 | purge job | 세션 규칙 "안 쓰는 세션 삭제" |
+| 보관한 세션 이벤트 | bucket `session-archive/` | 무기한 | purge job | 세션 규칙 "미사용 세션 삭제" |
 | 지운 기록(id·판 번호·Slack 글의 위치·시각) | bucket `deletions/` | 무기한. [백업보다 오래 남아야 한다](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) | 없음 | 없음 |
 | 작업 공간 volume | Docker volume / PVC | `stopped`·`paused` `24`시간, 자동 닫기 `14`일 | scheduler | 세션 규칙 작업 공간 TTL |
 | 프로세스 stdout 로그 | json-file / 노드 log driver | Docker는 Compose 서비스와 세션 컨테이너마다 `50` MB × `5`파일(시험용 LocalStack은 제한 없음) | 로그 회전. 세션 컨테이너의 로그는 컨테이너와 함께 삭제 | Compose 서비스는 `x-logging`, 세션 컨테이너는 고정, Kubernetes는 노드 설정 |
@@ -156,7 +156,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/session-purge.ts
 
 ## 세션 이벤트 보관
 
-세션 규칙 **이만큼 쉰 세션의 기록을 옮김**(기본 `180`일)을 정하면, 오래 쉰 세션의 이벤트를 checkpoint bucket의 `session-archive/`로 옮긴다. 보호 모드가 `locked`일 때만 돈다. **처음에는 세기만 한다.** 실제로 옮기려면 **옮기는 작업이 할 일**을 바꾼다.
+세션 규칙 **기록 옮기기**는 정한 날 수(처음에는 `180`일)보다 오래 쉰 세션의 이벤트를 checkpoint bucket의 `session-archive/`로 옮긴다. 보호 모드가 `locked`일 때만 돈다. **처음에는 건수만 확인한다.** 옮기려면 **실제로 옮기기**를, 끄려면 **옮기지 않음**을 고른다.
 
 <Callout type="warn" title="옮긴 파일이 유일한 사본이다">
 bucket을 DB와 함께 [백업](/run-server/self-hosting/backup-and-restore#kubernetes-설치)한다.

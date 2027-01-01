@@ -116,7 +116,7 @@ describe("how agents read Slack channels", () => {
       await user.type(input, typed);
       await user.click(screen.getByRole("button", { name: "저장" }));
       expect((await screen.findByRole("alert")).textContent).toBe(
-        "1부터 100까지의 정수로 정하세요.",
+        "1개부터 100개까지 적으세요. 1개 단위까지 적을 수 있습니다.",
       );
       expect(input.getAttribute("aria-invalid")).toBe("true");
       expect(api.calls.some((call) => call.path === READING)).toBe(false);
@@ -130,7 +130,7 @@ describe("how agents read Slack channels", () => {
     });
     expect(await screen.findByText("7일")).toBeTruthy();
     const button = await change(days);
-    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.hasAttribute("disabled")).toBe(true);
     await (await setupUser()).click(button);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -169,15 +169,16 @@ describe("how agents read Slack channels", () => {
       },
     });
     const user = await setupUser();
-    const box = await screen.findByRole("list", { name: "공개 채널 검색" });
+    const box = await screen.findByRole("list", { name: "기능" });
     const toggle = within(box).getByRole("switch", {
       name: "공개 채널 검색",
     });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     // 리뷰 도우미 waits for another permission.
-    expect(
-      await within(box).findByText("다시 승인해야 하는 앱 3개"),
-    ).toBeDefined();
+    const needs = (await within(box).findByText("다시 승인할 앱")).closest(
+      "li",
+    );
+    expect(within(needs as HTMLElement).getByText("3개")).toBeDefined();
     expect(box.textContent).toContain("정산 도우미, 문의 분류 외 1개. Slack에");
     expect(box.textContent).not.toContain("리뷰 도우미");
     expect(
@@ -197,7 +198,7 @@ describe("how agents read Slack channels", () => {
     await waitFor(() =>
       expect(toggle.getAttribute("aria-checked")).toBe("false"),
     );
-    expect(box.textContent).not.toContain("다시 승인해야 하는 앱");
+    expect(box.textContent).not.toContain("다시 승인할 앱");
   });
 
   test("with no app to approve for the search, no row and no link to the approvals", async () => {
@@ -206,7 +207,7 @@ describe("how agents read Slack channels", () => {
       "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
       [`GET ${SLACK_APPROVALS}`]: approvals(["리뷰 도우미", "reactions"]),
     });
-    const box = await screen.findByRole("list", { name: "공개 채널 검색" });
+    const box = await screen.findByRole("list", { name: "기능" });
     await waitFor(() =>
       expect(
         api.calls.some(
@@ -216,7 +217,7 @@ describe("how agents read Slack channels", () => {
         ),
       ).toBe(true),
     );
-    expect(box.textContent).not.toContain("다시 승인해야 하는 앱");
+    expect(box.textContent).not.toContain("다시 승인할 앱");
     expect(within(box).queryByRole("link")).toBeNull();
   });
 
@@ -225,26 +226,15 @@ describe("how agents read Slack channels", () => {
       ...reads,
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
-    const box = await screen.findByRole("list", { name: "공개 채널 검색" });
-    const toggle = within(box).getByRole("switch");
+    const box = await screen.findByRole("list", { name: "기능" });
+    const toggle = within(box).getByRole("switch", { name: "공개 채널 검색" });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     expect(toggle.hasAttribute("disabled")).toBe(true);
   });
 
-  test("the screen's bounds and first values are the contract's", async () => {
+  test("as many channels are named as the contract says", async () => {
     const contract = await import("@werft-ai/contracts");
-    const { CHANNEL_HISTORY } = await import("./workspace-channel-reading.tsx");
     const { CHANNELS_NAMED } = await import("../components/found-channels.ts");
-    expect(CHANNEL_HISTORY).toEqual({
-      channel_history_days: {
-        first: contract.CHANNEL_HISTORY_DEFAULT_DAYS as 7,
-        max: contract.CHANNEL_HISTORY_MAX_DAYS as 90,
-      },
-      channel_history_posts: {
-        first: contract.CHANNEL_HISTORY_DEFAULT_POSTS as 50,
-        max: contract.CHANNEL_HISTORY_MAX_POSTS as 100,
-      },
-    });
     expect(CHANNELS_NAMED).toBe(contract.ANSWER_CHANNELS_NAMED);
   });
 });

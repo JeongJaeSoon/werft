@@ -137,27 +137,31 @@ The API does not start without `S3_BUCKET` and `AWS_REGION` (and `AWS_ENDPOINT_U
 
 **Do not change buckets while there are checkpoints not yet cleaned up.** The API does not start when the database has checkpoints but the bucket is empty. Only on a trial installation with LocalStack (`INSTALLATION_PROFILE=test`) can you start it by giving up the lost checkpoints with `CHECKPOINT_OBJECTS_LOST=forget`. Unfinished sessions become `recovery_required`.
 
-On a production installation, first check that `S3_BUCKET` is right, and [restore](/run-server/self-hosting/backup-and-restore) if you have a backup. Only when the bucket's contents are really lost and cannot be brought back, give them up as below and start the API.
+On a production installation, first check that `S3_BUCKET` is right, and [restore](/run-server/self-hosting/backup-and-restore) if you have a backup. Only when the bucket's contents are really lost and cannot be brought back, give them up as below and start the API. **The command does not check that the bucket is this installation's. Pointed at another, empty bucket, it still gives up every checkpoint.**
 
 <Callout type="warn" title="Checkpoints you give up cannot be brought back">
   Unfinished sessions lose their saved work files and conversation context.
 </Callout>
 
-On Kubernetes, take the API down and run the command in the reconciler, which has the same object store settings.
+On Kubernetes, take the API down, delete the worker Pods, then run the command in the reconciler, which has the same object store settings. Running turns end as failed. A session whose worker Pod is left behind refuses `start_fresh`. `werft-workers` is the default name. If you set `worker.namespace.name`, or the workers run in Werft's own namespace, use that name.
 
 ```bash
-kubectl -n werft get deploy werft-api   # note READY before scaling down
+kubectl -n werft get deploy werft-api   # note the number after the slash in READY
+kubectl -n werft get deploy werft-reconciler -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="S3_BUCKET")].value}{"\n"}'   # must be this installation's bucket
 kubectl -n werft scale deploy/werft-api --replicas=0
-kubectl -n werft get pods -l app.kubernetes.io/component=api   # expect no pods
+kubectl -n werft get pods -l app.kubernetes.io/component=api   # repeat until no pods
+kubectl -n werft-workers delete pods -l app.kubernetes.io/component=worker
 kubectl -n werft exec deploy/werft-reconciler -- bun run apps/control-host/src/cli/forget-lost-checkpoints.ts
 kubectl -n werft scale deploy/werft-api --replicas=<api-replicas>
 ```
 
 | Output | What to do |
 | --- | --- |
-| `recovery_required <session ID>` | Send `start_fresh` or `close` as the [recovery decision](/sessions/lifecycle#recovery-decision). The session cannot be opened again |
+| `recovery_required <session ID>` | Send `start_fresh` or `close` as the [recovery decision](/sessions/lifecycle#recovery-decision). The session cannot be opened again. If it is refused with `abandon or confirm it`, `abandon` that turn first, then send `start_fresh` |
 | `unchanged <session ID>` | Nothing |
-| `still holds object versions` | The bucket still holds objects, so nothing was changed. It is not lost: check the settings and permissions |
+| `still holds object versions` | The bucket still holds objects, so nothing was changed. Check the settings and permissions. Objects written after the bucket was lost give the same answer, and the API starts |
+
+Take the API down as soon as you know the bucket is lost. Once new objects are written to it, this command can no longer give the checkpoints up. If it refuses with `still holds object versions`, do not delete the objects that are left.
 
 If you split the roles, give the reconciler `s3:ListBucketVersions` only while you run this command.
 

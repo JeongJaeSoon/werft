@@ -497,7 +497,7 @@ export function handler(
   log: typeof logger = logger,
   audienceCache?: SlackAudienceCache,
   environment: Record<string, string> = LIMITS,
-  taskReplyWaitMs?: number | null,
+  taskReplyWaitMs?: number,
   sink?: ReturnType<typeof createOutboxSlackNoticeSink>,
   interrupts?: Parameters<typeof slackSessionHandler>[0]["interrupts"],
   send?: typeof fetch,

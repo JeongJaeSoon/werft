@@ -13,7 +13,7 @@ import type {
   UpdateCredentialLifetimesResponse,
   UpdateLoginSettingsResponse,
 } from "@werft-ai/contracts";
-import { useWerft } from "@werft-ai/react";
+import { takesNumber, useWerft, VALUES } from "@werft-ai/react";
 import {
   Alert,
   AlertDescription,
@@ -26,19 +26,17 @@ import {
   FieldDescription,
   FieldLabel,
   formatTimestamp,
-  Input,
   RefusalNote,
+  SettingInput,
   SettingRow,
   SettingsSection,
   Skeleton,
+  StatusText,
 } from "@werft-ai/ui";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { refusalText, useRole, useWithheldReason } from "../auth/guard.tsx";
-import {
-  API_KEY_APPLY_GRACE_DAYS,
-  CREDENTIAL_LIFETIME_DAYS,
-} from "../auth/limits.ts";
+import { API_KEY_APPLY_GRACE_DAYS } from "../auth/limits.ts";
 import { focusLeftBehind, focusOrReason } from "../components/focus.ts";
 import {
   PasswordLinkDoc,
@@ -48,7 +46,8 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { Action } from "../components/setting-action.tsx";
-import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
+import { type Translate, useI18n } from "../i18n/i18n.tsx";
+import { useNumberText, useRangeText } from "./limit-row.tsx";
 import {
   CreatePasswordDialog,
   usePasswordCreated,
@@ -210,8 +209,12 @@ export function PasswordLoginSettings() {
         rows={
           <>
             <SettingRow
-              title={t("loginProviders.access.state")}
-              meta={t(`loginProviders.access.state.${settings.password_login}`)}
+              id="password_login"
+              title={t("setting.password_login.name")}
+              status={t(
+                `loginProviders.access.state.${settings.password_login}`,
+              )}
+              opensAll
               actions={
                 // Opening loses nothing, so it stays out of the danger zone.
                 closed ? (
@@ -228,14 +231,19 @@ export function PasswordLoginSettings() {
             />
             <SettingRow
               title={t("loginProviders.emergency.title")}
-              meta={
-                ready ? (
-                  t("loginProviders.emergency.ready")
-                ) : (
-                  <Badge variant="amber">
-                    {t("loginProviders.emergency.missing")}
-                  </Badge>
-                )
+              description={t(
+                ready
+                  ? "loginProviders.emergency.ready"
+                  : "loginProviders.emergency.missing",
+              )}
+              status={
+                <StatusText status={ready ? "done" : "wait"}>
+                  {t(
+                    ready
+                      ? "loginProviders.emergency.state.ready"
+                      : "loginProviders.emergency.state.missing",
+                  )}
+                </StatusText>
               }
             />
           </>
@@ -314,12 +322,6 @@ const LIFETIME_KINDS = [
 ] as const;
 type LifetimeKind = (typeof LIFETIME_KINDS)[number];
 
-const KIND_NAME = {
-  web_session_max_days: "credentialLifetimes.kind.web_session_max_days",
-  personal_key_max_days: "credentialLifetimes.kind.personal_key_max_days",
-  agent_key_max_days: "credentialLifetimes.kind.agent_key_max_days",
-} as const satisfies Record<LifetimeKind, MessageKey>;
-
 /**
  * How long a sign-in and each kind of API key may live at most, and the
  * apply that gives the keys with no expiry one. Shown to an owner, next to
@@ -346,6 +348,8 @@ export function CredentialLifetimeSettings() {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [noMaximum, setNoMaximum] = useState(false);
+  const numberText = useNumberText();
+  const rangeText = useRangeText();
   const daysId = useId();
   const noMaximumId = useId();
   // After an apply the preview reads again and the button is usually
@@ -362,7 +366,7 @@ export function CredentialLifetimeSettings() {
 
   const settled = () =>
     queryClient.invalidateQueries({ queryKey: credentialLifetimesKey(client) });
-  const kindName = (kind: LifetimeKind) => t(KIND_NAME[kind]);
+  const kindName = (kind: LifetimeKind) => t(`setting.${kind}.name`);
 
   const change = useMutation<
     UpdateCredentialLifetimesResponse,
@@ -430,21 +434,22 @@ export function CredentialLifetimeSettings() {
     Date.now() + API_KEY_APPLY_GRACE_DAYS * 24 * 60 * 60 * 1000,
   ).toISOString();
 
-  const waiting = (
-    which: CredentialLifetimeApplyPreview["personal"],
-  ): ReactNode =>
+  const waiting = (which: CredentialLifetimeApplyPreview["personal"]) =>
     which === null
-      ? t("credentialLifetimes.apply.skipped")
-      : which.count === 0
-        ? t("credentialLifetimes.apply.countNone")
-        : which.last_used_at === null
-          ? t("credentialLifetimes.apply.countNeverUsed", {
-              count: which.count,
-            })
-          : t("credentialLifetimes.apply.count", {
-              count: which.count,
-              at: formatTimestamp(which.last_used_at, locale),
-            });
+      ? { description: t("credentialLifetimes.apply.skipped") }
+      : {
+          status:
+            which.count === 0
+              ? t("credentialLifetimes.apply.countNone")
+              : which.last_used_at === null
+                ? t("credentialLifetimes.apply.countNeverUsed", {
+                    count: which.count,
+                  })
+                : t("credentialLifetimes.apply.count", {
+                    count: which.count,
+                    at: formatTimestamp(which.last_used_at, locale),
+                  }),
+        };
 
   return (
     <div className={SECTIONS}>
@@ -458,15 +463,15 @@ export function CredentialLifetimeSettings() {
           return (
             <SettingRow
               key={each}
+              id={each}
               title={kindName(each)}
-              data-lifetime={each}
-              meta={
+              status={
                 days === null ? (
                   <Badge variant="amber" data-no-maximum="true">
                     {t("credentialLifetimes.noMaximum")}
                   </Badge>
                 ) : (
-                  t("credentialLifetimes.days", { days })
+                  numberText(VALUES[each], days)
                 )
               }
               actions={
@@ -476,7 +481,9 @@ export function CredentialLifetimeSettings() {
                     kind: kindName(each),
                   })}
                   busy={change.isPending}
-                  onClick={(button) => open(each, button, days)}
+                  onClick={({ currentTarget }) =>
+                    open(each, currentTarget, days)
+                  }
                 />
               }
             />
@@ -501,18 +508,18 @@ export function CredentialLifetimeSettings() {
             <>
               <SettingRow
                 title={kindName("personal_key_max_days")}
-                meta={waiting(counts.personal)}
+                {...waiting(counts.personal)}
               />
               <SettingRow
                 title={kindName("agent_key_max_days")}
-                meta={waiting(counts.agent)}
+                {...waiting(counts.agent)}
               />
               <SettingRow
                 title={t("credentialLifetimes.apply.action.name")}
                 actions={
                   <Action
                     label={t("credentialLifetimes.apply.action")}
-                    name={t("credentialLifetimes.apply.action.name")}
+                    name={`${t("credentialLifetimes.apply.action.name")} ${t("credentialLifetimes.apply.action")}`}
                     reason={
                       moving === 0
                         ? t("credentialLifetimes.apply.reason.none")
@@ -520,7 +527,9 @@ export function CredentialLifetimeSettings() {
                     }
                     busy={apply.isPending}
                     buttonRef={applyRef}
-                    onClick={(button) => open("apply", button)}
+                    onClick={({ currentTarget }) =>
+                      open("apply", currentTarget)
+                    }
                   />
                 }
               />
@@ -565,40 +574,27 @@ export function CredentialLifetimeSettings() {
         pendingLabel={t("settings.saving")}
         onSubmit={(form) => {
           if (kind === null) return;
-          setDialogError(null);
-          change.mutate({
-            kind,
-            days: noMaximum ? null : Number(form.get("days")),
-          });
+          const days = noMaximum ? null : Number(form.get("days"));
+          const takes = days === null || takesNumber(VALUES[kind], days);
+          setDialogError(takes ? null : rangeText(VALUES[kind]));
+          if (takes) change.mutate({ kind, days });
         }}
       >
-        {noMaximum ? null : (
+        {noMaximum || kind === null ? null : (
           <Field>
             <FieldLabel htmlFor={daysId}>
               {t("credentialLifetimes.field.days")}
             </FieldLabel>
-            <Input
-              key={kind ?? "none"}
+            <SettingInput
+              kind="number"
+              key={kind}
               id={daysId}
               name="days"
-              type="number"
-              inputMode="numeric"
-              min={CREDENTIAL_LIFETIME_DAYS.min}
-              max={CREDENTIAL_LIFETIME_DAYS.max}
-              step={1}
+              unit={t("limits.unit.day", { value: "" }).trim()}
               required
-              defaultValue={
-                kind === null
-                  ? ""
-                  : `${lifetimes[kind] ?? CREDENTIAL_LIFETIME_DAYS.max}`
-              }
+              defaultValue={lifetimes[kind] ?? VALUES[kind].max}
             />
-            <FieldDescription>
-              {t("credentialLifetimes.field.daysHint", {
-                min: CREDENTIAL_LIFETIME_DAYS.min,
-                max: CREDENTIAL_LIFETIME_DAYS.max,
-              })}
-            </FieldDescription>
+            <FieldDescription>{rangeText(VALUES[kind])}</FieldDescription>
           </Field>
         )}
         <Field orientation="horizontal">

@@ -25,7 +25,8 @@ export function Action({
   /** The labels of the buttons in the rows around, to be as wide as. */
   readonly alike?: readonly string[] | undefined;
   readonly buttonRef?: Ref<HTMLButtonElement> | undefined;
-  readonly onClick: (button: HTMLElement) => void;
+  /** On a phone the whole row is what was pressed (SettingRow). */
+  readonly onClick: (event: { readonly currentTarget: HTMLElement }) => void;
 }) {
   const button = (
     // Busy is `aria-disabled`, which keeps the button focusable: a dialog that
@@ -39,7 +40,7 @@ export function Action({
       aria-disabled={busy || undefined}
       busy={working}
       onClick={(event) => {
-        if (!busy) onClick(event.currentTarget);
+        if (!busy) onClick(event);
       }}
     >
       {alike ? (

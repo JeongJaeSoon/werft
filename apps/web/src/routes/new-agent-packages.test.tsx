@@ -13,7 +13,7 @@ const { renderAt, screen, waitFor } = await appHarness();
 
 const PAGE = "/settings/workspace/network-access";
 const API = `POST /v1/workspaces/${WORKSPACE_ID}/new-agent-packages`;
-const LABEL = "새 에이전트가 공개 레지스트리에서 받기";
+const LABEL = "새 에이전트의 공개 레지스트리 사용";
 
 /** The console as an owner whose workspace holds `on`, saving with `save`. */
 function openPage(on: boolean, save?: (next: boolean) => Response) {

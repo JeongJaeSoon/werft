@@ -25,12 +25,12 @@ import {
   FieldLabel,
   FormActions,
   formatTableDateTime,
-  Input,
   IntegrationHeader,
   Link,
   Page,
   RefusalNote,
   RowListItem,
+  SettingInput,
   SettingRow,
   SettingsSection,
   Skeleton,
@@ -67,7 +67,10 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { SlackOverduePurges } from "../components/slack-overdue-purges.tsx";
+import { ToastProvider } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { limitsIn, SETTING_PLACES } from "../menu/setting-places.ts";
+import { InstallationRows } from "./limit-row.tsx";
 import { sectionTarget } from "./section-target.ts";
 import {
   ChannelReadingRow,
@@ -93,6 +96,7 @@ const SLACK_APPS_URL = "https://api.slack.com/apps";
 const SLACK_APPS_LABEL = "api.slack.com/apps";
 
 const FOLD = "slack-advanced";
+const PLACES = SETTING_PLACES.slack;
 
 const tokenKey = (client: ApiClient, workspaceId: string) =>
   scopedKey(client, "workspace", workspaceId, "slack-config-token");
@@ -256,7 +260,7 @@ function WorkspaceSlackScreen() {
         ready && {
           id: FOLD,
           parts: [
-            t("workspace.channelReadingPosts"),
+            t("workspace.channelReading"),
             ...(connected
               ? [
                   t("workspace.tokenSection"),
@@ -264,13 +268,19 @@ function WorkspaceSlackScreen() {
                   ...(canSetEvents ? [t("workspace.eventsTitle")] : []),
                 ]
               : []),
+            ...(canSetEvents ? [t("limits.group.checks")] : []),
           ],
-          ids: connected
-            ? ["slack-token", "slack-addresses", "slack-events"]
-            : [],
+          ids: [
+            "slack-token",
+            "slack-addresses",
+            ...PLACES.flatMap(({ advanced = [] }) =>
+              advanced.flatMap(({ id, rows }) => [id, ...rows]),
+            ),
+          ],
           body: (
             <>
               <SettingsSection
+                {...sectionTarget("slack-reading-posts")}
                 titleAs="h3"
                 title={t("workspace.channelReading")}
                 rows={
@@ -281,6 +291,16 @@ function WorkspaceSlackScreen() {
                 }
               />
               {connected ? setup : null}
+              {canSetEvents ? (
+                <SettingsSection
+                  {...sectionTarget("slack-checks")}
+                  titleAs="h3"
+                  title={t("limits.group.checks")}
+                  rows={
+                    <InstallationRows ids={limitsIn("slack", "slack-checks")} />
+                  }
+                />
+              ) : null}
             </>
           ),
         }
@@ -307,7 +327,9 @@ export function WorkspaceSlackRoute() {
   const { t } = useI18n();
   return (
     <Page title={t("menu.slack")}>
-      <WorkspaceSlackScreen />
+      <ToastProvider dismissLabel={t("common.dismiss")}>
+        <WorkspaceSlackScreen />
+      </ToastProvider>
     </Page>
   );
 }
@@ -631,26 +653,21 @@ function AddressRow({
   return (
     <SettingRow
       title={label}
-      stackOnPhone
-      meta={
-        <>
-          <Code
-            ref={addressRef}
-            tabIndex={-1}
-            className="outline-none"
-            // Where the browser refuses the clipboard, the address is left
-            // selected for the reader to copy.
-            onFocus={(event) =>
-              getSelection()?.selectAllChildren(event.currentTarget)
-            }
-          >
-            <AddressWords address={value} />
-          </Code>
-          <Text as="span" variant="meta">
-            {hint}
-          </Text>
-        </>
+      description={
+        <Code
+          ref={addressRef}
+          tabIndex={-1}
+          className="outline-none"
+          // Where the browser refuses the clipboard, the address is left
+          // selected for the reader to copy.
+          onFocus={(event) =>
+            getSelection()?.selectAllChildren(event.currentTarget)
+          }
+        >
+          <AddressWords address={value} />
+        </Code>
       }
+      meta={hint}
       actions={
         <CopyButton
           value={value}
@@ -800,13 +817,11 @@ function TokenForm({
       />
       <Field>
         <FieldLabel>{t("workspace.tokenNew")}</FieldLabel>
-        <Input
+        <SettingInput
+          kind="secret"
           ref={inputRef}
-          className="max-w-105"
           name="token"
-          type="password"
           autoComplete="off"
-          spellCheck={false}
           aria-invalid={(error !== null && missing) || undefined}
           aria-describedby={error !== null ? refusedId : undefined}
           onChange={(event) => setMissing(event.target.value.trim() === "")}

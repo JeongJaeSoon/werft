@@ -447,7 +447,7 @@ describe("사용량", () => {
     setSystemTime();
   });
 
-  test("사이드바의 사용량은 비용 탭을 열고, 탭은 비용, 모델 호출, 지금 도는 것, 도구 활동, 에이전트 예산 차례다", async () => {
+  test("사이드바의 사용량은 비용 탭을 열고, 탭은 비용, 모델 호출, 실행 현황, 도구 활동, 에이전트 예산 차례다", async () => {
     setSystemTime(NOW);
     renderAt("/operations", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -466,7 +466,7 @@ describe("사용량", () => {
     ).toEqual([
       ["비용", "/operations/usage"],
       ["모델 호출", "/operations/model-calls"],
-      ["지금 도는 것", "/operations"],
+      ["실행 현황", "/operations"],
       ["도구 활동", "/operations/tools"],
       ["에이전트 예산", "/operations/limits"],
     ]);
@@ -475,7 +475,7 @@ describe("사용량", () => {
         .getAllByRole("link")
         .filter((a) => a.getAttribute("aria-current") === "page")
         .map((a) => a.textContent),
-    ).toEqual(["지금 도는 것"]);
+    ).toEqual(["실행 현황"]);
   });
 
   test("에이전트 예산 탭은 오너가 아니면 없다", async () => {
@@ -489,7 +489,7 @@ describe("사용량", () => {
       within(tabs)
         .getAllByRole("link")
         .map((a) => a.textContent),
-    ).toEqual(["비용", "모델 호출", "지금 도는 것", "도구 활동"]);
+    ).toEqual(["비용", "모델 호출", "실행 현황", "도구 활동"]);
   });
 
   test("탭을 오가도 기간·범위가 남고, 에이전트 예산 탭과 도구의 에이전트는 들고 가지 않는다", async () => {
@@ -512,7 +512,7 @@ describe("사용량", () => {
       Object.fromEntries(new URLSearchParams(history.location.search));
     const user = await setupUser();
     for (const [name, path] of [
-      ["지금 도는 것", "/operations"],
+      ["실행 현황", "/operations"],
       ["비용", "/operations/usage"],
       ["도구 활동", "/operations/tools"],
     ] as const) {
@@ -571,7 +571,7 @@ describe("사용량", () => {
         ),
       ].map((card) => card.textContent),
     ).toEqual([
-      "시간을 가장 많이 쓴 도구Bash합친 시간 3시간 42분",
+      "시간을 가장 많이 쓴 도구Bash총 시간 3시간 42분",
       "실패율이 가장 높은 도구Edit실패율 1.7%",
       "가장 오래 걸리는 도구WebFetch중앙값 12.4초",
     ]);
@@ -1058,7 +1058,7 @@ describe("사용량", () => {
       "GET /v1/limits": () => json(200, LIMITS),
       ...usageRoutes,
     });
-    await screen.findByRole("table", { name: "누가 시작했나" });
+    await screen.findByRole("table", { name: "시작한 쪽" });
     expect(
       cachedKeys(
         services,
@@ -1274,7 +1274,7 @@ describe("사용량", () => {
     await waitFor(() => expect(pickedBars()).toHaveLength(0));
   });
 
-  test("사용량 탭: 비용의 자세히는 비용이 큰 세션 넷을 카드와 한 번에 읽어 보인다", async () => {
+  test("사용량 탭: 비용의 자세히는 비용 상위 세션 넷을 카드와 한 번에 읽어 보인다", async () => {
     setSystemTime(NOW);
     const sessions = Array.from({ length: 6 }, (_, i) => ({
       ...TOP_SESSION,
@@ -1290,7 +1290,7 @@ describe("사용량", () => {
     const panel = within(
       await screen.findByRole("dialog", { name: "비용 추이" }),
     );
-    await panel.findByRole("heading", { name: "비용이 큰 세션" });
+    await panel.findByRole("heading", { name: "비용 상위 세션" });
     const links = await panel.findAllByRole("link");
     expect(links.map((link) => link.textContent)).toEqual([
       "세션 1",
@@ -1305,7 +1305,7 @@ describe("사용량", () => {
     ).toHaveLength(1);
   });
 
-  test("사용량 탭: 비용 보고가 안 끝난 지난 날의 막대만 이름에 '보고 안 된 비용 있음'이 붙는다", async () => {
+  test("사용량 탭: 비용 보고가 안 끝난 지난 날의 막대만 이름에 '누락된 비용 있음'이 붙는다", async () => {
     setSystemTime(NOW);
     renderAt("/operations/usage?days=7", {
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -1331,7 +1331,7 @@ describe("사용량", () => {
       ...chart.querySelectorAll('[data-slot="bar-chart-plot"] button'),
     ]
       .map((bar) => bar.getAttribute("aria-label") ?? "")
-      .filter((label) => label.includes("보고 안 된 비용 있음"));
+      .filter((label) => label.includes("누락된 비용 있음"));
     expect(partial).toHaveLength(1);
     expect(partial[0]?.startsWith("10/20 · ")).toBe(true);
   });
@@ -1389,14 +1389,7 @@ describe("사용량", () => {
       within(agents)
         .getAllByRole("columnheader")
         .map((head) => head.textContent),
-    ).toEqual([
-      "에이전트",
-      "세션",
-      "토큰",
-      "그 가운데 대화",
-      "비용",
-      "비용 비율",
-    ]);
+    ).toEqual(["에이전트", "세션", "토큰", "대화 비용", "비용", "비용 비율"]);
     const cells = (await within(agents).findByText("slack-helper"))
       .closest("tr")
       ?.querySelectorAll("td");
@@ -1417,7 +1410,7 @@ describe("사용량", () => {
       "GET /v1/limits": () => json(200, LIMITS),
       ...usageRoutes,
     });
-    const split = await screen.findByRole("group", { name: "나눠 보기" });
+    const split = await screen.findByRole("group", { name: "구분" });
     expect(
       within(split)
         .getAllByRole("button")
@@ -1464,7 +1457,7 @@ describe("사용량", () => {
     ).toBeTruthy();
     await closeDetails();
     expect(
-      within(screen.getByRole("group", { name: "나눠 보기" }))
+      within(screen.getByRole("group", { name: "구분" }))
         .getByRole("button", { name: "팀" })
         .getAttribute("aria-pressed"),
     ).toBe("true");
@@ -1578,7 +1571,7 @@ describe("사용량", () => {
         "ab",
       );
       await closeDetails();
-      const split = screen.getByRole("group", { name: "나눠 보기" });
+      const split = screen.getByRole("group", { name: "구분" });
       await user.click(within(split).getByRole("button", { name: "모델" }));
       // Past the search's wait, while the old card still shows.
       await new Promise((resolve) => setTimeout(resolve, 400));
@@ -1645,7 +1638,7 @@ describe("사용량", () => {
           }),
   });
   const splitRows = async () => {
-    const split = await screen.findByRole("table", { name: "누가 시작했나" });
+    const split = await screen.findByRole("table", { name: "시작한 쪽" });
     await waitFor(() =>
       expect(within(split).getAllByText("$0.05").length).toBeGreaterThan(0),
     );
@@ -1674,7 +1667,7 @@ describe("사용량", () => {
       "에이전트 비용 비율",
       "작업 세션 비용 비율",
       "대화 턴 비용 비율",
-      "끼어들지 판단 비용 비율",
+      "대화 참여 판단 비용 비율",
       "채널 요약 비용 비율",
       "slack-helper 비용 비율",
     ]);
@@ -1686,7 +1679,7 @@ describe("사용량", () => {
     ).toEqual(meters.map(() => ["share", ["h-(--werft-space-1-5)"]]));
   });
 
-  test("사용량 탭: owner에게 '누가 시작했나'는 사람·사람별 몫·에이전트·작업 세션이다", async () => {
+  test("사용량 탭: owner에게 '시작한 쪽'는 사람·사람별 몫·에이전트·작업 세션이다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/operations/usage", splitRoutes(me));
     expect(await splitRows()).toEqual([
@@ -1716,7 +1709,7 @@ describe("사용량", () => {
     );
   });
 
-  test("사용량 탭: 사람별 몫을 못 읽으면 그 실패는 '누가 시작했나' 카드 바로 아래, 같은 칸에 나온다", async () => {
+  test("사용량 탭: 사람별 몫을 못 읽으면 그 실패는 '시작한 쪽' 카드 바로 아래, 같은 칸에 나온다", async () => {
     setSystemTime(NOW);
     renderAt("/operations/usage", {
       ...splitRoutes(me),
@@ -2609,7 +2602,7 @@ describe("비용 탭: 살펴볼 것, 세션 하나의 최대치, 자리 시간",
     ).toEqual([]);
   });
 
-  test("비용이 큰 세션은 고른 범위로 여섯 줄까지 읽고, 읽지 못하면 그 카드에서만 다시 시도한다", async () => {
+  test("비용 상위 세션은 고른 범위로 여섯 줄까지 읽고, 읽지 못하면 그 카드에서만 다시 시도한다", async () => {
     setSystemTime(NOW);
     let reads = 0;
     const { api } = renderAt("/operations/usage?scope=me", {

@@ -20,9 +20,18 @@ import {
 } from "../shared/index.ts";
 import { PAYLOAD_TOO_LARGE_ISSUE } from "../shared/message-text.ts";
 import { EXPECTED, NAMES_ONE, namesOne } from "../shared/setting-change.ts";
+import { settingSchema, valueSchema } from "../shared/setting-schema.ts";
+import { CHECKED_VALUES as VALUES } from "../shared/setting-value-checked.ts";
 import { workspaceRoleSchema } from "./authorization.ts";
+import {
+  displayNameSchema,
+  emailSchema,
+  inviteTokenSchema,
+  isPlainDisplayName,
+} from "./people.ts";
 
 export { WORKSPACE_ROLE_VALUES, workspaceRoleSchema } from "./authorization.ts";
+export * from "./people.ts";
 
 /**
  * A domain the web search tool's results are held to or kept from, as the
@@ -37,7 +46,7 @@ export const webSearchDomainSchema = z
     /^(?=[^/]{1,253}(?:\/|$))[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+(?:\/[^\s?#*]*)?$/,
     "must be a lowercase domain without a scheme, such as example.com or example.com/docs",
   );
-export const WEB_SEARCH_DOMAINS_MAX = 100;
+export const WEB_SEARCH_DOMAINS_MAX = VALUES.web_search_domains.max;
 /**
  * The workspace's one list for the web search tool: `allow` holds results to
  * these domains, `block` keeps them out. It narrows results only; the query
@@ -51,40 +60,13 @@ export const webSearchDomainsSchema = z
   .strict();
 export type WebSearchDomains = z.infer<typeof webSearchDomainsSchema>;
 
-export const WORKSPACE_NAME_MAX = 120;
+export const WORKSPACE_NAME_MAX = VALUES.workspace_name.max;
 export const workspaceNameSchema = z.string().min(1).max(WORKSPACE_NAME_MAX);
 export const workspaceSlugSchema = z
   .string()
   .min(1)
   .max(64)
   .regex(/^[a-z0-9][a-z0-9-]*$/, "must be lowercase kebab-case");
-export const emailSchema = z.email().max(254);
-/** Where the address is of an account whose own went to a newer one. */
-export const FORMER_EMAIL_DOMAIN = "former.invalid";
-/** Whether it is such an address, which nobody has and nobody can be given. */
-export const isFormerEmail = (email: string): boolean =>
-  email.trim().toLowerCase().endsWith(`@${FORMER_EMAIL_DOMAIN}`);
-/** An address an account is to be made or opened with. */
-export const newEmailSchema = emailSchema.refine(
-  (email) => !isFormerEmail(email),
-  `must not be at ${FORMER_EMAIL_DOMAIN}`,
-);
-export const DISPLAY_NAME_MAX = 64;
-/** What a stored name reads as; a name written before the trim rule stays readable. */
-export const displayNameSchema = z.string().min(1).max(DISPLAY_NAME_MAX);
-const NAME_BREAKS = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
-// The two joiners stay: emoji and several scripts are written with them.
-const NAME_HIDDEN = /(?![\u200C\u200D])[\p{Cf}\p{Cs}]/gu;
-const NAME_VISIBLE = /[^\p{Default_Ignorable_Code_Point}\p{White_Space}]/u;
-/**
- * Whether a name reads as it is stored: no control character, line break or
- * character that reorders or hides text, so it cannot pass for another name
- * or add a line of its own where it is shown.
- */
-export const isPlainDisplayName = (name: string): boolean =>
-  name.search(NAME_BREAKS) < 0 &&
-  name.search(NAME_HIDDEN) < 0 &&
-  NAME_VISIBLE.test(name);
 /** A workspace name a client sends: trimmed, and visible text on one line. */
 export const workspaceNameInputSchema = z
   .string()
@@ -92,32 +74,6 @@ export const workspaceNameInputSchema = z
   .min(1)
   .max(WORKSPACE_NAME_MAX)
   .refine(isPlainDisplayName, "must be visible text on one line");
-/**
- * A name a client sends: the ends trimmed, then refused unless
- * `isPlainDisplayName` holds.
- */
-export const displayNameInputSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(DISPLAY_NAME_MAX)
-  .refine(isPlainDisplayName, "must be visible text on one line");
-/**
- * A name derived from a provider's claim or an email address, made to fit
- * what `displayNameInputSchema` takes: hidden characters dropped, line breaks
- * and control characters turned into spaces, trimmed, and cut to
- * `DISPLAY_NAME_MAX` without splitting a surrogate pair. Empty when nothing
- * visible is left.
- */
-export function clampDisplayName(name: string): string {
-  const cut = name
-    .replace(NAME_BREAKS, " ")
-    .replace(NAME_HIDDEN, "")
-    .trim()
-    .slice(0, DISPLAY_NAME_MAX);
-  const whole = /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
-  return NAME_VISIBLE.test(whole) ? whole.trimEnd() : "";
-}
 
 export const PHOTO_CONTENT_TYPE_VALUES = [
   "image/jpeg",
@@ -134,33 +90,21 @@ export const memberPhotoQuerySchema = z
   })
   .strict();
 
-/** Emails are compared lower-cased; store what this returns. */
-export function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase();
-}
-
 export const AUDIT_RETENTION_DEFAULT_DAYS = 90;
-export const AUDIT_RETENTION_MIN_DAYS = 30;
-// The upper bound only keeps a typo from meaning forever.
-export const AUDIT_RETENTION_MAX_DAYS = 3650;
-export const auditRetentionDaysSchema = z
-  .number()
-  .int()
-  .min(AUDIT_RETENTION_MIN_DAYS)
-  .max(AUDIT_RETENTION_MAX_DAYS);
+export const AUDIT_RETENTION_MIN_DAYS = VALUES.audit_retention_days.min;
+export const auditRetentionDaysSchema = settingSchema("audit_retention_days");
 
-export const ACHIEVEMENT_TRANSCRIPT_VALUES = ["none", "recent"] as const;
-
+const JUDGE = VALUES.achievement_judge.fields;
 const achievementJudgeValues = {
   /** An `openai_decisions` connection; null leaves `luna` rules unjudged. */
-  connection_id: z.string().min(1).max(200).nullable(),
-  threshold: z.number().min(0).max(1),
-  on_evidence: z.boolean(),
-  every_n_turns: z.number().int().min(5).max(100).nullable(),
-  on_idle: z.boolean(),
-  transcript: z.enum(ACHIEVEMENT_TRANSCRIPT_VALUES),
-  daily_budget_usd: z.number().nonnegative(),
-  max_per_session: z.number().int().positive(),
+  connection_id: z.string().min(1).max(JUDGE.connection_id.max).nullable(),
+  threshold: valueSchema(JUDGE.threshold),
+  on_evidence: valueSchema(JUDGE.on_evidence),
+  every_n_turns: valueSchema(JUDGE.every_n_turns),
+  on_idle: valueSchema(JUDGE.on_idle),
+  transcript: valueSchema(JUDGE.transcript),
+  daily_budget_usd: valueSchema(JUDGE.daily_budget_usd),
+  max_per_session: valueSchema(JUDGE.max_per_session),
 };
 const achievementJudgeFields = {
   connection_id: achievementJudgeValues.connection_id.default(null),
@@ -190,10 +134,15 @@ const workspaceSettingsFields = (
     | typeof achievementJudgeSettingsSchema
     | typeof storedAchievementJudgeSettingsSchema,
 ) => ({
-  dispatch_model: z.string().min(1).max(128).nullable().default(null),
+  dispatch_model: z
+    .string()
+    .min(1)
+    .max(VALUES.dispatch_model.max)
+    .nullable()
+    .default(null),
   kill_switch: z.boolean().default(false),
-  daily_cost_limit_usd: z.number().nonnegative().nullable().default(null),
-  idle_pause_minutes: z.number().int().positive().default(30),
+  daily_cost_limit_usd: settingSchema("daily_cost_limit_usd").default(null),
+  idle_pause_minutes: settingSchema("idle_pause_minutes").default(30),
   /** The window the audit log lists; no audit row is deleted when it passes. */
   audit_retention_days: auditRetentionDaysSchema.default(
     AUDIT_RETENTION_DEFAULT_DAYS,
@@ -784,10 +733,6 @@ export const inviteSchema = z
     }
   });
 
-export const createInviteRequestSchema = z
-  .object({ email: newEmailSchema, role: workspaceRoleSchema })
-  .strict();
-
 /**
  * `details.reason_code` of the 409 ALREADY_EXISTS that POST /v1/invites
  * answers when the address belongs to a member whose membership is on.
@@ -801,7 +746,7 @@ export const INVITE_ALREADY_MEMBER = "already_member";
 export const createInviteResponseSchema = z
   .object({
     invite_id: inviteIdSchema,
-    invite_token: z.string().min(32).max(256),
+    invite_token: inviteTokenSchema,
     /** The console path that accepts the invite; its fragment is the token. */
     accept_path: z.string().startsWith("/invite#token=").max(512),
     /** `accept_path` on CONSOLE_ORIGIN; null when that is unset. */
@@ -812,7 +757,6 @@ export const createInviteResponseSchema = z
 
 export const INVITE_TTL_DAYS = 7;
 export const INVITE_LIST_LIMIT = 200;
-export const inviteTokenSchema = createInviteResponseSchema.shape.invite_token;
 
 export const inviteIdParamsSchema = z.object({ id: inviteIdSchema }).strict();
 export const memberUserParamsSchema = z

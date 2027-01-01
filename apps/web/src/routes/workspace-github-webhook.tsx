@@ -14,14 +14,18 @@ import {
   Alert,
   AlertDescription,
   AlertTitle,
+  Badge,
   Button,
+  Code,
   Field,
   FieldDescription,
   FieldError,
   FieldLabel,
   FormActions,
-  Input,
   RelativeTime,
+  RowAction,
+  RowListItem,
+  SettingInput,
   SettingRow,
   SettingsSection,
   Skeleton,
@@ -84,6 +88,11 @@ function DeliveryRow({
     <SettingRow
       title={name}
       badge={
+        mismatched ? (
+          <Badge variant="amber">{t("isolationChecks.warning")}</Badge>
+        ) : undefined
+      }
+      status={
         <StatusText status={DELIVERY_STATE[state].dot}>
           {t(DELIVERY_STATE[state].label)}
         </StatusText>
@@ -102,33 +111,34 @@ function DeliveryRow({
         )
       }
       meta={
-        <>
-          {last?.failure ? (
-            <Text variant="sub">{t(DELIVERY_FAILURE[last.failure])}</Text>
-          ) : null}
-          {failed_24h > 0 ? (
-            <Text variant="sub">
-              {t("github.deliveries.failed", { count: failed_24h })}
-            </Text>
-          ) : null}
-          {mismatched ? (
-            <>
-              <Text variant="sub">
-                {t(
-                  mismatched.at_least
-                    ? "github.deliveries.mismatchedAtLeast"
-                    : "github.deliveries.mismatched",
-                  { count: mismatched.count_24h },
-                )}{" "}
-                {t("github.deliveries.mismatchedWhy")}
-              </Text>
-              <Text variant="sub">
-                {t("github.deliveries.mismatchedLast")}{" "}
-                <RelativeTime value={mismatched.last_at} locale={locale} />
-              </Text>
-            </>
-          ) : null}
-        </>
+        last?.failure || failed_24h > 0
+          ? [
+              last?.failure && t(DELIVERY_FAILURE[last.failure]),
+              failed_24h > 0 &&
+                t("github.deliveries.failed", { count: failed_24h }),
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : undefined
+      }
+      details={
+        mismatched ? (
+          <>
+            <p className="m-0">
+              {t(
+                mismatched.at_least
+                  ? "github.deliveries.mismatchedAtLeast"
+                  : "github.deliveries.mismatched",
+                { count: mismatched.count_24h },
+              )}{" "}
+              {t("github.deliveries.mismatchedWhy")}
+            </p>
+            <p className="m-0">
+              {t("github.deliveries.mismatchedLast")}{" "}
+              <RelativeTime value={mismatched.last_at} locale={locale} />
+            </p>
+          </>
+        ) : undefined
       }
     />
   );
@@ -163,9 +173,23 @@ export function GitHubWebhookSetting({
   const [failed, setFailed] = useState<Failed[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const failedRef = useRef<HTMLDivElement>(null);
+  const changeRef = useRef<HTMLButtonElement>(null);
+  const [editing, setEditing] = useState(false);
   useEffect(() => {
     setDraft(saved ?? "");
   }, [saved]);
+
+  // The button and the form stand in each other's place: focus goes to the
+  // one that came, unless the reader is already elsewhere.
+  const wasEditing = useRef(false);
+  useEffect(() => {
+    if (
+      editing !== wasEditing.current &&
+      document.activeElement === document.body
+    )
+      (editing ? inputRef : changeRef).current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
 
   // The list replaces the button that was pressed; the reader lands on it
   // once it is drawn.
@@ -207,6 +231,7 @@ export function GitHubWebhookSetting({
         next,
       );
       const left = settle(updates);
+      setEditing(false);
       const changed = updates.length - left.length;
       onOutcome({
         kind: "notice",
@@ -249,7 +274,7 @@ export function GitHubWebhookSetting({
       if (settle(updates).length === 0) {
         onOutcome({ kind: "notice", text: t("github.webhook.retried") });
         // The retry button leaves with the list.
-        inputRef.current?.focus();
+        (changeRef.current ?? inputRef.current)?.focus();
       }
     },
     onError: (error) => {
@@ -313,134 +338,170 @@ export function GitHubWebhookSetting({
     save.mutate(base === "" ? null : base);
   };
 
+  const close = () => {
+    setDraft(saved ?? "");
+    setShownError(null);
+    setEditing(false);
+  };
+
+  const form = (
+    <form className="flex w-full flex-col gap-4" noValidate onSubmit={submit}>
+      <Field>
+        <FieldLabel>{t("setting.github_webhook_address.name")}</FieldLabel>
+        <SettingInput
+          kind="address"
+          ref={inputRef}
+          name="webhook_public_url"
+          inputMode="url"
+          autoComplete="off"
+          placeholder="https://hooks.example.com"
+          value={draft}
+          aria-invalid={shownError !== null || undefined}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            setShownError(null);
+          }}
+        />
+        <FieldDescription>{t("github.webhook.scope")}</FieldDescription>
+        <FieldError>{shownError}</FieldError>
+      </Field>
+      <div className="flex min-w-0 flex-col gap-1">
+        <Text variant="meta">{t("github.webhook.preview")}</Text>
+        {invalid ? (
+          <Text variant="sub">{t("github.webhook.invalid")}</Text>
+        ) : base === "" ? (
+          <Text variant="sub">{t("github.webhook.previewNone")}</Text>
+        ) : (
+          <Text className="wrap-anywhere font-mono">
+            <AddressWords address={`${base}${WEBHOOK_PATH}`} />
+          </Text>
+        )}
+      </div>
+      {sends ? (
+        <div className="flex min-w-0 flex-col gap-1">
+          <FieldDescription>
+            {apps.length === 0
+              ? t("github.webhook.appsNone")
+              : t("github.webhook.apps", { count: apps.length })}
+          </FieldDescription>
+          {apps.length === 0 ? null : (
+            <ul className="flex list-disc flex-col gap-1 ps-5">
+              {apps.map((app) => (
+                <li key={app.app_id}>
+                  <Text variant="sub">
+                    {app.other_workspaces > 0
+                      ? t("github.webhook.appShared", {
+                          name: app.name,
+                          count: app.other_workspaces,
+                        })
+                      : app.name}
+                  </Text>
+                </li>
+              ))}
+            </ul>
+          )}
+          {shared.length === 0 ? null : (
+            <Alert variant="amber" role="note">
+              <AlertDescription>
+                {t("github.webhook.otherWorkspaces")}
+              </AlertDescription>
+            </Alert>
+          )}
+        </div>
+      ) : null}
+      <FormActions>
+        {saved === null ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            className="mr-auto"
+            aria-disabled={busy || undefined}
+            onClick={() => {
+              if (!busy) save.mutate(null);
+            }}
+          >
+            {t("github.webhook.clear")}
+          </Button>
+        )}
+        <Button type="button" variant="outline" onClick={close}>
+          {t("common.cancel")}
+        </Button>
+        <Button type="submit" aria-disabled={busy || unchanged || undefined}>
+          {t("github.webhook.save")}
+        </Button>
+      </FormActions>
+    </form>
+  );
+
   return (
     <SettingsSection
       {...section}
       description={t("github.webhook.hint")}
-      box
-      rows={delivered.length > 0 ? delivered : undefined}
-    >
-      <form className="flex w-full flex-col gap-4" noValidate onSubmit={submit}>
-        <Field>
-          <FieldLabel>{t("github.webhook.label")}</FieldLabel>
-          <Input
-            ref={inputRef}
-            className="font-mono"
-            name="webhook_public_url"
-            type="url"
-            inputMode="url"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="https://hooks.example.com"
-            value={draft}
-            aria-invalid={shownError !== null || undefined}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              setShownError(null);
-            }}
-          />
-          <FieldDescription>{t("github.webhook.scope")}</FieldDescription>
-          <FieldError>{shownError}</FieldError>
-        </Field>
-        <div className="flex min-w-0 flex-col gap-1">
-          <Text variant="meta">{t("github.webhook.preview")}</Text>
-          {invalid ? (
-            <Text variant="sub">{t("github.webhook.invalid")}</Text>
-          ) : base === "" ? (
-            <Text variant="sub">{t("github.webhook.previewNone")}</Text>
+      rows={
+        <>
+          {editing ? (
+            <RowListItem>{form}</RowListItem>
           ) : (
-            <Text className="wrap-anywhere font-mono">
-              <AddressWords address={`${base}${WEBHOOK_PATH}`} />
-            </Text>
+            <SettingRow
+              id="github_webhook_address"
+              title={t("setting.github_webhook_address.name")}
+              description={saved === null ? undefined : <Code>{saved}</Code>}
+              meta={t("github.webhook.scope")}
+              status={saved === null ? t("limits.none") : undefined}
+              actions={
+                <RowAction
+                  ref={changeRef}
+                  aria-label={t("limits.changeOf", {
+                    name: t("setting.github_webhook_address.name"),
+                  })}
+                  onClick={() => setEditing(true)}
+                >
+                  {t("limits.change")}
+                </RowAction>
+              }
+            />
           )}
-        </div>
-        {sends ? (
-          <div className="flex min-w-0 flex-col gap-1">
-            <FieldDescription>
-              {apps.length === 0
-                ? t("github.webhook.appsNone")
-                : t("github.webhook.apps", { count: apps.length })}
-            </FieldDescription>
-            {apps.length === 0 ? null : (
-              <ul className="flex list-disc flex-col gap-1 ps-5">
-                {apps.map((app) => (
-                  <li key={app.app_id}>
-                    <Text variant="sub">
-                      {app.other_workspaces > 0
-                        ? t("github.webhook.appShared", {
-                            name: app.name,
-                            count: app.other_workspaces,
-                          })
-                        : app.name}
-                    </Text>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {shared.length === 0 ? null : (
-              <Alert variant="amber" role="note">
-                <AlertDescription>
-                  {t("github.webhook.otherWorkspaces")}
-                </AlertDescription>
-              </Alert>
-            )}
-          </div>
-        ) : null}
-        {failed.length === 0 ? null : (
-          <div ref={failedRef} tabIndex={-1} className="outline-none">
-            <Alert variant="red" role="alert">
-              <AlertTitle>{t("github.webhook.failedTitle")}</AlertTitle>
-              <AlertDescription>
-                <div className="flex flex-col gap-2">
-                  <Text variant="sub">{t("github.webhook.failedHint")}</Text>
-                  <ul className="flex list-disc flex-col gap-1 ps-5">
-                    {failed.map((one) => (
-                      <li key={one.app_id}>
-                        {t("github.webhook.failedLine", {
-                          name: one.name ?? String(one.app_id),
-                          reason: t(WEBHOOK_REASON[one.reason_code]),
-                        })}
-                      </li>
-                    ))}
-                  </ul>
-                  <div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      aria-disabled={busy || undefined}
-                      once={true}
-                      onClick={() => {
-                        if (!busy) {
-                          retry.mutate(failed.map((one) => one.app_id));
-                        }
-                      }}
-                    >
-                      {t("github.webhook.retry")}
-                    </Button>
-                  </div>
+          {delivered}
+        </>
+      }
+    >
+      {failed.length === 0 ? null : (
+        <div ref={failedRef} tabIndex={-1} className="outline-none">
+          <Alert variant="red" role="alert">
+            <AlertTitle>{t("github.webhook.failedTitle")}</AlertTitle>
+            <AlertDescription>
+              <div className="flex flex-col gap-2">
+                <Text variant="sub">{t("github.webhook.failedHint")}</Text>
+                <ul className="flex list-disc flex-col gap-1 ps-5">
+                  {failed.map((one) => (
+                    <li key={one.app_id}>
+                      {t("github.webhook.failedLine", {
+                        name: one.name ?? String(one.app_id),
+                        reason: t(WEBHOOK_REASON[one.reason_code]),
+                      })}
+                    </li>
+                  ))}
+                </ul>
+                <div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    aria-disabled={busy || undefined}
+                    once={true}
+                    onClick={() => {
+                      if (!busy) {
+                        retry.mutate(failed.map((one) => one.app_id));
+                      }
+                    }}
+                  >
+                    {t("github.webhook.retry")}
+                  </Button>
                 </div>
-              </AlertDescription>
-            </Alert>
-          </div>
-        )}
-        <FormActions>
-          {saved === null ? null : (
-            <Button
-              type="button"
-              variant="ghost"
-              aria-disabled={busy || undefined}
-              onClick={() => {
-                if (!busy) save.mutate(null);
-              }}
-            >
-              {t("github.webhook.clear")}
-            </Button>
-          )}
-          <Button type="submit" aria-disabled={busy || unchanged || undefined}>
-            {t("github.webhook.save")}
-          </Button>
-        </FormActions>
-      </form>
+              </div>
+            </AlertDescription>
+          </Alert>
+        </div>
+      )}
     </SettingsSection>
   );
 }

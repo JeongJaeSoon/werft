@@ -66,11 +66,11 @@ import {
   CHANNEL_KIND_OF,
   SLACK_CLOSED_WORK_MENTION_RECHECK_MS,
   SLACK_TASK_REPLY_RECHECK_MS,
+  SLACK_TASK_REPLY_WAIT_MS,
   SlackInboundDeferred,
   SlackInboundDropped,
   type SlackInboundHandler,
   slackInboundLastTry,
-  slackTaskReplyWaitMs,
   slackTraceOf,
 } from "./slack-inbox.ts";
 import { mentionsBot, placeOf, withoutBotMention } from "./slack-mention.ts";
@@ -759,7 +759,7 @@ export function createSlackSessionHandler(
         deps.logger.info("Slack reply in a muted thread not judged", ids);
         return null;
       }
-      const waitMs = slackTaskReplyWaitMs(deps, work === "open", ids);
+      const waitMs = deps.taskReplyWaitMs ?? SLACK_TASK_REPLY_WAIT_MS;
       // A wait of none: work going on takes its replies as before.
       if (work === "open" && waitMs === 0 && !held) return "current_path";
       // Work stopped or paused takes no reply, so M1 is asked of none not

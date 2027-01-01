@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { ApiError, type components } from "@werft-ai/client";
 import { putAgentGitHubSettingsRequestSchema } from "@werft-ai/contracts";
-import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  refusalNote,
+  rowDetails,
+  setupUser,
+} from "@werft-ai/ui/test-support/dom";
 import { agentAdminReads } from "../../test-support/agent-admins.ts";
 import {
   AGENT_ID,
@@ -198,6 +202,11 @@ const describedBy = (element: HTMLElement) =>
     .split(" ")
     .map((id) => document.getElementById(id)?.textContent ?? "")
     .join(" ");
+/** Where a locked feature's line sends its reader to lift the lock. */
+const settingsLinkOf = (name: string) =>
+  within(rowNamed(name))
+    .getByRole("link", { name: "워크스페이스의 GitHub 설정" })
+    .getAttribute("href");
 const ACCESS = `PUT ${PATH}/github/repository-access`;
 const accessed = (revision = 4) =>
   json(200, {
@@ -619,7 +628,7 @@ describe("에이전트 GitHub 쪽", () => {
       switchNamed(name).closest('[role="row"], tr, li') as HTMLElement;
     const expectLocked = (name: string, text: RegExp) => {
       expect(switchNamed(name).disabled).toBe(true);
-      expect(within(rowOf(name)).getByText(text)).toBeTruthy();
+      expect(describedBy(switchNamed(name))).toMatch(text);
     };
     expectLocked(
       "acme/billing-api 사용",
@@ -633,6 +642,13 @@ describe("에이전트 GitHub 쪽", () => {
     expectLocked(WORKFLOWS, /워크스페이스에서 꺼 두었습니다/);
     expectLocked(ACTIONS, /GitHub Enterprise에 있어/);
     expectLocked("PR 리뷰 승인", /리뷰용 App이 없습니다/);
+    // The reason comes first on the row's own line, before anything is opened.
+    const line = (name: string) =>
+      rowOf(name).querySelector("[data-slot=setting-row-below] > span")
+        ?.textContent;
+    expect(line(WORKFLOWS)).toMatch(/^워크스페이스에서 꺼 두었습니다\. ./);
+    expect(line(ACTIONS)).toMatch(/^고른 저장소가 모두 GitHub Enterprise에/);
+    expect(line("PR 리뷰 승인")).toMatch(/^리뷰용 App이 없습니다\. ./);
     // No repository is pinned by the settings any more: those with no reason
     // may change, the one in use included.
     expect(repoSwitch("werft-sandbox").disabled).toBe(false);
@@ -641,16 +657,10 @@ describe("에이전트 GitHub 쪽", () => {
     expect(screen.queryByRole("switch", { name: "검사 결과 쓰기" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "이슈 쓰기" })).toBeNull();
     // A ceiling reason links to where it is lifted; the host one does not.
-    expect(
-      within(rowOf(WORKFLOWS))
-        .getByRole("link", { name: "워크스페이스의 GitHub 설정" })
-        .getAttribute("href"),
-    ).toBe("/settings/workspace/integrations/github");
-    expect(
-      within(rowOf(ACTIONS)).queryByRole("link", {
-        name: "워크스페이스의 GitHub 설정",
-      }) === null,
-    ).toBe(true);
+    expect(settingsLinkOf(WORKFLOWS)).toBe(
+      "/settings/workspace/integrations/github",
+    );
+    expect(rowOf(ACTIONS).querySelector("a") === null).toBe(true);
   });
 
   test("막힌 까닭 뒤에 오너에게는 설정 화면 링크가, 오너가 아닌 에이전트 관리자에게는 요청하라는 말이 온다", async () => {
@@ -751,8 +761,8 @@ describe("에이전트 GitHub 쪽", () => {
     };
     show(manager, "no_author_app");
     await screen.findByText(/^GitHub가 아직 연결되지 않았습니다\. /);
-    expect(rowNamed(WORKFLOWS).textContent).toContain(
-      "App에 이 권한이 없습니다. 오너에게 요청하세요.",
+    expect(rowNamed(WORKFLOWS).textContent).toMatch(
+      /App에 이 권한이 없습니다\. .*오너에게 요청하세요\./,
     );
     expect(rowNamed("PR 리뷰 승인").textContent).toContain(
       "오너에게 요청하세요.",
@@ -764,11 +774,13 @@ describe("에이전트 GitHub 쪽", () => {
     show(me(), "no_author_app");
     await screen.findByText("작성용 App을 먼저 연결하세요.");
     expect(rowNamed(WORKFLOWS).textContent).toContain(
-      "설치를 다시 승인하세요. 워크스페이스의 GitHub 설정",
+      "설치를 다시 승인하세요. 워크스페이스의 GitHub 설정에서 확인하세요.",
     );
     expect(document.body.textContent).not.toContain("오너에게 요청하세요");
-    // The three locked features and the note under them.
-    expect(links()).toBe(4);
+    for (const name of [WORKFLOWS, "PR 리뷰 승인"])
+      expect(settingsLinkOf(name)).toBe(
+        "/settings/workspace/integrations/github",
+      );
     expect(await activity()).toContain("저장소 관리에서");
   });
 
@@ -800,16 +812,16 @@ describe("에이전트 GitHub 쪽", () => {
     ).toBeNull();
     const review = rowOf("PR 리뷰 승인");
     expect(within(review).getByText("App 미설치")).toBeTruthy();
+    const more = await rowDetails(await setupUser(), review);
+    expect(more.textContent).toContain(
+      "리뷰용 App이 설치되지 않은 저장소: acme/werft-sandbox.",
+    );
     expect(
-      within(review).getByText(
-        /리뷰용 App이 설치되지 않은 저장소: acme\/werft-sandbox\./,
-      ),
-    ).toBeTruthy();
-    expect(
-      within(review)
+      within(more)
         .getByRole("link", { name: "워크스페이스의 GitHub 설정" })
         .getAttribute("href"),
     ).toBe("/settings/workspace/integrations/github");
+    await (await setupUser()).keyboard("{Escape}");
     // A warning, not a lock: GitHub decides per repository.
     expect(switchNamed("PR 리뷰 승인").disabled).toBe(false);
   });
@@ -1214,11 +1226,9 @@ describe("에이전트 GitHub 쪽", () => {
         expect(describedBy(locked)).toContain(
           "워크스페이스에서 꺼 두었습니다.",
         );
-        expect(
-          within(rowNamed(name))
-            .getByRole("link", { name: "워크스페이스의 GitHub 설정" })
-            .getAttribute("href"),
-        ).toBe("/settings/workspace/integrations/github");
+        expect(settingsLinkOf(name)).toBe(
+          "/settings/workspace/integrations/github",
+        );
         await user.click(locked);
         expect(isOn(name)).toBe(false);
       }

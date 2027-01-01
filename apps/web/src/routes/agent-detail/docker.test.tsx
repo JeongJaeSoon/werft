@@ -89,7 +89,7 @@ test("keyboard selection confirms blocking, cancels safely and saves only the tw
   expect(credentials()).toHaveLength(0);
   expect(
     screen
-      .getByRole("link", { name: /^자세히/ })
+      .getByRole("link", { name: /^문서 보기/ })
       .getAttribute("href")
       ?.endsWith("#docker-session"),
   ).toBe(true);

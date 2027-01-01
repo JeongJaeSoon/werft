@@ -6,6 +6,8 @@ import type {
   GitHubSettingsInstallation,
   GitHubSettingsResponse,
   githubInstallationDetailSchema,
+  InstallationConfig,
+  InstallationConfigKey,
   ListSlackAppApprovalsResponse,
   MemberActions,
   MemberRefusal,
@@ -14,7 +16,11 @@ import type {
   SlackAppApproval,
   WorkspaceRole,
 } from "@werft-ai/contracts";
-import { agentActivationOf } from "@werft-ai/contracts";
+import {
+  agentActivationOf,
+  INSTALLATION_CONFIG,
+  INSTALLATION_CONFIG_KEYS,
+} from "@werft-ai/contracts";
 import {
   type QueryScope,
   queryKeysOf,
@@ -221,6 +227,21 @@ export const auditExport = (
   reading_earlier_rows: false,
   last_uploaded_at: null,
   object_lock: null,
+  ...over,
+});
+
+/** The installation's settings, each at its default with nothing saved. */
+export const installationConfig = (
+  over: Partial<InstallationConfig> = {},
+): InstallationConfig => ({
+  ...(Object.fromEntries(
+    INSTALLATION_CONFIG_KEYS.map((key) => {
+      const value = INSTALLATION_CONFIG[key].default;
+      return [key, { value, default: value, saved: false, blocked: false }];
+    }),
+  ) as Pick<InstallationConfig, InstallationConfigKey>),
+  session_archive: { available: true, reason: null },
+  audit_export: auditExport("off"),
   ...over,
 });
 

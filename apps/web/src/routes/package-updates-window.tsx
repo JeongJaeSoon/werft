@@ -12,9 +12,9 @@ import {
   Field,
   FieldDescription,
   FieldLabel,
-  NativeSelect,
   NativeSelectOption,
   RefusalNote,
+  SettingInput,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
@@ -346,19 +346,18 @@ function Choice({
   readonly options: readonly (readonly [value: string, label: string])[];
 }) {
   return (
-    <div className="*:data-[slot=native-select-wrapper]:w-full">
-      <NativeSelect
-        aria-label={label}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        {options.map(([option, text]) => (
-          <NativeSelectOption key={option} value={option}>
-            {text}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
-    </div>
+    <SettingInput
+      kind="choice"
+      aria-label={label}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    >
+      {options.map(([option, text]) => (
+        <NativeSelectOption key={option} value={option}>
+          {text}
+        </NativeSelectOption>
+      ))}
+    </SettingInput>
   );
 }
 

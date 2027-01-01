@@ -1,15 +1,14 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type { AuditRetentionRequest } from "@werft-ai/contracts";
-import { useWerft } from "@werft-ai/react";
+import { takesNumber, useWerft, VALUES } from "@werft-ai/react";
 import {
   Field,
   FieldDescription,
   FieldLabel,
-  Input,
   RowAction,
+  SettingInput,
   SettingRow,
-  Text,
 } from "@werft-ai/ui";
 import { useId, useState } from "react";
 import { queryKeys } from "../api/queries.ts";
@@ -19,24 +18,12 @@ import {
   useRole,
   useWithheldReason,
 } from "../auth/guard.tsx";
-import { LockedNote } from "../components/locked-note.tsx";
-import { type Translate, useI18n } from "../i18n/i18n.tsx";
+import { useI18n } from "../i18n/i18n.tsx";
+import { useNumberText, useRangeText } from "./limit-row.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 import type { OnOutcome } from "./workspace-settings.tsx";
 
-// The server's bounds; the web takes contracts as types only, so a test
-// keeps these equal to the contract's values.
-export const AUDIT_RETENTION_MIN_DAYS = 30;
-export const AUDIT_RETENTION_MAX_DAYS = 3650;
-
-/** Why the server would refuse this many days, or null when it takes them. */
-function outOfBounds(t: Translate, days: number): string | null {
-  if (!Number.isInteger(days)) return t("workspace.retentionWhole");
-  if (days < AUDIT_RETENTION_MIN_DAYS) return t("workspace.retentionFloor");
-  if (days > AUDIT_RETENTION_MAX_DAYS)
-    return t("workspace.retentionCeiling", { max: AUDIT_RETENTION_MAX_DAYS });
-  return null;
-}
+const DAYS = VALUES.audit_retention_days;
 
 /**
  * How many days the audit log shows, as one row. The primary owner changes
@@ -51,6 +38,8 @@ export function AuditRetention({
   readonly onOutcome: OnOutcome;
 }) {
   const { t } = useI18n();
+  const rangeText = useRangeText();
+  const numberText = useNumberText();
   const { client } = useWerft();
   const cache = useQueryClient();
   const role = useRole();
@@ -83,35 +72,30 @@ export function AuditRetention({
 
   if (!workspace) return null;
   const current = workspace.settings.audit_retention_days;
+  const title = t("setting.audit_retention_days.name");
   return (
     <>
       <SettingRow
-        title={t("workspace.retention")}
+        id="audit_retention_days"
+        title={title}
         description={t(copied ? "auditExport.copied" : "auditLog.keptAll", {
           days: String(current),
         })}
-        meta={<LockedNote id={noteId} reason={withheld} />}
+        status={numberText(DAYS, current)}
+        locked={withheld}
+        opensAll
         actions={
-          <>
-            <Text as="span" variant="sub">
-              {t("auditLog.days", { count: current })}
-            </Text>
-            <RowAction
-              aria-label={t("limits.changeOf", {
-                name: t("workspace.retention"),
-              })}
-              aria-describedby={withheld ? noteId : undefined}
-              disabled={withheld !== undefined}
-              onClick={(event) => {
-                onOutcome(null);
-                setRefused(null);
-                setOpener(event.currentTarget);
-                setOpen(true);
-              }}
-            >
-              {t("limits.change")}
-            </RowAction>
-          </>
+          <RowAction
+            aria-label={t("limits.changeOf", { name: title })}
+            onClick={(event) => {
+              onOutcome(null);
+              setRefused(null);
+              setOpener(event.currentTarget);
+              setOpen(true);
+            }}
+          >
+            {t("limits.change")}
+          </RowAction>
         }
       />
       <FormDialog
@@ -119,32 +103,34 @@ export function AuditRetention({
         onOpenChange={setOpen}
         opener={opener}
         pending={save.isPending}
-        title={t("workspace.retention")}
+        title={title}
         description={t("workspace.retentionHint")}
         error={refused}
         submitLabel={t("workspace.save")}
         pendingLabel={t("workspace.rename.saving")}
         onSubmit={(form) => {
           const days = Number(form.get("days"));
-          const refusal = outOfBounds(t, days);
-          setRefused(refusal);
-          if (refusal === null) save.mutate(days);
+          const takes = takesNumber(DAYS, days);
+          setRefused(takes ? null : rangeText(DAYS));
+          if (takes) save.mutate(days);
         }}
       >
         <Field>
-          <FieldLabel>{t("workspace.retentionDays")}</FieldLabel>
-          {/* No `min`, `max` or `step="1"`: the browser's own message would
-              come before the ones above. */}
-          <Input
+          {/* The window's title says it to whoever sees. */}
+          <FieldLabel htmlFor={`${noteId}-days`} className="sr-only">
+            {title}
+          </FieldLabel>
+          <SettingInput
+            kind="number"
+            id={`${noteId}-days`}
             name="days"
-            className="max-w-50"
-            type="number"
-            inputMode="numeric"
-            step="any"
+            unit={t("limits.unit.day", { value: "" }).trim()}
             defaultValue={current}
             required
           />
-          <FieldDescription>{t("workspace.retentionFoot")}</FieldDescription>
+          <FieldDescription>
+            {t("workspace.retentionFoot", { min: numberText(DAYS, DAYS.min) })}
+          </FieldDescription>
         </Field>
       </FormDialog>
     </>

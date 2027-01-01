@@ -261,6 +261,8 @@ export function FieldDescription({
       id={usePartId("description", id)}
       className={cn(
         "font-normal text-caption text-muted-foreground leading-normal group-has-[[data-orientation=horizontal]]/field:text-balance",
+        // Beside a choice it reads as a setting row's description does.
+        "group-data-[orientation=horizontal]/field:text-description group-data-[orientation=horizontal]/field:leading-5",
         // Counted without the error, which must not move it by coming.
         "[&:nth-last-child(2_of_:not([hidden],[data-slot=field-error]))]:-mt-1 [&:nth-last-child(1_of_:not([hidden],[data-slot=field-error]))]:mt-0 [[data-variant=legend]+&]:-mt-1",
         "[&>a:hover]:text-link [&>a]:underline [&>a]:underline-offset-4",

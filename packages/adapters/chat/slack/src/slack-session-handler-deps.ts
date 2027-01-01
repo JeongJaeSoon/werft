@@ -58,9 +58,9 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   boundReplies: BoundReplyStore;
   /**
    * How long a reply of work going on waits for M1's judgment before the
-   * work takes it anyway; null while unread (`slackTaskReplyWaitMs`).
+   * work takes it anyway; `SLACK_TASK_REPLY_WAIT_MS` unset.
    */
-  taskReplyWaitMs?: number | null;
+  taskReplyWaitMs?: number;
   /**
    * False when the thread of work that ended by itself keeps it
    * (`slack_close_links` off): a mention there is told so, not held.

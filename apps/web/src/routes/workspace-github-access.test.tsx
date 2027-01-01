@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { GitHubSettingsResponse } from "@werft-ai/contracts";
-import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  refusalNote,
+  rowDetails,
+  setupUser,
+} from "@werft-ai/ui/test-support/dom";
 import {
   GITHUB_SETTINGS,
   githubConnection,
@@ -83,11 +87,12 @@ const refusal = (status: number, code: string) =>
 
 const featureSwitch = (name: string) =>
   screen.findByRole("switch", { name: new RegExp(`^${name}`) });
+const rowNamed = (control: HTMLElement) => control.closest("li") as HTMLElement;
 const checked = (element: HTMLElement) =>
   element.getAttribute("aria-checked") === "true";
 
 describe("GitHub 연결 › 기능", () => {
-  test("workflow 스위치는 둘이고, 직접 실행 아래에는 끌 수 없는 실행을 알리는 도움말이 늘 보인다", async () => {
+  test("workflow 스위치는 둘이고, 끌 수 없는 실행과 읽는 범위를 [자세히]가 알린다", async () => {
     renderAt(
       PATH,
       routes(
@@ -101,19 +106,33 @@ describe("GitHub 연결 › 기능", () => {
     expect(
       edits.compareDocumentPosition(runs) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    // Marked before anything is opened; the others have nothing to warn of.
+    expect(
+      [edits, runs, await featureSwitch("PR 병합")].map(
+        (one) => within(rowNamed(one)).queryByText("경고") !== null,
+      ),
+    ).toEqual([true, true, false]);
     expect(screen.queryByRole("switch", { name: /^Checks/ }) === null).toBe(
       true,
     );
-    expect(
-      screen.getByText(
-        "켜면 에이전트가 스스로 workflow를 실행하고, 다시 돌리고, 취소합니다. push와 PR로 도는 CI는 이 스위치와 상관없이 GitHub가 돌립니다.",
-      ),
-    ).toBeDefined();
-    expect(
-      screen.getByText(
-        "켜면 에이전트가 스스로 workflow 파일을 고쳐 push하고, PR의 CI 결과를 읽습니다.",
-      ),
-    ).toBeDefined();
+    const user = await setupUser();
+    for (const [toggle, hint, help] of [
+      [
+        edits,
+        "에이전트가 스스로 workflow 파일을 고쳐 push하고, CI 결과를 읽습니다.",
+        "CI 결과는 세션 저장소의 것만 읽습니다.",
+      ],
+      [
+        runs,
+        "에이전트가 스스로 허용 목록의 workflow를 실행하고, 다시 돌리고, 취소합니다.",
+        "push와 PR로 도는 CI는 이 스위치와 상관없이 GitHub가 돌립니다.",
+      ],
+    ] as const) {
+      const row = toggle.closest("li") as HTMLElement;
+      expect(row.textContent).toContain(hint);
+      expect((await rowDetails(user, row)).textContent).toContain(help);
+      await user.keyboard("{Escape}");
+    }
   });
 
   test("workflow 파일 수정 스위치는 옛 이미지가 읽는 checks 칸도 같이 저장한다", async () => {
@@ -352,7 +371,7 @@ describe("GitHub 연결 › 기능", () => {
     const review = await featureSwitch("PR 리뷰 승인");
     expect((review as HTMLButtonElement).disabled).toBe(false);
     const row = review.closest("[data-slot=setting-row]") as HTMLElement;
-    expect(within(row).getByText(/^werft-review App으로 · /)).toBeDefined();
+    expect(row.textContent).toContain("werft-review App으로 · ");
   });
 
   test("PR 병합은 꺼진 채로 시작하고, 켜면 merge만 true로 저장한다", async () => {

@@ -20,7 +20,6 @@ import {
   Fold,
   FormActions,
   Heading,
-  IconTile,
   ItemCount,
   Page,
   RefusalNote,
@@ -31,7 +30,7 @@ import {
   StatusText,
   Text,
 } from "@werft-ai/ui";
-import { Check, FileText, X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import {
   type ReactNode,
   type Ref,
@@ -707,12 +706,7 @@ function FileRow({
   return (
     <RowList variant="joined" aria-label={t("settingsTransfer.import")}>
       <SettingRow
-        title={
-          <span className="flex min-w-0 items-center gap-2 wrap-anywhere">
-            <IconTile icon={FileText} />
-            {file.name}
-          </span>
-        }
+        title={file.name}
         description={t(mb ? "limits.unit.mb" : "limits.unit.kb", {
           value: number.format(file.size / (mb ? 1024 ** 2 : 1024)),
         })}

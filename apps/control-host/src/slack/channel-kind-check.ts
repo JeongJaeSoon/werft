@@ -33,14 +33,16 @@ export const CHANNEL_KIND_CHECK_SPACING_MS = 2_000;
 /** Below the shortest interval, so a run ends before the next one is due. */
 export const CHANNEL_KIND_CHECK_RUN_LIMIT_MS = 50 * 60_000;
 
+/** 04:00 UTC. */
+const CHECKS_COUNTED_FROM_MS = 4 * 60 * 60_000;
+
 /** Time to the next check: the same moment for every replica, never at once. */
 export function untilNextChannelKindCheck(
   now: number,
-  utcMinute: number,
   intervalHours: number,
 ): number {
   const interval = intervalHours * 60 * 60_000;
-  return interval - ((now - utcMinute * 60_000) % interval);
+  return interval - ((now - CHECKS_COUNTED_FROM_MS) % interval);
 }
 
 type Run = {
@@ -72,7 +74,7 @@ const shared = channelKindCheckState();
 export function slackChannelKindCheck(deps: {
   db: Database;
   secretKey: SecretBox;
-  config: Pick<InstallationConfigSource, "read">;
+  config: Pick<InstallationConfigSource, "get">;
   apiUrl: string;
   fetch?: typeof fetch;
   logger: Pick<StructuredLogger, "info" | "warn">;
@@ -107,11 +109,10 @@ export function slackChannelKindCheck(deps: {
 
   const startIfDue = async () => {
     const at = now();
-    const read = await deps.config.read();
-    const minute = read.get("slack_channel_kind_check_utc_minute");
-    const hours = read.get("slack_channel_kind_check_interval_hours");
-    const due =
-      at + untilNextChannelKindCheck(at, minute, hours) - hours * 60 * 60_000;
+    const hours = await deps.config.get(
+      "slack_channel_kind_check_interval_hours",
+    );
+    const due = at + untilNextChannelKindCheck(at, hours) - hours * 60 * 60_000;
     const seenAt = state.seenAt;
     if (seenAt === null || due <= seenAt) {
       state.seenAt = at;

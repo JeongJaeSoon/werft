@@ -6,7 +6,6 @@ export const memoryAccessKo = {
   "memoryAccess.ceiling.title": "기억",
   "memoryAccess.ceiling.hint":
     "에이전트의 기억 설정은 이 범위를 넘지 않습니다.",
-  "memoryAccess.ceiling.row": "기억 사용 범위",
   "memoryAccess.ceiling.does.off":
     "끄기: 어느 에이전트도 기억을 읽거나 남기지 않습니다.",
   "memoryAccess.ceiling.does.read_only":
@@ -35,7 +34,6 @@ export const memoryAccessEn: Record<keyof typeof memoryAccessKo, string> = {
   "memoryAccess.loading": "Loading the memory setting",
   "memoryAccess.ceiling.title": "Memory",
   "memoryAccess.ceiling.hint": "No agent's memory setting goes beyond this.",
-  "memoryAccess.ceiling.row": "Memory scope",
   "memoryAccess.ceiling.does.off":
     "Off: no agent reads its memory or saves to it.",
   "memoryAccess.ceiling.does.read_only":
@@ -65,7 +63,6 @@ export const memoryAccessJa: Record<keyof typeof memoryAccessKo, string> = {
   "memoryAccess.ceiling.title": "メモリ",
   "memoryAccess.ceiling.hint":
     "エージェントのメモリ設定は、この範囲を超えません。",
-  "memoryAccess.ceiling.row": "メモリの使用範囲",
   "memoryAccess.ceiling.does.off":
     "オフ: どのエージェントもメモリを読まず、保存もしません。",
   "memoryAccess.ceiling.does.read_only":

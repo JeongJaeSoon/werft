@@ -37,7 +37,7 @@ export const USAGE_FILTERS_MESSAGES: Readonly<
     unlistedAgent: "목록에 없는 에이전트",
     filter: "필터",
     clear: "필터 지우기",
-    split: "나눠 보기",
+    split: "구분",
     splits: { agent: "에이전트", model: "모델", user: "사람", team: "팀" },
   },
   en: {
@@ -54,7 +54,7 @@ export const USAGE_FILTERS_MESSAGES: Readonly<
     unlistedAgent: "Agent not in the list",
     filter: "Filter",
     clear: "Clear filters",
-    split: "Split by",
+    split: "Group by",
     splits: {
       agent: "Agent",
       model: "Model",

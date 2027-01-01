@@ -205,12 +205,12 @@ export const MODEL_CALLS_MESSAGES: Readonly<
   ko: {
     title: "모델 호출",
     filter: "필터",
-    whose: "누구의 호출",
+    whose: "호출 범위",
     mine: "내 사용량",
     everyone: "워크스페이스 전체",
-    managed: "맡은 에이전트",
+    managed: "내 담당 에이전트",
     period: "기간",
-    oneDay: "하루 고르기 (UTC)",
+    oneDay: "날짜 선택 (UTC)",
     oneDayOnly:
       "오래된 호출은 하루씩 볼 수 있습니다. 맨 위 날짜 칸에서 하루를 고르세요.",
     dayLost: (day) =>
@@ -242,12 +242,12 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     works: {
       session: "세션",
       conversation: "대화",
-      judgment: "끼어들지 판단",
+      judgment: "대화 참여 판단",
       summary: "채널 요약",
     },
     helpers: {
-      session_title: "세션 · 제목 짓기",
-      achievement_judgment: "세션 · 성취 판정",
+      session_title: "세션 · 제목 생성",
+      achievement_judgment: "세션 · 성과 판정",
     },
     states: {
       busy: "붐빔",
@@ -271,7 +271,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     model: "모델",
     agent: "에이전트",
     connection: "연결",
-    work: "하던 일",
+    work: "용도",
     noAgent: "삭제된 에이전트",
     hiddenAgent: "볼 수 없는 에이전트",
     noConnection: "모르는 연결",
@@ -282,8 +282,8 @@ export const MODEL_CALLS_MESSAGES: Readonly<
       tokens: "토큰과 캐시",
       speed: "첫 응답 시간",
     },
-    graph: "시간에 따른 변화",
-    graphShows: "그래프에 보일 것",
+    graph: "시간별 추이",
+    graphShows: "그래프 항목",
     graphOf: (view) => `${view} 그래프`,
     graphKeys:
       "좌우 화살표로 시간을 옮기고, Shift와 화살표로 구간을 넓힌 뒤 Enter로 고릅니다. Escape로 지웁니다.",
@@ -299,7 +299,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     firstMedian: "첫 응답 중앙값",
     median: "중앙값",
     within95: "95%가 이 안에",
-    tookMedian: "걸린 시간 중앙값",
+    tookMedian: "소요 시간 중앙값",
     unmatched: "조건에 맞는 호출이 없습니다",
     channelsUnconfirmed:
       "이름을 확인하지 못한 Slack 채널이 있어 일부 호출이 빠졌을 수 있습니다.",
@@ -381,7 +381,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     columnPlace: "세션 또는 채널",
     columnTokens: "토큰 · 캐시",
     firstResponse: "첫 응답",
-    took: "걸린 시간",
+    took: "소요 시간",
     shown: (all, shown) => `${all}개 가운데 ${shown}개를 보고 있습니다`,
     open: (what) => `${what} 호출 열기`,
     openSession: "세션 열기",
@@ -417,7 +417,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     lateAnswer: (usual) => `답 생성이 평소(${usual})보다 오래 걸렸습니다.`,
     unanswered: "답을 못 받음",
     answer: "답 생성",
-    tools: "이 호출이 부른 도구",
+    tools: "사용한 도구",
     nearInSession: "같은 세션의 앞뒤 호출",
     nearInConversation: "같은 대화의 앞뒤 호출",
     nth: (all, nth) => `${all}개 가운데 ${nth}번째`,
@@ -452,12 +452,12 @@ export const MODEL_CALLS_MESSAGES: Readonly<
   en: {
     title: "Model calls",
     filter: "Filter",
-    whose: "Whose calls",
+    whose: "Scope",
     mine: "My usage",
     everyone: "Whole workspace",
-    managed: "Agents I look after",
+    managed: "Agents I manage",
     period: "Period",
-    oneDay: "Pick a day (UTC)",
+    oneDay: "Select a day (UTC)",
     oneDayOnly:
       "Older calls are shown one day at a time. Pick a day in the date field at the top.",
     dayLost: (day) =>
@@ -489,12 +489,12 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     works: {
       session: "Session",
       conversation: "Conversation",
-      judgment: "Whether to join in",
+      judgment: "Deciding to join in",
       summary: "Channel summary",
     },
     helpers: {
-      session_title: "Session · naming it",
-      achievement_judgment: "Session · judging achievements",
+      session_title: "Session · title",
+      achievement_judgment: "Session · outcome check",
     },
     states: {
       busy: "Busy",
@@ -518,7 +518,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     model: "Model",
     agent: "Agent",
     connection: "Connection",
-    work: "What it was for",
+    work: "Purpose",
     noAgent: "Deleted agent",
     hiddenAgent: "Agent you can't view",
     noConnection: "Unknown connection",
@@ -526,7 +526,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     privateChannel: "Private channel",
     views: { calls: "Calls", tokens: "Tokens", speed: "First response" },
     graph: "Over time",
-    graphShows: "What the graph shows",
+    graphShows: "Graph data",
     graphOf: (view) => `Graph: ${view}`,
     graphKeys:
       "Move through time with the left and right arrows, widen with Shift and an arrow, pick with Enter. Escape clears it.",
@@ -542,7 +542,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     firstMedian: "Median first response",
     median: "Median",
     within95: "95% within",
-    tookMedian: "Median time taken",
+    tookMedian: "Median duration",
     unmatched: "No calls match",
     channelsUnconfirmed:
       "Some Slack channel names could not be checked, so some calls may be missing.",
@@ -627,7 +627,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     columnPlace: "Session / channel",
     columnTokens: "Tokens",
     firstResponse: "1st response",
-    took: "Time taken",
+    took: "Duration",
     shown: (all, shown) => `Showing ${shown} of ${all}`,
     open: (what) => `Open call ${what}`,
     openSession: "Open session",
@@ -665,7 +665,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     lateAnswer: (usual) => `The answer took longer than usual (${usual}).`,
     unanswered: "No answer",
     answer: "Answer",
-    tools: "Tools this call used",
+    tools: "Tools used",
     nearInSession: "Calls before and after in this session",
     nearInConversation: "Calls before and after in this conversation",
     nth: (all, nth) => `${nth} of ${all}`,
@@ -701,12 +701,12 @@ export const MODEL_CALLS_MESSAGES: Readonly<
   ja: {
     title: "モデル呼び出し",
     filter: "フィルター",
-    whose: "誰の呼び出し",
+    whose: "呼び出しの範囲",
     mine: "自分の使用量",
     everyone: "ワークスペース全体",
     managed: "担当エージェント",
     period: "期間",
-    oneDay: "1日を選ぶ (UTC)",
+    oneDay: "日付を選択 (UTC)",
     oneDayOnly:
       "古い呼び出しは1日ずつ表示します。いちばん上の日付欄で日付を選んでください。",
     dayLost: (day) =>
@@ -738,12 +738,12 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     works: {
       session: "セッション",
       conversation: "会話",
-      judgment: "参加するかの判断",
+      judgment: "会話参加の判断",
       summary: "チャンネル要約",
     },
     helpers: {
-      session_title: "セッション・タイトル付け",
-      achievement_judgment: "セッション・実績の判定",
+      session_title: "セッション・タイトル生成",
+      achievement_judgment: "セッション・成果の判定",
     },
     states: {
       busy: "混雑",
@@ -774,8 +774,8 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     noTitle: "タイトルのないセッション",
     privateChannel: "非公開チャンネル",
     views: { calls: "呼び出し", tokens: "トークン", speed: "初回応答" },
-    graph: "時間ごとの変化",
-    graphShows: "グラフに表示するもの",
+    graph: "時間別の推移",
+    graphShows: "グラフの項目",
     graphOf: (view) => `${view}のグラフ`,
     graphKeys:
       "左右の矢印で時間を移動し、Shiftと矢印で範囲を広げ、Enterで選びます。Escapeで解除します。",
@@ -914,7 +914,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     lateAnswer: (usual) => `応答の生成が普段（${usual}）より長くかかりました。`,
     unanswered: "応答なし",
     answer: "応答の生成",
-    tools: "この呼び出しが使ったツール",
+    tools: "使用したツール",
     nearInSession: "同じセッションの前後の呼び出し",
     nearInConversation: "同じ会話の前後の呼び出し",
     nth: (all, nth) => `${all}件中${nth}番目`,

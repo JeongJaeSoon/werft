@@ -50,6 +50,7 @@ export const agentAdminsKo = {
     "이 에이전트를 맡은 팀입니다. 한 팀만 맡고, 그 팀의 팀 관리자가 관리합니다.",
   "managingTeam.pick": "담당 팀으로 정할 팀",
   "managingTeam.pickPlaceholder": "팀 고르기",
+  "managingTeam.open": "팀 보기",
   "managingTeam.change": "변경",
   "managingTeam.saving": "저장하는 중…",
   "managingTeam.audience": "설정은 담당 팀, 에이전트 관리자, 오너만 봅니다.",
@@ -137,6 +138,7 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
     "Each agent has one responsible team, and that team's managers manage the agent.",
   "managingTeam.pick": "Team to make the responsible team",
   "managingTeam.pickPlaceholder": "Pick a team",
+  "managingTeam.open": "Open team",
   "managingTeam.change": "Change",
   "managingTeam.saving": "Saving…",
   "managingTeam.audience":
@@ -224,6 +226,7 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
     "このエージェントを担当するチームです。担当は1チームだけで、そのチーム管理者が管理します。",
   "managingTeam.pick": "担当チームにするチーム",
   "managingTeam.pickPlaceholder": "チームを選ぶ",
+  "managingTeam.open": "チームを開く",
   "managingTeam.change": "変更",
   "managingTeam.saving": "保存中…",
   "managingTeam.audience":

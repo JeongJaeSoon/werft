@@ -25,7 +25,20 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "recommended": true
+      "recommended": true,
+      "correctness": {
+        "useUniqueElementIds": {
+          "level": "error",
+          "options": {
+            "excludedComponents": [
+              "Advanced",
+              "DangerZoneRow",
+              "LimitRow",
+              "SettingRow"
+            ]
+          }
+        }
+      }
     }
   },
   "overrides": [

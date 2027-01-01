@@ -840,8 +840,12 @@ domains:
     processes: 1
     shards: 2
     weights:
-      tests/module-load.test.ts: 153
-      tests/module-load.part-2.test.ts: 147
+      tests/module-load.test.ts: 54
+      tests/module-load.part-2.test.ts: 50
+      tests/module-load.part-3.test.ts: 50
+      tests/module-load.part-4.test.ts: 50
+      tests/module-load.part-5.test.ts: 50
+      tests/module-load.part-6.test.ts: 50
       tests/architecture.test.ts: 66
       tests/schema-descriptions.test.ts: 17
     paths:
@@ -914,6 +918,8 @@ domains:
       - tests/server-auth-wiring.
       - tests/server-file-read.
       - tests/server-heartbeat-wiring.
+      - tests/setting-places.
+      - tests/setting-widths.
       - tests/shared-channel-decisions.
       - tests/slack-data-page.
       - tests/slack-event-judgement.

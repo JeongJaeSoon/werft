@@ -10,6 +10,11 @@ import {
   executionLimitsKo,
 } from "../i18n/execution-limits.ts";
 import {
+  settingRowsEn,
+  settingRowsJa,
+  settingRowsKo,
+} from "../i18n/setting-rows.ts";
+import {
   unusedSessionsEn,
   unusedSessionsJa,
   unusedSessionsKo,
@@ -387,33 +392,34 @@ describe("세션 › 정리된 세션을 열면", () => {
 
 describe("안 쓰는 세션 정리의 문구", () => {
   test("켜는 칸과 확인 글은 세 언어로 숨긴 뒤에 무엇을 삭제하고 무엇이 남는지 말한다", () => {
-    for (const [messages, files, conversation, kept] of [
+    const setting = "setting.session_cleanup_after_days.detail";
+    for (const [messages, detail, files, conversation, kept] of [
       [
         executionLimitsKo,
+        settingRowsKo[setting],
         "작업 공간의 파일",
         "대화 기록",
         "감사 기록은 남습니다.",
       ],
       [
         executionLimitsEn,
+        settingRowsEn[setting],
         "workspace files",
         "conversation",
         "Audit records stay.",
       ],
       [
         executionLimitsJa,
-        "作業領域のファイル",
+        settingRowsJa[setting],
+        "作業スペースのファイル",
         "会話の記録",
         "監査記録は残ります。",
       ],
     ] as const) {
-      expect(messages["limits.cleanup.detail"]).toContain(kept);
-      for (const key of [
-        "limits.cleanup.detail",
-        "limits.cleanup.confirmRestore",
-      ] as const) {
-        expect(messages[key]).toContain(files);
-        expect(messages[key]).toContain(conversation);
+      expect(detail).toContain(kept);
+      for (const text of [detail, messages["limits.cleanup.confirmRestore"]]) {
+        expect(text).toContain(files);
+        expect(text).toContain(conversation);
       }
     }
   });

@@ -1,15 +1,13 @@
 export const githubUserLinkKo = {
-  "githubUserLink.title": "멤버 계정 연결",
   "githubUserLink.via":
     "{name}의 사용자 인증으로 연결합니다. 연결한 멤버는 commit에 공동 작성자로 들어갑니다.",
   "githubUserLink.choose":
     "멤버가 GitHub 계정을 연결할 때 쓸 작성용 App을 고르세요.",
   "githubUserLink.noApp":
     "작성용 App을 연결하면 멤버가 GitHub 계정을 연결할 수 있습니다.",
-  "githubUserLink.appLabel": "계정 연결에 쓸 App",
   "githubUserLink.appChoose": "App을 고르세요",
   "githubUserLink.appChosen": "계정 연결에 쓸 App을 바꿨습니다.",
-  "githubUserLink.on": "켜짐",
+  "githubUserLink.on": "켬",
   "githubUserLink.setupNeeded": "설정 필요",
   "githubUserLink.menu": "멤버 계정 연결 메뉴",
   "githubUserLink.enter": "client secret 입력",
@@ -36,14 +34,12 @@ export const githubUserLinkKo = {
 };
 
 export const githubUserLinkEn: Record<keyof typeof githubUserLinkKo, string> = {
-  "githubUserLink.title": "Member accounts",
   "githubUserLink.via":
     "Links through {name}'s user authorization. A linked member is added to commits as a co-author.",
   "githubUserLink.choose":
     "Choose the author App members link their GitHub accounts with.",
   "githubUserLink.noApp":
     "Connect an author App and members can link their GitHub accounts.",
-  "githubUserLink.appLabel": "App for account linking",
   "githubUserLink.appChoose": "Choose an App",
   "githubUserLink.appChosen": "Changed the App for account linking.",
   "githubUserLink.on": "On",
@@ -74,17 +70,15 @@ export const githubUserLinkEn: Record<keyof typeof githubUserLinkKo, string> = {
 };
 
 export const githubUserLinkJa: Record<keyof typeof githubUserLinkKo, string> = {
-  "githubUserLink.title": "メンバーのアカウント連携",
   "githubUserLink.via":
     "{name} のユーザー認可で連携します。連携したメンバーは commit に共同作成者として入ります。",
   "githubUserLink.choose":
     "メンバーが GitHub アカウントを連携するときに使う作成用 App を選んでください。",
   "githubUserLink.noApp":
     "作成用 App を接続すると、メンバーが GitHub アカウントを連携できます。",
-  "githubUserLink.appLabel": "アカウント連携に使う App",
   "githubUserLink.appChoose": "App を選んでください",
   "githubUserLink.appChosen": "アカウント連携に使う App を変更しました。",
-  "githubUserLink.on": "有効",
+  "githubUserLink.on": "オン",
   "githubUserLink.setupNeeded": "設定が必要",
   "githubUserLink.menu": "メンバーのアカウント連携のメニュー",
   "githubUserLink.enter": "client secret を入力",

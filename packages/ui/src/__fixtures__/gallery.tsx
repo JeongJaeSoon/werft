@@ -88,6 +88,7 @@ import { Tabs, TabsList, TabsTrigger } from "../primitives/tabs.tsx";
 import { Textarea } from "../primitives/textarea.tsx";
 import { AppNavExamples } from "./app-nav-examples.tsx";
 import { PhoneNavExamples } from "./phone-nav-examples.tsx";
+import { SettingInputs } from "./setting-inputs.tsx";
 
 /*
  * One render that touches every token and every component state, so a
@@ -373,6 +374,9 @@ export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
           </Field>
         ))}
       </FieldGroup>
+
+      <h2>SettingInput</h2>
+      <SettingInputs />
 
       <h2>Checkbox · Radio · Switch</h2>
       <div className="gallery__row">

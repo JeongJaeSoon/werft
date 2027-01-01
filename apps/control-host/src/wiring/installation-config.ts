@@ -11,12 +11,12 @@ import {
   type Database,
   type InstallationConfigStore,
 } from "@werft-ai/db";
-import type { IngestSizes, StructuredLogger } from "@werft-ai/observability";
+import type { StructuredLogger } from "@werft-ai/observability";
 import {
   CATALOG_REFRESH_MS,
   type ExecutionSeats,
   InstallationConfigUnavailableError,
-  type LongWorkSettings,
+  SEAT_RULES,
   type SeatSettings,
   type SessionBudget,
   type SessionLimits,
@@ -42,10 +42,9 @@ export const INSTALLATION_CONFIG_TIMING = {
 export function removedSettingsIn(
   env: Record<string, string | undefined>,
 ): string[] {
-  const ignored = INSTALLATION_CONFIG_KEYS.flatMap((key) => {
-    const name = installationConfigRemovedEnvOf(key);
-    return name !== undefined && env[name]?.trim() ? [name] : [];
-  });
+  const ignored = INSTALLATION_CONFIG_KEYS.flatMap(
+    installationConfigRemovedEnvOf,
+  ).filter((name) => env[name]?.trim());
   return ignored.length > 0
     ? [`Ignored removed settings: ${ignored.join(", ")}`]
     : [];
@@ -80,11 +79,6 @@ function entryOf<K extends InstallationConfigKey>(
 const tokenLimitOf = (saved: number): number | null =>
   saved === 0 ? null : saved;
 
-/** The scheduler and the api judge long work by the same read. */
-const longWorkOf = (read: InstallationConfigRead): LongWorkSettings => ({
-  longTurnSec: read.get("queue_long_turn_sec"),
-});
-
 const budgetOf = (read: InstallationConfigRead): SessionBudget => ({
   costUsd: read.get("session_cost_limit_usd"),
   tokens: tokenLimitOf(read.get("session_token_limit")),
@@ -100,8 +94,8 @@ const seatsOf = (
 ): SeatSettings => ({
   slotLimit,
   ownerSharePercent: read.get("queue_owner_share_percent"),
-  slotHoldSec: read.get("queue_slot_hold_sec"),
-  ...longWorkOf(read),
+  slotHoldSec: SEAT_RULES.slotHoldSec,
+  longTurnSec: SEAT_RULES.longTurnSec,
 });
 
 function readOf(all: Record<string, unknown>): InstallationConfigRead {
@@ -253,17 +247,11 @@ export function createInstallationConfigSource(options: {
       };
     },
 
-    /** What a scheduler pass tells long work by, all from one read. */
-    async longWork(): Promise<LongWorkSettings> {
-      return longWorkOf(readOf(await saved()));
-    },
-
-    /** What a scheduler pass asks running turns to yield by, from one read. */
+    /** What a scheduler pass asks running turns to yield by. */
     async turnYield(): Promise<TurnYieldSettings> {
-      const read = readOf(await saved());
       return {
-        enabled: read.get("turn_yield_enabled"),
-        holdSec: read.get("queue_slot_hold_sec"),
+        enabled: readOf(await saved()).get("turn_yield_enabled"),
+        holdSec: SEAT_RULES.slotHoldSec,
       };
     },
 
@@ -287,6 +275,15 @@ export function createInstallationConfigSource(options: {
         pausedTtlMs: read.get("workspace_paused_ttl_sec") * 1_000,
         detachedTtlMs: read.get("workspace_detached_ttl_sec") * 1_000,
       };
+    },
+
+    /**
+     * The workspace GC age saved while it was a setting, for what was made
+     * then; null where none was, or none that can be read.
+     */
+    async workspaceGcSetAgeSec(): Promise<number | null> {
+      const age = (await saved()).workspace_gc_min_age_sec;
+      return typeof age === "number" ? age : null;
     },
 
     /** What the gateway hands a worker about its workspace, each its own read. */
@@ -321,15 +318,6 @@ export function createInstallationConfigSource(options: {
         globalPerMinute: read.get("slack_events_global_per_minute"),
         agentPerMinute: read.get("slack_events_agent_per_minute"),
         botPerMinute: read.get("slack_events_bot_per_minute"),
-      };
-    },
-
-    /** The sizes the trace ingest takes, all from one read. */
-    async ingestSizes(): Promise<IngestSizes> {
-      const read = readOf(await saved());
-      return {
-        maxRequestBytes: read.get("trace_ingest_request_bytes"),
-        maxBytesPerMinute: read.get("trace_ingest_bytes_per_minute"),
       };
     },
 

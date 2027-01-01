@@ -111,11 +111,8 @@ export interface SlackInboundDeps {
   buffer: JudgmentBufferStore;
   boundReplies: BoundReplyStore;
   codeChannels: { store: CodeChannelStore; gate: CodeChannelGate };
-  /**
-   * How long a reply of work going on waits for its judgment; null while its
-   * setting cannot be read.
-   */
-  taskReplyWaitMs?: number | null;
+  /** How long a reply of work going on waits for its judgment. */
+  taskReplyWaitMs?: number;
   closeLinks?: boolean;
   mentionTurns: Param<typeof createSlackSessionHandler>["mentionTurns"];
   /** Slack's answers about channels and people, kept across passes. */

@@ -70,11 +70,8 @@ export function slackSessionHandler(deps: {
   catalog?: ReturnType<typeof slackCatalog>;
   /** Slack's answers about channels and people, kept across passes. */
   audienceCache?: SlackAudienceCache;
-  /**
-   * How long a reply of work going on waits for its judgment; null while its
-   * setting cannot be read.
-   */
-  taskReplyWaitMs?: number | null;
+  /** How long a reply of work going on waits for its judgment. */
+  taskReplyWaitMs?: number;
   closeLinks?: boolean;
 }): SlackInboundHandler {
   const { db, environment, logger, secretKey } = deps;
