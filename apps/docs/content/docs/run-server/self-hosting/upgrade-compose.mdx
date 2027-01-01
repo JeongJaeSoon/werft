@@ -171,7 +171,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-si
 scripts/test-ops.sh status
 ```
 
-서버 컨테이너의 `IMAGE`와 `release:` 줄의 `images.control_host`·`images.egress_proxy`·`images.worker`가 올릴 때 쓴 release 파일의 값과 같아야 하고, `UNFINISHED upgrade to:` 줄이 없어야 한다. 확인하기 전에 이미 눌렀으면, 확인한 뒤 그 세션에 메시지를 다시 보내면 이어진다.
+서버 컨테이너의 `IMAGE`와 `release:` 줄의 `images.control_host`·`images.egress_proxy`·`images.worker`가 올릴 때 쓴 release 파일의 값과 같아야 하고, `UNFINISHED upgrade to:` 줄이 없어야 한다. 확인하기 전에 이미 눌렀으면, 기다리던 답이 실패로 끝난 것을 본 뒤에 메시지를 다시 보낸다. 그 전에 보낸 메시지도 함께 실패할 수 있다. 새 판을 확인한 뒤에도 몇 분 걸릴 수 있다.
 
 #### 바꾼 설정만 저장하는 릴리스
 
@@ -314,6 +314,7 @@ docker exec -i '<postgres-container>' \
 
 - 한 줄에 하나씩, 직접 만든 것의 이름과 그것이 기대는 표나 열이 나온다. view는 `rule _RETURN on view <이름>`으로 나온다. 나온 줄이 없으면 할 일이 없다.
 - 나온 것은 올리기 전에 지우거나, 그 표와 열을 쓰지 않게 고친다. 남아 있으면 migrate가 `cannot drop`으로 멈춘다. 그때는 이 SQL로 찾아 고친 뒤 같은 명령을 다시 돌리면 이어서 끝난다.
+- worker 이미지도 바꾸는 `upgrade`는 api, slack, scheduler, reconciler, maintenance를 멈춘 뒤 migrate를 돌린다. 직접 만든 view가 남아 있거나 잠금을 얻지 못해 migration이 멈추면, 고쳐서 같은 명령을 다시 돌릴 때까지 서버가 내려가 있다. 그래서 올리기 전에 `find-own.sql`을 먼저 돌린다.
 - 본문에서 이름만 부르는 함수는 나오지 않고 migrate도 멈추지 않는다. 그런 함수는 올린 뒤 부를 때 실패하므로 직접 고친다.
 - 지운 표와 열은 `v0.8.0`부터의 판이 쓰지 않는다. `v0.8.0`보다 앞선 판으로는 되돌릴 수 없다.
 

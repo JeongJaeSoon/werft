@@ -171,7 +171,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-si
 scripts/test-ops.sh status
 ```
 
-サーバーのコンテナの `IMAGE` と、`release:` 行の `images.control_host`・`images.egress_proxy`・`images.worker` が、上げるときに使った release ファイルの値と一致し、`UNFINISHED upgrade to:` 行がないことを確認します。確認する前に押してしまった場合は、確認した後にそのセッションへメッセージをもう一度送ると続きます。
+サーバーのコンテナの `IMAGE` と、`release:` 行の `images.control_host`・`images.egress_proxy`・`images.worker` が、上げるときに使った release ファイルの値と一致し、`UNFINISHED upgrade to:` 行がないことを確認します。確認する前に押してしまった場合は、待っていた返答が失敗で終わったことを確認してから、メッセージをもう一度送ります。それより前に送ったメッセージも一緒に失敗することがあります。新しい版を確認した後でも、数分かかることがあります。
 
 #### 変えた設定だけを保存するリリース [#바꾼-설정만-저장하는-릴리스]
 
@@ -314,6 +314,7 @@ docker exec -i '<postgres-container>' \
 
 - 1 行に 1 つずつ、自分で作ったものの名前と、それが依存しているテーブルや列が出ます。view は `rule _RETURN on view <名前>` と出ます。行が出なければ、行うことはありません。
 - 出たものは、上げる前に削除するか、そのテーブルや列を使わないように直します。残っていると migrate が `cannot drop` で止まります。そのときはこの SQL で探して直し、同じコマンドをもう一度実行すると、続きから終わります。
+- worker イメージも変える `upgrade` は、api、slack、scheduler、reconciler、maintenance を停止してから migrate を実行します。自分で作った view が残っている、またはロックを取れずに migration が止まると、直して同じコマンドをもう一度実行するまでサーバーは停止したままです。そのため、上げる前に `find-own.sql` を先に実行します。
 - 本文の中で名前を呼ぶだけの関数は出ず、migrate も止まりません。そのような関数は上げた後に呼ぶと失敗するので、自分で直してください。
 - 削除したテーブルと列は、`v0.8.0` 以降の版は使いません。`v0.8.0` より前の版には戻せません。
 
