@@ -1134,7 +1134,7 @@ describe("에이전트 상세 탭", () => {
         [`GET ${GITHUB_SETTINGS}`]: () =>
           json(200, { ...githubSettings(), connections: [installedApp] }),
       },
-      ["Slack채널 2 · 홈 채널 #deploys연결됨", "GitHub저장소 2사용 중"],
+      ["Slack채널 2 · 홈 채널 #deploys연결됨", "GitHub저장소 2연결됨"],
     ],
     [
       "GitHub를 켰지만 고른 저장소가 없으면 저장소 수를 적지 않는다",
@@ -1144,7 +1144,7 @@ describe("에이전트 상세 탭", () => {
         [`GET ${GITHUB_SETTINGS}`]: () =>
           json(200, { ...githubSettings(), connections: [installedApp] }),
       },
-      ["Slack채널 2 · 홈 채널 #deploys연결됨", "GitHub사용 중"],
+      ["Slack채널 2 · 홈 채널 #deploys연결됨", "GitHub연결됨"],
     ],
     [
       "이름을 가린 홈 채널은 ID 없이 비공개 채널이라고만 말한다",

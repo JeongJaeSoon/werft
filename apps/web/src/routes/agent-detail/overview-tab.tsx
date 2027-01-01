@@ -563,7 +563,7 @@ function Connections({ agentId }: { readonly agentId: string }) {
       state: appMissing
         ? ({ dot: "wait", text: t("agent.connections.none") } as const)
         : on
-          ? ({ dot: "done", text: t("agent.connections.inUse") } as const)
+          ? ({ dot: "done", text: t("agentGitHub.state.on") } as const)
           : ({ dot: "idle", text: t("agent.connections.off") } as const),
       note:
         on && !appMissing && repositoryCount > 0
