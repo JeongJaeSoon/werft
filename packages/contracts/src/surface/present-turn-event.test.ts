@@ -845,6 +845,9 @@ describe("presentTurnEvent", () => {
       }).summary;
     expect(lapsed("held")).toEqual([{ key: "session.event.inputWaitHeld" }]);
     expect(lapsed("ended")).toEqual([{ key: "session.event.inputWaitEnded" }]);
+    expect(lapsed("unused")).toEqual([
+      { key: "session.event.inputWaitUnused" },
+    ]);
     expect(lapsed("expired")).toEqual([
       { key: "session.event.inputWaitExpired" },
     ]);

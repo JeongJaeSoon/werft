@@ -12,6 +12,11 @@ export class MirrorProgress {
   readonly results = new Set<string>();
   #waiters: Array<() => void> = [];
 
+  /** `onSubpath`: each transcript a resumed session has beside its own. */
+  constructor(
+    private readonly onSubpath: (subpath: string) => void = () => {},
+  ) {}
+
   watch(store: TranscriptMirror): TranscriptMirror {
     const resumedEntryIds = store.resumedEntryIds;
     const resumedSavedCost = store.resumedSavedCost;
@@ -24,7 +29,15 @@ export class MirrorProgress {
         this.#record(entries);
       },
       listSubkeys: (key) => store.listSubkeys(key),
-      load: (key) => store.load(key),
+      load: async (key) => {
+        // Not left to the engine's own listing: it asks for none where this
+        // read is answered with null, the transcripts being on its disk.
+        if (key.subpath === undefined) {
+          const subpaths = await store.listSubkeys(key).catch(() => []);
+          for (const subpath of subpaths) this.onSubpath(subpath);
+        }
+        return store.load(key);
+      },
       ...(resumedEntryIds === undefined
         ? {}
         : { resumedEntryIds: () => resumedEntryIds.call(store) }),

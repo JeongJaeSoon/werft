@@ -349,6 +349,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     codeChannelOpenFailed: "gone",
     codeChannelNested: "gone",
 
+    "allow.unused": "notDone",
     "model.removed": "stopped",
     "save.fell_back": "gone",
     "save.dropped": "stopped",

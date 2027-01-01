@@ -431,6 +431,27 @@ describe("WorkerHost: a call auto mode refused", () => {
     },
   );
 
+  test("the engine is told that a turn brings allows, of any kind, and not of a turn that brings none", async () => {
+    const gateway = new FakeWorkerGateway({ runtimeConfig: PARKS });
+    gateway.grants = [
+      {
+        request_id: "req_parked_curl",
+        turn_id: "1",
+        tool: "Bash",
+        input_hash: HASH,
+        policy_digest: DIGEST,
+      },
+    ];
+    const { host, runtime } = harness([], gateway);
+    gateway.enqueue("carry on");
+    gateway.enqueue("something else");
+    await host.runLoop();
+    expect(runtime.inputs.map((input) => input.bringsAllows)).toEqual([
+      true,
+      undefined,
+    ]);
+  });
+
   test("two parked turns carried on by one worker: each input brings its own turn's answers, and the second's voided allow runs nothing", async () => {
     const gateway = new FakeWorkerGateway({ runtimeConfig: PARKS });
     const first = { ...CURL, input: { command: "ls" } };

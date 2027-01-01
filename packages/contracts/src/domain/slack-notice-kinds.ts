@@ -556,6 +556,8 @@ export const SLACK_NOTICE_KINDS = {
   "handoff.stopped": { ...going("stopped"), later: "result" },
   "handoff.unavailable": own("not_done"),
 
+  "allow.unused": log("not_done"),
+
   // A session's files, settings and launch.
   "model.removed": turn("stopped"),
   "save.fell_back": log("note"),

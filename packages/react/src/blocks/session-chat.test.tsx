@@ -902,6 +902,7 @@ describe("chatItems for a turn's wait on an answer", () => {
           waited("6", "lost"),
           waited("7", "expired"),
           waited("8", "ended"),
+          waited("9", "unused"),
         ],
         [],
         (part) => part.key,
@@ -909,6 +910,7 @@ describe("chatItems for a turn's wait on an answer", () => {
     ).toMatchObject([
       { kind: "notice", id: "7", text: "session.event.inputWaitExpired" },
       { kind: "notice", id: "8", text: "session.event.inputWaitEnded" },
+      { kind: "notice", id: "9", text: "session.event.inputWaitUnused" },
     ]);
   });
 });

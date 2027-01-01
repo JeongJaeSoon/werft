@@ -14,6 +14,7 @@ import {
   turnAfterSaveText,
   turnWaitsForSaveText,
   unsavedWorkNoticeText,
+  unusedAllowNoticeText,
   workspaceReplacedNoticeText,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -1912,7 +1913,18 @@ describe("a session whose saves keep failing", () => {
   );
 });
 
-describe("a session held after repeated drains", () => {
+describe.each([
+  [
+    "a session held after repeated drains",
+    enqueueDrainHeldNotice,
+    drainHeldNoticeText("en"),
+  ],
+  [
+    "a turn that ended without the call people allowed it",
+    slackSessionThreadNotices.enqueueUnusedAllowNotice,
+    unusedAllowNoticeText("en"),
+  ],
+])("%s", (_what, enqueue, text) => {
   test.each([{}, { muted: true }, { reportMode: "none" as const }])(
     "tells the thread once, a muted one and one that reports no turns too (%p)",
     async (flags) => {
@@ -1921,8 +1933,8 @@ describe("a session held after repeated drains", () => {
       await w.startSession(creator);
       await w.thread(creator, flags);
       const input = { sessionId: w.sessionId, turnSequence: 4 };
-      await enqueueDrainHeldNotice(db, input);
-      await enqueueDrainHeldNotice(db, input);
+      await enqueue(db, input);
+      await enqueue(db, input);
 
       const store = createPostgresSlackOutboxStore(db);
       const sent: string[] = [];
@@ -1932,7 +1944,7 @@ describe("a session held after repeated drains", () => {
           sent.push(claim.body.text);
         }
       }
-      expect(sent).toEqual([drainHeldNoticeText("en")]);
+      expect(sent).toEqual([text]);
     },
   );
 });

@@ -10,6 +10,7 @@ import type {
 } from "@werft-ai/runtime-core";
 import { BackgroundCommands } from "./background-commands.ts";
 import type { NativeSdkMessage } from "./driver.ts";
+import { Subagents } from "./subagents.ts";
 
 /**
  * Bookkeeping ClaudeSdkRun shares with the fake adapter: which SDK session a
@@ -54,11 +55,9 @@ export class TurnLedger {
   private readonly pending = new Set<string>();
   /** Tools whose permission callback is open, one entry per callback. */
   private readonly asking: string[] = [];
-  /**
-   * Those of them a subagent made. An answer that outlives the turn goes to
-   * the main thread, so none may park, whatever the engine lists as running.
-   */
-  private readonly askingInSubagent = new Set<string>();
+  /** The subagent that made each of those the main thread did not. */
+  private readonly askingInSubagent = new Map<string, string>();
+  readonly subagents = new Subagents();
   /** Every uuid that reached the engine on this run, settled or not. */
   private readonly sent = new Set<string>();
   private sessionId: string | undefined;
@@ -80,6 +79,8 @@ export class TurnLedger {
   private taskFailedMeanwhile = false;
   /** A task ended under the running answer: the engine may answer to it yet. */
   private taskEndedMeanwhile = false;
+  /** The engine took up an input on this run. */
+  private tookInput = false;
   /** What the last result left behind it, when it ended such an answer. */
   private lastBackground: LeftInBackground | undefined;
   /**
@@ -150,11 +151,32 @@ export class TurnLedger {
     this.sent.delete(uuid);
   }
 
+  /**
+   * The empty result an engine gives ahead of its first input when it resumes
+   * a session whose background subagents ended with the engine before: it
+   * notes that they did, asks the model nothing, and answers no input. Such a
+   * result is not observed.
+   */
+  answersNothing(message: NativeSdkMessage): boolean {
+    return (
+      message.type === "result" &&
+      message.is_error !== true &&
+      message.num_turns === 0 &&
+      consumedUuids(message).length === 0 &&
+      this.pending.size > 0 &&
+      !this.tookInput
+    );
+  }
+
   observe(message: NativeSdkMessage): void {
     if (typeof message.session_id === "string") {
       this.sessionId = message.session_id;
     }
+    if (message.type === "command_lifecycle" && message.state === "started") {
+      this.tookInput = true;
+    }
     this.commands.observe(message);
+    this.subagents.observe(message);
     if (message.type === "system" && message.subtype === "mirror_error") {
       this.mirrorError ??= mirrorErrorDetail(message);
     }
@@ -222,6 +244,7 @@ export class TurnLedger {
     }
     this.answered.clear();
     this.stopped = false;
+    this.subagents.turnEnded({ unprompted: this.lastEndedUnprompted });
     for (const listener of this.#resultListeners) listener();
     const last = message.user_message_uuid;
     if (typeof last === "string" && this.pending.has(last)) {
@@ -434,14 +457,47 @@ export class TurnLedger {
     const index = this.asking.indexOf(toolUseId);
     if (index !== -1) this.asking.splice(index, 1);
     // Another callback for the same call may still be open.
-    if (!this.asking.includes(toolUseId)) {
-      this.askingInSubagent.delete(toolUseId);
+    if (this.asking.includes(toolUseId)) return;
+    const agent = this.askingInSubagent.get(toolUseId);
+    if (agent === undefined) return;
+    this.askingInSubagent.delete(toolUseId);
+    if (![...this.askingInSubagent.values()].includes(agent)) {
+      this.subagents.answered(agent);
     }
   }
 
   private waits(toolUseId: string, agentId: string | undefined): void {
     this.asking.push(toolUseId);
-    if (agentId !== undefined) this.askingInSubagent.add(toolUseId);
+    if (agentId === undefined) return;
+    this.askingInSubagent.set(toolUseId, agentId);
+    this.subagents.asked(agentId);
+  }
+
+  /**
+   * What goes on beside the calls that wait on a person: a call that runs, or
+   * a subagent or the main thread with more to do. A subagent's wait holds the
+   * main thread's call that ends with it (Agent, or SendMessage until the
+   * subagent it woke has its answer), and nothing of that call runs.
+   */
+  private runsBeside(): RunsBeside | undefined {
+    const agents = new Set(this.askingInSubagent.values());
+    const held = new Set(
+      [...agents].map((id) => this.subagents.ofMainThread(id)?.call),
+    );
+    const calls = [...this.toolsInFlight].filter(
+      (id) => !this.asking.includes(id),
+    );
+    const executing = calls.filter((id) => !held.has(id)).length;
+    if (executing > 0) return { calls: executing };
+    const mainGoesOn =
+      agents.size > 0 &&
+      calls.length === 0 &&
+      this.asking.every((id) => this.askingInSubagent.has(id));
+    return mainGoesOn ||
+      [...agents].some((id) => this.subagents.ofMainThread(id) === undefined) ||
+      this.backgroundTasks.some(({ id }) => !agents.has(id))
+      ? { background: true }
+      : undefined;
   }
 
   /**
@@ -457,7 +513,9 @@ export class TurnLedger {
   /**
    * Parkable once nothing runs but tools waiting on a person: a tool the
    * gate admitted that is not asking is executing, and a background task
-   * keeps writing. Both would be cut mid-write by the park's interrupt.
+   * keeps writing. Both would be cut mid-write by the park's interrupt. A
+   * background subagent is not parked as it waits either: the interrupt marks
+   * it stopped by the user, and the engine never wakes one marked so.
    */
   parkable(): ParkReadiness {
     if (this.mirrorError !== undefined) {
@@ -467,11 +525,11 @@ export class TurnLedger {
         detail: this.mirrorError,
       };
     }
-    const executing = [...this.toolsInFlight].filter(
-      (id) => !this.asking.includes(id),
-    );
-    if (executing.length > 0) return { ok: false, reason: "tool_executing" };
-    if (this.backgroundTasks.length > 0 || this.askingInSubagent.size > 0) {
+    const beside = this.runsBeside();
+    if (beside?.calls !== undefined) {
+      return { ok: false, reason: "tool_executing" };
+    }
+    if (this.backgroundTasks.length > 0 || beside !== undefined) {
       return { ok: false, reason: "tool_executing", background: true };
     }
     if (this.sessionId === undefined) {
@@ -543,24 +601,22 @@ export class TurnLedger {
         detail: "No permission callback is waiting",
       };
     }
-    const executing = [...this.toolsInFlight].filter(
-      (id) => !this.asking.includes(id),
-    );
-    if (executing.length > 0) {
+    const beside = this.runsBeside();
+    if (beside?.calls !== undefined) {
       return {
         status: "rejected",
         reason: "tool_in_flight",
-        detail: `${executing.length} tool call(s) still running`,
+        detail: `${beside.calls} tool call(s) still running`,
       };
     }
-    if (this.askingInSubagent.size > 0) {
+    if (beside !== undefined) {
       return {
         status: "rejected",
         reason: "background_writer",
-        detail: "A subagent's call waits on a person",
+        detail: "More goes on beside the calls that wait on a person",
       };
     }
-    return this.readyOrBackground();
+    return this.ready();
   }
 
   private mirrorRefusal(): CheckpointPreparation | undefined {
@@ -589,6 +645,10 @@ export class TurnLedger {
         detail: `Background task(s) still running: ${this.backgroundTasks.map((task) => task.id).join(", ")}`,
       };
     }
+    return this.ready();
+  }
+
+  private ready(): CheckpointPreparation {
     if (this.sessionId === undefined) {
       return {
         status: "rejected",
@@ -626,6 +686,10 @@ export class TurnLedger {
     };
   }
 }
+
+type RunsBeside =
+  | { calls: number; background?: undefined }
+  | { calls?: undefined; background: true };
 
 export type ToolAdmission =
   | { allowed: true }

@@ -56,6 +56,8 @@ import {
   unsavedDrainNoticeText,
   unsavedWorkDedupeKey,
   unsavedWorkNoticeText,
+  unusedAllowDedupeKey,
+  unusedAllowNoticeText,
   workspaceReplacedDedupeKey,
   workspaceReplacedNoticeText,
 } from "@werft-ai/platform";
@@ -687,6 +689,15 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueUnsavedWorkNotice,
   enqueueMutedUnsavedDrainNotice,
   enqueueDrainHeldNotice,
+  enqueueUnusedAllowNotice(tx, { sessionId, turnSequence }) {
+    return enqueueThreadNotice(tx, sessionId, {
+      everyReportMode: true,
+      tells: "allow.unused",
+      text: unusedAllowNoticeText,
+      dedupeKey: (workspaceId, linkId) =>
+        unusedAllowDedupeKey(workspaceId, sessionId, turnSequence, linkId),
+    });
+  },
   redrawParkedCards,
 };
 

@@ -80,6 +80,7 @@ import {
   shellEnvironmentPaths,
   startShellEnvironment,
 } from "./shell-environment.ts";
+import { SUBAGENT_MESSAGE_TOOL } from "./subagents.ts";
 import { ToolDecisions } from "./tool-decisions.ts";
 import { TurnLedger } from "./turn-ledger.ts";
 import { WAKEUP_TOOL } from "./wakeups.ts";
@@ -263,7 +264,7 @@ const CLASSIFIER_ALLOW_REASON =
 
 // The longest a request may wait (pending_request_ttl_sec, 7 days), with room
 // for its registration.
-const CLASSIFIER_HOOK_TIMEOUT_SEC = 7 * 24 * 60 * 60 + 10 * 60;
+const PERSON_WAIT_TIMEOUT_SEC = 7 * 24 * 60 * 60 + 10 * 60;
 
 // How long a refusal set aside for a park is held for the interrupt that
 // cuts its turn; past it the refusal goes to the model as the engine gave it.
@@ -305,8 +306,11 @@ export class ClaudeSdkRuntime {
       config.plugins === undefined || config.plugins.length === 0
         ? undefined
         : expectedPluginSkills(config.plugins);
+    const ledger = new TurnLedger(config.resume);
     const mirror =
-      config.sessionStore === undefined ? undefined : new MirrorProgress();
+      config.sessionStore === undefined
+        ? undefined
+        : new MirrorProgress((subpath) => ledger.subagents.transcript(subpath));
     const { history, launched } = resumedHistory(
       mirror === undefined || config.sessionStore === undefined
         ? config
@@ -314,7 +318,6 @@ export class ClaudeSdkRuntime {
     );
     const input = new InputStream(resumeNotice(config));
     const abortController = new AbortController();
-    const ledger = new TurnLedger(config.resume);
     let rules: ReturnType<typeof liveAutoMode> | undefined;
     const writesToGitHub = (tool: string) =>
       tool === "Bash" || isGitHubTool(tool);
@@ -428,7 +431,10 @@ export class ClaudeSdkRuntime {
           ...(options.hooks?.PostToolBatch ?? []),
           { hooks: [asRequestStarts] },
         ],
-        SubagentStart: [{ hooks: [asRequestStarts] }],
+        SubagentStart: [
+          ...(options.hooks?.SubagentStart ?? []),
+          { hooks: [asRequestStarts] },
+        ],
       };
     }
     const sdkQuery: Query = this.launch({
@@ -581,6 +587,9 @@ export function buildSdkOptions(
     )
       ? [TOOL_SEARCH_TOOL]
       : []),
+    // What goes on with a subagent whose call waited on a person in a turn
+    // that was parked.
+    ...(startsSubagents(config) ? [SUBAGENT_MESSAGE_TOOL] : []),
   ];
   for (const tool of [
     ...engineTools,
@@ -717,6 +726,14 @@ export function buildSdkOptions(
       },
     };
   };
+  // The call counts as running until the subagent it woke has its answer.
+  const settleWoken: HookCallback = async (input, toolUseId, options) => {
+    if (input.hook_event_name === "PostToolUse") {
+      const { to } = recordOf(input.tool_input);
+      await ledger.subagents.firstAnswer(String(to), options.signal);
+    }
+    return settle(input, toolUseId, options);
+  };
   const grants = new ClassifierGrants();
   // Calls auto mode refused whose batch has not reached the model yet: null
   // for one a person allowed, how they refused it, or BLOCKED if nobody
@@ -777,6 +794,7 @@ export function buildSdkOptions(
     const decision = await progress.waiting(
       hooks.onPermission({
         ...(folder === undefined ? {} : { folder }),
+        ...(input.agent_id === undefined ? {} : { subagent: input.agent_id }),
         input: toolInput,
         requestId: `permission-denied:${input.tool_use_id}`,
         signal,
@@ -943,6 +961,9 @@ export function buildSdkOptions(
         const decision = await progress.waiting(
           hooks.onPermission({
             ...(folder === undefined ? {} : { folder }),
+            ...(options.agentID === undefined
+              ? {}
+              : { subagent: options.agentID }),
             input: toolInput,
             requestId: options.requestId,
             signal: options.signal,
@@ -1053,6 +1074,15 @@ export function buildSdkOptions(
               ) {
                 return deny(MONITOR_SOURCE_REFUSED, "hook_deny");
               }
+              if (toolName === SUBAGENT_MESSAGE_TOOL) {
+                const misaddressed = ledger.subagents.refusalOf(
+                  toolInput,
+                  input.agent_id,
+                );
+                if (misaddressed !== undefined) {
+                  return deny(misaddressed, "hook_deny");
+                }
+              }
               // The host's advice, before the call is admitted: a refusal
               // here is a call that never ran. A check that throws refuses
               // nothing.
@@ -1157,15 +1187,57 @@ export function buildSdkOptions(
           ],
         },
       ],
-      PostToolUse: [{ hooks: [settle] }],
+      PostToolUse: [
+        {
+          hooks: [
+            async (input, ...rest) =>
+              "tool_name" in input && input.tool_name === SUBAGENT_MESSAGE_TOOL
+                ? {}
+                : settle(input, ...rest),
+          ],
+        },
+        ...(startsSubagents(config)
+          ? [
+              {
+                matcher: SUBAGENT_MESSAGE_TOOL,
+                hooks: [settleWoken],
+                timeout: PERSON_WAIT_TIMEOUT_SEC,
+              },
+            ]
+          : []),
+      ],
       PostToolUseFailure: [{ hooks: [settle] }],
+      ...(startsSubagents(config)
+        ? {
+            SubagentStart: [
+              {
+                hooks: [
+                  async (input) => {
+                    if (input.hook_event_name !== "SubagentStart") return {};
+                    const additionalContext = ledger.subagents.noteFor(
+                      input.agent_id,
+                    );
+                    return additionalContext === undefined
+                      ? {}
+                      : {
+                          hookSpecificOutput: {
+                            hookEventName: "SubagentStart",
+                            additionalContext,
+                          },
+                        };
+                  },
+                ],
+              },
+            ],
+          }
+        : {}),
       PermissionDenied: [
         {
           hooks: [settleRefused],
           // Long enough for the longest wait an installation may set: the
           // request's own expiry ends the wait, never this.
           ...(config.classifierApproval === true
-            ? { timeout: CLASSIFIER_HOOK_TIMEOUT_SEC }
+            ? { timeout: PERSON_WAIT_TIMEOUT_SEC }
             : {}),
         },
       ],

@@ -24,6 +24,12 @@ export type AgentInput = {
    * part of the one message: the engine takes the whole as one turn.
    */
   attachments?: readonly AgentInputAttachment[];
+  /**
+   * The host holds allows people gave a parked turn, good until the turn of
+   * this input ends: a run keeps the turn open for a subagent it wakes to
+   * make its call again.
+   */
+  bringsAllows?: true;
 } & CarriedAnswers;
 
 /**
@@ -33,8 +39,9 @@ export type AgentInput = {
  */
 export type CarriedAnswers = {
   /**
-   * Allowed: the run sends the main thread's next same call to the host as a
-   * `refusedBefore` ask instead of to auto mode, once; one the host does not
+   * Allowed: the run sends the next same call, whichever agent makes it, to
+   * the host as a `refusedBefore` ask instead of to auto mode, once; one the
+   * host does not
    * allow there stays refused as those below do. `folder` is where the person
    * was shown the call made, absent when nobody said: a call that depends on
    * its folder and is made in another goes to a person as a new ask.

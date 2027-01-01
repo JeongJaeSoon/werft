@@ -839,6 +839,9 @@ class ClaudeContractRun implements AgentRun {
       ...(view.kind === "permission" && request.folder !== undefined
         ? shownFolder(request.folder)
         : {}),
+      ...(view.kind === "permission" && request.subagent !== undefined
+        ? { subagent: request.subagent }
+        : {}),
       ...(view.kind === "permission" && shown.length > 0
         ? { rememberOffer: shown }
         : {}),

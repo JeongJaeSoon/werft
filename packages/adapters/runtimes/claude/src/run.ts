@@ -234,6 +234,7 @@ export class ClaudeSdkRun implements DriverRun {
       throw error;
     }
     this.ledger.carryAnswers?.(input);
+    if (input.bringsAllows === true) this.ledger.subagents.carryAllows();
   }
 
   finishInput(): void {
@@ -475,6 +476,7 @@ export class ClaudeSdkRun implements DriverRun {
           yield streaming;
           continue;
         }
+        if (this.ledger.answersNothing(native)) continue;
         this.ledger.observe(native);
         const frame = frameFromNativeMessage(
           native,

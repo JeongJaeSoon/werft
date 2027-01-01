@@ -67,6 +67,11 @@ export type ApprovalRequested = {
       folder?: string | null;
       /** Part of `folder` was redacted: it does not tell one folder apart. */
       folderHidden?: true;
+      /**
+       * The subagent that made the call, by the id its engine wakes it with;
+       * absent for the main thread.
+       */
+      subagent?: string;
       rememberOffer?: readonly RememberRule[];
       /** The run hands an allow's `message` to the model; absent, a host refuses one. */
       acceptsNote?: true;
