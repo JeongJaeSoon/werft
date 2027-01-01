@@ -127,6 +127,18 @@ When a new feature needs more Slack permissions after an upgrade, approve each a
 
 If your company's Slack requires admin approval for apps, a Slack admin has to allow it too. If the app still shows **Not finished in Slack** after that, click **Approve again**. If the button is disabled, an owner enters the Slack App Configuration Token again.
 
+## When the token is now from another Slack workspace [#token-team]
+
+An app can be installed only in the Slack workspace it was made in. When an owner replaces the Slack App Configuration Token with one from another Slack workspace, the apps made before show "Made in another Slack workspace".
+
+- **An app already installed** goes on answering. It just can't be installed or approved again.
+- **An app not installed yet** stops before Slack opens and says why.
+- **The app people sign in with** goes on working. People who are only in the new Slack workspace may not be able to sign in with Slack.
+
+To install an app again, put back a token from the Slack workspace it was made in. To move to the new Slack workspace, delete the agent's app and create it again. Once it is deleted, the agent does not answer in Slack until the new one is installed. The app may stay in the earlier Slack workspace, so check `api.slack.com/apps`.
+
+For an app made before this notice existed, Werft does not know where it was made and shows nothing.
+
 ## Disconnect or delete the app [#disconnect]
 
 Use the **Danger zone** on the agent's **Slack** page. **Disconnect Slack** ends the connection and keeps the app. **Delete the Slack app** removes the app too, and from that moment the agent does not answer in Slack. Deleting only the agent keeps its app, so an owner clicks **Delete app** in the list under **Workspace settings > Connections > Slack**.

@@ -41,7 +41,11 @@ import {
   searchPasses,
 } from "@werft-ai/platform";
 import { refusal } from "@werft-ai/platform/testing/refusal";
-import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
+import {
+  signSlackRequest,
+  slackEventEnvelope,
+  startFakeSlackApi,
+} from "@werft-ai/testkit/fakes/slack";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -272,23 +276,10 @@ async function mention(w: World, appId: string) {
     people: schema.createPostgresSlackPeopleKindStore(db),
     searchPasses: searchPasses(key),
   });
-  const listener = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: async (request) =>
-      Response.json(
-        await events.receive({
-          agentId: w.agentId,
-          rawBody: new Uint8Array(await request.arrayBuffer()),
-          timestamp: request.headers.get("X-Slack-Request-Timestamp"),
-          signature: request.headers.get("X-Slack-Signature"),
-        }),
-      ),
-  });
-  try {
-    const sent = await first.sendEvent({
-      url: `http://127.0.0.1:${listener.port}/`,
+  const body = JSON.stringify(
+    slackEventEnvelope({
       appId,
+      teamId: "T0FIRST",
       event: {
         type: "app_mention",
         user: "U0PERSON",
@@ -296,11 +287,21 @@ async function mention(w: World, appId: string) {
         channel: "C0CHAN",
         ts: "1761300000.000100",
       },
-    });
-    return sent.body;
-  } finally {
-    await listener.stop(true);
-  }
+    }),
+  );
+  const signed = new Headers(
+    signSlackRequest(
+      first.apps.get(appId)?.signingSecret ?? "",
+      body,
+      Math.floor(Date.now() / 1000),
+    ),
+  );
+  return events.receive({
+    agentId: w.agentId,
+    rawBody: new TextEncoder().encode(body),
+    timestamp: signed.get("X-Slack-Request-Timestamp"),
+    signature: signed.get("X-Slack-Signature"),
+  });
 }
 
 describe("the config token moves to another Slack workspace", () => {
