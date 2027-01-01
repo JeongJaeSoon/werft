@@ -508,7 +508,7 @@ exec ${Bun.which("git")} "$@"
       process.env.PATH = `${bin}:${path ?? ""}`;
       try {
         const restored = restore(capture);
-        if (scene.again.includes(false)) {
+        if (scene.times > 2) {
           await expect(restored).rejects.toThrow(
             `git reset failed (exit 128): ${said}`,
           );
