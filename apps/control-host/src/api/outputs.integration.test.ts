@@ -18,6 +18,7 @@ import {
   memberships,
   users,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
   callerFor,
@@ -60,7 +61,7 @@ const REPORT_SHA256 = createHash("sha256").update(REPORT).digest("hex");
 integration("session outputs over HTTP on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
-  let db: NodePgDatabase<typeof schema>;
+  let db: NodePgDatabase<typeof tables>;
   let send: TestApiSend;
   const committed = new Set<string>();
   let workspaceId = "";
@@ -97,7 +98,7 @@ integration("session outputs over HTTP on PostgreSQL", () => {
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "session_outputs_api" });
     pool = new Pool({ connectionString: database.url, max: 4 });
-    db = drizzle(pool, { schema });
+    db = drizzle(pool, { schema: tables });
     ({ send } = testApiApp(db, ({ db }) => {
       const authorization = createAuthorizationPolicy({
         identity: createDatabaseIdentityReader(db),

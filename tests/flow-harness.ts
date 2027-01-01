@@ -1,5 +1,4 @@
 import { afterAll, beforeAll } from "bun:test";
-import * as schema from "@werft-ai/db";
 import {
   createDatabaseIdentityReader,
   createPostgresPendingRequests,
@@ -11,6 +10,7 @@ import {
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { createLogger } from "@werft-ai/observability";
 import {
   createAuthorizationPolicy,

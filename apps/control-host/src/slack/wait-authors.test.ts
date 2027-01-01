@@ -10,6 +10,7 @@ import {
   recordSlackPostAuthors,
   runWaitWakes,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { sendInput } from "@werft-ai/db/testing/sessions";
 import {
   armedWait,
@@ -46,7 +47,7 @@ let calls: string[];
 
 beforeEach(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as Database;
+  db = drizzle(client, { schema: tables }) as unknown as Database;
   world = await waitWorld(db);
   users = {};
   calls = [];

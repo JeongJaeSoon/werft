@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import ts from "typescript";
+import { assembledSource } from "../testing/assembled-source.ts";
 
-function parse(path: URL) {
+function parse(path: string) {
   return ts.createSourceFile(
-    path.pathname,
-    readFileSync(path, "utf8"),
+    path,
+    assembledSource(path),
     ts.ScriptTarget.Latest,
     true,
   );
@@ -45,8 +46,8 @@ function initialisersOf(source: ts.SourceFile, name: string) {
 // starter built over the Slack press; a route left out answers 404 and one
 // given anything else starts tasks on its own terms.
 test("the console's [Start] route is given the Slack starter's console press", () => {
-  const server = parse(new URL("./server.ts", import.meta.url));
-  const stage = parse(new URL("../wiring/slack-api.ts", import.meta.url));
+  const server = parse(join(import.meta.dir, "server.ts"));
+  const stage = parse(join(import.meta.dir, "../wiring/slack-api.ts"));
   expect(callsOf(server, "slackPresses.proposalStartRoutes")).toEqual([
     ["router"],
   ]);

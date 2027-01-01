@@ -7,6 +7,7 @@ import {
   type RoutineTimeZone,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
 import {
   makeFixtureRelease,
@@ -33,7 +34,7 @@ let asked: (string | null | undefined)[] = [];
 
 beforeAll(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as schema.Database;
+  db = drizzle(client, { schema: tables }) as unknown as schema.Database;
   const release = await makeFixtureRelease(db, {
     workspaceId,
     assistant: true,

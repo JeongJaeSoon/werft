@@ -6,7 +6,7 @@ import {
   scopesForRole,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
+import type * as schema from "@werft-ai/db";
 import {
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
@@ -19,6 +19,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
@@ -148,7 +149,7 @@ describe("an agent's memory refusals over the real policy and store", () => {
 
   beforeAll(async () => {
     pool = await migratedPGlite();
-    const db = drizzle(pool, { schema }) as unknown as schema.Database;
+    const db = drizzle(pool, { schema: tables }) as unknown as schema.Database;
     const deps = {
       authorization: createAuthorizationPolicy({
         identity: createDatabaseIdentityReader(db),

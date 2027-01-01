@@ -5,13 +5,13 @@ import {
   PutObjectCommand,
   PutObjectLegalHoldCommand,
 } from "@aws-sdk/client-s3";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresSessionReader,
   createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
 } from "@werft-ai/db";
 import { migrate } from "@werft-ai/db/migrate";
+import * as schema from "@werft-ai/db/schema";
 import { commitCheckpoint } from "@werft-ai/db/testing/checkpoints";
 import { launchSession } from "@werft-ai/db/testing/launches";
 import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";

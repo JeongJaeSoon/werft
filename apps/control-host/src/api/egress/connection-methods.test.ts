@@ -6,7 +6,7 @@ import type {
   EgressEntryMethod,
   UpdateApiConnectionRequest,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
+import type * as schema from "@werft-ai/db";
 import {
   agentReleases,
   agents,
@@ -18,6 +18,7 @@ import {
   sessions,
   workerCredentials,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { testWorkerGateway } from "@werft-ai/db/testing/gateway";
@@ -66,7 +67,7 @@ let world: Awaited<ReturnType<typeof running>>;
 
 beforeEach(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as schema.Database;
+  db = drizzle(client, { schema: tables }) as unknown as schema.Database;
   HOST = SERVICE;
   world = await running();
 });

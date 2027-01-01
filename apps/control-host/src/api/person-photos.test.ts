@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
+import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   CSRF_HEADER_NAME,
@@ -8,6 +9,7 @@ import {
   type TeamDetail,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { idOf, joinTeam, newTeam, person } from "@werft-ai/db/testing/people";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
@@ -19,6 +21,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { assembledSource } from "../testing/assembled-source.ts";
 import { fakeWebSessions } from "../testing/web-session.ts";
 import { apiRoute, createApiApp } from "./app.ts";
 import { REQUEST_DEADLINE_MS } from "./deadline.ts";
@@ -503,7 +506,7 @@ describe("whose photo each reader is given, over the real policy and stores", ()
 
   beforeAll(async () => {
     client = await migratedPGlite();
-    db = drizzle(client, { schema }) as unknown as schema.Database;
+    db = drizzle(client, { schema: tables }) as unknown as schema.Database;
     const elsewhere = randomUUID();
     for (const id of [workspaceId, elsewhere]) {
       await db.insert(schema.workspaces).values({ id, slug: id, name: "w" });
@@ -623,8 +626,8 @@ describe("whose photo each reader is given, over the real policy and stores", ()
   });
 });
 
-test("the server hands the photos' versions to its answers", async () => {
-  const source = await Bun.file(new URL("./server.ts", import.meta.url)).text();
+test("the server hands the photos' versions to its answers", () => {
+  const source = assembledSource(join(import.meta.dir, "server.ts"));
   expect(source).toMatch(
     /createApiApp\(\{[^}]*photoVersions: profiles\.photoVersions/,
   );

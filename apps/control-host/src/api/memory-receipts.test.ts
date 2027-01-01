@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresMemoryFileStore,
   type Database,
   receipts,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   fixtureTeam,
   lowerFixtureTeam,

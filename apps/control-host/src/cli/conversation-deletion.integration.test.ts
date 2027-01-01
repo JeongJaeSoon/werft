@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { hidingWorld } from "@werft-ai/db/testing/hiding";
 import { createLogger } from "@werft-ai/observability";
 import {
@@ -90,7 +91,10 @@ integration("a conversation deleted for good", () => {
       return ended;
     };
     opened.push(close);
-    return { db: drizzle(pool, { schema }) as unknown as Database, close };
+    return {
+      db: drizzle(pool, { schema: tables }) as unknown as Database,
+      close,
+    };
   }
 
   async function copy(from: Bucket, to: Bucket, prefix = "") {

@@ -15,7 +15,7 @@ import {
   conversationTopicIdSchema,
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
-import * as schema from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { withAdminTeam } from "@werft-ai/db/testing/fixture-agent";
 import type { ClaimedReplyJudgment } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";

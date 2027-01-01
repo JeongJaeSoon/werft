@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresInstallationConfigStore,
   type Database,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { StructuredLogger } from "@werft-ai/observability";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";

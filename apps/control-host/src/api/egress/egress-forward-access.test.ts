@@ -21,6 +21,7 @@ import {
   workerCredentials,
   workspaces,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
 import { launchSession } from "@werft-ai/db/testing/launches";
 import { fixtureSessionThread } from "@werft-ai/db/testing/session-thread";
@@ -59,7 +60,7 @@ let db: schema.Database;
 
 beforeEach(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as schema.Database;
+  db = drizzle(client, { schema: tables }) as unknown as schema.Database;
 });
 
 afterEach(async () => {
