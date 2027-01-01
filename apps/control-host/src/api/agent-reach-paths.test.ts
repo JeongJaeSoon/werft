@@ -5,6 +5,7 @@ import { authorizeSlackInput } from "@werft-ai/chat-slack";
 import {
   type AuthorizationDecision,
   clientMessageIdSchema,
+  type ReadDmAgentResponse,
   scopesForRole,
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
@@ -14,6 +15,7 @@ import { makeFixtureRelease, TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import {
   callerFor,
   createAuthorizationPolicy,
+  createDirectMessageReadService,
   createDirectMessageWriteService,
   createSessionService,
   SessionServiceError,
@@ -75,8 +77,11 @@ const channelMembers = {
     inChannel ? ("member" as const) : ("not_member" as const),
 };
 
-const policy = () =>
+const policy = (
+  guests: false | Partial<Parameters<typeof createAuthorizationPolicy>[0]> = {},
+) =>
   createAuthorizationPolicy({
+    ...guests,
     identity: schema.createDatabaseIdentityReader(db),
     agents: schema.createDatabaseAgentAuthority(db),
     sessions: schema.createPostgresSessionShareStore(db),
@@ -294,6 +299,43 @@ function dmService() {
   });
 }
 
+const dmReads = (guest = false) =>
+  createDirectMessageReadService({
+    authorization: policy(
+      guest && {
+        slackGuests: { enabled: async () => false },
+        linkedSlack: {
+          kindOf: async () => ({ kind: "guest", external: false }),
+        },
+      },
+    ),
+    agents: schema.createPostgresAgentStore(db),
+    store: schema.createPostgresDirectMessageReadStore(db),
+    talks: schema.createPostgresDmTalkReadStore(db),
+    postTexts: { texts: async () => new Map() },
+    catalog: { connections: {} },
+    runtimeKinds: [],
+    channelNames: async () => new Set(),
+  });
+
+/** All that one person is told of an agent over their own DM with it. */
+async function told(userId: string, id: string, guest = false) {
+  const reads = dmReads(guest);
+  const caller = webCaller(userId);
+  const query = { limit: 50 };
+  return {
+    agent: await reads.readAgent(caller, id).catch((error: unknown) => {
+      if (!(error instanceof SessionServiceError)) throw error;
+      const { code, message, retryable, details } = error;
+      return { code, message, retryable, details };
+    }),
+    topics: await reads.listTopics(caller, id, query),
+    messages: await reads.listMessages(caller, id, query),
+    talk: await reads.readTalk(caller, id, query),
+    threads: await reads.listThreads(caller, id, query),
+  };
+}
+
 const postDm = (who: Who) =>
   outcome(
     dmService().post(webCaller(users[who]), agentId, async () => ({
@@ -309,6 +351,7 @@ beforeAll(async () => {
   releaseId = await makeFixtureRelease(db, {
     workspaceId: ws,
     model: TEST_MODEL,
+    card: { capabilities: { tools: ["Read"], mcp: null, forbidden: [] } },
   });
   agentId = (
     await client.query<{ agent_id: string }>(
@@ -703,6 +746,70 @@ describe("who reaches an agent, path by path", () => {
       [agentId, releaseId],
     );
     await setScope("private");
+  });
+
+  test("dm × read: the agent over the person's own DM, for whoever may use it, and as one never there to anyone else", async () => {
+    await client.query(
+      "INSERT INTO agent_admins (workspace_id, agent_id, user_id) VALUES ($1, $2, $3)",
+      [ws, agentId, author],
+    );
+    const manager = await told(author, agentId);
+    await client.query("DELETE FROM agent_admins WHERE agent_id = $1", [
+      agentId,
+    ]);
+    const inside = await told(users.inside, agentId);
+    const usage = await told(users.usage, agentId);
+    expect(inside.agent).toMatchObject({ id: agentId, activation: "active" });
+    expect(inside.topics.dm_enabled).toBe(true);
+    expect(usage).toEqual(inside);
+    expect(manager.agent).toEqual(inside.agent);
+
+    const missing = await told(users.outside, randomUUID());
+    expect(missing.agent).toMatchObject({ code: "NOT_FOUND" });
+    expect(missing.topics.dm_enabled).toBe(false);
+    expect(await told(users.outside, agentId)).toEqual(missing);
+    // A guest while the workspace lets none in, whatever their team may use.
+    expect(await told(users.usage, agentId, true)).toEqual(missing);
+
+    // Use that ends, and a publication taken back, count from the next read.
+    await client.query("DELETE FROM agent_usage_targets WHERE agent_id = $1", [
+      agentId,
+    ]);
+    expect(await told(users.usage, agentId)).toEqual(missing);
+    expect(await told(users.inside, agentId)).toEqual(inside);
+    await client.query(
+      "INSERT INTO agent_usage_targets (agent_id, workspace_id, team_id) SELECT $1, $2, id FROM member_teams WHERE workspace_id = $2 AND name = 'users'",
+      [agentId, ws],
+    );
+    await client.query(
+      "UPDATE agents SET active_release_id = NULL, activation_revision = -1 WHERE id = $1",
+      [agentId],
+    );
+    expect(await told(users.usage, agentId)).toEqual(missing);
+    await client.query(
+      "UPDATE agents SET active_release_id = $2, activation_revision = 0 WHERE id = $1",
+      [agentId, releaseId],
+    );
+    expect(await told(users.usage, agentId)).toEqual(inside);
+  });
+
+  test("dm × read: that the agent was stopped and when, not by whom or why", async () => {
+    await client.query(
+      "UPDATE agents SET status = 'paused', emergency_stopped_at = now(), emergency_stopped_by = $2, emergency_stop_reason = 'why' WHERE id = $1",
+      [agentId, users.inside],
+    );
+    const { agent } = await told(users.usage, agentId);
+    expect(agent).toMatchObject({
+      status: "paused",
+      emergency_stop: { stopped_at: expect.any(String) },
+    });
+    expect(
+      Object.keys((agent as ReadDmAgentResponse).emergency_stop ?? {}),
+    ).toHaveLength(1);
+    await client.query(
+      "UPDATE agents SET status = 'active', emergency_stopped_at = NULL, emergency_stopped_by = NULL, emergency_stop_reason = NULL WHERE id = $1",
+      [agentId],
+    );
   });
 
   test("dm × continue: the person's own web DM, on and off", async () => {

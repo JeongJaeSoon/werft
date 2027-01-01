@@ -1,6 +1,7 @@
 import {
   type AuthorizationAction,
   type AuthorizationDecision,
+  agentActivationOf,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationId,
   type ConversationRollout,
@@ -15,6 +16,7 @@ import {
   type ListDmTopicsQuery,
   type ListDmTopicsResponse,
   parseSessionId,
+  type ReadDmAgentResponse,
   type ReadDmTalkQuery,
   type ReadDmTalkResponse,
   type ReadDmTopicQuery,
@@ -25,8 +27,8 @@ import {
   type Caller,
   type ChannelNameGate,
   channelNamesFor,
+  conversationViewerFor,
   NOT_FOUND,
-  permitted,
   requireAllowed,
   requirePermitted,
   SessionServiceError,
@@ -485,11 +487,8 @@ export function createDirectMessageReadService(
     read: Read,
   ) => withReadChannelNames(deps.channelNames, caller, agentId, read);
 
-  async function ownGrant(
-    caller: Caller,
-    agentId: string,
-  ): Promise<ConversationReadGrant | null> {
-    const actor = caller.actor;
+  async function personOf(caller: Caller) {
+    const { actor } = caller;
     if (actor?.principal.kind !== "user" || actor.userId === null) {
       // The policy refuses every key a conversation, and records it.
       await requirePermitted(authorization, caller, "conversation.view", {
@@ -501,10 +500,29 @@ export function createDirectMessageReadService(
         "Only a signed-in person reads their DMs",
       );
     }
+    return actor.userId;
+  }
+
+  /** Null for an agent the caller may not use, as for one never there. */
+  async function usableAgent(caller: Caller, agentId: string) {
+    const { agentIds, guest } = await conversationViewerFor(
+      authorization,
+      caller,
+      [agentId],
+    );
+    return agentIds.length > 0 && guest?.dms !== false
+      ? deps.agents.get(caller.ownerId, agentId)
+      : null;
+  }
+
+  async function ownGrant(
+    caller: Caller,
+    agentId: string,
+  ): Promise<ConversationReadGrant | null> {
     const conversationId = await store.dmConversation({
       workspaceId: caller.ownerId,
       agentId,
-      personUserId: actor.userId,
+      personUserId: await personOf(caller),
     });
     if (conversationId === null) return null;
     const decision = await requireAllowed(
@@ -517,14 +535,10 @@ export function createDirectMessageReadService(
   }
 
   // No DM yet: a list still says whether the first message may be sent, to one
-  // who may see the agent; to anyone else it is the answer for an agent that
+  // who may use the agent; to anyone else it is the answer for an agent that
   // does not exist.
   async function noDm(caller: Caller, agentId: string) {
-    const sees = await permitted(authorization, caller, "agent.read", {
-      kind: "agent",
-      id: agentId,
-    });
-    const record = sees ? await deps.agents.get(caller.ownerId, agentId) : null;
+    const record = await usableAgent(caller, agentId);
     return {
       next_cursor: null,
       dm_enabled: dmEnabledOf(record),
@@ -536,6 +550,31 @@ export function createDirectMessageReadService(
   }
 
   return {
+    /** The agent over the caller's DM with it, for whoever may use it. */
+    async readAgent(
+      caller: Caller,
+      agentId: string,
+    ): Promise<ReadDmAgentResponse> {
+      await personOf(caller);
+      const record = await usableAgent(caller, agentId);
+      if (record === null) throw NOT_FOUND();
+      const { agent } = record;
+      return {
+        id: agent.id,
+        name: agent.name,
+        description: agent.description,
+        character: agent.character,
+        managing_team_name: agent.managing_team_name,
+        status: agent.status,
+        active_settings_id: agent.active_settings_id,
+        awaiting_budget: agent.awaiting_budget,
+        activation: agentActivationOf(agent),
+        emergency_stop: agent.emergency_stop
+          ? { stopped_at: agent.emergency_stop.stopped_at }
+          : null,
+      };
+    },
+
     async listTopics(
       caller: Caller,
       agentId: string,
