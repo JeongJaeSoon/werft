@@ -11,7 +11,6 @@ export const workspaceGeneralKo = {
     "다른 사람이 먼저 이름을 바꿔 저장하지 않았습니다. 지금 이름은 {name}입니다. 그래도 바꾸려면 다시 저장하세요.",
   "workspace.rename.invalid":
     "저장하지 않았습니다. 이름은 120자까지, 보이는 글자가 있는 한 줄이어야 합니다. 보이지 않는 글자나 글 방향을 바꾸는 문자는 쓸 수 없습니다.",
-  "workspace.estop.row": "모든 에이전트 긴급 정지",
   "workspace.estop.rowHint":
     "모든 에이전트가 하던 일을 바로 멈춥니다. 나중에 풀 수 있습니다.",
   "workspace.estop.stopped": "모든 에이전트가 긴급 정지됨",
@@ -96,7 +95,6 @@ export const workspaceGeneralEn: Record<
     "Not saved: someone else changed the name first. It is now {name}. To replace it anyway, save again.",
   "workspace.rename.invalid":
     "Not saved. A name is one line of visible text, up to 120 characters, without hidden characters or ones that change the text direction.",
-  "workspace.estop.row": "Emergency-stop every agent",
   "workspace.estop.rowHint":
     "Every agent stops at once. You can lift the stop later.",
   "workspace.estop.stopped": "Every agent is emergency-stopped",
@@ -180,7 +178,6 @@ export const workspaceGeneralJa: Record<
     "ほかの人が先に名前を変更したため、保存していません。現在の名前は「{name}」です。それでも変更する場合は、もう一度保存してください。",
   "workspace.rename.invalid":
     "保存していません。名前は120文字以内で、目に見える文字を含む1行にしてください。見えない文字や文字の向きを変える文字は使えません。",
-  "workspace.estop.row": "すべてのエージェントを緊急停止",
   "workspace.estop.rowHint":
     "すべてのエージェントが作業をただちに止めます。あとで解除できます。",
   "workspace.estop.stopped": "すべてのエージェントが緊急停止中",

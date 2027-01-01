@@ -32,13 +32,13 @@ const deny = (reason_code: AuthorizationReason) => ({
 
 test("a full installation's notice asks an owner to raise the setting by its name", () => {
   expect(SLACK_NOTICE_MESSAGES.ko.storageLimit).toContain(
-    "오너에게 ‘받은 메시지 보관 용량’을 늘려",
+    "오너에게 ‘메시지 저장 용량’을 늘려",
   );
   expect(SLACK_NOTICE_MESSAGES.en.storageLimit).toContain(
-    "Ask an owner to raise “Space for received messages”",
+    "Ask an owner to raise “Message storage”",
   );
   expect(SLACK_NOTICE_MESSAGES.ja.storageLimit).toContain(
-    "オーナーに「受け取ったメッセージの保存容量」を増やすよう",
+    "オーナーに「メッセージの保存容量」を増やすよう",
   );
 });
 

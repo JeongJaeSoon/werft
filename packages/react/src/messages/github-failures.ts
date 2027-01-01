@@ -38,11 +38,11 @@ export const githubFailuresKo: Messages = {
   "session.githubFailure.files": "막은 파일: {files}",
   ...keyed({
     workflows_off:
-      'workflow 파일을 push하려면 Werft에서 "workflow 파일 수정과 CI 결과 보기"를 켜야 합니다. 워크스페이스 오너에게 에이전트 GitHub 설정에서 켜 달라고 요청하세요.',
+      'workflow 파일을 push하려면 Werft에서 "workflow 수정·CI 조회"를 켜야 합니다. 워크스페이스 오너에게 에이전트 GitHub 설정에서 켜 달라고 요청하세요.',
     workflows_ceiling_off:
-      'workflow 파일을 push하려면 워크스페이스 GitHub 상한에서 "workflow 파일 수정과 CI 결과 보기"를 켜야 합니다. 이 상한은 워크스페이스 오너만 바꿀 수 있으니 그분들에게 요청하세요.',
+      'workflow 파일을 push하려면 워크스페이스 GitHub 상한에서 "workflow 수정·CI 조회"를 켜야 합니다. 이 상한은 워크스페이스 오너만 바꿀 수 있으니 그분들에게 요청하세요.',
     workflows_both_off:
-      'workflow 파일을 push하려면 워크스페이스 GitHub 상한과 에이전트 GitHub 설정에서 "workflow 파일 수정과 CI 결과 보기"를 둘 다 켜야 합니다. 워크스페이스 오너에게 상한부터 켜 달라고 요청하세요.',
+      'workflow 파일을 push하려면 워크스페이스 GitHub 상한과 에이전트 GitHub 설정에서 "workflow 수정·CI 조회"를 둘 다 켜야 합니다. 워크스페이스 오너에게 상한부터 켜 달라고 요청하세요.',
     workflows_permission_missing:
       "workflow 파일을 push하려면 GitHub App에 Workflows 권한이 필요합니다. 워크스페이스 오너에게 요청하세요.",
     workflows_refused:

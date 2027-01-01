@@ -1,9 +1,5 @@
 import type { ApiError } from "@werft-ai/client";
-import type {
-  AchievementJudgeSettings,
-  AchievementRule,
-  AchievementType,
-} from "@werft-ai/contracts";
+import type { AchievementRule, AchievementType } from "@werft-ai/contracts";
 import { reasonCode, reasonRefusal } from "../components/refusal.ts";
 import type { Translate } from "../i18n/i18n.tsx";
 
@@ -95,69 +91,6 @@ export function changeRefusal(
 /** The rule has a later version than the one that was edited. */
 export const ruleChanged = (error: ApiError) =>
   reasonCode(error) === "rule_changed";
-
-export interface JudgeDraft {
-  /** "" for none. */
-  readonly connection: string;
-  readonly on_evidence: boolean;
-  readonly turnsOn: boolean;
-  readonly turns: string;
-  readonly on_idle: boolean;
-  readonly transcript: AchievementJudgeSettings["transcript"];
-  readonly budget: string;
-  readonly perSession: string;
-}
-
-export function judgeDraft(settings: AchievementJudgeSettings): JudgeDraft {
-  return {
-    connection: settings.connection_id ?? "",
-    on_evidence: settings.on_evidence,
-    turnsOn: settings.every_n_turns !== null,
-    turns: `${settings.every_n_turns ?? 10}`,
-    on_idle: settings.on_idle,
-    transcript: settings.transcript,
-    budget: `${settings.daily_budget_usd}`,
-    perSession: `${settings.max_per_session}`,
-  };
-}
-
-/** The values the form changes; the rest stay as the server has them. */
-export function judgeChange(
-  settings: AchievementJudgeSettings,
-  draft: JudgeDraft,
-): Partial<AchievementJudgeSettings> {
-  // The threshold has no field here.
-  const written: Omit<AchievementJudgeSettings, "threshold"> = {
-    connection_id: draft.connection === "" ? null : draft.connection,
-    on_evidence: draft.on_evidence,
-    every_n_turns: draft.turnsOn ? Number(draft.turns) : null,
-    on_idle: draft.on_idle,
-    transcript: draft.transcript,
-    daily_budget_usd: Number(draft.budget),
-    max_per_session: Number(draft.perSession),
-  };
-  return Object.fromEntries(
-    Object.entries(written).filter(
-      ([name, value]) => value !== settings[name as keyof typeof settings],
-    ),
-  );
-}
-
-/** Whether each number is one the server takes; an empty one is not. */
-export function judgeInRange(draft: JudgeDraft): boolean {
-  const turns = Number(draft.turns);
-  const budget = Number(draft.budget);
-  const perSession = Number(draft.perSession);
-  return (
-    (!draft.turnsOn ||
-      (Number.isInteger(turns) && turns >= 5 && turns <= 100)) &&
-    draft.budget.trim() !== "" &&
-    Number.isFinite(budget) &&
-    budget >= 0 &&
-    Number.isSafeInteger(perSession) &&
-    perSession >= 1
-  );
-}
 
 /** Why the type cannot be saved as written, as the server would refuse it. */
 export function typeWithheld(

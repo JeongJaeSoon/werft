@@ -114,7 +114,7 @@ describe("도구 호출 묶음", () => {
     );
     expect(
       card.getByRole("button", {
-        name: "12/16 · 호출 3 · 실패 0 · 아직 세는 중",
+        name: "12/16 · 호출 3 · 실패 0 · 집계 중",
       }),
     ).toBeTruthy();
     expect(card.getByText("빗금은 아직 끝나지 않은 기간입니다.")).toBeTruthy();
@@ -204,13 +204,15 @@ const tableRows = (table: HTMLElement) =>
     [...row.querySelectorAll("[role=cell]")].map((cell) => cell.textContent),
   );
 
-describe("누가 시작했나 카드", () => {
+describe("시작한 쪽 카드", () => {
   test("사람이 시작 + 에이전트 스스로 = 기간의 비용(세션 $16.00 + 대화 $2.00)", () => {
     const view = withPlatform(<UsageInitiatorSplit totals={SPLIT_TOTALS} />);
     expect(
-      tableRows(view.getByRole("table", { name: "누가 시작했나" })).map(
-        (cells) => [cells[0], cells[2], cells[3]],
-      ),
+      tableRows(view.getByRole("table", { name: "시작한 쪽" })).map((cells) => [
+        cells[0],
+        cells[2],
+        cells[3],
+      ]),
     ).toEqual([
       ["사람이 시작", "$13.50", "75%"],
       ["에이전트 스스로 (루틴, 타이머)", "$4.50", "25%"],
@@ -232,12 +234,12 @@ describe("누가 시작했나 카드", () => {
         sessionsLink={(children) => <a href="/sessions">{children}</a>}
       />,
     );
-    const rows = tableRows(view.getByRole("table", { name: "누가 시작했나" }));
+    const rows = tableRows(view.getByRole("table", { name: "시작한 쪽" }));
     expect(rows.map((cells) => [cells[0], cells[2], cells[3]])).toEqual([
       ["사람이 시작", "$13.50", "75%"],
-      ["그 가운데 대화 호출, 사람별", undefined, undefined],
+      ["사람별 대화 호출", undefined, undefined],
       ["Alice", "$1.35", "8%"],
-      ["사람 없는 key", "$0.15", "1%"],
+      ["사람 없는 키", "$0.15", "1%"],
       ["에이전트 스스로 (루틴, 타이머)", "$4.50", "25%"],
     ]);
     const alice = view.getByText("Alice").closest('[role="cell"]');
@@ -259,7 +261,7 @@ describe("누가 시작했나 카드", () => {
       ),
     ).toEqual([
       ["대화 턴", "$1.20", "60%"],
-      ["끼어들지 판단", "$0.60", "30%"],
+      ["대화 참여 판단", "$0.60", "30%"],
       ["채널 요약", "$0.20", "10%"],
     ]);
     view.unmount();
@@ -283,7 +285,7 @@ describe("누가 시작했나 카드", () => {
       tableRows(
         legacy.getByRole("table", { name: "대화 호출 비용의 종류" }),
       ).map((cells) => cells[0]),
-    ).toEqual(["대화 턴", "끼어들지 판단", "채널 요약", "기타"]);
+    ).toEqual(["대화 턴", "대화 참여 판단", "채널 요약", "기타"]);
     legacy.unmount();
   });
 
@@ -293,7 +295,7 @@ describe("누가 시작했나 카드", () => {
         totals={{ ...SPLIT_TOTALS, conversation: NO_TALK }}
       />,
     );
-    expect(view.getByRole("table", { name: "누가 시작했나" })).toBeTruthy();
+    expect(view.getByRole("table", { name: "시작한 쪽" })).toBeTruthy();
     expect(
       view.queryByRole("table", { name: "대화 호출 비용의 종류" }),
     ).toBeNull();
@@ -320,7 +322,7 @@ describe("누가 시작했나 카드", () => {
           }}
         />,
       );
-      const read = ["누가 시작했나", "대화 호출 비용의 종류"].map((name) =>
+      const read = ["시작한 쪽", "대화 호출 비용의 종류"].map((name) =>
         tableRows(view.getByRole("table", { name })).map((cells) => [
           cells[0],
           cells[2],
@@ -339,7 +341,7 @@ describe("누가 시작했나 카드", () => {
       ],
       [
         ["대화 턴", "$1.20+ 단가 미상 3건", "60%"],
-        ["끼어들지 판단", "$0.60", "30%"],
+        ["대화 참여 판단", "$0.60", "30%"],
         ["채널 요약", "$0.20+ 단가 미상 2건", "10%"],
         ["기타", "금액 미상단가 미상 1건", "—"],
       ],
@@ -351,7 +353,7 @@ describe("누가 시작했나 카드", () => {
       ],
       [
         ["대화 턴", "금액 미상단가 미상 3건", "—"],
-        ["끼어들지 판단", "$0.00", "0%"],
+        ["대화 참여 판단", "$0.00", "0%"],
         ["채널 요약", "금액 미상단가 미상 2건", "—"],
         ["기타", "금액 미상단가 미상 1건", "—"],
       ],
@@ -382,7 +384,7 @@ describe("누가 시작했나 카드", () => {
       />,
     );
     expect(
-      tableRows(unpriced.getByRole("table", { name: "누가 시작했나" })).map(
+      tableRows(unpriced.getByRole("table", { name: "시작한 쪽" })).map(
         (cells) => cells[2],
       ),
     ).toEqual(["금액 미상", "금액 미상"]);
@@ -413,7 +415,7 @@ describe("누가 시작했나 카드", () => {
         />,
       );
       const read = tableRows(
-        view.getByRole("table", { name: "누가 시작했나" }),
+        view.getByRole("table", { name: "시작한 쪽" }),
       ).map((cells) => [cells[0], cells[2], cells[3]]);
       view.unmount();
       return read;
@@ -441,7 +443,7 @@ describe("누가 시작했나 카드", () => {
   test("읽는 동안에도 두 줄의 이름을 둔다", () => {
     const view = withPlatform(<UsageInitiatorSplit totals={undefined} />);
     expect(
-      tableRows(view.getByRole("table", { name: "누가 시작했나" })).map(
+      tableRows(view.getByRole("table", { name: "시작한 쪽" })).map(
         (cells) => cells[0],
       ),
     ).toEqual(["사람이 시작", "에이전트 스스로 (루틴, 타이머)"]);

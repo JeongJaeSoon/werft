@@ -1,11 +1,7 @@
 // Real sockets: the listener, and what is behind it slow or not. No database.
 import { afterAll, describe, expect, test } from "bun:test";
 import { REQUEST_BODY_MAX_BYTES } from "@werft-ai/contracts";
-import {
-  createLogger,
-  type IngestSizes,
-  parseTracingSettings,
-} from "@werft-ai/observability";
+import { createLogger, parseTracingSettings } from "@werft-ai/observability";
 import { ambiguousPathGuard } from "../api/ambiguous-path.ts";
 import {
   attemptOf,
@@ -25,19 +21,10 @@ afterAll(async () => {
   for (const stop of stops) await stop();
 });
 
-const SIZES: IngestSizes = {
-  maxRequestBytes: 4 * 1024 * 1024,
-  maxBytesPerMinute: 32 * 1024 * 1024,
-};
-
 /** The listener's address; `tok` is the one credential it knows. */
-function listenerFor(
-  sink: SpanSink,
-  sizes: () => Promise<IngestSizes> = async () => SIZES,
-) {
+function listenerFor(sink: SpanSink) {
   const listener = startIngestListener({
     settings: parseTracingSettings({}),
-    sizes,
     port: 0,
     authenticator: authenticatorOf({ tok: attemptOf() }),
     turns: turnsOf([TURN_TRACE]),
@@ -122,15 +109,12 @@ describe("two ports, one batch", () => {
     expect(refused === undefined || refused.status === 413).toBe(true);
   });
 
-  test("the request size setting, not the size the listener started with, holds a body on the socket", async () => {
-    let maxRequestBytes = big.length - 1;
-    const url = listenerFor(new RecordingSink(), async () => ({
-      ...SIZES,
-      maxRequestBytes,
-    }));
-    expect((await send(url, big, "tok")).status).toBe(413);
-    maxRequestBytes = big.length;
-    expect((await send(url, big, "tok")).status).toBe(200);
+  test("the ingest port answers 413 to a batch past 4 MiB", async () => {
+    const url = listenerFor(new RecordingSink());
+    const past = batch({
+      attributes: [["gen_ai.tool.call.result", "x".repeat(4 * 1024 * 1024)]],
+    });
+    expect((await send(url, past, "tok")).status).toBe(413);
   });
 
   test("the API listeners' own cap is still the one in listeners.ts", async () => {

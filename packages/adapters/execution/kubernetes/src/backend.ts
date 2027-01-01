@@ -537,6 +537,7 @@ export class KubernetesBackend implements ExecutionBackend {
         const createdAt = new Date(claim.metadata.creationTimestamp ?? "");
         if (Number.isNaN(createdAt.getTime())) continue;
         workspaces.push({
+          ageFixed: claim.metadata.annotations?.[ANNOTATIONS.gcAge] === "fixed",
           createdAt,
           id:
             namespace === this.config.namespace

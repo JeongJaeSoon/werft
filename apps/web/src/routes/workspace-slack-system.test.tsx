@@ -240,15 +240,14 @@ describe("the Werft app in the Slack settings", () => {
     open(CONNECTED);
     const app = await section();
     expect(await app.findByText("연결됨")).toBeTruthy();
-    expect(
-      app.getByText(/^Slack 워크스페이스 hanbit · 박하린 님이 .+에 설치$/),
-    ).toBeTruthy();
+    expect(app.getByText("Slack 워크스페이스 hanbit")).toBeTruthy();
+    expect(app.getByText(/ · 박하린 님이 .+에 설치$/)).toBeTruthy();
     expect(app.getByText("활성 5명 중 4명")).toBeTruthy();
     expect(app.getByText(/ · 보냄$/)).toBeTruthy();
     expect(app.queryByRole("button", { name: "Slack에 설치" })).toBeNull();
   });
 
-  test("the name it has in Slack, and whose language it follows", async () => {
+  test("the name it has in Slack", async () => {
     open({
       ...CONNECTED,
       app_name: "Werft 알림 · 한빛",
@@ -256,11 +255,6 @@ describe("the Werft app in the Slack settings", () => {
     });
     const app = await section();
     expect(await app.findByText("Werft 알림 · 한빛")).toBeTruthy();
-    expect(
-      app.getByText(
-        "Slack에서 보이는 이름은 프라이머리 오너의 화면 언어를 따릅니다.",
-      ),
-    ).toBeTruthy();
     expect(
       app.queryByText(/앱 이름을 확인하거나 바꾸지 못했습니다/),
     ).toBeNull();

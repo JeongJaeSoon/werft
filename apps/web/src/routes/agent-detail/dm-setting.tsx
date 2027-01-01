@@ -3,7 +3,7 @@ import { type ApiError, unwrap } from "@werft-ai/client";
 import type { Agent } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import { DoneNotice } from "@werft-ai/react/components";
-import { RefusalNote, SettingRow, Switch, Text } from "@werft-ai/ui";
+import { RefusalNote, SettingRow, Switch } from "@werft-ai/ui";
 import { useState } from "react";
 import { agentListsFilter, queryKeysOf } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
@@ -49,36 +49,26 @@ export function DmSetting({
   // Off only when the server says so: an older server that leaves it out
   // still answers one-to-one conversations.
   const on = agent.dm_enabled !== false;
-  const value = (
-    <Text as="span" variant="sub">
-      {t(on ? "agent.conversations.dm.on" : "agent.conversations.dm.off")}
-    </Text>
-  );
   return (
     <SettingRow
       title={title}
       description={t("agent.conversations.dm.hint")}
-      meta={
-        <>
-          {/* The switch says it to whoever has one. */}
-          {manages ? null : value}
-          {save.error ? (
-            <RefusalNote>{agentRefusal(t, save.error, role)}</RefusalNote>
-          ) : null}
+      locked={manages ? undefined : t("guard.only.agentManager")}
+      result={
+        save.error ? (
+          <RefusalNote>{agentRefusal(t, save.error, role)}</RefusalNote>
+        ) : (
           <DoneNotice>{notice}</DoneNotice>
-        </>
+        )
       }
       control={
-        manages ? (
-          <Switch
-            aria-label={title}
-            checked={on}
-            aria-disabled={save.isPending || undefined}
-            onCheckedChange={(next) => {
-              if (!save.isPending) save.mutate(next);
-            }}
-          />
-        ) : null
+        <Switch
+          checked={on}
+          aria-disabled={save.isPending || undefined}
+          onCheckedChange={(next) => {
+            if (!save.isPending) save.mutate(next);
+          }}
+        />
       }
     />
   );

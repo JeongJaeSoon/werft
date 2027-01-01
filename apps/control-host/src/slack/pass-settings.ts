@@ -16,41 +16,16 @@ export function slackRoleSettings(): {
 }
 
 /**
- * One of the console's Slack waits, in ms, for this pass. While it cannot be
- * read it is null and `unread` holds why; what it decides is not done on a
- * time nobody chose.
- */
-export async function slackWaitMs(
-  config: Pick<InstallationConfigSource, "get">,
-  key: "slack_input_hold_sec" | "slack_task_reply_wait_sec",
-): Promise<{
-  ms: number | null;
-  unread: InstallationConfigUnavailableError | null;
-}> {
-  try {
-    return { ms: (await config.get(key)) * 1000, unread: null };
-  } catch (error) {
-    if (!(error instanceof InstallationConfigUnavailableError)) throw error;
-    return { ms: null, unread: error };
-  }
-}
-
-/**
- * What one inbox pass runs by: how long a task's reply is waited for, from the
- * console, or null while it cannot be read (nothing is judged on a time nobody
- * chose), and whether ended work's threads let go of it. While that cannot be
- * read they are taken to, so a mention there waits and is not turned away.
+ * What one inbox pass runs by: whether ended work's threads let go of it.
+ * While that cannot be read they are taken to, so a mention there waits and is
+ * not turned away.
  */
 export async function slackInboxPassSettings(
   config: Pick<InstallationConfigSource, "get">,
   logger: Pick<StructuredLogger, "warn">,
-): Promise<{ taskReplyWaitMs: number | null; closeLinks: boolean }> {
-  const wait = await slackWaitMs(config, "slack_task_reply_wait_sec");
+): Promise<{ closeLinks: boolean }> {
   const links = await slackCloseLinks(config, logger);
-  return {
-    taskReplyWaitMs: wait.ms,
-    closeLinks: links.closeLinks || links.unread !== null,
-  };
+  return { closeLinks: links.closeLinks || links.unread !== null };
 }
 
 /**
@@ -79,29 +54,17 @@ export async function slackCloseLinks(
   }
 }
 
-/**
- * What one outbox pass runs by: the role's settings, and the console's hold
- * and switch. A held row closes on no time nobody chose: while the hold
- * cannot be read none closes, and the pass fails on it once drained.
- */
+/** What one outbox pass runs by: the role's settings and the console's switch. */
 export async function slackOutboxPassSettings(
   config: Pick<InstallationConfigSource, "get">,
   settings: ReturnType<typeof slackRoleSettings>,
   logger: Pick<StructuredLogger, "warn">,
 ) {
-  const hold = await slackWaitMs(config, "slack_input_hold_sec");
-  if (hold.unread !== null) {
-    logger.warn("Slack held rows left held: their setting cannot be read", {
-      error: hold.unread.message,
-      setting: hold.unread.key,
-    });
-  }
   const links = await slackCloseLinks(config, logger);
   return {
     batchSize: settings.batchSize,
     leaseMs: settings.leaseMs,
-    inputHoldMs: hold.ms,
     closeLinks: links.closeLinks,
-    unread: links.unread ?? hold.unread,
+    unread: links.unread,
   };
 }

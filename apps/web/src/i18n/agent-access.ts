@@ -64,7 +64,6 @@ export const agentAccessKo = {
   "agent.missing.connect": "연결하기",
   "agentWeb.title": "웹 검색·읽기",
   "agentWebSearch.label": "이 에이전트의 웹 검색",
-  "agentWebSearch.hint": "워크스페이스 오너만 바꿉니다.",
   "agentWebSearch.workspaceOff":
     "워크스페이스 설정에서 웹 검색이 꺼져 있어 이 에이전트도 쓰지 않습니다.",
   "agentWebSearch.adminOnly": "워크스페이스 오너만 바꿀 수 있습니다.",
@@ -152,7 +151,6 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agent.missing.connect": "Connect",
   "agentWeb.title": "Web search and reading",
   "agentWebSearch.label": "Web search for this agent",
-  "agentWebSearch.hint": "Only workspace owners change it.",
   "agentWebSearch.workspaceOff":
     "Web search is off in the workspace settings, so this agent does not use it either.",
   "agentWebSearch.adminOnly": "Only workspace owners can change this.",
@@ -242,7 +240,6 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agent.missing.connect": "接続する",
   "agentWeb.title": "Web 検索と読み取り",
   "agentWebSearch.label": "このエージェントの Web 検索",
-  "agentWebSearch.hint": "変更できるのはワークスペースオーナーだけです。",
   "agentWebSearch.workspaceOff":
     "ワークスペースの設定で Web 検索がオフのため、このエージェントも使いません。",
   "agentWebSearch.adminOnly": "変更できるのはワークスペースオーナーだけです。",

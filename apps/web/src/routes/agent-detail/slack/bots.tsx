@@ -17,6 +17,7 @@ import {
   FieldSet,
   Input,
   RefusalNote,
+  RowAction,
   SettingRow,
   Text,
 } from "@werft-ai/ui";
@@ -122,33 +123,39 @@ export function SlackAllowedBots({
       <SettingRow
         title={t("slack.bots")}
         description={t("slack.botsHint")}
-        status={
-          <Text as="span" variant="sub">
-            {lost
-              ? "—"
-              : bots.data
-                ? allowed.length === 0
-                  ? t("slack.botsNone")
-                  : t("slack.botsCount", { count: allowed.length })
-                : null}
-          </Text>
+        badge={
+          unverified ? (
+            <Badge variant="amber">{t("isolationChecks.warning")}</Badge>
+          ) : undefined
         }
-        meta={
-          bots.error || allowed.length > 0 ? (
+        status={
+          lost
+            ? "—"
+            : bots.data
+              ? allowed.length === 0
+                ? t("slack.botsNone")
+                : t("slack.botsCount", { count: allowed.length })
+              : undefined
+        }
+        locked={manages ? undefined : t("guard.only.agentManager")}
+        result={
+          bots.error ? (
+            <LoadFailure
+              error={bots.error}
+              guidance={slackReason(bots.error, t)}
+              kept={bots.data !== undefined}
+              onRetry={() => void bots.refetch()}
+            />
+          ) : undefined
+        }
+        details={
+          unverified || allowed.length > 0 ? (
             <>
-              {bots.error ? (
-                <LoadFailure
-                  error={bots.error}
-                  guidance={slackReason(bots.error, t)}
-                  kept={bots.data !== undefined}
-                  onRetry={() => void bots.refetch()}
-                />
-              ) : null}
               {unverified ? (
                 <Text variant="sub">{t("slack.botsUnverifiedHint")}</Text>
               ) : null}
               {allowed.length > 0 ? (
-                <ul className="flex flex-wrap gap-2">
+                <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
                   {allowed.map((bot) => (
                     <li key={bot.user_id}>
                       <BotName bot={bot} />
@@ -159,18 +166,15 @@ export function SlackAllowedBots({
             </>
           ) : undefined
         }
-        control={
-          lost || !manages ? null : (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
+        actions={
+          lost || !manages ? undefined : (
+            <RowAction
               // Opening resets both writes; one still running stays tracked.
               disabled={!bots.isSuccess || busy}
               onClick={open}
             >
               {t("slack.botsEdit")}
-            </Button>
+            </RowAction>
           )
         }
       />

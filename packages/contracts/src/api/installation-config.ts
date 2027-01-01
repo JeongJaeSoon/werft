@@ -6,17 +6,18 @@ import {
 } from "../domain/isolation-check.ts";
 import { timestampSchema } from "../shared/index.ts";
 import { EXPECTED } from "../shared/setting-change.ts";
+import { REMOVED_ENV_OF } from "../shared/setting-value-checked.ts";
 import { INSTALLATION_CONFIG } from "./settings.ts";
 
 export * from "./settings.ts";
 
-/** The env variable a key was read from before the console held it. */
-export function installationConfigRemovedEnvOf(
+/** The env variables a key was read from before the console held it. */
+export const installationConfigRemovedEnvOf = (
   key: InstallationConfigKey,
-): string | undefined {
-  const entry = INSTALLATION_CONFIG[key];
-  return "removedEnv" in entry ? entry.removedEnv : undefined;
-}
+): readonly string[] =>
+  (REMOVED_ENV_OF as Partial<Record<InstallationConfigKey, readonly string[]>>)[
+    key
+  ] ?? [];
 
 export type InstallationConfigKey = keyof typeof INSTALLATION_CONFIG;
 
@@ -203,6 +204,11 @@ export const updateInstallationConfigRequestSchema = z
       .optional()
       .meta({
         description: `Sent with \`packages_redirect_hosts\`. ${EXPECTED}`,
+      }),
+    expected_session_archiving: rule("session_archiving")
+      .optional()
+      .meta({
+        description: `Sent with \`session_archiving\`. ${EXPECTED}`,
       }),
   })
   .strict();

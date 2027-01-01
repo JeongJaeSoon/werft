@@ -10,7 +10,7 @@ import {
   Field,
   FieldLabel,
   FormActions,
-  Input,
+  SettingInput,
   SettingsSection,
 } from "@werft-ai/ui";
 import { useState } from "react";
@@ -172,27 +172,26 @@ function SignInSetup({ server }: { readonly server: ListedMcpServer }) {
             </Alert>
           )}
           <OutcomeLine outcome={refusal} live />
-          <Field className="max-w-140">
+          <Field>
             <FieldLabel>{t("drive.setup.clientId")}</FieldLabel>
-            <Input
+            <SettingInput
+              kind="text"
               name="client_id"
               required
               maxLength={512}
               autoComplete="off"
-              spellCheck={false}
               defaultValue={clientId}
             />
           </Field>
-          <Field className="max-w-140">
+          <Field>
             <FieldLabel>{t("drive.setup.clientSecret")}</FieldLabel>
-            <Input
+            <SettingInput
+              kind="secret"
               name="client_secret"
-              type="password"
               required
               minLength={8}
               maxLength={16 * 1024}
               autoComplete="off"
-              spellCheck={false}
             />
           </Field>
           <FormActions>

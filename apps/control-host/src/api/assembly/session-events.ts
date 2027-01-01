@@ -2,7 +2,6 @@ import type { ApiRouter } from "../app.ts";
 import { consoleRoutes } from "../console-notifier.ts";
 import { registerEventRoutes } from "../routes/sessions/events.ts";
 import type { Access } from "./access.ts";
-import type { Catalog } from "./catalog.ts";
 import type { Databases } from "./databases.ts";
 import type { Environment } from "./environment.ts";
 import type { Sessions } from "./sessions.ts";
@@ -21,22 +20,13 @@ export function wireSessionEvents(
 
 export function sessionEventsRoutes(
   router: ApiRouter,
-  parts: Environment & Catalog & Sessions & WorkerGateway & SessionEvents,
+  parts: Environment & Sessions & WorkerGateway & SessionEvents,
 ) {
-  const {
-    sessions,
-    notifier,
-    logger,
-    shutdown,
-    installationConfig,
-    settings,
-    stream,
-  } = parts;
+  const { sessions, notifier, logger, shutdown, settings, stream } = parts;
   registerEventRoutes(router, sessions, {
     wakeup: notifier,
     logger,
     stopWaiting: shutdown.stopWaiting,
-    replayBatchBytes: () => installationConfig.get("event_replay_batch_bytes"),
     ...settings.sse,
   });
   stream.routes(router);

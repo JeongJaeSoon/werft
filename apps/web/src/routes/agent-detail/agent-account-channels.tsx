@@ -3,13 +3,7 @@ import { type ApiError, unwrap } from "@werft-ai/client";
 import type { Agent } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import { DoneNotice } from "@werft-ai/react/components";
-import {
-  RefusalNote,
-  SettingRow,
-  SettingsSection,
-  Switch,
-  Text,
-} from "@werft-ai/ui";
+import { RefusalNote, SettingRow, SettingsSection, Switch } from "@werft-ai/ui";
 import { useState } from "react";
 import { agentListsFilter, queryKeysOf } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
@@ -55,11 +49,6 @@ export function AgentAccountChannels({
   // An older server has no such setting and would refuse one in a save.
   if (on === undefined) return null;
   const label = t("agentAccountChannels.label");
-  const value = (
-    <Text as="span" variant="sub">
-      {t(on ? "agentAccountChannels.on" : "agentAccountChannels.off")}
-    </Text>
-  );
   return (
     <SettingsSection
       title={t("agentAccountChannels.title")}
@@ -67,27 +56,22 @@ export function AgentAccountChannels({
         <SettingRow
           title={label}
           description={t("agentAccountChannels.hint")}
-          meta={
-            <>
-              {/* The switch says it to whoever has one. */}
-              {manages ? null : value}
-              {save.error ? (
-                <RefusalNote>{agentRefusal(t, save.error, role)}</RefusalNote>
-              ) : null}
+          locked={manages ? undefined : t("guard.only.agentManager")}
+          result={
+            save.error ? (
+              <RefusalNote>{agentRefusal(t, save.error, role)}</RefusalNote>
+            ) : (
               <DoneNotice>{notice}</DoneNotice>
-            </>
+            )
           }
           control={
-            manages ? (
-              <Switch
-                aria-label={label}
-                checked={on}
-                aria-disabled={save.isPending || undefined}
-                onCheckedChange={(next) => {
-                  if (!save.isPending) save.mutate(next);
-                }}
-              />
-            ) : null
+            <Switch
+              checked={on}
+              aria-disabled={save.isPending || undefined}
+              onCheckedChange={(next) => {
+                if (!save.isPending) save.mutate(next);
+              }}
+            />
           }
         />
       }

@@ -16,29 +16,35 @@ import type {
 import { useWerft } from "@werft-ai/react";
 import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
-  Button,
   Code,
   ConfirmDialog,
   EmptyState,
   FieldError,
-  Input,
+  FieldLabel,
   Meter,
-  PageHeadPart,
+  RowAction,
   RowList,
+  SettingInput,
   SettingRow,
   SettingsSection,
   Skeleton,
   StatusText,
   Text,
 } from "@werft-ai/ui";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { useId, useState } from "react";
 import { agentSummariesQuery, queryKeysOf } from "../../api/queries.ts";
 import { resendHeaders } from "../../api/retry.ts";
-import { refusalText, useHasPermission, useRole } from "../../auth/guard.tsx";
+import {
+  refusalText,
+  useHasPermission,
+  useRole,
+  useWithheldReason,
+} from "../../auth/guard.tsx";
 import { AgentBudgetLink } from "../../components/budget-zero.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { type Locale, type Translate, useI18n } from "../../i18n/i18n.tsx";
+import { FormDialog } from "../settings-entries.tsx";
 
 /** The API's bound: the ledger keeps a cost as numeric(14, 6). */
 export const BUDGET_USD_MAX = 99_999_999;
@@ -63,6 +69,13 @@ export function budgetPercentOf(spent: number, limit: number): number | null {
   const of = micros(limit);
   return of === 0n ? null : Number((micros(spent) * 100n) / of);
 }
+
+/**
+ * Whether a budget above $0 may let no call through. At most the call's cost,
+ * not under it: a call that would use up the budget is refused.
+ */
+const coversNoCall = (budget: number | null, call: number | null) =>
+  budget !== null && budget > 0 && call !== null && budget <= call;
 
 /** From here the budget is called nearly used, as the home channel is told. */
 export const BUDGET_NEAR_PERCENT = 80;
@@ -287,14 +300,188 @@ export function AgentBudget({
   readonly about?: string;
 }) {
   const { t, locale } = useI18n();
-  const { client } = useWerft();
-  const queryClient = useQueryClient();
   const { usd } = OPERATIONS_MESSAGES[locale].format;
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const role = useRole();
-  const sets = useHasPermission("agent.budget.manage");
-  const key = budgetKey(client, agent.id);
+  const withheld = useWithheldReason("agent.budget.manage");
+  const sets = withheld === undefined;
   const read = useAgentBudget(agent.id);
+  const [opener, setOpener] = useState<HTMLElement | null>(null);
+
+  const title = t("agentBudget.title");
+  if (!read.data) {
+    if (budgetWithheld(read))
+      return <EmptyState framed size="sm" title={t("agent.onlyManagers")} />;
+    return (
+      <SettingsSection title={title} description={about}>
+        {read.error ? (
+          <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
+        ) : (
+          <Skeleton width="50%" label={t("status.loading.title")} />
+        )}
+      </SettingsSection>
+    );
+  }
+
+  const { limit, revision, usage, unpriced_model: unpriced } = read.data;
+  const call = read.data.turn_call_usd ?? null;
+  const small = sets && coversNoCall(limit.cost_usd, call);
+  const standing = budgetStateOf(limit, usage);
+  const state = BUDGET_STATE[standing];
+  const why = budgetStopWhy(t, limit, usage);
+  const { spent, reserved } = usage.cost_usd;
+  const percent = budgetPercentOf(spent, limit.cost_usd);
+  const period = t("agentBudget.spent.period", {
+    ...periodOf(usage.period_start, locale),
+    zone: usage.time_zone,
+  });
+
+  return (
+    <SettingsSection title={title} description={about}>
+      <OutcomeLine outcome={outcome} live />
+      {/* Not the section's `rows`: the notes go under them, as in the design. */}
+      <RowList variant="joined" aria-label={title}>
+        <SettingRow
+          title={t("agentBudget.spent")}
+          badge={
+            standing === "ok" ? null : (
+              <Text as="span" variant="meta">
+                <span className="sr-only">
+                  {t("agentBudget.state.label")}:{" "}
+                </span>
+                <StatusText status={state.status}>{t(state.key)}</StatusText>
+              </Text>
+            )
+          }
+          // Why it stopped is read without opening anything.
+          description={
+            why === null
+              ? period
+              : usage.short_of_percent === 100
+                ? why
+                : t("agentBudget.why.held.row")
+          }
+          details={
+            why !== null || splitsSpend(usage) || reserved !== 0 ? (
+              <>
+                {why === null ? null : (
+                  <>
+                    {usage.short_of_percent === 100 ? null : <div>{why}</div>}
+                    <div>{period}</div>
+                  </>
+                )}
+                <SpendSplit usage={usage} />
+                {reserved === 0 ? null : (
+                  <div>
+                    {t("agentBudget.spent.reserved", { amount: usd(reserved) })}
+                  </div>
+                )}
+              </>
+            ) : undefined
+          }
+          status={
+            <span className="tabular-nums">
+              {percent === null ? null : `${percent}% · `}
+              {t("agentBudget.spent.of", {
+                spent: usd(spent),
+                limit: usd(limit.cost_usd),
+              })}
+            </span>
+          }
+        />
+        <SettingRow
+          title={t("agentBudget.amount")}
+          description={
+            small
+              ? t("agentBudget.amount.small", { amount: usd(call ?? 0) })
+              : t("agentBudget.amount.hint")
+          }
+          status={usd(limit.cost_usd)}
+          locked={withheld}
+          opensAll
+          actions={
+            <RowAction
+              aria-label={t("limits.changeOf", {
+                name: t("agentBudget.amount"),
+              })}
+              onClick={(event) => {
+                setOutcome(null);
+                setOpener(event.currentTarget);
+              }}
+            >
+              {t("limits.change")}
+            </RowAction>
+          }
+        />
+        {unpriced ? (
+          <SettingRow
+            title={<Code>{unpriced}</Code>}
+            description={t("budgetSpend.unpriced")}
+            actions={
+              sets ? (
+                <RowAction asChild>
+                  <Link
+                    to="/settings/workspace/model-connections"
+                    hash="unpriced-models"
+                  >
+                    {t("budgetSpend.setRates")}
+                  </Link>
+                </RowAction>
+              ) : undefined
+            }
+          />
+        ) : null}
+      </RowList>
+      {about === undefined ? (
+        <Text as="p" variant="meta">
+          {t("agentBudget.note")}
+        </Text>
+      ) : null}
+      {splitsSpend(usage) ? (
+        <Text as="p" variant="meta">
+          {t("budgetSpend.convertedNote")}
+        </Text>
+      ) : null}
+      {opener ? (
+        <AmountDialog
+          agent={agent}
+          opener={opener}
+          saved={limit.cost_usd}
+          call={call}
+          revision={revision}
+          onSaved={(text) => setOutcome({ kind: "notice", text })}
+          onClose={() => setOpener(null)}
+        />
+      ) : null}
+    </SettingsSection>
+  );
+}
+
+/** The window the amount is changed in, mounted with each opening. */
+function AmountDialog({
+  agent,
+  opener,
+  saved,
+  call,
+  revision,
+  onSaved,
+  onClose,
+}: {
+  readonly agent: Pick<Agent, "id" | "name">;
+  readonly opener: HTMLElement;
+  readonly saved: number;
+  /** The most one call may cost; null when that is not known. */
+  readonly call: number | null;
+  readonly revision: string | null;
+  readonly onSaved: (text: string) => void;
+  readonly onClose: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const { usd } = OPERATIONS_MESSAGES[locale].format;
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const role = useRole();
+  const id = useId();
+  const key = budgetKey(client, agent.id);
   // Untouched, the field follows the server's value as it refreshes. The
   // revision is the one the draft was typed over: a refetch while typing
   // would otherwise replace a change this tab never showed.
@@ -302,9 +489,9 @@ export function AgentBudget({
     text: string;
     revision: string | null;
   } | null>(null);
-  const [error, setError] = useState<string>();
+  const [invalid, setInvalid] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
   const [toZero, setToZero] = useState(false);
-  const formId = useId();
 
   const save = useMutation<
     PutAgentBudgetLimitResponse,
@@ -325,15 +512,14 @@ export function AgentBudget({
           ? current
           : { ...current, limit: answer.limit, revision: answer.revision },
       );
-      setDraft(null);
-      setOutcome({
-        kind: "notice",
-        text: t(
+      onSaved(
+        t(
           answer.receipt_id === null
             ? "agentBudget.unchanged"
             : "agentBudget.saved",
         ),
-      });
+      );
+      onClose();
       // Read back: the stop judgment moves with the budget, and every screen
       // of the agent says whether it still waits for one.
       await Promise.all([
@@ -346,213 +532,84 @@ export function AgentBudget({
         // Saved elsewhere since this was read: what was typed is dropped so
         // it is typed again over the new value, not saved over it.
         setDraft(null);
-        setError(undefined);
         await queryClient.invalidateQueries({ queryKey: key });
-        setOutcome({ kind: "error", text: t("agentBudget.conflict") });
+        setRefusal(t("agentBudget.conflict"));
         return;
       }
-      setOutcome({
-        kind: "error",
-        text: refusalText(t, failure, "agent.budget.manage", role),
-      });
+      setRefusal(refusalText(t, failure, "agent.budget.manage", role));
     },
   });
 
-  const title = t("agentBudget.title");
-  // The same while it loads, so the section is not drawn anew after.
-  const framed = (section: ReactNode, onSubmit?: (event: FormEvent) => void) =>
-    sets ? (
-      <form id={formId} onSubmit={onSubmit} noValidate>
-        {section}
-      </form>
-    ) : (
-      section
-    );
-  if (!read.data) {
-    if (budgetWithheld(read))
-      return <EmptyState framed size="sm" title={t("agent.onlyManagers")} />;
-    return framed(
-      <SettingsSection title={title} description={about}>
-        {read.error ? (
-          <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
-        ) : (
-          <Skeleton width="50%" label={t("status.loading.title")} />
-        )}
-      </SettingsSection>,
-    );
-  }
-
-  const { limit, revision, usage, unpriced_model: unpriced } = read.data;
-  const saved = limit.cost_usd;
   const typed = draft?.text ?? budgetTextOf(saved);
   // Text left as it stood is no change, whatever its decimals.
   const next = typed === budgetTextOf(saved) ? saved : budgetUsdOf(typed);
-  const changed = next !== saved;
-  const call = read.data.turn_call_usd ?? null;
-  // At most this, not under it: a call that would use up the budget is refused.
-  const small = next && call !== null && next <= call ? call : null;
-  const standing = budgetStateOf(limit, usage);
-  const state = BUDGET_STATE[standing];
-  const why = budgetStopWhy(t, limit, usage);
-  const { reserved } = usage.cost_usd;
-  const figures = <Spent usage={usage} limit={saved} />;
-
   const store = (cost_usd: number) =>
     save.mutate({
       cost_usd,
       // Null is a revision too: no budget was set when the draft began.
       expected_revision: draft === null ? revision : draft.revision,
     });
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (save.isPending || !changed) return;
-    if (next === null) {
-      setError(
-        t("agentBudget.amount.invalid", {
-          max: new Intl.NumberFormat(locale).format(BUDGET_USD_MAX),
-        }),
-      );
-      return;
-    }
-    setError(undefined);
-    setOutcome(null);
-    if (next === 0) setToZero(true);
-    else store(next);
-  };
-
-  const saveButton = (
-    // aria-disabled, not disabled: Enter on it keeps the focus there.
-    <Button
-      type="submit"
-      form={formId}
-      aria-disabled={save.isPending || !changed || undefined}
-      busy={save.isPending && t("settings.saving")}
-    >
-      {t("settings.save")}
-    </Button>
-  );
-
-  return framed(
-    <SettingsSection title={title} description={about}>
-      <OutcomeLine outcome={outcome} live />
-      {/* Not the section's `rows`: the notes go under them, as in the design. */}
-      <RowList variant="joined" aria-label={title}>
-        <SettingRow
-          title={t("agentBudget.spent")}
-          badge={
-            standing === "ok" ? null : (
-              <Text as="span" variant="meta">
-                <span className="sr-only">
-                  {t("agentBudget.state.label")}:{" "}
-                </span>
-                <StatusText status={state.status}>{t(state.key)}</StatusText>
-              </Text>
-            )
-          }
-          description={t("agentBudget.spent.period", {
-            ...periodOf(usage.period_start, locale),
-            zone: usage.time_zone,
-          })}
-          meta={
-            <>
-              {/* Beside the title and state a phone has no room. */}
-              <span className="block sm:hidden">{figures}</span>
-              {why === null ? null : (
-                <Text as="span" variant="sub">
-                  {why}
-                </Text>
-              )}
-              <SpendSplit usage={usage} />
-              {reserved === 0 ? null : (
-                <Text as="span" variant="meta">
-                  {t("agentBudget.spent.reserved", { amount: usd(reserved) })}
-                </Text>
-              )}
-            </>
-          }
-          actions={<span className="hidden sm:contents">{figures}</span>}
-        />
-        {sets ? (
-          <SettingRow
-            title={t("agentBudget.amount")}
-            description={t("agentBudget.amount.hint")}
-            meta={
-              <>
-                <FieldError>{error}</FieldError>
-                {/* Mounted before it speaks, or a screen reader misses it. */}
-                <Text as="span" variant="sub" role="status">
-                  {small === null
-                    ? null
-                    : t("agentBudget.amount.small", { amount: usd(small) })}
-                </Text>
-              </>
-            }
-            control={
-              <Input
-                className="w-32 text-right tabular-nums sm:w-40"
-                name="cost_usd"
-                inputMode="decimal"
-                autoComplete="off"
-                value={typed}
-                onChange={(event) => {
-                  const text = event.target.value;
-                  setDraft((current) => ({
-                    text,
-                    revision: current === null ? revision : current.revision,
-                  }));
-                  setError(undefined);
-                }}
-              />
-            }
-            actions={
-              // On a page of other settings too, it stays by what it saves.
-              about === undefined ? (
-                <PageHeadPart at="actions">{saveButton}</PageHeadPart>
-              ) : (
-                saveButton
-              )
-            }
+  return (
+    <>
+      <FormDialog
+        open
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+        opener={opener}
+        pending={save.isPending}
+        title={t("agentBudget.amount")}
+        description={t("agentBudget.amount.hint")}
+        error={refusal}
+        submitLabel={t("settings.save")}
+        pendingLabel={t("settings.saving")}
+        onSubmit={() => {
+          setRefusal(null);
+          if (next === null) setInvalid(true);
+          else if (next === saved) onClose();
+          else if (next === 0) setToZero(true);
+          else store(next);
+        }}
+      >
+        <div className="flex min-w-0 flex-col gap-2">
+          <FieldLabel htmlFor={`${id}-amount`} className="sr-only">
+            {t("agentBudget.amount")}
+          </FieldLabel>
+          <SettingInput
+            kind="number"
+            type="text"
+            inputMode="decimal"
+            id={`${id}-amount`}
+            name="cost_usd"
+            unit="USD"
+            autoComplete="off"
+            value={typed}
+            aria-invalid={invalid || undefined}
+            aria-describedby={invalid ? `${id}-error` : undefined}
+            onChange={(event) => {
+              const text = event.target.value;
+              setDraft((current) => ({
+                text,
+                revision: current === null ? revision : current.revision,
+              }));
+              setInvalid(false);
+            }}
           />
-        ) : (
-          <SettingRow
-            title={t("agentBudget.amount")}
-            description={t("agentBudget.amount.hint")}
-            actions={
-              <Text as="span" className="whitespace-nowrap tabular-nums">
-                {usd(saved)}
-              </Text>
-            }
-          />
-        )}
-        {unpriced ? (
-          <SettingRow
-            title={<Code className="[overflow-wrap:anywhere]">{unpriced}</Code>}
-            description={t("budgetSpend.unpriced")}
-            actions={
-              sets ? (
-                <Button asChild variant="outline" size="sm">
-                  <Link
-                    to="/settings/workspace/model-connections"
-                    hash="unpriced-models"
-                  >
-                    {t("budgetSpend.setRates")}
-                  </Link>
-                </Button>
-              ) : undefined
-            }
-          />
-        ) : null}
-      </RowList>
-      {about === undefined ? (
-        <Text as="p" variant="meta">
-          {t("agentBudget.note")}
-        </Text>
-      ) : null}
-      {splitsSpend(usage) ? (
-        <Text as="p" variant="meta">
-          {t("budgetSpend.convertedNote")}
-        </Text>
-      ) : null}
+          <FieldError id={`${id}-error`}>
+            {invalid
+              ? t("agentBudget.amount.invalid", {
+                  max: new Intl.NumberFormat(locale).format(BUDGET_USD_MAX),
+                })
+              : undefined}
+          </FieldError>
+          {/* Mounted before it speaks, or a screen reader misses it. */}
+          <Text as="p" variant="sub" role="status" className="empty:hidden">
+            {coversNoCall(next, call)
+              ? t("agentBudget.amount.small", { amount: usd(call ?? 0) })
+              : null}
+          </Text>
+        </div>
+      </FormDialog>
       <ToZeroDialog
         agent={agent}
         open={toZero}
@@ -562,7 +619,6 @@ export function AgentBudget({
           store(0);
         }}
       />
-    </SettingsSection>,
-    submit,
+    </>
   );
 }

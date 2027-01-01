@@ -265,8 +265,8 @@ export function AgentDocker({ detail }: { readonly detail: AgentDetail }) {
                           ? "—"
                           : t(
                               read.docker
-                                ? "agent.packages.on"
-                                : "agent.packages.off",
+                                ? "limits.switch.on"
+                                : "limits.switch.off",
                             )}
                       </TableCell>
                       <TableCell>{levelOf(read)}</TableCell>

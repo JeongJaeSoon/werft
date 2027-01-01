@@ -11,9 +11,8 @@ import {
   SettingRow,
   SettingsSection,
   Switch,
-  Text,
 } from "@werft-ai/ui";
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { queryKeys } from "../api/queries.ts";
 import {
   permissionReason,
@@ -28,7 +27,10 @@ import type { Outcome } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { limitsIn } from "../menu/setting-places.ts";
+import { LandOnHash } from "./agent-detail/placement.tsx";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
+import { InstallationRows } from "./limit-row.tsx";
 import { sectionTarget } from "./section-target.ts";
 import { WorkspaceDanger } from "./workspace-danger.tsx";
 import {
@@ -86,6 +88,7 @@ export function WorkspaceSettingsScreen() {
         ]}
       >
         <ToastProvider dismissLabel={t("common.dismiss")}>
+          <LandOnHash />
           <Basics />
           <MemoryCeilingSetting />
           <AllowRules
@@ -112,13 +115,13 @@ function Basics() {
       rows={
         <>
           <WorkspaceNameRow />
+          <InstallationRows ids={limitsIn("general", "basics")} />
           <SettingRow
-            stackOnPhone
             title={t("workspace.id")}
             description={t("workspace.idHint")}
-            meta={
+            result={
               // Mounted while empty, so the failure put in later is read out.
-              <output className={refused ? "text-description" : "sr-only"}>
+              <output className="block text-description">
                 {refused ? t("apiKeys.copyIdFailed") : null}
               </output>
             }
@@ -149,7 +152,7 @@ function Basics() {
           />
           {transfers ? (
             <SettingRow
-              stackOnPhone
+              opensAll
               title={t("menu.settingsTransfer")}
               description={t("settingsTransfer.rowHint")}
               actions={
@@ -185,8 +188,6 @@ export function WebFetchPreflight({
   const role = useRole();
   const workspaceId = me?.workspace?.id ?? "";
   const enabled = me?.workspace?.settings.web_fetch_preflight ?? false;
-  const hintId = useId();
-  const reasonId = useId();
   const reason = useHasPermission("workspace.manage")
     ? undefined
     : permissionReason(t, "workspace.manage", role);
@@ -220,35 +221,15 @@ export function WebFetchPreflight({
 
   return (
     <SettingRow
-      title={t("workspace.webFetchLabel")}
-      meta={
-        <>
-          <Text as="div" variant="meta" id={hintId}>
-            {t("workspace.webFetchHint")}
-          </Text>
-          {reason === undefined ? null : (
-            <Text as="div" variant="meta" id={reasonId}>
-              {reason}
-            </Text>
-          )}
-        </>
-      }
-      status={
-        <Text
-          as="div"
-          variant="meta"
-          aria-hidden="true"
-          className="min-w-6 text-right"
-        >
-          {t(enabled ? "workspace.switchOn" : "workspace.switchOff")}
-        </Text>
-      }
+      id="web_fetch_preflight"
+      title={t("setting.web_fetch_preflight.name")}
+      description={t("workspace.webFetchHint")}
+      locked={reason}
       control={
         <Switch
           checked={enabled}
-          aria-describedby={reason === undefined ? hintId : reasonId}
           aria-disabled={save.isPending || undefined}
-          disabled={reason !== undefined || me?.workspace === undefined}
+          disabled={me?.workspace === undefined}
           onCheckedChange={(next) => save.mutate(next)}
         />
       }

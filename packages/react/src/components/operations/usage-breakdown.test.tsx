@@ -220,7 +220,7 @@ describe("나눠 보기 카드", () => {
       rows: rows(1).map((row) => ({ ...row, conversation })),
       totals: { ...figures(1, "100"), conversation },
     });
-    expect(getByRole("columnheader", { name: "그 가운데 대화" })).toBeTruthy();
+    expect(getByRole("columnheader", { name: "대화 비용" })).toBeTruthy();
   });
 
   test("줄마다의 비용을 더하면 전체 합계다: 접은 표의 나머지 줄까지", () => {
@@ -405,7 +405,7 @@ describe("나눠 보기 카드", () => {
     expect(within(table).getAllByRole("columnheader")[0]?.textContent).toBe(
       "사람",
     );
-    expect(names(table)).toEqual(["Alice", "사람 없이 시작"]);
+    expect(names(table)).toEqual(["Alice", "사람 외 시작"]);
     ko.unmount();
     const ja = withPlatform(
       <UsageBreakdown

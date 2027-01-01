@@ -122,7 +122,7 @@ describe("로그인 공급자 목록", () => {
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows.map((row) => row.textContent)).toEqual([
       expect.stringContaining("Acme SSOhttps://idp.example.com초안"),
-      expect.stringContaining("Googlehttps://accounts.google.com켜짐"),
+      expect.stringContaining("Googlehttps://accounts.google.com켬"),
     ]);
     expect(
       within(rows[0] as HTMLElement).getByText("테스트한 적 없음"),
@@ -305,20 +305,15 @@ describe("로그인 공급자 상세", () => {
     expectSectionsGap(zone?.parentElement);
   });
 
-  test("the issuer, redirect URI and client ID are set to one line, whole in their title, the URLs beside copy buttons described as theirs", async () => {
+  test("the issuer, redirect URI and client ID are there whole, the URLs beside copy buttons described as theirs", async () => {
     const issuer =
       "https://sso.example.test/application/o/fakeworkspace/?a=b&c";
     const clientId =
       "123456789012-abcdefghijklmnopqrstuvwxyz0123.apps.example.test";
     renderAt(PAGE, routes([filled({ issuer, client_id: clientId })]));
     await screen.findByRole("heading", { level: 1, name: "Acme SSO" });
-    for (const value of [issuer, REDIRECT, clientId]) {
-      const code = screen.getByText(value);
-      expect(code.tagName).toBe("CODE");
-      expect(code.className).toContain("truncate");
-      expect(code.className).not.toContain("wrap-anywhere");
-      expect(code.getAttribute("title")).toBe(value);
-    }
+    for (const value of [issuer, REDIRECT, clientId])
+      expect(screen.getByText(value).tagName).toBe("CODE");
     const copies = screen.getAllByRole("button", { name: "복사" });
     expect(
       copies.map((button) =>
@@ -330,20 +325,12 @@ describe("로그인 공급자 상세", () => {
     ).toEqual(["Issuer", "Redirect URI"]);
   });
 
-  test("a provider never tested says so with a focusable warning, and turning on stays withheld", async () => {
+  test("a provider never tested says so and what it takes, and turning on stays withheld", async () => {
     renderAt(PAGE, routes([filled()]));
-    const warning = await screen.findByRole("button", {
-      name: "테스트한 적 없음",
-    });
-    expect(warning.getAttribute("aria-describedby")).toBeTruthy();
-    expect(
-      (warning.getAttribute("aria-describedby") ?? "")
-        .split(" ")
-        .map((id) => document.getElementById(id)?.textContent ?? "")
-        .join(""),
-    ).toBe("지금 설정으로 테스트 로그인이 통과해야 켤 수 있습니다.");
-    warning.focus();
-    expect(document.activeElement === warning).toBe(true);
+    const row = (await screen.findByText("테스트한 적 없음")).closest("li");
+    expect(row?.textContent).toContain(
+      "지금 설정으로 테스트 로그인이 통과해야 켤 수 있습니다.",
+    );
     expect(withheld(screen.getByRole("button", { name: "켜기" }))).toBe(
       "지금 설정으로 테스트 로그인이 통과해야 켤 수 있습니다.",
     );

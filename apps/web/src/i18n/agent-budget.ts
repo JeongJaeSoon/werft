@@ -8,6 +8,8 @@ export const agentBudgetKo = {
   "agentBudget.state.stop": "멈춤",
   "agentBudget.why.held":
     "쓴 금액에, 끝났지만 비용을 아직 모르는 호출이 잡아 둔 금액을 더하면 예산을 다 써서 멈췄습니다. 비용이 확인되어 금액이 돌아오면 풀립니다.",
+  "agentBudget.why.held.row":
+    "비용을 아직 모르는 호출이 남은 예산을 모두 잡아 두어 멈췄습니다.",
   "agentBudget.why.shortStop":
     "남은 예산이 모델을 한 번 부르기에 모자라 멈췄습니다.",
   "agentBudget.spent": "이번 달 사용한 예산",
@@ -46,6 +48,8 @@ export const agentBudgetEn: Record<keyof typeof agentBudgetKo, string> = {
   "agentBudget.state.stop": "Stopped",
   "agentBudget.why.held":
     "Stopped because what is spent and what calls that ended at a cost not known yet hold together use up the budget. It lifts when that cost is known and the rest comes back.",
+  "agentBudget.why.held.row":
+    "Stopped: calls at a cost not known yet hold the rest of the budget.",
   "agentBudget.why.shortStop":
     "Stopped: what is left of the budget is not enough for one model call.",
   "agentBudget.spent": "Used this month",
@@ -84,6 +88,8 @@ export const agentBudgetJa: Record<keyof typeof agentBudgetKo, string> = {
   "agentBudget.state.stop": "停止",
   "agentBudget.why.held":
     "使った金額に、終わったものの費用がまだ分からない呼び出しが確保した金額を加えると予算を使い切るため、停止しています。費用が確認されて金額が戻ると再開します。",
+  "agentBudget.why.held.row":
+    "費用がまだ分からない呼び出しが残りの予算を確保しているため、停止しています。",
   "agentBudget.why.shortStop":
     "残りの予算がモデルを1回呼び出すには足りないため、停止しています。",
   "agentBudget.spent": "今月の使用額",

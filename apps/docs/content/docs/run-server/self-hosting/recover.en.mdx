@@ -98,7 +98,7 @@ kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
 
 ### Run a one-shot reconciler inspection [#reconciler-1회-진단과-실행]
 
-Use this when the state in the database and the real containers seem to differ. The first command only shows what it would repair. Review the result, then repair with the second. Nothing is repaired while **State repair: log without fixing** is on in the console's session rules.
+Use this when the state in the database and the real containers seem to differ. The first command only shows what it would repair. Review the result, then repair with the second. Nothing is repaired while **State repair: log only** is on in the console's session rules.
 
 ```bash
 RECONCILER_CONTAINER='<this-installation-reconciler-container-id>'

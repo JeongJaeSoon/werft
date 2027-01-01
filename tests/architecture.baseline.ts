@@ -545,7 +545,6 @@ export const baseline: Baseline = {
   ],
   lineCap: {
     "apps/egress-proxy/src/credential.ts": 2028,
-    "apps/web/src/routes/achievement-rules.tsx": 1785,
     "apps/web/src/routes/settings-skill-repository.tsx": 2557,
     "apps/worker/src/session-checkpoints.ts": 2052,
     "apps/worker/src/worker-host.ts": 3344,
@@ -648,6 +647,7 @@ export const pathFixed: readonly string[] = [
   "packages/contracts/src/shared/error-definitions.ts",
   "packages/contracts/src/shared/execution.ts",
   "packages/contracts/src/shared/input-rules.ts",
+  "packages/contracts/src/shared/setting-value.ts",
   "packages/contracts/src/shared/settings.ts",
   "packages/db/src/memory/secret-scans.ts",
   "packages/db/src/migrate.ts",
@@ -656,6 +656,7 @@ export const pathFixed: readonly string[] = [
   "packages/db/src/pool.ts",
   "packages/db/src/schema.ts",
   "packages/db/src/sessions/component-addresses.ts",
+  "packages/db/src/sessions/retired-config.ts",
   "packages/db/src/sessions/scheduler-wake.ts",
   "packages/db/src/slack-wake.ts",
   "packages/db/src/surface/earlier-work.ts",

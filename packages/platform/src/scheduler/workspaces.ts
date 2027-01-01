@@ -67,17 +67,21 @@ async function workspaceTtlsOf(
 }
 
 /**
- * This reclaim's minimum workspace age in ms; null while the settings refuse
- * it, and then no listed workspace is reclaimed and the pass fails.
+ * Whether a listed workspace is old enough for this reclaim to judge; null
+ * while the age once set cannot be read, and then no listed workspace is
+ * reclaimed and the pass fails.
  */
-async function workspaceMinAgeMsOf(
-  options: Pick<ReclaimOptions, "logger" | "workspaceGcMinAgeSec">,
-): Promise<number | null> {
-  if (options.workspaceGcMinAgeSec === undefined) {
-    return DEFAULT_WORKSPACE_GC_MIN_AGE_SEC * 1_000;
-  }
+async function oldEnoughOf(
+  options: Pick<
+    ReclaimOptions,
+    "logger" | "workspaceGcMinAgeSec" | "workspaceGcSetAgeSec"
+  >,
+): Promise<((workspace: ManagedWorkspace) => boolean) | null> {
+  const minAgeSec =
+    options.workspaceGcMinAgeSec ?? DEFAULT_WORKSPACE_GC_MIN_AGE_SEC;
+  let setAgeSec: number;
   try {
-    return (await readSetting(options.workspaceGcMinAgeSec)) * 1_000;
+    setAgeSec = (await readSetting(options.workspaceGcSetAgeSec ?? null)) ?? 0;
   } catch (error) {
     if (!(error instanceof InstallationConfigUnavailableError)) throw error;
     options.logger.warn(
@@ -86,6 +90,11 @@ async function workspaceMinAgeMsOf(
     );
     return null;
   }
+  const now = Date.now();
+  return ({ ageFixed, createdAt }) => {
+    const ageSec = ageFixed ? minAgeSec : Math.max(minAgeSec, setAgeSec);
+    return createdAt.getTime() <= now - ageSec * 1_000;
+  };
 }
 
 /**
@@ -128,8 +137,8 @@ export async function collectWorkspaces(
   }
   // After the pending claims: those were decided under the TTLs of their
   // own pass, and one left unsettled keeps its session from resuming.
-  const minAgeMs = await workspaceMinAgeMsOf(options);
-  if (minAgeMs === null) {
+  const oldEnough = await oldEnoughOf(options);
+  if (oldEnough === null) {
     summary.settingsUnread = true;
     return;
   }
@@ -144,12 +153,9 @@ export async function collectWorkspaces(
   // still a failure, and a pass that keeps failing here keeps leaking disk.
   let workspaces: ManagedWorkspace[];
   try {
-    const oldest = Date.now() - minAgeMs;
     const listed = await listWorkspaces.call(backend);
     summary.workspacesScanned = listed.length;
-    workspaces = listed.filter(
-      (workspace) => workspace.createdAt.getTime() <= oldest,
-    );
+    workspaces = listed.filter(oldEnough);
   } catch (error) {
     summary.workspaceScanFailed = true;
     logger.error("Listing workspaces for reclaim failed; none reclaimed", {

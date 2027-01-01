@@ -2,17 +2,17 @@ import { expect, test } from "bun:test";
 import { SLACK_NOTICE_MESSAGES, type UserLocale } from "@werft-ai/contracts";
 import { CONSOLE_NAMES } from "@werft-ai/contracts/console-menu";
 import {
-  executionLimitsEn,
-  executionLimitsJa,
-  executionLimitsKo,
-} from "../apps/web/src/i18n/execution-limits.ts";
+  settingRowsEn,
+  settingRowsJa,
+  settingRowsKo,
+} from "../apps/web/src/i18n/setting-rows.ts";
 
 // A Slack notice that names a setting to raise names it as the Session rules
 // screen labels it, in each language, quoted as that language quotes.
 const SCREEN: Record<UserLocale, Record<string, string>> = {
-  ko: executionLimitsKo,
-  en: executionLimitsEn,
-  ja: executionLimitsJa,
+  ko: settingRowsKo,
+  en: settingRowsEn,
+  ja: settingRowsJa,
 };
 const quoted: Record<UserLocale, (label: string) => string> = {
   ko: (label) => `'${label}'`,
@@ -20,7 +20,10 @@ const quoted: Record<UserLocale, (label: string) => string> = {
   ja: (label) => `「${label}」`,
 };
 const NAMED = {
-  sessionLimitSpend: ["limits.cost.title", "limits.tokens.title"],
+  sessionLimitSpend: [
+    "setting.session_cost_limit_usd.name",
+    "setting.session_token_limit.name",
+  ],
 } as const;
 // No setting lets a metered call through to a model of unknown price, so
 // these notices point to no limit to raise.

@@ -667,7 +667,7 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.unsettled":
     "この会話には結果を確認できていない作業があります",
   "hiddenConversations.unsettledHint":
-    "確認のために残してある作業領域のファイルも一緒に削除します。確認が必要なら、削除する前に済ませてください。",
+    "確認のために残してある作業スペースのファイルも一緒に削除します。確認が必要なら、削除する前に済ませてください。",
   "hiddenConversations.unsettledUnseen":
     "閲覧できない会話のため、結果を確認できていない作業があるかどうかはお知らせできません。",
   "hiddenConversations.when":

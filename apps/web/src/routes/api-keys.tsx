@@ -44,6 +44,7 @@ import {
   RelativeTime,
   RowAction,
   RowLines,
+  SettingInput,
   SettingRow,
   SettingsSection,
   Table,
@@ -822,10 +823,10 @@ function NameField({
 }) {
   const { t } = useI18n();
   return (
-    <Field className="w-full">
+    <Field>
       <FieldLabel>{t("apiKeys.name")}</FieldLabel>
-      <Input
-        className="max-w-sm"
+      <SettingInput
+        kind="text"
         autoComplete="off"
         maxLength={API_KEY_NAME_MAX}
         value={value}

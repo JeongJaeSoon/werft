@@ -86,7 +86,7 @@ Most data is never deleted by itself. Content is deleted in two ways: you turn o
 | --- | --- | --- | --- | --- |
 | Sessions, turns, inputs, receipts, tool audits, PRs, usage ledger | PostgreSQL | Indefinite | Unused session cleanup clears content and push records | Session rule "Delete unused sessions" |
 | Result and timing of each model call (`model_calls`) | PostgreSQL / `model-call-archive/` | Indefinite. [Calls of old days can be moved to the bucket](#모델-호출-보관). The fields are listed below the table | None (kept when sessions are cleaned up) | None |
-| Session events | PostgreSQL / `session-archive/` | Indefinite | Moved from DB by archive job; deleted by purge | Session rules "Move history of sessions idle for" / "Delete unused sessions" |
+| Session events | PostgreSQL / `session-archive/` | Indefinite | Moved from DB by archive job; deleted by purge | Session rules "Record archiving" / "Delete unused sessions" |
 | Authorization decisions, tool call audits, outbound access (addresses reached, addresses blocked, requests sent through a registered connection) | PostgreSQL | Indefinite. The audit log shows only those within the default `90`d (`30`–`3650`d) | None | `POST /v1/workspaces/{id}/audit-retention` (the period shown) |
 | How each worker was decided to run, what set an agent moving, and removals of a Slack app | PostgreSQL | Indefinite | None | None |
 | Installed versions of public packages (`package_versions`, `session_package_versions`) | PostgreSQL | Indefinite. When each version was first and last installed, and the versions each session installed. A version fetched without waiting also says why | The per-session rows go when unused sessions are cleaned up or a conversation is deleted. The version rows stay (they name no session) | None |
@@ -151,7 +151,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/session-purge.ts
 
 ## Session event archive [#세션-이벤트-보관]
 
-The session rule **Move history of sessions idle for** (default `180` days) moves the events of long-idle sessions to `session-archive/` in the checkpoint bucket. It runs only in the `locked` protection mode. **At first it only counts.** To really move them, change **What the move job does**.
+The session rule **Record archiving** moves the events of sessions idle longer than the days you set (`180` at first) to `session-archive/` in the checkpoint bucket. It runs only in the `locked` protection mode. **At first it only counts.** Choose **Move** to really move them, or **Not moved** to turn it off.
 
 <Callout type="warn" title="The moved files are the only copy">
 [Back up](/run-server/self-hosting/backup-and-restore#kubernetes-설치) the bucket together with the database.

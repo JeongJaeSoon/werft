@@ -44,6 +44,7 @@ export function AgentInstructionsField({
   rows,
   value,
   max,
+  autoFocus,
   onChange,
 }: {
   readonly label: string;
@@ -51,6 +52,8 @@ export function AgentInstructionsField({
   readonly rows: number;
   readonly value: string;
   readonly max: number;
+  /** For a field that takes the place of the button that opened it. */
+  readonly autoFocus?: boolean;
   readonly onChange: (text: string) => void;
 }) {
   const { t, locale } = useI18n();
@@ -61,6 +64,7 @@ export function AgentInstructionsField({
       <FieldLabel>{label}</FieldLabel>
       <Textarea
         rows={rows}
+        autoFocus={autoFocus}
         className="font-mono"
         value={value}
         onChange={(event) => onChange(event.target.value)}

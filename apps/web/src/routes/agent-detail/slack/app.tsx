@@ -309,19 +309,18 @@ export function SlackAppSection({
         title={appName}
         status={status}
         description={
-          <span className="flex flex-wrap items-center gap-x-2">
-            {record.app_id ? (
-              <>
-                {t("slack.appId")} <Code>{record.app_id}</Code>
-              </>
-            ) : (
-              t("workspace.slackAppsNoId")
-            )}
-            <span aria-hidden="true">·</span>
-            <span>
-              {t("workspace.slackAppsUpdated")} {updated}
-            </span>
-          </span>
+          record.app_id ? (
+            <>
+              {t("slack.appId")} <Code>{record.app_id}</Code>
+            </>
+          ) : (
+            t("workspace.slackAppsNoId")
+          )
+        }
+        meta={
+          <>
+            {t("workspace.slackAppsUpdated")} {updated}
+          </>
         }
         actions={
           <>

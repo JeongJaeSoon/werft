@@ -57,7 +57,7 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
     sessionLimitSpend:
       "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 오너가 " +
       LIMITS.ko +
-      "에서 닿은 한도를 모두('세션 하나의 비용 최대치', '세션 하나의 토큰 최대치' 가운데 하나나 둘 다) 올리면 풀려요",
+      "에서 닿은 한도를 모두('세션당 최대 비용', '세션당 최대 토큰' 가운데 하나나 둘 다) 올리면 풀려요",
     budgetReserve:
       "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않았어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 오너가 월 예산을 올리면 풀려요",
     budgetHeld:
@@ -116,7 +116,7 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
     sessionLimitSpend:
       "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限に達するため、モデルを呼び出せませんでした。ワークスペースオーナーが「" +
       LIMITS.ja +
-      "」で、達した上限をすべて(「1セッションの最大コスト」「1セッションの最大トークン数」のどちらか、または両方)上げると解除されます",
+      "」で、達した上限をすべて(「セッションあたりの最大コスト」「セッションあたりの最大トークン数」のどちらか、または両方)上げると解除されます",
     budgetReserve:
       "このエージェントの今月の予算は少し残っていますが、1回の呼び出しには足りないため、モデルを呼び出しませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースオーナーに月間予算を上げてもらってください",
     budgetHeld:
@@ -173,7 +173,7 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
     sessionLimitUnknownPrice:
       "The cost can't be counted, so the model was not called: the requested model has no known price for this call, or an earlier call in this task had a cost that could not be counted (in that case this task calls no further model). Start a new task on a model with a known price or ask a workspace owner",
     sessionLimitSpend:
-      "With this call's expected usage, this session would reach its cost or token limit, so the model could not be called. It lifts when a workspace owner raises every limit reached (“Most one session may cost”, “Most tokens one session may use”, or both) under " +
+      "With this call's expected usage, this session would reach its cost or token limit, so the model could not be called. It lifts when a workspace owner raises every limit reached (“Max cost per session”, “Max tokens per session”, or both) under " +
       LIMITS.en,
     budgetReserve:
       "This agent has a little of this month's budget left, but too little for one call, so the model was not called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the monthly budget",
