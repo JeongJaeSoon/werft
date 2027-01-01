@@ -270,6 +270,11 @@ export type AppNavItemProps = Omit<ComponentProps<"button">, "type"> & {
    */
   readonly asChild?: boolean | undefined;
   /**
+   * The row as a link to this address, for one that says itself whether it is
+   * `current`. A router link goes in with `asChild`.
+   */
+  readonly href?: string | undefined;
+  /**
    * The tooltip. Left out, it is the row's words and count; pass it when the
    * words are not plain text.
    */
@@ -296,6 +301,7 @@ export function AppNavItem({
   variant = "row",
   only,
   asChild = false,
+  href,
   title,
   className,
   children,
@@ -384,8 +390,11 @@ export function AppNavItem({
       )}
     </>
   );
-  return child ? (
-    cloneElement(child, shared, content)
+  if (child) return cloneElement(child, shared, content);
+  return href !== undefined ? (
+    <a {...(shared as ComponentProps<"a">)} href={href}>
+      {content}
+    </a>
   ) : (
     <button type="button" {...shared}>
       {content}

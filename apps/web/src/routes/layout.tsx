@@ -8,10 +8,10 @@ import {
   useSearch,
 } from "@tanstack/react-router";
 import { ApiError, isApiError, unwrap } from "@werft-ai/client";
-import { UNDER_MENU } from "@werft-ai/contracts/console-menu";
 import { queryScopeOf, sessionQuery } from "@werft-ai/core";
 import {
   QueryScopeProvider,
+  UNDER_MENU,
   useConsoleStream,
   useWerft,
 } from "@werft-ai/react";

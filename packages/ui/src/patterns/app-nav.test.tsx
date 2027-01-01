@@ -225,6 +225,18 @@ describe("AppNav", () => {
     expect(link.querySelector("svg")).not.toBeNull();
   });
 
+  test("href를 준 줄은 스스로 링크이고, 지금 쪽인지는 준 대로 말한다", () => {
+    const { getByRole } = render(
+      <AppNavItem href="/operations/usage" aria-expanded={true}>
+        현황
+      </AppNavItem>,
+    );
+    const link = getByRole("link", { name: "현황" });
+    expect(link.getAttribute("href")).toBe("/operations/usage");
+    expect(link.getAttribute("aria-expanded")).toBe("true");
+    expect(link.getAttribute("aria-current")).toBeNull();
+  });
+
   test("배지의 수는 줄의 이름과 툴팁에 들어간다", () => {
     const { getByRole } = render(<Sidebar />);
     const inbox = getByRole("link", { name: "수신함 답변 대기 1,000건 이상" });

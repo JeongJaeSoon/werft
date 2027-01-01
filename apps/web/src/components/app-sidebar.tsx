@@ -190,7 +190,7 @@ function FootRows({
   const inSessions = /^\/(?:my-)?sessions(?:\/|$)/.test(pathname);
   // Not a <Link>: one marks its address current by itself, and without an
   // overview the row under this one has the same address.
-  const { "aria-current": _, ...overview } = useLinkProps({
+  const overview = useLinkProps({
     to: (home ?? under[0])?.to ?? "/",
     onClick: onNavigate,
   });
@@ -213,11 +213,11 @@ function FootRows({
         icon={<LayoutDashboard aria-hidden="true" />}
         end={<Holds open={inFigures} />}
         current={here === "home"}
-        asChild={true}
+        href={overview.href}
+        onClick={overview.onClick as AppNavItemProps["onClick"]}
+        aria-expanded={inFigures}
       >
-        <a {...overview} href={overview.href} aria-expanded={inFigures}>
-          {t("menu.home")}
-        </a>
+        {t("menu.home")}
       </AppNavItem>
       {inFigures
         ? under.map((item) => (

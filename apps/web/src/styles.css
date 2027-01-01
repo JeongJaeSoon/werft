@@ -50,7 +50,7 @@ html {
   }
 }
 
-.web-shell__main {
+main {
   /* biome-ignore lint/suspicious/noUnknownAtRules: a Tailwind 4 directive */
   @variant max-md {
     /* A page's tabs and the rule under them, for a talk as high as the rest. */
