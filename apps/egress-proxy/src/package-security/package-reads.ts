@@ -633,8 +633,7 @@ export function createPackageReads(
         );
       }
       case "go": {
-        // The mirror dates a version's files by when it first had them. The
-        // time in a `.info` is the commit's, which its author writes.
+        // The mirror dates a version's files by when it first had them.
         const path = `${read.base}${goEncode(version)}.mod`;
         const mod = await askAt(own, "HEAD", path, signal);
         const at = timeOf(mod?.headers.get("last-modified"));

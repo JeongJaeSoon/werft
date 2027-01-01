@@ -34,8 +34,8 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
   function registry(): { port: number; seen: Seen[] } {
     const seen: Seen[] = [];
     const [month, twoDays, today] = [ago(30), ago(2), ago(0)];
-    // As proxy.golang.org answers: a `.info` tells the commit's time and has
-    // no date of its own, and a version's other files the day it got them.
+    // As proxy.golang.org answers: a version's files but its `.info` carry the
+    // day it got them.
     const info = (version: string) =>
       Response.json({ Version: version, Time: ago(900).toISOString() });
     const dated = (at: Date | undefined) =>
@@ -316,7 +316,7 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
     expect(await old.text()).toBe("file");
   });
 
-  test("a Go list leaves out a version the mirror got lately, whatever time its commit has", async () => {
+  test("a Go list leaves out a version the mirror got lately", async () => {
     const go = registry();
     const { get } = proxy(go.port);
     const response = await get("/go/example.com/!azure/mod/@v/list");
