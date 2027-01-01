@@ -130,6 +130,8 @@ description: "エージェントのツール呼び出しが許可、拒否、確
 
 個人の API キーとエージェント API キーでは承認できません。[ゲスト](/integrations/slack#guest-use)も承認できません。メンバーかどうか確認できない人は、メンバーが頼んだ作業を承認できません。
 
+自分のアカウントを使うかどうかと、その回答を投稿するかどうかのカードは、セッションの種類に関係なく、依頼した本人だけが押せます（[チャンネルのスレッド](/agents/mcp-servers#slack-account-card)、[ほかの人も見る Web のセッション](/agents/mcp-servers#web-account-card)）。
+
 拒否すると作業はその場で止まり、人がもう一度話すまで続きません（[拒否すると止まる](/sessions/waiting-and-resume#denial)）。[コードチャンネルに移した作業](/integrations/github-work#code-channel)は、両方のチャンネルにいる人だけが承認できる場合があります。
 
 ### ルーティンは誰にも確認しない [#routine-asks-no-one]

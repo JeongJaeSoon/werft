@@ -1,0 +1,281 @@
+import { expect, test } from "bun:test";
+import {
+  type SessionOwnAccountWork,
+  THREAD_POST_REQUEST_TOOL,
+} from "@werft-ai/contracts";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { agentServer } from "../test-support/fake-agents.ts";
+import { apiError, json, memberMe, USER_ID } from "../test-support/fake-api.ts";
+import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
+import { appHarness } from "../test-support/render-app.tsx";
+
+const { renderAt, screen, waitFor, within } = await appHarness();
+const AT = "2026-12-02T00:00:00.000Z";
+const OWN = crypto.randomUUID();
+const ASK = crypto.randomUUID();
+const ANSWER = "지난주 결함은 세 건입니다.";
+
+type Work = SessionOwnAccountWork;
+type Step = NonNullable<Work["items"][number]["yours"]>["step"];
+
+const MINE = { user_id: USER_ID, name: "민지" };
+
+const mine = (step: Step, server_name = "linear"): Work => ({
+  items: [
+    {
+      turn_id: "1",
+      status: "waiting",
+      requester: MINE,
+      yours: {
+        ask_id: ASK,
+        step,
+        server_name,
+        session_id: ["ask", "connect", "declined"].includes(step) ? null : OWN,
+      },
+    },
+  ],
+  posts: [],
+});
+const theirs = (status: "waiting" | "posted" | "stopped"): Work => ({
+  items: [{ turn_id: "1", status, requester: MINE, yours: null }],
+  posts: [],
+});
+const posted = (work: Work, server_names = ["linear"]): Work => ({
+  ...work,
+  posts: [
+    {
+      id: crypto.randomUUID(),
+      turn_id: "1",
+      requester: MINE,
+      text: ANSWER,
+      server_names,
+      posted_at: AT,
+    },
+  ],
+});
+
+/** A session with one ended turn, over what `work` says at each read. */
+function open(
+  work: () => Work,
+  {
+    over = {},
+    answer = () => new Response(null, { status: 204 }),
+  }: { over?: object; answer?: () => Response } = {},
+) {
+  const session = {
+    ...workSessionDetail(workSession("주간 결함 정리", "idle")),
+    ...over,
+  };
+  const at = `/v1/sessions/${session.id}`;
+  const sent: unknown[] = [];
+  const taken =
+    (reply: () => Response) =>
+    async (request: Request): Promise<Response> => {
+      sent.push(await request.json());
+      return reply();
+    };
+  const frames = [
+    ["assistant", { type: "assistant", text: "linear 계정이 필요합니다." }],
+    ["result", { type: "result", subtype: "success" }],
+  ]
+    .map(
+      ([event, data], index) =>
+        `id: ev_${index}\nevent: ${event}\ndata: ${JSON.stringify({
+          schema_version: 1,
+          session_id: session.id,
+          turn_id: "1",
+          attempt_id: null,
+          occurred_at: AT,
+          data,
+        })}\n\n`,
+    )
+    .join("");
+  renderAt(`/sessions/${session.id}`, {
+    ...agentServer().routes,
+    "GET /v1/auth/me": () => json(200, memberMe()),
+    [`GET ${at}`]: () => json(200, session),
+    [`GET ${at}/pending-requests`]: () =>
+      json(200, { answerable: true, items: [] }),
+    [`GET /v1/sessions/${OWN}/pending-requests`]: () =>
+      json(200, {
+        answerable: true,
+        items: [
+          {
+            kind: "permission",
+            request_id: "req_post",
+            turn_id: "1",
+            attempt_id: "att_1",
+            created_at: AT,
+            expires_at: "2099-01-01T00:00:00.000Z",
+            tool: THREAD_POST_REQUEST_TOOL,
+            input: { text: ANSWER },
+            summary: {
+              verb: { key: "action.tool.postToThread" },
+              target: null,
+              excerpt: null,
+              details: [],
+            },
+          },
+        ],
+      }),
+    [`GET ${at}/turns`]: () =>
+      json(200, {
+        items: [
+          {
+            turn_id: "1",
+            session_id: session.id,
+            message: "결함을 정리해 줘",
+            status: "completed",
+            channel: "web",
+            created_by: null,
+            slack_permalink: null,
+            terminal_reason: null,
+            checkpoint_revision: null,
+            created_at: AT,
+            started_at: AT,
+            ended_at: AT,
+          },
+        ],
+        next_cursor: null,
+      }),
+    [`GET ${at}/events`]: (request: Request) =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(frames));
+            request.signal.addEventListener("abort", () =>
+              controller.error(new DOMException("aborted", "AbortError")),
+            );
+          },
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+      ),
+    [`GET ${at}/own-account-work`]: () => json(200, work()),
+    [`POST /v1/account-asks/${ASK}/answer`]: taken(answer),
+    [`POST /v1/sessions/${OWN}/answers`]: taken(() =>
+      json(200, { status: "accepted" }),
+    ),
+  });
+  return sent;
+}
+
+const button = (name: string) => screen.findByRole("button", { name });
+const buttons = (name: string) => screen.queryAllByRole("button", { name });
+const says = (text: string) =>
+  waitFor(() => expect(document.body.textContent).toContain(text));
+
+test("the person who asked is asked whether to use their account, and what they pressed stands before the server has a later step", async () => {
+  const user = await setupUser();
+  const sent = open(() => mine("ask"));
+  const use = await button("쓰기");
+  await says("이 세션에서 내 linear 계정을 쓸까요?");
+  await says("나에게만 표시");
+  await user.click(use);
+  await says("내 linear 계정을 씁니다.");
+  expect(sent).toEqual([{ choice: "use" }]);
+  expect(buttons("쓰기")).toHaveLength(0);
+});
+
+test("not using it says so, and what would", async () => {
+  const user = await setupUser();
+  const sent = open(() => mine("ask"));
+  await user.click(await button("하지 않기"));
+  await says("이 세션에서는 내 linear 계정을 쓰지 않습니다.");
+  expect(sent).toEqual([{ choice: "decline" }]);
+});
+
+test("with no account yet the card leads to where it is connected, and uses nothing", async () => {
+  open(() => mine("connect"));
+  const link = await screen.findByRole("link", { name: "계정 연결" });
+  expect(link.getAttribute("href")).toBe(
+    "/account?server=linear#linked-accounts",
+  );
+  expect(buttons("쓰기")).toHaveLength(0);
+  expect(buttons("하지 않기")).toHaveLength(1);
+});
+
+test("an answer that is refused says why beside the buttons, which stay", async () => {
+  const user = await setupUser();
+  open(() => mine("ask"), {
+    answer: () => apiError(409, "REQUEST_EXPIRED", "over"),
+  });
+  await user.click(await button("쓰기"));
+  await says("이미 답했거나 더는 답할 수 없는 물음입니다.");
+  expect(buttons("쓰기")).toHaveLength(1);
+});
+
+test.each([
+  ["세션에 올리기", "allow"],
+  ["올리지 않기", "deny"],
+])(
+  "the answer stands whole above the card, and %s answers for it",
+  async (name, action) => {
+    const user = await setupUser();
+    const sent = open(() => mine("review"));
+    await says(ANSWER);
+    await says("올리면 이 세션을 볼 수 있는 사람이 모두 봅니다.");
+    await user.click(await button(name));
+    await waitFor(() =>
+      expect(sent).toEqual([
+        { request_id: "req_post", kind: "permission", action },
+      ]),
+    );
+  },
+);
+
+test.each([
+  ["release", "Slack #release 채널의 사람이 모두 봅니다."],
+  [null, "이어진 Slack 채널의 사람이 모두 봅니다."],
+])(
+  "in a session that answers in Slack too (%s) the card names both",
+  async (name, words) => {
+    open(() => mine("review"), {
+      over: { channel: "slack", slack_channel: { name, is_private: false } },
+    });
+    await button("세션에 올리기");
+    await says("이 세션을 볼 수 있는 사람과");
+    await says(words);
+  },
+);
+
+test("what was posted says whose account of which service made it, to everyone", async () => {
+  open(() => posted(theirs("posted")));
+  await says(ANSWER);
+  await says("민지 님의 linear 계정을 씀");
+  expect(screen.queryAllByRole("link", { name: "내 작업 보기" })).toHaveLength(
+    0,
+  );
+});
+
+test("a post no service was used for names only who posted it", async () => {
+  open(() => posted(theirs("posted"), []));
+  await says("민지 님이 올림");
+});
+
+test("the one who posted it still finds their own work", async () => {
+  open(() => posted(mine("posted")));
+  const link = await screen.findByRole("link", { name: "내 작업 보기" });
+  expect(link.getAttribute("href")).toBe(`/sessions/${OWN}`);
+});
+
+test("one that came to nothing says so to the one who asked", async () => {
+  open(() => mine("unposted"));
+  await says("올리지 않았습니다.");
+});
+
+test.each([
+  ["waiting", "민지 님의 확인을 기다립니다."],
+  ["stopped", "이 일은 여기서 멈췄습니다."],
+] as const)(
+  "anybody else of one that is %s sees that alone",
+  async (status, words) => {
+    open(() => theirs(status));
+    await says(words);
+    const line = within(document.body).getByText(words);
+    expect(line.closest("[role=status]")?.textContent).toBe(words);
+    for (const name of ["쓰기", "하지 않기", "세션에 올리기"]) {
+      expect(buttons(name)).toHaveLength(0);
+    }
+    expect(document.body.textContent).not.toContain("나에게만 표시");
+  },
+);

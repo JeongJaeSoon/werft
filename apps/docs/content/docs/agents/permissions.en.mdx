@@ -130,6 +130,8 @@ The workspace policy divides non-auto-allowed calls into 19 groups and sets each
 
 Personal and agent API keys cannot approve. Neither can [guests](/integrations/slack#guest-use). Someone who cannot be confirmed as a member cannot approve work a member asked for.
 
+Whether to use a person's own account, and whether to post the answer it made, is answered only by the person who asked, whatever the session ([channel threads](/agents/mcp-servers#slack-account-card), [web sessions others see](/agents/mcp-servers#web-account-card)).
+
 A denial stops the work there until a person speaks again ([A denial stops the work](/sessions/waiting-and-resume#denial)). For [work moved to a code channel](/integrations/github-work#code-channel), sometimes only people in both channels can approve.
 
 ### A routine asks no one [#routine-asks-no-one]

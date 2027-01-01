@@ -13,7 +13,7 @@ import {
   RequestNotice,
   RequestStack,
 } from "@werft-ai/ui";
-import { type ReactNode, useId } from "react";
+import { Fragment, type ReactNode, useId } from "react";
 import { useWerft } from "../provider.tsx";
 import { cutTurnNotes, cutTurnWords } from "./session-steps.ts";
 import { useBlockText } from "./text.ts";
@@ -120,16 +120,25 @@ export const accountsAsked = (
   ).values(),
 ];
 
+/** A card of the host's that waits on the viewer: a `RequestNotice`. */
+export type HostAsk = {
+  readonly key: string;
+  /** Its title, for a screen reader as it comes. */
+  readonly title: string;
+  readonly card: ReactNode;
+};
+
 /**
  * What waits on the reader over the message box besides the requests: a turn
- * cut off, with `goOn` to carry it on or `stays`, why nobody can, and accounts
- * of their own to connect.
+ * cut off, with `goOn` to carry it on or `stays`, why nobody can, accounts
+ * of their own to connect, and what the host asks them.
  */
 export function StandingNotices({
   cut,
   goOn,
   stays,
   accounts,
+  asks,
   alone,
   joined,
 }: {
@@ -137,6 +146,7 @@ export function StandingNotices({
   readonly goOn: ReactNode;
   readonly stays: string | null;
   readonly accounts: readonly TurnNotice[];
+  readonly asks: readonly HostAsk[];
   /** Nobody else sees the session, so nothing in it is for them alone. */
   readonly alone: boolean;
   /** The message box stands right under it. */
@@ -184,6 +194,7 @@ export function StandingNotices({
         )}
       </RequestNotice>
     )),
+    ...asks.map(({ key, card }) => <Fragment key={key}>{card}</Fragment>),
   ];
   return (
     <>
@@ -191,6 +202,7 @@ export function StandingNotices({
         {[
           ...(cut === undefined ? [] : [cutTitle]),
           ...accounts.map(accountTitle),
+          ...asks.map(({ title }) => title),
         ].join(locale === "ja" ? "" : " ")}
       </output>
       {cards.length === 0 ? null : (

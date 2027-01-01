@@ -122,6 +122,7 @@ import {
   accountsAsked,
   ClosedRequests,
   cutTurnAsks,
+  type HostAsk,
   noContinueWords,
   StandingNotices,
 } from "./session-notices.tsx";
@@ -208,6 +209,8 @@ export interface SessionDetailProps extends SessionActionProps {
   readonly noApproverAction?: (session: SessionDetailData) => ReactNode;
   readonly addressAsk?: SessionChatProps["addressAsk"];
   readonly underAnswers?: SessionChatProps["underAnswers"];
+  /** What the host asks the viewer over the message box. */
+  readonly asks?: readonly HostAsk[] | undefined;
   /**
    * Drawn after who sees the session, once that is read: the host's way
    * for the session's owner to change it.
@@ -304,6 +307,8 @@ function cleanedUpAt(error: unknown): string | undefined {
     : undefined;
 }
 
+const NO_ASKS: readonly HostAsk[] = [];
+
 export function SessionDetail({
   id,
   loading,
@@ -323,6 +328,7 @@ export function SessionDetail({
   noApproverAction,
   addressAsk,
   underAnswers,
+  asks = NO_ASKS,
   shareAction,
   carryOn,
   dockerGuide,
@@ -597,7 +603,8 @@ export function SessionDetail({
   const stays = cutLast && noContinueWords(cutLast, detail);
   const goesOnFrom = stays === null ? cutLast : undefined;
   const cutShown = stays === undefined ? undefined : cutLast;
-  const asksReader = cutShown !== undefined || accounts.length > 0;
+  const asksReader =
+    cutShown !== undefined || accounts.length > 0 || asks.length > 0;
   const atBox = foot === "composer" && !saveNoted;
   // An answered request stays in sight until its answer settles.
   const requested = requests.length > 0 || answering.has(id);
@@ -961,6 +968,7 @@ export function SessionDetail({
             goOn={continueTurn({ answers: true })}
             stays={stays ? t(stays) : null}
             accounts={accounts}
+            asks={asks}
             alone={share.data?.scope === "private"}
             joined={atBox && !requested}
           />

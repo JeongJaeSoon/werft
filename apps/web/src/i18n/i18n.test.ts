@@ -205,6 +205,7 @@ import {
   networkAccessKo,
 } from "./network-access.ts";
 import { outputsEn, outputsJa, outputsKo } from "./outputs.ts";
+import { ownAccountEn, ownAccountJa, ownAccountKo } from "./own-account.ts";
 import {
   packageSecurityEn,
   packageSecurityJa,
@@ -973,6 +974,7 @@ describe("i18n", () => {
         auditLogKo,
         auditViewKo,
         outputsKo,
+        ownAccountKo,
         sessionTaskKo,
         agentEmergencyStopKo,
         unusedSessionsKo,
@@ -1075,6 +1077,7 @@ describe("i18n", () => {
         auditLogJa,
         auditViewJa,
         outputsJa,
+        ownAccountJa,
         sessionTaskJa,
         agentEmergencyStopJa,
         unusedSessionsJa,
@@ -1177,6 +1180,7 @@ describe("i18n", () => {
         auditLogEn,
         auditViewEn,
         outputsEn,
+        ownAccountEn,
         sessionTaskEn,
         agentEmergencyStopEn,
         unusedSessionsEn,

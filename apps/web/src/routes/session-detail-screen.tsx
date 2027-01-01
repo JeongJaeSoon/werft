@@ -42,6 +42,7 @@ import {
 import { CarryFoot, carryOnItem } from "./session-carry.tsx";
 import { useSessionEmergencyStop } from "./session-emergency-stop.tsx";
 import { SessionOutputsPanel } from "./session-outputs.tsx";
+import { useSessionOwnAccount } from "./session-own-account.tsx";
 import { useRefusedUnderAnswers } from "./session-refused-addresses.tsx";
 import { SessionShareAction } from "./session-share-change.tsx";
 import {
@@ -91,18 +92,28 @@ export function useSessionChatProps(id: string): {
     session?.id,
   );
   const cards = useCardsUnderAnswers(session?.id);
+  const ownAccount = useSessionOwnAccount(
+    session?.id,
+    session?.channel === "slack"
+      ? { channel: session.slack_channel?.name ?? null }
+      : null,
+  );
+  const own = ownAccount.underAnswers;
   const underAnswers = useMemo(
     () =>
       new Map(
-        [...new Set([...cards.keys(), ...refused.keys()])].map((turnId) => [
-          turnId,
-          <Fragment key={turnId}>
-            {cards.get(turnId)}
-            {refused.get(turnId)}
-          </Fragment>,
-        ]),
+        [...new Set([...own.keys(), ...cards.keys(), ...refused.keys()])].map(
+          (turnId) => [
+            turnId,
+            <Fragment key={turnId}>
+              {own.get(turnId)}
+              {cards.get(turnId)}
+              {refused.get(turnId)}
+            </Fragment>,
+          ],
+        ),
       ),
-    [cards, refused],
+    [own, cards, refused],
   );
   const viewOnly =
     session?.view_only === true ? t("session.viewOnly.control") : undefined;
@@ -164,6 +175,7 @@ export function useSessionChatProps(id: string): {
           />
         ) : null,
       underAnswers,
+      asks: ownAccount.asks,
       unavailable: {
         ...budgetZero.unavailable,
         ...agentStop.unavailable,

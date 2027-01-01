@@ -13,6 +13,7 @@ import { and, eq, gt, isNull, lte, not, or, type SQL, sql } from "drizzle-orm";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
 import { mcpAccountAsks, turns, workspaceMcpServers } from "../../schema.ts";
+import { wakeSlack } from "../../slack-wake.ts";
 import { notDeleted } from "../../soft-delete.ts";
 
 const asks = mcpAccountAsks;
@@ -309,7 +310,10 @@ export function createPostgresMcpAccountAskStore(
           ),
         )
         .returning({ id: asks.id });
-      return taken.length === 1;
+      if (taken.length === 0) return false;
+      // The pass that carries it out is the Slack role's, on the web too.
+      await wakeSlack(db, "outbox");
+      return true;
     },
   };
 }

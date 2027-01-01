@@ -130,6 +130,8 @@ description: "에이전트의 도구 호출이 허용, 거절, 묻기로 갈리�
 
 개인 API 키와 에이전트 API 키로는 승인할 수 없다. [게스트](/integrations/slack#guest-use)도 승인할 수 없다. 멤버인지 확인되지 않은 사람은 멤버가 시킨 일을 승인할 수 없다.
 
+내 계정을 쓸지 묻는 카드와 그 답을 올릴지 묻는 카드는 세션 종류와 상관없이 부탁한 사람 본인만 누른다([채널 스레드](/agents/mcp-servers#slack-account-card), [다른 사람도 보는 웹 세션](/agents/mcp-servers#web-account-card)).
+
 거절하면 작업이 그 자리에서 멈추고, 사람이 다시 말할 때까지 이어 가지 않는다([거절하면 멈춘다](/sessions/waiting-and-resume#denial)). [코드 채널로 옮긴 일](/integrations/github-work#code-channel)은 두 채널에 모두 있는 사람만 승인하는 경우가 있다.
 
 ### 루틴은 묻지 않는다 [#routine-asks-no-one]

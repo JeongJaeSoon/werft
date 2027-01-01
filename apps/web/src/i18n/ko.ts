@@ -63,6 +63,7 @@ import { modelsKo } from "./models.ts";
 import { monitoringKo } from "./monitoring.ts";
 import { networkAccessKo } from "./network-access.ts";
 import { outputsKo } from "./outputs.ts";
+import { ownAccountKo } from "./own-account.ts";
 import { packageSecurityKo } from "./package-security.ts";
 import { permissionsKo } from "./permissions.ts";
 import { personalMcpKo } from "./personal-mcp.ts";
@@ -544,6 +545,7 @@ export const ko = {
   ...auditViewKo,
   ...packageSecurityKo,
   ...outputsKo,
+  ...ownAccountKo,
   ...sessionTaskKo,
   ...agentEmergencyStopKo,
   ...sessionEmergencyStopKo,
