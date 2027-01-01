@@ -189,6 +189,8 @@ export type WorkerBinding = {
   // `pluginName`: the plugin name the engine is given instead of the
   // bundle's own (`pluginNamesApart`), worked out again at every claim.
   extensions?: readonly (SessionExtension & { pluginName?: string })[] | null;
+  // The catalog repositories' folders those were registered from.
+  registeredSkills?: readonly { repositoryId: string; path: string }[];
   // The allows a parked turn's answers left for the turn carrying it on,
   // not yet spent.
   grants?: readonly PermissionGrant[];

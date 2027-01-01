@@ -80,6 +80,74 @@ export async function namedCommittedInstructions(
   return { file: null, found: { kind: "absent" } };
 }
 
+/** Where in the same tree the symlink committed at `path` leads. */
+async function linkedPath(
+  tree: CommittedTree,
+  path: string,
+  object: string,
+): Promise<
+  { kind: "path"; path: string } | { kind: "refused"; reason: string }
+> {
+  // Sized before it is read, like the file itself: no filesystem limit on
+  // link targets stands between a huge blob and this process's memory.
+  if ((await tree.size(object)) > MAX_LINK_TARGET_BYTES) {
+    return { kind: "refused", reason: "it links to an overlong path" };
+  }
+  const target = await tree.read(object);
+  // A link is an arbitrary blob; no filesystem path holds a NUL.
+  if (target.includes("\0")) {
+    return { kind: "refused", reason: "it links to a malformed path" };
+  }
+  const next = posix.normalize(posix.join(posix.dirname(path), target));
+  if (posix.isAbsolute(target) || next === ".." || next.startsWith("../")) {
+    return { kind: "refused", reason: "it links outside the repository" };
+  }
+  return { kind: "path", path: next };
+}
+
+/**
+ * The folder at `path`, links followed wherever they stand in it, by the
+ * rules an instruction file's are. The whole tree is no folder in it.
+ */
+export async function committedFolder(
+  tree: CommittedTree,
+  path: string,
+): Promise<
+  | { kind: "folder"; path: string; object: string }
+  | { kind: "absent" }
+  | { kind: "refused"; reason: string }
+> {
+  let left = path.split("/");
+  let at = "";
+  let object = "";
+  for (let hops = 0; left.length > 0; ) {
+    const next = posix.join(at, left.shift() as string);
+    const entry = await tree.entry(next);
+    if (entry === null) return { kind: "absent" };
+    if (entry.mode === "120000") {
+      hops += 1;
+      if (hops > MAX_LINK_HOPS) {
+        return {
+          kind: "refused",
+          reason: "it links through too many symlinks",
+        };
+      }
+      const linked = await linkedPath(tree, next, entry.object);
+      if (linked.kind === "refused") return linked;
+      if (linked.path === "." || linked.path === "./") {
+        return { kind: "refused", reason: "it links to the whole repository" };
+      }
+      left = [...linked.path.split("/").filter((part) => part !== ""), ...left];
+      at = "";
+      continue;
+    }
+    if (entry.type !== "tree") return { kind: "absent" };
+    at = next;
+    object = entry.object;
+  }
+  return { kind: "folder", path: at, object };
+}
+
 async function resolveCommittedInstructions(
   tree: CommittedTree,
   file: string,
@@ -89,26 +157,14 @@ async function resolveCommittedInstructions(
     const entry = await tree.entry(path);
     if (entry === null) return { kind: "absent" };
     if (entry.mode === "120000") {
-      // Sized before it is read, like the file itself: no filesystem limit on
-      // link targets stands between a huge blob and this process's memory.
-      if ((await tree.size(entry.object)) > MAX_LINK_TARGET_BYTES) {
-        return { kind: "refused", reason: "it links to an overlong path" };
-      }
-      const target = await tree.read(entry.object);
-      // A link is an arbitrary blob; no filesystem path holds a NUL.
-      if (target.includes("\0")) {
-        return { kind: "refused", reason: "it links to a malformed path" };
-      }
-      const next = posix.normalize(posix.join(posix.dirname(path), target));
-      if (posix.isAbsolute(target) || next === ".." || next.startsWith("../")) {
-        return { kind: "refused", reason: "it links outside the repository" };
-      }
+      const next = await linkedPath(tree, path, entry.object);
+      if (next.kind === "refused") return next;
       // A path that names a directory this way names no file, and listing
       // what is in it is unbounded work for a read that runs for every session.
-      if (next === "." || next.endsWith("/")) {
+      if (next.path === "." || next.path.endsWith("/")) {
         return { kind: "refused", reason: "it is not a regular file" };
       }
-      path = next;
+      path = next.path;
       continue;
     }
     if (entry.type !== "blob") {

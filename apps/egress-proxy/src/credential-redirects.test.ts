@@ -5,7 +5,7 @@ import {
   EGRESS_FEATURES,
   type EgressGrant,
 } from "./credential-grant.ts";
-import { createRedirects } from "./credential-redirects.ts";
+import { createRedirects, REGISTRY_FILES_AT } from "./credential-redirects.ts";
 import { createCredentialReplies } from "./credential-replies.ts";
 import { createProxyLogger } from "./logger.ts";
 import type { EgressDestination } from "./policy.ts";
@@ -180,6 +180,152 @@ describe("followRedirects", () => {
     expect(followed.refused.status).toBe(502);
     expect(await followed.refused.text()).toMatch(REFUSED);
     expect(sent).toHaveLength(5);
+  });
+});
+
+describe("[보안] a registry that has a line of its own", () => {
+  const GO = "https://storage.googleapis.com/proxy-golang-org-prod/a1-x.zip";
+  const TOOL = "https://release-assets.githubusercontent.com/r/1?sig=x";
+  const PUBLIC = Object.fromEntries(
+    [
+      "storage.googleapis.com",
+      "release-assets.githubusercontent.com",
+      "objects.githubusercontent.com",
+      "cdn.test",
+    ].map((host) => [host, ["93.184.215.22"]]),
+  );
+  /** Sent from `registry` to `location`, with every one of them in the grant's list. */
+  async function sentTo(
+    registry: string,
+    location: string,
+    answer: () => Response = () => new Response("bytes"),
+    addresses: Record<string, string[]> = PUBLIC,
+  ) {
+    const { followRedirects, sent } = redirects(addresses, answer);
+    const followed = await followRedirects(
+      redirectTo(location),
+      new URL("https://registry.test/x"),
+      request(),
+      grantOf(Object.keys(PUBLIC).map((host) => ({ host, port: 443 }))),
+      who,
+      signal,
+      registry,
+    );
+    return {
+      followed: "response" in followed,
+      sent: sent.map(({ href }) => href),
+    };
+  }
+
+  test("is followed once to its own place, with the grant naming it or not", async () => {
+    for (const [registry, location] of [
+      ["go", GO],
+      ["tools-github", TOOL],
+    ] as const) {
+      expect(await sentTo(registry, location)).toEqual({
+        followed: true,
+        sent: [location],
+      });
+      const { followRedirects, sent } = redirects(
+        PUBLIC,
+        () => new Response("bytes"),
+      );
+      await followRedirects(
+        redirectTo(location),
+        new URL("https://registry.test/x"),
+        request(),
+        grantOf(),
+        who,
+        signal,
+        registry,
+      );
+      expect(sent).toHaveLength(1);
+    }
+  });
+
+  test.each([
+    ["the Go mirror to where GitHub's files are", "go", TOOL],
+    ["a tool's file to where Go's are", "tools-github", GO],
+    [
+      "another bucket of the same host",
+      "go",
+      "https://storage.googleapis.com/proxy-golang-org-prod-x/a1-x.zip",
+    ],
+    [
+      "out of the bucket by dot segments",
+      "go",
+      "https://storage.googleapis.com/proxy-golang-org-prod/../other/a1-x.zip",
+    ],
+    [
+      "out of the bucket by encoded dot segments",
+      "go",
+      "https://storage.googleapis.com/proxy-golang-org-prod/%2e%2e/other/x.zip",
+    ],
+    ["its place over plain http", "go", GO.replace("https:", "http:")],
+    [
+      "its place on another port",
+      "go",
+      GO.replace("googleapis.com", "googleapis.com:8443"),
+    ],
+    [
+      "another host of GitHub's",
+      "tools-github",
+      "https://objects.githubusercontent.com/r/1",
+    ],
+    ["anywhere from nodejs.org", "tools-node", "https://cdn.test/node.tar.gz"],
+  ])("is not followed: %s", async (_, registry, location) => {
+    expect(await sentTo(registry, location)).toEqual({
+      followed: false,
+      sent: [],
+    });
+  });
+
+  test("is not followed a second time, to its own place either", async () => {
+    expect(await sentTo("go", GO, () => redirectTo(GO))).toEqual({
+      followed: false,
+      sent: [GO],
+    });
+  });
+
+  test("is not followed to its place on a private address", async () => {
+    const addresses = { "storage.googleapis.com": ["10.0.0.5"] };
+    expect(await sentTo("go", GO, undefined, addresses)).toEqual({
+      followed: false,
+      sent: [],
+    });
+  });
+
+  test("opens its place to no other registry", async () => {
+    const { followRedirects, sent } = redirects(
+      PUBLIC,
+      () => new Response("bytes"),
+    );
+    for (const registry of ["npm", "maven", "gosum", "pypi-files", undefined]) {
+      for (const location of [GO, TOOL]) {
+        const followed = await followRedirects(
+          redirectTo(location),
+          new URL("https://registry.test/x"),
+          request(),
+          grantOf([]),
+          who,
+          signal,
+          registry,
+        );
+        expect([registry, "refused" in followed]).toEqual([registry, true]);
+      }
+    }
+    expect(sent).toHaveLength(0);
+  });
+
+  test("is one named here", () => {
+    expect(REGISTRY_FILES_AT).toEqual({
+      go: { host: "storage.googleapis.com", under: "/proxy-golang-org-prod/" },
+      "tools-github": {
+        host: "release-assets.githubusercontent.com",
+        under: "/",
+      },
+      "tools-node": null,
+    });
   });
 });
 

@@ -128,7 +128,9 @@ function setup(
   if (options.holds !== undefined) run.holdsInput = options.holds;
   run.interrupt = async () => ({ stillQueued: [] });
   run.onSend = (sent: AgentInput) => {
-    seen.push(`input ${sent.message}`);
+    seen.push(
+      [`input ${sent.message}`, ...(sent.notices ?? [])].join("\nnotice: "),
+    );
     options.onInput?.(sent.message);
     run.push({
       type: "turn.ended",
@@ -499,10 +501,10 @@ describe("the agent's memory folder through the worker host", () => {
 
     expect(seen.filter((line) => line.startsWith("input "))).toEqual([
       "input one",
-      `input ${droppedInputLine(["earlier.md"], 2)}\n\ntwo`,
+      `input two\nnotice: ${droppedInputLine(["earlier.md"], 2)}`,
       "input three",
       "input four",
-      `input ${droppedInputLine(["a.md"])}\n\nfive`,
+      `input five\nnotice: ${droppedInputLine(["a.md"])}`,
       "input six",
     ]);
     expect(gateway.releases[0]?.memory_dropped).toBeUndefined();
@@ -523,7 +525,7 @@ describe("the agent's memory folder through the worker host", () => {
     expect(seen.filter((line) => line.startsWith("input "))).toEqual([
       "input one",
       "input two",
-      "input b.md: both versions were kept.\n\nthree",
+      "input three\nnotice: b.md: both versions were kept.",
       "input four",
     ]);
   });
@@ -788,7 +790,7 @@ describe("the agent's memory folder through the worker host", () => {
     ]);
     expect(seen.filter((line) => line.startsWith("input "))).toEqual([
       "input one",
-      "input Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn, with any file you deleted in it again. Make them again if they still matter:\n- MEMORY.md\n- notes.md\n\ntwo",
+      "input two\nnotice: Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn, with any file you deleted in it again. Make them again if they still matter:\n- MEMORY.md\n- notes.md",
       "input three",
     ]);
   });
@@ -813,7 +815,7 @@ describe("the agent's memory folder through the worker host", () => {
 
     expect(seen.filter((line) => line.startsWith("input "))).toEqual([
       "input one",
-      "input Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn, with any file you deleted in it again. Make them again if they still matter:\n- notes.md\n\ntwo",
+      "input two\nnotice: Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn, with any file you deleted in it again. Make them again if they still matter:\n- notes.md",
       "input three",
     ]);
   });
@@ -923,7 +925,7 @@ describe("the agent's memory folder through the worker host", () => {
     await worker.runLoop();
 
     expect(seen.filter((line) => line.startsWith("input "))).toEqual([
-      "input Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn, with any file you deleted in it again. Make them again if they still matter:\n- MEMORY.md\n- notes.md\n- and 3 more\n\none",
+      "input one\nnotice: Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn, with any file you deleted in it again. Make them again if they still matter:\n- MEMORY.md\n- notes.md\n- and 3 more",
       "input two",
     ]);
     // Already the server's: the release does not hand them back.
@@ -1002,8 +1004,8 @@ describe("the agent's memory folder through the worker host", () => {
     await worker.runLoop();
 
     expect(seen.filter((line) => line.startsWith("input "))).toEqual([
-      "input The index is long.\n\none",
-      "input Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn, with any file you deleted in it again. Make them again if they still matter:\n- notes.md\n\nThe index is long.\n\ntwo",
+      "input one\nnotice: The index is long.",
+      "input two\nnotice: Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn, with any file you deleted in it again. Make them again if they still matter:\n- notes.md\nnotice: The index is long.",
       "input three",
     ]);
   });
@@ -1033,7 +1035,7 @@ describe("the agent's memory folder through the worker host", () => {
 
     expect(seen.filter((line) => line.startsWith("input "))).toEqual([
       "input one",
-      "input Both versions were kept.\n\ntwo",
+      "input two\nnotice: Both versions were kept.",
       "input three",
     ]);
   });
@@ -1091,7 +1093,7 @@ describe("the agent's memory folder through the worker host", () => {
           );
         },
         onInput: (message) => {
-          if (message.endsWith("\n\none"))
+          if (message === "one")
             writeFileSync(join(folder, "g.md"), "g\ngrown\n");
         },
       });
@@ -1111,8 +1113,8 @@ describe("the agent's memory folder through the worker host", () => {
       // The index line went with the first input and the deferred line with
       // the third: neither comes again.
       expect(seen.filter((line) => line.startsWith("input "))).toEqual([
-        `input ${indexInputLine(long)}\n\none`,
-        `input ${deferredInputLine(["g.md"])}\n\nthree`,
+        `input one\nnotice: ${indexInputLine(long)}`,
+        `input three\nnotice: ${deferredInputLine(["g.md"])}`,
         "input four",
       ]);
     } finally {
@@ -1176,13 +1178,13 @@ describe("a turn's preface", () => {
     await worker.runLoop();
 
     expect(seen.filter((line) => line.startsWith("input "))).toEqual([
-      "input The index is long.\n\nYour instructions as this agent changed. These replace the ones you were given before:\n\nBe thorough.\n\none",
-      "input The index is long.\n\nYour instructions as this agent were removed. Disregard the ones you were given before.\n\ntwo",
-      "input The index is long.\n\nthree",
+      "input Your instructions as this agent changed. These replace the ones you were given before:\n\nBe thorough.\n\none\nnotice: The index is long.",
+      "input Your instructions as this agent were removed. Disregard the ones you were given before.\n\ntwo\nnotice: The index is long.",
+      "input three\nnotice: The index is long.",
     ]);
   });
 
-  test("a turn that ended before its input was sent leaves its lines to the next one, which carries the files not merged, the changes not saved, the folder line and the instructions once each, in that order, ahead of its input", async () => {
+  test("a turn that ended before its input was sent leaves its lines to the next one, which carries the instructions ahead of its input and the files not merged, the changes not saved and the folder line apart from it, once each, in that order", async () => {
     let checks = 0;
     const holder: { gateway?: FakeWorkerGateway } = {};
     const { gateway, worker, seen } = setup({
@@ -1211,15 +1213,13 @@ describe("a turn's preface", () => {
       "completed",
     ]);
     expect(seen.filter((line) => line.startsWith("input "))).toEqual([
-      "input The index is long.\n\none",
-      `input ${[
+      "input one\nnotice: The index is long.",
+      [
+        "input Your instructions as this agent changed. These replace the ones you were given before:\n\nBe thorough.\n\nthree",
         "b.md was not merged.",
         droppedInputLine(["a.md"]),
         "The index is long.",
-        "Your instructions as this agent changed. These replace the ones you were given before:",
-        "Be thorough.",
-        "three",
-      ].join("\n\n")}`,
+      ].join("\nnotice: "),
     ]);
   });
 });

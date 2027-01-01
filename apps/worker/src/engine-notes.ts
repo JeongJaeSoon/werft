@@ -14,6 +14,11 @@ export class EngineNotes {
     }
   }
 
+  /** What is so again is told again, unlike what a beat repeats. */
+  tell(note: string): void {
+    this.waiting.push(note);
+  }
+
   take(): string[] {
     const taken = this.waiting;
     this.waiting = [];
