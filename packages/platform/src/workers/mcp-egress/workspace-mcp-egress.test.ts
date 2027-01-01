@@ -39,6 +39,7 @@ const state: WorkspaceMcpSessionState = {
   personConnection: null,
   place: null,
   askedBy: null,
+  askedFromOutside: null,
   network: null,
   tools: ["mcp__docs__search"],
   toolBlocks: {},

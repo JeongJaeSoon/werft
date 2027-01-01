@@ -388,6 +388,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     "everyone.serverUnconnected": "everyone.serverUnnamed",
     "everyone.serverRefused": "everyone.serverUnnamed",
     "everyone.serverUnnamed": "own",
+    "everyone.keyNotInside": "everyone.serverUnnamed",
     "everyone.agentAccountUsed": "agentAccountUsed",
     "everyone.workspaceAccountUsed": "workspaceAccountUsed",
   };

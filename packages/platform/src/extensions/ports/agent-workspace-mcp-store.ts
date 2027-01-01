@@ -14,6 +14,8 @@ export type AgentWorkspaceMcpServerRow = {
   unchecked?: boolean;
   state: "none" | "active" | "needs_reauth";
   connectedBy: { userId: string; displayName: string } | null;
+  /** The agent has an account of its own there, whatever state it is in. */
+  agentAccount?: true;
   toolCount: number;
   /** As stored; a value this release does not know reads as `read_only`. */
   toolDefault: string;

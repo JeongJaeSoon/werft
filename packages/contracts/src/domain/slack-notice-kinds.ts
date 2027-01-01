@@ -618,6 +618,7 @@ export const SLACK_NOTICE_KINDS = {
   "everyone.serverUnconnected": log("not_done"),
   "everyone.serverRefused": log("not_done"),
   "everyone.serverUnnamed": log("not_done"),
+  "everyone.keyNotInside": log("not_done"),
   "everyone.agentAccountUsed": log("note"),
   "everyone.workspaceAccountUsed": log("note"),
 } as const satisfies Record<Worded, Notice | NotANotice> &

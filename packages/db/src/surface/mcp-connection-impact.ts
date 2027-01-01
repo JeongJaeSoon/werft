@@ -13,13 +13,14 @@ import {
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { agentAccountOn } from "./channel-agent-account.ts";
+import { connectedToolsServe } from "./shared-channel-sql.ts";
 
 /**
  * What calls the server with `subject`'s connection now: the agents it is on
  * for, their channels, and the routines that are on. A channel, and a
  * routine by its channel, goes with the agent's own account where that is
  * connected and switched on there (`chosenMcpConnection`), else with the
- * workspace's.
+ * workspace's, and with none where connected tools are off.
  */
 async function workspaceMcpImpact(
   db: Database,
@@ -69,7 +70,8 @@ async function workspaceMcpImpact(
   const itsAccount: SQL =
     subject.kind === "agent"
       ? sql`COALESCE(${onAgentAccount}, false)`
-      : sql`NOT COALESCE(${onAgentAccount}, false)`;
+      : sql`(NOT COALESCE(${onAgentAccount}, false)
+        AND COALESCE(${connectedToolsServe("surface_bindings")}, true))`;
   const channel = and(
     eq(surfaceBindings.agentId, agents.id),
     ne(surfaceBindings.surfaceKind, "dm"),

@@ -426,7 +426,8 @@ describe("a workspace server only the agent's own account is connected to", () =
 
     async function offScene() {
       const scene = await ownAccountScene();
-      const outsider = idOf(await person(db, scene.workspaceId, "member"));
+      const starter = await person(db, scene.workspaceId, "member");
+      const outsider = idOf(starter);
       const startedBy = (
         set: Pick<
           Partial<typeof schema.sessions.$inferInsert>,
@@ -437,8 +438,8 @@ describe("a workspace server only the agent's own account is connected to", () =
           .update(schema.sessions)
           .set(set)
           .where(eq(schema.sessions.id, scene.sessionId));
-      const claimed = async (worker = TOLD) => {
-        const taken = await claimLaunch(db, gateway, scene.sessionId, worker);
+      const claimed = async () => {
+        const taken = await claimLaunch(db, gateway, scene.sessionId, TOLD);
         return { ...taken, config: taken.claimed.runtime_config };
       };
       /** What each turn says was refused, by the turn's number. */
@@ -457,32 +458,42 @@ describe("a workspace server only the agent's own account is connected to", () =
         }
         return told;
       };
-      return { ...scene, outsider, startedBy, claimed, said };
+      return { ...scene, starter, outsider, startedBy, claimed, said };
     }
 
-    test("the agent is told at every start, and each person who asks once, that a new session would", async () => {
+    const NOT_HERE = "say only that it cannot be used in this session";
+
+    test("the agent is told at every turn, and each person who asks once, that a new session would", async () => {
       const scene = await offScene();
       await scene.startedBy({ createdByUserId: scene.outsider });
       const { worker, config } = await scene.claimed();
       expect(config.mcp_servers).toBeUndefined();
-      expect(config.workspace_mcp_agent_account_off).toEqual([
-        { name: "wiki", todo: "new_session" },
-      ]);
+      expect(config).not.toHaveProperty("workspace_mcp_agent_account_off");
       const LINE = [{ server: "wiki", reason: "new_session" }];
       const one = await poll(worker);
+      // Who started it reads the answer, and is not inside.
+      expect(one.input?.message).toContain(NOT_HERE);
+      expect(one.input?.message).not.toContain("wiki");
       expect(await scene.said()).toEqual({ 1: LINE });
       await finish(worker, one.input?.turn_id ?? "");
 
       await scene.send("second input");
       const two = await poll(worker);
-      expect(two.input?.message).toBe("second input");
+      expect(two.input?.message).toContain(NOT_HERE);
       expect(await scene.said()).toEqual({ 1: LINE });
       await finish(worker, two.input?.turn_id ?? "");
 
       const other = await person(db, scene.workspaceId, "owner");
       await joinFixtureTeam(db, scene.workspaceId, idOf(other));
       await scene.send("third input", other);
-      expect((await poll(worker)).input?.message).toBe("third input");
+      const three = await poll(worker);
+      expect(await scene.said()).toEqual({ 1: LINE, 3: LINE });
+      await finish(worker, three.input?.turn_id ?? "");
+
+      // The same worker goes on, whoever asks next.
+      await scene.send("fourth input", scene.starter);
+      const four = await poll(worker);
+      expect(four.input?.message).toBe("fourth input");
       expect(await scene.said()).toEqual({ 1: LINE, 3: LINE });
     });
 
@@ -505,12 +516,10 @@ describe("a workspace server only the agent's own account is connected to", () =
           .set({ requesterKind: "api_key", requesterId: id })
           .where(eq(schema.turns.status, "queued"));
       await byKey();
-      const { worker, config } = await scene.claimed();
-      expect(config.workspace_mcp_agent_account_off).toEqual([
-        { name: "wiki", todo: "new_key" },
-      ]);
+      const { worker } = await scene.claimed();
       const LINE = [{ server: "wiki", reason: "new_key" }];
       const one = await poll(worker);
+      expect(one.input?.message).toMatch(/called: wiki\..*make a new key/);
       await finish(worker, one.input?.turn_id ?? "");
       await scene.send("second input");
       await byKey();
@@ -525,20 +534,8 @@ describe("a workspace server only the agent's own account is connected to", () =
       await confirmExecutionGone(db, worker.executionId);
       const again = await scene.claimed();
       expect(again.config.tools).toContain("mcp__wiki__merge");
-      expect(again.config.workspace_mcp_agent_account_off).toBeUndefined();
-      await poll(again.worker);
+      expect((await poll(again.worker)).input?.message).not.toContain("wiki");
       expect(await scene.said()).toEqual({ 1: LINE, 2: LINE });
-    });
-
-    test("a worker that takes no such list is not sent it, and who asked is told all the same", async () => {
-      const scene = await offScene();
-      await scene.startedBy({ createdByUserId: scene.outsider });
-      const { worker, config } = await scene.claimed(CARRIES);
-      expect(config).not.toHaveProperty("workspace_mcp_agent_account_off");
-      await poll(worker);
-      expect(await scene.said()).toEqual({
-        1: [{ server: "wiki", reason: "new_session" }],
-      });
     });
 
     test("someone outside the agent, who could start none that uses it, is told nothing", async () => {
@@ -549,8 +546,9 @@ describe("a workspace server only the agent's own account is connected to", () =
         .set({ requesterKind: "user", requesterId: scene.outsider });
       const { worker, config } = await scene.claimed();
       expect(config.mcp_servers).toBeUndefined();
-      expect(config.workspace_mcp_agent_account_off).toBeUndefined();
-      await poll(worker);
+      expect((await poll(worker)).input?.message).not.toContain(
+        "cannot be used",
+      );
       expect(await scene.said()).toEqual({});
     });
   });

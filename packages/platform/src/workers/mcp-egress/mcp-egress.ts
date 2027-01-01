@@ -14,6 +14,7 @@ import type {
   McpCallRefusalRecord,
   McpEgressStore,
   McpRefusalCap,
+  McpRefusalRecord,
   McpRoutine,
   RefusalReceiptId,
   RefusalRecord,
@@ -300,7 +301,7 @@ export function createMcpEgress(deps: {
         status,
       ]),
     );
-    return recordAndRefuse(
+    return recordAndRefuse<McpRefusalRecord["result"]>(
       store,
       {
         id: receiptId,

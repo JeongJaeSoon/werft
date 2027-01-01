@@ -491,7 +491,7 @@ function mcpServersOf(
       ({ on, unchecked, serverId }) =>
         on && !unchecked && signedIn?.get(serverId) !== null,
     )
-    .map(({ serverId, name, state, sessionLeftOut, tools }) => {
+    .map(({ serverId, name, state, agentAccount, sessionLeftOut, tools }) => {
       const carried =
         started === undefined
           ? sessionLeftOut === undefined
@@ -503,7 +503,7 @@ function mcpServersOf(
         own === undefined
           ? signIn.has(serverId) ||
             state === "needs_reauth" ||
-            (state === "none" && !inSession.has(serverId))
+            (state === "none" && !agentAccount && !inSession.has(serverId))
           : !own?.signedIn;
       return {
         name,

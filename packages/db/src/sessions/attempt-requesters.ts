@@ -8,6 +8,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type AttemptRequesters,
+  type McpAskedFromOutside,
   type TextAuthor,
   textAuthorsOf,
   UNKNOWN_AUTHOR,
@@ -33,7 +34,8 @@ import { inParts, TURNS_AT_ONCE } from "./in-parts.ts";
 import { nextTurnOf, type QuotedWork } from "./next-turn.ts";
 import { beforePostAuthors } from "./post-authors-since.ts";
 import { quotedOf } from "./quoted-work.ts";
-import { callersBehind, turnCallers } from "./turn-callers.ts";
+import { mentionIdOf } from "./request-places.ts";
+import { callersBehind, callersInside, turnCallers } from "./turn-callers.ts";
 
 type TurnRequesterKind = SlackUserKind | "unknown" | null;
 
@@ -939,6 +941,8 @@ type CountedTurn = Awaited<ReturnType<typeof countedTurns>>[number];
 export type AttemptTurns = {
   own: readonly CountedTurn[];
   counted: readonly CountedTurn[];
+  /** Those the last of `own` counts with, where they were read apart. */
+  last?: readonly CountedTurn[];
 };
 
 /** The turns an attempt has run, in order, and all `attemptRequestersOf` counts. */
@@ -1000,6 +1004,7 @@ export async function turnsWithNext(
   return {
     own: [...own, ...taken],
     counted: [...counted, ...asked.filter((turn) => !known.has(turn.id))],
+    last: asked,
   };
 }
 
@@ -1041,6 +1046,63 @@ export async function attemptAskedInside(
     judged !== null &&
     askedInsideAgent(db, agent, judged, { routinesAsAgent: true })
   );
+}
+
+/** Of the turns an attempt counts, those its turn `on` counts with. */
+async function countedWith(
+  db: Database,
+  on: CountedTurn,
+  counted: readonly CountedTurn[],
+): Promise<readonly CountedTurn[]> {
+  if (counted.length === 1) return counted;
+  const rows = await db
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, on.sessionId),
+        countedSequences(on.sessionId, sql`own.id = ${on.id}`, true),
+      ),
+    );
+  const its = new Set(rows.map(({ id }) => id));
+  return counted.filter(({ id }) => its.has(id));
+}
+
+/**
+ * Who asked for the turn an attempt is on, or before its first for the one it
+ * takes next, with the turns whose input it carries: not what the attempt ran
+ * before. `inside`: everyone whose words it takes in is inside the agent now.
+ * `fromOutside`: `McpAskedFromOutside`.
+ */
+export async function turnAskedFrom(
+  db: Database,
+  agent: { workspaceId: string; agentId: string },
+  sessionId: string,
+  ran: AttemptTurns | null,
+): Promise<{
+  inside: () => Promise<boolean>;
+  fromOutside: McpAskedFromOutside;
+}> {
+  const at =
+    ran?.own.length === 0 ? await turnsWithNext(db, sessionId, ran) : ran;
+  const on = at?.own.at(-1);
+  if (on === undefined) {
+    return { inside: async () => false, fromOutside: "unknown" };
+  }
+  const asked = at?.last ?? (await countedWith(db, on, at?.counted ?? []));
+  const inside = () =>
+    askedInsideAgent(db, agent, asked, { routinesAsAgent: true });
+  const mentions = asked.flatMap(
+    ({ requesterAuth }) => mentionIdOf(requesterAuth) ?? [],
+  );
+  if (mentions.length > 0 && !(await callersInside(db, agent, mentions))) {
+    return { inside, fromOutside: "comment" };
+  }
+  const keys = eachOnce(
+    asked.map(askerOf).filter(({ kind }) => kind === "api_key"),
+  ).map((key) => ({ ...key, team: null }));
+  const known = keys.length === 0 || (await allInsideAgent(db, agent, keys));
+  return { inside, fromOutside: known ? null : "key" };
 }
 
 /**

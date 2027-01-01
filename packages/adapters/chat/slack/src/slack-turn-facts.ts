@@ -187,6 +187,7 @@ export function slackTurnFacts(
   };
 
   function refusalForEveryone(refusal: McpRefusal): SurfaceOutboxFact {
+    if (refusal.reason === "new_key") return line("keyNotInside");
     const { tells, text } = slackMcpRefusalSaid(locale, refusal);
     if (
       refusal.reason === "not_connected" ||

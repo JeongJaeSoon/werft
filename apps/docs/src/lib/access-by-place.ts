@@ -226,7 +226,10 @@ export type AskedBy =
   | "key_inside"
   | "key_outside"
   | "routine"
-  | "github_comment"
+  /** By who wrote it; `unknown`: they linked no GitHub account. */
+  | "comment_inside"
+  | "comment_outside"
+  | "comment_unknown"
   | "agent_itself";
 
 const NONE = [] as const;
@@ -245,7 +248,9 @@ const ASKED_IN_MINE = {
   key_inside: AGENT,
   key_outside: SHARED,
   routine: AGENT,
-  github_comment: AGENT,
+  comment_inside: AGENT,
+  comment_outside: SHARED,
+  comment_unknown: SHARED,
   agent_itself: OWN,
 } as const;
 const ASKED_IN_TEAM = {
@@ -264,9 +269,17 @@ const everyone = (connections: readonly Connection[]) =>
     key_inside: connections,
     key_outside: connections,
     routine: connections,
-    github_comment: connections,
+    comment_inside: connections,
+    comment_outside: connections,
+    comment_unknown: connections,
     agent_itself: connections,
   }) as const;
+const ASKED_IN_CHANNEL = {
+  ...everyone(AGENT),
+  key_outside: SHARED,
+  comment_outside: SHARED,
+  comment_unknown: SHARED,
+} as const;
 
 /**
  * The connections of a call, by where its session answers and whose request
@@ -286,11 +299,11 @@ export const CONNECTIONS_BY_ASKER: Record<
   "team.inside": ASKED_IN_TEAM,
   "team.outside": everyone(SHARED),
   "chosen.people": everyone(SHARED),
-  "public_channel.account_on": everyone(AGENT),
+  "public_channel.account_on": ASKED_IN_CHANNEL,
   "public_channel.account_off": everyone(SHARED),
   "public_channel.account_paused": everyone(SHARED),
   "public_channel.guest": everyone(SHARED),
-  "private_channel.account_on": everyone(AGENT),
+  "private_channel.account_on": ASKED_IN_CHANNEL,
   "shared_channel.tools_on": everyone(SHARED),
   "shared_channel.tools_off": everyone(NONE),
 };

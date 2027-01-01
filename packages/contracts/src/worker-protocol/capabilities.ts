@@ -85,7 +85,7 @@ export const workerCapabilitiesSchema = z
     workspace_mcp_sign_in_again: z.literal(true).optional(),
     /**
      * The worker tells the engine of `workspace_mcp_agent_account_off` once an
-     * attempt. A worker without the key is not sent it.
+     * attempt. Only an API of before it was told with each turn sends it.
      */
     workspace_mcp_agent_account_off: z.literal(true).optional(),
     /**

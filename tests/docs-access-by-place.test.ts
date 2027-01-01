@@ -23,6 +23,7 @@ import {
 import {
   type AuthorizationAction,
   CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  GITHUB_LINK_TENANT,
   type SessionId,
   type SessionShareScope,
   scopesForRole,
@@ -928,6 +929,63 @@ async function keyOf(maker: string) {
   return { requesterKind: "api_key", requesterId: id, requesterAuth: null };
 }
 
+let comments = 0;
+/** A comment on GitHub by `writer`, or by someone who linked no account. */
+async function commentOf({ id, starter }: Session, writer: string | null) {
+  comments += 1;
+  const mentionId = randomUUID();
+  await db.insert(schema.githubMentions).values({
+    id: mentionId,
+    workspaceId: WORKSPACE,
+    githubRepositoryId: 77,
+    repositoryId: "sample-app",
+    number: 7,
+    source: "comment",
+    commentId: comments,
+    authorId: comments,
+    authorLogin: "mina",
+    state: "working",
+    agentId,
+    sessionId: id,
+    turnSequence: 1,
+  });
+  if (writer !== null) {
+    await db
+      .delete(schema.linkedAccounts)
+      .where(
+        and(
+          eq(schema.linkedAccounts.userId, writer),
+          eq(schema.linkedAccounts.provider, "github"),
+        ),
+      );
+    await db.insert(schema.linkedAccounts).values({
+      id: randomUUID(),
+      workspaceId: WORKSPACE,
+      userId: writer,
+      provider: "github",
+      externalTenant: GITHUB_LINK_TENANT,
+      externalUserId: String(comments),
+      verifiedVia: "github_oauth",
+      verifiedAt: new Date(),
+    });
+  }
+  return {
+    requesterKind: "agent",
+    requesterId: agentId,
+    requesterAuth: {
+      method: "github_mention",
+      mention_id: mentionId,
+      root: {
+        requester_kind: "user",
+        requester_id: starter,
+        requester_auth: byPerson(starter ?? "").requesterAuth,
+        mention_id: mentionId,
+        via: [],
+      },
+    },
+  };
+}
+
 const writtenBy = (id: string) => ({
   textAuthors: [{ kind: "user", id }] as never,
 });
@@ -969,20 +1027,9 @@ const ASKED: Record<AskedBy, (of: Session) => Promise<Session>> = (() => {
       requesterId: randomUUID(),
       requesterAuth: null,
     })),
-    github_comment: as(({ starter }) => ({
-      requesterKind: "agent",
-      requesterId: agentId,
-      requesterAuth: {
-        method: "github_mention",
-        mention_id: randomUUID(),
-        root: {
-          requester_kind: "user",
-          requester_id: starter,
-          requester_auth: byPerson(starter ?? "").requesterAuth,
-          via: [],
-        },
-      },
-    })),
+    comment_inside: as((of) => commentOf(of, people.inside)),
+    comment_outside: as((of) => commentOf(of, people.other)),
+    comment_unknown: as((of) => commentOf(of, null)),
     agent_itself: (of) =>
       nextTurn(
         of,

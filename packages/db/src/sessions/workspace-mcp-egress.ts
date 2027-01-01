@@ -1,5 +1,4 @@
 import {
-  type AgentAccountOff,
   type AgentId,
   canonicalJsonOfJson,
   LEGACY_WORKER_MCP_SERVERS,
@@ -71,6 +70,7 @@ import {
   attemptRequestersOf,
   attemptTurnsOf,
   recovererOf,
+  turnAskedFrom,
 } from "./attempt-requesters.ts";
 import { holdAttemptFence } from "./fence.ts";
 import { recordMcpRefusal } from "./mcp-egress.ts";
@@ -93,7 +93,6 @@ function snapshotOf(value: unknown): WorkspaceMcpStart["servers"] {
 const sessionMcpGoneWithoutOf = (session: { workspaceMcpStart: unknown }) => ({
   workspaceMcpLeftOut: sessionWorkspaceMcpLeftOutOf(session),
   signInAgain: sessionSignInAgainOf(session),
-  agentAccountOff: sessionAgentAccountOffOf(session),
 });
 
 /** The servers its person has to sign in to again for the session to have. */
@@ -105,27 +104,17 @@ const sessionSignInAgainOf = (session: {
       ?.sign_in_again ?? []
   ).map(({ name }) => name);
 
-/** The servers only the agent's own account would do for, and what would. */
-function sessionAgentAccountOffOf(session: {
-  workspaceMcpStart: unknown;
-}): Pick<AgentAccountOff, "name" | "todo">[] | undefined {
-  return workspaceMcpStartSchema
-    .safeParse(session.workspaceMcpStart)
-    .data?.agent_account_off?.map(({ name, todo }) => ({ name, todo }));
-}
-
 /**
  * Whether two snapshots give a session the same servers and tools, and name
- * the same ones it has no account for: that is told as a worker starts.
- * What they left out is apart: only a claim's notice reads it, and no worker
- * runs it.
+ * the same ones its person has to sign in to again: that is told as a worker
+ * starts. What they left out is apart: only a claim's notice reads it, and no
+ * worker runs it. Those the agent's account is not used at are told each turn.
  */
 export function sameWorkspaceMcpServers(a: unknown, b: unknown): boolean {
   const [one, other] = [a, b].map((workspaceMcpStart) =>
     canonicalJsonOfJson([
       snapshotOf(workspaceMcpStart),
       sessionSignInAgainOf({ workspaceMcpStart }),
-      sessionAgentAccountOffOf({ workspaceMcpStart }) ?? [],
     ]),
   );
   return one === other;
@@ -685,23 +674,29 @@ export function createPostgresWorkspaceMcpEgressStore(
           ? null
           : await ownConnectionOf(db, started.id, userSubjectOf(holderId));
       const askedBy = cause?.kind ?? null;
-      const place =
+      const ofAgent = { workspaceId, agentId: release.agentId };
+      const asked =
         agentConnection === null && holderConnection === null
+          ? null
+          : await turnAskedFrom(db, ofAgent, input.sessionId, ran);
+      const place =
+        asked === null
           ? null
           : await sessionMcpPlace(db, answered, {
               ...where,
-              cause,
+              asked,
               askedInside: () =>
-                attemptAskedInside(
-                  db,
-                  { workspaceId, agentId: release.agentId },
-                  input.sessionId,
-                  ran,
-                ),
+                attemptAskedInside(db, ofAgent, input.sessionId, ran),
             });
+      const askedFromOutside = asked === null ? "unknown" : asked.fromOutside;
       const holdsOwn =
         holderId !== null &&
-        mcpConnectionServes("user", { place, askedBy, guests: "unknown" }) &&
+        mcpConnectionServes("user", {
+          place,
+          askedBy,
+          askedFromOutside,
+          guests: "unknown",
+        }) &&
         (await ownAccountHolder(db, workspaceId, input.sessionId, ran)) ===
           holderId &&
         ((await serversAllowedInThread(db, input.sessionId))?.has(started.id) ??
@@ -792,6 +787,7 @@ export function createPostgresWorkspaceMcpEgressStore(
         ownAccountUnused,
         place,
         askedBy,
+        askedFromOutside,
         ...callableTools(started, row, by),
         turnId,
         requesterSlackKind,

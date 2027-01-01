@@ -27,14 +27,20 @@ export async function mcpCallerSession(db: Database, sessionId: string) {
     .limit(1);
   if (session === undefined) return null;
   const { callerLimit, ...caller } = session;
-  const place = await sessionSlackPlace(db, {
-    sessionId: caller.id,
-    agentId: caller.agentId,
-    channelId: null,
-  });
-  return place === "external"
+  const at = { sessionId: caller.id, agentId: caller.agentId };
+  const { parentConversationId } = caller;
+  const [place, tools] = await Promise.all([
+    sessionSlackPlace(db, { ...at, channelId: null }),
+    slackSessionPlaceParticipation.tools(db, { ...at, parentConversationId }),
+  ]);
+  // What Slack has yet to say again is asked as a call is made.
+  return tools === "workspace_off" || tools === "channel_off"
     ? null
-    : { ...caller, allowed: pinnedLimitOf(callerLimit)?.mcp_servers ?? null };
+    : {
+        ...caller,
+        shared: place === "external" || tools === "shared",
+        allowed: pinnedLimitOf(callerLimit)?.mcp_servers ?? null,
+      };
 }
 
 /**

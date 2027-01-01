@@ -90,8 +90,7 @@ export const absentWorkspaceMcpShape = {
   // To be signed in to again (`OwnAccountSignIn`), by name. Only sent to a
   // worker that announced the capability of the same name.
   workspace_mcp_sign_in_again: z.array(mcpServerIdSchema).min(1).optional(),
-  // `AgentAccountOff`. Only sent to a worker that announced the capability of
-  // the same name.
+  // `AgentAccountOff`, from an API of before it was told with each turn.
   workspace_mcp_agent_account_off: z
     .array(agentAccountOffSchema.pick({ name: true, todo: true }))
     .min(1)

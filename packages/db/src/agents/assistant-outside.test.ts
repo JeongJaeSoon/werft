@@ -368,6 +368,7 @@ describe("with the company's accounts", () => {
       situationOf: async () => ({
         place: { kind: "personal" as const, insideAgent: true },
         askedBy: "user",
+        askedFromOutside: null,
         guests: "unknown" as const,
       }),
       ownAccountOn: async () => ownOn,

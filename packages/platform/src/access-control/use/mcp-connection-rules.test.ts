@@ -6,6 +6,8 @@ import type {
   McpPlaceChannel,
 } from "../ports/mcp-connection-facts.ts";
 import {
+  type AgentAccountSaid,
+  agentAccountSaid,
   chosenMcpConnection,
   type McpSituation,
   mcpConnectionServes,
@@ -33,6 +35,7 @@ function usedIn(over: Partial<McpSituation>): McpConnectionOwner[] {
   const situation: McpSituation = {
     place: { kind: "personal", insideAgent: true },
     askedBy: "user",
+    askedFromOutside: null,
     guests: "absent",
     ...over,
   };
@@ -61,6 +64,7 @@ describe("the connections a call may use, in order", () => {
   const PERSONAL = ["user", "agent", "workspace"] as const;
   const SHARED = ["agent", "workspace"] as const;
   const COMPANY = ["workspace"] as const;
+  const NOT_AGENTS: McpConnectionOwner[] = ["user", "workspace"];
 
   test.each<[string, McpPlace | null, readonly McpConnectionOwner[]]>([
     [
@@ -122,6 +126,24 @@ describe("the connections a call may use, in order", () => {
     }
   });
 
+  const PLACES: [string, McpPlace, readonly McpConnectionOwner[]][] = [
+    ["on the web", { kind: "personal", insideAgent: true }, NOT_AGENTS],
+    ["for a team", { kind: "team_web", insideAgent: true }, COMPANY],
+    ["in a channel turned on", channels("on"), COMPANY],
+  ];
+  test.each(
+    PLACES.flatMap(([at, place, used]) =>
+      (["key", "comment", "unknown"] as const).map(
+        (from) => [from, at, place, used] as const,
+      ),
+    ),
+  )(
+    "a %s of nobody known to be inside leaves out the agent's %s",
+    (askedFromOutside, _at, place, used) => {
+      expect(usedIn({ askedFromOutside, place })).toEqual([...used]);
+    },
+  );
+
   test("a value outside the types never opens the agent's", () => {
     for (const value of ["true", 1, {}]) {
       const loose = value as never;
@@ -129,14 +151,77 @@ describe("the connections a call may use, in order", () => {
         mcpConnectionServes("agent", {
           place: { kind: "team_web", insideAgent: loose },
           askedBy: "user",
+          askedFromOutside: null,
           guests: "absent",
         }),
       ).toBe(false);
+      expect(usedIn({ askedFromOutside: loose })).toEqual(NOT_AGENTS);
       expect(usedIn({ place: channels(loose) })).toEqual([...COMPANY]);
       expect(usedIn({ place: channels("on"), guests: loose })).toEqual([
         ...COMPANY,
       ]);
     }
+  });
+});
+
+describe("what the agent is told of its account not being used", () => {
+  const personal = { kind: "personal", insideAgent: false } as const;
+  const said = (over: Partial<McpSituation>) =>
+    agentAccountSaid({
+      place: personal,
+      askedBy: "user",
+      askedFromOutside: null,
+      guests: "unknown",
+      ...over,
+    });
+
+  test.each<[string, Partial<McpSituation>, AgentAccountSaid]>([
+    [
+      "someone inside, all readers inside",
+      { place: { ...personal, todo: "new_session" } },
+      { say: "new_session", named: true },
+    ],
+    [
+      "someone inside, with a reader from outside",
+      { place: { ...personal, todo: "new_session", outsiderReads: true } },
+      { say: "not_here", named: false },
+    ],
+    [
+      "a key on the web",
+      { askedFromOutside: "key", place: { ...personal, todo: "new_key" } },
+      { say: "new_key", named: true },
+    ],
+    [
+      "a key in a channel",
+      {
+        askedFromOutside: "key",
+        place: { kind: "channels", channels: [], todo: "new_key" },
+      },
+      { say: "new_key", named: false },
+    ],
+    [
+      "a comment, in a channel where the account would do",
+      { askedFromOutside: "comment", place: channels("on") },
+      { say: "not_for_comment", named: false },
+    ],
+    [
+      "a comment, where a guest is in the channel",
+      {
+        askedFromOutside: "comment",
+        place: channels("on"),
+        guests: "present",
+      },
+      null,
+    ],
+    [
+      "a comment, in a channel where it is off",
+      { askedFromOutside: "comment", place: channels("off") },
+      null,
+    ],
+    ["someone from outside", {}, null],
+    ["a place that was not read", { place: null }, null],
+  ])("%s", (_name, over, told) => {
+    expect(said(over)).toEqual(told);
   });
 });
 

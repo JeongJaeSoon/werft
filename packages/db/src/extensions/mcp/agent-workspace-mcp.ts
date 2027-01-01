@@ -6,8 +6,10 @@ import type {
   WorkspaceMcpStart,
 } from "@werft-ai/contracts";
 import {
+  type AgentAccountSaid,
   type AgentWorkspaceMcpServerRow,
   type AgentWorkspaceMcpStore,
+  agentAccountSaid,
   blockedWorkspaceMcpTools,
   changedList,
   chosenMcpConnection,
@@ -182,7 +184,8 @@ const ownOnly = ({
  * The servers (`rows`) as the account a call to each would use now is listed
  * them (`chosenMcpConnection`), without those no account is there for. Of these,
  * `signInAgain` are the ones the holder's own would be used on, were it signed
- * in to again, and `agentAccountOff` the ones only the agent's is connected to.
+ * in to again, and `agentAccountOff` the ones only the agent's is connected to,
+ * `said` being what the agent is told of those.
  */
 async function listedToAccounts(
   db: Database,
@@ -192,7 +195,9 @@ async function listedToAccounts(
 ): Promise<{
   listed: RideRow[];
   signInAgain: OwnAccountSignIn[];
-  agentAccountOff: AgentAccountOff[];
+  agentAccountOff: Omit<AgentAccountOff, "todo">[];
+  todo: AgentAccountOff["todo"] | undefined;
+  said: AgentAccountSaid;
 }> {
   const agentSubject = agentSubjectOf(agent.agentId);
   const holderId = turn.holderId as UserId | null;
@@ -225,8 +230,12 @@ async function listedToAccounts(
     );
   const situation: McpSituation = held.some((row) => row.subject !== SUBJECT)
     ? await turn.situationOf(agent)
-    : { place: null, askedBy: null, guests: "unknown" };
-  const { place } = situation;
+    : {
+        place: null,
+        askedBy: null,
+        askedFromOutside: "unknown",
+        guests: "unknown",
+      };
   const own = held.filter((row) => row.subject === ownSubject);
   const ownOn =
     own.length > 0 && mcpConnectionServes("user", situation)
@@ -236,7 +245,7 @@ async function listedToAccounts(
         )
       : [];
   const signInAgain: OwnAccountSignIn[] = [];
-  const agentAccountOff: AgentAccountOff[] = [];
+  const agentAccountOff: Omit<AgentAccountOff, "todo">[] = [];
   const listed = rows.flatMap((row) => {
     const connectionOf = (subject: string) =>
       held.find((one) => one.serverId === row.id && one.subject === subject);
@@ -255,21 +264,21 @@ async function listedToAccounts(
       const { id, name } = row;
       if (theirs !== undefined) {
         signInAgain.push({ id, name, generation: theirs.generation });
-      } else if (
-        agents !== undefined &&
-        place !== null &&
-        "todo" in place &&
-        place.todo
-      ) {
-        const { generation } = agents;
-        agentAccountOff.push({ id, name, generation, todo: place.todo });
+      } else if (agents !== undefined) {
+        agentAccountOff.push({ id, name, generation: agents.generation });
       }
       return [];
     }
     const used = { user: persons, agent: agents, workspace: undefined }[owner];
     return [used === undefined ? row : listedTo(row, used)];
   });
-  return { listed, signInAgain, agentAccountOff };
+  return {
+    listed,
+    signInAgain,
+    agentAccountOff,
+    todo: situation.place?.todo,
+    said: agentAccountSaid(situation),
+  };
 }
 
 /**
@@ -367,8 +376,8 @@ export async function accountsUsedIn(
 /**
  * The servers on for the release's agent that `nextTurn` has no account for.
  * `takesOwn`: it takes one of a person's own; `signInAgain`: the holder's own
- * would be used in that turn, were it signed in to again; `agentAccountOff`:
- * the agent's is there, and only another session would use it.
+ * would be used in that turn, were it signed in to again; `agentAccount`: the
+ * agent's is there, and this is said of its not being used.
  */
 export async function serversWithoutAccount(
   db: Database,
@@ -381,14 +390,14 @@ export async function serversWithoutAccount(
     name: string;
     takesOwn: boolean;
     signInAgain: boolean;
-    agentAccountOff: boolean;
+    agentAccount: AgentAccountSaid;
   }[]
 > {
   const rows = await serversOnFor(db, releaseId, allowed, false);
   const [some] = rows;
   if (some === undefined) return [];
   const agent = { workspaceId: some.workspaceId, agentId: some.agentId };
-  const { listed, signInAgain, agentAccountOff } = await listedToAccounts(
+  const { listed, signInAgain, agentAccountOff, said } = await listedToAccounts(
     db,
     agent,
     rows,
@@ -402,7 +411,9 @@ export async function serversWithoutAccount(
       name: row.name,
       takesOwn: takesOwnAccount(row),
       signInAgain: signInAgain.some(({ id }) => id === row.id),
-      agentAccountOff: agentAccountOff.some(({ id }) => id === row.id),
+      agentAccount: agentAccountOff.some(({ id }) => id === row.id)
+        ? said
+        : null,
     }));
 }
 
@@ -437,14 +448,20 @@ export async function captureWorkspaceMcpStart(
   const [some] = kept;
   if (some === undefined) return null;
   const agent = { workspaceId: some.workspaceId, agentId: some.agentId };
-  const { listed, signInAgain, agentAccountOff } =
+  const { listed, signInAgain, ...off } =
     nextTurn === undefined
       ? {
           listed: kept.filter((row) => !ownOnly(row)),
           signInAgain: [],
           agentAccountOff: [],
+          todo: undefined,
         }
       : await listedToAccounts(tx, agent, kept, nextTurn);
+  const { todo } = off;
+  const agentAccountOff =
+    todo === undefined
+      ? []
+      : off.agentAccountOff.map((one) => ({ ...one, todo }));
   if (listed.length + signInAgain.length + agentAccountOff.length === 0) {
     return null;
   }
@@ -537,6 +554,7 @@ async function listOf(
     on: row.agentState !== "off",
     unchecked: row.network === "unchecked",
     state: row.state ?? "none",
+    ...(agentTools.get(row.id)?.inUse ? { agentAccount: true as const } : {}),
     connectedBy:
       row.connectedByUserId === null ||
       row.connectedByUserId === undefined ||

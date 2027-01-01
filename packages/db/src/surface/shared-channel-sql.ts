@@ -19,6 +19,20 @@ export const callsTurnedOff = (
     AND off_workspace.settings->>'shared_channel_calls' = 'false')`;
 
 /**
+ * Whether connected tools serve the channel of a binding (`b`), as
+ * `sharedChannelRefusal` judges them: in one another organization shares, only
+ * once both its own switch and the workspace's are on.
+ */
+export const connectedToolsServe = (b: string): SQL => sql`(
+  NOT ${sql.identifier(b)}.external_shared
+  OR (${sql.identifier(b)}.shared_tools AND EXISTS (
+    SELECT 1 FROM workspaces tools_workspace
+    WHERE tools_workspace.id = ${sql.identifier(b)}.workspace_id
+      AND tools_workspace.settings->>'shared_channel_tools' = 'true'
+      AND tools_workspace.settings->>'shared_channel_calls'
+        IS DISTINCT FROM 'false')))`;
+
+/**
  * Whether another organization came into the channel of a binding (`b`) after
  * the conversation turn (`turnId`) began: neither it nor what it set going
  * posts there.

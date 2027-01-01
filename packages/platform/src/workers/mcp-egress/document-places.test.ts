@@ -74,6 +74,7 @@ function placesIn({
           ownAccountUnused: null,
           place: null,
           askedBy: "user",
+          askedFromOutside: null,
           requesterSlackKind: "member",
           attemptRequesters: "inside",
           routine: null,

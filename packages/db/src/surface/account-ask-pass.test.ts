@@ -1504,6 +1504,20 @@ describe("work that stopped for want of an account", () => {
     expect(await unconnectedNames(of)).not.toContain("linear");
     expect(await needs().waitFor({ ...of, server: "linear" })).toBe(false);
     expect(await states()).toEqual([]);
+
+    await inLine(of);
+    // JUN, who began it, reads the answer until they leave the workspace.
+    await run(
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+      [WORKSPACE, JUN],
+    );
+    const unnamed = await toldAhead(of);
+    expect(unnamed).toContain("say only that it cannot be used");
+    expect(unnamed).not.toMatch(/linear|your own account|new session/i);
+    await run("DELETE FROM memberships WHERE user_id = $1", [JUN]);
+    expect(await toldAhead(of)).toMatch(
+      /account at these MCP servers.*: linear\..*start a new session/,
+    );
   });
 
   test("[보안] the assistant's work uses its person's own account alone, and waits for no other", async () => {
@@ -1736,6 +1750,67 @@ describe("work that stopped for want of an account", () => {
     await ended(of);
     await connect(LINEAR, "active", "workspace");
     expect(await goesOn()).toBe(true);
+  });
+
+  describe("in a channel another organization shares", () => {
+    const sharing = async (sharedTools: boolean, settings: object) => {
+      await run(
+        "UPDATE surface_bindings SET external_shared = true, shared_tools = $1, agent_account = true",
+        [sharedTools],
+      );
+      await run("UPDATE workspaces SET settings = $1::jsonb", [
+        JSON.stringify(settings),
+      ]);
+    };
+    const on = { shared_channel_tools: true };
+    const OFF: [string, boolean, object][] = [
+      ["in the channel", false, on],
+      ["in the workspace", true, {}],
+      ["with its calls", true, { ...on, shared_channel_calls: false }],
+    ];
+    afterEach(() => run("UPDATE surface_bindings SET shared_tools = false"));
+
+    async function stoppedFor(account: "agent" | "workspace") {
+      const of = await threadSession();
+      await takes(`{${account}}`);
+      await stop(of, account);
+      await ended(of);
+    }
+
+    test("the workspace's account is waited for while connected tools are on, and at no other time", async () => {
+      await sharing(true, on);
+      await stoppedFor("workspace");
+      expect(await states()).toEqual([
+        { state: "waiting", account: "workspace" },
+      ]);
+      await connect(LINEAR, "active", "workspace");
+      const id = await oneDue();
+      for (const [, sharedTools, settings] of OFF) {
+        await sharing(sharedTools, settings);
+        expect(await waits().due(10)).toEqual([]);
+        await sharing(true, on);
+        expect(await oneDue()).toBe(id);
+      }
+      expect(await goesOn()).toBe(true);
+    });
+
+    test.each(OFF)(
+      "the work does not go on once taken up, where they were turned off %s",
+      async (_where, sharedTools, settings) => {
+        await sharing(true, on);
+        await stoppedFor("workspace");
+        await connect(LINEAR, "active", "workspace");
+        const id = await oneDue();
+        await sharing(sharedTools, settings);
+        expect(await waits().takeUp(id)).toBeNull();
+      },
+    );
+
+    test("the agent's account is not waited for, though they are on", async () => {
+      await sharing(true, on);
+      await stoppedFor("agent");
+      expect(await states()).toEqual([]);
+    });
   });
 
   test("a call refused where only the workspace's account would do says nothing of their own", async () => {

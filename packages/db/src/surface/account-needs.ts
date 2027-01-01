@@ -2,6 +2,7 @@ import { MCP_TOOL_PREFIX, WERFT_MCP_SERVER } from "@werft-ai/contracts";
 import {
   type AccountNeedCall,
   type AccountNeedStore,
+  type AgentAccountSaid,
   CONNECTION_TOOL,
   type Connects,
   OWN_ACCOUNT_TOOL,
@@ -205,7 +206,7 @@ async function unconnectedFor(
     const accounts = used.get(server.id) ?? [];
     const own = accounts.includes("own");
     return (direct || !server.takesOwn) &&
-      (own || (accounts.length > 0 && !server.agentAccountOff))
+      (own || (accounts.length > 0 && server.agentAccount === null))
       ? [{ ...server, own }]
       : [];
   });
@@ -238,13 +239,29 @@ const listed = (servers: readonly { name: string }[]) =>
 const engineTool = (tool: string) =>
   `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__${tool}`;
 
+const NOT_USED: Record<NonNullable<AgentAccountSaid>["say"], string> = {
+  new_session:
+    "say it cannot be used in this session, and that they can start a new session themselves and ask for it there",
+  new_key:
+    "say it cannot be used with the API key this was asked with, and that someone on the agent's team or an agent manager has to make a new key and ask again with it",
+  not_for_comment:
+    "say once, in your reply on the pull request, that the connection it needs cannot be used for this comment",
+  not_here: "say only that it cannot be used in this session",
+};
+
+/** Of servers connected for the agent that the turn may not use. */
+function notUsedLine(servers: Awaited<ReturnType<Servers>>): string | null {
+  const said = servers[0]?.agentAccount;
+  if (!said) return null;
+  return said.named
+    ? `Your own account at these MCP servers is not used in this turn, so none of their tools can be called: ${listed(servers)}. If the work needs one of them, ${NOT_USED[said.say]}. Give no other reason.`
+    : `Some services set up for you cannot be used in this turn. If the work needs one whose tools you do not have, ${NOT_USED[said.say]}. Give no other reason, name no account, and ask nobody to add or connect one.`;
+}
+
 /**
- * What goes ahead of an input whose work has no account of some MCP servers:
- * their names, whose account each needs, and the tool to say so with. Said
- * each turn, for the turn's asker and place; null where it lacks none, and
- * where someone from outside may read the answer or who reads it is not known.
- * Of the servers used in a channel with the asker's own account it says the
- * same whether or not they have one.
+ * What goes ahead of an input whose work has no account of some MCP servers,
+ * or may not use the agent's. Said each turn, for the turn's asker and place;
+ * null where there is nothing to say.
  */
 export async function absentConnectionsLine(
   db: Database,
@@ -252,17 +269,37 @@ export async function absentConnectionsLine(
   attemptId: string,
 ): Promise<string | null> {
   const turn = { sessionId, turn: sequence, attemptId };
-  let read: ReturnType<Servers> | undefined;
-  const servers = () => {
-    read ??= serversFor(db, turn, true);
-    return read;
-  };
+  const without = await serversFor(db, turn, true);
+  if (without.length === 0) return null;
+  const servers = async () => without;
   const unconnected = await unconnectedFor(db, turn, servers);
+  const asked = await ownServersFor(db, turn, servers);
+  const toConnect = new Set([...unconnected, ...asked].map(({ id }) => id));
+  const lines = [
+    toConnect.size > 0 && (await readInsideOnly(db, sessionId))
+      ? toConnectLine(unconnected, asked)
+      : null,
+    notUsedLine(
+      without.filter(
+        ({ id, agentAccount }) => agentAccount !== null && !toConnect.has(id),
+      ),
+    ),
+  ].filter((line) => line !== null);
+  return lines.length === 0 ? null : lines.join("\n\n");
+}
+
+/**
+ * The names of the servers, whose account each needs, and the tool to say so
+ * with: only where all who read the answer are known to be members. Of those
+ * used in a channel with the asker's own account (`asked`) it says the same
+ * whether or not they have one.
+ */
+function toConnectLine(
+  unconnected: readonly { name: string; own: boolean }[],
+  asked: readonly { name: string }[],
+): string {
   const theirs = unconnected.filter(({ own }) => own);
   const shared = unconnected.filter(({ own }) => !own);
-  const asked = await ownServersFor(db, turn, servers);
-  if (unconnected.length + asked.length === 0) return null;
-  if (!(await readInsideOnly(db, sessionId))) return null;
   const lines = [
     ...(theirs.length === 0
       ? []
