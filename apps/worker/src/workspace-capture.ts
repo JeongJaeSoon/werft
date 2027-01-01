@@ -61,7 +61,7 @@ import { digestFile, hashParts } from "./file-digests.ts";
 import type { GitExtras } from "./git-environment.ts";
 import { bundleHeader, lightObjects } from "./light-bundle.ts";
 import { contentsRefusal, MissingContents } from "./missing-contents.ts";
-import { markNewFiles } from "./new-files.ts";
+import { isUnmarked, markNewFiles, takingTurns } from "./new-files.ts";
 import { mayLackContents } from "./promisor-remotes.ts";
 import { RemoteBaseRefused, type RepositoryAccess } from "./remote-base.ts";
 import { untrackedPaths } from "./untracked-paths.ts";
@@ -470,9 +470,21 @@ export async function workspaceFingerprint(
 export async function captureWorkspace(
   input: WorkspaceCaptureInput,
 ): Promise<WorkspaceCaptureResult> {
-  const limits = input.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS;
   // Judged once: what changes meanwhile is the save's to find.
   if (input.judging === true) return captureWorkspaceOnce(input);
+  if (!input.markNewFiles) return captureUnchanging(input);
+  return takingTurns(input.root, () =>
+    // An attach may have unmarked them since the caller asked.
+    captureUnchanging(
+      isUnmarked(input.root) ? { ...input, markNewFiles: "apart" } : input,
+    ),
+  );
+}
+
+async function captureUnchanging(
+  input: WorkspaceCaptureInput,
+): Promise<WorkspaceCaptureResult> {
+  const limits = input.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS;
   if (input.markNewFiles === true) {
     const marked = await markOwnIndex(input.root, input.signal, limits);
     if (marked !== undefined) return { status: "refused", reason: marked };

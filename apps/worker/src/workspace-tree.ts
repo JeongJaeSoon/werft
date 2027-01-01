@@ -64,6 +64,15 @@ export async function openDirectories(path: string | Buffer): Promise<void> {
   for (const directory of directories) await openDirectories(directory);
 }
 
+export function isMissing(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "ENOENT"
+  );
+}
+
 /** Whether `error` is the volume running out, from Node or from git's own words. */
 export function isDiskFull(error: unknown): boolean {
   return /ENOSPC|EDQUOT|No space left on device|Disk quota exceeded/i.test(

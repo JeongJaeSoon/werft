@@ -50,13 +50,14 @@ import {
   writeLocalExcludes,
 } from "./local-workspace.ts";
 import { messageOf } from "./message-of.ts";
-import { unmarkNewFiles } from "./new-files.ts";
+import { mayBeMarked, takingTurns, unmarkNewFiles } from "./new-files.ts";
 import { askOriginForMissing, mayLackContents } from "./promisor-remotes.ts";
 import {
   bytesUnder,
   childOf,
   entriesIn,
   isDiskFull,
+  isMissing,
   removeTree,
 } from "./workspace-tree.ts";
 
@@ -218,11 +219,6 @@ export type Git = (
 export class GitWorkspace implements WorkspacePreparer {
   private instructions: PinnedInstructions = NOTHING_PINNED;
   private cloned: string | null = null;
-  /**
-   * Whether the index may hold the marks a checkpoint without a repository
-   * leaves. Once they are gone, a `git add -N` is the session's own.
-   */
-  private marked = false;
 
   constructor(
     private readonly root: string,
@@ -322,6 +318,7 @@ export class GitWorkspace implements WorkspacePreparer {
     restore: CheckpointRef | null;
     signal: AbortSignal;
   }): Promise<WorkspacePlan["action"]> {
+    mayBeMarked(this.root, input.descriptor.repository === null);
     if (input.descriptor.repository === null) return this.prepareLocal(input);
     // Filled in once the checkout's filter drivers are known.
     const neutralized: Array<[string, string]> = [];
@@ -413,7 +410,7 @@ export class GitWorkspace implements WorkspacePreparer {
     const failed: string[] = [];
     const commits = new Map<string, string>();
     // Again after a restore, which brings the marks back.
-    this.marked = input.descriptor.repository === null;
+    mayBeMarked(this.root, input.descriptor.repository === null);
     for (const repository of input.descriptor.additional_repositories ?? []) {
       try {
         commits.set(
@@ -568,7 +565,14 @@ export class GitWorkspace implements WorkspacePreparer {
   }
 
   /** The commit its branch, fetched already, is at. */
-  private async addRemote(
+  private addRemote(
+    repository: AdditionalWorkspaceRepository,
+    signal: AbortSignal,
+  ): Promise<string> {
+    return takingTurns(this.root, () => this.nameRemote(repository, signal));
+  }
+
+  private async nameRemote(
     { id, url, branch }: AdditionalWorkspaceRepository,
     signal: AbortSignal,
   ): Promise<string> {
@@ -596,7 +600,7 @@ export class GitWorkspace implements WorkspacePreparer {
     ]);
     await check(Promise.resolve(head), "rev-parse");
     // The attach stands without it, and the next one or worker tries again.
-    if (this.marked) this.marked = !(await unmarkNewFiles(git));
+    await unmarkNewFiles(this.root, git);
     return head.stdout.trim();
   }
 
@@ -622,7 +626,6 @@ export class GitWorkspace implements WorkspacePreparer {
     signal: AbortSignal;
   }): Promise<WorkspacePlan["action"]> {
     this.instructions = NOTHING_PINNED;
-    this.marked = true;
     if (input.restore !== null) return this.restored();
     const neutralized: Array<[string, string]> = [];
     const git = this.offlineGit(neutralized, input.signal);
@@ -1487,13 +1490,4 @@ export function redactor(
     scrubber
       .forLog(text.split(url).join("<repository>"))
       .replace(/(\/\/)[^/@\s]+@/g, `$1${REDACTED}@`);
-}
-
-function isMissing(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    error.code === "ENOENT"
-  );
 }

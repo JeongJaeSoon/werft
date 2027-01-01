@@ -4,6 +4,7 @@ import {
   describe,
   expect,
   setDefaultTimeout,
+  spyOn,
   test,
 } from "bun:test";
 import {
@@ -42,10 +43,12 @@ import {
   startGitHttpServer,
 } from "@werft-ai/testkit/git-http";
 import { fetchBranchInstructions } from "./branch-instructions.ts";
+import * as captureChecks from "./capture-checks.ts";
+import * as newFiles from "./new-files.ts";
 import { SessionCheckpoints } from "./session-checkpoints.ts";
 import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
 import { releaseReason } from "./worker-host-types.ts";
-import { AttachLimitError, GitWorkspace } from "./workspace.ts";
+import { AttachLimitError, GitWorkspace, runGit } from "./workspace.ts";
 import {
   captureWorkspace,
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
@@ -80,6 +83,8 @@ let workspace: string;
 let server: GitHttpServer;
 /** The repository the server turns away. */
 let refused: string | undefined;
+/** What the server waits for before it answers. */
+let holding: (() => Promise<void>) | undefined;
 const git = isolatedGit(() => scratch);
 const inWorkspace = (...args: string[]) => git(workspace, ...args);
 
@@ -87,8 +92,10 @@ beforeEach(async () => {
   scratch = await mkdtemp(join(tmpdir(), "94s-4158-attached-"));
   workspace = join(scratch, "workspace");
   refused = undefined;
+  holding = undefined;
   server = await startGitHttpServer({
     async intercept(request) {
+      await holding?.();
       return refused !== undefined && request.url.includes(`/${refused}.git/`)
         ? new Response("no", { status: 403 })
         : undefined;
@@ -220,8 +227,18 @@ class Worker {
       workspaceRoot: workspace,
       instructionFiles: [],
       ...(marking && {
-        captureWorkspace: (input) =>
-          captureWorkspace({ ...input, markNewFiles: true }),
+        captureWorkspace: async (input) => {
+          const listed = await inWorkspace(
+            ...["status", "--porcelain", "-z", "--untracked-files=all"],
+          );
+          const added = listed
+            .split("\0")
+            .flatMap((line) => (line.startsWith("?? ") ? line.slice(3) : []));
+          if (added.length > 0) {
+            await inWorkspace("add", "--intent-to-add", "--", ...added);
+          }
+          return captureWorkspace(input);
+        },
       }),
       ...(maxBundleBytes !== undefined && {
         limits: { ...DEFAULT_WORKSPACE_CAPTURE_LIMITS, maxBundleBytes },
@@ -1158,6 +1175,175 @@ describe("the new files of a session that attached a repository", () => {
       await rm(inside, { force: true, recursive: true });
       await inWorkspace("rm", "--quiet", "--cached", "inside");
     });
+  });
+
+  /** Attaches `app`, and answers once that has ended or waits for its turn. */
+  const attachAsFarAsItGets = async (worker: Worker) => {
+    const waits = Promise.withResolvers<void>();
+    const { takingTurns } = newFiles;
+    const spy = spyOn(newFiles, "takingTurns");
+    spy.mockImplementation(async (root, work) => {
+      let began = false;
+      const turn = takingTurns(root, () => {
+        began = true;
+        return work();
+      });
+      // By then a turn that had nothing to wait for has begun.
+      await new Promise((resolve) => setImmediate(resolve));
+      if (!began) waits.resolve();
+      return turn;
+    });
+    const attached = worker.attach("app");
+    await Promise.race([waits.promise, attached]);
+    spy.mockRestore();
+    return { attached };
+  };
+  const linked = async () => {
+    await rm(workspace, { force: true, recursive: true });
+    await mkdir(workspace);
+    const worker = new Worker({ repository: null }, {});
+    await worker.start();
+    await symlink("nowhere", join(workspace, "link"));
+    await symlink("/etc/hosts", join(workspace, "other"));
+    return worker;
+  };
+  const expectLinks = async (worker: Worker, saved: Saved) => {
+    expect(await status()).toBe("?? link\n?? other\n");
+    await worker.save();
+    expect(await status()).toBe("?? link\n?? other\n");
+    await next(saved);
+    expect(await readlink(join(workspace, "link"))).toBe("nowhere");
+    expect(await readlink(join(workspace, "other"))).toBe("/etc/hosts");
+  };
+
+  test.each([
+    "before it begins",
+    "once they are marked",
+    "once the index is copied",
+    "once it has ended",
+  ] as const)(
+    "are all in a save, links too, where the first attach comes to its end %s",
+    async (moment) => {
+      const worker = await linked();
+      let attach: Promise<{ attached: Promise<void> }> | undefined;
+      const begin = async () => {
+        attach ??= attachAsFarAsItGets(worker);
+        await attach;
+      };
+      const { markNewFiles } = newFiles;
+      const { copyIndex } = captureChecks;
+      const marking = spyOn(newFiles, "markNewFiles");
+      marking.mockImplementation(async (...args) => {
+        const answer = await markNewFiles(...args);
+        if (moment === "once they are marked") await begin();
+        return answer;
+      });
+      let copies = 0;
+      const copying = spyOn(captureChecks, "copyIndex");
+      copying.mockImplementation(async (...args) => {
+        const answer = await copyIndex(...args);
+        copies += 1;
+        // The first copy is only looked at, to tell later what has changed.
+        if (moment === "once the index is copied" && copies === 2) {
+          await begin();
+        }
+        return answer;
+      });
+      try {
+        if (moment === "before it begins") await begin();
+        const saved = await worker.save();
+        if (moment === "once it has ended") await begin();
+        expect(attach).toBeDefined();
+        await (await attach)?.attached;
+        await expectLinks(worker, saved);
+      } finally {
+        marking.mockRestore();
+        copying.mockRestore();
+      }
+    },
+  );
+
+  test("are all in a save asked for while the first attach comes to its end", async () => {
+    const worker = await linked();
+    const ending = Promise.withResolvers<void>();
+    const asked = Promise.withResolvers<void>();
+    const { takingTurns, unmarkNewFiles } = newFiles;
+    const unmarking = spyOn(newFiles, "unmarkNewFiles");
+    unmarking.mockImplementation(async (...args) => {
+      ending.resolve();
+      await asked.promise;
+      return unmarkNewFiles(...args);
+    });
+    const taking = spyOn(newFiles, "takingTurns");
+    try {
+      const attached = worker.attach("app");
+      await ending.promise;
+      taking.mockImplementation((root, work) => {
+        const turn = takingTurns(root, work);
+        asked.resolve();
+        return turn;
+      });
+      const saving = worker.save();
+      await Promise.race([asked.promise, saving]);
+      asked.resolve();
+      const saved = await saving;
+      await attached;
+      await expectLinks(worker, saved);
+    } finally {
+      unmarking.mockRestore();
+      taking.mockRestore();
+    }
+  });
+
+  test("are saved without waiting for a repository that is still coming", async () => {
+    const worker = await linked();
+    const asked = Promise.withResolvers<void>();
+    const coming = Promise.withResolvers<void>();
+    holding = () => {
+      asked.resolve();
+      return coming.promise;
+    };
+    const attached = worker.attach("app");
+    await asked.promise;
+    const saved = await worker.save();
+    coming.resolve();
+    await attached;
+    await expectLinks(worker, saved);
+  });
+
+  test("stop the save where they cannot be marked in its copy of the index", async () => {
+    const worker = await linked();
+    await worker.attach("app");
+    const marking = spyOn(newFiles, "markNewFiles");
+    marking.mockResolvedValue("no marks today");
+    try {
+      await expect(worker.save()).rejects.toThrow("nothing published");
+      expect(marking).toHaveBeenCalled();
+    } finally {
+      marking.mockRestore();
+    }
+  });
+
+  test("keep their marks where git cannot list the ignored ones", async () => {
+    await linked();
+    await inWorkspace("add", "--intent-to-add", "link");
+    const unmark = (broken: boolean) =>
+      newFiles.unmarkNewFiles(workspace, (args, input) =>
+        broken && args.includes("--ignored")
+          ? Promise.resolve({ code: 128, stdout: "", stderr: "no" })
+          : runGit(args, {
+              cwd: workspace,
+              input,
+              network: null,
+              overrides: [],
+              redact: (text) => text,
+              signal: signal(),
+            }),
+      );
+    await unmark(true);
+    expect(await status()).toBe(" A link\n?? other\n");
+    await unmark(false);
+    expect(await status()).toBe("?? link\n?? other\n");
   });
 
   test("a repository is attached while the index is held, and the next attach unmarks them", async () => {

@@ -71,17 +71,53 @@ async function withoutLargeFiles(
   return new TextEncoder().encode(kept.map((name) => `${name}\0`).join(""));
 }
 
+const turns = new Map<string, Promise<unknown>>();
+
+/**
+ * Runs `work` once what was asked for `root` before it has ended. A capture
+ * that marks new files and the end of an attach, which unmarks them, take
+ * turns: a capture reads the marks for as long as it runs. Nothing slow may be
+ * asked from the attach's side, for the save at a turn's end waits for it.
+ */
+export function takingTurns<T>(
+  root: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  const turn = (turns.get(root) ?? Promise.resolve()).then(work);
+  turns.set(
+    root,
+    turn.catch(() => undefined),
+  );
+  return turn;
+}
+
+/**
+ * The workspaces whose index holds no mark of a checkpoint's, nor is to get
+ * one: a `git add -N` there is the session's own.
+ */
+const unmarked = new Set<string>();
+export const isUnmarked = (root: string) => unmarked.has(root);
+
+/** Says whether checkpoints may have marked `root`, as they do without a repository. */
+export function mayBeMarked(root: string, marked: boolean): void {
+  if (marked) unmarked.delete(root);
+  else unmarked.add(root);
+}
+
 const GITLINK = "160000";
 
 /**
  * Makes the paths marked intent-to-add untracked again. No file is read or
  * written, only the index. Two kinds keep their mark, for the next checkpoint
  * would leave them out without it: a file an ignore rule matches, and a
- * submodule. False where git could not say which are marked, or unmark them.
+ * submodule. Done once for a workspace; where git cannot say which are marked,
+ * or unmark them, they stay for the next call.
  */
 export async function unmarkNewFiles(
+  root: string,
   git: (args: string[], input?: string) => Promise<GitResult>,
-): Promise<boolean> {
+): Promise<void> {
+  if (isUnmarked(root)) return;
   // An index entry with the mark is in the first listing and not in the second.
   const shown = await stagedAgainstHead(git, "--ita-visible-in-index");
   const hidden = await stagedAgainstHead(git, "--ita-invisible-in-index");
@@ -92,7 +128,7 @@ export async function unmarkNewFiles(
     "--ignored",
     "--exclude-standard",
   ]);
-  if (!shown || !hidden || ignored.code !== 0) return false;
+  if (!shown || !hidden || ignored.code !== 0) return;
   const kept = new Set(ignored.stdout.split("\0"));
   const marked = [...new Set([...shown.keys(), ...hidden.keys()])].filter(
     (path) =>
@@ -100,12 +136,14 @@ export async function unmarkNewFiles(
       !shown.get(path)?.includes(` ${GITLINK} `) &&
       !kept.has(path),
   );
-  if (marked.length === 0) return true;
-  const removed = await git(
-    ["update-index", "--force-remove", "-z", "--stdin"],
-    marked.map((path) => `${path}\0`).join(""),
-  );
-  return removed.code === 0;
+  if (marked.length > 0) {
+    const removed = await git(
+      ["update-index", "--force-remove", "-z", "--stdin"],
+      marked.map((path) => `${path}\0`).join(""),
+    );
+    if (removed.code !== 0) return;
+  }
+  mayBeMarked(root, false);
 }
 
 /** What the index has that HEAD has otherwise, by path, as git lists it raw. */
