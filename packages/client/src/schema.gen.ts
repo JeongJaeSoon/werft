@@ -18046,6 +18046,11 @@ export interface components {
                 bytes_sent: number | null;
                 bytes_received: number | null;
                 end_reason: ("done" | "echo_cut" | "upstream_failed" | "client_closed") | null;
+                /**
+                 * Format: uuid
+                 * @description The first line of the same request, on a line written because its permission was asked for again after the answer was lost. Left out otherwise, and on lines from before it was kept.
+                 */
+                recheck_of?: string;
             }[];
             next_cursor: string | null;
             unseen?: {

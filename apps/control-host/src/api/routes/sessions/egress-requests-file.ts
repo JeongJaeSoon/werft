@@ -5,6 +5,7 @@ type Words = {
   levels: Record<EgressRequestLine["key_level"], string>;
   ends: Record<NonNullable<EgressRequestLine["end_reason"]>, string>;
   headings: readonly string[];
+  recheck: string;
 };
 
 const WORDS: Record<UserLocale, Words> = {
@@ -30,7 +31,9 @@ const WORDS: Record<UserLocale, Words> = {
       "받은 바이트",
       "요청한 사람",
       "세션 ID",
+      "다시 확인",
     ],
+    recheck: "다시 확인한 같은 요청",
   },
   en: {
     levels: { workspace: "Workspace", agent: "Agent", none: "None" },
@@ -54,7 +57,9 @@ const WORDS: Record<UserLocale, Words> = {
       "Bytes received",
       "Asked by",
       "Session ID",
+      "Checked again",
     ],
+    recheck: "Same request, checked again",
   },
   ja: {
     levels: {
@@ -82,7 +87,9 @@ const WORDS: Record<UserLocale, Words> = {
       "受信バイト",
       "依頼した人",
       "セッションID",
+      "再確認",
     ],
+    recheck: "再確認した同じリクエスト",
   },
 };
 
@@ -110,6 +117,7 @@ export const egressRequestsLines = (
         request.bytes_received,
         request.requester_name,
         request.session_id,
+        request.recheck_of === undefined ? null : WORDS[locale].recheck,
       ]),
     )
     .join("");

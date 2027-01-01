@@ -1937,6 +1937,7 @@ export function createWorkerGateway(
         /** Path and query below the registry; required for GitHub's. */
         path?: string | undefined;
         regrant?: boolean | undefined;
+        exchangeId?: string | undefined;
       } & ProxyAsks,
     ): Promise<EgressGrant> {
       const result = await authorizedEgress({
@@ -1971,6 +1972,7 @@ export function createWorkerGateway(
           registry: github,
           path: request.path,
           regrant: request.regrant === true,
+          exchangeId: request.exchangeId,
         });
         if (decision.kind === "refused") {
           throw gitHubPackageRefused(decision.reason, decision.receiptId);

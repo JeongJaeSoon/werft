@@ -1,12 +1,14 @@
-import type { z } from "zod";
+import { z } from "zod";
 
 // On an open, `title`: a session title call, which serves no turn and so is
 // held on the account of the session's first turn, whichever turn runs now.
 // A header, not the body: the open's body is strict, and an API before it
 // ignores a header it does not know.
 export const EGRESS_EXCHANGE_CALL_HEADER = "x-werft-exchange-call";
-// On a provider authorize, the proxy's id for the exchange asking, which a
-// conversation call's token is bound to. A header for the reason above.
+// On an authorize and a connection request, the proxy's id for the exchange
+// asking, the same while it asks again: a conversation call's token is bound
+// to it, and the audit rows of one exchange share it. A header for the reason
+// above.
 export const EGRESS_EXCHANGE_ID_HEADER = "x-werft-exchange-id";
 // On an authorize, what the proxy keeps to, comma separated:
 // `registered-upstream`, a grant's `upstream.allow` mark,
@@ -80,6 +82,9 @@ export const headerOf = <T>(
   name: string,
   schema: z.ZodType<T>,
 ): T | undefined => schema.safeParse(request.headers.get(name)).data;
+
+export const exchangeIdOf = (request: Request): string | undefined =>
+  headerOf(request, EGRESS_EXCHANGE_ID_HEADER, z.uuid());
 
 /** Whether the proxy that asks said it keeps to `feature`. */
 export function proxyKeepsTo(request: Request, feature: string): boolean {

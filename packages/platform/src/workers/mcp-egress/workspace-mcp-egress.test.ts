@@ -231,6 +231,20 @@ describe("createWorkspaceMcpEgress", () => {
     ]);
   });
 
+  test("a call asked about again is recorded again under the same exchange, an equal call under its own", async () => {
+    const [lost, other] = [crypto.randomUUID(), crypto.randomUUID()];
+    const { decide, calls } = egress();
+    for (const exchangeId of [lost, lost, other]) {
+      await decide(fenced, { ...call("search"), exchangeId });
+    }
+    expect(calls.map((sent) => sent.result.exchange_id)).toEqual([
+      lost,
+      lost,
+      other,
+    ]);
+    expect(new Set(calls.map((sent) => sent.id)).size).toBe(3);
+  });
+
   test("a call in a turn someone had run again names them, and where its answer goes", async () => {
     const user = crypto.randomUUID();
     const recoveredBy = {

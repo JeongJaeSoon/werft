@@ -10,6 +10,7 @@ import {
 import { z } from "zod";
 import { listenerProblem } from "../listener-problem.ts";
 import { DNS_NAME } from "./egress-denials.ts";
+import { exchangeIdOf } from "./headers.ts";
 
 /**
  * Where the egress proxy asks about one request to an API connection's
@@ -91,6 +92,7 @@ export function createEgressConnectionRequestHandler(deps: {
         deps.answer({
           tokenHash: hashToken(token),
           client,
+          exchangeId: exchangeIdOf(request),
           host,
           port,
           methods,

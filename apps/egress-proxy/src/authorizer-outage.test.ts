@@ -185,31 +185,37 @@ test("a request whose caller hangs up while it waits is not asked about again, n
   expect(up.hits).toEqual([]);
 });
 
-test("a model call whose grant was made and its answer lost is asked for under the same exchange, and sent once", async () => {
-  const up = upstream();
-  const granted = grantTo(`http://upstream.test:${up.port}`);
-  let lost = false;
-  const auth = api(async () => {
-    if (lost) return granted();
-    lost = true;
-    // The body ends short of its length: made, and never read whole.
-    return new Response(
-      new ReadableStream({
-        start(controller) {
-          controller.enqueue(new TextEncoder().encode('{"session_id":'));
-          setTimeout(() => controller.error(new Error("gone")), 20);
-        },
-      }),
-    );
-  });
-  const proxy = proxyOf(auth.url, up.port);
-  expect((await requestOf(proxy.port, "model")).status).toBe(200);
-  const exchanges = auth.asked.map(({ exchangeId }) => exchangeId);
-  expect(exchanges).toHaveLength(2);
-  expect(exchanges[0]).not.toBeNull();
-  expect(exchanges[1]).toBe(exchanges[0] ?? "");
-  expect(up.hits).toHaveLength(1);
-});
+test.each(Object.keys(ROUTES))(
+  "a request on the %s route whose grant was made and its answer lost is asked for under the same exchange, and sent once",
+  async (route) => {
+    const up = upstream();
+    const granted = grantTo(`http://upstream.test:${up.port}/base`);
+    let lost = false;
+    const auth = api(async () => {
+      if (lost) return granted();
+      lost = true;
+      // The body ends short of its length: made, and never read whole.
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"session_id":'));
+            setTimeout(() => controller.error(new Error("gone")), 20);
+          },
+        }),
+      );
+    });
+    const proxy = proxyOf(auth.url, up.port);
+    expect((await requestOf(proxy.port, route)).status).toBe(200);
+    const exchanges = auth.asked.map(({ exchangeId }) => exchangeId);
+    expect(exchanges).toHaveLength(2);
+    expect(exchanges[0]).not.toBeNull();
+    expect(exchanges[1]).toBe(exchanges[0] ?? "");
+    expect(up.hits).toHaveLength(1);
+    // The client's next one is its own, however equal.
+    expect((await requestOf(proxy.port, route)).status).toBe(200);
+    expect(auth.asked[2]?.exchangeId).not.toBe(exchanges[0] ?? null);
+  },
+);
 
 describe("the API goes away between a model call's grant and its ledger entry", () => {
   test("the call waits, is granted anew, and goes out once under one entry", async () => {

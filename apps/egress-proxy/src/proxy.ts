@@ -658,10 +658,11 @@ export async function startEgressProxy(
     // Bytes pipelined in the same segment as the head are early bytes too.
     if (!holdEarly(socket, rest)) return;
     let tried = 0;
+    const exchangeId = crypto.randomUUID();
     const last = await holdFor(
       state.remote,
       closed,
-    )(() => serveOnce(socket, request, tried++ > 0));
+    )(() => serveOnce(socket, request, exchangeId, tried++ > 0));
     if (last !== null && !closed()) {
       told(socket, last, request);
     }
@@ -676,6 +677,7 @@ export async function startEgressProxy(
   async function serveOnce(
     socket: Socket<ClientState>,
     request: Extract<ProxyRequest, { kind: "connect" | "forward" }>,
+    exchangeId: string,
     waited: boolean,
   ): Promise<UnlistedReply | null> {
     const state = socket.data;
@@ -774,6 +776,7 @@ export async function startEgressProxy(
       const asked = {
         token: inspect?.token ?? "",
         client: state.remote,
+        exchangeId,
         request,
         head,
         beyondRules:

@@ -112,6 +112,7 @@ const authority = {
   /** The answer to a request on such a connection, and what each asked. */
   swap: (): Served | Promise<Served> => ({ status: 503 }),
   asked: [] as Array<Record<string, unknown>>,
+  exchanges: [] as Array<string | null>,
   /** The features of each question about a destination. */
   features: [] as string[][],
   /** The asking attempt only reads. */
@@ -247,6 +248,7 @@ beforeAll(async () => {
       }
       if (path === "/connection-request") {
         authority.asked.push(body as Record<string, unknown>);
+        authority.exchanges.push(request.headers.get("x-werft-exchange-id"));
         const served = await authority.swap();
         return Response.json(served.body ?? {}, { status: served.status });
       }
@@ -349,6 +351,7 @@ beforeEach(() => {
     },
   });
   authority.asked.length = 0;
+  authority.exchanges.length = 0;
   authority.ends.length = 0;
   authority.features.length = 0;
   upstreamHeaders.length = 0;
@@ -453,8 +456,11 @@ const post = (path: string, ...headers: string[]) =>
   ].join("\r\n");
 
 /** A request sent inside a fresh tunnel to api.example.com:443. */
-async function ask(request: string): Promise<string> {
-  const { raw, answer } = await tunnel("api.example.com:443");
+async function ask(
+  request: string,
+  through?: EgressProxyServer,
+): Promise<string> {
+  const { raw, answer } = await tunnel("api.example.com:443", through);
   expect(answer).toBe("HTTP/1.1 200 Connection Established\r\n\r\n");
   const socket = await secured(raw, "api.example.com");
   const text = await exchange(socket, request);
@@ -812,6 +818,34 @@ describe("a tunnel to an API connection's address", () => {
       hanging.stop();
       silentUpstream.stop(true);
       await ends.stop();
+    }
+  });
+
+  test("a request whose answer was lost is asked about again under its own id, which an equal one does not share", async () => {
+    const answer = authority.swap;
+    let lost = false;
+    authority.swap = () => {
+      if (lost) return answer();
+      lost = true;
+      return { status: 503 };
+    };
+    const through = await startProxy({
+      undecidedHold: { ms: 3_000, backoffMs: [20] },
+    });
+    try {
+      for (const _ of [1, 2]) {
+        expect(await ask(withStandIn("/v1/items"), through)).toStartWith(
+          "HTTP/1.1 200 OK",
+        );
+      }
+      const [first, again, other] = authority.exchanges;
+      expect(authority.exchanges).toHaveLength(3);
+      expect(first).toMatch(/^[0-9a-f-]{36}$/);
+      expect(again).toBe(first as string);
+      expect(other).not.toBe(first as string);
+      expect(upstreamHeaders).toHaveLength(2);
+    } finally {
+      through.stop();
     }
   });
 

@@ -75,6 +75,8 @@ export type ApiConnectionRequestRecord = ApiConnectionCaller & {
   identity: "github_app" | null;
   /** Null when no key goes out. */
   key: { level: ApiConnectionKeyLevel; version: number } | null;
+  /** The proxy's id for the request, the same while it asks again. */
+  exchangeId: string | undefined;
   method: string;
   host: string;
   port: number;
@@ -221,6 +223,8 @@ export type ApiConnectionAnswer =
 type Question = {
   tokenHash: Uint8Array;
   client: EgressClientAddress;
+  /** Absent from a proxy before it. */
+  exchangeId?: string | undefined;
   host: string;
   port: number;
   methods: string[];
@@ -378,6 +382,7 @@ export function createApiConnectionRequestService(deps: {
       connectionId: null,
       identity: token === null ? null : "github_app",
       key: null,
+      exchangeId: question.exchangeId,
       method: methods[0] ?? "",
       host,
       port,
@@ -554,6 +559,7 @@ export function createApiConnectionRequestService(deps: {
       connectionId: chosen.connectionId,
       identity: null,
       key,
+      exchangeId: question.exchangeId,
       method: methods[0] ?? "",
       host,
       port,
