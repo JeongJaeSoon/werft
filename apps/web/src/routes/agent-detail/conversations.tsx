@@ -336,24 +336,16 @@ function TurnTable({
                       <>
                         <TableFacts
                           facts={[
-                            <span
-                              key="requester"
-                              className="flex min-w-0 items-center gap-1.5"
-                            >
-                              <Requester
-                                row={row}
-                                people={people}
-                                nameOf={nameOf}
-                              />
-                            </span>,
+                            requesterLabel(t, row, nameOf),
                             <TableTime
                               key="started"
                               value={row.started_at}
                               locale={locale}
                               clockAlone
                             />,
-                            placeText(t, row),
+                            // Before the place: a narrow line ends in an ellipsis.
                             outcomeText(t, row),
+                            placeText(t, row),
                           ]}
                         />
                         {notesOf(row).map((note) => (
@@ -370,7 +362,7 @@ function TurnTable({
                     <Asked turn={row} />
                   </TableCell>
                   <TableCell>
-                    <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="flex min-w-0 items-center gap-2">
                       <Requester row={row} people={people} nameOf={nameOf} />
                     </span>
                   </TableCell>

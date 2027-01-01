@@ -221,8 +221,8 @@ const focused = (element: Element | null) =>
 const gone = (work: () => Element | null) =>
   waitFor(() => expect(work() === null).toBe(true));
 
-describe("링크로 찾기", () => {
-  test("[보안] 볼 수 없는 것과 없는 것은 같은 말로 답하고, 찾으면 삭제하기 전 안내로 간다", async () => {
+describe("링크로 삭제", () => {
+  test("[보안] 볼 수 없는 것과 없는 것은 같은 말로 답하고, 찾으면 삭제하는 창이 열린다", async () => {
     const link = "https://acme.slack.com/archives/C0SUPPORT/p1700010000000100";
     let found: () => Response = () => apiError(404, "NOT_FOUND", "none");
     const { history } = renderAt(PAGE, {
@@ -230,7 +230,7 @@ describe("링크로 찾기", () => {
       [PREVIEW]: () => found(),
     });
     const user = await setupUser();
-    await user.click(await button("링크로 찾기"));
+    await user.click(await button("링크로 삭제"));
     const box = await screen.findByRole("textbox", {
       name: "Slack 메시지 링크, 세션 주소, 세션 ID",
     });
@@ -251,6 +251,8 @@ describe("링크로 찾기", () => {
     expect(
       new URLSearchParams(history.location.search).get("conversation"),
     ).toBe(link);
+    await user.click(await button("취소"));
+    await waitFor(() => expect(history.location.pathname).toBe(PAGE));
   });
 });
 
@@ -265,25 +267,45 @@ describe("숨긴 대화 목록", () => {
       PAGE,
       server(OWNER, () => [unseen, seen]),
     );
-    const cells = async (id: string) => {
-      const row = (
-        await screen.findByText(short(id), { selector: "td:nth-child(2) code" })
-      ).closest("tr") as HTMLElement;
+    const cells = async (name: string) => {
+      const row = (await screen.findByRole("link", { name })).closest(
+        "tr",
+      ) as HTMLElement;
       return [...row.querySelectorAll("td")].map((cell) => cell.textContent);
     };
-    await screen.findAllByText("이준우");
-    const row = await cells(unseen.name_id);
-    expect(row.slice(2, 5)).toEqual([
-      "—",
-      "—",
-      "당사자나 고객이 삭제를 요청함",
-    ]);
-    expect(row.join()).not.toContain("최민서");
-    expect(row.at(-1)).toBe("삭제 취소");
-    expect((await cells(seen.name_id)).at(-1)).toBe("");
+    await screen.findAllByText(AGENT.name);
+    const row = await cells("볼 수 없는 대화");
+    expect(row.slice(1)).toEqual(["—", "삭제 예정 · 1월 2일", "삭제 취소"]);
+    expect(row[0]).toBe("볼 수 없는 대화삭제 예정 · 1월 2일");
+    const shown = await cells("#support의 스레드");
+    expect(shown.slice(1)).toEqual([AGENT.name, "삭제 예정 · 1월 2일", ""]);
+    cleanup();
+    // The rest is behind the row.
+    renderAt(
+      `${PAGE}/${unseen.id}`,
+      oneServer(OWNER, () => unseen),
+    );
+    await screen.findByText("당사자나 고객이 삭제를 요청함");
+    const main = screen.getByRole("main").textContent;
+    expect(main).toContain(short(unseen.name_id));
+    expect(main).not.toMatch(/최민서|이준우/);
   });
 
-  test("멤버는 자기 대화를 찾아 되살리고, 되살리면 줄이 사라진다", async () => {
+  test("줄에는 이름, 에이전트, 상태와 버튼 하나만 있다", async () => {
+    renderAt(
+      PAGE,
+      server(OWNER, () => [rowOf()]),
+    );
+    const table = await screen.findByRole("table");
+    expect(
+      [...table.querySelectorAll("th")].map(({ textContent }) => textContent),
+    ).toEqual(["이름", "에이전트", "상태", "조작"]);
+    const [, row] = within(table).getAllByRole("row");
+    expect(row?.textContent).toMatch(/숨김 · 12월 10일/);
+    expect(within(row as HTMLElement).getAllByRole("button")).toHaveLength(1);
+  });
+
+  test("멤버는 자기 대화를 찾아 다시 보이게 하고, 그러면 줄이 사라진다", async () => {
     const kept = rowOf({
       conversation: conversationOf({
         requested_by_user_id: PEOPLE.minseo.id as UserId,
@@ -299,40 +321,41 @@ describe("숨긴 대화 목록", () => {
       },
     });
     const user = await setupUser();
-    // Whose it is, and who hid it.
-    await screen.findAllByText("이준우");
-    const box = screen.getByRole("searchbox", {
+    const shows = ({ name_id }: HiddenConversationView) =>
+      screen.queryByRole("button", {
+        name: `다시 보이기: #support의 스레드 ${short(name_id)}`,
+      });
+    const box = await screen.findByRole("searchbox", {
       name: "사람, 에이전트, ID로 찾기",
     });
     await user.type(box, "없는 사람");
     await screen.findByText("맞는 대화가 없습니다.");
     await user.clear(box);
     await user.type(box, "준우");
-    expect(
-      screen.queryByText(short(kept.name_id), { selector: "code" }) === null,
-    ).toBe(true);
-    await user.click(await button(/^되살리기: #support의 스레드/));
+    await waitFor(() => expect(shows(back) === null).toBe(false));
+    expect(shows(kept) === null).toBe(true);
+    await user.click(shows(back) as HTMLElement);
     const dialog = within(await screen.findByRole("dialog"));
     await focused(dialog.getByRole("button", { name: "취소" }));
-    await user.click(dialog.getByRole("button", { name: "되살리기" }));
-    await screen.findByText("대화를 되살렸습니다.");
+    await user.click(dialog.getByRole("button", { name: "다시 보이기" }));
+    await screen.findByText("대화가 다시 보입니다.");
     await screen.findByText("맞는 대화가 없습니다.");
     expect(sent(app)).toEqual([["POST", `${LIST}/${back.id}/restore`, {}]]);
   });
 
   test("다른 멤버의 이름을 읽지 못하는 사람에게도 본인의 이름은 나온다", async () => {
     const row = rowOf();
-    renderAt(PAGE, {
-      ...server(MEMBER, () => [row]),
+    renderAt(`${PAGE}/${row.id}`, {
+      ...oneServer(MEMBER, () => row),
       "GET /v1/members": () => json(403, { error: { code: "FORBIDDEN" } }),
     });
     const name = memberMe().user?.display_name ?? "";
     expect(name).not.toBe("");
-    const table = within(await screen.findByRole("table"));
-    await table.findAllByText(name, { exact: false });
+    const main = within(await screen.findByRole("main"));
+    await main.findAllByText(name, { exact: false });
   });
 
-  test("떠난 사람의 대화를 되살릴 때는 사유를 적는다", async () => {
+  test("떠난 사람의 대화를 다시 보이게 할 때는 사유를 적는다", async () => {
     const row = rowOf({ conversation: null, justification_required: true });
     const app = renderAt(`${PAGE}/${row.id}`, {
       ...oneServer(PRIMARY, () => row),
@@ -340,11 +363,11 @@ describe("숨긴 대화 목록", () => {
         new Response(null, { status: 204 }),
     });
     const user = await setupUser();
-    await user.click(await button("되살리기"));
+    await user.click(await button("다시 보이기"));
     const dialog = within(await screen.findByRole("dialog"));
     dialog.getByText(/^숨긴 시각: /);
     expect(dialog.queryByText(/^숨긴 사람: /)).toBeNull();
-    const restore = dialog.getByRole("button", { name: "되살리기" });
+    const restore = dialog.getByRole("button", { name: "다시 보이기" });
     expect(await whyNot(user, restore)).toBe("사유를 적으세요.");
     dialog.getByText(/대화의 내용은 옮겨 적지 마세요\.$/);
     await user.type(dialog.getByRole("textbox", { name: "사유" }), "감사 요청");
@@ -372,14 +395,22 @@ describe("숨긴 대화 목록", () => {
       screen.getByRole("searchbox", { name: "사람, 에이전트, ID로 찾기" }),
       assistant.name,
     );
-    expect(screen.getAllByRole("button", { name: /^되살리기/ })).toHaveLength(
-      1,
-    );
+    expect(
+      screen.getAllByRole("button", { name: /^다시 보이기/ }),
+    ).toHaveLength(1);
   });
 });
 
-describe("삭제하기 전 안내", () => {
-  test("이유를 하나 골라야 예약하고, 비밀번호는 묻지 않으며, 예약한 대화의 화면으로 간다", async () => {
+/** What is said of a reason not given, beside where it is given. */
+const beside = () =>
+  waitFor(() => {
+    const note = document.querySelector("[data-refusal-note]");
+    if (!note) throw new Error("no reason shows");
+    return note.textContent;
+  });
+
+describe("삭제하는 창", () => {
+  test("이유를 하나 골라야 예약하고, 비밀번호는 묻지 않으며, 예약하면 목록에서 언제 삭제하는지 알린다", async () => {
     const conversation = conversationOf({ title: "환불 문의" });
     const name = conversation.session_id as string;
     const booked = bookedOf({ conversation });
@@ -390,25 +421,34 @@ describe("삭제하기 전 안내", () => {
     });
     const user = await setupUser();
     await screen.findByText("환불 문의");
-    const book = await button("7일 뒤 삭제");
-    expect(await whyNot(user, book)).toBe("이유를 고르세요.");
+    screen.getByText(
+      "바로 사라지고, 7일 뒤 내용이 지워집니다. 그 전에는 취소할 수 있습니다.",
+    );
+    const book = await button("삭제");
+    await user.click(book);
+    expect(await beside()).toBe("이유를 고르세요.");
+    expect(sent(app)).toEqual([]);
     expect(document.querySelector('input[type="password"]')).toBeNull();
     await user.click(
       screen.getByRole("radio", { name: "당사자나 고객이 삭제를 요청함" }),
     );
+    await gone(() => document.querySelector("[data-refusal-note]"));
     await user.click(book);
     const words = await screen.findByText(
       /^1월 2일 .*에 대화의 글을 삭제합니다$/,
     );
-    await focused(words.closest<HTMLElement>("[tabindex]"));
-    await button("삭제 취소");
-    expect(app.history.location.pathname).toBe(`${PAGE}/${booked.id}`);
+    expect(
+      within(words.closest("output") as HTMLElement)
+        .getByRole("link", { name: "숨긴 대화에서 보기" })
+        .getAttribute("href"),
+    ).toBe(`${PAGE}/${booked.id}`);
+    expect(app.history.location.pathname).toBe(PAGE);
     expect(sent(app)).toEqual([
       ["POST", DELETIONS, { conversation: name, reason: "requested" }],
     ]);
   });
 
-  test("숨긴 대화의 화면에서도 같은 안내로 가고, 제목이 아니라 장소로 부른다", async () => {
+  test("숨긴 대화의 화면에서도 같은 창이 그 자리에 열리고, 제목이 아니라 장소로 부른다", async () => {
     const title = `환불 문의 ${crypto.randomUUID()}`;
     const row = rowOf({ conversation: conversationOf({ title }) });
     const app = renderAt(`${PAGE}/${row.id}`, {
@@ -417,14 +457,15 @@ describe("삭제하기 전 안내", () => {
     });
     const user = await setupUser();
     await user.click(await button("대화 삭제"));
-    await button("7일 뒤 삭제");
-    screen.getByText("#support의 스레드");
+    await button("삭제");
+    const dialog = within(await screen.findByRole("alertdialog"));
+    await dialog.findByText("#support의 스레드");
     expect(document.body.textContent).not.toContain(title);
     // It is hidden already.
     expect(
       screen.queryByRole("button", { name: "삭제하지 않고 숨기기" }),
     ).toBeNull();
-    expect(app.history.location.href).toBe(deletionOf(row.name_id));
+    expect(app.history.location.pathname).toBe(`${PAGE}/${row.id}`);
   });
 
   test("이미 삭제가 예약된 대화의 링크는 그 대화의 화면을 연다", async () => {
@@ -450,10 +491,10 @@ describe("삭제하기 전 안내", () => {
     );
     screen.getByText(/^볼 수 없는 대화라 결과를 확인하지 못한 일이 있는지/);
     await button("기억 보기");
-    await button("7일 뒤 삭제");
-    const main = screen.getByRole("main").textContent;
-    expect(main).not.toContain("이준우");
-    expect(main).not.toMatch(/세션 \d+개/);
+    await button("삭제");
+    const said = screen.getByRole("alertdialog").textContent;
+    expect(said).not.toContain("이준우");
+    expect(said).not.toMatch(/세션 \d+개/);
     expect(
       screen.queryByRole("button", { name: "삭제하지 않고 숨기기" }),
     ).toBeNull();
@@ -512,7 +553,7 @@ describe("삭제하기 전 안내", () => {
       deletionOf(conversation.session_id as string),
       shownServer(OWNER, conversation, { already_hidden: true }),
     );
-    await button("7일 뒤 삭제");
+    await button("삭제");
     expect(
       screen.queryByRole("button", { name: "삭제하지 않고 숨기기" }),
     ).toBeNull();
@@ -544,17 +585,19 @@ describe("삭제하기 전 안내", () => {
       [`POST ${DELETIONS}`]: () => json(201, booked),
     });
     const user = await setupUser();
-    const book = await button("7일 뒤 삭제");
-    expect(await whyNot(user, book)).toBe("사유를 적으세요.");
-    expect(await whyNot(user, await button("삭제하지 않고 숨기기"))).toBe(
-      "사유를 적으세요.",
-    );
+    const book = await button("삭제");
+    const box = await screen.findByRole("textbox", { name: "사유" });
+    for (const press of [book, await button("삭제하지 않고 숨기기")]) {
+      await user.click(press);
+      expect(await beside()).toBe("사유를 적으세요.");
+      await user.type(box, "퇴");
+      await gone(() => document.querySelector("[data-refusal-note]"));
+      await user.clear(box);
+    }
+    expect(sent(app)).toEqual([]);
     expect(screen.queryByRole("radio")).toBeNull();
     screen.getByText(/대화의 내용은 옮겨 적지 마세요\.$/);
-    await user.type(
-      screen.getByRole("textbox", { name: "사유" }),
-      "퇴사자 정리",
-    );
+    await user.type(box, "퇴사자 정리");
     await user.click(book);
     await waitFor(() =>
       expect(sent(app)).toEqual([
@@ -581,7 +624,8 @@ describe("삭제하기 전 안내", () => {
       );
       await screen.findByText("이 대화는 삭제할 수 없습니다");
       screen.getByText(words);
-      expect(screen.queryByRole("button", { name: "7일 뒤 삭제" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "삭제" })).toBeNull();
+      await button("닫기");
       expect(screen.queryByRole("radio")).toBeNull();
     },
   );
@@ -599,7 +643,7 @@ describe("삭제하기 전 안내", () => {
     await user.click(
       await screen.findByRole("radio", { name: "개인정보가 들어감" }),
     );
-    await user.click(await button("7일 뒤 삭제"));
+    await user.click(await button("삭제"));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toMatch(/그 사이 이 대화의 상태가 바뀌었습니다/);
     await focused(alert);
@@ -793,12 +837,12 @@ describe("숨긴 한 대화", () => {
     await button("대화 삭제");
   });
 
-  test("멤버는 자기 대화를 되살릴 수만 있고, 예약된 삭제는 오너가 취소할 수 있다고 본다", async () => {
+  test("멤버는 자기 대화를 다시 보이게 할 수만 있고, 예약된 삭제는 오너가 취소할 수 있다고 본다", async () => {
     renderAt(
       one,
       oneServer(MEMBER, () => ({ ...row, deletable: false })),
     );
-    await button("되살리기");
+    await button("다시 보이기");
     expect(screen.queryByRole("button", { name: "대화 삭제" })).toBeNull();
     cleanup();
     renderAt(
@@ -812,11 +856,11 @@ describe("숨긴 한 대화", () => {
     await screen.findByText(/^그 전에는 오너가 취소할 수 있습니다\./);
     await screen.findByText(/^최민서 · .*12월 26일/);
     screen.getByText("삭제하는 이유");
-    for (const name of ["되살리기", "삭제 취소"])
+    for (const name of ["다시 보이기", "삭제 취소"])
       expect(screen.queryByRole("button", { name })).toBeNull();
   });
 
-  test("예약하면 되살리기와 삭제가 사라지고, 취소하면 숨긴 채로 돌아온다", async () => {
+  test("예약하면 다시 보이기와 삭제가 사라지고, 취소하면 숨긴 채로 돌아온다", async () => {
     let now = booked;
     let failing = true;
     const app = renderAt(one, {
@@ -829,14 +873,14 @@ describe("숨긴 한 대화", () => {
     });
     const user = await setupUser();
     const undo = await button("삭제 취소");
-    for (const name of ["되살리기", "대화 삭제"])
+    for (const name of ["다시 보이기", "대화 삭제"])
       expect(screen.queryByRole("button", { name }) === null).toBe(true);
     await user.click(undo);
     await refusalNote();
     failing = false;
     await user.click(undo);
     await screen.findByText("삭제를 취소했습니다. 대화는 숨긴 채로 있습니다.");
-    await button("되살리기");
+    await button("다시 보이기");
     await button("대화 삭제");
     const asked = ["DELETE", DELETION, null];
     expect(sent(app)).toEqual([asked, asked]);
@@ -904,7 +948,7 @@ describe("숨긴 한 대화", () => {
       expect(
         screen.queryByRole("link", { name: "감사 보기에서 열람" }) === null,
       ).toBe(true);
-      for (const name of ["되살리기", "삭제 취소", "대화 삭제"])
+      for (const name of ["다시 보이기", "삭제 취소", "대화 삭제"])
         expect(screen.queryByRole("button", { name }) === null).toBe(true);
     },
   );

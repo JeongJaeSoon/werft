@@ -524,6 +524,9 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
           ...(state.recoveredBy === undefined
             ? {}
             : { recovered_by: state.recoveredBy }),
+          ...(request.exchangeId === undefined
+            ? {}
+            : { exchange_id: request.exchangeId }),
           ...state.routine,
         },
       });

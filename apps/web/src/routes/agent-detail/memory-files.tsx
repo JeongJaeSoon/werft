@@ -80,7 +80,7 @@ export function MemoryCount({
       className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1"
     >
       {access === "off" ? (
-        <span className="flex items-center gap-1.5">
+        <span className="flex items-center gap-2">
           <EyeOff
             aria-hidden="true"
             className="size-4 shrink-0"
@@ -96,7 +96,7 @@ export function MemoryCount({
           {access === "read_only" ? (
             <span>{t("agent.memory.files.readOnly")}</span>
           ) : fresh > 0 ? (
-            <span className="flex items-center gap-1.5">
+            <span className="flex items-center gap-2">
               <span
                 aria-hidden="true"
                 className="size-1.5 rounded-full bg-primary"
@@ -253,7 +253,7 @@ export function MemoryFiles({
           onRetry={() => void search.refetch()}
         />
       ) : null}
-      <div className="grid min-w-0 items-start gap-x-10 gap-y-6 md:grid-cols-[--spacing(66)_minmax(0,1fr)] xl:grid-cols-[--spacing(66)_minmax(0,1fr)_--spacing(56)]">
+      <div className="grid min-w-0 items-start gap-x-(--werft-column-gap) gap-y-6 md:grid-cols-[var(--werft-layout-toc-width)_minmax(0,1fr)] xl:grid-cols-[var(--werft-layout-toc-width)_minmax(0,--spacing(166))_minmax(var(--werft-layout-toc-width),1fr)]">
         <MemoryTree
           folders={folders}
           unplaced={unplaced}
@@ -437,7 +437,7 @@ function Contents({
             {folder.files.map((file) => (
               <li
                 key={file.document_id}
-                className="grid min-w-0 gap-x-6 gap-y-0.5 py-2 lg:grid-cols-[--spacing(55)_minmax(0,1fr)]"
+                className="grid min-w-0 gap-x-6 gap-y-1 py-2 lg:grid-cols-[--spacing(55)_minmax(0,1fr)]"
               >
                 <Button
                   type="button"

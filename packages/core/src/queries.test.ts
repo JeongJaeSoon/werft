@@ -111,7 +111,7 @@ test("query options and the request each query makes", async () => {
     (entry): entry is [string, (client: ApiClient, id: string) => object] =>
       typeof entry[1] === "function" && entry[0].endsWith("Query"),
   );
-  expect(factories.length).toBe(53);
+  expect(factories.length).toBe(51);
   const out: Record<string, unknown> = {};
   for (const [name, factory] of factories.sort(([a], [b]) =>
     a.localeCompare(b),
@@ -139,34 +139,6 @@ test("query options and the request each query makes", async () => {
     else expect(first).toEqual(SCOPE);
   }
   expect(out).toMatchSnapshot();
-});
-
-test("the sidebar's own sessions: a status asked for is sent, none is left out", async () => {
-  const { client, calls } = recordingClient();
-  for (const status of ["needs_input", "running", null] as const) {
-    const query = queries.startedSessionsQuery(client, status);
-    await query.queryFn({} as Parameters<typeof query.queryFn>[0]);
-  }
-  const counts = queries.startedSessionCountsQuery(client);
-  await counts.queryFn({} as Parameters<typeof counts.queryFn>[0]);
-  expect(calls).toEqual([
-    [
-      "/v1/sessions",
-      {
-        params: {
-          query: { relation: "started", limit: 6, status: "needs_input" },
-        },
-      },
-    ],
-    [
-      "/v1/sessions",
-      {
-        params: { query: { relation: "started", limit: 6, status: "running" } },
-      },
-    ],
-    ["/v1/sessions", { params: { query: { relation: "started", limit: 6 } } }],
-    ["/v1/sessions/counts", { params: { query: { relation: "started" } } }],
-  ]);
 });
 
 test("the session list asks for the next page by the last page's cursor", async () => {
@@ -271,53 +243,6 @@ test("an agent page asks for one page with summaries, the search going with it, 
   }
   expect(named.queryKey).toEqual(
     queries.agentSummariesQuery(client, ["id-1", "id-2"]).queryKey,
-  );
-});
-
-test("an agent page of one team sends the team and is its own entry", async () => {
-  const { client, calls } = recordingClient();
-  const team = queries.agentPagesQuery(client, undefined, 15, false, "t-1");
-  await team.queryFn({ pageParam: null } as Parameters<typeof team.queryFn>[0]);
-  expect(calls).toEqual([
-    [
-      "/v1/agents",
-      {
-        params: {
-          query: { include: "summary", limit: 15, managing_team_id: "t-1" },
-        },
-      },
-    ],
-  ]);
-  expect(team.queryKey).not.toEqual(
-    queries.agentPagesQuery(client, undefined, 15).queryKey,
-  );
-});
-
-test("an agent page of a budget of 0 asks for those agents and is its own entry", async () => {
-  const { client, calls } = recordingClient();
-  const waiting = queries.agentPagesQuery(
-    client,
-    undefined,
-    15,
-    false,
-    undefined,
-    true,
-  );
-  await waiting.queryFn({ pageParam: null } as Parameters<
-    typeof waiting.queryFn
-  >[0]);
-  expect(calls).toEqual([
-    [
-      "/v1/agents",
-      {
-        params: {
-          query: { include: "summary", limit: 15, awaiting_budget: "true" },
-        },
-      },
-    ],
-  ]);
-  expect(waiting.queryKey).not.toEqual(
-    queries.agentPagesQuery(client, undefined, 15).queryKey,
   );
 });
 

@@ -48,7 +48,7 @@ export function OutputRow({
       </span>
       <span
         data-slot="output-row-lines"
-        className="flex min-w-0 flex-1 flex-col gap-0.5"
+        className="flex min-w-0 flex-1 flex-col gap-1"
       >
         <span className="min-w-0 truncate font-medium text-control">
           {title}

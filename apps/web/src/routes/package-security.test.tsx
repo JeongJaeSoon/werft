@@ -1157,8 +1157,8 @@ describe("Package security", () => {
     });
   });
 
-  test("an owner's own row leads to it", async () => {
-    renderAt("/agents", {
+  test("an owner's own row in the settings leads to it", async () => {
+    renderAt("/settings/workspace", {
       ...server().routes,
       "GET /v1/auth/me": () => json(200, me()),
     });

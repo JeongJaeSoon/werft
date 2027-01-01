@@ -157,7 +157,7 @@ export function Marked({
   return (
     <span
       className={cn(
-        "inline-flex min-w-0 max-w-full items-center gap-1.5 align-bottom",
+        "inline-flex min-w-0 max-w-full items-center gap-2 align-bottom",
         className,
       )}
     >

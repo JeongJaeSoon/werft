@@ -457,6 +457,10 @@ export async function followLeftOver(
   const { follow } = armingWith(db, parts);
   for (const { sessionId, turnSequence, ...work } of left) {
     try {
+      if (work.repliesOffAt !== null) {
+        await updateWork(db, work.id, { armAt: null });
+        continue;
+      }
       // Tried again later if this fails, behind the others.
       await updateWork(db, work.id, {
         armAt: new Date(Date.now() + LEFT_OVER_AGAIN_MS),

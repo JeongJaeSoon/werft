@@ -429,8 +429,9 @@ export type RegisterPendingResult =
   // The turn has an interrupt waiting on it: nothing new may hold it open.
   | { outcome: "turn_interrupted" }
   // `scheduled`: the turn is a run of a person's routine, which asks no one,
-  // and nobody is told of the refusal but its result.
-  | { outcome: "no_approver"; scheduled?: true }
+  // and nobody is told of the refusal but its result. `onGitHub`: a comment
+  // there asked for it, and its answer tells what was not done.
+  | { outcome: "no_approver"; scheduled?: true; onGitHub?: true }
   | { outcome: "switched_off" }
   // The id is taken by a different request, or by this one after it closed.
   | { outcome: "conflict" }

@@ -20,7 +20,7 @@ const DEFINITIONS = [
 const ALLOWED_LINES = [
   // Still says "작업 중" until the open pull requests that rewrite the ui
   // gallery merge.
-  "packages/ui/src/__fixtures__/app-nav-examples.tsx:152",
+  "packages/ui/src/__fixtures__/app-nav-examples.tsx:126",
 ];
 
 // Outside the catalogs (i18n.test.ts reads those) the same names sit in

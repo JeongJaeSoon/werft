@@ -10,6 +10,7 @@ import {
   submitPullRequestReviewResponseSchema,
 } from "../api/github-work.ts";
 import {
+  answerCommentResponseSchema,
   closeOtherPullRequestResponseSchema,
   commentPullRequestResponseSchema,
   mergePullRequestResponseSchema,
@@ -21,6 +22,7 @@ import {
   commentPullRequestRequestSchema,
   mergePullRequestRequestSchema,
   openPullRequestRequestSchema,
+  PULL_REQUEST_TEXT_REQUEST_MAX,
   updatePullRequestRequestSchema,
 } from "../api/pull-request-requests.ts";
 import { pullRequestNumberSchema } from "../github/github-repository.ts";
@@ -482,7 +484,19 @@ export const GITHUB_MCP_TOOLS = {
     actionClass: "pull_request.write",
     writesAtOnce: true,
     description:
-      "Comment on a pull request this session opened or took over. `number` is the pull request's, and `repository_id` its repository; without it, the session's own. Every call posts a new comment; with `marker`, the comment this session posted with the same `marker` is edited instead. With `in_reply_to`, the id of a review's comment on a line, it answers in that comment's thread; of a comment that is itself an answer, the id is its `in_reply_to_id`.",
+      "Comment on a pull request this session opened or took over. `number` is the pull request's, and `repository_id` its repository; without it, the session's own. Every call posts a new comment; with `marker`, the comment this session posted with the same `marker` is edited instead. With `in_reply_to`, the id of a review's comment on a line, it answers in that comment's thread; of a comment that is itself an answer, the id is its `in_reply_to_id`. In a turn a comment on GitHub asked for it posts nothing: `answer_comment` answers there.",
+    writesText: true,
+  },
+  answer_comment: {
+    arguments: z.strictObject({
+      body: z.string().trim().min(1).max(PULL_REQUEST_TEXT_REQUEST_MAX),
+    }),
+    output: actionResultSchema(answerCommentResponseSchema),
+    feature: null,
+    actionClass: "pull_request.write",
+    writesAtOnce: true,
+    description:
+      "Post `body` as the answer to the comment on GitHub that asked for this turn, right where it was written: on its issue or pull request, or in its thread on a line. It is the only way that answer gets there, and everyone who sees the repository reads it. There is no place to name. It works in a turn a comment on GitHub asked for, and in one that goes on with it after a wait. A turn has one answer, which is not changed afterwards, so it is for the end of the work. A text that was refused was not posted, and the answer can be written again without what it was refused for.",
     writesText: true,
   },
   close_other_pull_request: {
@@ -709,6 +723,9 @@ export function allowedOneCallAtATime(name: string): boolean {
 export function githubMcpToolNames(tools: readonly GitHubMcpTool[]): string[] {
   return tools.map((tool) => `${MCP_TOOL_PREFIX}${GITHUB_MCP_SERVER}__${tool}`);
 }
+
+/** The tool a comment on GitHub that asked for the turn is answered with. */
+export const ANSWER_COMMENT_TOOL = `${MCP_TOOL_PREFIX}${GITHUB_MCP_SERVER}__answer_comment`;
 
 /** The engine's names of the tools `allowedOneCallAtATime` holds for. */
 export const TOOLS_ALLOWED_ONE_CALL_AT_A_TIME: readonly string[] =

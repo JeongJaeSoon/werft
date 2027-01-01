@@ -8,6 +8,7 @@ import {
   DetailPanelRoot,
   formatTableDateTime,
   KeyValueList,
+  PhoneMenuTile,
   type StatusDotStatus,
   StatusText,
   Table,
@@ -22,7 +23,7 @@ import {
   Text,
   useDetailPanelColumn,
 } from "@werft-ai/ui";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { Bot, ChevronDown, ChevronRight } from "lucide-react";
 import { Fragment, type ReactNode, useState } from "react";
 import { MemberPhoto } from "../components/agent-avatar.tsx";
 import { useOpened } from "../components/window-steps.tsx";
@@ -110,7 +111,9 @@ function actorLabel(
   const agent = actor.agent_id
     ? (agents.get(actor.agent_id) ??
       t("auditLog.actor.agent", { id: short(actor.agent_id) }))
-    : null;
+    : actor.agent_hidden
+      ? t("auditLog.actor.agentHidden")
+      : null;
   // A routine's work reads as the routine's whoever the row's actor is: the
   // row names a routine only for the turn the routine's run asked for.
   if (row.routine) {
@@ -156,6 +159,22 @@ function Actor({
   );
 }
 
+/** At the front of a phone's row: a photo, or a mark for what is no person. */
+function ActorFace({
+  row,
+  people,
+}: {
+  readonly row: AuditEvent;
+  readonly people: People;
+}) {
+  const person = row.routine ? undefined : people.get(row.actor.user_id ?? "");
+  return person ? (
+    <MemberPhoto name={person.display_name} photo={person.photo_url} />
+  ) : (
+    <PhoneMenuTile icon={<Bot aria-hidden="true" />} />
+  );
+}
+
 /** What was asked, in words; an action this build has none for reads as sent. */
 function actionLabel(t: Translate, locale: Locale, row: AuditEvent): string {
   const { action } = row;
@@ -172,9 +191,41 @@ function actionLabel(t: Translate, locale: Locale, row: AuditEvent): string {
       RECEIPT_OPERATION_LABELS[locale];
     return Object.hasOwn(labels, action) ? (labels[action] as string) : action;
   }
+  // The same action also reads a chat.
+  if (action === "session.audit_read" && row.target.kind === "conversation")
+    return t("auditLog.action.conversationRead");
   const key = `permission.${action}`;
   return isMessageKey(key) ? t(key) : action;
 }
+
+/** Whose word Werft acted on by itself. */
+const causeName = (t: Translate, cause: NonNullable<AuditEvent["cause"]>) =>
+  cause.kind === "slack"
+    ? "Slack"
+    : (cause.name ?? t("auditLog.cause.signInService"));
+
+/** What a receipt says became of the account there. */
+const CAUSES: Readonly<Record<string, MessageKey>> = {
+  block_member: "auditLog.cause.off",
+  disable_member: "auditLog.cause.off",
+  note_slack_deactivation: "auditLog.cause.off",
+  enable_member: "auditLog.cause.on",
+  unblock_member: "auditLog.cause.on",
+};
+
+function causeLabel(t: Translate, { action, cause }: AuditEvent) {
+  if (!cause) return null;
+  const from = causeName(t, cause);
+  return Object.hasOwn(CAUSES, action)
+    ? t(CAUSES[action] as MessageKey, { from })
+    : from;
+}
+
+/** What a line of the list says under the action. */
+const notesOf = (t: Translate, row: AuditEvent): string[] => [
+  ...(row.cause ? [causeName(t, row.cause)] : []),
+  ...(row.recheck_of ? [t("auditLog.recheck")] : []),
+];
 
 /**
  * The target's name. One without says the same whether it was deleted, was
@@ -371,6 +422,7 @@ function Rows({
   ) => {
     const { at, action, target, open, inside = false, onPress } = said;
     const actor = <Actor row={row} people={people} agents={agents} />;
+    const notes = notesOf(t, row);
     const run = open !== undefined;
     const Icon = open ? ChevronDown : ChevronRight;
     const chosen = !run && row === picked;
@@ -387,11 +439,17 @@ function Rows({
         }}
       >
         <TableCell
+          lead={<ActorFace row={row} people={people} />}
+          leadOnPhone
+          className={cn(inside && "as-rows:pl-4")}
           summary={
             <TableFacts
               facts={[
-                at,
-                <Fragment key="actor">{actor}</Fragment>,
+                <time key="at" dateTime={row.at}>
+                  {at}
+                </time>,
+                actorLabel(t, row, people, agents),
+                ...notes,
                 ...(target === null ? [] : [target]),
               ]}
             />
@@ -400,10 +458,10 @@ function Rows({
           <button
             type="button"
             aria-expanded={open}
-            aria-label={`${at}, ${action}`}
+            aria-label={[at, action, ...notes].join(", ")}
             className={cn(
               "inline-flex max-w-full cursor-pointer items-center gap-1 text-left",
-              inside && "pl-4",
+              inside && "pl-4 as-rows:pl-0",
             )}
           >
             <time
@@ -411,7 +469,7 @@ function Rows({
               // The table keeps a folded line's times whole: two days stand on
               // two lines.
               data-gives={run ? "" : undefined}
-              className={cn("max-md:hidden", run ? "min-w-max" : "truncate")}
+              className={cn("as-rows:hidden", run ? "min-w-max" : "truncate")}
             >
               {run
                 ? at.split(/(?<=– )/).map((part) => (
@@ -421,7 +479,10 @@ function Rows({
                   ))
                 : at}
             </time>
-            <span data-slot="phone-title" className="truncate md:hidden">
+            <span
+              data-slot="phone-title"
+              className="hidden truncate font-medium as-rows:inline"
+            >
               {action}
             </span>
             {run ? (
@@ -433,7 +494,16 @@ function Rows({
           </button>
         </TableCell>
         <TableCell>{actor}</TableCell>
-        <TableCell>{action}</TableCell>
+        <TableCell
+          className={notes.length > 0 ? "py-2 whitespace-normal" : undefined}
+        >
+          {action}
+          {notes.map((note) => (
+            <Text key={note} as="span" variant="meta" className="block">
+              {note}
+            </Text>
+          ))}
+        </TableCell>
         <TableCell>{target ?? "—"}</TableCell>
         <TableCell keepOnPhone>
           <OutcomeText row={row} />
@@ -550,6 +620,7 @@ function Detail({
             <TableTime value={row.at} locale={locale} />,
           ),
           ...item("auditLog.column.actor", actor),
+          ...item("auditLog.cause", causeLabel(t, row)),
           ...item(
             "auditLog.column.target",
             <>
@@ -560,6 +631,10 @@ function Detail({
                 </Text>
               )}
             </>,
+          ),
+          ...item(
+            "auditLog.recheck",
+            row.recheck_of && t("auditLog.recheckWhy"),
           ),
           ...item(
             "auditLog.counted",

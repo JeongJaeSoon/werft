@@ -26,6 +26,7 @@ import {
   createGitPusher,
   createRegisteredGitHubConnections,
 } from "./forge-github.ts";
+import { wireMentionAnswer } from "./github-mentions.ts";
 
 export interface GitHubRegistryDeps {
   appStore: NonNullable<
@@ -160,22 +161,35 @@ function githubMcpLogs(logger: StructuredLogger) {
 type GitHubMcpDeps = Parameters<typeof createGitHubMcpServer>[0];
 type GitHubMcpServices = ReturnType<GitHubMcpDeps["services"]>;
 
-/** The built-in `github` server; it has sessions follow the reviews of what they open. */
+/**
+ * The built-in `github` server; it has sessions follow the reviews of what
+ * they open, and answer the comments they were called from.
+ */
 export function wireGitHubMcp({
   db,
   logger,
   services,
+  gate,
+  agents,
+  checkText,
+  receipts,
   ...deps
-}: Pick<
-  GitHubMcpDeps,
-  "store" | "tools" | "authorization" | "consoleOrigin"
-> & {
-  db: Database;
-  logger: StructuredLogger;
-  services: (
-    ...bound: Parameters<GitHubMcpDeps["services"]>
-  ) => Omit<GitHubMcpServices, "followReviews">;
-}) {
+}: Pick<GitHubMcpDeps, "store" | "tools" | "authorization" | "consoleOrigin"> &
+  Parameters<typeof wireMentionAnswer>[0] & {
+    logger: StructuredLogger;
+    services: (
+      ...bound: Parameters<GitHubMcpDeps["services"]>
+    ) => Omit<GitHubMcpServices, "followReviews" | "mentions">;
+  }) {
+  const { consoleOrigin } = deps;
+  const mentionsFor = wireMentionAnswer({
+    db,
+    gate,
+    agents,
+    checkText,
+    consoleOrigin,
+    receipts,
+  });
   const followReviews = createFollowReviews({
     store: createPostgresWaitArmStore(db),
     logger,
@@ -183,7 +197,11 @@ export function wireGitHubMcp({
   return createGitHubMcpServer({
     ...deps,
     ...githubMcpLogs(logger),
-    services: (...bound) => ({ ...services(...bound), followReviews }),
+    services: (authorization, ...rest) => ({
+      ...services(authorization, ...rest),
+      mentions: mentionsFor(authorization),
+      followReviews,
+    }),
   });
 }
 

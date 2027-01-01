@@ -76,12 +76,12 @@ export function SettledRequestLine({
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen(!open)}
-        className="flex max-w-full items-start gap-1.5 rounded-control text-left hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+        className="flex max-w-full items-start gap-2 rounded-control text-left hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
       >
         <span className="inline-flex h-[1lh] items-center">
           <RequestMark of={mark} />
         </span>
-        <span className="flex min-w-0 flex-wrap gap-x-1.5">
+        <span className="flex min-w-0 flex-wrap gap-x-1">
           <b className="font-medium">{t(how)}</b>
           <span aria-hidden="true">·</span>
           <span className="min-w-0 max-w-full wrap-anywhere">
@@ -116,7 +116,7 @@ export function SettledRequestLine({
         id={id}
         hidden={!open}
         className={cn(
-          "min-w-0 max-w-full flex-col gap-2 pl-5.5 text-foreground",
+          "min-w-0 max-w-full flex-col gap-2 pl-6 text-foreground",
           open && "flex",
         )}
       >

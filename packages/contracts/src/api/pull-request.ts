@@ -156,6 +156,13 @@ export const commentPullRequestResponseSchema = z.object({
   receipt_id: receiptIdSchema,
 });
 
+/** What the agent's answer to a comment that called it came to. */
+export const answerCommentResponseSchema = z.object({
+  comment_id: z.number().int().positive(),
+  receipt_id: receiptIdSchema,
+});
+export type AnswerCommentResponse = z.infer<typeof answerCommentResponseSchema>;
+
 // Why opening or commenting on a pull request was refused, as its receipt
 // and error details say.
 export const PULL_REQUEST_REFUSAL_VALUES = [

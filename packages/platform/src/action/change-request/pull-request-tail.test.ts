@@ -73,6 +73,22 @@ describe("the folded pull request tail", () => {
     expect(tail).not.toContain("console.example.com");
   });
 
+  test("says how to call the agent only where calls are read, and is replaced either way", () => {
+    expect(render({ calledAs: null })).toBe(render());
+    const called = render({ calledAs: "harbor-werft" });
+    expect(called).toContain(
+      "commit `cacbb01`\nTo ask for a change or an answer here, call `@harbor-werft` in a comment.\n\n<details>",
+    );
+    for (const [before, after] of [
+      [render(), called],
+      [called, render()],
+    ] as const) {
+      expect(withPullRequestTail(`Intro\n\n${before}`, after)).toBe(
+        `Intro\n\n${after}`,
+      );
+    }
+  });
+
   test("has a Requested by line only when given one", () => {
     expect(render()).not.toContain("Requested by");
     expect(render({ requester: null })).not.toContain("Requested by");

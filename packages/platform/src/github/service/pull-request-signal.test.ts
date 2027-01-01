@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { pullRequestSignalOf } from "./pull-request-signal.ts";
+import { pullRequestSignalOf, wordsWrittenIn } from "./pull-request-signal.ts";
 
 const SHA = "a".repeat(40);
 const repository = { id: 7 };
@@ -9,6 +9,41 @@ const on = (pullRequestNumbers: number[], headSha: string | null = null) => ({
   repositoryId: 7,
   pullRequestNumbers,
   headSha,
+});
+
+describe("whether a delivery says someone wrote something", () => {
+  test.each([
+    ["issues", "opened"],
+    ["issues", "edited"],
+    ["pull_request", "opened"],
+    ["pull_request", "edited"],
+    ["issue_comment", "created"],
+    ["issue_comment", "edited"],
+    ["pull_request_review_comment", "created"],
+    ["pull_request_review_comment", "edited"],
+  ])("%s %s names its repository, by a person alone", (event, action) => {
+    const by = (sender: object) =>
+      wordsWrittenIn(event, { action, repository, sender });
+    expect(by(person)).toBe(7);
+    expect(by(app)).toBeNull();
+  });
+
+  test("anything else says nothing", () => {
+    for (const [event, action] of [
+      ["issue_comment", "deleted"],
+      ["pull_request", "synchronize"],
+      ["push", "created"],
+      ["toString", "created"],
+      [null, "created"],
+    ] as const) {
+      expect(
+        wordsWrittenIn(event, { action, repository, sender: person }),
+      ).toBeNull();
+    }
+    expect(
+      wordsWrittenIn("issues", { action: "opened", sender: person }),
+    ).toBeNull();
+  });
 });
 
 describe("what a delivery says may be new", () => {

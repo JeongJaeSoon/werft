@@ -1,8 +1,0 @@
-#### Release that goes on with the reviews and CI of its PRs [#연-pr의-리뷰와-ci를-이어서-고치는-릴리스]
-
-When a review comes in or CI fails on a PR an agent opened, the session that has the PR goes on to fix it by itself. There is nothing you must do when you upgrade.
-
-- After the upgrade it also goes on with new CI failures of PRs that were already open, and the cost comes out of the agent's monthly budget. On a PR where you do not want that, press **Turn off auto-replies** on the session's **this session's PR** card. A PR whose wait for reviews was turned off before stays off.
-- A GitHub App you made before needs no change: Werft reads about once a minute and goes on from there. To have it go on within seconds, [add the permissions and events to the App](/integrations/github#follow-events).
-- It creates the table `github_work` and copies into it the PRs that wait for a review now. It widens one check (CHECK) on `inbound_events`. Existing rows are not changed.
-- You can roll back to `vPREVIOUS`. Leave the table as it is. While rolled back, sessions go on with reviews as before and not with failed CI. A PR taken over in this release stays with the session that waits on it.

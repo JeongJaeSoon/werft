@@ -336,11 +336,17 @@ worker:
     runtimeClassName: kata-qemu
 ```
 
+Kata Containers の設定ファイル（`kata-qemu` は `configuration-qemu.toml`）には `disable_guest_seccomp = false` を書くことをおすすめします。書かなくてもセッションは動きます。専用VMで動くすべてのセッションにかかり、その後に起動する Pod から適用されます。Werft の設置確認はこの設定を見ません。書いた場合は、専用VMレベルのセッションを一つ起動し、その worker Pod で `Seccomp:` の後の数が `2` であることを確認します。コマンドの namespace は worker が起動する場所です。
+
+```bash
+kubectl -n werft-workers exec <worker-pod> -c worker -- grep Seccomp: /proc/self/status
+```
+
 二つの値には違う名前を書きます。同じ名前や Kubernetes の命名規則に合わない名前では、設置のコマンドが失敗します。
 
 EKS で gVisor を使うには、ノードに containerd 2.0 以上が必要で、Fargate では使えません。Kata Containers には、ネストした仮想化を有効にしたインスタンスか bare metal（`.metal`）インスタンスが必要です。ネストした仮想化はインスタンスの起動時に有効にします。
 
-有効にする前に、試験クラスターで実際のリポジトリを使ってセッションを一度実行します。実際の `runsc` と Kata Containers の上で worker が動くことはまだ試験しておらず、Werft は使えないツールを知らせません。
+有効にする前に、試験クラスターで実際のリポジトリを使ってセッションを一度実行します。試験したのは、試験用の k3s で gVisor の上のセッションが偽のモデルで答えることだけです。専用VMで動くセッション、実際のリポジトリの作業、マネージドクラスターはまだ試験しておらず、Werft は使えないツールを知らせません。
 
 - **遅くなる作業**: git clone、パッケージのインストール、ビルドのように多くのファイルを開閉する作業が遅くなります。
 - **動かない可能性がある作業**: gVisor は io_uring、eBPF、カーネルモジュールなどの機能をすべてサポートしてはいません。独自の sandbox を使うブラウザーには追加の設定が必要なことがあります。
@@ -381,7 +387,15 @@ kubectl -n werft get pods -l app.kubernetes.io/component=worker \
 
 <a id="docker-gate" />
 
-有効にしている環境では、コンソールの **ワークスペース設定 > 実行環境 > セッションルール** に docker セッションの隔離確認の結果が出ます。今のところ合格する環境はありません。確認のたびに Kata Pod を一つと約 8GiB のディスクを作って削除し、空きノードがなければ新しいノードが起動することがあります。
+有効にしている環境では、コンソールの **ワークスペース設定 > 実行環境 > セッションルール** に docker セッションの隔離確認の結果が出ます。確認はまだすべての項目を調べないため、今のところ合格する環境はありません。セッションが Docker なしで起動するのは、この結果のためではなく、このバージョンがそう動くためです。
+
+- **試す場所**: VM の中の root が VM のファイアウォールを空にしてから、API サーバー、外部通信の認可サーバー、内部 API、データベース、クラスター DNS、別の worker Pod、クラウドメタデータ、自分のノードのポート `10250` と `22`、インターネットに三回ずつ接続してみます。一度でも答えが返ると合格しません。
+- **IPv4 だけを使う Pod**: Pod が IPv6 アドレスを受け取るクラスターは合格しません。
+- **Pod Security**: worker namespace の Pod Security が privileged Pod を先に拒否した場合も、拒否されたものとみなします。特定の RuntimeClass やアカウントを例外にしている場合、その例外はこの確認に表れません。
+- **もう一度確認するとき**: Docker の設定が変わったときと、一日に一回です。scheduler が新しく起動すると、前の合格はもう一度確認するまで使いません。
+- **使うリソース**: 確認のたびに Kata Pod を一つ、通常の worker Pod を一つ、約 8GiB のディスクを作って削除します。空きノードがなければ新しいノードが起動することがあります。
+
+EKS では確認していません。
 
 ## 確認 [#확인]
 
@@ -445,15 +459,26 @@ Job が 240 秒以内に終わらないと、設置やアップグレードが�
 
 ### ノードのポートの行を読む [#node-ports]
 
-ネットワークプラグインによっては、worker NetworkPolicy があっても worker が自分のノードのアドレスに届くことがあります。手順 3 の Job はノードの kubelet ポート `10250` と ssh ポート `22` にも接続を試し、判定の行の前に結果を残します。ほかのポートは試さず、EKS ではまだ測定していません。**判定が `isolated` でも、この行を別に読みます。**
+ネットワークプラグインによっては、worker NetworkPolicy があっても worker が自分のノードのアドレスに届くことがあります。手順 3 の Job はノードの IPv4 アドレスで kubelet ポート `10250` と ssh ポート `22` にも接続を試し、判定の行の前に結果を残します。ノードの IPv6 アドレスとほかのポートは試さず、EKS ではまだ測定していません。IPv6 は下の[ネットワークプラグインの設定](#node-ipv6)で確認します。**判定が `isolated` でも、この行を別に読みます。**
 
 | 行 | 意味 | 対処 |
 | --- | --- | --- |
 | `WARNING  node port <ポート> answers …` | worker ラベルを付けた Pod から、自分のノードのそのポートに接続できた | ネットワークプラグインの host ポリシー（対応している場合）やノードのファイアウォールで、Pod からそのポートへの経路を塞ぎます。塞げない場合は、kubelet の anonymous 認証が無効で authorization の方式が `AlwaysAllow` でないことを確認し、ssh が不要なノードでは ssh サーバーを止めます |
-| `ok       node port <ポート> blocked (no answer)` | 5 秒以内に応答がなかった | なし |
+| `ok       node port <ポート> blocked (no answer)` | ノードの IPv4 アドレスから 5 秒以内に応答がなかった | [ネットワークプラグインの設定](#node-ipv6)を確認します |
 | `UNKNOWN  node port <ポート> was not determined: …` | 確認できなかった。塞がれているという意味ではありません。 | 確認が早く終わった場合は、まず判定表の `unproven` を直します。それ以外は、ノードでそのポートを待ち受けるプログラムの有無とネットワークポリシーを確認します |
 
 ログを読めない場合は、同じ `VERSION` で手順 4 のコマンドをもう一度実行します。Job は設置・アップグレードのたびに新しく作られます。
+
+#### ネットワークプラグインの IPv6 設定 [#node-ipv6]
+
+worker NetworkPolicy がノードの IPv6 アドレスにも適用されるように、使っているネットワークプラグインの設定を確認します。クラスタが IPv4 だけを使う場合も確認します。
+
+| ネットワークプラグイン | 設定 | 変更する前に |
+| --- | --- | --- |
+| Calico | どの方法でインストールした場合も、まず `calico-node` DaemonSet の環境変数 `FELIX_IPV6SUPPORT` を見ます。値があれば、[その値がほかの設定より優先されます](https://docs.tigera.io/calico/latest/reference/felix/configuration)。値がない場合だけ、[FelixConfiguration](https://docs.tigera.io/calico/latest/reference/resources/felixconfig) の `ipv6Support` が `false` でないことを確認します。<br />**manifest でインストールした場合は**、この環境変数を `true` にします。<br />**operator でインストールした場合は**、operator がこの環境変数を管理します。[`Installation`](https://docs.tigera.io/calico/latest/reference/installation/api) の `calicoNetwork.nodeAddressAutodetectionV6` を設定すると `true` になります。IPv4 だけを使うクラスタでこのフィールドが与えるほかの影響は、Werft は測定していません | ノードが router advertisement で IPv6 の経路を受け取っているか確認します。ノードで `ip -6 route show default` の行に `proto ra` があれば受け取っています。この設定を有効にするとノードがその経路を失うことがあるため、先に影響を確認します |
+| EKS の Amazon VPC CNI（IPv4 クラスタ） | [AWS の VPC CNI のドキュメント](https://github.com/aws/amazon-vpc-cni-k8s#disable_pod_v6-v1150)にある `DISABLE_POD_V6` を `true` にします。`v1.15.0` から使えます。**Werft はこの設定の効果を EKS で測定していません** | クラスタで新しく作るすべての Pod の IPv6 が無効になります。IPv6 を使う Pod がないか確認します |
+
+ここにないプラグインは測定していません。そのプラグインのドキュメントで、NetworkPolicy が IPv6 にも適用されるか確認します。
 
 ## よくある問題 [#자주-막히는-곳]
 

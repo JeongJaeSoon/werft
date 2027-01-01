@@ -22,6 +22,7 @@ export const GITHUB_TOOL_END_RECEIPTS: Record<WritingTool, ReceiptOperation> = {
   open_pull_request: "open_pull_request",
   update_pull_request: "update_pull_request",
   comment_pull_request: "comment_pull_request",
+  answer_comment: "answer_comment",
   merge_pull_request: "merge_pull_request",
   close_other_pull_request: "close_pull_request",
   dispatch_workflow: "dispatch_workflow",

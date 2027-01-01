@@ -195,6 +195,22 @@ test("a receipt on a hidden agent's MCP connection is not there; one on the work
   }
 });
 
+test("a comment on GitHub that called a hidden agent is not there, and on a session does not name it", () => {
+  const operation = "github_mention" as const;
+  const on = (kind: "agent" | "workspace", id: string) =>
+    receipt({
+      operation,
+      target_ref: { resource: { kind, id }, workspace_id: SESSION },
+    });
+  expect(targetsHidden(on("agent", AGENT), hidden)).toBe(true);
+  expect(targetsHidden(on("workspace", SESSION), hidden)).toBe(false);
+  const result = { agent_id: AGENT, number: 7 };
+  expect(maskAgentRefs(receipt({ operation, result }), hidden).result).toEqual({
+    agent_id: null,
+    number: 7,
+  });
+});
+
 test("a known operation that carries no ids is left as it is", () => {
   const known = receipt({ operation: "pause" });
   expect(agentRefsOf(known)).toEqual({ agentIds: [], releaseIds: [] });

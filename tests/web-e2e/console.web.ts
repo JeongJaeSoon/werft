@@ -5,6 +5,7 @@ import fixtures from "../../apps/web/src/demo/fixtures.json" with {
   type: "json",
 };
 import { agentOverviewEn } from "../../apps/web/src/i18n/agent-overview.ts";
+import { agentSkillsEn } from "../../apps/web/src/i18n/agent-skills.ts";
 import { authEn } from "../../apps/web/src/i18n/auth.ts";
 import { commonEn } from "../../apps/web/src/i18n/common.ts";
 import { errorsEn } from "../../apps/web/src/i18n/errors.ts";
@@ -377,9 +378,16 @@ const MESSAGE_BOXES: Record<string, (page: Page) => Promise<Locator>> = {
   },
   async "a new session"(page) {
     await page.goto(`${site.url}/agents/${reviewer.id}`);
-    await page
-      .getByRole("button", { name: agentOverviewEn["agent.newSession"] })
-      .click();
+    const name = agentOverviewEn["agent.newSession"];
+    if ((page.viewportSize()?.width ?? 0) < 768) {
+      await page
+        .getByRole("button", {
+          name: agentSkillsEn["agentSkills.actions"],
+          exact: true,
+        })
+        .click();
+      await page.getByRole("menuitem", { name }).click();
+    } else await page.getByRole("button", { name }).click();
     return page.getByRole("dialog");
   },
 };

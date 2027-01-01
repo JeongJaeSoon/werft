@@ -250,7 +250,7 @@ describe("the team page", () => {
     const summary = (row: HTMLElement) =>
       said(row.querySelector("[data-slot=table-summary]") as Element);
     expect(summary(await rowOf("플랫폼 팀"))).toBe(
-      "팀 관리자 박하린, 김도현 · 멤버 4명 · 담당 에이전트 1",
+      "멤버 4명 · 담당 에이전트 1 · 팀 관리자 박하린, 김도현",
     );
     expect(summary(await rowOf("고객지원 팀"))).toBe(
       "멤버 3명 · 담당 에이전트 0",

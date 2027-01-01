@@ -113,16 +113,23 @@ export function targetFacts(
   };
 }
 
+export const TargetFace = ({ name }: Pick<TargetFacts, "name">) => (
+  <Avatar initials={personInitials(name)} />
+);
+
 export function TargetName({
   facts,
+  face = true,
   children,
 }: {
   readonly facts: TargetFacts;
+  /** Off where the row draws it at its front. */
+  readonly face?: boolean;
   readonly children?: ReactNode;
 }) {
   return (
     <span className="inline-flex max-w-full min-w-0 items-center gap-2">
-      <Avatar initials={personInitials(facts.name)} />
+      {face ? <TargetFace name={facts.name} /> : null}
       <bdi className="truncate font-medium text-foreground">{facts.name}</bdi>
       {children}
     </span>

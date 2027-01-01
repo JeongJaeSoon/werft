@@ -11,7 +11,7 @@ import {
 } from "../test-support/fake-assistant.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const AT = `/dm/${ASSISTANT_ID}`;
 const HELLO = assistantKo["assistant.first.hello"];
@@ -287,19 +287,40 @@ describe("비서로 가는 길", () => {
     expect(within(row).queryByRole("button", { name: /허용|거절/ })).toBeNull();
   });
 
-  test("폰에서는 에이전트 목록 위에 있다", async () => {
+  test("폰에서는 아래 막대의 자기 탭이고, 에이전트 목록에는 없다", async () => {
     setViewport({ width: 390, height: 844 });
     try {
-      renderAt("/dm", assistantWorld());
-      const row = await waitFor(() => {
-        const found = document.querySelector('a[data-slot="assistant-row"]');
-        expect(found).not.toBeNull();
-        return found as HTMLElement;
-      });
-      expect(row.getAttribute("href")).toBe(AT);
-      expect(row.textContent).toContain("나만 봅니다");
+      renderAt("/agents", assistantWorld());
+      const bar = await screen.findByRole("navigation", { name: "탭 메뉴" });
+      const tab = await within(bar).findByRole("link", { name: "내 비서" });
+      expect(tab.getAttribute("href")).toBe(AT);
+      const main = screen.getByRole("main");
+      expect(main.querySelector(`a[href="${AT}"]`) === null).toBe(true);
     } finally {
       setViewport({ width: 1440, height: 900 });
     }
   });
+
+  test.each([1440, 390])(
+    "폭 %d에서 오너에게만 대화의 제목 옆에 비서 설정으로 가는 톱니가 있다",
+    async (width) => {
+      setViewport({ width, height: 844 });
+      try {
+        renderAt(AT, {
+          ...assistantWorld(),
+          "GET /v1/auth/me": () => json(200, me()),
+        });
+        const gear = await screen.findByRole("link", { name: "비서 설정" });
+        expect(gear.getAttribute("href")).toBe("/agents/assistant");
+        cleanup();
+        renderAt(AT, assistantWorld());
+        await screen.findByText(HELLO);
+        expect(screen.queryByRole("link", { name: "비서 설정" }) === null).toBe(
+          true,
+        );
+      } finally {
+        setViewport({ width: 1440, height: 900 });
+      }
+    },
+  );
 });

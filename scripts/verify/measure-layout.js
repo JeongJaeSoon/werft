@@ -165,7 +165,7 @@
     scrollWidth: document.documentElement.scrollWidth,
   };
 
-  // Shell: the sidebar's head, switch, rows and foot, and the menu line above
+  // Shell: the sidebar's head, rows and foot, and the menu line above
   // the page, which only screens below md have.
   if (sidebar) {
     const head = sidebar.querySelector("[data-slot=app-nav-head]");
@@ -173,7 +173,6 @@
     const hs = head ? getComputedStyle(head) : null;
     const firstNav = sidebar.querySelector("nav a");
     const collapsed = sidebar.getAttribute("data-collapsed") === "true";
-    const side = sidebar.querySelector("[data-slot=segmented-control]");
     const foot = sidebar.querySelector("[data-slot=app-nav-foot]");
     const middle = (el) => {
       const b = el.getBoundingClientRect();
@@ -192,7 +191,6 @@
     out.shell = {
       sidebar: rect(sidebar),
       collapsed,
-      switch: side && !hidden(side) ? rect(side) : null,
       rows: [...sidebar.querySelectorAll("[data-slot=app-nav-item]")]
         .filter((row) => !hidden(row))
         .map((row) => ({

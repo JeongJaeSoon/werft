@@ -40,9 +40,8 @@ const BesideContext = createContext<Beside>("list");
 
 export type DetailLayoutProps = ComponentProps<"div"> & {
   /**
-   * What the panel sits beside: a list gives it 420px; a conversation gives
-   * it 28% of the layout, from 344px to 420px, so the conversation column
-   * does not stretch thin on a wide frame.
+   * What the panel sits beside, which says from what width it is a column.
+   * Either way it starts on the frame's line for what stands on the right.
    */
   readonly beside?: Beside | undefined;
   /**
@@ -100,14 +99,12 @@ export function DetailLayout({
           className={cn(
             "grid grid-cols-[minmax(0,1fr)] items-start gap-6",
             beside === "chat"
-              ? // Lines stay short enough to read however wide the window is.
-                "justify-between lg:grid-cols-[minmax(0,60rem)_var(--werft-layout-chat-panel-width)]"
-              : // A picked row's ground hangs into the gap: 24px are left beside it.
-                "@min-[70rem]:gap-x-9",
+              ? "lg:gap-x-(--werft-column-gap) lg:grid-cols-[calc(var(--werft-line-side)-var(--werft-column-gap))_minmax(0,1fr)]"
+              : "@min-[70rem]:gap-x-(--werft-column-gap)",
             beside === "list" &&
               (reading
-                ? "grid-cols-[minmax(0,47.5rem)] @min-[70rem]:grid-cols-[minmax(0,5fr)_minmax(0,8fr)]"
-                : "@min-[70rem]:grid-cols-[minmax(0,1fr)_var(--werft-layout-detail-panel-width)]"),
+                ? "grid-cols-[minmax(0,47.5rem)] @min-[70rem]:grid-cols-[calc(var(--werft-line-read)-var(--werft-column-gap))_minmax(0,1fr)]"
+                : "@min-[70rem]:grid-cols-[calc(var(--werft-line-side)-var(--werft-column-gap))_minmax(0,1fr)]"),
           )}
         >
           {children}

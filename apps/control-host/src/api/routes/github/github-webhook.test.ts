@@ -28,6 +28,7 @@ function setup() {
   const secret = randomBytes(24).toString("hex");
   const reads: number[] = [];
   const signalled: unknown[] = [];
+  const written: unknown[] = [];
   const lookups: number[] = [];
   const pushed: GitHubPush[] = [];
   const gate = githubWebhookGateOf();
@@ -52,6 +53,9 @@ function setup() {
           },
           pullRequestSignalled: async (signal) => {
             signalled.push(signal);
+          },
+          wordsWritten: async (workspaceIds, repositoryId) => {
+            written.push({ workspaceIds, repositoryId });
           },
           log: { received: async () => {}, mismatched: async () => {} },
           logFailed: () => {},
@@ -79,7 +83,7 @@ function setup() {
       body,
     });
   };
-  return { secret, reads, signalled, lookups, pushed, deliver };
+  return { secret, reads, signalled, written, lookups, pushed, deliver };
 }
 
 describe("the GitHub webhook route", () => {
@@ -99,6 +103,27 @@ describe("the GitHub webhook route", () => {
         deliveryId: "d-1",
       },
     ]);
+  });
+
+  test("a comment only says which repository to read, and an unsigned one says nothing", async () => {
+    const { written, deliver } = setup();
+    const body = JSON.stringify({
+      action: "created",
+      installation: { id: 60 },
+      repository: { id: 7 },
+      sender: { type: "User" },
+      issue: { number: 12 },
+      comment: { id: 5, body: "@harbor-werft fix it" },
+    });
+    const event = { "X-GitHub-Event": "issue_comment" };
+    const forged = {
+      ...event,
+      "X-Hub-Signature-256": sign(body, randomBytes(24).toString("hex")),
+    };
+    expect((await deliver(body, forged)).status).toBe(401);
+    expect(written).toEqual([]);
+    expect((await deliver(body, event)).status).toBe(202);
+    expect(written).toEqual([{ workspaceIds: ["w-1"], repositoryId: 7 }]);
   });
 
   test("a review of a long pull request is taken, and a body over the limit is 413 before anything reads it", async () => {

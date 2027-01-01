@@ -335,6 +335,7 @@ describe("설정 › 감사 기록", () => {
   // Reading the log is the one part a permission policy gives a member or
   // denies a manager; the retention setting stays with the managers.
   const menu = () => screen.findByRole("navigation", { name: "주요 메뉴" });
+  const underMenu = () => screen.findByRole("navigation", { name: "더보기" });
   /** The settings' rows, by name, as the log's page has them beside it. */
   const settingsRows = async () => {
     const nav = await menu();
@@ -376,7 +377,7 @@ describe("설정 › 감사 기록", () => {
     });
     // The menu's way there opens the one settings page they have.
     await (await setupUser()).click(
-      await within(await menu()).findByRole("link", {
+      await within(await underMenu()).findByRole("link", {
         name: "워크스페이스 설정",
       }),
     );
@@ -403,10 +404,9 @@ describe("설정 › 감사 기록", () => {
       ...routes(() => page([row({})]), "member"),
     });
     await screen.findByText("찾을 수 없는 화면입니다");
-    const nav = within(await menu());
-    await nav.findByRole("link", { name: "성과" });
+    await within(await underMenu()).findByRole("link", { name: "현황" });
     for (const name of ["워크스페이스 설정", "감사 기록"])
-      expect(nav.queryAllByRole("link", { name }).length).toBe(0);
+      expect(screen.queryAllByRole("link", { name }).length).toBe(0);
     expect(api.calls.filter((c) => c.path.startsWith("/v1/audit"))).toEqual([]);
   });
 

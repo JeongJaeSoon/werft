@@ -189,7 +189,7 @@ for (const result of ["started", "already_started"])
 
 for (const [name, stays] of [
   ["picked another proposal", "/inbox"],
-  ["left the inbox", "/dm"],
+  ["left the inbox", "/my-sessions"],
 ] as const)
   test(`a late start answer takes no one who ${name} to its session`, async () => {
     let answered = false;
@@ -220,7 +220,7 @@ for (const [name, stays] of [
     await user.click(
       await within(detail).findByRole("button", { name: "시작" }),
     );
-    if (stays === "/dm") act(() => history.push("/dm"));
+    if (stays !== "/inbox") act(() => history.push(stays));
     else await user.click(screen.getByRole("link", { name: "용량 점검" }));
     await waitFor(() => expect(history.location.pathname).toBe(stays));
     release();

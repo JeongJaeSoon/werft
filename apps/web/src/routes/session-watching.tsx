@@ -220,7 +220,7 @@ function useWatchCard(
             aria-label={title}
             className="flex min-w-0 flex-col rounded-card border p-4"
           >
-            <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <StatusText status={dot} className="whitespace-normal">
                 {label}
               </StatusText>
@@ -252,7 +252,7 @@ function useWatchCard(
                   <Link
                     to="/my-sessions"
                     search={{ tab: "watching" }}
-                    className={`${LINK_TOUCH_CLASS} inline-flex items-center gap-0.5 text-control text-link no-underline hover:underline`}
+                    className={`${LINK_TOUCH_CLASS} inline-flex items-center gap-1 text-control text-link no-underline hover:underline`}
                   >
                     {t("agent.followUps.title")}
                     <ChevronRight

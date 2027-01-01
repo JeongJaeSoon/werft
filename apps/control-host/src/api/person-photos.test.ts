@@ -218,6 +218,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "secrets.name",
   ],
   "a way to sign in": [
+    "cause.name",
     "linkable.display_name",
     "provider.display_name",
     "provider_display_name",

@@ -297,7 +297,7 @@ function AchievementRow({
         <RefusalNote>{failure}</RefusalNote>
       </RowLines>
       {reviewable && open ? (
-        <div className="flex flex-none gap-1.5">
+        <div className="flex flex-none gap-2">
           <RowAction
             variant={state === "auto" ? "danger" : "outline"}
             disabled={review.isPending}
@@ -402,7 +402,7 @@ function JudgmentMeta({
   const { status } = judgment;
   const stopped = status === "failed" || status === "skipped";
   return (
-    <div className="flex flex-col gap-0.5">
+    <div className="flex flex-col gap-1">
       <Text as="span" variant="meta">
         {status === "queued" ||
         status === "running" ||

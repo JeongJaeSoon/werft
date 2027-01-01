@@ -49,6 +49,7 @@ export function createInterruptService(deps: {
         fromThread?: true;
         ofRestart?: true;
         ofMessage?: true;
+        alone?: true;
       },
     ): Promise<ControlAcceptedResponse> {
       await requirePermitted(authorization, actor, "session.control", {
@@ -65,6 +66,7 @@ export function createInterruptService(deps: {
         ...(input.fromThread ? { fromThread: true as const } : {}),
         ...(input.ofRestart ? { ofRestart: true as const } : {}),
         ...(input.ofMessage ? { ofMessage: true as const } : {}),
+        ...(input.alone ? { alone: true as const } : {}),
       });
       switch (result.outcome) {
         case "conflict":

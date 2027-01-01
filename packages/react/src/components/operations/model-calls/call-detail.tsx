@@ -128,7 +128,7 @@ export function CallDetail({
           >
             {m.detail}
           </DialogTitle>
-          <div className={cn("-mr-1.5 flex items-center gap-1", TOUCH_GAP)}>
+          <div className={cn("-mr-2 flex items-center gap-1", TOUCH_GAP)}>
             <span className="mr-1 whitespace-nowrap text-caption text-subtle-foreground">
               {place === null
                 ? m.offList
@@ -305,9 +305,9 @@ function Detail({
         </span>
       </p>
       <div className="flex items-center justify-between gap-3 rounded-control border px-3 py-2.5 max-md:flex-wrap">
-        <div className="grid min-w-0 gap-0.5 text-control">
+        <div className="grid min-w-0 gap-1 text-control">
           <CallPlace call={call} />
-          <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption text-subtle-foreground">
+          <span className="flex flex-wrap items-center gap-1 text-caption text-subtle-foreground">
             <span>{agentName(call, m)}</span>
             {helper === undefined && turnless(call) ? null : (
               <span aria-hidden="true">·</span>
@@ -494,8 +494,8 @@ function Timing({
       <CallTime call={call} scaleMs={took ?? 0} className="h-2" />
       <dl className="m-0 mt-2 flex flex-wrap gap-x-5 gap-y-1 text-control">
         {parts.map(({ name, color, value }) => (
-          <div key={name} className="flex items-center gap-1.5">
-            <dt className="flex items-center gap-1.5 text-muted-foreground">
+          <div key={name} className="flex items-center gap-2">
+            <dt className="flex items-center gap-2 text-muted-foreground">
               <Swatch color={color} />
               {name}
             </dt>
@@ -546,7 +546,7 @@ function NearCall({
       <span className="whitespace-nowrap text-subtle-foreground">
         {sameDay ? clockSeconds(at) : `${shortDate(at)} ${clock(at)}`}
       </span>
-      <span className="flex min-w-0 items-center gap-1.5 max-md:flex-col max-md:items-start max-md:gap-0">
+      <span className="flex min-w-0 items-center gap-2 max-md:flex-col max-md:items-start max-md:gap-0">
         {helper === undefined ? (
           workOf(call.kind) === "session" ? (
             <CallWorkText call={call} />

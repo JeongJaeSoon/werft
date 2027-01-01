@@ -56,7 +56,10 @@ export function createAuthorizerAsk(options: {
           // The marks this proxy reads, so the API can tell it from one that
           // would hold a registered upstream to the operator's list.
           "x-werft-egress-features": EGRESS_FEATURES,
-          ...(purpose === "provider" || purpose === "mcp"
+          // Only where the API reads it: a repository's names no exchange.
+          ...(purpose === "provider" ||
+          purpose === "mcp" ||
+          purpose === "packages"
             ? { "x-werft-exchange-id": exchangeId }
             : {}),
           ...(typeof inputHash === "string"

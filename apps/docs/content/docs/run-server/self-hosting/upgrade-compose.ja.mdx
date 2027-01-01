@@ -139,6 +139,275 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-si
 
 <NextRelease />
 
+<a id="v090-다음-판으로-올릴-때" />
+### `v0.9.0` より後の版へ上げるとき
+
+**この版のロールバック下限は `v0.8.0` です。** `v0.7.0` や `v0.6.21` から直接上げると、使っていた版には戻せません。戻る方法は、上げる前に取ったバックアップの復元だけです。アップグレード下限は `v0.6.21` のままです。
+
+#### 会話を非表示・削除する人が変わるリリース [#대화를-숨기고-삭제하는-사람이-바뀌는-릴리스]
+
+自分の 1:1 の会話は本人がすぐに非表示にし、元に戻します。削除はオーナーが理由を 1 つ選んで行い、パスワードをもう一度尋ねることはありません。誰が何をできるかは[非表示の会話](/hidden-conversations#who)にあります。
+
+- **上げる前に、待っている非表示の依頼を処理します。** オーナーが **セッション管理 > 非表示の会話** の **非表示の依頼** を開き、非表示にするか **非表示にしない** を押します。このリリースには依頼もその一覧もありません。残った依頼は自動では非表示にならず、依頼した人にも通知しません。自分の 1:1 の会話であれば、上げた後に本人が非表示にします。
+- **1:1 の会話を非表示にして元に戻す人をメンバーに知らせます。** オーナーは、ほかの人の 1:1 の会話を非表示にできなくなります。削除は、リンクを受け取ればできます。
+- すでに非表示の会話と予約済みの削除はそのまま続きます。一緒に非表示にしたセッションも、削除する時刻も同じです。元に戻す人と取り消す人は新しい表に従います。以前オーナーが非表示にした 1:1 の会話は、これからは本人が元に戻します。
+- 新しく作るエージェントは、メモリがオンで空の状態から始まります。作るときにオフにできます。既存のエージェントの設定は変わりません。
+- 次の API がなくなります: `POST /v1/workspace/hidden-conversations/{id}/deletion`、`GET /v1/workspace/conversation-hide-requests`、`POST /v1/workspace/conversation-hide-requests/{id}/refuse`、`POST /v1/conversation-hide-requests`、`DELETE /v1/conversation-hide-requests/{id}`。削除は `POST /v1/workspace/conversation-deletions` で予約します。`POST /v1/workspace/hidden-conversations/{id}/restore` は JSON の本文を受け取ります。
+- 依頼の画面と、非表示の会話の削除画面のアドレス（`/sessions/hidden/<id>/delete`）もなくなります。上げる前に開いていたコンソールは再読み込みします。API と Web は一緒に上げます。
+- `v0.9.0` に戻せます。非表示の会話は非表示のままで、予約した削除は決めた時刻に行われます。戻している間は `v0.9.0` の規則に従い、本人が非表示にした 1:1 の会話もプライマリーオーナーが元に戻し、処理していない依頼がまた一覧に出ます。
+
+#### 再開に失敗して止まったセッションを続けられるリリース [#재개하다-실패해-멈춘-세션을-이어-가는-릴리스]
+
+一時停止のセッションを再開するときに復元できず、「要復旧」で止まったセッションがある環境だけお読みください。待っていたリクエストへの回答や、トークンを多く使って止まったセッションへのメッセージで再開しようとして止まったものも同じです。`v0.9.0` までは、このようなセッションに**もう一度開く**が表示されません。この版から表示され、前の版ですでに止まったセッションも、上げた後に続けられます。
+
+- **上げる前に**、そのようなセッションでは**最初からやり直す**を押さず、そのままにしてください。最初からやり直すと、push していない作業フォルダーの変更は戻りません。
+- **上げた後に**、復元できなかった原因を直し、セッションの画面で**もう一度開く**を押してください。API では `retry_restore` を送ります（[障害復旧](/run-server/self-hosting/recover)）。checkpoint から続き、push していない変更も checkpoint にある分は戻ります。すでに受け取った回答とメッセージは残っていて、続けて処理されます。
+- `v0.8.0` に戻している間に再開して止まったセッションは、この版に上げることで原因がなくなるため、ほかに直すものはありません。
+- `v0.9.0` に戻せます。DB は変わりません。戻している間は、このようなセッションにボタンが表示されず、もう一度上げると表示されます。
+
+**戻してからもう一度上げた環境では、サーバーと worker の両方が新しい版であることを確認してから押してください。** 上げた版の checkout で次を実行します。
+
+```bash
+scripts/test-ops.sh status
+```
+
+サーバーのコンテナの `IMAGE` と、`release:` 行の `images.control_host`・`images.egress_proxy`・`images.worker` が、上げるときに使った release ファイルの値と一致し、`UNFINISHED upgrade to:` 行がないことを確認します。確認する前に押してしまった場合は、待っていた返答が失敗で終わったことを確認してから、メッセージをもう一度送ります。それより前に送ったメッセージも一緒に失敗することがあります。新しい版を確認した後でも、数分かかることがあります。
+
+#### 変えた設定だけを保存するリリース [#바꾼-설정만-저장하는-릴리스]
+
+コンソールは変えた設定だけを保存します。画面を開いた後にほかの人が変えていた場合は、保存せずに知らせます。データベースは変わりません。
+
+- 上げた後は、開いていたコンソールのタブを再読み込みしてください。再読み込みしていないタブでは一部の設定が保存されず、処理できなかったというメッセージが出ます。書きかけの内容は残るので、コピーしてから再読み込みしてください。担当チーム、エージェントの指示・モデル・ツール、スキルの接続、Web 検索のドメインリスト、モデルの料金、パッケージファイルを受け取る別のアドレス、シークレットを付けるリクエストが当てはまります。
+- コンソールのログインを使ってスクリプトからこれらの設定を変えている場合は、読み取った値も一緒に送るように直してください。送らないと、保存済みのものと違うときに `409` が返ります。リクエストごとのフィールド名は変更履歴にあります。
+- `v0.9.0` に戻せます。戻すときに必要な作業はありません。
+
+#### セッションの状態を 1 つの言葉で示すリリース [#세션의-상태를-낱말-하나로-보이는-릴리스]
+
+上げるときに必ず行う作業はありません。
+
+- 空でもよい列を 2 つ（`session_cleanups.cause`、`turns.edited_message`）追加します。既存の行は変更しません。ロックを `30` 秒以内（`turns` は `5` 秒）に取れないと migration は止まり、もう一度実行すると続きます。
+- API と Web を別々に上げる場合は、API を先に上げます。新しい画面が尋ねる内容を、前の版の API は知りません。
+- `v0.9.0` に戻せます。追加した列は残ります。
+
+#### 使わないテーブルと列を DB から削除するリリース [#쓰지-않는-표와-열을-db에서-지우는-릴리스]
+
+前の版でなくした機能が DB に残したテーブル 10 個と列 16 個を削除します。**削除した値は元に戻せません。** `v0.9.0` に戻しても戻らず、上げる前に取ったバックアップにだけ残ります。値が入っていてもアップグレードは止まりません。会話、エージェントとその設定、監査記録、使用量と費用はそのまま残ります。
+
+人が決めた値や、記録として見る可能性がある値は次の場所にありました。どれも `v0.9.0` は読みません。
+
+| 何 | 削除するテーブルや列 |
+| --- | --- |
+| エージェントごとに決めた PR の文章の形式とテンプレート | `agent_pull_request_settings` |
+| ワークスペースの PR の文章の設定 | `github_workspace_settings.pull_request`、`pull_request_revision` |
+| モデル接続に書いたモデルの系列 | `provider_connections.model_families` |
+| 新しいモデルへの自動移行をオフにしたことと、移行できなかった理由 | `agents.auto_model_migration`、`model_migration_failed_revision`、`model_migration_failure`、`model_migration_failed_at` |
+| オペレーター API キーと組織 API キーの最大日数 | `login_settings.operator_key_max_days`、`org_admin_key_max_days` |
+| エージェント設定の版に書いたメモ | `agent_releases.note` |
+| エージェントのメモを人が確認して移した記録 | `memory_candidates`、`memory_candidate_releases`、`memory_promotions`、`memory_derivations`、`memory_tombstones` |
+
+残りはサーバーが自分で書いていた値なので、残すものはありません: `bootstrap_token_uses`、`judgment_buffer_overflows`、`slack_thread_bot_turns`、`workers`、`provider_connections.auto_mode`、`provider_usage.first_header_ms`、`session_event_archives.activity`、`session_event_archives.activity_through`、`session_links.visibility`、`agent_github_settings.push_approval`。
+
+API キーの最大日数は、キーを作るときにだけ使われていました。すでに作ったキーの有効期限は変わりません。
+
+**上げる前に、値があるかを確認してください。** 次を `count.sql` として保存します。
+
+```sql
+SELECT place, count FROM (
+  SELECT 'agent_pull_request_settings' AS place, count(*) AS count FROM agent_pull_request_settings
+  UNION ALL
+  SELECT 'github_workspace_settings.pull_request', count(*) FROM github_workspace_settings WHERE pull_request IS NOT NULL
+  UNION ALL
+  SELECT 'provider_connections.model_families', count(*) FROM provider_connections WHERE model_families IS NOT NULL
+  UNION ALL
+  SELECT 'agents.auto_model_migration', count(*) FROM agents WHERE NOT auto_model_migration OR model_migration_failure IS NOT NULL
+  UNION ALL
+  SELECT 'login_settings', count(*) FROM login_settings WHERE operator_key_max_days IS DISTINCT FROM 365 OR org_admin_key_max_days IS DISTINCT FROM 90
+  UNION ALL
+  SELECT 'agent_releases.note', count(*) FROM agent_releases WHERE note IS NOT NULL
+  UNION ALL
+  SELECT 'memory_candidates', count(*) FROM memory_candidates
+  UNION ALL
+  SELECT 'memory_candidate_releases', count(*) FROM memory_candidate_releases
+  UNION ALL
+  SELECT 'memory_promotions', count(*) FROM memory_promotions
+  UNION ALL
+  SELECT 'memory_derivations', count(*) FROM memory_derivations
+  UNION ALL
+  SELECT 'memory_tombstones', count(*) FROM memory_tombstones
+) AS kept
+WHERE count > 0
+ORDER BY place;
+```
+
+```bash
+docker exec -i '<postgres-container>' \
+  sh -c 'psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < count.sql
+```
+
+**行が出なければ、取り出す値はありません。** 行が出て、その値を残したい場合は、次を `take-out.sql` として保存し、上げる前に取り出してください。1 行に 1 つずつ、どこの値かと JSON が出ます。
+
+```sql
+SELECT 'agent_pull_request_settings' AS place, to_jsonb(t) AS value FROM agent_pull_request_settings t
+UNION ALL
+SELECT 'github_workspace_settings.pull_request', jsonb_build_object('workspace_id', workspace_id, 'pull_request', pull_request, 'pull_request_revision', pull_request_revision) FROM github_workspace_settings WHERE pull_request IS NOT NULL
+UNION ALL
+SELECT 'provider_connections.model_families', jsonb_build_object('id', id, 'model_families', model_families) FROM provider_connections WHERE model_families IS NOT NULL
+UNION ALL
+SELECT 'agents.auto_model_migration', jsonb_build_object('id', id, 'name', name, 'auto_model_migration', auto_model_migration, 'model_migration_failed_revision', model_migration_failed_revision, 'model_migration_failure', model_migration_failure, 'model_migration_failed_at', model_migration_failed_at) FROM agents WHERE NOT auto_model_migration OR model_migration_failure IS NOT NULL
+UNION ALL
+SELECT 'login_settings', jsonb_build_object('operator_key_max_days', operator_key_max_days, 'org_admin_key_max_days', org_admin_key_max_days) FROM login_settings WHERE operator_key_max_days IS DISTINCT FROM 365 OR org_admin_key_max_days IS DISTINCT FROM 90
+UNION ALL
+SELECT 'agent_releases.note', jsonb_build_object('id', id, 'agent_id', agent_id, 'note', note) FROM agent_releases WHERE note IS NOT NULL
+UNION ALL
+SELECT 'memory_candidates', to_jsonb(t) FROM memory_candidates t
+UNION ALL
+SELECT 'memory_candidate_releases', to_jsonb(t) FROM memory_candidate_releases t
+UNION ALL
+SELECT 'memory_promotions', to_jsonb(t) FROM memory_promotions t
+UNION ALL
+SELECT 'memory_derivations', to_jsonb(t) FROM memory_derivations t
+UNION ALL
+SELECT 'memory_tombstones', to_jsonb(t) FROM memory_tombstones t;
+```
+
+```bash
+docker exec -i '<postgres-container>' \
+  sh -c 'psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < take-out.sql > old-values.txt
+```
+
+**この DB に自分で作った view、外部キー、trigger、関数があれば、削除するテーブルと列に依存しているものを探します。** 自分で作ったものがなければ、行うことはありません。あれば、上げる前に次を `find-own.sql` として保存して実行します。
+
+```sql
+WITH gone AS (
+  SELECT to_regclass('public.' || split_part(name, '.', 1)) AS rel, nullif(split_part(name, '.', 2), '') AS col
+  FROM unnest(ARRAY[
+    'agent_pull_request_settings', 'bootstrap_token_uses', 'judgment_buffer_overflows', 'memory_candidate_releases',
+    'memory_candidates', 'memory_derivations', 'memory_promotions', 'memory_tombstones', 'slack_thread_bot_turns', 'workers',
+    'agent_github_settings.push_approval', 'agent_releases.note', 'agents.auto_model_migration',
+    'agents.model_migration_failed_at', 'agents.model_migration_failed_revision', 'agents.model_migration_failure',
+    'github_workspace_settings.pull_request', 'github_workspace_settings.pull_request_revision',
+    'login_settings.operator_key_max_days', 'login_settings.org_admin_key_max_days',
+    'provider_connections.auto_mode', 'provider_connections.model_families', 'provider_usage.first_header_ms',
+    'session_event_archives.activity', 'session_event_archives.activity_through', 'session_links.visibility'
+  ]) AS name
+), target AS (
+  SELECT 'pg_class'::regclass AS class, rel::oid AS id, NULL::int AS sub FROM gone WHERE col IS NULL
+  UNION ALL
+  SELECT 'pg_class'::regclass, rel::oid, a.attnum FROM gone JOIN pg_attribute a ON a.attrelid = rel AND a.attname = col
+  UNION ALL
+  SELECT 'pg_type'::regclass, t.oid, NULL FROM gone JOIN pg_type r ON r.typrelid = rel JOIN pg_type t ON t.oid IN (r.oid, r.typarray) WHERE col IS NULL
+), held AS (
+  SELECT d.* FROM pg_depend d JOIN target ON d.refclassid = class AND d.refobjid = id AND (sub IS NULL OR d.refobjsubid = sub)
+)
+SELECT DISTINCT pg_describe_object(classid, objid, objsubid) AS yours, pg_describe_object(refclassid, refobjid, refobjsubid) AS uses
+FROM held h
+WHERE deptype = 'n' AND NOT EXISTS (
+  SELECT FROM held own WHERE (own.classid, own.objid, own.objsubid) = (h.classid, h.objid, h.objsubid) AND own.deptype <> 'n'
+)
+ORDER BY yours, uses;
+```
+
+```bash
+docker exec -i '<postgres-container>' \
+  sh -c 'psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < find-own.sql
+```
+
+- 1 行に 1 つずつ、自分で作ったものの名前と、それが依存しているテーブルや列が出ます。view は `rule _RETURN on view <名前>` と出ます。行が出なければ、行うことはありません。
+- 出たものは、上げる前に削除するか、そのテーブルや列を使わないように直します。残っていると migrate が `cannot drop` で止まります。そのときはこの SQL で探して直し、同じコマンドをもう一度実行すると、続きから終わります。
+- worker イメージも変える `upgrade` は、api、slack、scheduler、reconciler、maintenance を停止してから migrate を実行します。自分で作った view が残っている、またはロックを取れずに migration が止まると、直して同じコマンドをもう一度実行するまでサーバーは停止したままです。そのため、上げる前に `find-own.sql` を先に実行します。
+- 本文の中で名前を呼ぶだけの関数は出ず、migrate も止まりません。そのような関数は上げた後に呼ぶと失敗するので、自分で直してください。
+- 削除したテーブルと列は、`v0.8.0` 以降の版は使いません。`v0.8.0` より前の版には戻せません。
+
+#### Google スライドと既定の保存フォルダを加えるリリース [#google-슬라이드와-기본-저장-폴더를-더하는-릴리스]
+
+エージェントが表と発表資料を Google スプレッドシートとスライドで作り、編集します。上げるときに必ず行う作業はなく、スライドをオンにしなくても、今使っている Drive、ドキュメント、スプレッドシートのツールはそのまま使えます。
+
+- すでに Google Drive を接続した会社が発表資料を使うには、Google Cloud で API をあと 2 つオンにし、ツールを再読み込みします。手順は[スライドをオンにする](/integrations/google-drive#slides)にあります。
+- 外に出るアドレスをファイアウォールで絞っている場合は、`slidesmcp.googleapis.com` を開きます。
+- 公開チャンネルで頼まれた表を Google に作るには、[既定の保存フォルダ](/integrations/google-drive#default-folder)を決めます。決めなければ、これまでどおりファイルで渡します。
+- コンソールを別に配信している場合は、api と egress proxy を web より先に上げます。
+
+`v0.9.0` に戻せます。新しい列は残り、戻している間はスライドのツールと既定の保存フォルダを使いません。その間に Google アカウントを解除または変更した場合は、もう一度上げた後に既定の保存フォルダを確認します。
+
+#### Slack 会話スイッチの古いアドレスと使わない応答フィールドを削除するリリース [#slack-대화-스위치의-옛-주소와-쓰지-않는-응답-필드를-지우는-릴리스]
+
+前の版で新しい名前に変えたアドレスと、もう入れる値がない応答フィールドを API から削除します。**Werft API を直接呼ぶプログラムがあれば、上げる前に次の表を見て直してください。** 新しいアドレスは `v0.8.0` から応答するので、先に切り替えてもかまいません。コンソールと Slack だけを使う場合は、行うことはありません。
+
+| どこ | 削除したもの | 代わりに使うもの |
+| --- | --- | --- |
+| Slack 会話スイッチのアドレス | `/v1/agents/{id}/slack/notice`、`/v1/agents/{id}/slack/notice/rollout`（今後は `404`） | `/v1/agents/{id}/slack/conversation`、`/v1/agents/{id}/slack/conversation/rollout` |
+| エージェント | `audience_limited`（常に `true` でした） | なし。セッションの共有範囲（`GET /v1/sessions/{id}/share`）の `audience_limited` はそのままです |
+| `GET /v1/watches` と `GET /v1/sessions/{id}/restarts` の `target` | `branch` | `repository`、`pull_request_number`、`commit_sha` |
+
+- `branch` は、PR が開かれなかった push を待つ古い待機にだけ値がありました。そのような待機が残っていれば、コンソールの **見守り中** に、ブランチ名なしで、リポジトリと待っている内容で表示されます。
+- 開いたままのコンソールは、上げた後に再読み込みしてください。
+- `v0.8.0` まで戻せます。
+
+#### 見る場所をあとから選べる見回りのリリース [#볼-곳을-나중에-고르는-둘러보기-릴리스]
+
+Slack でチャンネルだけを挙げて作った見回りルーティンは、見る場所がないまま始まり、ワークスペースオーナーかエージェント管理者がチャンネルを選んだ次の回から見ます。上げるときに必要な作業はありません。
+
+- `routines` と `task_proposals` の検査（CHECK）を 1 つずつ広げます。既存の行は変えません。
+- `v0.9.0` に戻せます。戻す前に、見る場所が「まだ選ばれていません」の見回りルーティンを停止するか、見るチャンネルを選んでください。そのままにすると、前の版は回ごとに場所を読めなかったとして失敗を残し、3 回続くとルーティンを停止します。モデルは呼びません。
+- 戻している間は、「確認する場所がないため実行せず」が「変更がないため実行せず」と表示され、ホームチャンネルがアーカイブされて投稿できなかった提案は一覧に出ません。もう一度上げると元のとおり表示されます。
+
+#### 作業セッションが決めた時刻にもう一度見るリリース [#작업-세션이-정한-때에-다시-보는-릴리스]
+
+作業セッションに「3 時間後にもう一度見て」と頼むと、サーバーがその時刻を覚え、同じセッションを続けて答えます。上げるときに必要な作業はありません。
+
+- テーブル `agent_waits` に列を 2 つ（`due_at`、`due_check_at`）とインデックスを 1 つ、`sessions` に人が名前を変えた時刻（`title_renamed_at`）を加えます。既存の行は変えません。
+- `v0.9.0` に戻せます。列はそのまま残します。前の版は、この版で設定した時刻にはセッションを起こしません。前の版の画面にはスレッドの返信を待っているものとして表示され、そこでは止められません。決めた時刻から 24 時間以内にもう一度上げると、遅れてでも続けて見ます。それより遅いと見ずに終え、頼んだ人に知らせます。
+
+#### Werft アシスタントを使えるようになるリリース [#werft-비서를-켤-수-있는-릴리스]
+
+このリリースから、ワークスペースでアシスタントを 1 つオンにできる。オンにしなければ何も変わらず、アシスタントの Slack アプリも作られない。
+
+- **api、scheduler、worker、egress proxy がすべてこの版になってからオンにする。** 上げている途中ではオンにしない。
+- **アシスタントをオンにした後で `v0.9.0` に戻す場合は、先にアシスタントを停止する。** アシスタント設定の**緊急停止**を押し、戻している間は緊急停止を解除しない。`v0.9.0` はアシスタントをふつうのエージェントとして扱うため、オンのままだとアシスタントの決まりなしでセッションを開く。停止していれば新しいセッションは開かず、すでにあるセッションは本人だけが見る。このリリースに上げ直してから解除する。
+- 戻している間は、エージェントの一覧と担当者のいないエージェントの一覧にアシスタントが表示される。担当チームや担当者を決めず、そのままにしておく。ほかのエージェントはこれまでどおり見て変更できる。
+- 戻すためにアシスタントを削除しない。削除すると、全員の会話が終わり、メモリとルーティンがなくなる。一度もオンにしていなければ、そのまま `v0.9.0` に戻せる。
+
+#### Slack の Werft アプリの名前が変わるリリース [#slack의-werft-앱-이름이-바뀌는-릴리스]
+
+上げると、作成済みの Werft アプリの名前と説明を Werft が自分で変更する。アプリの作り直し、インストール、承認は必要ない。
+
+- **名前はプライマリーオーナーの表示言語に従う。** 英語または言語を選んでいない場合は `Werft Notifications`、日本語なら `Werft 通知`、韓国語なら韓国語の名前になる。韓国語か日本語の名前にするには、上げる前にプライマリーオーナーがコンソールで表示言語を選ぶ。選ばなくても通知は届き続け、あとで選ぶと 1 時間以内に名前が変わる。
+- App Configuration Token を使えない場合は以前の名前のまま残り、通知は届き続ける。理由はコンソールの **ワークスペース設定 > 接続 > Slack** に表示され、トークンを登録し直すと名前が変わる。
+- `v0.9.0` に戻せる。変わったアプリ名は Slack にそのまま残り、通知も届き続ける。
+
+#### チームとエージェントの会話をサーバーに加えるリリース [#팀과-에이전트의-대화를-서버에-더하는-릴리스]
+
+上げるときに行う作業はなく、画面と Slack で変わることもありません。エージェントが担当チームと一緒に使う会話と、終わったセッションに続けて話す API がサーバーに入ります。これを使う画面はまだありません。
+
+`v0.9.0` に戻せます。新しい表と列は残り、戻している間は使いません。その前に新しい API でチームの会話を作っていた場合、戻している間はその会話が表示されず、そこから開いたセッションはセッション一覧にそのまま残ります。もう一度上げると、会話は元どおり表示されます。
+
+#### 開いた PR のレビューと CI を続けて直すリリース [#연-pr의-리뷰와-ci를-이어서-고치는-릴리스]
+
+エージェントが開いた PR にレビューが付くか CI が失敗すると、その PR を担当するセッションが自動で続けて直します。上げるときに必ず行う作業はありません。
+
+- 上げたあとは、すでに開いていた PR の新しい CI の失敗でも動き、その費用はエージェントの月間予算から出ます。望まない PR では、セッションの **この PR の担当** カードで **自動対応をオフにする** を押してください。以前にレビュー待ちをオフにした PR はオフのままです。
+- すでに作った GitHub App は、直さなくても約 1 分ごとに読んで続けます。数秒以内に動かすには、[App に権限とイベントを追加](/integrations/github#follow-events)してください。
+- テーブル `github_work` を新しく作り、いまレビューを待っている PR を書き写します。`inbound_events` の検査（CHECK）を 1 つ広げます。既存の行は変えません。
+- `v0.9.0` に戻せます。テーブルはそのまま残します。戻している間は、以前のとおりレビューだけを続け、CI の失敗では動きません。この版で引き継いだ PR も、待っていたセッションがそのまま続けます。
+
+#### Dependabot アラートを読むリリース [#dependabot-알림을-읽는-릴리스]
+
+このリリースから、パッケージセキュリティ画面は Dependabot が見つけた脆弱性も一緒に表示します。上げるときに必ず行う作業はありません。すでに使っている GitHub App にはこの権限がないため、上げた後もほかの機能はこれまでどおり動き、権限を追加する方法が画面に表示されます。
+
+- 使うには、[App に Dependabot alerts の読み取り権限を追加し](/integrations/github#dependabot-alerts)、App をインストールした組織やアカウントのオーナーが GitHub で承認します。
+- すでにオンにしている自動更新に、Dependabot が見つけたパッケージが自動で入ることはありません。オーナーがパッケージセキュリティ画面で自動更新の **変更** を押し、通知チャンネルを確認して保存すると入ります。そのチャンネルの全員が、そのリポジトリの脆弱性を見られるようになります。
+- コンソール（web）を別に配信している環境では、api を web より先に上げます。新しいコンソールは、以前の api ではパッケージセキュリティの **セキュリティ更新** タブを開けません。
+- `v0.9.0` に戻せます。新しいテーブルと列は残して構いません。
+
+#### 会社のログインサービスで無効になった人を Werft でも無効にするリリース [#회사-로그인-서비스에서-비활성화된-사람을-werft에서도-비활성화하는-릴리스]
+
+ログインサービスごとに**自動無効化**をオンにできます。オンにすると、会社がそのサービスで無効にした人が Werft でも無効になり、有効に戻すと元に戻ります。最初はオフで、オンにしなければ何も変わりません。上げるときに必ず行う作業はありません。
+
+- オンにする方法と、プロバイダーごとにかかる時間は[会社アカウントに合わせて無効化する](/run-server/self-hosting/sso#auto-deactivation)にあります。
+- OneLogin、Okta、Microsoft Entra ID を接続するには、`CONSOLE_ORIGIN` の `/v1/scim/v2/` の下がインターネットから HTTPS で開ける必要があります。Google Workspace は Werft から尋ねるため、開く必要はありません。その代わり、サーバーが `admin.googleapis.com` に出られる必要があります。
+
+`v0.9.0` に戻せます。新しい表は残ります。戻している間は、会社で無効になった人が自動では無効にならないため、直接無効化します。すでに無効になった人はそのままで、戻している間はオーナーが再有効化できます。
+
 <a id="v080-다음-판으로-올릴-때" />
 ### `v0.8.0` より後の版へ上げるとき
 

@@ -93,6 +93,15 @@ describe("a disabled member's frozen sessions", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(3);
     expect(table.textContent).toContain(SESSION);
     expect(table.textContent).toContain("얼림");
+    // Fails on two: a page says once where it is.
+    const trail = screen.getByRole("navigation", {
+      name: ko["shell.breadcrumb"],
+    });
+    expect(
+      within(trail)
+        .getAllByRole("link")
+        .map((link) => [link.textContent, link.getAttribute("href")]),
+    ).toEqual([["멤버", "/members"]]);
     expect(
       within(table).getByRole("link", { name: /^acme\/app #7.*새 탭/ }),
     ).toBeDefined();

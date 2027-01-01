@@ -4,6 +4,14 @@ export {
   repositoriesOfAgents,
 } from "./catalog-repositories.ts";
 export {
+  createMentionRows,
+  mentionOf,
+  mentionsOnItem,
+  moveMention,
+  settleMention,
+  writtenBefore,
+} from "./github-mentions.ts";
+export {
   agentGitHubSettingsOf,
   agentGitHubSettingsRowOf,
   agentSettingsColumns,
@@ -18,15 +26,20 @@ export {
   commitsPushedFor,
   countChecks,
   createPostgresCiStopStore,
+  endGuestOf,
   endWork,
+  endWorkOf,
   type GitHubWorkRow,
   githubNumberOf,
+  giveMentioned,
   holderOf,
   holdOpened,
   holdPullRequest,
   lockLastWork,
   lockWork,
+  sessionsLeftByMentions,
   settleWork,
+  turnMentionRepliesOff,
   turnRepliesOff,
   turnSessionRepliesOff,
   updateWork,
@@ -38,6 +51,11 @@ export {
   worksToArm,
 } from "./github-work.ts";
 export { actorOf, sessionGitHubMcpOf } from "./mcp-egress.ts";
+export {
+  claimedForMention,
+  mentionMissedBy,
+  writerUnseen,
+} from "./mention-people.ts";
 export {
   attemptReadsOnly,
   causeIsLookAround,

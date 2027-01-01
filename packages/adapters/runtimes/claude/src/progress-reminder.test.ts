@@ -1,8 +1,17 @@
-import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import {
   PROGRESS_REMINDER,
   PROGRESS_REMINDER_MS,
   PROGRESS_TOOL,
+  STEP_REMINDER_MS,
+  stepReminder,
 } from "./progress-reminder.ts";
 import { buildSdkOptions } from "./runtime.ts";
 import { TurnLedger } from "./turn-ledger.ts";
@@ -73,13 +82,19 @@ function run(servedTools: string[] = [PROGRESS_TOOL]) {
     {
       tool = "Bash",
       waited = 0,
+      input = {},
       ...from
-    }: { tool?: string; waited?: number; agent_id?: string } = {},
+    }: {
+      tool?: string;
+      waited?: number;
+      input?: object;
+      agent_id?: string;
+    } = {},
   ): Promise<string | undefined> {
     calls += 1;
     const one = {
       tool_name: tool,
-      tool_input: {},
+      tool_input: input,
       tool_use_id: `call-${calls}`,
       ...from,
     };
@@ -138,6 +153,48 @@ test("waiting on a person is not work", async () => {
   const { call } = run();
   expect(await call(MINUTE, { waited: 60 * MINUTE })).toBeUndefined();
   expect(await call(PROGRESS_REMINDER_MS - MINUTE)).toBe(PROGRESS_REMINDER);
+});
+
+describe("the step the note shows", () => {
+  const note = (...states: string[]) => ({
+    tool: PROGRESS_TOOL,
+    input: { steps: states.map((state) => ({ title: `is ${state}`, state })) },
+  });
+  const asks = expect.stringContaining('step 2 of 3 as under way: "is now"');
+
+  test("is asked about once the work went on for long, and again as long after", async () => {
+    const { call } = run();
+    await call(0, note("done", "now", "left"));
+    expect(await call(STEP_REMINDER_MS - 1)).toBeUndefined();
+    expect(await call(1)).toEqual(asks);
+    expect(await call(STEP_REMINDER_MS - 1)).toBeUndefined();
+    expect(await call(1)).toEqual(asks);
+  });
+
+  test("is not asked about while a person is waited for, nor in the next turn", async () => {
+    const { call, endTurn } = run();
+    await call(0, note("done", "now", "left"));
+    expect(
+      await call(STEP_REMINDER_MS - 1, { waited: 60 * MINUTE }),
+    ).toBeUndefined();
+    expect(await call(1)).toEqual(asks);
+    endTurn();
+    expect(await call(STEP_REMINDER_MS)).toBeUndefined();
+  });
+
+  test("leaves the older reminder to come in its own time", async () => {
+    const { call } = run();
+    await call(0, note("done", "now", "left"));
+    await call(PROGRESS_REMINDER_MS - 1);
+    expect(await call(1)).toBe(PROGRESS_REMINDER);
+  });
+
+  test("is not asked about when every step is done, or there is one", () => {
+    const step = { title: "Measure", state: "now" } as const;
+    expect(stepReminder([{ ...step, state: "done" }])).toBeUndefined();
+    expect(stepReminder([step])).toBeUndefined();
+    expect(stepReminder([])).toBeUndefined();
+  });
 });
 
 test("a subagent is not told, and the main thread still is", async () => {

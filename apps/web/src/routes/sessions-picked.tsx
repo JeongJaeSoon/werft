@@ -182,7 +182,7 @@ function Replies({
           <TableBody>
             {listed.items.map((reply) => {
               const requester = (
-                <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 align-middle">
+                <span className="inline-flex min-w-0 max-w-full items-center gap-2 align-middle">
                   <Requester row={reply} people={people} nameOf={nameOf} />
                 </span>
               );

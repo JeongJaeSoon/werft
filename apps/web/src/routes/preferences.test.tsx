@@ -66,6 +66,7 @@ describe("preferences", () => {
     ]);
     await user.click(within(theme).getByRole("button", { name: "어둡게" }));
     expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe("dark");
     await user.click(within(language).getByRole("button", { name: "English" }));
     expect(choices(screen.getByRole("group", { name: "Theme" }))).toEqual([
       ["System", "false"],
@@ -335,55 +336,5 @@ describe("preferences", () => {
         name: "My account",
       }),
     ).toBeDefined();
-  });
-
-  test("theme and language chosen here show in the account menu at once, and the other way round", async () => {
-    renderAt("/account", signedIn);
-    const user = await setupUser();
-    const themes = await screen.findByRole("group", { name: "테마" });
-    const openMenu = async () => {
-      const region = screen.getByRole("region", { name: /メニュー|메뉴/ });
-      await user.click(within(region).getByRole("button", { name: /Owner/ }));
-      return screen.getByRole("menu", { name: /Owner/ });
-    };
-
-    await user.click(within(themes).getByRole("button", { name: "어둡게" }));
-    expect(document.documentElement.dataset.theme).toBe("dark");
-    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe("dark");
-    let menu = await openMenu();
-    await user.click(within(menu).getByRole("menuitem", { name: /^테마/ }));
-    const themeMenu = screen.getByRole("menu", { name: /^테마/ });
-    expect(
-      within(themeMenu)
-        .getByRole("menuitemradio", { name: "어둡게" })
-        .getAttribute("aria-checked"),
-    ).toBe("true");
-
-    await user.click(
-      within(themeMenu).getByRole("menuitemradio", { name: "밝게" }),
-    );
-    expect(
-      within(themes)
-        .getByRole("button", { name: "밝게" })
-        .getAttribute("aria-pressed"),
-    ).toBe("true");
-
-    await user.click(screen.getByRole("button", { name: "日本語" }));
-    menu = await openMenu();
-    await user.click(within(menu).getByRole("menuitem", { name: /^言語/ }));
-    const languages = screen.getByRole("menu", { name: /^言語/ });
-    expect(
-      within(languages)
-        .getByRole("menuitemradio", { name: "日本語" })
-        .getAttribute("aria-checked"),
-    ).toBe("true");
-    await user.click(
-      within(languages).getByRole("menuitemradio", { name: "English" }),
-    );
-    expect(
-      screen
-        .getByRole("button", { name: "English" })
-        .getAttribute("aria-pressed"),
-    ).toBe("true");
   });
 });

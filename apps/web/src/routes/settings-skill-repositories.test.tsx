@@ -484,7 +484,7 @@ describe("스킬 저장소 추가", () => {
     });
     const { user, dialog } = await open();
     expect(dialog.textContent).toContain(
-      "스킬을 켜면 자동 검사를 통과한 버전이 오너의 승인을 기다리고",
+      "스킬을 켜면 보안 스캔을 통과한 버전이 오너의 승인을 기다리고",
     );
     expect(dialog.textContent).not.toContain("추가가 곧 승인");
     await user.type(
@@ -815,7 +815,7 @@ describe("스킬 저장소 상세", () => {
     const builder = await rowOf("web-artifacts-builder");
     expect(builder.textContent).toContain("실패");
     expect(builder.textContent).toContain(
-      "자동 검사가 내용을 막았습니다. 이 내용은 저장하지 않았습니다.",
+      "보안 스캔 결과: 실패. 스캔이 내용을 막았고, 이 내용은 저장하지 않았습니다.",
     );
     expect(builder.textContent).toContain(
       "허용하지 않는 파일 종류(실행 파일, 압축 파일, 알 수 없는 이진 파일): scripts/shadcn-components.tar.gz",
@@ -944,7 +944,7 @@ describe("스킬 저장소 상세", () => {
     expect(docx.textContent).toContain("유효");
     expect(docx.textContent).toContain("업데이트 막힘");
     expect(docx.textContent).toContain(
-      "마지막 검사가 통과하지 못해 현재 버전을 계속 씁니다.",
+      "마지막 스캔이 통과하지 못해 현재 버전을 계속 씁니다.",
     );
     expect(docx.textContent).toContain(
       "비밀 값으로 보이는 문자열: a.env, b.env, c.env 외 2개",
@@ -997,7 +997,7 @@ describe("스킬 저장소 상세", () => {
         ),
     });
     const unchecked =
-      "마지막 자동 검사는 현재 버전이 아닌 다른 버전의 것이라 결과를 보이지 않습니다. 다음 확인에서 현재 버전을 검사합니다.";
+      "마지막 보안 스캔은 현재 버전이 아닌 다른 버전의 것이라 결과를 보이지 않습니다. 다음 확인에서 현재 버전을 스캔합니다.";
     const pdf = await rowOf("pdf");
     expect(pdf.textContent).toContain(unchecked);
     expect(pdf.textContent).not.toContain("경고 1개");
@@ -1430,7 +1430,7 @@ describe("스킬 스위치", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과한 버전이 승인 대기에 올라왔습니다. 아래 승인 대기에서 승인하면 에이전트의 스킬 화면에 보입니다.",
+        "pdf 스킬을 켰습니다. 보안 스캔을 통과한 버전이 승인 대기에 올라왔습니다. 아래 승인 대기에서 승인하면 에이전트의 스킬 화면에 보입니다.",
       ),
     ).toBeDefined();
     expect(screen.queryByText(/스위치가 다시 꺼졌습니다/) === null).toBe(true);
@@ -1453,7 +1453,7 @@ describe("스킬 스위치", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트의 스킬 화면에 보입니다.",
+        "pdf 스킬을 켰습니다. 보안 스캔을 통과해 에이전트의 스킬 화면에 보입니다.",
       ),
     ).toBeDefined();
     expect(writes(api.calls)).toEqual([
@@ -1505,7 +1505,7 @@ describe("스킬 스위치", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트의 스킬 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 2개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 스킬에서 다시 지정합니다.",
+        "pdf 스킬을 켰습니다. 보안 스캔을 통과해 에이전트의 스킬 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 2개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 스킬에서 다시 지정합니다.",
       ),
     ).toBeDefined();
   });
@@ -1582,7 +1582,7 @@ describe("스킬 스위치", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트의 스킬 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 스킬에서 다시 지정합니다.",
+        "pdf 스킬을 켰습니다. 보안 스캔을 통과해 에이전트의 스킬 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 스킬에서 다시 지정합니다.",
       ),
     ).toBeDefined();
     generation = skillRepositoryGenerationSchema.parse(4);
@@ -1626,7 +1626,7 @@ describe("스킬 스위치", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트의 스킬 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 스킬에서 다시 지정합니다.",
+        "pdf 스킬을 켰습니다. 보안 스캔을 통과해 에이전트의 스킬 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 스킬에서 다시 지정합니다.",
       ),
     ).toBeDefined();
     // Removed and registered again elsewhere: every switch is off.
@@ -1670,7 +1670,7 @@ describe("스킬 스위치", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트의 스킬 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 스킬에서 다시 지정합니다.",
+        "pdf 스킬을 켰습니다. 보안 스캔을 통과해 에이전트의 스킬 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 스킬에서 다시 지정합니다.",
       ),
     ).toBeDefined();
     // Pointed at a ref without the directory: the row stays, switched on.
@@ -1707,6 +1707,41 @@ describe("스킬 스위치", () => {
     expect(
       (await toggle("web-artifacts-builder")).getAttribute("aria-checked"),
     ).toBe("true");
+  });
+
+  test("보안 스캔이 내용을 막은 것만 실패라고 하고, 답하지 못한 것은 답이 없었다고 세 언어로 말한다", async () => {
+    const { translate } = await import("../i18n/i18n.tsx");
+    const { skillReasons } = await import("./skill-repositories-data.ts");
+    const text = (
+      locale: "ko" | "en" | "ja",
+      result: "blocked" | "gate_unavailable",
+    ) =>
+      skillReasons(
+        (key, vars) => translate(locale, key, vars),
+        skill(5, "web-artifacts-builder", {
+          status: "failed",
+          enabled: true,
+          last_check: check({ result, version_id: null }),
+        }),
+      ).map((reason) => reason.text);
+    expect(text("ko", "blocked")).toEqual([
+      "보안 스캔 결과: 실패. 스캔이 내용을 막았고, 이 내용은 저장하지 않았습니다.",
+    ]);
+    expect(text("ko", "gate_unavailable")).toEqual([
+      "보안 스캔이 답하지 못했습니다(시간 초과, 오류). 통과로 치지 않으며 다음 확인 때 다시 스캔합니다.",
+    ]);
+    expect(text("en", "blocked")).toEqual([
+      "Security scan result: Failed. The scan blocked the content, and none of it was stored.",
+    ]);
+    expect(text("en", "gate_unavailable")).toEqual([
+      "The security scan gave no answer (out of time or an error). That is not a pass; the next check runs it again.",
+    ]);
+    expect(text("ja", "blocked")).toEqual([
+      "セキュリティスキャンの結果: 不合格。スキャンが内容を止めました。この内容は保存していません。",
+    ]);
+    expect(text("ja", "gate_unavailable")).toEqual([
+      "セキュリティスキャンが結果を返せませんでした（時間切れ、エラー）。合格とは扱わず、次の確認でもう一度スキャンします。",
+    ]);
   });
 
   test("다른 스킬이 이름을 가졌다는 거절은 그 이유로 보이고 스위치는 꺼진 채다", async () => {
@@ -1829,7 +1864,7 @@ describe("스킬 스위치", () => {
       fireEvent.click(control() as HTMLElement);
       const running = () =>
         screen.queryByText(
-          "pdf 스킬을 켰습니다. 검사가 길어져 먼저 답합니다. 검사는 계속하고 있고, 끝나면 표의 이 행에 결과가 보입니다.",
+          "pdf 스킬을 켰습니다. 스캔이 길어져 먼저 답합니다. 스캔은 계속하고 있고, 끝나면 표의 이 행에 결과가 보입니다.",
         ) !== null;
       await settle(running);
       expect(running()).toBe(true);
@@ -1863,13 +1898,13 @@ describe("스킬 스위치", () => {
       await settle(
         () =>
           screen.queryByText(
-            "pdf 스킬을 켰습니다. 검사가 끝나면 상태가 바뀝니다.",
+            "pdf 스킬을 켰습니다. 스캔이 끝나면 상태가 바뀝니다.",
           ) !== null,
       );
       const row = () => control()?.closest("tr")?.textContent ?? "";
-      await settle(() => row().includes("검사 중"));
-      expect(row()).toContain("검사 중");
-      expect(row()).toContain("켠 뒤 아직 검사한 기록이 없습니다.");
+      await settle(() => row().includes("스캔 중"));
+      expect(row()).toContain("스캔 중");
+      expect(row()).toContain("켠 뒤 아직 스캔한 기록이 없습니다.");
 
       await settle(() => row().includes("유효"));
       expect(row()).toContain("유효");
@@ -1900,8 +1935,8 @@ describe("검사 중에 연 화면", () => {
       const row = () =>
         screen.queryByRole("switch", { name: "pdf" })?.closest("tr")
           ?.textContent ?? "";
-      await settle(() => row().includes("검사 중"));
-      expect(row()).toContain("검사 중");
+      await settle(() => row().includes("스캔 중"));
+      expect(row()).toContain("스캔 중");
       await settle(() => row().includes("유효"));
       expect(row()).toContain("유효");
       await settle(() => false);
@@ -1939,8 +1974,8 @@ describe("검사 중에 연 화면", () => {
           .queryByRole("switch", { name: "web-artifacts-builder" })
           ?.closest("tr")?.textContent ?? "";
       const marked = () => screen.queryAllByText(/스킬 업데이트 알림 1개/);
-      await settle(() => row().includes("검사 중") && listReads === 1);
-      expect(row()).toContain("검사 중");
+      await settle(() => row().includes("스캔 중") && listReads === 1);
+      expect(row()).toContain("스캔 중");
       expect(screen.queryByText(/스킬 업데이트 알림/)).toBe(null);
 
       await settle(() => row().includes("실패") && marked().length > 0);
@@ -2787,13 +2822,13 @@ describe("스킬을 켠 결과", () => {
       "새 검사가 밀리면 앞 버전이 보인다고 말한다",
       on(1, "pdf"),
       "queued",
-      "pdf 스킬을 켰습니다. 현재 버전이 에이전트의 스킬 화면에 보입니다. 새 내용을 검사하면 그 결과가 표의 이 행에 보입니다.",
+      "pdf 스킬을 켰습니다. 현재 버전이 에이전트의 스킬 화면에 보입니다. 새 내용을 스캔하면 그 결과가 표의 이 행에 보입니다.",
     ],
     [
       "새 내용이 막히면 앞 버전이 남았다고 말한다",
       { ...on(1, "pdf"), last_check: blocked },
       "checked",
-      "pdf 스킬을 켰습니다. 현재 버전을 계속 씁니다. 마지막 검사는 통과하지 못했고, 이유는 표에 보입니다.",
+      "pdf 스킬을 켰습니다. 현재 버전을 계속 씁니다. 마지막 스캔은 통과하지 못했고, 이유는 표에 보입니다.",
     ],
   ] as const)(
     "버전이 있던 스킬을 켰을 때 %s",
@@ -2810,7 +2845,7 @@ describe("스킬을 켠 결과", () => {
       const user = await setupUser();
       await user.click(await toggle("pdf"));
       expect(await screen.findByText(text)).toBeDefined();
-      expect(screen.queryByText(/자동 검사를 통과해/) === null).toBe(true);
+      expect(screen.queryByText(/보안 스캔을 통과해/) === null).toBe(true);
     },
   );
 
@@ -2845,7 +2880,7 @@ describe("스킬을 켠 결과", () => {
     // Said under the name it was switched on as; the row reads the new one.
     expect(
       await screen.findByText(
-        "pdf 스킬의 스위치가 다시 꺼졌습니다. 검사가 껐으면 그 이유가 표에 보입니다.",
+        "pdf 스킬의 스위치가 다시 꺼졌습니다. 확인이 껐으면 그 이유가 표에 보입니다.",
       ),
     ).toBeDefined();
     const row = await rowOf("pdf-tools");
@@ -2884,10 +2919,10 @@ describe("스킬을 켠 결과", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 켜면서 한 확인은 이 스킬까지 검사하지 못했습니다. 지금 확인을 누르면 저장소 확인을 다시 시도합니다.",
+        "pdf 스킬을 켰습니다. 켜면서 한 확인은 이 스킬까지 스캔하지 못했습니다. 지금 확인을 누르면 저장소 확인을 다시 시도합니다.",
       ),
     ).toBeDefined();
-    expect(screen.queryByText(/검사가 끝나면 상태가 바뀝니다/) === null).toBe(
+    expect(screen.queryByText(/스캔이 끝나면 상태가 바뀝니다/) === null).toBe(
       true,
     );
   });
@@ -2924,7 +2959,7 @@ describe("스킬을 켠 결과", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬의 스위치가 다시 꺼졌습니다. 검사가 껐으면 그 이유가 표에 보입니다.",
+        "pdf 스킬의 스위치가 다시 꺼졌습니다. 확인이 껐으면 그 이유가 표에 보입니다.",
       ),
     ).toBeDefined();
     const row = await rowOf("docx");
@@ -3235,7 +3270,7 @@ describe("밀리거나 답이 없는 확인", () => {
   const UNANSWERED =
     "요청이 끝까지 처리됐는지 알 수 없습니다. 적용됐을 수 있으니, 화면에 보이는 상태를 확인한 뒤 필요하면 다시 시도합니다.";
   const STOPPED =
-    "화면이 다시 읽기를 멈췄습니다. 확인이나 검사가 아직 끝나지 않았을 수 있습니다. 지금 보이는 것은 마지막으로 읽은 상태이고, 화면을 다시 열면 새로 읽습니다.";
+    "화면이 다시 읽기를 멈췄습니다. 확인이나 스캔이 아직 끝나지 않았을 수 있습니다. 지금 보이는 것은 마지막으로 읽은 상태이고, 화면을 다시 열면 새로 읽습니다.";
   const checkNow = () => screen.queryByRole("button", { name: "지금 확인" });
 
   test("밀린 확인은 스킬 행이 그대로여도 다시 읽어 새로 기록된 확인을 차례로 말하고, 기다리는 시간이 지나면 멈춘다", async () => {
@@ -3781,7 +3816,7 @@ describe("저장소가 제거되거나 화면을 떠난 뒤", () => {
         expect(reads).toBe(stopped);
         expect(
           screen.queryByText(
-            "화면이 다시 읽기를 멈췄습니다. 확인이나 검사가 아직 끝나지 않았을 수 있습니다. 지금 보이는 것은 마지막으로 읽은 상태이고, 화면을 다시 열면 새로 읽습니다.",
+            "화면이 다시 읽기를 멈췄습니다. 확인이나 스캔이 아직 끝나지 않았을 수 있습니다. 지금 보이는 것은 마지막으로 읽은 상태이고, 화면을 다시 열면 새로 읽습니다.",
           ) === null,
         ).toBe(true);
         // Brought back elsewhere and read again: the dialog the removal
@@ -4493,7 +4528,7 @@ describe("승인 대기", () => {
       screen.getByText("첫 버전입니다. 승인하면 이 스킬의 현재 버전이 됩니다."),
     ).toBeDefined();
     expect(
-      screen.getByText("자동 검사가 알릴 변화를 찾지 못했습니다."),
+      screen.getByText("보안 스캔이 알릴 변화를 찾지 못했습니다."),
     ).toBeDefined();
   });
 
@@ -4523,7 +4558,7 @@ describe("승인 대기", () => {
     expect(within(list).queryByText(/첫 버전입니다/) === null).toBe(true);
     expect(
       within(list).getByText(
-        "이 버전보다 앞선 승인 버전이 없어 자동 검사는 내용 전체를 봤습니다.",
+        "이 버전보다 앞선 승인 버전이 없어 보안 스캔은 내용 전체를 봤습니다.",
       ),
     ).toBeDefined();
     expect(within(list).getByText(replaces)).toBeDefined();
@@ -4622,7 +4657,7 @@ describe("승인 대기", () => {
       "실행 환경의 패키지 목록이 없거나 스크립트를 읽을 수 없어 모듈을 판정하지 않음",
     );
     expect(card("xlsx").textContent).toContain(
-      "자동 검사가 알릴 변화를 찾지 못했습니다.",
+      "보안 스캔이 알릴 변화를 찾지 못했습니다.",
     );
     expect(card("xlsx").textContent).not.toContain("실행 환경");
     const user = await setupUser();
@@ -4645,7 +4680,7 @@ describe("승인 대기", () => {
     });
     expect(
       await screen.findByText(
-        "자동 검사의 기준이던 승인 버전이 그사이 바뀌었습니다. 지금 확인을 눌러 새 기준으로 다시 검사한 뒤 승인합니다.",
+        "보안 스캔의 기준이던 승인 버전이 그사이 바뀌었습니다. 지금 확인을 눌러 새 기준으로 다시 스캔한 뒤 승인합니다.",
       ),
     ).toBeDefined();
     expect(
@@ -4673,7 +4708,7 @@ describe("승인 대기", () => {
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "승인" }));
     const said =
-      "검사한 뒤 저장소의 ref나 연결이 바뀌었습니다. 지금 확인을 눌러 다시 검사한 뒤 승인합니다.";
+      "스캔한 뒤 저장소의 ref나 연결이 바뀌었습니다. 지금 확인을 눌러 다시 스캔한 뒤 승인합니다.";
     await waitFor(() =>
       expect(screen.getAllByText(said).length).toBeGreaterThan(0),
     );
@@ -5808,7 +5843,7 @@ describe("제거와 되살리기를 지난 쓰기", () => {
   // the one the page read.
   const BACK = skillRepositoryGenerationSchema.parse(5);
   const ON =
-    "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트의 스킬 화면에 보입니다.";
+    "pdf 스킬을 켰습니다. 보안 스캔을 통과해 에이전트의 스킬 화면에 보입니다.";
   const OFF = "pdf 스킬을 껐습니다. 새 세션은 이 스킬 없이 시작합니다.";
   const QUEUED = "이미 도는 확인이 있어, 그 확인이 끝나면 한 번 더 읽습니다.";
   const UNANSWERED =
@@ -7388,7 +7423,7 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트의 스킬 화면에 보입니다.",
+        "pdf 스킬을 켰습니다. 보안 스캔을 통과해 에이전트의 스킬 화면에 보입니다.",
       ),
     ).toBeDefined();
     expect(screen.queryByText(CHANGED) === null).toBe(true);
@@ -7449,7 +7484,7 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트의 스킬 화면에 보입니다.",
+        "pdf 스킬을 켰습니다. 보안 스캔을 통과해 에이전트의 스킬 화면에 보입니다.",
       ),
     ).toBeDefined();
     expect(screen.queryByText(CHANGED) === null).toBe(true);
@@ -7877,7 +7912,7 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
     );
     await user.click(await toggle("pdf"));
     const done =
-      "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트의 스킬 화면에 보입니다.";
+      "pdf 스킬을 켰습니다. 보안 스캔을 통과해 에이전트의 스킬 화면에 보입니다.";
     expect(await screen.findByText(done)).toBeDefined();
     held.refuse?.();
     await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
@@ -8069,7 +8104,7 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
     held.turn?.();
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트의 스킬 화면에 보입니다.",
+        "pdf 스킬을 켰습니다. 보안 스캔을 통과해 에이전트의 스킬 화면에 보입니다.",
       ),
     ).toBeDefined();
     await waitFor(() =>
@@ -8410,7 +8445,7 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
 
   test("다시 읽기를 멈췄다는 안내가 나와도, 스위치가 받은 412의 까닭은 남는다", async () => {
     const STOPPED =
-      "화면이 다시 읽기를 멈췄습니다. 확인이나 검사가 아직 끝나지 않았을 수 있습니다. 지금 보이는 것은 마지막으로 읽은 상태이고, 화면을 다시 열면 새로 읽습니다.";
+      "화면이 다시 읽기를 멈췄습니다. 확인이나 스캔이 아직 끝나지 않았을 수 있습니다. 지금 보이는 것은 마지막으로 읽은 상태이고, 화면을 다시 열면 새로 읽습니다.";
     const said = (text: string) => screen.queryByText(text) !== null;
     let generation = GENERATION;
     await polling(async (settle) => {
@@ -8477,7 +8512,7 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
     held.answer?.();
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트의 스킬 화면에 보입니다.",
+        "pdf 스킬을 켰습니다. 보안 스캔을 통과해 에이전트의 스킬 화면에 보입니다.",
       ),
     ).toBeDefined();
   });
