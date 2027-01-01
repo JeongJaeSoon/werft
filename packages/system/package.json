@@ -16,6 +16,7 @@
     "./mcp-confirm": "./src/mcp-confirm.ts",
     "./package-advisories": "./src/package-advisories.ts",
     "./redaction": "./src/redaction.ts",
+    "./tools": "./src/tools.ts",
     "./trace-id": "./src/trace-id.ts",
     "./upstream-http": "./src/upstream-http.ts",
     "./web-addresses": "./src/web-addresses.ts",

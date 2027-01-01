@@ -16,6 +16,7 @@ import {
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   type TurnSummary,
+  toolOutcomesOf,
   type UnconfirmedWork,
   type WakeupDropReason,
   wakeupNoticeOf,
@@ -410,6 +411,7 @@ export function chatItems(
   const toolTurns = new Map<number, string | null>();
   const lastReplies = new Map<string, number>();
   const stepsBack = new Set<string>();
+  let toolsSaid = "";
   // By attempt: the line of its newest wakeup still set, and whether its
   // next reply is the one a wakeup woke for.
   const setWakeups = new Map<string | null, number>();
@@ -550,6 +552,18 @@ export function chatItems(
             formatMessage,
           ),
           href: pullRequestFoundOf(payload.data)?.url,
+        });
+      } else if (toolOutcomesOf(payload.data).length > 0) {
+        // Every worker of the session tells its own: the same again is no news.
+        const { summary } = presentTurnEvent(payload);
+        const text = turnSummaryText(summary, formatMessage);
+        if (text === toolsSaid) continue;
+        toolsSaid = text;
+        items.push({
+          kind: "notice",
+          id: frame.id,
+          at: frame.occurredAt,
+          text,
         });
       } else if (isNoApproverNotice(payload.data)) {
         items.push({

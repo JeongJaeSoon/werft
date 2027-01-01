@@ -2,6 +2,7 @@ import {
   type AdvisoryList,
   packageNameKey,
 } from "@werft-ai/system/package-advisories";
+import type { ToolVersionList } from "@werft-ai/system/tools";
 import { readWhole } from "../credential-bodies.ts";
 import { DEFAULT_GO_RETRACTIONS_TIMEOUT_MS } from "../credential-constants.ts";
 import type { Dialable, Send } from "../credential-dial.ts";
@@ -72,6 +73,7 @@ import {
   pypiIndexOf,
   withoutMaliciousLinks,
 } from "./pypi-index.ts";
+import { isToolRoute, toolRequest } from "./tool-files.ts";
 
 type Unowned<T> = T extends unknown ? Omit<T, "token" | "attemptId"> : never;
 
@@ -90,7 +92,17 @@ export type PackageSession = {
   registryAt(registry: string, path: string): Promise<RegistryAt | null>;
 };
 
+export type PackageReadOptions = {
+  goRetractionsTimeoutMs?: number;
+  /** The packages known to be malicious, as they are now; none when absent. */
+  packageAdvisories?: () => AdvisoryList | null;
+  /** The versions of tools a session may be given; none when absent. */
+  toolVersions?: () => ToolVersionList | null;
+};
+
 export type PackageExchange = {
+  /** Where the registry has it, in place of the path the route was asked. */
+  file?: string;
   ask(headers: Headers): void;
   /** The answer for the worker; null when the registry's is relayed as is. */
   answer(
@@ -137,10 +149,7 @@ export function createPackageReads(
     reply: Reply;
     send: Send;
   },
-  options: {
-    goRetractionsTimeoutMs?: number;
-    advisories?: () => AdvisoryList | null;
-  },
+  options: PackageReadOptions,
 ) {
   const goRetractionsMs =
     options.goRetractionsTimeoutMs ?? DEFAULT_GO_RETRACTIONS_TIMEOUT_MS;
@@ -229,6 +238,13 @@ export function createPackageReads(
     fields: Readonly<Record<string, unknown>>;
     session: PackageSession;
   }): Promise<PackageExchange | Response | null> {
+    if (isToolRoute(registry)) {
+      const list = options.toolVersions?.() ?? null;
+      const asked = toolRequest(list, { registry, path, days: days ?? 0 });
+      return asked instanceof Response
+        ? asked
+        : { ask: () => {}, answer: async () => null, ...asked };
+    }
     if (!AGED_REGISTRIES.has(registry)) return null;
     const wait: Wait =
       days === undefined || days === 0
@@ -344,7 +360,7 @@ export function createPackageReads(
   ): Promise<PackageExchange | Response> {
     const { origin } = new URL(request.url);
     const judge = createPackageJudge({
-      advisories: options.advisories?.() ?? null,
+      advisories: options.packageAdvisories?.() ?? null,
       registry: read.registry,
       name: read.name,
       wait,

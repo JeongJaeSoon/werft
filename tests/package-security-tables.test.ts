@@ -20,6 +20,7 @@ import {
   repositoryVulnerablePackages,
   sessionPackageNotices,
   sessionPackageVersions,
+  toolVersionList,
 } from "../packages/db/src/schema.ts";
 
 /**
@@ -41,6 +42,8 @@ const REGISTRIES: Record<
   "crates-files": { notJudged: "crates.io's files, judged as crates" },
   "github-npm": { notJudged: "private: a name there is another package" },
   "github-rubygems": { notJudged: "private: a name there is another package" },
+  "tools-node": { notJudged: "only what the list of tool versions holds" },
+  "tools-github": { notJudged: "only what the list of tool versions holds" },
 };
 
 const COLUMNS = {
@@ -54,6 +57,17 @@ const COLUMNS = {
       triedAt: "when a newer one was last looked for",
       failing: "whether that try failed",
       checkedSha256: "of the list the versions taken were last judged by",
+    },
+  },
+  tool_version_list: {
+    table: toolVersionList,
+    columns: {
+      id: "the one row",
+      content: "public: the list as published",
+      sha256: "of the list",
+      generatedAt: "when the list was made",
+      triedAt: "when a newer one was last looked for",
+      failing: "whether that try failed",
     },
   },
   package_versions: {

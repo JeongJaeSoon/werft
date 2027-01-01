@@ -39,4 +39,9 @@ export const sessionEnvironmentSchema = z.array(
 /** Top-level fields of the claim; an older worker drops those it lacks. */
 export const claimSessionShape = {
   session_environment: sessionEnvironmentSchema.optional(),
+  // The repositories' folders the session's `extensions` were registered
+  // from: the worker leaves them out of what it lists of those repositories.
+  registered_skills: z
+    .array(z.object({ repository_id: z.string().min(1), path: z.string() }))
+    .optional(),
 };

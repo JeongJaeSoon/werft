@@ -9,7 +9,7 @@ import {
 } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
 import { builtinToolsDenyOf } from "../access-control/index.ts";
-import { pinnedPluginSourcesOf } from "../extensions/index.ts";
+import { pinnedPluginSourcesOf, skillPlacesOf } from "../extensions/index.ts";
 import { sessionGitHubMcpOf } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
@@ -128,11 +128,15 @@ export async function extensionPluginNamesOf(
 export async function claimedExtensionsOfSession(
   tx: Database,
   session: Pick<SessionRow, "extensions">,
-): Promise<Pick<WorkerBinding, "extensions">> {
+): Promise<Pick<WorkerBinding, "extensions" | "registeredSkills">> {
   const pinned = pinnedExtensionsOf(session);
   if (pinned.length === 0) return {};
   const apart = await extensionPluginNamesOf(tx, session);
   return {
+    registeredSkills: await skillPlacesOf(
+      tx,
+      pinned.map((pin) => pin.bundle_id),
+    ),
     extensions: pinned.map((pin) => {
       const pluginName = apart.get(pin.name);
       return pluginName === undefined ? pin : { ...pin, pluginName };

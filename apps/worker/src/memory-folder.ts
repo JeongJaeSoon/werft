@@ -714,8 +714,9 @@ const cut = (line: string): string => {
     ? `${points.slice(0, NOTICE_LINE_MAX_LENGTH).join("")}...`
     : line;
 };
-// A path or a line of a file is the engine's own text, read back into the
-// user's turn: one with a line break would stand as a line of its own.
+// A path or a line of a file is the engine's own text, or a command's it ran,
+// told back with an input: one with a line break would stand as a line of its
+// own.
 const shown = (text: string): string => cut(memoryShownPath(text));
 
 /**

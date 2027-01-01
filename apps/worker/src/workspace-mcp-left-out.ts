@@ -93,24 +93,32 @@ export const absentServersInputLine = (config: RuntimeConfig) =>
     .filter((line) => line !== undefined)
     .join("\n\n") || undefined;
 
-/** What the attempt's first input starts with: `before`, then any restore gap. */
+/** What the attempt's first input starts with: `before`, then what the workspace lacks. */
 export function firstInputLine(
   before: string | undefined,
-  unrestored: Parameters<typeof unrestoredInputLine>[0] | undefined,
   stash?: StashLeftOut,
-  replaced?: ReplacedWorkspace,
-  submodules?: Parameters<typeof emptySubmodulesInputLine>[0],
-  lost?: Parameters<typeof lostSubmodulesInputLine>[0],
   contentsOnDemand = false,
 ): string | undefined {
   const lines = [
     before,
-    replaced === undefined ? undefined : replacedBaseInputLine(replaced),
-    unrestored === undefined ? undefined : unrestoredInputLine(unrestored),
-    submodules === undefined ? undefined : emptySubmodulesInputLine(submodules),
-    lost === undefined ? undefined : lostSubmodulesInputLine(lost),
     stash === undefined ? undefined : stashInputLine(stash),
     contentsOnDemand ? CONTENTS_ON_DEMAND_INPUT_LINE : undefined,
   ].filter((line) => line !== undefined);
   return lines.length === 0 ? undefined : lines.join("\n\n");
 }
+
+/**
+ * What a restore left behind, by name. The names are the repository's, so
+ * these go as the first input's `notices` and never in its message.
+ */
+export const restoreNotices = (left: {
+  replaced?: ReplacedWorkspace | undefined;
+  unrestored?: Parameters<typeof unrestoredInputLine>[0] | undefined;
+  submodules?: Parameters<typeof emptySubmodulesInputLine>[0] | undefined;
+  lost?: Parameters<typeof lostSubmodulesInputLine>[0] | undefined;
+}): string[] => [
+  ...(left.replaced ? [replacedBaseInputLine(left.replaced)] : []),
+  ...(left.unrestored ? [unrestoredInputLine(left.unrestored)] : []),
+  ...(left.submodules ? [emptySubmodulesInputLine(left.submodules)] : []),
+  ...(left.lost ? [lostSubmodulesInputLine(left.lost)] : []),
+];

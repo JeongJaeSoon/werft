@@ -192,8 +192,8 @@ describe("a turn whose input has not been sent", () => {
       ["completed", null],
     ]);
     // Only the second input reached the engine, once, with what the first never told.
-    expect(runtime.inputs.map((input) => input.message)).toEqual([
-      `${DROPPED_LINE}\n\ntwo`,
+    expect(runtime.inputs).toMatchObject([
+      { message: "two", notices: [DROPPED_LINE] },
     ]);
   });
 
@@ -294,8 +294,8 @@ describe("a new session's first turn whose input has not been sent", () => {
       ["interrupted", "interrupted_before_input"],
       ["completed", null],
     ]);
-    expect(runtime.inputs.map((input) => input.message)).toEqual([
-      `${DROPPED_LINE}\n\ntwo`,
+    expect(runtime.inputs).toMatchObject([
+      { message: "two", notices: [DROPPED_LINE] },
     ]);
   });
 
@@ -320,8 +320,8 @@ describe("a new session's first turn whose input has not been sent", () => {
       reason: null,
     });
     expect(summary.outcome).toBe("idle");
-    expect(runtime.inputs.map((input) => input.message)).toEqual([
-      `${DROPPED_LINE}\n\ntwo`,
+    expect(runtime.inputs).toMatchObject([
+      { message: "two", notices: [DROPPED_LINE] },
     ]);
   });
 
