@@ -135,6 +135,38 @@ test("a person's own connection is theirs alone, in whatever case its id was kep
   expect(await read(connected(PEOPLE.outside))).toBe(false);
 });
 
+test("the tools a person turned on in their own connection are theirs alone, and the workspace's tool rules its owners'", async () => {
+  const readBy = async (who: "primary" | "outside", result: unknown) =>
+    readsReceipt(
+      onWorkspace({ operation: "set_workspace_mcp_tools", result }),
+      callerOf(who),
+      { did: false, routineAgent: null, allows: async () => who === "primary" },
+    );
+  const own = { subject: `user:${PEOPLE.outside}`, turned_on: 1 };
+  const rules = { before: {}, after: {} };
+  expect(await readBy("outside", own)).toBe(true);
+  expect(await readBy("primary", own)).toBe(false);
+  expect(await readBy("outside", rules)).toBe(false);
+  expect(await readBy("primary", rules)).toBe(true);
+  // One that does not say which of the two it is.
+  for (const result of [
+    null,
+    {},
+    { turned_on: 1 },
+    { ...own, subject: null },
+    { ...rules, subject: null },
+    { ...rules, subject: "team:1" },
+  ]) {
+    for (const who of ["primary", "outside"] as const) {
+      expect([who, result, await readBy(who, result)]).toEqual([
+        who,
+        result,
+        false,
+      ]);
+    }
+  }
+});
+
 test("doing it lets a key read only a start of its own that failed", async () => {
   const whole: string[] = [];
   for (const operation of RECEIPT_OPERATION_VALUES) {

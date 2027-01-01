@@ -116,6 +116,9 @@ const told = {
   channels: randomUUID(),
   team: randomUUID(),
   wait: randomUUID(),
+  toolRules: randomUUID(),
+  /** Of `inside`'s own connection. */
+  ownTools: randomUUID(),
 };
 const MAIL_DOMAIN = "directory.example.invalid";
 const by = (id: string) => ({
@@ -377,6 +380,24 @@ beforeAll(async () => {
         cancelled: 1,
         session_id: randomUUID(),
         conversation_id: randomUUID(),
+      },
+    },
+    {
+      ...onWorkspace,
+      id: told.toolRules,
+      operation: "set_workspace_mcp_tools",
+      actor: by(people.admin),
+      result: { server_id: "tracker", before: {}, after: {} },
+    },
+    {
+      ...onWorkspace,
+      id: told.ownTools,
+      operation: "set_workspace_mcp_tools",
+      actor: by(people.inside),
+      result: {
+        server_id: "tracker",
+        subject: `user:${people.inside}`,
+        turned_on: 1,
       },
     },
   ]);
@@ -648,6 +669,22 @@ test("hiding a conversation that has no session is as one that is not there, and
     ),
   ).toMatchObject({ status: "succeeded", result: null });
 });
+
+test.each([
+  ["toolRules", "admin", "inside", { after: {} }],
+  ["ownTools", "inside", "admin", { turned_on: 1 }],
+] as const)(
+  "%s is read by %s, and to %s is as one that is not there",
+  async (of, reader, other, result) => {
+    const { body } = await answerTo(reader, told[of]);
+    expect(getReceiptResponseSchema.parse(JSON.parse(body))).toMatchObject({
+      result,
+    });
+    expect(await answerTo(other, told[of])).toEqual(
+      await answerTo(other, randomUUID()),
+    );
+  },
+);
 
 test("no answer about following a login directory says whose account it was connected with", async () => {
   const one = getReceiptResponseSchema.parse(

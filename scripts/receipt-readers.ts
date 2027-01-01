@@ -60,7 +60,7 @@ export const SCENES: readonly Scene[] = [
     kind: "api_key",
     result: (self) => ({ agent_id: null, owner_user_id: self }),
   },
-  { name: "워크스페이스", kind: "workspace", result: () => ({}) },
+  { name: "워크스페이스", kind: "workspace", result: () => ({ after: {} }) },
   {
     name: "워크스페이스, 에이전트의 것",
     kind: "workspace",

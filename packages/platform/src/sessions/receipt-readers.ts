@@ -138,6 +138,16 @@ const mcpConnection = (agent: AuthorizationAction): Readers => ({
   workspace: byHolder({ workspace: "workspace.manage", agent, person: true }),
 });
 
+/**
+ * The workspace's tool rules, which say what they became, or the tools a person
+ * turned on in their own connection, which says whose it is.
+ */
+const toolRulesOrOwnTools: Judge = (reading) => {
+  const { subject, after } = resultOf(reading) ?? {};
+  if (subject === undefined && after === undefined) return false;
+  return byHolder({ workspace: "workspace.manage", person: true })(reading);
+};
+
 const read = <const O extends ReceiptOperation>(
   readers: Readers,
   ...operations: O[]
@@ -318,7 +328,6 @@ export const RECEIPT_READERS: Record<ReceiptOperation, Readers> = {
     "set_skill_repository_switch",
     "create_workspace_mcp_server",
     "delete_workspace_mcp_server",
-    "set_workspace_mcp_tools",
     "set_workspace_mcp_default_install",
     "set_workspace_mcp_accepted_auth_kinds",
     "set_workspace_mcp_connection_layers",
@@ -363,6 +372,7 @@ export const RECEIPT_READERS: Record<ReceiptOperation, Readers> = {
     "connect_workspace_mcp_server",
     "set_mcp_default_folder",
   ),
+  ...read({ workspace: toolRulesOrOwnTools }, "set_workspace_mcp_tools"),
   ...read(
     {
       workspace: either(byHolder({ person: true }), ofWorkspace.workspace),

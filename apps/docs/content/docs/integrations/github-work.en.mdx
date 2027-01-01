@@ -159,7 +159,7 @@ Without a branch to merge into (`base`), the pull request opens into the branch 
 
 ## Check how a command turned out [#receipts]
 
-Commands such as messages, session controls, pushes, pull requests, and account and key management each leave a receipt. Find that of a refused request with `error.details.receipt_id` in the error. Reading one needs `sessions:read`, and receipts never contain secrets. Only people who can see the session or setting a receipt is about read its content. An API key reads the receipts of the sessions it can see and, of anything else it did itself, only the outcome (`status`, `error.code`). A receipt you may not read answers `404`, exactly as an id that does not exist.
+Commands such as messages, session controls, pushes, pull requests, and account and key management each leave a receipt. Find that of a refused request with `error.details.receipt_id` in the error. Reading one needs `sessions:read`, and receipts never contain secrets. Only people who can see the session or setting a receipt is about read its content. An API key reads in full the receipts of the sessions it can see and of its own requests that failed before a session started. Of anything else it did itself, it reads only the outcome (`status`, `error.code`). A receipt you may not read answers `404`, exactly as an id that does not exist.
 
 | `status` | Meaning |
 | --- | --- |

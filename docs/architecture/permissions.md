@@ -351,7 +351,8 @@ DB의 표와 열 이름은 역할의 이름이 바뀌기 전의 것이 남아 �
 
 - 종류마다의 판정은 `packages/platform/src/sessions/receipt-readers.ts`의 `RECEIPT_READERS` 한 곳에 있다. 종류를 더하고 여기에 넣지 않으면 타입 검사가 실패한다. 표에 없는 대상과 모르는 모양의 내용은 아무도 읽지 못한다.
 - 읽지 못하는 기록은 없는 번호와 똑같이 404로 답한다. 숨기거나 삭제한 세션의 기록도 같다.
-- 그 일을 한 사람이나 키는 내용을 볼 권한이 없어져도 결과는 읽는다. 결과는 상태, 시각, 오류의 `code`다. `result`는 null이고 `error.message`는 정해진 문장이다.
+- 그 일을 한 사람이나 키는 내용을 볼 권한이 없어져도 결과는 읽는다. 결과는 상태, 시각, 대상의 번호, 오류의 `code`다. `result`는 null이고 `error.message`는 정해진 문장이다.
+- `set_workspace_mcp_tools`는 두 곳에서 쓴다. 워크스페이스의 도구 규칙을 바꾼 것(`after`가 있다)은 오너가, 한 사람이 자기 연결의 도구를 켠 것(`subject`가 그 사람이다)은 본인만 읽는다. 어느 쪽인지 알 수 없으면 아무도 읽지 못한다.
 - 읽는 사람에게도 볼 수 없는 것의 번호는 나오지 않는다. 비공개 채널은 그 채널에 있는 사람에게만(오너와 에이전트 관리자도 같다), 세션과 대화는 그것을 보는 사람에게만 나온다(`receipt-places.ts`). 쓸 수 없는 에이전트의 id도 나오지 않는다(`receipt-agent-refs.ts`).
 - 사람의 메일 주소는 기록에 넣지 않는다. 쓸 때, 읽을 때, 내보낼 때가 모두 같다(`receipt-addresses.ts`).
 - 감사 기록 목록의 권한(`audit_log.read`)은 목록에 있는 것까지만 보여 준다. 그 번호로 내용을 읽는 권한은 아래 표가 따로 정한다.
@@ -378,7 +379,7 @@ DB의 표와 열 이름은 역할의 이름이 바뀌기 전의 것이 남아 �
 | `create_api_key`, `revoke_api_key` | 에이전트의 키 | 예 | 예 | 예 | — | — | 결과만 | — | — |
 | ┗ 위와 같음 | 다른 사람의 개인 키 | 예 | 예 | — | — | — | 결과만 | — | — |
 | ┗ 위와 같음 | 자기 개인 키 | 예 | 예 | 예 | 예 | 예 | 예 | — | — |
-| `set_slack_secret`, `delete_slack_secret`, `install_slack_system_app`, `disconnect_slack_system_app`, `set_github_app`, `delete_github_app`, `set_github_ceiling`, `set_github_setup_skipped`, `set_github_packages_token`, `delete_github_packages_token`, `set_github_packages_allowlist`, `add_repository`, `import_repository`, `resolve_repository`, `remove_repository`, `set_repository_branch`, `set_repository_github_app`, `register_skill_repository`, `remove_skill_repository`, `update_skill_repository_ref`, `update_skill_repository_access`, `set_skill_repository_switch`, `create_workspace_mcp_server`, `delete_workspace_mcp_server`, `set_workspace_mcp_tools`, `set_workspace_mcp_default_install`, `set_workspace_mcp_accepted_auth_kinds`, `set_workspace_mcp_connection_layers`, `decide_egress_request`, `allow_package`, `end_package_allowance`, `resolve_package_alert`, `set_achievement_judge`, `set_web_fetch_preflight`, `set_web_search`, `set_public_web_read`, `set_new_agent_packages`, `set_channel_reading`, `set_shared_channels` | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
+| `set_slack_secret`, `delete_slack_secret`, `install_slack_system_app`, `disconnect_slack_system_app`, `set_github_app`, `delete_github_app`, `set_github_ceiling`, `set_github_setup_skipped`, `set_github_packages_token`, `delete_github_packages_token`, `set_github_packages_allowlist`, `add_repository`, `import_repository`, `resolve_repository`, `remove_repository`, `set_repository_branch`, `set_repository_github_app`, `register_skill_repository`, `remove_skill_repository`, `update_skill_repository_ref`, `update_skill_repository_access`, `set_skill_repository_switch`, `create_workspace_mcp_server`, `delete_workspace_mcp_server`, `set_workspace_mcp_default_install`, `set_workspace_mcp_accepted_auth_kinds`, `set_workspace_mcp_connection_layers`, `decide_egress_request`, `allow_package`, `end_package_allowance`, `resolve_package_alert`, `set_achievement_judge`, `set_web_fetch_preflight`, `set_web_search`, `set_public_web_read`, `set_new_agent_packages`, `set_channel_reading`, `set_shared_channels` | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
 | `register_extension`, `approve_extension`, `archive_extension`, `revert_extension`, `set_skill_default_install` | 스킬 | 예 | 예 | — | — | — | 결과만 | — | — |
 | ┗ 위와 같음 | 스킬 묶음 | 예 | 예 | — | — | — | 결과만 | — | — |
 | `attach_extension`, `detach_extension` | 에이전트 | 예 | 예 | 예 | 예 | — | 결과만 | — | — |
@@ -392,6 +393,10 @@ DB의 표와 열 이름은 역할의 이름이 바뀌기 전의 것이 남아 �
 | `connect_workspace_mcp_server`, `set_mcp_default_folder` | 에이전트 | 예 | 예 | 예 | — | — | 결과만 | — | — |
 | ┗ 위와 같음 | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
 | ┗ 위와 같음 | 워크스페이스, 에이전트의 것 | 예 | 예 | 예 | — | — | 결과만 | — | — |
+| ┗ 위와 같음 | 워크스페이스, 자기 것 | 예 | 예 | 예 | 예 | 예 | 예 | — | — |
+| ┗ 위와 같음 | 워크스페이스, 다른 사람의 것 | — | — | — | — | — | 결과만 | — | — |
+| `set_workspace_mcp_tools` | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
+| ┗ 위와 같음 | 워크스페이스, 에이전트의 것 | — | — | — | — | — | 결과만 | — | — |
 | ┗ 위와 같음 | 워크스페이스, 자기 것 | 예 | 예 | 예 | 예 | 예 | 예 | — | — |
 | ┗ 위와 같음 | 워크스페이스, 다른 사람의 것 | — | — | — | — | — | 결과만 | — | — |
 | `revoke_mcp_token` | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
