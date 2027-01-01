@@ -125,6 +125,16 @@ export type ExecutionRef = {
   generation: number;
 };
 
+/** What a backend is asked for a launch's resource by. */
+export type ResourceRef = ExecutionRef & {
+  /**
+   * False for a launch known to have been started without `docker`: a backend
+   * need not look where only those with it run. Absent, nobody can tell, and a
+   * place that cannot be read is an error, not an absence.
+   */
+  docker?: boolean;
+};
+
 export type ExecutionObservation = {
   /** `unknown` with `found: false` means the provider has no such resource. */
   state: ExecutionState;
@@ -293,7 +303,7 @@ export interface ExecutionBackend {
    * when the resource is gone.
    */
   markWarmGiven?(ref: ExecutionRef, sessionId: string): Promise<void>;
-  inspect(ref: ExecutionRef): Promise<ExecutionObservation>;
+  inspect(ref: ResourceRef): Promise<ExecutionObservation>;
   /** Every resource this backend created, whether or not a row still exists. */
   listManaged(): Promise<ManagedExecution[]>;
   /**
@@ -301,7 +311,7 @@ export interface ExecutionBackend {
    * when `options.providerRef` is given, only that very resource.
    */
   terminate(
-    ref: ExecutionRef,
+    ref: ResourceRef,
     options?: TerminateOptions,
   ): Promise<TerminateExecutionResult>;
   /**

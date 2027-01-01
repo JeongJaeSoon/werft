@@ -136,11 +136,7 @@ function dockerOf(
   if (!docker) {
     throw new DockerPodError("this installation runs no docker sessions");
   }
-  // The previous one too: a session whose claim is still there runs there.
-  if (
-    config.namespace !== docker.namespace &&
-    config.namespace !== config.previousDockerNamespace
-  ) {
+  if (config.namespace !== docker.namespace) {
     throw new DockerPodError(
       `the backend for ${config.namespace} is not the docker namespace ${docker.namespace}`,
     );
@@ -594,11 +590,13 @@ export function podFor(
                 name: DOCKER_CONTAINER_NAME,
                 resources: { limits: slotResources, requests: slotResources },
                 // Root and privileged inside the session's own VM: the VM,
-                // not this context, is the boundary.
+                // not this context, is the boundary. Its seccomp profile is
+                // named: left out, the Pod's would read as its own.
                 securityContext: {
                   privileged: true,
                   runAsNonRoot: false,
                   runAsUser: 0,
+                  seccompProfile: { type: "Unconfined" },
                 },
                 volumeMounts: [
                   socketMount,

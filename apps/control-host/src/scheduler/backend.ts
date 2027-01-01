@@ -41,7 +41,7 @@ export type SchedulerBackend = {
 export async function schedulerBackendFor(
   execution: SchedulerExecution,
   environment: NodeJS.ProcessEnv,
-  logger?: Pick<StructuredLogger, "debug">,
+  logger?: Pick<StructuredLogger, "debug" | "warn">,
 ): Promise<SchedulerBackend> {
   if (execution.backend === "local_docker") {
     const backend = new LocalDockerBackend(execution.docker, undefined, {
@@ -61,7 +61,16 @@ export async function schedulerBackendFor(
   // Network isolation is the chart's NetworkPolicy and the workspace ceiling
   // the PVC's size: nothing here for the scheduler to probe.
   return {
-    backend: new KubernetesBackend(config, client),
+    backend: new KubernetesBackend(
+      config,
+      client,
+      undefined,
+      (namespace, error) =>
+        logger?.warn("Docker namespace not read; listed without it", {
+          error,
+          namespace,
+        }),
+    ),
     preflight: async (context) => {
       // What a scheduler that died during a Docker check left behind. Never
       // a reason to hold a pass back.
