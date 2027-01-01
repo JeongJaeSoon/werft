@@ -1126,6 +1126,19 @@ describe("workspaces", () => {
     expect(await api.list(NS, "persistentvolumeclaims")).toEqual([]);
   });
 
+  test("a claim without the annotation is not listed as made under the fixed age", async () => {
+    const { api, backend } = setup();
+    const claim = workspaceClaimFor(
+      testConfig(NS, INSTALLATION),
+      intentFor().intent.sessionId,
+    ) as { metadata: { annotations: Record<string, string> } };
+    delete claim.metadata.annotations[ANNOTATIONS.gcAge];
+    await api.asClient().create(NS, "persistentvolumeclaims", claim as never);
+    expect(
+      (await backend.listWorkspaces()).map(({ ageFixed }) => ageFixed),
+    ).toEqual([false]);
+  });
+
   test("an existing claim is found by the configured prefix, and only by it", async () => {
     const api = new FakeKubernetes();
     const backendFor = (volumeNamePrefix: string) =>

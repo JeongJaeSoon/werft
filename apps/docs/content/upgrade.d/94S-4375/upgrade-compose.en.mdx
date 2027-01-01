@@ -37,4 +37,4 @@ ORDER BY key;
 
 Settings files you exported before can still be imported. The removed settings are not taken, and the import names them.
 
-**If you roll back to `vPREVIOUS`**, the nine run on the values saved before. Record archiving runs on its defaults (180 days, count only) while you are rolled back. When you upgrade again, the value you had chosen goes on as it was: if it was "Move", records start moving again. If you saved the days or whether to move in the older release meanwhile, what you saved there is used.
+**If you roll back to `vPREVIOUS`**, the nine run on the values saved before. Record archiving runs on its defaults (180 days, count only) while you are rolled back. When you upgrade again, the value you had chosen goes on as it was: if it was "Move", records start moving again. If you saved the days or whether to move in the older release meanwhile, only what you saved there changes. Two cases stay as they were: if it was "Move" and you saved only fewer days, the earlier number of days stays, and if it was "Not moved" and you saved only whether to move, records are still not moved.

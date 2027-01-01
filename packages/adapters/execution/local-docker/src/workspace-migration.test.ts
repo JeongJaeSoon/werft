@@ -162,6 +162,33 @@ describe("planWorkspaceMigration", () => {
 });
 
 describe("WorkspaceMigrator", () => {
+  test("the copy names its source and is not marked as made under the fixed age", async () => {
+    let labels: Record<string, string> = {};
+    const docker = {
+      createContainer: async (name: string) => ({ Id: name }),
+      createVolume: async (body: { Labels: Record<string, string> }) => {
+        labels = body.Labels;
+        throw new Error("far enough");
+      },
+      inspectContainer: async () => null,
+      inspectImage: async () => ({}),
+      inspectVolume: async (name: string) => (name === OLD.Name ? OLD : null),
+      listContainers: async () => [],
+      listContainersUsingVolume: async () => [],
+      listVolumes: async () => [OLD],
+      stopAndRemoveContainer: async () => {},
+    } as unknown as DockerClient;
+    await expect(
+      new WorkspaceMigrator(config, docker).migrate({
+        deadlineMs: 1_000,
+        helperImage: DEFAULT_MIGRATION_HELPER_IMAGE,
+        sessionId: SESSION,
+      }),
+    ).rejects.toThrow("far enough");
+    expect(labels[VOLUME_LABELS.migratedFrom]).toBe(OLD.Name);
+    expect(labels).not.toHaveProperty([VOLUME_LABELS.gcAge]);
+  });
+
   test("a source recreated empty under the pin is not copied", async () => {
     // A GC pass that outran a lost pass lock removed the source between the
     // plan and the pin, and Docker made an empty one for the pin's mount.

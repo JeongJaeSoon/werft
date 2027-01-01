@@ -86,6 +86,11 @@ test.each([OFF, COUNT, MOVE])(
   },
 );
 
+test("one saved at the same time as the old two stays", async () => {
+  await save(1, { [DAYS]: 30, [DRY_RUN]: false, [KEY]: COUNT });
+  expect(await kept()).toEqual(COUNT);
+});
+
 test.each([
   [COUNT, { [DRY_RUN]: false }, MOVE],
   [MOVE, { [DRY_RUN]: true }, COUNT],
