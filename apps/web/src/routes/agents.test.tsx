@@ -2370,7 +2370,7 @@ describe("새 에이전트", () => {
     },
   );
 
-  test("초안을 다시 저장해도 다른 곳에서 넣은 규칙은 그대로 남는다", async () => {
+  test("초안을 다시 저장해도 다른 곳에서 넣은 도구 정책은 그대로 남는다", async () => {
     const server = agentServer();
     const { api, history } = renderAt("/agents/new", {
       ...meOk,
@@ -2381,10 +2381,11 @@ describe("새 에이전트", () => {
     await fillJob(user);
     await atStep("시험");
     const first = server.versions[0] as (typeof server.versions)[number];
-    const rules = [
-      { id: "r1", text: " 환불은 사람에게 넘긴다 ", source: "user" as const },
-    ];
-    await saveUnpublished(server, { ...first.card, rules });
+    const capabilities = {
+      mcp: null,
+      tool_policy: { per_tool: { mcp__docs__search: "ask" as const } },
+    };
+    await saveUnpublished(server, { ...first.card, capabilities });
 
     act(() => history.back());
     await atStep("하는 일");
@@ -2401,10 +2402,10 @@ describe("새 에이전트", () => {
     await atStep("시험");
     const card = (
       patchesOf(api).at(-1)?.body as {
-        card: { rules?: unknown; language: string };
+        card: { capabilities: unknown; language: string };
       }
     ).card;
-    expect(card.rules).toEqual(rules);
+    expect(card.capabilities).toEqual(capabilities);
     expect(card.language).toBe("en");
   });
 

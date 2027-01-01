@@ -59,7 +59,6 @@ const card = {
   language: "ko" as const,
   model: "claude-sonnet-5",
   capabilities: { mcp: null },
-  rules: [],
 };
 
 /** What a screen that read `detail` sends with its save. */

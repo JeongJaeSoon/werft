@@ -233,7 +233,7 @@ export const agentIdParamsSchema = z.object({ id: agentIdSchema });
 
 /**
  * What a card does when it runs: the card without the fields no run reads
- * (`role`, `instructions`), with `model` set to the model it runs as. Two
+ * (`role`, `instructions`, `rules`), with `model` set to the model it runs as. Two
  * saves with the same key change nothing a session sees, whichever card
  * version they were saved as. `agents_md` is in it: an edit to it alone is
  * a new release.
@@ -243,7 +243,12 @@ export function behaviorKey(
   model: string,
   connectionId: string,
 ): string {
-  const { role: _role, instructions: _instructions, ...behavior } = card;
+  const {
+    role: _role,
+    instructions: _instructions,
+    rules: _rules,
+    ...behavior
+  } = card;
   const { tool_policy: policy, ...capabilities } = behavior.capabilities;
   return canonicalJsonOfJson({
     card: {

@@ -8,7 +8,7 @@ function saying(read: () => Promise<string | null>) {
     started: sayUnsetAddress(
       {
         warn: (message, fields) =>
-          said.push(`${message}: ${fields.error_name}`),
+          said.push(`${message}: ${fields?.error_name}`),
       },
       "Test settings",
       { read, unset: () => said.push("unset"), retryMs: 5 },

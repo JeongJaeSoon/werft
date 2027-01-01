@@ -65,7 +65,6 @@ async function homeAgent() {
       language: "follow-user",
       model: "claude-sonnet-5",
       capabilities: { mcp: null },
-      rules: [],
     },
     contentSha256: "a".repeat(64),
   });

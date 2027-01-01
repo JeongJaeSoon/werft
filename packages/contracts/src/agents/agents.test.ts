@@ -140,7 +140,7 @@ describe("AgentCard", () => {
     const parsed = agentCardSchema.parse(card);
     expect(Object.hasOwn(parsed.capabilities, "tool_policy")).toBe(false);
     expect(parsed.language).toBe("follow-user");
-    expect(parsed.rules).toEqual([]);
+    expect("rules" in parsed).toBe(false);
   });
 
   test("a new card cannot carry a tone", () => {
@@ -407,20 +407,27 @@ describe("AgentCard", () => {
     }
   });
 
-  test("carries approved rules with their provenance", () => {
-    const withRules = agentCardSchema.parse({
-      ...card,
-      rules: [
-        { id: "r1", text: "수치는 항상 출처를 단다.", source: "correction" },
-      ],
+  test("the retired rules are read from a card that holds some, stay out of the instructions, and are dropped from a request", () => {
+    const rules = [
+      { id: "r1", text: "수치는 항상 출처를 단다.", source: "correction" },
+    ];
+    const old = { ...card, agents_md: "표로 쓴다.", rules };
+    expect(storedAgentCardSchema.parse(old)).toMatchObject({
+      agents_md: "표로 쓴다.",
+      rules,
     });
-    expect(withRules.rules[0]?.source).toBe("correction");
+    const { rules: _retired, ...current } = old;
+    for (const sent of [old, { ...old, rules: [] }]) {
+      expect(agentCardRequestSchema.parse(sent)).toStrictEqual(
+        agentCardRequestSchema.parse(current),
+      );
+    }
+    expect("rules" in storedAgentCardSchema.parse({ ...old, rules: [] })).toBe(
+      false,
+    );
     expect(
-      agentCardSchema.safeParse({
-        ...card,
-        rules: [{ id: "r1", text: "x", source: "model" }],
-      }).success,
-    ).toBe(false);
+      JSON.stringify(z.toJSONSchema(createAgentRequestSchema, { io: "input" })),
+    ).not.toContain('"rules"');
   });
 });
 
@@ -438,7 +445,7 @@ describe("behaviorKey", () => {
     expect(key(mcp)).not.toBe(key(base));
   });
 
-  test("keeps agents_md, still leaving the legacy role and instructions out", () => {
+  test("keeps agents_md, still leaving the legacy role, instructions and rules out", () => {
     const keyOf = (extra: Record<string, unknown>) =>
       behaviorKey(
         agentCardSchema.parse({ ...card, ...extra }),
@@ -446,7 +453,8 @@ describe("behaviorKey", () => {
         "coding",
       );
     expect(keyOf({ agents_md: "보고서는 표로 쓴다." })).not.toBe(keyOf({}));
-    expect(keyOf({ instructions: "다르게", role: "다른 역할" })).toBe(
+    const rules = [{ id: "r1", text: "출처를 단다.", source: "user" }];
+    expect(keyOf({ instructions: "다르게", role: "다른 역할", rules })).toBe(
       keyOf({}),
     );
   });

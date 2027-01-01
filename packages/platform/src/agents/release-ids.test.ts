@@ -4,9 +4,11 @@ import {
   type AgentRelease,
   agentCardSchema,
   agentReleaseSchema,
+  canonicalJsonOfJson,
   newSessionGitHubPolicy,
   storedAgentCardSchema,
 } from "@werft-ai/contracts";
+import { sha256Hex } from "@werft-ai/runtime-core";
 import { testConnection } from "../testing/catalog-fakes.ts";
 import {
   assertReleaseIdentity,
@@ -194,6 +196,13 @@ describe("deriveReleaseId", () => {
         effective_tools: { tools: ["Bash"], mcp: [] },
       }),
     ).toThrow(ReleaseIdentityError);
+  });
+
+  test("a card saved before the rules were retired keeps its hash once read", () => {
+    const old = { ...card, rules: [] };
+    const read = storedAgentCardSchema.parse(old);
+    expect("rules" in read).toBe(false);
+    expect(cardContentSha256(read)).toBe(sha256Hex(canonicalJsonOfJson(old)));
   });
 
   test("a release made from a card with a tone still verifies once read", () => {

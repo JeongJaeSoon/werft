@@ -41,7 +41,6 @@ export const CARD: z.infer<typeof agentCardRequestSchema> = {
   language: "ko",
   model: "claude-sonnet-5",
   capabilities: { mcp: null },
-  rules: [],
 };
 
 const sha = (n: number) => n.toString(16).padStart(64, "0");

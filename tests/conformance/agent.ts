@@ -69,7 +69,6 @@ export async function pushAgent(
       language: "en",
       model: engine.cardModel,
       capabilities: { tools: ["Read", "Bash"], mcp: null },
-      rules: [],
     },
     monthly_budget_usd: E2E_BUDGET_USD,
   });

@@ -480,7 +480,6 @@ export async function ensureAgent(
         language: "ko",
         model: MODEL,
         capabilities: { mcp: null },
-        rules: [],
       },
     });
     agentId = made.agent.id;
