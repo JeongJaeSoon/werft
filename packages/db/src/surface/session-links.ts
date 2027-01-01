@@ -11,6 +11,7 @@ import type { Database } from "../queries.ts";
 import { sessionLinks } from "../schema.ts";
 import {
   lastCutOffTurn,
+  lockSessionBeforeLink,
   lockSessionForControl,
   privateSession,
   sessionAlias,
@@ -242,14 +243,16 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
               AND b.emergency_stopped_at IS NOT NULL`),
         );
         const hiddenId = link ? await lockedThreadHiding(tx, link) : null;
-        // The session as a control takes it (its launch, then the row),
-        // before the link's key to it, which a claim of its worker would
-        // otherwise wait on in the other order.
+        // The session before the link, as a change of its share takes them, so
+        // the scope read below stands. As a control takes it where one acts
+        // on it here: its launch, then the row.
         if (stopped || hiddenId !== null) {
           await lockSessionForControl(tx, {
             sessionId: sessionId.toLowerCase(),
             attempt: 0,
           });
+        } else {
+          await lockSessionBeforeLink(tx, sessionId);
         }
         const attached = await tx
           .update(t)
