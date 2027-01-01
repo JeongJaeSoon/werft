@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { MemoryAudience } from "../memory/index.ts";
+import type { MemoryAudience } from "../access-control/index.ts";
 import type { RoutineRequest, RoutineRequestRefusal } from "./routine-cards.ts";
 import { sessionRoutinesPart } from "./session-routines.ts";
 import type { ToldRoutine } from "./told-routines.ts";

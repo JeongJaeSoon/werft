@@ -454,10 +454,12 @@ DB의 표와 열 이름은 역할의 이름이 바뀌기 전의 것이 남아 �
 | --- | --- |
 | MCP 연결의 차례와 자리·시킨 길마다 빼는 연결 | `access-control/use/mcp-connection-rules.ts`의 표. 누가 보는지는 `session-mcp-audience.ts`가 읽는다 |
 | MCP 연결 하나를 고르고 열고 기록하는 일 | `access-control/use/mcp-connection.ts`. 로그인 값을 받는 곳은 여기뿐이다 |
+| API 연결의 key와 세션에 빌려주는 GitHub App의 읽기 token | `access-control/use/api-connection.ts`. 여는 함수를 받는 곳은 여기뿐이다 |
+| 저장소에 쓸 GitHub App 연결 | `access-control/use/github-connection.ts`. token은 고른 답의 `open`과 `openSession`으로만 연다. 연결 후보는 `github-connection-resolver.ts`가 읽고, 해도 되는 일인지는 `github-gate.ts`가 본다 |
 | 채널에서 본인에게 묻기 | `access-control/use/own-account-ask.ts` |
 | 연결을 쓰지 않는 자리와 부탁한 사람 | `session-tools-gate.ts`, `access-control/attempt-requesters.ts` |
 | 도구의 허용과 차단 | `mcp-tool-decision.ts` |
-| 읽고 적는 기억 | `memory-folders.ts`, 자리는 `memory-audience.ts`([기억의 폴더](#기억의-폴더)) |
+| 읽고 적는 기억 | `access-control/use/memory-rules.ts`, 자리는 `memory-audience.ts`([기억의 폴더](#기억의-폴더)) |
 | Werft에서 보는 사람 | `session-shares.ts`([대화와 세션을 누가 보나](view-permissions.md)) |
 | 내 계정으로 얻은 답 올리기 | `thread-posts.ts` |
 | 내 계정을 쓴 뒤 맡기기 | `handoff-confirmation.ts`, `handoff-confirmations.ts` |
@@ -465,7 +467,7 @@ DB의 표와 열 이름은 역할의 이름이 바뀌기 전의 것이 남아 �
 
 ## 기억의 폴더
 
-에이전트의 기억은 누가 읽을 수 있는지에 따라 폴더로 나뉜다. 턴이 읽고 적는 폴더는 물은 사람이 아니라 답을 볼 수 있는 사람으로 정한다. 정하는 표는 `memory-folders.ts`의 `MEMORY_FOLDER_TABLE` 하나이고, 줄은 읽는 사람의 종류(`MemoryAudience`)다.
+에이전트의 기억은 누가 읽을 수 있는지에 따라 폴더로 나뉜다. 턴이 읽고 적는 폴더는 물은 사람이 아니라 답을 볼 수 있는 사람으로 정한다. 정하는 표는 `access-control/use/memory-rules.ts`의 `MEMORY_FOLDER_TABLE` 하나이고, 줄은 읽는 사람의 종류(`MemoryAudience`)다.
 
 1. **자리는 공유 값이 아니라 지금 실제로 보는 사람으로 정한다.** 세션은 `memory-audience.ts`의 `sessionAudiences`가, 대화는 `conversationAudiences`가 답한다. Slack 채널은 `session-slack-place.ts`의 `audiences`가 답한다. 답하는 자리가 여럿이면 읽는 폴더는 모두가 읽을 수 있는 것만이고, 적는 폴더는 모두 같은 자리일 때만 있다.
    - 코드 채널로 옮긴 세션은 떠나온 채널과 코드 채널이 모두 답하는 자리다.

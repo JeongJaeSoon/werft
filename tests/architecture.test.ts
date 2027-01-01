@@ -3940,8 +3940,8 @@ describe("architecture", () => {
       "packages/db/src/sessions/workspace-stamp.ts",
       "packages/db/src/waits/wait-arm.ts",
       "packages/platform/src/access-control/attempt-requesters.ts",
+      "packages/platform/src/access-control/use/api-connection.ts",
       "packages/platform/src/access-control/use/mcp-connection.ts",
-      "packages/platform/src/extensions/api-connections/request-service.ts",
       // Lends nothing: names a folder only where a call would be served.
       "packages/platform/src/workers/mcp-egress/document-places.ts",
     ]);
@@ -3974,31 +3974,71 @@ describe("architecture", () => {
     ]);
   });
 
-  // What signs a call in to a connected MCP server is handed to the module that
-  // chooses the connection, and to nothing else that makes calls.
-  test("what opens an MCP connection is handed to one module, where the connection is chosen", async () => {
-    const named: string[] = [];
+  // What opens a credential is handed to the access module that says whether it
+  // is used, and the folders of a turn come from there: beside it a name is
+  // only where it is made and wired.
+  test("what opens a credential, and which memory is read, is handed to one module that judges it first", async () => {
+    const openers: [RegExp, string[]][] = [
+      [
+        /\bcredentialFor\b/,
+        [
+          // A monitoring destination's own credential.
+          "apps/control-host/src/monitoring/service.ts",
+          "apps/control-host/src/wiring/workspace-mcp.ts",
+          // The GitHub App's.
+          "packages/adapters/forge/github/src/forge-github.ts",
+          "packages/adapters/forge/github/src/installation-credentials.ts",
+          // A test fixture's gateway.
+          "packages/db/src/testing/assistant-calls.ts",
+          "packages/platform/src/access-control/use/mcp-connection.ts",
+        ],
+      ],
+      [
+        /\bkeyFor\b/,
+        [
+          "packages/db/src/extensions/api-connections/requests.ts",
+          "packages/platform/src/access-control/use/api-connection.ts",
+          "packages/platform/src/extensions/api-connections/request-service.ts",
+        ],
+      ],
+      [
+        /\breadToken\b/,
+        [
+          "apps/control-host/src/api/egress/egress-forward.ts",
+          "packages/platform/src/access-control/use/api-connection.ts",
+        ],
+      ],
+      [
+        /\bconnection\??\.(?:credential|sessionCredential)\b/,
+        ["packages/platform/src/access-control/use/github-connection.ts"],
+      ],
+      [
+        /\bmemoryFoldersFor\b/,
+        ["packages/platform/src/access-control/use/memory-rules.ts"],
+      ],
+      [
+        /\bmemoryPlanOf\b/,
+        [
+          "packages/db/src/sessions/memory-turns.ts",
+          "packages/platform/src/access-control/use/memory-rules.ts",
+        ],
+      ],
+    ];
+    const named = openers.map((): string[] => []);
     for (const directory of await workspacePackages()) {
       for (const file of await sourceFiles(join(directory, "src"))) {
         const path = slashed(relative(root, file));
         // Connecting a server, and reading its tools and folders as it is set.
         if (path.startsWith("packages/platform/src/extensions/mcp/")) continue;
-        if (/\bcredentialFor\b/.test(await readFile(file, "utf8"))) {
-          named.push(path);
+        const text = await readFile(file, "utf8");
+        for (const [at, [opener]] of openers.entries()) {
+          if (opener.test(text)) named[at]?.push(path);
         }
       }
     }
-    expect(named.sort()).toEqual([
-      // A monitoring destination's own credential.
-      "apps/control-host/src/monitoring/service.ts",
-      "apps/control-host/src/wiring/workspace-mcp.ts",
-      // The GitHub App's.
-      "packages/adapters/forge/github/src/forge-github.ts",
-      "packages/adapters/forge/github/src/installation-credentials.ts",
-      // A test fixture's gateway.
-      "packages/db/src/testing/assistant-calls.ts",
-      "packages/platform/src/access-control/use/mcp-connection.ts",
-    ]);
+    expect(named.map((paths) => paths.sort())).toEqual(
+      openers.map(([, paths]) => paths),
+    );
   });
 
   test("A3: no ports/ file imports from tools/", async () => {

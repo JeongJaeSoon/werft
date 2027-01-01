@@ -25,7 +25,7 @@ import { ownAccountMode } from "../packages/platform/src/access-control/use/mcp-
 import {
   type MemoryAudience,
   memoryFoldersFor,
-} from "../packages/platform/src/memory/index.ts";
+} from "../packages/platform/src/access-control/use/memory-rules.ts";
 import {
   SURFACE_OUTBOX_KIND_VALUES,
   type SurfaceOutboxKind,

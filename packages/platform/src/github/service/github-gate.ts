@@ -222,7 +222,7 @@ export function createGitHubGate(deps: {
         );
       }
     }
-    const issued = await connection.credential(repo, permissions, purpose);
+    const issued = await choice.open(repo, permissions, purpose);
     if (issued.fresh) {
       await store.recordReceipt({
         ownerId,
@@ -719,7 +719,7 @@ export function createGitHubGate(deps: {
       let workflowsUngranted = false;
       try {
         try {
-          ({ credential: gitCredential, fresh } = await connection.credential(
+          ({ credential: gitCredential, fresh } = await choice.open(
             repo,
             needs.permissions,
             "session",
@@ -745,7 +745,7 @@ export function createGitHubGate(deps: {
           if (granted === null || granted.workflows === "write") throw error;
           needs.permissions = { contents: "write" };
           workflowsUngranted = true;
-          ({ credential: gitCredential, fresh } = await connection.credential(
+          ({ credential: gitCredential, fresh } = await choice.open(
             repo,
             needs.permissions,
             "session",
@@ -1010,13 +1010,9 @@ export function createGitHubGate(deps: {
       // github.com only until an installation needs Enterprise.
       if (!connection.githubCom) return refuse("github_host_unsupported");
       const permissions = CONVERSATION_READ_PERMISSIONS[read.kind];
-      let issued: Awaited<ReturnType<typeof connection.credential>>;
+      let issued: Awaited<ReturnType<typeof choice.open>>;
       try {
-        issued = await connection.credential(
-          repo,
-          permissions,
-          "conversation_read",
-        );
+        issued = await choice.open(repo, permissions, "conversation_read");
       } catch (error) {
         if (error instanceof GitHubPermissionError) {
           return refuse("app_permission_missing");
@@ -1240,8 +1236,8 @@ export function createGitHubGate(deps: {
         );
         throw new ForgeCredentialError(message, receiptId);
       }
-      const { connection, connectionId } = choice;
-      if (connection.sessionCredential === undefined) {
+      const { connection, connectionId, openSession: issue } = choice;
+      if (issue === null) {
         throw new GitHubUnavailableError(
           "The connection issues no session token",
         );
@@ -1266,7 +1262,6 @@ export function createGitHubGate(deps: {
         repository_ids: covered.map(({ id }) => id),
       };
       const repos = covered.map(({ repo }) => repo) as [RepoRef, ...RepoRef[]];
-      const issue = connection.sessionCredential.bind(connection);
       const { issues: _, ...least } = needs.permissions;
       let permissions: GitHubPermissions =
         unit !== null && (withoutIssues.get(unit) ?? 0) > Date.now()

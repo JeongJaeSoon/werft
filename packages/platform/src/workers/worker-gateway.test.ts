@@ -9,6 +9,7 @@ import {
   WORKER_HEARTBEAT_INTERVAL_MS,
   WORKER_LEASE_SAFETY_MARGIN_MS,
 } from "@werft-ai/contracts";
+import { gitHubConnectionUse } from "../access-control/index.ts";
 import { ForgeCredentialError } from "../action/ports/forge.ts";
 import type { SessionAttributionRecord } from "../action/ports/session-attribution.ts";
 import { repositoryBinding } from "../catalog/bindings.ts";
@@ -2039,12 +2040,7 @@ describe("WorkerGateway", () => {
     let pinned = false;
     let answer: () => Promise<Choice> = async () => {
       pinned = true;
-      return {
-        kind: "connection",
-        connection: {} as never,
-        connectionId: "conn-1",
-        pinnedBy: "claim",
-      };
+      return gitHubConnectionUse({} as never, "conn-1", "claim");
     };
     const resolved: unknown[] = [];
     const failures: unknown[] = [];
@@ -2155,12 +2151,7 @@ describe("WorkerGateway", () => {
         reason: "TypeError",
       },
     ]);
-    answer = async () => ({
-      kind: "connection",
-      connection: {} as never,
-      connectionId: "conn-1",
-      pinnedBy: null,
-    });
+    answer = async () => gitHubConnectionUse({} as never, "conn-1");
     failures.length = 0;
     expect((await pinClaim()).git_author).toBeNull();
     expect(failures).toEqual([

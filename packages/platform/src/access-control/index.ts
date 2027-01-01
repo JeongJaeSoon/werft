@@ -94,6 +94,20 @@ export {
 } from "./shared-channel-use.ts";
 export type { ManagingChannels } from "./team-service.ts";
 export {
+  type ApiConnectionKey,
+  type ApiConnectionKeyLevel,
+  type ApiConnectionKeyOf,
+  type ApiConnections,
+  createApiConnections,
+  type GitHubIdentityLender,
+} from "./use/api-connection.ts";
+export {
+  type GitHubConnectionChoice,
+  gitHubConnectionUse,
+  onlyGitHubConnection,
+  pinnedGitHubConnection,
+} from "./use/github-connection.ts";
+export {
   createMcpConnectionChoice,
   createMcpConnections,
   type McpConnectionAnswer,
@@ -102,4 +116,9 @@ export {
   usedConnectionMark,
   usedConnectionResult,
 } from "./use/mcp-connection.ts";
+export {
+  type MemoryAudience,
+  soleReaderOf,
+  UPDATE_NOT_SAVED,
+} from "./use/memory-rules.ts";
 export { watchViewerOf } from "./watches.ts";

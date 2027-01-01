@@ -6,6 +6,7 @@ import {
 } from "@werft-ai/contracts";
 import { agentError } from "@werft-ai/contracts/agent-error";
 import { z } from "zod";
+import { UPDATE_NOT_SAVED } from "../access-control/index.ts";
 import {
   errorResult,
   type WerftMcpCall,
@@ -14,7 +15,6 @@ import {
   type WerftMcpToolResult,
   werftTool,
 } from "../extensions/index.ts";
-import { UPDATE_NOT_SAVED } from "../memory/index.ts";
 import type { SessionPlaceObserver } from "../sessions/ports/session-place-observer.ts";
 import type { WorkReadStore } from "../sessions/ports/work-store.ts";
 import {

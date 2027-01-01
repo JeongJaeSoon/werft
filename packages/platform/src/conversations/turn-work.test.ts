@@ -5,8 +5,8 @@ import {
   conversationTurnIdSchema,
 } from "@werft-ai/contracts";
 import { agentError } from "@werft-ai/contracts/agent-error";
+import type { MemoryAudience } from "../access-control/index.ts";
 import type { StatusAsk } from "../extensions/ports/status-store.ts";
-import type { MemoryAudience } from "../memory/index.ts";
 import type { StoredWork, WorkPlace } from "../sessions/ports/work-store.ts";
 import type { ChannelMembership } from "../surface/ports/channel-member-checkable.ts";
 import type {

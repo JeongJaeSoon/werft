@@ -35,24 +35,12 @@ export {
   memoryFolderFull,
 } from "./limits.ts";
 export {
-  folderKeptFromGuests,
   type HeldMemoryFolder,
   MEMORY_FOLDER_DIRECTORIES,
-  MEMORY_FOLDER_TABLE,
-  type MemoryAudience,
   type MemoryFolderDirectory,
   type MemoryFolderKey,
-  type MemoryPlan,
-  type MemorySaving,
-  type MemoryTurnReach,
-  memoryAccessOfPlan,
   memoryFolderKeyText,
-  memoryFoldersFor,
-  memoryPlanOf,
-  memorySavingOf,
   sameMemoryFolder,
-  soleReaderOf,
-  UPDATE_NOT_SAVED,
 } from "./memory-folders.ts";
 export type {
   MemoryAccessStore,

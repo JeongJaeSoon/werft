@@ -98,7 +98,7 @@ function setUp(options: {
       options.caller === null ? null : { ...caller, ...options.caller },
     fields: async () => options.fields,
     allowedApart: async () => options.allowed ?? null,
-    key: async ({ level }) => {
+    keyFor: async ({ level }) => {
       read.push(level);
       const values = options.keys?.[level];
       return values ? { version: level === "agent" ? 3 : 5, values } : null;
