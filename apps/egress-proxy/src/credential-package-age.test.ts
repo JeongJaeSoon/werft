@@ -417,13 +417,28 @@ describe("the packages route's wait on new releases", () => {
     });
 
     test("one whose client left before its end is told to no agent", async () => {
-      const left = new AbortController();
-      const port = await answering(10, 1_000, () => left.abort());
+      let left = new AbortController();
+      let stay = 25;
+      const port = await answering(10, 1_000, () => {
+        setTimeout(() => left.abort(), stay);
+      });
       const { get, kept, logged } = proxy(port);
-      await expect(
-        get("/npm", {}, { signal: left.signal }),
-      ).rejects.toMatchObject({ name: "AbortError" });
-      while (reasonsIn(logged).length === 0) await Bun.sleep(5);
+      // Nothing outside the proxy shows that it reads the document by now. One
+      // left before that is logged as another failure: the next stays longer.
+      const early = () =>
+        messages(logged).filter(
+          ({ message }) => message === "Credential route upstream failed",
+        ).length;
+      for (let tried = 1; reasonsIn(logged).length === 0; tried += 1) {
+        left = new AbortController();
+        await expect(
+          get("/npm", {}, { signal: left.signal }),
+        ).rejects.toMatchObject({ name: "AbortError" });
+        while (reasonsIn(logged).length === 0 && early() < tried) {
+          await Bun.sleep(5);
+        }
+        stay *= 2;
+      }
       await Bun.sleep(50);
       expect(reasonsIn(logged)).toEqual(["client_left"]);
       expect(kept).toEqual([]);
