@@ -166,6 +166,58 @@ test("a deletion booked before of what was in sight is called off to that, as it
   expect(await hidden(dm.sessionId, apart)).toEqual([false, false]);
 });
 
+/** As the release before writes what it does to a booking. */
+const calledOffThen = (hiddenId: string) =>
+  db.execute(sql`
+    UPDATE hidden_conversations SET state = 'hidden', delete_reason = NULL,
+      delete_by_user_id = NULL, delete_after = NULL
+    WHERE id = ${hiddenId}::uuid`);
+const bookedAgainThen = async (hiddenId: string) => {
+  const at = new Date(Date.now() + 60_000);
+  const due = new Date(at.getTime() + 7 * 86_400_000).toISOString();
+  await db.execute(sql`
+    UPDATE hidden_conversations SET state = 'delete_scheduled',
+      delete_reason = 'personal_data', delete_after = ${due}::timestamptz,
+      delete_by_user_id = ${idOf(world.admin)}::uuid
+    WHERE id = ${hiddenId}::uuid`);
+  await db.execute(sql`
+    INSERT INTO receipts (id, owner_id, operation, target_ref, actor, result,
+      created_at, status)
+    SELECT gen_random_uuid(), r.owner_id, r.operation, r.target_ref, r.actor,
+      r.result || jsonb_build_object('delete_after', ${due}::text,
+        'scheduled_at', ${at.toISOString()}::text), now(), r.status
+    FROM receipts r WHERE r.result ->> 'hidden_id' = ${hiddenId}
+      AND r.operation = 'schedule_conversation_deletion'`);
+};
+
+test.each(["booked now", "booked then"] as const)(
+  "a deletion %s, called off and booked again by the release before, is called off to hidden",
+  async (first) => {
+    const dm = await hidingDm(db, world);
+    const booked = await deletedBy(db, world, world.admin, dm.sessionId);
+    if (first === "booked then") await bookedThen(booked);
+    await calledOffThen(booked);
+    await bookedAgainThen(booked);
+    expect(await store.find(act(world.admin, booked))).toMatchObject({
+      returnsWhenCalledOff: false,
+    });
+    expect(await off(world.admin, booked)).toBe("done");
+    expect(await hidden(dm.sessionId)).toEqual([true]);
+  },
+);
+
+test("a session a deletion took along stays hidden once the release before called that off", async () => {
+  const dm = await hidingDm(db, world);
+  const hiddenId = await hiddenBy(db, world, world.member, dm.sessionId);
+  const apart = await copyOf(db, world, dm.sessionId, world.member);
+  expect(await deletedBy(db, world, world.admin, dm.sessionId)).toBe(hiddenId);
+  await calledOffThen(hiddenId);
+  expect(await hidden(dm.sessionId, apart)).toEqual([true, true]);
+  await bookedAgainThen(hiddenId);
+  expect(await off(world.admin, hiddenId)).toBe("done");
+  expect(await hidden(dm.sessionId, apart)).toEqual([true, true]);
+});
+
 test.each(["hidden before", "no receipt"] as const)(
   "a deletion booked before stays hidden once called off where it was hidden, or nothing says: %s",
   async (how) => {

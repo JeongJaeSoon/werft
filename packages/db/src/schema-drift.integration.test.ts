@@ -147,6 +147,8 @@ const HAND_WRITTEN = [
   "function conversation_topics_keep_floor() trigger language plpgsql volatility=v parallel=u body md5 3959754aaedc754ed50d05e65f9f6c51",
   // 0143: an agent identity's credential name is never an agent's.
   "function credential_bindings_exclusive_target() trigger language plpgsql volatility=v parallel=u body md5 55270e3870adbfee5a5edd2ab0daf6a8",
+  // A booked deletion called off leaves nothing for the next one.
+  "function hidden_conversations_end_booking() trigger language plpgsql volatility=v parallel=u body md5 99f49e43a2b6f7f0bdeec69e39a086d5",
   // 0634: an inbound event row changes once, to how it ended.
   "function inbound_events_settle_once() trigger language plpgsql volatility=v parallel=u body md5 b8119fa46401f7e43eced61a86712379",
   // 0410: the two procfs files that list the database server's addresses,
@@ -277,6 +279,7 @@ const HAND_WRITTEN = [
   "trigger CREATE TRIGGER credential_bindings_exclusive_target BEFORE INSERT OR UPDATE ON public.credential_bindings FOR EACH ROW EXECUTE FUNCTION credential_bindings_exclusive_target() enabled=O",
   "trigger CREATE TRIGGER egress_accesses_audit_export_mark AFTER INSERT OR DELETE OR UPDATE ON public.egress_accesses FOR EACH ROW EXECUTE FUNCTION audit_export_mark() enabled=O",
   "trigger CREATE TRIGGER egress_denials_audit_export_mark AFTER INSERT OR DELETE OR UPDATE ON public.egress_denials FOR EACH ROW EXECUTE FUNCTION audit_export_mark() enabled=O",
+  "trigger CREATE TRIGGER hidden_conversations_end_booking BEFORE UPDATE OF state ON public.hidden_conversations FOR EACH ROW WHEN (((old.state = 'delete_scheduled'::text) AND (new.state = 'hidden'::text))) EXECUTE FUNCTION hidden_conversations_end_booking() enabled=O",
   "trigger CREATE TRIGGER inbound_events_audit_export_mark AFTER INSERT OR DELETE OR UPDATE ON public.inbound_events FOR EACH ROW EXECUTE FUNCTION audit_export_mark() enabled=O",
   "trigger CREATE TRIGGER inbound_events_settle_once BEFORE UPDATE ON public.inbound_events FOR EACH ROW EXECUTE FUNCTION inbound_events_settle_once() enabled=O",
   "trigger CREATE TRIGGER launch_plans_audit_export_mark AFTER INSERT OR DELETE OR UPDATE ON public.launch_plans FOR EACH ROW EXECUTE FUNCTION audit_export_mark() enabled=O",

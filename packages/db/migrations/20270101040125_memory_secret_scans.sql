@@ -1,3 +1,4 @@
+SET LOCAL lock_timeout = '5s';--> statement-breakpoint
 CREATE TABLE "memory_secret_scans" (
 	"document_id" uuid PRIMARY KEY NOT NULL,
 	"revision" integer NOT NULL,

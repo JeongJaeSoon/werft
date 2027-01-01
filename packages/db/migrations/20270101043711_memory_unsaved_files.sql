@@ -1,3 +1,4 @@
+SET LOCAL lock_timeout = '5s';--> statement-breakpoint
 CREATE TABLE "memory_unsaved_files" (
 	"session_id" uuid NOT NULL,
 	"path" text NOT NULL,

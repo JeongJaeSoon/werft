@@ -1316,8 +1316,8 @@ export async function leaveHidden(
   hiddenId: string,
   releasedAt: Date | null = null,
 ): Promise<void> {
-  await clearHiddenDeletion(tx, hiddenId, releasedAt);
   await bringBack(tx, { cause: "person_hid", hiddenId, byDeletion: true });
+  await clearHiddenDeletion(tx, hiddenId, releasedAt);
 }
 
 /**

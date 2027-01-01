@@ -83,8 +83,9 @@ export async function setHiddenDeletion(
 
 /**
  * Whether calling off the booked deletion of `hc` shows it again. Of one that
- * an earlier release booked its receipt tells, which is of the very time it
- * was hidden at; without that it is taken to have been hidden before.
+ * an earlier release booked its receipt tells, the last of its bookings, when
+ * that is of the very time it was hidden at; without one it is taken to have
+ * been hidden before.
  */
 export const hiddenByBooking = sql`(hc.state = 'delete_scheduled'
   AND coalesce(hc.deletion_hid, EXISTS (SELECT 1 FROM receipts r
@@ -93,9 +94,18 @@ export const hiddenByBooking = sql`(hc.state = 'delete_scheduled'
         AND hc.hidden_at + interval '1 hour'
       AND r.operation = 'schedule_conversation_deletion'
       AND r.result ->> 'hidden_id' = hc.id::text
-      AND (r.result ->> 'scheduled_at')::timestamptz = hc.hidden_at)))`;
+      AND (r.result ->> 'scheduled_at')::timestamptz = hc.hidden_at
+      AND NOT EXISTS (SELECT 1 FROM receipts later
+        WHERE later.owner_id = r.owner_id AND later.created_at >= r.created_at
+          AND later.operation = r.operation
+          AND later.result ->> 'hidden_id' = hc.id::text
+          AND (later.result ->> 'scheduled_at')::timestamptz > hc.hidden_at))))`;
 
-/** Leaves it hidden alone: with `releasedAt` by Werft itself, at that time. */
+/**
+ * Leaves it hidden alone: with `releasedAt` by Werft itself, at that time.
+ * What its booking hid is forgotten by the database as it does, so that the
+ * next booking is not told by this one (hidden_conversations_end_booking).
+ */
 export async function clearHiddenDeletion(
   tx: Database,
   hiddenId: string,
@@ -103,7 +113,7 @@ export async function clearHiddenDeletion(
 ): Promise<void> {
   await tx.execute(sql`
     UPDATE hidden_conversations SET state = 'hidden', delete_reason = NULL,
-      delete_by_user_id = NULL, delete_after = NULL, deletion_hid = NULL,
+      delete_by_user_id = NULL, delete_after = NULL,
       deletion_released_at = ${releasedAt?.toISOString() ?? null}::timestamptz
     WHERE id = ${hiddenId}::uuid`);
 }
