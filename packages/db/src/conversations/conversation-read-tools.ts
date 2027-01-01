@@ -596,7 +596,10 @@ export function createPostgresConversationReadToolStore(
       });
     },
 
-    keepUpdatesTold(turnId, { posts = [], routineIds = [] }) {
+    keepUpdatesTold(
+      turnId,
+      { posts = [], routineIds = [], sessionIds = [], turnIds = [] },
+    ) {
       return db.transaction(async (tx) => {
         // Held against the turn's end, as every read of it is.
         const [turn] = rowsOf<{ workspace_id: string }>(
@@ -607,8 +610,15 @@ export function createPostgresConversationReadToolStore(
         );
         if (turn === undefined) return false;
         const wrote = await writersOf(tx, turn.workspace_id, posts);
-        const routines = [...wrote.routines, ...routineIds];
-        await takeWords(tx, { turnId }, { ...wrote, routines });
+        await takeWords(
+          tx,
+          { turnId },
+          {
+            sessions: [...wrote.sessions, ...sessionIds],
+            turns: [...wrote.turns, ...turnIds],
+            routines: [...wrote.routines, ...routineIds],
+          },
+        );
         return true;
       });
     },

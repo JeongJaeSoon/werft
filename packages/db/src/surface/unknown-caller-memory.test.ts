@@ -15,9 +15,13 @@ import {
 } from "@werft-ai/contracts";
 import {
   type ConversationRoutineDraft,
+  conversationStatusTool,
+  createScheduledWorkTool,
+  createTurnPeople,
   routineRunCaller,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresTopicTurnContexts } from "../conversations/context-fragments.ts";
 import { createPostgresConversationReadToolStore } from "../conversations/conversation-read-tools.ts";
@@ -29,9 +33,13 @@ import {
   createWorkReadStoreWith,
   takeWords,
 } from "../conversations/work-reads.ts";
+import { NO_CREDENTIAL_ROUTES } from "../extensions/api-connections/requests.ts";
 import {
   createPostgresHandoffStore,
   createPostgresSessionUnitOfWork,
+  createPostgresWerftStatusStore,
+  openWaitsOf,
+  sessionStatusReads,
 } from "../index.ts";
 import { markDeletionsReplayed, servedBy } from "../memory/deletion-replay.ts";
 import type { Database } from "../queries.ts";
@@ -60,6 +68,10 @@ import { claimLaunch, sampleAppCatalog } from "../testing/sessions.ts";
 import { TEST_MODEL } from "../testing/spec-pins.ts";
 import { setWaitBudget } from "../testing/waits.ts";
 import { createPostgresMentionStore } from "./github-work.ts";
+import {
+  createPostgresScheduledWork,
+  lookBackStoppedKey,
+} from "./scheduled-work.ts";
 import { slackSessionInputParticipation } from "./session-input-participation.ts";
 import { slackSessionPlaceParticipation } from "./session-slack-place.ts";
 
@@ -971,6 +983,202 @@ describe("[보안] a turn of the talk has heard of such work", () => {
       ),
     ).toEqual([null, true]);
   });
+
+  const heldTurn = async (turnId: ConversationTurnId) => {
+    const turn = await tools().toolTurn(turnId);
+    if (turn === null) throw new Error("the turn is over");
+    return turn;
+  };
+
+  /** `get_status` in the turn, as of a thread whose task is the session. */
+  async function statusOf(
+    turnId: ConversationTurnId,
+    sessionId: string,
+    about: "waits" | "approvals",
+  ) {
+    const door = async () => "member" as const;
+    const tool = conversationStatusTool({
+      version: "test",
+      consoleOrigin: null,
+      authorization: {
+        privateChannelsOf: async () => ({
+          agentIds: [],
+          conversationIds: [],
+          pending: false,
+        }),
+      } as never,
+      store: createPostgresWerftStatusStore(db, {
+        routesOf: async () => NO_CREDENTIAL_ROUTES,
+        minReleaseAgeDays: async () => 7,
+        waits: (ask) => openWaitsOf(db, ask),
+        session: sessionStatusReads(db),
+      }),
+      turns: {
+        ...tools(),
+        threadTask: async () => ({ sessionId }) as never,
+      },
+      people: createTurnPeople({
+        store: tools(),
+        door: { membership: door, slackMembership: door },
+      }),
+      reads: { ...reads(), openTo: async () => true },
+      readers: { settle: async () => {} },
+    });
+    const turn = await heldTurn(turnId);
+    return JSON.stringify(await tool.call({ about }, { turn, requestId: "r" }));
+  }
+
+  test("where it is told what that work waits for, in the words it noted", async () => {
+    expect(
+      await marksBy(async (turnId, sessionId) => {
+        await client.query(
+          `INSERT INTO agent_waits (id, workspace_id, agent_id, session_id,
+             armed_turn_sequence, target_kind, repository_id,
+             pull_request_number, note, state, asked_by_kind, asked_by_id,
+             expires_at)
+           VALUES (gen_random_uuid(), $1, $2, $3, 1, 'pr_merged', 'gone', 7,
+             'say what it came to', 'waiting', 'slack_user', 'U0ASKER',
+             now() + interval '1 day')`,
+          [world.workspaceId, world.agentId, sessionId],
+        );
+        expect(await statusOf(turnId, sessionId, "waits")).toContain(
+          "say what it came to",
+        );
+        await client.query("DELETE FROM agent_waits WHERE session_id = $1", [
+          sessionId,
+        ]);
+      }),
+    ).toEqual([null, true]);
+  });
+
+  test("where it is told the question that work asks", async () => {
+    expect(
+      await marksBy(async (turnId, sessionId) => {
+        const attemptId = randomUUID();
+        await client.query(
+          `UPDATE turns SET status = 'running', ended_at = NULL,
+             attempt_id = $2 WHERE session_id = $1`,
+          [sessionId, attemptId],
+        );
+        const later = new Date(Date.now() + 3_600_000);
+        await db.insert(schema.attempts).values({
+          id: attemptId,
+          sessionId: parseSessionId(sessionId),
+          executionId: randomUUID(),
+          leaseEpoch: 0,
+          executionGeneration: 0,
+          authRevision: 0,
+          state: "running",
+          leaseExpiresAt: later,
+        });
+        const [asking] = await db
+          .select({ id: schema.turns.id })
+          .from(schema.turns)
+          .where(eq(schema.turns.sessionId, parseSessionId(sessionId)));
+        const questions = [{ question: "It came to 4. Go on?", options: [] }];
+        await db.insert(schema.pendingRequests).values({
+          requestId: `req_${randomUUID()}`,
+          sessionId: parseSessionId(sessionId),
+          turnId: asking?.id as number,
+          attemptId,
+          kind: "question",
+          payload: { kind: "question", questions },
+          inputHash: "a".repeat(64),
+          expiresAt: later,
+        });
+        expect(await statusOf(turnId, sessionId, "approvals")).toContain(
+          "It came to 4. Go on?",
+        );
+      }),
+    ).toEqual([null, true]);
+  });
+
+  /** A time a turn of another's talk set, after it looked the work up. */
+  async function setByTurn(sessionId: string) {
+    const other = await world.person({ linked: false });
+    const { turnId } = await other.writeOnWeb("remind me of it");
+    await looksUp(turnId, sessionId);
+    const id = randomUUID();
+    await client.query(
+      `INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
+         conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id,
+         source_ts, due_at, note, state)
+       SELECT $1, workspace_id, agent_id, conversation_id, topic_id, id,
+         'user', $3, $4, now() + interval '1 day', 'say what it came to',
+         'pending'
+       FROM conversation_turns WHERE id = $2`,
+      [id, turnId, other.userId, world.nextTs()],
+    );
+    return id;
+  }
+
+  test("where it is told, in a list, what a turn that heard of it set for a later time", async () => {
+    expect(
+      await marksBy(async (turnId, sessionId) => {
+        const id = await setByTurn(sessionId);
+        const { tool } = createScheduledWorkTool({
+          store: tools(),
+          workOf: () =>
+            createPostgresScheduledWork(db).lookBacks(
+              world.workspaceId,
+              world.agentId,
+              id,
+            ),
+          askerOf: async () => ({
+            standing: "confirmed",
+            shown: async () => ({ ids: new Set([id]), unread: false }),
+            asked: () => false,
+          }),
+          timeZoneOf: async () => "Asia/Seoul",
+          channelName: async () => null,
+          ofAssistant: async () => false,
+          consoleOrigin: null,
+        } as never);
+        const turn = await heldTurn(turnId);
+        const told = await tool.call({ action: "list" }, {
+          turn,
+          requestId: "r",
+        } as never);
+        expect(JSON.stringify(told)).toContain("say what it came to");
+      }),
+    ).toEqual([null, true]);
+  });
+
+  test.each(["asked to stop", "stopped"] as const)(
+    "where it reads the line of such a time that was %s",
+    async (how) => {
+      expect(
+        await marksBy(async (turnId, sessionId) => {
+          const id = await setByTurn(sessionId);
+          const ts = world.nextTs();
+          const stopped = how === "stopped";
+          await client.exec("SET session_replication_role = replica");
+          await client.query(
+            `INSERT INTO slack_outbox (id, workspace_id, agent_id,
+               slack_app_id, installation_id, kind, channel_id, thread_ts, body,
+               dedupe_key, status, slack_ts)
+             VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), $3,
+               'routine_notice', 'C0WORK', $4, $5, $6, 'sent', $4)`,
+            [
+              world.workspaceId,
+              world.agentId,
+              world.installationId,
+              ts,
+              JSON.stringify(stopped ? {} : { stop_follow_up_id: id }),
+              stopped ? lookBackStoppedKey(id) : randomUUID(),
+            ],
+          );
+          await client.exec("SET session_replication_role = origin");
+          const place = { teamId: world.teamId, channelId: "C0WORK", ts };
+          await tools().addDirectSources(
+            turnId,
+            [{ inputId: null, place }],
+            [],
+          );
+        }),
+      ).toEqual([null, true]);
+    },
+  );
 });
 
 /** The session is the one started from a proposal of turn `turnId` of the talk. */
@@ -1153,6 +1361,36 @@ describe("[보안] a turn that ends before it starts", () => {
       30_000,
     );
   });
+
+  test.each(Object.entries(ENDS))(
+    "leaves what it held with the turn that is given it, before that is handed out and after, with another such turn in between: %s",
+    async (_, end) => {
+      /** What the third is to be given, and was. */
+      const third = async (heardIn: number | null) => {
+        const dm = await world.person({ linked: false });
+        const { sessionId } = await work.askedFor(dm, "make a form");
+        for (const sequence of [1, 2]) {
+          if (heardIn === sequence) {
+            await calledFor(sessionId, UNKNOWN, true, sequence);
+          }
+          await unstarted(sessionId, end);
+          await work.saidInThread(dm, sessionId, "go on");
+        }
+        const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]));
+        const before = await memoryOfNext(db, sessionId, readers);
+        const { worker } = await claimLaunch(db, gateway, sessionId);
+        await deliverTurn(gateway, worker);
+        const since = await memorySince(db, sessionId, 3, readers);
+        return [before.access, since.access];
+      };
+      expect(await third(null)).toEqual(["read_write", "read_write"]);
+      for (const sequence of [1, 2]) {
+        const [before, since] = await third(sequence);
+        expect(since).not.toBe("read_write");
+        expect(before).toBe(since);
+      }
+    },
+  );
 
   test("leaves what its session began with, though its own request was taken back, and that stays so once the session is cleaned up", async () => {
     const dm = await world.person({ linked: false });

@@ -114,13 +114,17 @@ const keepSources = async (
 export function conversationStatusTool(
   deps: Omit<
     StatusToolDeps<{ turn: ConversationToolTurn; requestId: string }>,
-    "askOf" | "keepRead"
+    "askOf" | "keepRead" | "keepHeard"
   > &
     TurnReadersDeps & {
       reads: Pick<WorkReadStore, "openTo">;
       turns: Pick<
         ConversationReadToolStore,
-        "threadTask" | "addDirectSources" | "markInternalRead" | "markNotesRead"
+        | "threadTask"
+        | "addDirectSources"
+        | "keepUpdatesTold"
+        | "markInternalRead"
+        | "markNotesRead"
       >;
     },
 ) {
@@ -128,6 +132,13 @@ export function conversationStatusTool(
     ...deps,
     keepRead: ({ turn }, sources) =>
       keepSources(deps.turns, turn, sourcesOfWorks([{ sources }])),
+    keepHeard: ({ turn }, from) =>
+      deps.turns.keepUpdatesTold(turn.turnId, {
+        sessionIds: from.flatMap((by) =>
+          "sessionId" in by ? [by.sessionId] : [],
+        ),
+        turnIds: from.flatMap((by) => ("turnId" in by ? [by.turnId] : [])),
+      }),
     async askOf({ turn }) {
       const { workspaceId, agentId, topicId, turnId } = turn;
       const at = { workspaceId, agentId, topicId };

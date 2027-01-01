@@ -211,7 +211,7 @@ function storeOf(over: Partial<WerftStatusStore> = {}) {
       {
         for: "pr_checks",
         on: "acme/api@abc",
-        note: "merge it",
+        note: { text: "merge it", by: { sessionId: "s1" } },
         state: "waiting",
         since: AT,
         until: AT,
@@ -512,7 +512,7 @@ const EVERYTHING: Partial<WerftStatusStore> = {
     {
       for: "pr_checks",
       on: "acme/waited@abc",
-      note: "merge it",
+      note: { text: "merge it", by: { sessionId: "s1" } },
       state: "waiting",
       since: AT,
       until: AT,
@@ -960,6 +960,40 @@ describe("what the status tool answers", () => {
       expect.objectContaining({ mcp_servers: 1, state: "sign_in_needed" }),
       { waits_for_a_person: expect.objectContaining({ what: "Bash" }) },
     ]);
+  });
+
+  test("[보안] whose words it tells are kept as heard before it does, the summary's alone where it gives no more, and else it is told nothing", async () => {
+    const { store } = storeOf({
+      approvals: async () => [
+        { what: "Shall I go on?", kind: "question", since: AT, who: [] },
+      ],
+    });
+    const heard: unknown[] = [];
+    const ask = async (about?: "approvals" | "waits", hears = true) => {
+      heard.length = 0;
+      const { structuredContent, isError } = await statusTool<{
+        requestId: string;
+      }>({
+        store,
+        authorization: policy(),
+        askOf: async () => ({ ...place, alone: MEMBER }),
+        keepHeard: async (_call, from) => {
+          heard.push(...from);
+          return hears;
+        },
+        version: "v9.9.9",
+        consoleOrigin: null,
+      }).call(about === undefined ? {} : { about }, { requestId: "r" });
+      return isError ? "nothing" : JSON.stringify(structuredContent);
+    };
+    for (const about of [undefined, "approvals"] as const) {
+      expect(await ask(about)).toContain("Shall I go on?");
+      expect(heard).toEqual([{ sessionId: place.sessionId }]);
+      expect(await ask(about, false)).toBe("nothing");
+    }
+    expect(await ask("waits")).toContain("merge it");
+    expect(heard).toEqual([{ sessionId: "s1" }]);
+    expect(await ask("waits", false)).toBe("nothing");
   });
 
   test("each kind of GitHub work off says who turns it on and where", async () => {
