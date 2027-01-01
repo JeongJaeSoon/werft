@@ -54,8 +54,13 @@ export const sessionFilesKo = {
   "session.unsentFiles.title": "Slack에 올리지 못한 파일",
   "session.unsentFile.secret":
     "이름이나 내용에 비밀 값으로 보이는 것이 있습니다. 자리표시라면 에이전트에게 <your-token>처럼 적어 달라고 하세요",
-  "session.unsentFile.unchecked":
-    "비밀 값이 있는지 끝까지 확인하지 못했습니다. 암호가 걸린 파일은 확인할 수 없습니다",
+  "session.unsentFile.unchecked": "비밀 값이 있는지 끝까지 확인하지 못했습니다",
+  "session.unsentFile.unchecked.locked":
+    "암호가 걸려 있어 비밀 값이 있는지 확인하지 못했습니다",
+  "session.unsentFile.unchecked.too_large":
+    "너무 커서 비밀 값이 있는지 끝까지 확인하지 못했습니다",
+  "session.unsentFile.unchecked.form":
+    "비밀 값이 있는지 확인할 수 없는 형식입니다",
   "session.unsentFile.too_large": "세션에 보관할 수 있는 크기보다 큽니다",
   "session.unsentFile.missing": "작업이 끝났을 때 파일이 없었습니다",
   "session.unsentFile.shared":
@@ -124,8 +129,13 @@ export const sessionFilesEn: Record<keyof typeof sessionFilesKo, string> = {
   "session.unsentFiles.title": "Files that could not be posted to Slack",
   "session.unsentFile.secret":
     "its name or contents include what looks like a secret. If it is only a placeholder, ask the agent to write it as <your-token>",
-  "session.unsentFile.unchecked":
-    "could not be fully checked for secret values. A file with a password cannot be checked",
+  "session.unsentFile.unchecked": "not fully checked for secret values",
+  "session.unsentFile.unchecked.locked":
+    "has a password, so it could not be checked for secret values",
+  "session.unsentFile.unchecked.too_large":
+    "too large to be fully checked for secret values",
+  "session.unsentFile.unchecked.form":
+    "of a form that cannot be checked for secret values",
   "session.unsentFile.too_large": "too large to keep in the session",
   "session.unsentFile.missing": "not there when the work ended",
   "session.unsentFile.shared":
@@ -195,7 +205,13 @@ export const sessionFilesJa: Record<keyof typeof sessionFilesKo, string> = {
   "session.unsentFile.secret":
     "名前か内容に、シークレットと思われる値が含まれています。見本の値なら、エージェントに <your-token> のように書くよう依頼してください",
   "session.unsentFile.unchecked":
-    "シークレットの値がないか、最後まで確認できませんでした。パスワード付きのファイルは確認できません",
+    "シークレットの値がないか、最後まで確認できませんでした",
+  "session.unsentFile.unchecked.locked":
+    "パスワードが付いているため、シークレットの値がないか確認できませんでした",
+  "session.unsentFile.unchecked.too_large":
+    "大きすぎるため、シークレットの値がないか最後まで確認できませんでした",
+  "session.unsentFile.unchecked.form":
+    "シークレットの値がないか確認できない形式です",
   "session.unsentFile.too_large": "セッションに保管できるサイズを超えています",
   "session.unsentFile.missing":
     "作業が終わったときにファイルがありませんでした",

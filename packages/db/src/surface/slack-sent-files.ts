@@ -73,6 +73,7 @@ const fileOf = (row: typeof f.$inferSelect): SentFile => ({
   path: row.path,
   state: row.state,
   kept: row.kept,
+  uncheckedWhy: row.uncheckedWhy,
   object:
     row.objectKey === null || row.sha256 === null
       ? null
@@ -281,7 +282,12 @@ export function createPostgresSentFiles(
             .set(
               one.found === "clear"
                 ? { state: "clear" }
-                : { state: "kept", kept: one.found },
+                : {
+                    state: "kept",
+                    kept: one.found,
+                    uncheckedWhy:
+                      one.found === "unchecked" ? (one.why ?? null) : null,
+                  },
             )
             .where(
               and(
@@ -443,7 +449,12 @@ export async function withUnsentFiles<T extends TurnRecord>(
   records: T[],
 ): Promise<T[]> {
   const rows = await db
-    .select({ turn: f.turnSequence, path: f.path, reason: f.kept })
+    .select({
+      turn: f.turnSequence,
+      path: f.path,
+      reason: f.kept,
+      why: f.uncheckedWhy,
+    })
     .from(f)
     .where(
       and(eq(f.sessionId, sessionId), eq(f.state, "kept"), isNotNull(f.linkId)),
@@ -451,10 +462,10 @@ export async function withUnsentFiles<T extends TurnRecord>(
     .orderBy(asc(f.position));
   if (rows.length === 0) return records;
   return records.map((record) => {
-    const unsent_files = rows.flatMap(({ turn, path, reason }) =>
+    const unsent_files = rows.flatMap(({ turn, path, reason, why }) =>
       turn !== Number(record.turn_id) || reason === null
         ? []
-        : [{ path, reason }],
+        : [{ path, reason, ...(why !== null && { unchecked_why: why }) }],
     );
     return unsent_files.length === 0 || record.source_deleted_at !== null
       ? record

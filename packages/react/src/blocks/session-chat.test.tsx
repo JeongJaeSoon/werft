@@ -2243,6 +2243,28 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
     expect(alone.lists).toHaveLength(1);
   });
 
+  test("a file not checked says what kept it from that, and one with no reason known none", async () => {
+    const { UnsentFiles } = await import("./turn-words.tsx");
+    const told = (why?: "locked" | "too_large" | "form") =>
+      renderToStaticMarkup(
+        <WerftProvider client={CLIENT} locale="ko">
+          <UnsentFiles
+            files={[
+              {
+                path: "out/a.zip",
+                reason: "unchecked",
+                ...(why && { unchecked_why: why }),
+              },
+            ]}
+          />
+        </WerftProvider>,
+      );
+    expect(told("locked")).toContain("암호가 걸려 있어");
+    expect(told("too_large")).toContain("너무 커서");
+    expect(told("form")).toContain("확인할 수 없는 형식입니다");
+    expect(told()).toContain("비밀 값이 있는지 끝까지 확인하지 못했습니다");
+  });
+
   test("the reader's own messages carry no name, and somebody else's a photo and a name once", () => {
     const reader = { user_id: crypto.randomUUID(), display_name: "박하린" };
     const { container, unmount } = draw(

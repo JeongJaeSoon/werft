@@ -17,6 +17,7 @@ import {
   type SessionId,
   scopesForRole,
   TURN_FILE_MAX_BYTES,
+  type UncheckedWhy,
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
@@ -393,7 +394,10 @@ const picked = async () =>
   (await client.query("SELECT 1 FROM session_sent_files")).rows.length;
 
 /** What the worker finds in each file, by its path. */
-type Found = Record<string, SentFileFound | "missing" | "too_large">;
+type Found = Record<
+  string,
+  SentFileFound | "missing" | "too_large" | `unchecked:${UncheckedWhy}`
+>;
 
 /**
  * The turn picks the files, ends with an answer queued for its thread, and its
@@ -520,10 +524,14 @@ async function checked(
   const toCheck = saved === undefined ? kept : await gateway.saved(ran, saved);
   await gateway.checked(
     ran,
-    toCheck.map(({ id, path }) => ({
-      id,
-      found: found[path] as SentFileFound,
-    })),
+    toCheck.map(({ id, path }) => {
+      const [what, why] = (found[path] ?? "").split(":");
+      return {
+        id,
+        found: what as SentFileFound,
+        ...(why !== undefined && { why: why as UncheckedWhy }),
+      };
+    }),
   );
 }
 
@@ -778,6 +786,48 @@ describe("files an agent picked for its answer", () => {
       const [, line = "", ...more] = posts();
       expect(more).toEqual([]);
       for (const words of [head, ...why]) expect(line).toContain(words);
+    });
+  }
+
+  for (const [locale, ...why] of [
+    [
+      "ko",
+      "`a.zip`: 암호가 걸려 있어 비밀 값이 있는지 확인하지 못했어요",
+      "`b.zip`: 너무 커서 비밀 값이 있는지 끝까지 확인하지 못했어요",
+      "`c.7z`: 비밀 값이 있는지 확인할 수 없는 형식이에요",
+    ],
+    [
+      "en",
+      "`a.zip`: it has a password, so it could not be checked for secret values",
+      "`b.zip`: it is too large to be fully checked for secret values",
+      "`c.7z`: it is of a form that cannot be checked for secret values",
+    ],
+    [
+      "ja",
+      "`a.zip`: パスワードが付いているため、シークレットの値がないか確認できませんでした",
+      "`b.zip`: 大きすぎるため、シークレットの値がないか最後まで確認できませんでした",
+      "`c.7z`: シークレットの値がないか確認できない形式です",
+    ],
+  ] as const) {
+    test(`that could not be checked are told apart by a password, the size and the form, in ${locale}`, async () => {
+      const at = await work();
+      await answered(
+        at,
+        {
+          "out/a.zip": "unchecked:locked",
+          "out/b.zip": "unchecked:too_large",
+          "out/c.7z": "unchecked:form",
+        },
+        { locale },
+      );
+      await settle();
+      const told = posts()[1] ?? "";
+      for (const words of why) expect(told).toContain(words);
+      expect(await kept(at)).toEqual([
+        { path: "out/a.zip", reason: "unchecked", unchecked_why: "locked" },
+        { path: "out/b.zip", reason: "unchecked", unchecked_why: "too_large" },
+        { path: "out/c.7z", reason: "unchecked", unchecked_why: "form" },
+      ]);
     });
   }
 
