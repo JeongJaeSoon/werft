@@ -27,6 +27,8 @@ jobs:
           chmod 0755 "$MISE"
           echo "mise: $(stat -c %s "$MISE") bytes, $(gzip -c "$MISE" | wc -c) gzipped; image: $(docker image inspect -f '{{.Size}}' "$IMAGE")"
           cd "$GITHUB_WORKSPACE"
+          bash .github/scripts/tool-probe-lock.sh "$RUNNER_TEMP/lock"
+          echo "lock for 20 tools: $(stat -c %s "$RUNNER_TEMP/lock/mise.lock") bytes"
           docker network create --internal probe
           docker create --name probe-proxy \
             -v "$PWD/.github/scripts/tool-probe-proxy.ts:/app/.github/scripts/proxy.ts:ro" \
@@ -43,6 +45,7 @@ jobs:
             --security-opt no-new-privileges --memory 4608m --cpus 2 --pids-limit 512 \
             --tmpfs "/tmp:$tmpfs" --tmpfs "/home/bun:$tmpfs" --volume /workspace \
             -v "$RUNNER_TEMP/mise/$MISE:/usr/local/bin/mise:ro" \
+            -v "$RUNNER_TEMP/lock:/lock:ro" \
             -v "$PWD/.github/scripts/tool-probe-session.sh:/probe.sh:ro" \
             "$IMAGE" bash /probe.sh
           docker logs probe-proxy 2>&1 | grep -iE 'warn|error|refused' | tail -20 || true
