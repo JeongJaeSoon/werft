@@ -415,7 +415,12 @@ test("[보안] the channels a call told of are read later by whoever is in each 
     "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0TOLD', 'T0TOLD')",
     [install, workspaceId],
   );
-  const channel = async (id: string, kind: string) => {
+  const here = { workspaceId, agentId, install };
+  const channel = async (
+    id: string,
+    kind: string,
+    { workspaceId, agentId, install } = here,
+  ) => {
     await client.query(
       `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
          installation_id, external_surface_id, surface_kind, mode, listen,
@@ -492,6 +497,28 @@ test("[보안] the channels a call told of are read later by whoever is in each 
   expect(
     await read([{ ...shut, private: false }], { userId: randomUUID() }),
   ).toEqual([]);
+  // Of no known kind now: its binding is gone.
+  const noKind = { id: "C0NOKIND", private: true };
+  await channel(noKind.id, "public_channel");
+  await client.query(
+    "DELETE FROM surface_bindings WHERE external_surface_id = $1",
+    [noKind.id],
+  );
+  expect(await read([noKind], { userId: randomUUID() })).toEqual([]);
+  // Another Werft workspace has the same channel as a public one.
+  const { ask: other } = await asked();
+  const elsewhere = {
+    workspaceId: other.workspaceId,
+    agentId: other.agentId,
+    install: randomUUID(),
+  };
+  await client.query(
+    "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0OTHER', 'T0TOLD')",
+    [elsewhere.install, elsewhere.workspaceId],
+  );
+  await channel(shut.id, "public_channel", elsewhere);
+  expect(await read([shut], { userId: randomUUID() })).toEqual([]);
+  expect(await read([shut], inIt)).toEqual([shut.id]);
   // No conversation is of these: as they were called then.
   const unknown = [{ id: "C0GONE", private: true }];
   expect(await read(unknown, inIt)).toEqual([]);

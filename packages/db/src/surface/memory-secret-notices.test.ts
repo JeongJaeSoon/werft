@@ -462,14 +462,17 @@ test("a manager with no linked account has it in the console, once, and the owne
     "room.md",
     { body },
   );
+  // Nobody but the manager may change this one: no message is sent of it.
+  const alone = { kind: "person" as const, userId: idOf(lead) };
+  const own = await s.put(alone, "own.md", { body });
   await s.scan();
   await s.store.collectMemorySecrets();
   // The message did not go out yet; the console has it at once.
-  expect(await s.inConsole(lead)).toEqual([["a.md 1"]]);
+  expect(await s.inConsole(lead)).toEqual([["a.md 1", "own.md 1"]]);
   expect(await s.inConsole(owner)).toEqual([]);
   await s.tomorrow();
   await s.store.collectMemorySecrets();
-  expect(await s.inConsole(lead)).toEqual([["a.md 1"]]);
+  expect(await s.inConsole(lead)).toEqual([["a.md 1", "own.md 1"]]);
 
   const claim = await s.store.claim();
   if (claim === null) throw new Error("no notice");
@@ -478,6 +481,21 @@ test("a manager with no linked account has it in the console, once, and the owne
   // A manager is told, so the other owner is not; and nobody of the channel,
   // as nobody is known to be in it.
   expect(await s.inConsole(apart)).toEqual([]);
+
+  // Its file changed elsewhere, a line no message was sent of is still listed.
+  await s.revise(own, 2, { body: `${body}- said\n` });
+  await s.scan();
+  await s.store.collectMemorySecrets();
+  expect(await s.inConsole(lead)).toEqual([["own.md 1"], ["a.md 1"]]);
+  // So is the same line of a file that came later.
+  await s.put(alone, "late.md", { body });
+  await s.scan();
+  await s.store.collectMemorySecrets();
+  expect(await s.inConsole(lead)).toEqual([
+    ["late.md 1"],
+    ["own.md 1"],
+    ["a.md 1"],
+  ]);
 });
 
 test("with no app to send by, the console tells those who may change the file, and the app once connected sends it still", async () => {
@@ -512,8 +530,14 @@ test("with no app to send by, the console tells those who may change the file, a
   expect(await s.inConsole(lead)).toEqual([["a.md 1", "room.md 1"]]);
   expect(await s.inConsole(plain)).toEqual([["own.md 1"]]);
 
+  // Its file changed elsewhere, the line is still listed.
+  await s.revise(file, 2, { body: `${body}- said\n` });
+  await s.scan();
+  expect(await s.sent()).toEqual({});
+  expect(await s.inConsole(lead)).toEqual([["a.md 1"], ["room.md 1"]]);
+
   // Another line of the same file is a notice of its own.
-  await s.revise(file, 2, { body: `${body}- ${token(1)}\n` });
+  await s.revise(file, 3, { body: `${body}- ${token(1)}\n` });
   await s.scan();
   expect(await s.sent()).toEqual({});
   expect(await s.inConsole(lead)).toEqual([["a.md 1,2"], ["room.md 1"]]);
