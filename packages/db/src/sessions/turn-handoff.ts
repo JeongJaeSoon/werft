@@ -49,7 +49,10 @@ import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 export type HandoffSources = InputSources &
   Pick<
     SessionSourceParticipation,
-    "alsoInheriting" | "directSourceDeletedAt" | "remindersToldWith"
+    | "alsoInheriting"
+    | "directSourceDeletedAt"
+    | "directSourceHidden"
+    | "remindersToldWith"
   > &
   Pick<SessionPlaceParticipation, "place"> &
   MemoryReaders &

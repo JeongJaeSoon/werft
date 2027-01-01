@@ -8,7 +8,7 @@ import { inParts, TURNS_AT_ONCE } from "./in-parts.ts";
 /** An author, and no turn: a row beside those of who wrote to the turns. */
 type Caller = { author: unknown; turn_id: null };
 
-/** A session, and when what came back of its work was last written. */
+/** A session, and when what a later one read of its work was last written. */
 type WorkBack = { session_id: string; written_at: string };
 
 const SESSIONS_AT_ONCE = 100;
@@ -70,6 +70,18 @@ const backFrom = (giver: SQL) => sql`
   WHERE h.giver_session_id = ${giver} AND m.kind = 'question'
     AND m.delivered_at IS NOT NULL`;
 
+/**
+ * What a session began with of the threads before it, which its first turn `f`
+ * keeps. Beside what came back and not within it: as one of its rows, each is
+ * estimated to cost what a handoff does.
+ */
+const begunWith = sql`
+  SELECT (e.value ->> 'session_id')::uuid AS session_id,
+    f.created_at AS written_at
+  FROM turns f
+  CROSS JOIN jsonb_array_elements(f.talk_before -> 'earlier') e
+  WHERE f.sequence = 1`;
+
 const timesOf = (back: readonly WorkBack[]) => sql`
   unnest(${sql.param(back.map((one) => one.session_id))}::uuid[],
     ${sql.param(back.map((one) => one.written_at))}::timestamptz[])
@@ -96,18 +108,22 @@ async function workBackTo(
     found.push(
       ...rowsOf<WorkBack>(
         await db.execute(sql`
-          SELECT b.session_id, ${exactly(sql`max(b.written_at)`)} AS written_at
-          FROM (SELECT session_id, min(sequence) AS first,
-              min(created_at) AS since,
-              max(coalesce(ended_at, 'infinity')) AS until
-            FROM turns WHERE id = ANY(${sql.param(some)}::bigint[])
-            GROUP BY session_id) giver
-          CROSS JOIN LATERAL (${backFrom(sql`giver.session_id`)}) b
-          WHERE b.shown_at < giver.until AND b.shown_at >= least(giver.since,
-            (SELECT p.ended_at FROM turns p
-              WHERE p.session_id = giver.session_id AND p.sequence < giver.first
-              ORDER BY p.sequence DESC LIMIT 1))
-          GROUP BY b.session_id`),
+          SELECT r.session_id, ${exactly(sql`max(r.written_at)`)} AS written_at
+          FROM (SELECT b.session_id, b.written_at
+            FROM (SELECT session_id, min(sequence) AS first,
+                min(created_at) AS since,
+                max(coalesce(ended_at, 'infinity')) AS until
+              FROM turns WHERE id = ANY(${sql.param(some)}::bigint[])
+              GROUP BY session_id) giver
+            CROSS JOIN LATERAL (${backFrom(sql`giver.session_id`)}) b
+            WHERE b.shown_at < giver.until AND b.shown_at >= least(giver.since,
+              (SELECT p.ended_at FROM turns p
+                WHERE p.session_id = giver.session_id
+                  AND p.sequence < giver.first
+                ORDER BY p.sequence DESC LIMIT 1))
+            UNION ALL
+            ${begunWith} AND f.id = ANY(${sql.param(some)}::bigint[])) r
+          GROUP BY r.session_id`),
       ),
     );
   }
@@ -125,12 +141,17 @@ async function workBackTo(
       found.push(
         ...rowsOf<WorkBack>(
           await db.execute(sql`
-            SELECT b.session_id,
-              ${exactly(sql`max(b.written_at)`)} AS written_at
-            FROM ${timesOf(some)}
-            CROSS JOIN LATERAL (${backFrom(sql`back.session_id`)}) b
-            WHERE b.shown_at <= back.written_at
-            GROUP BY b.session_id`),
+            SELECT r.session_id,
+              ${exactly(sql`max(r.written_at)`)} AS written_at
+            FROM (SELECT b.session_id, b.written_at
+              FROM ${timesOf(some)}
+              CROSS JOIN LATERAL (${backFrom(sql`back.session_id`)}) b
+              WHERE b.shown_at <= back.written_at
+              UNION ALL
+              ${begunWith} AND f.session_id = ANY(${sql.param(
+                some.map((one) => one.session_id),
+              )}::uuid[])) r
+            GROUP BY r.session_id`),
         ),
       );
     }

@@ -14,6 +14,7 @@ import {
   lockedReadChanges,
 } from "../conversations/deleted-sources.ts";
 import { createPostgresDmTalkReadStore } from "../conversations/dm-talk-reads.ts";
+import { conversationSessionSourceParticipation } from "../conversations/session-source-participation.ts";
 import {
   createPostgresTopicHandoffWakes,
   createWithheldFilesReader,
@@ -826,7 +827,7 @@ test.each(["the thread", "the talk"] as const)(
         .from(schema.sessions)
         .where(sql`id = ${beside.sessionId}::uuid`);
       if (session === undefined) throw new Error("no session");
-      return talkToldFirst(db, { directSourceDeletedAt }, session);
+      return talkToldFirst(db, conversationSessionSourceParticipation, session);
     };
     expect(await told()).toContain("look into this");
     const before = "What you and the person had said";

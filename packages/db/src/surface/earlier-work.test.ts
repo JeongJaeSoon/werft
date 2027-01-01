@@ -5,15 +5,24 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { spawnConversationTask, type ThreadOpening } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { directSourceHidden } from "../conversations/hidden-conversations.ts";
+import { conversationSessionSourceParticipation } from "../conversations/session-source-participation.ts";
 import { createPostgresTalkToldStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { outsiderBefore } from "../sessions/attempt-requesters.ts";
+import { talkToldFirst } from "../sessions/talk-told.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork, NOTHING_READ, talkReadsOf } from "../testing/dm-work.ts";
+import { actIn, hiddenBy } from "../testing/hiding.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
+import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 import { createPostgresConversationTasks } from "./conversation-tasks.ts";
 import { createPostgresEarlierWork } from "./earlier-work.ts";
+import { createPostgresMentionStore } from "./github-work.ts";
 import { createPostgresSlackSourceMarkStore } from "./slack-source-marks.ts";
 import { withheldOf } from "./withheld-files.ts";
 
@@ -178,6 +187,134 @@ describe.each([
       "notes.md 1/notes.md",
     ]);
   });
+
+  test("[보안] what was said in the talk itself is told no more while it is hidden, nor a request while its thread is, and is back with each", async () => {
+    const dm = await world.person({ linked });
+    let talk: string;
+    let turnId: Parameters<typeof dm.decided>[0];
+    if (asks === asksInSlack) {
+      const asked = await dm.writeInSlack("which day is it?");
+      inSlack.set(asked.ts, "which day is it?");
+      ({ topicId: talk, turnId } = asked);
+    } else {
+      const asked = await dm.writeOnWeb("which day is it?");
+      talk = asked.receipt.topicId;
+      ({ turnId } = asked);
+    }
+    await dm.decided(turnId, "the ninth of May");
+    const first = await asks(dm, "make the minutes form");
+    await came(first, "made it");
+    const next = await asks(dm, "fill it in");
+    const told = async () =>
+      (await talkToldFirst(db, conversationSessionSourceParticipation, {
+        id: next,
+        workspaceId: world.workspaceId,
+      } as never)) ?? "";
+    const TALK = ["which day is it?", "you: the ninth of May"];
+    const ASKED = "person: make the minutes form";
+    const RESULT = "Result: made it";
+    const all = await told();
+    for (const each of [...TALK, ASKED, RESULT]) expect(all).toContain(each);
+    const { caller } = work.effects(dm);
+    for (const [id, gone, left] of [
+      [talk, TALK, [RESULT]],
+      [first, [ASKED, RESULT], []],
+    ] as const) {
+      const hiddenId = await hiddenBy(db, world, caller, id);
+      const now = await told();
+      for (const each of gone) expect(now).not.toContain(each);
+      for (const each of left) expect(now).toContain(each);
+      await createPostgresConversationHiding(db, "disabled").restore({
+        ...actIn(world, caller),
+        hiddenId,
+      });
+      expect(await told()).toBe(all);
+    }
+  });
+});
+
+test("[보안] a message known by its place in Slack alone is of a hidden conversation with the one it was written in, and with the thread under it", async () => {
+  const dm = await world.person({ linked: true });
+  const { caller } = work.effects(dm);
+  const at = { team_id: "T0ALONE", channel_id: "D0ALONE", ts: "77.000001" };
+  const hidden = async () => {
+    const sources = sql`${JSON.stringify({ direct: [at] })}::jsonb`;
+    const [row] = rowsOf<{ hidden: boolean }>(
+      await db.execute(
+        sql`SELECT ${directSourceHidden(sources, sql`${world.workspaceId}::uuid`)} AS hidden`,
+      ),
+    );
+    return row?.hidden;
+  };
+  const { receipt } = await dm.writeOnWeb("which day is it?");
+  await client.query(
+    `UPDATE conversation_inputs SET slack_team_id = $2, slack_channel_id = $3,
+       slack_ts = $4 WHERE topic_id = $1`,
+    [receipt.topicId, at.team_id, at.channel_id, at.ts],
+  );
+  expect(await hidden()).toBe(false);
+  await hiddenBy(db, world, caller, receipt.topicId);
+  expect(await hidden()).toBe(true);
+
+  at.ts = "78.000001";
+  expect(await hidden()).toBe(false);
+  const thread = await hiddenBy(
+    db,
+    world,
+    caller,
+    await asksInSlack(dm, "make the minutes form"),
+  );
+  await client.query(
+    `UPDATE hidden_conversations SET slack_team_id = $2, slack_channel_id = $3,
+       slack_thread_ts = $4 WHERE id = $1`,
+    [thread, at.team_id, at.channel_id, at.ts],
+  );
+  expect(await hidden()).toBe(true);
+});
+
+test("[보안] a thread told of work someone not known called for on GitHub keeps nothing in the memory of members, nor does one that goes on from it", async () => {
+  const dm = await world.person({ linked: false });
+  const first = await asksOnWeb(dm, "make the minutes form");
+  await came(first, "made it");
+  const before = await asksOnWeb(dm, "fill it in");
+  await came(before, "filled it");
+  const keeps = async (sessionId: string) =>
+    !(await outsiderBefore(db, sessionId, null, "for_memory"));
+  expect(await keeps(before)).toBe(true);
+
+  await createPostgresMentionStore(db).take(
+    {
+      workspaceId: world.workspaceId,
+      repositoryId: "acme/api",
+      githubRepositoryId: 77,
+      number: 7,
+      source: "comment",
+      commentId: 1,
+    } as never,
+    { id: 31, login: "mina", isBot: false },
+    { at: new Date(), headSha: null, base: null },
+  );
+  await client.query(
+    `UPDATE turns t SET requester_auth = jsonb_build_object(
+       'method', 'github_mention', 'mention_id', m.id,
+       'root', jsonb_build_object('mention_id', m.id,
+         'requester_kind', t.requester_kind, 'requester_id', t.requester_id,
+         'requester_auth', t.requester_auth, 'via', '[]'::jsonb))
+     FROM github_mentions m WHERE t.session_id = $1 AND m.number = 7`,
+    [first],
+  );
+  const next = await asksOnWeb(dm, "send it to me");
+  await came(next, "sent it");
+  expect((await startOf(next)).talk).toContain("Result: made it");
+  expect(await keeps(next)).toBe(false);
+  await client.query(
+    "UPDATE conversation_topics SET session_id = NULL WHERE session_id = $1",
+    [first],
+  );
+  const last = await asksOnWeb(dm, "and once more");
+  await came(last, "sent again");
+  expect((await startOf(last)).talk).toContain("Result: sent it");
+  expect(await keeps(last)).toBe(false);
 });
 
 test("[보안] a thread whose request was deleted in Slack gives a new one nothing, and takes its file back from one that has it", async () => {

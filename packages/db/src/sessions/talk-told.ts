@@ -7,22 +7,31 @@ import type { SessionSourceParticipation } from "./source-participation.ts";
 
 /**
  * The talk before the message that began the session, for an input whose
- * engine holds nothing of the session yet, without the earlier threads that
- * are hidden now and the files that passed through one; null where there is none, or a message it is of was deleted.
+ * engine holds nothing of the session yet, without what is hidden now: its
+ * words where a message they are of is, the earlier threads that are, and the
+ * files that passed through one. Null where there is none left, or a message
+ * it is of was deleted.
  */
 export async function talkToldFirst(
   tx: Database,
-  sources: Pick<SessionSourceParticipation, "directSourceDeletedAt">,
+  sources: Pick<
+    SessionSourceParticipation,
+    "directSourceDeletedAt" | "directSourceHidden"
+  >,
   session: SessionRow,
 ): Promise<string | null> {
+  const workspaceId = sql`${session.workspaceId}::uuid`;
   const [first] = await tx
-    .select({ talk: turns.talkBefore })
+    .select({
+      talk: turns.talkBefore,
+      wordsHidden: sql<boolean>`${sources.directSourceHidden(sql`${turns.talkBefore}`, workspaceId)}`,
+    })
     .from(turns)
     .where(
       and(
         eq(turns.sessionId, session.id),
         eq(turns.sequence, 1),
-        sql`${sources.directSourceDeletedAt(sql`${turns.talkBefore}`, sql`${session.workspaceId}::uuid`)} IS NULL`,
+        sql`${sources.directSourceDeletedAt(sql`${turns.talkBefore}`, workspaceId)} IS NULL`,
       ),
     );
   if (!first?.talk) return null;
@@ -47,7 +56,9 @@ export async function talkToldFirst(
         files: files.filter((file) => file.from_session_ids.every(shown)),
       })),
   );
-  return [text, told].filter(Boolean).join("\n\n") || null;
+  return (
+    [first.wordsHidden ? "" : text, told].filter(Boolean).join("\n\n") || null
+  );
 }
 
 /**
