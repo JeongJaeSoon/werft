@@ -1,6 +1,5 @@
 import {
   type AnswerChannelsRead,
-  type BudgetRootKind,
   type ConversationDeletion,
   type ConversationId,
   type ConversationInputId,
@@ -20,10 +19,9 @@ import {
   SLACK_CHANNEL_THREAD_TS,
   slackMessageUrl,
 } from "@werft-ai/contracts";
-import {
-  budgetLinePercent,
-  type DirectMessageReadStore,
-  type DirectMessageTopicPlace,
+import type {
+  DirectMessageReadStore,
+  DirectMessageTopicPlace,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { sessionVisibleTo } from "../access-control/index.ts";
@@ -203,12 +201,6 @@ function turnOf(
       : {}),
     refusal_reserve_cost_usd: reserveCost,
     budget_left_usd: reserveCost === null ? null : row.budget_left_usd,
-    budget_line_percent:
-      reserveCost === null ||
-      row.budget_left_usd === null ||
-      row.budget_root_kind === null
-        ? null
-        : budgetLinePercent(row.budget_root_kind),
     answer:
       row.decision === "reply" ? (answers.get(row.id)?.text ?? null) : null,
     channels_read: reads.get(row.id) ?? null,
@@ -318,7 +310,6 @@ type TopicTurnRow = TurnRow & {
   // Set only when the call's reserve alone took the budget over its line.
   refusal_reserve_cost_usd: string | null;
   budget_left_usd: string | null;
-  budget_root_kind: BudgetRootKind | null;
   budget_held: boolean | null;
   task_refused: DmTaskRefused | null;
   draft_text: string | null;
@@ -520,8 +511,6 @@ export async function placedMessages(
         (SELECT p.refused_budget_left_usd::text
           FROM conversation_turn_permits p
           WHERE p.turn_id = ct.id) AS budget_left_usd,
-        (SELECT p.root_kind FROM conversation_turn_permits p
-          WHERE p.turn_id = ct.id) AS budget_root_kind,
         (SELECT p.refused_budget_held
           FROM conversation_turn_permits p
           WHERE p.turn_id = ct.id) AS budget_held,

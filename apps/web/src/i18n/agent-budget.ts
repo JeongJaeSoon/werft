@@ -1,16 +1,13 @@
 /** An agent's monthly budget: its section on the agent page and the overview's share. */
 export const agentBudgetKo = {
   "agentBudget.title": "월 예산",
-  "agentBudget.note":
-    "{percent}%를 쓰면 스스로 하는 일이 멈추고, 다 쓰면 다음 달 1일까지 모두 멈춥니다.",
+  "agentBudget.note": "다 쓰면 다음 달 1일까지 모든 일이 멈춥니다.",
   "agentBudget.state.label": "예산 상태",
   "agentBudget.state.ok": "여유 있음",
-  "agentBudget.state.own": "스스로 하는 일 멈춤",
+  "agentBudget.state.near": "80% 이상 씀",
   "agentBudget.state.stop": "멈춤",
   "agentBudget.why.held":
-    "쓴 금액에 진행 중인 호출이 잡아 둔 금액을 더하면 예산의 {percent}%에 닿아 멈췄습니다. 호출이 끝나 금액이 돌아오면 풀립니다.",
-  "agentBudget.why.shortOwn":
-    "남은 예산이 모델을 한 번 부르기에 모자라 스스로 하는 일을 멈췄습니다.",
+    "쓴 금액에, 끝났지만 비용을 아직 모르는 호출이 잡아 둔 금액을 더하면 예산을 다 써서 멈췄습니다. 비용이 확인되어 금액이 돌아오면 풀립니다.",
   "agentBudget.why.shortStop":
     "남은 예산이 모델을 한 번 부르기에 모자라 멈췄습니다.",
   "agentBudget.spent": "이번 달 사용한 예산",
@@ -40,15 +37,13 @@ export const agentBudgetKo = {
 export const agentBudgetEn: Record<keyof typeof agentBudgetKo, string> = {
   "agentBudget.title": "Monthly budget",
   "agentBudget.note":
-    "At {percent}% the agent's own work stops. Once the budget is used up, everything stops until the 1st of next month.",
+    "Once the budget is used up, all work stops until the 1st of next month.",
   "agentBudget.state.label": "Budget",
   "agentBudget.state.ok": "Within budget",
-  "agentBudget.state.own": "Own work stopped",
+  "agentBudget.state.near": "80% or more used",
   "agentBudget.state.stop": "Stopped",
   "agentBudget.why.held":
-    "Stopped because what is spent and what running calls hold together reach {percent}% of the budget. It lifts when a call ends and gives back what it did not use.",
-  "agentBudget.why.shortOwn":
-    "The agent's own work has stopped: what is left of the budget is not enough for one model call.",
+    "Stopped because what is spent and what calls that ended at a cost not known yet hold together use up the budget. It lifts when that cost is known and the rest comes back.",
   "agentBudget.why.shortStop":
     "Stopped: what is left of the budget is not enough for one model call.",
   "agentBudget.spent": "Used this month",
@@ -78,16 +73,13 @@ export const agentBudgetEn: Record<keyof typeof agentBudgetKo, string> = {
 
 export const agentBudgetJa: Record<keyof typeof agentBudgetKo, string> = {
   "agentBudget.title": "月間予算",
-  "agentBudget.note":
-    "{percent}%に達すると自発的な作業が止まり、使い切ると翌月1日まですべて止まります。",
+  "agentBudget.note": "使い切ると、翌月1日まですべての作業が止まります。",
   "agentBudget.state.label": "予算の状態",
   "agentBudget.state.ok": "余裕あり",
-  "agentBudget.state.own": "自発的な作業を停止",
+  "agentBudget.state.near": "80%以上を使用",
   "agentBudget.state.stop": "停止",
   "agentBudget.why.held":
-    "使った金額に実行中の呼び出しが確保した金額を加えると予算の{percent}%に達するため、停止しています。呼び出しが終わって金額が戻ると再開します。",
-  "agentBudget.why.shortOwn":
-    "残りの予算がモデルを1回呼び出すには足りないため、自発的な作業を停止しています。",
+    "使った金額に、終わったものの費用がまだ分からない呼び出しが確保した金額を加えると予算を使い切るため、停止しています。費用が確認されて金額が戻ると再開します。",
   "agentBudget.why.shortStop":
     "残りの予算がモデルを1回呼び出すには足りないため、停止しています。",
   "agentBudget.spent": "今月の使用額",

@@ -39,6 +39,7 @@ import {
   agentBudgetsQuery,
 } from "./agent-budgets-data.ts";
 import {
+  BUDGET_NEAR_PERCENT,
   BUDGET_STATE,
   budgetPercentOf,
   budgetStateOf,
@@ -49,15 +50,11 @@ import { INSTALLATION_READ } from "./execution-now.tsx";
 /** The rows shown before every agent is asked for. */
 const SHOWN = 20;
 /** Coloured only where an agent has stopped spending the team's budget. */
-const STATE_BADGE = {
-  own: "amber",
-  stop: "red",
-  zero: "amber",
-} as const;
+const STATE_BADGE = { stop: "red", zero: "amber" } as const;
 
-const URGENCY = { zero: 0, stop: 1, own: 2, ok: 3 } as const;
+const URGENCY = { zero: 0, stop: 1, near: 2, ok: 3 } as const;
 
-/** What needs a look first: no budget, used up, own work stopped, most used. */
+/** What needs a look first: no budget, stopped, nearly used up, most used. */
 export function byUrgency(agents: readonly AgentBudgetRow[]): AgentBudgetRow[] {
   const share = ({ limit, usage }: AgentBudgetRow) =>
     limit.cost_usd === 0 ? 0 : usage.cost_usd.spent / limit.cost_usd;
@@ -199,7 +196,7 @@ function Budgets() {
 
 type Month = ReturnType<typeof budgetMonth>;
 
-/** How many agents have stopped, or will: the table's badges and dates, counted. */
+/** How many agents have stopped, or soon will: the table's rows, counted. */
 function BudgetFigures({
   agents = [],
   month,
@@ -226,18 +223,13 @@ function BudgetFigures({
       value
     );
   const [first] = ends;
-  const percent = agents[0]?.usage.agent_stop_percent;
   return (
     <div className="@container/figures min-w-0">
       <div className={FIGURE_GRID[3]}>
         <UsageFigure
-          label={t(BUDGET_STATE.own.key)}
-          value={count(inState("own"))}
-          note={
-            percent === undefined
-              ? undefined
-              : t("agentBudgets.own.note", { percent })
-          }
+          label={t(BUDGET_STATE.near.key)}
+          value={count(inState("near"))}
+          note={t("agentBudgets.near.note")}
         />
         <UsageFigure
           label={t(BUDGET_STATE.stop.key)}
@@ -366,9 +358,7 @@ function BudgetTable({
       ) : null}
       {rows?.[0] ? (
         <Text as="p" variant="meta" className="m-0 px-4">
-          {t("agentBudgets.note", {
-            percent: rows[0].usage.agent_stop_percent,
-          })}
+          {t("agentBudgets.note")}
         </Text>
       ) : null}
       {split ? (
@@ -420,7 +410,7 @@ function BudgetRow({
   const runsOut = {
     zero: "—",
     stop: t("agentBudgets.runsOut.spent"),
-    own: date ?? t("agentBudgets.runsOut.never"),
+    near: date ?? t("agentBudgets.runsOut.never"),
     ok: date ?? t("agentBudgets.runsOut.never"),
   }[state];
   const face = <AgentFace agent={{ id: agent.agent_id, name: agent.name }} />;
@@ -435,7 +425,7 @@ function BudgetRow({
     </Link>
   );
   const badge =
-    state === "ok" ? null : (
+    state === "ok" || state === "near" ? null : (
       <Badge variant={STATE_BADGE[state]}>{t(BUDGET_STATE[state].key)}</Badge>
     );
   const lines = [
@@ -507,11 +497,7 @@ function BudgetRow({
                   value={spent}
                   max={limit}
                   label={`${agent.name} ${t("agentBudgets.share")}`}
-                  tone={
-                    percent >= agent.usage.agent_stop_percent
-                      ? "caution"
-                      : undefined
-                  }
+                  tone={percent >= BUDGET_NEAR_PERCENT ? "caution" : undefined}
                 />
               )}
             </span>

@@ -137,16 +137,14 @@ const budgetOf = (
   usage: {
     periodStart: "2026-12-01",
     timeZone: "UTC",
-    agentStopPercent: 80,
-    shortOfPercent: null,
     estimatedCallCount: 0,
     costUsd: {
       spent,
       converted: 0,
       convertedInWorkspace: false,
       reserved: 0,
-      agentStopped: spent >= costUsd * 0.8,
       stopped: spent >= costUsd,
+      short: false,
     },
     tokens: { spent: 0, reserved: 0 },
   },
@@ -412,7 +410,6 @@ const FIELDS: Record<string, readonly Reader[]> = {
   "budget.held_usd": TEAMS,
   "budget.month_from": TEAMS,
   "budget.time_zone": TEAMS,
-  "budget.work_you_start_yourself": TEAMS,
   "approvals.requests": OPENS,
   "approvals.requests.*": OPENS,
   "waits.waits": OPENS,
@@ -934,10 +931,7 @@ describe("[보안] who is told what of an agent's standing", () => {
         { alone: MANAGER },
         { budget: async () => budgetOf(85) },
       )({ about: "budget" }),
-    ).toMatchObject({
-      state: "over_80_percent",
-      work_you_start_yourself: "stopped",
-    });
+    ).toMatchObject({ state: "over_80_percent" });
   });
 });
 

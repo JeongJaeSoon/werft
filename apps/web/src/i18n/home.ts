@@ -75,15 +75,13 @@ export const homeKo = {
   "home.todo.routineStopped.managing_team_changed": "담당 팀이 바뀜",
   "home.todo.routineStopped.channel_shared": "보내는 채널에 다른 조직이 들어옴",
   "home.todo.routineStopped.unknown": "까닭은 루틴에서 확인하세요",
-  "home.todo.budgetStopped": "{agent}의 예산 {percent}% 사용",
-  "home.todo.budgetPace": "스스로 하는 일이 멈춤 · 이 속도면 {date}에 다 씀",
+  "home.todo.budgetNear": "{agent}의 예산 {percent}% 사용",
+  "home.todo.budgetPace": "이 속도면 {date}에 다 씀",
   "home.todo.budgetOut": "{agent}의 이번 달 예산을 다 씀",
   "home.todo.budgetOutNote": "다음 달 1일까지 새 호출을 시작하지 않음",
   "home.todo.budgetShort": "{agent}의 남은 예산이 모자람",
   "home.todo.budgetShortNote":
     "모델을 한 번 부르기에 모자라 멈춤 · 월 예산을 올리거나 다음 달 1일이 되면 풀림",
-  "home.todo.budgetStoppedShortNote":
-    "모델을 한 번 부르기에 모자라 스스로 하는 일이 멈춤 · 월 예산을 올리거나 다음 달 1일이 되면 풀림",
   "home.todo.longWaits": "답을 30분 넘게 기다리는 세션 {count}개",
   "home.todo.longWaits.one": "답을 30분 넘게 기다리는 세션 1개",
   "home.todo.longest": "가장 오래 {age}",
@@ -221,16 +219,13 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.todo.routineStopped.channel_shared":
     "another organization joined its channel",
   "home.todo.routineStopped.unknown": "see the routine for the reason",
-  "home.todo.budgetStopped": "{agent} has used {percent}% of its budget",
-  "home.todo.budgetPace":
-    "Its own work has stopped · runs out {date} at this pace",
+  "home.todo.budgetNear": "{agent} has used {percent}% of its budget",
+  "home.todo.budgetPace": "Runs out {date} at this pace",
   "home.todo.budgetOut": "{agent} has used up this month's budget",
   "home.todo.budgetOutNote": "No new calls start until the 1st of next month",
   "home.todo.budgetShort": "{agent} has too little budget left",
   "home.todo.budgetShortNote":
     "Stopped: not enough for one model call · lifts when the monthly budget is raised, or on the 1st",
-  "home.todo.budgetStoppedShortNote":
-    "Its own work has stopped: not enough for one model call · lifts when the monthly budget is raised, or on the 1st",
   "home.todo.longWaits": "{count} sessions waiting over 30 minutes",
   "home.todo.longWaits.one": "1 session waiting over 30 minutes",
   "home.todo.longest": "longest {age}",
@@ -374,16 +369,13 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.todo.routineStopped.channel_shared":
     "送信先のチャンネルに別の組織が入ったため",
   "home.todo.routineStopped.unknown": "理由はルーティンで確認してください",
-  "home.todo.budgetStopped": "{agent}が予算の{percent}%を使用",
-  "home.todo.budgetPace":
-    "自発的な作業は停止中 · このペースでは{date}に使い切ります",
+  "home.todo.budgetNear": "{agent}が予算の{percent}%を使用",
+  "home.todo.budgetPace": "このペースでは{date}に使い切ります",
   "home.todo.budgetOut": "{agent}が今月の予算を使い切りました",
   "home.todo.budgetOutNote": "翌月1日まで新しい呼び出しは始まりません",
   "home.todo.budgetShort": "{agent}の残りの予算が足りません",
   "home.todo.budgetShortNote":
     "モデルを1回呼び出すには足りず停止中 · 月間予算を上げるか翌月1日になると解除されます",
-  "home.todo.budgetStoppedShortNote":
-    "モデルを1回呼び出すには足りず自発的な作業は停止中 · 月間予算を上げるか翌月1日になると解除されます",
   "home.todo.longWaits": "30分以上回答を待つセッション {count}件",
   "home.todo.longWaits.one": "30分以上回答を待つセッション 1件",
   "home.todo.longest": "最長 {age}",

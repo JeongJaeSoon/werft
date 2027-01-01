@@ -2,7 +2,7 @@ import {
   type AgentBudgetRead,
   type AgentBudgetStore,
   agentBudgetOf,
-  budgetTakesAgentWork,
+  budgetTakesWork,
   modelHasPrice,
   type SetAgentBudgetLimitResult,
 } from "@werft-ai/platform";
@@ -34,7 +34,7 @@ const liveAgentOf = (workspaceId: string, agentId: string) =>
 
 /**
  * The part another domain has in an agent's budget being set: told in the
- * set's transaction when the budget as set takes the agent's own work.
+ * set's transaction when the budget as set takes work.
  */
 export type AgentBudgetParticipation = {
   budgetOpen(tx: Database, workspaceId: string, agentId: string): Promise<void>;
@@ -97,7 +97,7 @@ async function set(
       },
     });
     const after = await readAgentBudget(tx, workspaceId, agentId);
-    if (budgetTakesAgentWork(after)) {
+    if (budgetTakesWork(after)) {
       await participation.budgetOpen(tx, workspaceId, agentId);
     }
     return { outcome: "set", limit, revision: after?.revision ?? null };

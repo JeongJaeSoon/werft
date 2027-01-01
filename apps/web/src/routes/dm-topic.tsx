@@ -9,7 +9,6 @@ import type {
 import { useWerft } from "@werft-ai/react";
 import {
   AgentFace,
-  budgetLineOf,
   Markdown,
   MessageFileCards,
   OPERATIONS_MESSAGES,
@@ -457,17 +456,6 @@ export const messageWords = (
   };
 };
 
-const RESERVE_WORDS = {
-  asked: "dm.ended.budgetReserveAsked",
-  ownWork: "dm.ended.budgetReserveOwnWork",
-  unknown: "dm.ended.budgetReserve",
-} as const;
-const RESERVE_ASK_WORDS = {
-  asked: "dm.ended.budgetReserveAskedAsk",
-  ownWork: "dm.ended.budgetReserveOwnWorkAsk",
-  unknown: "dm.ended.budgetReserveAsk",
-} as const;
-
 export function OutcomeNote({
   agentId,
   outcome,
@@ -523,14 +511,10 @@ export function OutcomeNote({
         ? t(key)
         : short.cost !== null && short.left !== null
           ? t(
-              (setsBudget ? RESERVE_WORDS : RESERVE_ASK_WORDS)[
-                budgetLineOf(short.percent)
-              ],
-              {
-                cost: usd(short.cost),
-                left: usd(short.left),
-                percent: short.percent ?? "",
-              },
+              setsBudget
+                ? "dm.ended.budgetReserve"
+                : "dm.ended.budgetReserveAsk",
+              { cost: usd(short.cost), left: usd(short.left) },
             )
           : t("dm.ended.budgetShort")}
       {/* Only who may read the budget is told the cost. */}

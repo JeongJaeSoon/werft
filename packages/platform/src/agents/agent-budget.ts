@@ -34,8 +34,8 @@ const limitView = (limit: AgentBudgetLimitValue) => ({
 const usageView = (usage: AgentBudgetUsage) => ({
   period_start: usage.periodStart,
   time_zone: usage.timeZone,
-  agent_stop_percent: usage.agentStopPercent,
-  short_of_percent: usage.shortOfPercent,
+  agent_stop_percent: 100,
+  short_of_percent: usage.costUsd.short ? (100 as const) : null,
   estimated_call_count: usage.estimatedCallCount,
   cost_usd: {
     spent: usage.costUsd.spent,
@@ -49,7 +49,7 @@ const usageView = (usage: AgentBudgetUsage) => ({
     converted: usage.costUsd.converted,
     converted_in_workspace: usage.costUsd.convertedInWorkspace,
     reserved: usage.costUsd.reserved,
-    agent_stopped: usage.costUsd.agentStopped,
+    agent_stopped: usage.costUsd.stopped,
     stopped: usage.costUsd.stopped,
   },
   tokens: usage.tokens,

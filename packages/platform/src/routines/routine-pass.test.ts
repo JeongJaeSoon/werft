@@ -774,11 +774,7 @@ function stage(
         run.endedAt = world.nowMs;
         world.finishedFor.push(reason);
         const stopped = record(
-          state === "ended"
-            ? "succeeded"
-            : reason === "source_deleted"
-              ? reason
-              : "failed",
+          state === "ended" ? "succeeded" : (reason ?? "failed"),
         );
         return { run: { ...run }, stopped: stopped ? { ...routine } : null };
       },
@@ -1329,7 +1325,9 @@ describe("runRoutinePass", () => {
       ]);
       expect(world.noticed).toEqual([]);
       expect(world.opened).toEqual([]);
-      expect(world.routine.consecutiveMisses).toBe(1);
+      expect(world.routine.consecutiveMisses).toBe(
+        block === "budget_refused" ? 0 : 1,
+      );
     },
   );
 
@@ -1442,7 +1440,7 @@ describe("runRoutinePass", () => {
     expect(world.runs).toMatchObject([{ state: "failed", reason: "failed" }]);
   });
 
-  test("a run whose session ended on a budget's refusal of its model call is failed as budget_refused, not without a reason, and counts a miss", async () => {
+  test("a run whose session ended on a budget's refusal of its model call is failed as budget_refused, not without a reason, and counts no miss", async () => {
     const { world, pass } = stage();
     await pass();
     world.turns = ["failed"];
@@ -1451,7 +1449,7 @@ describe("runRoutinePass", () => {
     expect(world.runs).toMatchObject([
       { state: "failed", reason: "budget_refused" },
     ]);
-    expect(world.routine.consecutiveMisses).toBe(1);
+    expect(world.routine.consecutiveMisses).toBe(0);
     // Its turn's thread says so already; a look-around has no thread.
     expect(world.budgetLines).toEqual([]);
     const looking = lookAround();
@@ -1465,34 +1463,23 @@ describe("runRoutinePass", () => {
     ]);
   });
 
-  test("a budget that refuses at three times in a row: after two the routine is on with no pause line; the third pauses it for misses and leaves one line, and nothing runs after", async () => {
+  test("a budget that takes no work opens no run, counts no miss however many times in a row, and the routine runs by itself once it is lifted", async () => {
     const { world, pass } = stage({ block: "budget_refused" });
-    await pass();
-    world.nowMs = DUE + DAY;
-    await pass();
+    for (let day = 0; day < 4; day += 1) {
+      world.nowMs = DUE + day * DAY;
+      expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    }
     expect(world.routine).toMatchObject({
       state: "on",
       pausedReason: null,
-      consecutiveMisses: 2,
+      consecutiveMisses: 0,
     });
     expect(world.pausedLines).toEqual([]);
-
-    world.nowMs = DUE + 2 * DAY;
-    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
-    expect(world.routine).toMatchObject({
-      state: "paused",
-      pausedReason: "misses",
-      consecutiveMisses: 3,
-    });
-    expect(world.pausedLines).toEqual([
-      `${world.routine.id} paused after 3 at ${world.runs[2]?.id}`,
-    ]);
     expect(world.budgetLines).toEqual(world.runs.map(({ id }) => id));
 
-    world.nowMs = DUE + 3 * DAY;
-    expect(await pass()).toEqual(NOTHING);
-    expect(world.runs.length).toBe(3);
-    expect(world.pausedLines.length).toBe(1);
+    world.block = null;
+    world.nowMs = DUE + 4 * DAY;
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
   });
 
   test("a run that fails with two misses before it pauses the routine for misses, and its line goes once however often the pass runs", async () => {

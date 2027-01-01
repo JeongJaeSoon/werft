@@ -536,7 +536,7 @@ describe("웹 DM 화면", () => {
     const link = await screen.findByRole("link", { name: "예산 바꾸기" });
     expect(link.getAttribute("href")?.endsWith("tab=budget")).toBe(true);
     expect(link.closest("[data-outcome]")?.textContent).toBe(
-      "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않았습니다. 이 에이전트의 월 예산을 올리면 이어서 쓸 수 있습니다. 예산 바꾸기",
+      "이번 달 예산에서 쓴 금액과 진행 중인 호출이 잡아 둔 금액을 빼면 $0.99 남았습니다. 이번 호출의 최대 예상 비용($2.87)이 그보다 커서 모델을 부르지 않았습니다. 이 에이전트의 월 예산을 올리면 이어서 쓸 수 있습니다. 예산 바꾸기",
     );
   });
 
@@ -571,20 +571,6 @@ describe("웹 DM 화면", () => {
               budget_short: true,
               refusal_reserve_cost_usd: "2.871234",
               budget_left_usd: "0.990000",
-            }),
-          ],
-        }),
-        "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않았습니다. 워크스페이스 오너에게 월 예산을 올려 달라고 하세요. 예산 보기",
-        true,
-      ],
-      [
-        message({
-          turns: [
-            ended("budget", {
-              budget_short: true,
-              refusal_reserve_cost_usd: "2.871234",
-              budget_left_usd: "0.990000",
-              budget_line_percent: 100,
             }),
           ],
         }),

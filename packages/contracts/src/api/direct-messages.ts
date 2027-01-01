@@ -165,7 +165,7 @@ export const dmTurnSchema = z
      */
     refusal_reserve_cost_usd: costUsdSchema.nullable().optional(),
     budget_left_usd: costUsdSchema.nullable().optional(),
-    /** Beside what was left: the share of the budget it was left of. */
+    /** From an older server alone. */
     budget_line_percent: budgetLinePercentSchema.nullable().optional(),
     /** A `reply` decision's text. */
     answer: z.string().nullable(),

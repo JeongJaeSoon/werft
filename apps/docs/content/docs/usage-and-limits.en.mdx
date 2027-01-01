@@ -28,12 +28,9 @@ A new agent runs only after an owner sets its **monthly budget**. To keep one se
 
 It applies from the next model call. API keys cannot read or change it. Moving the agent to another team keeps the budget and what was spent this month.
 
-| Budget used | What stops |
-| --- | --- |
-| 80% | Work the agent starts itself: routines, tracked work, first introductions in a channel, and judging messages that do not mention it |
-| 100% | Everything, until the 1st of next month or until an owner raises the budget |
+Until the budget is used up, the agent does the work people ask for and the work it starts itself alike. Once it is used up, all work stops until the 1st of next month or until an owner raises the budget.
 
-When what is left is too little for one call, the agent stops before 100% too. People who can see the budget are told the amount left: up to 80% of the monthly budget for the agent's own work, and up to the whole budget for work a person asked for. What is spent and what running calls hold are already taken off. When other work holds the budget, work a person is waiting on waits up to 4 minutes, and other work and answers in conversations up to 2 minutes, and then go on. If that is not enough, the answer is "Other work this agent is doing is holding what is left of its budget for this month, so the model could not be called. Try again once that work ends."
+A call whose highest expected cost is more than what is left is refused. While a call that costs less still goes through, the agent works on. It shows as stopped once no call does. People who can see the budget are told the amount left: the monthly budget less what is spent and what running calls hold. When other work holds the budget, work a person is waiting on waits up to 4 minutes, and other work and answers in conversations up to 2 minutes, and then go on. If that is not enough, the answer is "Other work this agent is doing is holding what is left of its budget for this month, so the model could not be called. Try again once that work ends."
 
 ### What counts against the budget
 
@@ -45,7 +42,17 @@ Every model call of the agent counts. Calls on a connection that is not billed, 
 
 ### Alerts at 80% and 100% [#budget-alerts]
 
-Werft tells the agent's home channel and lists it under **To do** on **Overview**. With no home channel, or one shared with another organization, only Overview shows it. Slack threads never name amounts, and guests and people of other organizations are not told the reason.
+At 80% and when the agent stops, once a month each, Werft tells the agent's home channel and lists it under **To do** on **Overview**. Nothing stops at 80%. With no home channel, or one shared with another organization, only Overview shows it. Slack threads never name amounts, and guests and people of other organizations are not told the reason.
+
+Werft also tells of each reminder and routine the budget kept from being done, in its own place.
+
+| Not done | Where it is told | Once the budget has room |
+| --- | --- | --- |
+| A reminder | Once in its thread, mentioning the person who asked for it, if one did | Ask again |
+| A one-time routine | Once in the channel its result goes to, mentioning who made it | Ask again |
+| A repeating routine | One line for each agent in the channel its results go to, and a new one if it is blocked again after it ran | It runs again by itself |
+
+A channel shared with another organization is told only that it was not done.
 
 ## Configure session rules [#configure-session-rules]
 

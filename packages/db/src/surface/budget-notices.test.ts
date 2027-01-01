@@ -218,6 +218,22 @@ describe("the budget line the Slack pass tells the agent's home channel", () => 
     expect(await untold()).toEqual([]);
   });
 
+  test("calls refused and let through by turns leave the inbox and come back to it, and the channel is told of the stop once", async () => {
+    await spend(7);
+    expect(await reserve(4)).toMatchObject({ outcome: "refused" });
+    await enqueue();
+    expect(await sendable()).toEqual([["budget_notice", HOME, "100:short"]]);
+    await spend(0.5);
+    expect(await inbox()).toEqual([]);
+
+    await client.query("UPDATE budget_reservations SET cost_usd = 5");
+    expect(await reserve(4)).toMatchObject({ outcome: "refused" });
+    expect(await inbox()).toEqual(["100:short"]);
+    expect(await untold()).toEqual([]);
+    await enqueue();
+    expect(await sendable()).toEqual([]);
+  });
+
   test("a short budget still waiting to be told when it is used up is told as used up alone", async () => {
     await spend(9);
     await reserve(2);
@@ -281,7 +297,7 @@ describe("a line the agent no longer stands at", () => {
     expect(await inbox()).toEqual([]);
   });
 
-  test("after a raise from 100 the agent stands at 80 while its own work is still stopped", async () => {
+  test("after a raise from 100 that leaves it past 80% the agent stands at 80", async () => {
     await spend(9.5);
     await reserve(1);
     await budgetOf(11);

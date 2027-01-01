@@ -22,7 +22,7 @@ export const agentBudgetApi = defineApi({
     tag: "Agents",
     summary: "An agent's monthly budget",
     description:
-      "Owners, the agent's managers and the people in its managing team and additional teams (`agent.budget_read`); anyone else is 403. An id that is no live agent of this workspace is 404. The budget is what the agent may spend each month in USD, months cut in the installation's budget time zone (`usage.time_zone`). It is 0 until an owner sets it, and at 0 the agent does not run for anyone. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the budget and is `null` while none was ever set.\n\n`usage` is the agent's account this month. `cost_usd.spent` is taken from the budget and is the sum of two parts: `billed`, what the provider charges, and `converted`, what calls on connections nobody is billed for (`billing: none`) would have cost at the model's list price. A call settled from an estimate counts too. `reserved` is what running calls hold. `agent_stopped` judges `spent` and `reserved` together against `agent_stop_percent` of the budget, where the agent's own work stops, and `stopped` against all of it.\n\n`unpriced_model` names the model the agent runs on when nothing prices it: its calls take nothing from the budget until an owner enters its rates (`PUT /v1/installation/settings/connections/{id}/model-billing`). It is `null` otherwise.",
+      "Owners, the agent's managers and the people in its managing team and additional teams (`agent.budget_read`); anyone else is 403. An id that is no live agent of this workspace is 404. The budget is what the agent may spend each month in USD, months cut in the installation's budget time zone (`usage.time_zone`). It is 0 until an owner sets it, and at 0 the agent does not run for anyone. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the budget and is `null` while none was ever set.\n\n`usage` is the agent's account this month. `cost_usd.spent` is taken from the budget and is the sum of two parts: `billed`, what the provider charges, and `converted`, what calls on connections nobody is billed for (`billing: none`) would have cost at the model's list price. A call settled from an estimate counts too. `reserved` is what running calls hold. `stopped` says that no call goes through now: the budget is spent, or too little of it is left for any call (`short_of_percent`). It lifts once a call goes through again, the budget is raised or the month ends. `agent_stopped` is the same.\n\n`unpriced_model` names the model the agent runs on when nothing prices it: its calls take nothing from the budget until an owner enters its rates (`PUT /v1/installation/settings/connections/{id}/model-billing`). It is `null` otherwise.",
     auth: "session",
     success: {
       status: 200,
@@ -35,14 +35,14 @@ export const agentBudgetApi = defineApi({
         usage: {
           period_start: "2026-12-01",
           time_zone: "Asia/Seoul",
-          agent_stop_percent: 80,
+          agent_stop_percent: 100,
           estimated_call_count: 1,
           cost_usd: {
             spent: 41.6,
             billed: 30.2,
             converted: 11.4,
             reserved: 0.5,
-            agent_stopped: true,
+            agent_stopped: false,
             stopped: false,
           },
           tokens: { spent: 1250000, reserved: 8000 },
@@ -105,7 +105,7 @@ export const agentBudgetApi = defineApi({
             usage: {
               period_start: "2026-12-01",
               time_zone: "Asia/Seoul",
-              agent_stop_percent: 80,
+              agent_stop_percent: 100,
               estimated_call_count: 0,
               cost_usd: {
                 spent: 12.75,

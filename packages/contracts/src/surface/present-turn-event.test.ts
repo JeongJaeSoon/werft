@@ -552,23 +552,6 @@ describe("presentTurnEvent", () => {
       ],
       error: true,
     });
-    // What it was left of: the whole budget, or the share for its own work.
-    for (const [percent, key] of [
-      ["100", "session.event.error.budgetReserveAsked"],
-      ["80", "session.event.error.budgetReserveOwnWork"],
-    ] as const) {
-      expect(
-        presentTurnEvent({
-          event: "error",
-          data: refused({
-            budget_short: "true",
-            reserve_cost_usd: "2.867200",
-            budget_left_usd: "0.994000",
-            budget_line_percent: percent,
-          }),
-        }).summary,
-      ).toEqual([{ key, params: { cost: "$2.87", left: "$0.99", percent } }]);
-    }
     // Held by other work: said so, with no amount though both were kept.
     expect(
       presentTurnEvent({

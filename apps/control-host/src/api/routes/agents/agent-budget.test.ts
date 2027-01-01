@@ -158,14 +158,14 @@ test("/v1/agent-budgets, the route alone: a page as the service gives it, a bad 
         usage: {
           period_start: "2026-12-01",
           time_zone: "UTC",
-          agent_stop_percent: 80,
+          agent_stop_percent: 100,
           estimated_call_count: 0,
           cost_usd: {
             spent: 41.6,
             billed: 40,
             converted: 1.6,
             reserved: 0,
-            agent_stopped: true,
+            agent_stopped: false,
             stopped: false,
           },
           tokens: { spent: 1200, reserved: 0 },
@@ -565,7 +565,7 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
     }
   });
 
-  test("stopped: spent and held reaching 100% is true, 99% is false; what nobody is billed for is told apart", async () => {
+  test("stopped: spent reaching 100% is true, 99% is false, held beside it or not; what nobody is billed for is told apart", async () => {
     await save(people.admin, { cost_usd: 100 });
     await account(99, 0);
     const usage = async () =>
@@ -577,25 +577,32 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
       converted: 0,
       converted_in_workspace: false,
       reserved: 0,
-      agent_stopped: true,
+      agent_stopped: false,
       stopped: false,
     });
-    await pool.query(
-      "UPDATE budget_accounts SET reserved_cost_usd = 1, spent_converted_usd = 40.5 WHERE owner_kind = 'agent' AND owner_id = $1",
-      [agentOf.a],
-    );
+    const set = (columns: string) =>
+      pool.query(
+        `UPDATE budget_accounts SET ${columns} WHERE owner_kind = 'agent' AND owner_id = $1`,
+        [agentOf.a],
+      );
+    await set("reserved_cost_usd = 1, spent_converted_usd = 40.5");
     expect(await usage()).toMatchObject({
-      agent_stop_percent: 80,
+      agent_stop_percent: 100,
+      short_of_percent: null,
       cost_usd: {
         spent: 99,
         billed: 58.5,
         converted: 40.5,
         converted_in_workspace: true,
         reserved: 1,
-        agent_stopped: true,
-        stopped: true,
+        agent_stopped: false,
+        stopped: false,
       },
       tokens: { spent: 0, reserved: 0 },
+    });
+    await set("reserved_cost_usd = 0, spent_cost_usd = 100");
+    expect(await usage()).toMatchObject({
+      cost_usd: { spent: 100, agent_stopped: true, stopped: true },
     });
   });
 });

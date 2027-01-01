@@ -31,11 +31,7 @@ import {
   WORKSPACE_STARTED_OVER_SUBTYPE,
 } from "../api/neutral-event.ts";
 import type { SessionStatus } from "../api/session.ts";
-import {
-  type BudgetOwnerKind,
-  budgetLineOf,
-  budgetLinePercentSchema,
-} from "../domain/budget.ts";
+import type { BudgetOwnerKind } from "../domain/budget.ts";
 import { costUsdSchema, noticeUsd } from "../domain/cost.ts";
 import type { SessionState } from "../domain/session-state.ts";
 import { TURN_WORKER_GONE_REASON } from "../worker-protocol/turn-reasons.ts";
@@ -80,8 +76,6 @@ export type TurnEventMessageKey =
   | "session.event.error.budgetAccountAgentDated"
   | "session.event.error.agentBudgetZero"
   | "session.event.error.budgetReserve"
-  | "session.event.error.budgetReserveAsked"
-  | "session.event.error.budgetReserveOwnWork"
   | "session.event.error.budgetShort"
   | "session.event.error.budgetShortZoned"
   | "session.event.error.budgetShortDated"
@@ -275,12 +269,6 @@ export const BUDGET_ACCOUNT_EVENT_MESSAGES: Readonly<
     dated: "session.event.error.budgetAccountAgentDated",
   },
 };
-
-const BUDGET_RESERVE_EVENT_MESSAGES = {
-  asked: "session.event.error.budgetReserveAsked",
-  ownWork: "session.event.error.budgetReserveOwnWork",
-  unknown: "session.event.error.budgetReserve",
-} as const;
 
 /** And of a call that costs more than is left, to who may not see amounts. */
 export const BUDGET_SHORT_EVENT_MESSAGES: Readonly<BudgetLiftMessages> = {
@@ -1190,22 +1178,18 @@ function present(
             error: true,
           };
         }
-        // Only the call's reserve took the account over its line. A reader
+        // Only the call's reserve took the account over the budget. A reader
         // who may not see the budget gets no amount, and an event an older
         // image wrote keeps the cost alone.
         const reserve = costUsdSchema.safeParse(data.reserve_cost_usd);
         const left = costUsdSchema.safeParse(data.budget_left_usd);
         if (reserve.success && left.success) {
-          const line = budgetLinePercentSchema.safeParse(
-            Number(data.budget_line_percent),
-          ).data;
           return {
             label: message("session.event.kind.error"),
             summary: [
-              message(BUDGET_RESERVE_EVENT_MESSAGES[budgetLineOf(line)], {
+              message("session.event.error.budgetReserve", {
                 cost: noticeUsd(Number(reserve.data)),
                 left: noticeUsd(Number(left.data)),
-                ...(line !== undefined && { percent: String(line) }),
               }),
             ],
             error: true,

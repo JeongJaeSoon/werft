@@ -64,51 +64,44 @@ export function budgetPercentOf(spent: number, limit: number): number | null {
   return of === 0n ? null : Number((micros(spent) * 100n) / of);
 }
 
+/** From here the budget is called nearly used, as the home channel is told. */
+export const BUDGET_NEAR_PERCENT = 80;
+
 export const BUDGET_STATE = {
   ok: { key: "agentBudget.state.ok", status: "idle" },
-  own: { key: "agentBudget.state.own", status: "wait" },
+  near: { key: "agentBudget.state.near", status: "idle" },
   stop: { key: "agentBudget.state.stop", status: "failed" },
   zero: { key: "budgetZero.state", status: "wait" },
 } as const;
 
 /**
- * Where the month stands. The server's stop flags read the same way, on
- * spent and reserved together, and a call refused for its size stops work
- * under its line, so the words never say the agent works while its calls are
- * refused.
+ * Where the month stands. Whether the agent is stopped is the server's to
+ * say: a share of the budget alone does not tell it. An older server says a
+ * stop with some of the budget left in `short_of_percent` only.
  */
 export function budgetStateOf(
   limit: AgentBudgetLimit,
   usage: AgentBudgetUsage,
 ): keyof typeof BUDGET_STATE {
-  const { spent, reserved } = usage.cost_usd;
-  const percent = budgetPercentOf(spent + reserved, limit.cost_usd);
+  const percent = budgetPercentOf(usage.cost_usd.spent, limit.cost_usd);
   if (percent === null) return "zero";
-  if (percent >= 100 || usage.short_of_percent === 100) return "stop";
-  return percent >= usage.agent_stop_percent || usage.short_of_percent === 80
-    ? "own"
-    : "ok";
+  if (usage.cost_usd.stopped || usage.short_of_percent === 100) return "stop";
+  return percent >= BUDGET_NEAR_PERCENT ? "near" : "ok";
 }
 
-/**
- * Why work has stopped where what was spent does not show it: running calls
- * hold the rest, or one call needs more than is left. Null otherwise.
- */
+/** Why work has stopped where what was spent does not show it, else null. */
 export function budgetStopWhy(
   t: Translate,
   limit: AgentBudgetLimit,
   usage: AgentBudgetUsage,
 ): string | null {
-  const state = budgetStateOf(limit, usage);
-  if (state !== "own" && state !== "stop") return null;
-  const line = state === "stop" ? 100 : usage.agent_stop_percent;
-  const { spent, reserved } = usage.cost_usd;
-  if ((budgetPercentOf(spent, limit.cost_usd) ?? 0) >= line) return null;
-  if ((budgetPercentOf(spent + reserved, limit.cost_usd) ?? 0) >= line) {
-    return t("agentBudget.why.held", { percent: line });
-  }
+  if (budgetStateOf(limit, usage) !== "stop") return null;
+  if ((budgetPercentOf(usage.cost_usd.spent, limit.cost_usd) ?? 0) >= 100)
+    return null;
   return t(
-    state === "stop" ? "agentBudget.why.shortStop" : "agentBudget.why.shortOwn",
+    usage.short_of_percent === 100
+      ? "agentBudget.why.shortStop"
+      : "agentBudget.why.held",
   );
 }
 
@@ -174,7 +167,7 @@ function Spent({
             value={spent}
             max={limit}
             label={t("agentBudget.spent.meter")}
-            tone={percent >= usage.agent_stop_percent ? "caution" : undefined}
+            tone={percent >= BUDGET_NEAR_PERCENT ? "caution" : undefined}
           />
           <Text as="span" variant="meta" className="tabular-nums">
             {`${percent}%`}
@@ -539,7 +532,7 @@ export function AgentBudget({
       </RowList>
       {about === undefined ? (
         <Text as="p" variant="meta">
-          {t("agentBudget.note", { percent: usage.agent_stop_percent })}
+          {t("agentBudget.note")}
         </Text>
       ) : null}
       {splitsSpend(usage) ? (

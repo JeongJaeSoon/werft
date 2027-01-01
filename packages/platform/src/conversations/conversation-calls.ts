@@ -401,8 +401,7 @@ export function createConversationCalls(deps: {
     /**
      * The agent's unasked turn of a judgment that spoke: no one
      * is its requester, and each provider call the turn makes on the
-     * permit is reserved on the agent's account as root none, which stops
-     * at 80% of its budget.
+     * permit is reserved on the agent's account as root none.
      */
     async issueUnsolicitedTurn(input: {
       judgmentId: ConversationJudgmentId;

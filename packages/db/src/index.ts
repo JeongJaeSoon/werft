@@ -1113,7 +1113,7 @@ export const createPostgresTimelineStore = (db: Database) =>
 
 /**
  * The agents' budgets: a wait the budget held is judged again as soon as one
- * takes the agent's own work.
+ * takes work.
  */
 export const createPostgresAgentBudgetStore = (db: Database) =>
   createAgentBudgetStoreWith(db, { budgetOpen: recheckBudgetHeldWaits });

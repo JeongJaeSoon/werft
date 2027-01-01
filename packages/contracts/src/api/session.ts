@@ -271,12 +271,11 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // answer of the session did (`unknown_price_tokens`), so the call was
   // refused at its open. Either is told until a turn of the session
   // completes after it. With budget_short beside budget_owner, what the
-  // account spent was under its line: only that call's reserved cost
+  // account spent was under the budget: only that call's reserved cost
   // (budget_reserve_cost_usd) went past what was left (budget_left_usd),
   // both amounts there only for who may read the agent's budget, the second
-  // absent for an older refusal. budget_line_percent, beside the second, is
-  // the share of the monthly budget it was left of: 100 for work someone
-  // asked for, less for the agent's own. With budget_held beside it, other calls
+  // absent for an older refusal. budget_line_percent comes from an
+  // older server alone. With budget_held beside it, other calls
   // held what the call needed until its wait ended: it goes once they end.
   // budget_time_zone, beside budget_owner, is the
   // installation's budget time zone whose next 1st lifts the refusal;

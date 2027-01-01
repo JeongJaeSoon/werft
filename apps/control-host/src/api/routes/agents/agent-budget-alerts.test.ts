@@ -95,11 +95,11 @@ describe("/v1/agent-budget-alerts over the real policy and stores", () => {
   ) {
     const account = crypto.randomUUID();
     await pool.query(
-      `INSERT INTO budget_accounts (id, workspace_id, owner_kind, owner_id, period_start)
+      `INSERT INTO budget_accounts (id, workspace_id, owner_kind, owner_id, period_start, spent_cost_usd)
        VALUES ($1, $2, 'agent', $3,
          (date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC')
-           - make_interval(months => $4))::date)`,
-      [account, workspaceId, agentId, monthsAgo],
+           - make_interval(months => $4))::date, $5)`,
+      [account, workspaceId, agentId, monthsAgo, Math.max(...lines) * 10_000],
     );
     for (const line of lines) {
       await pool.query(

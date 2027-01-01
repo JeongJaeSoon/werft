@@ -83,6 +83,32 @@ const said = async () =>
     )
   ).rows.map((row) => row.said);
 
+/** Whether the agent's work is stopped now, as every reader is told it. */
+const stop = async () => {
+  const [row] = (
+    await client.query<{ cost_usd: number }>(
+      "SELECT cost_usd::float8 AS cost_usd FROM budget_limits",
+    )
+  ).rows;
+  const { stopped, short } = (
+    await budgetUsageOf(
+      db,
+      workspaceId,
+      agent(),
+      { costUsd: row?.cost_usd ?? 0 },
+      usageEstimated,
+    )
+  ).costUsd;
+  return { stopped, short };
+};
+
+const standing = async () =>
+  rowsOf<{ line: number; short: boolean }>(
+    await db.execute(
+      sql`SELECT line, short FROM ${standingAgentBudgetAlerts()} al`,
+    ),
+  );
+
 describe("the lines a reserve of an agent's account keeps", () => {
   test("a reserve that stays under 80% keeps no line", async () => {
     await budgetOf(10);
@@ -102,7 +128,12 @@ describe("the lines a reserve of an agent's account keeps", () => {
 
   test.each([
     ["alone", async () => {}, "reserve", ["100 short"]],
-    ["beside a running call", () => reserve(2), "reserve", ["80", "100 short"]],
+    [
+      "beside a running call smaller than that room",
+      () => reserve(2),
+      "reserve",
+      ["80"],
+    ],
     [
       "beside what was spent, the whole budget",
       async () => {
@@ -114,7 +145,7 @@ describe("the lines a reserve of an agent's account keeps", () => {
       ["80", "100"],
     ],
   ] as const)(
-    "a reservation of unknown end is no other work that ends by itself, %s: a call it leaves no room for is not told so, and the line is kept",
+    "a reservation of unknown end is no other work that ends by itself, %s: a call it leaves no room for is not told so, and the lines are kept",
     async (_, beside, reason, kept) => {
       await budgetOf(10);
       const callId = randomUUID();
@@ -141,54 +172,20 @@ describe("the lines a reserve of an agent's account keeps", () => {
     expect(await said()).toEqual(["80"]);
   });
 
-  test("the agent's own call refused for its size keeps 80 short, and is 80 once the account is there", async () => {
-    await budgetOf(10);
-    await spend(7);
-    expect(await reserve(1, "none")).toMatchObject({ outcome: "refused" });
-    expect(await said()).toEqual(["80 short"]);
-    const read = () =>
-      budgetUsageOf(db, workspaceId, agent(), { costUsd: 10 }, usageEstimated);
-    expect(await read()).toMatchObject({
-      shortOfPercent: 80,
-      costUsd: { agentStopped: false },
-    });
-    await reserve(1);
-    expect(await said()).toEqual(["80"]);
-    expect(await read()).toMatchObject({
-      shortOfPercent: null,
-      costUsd: { agentStopped: true },
-    });
-  });
-
-  test.each([
-    ["a line work stopped short of stands no more", "none", true, []],
-    ["a line reached still does at that share", "user", false, [80]],
-  ] as const)(
-    "once the budget is raised, %s",
-    async (_, rootKind, short, after) => {
-      const standing = async () =>
-        rowsOf<{ line: number; short: boolean }>(
-          await db.execute(
-            sql`SELECT line, short FROM ${standingAgentBudgetAlerts()} al`,
-          ),
-        );
+  test.each(["none", "user"] as const)(
+    "a call of root %s between 80%% and the whole budget is held as any other",
+    async (rootKind) => {
       await budgetOf(10);
-      const callId = randomUUID();
-      await reserve(7, "user", agent(), callId);
-      await reserve(1, rootKind);
-      if (short) {
-        await settleBudgetIn(db, { callId, actual: { costUsd: 7, tokens: 0 } });
-        await reserve(1, rootKind);
-      }
-      expect(await standing()).toEqual([{ line: 80, short }]);
-      // What the account spent since is 80% of the higher budget too.
-      await client.query("UPDATE budget_accounts SET spent_cost_usd = 9");
-      await budgetOf(11);
-      expect((await standing()).map(({ line }) => line)).toEqual([...after]);
+      await spend(8);
+      expect(await reserve(1.99, rootKind)).toMatchObject({
+        outcome: "reserved",
+      });
+      expect(await said()).toEqual(["80"]);
+      expect(await stop()).toEqual({ stopped: false, short: false });
     },
   );
 
-  test("a call larger than what is left keeps 100 short once; the refusal after the budget is really spent makes it 100, with the budget it was reached at, once", async () => {
+  test("a call larger than what is left stops the agent short while no call of this month fits; spending the rest makes that a plain stop", async () => {
     await budgetOf(10);
     await spend(5);
     for (let i = 0; i < 2; i++) {
@@ -197,6 +194,7 @@ describe("the lines a reserve of an agent's account keeps", () => {
         limitBy: { reason: "reserve" },
       });
       expect(await said()).toEqual(["100 short"]);
+      expect(await stop()).toEqual({ stopped: true, short: true });
     }
     await budgetOf(9);
     const callId = randomUUID();
@@ -209,38 +207,88 @@ describe("the lines a reserve of an agent's account keeps", () => {
       });
       expect(await said()).toEqual(["80", "100"]);
       expect((await kept()).at(-1)).toEqual({ line: 100, limit_usd: 9 });
+      expect(await stop()).toEqual({ stopped: true, short: false });
     }
-    // Reached stays reached: a raise and a call too large for it change none.
+  });
+
+  test("a stop ends with the next call that gets through", async () => {
+    await budgetOf(10);
+    await spend(5);
+    await reserve(6);
+    expect(await stop()).toEqual({ stopped: true, short: true });
+    expect(await reserve(1)).toMatchObject({ outcome: "reserved" });
+    expect(await said()).toEqual([]);
+    expect(await standing()).toEqual([]);
+    expect(await stop()).toEqual({ stopped: false, short: false });
+  });
+
+  test("an agent whose large calls alone are refused is not stopped while its smaller ones fit, and is once those do not either", async () => {
+    await budgetOf(10);
+    await spend(1);
+    await spend(7);
+    expect(await reserve(5)).toMatchObject({
+      outcome: "refused",
+      limitBy: { reason: "reserve" },
+    });
+    expect(await said()).toEqual(["80"]);
+    expect(await stop()).toEqual({ stopped: false, short: false });
+    await spend(1);
+    expect(await reserve(5)).toMatchObject({ outcome: "refused" });
+    expect(await said()).toEqual(["80", "100 short"]);
+    expect(await stop()).toEqual({ stopped: true, short: true });
+  });
+
+  test("a stop short of the whole stands at no higher budget, and one with the budget spent while that reaches it", async () => {
+    await budgetOf(10);
+    await spend(5);
+    await reserve(6);
+    expect(await standing()).toEqual([{ line: 100, short: true }]);
+    await budgetOf(11);
+    expect(await standing()).toEqual([]);
+    expect(await stop()).toEqual({ stopped: false, short: false });
+
+    await client.query("UPDATE budget_accounts SET spent_cost_usd = 11");
+    await reserve(1);
+    expect(await standing()).toEqual([{ line: 100, short: false }]);
     await budgetOf(12);
-    expect(await reserve(4)).toMatchObject({ limitBy: { reason: "reserve" } });
-    expect(await said()).toEqual(["80", "100"]);
+    expect(await standing()).toEqual([{ line: 80, short: false }]);
+    expect(await stop()).toEqual({ stopped: false, short: false });
+  });
+
+  test("no stop of last month stands in this one", async () => {
+    await budgetOf(10);
+    await spend(5);
+    await reserve(6);
+    await client.query(
+      "UPDATE budget_accounts SET period_start = period_start - interval '1 month'",
+    );
+    expect(await standing()).toEqual([]);
+    expect(await stop()).toEqual({ stopped: false, short: false });
+  });
+
+  test("an 80 an older image kept as short stands for nothing, and is 80 once the account is there", async () => {
+    await budgetOf(10);
+    await spend(7);
+    await client.query(
+      `INSERT INTO agent_budget_alerts (workspace_id, account_id, line, short, limit_usd)
+       SELECT workspace_id, id, 80, true, 10 FROM budget_accounts`,
+    );
+    expect(await standing()).toEqual([]);
+    await reserve(1);
+    expect(await said()).toEqual(["80"]);
   });
 
   test("a call refused only for what other calls hold keeps no line: the budget did not run out", async () => {
     await budgetOf(10);
     await reserve(7);
-    for (const [costUsd, rootKind] of [
-      [1, "none"],
-      [4, "user"],
-    ] as const) {
-      expect(await reserve(costUsd, rootKind)).toMatchObject({
+    for (const rootKind of ["none", "user"] as const) {
+      expect(await reserve(4, rootKind)).toMatchObject({
         outcome: "refused",
         limitBy: { reason: "held" },
       });
     }
     expect(await lines()).toEqual([]);
-  });
-
-  test("a person's call refused at the whole budget keeps 100 once; raising and lowering the budget keeps it no second time", async () => {
-    await budgetOf(10);
-    await spend(9.5);
-    expect(await reserve(1)).toMatchObject({ outcome: "refused" });
-    expect(await lines()).toEqual([80, 100]);
-    await budgetOf(100);
-    expect(await reserve(1)).toMatchObject({ outcome: "reserved" });
-    await budgetOf(10);
-    expect(await reserve(1)).toMatchObject({ outcome: "refused" });
-    expect(await lines()).toEqual([80, 100]);
+    expect(await stop()).toEqual({ stopped: false, short: false });
   });
 
   test("a refusal for a budget of 0, set or never set, keeps no line", async () => {
@@ -290,17 +338,15 @@ describe("the lines a reserve of an agent's account keeps", () => {
     expect(woken).toEqual(["outbox"]);
   });
 
-  test("the Slack role is woken again when a line work stopped short of is reached", async () => {
+  test("the Slack role is woken once for the refusals of one stop", async () => {
     await budgetOf(10);
     await spend(7);
     const woken: string[] = [];
     await client.listen(SLACK_WAKE_CHANNEL, (payload) => {
       woken.push(payload);
     });
-    await reserve(1, "none");
-    await reserve(1, "none");
+    await reserve(4);
+    await reserve(4);
     expect(woken).toEqual(["outbox"]);
-    await reserve(1);
-    expect(woken).toEqual(["outbox", "outbox"]);
   });
 });

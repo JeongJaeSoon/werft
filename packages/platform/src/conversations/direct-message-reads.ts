@@ -103,7 +103,6 @@ const withoutTurnAmounts = <Message extends DmMessage>(
     ...turn,
     refusal_reserve_cost_usd: null,
     budget_left_usd: null,
-    budget_line_percent: null,
   })),
 });
 

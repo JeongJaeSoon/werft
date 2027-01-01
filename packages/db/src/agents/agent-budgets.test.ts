@@ -378,7 +378,7 @@ describe("every agent's budget this month, with what its account was charged eac
         limit: { costUsd: 0 },
         revision: null,
         usage: {
-          costUsd: { spent: 0, reserved: 0, agentStopped: true, stopped: true },
+          costUsd: { spent: 0, reserved: 0, stopped: true, short: false },
         },
         days: [],
       });

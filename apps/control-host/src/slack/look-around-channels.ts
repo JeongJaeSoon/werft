@@ -19,7 +19,7 @@ import {
 import {
   type AgentBudgetStore,
   type AgentStore,
-  budgetTakesAgentWork,
+  budgetTakesWork,
   type ChannelReadGate,
   type ConversationCallStore,
   type ConversationTurnQueue,
@@ -103,7 +103,7 @@ export function createLookAroundChannelWakes(deps: {
       connection === undefined ||
       typeof model !== "string" ||
       !storedRuntimeRuns(release.runtime_config_snapshot, deps.runtimeKinds) ||
-      !budgetTakesAgentWork(await deps.budgets.get(workspaceId, agentId))
+      !budgetTakesWork(await deps.budgets.get(workspaceId, agentId))
     ) {
       return "wait";
     }

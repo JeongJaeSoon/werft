@@ -17,10 +17,10 @@ const LIMITS = CONSOLE_NAMES.limits;
  * (`{admins}`: who can set one). `agentUnavailable` is all a guest or a channel
  * shared with another organization is told. `budgetAlert*`: the home channel's
  * line, once a month each, when the agent's account reaches it; `*Short`: when
- * a call was refused before it, for costing more than is left.
+ * too little is left for any call of it.
  * `budgetReserve*`: one call would cost more than is left of the budget. A
  * thread is read by others too, so it names no amount, whoever asked;
- * `Unasked` is the agent's own turn's, which a mention makes a person's.
+ * `Unasked` is the agent's own turn's, which no one waits for an answer of.
  * `budgetHeld*`: other calls held what is left, until this one's wait ended
  * or with no seat to wait in, so it does not say that it waited.
  * `budgetUntold` is all that is said of a budget, short or used up, to whom
@@ -63,9 +63,9 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
     budgetHeld:
       "이 에이전트가 하고 있는 다른 일이 이번 달 남은 예산을 잡아 두고 있어 모델을 부르지 못했어요. 그 일이 끝난 뒤 다시 해 보세요",
     budgetReserveUnasked:
-      "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 답하지 않았어요. 멘션하면 사람 요청으로 처리돼요. 그래도 안 되면 워크스페이스 오너에게 월 예산을 올려 달라고 하세요",
+      "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 답하지 않았어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 오너가 월 예산을 올리면 풀려요",
     budgetHeldUnasked:
-      "이 에이전트가 하고 있는 다른 일이 이번 달 남은 예산을 잡아 두고 있어 답하지 못했어요. 멘션하면 사람 요청으로 처리돼요. 그래도 안 되면 워크스페이스 오너에게 월 예산을 올려 달라고 하세요",
+      "이 에이전트가 하고 있는 다른 일이 이번 달 남은 예산을 잡아 두고 있어 답하지 못했어요. 그 일이 끝난 뒤 다시 해 보세요",
     agentBudgetZeroAdmin:
       "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 예산을 정하면 바로 움직입니다.",
     agentBudgetZeroAgentAdmin:
@@ -76,13 +76,11 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
     budgetUntold:
       "지금은 답할 수 없어요. 이 에이전트를 관리하는 사람에게 알려 주세요.",
     budgetAlert80:
-      "이 에이전트가 이번 달 예산의 80%에 닿아 스스로 하는 일(루틴, 지켜보는 일, 끼어드는 대화)을 멈췄어요. 사람이 시킨 일은 예산에 닿을 때까지 해요. 다음 달 1일에 다시 시작하고, 그 전에는 워크스페이스 오너가 예산을 올리면 풀려요.",
+      "이 에이전트가 이번 달 예산의 80%를 썼어요. 다 쓰면 모든 일을 멈추고 다음 달 1일에 다시 시작해요. 워크스페이스 오너가 예산을 올릴 수 있어요.",
     budgetAlert100:
-      "이 에이전트가 이번 달 예산에 닿아 사람이 시킨 일도 멈췄어요. 다음 달 1일에 다시 시작하고, 그 전에는 워크스페이스 오너가 예산을 올리면 풀려요.",
-    budgetAlert80Short:
-      "이 에이전트가 스스로 하는 일(루틴, 지켜보는 일, 끼어드는 대화)에 쓸 이번 달 예산이 조금 남아 있지만 모델을 한 번 부르기에는 모자라 그 일을 멈췄어요. 사람이 시킨 일은 예산이 되는 동안 해요. 다음 달 1일에 다시 시작하고, 그 전에는 워크스페이스 오너가 예산을 올리면 풀려요.",
+      "이 에이전트가 이번 달 예산을 다 써서 모든 일을 멈췄어요. 다음 달 1일에 다시 시작하고, 그 전에는 워크스페이스 오너가 예산을 올리면 풀려요.",
     budgetAlert100Short:
-      "이 에이전트의 이번 달 예산이 조금 남아 있지만 모델을 한 번 부르기에는 모자라 사람이 시킨 일도 멈췄어요. 다음 달 1일에 다시 시작하고, 그 전에는 워크스페이스 오너가 예산을 올리면 풀려요.",
+      "이 에이전트의 이번 달 예산이 조금 남아 있지만 모델을 한 번 부르기에는 모자라서 모든 일을 멈췄어요. 다음 달 1일에 다시 시작하고, 그 전에는 워크스페이스 오너가 예산을 올리면 풀려요.",
     routineBudgetShort:
       "예산이 모자라 '{name}' 루틴의 회차가 돌지 못했어요. 예산이 풀린 뒤의 회차부터 다시 돌고, 워크스페이스 오너가 예산을 올리면 풀려요.",
     routineBudgetShortOnce:
@@ -114,9 +112,9 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
     budgetHeld:
       "このエージェントが進めているほかの作業が今月の残りの予算を確保しているため、モデルを呼び出せませんでした。その作業が終わってから、もう一度お試しください",
     budgetReserveUnasked:
-      "このエージェントの今月の予算は少し残っていますが、1回の呼び出しには足りないため、返信しませんでした。メンションすると人の依頼として処理されます。それでも動かない場合は、ワークスペースオーナーに月間予算を上げてもらってください",
+      "このエージェントの今月の予算は少し残っていますが、1回の呼び出しには足りないため、返信しませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースオーナーに月間予算を上げてもらってください",
     budgetHeldUnasked:
-      "このエージェントが進めているほかの作業が今月の残りの予算を確保しているため、返信できませんでした。メンションすると人の依頼として処理されます。それでも動かない場合は、ワークスペースオーナーに月間予算を上げてもらってください",
+      "このエージェントが進めているほかの作業が今月の残りの予算を確保しているため、返信できませんでした。その作業が終わってから、もう一度お試しください",
     agentBudgetZeroAdmin:
       "月間予算が$0のため、誰が呼び出しても動きません。予算を設定するとすぐに動きます。",
     agentBudgetZeroAgentAdmin:
@@ -127,13 +125,11 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
     budgetUntold:
       "今は返信できません。このエージェントを管理している人に知らせてください。",
     budgetAlert80:
-      "このエージェントは今月の予算の80%に達したため、自発的な作業（ルーティン、見守り、会話への参加）を停止しました。人が依頼した作業は予算に達するまで続けます。翌月1日に再開し、それより前でもワークスペースオーナーが予算を上げると再開します。",
+      "このエージェントは今月の予算の80%を使いました。使い切ると、すべての作業を停止し、翌月1日に再開します。予算はワークスペースオーナーが上げられます。",
     budgetAlert100:
-      "このエージェントは今月の予算に達したため、人が依頼した作業も停止しました。翌月1日に再開し、それより前でもワークスペースオーナーが予算を上げると再開します。",
-    budgetAlert80Short:
-      "このエージェントの自発的な作業（ルーティン、見守り、会話への参加）に使える今月の予算は少し残っていますが、モデルを1回呼び出すには足りないため、その作業を停止しました。人が依頼した作業は予算が足りる間は続けます。翌月1日に再開し、それより前でもワークスペースオーナーが予算を上げると再開します。",
+      "このエージェントは今月の予算を使い切ったため、すべての作業を停止しました。翌月1日に再開し、それより前でもワークスペースオーナーが予算を上げると再開します。",
     budgetAlert100Short:
-      "このエージェントの今月の予算は少し残っていますが、モデルを1回呼び出すには足りないため、人が依頼した作業も停止しました。翌月1日に再開し、それより前でもワークスペースオーナーが予算を上げると再開します。",
+      "このエージェントの今月の予算は少し残っていますが、モデルを1回呼び出すには足りないため、すべての作業を停止しました。翌月1日に再開し、それより前でもワークスペースオーナーが予算を上げると再開します。",
     routineBudgetShort:
       "予算が足りず、ルーティン「{name}」を実行できませんでした。予算が使えるようになった後の回から再び実行します。ワークスペースオーナーが予算を上げると使えるようになります。",
     routineBudgetShortOnce:
@@ -164,9 +160,9 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
     budgetHeld:
       "Other work this agent is doing is holding what is left of its budget for this month, so the model could not be called. Try again once that work ends",
     budgetReserveUnasked:
-      "This agent has a little of this month's budget left, but too little for one call, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace owner to raise its monthly budget",
+      "This agent has a little of this month's budget left, but too little for one call, so I did not answer. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the monthly budget",
     budgetHeldUnasked:
-      "Other work this agent is doing is holding what is left of its budget for this month, so I could not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace owner to raise its monthly budget",
+      "Other work this agent is doing is holding what is left of its budget for this month, so I could not answer. Try again once that work ends",
     agentBudgetZeroAdmin:
       "The monthly budget is $0, so this agent does not run for anyone. It runs as soon as you set one.",
     agentBudgetZeroAgentAdmin:
@@ -177,13 +173,11 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
     budgetUntold:
       "I can't answer right now. Please tell whoever manages this agent.",
     budgetAlert80:
-      "This agent reached 80% of this month's budget, so its own work (routines, watched items, stepping into conversations) has stopped. Work people ask for goes on until it reaches the whole budget. Its own work starts again on the 1st of next month, or sooner if a workspace owner raises the budget.",
+      "This agent has used 80% of this month's budget. When it is all used, the agent stops all work until the 1st of next month. A workspace owner can raise the budget.",
     budgetAlert100:
-      "This agent reached this month's budget, so work people ask for has stopped too. It starts again on the 1st of next month, or sooner if a workspace owner raises the budget.",
-    budgetAlert80Short:
-      "This agent has a little of this month's budget left for its own work (routines, watched items, stepping into conversations), but too little for one model call, so that work has stopped. Work people ask for goes on while the budget allows it. Its own work starts again on the 1st of next month, or sooner if a workspace owner raises the budget.",
+      "This agent has used all of this month's budget and has stopped all work. It starts again on the 1st of next month, or sooner if a workspace owner raises the budget.",
     budgetAlert100Short:
-      "This agent has a little of this month's budget left, but too little for one model call, so work people ask for has stopped too. It starts again on the 1st of next month, or sooner if a workspace owner raises the budget.",
+      "This agent has a little of this month's budget left, but too little for one model call, so it has stopped all work. It starts again on the 1st of next month, or sooner if a workspace owner raises the budget.",
     routineBudgetShort:
       "The budget ran short, so a run of the routine '{name}' did not go through. It runs again once the budget has room, which it does when a workspace owner raises it.",
     routineBudgetShortOnce:
@@ -214,7 +208,8 @@ export const AGENT_BUDGET_ALERT_NOTICE: Readonly<
     { reached: SlackNoticeMessage; short: SlackNoticeMessage }
   >
 > = {
-  80: { reached: "budgetAlert80", short: "budgetAlert80Short" },
+  // Nothing is short at 80: it is told of ahead.
+  80: { reached: "budgetAlert80", short: "budgetAlert80" },
   100: { reached: "budgetAlert100", short: "budgetAlert100Short" },
 };
 

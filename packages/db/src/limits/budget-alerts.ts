@@ -4,7 +4,7 @@ import type {
   AgentBudgetAlertStore,
   BudgetAlert,
 } from "@werft-ai/platform";
-import { type SQL, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -19,10 +19,10 @@ import { budgetMonthStart } from "./budget-month.ts";
 
 /**
  * Keeps the lines a reserve reached, in the reserve's transaction under the
- * account row's lock. A line its account month already has is kept as it was,
- * so each goes out once whatever the budget does after; only one work stopped
- * short of becomes the line reached, to be told as that too. With a new one
- * the Slack role is woken to tell the channel.
+ * account row's lock. An 80 its account month already has is kept as it was; a
+ * 100 is one stop, kept until a call gets through (`endAgentBudgetStopIn`) and
+ * written over by one of another kind or at another budget. With a change the
+ * Slack role is woken to tell the channel, once a month of each.
  */
 export async function recordAgentBudgetAlertsIn(
   tx: Database,
@@ -45,10 +45,29 @@ export async function recordAgentBudgetAlertsIn(
         limitUsd: sql`excluded.limit_usd`,
         createdAt: sql`excluded.created_at`,
       },
-      setWhere: sql`${agentBudgetAlerts.short} AND NOT excluded.short`,
+      // An image before this one kept 80 as short too.
+      setWhere: sql`(${agentBudgetAlerts.short} AND NOT excluded.short)
+        OR (excluded.line = 100
+          AND (${agentBudgetAlerts.short}, ${agentBudgetAlerts.limitUsd})
+            IS DISTINCT FROM (excluded.short, excluded.limit_usd))`,
     })
     .returning({ line: agentBudgetAlerts.line });
   if (added.length > 0) await wakeSlack(tx, "outbox");
+}
+
+/** Ends the stop an account stands at: a call of it just got through. */
+export async function endAgentBudgetStopIn(
+  tx: Database,
+  accountId: BudgetAccountId,
+): Promise<void> {
+  await tx
+    .delete(agentBudgetAlerts)
+    .where(
+      and(
+        eq(agentBudgetAlerts.accountId, accountId),
+        eq(agentBudgetAlerts.line, 100),
+      ),
+    );
 }
 
 /**
@@ -56,9 +75,9 @@ export async function recordAgentBudgetAlertsIn(
  * from: `workspace_id`, `agent_id`, `account_id`, `line`, `short`,
  * `period_start` and `created_at`, one row per agent. A line of a month gone
  * by does not stand, nor one of a budget now 0, nor one a raise since left
- * behind: it stands while the budget is no higher than the one it was reached
- * at, or, of a line reached, what the account spent and holds reaches the same
- * share of the higher one.
+ * behind: 80 and a short 100 stand while the budget is no higher than the one
+ * they were reached at, and a line reached while what the account spent and
+ * holds reaches its share of the budget.
  */
 export function standingAgentBudgetAlerts(): SQL {
   return sql`(
@@ -71,20 +90,20 @@ export function standingAgentBudgetAlerts(): SQL {
       AND ac.period_start = (${budgetMonthStart(DB_NOW)})::date
     JOIN ${budgetLimits} bl ON bl.workspace_id = ac.workspace_id
       AND bl.subject = 'agent' AND bl.subject_id = ac.owner_id
-    WHERE bl.cost_usd > 0 AND (bl.cost_usd <= al.limit_usd
-      OR (NOT al.short AND (ac.spent_cost_usd + ac.reserved_cost_usd) * 100
-        >= bl.cost_usd * al.line))
+    WHERE bl.cost_usd > 0
+      AND NOT (al.line = 80 AND al.short)
+      AND ((bl.cost_usd <= al.limit_usd AND (al.line = 80 OR al.short))
+        OR (NOT al.short AND (ac.spent_cost_usd + ac.reserved_cost_usd) * 100
+          >= bl.cost_usd * al.line))
     ORDER BY al.account_id, al.line DESC)`;
 }
 
 /**
- * The line the account `accountId` stands short of, null for none: a call was
- * refused for costing more than is left below it.
+ * Whether the account `accountId` is stopped with some of its budget left: no
+ * call fits in that.
  */
-export const standingShortLine = (
-  accountId: SQL,
-): SQL<AgentBudgetAlertRead["line"] | null> =>
-  sql`(SELECT standing.line FROM ${standingAgentBudgetAlerts()} standing
+export const stoppedShort = (accountId: SQL): SQL<boolean> =>
+  sql`EXISTS (SELECT 1 FROM ${standingAgentBudgetAlerts()} standing
     WHERE standing.account_id = ${accountId} AND standing.short)`;
 
 export function createPostgresAgentBudgetAlertStore(

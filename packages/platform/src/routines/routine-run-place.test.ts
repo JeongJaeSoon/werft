@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_SURFACE_CEILING } from "@werft-ai/contracts";
-import { budgetTakesAgentWork } from "../limits/index.ts";
 import type { SurfaceBindingRecord } from "../surface/ports/surface-binding-store.ts";
 import type { RoutineRecord } from "./ports/routine-store.ts";
 import { routineRunPlaces } from "./routine-run-place.ts";
@@ -8,39 +7,25 @@ import { routineRunPlaces } from "./routine-run-place.ts";
 type Deps = Parameters<typeof routineRunPlaces>[0];
 type Budget = Awaited<ReturnType<Deps["budgets"]["get"]>>;
 
-/** An agent's budget of `costUsd`, and whether its own work stopped there. */
-const budget = (costUsd: number, agentStopped: boolean): Budget => ({
+/** An agent's budget of `costUsd`, and whether its work stopped there. */
+const budget = (costUsd: number, stopped: boolean): Budget => ({
   limit: { costUsd },
   revision: "1",
   unpricedModel: null,
   usage: {
     periodStart: "2026-12-01",
     timeZone: "UTC",
-    agentStopPercent: 80,
     estimatedCallCount: 0,
     costUsd: {
       spent: 0,
       converted: 0,
       convertedInWorkspace: false,
       reserved: 0,
-      agentStopped,
-      stopped: costUsd === 0,
+      stopped,
+      short: false,
     },
     tokens: { spent: 0, reserved: 0 },
-    shortOfPercent: null,
   },
-});
-
-describe("budgetTakesAgentWork", () => {
-  const cases: [string, Budget, boolean][] = [
-    ["no such agent", null, false],
-    ["a budget of 0", budget(0, true), false],
-    ["a budget not reached", budget(100, false), true],
-    ["a budget that stopped the agent's work", budget(100, true), false],
-  ];
-  test.each(cases)("%s: %j → %s", (_what, read, takes) => {
-    expect(budgetTakesAgentWork(read)).toBe(takes);
-  });
 });
 
 const ids = {

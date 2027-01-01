@@ -469,7 +469,6 @@ describe("reservations of unknown end of an ended turn", () => {
   });
 
   test("a dead turn's hold on an agent's account leaves the unknown report and the session's limit; the account's total stays", async () => {
-    // The agent's own calls (root kind none) stop at 80% of its budget.
     const limit = { costUsd: 1_000 };
     const owner = { kind: "agent" as const, agentId: crypto.randomUUID() };
     await saveBudgetLimit(db, workspaceId, owner, limit);
@@ -499,7 +498,7 @@ describe("reservations of unknown end of an ended turn", () => {
           },
         },
         // Fits only an account that has spent and holds nothing.
-        reserve: { costUsd: 799.999999, tokens: 0 },
+        reserve: { costUsd: 999.999999, tokens: 0 },
       });
     expect(admitsNext(before)).toBe(false);
 

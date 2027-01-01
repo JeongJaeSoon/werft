@@ -172,13 +172,11 @@ export type Outcome =
       readonly reason: Exclude<DmTurnEndReason, "decided">;
       /**
        * A `budget` end the call's reserve alone caused: what it reserved and
-       * what was left of which share of the budget, each null when the reader
-       * is not told.
+       * what was left of the budget, each null when the reader is not told.
        */
       readonly short?: {
         readonly cost: string | null;
         readonly left: string | null;
-        readonly percent: number | null;
       };
       /** A `budget` end other calls caused, holding what it needed. */
       readonly held?: true;
@@ -228,11 +226,7 @@ export function outcomeOf(
     ? {
         kind: "ended",
         reason: "budget",
-        short: {
-          cost,
-          left: turn.budget_left_usd ?? null,
-          percent: turn.budget_line_percent ?? null,
-        },
+        short: { cost, left: turn.budget_left_usd ?? null },
       }
     : { kind: "ended", reason: turn.end_reason };
 }

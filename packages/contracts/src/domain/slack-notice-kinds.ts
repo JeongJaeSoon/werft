@@ -165,7 +165,6 @@ export const SLACK_NOTICE_KINDS = {
   agentUnavailable: own("not_done"),
   budgetUntold: own("not_done"),
   budgetAlert80: log("stopped"),
-  budgetAlert80Short: log("stopped"),
   budgetAlert100: log("stopped"),
   budgetAlert100Short: log("stopped"),
 

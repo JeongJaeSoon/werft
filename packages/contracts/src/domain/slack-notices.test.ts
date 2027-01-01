@@ -386,11 +386,11 @@ describe("a refusal only the call's reserve made is told apart from a limit reac
     });
   });
 
-  test("an agent's own turn's says a mention makes it a person's request", () => {
+  test("an agent's own turn's says that it did not answer, and when it lifts: a mention would be refused too", () => {
     expect(reserve(true, true)).toEqual({
-      ko: "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 답하지 않았어요. 멘션하면 사람 요청으로 처리돼요. 그래도 안 되면 워크스페이스 오너에게 월 예산을 올려 달라고 하세요",
-      en: "This agent has a little of this month's budget left, but too little for one call, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace owner to raise its monthly budget",
-      ja: "このエージェントの今月の予算は少し残っていますが、1回の呼び出しには足りないため、返信しませんでした。メンションすると人の依頼として処理されます。それでも動かない場合は、ワークスペースオーナーに月間予算を上げてもらってください",
+      ko: "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 답하지 않았어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 오너가 월 예산을 올리면 풀려요",
+      en: "This agent has a little of this month's budget left, but too little for one call, so I did not answer. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the monthly budget",
+      ja: "このエージェントの今月の予算は少し残っていますが、1回の呼び出しには足りないため、返信しませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースオーナーに月間予算を上げてもらってください",
     });
   });
 
@@ -402,11 +402,11 @@ describe("a refusal only the call's reserve made is told apart from a limit reac
     });
   });
 
-  test("and on an agent's own turn, that it could not answer and that a mention makes it a person's request", () => {
+  test("and on an agent's own turn, that it could not answer", () => {
     expect(reserve(true, true, true)).toEqual({
-      ko: "이 에이전트가 하고 있는 다른 일이 이번 달 남은 예산을 잡아 두고 있어 답하지 못했어요. 멘션하면 사람 요청으로 처리돼요. 그래도 안 되면 워크스페이스 오너에게 월 예산을 올려 달라고 하세요",
-      en: "Other work this agent is doing is holding what is left of its budget for this month, so I could not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace owner to raise its monthly budget",
-      ja: "このエージェントが進めているほかの作業が今月の残りの予算を確保しているため、返信できませんでした。メンションすると人の依頼として処理されます。それでも動かない場合は、ワークスペースオーナーに月間予算を上げてもらってください",
+      ko: "이 에이전트가 하고 있는 다른 일이 이번 달 남은 예산을 잡아 두고 있어 답하지 못했어요. 그 일이 끝난 뒤 다시 해 보세요",
+      en: "Other work this agent is doing is holding what is left of its budget for this month, so I could not answer. Try again once that work ends",
+      ja: "このエージェントが進めているほかの作業が今月の残りの予算を確保しているため、返信できませんでした。その作業が終わってから、もう一度お試しください",
     });
   });
 

@@ -155,12 +155,12 @@ export function channelIntroductionTurnIssues(deps: {
 
 /**
  * How the pass writes an introduction's turn: only for an agent whose release
- * runs here on a connection it has, and whose own budget takes its own
- * work; otherwise it waits for a later pass, within its day, but for an
- * agent with no budget at all, which is greeted and asked nothing. The
- * turn, the agent's own, is written with its permit in the topic every try
- * runs in, and queued as `scheduled`, never handed out past its day. It may
- * introduce the agent or stay quiet, and starts nothing.
+ * runs here on a connection it has, and whose budget takes work; otherwise it
+ * waits for a later pass, within its day, but for an agent with no budget at
+ * all, which is greeted and asked nothing. The turn, the agent's own, is
+ * written with its permit in the topic every try runs in, and queued as
+ * `scheduled`, never handed out past its day. It may introduce the agent or
+ * stay quiet, and starts nothing.
  */
 export function createChannelIntroductionWakes(deps: {
   store: Pick<ChannelIntroductionTurnStore, "placeAtomic">;
@@ -188,7 +188,7 @@ export function createChannelIntroductionWakes(deps: {
     const connection = connectionOf(deps.catalog, release.connection_id);
     const model = release.runtime_config_snapshot.model;
     if (
-      budget === "short" ||
+      budget === "stopped" ||
       connection === undefined ||
       typeof model !== "string" ||
       !storedRuntimeRuns(release.runtime_config_snapshot, deps.runtimeKinds)

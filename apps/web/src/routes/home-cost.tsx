@@ -25,7 +25,10 @@ import {
 import { scopedKey } from "../api/queries.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import { budgetPercentOf } from "./agent-detail/budget.tsx";
+import {
+  BUDGET_NEAR_PERCENT,
+  budgetPercentOf,
+} from "./agent-detail/budget.tsx";
 import type { AgentMonth } from "./home-overview.ts";
 import { usagePeriod } from "./usage.tsx";
 
@@ -124,7 +127,6 @@ function Month({ months }: { readonly months: readonly AgentMonth[] }) {
   const spent = sum((month) => month.usage.cost_usd.spent);
   const limit = sum((month) => month.limit.cost_usd);
   const percent = budgetPercentOf(spent, limit);
-  const stop = months[0]?.usage.agent_stop_percent ?? 100;
   return (
     <Link
       to="/operations/limits"
@@ -143,7 +145,7 @@ function Month({ months }: { readonly months: readonly AgentMonth[] }) {
             value={spent}
             max={limit}
             label={t("home.agents.budget")}
-            tone={percent >= stop ? "caution" : undefined}
+            tone={percent >= BUDGET_NEAR_PERCENT ? "caution" : undefined}
           />
           <Text
             as="span"

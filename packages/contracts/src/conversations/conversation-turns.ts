@@ -105,7 +105,7 @@ export const conversationTurnItemSchema = z
     refusal_reserve_cost_usd: costUsdSchema.nullable().optional(),
     /** Beside it: what was left of the budget; null for an older refusal. */
     budget_left_usd: costUsdSchema.nullable().optional(),
-    /** Beside it: the share it was left of. Absent from an older server. */
+    /** From an older server alone. */
     budget_line_percent: budgetLinePercentSchema.optional(),
     /**
      * Beside it: other calls held what the call needed until its wait

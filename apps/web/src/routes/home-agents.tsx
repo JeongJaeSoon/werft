@@ -27,7 +27,10 @@ import {
   usageAchievementsQuery,
   useAchievementScope,
 } from "./achievements-data.ts";
-import { budgetPercentOf } from "./agent-detail/budget.tsx";
+import {
+  BUDGET_NEAR_PERCENT,
+  budgetPercentOf,
+} from "./agent-detail/budget.tsx";
 import type { AgentMonth } from "./home-overview.ts";
 import type { SessionsSearch } from "./sessions.tsx";
 
@@ -289,7 +292,7 @@ function AgentRow({
         ) : (
           <span
             className={
-              percent >= month.usage.agent_stop_percent
+              percent >= BUDGET_NEAR_PERCENT
                 ? "text-(color:--werft-tone-attention-fg)"
                 : "text-muted-foreground"
             }

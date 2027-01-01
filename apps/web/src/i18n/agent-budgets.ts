@@ -1,6 +1,6 @@
 /** Every agent's monthly budget: the usage screen's last tab. */
 export const agentBudgetsKo = {
-  "agentBudgets.own.note": "예산의 {percent}%를 넘김",
+  "agentBudgets.near.note": "다 쓰면 모든 일이 멈춤",
   "agentBudgets.stop.note": "예산을 다 썼거나 0",
   "agentBudgets.soon": "이번 달 소진 예상 에이전트",
   "agentBudgets.soon.note": "가장 먼저 {agent}, {date}",
@@ -20,11 +20,11 @@ export const agentBudgetsKo = {
   "agentBudgets.empty": "에이전트가 없습니다.",
   "agentBudgets.showAll": "모두 보기 ({count})",
   "agentBudgets.note":
-    "예산을 정하지 않은 에이전트는 움직이지 않습니다. {percent}%를 쓰면 스스로 하는 일이 멈추고, 다 쓰면 다음 달 1일까지 모두 멈춥니다.",
+    "예산을 정하지 않은 에이전트는 움직이지 않습니다. 다 쓰면 다음 달 1일까지 모든 일이 멈춥니다.",
 } as const;
 
 export const agentBudgetsEn: Record<keyof typeof agentBudgetsKo, string> = {
-  "agentBudgets.own.note": "Past {percent}% of the budget",
+  "agentBudgets.near.note": "All work stops once it is used up",
   "agentBudgets.stop.note": "Budget used up or 0",
   "agentBudgets.soon": "Running out this month",
   "agentBudgets.soon.note": "First {agent}, {date}",
@@ -44,11 +44,11 @@ export const agentBudgetsEn: Record<keyof typeof agentBudgetsKo, string> = {
   "agentBudgets.empty": "There are no agents.",
   "agentBudgets.showAll": "Show all ({count})",
   "agentBudgets.note":
-    "An agent with no budget set does not run. At {percent}% its own work stops; once used up, everything stops until the 1st of next month.",
+    "An agent with no budget set does not run. Once the budget is used up, all work stops until the 1st of next month.",
 };
 
 export const agentBudgetsJa: Record<keyof typeof agentBudgetsKo, string> = {
-  "agentBudgets.own.note": "予算の{percent}%超",
+  "agentBudgets.near.note": "使い切るとすべての作業が停止",
   "agentBudgets.stop.note": "予算を使い切ったか0",
   "agentBudgets.soon": "今月中に使い切る見込み",
   "agentBudgets.soon.note": "最初は{agent}、{date}",
@@ -68,5 +68,5 @@ export const agentBudgetsJa: Record<keyof typeof agentBudgetsKo, string> = {
   "agentBudgets.empty": "エージェントはありません。",
   "agentBudgets.showAll": "すべて表示（{count}）",
   "agentBudgets.note":
-    "予算を設定していないエージェントは動きません。{percent}%を使うと自発的な作業が止まり、使い切ると翌月1日まですべて止まります。",
+    "予算を設定していないエージェントは動きません。使い切ると、翌月1日まですべての作業が止まります。",
 };

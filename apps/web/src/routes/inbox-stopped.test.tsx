@@ -147,7 +147,8 @@ const budgetStop = (who: ReturnType<typeof me>) =>
         usage: {
           period_start: "2026-12-01",
           time_zone: "UTC",
-          agent_stop_percent: 80,
+          agent_stop_percent: 100,
+          short_of_percent: 100,
           estimated_call_count: 0,
           cost_usd: {
             spent: 41,
@@ -155,7 +156,7 @@ const budgetStop = (who: ReturnType<typeof me>) =>
             converted: 0,
             reserved: 0,
             agent_stopped: true,
-            stopped: false,
+            stopped: true,
           },
           tokens: { spent: 7_000, reserved: 0 },
         },

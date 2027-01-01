@@ -44,6 +44,8 @@ function usageOf(
     converted?: number;
     reserved?: number;
     zone?: string;
+    /** As the server says; absent, what was spent decides. */
+    stopped?: boolean;
     shortOf?: 80 | 100;
     /** Absent as from an API older than the field. */
     inWorkspace?: boolean;
@@ -51,10 +53,11 @@ function usageOf(
 ): AgentBudgetUsage {
   const { billed = 0, converted = 0, reserved = 0 } = figures;
   const spent = billed + converted;
+  const { stopped = spent >= of } = figures;
   return {
     period_start: "2026-12-01",
     time_zone: figures.zone ?? "UTC",
-    agent_stop_percent: 80,
+    agent_stop_percent: 100,
     ...(figures.shortOf === undefined
       ? {}
       : { short_of_percent: figures.shortOf }),
@@ -67,8 +70,8 @@ function usageOf(
         ? {}
         : { converted_in_workspace: figures.inWorkspace }),
       reserved,
-      agent_stopped: spent + reserved >= of * 0.8,
-      stopped: spent + reserved >= of,
+      agent_stopped: stopped,
+      stopped,
     },
     tokens: { spent: 0, reserved: 0 },
   };
@@ -184,28 +187,36 @@ describe("에이전트 월 예산", () => {
     }
   });
 
-  test("상태의 경계: 79%는 여유, 80%와 99%는 스스로 하는 일 멈춤, 100%는 멈춤, 예산 0은 기다리는 중이고 진행 중인 호출과 환산한 비용도 함께 센다", () => {
+  test("상태의 경계: 79%는 여유, 80%와 99%는 80% 이상 씀, 예산 0은 기다리는 중이고, 멈췄는지는 서버가 말한 대로다", () => {
     const limit = { cost_usd: 100 };
-    const at = (billed: number, reserved = 0, converted = 0) =>
-      budgetStateOf(limit, usageOf(limit, { billed, reserved, converted }));
+    const at = (billed: number, more: Parameters<typeof usageOf>[1] = {}) =>
+      budgetStateOf(limit, usageOf(limit, { billed, ...more }));
     expect([at(79), at(80), at(99), at(100)]).toEqual([
       "ok",
-      "own",
-      "own",
+      "near",
+      "near",
       "stop",
     ]);
-    expect([at(70, 9), at(70, 10), at(90, 10)]).toEqual(["ok", "own", "stop"]);
-    expect([at(70, 0, 10), at(0, 0, 100)]).toEqual(["own", "stop"]);
+    // What running calls hold comes back, so it stops nothing.
+    expect([at(70, { reserved: 30 }), at(70, { converted: 10 })]).toEqual([
+      "ok",
+      "near",
+    ]);
+    expect([
+      at(20, { stopped: true }),
+      at(20, { stopped: true, shortOf: 100 }),
+      at(20, { shortOf: 100 }),
+    ]).toEqual(["stop", "stop", "stop"]);
     const zero = { cost_usd: 0 };
     expect(budgetStateOf(zero, usageOf(zero))).toBe("zero");
   });
 
-  test("서버의 micros 정수 비교와 같다: 예산 $5.65에 $4.52는 80%라 스스로 하는 일 멈춤", () => {
+  test("서버의 micros 정수 비교와 같다: 예산 $5.65에 $4.52는 80%", () => {
     const limit = { cost_usd: 5.65 };
     expect(
       budgetStateOf(limit, usageOf(limit, { billed: 4.52 })),
       "소수 식은 79%라 여유로 읽는다",
-    ).toBe("own");
+    ).toBe("near");
     expect(budgetPercentOf(4.52, 5.65)).toBe(80);
   });
 
@@ -246,8 +257,8 @@ describe("에이전트 월 예산", () => {
       {
         cost_usd: 100,
         billed: 80,
-        text: "스스로 하는 일 멈춤",
-        status: "wait",
+        text: "80% 이상 씀",
+        status: "idle",
       },
       { cost_usd: 100, billed: 100, text: "멈춤", status: "failed" },
       { cost_usd: 0, billed: 0, text: "예산을 기다리는 중", status: "wait" },
@@ -272,22 +283,23 @@ describe("에이전트 월 예산", () => {
     }
   });
 
-  test("쓴 금액만으로는 보이지 않는 멈춤은 까닭을 말한다: 잡아 둔 금액을 더해 닿았거나, 남은 예산이 한 번 부르기에 모자란 때", async () => {
+  test("쓴 금액만으로는 보이지 않는 멈춤은 까닭을 말한다: 비용을 모르는 호출이 잡아 둔 금액을 더해 닿았거나, 남은 예산이 한 번 부르기에 모자란 때", async () => {
     const limit = { cost_usd: 20 };
-    const held = (percent: number) =>
-      `쓴 금액에 진행 중인 호출이 잡아 둔 금액을 더하면 예산의 ${percent}%에 닿아 멈췄습니다.`;
     const short = "남은 예산이 모델을 한 번 부르기에 모자라";
     for (const [figures, state, why] of [
-      [{ billed: 12, reserved: 5 }, "스스로 하는 일 멈춤", held(80)],
-      [{ billed: 12, reserved: 8 }, "멈춤", held(100)],
       [
-        { billed: 12, shortOf: 80 },
-        "스스로 하는 일 멈춤",
-        `${short} 스스로 하는 일을 멈췄습니다.`,
+        { billed: 12, reserved: 8, stopped: true },
+        "멈춤",
+        "비용을 아직 모르는 호출이 잡아 둔 금액을 더하면 예산을 다 써서 멈췄습니다.",
       ],
-      [{ billed: 12, shortOf: 100 }, "멈춤", `${short} 멈췄습니다.`],
-      [{ billed: 17 }, "스스로 하는 일 멈춤", null],
-      [{ billed: 12, reserved: 1 }, null, null],
+      [
+        { billed: 12, stopped: true, shortOf: 100 },
+        "멈춤",
+        `${short} 멈췄습니다.`,
+      ],
+      [{ billed: 20 }, "멈춤", null],
+      [{ billed: 17 }, "80% 이상 씀", null],
+      [{ billed: 12, reserved: 8 }, null, null],
     ] as const) {
       renderAt(
         CARD,

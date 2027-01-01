@@ -666,9 +666,6 @@ export function statusTool<Call extends { requestId: string }>(
                 held_usd: usage.costUsd.reserved,
                 month_from: usage.periodStart,
                 time_zone: usage.timeZone,
-                work_you_start_yourself: usage.costUsd.agentStopped
-                  ? "stopped"
-                  : "goes_on",
               }
             : {}),
           setup: setupOf(ask.agentId).budget,

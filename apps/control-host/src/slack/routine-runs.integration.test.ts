@@ -1606,7 +1606,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     });
   });
 
-  test("a run whose session ended on a budget account's refusal of its model call is recorded failed as budget_refused, not with no reason, and counts as a miss", async () => {
+  test("a run whose session ended on a budget account's refusal of its model call is recorded failed as budget_refused, not with no reason, and counts as no miss", async () => {
     const fixture = await agentInSlack();
     const routine = await routineOf(fixture);
     await pass();
@@ -1632,7 +1632,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     });
     expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
     expect(await stateOf(fixture, routine.id)).toEqual({
-      misses: 1,
+      misses: 0,
       runs: [["failed", "budget_refused"]],
     });
   });

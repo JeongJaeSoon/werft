@@ -186,7 +186,6 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     budgetReserveUnasked: "unanswered",
     budgetHeldUnasked: "unanswered",
     budgetAlert80: "own",
-    budgetAlert80Short: "own",
     budgetAlert100: "own",
     budgetAlert100Short: "own",
 
