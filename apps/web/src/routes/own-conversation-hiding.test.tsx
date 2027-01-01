@@ -418,6 +418,28 @@ describe("나와 에이전트의 대화", () => {
     }
   });
 
+  test("클립보드가 없는 주소에서 열어도 링크를 복사하지 못했다고 말한다", async () => {
+    at([], { [HIDING]: told() });
+    const user = await setupUser();
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: undefined,
+    });
+    try {
+      await user.click(
+        await screen.findByRole("button", { name: "대화 메뉴" }),
+      );
+      await user.click(
+        await screen.findByRole("menuitem", { name: "링크 복사" }),
+      );
+      await screen.findByText(/^링크를 복사하지 못했습니다/);
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
   test("대화 자체의 링크는 그 대화를 열고, 스레드로 찾지 않는다", async () => {
     const { api } = at([], { [HIDING]: told() }, "ko", `?topic=${shown}`);
     await screen.findByText("지금 뭐 하고 있어?");

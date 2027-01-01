@@ -12,6 +12,7 @@ import {
   RowMenuItem,
   Skeleton,
   Text,
+  writeClipboard,
 } from "@werft-ai/ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
@@ -134,15 +135,14 @@ export function ConversationMenu({
             <RowMenuItem
               onSelect={() => {
                 close()?.focus();
-                navigator.clipboard
-                  .writeText(topicLink(agentId, conversation))
-                  .then(
-                    () => notify(t("hiddenConversations.linkCopied")),
-                    () =>
-                      notify(t("hiddenConversations.copyLinkFailed"), {
-                        tone: "error",
-                      }),
-                  );
+                writeClipboard(topicLink(agentId, conversation)).then(
+                  (copied) =>
+                    copied
+                      ? notify(t("hiddenConversations.linkCopied"))
+                      : notify(t("hiddenConversations.copyLinkFailed"), {
+                          tone: "error",
+                        }),
+                );
               }}
             >
               {t("hiddenConversations.copyLink")}
