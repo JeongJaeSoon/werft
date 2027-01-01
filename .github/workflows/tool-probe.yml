@@ -1,0 +1,48 @@
+name: tool-probe
+# A measurement on a branch of its own, never merged.
+on:
+  push:
+    branches: [JeongJaeSoon/measure-tool-downloads]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Measure
+        env:
+          IMAGE: ghcr.io/jeongjaesoon/werft-worker:v0.10.0
+          MISE: mise-v2026.12.21-linux-x64
+        run: |
+          set -euo pipefail
+          docker pull -q "$IMAGE"
+          mkdir "$RUNNER_TEMP/mise" && cd "$RUNNER_TEMP/mise"
+          curl -sSfLO "https://github.com/jdx/mise/releases/download/v2026.12.21/$MISE"
+          curl -sSfLO "https://github.com/jdx/mise/releases/download/v2026.12.21/SHASUMS256.txt"
+          grep " ./$MISE\$" SHASUMS256.txt | sha256sum -c -
+          chmod 0755 "$MISE"
+          echo "mise: $(stat -c %s "$MISE") bytes, $(gzip -c "$MISE" | wc -c) gzipped; image: $(docker image inspect -f '{{.Size}}' "$IMAGE")"
+          cd "$GITHUB_WORKSPACE"
+          docker network create --internal probe
+          docker create --name probe-proxy \
+            -v "$PWD/.github/scripts/tool-probe-proxy.ts:/app/.github/scripts/proxy.ts:ro" \
+            -v "$PWD/apps/egress-proxy/src:/app/apps/egress-proxy/src:ro" \
+            "$IMAGE" bun /app/.github/scripts/proxy.ts
+          docker network connect --alias egress-proxy probe probe-proxy
+          docker start probe-proxy
+          for _ in $(seq 1 30); do
+            docker exec probe-proxy curl -sf -o /dev/null http://127.0.0.1:3128/healthz && break
+            sleep 1
+          done
+          tmpfs=rw,nosuid,nodev,noexec,size=268435456,uid=1000,gid=1000
+          docker run --rm --network probe --user 1000:1000 --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --memory 4608m --cpus 2 --pids-limit 512 \
+            --tmpfs "/tmp:$tmpfs" --tmpfs "/home/bun:$tmpfs" --volume /workspace \
+            -v "$RUNNER_TEMP/mise/$MISE:/usr/local/bin/mise:ro" \
+            -v "$PWD/.github/scripts/tool-probe-session.sh:/probe.sh:ro" \
+            "$IMAGE" bash /probe.sh
+          docker logs probe-proxy 2>&1 | grep -iE 'warn|error|refused' | tail -20 || true
