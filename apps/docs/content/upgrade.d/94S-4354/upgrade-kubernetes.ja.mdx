@@ -4,7 +4,7 @@
 
 Claude モデルを使うエージェントがある場合は、**上げる前に**次のことをします。
 
-1. 守りたいブランチごとに [GitHub の ruleset](/integrations/github#default-branch-protection) で強制 push と削除を止め、マージ前にレビューを必須にします。
+1. 守りたいブランチごとに [GitHub の ruleset](/integrations/github#default-branch-protection) で強制 push と削除を止め、マージ前にレビューを必須にします。必要な承認の数（**Required approvals**）は 1 以上にします。
 2. Wiki や issue、メッセージのように、ほかの人が読む場所に書き込む MCP ツールはオンにしないか、そのエージェントだけで[ブロック](/agents/mcp-servers#per-tool-permissions)します。
 
 既定のルールが止める側に判定する作業は、[`auto` で止まる作業](/agents/permissions#auto-blocks)にあります。
