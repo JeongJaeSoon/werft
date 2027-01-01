@@ -33,6 +33,12 @@ export const messageFiles = pgTable(
     turnSequence: integer("turn_sequence"),
     /** Its place among the files of its message, from 1. */
     position: integer(),
+    /**
+     * Where a file an earlier thread of the DM handed over is, until the
+     * session has its own copy. Null for an upload.
+     */
+    fromKey: text("from_key"),
+    fromVersion: text("from_version"),
     /** When the session got its own copy; the upload may go from then on. */
     storedAt: timestamp("stored_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
