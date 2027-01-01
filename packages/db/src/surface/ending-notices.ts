@@ -2,16 +2,16 @@ import { randomUUID } from "node:crypto";
 import {
   CHECK_ON_GITHUB,
   DEFAULT_USER_LOCALE,
-  endingNoticeWithResult,
+  endingNoticeWithLateWork,
 } from "@werft-ai/contracts";
 import {
   APPROVAL_WAIT_DEDUPE_PREFIX,
   surfaceOutboxSaid,
   waitsAtSaveDedupeKey,
   waitsAtSaveNoticeText,
-  waitsAtSaveWithResults,
+  waitsAtSaveWithLateWork,
 } from "@werft-ai/platform";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { userLocale } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { slackApps, slackInstallations, slackOutbox } from "../schema.ts";
@@ -177,7 +177,9 @@ async function tellAtSave(
 
 /**
  * Its thread's line and its direct messages keep their words but for what
- * nobody could confirm; a post Slack has is drawn again from its row.
+ * nobody could confirm; a post Slack has is drawn again from its row. Who
+ * could not see the session was told nothing of what the work was, and hears
+ * nothing of it now.
  */
 const cameOut: SessionEndingParts["cameOut"] = async (
   tx,
@@ -197,6 +199,7 @@ const cameOut: SessionEndingParts["cameOut"] = async (
           UNION ALL
           SELECT ${dedupeKeyOf(endingId, "")} || n.user_id FROM session_ending_notices n
             WHERE n.receipt_id = ${endingId}::uuid))`,
+        isNotNull(o.sessionId),
         inArray(o.status, ["pending", "sending", "sent"]),
         sql`${o.settleState} IS DISTINCT FROM 'abandoned'`,
       ),
@@ -205,13 +208,9 @@ const cameOut: SessionEndingParts["cameOut"] = async (
   for (const { id, body, kind } of rows) {
     const locale = body.locale ?? DEFAULT_USER_LOCALE;
     const text =
-      kind !== "approval_dm"
-        ? tools.length === 0
-          ? body.text
-          : waitsAtSaveWithResults(locale, body.text, tools)
-        : all === undefined
-          ? body.text
-          : endingNoticeWithResult(locale, body.text, all);
+      kind === "approval_dm"
+        ? endingNoticeWithLateWork(locale, body.text, all)
+        : waitsAtSaveWithLateWork(locale, body.text, tools);
     if (text === body.text) continue;
     await tx
       .update(o)

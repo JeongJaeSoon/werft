@@ -4,6 +4,7 @@ import {
   type EndingAskedAs,
   endingNoticeText,
   GITHUB_MCP_SERVER,
+  type LateWork,
   parseUserId,
   receiptActorSchema,
   relationHolds,
@@ -76,16 +77,13 @@ import {
   causeOf,
   type EndingMessages,
   kindsOf,
-  lateResultsOf,
+  lateWorkOf,
   namedWork,
   unconfirmedOf,
   unconfirmedWorkOf,
 } from "./ending-rows.ts";
 import { eventWithNeutralFields } from "./event-payload.ts";
-import {
-  GITHUB_TOOL_END_RECEIPTS,
-  tellsGitHubCallEnd,
-} from "./github-call-ends.ts";
+import { LATE_WORK_OF_TOOL, tellsGitHubCallEnd } from "./github-call-ends.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { ranOutLive } from "./pending-status.ts";
 import { askedNoMore, goOnFromSave, savedPointOf } from "./saved-point.ts";
@@ -147,7 +145,8 @@ export type SessionEndingParts = OutsideStopParticipation &
     cameOut(
       tx: Database,
       endingId: string,
-      results: ReturnType<typeof lateResultsOf>,
+      /** `tools`: the same, of the outside tools alone. */
+      late: { all: LateWork; tools: LateWork },
     ): Promise<void>;
   };
 
@@ -445,8 +444,8 @@ function receiptsLookAt(
 
 /**
  * The work with the end of each GitHub call whose receipt came after its
- * people were told, and what they were told saying so. Calls of one tool that
- * ended differently stay unconfirmed: nobody is told which was which.
+ * people were told, apart from those of its tool that are still unknown, and
+ * what they were told saying so.
  */
 async function withReceipts(
   tx: Database,
@@ -478,18 +477,21 @@ async function withReceipts(
           AND ${tellsGitHubCallEnd}`),
     ).map(({ request_id, outcome }) => [request_id, outcome]),
   );
-  const known = work.map((item): EndingWork => {
-    if (item.kind !== "tool" || item.outcome !== "unknown") return item;
-    const [outcome, ...others] = new Set(
-      (item.requestIds ?? []).map((id) => ended.get(id)),
-    );
-    return outcome === undefined || others.length > 0
-      ? item
-      : { ...item, outcome };
+  if (ended.size === 0) return [...work];
+  const known = work.flatMap((item): EndingWork[] => {
+    if (item.kind !== "tool" || item.outcome !== "unknown") return [item];
+    const { requestIds } = item;
+    if (requestIds === undefined) return [item];
+    return (["done", "not_done", "unknown"] as const).flatMap((outcome) => {
+      const ids = requestIds.filter(
+        (id) => (ended.get(id) ?? "unknown") === outcome,
+      );
+      return ids.length === 0 ? [] : [{ ...item, outcome, requestIds: ids }];
+    });
   });
-  if (known.some((item, at) => item !== work[at])) {
-    await parts.cameOut(tx, endingId, lateResultsOf(known));
-  }
+  const all = lateWorkOf(known);
+  const tools = lateWorkOf(known.filter(({ kind }) => kind === "tool"));
+  if (all && tools) await parts.cameOut(tx, endingId, { all, tools });
   return known;
 }
 
@@ -912,7 +914,7 @@ async function unfinishedCalls(
       server: github ? "GitHub" : call.server_id,
       tool: call.tool,
       ...(github &&
-        call.tool in GITHUB_TOOL_END_RECEIPTS &&
+        LATE_WORK_OF_TOOL[call.tool] !== undefined &&
         call.request_ids !== null && { requestIds: call.request_ids }),
     };
     return asksGitHub &&

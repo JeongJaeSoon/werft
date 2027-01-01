@@ -1,7 +1,7 @@
 import type {
   EndingAskedAs,
   EndingCause,
-  LateWorkResult,
+  LateWork,
   SessionId,
   UnconfirmedWorkKind,
 } from "@werft-ai/contracts";
@@ -71,8 +71,8 @@ export type UnseenEndingNotice = {
   endedAt: Date;
   /** For an owner who cannot see the session; else empty. */
   workKinds: UnconfirmedWorkKind[];
-  /** Absent while nobody can say how all of the work came out. */
-  result?: LateWorkResult | undefined;
+  /** Absent before any was confirmed, and for who cannot see the session. */
+  late?: LateWork | undefined;
   /** Whether a push to GitHub can keep what the session cannot save. */
   pushable: boolean;
   toldAt: Date;

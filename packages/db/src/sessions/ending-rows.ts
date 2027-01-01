@@ -2,8 +2,7 @@ import {
   CUT_OFF_TURN_REASONS,
   checkpointBlockReasonSchema,
   type EndingCause,
-  LATE_WORK_RESULT_VALUES,
-  type LateWorkResult,
+  type LateWork,
   parseSessionId,
   type UnconfirmedWork,
 } from "@werft-ai/contracts";
@@ -51,6 +50,7 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
+import { LATE_WORK_OF_TOOL } from "./github-call-ends.ts";
 import { sessionAlias } from "./session-fragments.ts";
 import { silentSince } from "./silent-worker.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
@@ -219,29 +219,21 @@ const isUnconfirmed = (item: EndingWork) =>
 export const unconfirmedOf = (work: readonly EndingWork[] | null) =>
   (work ?? []).filter(isUnconfirmed);
 
-/** The tools whose calls' ends could still come once people were told. */
-const lateTools = (work: readonly EndingWork[] | null) =>
-  (work ?? []).flatMap((item) =>
-    item.kind === "tool" && item.requestIds !== undefined ? [item] : [],
-  );
-
-/**
- * How work its people were told is unconfirmed came out since: `tools` once
- * each tool of it did, in every way one of them did; `all` once nothing is
- * left and it all came out the same.
- */
-export function lateResultsOf(work: readonly EndingWork[] | null): {
-  tools: LateWorkResult[];
-  all?: LateWorkResult;
-} {
-  const left = unconfirmedOf(work);
-  if (left.some(({ kind }) => kind === "tool")) return { tools: [] };
-  const came = new Set(lateTools(work).map(({ outcome }) => outcome));
-  const tools = LATE_WORK_RESULT_VALUES.filter((result) => came.has(result));
-  const [all, other] = tools;
-  return left.length > 0 || all === undefined || other !== undefined
-    ? { tools }
-    : { tools, all };
+/** What of the work was confirmed once its people were told it was not, if any. */
+export function lateWorkOf(
+  work: readonly EndingWork[] | null,
+): LateWork | undefined {
+  const came_out = (work ?? []).flatMap((item): LateWork["came_out"] => {
+    if (item.kind !== "tool" || item.requestIds === undefined) return [];
+    const name = LATE_WORK_OF_TOOL[item.tool];
+    return name !== undefined &&
+      (item.outcome === "done" || item.outcome === "not_done")
+      ? [{ work: name, result: item.outcome }]
+      : [];
+  });
+  return came_out.length === 0
+    ? undefined
+    : { came_out, left: unconfirmedOf(work).length > 0 };
 }
 
 /** And what was confirmed as done. */
@@ -559,9 +551,15 @@ export function createPostgresEndingNoticeStore(
               ofAgent !== null && named.has(ofAgent) ? row.agentName : null,
             session: sees ? { title } : null,
             workKinds: unseen
-              ? kindsOf([...unconfirmedOf(work), ...lateTools(work)])
+              ? kindsOf(
+                  (work ?? []).filter(
+                    (item) =>
+                      isUnconfirmed(item) ||
+                      (item.kind === "tool" && item.requestIds !== undefined),
+                  ),
+                )
               : [],
-            result: lateResultsOf(work).all,
+            late: sees ? lateWorkOf(work) : undefined,
           };
         },
       );

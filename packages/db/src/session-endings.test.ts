@@ -1541,8 +1541,12 @@ describe("who is told", () => {
   });
 
   test.each([
-    ["done", "The work in progress was done.", undefined],
-    ["not_done", "The work in progress was not done.", { status: 405 }],
+    ["done", "closed: Fix the build\nThe PR was merged.", undefined],
+    [
+      "not_done",
+      "closed: Fix the build\nThe PR was not merged.",
+      { status: 405 },
+    ],
   ] as const)(
     "how a GitHub call of a closed session came out, once its receipt does, where they were told it was unconfirmed: %s",
     async (result, said, failed) => {
@@ -1566,9 +1570,36 @@ describe("who is told", () => {
         .update(slackOutbox)
         .set({ status: "failed" })
         .where(eq(slackOutbox.agentId, w.agentId));
-      expect(await inbox(w, w.requester)).toMatchObject([{ result }]);
+      expect(await inbox(w, w.requester)).toMatchObject([
+        { late: { came_out: [{ work: "merge", result }], left: false } },
+      ]);
     },
   );
+
+  test("[보안] nothing of how it came out, when they cannot see the session", async () => {
+    const w = await world();
+    await linkSlack(w, w.requester);
+    const s = await working(w);
+    await inPrivateChannel(s, []);
+    const id = randomUUID();
+    await called(s, GITHUB, "merge_pull_request", id);
+    await end(s, "terminate");
+    await pass();
+    const dm = async () => (await dmsOf(w))[0];
+    const before = await dm();
+    expect(before?.sessionId).toBeNull();
+    await wrote(s, "merge_pull_request", id);
+    await pass();
+    expect(await unconfirmedWorkOf(db, s.sessionId)).toEqual([]);
+    expect((await dm())?.body).toEqual(before?.body ?? {});
+    await db
+      .update(slackOutbox)
+      .set({ status: "failed" })
+      .where(eq(slackOutbox.agentId, w.agentId));
+    const [notice] = await inbox(w, w.requester);
+    expect(notice?.session).toBeNull();
+    expect(notice?.late).toBeUndefined();
+  });
 
   test("nobody, of a session an owner hid", async () => {
     const w = await world();
@@ -3422,24 +3453,30 @@ describe("a session cut off after its last save", () => {
         return { w, s, lines, ends, owed };
       }
       type GitHubWrite = keyof typeof GITHUB_TOOL_END_RECEIPTS;
-      const CUT_OFF = "I was cut off while using an outside tool.";
-      const UNSURE = `${CUT_OFF} I couldn't confirm whether that work was done.`;
-      const DONE = `${CUT_OFF} That work was done.`;
-      const NOT_DONE = `${CUT_OFF} That work was not done.`;
+      const UNSURE =
+        "I was cut off while using an outside tool. I couldn't confirm whether that work was done.";
+      const COMMENTED =
+        "I was cut off while posting a GitHub comment. The comment was posted.";
+      const MERGED = "I was cut off while merging the PR. The PR was merged.";
+      const NOT_MERGED =
+        "I was cut off while merging the PR. The PR was not merged.";
 
       test.each([
-        "comment_pull_request",
-        "merge_pull_request",
-        "dispatch_workflow",
+        ["comment_pull_request", COMMENTED],
+        ["merge_pull_request", MERGED],
+        [
+          "dispatch_workflow",
+          "I was cut off while starting a workflow. The run was started.",
+        ],
       ] as const)(
         "%s was done: the same line, and still only a person's message takes the work on",
-        async (tool) => {
+        async (tool, said) => {
           const { s, lines, ends, owed } = await toldOf(tool);
           const before = await turnsOf(s);
           expect(await owed()).toBe(false);
           await ends(0);
           expect(await pass()).toBe(0);
-          expect(await lines()).toEqual([DONE]);
+          expect(await lines()).toEqual([said]);
           expect(await owed()).toBe(true);
           expect(await readable(s)).toMatchObject({
             waits: true,
@@ -3455,30 +3492,27 @@ describe("a session cut off after its last save", () => {
         await says(s, "go on");
         await ends(0);
         await pass();
-        expect(await lines()).toEqual([DONE]);
+        expect(await lines()).toEqual([MERGED]);
       });
 
-      test("not while GitHub did not answer it, nor while another call is unknown", async () => {
+      test("one by one, with what is still unknown said so to the last", async () => {
         const { lines, ends } = await toldOf(
+          "merge_pull_request",
           "merge_pull_request",
           "comment_pull_request",
         );
+        // GitHub gave no answer to this one: it may have been done.
         await ends(0, { status: null, unanswered: true });
-        await ends(1);
         await pass();
         expect(await lines()).toEqual([UNSURE]);
-      });
-
-      test("each way one did, where GitHub refused one of them", async () => {
-        const { lines, ends } = await toldOf(
-          "merge_pull_request",
-          "comment_pull_request",
+        await ends(1, { status: 405 });
+        await pass();
+        expect(await lines()).toEqual([NOT_MERGED, UNSURE]);
+        await ends(2);
+        await pass();
+        expect((await lines())?.toSorted()).toEqual(
+          [NOT_MERGED, COMMENTED, UNSURE].toSorted(),
         );
-        await ends(0, { status: 405 });
-        await pass();
-        await ends(1);
-        await pass();
-        expect(await lines()).toEqual([DONE, NOT_DONE]);
       });
     });
 
