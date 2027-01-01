@@ -425,7 +425,7 @@ integration("budget accounts on PostgreSQL", () => {
       [80, "reserved"],
       [99, "reserved"],
       [100, "refused"],
-    ])("%i%% used: %s", async (percent, expected) => {
+    ] as const)("%i%% used: %s", async (percent, expected) => {
       for (const rootKind of ROOTS) {
         const choice = agent(rootKind);
         await usedTo(choice, percent);
