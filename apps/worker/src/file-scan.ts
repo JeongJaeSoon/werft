@@ -19,16 +19,11 @@ export type PdfText = (
   bounds: { maxBytes: number; deadline: number },
 ) => Promise<string | null>;
 
-class Unchecked extends Error {
-  constructor(readonly why: string) {
-    super("The file could not be checked");
-  }
-}
 /** `form`: locked, broken or of no form that is known here. */
-const unchecked = (why = "form") => new Unchecked(why);
+const unchecked = (code = "form") =>
+  Object.assign(new Error("The file could not be checked"), { code });
 
 const whyOf = (error: unknown): string => {
-  if (error instanceof Unchecked) return error.why;
   const { code, name } = (error ?? {}) as { code?: unknown; name?: unknown };
   return String(code ?? name ?? "error");
 };
