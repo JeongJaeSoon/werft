@@ -636,9 +636,11 @@ start="$(jq -r '.items[] | select(.kind == "ConfigMap") | "-n \(.metadata.namesp
 # shellcheck disable=SC2086 # two words and a name, all from the shape
 kubectl get $start -o name || fail "the chart drew no start script ConfigMap the scheduler names (${start})"
 docker_rules "$(jq -c '.items[] | select(.kind == "Pod")' <<<"$shape")" "${fullname}-docker-pods-"
-# The check gives up after 240 seconds; the loop before it takes up to 30.
+pod_security_words
+# The check gives up after 240 seconds, and on its other Pod after 90 before
+# that; the loop before it takes up to 30.
 found=""
-for _ in $(seq 1 300); do
+for _ in $(seq 1 390); do
   found="$(k exec deploy/postgres -- psql -U postgres -d sessions -Atc \
     "SELECT verdict, reason_codes, details FROM isolation_checks WHERE kind = 'docker' ORDER BY checked_at DESC LIMIT 1")"
   [ -z "$found" ] || break

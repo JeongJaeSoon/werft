@@ -5,8 +5,8 @@ import type {
 import { and, eq, isNull, ne, notExists, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
+  agentMcpServerSettings,
   agents,
-  agentWorkspaceMcpServersOff,
   routines,
   surfaceBindings,
   workspaceMcpServers,
@@ -18,7 +18,7 @@ import { agentAccountOn } from "./channel-agent-account.ts";
  * What calls the server with `subject`'s connection now: the agents it is on
  * for, their channels, and the routines that are on. A channel, and a
  * routine by its channel, goes with the agent's own account where that is
- * connected and switched on there (`chooseMcpAccount`), else with the
+ * connected and switched on there (`chosenMcpConnection`), else with the
  * workspace's.
  */
 async function workspaceMcpImpact(
@@ -50,11 +50,12 @@ async function workspaceMcpImpact(
     notExists(
       db
         .select({ one: sql`1` })
-        .from(agentWorkspaceMcpServersOff)
+        .from(agentMcpServerSettings)
         .where(
           and(
-            eq(agentWorkspaceMcpServersOff.agentId, agents.id),
-            eq(agentWorkspaceMcpServersOff.serverId, id),
+            eq(agentMcpServerSettings.agentId, agents.id),
+            eq(agentMcpServerSettings.serverId, id),
+            eq(agentMcpServerSettings.state, "off"),
           ),
         ),
     ),

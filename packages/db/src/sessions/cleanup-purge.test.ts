@@ -536,7 +536,7 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     VALUES (${attemptId}, gen_random_uuid(), 1, 'notes.md')`);
 
   // A push request the session's turn asked for, and the pull request it
-  // opened, which no outcome names yet.
+  // opened.
   const pushRequestId = randomUUID();
   const pushReceipt = await receipt(ownerId);
   await db.execute(sql`
@@ -565,12 +565,18 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     INSERT INTO push_follow_ups (push_request_id, session_id, message)
     VALUES (${pushRequestId}::uuid, ${id}, ${words})`);
   await db.execute(sql`
-    INSERT INTO pull_requests (session_id, url, push_request_id, owner_id,
-      repository_id, number, head, base, receipt_id, created_at)
-    VALUES (${id}, ${`https://example.invalid/pr/${sessionId}`},
-      ${pushRequestId}::uuid, ${ownerId}, 'sample-app', 7,
-      ${`agent/${sessionId}`}, 'main', ${pushReceipt}::uuid,
-      now() - interval '44 days')`);
+    INSERT INTO session_outcomes (id, session_id, type, url, owner_id,
+      repository_id, external_id, state, state_changed_at, metadata,
+      receipt_id, created_at)
+    VALUES (gen_random_uuid(), ${id}, 'github_pull_request',
+      ${`https://example.invalid/pr/${sessionId}`}, ${ownerId}, 'sample-app',
+      '7', 'open', now() - interval '44 days',
+      ${JSON.stringify({ head: `agent/${sessionId}`, base: "main" })}::jsonb,
+      ${pushReceipt}::uuid, now() - interval '44 days')`);
+  // The first versions kept the push request on a row of their own table.
+  await db.execute(sql`
+    UPDATE pull_requests SET push_request_id = ${pushRequestId}::uuid
+    WHERE session_id = ${id}`);
 
   await db.execute(sql`
     INSERT INTO task_thread_mirrors (workspace_id, agent_id,
@@ -679,6 +685,7 @@ async function keptRowsOf(s: Seeded): Promise<Record<string, number>> {
     "tool_calls",
     "tool_descriptions",
     "pull_requests",
+    "session_outcomes",
     "session_links",
     "conversation_inputs",
     "session_cleanups",
@@ -1427,17 +1434,29 @@ describe("the rows of a purged session", () => {
   test("a pull request the session opened stays listed, no longer naming its push request", async () => {
     const s = await closedSession();
     await fill(s);
-    await deleted(s.sessionId);
     const url = `https://example.invalid/pr/${s.sessionId}`;
-    const listed = () =>
-      count(sql`
-        SELECT count(*)::int AS n FROM session_outcomes
-        WHERE session_id = ${s.sessionId}::uuid
-          AND type = 'github_pull_request' AND url = ${url}`);
-    expect(await listed()).toBe(0);
+    // Another whose state was never read is kept as any is.
+    await db.execute(sql`
+      INSERT INTO session_outcomes (id, session_id, type, url, owner_id, state,
+        state_changed_at, metadata)
+      SELECT gen_random_uuid(), session_id, 'github_pull_request_unread',
+        url || '/unread', owner_id, state, state_changed_at, metadata
+      FROM session_outcomes WHERE session_id = ${s.sessionId}::uuid AND url = ${url}`);
+    await deleted(s.sessionId);
+    const kept = async () =>
+      rowsOf(
+        await db.execute(sql`
+          SELECT type, url, metadata FROM session_outcomes
+          WHERE session_id = ${s.sessionId}::uuid ORDER BY url`),
+      );
+    const before = await kept();
+    expect(before).toMatchObject([
+      { type: "github_pull_request", url },
+      { type: "github_pull_request_unread", url: `${url}/unread` },
+    ]);
 
     await run();
-    expect(await listed()).toBe(1);
+    expect(await kept()).toEqual(before);
     expect(
       rowsOf(
         await db.execute(sql`

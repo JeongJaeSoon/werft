@@ -34,6 +34,7 @@ import {
   checkpoints,
   events,
   executions,
+  launchPlans,
   queueMessages,
   receipts,
   sessions,
@@ -558,6 +559,7 @@ describe("PostgresSchedulerStore", () => {
         capacityWaitSince: null,
         claimed: false,
         desiredState: "running",
+        docker: false,
         executionId: intent.executionId,
         generation: 1,
         // Handed back exactly as the reservation stored it.
@@ -588,6 +590,7 @@ describe("PostgresSchedulerStore", () => {
         capacityWaitSince: null,
         claimed: false,
         desiredState: "running",
+        docker: false,
         executionId: "exec-legacy",
         generation: 1,
         image: null,
@@ -609,6 +612,37 @@ describe("PostgresSchedulerStore", () => {
         runtime: null,
         sessionId: legacySession,
       },
+    ]);
+    // Where the provider looks for it is what its own plan says.
+    const [plan] = await db
+      .insert(launchPlans)
+      .values({
+        sessionId,
+        workerLaunchId: intent.executionId,
+        outcome: "launch",
+        level: "highest",
+        runtime: "highest",
+        decidedBy: "installation",
+        installedStandard: true,
+        installedHighest: true,
+        installedDocker: true,
+        dockerRequested: true,
+        dockerPolicy: "repository",
+        docker: true,
+      })
+      .returning({ id: launchPlans.id });
+    await db
+      .update(workerLaunches)
+      .set({ planId: plan?.id ?? null })
+      .where(eq(workerLaunches.executionId, intent.executionId));
+    expect(
+      (await store.listActiveExecutions("local_docker")).map((row) => [
+        row.executionId,
+        row.docker,
+      ]),
+    ).toEqual([
+      [intent.executionId, true],
+      ["exec-legacy", false],
     ]);
     // Three launches hold slots; the stranded executions row holds none.
     expect((await store.inspectDemand({ limit: 1 })).activeExecutionCount).toBe(

@@ -263,6 +263,7 @@ export {
 } from "./private-channel-scope.ts";
 export { storedProgressNote } from "./progress-notes.ts";
 export { usageEstimated } from "./provider-usage.ts";
+export { isPullRequestRow } from "./pull-request-rows.ts";
 export {
   closeToPurge,
   emptyJoinedSlackTurns,

@@ -27,10 +27,9 @@ import {
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import {
+  agentMcpServerSettings,
   agentReleases,
   agentVersions,
-  agentWorkspaceMcpServers,
-  agentWorkspaceMcpServersOff,
   conversations,
   receipts,
   sessions,
@@ -155,11 +154,13 @@ integration("workspace MCP servers in the claim and the egress", () => {
       await server(workspaceId, `more${i}`, ["read"]);
     }
     if (options.on === false) {
-      await db.insert(agentWorkspaceMcpServersOff).values(
+      await db.insert(agentMcpServerSettings).values(
         [tracker, wiki].map((serverId) => ({
           agentId,
           workspaceId,
           serverId,
+          state: "off" as const,
+          stateAt: new Date(),
         })),
       );
     }
@@ -591,15 +592,13 @@ integration("workspace MCP servers in the claim and the egress", () => {
         generation: 2,
       });
 
-      await db
-        .insert(agentWorkspaceMcpServersOff)
-        .values({ agentId, workspaceId, serverId: tracker });
-      expect((await stateOf(sessionId, "tracker"))?.available).toBe(false);
-      // The row an older control-host saves for a server on does not turn
-      // an off pair back on.
-      await db
-        .insert(agentWorkspaceMcpServers)
-        .values({ agentId, workspaceId, serverId: tracker });
+      await db.insert(agentMcpServerSettings).values({
+        agentId,
+        workspaceId,
+        serverId: tracker,
+        state: "off",
+        stateAt: new Date(),
+      });
       expect((await stateOf(sessionId, "tracker"))?.available).toBe(false);
 
       await db

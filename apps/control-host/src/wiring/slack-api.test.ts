@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { SlackApiError } from "@werft-ai/chat-slack";
 import * as schema from "@werft-ai/db";
 import { formatTraceparent } from "@werft-ai/observability";
 import { createOtelTracer } from "@werft-ai/observability/otel";
 import {
+  callerFor,
   type DeletionRecord,
   SecretKey,
   type SurfaceInboundEventInput,
@@ -196,6 +198,76 @@ test("a session's place decides what its attempt fetches, but for the repositori
   await ran(2, restoring.attemptId);
   expect(await both()).toEqual([OFF, OFF]);
   await client.close();
+});
+
+describe("the wired channel lookup", () => {
+  test.each([
+    // A public channel Slack does not find was deleted.
+    ["gone", true],
+    // A private one the bot was taken out of hides from it just the same.
+    ["left", undefined],
+    ["stale", undefined],
+    ["unchanged", undefined],
+  ] as const)(
+    "a channel Slack does not find, whose binding is then %s: said to be deleted, %p",
+    async (binding, deleted) => {
+      const workspaceId = crypto.randomUUID();
+      const agentId = crypto.randomUUID();
+      const installationId = crypto.randomUUID();
+      const asked: unknown[][] = [];
+      const allow = async () => ({ outcome: "allow" });
+      // Only what the lookup reaches; the rest of the stage is never touched.
+      const stage = wireSlackServices({
+        access: { authorization: { authorize: allow, decide: allow } },
+        appStore: {
+          findForAgent: async () => ({
+            id: crypto.randomUUID(),
+            workspaceId,
+            appId: "A0NOTES",
+            state: "created",
+          }),
+        },
+        secrets: () => ({ get: async () => "a bot's" }),
+        config: { tokens: {}, api: {} },
+        welcome: { finalize: async () => {} },
+        inbox: {},
+        botApi: {
+          channelInfo: async () => {
+            throw new SlackApiError(
+              "conversations.info",
+              "channel_not_found",
+              true,
+            );
+          },
+        },
+        bindings: {
+          list: async () => [{ channelId: "C0ONE", installationId }],
+          channelNotFound: async (...about: unknown[]) => {
+            asked.push(about);
+            return binding;
+          },
+        },
+      } as unknown as SlackServicesStageDeps);
+      const caller = callerFor(
+        {
+          kind: "user",
+          id: crypto.randomUUID(),
+          workspace_id: workspaceId,
+          role: "owner",
+          scopes: [],
+        },
+        { kind: "web" },
+        crypto.randomUUID(),
+      );
+      const { items } = await stage.channels.lookupSlackChannels(
+        caller,
+        agentId,
+        { ids: ["C0ONE"] },
+      );
+      expect(items.map((item) => item.deleted)).toEqual([deleted]);
+      expect(asked).toEqual([[installationId, "C0ONE", expect.any(Number)]]);
+    },
+  );
 });
 
 describe("the wired events service", () => {

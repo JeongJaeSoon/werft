@@ -168,7 +168,7 @@ describe("[보안] before whom the work's own accounts are used", () => {
     return colleague;
   }
   const audience = async () =>
-    (await callOf(await handedOn(), world.receiver.agentId)).audience?.kind;
+    (await callOf(await handedOn(), world.receiver.agentId)).place?.kind;
 
   test("not the team's, where one of the giver's readers is outside the team", async () => {
     const colleague = await twoTeams();
@@ -225,7 +225,7 @@ describe("[보안] before whom the work's own accounts are used", () => {
       const set = (disabledAt: Date | null) =>
         db.update(table).set({ disabledAt }).where(eq(id, outside));
       const kind = async () =>
-        (await callOf(sessionId, world.receiver.agentId)).audience?.kind;
+        (await callOf(sessionId, world.receiver.agentId)).place?.kind;
       expect(await kind()).toBe("wide_web");
       await set(new Date());
       expect(await kind()).toBe("team_web");
@@ -244,8 +244,8 @@ describe("[보안] before whom the work's own accounts are used", () => {
     await twoTeams();
     const dm = await placeOf(db, world, "dm");
     const sessionId = await handedOn(handInThread(db, world, dm, "private"));
-    const { audience } = await callOf(sessionId, world.receiver.agentId);
-    expect(audience?.kind).toBe("personal");
+    const { place } = await callOf(sessionId, world.receiver.agentId);
+    expect(place?.kind).toBe("personal");
   });
 
   test.each([
@@ -259,8 +259,8 @@ describe("[보안] before whom the work's own accounts are used", () => {
       const sessionId = await handedOn(handInThread(db, world, channel, null));
       if (kind === null) await db.delete(surfaceBindings);
       else await db.update(surfaceBindings).set({ surfaceKind: kind });
-      const { audience } = await callOf(sessionId, world.receiver.agentId);
-      expect(audience?.kind).toBe(before);
+      const { place } = await callOf(sessionId, world.receiver.agentId);
+      expect(place?.kind).toBe(before);
     },
   );
 });
@@ -312,8 +312,8 @@ describe.each(["session", "thread"] as const)(
             .set({ agentAccount: true })
             .where(eq(surfaceBindings.agentId, world[who].agentId));
         }
-        const { audience } = await callOf(sessionId, receiver.agentId);
-        expect(audience).toMatchObject({
+        const { place } = await callOf(sessionId, receiver.agentId);
+        expect(place).toMatchObject({
           kind: "channels",
           channels: [{ agentAccount }],
         });

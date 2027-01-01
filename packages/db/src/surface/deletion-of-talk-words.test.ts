@@ -6,6 +6,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresTalkFoldStore } from "../conversations/topic-summaries.ts";
+import { moveWebInputTexts } from "../conversations/web-input-texts.ts";
 import { markDeletionsReplayed, servedBy } from "../memory/deletion-replay.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -195,6 +196,58 @@ describe("of a talk that is in Slack too", () => {
     });
     expect(await rowsHolding(db, word)).toEqual({});
   });
+
+  test.each(["on its turn and in the old place", "in the old place alone"])(
+    "a web message whose text is %s goes from both, and the next API start gives it no turn",
+    async (where) => {
+      const s = await talkInSlack();
+      const [word, kept] = [randomUUID(), randomUUID()];
+      const ids: string[] = [];
+      for (const text of [word, kept]) {
+        const { receipt } = await s.dm.writeOnWeb(text);
+        ids.push(receipt.inputId);
+        await db.execute(sql`
+          UPDATE conversation_inputs SET body = ${text}
+          WHERE id = ${receipt.inputId}::uuid`);
+        if (where === "in the old place alone") {
+          await db.execute(sql`
+            WITH i AS (
+              SELECT id, conversation_turn_id AS turn FROM conversation_inputs
+              WHERE id = ${receipt.inputId}::uuid),
+            old AS (
+              UPDATE conversation_inputs SET conversation_turn_id = NULL,
+                body_sha256 = NULL WHERE id IN (SELECT id FROM i))
+            DELETE FROM conversation_turns WHERE id IN (SELECT turn FROM i)`);
+        }
+      }
+      const { ts } = await s.dm.mirrored(ids[0] as never);
+      const reply = await s.dm.writeInSlack("go on", ts);
+      const held = await rowsHolding(db, word);
+      expect(held).toHaveProperty(["conversation_inputs.body"]);
+      await remove({
+        workspaceId: s.workspaceId,
+        topicId: reply.topicId,
+        sessionIds: [],
+      });
+      expect(await rowsHolding(db, word)).toEqual({});
+      expect(await rowsHolding(db, kept)).toHaveProperty([
+        "conversation_inputs.body",
+      ]);
+
+      await moveWebInputTexts(db);
+      // Its place in Slack is what stays of it.
+      expect(
+        rowsOf(
+          await db.execute(sql`
+            SELECT body, conversation_turn_id AS turn FROM conversation_inputs
+            WHERE id = ${ids[0]}::uuid`),
+        ),
+      ).toEqual([{ body: "", turn: null }]);
+      expect(await rowsHolding(db, kept)).toMatchObject({
+        "conversation_turns.input_text": 1,
+      });
+    },
+  );
 
   test("the talk's summary loses what was made of the message a thread is under, and keeps the rest", async () => {
     const s = await talkInSlack();

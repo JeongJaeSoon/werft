@@ -266,6 +266,7 @@ domains:
       - packages/client/
       - packages/storage/
       - apps/docs/content/docs/run-server/self-hosting/reference/metrics.
+      - apps/docs/src/lib/access-by-place.
       - docs/api/
       - docs/architecture/settings.md
       - docs/openapi.json
@@ -352,6 +353,7 @@ domains:
       - tests/interrupt-flow.
       - tests/key-custody.
       - tests/lease-clock.
+      - tests/mcp-connection-copies.
       - tests/park-resume-flow.
       - tests/session-turn-clock.
       - tests/tool-call-audit.

@@ -21,7 +21,7 @@ import {
   type Caller,
   callerFor,
 } from "../packages/platform/src/access-control/index.ts";
-import { ownAccountMode } from "../packages/platform/src/extensions/index.ts";
+import { ownAccountMode } from "../packages/platform/src/access-control/use/mcp-connection-rules.ts";
 import {
   type MemoryAudience,
   memoryFoldersFor,

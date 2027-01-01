@@ -10,7 +10,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { insertPullRequestOutcome } from "../action/pull-requests.ts";
+import { createPostgresPullRequests } from "../action/pull-requests.ts";
 import {
   createPostgresAchievementJudgments,
   createPostgresJudgmentEgress,
@@ -190,39 +190,25 @@ async function turn(
 }
 
 let nextNumber = 10;
-/** A pull request the session opened, as the PR service writes it. */
+/** A pull request the session opened. */
 async function pullRequest(workspaceId: string, sessionId: string) {
   nextNumber += 1;
-  const receiptId = randomUUID();
-  await db.insert(schema.receipts).values({
-    id: receiptId,
+  await createPostgresPullRequests(db).savePullRequest({
     ownerId: workspaceId,
-    operation: "open_pull_request",
-    targetRef: { session_id: sessionId, turn_id: null, request_id: null },
-    status: "succeeded",
-    result: {},
-    error: null,
+    sessionId,
     actor: {
       principal: { kind: "api_key", id: "key-achievements" },
       actor_user_id: null,
       agent_id: null,
     },
+    repositoryId: "app",
+    number: nextNumber,
+    url: `https://github.com/acme/app/pull/${nextNumber}`,
+    title: "Retry failed payments",
+    head: `agent/${sessionId}`,
+    base: "main",
+    created: true,
   });
-  await db.transaction((tx) =>
-    insertPullRequestOutcome(tx, {
-      ownerId: workspaceId,
-      sessionId,
-      url: `https://github.com/acme/app/pull/${nextNumber}`,
-      repositoryId: "app",
-      number: nextNumber,
-      title: "Retry failed payments",
-      head: `agent/${sessionId}`,
-      base: "main",
-      adopted: false,
-      receiptId,
-      createdAt: new Date(),
-    }),
-  );
 }
 
 /** Runs the session's queued judgment now, past its quiet time. */

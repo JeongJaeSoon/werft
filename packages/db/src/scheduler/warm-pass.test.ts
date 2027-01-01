@@ -8,10 +8,12 @@ import {
   InstallationConfigUnavailableError,
   type LaunchIntent,
   LaunchOutcomeUnknownError,
+  type ResourceRef,
   runScheduler,
   type SchedulerLogger,
   type SchedulerOptions,
   type SchedulerRunSummary,
+  type TerminateOptions,
   type WarmLaunchIntent,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -94,8 +96,10 @@ class PodBackend implements ExecutionBackend {
     };
   }
 
-  async inspect(ref: ExecutionRef): Promise<ExecutionObservation> {
+  async inspect(ref: ResourceRef): Promise<ExecutionObservation> {
     this.calls.push("inspect");
+    // None here runs with Docker, and the pass says so.
+    if (ref.docker !== false) throw new Error("asked without its docker");
     const pod = this.pods.get(nameOf(ref));
     return {
       found: pod !== undefined,
@@ -118,8 +122,12 @@ class PodBackend implements ExecutionBackend {
     }));
   }
 
-  async terminate(ref: ExecutionRef) {
+  async terminate(ref: ResourceRef, options: TerminateOptions = {}) {
     this.calls.push("terminate");
+    // An orphan, which is pinned, has no row to say it.
+    if (ref.docker !== false && options.providerRef === undefined) {
+      throw new Error("asked without its docker");
+    }
     return this.pods.delete(nameOf(ref))
       ? { outcome: "terminated" as const, providerRef: nameOf(ref) }
       : { outcome: "absent" as const };
