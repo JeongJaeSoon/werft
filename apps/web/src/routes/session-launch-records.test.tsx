@@ -108,9 +108,9 @@ describe("the session's isolation level and launch records", () => {
   }
 
   for (const [locale, said, guide] of [
-    ["ko", sessionsKo["session.docker.note"], "자세히"],
-    ["en", sessionsEn["session.docker.note"], "Learn more"],
-    ["ja", sessionsJa["session.docker.note"], "詳しく"],
+    ["ko", sessionsKo["session.docker.note"], "문서 보기"],
+    ["en", sessionsEn["session.docker.note"], "Open the docs"],
+    ["ja", sessionsJa["session.docker.note"], "ドキュメントを開く"],
   ] as const) {
     test(`under the level, a session with Docker says what its tools can read in ${locale}`, async () => {
       renderAt(

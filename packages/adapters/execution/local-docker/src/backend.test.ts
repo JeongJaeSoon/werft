@@ -4455,6 +4455,7 @@ describe("LocalDockerBackend workspace volumes", () => {
       [LABELS.installation]: "test-a",
       [LABELS.managed]: "true",
       [LABELS.sessionId]: intentFor().sessionId,
+      [VOLUME_LABELS.gcAge]: "fixed",
       [VOLUME_LABELS.workspaceQuota]: `enforced:${QUOTA_BYTES}`,
     });
     // Naming a volume in `Mounts` is enough for Docker to conjure an
@@ -4888,8 +4889,21 @@ describe("LocalDockerBackend workspace GC", () => {
     const madeAt = new Date();
     docker.addVolume("werft-ws-test-a-new", ours, null, madeAt.toISOString());
     expect(await backend.listWorkspaces()).toEqual([
-      { createdAt: madeAt, id: "werft-ws-test-a-new", sessionId: "session-1" },
+      {
+        ageFixed: false,
+        createdAt: madeAt,
+        id: "werft-ws-test-a-new",
+        sessionId: "session-1",
+      },
     ]);
+  });
+
+  test("a launch's own volume is listed as made under the fixed age, one without the label is not", async () => {
+    await backend.ensureExecution(intentFor());
+    docker.addVolume("werft-ws-test-a-older", ours);
+    expect(
+      (await backend.listWorkspaces()).map(({ ageFixed }) => ageFixed).sort(),
+    ).toEqual([false, true]);
   });
 
   test("a volume with no session label is reported, not judged by its name", async () => {
@@ -5063,6 +5077,7 @@ describe("LocalDockerBackend volume naming settings", () => {
       volume.name.startsWith(OTHER.volumeNamePrefix),
     );
     expect(created?.labels).toEqual({
+      [otherKeys.gcAge]: "fixed",
       [otherKeys.installation]: "test-a",
       [otherKeys.managed]: "true",
       [otherKeys.sessionId]: sessionId,
@@ -5095,6 +5110,7 @@ describe("LocalDockerBackend volume naming settings", () => {
       volumeNamePrefix: "ap-ws-",
     };
     const previousKeys = {
+      gcAge: "agent-platform.gc-age",
       installation: "agent-platform.installation",
       managed: "agent-platform.managed",
       migratedFrom: "agent-platform.migration-source",
@@ -5105,7 +5121,7 @@ describe("LocalDockerBackend volume naming settings", () => {
     };
     const previousName = `ap-ws-test-a-${sessionId}-0f1e2d3c`;
 
-    test("the setting derives all seven previous volume label keys exactly", () => {
+    test("the setting derives every previous volume label key exactly", () => {
       expect(volumeLabelsOf(PREVIOUS)).toEqual(previousKeys);
     });
 

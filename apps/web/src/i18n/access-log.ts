@@ -34,7 +34,7 @@ export const accessLogKo = {
   "accessLog.first": "처음 (UTC)",
   "accessLog.sessions": "세션",
   "accessLog.notice.packages":
-    "공개 패키지 레지스트리의 주소라서 허용해도 열리지 않습니다. 패키지는 에이전트의 {menu.network}에서 '공개 레지스트리에서 받기'를 켜야 받습니다. 켜도 이 주소를 직접 부르는 도구는 막힙니다.",
+    "공개 패키지 레지스트리의 주소라서 허용해도 열리지 않습니다. 패키지는 에이전트의 {menu.network}에서 '{agent.packages.switch}'를 켜야 받습니다. 켜도 이 주소를 직접 부르는 도구는 막힙니다.",
   "accessLog.notice.packagesNoAgent":
     "공개 패키지 레지스트리의 주소라서 허용해도 열리지 않습니다. 에이전트 없이 실행한 세션에서는 여는 방법이 없습니다.",
   "accessLog.notice.credential":
@@ -82,7 +82,7 @@ export const accessLogEn: Record<keyof typeof accessLogKo, string> = {
   "accessLog.first": "First (UTC)",
   "accessLog.sessions": "Sessions",
   "accessLog.notice.packages":
-    "This is a public package registry's address, so allowing it does not open it. Packages come once 'Fetch from public registries' is on under the agent's {menu.network}. Tools that call this address directly are blocked even then.",
+    "This is a public package registry's address, so allowing it does not open it. Packages come once '{agent.packages.switch}' is on under the agent's {menu.network}. Tools that call this address directly are blocked even then.",
   "accessLog.notice.packagesNoAgent":
     "This is a public package registry's address, so allowing it does not open it. There is no way to open it for a session run without an agent.",
   "accessLog.notice.credential":
@@ -130,7 +130,7 @@ export const accessLogJa: Record<keyof typeof accessLogKo, string> = {
   "accessLog.first": "最初 (UTC)",
   "accessLog.sessions": "セッション",
   "accessLog.notice.packages":
-    "公開パッケージレジストリのアドレスのため、許可しても開きません。パッケージは、エージェントの{menu.network}で「公開レジストリから取得」をオンにすると取得できます。オンにしても、このアドレスを直接呼び出すツールはブロックされます。",
+    "公開パッケージレジストリのアドレスのため、許可しても開きません。パッケージは、エージェントの{menu.network}で「{agent.packages.switch}」をオンにすると取得できます。オンにしても、このアドレスを直接呼び出すツールはブロックされます。",
   "accessLog.notice.packagesNoAgent":
     "公開パッケージレジストリのアドレスのため、許可しても開きません。エージェントなしで実行したセッションでは、開く方法がありません。",
   "accessLog.notice.credential":

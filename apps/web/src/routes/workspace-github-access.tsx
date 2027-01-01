@@ -19,7 +19,6 @@ import {
   SettingRow,
   Skeleton,
   Switch,
-  Text,
 } from "@werft-ai/ui";
 import { useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
@@ -218,36 +217,29 @@ export function FeatureList({
     const count = agentsUsing(feature);
     const using =
       count === null ? null : t("github.ceiling.agentsUsing", { count });
+    const help =
+      feature === "actions" || feature === "workflows"
+        ? t(`github.feature.${feature}Help`)
+        : undefined;
     return (
       <SettingRow
         key={feature}
         title={featureName(t, feature)}
-        badge={mark(feature)}
+        badge={
+          <>
+            {mark(feature)}
+            {help === undefined ? null : (
+              <Badge variant="amber">{t("isolationChecks.warning")}</Badge>
+            )}
+          </>
+        }
         description={t(`github.feature.${feature}Hint`)}
         meta={
-          using === null &&
-          feature !== "actions" &&
-          feature !== "workflows" ? undefined : (
-            <>
-              {feature === "actions" || feature === "workflows" ? (
-                <Text as="div" variant="meta">
-                  {t(
-                    feature === "actions"
-                      ? "github.feature.actionsHelp"
-                      : "github.feature.workflowsHelp",
-                  )}
-                </Text>
-              ) : null}
-              {using === null ? null : (
-                <Text as="div" variant="meta">
-                  {feature === "review" && reviewer
-                    ? t("github.ceiling.viaApp", { name: reviewer.name, using })
-                    : using}
-                </Text>
-              )}
-            </>
-          )
+          using !== null && feature === "review" && reviewer
+            ? t("github.ceiling.viaApp", { name: reviewer.name, using })
+            : using
         }
+        details={help}
         control={
           <Switch
             checked={on}
@@ -281,11 +273,7 @@ export function FeatureList({
         title={featureName(t, "base")}
         badge={mark("base")}
         description={t("github.feature.baseHint")}
-        actions={
-          <Text as="div" variant="meta">
-            {t("github.ceiling.always")}
-          </Text>
-        }
+        status={t("github.ceiling.always")}
       />
       {OFFERED_FEATURES.map(featureRow)}
     </>

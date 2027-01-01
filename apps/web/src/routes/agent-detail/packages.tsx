@@ -8,7 +8,6 @@ import {
   Section,
   SettingRow,
   Switch,
-  Text,
 } from "@werft-ai/ui";
 import { agentListsFilter, queryKeysOf } from "../../api/queries.ts";
 import { useMe, useRole } from "../../auth/guard.tsx";
@@ -53,26 +52,23 @@ export function AgentPackages({ detail }: { readonly detail: AgentDetail }) {
                 ? "agent.packages.newDefault.on"
                 : "agent.packages.newDefault.off",
             )}
-            status={
-              <Text as="span" variant="sub">
-                {t(on ? "agent.packages.on" : "agent.packages.off")}
-              </Text>
-            }
+            locked={manages ? undefined : t("guard.only.agentManager")}
             control={
               <Switch
                 checked={on}
-                disabled={!manages}
                 aria-disabled={toggle.isPending || undefined}
                 onCheckedChange={(next) => {
                   if (!toggle.isPending) toggle.mutate(next);
                 }}
               />
             }
+            result={
+              toggle.error ? (
+                <RefusalNote>{agentRefusal(t, toggle.error, role)}</RefusalNote>
+              ) : undefined
+            }
           />
         </RowList>
-        <RefusalNote>
-          {toggle.error ? agentRefusal(t, toggle.error, role) : null}
-        </RefusalNote>
       </div>
     </Section>
   );

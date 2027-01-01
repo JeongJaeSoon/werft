@@ -2,15 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
 import { DoneNotice } from "@werft-ai/react/components";
-import {
-  ConfirmDialog,
-  RefusalNote,
-  SettingRow,
-  StatusText,
-  Switch,
-  Text,
-} from "@werft-ai/ui";
-import { useId, useState } from "react";
+import { ConfirmDialog, RefusalNote, SettingRow, Switch } from "@werft-ai/ui";
+import { useState } from "react";
 import { queryKeys, scopedKey } from "../api/queries.ts";
 import {
   refusalText,
@@ -21,30 +14,6 @@ import {
 import { LoadFailure } from "../components/load-failure.tsx";
 import type { Outcome } from "../components/outcome.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-
-/** What the switch opens and what it leaves alone. */
-function Notes({ id }: { readonly id: string }) {
-  const { t } = useI18n();
-  return (
-    <div id={id} className="flex flex-col gap-1">
-      <Text as="p" variant="meta" className="m-0">
-        {t("publicWebRead.note")}
-      </Text>
-      <Text as="p" variant="meta" className="m-0">
-        {t("publicWebRead.ipNote")}
-      </Text>
-    </div>
-  );
-}
-
-function State({ on }: { readonly on: boolean }) {
-  const { t } = useI18n();
-  return (
-    <StatusText status={on ? "done" : "idle"} aria-hidden="true">
-      {t(on ? "workspace.switchOn" : "workspace.switchOff")}
-    </StatusText>
-  );
-}
 
 /** Turning it on is confirmed with what that opens; turning it off is not. */
 function ConfirmOn({
@@ -91,7 +60,6 @@ export function WorkspacePublicWebRead({
   const workspace = useMe()?.workspace;
   const role = useRole();
   const on = workspace?.settings.public_web_read ?? false;
-  const notesId = useId();
   const [confirming, setConfirming] = useState(false);
   const save = useMutation<unknown, ApiError, boolean>({
     mutationFn: (next) =>
@@ -120,18 +88,15 @@ export function WorkspacePublicWebRead({
       }),
     onSettled: () => setConfirming(false),
   });
-  const label = t("publicWebRead.workspace.label");
   return (
     <>
       <SettingRow
-        title={label}
-        meta={<Notes id={notesId} />}
-        status={<State on={on} />}
+        id="public_web_read"
+        title={t("setting.public_web_read.name")}
+        description={`${t("publicWebRead.note")} ${t("publicWebRead.ipNote")}`}
         control={
           <Switch
             checked={on}
-            aria-label={label}
-            aria-describedby={notesId}
             aria-disabled={save.isPending || undefined}
             disabled={workspace === undefined}
             onCheckedChange={(next) =>
@@ -160,7 +125,6 @@ export function AgentPublicWebRead({ agentId }: { readonly agentId: string }) {
   const role = useRole();
   const queryClient = useQueryClient();
   const admin = useHasPermission("workspace.manage");
-  const notesId = useId();
   const [notice, setNotice] = useState("");
   const [confirming, setConfirming] = useState(false);
   const key = scopedKey(client, "agent-public-web-read", agentId);
@@ -199,7 +163,7 @@ export function AgentPublicWebRead({ agentId }: { readonly agentId: string }) {
     return (
       <SettingRow
         title={label}
-        meta={
+        result={
           <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
         }
       />
@@ -215,30 +179,21 @@ export function AgentPublicWebRead({ agentId }: { readonly agentId: string }) {
     <>
       <SettingRow
         title={label}
-        status={<State on={on} />}
-        meta={
-          <>
-            {why === null ? null : (
-              <Text as="span" variant="meta" id={`${notesId}-why`}>
-                {why}
-              </Text>
-            )}
-            <Notes id={notesId} />
-            {save.error ? (
-              <RefusalNote>
-                {refusalText(t, save.error, "workspace.manage", role)}
-              </RefusalNote>
-            ) : null}
+        description={`${t("publicWebRead.note")} ${t("publicWebRead.ipNote")}`}
+        locked={why}
+        result={
+          save.error ? (
+            <RefusalNote>
+              {refusalText(t, save.error, "workspace.manage", role)}
+            </RefusalNote>
+          ) : (
             <DoneNotice>{notice}</DoneNotice>
-          </>
+          )
         }
         control={
           <Switch
             checked={on}
-            aria-label={label}
-            aria-describedby={`${why === null ? "" : `${notesId}-why `}${notesId}`}
             aria-disabled={save.isPending || undefined}
-            disabled={!admin || workspace_public_web_read}
             onCheckedChange={(next) =>
               next ? setConfirming(true) : save.mutate(false)
             }

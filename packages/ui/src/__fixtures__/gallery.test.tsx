@@ -8,11 +8,15 @@ const { render } = await setupDom();
 const { Gallery } = await import("./gallery.tsx");
 
 const WIDTHS = [360, 768, 1440] as const;
+const SETTING_ROWS = "[data-slot=setting-row],[data-slot=danger-zone-row]";
 
-function galleryAt(width: number): string {
+function galleryAt(width: number, without?: string): string {
   setViewport({ width, height: 900 });
   const { container, unmount } = render(<Gallery />);
-  const markup = htmlOf(container.firstElementChild);
+  const gallery = container.firstElementChild?.cloneNode(true) as Element;
+  if (without)
+    for (const part of gallery.querySelectorAll(without)) part.remove();
+  const markup = htmlOf(gallery);
   // Before the next width, which this one would answer too.
   unmount();
   return markup;
@@ -23,10 +27,10 @@ describe("컴포넌트 갤러리", () => {
     expect(galleryAt(360)).toMatchSnapshot();
   });
 
-  test("폭이 바뀌어도 마크업은 그대로다", () => {
+  test("폭이 바뀌어도, 휴대폰에서 창을 여는 설정 줄 말고는 마크업이 그대로다", () => {
     // A table measures its place once drawn, and marks itself.
     const [narrow, ...rest] = WIDTHS.map((width) =>
-      galleryAt(width).replaceAll(' data-narrow=""', ""),
+      galleryAt(width, SETTING_ROWS).replaceAll(' data-narrow=""', ""),
     );
     for (const markup of rest) {
       // Breakpoints belong to CSS. A JS branch on width would desync SSR and

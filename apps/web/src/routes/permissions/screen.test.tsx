@@ -610,6 +610,35 @@ test(
   }),
 );
 
+test.each([
+  [[USER_ID], "The 1 person in this team now gets these permissions: "],
+  [
+    [USER_ID, OWNER_ID],
+    "The 2 people in this team now get these permissions: ",
+  ],
+])("in English a team's own entry counts %j as one would say it", (ids, said) =>
+  atWidth(1200, async () => {
+    const role = { id: uuid(), name: "Quiet", permissions: [...deny] };
+    renderAt(
+      page,
+      serve({
+        policy: {
+          ...empty,
+          roles: [role],
+          assignments: [
+            assigned({ kind: "team", id: TEAM_ID }, { roles: [role.id] }),
+          ],
+        },
+        teams: [{ id: TEAM_ID, name: "Reviewers", member_ids: ids }],
+      }),
+      "en",
+    );
+    await tab("Teams");
+    const note = await screen.findByText(/in this team now get/);
+    expect(note.textContent).toStartWith(said);
+  }),
+);
+
 test(
   "a role's change says how many teams and people it reaches, and what it no longer stops",
   wide(async () => {

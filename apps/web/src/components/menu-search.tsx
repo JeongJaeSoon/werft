@@ -18,6 +18,7 @@ import {
 import { SCREENS } from "../menu/screens.ts";
 import { MAIN_CONTENT_ID } from "./main.tsx";
 import { useFoundRows } from "./menu-search-found.tsx";
+import { useSettingRows } from "./menu-search-settings.tsx";
 
 // The key the platform's own shortcuts use: ⌘ on Apple devices, Ctrl elsewhere.
 // Read per use, not once: a test sets the platform.
@@ -47,9 +48,9 @@ export const openMenuSearch = () =>
 
 /**
  * The sidebar's search row and the dialog it opens, also with ⌘K (Ctrl K):
- * it finds the menu's screens, the settings pages and the screens that open
- * from another one, by their words now and before a rename. Only the screens
- * the reader may open are found.
+ * it finds the menu's screens, the settings pages, the screens that open from
+ * another one and each setting, by their words now and before a rename. Only
+ * what the reader may open is found.
  */
 export function MenuSearch({
   screens,
@@ -65,6 +66,11 @@ export function MenuSearch({
   const found = useFoundRows(open, typed);
   const settings = useWorkspaceSettingsNavGroups();
   const unlisted = useUnlistedScreens();
+  const settingRows = useSettingRows([
+    ...screens.rest,
+    ...settings.flatMap(({ items: pages }) => pages),
+    ...unlisted,
+  ]);
 
   // Each opening starts empty; the rows of the words last typed stay until then,
   // so the row chosen is still found while the dialog closes.
@@ -127,7 +133,7 @@ export function MenuSearch({
   const items: CommandSearchItem[] = [
     ...found.items,
     ...(typed.trim()
-      ? listed
+      ? [...listed, ...settingRows.items]
       : AT_REST.flatMap((id) => listed.find((item) => item.id === id) ?? [])),
   ];
 
@@ -150,7 +156,8 @@ export function MenuSearch({
         items={items}
         onQueryChange={setTyped}
         onSelect={(chosen) => {
-          const target = found.targets.get(chosen.id);
+          const target =
+            found.targets.get(chosen.id) ?? settingRows.targets.get(chosen.id);
           const row = rows.get(chosen.id);
           const to =
             target ?? (row ? { to: row.to, hash: row.hash ?? "" } : undefined);

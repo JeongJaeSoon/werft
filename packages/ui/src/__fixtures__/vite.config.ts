@@ -7,4 +7,6 @@ import { defineConfig } from "vite";
 export default defineConfig({
   root: import.meta.dirname,
   plugins: [react(), tailwindcss()],
+  // tests/web-snapshots builds it to take the picture of a part.
+  build: { rollupOptions: { input: "src/__fixtures__/demo.html" } },
 });

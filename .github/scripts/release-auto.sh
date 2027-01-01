@@ -511,6 +511,7 @@ suite_jobs() {
     web-e2e)
       printf 'web-e2e (phone)\tScenes in the browser\n'
       printf 'web-e2e (steady)\tScenes in the browser\n'
+      printf 'web-e2e (settings)\tScenes in the browser\n'
       ;;
     web-snapshots) printf 'web-snapshots\tScreens against the baseline\n' ;;
     test-ops) printf 'test-ops\tInstallation scripts against PostgreSQL and LocalStack\n' ;;

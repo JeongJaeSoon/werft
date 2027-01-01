@@ -1667,9 +1667,9 @@ jobs:
   # write is out and once it is refused. A pull request runs it for the screens' own
   # files (ci-plan.sh is_web_path), a main push when a release needs the
   # commit, and daily-suites.yml once a day; `integration` holds the result to
-  # that plan. Two parts at the same time, each scene file in one of them
+  # that plan. Three parts at the same time, each scene file in one of them
   # (tests/ci-static-checks.test.ts); `needs.web-e2e.result` is a success only
-  # when both are.
+  # when all are.
   web-e2e:
     name: web-e2e (${{ matrix.part }})
     needs: [changes]
@@ -1687,6 +1687,8 @@ jobs:
             scenes: phone sizes new-version
           - part: steady
             scenes: steady frame console one-browser
+          - part: settings
+            scenes: setting-rows
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/bun-setup

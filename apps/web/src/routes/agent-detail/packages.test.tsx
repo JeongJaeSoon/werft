@@ -26,27 +26,27 @@ describe("에이전트의 패키지 받기 스위치", () => {
     const patches: unknown[] = [];
     renderAt(ACCESS, routes(patches));
     const section = (
-      await screen.findByRole("heading", { name: "패키지 받기" })
+      await screen.findByRole("heading", { name: "패키지 다운로드" })
     ).closest("section");
     if (section === null) throw new Error("no section");
     const toggle = await within(section).findByRole("switch", {
-      name: "공개 레지스트리에서 받기",
+      name: "공개 레지스트리 사용",
     });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(section.textContent).toContain("새 에이전트 기본: 꺼짐");
+    expect(section.textContent).toContain("새 에이전트 기본: 끔");
     const user = await setupUser();
     await user.click(toggle);
     await waitFor(() => expect(patches).toEqual([{ packages_enabled: true }]));
     await waitFor(() =>
       expect(
         within(section)
-          .getByRole("switch", { name: "공개 레지스트리에서 받기" })
+          .getByRole("switch", { name: "공개 레지스트리 사용" })
           .getAttribute("aria-checked"),
       ).toBe("true"),
     );
   });
 
-  test("오너가 새 에이전트의 기본값을 켜 두었으면 켜짐이라고 보인다", async () => {
+  test("오너가 새 에이전트의 기본값을 켜 두었으면 켬이라고 보인다", async () => {
     const signedIn = me();
     if (signedIn.workspace)
       signedIn.workspace.settings.new_agent_packages = true;
@@ -54,6 +54,6 @@ describe("에이전트의 패키지 받기 스위치", () => {
       ...routes(),
       "GET /v1/auth/me": () => json(200, signedIn),
     });
-    await screen.findByText("새 에이전트 기본: 켜짐");
+    await screen.findByText("새 에이전트 기본: 켬");
   });
 });

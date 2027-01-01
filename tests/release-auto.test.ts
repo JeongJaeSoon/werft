@@ -2452,7 +2452,7 @@ jq -r "$q" "${directory}/$f"
       ])
         expect(steps(job)).toContain(want[job]?.[0]?.[1]);
       expect(ci.jobs.e2e?.name).toBe(`e2e (scenario \${{ matrix.shard }}/3)`);
-      expect(want["web-e2e"]).toHaveLength(2);
+      expect(want["web-e2e"]).toHaveLength(3);
       expect(ci.jobs["web-e2e"]?.name).toBe(`web-e2e (\${{ matrix.part }})`);
       expect(ci.jobs.quickstart?.name).toBe(
         `quickstart (\${{ matrix.guide }})`,

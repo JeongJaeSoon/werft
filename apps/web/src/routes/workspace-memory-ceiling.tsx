@@ -14,8 +14,6 @@ import type { MemoryAccess, MemoryCeiling } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
   RefusalNote,
-  SegmentedControl,
-  SegmentedControlItem,
   SettingRow,
   SettingsSection,
   Skeleton,
@@ -83,10 +81,7 @@ export function MemoryCeilingSetting() {
   if (ceilingAbsent(read.error)) return null;
   const current = read.data?.access_ceiling;
   const value = save.isPending ? save.variables : current;
-  const pick = (next: string) => {
-    if (save.isPending || next === current) return;
-    save.mutate(next as MemoryAccess);
-  };
+  const does = value && DOES[value];
 
   return (
     <SettingsSection
@@ -96,45 +91,26 @@ export function MemoryCeilingSetting() {
       rows={
         value === undefined ? null : (
           <SettingRow
-            stackOnPhone
-            title={t("memoryAccess.ceiling.row")}
-            description={
-              // Each keeps its room, so a pick moves nothing.
-              <span className="grid *:[grid-area:1/1]">
-                {MEMORY_ACCESS_VALUES.map((access) => {
-                  const does = DOES[access];
-                  return does ? (
-                    <span
-                      key={access}
-                      className={access === value ? undefined : "invisible"}
-                    >
-                      {t(does)}
-                    </span>
-                  ) : null;
-                })}
-              </span>
-            }
-            meta={
+            id="memory_ceiling"
+            title={t("setting.memory_ceiling.name")}
+            description={does && t(does)}
+            result={
               save.error ? (
                 <RefusalNote>
                   {refusalText(t, save.error, "workspace.manage", role)}
                 </RefusalNote>
               ) : null
             }
-            actions={
-              <SegmentedControl
-                aria-label={t("memoryAccess.ceiling.row")}
-                aria-busy={save.isPending || undefined}
-                value={value}
-                onValueChange={pick}
-              >
-                {MEMORY_ACCESS_VALUES.map((access) => (
-                  <SegmentedControlItem key={access} value={access}>
-                    {memoryAccessLabel(t, access)}
-                  </SegmentedControlItem>
-                ))}
-              </SegmentedControl>
-            }
+            choice={{
+              side: true,
+              value,
+              busy: save.isPending,
+              onChange: save.mutate,
+              options: MEMORY_ACCESS_VALUES.map((access) => ({
+                value: access,
+                label: memoryAccessLabel(t, access),
+              })),
+            }}
           />
         )
       }

@@ -36,7 +36,7 @@ export const loginDirectoryKo = {
   "loginDirectory.google.unreachable":
     "그 뒤로 Google에서 답을 받지 못했습니다. 계속 다시 시도합니다.",
   "loginDirectory.google.review": "확인하기",
-  "loginDirectory.state.on": "켜짐",
+  "loginDirectory.state.on": "켬",
   "loginDirectory.state.checking": "확인 중",
   "loginDirectory.state.confirm": "확인 필요",
   "loginDirectory.state.broken": "다시 연결 필요",

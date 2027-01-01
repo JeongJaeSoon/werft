@@ -49,6 +49,13 @@ import type {
 } from "./ports.ts";
 import { sanitizeSpan } from "./sanitize.ts";
 
+const MIB = 1024 * 1024;
+/** What one request, and one attempt in a minute, may send. */
+export const INGEST_SIZES: IngestSizes = {
+  maxRequestBytes: 4 * MIB,
+  maxBytesPerMinute: 32 * MIB,
+};
+
 export interface IngestLimits {
   readonly fencedGraceSec: number;
   /** Requests being read or checked at once; more get a 503. */
@@ -58,8 +65,6 @@ export interface IngestLimits {
 }
 
 const DEFAULT_BODY_TIMEOUT_MS = 10_000;
-// As long as the settings source waits before it reads them again.
-const SETTINGS_RETRY_AFTER_SEC = 30;
 // How long a sender keeps its lines or spans to itself while they go nowhere.
 const UNWANTED_RETRY_AFTER_SEC = 30;
 
@@ -74,11 +79,8 @@ export interface IngestDeps {
   readonly engine?: EngineSink | undefined;
   readonly drops: DropCounter;
   readonly limits: IngestLimits;
-  /**
-   * The installation settings, read at each request: a request while they
-   * cannot be read is answered 503, to be sent again.
-   */
-  readonly sizes: () => Promise<IngestSizes>;
+  /** `INGEST_SIZES` unset. */
+  readonly sizes?: IngestSizes;
   readonly clock?: Clock;
   /** Writes to stdout alone: what is said of a request here is not sent on. */
   readonly logger: ListenerLogger;
@@ -172,7 +174,7 @@ export function createIngestHandler(
   deps: IngestDeps,
 ): (request: Request) => Promise<Response> {
   const clock = deps.clock ?? { now: () => Date.now() };
-  const { limits } = deps;
+  const { limits, sizes = INGEST_SIZES } = deps;
   const rate = new AttemptRateLimiter(clock);
   // Lines are many and spans few: neither takes the other's room, nor what
   // engines send either's.
@@ -283,18 +285,6 @@ export function createIngestHandler(
         headers: { "retry-after": String(UNWANTED_RETRY_AFTER_SEC) },
       });
     }
-    let sizes: IngestSizes;
-    try {
-      sizes = await deps.sizes();
-    } catch {
-      return problem(
-        503,
-        "BACKEND_UNAVAILABLE",
-        "The installation's trace ingest settings cannot be read",
-        { "retry-after": String(SETTINGS_RETRY_AFTER_SEC) },
-      );
-    }
-
     const bytes = await readBounded(
       request,
       of.maxBytes ?? sizes.maxRequestBytes,
