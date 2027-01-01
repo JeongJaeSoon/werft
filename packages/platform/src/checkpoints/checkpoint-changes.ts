@@ -131,15 +131,14 @@ type LinkRead =
 /**
  * What the verifier is asked to count from. A chain that started over holds
  * nothing of its parent's commit, so the parent's bundles come along, only to
- * count against: `read` spools one, in a file named after `spooled` and its
- * place. Whatever keeps them from being read, within `room` bytes each, leaves
+ * count against: `read` spools one, in a file numbered on from the chain's own.
+ * Whatever keeps them from being read, within `room` bytes each, leaves
  * the count out, not the checkpoint.
  */
 export async function diffFromOf(
   changes: ChangesRequest | undefined,
   workspace: CheckpointManifest["workspace"],
   read: (index: number, link: ObjectRef, room: number) => Promise<LinkRead>,
-  spooled: number,
   room: number,
 ): Promise<{ diffFrom?: WorkspaceDiffBase }> {
   const from = changes?.from;
@@ -162,7 +161,7 @@ export async function diffFromOf(
   try {
     const bundles: WorkspaceBundleFile[] = [];
     for (const [at, link] of from.chain.entries()) {
-      const spool = await read(spooled + at, link, room);
+      const spool = await read(chain.length + at, link, room);
       if (
         "problem" in spool ||
         spool.body?.status !== "read" ||

@@ -215,7 +215,7 @@ describe("changesBasis", () => {
       const read = async () => {
         throw new Error("the candidate's chain holds the parent");
       };
-      const asked = await diffFromOf(request, candidate.workspace, read, 2, 1);
+      const asked = await diffFromOf(request, candidate.workspace, read, 1);
       return { base: request?.baseRevision, ...asked };
     };
 
