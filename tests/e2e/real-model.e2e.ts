@@ -18,20 +18,9 @@ afterAll(deleteMadeAgents);
  * repository's state) and what the platform recorded (turns, attempts,
  * checkpoint, the engine session, usage).
  */
-// The connection's agent and key, set by each run of the test below.
+// The connection's agent and key, set by the test below.
 let api: Api;
-// Set by run.sh from its flag; the same path runs once on each connection of
-// the mode's settings, an agent released on each. Also the test's name and
-// the run record's key.
-const CONNECTIONS = {
-  real: ["anthropic"],
-  local: ["ollama", "litellm"],
-} as const;
-const MODE = process.env.E2E_MODEL_MODE || "real";
-if (!Object.hasOwn(CONNECTIONS, MODE)) {
-  throw new Error(`E2E_MODEL_MODE ${MODE} is neither real nor local`);
-}
-const CONNECTION_IDS = CONNECTIONS[MODE as keyof typeof CONNECTIONS];
+const CONNECTION_ID = "anthropic";
 const SESSION_COST_LIMIT_USD = process.env.SESSION_COST_LIMIT_USD;
 if (!SESSION_COST_LIMIT_USD) {
   throw new Error("SESSION_COST_LIMIT_USD is unset; run tests/e2e/run.sh");
@@ -128,98 +117,96 @@ function commitSeen(events: SseEvent[]): string {
   return commit;
 }
 
-test.each(CONNECTION_IDS)(
-  `two turns, a checkpoint and a resume on a new worker, against the ${MODE} model (%s)`,
-  async (connectionId) => {
-    api = new Api(await e2eStack({ needsMessages: false, connectionId }));
-    // 1. The model writes and commits a file; workspace writes and local git are pre-approved.
-    const created = await api.createSession(exactly(write));
-    expect(created.status).toBe(201);
-    const sessionId = created.body.session_id;
-    const first = await completed(sessionId, "1");
-    const firstEvents = await eventsOf(sessionId, "1");
-    expect(toolCommands(firstEvents).some((c) => c.includes(file))).toBe(true);
+test("two turns, a checkpoint and a resume on a new worker, against the real model", async () => {
+  api = new Api(
+    await e2eStack({ needsMessages: false, connectionId: CONNECTION_ID }),
+  );
+  // 1. The model writes and commits a file; workspace writes and local git are pre-approved.
+  const created = await api.createSession(exactly(write));
+  expect(created.status).toBe(201);
+  const sessionId = created.body.session_id;
+  const first = await completed(sessionId, "1");
+  const firstEvents = await eventsOf(sessionId, "1");
+  expect(toolCommands(firstEvents).some((c) => c.includes(file))).toBe(true);
 
-    // 2. A second turn on the same worker reads the commit back.
-    const second = await api.send(sessionId, exactly(inspect));
-    const sameWorker = await completed(sessionId, second.turn_id);
-    expect(attemptsOf(sameWorker)).toEqual(attemptsOf(first));
-    const commit = commitSeen(await eventsOf(sessionId, second.turn_id));
+  // 2. A second turn on the same worker reads the commit back.
+  const second = await api.send(sessionId, exactly(inspect));
+  const sameWorker = await completed(sessionId, second.turn_id);
+  expect(attemptsOf(sameWorker)).toEqual(attemptsOf(first));
+  const commit = commitSeen(await eventsOf(sessionId, second.turn_id));
 
-    // 3. Pause: the worker checkpoints both turns and goes away.
-    const pause = await api.control(sessionId, "pause", {
-      expected_revision: (await api.session(sessionId)).revision,
-      reason: "e2e real model",
-    });
-    expect(pause.status).toBe(202);
-    const paused = await api.sessionUntil(
-      sessionId,
-      "is paused",
-      (s) => s.admission_state === "paused",
-      TURN_TIMEOUT,
-    );
-    expect(paused.checkpoint_revision).not.toBeNull();
-    expect(paused.durability.last_checkpointed_turn_id).toBe(second.turn_id);
+  // 3. Pause: the worker checkpoints both turns and goes away.
+  const pause = await api.control(sessionId, "pause", {
+    expected_revision: (await api.session(sessionId)).revision,
+    reason: "e2e real model",
+  });
+  expect(pause.status).toBe(202);
+  const paused = await api.sessionUntil(
+    sessionId,
+    "is paused",
+    (s) => s.admission_state === "paused",
+    TURN_TIMEOUT,
+  );
+  expect(paused.checkpoint_revision).not.toBeNull();
+  expect(paused.durability.last_checkpointed_turn_id).toBe(second.turn_id);
 
-    // 4. Resume: a new worker restores the repository and the engine session.
-    const resume = await api.control(sessionId, "resume", {
-      expected_revision: paused.revision,
-    });
-    expect(resume.status).toBe(202);
-    await api.sessionUntil(
-      sessionId,
-      "is active again",
-      (s) => s.admission_state === "active",
-      TURN_TIMEOUT,
-    );
-    const third = await api.send(sessionId, exactly(inspect));
-    const restored = await completed(sessionId, third.turn_id);
-    const thirdEvents = await eventsOf(sessionId, third.turn_id);
-    expect(commitSeen(thirdEvents)).toBe(commit);
-    for (const attempt of attemptsOf(restored)) {
-      expect(attemptsOf(first)).not.toContain(attempt);
-    }
-    expect(engineSession(thirdEvents)).toBe(engineSession(firstEvents));
+  // 4. Resume: a new worker restores the repository and the engine session.
+  const resume = await api.control(sessionId, "resume", {
+    expected_revision: paused.revision,
+  });
+  expect(resume.status).toBe(202);
+  await api.sessionUntil(
+    sessionId,
+    "is active again",
+    (s) => s.admission_state === "active",
+    TURN_TIMEOUT,
+  );
+  const third = await api.send(sessionId, exactly(inspect));
+  const restored = await completed(sessionId, third.turn_id);
+  const thirdEvents = await eventsOf(sessionId, third.turn_id);
+  expect(commitSeen(thirdEvents)).toBe(commit);
+  for (const attempt of attemptsOf(restored)) {
+    expect(attemptsOf(first)).not.toContain(attempt);
+  }
+  expect(engineSession(thirdEvents)).toBe(engineSession(firstEvents));
 
-    // 5. Usage: every turn reported a cost, inside the run's limit.
-    const usage = await api.expect<{
-      budget_exceeded: boolean;
-      cost: {
-        amount_usd: string;
-        complete: boolean;
-        reported_turn_count: number;
-      };
-      cost_limit_usd: string;
-    }>(200, "GET", `/v1/sessions/${sessionId}/usage`);
-    expect(usage.cost.complete).toBe(true);
-    expect(usage.cost.reported_turn_count).toBe(3);
-    // Decimal strings (costUsdSchema), compared as numbers.
-    const spent = Number(usage.cost.amount_usd);
-    expect(spent).toBeGreaterThan(0);
-    expect(spent).toBeLessThanOrEqual(Number(usage.cost_limit_usd));
-    expect(usage.budget_exceeded).toBe(false);
-    // The session runs under the limit run.sh gave the stack. A key cannot
-    // read it back from /v1/limits, the signed-in owner's alone.
-    expect(Number(usage.cost_limit_usd)).toBe(Number(SESSION_COST_LIMIT_USD));
-    await api.expect(403, "GET", "/v1/limits");
+  // 5. Usage: every turn reported a cost, inside the run's limit.
+  const usage = await api.expect<{
+    budget_exceeded: boolean;
+    cost: {
+      amount_usd: string;
+      complete: boolean;
+      reported_turn_count: number;
+    };
+    cost_limit_usd: string;
+  }>(200, "GET", `/v1/sessions/${sessionId}/usage`);
+  expect(usage.cost.complete).toBe(true);
+  expect(usage.cost.reported_turn_count).toBe(3);
+  // Decimal strings (costUsdSchema), compared as numbers.
+  const spent = Number(usage.cost.amount_usd);
+  expect(spent).toBeGreaterThan(0);
+  expect(spent).toBeLessThanOrEqual(Number(usage.cost_limit_usd));
+  expect(usage.budget_exceeded).toBe(false);
+  // The session runs under the limit run.sh gave the stack. A key cannot
+  // read it back from /v1/limits, the signed-in owner's alone.
+  expect(Number(usage.cost_limit_usd)).toBe(Number(SESSION_COST_LIMIT_USD));
+  await api.expect(403, "GET", "/v1/limits");
 
-    // One line for the run record.
-    console.log(
-      JSON.stringify({
-        [`${MODE}_model`]: {
-          connection_id: connectionId,
-          session_id: sessionId,
-          commit,
-          engine_session: engineSession(thirdEvents),
-          attempts: {
-            before: attemptsOf(first),
-            after: attemptsOf(restored),
-          },
-          cost_usd: usage.cost.amount_usd,
-          cost_limit_usd: usage.cost_limit_usd,
+  // One line for the run record.
+  console.log(
+    JSON.stringify({
+      real_model: {
+        connection_id: CONNECTION_ID,
+        session_id: sessionId,
+        commit,
+        engine_session: engineSession(thirdEvents),
+        attempts: {
+          before: attemptsOf(first),
+          after: attemptsOf(restored),
         },
-      }),
-    );
-  },
-  1_200_000,
-);
+        cost_usd: usage.cost.amount_usd,
+        cost_limit_usd: usage.cost_limit_usd,
+      },
+    }),
+  );
+}, 1_200_000);

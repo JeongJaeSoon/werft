@@ -51,14 +51,6 @@
 # comes from the shell or, failing that, the repository's .env. Without
 # a key it stops before touching Docker, and it fails if the key's value
 # turns up anywhere in E2E_OUT. Paid calls, so no CI job runs it.
-#
-#   tests/e2e/run.sh --local-model
-#
-# The same suite against the Ollama on this machine instead: migrate imports
-# tests/fixtures/settings/local-model.json, whose two connections call Ollama
-# directly and through a LiteLLM proxy (infra/compose.local-model.yml), and the suite runs once on
-# each. Needs Ollama on localhost:11434 with gemma4:26b-mlx pulled; nothing
-# is paid.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -80,26 +72,22 @@ settings_models() {
 
 real_model=""
 model_overlay=infra/compose.fake-model.yml
-local_model=""
-# E2E_MODEL_MODE is set here alone, over whatever the shell (say, a sourced
-# vars.sh of another run) left: tests/e2e/real-model.e2e.ts picks its
-# connections from it. A model run sets the session cost limit itself and
-# saves it as the owner (execution settings, below), so the suite compares the
-# session's limit with what the stack was given rather than a default.
+# A model run sets the session cost limit itself and saves it as the owner
+# (execution settings, below), so the suite compares the session's limit with
+# what the stack was given rather than a default.
 conformance=""
 shard=""
 scenes=""
 otel=""
 case "$*" in
-  "") unset E2E_MODEL_MODE ;;
-  "--shard 1"|"--shard 2"|"--shard 3") unset E2E_MODEL_MODE; shard="${2}" ;;
-  --compose-scenes) unset E2E_MODEL_MODE; scenes=1 ;;
-  --otel-ingest) unset E2E_MODEL_MODE; otel=1 ;;
+  "") ;;
+  "--shard 1"|"--shard 2"|"--shard 3") shard="${2}" ;;
+  --compose-scenes) scenes=1 ;;
+  --otel-ingest) otel=1 ;;
   "--conformance claude_agent_sdk")
     # The engine-parametrized suite (tests/conformance) on the same stack
     # lifecycle: one engine's worker image, its fake provider, the scripted
     # prompts.
-    unset E2E_MODEL_MODE
     conformance="${2}"
     # Low enough that one scripted reply with a large usage spends it
     # (tests/conformance/budget.conformance.ts), high enough that the other
@@ -111,54 +99,15 @@ case "$*" in
     # the turn after lifecycle's interrupt opens with two held, 5.49 dollars;
     # 8 leaves room for a request half again as large.
     export SESSION_COST_LIMIT_USD="${SESSION_COST_LIMIT_USD:-8}" ;;
-  --real-model) real_model=1; model_overlay=infra/compose.real-model.yml; export E2E_MODEL_MODE=real
+  --real-model) real_model=1; model_overlay=infra/compose.real-model.yml
     export SESSION_COST_LIMIT_USD="${SESSION_COST_LIMIT_USD:-3}" ;;
-  --local-model) local_model=1; model_overlay=infra/compose.local-model.yml; export E2E_MODEL_MODE=local
-    export SESSION_COST_LIMIT_USD="${SESSION_COST_LIMIT_USD:-25}" ;;
-  *) echo "usage: tests/e2e/run.sh [--shard 1|2|3 | --compose-scenes | --otel-ingest | --real-model | --local-model | --conformance <runtime_kind>]" >&2; exit 2 ;;
+  *) echo "usage: tests/e2e/run.sh [--shard 1|2|3 | --compose-scenes | --otel-ingest | --real-model |--conformance <runtime_kind>]" >&2; exit 2 ;;
 esac
 # The shared worker network is for load runs: its workers reach each other,
 # so no suite that relies on network isolation between sessions runs there.
 if [ -n "${E2E_EXECUTION_SHARED_NETWORK:-}" ] && [ "${E2E_UP_ONLY:-0}" != 1 ]; then
   echo "e2e: E2E_EXECUTION_SHARED_NETWORK is for E2E_UP_ONLY=1 load runs; the suites need a network per worker; nothing was started" >&2
   exit 2
-fi
-if [ -n "$local_model" ]; then
-  tags_status=0
-  tags="$(curl -sf -m 5 http://127.0.0.1:11434/api/tags)" || tags_status=$?
-  if [ "$tags_status" = 7 ]; then
-    echo "e2e --local-model: no Ollama on 127.0.0.1:11434; nothing was started" >&2
-    exit 2
-  elif [ "$tags_status" != 0 ]; then
-    echo "e2e --local-model: Ollama on 127.0.0.1:11434 did not answer /api/tags (curl exit ${tags_status}); nothing was started" >&2
-    exit 2
-  fi
-  # Every Ollama model the two routes call: the settings' models less the
-  # names LiteLLM serves, and what LiteLLM maps those to.
-  litellm_names="$(sed -n 's/^ *- model_name: //p' infra/local-model/litellm.yaml)"
-  for model in $(
-    {
-      settings_models tests/fixtures/settings/local-model.json | grep -vxF "$litellm_names"
-      sed -n 's/^ *model: ollama_chat\///p' infra/local-model/litellm.yaml
-    } | sort -u
-  ); do
-    case "$model" in *:*) pulled="$model" ;; *) pulled="$model:latest" ;; esac
-    case "$tags" in *"\"name\":\"$pulled\""*) ;; *)
-      echo "e2e --local-model: $model is not pulled in Ollama; run \`ollama pull $model\`; nothing was started" >&2
-      exit 2 ;;
-    esac
-  done
-  # Ollama takes any key; LiteLLM's master key only has to match between the
-  # proxy and the API, so a fresh one per run unless the caller set one.
-  export LOCAL_OLLAMA_API_KEY="${LOCAL_OLLAMA_API_KEY:-ollama-local}"
-  if [ -z "${LITELLM_MASTER_KEY:-}" ]; then
-    master_key="$(openssl rand -hex 16 2>/dev/null)" || master_key=""
-    if [ -z "$master_key" ]; then
-      echo "e2e --local-model: could not generate LITELLM_MASTER_KEY with openssl; nothing was started" >&2
-      exit 2
-    fi
-    export LITELLM_MASTER_KEY="sk-local-${master_key}"
-  fi
 fi
 if [ -n "$real_model" ]; then
   key_status=0
@@ -322,7 +271,7 @@ claude_version="$(dc logs --no-color worker 2>/dev/null | sed -n 's/.*| //p' | t
 sdk_version="$(sed -n 's/.*"@anthropic-ai\/claude-agent-sdk": "\([^"]*\)".*/\1/p' \
   packages/adapters/runtimes/claude/package.json)"
 {
-  echo "command: tests/e2e/run.sh${real_model:+ --real-model}${local_model:+ --local-model}${conformance:+ --conformance ${conformance}}${shard:+ --shard ${shard}}${scenes:+ --compose-scenes}${otel:+ --otel-ingest}"
+  echo "command: tests/e2e/run.sh${real_model:+ --real-model}${conformance:+ --conformance ${conformance}}${shard:+ --shard ${shard}}${scenes:+ --compose-scenes}${otel:+ --otel-ingest}"
   echo "tested_sha: ${sha} (uncommitted paths: ${dirty})"
   echo "docker_engine: ${docker_version}"
   echo "api_image: ${API_IMAGE} $(image_id "$API_IMAGE")"
@@ -334,13 +283,8 @@ sdk_version="$(sed -n 's/.*"@anthropic-ai\/claude-agent-sdk": "\([^"]*\)".*/\1/p
     echo "model: $(settings_models tests/fixtures/settings/real-model.json)"
     echo "provider_endpoint: $(settings_values endpoint tests/fixtures/settings/real-model.json)"
   fi
-  if [ -n "$real_model$local_model" ]; then
+  if [ -n "$real_model" ]; then
     echo "session_cost_limit_usd: ${SESSION_COST_LIMIT_USD}"
-  fi
-  if [ -n "$local_model" ]; then
-    echo "ollama: $(curl -s http://127.0.0.1:11434/api/version)"
-    echo "models: $(settings_models tests/fixtures/settings/local-model.json | paste -sd, -)"
-    echo "provider_endpoints: $(settings_values endpoint tests/fixtures/settings/local-model.json | paste -sd, -)"
   fi
 } | tee "$out/record.txt" >&2
 
@@ -358,7 +302,7 @@ done
 E2E_SETUP_TOKEN="$(setup_link_token "$E2E_OWNER_EMAIL" dc exec -T api)" ||
   { echo "e2e: the API issued no setup link" >&2; exit 1; }
 export E2E_SETUP_TOKEN="${E2E_SETUP_TOKEN##*#setup=}"
-if [ -z "$real_model$local_model" ]; then
+if [ -z "$real_model" ]; then
   export E2E_MESSAGES_URL="http://127.0.0.1:$(dc port fake-messages 4011 | sed 's/.*://')"
   export E2E_FAKE_MCP_URL="http://127.0.0.1:$(dc port fake-mcp 4021 | sed 's/.*://')"
 fi
@@ -373,8 +317,6 @@ e2e_owner_cookie() { env -u ANTHROPIC_API_KEY bun run tests/e2e/owner-cookie.ts;
 seeds=(repositories:sample-app)
 if [ -n "$real_model" ]; then
   seeds+=(connections:anthropic=ANTHROPIC_API_KEY)
-elif [ -n "$local_model" ]; then
-  seeds+=(connections:ollama=LOCAL_OLLAMA_API_KEY connections:litellm=LITELLM_MASTER_KEY)
 else
   # The fake providers take any key.
   placeholder_key=local-placeholder-key
@@ -420,7 +362,7 @@ echo "== tests/e2e" >&2
 set +e
 if [ -n "$conformance" ]; then
   suites=(./tests/conformance/*.conformance.ts)
-elif [ -n "$real_model$local_model" ]; then
+elif [ -n "$real_model" ]; then
   suites=(./tests/e2e/real-model.e2e.ts)
 elif [ -n "$scenes" ]; then
   suites=(./tests/compose-scenes/*.scene.ts)

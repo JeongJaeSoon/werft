@@ -276,7 +276,6 @@ domains:
       - infra/compose.dev.yml
       - infra/compose.local.yml
       - scripts/d2-gate/settings.json
-      - scripts/slack-funnel.sh
       - scripts/verify/github-sandbox/settings.json
       - tests/e2e/run.sh
       - tests/e2e/settings-fixture.
@@ -660,7 +659,6 @@ domains:
       - packages/runtime-core/
       - packages/system/
       - packages/ui/
-      - packages/testkit/src/busy-answers.
       - packages/testkit/src/fakes/anthropic.
       - packages/testkit/src/fakes/bucket.
       - packages/testkit/src/fakes/contracts.
@@ -691,7 +689,6 @@ domains:
       - tests/d2-gate/
       - tests/dev/
       - tests/e2e/fetch-retry.
-      - tests/e2e/local-model.
       - tests/e2e/outage-log.
       - tests/e2e/real-model.
       - tests/e2e/shared-network.
@@ -879,7 +876,6 @@ domains:
       - apps/control-host/src/api/definitions/
       - apps/control-host/src/api/openapi.test.ts
       - packages/core/src/bundle-budget.test.ts
-      - tests/a0-deferred-paths.
       - tests/a2-fragments.
       - tests/api-changes.
       - tests/agent-cost-window.
@@ -925,7 +921,6 @@ domains:
       - tests/module-load.
       - tests/module-map.
       - tests/no-former-role-names.
-      - tests/no-permission-groups.
       - tests/package-security-tables.
       - tests/package-tests-stay-in-package.
       - tests/permission-results.

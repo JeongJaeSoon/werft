@@ -1,4 +1,4 @@
-# Sourced by down.sh, up.sh's failure path and janitor.sh. Names the Docker
+# Sourced by down.sh and up.sh's failure path. Names the Docker
 # resources of ONE verify run, by exact label value or exact tag, never by
 # prefix or glob: a long-lived stack's project name also starts with
 # verify-ap-, so a prefix match would delete it.

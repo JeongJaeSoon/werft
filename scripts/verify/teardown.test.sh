@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests for teardown-lib.sh, down.sh, rm-volumes.sh and janitor.sh's dry run,
-# against a fake `docker` that only logs. Nothing here touches a real Docker.
+# Tests for teardown-lib.sh, down.sh and rm-volumes.sh, against a fake
+# `docker` that only logs. Nothing here touches a real Docker.
 #   bash scripts/verify/teardown.test.sh
 set -uo pipefail
 
@@ -23,8 +23,6 @@ case "$*" in *"compose "*" config --services") [ -z "${FAKE_DOCKER_CONFIG_FAIL:-
 [ -z "${FAKE_DOCKER_KILL_FAIL:-}" ] || case "$*" in *"compose "*" kill "*) exit 1 ;; esac
 # FAKE_DOCKER_PS_VOLUME_FAIL fails only the in-use check, after every listing succeeded.
 [ -z "${FAKE_DOCKER_PS_VOLUME_FAIL:-}" ] || case "$*" in "ps -aq --filter volume="*) exit 1 ;; esac
-# FAKE_DOCKER_IMAGE is the one image the daemon lists by name.
-[ -z "${FAKE_DOCKER_IMAGE:-}" ] || case "$*" in "image ls --format "*) echo "$FAKE_DOCKER_IMAGE" ;; esac
 # A file per existing volume in FAKE_DOCKER_VOLS holds its labels as JSON.
 case "$*" in
   "volume ls -q --filter name=^"*) n="$*"; n=${n##*name=^}; n=${n%\$}; [ ! -f "$FAKE_DOCKER_VOLS/$n" ] || echo "$n" ;;
@@ -239,17 +237,6 @@ grep -q '^volume rm' "$log"; check "rm-volumes.sh: the demo stack removed nothin
 
 # The skill never tells the agent to build ids.sh from Bash (Write tool only).
 grep -rEq '>>? *"?\$(\{VERIFY_RUN\}|VERIFY_RUN)/ids\.sh' "$here" "$here/../../.claude/skills/verify-werft" --include='*.md' --include='*.sh'; check "skill docs: no redirect into ids.sh" 1 $?
-
-# janitor: a dry run issues no removing command.
-: >"$log"
-bash "$here/janitor.sh" >/dev/null 2>&1; check "janitor: dry run exits 0" 0 $?
-grep -Eq '^(rm|network rm|volume rm|image rm|compose)' "$log"; check "janitor: dry run removes nothing" 1 $?
-bash "$here/janitor.sh" --hours 0 >/dev/null 2>&1; check "janitor: bad --hours refused" 2 $?
-# A run whose only leftover is an image compose named is still a candidate.
-for service in migrate fake-git fake-mcp gitea; do
-  out=$(FAKE_DOCKER_IMAGE="$p-$service:latest" bash "$here/janitor.sh" 2>&1)
-  grep -q "^skip  $p " <<<"$out"; check "janitor: finds a run left with only its $service image" 0 $?
-done
 
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
