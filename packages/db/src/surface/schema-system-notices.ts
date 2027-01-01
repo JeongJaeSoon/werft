@@ -8,7 +8,7 @@ import {
   unique,
   uuid,
 } from "drizzle-orm/pg-core";
-import { users, workspaces } from "../access-control/schema.ts";
+import { users, workspaces } from "../schema.ts";
 
 /**
  * What the console's notices tab lists: one row per event, notice and person,

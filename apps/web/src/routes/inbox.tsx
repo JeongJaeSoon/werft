@@ -11,13 +11,13 @@ import type {
   StoppedWaitItem,
   SystemNoticeItem,
 } from "@werft-ai/contracts";
-import { drawEndedSession } from "@werft-ai/contracts/notices";
 import {
   answerablePendingRequestsQuery,
   linkedAccountsQuery,
 } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
+  drawEndedSession,
   InboxContext,
   InboxRequest,
   InboxRowAnswer,

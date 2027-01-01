@@ -1,4 +1,4 @@
-import type { UserLocale } from "@werft-ai/contracts";
+import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
 import {
   drawNotice,
   NOTICE_PERSON_OFF,
@@ -7,6 +7,8 @@ import {
   type NoticePart,
   noticeText,
 } from "@werft-ai/contracts/notices";
+import type { SurfaceOutboxBody } from "@werft-ai/platform";
+import { withDockerActions } from "./slack-docker-block.ts";
 import { isSafeLink } from "./slack-presentation.ts";
 import { slackDate } from "./slack-prompt-expiry.ts";
 import { escapeMrkdwn, mention, plain } from "./slack-prompts.ts";
@@ -80,6 +82,23 @@ const mrkdwn = (about: SlackNoticeAbout) => (part: NoticePart) => {
     escapeMrkdwn(guard(part.person.name))
   );
 };
+
+/** The blocks of an outbox row that is a notice to one person. */
+export function slackPersonNoticeRowBlocks(
+  body: SurfaceOutboxBody,
+  guard: SlackNoticeAbout["guard"],
+): unknown[] | undefined {
+  const { person_notice: notice, locale } = body;
+  if (notice === undefined) return undefined;
+  const { blocks } = slackPersonNotice(notice.said, {
+    locale: locale ?? DEFAULT_USER_LOCALE,
+    workspaceName: notice.workspace ?? null,
+    accounts: notice.accounts ?? {},
+    consoleOrigin: notice.origin ?? null,
+    guard,
+  });
+  return withDockerActions(blocks, body, locale);
+}
 
 /**
  * A notice to one person as its direct message. Its blocks are rich text,

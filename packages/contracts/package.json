@@ -34,6 +34,7 @@
     "./agent-error": "./src/shared/agent-error.ts",
     "./builtin-mcp": "./src/agents/builtin-mcp.ts",
     "./notices": "./src/notices/index.ts",
+    "./ended-session-notice": "./src/notices/ended-session.ts",
     "./notice-samples": "./src/notices/samples.ts"
   },
   "dependencies": {

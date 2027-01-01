@@ -6,6 +6,7 @@ import {
   Button,
   Code,
   cn,
+  Link as ExternalLink,
   formatTableDateTime,
   KeyValueList,
   personInitials,
@@ -298,6 +299,7 @@ export function NoticeBody({
 }: {
   readonly notice: Pick<DrawnNotice, "lines" | "note" | "more" | "links">;
 }) {
+  const { t } = useI18n();
   return (
     <div className="flex min-w-0 flex-col gap-4 py-1 empty:hidden">
       {lines.length > 0 ? (
@@ -329,14 +331,14 @@ export function NoticeBody({
         <ul className="m-0 flex list-none flex-col gap-1 p-0 text-control">
           {links.map(({ label, url }) => (
             <li key={url}>
-              <a
+              <ExternalLink
                 href={url}
                 target="_blank"
-                rel="noreferrer"
-                className="text-link wrap-anywhere hover:underline"
+                newTabLabel={t("slack.newTab")}
+                className="wrap-anywhere"
               >
                 {label}
-              </a>
+              </ExternalLink>
             </li>
           ))}
         </ul>

@@ -463,6 +463,7 @@ export * from "./ports/surface-outbox-said.ts";
 export * from "./surface/outbox-pace.ts";
 export * from "./ports/surface-outbox-store.ts";
 export * from "./ports/surface-post-removal-store.ts";
+export type * from "./surface/ports/person-notice.ts";
 export * from "./surface/ports/sent-files-store.ts";
 export * from "./surface/ports/surface-outbox-codes.ts";
 export * from "./surface/ports/surface-pending-prompt.ts";

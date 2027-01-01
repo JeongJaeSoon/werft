@@ -26,13 +26,6 @@ export {
   noticeText,
 } from "./draw.ts";
 
-/** How a session ended, for the console to draw with no other notice's words. */
-export const drawEndedSession = (
-  facts: Parameters<typeof WORK_NOTICES.session_ended.view>[0],
-  locale: UserLocale,
-): DrawnNotice =>
-  drawNoticeView(WORK_NOTICES.session_ended.view(facts), locale);
-
 /**
  * Every notice Werft sends one person: what it says, to whom, under which
  * name it went before and where it is shown. Slack, the console's inbox, the

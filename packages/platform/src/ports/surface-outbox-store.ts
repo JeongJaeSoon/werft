@@ -18,10 +18,13 @@ import type {
   UserLocale,
   WaitId,
 } from "@werft-ai/contracts";
-import type { Notice } from "@werft-ai/contracts/notices";
 import type { StoredSourceSet } from "../conversations/index.ts";
 import type { PendingRequestDisplay } from "../sessions/ports/pending-requests.ts";
 import type { StandingMark, SurfaceCardStanding } from "../standing-notices.ts";
+import type {
+  SurfaceApprovalCalls,
+  SurfacePersonNotice,
+} from "../surface/ports/person-notice.ts";
 import type { SurfaceRoutineProposalCard } from "../surface/ports/routine-proposal-card.ts";
 import type {
   SurfaceOwnerPrompt,
@@ -373,19 +376,6 @@ export type SurfaceOutboxStatus =
   | "uncertain"
   | "voided_by_delete";
 
-export type SurfacePersonNotice = {
-  /** The person it is to. */
-  to: string;
-  /** Kept with ids alone: a claim fills in what they are called then. */
-  said: Notice;
-  /** From here on, what is put in for the post as it is sent. */
-  workspace?: string;
-  /** The Slack accounts of the people it names, by their ids. */
-  accounts?: Readonly<Record<string, string>>;
-  /** The console its link opens; without it, the post has none. */
-  origin?: string;
-};
-
 /**
  * What goes out, before Slack controls are escaped. `mention_user_ids`: the
  * only Slack users the text may notify (a reply's requester). `sender`: the
@@ -636,24 +626,6 @@ export type SurfaceOutboxBody = SurfaceOutboxPresses & {
    * while Slack says the channel is public.
    */
   called_in?: string;
-};
-
-export type SurfaceApprovalCalls = {
-  people: {
-    user_id: string;
-    slack_user_id: string;
-    name: string;
-    as: "requester" | "agent_admin";
-    /** The direct message that calls them where the thread does not. */
-    dm: {
-      tells: SlackNoticeName;
-      text: string;
-      person_notice?: SurfacePersonNotice;
-      locale: UserLocale;
-    };
-  }[];
-  /** The private channels the work is kept to; empty for none. */
-  kept_to: { agent_id: string; channel_id: string }[];
 };
 
 /** A row as it is read; `SurfaceOutboxEntry` is one to write. */
