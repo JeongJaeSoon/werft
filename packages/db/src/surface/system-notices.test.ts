@@ -21,10 +21,10 @@ import { type HidingWorld, hidingWorld } from "../testing/hiding.ts";
 import { idOf, person } from "../testing/people.ts";
 import {
   collectNoticesOfReceipts,
+  dropOldSystemNotices,
   keepNotices,
   listSystemNotices,
   markNoticesRead,
-  purgeSystemNotices,
 } from "./system-notices.ts";
 
 const DAY = 86_400_000;
@@ -277,12 +277,12 @@ test("a notice that asks for something stays until anyone has done it; the other
     "api_key_revoked",
     "member_access_ended",
   ]);
-  expect(await purgeSystemNotices(db, 200)).toBe(1);
+  expect(await dropOldSystemNotices(db, 200)).toBe(1);
   expect(await db.$count(systemNotices)).toBe(2);
 
   await setBlocked(world.member, false);
   expect(await kindsOf(world.admin)).toEqual(["api_key_revoked"]);
-  expect(await purgeSystemNotices(db, 200)).toBe(1);
+  expect(await dropOldSystemNotices(db, 200)).toBe(1);
   expect(await db.$count(systemNotices)).toBe(1);
 });
 

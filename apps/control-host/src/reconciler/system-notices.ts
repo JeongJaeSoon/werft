@@ -12,11 +12,11 @@ export async function runSystemNotices(input: {
   logger: ReconcilerLogger;
   dryRun: boolean;
   collect: (limit: number) => Promise<number>;
-  purge: (limit: number) => Promise<number>;
+  dropOld: (limit: number) => Promise<number>;
 }): Promise<void> {
   if (input.dryRun) return;
   const listed = await input.collect(A_PASS);
-  const dropped = await input.purge(A_PASS);
+  const dropped = await input.dropOld(A_PASS);
   if (listed + dropped > 0) {
     input.logger.info("System notices listed", { listed, dropped });
   }

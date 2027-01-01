@@ -60,7 +60,7 @@ import { settleWork } from "@werft-ai/db/github-work";
 import { SEQUENTIAL_ROLE_POOL_MAX } from "@werft-ai/db/pool";
 import {
   collectNoticesOfReceipts,
-  purgeSystemNotices,
+  dropOldSystemNotices,
 } from "@werft-ai/db/system-notices";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
@@ -294,7 +294,7 @@ export async function reconcilerPass(
     logger,
     dryRun,
     collect: (limit) => collectNoticesOfReceipts(db, limit),
-    purge: (limit) => purgeSystemNotices(db, limit),
+    dropOld: (limit) => dropOldSystemNotices(db, limit),
   });
   await withDeletionRecords(logger, environment, (records) =>
     runDepartedMembers({

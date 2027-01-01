@@ -19,7 +19,6 @@ import { workspaceAdmin } from "../access-control/index.ts";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { systemNotices, users, workspaces } from "../schema.ts";
-import { MEMBER_NOTICE_RECEIPT_OPERATIONS } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -30,7 +29,7 @@ import {
   opensAs,
   withWhatIsLeft,
 } from "./notices-now.ts";
-import { owedOnWeb } from "./owed-by-receipts.ts";
+import { owedOnWeb, toldReceipts } from "./owed-by-receipts.ts";
 
 /** Of those that ask for nothing, how many a list holds. */
 const LISTED = 200;
@@ -324,7 +323,7 @@ export async function collectNoticesOfReceipts(
              to_json(r.created_at) AS at
       FROM workspaces ws
       JOIN receipts r ON r.owner_id = ws.id::text
-        AND r.operation IN (${sqlLiterals(MEMBER_NOTICE_RECEIPT_OPERATIONS)})
+        AND ${toldReceipts}
         AND r.status = 'succeeded'
         AND r.created_at >= ${fromDbNow(-SYSTEM_NOTICE_WINDOW_MS)}
       ${owedOnWeb}
@@ -350,7 +349,7 @@ export async function collectNoticesOfReceipts(
 }
 
 /** Drops the old ones that ask for nothing; answers how many. */
-export async function purgeSystemNotices(
+export async function dropOldSystemNotices(
   db: Database,
   limit: number,
 ): Promise<number> {

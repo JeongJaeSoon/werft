@@ -29,7 +29,6 @@ import { agentUsable } from "../access-control/index.ts";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { slackInstallations, slackMemberNotices } from "../schema.ts";
-import { MEMBER_NOTICE_RECEIPT_OPERATIONS } from "../schema-shared.ts";
 import { insertSystemReceipt } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -39,7 +38,7 @@ import {
   slackAccountsIn,
   surelyOpens,
 } from "./notices-now.ts";
-import { owedInSlack } from "./owed-by-receipts.ts";
+import { owedInSlack, toldReceipts } from "./owed-by-receipts.ts";
 import {
   approversOfNewScopes,
   appsToApprove,
@@ -433,7 +432,7 @@ export function createPostgresMemberNoticeStore(
           JOIN slack_installations i ON i.app_id = a.app_id
             AND i.workspace_id = a.workspace_id
           JOIN receipts r ON r.owner_id = i.workspace_id::text
-            AND r.operation IN (${sqlLiterals(MEMBER_NOTICE_RECEIPT_OPERATIONS)})
+            AND ${toldReceipts}
             AND r.status = 'succeeded'
             AND r.created_at >= greatest(i.connected_at, ${fromDbNow(-MEMBER_NOTICE_WINDOW_MS)})
           ${owedInSlack}

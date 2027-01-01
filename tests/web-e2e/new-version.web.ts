@@ -196,7 +196,8 @@ describe("a console open while the server is upgraded", () => {
         {
           id: "00000000-0000-4000-8000-0000000000a1",
           kind: "primary_owner_received",
-          created_at: "2026-12-15T00:00:00.000Z",
+          // The line leaves out what is two weeks old by the browser's clock.
+          created_at: new Date().toISOString(),
           read: false,
           band: "first",
           icon: "crown",

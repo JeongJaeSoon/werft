@@ -1,5 +1,12 @@
 import { sql } from "drizzle-orm";
 import { namedLoginMethod, newAdminTold } from "../access-control/index.ts";
+import { MEMBER_NOTICE_RECEIPT_OPERATIONS } from "../schema-shared.ts";
+import { sqlLiterals } from "../sql-literals.ts";
+
+/** Receipt `r` may be one a person is told of; each arm has its own index. */
+export const toldReceipts = sql`(
+  r.operation IN (${sqlLiterals(MEMBER_NOTICE_RECEIPT_OPERATIONS)})
+  OR r.operation = 'reset_password')`;
 
 const byOperator = sql`(r.operation = 'set_primary_owner' AND r.result ->> 'via' = 'operator_cli')`;
 

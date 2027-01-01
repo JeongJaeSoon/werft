@@ -121,13 +121,13 @@ function Row({
     <li
       data-selected={picked || undefined}
       className={cn(
-        "relative -mx-3 flex cursor-pointer items-center gap-3 rounded-row px-3 py-2.5 after:absolute after:inset-x-3 after:bottom-0 after:h-px after:bg-border last:after:hidden hover:bg-hover max-md:py-3",
+        "relative -mx-3 flex cursor-pointer items-center gap-3 rounded-row px-3 py-2.5 after:absolute after:inset-x-3 after:bottom-0 after:h-px after:bg-border last:after:hidden hover:bg-hover max-md:min-h-(--werft-phone-row-two) max-md:py-2",
         picked && "beside:bg-picked beside:hover:bg-picked",
       )}
       onClick={() => open(id)}
     >
       <NoticeIcon name={notice.icon} />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex min-w-0 items-baseline gap-3">
           <Link
             to="/inbox"
@@ -151,7 +151,7 @@ function Row({
         <span className="flex min-w-0 items-center gap-3">
           <span
             data-slot="row-facts"
-            className="flex min-w-0 flex-1 text-description text-subtle-foreground [&>*+*]:before:mx-1.5 [&>*+*]:before:text-subtle-foreground [&>*+*]:before:content-['·']"
+            className="flex min-w-0 flex-1 text-description text-subtle-foreground [&>*+*]:before:mx-1 [&>*+*]:before:text-subtle-foreground [&>*+*]:before:content-['·']"
           >
             {todo === null ? null : (
               <span className="min-w-0 truncate text-foreground">{todo}</span>
@@ -211,7 +211,7 @@ export function NoticeList({
           >
             {t(GROUPS[group])}
             {group === "todo" ? (
-              <span className="ms-1.5 tabular-nums">{own.length}</span>
+              <span className="ms-1 tabular-nums">{own.length}</span>
             ) : null}
           </h2>
           <ul className="m-0 flex list-none flex-col p-0">

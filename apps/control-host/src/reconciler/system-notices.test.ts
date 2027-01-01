@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { runSystemNotices } from "./system-notices.ts";
 
 test.each([
-  [false, ["collect", "purge", "System notices listed"]],
+  [false, ["collect", "dropOld", "System notices listed"]],
   [true, []],
 ])("with a dry pass %p it does %p", async (dryRun, did) => {
   const done: string[] = [];
@@ -15,7 +15,7 @@ test.each([
     logger: { info: say, warn: say },
     dryRun,
     collect: work("collect"),
-    purge: work("purge"),
+    dropOld: work("dropOld"),
   });
   expect(done).toEqual(did);
 });
