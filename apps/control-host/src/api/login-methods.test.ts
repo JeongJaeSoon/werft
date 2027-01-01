@@ -165,7 +165,6 @@ function harness(
       unlinks.push(input);
       return { outcome: "unlinked", sessionsRevoked: 2 };
     },
-    changes: async () => [],
     ...options.methods,
   };
   const auth = {

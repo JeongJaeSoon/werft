@@ -18,6 +18,11 @@ export async function surelyOpensSession(
     agentId: string;
     /** One of the agent's managers: a live member who may use it. */
     userId: string;
+    /**
+     * Private conversations whose members Slack is asked about before the
+     * message goes: who is no member of them is not sent it.
+     */
+    askedLater?: readonly string[];
   },
 ): Promise<boolean> {
   const notMember = await storedRequester(db, input.workspaceId, {
@@ -36,7 +41,7 @@ export async function surelyOpensSession(
           userId: input.userId,
           apiKeyId: null,
           agentIds: [input.agentId],
-          privateChannels: [],
+          privateChannels: [...(input.askedLater ?? [])],
         }),
       ),
     )

@@ -1366,7 +1366,9 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
     // publisher's direct message its pass.
     await slackPublishNoticeStep(
       () =>
-        slackPublishDms({ db, outbox, logger })({ limit: settings.batchSize }),
+        slackPublishDms({ db, outbox, consoleOrigin, logger })({
+          limit: settings.batchSize,
+        }),
       logger,
       "DMs",
     );

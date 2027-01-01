@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
 import type {
   ChannelMemberStore,
   SurfaceCardClaim,
@@ -345,7 +344,7 @@ describe("a direct message that is up, its words written again", () => {
       expect(await redrawn(t, { ...over, channels })).toMatchObject({
         did: ["finish"],
         edits: ["D0ADMIN"],
-        said: [SLACK_NOTICE_MESSAGES.en.approvalCallOver],
+        said: ["You no longer need to answer"],
       });
     }
   });
@@ -362,7 +361,7 @@ describe("a direct message that is up, its words written again", () => {
       await redrawn(t, { asks: "over", channels: [t.inside] }),
     ).toMatchObject({
       did: ["finish"],
-      said: [SLACK_NOTICE_MESSAGES.en.approvalCallOver],
+      said: ["You no longer need to answer"],
     });
     expect(
       (await redrawn(t, { asks: "waits", channels: [t.inside] })).did,

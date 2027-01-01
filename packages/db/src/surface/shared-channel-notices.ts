@@ -167,7 +167,8 @@ export async function enqueueSharedChannelAdminNotices(
     tx,
     { ...binding, installationId: binding.installationId },
     {
-      message: "channelSharedAdmin",
+      tells: "channelSharedAdmin",
+      state: "shared",
       key: "channel-shared",
       at: binding.at,
     },

@@ -102,6 +102,7 @@ export function slackPublishNotices(deps: {
 export function slackPublishDms(deps: {
   db: Database;
   outbox: Pick<SurfaceOutboxWriter, "enqueue">;
+  consoleOrigin: string | null;
   logger: Pick<StructuredLogger, "info" | "warn">;
   turn?: { after: string | null };
 }) {
@@ -109,6 +110,7 @@ export function slackPublishDms(deps: {
   const dm = createSlackPublishDm({
     store: createPostgresPublishDmStore(deps.db),
     outbox: deps.outbox,
+    consoleOrigin: deps.consoleOrigin,
     logger: deps.logger,
   });
   return async (options: { limit: number }) => {
