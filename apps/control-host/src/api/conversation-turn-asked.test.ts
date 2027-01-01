@@ -308,6 +308,7 @@ beforeAll(async () => {
     identity: sessions.identity,
     registerRoutes: conversationConsoleRoutes({
       db: db as never,
+      logger,
       secretKey: SecretKey.fromHex(randomBytes(32).toString("hex"), "test"),
       authorization: createAuthorizationPolicy({
         identity: schema.createDatabaseIdentityReader(db),

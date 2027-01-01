@@ -336,13 +336,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   approvalWaitCut:
     "답을 기다리던 요청이 만료되어 하던 일이 끊겼어요. 하던 일이 밖에 이미 반영됐을 수 있어요. 끝났는지는 확인하지 못했어요. 세션에서 이어 말하면 다시 이어 가요.",
   // Calling people to a request: what its line adds of those not in the
-  // channel, and the direct message, which says nothing of the work.
+  // channel.
   approvalCallAbsent: "{names} 님은 이 채널에 없어서 DM으로 알렸어요.",
   approvalCallInvite:
     "답할 수 있는 {names} 님이 이 채널에 없어요. 채널에 초대해 주세요.",
-  approvalCallDm:
-    "에이전트의 일이 답을 기다리고 있어요. 요청은 {time}에 만료돼요.",
-  approvalCallOver: "이 요청에는 이제 답하지 않아도 돼요.",
   // A task the agent proposed on its own: its [Start] button, and what the
   // presser alone is told when the press starts nothing.
   proposalStart: "시작",
@@ -511,10 +508,6 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // end the pause; an owner turning it on does.
   agentAccountGuestPaused:
     "이 채널에 게스트나 다른 조직 사람이 있어 에이전트 계정으로 도구를 쓰는 것을 멈췄어요. 에이전트 관리자나 오너가 다시 켤 때까지 멈춰 있어요",
-  agentAccountGuestPausedAdmin:
-    "채널에 게스트나 다른 조직 사람이 들어와 그 채널의 에이전트 계정 쓰기를 멈췄어요. 모두 나가도 저절로 다시 켜지지 않아요. 다시 켜려면 이 에이전트의 채널 설정에서 에이전트 계정을 켜세요",
-  agentAccountGuestsLeftAdmin:
-    "에이전트 계정 쓰기를 멈췄던 채널에서 게스트와 다른 조직 사람이 모두 나갔어요. 다시 켜려면 이 에이전트의 채널 설정에서 에이전트 계정을 켜세요",
 } as const;
 
 export type SlackNoticeWord = keyof typeof SLACK_NOTICE_MESSAGES_KO;
@@ -754,9 +747,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "{names}さんはこのチャンネルにいないため、DMで知らせました。",
     approvalCallInvite:
       "回答できる{names}さんがこのチャンネルにいません。チャンネルに招待してください。",
-    approvalCallDm:
-      "エージェントの作業が回答を待っています。リクエストは{time}に期限が切れます。",
-    approvalCallOver: "このリクエストには、もう回答しなくて大丈夫です。",
     proposalStart: "開始",
     proposalExpired:
       "この提案は期限が切れたため閉じました。必要なら私をメンションしてもう一度依頼してください",
@@ -890,10 +880,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "今はチャンネルの設定を変更できませんでした。しばらくしてからもう一度押してください",
     agentAccountGuestPaused:
       "このチャンネルにゲストか他の組織の人がいるため、エージェントのアカウントでツールを使うのを停止しました。エージェント管理者かオーナーが再びオンにするまで停止したままです",
-    agentAccountGuestPausedAdmin:
-      "チャンネルにゲストか他の組織の人が参加したため、そのチャンネルでのエージェントのアカウント利用を停止しました。全員が退出しても自動ではオンに戻りません。再開するには、このエージェントのチャンネル設定でエージェントのアカウントをオンにしてください",
-    agentAccountGuestsLeftAdmin:
-      "エージェントのアカウント利用を停止していたチャンネルから、ゲストと他の組織の人が全員退出しました。再開するには、このエージェントのチャンネル設定でエージェントのアカウントをオンにしてください",
   },
   en: {
     connect: "Link your Slack account on the web",
@@ -1120,9 +1106,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Not in this channel, so told in a direct message: {names}.",
     approvalCallInvite:
       "Able to answer, but not in this channel: {names}. Please invite them.",
-    approvalCallDm:
-      "An agent's work is waiting for an answer. The request expires {time}.",
-    approvalCallOver: "You no longer need to answer this request.",
     proposalStart: "Start",
     proposalExpired:
       "This proposal expired and is closed. Mention me to ask again if you still need it",
@@ -1259,10 +1242,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "I couldn't change this channel's setting just now. Press again in a moment",
     agentAccountGuestPaused:
       "A guest or someone from another organization is in this channel, so tools here no longer use the agent's account. It stays paused until an agent manager or an owner turns it back on",
-    agentAccountGuestPausedAdmin:
-      "A guest or someone from another organization joined a channel, so the agent's account is paused there. It doesn't turn back on when they leave. To turn it back on, switch on the agent's account in this agent's channel settings",
-    agentAccountGuestsLeftAdmin:
-      "Every guest and everyone from another organization has left a channel where the agent's account was paused. To turn it back on, switch on the agent's account in this agent's channel settings",
   },
 };
 

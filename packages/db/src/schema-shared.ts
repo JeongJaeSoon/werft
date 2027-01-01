@@ -74,7 +74,11 @@ export const sessionStatus = pgEnum("session_status", SESSION_STATUS_VALUES);
 export const admissionState = pgEnum("admission_state", ADMISSION_STATE_VALUES);
 export const receiptStatus = pgEnum("receipt_status", RECEIPT_STATUS_VALUES);
 
-/** The receipts a person is told of, in Slack or by a notice in the console. */
+/**
+ * The receipts a person is told of, in Slack or by a notice in the console, as
+ * `receipts_member_notice_idx` holds them. Password resets have an index of
+ * their own: `toldReceipts` reads both.
+ */
 export const MEMBER_NOTICE_RECEIPT_OPERATIONS = [
   "revoke_api_key",
   "transfer_primary_owner",

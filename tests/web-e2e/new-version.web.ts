@@ -191,7 +191,29 @@ describe("a console open while the server is upgraded", () => {
       // biome-ignore lint/suspicious/noExplicitAny: recorded answers of any shape
       const { user } = (fixtures.responses as any)["/v1/auth/me"].json;
       user.team_managers_made_at = "2026-12-15T00:00:00.000Z";
-      user.primary_owner_since = "2026-12-15T00:00:00.000Z";
+      // biome-ignore lint/suspicious/noExplicitAny: recorded answers of any shape
+      (fixtures.responses as any)["/v1/notices"].json.items = [
+        {
+          id: "00000000-0000-4000-8000-0000000000a1",
+          kind: "primary_owner_received",
+          // The line leaves out what is two weeks old by the browser's clock.
+          created_at: new Date().toISOString(),
+          read: false,
+          band: "first",
+          icon: "crown",
+          short: "Primary owner",
+          who: [],
+          fact: [],
+          todo: null,
+          title: [{ text: "You are now the primary owner" }],
+          lines: [],
+          note: null,
+          more: [],
+          links: [],
+          open: null,
+          ref: null,
+        },
+      ];
       await upgrade(
         async (page, url, servers) => {
           servers.api = () => NEW;
@@ -199,7 +221,7 @@ describe("a console open while the server is upgraded", () => {
           await line(page).waitFor();
           const boxes = await page
             .locator(
-              '[data-slot="new-version"], [data-slot="installation-notice"] > :not([aria-live])',
+              '[data-slot="new-version"], [data-slot="installation-notice"] > :not([aria-live]), [data-slot="notice-band"]',
             )
             .evaluateAll((all) =>
               all.map((one) => {

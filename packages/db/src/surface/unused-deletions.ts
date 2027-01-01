@@ -127,8 +127,9 @@ export async function releaseUnusedOfTopic(
       WHERE id = ${topicId}::uuid AND NOT floor
         AND conversation_id = ${conversationId}::uuid`),
   );
-  const place =
-    thread && (await placeOfRef(db, workspaceId, { by: "id", id: topicId }));
+  const place = thread
+    ? await placeOfRef(db, workspaceId, { by: "id", id: topicId })
+    : null;
   if (!place) return;
   const booked = rowsOf<{ id: string }>(
     await db.execute(sql`

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import type { components } from "@werft-ai/client";
+import { formatTableDateTime } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID } from "../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
@@ -88,6 +89,7 @@ test.each<[string, string, (number | null)?, string?]>([
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "전체 1",
       "멈춘 일 1",
+      "알림",
     ]);
     const [row] = within(list()).getAllByRole("listitem");
     expect(row?.textContent).toContain("결제 웹훅 재시도 고치기");
@@ -248,6 +250,7 @@ test("a closed session whose work outside nobody could confirm is stopped work t
   expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
     "전체 1",
     "멈춘 일 1",
+    "알림",
   ]);
   // The list names the session, and the keyboard picks the line by it.
   await user.click(
@@ -256,9 +259,9 @@ test("a closed session whose work outside nobody could confirm is stopped work t
     }),
   );
   expect(panel.textContent).toContain(
-    "맡기신 세션이 닫혔어요: 배포 스크립트 정리",
+    "세션이 닫혔습니다세션배포 스크립트 정리",
   );
-  expect(panel.textContent).toContain("끝났는지는 확인하지 못했어요.");
+  expect(panel.textContent).toContain("끝났는지는 확인하지 못했습니다.");
   expect(seen()).toBe(0);
   await user.click(within(panel).getByRole("link", { name: "세션 열기" }));
   await waitFor(() => expect(seen()).toBe(1));
@@ -276,47 +279,41 @@ test("what was confirmed since is said by its name, and what is left as unconfir
     },
   });
   expect((await detail()).textContent).toContain(
-    "PR은 병합됐어요. GitHub 댓글은 올라가지 않았어요. 하던 일이 밖에 이미 반영됐을 수 있어요. 끝났는지는 확인하지 못했어요.",
+    "PR은 병합되었습니다. GitHub 댓글은 올라가지 않았습니다. 하던 일이 외부 서비스에 이미 반영되었을 수 있습니다. 끝났는지는 확인하지 못했습니다.",
   );
 });
 
 test("work cut off by a request that expired says so first, and never that the session was closed", async () => {
   endingAt({ cause: "wait_expired" });
   const text = (await detail()).textContent ?? "";
-  expect(text).toContain(
-    "답을 기다리던 요청이 만료되어, 맡기신 세션에서 하던 일이 끊겼어요: 배포 스크립트 정리",
-  );
-  expect(text).toContain("끝났는지는 확인하지 못했어요.");
-  expect(text).not.toContain("닫혔어요");
+  expect(text).toContain("답이 없어 세션이 끊겼습니다");
+  expect(text).toContain("끝났는지는 확인하지 못했습니다.");
+  expect(text).not.toContain("닫혔습니다");
 });
 
 test("a session that cannot be saved says what comes of it, and not that anything was cut off", async () => {
   endingAt({ cause: "saves_failing" });
   const text = (await detail()).textContent ?? "";
-  expect(text).toContain(
-    "맡기신 세션에서 바꾼 것을 저장하지 못하고 있어요: 배포 스크립트 정리",
-  );
-  expect(text).toContain("지금 그 세션에서 GitHub에 올려 달라고 말해 주세요.");
-  expect(text).not.toContain("확인하지 못했어요");
+  expect(text).toContain("세션의 변경 사항을 저장하지 못하고 있습니다");
+  expect(text).toContain("지금 그 세션에서 GitHub에 올려 달라고 하세요.");
+  expect(text).not.toContain("확인하지 못했습니다");
 });
 
 test("work handed on that nobody can say the end of says how to wait or end it, and not that it failed or was cut off", async () => {
   endingAt({ cause: "handed_unconfirmed" });
   const text = (await detail()).textContent ?? "";
-  expect(text).toContain(
-    "배포 지기에게 맡긴 일이 끝났는지 아직 확인하지 못했어요: 배포 스크립트 정리",
-  );
-  expect(text).toContain("실패했다는 뜻은 아니에요.");
+  expect(text).toContain("맡긴 일이 끝났는지 아직 확인하지 못했습니다");
+  expect(text).toContain("실패했다는 뜻은 아닙니다.");
   expect(text).toContain("[세션 종료]");
   expect(text).toContain("알린 지 34분");
   expect(text).not.toContain("멈춘 지");
-  expect(text).not.toContain("끊겼어요");
+  expect(text).not.toContain("끊겼습니다");
 });
 
 test("a session whose work no push can keep asks for none", async () => {
   endingAt({ cause: "saves_failing", pushable: false });
   const text = (await detail()).textContent ?? "";
-  expect(text).toContain("저장하지 못한 변경과 대화는 사라져요.");
+  expect(text).toContain("변경 사항과 대화가 사라집니다.");
   expect(text).not.toContain("GitHub");
 });
 
@@ -330,8 +327,8 @@ test.each(["requester", "agent_manager", "owner"])(
       ...(asked_as === "requester" ? {} : { session_id: null }),
     });
     const text = (await detail()).textContent ?? "";
-    expect(text).toContain("저장하지 못한 변경과 대화는 사라져요.");
-    expect(text).not.toContain("말해 주세요");
+    expect(text).toContain("변경 사항과 대화가 사라집니다.");
+    expect(text).not.toContain("GitHub");
   },
 );
 
@@ -344,9 +341,8 @@ test("an owner who cannot see a session cut off so reads the same of it, under a
     work_kinds: ["tool"],
   });
   const text = (await detail()).textContent ?? "";
-  expect(text).toContain(
-    "답을 기다리던 요청이 만료되어, 배포 지기의 세션에서 하던 일이 끊겼어요.",
-  );
+  expect(text).toContain("답이 없어 세션이 끊겼습니다에이전트배포 지기");
+  expect(text).toContain("하던 일외부 도구 호출");
   expect(list().textContent).toContain("끊긴 세션");
 });
 
@@ -355,9 +351,8 @@ test("someone who cannot see that session now reads its id and no title, and put
   const { seen } = endingAt({ session: null, agent_name: null });
   const panel = await detail();
   expect(list().textContent).toContain("볼 수 없는 에이전트");
-  expect(panel.textContent).toContain(
-    `오너에게 세션 ID(${SESSION})를 알려 주세요.`,
-  );
+  expect(panel.textContent).toContain("오너에게 세션 ID를 알려 주세요.");
+  expect(panel.textContent).toContain(`세션 ID${SESSION.slice(0, 8)}`);
   expect(within(panel).queryAllByRole("link")).toHaveLength(0);
   await user.click(within(panel).getByRole("button", { name: "확인함" }));
   await waitFor(() => expect(seen()).toBe(1));
@@ -384,11 +379,12 @@ test.each(["agent_manager", "owner"])(
     );
     expect(history.location.pathname).toBe("/inbox");
     const text = panel.textContent ?? "";
-    expect(text).toContain("배포 지기의 세션 하나가 닫혔어요.");
+    expect(text).toContain("세션이 닫혔습니다에이전트배포 지기");
     expect(text).toContain(
-      `시각: ${new Date("2026-12-07T08:10:00.000Z").toLocaleString("ko")}`,
+      `시각${formatTableDateTime("2026-12-07T08:10:00.000Z", "ko")}`,
     );
-    expect(text).toContain("하던 일: GitHub에 올리기, 바깥 도구 호출");
+    expect(text).toContain("하던 일GitHub에 올리기, 외부 도구 호출");
+    expect(text).not.toContain("세션 ID");
     await user.click(within(panel).getByRole("button", { name: "확인함" }));
     await waitFor(() => expect(seen()).toBe(1));
   },

@@ -84,69 +84,10 @@ export const shellKo = {
     "비공개 채널의 대화는 Slack 계정을 연결하면 보입니다.",
   "shell.slackMembers.not_linked.open": "연동 계정 보기",
   "shell.slackMembers.not_linked.close": "닫기",
-  "shell.primaryOwner": "이 워크스페이스의 프라이머리 오너가 되었습니다.",
-  "shell.primaryOwner.deletion":
-    "삭제를 예약한 대화가 1개 있습니다. {when}에 삭제를 시작하고, 그 전까지 취소할 수 있습니다.",
-  "shell.primaryOwner.deletions":
-    "삭제를 예약한 대화가 {count}개 있습니다. 가장 이른 것은 {when}에 삭제를 시작하고, 그 전까지 취소할 수 있습니다.",
-  "shell.primaryOwner.deletionsOpen": "숨긴 대화 열기",
-  "shell.primaryOwner.close": "닫기",
-  "shell.ownerGiven.password":
-    "{when}에 프라이머리 오너를 {name} 님에게 넘겼습니다. 내가 하지 않았다면 바로 비밀번호를 바꾸고 다른 오너에게 알리세요.",
-  "shell.ownerGiven.sso":
-    "{when}에 프라이머리 오너를 {name} 님에게 넘겼습니다. 내가 하지 않았다면 바로 로그인 서비스의 계정을 확인하고 다른 오너에게 알리세요.",
-  "shell.ownerGiven.close": "닫기",
-  "shell.slackEnded.person":
-    "{when}에 {name} 님이 Slack에서 Werft 알림 앱을 해제했습니다. 앱이 없는 동안 보안 알림은 콘솔에만 보입니다.",
-  "shell.slackEnded.slack":
-    "{when}에 Slack의 Werft 알림 앱 연결이 끊긴 것을 확인했습니다. 앱이 없는 동안 보안 알림은 콘솔에만 보입니다.",
-  "shell.slackEnded.open": "Slack 설정 보기",
-  "shell.slackEnded.close": "닫기",
-  "shell.deletionsReleased.one":
-    "데이터베이스가 백업에서 복원된 것 같아 {when}에 삭제 예정인 대화 1개의 7일을 처음부터 다시 세기 시작했습니다. 전에 취소한 삭제라면 숨긴 대화에서 다시 취소하세요.",
-  "shell.deletionsReleased":
-    "데이터베이스가 백업에서 복원된 것 같아 {when}에 삭제 예정인 대화 {count}개의 7일을 처음부터 다시 세기 시작했습니다. 전에 취소한 삭제가 있으면 숨긴 대화에서 다시 취소하세요.",
-  "shell.deletionsReleased.close": "닫기",
-  "shell.loginMethods.linked":
-    "{when}에 내 계정에 로그인 방법이 연결되었습니다: {name}. 내가 하지 않았다면 바로 연결을 해제하고 워크스페이스 오너에게 알리세요.",
-  "shell.loginMethods.unlinked":
-    "{when}에 내 계정에서 로그인 방법의 연결이 해제되었습니다: {name}. 내가 하지 않았다면 바로 워크스페이스 오너에게 알리세요.",
-  "shell.loginMethods.many":
-    "내 계정의 로그인 방법이 {count}번 바뀌었습니다: {changes}. 내가 하지 않은 것이 있다면 바로 로그인 방법을 확인하고 워크스페이스 오너에게 알리세요.",
-  "shell.loginMethods.many.linked": "{name} 연결",
-  "shell.loginMethods.many.unlinked": "{name} 해제",
-  "shell.loginMethods.open": "내 로그인 방법 보기",
-  "shell.loginMethods.close": "닫기",
-  "shell.adminsAdded.role_change":
-    "{when}에 {by} 님이 {name} 님을 오너로 바꿨습니다. 모르는 일이라면 바꾼 사람이나 다른 오너에게 물어보세요.",
-  "shell.adminsAdded.invite":
-    "{when}에 {by} 님이 오너로 초대한 {name} 님이 가입했습니다. 모르는 일이라면 초대한 사람이나 다른 오너에게 물어보세요.",
-  "shell.adminsAdded.own_invite":
-    "{when}에 회원님이 오너로 초대한 {name} 님이 가입했습니다. 직접 초대하지 않았다면 바로 다른 오너에게 알리세요.",
-  "shell.adminsAdded.operator":
-    "{when}에 서버 운영자가 {name} 님을 오너로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요.",
-  "shell.adminsAdded.you_by_role_change":
-    "{when}에 {by} 님이 회원님을 오너로 바꿨습니다. 모르는 일이라면 바꾼 사람이나 다른 오너에게 물어보세요.",
-  "shell.adminsAdded.you_by_operator":
-    "{when}에 서버 운영자가 회원님을 오너로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요.",
-  "shell.adminsAdded.many":
-    "오너가 {count}번 추가되었습니다: {admins}. 모르는 일이 있다면 추가한 사람이나 다른 오너에게 물어보세요.",
-  "shell.adminsAdded.many.role_change": "{name} 님({by} 님이 변경)",
-  "shell.adminsAdded.many.invite": "{name} 님({by} 님이 초대)",
-  "shell.adminsAdded.many.own_invite": "{name} 님(회원님이 초대)",
-  "shell.adminsAdded.many.operator": "{name} 님(서버 운영자가 지정)",
-  "shell.adminsAdded.many.you_by_role_change": "회원님({by} 님이 변경)",
-  "shell.adminsAdded.many.you_by_operator": "회원님(서버 운영자가 지정)",
-  "shell.adminsAdded.open": "멤버 보기",
-  "shell.adminsAdded.close": "닫기",
   "shell.teamManagersMade":
     "팀 역할이 팀 관리자와 팀 멤버로 나뉘었습니다. 원래 있던 사람은 모두 팀 관리자이니, 권한을 줄일 사람만 팀 멤버로 바꾸세요.",
   "shell.teamManagersMade.open": "팀 보기",
   "shell.teamManagersMade.close": "닫기",
-  "shell.keysRevoked.one": "오너가 내 API 키를 폐기했습니다: {name}",
-  "shell.keysRevoked.many": "오너가 내 API 키 {count}개를 폐기했습니다.",
-  "shell.keysRevoked.open": "내 API 키 보기",
-  "shell.keysRevoked.close": "닫기",
   "shell.lostCheckpoints.closeFailed": "닫지 못했습니다.",
 };
 
@@ -239,70 +180,10 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
     "Conversations in private channels appear once you link your Slack account.",
   "shell.slackMembers.not_linked.open": "View linked accounts",
   "shell.slackMembers.not_linked.close": "Close",
-  "shell.primaryOwner": "You are now the primary owner of this workspace.",
-  "shell.primaryOwner.deletion":
-    "1 conversation is scheduled for deletion. Deletion begins on {when}, and you can cancel it until then.",
-  "shell.primaryOwner.deletions":
-    "{count} conversations are scheduled for deletion. The first deletion begins on {when}, and you can cancel each one until it begins.",
-  "shell.primaryOwner.deletionsOpen": "Open hidden conversations",
-  "shell.primaryOwner.close": "Close",
-  "shell.ownerGiven.password":
-    "You transferred the primary owner role to {name} on {when}. If this wasn't you, change your password now and tell another owner.",
-  "shell.ownerGiven.sso":
-    "You transferred the primary owner role to {name} on {when}. If this wasn't you, check your account at the sign-in service now and tell another owner.",
-  "shell.ownerGiven.close": "Close",
-  "shell.slackEnded.person":
-    "{name} disconnected the Werft Notifications app from Slack on {when}. While there is no app, security notices show only in the console.",
-  "shell.slackEnded.slack":
-    "The Werft Notifications app was found disconnected in Slack on {when}. While there is no app, security notices show only in the console.",
-  "shell.slackEnded.open": "See Slack settings",
-  "shell.slackEnded.close": "Close",
-  "shell.deletionsReleased.one":
-    "The database seems to have been restored from a backup, so on {when} the 7 days of 1 conversation going to be deleted started over. If you had cancelled that deletion, cancel it again under Hidden conversations.",
-  "shell.deletionsReleased":
-    "The database seems to have been restored from a backup, so on {when} the 7 days of {count} conversations going to be deleted started over. If you had cancelled any of those deletions, cancel them again under Hidden conversations.",
-  "shell.deletionsReleased.close": "Close",
-  "shell.loginMethods.linked":
-    "A sign-in method was connected to your account on {when}: {name}. If this wasn't you, disconnect it now and tell a workspace owner.",
-  "shell.loginMethods.unlinked":
-    "A sign-in method was disconnected from your account on {when}: {name}. If this wasn't you, tell a workspace owner now.",
-  "shell.loginMethods.many":
-    "Your sign-in methods changed {count} times: {changes}. If any of these wasn't you, check your sign-in methods now and tell a workspace owner.",
-  "shell.loginMethods.many.linked": "{name} connected",
-  "shell.loginMethods.many.unlinked": "{name} disconnected",
-  "shell.loginMethods.open": "See my sign-in methods",
-  "shell.loginMethods.close": "Close",
-  "shell.adminsAdded.role_change":
-    "{by} made {name} an owner on {when}. If you didn't expect this, ask {by} or another owner.",
-  "shell.adminsAdded.invite":
-    "{name} joined as an owner on {when}, invited by {by}. If you didn't expect this, ask who invited them or another owner.",
-  "shell.adminsAdded.own_invite":
-    "{name} joined as an owner on {when}, invited by you. If you didn't send this invite, tell another owner now.",
-  "shell.adminsAdded.operator":
-    "The server's operator made {name} an owner on {when}. If you didn't expect this, ask the operator.",
-  "shell.adminsAdded.you_by_role_change":
-    "{by} made you an owner on {when}. If you didn't expect this, ask {by} or another owner.",
-  "shell.adminsAdded.you_by_operator":
-    "The server's operator made you an owner on {when}. If you didn't expect this, ask the operator.",
-  "shell.adminsAdded.many":
-    "Owners were added {count} times: {admins}. If you didn't expect one of these, ask who added them or another owner.",
-  "shell.adminsAdded.many.role_change": "{name} (changed by {by})",
-  "shell.adminsAdded.many.invite": "{name} (invited by {by})",
-  "shell.adminsAdded.many.own_invite": "{name} (invited by you)",
-  "shell.adminsAdded.many.operator": "{name} (set by the server's operator)",
-  "shell.adminsAdded.many.you_by_role_change": "you (changed by {by})",
-  "shell.adminsAdded.many.you_by_operator":
-    "you (set by the server's operator)",
-  "shell.adminsAdded.open": "See members",
-  "shell.adminsAdded.close": "Close",
   "shell.teamManagersMade":
     "People in a team are now team managers or team members. Everyone already in one is a team manager, so change only those who should do less to team member.",
   "shell.teamManagersMade.open": "See teams",
   "shell.teamManagersMade.close": "Close",
-  "shell.keysRevoked.one": "An owner revoked your API key: {name}",
-  "shell.keysRevoked.many": "An owner revoked {count} of your API keys.",
-  "shell.keysRevoked.open": "See my API keys",
-  "shell.keysRevoked.close": "Close",
   "shell.lostCheckpoints.closeFailed": "Could not close it.",
 };
 
@@ -394,70 +275,9 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
     "非公開チャンネルの会話は、Slack アカウントを連携すると表示されます。",
   "shell.slackMembers.not_linked.open": "連携アカウントを見る",
   "shell.slackMembers.not_linked.close": "閉じる",
-  "shell.primaryOwner":
-    "このワークスペースのプライマリーオーナーになりました。",
-  "shell.primaryOwner.deletion":
-    "削除を予約した会話が 1 件あります。{when}に削除を始め、それまでは取り消せます。",
-  "shell.primaryOwner.deletions":
-    "削除を予約した会話が {count} 件あります。最も早いものは{when}に削除を始め、それまでは取り消せます。",
-  "shell.primaryOwner.deletionsOpen": "非表示の会話を開く",
-  "shell.primaryOwner.close": "閉じる",
-  "shell.ownerGiven.password":
-    "{when}にプライマリーオーナーを{name} さんに譲渡しました。心当たりがない場合は、すぐにパスワードを変更し、別のオーナーに知らせてください。",
-  "shell.ownerGiven.sso":
-    "{when}にプライマリーオーナーを{name} さんに譲渡しました。心当たりがない場合は、すぐにログインサービスのアカウントを確認し、別のオーナーに知らせてください。",
-  "shell.ownerGiven.close": "閉じる",
-  "shell.slackEnded.person":
-    "{when}に{name} さんが Slack から Werft 通知アプリを解除しました。アプリがない間、セキュリティ通知はコンソールにのみ表示されます。",
-  "shell.slackEnded.slack":
-    "{when}に Slack の Werft 通知アプリの連携が切れていることを確認しました。アプリがない間、セキュリティ通知はコンソールにのみ表示されます。",
-  "shell.slackEnded.open": "Slack 設定を見る",
-  "shell.slackEnded.close": "閉じる",
-  "shell.deletionsReleased.one":
-    "データベースがバックアップから復元されたようなので、{when}に削除予定の会話 1 件の 7 日間を最初から数え直しました。以前に取り消した削除なら、「非表示の会話」でもう一度取り消してください。",
-  "shell.deletionsReleased":
-    "データベースがバックアップから復元されたようなので、{when}に削除予定の会話 {count} 件の 7 日間を最初から数え直しました。以前に取り消した削除があれば、「非表示の会話」でもう一度取り消してください。",
-  "shell.deletionsReleased.close": "閉じる",
-  "shell.loginMethods.linked":
-    "{when}にあなたのアカウントにログイン方法が連携されました: {name}。心当たりがない場合は、すぐに連携を解除し、ワークスペースオーナーに知らせてください。",
-  "shell.loginMethods.unlinked":
-    "{when}にあなたのアカウントからログイン方法の連携が解除されました: {name}。心当たりがない場合は、すぐにワークスペースオーナーに知らせてください。",
-  "shell.loginMethods.many":
-    "あなたのアカウントのログイン方法が {count} 回変わりました: {changes}。心当たりのないものがある場合は、すぐにログイン方法を確認し、ワークスペースオーナーに知らせてください。",
-  "shell.loginMethods.many.linked": "{name} の連携",
-  "shell.loginMethods.many.unlinked": "{name} の解除",
-  "shell.loginMethods.open": "自分のログイン方法を見る",
-  "shell.loginMethods.close": "閉じる",
-  "shell.adminsAdded.role_change":
-    "{when}に{by} さんが{name} さんをオーナーに変更しました。心当たりがない場合は、変更した人か別のオーナーに確認してください。",
-  "shell.adminsAdded.invite":
-    "{when}に、{by} さんがオーナーとして招待した{name} さんが参加しました。心当たりがない場合は、招待した人か別のオーナーに確認してください。",
-  "shell.adminsAdded.own_invite":
-    "{when}に、あなたがオーナーとして招待した{name} さんが参加しました。招待した覚えがない場合は、すぐに別のオーナーに知らせてください。",
-  "shell.adminsAdded.operator":
-    "{when}にサーバーの運用者が{name} さんをオーナーに設定しました。心当たりがない場合は、サーバーの運用者に確認してください。",
-  "shell.adminsAdded.you_by_role_change":
-    "{when}に{by} さんがあなたをオーナーに変更しました。心当たりがない場合は、変更した人か別のオーナーに確認してください。",
-  "shell.adminsAdded.you_by_operator":
-    "{when}にサーバーの運用者があなたをオーナーに設定しました。心当たりがない場合は、サーバーの運用者に確認してください。",
-  "shell.adminsAdded.many":
-    "オーナーが {count} 回追加されました: {admins}。心当たりのないものがある場合は、追加した人か別のオーナーに確認してください。",
-  "shell.adminsAdded.many.role_change": "{name} さん（{by} さんが変更）",
-  "shell.adminsAdded.many.invite": "{name} さん（{by} さんが招待）",
-  "shell.adminsAdded.many.own_invite": "{name} さん（あなたが招待）",
-  "shell.adminsAdded.many.operator": "{name} さん（サーバーの運用者が設定）",
-  "shell.adminsAdded.many.you_by_role_change": "あなた（{by} さんが変更）",
-  "shell.adminsAdded.many.you_by_operator": "あなた（サーバーの運用者が設定）",
-  "shell.adminsAdded.open": "メンバーを見る",
-  "shell.adminsAdded.close": "閉じる",
   "shell.teamManagersMade":
     "チームの役割がチーム管理者とチームメンバーに分かれました。元からいた人は全員チーム管理者なので、権限を減らす人だけチームメンバーに変えてください。",
   "shell.teamManagersMade.open": "チームを見る",
   "shell.teamManagersMade.close": "閉じる",
-  "shell.keysRevoked.one": "オーナーがあなたの API キーを失効しました: {name}",
-  "shell.keysRevoked.many":
-    "オーナーがあなたの API キー {count} 件を失効しました。",
-  "shell.keysRevoked.open": "自分の API キーを見る",
-  "shell.keysRevoked.close": "閉じる",
   "shell.lostCheckpoints.closeFailed": "閉じられませんでした。",
 };

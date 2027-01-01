@@ -79,7 +79,12 @@ export * from "./access-control/company-account-id.ts";
 export * from "./access-control/agent-usage-service.ts";
 export * from "./access-control/agent-identity-service.ts";
 export * from "./access-control/api-key-service.ts";
-export { type HeldKind, heldKindOf } from "./access-control/guest-standing.ts";
+export {
+  approvalForMembers,
+  type HeldKind,
+  heldKindOf,
+  type OutsiderReads,
+} from "./access-control/guest-standing.ts";
 export { guestUse } from "./access-control/guest-use.ts";
 export * from "./access-control/if-match.ts";
 export * from "./github/service/github-app-service.ts";
@@ -140,6 +145,9 @@ export * from "./surface/proactive.ts";
 export * from "./surface/shadow-day.ts";
 export * from "./surface/ports/channel-introduction-store.ts";
 export * from "./surface/ports/member-notice-store.ts";
+export * from "./surface/notice-of-member.ts";
+export * from "./surface/ports/system-notice-store.ts";
+export * from "./surface/system-notices.ts";
 export * from "./surface/ports/publish-dm-store.ts";
 export * from "./surface/ports/publish-notice-store.ts";
 export * from "./surface/ports/welcome-due-store.ts";
@@ -463,6 +471,7 @@ export * from "./ports/surface-outbox-said.ts";
 export * from "./surface/outbox-pace.ts";
 export * from "./ports/surface-outbox-store.ts";
 export * from "./ports/surface-post-removal-store.ts";
+export type * from "./surface/ports/person-notice.ts";
 export * from "./surface/ports/sent-files-store.ts";
 export * from "./surface/ports/surface-outbox-codes.ts";
 export * from "./surface/ports/surface-pending-prompt.ts";

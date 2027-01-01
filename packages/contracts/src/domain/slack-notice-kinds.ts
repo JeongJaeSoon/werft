@@ -617,7 +617,15 @@ export const SLACK_NOTICE_KINDS = {
   "everyone.agentAccountUsed": log("note"),
   "everyone.workspaceAccountUsed": log("note"),
 } as const satisfies Record<Worded, Notice | NotANotice> &
-  Record<`${string}.${string}`, Notice | NotANotice>;
+  Record<`${string}.${string}` | PersonNotice, Notice | NotANotice>;
+
+/** Those to one person that `@werft-ai/contracts/notices` has the words of. */
+type PersonNotice =
+  | "approvalCallDm"
+  | "approvalCallOver"
+  | "agentAccountGuestPausedAdmin"
+  | "agentAccountGuestsLeftAdmin"
+  | "channelSharedAdmin";
 
 type Kinds = typeof SLACK_NOTICE_KINDS;
 

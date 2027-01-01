@@ -12,6 +12,8 @@ import type {
   AnswerMembership,
   ChannelMemberCheckable,
 } from "../surface/ports/channel-member-checkable.ts";
+import { keptFromApproving, type OutsiderReads } from "./guest-standing.ts";
+import { ANSWER_APPROVES } from "./policy-readers.ts";
 
 /** A live member of the workspace whom the approver table may name. */
 export type ApproverCandidate = {
@@ -182,6 +184,22 @@ async function mayAnswer(
   }
 }
 
+/**
+ * What keeps people the table names from approving the work all the same:
+ * absent where the request is a question, which asks for no approval.
+ */
+export type ApprovalBar = (person: ApproverCandidate) => Promise<boolean>;
+
+async function mayApprove(
+  at: RequestPlace,
+  person: ApproverCandidate,
+  channelMembers: AnswerMembershipCheck | undefined,
+  barred: ApprovalBar | undefined,
+): ReturnType<typeof mayAnswer> {
+  const answer = await mayAnswer(at, person, channelMembers);
+  return answer !== "no" && (await barred?.(person)) === true ? "no" : answer;
+}
+
 type Answerer = {
   userId: string;
   role: WorkspaceRole;
@@ -292,11 +310,12 @@ export async function anyApprover(
   at: RequestPlace,
   candidates: readonly ApproverCandidate[],
   channelMembers: AnswerMembershipCheck | undefined,
+  barred?: ApprovalBar,
 ): Promise<boolean> {
   for (let from = 0; from < candidates.length; from += CHANNEL_CHECKS_AT_ONCE) {
     const batch = candidates.slice(from, from + CHANNEL_CHECKS_AT_ONCE);
     const answers = await Promise.all(
-      batch.map((person) => mayAnswer(at, person, channelMembers)),
+      batch.map((person) => mayApprove(at, person, channelMembers, barred)),
     );
     if (answers.some((answer) => answer !== "no")) return true;
   }
@@ -304,9 +323,33 @@ export async function anyApprover(
 }
 
 type TurnApproverDeps = {
-  sessions: Pick<SessionShareStore, "turnPlace" | "approverCandidatePages">;
+  sessions: Pick<
+    SessionShareStore,
+    "turnPlace" | "approverCandidatePages" | "guestsAlone"
+  >;
   channelMembers?: ChannelMemberCheckable | undefined;
+  outsiders: OutsiderReads;
 };
+
+/** The one bar there is: `keptFromApproving`, its work read once. */
+export function approvalBar(
+  deps: Pick<TurnApproverDeps, "outsiders"> & {
+    sessions: Pick<SessionShareStore, "guestsAlone">;
+  },
+  { workspaceId, sessionId }: { workspaceId: string; sessionId: string },
+): ApprovalBar {
+  let alone: Promise<boolean> | undefined;
+  const guestsAlone = () => {
+    alone ??= deps.sessions.guestsAlone(workspaceId, sessionId);
+    return alone;
+  };
+  return ({ userId, role }) =>
+    keptFromApproving(
+      deps.outsiders,
+      { workspaceId, userId, role },
+      guestsAlone,
+    );
+}
 
 /**
  * Where a request the turn is about to register was asked, when no one may
@@ -317,7 +360,12 @@ type TurnApproverDeps = {
  */
 export async function turnNoApprover(
   deps: TurnApproverDeps,
-  turn: { sessionId: string; attemptId: string; turnId: string },
+  turn: {
+    sessionId: string;
+    attemptId: string;
+    turnId: string;
+    kind: keyof typeof ANSWER_APPROVES;
+  },
 ): Promise<{ place: ApprovalPlace; unattended?: true } | null> {
   const at = await deps.sessions.turnPlace(
     turn.sessionId,
@@ -327,12 +375,18 @@ export async function turnNoApprover(
   if (at === null) return null;
   if (at.unattended === true) return { place: at.place, unattended: true };
   if (at.workspaceId === null) return null;
+  const barred = ANSWER_APPROVES[turn.kind]
+    ? approvalBar(deps, {
+        workspaceId: at.workspaceId,
+        sessionId: turn.sessionId,
+      })
+    : undefined;
   for await (const page of deps.sessions.approverCandidatePages(
     at.workspaceId,
     at.agentId,
     requesterAt(at),
   )) {
-    if (await anyApprover(at, page, deps.channelMembers)) return null;
+    if (await anyApprover(at, page, deps.channelMembers, barred)) return null;
   }
   return { place: at.place };
 }
@@ -340,7 +394,7 @@ export async function turnNoApprover(
 /** Whether a request the turn is about to register has anyone to answer it. */
 export async function turnHasApprover(
   deps: TurnApproverDeps,
-  turn: { sessionId: string; attemptId: string; turnId: string },
+  turn: Parameters<typeof turnNoApprover>[1],
 ): Promise<boolean> {
   return (await turnNoApprover(deps, turn)) === null;
 }
@@ -354,12 +408,13 @@ export async function approversOf(
   at: RequestPlace,
   candidates: readonly ApproverCandidate[],
   channelMembers: AnswerMembershipCheck | undefined,
+  barred?: ApprovalBar,
 ): Promise<ApproverCandidate[]> {
   const may: ApproverCandidate[] = [];
   for (let from = 0; from < candidates.length; from += CHANNEL_CHECKS_AT_ONCE) {
     const batch = candidates.slice(from, from + CHANNEL_CHECKS_AT_ONCE);
     const answers = await Promise.all(
-      batch.map((person) => mayAnswer(at, person, channelMembers)),
+      batch.map((person) => mayApprove(at, person, channelMembers, barred)),
     );
     batch.forEach((person, index) => {
       if (answers[index] === "yes") may.push(person);

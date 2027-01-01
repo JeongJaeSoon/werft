@@ -13,6 +13,7 @@ import { insertSystemReceipt, startCleanupOver } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { deletedAfter } from "./conversation-hiding.ts";
 import { enqueueMemberNotice } from "./member-notices.ts";
+import { retimeDeletionNotices } from "./system-notices.ts";
 
 /**
  * Counts the days of booked deletions anew, as one may have been called off
@@ -60,6 +61,7 @@ export function restartBookedDeletions(
       restarted.set(workspace_id, [...(restarted.get(workspace_id) ?? []), id]);
     }
     await putOffHiddenDeletions(tx, kept, at);
+    await retimeDeletionNotices(tx, [...restarted.values()].flat());
     for (const [workspaceId, ids] of restarted) {
       const receiptId = randomUUID();
       await insertSystemReceipt(tx, {

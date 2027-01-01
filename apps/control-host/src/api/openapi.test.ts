@@ -292,6 +292,7 @@ describe("OpenAPI document", () => {
           "Messages & turns",
           "Events",
           "Pending requests",
+          "Notices",
           "Session control",
           "Pushes & pull requests",
           "GitHub work",

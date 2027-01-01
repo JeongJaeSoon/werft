@@ -13,6 +13,9 @@ export const receiptOperationIndexes = (
     .where(
       sql`${receipts.operation} IN (${sqlLiterals(MEMBER_NOTICE_RECEIPT_OPERATIONS)})`,
     ),
+  index("receipts_reset_password_idx")
+    .on(receipts.ownerId, receipts.createdAt)
+    .where(sql`${receipts.operation} = 'reset_password'`),
   index("receipts_fetch_package_idx")
     .on(receipts.ownerId, receipts.createdAt)
     .where(sql`${receipts.operation} = 'fetch_package'`),

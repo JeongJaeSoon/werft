@@ -107,6 +107,7 @@ import { slackSecretsApi } from "./surface/slack-secrets.ts";
 import { slackSettingsApi } from "./surface/slack-settings.ts";
 import { slackSystemAppApi } from "./surface/slack-system-app.ts";
 import { spokeFirstApi } from "./surface/spoke-first.ts";
+import { systemNoticesApi } from "./surface/system-notices.ts";
 import { taskProposalStartApi } from "./surface/task-proposal-start.ts";
 import { teamTalkApi } from "./surface/team-talk.ts";
 import { watchesApi } from "./surface/watches.ts";
@@ -200,6 +201,7 @@ export const API = {
   ...spokeFirstApi,
   ...conversationTurnsApi,
   ...taskProposalStartApi,
+  ...systemNoticesApi,
   ...conversationFollowUpsApi,
   ...directMessagesApi,
   ...directMessageWritesApi,

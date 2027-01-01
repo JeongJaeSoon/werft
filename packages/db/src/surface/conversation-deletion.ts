@@ -74,6 +74,7 @@ import {
 } from "./hiding-replay.ts";
 import { deleteLookAroundProposals } from "./look-around-posts.ts";
 import { bookPostRemovals } from "./post-removals.ts";
+import { settleDeletionNotices } from "./system-notices.ts";
 
 // Deleting a hidden conversation for good: carried out by the daily job days
 // after it was booked, and again in a database restored from a backup. Its
@@ -602,6 +603,11 @@ export function createPostgresConversationDeletion(
         return "finished" as const;
       }
       await advanceHiddenDeletion(tx, hiddenId, "deleted", now);
+      await settleDeletionNotices(
+        tx,
+        { workspaceId, hiddenId },
+        { state: "deleted", at: now },
+      );
       await shutDeletedCodeChannels(tx, hiddenId);
       await insertSystemReceipt(tx, {
         id: randomUUID(),

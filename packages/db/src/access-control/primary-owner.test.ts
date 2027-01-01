@@ -29,7 +29,6 @@ import { createPostgresTeamStore } from "./member-teams.ts";
 import { resetVerdictOn } from "./password-reset-verdict.ts";
 import { isPrimaryOwner } from "./people-locks.ts";
 import {
-  primaryOwnerNamedAt,
   setPrimaryOwnerAsOperator,
   transferPrimaryOwner,
 } from "./primary-owner.ts";
@@ -388,7 +387,6 @@ describe("transfer", () => {
     });
   const transfer = (toUserId: string, passwordHash: string = hash) =>
     transferWith(toUserId, { kind: "password", passwordHash });
-  const since = () => new Date(Date.now() - 60_000);
 
   test("transfer moves the primary owner and leaves the previous one an owner", async () => {
     expect(await transfer(next)).toEqual({ outcome: "transferred" });
@@ -406,21 +404,6 @@ describe("transfer", () => {
       ownerId: workspaceId,
       result: { user_id: next, previous_user_id: owner },
     });
-    expect(
-      await primaryOwnerNamedAt(db, workspaceId, next, since()),
-    ).toBeInstanceOf(Date);
-    // The one who handed it on, and a naming older than asked for, get none.
-    expect(
-      await primaryOwnerNamedAt(db, workspaceId, owner, since()),
-    ).toBeNull();
-    expect(
-      await primaryOwnerNamedAt(
-        db,
-        workspaceId,
-        next,
-        new Date(Date.now() + 60_000),
-      ),
-    ).toBeNull();
   });
 
   test("a second transfer from the same owner finds the name moved", async () => {
@@ -443,9 +426,7 @@ describe("transfer", () => {
       expect(await transfer(to)).toEqual({ outcome: "not_live_admin" });
     }
     expect(await isPrimaryOwner(db, owner, workspaceId)).toBe(true);
-    expect(
-      await primaryOwnerNamedAt(db, workspaceId, owner, since()),
-    ).toBeNull();
+    expect(await db.$count(receipts)).toBe(0);
   });
 });
 

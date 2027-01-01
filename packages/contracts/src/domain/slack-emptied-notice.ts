@@ -243,7 +243,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     approvalWaitExpired: "expired",
     approvalWaitEnded: "expired",
     approvalWaitCut: "expired",
-    approvalCallOver: "own",
+    approvalCallOver: "over",
 
     "account.stopped": "stopped",
 
@@ -252,7 +252,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     channelNowPublic: "own",
     "memory.moved": "gone",
     agentAccountGuestPaused: "own",
-    agentAccountGuestPausedAdmin: "own",
+    agentAccountGuestPausedAdmin: "gone",
     channelSharedAdmin: "gone",
     listenChanged: "listenChanged",
     listenUndone: "listenUndone",

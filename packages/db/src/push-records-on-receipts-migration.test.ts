@@ -26,7 +26,7 @@ import {
 } from "./schema.ts";
 
 const MOVE = readFileSync(
-  join(MIGRATIONS_FOLDER, "20270101161529_push_records_on_receipts.sql"),
+  join(MIGRATIONS_FOLDER, "20270101190500_push_records_on_receipts.sql"),
   "utf8",
 );
 const OWNER = randomUUID();

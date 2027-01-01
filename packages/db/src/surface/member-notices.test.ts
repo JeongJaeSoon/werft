@@ -230,11 +230,15 @@ test("each event is told to its people once, and not again", async () => {
   expect(sent).toEqual(
     expect.arrayContaining([
       [member.slackUserId, "api_key_revoked", { key_name: "deploy script" }],
-      [next.slackUserId, "primary_owner_received", { from_name: "Park" }],
+      [
+        next.slackUserId,
+        "primary_owner_received",
+        { from_name: "Park", from_id: admin.id },
+      ],
       [
         admin.slackUserId,
         "primary_owner_given",
-        { to_name: "Kim", by: "self" },
+        { to_name: "Kim", to_id: next.id, by: "self" },
       ],
     ]),
   );
@@ -295,11 +299,15 @@ test("an owner the operator set is told, and the one before them; an upgrade tel
   expect(sent).toHaveLength(2);
   expect(sent).toEqual(
     expect.arrayContaining([
-      [after.slackUserId, "primary_owner_received", { from_name: null }],
+      [
+        after.slackUserId,
+        "primary_owner_received",
+        { from_name: null, from_id: before.id },
+      ],
       [
         before.slackUserId,
         "primary_owner_given",
-        { to_name: "Kim", by: "operator" },
+        { to_name: "Kim", to_id: after.id, by: "operator" },
       ],
     ]),
   );
@@ -637,13 +645,7 @@ describe("[보안] each kind goes only to who may have it at that moment", () =>
     if (needed === "owner" && now === "a member") return "not_an_admin";
     // These stand for something as well, and here there is none.
     if (kind === "slack_apps_to_approve") return "nothing_to_approve";
-    if (
-      kind === "memory_secrets_found" ||
-      kind.startsWith("conversation_deletion_scheduled")
-    ) {
-      return "already_settled";
-    }
-    return null;
+    return kind === "memory_secrets_found" ? "already_settled" : null;
   };
   const tell = (to: Person, kind: MemberNotice["kind"], sourceKey: string) =>
     enqueueMemberNotice(db, {
@@ -651,8 +653,18 @@ describe("[보안] each kind goes only to who may have it at that moment", () =>
       userId: to.id,
       sourceKey,
       kind,
-      facts: kind === "slack_apps_to_approve" ? { scopes: [] } : {},
+      facts: FACTS[kind] ?? {},
     } as unknown as MemberNoticeInput);
+  /** What a kind cannot be queued without. */
+  const FACTS: Partial<Record<MemberNotice["kind"], object>> = {
+    slack_apps_to_approve: { scopes: [] },
+    memory_secrets_found: { files: [] },
+    company_accounts_off: {
+      disabled: [],
+      blocked: [],
+      agents: [],
+    },
+  };
 
   test.each(
     Object.keys(LOSES).flatMap((now) =>

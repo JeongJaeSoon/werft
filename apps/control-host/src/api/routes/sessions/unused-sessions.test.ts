@@ -16,7 +16,10 @@ function app(
 ) {
   const judged: unknown[] = [];
   const authorization = {
-    authorize: async ({ action, resource }) => {
+    authorize: async ({
+      action,
+      resource,
+    }: Parameters<AuthorizationPolicy["authorize"]>[0]) => {
       judged.push([action, resource.kind, resource.id]);
       return { outcome, reason_code: outcome === "allow" ? "allowed" : "role" };
     },

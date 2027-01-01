@@ -50,6 +50,7 @@ import {
   verifySlackInstallation,
 } from "./slack-installations.ts";
 import { recordSlackPostAuthors } from "./slack-post-authors.ts";
+import { settleDeletionNotices } from "./system-notices.ts";
 
 let client: PGlite;
 let db: Database;
@@ -275,6 +276,7 @@ test.each([
             ...toOwner(await at(world, "thread", mine.sessionId)),
             hidden_id: hiddenId,
             booker_name: "Admin",
+            booker_id: idOf(world.admin),
             requester_name: null,
             reason: "personal_data",
             reason_written: false,
@@ -290,10 +292,20 @@ test.each([
     });
     await sendAll();
     await cancel(hiddenId, world.primaryOwner);
-    const off = (short: string, returned = !before) => ({
+    const agentOf = async ({ agentId } = world) => ({
+      agent_id: agentId,
+      agent_name: await agentName(agentId),
+    });
+    // Who called it off is never told to who spoke there.
+    const off = async (
+      short: string,
+      { returned = !before, of = world } = {},
+    ) => ({
       hidden_id: null,
       short_id: short.slice(0, 8),
+      told_as: "speaker",
       ...(returned ? { returned } : {}),
+      ...(await agentOf(of)),
     });
     const cancelled = (facts: object) => [
       ["conversation_deletion_cancelled", facts],
@@ -302,14 +314,36 @@ test.each([
     await db.execute(sql`DELETE FROM slack_member_notices WHERE facts = '{}'`);
     expect(await told()).toEqual({
       Admin: cancelled({
-        ...off(mine.sessionId),
+        ...(await off(mine.sessionId)),
         hidden_id: before ? hiddenId : null,
+        told_as: "booker",
+        by_id: idOf(world.primaryOwner),
       }),
-      Asker: cancelled(off(mine.sessionId)),
-      Other: cancelled(off(theirs.sessionId)),
-      Copier: cancelled(off(copy)),
+      Asker: cancelled(await off(mine.sessionId)),
+      Other: cancelled(
+        await off(theirs.sessionId, { of: { ...world, ...beside } }),
+      ),
+      Copier: cancelled(await off(copy)),
       // Whoever hid the thread had left theirs out.
-      Alone: cancelled(off(kept, true)),
+      Alone: cancelled(await off(kept, { returned: true })),
+    });
+    // What the console lists of it says the same.
+    const listed = rowsOf<{ name: string; returned: boolean }>(
+      await db.execute(sql`
+        SELECT u.display_name AS name, (n.facts -> 'returned')::boolean AS returned
+        FROM system_notices n JOIN users u ON u.id = n.user_id
+        WHERE n.workspace_id = ${world.workspaceId}::uuid
+          AND n.kind IN ('conversation_deletion', 'your_conversation_deletion')
+          AND n.facts ->> 'state' = 'cancelled'`),
+    );
+    expect(
+      Object.fromEntries(listed.map(({ name, returned }) => [name, returned])),
+    ).toEqual({
+      Owner: !before,
+      Asker: !before,
+      Other: !before,
+      Copier: !before,
+      Alone: true,
     });
   },
 );
@@ -381,7 +415,14 @@ test("the deletion of a session no owner sees is told to who spoke in it and the
   await cancel(hiddenId, world.primaryOwner);
   expect(((await told()).Asker as unknown[]).at(-1)).toEqual([
     "conversation_deletion_cancelled",
-    { hidden_id: null, short_id: name.short_id, returned: true },
+    {
+      hidden_id: null,
+      short_id: name.short_id,
+      returned: true,
+      told_as: "speaker",
+      agent_id: name.agent_id,
+      agent_name: name.agent_name,
+    },
   ]);
 });
 
@@ -542,14 +583,21 @@ test("a closed team's talk is named as one on the web, and its people are told i
   });
   await sendAll();
   await cancel(hiddenId, world.primaryOwner);
-  const calledOff = [
+  const calledOff = (as: object) => [
     "conversation_deletion_cancelled",
-    { hidden_id: null, short_id: name.short_id, returned: true },
+    {
+      hidden_id: null,
+      short_id: name.short_id,
+      returned: true,
+      agent_id: name.agent_id,
+      agent_name: name.agent_name,
+      ...as,
+    },
   ];
   const { Asker, Admin } = await told();
   expect([(Asker as unknown[]).at(-1), Admin]).toEqual([
-    calledOff,
-    [calledOff],
+    calledOff({ told_as: "speaker" }),
+    [calledOff({ told_as: "booker", by_id: idOf(world.primaryOwner) })],
   ]);
 });
 
@@ -559,7 +607,22 @@ test("the primary owner alone is told once of the booked deletions counted anew"
     await book((await hidingThread(db, world, ts())).sessionId);
   }
   await db.execute(sql`DELETE FROM slack_member_notices`);
+  await db.execute(sql`
+    UPDATE hidden_conversations SET delete_after = now() + interval '2 days'`);
   expect(await restartBookedDeletions(db, [])).toBe(2);
+  // What the console lists of each says the day it is carried out now.
+  const days = rowsOf<{ kind: string; right: boolean }>(
+    await db.execute(sql`
+      SELECT n.kind, bool_and((n.facts ->> 'at')::timestamptz = h.delete_after
+        AND h.delete_after > now() + interval '6 days') AS right
+      FROM system_notices n JOIN hidden_conversations h
+        ON h.id::text = split_part(n.source_key, ':', 2)
+      GROUP BY n.kind ORDER BY n.kind`),
+  );
+  expect(days).toEqual([
+    { kind: "conversation_deletion", right: true },
+    { kind: "your_conversation_deletion", right: true },
+  ]);
   await markDeletionsReplayed(db, await servedBy(db));
   expect(await restartBookedDeletions(db, [])).toBe(0);
   expect(await told()).toEqual({
@@ -599,7 +662,7 @@ test("[보안] a notice names the agent to who may see it as it is sent, and to 
   });
 });
 
-/** What each primary owner's message is settled as, taken once each. */
+/** What each message on a deletion says now that it is over, taken once each. */
 const overs = async () => {
   const notices = createPostgresMemberNoticeStore(db);
   const all = [];
@@ -610,6 +673,8 @@ const overs = async () => {
   }
   throw new Error("the same messages are taken over and over");
 };
+const byKind = (all: Awaited<ReturnType<typeof overs>>) =>
+  [...all].sort((a, b) => a.notice.kind.localeCompare(b.notice.kind));
 const dueNow = () =>
   db.execute(sql`
     UPDATE slack_member_notices SET next_attempt_at = now() - interval '1 second'
@@ -632,14 +697,20 @@ test("the message on a booked deletion says so once it is cancelled, though it i
   // The new booking's own message asks for what still stands.
   await sendAll();
   const taken = await overs();
-  expect(taken).toMatchObject([
+  const edit = { channelId: "D0OWNER", slackTs: "7.1", attempts: 1 };
+  const facts = { state: "cancelled", returned: true, talk: { id: shortId } };
+  expect(byKind(taken)).toMatchObject([
     {
-      channelId: "D0OWNER",
-      slackTs: "7.1",
-      attempts: 1,
-      settled: { state: "cancelled", short_id: shortId },
+      ...edit,
+      notice: {
+        kind: "conversation_deletion",
+        facts: { ...facts, over: { name: "Admin" } },
+      },
     },
+    { ...edit, notice: { kind: "your_conversation_deletion", facts } },
   ]);
+  // Who spoke there is not told who called it off.
+  expect(byKind(taken)[1]?.notice.facts).not.toHaveProperty("over");
   for (const over of taken) {
     await createPostgresMemberNoticeStore(db).settleOver(over, null);
   }
@@ -647,20 +718,30 @@ test("the message on a booked deletion says so once it is cancelled, though it i
   expect(await overs()).toEqual([]);
 });
 
-test.each(["deleting", "deleted"] as const)(
-  "the message on a booked deletion says its time came once it is %s",
-  async (state) => {
-    const { hiddenId, shortId } = await deletionBooked();
-    await sendAll();
-    await db.execute(sql`
-      UPDATE hidden_conversations SET state = ${state},
-        deleted_at = ${state === "deleted" ? sql`now()` : sql`NULL`}
-      WHERE id = ${hiddenId}::uuid`);
-    expect(await overs()).toMatchObject([
-      { settled: { state: "begun", short_id: shortId } },
-    ]);
-  },
-);
+test("the message on a booked deletion says so once it is deleted, and not while it still is being", async () => {
+  const { hiddenId, shortId } = await deletionBooked();
+  await sendAll();
+  await db.execute(sql`
+    UPDATE hidden_conversations SET state = 'deleting'
+    WHERE id = ${hiddenId}::uuid`);
+  expect(await overs()).toEqual([]);
+  const at = new Date();
+  const { workspaceId } = world;
+  await settleDeletionNotices(
+    db,
+    { workspaceId, hiddenId },
+    { state: "deleted", at },
+  );
+  const facts = {
+    state: "deleted",
+    at: at.toISOString(),
+    talk: { id: shortId },
+  };
+  expect(byKind(await overs())).toMatchObject([
+    { notice: { kind: "conversation_deletion", facts } },
+    { notice: { kind: "your_conversation_deletion", facts } },
+  ]);
+});
 
 test("the message on a booked deletion stands while a restore has only put it off", async () => {
   const { hiddenId } = await deletionBooked();
@@ -715,17 +796,20 @@ test.each([
     await sendAll();
     await change();
     await cancel(hiddenId);
-    expect(await overs()).toEqual([]);
-    expect(await standing()).toBe(0);
+    expect((await overs()).map(({ notice }) => notice.kind)).toEqual([
+      "your_conversation_deletion",
+    ]);
+    expect(await ownersStanding()).toBe(0);
   },
 );
 
-/** How many messages of this workspace still wait for an edit. */
-const standing = async () =>
+/** How many of the primary owner's messages here still wait for an edit. */
+const ownersStanding = async () =>
   rowsOf<{ count: number }>(
     await db.execute(sql`
       SELECT count(*)::int AS count FROM slack_member_notices
       WHERE workspace_id = ${world.workspaceId}::uuid
+        AND kind = 'conversation_deletion_scheduled'
         AND standing_channel_id IS NOT NULL`),
   )[0]?.count;
 // A trigger lets nobody leave a workspace without its primary owner.
@@ -736,14 +820,24 @@ const evenAsPrimary = (change: SQL) =>
       WHERE user_id = ${idOf(world.primaryOwner)}::uuid`);
   });
 
-test("[보안] a message on a booked deletion that names none says it is settled alone", async () => {
-  const { hiddenId } = await deletionBooked();
+test("the primary owner's message from a release that listed nothing is changed all the same", async () => {
+  const { hiddenId, shortId } = await deletionBooked();
   await sendAll();
+  await db.execute(sql`DELETE FROM system_notices`);
   await cancel(hiddenId);
-  await db.execute(sql`
-    UPDATE receipts SET result = result - 'name_id'
-    WHERE operation = 'schedule_conversation_deletion'`);
-  expect(await overs()).toMatchObject([{ settled: null }]);
+  await createPostgresMemberNoticeStore(db).collect(50);
+  expect(byKind(await overs())).toMatchObject([
+    {
+      notice: {
+        kind: "conversation_deletion",
+        facts: {
+          state: "cancelled",
+          by: { name: "Admin" },
+          talk: { id: shortId },
+        },
+      },
+    },
+  ]);
 });
 
 test("an edit whose pass died, or that has to wait, is taken again once it is due", async () => {
@@ -751,16 +845,16 @@ test("an edit whose pass died, or that has to wait, is taken again once it is du
   await sendAll();
   await cancel(hiddenId);
   const notices = createPostgresMemberNoticeStore(db);
-  const [first] = await overs();
-  if (first === undefined) throw new Error("nothing was taken");
+  const first = await overs();
+  expect(first.map((over) => over.attempts)).toEqual([1, 1]);
   await dueNow();
   const again = await overs();
-  expect(again.map((over) => over.attempts)).toEqual([2]);
-  // The pass thought dead answers after all: the later try holds the row.
-  await notices.settleOver(first, null);
+  expect(again.map((over) => over.attempts)).toEqual([2, 2]);
+  // The pass thought dead answers after all: the later try holds the rows.
+  for (const over of first) await notices.settleOver(over, null);
   await dueNow();
   const third = await overs();
-  expect(third.map((over) => over.attempts)).toEqual([3]);
+  expect(third.map((over) => over.attempts)).toEqual([3, 3]);
   for (const over of third) await notices.settleOver(over, 60_000);
   expect(await overs()).toEqual([]);
 });

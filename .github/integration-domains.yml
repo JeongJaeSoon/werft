@@ -867,6 +867,7 @@ domains:
       - tests/docs-links.
       - tests/docs-menu.
       - tests/docs-not-found.
+      - tests/docs-notice-table.
       - tests/docs-permission-tables.
       - tests/docs-picture.
       - tests/docs-reader-contract.
