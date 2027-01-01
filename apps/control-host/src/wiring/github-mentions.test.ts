@@ -541,6 +541,17 @@ describe("called more than once on one issue or pull request", () => {
     expect(await allSessions()).toHaveLength(1);
   });
 
+  test("one that comes as the session is free again waits behind one that waited for it", async () => {
+    const sessionId = await world.opened(teammate.caller, PULL);
+    world.judges(routes());
+    world.github.comments(PULL, teammate, `${CALL} add a test`);
+    await world.look();
+    await endLastTurn(db, sessionId, "completed", { result: "It is open." });
+    world.github.comments(PULL, teammate, `${CALL} and fix the typo`);
+    await world.look();
+    expect(await outcomes()).toEqual(["working", "waiting"]);
+  });
+
   test("one that is never worked on holds the next up for a day at most", async () => {
     world.judges({ outcome: "later" });
     world.github.comments(ISSUE, teammate, `${CALL} fix this`);
