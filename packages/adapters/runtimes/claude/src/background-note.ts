@@ -26,6 +26,8 @@ export const BACKGROUND_ENDED = [
   THEIR_LANGUAGE,
 ].join(" ");
 
+const NOTE_FIRST = `If the progress note still shows a step as not done, call \`${PROGRESS_TOOL}\` first, alone, with every step as it now stands.`;
+
 /** What the engine begins an answer with when a background task ended. */
 const TASK_NOTICE = "<task-notification>";
 
@@ -42,5 +44,8 @@ export function backgroundNote(
   if (ledger.liveBackgroundTasks().length > 0) {
     return servesProgress ? BACKGROUND_NEWS : BACKGROUND_NEWS_WITHOUT_NOTE;
   }
-  return prompt.startsWith(TASK_NOTICE) ? BACKGROUND_ENDED : undefined;
+  if (!prompt.startsWith(TASK_NOTICE)) return undefined;
+  return servesProgress
+    ? `${NOTE_FIRST} ${BACKGROUND_ENDED}`
+    : BACKGROUND_ENDED;
 }

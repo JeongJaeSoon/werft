@@ -148,6 +148,8 @@ export type FakeGitHub = {
       internal?: boolean;
       /** The SPDX id GitHub names as its license; unset, none. */
       license?: string;
+      /** The first commit's date; unset, now. */
+      commitDate?: string;
     },
   ): Promise<number>;
   /** Makes a served repository private or public, as its owner can. */
@@ -1976,6 +1978,7 @@ export async function startFakeGitHub(
         name,
         files,
         branch,
+        repoOptions.commitDate,
       );
       nextId += 1;
       if (!ownerIds.has(owner)) {
