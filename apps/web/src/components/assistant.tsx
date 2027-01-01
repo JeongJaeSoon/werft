@@ -5,7 +5,6 @@ import { useWerft } from "@werft-ai/react";
 import { AgentFace } from "@werft-ai/react/components";
 import {
   AppNavItem,
-  Badge,
   cn,
   StatusText,
   TableCell,
@@ -17,7 +16,7 @@ import type { ReactNode } from "react";
 import { assistantQuery } from "../api/assistant.ts";
 import { useHasPermission } from "../auth/guard.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import { Dash } from "./agent-columns.tsx";
+import { Dash, ModelBadge } from "./agent-columns.tsx";
 import { TABLE_ROW_LINK } from "./row-link.ts";
 
 /** The assistant as the signed-in person has it: null while there is none they may use. */
@@ -142,7 +141,7 @@ export function AssistantTableRow({
       </TableCell>
       <TableCell variant="nowrap">
         {assistant?.settings ? (
-          <Badge variant="mono">{assistant.settings.model}</Badge>
+          <ModelBadge model={assistant.settings.model} />
         ) : (
           <Dash />
         )}

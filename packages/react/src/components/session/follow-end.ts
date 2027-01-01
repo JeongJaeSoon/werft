@@ -30,6 +30,12 @@ export const CHAT_LAYOUT =
   "min-h-0 flex-1 *:relative *:h-full lg:*:grid-rows-[minmax(0,1fr)]";
 
 /**
+ * The scrolling list in that layout: a scrollbar drawn over the page, as on a
+ * Mac, stands in the gap beside the words and not on them.
+ */
+export const CHAT_SCROLL = "-me-4 pe-4";
+
+/**
  * The `DetailPanel` in that layout, scrolling inside itself. It is out of the
  * flow because in it a long panel would raise the frame's min-content and
  * scroll the whole page.

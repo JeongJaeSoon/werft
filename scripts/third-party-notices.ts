@@ -754,6 +754,7 @@ export function render(rows: readonly Row[], base: BaseImage): string {
           "",
         ]),
     ...DERIVED_DATA,
+    ...TRADEMARKS,
     "## NOTICE 전문",
     "",
     ...(withNotices.length === 0
@@ -792,6 +793,16 @@ const DERIVED_DATA = [
   "- `MAL-`: OpenSSF Malicious Packages, Apache-2.0, https://github.com/ossf/malicious-packages",
   "- `GHSA-`: GitHub Advisory Database, CC BY 4.0(https://creativecommons.org/licenses/by/4.0/), https://github.com/github/advisory-database",
   "- OSV가 함께 싣는 PyPI Advisory Database(https://github.com/pypa/advisory-database)와 Go Vulnerability Database(https://github.com/golang/vulndb)도 CC BY 4.0이다.",
+  "",
+];
+
+const TRADEMARKS = [
+  "## 로고와 상표",
+  "",
+  "웹 콘솔에 보이는 아래 로고는 각 회사의 상표이고, 그 회사의 것이다. Werft의 라이선스는 이 로고를 쓰는 권리까지 주지 않는다. Werft는 이 회사들과 제휴하거나 이 회사들의 보증을 받은 제품이 아니다.",
+  "",
+  "- 연결한 서비스를 가리키는 로고(`packages/ui/src/patterns/brand-marks.tsx`): Slack, GitHub, Google Drive",
+  "- 모델을 만든 회사를 가리키는 로고(`packages/ui/src/patterns/model-makers/`): Anthropic, OpenAI, Google. 모델 이름 옆에만 쓴다.",
   "",
 ];
 

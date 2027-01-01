@@ -108,6 +108,13 @@ export function createAuditLogService(deps: {
           names[at]?.hidden && {
             key_revocation: { name: null, reason: null },
           }),
+        ...(item.token_revocation && {
+          token_revocation: {
+            ...item.token_revocation,
+            server:
+              maskSecretShapes(item.token_revocation.server ?? "") || null,
+          },
+        }),
       })),
     });
   };

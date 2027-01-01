@@ -1562,6 +1562,29 @@ describe("에이전트 상세 탭", () => {
     ).toEqual(["변경 이력"]);
   });
 
+  test("바뀐 것을 열면 시각의 말풍선은 뜨지 않고, 초점을 옮기면 뜬다", async () => {
+    const server = agentServer();
+    await published(server);
+    const card = server.versions.at(-1)?.card;
+    if (!card) throw new Error("no card to change");
+    await published(server, { ...card, agents_md: "문의를 먼저 나눕니다." });
+    renderAt(`${DETAIL}?tab=history`, { ...meOk, ...server.routes });
+    const user = await setupUser();
+    const table = await screen.findByRole("table");
+    await user.click(
+      await within(table).findByRole("button", { name: "에이전트 지침" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const note = () => document.querySelector("[role=tooltip]") !== null;
+    await waitFor(() =>
+      expect(dialog.contains(document.activeElement)).toBe(true),
+    );
+    expect(note()).toBe(false);
+    await user.tab();
+    expect(document.activeElement?.tagName).toBe("TIME");
+    await waitFor(() => expect(note()).toBe(true));
+  });
+
   test.each([
     [{ display_name: "이민호", active: false }, "이민호 (비활성)"],
     [{ display_name: null, active: true }, "이름 없는 멤버"],

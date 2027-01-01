@@ -56,9 +56,9 @@ const retentionSave = () => screen.getByRole("button", { name: "저장" });
 /** Opens the dialog of the audit log's retention line; answers its input. */
 const openRetention = async (user: Awaited<ReturnType<typeof setupUser>>) => {
   await user.click(
-    await screen.findByRole("button", { name: "감사 기록 보존 기간 변경" }),
+    await screen.findByRole("button", { name: "표시 기간 변경" }),
   );
-  return (await screen.findByLabelText("보여 줄 기간(일)")) as HTMLInputElement;
+  return (await screen.findByLabelText("표시 기간(일)")) as HTMLInputElement;
 };
 const APPS = `/v1/workspaces/${WORKSPACE_ID}/slack/apps`;
 const TOKEN = `/v1/workspaces/${WORKSPACE_ID}/slack/config-token`;
@@ -189,7 +189,7 @@ describe("워크스페이스 설정", () => {
       "29",
       "감사 기록 화면에는 30일보다 짧게 보여 줄 수 없습니다. 30일 이상(최대 3650일)으로 정하세요.",
     ],
-    ["90.5", "보여 줄 기간은 소수 없이 일 단위의 정수로 정하세요."],
+    ["90.5", "표시 기간은 소수 없이 일 단위의 정수로 정하세요."],
   ] as const)
     test(`${typed}일은 서버에 보내지 않고 그 이유를 보인다`, async () => {
       const { api } = renderAt(AUDIT_LOG, {
@@ -666,7 +666,7 @@ describe("워크스페이스 설정", () => {
     release();
     await screen.findByText("감사 기록 화면에 90일치를 보여 줍니다.");
     const change = await screen.findByRole("button", {
-      name: "감사 기록 보존 기간 변경",
+      name: "표시 기간 변경",
     });
     await waitFor(() => expect(document.activeElement === change).toBe(true));
     expect(api.calls.filter((c) => c.path === RETENTION)).toHaveLength(1);

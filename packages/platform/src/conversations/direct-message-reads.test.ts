@@ -157,8 +157,6 @@ function world(
     answer?: (ts: string) => ThreadPostText;
     /** The agents there are, each with its one-to-one setting; none unless given. */
     agents?: Record<string, boolean>;
-    /** The people in each agent's managing team; none unless given. */
-    inside?: readonly string[];
   } = {},
 ) {
   const agentRows = options.agents ?? {};
@@ -340,11 +338,7 @@ function world(
           : null;
       },
       relationTo: async (_workspaceId, _agentId, userId) =>
-        userId === USERS.agent_admin
-          ? "manager"
-          : (options.inside?.includes(userId) ?? false)
-            ? "team_member"
-            : null,
+        userId === USERS.agent_admin ? "manager" : null,
       async usageOf(_workspaceId, agentId, who) {
         const allowed = agentId !== PRIVATE_AGENT || who.role === "owner";
         return allowed
@@ -638,6 +632,9 @@ describe("who reads a DM through the person's own DM routes", () => {
       expect(
         await refusal(service.readTopic(keyCaller, AGENT, mine.topicId, query)),
       ).toBe("FORBIDDEN");
+      expect(await refusal(service.readAgent(keyCaller, AGENT))).toBe(
+        "FORBIDDEN",
+      );
       for (const read of ["listMessages", "readTalk", "listThreads"] as const) {
         expect(await refusal(service[read](keyCaller, AGENT, query))).toBe(
           "FORBIDDEN",
@@ -650,7 +647,7 @@ describe("who reads a DM through the person's own DM routes", () => {
         entry.decision.outcome,
         entry.decision.reason_code,
       ]),
-    ).toEqual(Array.from({ length: 10 }, () => ["deny", "role"]));
+    ).toEqual(Array.from({ length: 12 }, () => ["deny", "role"]));
   });
 });
 
@@ -1031,11 +1028,8 @@ describe("whether a new DM message may be sent", () => {
         rollout_on: true,
       });
       expect(agentsAsked).toEqual([AGENT]);
-      // No DM yet: one of the agent's managing team may see it.
-      const { service } = world(undefined, {
-        agents: { [AGENT]: dmEnabled },
-        inside: [USERS.member],
-      });
+      // No DM yet: whoever may use the agent is told.
+      const { service } = world(undefined, { agents: { [AGENT]: dmEnabled } });
       expect(await service.listTopics(caller("member"), AGENT, query)).toEqual({
         items: [],
         next_cursor: null,
@@ -1045,10 +1039,14 @@ describe("whether a new DM message may be sent", () => {
     }
   });
 
-  test("to one outside its managing team, an agent with one-to-one conversations on lists as one that does not exist, byte for byte", async () => {
+  test("to one who may not use it, an agent with one-to-one conversations on lists as one that does not exist, byte for byte", async () => {
     const missing = randomUUID();
-    const { service } = world(undefined, { agents: { [AGENT]: true } });
-    const hidden = await service.listTopics(caller("member"), AGENT, query);
+    const { service } = world(undefined, {
+      agents: { [AGENT]: true, [PRIVATE_AGENT]: true },
+    });
+    const listed = (who: Who, agentId: string) =>
+      service.listTopics(caller(who), agentId, query);
+    const hidden = await listed("member", PRIVATE_AGENT);
     const none = await service.listTopics(caller("member"), missing, query);
     expect(JSON.stringify(hidden)).toBe(JSON.stringify(none));
     expect(hidden).toEqual({
@@ -1057,10 +1055,10 @@ describe("whether a new DM message may be sent", () => {
       dm_enabled: false,
       rollout_on: false,
     });
-    // A workspace owner sees every agent.
-    expect(
-      (await service.listTopics(caller("admin"), AGENT, query)).dm_enabled,
-    ).toBe(true);
+    // A workspace owner uses every agent; anyone uses one open to them, in its
+    // managing team or not.
+    expect((await listed("admin", PRIVATE_AGENT)).dm_enabled).toBe(true);
+    expect((await listed("member", AGENT)).dm_enabled).toBe(true);
   });
 });
 

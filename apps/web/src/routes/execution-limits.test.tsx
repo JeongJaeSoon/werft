@@ -87,15 +87,21 @@ const config = (
   ),
 });
 
+type Opening = [
+  start?: InstallationConfig,
+  answers?: Parameters<typeof renderAt>[1],
+  ...rest: [("ko" | "en" | "ja")?, "warn"?],
+];
+const open = (...opening: Opening) => openAt(PAGE, ...opening);
+
 /** A server that keeps what is saved, over `start`. */
-function open(
-  start: InstallationConfig = DEFAULTS,
-  answers: Parameters<typeof renderAt>[1] = {},
-  ...rest: [("ko" | "en" | "ja")?, "warn"?]
+function openAt(
+  page: string,
+  ...[start = DEFAULTS, answers = {}, ...rest]: Opening
 ) {
   let current = start;
   const app = renderAt(
-    PAGE,
+    page,
     {
       "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
       [`GET ${API}`]: () => json(200, current),
@@ -195,11 +201,7 @@ describe("the page", () => {
     ]);
     const groups = {
       ...SECTION_ROWS,
-      keep: [
-        ...SECTION_ROWS.keep,
-        ...SECTION_ROWS.history,
-        ...SECTION_ROWS.audit,
-      ],
+      keep: [...SECTION_ROWS.keep, ...SECTION_ROWS.history],
       advanced: [...SECTION_ROWS.server, ...SECTION_ROWS.trace],
     };
     for (const id of [
@@ -240,11 +242,14 @@ describe("the page", () => {
     expect(
       [...NAMES.map((name) => limitOf(name).key), ...NOT_ON_PAGE].sort(),
     ).toEqual([...INSTALLATION_CONFIG_KEYS].sort());
-    expect(Object.values(SECTION_ROWS).flat().sort()).toEqual(
-      [...NAMES].sort(),
-    );
+    // The audit log's copy is a row of the audit log's own page.
+    expect(
+      [...Object.values(SECTION_ROWS).flat(), "auditExport"].sort(),
+    ).toEqual([...NAMES].sort());
     for (const name of NAMES) {
-      expect(screen.getAllByText(title(name)).length).toBe(1);
+      expect(screen.queryAllByText(title(name)).length).toBe(
+        name === "auditExport" ? 0 : 1,
+      );
     }
   });
 
@@ -267,8 +272,9 @@ describe("the page", () => {
     const nav = await screen.findByRole("navigation", {
       name: "목차",
     });
-    within(nav).getByRole("link", { name: "실행 격리 수준" });
+    within(nav).getByRole("link", { name: "격리 수준" });
     const section = document.getElementById("isolation") as HTMLElement;
+    within(section).getByText("최소 격리 수준");
     within(section).getByText("표준");
     expect(within(section).queryAllByRole("button")).toEqual([]);
     expect(within(section).queryAllByRole("combobox")).toEqual([]);
@@ -937,6 +943,24 @@ describe("rows that only tell", () => {
 });
 
 describe("the audit log's copy", () => {
+  const nothing = () =>
+    json(200, { items: [], next_cursor: null, retention_start: null });
+  const open = (
+    start?: InstallationConfig,
+    answers?: Opening[1],
+    ...rest: [("ko" | "en" | "ja")?, "warn"?]
+  ) =>
+    openAt(
+      "/audit-log",
+      start,
+      {
+        "GET /v1/audit/events": nothing,
+        "GET /v1/audit/actors": nothing,
+        "GET /v1/agents": nothing,
+        ...answers,
+      },
+      ...rest,
+    );
   const toggle = () =>
     screen.findByRole("switch", { name: title("auditExport") });
   const standing = (
@@ -1050,10 +1074,13 @@ describe("the audit log's copy", () => {
       expect(every(data)).toBe(false);
   });
 
-  test("an API older than it shows no section for it", async () => {
+  test("an API older than it shows no row for it", async () => {
     const { audit_export: _, audit_export_enabled: __, ...older } = DEFAULTS;
-    open(older as InstallationConfig, {}, "ko", "warn");
-    await rowOf("archive");
+    const { api } = open(older as InstallationConfig, {}, "ko", "warn");
+    await screen.findByText("기록 보관");
+    await waitFor(() =>
+      expect(api.calls.some((call) => call.path === API)).toBe(true),
+    );
     expect(screen.queryByText("감사 기록 사본")).toBeNull();
   });
 });

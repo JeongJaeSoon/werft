@@ -70,11 +70,18 @@ export type RuntimeHostDeps = {
    * for it.
    */
   commandEnded?: CommandEnded;
+  /** The same of each other tool's call that did not fail. */
+  toolRan?: ToolRan;
 };
 
 export type EndedCommand = { command: string; output: string; tookMs: number };
 export type CommandEnded = (
   command: EndedCommand,
+) => Promise<string | undefined>;
+
+export type ToolRan = (
+  tool: string,
+  input: Record<string, unknown>,
 ) => Promise<string | undefined>;
 
 export type ToolPrecheck = (

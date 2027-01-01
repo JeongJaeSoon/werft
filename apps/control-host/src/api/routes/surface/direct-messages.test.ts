@@ -4,6 +4,7 @@ import {
   listDmMessagesResponseSchema,
   listDmThreadsResponseSchema,
   listDmTopicsResponseSchema,
+  type ReadDmAgentResponse,
   readDmTalkResponseSchema,
   readDmTopicResponseSchema,
 } from "@werft-ai/contracts";
@@ -97,6 +98,7 @@ function app(service: Partial<Service>) {
   return createApiApp({
     registerRoutes: (router) =>
       registerDirectMessageRoutes(router, {
+        readAgent: service.readAgent ?? refuse,
         listMessages: service.listMessages ?? refuse,
         listTopics: service.listTopics ?? refuse,
         readTopic: service.readTopic ?? refuse,
@@ -105,6 +107,48 @@ function app(service: Partial<Service>) {
       }),
   });
 }
+
+describe("GET /v1/agents/{id}/dm", () => {
+  const path = `/v1/agents/${AGENT}/dm`;
+
+  test("answers the agent the service gives, for the id asked", async () => {
+    const agent: ReadDmAgentResponse = {
+      id: AGENT,
+      name: "Support",
+      description: null,
+      managing_team_name: null,
+      status: "active",
+      active_settings_id: null,
+      awaiting_budget: null,
+      activation: "draft",
+      emergency_stop: null,
+    };
+    const asked: string[] = [];
+    const response = await app({
+      readAgent: async (_caller, agentId) => {
+        asked.push(agentId);
+        return agent;
+      },
+    }).request(path, { headers: owner });
+    expect([response.status, await response.json()]).toEqual([200, agent]);
+    expect(asked).toEqual([AGENT]);
+  });
+
+  test("keeps the service's refusals: a key, no such agent, store down", async () => {
+    for (const [code, status] of [
+      ["FORBIDDEN", 403],
+      ["NOT_FOUND", 404],
+      ["BACKEND_UNAVAILABLE", 503],
+    ] as const) {
+      const response = await app({
+        readAgent: async () => {
+          throw new SessionServiceError(code, "refused");
+        },
+      }).request(path, { headers: owner });
+      expect(response.status).toBe(status);
+    }
+  });
+});
 
 describe("GET /v1/agents/{id}/dm/topics", () => {
   test("answers the service's page for the agent and query given", async () => {

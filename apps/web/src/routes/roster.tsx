@@ -24,6 +24,7 @@ import {
   KeyValueList,
   LinkTab,
   LinkTabs,
+  ModelMark,
   Page,
   RelativeTime,
   Skeleton,
@@ -46,6 +47,7 @@ import {
   type RosterState,
   RosterStateText,
   rosterState,
+  type UsedAgent,
   workingSessions,
 } from "../components/agent-state.tsx";
 import { useAgentsAllowing } from "../components/assigned-agents.ts";
@@ -111,7 +113,7 @@ const activeSessions = (agent: AgentListItem) =>
   (agent.summary?.needs_input_count ?? 0) + workingSessions(agent);
 
 /** The intro the console already shows: the card's role, else the description. */
-export const aboutOf = (agent: AgentListItem) =>
+export const aboutOf = (agent: Pick<UsedAgent, "summary" | "description">) =>
   agent.summary?.version.role ?? agent.description ?? null;
 
 export function RosterScreen() {
@@ -494,7 +496,12 @@ function AgentPanel({
           {
             label: t("roster.model"),
             value: summary?.settings_model ? (
-              <span className="font-mono">{summary.settings_model}</span>
+              <span className="inline-flex min-w-0 items-center gap-2 font-mono">
+                <ModelMark model={summary.settings_model} />
+                <span className="min-w-0 wrap-anywhere">
+                  {summary.settings_model}
+                </span>
+              </span>
             ) : (
               dash
             ),

@@ -24,6 +24,7 @@ import {
   type SessionViewer,
   viewerFor,
 } from "@werft-ai/platform";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { errorOf } from "../../../testing/api-error.ts";
 import { generateWebSessionToken, hashWebSessionToken } from "../../auth.ts";
 import { generateApiKey, hashApiKey } from "../../keys.ts";
@@ -139,6 +140,8 @@ type Hooks = {
   counted?: AuditEvent["counted"];
   /** Given to every row: the reason its request was made with. */
   justified?: Partial<AuditEvent>;
+  /** Given to every row: the server and the end of a token revoked there. */
+  revoked?: AuditEvent["token_revocation"];
   /** The names targetNames() finds, by target id. */
   names?: Record<string, string>;
   /** Every target is of an agent the caller is not told of. */
@@ -161,6 +164,7 @@ function readerWith(hooks: Hooks): AuditLogReader & {
       actor: { ...one.actor, agent_id: hooks.agentId ?? null },
       mcp: hooks.mcp ?? null,
       ...(hooks.counted && { counted: hooks.counted }),
+      ...(hooks.revoked && { token_revocation: hooks.revoked }),
       ...hooks.justified,
     };
   });
@@ -376,6 +380,19 @@ test("a secret in a target's name is masked", async () => {
   const body = await (await get(app, signIn("owner"))).text();
   expect(body).toContain('"name":"fix ');
   expect(body.includes(secret)).toBe(false);
+});
+
+test("a secret in the name of a revoked token's server is masked, in an export too", async () => {
+  const secret = fakeSecret("github-pat");
+  const { app } = appWith({
+    rows: 1,
+    revoked: { server: `mcp ${secret}`, outcome: "revoked" },
+  });
+  for (const accept of [undefined, AUDIT_EXPORT_MEDIA_TYPE]) {
+    const body = await (await get(app, signIn("owner"), "", accept)).text();
+    expect(body).toContain('"server":"mcp [REDACTED]"');
+    expect(body.includes(secret)).toBe(false);
+  }
 });
 
 test("names are looked up as the caller, on each page of an export too", async () => {

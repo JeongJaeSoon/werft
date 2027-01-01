@@ -87,7 +87,7 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         note: "비용이나 토큰을 다 쓰면 그 세션에는 더 맡길 수 없습니다. 새 세션으로 이어 갑니다. 이 값은 오너가 정합니다.",
       },
       seatTime: {
-        level: "실행 격리 수준",
+        level: "격리 수준",
         team: "팀",
         agents: "에이전트",
         time: "자리 시간",
@@ -137,7 +137,7 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         note: "Once the cost or the tokens are used up, that session takes no more work. Go on in a new one. An owner sets these values.",
       },
       seatTime: {
-        level: "Execution isolation level",
+        level: "Isolation level",
         team: "Team",
         agents: "Agents",
         time: "Seat hours",
@@ -185,7 +185,7 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         note: "費用かトークンを使い切ると、そのセッションにはそれ以上任せられません。新しいセッションで続けます。この値はオーナーが決めます。",
       },
       seatTime: {
-        level: "実行の分離レベル",
+        level: "分離レベル",
         team: "チーム",
         agents: "エージェント",
         time: "利用時間",

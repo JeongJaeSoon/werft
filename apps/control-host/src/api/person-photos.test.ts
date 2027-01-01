@@ -86,6 +86,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "listAgents.name",
     "listShadowDayResults.name",
     "listUsableAgents.name",
+    "readDmAgent.name",
     "receiver.name",
     "replaced_by.name",
     "settings.label",

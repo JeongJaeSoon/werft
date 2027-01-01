@@ -173,7 +173,7 @@ describe("Slack과 GitHub 화면의 목차", () => {
     who = member;
     await act(() => services.queryClient.refetchQueries({ queryKey: ["me"] }));
     await waitFor(() =>
-      expect(screen.queryByRole("heading", danger)).toBeNull(),
+      expect(screen.queryAllByRole("heading", danger).length).toBe(0),
     );
     expect(
       screen.getByRole("heading", { level: 2, name: "채널" }),

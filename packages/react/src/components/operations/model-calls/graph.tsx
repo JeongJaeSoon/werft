@@ -1,6 +1,7 @@
 import {
   Button,
   cn,
+  ModelMark,
   SegmentedControl,
   SegmentedControlItem,
   Skeleton,
@@ -434,9 +435,12 @@ function Graph({
                         {all}
                       </span>
                     </span>
-                    <span className="text-caption text-subtle-foreground">
-                      {shortModel(spell.model)} ·{" "}
-                      {m.failedCount(wholeNumber(spell.failed))}
+                    <span className="inline-flex items-center gap-2 text-caption text-subtle-foreground">
+                      <ModelMark model={spell.model} />
+                      <span>
+                        {shortModel(spell.model)} ·{" "}
+                        {m.failedCount(wholeNumber(spell.failed))}
+                      </span>
                     </span>
                   </button>
                 </li>
