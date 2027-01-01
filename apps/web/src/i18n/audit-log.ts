@@ -49,7 +49,7 @@ export const auditLogKo = {
   "auditLog.token.revoked": "폐기함",
   "auditLog.token.notTold": "알리지 않음",
   "auditLog.token.failed": "하지 못함",
-  "auditLog.token.why": "까닭",
+  "auditLog.token.why": "이유",
   "auditLog.tokenEnd.revoked": "서비스가 토큰을 폐기했습니다.",
   "auditLog.tokenEnd.same_account": "같은 계정을 다른 연결이 쓰고 있습니다.",
   "auditLog.tokenEnd.no_way": "서비스에 토큰을 폐기하는 길이 없습니다.",
