@@ -9,7 +9,6 @@ import {
 import { SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { z } from "zod";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { conversationTurnQueueFixture } from "../testing/conversation-turn-queue.ts";
@@ -53,7 +52,7 @@ const FIRST_FIELDS = [
   "engine_telemetry",
 ];
 
-const undeclared = (fields: z.ZodRawShape): string[] =>
+const undeclared = (fields: object): string[] =>
   Object.keys(fields).filter(
     (field) =>
       !FIRST_FIELDS.includes(field) && !(field in QUEUED_TURN_FIELDS_ADDED),
@@ -62,8 +61,9 @@ const undeclared = (fields: z.ZodRawShape): string[] =>
 test("every field added to a queued turn says what a server that does not know it does", () => {
   expect(undeclared(queuedTurnSchema.shape)).toEqual([]);
   // One added and not declared is found.
-  const later = queuedTurnSchema.extend({ later: z.literal(true).optional() });
-  expect(undeclared(later.shape)).toEqual(["later"]);
+  expect(undeclared({ ...queuedTurnSchema.shape, later: true })).toEqual([
+    "later",
+  ]);
 });
 
 const opened: PGlite[] = [];
@@ -175,13 +175,13 @@ describe("while an upgrade runs servers of two releases on one queue", () => {
 
 describe("a turn as it is kept", () => {
   const added = { kept_back: "needed", extra: "left_out" } as const;
+  const known = { model: true, extra: true };
   const shape = {
-    shape: { model: z.string(), extra: z.string().optional() },
-    safeParse: (value: unknown) =>
-      z
-        .object({ model: z.string(), extra: z.string().optional() })
-        .strict()
-        .safeParse(value),
+    shape: known,
+    safeParse: (data: object) =>
+      Object.keys(data).every((field) => field in known)
+        ? { success: true, data }
+        : { success: false },
   } as never;
   const kept = (fields: Record<string, unknown>) =>
     writtenTurn({ model: "m", ...fields } as never, added);

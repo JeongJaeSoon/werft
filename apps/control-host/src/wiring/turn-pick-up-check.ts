@@ -11,7 +11,6 @@ import {
 import {
   type AuthorizationPolicy,
   createDmRequesterCheck,
-  type SecretKey,
   type TurnPickUpCheck,
 } from "@werft-ai/platform";
 import { slackBotToken } from "./chat-slack.ts";
@@ -26,7 +25,7 @@ import { type Param, slackConnectUrl } from "./slack-shared.ts";
  */
 export function turnPickUpCheck(deps: {
   db: Database;
-  secretKey: SecretKey;
+  secretKey: Parameters<typeof createPostgresMentionTurnRetries>[1];
   authorization: AuthorizationPolicy;
   appStore: Param<typeof createMentionRequesterCheck>["apps"];
   secrets: SecretStoreSource;
