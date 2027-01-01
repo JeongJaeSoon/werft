@@ -9,7 +9,6 @@ import type { StatusAxis } from "./vocabulary.ts";
 
 const { render } = await setupDom();
 const { StatusLabel } = await import("./status-label.tsx");
-const { ReceiptLink } = await import("../receipt/receipt-link.tsx");
 
 // [axis, state, ko, en, ja]: what a call without `label` shows.
 const LABELS: readonly (readonly [
@@ -128,16 +127,6 @@ describe("label 없이 부른 상태 라벨은 화면 언어로 나온다", () =
     expect(stale?.getAttribute("title")).toBe("This is the last value seen");
   });
 
-  test("ReceiptLink의 상태 문구도 화면 언어로 나온다", () => {
-    const { container } = inLocale(
-      "ja",
-      <ReceiptLink receiptId="rcpt_1" status="succeeded" href="/r/rcpt_1" />,
-    );
-    expect(
-      container.querySelector(".werft-receipt-link__status")?.textContent,
-    ).toBe("確定済み");
-  });
-
   test("지원하지 않는 locale은 한국어로 나온다(빈 글자 없음)", () => {
     const { container } = inLocale(
       "fr" as Locale,
@@ -152,19 +141,6 @@ describe("label 없이 부른 상태 라벨은 화면 언어로 나온다", () =
     expect(container.querySelector(".werft-status__stale")?.textContent).toBe(
       "갱신 지연",
     );
-  });
-
-  test("같은 hook을 쓰는 ReceiptLink도 지원하지 않는 locale에서 한국어", () => {
-    const { container } = inLocale(
-      "fr" as Locale,
-      <ReceiptLink receiptId="rcpt_1" status="failed" href="/r/rcpt_1" />,
-    );
-    expect(
-      container.querySelector(".werft-receipt-link__text")?.textContent,
-    ).toBe("접수 내역");
-    expect(
-      container.querySelector(".werft-receipt-link__status")?.textContent,
-    ).toBe("실패");
   });
 
   test("provider 밖에서는 한국어로 나온다", () => {

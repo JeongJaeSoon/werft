@@ -198,17 +198,6 @@ const EN_MONTH = new Intl.DateTimeFormat("en", {
   timeZone: "UTC",
 });
 
-export interface SessionCountsMessages {
-  readonly slots: string;
-  readonly slotsUsed: (
-    used: string,
-    limit: string,
-  ) => readonly [string, string];
-  readonly slotsMeter: string;
-  /** Sessions in line for a slot, and of them those that gave one back. */
-  readonly slotsLine: (inLine: string, afterReturn: string) => string;
-}
-
 export interface FindingsMessages {
   readonly most_time: string;
   readonly fails_often: string;
@@ -317,7 +306,6 @@ export interface ToolDetailMessages {
 export interface OperationsMessages {
   readonly format: OperationsFormat;
   readonly unknownPrice: UnknownPriceMessages;
-  readonly sessionCounts: SessionCountsMessages;
   readonly findings: FindingsMessages;
   readonly toolTable: ToolTableMessages;
   readonly toolsSummary: ToolsSummaryMessages;
@@ -411,13 +399,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         unknown: (calls) => `금액 미상 (단가 미상 ${calls}건)`,
         pricedTokens: (tokens) => `비용을 센 호출의 토큰 ${tokens}`,
         unknownTokens: (tokens) => `단가 미상 호출의 토큰 ${tokens}`,
-      },
-      sessionCounts: {
-        slots: "동시 실행 슬롯 · 워크스페이스 전체",
-        slotsUsed: (used, limit) => [used, ` / ${limit} 사용`],
-        slotsMeter: "동시 실행 슬롯 사용률, 워크스페이스 전체",
-        slotsLine: (inLine, afterReturn) =>
-          `슬롯을 기다리는 세션 ${inLine} · 그중 슬롯을 넘겨주고 다시 기다리는 세션 ${afterReturn}`,
       },
       findings: {
         most_time: "시간을 가장 많이 쓴 도구",
@@ -593,13 +574,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         unknown: (calls) => `金額不明（単価不明 ${calls}件）`,
         pricedTokens: (tokens) => `コストを数えた呼び出しのトークン ${tokens}`,
         unknownTokens: (tokens) => `単価不明の呼び出しのトークン ${tokens}`,
-      },
-      sessionCounts: {
-        slots: "同時実行スロット · ワークスペース全体",
-        slotsUsed: (used, limit) => [used, ` / ${limit} 使用中`],
-        slotsMeter: "同時実行スロット使用率、ワークスペース全体",
-        slotsLine: (inLine, afterReturn) =>
-          `スロットを待つセッション ${inLine} · うちスロットを譲って再び待つセッション ${afterReturn}`,
       },
       findings: {
         most_time: "最も時間を使ったツール",
@@ -778,13 +752,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `Tokens from calls in the cost estimate: ${tokens}`,
         unknownTokens: (tokens) =>
           `Tokens from calls of unknown price: ${tokens}`,
-      },
-      sessionCounts: {
-        slots: "Concurrent slots · whole workspace",
-        slotsUsed: (used, limit) => [used, ` / ${limit} in use`],
-        slotsMeter: "Concurrent slot use, whole workspace",
-        slotsLine: (inLine, afterReturn) =>
-          `Sessions waiting for a slot: ${inLine} · of them, waiting again after giving one up: ${afterReturn}`,
       },
       findings: {
         most_time: "Most time spent",

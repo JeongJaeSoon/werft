@@ -746,11 +746,6 @@ describe("styles.css", () => {
     const SERVER_TEXT = [
       ".werft-status__text",
       ".werft-status__detail",
-      ".werft-receipt__operation",
-      ".werft-receipt__id",
-      ".werft-receipt__detail",
-      ".werft-receipt-link__text",
-      ".werft-receipt-link__id",
       ".werft-state__description",
       ".werft-state__code",
     ];

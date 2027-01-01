@@ -433,138 +433,6 @@
     }
   }
 
-  /* Receipt ---------------------------------------------------------------- */
-
-  .werft-receipt {
-    display: flex;
-    flex-direction: column;
-    gap: var(--werft-space-2);
-    padding: var(--werft-space-4);
-    border-radius: var(--werft-radius-card);
-    background: var(--werft-color-surface);
-    box-shadow: var(--werft-shadow-card);
-    font-family: var(--werft-font-sans);
-    color: var(--werft-color-foreground);
-    font-size: var(--werft-text-sm);
-    line-height: var(--werft-leading-body);
-  }
-
-  .werft-receipt__head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--werft-space-2);
-  }
-
-  .werft-receipt__operation {
-    /* An operation this build has no label for is printed raw. */
-    min-width: 0;
-    overflow-wrap: anywhere;
-    font-weight: var(--werft-weight-medium);
-  }
-
-  .werft-receipt__target {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--werft-space-1) var(--werft-space-4);
-    margin: 0;
-  }
-
-  .werft-receipt__field {
-    display: flex;
-    gap: var(--werft-space-1);
-    min-width: 0;
-  }
-
-  .werft-receipt__field dt {
-    color: var(--werft-color-muted-foreground);
-    font-size: var(--werft-text-sm);
-  }
-
-  .werft-receipt__field dd {
-    margin: 0;
-    min-width: 0;
-  }
-
-  .werft-receipt__id {
-    font-family: var(--werft-font-mono);
-    font-size: var(--werft-text-sm);
-    overflow-wrap: anywhere;
-  }
-
-  .werft-receipt__error {
-    display: flex;
-    flex-direction: column;
-    gap: var(--werft-space-1);
-    margin: 0;
-    padding: var(--werft-space-2) var(--werft-space-3);
-    border: 1px solid var(--werft-tone-danger-border);
-    border-radius: var(--werft-radius-control);
-    background: var(--werft-tone-danger-bg);
-    color: var(--werft-tone-danger-fg);
-  }
-
-  .werft-receipt__guidance {
-    font-weight: var(--werft-weight-medium);
-  }
-
-  .werft-receipt__detail {
-    color: var(--werft-color-muted-foreground);
-    font-size: var(--werft-text-sm);
-    overflow-wrap: anywhere;
-  }
-
-  .werft-receipt__foot {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--werft-space-2);
-    color: var(--werft-color-muted-foreground);
-    font-size: var(--werft-text-sm);
-  }
-
-  .werft-receipt-link {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--werft-space-2);
-    max-width: 100%;
-    color: var(--werft-color-foreground);
-    font-family: var(--werft-font-sans);
-    font-size: var(--werft-text-sm);
-    text-decoration: underline;
-    text-underline-offset: 0.2em;
-  }
-
-  .werft-receipt-link__dot {
-    flex: none;
-    width: 0.5rem;
-    height: 0.5rem;
-    border: 1px solid var(--werft-tone-border);
-    border-radius: 50%;
-    background: var(--werft-tone-fg);
-  }
-
-  .werft-receipt-link__text {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .werft-receipt-link__status {
-    flex: none;
-    color: var(--werft-color-muted-foreground);
-    font-size: var(--werft-text-xs);
-  }
-
-  .werft-receipt-link__id {
-    min-width: 0;
-    color: var(--werft-color-muted-foreground);
-    font-family: var(--werft-font-mono);
-    overflow-wrap: anywhere;
-  }
-
   /* Empty / Error / Skeleton ----------------------------------------------- */
 
   /* EmptyState and ErrorState share this centred stack. */
@@ -1368,8 +1236,7 @@
     color: var(--werft-color-muted-foreground);
   }
 
-  .werft-button:focus-visible,
-  .werft-receipt-link:focus-visible {
+  .werft-button:focus-visible {
     outline: 2px solid var(--werft-color-focus-ring);
     outline-offset: 2px;
   }

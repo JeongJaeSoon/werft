@@ -218,8 +218,6 @@ export const sessionsKo = {
   "session.input.rest": "나머지 입력",
   "session.answer.allow": "허용",
   "session.answer.deny": "거절",
-  "session.answer.allowFor": "허용: {tool} · {session}",
-  "session.answer.denyFor": "거절: {tool} · {session}",
   "session.pending.approval": "승인",
   "session.pending.classifierBlocked": "자동 모드가 막은 도구 사용입니다",
   "session.pending.classifierUnavailable":
@@ -275,7 +273,6 @@ export const sessionsKo = {
   "session.answer.direct": "직접 답하기",
   "session.answer.unanswered": "하나를 고르거나 답을 적어 주세요.",
   "session.answer.submit": "답 보내기",
-  "session.answer.open": "답하기",
   "session.answer.sent": "답을 보냈습니다.",
   "session.answer.sentRefused":
     "답을 보냈지만 멈춰 있던 턴은 이어지지 않았습니다. {reason}",
@@ -331,15 +328,7 @@ export const sessionsKo = {
   "session.refused.RECOVERY_REQUIRED":
     "복구 결정이 필요한 세션이라 지금은 할 수 없습니다.",
 
-  "inbox.title": "답변 대기",
-  "inbox.count": "답을 기다리는 세션 {count}개",
-  "inbox.countMore": "답을 기다리는 세션 {count}개 이상",
   "inbox.empty": "답을 기다리는 세션이 없습니다.",
-  "inbox.loading": "답을 기다리는 세션을 불러오는 중",
-  "inbox.open": "세션 열기",
-  "inbox.waited": "{minutes}분째 대기",
-  "inbox.parked": "일시 정지",
-  "inbox.answerBy": "{at}까지 답할 수 있음",
 
   "session.events": "이벤트",
   "session.events.empty": "아직 이벤트가 없습니다.",
@@ -360,9 +349,6 @@ export const sessionsKo = {
   "session.events.table": "표",
   "session.events.newTab": "(새 탭에서 열림)",
   "session.events.newer": "새 메시지",
-  "inbox.why.started": "내가 시작한 세션",
-  "inbox.why.shared": "공유받은 세션",
-  "inbox.why.assigned": "내 담당 에이전트",
 
   "session.event.kind.status": "상태",
   "session.event.kind.system": "시스템",
@@ -674,8 +660,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.input.rest": "Rest of the input",
   "session.answer.allow": "Allow",
   "session.answer.deny": "Deny",
-  "session.answer.allowFor": "Allow: {tool} · {session}",
-  "session.answer.denyFor": "Deny: {tool} · {session}",
   "session.pending.approval": "Approval",
   "session.pending.classifierBlocked": "Auto mode blocked this tool call",
   "session.pending.classifierUnavailable":
@@ -733,7 +717,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.answer.direct": "Write an answer",
   "session.answer.unanswered": "Pick an option or write an answer.",
   "session.answer.submit": "Send answer",
-  "session.answer.open": "Answer",
   "session.answer.sent": "Answer sent.",
   "session.answer.sentRefused":
     "Answer sent, but the parked turn did not go on. {reason}",
@@ -789,15 +772,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.refused.RECOVERY_REQUIRED":
     "The session needs a recovery decision first.",
 
-  "inbox.title": "Waiting for an answer",
-  "inbox.count": "{count} sessions waiting for an answer",
-  "inbox.countMore": "{count}+ sessions waiting for an answer",
   "inbox.empty": "No session is waiting for an answer.",
-  "inbox.loading": "Loading sessions waiting for an answer",
-  "inbox.open": "Open session",
-  "inbox.waited": "Waiting {minutes} min",
-  "inbox.parked": "Paused",
-  "inbox.answerBy": "answer by {at}",
 
   "session.events": "Events",
   "session.events.empty": "No events yet.",
@@ -818,9 +793,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.events.table": "Table",
   "session.events.newTab": "(opens in a new tab)",
   "session.events.newer": "New messages",
-  "inbox.why.started": "Session you started",
-  "inbox.why.shared": "Shared with you",
-  "inbox.why.assigned": "My agent",
 
   "session.event.kind.status": "Status",
   "session.event.kind.system": "System",
@@ -1128,8 +1100,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.input.rest": "残りの入力",
   "session.answer.allow": "許可",
   "session.answer.deny": "拒否",
-  "session.answer.allowFor": "許可: {tool} · {session}",
-  "session.answer.denyFor": "拒否: {tool} · {session}",
   "session.pending.approval": "承認",
   "session.pending.classifierBlocked":
     "自動モードがブロックしたツールの使用です",
@@ -1188,7 +1158,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.answer.direct": "自分で答える",
   "session.answer.unanswered": "選択肢を選ぶか、回答を入力してください。",
   "session.answer.submit": "回答を送信",
-  "session.answer.open": "回答する",
   "session.answer.sent": "回答を送信しました。",
   "session.answer.sentRefused":
     "回答を送信しましたが、止まっていたターンは続きませんでした。{reason}",
@@ -1246,15 +1215,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.refused.RECOVERY_REQUIRED":
     "復旧方法の決定が必要なセッションのため、現在は実行できません。",
 
-  "inbox.title": "回答待ち",
-  "inbox.count": "回答待ちのセッション {count}件",
-  "inbox.countMore": "回答待ちのセッション {count}件以上",
   "inbox.empty": "回答を待っているセッションはありません。",
-  "inbox.loading": "回答待ちのセッションを読み込み中",
-  "inbox.open": "セッションを開く",
-  "inbox.waited": "{minutes} 分待機中",
-  "inbox.parked": "一時停止中",
-  "inbox.answerBy": "{at}まで回答できます",
 
   "session.events": "イベント",
   "session.events.empty": "イベントはまだありません。",
@@ -1416,7 +1377,4 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.events.table": "表",
   "session.events.newTab": "(新しいタブで開きます)",
   "session.events.newer": "新しいメッセージ",
-  "inbox.why.started": "自分が開始したセッション",
-  "inbox.why.shared": "共有されたセッション",
-  "inbox.why.assigned": "自分の担当エージェント",
 };

@@ -1,5 +1,7 @@
-import type { PermissionRequest } from "../components/session/approval-card.tsx";
-import type { ApprovalRowMessages } from "../components/session/approval-row.tsx";
+import type {
+  ApprovalCardMessages,
+  PermissionRequest,
+} from "../components/session/approval-card.tsx";
 
 export const REQUEST: PermissionRequest = {
   request_id: "req_1",
@@ -12,7 +14,7 @@ export const REQUEST: PermissionRequest = {
   expires_at: "2026-10-21T01:10:00.000Z",
 };
 
-export const MESSAGES: ApprovalRowMessages = {
+export const MESSAGES: ApprovalCardMessages = {
   title: (tool) => `${tool} asks`,
   input: "input",
   inputNames: {
@@ -24,6 +26,4 @@ export const MESSAGES: ApprovalRowMessages = {
   expired: "expired",
   allow: "Allow",
   deny: "Deny",
-  allowName: (tool) => `Allow: ${tool} · 0192f0c4`,
-  denyName: (tool) => `Deny: ${tool} · 0192f0c4`,
 };

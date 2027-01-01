@@ -689,7 +689,7 @@ const webUiRules = {
   "link-constant":
     "link className constant: use a link component from @werft-ai/ui; if none fits, ask ui-kit for one",
   "raw-destructive":
-    "raw text-destructive status text: use ErrorState, FieldError or ApiErrorState; if none fits, ask ui-kit for one",
+    "raw text-destructive status text: use ErrorState or FieldError; if none fits, ask ui-kit for one",
 } as const;
 
 export type WebUiRule = keyof typeof webUiRules;

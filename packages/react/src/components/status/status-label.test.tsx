@@ -224,6 +224,14 @@ describe("상태 어휘", () => {
     }
   });
 
+  test("접수의 네 상태는 색이 모두 다르고, 확정된 것만 성공 색이다", () => {
+    const tones = RECEIPT_STATUS_VALUES.map(
+      (state) => describeStatus("receipt", state).tone,
+    );
+    expect(new Set(tones).size).toBe(RECEIPT_STATUS_VALUES.length);
+    expect(describeStatus("receipt", "succeeded").tone).toBe("positive");
+  });
+
   test("멈춘 세션의 점은 완료가 아니라 쉬는 점이다", () => {
     // Stopped can be resumed; only a confirmed success draws the done dot.
     expect(describeStatus("session", "stopped").tone).toBe("neutral");

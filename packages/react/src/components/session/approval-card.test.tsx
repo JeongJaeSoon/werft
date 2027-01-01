@@ -17,7 +17,6 @@ const { render } = await setupDom();
 // After setupDom: this loads @werft-ai/ui, whose Radix decides at import time
 // whether a DOM exists, for every later file in the run too.
 const { ApprovalCard } = await import("./approval-card.tsx");
-const { ApprovalRow } = await import("./approval-row.tsx");
 const { InputView } = await import("./input-view.tsx");
 
 const NOW = Date.parse("2026-10-21T01:00:00.000Z");
@@ -583,28 +582,21 @@ describe("ApprovalCard", () => {
           ...MESSAGES.inputNames,
           folder: { label: "Folder", root: "Top", outside: "Outside" },
         },
-        allowName: () => "Allow",
-        denyName: () => "Deny",
       };
-      const asked = {
-        request,
-        messages,
-        onAllow: () => {},
-        onDeny: () => {},
-        now: NOW,
-      };
-      for (const drawn of [
-        <ApprovalCard key="card" {...asked} />,
-        <ApprovalRow key="row" {...asked} />,
-        <ApprovalRow key="line" heading="Needs you" {...asked} />,
-      ]) {
-        const view = render(drawn);
-        const line = view.container.querySelector('[data-slot="folder-line"]');
-        expect(line?.textContent).toBe(words && `Folder ${words}`);
-        expect(line?.closest(".hidden") ?? null).toBeNull();
-        expect(view.queryAllByText(/Folder/)).toHaveLength(words ? 1 : 0);
-        view.unmount();
-      }
+      const card = render(
+        <ApprovalCard
+          request={request}
+          messages={messages}
+          onAllow={() => {}}
+          onDeny={() => {}}
+          now={NOW}
+        />,
+      );
+      const line = card.container.querySelector('[data-slot="folder-line"]');
+      expect(line?.textContent).toBe(words && `Folder ${words}`);
+      expect(line?.closest(".hidden") ?? null).toBeNull();
+      expect(card.queryAllByText(/Folder/)).toHaveLength(words ? 1 : 0);
+      card.unmount();
       const view = render(
         <InputView request={request} names={messages.inputNames} />,
       );

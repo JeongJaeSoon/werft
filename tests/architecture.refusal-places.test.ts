@@ -93,10 +93,6 @@ const allowed: Record<string, { count: number; why: string }> = {
   "apps/web/src/routes/workspace-slack.tsx": { count: 1, why: READ },
   "packages/react/src/blocks/session-chat.tsx": { count: 1, why: STATE },
   "packages/react/src/blocks/session-detail.tsx": { count: 1, why: READ },
-  "packages/react/src/components/feedback/api-error-state.tsx": {
-    count: 1,
-    why: READ,
-  },
   "packages/react/src/components/feedback/outcome-line.tsx": {
     count: 2,
     why: "FormError itself and ResultLine",

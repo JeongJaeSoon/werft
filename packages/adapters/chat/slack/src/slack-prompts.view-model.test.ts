@@ -3,10 +3,9 @@ import { presentPendingRequest } from "@werft-ai/contracts";
 import { SLACK_SUMMARY_MESSAGES } from "./slack-prompt-summary.ts";
 import { type SlackPrompt, slackPromptMessage } from "./slack-prompts.ts";
 
-// The web side of this check is `packages/react/src/components/session/
-// tool-summary.view-model.test.tsx`: the same requests, the same view model
-// (`presentPendingRequest`), drawn there as React and here as Slack blocks.
-// Keep the two REQUESTS lists equal.
+// The view model (`presentPendingRequest`) as Slack blocks. The web's words for
+// its verbs are checked in `packages/react/src/components/session/
+// tool-summary.view-model.test.ts`.
 const REQUESTS = [
   {
     tool: "Bash",

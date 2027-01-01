@@ -1,6 +1,5 @@
-import { describe, expect, jest, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { API_ERROR_CODE_VALUES } from "@werft-ai/contracts";
-import { setupDom } from "@werft-ai/ui/test-support/dom";
 import {
   ERROR_GUIDANCE,
   ERROR_GUIDANCE_BY_LOCALE,
@@ -8,118 +7,6 @@ import {
 } from "./error-guidance.ts";
 
 const HANGUL = /[\u3131-\u318e\uac00-\ud7a3]/;
-
-const { render } = await setupDom();
-// After setupDom: these load @werft-ai/ui, whose Radix decides at import time
-// whether a DOM exists, for every later file in the run too.
-const { ErrorState } = await import("@werft-ai/ui");
-const { ApiErrorState } = await import("./api-error-state.tsx");
-
-describe("ApiErrorState", () => {
-  test("코드별 할 일을 원문보다 먼저 보여준다", () => {
-    const { container } = render(
-      <ApiErrorState code="UNAUTHORIZED" message="token expired" />,
-    );
-    expect(container.querySelector(".werft-state__guidance")?.textContent).toBe(
-      "로그인이 만료됐습니다 — 다시 로그인하세요.",
-    );
-    expect(
-      container.querySelector(".werft-state__description")?.textContent,
-    ).toBe("token expired");
-  });
-
-  test("화면이 준 안내가 코드의 일반 안내를 대신한다", () => {
-    const { container } = render(
-      <ApiErrorState
-        code="BACKEND_UNAVAILABLE"
-        guidance="저장소가 꺼져 있습니다."
-      />,
-    );
-    expect(container.querySelector(".werft-state__guidance")?.textContent).toBe(
-      "저장소가 꺼져 있습니다.",
-    );
-    expect(container.querySelector(".werft-state__code")?.textContent).toBe(
-      "BACKEND_UNAVAILABLE",
-    );
-  });
-
-  test("ErrorState에 그 코드의 할 일을 넘긴 것과 같은 마크업이다", () => {
-    const api = render(
-      <ApiErrorState
-        code="SESSION_CLOSED"
-        message="session is closed"
-        retry={() => {}}
-        evidenceLink={{ href: "/sessions/01J8Z5/journal" }}
-      />,
-    );
-    const plain = render(
-      <ErrorState
-        guidance={ERROR_GUIDANCE.SESSION_CLOSED}
-        code="SESSION_CLOSED"
-        message="session is closed"
-        retry={() => {}}
-        evidenceLink={{ href: "/sessions/01J8Z5/journal" }}
-      />,
-    );
-    expect(api.container.innerHTML).toBe(plain.container.innerHTML);
-  });
-
-  test("en·ja에서는 안내·제목·다시 시도·기록 링크가 그 언어이고 한국어가 없다", () => {
-    const expected = {
-      en: ["Something went wrong", "Try again", "View record"],
-      ja: ["問題が発生しました", "再試行", "記録を見る"],
-    } as const;
-    for (const locale of ["en", "ja"] as const) {
-      const retry = jest.fn();
-      const { container, getByRole, unmount } = render(
-        <ApiErrorState
-          locale={locale}
-          code="SESSION_CLOSED"
-          retry={retry}
-          evidenceLink={{ href: "/sessions/01J8Z5/journal" }}
-        />,
-      );
-      const [title, retryLabel, evidence] = expected[locale];
-      expect(container.querySelector(".werft-state__title")?.textContent).toBe(
-        title,
-      );
-      expect(
-        container.querySelector(".werft-state__guidance")?.textContent,
-      ).toBe(ERROR_GUIDANCE_BY_LOCALE[locale].SESSION_CLOSED);
-      expect(container.querySelector(".werft-state__code")?.textContent).toBe(
-        "SESSION_CLOSED",
-      );
-      expect(getByRole("link", { name: evidence })).toBeTruthy();
-      getByRole("button", { name: retryLabel }).click();
-      expect(retry).toHaveBeenCalledTimes(1);
-      expect(container.textContent).not.toMatch(HANGUL);
-      unmount();
-    }
-  });
-
-  test("호출한 쪽이 준 제목·버튼 이름은 언어 기본값보다 앞선다", () => {
-    const { container, getByRole } = render(
-      <ApiErrorState
-        locale="en"
-        code="NOT_FOUND"
-        title="Couldn't load agents"
-        retry={() => {}}
-        retryLabel="Reload"
-        evidenceLink={{ href: "/x", label: "Open log" }}
-      />,
-    );
-    expect(container.querySelector(".werft-state__title")?.textContent).toBe(
-      "Couldn't load agents",
-    );
-    expect(getByRole("button", { name: "Reload" })).toBeTruthy();
-    expect(getByRole("link", { name: "Open log" })).toBeTruthy();
-  });
-
-  test("코드가 없으면 안내 줄도 없다", () => {
-    const { container } = render(<ApiErrorState message="boom" />);
-    expect(container.querySelector(".werft-state__guidance")).toBeNull();
-  });
-});
 
 describe("오류 문구", () => {
   test("contracts의 모든 error code에 할 일이 있다", () => {
@@ -159,12 +46,6 @@ describe("오류 문구", () => {
       ERROR_GUIDANCE.NOT_FOUND,
     );
     expect(guidanceFor("NOT_FOUND", 0 as never)).toBe(ERROR_GUIDANCE.NOT_FOUND);
-    const { container } = render(
-      <ApiErrorState locale={"zh" as never} code="NOT_FOUND" />,
-    );
-    expect(container.querySelector(".werft-state__title")?.textContent).toBe(
-      "문제가 생겼습니다",
-    );
   });
 
   test("모르는 코드는 그 언어의 일반 안내로 말한다", () => {
