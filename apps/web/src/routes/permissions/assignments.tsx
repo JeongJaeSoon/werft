@@ -66,6 +66,8 @@ const matches = (facts: TargetFacts, words: string) =>
 
 const holds = ({ roles, permissions }: PermissionAssignment) =>
   roles.length > 0 || permissions.length > 0;
+const savedEmpty = (saved: PermissionAssignment | undefined) =>
+  saved !== undefined && !holds(saved);
 
 /** What the list of each kind is called and says. */
 const LISTS = {
@@ -152,7 +154,7 @@ export function Assignments({
     const next = { ...current.entry, ...patch };
     // One left with nothing is as if it were never given. An inactive one
     // stays until it is deleted, or its row would go while it is edited.
-    const kept = holds(next) || !facts.active || (saved && !holds(saved));
+    const kept = holds(next) || !facts.active || savedEmpty(saved);
     update({
       ...policy,
       assignments: given
@@ -340,19 +342,21 @@ export function Assignments({
               noDeny={current.facts.primaryOwner}
               onChange={(permissions) => change({ permissions })}
             />
-            {current.facts.active ? (
-              onAccess ? (
-                <div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => onAccess(current.entry.target.id)}
-                  >
-                    {t("permissions.finalAccess")}
-                  </Button>
-                </div>
-              ) : null
-            ) : (
+            {current.facts.active && onAccess ? (
+              <div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => onAccess(current.entry.target.id)}
+                >
+                  {t("permissions.finalAccess")}
+                </Button>
+              </div>
+            ) : null}
+            {/* Someone active loses what is given by clearing it, which an
+                entry saved with nothing has no way to. */}
+            {current.given &&
+            (!current.facts.active || savedEmpty(current.saved)) ? (
               <div>
                 <Button
                   type="button"
@@ -370,7 +374,7 @@ export function Assignments({
                   {t("permissions.unassign")}
                 </Button>
               </div>
-            )}
+            ) : null}
           </>
         ) : null}
       </EntrySplit>

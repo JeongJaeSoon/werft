@@ -28,6 +28,8 @@ export const permissionsKo = {
     "팀 화면에서 정합니다. 같은 사람도 팀마다 다를 수 있습니다.",
   "permissions.where.agent":
     "에이전트의 권한에서 정합니다. 같은 사람도 에이전트마다 다를 수 있습니다.",
+  "permissions.place.general": "일반 설정",
+  "permissions.place.agent": "에이전트",
   "permissions.openPlace": "{place} 열기",
   "permissions.holders": "이 역할의 멤버와 팀",
   "permissions.holdersShort": "멤버와 팀",
@@ -128,6 +130,8 @@ export const permissionsKo = {
   "permissions.savedAccess": "최종 권한",
   "permissions.savedAccessHint":
     "기본 역할, 지정한 역할, 예외 설정을 모두 합친 결과입니다. 허용과 거부가 겹치면 거부가 우선합니다.",
+  "permissions.savedAccessOnly":
+    "저장된 권한입니다. 저장하지 않은 변경은 들어 있지 않습니다.",
   "permissions.direct": "직접 지정",
   "permissions.source": "기본 역할",
   "permissions.notApplied": "적용 안 됨",
@@ -261,6 +265,8 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
     "Set on the team's screen. The same person can differ by team.",
   "permissions.where.agent":
     "Set in the agent's permissions. The same person can differ by agent.",
+  "permissions.place.general": "General settings",
+  "permissions.place.agent": "Agents",
   "permissions.openPlace": "Open {place}",
   "permissions.holders": "Members and teams with this role",
   "permissions.holdersShort": "Members and teams",
@@ -364,6 +370,8 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
   "permissions.savedAccess": "Effective permissions",
   "permissions.savedAccessHint":
     "The result of the base role, the roles given, and the exceptions together. Where allow and deny meet, deny wins.",
+  "permissions.savedAccessOnly":
+    "These are the saved permissions. Your unsaved changes are not included.",
   "permissions.direct": "Direct",
   "permissions.source": "Base role",
   "permissions.notApplied": "Not applied",
@@ -498,6 +506,8 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
     "チーム画面で決めます。同じ人でもチームごとに異なる場合があります。",
   "permissions.where.agent":
     "エージェントの権限で決めます。同じ人でもエージェントごとに異なる場合があります。",
+  "permissions.place.general": "一般設定",
+  "permissions.place.agent": "エージェント",
   "permissions.openPlace": "{place}を開く",
   "permissions.holders": "このロールのメンバーとチーム",
   "permissions.holdersShort": "メンバーとチーム",
@@ -600,6 +610,8 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
   "permissions.savedAccess": "最終的な権限",
   "permissions.savedAccessHint":
     "基本ロール、割り当てたロール、例外設定をすべて合わせた結果です。許可と拒否が重なると拒否が優先します。",
+  "permissions.savedAccessOnly":
+    "保存済みの権限です。保存していない変更は含まれていません。",
   "permissions.direct": "直接割り当て",
   "permissions.source": "基本ロール",
   "permissions.notApplied": "適用外",

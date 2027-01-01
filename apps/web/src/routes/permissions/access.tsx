@@ -30,10 +30,11 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  Text,
   useMediaQuery,
 } from "@werft-ai/ui";
 import { ChevronDown, ChevronRight, ShieldCheck } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { memberPermissionsQuery } from "../../api/queries.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { RoleBadge } from "../../components/role-badge.tsx";
@@ -132,6 +133,16 @@ interface ActionRow {
   /** The cells after the action, in the headings' order. */
   readonly cells: readonly ReactNode[];
 }
+
+/** A code that goes to its next line between its words, not inside one. */
+const breakable = (code: string) =>
+  code.split(/(?<=[._])/).map((part, at) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: a code's parts keep their order
+    <Fragment key={at}>
+      {at > 0 ? <wbr /> : null}
+      {part}
+    </Fragment>
+  ));
 
 /** Every action by area, found by name or narrowed; the areas fold. */
 function ActionTable({
@@ -290,9 +301,11 @@ function ActionTable({
                           </span>
                           {/* The name an exported file uses. */}
                           <span className="font-mono text-caption text-subtle-foreground">
-                            {[row.action, row.scope]
-                              .filter(Boolean)
-                              .join(" · ")}
+                            {breakable(
+                              [row.action, row.scope]
+                                .filter(Boolean)
+                                .join(" · "),
+                            )}
                           </span>
                         </span>
                       </TableCell>
@@ -326,7 +339,7 @@ export function PermissionMatrix({ matrix }: { readonly matrix: Matrix }) {
   const { t } = useI18n();
   const heads = [
     ...MATRIX_ROLES.map(([, name]) => t(name)),
-    t("permissions.byRole"),
+    t("permissions.holdersShort"),
   ];
   return (
     <SettingsSection
@@ -410,10 +423,13 @@ function trail(
 export function MemberAccess({
   data,
   personId,
+  unsaved,
 }: {
   readonly data: WorkspacePermissions;
   /** Whom to show first. */
   readonly personId: string;
+  /** The screen holds changes that what is shown here leaves out. */
+  readonly unsaved: boolean;
 }) {
   const { client } = useWerft();
   const { t } = useI18n();
@@ -428,6 +444,7 @@ export function MemberAccess({
       title={t("permissions.savedAccess")}
       description={t("permissions.savedAccessHint")}
     >
+      {unsaved ? <Text>{t("permissions.savedAccessOnly")}</Text> : null}
       <div className="flex flex-wrap items-center gap-2">
         <NativeSelect
           aria-label={t("role.member")}

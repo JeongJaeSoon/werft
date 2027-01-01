@@ -16,7 +16,7 @@ import { EntryTable, EntryTitle, type Pick } from "./entry.tsx";
 const PLACES = {
   general: {
     to: "/settings/workspace",
-    name: "menu.general",
+    name: "permissions.place.general",
     where: "permissions.where.general",
   },
   people: {
@@ -31,7 +31,7 @@ const PLACES = {
   },
   agent: {
     to: "/agents",
-    name: "menu.agents",
+    name: "permissions.place.agent",
     where: "permissions.where.agent",
   },
 } as const;

@@ -389,7 +389,11 @@ function Editor({
               <TabsContent value="user">
                 {person ? (
                   <Back to={t("permissions.targets.user")} onBack={back}>
-                    <MemberAccess data={data} personId={person} />
+                    <MemberAccess
+                      data={data}
+                      personId={person}
+                      unsaved={draft !== null}
+                    />
                   </Back>
                 ) : (
                   <Assignments
