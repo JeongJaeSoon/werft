@@ -431,6 +431,14 @@ async function topology(
   };
 }
 
+/** The claim's provider as the Claude runtime takes it: one kind with its auth. */
+const profileOf = (claim: BootstrapClaimResponse, credentialUrl: string) =>
+  engineProfile(
+    claim.runtime_config.provider,
+    claim.principal.owner_scope,
+    credentialUrl,
+  ) as Parameters<typeof runtimeEnvironment>[0]["profile"];
+
 /** One engine turn through the credential route, as a worker runs it. */
 async function engineTurn(
   claim: BootstrapClaimResponse,
@@ -442,11 +450,7 @@ async function engineTurn(
   },
 ) {
   isolated = await createIsolatedWorkspace({ prefix: "94s-252-" });
-  const profile = engineProfile(
-    claim.runtime_config.provider,
-    claim.principal.owner_scope,
-    credentialUrl,
-  );
+  const profile = profileOf(claim, credentialUrl);
   const config = {
     claudeConfigDir: isolated.home,
     correlationId: "94s-252",
@@ -642,19 +646,8 @@ describe("credential routes end to end", () => {
     const environment = runtimeEnvironment(
       {
         claudeConfigDir: home,
-        correlationId: "94s-252",
-        cwd: root,
         home,
-        maxTurns: 1,
-        mode: "new",
-        model: claim.runtime_config.model,
-        profile: engineProfile(
-          claim.runtime_config.provider,
-          claim.principal.owner_scope,
-          credentialUrl,
-        ),
-        settingSources: [],
-        tools: [],
+        profile: profileOf(claim, credentialUrl),
       },
       { PATH: process.env.PATH },
     );

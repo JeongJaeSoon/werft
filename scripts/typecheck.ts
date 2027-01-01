@@ -87,7 +87,7 @@ export function typecheckTargets(root = repoRoot): Target[] {
     {
       name: "tests",
       cwd: root,
-      command: ["bun", "scripts/typecheck-test-imports.ts"],
+      command: ["node_modules/.bin/tsc", "-p", "tests/tsconfig.json"],
     },
   );
   const missing = HEAVIEST_FIRST.filter(

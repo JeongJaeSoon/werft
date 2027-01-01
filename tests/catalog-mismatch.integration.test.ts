@@ -213,9 +213,11 @@ class WorkerBackend implements ExecutionBackend {
             heartbeatIntervalMs: 10_000,
             idleTimeoutMs: 300,
             maxTurnMs: 60_000,
+            nextInputRetryTimeoutMs: 60_000,
             nextInputWaitMs: 100,
             questionTimeoutMs: 5_000,
             requestTimeoutMs: 5_000,
+            startupTimeoutMs: 10_000,
           },
           workspace: noWorkspace,
         });
@@ -246,7 +248,7 @@ class WorkerBackend implements ExecutionBackend {
           observedAt: new Date(),
           providerRef: found.providerRef,
           state: found.state,
-          exitCode: found.state === "terminated" ? 0 : null,
+          ...(found.state === "terminated" ? { exitCode: 0 } : {}),
         }
       : {
           found: false,

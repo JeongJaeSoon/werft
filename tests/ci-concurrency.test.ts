@@ -14,7 +14,12 @@ type Job = {
   concurrency?: Concurrency;
   if?: string;
   env?: Record<string, string>;
-  steps?: { run?: string; env?: Record<string, string> }[];
+  steps?: {
+    run?: string;
+    uses?: string;
+    env?: Record<string, string>;
+    with?: Record<string, string | number>;
+  }[];
 };
 type Workflow = {
   on: Record<string, { tags?: string[] } | null>;
@@ -223,10 +228,7 @@ describe("pages.yml deploys what the site should be, not the run's ref", () => {
   const pages = workflows.find((w) => w.file === "pages.yml")?.workflow;
   const jobs = (pages?.jobs ?? {}) as Record<
     string,
-    Job & {
-      needs?: string[];
-      steps?: { uses?: string; with?: Record<string, string | number> }[];
-    }
+    Job & { needs?: string[] }
   >;
   const target = "${{ needs.target.outputs.sha }}";
 

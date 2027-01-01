@@ -4193,7 +4193,13 @@ describe("rendered installation", () => {
   test(
     "on LocalStack the API is a test installation that gives lost checkpoints up at start; on S3 neither is set",
     () => {
-      const trial = render("localstack").services?.api?.environment ?? {};
+      // A name passed through without a value renders as null; the API's are set.
+      const environmentOf = (store: ObjectStoreMode) =>
+        (render(store).services?.api?.environment ?? {}) as Record<
+          string,
+          string
+        >;
+      const trial = environmentOf("localstack");
       expect(trial.INSTALLATION_PROFILE).toBe("test");
       expect(trial.CHECKPOINT_OBJECTS_LOST).toBe("forget");
       // The API's own reading of what the layer hands it: it accepts forget
@@ -4201,7 +4207,7 @@ describe("rendered installation", () => {
       expect(checkpointStorageConfigFromEnv(trial)).toMatchObject({
         objectsLost: "forget",
       });
-      const s3 = render("s3").services?.api?.environment ?? {};
+      const s3 = environmentOf("s3");
       expect(s3).not.toHaveProperty("INSTALLATION_PROFILE");
       expect(s3).not.toHaveProperty("CHECKPOINT_OBJECTS_LOST");
       expect(checkpointStorageConfigFromEnv(s3)).not.toHaveProperty(
@@ -4558,7 +4564,7 @@ exit 0
       env("api").CHECKPOINT_OBJECT_PROTECTION = "unversioned";
       env("postgres").POSTGRES_PASSWORD = "a/b@c";
       env("migrate").POSTGRES_APP_PASSWORD = "it's";
-      env("slack").DATABASE_URL = env("migrate").DATABASE_URL;
+      env("slack").DATABASE_URL = env("migrate").DATABASE_URL ?? null;
       env("scheduler").EXECUTION_WORKSPACE_QUOTA = "off";
       env("scheduler").EXECUTION_INSTALLATION_ID = "local";
       env("api").AWS_ENDPOINT_URL = "http://localstack:4566";

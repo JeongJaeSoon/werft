@@ -993,9 +993,14 @@ export function baselineRatchet(
   return problems;
 }
 
+// Array.isArray does not narrow a readonly array out of a union.
+const isKeys = (
+  listed: readonly string[] | Readonly<Counts>,
+): listed is readonly string[] => Array.isArray(listed);
+
 function baselineCounts(key: keyof Baseline): Counts {
-  const listed = baseline[key];
-  return Array.isArray(listed) ? tally(listed) : { ...listed };
+  const listed: readonly string[] | Readonly<Counts> = baseline[key];
+  return isKeys(listed) ? tally(listed) : { ...listed };
 }
 
 /**

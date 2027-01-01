@@ -9,7 +9,7 @@ const bad = new TextEncoder().encode("bytes of another hash");
 const pin = createHash("sha256").update(good).digest("hex");
 
 // Each route answers from a queue, then repeats its last entry.
-type Answer = Uint8Array | number | "stall" | { location: string };
+type Answer = Uint8Array<ArrayBuffer> | number | "stall" | { location: string };
 const queues = new Map<string, Answer[]>();
 const hits = new Map<string, number>();
 const accepts = new Map<string, string | null>();

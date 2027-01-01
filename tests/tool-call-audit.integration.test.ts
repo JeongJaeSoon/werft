@@ -58,6 +58,7 @@ const catalog: SessionCatalog = testCatalog({
     "sample-app": {
       url: "https://example.invalid/app.git",
       branch: "main",
+      auth: { kind: "github_app", registered: true },
     },
   },
 });
@@ -69,7 +70,10 @@ const OTHER_SHA = "b".repeat(64);
 type Worker = {
   sessionId: string;
   principal: WorkerPrincipal;
-  scope: Omit<AppendEventsRequest, "batch_key" | "events" | "tool_decisions">;
+  scope: Omit<
+    AppendEventsRequest,
+    "batch_key" | "events" | "tool_decisions" | "turn_id"
+  > & { turn_id: string };
   turnRowId: number;
   nextSequence: number;
 };

@@ -20,7 +20,7 @@ type Step = {
   name?: string;
   uses?: string;
   env?: Record<string, string>;
-  with?: Record<string, string>;
+  with?: Record<string, string | number | boolean>;
 };
 type Job = {
   if?: string;
@@ -31,7 +31,8 @@ type Job = {
   outputs?: Record<string, string>;
   strategy?: {
     matrix: {
-      include: { part: string; unit?: string }[];
+      // A list, or the expression that makes one.
+      include: { part: string; unit?: string }[] | string;
       shard?: number[];
     };
   };
@@ -139,6 +140,7 @@ test("unit parts isolate slow Slack fixtures and reject every empty part", async
       packages: "packages/a.test.ts",
       "packages-db": "packages/db/a.test.ts",
       "packages-db-sessions": "packages/db/src/sessions/a.test.ts",
+      "packages-db-surface": "packages/db/src/surface/a.test.ts",
       "worker-web": "apps/web/a.test.ts",
       "control-slack": "apps/control-host/src/slack/a.test.ts",
       "control-api": "apps/control-host/src/api/a.test.ts",
@@ -455,7 +457,6 @@ describe("scripts/typecheck.ts as a command", () => {
       );
     }
     put("node_modules/.bin/tsc", "#!/bin/sh\nexit 0\n", 0o755);
-    put("scripts/typecheck-test-imports.ts", "");
     put(
       "scripts/typecheck.ts",
       readFileSync(join(import.meta.dir, "../scripts/typecheck.ts"), "utf8"),
@@ -1679,7 +1680,7 @@ test("docs/ci/checks.md names each required check by the one job that reports it
       ?.split(/^### /m)[0] ?? "";
   const rows = [
     ...section.matchAll(/^\| `([^`]+)` \| `([^`]+)` · `([^`]+)` \|/gm),
-  ].map(([, name, file, id]) => ({ file, id, name, quoted: [] }));
+  ].map(([, name, file = "", id = ""]) => ({ file, id, name, quoted: [] }));
   // The ruleset's names (the document gives the command that compares them).
   expect(rows.map((row) => row.name).sort()).toEqual([
     "check",
@@ -2739,8 +2740,10 @@ describe("scripts/changed.ts testRun", () => {
       "packages/core/",
       "--path-ignore-patterns=**/*.integration.test.ts",
     ]);
-    expect(run.env.QUEUE_DATABASE_URL).toBe("");
-    expect(run.env.KEEP).toBe("1");
+    expect<Record<string, string>>(run.env).toEqual({
+      QUEUE_DATABASE_URL: "",
+      KEEP: "1",
+    });
   });
 });
 

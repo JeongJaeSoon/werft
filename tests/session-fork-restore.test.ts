@@ -269,7 +269,7 @@ function workerOn(input: {
     runtime: { claudeConfigDir: home, cwd: workspace, home },
   } as WorkerConfig;
   const engines = new EngineProcesses();
-  const prepared = new GitWorkspace(workspace, "CLAUDE.md");
+  const prepared = new GitWorkspace(workspace, ["CLAUDE.md"]);
   const prefix = sessionObjectPrefix(input.sessionId);
   return new WorkerHost({
     checkpoints: new SessionCheckpoints({
@@ -281,7 +281,7 @@ function workerOn(input: {
       // As the object route confines a worker: its own session's prefix only.
       objects: scopedCheckpointObjectStore(input.bucket, prefix),
       workspaceRoot: workspace,
-      instructionsFile: "CLAUDE.md",
+      instructionFiles: ["CLAUDE.md"],
       runtime: imageRuntime(),
     }),
     engines,

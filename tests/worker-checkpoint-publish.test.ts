@@ -143,6 +143,8 @@ function memoryPointerStore(): CheckpointStore & {
     async readPointer() {
       return pointer;
     },
+    listCheckpoints: async () => [],
+    listPinnedCommits: async () => [],
     async commit(input) {
       const revision = input.checkpoint.revision;
       if (pointer !== null && revision <= pointer.revision) {
@@ -298,7 +300,7 @@ function workerOn(input: {
   const engines = new EngineProcesses();
   const prepared = new GitWorkspace(
     workspace,
-    "CLAUDE.md",
+    ["CLAUDE.md"],
     input.repositoryTransport,
   );
   const prefix = `sessions/${input.sessionId ?? SESSION_ID}/`;
@@ -314,7 +316,7 @@ function workerOn(input: {
       objectPrefix: () => prefix,
       objects: scopedCheckpointObjectStore(input.bucket, prefix),
       workspaceRoot: workspace,
-      instructionsFile: "CLAUDE.md",
+      instructionFiles: ["CLAUDE.md"],
       runtime: imageRuntime(),
       ...(input.limits === undefined ? {} : { limits: input.limits }),
       ...(input.repositoryTransport === undefined

@@ -193,7 +193,7 @@ function escapes(bucket: string, own: string, foreign: string) {
 describe("the object store route, against a recording S3", () => {
   const BUCKET = "claude-sessions";
   const seen: Seen[] = [];
-  const objects = new Map<string, Uint8Array>();
+  const objects = new Map<string, Uint8Array<ArrayBuffer>>();
   let s3: ReturnType<typeof Bun.serve>;
   let fixture: ObjectRouteFixture;
   let proxy: CredentialProxyServer;

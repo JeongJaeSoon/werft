@@ -49,7 +49,6 @@ export const baselines = [
   { file: "tests/web-ui-allowlist.ts", exports: ["webUiAllowlist"] },
   { file: "tests/fake-servers.baseline.ts", exports: ["fakeServerFiles"] },
   { file: "tests/table-writes.baseline.ts", exports: ["tableWritesBaseline"] },
-  { file: "tests/typecheck.baseline.ts", exports: ["testTypeErrors"] },
   { file: "apps/control-host/src/api/old-routes.ts", exports: ["OLD_ROUTES"] },
 ] as const;
 

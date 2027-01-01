@@ -242,6 +242,7 @@ integration(
           "sample-app": {
             url: "https://example.invalid/app.git",
             branch: "main",
+            auth: { kind: "github_app", registered: true },
           },
         },
       });
@@ -300,7 +301,7 @@ integration(
         port: 0,
       });
 
-      await startProxy(server.port, authorizer.port);
+      await startProxy(new URL(server.url).port, new URL(authorizer.url).port);
 
       const accepted = await createPostgresSessionUnitOfWork(
         db,
@@ -435,8 +436,8 @@ integration(
      * it to the worker's network, exactly as the deployed one runs.
      */
     async function startProxy(
-      port: number,
-      authorizerPort: number,
+      port: string,
+      authorizerPort: string,
     ): Promise<void> {
       created.push(proxyName);
       const response = await raw(
