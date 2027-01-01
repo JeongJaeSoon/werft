@@ -217,3 +217,21 @@ test("one asked for in the thread is told in the thread alone", async () => {
   expect(await told(dm)).toEqual(["looked"]);
   expect(await inSlackTalk(dm, sessionId, woken, ts)).toBe(false);
 });
+
+test("what a wait for anything but a time comes back with is told in the thread alone", async () => {
+  const dm = await member();
+  const asked = await work.askedFor(dm, "fix it and watch the checks");
+  const { ts } = await dm.mirrored(asked.messageId);
+  const sessionId = asked.sessionId as SessionId;
+  const wait = await sets(sessionId, 1);
+  const woken = await comes(sessionId, wait);
+  // The same turn, had it waited for a pull request's checks.
+  await db.execute(sql`
+    UPDATE agent_waits SET due_at = NULL, due_check_at = NULL,
+      target_kind = 'pr_checks', repository_id = 'acme/api',
+      pull_request_number = 412, slack_thread_key = NULL
+    WHERE id = ${wait}::uuid`);
+  await work.ended(sessionId, woken, "the checks passed");
+  expect(await told(dm)).toEqual(["set by turn 1"]);
+  expect(await inSlackTalk(dm, sessionId, woken, ts)).toBe(false);
+});

@@ -750,6 +750,9 @@ describe("requests a person's pause holds", () => {
         pauseReason: "awaiting_input",
       });
       expect(await offered(turn.sessionId)).not.toContain("resume");
+      expect((await resume(turn.sessionId)).outcome).toBe(
+        "pending_requests_open",
+      );
       expect(await listed(turn)).toEqual([[turn.requestId, true]]);
       expect(await carriedOn(parkedTurn)).toEqual([]);
 

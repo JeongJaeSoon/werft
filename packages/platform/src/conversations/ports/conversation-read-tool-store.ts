@@ -367,6 +367,12 @@ export interface ConversationReadToolStore {
     sameThread: boolean;
     ended: boolean;
   } | null>;
+  /** Those of them that are of the turn's own thread and go on. */
+  goesOnHere(input: {
+    turn: ConversationToolTurn;
+    viewer: SessionViewer | null;
+    askers?: readonly SessionViewer[];
+  }): Promise<{ id: string; startedAt: Date }[]>;
   /**
    * Whether the turn's message is the next one of the same person in the
    * thread after they were asked whether to stop that session.

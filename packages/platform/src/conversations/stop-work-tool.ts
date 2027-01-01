@@ -20,10 +20,13 @@ import type { WorkRunningInTurn, WorkToldInTurn } from "./turn-work.ts";
 
 type Call = { turn: ConversationToolTurn; requestId: string };
 
-type Running = Exclude<
-  Awaited<ReturnType<WorkRunningInTurn["running"]>>,
-  "turn_over" | null
->[number];
+/** As the answer may tell it: with no title or request, neither is for here. */
+type Shown = {
+  id: string;
+  title: string | null;
+  request: string | null;
+  startedAt: Date;
+};
 
 const refused = (reason: ScheduledWorkRefusal) =>
   errorResult(conversationRefusalError("scheduled_work", { reason }));
@@ -34,9 +37,11 @@ const ASK_FIRST =
   "Nothing is stopped yet: this work was started in another thread. In your answer, ask the person whether this is the one, by its title, or by its request and when it started where it has none. Stop it with this tool when they say yes in their next message here.";
 
 const ASK_WHICH =
-  "Nothing is stopped yet. `this_thread` is what goes on in this thread: when that is what they mean, stop it with this tool by its `id` now. `other_threads` was started in other threads here: name every one of them in your answer, by its title, or by its request and when it started where it has none, and ask which they mean, even when there is one alone. Stop it with this tool when they say so in their next message here.";
-const NONE_HERE =
-  "No work that you may tell of here goes on. Say so and no more: not that there is or may be other work.";
+  "Nothing is stopped yet. `this_thread` is what goes on in this thread, and `handed_on` what was handed to other agents from it, which read_handoffs tells more of: when that is what they mean, stop it with this tool by its `id` now. Where one has no title and no request, say only that it goes on here and when it started. `other_threads` was started in other threads here: name every one of them in your answer, by its title, or by its request and when it started where it has none, and ask which they mean, even when there is one alone. Stop it with this tool when they say so in their next message here.";
+const NONE_FOUND =
+  "You found no work to stop that you may tell of here. Say that you found none, and no more: not that nothing goes on, and not that there is or may be other work.";
+const NOT_CHECKED =
+  "What goes on here could not be looked up just now, and nothing is stopped. Say that, and not that nothing goes on.";
 
 /**
  * `stop_work` in a conversation: a task that began there, or work handed on
@@ -44,10 +49,10 @@ const NONE_HERE =
  * of another thread is stopped once they were asked about it by name.
  */
 export const conversationStopWorkTool = (deps: {
-  stops: Pick<WorkStops, "stopHandoff" | "stopSession">;
+  stops: Pick<WorkStops, "stopHandoff" | "stopSession" | "handedOn">;
   turns: Pick<
     ConversationReadToolStore,
-    "askersOf" | "beganHere" | "askedToStop" | "keepStopAsked"
+    "askersOf" | "beganHere" | "goesOnHere" | "askedToStop" | "keepStopAsked"
   >;
   people: TurnPeople;
   /** The work as everyone who reads the turn's answer may be told of it. */
@@ -108,27 +113,48 @@ export const conversationStopWorkTool = (deps: {
     if ("content" in person) return person;
     const over = () => errorResult(agentError("TURN_OVER"));
     const reach = await deps.people.reachOf(turn, person.member);
-    const works = reach === null ? null : await deps.goesOn.running(call);
-    if (works === "turn_over") return over();
-    const here: Running[] = [];
-    const elsewhere: Running[] = [];
-    for (const work of works ?? []) {
-      const began =
-        reach === null
-          ? null
-          : await deps.turns.beganHere({ turn, sessionId: work.id, ...reach });
-      if (began === null || began.ended) continue;
-      (began.sameThread ? here : elsewhere).push(work);
+    if (reach === null) {
+      return jsonResult({ state: "not_checked", note: NOT_CHECKED });
     }
-    const found = [...here, ...elsewhere];
-    if (found.length === 0) {
-      return jsonResult({ state: "nothing_goes_on", note: NONE_HERE });
+    const running = await deps.goesOn.running(call);
+    if (running === "turn_over") return over();
+    const told = new Map(running.works.map((work) => [work.id, work]));
+    // Whoever reads there, the thread's own is stopped by its id alone: it is
+    // listed even where its words are not for them.
+    const own = await deps.turns.goesOnHere({ turn, ...reach });
+    const here = own.map(({ id, startedAt }): Shown => {
+      const { title, request } = told.get(id) ?? {
+        title: running.here?.id === id ? running.here.title : null,
+        request: null,
+      };
+      return { id, title, request, startedAt };
+    });
+    const handed = await deps.stops.handedOn({ topicId: turn.topicId });
+    const elsewhere: Shown[] = [];
+    for (const work of running.works) {
+      if (own.some(({ id }) => id === work.id)) continue;
+      const began = await deps.turns.beganHere({
+        turn,
+        sessionId: work.id,
+        ...reach,
+      });
+      if (began !== null && !began.ended && !began.sameThread) {
+        elsewhere.push(work);
+      }
     }
-    if (!(await deps.goesOn.keep(call, found))) return over();
+    if (here.length + handed.length + elsewhere.length === 0) {
+      return jsonResult({ state: "none_found", note: NONE_FOUND });
+    }
+    const named = [...here, ...elsewhere].flatMap(
+      ({ id }) => told.get(id) ?? [],
+    );
+    if (named.length > 0 && !(await deps.goesOn.keep(call, named))) {
+      return over();
+    }
     for (const { id } of elsewhere) {
       if (!(await deps.turns.keepStopAsked(turn.turnId, id))) return over();
     }
-    const view = ({ id, title, request, startedAt }: Running) => ({
+    const view = ({ id, title, request, startedAt }: Shown) => ({
       id,
       title,
       request,
@@ -138,6 +164,10 @@ export const conversationStopWorkTool = (deps: {
       state: "ask_which",
       note: ASK_WHICH,
       this_thread: here.map(view),
+      handed_on: handed.map(({ id, startedAt }) => ({
+        id,
+        started_at: startedAt.toISOString(),
+      })),
       other_threads: elsewhere.map(view),
     });
   }

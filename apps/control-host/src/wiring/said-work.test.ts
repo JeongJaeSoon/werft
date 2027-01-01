@@ -434,6 +434,7 @@ describe("stop_work in a conversation", () => {
   type Over = {
     turn?: Partial<ConversationToolTurn>;
     askers?: ConversationTurnAskers;
+    askersOf?: () => Promise<ConversationTurnAskers>;
     inChannel?: boolean;
     standing?: "unlinked" | "unconfirmed";
   };
@@ -453,7 +454,9 @@ describe("stop_work in a conversation", () => {
       over.inChannel === false ? ("not_member" as const) : ("member" as const);
     const store = {
       ...turns,
-      askersOf: async () => over.askers ?? ({ kind: "none" } as const),
+      askersOf:
+        over.askersOf ??
+        (async () => over.askers ?? ({ kind: "none" } as const)),
     };
     const people = createTurnPeople({
       store,
@@ -662,6 +665,7 @@ describe("stop_work in a conversation", () => {
         const told = JSON.parse(answer.content[0]?.text ?? "") as {
           state: string;
           this_thread?: Found[];
+          handed_on?: { id: string }[];
           other_threads?: Found[];
         };
         const titles = (works: Found[] = []) =>
@@ -670,6 +674,8 @@ describe("stop_work in a conversation", () => {
           text: JSON.stringify(answer),
           state: told.state,
           here: titles(told.this_thread),
+          own: (told.this_thread ?? []).map(({ id }) => id),
+          handed: (told.handed_on ?? []).map(({ id }) => id),
           elsewhere: titles(told.other_threads),
         };
       };
@@ -716,7 +722,7 @@ describe("stop_work in a conversation", () => {
         const unseen = await began("private");
         const at = await says(await thread(), member);
         const alone = await which(member, at);
-        expect(alone.state).toBe("nothing_goes_on");
+        expect(alone.state).toBe("none_found");
         expect(alone.text).not.toContain("checkout");
 
         await titled("Counting");
@@ -728,8 +734,146 @@ describe("stop_work in a conversation", () => {
       test("one begun in another channel is not named, though they see it", async () => {
         const there = await began("workspace", await anotherChannel());
         const told = await which(maker, await says(await thread()));
-        expect(told.state).toBe("nothing_goes_on");
+        expect(told.state).toBe("none_found");
         expect(told.text).not.toContain(there);
+      }, 60_000);
+
+      /** What the turn is kept as having read. */
+      const readIn = async ({ turnId }: ConversationToolTurn) => {
+        const permits = await w.client.query<{ read_internal: boolean }>(
+          "SELECT read_internal FROM conversation_turn_permits WHERE turn_id = $1",
+          [turnId],
+        );
+        const reads = await w.client.query<{ work_id: string }>(
+          "SELECT work_id FROM agent_work_reads WHERE turn_id = $1",
+          [turnId],
+        );
+        return {
+          internal: permits.rows.map((row) => row.read_internal),
+          works: reads.rows.map((row) => row.work_id).sort(),
+        };
+      };
+
+      test("every one it names is kept as read by the turn, and none where it names none", async () => {
+        const there = [await titled("Counting"), await titled("Weekly report")];
+        const at = await says(await thread());
+        const own = await began("workspace", at.conversationId, at.turnId);
+        expect((await which(maker, at)).state).toBe("ask_which");
+        expect(await readIn(at)).toEqual({
+          internal: [true],
+          works: [...there, own].sort(),
+        });
+
+        await readBy("guest");
+        try {
+          const shared = await says(await thread());
+          expect((await which(maker, shared)).state).toBe("none_found");
+          expect(await readIn(shared)).toEqual({
+            internal: [false],
+            works: [],
+          });
+        } finally {
+          await readBy("member");
+        }
+      }, 60_000);
+
+      test.each(["guest", "nobody knows who"] as const)(
+        "the thread's own is listed and stopped where %s reads, and no other is told of",
+        async (who) => {
+          const other = await titled("Counting");
+          const at = await says(await thread());
+          const own = await began("workspace", at.conversationId, at.turnId);
+          if (who === "guest") await readBy("guest");
+          else await w.db.delete(schema.slackChannelMemberCache);
+          try {
+            const told = await which(maker, at);
+            expect(told).toMatchObject({ state: "ask_which", elsewhere: [] });
+            expect(told.own).toEqual([own]);
+            expect(told.text).not.toContain("Counting");
+            expect(told.text).not.toContain(other);
+            expect(await stopIn(at, own)).toBe("stopped");
+          } finally {
+            await readBy("member");
+          }
+        },
+        60_000,
+      );
+
+      test("one of the thread itself that only its person sees is not told of, nor is it said that nothing goes on", async () => {
+        const at = await says(await thread());
+        const own = await began("private", at.conversationId, at.turnId);
+        const told = await which(maker, at);
+        expect(told.state).toBe("none_found");
+        expect(told.text).toContain("not that nothing goes on");
+        expect(told.text).not.toContain(own);
+      }, 60_000);
+
+      test.each(["member", "guest"] as const)(
+        "work handed on from the thread is listed until it ends, where a %s reads",
+        async (who) => {
+          const receiver = await h.receiver();
+          const { topicId } = await w.newThread();
+          const asked = await w.askedTurn(topicId);
+          await h.within(asked.turnId, (held) => h.handOff(held, receiver));
+          const id = (await h.given()).at(-1)?.id as string;
+          const asker = {
+            ...maker,
+            actor: { ...maker.actor, userId: w.person.userId },
+          } as Caller;
+          const at = (await turns.toolTurn(
+            asked.turnId,
+          )) as ConversationToolTurn;
+          await readBy(who);
+          try {
+            expect(await which(asker, at)).toMatchObject({
+              state: "ask_which",
+              handed: [id],
+            });
+            expect(await stopIn(at, id, asker)).toBe("stopped");
+            expect((await which(asker, at)).state).toBe("none_found");
+            // Nor is it the next thread's.
+            expect((await which(maker, await says(await thread()))).state).toBe(
+              "none_found",
+            );
+          } finally {
+            await readBy("member");
+          }
+        },
+        60_000,
+      );
+
+      test("a turn it cannot tell whom it answers says that it was not looked up", async () => {
+        await titled("Counting");
+        const at = await says(await thread());
+        let asked = 0;
+        const askersOf = async () => {
+          asked += 1;
+          if (asked > 1) throw new Error("not read");
+          return { kind: "none" } as const;
+        };
+        const answer = await called(maker, null, { turn: at, askersOf });
+        expect(read(answer)).toBe("not_checked");
+        expect(JSON.stringify(answer)).not.toContain("Counting");
+      }, 60_000);
+
+      test("nothing is told but to the one person who asks, as they are known", async () => {
+        await titled("Counting");
+        const at = await says(await thread());
+        for (const over of [
+          { standing: "unlinked" },
+          { standing: "unconfirmed" },
+          { askers: { kind: "others" } },
+          { askers: { kind: "members", userIds: [idOf(member)] } },
+        ] as Over[]) {
+          const answer = await called(
+            over.standing === undefined ? maker : null,
+            null,
+            { ...over, turn: { ...at, requester: turn.requester } },
+          );
+          expect(answer.isError).toBe(true);
+          expect(JSON.stringify(answer)).not.toContain("Counting");
+        }
+        expect(await readIn(at)).toEqual({ internal: [false], works: [] });
       }, 60_000);
 
       test("nothing is named where a guest reads", async () => {
@@ -737,7 +881,7 @@ describe("stop_work in a conversation", () => {
         await readBy("guest");
         try {
           const told = await which(maker, await says(await thread()));
-          expect(told.state).toBe("nothing_goes_on");
+          expect(told.state).toBe("none_found");
           expect(told.text).not.toContain("Counting");
         } finally {
           await readBy("member");

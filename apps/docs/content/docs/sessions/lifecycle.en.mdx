@@ -223,7 +223,7 @@ Targeting a queued turn returns `409 TURN_NOT_STARTED`; targeting an already fin
 
 Messages sent while `paused` return `409 SESSION_PAUSED` (except `awaiting_input` and [`heavy_token_use`](#heavy-token-use)). If draining takes over 60 seconds, `attention` becomes `PAUSE_BLOCKED`—answer or interrupt open requests.
 
-A turn waiting on a question or an approval does not hold the pause: it is saved and stopped at once. Answering the request meanwhile returns `409 SESSION_PAUSED`. After `resume` the session waits for the same request again with `pause_reason: awaiting_input`, and the answer carries the work on. An answer given before the pause is kept and used after the `resume`.
+A turn waiting on a question or an approval does not hold the pause: it is saved and stopped at once. Answering the request meanwhile returns `409 SESSION_PAUSED`. After `resume` the session waits for the same request again with `pause_reason: awaiting_input`, and the answer carries the work on. An answer given before the pause is kept and used after the `resume`. A turn whose work cannot be saved at that point is not stopped at once: as before, it waits for the answer, or until the request expires, and then pauses.
 
 Reference: [`POST /v1/sessions/{id}/pause`](/reference/http-api/session-control/pauseSession), [`POST /v1/sessions/{id}/resume`](/reference/http-api/session-control/resumeSession)
 

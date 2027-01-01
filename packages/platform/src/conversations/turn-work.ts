@@ -279,8 +279,17 @@ export function workToldInTurn(deps: TurnWorkDeps): WorkToldInTurn {
 
 /** What goes on of the work a turn is told of, one the turn has not read yet. */
 export type WorkRunningInTurn = {
-  /** Null where the turn is told of no other work; "turn_over" as above. */
-  running(call: TurnCall): Promise<StoredWork[] | "turn_over" | null>;
+  /**
+   * `here` is the thread's own task where the turn is told of no other work;
+   * "turn_over" as above.
+   */
+  running(call: TurnCall): Promise<
+    | {
+        works: StoredWork[];
+        here: { id: string; title: string | null } | null;
+      }
+    | "turn_over"
+  >;
   /** Kept as read by the turn; false for one that can read no more. */
   keep(call: TurnCall, works: readonly StoredWork[]): Promise<boolean>;
 };
@@ -291,7 +300,7 @@ export function workRunningInTurn(deps: TurnWorkDeps): WorkRunningInTurn {
     async running(call) {
       const at = await placeOf(call);
       if (at === null) return "turn_over";
-      if (at.readers === "outsiders") return null;
+      if (at.readers === "outsiders") return { works: [], here: at.here };
       const works: StoredWork[] = [];
       for (let after: string | null = null; ; ) {
         const found = await finder.search(at.place, {
@@ -305,7 +314,7 @@ export function workRunningInTurn(deps: TurnWorkDeps): WorkRunningInTurn {
         });
         works.push(...found.works);
         after = found.works.at(-1)?.cursor ?? null;
-        if (!found.more || after === null) return works;
+        if (!found.more || after === null) return { works, here: null };
       }
     },
     async keep(call, works) {
