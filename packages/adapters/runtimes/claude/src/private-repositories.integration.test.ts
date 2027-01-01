@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { mkdir } from "node:fs/promises";
 import {
   type FakeAnthropicServer,
   startFakeAnthropicServer,
@@ -43,8 +44,11 @@ async function turnsOf(
   privateRepositories: (turn: number) => Promise<readonly string[]>,
   permissionMode: PermissionMode = "auto",
 ) {
-  isolated = await createIsolatedWorkspace({ prefix: "private-repos-" });
+  // A path as short as a session's: what is counted for a long one has slack.
+  isolated = await createIsolatedWorkspace({ parent: "/tmp", prefix: "p" });
   const { home, workspace } = isolated;
+  const attachments = `${isolated.root}/attachments`;
+  await mkdir(attachments);
   let turn = 0;
   const bearer = crypto.randomUUID();
   platform = startFakePlatformMcp({ bearer, tool: "attach_repository" });
@@ -91,6 +95,7 @@ async function turnsOf(
         principal: { ownerScope: "owner-a" },
       },
       servedTools: [ATTACH_TOOL],
+      readableDirectories: [attachments],
       settingSources: [],
       tools: ["Bash"],
       trustedTools: [ATTACH_TOOL],

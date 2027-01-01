@@ -47,6 +47,7 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
   // A personal key. An agent's key is the agent's.
   api_keys: { created_by_user_id: "ends" },
   authz_decisions: { actor_user_id: "record" },
+  auto_mode_allow_rules: { updated_by: "record" },
   catalog_repositories: {
     created_by: "record",
     updated_by: "record",

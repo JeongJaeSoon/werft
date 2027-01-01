@@ -35,7 +35,11 @@ const GITHUB_TOOLS = trustedGitHubTools(
   GITHUB_MCP_FIXED_TOOLS.map((name) => `mcp__github__${name}`),
 );
 
-const FOLDERS = { cwd: "/workspace", claudeConfigDir: "/home/bun/.claude" };
+const FOLDERS = {
+  cwd: "/workspace",
+  claudeConfigDir: "/home/bun/.claude",
+  readableDirectories: ["/home/bun/attachments"],
+};
 
 /** What a session has left for the owners' rules, in bytes. */
 function roomOf(session: { trusted: boolean; attached: boolean }): number {

@@ -165,18 +165,24 @@ function secretFileRefusals(): string[] {
  * What the ask and deny rules, auto mode's own and what always goes beside
  * them may take, in bytes, of the request that carries them in auto. A session
  * whose rules take more runs no tool, so that none runs without them. The
- * engine sends 4,000 more, which are for the git state, now and at the calls
- * before. Raising it is no way to fit another name.
+ * engine sends 4,000 more, which are for what the git state and the calls
+ * before grow by. Raising it is no way to fit another name.
  */
 export const RULES_SIZE = 252_000;
 
-/** What the engine writes around one rule there and beside them all, rounded up. */
+/** What the engine writes around one rule there, rounded up. */
 const AROUND_A_RULE = 34;
 const AROUND_A_SHELL_REFUSAL = 28;
-const BESIDE_THE_RULES = 5_600;
+/**
+ * And beside them all, with the git state and one call before as they are
+ * where there is no repository. It holds however short the two folders are.
+ */
+const BESIDE_THE_RULES = 6_250;
 /** How often it writes the session's two folders beside the rules given. */
-const TIMES_THE_CWD = 17;
-const TIMES_THE_CONFIG_DIR = 20;
+const TIMES_THE_CWD = 14;
+const TIMES_THE_CONFIG_DIR = 18;
+/** And around each other folder it may read, which it writes once. */
+const AROUND_A_FOLDER = 44;
 /** A file rule is written a second time, as a root and a pattern. */
 const AROUND_A_PATTERN = 25;
 
@@ -187,7 +193,11 @@ const AROUND_A_PATTERN = 25;
 export function rulesSize(
   rules: { ask: string[]; deny: string[] },
   autoMode: object,
-  folders: { cwd: string; claudeConfigDir: string },
+  folders: {
+    cwd: string;
+    claudeConfigDir: string;
+    readableDirectories?: readonly string[];
+  },
 ): number {
   const sizeOf = (list: string[], aroundShellRule: number) =>
     list.reduce(
@@ -204,6 +214,10 @@ export function rulesSize(
     BESIDE_THE_RULES +
     TIMES_THE_CWD * Buffer.byteLength(folders.cwd) +
     TIMES_THE_CONFIG_DIR * Buffer.byteLength(folders.claudeConfigDir) +
+    (folders.readableDirectories ?? []).reduce(
+      (size, folder) => size + AROUND_A_FOLDER + Buffer.byteLength(folder),
+      0,
+    ) +
     sentSize(autoMode) +
     sizeOf(rules.ask, AROUND_A_RULE) +
     sizeOf(rules.deny, AROUND_A_SHELL_REFUSAL)

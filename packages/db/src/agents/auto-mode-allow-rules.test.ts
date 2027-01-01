@@ -214,6 +214,25 @@ describe("where a rule applies", () => {
     );
     expect(await textsIn(workspaceOf(first))).toEqual(["kept"]);
   });
+
+  test("a rule stays, under its writer's name, once that owner has left", async () => {
+    await added(workspaceOf(first), "kept");
+    await db
+      .update(memberships)
+      .set({ disabledAt: new Date() })
+      .where(
+        and(
+          eq(memberships.workspaceId, first.id),
+          eq(memberships.userId, ownerId),
+        ),
+      );
+    expect(await autoModeAllowRulesFor(db, agentOf(first, 0))).toEqual([
+      "kept",
+    ]);
+    expect(await store.people(first.id, [ownerId])).toEqual([
+      { user_id: ownerId, display_name: "Ada", active: false },
+    ]);
+  });
 });
 
 describe("a change", () => {
