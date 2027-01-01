@@ -350,7 +350,9 @@ test("[보안] a file of a thread deleted since is taken out of the workspace wh
   // Another thread deleted while the same worker runs on.
   const another = `second ${randomUUID()}`;
   writeFileSync(at("second.md"), another);
-  await files.erase([sha256(theirs), sha256(another)]);
+  await files.ofInput(SCOPE, {
+    erased_files: [sha256(theirs), sha256(another)],
+  });
   expect(existsSync(at("second.md"))).toBe(false);
   expect(warned).toEqual([]);
 });

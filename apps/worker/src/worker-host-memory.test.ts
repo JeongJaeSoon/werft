@@ -1148,11 +1148,12 @@ test("[보안] files of a thread deleted since are out of the workspace before t
   const done: string[] = [];
   const { gateway, worker } = setup({
     turnFiles: {
-      erase: async (digests) => {
+      ofInput: async (_scope, { erased_files }) => {
         await Bun.sleep(5);
-        done.push(`erase ${digests.join()}`);
+        done.push(`erased ${erased_files?.join() ?? "none"}`);
+        return undefined;
       },
-      take: async () => void done.push("take"),
+      take: async () => undefined,
     },
     onInput: (message) => void done.push(message),
   });
@@ -1160,14 +1161,7 @@ test("[보안] files of a thread deleted since are out of the workspace before t
   gateway.enqueue("one", { erasedFiles: [digest] });
   gateway.enqueue("two");
   await worker.runLoop();
-  expect(done).toEqual([
-    `erase ${digest}`,
-    "take",
-    "one",
-    "erase ",
-    "take",
-    "two",
-  ]);
+  expect(done).toEqual([`erased ${digest}`, "one", "erased none", "two"]);
 });
 
 describe("a turn's preface", () => {

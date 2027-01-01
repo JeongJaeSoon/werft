@@ -201,7 +201,7 @@ export function sessionTurnFiles(options: {
     }
   };
 
-  return {
+  const files = {
     directory,
     /**
      * Lays out the files of the session's messages so far that are not there
@@ -210,18 +210,18 @@ export function sessionTurnFiles(options: {
      */
     async take(
       scope: WorkerScope,
-      files: readonly TurnFile[] = [],
+      attached: readonly TurnFile[] = [],
     ): Promise<string | undefined> {
       running = scope;
       // The engine's tools run beside this process: one may have taken it.
       makeTurnFilesDirectory(options.home);
-      const named = new Set(files.map(({ id }) => id));
+      const named = new Set(attached.map(({ id }) => id));
       for (const entry of readdirSync(directory)) {
         if (!named.has(entry)) {
           rmSync(join(directory, entry), { recursive: true, force: true });
         }
       }
-      const left = [...files];
+      const left = [...attached];
       const missing = new Map<string, TurnFileUnread>();
       await Promise.all(
         Array.from({ length: AT_ONCE }, async () => {
@@ -235,7 +235,7 @@ export function sessionTurnFiles(options: {
         told = { turn: scope.turn_id, ids: new Set() };
       }
       const { ids } = told;
-      const own = files.filter(
+      const own = attached.filter(
         (file) => file.this_turn === true && !ids.has(file.id),
       );
       for (const { id } of own) ids.add(id);
@@ -266,6 +266,14 @@ export function sessionTurnFiles(options: {
           error_name: error instanceof Error ? error.name : "UnknownError",
         });
       }
+    },
+
+    async ofInput(
+      scope: WorkerScope,
+      input: { files?: readonly TurnFile[]; erased_files?: readonly string[] },
+    ): Promise<string | undefined> {
+      await files.erase(input.erased_files ?? []);
+      return files.take(scope, input.files);
     },
 
     /**
@@ -300,6 +308,7 @@ export function sessionTurnFiles(options: {
       );
     },
   };
+  return files;
 }
 
 /** Names are quoted as JSON: one with a line break stays one line's name. */

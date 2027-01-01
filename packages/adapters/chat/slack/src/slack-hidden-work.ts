@@ -1,7 +1,9 @@
 import type { BoundReplyStore } from "@werft-ai/platform";
+import type { SlackAudience } from "./slack-audience.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
 import { SESSION_CLEANUP_NOTICE_KEY_PREFIX } from "./slack-outbox-enqueue.ts";
+import type { SlackSessionHandlerDeps } from "./slack-session-handler-deps.ts";
 
 /**
  * The once-key of the line in the thread of work being deleted: one a deletion
@@ -55,13 +57,13 @@ export async function tellHiddenThread(
       BoundReplyStore,
       "deletedPosts" | "hiddenByAdmin" | "hiddenWork" | "useAgain"
     >;
+    audience: Pick<SlackAudience, "unheardReason">;
+    botToken: SlackSessionHandlerDeps["botToken"];
     notices: Pick<SlackNoticeSink, "recordInThread">;
     logger: Pick<SlackInboxLogger, "info">;
   },
   ids: Record<string, string>,
   post: ThreadPost,
-  /** Whether the agent takes what its writer says. */
-  heard: () => Promise<boolean>,
 ): Promise<boolean> {
   const { installationId, channelId, threadTs } = post;
   const hiding = await deps.boundReplies.hiddenByAdmin({
@@ -112,7 +114,11 @@ export async function tellHiddenThread(
   );
   if (deleted.length > 0) return true;
   if (hidden.returnable) {
-    if (!(await heard())) return true;
+    const unheard = await deps.audience.unheardReason({
+      ...post,
+      botToken: await deps.botToken(post.workspaceId, post.slackAppId),
+    });
+    if (unheard !== null) return true;
     if (await deps.boundReplies.useAgain(hidden.sessionId, post)) {
       deps.logger.info("Slack input keeps unused work", ids);
       return false;

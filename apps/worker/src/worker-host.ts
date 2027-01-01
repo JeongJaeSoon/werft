@@ -1439,9 +1439,7 @@ export class WorkerHost {
       checking.catch(() => {});
       unwatch = await this.armQuota(run, turn);
       const files = await Promise.race([
-        this.options.turnFiles
-          ?.erase(input.erased_files ?? [])
-          .then(() => this.options.turnFiles?.take(this.scope, input.files)),
+        this.options.turnFiles?.ofInput(this.scope, input),
         turn.settled.then(() => undefined),
         this.abandoned.then(() => undefined),
       ]);

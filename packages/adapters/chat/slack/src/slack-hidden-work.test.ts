@@ -190,6 +190,11 @@ describe("a post in the thread of a session whose deletion is booked as unused",
             return options.late !== true;
           },
         },
+        audience: {
+          unheardReason: async () =>
+            options.heard === false ? "guest_author" : null,
+        },
+        botToken: async () => null,
         notices: {
           recordInThread: async (line) => {
             lines.push(line);
@@ -199,7 +204,6 @@ describe("a post in the thread of a session whose deletion is booked as unused",
       },
       {},
       { ...post, fromBot: options.fromBot ?? false },
-      async () => options.heard ?? true,
     );
     return { ended, lines, used };
   }
