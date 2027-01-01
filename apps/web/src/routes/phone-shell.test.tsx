@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { focusManager } from "@tanstack/react-query";
 import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import { assignedAgents } from "../test-support/agent-admins.ts";
-import { agentServer } from "../test-support/fake-agents.ts";
+import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import {
   workAgent,
@@ -13,6 +13,9 @@ import { appHarness } from "../test-support/render-app.tsx";
 import {
   detailAt,
   detailOf,
+  LIST,
+  listed,
+  managerRoutes,
   routine,
   routinePath,
   TAB,
@@ -132,6 +135,66 @@ describe("the phone's header line", () => {
       within(head).getByRole("link", { name: "뒤로" }).getAttribute("href"),
     ).toBe(TAB);
     expect(titledByLine()).toBe(true);
+  });
+
+  test("from one of an agent's pages to another: the line and the tabs under it hold the open page's alone", async () => {
+    const { history } = renderAt(`/agents/${AGENT_ID}`, {
+      ...agentServer().routes,
+      ...managerRoutes,
+      [`GET ${LIST}`]: () => listed([routine()]),
+    });
+    const user = await setupUser();
+    const line = await header();
+    const held = () => ({
+      title: headerTitle(line),
+      buttons: within(line)
+        .queryAllByRole("button")
+        .map((one) => one.getAttribute("aria-label") ?? one.textContent),
+      tabs: [
+        ...document.querySelectorAll(
+          "[data-slot=phone-tabs-place] [role=tablist]",
+        ),
+      ].map((row) =>
+        within(row as HTMLElement)
+          .getAllByRole("tab")
+          .map((tab) => tab.textContent),
+      ),
+    });
+    const open = async (name: string) => {
+      await user.click(
+        await within(main()).findByRole("link", {
+          name: new RegExp(`^${name}`),
+        }),
+      );
+      await waitFor(() => expect(held().title).toStartWith(name));
+    };
+    const back = async () => {
+      await act(async () => history.back());
+      await waitFor(() => expect(history.location.search).toBe(""));
+    };
+    await within(main()).findByRole("link", { name: /^루틴/ });
+    const overview = held();
+    expect(overview.tabs).toEqual([]);
+
+    await open("루틴");
+    await waitFor(() =>
+      expect(held().tabs).toEqual([["루틴", "추적 중인 작업"]]),
+    );
+    await waitFor(() => expect(held().buttons).toContain("새 루틴"));
+    await back();
+    await waitFor(() => expect(held()).toEqual(overview));
+    await open("일반");
+    expect(held().tabs).toEqual([]);
+    expect(held().buttons).not.toContain("새 루틴");
+    await back();
+    await open("비밀 값");
+    await waitFor(() =>
+      expect(held().tabs).toEqual([["비밀 값", "요청 기록"]]),
+    );
+    await back();
+    // Shown again, its own row is there again.
+    await open("루틴");
+    expect(held().tabs).toEqual([["루틴", "추적 중인 작업"]]);
   });
 
   test("the agents: their title, no way back, the new agent's button and no pen", async () => {

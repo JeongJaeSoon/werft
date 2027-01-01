@@ -18,7 +18,7 @@ import { useI18n } from "../i18n/i18n.tsx";
 import { hidingQuery } from "./hidden-conversation.tsx";
 
 /** In place of a conversation that is deleted, or on its way to be. */
-const DELETION = {
+export const DELETION = {
   deleting: {
     title: "hiddenConversations.gone.deletingTitle",
     body: "hiddenConversations.gone.deletingBody",

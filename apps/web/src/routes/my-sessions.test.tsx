@@ -683,6 +683,61 @@ describe("my sessions (/my-sessions)", () => {
     await user.click(await screen.findByRole("button", { name: "되돌리기" }));
     await waitFor(async () => expect(await titles()).toEqual(all));
   });
+
+  test.each([
+    ["hidden", null, /^이미 숨긴 대화입니다\.$/],
+    [
+      "booked for deletion",
+      "2027-01-08T05:20:00.000Z",
+      /^이미 삭제가 예약된 대화입니다\. .*1월 8일.*에 글을 삭제합니다\.$/,
+    ],
+  ])(
+    "the menu of a row %s since the list was read says so, not that it is not allowed, and reads the list again",
+    async (_, delete_after, words) => {
+      const sessions = [...five()];
+      const gone = sessions[2] as SessionSummary;
+      let out = false;
+      renderAt("/my-sessions", {
+        ...server(sessions).routes,
+        "GET /v1/sessions": () =>
+          json(200, {
+            items: sessions.filter((one) => !out || one !== gone),
+            next_cursor: null,
+          }),
+        "GET /v1/conversation-hiding": () => {
+          out = true;
+          return json(200, {
+            may_hide: false,
+            may_delete: false,
+            hidden: {
+              id: null,
+              hidden_at: SET_AT,
+              restored_by: "you",
+              delete_after,
+              deletion: null,
+              in_slack: false,
+            },
+          });
+        },
+      });
+      const all = await titles();
+      const user = await setupUser();
+      await user.click(
+        await screen.findByRole("button", { name: "대화 메뉴: 줄 서 있음" }),
+      );
+      await waitFor(async () =>
+        expect(await titles()).toEqual(
+          all.filter((one) => one !== "줄 서 있음"),
+        ),
+      );
+      await waitFor(() =>
+        expect(
+          document.querySelector("[data-slot=toast]")?.textContent,
+        ).toMatch(words),
+      );
+      expect(document.body.textContent).not.toContain("권한이 없습니다");
+    },
+  );
 });
 
 describe("the address", () => {

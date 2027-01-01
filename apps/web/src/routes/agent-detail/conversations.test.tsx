@@ -278,7 +278,7 @@ describe("에이전트 상세의 대화 목록", () => {
           const cells = within(row as HTMLElement).getAllByRole("cell");
           const place = cells[3]?.textContent ?? "";
           // The phone's line under the message says it too.
-          expect(cells[0]?.textContent).toContain(` · ${place} · `);
+          expect(cells[0]?.textContent).toContain(` · ${place}`);
           return place;
         });
       });

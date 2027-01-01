@@ -142,10 +142,14 @@ describe("naming the owners who can set a budget", () => {
 });
 
 describe("a session whose agent has a budget of 0", () => {
+  // The menu beside every page counts the agents, whatever the page reads.
   const agentReads = ({ api }: ReturnType<typeof openSession>) =>
     api.calls
       .map((call) => call.path)
-      .filter((path) => path.startsWith("/v1/agents/"));
+      .filter(
+        (path) =>
+          path.startsWith("/v1/agents/") && path !== "/v1/agents/counts",
+      );
   const settled = ({ services }: ReturnType<typeof openSession>) =>
     waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
   const composer = () =>

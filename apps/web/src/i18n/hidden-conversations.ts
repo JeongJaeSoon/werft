@@ -7,6 +7,9 @@ export const hiddenConversationsKo = {
   "hiddenConversations.menu": "대화 메뉴",
   "hiddenConversations.menuOf": "대화 메뉴: {name}",
   "hiddenConversations.menuNone": "이 세션을 숨기거나 삭제할 권한이 없습니다.",
+  "hiddenConversations.menuHidden": "이미 숨긴 대화입니다.",
+  "hiddenConversations.menuBooked":
+    "이미 삭제가 예약된 대화입니다. {at}에 글을 삭제합니다.",
   "hiddenConversations.restore": "다시 보이기",
   "hiddenConversations.desc":
     "숨긴 대화는 서버에 남고, 언제든 다시 보이게 할 수 있습니다. 오래 쓰지 않아 숨겨진 세션도 여기서 다시 보이게 합니다.",
@@ -244,6 +247,9 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.menuOf": "Conversation menu: {name}",
   "hiddenConversations.menuNone":
     "You don't have permission to hide or delete this session.",
+  "hiddenConversations.menuHidden": "This conversation is already hidden.",
+  "hiddenConversations.menuBooked":
+    "This conversation is already scheduled for deletion. Its words will be deleted on {at}.",
   "hiddenConversations.restore": "Show again",
   "hiddenConversations.desc":
     "A hidden conversation stays on the server and can be shown again at any time. Sessions hidden because they went unused for long are shown again here too.",
@@ -493,6 +499,9 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.menuOf": "会話のメニュー: {name}",
   "hiddenConversations.menuNone":
     "このセッションを非表示にしたり削除したりする権限がありません。",
+  "hiddenConversations.menuHidden": "すでに非表示の会話です。",
+  "hiddenConversations.menuBooked":
+    "すでに削除が予約された会話です。{at} にメッセージを削除します。",
   "hiddenConversations.restore": "再表示",
   "hiddenConversations.desc":
     "非表示にした会話はサーバーに残り、いつでも再表示できます。長く使われず非表示になったセッションも、ここで再表示します。",

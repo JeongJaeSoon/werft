@@ -9,7 +9,11 @@ import {
 import { createPortal } from "react-dom";
 
 import { cn } from "../foundations/cn.ts";
-import { usePhonePlaces } from "../foundations/phone-places.tsx";
+import {
+  type PhonePlaces,
+  PhonePlacesProvider,
+  usePhonePlaces,
+} from "../foundations/phone-places.tsx";
 import { usePageSays } from "./page-says.ts";
 
 const PageIconContext = createContext<ReactNode>(null);
@@ -86,9 +90,16 @@ const NO_PLACES: PageHeadPlaces = {
   actions: null,
 };
 
+const NO_PHONE_PLACES: PhonePlaces = {
+  title: null,
+  under: null,
+  actions: null,
+  tabs: null,
+};
+
 /**
- * Around a page kept mounted out of sight: its `PageHeadPart`s are on the head
- * only while the page shows.
+ * Around a page kept mounted out of sight: its `PageHeadPart`s are on the head,
+ * and its tabs, title and actions on a phone's line on top, only while it shows.
  */
 export function PageHeadWhile({
   shown,
@@ -98,9 +109,12 @@ export function PageHeadWhile({
   readonly children: ReactNode;
 }): JSX.Element {
   const places = useContext(PageHeadContext);
+  const phone = usePhonePlaces();
   return (
     <PageHeadContext.Provider value={shown ? places : NO_PLACES}>
-      {children}
+      <PhonePlacesProvider value={shown ? phone : phone && NO_PHONE_PLACES}>
+        {children}
+      </PhonePlacesProvider>
     </PageHeadContext.Provider>
   );
 }

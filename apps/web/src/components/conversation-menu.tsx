@@ -1,10 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ApiError } from "@werft-ai/client";
-import type { SessionSummary } from "@werft-ai/contracts";
+import type {
+  ConversationHidingResponse,
+  SessionSummary,
+} from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import type { SessionHostMenu } from "@werft-ai/react/blocks";
-import { RowMenu, RowMenuItem, Skeleton, Text } from "@werft-ai/ui";
-import { type ReactNode, useState } from "react";
+import {
+  formatTableDateTime,
+  RowMenu,
+  RowMenuItem,
+  Skeleton,
+  Text,
+} from "@werft-ai/ui";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import { DeleteConversationDialog } from "./delete-conversation.tsx";
 import {
@@ -13,6 +22,7 @@ import {
   useHide,
   useRereadHidden,
 } from "./hidden-conversation.tsx";
+import { DELETION } from "./own-conversation-hiding.tsx";
 import { useNotify } from "./toast.tsx";
 
 /** Items of a ⋯ menu, and the window one of them opens. */
@@ -39,6 +49,8 @@ export function useConversationActs(
   readonly dialog: ReactNode;
   readonly loading: boolean;
   readonly error: ApiError | null;
+  /** Out of sight already, and how; null where it is not. */
+  readonly hidden: ConversationHidingResponse["hidden"];
 } {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -60,6 +72,7 @@ export function useConversationActs(
   return {
     loading: asked && read.isPending,
     error: read.error as ApiError | null,
+    hidden: told?.hidden ?? null,
     items: told?.may_hide
       ? (close) => (
           <RowMenuItem
@@ -138,10 +151,8 @@ export function SessionRowMenu({
 }) {
   const { t } = useI18n();
   const [asked, setAsked] = useState(false);
-  const { items, adminItems, dialog, loading, error } = useConversationActs(
-    session.id,
-    { asked },
-  );
+  const { items, adminItems, dialog, loading, error, hidden } =
+    useConversationActs(session.id, { asked });
   return (
     <>
       <RowMenu
@@ -163,6 +174,8 @@ export function SessionRowMenu({
               </div>
             ) : error ? (
               <MenuWords>{t(errorKey(error.code))}</MenuWords>
+            ) : hidden ? (
+              <AlreadyHidden hidden={hidden} />
             ) : first?.item || items || adminItems ? null : (
               <MenuWords>{t("hiddenConversations.menuNone")}</MenuWords>
             )}
@@ -172,6 +185,41 @@ export function SessionRowMenu({
       {first?.dialog}
       {dialog}
     </>
+  );
+}
+
+/**
+ * The list was read before the session went out of sight. Reading it again
+ * takes the row away, and this menu with it, so a notice says why as well.
+ */
+function AlreadyHidden({
+  hidden,
+}: {
+  readonly hidden: NonNullable<ConversationHidingResponse["hidden"]>;
+}) {
+  const { t, locale } = useI18n();
+  const notify = useNotify();
+  const reread = useRereadHidden();
+  const words = hidden.deletion
+    ? t(DELETION[hidden.deletion].title)
+    : hidden.delete_after
+      ? t("hiddenConversations.menuBooked", {
+          at: formatTableDateTime(hidden.delete_after, locale, {
+            now: Date.now(),
+          }),
+        })
+      : t("hiddenConversations.menuHidden");
+  const told = useRef(false);
+  useEffect(() => {
+    if (told.current) return;
+    told.current = true;
+    notify(words);
+    void reread();
+  }, [notify, reread, words]);
+  return (
+    <Text variant="sub" className="max-w-60 p-2">
+      {words}
+    </Text>
   );
 }
 

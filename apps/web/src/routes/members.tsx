@@ -180,6 +180,7 @@ function MembersPage() {
   // The router also serves a tab with a slash at its end.
   const path = pathname.replace(/\/$/, "");
   const onInvites = path === "/members/invites";
+  const onTab = path === "/members" || onInvites;
 
   // The open tab's one primary action sits at the head's end, as on the
   // agents page.
@@ -187,7 +188,9 @@ function MembersPage() {
     <Page
       title={t("menu.members")}
       description={manages ? undefined : t("members.withheld")}
-      actions={path === "/members" || onInvites ? <InviteButton /> : undefined}
+      // A screen of one member, under the tabs, says itself whose it is.
+      breadcrumb={onTab ? undefined : null}
+      actions={onTab ? <InviteButton /> : undefined}
     >
       <div className="flex flex-col gap-[var(--werft-space-block)] [--werft-stack-gap:var(--werft-space-block)]">
         {/* Nothing to choose between for who may not manage members. */}

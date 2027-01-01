@@ -141,6 +141,10 @@ async function open(
   await page.waitForFunction(
     () => !document.querySelector('[aria-busy="true"]'),
   );
+  // Until then another font's widths stand on the page.
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
   return page;
 }
 
@@ -1004,6 +1008,56 @@ describe("room", () => {
       await on.close();
     }
   });
+
+  test.each([
+    [1440, "ko-KR"],
+    [1440, "en-US"],
+    [1440, "ja-JP"],
+    [2560, "en-US"],
+  ] as const)(
+    "at %i in %s the words in the memory's list go on below, and a folder's count stays by its first line",
+    async (width, locale) => {
+      const page = await open(`/agents/${AGENT}?tab=memory`, width, {
+        locale,
+      });
+      const list = page.locator("main [data-slot=page-body] nav");
+      const folders = list.locator("li button[aria-expanded]");
+      await folders.first().waitFor();
+      expect(
+        await list.evaluate((nav) =>
+          [...nav.querySelectorAll("*")]
+            .filter(
+              (part) =>
+                part.textContent !== "" &&
+                getComputedStyle(part).textOverflow === "ellipsis" &&
+                part.scrollWidth > part.clientWidth,
+            )
+            .map((part) => part.textContent),
+        ),
+      ).toEqual([]);
+      const rows = await folders.evaluateAll((buttons) =>
+        buttons.map((button) => {
+          const words = button.querySelector(":scope > span");
+          const count = button.lastElementChild;
+          if (!words || !count) throw new Error("not a folder's row");
+          const middle = (part: Element) => {
+            const at = part.getBoundingClientRect();
+            return at.top + at.height / 2;
+          };
+          return {
+            tall: button.getBoundingClientRect().height,
+            off: Math.abs(
+              middle(words.firstElementChild as Element) - middle(count),
+            ),
+          };
+        }),
+      );
+      // One of them has more than a line of description.
+      expect(Math.max(...rows.map((row) => row.tall))).toBeGreaterThan(44);
+      expect(rows.filter((row) => row.off > 2)).toEqual([]);
+      await page.context().close();
+    },
+  );
 
   test("on a phone an agent's description stands in its row as its name does, however long", async () => {
     const path = `/v1/agents/${AGENT}`;

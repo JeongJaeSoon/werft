@@ -343,8 +343,9 @@ function TurnTable({
                               locale={locale}
                               clockAlone
                             />,
-                            placeText(t, row),
+                            // Before the place: a narrow line ends in an ellipsis.
                             outcomeText(t, row),
+                            placeText(t, row),
                           ]}
                         />
                         {notesOf(row).map((note) => (

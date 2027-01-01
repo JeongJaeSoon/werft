@@ -503,6 +503,41 @@ describe("on a phone", () => {
       expect(wrong).toEqual([]);
     }, 300_000);
 
+  test("a page of an agent opened from another says on top what it says opened alone", async () => {
+    const page = await phonePage("ko-KR");
+    const onTop = () =>
+      page.evaluate(() =>
+        [
+          ...document.querySelectorAll(
+            "[data-slot=phone-header] :is(button, a, h1, span), [data-slot=phone-tabs-place] :is([role=tablist], [role=tab], a)",
+          ),
+        ]
+          .filter((part) => part.checkVisibility())
+          .map((part) => part.getAttribute("aria-label") ?? part.textContent),
+      );
+    const pages = AGENT_TABS.filter((tab) => tab !== "overview");
+    const alone = new Map<string, unknown>();
+    for (const tab of pages) {
+      await go(page, agentTab(tab));
+      alone.set(tab, await onTop());
+    }
+    await go(page, `/agents/${AGENT}`);
+    const overview = await onTop();
+    const wrong: string[] = [];
+    for (const tab of pages) {
+      await page.locator(`main nav a[href$="?tab=${tab}"]:visible`).click();
+      await settled(page);
+      if (!Bun.deepEquals(await onTop(), alone.get(tab)))
+        wrong.push(`${tab}: ${JSON.stringify(await onTop())}`);
+      await page.goBack();
+      await settled(page);
+      if (!Bun.deepEquals(await onTop(), overview))
+        wrong.push(`back from ${tab}: ${JSON.stringify(await onTop())}`);
+    }
+    await page.context().close();
+    expect(wrong).toEqual([]);
+  }, 120_000);
+
   test.each(["ko-KR", "en-US", "ja-JP"])(
     "a routine's facts are each named on one line, and its runs stand 16px inside their card: %s",
     async (locale) => {

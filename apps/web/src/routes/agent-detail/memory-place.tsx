@@ -78,13 +78,13 @@ export function MemoryPlacePicker({
                 )}
                 strokeWidth={1.5}
               />
-              <span className="flex min-w-0 flex-1 flex-col">
-                <Text as="span" weight="medium" truncate>
+              <span className="flex min-w-0 flex-1 flex-col wrap-anywhere">
+                <Text as="span" weight="medium">
                   {place === null
                     ? t("agent.memory.files.place.all")
                     : placeName(t, place)}
                 </Text>
-                <Text as="span" variant="meta" truncate>
+                <Text as="span" variant="meta">
                   {t(
                     off
                       ? "agent.memory.files.place.off"

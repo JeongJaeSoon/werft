@@ -115,6 +115,29 @@ describe("세션 목록: 줄 메뉴의 오너 종료", () => {
     screen.getByText("이 세션을 숨기거나 삭제할 권한이 없습니다.");
   });
 
+  test("그 사이 숨긴 세션의 메뉴는 오너에게도 이미 숨겼다고 말한다", async () => {
+    const titled = summary({ title: "배포 점검" });
+    renderAt("/sessions", {
+      ...listRoutes(adminMe(), [titled]).routes,
+      "GET /v1/conversation-hiding": () =>
+        json(200, {
+          may_hide: false,
+          may_delete: false,
+          hidden: {
+            id: null,
+            hidden_at: AT,
+            restored_by: "owner",
+            delete_after: null,
+            deletion: null,
+            in_slack: false,
+          },
+        }),
+    });
+    const menu = await rowMenuOf("배포 점검");
+    within(menu).getByRole("menuitem", { name: "오너 종료" });
+    within(menu).getByText("이미 숨긴 대화입니다.");
+  });
+
   test("까닭 없이는 보내지 않고, 까닭을 적으면 그 까닭과 revision으로 멈춘다", async () => {
     const user = await setupUser();
     const titled = summary({ title: "배포 점검" });
