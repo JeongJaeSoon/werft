@@ -473,6 +473,7 @@ describe("a delete of a conversation's records", () => {
       tellUnconfirmed: async () => {},
       tellBudget: async () => {},
       conversationTurnRuns: async () => true,
+      answersNotForAll: async () => new Set(),
       onError: (_, error) => {
         throw error;
       },

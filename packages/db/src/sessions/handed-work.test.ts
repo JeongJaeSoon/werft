@@ -106,6 +106,7 @@ test("purging either side's session empties what the two wrote, and no other's",
     tellUnconfirmed: async () => {},
     tellBudget: async () => {},
     conversationTurnRuns: async () => false,
+    answersNotForAll: async () => new Set(),
     onError: (_, error) => {
       throw error;
     },

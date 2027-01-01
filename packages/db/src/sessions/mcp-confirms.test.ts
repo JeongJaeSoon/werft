@@ -135,6 +135,7 @@ const STATE_OF_SERVER: WorkspaceMcpSessionState = {
   personConnection: null,
   place: null,
   askedBy: null,
+  askedFromOutside: null,
   tools: [`mcp__${SERVER}__${TOOL}`],
   toolBlocks: {},
   turnId: null,
