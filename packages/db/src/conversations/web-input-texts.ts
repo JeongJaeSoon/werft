@@ -2,14 +2,16 @@ import type { ConversationInputId } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { WORDS_GONE } from "./topic-contents.ts";
 
 const MOVE_BATCH = 500;
 
 /**
  * Gives a turn row, which holds its text, to each web input that has its text
- * on its own row alone. Run at each API start, a batch per statement in id
- * order, so no input stays locked for long and a second API waits rather than
- * writing a second turn. Returns the inputs moved.
+ * on its own row alone, but for one whose words were deleted. Run at each API
+ * start, a batch per statement in id order, so no input stays locked for long
+ * and a second API waits rather than writing a second turn. Returns the inputs
+ * moved.
  */
 export async function moveWebInputTexts(db: Database): Promise<number> {
   let moved = 0;
@@ -24,7 +26,8 @@ export async function moveWebInputTexts(db: Database): Promise<number> {
           FROM conversation_inputs i
           JOIN conversation_topics t ON t.id = i.topic_id
           WHERE i.client_message_id IS NOT NULL
-            AND i.conversation_turn_id IS NULL AND i.id > ${after}::uuid
+            AND i.conversation_turn_id IS NULL AND NOT ${WORDS_GONE}
+            AND i.id > ${after}::uuid
           ORDER BY i.id
           LIMIT ${MOVE_BATCH}
           FOR UPDATE OF i

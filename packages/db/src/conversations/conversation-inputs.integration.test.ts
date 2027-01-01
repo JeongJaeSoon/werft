@@ -15,6 +15,7 @@ import {
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
+import { sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../schema.ts";
@@ -25,6 +26,8 @@ import { waitsOn } from "../testing/lock-wait.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { createPostgresConversationInputStore } from "./conversation-inputs.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
+import { deleteInputs } from "./topic-contents.ts";
+import { moveWebInputTexts } from "./web-input-texts.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -413,6 +416,43 @@ integration("web inputs in conversation_inputs (0319)", () => {
       client.release();
     }
     expect(await inputRows("requester_id = $1", [person])).toHaveLength(0);
+  });
+
+  test("a delete that waits for an input being given its turn row deletes that row too", async () => {
+    const conversationId = await dm(member);
+    const taken = await inputs.takeWebInput(request({ conversationId }));
+    if (taken.outcome !== "taken") throw new Error(taken.outcome);
+    const text = randomUUID();
+    const id = randomUUID();
+    await pool.query(
+      `INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+         seq, requester_kind, requester_id, client_message_id, body, slack_mirror)
+       VALUES ($1, $2, $3, $4, 2, 'user', $5, $6, $7, 'not_target')`,
+      [id, workspaceId, agentId, taken.receipt.topicId, member, key(), text],
+    );
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const { rows } = await client.query("SELECT pg_backend_pid() AS pid");
+      await moveWebInputTexts(drizzle(client, { schema }));
+      let settled = false;
+      const deleting = db
+        .transaction((tx) => deleteInputs(tx, sql`SELECT ${id}::uuid`))
+        .finally(() => {
+          settled = true;
+        });
+      expect(await waitsOn(db, rows[0].pid, () => settled)).toBe(true);
+      await client.query("COMMIT");
+      await deleting;
+    } finally {
+      client.release();
+    }
+    expect(await inputRows("id = $1", [id])).toEqual([]);
+    const { rows: left } = await pool.query(
+      "SELECT id FROM conversation_turns WHERE input_text = $1",
+      [text],
+    );
+    expect(left).toEqual([]);
   });
 
   test("the person's live Slack links decide: a DM is mirrored or not, a channel input needs its team", async () => {
