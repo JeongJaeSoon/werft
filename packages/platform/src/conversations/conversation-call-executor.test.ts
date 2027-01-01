@@ -224,7 +224,7 @@ describe("createConversationCallExecutor", () => {
     });
   });
 
-  for (const by of ["budget", "unknown_price"] as const)
+  for (const by of ["budget", "unknown_price_tokens"] as const)
     test(`a reservation refused by ${by} never calls the provider, and the log says what refused it`, async () => {
       const accountId = budgetAccountIdSchema.parse(crypto.randomUUID());
       const refused = {
