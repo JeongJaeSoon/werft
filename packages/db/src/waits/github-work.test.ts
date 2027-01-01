@@ -61,6 +61,7 @@ import { idOf, person } from "../testing/people.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { sendInput } from "../testing/sessions.ts";
 import {
+  armedWait,
   endTurn,
   turnsOf,
   WAIT_SESSION_BUDGET,
@@ -1517,6 +1518,104 @@ describe("a turn a comment on GitHub asked for", () => {
       await waits(await called(2));
       const due = await createPostgresMentionStore(db).due(10);
       expect(due.map(({ commentId }) => commentId)).toEqual([1]);
+    });
+
+    /** One of those is handed to the session, and its turn is in line. */
+    const inLine = async () => {
+      const store = createPostgresMentionStore(db);
+      await ends(first);
+      const mention = await called(1);
+      expect(
+        await store.hand(mention, {
+          sessionId: first,
+          message: "look",
+          asksChange: false,
+        }),
+      ).toMatchObject({ outcome: "queued" });
+      const { id: turnId } = await lastTurn(first);
+      return { store, mention, turnId };
+    };
+    const turnsToAsk = async () =>
+      (await createPostgresMentionStore(db).turnsDue(10)).map(
+        ({ turnId }) => turnId,
+      );
+
+    test("its writer is asked of where nobody was for half a minute", async () => {
+      const { store, mention, turnId } = await inLine();
+      expect(await turnsToAsk()).toEqual([turnId]);
+      await store.writerSeen(mention.id);
+      expect(await turnsToAsk()).toEqual([]);
+      await db
+        .update(githubMentions)
+        .set({ writerSeenAt: new Date(Date.now() - MINUTE) });
+      expect(await turnsToAsk()).toEqual([turnId]);
+    });
+
+    test("nor while a turn before it has not ended", async () => {
+      const { turnId } = await inLine();
+      const before = and(eq(turns.sessionId, first), ne(turns.id, turnId));
+      await db
+        .update(turns)
+        .set({ status: "running", terminalReason: null, endedAt: null })
+        .where(before);
+      expect(await turnsToAsk()).toEqual([]);
+    });
+
+    test("one that runs is not taken out of line", async () => {
+      const { store, mention, turnId } = await inLine();
+      await running(first);
+      const turn = { mention, sessionId: first, turnId };
+      expect(await store.withdraw(turn, "not_writer")).toBe(false);
+      expect((await lastTurn(first)).status).toBe("running");
+    });
+
+    test.each([
+      ["permission_revoked", "open"],
+      ["interrupted", "stopped"],
+    ] as const)(
+      "a session whose last turn was cancelled as %s is %s to the next",
+      async (terminalReason, stands) => {
+        await opened(first, 7);
+        const { store, turnId } = await inLine();
+        await db
+          .update(turns)
+          .set({ status: "cancelled", terminalReason, endedAt: new Date() })
+          .where(eq(turns.id, turnId));
+        const item = {
+          workspaceId: world.workspaceId,
+          repositoryId: REPOSITORY,
+          githubRepositoryId: GITHUB_REPOSITORY,
+          number: 7,
+        };
+        expect((await store.holder(item))?.stands).toBe(stands);
+      },
+    );
+
+    test.each([
+      [
+        "only follows the pull request is over",
+        { followsReviews: true, note: null },
+        "over",
+      ],
+      ["nobody asked for is over", { unasked: true }, "over"],
+      ["a person asked for goes on", { unasked: false }, "waits"],
+    ] as const)("one that leaves a wait that %s", async (_, wait, outcome) => {
+      const { store, mention } = await inLine();
+      await running(first);
+      const { sequence } = await lastTurn(first);
+      const id = await armedWait(db, world, {
+        place: { sessionId: first, armedTurnSequence: sequence },
+      });
+      await db.update(agentWaits).set(wait).where(eq(agentWaits.id, id));
+      await ends(first);
+      expect(
+        await store.turnEnd({
+          ...mention,
+          sessionId: first,
+          turnSequence: sequence,
+          answerId: 1,
+        }),
+      ).toMatchObject({ outcome });
     });
 
     test("one that moved on since it was read is not settled", async () => {

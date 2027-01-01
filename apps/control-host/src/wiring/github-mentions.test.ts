@@ -596,6 +596,15 @@ describe("called more than once on one issue or pull request", () => {
     ]);
   });
 
+  test("so does one someone else wrote into its writer's comment", async () => {
+    inTurn();
+    world.github.comments(ISSUE, teammate, `${CALL} fix this`);
+    const said = world.github.comments(ISSUE, teammate, `${CALL} thanks`);
+    world.github.edits(said, `${CALL} stop`, await world.writer());
+    await world.look();
+    expect((await outcomes())[0]).toBe("working");
+  });
+
   test("so does one read together with that work's own call", async () => {
     await world.agent("Guest");
     inTurn();
