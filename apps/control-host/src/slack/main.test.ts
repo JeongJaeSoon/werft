@@ -7,11 +7,11 @@ import {
 } from "@werft-ai/chat-slack";
 import { createMemorySlackNoticeSink } from "@werft-ai/chat-slack/testing/slack";
 import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresInstallationConfigStore,
   type Database,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { createLogger } from "@werft-ai/observability";
 import { createOtelTracer } from "@werft-ai/observability/otel";
 import {

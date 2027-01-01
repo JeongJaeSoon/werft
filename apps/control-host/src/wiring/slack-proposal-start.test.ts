@@ -12,6 +12,7 @@ import {
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { sessionPinColumns } from "@werft-ai/db/testing/spec-pins";
 import {
   LATER_POSTS_LABEL,
@@ -42,7 +43,7 @@ let db: Database;
 
 beforeAll(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as Database;
+  db = drizzle(client, { schema: tables }) as unknown as Database;
 }, 60_000);
 
 afterAll(async () => {

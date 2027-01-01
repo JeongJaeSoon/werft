@@ -9,8 +9,8 @@ import {
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Database } from "@werft-ai/db";
-import * as schema from "@werft-ai/db";
 import { createPostgresInstallationConfigStore } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { makeFixtureRelease, TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import type { ChannelSessionPlace, SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";

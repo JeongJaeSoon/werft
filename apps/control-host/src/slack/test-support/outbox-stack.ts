@@ -18,7 +18,6 @@ import {
   slackWerftWord,
   type UserLocale,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createDatabaseIdentityReader,
   createPostgresAgentIdentityStore,
@@ -42,6 +41,7 @@ import {
   verifySlackInstallation,
   workspaces,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { createLogger, type LogRecord } from "@werft-ai/observability";
 import {
   type Caller,

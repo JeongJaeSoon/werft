@@ -8,6 +8,7 @@ import {
   conversationRuntimeIdSchema,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import {
   FOLLOW_UP_CHANNEL,
   FOLLOW_UP_TEAM,
@@ -73,7 +74,7 @@ export type WokenTurnWorld = Awaited<ReturnType<typeof wokenTurnWorld>>;
 export async function wokenTurnWorld(
   client: ReturnType<typeof drizzle>["$client"],
 ) {
-  const db = drizzle(client, { schema }) as unknown as schema.Database;
+  const db = drizzle(client, { schema: tables }) as unknown as schema.Database;
   const world: FollowUpWorld = await followUpWorld(db);
   const place = await followUpPlace(db, world, { unpublished: true });
   const sink = new MemoryLogSink();

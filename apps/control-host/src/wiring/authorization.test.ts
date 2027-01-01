@@ -8,7 +8,7 @@ import {
   scopesForRole,
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
-import * as schema from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
   allowGuests,

@@ -17,6 +17,7 @@ import {
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import {
   makeFixtureRelease,
   TEST_CONNECTION_ID,
@@ -335,7 +336,7 @@ async function refusal(promise: Promise<unknown>) {
 
 beforeAll(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as Database;
+  db = drizzle(client, { schema: tables }) as unknown as Database;
 });
 
 afterAll(async () => {

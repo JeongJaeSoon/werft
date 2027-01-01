@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { seedLoginProvider } from "@werft-ai/db/testing/login-provider";
 import { memberManageAllow } from "@werft-ai/db/testing/member-manage-allow";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -19,7 +20,7 @@ let close = async () => {};
 
 beforeAll(async () => {
   const client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as Database;
+  db = drizzle(client, { schema: tables }) as unknown as Database;
   close = () => client.close();
 }, 60_000);
 

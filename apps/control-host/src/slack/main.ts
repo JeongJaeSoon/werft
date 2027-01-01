@@ -4,7 +4,6 @@ import {
   type SlackNotice,
   slackNoticeSaid,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   agentNameOf,
   CommitNoticeSender,
@@ -73,6 +72,7 @@ import {
   JOB_POOL_TIMEOUTS,
   SEQUENTIAL_ROLE_POOL_MAX,
 } from "@werft-ai/db/pool";
+import * as schema from "@werft-ai/db/schema";
 import { noopTracer, type StructuredLogger } from "@werft-ai/observability";
 import type { OtelTracer } from "@werft-ai/observability/otel";
 import {

@@ -7,6 +7,7 @@ import {
   CSRF_HEADER_VALUE,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
@@ -230,7 +231,7 @@ const ask = async (
 
 beforeAll(async () => {
   client = await migratedPGlite();
-  const db = drizzle(client, { schema }) as unknown as schema.Database;
+  const db = drizzle(client, { schema: tables }) as unknown as schema.Database;
   await db
     .insert(schema.workspaces)
     .values({ id: workspaceId, slug: "acme", name: "Acme" });

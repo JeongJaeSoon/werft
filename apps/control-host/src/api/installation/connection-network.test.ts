@@ -8,6 +8,7 @@ import {
   createPostgresInstallationSettingsStore,
   createPostgresSettingsDocumentStore,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import {
   callerFor,
   createAuthorizationPolicy,
@@ -1119,7 +1120,7 @@ describe("a repository the API's import adds, judged as it is added", () => {
 
   beforeEach(async () => {
     pool = await migratedPGlite();
-    db = drizzle(pool, { schema }) as unknown as schema.Database;
+    db = drizzle(pool, { schema: tables }) as unknown as schema.Database;
     const workspaceId = crypto.randomUUID();
     const userId = crypto.randomUUID();
     await db

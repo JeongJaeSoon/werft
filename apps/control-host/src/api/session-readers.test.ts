@@ -9,6 +9,7 @@ import {
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import {
   SESSION_PIN_SQL_COLUMNS,
   sessionPinSqlValues,
@@ -59,7 +60,7 @@ let app: ReturnType<typeof createApiApp>;
 
 beforeAll(async () => {
   client = await migratedPGlite();
-  const db = drizzle(client, { schema }) as unknown as Database;
+  const db = drizzle(client, { schema: tables }) as unknown as Database;
   const { releaseId } = await workspaceRelease(db, { workspaceId });
   const [agent] = await db
     .select({ id: schema.agents.id, team: schema.agents.managingTeamId })

@@ -6,7 +6,6 @@ import {
   listLoginSessionsResponseSchema,
   WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   type Database,
   DatabaseIdentityStore,
@@ -15,6 +14,7 @@ import {
   webSessions,
   workspaces,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   createTempDatabase,

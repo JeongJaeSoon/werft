@@ -1,10 +1,10 @@
-import * as schema from "@werft-ai/db";
 import {
   CommitNoticeSender,
   createPostgresConversationRolloutStore,
   heartbeatLane,
   sendNoticesAfterCommit,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import type { StructuredLogger } from "@werft-ai/observability";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";

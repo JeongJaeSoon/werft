@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresIsolationChecks,
   type Database,
   type IsolationChecks,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   ANNOTATIONS,
   dockerFingerprintOf,

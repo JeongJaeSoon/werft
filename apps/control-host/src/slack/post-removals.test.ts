@@ -10,6 +10,7 @@ import {
   type SlackNoticeName,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import {
   actIn,
   deletedBy,
@@ -48,7 +49,7 @@ let token: string | null;
 
 beforeAll(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as schema.Database;
+  db = drizzle(client, { schema: tables }) as unknown as schema.Database;
   await schema.markDeletionsReplayed(db, await schema.servedBy(db));
 }, 120_000);
 afterAll(() => client.close());

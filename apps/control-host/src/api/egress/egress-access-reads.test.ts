@@ -21,6 +21,7 @@ import {
   memberships,
   users,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
 import { cameToItsTeam } from "@werft-ai/db/testing/fixture-team";
 import {
@@ -200,7 +201,7 @@ async function reached(
 
 beforeEach(async () => {
   pool = await migratedPGlite();
-  db = drizzle(pool, { schema }) as unknown as schema.Database;
+  db = drizzle(pool, { schema: tables }) as unknown as schema.Database;
   ws.a = crypto.randomUUID();
   ws.b = crypto.randomUUID();
   const a1 = await agentIn(ws.a);

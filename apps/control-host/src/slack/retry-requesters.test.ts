@@ -17,6 +17,7 @@ import {
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import {
   makeFixtureRelease,
   TEST_CONNECTION_ID,
@@ -63,7 +64,7 @@ let db: schema.Database;
 
 beforeAll(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as schema.Database;
+  db = drizzle(client, { schema: tables }) as unknown as schema.Database;
 }, 60_000);
 
 // A lease takes any try queued: none is left of the test before.

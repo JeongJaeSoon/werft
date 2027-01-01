@@ -18,6 +18,7 @@ import {
   createPostgresSessionReader,
   createPostgresSessionShareStore,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
@@ -165,7 +166,7 @@ beforeAll(async () => {
   client = await migratedPGlite();
   // The rows stand alone: no foreign keys.
   await client.exec("SET session_replication_role = replica");
-  const db = drizzle(client, { schema }) as unknown as schema.Database;
+  const db = drizzle(client, { schema: tables }) as unknown as schema.Database;
   await db
     .insert(schema.workspaces)
     .values({ id: WORKSPACE, slug: "names", name: "Names" });

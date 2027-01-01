@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import * as schema from "@werft-ai/db";
+import type * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { formatTraceparent } from "@werft-ai/observability";
 import { createOtelTracer } from "@werft-ai/observability/otel";
 import {
@@ -101,7 +102,7 @@ describe("the events service's stores", () => {
     );
     const written: DeletionRecord[] = [];
     const { sourceMarks } = slackEventsStores(
-      drizzle(client, { schema }) as unknown as schema.Database,
+      drizzle(client, { schema: tables }) as unknown as schema.Database,
       {
         write: async (record) => {
           written.push(record);
@@ -137,7 +138,7 @@ describe("the stores an app is removed by", () => {
     // Nothing waits for the write, so the test waits for its call.
     let next = Promise.withResolvers<DeletionRecord>();
     const stores = slackRemovalStores(
-      drizzle(client, { schema }) as unknown as schema.Database,
+      drizzle(client, { schema: tables }) as unknown as schema.Database,
       SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
       {
         write: async (record) => {
@@ -173,7 +174,7 @@ test("a session's place decides what its attempt fetches, but for the repositori
   const client = await migratedPGlite();
   const sessionId = crypto.randomUUID();
   const refusal = attemptToolsRefusal(
-    drizzle(client, { schema }) as unknown as schema.Database,
+    drizzle(client, { schema: tables }) as unknown as schema.Database,
     async () => ({ refused: "shared_tools_channel_off", shared: true }),
   );
   const restoring = { sessionId, attemptId: "att-now" };

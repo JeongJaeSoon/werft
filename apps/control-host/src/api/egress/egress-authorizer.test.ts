@@ -9,6 +9,7 @@ import {
   createProviderExchangeLedger,
   recordEgressAccess,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { createLogger, type LogRecord } from "@werft-ai/observability";
 import {
   admitsReservations,
@@ -51,7 +52,7 @@ import {
 const AUTHORIZER_TOKEN = "authorizer-token-for-tests-0123456789";
 
 let client: PGlite;
-let db: PgliteDatabase<typeof schema>;
+let db: PgliteDatabase<typeof tables>;
 let gateway: ReturnType<typeof createWorkerGateway>;
 let authorize: (request: Request) => Promise<Response>;
 let settingsCaughtUp: () => Promise<void>;
@@ -61,7 +62,7 @@ beforeEach(async () => {
   settingsCaughtUp = async () => {};
   recordAccess = recordEgressAccess;
   client = await migratedPGlite();
-  db = drizzle(client, { schema });
+  db = drizzle(client, { schema: tables });
   gateway = createWorkerGateway({
     work: createPostgresWorkerUnitOfWork(db),
     catalog: testCatalog({

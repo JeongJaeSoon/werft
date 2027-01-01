@@ -4,6 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { type ConversationTurnId, scopesForRole } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { makeFixtureRelease } from "@werft-ai/db/testing/spec-pins";
 import {
@@ -204,7 +205,7 @@ async function publishedAgent() {
 
 beforeAll(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as Database;
+  db = drizzle(client, { schema: tables }) as unknown as Database;
   const first = await publishedAgent();
   agentId = first.agentId;
   secondAgentId = (await publishedAgent()).agentId;

@@ -24,7 +24,6 @@ import {
   slackLinkCallbackResponseSchema,
   startSlackLinkResponseSchema,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createDatabaseIdentityReader,
   createPostgresLinkedAccountStore,
@@ -38,6 +37,7 @@ import {
   verifySlackInstallation,
   workspaces,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   callerFor,

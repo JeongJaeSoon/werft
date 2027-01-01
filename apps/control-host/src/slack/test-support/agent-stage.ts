@@ -15,6 +15,7 @@ import {
   SESSION_SCOPE_VALUES,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { createLogger } from "@werft-ai/observability";
 import {
   callerFor,
@@ -71,7 +72,7 @@ export function slackAgentStage(settings: SettingsHelpers) {
 
   beforeEach(async () => {
     client = await migratedPGlite();
-    db = drizzle(client, { schema }) as unknown as schema.Database;
+    db = drizzle(client, { schema: tables }) as unknown as schema.Database;
     slack.users.clear();
     slack.channels.clear();
     await settings.seedSettings(

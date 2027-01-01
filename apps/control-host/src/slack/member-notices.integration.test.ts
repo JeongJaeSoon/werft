@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { seedLoginProvider } from "@werft-ai/db/testing/login-provider";
 import {
   createTempDatabase,
@@ -30,7 +31,7 @@ async function withPools(
   );
   try {
     const dbs = pools.map(
-      (pool) => drizzle(pool, { schema }) as unknown as Database,
+      (pool) => drizzle(pool, { schema: tables }) as unknown as Database,
     );
     await use(dbs as [Database, ...Database[]], database.url);
   } finally {

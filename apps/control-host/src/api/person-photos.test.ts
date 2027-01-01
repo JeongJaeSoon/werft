@@ -8,6 +8,7 @@ import {
   type TeamDetail,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { idOf, joinTeam, newTeam, person } from "@werft-ai/db/testing/people";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
@@ -499,7 +500,7 @@ describe("whose photo each reader is given, over the real policy and stores", ()
 
   beforeAll(async () => {
     client = await migratedPGlite();
-    db = drizzle(client, { schema }) as unknown as schema.Database;
+    db = drizzle(client, { schema: tables }) as unknown as schema.Database;
     const elsewhere = randomUUID();
     for (const id of [workspaceId, elsewhere]) {
       await db.insert(schema.workspaces).values({ id, slug: id, name: "w" });

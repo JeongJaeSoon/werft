@@ -13,6 +13,7 @@ import {
 } from "../packages/contracts/src/index.ts";
 import * as schema from "../packages/db/src/index.ts";
 import { memoryFoldersOf } from "../packages/db/src/memory/index.ts";
+import * as tables from "../packages/db/src/schema.ts";
 import { dmTalkWorld } from "../packages/db/src/testing/dm-talk.ts";
 import { idOf, person } from "../packages/db/src/testing/people.ts";
 import { databasePolicy } from "../packages/db/src/testing/policy.ts";
@@ -23,7 +24,7 @@ let client: PGlite;
 let db: schema.Database;
 beforeAll(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as schema.Database;
+  db = drizzle(client, { schema: tables }) as unknown as schema.Database;
 }, 60_000);
 afterAll(() => client.close());
 
