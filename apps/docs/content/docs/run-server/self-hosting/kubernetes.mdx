@@ -336,7 +336,7 @@ worker:
     runtimeClassName: kata-qemu
 ```
 
-Kata Containers 설정 파일(`kata-qemu`는 `configuration-qemu.toml`)에는 `disable_guest_seccomp = false`를 적는다. 전용 VM에서 도는 모든 세션에 필요한 값이고, 그 뒤에 뜨는 Pod부터 적용된다. Werft의 설치 확인은 이 설정을 보지 않는다. 전용 VM 수준의 세션을 하나 띄우고 그 worker Pod에서 `Seccomp:` 뒤의 수가 `2`인지 확인한다. 명령의 namespace는 worker가 뜨는 곳이다.
+Kata Containers 설정 파일(`kata-qemu`는 `configuration-qemu.toml`)에는 `disable_guest_seccomp = false`를 적는 것을 권한다. 적지 않아도 세션은 돈다. 전용 VM에서 도는 모든 세션에 걸리고, 그 뒤에 뜨는 Pod부터 적용된다. Werft의 설치 확인은 이 설정을 보지 않는다. 적었으면 전용 VM 수준의 세션을 하나 띄우고 그 worker Pod에서 `Seccomp:` 뒤의 수가 `2`인지 확인한다. 명령의 namespace는 worker가 뜨는 곳이다.
 
 ```bash
 kubectl -n werft-workers exec <worker-pod> -c worker -- grep Seccomp: /proc/self/status

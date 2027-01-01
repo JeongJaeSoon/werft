@@ -336,7 +336,7 @@ worker:
     runtimeClassName: kata-qemu
 ```
 
-Set `disable_guest_seccomp = false` in the Kata Containers configuration file (`configuration-qemu.toml` for `kata-qemu`). Every session in a dedicated VM needs it, and it applies to Pods started afterwards. Werft's installation check does not look at this setting. Start one session at the Dedicated VM level and check that the number after `Seccomp:` in its worker Pod is `2`. The namespace in the command is the one workers start in.
+We recommend setting `disable_guest_seccomp = false` in the Kata Containers configuration file (`configuration-qemu.toml` for `kata-qemu`). Sessions run without it too. It covers every session in a dedicated VM and applies to Pods started afterwards. Werft's installation check does not look at this setting. Once it is set, start one session at the Dedicated VM level and check that the number after `Seccomp:` in its worker Pod is `2`. The namespace in the command is the one workers start in.
 
 ```bash
 kubectl -n werft-workers exec <worker-pod> -c worker -- grep Seccomp: /proc/self/status
