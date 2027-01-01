@@ -146,13 +146,17 @@ test("what anybody typed is said as it was typed, whatever its letters", () => {
         ).words;
       const plain = said((was) => `⟦${was}⟧`);
       for (const place of places) {
-        const hostile = (was: string) => `{${place}}$&${was}{${place}}`;
-        expect([state, ...said(hostile)]).toEqual([
-          state,
-          ...plain.map((word) =>
-            word.replace(/⟦(.*?)⟧/g, (_, was) => hostile(was)),
-          ),
-        ]);
+        for (const typed of [
+          (was: string) => `{${place}}$&${was}{${place}}`,
+          () => `{${place}}`,
+        ]) {
+          expect([state, ...said(typed)]).toEqual([
+            state,
+            ...plain.map((word) =>
+              word.replace(/⟦(.*?)⟧/g, (_, was) => typed(was)),
+            ),
+          ]);
+        }
       }
     }
   }

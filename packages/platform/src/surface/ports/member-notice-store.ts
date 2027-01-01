@@ -54,6 +54,8 @@ export type MemberNotice =
         disabled: string[];
         /** Only their sign-ins ended: the workspace cannot do without them. */
         blocked: string[];
+        /** The one of `blocked` who is so only as the primary owner. */
+        blocked_primary_owner?: string;
         /** Accounts with the addresses of several members: nobody was changed. */
         unmatched: string[];
         /** Addresses that stay with another account here: nobody was joined. */
@@ -89,6 +91,7 @@ export type MemberNotice =
         /** The ids of `disabled`, `blocked` and `agents`, each in its order. */
         disabled_ids?: string[];
         blocked_ids?: string[];
+        blocked_primary_owner_id?: string;
         agent_ids?: string[];
         /** The member whose each address above is, by the address. */
         address_ids?: Record<string, string>;

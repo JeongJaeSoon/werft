@@ -43,6 +43,7 @@ import {
   reauthReceiptId,
 } from "./reauth.ts";
 import { standingOf } from "./sign-in-ways.ts";
+import { passSignIn, signInLeftBy } from "./successions.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 /**
@@ -85,6 +86,7 @@ async function linkLoginMethod(
     );
     if (held.refusal) return { outcome: held.refusal };
     const { confirmed } = held;
+    const from = await signInLeftBy(tx, input, input.userId);
     const [taken] = await tx
       .select({ id: loginMethods.id })
       .from(loginMethods)
@@ -96,7 +98,7 @@ async function linkLoginMethod(
           notDeleted(loginMethods),
         ),
       );
-    if (taken) return { outcome: "already_linked" };
+    if (taken && from === null) return { outcome: "already_linked" };
     const [sameIssuer] = await tx
       .select({ id: loginMethods.id })
       .from(loginMethods)
@@ -109,6 +111,7 @@ async function linkLoginMethod(
         ),
       );
     if (sameIssuer) return { outcome: "issuer_linked" };
+    if (from !== null) await passSignIn(tx, from, input, input.userId);
     await connected(tx, input, input.userId);
     await tx.insert(loginMethods).values({
       id: input.newLoginMethodId,

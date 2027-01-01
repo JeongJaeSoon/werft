@@ -139,7 +139,13 @@ export function noticeOf(row: MemberNotice): Notice {
                 agents: agents(facts.agents, facts.agent_ids),
                 invites: facts.invites,
               }
-            : { person: who, how: facts.how },
+            : facts.how === "blocked"
+              ? {
+                  person: who,
+                  how: facts.how,
+                  ...(facts.primary_owner && { primary_owner: true }),
+                }
+              : { person: who, how: facts.how },
       };
     }
     case "company_accounts_off": {
@@ -148,6 +154,8 @@ export function noticeOf(row: MemberNotice): Notice {
         provider_name,
         disabled_ids,
         blocked_ids,
+        blocked_primary_owner,
+        blocked_primary_owner_id,
         agent_ids,
         address_ids,
         ...facts
@@ -172,6 +180,12 @@ export function noticeOf(row: MemberNotice): Notice {
           from: provider_name,
           disabled: people(facts.disabled, disabled_ids),
           blocked: people(facts.blocked, blocked_ids),
+          ...(blocked_primary_owner !== undefined && {
+            blocked_primary_owner: person(
+              blocked_primary_owner_id,
+              blocked_primary_owner,
+            ),
+          }),
           agents: agents(facts.agents, agent_ids),
         },
       };

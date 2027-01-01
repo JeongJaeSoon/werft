@@ -194,7 +194,8 @@ test("a notice is kept by ids alone: no name, title or address that came with it
       ...nobody,
       from: "Okta",
       disabled: [person_],
-      blocked: [],
+      blocked: [person_],
+      blocked_primary_owner: person_,
       held: [address],
       stuck: [address],
       invites: 0,
@@ -220,7 +221,8 @@ test("a notice is kept by ids alone: no name, title or address that came with it
       ...nobody,
       from: "Okta",
       disabled: [{ user: who }],
-      blocked: [],
+      blocked: [{ user: who }],
+      blocked_primary_owner: { user: who },
       held: [{ holder: who }],
       stuck: [{ holder: who }],
       invites: 0,
@@ -241,6 +243,14 @@ test("a notice is kept by ids alone: no name, title or address that came with it
     UPDATE users SET email = 'renamed@example.invalid' WHERE id = ${who}::uuid`);
   expect(await held()).toEqual([
     { holder: who, mail: "renamed@example.invalid" },
+  ]);
+  // The one they had, where it went on to a new account.
+  await db
+    .update(users)
+    .set({ formerEmail: "before@example.invalid" })
+    .where(eq(users.id, who));
+  expect(await held()).toEqual([
+    { holder: who, mail: "before@example.invalid" },
   ]);
   // Who is no member here has no address to tell of.
   await db.execute(sql`DELETE FROM memberships WHERE user_id = ${who}::uuid`);

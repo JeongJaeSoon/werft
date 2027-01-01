@@ -71,7 +71,15 @@ const slots = (
         (piece.startsWith("{") ? named.get(piece.slice(1, -1)) : undefined) ?? [
           { text: piece },
         ],
-    );
+    )
+    .reduce<NoticePart[]>((line, part) => {
+      // Words beside words are one piece, which a place reads as a whole.
+      const last = line.at(-1);
+      if (last && "text" in last && "text" in part) {
+        return [...line.slice(0, -1), { text: last.text + part.text }];
+      }
+      return [...line, part];
+    }, []);
 
 export function drawNoticeView(
   view: NoticeView,

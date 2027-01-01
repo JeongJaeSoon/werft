@@ -72,7 +72,14 @@ export async function tellOwnersOfAccess(
             agent_ids: notice.agent_ids ?? [],
           }
         : notice.how === "blocked"
-          ? { blocked: [name], blocked_ids: [userId] }
+          ? {
+              blocked: [name],
+              blocked_ids: [userId],
+              ...(notice.primary_owner && {
+                blocked_primary_owner: name,
+                blocked_primary_owner_id: userId,
+              }),
+            }
           : {},
     );
     return;
@@ -268,21 +275,21 @@ const numbered = (facts: Company): Company => ({
 const isLookup = (one: unknown): one is object =>
   typeof one === "object" && one !== null && !Array.isArray(one);
 
-/** Every list and lookup with the other's too, and every count with the other's. */
+/** Every list, lookup and count with the other's too; anything else as last told. */
 function joined(
   told: Record<string, unknown>,
   more: Record<string, unknown>,
 ): Record<string, unknown> {
   return Object.fromEntries(
-    Object.entries({ ...more, ...told }).map(([key, one]) => {
-      const other = more[key];
+    Object.entries({ ...told, ...more }).map(([key, last]) => {
+      const [one, other] = [told[key], more[key]];
       if (Array.isArray(one) && Array.isArray(other)) {
         return [key, [...one, ...other]];
       }
       if (isLookup(one) && isLookup(other)) return [key, { ...one, ...other }];
       return typeof one === "number" && typeof other === "number"
         ? [key, one + other]
-        : [key, one];
+        : [key, last];
     }),
   );
 }

@@ -19,6 +19,8 @@ type Words = {
   /** In place of what to do, for who cannot sign in and connect an account. */
   stuck: string;
   blocked: (who: string) => string;
+  /** Another owner can sign in: only the role keeps them from being disabled. */
+  blocked_primary_owner: (who: string) => string;
   unmatched: (who: string) => string;
   held_off: (who: string) => string;
 } & Record<Apart, (who: string, or: (todo: string) => string) => string>;
@@ -43,6 +45,8 @@ export const COMPANY_SENTENCES: Readonly<
       stuck: `같은 사람이라도 로그인해 ${from} 계정을 연결할 수 있는 다른 수단이 없습니다. 전에 쓰던 방법으로 로그인되지 않으면 멤버 화면에서 다시 활성화해도 들어올 방법이 없습니다. 그때는 비활성 상태에서 이 이메일로 초대하세요. 새 계정으로 시작하고 예전 대화는 보이지 않습니다.`,
       blocked: (who) =>
         `${from}에서 계정이 비활성화되어 로그인과 개인 API 키만 막았습니다: ${who}. 이 사람이 없으면 워크스페이스를 관리할 수 없게 되어 오너 역할은 그대로입니다. 서버 운영자에게 다른 오너를 프라이머리 오너로 지정해 달라고 하세요. 로그인할 수 있는 다른 오너가 자리를 이어받으면 비활성화됩니다.`,
+      blocked_primary_owner: (who) =>
+        `${from}에서 계정이 비활성화되었습니다: ${who}. 프라이머리 오너라서 비활성화하지 않고 로그인과 개인 API 키만 막았습니다. 오너 역할은 그대로입니다. 서버 운영자에게 다른 오너를 프라이머리 오너로 지정해 달라고 하세요. 로그인할 수 있는 다른 오너가 자리를 이어받으면 비활성화됩니다.`,
       unmatched: (who) =>
         `여러 멤버의 이메일이 한 ${from} 계정에 함께 등록되어 있어 누구의 계정인지 정하지 못했습니다: ${who}. 이 계정이 비활성화되어도 Werft에서는 아무도 비활성화하지 않습니다. 회사를 떠난 사람은 멤버 화면에서 직접 비활성화하세요.`,
       held_off: (who) =>
@@ -71,6 +75,8 @@ export const COMPANY_SENTENCES: Readonly<
       stuck: `Even if it is the same person, they have no other way to log in and connect their ${from} account. If the way they logged in before no longer works, re-enabling them on the members screen does not let them in either. In that case, invite this email while they are disabled: they start with a new account and do not see their earlier conversations.`,
       blocked: (who) =>
         `Their ${from} accounts were deactivated, and only their login and personal API keys are blocked: ${who}. The workspace could not be managed without them, so they are still an owner. Ask the server operator to name another owner as the primary owner. Once another owner who can log in takes their place, they are disabled.`,
+      blocked_primary_owner: (who) =>
+        `Their ${from} account was deactivated: ${who}. They are the primary owner, so they were not disabled: only their login and personal API keys are blocked. They are still an owner. Ask the server operator to name another owner as the primary owner. Once another owner who can log in takes their place, they are disabled.`,
       unmatched: (who) =>
         `One ${from} account has the emails of several members, so Werft could not tell whose it is: ${who}. Nobody is disabled in Werft when this account is deactivated. Disable whoever left the company on the members screen.`,
       held_off: (who) =>
@@ -99,6 +105,8 @@ export const COMPANY_SENTENCES: Readonly<
       stuck: `同じ人であっても、ログインして ${from} のアカウントを連携できる別の方法がありません。以前の方法でログインできない場合は、メンバー画面で再有効化しても参加する方法がありません。その場合は、無効な状態のまま、このメールアドレスを招待してください。新しいアカウントで始まり、以前の会話は表示されません。`,
       blocked: (who) =>
         `${from} でアカウントが無効化されたため、ログインと個人の API キーだけを停止しました: ${who}。この人がいないとワークスペースを管理できなくなるため、オーナーのロールはそのままです。サーバーの運用者に、ほかのオーナーをプライマリーオーナーに指定するよう依頼してください。ログインできるほかのオーナーが引き継ぐと、この人は無効化されます。`,
+      blocked_primary_owner: (who) =>
+        `${from} でアカウントが無効化されました: ${who}。プライマリーオーナーのため、無効化はせず、ログインと個人の API キーだけを停止しました。オーナーのロールはそのままです。サーバーの運用者に、ほかのオーナーをプライマリーオーナーに指定するよう依頼してください。ログインできるほかのオーナーが引き継ぐと、この人は無効化されます。`,
       unmatched: (who) =>
         `複数のメンバーのメールアドレスが 1 つの ${from} アカウントに登録されているため、誰のアカウントか特定できませんでした: ${who}。このアカウントが無効化されても、Werft では誰も無効化しません。退職した人はメンバー画面で無効化してください。`,
       held_off: (who) =>

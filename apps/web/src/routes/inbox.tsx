@@ -717,17 +717,7 @@ function Inbox() {
       <>
         {listed.length === 0 && tab === "notice" && !notices.known ? (
           notices.error ? (
-            <div role="alert" className={cn(EMPTY, "grid gap-3")}>
-              <span>{t("inbox.notice.loadFailed")}</span>
-              <Button
-                size="sm"
-                variant="outline"
-                className="justify-self-start"
-                onClick={notices.retry}
-              >
-                {t("common.retry")}
-              </Button>
-            </div>
+            loadError(notices.error, notices.retry)
           ) : (
             <Skeleton width="60%" label={t("status.loading.title")} />
           )

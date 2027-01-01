@@ -126,7 +126,7 @@ scheduler を止めても、実行中の worker は終わりません。
 
 [プライマリーオーナー](/members#primary-owner)がパスワードを知っていれば、コンソールの `/login` の**緊急ログイン**で入り、**ワークスペース設定 > 管理 > ログイン**で壊れたプロバイダーをオフにするか直します。それができないときだけ、API コンテナで下のコマンドを使います。
 
-1. 今の状態を見ます。`emergency_login` の `email` は緊急ログインができる人で、`ready` は今入れるかどうかです。
+1. 今の状態を見ます。`emergency_login` の `email` は緊急ログインができる人で、`ready` はプライマリーオーナーが今パスワードで入れるかどうかです。`login_blocked` が `true` のときは、会社のログインサービスか Slack でアカウントが無効になり、プライマリーオーナーの[ログインが停止されています](/members)。パスワードログインが開いていれば、このとき `ready` も `false` になり、停止を解除すると戻ります。パスワードログインを閉じている間は、停止されていても緊急ログインでだけ入れるため、両方とも `true` になります。パスワードがなければ、このときも `ready` は `false` です。
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
@@ -313,7 +313,7 @@ Compose の DB は、次の設定を最初からオンにして起動します�
 ## 確認 [#확인]
 
 - **セッションの復旧**: 再開した後、新しいターンが前の会話を引き継いだか確認します。
-- **ログインの復旧**: `login-recovery.ts status` で `password_login`、`emergency_login.ready`、プロバイダーの `enabled` を見ます。コマンドで変えたことは、DB の `receipts` テーブルに `operator_cli` として残ります。
+- **ログインの復旧**: `login-recovery.ts status` で `password_login`、`emergency_login` の `ready` と `login_blocked`、プロバイダーの `enabled` を見ます。コマンドで変えたことは、DB の `receipts` テーブルに `operator_cli` として残ります。
 - **マスターキーの変更**: 出力の `done` が `true` で `stopped` が `null` か見ます。`skipped_turn_ids` のターンは前から開けなかったものなので、インシデントの記録に一緒に残します。
 - **遅い DB**: 対処の後、接続数が予算の内側にあり、`duration:` と `still waiting` が減ったか見ます。
 

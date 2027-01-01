@@ -92,16 +92,22 @@ export const receiptOf = (
 });
 
 /**
- * Whether the workspace cannot do without the person now: its primary owner,
- * an owner beside whom no other can sign in, or who alone signs in with a
- * password.
+ * Why the workspace cannot do without the person now, or null: its primary
+ * owner, an owner beside whom no other can sign in, or who alone signs in with
+ * a password.
  */
-async function needed(tx: Database, person: Person, held: Held) {
-  return (
-    (held.target?.role === "owner" && held.otherOpenOwners === 0) ||
-    emergencyLoginOf(held.settings) === person.userId ||
-    (await isPrimaryOwner(tx, person.userId, person.workspaceId))
-  );
+async function needed(
+  tx: Database,
+  person: Person,
+  held: Held,
+): Promise<"primary_owner" | "sign_in" | null> {
+  if (held.target?.role === "owner" && held.otherOpenOwners === 0) {
+    return "sign_in";
+  }
+  if (await isPrimaryOwner(tx, person.userId, person.workspaceId)) {
+    return "primary_owner";
+  }
+  return emergencyLoginOf(held.settings) === person.userId ? "sign_in" : null;
 }
 
 /** Whose word it was, as a receipt keeps it: a provider may be deleted since. */
@@ -121,10 +127,12 @@ export const endAccess = async (
   held: Held,
   by: AccessEnder,
   parts: AccessEndsParts,
-): Promise<void> =>
-  (await needed(tx, person, held))
-    ? block(tx, person, by, parts)
-    : disable(tx, person, by, parts);
+): Promise<void> => {
+  const as = await needed(tx, person, held);
+  return as === null
+    ? disable(tx, person, by, parts)
+    : block(tx, person, as, by, parts);
+};
 
 /** Disables the person as a manager's button does, with nobody acting. */
 async function disable(
@@ -172,6 +180,7 @@ async function disable(
 async function block(
   tx: Database,
   person: Person,
+  as: "primary_owner" | "sign_in",
   by: AccessEnder,
   parts: AccessEndsParts,
 ): Promise<void> {
@@ -200,7 +209,12 @@ async function block(
       revoked_personal_keys: ended.revokedPersonalKeys,
     }),
   );
-  await parts.tellOwners(tx, person, { how: "blocked" }, by.providerId);
+  await parts.tellOwners(
+    tx,
+    person,
+    { how: "blocked", ...(as === "primary_owner" && { primary_owner: true }) },
+    by.providerId,
+  );
 }
 
 /**

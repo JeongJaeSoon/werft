@@ -1,7 +1,13 @@
 import { expect, test } from "bun:test";
 import { USER_LOCALE_VALUES } from "@werft-ai/contracts";
 import { everyNotice } from "@werft-ai/contracts/notice-samples";
-import type { Notice, NoticeFacts } from "@werft-ai/contracts/notices";
+import {
+  drawListedNotice,
+  type ListedNotice,
+  type Notice,
+  type NoticeFacts,
+} from "@werft-ai/contracts/notices";
+import { type MemberNotice, noticeOf } from "@werft-ai/platform";
 import {
   type SlackNoticeAbout,
   slackPersonNotice,
@@ -147,6 +153,82 @@ test("a last pass reads every word of it", () => {
   });
   expect(JSON.stringify({ text, blocks })).not.toMatch(/박하린|지기/);
 });
+
+const WHY_BLOCKED = {
+  ko: {
+    primary: "프라이머리 오너라서 비활성화하지 않고",
+    needed: "이 사람이 없으면 워크스페이스를 관리할 수 없게 되어",
+  },
+  en: {
+    primary: "They are the primary owner, so they were not disabled",
+    needed: "The workspace could not be managed without them",
+  },
+  ja: {
+    primary: "プライマリーオーナーのため、無効化はせず",
+    needed: "この人がいないとワークスペースを管理できなくなるため",
+  },
+};
+const NOBODY = {
+  ...{ provider_id: "p1", provider_name: "Okta", disabled: [], blocked: [] },
+  ...{ unmatched: [], held: [], held_off: [], unlinked: [], unlinked_off: [] },
+  ...{ primary_owner: [], renamed: [], unnumbered: [], sign_in_changed: [] },
+  ...{ stuck: [], invites: 0, agents: [] },
+};
+const blockedRows = (primary: boolean): MemberNotice[] => [
+  {
+    kind: "member_access_ended",
+    facts: {
+      how: "blocked",
+      member_name: "Park",
+      ...(primary && { primary_owner: true }),
+    },
+  },
+  {
+    kind: "company_accounts_off",
+    facts: {
+      ...NOBODY,
+      blocked: ["Park"],
+      ...(primary && { blocked_primary_owner: "Park" }),
+    },
+  },
+];
+
+test.each(USER_LOCALE_VALUES)(
+  "why an owner is blocked and not disabled is the same in the message and in the console's tab, in %s",
+  (locale) => {
+    const { primary, needed } = WHY_BLOCKED[locale];
+    for (const [asPrimary, why, other] of [
+      [true, primary, needed],
+      [false, needed, primary],
+    ] as const) {
+      for (const row of blockedRows(asPrimary)) {
+        const notice = noticeOf(row) as ListedNotice;
+        const { note } = drawListedNotice(notice, locale);
+        expect(note).toContain(why);
+        expect(note).not.toContain(other);
+        const { text, blocks } = slackPersonNotice(notice, {
+          ...ABOUT,
+          locale,
+        });
+        expect(text).toContain(note as string);
+        expect(JSON.stringify(blocks)).toContain(JSON.stringify(note));
+      }
+    }
+    // Two of one name: each is told once, as what they are.
+    const [, company] = blockedRows(true);
+    if (company?.kind !== "company_accounts_off") throw new Error("no row");
+    const { note } = drawListedNotice(
+      noticeOf({
+        kind: company.kind,
+        facts: { ...company.facts, blocked: ["Park", "Park"] },
+      }) as ListedNotice,
+      locale,
+    );
+    expect(note).toContain(primary);
+    expect(note).toContain(needed);
+    expect(note?.split("Park")).toHaveLength(3);
+  },
+);
 
 test("every notice fits a message of Slack's, in each language", () => {
   for (const { notice } of everyNotice()) {

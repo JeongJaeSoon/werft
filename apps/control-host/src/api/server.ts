@@ -1688,9 +1688,8 @@ const workers = createWorkerGateway({
   checkpointProtocol: checkpoints.protocol,
   pending: createPostgresWorkerPendingStore(db, logger),
   ...workerRequestJudges(
-    db,
     githubMcpStore,
-    { sessions: sessionShares, channelMembers: slackChannelMembers },
+    { db, sessions: sessionShares, channelMembers: slackChannelMembers },
     consoleOrigin,
     webReads.notAsked,
   ),

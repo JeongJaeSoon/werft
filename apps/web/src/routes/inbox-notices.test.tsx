@@ -109,7 +109,7 @@ describe("the notices tab", () => {
     );
     expect(none()).toBeNull();
     answers[0]?.(apiError(503, "INTERNAL", "Not now"));
-    await screen.findByText("알림을 불러오지 못했습니다.");
+    await screen.findByText("불러오지 못했습니다");
     expect(none()).toBeNull();
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
@@ -117,7 +117,7 @@ describe("the notices tab", () => {
     expect(none()).toBeNull();
     answers[1]?.(json(200, { items: [] }));
     await screen.findByText("아직 알림이 없습니다.");
-    expect(screen.queryByText("알림을 불러오지 못했습니다.")).toBeNull();
+    expect(screen.queryByText("불러오지 못했습니다")).toBeNull();
   });
 
   test("lists what is left to do first, then the rest by its day", async () => {

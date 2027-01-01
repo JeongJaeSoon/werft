@@ -1,5 +1,6 @@
 import {
   clampDisplayName,
+  isFormerEmail,
   parseRequestId,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -59,8 +60,11 @@ import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
 import { joinedByVerifiedEmail } from "./account-links.ts";
 import {
+  connected,
   holdAsTheyReturn,
   listedAsMember,
+  listedAsOneIn,
+  listedOff,
   workspaceToJoin,
 } from "./company-accounts.ts";
 import { webSessionExpiry } from "./login-sessions.ts";
@@ -73,6 +77,7 @@ import {
   passwordOpenTo,
 } from "./login-settings.ts";
 import {
+  ACCOUNT_ON,
   landingOf,
   MEMBERSHIP_ON,
   revokePasswordLinks,
@@ -90,6 +95,17 @@ import {
   lockInviteParties,
   namePrimaryOwner,
 } from "./people-locks.ts";
+import {
+  isOff,
+  ownerOfSignIn,
+  reopen,
+  signedInBy,
+  signInLeftBy,
+  signInOfOneOff,
+  signInPassed,
+  startAccount,
+  succeed,
+} from "./successions.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 // Identity queries for the cookie-session path. API keys keep
@@ -218,7 +234,11 @@ export async function bootstrapAdmin(
     const [restored] = recovered
       ? await tx
           .update(users)
-          .set({ passwordHash: input.passwordHash, disabledAt: null })
+          .set({
+            passwordHash: input.passwordHash,
+            ...ACCOUNT_ON,
+            succeededBy: null,
+          })
           .where(eq(users.email, input.email))
           .returning()
       : [];
@@ -1026,52 +1046,139 @@ export async function lockSubjectAndProvider(
   return provider !== undefined;
 }
 
-/** For an account a provider's sign-in made: what a password accept writes. */
-async function insertInviteTaken(
+const inviteExpiredWhileWaiting = new TxSignal("invite_expired_while_waiting");
+
+/**
+ * Takes a live invite, held by the caller, through a provider. Whoever signs
+ * in by the id of somebody who is off, with the address that one has, has
+ * their account back; anybody else gets a new one (`successions.ts`). `gone`:
+ * the invite admits nobody now. `in`: whoever has the address or the sign-in
+ * is in, and the invite is not what admits them; `listed` where the provider's
+ * list alone says so of the sign-in. Nothing is written for these.
+ */
+async function takeInvite(
   tx: Database,
-  input: Pick<
-    InviteSignUpInput,
-    "receiptId" | "requestId" | "newUserId" | "issuer"
-  >,
-  invite: { id: string; workspaceId: string; role: string; invitedBy: string },
-): Promise<void> {
-  const { newUserId } = input;
+  input: Omit<InviteSignUpInput, "inviteId" | "name" | "provider"> & {
+    displayName: string;
+  },
+  invite: {
+    id: string;
+    email: string;
+    workspaceId: string;
+    role: string;
+    invitedBy: string;
+  },
+) {
+  const { id: inviteId, workspaceId } = invite;
   const role = invite.role as MembershipRole;
+  const signIn = await ownerOfSignIn(tx, input);
+  const { account, live } = await lockInviteParties(tx, invite, signIn);
+  if (!live || (await listedOff(tx, input))) return "gone";
+  const formers = { address: account?.id ?? null, signIn };
+  if (account && !(await isOff(tx, account.id, workspaceId))) return "in";
+  if (await listedAsOneIn(tx, input)) return "listed";
+  if (signIn !== null && !(await isOff(tx, signIn, workspaceId))) return "in";
+  const returning =
+    signIn !== null &&
+    signIn === formers.address &&
+    input.vouchedEmail === invite.email;
+  const userId = returning ? signIn : input.newUserId;
+  const person = { workspaceId, userId };
+  const back = returning
+    ? await reopen(tx, person, role, receiptWrites.insertSystemReceipt)
+    : {};
+  if (back === null) return "gone";
+  if (!returning) {
+    const { displayName } = input;
+    const account = { id: userId, email: invite.email, displayName };
+    if (!(await startAccount(tx, formers.address, account))) return "in";
+    await succeed(tx, formers, userId, input);
+    await tx.insert(memberships).values({ workspaceId, userId, role });
+  }
+  const loginMethodId = await signedInBy(tx, input, userId, returning);
+  if (returning) await connected(tx, input, userId);
+  // The invite was live when locked; the waits since can outlast it.
+  const spent = await tx
+    .update(invites)
+    .set({ acceptedAt: DB_NOW })
+    .where(and(eq(invites.id, inviteId), gt(invites.expiresAt, DB_NOW)))
+    .returning({ id: invites.id });
+  if (spent.length === 0) throw inviteExpiredWhileWaiting.abort();
   await receiptWrites.insertRequestReceipt(tx, {
     id: input.receiptId,
-    ownerId: invite.workspaceId,
+    ownerId: workspaceId,
     requestId: parseRequestId(input.requestId),
     actor: {
-      principal: { kind: "user", id: newUserId },
-      actor_user_id: newUserId,
+      principal: { kind: "user", id: userId },
+      actor_user_id: userId,
       agent_id: null,
     },
     operation: "accept_invite",
     targetRef: {
-      resource: { kind: "invite", id: invite.id },
-      workspace_id: invite.workspaceId,
+      resource: { kind: "invite", id: inviteId },
+      workspace_id: workspaceId,
     },
     status: "succeeded",
     result: {
-      user_id: newUserId,
+      user_id: userId,
       role,
-      new_account: true,
+      new_account: !returning,
       login_method: "oidc",
       issuer: input.issuer,
-      ...newAdminResult(role, newUserId, invite.invitedBy),
+      ...back,
+      ...newAdminResult(role, userId, invite.invitedBy),
     },
   });
+  const { expiresAt } = await insertWebSession(tx, {
+    ...input.session,
+    userId,
+    loginMethodId,
+  });
+  return {
+    outcome: "signed_in" as const,
+    via: "invite" as const,
+    userId,
+    workspaceId,
+    role,
+    expiresAt,
+  };
+}
+
+/** The live invite for the address a provider vouches for, held; the oldest. */
+async function inviteAt(tx: Database, email: string) {
+  const [invite] = await tx
+    .select({
+      id: invites.id,
+      email: invites.email,
+      workspaceId: invites.workspaceId,
+      role: invites.role,
+      invitedBy: invites.invitedBy,
+    })
+    .from(invites)
+    .where(
+      and(
+        eq(invites.email, email),
+        isNull(invites.acceptedAt),
+        isNull(invites.revokedAt),
+        gt(invites.expiresAt, DB_NOW),
+      ),
+    )
+    .orderBy(asc(invites.createdAt), asc(invites.id))
+    .limit(1)
+    .for("update");
+  return invite;
 }
 
 /**
  * The first-entry rules for an external login, first match wins: a linked
  * (issuer, subject) signs in as its user; otherwise an address the provider
- * vouches for that already has an account is linked to it
- * (linkByVerifiedEmail), and only an address with no account may be admitted by
- * a live invite or by JIT, unless the provider's list has the account as a
- * member's (listedAsMember). Concurrent first logins of one external account
- * are serialised by the advisory lock, so the second one finds the link the
- * first made.
+ * vouches for that has the account of somebody who is in is linked to it
+ * (linkByVerifiedEmail); otherwise a live invite for that address admits
+ * (takeInvite); and last JIT, unless the address or the login is or was
+ * somebody's who is off, or the provider's list has the account as a member's
+ * (listedAsMember) or off (listedOff). Concurrent first logins of one external account are
+ * serialised by the advisory lock, so the second one finds the link the first
+ * made.
  *
  * Locks run subject, then provider row, then email, invite, user, login
  * method, session. The provider row is held FOR SHARE to the end, so
@@ -1082,178 +1189,169 @@ export async function signInWithExternalIdentity(
   db: Database,
   input: ExternalSignInInput,
 ): Promise<ExternalSignInResult> {
-  return db.transaction(async (tx) => {
-    if (!(await lockSubjectAndProvider(tx, input.kind, input))) {
-      return { outcome: "provider_off" };
-    }
-    const [linked] = await tx
-      .select({ id: loginMethods.id, userId: loginMethods.userId })
-      .from(loginMethods)
-      .where(
-        and(
-          eq(loginMethods.kind, input.kind),
-          eq(loginMethods.issuer, input.issuer),
-          eq(loginMethods.subject, input.subject),
-          notDeleted(loginMethods),
-        ),
-      );
-    if (linked) {
-      const [user] = await tx
-        .select({ id: users.id })
-        .from(users)
-        .where(and(eq(users.id, linked.userId), isNull(users.disabledAt)))
-        .for("update");
-      const membership = user ? await landingOf(tx, user.id) : null;
-      if (!membership) {
+  return db
+    .transaction((tx) => signInOnce(tx, input))
+    .catch((error: unknown) => {
+      if (inviteExpiredWhileWaiting.caught(error)) {
         return { outcome: "rejected" };
       }
-      // The link was read before the user lock; it may have been removed
-      // while this waited.
-      const [stillLinked] = await tx
-        .update(loginMethods)
-        .set({
-          lastLoginAt: DB_NOW,
-          ...(input.accountId && { accountId: input.accountId }),
-        })
-        .where(and(eq(loginMethods.id, linked.id), notDeleted(loginMethods)))
-        .returning({ id: loginMethods.id });
-      if (!stillLinked) {
-        return { outcome: "rejected" };
-      }
-      const { expiresAt } = await insertWebSession(tx, {
-        ...input.session,
-        userId: linked.userId,
-        loginMethodId: linked.id,
-      });
-      return {
-        outcome: "signed_in",
-        via: "linked",
-        userId: linked.userId,
-        ...membership,
-        expiresAt,
-      };
-    }
-    // Past this point everything is decided by the address.
-    const email = input.email;
-    if (email === null) {
+      throw error;
+    });
+}
+
+async function signInOnce(
+  tx: Database,
+  input: ExternalSignInInput,
+): Promise<ExternalSignInResult> {
+  if (!(await lockSubjectAndProvider(tx, input.kind, input))) {
+    return { outcome: "provider_off" };
+  }
+  const [linked] = await tx
+    .select({
+      id: loginMethods.id,
+      userId: loginMethods.userId,
+      disabledAt: users.disabledAt,
+    })
+    .from(loginMethods)
+    .innerJoin(users, eq(users.id, loginMethods.userId))
+    .where(
+      and(
+        eq(loginMethods.kind, input.kind),
+        eq(loginMethods.issuer, input.issuer),
+        eq(loginMethods.subject, input.subject),
+        notDeleted(loginMethods),
+      ),
+    );
+  // Asked before anybody's row is held: an invite's own comes first.
+  const entersNow = async (who: { userId: string; disabledAt: Date | null }) =>
+    who.disabledAt === null && (await landingOf(tx, who.userId)) !== null;
+  if (linked && (await entersNow(linked))) {
+    const [user] = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.id, linked.userId), isNull(users.disabledAt)))
+      .for("update");
+    const membership = user ? await landingOf(tx, user.id) : null;
+    if (!membership) {
       return { outcome: "rejected" };
     }
-    // Two subjects may claim one address; the second must see the first's
-    // account. Always taken after the subject lock.
-    await tx.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtext(${`login-email:${email}`}))`,
-    );
-    const [existing] = await tx
-      .select({ disabledAt: users.disabledAt })
-      .from(users)
-      .where(eq(users.email, email));
-    if (existing) {
-      // Only someone the provider says owns the address now may join it or
-      // learn it has one.
-      if (existing.disabledAt !== null || !input.ownsEmail) {
-        return { outcome: "rejected" };
-      }
-      const joined = await linkByVerifiedEmail(tx, {
-        ...input,
-        vouchedEmail: email,
-        providerId: input.provider.id,
-      });
-      if (joined.outcome !== "signed_in") {
-        // The account was read before its row lock; one removed meanwhile
-        // admits nobody by the rules below either.
-        const { outcome } = joined;
-        return { outcome: outcome === "no_account" ? "rejected" : outcome };
-      }
-      return { ...joined, via: "verified_email" };
-    }
-    if (await listedAsMember(tx, input)) return { outcome: "listed_as_member" };
-    const [invite] = !input.ownsEmail
-      ? []
-      : await tx
-          .select({
-            id: invites.id,
-            workspaceId: invites.workspaceId,
-            role: invites.role,
-            invitedBy: invites.invitedBy,
-          })
-          .from(invites)
-          .where(
-            and(
-              eq(invites.email, email),
-              isNull(invites.acceptedAt),
-              isNull(invites.revokedAt),
-              gt(invites.expiresAt, DB_NOW),
-            ),
-          )
-          .orderBy(asc(invites.createdAt), asc(invites.id))
-          .limit(1)
-          .for("update");
-    const inviteLive =
-      invite !== undefined &&
-      (await lockInviteParties(tx, { ...invite, email })).live;
-    let admission: {
-      via: "invite" | "jit";
-      workspaceId: string;
-      role: MembershipRole;
-    };
-    if (invite && inviteLive) {
-      admission = {
-        via: "invite",
-        workspaceId: invite.workspaceId,
-        role: invite.role as MembershipRole,
-      };
-    } else {
-      // An address the provider does not vouch for joins nothing by itself.
-      const jitRole = input.ownsEmail ? input.jitRole : null;
-      const workspaceId = jitRole && (await workspaceToJoin(tx, email));
-      if (!workspaceId || !jitRole) return { outcome: "rejected" };
-      admission = { via: "jit", workspaceId, role: jitRole };
-    }
-    await tx.insert(users).values({
-      id: input.newUserId,
-      email,
-      passwordHash: null,
-      displayName: input.displayName,
-    });
-    await tx.insert(memberships).values({
-      workspaceId: admission.workspaceId,
-      userId: input.newUserId,
-      role: admission.role,
-    });
-    await tx.insert(loginMethods).values({
-      id: input.newLoginMethodId,
-      userId: input.newUserId,
-      kind: input.kind,
-      issuer: input.issuer,
-      subject: input.subject,
-      accountId: input.accountId,
-      emailAtLink: email,
-      lastLoginAt: DB_NOW,
-    });
-    if (admission.via === "invite" && invite) {
-      await tx
-        .update(invites)
-        .set({ acceptedAt: DB_NOW })
-        .where(eq(invites.id, invite.id));
-      await insertInviteTaken(tx, input, invite);
+    // The link was read before the user lock; it may have been removed
+    // while this waited.
+    const [stillLinked] = await tx
+      .update(loginMethods)
+      .set({
+        lastLoginAt: DB_NOW,
+        ...(input.accountId && { accountId: input.accountId }),
+      })
+      .where(and(eq(loginMethods.id, linked.id), notDeleted(loginMethods)))
+      .returning({ id: loginMethods.id });
+    if (!stillLinked) {
+      return { outcome: "rejected" };
     }
     const { expiresAt } = await insertWebSession(tx, {
       ...input.session,
-      userId: input.newUserId,
-      loginMethodId: input.newLoginMethodId,
+      userId: linked.userId,
+      loginMethodId: linked.id,
     });
     return {
       outcome: "signed_in",
-      via: admission.via,
-      userId: input.newUserId,
-      workspaceId: admission.workspaceId,
-      role: admission.role,
+      via: "linked",
+      userId: linked.userId,
+      ...membership,
       expiresAt,
     };
+  }
+  // Past this point everything is decided by the address.
+  const email = input.email;
+  if (email === null || isFormerEmail(email)) {
+    return { outcome: "rejected" };
+  }
+  // Two subjects may claim one address; the second must see the first's
+  // account. Always taken after the subject lock.
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext(${`login-email:${email}`}))`,
+  );
+  const [existing] = await tx
+    .select({ userId: users.id, disabledAt: users.disabledAt })
+    .from(users)
+    .where(eq(users.email, email));
+  // Only someone the provider says owns the address now may join it or
+  // learn it has one, and never with a sign-in that is somebody's.
+  const joins = async (on = tx): Promise<ExternalSignInResult> => {
+    const joined = await linkByVerifiedEmail(on, {
+      ...input,
+      vouchedEmail: email,
+      providerId: input.provider.id,
+    });
+    if (joined.outcome !== "signed_in") {
+      // The account was read before its row lock; one removed meanwhile
+      // admits nobody by the rules below either.
+      const { outcome } = joined;
+      return { outcome: outcome === "no_account" ? "rejected" : outcome };
+    }
+    return { ...joined, via: "verified_email" };
+  };
+  if (existing && input.ownsEmail && (await entersNow(existing))) {
+    const { userId } = existing;
+    const from = await signInLeftBy(tx, input, userId);
+    if (from !== null) return signInPassed(tx, from, input, userId, joins);
+    if (!linked) return joins();
+  }
+  const invite = input.ownsEmail ? await inviteAt(tx, email) : undefined;
+  const taken =
+    invite === undefined
+      ? "gone"
+      : await takeInvite(tx, { ...input, vouchedEmail: email }, invite);
+  if (typeof taken === "object") return taken;
+  if (taken === "listed") return { outcome: "listed_as_member" };
+  // They are off: refused, by what it says of whose the address is.
+  if (existing && !linked && input.ownsEmail) return joins();
+  if (taken === "in" || existing || linked) return { outcome: "rejected" };
+  if (await listedAsMember(tx, input)) return { outcome: "listed_as_member" };
+  // An address the provider does not vouch for joins nothing by itself.
+  const role = input.ownsEmail ? input.jitRole : null;
+  if (
+    role === null ||
+    (await signInOfOneOff(tx, input)) ||
+    (await listedOff(tx, input))
+  ) {
+    return { outcome: "rejected" };
+  }
+  const workspaceId = await workspaceToJoin(tx, email);
+  if (!workspaceId) return { outcome: "rejected" };
+  await tx.insert(users).values({
+    id: input.newUserId,
+    email,
+    passwordHash: null,
+    displayName: input.displayName,
   });
+  await tx
+    .insert(memberships)
+    .values({ workspaceId, userId: input.newUserId, role });
+  await tx.insert(loginMethods).values({
+    id: input.newLoginMethodId,
+    userId: input.newUserId,
+    kind: input.kind,
+    issuer: input.issuer,
+    subject: input.subject,
+    accountId: input.accountId,
+    emailAtLink: email,
+    lastLoginAt: DB_NOW,
+  });
+  const { expiresAt } = await insertWebSession(tx, {
+    ...input.session,
+    userId: input.newUserId,
+    loginMethodId: input.newLoginMethodId,
+  });
+  return {
+    outcome: "signed_in",
+    via: "jit",
+    userId: input.newUserId,
+    workspaceId,
+    role,
+    expiresAt,
+  };
 }
-
-const inviteExpiredWhileWaiting = new TxSignal("invite_expired_while_waiting");
 
 /**
  * A sign-up through a provider by invite token. The invite is what admits: the
@@ -1302,10 +1400,14 @@ export async function signUpWithInvite(
           ),
         )
         .for("update");
+      if (!invite) return { outcome: "invite_gone" };
+      const displayName = clampDisplayName(
+        input.name ?? invite.email.slice(0, invite.email.indexOf("@")),
+      );
+      const taken = await takeInvite(tx, { ...input, displayName }, invite);
+      if (typeof taken === "object") return taken;
       // Ahead of the link below: a dead invite signs nobody in, linked or not.
-      if (!invite || !(await lockInviteParties(tx, invite)).live) {
-        return { outcome: "invite_gone" };
-      }
+      if (taken === "gone") return { outcome: "invite_gone" };
       // Asked again after every wait that ends in an answer about somebody.
       const expired = async () =>
         (await tx.$count(
@@ -1324,94 +1426,33 @@ export async function signUpWithInvite(
           ),
         );
       if (linked) return { outcome: "already_linked" };
-      // Ahead of the insert, whose account would stay.
-      const address = eq(users.email, invite.email);
-      if (
-        (await tx.$count(users, address)) === 0 &&
-        (await listedAsMember(tx, input))
-      ) {
-        return { outcome: "listed_as_member" };
+      if (taken === "listed") return { outcome: "listed_as_member" };
+      // Whoever has the address is in. The token holder knows the address
+      // already, so saying so tells them nothing new. Finding the account may
+      // have waited for it to be made, past the expiry.
+      if (await expired()) return { outcome: "invite_gone" };
+      // The token names the address, never the account: only the provider
+      // vouching for that same address joins it, as a sign-in would. The
+      // invite admits nobody new, so it stays unspent.
+      if (input.vouchedEmail !== invite.email) {
+        return { outcome: "link_required" };
       }
-      const role = invite.role as MembershipRole;
-      const created = await tx
-        .insert(users)
-        .values({
-          id: input.newUserId,
-          email: invite.email,
-          passwordHash: null,
-          displayName: clampDisplayName(
-            input.name ?? invite.email.slice(0, invite.email.indexOf("@")),
-          ),
-        })
-        .onConflictDoNothing({ target: users.email })
-        .returning({ id: users.id });
-      // The address has an account, enabled or not. Whoever holds the token
-      // knows the address already, so saying so tells them nothing new. The
-      // insert may have waited for that account to be made, past the expiry.
-      if (created.length === 0) {
-        if (await expired()) return { outcome: "invite_gone" };
-        // The token names the address, never the account: only the
-        // provider vouching for that same address joins it, as a sign-in
-        // would. The invite admits nobody new, so it stays unspent.
-        if (input.vouchedEmail !== invite.email) {
-          return { outcome: "link_required" };
-        }
-        // The link below takes this lock too; waiting for it here lets the
-        // expiry be judged after the wait, before anything is written.
-        await tx
-          .select({ id: users.id })
-          .from(users)
-          .where(eq(users.email, invite.email))
-          .for("update");
-        if (await expired()) return { outcome: "invite_gone" };
-        const joined = await linkByVerifiedEmail(tx, {
-          ...input,
-          vouchedEmail: invite.email,
-          providerId: input.provider.id,
-        });
-        // The insert above found the account; the token holder may see a refusal.
-        if (joined.outcome === "address_held") {
-          return { outcome: "address_held" };
-        }
-        if (joined.outcome !== "signed_in") return { outcome: "link_required" };
-        return { ...joined, via: "verified_email" };
-      }
-      await tx.insert(memberships).values({
-        workspaceId: invite.workspaceId,
-        userId: input.newUserId,
-        role,
+      // The link below takes this lock too; waiting for it here lets the
+      // expiry be judged after the wait, before anything is written.
+      await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.email, invite.email))
+        .for("update");
+      if (await expired()) return { outcome: "invite_gone" };
+      const joined = await linkByVerifiedEmail(tx, {
+        ...input,
+        vouchedEmail: invite.email,
+        providerId: input.provider.id,
       });
-      await tx.insert(loginMethods).values({
-        id: input.newLoginMethodId,
-        userId: input.newUserId,
-        kind: "oidc",
-        issuer: input.issuer,
-        subject: input.subject,
-        accountId: input.accountId,
-        emailAtLink: input.vouchedEmail,
-        lastLoginAt: DB_NOW,
-      });
-      // The invite was live when locked; the waits since can outlast it.
-      const spent = await tx
-        .update(invites)
-        .set({ acceptedAt: DB_NOW })
-        .where(and(eq(invites.id, invite.id), gt(invites.expiresAt, DB_NOW)))
-        .returning({ id: invites.id });
-      if (spent.length === 0) throw inviteExpiredWhileWaiting.abort();
-      await insertInviteTaken(tx, input, invite);
-      const { expiresAt } = await insertWebSession(tx, {
-        ...input.session,
-        userId: input.newUserId,
-        loginMethodId: input.newLoginMethodId,
-      });
-      return {
-        outcome: "signed_in",
-        via: "invite",
-        userId: input.newUserId,
-        workspaceId: invite.workspaceId,
-        role,
-        expiresAt,
-      };
+      if (joined.outcome === "address_held") return { outcome: "address_held" };
+      if (joined.outcome !== "signed_in") return { outcome: "link_required" };
+      return { ...joined, via: "verified_email" };
     })
     .catch((error: unknown) => {
       // Thrown, not returned: the account made above goes with the rollback.

@@ -37,7 +37,7 @@ import {
 import { DB_NOW, dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { pendingRequests, sessions, users } from "../schema.ts";
-import { groupApprovalBar } from "./group-approval-bar.ts";
+import { groupApprovalBar } from "./parked-group-waits.ts";
 import { heldAfterExpiry } from "./pending-status.ts";
 
 /** Where a person's Slack account is, in the agent's live install. */

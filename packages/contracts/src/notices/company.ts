@@ -24,6 +24,8 @@ type AccountsOff = {
   disabled: NoticePerson[];
   /** Only their sign-ins ended: the workspace cannot do without them. */
   blocked: NoticePerson[];
+  /** The one of `blocked` who is so only as the primary owner. */
+  blocked_primary_owner?: NoticePerson;
   /** The pending invites that ended with those disabled. */
   invites: number;
   /** The agents left with no active manager. */
@@ -120,6 +122,31 @@ const blockedTitle = (names: readonly string[], one: string): NoticeText =>
         `オーナー ${names.length} 人のログインを停止しました`,
       );
 
+/** Those blocked, apart from the one who is so only as the primary owner. */
+function blockedNotes(f: AccountsOff): NoticeText[] {
+  const primary = f.blocked_primary_owner;
+  const at =
+    primary === undefined
+      ? -1
+      : f.blocked.findIndex(({ user, name }) =>
+          primary.user === null ? name === primary.name : user === primary.user,
+        );
+  const others = namesOf(f.blocked.filter((_, index) => index !== at));
+  return [
+    ...(others.length === 0
+      ? []
+      : [each((words) => words.blocked(words.all(others)), f.from)]),
+    ...(primary === undefined
+      ? []
+      : [
+          each(
+            (words) => words.blocked_primary_owner(primary.name ?? ""),
+            f.from,
+          ),
+        ]),
+  ];
+}
+
 /** The cases that are so, the one that matters most first. */
 function casesOf(f: AccountsOff): Case[] {
   const disabled = namesOf(f.disabled);
@@ -150,10 +177,7 @@ function casesOf(f: AccountsOff): Case[] {
       icon: "lock-keyhole",
       who: blocked,
       fact: offRow(f.from),
-      notes:
-        blocked.length === 0
-          ? []
-          : [each((words) => words.blocked(words.all(blocked)), f.from)],
+      notes: blockedNotes(f),
     },
     {
       title: say(

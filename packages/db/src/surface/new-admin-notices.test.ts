@@ -21,6 +21,7 @@ import * as schema from "../schema.ts";
 import {
   invites,
   linkedAccounts,
+  loginMethods,
   memberships,
   receipts,
   slackApps,
@@ -364,19 +365,29 @@ describe("each way to become an owner is told to the owners", () => {
   test("a suspended person an invite brings back as an owner", async () => {
     const park = await someone("Park", "owner");
     const kim = await someone("Kim", "member");
+    const email = `${kim.id}@example.invalid`;
+    // By the company account they signed in with.
+    const company = await atProvider();
+    await db.insert(loginMethods).values({
+      id: randomUUID(),
+      userId: kim.id,
+      kind: "oidc",
+      issuer: company.issuer,
+      subject: company.subject,
+    });
     await db
       .update(memberships)
       .set({ disabledAt: new Date() })
       .where(eq(memberships.userId, kim.id));
-    const { tokenHash } = await invite(
-      park,
-      `${kim.id}@example.invalid`,
-      "owner",
-    );
-    expect(await accept(tokenHash, { existing: kim.id })).toMatchObject({
-      outcome: "accepted",
-      role: "owner",
-    });
+    const { id } = await invite(park, email, "owner");
+    expect(
+      await signUpWithInvite(db, {
+        ...company,
+        inviteId: id,
+        name: "Kim",
+        vouchedEmail: email,
+      }),
+    ).toMatchObject({ outcome: "signed_in", userId: kim.id, role: "owner" });
     expect(await inConsole(park)).toEqual([OWN_INVITE]);
     expect(await inConsole(kim)).toEqual([]);
   });

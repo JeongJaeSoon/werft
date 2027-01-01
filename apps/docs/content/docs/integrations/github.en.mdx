@@ -25,7 +25,7 @@ If GitHub asks for a passkey and you land on an empty form, finish the check and
 
 A feature works only when it is on for both the workspace and the agent. An agent manager or an owner turns it on for the agent on its **GitHub** page. Turning one off refuses it from the next call.
 
-With **Merge PRs** on, the agent merges only pull requests a person asked for in writing in that conversation or in [a comment that calls it on GitHub](/integrations/github-work#call-on-github), including ones someone else opened. It never bypasses GitHub's rulesets, and does not merge a pull request that changes the settings files of the [secret check](/integrations/github-work#secret-check).
+With **Merge PRs** on, the agent merges pull requests a person asked for in writing in that conversation or in [a comment that calls it on GitHub](/integrations/github-work#call-on-github), including ones someone else opened. It never bypasses GitHub's rulesets, and does not merge a pull request that changes the settings files of the [secret check](/integrations/github-work#secret-check).
 
 An agent with **Merge PRs** off cannot push the commits of an open pull request into the branch that pull request merges into either. To also stop the same content from going there as a new commit, protect that branch with [GitHub's rules](#default-branch-protection).
 

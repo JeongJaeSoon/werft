@@ -1,5 +1,7 @@
 import type {
+  AccessEndedBy,
   ListMembersQuery,
+  MemberReplaced,
   MemberTokenRevocation,
   NewSessionShareScope,
   UserLocale,
@@ -413,8 +415,22 @@ export type MemberRecord = {
   createdAt: Date;
 };
 
+/** Of a member who is off: what did it, and what to know before turning them on. */
+export type MemberDeparture = {
+  /** Null for one who went off before it was kept. */
+  via: AccessEndedBy | null;
+  /** The owner who did, by name. */
+  byName: string | null;
+  /** Slack says every account of theirs there is deactivated. */
+  slackOff: boolean;
+};
+
 /** A listed member, with the two ways they can be off kept apart. */
 export type MemberRowRecord = MemberRecord & {
+  /** Null while they are not off. */
+  departure: MemberDeparture | null;
+  /** What of theirs is a new account's now: their email, or a sign-in alone. */
+  replaced: MemberReplaced | null;
   membershipDisabled: boolean;
   accountDisabled: boolean;
   primaryOwner: boolean;
@@ -432,6 +448,7 @@ export type MemberRowRecord = MemberRecord & {
   toConnect: boolean;
   /** What they can do about such an account once they are on. */
   wayBackIn: WayBackIn | null;
+  hasPassword: boolean;
   /** What `token_revocations` of the list says, for a disabled member. */
   tokenRevocations: MemberTokenRevocation[];
   assignedAgents: { id: string; name: string; via: "user" | "team" }[];
@@ -456,12 +473,6 @@ export type CreateInviteResult =
   | { outcome: "already_member" }
   /** A sign-in provider says the account with this address is off. */
   | { outcome: "company_account_off" }
-  /**
-   * The address stays with an account here, and the company gave it to another
-   * of its own: whoever has it there could not come in by the invite. With the
-   * name of whose it is, for whoever manages the members.
-   */
-  | { outcome: "address_stays"; name: string }
   | { outcome: "actor_inactive" };
 
 export type RevokeInviteResult =
@@ -481,7 +492,8 @@ export type ChangeRoleResult =
         | "self_protected"
         | "member_disabled"
         | "account_disabled"
-        | "company_account_off";
+        | "company_account_off"
+        | MemberReplaced;
     };
 
 export const inviteRefusal = refusals<CreateInviteResult["outcome"]>({
@@ -504,8 +516,9 @@ export const roleRefusal = refusals<ChangeRoleResult["outcome"]>({
 export type InvitePeek =
   | {
       outcome: "pending";
+      workspaceId: string;
       email: string;
-      /** Null when no account has this email. */
+      /** Null when nobody who is in has this email. */
       existingUser: { id: string; passwordHash: string } | null;
     }
   | { outcome: "expired" | "used" | "unknown" };

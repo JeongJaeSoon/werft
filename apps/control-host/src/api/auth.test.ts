@@ -10,6 +10,7 @@ import {
   passwordResetResponseSchema,
   type UserLocale,
   WEB_SESSION_COOKIE_NAME,
+  workspaceSlugSchema,
 } from "@werft-ai/contracts";
 import { withGuestUseOpen } from "@werft-ai/db/testing/linked-slack";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
@@ -638,6 +639,27 @@ describe("bootstrap", () => {
     const again = await h.bootstrap({ email: "second@example.com" });
     expect(again.status).toBe(401);
     expect(h.identity.users).toHaveLength(1);
+  });
+
+  test.each([
+    ["Acme", "acme"],
+    ["Hanbit Logistics, Inc.", "hanbit-logistics-inc"],
+    ["Café Zoë", "cafe-zoe"],
+    ["한빛상사", "workspace"],
+    ["★ ! ?", "workspace"],
+    ["한빛 B2B 팀", "b2b"],
+    [`${"a".repeat(63)} ${"b".repeat(56)}`, "a".repeat(63)],
+    ["a".repeat(120), "a".repeat(64)],
+  ])("without a slug, one is made of the name %p", async (name, slug) => {
+    const h = harness();
+    const response = await h.bootstrap({
+      workspace_name: name,
+      workspace_slug: undefined,
+    });
+    expect(response.status).toBe(201);
+    const body = bootstrapResponseSchema.parse(await response.json());
+    expect(body.workspace).toMatchObject({ name, slug });
+    expect(workspaceSlugSchema.parse(body.workspace.slug)).toBe(slug);
   });
 
   test("no link is issued while a live owner exists", async () => {
@@ -1995,6 +2017,7 @@ describe("login lockout", () => {
           userId: stillSignsIn,
           email: "owner@example.com",
           ready: true,
+          blocked: false,
         },
         enabledProviders: 1,
       }),

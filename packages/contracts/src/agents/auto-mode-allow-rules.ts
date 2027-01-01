@@ -15,7 +15,7 @@ import {
  */
 export const AUTO_MODE_ALLOW_RULE_LIMITS = {
   rule: 1_024,
-  total: 1_200,
+  total: 2_000,
   count: 50,
 } as const;
 

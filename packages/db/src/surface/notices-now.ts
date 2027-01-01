@@ -11,6 +11,7 @@ import {
   agentUsable,
   hasAgentRelation,
   sessionShownTo,
+  shownEmail,
   withoutManager,
 } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
@@ -143,7 +144,7 @@ export async function noticesNow(
         user: users.id,
         name: users.displayName,
         mail: sql<string | null>`CASE WHEN ${memberships.userId} IS NOT NULL
-          AND ${inArray(users.id, [...named.holders])} THEN ${users.email} END`,
+          AND ${inArray(users.id, [...named.holders])} THEN ${shownEmail(users)} END`,
         on: sql<boolean>`(${users.disabledAt} IS NULL AND ${memberships.userId} IS NOT NULL
           AND ${memberships.disabledAt} IS NULL)`,
       })

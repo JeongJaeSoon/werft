@@ -55,7 +55,10 @@ async function settleWith(
 ) {
   const calls: unknown[][] = [];
   const claim = { ...claimOf(channelId), ...row };
-  const batches = [[{ ...claim, body: { ...claim.body, ...more } }], []];
+  // Only the message that calls a person to a request says so.
+  const { called: _, ...rest } = claim.body;
+  const base = more.tells ? rest : claim.body;
+  const batches = [[{ ...claim, body: { ...base, ...more } }], []];
   const did = async (name: string, input?: unknown) => {
     calls.push([name, input]);
     return true;
@@ -114,7 +117,6 @@ test("the notice of an ended session still links it when it is drawn again", asy
     "U0ADMIN",
     false,
     {
-      called: false,
       tells: "ending.closed",
       person_notice: {
         to: crypto.randomUUID(),

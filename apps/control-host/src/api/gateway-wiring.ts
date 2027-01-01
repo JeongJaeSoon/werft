@@ -82,9 +82,8 @@ type JudgeDeps = Parameters<typeof requestJudges>;
 
 /** What is judged of a worker's request before a person is asked. */
 export const workerRequestJudges = (
-  db: Database,
   switches: JudgeDeps[0],
-  approvers: Omit<JudgeDeps[1], "outsiders">,
+  { db, ...approvers }: Omit<JudgeDeps[1], "outsiders"> & { db: Database },
   ...rest: [JudgeDeps[2], JudgeDeps[3]]
 ) =>
   requestJudges(

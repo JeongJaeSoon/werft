@@ -623,15 +623,13 @@ describe("an address given to another account", () => {
       expect(await signsIn(provider, "new")).toBe("address_held");
       expect(await accessOf(db, w.member)).toBe("disabled:login_provider");
       expect(await heldOf()).toEqual([userName]);
-      await named(w.member, "Kim");
-      expect(await inviteTo(userName)).toMatchObject({
-        outcome: "address_stays",
-        name: "Kim",
-      });
+      expect((await inviteTo(userName)).outcome).toBe("created");
+      expect(await signsIn(provider, "new")).toBe("signed_in");
+      expect(await accessOf(db, w.member)).toBe("disabled:login_provider");
     },
   );
 
-  test("an invite sent before does not let it in as the person who had it, and a login test says the same", async () => {
+  test("an invite lets it in as somebody new, and not as the person who had it", async () => {
     const { provider, hears } = await directory(db, key, admin, "google");
     const address = addressOf(w.member);
     await signsInAs(w.member, provider.issuer, "1");
@@ -639,11 +637,12 @@ describe("an address given to another account", () => {
     const sent = await inviteTo(address);
     if (sent.outcome !== "created") throw new Error(sent.outcome);
     await hears(google("new", [address], true));
+    const newUserId = randomUUID();
     const taken = await createPostgresLoginMethodStore(db).signUpWithInvite({
       provider: { id: provider.id, configRevision: provider.configRevision },
       issuer: provider.issuer,
       subject: "new",
-      newUserId: randomUUID(),
+      newUserId,
       newLoginMethodId: randomUUID(),
       receiptId: randomUUID(),
       requestId: randomUUID(),
@@ -652,24 +651,12 @@ describe("an address given to another account", () => {
       name: null,
       vouchedEmail: address,
     });
-    expect(taken.outcome).toBe("address_held");
-    expect(
-      await createPostgresLoginProviderAdminStore(db, key).previewEntry({
-        issuer: provider.issuer,
-        subject: "new",
-        email: address,
-      }),
-    ).toBe("refused");
+    expect(taken).toMatchObject({ outcome: "signed_in", userId: newUserId });
     expect(await accessOf(db, w.member)).toStartWith("disabled:");
   });
 
-  test("an invite is refused where a sign-in would be: also before an owner agreed to the first check, and for an account whose state is unknown", async () => {
-    const { store, provider, hears } = await directory(
-      db,
-      key,
-      admin,
-      "google",
-    );
+  test("its sign-in is refused and an invite is not, also before an owner agreed to the first check; a login test says the same", async () => {
+    const { provider, hears } = await directory(db, key, admin, "google");
     const other = await person(db, w.workspaceId, "member");
     const address = addressOf(w.member);
     await signsInAs(w.member, provider.issuer, "1");
@@ -681,16 +668,15 @@ describe("an address given to another account", () => {
     expect(followed?.actsSince).toBeNull();
     await press(w.member, true);
     expect(await signsIn(provider, "2")).toBe("address_held");
-    expect((await inviteTo(address)).outcome).toBe("address_stays");
-    await db
-      .update(loginDirectoryPeople)
-      .set({ active: null, acted: null })
-      .where(eq(loginDirectoryPeople.externalId, "2"));
-    await store.actOnNews();
-    expect((await inviteTo(address)).outcome).toBe("address_stays");
-    // Not followed while the provider is off.
-    await db.update(loginProviders).set({ enabled: false });
+    expect(
+      await createPostgresLoginProviderAdminStore(db, key).previewEntry({
+        issuer: provider.issuer,
+        subject: "2",
+        email: address,
+      }),
+    ).toBe("refused");
     expect((await inviteTo(address)).outcome).toBe("created");
+    expect(await signsIn(provider, "2")).toBe("signed_in");
   });
 
   test("an address is free to invite whose one id there is the member's own, or whose other account is another member's", async () => {
@@ -963,6 +949,42 @@ describe("the primary owner and the only one", () => {
     ]);
   });
 
+  test.each(["slack", "provider"] as const)(
+    "the other owners are told who is only kept from signing in as the primary owner, by the word of %s",
+    async (by) => {
+      await noticesOn();
+      await makePrimary(db, w.member);
+      await named(w.member, "Kim");
+      if (by === "slack") {
+        await slackSays(true);
+        expect(await told()).toMatchObject([
+          {
+            kind: "member_access_ended",
+            facts: { how: "blocked", member_name: "Kim", primary_owner: true },
+          },
+        ]);
+        return;
+      }
+      const { says, add } = await directory(db, key, w.member, "scim");
+      await says(await add(theirs()), false);
+      // Gathered with what is said of another since.
+      const other = await person(db, w.workspaceId, "member");
+      await named(other, "Lee");
+      const userName = addressOf(other);
+      await says(await add(account({ externalId: "e-2", userName })), false);
+      expect(await told()).toMatchObject([
+        {
+          kind: "company_accounts_off",
+          facts: {
+            disabled: ["Lee"],
+            blocked: ["Kim"],
+            blocked_primary_owner: "Kim",
+          },
+        },
+      ]);
+    },
+  );
+
   test("are disabled by it once the role is somebody else's", async () => {
     await makePrimary(db, w.member);
     const { says, add, providerId } = await directory(
@@ -1014,7 +1036,7 @@ describe("somebody whose account is off", () => {
     email: string,
   ) => (await signInAs(provider, "new", email)).outcome;
 
-  test("is not let in by an invite to an address their account no longer has", async () => {
+  test("is not let in as they were by their password, with an invite to an address their account no longer has", async () => {
     const { store, providerId, says, add } = await directory(
       db,
       key,
@@ -1040,9 +1062,9 @@ describe("somebody whose account is off", () => {
         userId: w.userId,
         verifiedPasswordHash,
       }),
-    ).toBe("expired");
+    ).toBe("account_changed");
+    expect(await accept(tokenHash)).toBe("accepted");
     expect(await accessOf(db, w.member)).toStartWith("disabled:");
-    expect((await inviteTo(addressOf(w.member))).outcome).toBe("address_stays");
   });
 
   test("keeps nobody else from an address another account has, and is on", async () => {
