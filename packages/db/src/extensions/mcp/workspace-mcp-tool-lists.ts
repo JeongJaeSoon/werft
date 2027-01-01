@@ -32,6 +32,7 @@ import {
   heldToolListOf,
   listToolMarks,
   ownToolAllowed,
+  ownToolListOf,
   serverToolMarks,
   unreadToolsOf,
   wholeListOf,
@@ -294,21 +295,18 @@ async function storeList(
     .where(connectionOf(server.id, ref));
   const wasOff = mcpToolsOffFor(server.toolsOff, connection.toolList);
   const off = mcpToolsOffFor(personal ? server.toolsOff : after, marks);
+  // Another's list names nothing here: against it, all there is now is new.
+  const told = ref === SUBJECT || ownToolListOf(connection) !== null;
   return {
-    changes: before === null ? null : mcpToolListChanges(before, now),
-    turnedOff: Object.keys(off).filter((name) => wasOff[name] !== off[name]),
+    changes:
+      before === null
+        ? null
+        : mcpToolListChanges(told ? before : new Map(), now),
+    turnedOff: Object.keys(off).filter(
+      (name) => wasOff[name] !== off[name] && (told || now.has(name)),
+    ),
   };
 }
-
-/**
- * Whether the list was the connection's, in use or still showing, right up to
- * `generation`. Each write that takes an account out or puts one in is a
- * generation: a list further back is of an account since taken away.
- */
-const stoodUntil = (
-  list: WorkspaceMcpHeldToolList,
-  generation: number,
-): boolean => list.generation >= generation - 1 || list.kept === generation - 1;
 
 export const toolListWrites = (
   db: Database,
@@ -340,6 +338,7 @@ export const toolListWrites = (
       ) {
         return { outcome: "stale" as const };
       }
+      const own = ownToolListOf(connection);
       let changes: McpToolListChanges | "unfinished" | null = "unfinished";
       if (
         input.incomplete === null ||
@@ -358,14 +357,11 @@ export const toolListWrites = (
             said,
           );
         }
-      } else if (
-        connection.toolList !== null &&
-        stoodUntil(connection.toolList, generation)
-      ) {
+      } else if (own !== null) {
         // The list before stands, for the credential there is now too.
         await tx
           .update(workspaceMcpConnections)
-          .set({ toolList: { ...connection.toolList, generation } })
+          .set({ toolList: { ...own, generation } })
           .where(connectionOf(server.id, ref));
       }
       const record = await readRecord(tx, ws, server.id, ref);

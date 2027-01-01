@@ -615,6 +615,113 @@ describe("the tools a server lists to each account", () => {
         expect(await shownOn(at)).toEqual(hidden);
       });
 
+      describe("in what reading the tools says", () => {
+        const receiptOf = async (at: World) => {
+          const rows = await db
+            .select({ result: receipts.result })
+            .from(receipts)
+            .where(
+              and(
+                eq(receipts.ownerId, at.ws),
+                eq(receipts.operation, "read_workspace_mcp_tools"),
+              ),
+            )
+            .orderBy(asc(receipts.createdAt));
+          return rows.at(-1)?.result;
+        };
+        /** Connects with a token the server does not take yet; it then lists `tools`. */
+        const connectUnread = async (at: World, ...tools: unknown[]) => {
+          const token = at.account(...tools);
+          at.remote.accepted.delete(token);
+          await at.service.putAgentBearerToken(
+            at.admin,
+            at.agentId,
+            at.server.id,
+            { token },
+          );
+          at.remote.accepted.add(token);
+        };
+        const readAgain = async (at: World) =>
+          (
+            await at.service.refreshAgentTools(
+              at.admin,
+              at.agentId,
+              at.server.id,
+            )
+          ).tool_changes;
+        const all = {
+          added: ["search", "own_report"],
+          now_writes: [],
+          now_reads: [],
+          removed: [],
+        };
+
+        test("of the new team's account all is new, in the answer and the receipt", async () => {
+          const at = await world();
+          await connectAgent(at, { name: "file_report" });
+          await changeTeam(at);
+          await connectUnread(at, read("search"), { name: "own_report" });
+          // Until it is read, no tool of the account can be used.
+          expect((await shownOn(at)).tab).toEqual({ search: false });
+          expect(await readAgain(at)).toEqual(all);
+          expect(await receiptOf(at)).toMatchObject({
+            ...all,
+            turned_off: ["own_report"],
+          });
+        });
+
+        test("of a list read as the new team connects, the receipt names none that was on for the account before", async () => {
+          const at = await world();
+          await connectAgent(at, { name: "file_report" });
+          await db
+            .update(workspaceMcpServers)
+            .set({ toolsOff: { file_report: "new" } })
+            .where(eq(workspaceMcpServers.id, at.server.id));
+          await db
+            .update(workspaceMcpConnections)
+            .set({
+              toolList: sql`${workspaceMcpConnections.toolList} || '{"on": ["file_report"]}'`,
+            })
+            .where(own(at));
+          await changeTeam(at);
+          await connectAgent(at, read("search"), { name: "own_report" });
+          expect(await receiptOf(at)).toMatchObject({
+            ...all,
+            turned_off: ["own_report"],
+          });
+        });
+
+        test("of the same team's what is gone is named, past sign-ins that were not read and a disconnect", async () => {
+          const at = await world();
+          await connectAgent(at, { name: "file_report" });
+          await connectUnread(at);
+          await at.service.disconnectAgent(at.admin, at.agentId, at.server.id);
+          await connectUnread(at);
+          await connectUnread(at, { name: "own_report" });
+          const gone = {
+            ...all,
+            added: ["own_report"],
+            removed: ["file_report"],
+          };
+          expect(await readAgain(at)).toEqual(gone);
+          expect(await receiptOf(at)).toMatchObject(gone);
+        });
+
+        test("of the same team's what is gone is named where the release before signed it in again", async () => {
+          const at = await world();
+          await connectAgent(at, { name: "file_report" });
+          await connectUnread(at, { name: "own_report" });
+          // It marks no list as the account's own.
+          await db
+            .update(workspaceMcpConnections)
+            .set({
+              toolList: sql`${workspaceMcpConnections.toolList} - 'kept'`,
+            })
+            .where(own(at));
+          expect((await readAgain(at))?.removed).toEqual(["file_report"]);
+        });
+      });
+
       describe("where the account there is now is read, and not to the list's end", () => {
         /** Another account, whose list is longer than is read of any server. */
         const connectCutShort = async (at: World) => {
@@ -672,6 +779,15 @@ describe("the tools a server lists to each account", () => {
           await connectCutShort(at);
           expect(await shows(at)).toEqual([true, true]);
           await at.service.disconnectAgent(at.admin, at.agentId, at.server.id);
+          await connectCutShort(at);
+          expect(await shows(at)).toEqual([true, true]);
+          // One the server refuses, in between.
+          await at.service.putAgentBearerToken(
+            at.admin,
+            at.agentId,
+            at.server.id,
+            { token: fresh() },
+          );
           await connectCutShort(at);
           expect(await shows(at)).toEqual([true, true]);
         });
