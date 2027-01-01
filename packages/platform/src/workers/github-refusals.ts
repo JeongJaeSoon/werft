@@ -35,9 +35,11 @@ export function githubRefused(
 const PACKAGES_WHY = {
   token_not_configured: "the workspace has no token for it",
   token_expired: "the workspace's token for it has expired",
-  path_not_recognized: "which package this path reads could not be told",
   package_not_allowed: "this package is not on the workspace's allowed list",
-} as const satisfies Record<GitHubPackagesRefusal, string>;
+} as const satisfies Record<
+  Exclude<GitHubPackagesRefusal, "path_not_recognized">,
+  string
+>;
 
 /** A GitHub package the workspace's token is not lent for. */
 export const gitHubPackageRefused = (
@@ -51,11 +53,12 @@ export const gitHubPackageRefused = (
     receiptId ?? undefined,
     reason,
   ).tells(
-    agentError("GITHUB_PACKAGE_REFUSED", {
-      fill: { why: PACKAGES_WHY[reason] },
-      next: reason === "path_not_recognized" ? "fix_call" : "ask_person",
-      id: receiptId,
-    }),
+    reason === "path_not_recognized"
+      ? agentError("GITHUB_PACKAGE_UNCLEAR", { id: receiptId })
+      : agentError("GITHUB_PACKAGE_REFUSED", {
+          fill: { why: PACKAGES_WHY[reason] },
+          id: receiptId,
+        }),
   );
 
 /**

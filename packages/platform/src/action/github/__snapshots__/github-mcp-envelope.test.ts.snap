@@ -265,6 +265,9 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                     "string",
                   ],
                 },
+                "type": {
+                  "type": "string",
+                },
                 "where": {
                   "type": "string",
                 },
@@ -557,6 +560,9 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                     "string",
                   ],
                 },
+                "type": {
+                  "type": "string",
+                },
                 "where": {
                   "type": "string",
                 },
@@ -781,6 +787,9 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                     "string",
                   ],
                 },
+                "type": {
+                  "type": "string",
+                },
                 "where": {
                   "type": "string",
                 },
@@ -903,6 +912,9 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                     "number",
                     "string",
                   ],
+                },
+                "type": {
+                  "type": "string",
                 },
                 "where": {
                   "type": "string",
@@ -1066,6 +1078,9 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                     "number",
                     "string",
                   ],
+                },
+                "type": {
+                  "type": "string",
                 },
                 "where": {
                   "type": "string",
@@ -1268,6 +1283,9 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                     "number",
                     "string",
                   ],
+                },
+                "type": {
+                  "type": "string",
                 },
                 "where": {
                   "type": "string",
@@ -1491,6 +1509,9 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                     "string",
                   ],
                 },
+                "type": {
+                  "type": "string",
+                },
                 "where": {
                   "type": "string",
                 },
@@ -1653,6 +1674,9 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                     "string",
                   ],
                 },
+                "type": {
+                  "type": "string",
+                },
                 "where": {
                   "type": "string",
                 },
@@ -1772,6 +1796,9 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                     "number",
                     "string",
                   ],
+                },
+                "type": {
+                  "type": "string",
                 },
                 "where": {
                   "type": "string",
@@ -2044,6 +2071,9 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                     "string",
                   ],
                 },
+                "type": {
+                  "type": "string",
+                },
                 "where": {
                   "type": "string",
                 },
@@ -2199,6 +2229,9 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                     "number",
                     "string",
                   ],
+                },
+                "type": {
+                  "type": "string",
                 },
                 "where": {
                   "type": "string",
@@ -2383,6 +2416,9 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                     "number",
                     "string",
                   ],
+                },
+                "type": {
+                  "type": "string",
                 },
                 "where": {
                   "type": "string",
@@ -2590,6 +2626,9 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                     "number",
                     "string",
                   ],
+                },
+                "type": {
+                  "type": "string",
                 },
                 "where": {
                   "type": "string",

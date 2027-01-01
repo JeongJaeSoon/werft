@@ -95,9 +95,8 @@ import {
   routeOf,
 } from "./credential-route.ts";
 import {
+  passesOn,
   saidOf,
-  tells,
-  toldIn,
   unservedSaid,
   unusableSaid,
 } from "./credential-told.ts";
@@ -777,7 +776,7 @@ export function startCredentialProxy(
         logger.warn("Credential route held: its grant could not be renewed", {
           ...fields,
         });
-        return undecidedReply(route.purpose);
+        return undecidedReply(route);
       }
       since?.sending?.(true);
       written = true;
@@ -806,7 +805,7 @@ export function startCredentialProxy(
         if (untold && since?.unsent !== undefined) {
           since.sending?.(false);
           since.unsent();
-          return undecidedReply(route.purpose);
+          return undecidedReply(route);
         }
         if (retryable && failedBeforeRequest(error)) {
           logger.warn("Credential route upstream unavailable", {
@@ -830,13 +829,13 @@ export function startCredentialProxy(
       if (error instanceof RefusedAtConnection) {
         return refusedPrivate(error.verdict, fields, route.purpose);
       }
-      if (untold) return undecidedReply(route.purpose);
+      if (untold) return undecidedReply(route);
       // The stall ended the exchange: its signal carries it to whatever
       // the upstream call was waiting on, a write that is not draining too.
       if (signal.reason instanceof BodyStalledError) {
         return stalledReply(route.purpose, fields);
       }
-      return upstreamFailed(error, route.purpose, fields);
+      return upstreamFailed(error, route, fields);
     }
     const firstHeaderMs = Math.round(performance.now() - sentAt);
     response = await withErrorType(response, route.purpose);
@@ -952,7 +951,7 @@ export function startCredentialProxy(
         route.purpose,
         { ...fields, path: route.path },
       );
-      return route.purpose === "mcp" ? builtinRefusal(relayed) : relayed;
+      return builtinRefusal(relayed, route, reply);
     }
     const encoding = response.headers.get("content-encoding");
     if (encoding !== null && encoding.toLowerCase() !== "identity") {
@@ -1346,10 +1345,10 @@ export function startCredentialProxy(
                 ...waited.take(),
               });
             }
-            return undecidedReply(route.purpose, answer);
+            return undecidedReply(route, answer);
           }
           const { unreachable, unanswerable } = answer;
-          if (unreachable) return undecidedReply(route.purpose, unreachable);
+          if (unreachable) return undecidedReply(route, unreachable);
           if (unanswerable) {
             const said = unservedSaid(route.purpose, unanswerable);
             return reply(503, said, route.purpose);
@@ -1365,7 +1364,7 @@ export function startCredentialProxy(
           }
           return reply(
             answer.status,
-            refusedWords(answer, route.purpose),
+            refusedWords(answer, route),
             route.purpose,
           );
         };
@@ -1598,7 +1597,7 @@ export function startCredentialProxy(
           });
           return reply(
             502,
-            saidOf("unanswered", route.purpose, "upstream connection failed"),
+            saidOf("unanswered", route, "upstream connection failed"),
             route.purpose,
           );
         }
@@ -1606,8 +1605,7 @@ export function startCredentialProxy(
           status: response.status,
           headers: toldSession(response.headers, going, request),
         });
-        const told = toldIn(response);
-        return told === undefined ? passed : tells(passed, told);
+        return passesOn(passed, response);
       } catch (error) {
         release();
         const refused = bodyRefused(error, route);
@@ -1621,7 +1619,7 @@ export function startCredentialProxy(
         });
         return reply(
           502,
-          saidOf("unanswered", route.purpose, "credential exchange failed"),
+          saidOf("unanswered", route, "credential exchange failed"),
           route.purpose,
         );
       } finally {

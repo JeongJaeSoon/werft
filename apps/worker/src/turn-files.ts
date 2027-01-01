@@ -66,6 +66,24 @@ const UNREAD: Record<TurnFileUnread, string> = {
   unknown_poster: "Slack did not say who posted it, so it stays shut",
 };
 
+/**
+ * Why the agent's call to open one is refused. Not for one that was deleted:
+ * the server answers it as it does any id it has no file for.
+ */
+function notOpened(reason: Exclude<TurnFileUnread, "deleted">) {
+  switch (reason) {
+    case "no_permission":
+      return agentError("FILE_NO_PERMISSION");
+    case "failed":
+      return agentError("FILE_NOT_GOT");
+    case "outsider":
+    case "unknown_poster":
+      return agentError("FILE_FROM_OUTSIDE", { fill: { why: UNREAD[reason] } });
+    default:
+      return agentError("FILE_NOT_OPENED", { fill: { why: UNREAD[reason] } });
+  }
+}
+
 // What came to nothing for a reason that may pass is asked for again.
 const MAY_PASS: ReadonlySet<TurnFileUnread> = new Set([
   "failed",
@@ -224,12 +242,7 @@ export function sessionTurnFiles(options: {
       ]);
       if (reason === undefined || reason === "deleted") return null;
       return agentErrorJson(
-        reason === "slow"
-          ? agentError("FILE_STILL_READ")
-          : agentError("FILE_NOT_OPENED", {
-              fill: { why: UNREAD[reason] },
-              next: reason === "failed" ? "retry_later" : "ask_person",
-            }),
+        reason === "slow" ? agentError("FILE_STILL_READ") : notOpened(reason),
       );
     },
   };

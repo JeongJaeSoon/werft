@@ -92,11 +92,12 @@ export type Node = {
 /**
  * Names each cell's column on the cell, for global.css to stack the rows on a
  * phone. Browsers may stop reading a restyled table as one, so its roles are
- * written out.
+ * written out. Unless `all`, only a table right after a stacked comment.
  */
-export function stackTables(page: Node) {
-  for (const table of page.children ?? []) {
+export function stackTables(page: Node, all: boolean) {
+  for (const [at, table] of (page.children ?? []).entries()) {
     if (table.type !== "table") continue;
+    if (!all && page.children?.[at - 1]?.value !== "/* stacked */") continue;
     table.data = { hProperties: { role: "table", className: "stacked" } };
     const [head, ...rows] = table.children ?? [];
     const names = head?.children?.map((cell) => cell.children?.[0]?.value);

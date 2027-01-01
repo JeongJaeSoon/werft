@@ -1,16 +1,15 @@
 import {
   conversationHidingQuerySchema,
   conversationHidingResponseSchema,
+  deleteConversationRequestSchema,
   hiddenConversationParamsSchema,
   hiddenConversationSchema,
   hideConversationRequestSchema,
-  listConversationHideRequestsResponseSchema,
   listHiddenConversationsQuerySchema,
   listHiddenConversationsResponseSchema,
   previewConversationHidingQuerySchema,
   previewConversationHidingResponseSchema,
-  requestConversationHidingRequestSchema,
-  requestConversationHidingResponseSchema,
+  restoreHiddenConversationRequestSchema,
 } from "@werft-ai/contracts";
 import type { ConversationHidingService } from "@werft-ai/platform";
 import {
@@ -57,28 +56,25 @@ export function registerConversationHidingRoutes(
 
   apiRoute(router, "restoreHiddenConversation", async (context) => {
     const { id } = requireParams(context, hiddenConversationParamsSchema);
-    await mapped(() => hiding.restore(context.get("caller"), id));
+    const body = await parseJsonBody(
+      context,
+      restoreHiddenConversationRequestSchema,
+    );
+    await mapped(() => hiding.restore(context.get("caller"), id, body));
     return context.body(null, 204);
+  });
+
+  apiRoute(router, "deleteConversation", async (context) => {
+    const body = await parseJsonBody(context, deleteConversationRequestSchema);
+    const booked = await mapped(() =>
+      hiding.delete(context.get("caller"), body),
+    );
+    return jsonWithSchema(context, hiddenConversationSchema, booked, 201);
   });
 
   apiRoute(router, "cancelConversationDeletion", async (context) => {
     const { id } = requireParams(context, hiddenConversationParamsSchema);
     await mapped(() => hiding.cancelDeletion(context.get("caller"), id));
-    return context.body(null, 204);
-  });
-
-  apiRoute(router, "listConversationHideRequests", async (context) => {
-    const waiting = await mapped(() => hiding.requests(context.get("caller")));
-    return jsonWithSchema(
-      context,
-      listConversationHideRequestsResponseSchema,
-      waiting,
-    );
-  });
-
-  apiRoute(router, "refuseConversationHideRequest", async (context) => {
-    const { id } = requireParams(context, hiddenConversationParamsSchema);
-    await mapped(() => hiding.refuse(context.get("caller"), id));
     return context.body(null, 204);
   });
 
@@ -88,27 +84,5 @@ export function registerConversationHidingRoutes(
       hiding.told(context.get("caller"), query.conversation_id),
     );
     return jsonWithSchema(context, conversationHidingResponseSchema, told);
-  });
-
-  apiRoute(router, "requestConversationHiding", async (context) => {
-    const body = await parseJsonBody(
-      context,
-      requestConversationHidingRequestSchema,
-    );
-    const asked = await mapped(() =>
-      hiding.request(context.get("caller"), body),
-    );
-    return jsonWithSchema(
-      context,
-      requestConversationHidingResponseSchema,
-      asked,
-      201,
-    );
-  });
-
-  apiRoute(router, "withdrawConversationHideRequest", async (context) => {
-    const { id } = requireParams(context, hiddenConversationParamsSchema);
-    await mapped(() => hiding.withdraw(context.get("caller"), id));
-    return context.body(null, 204);
   });
 }

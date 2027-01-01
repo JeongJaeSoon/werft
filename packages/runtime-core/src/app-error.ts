@@ -1,7 +1,10 @@
+import type { AgentErrorType } from "@werft-ai/contracts/agent-error";
 import {
+  agentTellingOf,
   ERROR_DEFINITIONS,
   type ErrorCategory,
   type ErrorCode,
+  isAgentErrorCode,
   retryableOf,
 } from "@werft-ai/contracts/errors";
 
@@ -47,6 +50,8 @@ export type CodedErrorOptions = ErrorOptions & {
  */
 export class CodedError<Code extends ErrorCode = ErrorCode> extends AppError {
   readonly retryable: boolean;
+  /** The `type` an agent is given with this code; absent where none is told. */
+  declare readonly type?: AgentErrorType;
   declare readonly source?: OutsideSource;
   declare readonly sourceCode?: string;
 
@@ -57,6 +62,7 @@ export class CodedError<Code extends ErrorCode = ErrorCode> extends AppError {
   ) {
     super(ERROR_DEFINITIONS[code].category, message, options);
     this.retryable = retryableOf(code, reason);
+    if (isAgentErrorCode(code)) this.type = agentTellingOf(code).type;
     if (source !== undefined) this.source = source;
     if (sourceCode !== undefined) this.sourceCode = sourceCode;
   }

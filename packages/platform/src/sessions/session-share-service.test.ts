@@ -89,6 +89,46 @@ test("getShare names the teams a session reaches to a person, and to a key none"
   expect("audience_teams" in toKey).toBe(false);
 });
 
+test("[보안] a share is read, and answered after a change, as the caller may see its channel", async () => {
+  const workspace = crypto.randomUUID();
+  const channel = crypto.randomUUID();
+  const caller = callerFor(
+    {
+      kind: "user",
+      id: crypto.randomUUID(),
+      workspace_id: workspace,
+      role: "member",
+      scopes: [...scopesForRole("member")],
+    },
+    { kind: "web" },
+    crypto.randomUUID(),
+  );
+  const asked: unknown[] = [];
+  const service = createSessionShareService({
+    authorization: {
+      authorize: async () => ({ outcome: "allow" }),
+      privateChannelsOf: async () => ({
+        conversationIds: [channel],
+        pending: false,
+      }),
+    } as unknown as AuthorizationPolicy,
+    store: {
+      get: async (_owner: string, _session: string, viewer: unknown) => {
+        asked.push(viewer);
+        return { updatedAt: null };
+      },
+      set: async ({ viewer }: { viewer: unknown }) => {
+        asked.push(viewer);
+        return { outcome: "unchanged", share: { updatedAt: null } };
+      },
+    } as unknown as SessionShareStore,
+  });
+  await service.getShare(caller, crypto.randomUUID());
+  await service.setShare(caller, crypto.randomUUID(), { scope: "private" });
+  const viewer = { userId: caller.actor?.userId, privateChannels: [channel] };
+  expect(asked).toMatchObject([viewer, viewer]);
+});
+
 describe("setShare: a private session is not widened", () => {
   const workspace = crypto.randomUUID();
   const owner = crypto.randomUUID();

@@ -6,6 +6,8 @@ import {
   deleteMemoryFilesResponseSchema,
   editMemoryFileRequestSchema,
   editMemoryFileResponseSchema,
+  listConversationMemoryQuerySchema,
+  listConversationMemoryResponseSchema,
   listMemoryFilesQuerySchema,
   listMemoryFilesResponseSchema,
   listMemoryUnplacedFilesResponseSchema,
@@ -40,6 +42,18 @@ export function registerMemoryFileRoutes(
       context,
       listMemoryFilesResponseSchema,
       await service.listMemoryFiles(context.get("caller"), id, query),
+    );
+  });
+
+  apiRoute(router, "listConversationMemory", async (context) => {
+    const { conversation } = requireQuery(
+      context,
+      listConversationMemoryQuerySchema,
+    );
+    return jsonWithSchema(
+      context,
+      listConversationMemoryResponseSchema,
+      await service.listConversationMemory(context.get("caller"), conversation),
     );
   });
 

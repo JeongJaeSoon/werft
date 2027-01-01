@@ -393,7 +393,7 @@ describe("the console's answer of a reminder that ended as its stopped work clos
 
   test("has no line once the conversation is hidden", async () => {
     const { world, worker, here } = await ended();
-    await hides(worker.sessionId);
+    await hides(worker.sessionId, [here]);
     expect(await answered(world, [here])).toEqual([]);
   });
 

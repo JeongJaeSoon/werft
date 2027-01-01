@@ -29,10 +29,14 @@ import {
   sessionShownTo,
   uuidIn,
 } from "../access-control/index.ts";
-import { isAssistant, memoryLevelsOf } from "../agents/index.ts";
+import {
+  agentIdOfRelease,
+  isAssistant,
+  memoryLevelsOf,
+} from "../agents/index.ts";
 import { recordDeletion } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
-import { memoryDocuments, memoryRevisions } from "../schema.ts";
+import { agents, memoryDocuments, memoryRevisions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import {
@@ -386,6 +390,38 @@ export function createMemoryFileStoreWith(
         body: sql`v.body`,
       });
       return row === undefined ? null : { ...unplacedOf(row), body: row.body };
+    },
+
+    async agentsOf(workspaceId, sessionIds) {
+      const found = rowsOf<{ id: string | null }>(
+        await db.execute(sql`
+          SELECT DISTINCT ${agentIdOfRelease(sql`s.agent_release_id`)}::text AS id
+          FROM sessions s WHERE s.workspace_id = ${workspaceId}::uuid
+            AND ${uuidIn(sql`s.id`, sessionIds)}`),
+      );
+      return found.flatMap(({ id }) => (id === null ? [] : [id]));
+    },
+
+    async writtenIn(reader, sessionIds) {
+      const [rows, [agent]] = await Promise.all([
+        filesReadBy(db, reader, {
+          where: sql`AND d.path <> ${MEMORY_INDEX_FILE}
+            AND EXISTS (SELECT 1 FROM memory_revisions w
+              WHERE w.document_id = d.id AND w.scan_status = 'clean'
+                AND ${uuidIn(sql`w.author_session_id`, sessionIds)})`,
+        }),
+        db
+          .select({ id: agents.id, name: agents.name })
+          .from(agents)
+          .where(eq(agents.id, reader.agentId)),
+      ]);
+      return agent === undefined
+        ? []
+        : rows.map((row) => ({
+            ...summaryOf(row),
+            folder_id: row.folder_id,
+            agent,
+          }));
     },
 
     edit: (reader, documentId, { revision, body }) =>

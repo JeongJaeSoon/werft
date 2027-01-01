@@ -1,6 +1,6 @@
 export { WERFT_MCP_INSTRUCTIONS } from "./instructions.ts";
 export { LISTED_AT_ONCE, listedFrom, nextField } from "./listed.ts";
-export { namedAddressOf } from "./named-address.ts";
+export { namedAddressOf, UNREACHED_CODES } from "./named-address.ts";
 export type {
   WerftMcpCall,
   WerftMcpPart,

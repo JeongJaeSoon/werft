@@ -26,15 +26,38 @@ describe(WERFT_CODE_CHANNEL_TOOL, () => {
     );
   });
 
-  test("tells the agent why the work stays, for it to say", async () => {
-    const tool = toolWith({ refused: "Not approved yet." });
-    const { isError, content } = await tool.call({}, CALL);
-    expect(isError).toBe(true);
-    expect(JSON.parse(content[0]?.text ?? "").error).toMatchObject({
-      code: "code_channel_not_opened",
-      message: "The work stays in this thread: Not approved yet.",
-    });
-  });
+  test.each([
+    ["restricted", "code_channel_not_opened", "service_refused", "ask_person"],
+    [
+      "not_approved",
+      "code_channel_not_approved",
+      "werft_setting",
+      "ask_person",
+    ],
+    ["shared", "code_channel_not_here", "no_permission", "ask_person"],
+    ["nested", "code_channel_not_here", "no_permission", "ask_person"],
+    ["ended", "code_channel_no_need", "invalid_request", "stop"],
+    ["there", "code_channel_no_need", "invalid_request", "stop"],
+    [
+      "kind_unknown",
+      "code_channel_no_answer",
+      "service_no_answer",
+      "retry_later",
+    ],
+  ] as const)(
+    "tells the agent why the work stays: %s",
+    async (refused, code, type, next) => {
+      const tool = toolWith({ refused, why: "As people are told." });
+      const { isError, content } = await tool.call({}, CALL);
+      expect(isError).toBe(true);
+      expect(JSON.parse(content[0]?.text ?? "").error).toMatchObject({
+        code,
+        type,
+        message: "The work stays in this thread: As people are told.",
+        next,
+      });
+    },
+  );
 
   test("a turn no person asked for is refused, and one a person did is not", async () => {
     expect((await toolWith(null).call({}, CALL)).isError).toBe(true);

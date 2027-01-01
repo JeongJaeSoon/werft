@@ -311,8 +311,6 @@ export function claudeStartConfig(
     ...(config.agentInstructions === undefined
       ? {}
       : { agentInstructions: config.agentInstructions }),
-    // Same reason: a person may change their language between two starts.
-    ...(config.hideAsk === undefined ? {} : { hideAsk: config.hideAsk }),
     // Same reason: a workspace may flip the check between two starts.
     ...(config.skipWebFetchPreflight === undefined
       ? {}
@@ -1266,7 +1264,10 @@ const unanswered = ({
   message?: string | undefined;
   reason: CancelReason;
 }): { why: string; next: NotRunNext } => ({
-  why: message ?? CANCELLED[reason],
+  why:
+    message === undefined
+      ? CANCELLED[reason]
+      : (maskOrWithhold(message) ?? CANCELLED[reason]),
   next:
     reason === "expired"
       ? "ask_person"
@@ -1275,13 +1276,17 @@ const unanswered = ({
         : "stop",
 });
 
-const notRun = (why: string, next: NotRunNext): string =>
-  agentErrorJson(
-    agentError("CALL_NOT_RUN", {
-      fill: { why: why.replace(/\.$/, "") },
-      next,
-    }),
-  );
+function notRun(said: string, next: NotRunNext): string {
+  const fill = { why: said.replace(/\.$/, "") };
+  switch (next) {
+    case "fix_call":
+      return agentErrorJson(agentError("CALL_NOT_TAKEN", { fill }));
+    case "retry_later":
+      return agentErrorJson(agentError("CALL_NOT_STARTED", { fill }));
+    default:
+      return agentErrorJson(agentError("CALL_NOT_RUN", { fill, next }));
+  }
+}
 
 /** What the model is told of a call that got no allow. */
 function refusalOf(answer: ApprovalAnswer): string {
@@ -1298,14 +1303,7 @@ function refusalOf(answer: ApprovalAnswer): string {
 function deniedBy(reason: string | undefined): AgentError {
   const said = reason?.trim() ?? "";
   return withOutsideText(
-    agentError("REQUEST_DENIED", {
-      fill: {
-        how:
-          said === ""
-            ? " without giving a reason"
-            : ". Their own words are in outside_text",
-      },
-    }),
+    agentError("REQUEST_DENIED"),
     said,
     (text) => maskOrWithhold(text) ?? "",
   );

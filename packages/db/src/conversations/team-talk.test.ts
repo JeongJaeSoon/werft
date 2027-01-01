@@ -22,6 +22,7 @@ import {
 import { asks, PERMISSION } from "../testing/asking-session.ts";
 import { moveToChannel } from "../testing/channel-session.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
+import { leavesWork } from "../testing/left-work.ts";
 import { idOf, person } from "../testing/people.ts";
 import {
   threadIds as idsOf,
@@ -84,6 +85,49 @@ describe("an agent's talk with its team", () => {
         place: { kind: "talk", topic_id: asked.topicId },
       });
       expect(threads.counts).toEqual({ ...NOTHING, resting: 1 });
+    }
+  });
+
+  test("tells everyone in it of work left running once it ended, whoever asked, and never news on the way", async () => {
+    const s = await scene();
+    const mina = await s.teammate();
+    const jun = await s.teammate();
+    const { sessionId } = await s.work.askedFor(await s.write(mina), "build");
+    await s.work.ended(sessionId, 1, "Building.");
+    await leavesWork(db, sessionId);
+    await client.query(
+      `UPDATE events e SET attempt_id = t.attempt_id FROM turns t
+       WHERE t.id = e.turn_id AND e.session_id = $1`,
+      [sessionId],
+    );
+    const seen = async (who: Caller) => ({
+      lines: lines(await s.readAs(who)),
+      group: (await s.threadsAs(who)).items[0]?.group,
+    });
+    await s.work.saidAfter(sessionId, 1, "Halfway.", {
+      running: true,
+      failed: false,
+    });
+    for (const who of [mina, jun]) {
+      expect(await seen(who)).toEqual({
+        lines: ["build", "> Building."],
+        group: "working",
+      });
+    }
+    await s.work.saidAfter(sessionId, 1, "Built.", {
+      running: false,
+      failed: false,
+    });
+    await client.query(
+      `UPDATE sessions SET checkpoint_pending_reason = NULL,
+         checkpoint_pending_attempt_id = NULL WHERE id = $1`,
+      [sessionId],
+    );
+    for (const who of [mina, jun]) {
+      expect(await seen(who)).toEqual({
+        lines: ["build", "> Building.", "> Built."],
+        group: "resting",
+      });
     }
   });
 

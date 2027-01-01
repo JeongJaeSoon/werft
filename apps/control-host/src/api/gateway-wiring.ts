@@ -2,7 +2,6 @@ import type { ConversationTopicId } from "@werft-ai/contracts";
 import {
   attachedRepositoryEnvironment,
   createPostgresEgressCaStore,
-  createPostgresHideAskReader,
   createPostgresImagePackages,
   createPostgresMcpImpactStore,
   createPostgresMcpTokenRevocationStore,
@@ -48,8 +47,8 @@ export function egressTrustSource(
 
 /**
  * The stores behind what a worker reports (packages, startup, volume seal) and
- * asks for (the values of an attached repository, GitHub's credential), behind
- * what its claim says of asking for a hide, and behind a held model call.
+ * asks for (the values of an attached repository, GitHub's credential), and
+ * behind a held model call.
  */
 export function workerStores(
   db: Database,
@@ -63,7 +62,6 @@ export function workerStores(
   | "imagePackages"
   | "startups"
   | "workspaceStamps"
-  | "hideAsk"
 > {
   return {
     attachedEnvironment: (fence) => attachedRepositoryEnvironment(db, fence),
@@ -72,19 +70,16 @@ export function workerStores(
     imagePackages: { store: createPostgresImagePackages(db), logger },
     startups: { store: createPostgresWorkerStartups(db), logger },
     workspaceStamps: (fence, seal) => sealWorkspaceStamp(db, fence, seal),
-    hideAsk: createPostgresHideAskReader(db).ofSession,
   };
 }
 
 /** What a conversation turn is handed with as it is leased. */
 export function turnHandOut(
-  db: Database,
   calls: Pick<ConversationCallStore, "boundTurnPermitAtomic">,
   /** Sums up the turn's talk beside it. */
   foldTalk: (topicId: ConversationTopicId) => void,
-): Pick<TurnDeps, "hideAsk" | "leased"> {
+): Pick<TurnDeps, "leased"> {
   return {
-    hideAsk: createPostgresHideAskReader(db).ofTurn,
     leased: async (turn) => {
       await calls.boundTurnPermitAtomic({
         turnId: turn.turn_id,

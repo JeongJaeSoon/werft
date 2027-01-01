@@ -1,6 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import {
-  type HideConversationRequest,
   hiddenConversationSchema,
   REQUEST_BODY_MAX_BYTES,
 } from "@werft-ai/contracts";
@@ -33,11 +32,11 @@ const app = (hiding: Partial<ConversationHidingService>) =>
       ),
   });
 
-const HIDE = { conversation: ID, reason: "sensitive" };
-const ASK = { conversation_id: ID, reason: null };
-const ADMIN = "/v1/workspace/hidden-conversations";
+const HIDE = { conversation: ID };
+const DELETE = { conversation: ID, reason: "personal_data" };
+const HIDDEN = "/v1/workspace/hidden-conversations";
 const PREVIEW = "/v1/workspace/conversation-hiding-preview";
-const REQUESTS = "/v1/workspace/conversation-hide-requests";
+const DELETIONS = "/v1/workspace/conversation-deletions";
 
 const REFUSALS = {
   FORBIDDEN: 403,
@@ -53,13 +52,12 @@ const CHANGED: readonly Refusal[] = [...FOUND, "REQUEST_STALE"];
 
 test.each([
   ["preview", "GET", `${PREVIEW}?conversation=${ID}`, null, FOUND],
-  ["hide", "POST", ADMIN, HIDE, CHANGED],
-  ["list", "GET", ADMIN, null, ALWAYS],
-  ["get", "GET", `${ADMIN}/${ID}`, null, FOUND],
-  ["restore", "POST", `${ADMIN}/${ID}/restore`, null, CHANGED],
-  ["cancelDeletion", "DELETE", `${ADMIN}/${ID}/deletion`, null, CHANGED],
-  ["requests", "GET", REQUESTS, null, ALWAYS],
-  ["refuse", "POST", `${REQUESTS}/${ID}/refuse`, null, FOUND],
+  ["hide", "POST", HIDDEN, HIDE, CHANGED],
+  ["list", "GET", HIDDEN, null, ALWAYS],
+  ["get", "GET", `${HIDDEN}/${ID}`, null, FOUND],
+  ["restore", "POST", `${HIDDEN}/${ID}/restore`, {}, CHANGED],
+  ["delete", "POST", DELETIONS, DELETE, CHANGED],
+  ["cancelDeletion", "DELETE", `${HIDDEN}/${ID}/deletion`, null, CHANGED],
   [
     "told",
     "GET",
@@ -67,8 +65,6 @@ test.each([
     null,
     ALWAYS,
   ],
-  ["request", "POST", "/v1/conversation-hide-requests", ASK, FOUND],
-  ["withdraw", "DELETE", `/v1/conversation-hide-requests/${ID}`, null, FOUND],
 ] as const)(
   "%s keeps the service's refusals",
   async (name, method, path, body, refusals) => {
@@ -88,7 +84,7 @@ test.each([
 
 test("a query or body that is not the declared one is 400, and one too large 413", async () => {
   const server = app({});
-  for (const path of [ADMIN, "/v1/conversation-hide-requests"]) {
+  for (const path of [HIDDEN, `${HIDDEN}/${ID}/restore`, DELETIONS]) {
     const response = await server.request(path, {
       method: "POST",
       headers,
@@ -98,12 +94,14 @@ test("a query or body that is not the declared one is 400, and one too large 413
   }
   for (const [method, path, body] of [
     ["GET", PREVIEW, null],
-    ["GET", `${ADMIN}?limit=0`, null],
+    ["GET", `${HIDDEN}?limit=0`, null],
     ["GET", "/v1/conversation-hiding?conversation_id=x", null],
-    ["POST", ADMIN, { conversation: ID }],
-    // Why one was asked to be hidden is the request's own reason.
-    ["POST", ADMIN, { hide_request_id: ID, reason: "other" }],
-    ["POST", "/v1/conversation-hide-requests", { reason: null }],
+    ["POST", HIDDEN, DELETE],
+    ["POST", HIDDEN, { ...HIDE, justification: " " }],
+    ["POST", `${HIDDEN}/${ID}/restore`, HIDE],
+    ["POST", DELETIONS, HIDE],
+    ["POST", DELETIONS, { ...DELETE, justification: "Asked for by legal" }],
+    ["POST", DELETIONS, { ...HIDE, reason: "" }],
   ] as const) {
     const response = await server.request(path, {
       method,
@@ -114,13 +112,16 @@ test("a query or body that is not the declared one is 400, and one too large 413
   }
 });
 
-describe("POST /v1/workspace/hidden-conversations", () => {
-  test("hides what was named, leaving no copy out unless told, and answers the line it made", async () => {
-    const asked: HideConversationRequest[] = [];
+test.each([
+  ["hide", HIDDEN, HIDE],
+  ["delete", DELETIONS, DELETE],
+] as const)(
+  "%s acts on what was named and answers its line",
+  async (name, path, body) => {
+    const asked: unknown[] = [];
     const line = hiddenConversationSchema.parse({
       id: ID,
       state: "hidden",
-      reason: "sensitive",
       hidden_at: "2026-12-25T00:00:00.000Z",
       hidden_by_user_id: null,
       delete_reason: null,
@@ -132,14 +133,12 @@ describe("POST /v1/workspace/hidden-conversations", () => {
       conversation: null,
     });
     const response = await app({
-      hide: async (_caller, request) => {
+      [name]: async (_caller: unknown, request: unknown) => {
         asked.push(request);
         return line;
       },
-    }).request(ADMIN, { method: "POST", headers, body: JSON.stringify(HIDE) });
+    }).request(path, { method: "POST", headers, body: JSON.stringify(body) });
     expect([response.status, await response.json()]).toEqual([201, line]);
-    expect(asked).toEqual([
-      { ...HIDE, keep_session_ids: [] } as HideConversationRequest,
-    ]);
-  });
-});
+    expect(asked).toEqual([body]);
+  },
+);

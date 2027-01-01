@@ -533,6 +533,8 @@ describe("what a caller writes to GitHub", () => {
       // Pushes what a session's own git push holds, judged before it is sent.
       `${ACTION}/change-request/push-sender.ts`,
       `${ACTION}/github/github-work-service.ts`,
+      // Answers a comment there, as any comment of its session is allowed.
+      "packages/platform/src/github/mentions/mention-posts.ts",
       // Reads whether the repositories a session has are private.
       "packages/platform/src/github/service/github-gate.ts",
       // Reads what became of the work a session's end cut, and of the pushes

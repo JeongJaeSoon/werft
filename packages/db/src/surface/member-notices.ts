@@ -9,7 +9,6 @@ import {
 } from "@werft-ai/contracts";
 import {
   type DeletionSettled,
-  type HideAskSettled,
   MEMBER_NOTICE_KINDS,
   MEMBER_NOTICE_TO,
   MEMBER_NOTICE_WINDOW_MS,
@@ -42,9 +41,6 @@ import {
   askedScopesOf,
   onNewSlackScopes,
 } from "./slack-scope-asks.ts";
-
-/** What the source key of a notice about a request to hide begins with. */
-export const HIDE_REQUEST_KEY = "hide_request:";
 
 /** Longer than any send: a try older than this died with its process. */
 const SEND_LOST_AFTER_MS = 5 * 60_000;
@@ -99,11 +95,13 @@ function misses(
   }
 }
 
-const HIDE_ASK = "conversation_hide_asked" satisfies MemberNotice["kind"];
+/** The kind that says what became of its deletion, once that is settled. */
 const DELETION =
   "conversation_deletion_scheduled" satisfies MemberNotice["kind"];
-/** The kinds that say what became of what they are about, once it is settled. */
-const standing = sql`IN (${sqlLiterals([HIDE_ASK, DELETION])})`;
+const DELETIONS = [
+  DELETION,
+  "conversation_deletion_scheduled_yours",
+] as const satisfies readonly MemberNotice["kind"][];
 
 const DELETION_KEY = "conversation_deletion:";
 /** The source key of the notice of a deletion booked for `after`. */
@@ -111,21 +109,14 @@ export const deletionKey = (hiddenId: string, after: Date) =>
   `${DELETION_KEY}${hiddenId}:${after.toISOString()}`;
 
 /**
- * What became of what notice `n` is about, with the asker's name or the
- * session's id; no row while it holds. A booking is known by its receipt, the
- * conversation's last: a restore may have put its time off since.
+ * What became of the deletion notice `n` is about, with the session's id; no
+ * row while it holds. A booking is known by its receipt, the conversation's
+ * last: a restore may have put its time off since.
  */
 const settledOf = sql`
-  SELECT r.state, asker.display_name AS name
-  FROM conversation_hide_requests r
-  JOIN users asker ON asker.id = r.requested_by_user_id
-  WHERE n.kind = ${HIDE_ASK} AND r.workspace_id = n.workspace_id
-    AND r.state <> 'waiting'
-    AND n.source_key = ${HIDE_REQUEST_KEY} || r.id::text
-  UNION ALL
   SELECT CASE WHEN h.state IN ('deleting', 'deleted')
-      THEN 'begun' ELSE 'cancelled' END,
-    left(b.result ->> 'name_id', 8)
+      THEN 'begun' ELSE 'cancelled' END AS state,
+    left(b.result ->> 'name_id', 8) AS short_id
   FROM (VALUES (1)) one
   LEFT JOIN LATERAL (
     SELECT r.result FROM receipts r
@@ -136,7 +127,8 @@ const settledOf = sql`
   LEFT JOIN hidden_conversations h ON h.workspace_id = n.workspace_id
     AND n.source_key = ${DELETION_KEY} || h.id::text || ':'
       || (b.result ->> 'delete_after')
-  WHERE n.kind = ${DELETION} AND h.state IS DISTINCT FROM 'delete_scheduled'`;
+  WHERE n.kind IN (${sqlLiterals(DELETIONS)})
+    AND h.state IS DISTINCT FROM 'delete_scheduled'`;
 
 const unreachable = (to: Recipient): MemberNoticeSkip | null => {
   if (!to.member) return "not_a_member";
@@ -164,26 +156,12 @@ async function noticeTo(db: Database, workspaceId: string, userId: SQL) {
 }
 
 /** Whether a notice to the person would go out, as things are now. */
-export const noticeReaches = (
+export async function noticeReaches(
   db: Database,
   workspaceId: string,
   userId: string,
-): Promise<boolean> => reaches(db, workspaceId, sql`${userId}::uuid`);
-
-/** `noticeReaches` of the primary owner. */
-export const noticesReachPrimaryOwner = (
-  db: Database,
-  workspaceId: string,
-): Promise<boolean> =>
-  reaches(
-    db,
-    workspaceId,
-    sql`(SELECT w.primary_owner_user_id FROM workspaces w
-      WHERE w.id = ${workspaceId}::uuid)`,
-  );
-
-async function reaches(db: Database, workspaceId: string, userId: SQL) {
-  const to = await noticeTo(db, workspaceId, userId);
+): Promise<boolean> {
+  const to = await noticeTo(db, workspaceId, sql`${userId}::uuid`);
   return to !== undefined && unreachable(to) === null;
 }
 
@@ -608,9 +586,9 @@ export function createPostgresMemberNoticeStore(
             ...settledColumns(result),
             ...(result.status === "sent" &&
               result.channelId !== undefined && {
-                standingChannelId: sql`CASE WHEN ${slackMemberNotices.kind} ${standing} THEN ${result.channelId} END`,
+                standingChannelId: sql`CASE WHEN ${slackMemberNotices.kind} = ${DELETION} THEN ${result.channelId} END`,
                 // Counted anew for its edit.
-                attempts: sql`CASE WHEN ${slackMemberNotices.kind} ${standing} THEN 0 ELSE ${slackMemberNotices.attempts} END`,
+                attempts: sql`CASE WHEN ${slackMemberNotices.kind} = ${DELETION} THEN 0 ELSE ${slackMemberNotices.attempts} END`,
               }),
           })
           .where(
@@ -639,30 +617,18 @@ export function createPostgresMemberNoticeStore(
       db.transaction(async (tx) => {
         for (;;) {
           const [row] = rowsOf<
-            Omit<
-              MemberNoticeOver,
-              "locale" | "attempts" | "settled" | "kind"
-            > & {
+            Omit<MemberNoticeOver, "locale" | "attempts" | "settled"> & {
               locale: UserLocale | null;
               to: Recipient & Standing & { slack_user_id: string };
-            } & (
-                | {
-                    kind: typeof HIDE_ASK;
-                    state: HideAskSettled["state"];
-                    name: string;
-                  }
-                | {
-                    kind: typeof DELETION;
-                    state: DeletionSettled["state"];
-                    name: string | null;
-                  }
-              )
+              state: DeletionSettled["state"];
+              short_id: string | null;
+            }
           >(
             await tx.execute(sql`
             SELECT n.id, n.workspace_id AS "workspaceId",
                    w.name AS "workspaceName", n.slack_app_id AS "slackAppId",
                    n.standing_channel_id AS "channelId", n.slack_ts AS "slackTs",
-                   u.locale, n.kind, over.state, over.name, to_jsonb(to_) AS to
+                   u.locale, over.state, over.short_id, to_jsonb(to_) AS to
             FROM slack_member_notices n
             CROSS JOIN LATERAL (${settledOf}) over
             JOIN workspaces w ON w.id = n.workspace_id
@@ -680,8 +646,8 @@ export function createPostgresMemberNoticeStore(
             FOR UPDATE OF n SKIP LOCKED`),
           );
           if (row === undefined) return null;
-          const { to, locale, name, kind, state, ...over } = row;
-          if (keptFrom(kind, to) !== null) {
+          const { to, locale, short_id, state, ...over } = row;
+          if (keptFrom(DELETION, to) !== null) {
             await tx
               .update(slackMemberNotices)
               .set({ standingChannelId: null })
@@ -697,16 +663,12 @@ export function createPostgresMemberNoticeStore(
             .where(eq(slackMemberNotices.id, row.id))
             .returning({ attempts: slackMemberNotices.attempts });
           if (!taken) throw new Error(`member notice ${row.id} vanished`);
-          const base = {
+          return {
             ...over,
             locale: locale ?? DEFAULT_USER_LOCALE,
             attempts: taken.attempts,
+            settled: short_id === null ? null : { state, short_id },
           };
-          if (kind === HIDE_ASK) {
-            return { ...base, kind, settled: { state, requester_name: name } };
-          }
-          const settled = name === null ? null : { state, short_id: name };
-          return { ...base, kind, settled };
         }
       }),
 

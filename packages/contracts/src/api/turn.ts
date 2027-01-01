@@ -266,11 +266,11 @@ export const turnSummarySchema = z.object({
     }),
   slack_permalink: slackPermalinkSchema.nullable().default(null).meta({
     description:
-      "The Slack message the instruction came from, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for an instruction not from Slack, one from before links were kept, or when Slack did not give a link.",
+      "The Slack message the instruction came from, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for an instruction not from Slack, one from before links were kept, or when Slack did not give a link, and in a session of a private channel the caller cannot see.",
   }),
   slack_channel: slackStartChannelSchema.nullable().default(null).meta({
     description:
-      "The Slack channel the instruction came from. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for an instruction not from Slack, or when the channel is not known. Absent from a server older than the field.",
+      "The Slack channel the instruction came from. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for an instruction not from Slack, when the channel is not known, or in a session of a private channel the caller cannot see. Absent from a server older than the field.",
   }),
   source_deleted_at: timestampSchema.nullable().default(null).meta({
     description:

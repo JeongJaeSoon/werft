@@ -124,16 +124,42 @@ function faultOf(former: FormerPolicy) {
     : null;
 }
 
+/** Nothing is judged by these any more, so a rule on one decides nothing. */
+const RETIRED_ACTIONS = new Set<unknown>(["conversation.hide_request"]);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The policy without its rules on retired actions, saved or exported before. */
+function withoutRetired(policy: Record<string, unknown>) {
+  const kept = (entry: unknown) =>
+    isRecord(entry) && Array.isArray(entry.permissions)
+      ? {
+          ...entry,
+          permissions: entry.permissions.filter(
+            (rule) => !isRecord(rule) || !RETIRED_ACTIONS.has(rule.action),
+          ),
+        }
+      : entry;
+  return Object.fromEntries(
+    Object.entries(policy).map(([key, value]) => [
+      key,
+      Array.isArray(value) ? value.map(kept) : value,
+    ]),
+  );
+}
+
 /**
  * A policy of either shape, as roles alone. A field or a target of neither
  * shape refuses the whole policy: dropping one could widen what it allows.
  */
 export function readPolicyShape(
-  input: unknown,
+  saved: unknown,
 ):
   | { policy: PermissionPolicy }
   | { fault: "invalid_schema" | "duplicate_entry" | "unknown_group" } {
-  if (typeof input === "object" && input !== null && "groups" in input) {
+  const input = isRecord(saved) ? withoutRetired(saved) : saved;
+  if (isRecord(input) && "groups" in input) {
     const former = formerPolicySchema.safeParse(input);
     if (!former.success) return { fault: "invalid_schema" };
     const fault = faultOf(former.data);

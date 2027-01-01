@@ -9,7 +9,7 @@ const SLACK_MS = 2_000;
 /** The newest say it; an install that names more is not read to the end. */
 const TOLD_MAX = 10;
 
-export const STOPPED_LINE = "[Werft] Stopped by Werft while this command ran:";
+export const STOPPED_LINE = "[Werft] While this command ran:";
 
 // PyPI writes one name with either mark, and a file as its package, version
 // and platform joined by the same one.
@@ -44,15 +44,10 @@ function isOf({ error, names: called }: ToldError, said: string): boolean {
   return called.length > 0 && called.every((name) => names(said, name));
 }
 
-/** Shown whole already, as curl prints the body it was given. */
-const isShown = ({ error }: ToldError, output: string): boolean =>
-  output.includes(error.message) &&
-  output.replaceAll("\\", "").includes(`"code":"${error.code}"`);
-
 /**
  * What goes under a command's result: many a client says no more than that it
- * was refused, and the reason is Werft's to give. Undefined where nothing was
- * stopped, or where that could not be read.
+ * was refused, and the reason is Werft's to give. Said even where the output
+ * shows the same error. Undefined where nothing was stopped, or where that could not be read.
  */
 export async function commandErrors(
   read: (sinceMs: number) => Promise<ToldErrorsResponse | undefined>,
@@ -66,7 +61,7 @@ export async function commandErrors(
   const said = plain(`${command}\n${output}`);
   const lines = new Set(
     (told?.errors ?? [])
-      .filter((one) => isOf(one, said) && !isShown(one, output))
+      .filter((one) => isOf(one, said))
       .map(({ error }) => agentErrorJson(error)),
   );
   return lines.size === 0

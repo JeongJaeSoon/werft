@@ -31,7 +31,7 @@ const deletionBegun = (table: { id: AnyPgColumn; state: AnyPgColumn }) =>
   sql`(CASE WHEN ${table.state} IN ('deleting', 'deleted') THEN ${table.id}::text ELSE '' END)`;
 
 /**
- * A conversation an owner hid: one Slack thread or DM topic with the sessions
+ * A hidden conversation: one Slack thread or DM topic with the sessions
  * opened from it, or one session no thread holds. The row is the hiding:
  * bringing the conversation back deletes it, and a deletion carried out keeps
  * it, so what is written in the thread later stays out as well. An earlier

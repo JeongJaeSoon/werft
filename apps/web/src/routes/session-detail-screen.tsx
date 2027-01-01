@@ -22,7 +22,6 @@ import { DockerGuide } from "../components/docker-guide.tsx";
 import { NoApproverAdminsLink } from "../components/no-approver-admins-link.tsx";
 import {
   HiddenSession,
-  SessionHideRequest,
   useSessionHideMenu,
 } from "../components/own-conversation-hiding.tsx";
 import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
@@ -248,7 +247,6 @@ function SessionScreen({ id }: { readonly id: string }) {
               {agentNotices}
               {session ? <AdminStopNotice session={session} /> : null}
               {session ? <SessionTaskNotice session={session} /> : null}
-              {session ? <SessionHideRequest sessionId={id} /> : null}
             </>
           )}
           menu={{
@@ -270,7 +268,6 @@ function SessionScreen({ id }: { readonly id: string }) {
           )}
           dockerGuide={<DockerGuide />}
         />
-        {hiding.dialog}
         {stop.dialog}
       </ToastProvider>
     </div>

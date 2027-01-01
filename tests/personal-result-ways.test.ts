@@ -173,6 +173,8 @@ const READER_WAYS: Record<string, string> = {
   "sessions/attempt-stream.ts": ITSELF,
   "sessions/audit-reads.ts":
     "the primary owner's audit read, which is recorded",
+  // Whether an answer is told and how its work stands, and nothing it said.
+  "sessions/background-news.ts": FIGURES,
   "sessions/boundary-stop.ts": ITSELF,
   "sessions/cleanup-purge.ts": ITSELF,
   "sessions/cleanup-skeleton.ts": ITSELF,
@@ -202,6 +204,8 @@ const READER_WAYS: Record<string, string> = {
   "sessions/turn-timing.ts": FIGURES,
   "sessions/worker-unit-of-work.ts": ITSELF,
   "surface/bot-talk-facts.ts": ITSELF,
+  // Which answers one post tells, and nothing in them.
+  "surface/held-posts.ts": FIGURES,
   // Which event the answer was, and nothing in it.
   "surface/late-answers.ts": FIGURES,
   "usage/session-figures.ts": FIGURES,

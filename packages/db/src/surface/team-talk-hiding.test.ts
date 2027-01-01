@@ -69,10 +69,11 @@ async function talkWithThreads(kind: "team" | "dm") {
       agentIds: [s.agentId],
       privateChannels: [],
     },
-    all: who === primaryOwner,
     principal: who,
     receiptId: randomUUID(),
+    reasonWritten: false,
   });
+  const byId = (id: string) => ({ by: "id", id }) as const;
   return {
     ...s,
     mina,
@@ -84,30 +85,32 @@ async function talkWithThreads(kind: "team" | "dm") {
     second,
     act,
     hiding,
-    async hide(id: string, by?: Caller) {
-      const done = await hiding.hide({
-        ...act(by),
-        ref: { by: "id", id },
-        reason: "sensitive",
-        keep: [],
-      });
-      if (done.outcome !== "hidden") throw new Error(done.outcome);
+    preview: (id: string, by?: Caller) =>
+      hiding.preview({ ...act(by), ref: byId(id) }),
+    mayHide: async (id: string, by?: Caller) => {
+      const done = await hiding.hide({ ...act(by), ref: byId(id) });
+      return done.outcome === "refused" ? done.refusal : done.outcome;
+    },
+    /** By an owner; a DM by its person. */
+    async hide(id: string, by = kind === "dm" ? mina : primaryOwner) {
+      const done = await hiding.hide({ ...act(by), ref: byId(id) });
+      if (done.outcome !== "hidden") throw new Error(JSON.stringify(done));
       return done.hiddenId;
     },
-    /** Deletes what is hidden for good, its days to take it back over. */
-    async deleted(hiddenId: string, sessionCount: number) {
-      const user = await one<{ hash: string }>(sql`
-        SELECT password_hash AS hash FROM users
-        WHERE id = ${idOf(primaryOwner)}::uuid`);
-      expect(
-        await hiding.scheduleDeletion({
-          ...act(),
-          hiddenId,
-          reason: "personal_data",
-          sessionCount,
-          proof: { kind: "password", passwordHash: user?.hash ?? "" },
-        }),
-      ).toEqual({ outcome: "done" });
+    async book(id: string, by?: Caller) {
+      const done = await hiding.scheduleDeletion({
+        ...act(by),
+        ref: byId(id),
+        reason: "personal_data",
+      });
+      if (done.outcome !== "hidden") throw new Error(JSON.stringify(done));
+      return done.hiddenId;
+    },
+    cancel: async (hiddenId: string, by?: Caller) =>
+      (await hiding.cancelDeletion({ ...act(by), hiddenId })).outcome,
+    /** Deletes it for good, its days to take it back over. */
+    async deleted(id: string, by?: Caller) {
+      const hiddenId = await this.book(id, by);
       await db.execute(sql`
         UPDATE hidden_conversations SET delete_after = now()
         WHERE id = ${hiddenId}::uuid`);
@@ -173,9 +176,10 @@ describe.each(["team", "dm"] as const)("a %s talk and its threads", (kind) => {
       first: expect.any(String) as never,
       second: expect.any(String) as never,
     });
-    await s.deleted(await s.hide(s.first.topicId), 1);
+    await s.deleted(s.first.topicId);
     expect(await s.kept()).toEqual({ ...before, first: null });
-    await s.deleted(await s.hide(s.said.topicId), 1);
+    await s.hide(s.said.topicId);
+    await s.deleted(s.said.topicId);
     expect(await s.kept()).toEqual({
       talk: [null, null],
       first: null,
@@ -236,32 +240,123 @@ describe("a team's talk an owner hid a part of", () => {
 });
 
 describe("a talk whose team no longer manages the agent", () => {
-  test("is hidden and deleted by its link, a thread by its own, and tells an owner who cannot see it nothing", async () => {
+  /** Closed, with an owner who is not the primary one. */
+  async function closedTalk() {
     const s = await talkWithThreads("team");
     const owner = await person(db, s.workspaceId, "owner");
-    const found = () =>
-      s.hiding.preview({
-        ...s.act(owner),
-        ref: { by: "id", id: s.said.topicId },
-      });
-    expect(await found()).toMatchObject({
-      outcome: "found",
-      conversation: { requestedByUserId: idOf(s.mina) },
+    const { teamId: before } = (await one<{ teamId: string }>(sql`
+      SELECT managing_team_id AS "teamId" FROM agents
+      WHERE id = ${s.agentId}::uuid`)) ?? { teamId: "" };
+    const close = async () => s.manage((await s.anotherTeam()).teamId);
+    return { ...s, owner, close, open: () => s.manage(before) };
+  }
+  const UNSEEN = {
+    outcome: "found",
+    rights: { hide: "unseen", delete: null, writtenReason: false },
+    hiddenWithAnother: false,
+    conversation: null,
+  } as const;
+
+  test("is deleted by its link and not hidden, telling nothing of it, a thread by its own", async () => {
+    const s = await closedTalk();
+    const { owner } = s;
+    expect(await s.preview(s.said.topicId, owner)).toMatchObject({
+      rights: { hide: null, delete: null },
+      conversation: { requestedByUserId: idOf(s.mina), threadsStay: true },
     });
-    // An owner sees the team's own work of any time, and so what they see of it.
-    await s.keepToSelf(s.mina, s.beside);
-    expect(await found()).toMatchObject({ conversation: { sessions: [] } });
-    await s.manage((await s.anotherTeam()).teamId);
-    expect(await found()).toEqual({ outcome: "found", conversation: null });
+    await s.close();
+    // The owner sees the team's session that was opened in it all the same.
+    for (const id of [s.said.topicId, s.beside]) {
+      expect(await s.preview(id, owner)).toEqual(UNSEEN);
+      expect(await s.mayHide(id, owner)).toBe("unseen");
+    }
+    expect(await s.preview(s.said.topicId, s.mina)).toEqual({
+      outcome: "not_found",
+    });
     const before = await s.kept();
-    await s.deleted(await s.hide(s.said.topicId, owner), 1);
+    await s.deleted(s.said.topicId, owner);
     expect(await s.kept()).toEqual({ ...before, talk: [null, null] });
-    await s.deleted(await s.hide(s.second.sessionId, owner), 1);
+    await s.deleted(s.second.sessionId, owner);
     expect(await s.kept()).toEqual({
       talk: [null, null],
       first: before.first,
       second: null,
     });
+  });
+
+  test("is as it was before once its deletion is called off, for its team too", async () => {
+    const s = await closedTalk();
+    const lines = talkLines(await s.readAs(s.mina));
+    await s.keepToSelf(s.mina, s.beside);
+    await s.close();
+    const before = await s.kept();
+    const hiddenId = await s.book(s.said.topicId, s.owner);
+    expect(await s.hidden()).toEqual(["beside"]);
+    expect(await s.hiding.find({ ...s.act(s.owner), hiddenId })).toMatchObject({
+      returnsWhenCalledOff: true,
+      conversation: null,
+    });
+    expect(await s.cancel(hiddenId, s.owner)).toBe("done");
+    expect(await s.hidden()).toEqual([]);
+    expect(await s.hiding.find({ ...s.act(s.owner), hiddenId })).toBeNull();
+    expect(await s.preview(s.said.topicId, s.owner)).toEqual(UNSEEN);
+    expect(await s.kept()).toEqual(before);
+    // One that has begun can be called off no more.
+    const again = await s.book(s.said.topicId, s.owner);
+    const move = (state: string) =>
+      db.execute(sql`
+        UPDATE hidden_conversations SET state = ${state}
+        WHERE id = ${again}::uuid`);
+    await move("deleting");
+    expect(
+      await s.hiding.find({ ...s.act(s.owner), hiddenId: again }),
+    ).toMatchObject({ returnsWhenCalledOff: false });
+    await move("delete_scheduled");
+    expect(await s.cancel(again, s.owner)).toBe("done");
+    await s.open();
+    const read = await s.readAs(s.mina);
+    expect(read.topic_id).toBe(s.said.topicId);
+    expect(talkLines(read)).toEqual(lines);
+  });
+
+  test("stays hidden where an owner had hidden it before it closed", async () => {
+    const s = await closedTalk();
+    const hiddenId = await s.hide(s.said.topicId);
+    await s.close();
+    const restore = () => s.hiding.restore({ ...s.act(), hiddenId });
+    expect(await restore()).toMatchObject({ outcome: "refused" });
+    expect(await s.book(s.said.topicId, s.owner)).toBe(hiddenId);
+    expect(await s.cancel(hiddenId, s.owner)).toBe("done");
+    expect(await s.hidden()).toEqual(["beside"]);
+    await s.open();
+    expect(await restore()).toEqual({ outcome: "done" });
+    expect(await s.hidden()).toEqual([]);
+    // Brought back while it is open, it is read and not the one written in.
+    const read = await s.readAs(s.mina);
+    expect(read.topic_id).toBeNull();
+    expect(talkLines(read)).toContain("hello all");
+  });
+
+  test("booked while it was open, stays hidden when that is called off", async () => {
+    const s = await closedTalk();
+    const hiddenId = await s.book(s.said.topicId, s.owner);
+    await s.close();
+    expect(await s.cancel(hiddenId, s.owner)).toBe("done");
+    expect(await s.hidden()).toEqual(["beside"]);
+  });
+
+  test("has threads an owner who sees their work hides, and one who does not only deletes", async () => {
+    const s = await closedTalk();
+    await s.keepToSelf(s.mina, s.second.sessionId);
+    await s.close();
+    await s.hide(s.first.sessionId, s.owner);
+    expect(await s.hidden()).toEqual(["first"]);
+    expect(await s.preview(s.second.topicId, s.owner)).toEqual(UNSEEN);
+    expect(await s.mayHide(s.second.topicId, s.owner)).toBe("unseen");
+    const booked = await s.book(s.second.topicId, s.owner);
+    expect(await s.hidden()).toEqual(["first", "second"]);
+    expect(await s.cancel(booked, s.owner)).toBe("done");
+    expect(await s.hidden()).toEqual(["first"]);
   });
 
   test("is in the audit list of whoever asked something in it, and of no one else", async () => {

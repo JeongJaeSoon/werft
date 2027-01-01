@@ -192,7 +192,6 @@ const ACTION_RESOURCE_KINDS: Record<
   "audit_slack_text.manage": new Set(["workspace"]),
   "session.cleanup_restore": new Set(["workspace"]),
   "conversation.hide": new Set(["workspace"]),
-  "conversation.hide_request": new Set(["workspace"]),
   "conversation.delete": new Set(["workspace"]),
   "session.execution_revoke": new Set(["session"]),
   "session.close_pull_requests": new Set(["session"]),
@@ -296,8 +295,8 @@ export const AUTHORIZATION_REASON_VALUES = [
   // Input, control, recovery or a rename by someone the session's share lets
   // only read it.
   "share_view_only",
-  // A session hidden with its conversation by an owner. Answered as
-  // not_found; one who could have seen it is told that an owner hid it.
+  // A session hidden with its conversation. Answered as not_found; one who
+  // could have seen it is told that it is hidden.
   "conversation_hidden",
   // A member rule the store decides under its row locks, after the role
   // allowed the act: nobody turns off or demotes themselves; the last live

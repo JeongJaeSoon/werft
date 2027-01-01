@@ -17,8 +17,8 @@ import * as schema from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { deletionBucket } from "../testing/deletion-bucket.ts";
 import {
-  actIn,
   copyOf,
+  deletedBy,
   HIDING_CHANNEL,
   HIDING_TEAM,
   type HidingWorld,
@@ -28,7 +28,7 @@ import {
 import { idOf } from "../testing/people.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { createPostgresConversationDeletion } from "./conversation-deletion.ts";
-import { createPostgresConversationHiding } from "./conversation-hiding.ts";
+import type { createPostgresConversationHiding } from "./conversation-hiding.ts";
 import {
   createPostgresSlackSourceMarkStore,
   purgeUnknownSlackSourceMarks,
@@ -178,34 +178,19 @@ async function closed(sessionId: string) {
     WHERE session_id = ${sessionId}::uuid`);
 }
 
-/** Hidden with the copies kept, booked for deletion, and its days gone by. */
+/**
+ * Booked for deletion, and its days gone by. An owner could keep copies of it
+ * up to v0.9.0, which stay when it goes.
+ */
 async function booked(
   sessionId: string,
-  keep: string[],
+  kept: string[],
   records: Records = "disabled",
 ) {
-  const store = createPostgresConversationHiding(db, records);
-  const done = await store.hide({
-    ...actIn(world, world.primaryOwner),
-    ref: { by: "id", id: sessionId },
-    reason: "sensitive",
-    keep,
-  });
-  if (done.outcome !== "hidden") throw new Error(done.outcome);
-  const [user] = rowsOf<{ hash: string }>(
-    await db.execute(sql`
-      SELECT password_hash AS hash FROM users
-      WHERE id = ${idOf(world.primaryOwner)}::uuid`),
-  );
-  expect(
-    await store.scheduleDeletion({
-      ...actIn(world, world.primaryOwner),
-      hiddenId: done.hiddenId,
-      reason: "personal_data",
-      sessionCount: 1,
-      proof: { kind: "password", passwordHash: user?.hash ?? "" },
-    }),
-  ).toEqual({ outcome: "done" });
+  await deletedBy(db, world, world.primaryOwner, sessionId, records);
+  await db.execute(sql`
+    DELETE FROM hidden_sessions
+    WHERE session_id = ANY(${`{${kept.join(",")}}`}::uuid[])`);
   await db.execute(sql`
     UPDATE hidden_conversations
     SET delete_after = delete_after - interval '7 days'
@@ -257,6 +242,15 @@ test("[보안] a backup of before the message was deleted withholds the copy's f
   // The record of the mark is written behind it.
   await Bun.sleep(50);
   await booked(sessionId, [copy], bucket.store);
+  await Bun.sleep(50);
+  for (const [key, body] of bucket.objects) {
+    const record = JSON.parse(body);
+    if (record.kind !== "conversation_hidden") continue;
+    const sessions = record.sessions.filter(
+      (one: { session_id: string }) => one.session_id !== copy,
+    );
+    bucket.objects.set(key, JSON.stringify({ ...record, sessions }));
+  }
   await pass(db, bucket.store);
   await purge(db, bucket.store);
   await pass(db, bucket.store);

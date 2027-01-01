@@ -41,6 +41,7 @@
 | 칸 | 담는 것 |
 | --- | --- |
 | `code`, `category`, `retryable` | 표에 있는 코드와 그 줄. 표에 없는 오류에는 없음 |
+| `type` | 그 코드로 에이전트에게 알리는 [까닭의 종류](agent-errors.md#모양). 에이전트가 만나지 않는 코드에는 없음 |
 | `kind`, `message` | 오류 클래스의 이름과 원래 문장 |
 | `source`, `source_code` | 실패한 바깥 서비스와 그쪽이 붙인 이름(`ECONNREFUSED`, SQLSTATE, `not_in_channel`) |
 | `causes` | 앞의 원인. 가까운 것부터 다섯까지 |

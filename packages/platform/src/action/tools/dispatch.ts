@@ -22,6 +22,7 @@ import {
   type AgentPlace,
   agentError,
   type PlainAgentErrorCode,
+  withoutType,
   wrongInputError,
 } from "@werft-ai/contracts/agent-error";
 import { z } from "zod";
@@ -132,6 +133,16 @@ export function toolAnswer(envelope: ActionResult<unknown>) {
     structuredContent: envelope,
     ...(isError ? { isError: true } : {}),
   };
+}
+
+/** The same answer, for a worker whose schema of it names no `type`. */
+export function withoutErrorType(
+  answered: ReturnType<typeof toolAnswer>,
+): ReturnType<typeof toolAnswer> {
+  const envelope = answered.structuredContent;
+  return "error" in envelope
+    ? toolAnswer({ error: withoutType(envelope.error) })
+    : answered;
 }
 
 /** A name the contracts define a tool under, listed or not. */
