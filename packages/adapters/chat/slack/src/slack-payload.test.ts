@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
+  budgetMissedSaid,
   type McpConfirmView,
   type PendingQuestion,
   type RoutineLocalTime,
@@ -1404,8 +1405,6 @@ describe("Slack payload fixtures: what the drain sends", () => {
             { kind: "run_interrupted", name },
             { kind: "run_token_max", tokens: 2_000_000 },
             { kind: "server_down", name, count: 4 },
-            { kind: "budget_short", name, once: false },
-            { kind: "budget_short", name, once: true },
             { kind: "code_channel_held", name, again: true },
             { kind: "code_channel_held", name, again: false },
             { kind: "drafts_deleted" },
@@ -1424,6 +1423,16 @@ describe("Slack payload fixtures: what the drain sends", () => {
             AI_LINE_ON,
           ),
         ),
+      ),
+      "budget-missed-once": await sent(
+        routine(
+          "",
+          "ko",
+          `<@U0MAKER> ${budgetMissedSaid("ko", { work: "once", name, why: "spent" }).text}`,
+          { tells: "routineBudgetShortOnce", mention_user_ids: ["U0MAKER"] },
+        ),
+        [],
+        AI_LINE_ON,
       ),
     });
   });

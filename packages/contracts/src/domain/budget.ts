@@ -16,9 +16,6 @@ export const BUDGET_ROOT_KIND_VALUES = [
 ] as const;
 export type BudgetRootKind = (typeof BUDGET_ROOT_KIND_VALUES)[number];
 
-/** The share of a monthly budget, in percent, an older server held a call to. */
-export const budgetLinePercentSchema = z.int().min(1).max(100);
-
 /** Who started a call's chain, as the usage screen splits its total. */
 export const INITIATOR_VALUES = ["person", "agent"] as const;
 export type Initiator = (typeof INITIATOR_VALUES)[number];

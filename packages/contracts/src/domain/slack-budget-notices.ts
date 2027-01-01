@@ -24,8 +24,8 @@ const LIMITS = CONSOLE_NAMES.limits;
  * `budgetHeld*`: other calls held what is left, until this one's wait ended
  * or with no seat to wait in, so it does not say that it waited.
  * `budgetUntold` is all that is said of a budget, short or used up, to whom
- * the reason may not be told: waiting does not lift it. `routineBudgetShort*`:
- * a routine's channel, of the first run the budget kept from going through.
+ * the reason may not be told: waiting does not lift it. `budgetMissed*`,
+ * `routineBudgetShort*` and `missed*` are `budgetMissedSaid`'s.
  */
 export const AGENT_BUDGET_NOTICE_MESSAGES = {
   ko: {
@@ -81,10 +81,20 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
       "이 에이전트가 이번 달 예산을 다 써서 모든 일을 멈췄어요. 다음 달 1일에 다시 시작하고, 그 전에는 워크스페이스 오너가 예산을 올리면 풀려요.",
     budgetAlert100Short:
       "이 에이전트의 이번 달 예산이 조금 남아 있지만 모델을 한 번 부르기에는 모자라서 모든 일을 멈췄어요. 다음 달 1일에 다시 시작하고, 그 전에는 워크스페이스 오너가 예산을 올리면 풀려요.",
-    routineBudgetShort:
-      "예산이 모자라 '{name}' 루틴의 회차가 돌지 못했어요. 예산이 풀린 뒤의 회차부터 다시 돌고, 워크스페이스 오너가 예산을 올리면 풀려요.",
+    budgetMissedReminder:
+      "{budget} {name}리마인드를 하지 못했어요. 워크스페이스 오너가 예산을 올리거나 다음 달이 되면 이 스레드에 다시 부탁해 주세요.",
+    budgetMissedOwnReminder:
+      "{budget} {name}리마인드를 하지 못했어요. 워크스페이스 오너가 예산을 올리거나 다음 달이 되면 이 스레드에서 부탁해 주세요.",
     routineBudgetShortOnce:
-      "예산이 모자라 '{name}' 루틴의 회차가 돌지 못했어요. 한 번짜리 실행이라 다시 돌지 않아요.",
+      "{budget} {name}루틴을 하지 못했어요. 한 번만 하는 루틴이니 워크스페이스 오너가 예산을 올리거나 다음 달이 되면 다시 부탁해 주세요.",
+    routineBudgetShort:
+      "{budget} {name}루틴을 건너뛰었어요. 워크스페이스 오너가 예산을 올리거나 다음 달이 되면 저절로 다시 해요. 그때까지 이 채널에서 {agent}의 다른 루틴도 쉬어요.",
+    missedReminder:
+      "{name}리마인드를 하지 못했어요. 이 에이전트를 관리하는 사람에게 알려 주세요.",
+    missedRoutineOnce:
+      "{name}루틴을 하지 못했어요. 이 에이전트를 관리하는 사람에게 알려 주세요.",
+    missedRoutine:
+      "{name}루틴을 건너뛰었어요. 이 에이전트를 관리하는 사람에게 알려 주세요.",
   },
   ja: {
     budgetAccountUser:
@@ -130,10 +140,20 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
       "このエージェントは今月の予算を使い切ったため、すべての作業を停止しました。翌月1日に再開し、それより前でもワークスペースオーナーが予算を上げると再開します。",
     budgetAlert100Short:
       "このエージェントの今月の予算は少し残っていますが、モデルを1回呼び出すには足りないため、すべての作業を停止しました。翌月1日に再開し、それより前でもワークスペースオーナーが予算を上げると再開します。",
-    routineBudgetShort:
-      "予算が足りず、ルーティン「{name}」を実行できませんでした。予算が使えるようになった後の回から再び実行します。ワークスペースオーナーが予算を上げると使えるようになります。",
+    budgetMissedReminder:
+      "{budget}、リマインド{name}を実行できませんでした。ワークスペースオーナーが予算を上げるか翌月になったら、このスレッドでもう一度依頼してください。",
+    budgetMissedOwnReminder:
+      "{budget}、リマインド{name}を実行できませんでした。必要な場合は、ワークスペースオーナーが予算を上げるか翌月になったら、このスレッドで依頼してください。",
     routineBudgetShortOnce:
-      "予算が足りず、ルーティン「{name}」を実行できませんでした。1回だけの実行なので、もう実行されません。",
+      "{budget}、ルーティン{name}を実行できませんでした。1回だけのルーティンなので、ワークスペースオーナーが予算を上げるか翌月になったら、もう一度依頼してください。",
+    routineBudgetShort:
+      "{budget}、ルーティン{name}をスキップしました。ワークスペースオーナーが予算を上げるか翌月になると、自動で再開します。それまで、このチャンネルのほかのルーティンも休止します。",
+    missedReminder:
+      "リマインド{name}を実行できませんでした。このエージェントの管理者に知らせてください。",
+    missedRoutineOnce:
+      "ルーティン{name}を実行できませんでした。このエージェントの管理者に知らせてください。",
+    missedRoutine:
+      "ルーティン{name}をスキップしました。このエージェントの管理者に知らせてください。",
   },
   en: {
     budgetAccountUser:
@@ -178,10 +198,20 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
       "This agent has used all of this month's budget and has stopped all work. It starts again on the 1st of next month, or sooner if a workspace owner raises the budget.",
     budgetAlert100Short:
       "This agent has a little of this month's budget left, but too little for one model call, so it has stopped all work. It starts again on the 1st of next month, or sooner if a workspace owner raises the budget.",
-    routineBudgetShort:
-      "The budget ran short, so a run of the routine '{name}' did not go through. It runs again once the budget has room, which it does when a workspace owner raises it.",
+    budgetMissedReminder:
+      "{budget}, so the reminder{name} wasn't done. Ask again in this thread once a workspace owner raises the budget or next month begins.",
+    budgetMissedOwnReminder:
+      "{budget}, so the reminder{name} wasn't done. If you still need it, ask in this thread once a workspace owner raises the budget or next month begins.",
     routineBudgetShortOnce:
-      "The budget ran short, so the routine '{name}' did not run. It was a one-time run, so it will not run again.",
+      "{budget}, so the routine{name} wasn't run. It was set to run once, so ask again once a workspace owner raises the budget or next month begins.",
+    routineBudgetShort:
+      "{budget}, so the routine{name} was skipped. It starts again by itself once a workspace owner raises the budget or next month begins. Until then, this agent's other routines in this channel are paused too.",
+    missedReminder:
+      "The reminder{name} wasn't done. Let the person who manages this agent know.",
+    missedRoutineOnce:
+      "The routine{name} wasn't run. Let the person who manages this agent know.",
+    missedRoutine:
+      "The routine{name} was skipped. Let the person who manages this agent know.",
   },
 } as const;
 

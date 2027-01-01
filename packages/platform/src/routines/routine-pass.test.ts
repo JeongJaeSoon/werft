@@ -1450,8 +1450,8 @@ describe("runRoutinePass", () => {
       { state: "failed", reason: "budget_refused" },
     ]);
     expect(world.routine.consecutiveMisses).toBe(0);
-    // Its turn's thread says so already; a look-around has no thread.
-    expect(world.budgetLines).toEqual([]);
+    // Its turn's thread says so to whoever reads on there alone.
+    expect(world.budgetLines).toEqual([world.runs[0]?.id ?? ""]);
     const looking = lookAround();
     looking.world.watched = marked("abc");
     await looking.pass();
