@@ -47,7 +47,7 @@ const EXPECTED: Record<string, [as: string, asks: string[]]> = {
   look_around_proposal: ["listen", [...ALL, "members_only"]],
   budget_notice: ["recall", [...ALL, "members_only"]],
   finish_dm: ["call", [...ALL, "finish", "members_only"]],
-  thread_post: ["own_account", [...ALL, "members_only"]],
+  thread_post: ["own_account", [...ALL, "poster", "members_only"]],
   handoff_line: ["call", ALL],
   file_post: ["files", [...ALL, "members_only"]],
 };
@@ -56,6 +56,7 @@ const CHECKS = [
   "told",
   "code_channel",
   "member",
+  "poster",
   "finish",
   "channel_reads",
   "members_only",

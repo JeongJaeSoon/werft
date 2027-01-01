@@ -95,6 +95,12 @@ import { FromTalk, type ThreadTalk } from "./talk-threads.tsx";
 import { useBlockText } from "./text.ts";
 import { UnsentFiles } from "./turn-words.tsx";
 
+const POST_HELD_KEYS = {
+  checking: "session.event.threadPostHeld.checking",
+  not_in_channel: "session.event.threadPostHeld.not_in_channel",
+  not_checked: "session.event.threadPostHeld.not_checked",
+} as const;
+
 /**
  * What an interrupted turn ends for when a person stopped it: the engine's own
  * words for being cut, or its calls refused for the stop. The platform's own
@@ -764,6 +770,14 @@ export function chatItems(
         id: `posts-stopped:${turn.turn_id}`,
         at: turn.ended_at ?? turn.created_at,
         text: formatMessage({ key: "session.event.threadPostsStopped" }),
+      });
+    }
+    if (turn.thread_post_held && !withheldTurns.has(turn.turn_id)) {
+      items.push({
+        kind: "notice",
+        id: `post-held:${turn.turn_id}`,
+        at: turn.ended_at ?? turn.created_at,
+        text: formatMessage({ key: POST_HELD_KEYS[turn.thread_post_held] }),
       });
     }
     const stopped = stoppedTurnKey(turn, turns, ended);

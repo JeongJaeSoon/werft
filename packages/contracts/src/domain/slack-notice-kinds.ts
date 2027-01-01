@@ -305,6 +305,8 @@ export const SLACK_NOTICE_KINDS = {
   "account.dropped": ownBeside("not_done", "confirmationStopped"),
   "account.changed": ownBeside("not_done", "confirmationStopped"),
   "account.silent": ownBeside("done", "finishedUnposted"),
+  "account.checking": dm("log", "waiting"),
+  "account.not_posted": dm("log", "not_done"),
   mcpAskExpired: own("not_done"),
   mcpAskAlreadyChosen: own("not_done"),
   mcpAskNotYours: own("not_done"),

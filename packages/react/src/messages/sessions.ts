@@ -478,6 +478,12 @@ export const sessionsKo = {
     "토큰을 많이 써서 일시 정지했습니다. 계속하려면 메시지를 남겨 주세요.",
   "session.event.threadPostsStopped":
     "긴급 정지로 스레드에 올라가지 않은 글이 있습니다. 정지를 풀어도 저절로 올라가지 않습니다.",
+  "session.event.threadPostHeld.checking":
+    "답을 올리기 전에 그 비공개 채널에 있는 분인지 Slack에서 확인하고 있습니다. 확인되면 올립니다.",
+  "session.event.threadPostHeld.not_in_channel":
+    "답을 올리지 않았습니다. 비공개 채널에는 지금 그 채널에 있는 사람이 허락한 글만 올라갑니다.",
+  "session.event.threadPostHeld.not_checked":
+    "답을 올리지 않았습니다. 그 비공개 채널에 있는 분인지 Slack에서 확인하지 못했습니다.",
   "session.event.agentDeleted": "에이전트가 삭제되어 이 작업을 멈췄습니다.",
   "session.event.permissionRevoked":
     "이 작업을 요청한 사람이나 API 키의 권한이 거둬져 멈췄습니다.",
@@ -938,6 +944,12 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Paused because this work has used a lot of tokens. Send a message to keep going.",
   "session.event.threadPostsStopped":
     "A message was not posted to the thread because of an emergency stop. It will not be posted automatically after the stop is lifted.",
+  "session.event.threadPostHeld.checking":
+    "Before the answer is posted, Slack is being asked whether you are in that private channel. It will be posted once Slack confirms.",
+  "session.event.threadPostHeld.not_in_channel":
+    "The answer was not posted. Only people who are in a private channel now can approve posts to it.",
+  "session.event.threadPostHeld.not_checked":
+    "The answer was not posted. Slack couldn't confirm that you are in that private channel.",
   "session.event.agentDeleted":
     "This work stopped because the agent was deleted.",
   "session.event.permissionRevoked":
@@ -1389,6 +1401,12 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "トークンを多く使ったため一時停止しました。続けるにはメッセージを残してください。",
   "session.event.threadPostsStopped":
     "緊急停止のため、スレッドに投稿されなかったメッセージがあります。停止が解除されても自動では投稿されません。",
+  "session.event.threadPostHeld.checking":
+    "回答を投稿する前に、その非公開チャンネルに参加しているかをSlackで確認しています。確認できたら投稿します。",
+  "session.event.threadPostHeld.not_in_channel":
+    "回答は投稿しませんでした。非公開チャンネルには、今そのチャンネルにいる人が許可した投稿だけが載ります。",
+  "session.event.threadPostHeld.not_checked":
+    "回答は投稿しませんでした。その非公開チャンネルに参加しているかをSlackで確認できませんでした。",
   "session.event.agentDeleted":
     "エージェントが削除されたため、この作業を停止しました。",
   "session.event.permissionRevoked":

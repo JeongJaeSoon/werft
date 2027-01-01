@@ -246,6 +246,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     approvalCallOver: "own",
 
     "account.stopped": "stopped",
+    "account.not_posted": "notPosted",
 
     // Told in the channel itself, of no session.
     "channel.reads": "gone",

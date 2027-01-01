@@ -11,6 +11,7 @@ import type {
   HandoffLineChannel,
   HandoffLineStore,
   PostCheck,
+  PostFact,
   PostSituation,
   SurfaceOutboxBody,
   SurfaceOutboxCards,
@@ -218,6 +219,7 @@ const HELD_CODES: Record<PostCheck, string> = {
   told: CHANNEL_READ_WITHHELD_REASON,
   code_channel: CODE_CHANNEL_AUDIENCE_CODE,
   member: "not_member",
+  poster: "not_member",
   finish: "not_member",
   channel_reads: CHANNEL_READ_WITHHELD_REASON,
   members_only: OUTSIDERS_PRESENT_CODE,
@@ -227,6 +229,7 @@ const UNCONFIRMED_CODES: Record<PostCheck, string> = {
   told: "channel_read_unconfirmed",
   code_channel: CODE_CHANNEL_AUDIENCE_CODE,
   member: "member_unconfirmed",
+  poster: "member_unconfirmed",
   finish: "member_unconfirmed",
   channel_reads: "channel_read_unconfirmed",
   members_only: OUTSIDERS_UNCONFIRMED_CODE,
@@ -275,6 +278,12 @@ export async function drainSlackOutbox(
     mayReadFinished?: (
       row: SurfaceOutboxClaim,
     ) => Promise<"yes" | "no" | "unknown">;
+    /**
+     * Whether the person who had a `thread_post` row posted is in its channel
+     * as Slack says now, or the channel is public. Without it that is never
+     * known, and the row waits.
+     */
+    posterInChannel?: (row: SurfaceOutboxClaim) => Promise<PostFact>;
     /**
      * Channels not told to be read by members alone, each with when to ask again.
      * The role's, kept across passes; without it, this pass's alone.
@@ -443,6 +452,7 @@ export async function drainSlackOutbox(
         seen.memberLater = later;
         return may;
       },
+      poster: async () => (await deps.posterInChannel?.(row)) ?? "unknown",
       finish: async () => (await deps.mayReadFinished?.(row)) ?? "unknown",
       // How long ago a turn searched counts too. A line of the server's own
       // holds none of the turn's words, though it has the turn's id and may

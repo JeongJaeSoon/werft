@@ -717,6 +717,19 @@ describe("chatItems for what the engine said after its turn ended", () => {
     ).toBe(false);
   });
 
+  test.each(["checking", "not_in_channel", "not_checked"] as const)(
+    "says of a post held for its person's place in a private channel: %s",
+    (why) => {
+      const held = {
+        ...turn("1", "Build it", null),
+        thread_post_held: why,
+      };
+      expect(
+        shape(chatItems(after, [held], (part) => part.key)),
+      ).toContainEqual(["notice", `session.event.threadPostHeld.${why}`]);
+    },
+  );
+
   test("says of a post an emergency stop kept back in each language", async () => {
     const { defaultMessages } = await import("../messages/index.ts");
     expect(

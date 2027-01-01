@@ -7,6 +7,7 @@ import {
   WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
 import {
+  type ChannelMemberQuestion,
   type StoredSourceSet,
   surfaceOutboxSaid,
   THREAD_POST_REQUEST_TOOL,
@@ -16,13 +17,14 @@ import {
 } from "@werft-ai/platform";
 import { approvalInputHash } from "@werft-ai/runtime-core";
 import { holdsUnseen, maskForReader } from "@werft-ai/system";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   linkedAccounts,
   slackApps,
   slackInstallations,
   slackOutbox,
+  surfaceBindings,
   threadPersonalSessions,
   turns,
   users,
@@ -122,6 +124,45 @@ async function attachedThread(db: Database, sessionId: string) {
     )
     .limit(1);
   return row;
+}
+
+/**
+ * Whose place in a channel a post of `row`'s session takes: the session's
+ * requester, who had it posted. Null for a channel known to be public, where
+ * anyone may have read and written.
+ */
+export async function threadPosterToAsk(
+  db: Database,
+  row: { sessionId: string | null; agentId: string; channelId: string },
+): Promise<ChannelMemberQuestion | null | "no_session"> {
+  if (row.sessionId === null) return "no_session";
+  const p = threadPersonalSessions;
+  const [found] = await db
+    .select({
+      workspaceId: p.workspaceId,
+      userId: p.requesterUserId,
+      kind: surfaceBindings.surfaceKind,
+    })
+    .from(p)
+    .leftJoin(
+      surfaceBindings,
+      and(
+        eq(surfaceBindings.agentId, p.agentId),
+        eq(surfaceBindings.externalSurfaceId, p.channelId),
+        isNull(surfaceBindings.revokedAt),
+      ),
+    )
+    .where(eq(p.sessionId, row.sessionId))
+    .limit(1);
+  if (found === undefined) return "no_session";
+  if (found.kind === "public_channel") return null;
+  const { workspaceId, userId } = found;
+  return {
+    workspaceId,
+    agentId: row.agentId,
+    channelId: row.channelId,
+    userId,
+  };
 }
 
 /**

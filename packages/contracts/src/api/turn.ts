@@ -307,6 +307,13 @@ export const turnSummarySchema = z.object({
     description:
       "The answers of the turn that were not posted to Slack, as a day had passed since each was given: those the agent gave on its own after the turn ended (`after_turn`), and in a direct message the turn's own answer too. These are the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field.",
   }),
+  thread_post_held: z
+    .enum(["checking", "not_in_channel", "not_checked"])
+    .optional()
+    .meta({
+      description:
+        "Present when a post this turn made to a private Slack channel is not there. `checking`: Slack is being asked whether the person who approved it is in the channel, and it goes up once they are found there. `not_in_channel`: they are not in the channel, so it was not posted. `not_checked`: Slack did not say, so it was not posted. Absent otherwise, for a deleted source, and from a server before the field.",
+    }),
   thread_posts_stopped: z.literal(true).optional().meta({
     description:
       "Present when a post this turn made to the Slack thread its session is attached to did not go up, as an emergency stop met it. It is not posted later by itself; the mark goes once the session posts the same text anew. Absent otherwise, for a deleted source, and from a server before the field.",

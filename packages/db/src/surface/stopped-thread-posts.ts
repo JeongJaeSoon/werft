@@ -4,6 +4,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { directSourceDeletedAt } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { waitsForSlack } from "./attached-outbox-rows.ts";
 
 /** The newest posts told of. */
 const POSTS_TOLD = 10;
@@ -19,26 +20,46 @@ const keptByStop = (row: SQL) => sql`(
   ${row}.kind = 'thread_post' AND ${row}.status = 'failed'
   AND ${row}.error_code = ${TURN_EMERGENCY_STOPPED_REASON})`;
 
-/** Turns with the mark that a post they made did not go up, as a stop met it. */
+/**
+ * Turns with the mark of why a post they made is not in the thread: a stop met
+ * it, or its person's place in the channel is not known or is no more.
+ */
 export async function withStoppedThreadPosts<T extends TurnRecord>(
   db: Database,
   sessionId: string,
   records: T[],
 ): Promise<T[]> {
-  const kept = new Set(
-    rowsOf<{ turn: number }>(
+  const kept = new Map(
+    rowsOf<{
+      turn: number;
+      stopped: boolean;
+      held: TurnRecord["thread_post_held"] | null;
+    }>(
       await db.execute(sql`
-        SELECT DISTINCT o.sources_turn AS turn FROM slack_outbox o
-        WHERE o.session_id = ${sessionId}::uuid
-          AND o.sources_turn IS NOT NULL AND ${keptByStop(sql.raw("o"))}`),
-    ).map(({ turn }) => Number(turn)),
+        SELECT o.sources_turn AS turn,
+          bool_or(${keptByStop(sql.raw("o"))}) AS stopped,
+          max(CASE WHEN ${waitsForSlack(sql.raw("o"))} THEN 'checking'
+            WHEN o.status = 'failed' AND o.error_code = 'not_member'
+              THEN 'not_in_channel'
+            WHEN o.status = 'failed' AND o.error_code = 'member_unconfirmed'
+              THEN 'not_checked' END) AS held
+        FROM slack_outbox o
+        WHERE o.session_id = ${sessionId}::uuid AND o.kind = 'thread_post'
+          AND o.sources_turn IS NOT NULL
+        GROUP BY o.sources_turn`),
+    ).map(({ turn, ...why }) => [Number(turn), why]),
   );
   if (kept.size === 0) return records;
-  return records.map((turn) =>
-    kept.has(Number(turn.turn_id)) && turn.source_deleted_at === null
-      ? { ...turn, thread_posts_stopped: true as const }
-      : turn,
-  );
+  return records.map((turn) => {
+    const why = kept.get(Number(turn.turn_id));
+    return why === undefined || turn.source_deleted_at !== null
+      ? turn
+      : {
+          ...turn,
+          ...(why.stopped && { thread_posts_stopped: true as const }),
+          ...(why.held && { thread_post_held: why.held }),
+        };
+  });
 }
 
 /**

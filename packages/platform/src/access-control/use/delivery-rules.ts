@@ -11,6 +11,8 @@ export type PostCheck =
   | "code_channel"
   /** The one person it is for is in each private channel it tells of. */
   | "member"
+  /** Who had it posted from a session of their own is in that private channel. */
+  | "poster"
   /** The one person it is for may read the channel the work was asked in. */
   | "finish"
   /** What the turn read of other channels may still be told there. */
@@ -65,7 +67,7 @@ const POSTS: Record<SurfaceOutboxKind, PostRule> = {
   look_around_proposal: { ...FOR_MEMBERS, as: "listen" },
   budget_notice: { ...FOR_MEMBERS, as: "recall" },
   finish_dm: { as: "call", asks: ["finish", "members_only"] },
-  thread_post: { ...FOR_MEMBERS, as: "own_account" },
+  thread_post: { as: "own_account", asks: ["poster", "members_only"] },
   // Each look at it is judged as it is drawn (`handoffLines`).
   handoff_line: ANY_READER,
   file_post: { ...FOR_MEMBERS, as: "files" },

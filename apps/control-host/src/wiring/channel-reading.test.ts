@@ -222,6 +222,86 @@ describe("a line for the company's members alone", () => {
     expect(await failures()).toEqual([]);
   }, 30_000);
 
+  test("[보안] whoever had a post made is looked for in its private channel as Slack says now, whatever list is kept", async () => {
+    const [sessionId, person] = [crypto.randomUUID(), crypto.randomUUID()];
+    await client.query(
+      `INSERT INTO thread_personal_sessions (session_id, workspace_id,
+         agent_id, installation_id, channel_id, thread_ts, requester_user_id,
+         post_mode)
+       VALUES ($1, $2, $3, $4, 'C0OPEN', '1700000000.000100', $5, 'allow')`,
+      [sessionId, WORKSPACE, AGENT, INSTALL, person],
+    );
+    await db.insert(schema.agentIdentities).values({
+      id: crypto.randomUUID(),
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      provider: "slack_bot",
+      externalPrincipalId: "U0BOT",
+      credentialRef: crypto.randomUUID(),
+      installationId: INSTALL,
+      status: "active",
+    });
+    await client.query(
+      `INSERT INTO linked_accounts (id, workspace_id, user_id, provider,
+         external_tenant, external_user_id, verified_via, verified_at)
+       VALUES (gen_random_uuid(), $1, $2, 'slack', 'T0LINE', 'U0A',
+         'slack_oidc', now())`,
+      [WORKSPACE, person],
+    );
+    await client.query(
+      `INSERT INTO slack_channel_member_cache (installation_id, channel_id,
+         member_ids, fetched_at)
+       VALUES ($1, 'C0OPEN', ARRAY['U0A'], now())`,
+      [INSTALL],
+    );
+    let status = 200;
+    let there = ["U0A"];
+    calls = [];
+    const { posterInChannel } = wireOutboxReadChecks(
+      {
+        db,
+        apiUrl: "http://slack.invalid/api/",
+        fetch: (async () => {
+          calls.push("asked");
+          return status === 200
+            ? Response.json({ ok: true, members: there })
+            : new Response(null, { status });
+        }) as unknown as typeof fetch,
+        appStore: { findForAgent: async () => ({ id: APP }) } as never,
+        secrets: () =>
+          ({ get: async () => crypto.randomUUID() }) as unknown as never,
+        logger: new StructuredLogger({ sinks: [] }),
+      },
+      new AbortController().signal,
+    );
+    const row = { sessionId, agentId: AGENT, channelId: "C0OPEN" };
+    // A public channel: nobody is asked about.
+    expect(await posterInChannel(row)).toBe("yes");
+    expect(calls).toEqual([]);
+
+    // A private one, and then one whose kind nobody knows.
+    for (const change of [
+      "UPDATE surface_bindings SET surface_kind = 'private_channel'",
+      "UPDATE surface_bindings SET surface_kind = 'public_channel', status = 'revoked', revoked_at = now()",
+    ]) {
+      await client.exec(change);
+      there = ["U0A"];
+      expect(await posterInChannel(row)).toBe("yes");
+      there = ["U0B"];
+      expect(await posterInChannel(row)).toBe("no");
+    }
+    status = 503;
+    expect(await posterInChannel(row)).toBe("unknown");
+    status = 200;
+    there = ["U0A"];
+    expect(await posterInChannel(row)).toBe("yes");
+
+    // No session, or one attached to no thread, has nobody to look for.
+    expect(await posterInChannel({ ...row, sessionId: null })).toBe("no");
+    await client.exec("DELETE FROM thread_personal_sessions");
+    expect(await posterInChannel(row)).toBe("no");
+  });
+
   test("a member read for a decision keeps why the app could not answer", async () => {
     const { channelMembers } = wireAuthorization({
       db,

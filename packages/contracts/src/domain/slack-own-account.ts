@@ -47,6 +47,13 @@ const KO = {
     "올리는 방식이 바뀌어서 이번 답은 올리지 않았어요. 다시 부탁하면 먼저 보여 드릴게요.",
   silent:
     "일은 끝났지만 스레드에 올린 글은 없어요. 무엇을 했는지는 <{web}|웹에서 볼 수 있어요>.",
+  // A post to a private channel, by direct message.
+  checking:
+    "답을 올리기 전에 그 비공개 채널에 계신지 Slack에서 확인하고 있어요. 확인되면 올릴게요.",
+  notInChannel:
+    "비공개 채널에는 지금 그 채널에 있는 사람이 허락한 글만 올라가요. 채널에 계시지 않아 답을 올리지 않았어요. 답은 <{web}|웹에서 볼 수 있어요>.",
+  notChecked:
+    "그 비공개 채널에 계신지 Slack에서 확인하지 못해 답을 올리지 않았어요. 답은 <{web}|웹에서 볼 수 있어요>.",
   // Those that name the place, in a code channel, which has no thread.
   headInChannel: "이 채널에서 내 {server} 계정을 쓸까요?",
   needsHowInChannel: "웹에서 계정을 연결하면, 이 채널에서 쓸지 여쭤볼게요.",
@@ -102,6 +109,12 @@ export const SLACK_OWN_ACCOUNT_MESSAGES: Readonly<
       "How answers are posted has changed, so I didn't post this one. Ask again and I'll show it to you first.",
     silent:
       "The work has ended, but nothing was posted to the thread. You can <{web}|see what was done on the web>.",
+    checking:
+      "Before I post the answer, I'm checking with Slack that you are in that private channel. I'll post it once Slack confirms.",
+    notInChannel:
+      "Only people who are in a private channel now can approve posts to it. You are not in the channel, so I didn't post the answer. You can see it <{web}|on the web>.",
+    notChecked:
+      "Slack couldn't confirm that you are in that private channel, so I didn't post the answer. You can see it <{web}|on the web>.",
     headInChannel: "Use your {server} account in this channel?",
     needsHowInChannel:
       "Connect it on the web, and you'll be asked whether to use it in this channel.",
@@ -150,6 +163,12 @@ export const SLACK_OWN_ACCOUNT_MESSAGES: Readonly<
       "投稿の方法が変わったため、今回の回答は投稿しませんでした。もう一度依頼していただければ、先にお見せします。",
     silent:
       "作業は終わりましたが、スレッドには何も投稿していません。何をしたかは<{web}|ウェブで見られます>。",
+    checking:
+      "回答を投稿する前に、その非公開チャンネルに参加しているかをSlackで確認しています。確認できたら投稿します。",
+    notInChannel:
+      "非公開チャンネルには、今そのチャンネルにいる人が許可した投稿だけが載ります。チャンネルに参加していないため、回答は投稿しませんでした。回答は<{web}|ウェブで見られます>。",
+    notChecked:
+      "その非公開チャンネルに参加しているかをSlackで確認できなかったため、回答は投稿しませんでした。回答は<{web}|ウェブで見られます>。",
     headInChannel: "このチャンネルで自分の{server}アカウントを使いますか？",
     needsHowInChannel:
       "ウェブでアカウントを連携すると、このチャンネルで使うかどうかをお聞きします。",
