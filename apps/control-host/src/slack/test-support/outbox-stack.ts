@@ -60,7 +60,8 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
-import { slackCatalog, slackSessionHandler } from "../main.ts";
+import { slackCatalog } from "../catalog.ts";
+import { slackSessionHandler } from "../session-handler.ts";
 
 const CONNECTIONS = `connections:
   main:

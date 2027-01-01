@@ -38,7 +38,7 @@ test("guest use is closed by one literal, and product code only reads it, at the
   expect(using.map(({ path }) => path).sort()).toEqual(
     [
       PLACE,
-      "packages/platform/src/index.ts",
+      "packages/platform/src/entry/access-control.ts",
       DB,
       `${ROUTES}/auth.ts`,
       `${ROUTES}/workspaces.ts`,

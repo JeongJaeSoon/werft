@@ -153,4 +153,4 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 
 이름이 `skill-`, `skills.`, `extension-bundle`, `workspace-mcp`, `agent-workspace-mcp`, `agent-mcp`, `werft-mcp`로 시작하는 파일은 세 코드 층에서 `extensions` 아래, 그 이름의 폴더에만 둡니다(port는 `extensions/ports`). 실행 중 MCP 호출을 중계하는 파일(이름이 `mcp-egress`로 끝남)은 Kiel 몫이라 예외이고, platform에서는 `workers/mcp-egress`(port는 `workers/ports`)에 모읍니다.
 
-control-host의 두 파일은 route 층(`apps/control-host/src/api/routes/`)에 있습니다. `extensions/builtin/werft-mcp.ts`는 내장 werft MCP 서버의 부품 목록을 만들고, 서버는 `apps/control-host/src/api/server.ts`가 조립합니다. `extensions/mcp/workspace-mcp.ts`는 workspace MCP의 서버 주소 검사와 바깥 연결 정책을 담고, route는 `extensions/mcp/workspace-mcp-servers.ts`가 등록합니다.
+control-host의 두 파일은 route 층(`apps/control-host/src/api/routes/`)에 있습니다. `extensions/builtin/werft-mcp.ts`는 내장 werft MCP 서버의 부품 목록을 만들고, 서버는 `apps/control-host/src/api/assembly/werft-mcp.ts`가 조립합니다. `extensions/mcp/workspace-mcp.ts`는 workspace MCP의 서버 주소 검사와 바깥 연결 정책을 담고, route는 `extensions/mcp/workspace-mcp-servers.ts`가 등록합니다.

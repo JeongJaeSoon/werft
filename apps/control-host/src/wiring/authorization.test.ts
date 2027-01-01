@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type AuthorizationAction,
@@ -31,6 +32,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import ts from "typescript";
+import { assembledSource } from "../testing/assembled-source.ts";
 import { wireAuthorization } from "./authorization.ts";
 
 let client: PGlite;
@@ -131,10 +133,10 @@ afterAll(async () => {
 
 describe("the api and slack roles' one authorization policy", () => {
   test("both roles build their policy with wireAuthorization and neither calls createAuthorizationPolicy itself", async () => {
-    const calls = async (path: string) => {
+    const calls = (path: string) => {
       const source = ts.createSourceFile(
         path,
-        await Bun.file(new URL(path, import.meta.url)).text(),
+        assembledSource(join(import.meta.dir, path)),
         ts.ScriptTarget.Latest,
       );
       const names: string[] = [];
@@ -158,7 +160,7 @@ describe("the api and slack roles' one authorization policy", () => {
       "../slack/main.ts",
       "../slack/session-services.ts",
     ]) {
-      expect({ path, ...(await calls(path)) }).toEqual({
+      expect({ path, ...calls(path) }).toEqual({
         path,
         wireAuthorization: 1,
         createAuthorizationPolicy: 0,

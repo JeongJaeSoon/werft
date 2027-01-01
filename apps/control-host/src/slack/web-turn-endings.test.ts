@@ -45,7 +45,10 @@ import {
 } from "../api/egress/egress-authorizer.ts";
 import { testCatalog } from "../testing/catalog.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
-import { slackMentionTurnEndings, taskProposalOpenForMs } from "./main.ts";
+import {
+  slackMentionTurnEndings,
+  taskProposalOpenForMs,
+} from "./mention-turn-endings.ts";
 
 // Built here so no literal reads as a credential.
 const AUTHORIZER_BEARER = crypto.randomUUID();

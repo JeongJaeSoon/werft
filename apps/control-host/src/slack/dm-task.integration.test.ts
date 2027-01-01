@@ -91,12 +91,10 @@ import {
   settingsDocument,
 } from "../testing/settings.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
-import {
-  slackCatalog,
-  slackConversationTasks,
-  slackMentionTurnEndings,
-  slackSessionHandler,
-} from "./main.ts";
+import { slackCatalog } from "./catalog.ts";
+import { slackConversationTasks } from "./conversation-tasks.ts";
+import { slackMentionTurnEndings } from "./mention-turn-endings.ts";
+import { slackSessionHandler } from "./session-handler.ts";
 
 const APP_ID = "A0NOTES";
 const TEAM = "T0ACME";

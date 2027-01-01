@@ -79,7 +79,8 @@ import {
   settingsDocument,
 } from "../testing/settings.ts";
 import { wireSlackChannelMembers } from "../wiring/slack-api.ts";
-import { slackCatalog, slackSessionHandler } from "./main.ts";
+import { slackCatalog } from "./catalog.ts";
+import { slackSessionHandler } from "./session-handler.ts";
 import { slackWelcomeSweep } from "./welcome-sweep.ts";
 
 // The API side (activation, binding writes, install Finalize) and the

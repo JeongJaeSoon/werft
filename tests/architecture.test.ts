@@ -826,7 +826,8 @@ const sharedPlatformDirs = new Set(["ports", "testing"]);
 // domain owns belongs in that domain's ports/. Two stay here although one
 // domain owns them: the conversation turn queue is also read by limits, and
 // the surface outbox store also names an action port; owned there, each would
-// be a Kiel to Wache (L1) or surface to action (R4) import.
+// be a Kiel to Wache (L1) or surface to action (R4) import. Its rows by kind
+// are outbox-kinds/, a file for each feature, which no list here names.
 const SHARED_PLATFORM_PORTS = [
   "context-fragment-source.ts",
   "conversation-turn-queue.ts",
@@ -4500,9 +4501,9 @@ describe("architecture", () => {
   test("A2: the shared platform ports/ holds only the ports it lists", async () => {
     const shared = join(platformSrc(root), "ports");
     expect(
-      (await productSourcesIn(shared)).map((file) =>
-        slashed(relative(shared, file)),
-      ),
+      (await productSourcesIn(shared))
+        .map((file) => slashed(relative(shared, file)))
+        .filter((file) => !file.startsWith("outbox-kinds/")),
     ).toEqual(SHARED_PLATFORM_PORTS);
   });
 
@@ -4554,10 +4555,10 @@ describe("architecture", () => {
   });
 
   test("the API wires verified installation webhooks to the GitHub credential registry", async () => {
-    const server = await Bun.file(
-      join(root, "apps/control-host/src/api/server.ts"),
+    const assembly = await Bun.file(
+      join(root, "apps/control-host/src/api/assembly/github-work.ts"),
     ).text();
-    expect(server).toMatch(
+    expect(assembly).toMatch(
       /wireGitHubWebhook\(\{[^}]*?installationChanged:\s*registeredGitHub\.installationChanged,/,
     );
   });

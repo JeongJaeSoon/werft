@@ -184,14 +184,12 @@ import {
   settingsDocument,
 } from "../testing/settings.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
-import {
-  slackCatalog,
-  slackConversationTasks,
-  slackInbox,
-  slackMentionTurnEndings,
-  slackSessionHandler,
-} from "./main.ts";
+import { slackCatalog } from "./catalog.ts";
+import { slackConversationTasks } from "./conversation-tasks.ts";
+import { slackMentionTurnEndings } from "./mention-turn-endings.ts";
+import { slackInbox } from "./pass/inbox.ts";
 import { slackRequestMarksStep } from "./request-marks.ts";
+import { slackSessionHandler } from "./session-handler.ts";
 import { conversationResumeRuntime } from "./test-support/conversation-resume.ts";
 
 const APP_ID = "A0NOTES";

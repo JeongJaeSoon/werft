@@ -1,5 +1,5 @@
 // The Slack role's chat adapters: the inbound handler chain and the outbound
-// delivery. The role's drain loop and its stores stay in slack/main.ts.
+// delivery. The role's drain loop and its stores stay in slack/pass/.
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AgentIdentityStore,

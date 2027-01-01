@@ -391,15 +391,15 @@ describe("an agent the caller may not see", () => {
 });
 
 // The routes are mounted here by hand, so the server's order is read from
-// source.
+// source: every feature's are mounted by a function of its own name.
 test("the server asks before any agent route", async () => {
-  const source = await Bun.file(`${import.meta.dir}/server.ts`).text();
+  const source = await Bun.file(`${import.meta.dir}/assembly/routes.ts`).text();
   const gate = source.indexOf("refuseUnseenAgents(router, authorization, ");
   expect(gate).toBeGreaterThan(-1);
   const before = source.slice(
-    source.indexOf("registerRoutes: (router) => {"),
+    source.indexOf("export function registerRoutes("),
     gate,
   );
-  expect(before).not.toMatch(/\bregister\w+Routes\w*\(/);
-  expect(before).not.toContain("agentSettings(router)");
+  expect(before).not.toMatch(/Routes\(router/);
+  expect(source.slice(gate)).toMatch(/\bagentsRoutes\(router/);
 });

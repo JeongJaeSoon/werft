@@ -28,10 +28,8 @@ import {
   SecretKey,
 } from "@werft-ai/platform";
 import { drizzle } from "drizzle-orm/pglite";
-import {
-  slackConversationTasks,
-  slackMentionTurnEndings,
-} from "../slack/main.ts";
+import { slackConversationTasks } from "../slack/conversation-tasks.ts";
+import { slackMentionTurnEndings } from "../slack/mention-turn-endings.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import { testCatalog } from "./catalog.ts";
 import { releaseOnConnection } from "./releases.ts";

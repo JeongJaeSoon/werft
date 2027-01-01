@@ -27,7 +27,8 @@ import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { installedRuntimeVersions } from "../../api/catalog-config.ts";
-import { slackCatalog, slackSessionHandler } from "../main.ts";
+import { slackCatalog } from "../catalog.ts";
+import { slackSessionHandler } from "../session-handler.ts";
 
 export const APP_ID = "A0STAGE";
 export const TEAM = "T0STAGE";

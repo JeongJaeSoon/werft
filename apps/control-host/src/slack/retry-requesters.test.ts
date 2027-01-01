@@ -37,7 +37,7 @@ import {
   createWebInputConversationTurns,
 } from "../api/conversation-runtime.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
-import { slackMentionTurnEndings } from "./main.ts";
+import { slackMentionTurnEndings } from "./mention-turn-endings.ts";
 
 // The Slack role's own turn-ending pass over the real policy and stores: who
 // asked is judged again before their message is tried again.
