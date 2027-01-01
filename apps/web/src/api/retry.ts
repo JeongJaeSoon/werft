@@ -57,12 +57,13 @@ export function worthAsking(failures: number, error: unknown): boolean {
  * 429 that no code of Werft's is in, or a dropped connection. Each wait is
  * drawn out by up to as much again, so reads that failed together are not
  * asked again together. A write is asked again only when it carries an
- * Idempotency-Key, so the server answers a repeat with the first result, and
- * only after an answer with Retry-After: the server refused it before doing
- * it. Any other write is sent once. An event stream keeps its own reconnect.
- * An answer with Retry-After is waited out, at least as long as the server
- * said; one asking for more than RETRY_AFTER_MAX_MS (RATE_LIMIT_MAX_MS for a
- * 429), or a value that cannot be read, is left to the caller.
+ * Idempotency-Key, so the server answers a repeat with the first result or
+ * the repeat changes nothing more (`resendHeaders`), and only after an answer
+ * with Retry-After: the server refused it before doing it. Any other write is
+ * sent once. An event stream keeps its own reconnect. An answer with
+ * Retry-After is waited out, at least as long as the server said; one asking
+ * for more than RETRY_AFTER_MAX_MS (RATE_LIMIT_MAX_MS for a 429), or a value
+ * that cannot be read, is left to the caller.
  */
 export function retryingFetch(
   fetch: Fetch,
@@ -115,6 +116,12 @@ export function retryingFetch(
     }
   };
 }
+
+/**
+ * Has `retryingFetch` ask a write again though the server reads no
+ * Idempotency-Key for it: only for one that sent twice leaves the same state.
+ */
+export const resendHeaders = () => ({ "Idempotency-Key": crypto.randomUUID() });
 
 /** The wait, and up to as much again. */
 const spread = (ms: number) => ms * (1 + Math.random());
