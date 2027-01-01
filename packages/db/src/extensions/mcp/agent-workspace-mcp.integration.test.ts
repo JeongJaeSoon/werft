@@ -222,21 +222,13 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
         state: "active",
         connected_by: { user_id: ownerId, display_name: "owner" },
         tool_count: 2,
-        tool_default: "allow_all",
-        tools: [
-          {
-            name: "search",
-            read_only: false,
-            workspace_allowed: true,
-            agent_blocked: false,
-          },
-          {
-            name: "create",
-            read_only: false,
-            workspace_allowed: true,
-            agent_blocked: false,
-          },
-        ],
+        tools: ["search", "create"].map((name) => ({
+          name,
+          description: null,
+          read_only: false,
+          permission: "allow",
+          workspace_permission: "allow",
+        })),
       },
       {
         server_id: wiki,
@@ -245,13 +237,13 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
         state: "none",
         connected_by: null,
         tool_count: 1,
-        tool_default: "allow_all",
         tools: [
           {
             name: "read",
+            description: null,
             read_only: false,
-            workspace_allowed: true,
-            agent_blocked: false,
+            permission: "allow",
+            workspace_permission: "allow",
             unavailable: true,
           },
         ],

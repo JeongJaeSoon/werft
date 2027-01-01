@@ -4,7 +4,6 @@ import {
   disconnectWorkspaceMcpServerResponseSchema,
   discoverWorkspaceMcpServerResponseSchema,
   putWorkspaceMcpAcceptedAuthKindsResponseSchema,
-  putWorkspaceMcpDefaultInstallResponseSchema,
   putWorkspaceMcpToolsResponseSchema,
   REQUEST_BODY_MAX_BYTES,
   startWorkspaceMcpOAuthResponseSchema,
@@ -59,19 +58,16 @@ const SERVER: WorkspaceMcpServer = {
     granted_scope: "read:issues",
     access_expires_at: "2026-11-15T01:00:00.000Z",
   },
-  tool_default: "read_only",
   tools: [
     {
       name: "search_issues",
       description: null,
       read_only: true,
-      choice: null,
-      allowed: true,
+      permission: "allow",
     },
   ],
   tools_skipped: 0,
   tools_read_at: "2026-11-15T00:00:00.000Z",
-  default_install: true,
   created_by: { user_id: ADMIN, display_name: "Owner" },
   created_at: "2026-11-15T00:00:00.000Z",
 };
@@ -877,18 +873,13 @@ describe("POST /v1/workspace/mcp-servers/{id}/tools/refresh", () => {
 });
 
 describe("PUT /v1/workspace/mcp-servers/{id}/tools", () => {
-  const seen = {
-    expected_tool_default: "read_only",
-    expected_tool_choices: {},
+  const body = {
+    permissions: { search_issues: "ask" },
+    expected_permissions: { search_issues: "allow" },
   };
 
   test("hands the server id and the body to the service and answers the server with the receipt", async () => {
     let asked: unknown;
-    const body = {
-      ...seen,
-      tool_default: "allow_all",
-      tool_choices: { search_issues: "block" },
-    };
     const response = await send(
       {
         putTools: async (_caller, id, body) => {
@@ -907,7 +898,7 @@ describe("PUT /v1/workspace/mcp-servers/{id}/tools", () => {
     expect(asked).toEqual({ id: SERVER_ID, body });
   });
 
-  test("a value outside the two defaults or two words, or a huge body, is refused before the service", async () => {
+  test("a value outside the three, names other than were read, or a huge body, is refused before the service", async () => {
     let called = false;
     const service = {
       putTools: async () => {
@@ -916,21 +907,22 @@ describe("PUT /v1/workspace/mcp-servers/{id}/tools", () => {
       },
     };
     for (const bad of [
-      { tool_default: "ask_first", tool_choices: {} },
-      { tool_default: "read_only", tool_choices: { search_issues: "ask" } },
-      { tool_default: "read_only" },
-      { tool_default: "read_only", tool_choices: {}, extra: 1 },
+      { permissions: { search_issues: "ask_first" } },
+      { expected_permissions: {} },
+      { expected_permissions: { close_issue: "allow" } },
+      { permissions: {}, expected_permissions: {} },
+      { extra: 1 },
     ]) {
       const response = await send(
         service,
         "PUT",
         `${one}/tools`,
-        JSON.stringify({ ...seen, ...bad }),
+        JSON.stringify({ ...body, ...bad }),
       );
       expect(response.status).toBe(400);
     }
     expect(
-      (await send(service, "PUT", `${one}/tools`, huge("tool_default"))).status,
+      (await send(service, "PUT", `${one}/tools`, huge("permissions"))).status,
     ).toBe(413);
     expect(called).toBe(false);
   });
@@ -942,92 +934,13 @@ describe("PUT /v1/workspace/mcp-servers/{id}/tools", () => {
           { putTools: failing },
           "PUT",
           `${one}/tools`,
-          JSON.stringify({
-            ...seen,
-            tool_default: "read_only",
-            tool_choices: {},
-          }),
+          JSON.stringify(body),
         ),
       [
         ["BAD_REQUEST", 400],
         ["FORBIDDEN", 403],
         ["NOT_FOUND", 404],
         ["VERSION_MISMATCH", 412],
-        ["BACKEND_UNAVAILABLE", 503],
-      ],
-    );
-  });
-});
-
-describe("PUT /v1/workspace/mcp-servers/{id}/default-install", () => {
-  test("hands the server id and the switch to the service and answers the server with the receipt", async () => {
-    let asked: unknown;
-    const off = { ...SERVER, default_install: false };
-    const response = await send(
-      {
-        putDefaultInstall: async (_caller, id, body) => {
-          asked = { id, body };
-          return { server: off, receipt_id: null };
-        },
-      },
-      "PUT",
-      `${one}/default-install`,
-      JSON.stringify({ default_install: false }),
-    );
-    expect(response.status).toBe(200);
-    expect(
-      putWorkspaceMcpDefaultInstallResponseSchema.parse(await response.json()),
-    ).toEqual({ server: off, receipt_id: null });
-    expect(asked).toEqual({ id: SERVER_ID, body: { default_install: false } });
-  });
-
-  test("a body that is not one boolean, or a huge body, is refused before the service", async () => {
-    let called = false;
-    const service = {
-      putDefaultInstall: async () => {
-        called = true;
-        return { server: SERVER, receipt_id: null };
-      },
-    };
-    for (const bad of [
-      {},
-      { default_install: "yes" },
-      { default_install: true, extra: 1 },
-    ]) {
-      const response = await send(
-        service,
-        "PUT",
-        `${one}/default-install`,
-        JSON.stringify(bad),
-      );
-      expect(response.status).toBe(400);
-    }
-    expect(
-      (
-        await send(
-          service,
-          "PUT",
-          `${one}/default-install`,
-          huge("default_install"),
-        )
-      ).status,
-    ).toBe(413);
-    expect(called).toBe(false);
-  });
-
-  test("refusals keep their codes", async () => {
-    await expectCodes(
-      (failing) =>
-        send(
-          { putDefaultInstall: failing },
-          "PUT",
-          `${one}/default-install`,
-          JSON.stringify({ default_install: true }),
-        ),
-      [
-        ["BAD_REQUEST", 400],
-        ["FORBIDDEN", 403],
-        ["NOT_FOUND", 404],
         ["BACKEND_UNAVAILABLE", 503],
       ],
     );

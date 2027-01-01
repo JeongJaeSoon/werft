@@ -62,6 +62,7 @@ export {
 } from "./mcp/document-place.ts";
 export { seenMcpTools, WorkspaceMcpRemoteError } from "./mcp/remote.ts";
 export {
+  fileToolDefault,
   mcpAddressInFile,
   mcpServerNeed,
   workspaceMcpServerShapeProblem,

@@ -88,16 +88,15 @@ export const workspaceMcpServers = pgTable(
       text("tools_incomplete").$type<WorkspaceMcpToolsIncomplete>(),
     toolsReadAt: timestamp("tools_read_at", { withTimezone: true }),
     /**
-     * What a tool no owner chose for gets: `read_only` lets the tools the
-     * server marks read-only, `allow_all` every one. A row from before the
-     * column keeps `allow_all`, as its tools were; a server registered since
-     * starts `read_only`.
+     * What a tool no owner chose for starts with, set from the URL
+     * (`startingToolDefault`) and never by a person: `read_only` allows the
+     * tools the server marks read-only, `allow_all` every one.
      */
     toolDefault: text("tool_default")
       .$type<"allow_all" | "read_only">()
       .notNull()
       .default("read_only"),
-    /** An owner's `allow` or `block` by tool name. */
+    /** An owner's `allow`, `ask` or `block` by tool name. */
     toolChoices: jsonb("tool_choices")
       .$type<Record<string, string>>()
       .notNull()
@@ -117,7 +116,7 @@ export const workspaceMcpServers = pgTable(
      * none: every tool is a write tool until the list is read again.
      */
     toolsHintsReadAt: timestamp("tools_hints_read_at", { withTimezone: true }),
-    /** Whether an agent created from now on starts with the server on. */
+    /** Read by the release before this one alone, as it was last set there. */
     defaultInstall: boolean("default_install").notNull().default(true),
     /** No foreign key: the row outlives the account. */
     createdByUserId: uuid("created_by_user_id"),

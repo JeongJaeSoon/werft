@@ -2,19 +2,20 @@ import {
   type McpToolsUnread,
   mcpPartsOf,
   OPTIONAL_MCP_PARTS,
+  type ToolPermission,
 } from "@werft-ai/contracts";
 import {
   type AgentMcpToolRules,
   type McpToolMarks,
-  type McpToolsOff,
   mcpToolsOffFor,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
   savedToolWords,
+  type ToolPermissionsChange,
   toolListIsWhole,
+  toolPermissionsRefusal,
   unreadMcpTools,
   type WorkspaceMcpHeldToolList,
   type WorkspaceMcpListedTools,
-  type WorkspaceMcpServerStore,
   type WorkspaceMcpToolRules,
   workspaceMcpToolPermission,
 } from "@werft-ai/platform";
@@ -273,21 +274,32 @@ export async function agentOnlyToolsOf(
   );
 }
 
+/** What each named tool has for the workspace, `readOnly` marking its own. */
+export const workspacePermissionOf = (
+  server: RuleColumns,
+  ownTools: WorkspaceMcpHeldToolList["tools"],
+): ((tool: string) => ToolPermission) => {
+  const rules = toolRulesOf(server);
+  const readOnly = [
+    ...rules.readOnly,
+    ...ownTools.flatMap((tool) => (tool.readOnly ? [tool.name] : [])),
+  ];
+  return (tool) =>
+    workspaceMcpToolPermission({ ...rules, readOnly }, tool).value;
+};
+
 /**
- * What a save of the server's tool rules comes to: the words it keeps, the
- * tools still off, which are those it gives no word, and its receipt's
- * `result`, null when it changes nothing. `dropped_allows`
- * names the tools whose allow went because the server lists them no more, to
- * the workspace's connection or to an agent's own.
+ * What a save of the server's tool permissions comes to: the words it keeps,
+ * the tools still off, which are those it does not name, and its receipt's
+ * `result`, null when it changes nothing. `dropped_allows` names the tools
+ * whose word went because the server lists them no more, to the workspace's
+ * connection or to an agent's own.
  */
-export async function toolRulesSave(
+export async function toolPermissionsSave(
   tx: Database,
   server: typeof workspaceMcpServers.$inferSelect,
   connection: typeof workspaceMcpConnections.$inferSelect,
-  input: Pick<
-    Parameters<WorkspaceMcpServerStore["setToolRules"]>[0],
-    "toolDefault" | "choices" | "expected"
-  >,
+  input: ToolPermissionsChange,
 ) {
   const agents = (await agentOnlyToolsOf(tx, [server])).get(server.id);
   // One that is off may be in a list no owner sees, and still take a word.
@@ -295,59 +307,42 @@ export async function toolRulesSave(
     ...[...server.tools, ...(agents?.tools ?? [])].map((tool) => tool.name),
     ...Object.keys(server.toolsOff),
   ]);
-  const { stale, words, dropped } = savedToolWords({
+  const now = workspacePermissionOf(server, agents?.tools ?? []);
+  const refusal = toolPermissionsRefusal(input, listed, now);
+  if (refusal !== null) return refusal;
+  const { words, dropped } = savedToolWords({
     listed,
     whole: toolListIsWhole(server, connection) && agents?.whole === true,
     stored: server.toolChoices,
-    expected: input.expected.choices,
-    next: input.choices,
+    next: input.permissions,
   });
-  if (stale || server.toolDefault !== input.expected.toolDefault) {
-    return { outcome: "stale" as const };
-  }
-  const unknown = Object.keys(input.choices)
-    .sort()
-    .find((name) => !listed.has(name));
-  if (unknown !== undefined) {
-    return { outcome: "tool_unknown" as const, tool: unknown };
-  }
+  const names = Object.keys(input.permissions).sort();
   const off = Object.fromEntries(
-    Object.entries(server.toolsOff).filter(
-      ([name]) => !Object.hasOwn(input.choices, name),
-    ),
+    Object.entries(server.toolsOff).filter(([name]) => !names.includes(name)),
   );
-  const offInReceipt = (names: McpToolsOff) =>
-    Object.keys(names).length === 0
-      ? {}
-      : { tools_off: Object.keys(names).sort() };
-  const after = {
-    tool_default: input.toolDefault,
-    tool_choices: words,
-    ...offInReceipt(off),
-  };
-  const before = {
-    tool_default: server.toolDefault,
-    tool_choices: Object.fromEntries(
-      Object.keys(server.toolChoices)
-        .sort()
-        .map((name) => [name, server.toolChoices[name]]),
-    ),
-    ...offInReceipt(server.toolsOff),
-  };
+  const unchanged =
+    dropped.length === 0 &&
+    names.every(
+      (name) =>
+        !Object.hasOwn(server.toolsOff, name) &&
+        Object.hasOwn(server.toolChoices, name) &&
+        server.toolChoices[name] === input.permissions[name],
+    );
   return {
     outcome: "saved" as const,
     words,
     off,
-    result:
-      JSON.stringify(before) === JSON.stringify(after)
-        ? null
-        : {
-            server_id: server.id,
-            name: server.name,
-            before,
-            after,
-            ...(dropped.length > 0 && { dropped_allows: dropped }),
-          },
+    result: unchanged
+      ? null
+      : {
+          server_id: server.id,
+          name: server.name,
+          before: Object.fromEntries(names.map((name) => [name, now(name)])),
+          after: Object.fromEntries(
+            names.map((name) => [name, input.permissions[name]]),
+          ),
+          ...(dropped.length > 0 && { dropped_allows: dropped }),
+        },
   };
 }
 
@@ -359,18 +354,14 @@ export function importedToolWords(
   stored: Readonly<Record<string, string>>,
   listed: WorkspaceMcpListedTools,
 ) {
-  const names = new Set(listed.tools.map((tool) => tool.name));
   const { words, dropped } = savedToolWords({
-    listed: names,
+    listed: new Set(listed.tools.map((tool) => tool.name)),
     whole: toolListIsWhole(
       { toolsReadAt: listed.readAt, toolsIncomplete: listed.incomplete },
       { state: "active" },
     ),
     stored,
-    expected: stored,
-    next: Object.fromEntries(
-      Object.entries(stored).filter(([name]) => names.has(name)),
-    ),
+    next: {},
   });
   return {
     toolChoices: words,

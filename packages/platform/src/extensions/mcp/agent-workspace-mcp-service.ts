@@ -5,8 +5,8 @@ import type {
   McpServerIcon,
   PutAgentWorkspaceMcpServersRequest,
   PutAgentWorkspaceMcpServersResponse,
-  PutAgentWorkspaceMcpToolsRequest,
   PutAgentWorkspaceMcpToolsResponse,
+  PutMcpToolPermissionsRequest,
 } from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
@@ -54,7 +54,9 @@ const REFUSALS = {
   server_unknown: NOT_FOUND,
   list_changed: LIST_CHANGED,
   tool_unknown: (result: { tool: string }) =>
-    refused(`tool_choices.${result.tool}`, "tool_unknown"),
+    refused(`permissions.${result.tool}`, "tool_unknown"),
+  too_loose: (result: { tool: string }) =>
+    refused(`permissions.${result.tool}`, "agent_cannot_allow"),
   stale: SAVED_SINCE,
 };
 type Refusal = keyof typeof REFUSALS;
@@ -123,12 +125,12 @@ const listOf = (
             display_name: row.connectedBy.displayName,
           },
     tool_count: row.toolCount,
-    tool_default: row.toolDefault === "allow_all" ? "allow_all" : "read_only",
     tools: row.tools.map((tool) => ({
       name: tool.name,
+      description: tool.description,
       read_only: tool.readOnly,
-      workspace_allowed: tool.workspaceValue !== "block",
-      agent_blocked: tool.agentValue === "block",
+      permission: tool.permission,
+      workspace_permission: tool.workspacePermission,
       ...(tool.available ? {} : { unavailable: true as const }),
       ...(tool.off === undefined ? {} : { off: tool.off }),
       ...(tool.agentAccountOnly ? { agent_account_only: true as const } : {}),
@@ -270,32 +272,25 @@ export function createAgentWorkspaceMcpService(deps: {
     },
 
     /**
-     * Blocks tools of one workspace server for the agent. It narrows the
-     * workspace's rules only: a tool named `allow` is refused, never
-     * stored, so no agent manager opens what a workspace owner closed.
+     * Sets what tools of one workspace server get for the agent. It narrows
+     * the workspace's rules only: one looser than the workspace's is refused,
+     * so no agent manager opens what a workspace owner closed.
      */
     async putTools(
       caller: Caller,
       agentId: string,
       serverId: string,
-      request: PutAgentWorkspaceMcpToolsRequest,
+      request: PutMcpToolPermissionsRequest,
     ): Promise<PutAgentWorkspaceMcpToolsResponse> {
       const userId = await agentManager(caller, agentId);
-      const names = Object.keys(request.tool_choices).sort();
-      const widened = names.find(
-        (name) => request.tool_choices[name] !== "block",
-      );
-      if (widened !== undefined) {
-        throw refused(`tool_choices.${widened}`, "agent_cannot_allow");
-      }
       const workspaceId = caller.ownerId;
       const result = accepted(
         await store.putTools({
           workspaceId,
           agentId,
           serverId: serverId.toLowerCase(),
-          blocked: names,
-          expectedBlocked: Object.keys(request.expected_tool_choices),
+          permissions: request.permissions,
+          expected: request.expected_permissions,
           userId,
           principal: caller,
         }),

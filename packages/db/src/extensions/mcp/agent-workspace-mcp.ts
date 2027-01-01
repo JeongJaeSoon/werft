@@ -1,12 +1,14 @@
-import type {
-  AgentAccountOff,
-  AgentId,
-  OwnAccountSignIn,
-  UserId,
-  WorkspaceMcpStart,
+import {
+  type AgentAccountOff,
+  type AgentId,
+  type OwnAccountSignIn,
+  stricterPermission,
+  type UserId,
+  type WorkspaceMcpStart,
 } from "@werft-ai/contracts";
 import {
   type AgentAccountSaid,
+  type AgentMcpToolRules,
   type AgentWorkspaceMcpServerRow,
   type AgentWorkspaceMcpStore,
   agentAccountSaid,
@@ -20,10 +22,9 @@ import {
   NO_AGENT_TOOL_RULES,
   orderSessionExtensions,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
-  savedToolWords,
+  toolPermissionsRefusal,
   workspaceAccountServes,
   workspaceMcpSubjectRef,
-  workspaceMcpToolPermission,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { lockAgentToChange } from "../../agents/index.ts";
@@ -45,6 +46,7 @@ import {
   agentToolRulesOf,
   listedTo,
   toolRulesOf,
+  workspacePermissionOf,
 } from "./tool-rules.ts";
 import { checkedServer } from "./workspace-mcp-records.ts";
 
@@ -481,6 +483,32 @@ function availableTo(
   return server.state === "active" && !tool.agentAccountOnly;
 }
 
+/**
+ * What each tool of a server has for the agent: by the workspace's rules
+ * alone, and with its own. `own` is what its own connection is listed.
+ */
+function permissionsFor(
+  server: Parameters<typeof workspacePermissionOf>[0],
+  own:
+    | NonNullable<
+        ReturnType<Awaited<ReturnType<typeof agentOnlyToolsOf>>["get"]>
+      >
+    | undefined,
+  rules: AgentMcpToolRules,
+) {
+  const toolsOff = mcpToolsOffFor(server.toolsOff, own ?? null);
+  const workspace = workspacePermissionOf(
+    { ...server, toolsOff },
+    own?.tools ?? [],
+  );
+  return {
+    toolsOff,
+    workspace,
+    effective: (tool: string) =>
+      stricterPermission(workspace(tool), agentToolPermission(rules, tool)),
+  };
+}
+
 async function listOf(
   db: Database,
   workspaceId: string,
@@ -534,11 +562,18 @@ async function listOf(
   const leftOut = new Map(
     ride.leftOut.map((server) => [server.id, server.reason]),
   );
-  const offForAgent = rows.map((row) => ({
-    ...row,
-    toolsOff: mcpToolsOffFor(row.toolsOff, agentTools.get(row.id) ?? null),
-  }));
-  return offForAgent.map((row) => ({
+  const judged = rows.map((row) => {
+    const own = agentTools.get(row.id);
+    return {
+      ...row,
+      ...permissionsFor(
+        row,
+        own,
+        agentRules.get(row.id) ?? NO_AGENT_TOOL_RULES,
+      ),
+    };
+  });
+  return judged.map(({ workspace, effective, ...row }) => ({
     ...(leftOut.has(row.id) ? { sessionLeftOut: leftOut.get(row.id) } : {}),
     serverId: row.id,
     name: row.name,
@@ -553,28 +588,30 @@ async function listOf(
         ? null
         : { userId: row.connectedByUserId, displayName: row.connectorName },
     toolCount: row.tools.length,
-    toolDefault: row.toolDefault,
     tools: [
-      ...row.tools.map(({ name }) => ({
+      ...row.tools.map(({ name, description }) => ({
         name,
+        description,
         readOnly: toolRulesOf(row).readOnly.includes(name),
         agentAccountOnly: false,
       })),
-      ...(agentTools.get(row.id)?.tools ?? []).map(({ name, readOnly }) => ({
-        name,
-        readOnly,
-        agentAccountOnly: true,
-      })),
+      ...(agentTools.get(row.id)?.tools ?? []).map(
+        ({ name, description, readOnly }) => ({
+          name,
+          description,
+          readOnly,
+          agentAccountOnly: true,
+        }),
+      ),
     ].map((tool) => ({
       ...tool,
-      workspaceValue: workspaceMcpToolPermission(
-        { ...toolRulesOf(row), readOnly: tool.readOnly ? [tool.name] : [] },
-        tool.name,
-      ).value,
-      agentValue: agentToolPermission(
-        agentRules.get(row.id) ?? NO_AGENT_TOOL_RULES,
-        tool.name,
-      ),
+      permission: effective(tool.name),
+      workspacePermission: workspace(tool.name),
+      blockedForAgent:
+        agentToolPermission(
+          agentRules.get(row.id) ?? NO_AGENT_TOOL_RULES,
+          tool.name,
+        ) === "block",
       available: availableTo(row, agentTools.get(row.id), tool),
       ...(Object.hasOwn(row.toolsOff, tool.name)
         ? { off: row.toolsOff[tool.name] }
@@ -715,11 +752,7 @@ export function createPostgresAgentWorkspaceMcpStore(
         const locked = await lockAgentToChange(tx, input, agentId);
         if ("outcome" in locked) return locked;
         const [server] = await tx
-          .select({
-            id: workspaceMcpServers.id,
-            name: workspaceMcpServers.name,
-            tools: workspaceMcpServers.tools,
-          })
+          .select()
           .from(workspaceMcpServers)
           .where(
             and(
@@ -732,48 +765,50 @@ export function createPostgresAgentWorkspaceMcpStore(
         if (server === undefined) {
           return { outcome: "server_unknown" as const };
         }
-        const agentTools = await agentOnlyToolsOf(
-          tx,
-          [server],
-          agentSubjectOf(agentId),
-        );
-        const listed = new Set(
-          [...server.tools, ...(agentTools.get(server.id)?.tools ?? [])].map(
-            (tool) => tool.name,
+        const own = (
+          await agentOnlyToolsOf(tx, [server], agentSubjectOf(agentId))
+        ).get(server.id);
+        // The agent row's lock keeps its rules from moving under this.
+        const held =
+          (await agentToolRulesOf(tx, agentId, [server.id])).get(server.id) ??
+          NO_AGENT_TOOL_RULES;
+        const { workspace, effective } = permissionsFor(server, own, held);
+        const { permissions } = input;
+        const refusal = toolPermissionsRefusal(
+          input,
+          new Set(
+            [...server.tools, ...(own?.tools ?? [])].map((tool) => tool.name),
           ),
+          effective,
         );
-        const [held] = await tx
-          .select({ blocked: agentMcpServerSettings.blockedTools })
-          .from(agentMcpServerSettings)
-          .where(
-            and(
-              eq(agentMcpServerSettings.agentId, agentId),
-              eq(agentMcpServerSettings.serverId, server.id),
-            ),
-          )
-          .for("update");
-        const before = [...(held?.blocked ?? [])].sort();
-        const blocks = (names: readonly string[]) =>
-          Object.fromEntries(names.map((name) => [name, "block"]));
-        const { stale, words } = savedToolWords({
-          listed,
-          // Only blocks are kept here, and those stay either way.
-          whole: false,
-          stored: blocks(before),
-          expected: blocks(input.expectedBlocked),
-          next: blocks(input.blocked),
-        });
-        if (stale) return { outcome: "stale" as const };
-        const unknown = input.blocked.find((name) => !listed.has(name));
-        if (unknown !== undefined) {
-          return { outcome: "tool_unknown" as const, tool: unknown };
+        if (refusal !== null) return refusal;
+        const names = Object.keys(permissions).sort();
+        const wanted = (name: string) => permissions[name] ?? "block";
+        const loose = names.find(
+          (name) =>
+            stricterPermission(workspace(name), wanted(name)) !== wanted(name),
+        );
+        if (loose !== undefined) {
+          return { outcome: "too_loose" as const, tool: loose };
         }
-        const after = Object.keys(words).sort();
-        if (JSON.stringify(before) === JSON.stringify(after)) {
+        if (
+          names.every(
+            (name) => agentToolPermission(held, name) === wanted(name),
+          )
+        ) {
           return { outcome: "saved" as const, receiptId: null };
         }
+        const kept = (
+          stored: readonly string[],
+          has: (name: string) => boolean,
+        ) =>
+          [
+            ...stored.filter((name) => !names.includes(name)),
+            ...names.filter(has),
+          ].sort();
         const saved = {
-          blockedTools: after,
+          blockedTools: kept(held.blocked, (name) => wanted(name) !== "allow"),
+          askTools: kept(held.asks, (name) => wanted(name) === "ask"),
           blockedByUserId: input.userId,
           blockedAt: sql`now()`,
         };
@@ -800,8 +835,12 @@ export function createPostgresAgentWorkspaceMcpStore(
             agent_id: agentId,
             server_id: server.id,
             name: server.name,
-            before,
-            after,
+            before: Object.fromEntries(
+              names.map((name) => [name, effective(name)]),
+            ),
+            after: Object.fromEntries(
+              names.map((name) => [name, wanted(name)]),
+            ),
           },
         });
         return { outcome: "saved" as const, receiptId };

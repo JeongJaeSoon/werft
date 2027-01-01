@@ -16,7 +16,9 @@ export {
   WorkspaceMcpRemoteError,
 } from "../extensions/mcp/remote.ts";
 export {
+  fileToolDefault,
   mcpServerNeed,
+  startingToolDefault,
   workspaceMcpServerShapeProblem,
   workspaceMcpServerUrlProblem,
 } from "../extensions/mcp/server-shape.ts";

@@ -6,6 +6,7 @@ import {
 } from "../agents/builtin-mcp.ts";
 import { workspaceMcpLeftOutReasonSchema } from "../agents/session-extensions.ts";
 import { usingAgentSchema } from "../agents/using-agent.ts";
+import { toolPermissionSchema } from "../domain/tool-permission.ts";
 import {
   mcpConnectionAccountSchema,
   mcpServerIconSchema,
@@ -174,25 +175,7 @@ const scopeSchema = z
     message: "must be space-separated scope tokens",
   });
 
-/**
- * What a server lets through of a tool no owner chose for: `read_only` lets
- * only the tools the server marks `readOnlyHint: true`, `allow_all` every
- * one. A server registered from this release starts `read_only`; one
- * registered before keeps `allow_all`.
- */
-export const workspaceMcpToolDefaultSchema = z.enum(["allow_all", "read_only"]);
-export type WorkspaceMcpToolDefault = z.infer<
-  typeof workspaceMcpToolDefaultSchema
->;
-export const workspaceMcpToolChoiceSchema = z.enum(["allow", "block"]);
-
 const toolNameSchema = z.string().min(1).max(128);
-
-/** An owner's word by tool name; a tool left out follows `tool_default`. */
-const toolChoicesSchema = z.record(
-  toolNameSchema,
-  workspaceMcpToolChoiceSchema,
-);
 
 /** What a connection's answers say of its server's changed tools. */
 const toolChangeFields = {
@@ -208,17 +191,15 @@ export const workspaceMcpToolSchema = z
     description: z.string().max(WORKSPACE_MCP_TOOL_DESCRIPTION_MAX).nullable(),
     /** The server marked it `readOnlyHint: true` when the list was last read. */
     read_only: z.boolean(),
-    /** An owner's word for it; null follows the server's `tool_default`. */
-    choice: workspaceMcpToolChoiceSchema.nullable(),
-    /** Agents may call it, unless an agent manager blocks it for one. */
-    allowed: z.boolean(),
+    /** What holds for every agent; an agent manager may set a stricter one. */
+    permission: toolPermissionSchema,
     /**
      * Neither the workspace's account nor an agent's own is connected and
-     * listed it now: no agent can call it with either, whatever `allowed`
+     * listed it now: no agent can call it with either, whatever `permission`
      * says. Absent while one is, and from a release before it.
      */
     unavailable: z.literal(true).optional(),
-    /** Set while it waits for an owner's word, which its `choice` then is. */
+    /** Set while it is blocked until an owner chooses for it, with why. */
     off: mcpToolOffReasonSchema.optional(),
     /**
      * The server lists it to agents' own accounts and not to the workspace's:
@@ -299,7 +280,6 @@ export const workspaceMcpServerSchema = z
         account: mcpConnectionAccountSchema.optional(),
       })
       .strict(),
-    tool_default: workspaceMcpToolDefaultSchema,
     tools: z.array(workspaceMcpToolSchema),
     unlisted_tools_off: z
       .array(
@@ -313,16 +293,8 @@ export const workspaceMcpServerSchema = z
       .optional()
       .meta({
         description:
-          "Tools off until an owner gives a word for them that are not in `tools` now. An account may still have one, or be listed it again. Absent when there is none.",
+          "Tools blocked until an owner chooses for them that are not in `tools` now. An account may still have one, or be listed it again. Absent when there is none.",
       }),
-    /**
-     * Absent when a save drops none, and from a release before it, which says
-     * nothing of what its save drops.
-     */
-    tool_allows_dropped: z.array(z.string()).optional().meta({
-      description:
-        "The tools the server no longer lists whose `allow` the next save of its tool rules drops, by name; that save's receipt names them in `dropped_allows`. Absent when there is none.",
-    }),
     /** Tools the server listed that no session can call: a bad or repeated name. */
     tools_skipped: z.number().int().nonnegative(),
     tools_read_at: timestampSchema.nullable(),
@@ -342,11 +314,6 @@ export const workspaceMcpServerSchema = z
      * release before it, and null on a list read before it until read again.
      */
     tools_unlistable: workspaceMcpUnlistableSchema.nullable().optional(),
-    /**
-     * Whether an agent created from now on starts with the server on. An
-     * agent that exists keeps its own choice.
-     */
-    default_install: z.boolean(),
     /**
      * Imported and not yet connected in this installation: nothing uses the
      * server until `POST .../connect` ends the check. Absent once it has.
@@ -638,21 +605,32 @@ export type DisconnectPersonalMcpConnectionResponse = z.infer<
 
 const LAST_READ = "as last read. Nothing changes when it is another by now.";
 
-/** Replaces the server's default and every owner word for its tools. */
-export const putWorkspaceMcpToolsRequestSchema = z
+/** By the server's own tool names. */
+const toolPermissionsSchema = z.record(toolNameSchema, toolPermissionSchema);
+
+/** What the named tools are to be from now on; the others stay as they are. */
+export const putMcpToolPermissionsRequestSchema = z
   .object({
-    tool_default: workspaceMcpToolDefaultSchema,
-    tool_choices: toolChoicesSchema,
-    expected_tool_default: workspaceMcpToolDefaultSchema.meta({
-      description: `The server's \`tool_default\` ${LAST_READ}`,
-    }),
-    expected_tool_choices: toolChoicesSchema.meta({
-      description: `The owners' words by tool name ${LAST_READ}`,
+    permissions: toolPermissionsSchema,
+    expected_permissions: toolPermissionsSchema.meta({
+      description: `The \`permission\` of each tool named in \`permissions\`, ${LAST_READ}`,
     }),
   })
-  .strict();
-export type PutWorkspaceMcpToolsRequest = z.infer<
-  typeof putWorkspaceMcpToolsRequestSchema
+  .strict()
+  .refine(
+    ({ permissions, expected_permissions: expected }) =>
+      Object.keys(permissions).length > 0 &&
+      Object.keys({ ...permissions, ...expected }).every(
+        (name) =>
+          Object.hasOwn(permissions, name) && Object.hasOwn(expected, name),
+      ),
+    {
+      path: ["expected_permissions"],
+      message: "must name the tools `permissions` does, one at least",
+    },
+  );
+export type PutMcpToolPermissionsRequest = z.infer<
+  typeof putMcpToolPermissionsRequestSchema
 >;
 
 /** `receipt_id` is null when the server already had these. */
@@ -664,24 +642,6 @@ export const putWorkspaceMcpToolsResponseSchema = z
   .strict();
 export type PutWorkspaceMcpToolsResponse = z.infer<
   typeof putWorkspaceMcpToolsResponseSchema
->;
-
-export const putWorkspaceMcpDefaultInstallRequestSchema = z
-  .object({ default_install: z.boolean() })
-  .strict();
-export type PutWorkspaceMcpDefaultInstallRequest = z.infer<
-  typeof putWorkspaceMcpDefaultInstallRequestSchema
->;
-
-/** `receipt_id` is null when the server already had it. */
-export const putWorkspaceMcpDefaultInstallResponseSchema = z
-  .object({
-    server: workspaceMcpServerSchema,
-    receipt_id: receiptIdSchema.nullable(),
-  })
-  .strict();
-export type PutWorkspaceMcpDefaultInstallResponse = z.infer<
-  typeof putWorkspaceMcpDefaultInstallResponseSchema
 >;
 
 /**
@@ -796,19 +756,22 @@ export const agentWorkspaceMcpServerSchema = z
     /** Whose external account the agent's calls run as. */
     connected_by: personSchema.nullable(),
     tool_count: z.number().int().nonnegative(),
-    tool_default: workspaceMcpToolDefaultSchema,
     /** The tools last read from the server, by name. */
     tools: z.array(
       z
         .object({
           name: z.string().min(1),
+          description: z
+            .string()
+            .max(WORKSPACE_MCP_TOOL_DESCRIPTION_MAX)
+            .nullable(),
           read_only: z.boolean(),
-          /** The workspace's rules let agents call it. */
-          workspace_allowed: z.boolean(),
-          /** Set while it waits for a workspace owner to turn it on. */
+          /** What holds for this agent: the stricter of the workspace's and its own. */
+          permission: toolPermissionSchema,
+          /** The loosest the agent can have. */
+          workspace_permission: toolPermissionSchema,
+          /** Set while it is blocked until a workspace owner chooses for it. */
           off: mcpToolOffReasonSchema.optional(),
-          /** An agent manager blocked it for this agent. */
-          agent_blocked: z.boolean(),
           /**
            * The account the agent's calls use (its own once it has one, else
            * the workspace's) is not connected now, or is not listed it.
@@ -888,24 +851,7 @@ export const agentWorkspaceMcpToolsParamsSchema = z
   .object({ id: z.uuid(), server_id: workspaceMcpServerIdSchema })
   .strict();
 
-/**
- * The tools of one server the agent may not call, each as `block`; every
- * other tool follows the workspace's rules. An agent narrows them only:
- * `allow` is refused.
- */
-export const putAgentWorkspaceMcpToolsRequestSchema = z
-  .object({
-    tool_choices: toolChoicesSchema,
-    expected_tool_choices: toolChoicesSchema.meta({
-      description: `The tools blocked for the agent, each as \`block\`, ${LAST_READ}`,
-    }),
-  })
-  .strict();
-export type PutAgentWorkspaceMcpToolsRequest = z.infer<
-  typeof putAgentWorkspaceMcpToolsRequestSchema
->;
-
-/** `receipt_id` is null when the agent already blocked these. */
+/** `receipt_id` is null when the agent already had these. */
 export const putAgentWorkspaceMcpToolsResponseSchema = z
   .object({
     servers: agentWorkspaceMcpServerListSchema,

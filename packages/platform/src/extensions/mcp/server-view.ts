@@ -10,12 +10,10 @@ import {
   type WorkspaceMcpToolRules,
   workspaceMcpToolPermission,
 } from "../../catalog/index.ts";
-import {
-  droppedToolAllows,
-  type ListedWorkspaceMcpTool,
-  toolListIsWhole,
-  type WorkspaceMcpHeldToolList,
-  type WorkspaceMcpServerRecord,
+import type {
+  ListedWorkspaceMcpTool,
+  WorkspaceMcpHeldToolList,
+  WorkspaceMcpServerRecord,
 } from "../ports/workspace-mcp-store.ts";
 import { iconView } from "./server-icon.ts";
 import { whyNoSessionCarries } from "./session-extension-order.ts";
@@ -96,10 +94,6 @@ export const toolsUnreadView = ({
 }: WorkspaceMcpServerRecord["connection"]) =>
   toolsUnread === null ? {} : { tools_unread: toolsUnread };
 
-/** A default a later release stored lets as much through as `read_only`. */
-export const toolDefaultView = (value: string) =>
-  value === "allow_all" ? "allow_all" : "read_only";
-
 const unlistableView = (
   value: WorkspaceMcpServerRecord["toolsUnlistable"],
 ): WorkspaceMcpServer["tools_unlistable"] => {
@@ -116,9 +110,6 @@ function toolView(
   tool: ListedWorkspaceMcpTool,
   available: boolean,
 ): WorkspaceMcpServer["tools"][number] {
-  const choice = Object.hasOwn(record.toolChoices, tool.name)
-    ? record.toolChoices[tool.name]
-    : undefined;
   const rules = {
     ...workspaceMcpToolRulesOf(record),
     readOnly: tool.readOnly ? [tool.name] : [],
@@ -127,9 +118,7 @@ function toolView(
     name: tool.name,
     description: tool.description,
     read_only: tool.readOnly,
-    choice:
-      choice === undefined ? null : choice === "allow" ? "allow" : "block",
-    allowed: workspaceMcpToolPermission(rules, tool.name).value !== "block",
+    permission: workspaceMcpToolPermission(rules, tool.name).value,
     ...(available ? {} : { unavailable: true as const }),
     ...offView(record.toolsOff, tool.name),
   };
@@ -175,7 +164,6 @@ export function workspaceMcpServerViewOf(
       access_expires_at: connection.accessExpiresAt?.toISOString() ?? null,
       ...accountView(connection),
     },
-    tool_default: toolDefaultView(record.toolDefault),
     tools: [
       ...record.tools.map((tool) =>
         toolView(
@@ -190,7 +178,6 @@ export function workspaceMcpServerViewOf(
       })),
     ],
     ...unlistedOffView(record),
-    ...droppedAllowsView(record),
     tools_skipped: record.toolsSkipped,
     tools_read_at: record.toolsReadAt?.toISOString() ?? null,
     ...toolsUnreadView(connection),
@@ -213,7 +200,6 @@ export function workspaceMcpServerViewOf(
       toolsIncomplete: record.toolsIncomplete,
     }),
     tools_unlistable: unlistableView(record.toolsUnlistable),
-    default_install: record.defaultInstall,
     ...(record.network === "unchecked" ? { unchecked: true } : {}),
     created_by: person(record.createdBy),
     created_at: record.createdAt.toISOString(),
@@ -230,19 +216,6 @@ function unlistedOffView(
     .filter(([name]) => !listed.has(name))
     .map(([name, reason]) => ({ name, reason }));
   return off.length === 0 ? {} : { unlisted_tools_off: off };
-}
-
-function droppedAllowsView(
-  record: WorkspaceMcpServerRecord,
-): Pick<WorkspaceMcpServer, "tool_allows_dropped"> {
-  const names = droppedToolAllows({
-    listed: new Set(
-      [...record.tools, ...record.agentTools].map((tool) => tool.name),
-    ),
-    whole: toolListIsWhole(record, record.connection) && record.agentToolsWhole,
-    stored: record.toolChoices,
-  });
-  return names.length === 0 ? {} : { tool_allows_dropped: names };
 }
 
 function sessionLeftOutView(

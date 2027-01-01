@@ -40,9 +40,10 @@ export const anyMcpToolChange = (changes: McpToolListChanges): boolean =>
  * - one the account was not listed before is off, whatever the server's
  *   default. Not on the account's first read (`before` null), which goes by
  *   the default, nor one the rules already stand for: the workspace's own
- *   list has it, or an owner allowed it and a shared list has it.
- * - where only reading tools go through, one that now writes is off even if an
- *   owner allowed it as one that reads, and one that now reads stays off.
+ *   list has it, or an owner gave it a word and a shared list has it.
+ * - one that now writes is off even if an owner gave it a word as one that
+ *   reads. Where only reading tools start allowed, one that now reads stays
+ *   off.
  *
  * `off` is what was off until now. All of it stays, in this list or not: a
  * list is no proof that no account has the tool, so only a person's word for
@@ -65,7 +66,6 @@ export function mcpToolsOffAfter(input: {
   found: Map<string, McpToolOffReason>;
 } {
   const { before, workspace, others, choices } = input;
-  const readOnlyServer = input.toolDefault !== "allow_all";
   const inWorkspace = (name: string) => {
     const mark = workspace?.get(name);
     return mark === undefined ? undefined : new Set([mark]);
@@ -80,14 +80,14 @@ export function mcpToolsOffAfter(input: {
     if (before !== null && !before.has(name) && elsewhere === undefined) {
       return "new";
     }
-    if (!readOnlyServer) return null;
     const was = before?.get(name);
     const read =
       was === undefined
         ? elsewhere !== undefined && [...elsewhere].every((one) => one === true)
         : was === true;
     if (mark === false && read && !elsewhere?.has(false)) return "now_writes";
-    return mark === true &&
+    return input.toolDefault !== "allow_all" &&
+      mark === true &&
       was === false &&
       !elsewhere?.has(true) &&
       !Object.hasOwn(choices, name)
@@ -96,7 +96,8 @@ export function mcpToolsOffAfter(input: {
   };
   const found = new Map(
     [...input.now].flatMap(([name, mark]) => {
-      if (Object.hasOwn(choices, name) && choices[name] !== "allow") return [];
+      const word = Object.hasOwn(choices, name) ? choices[name] : undefined;
+      if (word !== undefined && word !== "allow" && word !== "ask") return [];
       const reason = reasonOf(name, mark);
       return reason === null ? [] : [[name, reason] as const];
     }),

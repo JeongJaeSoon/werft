@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { TOOL_PERMISSIONS } from "@werft-ai/contracts";
+import { TOOL_PERMISSIONS, type ToolPermission } from "@werft-ai/contracts";
 import { deniedMcpTools } from "./bindings.ts";
 import {
   judgedWorkspaceMcpTools,
@@ -270,7 +270,7 @@ describe("workspaceMcpToolPermission", () => {
     );
 
   // Rows are the workspace's value, columns the agent's: allow, ask, block.
-  const STRICTER = [
+  const STRICTER: ToolPermission[][] = [
     ["allow", "ask", "block"],
     ["ask", "ask", "block"],
     ["block", "block", "block"],

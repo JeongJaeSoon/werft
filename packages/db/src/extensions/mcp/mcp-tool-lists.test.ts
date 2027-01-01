@@ -224,8 +224,7 @@ describe("the tools a server lists to each account", () => {
 
     expect(await inWorkspace(at.admin)).toMatchObject({
       read_only: false,
-      choice: null,
-      allowed: false,
+      permission: "block",
       agent_account_only: true,
     });
     await expect(inWorkspace(at.ada)).rejects.toMatchObject({
@@ -241,25 +240,22 @@ describe("the tools a server lists to each account", () => {
     expect(await onTab(at.admin, other)).toBeUndefined();
 
     await at.service.putTools(at.admin, at.server.id, {
-      tool_default: "read_only",
-      tool_choices: { file_report: "allow" },
-      expected_tool_default: "read_only",
-      expected_tool_choices: {},
+      permissions: { file_report: "allow" },
+      expected_permissions: { file_report: "block" },
     });
-    expect(await inWorkspace(at.admin)).toMatchObject({
-      choice: "allow",
-      allowed: true,
-    });
+    expect(await inWorkspace(at.admin)).toMatchObject({ permission: "allow" });
     expect(await onTab(lead)).toMatchObject({
-      workspace_allowed: true,
-      agent_blocked: false,
+      permission: "allow",
       agent_account_only: true,
     });
     await at.agentTab.putTools(lead, at.agentId, at.server.id, {
-      tool_choices: { file_report: "block" },
-      expected_tool_choices: {},
+      permissions: { file_report: "block" },
+      expected_permissions: { file_report: "allow" },
     });
-    expect(await onTab(lead)).toMatchObject({ agent_blocked: true });
+    expect(await onTab(lead)).toMatchObject({
+      permission: "block",
+      workspace_permission: "allow",
+    });
     // A plain member of its team reads the agent's settings and manages none.
     const published = { workspaceId: at.ws, agentId: at.agentId };
     await activateRelease(db, await makeFixtureRelease(db, published));
@@ -273,20 +269,11 @@ describe("the tools a server lists to each account", () => {
     await at.service.putPersonalBearerToken(at.ada, at.server.id, {
       token: at.account({ name: "my_drafts" }),
     });
-    const tool_choices = { my_drafts: "block" } as const;
+    const permissions = { my_drafts: "block" } as const;
+    const request = { permissions, expected_permissions: permissions };
     for (const naming of [
-      () =>
-        at.service.putTools(at.admin, at.server.id, {
-          tool_default: "read_only",
-          tool_choices,
-          expected_tool_default: "read_only",
-          expected_tool_choices: {},
-        }),
-      () =>
-        at.agentTab.putTools(at.admin, at.agentId, at.server.id, {
-          tool_choices,
-          expected_tool_choices: {},
-        }),
+      () => at.service.putTools(at.admin, at.server.id, request),
+      () => at.agentTab.putTools(at.admin, at.agentId, at.server.id, request),
     ]) {
       await expect(naming()).rejects.toMatchObject({
         details: { reason_code: "tool_unknown" },
@@ -304,29 +291,21 @@ describe("the tools a server lists to each account", () => {
     await connect(own);
     const allow = { file_report: "allow" } as const;
     const save = async (
-      search: Record<string, "allow">,
-      before: Record<string, "allow">,
+      permissions: Record<string, "allow">,
+      expected_permissions: Record<string, "allow" | "block">,
     ) => {
       await at.service.putTools(at.admin, at.server.id, {
-        tool_default: "read_only",
-        tool_choices: search,
-        expected_tool_default: "read_only",
-        expected_tool_choices: before,
+        permissions,
+        expected_permissions,
       });
       return (await at.store.get(at.ws, at.server.id))?.toolChoices;
     };
-    const dropped = async () =>
-      (await at.service.list(at.admin)).items[0]?.tool_allows_dropped;
-    expect(await save(allow, {})).toEqual(allow);
-    expect(await dropped()).toBeUndefined();
+    const search = { search: "allow" } as const;
+    expect(await save(allow, { file_report: "block" })).toEqual(allow);
 
     // One the server refuses: the agent's tools are unread, and not gone.
     await connect(fresh());
-    expect(await dropped()).toBeUndefined();
-    expect(await save({ search: "allow" }, {})).toEqual({
-      ...allow,
-      search: "allow",
-    });
+    expect(await save(search, search)).toEqual({ ...allow, ...search });
 
     await connect(own);
     at.shown.set(own, [read("search")]);
@@ -341,11 +320,9 @@ describe("the tools a server lists to each account", () => {
         })
         .where(eq(workspaceMcpConnections.subject, `agent:${at.agentId}`));
     await stands("needs_reauth");
-    expect(await dropped()).toBeUndefined();
+    expect(await save(search, search)).toEqual({ ...allow, ...search });
     await stands("active");
-    expect(await dropped()).toEqual(["file_report"]);
-    expect(await save({}, { search: "allow" })).toEqual({});
-    expect(await dropped()).toBeUndefined();
+    expect(await save(search, search)).toEqual(search);
   });
 
   test("disconnecting takes the list away, and connecting anew reads another", async () => {
@@ -462,19 +439,18 @@ describe("the tools a server lists to each account", () => {
 
     test("connecting again reads the tools anew: one that is gone leaves the list, and every word given for them stays", async () => {
       const at = await world();
-      const tool_choices = { search: "allow", close: "block" } as const;
+      const permissions = { search: "allow", close: "block" } as const;
       await at.service.putBearerToken(at.admin, at.server.id, {
         token: at.account(read("search"), read("close"), read("old")),
       });
       await at.service.putTools(at.admin, at.server.id, {
-        tool_default: "allow_all",
-        tool_choices,
-        expected_tool_default: "read_only",
-        expected_tool_choices: {},
+        permissions,
+        // `close` came with a list read again, so it is off.
+        expected_permissions: { search: "allow", close: "block" },
       });
       await at.agentTab.putTools(at.admin, at.agentId, at.server.id, {
-        tool_choices: { search: "block" },
-        expected_tool_choices: {},
+        permissions: { search: "block" },
+        expected_permissions: { search: "allow" },
       });
       await at.service.disconnect(at.admin, at.server.id);
       expect(await shownOn(at)).toEqual(
@@ -486,12 +462,14 @@ describe("the tools a server lists to each account", () => {
       });
       expect(await shownOn(at)).toEqual(both({ search: true, close: true }));
       expect((await at.store.get(at.ws, at.server.id))?.toolChoices).toEqual(
-        tool_choices,
+        permissions,
       );
       const [row] = (await at.agentTab.list(at.admin, at.agentId)).items;
-      expect(
-        row?.tools.filter((tool) => tool.agent_blocked).map(({ name }) => name),
-      ).toEqual(["search"]);
+      expect(row?.tools[0]).toMatchObject({
+        name: "search",
+        permission: "block",
+        workspace_permission: "allow",
+      });
     });
 
     describe("an agent whose managing team changed is not shown the tools of accounts the team before connected", () => {
@@ -936,21 +914,24 @@ describe("the tools a server lists to each account", () => {
           "block",
       );
   };
-  const rule = (
-    at: World,
-    tool_default: "allow_all" | "read_only",
-    tool_choices: Record<string, "allow" | "block"> = {},
-    before: Record<string, "allow" | "block"> = {},
-  ) =>
-    at.store.get(at.ws, at.server.id).then((record) =>
-      at.service.putTools(at.admin, at.server.id, {
-        tool_default,
-        tool_choices,
-        expected_tool_default:
-          record?.toolDefault === "allow_all" ? "allow_all" : "read_only",
-        expected_tool_choices: before,
-      }),
-    );
+  const startWith = (at: World, toolDefault: "allow_all" | "read_only") =>
+    db
+      .update(workspaceMcpServers)
+      .set({ toolDefault })
+      .where(eq(workspaceMcpServers.id, at.server.id));
+  /** An owner allows these, each as they see it now. */
+  const allow = async (at: World, ...names: string[]) => {
+    const seen = (await at.service.list(at.admin)).items[0]?.tools ?? [];
+    return at.service.putTools(at.admin, at.server.id, {
+      permissions: Object.fromEntries(names.map((name) => [name, "allow"])),
+      expected_permissions: Object.fromEntries(
+        names.map((name) => [
+          name,
+          seen.find((tool) => tool.name === name)?.permission ?? "block",
+        ]),
+      ),
+    });
+  };
   const receiptsOf = async (at: World, operation: string) =>
     (
       await db
@@ -967,7 +948,7 @@ describe("the tools a server lists to each account", () => {
       for (const byDefault of ["allow_all", "read_only"] as const) {
         test(`${byDefault}: what the first read finds goes by the default, and a tool found later is off, by a new sign-in too`, async () => {
           const at = await world();
-          await rule(at, byDefault);
+          await startWith(at, byDefault);
           const own = await PLACES[place](at);
           expect(await callable(at, own)).toEqual(["search"]);
 
@@ -1117,7 +1098,7 @@ describe("the tools a server lists to each account", () => {
   ] as const) {
     test(`${byDefault}: an agent first connected after the tools changed goes by the default for those alone, on each screen as it stands`, async () => {
       const at = await world();
-      await rule(at, byDefault);
+      await startWith(at, byDefault);
       const shared = await PLACES.workspace(at);
       const now = [read("search"), read("look"), write("create")];
       shared.list(...now);
@@ -1150,19 +1131,19 @@ describe("the tools a server lists to each account", () => {
   test("an allow given for a tool that read goes once it writes, so a later save does not send it back", async () => {
     const at = await world();
     const shared = await PLACES.workspace(at);
-    await rule(at, "read_only", { search: "allow" });
+    await allow(at, "search");
     shared.list(write("search"));
     await shared.refresh();
     const [listed] = (await at.service.list(at.admin)).items;
     expect(listed?.tools).toMatchObject([
-      { name: "search", choice: null, off: "now_writes", allowed: false },
+      { name: "search", off: "now_writes", permission: "block" },
     ]);
   });
 
   for (const place of ["workspace", "agent"] as const) {
     test(`disconnecting the ${place}'s connection and connecting it again turns no new tool on`, async () => {
       const at = await world();
-      await rule(at, "allow_all");
+      await startWith(at, "allow_all");
       const own = await PLACES[place](at);
       await (place === "workspace"
         ? at.service.disconnect(at.admin, at.server.id)
@@ -1190,44 +1171,42 @@ describe("the tools a server lists to each account", () => {
     await agents.refresh();
     const states = async () =>
       (await at.service.list(at.admin)).items[0]?.tools.map(
-        ({ name, off, allowed }) => ({ name, off, allowed }),
+        ({ name, off, permission }) => ({ name, off, permission }),
       );
     expect(await states()).toEqual([
-      { name: "search", off: undefined, allowed: true },
-      { name: "create", off: "new", allowed: false },
-      { name: "report", off: "new", allowed: false },
+      { name: "search", off: undefined, permission: "allow" },
+      { name: "create", off: "new", permission: "block" },
+      { name: "report", off: "new", permission: "block" },
     ]);
     const onTab = (await at.agentTab.list(lead, at.agentId)).items[0]?.tools;
     expect(onTab?.find(({ name }) => name === "report")).toMatchObject({
       off: "new",
-      workspace_allowed: false,
+      workspace_permission: "block",
     });
 
     const turnOn = { create: "allow", report: "allow" } as const;
+    const off = { create: "block", report: "block" } as const;
     for (const caller of [lead, at.ada]) {
       await expect(
         at.service.putTools(caller, at.server.id, {
-          tool_default: "read_only",
-          tool_choices: turnOn,
-          expected_tool_default: "read_only",
-          expected_tool_choices: {},
+          permissions: turnOn,
+          expected_permissions: off,
         }),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
     }
     // A save that gives a tool no word leaves it off.
-    await rule(at, "allow_all");
+    await allow(at, "search");
     expect(await callable(at, shared)).toEqual(["search"]);
 
-    await rule(at, "allow_all", turnOn);
+    await allow(at, "create", "report");
     expect(await callable(at, shared)).toEqual(["search", "create"]);
     expect(await callable(at, agents)).toEqual(["search", "report"]);
     const [saved] = (await receiptsOf(at, "set_workspace_mcp_tools")).slice(-1);
     expect(saved).toMatchObject({
-      before: { tools_off: ["create", "report"] },
-      after: { tool_choices: turnOn },
+      before: off,
+      after: turnOn,
       actor: { actor_user_id: idOf(at.admin) },
     });
-    expect(JSON.stringify(saved).match(/tools_off/g)).toHaveLength(1);
   });
 
   const standingOf = (at: World) =>
@@ -1305,11 +1284,11 @@ describe("the tools a server lists to each account", () => {
     };
     expect(await told()).toEqual([["create", "look"]]);
 
-    await rule(at, "read_only", { look: "allow" });
+    await allow(at, "look");
     expect(await told()).toEqual([["create"]]);
     await at.agentTab.putTools(at.admin, at.agentId, at.server.id, {
-      tool_choices: { create: "block" },
-      expected_tool_choices: {},
+      permissions: { create: "block" },
+      expected_permissions: { create: "block" },
     });
     expect(await told()).toEqual([[]]);
   });
@@ -1381,7 +1360,7 @@ describe("the tools a server lists to each account", () => {
     expect(item?.tools_off).toEqual([
       { name: "look", reason: "new", can_turn_on: false },
     ]);
-    await rule(at, "read_only", { look: "allow" });
+    await allow(at, "look");
     expect(await callable(at, own)).toEqual(["search", "look"]);
   });
 
@@ -1431,7 +1410,7 @@ describe("the tools a server lists to each account", () => {
   for (const [how, goes] of Object.entries(GONE)) {
     test(`a tool off stays off, and one listed since is off, for an agent whose connection ${how}, until an owner turns it on`, async () => {
       const at = await world();
-      await rule(at, "allow_all");
+      await startWith(at, "allow_all");
       const common = await PLACES.workspace(at);
       const own = await PLACES.agent(at);
       own.list(read("search"), write("wipe"));
@@ -1445,14 +1424,14 @@ describe("the tools a server lists to each account", () => {
       await own.reconnect(read("search"), write("wipe"), write("later"));
       expect(await callable(at, own)).toEqual(["search"]);
 
-      await rule(at, "allow_all", { wipe: "allow" });
+      await allow(at, "wipe");
       expect(await callable(at, own)).toEqual(["search", "wipe"]);
     });
   }
 
   test("a tool off that leaves the workspace's list stays off for a person still listed it, and an owner may turn it on there", async () => {
     const at = await world();
-    await rule(at, "allow_all");
+    await startWith(at, "allow_all");
     const common = await PLACES.workspace(at);
     const own = await PLACES.person(at);
     const now = [read("search"), write("wipe")];
@@ -1473,7 +1452,7 @@ describe("the tools a server lists to each account", () => {
     expect(settings?.unlisted_tools_off).toEqual([
       { name: "wipe", reason: "new" },
     ]);
-    await rule(at, "allow_all", { wipe: "allow" });
+    await allow(at, "wipe");
     for (const one of [own, later]) {
       expect(await callable(at, one)).toEqual(["search", "wipe"]);
     }
@@ -1489,7 +1468,7 @@ describe("the tools a server lists to each account", () => {
     for (const byDefault of ["allow_all", "read_only"] as const) {
       test(`${byDefault}: what an agent is listed on its first connection goes by the default for it alone, and is off on the ${place}'s connection`, async () => {
         const at = await world();
-        await rule(at, byDefault);
+        await startWith(at, byDefault);
         const before = await connected(at);
         const now = [read("search"), read("look"), write("wipe")];
         const first =
@@ -1505,7 +1484,7 @@ describe("the tools a server lists to each account", () => {
         await own.refresh();
         expect(await callable(at, own)).toEqual(first);
 
-        await rule(at, byDefault, { look: "allow", wipe: "allow" });
+        await allow(at, "look", "wipe");
         if (place === "person") {
           await at.service.turnOnPersonalTools(at.ada, at.server.id, {
             tools: ["look", "wipe"],
@@ -1566,7 +1545,9 @@ describe("the tools a server lists to each account", () => {
       if (place === "agent") {
         const tab = (await at.agentTab.list(at.admin, at.agentId)).items[0];
         expect(tab?.tools.flatMap(({ off }) => off ?? [])).toEqual([]);
-        expect(tab?.tools.every((tool) => tool.workspace_allowed)).toBe(true);
+        expect(
+          tab?.tools.every((tool) => tool.workspace_permission === "allow"),
+        ).toBe(true);
       } else {
         const [mine] = (await at.service.listPersonal(at.ada)).items;
         expect(mine?.tools_off).toBeUndefined();

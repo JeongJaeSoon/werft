@@ -13,14 +13,12 @@ import {
   type PersonalMcpConnection,
   type PersonalMcpConnectionList,
   type PutMcpServiceAccountRequest,
+  type PutMcpToolPermissionsRequest,
   type PutWorkspaceMcpAcceptedAuthKindsRequest,
   type PutWorkspaceMcpAcceptedAuthKindsResponse,
   type PutWorkspaceMcpBearerTokenRequest,
   type PutWorkspaceMcpConnectionLayersRequest,
-  type PutWorkspaceMcpDefaultInstallRequest,
-  type PutWorkspaceMcpDefaultInstallResponse,
   type PutWorkspaceMcpOAuthClientRequest,
-  type PutWorkspaceMcpToolsRequest,
   type PutWorkspaceMcpToolsResponse,
   type StartWorkspaceMcpOAuthResponse,
   type TurnOnPersonalMcpToolsRequest,
@@ -1050,48 +1048,24 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
 
     revokeDue,
 
-    /**
-     * Sets what the server's tools a tool no owner chose for gets, and the
-     * owner's word by tool. Every named tool must be in the list last read.
-     */
+    /** Every named tool must be in the list last read. */
     async putTools(
       caller: Caller,
       serverId: string,
-      request: PutWorkspaceMcpToolsRequest,
+      request: PutMcpToolPermissionsRequest,
     ): Promise<PutWorkspaceMcpToolsResponse> {
       const check = await manager(caller);
       // A save before the first read would drop the choices imported with it.
       await refuseUnchecked(caller, serverId);
-      const saved = await store.setToolRules({
+      const saved = await store.setToolPermissions({
         ...check,
         workspaceId: caller.ownerId,
         serverId,
-        toolDefault: request.tool_default,
-        choices: request.tool_choices,
-        expected: {
-          toolDefault: request.expected_tool_default,
-          choices: request.expected_tool_choices,
-        },
+        permissions: request.permissions,
+        expected: request.expected_permissions,
       });
       if (saved.outcome === "stale") throw SAVED_SINCE();
-      if ("tool" in saved) throw toolRefused("tool_choices", saved);
-      if (saved.outcome !== "saved") throw notDone(saved.outcome);
-      return { server: view(saved.record), receipt_id: saved.receiptId };
-    },
-
-    /** Whether an agent created from now on starts with the server on. */
-    async putDefaultInstall(
-      caller: Caller,
-      serverId: string,
-      request: PutWorkspaceMcpDefaultInstallRequest,
-    ): Promise<PutWorkspaceMcpDefaultInstallResponse> {
-      const check = await manager(caller);
-      const saved = await store.setDefaultInstall({
-        ...check,
-        workspaceId: caller.ownerId,
-        serverId,
-        defaultInstall: request.default_install,
-      });
+      if ("tool" in saved) throw toolRefused("permissions", saved);
       if (saved.outcome !== "saved") throw notDone(saved.outcome);
       return { server: view(saved.record), receipt_id: saved.receiptId };
     },

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { type Caller, SecretKey } from "@werft-ai/platform";
+import type { Caller } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -26,7 +26,6 @@ import {
   type World,
 } from "../../testing/default-install-world.ts";
 import { idOf, person } from "../../testing/people.ts";
-import { createPostgresWorkspaceMcpStore } from "../mcp/workspace-mcp.ts";
 import { createPostgresSkillDefaultInstallStore } from "./default-installs.ts";
 
 describe("default installs reach only agents created after them", () => {
@@ -82,26 +81,6 @@ describe("default installs reach only agents created after them", () => {
       defaultInstall: on,
       principal: by ?? w.owner,
     });
-  const servers = () =>
-    createPostgresWorkspaceMcpStore(
-      db,
-      SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
-    );
-  const setServerAs = (
-    w: World,
-    serverId: string,
-    on: boolean,
-    by: Caller = w.owner,
-  ) =>
-    servers().setDefaultInstall({
-      principal: by,
-      actorUserId: idOf(by),
-      workspaceId: w.ws,
-      serverId,
-      defaultInstall: on,
-    });
-  const setServer = (w: World, serverId: string, on: boolean) =>
-    setServerAs(w, serverId, on);
 
   const skillsOf = (agentId: string) => readSkills(db, agentId);
   const offOf = async (agentId: string) =>
@@ -209,63 +188,22 @@ describe("default installs reach only agents created after them", () => {
     expect(await skillsOf(await newAgent(w))).toEqual([]);
   });
 
-  test("a server turned off, and one whose connection is not active, start off for an agent created after; agents that existed keep theirs", async () => {
+  test("a server whose connection is not active starts off for a new agent, and every other on", async () => {
     const w = await world();
-    const open = await server(w, "open", "none");
-    const connected = await server(w, "connected", "bearer", "active");
+    await server(w, "open", "none");
+    await server(w, "connected", "bearer", "active");
     const signedOut = await server(w, "signed-out", "bearer", "none");
     const neverConnected = await server(w, "never", "bearer");
-    const before = await newAgent(w);
-    expect(await offOf(before)).toEqual([signedOut, neverConnected].sort());
-    const saved = await setServer(w, open, false);
-    expect(saved).toMatchObject({
-      outcome: "saved",
-      receiptId: expect.any(String),
-    });
-    if (saved.outcome === "saved") {
-      expect(saved.record.defaultInstall).toBe(false);
-    }
-    const after = await newAgent(w);
-    expect(await offOf(after)).toEqual(
-      [open, signedOut, neverConnected].sort(),
+    expect(await offOf(await newAgent(w))).toEqual(
+      [signedOut, neverConnected].sort(),
     );
-    expect(await offOf(before)).toEqual([signedOut, neverConnected].sort());
-    expect(await setServer(w, open, true)).toMatchObject({
-      receiptId: expect.any(String),
-    });
-    expect(await offOf(await newAgent(w))).not.toContain(open);
-    expect(await offOf(await newAgent(w))).not.toContain(connected);
   });
 
-  test("a member and a manager of another workspace may not set a server's default install", async () => {
-    const w = await world();
-    const serverId = await server(w, "open", "none");
-    const other = await world();
-    const refused = [await person(db, w.ws, "member"), other.owner];
-    for (const by of refused) {
-      expect((await setServerAs(w, serverId, false, by)).outcome).toBe(
-        "actor_inactive",
-      );
-    }
-    const [row] = await db
-      .select({ on: workspaceMcpServers.defaultInstall })
-      .from(workspaceMcpServers)
-      .where(eq(workspaceMcpServers.id, serverId));
-    expect(row?.on).toBe(true);
-    expect(await offOf(await newAgent(w))).toEqual([]);
-    expect((await setServerAs(w, serverId, false)).outcome).toBe("saved");
-  });
-
-  test("an unchanged value writes no receipt; an unknown name, a member and a missing server are refused", async () => {
+  test("an unchanged value writes no receipt; an unknown name and a member are refused", async () => {
     const w = await world();
     await skill(w, "research", "current");
-    const serverId = await server(w, "open", "none");
     await setSkill(w, "research", true);
     expect(await setSkill(w, "research", true)).toEqual({
-      outcome: "saved",
-      receiptId: null,
-    });
-    expect(await setServer(w, serverId, true)).toMatchObject({
       outcome: "saved",
       receiptId: null,
     });
@@ -274,7 +212,6 @@ describe("default installs reach only agents created after them", () => {
     expect((await setSkill(w, "research", false, member)).outcome).toBe(
       "outranked",
     );
-    expect((await setServer(w, randomUUID(), false)).outcome).toBe("not_found");
     expect(await defaults().names(w.ws)).toEqual(new Set(["research"]));
     const written = await db
       .select()
