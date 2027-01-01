@@ -11,25 +11,25 @@ Transcripts, checkpoints, and outputs stay with secrets unmasked, and a default 
 
 ## Storage and deletion [#storage]
 
-"Session cleanup" below is the feature that deletes unused sessions. It is off by default. Archiving, which moves session events and model calls to the bucket, also only counts by default and moves nothing.
+"Unused session deletion" below is off by default. Archiving, which moves session events and model calls to the bucket, also only counts by default and moves nothing.
 
 | ID | What remains | Where | Secrets masked | When it is deleted |
 | --- | --- | --- | --- | --- |
-| D1 | Text people sent | PostgreSQL | No | Session cleanup |
-| D2 | Session events (answers, tool input and output, questions and permission requests) | PostgreSQL | Only known secret shapes and the secrets that run received | Moved to D3 when archived, or session cleanup |
-| D3 | Archived session events | bucket `session-archive/` | Same as D2 | Session cleanup |
+| D1 | Text people sent | PostgreSQL | No | Unused session deletion |
+| D2 | Session events (answers, tool input and output, questions and permission requests) | PostgreSQL | Only known secret shapes and the secrets that run received | Moved to D3 when archived, or unused session deletion |
+| D3 | Archived session events | bucket `session-archive/` | Same as D2 | Unused session deletion |
 | D4 | Names, times, outcomes, and token counts of tool and model calls | PostgreSQL. Old model calls in bucket `model-call-archive/` | Holds no body | Never |
 | D5 | Tool permission audit (tool, decision, hash and size of the input) | PostgreSQL | Holds no body | Never |
 | D6 | Change requests and results (receipts), permission decisions | PostgreSQL | Holds no secrets | Never. The screen shows only those within the set period |
 | D7 | Blocked addresses (host, port) | PostgreSQL | Holds no path or body | Never |
 | D8 | Access records of allowed connections (host, port, connection count, bytes) | PostgreSQL | Holds no path or body | Never |
-| D9 | Engine conversation transcript | bucket `sessions/<id>/` | No | Old revisions by checkpoint GC. The latest and the `3` before it by session cleanup. A bucket without object protection keeps them even after cleanup |
+| D9 | Engine conversation transcript | bucket `sessions/<id>/` | No | Old revisions by checkpoint GC. The latest and the `3` before it by unused session deletion. A bucket without object protection keeps them even after that |
 | D10 | Checkpoint (git bundle, untracked files that are not ignored) | bucket `sessions/<id>/` | No | Same as D9 |
 | D11 | Outputs (`out/` files) | bucket `sessions/<id>/` | No | Same as D9 |
 | D12 | Workspace (every file, ignored files included) | Docker volume / PVC | No | `24` hours by default after a session stops (a paused one only if it has a restore point). `14` days for a session closed without a decision. No limit for a `recovery_required` session |
 | D13 | Memory | PostgreSQL | Masked when read. Content with a key shape is not remembered | When deleted on screen or with the agent. What is for one person alone, 90 days after that member is disabled |
 | D14 | Channel and DM conversation turns, judgment records, summaries, writer IDs of Slack messages read | PostgreSQL | No | When an owner deletes the conversation. Old summaries and unused writer IDs automatically |
-| D15 | Messages sent to Slack and originals received | PostgreSQL | No | Originals once processed (`7` days if it failed). Sent messages by session cleanup. Those sent in conversation turns stay |
+| D15 | Messages sent to Slack and originals received | PostgreSQL | No | Originals once processed (`7` days if it failed). Sent messages by unused session deletion. Those sent in conversation turns stay |
 | D16 | Stored credentials (model connection keys, App secrets) | PostgreSQL | Ciphertext only | When the connection or App is deleted. The token of a disconnected MCP connection within a day |
 | D17 | Process logs | Container stdout | Known secret shapes only. Bodies are left out by default | Log rotation. Docker keeps `50` MB × `5` files per container |
 | D18 | Logs, metrics, traces | The tool connected under [Monitoring](/run-server/self-hosting/observability#모니터링-연동) | [Below](#sent-logs) | Settings of the receiving tool. Not connected by default |

@@ -58,12 +58,12 @@ Sessions that [carry one on](/sessions/start#carry-on), however many times, go a
 
 ### Showing it again [#list]
 
-Right after hiding, press **Undo** in the notice. Later, press **Show again** under **All sessions > Hidden conversations**. Someone who is not an owner finds only their own conversations there. There is no deadline for what a person hid. What [unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) hid has to be shown again within 7 days.
+Right after hiding, press **Undo** in the notice. Later, press **Show again** under **All sessions > Hidden conversations**. Someone who is not an owner finds only their own conversations there. What is hidden has no deadline and is never deleted for not being used. What is [going to be deleted](#once-deleted) is in this list too.
 
 ## Once deleted [#once-deleted]
 
 1. Press **Delete conversation** in the menu and choose one reason. A conversation does not have to be hidden first.
-2. Press **Delete**. It goes out of sight at once, exactly as when hidden, and is scheduled for 7 days later.
+2. Check the last time to cancel, which the window says, and press **Delete**. It goes out of sight at once, exactly as when hidden.
 3. Until then, an owner who can delete the conversation can cancel under **Hidden conversations**. Everything, carried-on sessions included, then goes back to how it was before you pressed delete. A conversation that was showing shows again where it was. One that was hidden stays hidden, and the people in [the table above](#who) show it again. Who can see it is decided by the permissions at the time of cancelling. Stopped work does not carry on by itself.
 
 <Callout type="warn" title="Once deletion starts, it cannot be undone">
@@ -74,8 +74,19 @@ Right after hiding, press **Undo** in the notice. Later, press **Show again** un
 - A conversation to be deleted cannot be hidden. Trying to shows that it is to be deleted and when, and changes nothing.
 - Everyone who spoke in the conversation and the primary owner are told once [by Slack DM and in the console](/integrations/slack#notices). When it is cancelled or done, that notice changes to say so.
 - The schedule stays when the person who made it is no longer an owner or the primary owner changes. When less than a day is left at the change of primary owner, it becomes one day.
-- Restoring or restarting the database can call off a scheduled deletion. The conversation then goes back to how it was before it was scheduled, and the primary owner is told. A hidden one shows as **Deletion called off**. Find one that shows again by its menu or its link. To delete it, schedule it again.
+- When the database is restored from a backup, the 7 days of everything going to be deleted start over that day, and the primary owner is told. Cancel again any deletion you had cancelled after the backup.
+- After 7 days it can no longer be cancelled. A job that runs once a day deletes the conversation's words, sessions and files together.
+- Pressing again on a conversation you already hid or deleted changes nothing. When someone else did it first, you are told how it stands. Neither starts the 7 days over.
 - A deleted thread stays closed. The fact that a session existed, who started it and where, its cost, and audit records without content stay.
+
+### Unused sessions [#unused]
+
+When the primary owner turns on [Delete unused sessions](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리), a session nobody used for the set number of days becomes scheduled for deletion by itself. Its thread is told once at that point, and the 7 days count from that notice. There is no earlier notice.
+
+- **Hidden conversations** shows it with **Deletes on** and the last time to cancel. An owner who can see the conversation presses **Cancel deletion**. In a one-to-one conversation with an agent, the person can too.
+- Anyone who may talk to the agent can also write in the thread. That cancels the deletion, and the agent answers as usual. The unused days then count from the start.
+- To keep it for good, hide the conversation.
+- Only the session's record and files are deleted. What was said in the conversation stays.
 
 ## The agent's memory [#memory]
 
@@ -102,7 +113,7 @@ These columns may hold words that came from the conversation, and they stay when
 
 Text that another session had already read or been handed before the deletion stays in that session. It goes when that session is deleted too.
 
-What a later thread of a 1:1 conversation took over is different. The words handed on from the deleted thread, and the files attached to the first message with their names, are deleted in the later thread as well. A file changed after it was taken over is that thread's own work and stays. What the agent wrote into the later thread's goal stays there too.
+What a later thread of a 1:1 conversation took over is different. The words handed on from the deleted thread, and the files attached to the first message with their names, are deleted in the later thread as well. A copy the agent made in the later thread's working folder is deleted too, if it is unchanged, the next time the agent works there. A file changed after it was taken over is that thread's own work and stays. A copy already in a commit, and what the agent said after reading the file, stay in that thread. What the agent wrote into the later thread's goal stays there too.
 
 In a 1:1 conversation, an answer to another message stays even if it quotes the deleted one. It goes when the message it answers, or the 1:1 conversation, is deleted.
 

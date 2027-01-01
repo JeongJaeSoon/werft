@@ -88,7 +88,7 @@
 | `conversation_turns` | `conversations` | Wache |
 | `conversations` | `conversations` | Wache |
 | `web_task_drafts` | `conversations` | Wache. 콘솔에서 쓴 말만으로 할 일이 분명하지 않을 때 본인에게 보인 할 일의 글과, 본인이 받아들인 글, 그 글이 나온 자리를 둔다. 턴이 지워지면 같이 지워진다 |
-| `hidden_conversations` | `conversations` | Wache. 관리자가 숨긴 대화 하나(Slack 스레드 하나, DM 주제 하나, 또는 스레드가 없는 세션 하나). 되살리면 줄이 없어지고, 실제로 지운 대화의 줄은 내용 없이 남는다 |
+| `hidden_conversations` | `conversations` | Wache. 관리자가 숨긴 대화 하나(Slack 스레드 하나, DM 주제 하나, 또는 스레드가 없는 세션 하나). 다시 보이게 하면 줄이 없어지고, 실제로 지운 대화의 줄은 내용 없이 남는다. 쓰지 않아 삭제 예정인 세션 하나(`only_session_id`)의 줄도 여기에 있고, 지울 날은 `session_cleanups`에 있다. 고치는 파일은 `hidden-conversation-rows.ts` 하나다 |
 | `judgment_batches` | `conversations` | Wache |
 | `judgment_channel_tallies` | `conversations` | Wache |
 | `mention_thread_statuses` | `conversations` | Wache |
