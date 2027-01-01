@@ -111,6 +111,29 @@ test("nothing that only some readers may see is said to the others", () => {
   }
 });
 
+test("a sign-in provider's notice names ten and counts the rest, and never tells who cannot sign in to do it", () => {
+  const [sample] = Object.values(NOTICE_SAMPLES.company_accounts_off);
+  if (sample === undefined) throw new Error("no sample");
+  const many = Array.from({ length: 12 }, (_, at) => `p${at}@acme.test`);
+  const nobody = Object.fromEntries(
+    Object.entries(sample).filter(([, value]) => Array.isArray(value)),
+  );
+  for (const key of Object.keys(nobody)) nobody[key] = [];
+  const said = (stuck: string[]) =>
+    wordsOf(
+      {
+        kind: "company_accounts_off",
+        facts: { ...sample, ...nobody, unlinked: many, stuck },
+      },
+      "en",
+    ).words.join("\n");
+  const toConnect = "they link it again by logging in and connecting";
+  expect(said([])).toContain("p9@acme.test and 2 more");
+  expect(said([])).toContain(toConnect);
+  expect(said(many)).not.toContain(toConnect);
+  expect(said(many)).toContain("they have no other way to log in");
+});
+
 test("a long title of a session is shortened", () => {
   const { waiting } = NOTICE_SAMPLES.approval_waiting;
   if (waiting?.state !== "waiting") throw new Error("no sample");
