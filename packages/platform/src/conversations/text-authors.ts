@@ -8,6 +8,7 @@ import {
   turnFileIdSchema,
 } from "@werft-ai/contracts";
 import { z } from "zod";
+import type { ToldThread } from "../sessions/index.ts";
 import type { StoredSourceSet } from "./source-sets.ts";
 
 const id = z.string().min(1);
@@ -102,7 +103,23 @@ export const toldTalkSchema = z
     folders: z.array(z.uuid()).optional(),
     earlier: z
       .array(
-        z.object({ session_id: z.uuid(), text: z.string().min(1) }).strict(),
+        z
+          .object({
+            session_id: z.uuid(),
+            text: z.string().min(1),
+            files: z
+              .array(
+                z
+                  .object({
+                    name: z.string().min(1),
+                    from_session_ids: z.array(z.uuid()).min(1),
+                  })
+                  .strict(),
+              )
+              .min(1)
+              .optional(),
+          })
+          .strict(),
       )
       .min(1)
       .optional(),
@@ -121,7 +138,7 @@ export type ToldTalk = {
   text: string;
   direct: StoredSourceSet["direct"];
   folders?: string[];
-  earlier?: { session_id: string; text: string }[];
+  earlier?: ToldThread[];
 };
 
 /** An author Slack is asked about, and the channels their posts are in. */

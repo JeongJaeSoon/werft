@@ -6,7 +6,7 @@ import {
   messageFileName,
   type SessionId,
 } from "@werft-ai/contracts";
-import { withFoundBefore } from "../sessions/index.ts";
+import { type ToldThread, withFoundBefore } from "../sessions/index.ts";
 import type {
   HandedFile,
   MessageFileStore,
@@ -59,7 +59,7 @@ export interface EarlierWorkStore {
 /** What a thread is given of the ones before it, and what it came from. */
 type ToldWork = {
   /** What each came to, for `earlierWorkText`. */
-  earlier: { session_id: SessionId; text: string }[];
+  earlier: ToldThread[];
   asked: SourceKey[];
   /** The folders of memory it is made of. */
   folders: string[];
@@ -110,7 +110,7 @@ export async function toldEarlierWork(
   const fileIds: string[] = [];
   const earlier: ToldWork["earlier"] = [];
   for (const work of told) {
-    const named: string[] = [];
+    const files: NonNullable<ToldThread["files"]>[number][] = [];
     for (const file of work.files) {
       const { path, bytes, sha256, object, fromSessionIds } = file;
       const name = messageFileName(basename(path));
@@ -133,13 +133,14 @@ export async function toldEarlierWork(
         fromSessionIds,
       });
       names.add(name);
-      named.push(name);
+      files.push({ name, from_session_ids: fromSessionIds });
       fileIds.push(id);
     }
     const at = work.at.toISOString().slice(0, 16).replace("T", " ");
     earlier.push({
       session_id: work.sessionId,
-      text: `${at} ${work.title ?? "(a thread with no name)"}\nResult: ${work.result}${named.length === 0 ? "" : `\nFiles: ${named.join(", ")}`}`,
+      text: `${at} ${work.title ?? "(a thread with no name)"}\nResult: ${work.result}`,
+      ...(files.length > 0 && { files }),
     });
   }
 

@@ -187,14 +187,14 @@ export async function forgetFilesOfInputs(
 /**
  * Lets go of what sessions that go on took from the threads of these, which
  * are being deleted: the words of what each came to, and its files as it
- * handed them on. What they were asked by stays named, as `emptyTalkTold` has
- * it. `conversations` are those the threads are of. Answers what was in the
+ * handed them on, with their names, through however many threads. What they were asked by stays named, as `emptyTalkTold` has
+ * it. `conversationIds` are those the threads are of. Answers what was in the
  * files, by the session that had them.
  */
 export async function forgetEarlierThreads(
   tx: Database,
   sessionIds: readonly string[],
-  conversations: ReturnType<typeof sql>,
+  conversationIds: readonly string[],
 ): Promise<{ sessionId: string; sha256: string }[]> {
   if (sessionIds.length === 0) return [];
   const gone = `{${sessionIds.join(",")}}`;
@@ -203,17 +203,27 @@ export async function forgetEarlierThreads(
       || CASE WHEN kept.earlier IS NULL THEN '{}'::jsonb
         ELSE jsonb_build_object('earlier', kept.earlier) END
     FROM sessions s, turns told CROSS JOIN LATERAL (
-      SELECT jsonb_agg(e.value ORDER BY e.at) AS earlier
+      SELECT jsonb_agg((e.value - 'files') || CASE WHEN named.files IS NULL
+          THEN '{}'::jsonb ELSE jsonb_build_object('files', named.files) END
+        ORDER BY e.at) AS earlier
       FROM jsonb_array_elements(told.talk_before -> 'earlier')
         WITH ORDINALITY AS e (value, at)
+      CROSS JOIN LATERAL (
+        SELECT jsonb_agg(file.value ORDER BY file.at) AS files
+        FROM jsonb_array_elements(e.value -> 'files')
+          WITH ORDINALITY AS file (value, at)
+        WHERE NOT file.value -> 'from_session_ids' ?| ${gone}::text[]) named
       WHERE (e.value ->> 'session_id')::uuid <> ALL(${gone}::uuid[])) kept
     WHERE told.id = t.id AND t.session_id = s.id AND t.sequence = 1
-      AND s.parent_conversation_id IN (${conversations}
+      AND s.parent_conversation_id IN (
+        SELECT unnest(${`{${conversationIds.join(",")}}`}::uuid[])
         UNION SELECT a.parent_conversation_id FROM sessions a
         WHERE a.id = ANY(${gone}::uuid[]))
       AND EXISTS (SELECT 1
         FROM jsonb_array_elements(t.talk_before -> 'earlier') e
-        WHERE (e.value ->> 'session_id')::uuid = ANY(${gone}::uuid[]))`);
+        WHERE (e.value ->> 'session_id')::uuid = ANY(${gone}::uuid[])
+          OR EXISTS (SELECT 1 FROM jsonb_array_elements(e.value -> 'files') file
+            WHERE file.value -> 'from_session_ids' ?| ${gone}::text[]))`);
   const files = rowsOf<{
     session_id: string | null;
     sha256: string;

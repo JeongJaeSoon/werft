@@ -674,12 +674,26 @@ type Unnamed = {
   within: readonly ReadonlySet<string>[];
 };
 
+/** What is at a path from a revision on, and the first turn that may be it. */
+type Hold = {
+  why: FilesWithheld;
+  since: number;
+  revision: number;
+  /**
+   * Where the session wrote its own over an earlier thread's file: the last
+   * turn and the revision of that. What a deleted request made has none.
+   */
+  until?: { turn: number; revision: number };
+};
+
 /** The out/ files a deleted request made, as `heldOutputs` finds them. */
 export type HeldOutputs = {
   /** Why every file is. */
   everything: FilesWithheld | null;
-  /** The paths, with the first turn that may have written what is there. */
-  paths: ReadonlyMap<string, { why: FilesWithheld; since: number }>;
+  /** What of them was at each path, in order. */
+  paths: ReadonlyMap<string, readonly Hold[]>;
+  /** What was in the files of earlier threads that go. */
+  copies: ReadonlySet<string>;
   /** What was in them, which stays theirs under any other name. */
   contents: ReadonlyMap<string, FilesWithheld>;
   /** The revisions that wrote them. */
@@ -695,6 +709,7 @@ export type HeldOutputs = {
 const NO_OUTPUTS: HeldOutputs = {
   everything: null,
   paths: new Map(),
+  copies: new Set(),
   contents: new Map(),
   written: [],
   unnamed: [],
@@ -705,13 +720,26 @@ const everything = (why: FilesWithheld): HeldOutputs => ({
   everything: why,
 });
 
+/** What of them is at the path as its session left it. */
+const holdNow = (
+  paths: HeldOutputs["paths"],
+  path: string,
+): Hold | undefined => {
+  const last = paths.get(path)?.at(-1);
+  return last?.until === undefined ? last : undefined;
+};
+
+/** Whether any is at a path still. */
+const holdsPaths = ({ paths }: HeldOutputs) =>
+  [...paths.keys()].some((path) => holdNow(paths, path) !== undefined);
+
 /** Why the output of a revision is one of them; null when it is not. */
 const heldWhy = (
   held: HeldOutputs,
   { path, sha256 }: ChangedOutput,
 ): FilesWithheld | null =>
   held.everything ??
-  held.paths.get(path)?.why ??
+  holdNow(held.paths, path)?.why ??
   (sha256 === null ? undefined : held.contents.get(sha256)) ??
   (held.unnamed.some(({ within }) => within.every((took) => took.has(path)))
     ? "later_request"
@@ -790,6 +818,13 @@ function attachedOf(
   return { gone, earlier, stands, unread };
 }
 
+/** What a copy was given, before any revision of its own. */
+const takenHold = (why: FilesWithheld): Hold => ({
+  why,
+  since: 0,
+  revision: 0,
+});
+
 /** What a copy was given of files a deleted request made. */
 function takenOf(
   session: SessionRequests,
@@ -827,9 +862,12 @@ function takenOf(
     if (all === "copied_request" || origins.length > 0) {
       return everything("copied_request");
     }
-    const paths = [...from.paths].map(
-      ([path, { why }]) => [path, { why: asCopied(why), since: 0 }] as const,
-    );
+    const paths = [...from.paths.keys()].flatMap((path) => {
+      const hold = holdNow(from.paths, path);
+      return hold === undefined
+        ? []
+        : [[path, [takenHold(asCopied(hold.why))]] as const];
+    });
     return {
       ...from,
       everything: null,
@@ -865,8 +903,9 @@ function takenOf(
   return {
     everything: null,
     paths: new Map(
-      [...gone].map(([{ path }, why]) => [path, { why, since: 0 }]),
+      [...gone].map(([{ path }, why]) => [path, [takenHold(why)]]),
     ),
+    copies: from.copies,
     contents: new Map(
       [...gone].flatMap(([{ sha256 }, why]) =>
         sha256 === null || stands.has(sha256)
@@ -890,7 +929,9 @@ function takenOf(
  * have them up to `through`: what one of theirs wrote, wherever a later one
  * moved it, and what is at a path once it held that. What another request
  * had written before stays that one's. Since a turn had a file of theirs that
- * could not be read, all else written may be a copy of it, and goes too.
+ * could not be read, all else written may be a copy of it, and goes too. Of an
+ * earlier thread's file, only that content goes: what the session wrote over
+ * it is its own.
  */
 export function heldOutputs(
   session: SessionRequests,
@@ -924,7 +965,10 @@ export function heldOutputs(
     const maybeCopies = attached.unread !== null && attached.unread <= to;
     if (theirs) written.push({ ago: 0, revision, since: from });
     if (outputs === null) {
-      if (theirs || maybeCopies || paths.size > 0 || unnamed.length > 0) {
+      const more = [...paths.values()]
+        .flat()
+        .some(({ why }) => why !== "earlier_thread");
+      if (theirs || maybeCopies || more || unnamed.length > 0) {
         unnamed.push({
           ago: 0,
           revision: theirs || maybeCopies ? revision : null,
@@ -946,16 +990,31 @@ export function heldOutputs(
       since.add(path);
       const moved = sha256 === null ? undefined : contents.get(sha256);
       const maybeCopy = maybeCopies && (sha256 === null || !others.has(sha256));
-      if (!theirs && !maybeCopy && moved === undefined && !paths.has(path)) {
+      const holds = paths.get(path) ?? [];
+      const now = holdNow(paths, path);
+      const copy = now?.why === "earlier_thread" ? now : undefined;
+      const ended = () => [
+        ...holds.filter((hold) => hold !== copy),
+        ...(copy ? [{ ...copy, until: { turn: to, revision } }] : []),
+      ];
+      if (
+        !theirs &&
+        !maybeCopy &&
+        moved === undefined &&
+        (now === undefined || (copy !== undefined && sha256 !== null))
+      ) {
         if (sha256 !== null) others.add(sha256);
+        if (copy !== undefined) paths.set(path, ended());
         continue;
       }
-      const was = moved ?? paths.get(path)?.why;
+      const was = moved ?? (maybeCopy ? undefined : now?.why);
       const why =
         !theirs && was !== undefined && ofNoRequest(was)
           ? was
           : "later_request";
-      if (!paths.has(path)) paths.set(path, { why, since: from });
+      if (now === undefined || (copy !== undefined && why !== copy.why)) {
+        paths.set(path, [...ended(), { why, since: from, revision }]);
+      }
       if (sha256 !== null && !others.has(sha256) && moved === undefined) {
         contents.set(sha256, why);
       }
@@ -964,6 +1023,9 @@ export function heldOutputs(
   return {
     everything: null,
     paths,
+    copies: new Set(
+      [...attached.earlier].filter((sha256) => !attached.stands.has(sha256)),
+    ),
     contents,
     written,
     unnamed,
@@ -984,17 +1046,40 @@ function writtenAt(key: string): { ago: number; revision: number } | null {
   return Number.isInteger(revision) ? { ago, revision } : null;
 }
 
-/** Why the out/ file at the path is one of them; null when it is not. */
+/**
+ * Why the out/ file at the path is one of them; null when it is not. What is
+ * in it, where known, tells best whether it is an earlier thread's.
+ */
 export function outputWithheld(
   held: HeldOutputs,
   path: string,
-  { key, turn }: { key?: string; turn?: number } = {},
+  {
+    key,
+    turn,
+    sha256 = null,
+  }: { key?: string; turn?: number; sha256?: string | null } = {},
 ): FilesWithheld | null {
   if (held.everything !== null) return held.everything;
   const before = (since: number) => turn !== undefined && since > turn;
-  const there = held.paths.get(path);
-  if (there !== undefined && !before(there.since)) return there.why;
   const at = key === undefined ? null : writtenAt(key);
+  const wrote = at === null || at.ago > 0 ? 0 : at.revision;
+  const there = held.paths
+    .get(path)
+    ?.find(({ why, since, revision, until }) => {
+      if (why !== "earlier_thread") return !before(since);
+      if (sha256 !== null) return false;
+      if (at !== null) {
+        return (
+          revision <= wrote && (until === undefined || wrote < until.revision)
+        );
+      }
+      return (
+        !before(since) &&
+        (until === undefined || (turn !== undefined && turn < until.turn))
+      );
+    });
+  if (there !== undefined) return there.why;
+  if (sha256 !== null && held.copies.has(sha256)) return "earlier_thread";
   const why = (ago: number) => (ago > 0 ? "copied_request" : "later_request");
   const by = held.written.find(
     ({ ago, revision }) => at?.ago === ago && at.revision === revision,
@@ -1136,7 +1221,8 @@ export async function keepFileOrigins(
         outputs === undefined
           ? !says(held.everything) &&
             (place !== null || held.brought === null) &&
-            held.paths.size + held.unnamed.length === 0
+            !holdsPaths(held) &&
+            held.unnamed.length === 0
           : outputs.length === 0;
       return none
         ? []

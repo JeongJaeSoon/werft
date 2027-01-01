@@ -52,7 +52,7 @@ Sessions that [carry one on](/sessions/start#carry-on), however many times, go a
 - Running work stops, waiting approvals and questions are cancelled, and work handed to other agents ends. Restoring does not carry it on by itself.
 - Calling the agent in that thread gets one reply that asks to talk in a new thread. For work moved to a [code channel](/integrations/github-work#code-channel), both places are hidden together.
 - A review or a failed CI run on its pull request starts nothing until the conversation is restored. To have the session follow the pull request again after that, ask it to.
-- Words that a later thread of a 1:1 conversation took over from the hidden thread are no longer given to its agent, and the files are withheld. They are back once the thread is restored.
+- Words that a later thread of a 1:1 conversation took over from the hidden thread are no longer given to its agent, and the files it took over disappear from lists and downloads. Copies in the later thread's working folder stay, and its agent can read them. What disappeared is back once the thread is restored.
 - Slack messages and [the agent's memory](#memory) stay. Delete the messages in Slack yourself.
 - The other people who spoke in it are told once [by Slack DM](/integrations/slack#werft-app). Those who only read it are not told.
 
@@ -102,7 +102,7 @@ These columns may hold words that came from the conversation, and they stay when
 
 Text that another session had already read or been handed before the deletion stays in that session. It goes when that session is deleted too.
 
-What a later thread of a 1:1 conversation took over is different. The words, file names and files handed on from the deleted thread are deleted in the later thread as well. A file changed after it was taken over is that thread's own work and stays. An unchanged copy put in the results folder is withheld from everyone.
+What a later thread of a 1:1 conversation took over is different. The words handed on from the deleted thread, and the files attached to the first message with their names, are deleted in the later thread as well. A file changed after it was taken over is that thread's own work and stays.
 
 In a 1:1 conversation, an answer to another message stays even if it quotes the deleted one. It goes when the message it answers, or the 1:1 conversation, is deleted.
 

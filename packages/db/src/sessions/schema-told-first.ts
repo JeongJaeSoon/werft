@@ -1,3 +1,4 @@
+import type { ToldThread } from "@werft-ai/platform";
 import { integer, jsonb, text } from "drizzle-orm/pg-core";
 import type { PrependSkipReason } from "./prepend-skip-reasons.ts";
 
@@ -6,7 +7,7 @@ export type TalkGiven = {
   text: string;
   direct: readonly unknown[];
   folders?: readonly string[];
-  earlier?: readonly { session_id: string; text: string }[];
+  earlier?: readonly ToldThread[];
 };
 
 /**

@@ -46,7 +46,23 @@ type Judged = {
   revisions: Revisions;
   own: JudgedTurns;
   held: HeldOutputs;
+  /** What was in the files its turns handed over, by `sentKey`. */
+  sent: ReadonlyMap<string, string>;
 };
+
+const sentKey = (turn: number, path: string) => `${turn} ${path}`;
+
+/** Why the out/ file is withheld, by what was in it where a turn sent it. */
+const whyOfOutput = (
+  { held, sent }: Pick<Judged, "held" | "sent">,
+  path: string,
+  of: { key?: string; turn?: number } = {},
+): FilesWithheld | null =>
+  outputWithheld(held, path, {
+    ...of,
+    sha256:
+      of.turn === undefined ? null : (sent.get(sentKey(of.turn, path)) ?? null),
+  });
 
 const whyOfTurn = (
   own: JudgedTurns,
@@ -88,7 +104,26 @@ async function judged(db: Database, sessionId: string): Promise<Judged | null> {
   }
   const revisions = await revisionsOf(db, session);
   const held = heldOutputs(session, deleted, revisions);
-  return { session, deleted, revisions, own, held };
+  const sent =
+    held.copies.size === 0
+      ? []
+      : rowsOf<{ turn: number; path: string; sha256: string }>(
+          await db.execute(sql`
+            SELECT f.turn_sequence AS turn, f.path, f.sha256
+            FROM session_sent_files f
+            WHERE f.session_id = ${session.id}::uuid
+              AND f.sha256 IS NOT NULL`),
+        );
+  return {
+    session,
+    deleted,
+    revisions,
+    own,
+    held,
+    sent: new Map(
+      sent.map(({ turn, path, sha256 }) => [sentKey(turn, path), sha256]),
+    ),
+  };
 }
 
 /** Of a session's checkpoints, the changed files nobody is told the name of. */
@@ -218,7 +253,7 @@ async function whyOfTurns(
   db: Database,
   found: Judged,
 ): Promise<FilesWithheld[]> {
-  const { session, own, held } = found;
+  const { session, own } = found;
   const rows = rowsOf<{ turn: number; path: string | null; id: string }>(
     await db.execute(sql`
       SELECT m.turn_sequence AS turn, NULL AS path, m.id FROM message_files m
@@ -230,7 +265,7 @@ async function whyOfTurns(
     ({ turn, path, id }) =>
       (path === null
         ? whyOfMessage(found, turn, id)
-        : (whyOfTurn(own, turn) ?? outputWithheld(held, path, { turn }))) ?? [],
+        : (whyOfTurn(own, turn) ?? whyOfOutput(found, path, { turn }))) ?? [],
   );
 }
 
@@ -246,7 +281,7 @@ const answerOf = (found: Judged | null): Answer =>
     : {
         message: (sequence, fileId) => whyOfMessage(found, sequence, fileId),
         turn: (sequence) => whyOfTurn(found.own, sequence),
-        output: (path, of) => outputWithheld(found.held, path, of),
+        output: (path, of) => whyOfOutput(found, path, of),
       };
 
 /** The judgment without why names are left out, which few have to say. */

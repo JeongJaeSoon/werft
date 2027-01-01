@@ -34,7 +34,7 @@ export const outputsKo = {
   "session.outputs.withheld.earlier_thread":
     "이어받은 이전 대화가 숨겨지거나 삭제됨",
   "session.outputs.withheld.earlier_thread.files":
-    "이전 대화에서 받은 파일과, 내용이 그대로인 파일은 이름을 표시하지 않고 아무도 내려받을 수 없습니다.",
+    "이전 대화에서 받은 파일과, 내용이 그대로인 파일은 이름을 표시하지 않고 내려받을 수 없습니다.",
   "session.outputs.withheld.name": "이름을 표시하지 않는 파일",
   "session.achievements.title": "성과",
   "session.achievements.description":
@@ -168,7 +168,7 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
   "session.outputs.withheld.earlier_thread":
     "引き継いだ以前の会話が非表示または削除済み",
   "session.outputs.withheld.earlier_thread.files":
-    "以前の会話から受け取ったファイルと、内容がそのままのファイルは、名前を表示せず、誰もダウンロードできません。",
+    "以前の会話から受け取ったファイルと、内容がそのままのファイルは、名前を表示せず、ダウンロードできません。",
   "session.outputs.withheld.name": "名前を表示しないファイル",
   "session.achievements.title": "成果",
   "session.achievements.description":
@@ -306,7 +306,7 @@ export const outputsEn: Record<keyof typeof outputsKo, string> = {
   "session.outputs.withheld.earlier_thread":
     "An earlier conversation this goes on from is hidden or deleted",
   "session.outputs.withheld.earlier_thread.files":
-    "Files from that conversation, and files still the same as one of them, show no name and nobody can download them.",
+    "Files from that conversation, and files still the same as one of them, show no name and cannot be downloaded.",
   "session.outputs.withheld.name": "File whose name is not shown",
   "session.achievements.title": "Achievements",
   "session.achievements.description":

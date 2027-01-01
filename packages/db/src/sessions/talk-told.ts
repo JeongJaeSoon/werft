@@ -8,7 +8,7 @@ import type { SessionSourceParticipation } from "./source-participation.ts";
 /**
  * The talk before the message that began the session, for an input whose
  * engine holds nothing of the session yet, without the earlier threads that
- * are hidden now; null where there is none, or a message it is of was deleted.
+ * are hidden now and the files that passed through one; null where there is none, or a message it is of was deleted.
  */
 export async function talkToldFirst(
   tx: Database,
@@ -27,7 +27,10 @@ export async function talkToldFirst(
     );
   if (!first?.talk) return null;
   const { text, earlier = [] } = first.talk;
-  const ids = earlier.map(({ session_id }) => session_id);
+  const ids = earlier.flatMap(({ session_id, files = [] }) => [
+    session_id,
+    ...files.flatMap(({ from_session_ids }) => from_session_ids),
+  ]);
   const hidden =
     ids.length === 0
       ? []
@@ -35,10 +38,14 @@ export async function talkToldFirst(
           .select({ id: hiddenSessions.sessionId })
           .from(hiddenSessions)
           .where(inArray(hiddenSessions.sessionId, ids));
+  const shown = (from: string) => hidden.every(({ id }) => id !== from);
   const told = earlierWorkText(
-    earlier.filter(({ session_id }) =>
-      hidden.every(({ id }) => id !== session_id),
-    ),
+    earlier
+      .filter(({ session_id }) => shown(session_id))
+      .map(({ files = [], ...thread }) => ({
+        ...thread,
+        files: files.filter((file) => file.from_session_ids.every(shown)),
+      })),
   );
   return [text, told].filter(Boolean).join("\n\n") || null;
 }

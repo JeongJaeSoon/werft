@@ -224,11 +224,15 @@ async function deleteAround(
 ): Promise<void> {
   const { workspaceId, thread } = place;
   const topics = topicsWithCodeChannelsAt(place);
+  const talks = rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      SELECT DISTINCT tp.conversation_id::text AS id
+      FROM conversation_topics tp WHERE tp.id IN (${topics})`),
+  );
   const handedOn = await forgetEarlierThreads(
     tx,
     sessionIds,
-    sql`SELECT tp.conversation_id FROM conversation_topics tp
-      WHERE tp.id IN (${topics})`,
+    talks.map(({ id }) => id),
   );
   await keepEarlierFiles(tx, workspaceId, handedOn);
   await forgetToldOf(tx, {
