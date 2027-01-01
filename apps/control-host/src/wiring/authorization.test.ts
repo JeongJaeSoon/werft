@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import {
@@ -32,7 +33,6 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import ts from "typescript";
-import { assembledSource } from "../testing/assembled-source.ts";
 import { wireAuthorization } from "./authorization.ts";
 
 let client: PGlite;
@@ -132,40 +132,42 @@ afterAll(async () => {
 });
 
 describe("the api and slack roles' one authorization policy", () => {
-  test("both roles build their policy with wireAuthorization and neither calls createAuthorizationPolicy itself", async () => {
-    const calls = (path: string) => {
-      const source = ts.createSourceFile(
-        path,
-        assembledSource(join(import.meta.dir, path)),
-        ts.ScriptTarget.Latest,
-      );
-      const names: string[] = [];
-      const visit = (node: ts.Node) => {
-        if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
-          names.push(node.expression.text);
-        }
-        ts.forEachChild(node, visit);
-      };
-      visit(source);
-      return {
-        wireAuthorization: names.filter((name) => name === "wireAuthorization")
-          .length,
-        createAuthorizationPolicy: names.filter(
-          (name) => name === "createAuthorizationPolicy",
-        ).length,
-      };
-    };
-    for (const path of [
-      "../api/server.ts",
-      "../slack/main.ts",
-      "../slack/session-services.ts",
-    ]) {
-      expect({ path, ...calls(path) }).toEqual({
-        path,
-        wireAuthorization: 1,
-        createAuthorizationPolicy: 0,
-      });
+  test("both roles build their policy with wireAuthorization and neither calls createAuthorizationPolicy itself", () => {
+    const src = join(import.meta.dir, "..");
+    const calls: string[] = [];
+    // Every product file of the two roles, so one added later is read too.
+    for (const role of ["api", "slack"]) {
+      for (const file of readdirSync(join(src, role), {
+        recursive: true,
+        encoding: "utf8",
+      })) {
+        if (!file.endsWith(".ts") || /\.test\.ts$|test-support/.test(file))
+          continue;
+        const visit = (node: ts.Node) => {
+          if (
+            ts.isCallExpression(node) &&
+            ts.isIdentifier(node.expression) &&
+            /^(wireAuthorization|createAuthorizationPolicy)$/.test(
+              node.expression.text,
+            )
+          )
+            calls.push(`${role}/${file}: ${node.expression.text}`);
+          ts.forEachChild(node, visit);
+        };
+        visit(
+          ts.createSourceFile(
+            file,
+            readFileSync(join(src, role, file), "utf8"),
+            ts.ScriptTarget.Latest,
+          ),
+        );
+      }
     }
+    expect(calls.sort()).toEqual([
+      "api/assembly/access.ts: wireAuthorization",
+      "slack/pass/mentions.ts: wireAuthorization",
+      "slack/session-services.ts: wireAuthorization",
+    ]);
   });
 
   test("a web DM is decided for its person, and refused as not found for anyone else, not as an error", async () => {

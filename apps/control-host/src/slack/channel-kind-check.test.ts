@@ -573,7 +573,7 @@ describe("the check's step in the slack pass", () => {
   test("main runs it once, before the routines and the outbox", async () => {
     const source = ts.createSourceFile(
       "main.ts",
-      assembledSource(join(import.meta.dir, "main.ts")),
+      assembledSource(join(import.meta.dir, "main.ts"), import.meta.dir),
       ts.ScriptTarget.Latest,
       true,
     );

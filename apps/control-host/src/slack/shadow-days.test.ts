@@ -19,7 +19,7 @@ describe("the Slack pass's wiring of the steps on agents' days", () => {
   test("main runs each once, at the pass's own time: the agents answer when called, then the days end, after the channel introductions and before the routines", async () => {
     const source = ts.createSourceFile(
       "main.ts",
-      assembledSource(join(import.meta.dir, "main.ts")),
+      assembledSource(join(import.meta.dir, "main.ts"), import.meta.dir),
       ts.ScriptTarget.Latest,
       true,
     );

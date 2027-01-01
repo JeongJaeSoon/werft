@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, sep } from "node:path";
 
 /**
  * The files of the features an entry file adds (`.add(feature)` to its
@@ -21,10 +21,26 @@ export function assembledFeatures(
   });
 }
 
-/** The entry file and its features' files, as one text. */
-export function assembledSource(entry: string): string {
-  return [
-    readFileSync(entry, "utf8"),
-    ...assembledFeatures(entry).map(({ text }) => text),
-  ].join("\n");
+/**
+ * The entry file, its features' files and then every file of `folder` those
+ * import, one through another, as one text. `folder` is where the entry's
+ * parts are; the features' own unless given.
+ */
+export function assembledSource(entry: string, folder?: string): string {
+  const features = assembledFeatures(entry);
+  const texts = new Map([[entry, readFileSync(entry, "utf8")]]);
+  for (const { path, text } of features) texts.set(path, text);
+  const within = folder ?? (features[0] && dirname(features[0].path));
+  if (within === undefined) return [...texts.values()].join("\n");
+  // A Map hands on what is added while it is walked.
+  for (const [path, text] of texts) {
+    for (const [, from = ""] of text.matchAll(
+      /\b(?:from|import)\s*\(?\s*"(\.{1,2}\/[^"]+\.ts)"/g,
+    )) {
+      const target = join(dirname(path), from);
+      if (!target.startsWith(within + sep) || texts.has(target)) continue;
+      if (existsSync(target)) texts.set(target, readFileSync(target, "utf8"));
+    }
+  }
+  return [...texts.values()].join("\n");
 }
