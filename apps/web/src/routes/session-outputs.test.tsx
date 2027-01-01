@@ -1085,7 +1085,7 @@ describe("the session's GitHub pull requests", () => {
     });
     const rows = within(refusals).getAllByRole("listitem");
     expect(rows.map((row) => row.textContent)).toEqual([
-      expect.stringMatching(/^GitHub 사용 꺼짐push · /),
+      expect.stringMatching(/^GitHub 연결 안 됨push · /),
       expect.stringMatching(/^허용 목록 밖워크플로 실행 · /),
     ]);
     expect(rows[0]?.querySelector("time")?.getAttribute("datetime")).toBe(AT);
