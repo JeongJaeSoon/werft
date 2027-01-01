@@ -315,7 +315,9 @@ bun run check:fast
 | --- | --- | --- | --- | --- |
 | lint와 형식 (`biome`) | commit에 넣은 파일 | - | 모든 파일 (`check (static)`) | 커밋에서는 1초가 안 걸리고 대부분 저절로 고쳐진다. CI는 hook을 건너뛴 commit을 잡는다 |
 | 타입 | - | `.ts`, `.tsx`가 바뀐 패키지. `scripts/`와 `tests/`는 자기 파일이 바뀌었을 때 | 그 패키지에 의존하는 패키지와 `root`, `tests`까지. 루트 설정이 바뀌면 전부 (`typecheck`) | push에서는 고친 자리의 오류를 CI 한 바퀴보다 먼저 본다. 의존하는 패키지까지 보면 몇 분이 걸려 CI만 본다 |
-| 단위 시험 | - | 바뀐 시험 파일과, 바뀐 파일을 직접 import하는 시험 파일. 40개까지 | 바뀐 경로가 닿는 묶음 전체 (`check (<묶음>)`) | 위와 같다 |
+| 저장소 전체를 훑는 빠른 규칙 (`pre-push.ts`의 `RULES`와 줄 수 상한) | - | 코드가 바뀐 push마다 모두. 12초쯤 | 같은 시험 (`integration (<묶음>)`) | 바뀐 파일을 import하지 않아 `test:changed`가 고르지 못한다. PR을 두 번 이상 실패시킨 것만 둔다 |
+| baseline이 늘었는지 (`baseline-ratchet.ts`) | - | 알리기만 한다 | `baseline-ratchet` | label로 늘리는 PR이 있어 막지 않는다 |
+| 그 밖의 시험 | - | - | 바뀐 경로가 닿는 묶음 전체 (`check (<묶음>)`, `integration (<묶음>)`) | 바뀐 시험을 push 때 돌리던 나흘 동안 64번 돌아 한 번도 막지 못했고, 길게는 20분이 걸렸다. 먼저 보려면 `bun run test:changed` |
 | 비밀 값 (`gitleaks`) | - | - | 새 commit 전부 | 공개 저장소에서 건너뛸 수 없는 자리여야 한다 |
 | 취약점 (`supply-chain`) | - | - | 이미지와 npm 의존성 | 이미지를 빌드하고 바깥 목록을 읽어야 한다 |
 | 그 밖의 [필수 check](#필수-check) 전부 | - | - | 위의 표들 | 실제 DB나 Docker가 필요하거나, 합친 main과 견줘야 하거나, push에서 돌리기에 길다 |
@@ -323,10 +325,10 @@ bun run check:fast
 실패하면 commit이나 push가 되지 않는다. push는 통과하면 몇 줄로 끝나고, 실패하면 실패한 검사의 출력과 그것만 다시 돌릴 명령을 보인다.
 
 - push에서는 main과도 다르고 원격 브랜치와도 다른 파일만 본다. main을 받기만 한 push, 앞에서 push한 파일, 문서와 그림, 지우는 브랜치에는 검사가 돌지 않는다. main과 브랜치가 같은 파일을 고쳤으면 합쳐진 그 파일은 본다.
-- `test:changed`가 CI에 맡긴 시험은 push를 막지 않는다. 실제 DB와 Docker가 필요한 시험은 돌리지 않고, `.env` 파일도 읽지 않는다.
+- 같은 commit을 다시 push하면 통과한 검사를 되풀이하지 않는다. commit하지 않은 변경이 있는 채로 통과한 것은 치지 않는다. 검사는 `.env` 파일을 읽지 않는다.
 - 검사는 지금 폴더에 있는 파일을 읽는다. commit하지 않은 변경이 결과에 섞일 수 있고, checkout하지 않은 브랜치를 push하면 검사하지 않고 그렇게 알린다.
 - `contracts`나 `db`처럼 많은 패키지가 의존하는 곳이나 루트 설정을 바꿨으면 push가 통과해도 다른 패키지의 타입이 깨졌을 수 있다. CI가 알려 주고, 먼저 보려면 `bun run typecheck:changed`를 돌린다.
-- 시험이 많이 골라지면 몇 분이 걸릴 수 있다. 명령에 시간 제한을 두는 도구에서는 넉넉히 준다.
+- 많은 패키지를 바꿨으면 타입 검사에 몇 분이 걸릴 수 있다. 명령에 시간 제한을 두는 도구에서는 넉넉히 준다.
 - 급하면 git의 보통 방법인 `git commit --no-verify`, `git push --no-verify`로 건너뛴다. CI는 그대로 검사한다.
 - 여럿이 한 컴퓨터를 쓰면 검사 앞에 차례를 기다리는 명령을 둘 수 있다. `git config hooks.beforeHeavyChecks '<명령>'`으로 정하면 push에서 검사를 돌리기 직전에 한 번 실행하고, 그 명령이 실패하면 push를 멈춘다. 검사할 것이 없으면 실행하지 않는다.
 - 설정은 `core.hooksPath` 하나이고 그 clone의 worktree가 함께 쓴다. 값은 공용 git 폴더 아래의 `werft-git-hooks`이고, 거기에는 commit이나 push를 하는 worktree의 같은 이름 파일을 부르는 `pre-commit`과 `pre-push`만 있다. 그래서 브랜치가 다른 hook을 더해도 checkout, `git worktree add`, merge, fetch로는 돌지 않는다. `scripts/git-hooks`로 바꾸지 않는다.
