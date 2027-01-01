@@ -29,6 +29,7 @@ import {
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
+  seenByWholeTalk,
   sessionVisibleTo,
   workspaceStoppedOf,
 } from "../access-control/index.ts";
@@ -41,6 +42,7 @@ import {
   sessionAlias,
   sessionCleanedUp,
   shareScopeOf,
+  threadOfTalk,
   toldSession,
   waitsForPerson,
 } from "../sessions/index.ts";
@@ -155,6 +157,18 @@ const seenByAll = (
     sql` AND `,
   );
 
+/** `seenByAll`, and in a team's talk by everyone else who reads there too. */
+const seenWhereTold = (
+  db: Database,
+  s: SQL,
+  { place }: ConversationToolTurn,
+  viewer: SessionViewer | null,
+  askers?: readonly SessionViewer[],
+) =>
+  place.kind === "team"
+    ? sql`${seenByWholeTalk()} AND ${seenByAll(db, s, viewer, askers)}`
+    : seenByAll(db, s, viewer, askers);
+
 /** The session the turn's own thread holds. */
 const threadSessionOf = async (
   db: Database,
@@ -186,7 +200,7 @@ const threadHere = (
   WHERE l.session_id = ${s}.id AND l.role = 'primary'
     AND l.closed_at IS NULL AND l.revoked_at IS NULL
     AND l.installation_id = ${installationId}::uuid
-    AND l.channel_id = ${(place.kind === "channel" ? place.channelId : place.channel?.channelId) ?? null}::text)`;
+    AND l.channel_id = ${(place.kind === "channel" ? place.channelId : place.kind === "dm" ? place.channel?.channelId : null) ?? null}::text)`;
 
 /** The tools kept by name on a turn's permit as what it read. */
 const NAMED_READS: readonly string[] = [
@@ -694,7 +708,7 @@ export function createPostgresConversationReadToolStore(
     async openTasks({ turn, sessionId, viewer, askers, limit }) {
       // Qualified by the table's own name: sessionVisibleTo reads it so.
       const s = sessionAlias("sessions");
-      const visible = seenByAll(db, s, viewer, askers);
+      const visible = seenWhereTold(db, s, turn, viewer, askers);
       // A DM's person also sees their standalone sessions there.
       const person =
         turn.place.kind === "dm" &&
@@ -710,7 +724,9 @@ export function createPostgresConversationReadToolStore(
           ? turn.installationId === null
             ? sql`(${s}.parent_conversation_id = ${turn.conversationId}::uuid AND ${privateSession(s)})`
             : sql`(${unlinkedDmTaskOf(s, turn.conversationId)} OR (${s}.parent_conversation_id = ${turn.conversationId}::uuid AND ${dmTaskHere(s, turn.installationId, turn.place.channel?.channelId ?? null)}))`
-          : sql`(${s}.parent_conversation_id = ${turn.conversationId}::uuid AND NOT ${leftItsThread(s)})`;
+          : turn.place.kind === "team"
+            ? threadOfTalk(s, sql`${turn.conversationId}::uuid`)
+            : sql`(${s}.parent_conversation_id = ${turn.conversationId}::uuid AND NOT ${leftItsThread(s)})`;
       const mine =
         person === null
           ? ofConversation
@@ -869,10 +885,14 @@ export function createPostgresConversationReadToolStore(
           ${fromSessions("sessions")}
           WHERE ${s}.workspace_id = ${turn.workspaceId}::uuid
             AND (${s}.id = ${threadSession}::uuid
-              OR (${s}.parent_conversation_id = ${turn.conversationId}::uuid
+              OR (${
+                turn.place.kind === "team"
+                  ? threadOfTalk(s, sql`${turn.conversationId}::uuid`)
+                  : sql`${s}.parent_conversation_id = ${turn.conversationId}::uuid`
+              }
                 AND (${s}.admission_state NOT IN (${sqlLiterals(ENDED_ADMISSION_STATES)})
                   OR ${s}.updated_at >= ${since.toISOString()}::timestamptz)))
-            AND (${seenByAll(db, s, first, rest)}
+            AND (${seenWhereTold(db, s, turn, first, rest)}
               ${turn.place.kind === "dm" ? sql`` : sql`AND NOT ${leftItsThread(s)}`}
               AND NOT ${sessionCleanedUp(sql`${s}.id`)}) IS NOT TRUE`),
       );

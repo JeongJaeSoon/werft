@@ -16,6 +16,7 @@ outcome: "지원 창과 worker pin을 보존하며 chart를 교체한다"
 - [변경 기록](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)과 [단일 서버 업그레이드 릴리스별 작업](/run-server/self-hosting/upgrade-compose#릴리스별-작업)에서 현재 버전과 대상 버전 사이의 운영자 작업을 먼저 읽는다.
 - 설치별 values 파일, `jq`·`helm`·`kubectl`, 현재 deployed revision, `worker-previous.json`(단일 이미지 설치), DB·S3 백업을 준비한다.
 - [공통 실행 전 게이트](/run-server/self-hosting/upgrade-compose#실행-전-게이트)와 [Kubernetes 설치 준비물](/run-server/self-hosting/kubernetes#준비물)(context·namespace·fullname)을 확인한다.
+- **`v0.9.0` 다음 판의 롤백 하한은 `v0.8.0`이다.** `v0.7.0`이나 `v0.6.21`에서 바로 올리면 쓰던 판으로 되돌릴 수 없고, 돌아가는 길은 올리기 전에 받은 백업으로 DB를 복원하는 것뿐이다. 업그레이드 하한은 `v0.6.21`이다.
 - Secret에 `APP_DATABASE_URL`이 없으면 먼저 아래 둘을 한다. 앱은 이 값으로 표의 행만 다루는 role `werft_app`에 붙는다. 이 값이 없으면 migrate Job이 `APP_DATABASE_URL is required`로 업그레이드를 멈추고, 앞선 release가 그대로 돈다.
   1. DBA가 role `werft_app`을 만든다. SQL과 지킬 점은 [DB 레퍼런스](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)에 있다.
   2. Secret을 만든 `0700` 디렉터리에 `APP_DATABASE_URL` 파일(`postgresql://werft_app:<app-password>@<host>:5432/<db>`)을 더하고 Secret을 다시 적용한다. External Secrets를 쓰면 저장소 항목에 같은 이름의 속성을 더한다.
@@ -615,7 +616,8 @@ helm -n werft rollback werft <revision> --wait --timeout 10m
 
 `<revision>`에는 `helm history`에서 `APP VERSION`이 되돌아갈 판(예: `v0.6.18`)이고 `STATUS`가 `superseded`인 revision 가운데 마지막 것을 넣는다. **바로 앞의 revision을 고르지 않는다.** 올릴 때 새 판의 revision이 셋 생기므로 그리로 돌아가도 되돌려지지 않는다.
 
-- 되돌리기 전에 [실행 전 게이트](/run-server/self-hosting/upgrade-compose#실행-전-게이트)의 롤백 하한을 보고, `3`단계의 `upgrade-check.ts`를 이 revision의 값으로 직접 실행한다. 롤백은 검사와 migrate를 하지 않으며 DB는 새 schema에 남는다.
+- **`v0.9.0` 다음 판에서는 `v0.8.0`보다 앞선 판으로 되돌리지 않는다.** 앞선 판은 에이전트를 읽지 못한다. 그 판으로 돌아가려면 올리기 전에 받은 백업으로 DB를 복원한다([실행 전 게이트](/run-server/self-hosting/upgrade-compose#실행-전-게이트)의 롤백 하한).
+- 되돌리기 전에 `3`단계의 `upgrade-check.ts`를 이 revision의 값으로 직접 실행한다. 롤백은 검사와 migrate를 하지 않으며 DB는 새 schema에 남는다.
 - 에이전트가 다른 채널을 한 번이라도 읽은 뒤에는 `v0.6.18`보다 앞선 판으로 되돌리지 않는다.
 - 새 판에서 고칠 수 있으면 되돌리지 않고 고쳐 올린다.
 

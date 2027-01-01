@@ -25,11 +25,6 @@ import { reasonCode, reasonKey } from "../components/refusal.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
-import {
-  deletionRefusalKey,
-  forgetDeletionFlow,
-  readDeletionFlow,
-} from "./conversation-deletion-flow.ts";
 import { INVITE_FLOW_KEY } from "./invite.tsx";
 import { POST_LOGIN_PATH_KEY, safeRedirect } from "./login.tsx";
 import { connectRefusalKey, DIRECTORY_FLOW_KEY } from "./login-directory.tsx";
@@ -235,11 +230,9 @@ export function ProviderCallbackScreen() {
   const [joining] = useState(() => flowStarted(INVITE_FLOW_KEY, state));
   const [linking] = useState(() => flowStarted(LINK_FLOW_KEY, state));
   const [transferring] = useState(() => flowStarted(TRANSFER_FLOW_KEY, state));
-  const [deleting] = useState(() => readDeletionFlow(state));
   const [creating] = useState(() => passwordFlowPlace(state));
   const [connecting] = useState(() => flowStarted(DIRECTORY_FLOW_KEY, state));
   useEffect(() => {
-    forgetDeletionFlow();
     try {
       sessionStorage.removeItem(INVITE_FLOW_KEY);
       sessionStorage.removeItem(LINK_FLOW_KEY);
@@ -312,24 +305,6 @@ export function ProviderCallbackScreen() {
       }),
     [navigate, providerId],
   );
-  // A deletion not booked goes back to its screen, with what was chosen there.
-  const backToDeletion = useCallback(
-    (key: MessageKey) =>
-      deleting
-        ? navigate({
-            to: "/sessions/hidden/$id/delete",
-            params: { id: deleting.hiddenId },
-            replace: true,
-            state: (previous) => ({
-              ...previous,
-              hiddenConversations: {
-                refused: { key, reason: deleting.reason },
-              },
-            }),
-          })
-        : undefined,
-    [navigate, deleting],
-  );
 
   const finish = useMutation<Finished, ApiError>({
     meta: { public: true },
@@ -366,20 +341,10 @@ export function ProviderCallbackScreen() {
       // They confirmed it is them; now to the provider being connected.
       if (answer.outcome === "link_started")
         return leaveFor(async () => leaveToLink(answer.authorization_url));
-      if (answer.outcome === "reauthenticated") {
-        const { action } = answer;
-        if (action.kind === "transfer_primary_owner") return backToTransfer();
-        if (action.kind === "create_password") return backToPassword();
-        return navigate({
-          to: "/sessions/hidden/$id",
-          params: { id: action.hidden_id },
-          replace: true,
-          state: (previous) => ({
-            ...previous,
-            hiddenConversations: { booked: true },
-          }),
-        });
-      }
+      if (answer.outcome === "reauthenticated")
+        return answer.action.kind === "transfer_primary_owner"
+          ? backToTransfer()
+          : backToPassword();
       queryClient.clear();
       await navigate({ to: takePostLoginPath(), replace: true });
     },
@@ -388,7 +353,6 @@ export function ProviderCallbackScreen() {
       if (transferring) await backToTransfer(transferRefusalKey(error));
       if (creating) await backToPassword(createRefusalKey(error, true));
       if (connecting) await backToProvider(connectRefusalKey(error));
-      await backToDeletion(deletionRefusalKey(error, "callback"));
     },
   });
   const tested = finish.data?.outcome === "tested" ? finish.data : null;
@@ -413,9 +377,6 @@ export function ProviderCallbackScreen() {
     } else if (connecting) {
       sent.current = true;
       void backToProvider("loginDirectory.refused.cancelled");
-    } else if (deleting) {
-      sent.current = true;
-      void backToDeletion("workspace.transfer.cancelled");
     }
   }, [
     code,
@@ -429,18 +390,11 @@ export function ProviderCallbackScreen() {
     backToPassword,
     connecting,
     backToProvider,
-    deleting,
-    backToDeletion,
   ]);
 
   // One given up says so on the screen it goes back to, not here.
   const failure =
-    (code && state) ||
-    linking ||
-    transferring ||
-    creating ||
-    connecting ||
-    deleting
+    (code && state) || linking || transferring || creating || connecting
       ? null
       : joining
         ? "invite.provider.cancelled"

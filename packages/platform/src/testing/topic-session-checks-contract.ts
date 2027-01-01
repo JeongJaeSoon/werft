@@ -104,7 +104,7 @@ function contexts() {
     result: null as TopicTurnContext | "throw" | null,
     checkThrows: false,
     recordsDeletedAt: null as number | null | "throw",
-    dm: null as Extract<TopicTurnContext, { outcome: "assembled" }>["dm"],
+    talk: null as Extract<TopicTurnContext, { outcome: "assembled" }>["talk"],
   };
   const value: Pick<
     TopicTurnContexts,
@@ -124,7 +124,7 @@ function contexts() {
         sources: { keys: state.sources, overflow: state.overflow },
         instructionsLeftOut: state.leftOut,
         internal: state.internal,
-        dm: state.dm,
+        talk: state.talk,
       };
     },
     async recordsDeletedAt() {
@@ -941,7 +941,7 @@ export function topicSessionChecksContract(
       test("a DM's session holds the agent's notes of it from the turn told them until it starts anew", async () => {
         const s = setup();
         const held = async (notes: boolean) => {
-          s.state.dm = { notes, said: [], work: [] };
+          s.state.talk = { notes, said: [], work: [] };
           const { topic_session } = await s.serve();
           return [topic_session, s.rows.at(-1)?.toldNotes];
         };
@@ -963,7 +963,7 @@ export function topicSessionChecksContract(
           const s = setup();
           scope = await subject.topic();
           s.state.sources = [known];
-          s.state.dm = { notes: false, said, work: [] };
+          s.state.talk = { notes: false, said, work: [] };
           await s.serve();
           expect(s.rows.at(-1)?.toldNotes).toBe(notes);
         }
@@ -971,8 +971,8 @@ export function topicSessionChecksContract(
 
       test("a DM's session starts anew before work opened from it could not be told of all it holds, a channel's goes on", async () => {
         const s = setup();
-        for (const dm of [{ notes: false, said: [], work: [] }, null]) {
-          s.state.dm = dm;
+        for (const talk of [{ notes: false, said: [], work: [] }, null]) {
+          s.state.talk = talk;
           const scope = await subject.topic();
           await s.serve(turnOf(scope.topic_id));
           const reads = turnOf(scope.topic_id);
@@ -985,7 +985,7 @@ export function topicSessionChecksContract(
           );
           await s.end(reads);
           expect((await s.serve(turnOf(scope.topic_id))).topic_session).toBe(
-            dm === null ? "keep" : "drop",
+            talk === null ? "keep" : "drop",
           );
         }
       });

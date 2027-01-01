@@ -185,19 +185,13 @@ export async function armedWait(
 export async function pushWait(
   db: Database,
   world: WaitWorld,
-  {
-    branch = `agent/${world.sessionId}`,
-    pullRequestNumber = null,
-    ...overrides
-  }: Partial<WaitArmInput> & {
-    branch?: string;
-    pullRequestNumber?: number | null;
-  } = {},
+  { pullRequestNumber = null }: { pullRequestNumber?: number | null } = {},
 ): Promise<WaitId> {
-  const id = await armedWait(db, world, overrides);
+  const id = await armedWait(db, world);
   await db.execute(sql`
     UPDATE agent_waits SET push_intent_id = ${randomUUID()}::uuid,
-      push_branch = ${branch}, pull_request_number = ${pullRequestNumber}
+      push_branch = ${`agent/${world.sessionId}`},
+      pull_request_number = ${pullRequestNumber}
     WHERE id = ${id}::uuid`);
   return id;
 }

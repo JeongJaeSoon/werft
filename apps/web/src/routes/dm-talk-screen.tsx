@@ -20,7 +20,7 @@ import { Lock } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { TopicHideRequest } from "../components/own-conversation-hiding.tsx";
+import { TopicActs } from "../components/own-conversation-hiding.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { DmComposer } from "./dm-composer.tsx";
 import { DmScroll } from "./dm-scroll.tsx";
@@ -299,7 +299,7 @@ function Talk({
       lead={
         newest.topic_id === null ? null : (
           <div className="flex flex-none justify-center text-caption text-muted-foreground empty:hidden">
-            <TopicHideRequest topicId={newest.topic_id} />
+            <TopicActs topicId={newest.topic_id} />
           </div>
         )
       }

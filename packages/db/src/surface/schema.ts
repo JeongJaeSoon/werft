@@ -99,7 +99,6 @@ import {
 } from "../schema.ts";
 import {
   bytea,
-  retireColumns,
   sqlList,
   storedReason,
   textArrayLiteral,
@@ -178,44 +177,6 @@ export const slackInstallations = pgTable(
       "slack_installations_revoked_check",
       sql`(${table.status} = 'revoked') = (${table.revokedAt} IS NOT NULL)`,
     ),
-  ],
-);
-
-// Read and written by this release nowhere: an earlier release in the
-// support window still counts a thread's bot-started turns here. Dropped
-// once no supported release does.
-export const slackThreadBotTurns = pgTable(
-  "slack_thread_bot_turns",
-  {
-    workspaceId: uuid("workspace_id")
-      .notNull()
-      .references(() => workspaces.id),
-    teamId: text("team_id").notNull(),
-    channelId: text("channel_id").notNull(),
-    threadTs: text("thread_ts").notNull(),
-    /**
-     * The turns counted since `human_ts`, each "<message ts> <agent id>", so
-     * a message Slack sends one agent twice counts once.
-     */
-    countedTurns: text("counted_turns").array().notNull().default([]),
-    /** The person's latest message in the thread. */
-    humanTs: text("human_ts"),
-    /** The turn the limit first stopped; it says the stop line. */
-    stopTurn: text("stop_turn"),
-    updatedAt: timestamp("updated_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    primaryKey({
-      name: "slack_thread_bot_turns_pkey",
-      columns: [
-        table.workspaceId,
-        table.teamId,
-        table.channelId,
-        table.threadTs,
-      ],
-    }),
   ],
 );
 
@@ -1122,8 +1083,6 @@ export const sessionLinks = pgTable(
     agentId: uuid("agent_id").notNull(),
     releaseId: text("release_id").notNull(),
     role: text().$type<"primary" | "mirror">().notNull().default("primary"),
-    /** Retired: v0.6.21 still reads it. The three columns below say it. */
-    visibility: text().$type<"full" | "summary">().notNull().default("full"),
     /** Null: the binding's `report_mode`. Gates replies, failures and notices. */
     reportMode: text("report_mode").$type<SessionLinkReportMode>(),
     /** Whether an input asked from the web or the API shows in the thread. */
@@ -1210,17 +1169,12 @@ export const sessionLinks = pgTable(
       sql`${table.role} IN (${sqlLiterals(SESSION_LINK_ROLE_VALUES)})`,
     ),
     check(
-      "session_links_visibility_check",
-      sql`${table.visibility} IN ('full', 'summary')`,
-    ),
-    check(
       "session_links_report_mode_check",
       sql`${table.reportMode} IS NULL OR ${table.reportMode} IN (${sqlLiterals(SESSION_LINK_REPORT_MODE_VALUES)})`,
     ),
     check("session_links_revision_check", sql`${table.revision} >= 1`),
   ],
 );
-retireColumns(sessionLinks, "visibility");
 
 // What the `slack` role sends: a linked turn's answer, its failure or input
 // notice, and refusals. A row whose send was under way when its lease ran out

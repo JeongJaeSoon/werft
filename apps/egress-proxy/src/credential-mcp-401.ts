@@ -1,5 +1,7 @@
 import { agentError } from "@werft-ai/contracts/agent-error";
 import type { Reply } from "./credential-replies.ts";
+import { isOwnServer, saidOf, toldIn } from "./credential-told.ts";
+import type { EgressPurpose } from "./purposes.ts";
 
 /**
  * What the worker is told when an MCP server a workspace registered answers
@@ -15,11 +17,25 @@ export async function serverUnauthorized(
 }
 
 /**
- * A built-in server's 401 is the API's own and passes on as a 403: a 401 would
- * send the worker's client after a login it cannot finish.
+ * A built-in server's refusal on the MCP route. Its 401 is the API's own and
+ * passes on as a 403: a 401 would send the worker's client after a login it
+ * cannot finish. Where it failed, that is Werft's to say.
  */
-export function builtinRefusal(relayed: Response): Response {
-  return relayed.status === 401
-    ? new Response(relayed.body, { status: 403, headers: relayed.headers })
-    : relayed;
+export async function builtinRefusal(
+  relayed: Response,
+  route: { purpose: EgressPurpose; server?: string },
+  reply: Reply,
+): Promise<Response> {
+  if (route.purpose !== "mcp") return relayed;
+  if (relayed.status === 401) {
+    return new Response(relayed.body, {
+      status: 403,
+      headers: relayed.headers,
+    });
+  }
+  if (relayed.status < 500 || !isOwnServer(route) || toldIn(relayed)) {
+    return relayed;
+  }
+  await relayed.body?.cancel();
+  return reply(relayed.status, saidOf("unanswered", route, ""), "mcp");
 }

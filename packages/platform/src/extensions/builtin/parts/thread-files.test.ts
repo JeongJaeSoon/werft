@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
 import { type ThreadFileLister, threadFilesPart } from "./thread-files.ts";
 
 const CALL = { sessionId: "session-1", attemptId: "att-1", requestId: "req-1" };
@@ -63,6 +64,19 @@ test("a file is opened when the session has it by then, and refused otherwise", 
   expect(await run("open_thread_file", { id: "F2" })).toMatchObject({
     refused: true,
   });
+});
+
+test("[보안] a file the session no longer has and one there never was get the same answer, to the letter", async () => {
+  const gone = agentError("NOT_FOUND", {
+    fill: { what: "file with that id in `thread_files`" },
+  });
+  expect(gone.type).toBe("invalid_request");
+  const had = world(null, []);
+  for (const id of ["F1", "F404"]) {
+    expect((await had.run("open_thread_file", { id })).text).toBe(
+      agentErrorJson(gone),
+    );
+  }
 });
 
 test("neither tool is there for a session with no thread to read files of", async () => {

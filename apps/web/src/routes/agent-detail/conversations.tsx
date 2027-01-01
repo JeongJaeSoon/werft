@@ -112,6 +112,8 @@ const STATE_DOT = {
 const PLACE_LABEL = {
   channel: "agent.conversations.place.channel",
   dm: "agent.conversations.dm.title",
+  // No page lists a team's talk yet.
+  team: "agent.conversations.place.channel",
 } as const satisfies Record<Turn["place"], MessageKey>;
 
 const LIMIT_LABEL = {

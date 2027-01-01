@@ -40,6 +40,7 @@ import {
   asShown,
   type Folder,
   type MemoryFile,
+  type MemoryTextOf,
   memoryPreviewQuery,
   nameOf,
   useReadAgain,
@@ -546,14 +547,14 @@ function PickedName({
   );
 }
 
-/** One of the texts to move, read once it is unfolded. */
-function FoldedFile({
+/** One of the texts listed, read once it is unfolded. */
+export function FoldedFile({
   agentId,
   file,
   children,
 }: {
   readonly agentId: string;
-  readonly file: MemoryFile;
+  readonly file: MemoryTextOf;
   readonly children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -585,10 +586,13 @@ export function DeleteFiles({
   onClose,
   onDeleted,
   fallbackFocus,
+  note,
 }: {
   readonly agentId: string;
   readonly folders: readonly Folder[];
   readonly files: readonly MemoryFile[];
+  /** What else is to be known before they go. */
+  readonly note?: string;
   readonly onClose: () => void;
   readonly onDeleted: (deleted: Deleted) => void;
   readonly fallbackFocus: () => HTMLElement | null;
@@ -632,6 +636,7 @@ export function DeleteFiles({
           {running > 0
             ? ` ${t("agent.memory.files.deleteRunning", { count: running })}`
             : null}
+          {note ? ` ${note}` : null}
         </>
       }
       confirmLabel={t("agent.memory.files.delete")}

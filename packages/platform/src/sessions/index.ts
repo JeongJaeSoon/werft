@@ -16,7 +16,7 @@ export {
   type PrivateChannelReader,
   personViewer,
 } from "./find-work-part.ts";
-export { withFleet } from "./fleet.ts";
+export { answerableIn, withFleet } from "./fleet.ts";
 export { withFoundBefore } from "./found-by-search.ts";
 export {
   appBotAuthor,
@@ -53,6 +53,7 @@ export {
 } from "./session-signals.ts";
 export { startChannelReads } from "./session-start-channel-reads.ts";
 export type { SessionStop } from "./session-stop.ts";
+export type { ThreadGoneOn } from "./session-threads.ts";
 export { viewerFor, viewerOf } from "./session-viewer.ts";
 export { assistantThere } from "./status-part.ts";
 export type { TextAuthor } from "./turn-text-authors.ts";

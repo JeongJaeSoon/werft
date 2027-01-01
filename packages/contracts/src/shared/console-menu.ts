@@ -380,12 +380,7 @@ export const UNDER_MENU = [
     see: "slackApprovals",
     under: "agents",
   },
-  {
-    id: "hiddenConversations",
-    to: "/sessions/hidden",
-    see: ["conversation.hide", "session.workspace_list"],
-    under: "sessions",
-  },
+  { id: "hiddenConversations", to: "/sessions/hidden", under: "sessions" },
   // Every member reads the rules; only owners change them.
   { id: "achievementRules", to: "/achievements/rules", under: "achievements" },
   {

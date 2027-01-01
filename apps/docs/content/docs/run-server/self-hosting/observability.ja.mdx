@@ -161,6 +161,7 @@ curl -sS -w '\n' "$API/readyz"
 | 項目 | 内容 |
 | --- | --- |
 | `code`、`category`、`retryable` | Werft が決めたエラーコード、その分類、同じリクエストが後で成功しうるか。同じコードが API のターンの `error_code`、トレースの `error.type`、メトリクス `werft_turns_failed_total` に出ます |
+| `type` | 原因の種類。エージェントが受け取るエラーの `type` と同じです。例: `werft_setting`、`network_error` |
 | `kind`、`message` | エラーの種類と元の文 |
 | `source`、`source_code` | 失敗した外部サービスと、そのサービスが付けた名前。例: `ECONNREFUSED`、`not_in_channel` |
 | `causes` | その前の原因。近いものから 5 件まで |

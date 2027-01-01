@@ -147,7 +147,7 @@ function toldOf(
     case "address_not_allowed":
       return agentError("MCP_SERVER_UNAVAILABLE", byOwner);
     case "egress_proxy_outdated":
-      return agentError("MCP_SERVER_UNAVAILABLE", { who: "operator" });
+      return agentError("MCP_SERVER_NOT_SERVED");
     case "workspace_server_unavailable":
       return agentError("MCP_SERVER_UNAVAILABLE");
   }

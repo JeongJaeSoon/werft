@@ -45,7 +45,6 @@ import { Lock } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { agentsQuery } from "../api/queries.ts";
 import { useHasPermission, useScopeReason } from "../auth/guard.tsx";
-import { hideRequestsQuery } from "../components/hidden-conversation.tsx";
 import {
   COUNT_STOPS,
   CursorListFailure,
@@ -245,8 +244,8 @@ export function sessionSearch(search: Record<string, unknown>): SessionSearch {
 }
 
 /**
- * The sessions page's tabs: every session, each status, and last, for those
- * who may list them, what is hidden, on a screen of its own.
+ * The sessions page's tabs: every session, each status, and last what is
+ * hidden, on a screen of its own.
  */
 export function SessionTabs({
   value,
@@ -260,11 +259,6 @@ export function SessionTabs({
 }) {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const cleanups = useHasPermission("session.workspace_list");
-  const { client } = useWerft();
-  const hides = useHasPermission("conversation.hide");
-  const requests = useQuery({ ...hideRequestsQuery(client), enabled: hides });
-  const waiting = requests.data?.length || undefined;
   const row = useActiveTabInView(value, counts ? "counted" : "");
   return (
     <Tabs
@@ -304,20 +298,9 @@ export function SessionTabs({
             )}
           </TabsTrigger>
         ))}
-        {hides || cleanups ? (
-          <TabsTrigger
-            value="hidden"
-            count={waiting}
-            countTone="attention"
-            countLabel={
-              waiting
-                ? t("hiddenConversations.waiting", { count: waiting })
-                : undefined
-            }
-          >
-            {t("menu.hiddenConversations")}
-          </TabsTrigger>
-        ) : null}
+        <TabsTrigger value="hidden">
+          {t("menu.hiddenConversations")}
+        </TabsTrigger>
       </TabsList>
     </Tabs>
   );

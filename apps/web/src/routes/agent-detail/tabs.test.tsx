@@ -988,16 +988,10 @@ describe("에이전트 상세 탭", () => {
 
   test("관리하지 않는 사람의 개요에는 사람과 권한처럼 에이전트 멤버가 없고 읽지도 않는다", async () => {
     const server = agentServer({ actions: [] });
-    const live = server.detail();
     const { api } = renderAt(DETAIL, {
       ...server.routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
-      [`GET ${PATH}`]: () =>
-        json(200, {
-          ...live,
-          agent: { ...live.agent, audience_limited: true },
-        }),
     });
     expect(termsOf(await overviewSection("사람"))).toEqual([
       ["담당 팀", "재무"],
@@ -1014,15 +1008,9 @@ describe("에이전트 상세 탭", () => {
 
   test("옛 API가 인원과 에이전트 멤버를 말하지 않으면 개요의 사람은 담당 팀의 이름만 둔다", async () => {
     const server = agentServer();
-    const live = server.detail();
     const { api } = renderAt(DETAIL, {
       ...meOk,
       ...server.routes,
-      [`GET ${PATH}`]: () =>
-        json(200, {
-          ...live,
-          agent: { ...live.agent, audience_limited: true },
-        }),
       [`GET ${PATH}/usage`]: () => apiError(404, "NOT_FOUND", "no route"),
     });
     const people = await overviewSection("사람");

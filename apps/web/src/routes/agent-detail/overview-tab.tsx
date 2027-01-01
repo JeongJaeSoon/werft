@@ -465,7 +465,6 @@ function People({ agent }: { readonly agent: AgentDetail["agent"] }) {
                   ),
                 },
               ]),
-          // `audience_limited` is another thing: whom a shared session reaches.
           ...(usage === undefined
             ? []
             : [

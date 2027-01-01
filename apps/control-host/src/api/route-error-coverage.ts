@@ -52,10 +52,7 @@ export const ROUTE_ERROR_EXCEPTIONS: Record<string, string[]> = {
     "POST /v1/auth/me/login-methods/{provider_id}/link/start",
     "DELETE /v1/auth/me/login-methods/{id}",
   ],
-  "reauth.test.ts": [
-    "POST /v1/auth/me/reauth/start",
-    "POST /v1/workspace/hidden-conversations/{id}/deletion",
-  ],
+  "reauth.test.ts": ["POST /v1/auth/me/reauth/start"],
   "probes.test.ts": ["GET /healthz", "GET /readyz"],
   "routes/sessions/settings-console.test.ts": [
     "GET /v1/installation/settings/connections",

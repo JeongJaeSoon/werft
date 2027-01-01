@@ -9,6 +9,10 @@ export interface AgentRefPaths {
   readonly releases?: readonly string[];
 }
 
+const inConversation = (at: string): AgentRefPaths => ({
+  agents: [`${at}.agent_id`, `${at}.sessions.*.agent_id`],
+});
+
 /**
  * Where an answer names an agent, or settings of one, to callers who may
  * read the answer but not every agent in it. `agent-refs.test.ts` fails for a
@@ -24,6 +28,8 @@ export const AGENT_REF_PATHS: Partial<Record<ApiOperationId, AgentRefPaths>> = {
     releases: ["achievement.agent_settings_id"],
   },
   listSessionRefusedAddresses: { agents: ["items.*.agent_id"] },
+  // One's own DM stays theirs to see when its agent no longer is.
+  readSessionConversation: { agents: ["conversation.agent_id"] },
   listAchievementRules: { agents: ["items.*.agent_ids.*"] },
   listWatches: { agents: ["items.*.agent_id", "items.*.wait.agent_id"] },
   cancelWait: { agents: ["wait.agent_id"] },
@@ -34,6 +40,11 @@ export const AGENT_REF_PATHS: Partial<Record<ApiOperationId, AgentRefPaths>> = {
   listSkills: { agents: ["items.*.agents.*"] },
   listWorkspaceMcpServers: { agents: ["items.*.agents.*"] },
   listGitHubRepositories: { agents: ["catalog.*.agents.*"] },
+  previewConversationHiding: inConversation("conversation"),
+  hideConversation: inConversation("conversation"),
+  deleteConversation: inConversation("conversation"),
+  getHiddenConversation: inConversation("conversation"),
+  listHiddenConversations: inConversation("items.*.conversation"),
 };
 
 export type HiddenAgentRefs = SessionService["hiddenAgentRefs"];

@@ -934,6 +934,17 @@ describe("a reply read as starting the proposal, through the M1 runner's starter
   });
 });
 
+test("a person whose Slack account is deactivated starts no proposal, by a press or a reply", async () => {
+  const stage = await proposalPressStage(db);
+  const { slackUserId } = await stage.member();
+  const wired = wiredProposalPresses(db, stage);
+  wired.personIs(slackUserId, { deleted: true });
+  expect(await wired.reply(slackUserId, "go ahead")).not.toBe("started");
+  await wired.press(slackUserId);
+  expect(await wired.results(1)).not.toContain("proposal:started");
+  expect(wired.created).toEqual([]);
+});
+
 describe("what is said in a proposal's thread after its card", () => {
   /** The ts `n` posts after the stage's card. */
   const after = (stage: ProposalPressStage, n: number) =>

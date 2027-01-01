@@ -20,7 +20,7 @@ import {
   tellsMoreThan,
   type WebInputReceipt,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { createPostgresTopicTurnContexts } from "../conversations/context-fragments.ts";
 import { createPostgresConversationCalls } from "../conversations/conversation-call-store.ts";
 import { createPostgresConversationInputStore } from "../conversations/conversation-inputs.ts";
@@ -31,6 +31,7 @@ import { createPostgresTalkToldStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentIdentities,
+  agents,
   linkedAccounts,
   memberships,
   slackApps,
@@ -46,6 +47,7 @@ import { mirrorPosted } from "../surface/slack-input-holds.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import { fixtureAgent } from "./fixture-agent.ts";
 import { fixtureTeam } from "./fixture-team.ts";
+import { signedIn } from "./people.ts";
 import { makeFixtureRelease } from "./spec-pins.ts";
 import { fixtureWebAddressKey, testBox } from "./web-address-key.ts";
 
@@ -179,7 +181,29 @@ export async function dmTalkWorld(
         agentId,
         personUserId: userId,
       });
-      return dmOf({ userId, channelId, conversationId: conversation.id, link });
+      return dmOf({
+        userId,
+        caller: signedIn(workspaceId, "member", userId),
+        channelId,
+        conversationId: conversation.id,
+        link,
+      });
+    },
+
+    /** `userId` of the workspace, writing in the agent's talk with its team now. */
+    async inTeamTalk(userId: UserId) {
+      const [agent] = await db
+        .select({ teamId: agents.managingTeamId })
+        .from(agents)
+        .where(eq(agents.id, agentId));
+      if (agent?.teamId == null) throw new Error("the agent has no team");
+      const conversation = await store.findOrCreateConversation({
+        kind: "team",
+        workspaceId,
+        agentId,
+        managingTeamId: agent.teamId,
+      });
+      return dmOf({ userId, channelId: "", conversationId: conversation.id });
     },
   };
 
@@ -284,8 +308,9 @@ export async function dmTalkWorld(
       await createPostgresTalkToldStore(db).keepTold(turnId, {
         sources: { direct: [], inherited: keys, overflow },
         notes:
-          context.dm?.notes !== false || tellsMoreThan(keys, context.dm.said),
-        work: context.dm?.work ?? [],
+          context.talk?.notes !== false ||
+          tellsMoreThan(keys, context.talk.said),
+        work: context.talk?.work ?? [],
       });
       return { text: context.text, keys };
     }

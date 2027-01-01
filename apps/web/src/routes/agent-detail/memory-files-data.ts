@@ -151,13 +151,18 @@ export type MemoryText = {
   readonly changes: MemoryFileResponse["changes"] | null;
 };
 
+/** What names a file's text: which file, of which revision, and whether it is in a folder. */
+export type MemoryTextOf = Pick<MemoryFile, "document_id" | "revision"> & {
+  readonly folder: Pick<Folder, "id"> | null;
+};
+
 const textKey = (client: ApiClient, agentId: string, documentId: string) =>
   scopedKey(client, "agent-memory-file", agentId, documentId);
 
 export const memoryTextQuery = (
   client: ApiClient,
   agentId: string,
-  file: MemoryFile,
+  file: MemoryTextOf,
 ) =>
   queryOptions<MemoryText, ApiError>({
     queryKey: [...textKey(client, agentId, file.document_id), file.revision],

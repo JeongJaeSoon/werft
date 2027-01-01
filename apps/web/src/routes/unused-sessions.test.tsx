@@ -33,7 +33,7 @@ const cleanupAdmin = (...more: AuthMeResponse["permissions"]) => {
   return {
     ...self,
     permissions: [
-      ...self.permissions.filter((one) => one !== "conversation.hide"),
+      ...self.permissions,
       "session.workspace_list" as const,
       ...more,
     ],
@@ -77,6 +77,8 @@ const server = (
   self = cleanupAdmin("session.cleanup_restore"),
 ) => ({
   "GET /v1/auth/me": () => json(200, self),
+  "GET /v1/workspace/hidden-conversations": () =>
+    json(200, { items: [], next_cursor: null }),
   [`GET ${LIST}`]: (request: Request) => {
     const { searchParams } = new URL(request.url);
     const all = lists[searchParams.get("state") as "notified"]?.() ?? [];
@@ -285,7 +287,7 @@ test("사람이 숨긴 것과 저절로 숨긴 것이 한 표에 나오고, 수�
         ],
         notified: () => [soonOf({ title: "곧 숨길 하나" })],
       },
-      cleanupAdmin("conversation.hide"),
+      cleanupAdmin(),
     ),
     "GET /v1/workspace/hidden-conversations": () =>
       json(200, {
@@ -293,7 +295,6 @@ test("사람이 숨긴 것과 저절로 숨긴 것이 한 표에 나오고, 수�
           {
             id,
             state: "hidden",
-            reason: "mistake",
             hidden_at: iso(NOW - DAY),
             hidden_by_user_id: null,
             delete_reason: null,
@@ -307,8 +308,6 @@ test("사람이 숨긴 것과 저절로 숨긴 것이 한 표에 나오고, 수�
         ],
         next_cursor: null,
       }),
-    "GET /v1/workspace/conversation-hide-requests": () =>
-      json(200, { items: [] }),
   });
   const table = (await rowOf("정리된 하나")).closest("table") as HTMLElement;
   await waitFor(() =>
@@ -321,49 +320,11 @@ test("사람이 숨긴 것과 저절로 숨긴 것이 한 표에 나오고, 수�
 });
 
 describe("숨긴 대화의 권한", () => {
-  test("둘 다 볼 수 없으면 주소로 열어도 없는 화면이고, 아무 목록도 부르지 않는다", async () => {
-    const { api } = renderAt(PAGE, {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-    });
-    await screen.findByText("찾을 수 없는 화면입니다");
-    expect(
-      api.calls.some(({ path }) => /session-cleanups|hidden-/.test(path)),
-    ).toBe(false);
-  });
-
-  test("정리된 것만 볼 수 있으면 사람이 숨긴 것과 부탁은 부르지 않는다", async () => {
-    const { api } = renderAt(
-      PAGE,
-      server({ deleted: () => [hiddenOf({ title: "정리된 세션" })] }),
-    );
-    await rowOf("정리된 세션");
-    expect(screen.queryByText("숨기기 부탁") === null).toBe(true);
-    expect(
-      api.calls.some(({ path }) => /hidden-conv|hide-requests/.test(path)),
-    ).toBe(false);
-  });
-
-  test("사람이 숨긴 것만 볼 수 있으면 정리된 것은 부르지 않는다", async () => {
-    const self = me();
-    const { api } = renderAt(PAGE, {
-      ...server(
-        {},
-        {
-          ...self,
-          permissions: [
-            ...self.permissions.filter(
-              (one) => one !== "session.workspace_list",
-            ),
-            "conversation.hide" as const,
-          ],
-        },
-      ),
-      "GET /v1/workspace/hidden-conversations": () =>
-        json(200, { items: [], next_cursor: null }),
-      "GET /v1/workspace/conversation-hide-requests": () =>
-        json(200, { items: [] }),
-    });
+  test("멤버에게는 정리된 것을 부르지 않고, 링크로 찾는 길도 없다", async () => {
+    const { api } = renderAt(PAGE, server({}, memberMe()));
     await screen.findByText("숨긴 대화가 없습니다.");
+    screen.getByText(/^내가 숨긴 내 대화입니다\./);
+    expect(screen.queryByRole("button", { name: "링크로 찾기" })).toBeNull();
     expect(api.calls.some(({ path }) => path === LIST)).toBe(false);
   });
 

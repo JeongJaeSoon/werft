@@ -297,7 +297,7 @@ describe("a destination off the lists, asked about", () => {
     );
     expect(answer).toStartWith("HTTP/1.1 403");
     expect(answer).toContain(
-      "connect to api.example.com: the address is not on this agent's allowed list",
+      "do not allow a connection to api.example.com, so none was made",
     );
     expect(reported).toEqual([]);
     expect(dialled).toEqual([]);
@@ -355,7 +355,7 @@ describe("a destination off the lists, asked about", () => {
       connect("api.example.com:443", token),
     );
     expect(answer).toContain(
-      "connect to api.example.com: the address is not on this agent's allowed list",
+      "do not allow a connection to api.example.com, so none was made",
     );
     expect(reported).toEqual([{ token, host: "api.example.com", port: 443 }]);
   });
@@ -1014,7 +1014,7 @@ describe("a destination on the proxy's own lists, its attempt asked about first"
     const answer = await (await client(proxy.port)).send(
       connect("registry.example.com:443", token),
     );
-    expect(answer).toStartWith("HTTP/1.1 403 Forbidden");
+    expect(answer).toStartWith("HTTP/1.1 403 Blocked by Werft");
     expect(answer).toContain('"code":"address_not_allowed"');
     expect(dialled).toEqual([]);
     expect(reported).toEqual([]);
@@ -1074,7 +1074,7 @@ describe("a destination on the proxy's own lists, its attempt asked about first"
     const answer = await (await client(proxy.port)).send(
       "CONNECT registry.example.com:443 HTTP/1.1",
     );
-    expect(answer).toStartWith("HTTP/1.1 403 Forbidden");
+    expect(answer).toStartWith("HTTP/1.1 403 Blocked by Werft");
     expect(dialled).toEqual([]);
   });
 
@@ -1086,7 +1086,7 @@ describe("a destination on the proxy's own lists, its attempt asked about first"
     const answer = await (await client(proxy.port)).send(
       "CONNECT registry.example.com:443 HTTP/1.1",
     );
-    expect(answer).toStartWith("HTTP/1.1 403 Forbidden");
+    expect(answer).toStartWith("HTTP/1.1 403 Blocked by Werft");
     expect(dialled).toEqual([]);
   });
 

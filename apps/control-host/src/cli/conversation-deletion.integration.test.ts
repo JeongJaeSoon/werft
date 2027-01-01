@@ -172,7 +172,7 @@ integration("a conversation deleted for good", () => {
       world,
       records,
       [mine.sessionId, beside.sessionId],
-      [mine.copy, beside.copy],
+      [mine, beside],
     );
     await carriedOut(db, records, () => purge(source, bucket));
     // Nobody deleted a message yet: the copies are as they were.

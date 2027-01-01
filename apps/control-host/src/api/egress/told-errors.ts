@@ -19,10 +19,14 @@ export const EGRESS_TOLD_ERRORS_PATH = "/told-errors";
 
 const MAX_BODY_BYTES = 128 * 1024;
 
-const reportSchema = z.strictObject({
-  token: z.string().min(1).max(512),
-  told: z.array(toldErrorSchema).min(1).max(TOLD_ERRORS_MAX),
-});
+const reportSchema = z
+  .strictObject({
+    token: z.string().min(1).max(512),
+    told: z.array(toldErrorSchema).max(TOLD_ERRORS_MAX),
+    /** Hosts connected to after all. */
+    reached: z.array(z.string().min(1).max(512)).max(4).optional(),
+  })
+  .refine(({ told, reached = [] }) => told.length + reached.length > 0);
 
 export function createToldErrorsHandler(deps: {
   keep: ToldErrorStore["keepByToken"];
@@ -56,7 +60,11 @@ export function createToldErrorsHandler(deps: {
       return problem(400, "BAD_REQUEST", "Not a report of told errors");
     }
     try {
-      await deps.keep(hashToken(report.token), report.told);
+      await deps.keep(
+        hashToken(report.token),
+        report.told,
+        report.reached ?? [],
+      );
     } catch (error) {
       deps.logger.warn("Told errors not kept", {
         // The name only: a driver's message can carry a statement's values.

@@ -147,6 +147,7 @@ export * from "./access-control/session-tools.ts";
 export * from "./access-control/shared-channel-use.ts";
 export * from "./surface/ports/channel-joinable.ts";
 export * from "./surface/ports/channel-member-checkable.ts";
+export type { PlaceMembers } from "./surface/ports/person-in-place.ts";
 export * from "./surface/ports/surface-guest-pause.ts";
 export * from "./surface/ports/channel-kind-readable.ts";
 export * from "./surface/linked-surface-kind.ts";
@@ -257,6 +258,8 @@ export * from "./conversations/direct-message-writes.ts";
 export * from "./conversations/dm-moves.ts";
 export * from "./conversations/ports/direct-message-read-store.ts";
 export * from "./conversations/ports/dm-talk-read-store.ts";
+export * from "./conversations/ports/team-talk-read-store.ts";
+export * from "./conversations/team-talk.ts";
 export * from "./conversations/ports/thread-post-texts.ts";
 export * from "./conversations/thread-post-texts.ts";
 export * from "./conversations/task-proposal-rules.ts";
@@ -265,6 +268,7 @@ export * from "./conversations/routine-proposal-start.ts";
 export * from "./conversations/task-proposal-expiry.ts";
 export * from "./conversations/task-proposal-later-posts.ts";
 export * from "./conversations/task-proposal-start.ts";
+export * from "./conversations/conversation-authority.ts";
 export * from "./conversations/conversation-hiding.ts";
 export * from "./conversations/ports/conversation-hiding-store.ts";
 export * from "./conversations/turn-words.ts";
@@ -326,7 +330,11 @@ export { routineScheduleText } from "./routines/routine-schedule.ts";
 export * from "./routines/routine-service.ts";
 export * from "./routines/routine-stop.ts";
 export * from "./routines/session-routines.ts";
-export type { RoutineLastRun, ToldRoutine } from "./routines/told-routines.ts";
+export type {
+  NamedChannel,
+  RoutineLastRun,
+  ToldRoutine,
+} from "./routines/told-routines.ts";
 export {
   clockNote,
   localDateTimeAt,
@@ -420,6 +428,7 @@ export * from "./sessions/ports/session-outcomes.ts";
 export * from "./sessions/ports/session-place-observer.ts";
 export * from "./sessions/ports/session-place-readers.ts";
 export * from "./sessions/ports/session-share-store.ts";
+export * from "./sessions/ports/session-threads.ts";
 export * from "./sessions/ports/session-start-channels.ts";
 export {
   channelNameGate,

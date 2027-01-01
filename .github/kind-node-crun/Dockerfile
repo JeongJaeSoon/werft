@@ -3,8 +3,8 @@
 # bind-mounts it instead.
 #
 # ci-kind-node.yml pushes this once per tag, so any change here takes a new tag
-# there (tests/ci-kind-node.test.ts). The base is the mirror's kind-node.
-FROM ghcr.io/jeongjaesoon/werft-ci/kind-node@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+# there (tests/ci-kind-node.test.ts).
+FROM kindest/node@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
 
 ADD --checksum=sha256:5774caf8c8829ddd80581b8cb43b49ead741bc07d647c80b857d66674764bae7 --chmod=755 \
   https://github.com/containers/crun/releases/download/1.32/crun-1.32-linux-amd64 /usr/local/bin/crun

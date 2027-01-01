@@ -41,7 +41,7 @@ import { useFoundChannels } from "../components/found-channels.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import {
   MissingTopic,
-  TopicHideRequest,
+  TopicActs,
 } from "../components/own-conversation-hiding.tsx";
 import { useSentPress } from "../components/sent-press.ts";
 import {
@@ -116,11 +116,11 @@ export function MissingThread({ topicId }: { readonly topicId: string }) {
   );
 }
 
-/** Asks to have the thread hidden, first in its scroll. */
+/** Hides or deletes the thread, first in its scroll. */
 function HideLine({ topicId }: { readonly topicId: string }) {
   return (
     <div className="flex flex-none justify-center text-caption text-muted-foreground empty:hidden">
-      <TopicHideRequest topicId={topicId} />
+      <TopicActs topicId={topicId} />
     </div>
   );
 }

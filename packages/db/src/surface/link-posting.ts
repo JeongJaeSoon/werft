@@ -16,6 +16,8 @@ import {
   laterTurnEnded,
   laterTurnLeft,
   type PassedTurnAlias,
+  samePlace,
+  type ToldIn,
   type TurnPlace,
   turnCompleted,
   turnIsRetry,
@@ -146,6 +148,17 @@ export const completedWaits = (
 // it never owes its reply. Those stay ended, so this holds once true.
 export const completedPassed = (turn: PassedTurnAlias, link: SQL) => sql`(
   ${turnCompleted(turn)} AND ${reportsWorkOnly(link)} AND ${laterTurnEnded(turn, inOriginThread(link))})`;
+
+/**
+ * Where an after-turn result of turn `et` is told under link `link`: a later
+ * turn's answer is given there unless the work went on past it unposted.
+ */
+export const toldInThread = (link: SQL): ToldIn => ({
+  answers: (turn) => samePlace(inOriginThread(link), turn, sql`et`),
+  gives: (turn) => sql`(NOT ${completedPassed(turn, link)} OR EXISTS (
+    SELECT 1 FROM slack_outbox gr
+    WHERE gr.dedupe_key = 'reply:' || ${link}.id || ':' || ${sql.raw(turn)}.sequence))`,
+});
 
 /** Whether a link's thread is told once that its work started (`notify_only`). */
 export const reportsStartOnly = (link: SQL) =>

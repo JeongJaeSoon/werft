@@ -2337,6 +2337,39 @@ describe("새 에이전트", () => {
     expect(stateOf(link)?.textContent).toBe("게시 전");
   });
 
+  test.each([
+    [false, undefined],
+    [true, "off"],
+  ])(
+    "새 에이전트는 기억이 켜진 채로 시작하고, 끄고 만들 수도 있다 (끔: %p)",
+    async (off, sent) => {
+      const server = agentServer();
+      const { api, history } = renderAt("/agents/new", {
+        ...meOk,
+        ...server.routes,
+      });
+      const user = await setupUser();
+      const box = () =>
+        screen.findByRole<HTMLButtonElement>("checkbox", {
+          name: "기억을 켠 채로 시작하기",
+        });
+      expect((await box()).getAttribute("aria-checked")).toBe("true");
+      if (off) await user.click(await box());
+      await toJobStep(user);
+      await fillJob(user);
+      await atStep("시험");
+      const post = api.calls.find(({ method }) => method === "POST");
+      expect((post?.body as { memory_access?: string }).memory_access).toBe(
+        sent as string,
+      );
+      act(() => history.go(-2));
+      await atStep("이름");
+      // Made already: the agent's own memory screen changes it.
+      expect((await box()).disabled).toBe(true);
+      expect((await box()).getAttribute("aria-checked")).toBe(`${!off}`);
+    },
+  );
+
   test("초안을 다시 저장해도 다른 곳에서 넣은 규칙은 그대로 남는다", async () => {
     const server = agentServer();
     const { api, history } = renderAt("/agents/new", {

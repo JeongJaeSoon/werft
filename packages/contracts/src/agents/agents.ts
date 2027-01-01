@@ -2,6 +2,7 @@ import { z } from "zod";
 import { authorizationActionSchema } from "../access-control/authorization.ts";
 import { AGENT_BUDGET_COST_USD_MAX } from "../domain/budget.ts";
 import { costUsdSchema } from "../domain/cost.ts";
+import { memoryAccessSchema } from "../domain/memory.ts";
 import {
   AGENT_DESCRIPTION_MAX_LENGTH,
   AGENT_SAVE_WARNING_VALUES,
@@ -133,12 +134,6 @@ export const agentSchema = z
     managing_team_id: z.uuid(),
     /** The managing team's name, for whoever reads the row, team member or not. */
     managing_team_name: z.string().min(1),
-    /**
-     * Always true: a `workspace` session of the agent reaches only those
-     * inside it. Kept for clients of earlier versions; absent from a server
-     * before the field.
-     */
-    audience_limited: z.boolean().optional(),
     audience_teams: z.array(z.string()).optional().meta({
       description:
         "The names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent from a server older than the field.",
@@ -723,6 +718,10 @@ export const createAgentRequestSchema = z
         description:
           "USD a month, to six decimals. Only a workspace owner may send it. Left out, it is 0.",
       }),
+    memory_access: memoryAccessSchema.optional().meta({
+      description:
+        "Its memory setting. Left out, it is `read_write`. A turn takes the lower of this and the workspace's ceiling, so one above the ceiling is kept and not refused.",
+    }),
   })
   .strict();
 /**

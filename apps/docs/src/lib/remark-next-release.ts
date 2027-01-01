@@ -8,8 +8,9 @@ type Remark = {
 };
 
 /**
- * Shows the next release's upgrade notes in the upgrade pages, and the tables
- * made of data in the page about access by place.
+ * Shows the next release's upgrade notes in the upgrade pages and the tables
+ * made of data in the page about access by place, and marks the tables that
+ * stack on a phone.
  */
 export function remarkNextRelease(this: Remark) {
   const { parser } = this;
@@ -21,7 +22,7 @@ export function remarkNextRelease(this: Remark) {
     // the tree's positions, so both change together.
     file.value = page;
     const tree = parser?.(page, file);
-    if (page !== source) stackTables(tree as Node);
+    stackTables(tree as Node, page !== source);
     return tree;
   };
 }

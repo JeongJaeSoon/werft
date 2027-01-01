@@ -20,7 +20,7 @@ import type {
   StatusSwitch,
   WerftStatusStore,
 } from "../../ports/status-store.ts";
-import { asTold, NETWORK_CODE } from "../named-address.ts";
+import { asTold, NETWORK_CODE, UNREACHED_CODES } from "../named-address.ts";
 import {
   errorResult,
   type WerftMcpTool,
@@ -197,6 +197,16 @@ const stoppedView = ({ error, at, still, request }: StatusStopped) => ({
     : { address_request_now: addressRequestView(request) }),
 });
 
+/** What was stopped, and apart from it the addresses only not reached. */
+function apart(every: readonly StatusStopped[]) {
+  const isUnreached = ({ error }: StatusStopped) =>
+    UNREACHED_CODES.includes(error.code);
+  return {
+    stopped: every.filter((one) => !isUnreached(one)),
+    unreached: every.filter(isUnreached),
+  };
+}
+
 const switchView = (
   state: StatusSwitch,
   code: "REVIEW_OFF" | "ACTIONS_OFF" | "MERGE_OFF",
@@ -209,12 +219,10 @@ const switchView = (
   if (state === "not_asked") {
     return { state: "off", reason: agentError("MERGE_NOT_ASKED").message };
   }
-  const { message, who, where } = agentError(code, {
-    place,
-    ...(state === "off_for_workspace"
-      ? { who: "workspace_owner", where: "workspace_github" }
-      : {}),
-  });
+  const { message, who, where } = agentError(
+    state === "off_for_workspace" ? "OVER_WORKSPACE_CEILING" : code,
+    { place },
+  );
   return { state: "off", reason: message, who, where };
 };
 
@@ -404,11 +412,15 @@ function connectionsTold(
 
 const PACKAGE_CODES = new Set([
   "packages_off",
+  "packages_stopped",
+  "packages_no_agent",
   "package_malicious",
   "package_not_checked",
+  "package_not_checkable",
   "package_host_direct",
   "release_too_new",
   "github_package_refused",
+  "github_package_unclear",
 ]);
 
 const addressView = (entry: StatusAddress) => ({
@@ -442,7 +454,7 @@ const input = z
 const definition = {
   name: WERFT_STATUS_TOOL,
   description:
-    "Says how you stand in Werft now, read only: your connections, what was stopped here and whether it still is, what waits on a person, your budget. Look here before you say what you can or cannot do, or how to connect something: people do that in the Werft console, never with a command-line login. It never gives a secret value.",
+    "Says how you stand in Werft now, read only: your connections, what was stopped or failed here and whether it still is, what waits on a person, your budget. Look here before you say what you can or cannot do, or how to connect something: people do that in the Werft console, never with a command-line login. It never gives a secret value.",
   input,
 };
 
@@ -513,27 +525,38 @@ export function statusTool<Call extends { requestId: string }>(
         lately(),
         judge.holds("egress_destination.read"),
       ]);
-      const stopped = every.filter(({ error }) =>
+      const ofNetwork = every.filter(({ error }) =>
         NETWORK_CODE.test(error.code),
       );
+      const { stopped, unreached } = apart(ofNetwork);
+      const refusals =
+        stopped.length === 0
+          ? "No address was refused here lately."
+          : !ask.opens
+            ? "An address was refused here lately."
+            : `${count(stopped.length, "refusal")} of an address here lately.`;
+      const failures =
+        unreached.length === 0
+          ? ""
+          : !ask.opens
+            ? " A connection to an address failed here lately."
+            : ` ${count(unreached.length, "connection")} to an address failed here lately.`;
       const addresses = all ? await store.addresses(ask) : null;
       const of = (kind: StatusAddress["kind"]) =>
         addresses?.entries
           .filter((entry) => entry.kind === kind)
           .map(addressView) ?? [];
       return {
-        line:
-          stopped.length === 0
-            ? "No address was refused here lately."
-            : !ask.opens
-              ? "An address was refused here lately."
-              : `${count(stopped.length, "refusal")} of an address here lately.`,
+        line: `${refusals}${failures}`,
         section: {
           state: stopped.some(({ still }) => still !== false)
             ? "something_refused"
             : "nothing_refused",
           ...(ask.opens
-            ? listed("refused_here", stopped.map(stoppedView))
+            ? {
+                ...listed("refused_here", stopped.map(stoppedView)),
+                ...listed("not_reached_here", unreached.map(stoppedView)),
+              }
             : ONLY_HOW_IT_IS),
           allowed:
             addresses === null
@@ -826,10 +849,12 @@ export function statusTool<Call extends { requestId: string }>(
         one === null ? [] : [[each, one] as const],
       );
       if (told.length < all.length) return NO_AGENT();
-      const standing =
+      const { stopped, unreached } = apart(
         ask.outsiders || !ask.opens
           ? []
-          : (await lately()).filter(({ still }) => still !== false);
+          : (await lately()).filter(({ still }) => still !== false),
+      );
+      const standing = [...stopped, ...unreached];
       return answer({
         // Before the line of `secrets`: behind that name, the ids are hidden as
         // values of it in what a person reads of the session.

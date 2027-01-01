@@ -16,6 +16,7 @@ outcome: "サポート範囲と worker pin を保ちつつ chart を入れ替え
 - [変更履歴](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)と[単一サーバーアップグレードのリリースごとの作業](/run-server/self-hosting/upgrade-compose#릴리스별-작업)で現在版から対象版までの運用者作業を先に確認します。
 - 環境別 values ファイル、`jq`・`helm`・`kubectl`、現行 deployed revision、`worker-previous.json`（単一イメージ設置）、DB・S3 バックアップを用意します。
 - [共通の実行前ゲート](/run-server/self-hosting/upgrade-compose#실행-전-게이트)と[Kubernetes 設置の準備](/run-server/self-hosting/kubernetes#준비물)（context・namespace・fullname）を確認します。
+- **`v0.9.0` より後の版のロールバック下限は `v0.8.0` です。** `v0.7.0` や `v0.6.21` から直接上げると、使っていた版には戻せず、戻る方法は、上げる前に取ったバックアップから DB を復元することだけです。アップグレード下限は `v0.6.21` です。
 - Secret に `APP_DATABASE_URL` がなければ、先に次の二つを行います。アプリはこの値で、表の行だけを扱う role `werft_app` に接続します。この値がないと、migrate Job が `APP_DATABASE_URL is required` でアップグレードを止め、前の release がそのまま動きます。
   1. DBA が role `werft_app` を作ります。SQL と守る点は [DB リファレンス](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)にあります。
   2. Secret を作った `0700` ディレクトリに `APP_DATABASE_URL` ファイル（`postgresql://werft_app:<app-password>@<host>:5432/<db>`）を加え、Secret を適用し直します。External Secrets を使う場合は、ストアの項目に同じ名前のプロパティを加えます。
@@ -609,7 +610,8 @@ helm -n werft rollback werft <revision> --wait --timeout 10m
 
 `<revision>` には、`helm history` で `APP VERSION` が戻る版（例: `v0.6.18`）で、`STATUS` が `superseded` の revision のうち最後のものを入れます。**すぐ前の revision は選びません。** 上げるときに新しい版の revision が 3 つできるため、そこへ戻っても元の版になりません。
 
-- 戻す前に[実行前ゲート](/run-server/self-hosting/upgrade-compose#실행-전-게이트)のロールバック下限を確認し、手順 `3` の `upgrade-check.ts` をこの revision の値で直接実行します。ロールバックは検査も migrate も行わず、DB は新しい schema のまま残ります。
+- **`v0.9.0` より後の版からは、`v0.8.0` より前の版に戻しません。** 前の版はエージェントを読めません。その版へ戻るには、上げる前に取ったバックアップから DB を復元します([実行前ゲート](/run-server/self-hosting/upgrade-compose#실행-전-게이트)のロールバック下限)。
+- 戻す前に、手順 `3` の `upgrade-check.ts` をこの revision の値で直接実行します。ロールバックは検査も migrate も行わず、DB は新しい schema のまま残ります。
 - エージェントがほかのチャンネルを 1 度でも読んだ後は、`v0.6.18` より前の版に戻しません。
 - 新しい版で直せるなら、戻さずに直して上げます。
 

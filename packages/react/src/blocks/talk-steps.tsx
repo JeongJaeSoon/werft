@@ -39,9 +39,12 @@ function Row({
 export function WorkSteps({
   steps,
   going,
+  background = false,
 }: {
   readonly steps: readonly WorkStep[];
   readonly going: WorkGoing;
+  /** Only background work goes on: done steps are not all of the work. */
+  readonly background?: boolean;
 }): JSX.Element | null {
   const { t } = useBlockText();
   const [open, setOpen] = useState(false);
@@ -74,7 +77,7 @@ export function WorkSteps({
           {done}
           <span>
             {t(
-              undone === 0
+              undone === 0 && !background
                 ? "talk.steps.all"
                 : going === "finished"
                   ? "talk.steps.done"

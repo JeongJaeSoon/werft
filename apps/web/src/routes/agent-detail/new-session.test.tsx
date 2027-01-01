@@ -919,7 +919,6 @@ describe("새 세션의 누가 보나", () => {
           ...detail,
           agent: {
             ...detail.agent,
-            audience_limited: true,
             audience_teams: ["정산 팀", "법무 팀"],
           },
         }),

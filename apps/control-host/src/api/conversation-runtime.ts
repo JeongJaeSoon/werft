@@ -104,9 +104,11 @@ const tasksReadFiles = (app: SlackAppGrant | null) =>
     ? { tasks_read_files: true as const }
     : {};
 
-/** The assistant's tasks set reminders and draft routines: no team manages it. */
-const tasksKeepTimes = ({ agent }: AgentRecord) =>
-  agent.managing_team_id === null ? { tasks_keep_times: true as const } : {};
+/** No team manages the assistant. */
+const isAssistant = ({ agent }: AgentRecord) => agent.managing_team_id === null;
+/** Its tasks set reminders and draft routines. */
+const tasksKeepTimes = (agent: AgentRecord) =>
+  isAssistant(agent) ? { tasks_keep_times: true as const } : {};
 
 /** Whether the folder Compose mounts for the enrolment socket is there. */
 export function enrollmentSocketMounted(
@@ -338,7 +340,9 @@ export function createMentionConversationTurns(deps: {
           ...(WAITS === "on" ? { wait_tools: [CONVERSATION_WAIT_TOOL] } : {}),
           handoff_tools: [
             ...givingToolDefinitions(),
-            ...personTurnToolDefinitions(),
+            ...personTurnToolDefinitions(
+              issued.place === "dm" && !isAssistant(agent),
+            ),
             ...(issued.place === "dm" ? [talkRecordToolDefinition()] : []),
           ],
           ...(issued.place === "dm" ? tasksKeepTimes(agent) : {}),
@@ -423,7 +427,7 @@ export function createMentionConversationTurns(deps: {
 
 /**
  * Starts the turn of a person's input taken from the web, in their DM with
- * the agent: writes the turn and its permit, then queues it under the input's
+ * the agent or its team's talk: writes the turn and its permit, then queues it under the input's
  * own id, attempt 1, as a called turn, so one input is one turn however often
  * its request comes. It does not wait: the Slack role's pass ends it, and
  * tries it again as a mention's (`endMentionTurns`). Sized as a mention's
@@ -482,7 +486,8 @@ export function createWebInputConversationTurns(deps: {
           : {
               status: agent.agent.status,
               rollout,
-              dmEnabled: agent.agent.dm_enabled,
+              dmEnabled:
+                request.conversationKind === "team" || agent.agent.dm_enabled,
             },
       release: release !== null,
       connection:
@@ -525,8 +530,8 @@ export function createWebInputConversationTurns(deps: {
         break;
       case "unavailable":
         return { outcome: "connection_unavailable" };
-      // A DM has no channel to stop: a conversation that has one is no
-      // web input's here.
+      // A web input's conversation has no channel to stop: one that has is
+      // none of them.
       case "channel_stopped":
         return { outcome: "unknown_conversation" };
       default:
@@ -564,13 +569,16 @@ export function createWebInputConversationTurns(deps: {
         decision_tools: [...WEB_INPUT_TURN_DECISIONS],
         // What it was sent with goes with the task, Slack or none.
         tasks_read_files: true,
-        // Slack lets no one search from the web.
-        channel_read_tools: ["read_channel"],
-        handoff_tools: [
-          talkRecordToolDefinition(),
-          ...personTurnToolDefinitions(),
-        ],
-        ...(agent === null ? {} : tasksKeepTimes(agent)),
+        // What one person may read or change is not the team's to hear of.
+        ...(issued.place === "dm" && {
+          // Slack lets no one search from the web.
+          channel_read_tools: ["read_channel"],
+          handoff_tools: [
+            talkRecordToolDefinition(),
+            ...personTurnToolDefinitions(agent !== null && !isAssistant(agent)),
+          ],
+          ...(agent === null ? {} : tasksKeepTimes(agent)),
+        }),
       },
       {
         inputId: request.inputId,

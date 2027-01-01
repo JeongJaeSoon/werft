@@ -620,10 +620,16 @@ describe("the workflows", () => {
         ".github/scripts/migration-order.sh",
       ],
       ["github.event_name == 'push'", ".github/scripts/migration-merged.sh"],
+      // The registry mirror, then the services pulled through it.
+      [some, undefined],
       [some, ".github/scripts/ci-services.sh start"],
       [some, undefined],
       [some, "scripts/bun-install.sh --frozen-lockfile"],
       [some, ".github/scripts/ci-services.sh wait"],
+      [
+        `${some} && !cancelled()`,
+        ".github/scripts/assert-no-docker-hub-images.sh docker",
+      ],
       [some, expect.stringContaining("bun test ")],
     ]);
     expect(JSON.stringify(job)).not.toContain("continue-on-error");

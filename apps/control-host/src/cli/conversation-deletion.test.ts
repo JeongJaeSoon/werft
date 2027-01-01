@@ -76,7 +76,7 @@ test("[보안] a copy left out of the deletion withholds the file of a message d
     world,
     "disabled",
     [mine.sessionId, beside.sessionId],
-    [mine.copy, beside.copy],
+    [mine, beside],
   );
   await carriedOut(db, "disabled", () =>
     purged(createMemoryCheckpointObjectStore({ versioned: true })),

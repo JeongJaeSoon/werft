@@ -14,11 +14,13 @@ import {
   agents,
   agentUsage,
   attempts,
+  conversations,
   createPostgresAgentStore,
   createPostgresConversationHiding,
   createPostgresHandoffStore,
   createPostgresSessionControl,
   createPostgresSessionReader,
+  createPostgresSessionThreadStore,
   createPostgresSessionUnitOfWork,
   type Database,
   events,
@@ -87,6 +89,7 @@ export function handoffSessions(
     reader: createPostgresSessionReader(db),
     catalog,
     releases: sessionReleases(db, catalog),
+    threads: createPostgresSessionThreadStore(db),
   });
 }
 
@@ -144,39 +147,56 @@ export async function makeReceiverPrivate(
 }
 
 /**
- * What `admin`, who reaches all as the primary owner does, makes of the
- * conversation that the session or topic `id` is of.
+ * What `caller`, an owner who is in every channel or the person of a 1:1,
+ * makes of the conversation that the session or topic `id` is of.
  */
-export function hidingBy(db: Database, workspaceId: string, admin: Caller) {
+export function hidingBy(db: Database, workspaceId: string, caller: Caller) {
   const store = createPostgresConversationHiding(db, "disabled");
-  const userId = idOf(admin);
-  const act = () => ({
+  const userId = idOf(caller);
+  const act = async () => ({
     workspaceId,
     userId,
-    viewer: { userId, apiKeyId: null, agentIds: [] },
-    all: true,
-    principal: admin,
+    viewer: {
+      userId,
+      apiKeyId: null,
+      agentIds: (
+        await db
+          .select({ id: agents.id })
+          .from(agents)
+          .where(eq(agents.workspaceId, workspaceId))
+      ).map(({ id }) => id),
+      privateChannels: (
+        await db
+          .select({ id: conversations.id })
+          .from(conversations)
+          .where(
+            and(
+              eq(conversations.workspaceId, workspaceId),
+              eq(conversations.kind, "channel"),
+            ),
+          )
+      ).map(({ id }) => id),
+    },
+    principal: caller,
     receiptId: randomUUID(),
+    reasonWritten: false,
   });
   return {
-    /** The sessions an owner is shown before they hide it. */
+    /** The sessions they are shown before they hide it. */
     async shown(id: string): Promise<string[]> {
-      const found = await store.preview({ ...act(), ref: { by: "id", id } });
+      const ref = { by: "id", id } as const;
+      const found = await store.preview({ ...(await act()), ref });
       if (found.outcome !== "found") throw new Error(found.outcome);
       return (found.conversation?.sessions ?? []).map((session) => session.id);
     },
-    async hide(id: string, keep: string[] = []): Promise<string> {
-      const hidden = await store.hide({
-        ...act(),
-        ref: { by: "id", id },
-        reason: "sensitive",
-        keep,
-      });
+    async hide(id: string): Promise<string> {
+      const ref = { by: "id", id } as const;
+      const hidden = await store.hide({ ...(await act()), ref });
       if (hidden.outcome !== "hidden") throw new Error(hidden.outcome);
       return hidden.hiddenId;
     },
     async restore(hiddenId: string): Promise<void> {
-      const { outcome } = await store.restore({ ...act(), hiddenId });
+      const { outcome } = await store.restore({ ...(await act()), hiddenId });
       if (outcome !== "done") throw new Error(outcome);
     },
   };

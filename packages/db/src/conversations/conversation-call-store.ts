@@ -32,6 +32,7 @@ import {
 import { and, eq, isNull, sql } from "drizzle-orm";
 import {
   agentWorkspaceStopHolds,
+  talkOpenTo,
   workspaceStoppedOf,
 } from "../access-control/index.ts";
 import { releaseSnapshotOf } from "../agents/index.ts";
@@ -681,16 +682,24 @@ export function createPostgresConversationCalls(
           if (refused !== null) return refused;
           // The agent or its whole workspace stopped: no turn.
           if (stopped) return { outcome: "agent_inactive" };
-          // A DM's alone: a channel's web input would need the channel's
-          // binding and listening judged, which no web path does yet. No
-          // binding's emergency stop is read for a DM either: the stop is
-          // a Slack place's, and the agent as a whole stops by its status.
+          // No channel's: its web input would need the channel's binding and
+          // listening judged, which no web path does yet. No binding's
+          // emergency stop is read for a DM or a team's talk either: the stop
+          // is a Slack place's, and the agent as a whole stops by its status.
           const [conversation] = await tx
             .select({ kind: conversations.kind })
             .from(conversations)
             .where(eq(conversations.id, input.conversationId));
-          if (conversation?.kind !== "dm") {
+          if (conversation === undefined || conversation.kind === "channel") {
             return { outcome: "unknown_conversation" };
+          }
+          const inTeam = conversation.kind === "team";
+          // The agent's row is held above, so its team stays as read here.
+          if (
+            inTeam &&
+            !(await talkOpenTo(tx, input.conversationId, input.requesterUserId))
+          ) {
+            return { outcome: "talk_closed" };
           }
           // The input's row first: a second start of it waits here and then
           // finds the first one's turn.
@@ -779,7 +788,7 @@ export function createPostgresConversationCalls(
                 : {
                     status: agentStatusSchema.parse(agent.status),
                     rollout: agent.rollout,
-                    dmEnabled: agent.dmEnabled,
+                    dmEnabled: inTeam || agent.dmEnabled,
                   },
             release: true,
             connection: true,
@@ -812,7 +821,7 @@ export function createPostgresConversationCalls(
             return {
               outcome: "issued",
               expiresAt: permit.expiresAt,
-              place: "dm",
+              place: conversation.kind,
             };
           }
           await tx.insert(conversationTurns).values({

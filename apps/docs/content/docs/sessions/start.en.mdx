@@ -35,7 +35,7 @@ To stop only the current work, press **Stop this work** in the message box. The 
 | [**Start over**](#restart) | Keeps the files and clears only what the agent remembers of the conversation |
 | [**Continue in a new session**](#carry-on) | Takes the conversation along and goes on separately |
 | **End session** | Closes the session. The record stays, but it cannot be continued |
-| **Ask to hide** | Asks an owner to [hide the conversation](/hidden-conversations) |
+| **Hide conversation**, **Delete conversation** | Shown only to [those who can](/hidden-conversations#who) |
 
 <Callout type="warn" title="Stopping or ending does not undo what was already done outside">
   Commits and pushes, Slack messages and calls to outside tools stay.
@@ -79,7 +79,7 @@ Use this to take up a session you can only view, or to try something without cha
 
 - Only the conversation carries over. The working folder, outputs, repositories and waiting approvals do not, so say in the first message where a file is if you need it.
 - A private channel's session, a preview session and a session of work another agent handed over cannot be continued.
-- The words carried over belong to the new session. They stay when the original is no longer shared or is deleted by the cleanup. When an owner [hides or deletes the original conversation](/hidden-conversations), sessions that carry it on are hidden and deleted too, except those the owner left out.
+- The words carried over belong to the new session. They stay when the original is no longer shared or is deleted by the cleanup. When the original conversation is hidden, [only those of the same kind](/hidden-conversations#together) are hidden with it. When it is deleted, all of them are deleted with it.
 
 ## Emergency-stop one session [#session-emergency-stop]
 

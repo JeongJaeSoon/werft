@@ -630,6 +630,7 @@ export const pathFixed: readonly string[] = [
   // package.json `exports` subpaths of the packages the moves touch
   "packages/contracts/src/access-control/departed-memory.ts",
   "packages/contracts/src/access-control/queue-keys.ts",
+  "packages/contracts/src/agents/builtin-mcp.ts",
   "packages/contracts/src/agents/docker-not-yet.ts",
   "packages/contracts/src/api/admission-sets.ts",
   "packages/contracts/src/api/egress-presets.ts",
@@ -664,6 +665,7 @@ export const pathFixed: readonly string[] = [
   "packages/db/src/testing/archive-bucket.ts",
   "packages/db/src/testing/asking-session.ts",
   "packages/db/src/testing/assistant-calls.ts",
+  "packages/db/src/testing/channel-session.ts",
   "packages/db/src/testing/checkpoints.ts",
   "packages/db/src/testing/conversation-records.ts",
   "packages/db/src/testing/conversation-words.ts",

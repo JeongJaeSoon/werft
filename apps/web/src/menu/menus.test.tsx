@@ -123,6 +123,7 @@ describe("the settings menu, role by role", () => {
     open("/agents", memberMe());
     await links();
     expect(await foundOf(UNDER_MENU)).toEqual([
+      "hiddenConversations",
       "achievementRules",
       "preferences",
       "linkedAccounts",
@@ -133,10 +134,10 @@ describe("the settings menu, role by role", () => {
   });
 
   test("[보안] a permission brings the search the screens it opens, and no other", async () => {
-    open("/agents", memberWith("conversation.hide"));
+    open("/agents", memberWith("agent.without_manager.assign"));
     await links();
     expect(await foundOf(UNDER_MENU.filter((row) => "see" in row))).toEqual([
-      "hiddenConversations",
+      "agentsWithoutManager",
     ]);
   });
 

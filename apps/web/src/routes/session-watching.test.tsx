@@ -362,7 +362,6 @@ describe("what a session watches", () => {
                       kind: target.kind,
                       repository: target.repository,
                       pull_request_number: target.pull_request_number,
-                      branch: target.branch,
                     },
                   },
                 ],

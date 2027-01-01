@@ -268,10 +268,13 @@ const SCREENS = [
   `/agents/${AGENT}/routines/${ROUTINE}`,
   "/sessions/cleanups",
   "/sessions/hidden",
-  "/sessions/hidden/new",
-  ...[BOOKED, HIDDEN, `${HIDDEN}/delete`, UNSEEN, `${UNSEEN}/delete`].map(
-    (one) => `/sessions/hidden/${one}`,
-  ),
+  ...[
+    BOOKED,
+    HIDDEN,
+    UNSEEN,
+    `new?conversation=${HIDDEN}`,
+    `new?conversation=${UNSEEN}`,
+  ].map((one) => `/sessions/hidden/${one}`),
   "/operations",
   "/operations/usage",
   "/operations/model-calls",

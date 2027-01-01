@@ -13,7 +13,12 @@ import { UUID } from "../control-shared.ts";
 import { topicHidden, wasRead } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
-import { sessionCleanedUp, wordsFrom } from "../sessions/index.ts";
+import {
+  sessionAlias,
+  sessionCleanedUp,
+  threadOfTalk,
+  wordsFrom,
+} from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 
@@ -158,10 +163,12 @@ const turnsDeletedSince = (since: SQL): SQL => sql`EXISTS (
  * Whether what began the session `s`, or gave it work, is not known whole. A
  * session of a conversation is begun by a turn, a proposal, a routine, another
  * session or another agent, and each leaves a row: one with none is of a turn
- * that is gone, or of what is not known here.
+ * that is gone, or of what is not known here. A thread of a team's talk takes
+ * its work from there, which is open to that team alone.
  */
 const sessionBegunClosed = sql`(
-  (s.parent_conversation_id IS NOT NULL
+  ${threadOfTalk(sessionAlias("s"))}
+  OR (s.parent_conversation_id IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM conversation_turn_sessions o
       WHERE o.session_id = s.id)
     AND NOT EXISTS (SELECT 1 FROM task_proposals p
