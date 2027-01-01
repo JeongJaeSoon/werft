@@ -1,0 +1,1 @@
+ALTER TABLE "slack_apps" ADD COLUMN "created_in_team" text;
