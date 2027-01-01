@@ -170,6 +170,66 @@ function lib(kubectl: string, call: string) {
   };
 }
 
+test("joined prints what ran beside the steps, and fails the step when it failed", () => {
+  const good = lib(
+    ":",
+    "good() { echo went well; }; beside good good; step later; joined good; pass",
+  );
+  expect(good).toMatchObject({ code: 0, err: "" });
+  expect(good.out).toEndWith("went well\nPASS later\n");
+
+  // `fail` inside names what was begun; a plain failing command counts too.
+  const bad = lib(
+    ":",
+    "bad() { fail said so; }; beside bad bad; step later; joined bad; pass",
+  );
+  expect(bad.out).toContain("FAIL bad: said so");
+  expect(bad.err).toContain("FAIL later: bad ended with 1");
+  expect(bad.code).toBe(1);
+  const plain = lib(
+    ":",
+    "plain() { false; echo went on; }; beside plain plain; joined plain",
+  );
+  expect(plain.out).not.toContain("went on");
+  expect(plain.code).toBe(1);
+
+  expect(lib(":", "joined nothing").err).toContain(
+    "FAIL t: nothing named nothing was begun",
+  );
+});
+
+test("a run that ends early prints what it began and never joined", () => {
+  const { err } = lib(
+    ":",
+    "long() { echo so far; sleep 30; }; beside long long; until grep -q far $STATE_DIR/smoke-long.log; do sleep 0.1; done; besides_left",
+  );
+  expect(err).toContain("-- long, not waited for:\nso far");
+});
+
+/** smoke.sh's egress `check`, over a kubectl that answers `exec`. */
+function egressCheck(exec: string, want: string) {
+  const script = readFileSync(join(kindDir, "smoke.sh"), "utf8");
+  const check = script.match(
+    /^asking=\(\)\n[\s\S]*?^probe_line\(\) \{\n[\s\S]*?^\}$/m,
+  )?.[0];
+  return lib(
+    exec,
+    `namespace_of() { echo werft; }; probes="$(mktemp -d "$STATE_DIR/probes.XXXX")"
+${check}
+check pod "api 10.0.0.1:3000" ${want} nc -z 10.0.0.1 3000
+wait "\${asking[@]}"; cat "$probes"/*`,
+  ).out;
+}
+
+test("smoke.sh's egress step takes only the Pod's own word for a blocked address", () => {
+  expect(egressCheck("echo blocked", "blocked")).toEndWith(" ok\n");
+  expect(egressCheck("echo open", "blocked")).toEndWith(" WRONG\n");
+  // An exec that never ran is no block.
+  const broken = egressCheck("exit 1", "blocked");
+  expect(broken).toContain("unknown");
+  expect(broken).toEndWith(" WRONG\n");
+});
+
 const meshLabels = {
   "sidecar.istio.io/inject": "false",
   "istio.io/dataplane-mode": "none",

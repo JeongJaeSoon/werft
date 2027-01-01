@@ -10,6 +10,35 @@ step() { current="$1"; echo; echo "== ${suite}: $*"; }
 pass() { echo "PASS ${current}"; }
 fail() { echo "FAIL ${current}: $*" >&2; exit 1; }
 
+# beside <name> <function>: runs the function beside the steps that follow, its
+# output in $STATE_DIR/smoke-<name>.log. `joined <name>` waits for it, prints
+# that output and fails the step when it failed.
+besides=()
+beside() {
+  (current="$1"; "$2") >"$STATE_DIR/smoke-$1.log" 2>&1 &
+  besides+=("$1:$!")
+}
+joined() {
+  local entry pid="" status=0 left=()
+  for entry in ${besides[@]+"${besides[@]}"}; do
+    if [ "${entry%:*}" = "$1" ]; then pid="${entry##*:}"; else left+=("$entry"); fi
+  done
+  besides=(${left[@]+"${left[@]}"})
+  [ -n "$pid" ] || fail "nothing named $1 was begun"
+  wait "$pid" || status=$?
+  cat "$STATE_DIR/smoke-$1.log"
+  [ "$status" = 0 ] || fail "$1 ended with ${status}"
+}
+# What a run that ends early never joined: stopped, its output printed.
+besides_left() {
+  local entry
+  for entry in ${besides[@]+"${besides[@]}"}; do
+    kill "${entry##*:}" 2>/dev/null || true
+    echo "-- ${entry%:*}, not waited for:" >&2
+    cat "$STATE_DIR/smoke-${entry%:*}.log" >&2 || true
+  done
+}
+
 # The chart's werft.fullname for RELEASE.
 kind_fullname() {
   local name="$RELEASE"

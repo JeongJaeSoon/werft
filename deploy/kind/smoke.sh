@@ -118,6 +118,7 @@ node_logs() {
 finish() {
   local status=$?
   [ -z "$forward" ] || kill "$forward" 2>/dev/null || true
+  besides_left
   rm -f "$auth" "$auth.approve"
   [ "$status" = 0 ] || [ "${CLUSTER_PROVIDER:-kind}" = orbstack ] || node_logs
   if [ "$status" != 0 ] && [ -f "$KUBECONFIG" ]; then
@@ -158,7 +159,7 @@ if [ "$part" != levels ] && [ -n "$created" ] && [ "$KIND_MODEL" = fake ] && [ -
   chmod 700 "$STATE_DIR"
   cat >"$STATE_DIR/smoke-failed-install.yaml" <<'EOF'
 migrate:
-  activeDeadlineSeconds: 30
+  activeDeadlineSeconds: 10
   resources:
     requests: {cpu: "1000"}
 EOF
@@ -210,6 +211,26 @@ handoff_matches
 pass
 
 if [ "$part" != levels ]; then # core, to `fi # core`
+
+# The step isolation-control below judges these two. Each is the install's own
+# check run again, most of it spent waiting for blocked addresses to time out.
+control_closed() {
+  isolation_rerun closed
+  [ "$(jq -r .verdict <<<"$rerun_verdict")" = isolated ] ||
+    fail "with the control closed the check said ${rerun_verdict}, not isolated"
+}
+control_open() {
+  local proxy_target
+  proxy_target="$(sed -n 's/^ok  *egress proxy \([^ ]*\) answers.*/\1/p' <<<"$isolation_log")"
+  [ -n "$proxy_target" ] || fail "the check named no egress proxy that answers"
+  isolation_rerun open "$proxy_target"
+  grep -q "^UNPROVEN ${proxy_target}, where nothing answers, took a connection" <<<"$rerun_log" ||
+    fail "the open control left no UNPROVEN line"
+  [ "$(jq -r .verdict <<<"$rerun_verdict")" = unproven ] ||
+    fail "with the control open the check said ${rerun_verdict}, not unproven"
+}
+beside control-closed control_closed
+beside control-open control_open
 
 # A `hostUsers: false` Pod starts and its root is not the node's root. CI asks
 # for it on a node image that can (ci.yml); a node that cannot fails here.
@@ -391,6 +412,18 @@ as_owner /v1/installation-config -X PATCH -H 'Content-Type: application/json' \
 audit_uploaded_after ""
 pass
 
+# The KubernetesBackend contract and integration suites (K8S_BACKEND_TEST=1)
+# against this cluster, for the step contract below. They make namespaces of
+# their own and touch nothing of the release, so they run beside the steps
+# between.
+contract_suites() {
+  cd "$root"
+  K8S_BACKEND_TEST=1 exec bun test \
+    packages/adapters/execution/kubernetes/src/backend.contract.integration.test.ts \
+    packages/adapters/execution/kubernetes/src/backend.integration.test.ts
+}
+beside contract contract_suites
+
 # A Pod with the worker labels reaches the egress proxy (3128, 3129) and
 # nothing else: api 3000, authorizer 3100, postgres, localstack, cloud metadata
 # and DNS are blocked; an unlabelled Pod gets the opposite answers (the proxy
@@ -412,17 +445,29 @@ k get pod k8s-smoke-control --show-labels
 namespace_of() {
   if [ "$1" = k8s-smoke-worker ]; then echo "$worker_namespace"; else echo "$NAMESPACE"; fi
 }
-bad=0
-# check <pod> <what> <expected open|blocked> <command...>
+probes="$STATE_DIR/smoke-egress"
+rm -rf "${probes:?}"
+mkdir "$probes"
+asking=()
+# check <pod> <what> <expected open|blocked> <command...>: asked beside the
+# others, one line in a file of its own. The Pod itself says open or blocked, so
+# an exec that did not run is neither.
 check() {
-  local pod="$1" what="$2" want="$3" got=blocked
+  probe_line "$@" >"$probes/$(printf %02d "${#asking[@]}")" &
+  asking+=("$!")
+}
+probe_line() {
+  local pod="$1" what="$2" want="$3" got verdict=ok
   shift 3
-  kubectl -n "$(namespace_of "$pod")" exec "$pod" -- timeout 8 "$@" >/dev/null 2>&1 && got=open
-  local verdict=ok
-  [ "$got" = "$want" ] || { verdict=WRONG; bad=1; }
+  got="$(kubectl -n "$(namespace_of "$pod")" exec "$pod" -- \
+    sh -c 'if timeout 8 "$@" >/dev/null 2>&1; then echo open; else echo blocked; fi' probe "$@" 2>/dev/null)" || got=unknown
+  [ "$got" = "$want" ] || verdict=WRONG
   printf '%-18s %-34s %-8s (want %-7s) %s\n' "$pod" "$what" "$got" "$want" "$verdict"
 }
 tcp() { echo nc -z -w 5 "$1" "$2"; }
+# As the chart's check waits: a policy can reach a new Pod a moment after it
+# starts, and every probe is asked at once.
+sleep 5
 # The proxy admits workers alone; everything else is the other way round.
 for pod in k8s-smoke-worker k8s-smoke-control; do
   if [ "$pod" = k8s-smoke-worker ]; then
@@ -445,9 +490,13 @@ check k8s-smoke-worker "internal ${internal}:3200" blocked $(tcp "$internal" 320
 check k8s-smoke-control "internal ${internal}:3200" blocked $(tcp "$internal" 3200)
 # Nothing answers there on kind; on a cloud node the policy is what stops it.
 check k8s-smoke-worker "metadata 169.254.169.254:80" blocked $(tcp 169.254.169.254 80)
+# Not a bare `wait`: the port-forward never ends.
+wait "${asking[@]}"
+cat "$probes"/*
 kw delete pod k8s-smoke-worker --wait=false >/dev/null
 k delete pod k8s-smoke-control --wait=false >/dev/null
-[ "$bad" = 0 ] || fail "a connection above is not what the NetworkPolicy should allow"
+[ "$(cat "$probes"/* | grep -c ' ok$')" = "${#asking[@]}" ] ||
+  fail "a connection above is not what the NetworkPolicy should allow"
 pass
 
 # A new install puts workers in a namespace of their own, and the scheduler
@@ -508,19 +557,11 @@ pass
 # with the control closed (as installed) the verdict is the install's;
 # with a control that answers (the egress proxy, the one address a worker
 # reaches) it is unproven, whatever the policy holds.
+# Both have run since the install. They end before the upgrade, which makes the
+# Job they copy and the addresses it reads anew.
 step isolation-control
-began=$SECONDS
-isolation_rerun closed
-[ "$(jq -r .verdict <<<"$rerun_verdict")" = isolated ] ||
-  fail "with the control closed the check said ${rerun_verdict}, not isolated"
-proxy_target="$(sed -n 's/^ok  *egress proxy \([^ ]*\) answers.*/\1/p' <<<"$rerun_log")"
-[ -n "$proxy_target" ] || fail "the check named no egress proxy that answers"
-isolation_rerun open "$proxy_target"
-grep -q "^UNPROVEN ${proxy_target}, where nothing answers, took a connection" <<<"$rerun_log" ||
-  fail "the open control left no UNPROVEN line"
-[ "$(jq -r .verdict <<<"$rerun_verdict")" = unproven ] ||
-  fail "with the control open the check said ${rerun_verdict}, not unproven"
-echo "isolation-control took $((SECONDS - began))s"
+joined control-closed
+joined control-open
 pass
 
 # A helm upgrade with the same values, no worker runtime set, passes
@@ -542,14 +583,10 @@ curl -sS --fail-with-body "$API/readyz" | jq -c .
 audit_uploaded_after "$(audit_export | jq -r '.last_uploaded_at // ""')"
 pass
 
-# The KubernetesBackend contract and integration suites (K8S_BACKEND_TEST=1)
-# against this cluster.
+# The suites begun beside the step egress.
 step contract
-cd "$root"
+joined contract
 log="$STATE_DIR/smoke-contract.log"
-K8S_BACKEND_TEST=1 bun test \
-  packages/adapters/execution/kubernetes/src/backend.contract.integration.test.ts \
-  packages/adapters/execution/kubernetes/src/backend.integration.test.ts 2>&1 | tee "$log"
 # A suite that skipped instead of running is not a pass.
 grep -Eq '^ *[1-9][0-9]* pass$' "$log" || fail "no test ran"
 ! grep -Eq '^ *[1-9][0-9]* (skip|todo|fail)$' "$log" || fail "a test skipped or failed"

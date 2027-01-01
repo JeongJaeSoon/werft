@@ -255,6 +255,19 @@ for node in $kind_nodes; do
 done
 fi
 
+# Before the builds are waited for: these run no image of theirs, and pull their
+# own meanwhile.
+kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+# A second run may roll a stand-in, whose new Pod an earlier run's level
+# would turn away; RELEASE_POD_SECURITY goes back on below.
+if [ -n "${RELEASE_POD_SECURITY:-}" ]; then
+  kubectl label namespace "$NAMESPACE" --overwrite pod-security.kubernetes.io/enforce=privileged
+fi
+kubectl -n "$NAMESPACE" create configmap localstack-init \
+  --from-file=10-create-resources.sh="$root/infra/localstack/init/10-create-resources.sh" \
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n "$NAMESPACE" apply -f "$root/deploy/kind/deps.yaml"
+
 image_values=()
 if [ -n "$building" ]; then
   failed=()
@@ -293,16 +306,6 @@ if [ -z "${CHART_PACKAGE:-}" ]; then
   )
 fi
 
-kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
-# A second run may roll a stand-in, whose new Pod an earlier run's level
-# would turn away; RELEASE_POD_SECURITY goes back on below.
-if [ -n "${RELEASE_POD_SECURITY:-}" ]; then
-  kubectl label namespace "$NAMESPACE" --overwrite pod-security.kubernetes.io/enforce=privileged
-fi
-kubectl -n "$NAMESPACE" create configmap localstack-init \
-  --from-file=10-create-resources.sh="$root/infra/localstack/init/10-create-resources.sh" \
-  --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n "$NAMESPACE" apply -f "$root/deploy/kind/deps.yaml"
 deps=(postgres localstack)
 values=(-f "$root/deploy/kind/values.yaml")
 # A published chart from before secrets.catalogEnv was removed hands the api
