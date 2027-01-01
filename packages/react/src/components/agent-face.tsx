@@ -12,7 +12,7 @@ import {
   CharacterTile,
   cn,
 } from "@werft-ai/ui";
-import type { JSX } from "react";
+import { createContext, type JSX, useContext } from "react";
 
 import { useOptionalWerft } from "../provider.tsx";
 
@@ -105,11 +105,15 @@ function Letters({ agent, size, className }: AgentFaceProps) {
   );
 }
 
+const Read = createContext<FacedAgent | undefined>(undefined);
+/** An agent the host has read by itself, for the faces of it inside. */
+export const ReadAgentProvider = Read.Provider;
+
 /**
  * Hands over the character to draw. An answer that carries none takes it from
- * the list of agents the host has already read; this never reads that list
- * itself. There is none for an agent the list does not have, or for a
- * character newer than this build.
+ * the agent or the list of agents the host has already read; this never reads
+ * that list itself. There is none for an agent neither has, or for a character
+ * newer than this build.
  */
 function Drawn({
   agent,
@@ -119,8 +123,12 @@ function Drawn({
   readonly draw: Draw;
 }) {
   const client = useOptionalWerft()?.client;
-  return agent.character || !client ? (
-    draw(known(agent.character))
+  const read = useContext(Read);
+  const character =
+    agent.character ??
+    (read && read.id === agent.id ? read.character : undefined);
+  return character || !client ? (
+    draw(known(character))
   ) : (
     <LookedUp agent={agent} client={client} draw={draw} />
   );

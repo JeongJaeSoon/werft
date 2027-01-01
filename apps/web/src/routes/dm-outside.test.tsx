@@ -243,6 +243,12 @@ describe("담당 팀 밖의 멤버가 여는 1:1 대화", () => {
     const row = (await within(threads).findByText(TITLE)).closest("a");
     fireEvent.click(row as HTMLAnchorElement);
     await screen.findByText("문서를 열지 못했습니다.");
+    // Over its answer there too, the agent has its own face.
+    expect(
+      document.querySelectorAll(
+        "[data-slot=chat-message] [data-slot=character][data-kind=whale]",
+      ).length,
+    ).toBeGreaterThan(0);
   });
 
   test.each([

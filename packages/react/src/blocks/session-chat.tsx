@@ -1,5 +1,4 @@
 import {
-  type AgentCharacter,
   addEventText,
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   backgroundTasksStoppedKey,
@@ -868,8 +867,6 @@ export interface SessionChatProps {
   readonly agentName?: string | undefined;
   /** Finds the agent's face; by its name alone without it. */
   readonly agentId?: string | undefined;
-  /** The agent's face itself, for a host that has read it. */
-  readonly agentCharacter?: AgentCharacter | undefined;
   /** The reader, by user id: their own messages alone are on the right. */
   readonly viewerUserId?: string | undefined;
   /** At the chat's end, full width. */
@@ -1141,7 +1138,6 @@ export function SessionChat({
   handoffs,
   agentName,
   agentId,
-  agentCharacter,
   viewerUserId,
   after,
   failedAttempts = 0,
@@ -1262,7 +1258,7 @@ export function SessionChat({
   const agent = agentName || t("session.chat.agent");
   const agentFace = (
     <AgentFace
-      agent={{ id: agentId, name: agent, character: agentCharacter }}
+      agent={{ ...(agentId ? { id: agentId } : {}), name: agent }}
       size="lg"
     />
   );

@@ -15,6 +15,7 @@ import {
   ThreadsHead,
   useRequestView,
 } from "@werft-ai/react/blocks";
+import { ReadAgentProvider } from "@werft-ai/react/components";
 import {
   Button,
   Link,
@@ -134,13 +135,15 @@ export function OpenThread({
           )
         : null}
       {session ? (
-        <ThreadWork
-          key={session.id}
-          agent={agent}
-          thread={thread}
-          sessionId={session.id}
-          onSee={onSee}
-        />
+        <ReadAgentProvider value={agent}>
+          <ThreadWork
+            key={session.id}
+            agent={agent}
+            thread={thread}
+            sessionId={session.id}
+            onSee={onSee}
+          />
+        </ReadAgentProvider>
       ) : (
         <DmConversation agent={agent} topicId={topicId} />
       )}
@@ -193,7 +196,6 @@ function ThreadWork({
             if (message !== undefined) onSee(message);
           },
         },
-        character: agent.character,
         lead: <TopicLead agent={agent} topicId={thread.id} />,
         foot: standing ? (
           <ThreadComposer

@@ -10,6 +10,7 @@ export {
   type AgentFaceProps,
   AgentFigure,
   type FacedAgent,
+  ReadAgentProvider,
 } from "./agent-face.tsx";
 export {
   ApiErrorState,
