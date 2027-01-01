@@ -231,9 +231,10 @@ Reference: [`POST /v1/sessions/{id}/pause`](/reference/http-api/session-control/
 
 When a permission request or a question has no answer by `park_at`, the turn is saved and the session is paused (`pause_reason: awaiting_input`). Set how long that is with `pending_request_park_after_sec` in the [runtime settings](/run-server/self-hosting/reference/configuration).
 
-- In [`GET /v1/sessions/{id}/pending-requests`](/reference/http-api/pending-requests/listPendingRequests), the request's `state` changes from `waiting` to `parked`. You can answer it until `expires_at`.
-- Requests of the same turn share a `group`. Once all of them are answered or expired, the session goes on by itself.
-- While a request is left to answer, `resume` returns `409 PENDING_REQUESTS_OPEN`. Answer it, or wait for `expires_at`.
+- In [`GET /v1/sessions/{id}/pending-requests`](/reference/http-api/pending-requests/listPendingRequests), the request's `state` changes from `waiting` to `parked`.
+- Requests of the same turn share a `group`. Once at least one is answered and the rest are answered or expired, the session goes on by itself.
+- If `expires_at` passes with nothing answered, `on_expiry` decides. With `hold` the session stays paused, and still goes on when someone answers, sends a message or uses `resume`. With `carry_on` the requests count as declined and the session goes on.
+- While a request has not expired, `resume` returns `409 PENDING_REQUESTS_OPEN`. Answer that request.
 
 ### Start over (`restart`) [#restart]
 
