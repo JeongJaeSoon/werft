@@ -135,7 +135,7 @@ export type SettingRowProps = {
 const TITLE = "m-0 font-medium text-control leading-5";
 const LINE = "text-description text-muted-foreground leading-5";
 const ROW =
-  "scroll-mt-4 min-h-(--werft-setting-row-height)! py-(--werft-setting-row-padding-y)! outline-none focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2 [&:has(+[data-slot=setting-row-result])]:border-b-0!";
+  "scroll-mt-4 min-h-(--werft-setting-row-height)! py-(--werft-setting-row-padding-y)! outline-none focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2! [&:has(+[data-slot=setting-row-result])]:border-b-0!";
 
 /**
  * The head of a card that folds, which stands among setting rows: as high as
@@ -612,7 +612,7 @@ function PhoneRow({
     "aria-labelledby": `${ids}-title ${ids}-value`,
     ...(danger && { "aria-describedby": `${ids}-description` }),
     className:
-      "absolute inset-0 cursor-pointer rounded-none focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2",
+      "absolute inset-0 cursor-pointer rounded-none focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2!",
   };
   return (
     <RowListItem
@@ -789,7 +789,7 @@ function RowWindow({
                     aria-pressed={on}
                     disabled={choice.disabled || option.disabled}
                     aria-disabled={choice.busy || undefined}
-                    className="flex min-h-12 w-full cursor-pointer items-center justify-between gap-3 px-4 py-2 text-left text-control focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2 active:bg-hover disabled:cursor-not-allowed disabled:text-muted-foreground"
+                    className="flex min-h-12 w-full cursor-pointer items-center justify-between gap-3 px-4 py-2 text-left text-control focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2! active:bg-hover disabled:cursor-not-allowed disabled:text-muted-foreground"
                     onClick={() => {
                       if (choice.busy) return;
                       close();

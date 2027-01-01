@@ -425,6 +425,28 @@ test("each setting has its row on the screen it is placed on, and on no other", 
   expect(wrong).toEqual([]);
 }, 60_000);
 
+// The card cuts off what is drawn outside a row, so a row search leads to, and
+// one a phone presses, draws its focus ring inside itself.
+test("the focus ring of a setting row is drawn inside it", async () => {
+  const path = "/settings/workspace/limits";
+  const page = await newPage("owner", "ko", 1440);
+  const ring = (selector: string) =>
+    page.evaluate((found) => {
+      const row = document.querySelector<HTMLElement>(found);
+      row?.focus({ focusVisible: true } as FocusOptions);
+      if (row === null || document.activeElement !== row) return "no focus";
+      const { outlineOffset, outlineStyle, outlineWidth } =
+        getComputedStyle(row);
+      return `${outlineWidth} ${outlineStyle} ${outlineOffset}`;
+    }, selector);
+  await go(page, "owner", path);
+  const inside = "2px solid -2px";
+  expect(await ring("main [data-slot=setting-row][tabindex]")).toBe(inside);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settled(page);
+  expect(await ring("main [data-slot=setting-row-press]")).toBe(inside);
+}, 60_000);
+
 /** A row's words and what can be pressed in it, as a PC shows them. */
 const onPc = (page: Page) =>
   page.evaluate(() =>
