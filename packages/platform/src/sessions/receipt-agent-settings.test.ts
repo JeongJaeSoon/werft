@@ -69,12 +69,12 @@ const onSession: Receipt = {
 };
 
 function serviceWithNothing() {
-  return service(onAgent, true, false, true);
+  return service(onAgent, true, null, true);
 }
 function service(
   stored: Receipt,
   sessionVisible = true,
-  hideFromO = false,
+  hiddenFrom: keyof typeof PEOPLE | null = null,
   absent = false,
 ) {
   const authorization = createAuthorizationPolicy({
@@ -126,12 +126,13 @@ function service(
     limits: unreachable,
     reader: {
       getReceipt: async () => (absent ? null : stored),
+      routineAgent: async () => AGENT,
       hiddenAgentRefs: async (
         _owner: string,
         viewer: { userId: string | null },
       ) => ({
         agentIds: new Set<string>(
-          hideFromO && viewer.userId === PEOPLE.O[1] ? [AGENT] : [],
+          hiddenFrom && viewer.userId === PEOPLE[hiddenFrom][1] ? [AGENT] : [],
         ),
         releaseIds: new Set<string>(),
       }),
@@ -146,7 +147,7 @@ function service(
 async function readers(
   stored: Receipt,
   sessionVisible = true,
-  hideFromO = false,
+  hiddenFrom: keyof typeof PEOPLE | null = null,
 ) {
   const got: Record<string, string> = {};
   for (const [who, [role, id]] of Object.entries(PEOPLE)) {
@@ -162,7 +163,7 @@ async function readers(
       "r",
     );
     try {
-      await service(stored, sessionVisible, hideFromO).getReceipt(
+      await service(stored, sessionVisible, hiddenFrom).getReceipt(
         caller,
         stored.id,
       );
@@ -228,12 +229,30 @@ test("a refused start is read by those inside the agent and who asked for it, a 
   });
 });
 
-test("a settings receipt of an agent the reader may not use is not found, not refused", async () => {
-  // Without this, the 403 from agent.settings_read tells O the agent exists.
-  const hidden = { W: "ok", L: "ok", T: "ok", O: "NOT_FOUND" };
-  expect(await readers(onAgent, true, true)).toEqual(hidden);
-  expect(await readers(onBinding, true, true)).toEqual(hidden);
-});
+const onRoutine: Receipt = {
+  ...base,
+  operation: "pause_routine",
+  target_ref: {
+    resource: { kind: "routine", id: crypto.randomUUID() },
+    workspace_id: WORKSPACE,
+  },
+  result: {},
+};
+
+test.each<[string, Receipt]>([
+  ["an agent's settings", { ...onAgent, operation: "save_agent_settings" }],
+  ["a channel's binding", onBinding],
+  ["a routine", onRoutine],
+])(
+  "whoever is not told of the agent does not find a receipt on %s, whatever they hold on it",
+  async (_on, stored) => {
+    expect(await readers(stored)).toMatchObject({ L: "ok", T: "ok" });
+    expect(await readers(stored, true, "L")).toMatchObject({
+      L: "NOT_FOUND",
+      T: "ok",
+    });
+  },
+);
 
 test.each(["delete_agent", "delete_memory_again"] as const)(
   "%s: how many memory files went is told to the primary owner alone, and to anyone else it reads the same whether there were any",
@@ -282,7 +301,7 @@ test("a hidden receipt is refused exactly as a missing one is", async () => {
       { kind: "web" },
       "r",
     );
-    const reader = service(stored ?? onAgent, true, hide);
+    const reader = service(stored ?? onAgent, true, hide ? "O" : null);
     try {
       await (stored === null
         ? missing(caller)
