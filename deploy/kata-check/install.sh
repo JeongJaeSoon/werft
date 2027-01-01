@@ -4,7 +4,9 @@
 # images built here (deploy/kind/up.sh), Docker for sessions switched on, the
 # fake model and the sample repository. No model key and no cloud account.
 #
-#   HYPERVISOR=qemu|clh CNI=flannel|calico OUT_DIR=<dir> deploy/kata-check/install.sh
+#   HYPERVISOR=qemu|clh OUT_DIR=<dir> deploy/kata-check/install.sh
+#
+# Always on Calico: docker stays closed on k3s's flannel (docs/ci/checks.md).
 #
 # What it holds:
 #   seccomp    what Seccomp a container runs under in Kata's VM, plain and
@@ -73,7 +75,7 @@ finish() {
     k logs "deploy/${fullname}-${app}" --tail=2000 --all-containers >"$d/${app}.log" 2>&1
   done
   {
-    echo "## Werft installed on Kubernetes with gVisor and Kata (${CNI:-flannel}, ${HYPERVISOR})"
+    echo "## Werft installed on Kubernetes with gVisor and Kata (calico, ${HYPERVISOR})"
     echo
     echo "| scene | what | want | got |"
     echo "| --- | --- | --- | --- |"
@@ -86,7 +88,7 @@ finish() {
 }
 trap finish EXIT
 
-HYPERVISOR="$HYPERVISOR" WORKER_KINDS="docker-kata gvisor" SETUP_ONLY=1 "$here/run.sh"
+HYPERVISOR="$HYPERVISOR" CNI=calico WORKER_KINDS="docker-kata gvisor" SETUP_ONLY=1 "$here/run.sh"
 docker_image="$(<"$OUT_DIR/docker-image")"
 cli_image="$(<"$OUT_DIR/cli-image")"
 kubectl apply -f - <<'EOF'
@@ -96,6 +98,10 @@ metadata:
   name: gvisor
 handler: runsc
 EOF
+# Calico as released applies no policy to IPv6, link-local included, and the
+# Docker check tries the node there too.
+kubectl -n kube-system set env daemonset/calico-node FELIX_IPV6SUPPORT=true
+kubectl -n kube-system rollout status daemonset/calico-node --timeout=300s
 
 step seccomp
 # seccomp_of <RuntimeClass or -> <privileged> <profile>: the mode the kernel
@@ -260,8 +266,10 @@ run_session() {
       # shellcheck disable=SC2086 # a namespace, a name and a class
       set -- $pod
       kernel="$(kubectl -n "$1" exec "$2" -c worker -- cat /proc/sys/kernel/osrelease 2>/dev/null || true)"
-      docker="$(get "/v1/sessions/${sid}" | jq -r '.docker // "null"')"
     fi
+    # Said once the worker took the session up.
+    [ "${docker:-null}" != null ] ||
+      docker="$(get "/v1/sessions/${sid}" | jq -r '.docker // "null"')"
     turn="$(get "/v1/sessions/${sid}/turns/1" | jq -r .status)"
     case "$turn" in completed | failed | interrupted | cancelled | outcome_unknown) break ;; esac
     sleep 1

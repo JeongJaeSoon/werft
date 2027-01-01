@@ -77,7 +77,8 @@ jobs:
           retention-days: 14
 
   # The installed product rather than one Pod: the chart with its images built
-  # here, on the same k3s with gVisor and Kata, and sessions on the fake model.
+  # here, on the same k3s with gVisor and Kata (always under Calico), and
+  # sessions on the fake model.
   install:
     if: inputs.install
     runs-on: ubuntu-24.04
@@ -98,7 +99,6 @@ jobs:
       - name: deploy/kata-check/install.sh
         env:
           HYPERVISOR: ${{ inputs.hypervisor }}
-          CNI: ${{ inputs.cni }}
           IMAGE_CACHE_ARCH: amd64
           REGISTRY_IMAGE: registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
           BUN_IMAGE: oven/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
@@ -109,7 +109,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: kata-install-${{ inputs.cni }}-${{ inputs.hypervisor }}
+          name: kata-install-${{ inputs.hypervisor }}
           path: |
             ${{ runner.temp }}/kata-install
             !${{ runner.temp }}/kata-install/state
