@@ -14,6 +14,7 @@ export function inputWords(
     message: string;
     clock_note?: string | undefined;
     memory_access?: string | undefined;
+    memory_unsaved?: string | undefined;
     preface?: Parameters<typeof agentsMdPreface>[0];
   },
   told: {
@@ -31,6 +32,7 @@ export function inputWords(
   const off = input.memory_access === "off";
   const notices = [
     ...told.restored,
+    off ? undefined : input.memory_unsaved,
     off ? undefined : told.unmerged,
     off ? undefined : droppedInputLine(told.unsaid.paths, told.unsaid.more),
     told.folder,

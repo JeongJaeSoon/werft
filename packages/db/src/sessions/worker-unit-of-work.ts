@@ -2005,7 +2005,7 @@ export function createPostgresWorkerUnitOfWork(
         if (handoff === "other_memory") {
           return { ...none, draining: true as const };
         }
-        const { delivered, memory, preface } = handoff;
+        const { delivered, memory, told } = handoff;
         let deliveryStartedAt = turn.deliveryStartedAt ?? now;
         if (!redelivery) {
           await recordCutOff(tx, turn.id, delivered);
@@ -2080,7 +2080,7 @@ export function createPostgresWorkerUnitOfWork(
             traceContext: turn.traceContext,
             ...(redelivery ? {} : { queuedAt: turn.createdAt }),
             ...(await memoryHandedTo(tx, turn, memory)),
-            ...(preface === undefined ? {} : { preface }),
+            ...told,
             refusedCalls: await standingRefusals(tx, turn),
           },
         };
