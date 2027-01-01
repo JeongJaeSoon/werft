@@ -247,7 +247,10 @@ export type InstructionsPin = { commit: string; objects?: string };
 // One pack thread, for `checkpointGitLimits`: each thread takes a malloc
 // arena of its own out of the address space, and left alone git starts one
 // per host CPU whatever the container's CPU share. `index-pack` reads the
-// same setting, so a restore's delta resolution is one thread too.
+// same setting, so a restore's delta resolution is one thread too. The same
+// goes for the index: git reads it and looks at its files with up to twenty
+// threads, whose stacks and arenas alone come near the whole address space,
+// and a thread that gets none ends the command.
 export const CHECKPOINT_GIT_CONFIG: Array<[string, string]> = [
   ["core.attributesFile", "/dev/null"],
   ["core.autocrlf", "false"],
@@ -259,6 +262,8 @@ export const CHECKPOINT_GIT_CONFIG: Array<[string, string]> = [
   ["core.symlinks", "true"],
   ["core.trustctime", "true"],
   ["core.useReplaceRefs", "false"],
+  ["core.preloadIndex", "false"],
+  ["index.threads", "1"],
   ["pack.threads", "1"],
 ];
 
