@@ -24,6 +24,7 @@ import {
   Page,
   RefusalNote,
   RelativeTime,
+  RowLines,
   RowMenu,
   RowMenuItem,
   SearchInput,
@@ -681,6 +682,13 @@ function MemberTable({
                 {t("members.tokens.revoking")}
               </StatusText>
             ) : null;
+            // Each on a line of its own: cut short, a reason says nothing.
+            const notes = [
+              endedBy,
+              replaced ? t("members.departure.replaced") : null,
+              apart,
+              settling,
+            ].filter(Boolean);
             // An older server sends no time at all: that is not "never".
             const lastSeen = member.last_active_at ? (
               <RelativeTime
@@ -706,17 +714,16 @@ function MemberTable({
                     />
                   }
                   summary={
-                    <TableFacts
-                      facts={[
-                        disabled || blocked ? state : null,
-                        endedBy,
-                        replaced ? t("members.departure.replaced") : null,
-                        apart,
-                        settling,
-                        member.email,
-                        teams,
-                      ]}
-                    />
+                    <>
+                      {disabled || blocked ? state : null}
+                      {notes.map((note, at) => (
+                        // biome-ignore lint/suspicious/noArrayIndexKey: a row's notes keep their order
+                        <span key={at} className="block whitespace-normal">
+                          {note}
+                        </span>
+                      ))}
+                      <TableFacts facts={[member.email, teams]} />
+                    </>
                   }
                 >
                   <span className="flex min-w-0 items-center gap-2">
@@ -744,21 +751,19 @@ function MemberTable({
                   </span>
                 </TableCell>
                 <TableCell>
-                  <span className="flex flex-wrap items-center gap-x-2">
-                    {state}
-                    {endedBy ? (
-                      <Text as="span" variant="meta" className="basis-full">
-                        {endedBy}
-                      </Text>
-                    ) : null}
-                    {replaced ? (
-                      <Text as="span" variant="meta" className="basis-full">
-                        {t("members.departure.replaced")}
-                      </Text>
-                    ) : null}
-                    {apart ? <span className="basis-full">{apart}</span> : null}
-                    {settling}
-                  </span>
+                  {notes.length === 0 ? (
+                    state
+                  ) : (
+                    <RowLines>
+                      {state}
+                      {notes.map((note, at) => (
+                        // biome-ignore lint/suspicious/noArrayIndexKey: a row's notes keep their order
+                        <Text key={at} as="span" variant="meta">
+                          {note}
+                        </Text>
+                      ))}
+                    </RowLines>
+                  )}
                 </TableCell>
                 <TableCell className="text-muted-foreground">
                   <span className={LONG_CELL}>{member.email}</span>
