@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
 import type { UserLocale } from "@werft-ai/contracts";
 import type {
   SurfaceOutboxBegun,
@@ -266,9 +265,7 @@ describe("every call that shows words", () => {
     const pat = fakeSecret("github-pat");
     const text = `here: ${pat}`;
     const blocks = [{ type: "section", text: { type: "mrkdwn", text } }];
-    // What signs a window's note is no word of it.
-    const external_id = `${crypto.randomUUID()}.${randomBytes(32).toString("base64url")}`;
-    const view = { type: "modal", blocks, external_id };
+    const view = { type: "modal", blocks };
     const message = { ...place, text, blocks };
     const edit = slack.editMessage;
     if (edit === undefined || slack.publishView === undefined) {
@@ -298,8 +295,14 @@ describe("every call that shows words", () => {
         false,
       ]);
       expect(JSON.stringify(body)).toContain("[Hidden key: GitHub]");
-      if ("view" in body) expect(body.view).toMatchObject({ external_id });
     }
+  });
+
+  test("leaves what signs a window's note as it is, whatever it looks like", async () => {
+    const { slack, calls } = slackThatRecords();
+    const view = { type: "modal", external_id: fakeSecret("github-pat") };
+    await slack.updateView("t", { viewId: "V1", view });
+    expect(calls[0]?.body.view).toEqual(view);
   });
 
   test("sends nothing it could not check", async () => {
