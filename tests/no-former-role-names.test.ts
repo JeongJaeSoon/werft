@@ -183,6 +183,7 @@ describe("no role is called by a former name", () => {
   )
     .stdout.toString()
     .split("\n")
+    .concat("docs/openapi.json") // Git does not hold it.
     .filter(
       (file) =>
         /\.(tsx?|mjs|mdx?|json|ya?ml|sh|sql|snap|payload)$/.test(file) &&

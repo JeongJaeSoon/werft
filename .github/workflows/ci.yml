@@ -295,6 +295,10 @@ jobs:
         env:
           SHIPPED_MIGRATIONS_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
         run: bun .github/scripts/shipped-migrations.ts
+      # Shown in the run's summary and as an annotation; an API change fails
+      # nothing.
+      - if: '!cancelled() && steps.install.outcome == ''success'' && github.event_name == ''pull_request'''
+        run: bun .github/scripts/api-changes.ts HEAD^1
       # The release gate's check, before the release is merged.
       - if: '!cancelled() && steps.install.outcome == ''success'' && github.head_ref == ''release/next'''
         run: bun .github/scripts/bundle-size.ts

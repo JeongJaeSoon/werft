@@ -136,7 +136,10 @@ const ROWS: [path: string, accepted: string][] = [
   ["packages/react/src/blocks/a.tsx", "web"],
   // What the console is built from but does not draw: the daily run's.
   ["packages/client/src/a.ts", ""],
-  ["packages/contracts/src/domain/a.ts", ""],
+  // What the files git does not hold are made from.
+  ["packages/contracts/src/domain/a.ts", "api_source"],
+  ["packages/contracts/src/domain/a.test.ts", ""],
+  ["apps/control-host/src/api/definitions/app.ts", "api_source"],
   ["packages/core/src/a.ts", ""],
   ["scripts/ui-pack-smoke.ts", "ui_pack"],
   ["tests/compose-scenes/run.ts", "compose_scenes"],
@@ -155,6 +158,7 @@ const ROWS: [path: string, accepted: string][] = [
 ];
 
 const FUNCTIONS = [
+  "api_source",
   "doc",
   "fragment",
   "k8s",

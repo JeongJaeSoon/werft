@@ -11,6 +11,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { join, normalize } from "node:path";
+import { GENERATED } from "../../scripts/generate-api.ts";
 import {
   type AlwaysWith,
   alwaysWith,
@@ -131,7 +132,8 @@ export function changedList(input: {
   return newList({
     domains,
     changed,
-    exists: (path) => existsSync(join(cwd, path)),
+    // The plan job installs nothing, so the generated files are not there.
+    exists: (path) => path in GENERATED || existsSync(join(cwd, path)),
     reachOf: (file) => reach([file], options),
     preload: reach(preload, options),
     treeReaders: treeReaders(declaration),

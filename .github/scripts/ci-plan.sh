@@ -118,6 +118,19 @@ is_ci_core_path() {
   esac
 }
 
+# What the files git does not hold are made from (scripts/generate-api.ts
+# INPUTS): a change to one counts as a change to them. bun.lock is not here: it
+# plans everything.
+is_api_source_path() {
+  case "$1" in
+    *.test.ts) return 1 ;;
+    scripts/generate-api.ts | apps/control-host/scripts/generate-openapi.ts | \
+      packages/client/scripts/generate-api.ts | apps/control-host/src/api/openapi.ts | \
+      apps/control-host/src/api/openapi-docs.ts | apps/control-host/src/api/definitions/* | \
+      packages/contracts/src/* | packages/system/src/canonical-json.ts) return 0 ;;
+    *) return 1 ;;
+  esac
+}
 # What each conditional job builds, imports or reads. tests/ci-plan.test.ts
 # follows the imports and relative path strings of each job's own files and
 # fails on any it reaches that its list here does not name.
@@ -314,6 +327,13 @@ if [ -n "$base" ]; then
     [ "$event" != workflow_dispatch ] || event=pull_request
     paths="${RUNNER_TEMP:?}/ci-paths"
     git diff --name-only --no-renames -z "$base" HEAD >"$paths"
+    while IFS= read -r -d '' path; do
+      if is_api_source_path "$path"; then
+        printf '%s\0' docs/openapi.json packages/client/src/schema.gen.ts \
+          packages/core/src/schemas/responses.gen.ts >>"$paths"
+        break
+      fi
+    done <"$paths"
     # The same list without prose: what selects the integration domains.
     code_paths="${RUNNER_TEMP}/ci-code-paths"
     : >"$code_paths"
