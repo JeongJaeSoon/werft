@@ -47,6 +47,11 @@ export interface AgentRun {
    */
   events(): AsyncIterable<RuntimeEvent>;
   send(input: AgentInput): void;
+  /**
+   * Resolves true once every input sent so far is written to the engine, and
+   * false when it never will be. Absent: the runtime cannot tell.
+   */
+  inputWritten?(): Promise<boolean>;
   finishInput(): void;
   /**
    * True when the engine session already holds this input uuid: in the

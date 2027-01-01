@@ -144,6 +144,12 @@ export class InputStream implements AsyncIterable<SDKUserMessage> {
     return new Promise((resolve) => this.flushing.push(resolve));
   }
 
+  /** The same, answering whether it was written or never will be. */
+  async written(): Promise<boolean> {
+    await this.flushed();
+    return !this.abandoned;
+  }
+
   /** The SDK reads no further, so what is still unwritten never will be. */
   abandon(): void {
     this.abandoned = true;
@@ -232,6 +238,10 @@ export class ClaudeSdkRun implements DriverRun {
 
   finishInput(): void {
     this.input.finish();
+  }
+
+  inputWritten(): Promise<boolean> {
+    return this.input.written();
   }
 
   async ready(): Promise<void> {

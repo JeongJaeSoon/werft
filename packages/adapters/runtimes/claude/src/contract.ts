@@ -674,6 +674,10 @@ class ClaudeContractRun implements AgentRun {
     this.driver.finishInput();
   }
 
+  inputWritten(): Promise<boolean> {
+    return this.driver.inputWritten?.() ?? Promise.resolve(false);
+  }
+
   holdsInput(uuid: string): Promise<boolean> {
     return this.driver.holdsInput(uuid);
   }

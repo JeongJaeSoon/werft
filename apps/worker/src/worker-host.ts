@@ -27,6 +27,7 @@ import {
   isOwnershipLost,
   isRetryable,
   mayBeEgressRefusal,
+  type RuntimeEvent,
   routeRuntimeEvent,
   type TurnEnded,
   WorkerGatewayRequestError,
@@ -72,7 +73,12 @@ import {
 import { ToolAuditCollector } from "./tool-audit.ts";
 import { LIMIT_CUTS, type TurnLimit } from "./turn-limits.ts";
 import { TurnPhases } from "./turn-phases.ts";
-import { isActivity, stallClock, watchStall } from "./turn-stall.ts";
+import {
+  answerKind,
+  isActivity,
+  stallClock,
+  watchStall,
+} from "./turn-stall.ts";
 import { settledWithin, until } from "./waits.ts";
 import { TurnApprovals } from "./worker-host-approvals.ts";
 import { OwedCapture } from "./worker-host-capture.ts";
@@ -1661,6 +1667,21 @@ export class WorkerHost {
     turn.sent = true;
     this.checkpoints.inputSent?.();
     this.armStall(run, turn);
+    void run.inputWritten?.().then((written) => {
+      if (!written) return;
+      this.logger.info("worker.turn.input_written", { turn_id: turn.turnId });
+    });
+  }
+
+  private noteAnswer(turn: Turn, event: RuntimeEvent): void {
+    if (!turn.sent || turn.answered) return;
+    const kind = answerKind(event);
+    if (kind === undefined) return;
+    turn.answered = true;
+    this.logger.info("worker.turn.engine_answered", {
+      turn_id: turn.turnId,
+      kind,
+    });
   }
 
   /**
@@ -2634,6 +2655,7 @@ export class WorkerHost {
             turn.spans.onEvent(event);
             turn.phases.onEvent(event);
             if (isActivity(event, this.eventCodec)) turn.stall?.touch();
+            this.noteAnswer(turn, event);
           }
           const settling = routeRuntimeEvent(event, {
             public: ({ event: published, maskedSecrets: masked }) => {

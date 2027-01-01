@@ -168,6 +168,8 @@ export interface DriverRun extends AsyncIterable<AgentFrame> {
   close(): void;
   events(): AsyncIterable<AgentFrame>;
   finishInput(): void;
+  /** As the run's (`AgentRun.inputWritten`). */
+  inputWritten?(): Promise<boolean>;
   holdsInput(uuid: string): Promise<boolean>;
   ready(): Promise<void>;
   interrupt(): Promise<{ stillQueued: string[] }>;

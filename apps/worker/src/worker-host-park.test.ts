@@ -432,7 +432,7 @@ describe("WorkerHost park", () => {
   });
 
   const CUTS = {
-    pause: (host: WorkerHost, gateway: FakeWorkerGateway) => {
+    pause: (_: WorkerHost, gateway: FakeWorkerGateway) => {
       gateway.control = PAUSE;
     },
     drain: (host: WorkerHost) => host.drain("received SIGTERM"),

@@ -464,6 +464,8 @@ export type Turn = {
   boundaryStop?: BoundaryStopAsk | undefined;
   /** The input went to the engine: an interrupt can only reach it from here. */
   sent: boolean;
+  /** The engine's first answer to the input is in the log. */
+  answered?: true;
   /**
    * The input check found the engine holding no such input. While `sent` is
    * still false, nothing of this turn ran anywhere.
