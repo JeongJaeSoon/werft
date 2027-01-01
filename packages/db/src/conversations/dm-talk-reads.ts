@@ -91,6 +91,7 @@ import {
 import { inputTexts } from "./input-texts.ts";
 import { answersTalk, talkMessageVersion } from "./message-threads.ts";
 import { threadWorkSession } from "./session-work.ts";
+import { WORDS_GONE } from "./topic-contents.ts";
 import { openedOnWebIn } from "./turn-sessions.ts";
 
 type Input = Parameters<DmTalkReadStore["talk"]>[0];
@@ -738,6 +739,7 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
             WHERE i.client_message_id IS NOT NULL AND (i.topic_id = tp.id
               OR i.id IN (SELECT mt.message_id FROM conversation_message_threads mt
                 WHERE mt.topic_id = tp.id))
+              AND NOT ${WORDS_GONE}
             ORDER BY i.received_at, i.seq LIMIT 1
           ) first_web ON true
           LEFT JOIN LATERAL (

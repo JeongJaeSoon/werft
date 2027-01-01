@@ -8,6 +8,7 @@ import {
   changesBasis,
   checkpointChangesOf,
   cutChangePath,
+  diffFromOf,
 } from "./checkpoint-changes.ts";
 import {
   CHECKPOINT_ROOT_PARENT,
@@ -193,6 +194,43 @@ describe("changesBasis", () => {
       from: { chain, commit },
     });
     expect(asked).toEqual([5]);
+  });
+
+  test("a candidate is counted against the repository it builds on where its parent is from before the session attached one", async () => {
+    const basis = { parentRevision: 4, repository: true, attachedOnly: true };
+    const remoteBase = { commits: [commit], needs: [commit] };
+    const light: CheckpointManifest = {
+      ...manifest,
+      workspace: { ...manifest.workspace, remoteBase },
+    };
+    const diffFrom = async (
+      parent: CheckpointManifest,
+      candidate: CheckpointManifest,
+      of:
+        | typeof basis
+        | { parentRevision: number; repository: boolean } = basis,
+    ) => {
+      const { store: built } = store(of, [parentRow(4)]);
+      const request = await changesBasis(built, fence, async () => parent);
+      const read = async () => {
+        throw new Error("the candidate's chain holds the parent");
+      };
+      const asked = await diffFromOf(request, candidate.workspace, read, 1);
+      return { base: request?.baseRevision, ...asked };
+    };
+
+    expect(await diffFrom(manifest, light)).toEqual({
+      base: 4,
+      diffFrom: { upstream: true },
+    });
+    // Neither builds on one, both do, or the session has one of its own.
+    expect((await diffFrom(manifest, manifest)).diffFrom).toEqual({ commit });
+    expect((await diffFrom(light, light)).diffFrom).toEqual({
+      commit,
+      needs: [commit],
+    });
+    const own = { parentRevision: 4, repository: true };
+    expect((await diffFrom(manifest, light, own)).diffFrom).toEqual({ commit });
   });
 
   test("counts against the new base after the workspace was replaced", async () => {

@@ -145,7 +145,7 @@ export const hiddenConversationsKo = {
     "Slack 스레드에서 열린 세션이라면 그 스레드 전체와 거기서 열린 세션이 모두 삭제됩니다.",
   "hiddenConversations.copied": "다른 대화에 옮겨 적힌 내용",
   "hiddenConversations.copiedHint":
-    "에이전트가 이 대화의 내용을 다른 대화의 답에 옮겨 적었다면 그 글은 남습니다.",
+    "다른 세션이 이미 읽어 간 글은 남습니다. 에이전트가 이 대화의 내용을 다른 대화의 답에 옮겨 적었다면 그 글도 남습니다.",
   "hiddenConversations.lostKeeps":
     "세션이 있었다는 사실, 쓴 비용, 내용 없는 감사 기록도 남습니다.",
   "hiddenConversations.outside": "이미 밖으로 내보낸 사본은 삭제되지 않습니다.",
@@ -382,7 +382,7 @@ export const hiddenConversationsEn: Record<
     "If it is a session opened from a Slack thread, that whole thread and every session opened from it are deleted.",
   "hiddenConversations.copied": "What was copied into other conversations",
   "hiddenConversations.copiedHint":
-    "If the agent copied something from here into an answer in another conversation, that text stays.",
+    "Text another session has already read stays. So does anything the agent copied from here into an answer in another conversation.",
   "hiddenConversations.lostKeeps":
     "That the sessions existed, what they cost and an audit log without content stay too.",
   "hiddenConversations.outside":
@@ -621,7 +621,7 @@ export const hiddenConversationsJa: Record<
     "Slack のスレッドから開いたセッションの場合は、そのスレッド全体と、そこから開いたセッションがすべて削除されます。",
   "hiddenConversations.copied": "ほかの会話に書き写された内容",
   "hiddenConversations.copiedHint":
-    "エージェントがこの会話の内容をほかの会話の返信に書き写していた場合、その文章は残ります。",
+    "ほかのセッションがすでに読んだ文章は残ります。エージェントがこの会話の内容をほかの会話の返信に書き写していた場合、その文章も残ります。",
   "hiddenConversations.lostKeeps":
     "セッションがあったという事実、費用、内容を含まない監査ログも残ります。",
   "hiddenConversations.outside": "すでに外へ書き出した写しは削除されません。",

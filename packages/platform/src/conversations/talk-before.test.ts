@@ -73,8 +73,13 @@ test("[보안] a thread told of work that stays its person's stays so itself", a
 });
 
 test("[보안] work that came from more than a thread starts with is not told", async () => {
-  const text = async (count: number) =>
-    (await told({ sources: posts(count) })).talkBefore?.text;
-  expect(await text(THREAD_SOURCES)).toContain("made it");
-  expect(await text(THREAD_SOURCES + 1)).toBe("what was said");
+  const before = async (count: number) =>
+    (await told({ sources: posts(count) })).talkBefore;
+  expect((await before(THREAD_SOURCES))?.earlier?.[0]?.text).toContain(
+    "made it",
+  );
+  expect(await before(THREAD_SOURCES + 1)).not.toHaveProperty("earlier");
+  expect(JSON.stringify(await before(THREAD_SOURCES + 1))).not.toContain(
+    "made it",
+  );
 });

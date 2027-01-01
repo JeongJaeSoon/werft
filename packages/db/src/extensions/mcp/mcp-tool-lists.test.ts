@@ -1372,7 +1372,9 @@ describe("the tools a server lists to each account", () => {
     await turnOn(at.ada, "drafts");
     expect(await callable(at, own)).toEqual(["search", "drafts"]);
     const [saved] = (await receiptsOf(at, "set_workspace_mcp_tools")).slice(-1);
+    // Who reads it goes by whose it says it is.
     expect(saved).toMatchObject({
+      subject: `user:${idOf(at.ada)}`,
       turned_on: 1,
       actor: { actor_user_id: idOf(at.ada) },
     });

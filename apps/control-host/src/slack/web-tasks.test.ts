@@ -170,7 +170,9 @@ const sessionOf = async (id: string | undefined) =>
       links: number;
     }>(
       `SELECT s.title, s.created_by_user_id, t.message,
-         t.talk_before ->> 'text' AS talk,
+         concat_ws(E'\\n', t.talk_before ->> 'text',
+           (SELECT string_agg(e ->> 'text', E'\\n')
+             FROM jsonb_array_elements(t.talk_before -> 'earlier') e)) AS talk,
          (SELECT scope FROM session_shares sh WHERE sh.session_id = s.id) AS scope,
          (SELECT array_agg(f.name ORDER BY f.position) FROM message_files f
            WHERE f.session_id = s.id AND f.turn_sequence = 1) AS files,

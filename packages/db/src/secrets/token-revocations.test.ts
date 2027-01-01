@@ -150,7 +150,7 @@ describe("telling a service to revoke the token of a connection that ended", () 
             nextAt: sql`${mcpTokenRevocations.nextAt} - ${interval}::interval`,
           })
           .where(mine),
-      outcomes: async () =>
+      said: async (field: "outcome" | "subject") =>
         (
           await db
             .select({ result: receipts.result })
@@ -161,7 +161,10 @@ describe("telling a service to revoke the token of a connection that ended", () 
                 eq(receipts.operation, "revoke_mcp_token"),
               ),
             )
-        ).map(({ result }) => (result as { outcome: string }).outcome),
+        ).map(({ result }) => (result as Record<string, string>)[field]),
+      async outcomes() {
+        return this.said("outcome");
+      },
       account: (subject: string, email: string, of: string = serverId) =>
         db.execute(sql`
           UPDATE workspace_mcp_connections SET account = jsonb_build_object(
@@ -174,13 +177,19 @@ describe("telling a service to revoke the token of a connection that ended", () 
   const agentSubject = (w: World) =>
     ({ kind: "agent", agentId: w.agentId }) as const;
 
-  test.each<[string, (w: World) => Promise<[string, unknown]>]>([
+  const agentRef = (w: World) => `agent:${w.agentId}`;
+
+  test.each<
+    [string, (w: World) => string, (w: World) => Promise<[string, unknown]>]
+  >([
     [
       "a member is disabled",
+      (w) => `user:${idOf(w.member)}`,
       async (w) => [await w.signIn(w.member), await w.disable()],
     ],
     [
       "a connection is taken off",
+      () => "workspace",
       async (w) => [
         await w.signIn(w.admin, WORKSPACE_MCP_WORKSPACE),
         await w.service.disconnect(w.admin, w.serverId),
@@ -188,6 +197,7 @@ describe("telling a service to revoke the token of a connection that ended", () 
     ],
     [
       "an agent is deleted",
+      agentRef,
       async (w) => [
         await w.signIn(w.admin, agentSubject(w)),
         await w.archive(),
@@ -195,11 +205,12 @@ describe("telling a service to revoke the token of a connection that ended", () 
     ],
     [
       "an agent goes to another team",
+      agentRef,
       async (w) => [await w.signIn(w.admin, agentSubject(w)), await w.move()],
     ],
   ])(
     "as %s, the service is told once, and nothing of the token is left",
-    async (_case, end) => {
+    async (_case, subject, end) => {
       const w = await world();
       const [token] = await end(w);
       // Set aside or gone, it is no connection's.
@@ -219,6 +230,8 @@ describe("telling a service to revoke the token of a connection that ended", () 
       expect(w.told).toEqual([token]);
       expect(await w.left()).toEqual([]);
       expect(await w.outcomes()).toEqual(["revoked"]);
+      // Who reads it goes by whose it says it was.
+      expect(await w.said("subject")).toEqual([subject(w)]);
     },
   );
 

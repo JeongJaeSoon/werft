@@ -482,6 +482,7 @@ export * from "./sessions/ports/execution-revocation-admin.ts";
 export * from "./sessions/ports/session-purge.ts";
 export * from "./sessions/ports/task-closes.ts";
 export * from "./sessions/address-ask-part.ts";
+export * from "./sessions/earlier-work-text.ts";
 export * from "./sessions/find-work-part.ts";
 export * from "./sessions/status-part.ts";
 export * from "./sessions/ports/work-store.ts";

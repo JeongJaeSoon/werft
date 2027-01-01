@@ -86,4 +86,5 @@ export {
   type SharedChannelUse,
   sharedChannelRefusal,
 } from "./shared-channel-use.ts";
+export type { ManagingChannels } from "./team-service.ts";
 export { watchViewerOf } from "./watches.ts";

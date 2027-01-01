@@ -187,8 +187,9 @@ export async function forgetFilesOfInputs(
 /**
  * Lets go of what sessions that go on took from the threads of these, which
  * are being deleted: the words of what each came to, and its files as it
- * handed them on. `conversations` are those the threads are of. Answers what
- * was in the files, by the session that had them.
+ * handed them on. What they were asked by stays named, as `emptyTalkTold` has
+ * it. `conversations` are those the threads are of. Answers what was in the
+ * files, by the session that had them.
  */
 export async function forgetEarlierThreads(
   tx: Database,
@@ -198,11 +199,9 @@ export async function forgetEarlierThreads(
   if (sessionIds.length === 0) return [];
   const gone = `{${sessionIds.join(",")}}`;
   await tx.execute(sql`
-    UPDATE turns t SET talk_before = CASE
-        WHEN kept.earlier IS NULL AND t.talk_before ->> 'text' = '' THEN NULL
-        ELSE (t.talk_before - 'earlier') || CASE WHEN kept.earlier IS NULL
-          THEN '{}'::jsonb ELSE jsonb_build_object('earlier', kept.earlier) END
-        END
+    UPDATE turns t SET talk_before = (t.talk_before - 'earlier')
+      || CASE WHEN kept.earlier IS NULL THEN '{}'::jsonb
+        ELSE jsonb_build_object('earlier', kept.earlier) END
     FROM sessions s, turns told CROSS JOIN LATERAL (
       SELECT jsonb_agg(e.value ORDER BY e.at) AS earlier
       FROM jsonb_array_elements(told.talk_before -> 'earlier')

@@ -1,5 +1,5 @@
 import { earlierWorkText } from "@werft-ai/platform";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { hiddenSessions, turns } from "../schema.ts";
 import type { SessionRow } from "./fence.ts";
@@ -41,4 +41,24 @@ export async function talkToldFirst(
     ),
   );
   return [text, told].filter(Boolean).join("\n\n") || null;
+}
+
+/**
+ * Empties the talk that the sessions `sessions` names began with, where one of
+ * the messages it is of is among `inputs`, by id, or `posts`, by its Slack
+ * team, channel and time. The names of the messages stay: what the session may
+ * give out still depends on them.
+ */
+export async function emptyTalkTold(
+  tx: Database,
+  of: { sessions: SQL; inputs: SQL; posts: SQL },
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE turns t SET talk_before = t.talk_before || '{"text": ""}'::jsonb
+    WHERE t.session_id IN (${of.sessions}) AND t.talk_before ->> 'text' <> ''
+      AND EXISTS (
+        SELECT 1 FROM jsonb_array_elements(t.talk_before -> 'direct') k
+        WHERE (k.value ->> 'input_id')::uuid IN (${of.inputs})
+          OR (k.value ->> 'team_id', k.value ->> 'channel_id',
+            k.value ->> 'ts') IN (${of.posts}))`);
 }
