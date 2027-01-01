@@ -344,7 +344,8 @@ export async function drainSlackOutbox(
       sources: row.sources ?? null,
       sourcesTurn: row.sourcesTurn ?? null,
     });
-  // A reply Slack may or may not hold, or will never: the thread hears so.
+  // A reply nobody can say Slack holds (`settleUnsureAnswers`), or that it will
+  // never: the thread hears so.
   const noticeUncertain = async (row: SurfaceOutboxLost) => {
     if (row.kind !== "reply" || row.sessionId === null) return;
     const link_url = sessionUrl(deps.consoleOrigin, row.sessionId);
@@ -812,8 +813,7 @@ export async function drainSlackOutbox(
         { count: drain.heldClosed },
       );
     }
-    // Also those a pass marked and died before telling, or told with a failed
-    // enqueue: the notice is the dedupe key's, so it goes once.
+    // The notice is the dedupe key's, so it goes once.
     for (const row of await deps.outbox.untoldUncertain(deps.batchSize)) {
       try {
         await noticeUncertain(row);
@@ -973,6 +973,7 @@ export async function drainSlackOutbox(
         ...(deps.cardToken === undefined ? {} : { cardToken: deps.cardToken }),
         logger: deps.logger,
         mayTell,
+        mayRead: approvalCalls.mayRead,
         codeChannels: deps.codeChannels,
         forReaders: async (claim) => {
           if (claim.install === undefined) return claim;
@@ -1085,9 +1086,6 @@ export async function drainSlackOutbox(
     }
     const settled = await settle(claim, settleOf(outcome));
     at.step = "settled";
-    if (settled && outcome.kind === "uncertain") {
-      await noticeUncertain(claim);
-    }
     // The channel is gone, or a private one lost the bot: its binding says
     // so, and no row goes there after this one. A DM or a user channel has
     // no binding of its own and is left alone.
@@ -1145,10 +1143,7 @@ export async function drainSlackOutbox(
       }
     }
     try {
-      const settled = await settle(claim, outcome);
-      if (settled && outcome.status === "uncertain") {
-        await noticeUncertain(claim);
-      }
+      await settle(claim, outcome);
     } catch (again) {
       if (deps.storeDown?.(again)) throw again;
       // Its lease ends it: tried again, or `uncertain` (expireSending).

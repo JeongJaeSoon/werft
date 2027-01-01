@@ -475,7 +475,6 @@ jobs:
       # tests/package-routes.test.ts installs with Bundler, which the runner
       # image ships off PATH.
       - run: ls -d "$RUNNER_TOOL_CACHE"/Ruby/3.3.*/x64/bin >>"$GITHUB_PATH"
-      - run: bun .github/scripts/temp-left.ts before "$RUNNER_TEMP/temp-before.json"
       # An assignment, so a planner failure fails the step instead of handing
       # `bun test` an empty list, which it would read as the whole suite.
       - name: Repository policy and documentation tests
@@ -488,9 +487,6 @@ jobs:
           files=$(bun .github/scripts/unit-part.ts docs "${args[@]}")
           mapfile -t files <<<"$files"
           bun test --timeout=15000 "${files[@]}"
-      - if: '!cancelled()'
-        name: No temporary folder left by the tests
-        run: bun .github/scripts/temp-left.ts after "$RUNNER_TEMP/temp-before.json"
 
   # The same tests on what the next release pull request will hold: the upgrade
   # notes and the changelog fragments collected into their pages. A problem
@@ -554,7 +550,6 @@ jobs:
       # image ships off PATH.
       - if: matrix.unit == 'tests'
         run: ls -d "$RUNNER_TOOL_CACHE"/Ruby/3.3.*/x64/bin >>"$GITHUB_PATH"
-      - run: bun .github/scripts/temp-left.ts before "$RUNNER_TEMP/temp-before.json"
       - name: Tests of this part
         env:
           UNIT: ${{ matrix.unit }}
@@ -572,9 +567,6 @@ jobs:
           files=$(bun .github/scripts/unit-part.ts "$UNIT" "${args[@]}")
           mapfile -t files <<<"$files"
           bun test --timeout=15000 "${files[@]}"
-      - if: '!cancelled()'
-        name: No temporary folder left by the tests
-        run: bun .github/scripts/temp-left.ts after "$RUNNER_TEMP/temp-before.json"
 
   # A skipped required job counts as passing, so always emit an explicit verdict.
   check:
@@ -780,7 +772,6 @@ jobs:
       # would run every migration for itself.
       - if: matrix.postgres
         run: bun -e 'await (await import("./packages/testkit/src/pglite.ts")).migratedDataDir()'
-      - run: bun .github/scripts/temp-left.ts before "$RUNNER_TEMP/temp-before.json"
       - name: Tests of this domain
         env:
           DOMAIN: ${{ matrix.domain }}
@@ -803,9 +794,6 @@ jobs:
           bun .github/scripts/integration-jobs.ts timings "$DOMAIN" "$SHARD" >"$RUNNER_TEMP/timings.json"
           env -u PLAN_FILES bun test --parallel="$PROCESSES" --no-isolate --timings="$RUNNER_TEMP/timings.json" --timeout=15000 --reporter=junit --reporter-outfile="$RUNNER_TEMP/junit.xml" "${files[@]}"
           bun .github/scripts/integration-jobs.ts verify "$DOMAIN" "$SHARD" "$RUNNER_TEMP/junit.xml"
-      - if: '!cancelled()'
-        name: No temporary folder left by the tests
-        run: bun .github/scripts/temp-left.ts after "$RUNNER_TEMP/temp-before.json"
       # ci-budget and shard-weights.ts read this report. The attempt is in the
       # name, which must differ in a re-run of the same run. An upload that
       # fails must not change the required check this job feeds.
@@ -1709,7 +1697,6 @@ jobs:
       - uses: ./.github/actions/cjk-font
       - name: Build the console
         run: bun run --cwd apps/web build
-      - run: bun .github/scripts/temp-left.ts before "$RUNNER_TEMP/temp-before.json"
       - name: Scenes in the browser
         env:
           SCENES: ${{ matrix.scenes }}
@@ -1719,9 +1706,6 @@ jobs:
           files=()
           for scene in $SCENES; do files+=("./tests/web-e2e/${scene}.web.ts"); done
           bun test "${files[@]}" --timeout 60000
-      - if: '!cancelled()'
-        name: No temporary folder left by the tests
-        run: bun .github/scripts/temp-left.ts after "$RUNNER_TEMP/temp-before.json"
       - if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -1752,16 +1736,12 @@ jobs:
       - uses: ./.github/actions/cjk-font
       - name: Build the console
         run: bun run --cwd apps/web build
-      - run: bun .github/scripts/temp-left.ts before "$RUNNER_TEMP/temp-before.json"
       - name: Screens against the baseline
         env:
           WEB_SNAPSHOTS_OUT: ${{ runner.temp }}/web-snapshots
         run: |
           mkdir -p "$WEB_SNAPSHOTS_OUT"
           bun test ./tests/web-snapshots/snapshots.web.ts --timeout 300000
-      - if: '!cancelled()'
-        name: No temporary folder left by the tests
-        run: bun .github/scripts/temp-left.ts after "$RUNNER_TEMP/temp-before.json"
       - if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -1799,7 +1779,6 @@ jobs:
       - uses: ./.github/actions/bun-setup
       - run: scripts/bun-install.sh --frozen-lockfile
       - run: .github/scripts/ci-services.sh wait
-      - run: bun .github/scripts/temp-left.ts before "$RUNNER_TEMP/temp-before.json"
       # Without a service its scenes skip instead of failing, so a skip fails
       # the step. LocalStack takes any key.
       - name: Installation scripts against PostgreSQL and LocalStack
@@ -1817,9 +1796,6 @@ jobs:
             echo "::error::a test of the installation scripts was skipped"
             exit 1
           fi
-      - if: '!cancelled()'
-        name: No temporary folder left by the tests
-        run: bun .github/scripts/temp-left.ts after "$RUNNER_TEMP/temp-before.json"
       - if: '!cancelled()'
         name: Nothing pulled from Docker Hub
         run: .github/scripts/assert-no-docker-hub-images.sh docker

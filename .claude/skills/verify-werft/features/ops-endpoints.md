@@ -32,7 +32,6 @@ Preconditions:
 - **상한.** `ap_as owner; ap_web GET /v1/limits` → `200`, `scope: "installation"`, `limits.execution_slot_limit` 등. member cookie나 `ap_get`(key)은 `403 FORBIDDEN`. member cookie로 `GET /v1/limits?scope=me` → `200`, `scope: "me"`, `limits`에 `max_turn_seconds`·`session_cost_limit_usd`·`session_token_limit` 셋만 있고 `usage`가 없다.
 - **기간 합계.** `ap_get "/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)"`(key) → `403` `web_session_required`. member cookie로 `scope=me`는 그 사람의 세션(개인 key로 만든 것 포함), `scope=installation`은 owner만 `200`이고 나머지는 `403`.
 - **사용량.** `ap_get "/v1/sessions/$SID/usage"` → `200`.
-- **브라우저 확인**이 필요하면 Orca의 `orca tab`으로 `$API/docs`를 연다(작업 전 브라우저 잠금이 있으면 잡고, 끝나면 푼다).
 
 ## Gotchas
 

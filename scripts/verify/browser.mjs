@@ -1,9 +1,7 @@
 #!/usr/bin/env node
 // Drive the web console in a headless Chrome of this run's own: its own
 // user-data-dir under the run directory, its PID recorded, and stop kills
-// only that PID. For when an Orca tab cannot screenshot (a hidden tab fails
-// with "page did not draw a frame") or the check needs a width, a color
-// scheme, a failed request or a slow network the Orca tab cannot set.
+// only that PID.
 //
 //   browser.mjs <run> start | stop
 //   browser.mjs <run> open <path|url>            prints path and title
@@ -20,16 +18,11 @@
 //   browser.mjs <run> type-password <css|@N> <who>  <who>'s password, for a form that asks for it again, never printed
 //   browser.mjs <run> press <text|css> [Key]     focus it, then a real key (Enter): click leaves focus where it was
 //   browser.mjs <run> key <Key> [count] | eval <expr>   @N: the Nth field in <main>, from 0
-//   browser.mjs <run> measure <name>              evidence/layout/<name>.json for layout-report.mjs
 //   browser.mjs <run> slack-consent [team] [nameless]  in-page Slack link start, mock consent, open the callback
 //   browser.mjs <run> slack-install-consent <agent id> [deny]   finish a UI-started install through mock consent
 //
 // Every page command takes W (default 1280), H (900) and THEME (light|dark)
 // from the environment, e.g. W=390 THEME=dark browser.mjs <run> shot home-390-dark.
-// Every page command also ends with a "! failed request:" line on stderr per
-// 4xx/5xx response (method, path, status, masked body up to 2000 chars);
-// CAPTURE_URL='*/v1/x*' adds the responses of matching URLs. A command that
-// throws skips the lines; `accept` refusing still prints them.
 // Pages are opened on state.json's web_url (run-urls.mjs), which follows a
 // port that moved; a run from before it falls back to state.env's VERIFY_API.
 import { execFileSync, spawn } from "node:child_process";
@@ -46,11 +39,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { browserToSpawn, egoServerName } from "./browser-path.mjs";
-import {
-  createCollector,
-  globToRegExp,
-  NETWORK_ENABLE,
-} from "./response-capture.mjs";
 import { parseRunState, refuseProtected } from "./run-state.mjs";
 
 const [runArg, cmd, ...args] = process.argv.slice(2);
@@ -335,25 +323,9 @@ const focused = () =>
     return { tag: a.tagName, name: (a.getAttribute('aria-label') || a.innerText || a.getAttribute('name') || '').slice(0, 50).replace(/\\s+/g, ' '),
       outline: s.outlineStyle + ' ' + s.outlineWidth }; })()`);
 
-// Failed requests (4xx/5xx, plus CAPTURE_URL='*glob*') are listed with their
-// response body, masked and cut, after the command's own output. Without this
-// a failed call showed its status only and the cause needed a second repro.
-const capturePattern = process.env.CAPTURE_URL
-  ? globToRegExp(process.env.CAPTURE_URL)
-  : undefined;
-const collector = createCollector({ send, pattern: capturePattern });
-ws.addEventListener("message", (e) =>
-  collector.onEvent(JSON.parse(String(e.data))),
-);
-// On stderr, so a caller that parses a command's stdout (eval prints JSON)
-// sees the same stdout as before.
-async function reportCaptures() {
-  for (const line of await collector.report()) console.error(line);
-}
-
 await send("Page.enable");
 await send("Runtime.enable");
-await send("Network.enable", NETWORK_ENABLE);
+await send("Network.enable");
 await send("Emulation.setDeviceMetricsOverride", {
   width: W,
   height: H,
@@ -396,7 +368,6 @@ switch (cmd) {
           "(document.querySelector('main [data-status] h2') ?? document.querySelector('main [role=alert]') ?? document.querySelector('main'))?.innerText.replace(/\\s+/g, ' ').slice(0, 80)",
         )}`,
       );
-      await reportCaptures();
       process.exit(1);
     };
     await navigate(`/invite#token=${token}`);
@@ -696,7 +667,7 @@ switch (cmd) {
   }
   case "blockshot": {
     const [target, pattern, name] = args;
-    await send("Network.enable", NETWORK_ENABLE);
+    await send("Network.enable");
     await send("Network.setBlockedURLs", { urls: [pattern] });
     await navigate(target);
     await sleep(3000);
@@ -712,7 +683,7 @@ switch (cmd) {
   }
   case "slowshot": {
     const [target, name, ms] = args;
-    await send("Network.enable", NETWORK_ENABLE);
+    await send("Network.enable");
     await send("Network.setCacheDisabled", { cacheDisabled: true });
     await send("Network.emulateNetworkConditions", {
       offline: false,
@@ -797,22 +768,6 @@ switch (cmd) {
     }
     break;
   }
-  case "measure": {
-    // Geometry for layout-report.mjs; see measure-layout.js for the fields.
-    await settle();
-    const m = await evaluate(
-      readFileSync(new URL("./measure-layout.js", import.meta.url), "utf8"),
-    );
-    if (typeof m === "string") throw new Error(m);
-    m.path = masked(m.path);
-    const file = join(run, "evidence", "layout", `${args[0]}.json`);
-    mkdirSync(join(run, "evidence", "layout"), { recursive: true });
-    writeFileSync(file, `${JSON.stringify(m, null, 1)}\n`);
-    console.log(
-      `${file} ${m.path} ${W}px ${THEME} gaps=${m.gaps.length} cards=${m.cards.length} scrollWidth=${m.scrollWidth}`,
-    );
-    break;
-  }
   case "eval":
     console.log(JSON.stringify(await evaluate(args[0]), null, 1));
     break;
@@ -820,6 +775,5 @@ switch (cmd) {
     console.error(`browser.mjs: unknown command '${cmd}'`);
     process.exit(2);
 }
-await reportCaptures();
 ws.close();
 process.exit(0);

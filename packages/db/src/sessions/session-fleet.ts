@@ -257,7 +257,7 @@ async function countParts<Part extends string>(
   const names = Object.keys(parts) as Part[];
   // The per-row visibility and input subqueries push the plan's cost past
   // jit_above_cost: over 50,000 sessions compiling took 296 of 331 ms and
-  // the count itself 35 (P-LIST-SCALE), so JIT is off for this read.
+  // the count itself 35, so JIT is off for this read.
   const [row] = await withoutJit(db, async (tx) =>
     rowsOf<Record<Part, number>>(
       await tx.execute(

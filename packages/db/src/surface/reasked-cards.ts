@@ -1,11 +1,10 @@
-import { SURFACE_CARD_SETTLE_WINDOW_MS } from "@werft-ai/platform";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { slackOutbox } from "../schema.ts";
 import { questionAskedAgain } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { owesNewestFoot } from "./post-foot.ts";
-import { ms } from "./slack-shared.ts";
+import { outdatesDraw } from "./slack-shared.ts";
 
 /**
  * The card of a question asked again goes on the card the thread already has
@@ -26,9 +25,6 @@ export async function goOnCard(
   const before = await questionAskedAgain(tx, card.dedupeKey.slice(own.length));
   if (before === null) return false;
   const o = slackOutbox;
-  // A draw under way read the answered request: its edit is taken as
-  // uncertain, so the card is drawn again a window later.
-  const drawing = sql`${o.settleClaimToken} IS NOT NULL`;
   const [row] = await tx
     .update(o)
     .set({
@@ -39,14 +35,7 @@ export async function goOnCard(
       settleState: "due",
       settleRendered: null,
       settleAttempts: 0,
-      settleUncertainRev: sql`${o.settleUncertainRev} + CASE WHEN ${drawing} THEN 1 ELSE 0 END`,
-      settleUncertainLatestAt: sql`CASE WHEN ${drawing}
-        THEN greatest(${o.settleUncertainLatestAt}, now())
-        ELSE ${o.settleUncertainLatestAt} END`,
-      settleNextAt: sql`CASE WHEN ${drawing}
-        THEN greatest(${o.settleNextAt},
-          greatest(${o.settleUncertainLatestAt}, now()) + ${ms(SURFACE_CARD_SETTLE_WINDOW_MS)})
-        ELSE ${o.settleNextAt} END`,
+      ...outdatesDraw(),
     })
     .where(
       and(

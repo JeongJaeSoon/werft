@@ -60,6 +60,7 @@ type BeatRow = {
   at_ms: string;
   a_state: string;
   s_auth_revision: number;
+  a_stop_asked: boolean;
   lease_ms: string | null;
   beats: number | string;
   transcripts: number | string;
@@ -244,7 +245,8 @@ export async function heartbeatBatch(
         ${attempts.state} AS a_state,
         ${attempts.leaseExpiresAt} AS a_lease_expires_at,
         ${attempts.retireDeadline} AS a_retire_deadline,
-        ${attempts.executionId} AS a_execution_id
+        ${attempts.executionId} AS a_execution_id,
+        ${attempts.stopAskedAt} IS NOT NULL AS a_stop_asked
       FROM beat_auth
       INNER JOIN ${sessions} ON ${sessions.id} = beat_auth.session_id
       INNER JOIN ${attempts} ON ${attempts.id} = beat_auth.attempt_id
@@ -322,6 +324,7 @@ export async function heartbeatBatch(
       ${epochMs(sql`j.beat_at`)} AS at_ms,
       j."a_state",
       j."s_auth_revision",
+      j."a_stop_asked",
       -- Read in this order, the writes lock their rows in the order every
       -- fenced write takes: attempt, session, execution, credentials.
       (SELECT ${epochMs(sql`beat.lease_expires_at`)} FROM beat
@@ -397,6 +400,7 @@ function answered(
     leaseRemainingMs: leaseRemainingMs(leaseExpiresAt, at),
     authRevision: Number(row.s_auth_revision),
     controlPending: row.control_pending === true,
+    ...(row.a_stop_asked && { askerGone: true as const }),
     ...(row.package_notices && { packageNotices: row.package_notices }),
   };
 }

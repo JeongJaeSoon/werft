@@ -1,26 +1,26 @@
-name: PR ticket ref test
+name: Changelog fragment test
 
 # test-files.ts skips hidden directories, so no integration job runs
-# .github/scripts/*.test.ts; this workflow runs the one for pr-ticket-ref.
+# .github/scripts/*.test.ts; this workflow runs the one for changelog-fragment.
 on:
   pull_request:
     branches: [main]
     paths:
-      - .github/scripts/pr-ticket-ref.ts
-      - .github/scripts/pr-ticket-ref.test.ts
-      - .github/workflows/pr-ticket-ref-test.yml
+      - .github/scripts/changelog-fragment.ts
+      - .github/scripts/changelog-fragment.test.ts
+      - .github/workflows/changelog-fragment-test.yml
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: pr-ticket-ref-test-${{ github.event.pull_request.number }}
+  group: changelog-fragment-test-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
-  pr-ticket-ref-test:
-    name: pr-ticket-ref-test
+  changelog-fragment-test:
+    name: changelog-fragment-test
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -29,4 +29,4 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/bun-setup
       - run: scripts/bun-install.sh --frozen-lockfile
-      - run: bun test ./.github/scripts/pr-ticket-ref.test.ts
+      - run: bun test ./.github/scripts/changelog-fragment.test.ts
