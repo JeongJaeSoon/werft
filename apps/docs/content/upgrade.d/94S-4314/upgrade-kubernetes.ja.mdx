@@ -1,0 +1,3 @@
+### 専用VMの seccomp 設定を必要とするリリース [#전용-vm의-seccomp-설정을-요구하는-릴리스]
+
+`worker.vm.runtimeClassName` を使う環境だけに作業があります。Kata Containers の設定ファイルに `disable_guest_seccomp = false` を書き、その後に起動した worker Pod で値を確認します。方法は[手順 6](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)にあります。アップグレードの前でも後でもかまいません。`vPREVIOUS` に戻せます。
