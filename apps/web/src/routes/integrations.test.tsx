@@ -172,8 +172,9 @@ describe("Slack과 GitHub 화면의 목차", () => {
     // What an owner read stays at hand once they are a member.
     who = member;
     await act(() => services.queryClient.refetchQueries({ queryKey: ["me"] }));
+    // Whether it is there, not the element: a wait that fails once prints it whole.
     await waitFor(() =>
-      expect(screen.queryByRole("heading", danger)).toBeNull(),
+      expect(screen.queryByRole("heading", danger) === null).toBe(true),
     );
     expect(
       screen.getByRole("heading", { level: 2, name: "채널" }),
