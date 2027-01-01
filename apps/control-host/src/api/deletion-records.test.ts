@@ -274,7 +274,7 @@ describe("the deletion records when the api starts", () => {
     expect(log.lines()).toEqual([
       [
         "warn",
-        "Booked deletions of hidden conversations were let go, as this database may have been restored from an older backup; the conversations stay hidden, and their workspaces' primary owners are told",
+        "Booked deletions of hidden conversations were let go, as this database may have been restored from an older backup; the conversations are as they were before, and their workspaces' primary owners are told",
       ],
     ]);
     expect(log.text()).toContain('"conversations":1');

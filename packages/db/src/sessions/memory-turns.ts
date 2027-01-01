@@ -34,6 +34,7 @@ import {
 import { sessionCleanupHid } from "./cleanup-hidden.ts";
 import { conversationAudiences, sessionAudiences } from "./memory-audience.ts";
 import { nextTurnOf, type QuotedWork } from "./next-turn.ts";
+import { nextThreadHears } from "./unknown-callers.ts";
 import { goesOnFromUpdate } from "./update-work.ts";
 import { wordsFrom } from "./words-from.ts";
 
@@ -496,12 +497,17 @@ export async function memoryNow(
     keptFromGuests: await goesOnFromUpdate(tx, session.id),
   };
   const memory = await heldMemoryOf(tx, agent, reach);
+  const saving = memorySavingOf(
+    reach,
+    await creditedRequesterKindOf(tx, of.workspaceId, turn),
+  );
   return {
     ...memory,
-    saving: memorySavingOf(
-      reach,
-      await creditedRequesterKindOf(tx, of.workspaceId, turn),
-    ),
+    // A new thread saves it only where it would not begin as this one is kept.
+    saving:
+      saving === "new_thread" && (await nextThreadHears(tx, session.id))
+        ? "nowhere"
+        : saving,
     withdrawn: await handedOther(
       tx,
       session.id,

@@ -5,6 +5,7 @@ export {
   restartsContext,
   reusableStamp,
 } from "../context-restart.ts";
+export { goesOnFrom } from "../counted-turns.ts";
 export {
   type CutTurnRequesterParticipation,
   requesterStands,
@@ -24,8 +25,11 @@ export {
 export { turnError } from "../last-turn-error.ts";
 export {
   attachMessageFiles,
+  createPostgresMessageFiles,
   filesOfInputs,
+  forgetEarlierThreads,
   forgetFilesOfInputs,
+  fromHiddenThread,
   lockMessageFiles,
   messageTurnIs,
   untakenFilesOf,
@@ -118,5 +122,10 @@ export {
   shareSessionForSources,
   turnsHoldPlace,
 } from "../turn-source-commands.ts";
+export {
+  type HeardBy,
+  keepHeardUnknown,
+  unknownlyCalled,
+} from "../unknown-callers.ts";
 export { queueUnsentTurn } from "../unsent-turns.ts";
 export { wordsFrom } from "../words-from.ts";

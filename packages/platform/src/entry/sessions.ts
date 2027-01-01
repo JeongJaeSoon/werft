@@ -5,6 +5,7 @@ export * from "../sessions/approval-reminders.ts";
 export * from "../sessions/audit-export.ts";
 export * from "../sessions/catalog-registry.ts";
 export * from "../sessions/console-changes.ts";
+export * from "../sessions/earlier-work-text.ts";
 export * from "../sessions/egress-access-read.ts";
 export * from "../sessions/egress-denial-read.ts";
 export * from "../sessions/egress-log-read.ts";

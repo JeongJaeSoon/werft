@@ -17,7 +17,8 @@ import { sqlList } from "../schema-shared.ts";
  * (`handed`), what may be of a later request of who handed it the work
  * (`handed_later`), files it was copied with (`copied`), or what was in one
  * file, wherever it was copied to: a file attached to the message (`given`),
- * or one sent from the console with what came of it (`sent`). `known` says
+ * or one sent from the console with what came of it (`sent`), which of no
+ * message is one from an earlier thread that was deleted. `known` says
  * that what the session it came from knew of this is here.
  */
 export const FILE_ORIGIN_SCOPES = [

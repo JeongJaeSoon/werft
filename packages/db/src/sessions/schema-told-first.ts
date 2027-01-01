@@ -1,8 +1,14 @@
+import type { ToldThread } from "@werft-ai/platform";
 import { integer, jsonb, text } from "drizzle-orm/pg-core";
 import type { PrependSkipReason } from "./prepend-skip-reasons.ts";
 
 /** A talk's words, and the messages they are of, whose keys the surface reads. */
-export type TalkGiven = { text: string; direct: readonly unknown[] };
+export type TalkGiven = {
+  text: string;
+  direct: readonly unknown[];
+  folders?: readonly string[];
+  earlier?: readonly ToldThread[];
+};
 
 /**
  * The `turns` columns on what a turn was told beside its own message, and

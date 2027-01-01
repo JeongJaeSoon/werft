@@ -1,4 +1,15 @@
-import { and, asc, desc, eq, gt, isNotNull, lt, ne, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  sql,
+} from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { queueMessages, sessions, turns } from "../schema.ts";
 import { workLeftUnsaved } from "./cut-off-input.ts";
@@ -54,6 +65,7 @@ export async function nextTurnOf(db: Database, sessionId: string) {
     .orderBy(asc(queueMessages.id))
     .limit(1);
   if (next === undefined) return null;
+  const unstartedFor = unstartedReason(sql.raw('"turns"'));
   const [before] = await db
     .select({ sequence: turns.sequence, status: turns.status })
     .from(turns)
@@ -63,6 +75,7 @@ export async function nextTurnOf(db: Database, sessionId: string) {
         lt(turns.sequence, next.turn.sequence),
         ne(turns.status, "cancelled"),
         notBeforeInput,
+        isNull(unstartedFor),
       ),
     )
     .orderBy(desc(turns.sequence))
@@ -75,7 +88,7 @@ export async function nextTurnOf(db: Database, sessionId: string) {
         eq(turns.sessionId, sessionId),
         lt(turns.sequence, next.turn.sequence),
         gt(turns.sequence, before?.sequence ?? 0),
-        isNotNull(unstartedReason(sql.raw('"turns"'))),
+        isNotNull(unstartedFor),
       ),
     );
   const prepended = [

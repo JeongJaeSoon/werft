@@ -165,19 +165,27 @@ function world(at: { state: string; stopping?: boolean }) {
   return { agent, thread: threadId, session, routes };
 }
 
+type World = ReturnType<typeof world>;
+
 const said = (selector: string) =>
   Array.from(document.querySelectorAll(selector), (one) => one.textContent);
-const foot = (of: "talk" | "thread") =>
+const COMPOSER_IN = {
+  talk: "[data-slot=talk-layout] > div",
+  thread: "[data-slot=talk-layout] > section",
+  session: "main",
+} as const;
+type Place = keyof typeof COMPOSER_IN;
+const foot = (of: Place) =>
   waitFor(() => {
     const found = document.querySelector<HTMLElement>(
-      `[data-slot=talk-layout] > ${of === "talk" ? "div" : "section"} [data-slot=chat-foot]`,
+      `${COMPOSER_IN[of]} [data-slot=chat-foot]`,
     );
     if (found === null) throw new Error(`no composer of the ${of}`);
     return found;
   });
-const field = async (of: "talk" | "thread") =>
+const field = async (of: Place) =>
   within(await foot(of)).getByRole<HTMLTextAreaElement>("textbox");
-const type = async (of: "talk" | "thread", value: string) =>
+const type = async (of: Place, value: string) =>
   fireEvent.change(await field(of), { target: { value } });
 
 afterEach(() => {
@@ -300,16 +308,24 @@ describe("답한 뒤에 도는 배경 작업", () => {
 });
 
 describe("쓰던 글", () => {
-  const PLACES = ["talk", "thread"] as const;
+  const PLACES = ["talk", "thread", "session"] as const;
   const kept = () => Object.values({ ...sessionStorage });
+  const pathOf = (of: Place, { agent, thread, session }: World) =>
+    of === "session"
+      ? `/sessions/${session.id}`
+      : `/dm/${agent.id}?topic=${thread}`;
 
   test.each(PLACES)(
-    "화면을 다시 불러와도 그대로 있고, 보내면 지워진다: %s",
+    "화면을 다시 불러와도 그대로 있고, 다른 곳에는 보이지 않으며, 보내면 지워진다: %s",
     async (of) => {
       const before = world({ state: "idle" });
-      renderAt(`/dm/${before.agent.id}?topic=${before.thread}`, before.routes);
+      renderAt(pathOf(of, before), before.routes);
       await type(of, "아직 쓰는 중");
       await waitFor(() => expect(kept()).toEqual(["아직 쓰는 중"]));
+      cleanup();
+      const other = world({ state: "idle" });
+      renderAt(pathOf(of, other), other.routes);
+      expect((await field(of)).value).toBe("");
       cleanup();
       // A reloaded page knows only what the tab kept. This one still has the
       // first agent's in memory, so the same is kept for one it never drew.
@@ -322,7 +338,7 @@ describe("쓰던 글", () => {
           .replace(before.session.id, after.session.id),
         "아직 쓰는 중",
       );
-      renderAt(`/dm/${after.agent.id}?topic=${after.thread}`, after.routes);
+      renderAt(pathOf(of, after), after.routes);
       await waitFor(async () =>
         expect((await field(of)).value).toBe("아직 쓰는 중"),
       );
@@ -332,40 +348,45 @@ describe("쓰던 글", () => {
     },
   );
 
-  test("로그아웃하면 남지 않고, 다른 사람이 들어오면 앞 사람의 글이 보이지도 남지도 않는다", async () => {
-    const { agent, thread, routes } = world({ state: "idle" });
-    const path = `/dm/${agent.id}?topic=${thread}`;
-    renderAt(path, routes);
-    await type("talk", "대화에 쓰던 글");
-    await type("thread", "스레드에 쓰던 글");
-    await waitFor(() => expect(kept()).toHaveLength(2));
-    cleanup();
+  test.each([{ places: ["talk", "thread"] }, { places: ["session"] }] as const)(
+    "로그아웃하면 남지 않고, 다른 사람이 들어오면 앞 사람의 글이 보이지도 남지도 않는다: $places",
+    async ({ places }) => {
+      const at = world({ state: "idle" });
+      const { routes } = at;
+      const path = pathOf(places[0], at);
+      renderAt(path, routes);
+      for (const of of places) await type(of, `${of}에 쓰던 글`);
+      await waitFor(() => expect(kept()).toHaveLength(places.length));
+      cleanup();
 
-    const me = memberMe();
-    const id = crypto.randomUUID();
-    let signedIn = true;
-    renderAt(path, {
-      ...routes,
-      "GET /v1/auth/me": () =>
-        signedIn
-          ? json(200, {
-              ...me,
-              principal: { ...me.principal, id },
-              user: { ...me.user, id },
-            })
-          : apiError(401, "UNAUTHORIZED", "Authentication is required"),
-      "POST /v1/auth/logout": () => {
-        signedIn = false;
-        return new Response(null, { status: 204 });
-      },
-    });
-    for (const of of PLACES) expect((await field(of)).value).toBe("");
-    await waitFor(() => expect(kept()).toEqual([]));
+      const me = memberMe();
+      const id = crypto.randomUUID();
+      let signedIn = true;
+      renderAt(path, {
+        ...routes,
+        "GET /v1/auth/me": () =>
+          signedIn
+            ? json(200, {
+                ...me,
+                principal: { ...me.principal, id },
+                user: { ...me.user, id },
+              })
+            : apiError(401, "UNAUTHORIZED", "Authentication is required"),
+        "POST /v1/auth/logout": () => {
+          signedIn = false;
+          return new Response(null, { status: 204 });
+        },
+      });
+      for (const of of places) expect((await field(of)).value).toBe("");
+      await waitFor(() => expect(kept()).toEqual([]));
 
-    await type("talk", "내가 쓰던 글");
-    await waitFor(() => expect(kept()).toEqual(["내가 쓰던 글"]));
-    fireEvent.click(screen.getByRole("button", { name: /^Owner · / }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "로그아웃" }));
-    await waitFor(() => expect(kept()).toEqual([]));
-  });
+      await type(places[0], "내가 쓰던 글");
+      await waitFor(() => expect(kept()).toEqual(["내가 쓰던 글"]));
+      fireEvent.click(screen.getByRole("button", { name: /^Owner · / }));
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "로그아웃" }),
+      );
+      await waitFor(() => expect(kept()).toEqual([]));
+    },
+  );
 });

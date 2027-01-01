@@ -529,6 +529,195 @@ describe("the memory files in an agent's folders", () => {
     });
   });
 
+  test("a change is read with what it made of the text, and the text before it is put back as a change of its own", async () => {
+    const s = await scene();
+    const from = (ts: string) => [{ team_id: "T1", channel_id: "C1", ts }];
+    const { id } = await s.put(
+      s.team,
+      "a.md",
+      { by: await s.session(), from: from("1.1"), body: "- Tuesday\n- one\n" },
+      {
+        by: await s.session(),
+        from: from("2.2"),
+        body: "- Wednesday\n- one\n",
+      },
+    );
+    const reader = s.as(s.inside);
+    const readable = async () =>
+      (await s.store.read(reader, id))?.changes.map((change) => [
+        change.change,
+        change.revision,
+        change.readable,
+      ]);
+    const made = (revision: number) => s.store.change(reader, id, revision);
+    const revert = (change: number, revision: number) =>
+      s.store.revert(reader, id, change, { revision });
+    expect(await readable()).toEqual([
+      ["written", 2, true],
+      ["written", 1, false],
+    ]);
+    expect([await made(1), await made(2), await made(3)]).toEqual([
+      null,
+      {
+        revision: 2,
+        before: "- Tuesday\n- one\n",
+        after: "- Wednesday\n- one\n",
+        current: null,
+      },
+      null,
+    ]);
+
+    await s.store.edit(reader, id, { revision: 2, body: "- Friday\n- one\n" });
+    expect((await made(2))?.current).toBe("- Friday\n- one\n");
+    // Written since it was shown, and a change there is no text before.
+    expect([await revert(2, 2), await revert(1, 3)]).toEqual([
+      { outcome: "changed" },
+      { outcome: "not_found" },
+    ]);
+    expect(await revert(2, 3)).toEqual({ outcome: "written", revision: 4 });
+    expect((await s.store.read(reader, id))?.body).toBe("- Tuesday\n- one\n");
+    // It is there already.
+    expect(await revert(2, 4)).toEqual({ outcome: "written", revision: 4 });
+    expect((await s.store.read(reader, id))?.changes[0]).toMatchObject({
+      change: "reverted",
+      revision: 4,
+      by: { id: reader.userId },
+      parts: null,
+      readable: true,
+    });
+    const rows = await revisionsOf(id);
+    expect([rows.length, rows[3]?.revertedTo, rows[3]?.sources]).toEqual([
+      4,
+      1,
+      rows[0]?.sources ?? null,
+    ]);
+    const all = await receipts();
+    expect(all.at(-1)).toMatchObject({
+      operation: "revert_memory_file",
+      result: { document_id: id, revision: 4, reverted_to: 1 },
+    });
+    expect(JSON.stringify(all)).not.toMatch(/Tuesday|a\.md/);
+
+    // The same way back.
+    expect(await revert(4, 4)).toEqual({ outcome: "written", revision: 5 });
+    expect((await s.store.read(reader, id))?.body).toBe("- Friday\n- one\n");
+
+    // One that is held for a person to let in is no text of the file's.
+    await s.revise(id, 6, { body: "- held\n" });
+    await client.query(
+      "UPDATE memory_documents SET current_revision = 5 WHERE id = $1",
+      [id],
+    );
+    await client.query(
+      "UPDATE memory_revisions SET scan_status = 'quarantined' WHERE document_id = $1 AND revision = 6",
+      [id],
+    );
+    expect(await made(6)).toBeNull();
+  });
+
+  test("[보안] of a file that was moved only what it has said since is read and put back, unless the move was undone", async () => {
+    const s = await scene();
+    const { id } = await s.put(
+      s.team,
+      "a.md",
+      { body: "- told to the team\n" },
+      { body: "- said then\n" },
+    );
+    const mine = s.as(s.inside);
+    const everyones = s.as(s.outside);
+    const shown = (revision: number) => [{ document_id: id, revision }];
+    const move = async () =>
+      (await s.store.move(mine, { kind: "everyone" }, shown(2)))?.[0]
+        ?.receipt_id as string;
+    await s.store.moveBack(mine, [await move()]);
+    expect((await s.store.change(mine, id, 2))?.before).toBe(
+      "- told to the team\n",
+    );
+
+    await move();
+    for (const reader of [everyones, mine]) {
+      const { changes = [] } = (await s.store.read(reader, id)) ?? {};
+      expect(changes.filter(({ readable }) => readable)).toHaveLength(0);
+      // As of a revision that never was.
+      expect([
+        await s.store.change(reader, id, 2),
+        await s.store.change(reader, id, 9),
+        await s.store.revert(reader, id, 2, { revision: 2 }),
+        await s.store.revert(reader, id, 9, { revision: 2 }),
+      ]).toEqual([
+        null,
+        null,
+        { outcome: "not_found" },
+        { outcome: "not_found" },
+      ]);
+    }
+    await s.store.edit(everyones, id, { revision: 2, body: "- said now\n" });
+    expect(await s.store.change(everyones, id, 3)).toMatchObject({
+      before: "- said then\n",
+    });
+    expect(await s.store.revert(everyones, id, 3, { revision: 3 })).toEqual({
+      outcome: "written",
+      revision: 4,
+    });
+  });
+
+  test("[보안] no change is read or put back with a text that lines were deleted from, or by who does not read the file", async () => {
+    const s = await scene();
+    const { id } = await s.put(
+      s.team,
+      "a.md",
+      { body: "- one\n- gone\n" },
+      { body: "- one\n- gone\n- two\n" },
+    );
+    const reader = s.as(s.inside);
+    const outsider = s.as(s.plain, false);
+    expect(await s.store.change(reader, id, 2)).not.toBeNull();
+    expect([
+      await s.store.change(outsider, id, 2),
+      await s.store.revert(outsider, id, 2, { revision: 2 }),
+    ]).toEqual([null, { outcome: "not_found" }]);
+
+    await s.store.deleteLines(reader, id, { revision: 2, lines: [2] });
+    await s.store.edit(reader, id, { revision: 3, body: "- one\n- 2\n" });
+    const { changes = [] } = (await s.store.read(reader, id)) ?? {};
+    expect(changes.map(({ change, readable }) => [change, readable])).toEqual([
+      ["edited", true],
+      ["lines_deleted", false],
+      ["edited", false],
+      ["edited", false],
+    ]);
+    for (const revision of [1, 2, 3]) {
+      expect([
+        await s.store.change(reader, id, revision),
+        await s.store.revert(reader, id, revision, { revision: 4 }),
+      ]).toEqual([null, { outcome: "not_found" }]);
+    }
+    await s.store.revert(reader, id, 4, { revision: 4 });
+    expect((await s.store.read(reader, id))?.body).toBe("- one\n- two\n");
+  });
+
+  test("a text the folder has no room for is not put back", async () => {
+    const s = await scene();
+    const reader = s.as(s.inside);
+    const { id } = await s.put(
+      s.team,
+      "a.md",
+      { body: "- more than there is room for\n" },
+      { body: "- less\n" },
+    );
+    const most = MEMORY_FOLDER_MAX_BYTES / MEMORY_BODY_MAX_BYTES;
+    for (let at = 0; at < most; at++) {
+      await s.put(s.team, `full-${at}.md`, {
+        body: "x".repeat(MEMORY_BODY_MAX_BYTES - (at === 0 ? 20 : 0)),
+      });
+    }
+    expect(await s.store.revert(reader, id, 2, { revision: 2 })).toEqual({
+      outcome: "refused",
+      reason: "folder_size",
+    });
+    expect(await revisionsOf(id)).toHaveLength(2);
+  });
+
   test("a restored backup does not bring back a line or a file deleted after it", async () => {
     const s = await scene();
     const { id } = await s.put(s.team, "a.md", { body: "- one\n- two\n" });
@@ -627,6 +816,30 @@ describe("a memory file a person changed while sessions have it", () => {
       put("- one\n- three\n- two\n", 2),
     );
     expect((await s.fileNow(path))?.body).toBe("- one\n- three\n- two\n");
+  });
+
+  test("a line a revert took out is not written back by a session that was handed it, wherever it puts it, and what the session says itself is", async () => {
+    const s = await scene();
+    await s.memory.harvest(
+      await s.mine.turn(),
+      put("- one\n- wrong\n- three\n", 1),
+    );
+    const other = await s.mine.turn();
+    await s.store.revert(s.reader, s.id, 2, { revision: 2 });
+    expect((await s.fileNow(path))?.body).toBe("- one\n- two\n- three\n");
+    await s.memory.harvest(
+      other,
+      put("- three, and more\n- wrong\n- one\n- my own\n", 2),
+    );
+    const said = (await s.fileNow(path))?.body ?? "";
+    expect(said).not.toContain("wrong");
+    expect(said).toContain("- two\n");
+    expect(said).toContain("- three, and more\n");
+    expect(said).not.toContain("- three\n");
+    expect(said).toContain("- my own\n");
+    // Handed the file since, it may be told the line anew.
+    await s.memory.harvest(await s.mine.turn(), put(`${said}- wrong\n`, 4));
+    expect((await s.fileNow(path))?.body).toBe(`${said}- wrong\n`);
   });
 
   test("a file deleted or moved away meanwhile is not written back, and another since made by its name is neither written nor deleted", async () => {

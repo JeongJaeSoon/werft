@@ -23,6 +23,7 @@ export * from "../conversations/conversation-turns.ts";
 export * from "../conversations/direct-message-reads.ts";
 export * from "../conversations/direct-message-writes.ts";
 export * from "../conversations/dm-moves.ts";
+export * from "../conversations/earlier-work.ts";
 export * from "../conversations/follow-up-pass.ts";
 export * from "../conversations/follow-up-place.ts";
 export {

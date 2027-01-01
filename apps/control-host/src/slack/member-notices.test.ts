@@ -3,18 +3,23 @@ import { randomUUID } from "node:crypto";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import * as tables from "@werft-ai/db/schema";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
+import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { seedLoginProvider } from "@werft-ai/db/testing/login-provider";
 import { memberManageAllow } from "@werft-ai/db/testing/member-manage-allow";
+import { databasePolicy } from "@werft-ai/db/testing/policy";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { runMemorySecretScan } from "../reconciler/memory-secrets.ts";
 import { staleAgentApp } from "../testing/stale-agent-app.ts";
 import { memberNoticeWorld } from "./test-support/member-notices.ts";
 
 // What the workspace's own app tells its members, from the transfer or the
 // revoke to the message the fake Slack holds.
 
-const { slack, step, world } = memberNoticeWorld();
+const { slack, step, world } = memberNoticeWorld(databasePolicy);
 let db: Database;
 let close = async () => {};
 
@@ -97,6 +102,75 @@ test("a new owner is told to the owners, but not to the one who made them", asyn
     ),
   ]);
   expect(w.told(w.from)).toEqual([]);
+});
+
+test("[보안] a secret found in stored memory is told by its line, to those who may change the file, and its value to nobody", async () => {
+  const w = await world(db);
+  const [agentId, folderId] = [randomUUID(), randomUUID()];
+  await fixtureAgent(db, {
+    id: agentId,
+    workspaceId: w.workspaceId,
+    slug: "docs",
+    name: "문서",
+    managingTeamId: await fixtureTeam(db, w.workspaceId),
+  });
+  const value = fakeSecret("github-pat");
+  const write = async (path: string, folderId: string | null) => {
+    const [id, body] = [randomUUID(), `- 배포는 금요일\n- ${value}\n`];
+    await db.execute(sql`
+      INSERT INTO memory_documents (id, workspace_id, scope, agent_id, folder_id, path, state)
+      VALUES (${id}, ${w.workspaceId}, ${folderId === null ? "agent" : "folder"},
+        ${agentId}, ${folderId}, ${path}, 'quarantined')`);
+    await db.execute(sql`
+      INSERT INTO memory_revisions (document_id, revision, title, body, body_sha256, scan_status, author_user_id)
+      VALUES (${id}, 1, 'a', ${body},
+        encode(sha256(convert_to(${body}, 'UTF8')), 'hex'), 'clean', ${w.to.id})`);
+    await db.execute(sql`
+      UPDATE memory_documents SET state = 'active', current_revision = 1
+      WHERE id = ${id}`);
+    return id;
+  };
+  await db.execute(sql`
+    INSERT INTO memory_folders (id, workspace_id, agent_id, kind, user_id, key)
+    VALUES (${folderId}, ${w.workspaceId}, ${agentId}, 'person', ${w.to.id},
+      ${`person:${w.to.id}`})`);
+  const all = await write("deploy.md", null);
+  const own = await write("mine.md", folderId);
+  const logged: unknown[] = [];
+  const log = (...line: unknown[]) => logged.push(line);
+  await runMemorySecretScan({
+    db,
+    dryRun: false,
+    logger: { info: log, warn: log } as never,
+  });
+  expect(logged).toEqual([
+    [
+      "Memory files looked through for secrets",
+      { files_count: 2, found_count: 2, unchecked_count: 0 },
+    ],
+  ]);
+  // What a database says of a statement it refuses may hold what was written.
+  await runMemorySecretScan({
+    db: {
+      execute: async () => {
+        throw new Error(`refused: ${value}`);
+      },
+    } as never,
+    dryRun: false,
+    logger: { info: log, warn: log } as never,
+  });
+  expect(logged).toHaveLength(2);
+  await step(db);
+  await step(db);
+  const said = [w.from, w.to].map((person) => w.told(person));
+  expect(said.map(({ length }) => length)).toEqual([1, 1]);
+  const [owner, both] = said.map((messages) => JSON.stringify(messages));
+  expect(owner).toContain("deploy.md · 문서 · 미분류 기억 · 2번째 줄");
+  expect(owner).toContain(`/agents/${agentId}?tab=memory&file=${all}`);
+  expect(owner).not.toContain("mine.md");
+  expect(both).toContain("deploy.md");
+  expect(both).toContain(`/dm/${agentId}?panel=1&file=${own}`);
+  expect(JSON.stringify([said, logged])).not.toContain(value);
 });
 
 test("a role changes while Slack refuses every message", async () => {

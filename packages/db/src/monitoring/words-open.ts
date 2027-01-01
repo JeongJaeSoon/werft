@@ -239,8 +239,9 @@ async function turnReads(
 
 /**
  * What sessions read, each with what it goes on from: the one whose words it
- * holds, the turns and the runs that gave it work, the turn that wrote its
- * routine, those whose reminders it was told, and both ways, work handed on.
+ * holds, the earlier threads whose results and files it was given, the turns
+ * and the runs that gave it work, the turn that wrote its routine, those whose
+ * reminders it was told, and both ways, work handed on.
  */
 async function sessionReads(
   db: Database,
@@ -262,6 +263,15 @@ async function sessionReads(
       SELECT w.session_id::text AS of, 'session' AS kind,
         w.source_id::text AS id
       FROM ${wordsFrom} w WHERE w.session_id = ANY(${ids})
+      UNION ALL
+      SELECT t.session_id::text, 'session', e.value ->> 'session_id'
+      FROM turns t
+      CROSS JOIN jsonb_array_elements(t.talk_before -> 'earlier') e
+      WHERE t.session_id = ANY(${ids}) AND t.sequence = 1
+      UNION ALL
+      SELECT m.session_id::text, 'session', given.id::text
+      FROM message_files m CROSS JOIN unnest(m.from_session_ids) AS given(id)
+      WHERE m.session_id = ANY(${ids})
       UNION ALL
       SELECT p.routed_session_id::text, 'turn', p.id::text
       FROM sessions s JOIN conversation_turns p

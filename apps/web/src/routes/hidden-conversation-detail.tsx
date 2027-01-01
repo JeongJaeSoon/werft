@@ -45,6 +45,7 @@ import {
   useIsPrimaryOwner,
 } from "../components/hidden-conversation.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { CopyTopicLink } from "../components/own-conversation-hiding.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
@@ -227,7 +228,20 @@ function Detail({ row }: { readonly row: HiddenConversationView }) {
               {
                 label: t("hiddenConversations.sessionId"),
                 value: (
-                  <Code title={row.name_id}>{shortSessionId(row.name_id)}</Code>
+                  <span className="inline-flex flex-wrap items-center gap-x-3">
+                    <Code title={row.name_id}>
+                      {shortSessionId(row.name_id)}
+                    </Code>
+                    {readable &&
+                    conversation?.place.kind === "dm" &&
+                    conversation.agent_id &&
+                    conversation.topic_id ? (
+                      <CopyTopicLink
+                        agentId={conversation.agent_id}
+                        topicId={conversation.topic_id}
+                      />
+                    ) : null}
+                  </span>
                 ),
               },
               conversation

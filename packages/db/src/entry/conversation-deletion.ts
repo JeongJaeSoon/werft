@@ -2,7 +2,7 @@ export {
   bookedDeletions,
   releasedDeletions,
 } from "../conversations/hidden-conversations.ts";
-export { releaseBookedDeletions } from "../surface/booked-deletions.ts";
+export * from "../surface/booked-deletions.ts";
 export {
   type ConversationDeletionRun,
   createPostgresConversationDeletion,

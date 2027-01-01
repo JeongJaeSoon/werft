@@ -3992,6 +3992,8 @@ describe("architecture", () => {
       "packages/db/src/sessions/attempt-requesters.ts",
       // Lends nothing: what someone who asks for a memory is told.
       "packages/db/src/sessions/memory-turns.ts",
+      // Lends nothing: what is kept of who called for a turn to be emptied.
+      "packages/db/src/sessions/unknown-callers.ts",
     ]);
   });
 

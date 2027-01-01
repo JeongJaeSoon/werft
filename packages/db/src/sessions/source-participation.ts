@@ -27,6 +27,11 @@ export type SessionSourceParticipation = {
    * the earliest; null when none was.
    */
   directSourceDeletedAt(sources: SQL, workspaceId: SQL): SQL;
+  /**
+   * Whether a direct source of `sources` is of a conversation that is hidden
+   * now (boolean).
+   */
+  directSourceHidden(sources: SQL, workspaceId: SQL): SQL;
   /** The same for the session's first turn that has sources. */
   firstTurnDeletedAt(session: SessionRowName): SQL;
   /** firstTurnDeletedAt for a derived or generated title; null otherwise. */

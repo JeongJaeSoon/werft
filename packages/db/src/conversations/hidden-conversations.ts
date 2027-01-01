@@ -85,6 +85,46 @@ export const wentToHidden = (
   OR ${threadHidden({ ...message, threadTs: message.ts })})`;
 
 /**
+ * Whether a message that `sources` lists as direct is of a hidden
+ * conversation: it was written in one, or went to a thread that is.
+ */
+export const directSourceHidden = (sources: SQL, workspaceId: SQL): SQL => {
+  const key = sql`jsonb_array_elements(coalesce(${sources} -> 'direct',
+    '[]'::jsonb)) AS k(key)`;
+  const ofHidden = sql`(${topicIdHidden(sql`i.topic_id`)}
+    OR ${wentToHidden({
+      id: sql`i.id`,
+      workspaceId: sql`i.workspace_id`,
+      teamId: sql`i.slack_team_id`,
+      channelId: sql`i.slack_channel_id`,
+      ts: sql`i.slack_ts`,
+    })})`;
+  return sql`(EXISTS (SELECT 1 FROM ${key}
+      JOIN conversation_inputs i ON i.id = (k.key ->> 'input_id')::uuid
+      WHERE ${ofHidden})
+    OR EXISTS (SELECT 1 FROM ${key}
+      JOIN agents a ON a.workspace_id = ${workspaceId}
+      JOIN conversation_inputs i ON i.agent_id = a.id
+        AND i.slack_team_id = k.key ->> 'team_id'
+        AND i.slack_channel_id = k.key ->> 'channel_id'
+        AND i.slack_ts = k.key ->> 'ts'
+      WHERE ${ofHidden})
+    OR EXISTS (SELECT 1 FROM ${key}
+      JOIN conversation_engagements e ON e.workspace_id = ${workspaceId}
+        AND e.team_id = k.key ->> 'team_id'
+        AND e.channel_id = k.key ->> 'channel_id' AND e.ts = k.key ->> 'ts'
+      JOIN conversation_turns ct ON ct.id = e.conversation_turn_id
+      WHERE ${topicIdHidden(sql`ct.topic_id`)})
+    OR EXISTS (SELECT 1 FROM ${key}
+      WHERE ${threadHidden({
+        workspaceId,
+        teamId: sql`k.key ->> 'team_id'`,
+        channelId: sql`k.key ->> 'channel_id'`,
+        threadTs: sql`k.key ->> 'ts'`,
+      })}))`;
+};
+
+/**
  * Whether summary line `l` came, in part or whole, from the thread of one of
  * the hidden conversations `which` holds, as `hc`. A source whose thread was
  * not kept is told by its input's topic; one whose input is gone too may be
@@ -346,23 +386,19 @@ export async function lockedThreadHiding(
   return threadHidingOf(tx, at);
 }
 
-/**
- * The conversations of the workspace whose booked deletion was let go since
- * `since` and not booked again, and when the last one was.
- */
+/** How many booked deletions of the workspace were last let go, if since `since`. */
 export async function releasedDeletions(
   db: Database,
   workspaceId: string,
   since: Date,
 ): Promise<{ count: number; at: Date } | null> {
-  const [row] = rowsOf<{ count: number; at: string | null }>(
+  const [row] = rowsOf<{ count: number; at: string }>(
     await db.execute(sql`
-      SELECT count(*)::int AS count, max(deletion_released_at) AS at
-      FROM hidden_conversations
-      WHERE workspace_id = ${workspaceId}::uuid
-        AND deletion_released_at > ${since.toISOString()}::timestamptz`),
+      SELECT deletions_released AS count, deletions_released_at AS at
+      FROM workspaces WHERE id = ${workspaceId}::uuid
+        AND deletions_released_at > ${since.toISOString()}::timestamptz`),
   );
-  return row?.at ? { count: row.count, at: new Date(row.at) } : null;
+  return row ? { count: row.count, at: new Date(row.at) } : null;
 }
 
 /** The deletions of the workspace that are booked, and when the first begins. */

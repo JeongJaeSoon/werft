@@ -528,6 +528,8 @@ describe("an agent's memory refusals over the real policy and store", () => {
       () => memory.listMemoryFiles(key, agents.a, {}),
       () => memory.getMemoryFile(key, agents.a, document),
       () => memory.editMemoryFile(key, agents.a, document, unread),
+      () => memory.getMemoryFileChange(key, agents.a, document, 2),
+      () => memory.revertMemoryFile(key, agents.a, document, 2, unread),
       () => memory.deleteMemoryFileLines(key, agents.a, document, unread),
       () => memory.listMemoryUnplacedFiles(key, agents.a),
       () => memory.getMemoryUnplacedFile(key, agents.a, document),
@@ -600,6 +602,10 @@ describe("an agent's memory refusals over the real policy and store", () => {
         memory.getMemoryFile(caller, agents.a, document),
         memory.getMemoryUnplacedFile(caller, agents.a, document),
         memory.editMemoryFile(caller, agents.a, document, edit),
+        memory.getMemoryFileChange(caller, agents.a, document, 2),
+        memory.revertMemoryFile(caller, agents.a, document, 2, async () => ({
+          revision: 2,
+        })),
         memory.deleteMemoryFileLines(caller, agents.a, document, async () => ({
           revision: 1,
           lines: [1],
@@ -687,6 +693,59 @@ describe("an agent's memory refusals over the real policy and store", () => {
       code: "REVISION_CONFLICT",
     });
     expect(await write(3, `${head}- two\n`)).toMatchObject({ revision: 4 });
+    const change = (revision: number) =>
+      memory.getMemoryFileChange(member, agents.a, mine, revision);
+    const revert = (of: number, revision: number) =>
+      memory.revertMemoryFile(member, agents.a, mine, of, async () => ({
+        revision,
+      }));
+    expect(await revert(4, 4)).toEqual({ document_id: mine, revision: 5 });
+    expect(await change(4)).toEqual({
+      document_id: mine,
+      revision: 5,
+      before: `${head}- one\n`,
+      after: `${head}- two\n`,
+      current: `${head}- one\n`,
+      before_has_secret: false,
+    });
+    // Saved before what counts as a secret grew.
+    const token = fakeSecret("github-pat");
+    await pool.query(
+      `INSERT INTO memory_revisions (document_id, revision, title, body,
+         body_sha256, scan_status, author_user_id)
+       VALUES ($1, 6, 'mine.md', $2::text,
+         encode(sha256(convert_to($2::text, 'UTF8')), 'hex'), 'clean', $3)`,
+      [mine, `- use ${token}\n${password}\n- end\n`, ids.member],
+    );
+    await pool.query(
+      "UPDATE memory_documents SET current_revision = 6 WHERE id = $1",
+      [mine],
+    );
+    /** One of the three texts holds both, and shows neither: all else stays. */
+    const masks = async (
+      revision: number,
+      which: "before" | "after" | "current",
+    ) => {
+      const texts = await change(revision);
+      const shown = texts[which] ?? "";
+      expect([shown.includes(token), shown.includes(setting)]).toEqual([
+        false,
+        false,
+      ]);
+      expect(shown.startsWith("- use ")).toBe(true);
+      expect(shown.endsWith("\n- end\n")).toBe(true);
+      expect(texts.before_has_secret).toBe(which === "before");
+    };
+    await masks(5, "current");
+    await masks(6, "after");
+    expect(await write(6, `${head}- three\n`)).toMatchObject({ revision: 7 });
+    await masks(7, "before");
+    const kept = await said(revert(7, 7));
+    expect(kept).toMatchObject({ details: { reason_code: "secret" } });
+    expect(Bun.inspect(kept).includes(token)).toBe(false);
+    expect((await memory.getMemoryFile(member, agents.a, mine)).revision).toBe(
+      7,
+    );
     await pool.query(
       "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
       [ids.member],

@@ -197,6 +197,11 @@ function timeOf(fragment: ContextFragment): number {
   }
 }
 
+const RESULT_NOT_GIVEN =
+  "its last result is not given here: look it up where the message to answer is about it";
+const ANSWER_NOT_GIVEN =
+  "you: (you answered, and your answer is not given here: where the message to answer goes on from it, look up what it was about, or say that you do not have it)";
+
 /**
  * The text a fragment puts before the model, which the cap is counted on:
  * the caller renders a piece as this within PIECE_OVERHEAD_BYTES of framing.
@@ -219,11 +224,24 @@ export function fragmentText(fragment: ContextFragment): string {
     case "talk_summary":
       return fragment.stretch.text;
     case "talk_thread": {
-      const { title, status, result } = fragment.thread;
-      return `${title ?? "(untitled)"} | ${status}${result === null ? "" : ` | last result: ${result}`}`;
+      const { title, status, result, unknownCaller } = fragment.thread;
+      const came =
+        result !== null
+          ? ` | last result: ${result}`
+          : unknownCaller === undefined
+            ? ""
+            : ` | ${RESULT_NOT_GIVEN}`;
+      return `${title ?? "(untitled)"} | ${status}${came}`;
     }
-    case "talk_message":
-      return talkMessageText(fragment.message);
+    case "talk_message": {
+      const { message } = fragment;
+      return [
+        talkMessageText(message),
+        ...(message.answerUntold === true ? [ANSWER_NOT_GIVEN] : []),
+      ]
+        .filter(Boolean)
+        .join("\n");
+    }
   }
 }
 
@@ -712,6 +730,26 @@ export function topicTurnContexts(
       : sharingNow({ ...heard, ...conversation }, "recall");
   }
 
+  const talkBefore =
+    (ownWords: boolean) =>
+    async (topic: TopicRef, turnId: ConversationTurnId) => {
+      const conversation = await source.conversationOf(topic);
+      if (conversation === null) return null;
+      const { fragments } = await readContext(
+        source,
+        conversation,
+        topic.topicId,
+        turnId,
+      );
+      return talkedBefore(
+        (await withPosts(topic, fragments)).flatMap((fragment) =>
+          fragment.kind === "talk_message" ? [fragment.message] : [],
+        ),
+        conversation.kind,
+        ownWords,
+      );
+    };
+
   return {
     /**
      * Whether another organization shares the conversation's channel now; null
@@ -795,22 +833,9 @@ export function topicTurnContexts(
     },
 
     /** What a talk held before the message `turnId` answers. */
-    async talkBefore(topic: TopicRef, turnId: ConversationTurnId) {
-      const conversation = await source.conversationOf(topic);
-      if (conversation === null) return null;
-      const { fragments } = await readContext(
-        source,
-        conversation,
-        topic.topicId,
-        turnId,
-      );
-      return talkedBefore(
-        (await withPosts(topic, fragments)).flatMap((fragment) =>
-          fragment.kind === "talk_message" ? [fragment.message] : [],
-        ),
-        conversation.kind,
-      );
-    },
+    talkBefore: talkBefore(false),
+    /** The same of what the person wrote alone. */
+    ownWordsBefore: talkBefore(true),
 
     /**
      * The conversation's channel summary lines a read tool shows, in the

@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { channelNameWithheldSchema } from "../agents/surfaces.ts";
+import {
+  CHANNEL_ID_WITHHELD,
+  channelNameWithheldSchema,
+} from "../agents/surfaces.ts";
 import { timestampSchema } from "../shared/index.ts";
 
 // What a conversation turn read of its chat's other channels: which channel,
@@ -106,6 +109,17 @@ export const answerChannelsReadSchema = z
   })
   .strict();
 export type AnswerChannelsRead = z.infer<typeof answerChannelsReadSchema>;
+
+const toldChannel = {
+  id: z.string().nullable().meta({ description: CHANNEL_ID_WITHHELD }),
+};
+/** The same as one caller is told of them. */
+export const toldChannelsReadSchema = answerChannelsReadSchema.extend({
+  history: z.array(
+    answerChannelsReadSchema.shape.history.element.extend(toldChannel),
+  ),
+  search: z.array(channelReadFromSchema.extend(toldChannel)),
+});
 /** The line names this many channels of each kind, and counts the rest. */
 export const ANSWER_CHANNELS_NAMED = 3;
 

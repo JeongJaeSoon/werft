@@ -16,7 +16,10 @@ export {
   sessionOutOfSight,
 } from "../cleanup-hidden.ts";
 export type { SessionPurgeParticipation } from "../cleanup-purge.ts";
-export type { SessionCleanupNotices } from "../cleanup-sweep.ts";
+export {
+  type SessionCleanupNotices,
+  startCleanupOver,
+} from "../cleanup-sweep.ts";
 export {
   detachedReclaimable,
   detachedSince,

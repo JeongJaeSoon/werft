@@ -26,6 +26,13 @@ export async function endMentions(parts: SlackRole & PassStart & PassCalls) {
     settings,
     deadline,
   } = parts;
+  const { authorization } = wireAuthorization({
+    db,
+    ...calling,
+    appStore: createPostgresSlackAppStore(db, secretKey),
+    secrets: () => secrets,
+    logger,
+  });
   // Before the outbox: a turn that ended sets its thread back now.
   const mentions = await slackMentionTurnEndings({
     consoleOrigin,
@@ -34,13 +41,7 @@ export async function endMentions(parts: SlackRole & PassStart & PassCalls) {
     catalog,
     slack: slackApi,
     botToken,
-    authorization: wireAuthorization({
-      db,
-      ...calling,
-      appStore: createPostgresSlackAppStore(db, secretKey),
-      secrets: () => secrets,
-      logger,
-    }).authorization,
+    authorization,
     logger,
     tasks: slackConversationTasks({
       db,
@@ -65,5 +66,5 @@ export async function endMentions(parts: SlackRole & PassStart & PassCalls) {
   ) {
     logger.info("Slack mention turns pass", mentions);
   }
-  return { mentions };
+  return { authorization, mentions };
 }
