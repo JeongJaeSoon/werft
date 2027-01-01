@@ -180,6 +180,48 @@ describe("the isolation checks", () => {
   }
 
   for (const locale of ["ko", "en", "ja"] as const) {
+    test(`a place reached several ways is named once, in words, in ${locale}`, async () => {
+      open(
+        {
+          docker_gate: gate({
+            reason_codes: ["network_reached"],
+            reached: [
+              "database",
+              "dns/tcp",
+              "dns/udp",
+              "internet/icmp",
+              "metadata/put",
+              "node-ipv6:22",
+              "node:10250",
+              "node:22",
+              "worker-pod",
+            ],
+          }),
+        },
+        locale,
+      );
+      const [row] = await rows(locale);
+      const said = words[locale];
+      expect(row?.textContent).toContain(
+        said["isolationChecks.gate.network_reached"].replace(
+          "{names}",
+          (
+            [
+              "database",
+              "dns",
+              "internet",
+              "metadata",
+              "node-ipv6",
+              "node",
+              "worker-pod",
+            ] as const
+          )
+            .map((place) => said[`isolationChecks.place.${place}`])
+            .join(", "),
+        ),
+      );
+    });
+
     test(`the Docker row, passed or not, says no session starts with Docker yet and what its tools could read in ${locale}`, async () => {
       open({ docker_gate: gate({ state: "open", reason_codes: [] }) }, locale);
       const [row] = await rows(locale);
