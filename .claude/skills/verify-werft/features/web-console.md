@@ -57,10 +57,20 @@ node $B <run id> stop                    # stopped pid N; profile removed
 ```
 
 - 폭(`W`, 기본 1280)·높이(`H`, 900)·테마(`THEME`, `light`|`dark`)는 명령마다 `Emulation.setDeviceMetricsOverride`·`setEmulatedMedia`로 다시 건다. 600px 미만은 mobile로 그린다.
-- 화면을 바꾼 PR은 `W=1440`으로 찍은 스크린샷을 [화면 구성 원칙](../../../../packages/ui/README.md#화면-구성-원칙)으로 점검하고, 위에서 아래로 나열만 된 곳이 있는지 PR의 검증 sticky comment에 적는다.
+- 화면을 바꾼 PR은 `W=1440`으로 찍은 스크린샷을 [화면 구성 원칙](../../../../packages/ui/README.md#화면-구성-원칙)으로 점검하고, 위에서 아래로 나열만 된 곳이 있는지 본다.
 - 다른 명령: `click <버튼 글자|css>`, `press <버튼 글자|css> [Key]`, `type <css|@N> <text>`, `select <css|@N> <value>`, `eval <expr>`, `shot <name> full`(페이지 전체). `@N`은 main 안 N번째 입력 칸(0부터)이다.
 - bootstrap 화면은 `node $B <run id> bootstrap <who>`로 몬다. `state.env`의 `VERIFY_SETUP_TOKEN`으로 `/bootstrap#setup=…`을 열고 `users/<who>`(없으면 `web-user.mjs`와 같은 모양으로 만든다)로 폼 다섯 칸을 채워 제출하며, 값은 출력하지 않는다. 첫 제출은 `bootstrap owner -> /login?notice=created |`, 링크를 이미 썼으면(`web-user.mjs bootstrap owner` 뒤 등) 폼 없이 `bootstrap owner -> /bootstrap | <화면 글자>`다. 링크와 비밀번호를 `type`으로 명령에 쓰지 않는다.
 - 포커스 회복(대화상자를 닫은 뒤, 보내기·삭제 뒤 포커스가 어디로 가는지)은 `press <버튼 글자|css> [Key]`로 본다. `click`은 `el.click()`이라 버튼에 포커스를 주지 않아, 키보드 사용자가 겪는 포커스 이동을 재현하지 못한다. `press`는 그 요소에 `focus()`를 한 뒤 CDP로 실제 키(기본 `Enter`)를 보내고, 끝난 뒤 `document.activeElement`(태그·이름·outline)를 출력한다. 찾지 못하면 `not found`, 찾았지만 포커스가 가지 않으면(disabled·숨김·포커스 불가 요소) `not focusable <태그> <글자>`만 출력하고 키를 보내지 않는다.
+
+## 스택 없이 화면만 보기 (데모 모드)
+
+`bun install --frozen-lockfile` 뒤 web dev 서버를 데모 모드로 띄운다: `cd apps/web && bun --bun vite --mode demo --port <port> --host 127.0.0.1`.
+
+- GET은 `src/demo/fixtures.json`에서 답하고 쓰기는 `DEMO_READ_ONLY`로 거절한다. 기록 없는 GET은 `NOT_FOUND` 화면이 된다. 날짜는 `recorded_at`에서 지난 만큼 밀어 오늘 기준으로 보인다.
+- 기록이 없는 화면은 `src/demo/fixtures.json`을 저장소 밖에 복사해 그 화면이 부르는 GET을 `responses`에 더하고 `DEMO_FIXTURES=<json 경로>`로 띄운다. 구조는 `{ recorded_at, responses: { "<경로>": { status, json } } }`이고, 같은 경로의 기록이 있으면 query가 달라도 그 응답으로 답한다.
+- 라우트는 해시에 있다. 캡처: `W=390,1280 THEME=light,dark LOCALE=ko,en,ja node scripts/verify/page-shot.mjs http://127.0.0.1:<port> '/#/members' <out.png> [full]`. 그림마다 `<out>-390-dark-ko.png` 꼴의 이름이 붙고, `</path> <out.png> [full]`을 이어 적으면 여러 화면을 한 번에 찍는다. `scrollWidth/innerWidth`가 같으면 가로로 넘치지 않는다. 페이지 오류는 종료 코드에 반영하지 않으니 출력을 읽는다. 데이터가 늦게 오는 화면은 `SETTLE=<ms>`(기본 1500)를 늘린다.
+- 브라우저는 `playwright-core`에 맞는 headless shell이다. 없으면 `bunx playwright-core install chromium-headless-shell`로 받는다. 다른 실행 파일은 `--browser-path <경로>`로 준다.
+- 목 데이터라 실제 API 연동, 권한, 서버 경로는 확인하지 못한다. 저장소의 기록이 `contracts`와 맞는지는 `fixtures.test.tsx`가 보지만, 더한 응답은 보지 않는다.
 
 ## Gotchas
 

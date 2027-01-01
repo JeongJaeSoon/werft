@@ -10,34 +10,11 @@ description: Drive the Werft stack the way a user does — launch it locally wit
 | 표면 | 무엇 | 몰기 |
 |---|---|---|
 | web API (cookie) | `/v1/auth/**`(bootstrap·login-methods·login·me·logout, 로그인 공급자), 초대·멤버·팀·에이전트·권한별 key·내 계정 연결·공유·감사 열람·워크스페이스 설정 | `ap_web` (curl + CSRF 헤더 + cookie), 자격 값이 본문에 드는 요청은 `web-user.mjs` |
-| 웹 콘솔 | `apps/web`을 API가 같은 origin에서 서빙: `/login`·`/bootstrap`·`/`·`/members`·`/invite#token=…`·`/sessions`·`/teams`·`/agents`·`/operations/usage`·`/settings/*` | 이 run의 headless ego lite(`browser.mjs`: 폭·다크·오류·로딩 스크린샷), 서빙 헤더는 curl |
+| 웹 콘솔 | `apps/web`을 API가 같은 origin에서 서빙: `/login`·`/bootstrap`·`/`·`/members`·`/invite#token=…`·`/sessions`·`/teams`·`/agents`·`/operations/usage`·`/settings/*` | 이 run의 headless ego lite(`browser.mjs`: 폭·다크·오류·로딩 스크린샷), 서빙 헤더는 curl. 스택 없이 화면만 볼 때는 [데모 모드](features/web-console.md#스택-없이-화면만-보기-데모-모드) |
 | API | `/v1/sessions/**`, `/v1/receipts/{id}`, `/docs`, `/readyz` (`/v1/limits`·`/v1/usage/*`·`/v1/teams`·`/v1/achievement-*`·`/v1/sessions/counts`·세션 이름 바꾸기·`github/workflow-*`·`/achievements`는 owner cookie로 `ap_web`) | `ap_get`·`ap_post` (Bearer key) |
 | 실제 GitHub | `JeongJaeSoon/werft-sandbox`와 App `werft-sandbox-agent`: App 등록, 상한, 에이전트 GitHub 설정, clone·push·PR, workflow dispatch·run·rerun, 게이트 receipt | `scripts/verify/github-sandbox/overlay.yml`로 띄운 run에서 `web-user.mjs github-app`·`ap_web`·`ap_post`, GitHub 쪽은 `gh`. [github-sandbox.md](features/github-sandbox.md) |
 
 기능 map은 [features/README.md](features/README.md), 한 스택에서 순서대로 실행할 절차는 [features/procedures.md](features/procedures.md)에 있다. 이 스킬을 수정할 때는 구현과 대조하고 실행 결과와 구분한다. 증명할 때는 map에 적힌 진입점을 모두 몬다. 실제 GitHub 표면만 fake가 아니다. 그 run은 따로 띄운다(아래 Launch).
-
-## 확인 등급 (T0~T3)
-
-PR마다 등급 하나를 정한다. 검증 sticky comment(`<!-- test-results -->`)의 **첫 줄**에 `등급: Tn — 이유`를 적는다(예: `등급: T0 — 스킬 문서만 바뀜`). 이 문서의 스택 절차(Launch~Cleanup)는 **T3만** 쓴다.
-
-| 등급 | 해당하는 PR | sticky에 기록하는 것 | 스택 |
-|---|---|---|---|
-| T0 | 문서·CI 설정·스킬 문서·주석·번역만 바뀜 | CI 결과(문서 빌드 포함)와 바뀐 파일 목록 | 띄우지 않는다 |
-| T1 | UI만 바뀜(`apps/web`, `packages/ui`, `packages/react`, `packages/core`의 표시 로직. API 계약·서버 변경 없음) | 목 데이터로 바뀐 화면을 채운 캡처(빈 상태·긴 텍스트·비활성 등 바뀐 경우 포함), 돌린 명령과 출력, CI 결과 | 띄우지 않는다 |
-| T2 | 간단한 수정: diff가 작고 동작이 단위·통합 테스트로 덮인다 | 변경 전 실패·변경 후 통과하는 테스트(또는 기존 테스트가 그 경로를 덮는다는 근거), CI 결과 | 띄우지 않는다 |
-| T3 | 그 외: 백엔드 동작, API 계약, 런타임·권한, DB 마이그레이션, Slack·GitHub 실연동, 여러 기능이 이어지는 흐름 | 이 스킬의 스택 절차로 실제 확인한 출력 | 띄운다 |
-
-- 애매하면 한 등급 위로 정한다. 리뷰가 등급에 이의를 내면 그 등급으로 다시 확인하고 sticky 첫 줄을 고친다.
-- 모든 등급이 같다: sticky에 head sha, 확인한 것, 확인하지 않은 것을 적는다. CI green, 독립 리뷰 Act-on 0. 비밀값·개인정보는 가린다.
-
-### T1 절차: 목 데이터로 바뀐 화면 보기
-
-전체 스택 없이 화면만 채운다. 웹 콘솔의 데모 모드를 쓴다.
-
-0. 설치: worktree에서 `bun install --frozen-lockfile`(bun 1.4.5). 빌드가 남긴 `dist` 디렉터리(`apps/web/dist`, `packages/ui/dist` 등)는 `biome.json`의 `files.includes`가 검사에서 빼므로 `biome check` 전에 지우지 않아도 된다.
-1. **web dev 서버의 데모 모드**: `cd apps/web && bun --bun vite --mode demo --port <port> --host 127.0.0.1`. GET은 `src/demo/fixtures.json`에서 답하고 쓰기는 `DEMO_READ_ONLY`로 거절하며, 기록 없는 GET은 `NOT_FOUND` 화면이 된다. 들어 있는 기록은 2026-12-16 콘솔 시안의 예시 데이터(홈, 세션·에이전트·멤버 목록, 업적, 운영의 사용량·도구·한도)이고, 날짜는 `recorded_at`에서 지난 UTC 날 수만큼, 시각은 지난 시간만큼 밀어 오늘 기준으로 보인다. 세션 상세·대화·설정·루틴은 기록이 없어 `NOT_FOUND`로 그려진다. 바뀐 화면을 채우려면 `src/demo/fixtures.json`을 scratch에 복사해 그 화면이 부르는 GET을 `responses`에 더하고 `DEMO_FIXTURES=<json 경로>`로 주고 띄운다(구조는 `{ recorded_at, responses: { "<경로>": { status, json } } }`, 같은 경로의 기록이 있으면 query가 달라도 그 응답으로 답한다). 라우트는 해시에 있다. 캡처: `W=390 node scripts/verify/page-shot.mjs http://127.0.0.1:<port> '/#/members' <out.png> [full]`. `W`·`H`·`THEME=dark`·`LOCALE=ja|en`·`SETTLE=<ms>`(기본 1500)를 환경에서 받고, `scrollWidth/innerWidth`와 페이지 오류를 출력한다(수집한 페이지 오류는 종료 코드에 반영하지 않으니 출력을 읽는다). 두 값이 같으면 가로로 넘치지 않는다. 데이터가 늦게 오는 페이지는 `SETTLE`을 늘려 원하는 상태가 그려진 뒤 찍는다. 여러 장은 명령 하나로 찍는다. 그러면 브라우저가 한 번만 켜진다: `</path> <out.png> [full]`을 이어서 적고, `W=390,1280`·`THEME=light,dark`·`LOCALE=ko,en,ja`처럼 목록으로 주면 그림마다 `<out>-390-dark-ko.png` 꼴의 이름이 붙는다. 브라우저는 저장소의 `playwright-core`에 맞는 headless shell이고, 없으면 `bunx playwright-core install chromium-headless-shell`로 한 번 받는다. 다른 실행 파일은 `--browser-path <경로>`로 준다(`page-shot.mjs --browser-path <경로> <base url> …`). Chrome으로 떨어지지 않는다.
-2. 캡처 규칙은 [features/web-console.md](features/web-console.md)와 같다. 390px·1280px을 light·dark로, 위 상태마다 찍고 `scrollWidth/innerWidth`를 적는다. 화면을 바꾼 PR은 [화면 구성 원칙](../../../packages/ui/README.md#화면-구성-원칙)으로 점검한다.
-3. sticky에 돌린 명령과 출력, 어떤 상태를 채웠는지, 캡처를 적는다. 목은 응답 모양을 그대로 믿으므로 실제 API 연동·권한·서버 경로는 확인하지 못한 것으로 적는다. 저장소 fixture가 `contracts`와 맞는지는 `fixtures.test.tsx`가 모든 GET 응답을 계약 검사기로 본다. scratch에 더한 응답은 그 시험 밖이라 계약 일치를 확인하지 못한 것으로 적는다. 요청·응답 모양을 바꾸는 PR이면 T1이 아니라 T3다.
 
 ## 원칙
 
