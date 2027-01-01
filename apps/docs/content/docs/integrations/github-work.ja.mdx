@@ -116,7 +116,7 @@ PR のマージ、このセッションが開いていない PR のクローズ�
 
 ## セッション内の `gh` と `git push` [#session-github]
 
-どの方法でも GitHub には App の名前が見え、本物の token はセッションの中に入りません。[ほかの組織と共有するチャンネル](/integrations/slack#shared-channels)のセッションでは、**接続したツールの使用**がオンのときだけ GitHub を使います。
+どの方法でも GitHub には App の名前が見え、本物の token はセッションの中に入りません。[外部共有チャンネル](/integrations/slack#shared-channels)のセッションでは、**接続ツールの使用**がオンのときだけ GitHub を使います。
 
 | すること | できること | 止めるもの |
 | --- | --- | --- |
@@ -124,7 +124,7 @@ PR のマージ、このセッションが開いていない PR のクローズ�
 | `git push` | ブランチとタグの push | [下の検査](#git-push) |
 | `gh api`、`gh pr view` など | リポジトリ、PR、issue、CI の読み取り | 書き込み。PR を開く、直すのは内蔵ツールで行います |
 
-issue を読むには App に `issues: read` が、CI の結果を読むには**ワークフローファイルの変更と CI 結果の確認**が必要です。会話に貼り付けた token は `api.github.com` に送りません。月間予算が `0` か使い切ったエージェントには token を付けません。
+issue を読むには App に `issues: read` が、CI の結果を読むには**ワークフローの編集と CI 結果の確認**が必要です。会話に貼り付けた token は `api.github.com` に送りません。月間予算が `0` か使い切ったエージェントには token を付けません。
 
 [許可アドレス](/agents/network-access)に `api.github.com:443` の行があれば、その行のメソッドとパスの範囲でだけ開き、遮断の行があれば閉じます。リクエストの記録を書けなければ token を付けません。
 
@@ -132,7 +132,7 @@ issue を読むには App に `issues: read` が、CI の結果を読むには**
 
 サーバーが先に push を受け取って検査し、通った commit だけを GitHub に送ります。拒否した理由は `git push` の出力に出ます。既定ブランチへの push、強制 push、ブランチの削除もできるため、止めるには [GitHub のルール](/integrations/github#default-branch-protection)をオンにします。
 
-- workflow ファイルを変更した push は、**ワークフローファイルの変更と CI 結果の確認**がオンのときだけ送られます。
+- workflow ファイルを変更した push は、**ワークフローの編集と CI 結果の確認**がオンのときだけ送られます。
 - エージェントが push したか PR をマージしたブランチでは、どのエージェントも workflow を実行できません（`pushed_ref_refused`）。既定ブランチは除きます。必要なら人が GitHub で実行します。
 - Git LFS のファイルはアップロードできません。push はターンが動いている間だけ送られます。
 - 送る途中で切れて結果が分からなければ、セッションの成果物にそう表示されます。数分たっても決まらなければ、GitHub を見て**push 済み**か**push されていない**を押します。

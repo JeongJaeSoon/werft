@@ -18,6 +18,7 @@ import {
   SessionServiceError,
 } from "../access-control/index.ts";
 import type { AssistantStore } from "../agents/ports/assistant-store.ts";
+import { payloadHash } from "../payload-hash.ts";
 import type {
   PersonRoutineChange,
   PersonRoutineRecord,
@@ -76,6 +77,11 @@ const refusalOf = (refused: PersonRoutineRefusal): SessionServiceError => {
       );
     case "state":
       return badRequest("routine_state", STATE_REFUSED);
+    case "key_reused":
+      return new SessionServiceError(
+        "IDEMPOTENCY_CONFLICT",
+        "This Idempotency-Key was used with a different body",
+      );
     case "not_in_person":
       return new SessionServiceError(
         "FORBIDDEN",
@@ -165,15 +171,20 @@ export function createPersonRoutineService(deps: {
 
     async create(
       caller: Caller,
-      body: CreatePersonRoutineRequest,
+      input: { idempotencyKey: string; body: CreatePersonRoutineRequest },
     ): Promise<PersonRoutineResponse> {
+      const { idempotencyKey, body } = input;
       const person = await personOf(caller, "use");
       return answer(
         person,
         await store.create(
           person,
           { ...wordsOf(body), id: body.id },
-          auditOf(caller),
+          {
+            ...auditOf(caller),
+            idempotencyKey,
+            payloadHash: payloadHash(body),
+          },
         ),
       );
     },

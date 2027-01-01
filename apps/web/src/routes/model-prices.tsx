@@ -38,8 +38,8 @@ import {
 import { LoadFailure } from "../components/load-failure.tsx";
 import { useOpened } from "../components/window-steps.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
-import { sectionTarget } from "./integration-sections.tsx";
 import { providerOf, seriesOf } from "./model-price-names.ts";
+import { sectionTarget } from "./section-target.ts";
 
 const RATE_COLUMNS = [
   ["input", "settings.prices.input"],

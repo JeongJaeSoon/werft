@@ -252,6 +252,7 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
             read_only: false,
             workspace_allowed: true,
             agent_blocked: false,
+            unavailable: true,
           },
         ],
       },

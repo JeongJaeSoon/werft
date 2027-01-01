@@ -22,6 +22,7 @@ import {
 } from "@werft-ai/ui";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { personRoutinesQuery } from "../api/assistant.ts";
+import { resendHeaders } from "../api/retry.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import {
   type ScreenWriteRules,
@@ -95,10 +96,8 @@ export function DmRoutines(): ReactNode {
       else if (to === "pause")
         await unwrap(
           api.POST("/v1/assistant/routines/{id}/pause", {
-            params: {
-              ...params,
-              header: { "Idempotency-Key": crypto.randomUUID() },
-            },
+            params,
+            headers: resendHeaders(),
           }),
         );
       else await unwrap(api.DELETE("/v1/assistant/routines/{id}", { params }));

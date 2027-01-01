@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  SLACK_APP_KIND_VALUES,
   SLACK_APP_SECRET_PURPOSE_VALUES,
   type SlackAppSecretPurpose,
   type SlackAppSettings,
@@ -995,6 +996,7 @@ export function createPostgresSlackAppStore(
           and(
             eq(slackApps.id, slackAppId.toLowerCase()),
             eq(slackApps.workspaceId, workspaceId.toLowerCase()),
+            inArray(slackApps.kind, [...SLACK_APP_KIND_VALUES]),
           ),
         );
       return row ? recordOf(db, row) : null;
@@ -1078,7 +1080,7 @@ export function createPostgresSlackAppStore(
         db,
         workspaceId,
         and(
-          inArray(slackApps.kind, ["agent", "link"]),
+          inArray(slackApps.kind, [...SLACK_APP_KIND_VALUES]),
           inArray(slackApps.state, ["creating", "created"]),
         ),
       ),
@@ -1087,16 +1089,19 @@ export function createPostgresSlackAppStore(
       madeApps(
         db,
         workspaceId,
-        or(
-          // Only an earlier release leaves a row here: its delete was cut
-          // short, and no cleanup of it was stored.
-          eq(slackApps.state, "deleting"),
-          inArray(
-            slackApps.id,
-            db
-              .select({ id: slackAppCleanups.slackAppId })
-              .from(slackAppCleanups)
-              .where(isNull(slackAppCleanups.nextAt)),
+        and(
+          inArray(slackApps.kind, [...SLACK_APP_KIND_VALUES]),
+          or(
+            // Only an earlier release leaves a row here: its delete was cut
+            // short, and no cleanup of it was stored.
+            eq(slackApps.state, "deleting"),
+            inArray(
+              slackApps.id,
+              db
+                .select({ id: slackAppCleanups.slackAppId })
+                .from(slackAppCleanups)
+                .where(isNull(slackAppCleanups.nextAt)),
+            ),
           ),
         ),
       ),
@@ -1466,24 +1471,4 @@ async function writeAppReceipt(
           },
         }),
   });
-}
-
-/** The kind of one of the workspace's apps, for the per-app secret route. */
-export async function slackAppKind(
-  db: Database,
-  workspaceId: string,
-  slackAppId: string,
-) {
-  if (!UUID.test(slackAppId)) return null;
-  const [row] = await db
-    .select({ kind: slackApps.kind })
-    .from(slackApps)
-    .where(
-      and(
-        eq(slackApps.id, slackAppId.toLowerCase()),
-        eq(slackApps.workspaceId, workspaceId.toLowerCase()),
-        inArray(slackApps.state, [...LIVE_STATES]),
-      ),
-    );
-  return row?.kind ?? null;
 }

@@ -186,7 +186,7 @@ export function PhoneTab({
     ...child?.props,
     "data-slot": "phone-tab",
     className: cn(
-      "flex min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-caption text-subtle-foreground leading-4 no-underline",
+      "flex min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-caption text-subtle-foreground [--werft-text-xs:0.75rem] leading-4 no-underline",
       "hover:no-underline aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text",
       FOCUS,
       className,

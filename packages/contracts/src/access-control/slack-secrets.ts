@@ -66,18 +66,11 @@ export const slackSecretSummarySchema = z
   })
   .strict();
 
-export const putSlackSecretResponseSchema = slackSecretSummarySchema
-  .extend({ receipt_id: receiptIdSchema })
-  .strict();
-
 export const deleteSlackSecretResponseSchema = z
   .object({ receipt_id: receiptIdSchema })
   .strict();
 
 export type SlackSecretSummary = z.infer<typeof slackSecretSummarySchema>;
-export type PutSlackSecretResponse = z.infer<
-  typeof putSlackSecretResponseSchema
->;
 export type DeleteSlackSecretResponse = z.infer<
   typeof deleteSlackSecretResponseSchema
 >;

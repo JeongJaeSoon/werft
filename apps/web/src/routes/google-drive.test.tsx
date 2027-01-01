@@ -630,7 +630,7 @@ describe("에이전트의 Google Drive 계정", () => {
   });
   const opened = async () => {
     const section = (
-      await screen.findByRole("heading", { level: 2, name: "MCP 서버" })
+      await screen.findByRole("heading", { level: 2, name: "서버" })
     ).closest("section") as HTMLElement;
     // A stopped account's row comes open.
     const row = await within(section).findByRole("button", {

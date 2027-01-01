@@ -32,6 +32,8 @@ export const mcpToolChangesKo = {
     "{name}의 도구를 다시 읽었습니다. 바뀐 도구가 없습니다.",
   "mcpToolChanges.unfinished":
     "{name}의 도구 목록을 끝까지 읽지 못해 전에 읽은 목록을 그대로 둡니다. 잠시 뒤 다시 읽어 주세요.",
+  "mcpToolChanges.unfinishedNone":
+    "{name}의 도구 목록을 끝까지 읽지 못했습니다. 끝까지 읽을 때까지 이 계정의 도구는 쓸 수 없습니다. 잠시 뒤 다시 읽어 주세요.",
 };
 
 export const mcpToolChangesEn: Record<keyof typeof mcpToolChangesKo, string> = {
@@ -67,6 +69,8 @@ export const mcpToolChangesEn: Record<keyof typeof mcpToolChangesKo, string> = {
     "Read the tools of {name} again. Nothing has changed.",
   "mcpToolChanges.unfinished":
     "Could not read all the tools of {name}, so the list read before stays. Try again in a moment.",
+  "mcpToolChanges.unfinishedNone":
+    "Could not read all the tools of {name}. This account's tools cannot be used until all of them are read. Try again in a moment.",
 };
 
 export const mcpToolChangesJa: Record<keyof typeof mcpToolChangesKo, string> = {
@@ -103,4 +107,6 @@ export const mcpToolChangesJa: Record<keyof typeof mcpToolChangesKo, string> = {
     "{name} のツールを再読み込みしました。変わったツールはありません。",
   "mcpToolChanges.unfinished":
     "{name} のツール一覧を最後まで読み取れなかったため、前に読み取った一覧をそのまま使います。しばらくしてからもう一度読み込んでください。",
+  "mcpToolChanges.unfinishedNone":
+    "{name} のツール一覧を最後まで読み取れませんでした。最後まで読み取るまで、このアカウントのツールは使えません。しばらくしてからもう一度読み込んでください。",
 };

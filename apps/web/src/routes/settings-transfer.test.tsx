@@ -602,7 +602,7 @@ describe("[보안] importing a settings file", () => {
       within(alert).getByText(title);
       within(alert).getByText(/바뀐 것은 없습니다/);
       if (field !== null) within(alert).getByText(field);
-      screen.getByRole("button", { name: "다른 파일 고르기" });
+      screen.getByRole("button", { name: "다른 파일 선택" });
       expect(screen.queryByRole("button", { name: "다시 확인" })).toBeNull();
     });
   }

@@ -9,6 +9,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { cn } from "../foundations/cn.ts";
+import { usePageSays } from "./page-says.ts";
 
 const PageIconContext = createContext<ReactNode>(null);
 
@@ -43,6 +44,39 @@ export function PageHeadPart({
 }): ReactNode {
   const place = useContext(PageHeadContext)?.[at];
   return place ? createPortal(children, place) : null;
+}
+
+interface Said {
+  /** The page's title, or its open tab, already says the section's title. */
+  readonly said: boolean;
+  /** What the section draws of its own; none once they are on the page's head. */
+  readonly description?: ReactNode | undefined;
+  readonly actions?: ReactNode | undefined;
+  readonly onHead?: ReactNode | undefined;
+}
+
+/**
+ * A section that shows no title has nothing for its description and link to
+ * stand under, so they go under the page's title and its table starts where
+ * every page's content does.
+ */
+export function useSaidSection(
+  title: ReactNode,
+  description: ReactNode,
+  actions: ReactNode,
+): Said {
+  const said = usePageSays(title);
+  const head = useContext(PageHeadContext);
+  if (!said || !head || !(description || actions))
+    return { said, description, actions };
+  return {
+    said,
+    onHead: (
+      <PageHeadPart at="description">
+        {description} {actions}
+      </PageHeadPart>
+    ),
+  };
 }
 
 const NO_PLACES: PageHeadPlaces = {
@@ -204,7 +238,7 @@ export function PageHeader({
       ref={titleRef}
       tabIndex={titleRef ? -1 : undefined}
       className="m-0 min-w-0 text-balance wrap-anywhere font-semibold text-foreground text-title"
-      aria-describedby={hasDescription ? descriptionId : undefined}
+      aria-describedby={hasDescription || placeRef ? descriptionId : undefined}
     >
       {title}
     </h1>

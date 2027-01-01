@@ -33,6 +33,7 @@ import {
 } from "@werft-ai/ui";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { agentSummariesQuery, queryKeysOf } from "../../api/queries.ts";
+import { resendHeaders } from "../../api/retry.ts";
 import { refusalText, useHasPermission, useRole } from "../../auth/guard.tsx";
 import { AgentBudgetLink } from "../../components/budget-zero.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
@@ -320,10 +321,8 @@ export function AgentBudget({
     mutationFn: (body) =>
       unwrap(
         client.PUT("/v1/agents/{id}/budget-limit", {
-          params: {
-            path: { id: agent.id },
-            header: { "Idempotency-Key": crypto.randomUUID() },
-          },
+          params: { path: { id: agent.id } },
+          headers: resendHeaders(),
           body,
         }),
       ),

@@ -39,7 +39,8 @@ export function useCurrentSection(
         window.scrollY + root.clientHeight >= root.scrollHeight - 2
       )
         return setCurrent(shown.at(-1)?.id);
-      const line = Math.min(96, root.clientHeight / 3);
+      // A phone's jump lands 108px down, under the header and the folded list.
+      const line = Math.min(112, root.clientHeight / 3);
       const passed = shown.filter((section) => section.top <= line);
       setCurrent((passed.at(-1) ?? shown[0])?.id);
     };

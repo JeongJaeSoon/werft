@@ -33,7 +33,6 @@ import {
   RowMenu,
   RowMenuItem,
   SettingRow,
-  SettingsSection,
   Skeleton,
   StatusText,
   Switch,
@@ -54,6 +53,7 @@ import {
   useAgentAction,
   useManagesAgent,
 } from "../../../components/agent-access.tsx";
+import { ConnectionSection } from "../../../components/connection-page.tsx";
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import type { Notify } from "../../../components/toast.tsx";
 import {
@@ -62,6 +62,7 @@ import {
   useI18n,
 } from "../../../i18n/i18n.tsx";
 import { reasonCodeOf } from "../../workspace-slack.tsx";
+import { useAgentUsage } from "../usable-by.tsx";
 import type { SlackApp } from "./actions.ts";
 import { Outcome, RecheckButton, RecheckResult } from "./app.tsx";
 import {
@@ -93,7 +94,6 @@ import {
   eventSubscriptionsUrl,
   isLive,
   SECTION,
-  SECTION_TARGET,
   slackFailure,
   slackReason,
 } from "./shared.ts";
@@ -575,6 +575,9 @@ export function SlackChannels({
     return () => clearTimeout(timer);
   }, [input]);
   const manages = useManagesAgent();
+  const usage = useAgentUsage(agentId, manages);
+  const narrowed =
+    usage !== null && "usage" in usage && usage.usage.scope === "private";
   const sharedAllowed = useMe()?.workspace?.settings;
   const bindings = useSlackBindings(agentId);
   const channels = useSlackChannels(agentId, query, manages);
@@ -983,17 +986,15 @@ export function SlackChannels({
   const stepOnly = homeStep && rows.length === 0;
   return (
     <>
-      <SettingsSection
-        id={SECTION.channels}
-        tabIndex={-1}
-        className={SECTION_TARGET}
-        titleAs="h3"
-        title={t(stepOnly ? "slack.homeStep" : "slack.channels")}
+      <ConnectionSection
         description={
           <>
             {homeStep ? <p className="m-0">{t("slack.homeStepHint")}</p> : null}
             {/* A channel's replies follow no session sharing. */}
             <p className="m-0">{t("slack.channelsAudience")}</p>
+            {narrowed ? (
+              <p className="m-0">{t("agentUsage.channelsNarrowed")}</p>
+            ) : null}
           </>
         }
         actions={actions}
@@ -1045,7 +1046,7 @@ export function SlackChannels({
                       return (
                         <li
                           key={row.id}
-                          className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-card bg-muted px-3 py-2.5 text-control"
+                          className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-card bg-muted px-3 py-3 text-control"
                         >
                           <div className="flex min-w-0 flex-1 basis-64 flex-wrap items-center gap-x-2 gap-y-1">
                             <StatusText status="wait">
@@ -1114,7 +1115,7 @@ export function SlackChannels({
             )}
           </div>
         )}
-      </SettingsSection>
+      </ConnectionSection>
       <EmergencyStopDialog
         agentId={agentId}
         target={stopTarget}
@@ -1362,21 +1363,24 @@ function InviteRow({
     <SettingRow
       title={t("slack.inviteTitle")}
       description={t("slack.inviteHint")}
-      // On a refused copy the reader selects this line by hand.
-      meta={<Code>{command}</Code>}
+      stackOnPhone
       actions={
-        <CopyButton
-          value={command}
-          variant="outline"
-          size="sm"
-          aria-label={t("slack.copyInvite")}
-          label={t("slack.copy")}
-          icon="copy"
-          iconClassName="stroke-[1.5]"
-          onResult={(ok) =>
-            notify(t(ok ? "slack.copied" : "slack.copyInviteFailed"))
-          }
-        />
+        <>
+          {/* On a refused copy the reader selects this line by hand. */}
+          <Code>{command}</Code>
+          <CopyButton
+            value={command}
+            variant="outline"
+            size="sm"
+            aria-label={t("slack.copyInvite")}
+            label={t("slack.copy")}
+            icon="copy"
+            iconClassName="stroke-[1.5]"
+            onResult={(ok) =>
+              notify(t(ok ? "slack.copied" : "slack.copyInviteFailed"))
+            }
+          />
+        </>
       }
     />
   );

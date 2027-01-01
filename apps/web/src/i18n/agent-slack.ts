@@ -1,5 +1,4 @@
 export const agentSlackKo = {
-  "agentSlack.conversation": "대화",
   "agentSlack.listen.column": "듣기",
   "agentSlack.listen.free": "모든 글",
   "agentSlack.listen.mention": "멘션만",
@@ -49,7 +48,6 @@ export const agentSlackKo = {
 } as const;
 
 export const agentSlackEn: Record<keyof typeof agentSlackKo, string> = {
-  "agentSlack.conversation": "Conversation",
   "agentSlack.listen.column": "Listens to",
   "agentSlack.listen.free": "Every message",
   "agentSlack.listen.mention": "Mentions only",
@@ -99,7 +97,6 @@ export const agentSlackEn: Record<keyof typeof agentSlackKo, string> = {
 };
 
 export const agentSlackJa: Record<keyof typeof agentSlackKo, string> = {
-  "agentSlack.conversation": "会話",
   "agentSlack.listen.column": "聞く範囲",
   "agentSlack.listen.free": "すべての投稿",
   "agentSlack.listen.mention": "メンションのみ",

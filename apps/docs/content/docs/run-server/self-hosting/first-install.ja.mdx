@@ -47,7 +47,7 @@ Slack のイベントを受けるには、`CONSOLE_ORIGIN` が https のアド�
 
 1. コンソールは SSH tunnel または VPN・IP allowlist の内側の入口だけで開きます。
 2. [Slack が呼ぶ二つの経路だけ](/run-server/self-hosting/access#공개-입구-slack-경로만-열기)を公開 https 入口に開きます。**api のポートを丸ごと公開しません。** worker だけが使う `/internal` まで見えることがあります。
-3. 公開入口の DNS 名が `CONSOLE_ORIGIN` と異なる場合は、手順 3 でオーナーを作ったあと手順 5 より前に、同じ節のとおり Slack の通知を受け取るアドレスを保存します。
+3. 公開入口の DNS 名が `CONSOLE_ORIGIN` と異なる場合は、手順 3 でオーナーを作ったあと手順 5 より前に、同じ節のとおり Slack の受信アドレスを保存します。
 
 ## 3. 最初のオーナー [#3-첫-admin]
 
@@ -59,7 +59,7 @@ Slack のイベントを受けるには、`CONSOLE_ORIGIN` が https のアド�
 
 ## 5. Slack アプリ作成用のトークン [#5-slack-앱-생성-토큰]
 
-コンソールがエージェントの Slack アプリを作成するには、ワークスペースに App Configuration Token が必要です。オーナーが **ワークスペース設定 > 接続 > Slack** の **Slack アプリを作るトークン** で **トークンを登録** を押します。
+コンソールがエージェントの Slack アプリを作成するには、ワークスペースに App Configuration Token が必要です。オーナーが **ワークスペース設定 > 接続 > Slack** の **アプリ作成トークン** で **トークンを登録** を押します。
 
 1. `api.slack.com/apps` を開き、App Configuration Token 一覧でこの Slack ワークスペースの **Generate Token** を選びます。
 2. 生成された値のうち Access Token ではなく `xoxe-1-` で始まる Refresh Token を貼り付けて **登録** を選びます。

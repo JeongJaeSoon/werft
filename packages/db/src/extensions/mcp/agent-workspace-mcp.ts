@@ -481,6 +481,19 @@ export async function captureWorkspaceMcpStart(
   };
 }
 
+/**
+ * Whether the account a call of the agent's uses is listed the tool: its own
+ * once it has one, connected or to be signed in to again, else the workspace's.
+ */
+function availableTo(
+  server: { state: string | null },
+  own: { now: ReadonlySet<string>; inUse: boolean } | undefined,
+  tool: { name: string; agentAccountOnly: boolean },
+): boolean {
+  if (own?.inUse) return own.now.has(tool.name);
+  return server.state === "active" && !tool.agentAccountOnly;
+}
+
 async function listOf(
   db: Database,
   workspaceId: string,
@@ -580,6 +593,7 @@ async function listOf(
           [],
         ) === null,
       agentBlocked: (agentBlocked.get(row.id) ?? []).includes(tool.name),
+      available: availableTo(row, agentTools.get(row.id), tool),
       ...(Object.hasOwn(row.toolsOff, tool.name)
         ? { off: row.toolsOff[tool.name] }
         : {}),

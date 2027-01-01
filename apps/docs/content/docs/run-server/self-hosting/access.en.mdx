@@ -109,7 +109,7 @@ server {
 
 Use `$http_host` for `Host`, not `$host`, which drops the port. The same goes for a tunnel such as Cloudflare Tunnel: pass only the two Slack paths on the public name.
 
-2. If the public entrance's DNS name differs from the console's, an owner saves `https://<hooks-host>` (host only, no path prefix) under **Workspace settings > Connections > Slack** ("Address for Slack notifications"). Saving sends the new address to all existing agent apps and shows the results. Use **Send the apps not sent again** for any that failed.
+2. If the public entrance's DNS name differs from the console's, an owner saves `https://<hooks-host>` (host only, no path prefix) under **Workspace settings > Connections > Slack** ("Receiving address"). Saving sends the new address to all existing agent apps and shows the results. Use **Send the apps not sent again** for any that failed.
 
 3. Send the requests below to the public entrance. Only the first line may be `application/json`; all others must be the proxy's `404`. **If any other line returns `application/json`, take the public entrance down at once and fix the rules.**
 

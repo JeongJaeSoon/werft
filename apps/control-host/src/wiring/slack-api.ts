@@ -564,7 +564,6 @@ export interface SlackServicesStageDeps {
   consoleOrigin: string | null;
   /** The events base, read on each use. */
   eventsPublicUrl: () => Promise<string | null>;
-  appKind: Param<typeof createSlackSecretService>["appKind"];
   activeReleaseWarning: NonNullable<
     Param<typeof createSlackAppService>["activeReleaseWarning"]
   >;
@@ -711,11 +710,9 @@ export function wireSlackServices(
   const { authorization, channelMembers } = deps.access;
   const secretService = createSlackSecretService({
     authorization,
-    store: secrets(),
     tokens: config.tokens,
     urls: async () =>
       slackPublicUrlsOf(deps.consoleOrigin, await deps.eventsPublicUrl()),
-    appKind: deps.appKind,
   });
   const signingSecrets = createSlackSigningSecrets({
     apps: appStore,

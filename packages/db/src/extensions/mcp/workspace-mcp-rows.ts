@@ -2,6 +2,7 @@ import {
   type Principal,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
   WORKSPACE_MCP_WORKSPACE,
+  type WorkspaceMcpHeldToolList,
   type WorkspaceMcpListedTools,
   type WorkspaceMcpNetwork,
   type WorkspaceMcpSubject,
@@ -11,6 +12,7 @@ import type { Database } from "../../queries.ts";
 import { workspaceMcpConnections, workspaceMcpServers } from "../../schema.ts";
 import { notDeleted } from "../../soft-delete.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
+import { ownToolListOf } from "./tool-rules.ts";
 import { connectionOf } from "./workspace-mcp-records.ts";
 
 // The store's row reads and writes, shared by its methods.
@@ -175,25 +177,48 @@ const DISCONNECTED = {
 
 const { toolList: _kept, ...replaced } = DISCONNECTED;
 /**
- * For a write that puts another credential in: the list read with the one
- * before stays, for the next read to say what changed.
+ * The columns of a write that puts another credential in: the list read with
+ * the one before stays, for the next read to say what changed.
  */
-export const RECONNECTED = { ...replaced, state: "active" as const };
+export const reconnected = (
+  connection: Parameters<typeof ownToolListOf>[0],
+) => {
+  const own = ownToolListOf(connection);
+  const generation = connection.generation + 1;
+  return {
+    ...replaced,
+    state: "active" as const,
+    generation,
+    ...(own === null ? {} : { toolList: { ...own, kept: generation } }),
+  };
+};
 
 /**
  * The connection's columns once it is taken out. An agent's keeps the list it
- * had, shown nowhere: who connects it again need not be one who may turn tools
- * on, and with nothing to compare every new one would open.
+ * had: who connects it again need not be one who may turn tools on, and with
+ * nothing to compare every new one would open. With `shown` its own list
+ * goes on showing (`ownToolListOf`), its tools unavailable.
  */
 export const takenOut = (
   connection: Pick<
     typeof workspaceMcpConnections.$inferSelect,
-    "subject" | "generation" | "toolList"
+    "subject" | "state" | "generation" | "toolList"
   >,
-) => ({
-  ...DISCONNECTED,
-  ...(connection.subject.startsWith("agent:")
-    ? { toolList: connection.toolList }
-    : {}),
-  generation: connection.generation + 1,
-});
+  shown: boolean,
+) => {
+  const { kept: _before, ...list } = connection.toolList ?? {};
+  const generation = connection.generation + 1;
+  const shows = shown && ownToolListOf(connection) !== null;
+  return {
+    ...DISCONNECTED,
+    ...(connection.subject.startsWith("agent:") && connection.toolList !== null
+      ? {
+          toolList: {
+            ...(list as WorkspaceMcpHeldToolList),
+            ...(shows ? { kept: generation } : {}),
+          },
+        }
+      : {}),
+    generation,
+  };
+};

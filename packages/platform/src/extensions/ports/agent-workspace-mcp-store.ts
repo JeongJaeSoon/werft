@@ -25,6 +25,8 @@ export type AgentWorkspaceMcpServerRow = {
     agentBlocked: boolean;
     /** Listed to the agent's own account and not to the workspace's. */
     agentAccountOnly: boolean;
+    /** The account the agent's calls use now is listed it. */
+    available: boolean;
     /** Off since the server's list changed, until an owner turns it on. */
     off?: McpToolOffReason;
   }[];

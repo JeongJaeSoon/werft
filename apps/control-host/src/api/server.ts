@@ -70,7 +70,6 @@ import {
   openLostCheckpointNotices,
   readSettingsGeneration,
   recordEgressAccess,
-  slackAppKind,
   workspaceRepositoryCeiling,
 } from "@werft-ai/db";
 import {
@@ -904,7 +903,6 @@ const {
   approvals: createPostgresSlackAppApprovalStore(db),
   consoleOrigin,
   eventsPublicUrl: slackEventsBaseOf(slackSettingsStore, consoleOrigin),
-  appKind: (ws, appId) => slackAppKind(db, ws, appId),
   activeReleaseWarning: slackActiveReleaseWarning(db, agentStore, catalog),
 });
 const slackSystemApp = startSlackSystemApp({
@@ -2122,11 +2120,7 @@ const app = createApiApp({
     slackPresses.proposalStartRoutes(router);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);
     registerSlackChannelRoutes(router, { service: slackChannels, logger });
-    registerSlackAppRoutes(router, {
-      apps: slackApps,
-      secrets: slackSecrets,
-      logger,
-    });
+    registerSlackAppRoutes(router, { apps: slackApps, logger });
     registerSlackInstallRoutes(router, { service: slackInstall, logger });
     registerSlackSystemAppRoutes(router, { service: slackSystemApp, logger });
     registerSlackAppApprovalRoutes(router, {

@@ -12,6 +12,7 @@ import type {
 import type { RoutineTick } from "../routine-tick.ts";
 import type {
   RoutineAudit,
+  RoutineCreateAudit,
   RoutineRunState,
   RoutineSkipCount,
 } from "./routine-store.ts";
@@ -93,6 +94,8 @@ export type PersonRoutineRefusal =
   | "moved"
   /** Its state takes no such change. */
   | "state"
+  /** The Idempotency-Key was sent with another body before. */
+  | "key_reused"
   /** The one asking is not signed in themselves, so the words are nobody's. */
   | "not_in_person";
 
@@ -112,13 +115,14 @@ export interface PersonRoutineStore {
     routineId: string,
   ): Promise<PersonRoutineRead | null>;
   /**
-   * Makes a routine its person wrote, `on` from `nextRunAt`. Once per id: the
-   * same id again answers the routine as it is.
+   * Makes a routine its person wrote, `on` from `nextRunAt`. Once per
+   * Idempotency-Key and per id: either one again answers the routine as it is,
+   * and the same key names the receipt that made it.
    */
   create(
     person: RoutinePerson,
     input: PersonRoutineWords & { id: string; nextRunAt: number | null },
-    audit: RoutineAudit,
+    audit: RoutineCreateAudit,
   ): Promise<PersonRoutineChange>;
   /**
    * Keeps what the assistant wrote as a draft, which no pass runs. It goes with

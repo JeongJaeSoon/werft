@@ -2,7 +2,6 @@ import { afterAll, describe, expect, test } from "bun:test";
 import {
   createSlackAppService,
   createSlackConfigTokens,
-  createSlackSecretService,
   SlackApiError,
 } from "@werft-ai/chat-slack";
 import {
@@ -21,7 +20,6 @@ import {
   getSlackAppBotsResponseSchema,
   getSlackAppResponseSchema,
   listWorkspaceSlackAppsResponseSchema,
-  putSlackSecretResponseSchema,
   REQUEST_BODY_MAX_BYTES,
   recheckSlackAppEventsResponseSchema,
 } from "@werft-ai/contracts";
@@ -121,8 +119,6 @@ slack.api.createApp = async (token, manifest) => {
   issuedAppSecrets.push(created.signingSecret, created.clientSecret);
   return created;
 };
-const LIVE = new Set(["creating", "created", "deleting"]);
-const kindLookups: string[] = [];
 
 const logs = new MemoryLogSink();
 const responses: string[] = [];
@@ -151,19 +147,6 @@ function appWith(enabled: boolean) {
               listBots: async () => ({ bots: workspaceBots, nextCursor: null }),
               findBot: async () => null,
             },
-          },
-        }),
-        secrets: createSlackSecretService({
-          authorization,
-          store: enabled ? secrets.store : null,
-          tokens,
-          urls: async () => ({ redirect_url: null, events_url_template: null }),
-          appKind: async (workspaceId, slackAppId) => {
-            kindLookups.push(slackAppId);
-            const row = apps.rows.get(slackAppId);
-            return row?.workspaceId === workspaceId && LIVE.has(row.state)
-              ? row.kind
-              : null;
           },
         }),
         logger: new StructuredLogger({ sinks: [logs], level: "debug" }),
@@ -210,8 +193,6 @@ const call = appWith(true);
 const appPath = (agentId: string) => `/v1/agents/${agentId}/slack/app`;
 const deletePath = (slackAppId: string, workspaceId = WORKSPACE) =>
   `/v1/workspaces/${workspaceId}/slack/apps/${slackAppId}`;
-const secretPath = (slackAppId: string, purpose: string) =>
-  `${deletePath(slackAppId)}/secrets/${purpose}`;
 const create = (agentId: string, cookie: string, body: unknown = {}) =>
   call("POST", appPath(agentId), { cookie, body });
 
@@ -663,97 +644,6 @@ describe("deleting a Slack app", () => {
   });
 });
 
-describe("a Slack app's secrets", () => {
-  const manualId = crypto.randomUUID();
-  const autoId = () =>
-    [...apps.rows.values()].find(
-      (row) => row.kind === "agent" && row.state === "created",
-    )?.id ?? "";
-
-  test("a manual app takes a value from an owner; an app the platform made does not", async () => {
-    const now = new Date();
-    apps.seed({
-      id: manualId,
-      workspaceId: WORKSPACE,
-      kind: "manual",
-      agentId: null,
-      state: "created",
-      appId: "A0MANUAL",
-      clientId: "2000.1",
-      redirectUrl: `${ORIGIN}/manual`,
-      createdByTokenUser: null,
-      createdAt: now,
-      updatedAt: now,
-    });
-    const owner = cookieFor("owner");
-    const value = `manual-${crypto.randomUUID()}`;
-    const set = await call(
-      "PUT",
-      secretPath(manualId, "slack_signing_secret"),
-      {
-        cookie: owner,
-        body: { value },
-      },
-    );
-    expect(set.status).toBe(200);
-    expect(putSlackSecretResponseSchema.parse(set.json)).toMatchObject({
-      configured: true,
-      last4: value.slice(-4),
-    });
-
-    const refused = await call(
-      "PUT",
-      secretPath(autoId(), "slack_signing_secret"),
-      { cookie: owner, body: { value } },
-    );
-    expect(refused.status).toBe(403);
-    expect(code(refused.json)).toMatchObject({
-      code: "FORBIDDEN",
-      details: { reason_code: "server_managed_secret" },
-    });
-    expect(
-      (
-        await call("PUT", secretPath(crypto.randomUUID(), "slack_bot_token"), {
-          cookie: owner,
-          body: { value },
-        })
-      ).status,
-    ).toBe(404);
-  });
-
-  test("a bad purpose or a malformed app id is 400 before any lookup", async () => {
-    const owner = cookieFor("owner");
-    kindLookups.length = 0;
-    for (const path of [
-      secretPath(manualId, "slack_config_token"),
-      secretPath(manualId, "anything"),
-      secretPath("not-a-uuid", "slack_signing_secret"),
-    ]) {
-      const response = await call("PUT", path, {
-        cookie: owner,
-        body: { value: `v-${crypto.randomUUID()}` },
-      });
-      expect(response.status).toBe(400);
-    }
-    expect(kindLookups).toEqual([]);
-    const huge = await call(
-      "PUT",
-      secretPath(manualId, "slack_signing_secret"),
-      { cookie: owner, body: { value: "a".repeat(70_000) } },
-    );
-    expect(huge.status).toBe(413);
-  });
-
-  test("a member is refused", async () => {
-    const response = await call(
-      "PUT",
-      secretPath(manualId, "slack_client_secret"),
-      { cookie: cookieFor("member"), body: { value: "v-1234567890" } },
-    );
-    expect(response.status).toBe(403);
-  });
-});
-
 describe("the agent's Slack bot allow list API", () => {
   const path = `${appPath(BOTS_AGENT)}/bots`;
 
@@ -944,10 +834,6 @@ test("without a master key every route answers 503", async () => {
       cookie: owner,
     }),
     await off("DELETE", deletePath(crypto.randomUUID()), { cookie: owner }),
-    await off("PUT", secretPath(crypto.randomUUID(), "slack_bot_token"), {
-      cookie: owner,
-      body: { value: "v-1234567890" },
-    }),
   ]) {
     expect(response.status).toBe(503);
   }

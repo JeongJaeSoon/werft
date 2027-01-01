@@ -4,6 +4,7 @@ import type { TeamChangeResponse } from "@werft-ai/contracts";
 import { TEAM_SLACK_CHANNEL_ID } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { queryKeysOf } from "../api/queries.ts";
+import { resendHeaders } from "../api/retry.ts";
 
 const CHANNEL_LINK = /\/archives\/([A-Z0-9]+)(?:[/?#]|$)/;
 
@@ -29,10 +30,8 @@ export function useSetTeamManagingChannel(teamId: string) {
     mutationFn: (channelId) =>
       unwrap(
         client.PUT("/v1/teams/{team_id}/managing-slack-channel", {
-          params: {
-            path: { team_id: teamId },
-            header: { "Idempotency-Key": crypto.randomUUID() },
-          },
+          params: { path: { team_id: teamId } },
+          headers: resendHeaders(),
           body: { channel_id: channelId },
         }),
       ),

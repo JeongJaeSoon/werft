@@ -97,7 +97,7 @@ import {
   useAchievementJudge,
   useDecisionModelSetup,
 } from "./decision-model.tsx";
-import { sectionTarget } from "./integration-sections.tsx";
+import { sectionTarget } from "./section-target.ts";
 import { EstimatedCalls } from "./session-achievements.tsx";
 
 const EVIDENCE_KINDS: readonly AchievementEvidenceKind[] = [

@@ -28,13 +28,11 @@ import * as schema from "@werft-ai/db";
 import {
   createDatabaseIdentityReader,
   createPostgresLinkedAccountStore,
-  createPostgresSecretStore,
   createPostgresSlackAppStore,
   createPostgresSlackConfigTokenStore,
   DatabaseIdentityStore,
   memberships,
   registerSlackInstallation,
-  slackAppKind,
   slackApps,
   users,
   verifySlackInstallation,
@@ -152,14 +150,11 @@ integration("the workspace's link app, made on the first Slack link", () => {
           router,
           createSlackSecretService({
             authorization,
-            store: createPostgresSecretStore(db, key),
             tokens,
             urls: async () => ({
               redirect_url: null,
               events_url_template: null,
             }),
-            appKind: (workspaceId, slackAppId) =>
-              slackAppKind(db, workspaceId, slackAppId),
           }),
         );
         registerSlackAppRoutes(router, {
@@ -169,17 +164,6 @@ integration("the workspace's link app, made on the first Slack link", () => {
             tokens,
             api,
             consoleOrigin: CONSOLE,
-          }),
-          secrets: createSlackSecretService({
-            authorization,
-            store: createPostgresSecretStore(db, key),
-            tokens,
-            urls: async () => ({
-              redirect_url: null,
-              events_url_template: null,
-            }),
-            appKind: (workspaceId, slackAppId) =>
-              slackAppKind(db, workspaceId, slackAppId),
           }),
           logger,
         });
@@ -440,11 +424,7 @@ integration("the workspace's link app, made on the first Slack link", () => {
         { value: randomBytes(16).toString("hex") },
         asCookie(ownerSession),
       );
-      expect(response.status).toBe(403);
-      expect(await errorOf(response)).toMatchObject({
-        code: "FORBIDDEN",
-        details: { reason_code: "server_managed_secret" },
-      });
+      expect(response.status).toBe(404);
     }
   });
 

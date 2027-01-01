@@ -12,8 +12,11 @@ import {
   PageHeader,
   type PageHeaderProps,
 } from "./page-header.tsx";
+import { FIT } from "./settings-fit.ts";
 
 export type PageFrameProps = ComponentProps<"div"> & {
+  /** `settings`: the page keeps to one reading column at the frame's left. */
+  readonly fit?: "settings" | undefined;
   readonly children?: ReactNode;
 };
 
@@ -25,6 +28,7 @@ export type PageFrameProps = ComponentProps<"div"> & {
  * it, so the content's edges are the same on every page.
  */
 export function PageFrame({
+  fit,
   children,
   className,
   ...props
@@ -32,6 +36,7 @@ export function PageFrame({
   return (
     <div
       data-slot="page-frame"
+      data-fit={fit}
       className={cn(
         "flex w-full min-w-0 flex-col p-4 md:px-[var(--werft-gutter)] md:pt-[var(--werft-space-page-top)] md:pb-[var(--werft-space-page-bottom)]",
         className,
@@ -55,8 +60,8 @@ export type PageProps = Omit<PageHeaderProps, "className" | "placeRef"> & {
 /**
  * A page's content inside the frame: its header, then its sections 32px apart.
  * `actions` takes several elements, such as a view switch before the primary
- * button. Every page, settings included, runs to the frame's edge; a long field
- * or paragraph caps its own width.
+ * button. A list or a record runs to the frame's edge; a settings page keeps
+ * to its column (settings-fit.ts).
  */
 export function Page({ children, ...header }: PageProps): JSX.Element {
   const [aside, setAside] = useState<HTMLElement | null>(null);
@@ -73,9 +78,12 @@ export function Page({ children, ...header }: PageProps): JSX.Element {
   };
   return (
     <PageHeadContext.Provider value={places}>
-      <div data-slot="page" className="flex flex-col">
+      <div data-slot="page" className={cn("flex flex-col", FIT)}>
         <PageHeader {...header} placeRef={(at) => refs[at]} />
-        <div className="flex flex-col gap-[var(--werft-space-section)] [--werft-stack-gap:var(--werft-space-section)]">
+        <div
+          data-slot="page-body"
+          className="flex flex-col gap-[var(--werft-space-section)] [--werft-stack-gap:var(--werft-space-section)]"
+        >
           {children}
         </div>
       </div>
