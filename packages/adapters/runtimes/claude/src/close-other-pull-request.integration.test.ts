@@ -25,7 +25,7 @@ import { ClaudeSdkRuntime } from "./runtime.ts";
  */
 
 const GITHUB = "mcp__github__";
-const TRUSTED = `${GITHUB}update_pull_request`;
+const TRUSTED = `${GITHUB}list_repositories`;
 const MODELS = {
   // auto runs its check on this model.
   auto: "claude-sonnet-5",
@@ -52,18 +52,17 @@ async function turn(options: {
   /** The check of auto mode refuses the call. */
   flagged?: boolean;
   person: "allow" | "deny";
+  tool?: string;
 }) {
+  const { tool = CLOSE_OTHER_PULL_REQUEST_TOOL } = options;
   isolated = await createIsolatedWorkspace({ prefix: "close-other-" });
   const { home, workspace } = isolated;
   const bearer = crypto.randomUUID();
-  platform = startFakePlatformMcp({
-    bearer,
-    tool: CLOSE_OTHER_PULL_REQUEST_TOOL.slice(GITHUB.length),
-  });
+  platform = startFakePlatformMcp({ bearer, tool: tool.slice(GITHUB.length) });
   model = startFakeAnthropicServer((_request, index) =>
     index === 0
       ? {
-          ...toolReply(CLOSE_OTHER_PULL_REQUEST_TOOL, {}),
+          ...toolReply(tool, {}),
           flagged: options.flagged === true,
         }
       : textReply("done"),
@@ -93,7 +92,7 @@ async function turn(options: {
       settingSources: [],
       // As a claim hands them over: the server vouches for the one it judges
       // itself, and not for this one.
-      tools: [CLOSE_OTHER_PULL_REQUEST_TOOL, TRUSTED],
+      tools: [tool, TRUSTED],
       trustedTools: [TRUSTED],
       identities: { mcpServers: { github: "binding-1" } },
       mcpServers: {
@@ -101,7 +100,7 @@ async function turn(options: {
           name: "github",
           url: platform.url,
           token: bearer,
-          tools: [CLOSE_OTHER_PULL_REQUEST_TOOL, TRUSTED],
+          tools: [tool, TRUSTED],
           platform: true,
         }),
       },
@@ -156,16 +155,26 @@ describe("closing a pull request the session did not open, against the actual SD
     }
   }, 90_000);
 
-  test("auto: the check is given the person's words and the rule, and what it lets through runs with no one asked", async () => {
-    const { asked, closed, requests } = await turn({
-      mode: "auto",
-      message: ASKED_FOR,
-      person: "deny",
-    });
-    expect([asked, closed]).toEqual([[], 1]);
-    expect(requests[0]).toContain(ASKED_FOR);
-    expect(requests[0]).toContain("Werft Pull Request Close:");
-  }, 90_000);
+  test.each([
+    CLOSE_OTHER_PULL_REQUEST_TOOL,
+    `${GITHUB}open_pull_request`,
+    `${GITHUB}update_pull_request`,
+    `${GITHUB}comment_pull_request`,
+    `${GITHUB}merge_pull_request`,
+  ])(
+    "auto: the check is given the person's words, and a %s it lets through runs with no one asked",
+    async (tool) => {
+      const { asked, closed, requests } = await turn({
+        mode: "auto",
+        message: ASKED_FOR,
+        person: "deny",
+        tool,
+      });
+      expect([asked, closed]).toEqual([[], 1]);
+      expect(requests[0]).toContain(ASKED_FOR);
+    },
+    90_000,
+  );
 
   for (const [scene, message] of [
     ["nobody asked for", NOT_ASKED_FOR],
@@ -180,9 +189,6 @@ describe("closing a pull request the session did not open, against the actual SD
       });
       expect(closed).toBe(0);
       expect(requests[0]).toContain(message);
-      expect(requests[0]).toContain(
-        "closing one when the user did not ask, or what they said fits more than one pull request",
-      );
     }, 90_000);
   }
 });

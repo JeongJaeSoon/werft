@@ -20,7 +20,6 @@ import {
 } from "@werft-ai/contracts";
 import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
 import {
-  ATTACHED_PLATFORM_AUTO_MODE,
   PLATFORM_AUTO_MODE,
   platformAutoMode,
   TRUSTED_PLATFORM_AUTO_MODE,
@@ -1240,12 +1239,14 @@ describe("Claude SDK adapter options", () => {
         }
       });
 
-      test("does not make the run one with trusted tools: auto keeps the full rules", () => {
+      test("does not make the run one with trusted tools: auto is told every tool", () => {
         const settings = buildSdkOptions(
           { ...served, permissionMode: "auto" },
           { onPermission: async () => ({ behavior: "allow" as const }) },
         ).settings as { autoMode: typeof PLATFORM_AUTO_MODE };
-        expect(settings.autoMode.allow).toBe(PLATFORM_AUTO_MODE.allow);
+        expect(settings.autoMode.environment).toEqual(
+          expect.arrayContaining(PLATFORM_AUTO_MODE.environment),
+        );
       });
     });
 
@@ -1255,37 +1256,42 @@ describe("Claude SDK adapter options", () => {
       expect(await call(OPEN, "toolu_1")).toEqual({});
     });
 
-    test("auto hands the classifier the smaller rules only when the run has trusted tools", () => {
-      const hooks = {
-        onPermission: async () => ({ behavior: "allow" as const }),
+    test("auto hands the classifier the engine's rules and the platform's facts, whatever the session", () => {
+      const sent = (cfg: ClaudeRuntimeConfig) =>
+        (
+          buildSdkOptions(
+            { ...cfg, permissionMode: "auto" },
+            { onPermission: async () => ({ behavior: "allow" as const }) },
+          ).settings as { autoMode: typeof PLATFORM_AUTO_MODE }
+        ).autoMode;
+      const attached = {
+        ...untrusted,
+        tools: [...untrusted.tools, THREAD_POST_REQUEST_TOOL],
       };
-      const small = buildSdkOptions(
-        { ...trusted, permissionMode: "auto" },
-        hooks,
-      ).settings as { autoMode: typeof TRUSTED_PLATFORM_AUTO_MODE };
-      expect(small.autoMode.allow).toBe(TRUSTED_PLATFORM_AUTO_MODE.allow);
-      const rules = JSON.stringify(small.autoMode);
-      expect(rules).toContain("committing secrets or credentials");
-      expect(rules).not.toContain("Repository Reading");
-      expect(rules).not.toContain("`open_pull_request`");
-      const full = buildSdkOptions(
-        { ...untrusted, permissionMode: "auto" },
-        hooks,
-      ).settings as { autoMode: typeof PLATFORM_AUTO_MODE };
-      expect(full.autoMode.allow).toBe(PLATFORM_AUTO_MODE.allow);
-    });
-
-    test("[보안] a session attached to a thread is judged by the rule for every place others read", () => {
-      const attached = buildSdkOptions(
-        {
-          ...untrusted,
-          tools: [...untrusted.tools, THREAD_POST_REQUEST_TOOL],
-          permissionMode: "auto",
-        },
-        { onPermission: async () => ({ behavior: "allow" as const }) },
-      ).settings as { autoMode: typeof PLATFORM_AUTO_MODE };
-      expect(attached.autoMode.soft_deny).toBe(
-        ATTACHED_PLATFORM_AUTO_MODE.soft_deny,
+      for (const [cfg, { environment }] of [
+        [untrusted, PLATFORM_AUTO_MODE],
+        [trusted, TRUSTED_PLATFORM_AUTO_MODE],
+        [attached, PLATFORM_AUTO_MODE],
+      ] as const) {
+        expect(sent(cfg)).toEqual({
+          allow: ["$defaults"],
+          soft_deny: ["$defaults"],
+          environment: [
+            ...environment,
+            expect.stringContaining("**Allowed by rule**"),
+          ],
+        });
+        expect(environment[0]).toBe("$defaults");
+        for (const fact of [
+          "`git push` goes to the platform",
+          "`mcp__werft__post_to_thread`",
+        ]) {
+          expect(environment.join("\n")).toContain(fact);
+        }
+      }
+      // The tools a run trusts are not judged, so they are not told.
+      expect(sent(trusted).environment.join("\n")).not.toContain(
+        "`open_pull_request`",
       );
     });
   });
@@ -1508,7 +1514,7 @@ describe("Claude SDK adapter options", () => {
     expect(readOnly.settings).toHaveProperty("permissions");
   });
 
-  test("auto alone hands the engine the platform's auto mode rules", () => {
+  test("auto alone hands the engine what the platform tells auto mode", () => {
     const allow = {
       onPermission: async () => ({ behavior: "allow" as const }),
     };
@@ -1530,65 +1536,6 @@ describe("Claude SDK adapter options", () => {
         workspaceRules(config.cwd, { auto: true }).allow,
       ),
     });
-    for (const section of Object.values(PLATFORM_AUTO_MODE)) {
-      expect(section[0]).toBe("$defaults");
-    }
-    // Rules name actions; only the environment maps tools to them.
-    for (const rule of [
-      ...PLATFORM_AUTO_MODE.allow,
-      ...PLATFORM_AUTO_MODE.soft_deny,
-    ]) {
-      expect(
-        rule
-          .replace(/`(merge|close_other)_pull_request`/g, "")
-          .replace(/`mcp__github__merge_pull_request`/g, ""),
-      ).not.toMatch(/mcp__|_pull_request/);
-      // Which branch a push may change, by force or not, is the engine's own
-      // rules' to say.
-      expect(rule).not.toMatch(
-        /default branch|force|\btags?\b|delet\w+ branch/i,
-      );
-    }
-    expect(PLATFORM_AUTO_MODE.environment.join(" ")).toContain(
-      "`git push` goes to the platform",
-    );
-    // Merging: allowed for the one tool and for the pull request the user asked
-    // for, whoever opened it; denied by any other route; not trusted.
-    const merge = (rules: readonly string[]) =>
-      rules.filter((rule) => rule.startsWith("Werft Pull Request Merge:"));
-    for (const mode of [PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE]) {
-      const [rule, ...more] = merge(mode.allow);
-      expect(more).toEqual([]);
-      expect(rule).toContain("`merge_pull_request`");
-      expect(rule).toContain("whoever opened it");
-      expect(rule).toContain("when the user asked in this conversation");
-      expect(rule).toContain("merging one when the user did not ask");
-      expect(rule).toContain("fits more than one pull request");
-      expect(rule).toContain("any other route to merge");
-      expect(rule).toContain("bypassing branch protection");
-      expect(mode.soft_deny.join(" ")).toContain(
-        "merging pull requests by any route other than `mcp__github__merge_pull_request`",
-      );
-    }
-    // Closing one it did not open: only when the user asked for that one.
-    for (const mode of [PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE]) {
-      const [rule, ...more] = mode.allow.filter((entry) =>
-        entry.startsWith("Werft Pull Request Close:"),
-      );
-      expect(more).toEqual([]);
-      expect(rule).toContain("`close_other_pull_request`");
-      expect(rule).toContain("this session did not open");
-      expect(rule).toContain("when the user asked");
-      expect(rule).toContain("closing one when the user did not ask");
-      expect(rule).toContain("fits more than one pull request");
-      expect(rule).toContain("any other route to close one");
-    }
-    expect(PLATFORM_AUTO_MODE.allow.join(" ")).not.toContain(
-      "merging or approving",
-    );
-    expect(PLATFORM_AUTO_MODE.environment.join(" ")).toContain(
-      "`merge_pull_request` merges",
-    );
     for (const permissionMode of [
       "default",
       "acceptEdits",

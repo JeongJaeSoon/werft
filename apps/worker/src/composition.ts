@@ -530,6 +530,9 @@ export function runtimeStart(
     ...(launch.privateRepositories === undefined
       ? {}
       : { privateRepositories: launch.privateRepositories }),
+    ...(launch.privateRepositoriesLeftOut === undefined
+      ? {}
+      : { privateRepositoriesLeftOut: launch.privateRepositoriesLeftOut }),
   };
 }
 

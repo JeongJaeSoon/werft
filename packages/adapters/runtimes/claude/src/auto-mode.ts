@@ -2,72 +2,42 @@ import { z } from "zod";
 import autoSettings from "./settings/auto.json" with { type: "json" };
 
 /**
- * The auto mode classifier's platform rules, handed to the engine as flag
- * settings: the engine reads `autoMode` only from user, flag and policy
+ * What the platform tells the auto mode classifier, handed to the engine as
+ * flag settings: the engine reads `autoMode` only from user, flag and policy
  * settings, so a repository's `.claude/settings.json` cannot widen or drop
- * them. "$defaults" keeps the engine's own rules around them.
+ * it. The rules are the engine's own ("$defaults"), and only an owner's allow
+ * rules are added to them (`liveAutoMode`).
  *
- * The rules are in `settings/auto.json`. Each names a kind of action, not a
- * tool; the environment entry is where tool names map to those actions.
- * `full` is for a run whose tools the classifier still judges; `trusted` is
- * for a run whose push, pull request and repository-read tools skip the
- * classifier because the platform decides each of those on the server, so no
- * rule describes them. What is left there is the engine's own work
- * (committing) and the tools the classifier still judges (merging, reviews
- * and workflows). Their `soft_deny` is the same.
+ * `settings/auto.json` holds the environment: what is true of the session, and
+ * no rule. `full` describes each tool to a run whose tools the classifier
+ * judges; `trusted` is for a run whose pull request and repository-read tools
+ * skip the classifier, because the platform decides each of those on the
+ * server.
  */
-const rules = z
+const environments = z
   .object({
-    allow: z.array(z.string().min(1)),
-    soft_deny: z.array(z.string().min(1)),
-    environment: z.array(z.string().min(1)),
-  })
-  .strict();
-
-const PERSONAL_RESULTS = "Werft Personal Results:";
-
-const file = z
-  .object({
-    full: rules,
-    trusted: rules,
-    attached_personal_results: z.string().startsWith(PERSONAL_RESULTS),
+    full: z.array(z.string().min(1)),
+    trusted: z.array(z.string().min(1)),
   })
   .strict()
   .parse(autoSettings);
 
-export const PLATFORM_AUTO_MODE = file.full;
-export const TRUSTED_PLATFORM_AUTO_MODE = file.trusted;
+const withEngineRules = (environment: string[]) => ({
+  allow: ["$defaults"],
+  soft_deny: ["$defaults"],
+  environment,
+});
+export const PLATFORM_AUTO_MODE = withEngineRules(environments.full);
+export const TRUSTED_PLATFORM_AUTO_MODE = withEngineRules(environments.trusted);
 
 /**
- * The full rules for a session attached to a channel's thread, which reads
- * with its person's accounts: its "Werft Personal Results" covers every place
- * other people read, not only GitHub. It is no longer than the rule it stands
- * in for: the rules have a size to keep to (`RULES_SIZE`).
+ * The full environment unless the platform vouched for its tools. It vouches
+ * for none in a session whose every tool the classifier is to judge (one
+ * attached to a thread) or that has no GitHub tool, and a control host from
+ * before `trusted` sends none.
  */
-export const ATTACHED_PLATFORM_AUTO_MODE = {
-  ...file.full,
-  soft_deny: file.full.soft_deny.map((rule) =>
-    rule.startsWith(PERSONAL_RESULTS) ? file.attached_personal_results : rule,
-  ),
-};
-
-/**
- * The full rules unless the platform vouched for its tools. It vouches for
- * none in a session whose every tool the classifier is to judge (one attached
- * to a thread) or that has no GitHub tool, and a control host from before
- * `trusted` sends none: the classifier then judges the push, pull request and
- * repository-read tools too.
- */
-export function platformAutoMode(
-  trusted: boolean,
-  allowed: readonly string[],
-  attached = false,
-) {
-  const autoMode = attached
-    ? ATTACHED_PLATFORM_AUTO_MODE
-    : trusted
-      ? TRUSTED_PLATFORM_AUTO_MODE
-      : PLATFORM_AUTO_MODE;
+export function platformAutoMode(trusted: boolean, allowed: readonly string[]) {
+  const autoMode = trusted ? TRUSTED_PLATFORM_AUTO_MODE : PLATFORM_AUTO_MODE;
   if (allowed.length === 0) return autoMode;
   // The classifier hears of the allow rules from here alone.
   const names = allowed.map((rule) => `\`${rule}\``).join(", ");
@@ -88,26 +58,37 @@ export const sentSize = (value: unknown) =>
   Buffer.byteLength(JSON.stringify(value));
 
 type Read = (() => Promise<readonly string[]>) | undefined;
+type LeftOut = ((count: number) => void) | undefined;
+
+const asItChanges = (told: LeftOut) => {
+  let last = 0;
+  return (count: number) => {
+    if (count !== last) told?.(count);
+    last = count;
+  };
+};
 
 /**
  * Tells the classifier what holds now, in no more than the `room` left: the
  * owners' allow rules, word for word, and then which repositories are private.
- * What could not be read, or has no room, is left out, which allows less: the
- * rules take every repository for public.
+ * What could not be read, or has no room, is left out, which allows less: a
+ * repository not named is taken for public. The names go before any rule does,
+ * from the last one on: the first is the session's own repository.
  */
 export function liveAutoMode(
   autoMode: typeof PLATFORM_AUTO_MODE,
   room: number,
   read: { allowRules: Read; privateRepositories: Read },
   apply: (autoMode: typeof PLATFORM_AUTO_MODE) => Promise<void>,
-  /** Called as the number of allow rules with no room changes. */
-  leftOut: (count: number) => void = () => {},
+  /** Called as the number of those with no room changes. */
+  leftOut: { allowRules?: LeftOut; privateRepositories?: LeftOut } = {},
 ) {
   const asked = async (source: Read) =>
     (await source?.().catch(() => undefined)) ?? [];
   let written: readonly string[] = [];
   let told = "[[],[]]";
-  let without = 0;
+  const rulesLeftOut = asItChanges(leftOut.allowRules);
+  const namesLeftOut = asItChanges(leftOut.privateRepositories);
   const tell = async () => {
     let left = room;
     const allow = written.filter((rule) => {
@@ -116,19 +97,18 @@ export function liveAutoMode(
       left -= size;
       return true;
     });
-    if (written.length - allow.length !== without) {
-      without = written.length - allow.length;
-      leftOut(without);
-    }
+    rulesLeftOut(written.length - allow.length);
     left -= sentSize(privateRepositories("")) + 1;
-    const listed = (await asked(read.privateRepositories))
+    const names = await asked(read.privateRepositories);
+    const named = names
       .map((name) => `\`${name}\``)
       .filter((name) => {
         left -= sentSize(name);
         return left >= 0;
-      })
-      .join(", ");
-    const environment = listed === "" ? [] : [privateRepositories(listed)];
+      });
+    namesLeftOut(names.length - named.length);
+    const environment =
+      named.length === 0 ? [] : [privateRepositories(named.join(", "))];
     const now = JSON.stringify([allow, environment]);
     if (now === told) return {};
     await apply({

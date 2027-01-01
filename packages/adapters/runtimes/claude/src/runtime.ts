@@ -17,7 +17,6 @@ import {
   allowCoversFolder,
   CONVERSATION_TOOL_SERVER,
   dependsOnFolder,
-  THREAD_POST_REQUEST_TOOL,
   WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
 import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
@@ -371,7 +370,10 @@ export class ClaudeSdkRuntime {
           ),
         { allowRules, privateRepositories },
         (told) => sdkQuery.applyFlagSettings({ autoMode: told }),
-        hooks.allowRulesLeftOut,
+        {
+          allowRules: hooks.allowRulesLeftOut,
+          privateRepositories: hooks.privateRepositoriesLeftOut,
+        },
       );
       options.hooks = {
         ...options.hooks,
@@ -574,8 +576,6 @@ export function buildSdkOptions(
       cwd: config.cwd,
       permissionMode: config.permissionMode,
       trusted: trustedTools.size > 0,
-      // Only a session attached to a thread has the tool that posts there.
-      attached: config.tools.includes(THREAD_POST_REQUEST_TOOL),
       allowedTools: ruleAllowed,
       ...(werftResources.length === 0
         ? {}
