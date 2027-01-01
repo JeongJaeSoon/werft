@@ -468,7 +468,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
   }),
   MENTION_LATE: final(
     "werft_rule",
-    "Nothing was merged: the comment on GitHub that asks for it was written over an hour before its turn began, and the pull request may have changed since. Say so in your answer, and that they can call you again if it is still to be merged.",
+    "Nothing was merged: as the merge was about to be made, the comment on GitHub that asks for it was over an hour old, and the pull request has new commits that were not pushed for it, or that could not be ruled out. Say so in your answer, and that they can call you again in a comment on that pull request if it is still to be merged.",
   ),
   MENTION_BASE_CHANGED: final(
     "werft_rule",
