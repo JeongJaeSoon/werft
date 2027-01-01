@@ -459,9 +459,9 @@ Job이 240초 안에 끝나지 못하면 설치나 업그레이드가 실패할 
 
 worker NetworkPolicy가 노드의 IPv6 주소에도 적용되도록 쓰는 네트워크 플러그인의 설정을 확인한다. 클러스터가 IPv4만 써도 확인한다.
 
-| 네트워크 플러그인 | 둘 설정 | 바꾸기 전에 |
+| 네트워크 플러그인 | 설정 | 바꾸기 전에 |
 | --- | --- | --- |
-| Calico | manifest로 설치했으면 `calico-node` DaemonSet의 환경 변수 `FELIX_IPV6SUPPORT`를 `true`로 둔다. 다른 방법으로 설치했으면 [FelixConfiguration](https://docs.tigera.io/calico/latest/reference/resources/felixconfig)의 `ipv6Support`가 `false`가 아닌지 본다 | 노드가 router advertisement로 IPv6 경로를 받는지 확인한다. 노드에서 `ip -6 route show default`의 줄에 `proto ra`가 있으면 받는 것이다. 이 설정을 켜면 노드가 그 경로를 잃을 수 있으므로 영향을 먼저 확인한다 |
+| Calico | 어떻게 설치했든 먼저 `calico-node` DaemonSet의 환경 변수 `FELIX_IPV6SUPPORT`를 본다. 값이 있으면 [그 값이 다른 설정보다 앞선다](https://docs.tigera.io/calico/latest/reference/felix/configuration). 값이 없을 때만 [FelixConfiguration](https://docs.tigera.io/calico/latest/reference/resources/felixconfig)의 `ipv6Support`가 `false`가 아닌지 본다.<br />**manifest로 설치했으면** 이 환경 변수를 `true`로 둔다.<br />**operator로 설치했으면** operator가 이 환경 변수를 관리한다. [`Installation`](https://docs.tigera.io/calico/latest/reference/installation/api)의 `calicoNetwork.nodeAddressAutodetectionV6`를 정하면 `true`가 된다. IPv4만 쓰는 클러스터에서 이 필드가 주는 다른 영향은 Werft가 재지 않았다 | 노드가 router advertisement로 IPv6 경로를 받는지 확인한다. 노드에서 `ip -6 route show default`의 줄에 `proto ra`가 있으면 받는 것이다. 이 설정을 켜면 노드가 그 경로를 잃을 수 있으므로 영향을 먼저 확인한다 |
 | EKS의 Amazon VPC CNI (IPv4 클러스터) | [AWS의 VPC CNI 문서](https://github.com/aws/amazon-vpc-cni-k8s#disable_pod_v6-v1150)에 있는 `DISABLE_POD_V6`를 `true`로 둔다. `v1.15.0`부터 있다. **Werft는 이 설정의 효과를 EKS에서 재지 않았다** | 클러스터에서 새로 만드는 모든 Pod의 IPv6가 꺼진다. IPv6를 쓰는 Pod가 있는지 확인한다 |
 
 여기에 없는 플러그인은 재지 않았다. 그 플러그인의 문서에서 NetworkPolicy가 IPv6에도 적용되는지 확인한다.
