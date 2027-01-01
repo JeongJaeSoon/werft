@@ -305,17 +305,20 @@ class Worker {
 
   /** As an order to attach a repository while the session runs. */
   async attach(...ids: string[]) {
-    for (const id of ids) {
-      const repository = repositoryOf(id);
-      const pin = await this.#preparer.attachRepository(repository, signal());
-      const { workspace: descriptor } = this.#claim;
-      descriptor.additional_repositories = [
-        ...(descriptor.additional_repositories ?? []),
-        { ...repository, commit: pin },
-      ];
-      // An order for one it lost takes the place of the pin it had.
-      this.#pins.set(id, pin);
-    }
+    for (const id of ids) await this.attachUntil(signal(), id);
+  }
+
+  /** As an order that is called off once `stop` aborts. */
+  async attachUntil(stop: AbortSignal, id: string) {
+    const repository = repositoryOf(id);
+    const pin = await this.#preparer.attachRepository(repository, stop);
+    const { workspace: descriptor } = this.#claim;
+    descriptor.additional_repositories = [
+      ...(descriptor.additional_repositories ?? []),
+      { ...repository, commit: pin },
+    ];
+    // An order for one it lost takes the place of the pin it had.
+    this.#pins.set(id, pin);
   }
 
   /** The server keeps the first commit it was told of. */
@@ -1310,6 +1313,73 @@ describe("the new files of a session that attached a repository", () => {
     await attached;
     await expectLinks(worker, saved);
   });
+
+  const withNote = async () => {
+    const worker = await linked();
+    await writeFile(join(workspace, "note.txt"), "first\n");
+    await worker.save();
+    await writeFile(join(workspace, "note.txt"), "since then\n");
+    return worker;
+  };
+  /** Saves, and looks at what the next worker has of it. */
+  const expectAllSaved = async (worker: Worker) => {
+    await next(await worker.save());
+    expect(await read("note.txt")).toBe("since then\n");
+    expect(await readlink(join(workspace, "link"))).toBe("nowhere");
+    expect(await readlink(join(workspace, "other"))).toBe("/etc/hosts");
+  };
+
+  test("are all in the save after an attach that was called off as it came to its end", async () => {
+    const worker = await withNote();
+    const order = new AbortController();
+    const { unmarkNewFiles } = newFiles;
+    const unmarking = spyOn(newFiles, "unmarkNewFiles");
+    unmarking.mockImplementation((...args) => {
+      order.abort(new Error("called off"));
+      return unmarkNewFiles(...args);
+    });
+    try {
+      await expect(worker.attachUntil(order.signal, "app")).rejects.toThrow();
+      expect(unmarking).toHaveBeenCalledTimes(1);
+    } finally {
+      unmarking.mockRestore();
+    }
+    await expectAllSaved(worker);
+  });
+
+  test("are all in the save after an attach that failed as it came to its end", async () => {
+    const worker = await withNote();
+    const held = join(workspace, ".git", "config.lock");
+    await writeFile(held, "");
+    await expect(worker.attach("app")).rejects.toThrow("remote set-url");
+    await rm(held);
+    await expectAllSaved(worker);
+  });
+
+  test.each(["save", "attach"] as const)(
+    "are all saved where a save broke off and the next thing is %s",
+    async (then) => {
+      const worker = await withNote();
+      const marking = spyOn(newFiles, "markNewFiles");
+      marking.mockRejectedValue(new Error("broke off"));
+      try {
+        await expect(worker.save()).rejects.toThrow();
+        expect(marking).toHaveBeenCalledTimes(1);
+      } finally {
+        marking.mockRestore();
+      }
+      if (then === "attach") {
+        await worker.attach("app");
+        expect(await status()).toBe("?? link\n?? note.txt\n?? other\n");
+      }
+      await expectAllSaved(worker);
+      if (then === "attach") {
+        expect(await inWorkspace("show", "app/main:app/small.txt")).toBe(
+          "the start\n",
+        );
+      }
+    },
+  );
 
   test("stop the save where they cannot be marked in its copy of the index", async () => {
     const worker = await linked();
