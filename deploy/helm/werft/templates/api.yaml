@@ -108,7 +108,7 @@ spec:
             # registered. Not a value.
             - name: INSTALLATION_PROXY_ADDRESSES_URL
               value: {{ include "ap.proxyAddressesUrl" . | quote }}
-            {{- include "ap.limitsEnv" . | nindent 12 }}
+            {{- include "ap.extraEnv" .Values.config.limits | nindent 12 }}
             - name: JUDGMENT_BUFFER_DISK_MB
               value: {{ .Values.config.judgmentBufferDiskMb | quote }}
             - name: LOG_FORMAT

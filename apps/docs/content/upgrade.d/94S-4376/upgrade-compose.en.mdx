@@ -12,5 +12,6 @@ If you use only the console and Slack, nothing has to be done. You can go back a
 | `PENDING_REQUEST_TTL_SEC`, `STORAGE_LIMIT_BYTES`, `SESSION_COST_LIMIT_USD`, `SESSION_TOKEN_LIMIT`, `WORKSPACE_ENFORCE`, `PROVIDER_MAX_RETRIES`, `WORKER_IDLE_TIMEOUT_SEC`, `SESSION_ARCHIVE_AFTER_DAYS`, `SESSION_ARCHIVE_DRY_RUN`, `CHECKPOINT_GC_DRY_RUN`, `RECONCILER_DRY_RUN`, `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`, `EXECUTION_WORKSPACE_PAUSED_TTL_SEC`, `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`, `SLACK_ROLE_CLOSE_LINKS`, `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`, `PACKAGES_MIN_RELEASE_AGE_DAYS` | The value saved in the console applies, or the default when none was saved |
 
 - If you **change images one at a time**, change the api image together with the new Compose file. The new file does not pass `AUTH_MODE`, and without it the `/readyz` of an earlier api answers `503`.
+- **`task_proposals_closed_per_pass`** is no longer a setting and is fixed at 50. If another value was saved, the upgrade check names it under `retired_settings` with the values before and after. Nothing has to be done.
 - For an agent with text in the `rules` of its card, that text stays in the change history. Move what you still need to the instructions.
 - Reload any console that was open during the upgrade.

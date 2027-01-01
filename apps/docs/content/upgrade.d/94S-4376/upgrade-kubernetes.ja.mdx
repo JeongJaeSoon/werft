@@ -1,5 +1,5 @@
 ### 使わない設定と API を削除したリリース [#쓰지-않는-설정과-api를-지운-릴리스]
 
-コンソールと Slack だけを使う場合、必ず行う作業はありません。自分の values ファイルに `config.authMode` や `networkPolicy.worker.allowDirectGateway` があれば削除します。残っていてもチャートは読み取りません。`allowDirectGateway` をオンにしていた環境でも、worker は egress proxy だけを通って外へ出ます。
+コンソールと Slack だけを使う場合、必ず行う作業はありません。自分の values ファイルに `config.authMode`、`config.egress.packagesRedirectAllowlist`、`api.workspaceEnforce`、`worker.idleTimeoutSeconds`、`checkpointGc.dryRun`、`sessionArchive.afterDays`、`sessionArchive.dryRun`、`networkPolicy.worker.allowDirectGateway` があれば削除します。残っていてもチャートは読み取りません。`allowDirectGateway` をオンにしていた環境でも、worker は egress proxy だけを通って外へ出ます。
 
 API を直接呼び出すプログラムで確認することと、`config.limits` から削除する以前の名前は、[単一サーバー版ガイドの同じリリース](/run-server/self-hosting/upgrade-compose#쓰지-않는-설정과-api를-지운-릴리스)にあります。

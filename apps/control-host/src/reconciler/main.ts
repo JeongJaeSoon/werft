@@ -223,8 +223,6 @@ export async function reconcilerPass(
   await runTaskProposalExpiry({
     logger,
     dryRun,
-    closedPerPass: () =>
-      installationConfigOf(db, logger).get("task_proposals_closed_per_pass"),
     expire: async (options) => {
       const tasks = await expireTaskProposals({
         ...options,

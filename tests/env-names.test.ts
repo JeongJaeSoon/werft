@@ -394,7 +394,6 @@ const SEEN = [
 ] as const;
 
 const BUILT = "built from a prefix and a suffix at run time";
-const REMOVED = "a removed setting, named in a warning when it is still set";
 
 /**
  * Names service code reads in forms the scan does not see, each with the
@@ -412,8 +411,6 @@ const UNSEEN: Readonly<Record<string, string>> = {
   RECONCILER_STATUS_FILE: BUILT,
   SCHEDULER_STATUS_FILE: BUILT,
   SLACK_ROLE_STATUS_FILE: BUILT,
-  SSE_MAX_STREAMS: REMOVED,
-  SSE_MAX_STREAMS_PER_OWNER: REMOVED,
 };
 
 const TOOL_TRUST =
@@ -487,12 +484,10 @@ const ADDED: Readonly<Record<string, string>> = {
  * the pull request.
  */
 const INDEXES_BY_NAME: Readonly<Record<string, number>> = {
-  "apps/control-host/src/api/api-settings.ts": 1,
   "apps/control-host/src/api/installation/installation-hosts.ts": 2,
   "apps/control-host/src/api/readiness.ts": 1,
   "apps/control-host/src/api/slack-config.ts": 1,
   "apps/control-host/src/scheduler/main.ts": 1,
-  "apps/control-host/src/wiring/installation-config.ts": 1,
   "apps/control-host/src/wiring/secret-box.ts": 2,
   "apps/egress-proxy/src/config.ts": 2,
   "apps/worker/src/conversation/config.ts": 1,

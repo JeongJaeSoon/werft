@@ -36,7 +36,7 @@ spec:
                   name: {{ .Values.secrets.name }}
                   key: PLATFORM_SECRET_KEY
             {{- with include "ap.workerRuntimeEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
-            {{- include "ap.limitsEnv" . | nindent 12 }}
+            {{- include "ap.extraEnv" .Values.config.limits | nindent 12 }}
             - name: LOG_FORMAT
               value: {{ .Values.config.logFormat | quote }}
             - name: LOG_LEVEL
