@@ -1484,6 +1484,56 @@ describe("a turn a comment on GitHub asked for", () => {
     return mention;
   };
 
+  describe("and the calls around it", () => {
+    const called = async (commentId: number) => {
+      await createPostgresMentionStore(db).take(
+        {
+          workspaceId: world.workspaceId,
+          repositoryId: REPOSITORY,
+          githubRepositoryId: GITHUB_REPOSITORY,
+          number: 7,
+          source: "comment",
+          commentId,
+        },
+        { id: 41, login: "mina", isBot: false },
+        { at: new Date(Date.now() - MINUTE), headSha: null },
+      );
+      const [row] = await db
+        .select()
+        .from(githubMentions)
+        .where(eq(githubMentions.commentId, commentId));
+      if (row === undefined) throw new Error("no mention");
+      return row;
+    };
+    const waits = (mention: Awaited<ReturnType<typeof called>>) =>
+      createPostgresMentionStore(db).waits(
+        mention,
+        { sessionId: first, agentId: world.agentId, asksChange: false },
+        new Date(0),
+      );
+
+    test("of two that wait for a session the one written first is next", async () => {
+      await waits(await called(1));
+      await waits(await called(2));
+      const due = await createPostgresMentionStore(db).due(10);
+      expect(due.map(({ commentId }) => commentId)).toEqual([1]);
+    });
+
+    test("one that moved on since it was read is not settled", async () => {
+      const read = await called(1);
+      await waits(read);
+      const store = createPostgresMentionStore(db);
+      await store.settle(read, "stopped");
+      const [now] = await db.select().from(githubMentions);
+      expect(now).toMatchObject({ state: "waiting", outcome: null });
+      if (now === undefined) throw new Error("no mention");
+      await store.settle(now, "stopped");
+      expect((await db.select().from(githubMentions))[0]?.outcome).toBe(
+        "stopped",
+      );
+    });
+  });
+
   test("goes on in the turn a review wakes that it waited for, on a pull request followed before", async () => {
     const store = createPostgresMentionStore(db);
     await opened(first, 7);
