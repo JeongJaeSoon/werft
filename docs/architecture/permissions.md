@@ -345,6 +345,90 @@ DB의 표와 열 이름은 역할의 이름이 바뀌기 전의 것이 남아 �
 9. **에이전트의 지금 상태에 붙는 기록은 지금 기간의 것만 보인다.** 루틴의 이번 달 숫자(`team_since`부터), 막힌 기록, 접속 기록, 주소 허용 요청이다. 오너는 기록과 요청을 모두 본다. 팀이 돌아와도 그 사이의 것과 그 앞의 것은 나오지 않는다.
 10. **전에 만든 API 키는 "보기"로 확인되지 않는다.** 모두 폐기하거나 `keep: true`로 계속 쓴다고 해야 확인할 것에서 빠지고, 누가 했는지는 `keep_agent_api_keys` receipt에 남는다.
 
+## 기록 하나를 번호로 읽기
+
+`GET /v1/receipts/{id}`는 기록이 담은 내용을 그 일이나 설정을 화면에서 볼 수 있는 사람에게만 준다. 읽을 때마다 지금의 권한으로 판정하고, 저장된 기록은 고치지 않는다.
+
+- 종류마다의 판정은 `packages/platform/src/sessions/receipt-readers.ts`의 `RECEIPT_READERS` 한 곳에 있다. 종류를 더하고 여기에 넣지 않으면 타입 검사가 실패한다. 표에 없는 대상과 모르는 모양의 내용은 아무도 읽지 못한다.
+- 읽지 못하는 기록은 없는 번호와 똑같이 404로 답한다. 숨기거나 삭제한 세션의 기록도 같다.
+- 그 일을 한 사람이나 키는 내용을 볼 권한이 없어져도 결과는 읽는다. 결과는 상태, 시각, 오류의 `code`다. `result`는 null이고 `error.message`는 정해진 문장이다.
+- 읽는 사람에게도 볼 수 없는 것의 번호는 나오지 않는다. 비공개 채널은 그 채널에 있는 사람에게만(오너와 에이전트 관리자도 같다), 세션과 대화는 그것을 보는 사람에게만 나온다(`receipt-places.ts`). 쓸 수 없는 에이전트의 id도 나오지 않는다(`receipt-agent-refs.ts`).
+- 사람의 메일 주소는 기록에 넣지 않는다. 쓸 때, 읽을 때, 내보낼 때가 모두 같다(`receipt-addresses.ts`).
+- 감사 기록 목록의 권한(`audit_log.read`)은 목록에 있는 것까지만 보여 준다. 그 번호로 내용을 읽는 권한은 아래 표가 따로 정한다.
+
+"조건부"는 그 세션이나 대화를 볼 수 있을 때, "결과만"은 위의 결과만 읽는다는 뜻이다. "다른 멤버"는 그 일을 하지 않았고 에이전트와 관계가 없는 멤버다. `tests/receipt-readers.test.ts`가 이 표를 실제 판정과 견준다. 규칙이 바뀌면 `bun scripts/receipt-readers.ts`로 표의 줄을 다시 출력해 옮긴다.
+
+| 기록의 종류 | 무엇에 관한 기록 | 프라이머리 오너 | 워크스페이스 오너 | 에이전트 관리자 | 팀 멤버 | 다른 멤버 | 그 일을 한 다른 멤버 | 개인 키 | 에이전트 키 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `answer`, `interrupt`, `pause`, `close`, `terminate`, `resume`, `recovery_decision`, `revoke_execution`, `share_session`, `rejudge_session`, `review_achievement`, `push`, `open_pull_request`, `update_pull_request`, `comment_pull_request`, `close_pull_request`, `attach_repository`, `call_mcp`, `fetch_package`, `fetch_github_package`, `refuse_egress`, `interject_look_around`, `stop_archived_code_channel`, `archive_deleted_code_channel`, `delete_inactive_session`, `restore_inactive_session`, `purge_inactive_session`, `defer_inactive_session`, `hide_conversation`, `restore_conversation`, `schedule_conversation_deletion`, `cancel_conversation_deletion`, `delete_conversation`, `rearm_wait` | 세션 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 |
+| `create_session`, `append_message` | 세션 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 |
+| ┗ 위와 같음 | 에이전트 | 예 | 예 | 예 | 예 | — | 예 | — | — |
+| ┗ 위와 같음 | 워크스페이스 | — | — | — | — | — | 예 | — | — |
+| `merge_pull_request`, `review_pull_request`, `dispatch_workflow`, `rerun_workflow`, `mint_github_token` | 세션 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 |
+| ┗ 위와 같음 | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
+| `arm_wait`, `hand_off_work` | 세션 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 |
+| ┗ 위와 같음 | 대화 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | — | — |
+| `create_agent`, `update_agent`, `save_agent_settings`, `create_agent_release`, `activate_agent`, `delete_agent`, `set_agent_managing_team`, `keep_agent_api_keys`, `set_agent_budget_limit`, `set_agent_usage`, `set_agent_caller_limits`, `add_agent_manager`, `remove_agent_manager`, `add_additional_team`, `remove_additional_team`, `assign_agent_manager`, `link_agent_identity`, `revoke_agent_identity`, `start_slack_app_approval`, `approve_slack_app`, `set_agent_github`, `set_agent_mcp`, `set_agent_workspace_mcp`, `set_agent_workspace_mcp_tools`, `set_agent_web_search`, `set_agent_public_web_read`, `set_agent_routine_digest`, `set_agent_channel_search`, `set_agent_memory_access`, `set_agent_dm_enabled`, `set_slack_allowed_bots`, `set_conversation_rollout`, `set_agent_proactive`, `emergency_stop_agent`, `reenable_agent`, `revert_memory_file`, `purge_memory_file`, `release_memory_file`, `move_memory_file`, `move_memory_file_back`, `edit_memory_file`, `delete_memory_file_lines`, `erase_memory_revision`, `delete_memory_again`, `cancel_follow_up`, `cancel_wait` | 에이전트 | 예 | 예 | 예 | 예 | — | 결과만 | — | — |
+| `set_surface_binding`, `request_surface_binding`, `resolve_surface_binding`, `emergency_stop_surface_binding` | 채널 연결 | 예 | 예 | 예 | 예 | — | 결과만 | — | — |
+| `delete_slack_app`, `recheck_slack_app_delete`, `recreate_slack_app` | 에이전트 | 예 | 예 | 예 | 예 | — | 결과만 | — | — |
+| ┗ 위와 같음 | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
+| `set_routine_channels` | 루틴 | 예 | 예 | 예 | 예 | — | 결과만 | — | — |
+| `create_routine`, `pause_routine`, `resume_routine`, `save_routine_instructions`, `edit_routine`, `run_routine`, `delete_routine` | 루틴 | 예 | 예 | 예 | 예 | — | 결과만 | — | — |
+| ┗ 위와 같음 | 개인 루틴 | — | — | — | — | — | 예 | — | — |
+| `create_api_key`, `revoke_api_key` | 에이전트의 키 | 예 | 예 | 예 | — | — | 결과만 | — | — |
+| ┗ 위와 같음 | 다른 사람의 개인 키 | 예 | 예 | — | — | — | 결과만 | — | — |
+| ┗ 위와 같음 | 자기 개인 키 | 예 | 예 | 예 | 예 | 예 | 예 | — | — |
+| `set_slack_secret`, `delete_slack_secret`, `install_slack_system_app`, `disconnect_slack_system_app`, `set_github_app`, `delete_github_app`, `set_github_ceiling`, `set_github_setup_skipped`, `set_github_packages_token`, `delete_github_packages_token`, `set_github_packages_allowlist`, `add_repository`, `import_repository`, `resolve_repository`, `remove_repository`, `set_repository_branch`, `set_repository_github_app`, `register_skill_repository`, `remove_skill_repository`, `update_skill_repository_ref`, `update_skill_repository_access`, `set_skill_repository_switch`, `create_workspace_mcp_server`, `delete_workspace_mcp_server`, `set_workspace_mcp_tools`, `set_workspace_mcp_default_install`, `set_workspace_mcp_accepted_auth_kinds`, `set_workspace_mcp_connection_layers`, `decide_egress_request`, `allow_package`, `end_package_allowance`, `resolve_package_alert`, `set_achievement_judge`, `set_web_fetch_preflight`, `set_web_search`, `set_public_web_read`, `set_new_agent_packages`, `set_channel_reading`, `set_shared_channels` | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
+| `register_extension`, `approve_extension`, `archive_extension`, `revert_extension`, `set_skill_default_install` | 스킬 | 예 | 예 | — | — | — | 결과만 | — | — |
+| ┗ 위와 같음 | 스킬 묶음 | 예 | 예 | — | — | — | 결과만 | — | — |
+| `attach_extension`, `detach_extension` | 에이전트 | 예 | 예 | 예 | 예 | — | 결과만 | — | — |
+| ┗ 위와 같음 | 스킬 | 예 | 예 | — | — | — | 결과만 | — | — |
+| ┗ 위와 같음 | 스킬 묶음 | 예 | 예 | — | — | — | 결과만 | — | — |
+| `set_workspace_mcp_credential`, `disconnect_workspace_mcp_server`, `read_workspace_mcp_tools` | 에이전트 | 예 | 예 | 예 | 예 | — | 결과만 | — | — |
+| ┗ 위와 같음 | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
+| ┗ 위와 같음 | 워크스페이스, 에이전트의 것 | 예 | 예 | 예 | 예 | — | 결과만 | — | — |
+| ┗ 위와 같음 | 워크스페이스, 자기 것 | 예 | 예 | 예 | 예 | 예 | 예 | — | — |
+| ┗ 위와 같음 | 워크스페이스, 다른 사람의 것 | — | — | — | — | — | 결과만 | — | — |
+| `connect_workspace_mcp_server`, `set_mcp_default_folder` | 에이전트 | 예 | 예 | 예 | — | — | 결과만 | — | — |
+| ┗ 위와 같음 | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
+| ┗ 위와 같음 | 워크스페이스, 에이전트의 것 | 예 | 예 | 예 | — | — | 결과만 | — | — |
+| ┗ 위와 같음 | 워크스페이스, 자기 것 | 예 | 예 | 예 | 예 | 예 | 예 | — | — |
+| ┗ 위와 같음 | 워크스페이스, 다른 사람의 것 | — | — | — | — | — | 결과만 | — | — |
+| `revoke_mcp_token` | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
+| ┗ 위와 같음 | 워크스페이스, 자기 것 | 예 | 예 | 예 | 예 | 예 | 예 | — | — |
+| `confirm_mcp_token_revoked` | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
+| ┗ 위와 같음 | 워크스페이스, 자기 것 | 예 | 예 | 예 | 예 | 예 | 예 | — | — |
+| `create_api_connection`, `update_api_connection`, `set_api_connection_key`, `delete_api_connection` | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
+| ┗ 위와 같음 | 워크스페이스, 에이전트의 것 | 예 | 예 | 예 | — | — | 결과만 | — | — |
+| `allow_egress_destination`, `remove_egress_destination` | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
+| ┗ 위와 같음 | 워크스페이스, 에이전트의 것 | 예 | 예 | 예 | 예 | — | 결과만 | — | — |
+| `request_egress_destination` | 워크스페이스 | 예 | 예 | — | — | — | 예 | — | — |
+| `set_settings_credential` | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
+| `create_login_provider`, `update_login_provider`, `refresh_login_provider_discovery`, `set_login_provider_secret`, `test_login_provider`, `enable_login_provider`, `disable_login_provider`, `delete_login_provider`, `connect_login_directory`, `confirm_login_directory`, `disconnect_login_directory`, `set_password_login`, `set_credential_lifetimes`, `apply_credential_lifetimes`, `revoke_conversation_runtime_token`, `delete_conversation_runtime_token`, `enroll_conversation_runtime_token`, `expire_conversation_runtime_token`, `create_egress_ca`, `rotate_egress_ca`, `import_connection`, `create_connection`, `set_connection_models`, `set_connection_model_billing`, `disable_connection`, `enable_connection`, `retry_connection`, `update_installation_config`, `connect_monitoring`, `disconnect_monitoring`, `update_slack_settings`, `update_github_webhook_settings` | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
+| `create_achievement_category`, `update_achievement_category`, `archive_achievement_category`, `create_achievement_type`, `update_achievement_type`, `archive_achievement_type`, `create_achievement_rule`, `update_achievement_rule`, `disable_achievement_rule`, `enable_achievement_rule`, `rename_workspace`, `set_memory_ceiling` | 워크스페이스 | 예 | 예 | 예 | 예 | 예 | 예 | — | — |
+| `create_team`, `rename_team`, `delete_team` | 팀 | 예 | 예 | 예 | 예 | 예 | 예 | — | — |
+| `add_team_member`, `remove_team_member`, `set_team_member_role` | 다른 사람 | 예 | 예 | 예 | 예 | 예 | 예 | — | — |
+| `set_team_managing_channel` | 팀 | 예 | 예 | 예 | 예 | — | 결과만 | — | — |
+| `bootstrap_owner`, `recover_owner`, `set_primary_owner`, `transfer_primary_owner`, `set_workspace_permissions` | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
+| `disable_member`, `enable_member`, `disable_user`, `enable_user`, `block_member`, `unblock_member`, `finish_disable_member`, `note_slack_deactivation` | 다른 사람 | 예 | 예 | — | — | — | 결과만 | — | — |
+| `link_account`, `unlink_account`, `unlink_company_account`, `change_member_role`, `issue_password_reset`, `reset_password`, `lock_login` | 다른 사람 | 예 | 예 | — | — | — | 결과만 | — | — |
+| ┗ 위와 같음 | 자기 | 예 | 예 | 예 | 예 | 예 | 예 | — | — |
+| `link_login_method`, `unlink_login_method`, `rename_self` | 워크스페이스 | 예 | 예 | — | — | — | 예 | — | — |
+| `invite_member`, `revoke_invite` | 초대 | 예 | 예 | — | — | — | 결과만 | — | — |
+| `accept_invite` | 초대 | 예 | 예 | — | — | — | 예 | — | — |
+| `resolve_unknown_budget`, `adjust_unknown_budget` | 에이전트 | 예 | 예 | 예 | 예 | — | 결과만 | — | — |
+| ┗ 위와 같음 | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
+| ┗ 위와 같음 | 다른 사람 | 예 | 예 | — | — | — | 결과만 | — | — |
+| ┗ 위와 같음 | 자기 | 예 | 예 | 예 | 예 | 예 | 예 | — | — |
+| `emergency_stop_workspace`, `reenable_workspace` | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
+| `release_conversation_deletions` | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
+| `set_audit_retention` | 워크스페이스 | 예 | — | — | — | — | 결과만 | — | — |
+| `set_audit_slack_text` | 워크스페이스 | 예 | — | — | — | — | 결과만 | — | — |
+| `delete_departed_memory` | 다른 사람 | 예 | — | — | — | — | 결과만 | — | — |
+| `bootstrap_admin`, `recover_admin`, `set_emergency_admin`, `takeover`, `request_push`, `resolve_push`, `decide_push`, `reopen_pull_request`, `revoke_egress_token`, `resolve_session_env`, `reject_session_env`, `resolve_session_engine_settings`, `refuse_hide_request`, `delete_conversation_records`, `set_agent_access_settings`, `set_agent_engine_settings`, `set_agent_pull_request_settings`, `add_agent_admin`, `remove_agent_admin`, `assign_ownerless_agent_admin`, `bind_credential`, `unbind_credential`, `approve_slack_notice`, `revoke_slack_notice`, `set_team_budget_limit`, `set_github_pull_request_settings`, `set_connection_auto_mode`, `import_mcp_server`, `create_mcp_server`, `disable_mcp_server`, `set_mcp_server_workspaces`, `set_personal_mcp_review_all`, `set_agent_api_connection`, `acknowledge_skill_repository_notice`, `update_extension_sync`, `set_workspace_engine_settings`, `set_env_variable`, `delete_env_variable`, `set_env_variable_grants` | 어느 것이든 | — | — | — | — | — | 결과만 | — | — |
+
+마지막 줄은 이제 쓰지 않는 종류다. 전에 저장된 기록이 있어도 내용은 아무에게도 나오지 않는다.
+
 ## 자리마다의 답을 정하는 코드
 
 자리마다 쓰는 연결과 기억, 답을 보는 사람은 공개 문서의 [자리마다 쓰는 연결과 기억](../../apps/docs/content/docs/agents/access-by-place.mdx)에 있다. 그 쪽의 표와 그림은 `apps/docs/src/lib/access-by-place.ts`를 읽고, `tests/docs-access-by-place.test.ts`가 같은 데이터를 코드의 답과 견준다. 규칙을 바꾸면 이 데이터를 손으로 고친다. 규칙에서 뽑아내지 않는다.

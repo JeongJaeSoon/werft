@@ -1,0 +1,133 @@
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  RECEIPT_OPERATION_VALUES,
+  type ReceiptRead,
+} from "../packages/contracts/src/index.ts";
+import { readsReceipt } from "../packages/platform/src/sessions/receipt-readers.ts";
+import {
+  callerOf,
+  PEOPLE,
+  WORKSPACE,
+} from "../packages/platform/src/testing/decision-world.ts";
+import { receiptReaderRows } from "../scripts/receipt-readers.ts";
+
+const PAGE = readFileSync(
+  join(import.meta.dir, "../docs/architecture/permissions.md"),
+  "utf8",
+);
+
+/** The body of the one table in the section on reading a receipt. */
+const written = (
+  PAGE.split("\n## 기록 하나를 번호로 읽기\n")[1]?.split("\n## ")[0] ?? ""
+)
+  .split("\n")
+  .filter((line) => line.startsWith("|"))
+  .slice(2)
+  .map((line) =>
+    line
+      .slice(1, -1)
+      .split("|")
+      .map((cell) => cell.trim()),
+  );
+
+test("each kind of receipt is read by whom the document says, as the policy answers", async () => {
+  expect(written).toEqual(await receiptReaderRows());
+});
+
+test("the document names every kind once", () => {
+  const named = written.flatMap(([kinds]) =>
+    [...(kinds ?? "").matchAll(/`([a-z_]+)`/g)].map(([, kind]) => kind),
+  );
+  expect(named.toSorted()).toEqual([...RECEIPT_OPERATION_VALUES].sort());
+});
+
+const onWorkspace = (over: Partial<ReceiptRead>): ReceiptRead => ({
+  id: crypto.randomUUID(),
+  operation: "set_web_search",
+  target_ref: {
+    resource: { kind: "workspace", id: WORKSPACE },
+    workspace_id: WORKSPACE,
+  },
+  status: "succeeded",
+  result: {},
+  error: null,
+  created_at: new Date(0).toISOString(),
+  updated_at: new Date(0).toISOString(),
+  ...over,
+});
+/** As the primary owner, where the policy lets everything. */
+const read = (receipt: ReceiptRead) =>
+  readsReceipt(receipt, callerOf("primary"), {
+    did: false,
+    routineAgent: null,
+    allows: async () => true,
+  });
+
+test("a kind, a target or a shape nobody settled a reader for is read by nobody", async () => {
+  expect(await read(onWorkspace({}))).toBe(true);
+  const on = (kind: string) => ({
+    resource: { kind, id: crypto.randomUUID() },
+    workspace_id: WORKSPACE,
+  });
+  const unsettled = [
+    onWorkspace({ operation: "a_kind_of_a_newer_server" }),
+    onWorkspace({ operation: "toString" }),
+    onWorkspace({ target_ref: on("agent") }),
+    onWorkspace({ target_ref: on("constructor") }),
+    // A routine that is gone is no agent's.
+    onWorkspace({ operation: "pause_routine", target_ref: on("routine") }),
+    onWorkspace({
+      operation: "set_surface_binding",
+      target_ref: on("surface_binding"),
+    }),
+    ...[
+      null,
+      "text",
+      [],
+      { agent_id: 1 },
+      { subject: null },
+      { subject: "team:1" },
+      { subject: "user:" },
+      { subject: { kind: "person" } },
+    ].map((result) =>
+      onWorkspace({ operation: "create_api_connection", result }),
+    ),
+  ];
+  for (const receipt of unsettled) {
+    expect([receipt, await read(receipt)]).toEqual([receipt, false]);
+  }
+});
+
+test("an API connection's receipt of an earlier release says whose it is in its subject", async () => {
+  const asked: unknown[] = [];
+  for (const subject of [
+    { kind: "workspace" },
+    { kind: "agent", agent_id: "agent-1" },
+  ]) {
+    await readsReceipt(
+      onWorkspace({ operation: "create_api_connection", result: { subject } }),
+      callerOf("primary"),
+      {
+        did: false,
+        routineAgent: null,
+        allows: async (action, on) => asked.push([action, on.id]) > 0,
+      },
+    );
+  }
+  expect(asked).toEqual([
+    ["api_connection.manage", WORKSPACE],
+    ["agent.manage", "agent-1"],
+  ]);
+});
+
+test("a person's own connection is theirs alone, in whatever case its id was kept", async () => {
+  const connected = (id: string) =>
+    onWorkspace({
+      operation: "set_mcp_default_folder",
+      result: { subject: `user:${id}` },
+    });
+  expect(await read(connected(PEOPLE.primary.toUpperCase()))).toBe(true);
+  expect(await read(connected(PEOPLE.outside))).toBe(false);
+});
