@@ -133,7 +133,7 @@ export const auditEventSchema = z
       }),
     automatic: z.literal(true).optional().meta({
       description:
-        "Only on a receipt of what the platform did by itself, with no one asking, such as revoking a token or syncing a skill from Git. `actor` holds nothing then. Absent from a server older than the field, and from a row whose actor was not recorded.",
+        "Only on a receipt of what the platform did by itself, with no one asking, such as revoking a token or reading a skill repository after a push or once a day. `actor` holds nothing then. Absent from a server older than the field, and from a row that does not tell who asked. What a check of a skill repository wrote because a person asked for the check has that person as `actor.user_id`, with no principal.",
     }),
     counted: z
       .object({

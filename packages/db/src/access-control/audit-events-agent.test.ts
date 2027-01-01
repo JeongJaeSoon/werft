@@ -141,8 +141,8 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
         name: "",
         outcome: "revoked",
       }),
-      await written("register_extension", { by: "sync" }),
-      await written("register_extension", { by: "sync" }, person),
+      await written("register_extension", { by: "env_import" }),
+      await written("register_extension", { by: "env_import" }, person),
       // Such as an operator's command: who did it is not on record.
       await written("revoke_execution", { outcome: "stopped" }),
     ];
@@ -172,6 +172,86 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
 
   const own = (operation: string, result: Record<string, unknown> = {}) =>
     [operation, result] as const;
+  const from = (kind: string, user: string | null = null) => ({
+    kind,
+    user_id: user,
+  });
+  const synced = (kind: string, user: string | null = null) => ({
+    by: "sync",
+    git: { trigger: from(kind, user) },
+  });
+
+  test("what a check someone asked for wrote is that person's, in the list, its count and its filter", async () => {
+    const ownerId = await workspace();
+    const person = randomUUID();
+    const other = randomUUID();
+    const write = (
+      [operation, result]: ReturnType<typeof own>,
+      actor: (typeof receipts.$inferInsert)["actor"] = null,
+    ) =>
+      receipt(ownerId, {
+        operation,
+        targetRef: { resource: { kind: "workspace", id: ownerId } },
+        result,
+        actor,
+      });
+    const theirs = [
+      await write(own("register_extension", synced("manual", person))),
+      // Whatever the kind says: someone asked.
+      await write(own("register_extension", synced("daily", person))),
+      await write(
+        own("approve_extension", {
+          by: "sync",
+          trigger: from("manual", person),
+        }),
+      ),
+      await write(
+        own("set_skill_repository_switch", {
+          by: "sync",
+          trigger: from("ref", person),
+        }),
+      ),
+    ];
+    const signedIn = {
+      ...byAgent(randomUUID()),
+      agent_id: null,
+      actor_user_id: other,
+    };
+    const notTheirs = [
+      await write(own("register_extension", synced("webhook"))),
+      // Who acted is on record, and is not who asked for a check.
+      await write(own("approve_extension", synced("manual", person)), signedIn),
+      await write(own("approve_extension", synced("manual", person)), {
+        ...signedIn,
+        actor_user_id: null,
+      }),
+      // Not a check's receipt.
+      await write(own("update_agent", { trigger: from("manual", person) })),
+    ];
+    const reader = createPostgresAuditLogReader(db);
+    const { items } = await reader.page(ownerId, {}, undefined, 20);
+    for (const row of items) auditEventSchema.parse(row);
+    const rows = new Map(items.map((row) => [row.id, row]));
+    expect(
+      [...theirs, ...notTheirs].map((id) => [
+        rows.get(id)?.actor.user_id,
+        rows.get(id)?.automatic,
+      ]),
+    ).toEqual([
+      ...theirs.map(() => [person, undefined]),
+      [null, true],
+      [other, undefined],
+      [null, undefined],
+      [null, undefined],
+    ]);
+    const filter = { actor_user_id: person };
+    const kept = await reader.page(ownerId, filter, undefined, 20);
+    expect(kept.items.map((row) => row.id).sort()).toEqual([...theirs].sort());
+    expect(await reader.count(ownerId, filter, 100)).toEqual({
+      decision: 0,
+      receipt: theirs.length,
+    });
+  });
 
   describe("who a receipt without an actor is from", () => {
     const marked = async (
@@ -220,7 +300,17 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
         own("revoke_egress_token"),
         own("revoke_mcp_token"),
         own("rotate_egress_ca"),
-        own("register_extension", { by: "sync" }),
+        own("register_extension", synced("webhook")),
+        own("register_extension", synced("daily")),
+        own("approve_extension", { by: "sync", trigger: from("webhook") }),
+        own("set_skill_repository_switch", {
+          by: "sync",
+          trigger: from("push"),
+        }),
+        own("set_skill_repository_switch", {
+          by: "sync",
+          trigger: from("daily"),
+        }),
         own("register_extension", { by: "env_import" }),
         own("resolve_unknown_budget", { by: "reconciler" }),
         own("set_conversation_rollout", { by: "shadow_day" }),
@@ -259,6 +349,11 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
         own("issue_password_reset", { by: "operator_cli" }),
         own("pause"),
         own("register_extension"),
+        own("register_extension", { by: "sync" }),
+        own("register_extension", synced("manual")),
+        own("register_extension", { ...synced("daily"), by: "someone" }),
+        own("approve_extension", { by: "sync" }),
+        own("set_skill_repository_switch", { by: "sync" }),
         own("resolve_unknown_budget", { by: "operator_cli" }),
         own("revoke_execution"),
         own("set_password_login", { by: "operator_cli" }),
