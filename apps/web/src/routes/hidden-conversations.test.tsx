@@ -232,7 +232,7 @@ describe("링크로 찾기", () => {
     const user = await setupUser();
     await user.click(await button("링크로 찾기"));
     const box = await screen.findByRole("textbox", {
-      name: "Slack 메시지 링크, 세션 주소, 세션 ID",
+      name: "대화 링크, Slack 메시지 링크, 세션 ID",
     });
     const find = await button("찾기");
     expect(await whyNot(user, find)).toBe("링크나 세션 ID를 넣으세요.");
@@ -240,7 +240,7 @@ describe("링크로 찾기", () => {
     await user.click(find);
     await waitFor(() =>
       expect(document.querySelector("[data-refusal-note]")?.textContent).toBe(
-        "맞는 대화를 찾지 못했습니다. 받은 링크 전체를 넣었는지 확인하세요.",
+        "맞는 대화를 찾지 못했습니다. 받은 링크 전체를 넣었는지 확인하세요. 그래도 찾지 못하면 대화한 사람에게 그 대화에서 [링크 복사]를 눌러 보내 달라고 하세요.",
       ),
     );
     expect(box.getAttribute("aria-invalid")).toBe("true");
@@ -252,6 +252,24 @@ describe("링크로 찾기", () => {
       new URLSearchParams(history.location.search).get("conversation"),
     ).toBe(link);
   });
+
+  test.each([
+    ["en", /ask the person to press \[Copy link\] in that conversation/],
+    ["ja", /会話した人に、その会話で［リンクをコピー］を押して送るよう/],
+  ] as const)(
+    "대화를 가리키지 않는 주소면 본인에게 링크를 받으라고 말한다(%s)",
+    async (locale, words) => {
+      renderAt(
+        deletionOf(`https://werft.example.invalid/dm/${AGENT.id}`),
+        {
+          ...server(OWNER),
+          [PREVIEW]: () => apiError(404, "NOT_FOUND", "none"),
+        },
+        locale,
+      );
+      await screen.findByText(words);
+    },
+  );
 });
 
 describe("숨긴 대화 목록", () => {
@@ -449,6 +467,9 @@ describe("삭제하기 전 안내", () => {
       "Slack 스레드에서 열린 세션이라면 그 스레드 전체와 거기서 열린 세션이 모두 삭제됩니다.",
     );
     screen.getByText(/^볼 수 없는 대화라 결과를 확인하지 못한 일이 있는지/);
+    screen.getByText(
+      "있으면 그대로 남습니다. 부탁한 사람에게 Slack에서 직접 삭제해 달라고 하세요.",
+    );
     await button("기억 보기");
     await button("7일 뒤 삭제");
     const main = screen.getByRole("main").textContent;
@@ -481,6 +502,29 @@ describe("삭제하기 전 안내", () => {
       cleanup();
     }
   });
+
+  test.each([
+    ["ko", "남는 항목", "Slack에 올라간 글"],
+    ["en", "Kept", "Messages in Slack"],
+    ["ja", "残る項目", "Slack に投稿されたメッセージ"],
+  ] as const)(
+    "Slack에 글이 있는 1:1에서만 그 글이 남는다고 말한다(%s)",
+    async (locale, stays, words) => {
+      for (const in_slack of [true, false]) {
+        const conversation = conversationOf({
+          place: { kind: "dm", channel_name: null, thread_url: null, in_slack },
+        });
+        renderAt(
+          deletionOf(conversation.session_id as string),
+          shownServer(OWNER, conversation),
+          locale,
+        );
+        await screen.findByRole("heading", { name: stays });
+        expect(screen.queryByText(words) !== null).toBe(in_slack);
+        cleanup();
+      }
+    },
+  );
 
   test.each([
     ["channel", true],
@@ -793,6 +837,39 @@ describe("숨긴 한 대화", () => {
     await button("기억 보기");
     await button("대화 삭제");
   });
+
+  test.each([
+    ["ko", "링크 복사"],
+    ["en", "Copy link"],
+    ["ja", "リンクをコピー"],
+  ] as const)(
+    "자기 1:1이면 숨긴 뒤에도 그 링크를 복사한다(%s)",
+    async (locale, name) => {
+      const topic_id = crypto.randomUUID();
+      const conversation = conversationOf({
+        topic_id: topic_id as HidingConversationView["topic_id"],
+        place: { kind: "dm", channel_name: null, thread_url: null },
+      });
+      renderAt(
+        one,
+        oneServer(MEMBER, () => ({ ...row, conversation })),
+        locale,
+      );
+      const user = await setupUser();
+      await user.click(await button(name));
+      expect(await navigator.clipboard.readText()).toBe(
+        `${window.location.origin}/dm/${AGENT.id}?topic=${topic_id}`,
+      );
+      cleanup();
+      renderAt(
+        one,
+        oneServer(MEMBER, () => row),
+        locale,
+      );
+      await screen.findAllByText(short(row.name_id));
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    },
+  );
 
   test("멤버는 자기 대화를 되살릴 수만 있고, 예약된 삭제는 오너가 취소할 수 있다고 본다", async () => {
     renderAt(

@@ -83,7 +83,7 @@ export function OpenThread({
         <ThreadsHead thread={{ fromList }} renderBack={back} />
         <div className="py-4">
           {thread === null ? (
-            <MissingThread topicId={topicId} />
+            <MissingThread agentId={agentId} topicId={topicId} />
           ) : alone.isError ? (
             <LoadFailure
               error={alone.error}

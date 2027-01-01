@@ -21,12 +21,20 @@ Hide or delete a conversation from the menu of the session's screen or of the on
 | The one-to-one conversation of someone who left | The primary owner, with a written reason | The primary owner, with a written reason |
 
 - Agents and API keys can do neither.
-- **If you are not an owner**, hide your own conversation, and send its link to an owner when it has to be deleted.
-- **An owner given a link** enters the Slack message link, session address or session ID in **Find by link** under **Sessions > Hidden conversations** and deletes it. A conversation they cannot see is shown without its content, its title or whose it is.
+- **If you are not an owner**, hide your own conversation, and send [its link](#link) to an owner when it has to be deleted.
+- **An owner given a link** enters that link or a session ID in **Find by link** under **Sessions > Hidden conversations** and deletes it. A conversation they cannot see is shown without its content, its title or whose it is.
 - **When an owner is in the private channel**, that owner deletes it. A channel that Slack says was deleted counts as having no owner. When the app has left the channel or its members cannot be checked, the deletion is refused. Invite the app again, then try again.
 - **To hide a conversation in a private channel**, you have to be an owner who is in that channel and has [linked their Slack account](/my-account) to Werft.
 - **A session opened from a Slack channel's thread**, even one only one person sees, is hidden and deleted by whoever can do so with the thread. The whole thread and every session opened from it go together.
 - **Someone who left** is a person who was [deactivated](/members#offboarding), not one who is suspended. Find their conversation by its link or session ID. The written reason is kept where the reasons of [Audit view](/audit#audit-view) are, so do not copy content into it. When the person comes back, hiding and restoring are theirs again.
+
+### The link to send an owner [#link]
+
+- **A one-to-one conversation held in the console**: press **Copy link** at the top of the conversation or of the thread. For a hidden one, copy it from the line left in the conversation, or open it under **My sessions > Hidden conversations**.
+- **A conversation held in Slack**: copy the link of a Slack message. A one-to-one conversation's link can be copied in the console as well.
+- **A session**: send the address of the session's page, or the session ID.
+
+The address the browser shows when you open a one-to-one conversation with an agent may not say which conversation it is. Nothing is found by such an address, so send the one from **Copy link**.
 
 ## What goes together [#together]
 

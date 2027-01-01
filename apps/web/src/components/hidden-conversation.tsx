@@ -388,12 +388,14 @@ export function staysRows(
   const { place, pull_request_urls: pulls } = conversation;
   const unseen = conversation.routine_count - conversation.routines.length;
   return [
-    place.thread_url ? (
+    place.thread_url || place.in_slack ? (
       <SettingRow
         key="slack"
         title={t("hiddenConversations.slack")}
         description={t("hiddenConversations.slackHint")}
-        actions={<SlackThreadButton url={place.thread_url} />}
+        actions={
+          place.thread_url ? <SlackThreadButton url={place.thread_url} /> : null
+        }
       />
     ) : null,
     pulls.length > 0 ? (

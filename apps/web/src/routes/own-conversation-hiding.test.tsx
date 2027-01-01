@@ -244,44 +244,91 @@ describe("숨긴 세션의 옛 링크", () => {
 describe("나와 에이전트의 대화", () => {
   const agent = agentListItem({ name: "배포 지기", dm_enabled: true });
   const shown = crypto.randomUUID();
-  const at = (hidden_topics: readonly object[], routes: Routes) =>
-    renderAt(`/dm/${agent.id}`, {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/agents": () => json(200, { items: [agent], next_cursor: null }),
-      "GET /v1/sessions": () => json(200, { items: [], next_cursor: null }),
-      [`GET /v1/agents/${agent.id}/dm/threads`]: () =>
-        json(200, { items: [], next_cursor: null }),
-      [`GET /v1/agents/${agent.id}/dm/talk`]: () =>
-        json(
-          200,
-          readDmTalkResponseSchema.parse({
-            items: [
-              {
-                kind: "message",
-                id: crypto.randomUUID(),
-                topic_id: shown,
-                source: "web",
-                sent_at: "2026-12-09T05:00:00.000Z",
-                body: "지금 뭐 하고 있어?",
-                body_state: null,
-                slack: null,
-                mirror: "not_target",
-                not_started: null,
-                threads: [],
-                turns: [],
-              },
-            ],
-            next_cursor: null,
-            topic_id: shown,
-            in_slack: null,
-            hidden_topics,
-            open: false,
-            dm_enabled: true,
-            rollout_on: true,
-          }),
-        ),
-      ...routes,
-    });
+  const at = (
+    hidden_topics: readonly object[],
+    routes: Routes,
+    locale: "ko" | "en" | "ja" = "ko",
+    search = "",
+  ) =>
+    renderAt(
+      `/dm/${agent.id}${search}`,
+      {
+        "GET /v1/auth/me": () => json(200, memberMe()),
+        "GET /v1/agents": () =>
+          json(200, { items: [agent], next_cursor: null }),
+        "GET /v1/sessions": () => json(200, { items: [], next_cursor: null }),
+        [`GET /v1/agents/${agent.id}/dm/threads`]: () =>
+          json(200, { items: [], next_cursor: null }),
+        [`GET /v1/agents/${agent.id}/dm/talk`]: () =>
+          json(
+            200,
+            readDmTalkResponseSchema.parse({
+              items: [
+                {
+                  kind: "message",
+                  id: crypto.randomUUID(),
+                  topic_id: shown,
+                  source: "web",
+                  sent_at: "2026-12-09T05:00:00.000Z",
+                  body: "지금 뭐 하고 있어?",
+                  body_state: null,
+                  slack: null,
+                  mirror: "not_target",
+                  not_started: null,
+                  threads: [],
+                  turns: [],
+                },
+              ],
+              next_cursor: null,
+              topic_id: shown,
+              in_slack: null,
+              hidden_topics,
+              open: false,
+              dm_enabled: true,
+              rollout_on: true,
+            }),
+          ),
+        ...routes,
+      },
+      locale,
+    );
+
+  test.each([
+    ["ko", "링크 복사"],
+    ["en", "Copy link"],
+    ["ja", "リンクをコピー"],
+  ] as const)(
+    "보이는 대화와 숨긴 대화의 링크를 복사하고, 삭제된 것에는 없다(%s)",
+    async (locale, name) => {
+      const hidden = (deletion: ConversationDeletion | null) => ({
+        topic_id: crypto.randomUUID(),
+        started_at: "2026-12-08T05:00:00.000Z",
+        hidden_at: LATER,
+        deletion,
+        in_slack: false,
+      });
+      const kept = hidden(null);
+      at([kept, hidden("deleted")], { [HIDING]: told() }, locale);
+      const user = await setupUser();
+      const copied: string[] = [];
+      for (const link of await screen.findAllByRole("button", { name })) {
+        await user.click(link);
+        copied.push(await navigator.clipboard.readText());
+      }
+      const at_ = `${window.location.origin}/dm/${agent.id}?topic=`;
+      expect(copied.sort()).toEqual(
+        [`${at_}${shown}`, `${at_}${kept.topic_id}`].sort(),
+      );
+    },
+  );
+
+  test("대화 자체의 링크는 그 대화를 열고, 스레드로 찾지 않는다", async () => {
+    const { api } = at([], { [HIDING]: told() }, "ko", `?topic=${shown}`);
+    await screen.findByText("지금 뭐 하고 있어?");
+    await screen.findByRole("heading", { name: "스레드" });
+    expect(screen.queryByText("이 스레드를 찾을 수 없습니다")).toBeNull();
+    expect(written(api.calls)).toEqual([]);
+  });
 
   test("대화의 처음에서 숨기고, 스레드가 남으면 그렇다고 말한다", async () => {
     const id = crypto.randomUUID();
@@ -344,7 +391,7 @@ describe("나와 에이전트의 대화", () => {
     const list = await screen.findByRole("list", { name: "글" });
     const lines = [...list.children].map((line) => line.textContent ?? "");
     expect(lines[0]).toBe(
-      "여기 있던 대화를 숨겼습니다. 에이전트도 더는 읽지 않습니다. 숨긴 대화에서 보기",
+      "여기 있던 대화를 숨겼습니다. 에이전트도 더는 읽지 않습니다. 숨긴 대화에서 보기 링크 복사",
     );
     expect(lines[1]).toBe("여기 있던 대화는 삭제되어 되살릴 수 없습니다.");
     expect(lines.some((line) => line.includes("지금 뭐 하고 있어?"))).toBe(

@@ -3,6 +3,9 @@
  * remembers of it.
  */
 export const hiddenConversationsKo = {
+  "hiddenConversations.copyLink": "링크 복사",
+  "hiddenConversations.copyLinkFailed":
+    "링크를 복사하지 못했습니다. 다시 눌러 보세요.",
   "hiddenConversations.hide": "대화 숨기기",
   "hiddenConversations.restore": "되살리기",
   "hiddenConversations.desc":
@@ -34,13 +37,13 @@ export const hiddenConversationsKo = {
   "hiddenConversations.place.routine": "루틴이 연 세션",
 
   "hiddenConversations.byLink": "링크로 찾기",
-  "hiddenConversations.find": "Slack 메시지 링크, 세션 주소, 세션 ID",
+  "hiddenConversations.find": "대화 링크, Slack 메시지 링크, 세션 ID",
   "hiddenConversations.findHint":
     "멤버가 자기 대화를 삭제해 달라고 보낸 링크를 넣으세요. 볼 수 없는 대화는 내용이 보이지 않습니다.",
   "hiddenConversations.findAction": "찾기",
   "hiddenConversations.findEmpty": "링크나 세션 ID를 넣으세요.",
   "hiddenConversations.findNone":
-    "맞는 대화를 찾지 못했습니다. 받은 링크 전체를 넣었는지 확인하세요.",
+    "맞는 대화를 찾지 못했습니다. 받은 링크 전체를 넣었는지 확인하세요. 그래도 찾지 못하면 대화한 사람에게 그 대화에서 [링크 복사]를 눌러 보내 달라고 하세요.",
   "hiddenConversations.given": "받은 링크나 ID",
   "hiddenConversations.unseenHint":
     "내가 볼 수 없는 대화입니다. 내용도, 누구의 대화인지도 보이지 않습니다. 링크나 ID가 맞는지 부탁한 사람에게 확인하세요.",
@@ -230,6 +233,8 @@ export const hiddenConversationsEn: Record<
   keyof typeof hiddenConversationsKo,
   string
 > = {
+  "hiddenConversations.copyLink": "Copy link",
+  "hiddenConversations.copyLinkFailed": "Could not copy the link. Try again.",
   "hiddenConversations.hide": "Hide conversation",
   "hiddenConversations.restore": "Restore",
   "hiddenConversations.desc":
@@ -261,13 +266,14 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.place.routine": "Session opened by a routine",
 
   "hiddenConversations.byLink": "Find by link",
-  "hiddenConversations.find": "Slack message link, session address or ID",
+  "hiddenConversations.find":
+    "Conversation link, Slack message link or session ID",
   "hiddenConversations.findHint":
     "Enter the link a member sent you to have their conversation deleted. If you cannot see the conversation, its content is not shown.",
   "hiddenConversations.findAction": "Find",
   "hiddenConversations.findEmpty": "Enter a link or a session ID.",
   "hiddenConversations.findNone":
-    "No conversation found. Check that you entered the whole link.",
+    "No conversation found. Check that you entered the whole link. If it still cannot be found, ask the person to press [Copy link] in that conversation and send it to you.",
   "hiddenConversations.given": "The link or ID you got",
   "hiddenConversations.unseenHint":
     "You cannot see this conversation. Its content and the person it belongs to are not shown. Check the link or ID with the person who asked.",
@@ -469,6 +475,9 @@ export const hiddenConversationsJa: Record<
   keyof typeof hiddenConversationsKo,
   string
 > = {
+  "hiddenConversations.copyLink": "リンクをコピー",
+  "hiddenConversations.copyLinkFailed":
+    "リンクをコピーできませんでした。もう一度押してください。",
   "hiddenConversations.hide": "会話を非表示にする",
   "hiddenConversations.restore": "元に戻す",
   "hiddenConversations.desc":
@@ -501,14 +510,14 @@ export const hiddenConversationsJa: Record<
 
   "hiddenConversations.byLink": "リンクで探す",
   "hiddenConversations.find":
-    "Slack のメッセージリンク、セッションの URL、セッション ID",
+    "会話のリンク、Slack のメッセージリンク、セッション ID",
   "hiddenConversations.findHint":
     "メンバーが自分の会話の削除を頼むために送ったリンクを入力してください。閲覧できない会話の内容は表示されません。",
   "hiddenConversations.findAction": "探す",
   "hiddenConversations.findEmpty":
     "リンクまたはセッション ID を入力してください。",
   "hiddenConversations.findNone":
-    "会話が見つかりません。受け取ったリンク全体を入力したか確認してください。",
+    "会話が見つかりません。受け取ったリンク全体を入力したか確認してください。それでも見つからない場合は、会話した人に、その会話で［リンクをコピー］を押して送るよう頼んでください。",
   "hiddenConversations.given": "受け取ったリンクまたは ID",
   "hiddenConversations.unseenHint":
     "自分が閲覧できない会話です。内容も、誰の会話かも表示しません。リンクや ID が正しいか、依頼した人に確認してください。",

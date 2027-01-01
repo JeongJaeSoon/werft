@@ -12,6 +12,7 @@ import { shortSessionId } from "@werft-ai/react/components";
 import {
   Button,
   Code,
+  CopyButton,
   formatTableDateTime,
   Page,
   PageBreadcrumb,
@@ -139,8 +140,44 @@ export function useSessionHideMenu(sessionId: string): SessionHostMenu {
   };
 }
 
-/** The same on the line a DM topic begins with. */
-export function TopicActs({ topicId }: { readonly topicId: string }) {
+/**
+ * Copies the address of a person's own 1:1, or of a thread in it, which an
+ * owner who sees neither finds it by.
+ */
+export function CopyTopicLink({
+  agentId,
+  topicId,
+}: {
+  readonly agentId: string;
+  readonly topicId: string;
+}) {
+  const { t } = useI18n();
+  const notify = useNotify();
+  return (
+    <CopyButton
+      variant="link"
+      size="sm"
+      className="h-auto p-0 text-caption"
+      icon="none"
+      label={t("hiddenConversations.copyLink")}
+      copiedLabel={t("agent.card.copied")}
+      value={`${window.location.origin}/dm/${agentId}?topic=${topicId}`}
+      onResult={(copied) => {
+        if (!copied)
+          notify(t("hiddenConversations.copyLinkFailed"), { tone: "error" });
+      }}
+    />
+  );
+}
+
+/** The same on the line a DM topic begins with, and its link. */
+export function TopicActs({
+  agentId,
+  topicId,
+}: {
+  readonly agentId: string;
+  readonly topicId: string;
+}) {
   const { t } = useI18n();
   const { hide, remove } = useConversationActs(topicId);
   const link = (label: string, act: () => void) => (
@@ -154,9 +191,9 @@ export function TopicActs({ topicId }: { readonly topicId: string }) {
       {label}
     </Button>
   );
-  if (!hide && !remove) return null;
   return (
     <span className="inline-flex gap-3">
+      <CopyTopicLink agentId={agentId} topicId={topicId} />
       {hide ? link(t("hiddenConversations.hide"), hide) : null}
       {remove ? link(t("hiddenConversations.delete"), remove) : null}
     </span>
@@ -248,9 +285,14 @@ export function HiddenSession({
 
 /** Where a hidden topic was in the person's own DM, who brings it back. */
 export function HiddenTopicText({
+  agentId,
+  topicId,
   deletion,
   in_slack,
-}: Pick<DmHiddenTopic, "deletion" | "in_slack">) {
+}: Pick<DmHiddenTopic, "deletion" | "in_slack"> & {
+  readonly agentId: string;
+  readonly topicId: string;
+}) {
   const { t } = useI18n();
   return (
     <Text as="span" variant="meta">
@@ -265,7 +307,8 @@ export function HiddenTopicText({
             <Link to="/sessions/hidden">
               {t("hiddenConversations.gone.open")}
             </Link>
-          </TextLink>
+          </TextLink>{" "}
+          <CopyTopicLink agentId={agentId} topicId={topicId} />
         </>
       )}
     </Text>
@@ -274,15 +317,25 @@ export function HiddenTopicText({
 
 /** In place of one topic of a DM: hidden, or not there at all. */
 export function MissingTopic({
+  agentId,
   topicId,
   notFound,
 }: {
+  readonly agentId: string;
   readonly topicId: string;
   readonly notFound: ReactNode;
 }) {
   const { client } = useWerft();
   const read = useQuery(hidingQuery(client, topicId));
   const hidden = read.data?.hidden;
-  if (hidden) return <HiddenTopicText {...hidden} />;
+  if (hidden)
+    return (
+      <HiddenTopicText
+        agentId={agentId}
+        topicId={topicId}
+        deletion={hidden.deletion}
+        in_slack={hidden.in_slack}
+      />
+    );
   return read.isPending ? null : notFound;
 }

@@ -100,10 +100,17 @@ const inOrder = (read: ReturnType<typeof useTopic>) =>
   [...(read.data?.pages ?? [])].reverse().flatMap((page) => page.messages);
 
 /** In place of a thread that is not the reader's, was never one, or is hidden. */
-export function MissingThread({ topicId }: { readonly topicId: string }) {
+export function MissingThread({
+  agentId,
+  topicId,
+}: {
+  readonly agentId: string;
+  readonly topicId: string;
+}) {
   const { t } = useI18n();
   return (
     <MissingTopic
+      agentId={agentId}
       topicId={topicId}
       notFound={
         <div data-status="not-found" className="flex flex-col gap-1">
@@ -115,11 +122,17 @@ export function MissingThread({ topicId }: { readonly topicId: string }) {
   );
 }
 
-/** Hides or deletes the thread, first in its scroll. */
-function HideLine({ topicId }: { readonly topicId: string }) {
+/** The thread's link, and hiding or deleting it, first in its scroll. */
+function HideLine({
+  agentId,
+  topicId,
+}: {
+  readonly agentId: string;
+  readonly topicId: string;
+}) {
   return (
-    <div className="flex flex-none justify-center text-caption text-muted-foreground empty:hidden">
-      <TopicActs topicId={topicId} />
+    <div className="flex flex-none justify-center text-caption text-muted-foreground">
+      <TopicActs agentId={agentId} topicId={topicId} />
     </div>
   );
 }
@@ -138,7 +151,7 @@ export function DmConversation({
   const last = messages.at(-1);
   const newest = read.data?.pages[0];
   if (isApiError(read.error, "NOT_FOUND"))
-    return <MissingThread topicId={topicId} />;
+    return <MissingThread agentId={agent.id} topicId={topicId} />;
   if (newest === undefined)
     return read.isPending ? (
       <Skeleton lines={4} label={t("status.loading.title")} />
@@ -150,7 +163,7 @@ export function DmConversation({
       scope={topicId}
       latest={`${last?.id ?? last?.sent_at ?? ""}/${last?.turns.length ?? 0}/${last?.turns.at(-1)?.state ?? ""}`}
       read={read}
-      head={<HideLine topicId={topicId} />}
+      head={<HideLine agentId={agent.id} topicId={topicId} />}
       foot={
         <ThreadComposer
           agent={agent}
@@ -209,8 +222,8 @@ export function TopicLead({
   const read = useTopic(agent.id, topicId);
   const messages = inOrder(read).filter(answeredHere);
   return (
-    <div className="flex flex-col gap-4 empty:hidden not-empty:pb-6">
-      <HideLine topicId={topicId} />
+    <div className="flex flex-col gap-4 pb-6">
+      <HideLine agentId={agent.id} topicId={topicId} />
       {read.isError ? (
         <LoadFailure
           error={read.error}
