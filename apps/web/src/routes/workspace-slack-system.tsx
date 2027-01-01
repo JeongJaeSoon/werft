@@ -233,6 +233,14 @@ function Standing({
         ? t("slackSystem.installedAt", { at })
         : t("slackSystem.installedBy", { who: install.installed_by, at }),
   ].filter((part) => part !== null);
+  const standing =
+    state === "connected" ? (
+      <StatusText status="done">{t("slackSystem.connected")}</StatusText>
+    ) : state === "disconnected" ? (
+      <StatusText status="failed">{t("slackSystem.broken")}</StatusText>
+    ) : (
+      <StatusText status="idle">{t("slackSystem.notInstalled")}</StatusText>
+    );
   return (
     <RowListItem className="flex-nowrap gap-3">
       <img
@@ -240,24 +248,21 @@ function Standing({
         alt=""
         className="size-(--werft-size-tile-two-line) shrink-0 self-start rounded-control"
       />
-      <div className="flex min-w-0 flex-1 flex-col">
+      {/* The state stands by the name on a phone, and ends the row elsewhere. */}
+      <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,max-content)_1fr] items-center gap-x-2 md:grid-cols-[minmax(0,1fr)_auto] md:gap-x-3">
         <Text as="span" weight="medium" className="wrap-anywhere">
           {appNameOf(app, t)}
         </Text>
-        {parts.length > 0 ? (
-          <Text variant="meta" className="wrap-anywhere">
-            {parts.join(" · ")}
-          </Text>
-        ) : null}
-        <Text variant="meta">{t("slackSystem.nameRule")}</Text>
+        <div className="md:row-span-2">{standing}</div>
+        <div className="flex min-w-0 flex-col max-md:col-span-2">
+          {parts.length > 0 ? (
+            <Text variant="meta" className="wrap-anywhere">
+              {parts.join(" · ")}
+            </Text>
+          ) : null}
+          <Text variant="meta">{t("slackSystem.nameRule")}</Text>
+        </div>
       </div>
-      {state === "connected" ? (
-        <StatusText status="done">{t("slackSystem.connected")}</StatusText>
-      ) : state === "disconnected" ? (
-        <StatusText status="failed">{t("slackSystem.broken")}</StatusText>
-      ) : (
-        <StatusText status="idle">{t("slackSystem.notInstalled")}</StatusText>
-      )}
     </RowListItem>
   );
 }

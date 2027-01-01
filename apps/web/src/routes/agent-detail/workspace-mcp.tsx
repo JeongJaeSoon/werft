@@ -364,10 +364,15 @@ function ServerRow({
     ? null
     : own
       ? own.state === "active"
-        ? (own.tool_count ?? (server.tool_count || null))
+        ? own.tool_count === undefined
+          ? // An older server does not say.
+            server.tool_count || null
+          : own.tool_count
         : 0
       : server.tool_count -
-        server.tools.filter((tool) => tool.unavailable).length;
+        server.tools.filter(
+          (tool) => tool.unavailable && !tool.agent_account_only,
+        ).length;
   const state = server.unchecked ? (
     <StatusText status="wait">{t("workspaceMcp.unchecked.check")}</StatusText>
   ) : (

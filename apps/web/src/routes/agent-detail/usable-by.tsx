@@ -97,6 +97,7 @@ export function UsableByRows({
         usage={read.usage}
         notify={notify}
         note={note ?? t("agentUsage.note")}
+        keeps={note ?? t("agentUsage.confirmKeeps")}
       />
     );
   return (
@@ -118,11 +119,14 @@ function UsageRows({
   usage,
   notify,
   note,
+  keeps,
 }: {
   readonly agentId: string;
   readonly usage: AgentUsage;
   readonly notify: Notify;
   readonly note: string;
+  /** Who can still use it once it is narrowed. */
+  readonly keeps: string;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -325,7 +329,7 @@ function UsageRows({
         title={t("agentUsage.confirmTitle")}
         consequence={[
           t("agentUsage.confirm"),
-          ...(narrows ? [t("agentUsage.confirmNarrow")] : []),
+          ...(narrows ? [t("agentUsage.confirmNarrow"), keeps] : []),
         ].join(" ")}
         confirmLabel={t("agentUsage.save")}
         cancelLabel={t("common.cancel")}

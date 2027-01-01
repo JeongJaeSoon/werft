@@ -411,10 +411,13 @@ describe("Slack management", () => {
   ] as const)(
     "에이전트 멤버가 %s이면, 채널에 있어도 팀 밖의 사람은 쓰지 못한다는 안내는 %s일 때만 나온다",
     async (_, scope, told) => {
+      let read = false;
       renderAt(DETAIL, {
         ...routes(APP, true),
-        [`GET ${PATH}/usage`]: () =>
-          json(200, { scope, teams: [], revision: 1 }),
+        [`GET ${PATH}/usage`]: () => {
+          read = true;
+          return json(200, { scope, teams: [], revision: 1 });
+        },
       });
       const section = (
         await screen.findByRole("heading", { level: 2, name: "채널" })
@@ -423,6 +426,9 @@ describe("Slack management", () => {
         within(section).queryByText(
           /^채널에 있어도 고른 팀 밖의 사람은 이 에이전트를 쓰지 못합니다\./,
         );
+      // Said only once the usage is read: absent before that proves nothing.
+      await waitFor(() => expect(read).toBe(true));
+      await act(async () => {});
       await waitFor(() => expect(notice() !== null).toBe(told));
     },
   );

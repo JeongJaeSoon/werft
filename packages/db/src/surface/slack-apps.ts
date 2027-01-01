@@ -1089,16 +1089,19 @@ export function createPostgresSlackAppStore(
       madeApps(
         db,
         workspaceId,
-        or(
-          // Only an earlier release leaves a row here: its delete was cut
-          // short, and no cleanup of it was stored.
-          eq(slackApps.state, "deleting"),
-          inArray(
-            slackApps.id,
-            db
-              .select({ id: slackAppCleanups.slackAppId })
-              .from(slackAppCleanups)
-              .where(isNull(slackAppCleanups.nextAt)),
+        and(
+          inArray(slackApps.kind, [...SLACK_APP_KIND_VALUES]),
+          or(
+            // Only an earlier release leaves a row here: its delete was cut
+            // short, and no cleanup of it was stored.
+            eq(slackApps.state, "deleting"),
+            inArray(
+              slackApps.id,
+              db
+                .select({ id: slackAppCleanups.slackAppId })
+                .from(slackAppCleanups)
+                .where(isNull(slackAppCleanups.nextAt)),
+            ),
           ),
         ),
       ),

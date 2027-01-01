@@ -240,10 +240,12 @@ export type WorkspaceMcpHeldToolList = Omit<
    */
   on?: readonly string[];
   /**
-   * Its account was disconnected and the list still shows. Absent where the
-   * agent went to another managing team, whose own the account never was.
+   * Its account was disconnected and the list still shows, while this is the
+   * connection's generation: any later write to the connection hides it. Absent
+   * where the agent went to another managing team, whose own the account never
+   * was.
    */
-  kept?: true;
+  kept?: number;
   generation: number;
   /** ISO 8601. */
   readAt: string;

@@ -459,6 +459,7 @@ const PAY_BOX = ["checkbox", "결제"] as const;
 
 const STOPS =
   "선택한 팀 밖의 사람이 시킨 일은 돌던 중이라도 멈추고, 그 사람은 새로 부르거나 입력할 수 없습니다.";
+const KEEPS = "담당 팀, 에이전트 관리자, 오너는 계속 쓸 수 있습니다.";
 
 // What it says is what `interruptRevokedTurns` does.
 test.each<
@@ -505,6 +506,7 @@ test.each<
       name: "에이전트 멤버를 바꿀까요?",
     });
     expect(dialog.textContent?.includes(STOPS)).toBe(stops);
+    expect(dialog.textContent?.includes(KEEPS)).toBe(stops);
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     await waitFor(() =>
       expect(api.calls.filter((call) => call.method === "PUT")).toHaveLength(1),
