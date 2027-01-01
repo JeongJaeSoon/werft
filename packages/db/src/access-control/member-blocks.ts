@@ -1,8 +1,13 @@
+import {
+  MEMBER_REPLACED,
+  MEMBER_SIGN_IN_REPLACED,
+  type MemberReplaced,
+} from "@werft-ai/contracts";
 import type { LiveMembership, MembershipRole } from "@werft-ai/platform";
 import { and, asc, eq, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { memberships, passwordResets } from "../schema.ts";
+import { memberships, passwordResets, users } from "../schema.ts";
 
 /** When both a membership and its account are off, the later of the two. */
 export const DEPARTED_AT = sql`greatest("memberships"."disabled_at",
@@ -28,7 +33,16 @@ export const BLOCK_OFF = {
 export const MEMBERSHIP_ON = {
   disabledAt: null,
   disabledVia: null,
+  disabledBy: null,
+  disabledByAt: null,
   ...BLOCK_OFF,
+};
+
+/** An account turned on again. */
+export const ACCOUNT_ON = {
+  disabledAt: null,
+  disabledBy: null,
+  disabledByAt: null,
 };
 
 /** Turned on again by the company's word: whatever their role was, a member. */
@@ -55,14 +69,37 @@ export async function revokePasswordLinks(
 }
 
 /**
+ * What of the person's a new account took, which keeps theirs off: their
+ * address (`replaced`), or a sign-in alone.
+ */
+export const REPLACED_IN = sql<MemberReplaced | null>`CASE
+  WHEN ${users.succeededBy} IS NULL THEN NULL
+  WHEN ${users.formerEmail} IS NULL THEN ${MEMBER_SIGN_IN_REPLACED}
+  ELSE ${MEMBER_REPLACED} END`;
+
+export async function replacedIn(
+  db: Database,
+  userId: string,
+): Promise<MemberReplaced | null> {
+  const [row] = await db
+    .select({ replaced: REPLACED_IN })
+    .from(users)
+    .where(eq(users.id, userId));
+  return row?.replaced ?? null;
+}
+
+/**
  * Whether signing in and making a personal API key are off for the person: a
- * membership they still have is blocked. Ask with their user row locked. The
- * password sign-in closed passwords leave open does not ask.
+ * membership they still have is blocked, or a new account took the place of
+ * this one, which then opens for nobody even while it is on. Ask with their
+ * user row locked. The password sign-in closed passwords leave open does not
+ * ask.
  */
 export async function signInBlocked(
   db: Database,
   userId: string,
 ): Promise<boolean> {
+  if ((await replacedIn(db, userId)) !== null) return true;
   const [row] = await db
     .select({ id: memberships.userId })
     .from(memberships)

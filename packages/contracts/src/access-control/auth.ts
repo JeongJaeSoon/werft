@@ -22,10 +22,12 @@ import {
   passwordLoginSchema,
 } from "./login-providers.ts";
 import {
+  acceptInviteRequestSchema,
   displayNameInputSchema,
   displayNameSchema,
   emailSchema,
   inviteTokenSchema,
+  newEmailSchema,
   passwordSchema,
 } from "./people.ts";
 import { webSessionIdSchema } from "./turn-requester.ts";
@@ -98,11 +100,13 @@ export const setupLinkCheckRequestSchema = z
 export const bootstrapRequestSchema = z
   .object({
     setup_token: setupTokenSchema,
-    email: emailSchema,
+    email: newEmailSchema,
     password: passwordSchema,
     display_name: displayNameInputSchema,
     workspace_name: workspaceNameInputSchema,
-    workspace_slug: workspaceSlugSchema,
+    workspace_slug: workspaceSlugSchema.optional().meta({
+      description: "Made from `workspace_name` when left out.",
+    }),
   })
   .strict();
 export const bootstrapResponseSchema = z
@@ -627,6 +631,19 @@ export const acceptInviteResponseSchema = z
     user_id: userIdSchema,
     workspace: workspaceSchema,
     role: workspaceRoleSchema,
+  })
+  .strict();
+
+export const checkInviteRequestSchema = acceptInviteRequestSchema.pick({
+  token: true,
+});
+export const checkInviteResponseSchema = z
+  .object({
+    workspace_name: z.string(),
+    email_hint: z.string().meta({
+      description:
+        "The invited email with all but the first letter of the part before the `@` left out, such as `k***@example.com`.",
+    }),
   })
   .strict();
 

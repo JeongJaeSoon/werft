@@ -6,6 +6,16 @@ import { workspaceRoleSchema } from "./authorization.ts";
 // own, so a form that only asks for these does not carry the settings.
 
 export const emailSchema = z.email().max(254);
+/** Where the address is of an account whose own went to a newer one. */
+export const FORMER_EMAIL_DOMAIN = "former.invalid";
+/** Whether it is such an address, which nobody has and nobody can be given. */
+export const isFormerEmail = (email: string): boolean =>
+  email.trim().toLowerCase().endsWith(`@${FORMER_EMAIL_DOMAIN}`);
+/** An address an account is to be made or opened with. */
+export const newEmailSchema = emailSchema.refine(
+  (email) => !isFormerEmail(email),
+  `must not be at ${FORMER_EMAIL_DOMAIN}`,
+);
 /** Emails are compared lower-cased; store what this returns. */
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
@@ -73,7 +83,7 @@ export const passwordSchema = z
 
 export const inviteTokenSchema = z.string().min(32).max(256);
 export const createInviteRequestSchema = z
-  .object({ email: emailSchema, role: workspaceRoleSchema })
+  .object({ email: newEmailSchema, role: workspaceRoleSchema })
   .strict();
 
 /**

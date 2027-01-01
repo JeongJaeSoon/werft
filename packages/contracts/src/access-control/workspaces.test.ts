@@ -420,6 +420,16 @@ describe("auth requests", () => {
       bootstrapRequestSchema.safeParse({ ...body, password: "short" }).success,
     ).toBe(false);
     expect(PASSWORD.length).toBeGreaterThanOrEqual(PASSWORD_MIN_LENGTH);
+    for (const email of ["a@former.invalid", "A@FORMER.INVALID"]) {
+      expect(bootstrapRequestSchema.safeParse({ ...body, email }).success).toBe(
+        false,
+      );
+      expect(
+        createInviteRequestSchema.safeParse({ email, role: "member" }).success,
+      ).toBe(false);
+    }
+    const near = { email: "a@former.example", role: "member" };
+    expect(createInviteRequestSchema.safeParse(near).success).toBe(true);
   });
 
   test("login is closed and an invite never forces a new password", () => {

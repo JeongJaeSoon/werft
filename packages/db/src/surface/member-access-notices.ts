@@ -55,6 +55,8 @@ export async function tellOwnersOfAccess(
     await gather(tx, workspaceId, providerId, owners, {
       disabled: notice.how === "disabled" ? [name] : [],
       blocked: notice.how === "blocked" ? [name] : [],
+      ...(notice.how === "blocked" &&
+        notice.primary_owner && { blocked_primary_owner: name }),
       invites: notice.how === "disabled" ? notice.invites : 0,
       agents: notice.how === "disabled" ? notice.agents : [],
     });
@@ -195,6 +197,7 @@ async function gather(
       .set({
         facts: {
           ...facts,
+          ...news,
           disabled: [...facts.disabled, ...news.disabled],
           blocked: [...facts.blocked, ...news.blocked],
           unmatched: [...facts.unmatched, ...news.unmatched],

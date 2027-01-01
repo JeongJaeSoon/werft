@@ -126,7 +126,7 @@ scheduler를 멈춰도 도는 worker는 끝나지 않는다.
 
 [프라이머리 오너](/members#primary-owner)가 비밀번호를 알면 콘솔 `/login`의 **비상 로그인**으로 들어가, **워크스페이스 설정 > 관리 > 로그인**에서 망가진 공급자를 끄거나 고친다. 그럴 수 없을 때만 API 컨테이너에서 아래 명령을 쓴다.
 
-1. 지금 상태를 본다. `emergency_login`의 `email`은 비상 로그인을 할 수 있는 사람이고, `ready`는 지금 들어올 수 있는지다.
+1. 지금 상태를 본다. `emergency_login`의 `email`은 비상 로그인을 할 수 있는 사람이고, `ready`는 프라이머리 오너가 지금 비밀번호로 들어올 수 있는지다. `login_blocked`가 `true`면 회사 로그인 서비스나 Slack에서 계정이 꺼져 프라이머리 오너의 [로그인이 막혀 있다](/members). 비밀번호 로그인이 열려 있으면 이때 `ready`도 `false`이고, 막은 것을 풀면 돌아온다. 비밀번호 로그인을 닫은 동안에는 막혀 있어도 비상 로그인으로만 들어올 수 있어 둘 다 `true`로 보인다. 비밀번호가 없으면 이때도 `ready`가 `false`다.
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
@@ -311,7 +311,7 @@ Compose의 DB는 아래 설정을 이미 켜고 시작한다. 직접 운영하�
 ## 확인
 
 - **세션 복구**: 재개한 뒤 새 턴이 앞 대화를 이어받았는지 확인한다.
-- **로그인 복구**: `login-recovery.ts status`에서 `password_login`, `emergency_login.ready`, 공급자의 `enabled`를 본다. 명령으로 바꾼 일은 DB의 `receipts` 표에 `operator_cli`로 남는다.
+- **로그인 복구**: `login-recovery.ts status`에서 `password_login`, `emergency_login`의 `ready`와 `login_blocked`, 공급자의 `enabled`를 본다. 명령으로 바꾼 일은 DB의 `receipts` 표에 `operator_cli`로 남는다.
 - **마스터 키 바꾸기**: 출력의 `done`이 `true`이고 `stopped`가 `null`인지 본다. `skipped_turn_ids`의 턴은 전에도 열 수 없던 것이니 사고 기록에 함께 남긴다.
 - **느린 DB**: 조치한 뒤 연결 수가 예산 안이고 `duration:`과 `still waiting`이 줄었는지 본다.
 

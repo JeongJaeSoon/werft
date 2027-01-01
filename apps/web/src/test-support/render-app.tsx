@@ -71,6 +71,8 @@ export async function appHarness() {
     "GET /v1/assistant": () => json(200, { assistant: null }),
     // Its rows stand on several of the workspace's screens.
     "GET /v1/installation-config": () => json(200, installationConfig()),
+    "POST /v1/invites/check": () =>
+      json(200, { workspace_name: "Acme", email_hint: "k***@example.com" }),
   };
 
   // `null` leaves the language to the app: stored choice, then the browser.

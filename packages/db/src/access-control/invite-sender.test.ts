@@ -11,6 +11,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   invites,
+  loginMethods,
   memberships,
   receipts,
   sessionShares,
@@ -295,7 +296,7 @@ describe("[보안] disabling a person", () => {
   });
 });
 
-test("a disabled member who takes an invite is as one enabled again: their private sessions open", async () => {
+test("a disabled member who takes an invite with the sign-in they had is as one enabled again: their private sessions open", async () => {
   const { id: workspaceId, owner } = await workspace();
   const back = async (
     way: (member: Caller, receiptId: string) => Promise<{ outcome: string }>,
@@ -355,14 +356,28 @@ test("a disabled member who takes an invite is as one enabled again: their priva
     ),
   ).toEqual({ outcome: "changed", ...open });
   expect(
-    await back(async (member, receiptId) =>
-      accept(
-        await invite(owner, `${idOf(member)}@example.invalid`),
-        member,
+    await back(async (member, receiptId) => {
+      const email = `${idOf(member)}@example.invalid`;
+      const at = atProvider();
+      await db.insert(loginMethods).values({
+        id: randomUUID(),
+        userId: idOf(member),
+        kind: "oidc",
+        issuer: at.issuer,
+        subject: at.subject,
+      });
+      await invite(owner, email);
+      return signInWithExternalIdentity(db, {
+        ...at,
         receiptId,
-      ),
-    ),
-  ).toEqual({ outcome: "accepted", ...open });
+        kind: "oidc",
+        email,
+        displayName: "New",
+        jitRole: null,
+        ownsEmail: true,
+      });
+    }),
+  ).toEqual({ outcome: "signed_in", ...open });
 });
 
 test("the first owner of a new installation comes in by the setup link, and their invites are taken", async () => {

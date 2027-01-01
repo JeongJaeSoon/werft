@@ -344,7 +344,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   slack_people_kinds: "slack_user_id",
   slack_settings: "events_public_url",
   user_photos: "bytes version",
-  users: "email password_hash display_name",
+  users: "email former_email password_hash display_name",
   web_sessions: "token_hash user_agent",
   web_task_drafts: "-body repository sources -accepted_body",
   // The tools here and on the server are what it answers when asked for its

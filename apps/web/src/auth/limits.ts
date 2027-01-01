@@ -9,7 +9,7 @@ export const AGENT_DESCRIPTION_MAX_LENGTH = 2_000;
 /** One rule's characters, a place's together, and how many rules it holds. */
 export const AUTO_MODE_ALLOW_RULE_LIMITS = {
   rule: 1_024,
-  total: 1_200,
+  total: 2_000,
   count: 50,
 } as const;
 export const REPOSITORY_INSTRUCTIONS_MAX_BYTES = 256 * 1024;

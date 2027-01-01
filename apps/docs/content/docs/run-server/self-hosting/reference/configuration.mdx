@@ -103,7 +103,7 @@ scheduler가 worker 컨테이너를 만들 때 읽는다. user, 경로, tmpfs �
 | `WORKER_PIDS_LIMIT` | `512` | worker 하나가 띄울 수 있는 PID 수. worker 로그의 `worker.git.short_of_resources`에서 `processes_refused`가 1 이상이면 이 값에 닿은 것이니 올린다 |
 | `EXECUTION_DOCKER_USER` | `1000:1000` | 숫자 `uid[:gid]`(`0` 금지, `/workspace` 소유자와 일치) |
 | `EXECUTION_DOCKER_HOME_DIR` | `/home/worker` | tmpfs HOME 절대 경로 |
-| `EXECUTION_DOCKER_WORKSPACE_DIR` | `/workspace` | 세션 volume 마운트 절대 경로(worker에는 `WORKER_WORKSPACE_DIR`). 이 경로나 HOME이 길면 가득 쓴 [자동 모드 허용 규칙](/agents/permissions#allow-rules)이 다 들어가지 않을 수 있다. worker 로그의 `worker.allow_rules.left_out`에서 `left_out`이 적용되지 않은 규칙의 수다 |
+| `EXECUTION_DOCKER_WORKSPACE_DIR` | `/workspace` | 세션 volume 마운트 절대 경로(worker에는 `WORKER_WORKSPACE_DIR`). 이 경로나 HOME이 길면 가득 쓴 [자동 모드 허용 규칙](/agents/permissions#allow-rules)이 다 들어가지 않을 수 있다. worker 로그의 `worker.allow_rules.left_out`에서 `left_out`이 적용되지 않은 규칙의 수다. 규칙보다 비공개 저장소의 이름이 먼저 빠지고, 빠진 저장소는 자동 모드가 공개 저장소로 본다. 그 수는 `worker.private_repositories.left_out`에 남는다 |
 | `EXECUTION_DOCKER_TMPFS_SIZE_MB` | `256` | HOME과 `/tmp` 각각의 tmpfs 크기(MiB) |
 | `EXECUTION_NETWORK_LIMIT` | 없음 | Docker daemon 하나에 동시에 둘 worker 네트워크 수 |
 | `EXECUTION_DOCKER_COMMAND` | 없음 | 테스트용 entrypoint 대체 명령 |
