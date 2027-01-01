@@ -89,6 +89,7 @@ import {
   composeSlackFinalize,
   createSlackAppApprovalService,
   createSlackAppService,
+  createSlackArchivedCheck,
   createSlackAudience,
   createSlackAudienceCache,
   createSlackAuditThreadReader,
@@ -177,6 +178,7 @@ export interface SlackBotStageDeps {
 export interface SlackBotStage {
   api: ReturnType<typeof createSlackBotApi>;
   join: ReturnType<typeof createSlackChannelJoiner>;
+  archived: ReturnType<typeof createSlackArchivedCheck>;
   welcome: ReturnType<typeof createSlackWelcome>;
   /** The channel a session or turn started in, named for who is looking. */
   startChannels: ReturnType<typeof slackStartChannels>;
@@ -192,15 +194,16 @@ export interface SlackBotStage {
 export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
   const { appStore, secrets } = deps;
   const api = createSlackBotApi(slackApiOptions(deps));
+  const botToken = (workspaceId: string, agentId: string) =>
+    agentSlackBotToken(
+      { apps: appStore, secrets: secrets() },
+      workspaceId,
+      agentId,
+    );
   const join = createSlackChannelJoiner({
     bindings: deps.bindings,
     slack: api,
-    botToken: (workspaceId, agentId) =>
-      agentSlackBotToken(
-        { apps: appStore, secrets: secrets() },
-        workspaceId,
-        agentId,
-      ),
+    botToken,
   });
   const welcome = createSlackWelcome({
     agents: deps.agents,
@@ -218,6 +221,7 @@ export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
   return {
     api,
     join,
+    archived: createSlackArchivedCheck({ slack: api, botToken }),
     welcome,
     startChannels: slackStartChannels({ ...deps, api }),
     threads,
@@ -732,6 +736,22 @@ export function wireSlackServices(
         SLACK_BINDING_LIST_LIMIT,
       );
       return new Set(rows.flatMap(({ channelId }) => channelId ?? []));
+    },
+    async notFound(workspaceId, agentId, channelId, askedAt) {
+      const rows = await deps.bindings.list(
+        workspaceId,
+        agentId,
+        SLACK_BINDING_LIST_LIMIT,
+      );
+      const bound = rows.find((row) => row.channelId === channelId);
+      return (
+        bound?.installationId != null &&
+        (await deps.bindings.channelNotFound(
+          bound.installationId,
+          channelId,
+          askedAt,
+        )) === "gone"
+      );
     },
     tokenRevoked: deps.tokenRevoked,
   });

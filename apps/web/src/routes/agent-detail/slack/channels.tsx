@@ -655,20 +655,24 @@ export function SlackChannels({
     refusedRow?.id === row.id && update.variables?.kind === kind;
   const rows =
     bindings.data?.items.filter((row) => row.surface_kind !== "dm") ?? [];
-  // The picker's list is read a page at a time and leaves archived channels
-  // out, so the names it did not bring come from a lookup by id. Slack tells
-  // nothing of a deleted channel.
-  const unnamedIds = rows.flatMap((row) =>
+  // The picker's list is read a page at a time and leaves archived and
+  // deleted channels out, so Slack is asked by id about those not in it now.
+  // The names kept from an older list say nothing of that.
+  const unsearched = useSlackChannels(agentId, "", manages);
+  const inList = new Set(
+    unsearched.data?.pages.flatMap((page) => page.items.map(({ id }) => id)),
+  );
+  const unlistedIds = rows.flatMap((row) =>
     row.status !== "gone" &&
     row.external_surface_id &&
-    !names[row.external_surface_id]
+    !inList.has(row.external_surface_id)
       ? [row.external_surface_id]
       : [],
   );
   const lookedUpNames = useSlackChannelNames(
     agentId,
-    unnamedIds,
-    !manages || !channels.isPending,
+    unlistedIds,
+    !manages || !unsearched.isPending,
   );
   const home = rows.find((row) => row.home);
   const homeId = home?.external_surface_id;
@@ -753,19 +757,32 @@ export function SlackChannels({
   // On again is also how a guest's pause ends.
   const changeAccount = (row: Binding, name: string, on: boolean) =>
     edit("account", row, name, { agent_account: on });
-  const homeArchived = (row: Binding) =>
-    row.home &&
-    (homeInfo?.archived === true || row.membership?.error === ARCHIVED_ERROR);
+  const lookedUpOf = (row: Binding) =>
+    lookedUpNames.data?.items.find(
+      (item) => item.id === row.external_surface_id,
+    ) ?? (row.home ? homeInfo : undefined);
+  /**
+   * Why the channel can be used no more, by Slack's own word. An answer from
+   * before Slack stopped answering is not one.
+   */
+  const endOf = (row: Binding): "deleted" | "archived" | null => {
+    if (row.status === "gone") return "deleted";
+    const said = row.home
+      ? homeInfo
+      : lookedUpNames.isError
+        ? undefined
+        : lookedUpOf(row);
+    return said?.deleted ? "deleted" : said?.archived ? "archived" : null;
+  };
+  const inactive = (row: Binding) => !isLive(row) || endOf(row) !== null;
   const nameOf = (row: Binding): string => {
     const known = row.external_surface_id
       ? names[row.external_surface_id]
       : undefined;
-    const lookedUp =
-      lookedUpNames.data?.items.find(
-        (item) => item.id === row.external_surface_id,
-      ) ?? (row.home ? homeInfo : undefined);
+    const lookedUp = lookedUpOf(row);
+    // The bot could not join an archived channel, and Slack says nothing new.
     const archived =
-      homeArchived(row) || row.membership?.error === ARCHIVED_ERROR;
+      endOf(row) === null && row.membership?.error === ARCHIVED_ERROR;
     const name =
       known?.name ?? (lookedUp?.state === "known" ? lookedUp.name : undefined);
     if (name)
@@ -777,7 +794,10 @@ export function SlackChannels({
   };
   /** The row's second line: what stops the channel, and what mends it. */
   const whyOf = (row: Binding, name: string): ReactNode => {
-    if (row.status === "gone") return t("agentSlack.goneHint");
+    const end = endOf(row);
+    if (end === "deleted") return t("agentSlack.goneHint");
+    if (end === "archived")
+      return t(row.home ? "slack.homeArchivedWhy" : "agentSlack.archivedHint");
     if (row.status === "left")
       return (
         <span className="flex flex-wrap items-center gap-1">
@@ -786,7 +806,8 @@ export function SlackChannels({
         </span>
       );
     if (row.emergency_stop) return <EmergencyStopLine row={row} />;
-    if (homeArchived(row)) return t("slack.homeArchivedWhy");
+    if (row.home && row.membership?.error === ARCHIVED_ERROR)
+      return t("slack.homeArchivedWhy");
     const trouble = joinTroubleOf(row);
     if (trouble)
       return (
@@ -824,13 +845,13 @@ export function SlackChannels({
           <Badge variant="gray">{t("slack.codeChannel")}</Badge>
         ) : null}
         {pausedAt ? <GuestPause at={pausedAt} name={name} /> : null}
-        {row.status === "left" ? (
-          <StatusText status="wait" className="text-control">
-            {t("agentSlack.left")}
-          </StatusText>
-        ) : row.status === "gone" ? (
+        {endOf(row) ? (
           <StatusText status="idle" className="text-control">
             {t("slack.gone")}
+          </StatusText>
+        ) : row.status === "left" ? (
+          <StatusText status="wait" className="text-control">
+            {t("agentSlack.left")}
           </StatusText>
         ) : row.emergency_stop ? (
           <StatusText status="failed" className="text-control">
@@ -840,20 +861,20 @@ export function SlackChannels({
       </>
     );
   };
-  // A left or gone binding takes no input and sends nothing, so a switch that
+  // A left, deleted or archived channel takes no input and sends nothing, so a switch that
   // reads "on" would be a lie.
   const actionsOf = (row: Binding, name: string) =>
-    manages && row.status === "gone" ? (
+    manages && endOf(row) ? (
       <RemoveChannel
         agentId={agentId}
         bindingId={row.id}
         name={name}
         onDone={notify}
       />
-    ) : !isLive(row) || !manages ? (
+    ) : inactive(row) || !manages ? (
       <Text as="span" variant="sub">
         {t(
-          !isLive(row)
+          inactive(row)
             ? "slack.inactive"
             : inUse(row)
               ? "slack.on"
@@ -908,11 +929,13 @@ export function SlackChannels({
         />
       </>
     );
-  const waiting = rows.filter((row) => row.status === "pending_approval");
-  const settled = rows.filter((row) => row.status !== "pending_approval");
+  const waits = (row: Binding) =>
+    row.status === "pending_approval" && endOf(row) === null;
+  const waiting = rows.filter(waits);
+  const settled = rows.filter((row) => !waits(row));
   const openRow = locked
     ? undefined
-    : settled.find((row) => row.id === opened && isLive(row));
+    : settled.find((row) => row.id === opened && !inactive(row));
   const openName = openRow ? nameOf(openRow) : "";
   const messages = (
     <>

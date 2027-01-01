@@ -56,13 +56,19 @@ const as = (userId: string, role: "owner" | "member") =>
   );
 
 const remove = (
-  over: { userId?: string; role?: "owner" | "member"; agentId?: string } = {},
+  over: {
+    userId?: string;
+    role?: "owner" | "member";
+    agentId?: string;
+    archived?: boolean;
+  } = {},
 ) =>
   store().removeGone({
     principal: as(over.userId ?? admin, over.role ?? "owner"),
     workspaceId,
     agentId: over.agentId ?? agentId,
     bindingId,
+    ...(over.archived === undefined ? {} : { archived: over.archived }),
   });
 
 async function agentWithApp() {
@@ -298,9 +304,34 @@ describe("taking a deleted channel off the agent's list", () => {
   });
 
   test("a channel still in use stays", async () => {
-    expect(await remove()).toEqual({ outcome: "conflict" });
+    expect(await remove()).toEqual({
+      outcome: "conflict",
+      channelId: CHANNEL,
+    });
     expect(await listed()).toEqual([bindingId]);
     expect(await receiptsOf()).toEqual([]);
+  });
+
+  test("an archived channel leaves it too, the home included, and only for who may set the agent's channels", async () => {
+    await client.query(
+      "UPDATE surface_bindings SET home = TRUE WHERE id = $1",
+      [bindingId],
+    );
+    await post("waits", "pending");
+    expect(
+      await remove({ userId: member, role: "member", archived: true }),
+    ).toEqual({ outcome: "outranked" });
+    expect(await remove({ archived: true })).toMatchObject({
+      outcome: "removed",
+      bindingId,
+    });
+    expect(await listed()).toEqual([]);
+    expect(await posts()).toEqual([{ key: "waits", status: "failed" }]);
+    const { rows } = await client.query(
+      "SELECT status, home FROM surface_bindings WHERE id = $1",
+      [bindingId],
+    );
+    expect(rows).toEqual([{ status: "revoked", home: false }]);
   });
 
   test("only who may set the agent's channels, and only by the agent it is bound to", async () => {

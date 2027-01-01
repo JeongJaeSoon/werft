@@ -183,7 +183,7 @@ export function useSlackChannelNames(
 
 /**
  * What Slack says of the home channel: the picker's list leaves an archived
- * one out. Not archived while Slack's last answer is missing.
+ * one out. Neither archived nor deleted while Slack's last answer is missing.
  */
 export function useSlackHome(
   agentId: string,
@@ -193,7 +193,13 @@ export function useSlackHome(
   const id = home?.external_surface_id;
   const read = useSlackChannelNames(agentId, id ? [id] : [], enabled);
   const said = read.data?.items.find((item) => item.id === id);
-  return said && { ...said, archived: !read.isError && said.archived === true };
+  return (
+    said && {
+      ...said,
+      archived: !read.isError && said.archived === true,
+      deleted: !read.isError && said.deleted === true,
+    }
+  );
 }
 
 export function useSlackProactive(agentId: string) {

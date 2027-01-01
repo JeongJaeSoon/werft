@@ -24,6 +24,7 @@ export {
   createSlackAppCleanups,
   createSlackAppHomeHandler,
   createSlackAppService,
+  createSlackArchivedCheck,
   createSlackAudience,
   createSlackAudienceCache,
   createSlackAuditThreadReader,

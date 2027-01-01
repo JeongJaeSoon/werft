@@ -682,6 +682,7 @@ const surfaceBindingStore = createPostgresSurfaceBindingStore(db);
 const {
   api: slackBotApi,
   join: slackJoin,
+  archived: slackArchived,
   welcome: slackWelcome,
   ...slackLookups
 } = wireSlackBot({
@@ -778,6 +779,7 @@ const slackBindings = wireSlackBindings(db, logger, {
   channels: slackChannelKinds,
   access,
   join: slackJoin,
+  archived: slackArchived,
   welcome: slackWelcome,
 });
 const conversationConsole = conversationConsoleRoutes({

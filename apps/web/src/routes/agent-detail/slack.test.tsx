@@ -1548,7 +1548,7 @@ describe("Slack management", () => {
       });
       const list = await screen.findByRole("list", { name: "연결된 채널" });
       const name = archived ? "#launch (보관됨)" : "#launch";
-      await within(list).findByText(name);
+      await within(list).findByText("#launch");
       await waitFor(() =>
         expect(
           api.calls.some((call) => call.path === `${PATH}/slack-channels`),
@@ -1558,6 +1558,7 @@ describe("Slack management", () => {
       if (said !== null)
         await waitFor(() => expect(status.textContent).toContain(name));
       expect(status.textContent?.includes("보관됨")).toBe(archived);
+      expect(within(list).queryByText("삭제됨") !== null).toBe(archived);
       expect(
         within(list).queryByText(
           "Slack에서 보관된 채널이라 글을 올리지 못합니다. 홈 채널을 새로 고르세요.",
@@ -1803,7 +1804,7 @@ describe("Slack management", () => {
 
     for (const lookedUp of [
       {
-        name: "an archived channel Slack's list leaves out shows its looked-up name and 보관됨",
+        name: "a channel that was archived when the bot tried to join shows its looked-up name and 보관됨",
         item: { id: "C123", name: "old-launch", state: "known" },
         shown: "#old-launch (보관됨)",
       },
@@ -4676,6 +4677,77 @@ describe("Slack private channel states", () => {
     await screen.findByText("채널 ID: C3 채널을 목록에서 뺐습니다.");
     await waitFor(() => expect(within(list).queryByText("삭제됨")).toBeNull());
     expect(removals()).toBe(1);
+  });
+
+  test.each([
+    ["archived", { name: "old", state: "known", archived: true }, "#old"],
+    [
+      "deleted with no event to say so",
+      { name: "unknown", state: "unknown", deleted: true },
+      "채널 ID: C3",
+    ],
+  ])(
+    "a channel Slack says is %s takes no input and can be taken off the list",
+    async (_, said, name) => {
+      const ready = { ...gone, status: "ready" } as typeof BINDING;
+      let listedNow = [BINDING, ready];
+      renderAt(DETAIL, {
+        ...routes(APP, true),
+        [`GET ${PATH}/slack-bindings`]: () => json(200, { items: listedNow }),
+        [`GET ${PATH}/slack-channels`]: () =>
+          json(200, { items: [{ id: "C3", ...said }] }),
+        [`DELETE ${PATH}/slack-bindings/${PRIVATE_ID}`]: () => {
+          listedNow = [BINDING];
+          return json(200, { surface_binding_id: PRIVATE_ID, receipt_id: ID });
+        },
+      });
+      const user = await setupUser();
+      const list = await screen.findByRole("list", { name: "연결된 채널" });
+      await within(list).findByText("삭제됨");
+      expect(within(list).getAllByRole("switch")).toHaveLength(1);
+      await user.click(
+        within(list).getByRole("button", { name: `${name} 빼기` }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      await user.click(within(dialog).getByRole("button", { name: "빼기" }));
+      await screen.findByText(`${name} 채널을 목록에서 뺐습니다.`);
+      await waitFor(() =>
+        expect(within(list).queryByText("삭제됨")).toBeNull(),
+      );
+    },
+  );
+
+  test("an archived channel is an ordinary one again once unarchived, and while Slack does not answer", async () => {
+    let answer = () =>
+      json(200, {
+        items: [{ id: "C3", name: "old", state: "known", archived: true }],
+      });
+    const {
+      services: { queryClient },
+    } = renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack-bindings`]: () =>
+        json(200, { items: [BINDING, { ...gone, status: "ready" }] }),
+      [`GET ${PATH}/slack-channels`]: () => answer(),
+    });
+    const list = await screen.findByRole("list", { name: "연결된 채널" });
+    const ordinary = async () => {
+      await queryClient.invalidateQueries();
+      await waitFor(() =>
+        expect(within(list).getAllByRole("switch")).toHaveLength(2),
+      );
+      expect(within(list).queryByText("삭제됨")).toBeNull();
+    };
+    await within(list).findByText("삭제됨");
+    const archived = answer;
+    answer = () => apiError(503, "BACKEND_UNAVAILABLE", "down");
+    await ordinary();
+    answer = archived;
+    await queryClient.invalidateQueries();
+    await within(list).findByText("삭제됨");
+    answer = () =>
+      json(200, { items: [{ id: "C3", name: "old", state: "known" }] });
+    await ordinary();
   });
 
   test("a refused removal says why and keeps the channel", async () => {

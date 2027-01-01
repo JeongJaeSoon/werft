@@ -248,7 +248,7 @@ export const SLACK_BINDING_MESSAGES = {
   notPending:
     "이 채널은 승인을 기다리고 있지 않거나, 그 사이에 바뀌었어요. 목록을 새로 읽고 다시 시도하세요",
   notGone:
-    "Slack에서 없어진 채널만 목록에서 뺄 수 있어요. 목록을 새로 읽고 다시 시도하세요",
+    "Slack에서 삭제하거나 보관한 채널만 목록에서 뺄 수 있어요. 목록을 새로 읽고 다시 시도하세요",
   externalShared:
     "다른 조직에 공유했거나 초대 중인 채널은 멘션으로만 들을 수 있어요. 듣기를 mention이나 off로 정하세요",
   notChannel:
