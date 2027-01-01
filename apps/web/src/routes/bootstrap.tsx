@@ -81,7 +81,7 @@ function slugInput(message: string) {
 }
 
 type FieldName = (typeof FIELDS)[number]["name"];
-type Form = Record<FieldName, string>;
+export type BootstrapForm = Record<FieldName, string>;
 
 const LENGTHS: Partial<
   Record<FieldName, { minLength?: number; maxLength: number }>
@@ -91,7 +91,7 @@ const LENGTHS: Partial<
   workspace_name: { maxLength: WORKSPACE_NAME_MAX },
 };
 
-const EMPTY: Form = {
+const EMPTY: BootstrapForm = {
   email: "",
   display_name: "",
   password: "",
@@ -185,7 +185,7 @@ function OwnerForm({ setupToken }: { readonly setupToken: string }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const navigate = useNavigate();
-  const [form, setForm] = useState<Form>(EMPTY);
+  const [form, setForm] = useState<BootstrapForm>(EMPTY);
 
   const create = useMutation<unknown, ApiError>({
     meta: { public: true },
