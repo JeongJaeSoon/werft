@@ -3,13 +3,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresLoginDirectoryAdminStore,
   createPostgresLoginDirectoryStore,
   createPostgresLoginProviderAdminStore,
   type Database,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   accessOf,
   addressOf,

@@ -12,7 +12,6 @@ import {
   teamDetailSchema,
   teamPublicDetailSchema,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   authzDecisions,
   createDatabaseAgentAuthority,
@@ -26,6 +25,7 @@ import {
   receipts,
   users,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   createAgentAdminService,
   createAgentService,

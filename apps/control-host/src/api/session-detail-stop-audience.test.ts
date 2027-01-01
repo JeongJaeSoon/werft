@@ -6,7 +6,6 @@ import {
   getSessionResponseSchema,
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
-import * as schema from "@werft-ai/db";
 import {
   agents,
   createPostgresSessionControl,
@@ -19,6 +18,7 @@ import {
   sessions,
   users,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { createSessionService } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";

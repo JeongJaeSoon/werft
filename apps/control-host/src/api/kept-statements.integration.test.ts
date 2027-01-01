@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { createLogger } from "@werft-ai/observability";
 import {
@@ -55,7 +56,7 @@ integration("session requests on kept statements", () => {
     pool = createApiPool(database.url, createLogger());
     // One connection, so every request meets the plans the ones before left.
     pool.options.max = 1;
-    const db = drizzle(pool, { schema }) as unknown as Database;
+    const db = drizzle(pool, { schema: tables }) as unknown as Database;
     const releaseId = await releaseIn(db);
     shares = schema.createPostgresSessionShareStore(db);
     for (const { user: id, key } of [starter, reader]) {

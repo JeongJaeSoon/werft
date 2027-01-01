@@ -7,6 +7,7 @@ import {
   REQUEST_BODY_MAX_BYTES,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
 import { testBox } from "@werft-ai/db/testing/web-address-key";
@@ -111,7 +112,7 @@ const remove = async () => {
 
 beforeAll(async () => {
   client = await migratedPGlite({ agentBudgets: false });
-  db = drizzle(client, { schema }) as unknown as schema.Database;
+  db = drizzle(client, { schema: tables }) as unknown as schema.Database;
   await db
     .insert(schema.workspaces)
     .values({ id: workspaceId, slug: "acme", name: "Acme" });

@@ -12,7 +12,6 @@ import {
   conversationRuntimeIdSchema,
   type SecretPurpose,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresConversationTurnQueue,
   createPostgresEgressCaStore,
@@ -33,6 +32,7 @@ import {
   workspaces,
 } from "@werft-ai/db";
 import { migrate } from "@werft-ai/db/migrate";
+import * as schema from "@werft-ai/db/schema";
 import {
   openSecret,
   type SecretBox,

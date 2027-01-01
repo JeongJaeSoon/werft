@@ -6,6 +6,7 @@ import {
   createPostgresMessageFiles,
   type Database,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { hidingWorld } from "@werft-ai/db/testing/hiding";
 import { createLogger } from "@werft-ai/observability";
 import { createCheckpointCollector } from "@werft-ai/platform";
@@ -31,7 +32,7 @@ let client: PGlite;
 let db: Database;
 beforeAll(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as Database;
+  db = drizzle(client, { schema: tables }) as unknown as Database;
   await schema.markDeletionsReplayed(db, await schema.servedBy(db));
 }, 120_000);
 afterAll(async () => {

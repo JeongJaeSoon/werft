@@ -9,13 +9,13 @@ import {
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Database } from "@werft-ai/db";
-import * as schema from "@werft-ai/db";
 import {
   COMPONENT_ADDRESS_TIMES,
   type ReportingComponent,
   reportComponentAddresses,
   reportedComponentAddresses,
 } from "@werft-ai/db/component-addresses";
+import * as schema from "@werft-ai/db/schema";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { startAddressReports } from "./address-reports.ts";

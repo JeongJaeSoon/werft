@@ -32,6 +32,7 @@ import {
   turns,
   users,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { settleSession } from "@werft-ai/db/testing/sessions";
 import { searchPasses } from "@werft-ai/platform";
 import { slackEventEnvelope } from "@werft-ai/testkit/fakes/slack";
@@ -359,7 +360,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     const traced = drizzlePostgres(
       (db as unknown as { $client: Pool }).$client,
       {
-        schema,
+        schema: tables,
         logger: {
           logQuery: (query, params) => {
             if (TRANSACTION.test(query)) return;

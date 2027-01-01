@@ -11,7 +11,6 @@ import {
   WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
-import * as schema from "@werft-ai/db";
 import {
   createDatabaseIdentityReader,
   createPostgresLinkedAccountStore,
@@ -31,6 +30,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   collectNoticesOfReceipts,
   listSystemNotices,

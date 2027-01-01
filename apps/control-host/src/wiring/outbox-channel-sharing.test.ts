@@ -4,11 +4,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Database } from "@werft-ai/db";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresSecretStore,
   createPostgresSlackOutboxStore,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { manyThreads } from "@werft-ai/db/testing/many-threads";
 import { SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";

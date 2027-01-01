@@ -6,6 +6,7 @@ import {
   slackOverduePurgesSchema,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { createAuthorizationPolicy } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -30,7 +31,7 @@ beforeAll(async () => {
   client = await migratedPGlite();
   // The rows the seeded rows name are not what is under test.
   await client.exec("SET session_replication_role = replica");
-  db = drizzle(client, { schema }) as unknown as schema.Database;
+  db = drizzle(client, { schema: tables }) as unknown as schema.Database;
   await client.exec(`
     INSERT INTO agents (id, workspace_id, slug, name, managing_team_id)
     VALUES ('${AGENT}', '${WORKSPACE}', 'helper', 'Helper',

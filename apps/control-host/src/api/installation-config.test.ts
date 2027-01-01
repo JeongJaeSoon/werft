@@ -3,8 +3,9 @@ import {
   type InstallationConfigEntries,
   scopesForRole,
 } from "@werft-ai/contracts";
-import type { AuditExportProgress } from "@werft-ai/db";
-import * as schema from "@werft-ai/db";
+import type { AuditExportProgress, Database } from "@werft-ai/db";
+import { createPostgresInstallationConfigStore } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   addedRedirectHostOverlaps,
   callerFor,
@@ -412,7 +413,7 @@ test("a member who saves installation settings is refused and nothing is stored 
 test("a change made from a value that is no longer the saved one is refused, and the saved one stays", async () => {
   const client = await migratedPGlite();
   try {
-    const db = drizzle(client, { schema }) as unknown as schema.Database;
+    const db = drizzle(client, { schema }) as unknown as Database;
     const owner = signInAdmin();
     await db
       .insert(schema.workspaces)
@@ -425,7 +426,7 @@ test("a change made from a value that is no longer the saved one is refused, and
     await db
       .insert(schema.memberships)
       .values({ workspaceId: WORKSPACE, userId: OWNER, role: "owner" });
-    const store = schema.createPostgresInstallationConfigStore(db);
+    const store = createPostgresInstallationConfigStore(db);
     const saved = { mode: "count", after_days: 90 } as const;
     await store.importValue("session_archiving", saved);
     const admin = createInstallationConfigAdmin({

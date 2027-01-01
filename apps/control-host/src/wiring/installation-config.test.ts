@@ -9,6 +9,7 @@ import type { Database, InstallationConfigStore } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import { createPostgresInstallationConfigStore } from "@werft-ai/db";
 import { createEnforcedPool } from "@werft-ai/db/pool";
+import * as tables from "@werft-ai/db/schema";
 import { createLogger } from "@werft-ai/observability";
 import { InstallationConfigUnavailableError } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -482,7 +483,7 @@ describe("installationConfigOf, a pass's own source", () => {
       { max: 1 },
     );
     const connects = spyOn(pool, "connect");
-    const db = drizzlePool(pool, { schema }) as unknown as Database;
+    const db = drizzlePool(pool, { schema: tables }) as unknown as Database;
     const warnings: string[] = [];
     const warn = (message: string) => void warnings.push(message);
     const turns = async () => {
@@ -525,7 +526,7 @@ describe("installationConfigOf, a pass's own source", () => {
   test("the pass after one that could not read goes by what was saved in between", async () => {
     const client = await migratedPGlite();
     try {
-      const db = drizzle(client, { schema }) as unknown as Database;
+      const db = drizzle(client, { schema: tables }) as unknown as Database;
       const save = (seconds: number) =>
         createPostgresInstallationConfigStore(db).importValue(
           "pending_request_ttl_sec",
@@ -555,7 +556,7 @@ describe("installationConfigOf, a pass's own source", () => {
   test("saved values of removed settings are in no list, and every setting still reads", async () => {
     const client = await migratedPGlite();
     try {
-      const db = drizzle(client, { schema }) as unknown as Database;
+      const db = drizzle(client, { schema: tables }) as unknown as Database;
       const store = createPostgresInstallationConfigStore(db);
       await store.importValue("workspace_reuse", false);
       for (const key of Object.keys(FIXED_SETTINGS)) {
@@ -606,7 +607,9 @@ describe("migrateStep", () => {
   test("before the migration it only checks: a database without the tables goes on, which the carries after it cannot", async () => {
     const client = new PGlite();
     try {
-      const db = drizzle(client, { schema }) as unknown as schema.Database;
+      const db = drizzle(client, {
+        schema: tables,
+      }) as unknown as schema.Database;
       expect(await migrateStep(db, {}, true)).toEqual([]);
       await expect(migrateStep(db, {}, false)).rejects.toThrow();
     } finally {
@@ -617,7 +620,9 @@ describe("migrateStep", () => {
   test("after the migration it marks an installation with nothing to carry, so a connection added later passes the next check", async () => {
     const client = await migratedPGlite();
     try {
-      const db = drizzle(client, { schema }) as unknown as schema.Database;
+      const db = drizzle(client, {
+        schema: tables,
+      }) as unknown as schema.Database;
       // An old variable still set gets its key no row.
       expect(
         await migrateStep(db, { WORKSPACE_ENFORCE: "fail" }, false),
@@ -634,7 +639,9 @@ describe("migrateStep", () => {
   test("before the migration it names the saved settings that change, and after it the archive settings are one and a longer workspace age is kept", async () => {
     const client = await migratedPGlite();
     try {
-      const db = drizzle(client, { schema }) as unknown as schema.Database;
+      const db = drizzle(client, {
+        schema: tables,
+      }) as unknown as schema.Database;
       const store = createPostgresInstallationConfigStore(db);
       for (const [key, value] of [
         ["workspace_gc_min_age_sec", 86_400],
@@ -668,7 +675,9 @@ describe("migrateStep", () => {
   test("an installation with a priced connection that v0.6.15 never carried stops both before and after the migration", async () => {
     const client = await migratedPGlite();
     try {
-      const db = drizzle(client, { schema }) as unknown as schema.Database;
+      const db = drizzle(client, {
+        schema: tables,
+      }) as unknown as schema.Database;
       await db.insert(schema.providerConnections).values(litellm);
       for (const beforeMigrate of [true, false]) {
         await expect(migrateStep(db, {}, beforeMigrate)).rejects.toThrow(

@@ -9,7 +9,6 @@ import {
   startProviderLoginResponseSchema,
   WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresLoginProviderStore,
   DatabaseIdentityStore,
@@ -22,6 +21,7 @@ import {
   users,
   webSessions,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { seedLoginProvider } from "@werft-ai/db/testing/login-provider";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import { derivedSecretKey, SecretKey } from "@werft-ai/platform";

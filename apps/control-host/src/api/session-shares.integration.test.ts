@@ -11,7 +11,6 @@ import {
   sessionShareSchema,
   setSessionShareResponseSchema,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   authzDecisions,
   createDatabaseAgentAuthority,
@@ -32,6 +31,7 @@ import {
   turns,
   users,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { MemoryLogSink } from "@werft-ai/observability";
 import {

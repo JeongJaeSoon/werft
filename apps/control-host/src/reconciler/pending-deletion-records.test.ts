@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { deleteRecordsAsV0616 } from "@werft-ai/db/testing/conversation-records";
 import { createLogger, MemoryLogSink } from "@werft-ai/observability";
 import {
@@ -38,7 +39,9 @@ afterEach(async () => {
 
 const pass = (dryRun = false) =>
   reconcilerPass(
-    drizzle(client, { schema }) as unknown as NodePgDatabase<typeof schema>,
+    drizzle(client, { schema: tables }) as unknown as NodePgDatabase<
+      typeof tables
+    >,
     bucket.environment,
     createLogger({ sinks: [sink] }),
     dryRun,
@@ -114,7 +117,7 @@ describe("deletion records of a reconciler pass", () => {
       await client.query<{ id: string }>("SELECT id FROM conversations")
     ).rows;
     await deleteRecordsAsV0616(
-      drizzle(client, { schema }) as unknown as schema.Database,
+      drizzle(client, { schema: tables }) as unknown as schema.Database,
       { conversationId: conversation?.id as string, admin: randomUUID() },
     );
     await client.exec("RESET session_replication_role");
@@ -144,7 +147,7 @@ describe("deletion records of a reconciler pass", () => {
       RESET session_replication_role`);
     await schema
       .createPostgresSlackInstallStore(
-        drizzle(client, { schema }) as unknown as schema.Database,
+        drizzle(client, { schema: tables }) as unknown as schema.Database,
       )
       .revokeInstallation(APP);
     await client.exec(

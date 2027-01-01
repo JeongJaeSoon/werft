@@ -16,6 +16,7 @@
     "./package-security": "./src/package-security/index.ts",
     "./pool": "./src/pool.ts",
     "./retired-config": "./src/sessions/retired-config.ts",
+    "./schema": "./src/schema.ts",
     "./scheduler-wake": "./src/sessions/scheduler-wake.ts",
     "./slack-wake": "./src/slack-wake.ts",
     "./system-notices": "./src/surface/system-notices.ts",

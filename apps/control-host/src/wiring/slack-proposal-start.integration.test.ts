@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
-import * as schema from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   createTempDatabase,
   type TempDatabase,

@@ -26,6 +26,7 @@ import {
   surfaceBindings,
   turns,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { settleSession } from "@werft-ai/db/testing/sessions";
 import type { StoredSourceSet } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
@@ -664,7 +665,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       const traced = drizzlePostgres(
         (db as unknown as { $client: Pool }).$client,
         {
-          schema,
+          schema: tables,
           logger: {
             logQuery: (query, params) => {
               if (TRANSACTION.test(query)) return;

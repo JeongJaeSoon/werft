@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import { scopesForRole } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
@@ -8,6 +8,7 @@ import {
   createPostgresInstallationSettingsStore,
   createPostgresSettingsDocumentStore,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import {
   callerFor,
   createAuthorizationPolicy,
@@ -19,6 +20,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import ts from "typescript";
+import { assembledSource } from "../../testing/assembled-source.ts";
 import { createProviderRequest } from "../oidc/provider-http.ts";
 import { recordedExchange } from "../oidc/test-support/recorded-exchange.ts";
 import {
@@ -439,10 +441,9 @@ describe("privateConnectionAllowsUrl", () => {
   // The route tests run on a service of their own, so only this reads what
   // server.ts gives a private MCP server's requests.
   test("server.ts holds a private MCP server's requests to it", () => {
-    const path = new URL("../server.ts", import.meta.url);
     const source = ts.createSourceFile(
       "server.ts",
-      readFileSync(path, "utf8"),
+      assembledSource(join(import.meta.dir, "../server.ts")),
       ts.ScriptTarget.Latest,
       true,
     );
@@ -1119,7 +1120,7 @@ describe("a repository the API's import adds, judged as it is added", () => {
 
   beforeEach(async () => {
     pool = await migratedPGlite();
-    db = drizzle(pool, { schema }) as unknown as schema.Database;
+    db = drizzle(pool, { schema: tables }) as unknown as schema.Database;
     const workspaceId = crypto.randomUUID();
     const userId = crypto.randomUUID();
     await db
