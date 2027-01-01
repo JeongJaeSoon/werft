@@ -27,7 +27,7 @@ export function parseRunState(text) {
 function keepList() {
   let text;
   try {
-    text = readFileSync(join(homedir(), ".config/werft/verify-keep"), "utf8");
+    text = readFileSync(join(homedir(), ".config/werft-verify/keep"), "utf8");
   } catch (error) {
     if (error.code === "ENOENT") return [];
     throw error;

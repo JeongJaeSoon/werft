@@ -429,8 +429,8 @@ describe("verify scripts refuse what this machine's keep list names", () => {
     dir = await mkdtemp(join(tmpdir(), "verify-protected-"));
     await mkdir(join(dir, "bin"));
     // exec() makes this directory the scripts' home.
-    await mkdir(join(dir, ".config", "werft"), { recursive: true });
-    keepList = join(dir, ".config", "werft", "verify-keep");
+    await mkdir(join(dir, ".config", "werft-verify"), { recursive: true });
+    keepList = join(dir, ".config", "werft-verify", "keep");
     // The last line has no newline: it counts all the same.
     await writeFile(keepList, `# kept stacks\n\n  ${demoId}  \nkept-machine`);
     await writeFile(
@@ -666,6 +666,19 @@ echo "$*" >> "${dir}/docker-calls"
       expect(calls).toEqual([]);
     }
   });
+
+  test.each(["down.sh", "rm-volumes.sh"])(
+    "%s says when this machine has no keep list",
+    async (script) => {
+      const note = "this machine has no keep list";
+      const own = `verify-ap-${otherId}`;
+      const run = await runNaming(otherId, own, own);
+      const command = ["bash", join(scripts, script), run];
+      expect((await exec(command)).stderr).not.toContain(note);
+      await rm(keepList);
+      expect((await exec(command)).stderr).toContain(note);
+    },
+  );
 
   test("run-urls.mjs judges the state a shell reads, whatever its quoting", async () => {
     const run = await runNaming(

@@ -38,8 +38,8 @@ export FAKE_DOCKER_LOG=$log PATH="$scratch/bin:$PATH"
 unset EXECUTION_VOLUME_LABEL_NAMESPACE EXECUTION_VOLUME_NAME_PREFIX
 # The keep list protected.sh reads is this home's, not the machine's.
 export HOME=$scratch
-mkdir -p "$HOME/.config/werft"
-printf '20260101-000000-90\nkept-stack\n' >"$HOME/.config/werft/verify-keep"
+mkdir -p "$HOME/.config/werft-verify"
+printf '20260101-000000-90\nkept-stack\n' >"$HOME/.config/werft-verify/keep"
 
 pass=0
 fail=0

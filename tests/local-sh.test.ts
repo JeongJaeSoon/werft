@@ -1698,8 +1698,8 @@ esac
   test("refuses a stack on the keep list before any docker command", async () => {
     const demoId = "20260101-000000-90";
     const demo = `verify-ap-${demoId}`;
-    await mkdir(join(dir, ".config", "werft"), { recursive: true });
-    await writeFile(join(dir, ".config/werft/verify-keep"), `${demoId}\n`);
+    await mkdir(join(dir, ".config", "werft-verify"), { recursive: true });
+    await writeFile(join(dir, ".config/werft-verify/keep"), `${demoId}\n`);
     const demoRun = join(dir, "runs", demoId);
     const state = (path: string) =>
       writeFile(
