@@ -83,6 +83,8 @@ export const workspaceKo = {
   "workspace.slackAppsDeleting": "삭제 중",
   "workspace.slackAppsAgentDeleted": "에이전트 삭제됨",
   "workspace.slackAppsDeleteTitle": "{name}의 앱을 삭제할까요?",
+  "workspace.slackAppsTeamChanged":
+    "Slack 워크스페이스 {from}에서 만든 앱: {apps}. 지금 App Configuration Token은 {to}의 것입니다. 이미 설치한 앱은 지금 그대로 일하지만, 설치하거나 다시 설치하거나 앱 설정을 바꿀 수는 없습니다. 그래야 하면 {from}의 토큰을 다시 등록하세요. {to} 워크스페이스로 옮기려면 에이전트의 Slack 화면에서 앱을 삭제하고 다시 만드세요. 삭제하면 새 앱을 설치할 때까지 그 에이전트가 Slack에서 답하지 못합니다.",
   "workspace.slackAppsDeleteWarning":
     "Slack에서 앱을 삭제하고 Werft에 남은 앱의 인증 정보도 삭제합니다. 되돌릴 수 없습니다.",
   "workspace.tokenSubmit": "등록",
@@ -302,6 +304,8 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackAppsDeleting": "Deleting",
   "workspace.slackAppsAgentDeleted": "Agent deleted",
   "workspace.slackAppsDeleteTitle": "Delete the app of {name}?",
+  "workspace.slackAppsTeamChanged":
+    "Apps made in Slack workspace {from}: {apps}. The App Configuration Token is now {to}'s. Apps already installed keep working as they are, but none of these can be installed, reinstalled or have its settings changed. If you need to, register a token of {from} again. To move to {to}, delete the app on the agent's Slack page and create it again. Once deleted, that agent can't answer in Slack until the new app is installed.",
   "workspace.slackAppsDeleteWarning":
     "Deletes the app in Slack along with its credentials left in Werft. This can't be undone.",
   "workspace.tokenSubmit": "Register",
@@ -524,6 +528,8 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackAppsDeleting": "削除中",
   "workspace.slackAppsAgentDeleted": "エージェント削除済み",
   "workspace.slackAppsDeleteTitle": "{name}のアプリを削除しますか？",
+  "workspace.slackAppsTeamChanged":
+    "Slack ワークスペース {from} で作成したアプリ: {apps}。現在の App Configuration Token は {to} のものです。インストール済みのアプリは今のまま動作しますが、インストール、再インストール、設定の変更はできません。必要な場合は {from} のトークンを登録し直してください。{to} に移すには、エージェントの Slack 画面でアプリを削除して作成し直してください。削除すると、新しいアプリをインストールするまでそのエージェントは Slack で応答できません。",
   "workspace.slackAppsDeleteWarning":
     "Slack からアプリを削除し、Werft に残っているアプリの認証情報も削除します。元に戻せません。",
   "workspace.tokenSubmit": "登録",

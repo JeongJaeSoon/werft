@@ -73,8 +73,6 @@ export function SlackConnect({
   }, [notice]);
   const [deleting, setDeleting] = useState(false);
   const [revoking, setRevoking] = useState(false);
-  // At most one reason sessions would fail, after any token issuer change.
-  const warnings = app.data?.warnings ?? [];
   const { readError, saveError } = slack;
   const errorText = saveError ? slackFailure(saveError, t) : "";
   if (app.isPending || identities.isPending) return <SlackSkeleton />;
@@ -110,7 +108,7 @@ export function SlackConnect({
             {t(`slack.state.${status}`)}
           </Badge>
         </div>
-        <SlackWarnings warnings={warnings} />
+        <SlackWarnings slack={slack} />
         {record?.uncertain ? (
           <SlackAppCutShort slack={slack} name={name} />
         ) : record ? (
