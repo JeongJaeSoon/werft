@@ -250,7 +250,7 @@ async function placesIn(
   }
   const visible = await visibleOf(db, reader, places);
   const isVisible = new Set(visible);
-  const seen: (Place & { calls: number })[] = [];
+  const seen: (Place & { calls: number; open: number })[] = [];
   // Added up as open and hidden from the viewer, and the other way around.
   const taken: Place[] = [];
   const missed: Place[] = [];
@@ -263,7 +263,7 @@ async function placesIn(
     const [calls, open] = [Number(counts.calls), Number(counts.open)];
     const sees = isVisible.has(id);
     if (sees) {
-      seen.push({ ...place, calls });
+      seen.push({ ...place, calls, open });
       seenCalls += calls;
     }
     const wrong = sees ? calls - open : open;
@@ -290,6 +290,22 @@ async function placesIn(
               FROM ${modelCallDayPlaces} WHERE ${inDays(period, [open])}))`
       }`;
   const inSeen = askedIn(visible);
+  /**
+   * What puts the days' open part right for the viewer, but for the places
+   * `aside`: seen, open on no day, and read for nothing, as they have no name
+   * that is looked for.
+   */
+  const putRight = (aside: ReadonlySet<string> = new Set()) => ({
+    missed: addedAs(
+      false,
+      missed.filter((of) => !aside.has(of.session ?? of.conversation ?? "")),
+    ),
+    taken: addedAs(true, taken),
+    inSeen:
+      aside.size === 0
+        ? inSeen
+        : askedIn(visible.filter((id) => !aside.has(id))),
+  });
   // With more hidden than seen, the calls of the places seen are fewer than
   // those to look through.
   const calls: Calls = {
@@ -305,12 +321,9 @@ async function placesIn(
     callsOf,
     seen,
     seenCalls,
-    // What puts the days' open part right for the viewer.
-    missed: addedAs(false, missed),
-    taken: addedAs(true, taken),
+    putRight,
     /** Whether that is more to read than all the viewer sees. */
     few: wrongCalls > seenCalls,
-    inSeen,
     calls,
   };
 }
@@ -321,7 +334,8 @@ type PlacesIn = NonNullable<Awaited<ReturnType<typeof placesIn>>>;
  * are added up by, and the `places` the viewer may see. Asked of each name
  * once, and not of each call. `calls` are both. When most of what the viewer
  * sees is of those places, `most` is true and `places` are the others: fewer
- * to read, they are what is taken away.
+ * to read, they are what is taken away. `aside` are those of no day's open
+ * part and with no name that has the text: in no figure, as a hidden one is.
  */
 async function namesIn(
   db: Database,
@@ -351,10 +365,13 @@ async function namesIn(
   const isNamed = new Set([...namesOf("place"), ...channelsNamed]);
   const [named, others]: [Place[], Place[]] = [[], []];
   let namedCalls = 0;
-  for (const { calls, ...place } of seen) {
-    const has = isNamed.has(place.session ?? place.conversation ?? "");
+  const unopened = new Set<string>();
+  for (const { calls, open, ...place } of seen) {
+    const id = place.session ?? place.conversation ?? "";
+    const has = isNamed.has(id);
     (has ? named : others).push(place);
     if (has) namedCalls += calls;
+    else if (open === 0) unopened.add(id);
   }
   const most = namedCalls * 2 > seenCalls;
   const [models, connections, agentIds] = [
@@ -362,6 +379,10 @@ async function namesIn(
     namesOf("connection"),
     namesOf("agent"),
   ];
+  const placesAlone =
+    models.length + connections.length + agentIds.length === 0;
+  // A call of any place may have the text in its model's name.
+  const aside = placesAlone ? unopened : new Set<string>();
   const summed = sql`COALESCE(${or(
     inArray(sql`c.model`, models),
     inArray(sql`c.connection_id`, connections),
@@ -371,22 +392,26 @@ async function namesIn(
     ? sql`NOT ${askedIn(others.flatMap((of) => of.session ?? of.conversation ?? []))}`
     : askedIn([...isNamed]);
   const both: Calls =
-    !most && models.length + connections.length + agentIds.length === 0
+    !most && placesAlone
       ? { from: callsOf(named), where: sql`${of} AND ${inPeriod(period)}` }
       : {
           from: calls.from,
           where: sql`${calls.where} AND (${summed} OR ${inNamed})`,
         };
-  return { summed, most, places: most ? others : named, calls: both };
+  const places = most
+    ? others.filter((of) => !aside.has(of.session ?? of.conversation ?? ""))
+    : named;
+  return { summed, most, places, aside, calls: both };
 }
 type NamesIn = Awaited<ReturnType<typeof namesIn>>;
 
 /** A period of whole days, told from those added up. */
 function addedDaysOf(
-  { of, besides, onDays, inDays, callsOf, missed, taken, inSeen }: PlacesIn,
+  { of, besides, onDays, inDays, callsOf, putRight }: PlacesIn,
   period: ModelCallPeriod,
   names?: NamesIn,
 ): AddedDays {
+  const { missed, taken, inSeen } = putRight(names?.aside);
   const open = inDays(period, [true]);
   // Whether a call has the text in the name of its place: of most, until the
   // others' are taken away.
