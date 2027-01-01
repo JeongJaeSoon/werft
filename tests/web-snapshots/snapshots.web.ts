@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { Page } from "playwright-core";
+import type { Locator, Page } from "playwright-core";
 import type { DemoFixtures } from "../../apps/web/src/demo/fetch.ts";
 import { en } from "../../apps/web/src/i18n/en.ts";
 import {
@@ -106,8 +107,9 @@ async function settle(page: Page, path: string) {
 }
 
 /** The screen once two shots half a second apart are the same. */
-async function stableShot(page: Page, path: string) {
-  const shot = () => page.screenshot({ animations: "disabled", caret: "hide" });
+async function stableShot(page: Page, path: string, part?: Locator) {
+  const shot = () =>
+    (part ?? page).screenshot({ animations: "disabled", caret: "hide" });
   let last = await shot();
   for (let tries = 0; tries < 20; tries += 1) {
     await page.waitForTimeout(500);
@@ -212,6 +214,88 @@ for (const locale of LOCALES) {
     );
   }
 }
+
+/** Every kind of a setting's field, as packages/ui's own gallery draws it. */
+test(
+  "each kind of a setting's field is as wide as its kind says, on a PC, a tablet and a phone",
+  async () => {
+    const folder = mkdtempSync(join(tmpdir(), "setting-inputs-"));
+    const built = Bun.spawnSync(
+      [
+        ...["bun", "--bun", "vite", "build"],
+        ...["--config", "src/__fixtures__/vite.config.ts"],
+        ...["--outDir", folder, "--emptyOutDir", "--logLevel", "error"],
+      ],
+      { cwd: join(import.meta.dir, "../../packages/ui"), env: Bun.env },
+    );
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      async fetch(request) {
+        const file = Bun.file(join(folder, new URL(request.url).pathname));
+        return (await file.exists())
+          ? new Response(file)
+          : new Response(null, { status: 404 });
+      },
+    });
+    const failures: string[] = [];
+    try {
+      expect([built.exitCode, built.stderr.toString()]).toEqual([0, ""]);
+      for (const [width, full] of [
+        [1440, 448],
+        [820, 448],
+        [390, 358],
+      ] as const) {
+        const page = await frozenPage(site, { locale: "ko-KR", width });
+        try {
+          const path = `http://127.0.0.1:${server.port}/demo.html?only=setting-inputs`;
+          await page.goto(path);
+          const fields = page.locator("[data-slot=setting-inputs]");
+          await fields.waitFor();
+          await page.evaluate(() => document.fonts.ready);
+          const wide = await fields.evaluate((all) =>
+            Object.fromEntries(
+              [...all.querySelectorAll<HTMLElement>("[data-kind]")].map(
+                (field) => [
+                  field.dataset.kind,
+                  field
+                    .querySelector("input, select, textarea")
+                    ?.getBoundingClientRect().width,
+                ],
+              ),
+            ),
+          );
+          const meant = {
+            number: 160,
+            choice: full,
+            text: full,
+            address: full,
+            lines: full,
+            secret: full,
+          };
+          if (!Bun.deepEquals(wide, meant))
+            failures.push(`${width}: ${JSON.stringify(wide)}`);
+          failures.push(
+            ...(await compared(
+              page,
+              `setting-inputs at ${width}`,
+              join("ui", String(width), "setting-inputs.png"),
+              // Of the whole window, one field's width is too small a share.
+              await stableShot(page, path, fields),
+            )),
+          );
+        } finally {
+          await page.context().close();
+        }
+      }
+    } finally {
+      server.stop(true);
+      rmSync(folder, { recursive: true, force: true });
+    }
+    expect(failures).toEqual([]);
+  },
+  TIMEOUT,
+);
 
 /** The first change made in each part of the roles screen. */
 const FIRST_CHANGES: Record<string, (page: Page) => Promise<unknown>> = {
