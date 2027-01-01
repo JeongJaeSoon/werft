@@ -6,11 +6,6 @@ import {
   type MemberNotice,
 } from "./ports/member-notice-store.ts";
 
-type FactsOf<K extends MemberNotice["kind"]> = Extract<
-  MemberNotice,
-  { kind: K }
->["facts"];
-
 const talk = {
   agent_id: "agent-1",
   agent_name: "Deployer",
@@ -35,7 +30,7 @@ const nobody = {
 };
 
 /** One row of every kind of the ledger; one left out does not compile. */
-const ROWS: { [K in MemberNotice["kind"]]: FactsOf<K> } = {
+const ROWS: { [Row in MemberNotice as Row["kind"]]: Row["facts"] } = {
   api_key_revoked: { key_name: "deploy script" },
   primary_owner_received: { from_name: "Mina" },
   primary_owner_given: { to_name: "Mina", by: "operator" },
