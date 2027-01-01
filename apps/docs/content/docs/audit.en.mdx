@@ -5,11 +5,13 @@ description: "Find and export who did what. Stop sessions that are not shared wi
 
 Owners see who did what in the **Audit log**. Sessions that are not shared are hidden from owners too, but owners can end them. The only way to read their content is the primary owner's [Audit view](#audit-view).
 
-## Audit log and retention [#audit-log]
+## Audit log and shown period [#audit-log]
 
 Filter by period, kind, person and agent in the console's **Audit log**. Click a row for the target ID, the request ID and the reason for a refusal. Owners see it, and so do members assigned [the audit log list and export](/roles-and-permissions#assignable). API keys cannot read it.
 
 - It shows refusals, management actions, approvals and Slack input. To include ordinary reads and messages, add `include_ordinary_allows=true` to the API call. Reads are grouped into one row an hour with a count.
+- A record that only Werft writes, and no person or operator, has "Werft" as who did it. Where the record does not tell, it says "Unknown".
+- Consecutive reads by one person, and consecutive rows that are the same in everything, fold into one row with the first and last time. Refusals, failures and anything done with a reason on record stay apart.
 - "(name not shown)" beside a target means the target was deleted or you cannot see it.
 - If the last line of an exported NDJSON file is not `{"kind":"end","rows":N}`, the file is incomplete. Continue from the `cursor` of the last line you received.
 - Records show for 90 days by default. The primary owner can set 30 to 3650 days. After that they only leave the screen and stay in the database. To let your company's SIEM read them, keep [a copy in a bucket](/run-server/self-hosting/reference/storage#감사-기록의-사본).

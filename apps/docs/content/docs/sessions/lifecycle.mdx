@@ -335,7 +335,7 @@ curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" -H "Co
 
 허용 목록에 없는 주소를 막으면 세션 기록에 `막은 주소: api.example.com:443 (허용 목록에 없음)`이 남는다. `GET /v1/sessions/{id}/egress-denials`로 읽는다. 오너, 에이전트 관리자, 팀 멤버가 읽을 수 있고, 읽을 때마다 감사 기록이 남는다.
 
-주소는 `host:port`만 남고 경로와 본문은 남지 않는다. 이 기록은 감사 보존 기간이 지나도 지우지 않는다. 막힌 까닭의 뜻은 [막힌 주소 확인하기](/agents/network-access#check-refused-addresses)에 있다.
+주소는 `host:port`만 남고 경로와 본문은 남지 않는다. 이 기록은 감사 기록의 표시 기간이 지나도 지우지 않는다. 막힌 까닭의 뜻은 [막힌 주소 확인하기](/agents/network-access#check-refused-addresses)에 있다.
 
 ## 다음에 읽을 곳
 
