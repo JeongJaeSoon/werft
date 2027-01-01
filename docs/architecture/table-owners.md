@@ -47,10 +47,10 @@
 | `web_sessions` | `access-control` | Musterrolle |
 | `workspace_permission_policies` | `access-control` | Musterrolle |
 | `workspaces` | `access-control` | Musterrolle |
-| `pull_requests` | `action` | Kiel. 앞 판만 읽고 쓴다. 세션이 연 PR은 `session_outcomes`에 있고, 거기에 적은 것을 trigger가 여기에도 적는다. 지금 판은 세션을 삭제할 때 `push_request_id`만 비운다 |
-| `push_follow_ups` | `action` | Kiel. 없앤 push 승인의 표. 읽는 곳이 없고, 세션을 삭제할 때 행만 지운다 |
-| `push_intents` | `action` | Kiel. 없앤 push 승인의 표. 읽는 곳이 없고, 세션을 삭제할 때 행만 지운다 |
-| `push_requests` | `action` | Kiel. 없앤 push 승인의 표. 읽는 곳이 없고, 세션을 삭제할 때 행만 지운다 |
+| `pull_requests` | `action` | Kiel. 앞 판만 읽고 쓴다. 세션이 연 PR은 `session_outcomes`에 있고, 거기에 적은 것을 trigger가 여기에도 적는다. 세션을 삭제하면 trigger가 `push_request_id`를 비운다 |
+| `push_follow_ups` | `action` | Kiel. 없앤 push 승인의 표. 부르는 코드가 없고, 세션을 삭제하면 trigger(`session_cleanups_purge_old_pushes`)가 행을 지운다 |
+| `push_intents` | `action` | Kiel. 없앤 push 승인의 표. 부르는 코드가 없고, 세션을 삭제하면 trigger(`session_cleanups_purge_old_pushes`)가 행을 지운다 |
+| `push_requests` | `action` | Kiel. 없앤 push 승인의 표. 부르는 코드가 없고, 세션을 삭제하면 trigger(`session_cleanups_purge_old_pushes`)가 행을 지운다 |
 | `session_pushes` | `action` | Kiel. 세션의 push가 보낸 브랜치와 태그 하나에 한 줄. 보내기 전에 적고, 답을 받지 못한 것은 나중에 GitHub에 물어 끝을 적는다. 그래도 모르면 사람이 끝낸다. 그 commit에서 PR을 열러 보낸 때도 여기에 적는다 |
 | `agent_activation_events` | `agents` | Kollegium |
 | `agent_releases` | `agents` | Kollegium |
@@ -95,7 +95,7 @@
 | `task_proposal_skips` | `conversations` | Wache. 사람이 자기 수신함에서 건너뛴 열린 작업 제안(제안, 사람, 때). 제안 상태와 Slack 카드, 다른 사람의 목록은 바뀌지 않는다. 제안이 지워지면 같이 지워진다 |
 | `task_proposal_sources` | `conversations` | Wache. 작업 제안이 나온 Slack 글의 자리(팀, 채널, ts)만 적고 본문은 없다. 글이 지워지면 이 표로 그 글을 출처로 가진 열린 제안을 찾는다 |
 | `task_proposals` | `conversations` | Wache. 에이전트가 스레드에 스스로 낸 작업 제안. 그 스레드의 첫 사람 답은 시각(`first_reply_at`)만 적고 본문은 없다. 제안한 turn이 지워지면 같이 지워진다 |
-| `agent_api_connections` | `extensions` | Takelage |
+| `agent_api_connections` | `extensions` | Takelage. 부르는 코드가 없고 비어 있다 |
 | `agent_mcp_server_settings` | `extensions` | Takelage. 에이전트마다 켜거나 끈 MCP 서버와 막은 도구. 정하지 않은 짝은 줄이 없다 |
 | `agent_workspace_mcp_server_tools` | `extensions` | Takelage. 앞 판만 읽고 쓴다. `agent_mcp_server_settings`와 trigger로 맞는다 |
 | `agent_workspace_mcp_servers` | `extensions` | Takelage. 앞 판만 읽고 쓴다. `agent_mcp_server_settings`와 trigger로 맞는다 |

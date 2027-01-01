@@ -1431,7 +1431,9 @@ describe("the rows of a purged session", () => {
     expect(await keptOutputBytes()).toBe(outputsBefore);
   });
 
-  test("a pull request the session opened stays listed, no longer naming its push request", async () => {
+  test("a pull request the session opened stays listed, no longer naming its push request once the purge ends; another session's still does", async () => {
+    const other = await closedSession();
+    await fill(other, { thread: false });
     const s = await closedSession();
     await fill(s);
     const url = `https://example.invalid/pr/${s.sessionId}`;
@@ -1455,15 +1457,23 @@ describe("the rows of a purged session", () => {
       { type: "github_pull_request_unread", url: `${url}/unread` },
     ]);
 
-    await run();
-    expect(await kept()).toEqual(before);
-    expect(
+    const requestOf = async ({ sessionId }: Seeded) =>
       rowsOf(
         await db.execute(sql`
           SELECT url, push_request_id, number FROM pull_requests
-          WHERE session_id = ${s.sessionId}::uuid`),
-      ),
-    ).toEqual([{ url, push_request_id: null, number: 7 }]);
+          WHERE session_id = ${sessionId}::uuid`),
+      );
+    const named = [{ push_request_id: expect.any(String) }];
+    const [claim] = (await purge().claim()).claimed;
+    if (!claim) throw new Error("not claimed");
+    expect(await requestOf(s)).toMatchObject(named);
+    const rows = await purge().rows(s.sessionId);
+    await purge().finish(claim, { rows, objects: NO_OBJECTS });
+    expect(await kept()).toEqual(before);
+    expect(await requestOf(s)).toEqual([
+      { url, push_request_id: null, number: 7 },
+    ]);
+    expect(await requestOf(other)).toMatchObject(named);
   });
 
   test("a session with more events than one statement takes loses them all", async () => {

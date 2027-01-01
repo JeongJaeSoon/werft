@@ -122,9 +122,10 @@ export const PURGED_BY = {
   worker_launches: "here",
   executions: "session_id",
   memory_mounts: "memory",
-  push_follow_ups: "action",
-  push_intents: "action",
-  push_requests: "action",
+  // By a trigger, as the cleanup is set to purged.
+  push_follow_ups: "cascade",
+  push_intents: "cascade",
+  push_requests: "cascade",
   session_pushes: "action",
   slack_outbox: "surface",
   task_thread_mirrors: "surface",
