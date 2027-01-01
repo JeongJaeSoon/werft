@@ -15,7 +15,7 @@ import {
   WEB_SESSION_COOKIE_NAME,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
+import type * as schema from "@werft-ai/db";
 import {
   addUpModelCallDays,
   agentAdmins,
@@ -48,6 +48,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { memoryBucket } from "@werft-ai/db/testing/archive-bucket";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
@@ -119,7 +120,7 @@ beforeAll(async () => {
   client = await migratedPGlite();
   // What a call hangs on is not under test: no foreign keys, no triggers.
   await client.exec("SET session_replication_role = replica");
-  db = drizzle(client, { schema }) as unknown as schema.Database;
+  db = drizzle(client, { schema: tables }) as unknown as schema.Database;
   await db
     .insert(workspaces)
     .values({ id: workspaceId, slug: "calls", name: "Calls" });

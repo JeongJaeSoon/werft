@@ -22,6 +22,7 @@ import {
   fromSessions,
   sessionAlias,
   sessionCleanedUp,
+  unknownlyCalled,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { answerChannelsRead } from "./answer-channels.ts";
@@ -61,6 +62,7 @@ type MessageRow = {
   ts: string | null;
   thread_ts: string | null;
   turn_id: ConversationTurnId | null;
+  heard_unknown: boolean | null;
   sources: unknown;
   told: unknown;
   told_work_elsewhere: boolean | null;
@@ -71,7 +73,9 @@ type MessageRow = {
 /**
  * Messages of a talk that its summary does not hold, oldest first: the oldest
  * `limit` of them, or with `newest` the newest. Web text and the agent's
- * answers are read here; a message written in Slack comes with where it is.
+ * answers are read here; a message written in Slack comes with where it is. What
+ * a turn answered that had heard of work one not known to be a member called for
+ * is told no more: whoever needs it looks that work up again.
  * One that went to a thread an owner hid is left out, as is one Slack deleted.
  * With `before`, only those written before the message that turn answers.
  *
@@ -171,7 +175,8 @@ export async function talkMessages(
         LIMIT ${options.limit}
       )
       SELECT p.id, p.at, p.web, p.team_id, p.channel_id, p.ts,
-        pt.slack_thread_ts AS thread_ts, an.id AS turn_id, an.sources, an.told,
+        pt.slack_thread_ts AS thread_ts, an.id AS turn_id,
+        an.heard_unknown, an.sources, an.told,
         an.told_work_elsewhere,
         COALESCE(an.posts, '[]'::jsonb) AS answer_posts,
         ARRAY(SELECT mt.topic_id::text FROM conversation_message_threads mt
@@ -180,7 +185,7 @@ export async function talkMessages(
       FROM picked p
       JOIN conversation_topics pt ON pt.id = p.topic_id
       LEFT JOIN LATERAL (
-        SELECT ct.id, ct.sources, ct.told,
+        SELECT ct.id, ct.sources, ct.told, ct.caller_unknown AS heard_unknown,
           ${toldWorkElsewhere()} AS told_work_elsewhere, (
           SELECT jsonb_agg(jsonb_build_object('team_id', oi.team_id,
             'channel_id', o.channel_id, 'ts', o.slack_ts))
@@ -210,10 +215,9 @@ export async function talkMessages(
         ? null
         : { teamId: row.team_id, channelId: row.channel_id, ts: row.ts };
     const set = sourceSetOf(row.sources);
+    const untold = set.overflow || row.heard_unknown === true;
     const answer =
-      row.turn_id === null || set.overflow
-        ? undefined
-        : answers.get(row.turn_id);
+      row.turn_id === null || untold ? undefined : answers.get(row.turn_id);
     const sources = [...set.direct, ...set.inherited];
     return {
       id: row.id,
@@ -223,6 +227,7 @@ export async function talkMessages(
       threadTs: row.thread_ts,
       web: row.web,
       threads: row.threads,
+      ...(row.turn_id !== null && untold && { answerUntold: true }),
       answer:
         answer === undefined
           ? null
@@ -265,6 +270,7 @@ export async function talkThreads(
   tx: Database,
   conversation: { id: string; personUserId: string },
   limit: number,
+  resultChars = THREAD_RESULT_CHARS,
 ): Promise<TalkThread[]> {
   const s = sessionAlias("sessions");
   const viewer = {
@@ -277,10 +283,12 @@ export async function talkThreads(
     session_id: SessionId;
     title: string | null;
     title_sources: unknown;
+    named_by_person: boolean | null;
     status: string;
     updated_at: Date | string;
     turn_id: string | null;
     turn_sources: unknown;
+    unknown_memory: boolean | null;
     stays_private: boolean;
   }>(
     await tx.execute(sql`
@@ -288,8 +296,9 @@ export async function talkThreads(
         ${taskTitle(tx, s, viewer)} AS title,
         CASE WHEN ${s}.title_source IN ('derived', 'generated') THEN (
           ${firstTurnSources("sessions")}) END AS title_sources,
+        ${s}.title_source = 'user' AS named_by_person,
         ${s}.status, ${s}.updated_at, ${s}.stays_private,
-        done.id AS turn_id, done.sources AS turn_sources
+        done.id AS turn_id, done.sources AS turn_sources, done.unknown_memory
       ${fromSessions("sessions")}
       JOIN (
         SELECT tp.id AS topic_id, COALESCE(tp.session_id,
@@ -299,8 +308,9 @@ export async function talkThreads(
           AND NOT ${topicHidden("tp")}
         OFFSET 0) work ON work.session_id = ${s}.id
       LEFT JOIN LATERAL (
-        SELECT t.id, t.sources FROM turns t WHERE t.session_id = ${s}.id AND t.status = 'completed'
-          AND NOT ${handedUnknownMemory(sql`t.session_id`)}
+        SELECT t.id, t.sources,
+          ${handedUnknownMemory(sql`t.session_id`)} AS unknown_memory
+        FROM turns t WHERE t.session_id = ${s}.id AND t.status = 'completed'
         ORDER BY t.sequence DESC LIMIT 1) done ON true
       WHERE ${sessionVisibleTo(tx, viewer)}
         AND NOT ${sessionCleanedUp(sql`${s}.id`)}
@@ -310,15 +320,19 @@ export async function talkThreads(
   const turnOf = ({ turn_id }: { turn_id: string | null }) =>
     turn_id === null ? [] : [Number(turn_id)];
   const answers = await finalAnswers(tx, rows.flatMap(turnOf));
+  const unknown = await unknownlyCalled(
+    tx,
+    rows.map((row) => row.session_id),
+  );
   return rows.map((row) => {
+    const unknownCaller = unknown.get(row.session_id);
     const titled = sourceSetOf(row.title_sources);
     const came = sourceSetOf(row.turn_sources);
     const [answer] = turnOf(row).map((id) => answers.get(id));
     // Past its list, a deleted source would not be seen.
     const title = titled.overflow ? null : row.title;
-    const result = came.overflow
-      ? null
-      : (answer?.slice(0, THREAD_RESULT_CHARS) ?? null);
+    const tellable = !came.overflow && row.unknown_memory !== true;
+    const result = tellable ? (answer?.slice(0, resultChars) ?? null) : null;
     const sources: SourceKey[] = [
       ...(title === null ? [] : [...titled.direct, ...titled.inherited]),
       ...(result === null ? [] : [...came.direct, ...came.inherited]),
@@ -329,11 +343,17 @@ export async function talkThreads(
       title,
       status: row.status,
       result,
+      ...(!tellable &&
+        answer !== undefined && {
+          untold: [...came.direct, ...came.inherited],
+        }),
       at: new Date(row.updated_at),
       sources,
       // As `titleDeletedAt` judges a title.
       titleSources: title === null ? [] : titled.direct,
+      namedByPerson: row.named_by_person === true,
       staysPrivate: row.stays_private,
+      ...(unknownCaller !== undefined && { unknownCaller }),
     };
   });
 }

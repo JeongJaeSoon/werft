@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { HandoffId } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   attempts,
   createPostgresSessionControl,
@@ -15,6 +14,7 @@ import {
   settleSessionEndings,
   turns,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   deliverTurn,
   finalizeTurn,

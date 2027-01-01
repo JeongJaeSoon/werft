@@ -67,6 +67,7 @@ import {
   verifySlackInstallation,
   workspaces,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { createLogger } from "@werft-ai/observability";
 import {
   type Caller,
@@ -101,9 +102,11 @@ import {
 import { wireAuthorization } from "../wiring/authorization.ts";
 import { slackOutboxSharing } from "../wiring/channel-reading.ts";
 import { slackRoutinePauser } from "../wiring/slack-routine-pause.ts";
+import { slackCatalog } from "./catalog.ts";
 import { createChannelIntroductionWakes } from "./channel-introductions.ts";
 import { slackFollowUpPlaces } from "./follow-up-wakes.ts";
-import { slackCatalog, slackRoutineRuns, slackSessionHandler } from "./main.ts";
+import { slackRoutineRuns } from "./routine-runs.ts";
+import { slackSessionHandler } from "./session-handler.ts";
 
 // A routine's runs through the `slack` role's own step: the real stores, the
 // real session service and policy, the outbox drained to a stand-in Slack.
@@ -170,12 +173,12 @@ function useDatabase(engine: string) {
   beforeEach(async () => {
     if (engine === "PGlite") {
       const client = await migratedPGlite();
-      db = drizzle(client, { schema }) as unknown as Database;
+      db = drizzle(client, { schema: tables }) as unknown as Database;
       close = () => client.close();
     } else {
       const database = await createTempDatabase({ prefix: "routine_runs" });
       const pool = new Pool({ connectionString: database.url, max: 8 });
-      db = drizzlePostgres(pool, { schema });
+      db = drizzlePostgres(pool, { schema: tables });
       close = async () => {
         await pool.end();
         await database.drop();

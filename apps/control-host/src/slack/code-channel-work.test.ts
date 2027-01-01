@@ -42,7 +42,7 @@ import { wireAuthorization } from "../wiring/authorization.ts";
 import { wireChannelReads } from "../wiring/channel-reading.ts";
 import { createSlackBotApi } from "../wiring/chat-slack.ts";
 import { slackTaskProposalStarter } from "../wiring/slack-proposal-start.ts";
-import { slackRoutineRuns } from "./main.ts";
+import { slackRoutineRuns } from "./routine-runs.ts";
 
 type Origin = "public_channel" | "private_channel";
 type Moved = { sessionId: SessionId; threadTs: string };

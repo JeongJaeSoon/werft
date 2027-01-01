@@ -94,6 +94,7 @@ import type {
   SpokeFirstService,
   StoppedWaitService,
   SurfaceBindingService,
+  SystemNoticeService,
   TaskProposalListService,
   TeamService,
   TeamTalkService,
@@ -241,6 +242,7 @@ import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
 import { registerSlackSystemAppRoutes } from "./routes/surface/slack-system-app.ts";
 import { registerSpokeFirstRoutes } from "./routes/surface/spoke-first.ts";
+import { registerSystemNoticeRoutes } from "./routes/surface/system-notices.ts";
 import { registerTaskProposalStartRoutes } from "./routes/surface/task-proposal-start.ts";
 import { registerTeamTalkRoutes } from "./routes/surface/team-talk.ts";
 import { registerWatchRoutes } from "./routes/surface/watches.ts";
@@ -357,6 +359,7 @@ function apiApp() {
       registerDirectMessageRoutes(router, {} as DirectMessageReadService);
       registerDirectMessageWriteRoutes(router, {} as DirectMessageWriteService);
       registerTeamTalkRoutes(router, {} as TeamTalkService);
+      registerSystemNoticeRoutes(router, {} as SystemNoticeService);
       registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);
       registerMemoryFileRoutes(router, {} as MemoryFileService);
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);
@@ -549,12 +552,16 @@ test("only the documentation UI routes are excluded from OpenAPI", () => {
 
 // This file mounts routes in its own order, so the server's is read from source.
 test("the server mounts the fixed /v1/agents routes before /v1/agents/{id}", async () => {
-  const source = await Bun.file(`${import.meta.dir}/server.ts`).text();
-  const fixed = source.indexOf("agentSettings(router);");
-  expect(fixed).toBeGreaterThan(-1);
-  expect(fixed).toBeLessThan(
-    source.indexOf("registerAgentRoutes(router, agents);"),
+  const assembly = (file: string) =>
+    Bun.file(`${import.meta.dir}/assembly/${file}.ts`).text();
+  expect(await assembly("conversations")).toContain("agentSettings(router);");
+  expect(await assembly("agents")).toContain(
+    "registerAgentRoutes(router, agents);",
   );
+  const source = await assembly("routes");
+  const fixed = source.indexOf("conversationsRoutes(router, parts);");
+  expect(fixed).toBeGreaterThan(-1);
+  expect(fixed).toBeLessThan(source.indexOf("agentsRoutes(router, parts);"));
 });
 
 test("the production OpenAPIHono registry contains every declared route", () => {

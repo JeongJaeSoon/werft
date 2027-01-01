@@ -24,6 +24,7 @@ const file = (path: string, over: object = {}) => ({
   revision: 3,
   name: null,
   description: null,
+  secret_lines: [] as number[],
   movable: true,
   ...over,
 });

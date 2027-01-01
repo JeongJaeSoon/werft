@@ -2,6 +2,9 @@ import {
   type AdminSubjectInactiveReason,
   type ApiErrorCode,
   COMPANY_ACCOUNT_OFF,
+  MEMBER_REPLACED,
+  MEMBER_SIGN_IN_REPLACED,
+  type MemberReplaced,
 } from "@werft-ai/contracts";
 import type { RetryCase } from "@werft-ai/contracts/errors";
 import { AppError, CodedError } from "@werft-ai/runtime-core";
@@ -84,6 +87,22 @@ export const COMPANY_ACCOUNT = () =>
     undefined,
     { reason_code: COMPANY_ACCOUNT_OFF },
   );
+
+const replacedBy = (what: string, reason_code: MemberReplaced) => () =>
+  new SessionServiceError(
+    "REVISION_CONFLICT",
+    `This person's ${what} belongs to a new account now, so this one stays off`,
+    undefined,
+    { reason_code },
+  );
+/** Their email, or a sign-in of theirs alone, went to a new account. */
+export const REPLACED = {
+  [MEMBER_REPLACED]: replacedBy("email", MEMBER_REPLACED),
+  [MEMBER_SIGN_IN_REPLACED]: replacedBy(
+    "company account",
+    MEMBER_SIGN_IN_REPLACED,
+  ),
+};
 
 export const ACTOR_INACTIVE = () =>
   new SessionServiceError(

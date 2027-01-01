@@ -26,6 +26,7 @@ const UNPLACED = {
   revision: 2,
   name: "Tone",
   description: null,
+  secret_lines: [],
   movable: true,
 };
 const FILE = {
@@ -34,6 +35,7 @@ const FILE = {
   revision: 2,
   name: "Tone",
   description: null,
+  secret_lines: [3],
   first_written_at: "2026-12-01T00:00:00.000Z",
   written_at: "2026-12-02T00:00:00.000Z",
 };
@@ -52,6 +54,8 @@ function app(service: Partial<MemoryFileService>) {
         listMemoryFiles: unused,
         getMemoryFile: unused,
         editMemoryFile: unused,
+        getMemoryFileChange: unused,
+        revertMemoryFile: unused,
         deleteMemoryFileLines: unused,
         listMemoryUnplacedFiles: unused,
         listConversationMemory: unused,
@@ -156,6 +160,15 @@ const WRITES = [
     bad: [{}, { body: "- short\n" }, { revision: 2, body: "" }],
   },
   {
+    call: "revertMemoryFile",
+    method: "POST",
+    path: `${base}/${DOCUMENT}/changes/2/revert`,
+    of: [AGENT, DOCUMENT, 2],
+    body: { revision: 3 },
+    answer: { document_id: DOCUMENT, revision: 4 },
+    bad: [{}, { revision: 0 }, { revision: 3, body: "- short\n" }],
+  },
+  {
     call: "deleteMemoryFileLines",
     method: "POST",
     path: `${base}/${DOCUMENT}/delete-lines`,
@@ -211,8 +224,22 @@ const READS = [
           session: null,
           parts: 1,
           folder: null,
+          readable: false,
         },
       ],
+    },
+  },
+  {
+    call: "getMemoryFileChange",
+    path: `${base}/${DOCUMENT}/changes/2`,
+    asked: [AGENT, DOCUMENT, 2],
+    answer: {
+      document_id: DOCUMENT,
+      revision: 3,
+      before: "- long\n",
+      after: "- short\n",
+      current: "- shorter\n",
+      before_has_secret: false,
     },
   },
   {
@@ -293,6 +320,7 @@ describe("the files of an agent's memory", () => {
   test.each([
     ["moveMemoryFiles", "team_changed"],
     ["editMemoryFile", "file_changed"],
+    ["revertMemoryFile", "file_changed"],
     ["deleteMemoryFileLines", "file_changed"],
   ] as const)("%s keeps a 409 with why: %s", async (call, reason_code) => {
     const write = WRITES.find((one) => one.call === call);
@@ -307,6 +335,31 @@ describe("the files of an agent's memory", () => {
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({
       error: { code: "REVISION_CONFLICT", details: { reason_code } },
+    });
+  });
+
+  describe("revertMemoryFile with a body that cannot be read", () => {
+    const broken = async (may: boolean) => {
+      const response = await app({
+        revertMemoryFile: async (_caller, _agent, document_id, _of, body) => {
+          if (!may) throw new SessionServiceError("FORBIDDEN", "refused");
+          await body();
+          return { document_id, revision: 4 };
+        },
+      }).request(`${base}/${DOCUMENT}/changes/2/revert`, {
+        method: "POST",
+        headers: { ...owner, "Content-Type": "application/json" },
+        body: '{"revision":',
+      });
+      return response.status;
+    };
+
+    test("is a 403 to whoever may not", async () => {
+      expect(await broken(false)).toBe(403);
+    });
+
+    test("is a 400 to whoever may", async () => {
+      expect(await broken(true)).toBe(400);
     });
   });
 
@@ -337,7 +390,7 @@ describe("the files of an agent's memory", () => {
       }
     }
     for (const { method, path, of, body } of WRITES) {
-      for (const id of of) {
+      for (const id of of.map(String).filter((one) => one.length > 1)) {
         const response = await app({}).request(
           bad(path, id),
           sending(method, body),

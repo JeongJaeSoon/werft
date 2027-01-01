@@ -25,6 +25,10 @@ export const OPENAPI_TAGS = [
     description: "List and answer pending permission and question requests.",
   },
   {
+    name: "Notices",
+    description: "Read what Werft told the signed-in person.",
+  },
+  {
     name: "Pushes & pull requests",
     description:
       "Read what a session pushed to GitHub, and open, change and comment on the pull requests of its branches.",
@@ -124,6 +128,7 @@ export const OPENAPI_TAG_GROUPS = [
       "Messages & turns",
       "Events",
       "Pending requests",
+      "Notices",
       "Session control",
       "Pushes & pull requests",
       "GitHub work",

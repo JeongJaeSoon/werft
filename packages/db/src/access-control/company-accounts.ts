@@ -26,6 +26,7 @@ import {
 import { notDeleted } from "../soft-delete.ts";
 import {
   addressHeldAt,
+  type HeldBy,
   holdAddress,
   linkedAgain,
   unlinked,
@@ -59,6 +60,34 @@ const accountsOff = (db: Database, whose: SQL | undefined) =>
     )
     .where(and(eq(loginDirectoryPeople.active, false), directoryActs, whose));
 
+/** An account with the address, where none of the provider's is on with it. */
+const atAddress = (address: string) =>
+  sql`${address} = ANY(${loginDirectoryPeople.addresses})
+    AND NOT EXISTS (
+      SELECT 1 FROM login_directory_people o
+      WHERE o.provider_id = ${loginDirectoryPeople.providerId}
+        AND o.active AND ${address} = ANY(o.addresses))`;
+
+/**
+ * `companyAccountOff` of whom an invite is for. One that was deleted says
+ * nothing of who has the address now.
+ */
+export async function inviteeOff(
+  db: Database,
+  { address, memberId }: { address: string; memberId?: string | undefined },
+): Promise<boolean> {
+  const off = await accountsOff(
+    db,
+    or(
+      and(isNull(loginDirectoryPeople.deletedAt), atAddress(address)),
+      memberId === undefined
+        ? undefined
+        : eq(loginDirectoryPeople.userId, memberId),
+    ),
+  ).limit(1);
+  return off.length > 0;
+}
+
 /**
  * The provider that says the person's account with it is off; null when none
  * does. By an address it is any account that has it, unless another of the
@@ -75,13 +104,7 @@ export async function companyAccountOff(
       userId === undefined
         ? undefined
         : eq(loginDirectoryPeople.userId, userId),
-      address === undefined
-        ? undefined
-        : sql`${address} = ANY(${loginDirectoryPeople.addresses})
-            AND NOT EXISTS (
-              SELECT 1 FROM login_directory_people o
-              WHERE o.provider_id = ${loginDirectoryPeople.providerId}
-                AND o.active AND ${address} = ANY(o.addresses))`,
+      address === undefined ? undefined : atAddress(address),
     ),
   ).limit(1);
   return provider ? { id: provider.id, name: provider.name } : null;
@@ -114,7 +137,7 @@ const ofAnother = (account: SQL, userId: SQL) => sql`(
     SELECT 1 FROM login_methods m
     JOIN login_providers mp ON mp.issuer = m.issuer
     WHERE mp.id = ${account}.provider_id AND m.kind = 'oidc'
-      AND m.user_id <> ${userId}
+      AND m.user_id <> ${userId} AND m.deleted_by IS DISTINCT FROM ${userId}
       AND ${account}.external_id IN (m.subject, m.account_id))
   OR EXISTS (
     SELECT 1 FROM users o
@@ -122,7 +145,8 @@ const ofAnother = (account: SQL, userId: SQL) => sql`(
 
 /**
  * Whether somebody else signs in with the account, or did before they removed
- * it, by either id a sign-in with it says or the provider's list has.
+ * it, by either id a sign-in with it says or the provider's list has. One that
+ * went on to the person, as they took an invite, is theirs.
  */
 export const signedInByAnother = async (
   db: Database,
@@ -138,6 +162,7 @@ export const signedInByAnother = async (
         eq(loginMethods.kind, "oidc"),
         eq(loginMethods.issuer, issuer),
         ne(loginMethods.userId, userId),
+        sql`${loginMethods.deletedBy} IS DISTINCT FROM ${userId}`,
         or(
           inArray(loginMethods.subject, known),
           inArray(loginMethods.accountId, known),
@@ -686,19 +711,21 @@ export async function listedAsAnother(
 }
 
 /**
- * The provider by whose word a member's address is no longer known to be
- * theirs: it is held, whatever became of the provider since, or a followed one
- * says that an account of theirs there was deleted or has another address, or
- * that another one has it (`listedAsAnother`). Null when none says so. The
- * list, a sign-in at any provider and an invite all go by this.
+ * By what a member's address is no longer known to be theirs: it is held,
+ * whatever became of the provider since, or a followed provider says that an
+ * account of theirs there was deleted or has another address, or that another
+ * one has it (`listedAsAnother`). Null when nothing says so. The list and a
+ * sign-in at any provider go by this.
  */
 export async function addressGivenAway(
   db: Database,
   who: { address: string; userId: string },
-): Promise<string | null> {
+): Promise<HeldBy | null> {
   // The lists first: one forgotten between the two reads has held the address.
-  const byList = await givenAwayByList(db, who);
-  return (await addressHeldAt(db, who.userId)) ?? byList;
+  const providerId = await givenAwayByList(db, who);
+  const held = await addressHeldAt(db, who.userId);
+  if (held?.providerId) return held;
+  return providerId === null ? held : { providerId };
 }
 
 async function givenAwayByList(
@@ -764,15 +791,18 @@ async function givenAwayByList(
 }
 
 /** What a sign-in says of the account: by either id a list may have it. */
-type SaidAccount = {
+export type SaidAccount = {
   issuer: string;
   subject: string;
   accountId?: string | null | undefined;
 };
 
+export const idsOf = ({ subject, accountId }: SaidAccount) =>
+  accountId ? [subject, accountId] : [subject];
+
 const listedAs = async (
   db: Database,
-  { issuer, subject, accountId }: SaidAccount,
+  account: SaidAccount,
   whose: SQL | undefined,
 ): Promise<boolean> =>
   (
@@ -789,11 +819,8 @@ const listedAs = async (
       )
       .where(
         and(
-          eq(loginProviders.issuer, issuer),
-          inArray(
-            loginDirectoryPeople.externalId,
-            accountId ? [subject, accountId] : [subject],
-          ),
+          eq(loginProviders.issuer, account.issuer),
+          inArray(loginDirectoryPeople.externalId, idsOf(account)),
           whose,
         ),
       )
@@ -811,6 +838,34 @@ export const listedAsMember = (
   account: SaidAccount,
 ): Promise<boolean> =>
   listedAs(db, account, isNotNull(loginDirectoryPeople.userId));
+
+/** `listedAsMember`, of members who are in alone. */
+export const listedAsOneIn = (
+  db: Database,
+  account: SaidAccount,
+): Promise<boolean> =>
+  listedAs(
+    db,
+    account,
+    sql`EXISTS (SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id
+      WHERE m.user_id = ${loginDirectoryPeople.userId}
+        AND m.disabled_at IS NULL AND u.disabled_at IS NULL)`,
+  );
+
+/** Whether a followed provider says the very account signed in with is off. */
+export const listedOff = (
+  db: Database,
+  account: SaidAccount,
+): Promise<boolean> =>
+  listedAs(
+    db,
+    account,
+    and(
+      eq(loginDirectoryPeople.active, false),
+      isNull(loginDirectoryPeople.deletedAt),
+      directoryActs,
+    ),
+  );
 
 /**
  * Whether somebody who signs in with a person's address and no link yet is not
@@ -871,22 +926,4 @@ export async function signsInAsAnother(
   // The ids a list gave stay its once it is followed no more.
   if (knownById) return false;
   return (await addressGivenAway(db, { address, userId })) !== null;
-}
-
-/**
- * Whose account here an address stays with while a provider no longer says it
- * is theirs: whoever has it now cannot come in by it. Null otherwise.
- */
-export async function addressStays(
-  db: Database,
-  address: string,
-): Promise<{ name: string } | null> {
-  const [holder] = await db
-    .select({ userId: users.id, name: users.displayName })
-    .from(users)
-    .where(eq(users.email, address));
-  return holder &&
-    (await addressGivenAway(db, { address, userId: holder.userId })) !== null
-    ? { name: holder.name }
-    : null;
 }

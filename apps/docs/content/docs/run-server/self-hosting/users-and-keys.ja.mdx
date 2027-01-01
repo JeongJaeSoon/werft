@@ -82,8 +82,7 @@ API=http://127.0.0.1:3000
 (umask 077 && set -C && jq -j '.accept_path | sub("^/bootstrap#setup="; "")' admin-link.json >admin-setup-token)
 ```
 
-3. 送る内容を作ります。`<admin-email>` はコマンドに渡したアドレスです。`<workspace-slug>` は英小文字、数字、`-` で 64 文字までです。
-
+3. 送る内容を作ります。`<admin-email>` はコマンドに渡したアドレスです。
 ```bash
 (umask 077 && set -C && jq -n \
   --rawfile token admin-setup-token \
@@ -91,10 +90,9 @@ API=http://127.0.0.1:3000
   --arg email '<admin-email>' \
   --arg name '<admin-name>' \
   --arg workspace '<workspace-name>' \
-  --arg slug '<workspace-slug>' \
   '{setup_token: [REDACTED] | rtrimstr("\n")), email: $email,
     password: [REDACTED] | rtrimstr("\n")), display_name: $name,
-    workspace_name: $workspace, workspace_slug: $slug}' >admin-bootstrap.json)
+    workspace_name: $workspace}' >admin-bootstrap.json)
 ```
 
 同じ名前のファイルがあれば作りません。コマンドが失敗して空のファイルが残ったら、消してやり直します。

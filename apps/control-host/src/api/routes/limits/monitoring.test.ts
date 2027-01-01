@@ -22,6 +22,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { createLogger, processResource } from "@werft-ai/observability";
 import { createAuthorizationPolicy, SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -82,7 +83,7 @@ const people = { admin: "", member: "" };
 
 beforeEach(async () => {
   pool = await migratedPGlite();
-  db = drizzle(pool, { schema }) as unknown as schema.Database;
+  db = drizzle(pool, { schema: tables }) as unknown as schema.Database;
   ws = randomUUID();
   await db.insert(workspaces).values({ id: ws, slug: "w", name: "W" });
   for (const role of ["admin", "member"] as const) {

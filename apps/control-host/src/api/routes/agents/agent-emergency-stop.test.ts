@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { REQUEST_BODY_MAX_BYTES, scopesForRole } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
+import type * as schema from "@werft-ai/db";
 import {
   agents,
   createDatabaseAgentAuthority,
@@ -12,6 +12,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
@@ -193,7 +194,9 @@ describe("DELETE /v1/agents/{id} of an emergency-stopped agent, over the real po
   test("deletes it, and the row keeps who stopped it and why", async () => {
     const pool = await migratedPGlite();
     try {
-      const db = drizzle(pool, { schema }) as unknown as schema.Database;
+      const db = drizzle(pool, {
+        schema: tables,
+      }) as unknown as schema.Database;
       const adminId = crypto.randomUUID();
       await db
         .insert(workspaces)
@@ -294,7 +297,9 @@ describe("GET /v1/agents/{id} of an emergency-stopped agent, over the real polic
   test("says who stopped it, when and why while it holds, nothing once it is on, and to a member who cannot read it, not found", async () => {
     const pool = await migratedPGlite();
     try {
-      const db = drizzle(pool, { schema }) as unknown as schema.Database;
+      const db = drizzle(pool, {
+        schema: tables,
+      }) as unknown as schema.Database;
       const workspace = crypto.randomUUID();
       const agentId = crypto.randomUUID();
       await db

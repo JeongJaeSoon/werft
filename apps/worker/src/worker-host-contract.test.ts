@@ -648,10 +648,11 @@ describe("WorkerHost over a run that implements the contract itself", () => {
     expect(asked).toEqual([underTurn, underTurn, underTurn]);
   });
 
-  test("the owners' allow rules that had no room are one line of the log, which has their number and none of their words", async () => {
+  test("the owners' allow rules and the private repositories that had no room are a line of the log each, which has their number and none of their words", async () => {
     const run = new ScriptedRun();
     const gateway = new FakeWorkerGateway();
     const rules = ["Deploys to staging are allowed.", "Previews may go."];
+    const repositories = ["github.com/acme/api"];
     const lines: string[] = [];
     let launched: RuntimeLaunch | undefined;
     run.onSend = async (sent) => {
@@ -659,12 +660,17 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       launched?.allowRulesLeftOut?.(2);
       // They have room again.
       launched?.allowRulesLeftOut?.(0);
+      await launched?.privateRepositories?.();
+      launched?.privateRepositoriesLeftOut?.(3);
       finish(run, sent);
     };
     const worker = new WorkerHost({
       checkpoints: unwiredCheckpoints,
       execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
-      gateway: Object.assign(gateway, { allowRules: async () => ({ rules }) }),
+      gateway: Object.assign(gateway, {
+        allowRules: async () => ({ rules }),
+        privateRepositories: async () => ({ repositories }),
+      }),
       logger: createConsoleLogger({
         format: "json",
         write: (line) => lines.push(line),
@@ -682,15 +688,22 @@ describe("WorkerHost over a run that implements the contract itself", () => {
     });
     gateway.enqueue("hello");
     await worker.runLoop();
-    const told = lines.filter((line) => line.includes("allow_rules"));
+    const told = lines.filter((line) => line.includes("left_out"));
     expect(told.map((line) => JSON.parse(line))).toEqual([
       expect.objectContaining({
         level: "warn",
         event: "worker.allow_rules.left_out",
         fields: { left_out: 2, reason: "no_room" },
       }),
+      expect.objectContaining({
+        level: "warn",
+        event: "worker.private_repositories.left_out",
+        fields: { left_out: 3, reason: "no_room" },
+      }),
     ]);
-    for (const rule of rules) expect(lines.join()).not.toContain(rule);
+    for (const words of [...rules, ...repositories]) {
+      expect(lines.join()).not.toContain(words);
+    }
   });
 
   test("hands the engine routes to the claim's repositories and their Go modules before the run starts; a failed or empty route write is only logged and names no Go module", async () => {

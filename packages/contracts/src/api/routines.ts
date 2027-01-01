@@ -1,6 +1,9 @@
 import { z } from "zod";
-import { channelNameWithheldSchema } from "../agents/surfaces.ts";
-import { answerChannelsReadSchema } from "../domain/channel-reads.ts";
+import {
+  CHANNEL_ID_WITHHELD,
+  channelNameWithheldSchema,
+} from "../agents/surfaces.ts";
+import { toldChannelsReadSchema } from "../domain/channel-reads.ts";
 import { slackChannelIdSchema } from "../domain/conversation.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import { routineScheduleSchema } from "../domain/routine-schedule.ts";
@@ -60,9 +63,6 @@ export const lookAroundSourceInputSchema = z.discriminatedUnion("kind", [
   pastTasksSource,
 ]);
 export type LookAroundSourceInput = z.infer<typeof lookAroundSourceInputSchema>;
-
-const CHANNEL_ID_WITHHELD =
-  "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.";
 
 const sourceId = { id: z.uuid() };
 
@@ -229,15 +229,6 @@ export const routineAllowedSchema = z
   })
   .strict();
 export type RoutineAllowed = z.infer<typeof routineAllowedSchema>;
-
-const toldChannel = {
-  id: z.string().nullable().meta({ description: CHANNEL_ID_WITHHELD }),
-};
-const { history, search } = answerChannelsReadSchema.shape;
-const toldChannelsReadSchema = answerChannelsReadSchema.extend({
-  history: z.array(history.element.extend(toldChannel)),
-  search: z.array(search.element.extend(toldChannel)),
-});
 
 export const routineSchema = z
   .object({

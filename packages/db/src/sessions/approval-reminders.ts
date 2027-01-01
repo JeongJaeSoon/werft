@@ -1,5 +1,4 @@
 import {
-  approvalCallDmSaid,
   approvalWaitSaid,
   DEFAULT_USER_LOCALE,
   parseSessionId,
@@ -7,6 +6,7 @@ import {
   type SlackSaid,
   type UserLocale,
 } from "@werft-ai/contracts";
+import type { Notice } from "@werft-ai/contracts/notices";
 import {
   type AnswerMembershipCheck,
   type ApprovalReminderRecipient,
@@ -37,6 +37,7 @@ import {
 import { DB_NOW, dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { pendingRequests, sessions, users } from "../schema.ts";
+import { groupApprovalBar } from "./parked-group-waits.ts";
 import { heldAfterExpiry } from "./pending-status.ts";
 
 /** Where a person's Slack account is, in the agent's live install. */
@@ -56,12 +57,14 @@ export type ApprovalWaitNotice = {
 
 type Channel = { agentId: string; channelId: string };
 
+/** What a direct message about it says: a notice, or a line as the thread's. */
+export type ApprovalWaitDmWords = Notice | ((locale: UserLocale) => SlackSaid);
+
 /** Someone a thread's line calls by name. */
 export type ApprovalWaitCallee = ApprovalReminderRecipient & {
   name: string;
   slackUserId: string;
-  /** The direct message that calls them where the thread does not. */
-  dm: SlackSaid & { locale: UserLocale };
+  locale: UserLocale;
 };
 
 /**
@@ -88,14 +91,18 @@ export type ApprovalWaitNotices = {
   call(
     tx: Database,
     notice: ApprovalWaitNotice & {
+      workspaceId: string;
       people: readonly ApprovalWaitCallee[];
+      /** The direct message that calls them where the thread does not. */
+      dm: ApprovalWaitDmWords;
       /** The private channels the work is kept to. */
       keptTo: readonly Channel[];
     },
   ): Promise<"enqueued" | "duplicate" | "no_thread">;
   dm(
     tx: Database,
-    notice: ApprovalWaitNotice & {
+    notice: Omit<ApprovalWaitNotice, "said"> & {
+      dm: ApprovalWaitDmWords;
       recipient: ApprovalReminderRecipient;
       locale: UserLocale;
       workspaceId: string;
@@ -139,7 +146,7 @@ type WaitDeps = {
 async function recipientsOf(
   db: Database,
   deps: WaitDeps,
-  turnRowId: number,
+  { sessionId, turnRowId }: { sessionId: string; turnRowId: number },
   stages: readonly ApprovalReminderStage[],
 ) {
   const shares = createPostgresSessionShareStore(db);
@@ -172,7 +179,12 @@ async function recipientsOf(
   )) {
     candidates.push(...page);
   }
-  const approvers = await approversOf(at, candidates, inThread);
+  const approvers = await approversOf(
+    at,
+    candidates,
+    inThread,
+    await groupApprovalBar(db, { workspaceId, sessionId, turnRowId }),
+  );
   const told = stages.map((stage) => ({
     stage,
     recipients: reminderRecipients(stage, {
@@ -255,14 +267,13 @@ async function tell(
     sessionId: string;
     turnRowId: number;
     to: NonNullable<Awaited<ReturnType<typeof recipientsOf>>>;
-    said: (
-      stage: ApprovalReminderStage,
-      locale: UserLocale,
-      inThread: boolean,
-    ) => SlackSaid;
+    /** In the session's thread. */
+    said: (stage: ApprovalReminderStage, locale: UserLocale) => SlackSaid;
+    dm: ApprovalWaitDmWords;
   },
 ): Promise<boolean> {
   const { workspaceId, agentId, place, keptTo, stages } = input.to;
+  const { dm: words } = input;
   let wrote = false;
   for (const { stage, people } of stages) {
     const at = {
@@ -274,10 +285,9 @@ async function tell(
     const [first] = recipients;
     const standing = await notices.take(tx, at);
     if (standing === "told") continue;
-    const said = (locale: UserLocale) => input.said(stage, locale, false);
     const inThread = {
       ...at,
-      said: (locale: UserLocale) => input.said(stage, locale, true),
+      said: (locale: UserLocale) => input.said(stage, locale),
     };
     const callees = people.flatMap(({ recipient, name, locale, subject }) =>
       subject === null
@@ -287,7 +297,7 @@ async function tell(
               ...recipient,
               name,
               slackUserId: subject.slackUserId,
-              dm: { ...said(locale), locale },
+              locale,
             },
           ],
     );
@@ -300,14 +310,20 @@ async function tell(
         ? "no_thread"
         : unheard || approvalThreadSays(place, stage, recipients) === "line"
           ? await notices.line(tx, { ...inThread, recipient: first })
-          : await notices.call(tx, { ...inThread, people: callees, keptTo });
+          : await notices.call(tx, {
+              ...inThread,
+              workspaceId,
+              people: callees,
+              dm: words,
+              keptTo,
+            });
     if (line === "enqueued") wrote = true;
     if (line !== "no_thread") continue;
     for (const { recipient, locale, subject, outside } of people) {
       if (subject === null || outside) continue;
       const dm = await notices.dm(tx, {
         ...at,
-        said,
+        dm: words,
         recipient,
         locale,
         workspaceId,
@@ -383,7 +399,7 @@ export async function remindParkedGroups(
   }
   const told = new Set<SessionId>();
   for (const group of lost) {
-    const to = await recipientsOf(db, deps, group.turnRowId, ["expired"]);
+    const to = await recipientsOf(db, deps, group, ["expired"]);
     if (to === null) continue;
     const sent = await db.transaction(async (tx) => {
       await tx
@@ -413,7 +429,7 @@ export async function remindParkedGroups(
   for (const group of due) {
     const turnRowId = group.turnRowId as number;
     const stages = remindersDue({ ...group, now, waiting: true });
-    const to = await recipientsOf(db, deps, turnRowId, stages);
+    const to = await recipientsOf(db, deps, group, stages);
     if (to === null) continue;
     const sent = await db.transaction(async (tx) => {
       // Judged again under the session row: an answer or a person's pause
@@ -441,16 +457,23 @@ export async function remindParkedGroups(
         sessionId: group.sessionId,
         turnRowId,
         to,
-        said: (stage, locale, inThread) =>
-          inThread
-            ? approvalWaitSaid(locale, {
-                stage:
-                  stage === "parked" || stage === "last" ? stage : "reminder",
-                expiresAt: group.expiresAt,
-                place: to.place,
-                inThread,
-              })
-            : approvalCallDmSaid(locale, group.expiresAt),
+        said: (stage, locale) =>
+          approvalWaitSaid(locale, {
+            stage: stage === "parked" || stage === "last" ? stage : "reminder",
+            expiresAt: group.expiresAt,
+            place: to.place,
+            inThread: true,
+          }),
+        dm: {
+          kind: "approval_waiting",
+          facts: {
+            state: "waiting",
+            agent: { agent: to.agentId },
+            session: { session: group.sessionId },
+            channel: null,
+            at: group.expiresAt.toISOString(),
+          },
+        },
       });
     });
     if (sent) told.add(parseSessionId(group.sessionId));
@@ -472,7 +495,7 @@ export async function tellParkExpired(
   input: { sessionId: string; turnRowId: number },
   how: Lapse,
 ): Promise<boolean> {
-  const to = await recipientsOf(tx, deps, input.turnRowId, ["expired"]);
+  const to = await recipientsOf(tx, deps, input, ["expired"]);
   return to !== null && tellExpired(tx, deps.notices, { ...input, to }, how);
 }
 
@@ -481,11 +504,14 @@ type Lapse = { stage: "expired" } | { stage: "ended"; cut: boolean };
 const tellExpired = (
   tx: Database,
   notices: ApprovalWaitNotices,
-  input: Omit<Parameters<typeof tell>[2], "said">,
+  input: Omit<Parameters<typeof tell>[2], "said" | "dm">,
   how: Lapse,
-) =>
-  tell(tx, notices, {
+) => {
+  const at = { ...how, place: input.to.place };
+  return tell(tx, notices, {
     ...input,
-    said: (_stage, locale, inThread) =>
-      approvalWaitSaid(locale, { ...how, place: input.to.place, inThread }),
+    said: (_stage, locale) =>
+      approvalWaitSaid(locale, { ...at, inThread: true }),
+    dm: (locale) => approvalWaitSaid(locale, { ...at, inThread: false }),
   });
+};

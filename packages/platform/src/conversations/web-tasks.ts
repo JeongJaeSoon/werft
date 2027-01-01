@@ -42,6 +42,7 @@ import {
   taskTerms,
 } from "./conversation-tasks.ts";
 import type { DmRequester } from "./direct-message-writes.ts";
+import type { EarlierWorkStore } from "./earlier-work.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
 import { type TalkBefore, toldTalkBefore } from "./talk-before.ts";
 import {
@@ -177,6 +178,8 @@ type Deps = {
   channelReads: Pick<ChannelReadGate, "standing">;
   /** What a new thread starts knowing of the DM. */
   talkBefore?: TalkBefore;
+  ownWordsBefore?: TalkBefore;
+  earlier?: EarlierWorkStore;
   talk: TalkToldStore;
   carriedAuthors: CarriedAuthors;
   logger: {
@@ -321,7 +324,7 @@ async function openWebTask(
       ? told("failed", "failed", "taskFailed", "nothing_to_ask")
       : told("refused", "unclear", null, "draft_not_startable");
   }
-  const { message, repositoryId, ...rest } = opening;
+  const { message, repositoryId, fileIds, ...rest } = opening;
   let sessionId: SessionId;
   try {
     const created = await deps.sessions.createSession(caller, {
@@ -334,7 +337,7 @@ async function openWebTask(
         ...(repositoryId === undefined ? {} : { repository_id: repositoryId }),
       },
       ...rest,
-      ...givenOf(task),
+      ...givenOf({ ...task, fileIds: [...task.fileIds, ...fileIds] }),
       ...(inTeam(task)
         ? { talkId: task.conversationId }
         : {
@@ -401,19 +404,25 @@ async function talkOpening(deps: Deps, task: PendingWebTask) {
       }),
   });
   if (opening === null) return null;
-  const told = await toldTalkBefore(reads.open ? deps : {}, {
+  const before = await toldTalkBefore(deps, {
     ...task,
     ...known,
+    reads,
+    team: inTeam(task),
+    fileCount: task.fileIds.length,
   });
-  const { talkBefore, sources, staysPrivate } =
-    inTeam(task) && told.staysPrivate
-      ? { ...known, talkBefore: undefined }
-      : told;
+  const { talkBefore, sources, staysPrivate, fileIds, ...told } =
+    inTeam(task) && before.staysPrivate
+      ? { ...known, talkBefore: undefined, fileIds: [] }
+      : before;
   return {
     ...opening,
+    ...told,
+    fileIds,
     readBefore: {
       ...(await readBeforeOf(deps, { ...task, sources })),
       ...(talkBefore && { talkBefore }),
+      ...(reads.open && { wordsOf: task.turnId }),
     },
     ...(staysPrivate && { staysPrivate: true as const }),
   };
@@ -460,6 +469,7 @@ async function draftOpening(
   }
   return {
     ...carried,
+    fileIds: [],
     ...(staysPrivate && { staysPrivate: true as const }),
     message: accepted,
     titleFrom: accepted,
@@ -473,6 +483,7 @@ async function draftOpening(
     readBefore: {
       ...carried.readBefore,
       asked: { inputId: task.inputId, topicId: task.topicId },
+      wordsOf: task.turnId,
     },
     task: taskTerms(accepted, {
       ...draft,

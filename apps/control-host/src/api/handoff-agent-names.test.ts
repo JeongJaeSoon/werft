@@ -18,6 +18,7 @@ import {
   events,
   turns,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { testWorkerGateway } from "@werft-ai/db/testing/gateway";
 import { idOf, person } from "@werft-ai/db/testing/people";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
@@ -65,7 +66,7 @@ let outsider: Caller;
 
 beforeAll(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as Database;
+  db = drizzle(client, { schema: tables }) as unknown as Database;
 }, 60_000);
 
 afterAll(async () => {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
+import { assembledSource } from "../testing/assembled-source.ts";
 
 /**
  * The API's composition hands both ways out to a server registered as public
@@ -11,7 +11,7 @@ import ts from "typescript";
  * read). Without either, a stored public server whose name now answers with
  * one of the installation's own addresses is sent to.
  */
-const server = readFileSync(join(import.meta.dir, "server.ts"), "utf8");
+const server = assembledSource(join(import.meta.dir, "server.ts"));
 
 function properties(source: string, name: string): ts.Expression[] {
   const file = ts.createSourceFile(
@@ -192,8 +192,8 @@ describe("the installation's hosts, as server.ts watches them", () => {
         "setInterval(() => hostsHealth.tick(), 5_000)",
       ),
       server.replace(
-        "createFirstJudgment({\n  hosts: installationHosts,",
-        "createFirstJudgment({\n  hosts: async () => null,",
+        "createFirstJudgment({\n    hosts: installationHosts,",
+        "createFirstJudgment({\n    hosts: async () => null,",
       ),
       server.replace("firstJudgment.ask)", "async () => null)"),
     ]) {

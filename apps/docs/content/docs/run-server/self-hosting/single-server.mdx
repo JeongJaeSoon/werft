@@ -23,7 +23,7 @@ Docker Engine과 Compose를 [Docker 공식 문서](https://docs.docker.com/engin
 | Docker Engine | 28 이상 |
 | Docker Compose | 2.24.6 이상 |
 | 디스크 | `prjquota`로 mount한 XFS Docker 데이터 루트 (Docker Desktop 미지원) |
-| 시간·부팅 | NTP 동기화, 재부팅 뒤 Docker 자동 시작 |
+| 시간·부팅 | NTP 동기화(`timedatectl show -p NTPSynchronized`가 `NTPSynchronized=yes`), 재부팅 뒤 Docker 자동 시작 |
 | 도구(번들 설치) | `jq`, `curl`, `openssl`, `sha256sum`, `tar`(gzip 지원), Docker daemon 접근 계정 |
 | 도구(checkout 설치) | `git`, `jq`, `curl`, `openssl`, Bun 1.4.5, Docker Buildx 플러그인, Docker daemon 접근 계정 |
 | object store | 영속 AWS S3 bucket (사용자 정의 endpoint 미지원) |

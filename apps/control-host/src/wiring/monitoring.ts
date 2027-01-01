@@ -6,7 +6,6 @@ import type {
   ClaimEngineTelemetry,
   MonitoringSource,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresMonitoringStore,
   type Database,
@@ -14,6 +13,7 @@ import {
   wordsOpenIn,
 } from "@werft-ai/db";
 import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
+import * as schema from "@werft-ai/db/schema";
 import {
   consoleLogSink,
   createLogger,

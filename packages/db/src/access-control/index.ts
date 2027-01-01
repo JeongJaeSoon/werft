@@ -69,6 +69,7 @@ export { guestsAlone } from "./guest-work.ts";
 export { handedScope } from "./handed-scope.ts";
 export { agentOfRoutine, routineRunsNow } from "./identity-reader.ts";
 export {
+  createPostgresOutsiderReads,
   guestTurnClosed,
   heldRequesterKind,
   linkSpeaks,
@@ -218,12 +219,18 @@ export {
   teamTalkOpenTo,
 } from "./talk-door.ts";
 export { requesterAuthOf, turnSubmitter } from "./turn-submission.ts";
-export { namedPeople, shownName, userDisplayName } from "./user-names.ts";
+export {
+  namedPeople,
+  shownEmail,
+  shownName,
+  userDisplayName,
+} from "./user-names.ts";
 export { budgetZeroReader, namedWorkspaceAdmins } from "./workspace-admins.ts";
 export {
   createPostgresSlackGuestSetting,
   lockManager,
   newAgentPackages,
+  noteDeletionsReleased,
   setJudgeIfUnset,
 } from "./workspace-settings.ts";
 export {

@@ -613,18 +613,22 @@ describe("Slack payload fixtures: cards", () => {
       dm: Object.fromEntries(
         LOCALES.map((locale) => [
           locale,
-          publishDmEntry({
-            workspaceId: SESSION,
-            agentId: SESSION,
-            agentName: "Deploy",
-            agentSummary: "Watches deploys and picks up the work around them.",
-            emoji: false,
-            teamName: "Platform",
-            appId: SESSION,
-            installationId: SESSION,
-            slackUserId: "U0PUBLISHER",
-            locale,
-          }),
+          publishDmEntry(
+            {
+              workspaceId: SESSION,
+              agentId: SESSION,
+              agentName: "Deploy",
+              agentSummary:
+                "Watches deploys and picks up the work around them.",
+              emoji: false,
+              teamName: "Platform",
+              appId: SESSION,
+              installationId: SESSION,
+              slackUserId: "U0PUBLISHER",
+              locale,
+            },
+            "https://werft.example.invalid",
+          ),
         ]),
       ),
     });

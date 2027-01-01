@@ -35,9 +35,12 @@ export const POST_WRITERS: Record<SurfaceOutboxKind, "row" | "werft" | SQL> = {
   emergency_stop_notice: "werft",
   approval_dm: "row",
   task_proposal: "row",
-  // It names the routine, by its button or by the run it is of.
+  // It names the routine, by its button or by the run it is of, or has the note
+  // of a look back, which the turn that set it wrote.
   routine_notice: sql`
-    SELECT NULL, NULL, named.id FROM o
+    SELECT NULL, set_it.armed_turn_id::text, named.id FROM o
+    LEFT JOIN conversation_follow_ups set_it ON set_it.id = coalesce(
+      (o.body ->> 'stop_follow_up_id')::uuid, ${idAfter("follow-up-stopped")})
     LEFT JOIN routine_runs run
       ON run.id = ${idAfter("routine-(?:run|run-down|run-held|paused)")}
     CROSS JOIN LATERAL (VALUES (run.routine_id::text),

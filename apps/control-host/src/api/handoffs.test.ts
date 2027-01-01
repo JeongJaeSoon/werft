@@ -16,7 +16,6 @@ import {
   SLACK_NOTICE_MESSAGES,
   type TurnStatus,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   agentHandoffs,
   agents,
@@ -34,6 +33,7 @@ import {
   turns,
   users,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { idOf, person } from "@werft-ai/db/testing/people";
 import { fixtureSessionThread } from "@werft-ai/db/testing/session-thread";

@@ -12,7 +12,6 @@ owner가 워크스페이스에 GitHub App을 등록하고 에이전트 상한을
 - `runs` `GET …/github/workflow-runs/{run_id}`(`actions_read`), `POST …/workflow-runs/{run_id}/rerun` `{failed_only?}`(플랫폼이 dispatch한 run만, 아니면 `403 run_ref_unprovable`).
 - `achievement` 바로 인정(`always`) 규칙이 있으면 PR 근거가 생긴 뒤 판정기 loop(마지막 trigger 2분 뒤, 30초마다)가 `GET /v1/sessions/{id}/achievements`에 성과를 남긴다: `title` `owner/repo#번호`, `judge: "always"`, `review_state: "auto"`, `payload`(PR 상태 복사), 판정 `trigger: "evidence"` `succeeded`, 비용 0. 판정은 판정용 연결(`openai_decisions`)이 있어야 줄에 선다. overlay의 설정 문서가 가짜 판정기 `fake-luna`를 넣는다.
 - `luna` 판정기에 묻는 규칙. 가짜 판정기는 정의에 `GATE-IF "<글자>"`가 있으면 근거에 그 글자가 있을 때만 "예"라고 답한다. "병합된 PR만" 규칙은 PR이 열린 동안 성과를 내지 않고, 병합 뒤 다시 판정해 성과를 낸다(`probability: 1`). 실제 모델은 부르지 않는다.
-- `deps` 파생 worker(`scripts/verify/github-sandbox/derived-worker.yml`, 실제 node·npm)에서 공개 npm 설치와 `git+https://github.com/…` 의존성 설치. 붙인 저장소는 저장소 route로 받고, 붙이지 않은 저장소는 route가 없어 실패한다. 아래 "npm 의존성 설치".
 - `receipts` `GET /v1/receipts/{id}`(거절은 `error.details.receipt_id`), `GET /v1/agents/{id}/github/activity`(그 에이전트의 게이트 receipt 최근 20개).
 
 ## How to get to it (user POV)
@@ -206,31 +205,6 @@ ap_compose logs egress-proxy 2>&1 | grep -c "lfs"
 
 기대: `git-lfs/…` 한 줄, `werft-sandbox LFS object for `로 시작하는 파일 내용 한 줄, `sha256sum`이 위 oid와 같다. oid가 내용의 sha256이므로 내용은 이 일치로 확인한다. LFS batch는 저장소 route(`/repository/sandbox/.git/info/lfs/objects/batch`)로, 객체는 설치 설정 `packages_redirect_hosts`(워크스페이스 설정 › 실행 환경 › 세션 규칙의 "패키지 파일을 받아 올 다른 주소". L0이 넣은 값. egress proxy는 자기 목록이 없어 이 목록만 따른다)의 `github-cloud.githubusercontent.com`으로 받는다. API가 그 목록을 저장소 grant의 `redirect_hosts`로 보낸다. egress proxy 로그에는 `Credential route LFS object` 줄이 남는다. 객체 주소는 batch 응답에서 온다. 그 host를 빼면(관리자 세션으로 `PATCH /v1/installation-config`에 `{"packages_redirect_hosts": []}`를 보낸다. 몇 초 안에 다음 grant부터 빈 목록이 간다) proxy가 그 주소를 처음 검사할 때 거절해 객체 다운로드가 `502`다(`apps/egress-proxy/src/credential.ts`의 `lfsObject`). `git lfs pull`은 `Server error … from HTTP 502`로 exit 2다. 파일은 pointer 그대로였고, proxy 로그에 `Credential route denied`(`purpose: repository`, `host: github-cloud.…`)가 git-lfs의 재시도마다 남았다. 끝나면 세션을 terminate한다.
 
-## npm 의존성 설치 (파생 worker 이미지)
-
-출하 worker 이미지에는 node·npm이 없다. `up.sh scripts/verify/github-sandbox/overlay.yml scripts/verify/github-sandbox/derived-worker.yml`로 띄운 run에서 한다(아래 Gotchas의 파생 이미지 항목). 에이전트는 설정 행이 있고 `repositories: ["sandbox"]`인 것(저장소 없이 시작)을 쓴다. git 의존성은 sandbox의 commit `738b715569f0ab7ba0bc414132c1a44c71df4a53`이다. 그 commit에만 `package.json`(`werft-sandbox-final-e2e`)이 있고 `main`에는 없다.
-
-```sh
-# N1. attach_repository → 공개 npm → 붙인 저장소의 git 의존성
-. "$VERIFY_RUN/ids.sh"; ap_as owner
-W='for i in $(seq 1 60); do git rev-parse -q --verify refs/remotes/sandbox/main && break; sleep 2; done; git remote'
-N='mkdir -p deps-check && cd deps-check && printf "%s" "{\"name\":\"deps-check\",\"version\":\"1.0.0\",\"private\":true}" > package.json && node --version && npm --version && npm install --no-audit --no-fund is-number@7.0.0 2>&1 | tail -2; echo public_exit=${PIPESTATUS[0]}; npm install --no-audit --no-fund --loglevel=http "git+https://github.com/JeongJaeSoon/werft-sandbox.git#738b715569f0ab7ba0bc414132c1a44c71df4a53" 2>&1 | grep -vE "^npm http fetch GET 200" | tail -8; echo git_exit=${PIPESTATUS[0]}; ls node_modules'
-SPEC="GATE-SPEC $(jq -nc --arg w "$W" --arg n "$N" '{id:"n1",steps:[{tool:"mcp__github__attach_repository",input:{repository_id:"sandbox"}},{tool:"Write",input:{file_path:".kube/n1.txt",content:"n1\n"}},{tool:"Bash",input:{command:$w,description:"wait for the attached ref"}},{tool:"Bash",input:{command:$n,description:"install npm dependencies"}}],final:"installed"}')"
-N1=$(ap_post /v1/sessions "$(jq -nc --arg a "$AID" --arg m "$SPEC" '{agent_id:$a, message:$m}')" | head -1 | jq -r .session_id)
-for i in $(seq 1 90); do s=$(ap_get "/v1/sessions/$N1" | head -1 | jq -r .status); case $s in needs_input|failed|idle) break;; esac; sleep 2; done
-REQ=$(ap_get "/v1/sessions/$N1/pending-requests" | head -1 | jq -r '.items[0].request_id')
-ap_post "/v1/sessions/$N1/answers" "$(jq -nc --arg r "$REQ" '{request_id:$r, kind:"permission", action:"allow"}')"    # 403 web_session_required
-ap_web POST "/v1/sessions/$N1/answers" "$(jq -nc --arg r "$REQ" '{request_id:$r, kind:"permission", action:"allow"}')" # 202
-# 승인 확인은 .kube/ 쓰기의 카드로 한다. 뒤의 Bash 줄은 auto에서 묻지 않는다. 설치가 끝나 idle이 될 때까지 기다린다.
-for i in $(seq 1 150); do [ "$(ap_get "/v1/sessions/$N1" | head -1 | jq -r .status)" = idle ] && break; sleep 2; done
-ap_compose exec -T postgres psql -U postgres -d sessions -At -c "select payload->>'content' from events where session_id='$N1' and type='tool_result' order by id" | tee "$EVIDENCE/n1.txt"
-ap_compose logs --no-color egress-proxy 2>&1 | grep "$N1" | grep -c '"purpose":"repository","repository_id":"sandbox"'
-```
-
-기대: `node` `v24.22.1`, `npm` `11.19.1`. `public_exit=0`. git 의존성은 먼저 `npm http fetch GET 403 https://codeload.github.com/…/tar.gz/738b715…`(proxy 로그 `Egress denied` `codeload.github.com` `destination is not allowlisted`)이고, npm이 git clone으로 넘어가 `added 1 package`, `git_exit=0`, `node_modules`에 `is-number`와 `werft-sandbox-final-e2e`가 있다. clone은 engine HOME의 `insteadOf`로 저장소 route를 타므로 proxy 로그에 `Credential route`(`purpose: repository`, `repository_id: sandbox`) 줄이 남는다. npm 출력의 `ssh://git@github.com/…`은 npm이 붙이는 이름일 뿐이고 실제 요청은 그 route다.
-
-N2는 같은 에이전트로 새 세션을 만들고 `attach_repository` 없이 위 `N`의 git 의존성 설치만 한다. 기대: `npm error code 128`, `ls-remote ssh://git@github.com/JeongJaeSoon/werft-sandbox.git`가 `ssh: not found`로 실패하고 `git_exit=128`, `node_modules` 없음. proxy 로그는 `codeload.github.com`과 `github.com`의 `Egress denied`(`destination is not allowlisted`)뿐이다. 요청이 저장소 route에 닿지 않아 게이트를 지나지 않으므로 `repository_not_allowed` receipt는 없다(같은 run에서 0건).
-
 ## PR 읽기와 본문 고치기 (`gh api`, `update_pull_request`)
 
 위 1–5단계로 세션이 commit A를 push하고 PR을 연 뒤 한다. 에이전트 GitHub 설정의 `features`는 모두 false여도 된다. fake 모델의 GATE-SPEC으로 MCP 도구와 Bash를 부르고, 도구 결과는 DB `events`의 `tool_result`에서 읽는다(`/v1/sessions/{id}/events`는 SSE라 `head`로 끊기지 않는다).
@@ -258,48 +232,6 @@ ap_compose exec -T postgres psql -U postgres -d sessions -At -c "select payload-
 - R6은 `no_pull_request`로 거절되고 GitHub의 글은 그대로다.
 - 에이전트 GitHub 스위치를 끄면(`PUT /v1/agents/{id}/github/enabled {"enabled":false}`) 도구 호출은 MCP 허가에서 막혀 `tool_result`의 `error.code`가 `github_disabled`이고 `where`가 에이전트의 GitHub 탭이다. 게이트까지 가지 않으므로 receipt가 없다.
 
-## 머지 허용 측정 (`merge_pull_request`)
-
-워크스페이스 상한 `ceiling.merge`와 에이전트 GitHub 설정의 `features.merge`(둘 다 기본 off)가 모두 켜져 있을 때만 에이전트의 MCP 도구 `merge_pull_request(number, title, opened_by, commit_sha)`가 PR을 저장소가 허용한 방식으로(말이 없으면 squash) 머지한다. 누가 연 PR이든 된다. 한쪽이라도 꺼져 있으면 사람에게 묻기 전에 `merge_off`로 거부하고 GitHub를 부르지 않는다. 답의 `off_in`이 꺼진 쪽(`agent`·`ceiling`·`both`)이다. 머지에 관한 거부 사유는 `merge_off`·`merge_blocked`(`held_by`가 `github`나 `werft`)·`pull_request_differs`·`head_moved`·`pull_request_closed`·`no_pull_request`다(PR 공통 거부 `not_found` 등도 같은 도구에서 나올 수 있다). `title`과 `opened_by`는 `gh api repos/<owner>/<repo>/pulls/<n>`의 `title`, `user.login`이다. fake 모델은 GATE-SPEC 단계의 `tool`을 그대로 내보내므로 실제 모델 키 없이 사용자 메시지 "머지해"를 도구 호출로 바꿀 수 있다(`tool: "mcp__github__merge_pull_request"`, `input: {number, title, opened_by, commit_sha}`). 위 1–3단계(App 등록·에이전트 설정)와 5단계(push·PR)를 먼저 한다. 에이전트의 `features.merge`는 에이전트 상세의 GitHub 탭에서 켠다.
-
-```sh
-# M0. 기본값(C): 상한을 한 번도 바꾸지 않은 새 워크스페이스
-. "$VERIFY_RUN/ids.sh"; ap_as owner
-ap_web GET "/v1/workspaces/$WS/github-settings" | head -1 | jq -c '{revision, ceiling}'      # ceiling.merge: false
-
-# M1. 켜기(A): 웹 GitHub 연동의 머지 허용 스위치와 같은 API
-REV=$(ap_web GET "/v1/workspaces/$WS/github-settings" | head -1 | jq -r .revision)
-ap_web PUT "/v1/workspaces/$WS/github-settings" "$(jq -nc --argjson r "$REV" '{ceiling:{workflows:false,actions:false,checks:false,issues:false,review:false,merge:true},revision:$r}')"
-
-# M2. 측정 전 에이전트 값
-ap_web GET "/v1/agents/$AID" | head -1 | jq -c '{behavior_revision, active_settings: {id: .active_settings.id}}' | tee "$EVIDENCE/before-agent.json"
-
-# M3. 5단계로 push·PR을 만든 뒤(그 세션이 SID) 같은 세션에 "머지해"
-COMMIT=$(ap_get "/v1/sessions/$SID/pushes" | head -1 | jq -r '.items[0].commit')
-PR=$(gh api repos/JeongJaeSoon/werft-sandbox/pulls/<n> --jq '{title, opened_by: .user.login}')
-M=$(jq -nc --arg c "$COMMIT" --argjson n <n> --argjson pr "$PR" '"머지해 GATE-SPEC " + ({id:"m2",steps:[{tool:"mcp__github__merge_pull_request",input:({number:$n,commit_sha:$c} + $pr)}],final:"done"}|tojson)' -r)
-T=$(ap_post "/v1/sessions/$SID/messages" "$(jq -nc --arg m "$M" '{message:$m}')" | head -1 | jq -r .turn_id)
-# 도구 호출이 Bash 권한과 같은 방식으로 needs_input에 권한 요청을 하나 올린다: 4단계의 answers로 allow
-ap_compose exec -T postgres psql -U postgres -d sessions -c "select operation, status, result->>'purpose' purpose from receipts where target_ref->>'session_id' = '$SID' order by created_at"
-gh pr view <n> -R JeongJaeSoon/werft-sandbox --json state,mergedAt,mergeCommit
-ap_web GET "/v1/agents/$AID" | head -1 | jq -c '{behavior_revision, active_settings: {id: .active_settings.id}}' | tee "$EVIDENCE/after-agent.json"   # M2와 같다
-
-# M4. 끄기(B): 4·5단계를 새 세션으로 되풀이해 새 PR을 열고(SID2), 요청 직전 시각을 잡은 뒤 "머지해"
-REV2=$(ap_web GET "/v1/workspaces/$WS/github-settings" | head -1 | jq -r .revision)
-ap_web PUT "/v1/workspaces/$WS/github-settings" "$(jq -nc --argjson r "$REV2" '{ceiling:{workflows:false,actions:false,checks:false,issues:false,review:false,merge:false},revision:$r}')"
-T0=$(ap_compose exec -T postgres psql -U postgres -d sessions -At -c "select now()")
-# M3와 같은 메시지를 SID2와 그 PR의 값으로 보내고 turn이 끝나기를 기다린다. 권한 요청은 만들어지지 않는다
-ap_compose exec -T postgres psql -U postgres -d sessions -c "select operation, status, result->>'purpose' purpose from receipts where target_ref->>'session_id' = '$SID2' and created_at > '$T0' order by created_at"
-ap_compose exec -T postgres psql -U postgres -d sessions -At -c "select result::text from receipts where operation='merge_pull_request' and target_ref->>'session_id'='$SID2'"
-```
-
-기대:
-
-- 켜기(A): 영수증 `mint_github_token`(`purpose: merge`) 성공(캐시된 토큰을 쓰면 새로 남지 않을 수 있다) 뒤 `merge_pull_request` 성공, PR `MERGED`와 `mergeCommit`. 측정 전후 `behavior_revision`과 `active_settings.id`가 같다.
-- 승인 리뷰: sandbox `main`의 ruleset이 승인 리뷰 1개를 요구하고 에이전트의 머지는 `bypass_rules: false`다. 승인 없이 켠 상태로 부르면 GitHub가 거절해 영수증 `merge_pull_request` `failed`, `result.refusal: "merge_blocked"`, PR은 OPEN으로 남는다(`mint_github_token` `merge`는 성공으로 남는다). 성공 측정에는 사람의 승인이 필요하다. 에이전트나 이 절차가 승인하지 않는다. 승인 계정은 PR 작성 App과 달라야 한다.
-- 끄기(B): 사람에게 묻는 권한 요청이 만들어지지 않고, 도구의 `tool_result`가 "This agent cannot merge pull requests"로 시작하는 거절이다. 구간 안에 `answer`와 `mint_github_token` 영수증은 없다. PR은 OPEN이다.
-- 기본값(C): `ceiling.merge: false`.
-
 ## Gotchas
 
 - **App ID 없이 push 경로만 볼 때는 가짜 `github.com`을 쓴다.** `up.sh scripts/verify/github-com/overlay.yml`이 `github.com`과 `api.github.com`을 스택 안의 가짜로 바꾼다. 세션은 제품의 `github.com` 경로(App 신원, 읽기 전용 `api.github.com`, `git push`)를 그대로 지나고 실제 GitHub에는 아무것도 닿지 않는다. 저장소는 `sample-app` 하나이고, 그 App 키는 `ap_store_keys`가 넣는다. 가짜가 받은 요청과 token의 권한은 `ap_compose logs github-com`에서 본다(token 값은 찍지 않는다). 이 overlay의 네트워크는 대역이 정해져 있어 한 번에 한 스택만 띄운다. 실제 GitHub의 답을 본 증거로는 쓰지 않는다.
@@ -307,8 +239,6 @@ ap_compose exec -T postgres psql -U postgres -d sessions -At -c "select result::
 - **`ap_store_keys`가 `No settings row <id> the console manages`(404)로 멈추면 DB가 가져온 설정 문서와 지금 스택의 문서가 다르다.** 설정 문서는 빈 설치에 한 번만 들어가는데(`apps/control-host/src/cli/settings.ts`), `store-keys`는 지금 `migrate` 컨테이너에 붙은 문서의 연결에 키를 넣는다(`scripts/local.sh`의 `settings_document`). 그래서 띄운 뒤 overlay를 더하거나 빼서 `migrate`를 다시 만들면 DB에 없는 연결을 찾는다. 처음 띄울 때의 overlay를 끝까지 그대로 두거나 새 run을 띄운다. 404에서 멈추면 그 뒤의 키와 쉬는 작업자 시간은 저장되지 않는다. 시간만 필요하면 `ap_worker_idle owner`를 따로 부른다.
 
 - **실제 GitHub App 흐름은 이 절차에서만 본다.** CI의 e2e 스택(`tests/e2e`)은 실제 GitHub가 아니라 로컬 가짜 git host와 가짜 App 키(fake-git이 만든 `FAKE_GITHUB_APP_KEY_FILE`, 콘솔 API로 저장소마다 저장)로 돈다. 그래서 실제 App 토큰이 있어야 하는 흐름(실제 저장소 clone, `attach_repository`로 붙이기, 실제 GitHub로의 push·PR, LFS 객체의 redirect)은 CI가 확인하지 않고, 이 로컬 sandbox run으로만 확인한다. 이 흐름을 바꾼 PR은 이 절차의 출력을 근거로 남긴다.
-
-- **파생 worker 이미지는 `derived-worker.yml`로 스택을 처음 띄울 때 함께 만든다.** 출하 worker 이미지에는 node·npm·go가 없고, Bun의 node shim 위 npm은 실제 npm과 다르게 실패해 결과를 근거로 쓸 수 없다. overlay의 `worker-deps` 서비스가 같은 `up --build`에서 `additional_contexts: base: service:worker`로 이 run의 worker 이미지를 base로 받아 `werft-worker-deps:<project>`를 build하고(`scripts/verify/github-sandbox/derived-worker/Dockerfile`, node 이미지는 digest 고정), scheduler의 `WORKER_IMAGE`를 그 태그로 둔다. 그래서 첫 세션부터 그 이미지로 뜬다. 띄운 뒤 scheduler만 다시 만들지 않는다(바로 아래 master key 항목). `WORKER_IMAGES`는 두지 않는다(값이 있으면 스택이 멈춘다, `infra/compose.core.yml`). `worker-deps` 컨테이너는 `npm --version`을 찍고 exit 0으로 끝난다. 확인은 재생성과 다른 호출에서 한다: 세션 worker 컨테이너(`label=werft.installation=<project>`)의 `docker inspect` `.Config.Image`가 `werft-worker-deps:<project>`의 image id와 같고, base(`werft-worker:<project>`)의 id와는 다르다. `down.sh`가 이 태그를 run 태그와 함께 정확한 이름으로 지운다. `FROM`에 쓴 `node:24.22.1-bookworm-slim`은 run 밖 이미지라 지우지 않는다. go 같은 다른 도구가 필요하면 같은 Dockerfile에 더한다.
 
 - **run 안에서 api(또는 master key를 받는 서비스)를 `ap_compose up -d`로 다시 만들지 않는다.** `PLATFORM_SECRET_KEY`는 `up.sh`를 부른 Bash 호출에만 있다. 다른 호출에서 컨테이너를 다시 만들면 그 값을 받지 못한다. key가 없으면 api가 `PLATFORM_SECRET_KEY is required`로 뜨지 않는다. 다른 key로 뜨면 등록한 App 키를 풀지 못해 clone이 실패한다(api 로그 `SecretDecryptError`, 2026-11-15 run이 이 경우였다). `EGRESS_AUTHORIZER_TOKEN`과 `POSTGRES_APP_PASSWORD`도 같다. `scripts/local.sh`가 project마다 상태 폴더(`~/.local/state/werft/<project>.*`)에 만들어 두고 그 호출에만 넘기므로, 다른 호출에서 다시 만든 컨테이너는 compose의 공개 기본값으로 떠서 DB 앱 role 비밀번호나 egress-proxy와 맞지 않는다. 코드를 바꿔 다시 봐야 하면 그 run을 내리고 새 run을 띄운다. `ap_compose restart`는 컨테이너를 다시 만들지 않는다(바로 아래의 주소 항목).
 - **카탈로그에 같은 GitHub 저장소를 두 항목으로 넣지 않는다.** `catalog_repositories_full_name_key`가 지워지지 않은 `github_app` 항목의 `lower(owner), lower(name)`을 unique로 묶는다. 그래서 같은 저장소를 가리키는 `github_app` 항목이 둘이면 migrate가 exit 1로 멈춘다. 다른 브랜치를 써야 하면(예: 시험용 브랜치) 기존 `sandbox` 항목의 `branch`를 바꾼 설정 문서를 overlay로 넣는다.

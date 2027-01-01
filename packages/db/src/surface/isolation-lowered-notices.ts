@@ -1,15 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
-import {
-  isolationLoweredDmKey,
-  isolationLoweredDmText,
-  surfaceOutboxSaid,
-} from "@werft-ai/platform";
+import type { Notice } from "@werft-ai/contracts/notices";
+import { isolationLoweredDmKey, surfaceOutboxSaid } from "@werft-ai/platform";
 import { and, desc, eq, isNotNull } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { agents, launchPlans, slackOutbox } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
-import { agentAdminsInSlack } from "./agent-admin-dms.ts";
+import { agentAdminsInSlack, keepForManagers } from "./agent-admin-dms.ts";
+import { personNoticeBody } from "./person-notices.ts";
 
 /**
  * The direct message that sessions of the agent ran at the standard level
@@ -23,7 +21,7 @@ export async function enqueueIsolationLoweredDms(
   input: { sessionId: string; agentId: string },
 ): Promise<number> {
   const [agent] = await tx
-    .select({ workspaceId: agents.workspaceId, name: agents.name })
+    .select({ id: agents.id, workspaceId: agents.workspaceId })
     .from(agents)
     .where(eq(agents.id, input.agentId))
     .limit(1);
@@ -40,12 +38,19 @@ export async function enqueueIsolationLoweredDms(
     )
     .orderBy(desc(launchPlans.createdAt))
     .limit(1);
-  const admins = await agentAdminsInSlack(tx, {
-    id: input.agentId,
-    workspaceId: agent.workspaceId,
-  });
+  const anchor = lastHighest?.id ?? "none";
+  const notice = {
+    kind: "isolation_lowered",
+    facts: { agent: { agent: agent.id } },
+  } satisfies Notice;
+  await keepForManagers(
+    tx,
+    agent,
+    `isolation_lowered:${agent.id}:${anchor}`,
+    notice,
+  );
   let written = 0;
-  for (const admin of admins) {
+  for (const admin of await agentAdminsInSlack(tx, agent)) {
     const locale = (admin.locale as UserLocale | null) ?? DEFAULT_USER_LOCALE;
     const rows = await tx
       .insert(slackOutbox)
@@ -59,7 +64,11 @@ export async function enqueueIsolationLoweredDms(
           kind: "agent_admin_dm",
           body: {
             tells: "isolation.lowered",
-            text: isolationLoweredDmText(locale, agent.name),
+            ...(await personNoticeBody(
+              tx,
+              { workspaceId: agent.workspaceId, userId: admin.userId, locale },
+              notice,
+            )),
             locale,
             session_id: input.sessionId,
           },
@@ -69,11 +78,7 @@ export async function enqueueIsolationLoweredDms(
         slackUserId: null,
         sessionId: null,
         sessionLinkId: null,
-        dedupeKey: isolationLoweredDmKey(
-          input.agentId,
-          admin.userId,
-          lastHighest?.id ?? "none",
-        ),
+        dedupeKey: isolationLoweredDmKey(input.agentId, admin.userId, anchor),
       })
       .onConflictDoNothing({ target: slackOutbox.dedupeKey })
       .returning({ id: slackOutbox.id });

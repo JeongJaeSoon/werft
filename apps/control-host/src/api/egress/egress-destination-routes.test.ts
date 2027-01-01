@@ -23,6 +23,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
@@ -205,7 +206,7 @@ beforeEach(async () => {
   sequences = {};
   for (const host of Object.keys(asked)) delete asked[host];
   pool = await migratedPGlite();
-  db = drizzle(pool, { schema }) as unknown as schema.Database;
+  db = drizzle(pool, { schema: tables }) as unknown as schema.Database;
   ws.a = crypto.randomUUID();
   ws.b = crypto.randomUUID();
   people.admin = crypto.randomUUID();

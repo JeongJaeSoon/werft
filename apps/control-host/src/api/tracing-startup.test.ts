@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Database } from "@werft-ai/db";
-import * as schema from "@werft-ai/db";
 import { createPostgresConversationRuntimeTokenStore } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   createLogger,
   MemoryLogSink,

@@ -9,6 +9,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { folderOfFile, memoryFileReadBy } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { secretLinesOf } from "./secret-scans.ts";
 
 /** A file as it stands, with the folder it is in; null for none. */
 export type FileRow = {
@@ -21,6 +22,7 @@ export type FileRow = {
   last_revision: number;
   body_sha256: string;
   body: string;
+  secret_lines: number[];
   first_written_at: string;
   written_at: string;
 };
@@ -37,7 +39,10 @@ const isoSql = (at: SQL) =>
  */
 export async function filesReadBy(
   db: Database,
-  reader: MemoryFileReader,
+  reader: Pick<
+    MemoryFileReader,
+    "workspaceId" | "agentId" | "viewer" | "manages"
+  >,
   {
     where = sql``,
     body = sql`left(v.body, ${HEAD_LENGTH}::int)`,
@@ -47,6 +52,7 @@ export async function filesReadBy(
     await db.execute(sql`
       SELECT d.id, d.path, d.scope, ${folderOfFile(sql`d`)} AS folder_id,
         v.revision, v.body_sha256, ${body} AS body,
+        ${secretLinesOf(sql`d`, sql`v.revision`)} AS secret_lines,
         (SELECT max(l.revision) FROM memory_revisions l
           WHERE l.document_id = d.id) AS last_revision,
         ${isoSql(sql`d.created_at`)} AS first_written_at,
@@ -69,8 +75,8 @@ export async function filesReadBy(
   }));
 }
 
-export const inNoFolder = sql`AND ${folderOfFile(sql`d`)} IS NULL`;
-export const inFolder = sql`AND ${folderOfFile(sql`d`)} IS NOT NULL`;
+export const inNoFolder = () => sql`AND ${folderOfFile(sql`d`)} IS NULL`;
+export const inFolder = () => sql`AND ${folderOfFile(sql`d`)} IS NOT NULL`;
 export const isFile = (documentId: string) =>
   sql`AND d.id = ${documentId}::uuid`;
 
@@ -95,6 +101,7 @@ export const summaryOf = (row: FileRow): MemoryFileSummary => ({
   revision: row.revision,
   name: memoryFrontMatter(row.body, "name"),
   description: memoryFrontMatter(row.body, "description"),
+  secret_lines: row.secret_lines,
   first_written_at: row.first_written_at,
   written_at: row.written_at,
 });

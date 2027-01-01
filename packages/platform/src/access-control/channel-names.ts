@@ -36,30 +36,28 @@ export type ChannelNameGate = {
   forOneRead?(): ChannelNameGate;
 };
 
-type KeptChannel = { readonly id: string; readonly name: string | null };
+type KeptChannel = { readonly id: string | null; readonly name: string | null };
 
-/** A kept name as the caller is told it; `is_private` when it is withheld. */
-export type ToldChannelName =
-  | { name: string | null }
-  | { name: null; is_private: true };
+/** A kept channel as the caller is told of it; neither when it is withheld. */
+export type ToldChannel =
+  | { id: string; name: string | null }
+  | { id: null; name: null; is_private: true };
 
 /**
  * How to tell the caller of `channels`, whose names were kept when each was
  * read: judged as they are now, whatever they were then.
  */
-export async function channelNamesFor(
+export async function toldChannelsFor(
   gate: ChannelNameGate,
   caller: Caller,
   agentId: string,
   channels: readonly KeptChannel[],
-): Promise<(channel: KeptChannel) => ToldChannelName> {
-  const named = new Set(
-    channels.flatMap(({ id, name }) => (name === null ? [] : [id])),
-  );
+): Promise<(channel: KeptChannel) => ToldChannel> {
+  const ids = new Set(channels.flatMap(({ id }) => id ?? []));
   const told =
-    named.size === 0
-      ? new Set<string>()
-      : await gate(caller, agentId, [...named]);
+    ids.size === 0 ? new Set<string>() : await gate(caller, agentId, [...ids]);
   return ({ id, name }) =>
-    name === null || told.has(id) ? { name } : { name: null, is_private: true };
+    id !== null && told.has(id)
+      ? { id, name }
+      : { id: null, name: null, is_private: true };
 }

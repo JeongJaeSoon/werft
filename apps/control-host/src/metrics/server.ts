@@ -1,8 +1,9 @@
 // The `metrics` role: GET /metrics computes every figure from the database
 // at scrape time. It keeps no state, so one replica is one scrape target and
 // a restart loses nothing.
-import * as schema from "@werft-ai/db";
+
 import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
+import * as schema from "@werft-ai/db/schema";
 import type { StructuredLogger } from "@werft-ai/observability";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { requiredDatabaseUrl } from "../database-url.ts";

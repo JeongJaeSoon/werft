@@ -29,6 +29,7 @@ import {
   emailSchema,
   inviteTokenSchema,
   isPlainDisplayName,
+  newEmailSchema,
   workspaceNameInputSchema,
   workspaceSchema,
   workspaceSlugSchema,
@@ -114,11 +115,13 @@ export const setupLinkCheckRequestSchema = z
 export const bootstrapRequestSchema = z
   .object({
     setup_token: setupTokenSchema,
-    email: emailSchema,
+    email: newEmailSchema,
     password: passwordSchema,
     display_name: displayNameInputSchema,
     workspace_name: workspaceNameInputSchema,
-    workspace_slug: workspaceSlugSchema,
+    workspace_slug: workspaceSlugSchema.optional().meta({
+      description: "Made from `workspace_name` when left out.",
+    }),
   })
   .strict();
 export const bootstrapResponseSchema = z
@@ -389,124 +392,11 @@ export const authMeResponseSchema = z
          */
         primary_owner: z.boolean().exactOptional(),
         /**
-         * When a transfer or the operator made them the primary owner, for
-         * 14 days after it. The console shows a notice from it.
-         */
-        primary_owner_since: z.iso.datetime().exactOptional(),
-        /**
-         * With it, the deletions of conversations booked by then or since,
-         * which they may still call off, and when the first begins.
-         */
-        booked_deletions: z
-          .object({
-            count: z.number().int().positive(),
-            first_at: z.iso.datetime(),
-          })
-          .strict()
-          .exactOptional(),
-        /**
-         * For the primary owner: the hidden conversations whose booked
-         * deletion was let go in the last 14 days, as after a restore from a
-         * backup, and not booked again, and when the last one was. The
-         * console shows a notice from it.
-         */
-        deletions_released: z
-          .object({
-            count: z.number().int().positive(),
-            at: z.iso.datetime(),
-          })
-          .strict()
-          .exactOptional(),
-        /**
-         * The personal keys of theirs another owner revoked in the last 14
-         * days, newest first. The console shows a notice from it.
-         */
-        api_keys_revoked: z
-          .array(
-            z
-              .object({
-                name: z.string().nullable(),
-                revoked_at: z.iso.datetime(),
-              })
-              .strict(),
-          )
-          .exactOptional(),
-        /**
-         * Their own transfer of the primary owner role in the last 14 days,
-         * the latest. The console shows a notice from it, so that they learn
-         * of one they did not make.
-         */
-        primary_owner_given: z
-          .object({
-            at: z.iso.datetime(),
-            to_name: displayNameSchema,
-            /** Whether they sign in with a password, which they could change. */
-            password: z.boolean(),
-          })
-          .strict()
-          .exactOptional(),
-        /**
-         * For the primary owner: when the workspace's Slack app last stopped
-         * sending notices in the last 14 days, unless they took it out.
-         * `by_name` is null when Slack ended the app's token.
-         */
-        slack_notices_ended: z
-          .object({
-            at: z.iso.datetime(),
-            by_name: displayNameSchema.nullable(),
-          })
-          .strict()
-          .exactOptional(),
-        /**
-         * The ways to sign in connected to their account or removed from it
-         * in the last 14 days, newest first, by whoever used the account. The
-         * console shows a notice from it. `method` is the sign-in service's
-         * name, null for the password.
-         */
-        login_methods_changed: z
-          .array(
-            z
-              .object({
-                at: z.iso.datetime(),
-                change: z.enum(["linked", "unlinked"]),
-                method: z.string().nullable(),
-              })
-              .strict(),
-          )
-          .exactOptional(),
-        /**
          * For whoever manages the workspace's teams: when the upgrade made
          * everyone in them a team manager, for 14 days after it. The console
          * shows a notice from it.
          */
         team_managers_made_at: z.iso.datetime().exactOptional(),
-        /**
-         * For an owner: the owners added in the last 14 days, newest first,
-         * but a role they changed, their own joining by an invite and those
-         * from before they were an owner. The console shows a notice from it.
-         * `by_name` is who changed the role or sent the invite, null for the
-         * server's operator. `own_invite` is an invite they sent; `you_by_…`
-         * is of themselves made an owner.
-         */
-        owners_added: z
-          .array(
-            z
-              .object({
-                at: z.iso.datetime(),
-                owner_name: displayNameSchema,
-                by_name: displayNameSchema.nullable(),
-                via: z.enum([
-                  "role_change",
-                  "invite",
-                  "own_invite",
-                  "operator",
-                  "you_by_role_change",
-                  "you_by_operator",
-                ]),
-              })
-              .strict(),
-          )
-          .exactOptional(),
         /**
          * The login that sent this request. A notice of what was done with
          * the person's account is closed for one login alone.
@@ -666,6 +556,19 @@ export const acceptInviteResponseSchema = z
     user_id: userIdSchema,
     workspace: workspaceSchema,
     role: workspaceRoleSchema,
+  })
+  .strict();
+
+export const checkInviteRequestSchema = acceptInviteRequestSchema.pick({
+  token: true,
+});
+export const checkInviteResponseSchema = z
+  .object({
+    workspace_name: z.string(),
+    email_hint: z.string().meta({
+      description:
+        "The invited email with all but the first letter of the part before the `@` left out, such as `k***@example.com`.",
+    }),
   })
   .strict();
 

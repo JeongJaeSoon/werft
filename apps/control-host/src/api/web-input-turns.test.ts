@@ -12,6 +12,7 @@ import {
   parseUserId,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { agentBudgetStands } from "@werft-ai/db/testing/agent-budget";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import {
@@ -369,7 +370,7 @@ describe("a web input's turn start over the store", () => {
     client = await migratedPGlite();
     // Only the rows the start reads; foreign keys are not what is under test.
     await client.exec("SET session_replication_role = replica");
-    db = drizzle(client, { schema }) as unknown as schema.Database;
+    db = drizzle(client, { schema: tables }) as unknown as schema.Database;
   });
 
   afterAll(async () => {

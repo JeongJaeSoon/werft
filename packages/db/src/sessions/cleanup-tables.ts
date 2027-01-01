@@ -77,6 +77,8 @@ export const SESSION_TABLES_ON_PURGE = {
   // The memory files themselves stay.
   memory_mounts: "purge",
   memory_revisions: "keep",
+  // A closed session has none.
+  memory_unsaved_files: "keep",
   message_files: "purge",
   // How many calls a session made in a day: kept with the calls, or the day's
   // figures would not add up to them.

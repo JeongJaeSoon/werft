@@ -23,24 +23,6 @@ describe("seat-load scenes", () => {
   });
 });
 
-describe("seat-load result", () => {
-  test("main.ts still writes run.rows.launches with reserved and claimed", async () => {
-    // The shape warm-replay reads; main.ts has no exported result type.
-    const main = await readFile(
-      join(root, "scripts/seat-load/main.ts"),
-      "utf8",
-    );
-    expect(main).toContain(
-      "'launches', coalesce((select json_agg(json_build_object('session_id', w.session_id,",
-    );
-    expect(main).toMatch(/'reserved', \$\{epoch\("w\.slot_reserved_at"\)\}/);
-    expect(main).toMatch(
-      /'claimed', \(select \$\{epoch\("min\(a\.started_at\)"\)\}/,
-    );
-    expect(main).toMatch(/\n {2}run: \{\n[\s\S]*?\n {4}rows,\n {2}\},\n/);
-  });
-});
-
 describe("the fake model's delay is off unless a load run sets it", () => {
   test("no product compose file sets FAKE_MESSAGES_LATENCY or FAKE_MESSAGES_BUCKET; the e2e overlay passes them through empty", async () => {
     const infra = (await readdir(join(root, "infra"))).filter((f) =>

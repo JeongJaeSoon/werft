@@ -1,7 +1,8 @@
 name: Gitleaks
 
-# A separate workflow, not a job in ci.yml: it needs no bun, no cache and no plan,
-# and ci.yml's concurrency group would cancel it with the rest of the suite on every
+# A separate workflow, not a job in ci.yml: it needs no cache and no plan, an edit of
+# the pull request body must re-run it without re-planning the whole suite, and
+# ci.yml's concurrency group would cancel it with the rest of the suite on every
 # push. Commits made by a cloud agent never pass the local agent-guard and gitleaks
 # hooks, so this scan is the only secret check they get.
 # The job name below is the check name; keep it unique.
@@ -9,8 +10,9 @@ on:
   push:
     branches: [main]
   pull_request:
-    # The default types, and a person turning on auto-merge (ci.yml says why).
-    types: [opened, synchronize, reopened, auto_merge_enabled]
+    # The default types, `edited` for the last step, which reads the body, and a
+    # person turning on auto-merge (ci.yml says why).
+    types: [opened, edited, synchronize, reopened, auto_merge_enabled]
 
 permissions:
   contents: read
@@ -54,3 +56,20 @@ jobs:
             range="${HEAD_SHA}"
           fi
           "$RUNNER_TEMP/bin/gitleaks" git --redact --no-banner --log-opts="-m $range"
+      # After the scan, so a missing changelog entry never keeps it from running.
+      - if: github.event_name == 'pull_request'
+        uses: ./.github/actions/bun-setup
+        with:
+          restore-cache: "false"
+      - if: github.event_name == 'pull_request'
+        name: changelog fragment of a product change (the secret scan passed)
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+          PR_AUTHOR_LOGIN: ${{ github.event.pull_request.user.login }}
+          PR_HEAD: ${{ github.event.pull_request.head.repo.full_name }}:${{ github.head_ref }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          git -c core.quotePath=false diff --name-status --no-renames HEAD^1 HEAD >"$RUNNER_TEMP/changed"
+          mapfile -t changed <"$RUNNER_TEMP/changed"
+          bun .github/scripts/changelog-fragment.ts "${changed[@]}"

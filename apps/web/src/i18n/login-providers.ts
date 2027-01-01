@@ -191,7 +191,7 @@ export const loginProvidersKo = {
   "loginProviders.toConnect.how":
     "이 사람들이 새 로그인 서비스를 쓰려면 먼저 Werft에 로그인해 {menu.account} > {menu.loginMethods}에서 그 서비스를 연결해야 합니다.",
   "loginProviders.toConnect.first":
-    "다른 로그인 방법이 없는 사람은 삭제하면 들어올 수 없습니다. 삭제하기 전에 이 공급자를 다시 켜고, 그 사람이 로그인해 새 로그인 서비스를 연결하게 하세요. 이 공급자로도 로그인되지 않으면 다른 이메일로 초대하세요. 새 멤버로 시작합니다.",
+    "다른 로그인 방법이 없는 사람은 삭제하면 들어올 수 없습니다. 삭제하기 전에 이 공급자를 다시 켜고, 그 사람이 로그인해 새 로그인 서비스를 연결하게 하세요. 이 공급자로도 로그인되지 않으면 비활성화한 뒤 같은 이메일로 초대하세요. 새 계정으로 시작해 예전 대화는 보이지 않고, 예전 계정은 다시 활성화할 수 없습니다.",
   "loginProviders.toConnect.unknown":
     "새 로그인 서비스를 직접 연결해야 하는 사람이 있는지 확인하지 못했습니다. 창을 닫고 다시 열어 보세요.",
   "loginProviders.deleteReason": "켜진 공급자는 끈 뒤에 지울 수 있습니다.",
@@ -254,6 +254,8 @@ export const loginProvidersKo = {
     "프라이머리 오너인 나 말고는 비밀번호로 로그인할 수 없게 됩니다. 비밀번호로 로그인한 다른 사람은 모두 로그아웃됩니다.",
   "loginProviders.access.createFirst":
     "끄면 프라이머리 오너만 비밀번호로 들어올 수 있는데, 내 계정에 아직 비밀번호가 없습니다. 먼저 만드세요. 지금 쓰는 로그인 서비스에서 다시 로그인하면 만들어지고, 이 창으로 돌아와 끌 수 있습니다.",
+  "loginProviders.access.linkFirst":
+    "비밀번호 로그인을 끄려면 먼저 비밀번호가 있어야 합니다. 로그인 서비스가 멈추면 이 비밀번호로 들어옵니다. 서버 운영자에게 비밀번호를 만드는 링크를 요청하세요. 비밀번호를 만들고 다시 로그인하면 끌 수 있습니다.",
   "loginProviders.access.openTitle": "비밀번호 로그인을 켤까요?",
   "loginProviders.access.openConsequence":
     "비밀번호가 있는 사람은 누구나 다시 비밀번호로 로그인할 수 있습니다.",
@@ -500,7 +502,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.toConnect.how":
     "To use a new sign-in service, they first log in to Werft and connect it under {menu.account} > {menu.loginMethods}.",
   "loginProviders.toConnect.first":
-    "Whoever has no other sign-in method cannot log in once this is deleted. Before you delete it, turn this provider back on and have them log in and connect the new sign-in service. If this provider does not let them in either, invite another email address of theirs. They start as a new member.",
+    "Whoever has no other sign-in method cannot log in once this is deleted. Before you delete it, turn this provider back on and have them log in and connect the new sign-in service. If this provider does not let them in either, disable them, then invite the same email. They start with a new account, their earlier conversations are not visible, and the earlier account cannot be re-enabled.",
   "loginProviders.toConnect.unknown":
     "Could not check whether anybody has to connect the new sign-in service themselves. Close this and open it again.",
   "loginProviders.deleteReason":
@@ -565,6 +567,8 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
     "Nobody but you, the primary owner, will be able to log in with a password. Everyone else who logged in with a password is logged out.",
   "loginProviders.access.createFirst":
     "Once it is off, only the primary owner can sign in with a password, and your account has none yet. Create one first: sign in again with the sign-in service you are using now, and you come back to this window to turn it off.",
+  "loginProviders.access.linkFirst":
+    "You need a password before you can turn password login off. It is how you get in if the sign-in service stops working. Ask the server's operator for a link to create one. Once you have created it and signed in again, you can turn password login off.",
   "loginProviders.access.openTitle": "Turn on password login?",
   "loginProviders.access.openConsequence":
     "Everyone with a password can log in with it again.",
@@ -815,7 +819,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.toConnect.how":
     "この人たちが新しいログインサービスを使うには、先に Werft にログインし、{menu.account} > {menu.loginMethods}でそのサービスを連携する必要があります。",
   "loginProviders.toConnect.first":
-    "別のログイン方法がない人は、削除するとログインできなくなります。削除する前にこのプロバイダーをもう一度オンにし、本人がログインして新しいログインサービスを連携するようにしてください。このプロバイダーでもログインできない場合は、別のメールアドレスを招待してください。新しいメンバーとして始まります。",
+    "別のログイン方法がない人は、削除するとログインできなくなります。削除する前にこのプロバイダーをもう一度オンにし、本人がログインして新しいログインサービスを連携するようにしてください。このプロバイダーでもログインできない場合は、無効化してから、同じメールアドレスを招待してください。新しいアカウントで始まり、以前の会話は表示されず、以前のアカウントは再有効化できなくなります。",
   "loginProviders.toConnect.unknown":
     "新しいログインサービスを自分で連携する必要がある人がいるか確認できませんでした。閉じてからもう一度開いてください。",
   "loginProviders.deleteReason":
@@ -882,6 +886,8 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
     "プライマリーオーナーである自分以外は、パスワードでログインできなくなります。パスワードでログインしているほかの人は全員ログアウトされます。",
   "loginProviders.access.createFirst":
     "オフにすると、パスワードでログインできるのはプライマリーオーナーだけになりますが、あなたのアカウントにはまだパスワードがありません。先に作成してください。使用中のログインサービスで再ログインすると作成され、この画面に戻ってオフにできます。",
+  "loginProviders.access.linkFirst":
+    "パスワードログインをオフにするには、先にパスワードが必要です。ログインサービスが止まったときは、このパスワードでログインします。パスワードを作成するリンクを、サーバーの運用者に依頼してください。作成して再ログインすると、オフにできます。",
   "loginProviders.access.openTitle": "パスワードログインをオンにしますか？",
   "loginProviders.access.openConsequence":
     "パスワードを持つ人は、もう一度パスワードでログインできるようになります。",

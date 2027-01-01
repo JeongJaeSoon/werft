@@ -191,7 +191,7 @@ import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
 import { markFeetDue, postFootOf } from "./post-foot.ts";
 import { progressDue } from "./progress-due.ts";
 import { goOnCard } from "./reasked-cards.ts";
-import { asTheyGoOut } from "./session-signals-notices.ts";
+import { asTheyAreEdited, asTheyGoOut } from "./session-signals-notices.ts";
 import {
   slackTurnNoteColumns,
   turnRequesterId,
@@ -540,7 +540,7 @@ function createPostgresSlackCardSettleStore(
             ${aiLabelOf("st")} AS ai_label,
             ${conversationScopeOf(sql`st.session_id`, sql`st.installation_id`)} AS conversation_scope`),
       );
-      return rows.map(
+      return (await asTheyAreEdited(db, rows)).map(
         (row): SurfaceCardClaim => ({
           id: row.id as string,
           claimToken: row.settle_claim_token as string,

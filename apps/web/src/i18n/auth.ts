@@ -21,7 +21,7 @@ export const authKo = {
   "login.provider.starting": "로그인 화면으로 이동하는 중…",
   "login.provider.title": "SSO 로그인",
   "login.provider.rejected":
-    "이 계정으로 로그인하지 못했습니다 — 초대받은 이메일 주소의 계정인지 확인하고 다시 시도하세요. 이미 Werft를 쓰고 있으면 지금 쓰는 방법으로 로그인해 {menu.account} > {menu.loginMethods}에서 이 계정을 연결하세요.",
+    "이 계정으로 로그인하지 못했습니다 — 초대받은 이메일 주소의 계정인지 확인하고 다시 시도하세요. 이미 Werft를 쓰고 있으면 지금 쓰는 방법으로 로그인해 {menu.account} > {menu.loginMethods}에서 이 계정을 연결하세요. 로그인할 다른 방법이 없으면 워크스페이스 오너에게 요청하세요.",
   "login.provider.askOwner":
     "이 계정으로 로그인하지 못했습니다 — 워크스페이스 오너에게 물어보세요.",
   "login.provider.elsewhere":
@@ -41,9 +41,6 @@ export const authKo = {
   "bootstrap.password": "비밀번호",
   "bootstrap.passwordHint": "{min}자 이상",
   "bootstrap.workspaceName": "워크스페이스 이름",
-  "bootstrap.workspaceSlug": "워크스페이스 식별자 (slug)",
-  "bootstrap.workspaceSlugHint":
-    "워크스페이스를 서로 구분하는 이름이라 다른 워크스페이스와 겹칠 수 없고, 나중에 바꿀 수 없습니다. 영문 소문자, 숫자, 하이픈(-)",
   "bootstrap.submit": "오너 만들기",
   "bootstrap.submitting": "만드는 중…",
   "bootstrap.loginLink": "이미 오너가 있다면 로그인",
@@ -79,17 +76,16 @@ export const authKo = {
   "invite.submit": "초대 수락",
   "invite.submitting": "수락하는 중…",
   "invite.wrongPassword":
-    "비밀번호가 맞지 않습니다. 이 이메일로 이미 계정이 있으면 그 계정의 비밀번호를 넣으세요. SSO로만 로그인해 온 계정은 비밀번호가 없어 여기서 수락할 수 없습니다 — 오너에게 다시 활성화해 달라고 요청하세요.",
-  "invite.expired.title": "쓸 수 없는 초대입니다",
-  "invite.expired.body":
-    "만료됐거나 거둔 초대입니다. 초대한 사람에게 새 링크를 요청하세요.",
-  "invite.used.title": "이미 수락한 초대입니다",
-  "invite.used.body":
-    "이 초대는 이미 쓰였습니다. 수락한 계정으로 로그인하세요.",
+    "비밀번호가 맞지 않습니다. 이 이메일로 이미 계정이 있으면 그 계정의 비밀번호를 넣으세요. 회사 계정이나 Google로만 로그인해 왔다면 비밀번호가 없습니다. 로그인 화면에서 그 방법으로 로그인하세요.",
+  "invite.invited.title": "{workspace}에 초대받았습니다",
+  "invite.invited.email": "초대받은 이메일: {email}",
+  "invite.unusable.title": "쓸 수 없는 초대 링크입니다",
+  "invite.unusable.body":
+    "만료되었거나, 거두었거나, 이미 쓴 링크일 수 있습니다. 이미 가입했다면 로그인하고, 아니면 초대한 사람에게 새 링크를 요청하세요.",
   "invite.login": "로그인 화면으로",
-  "invite.member.title": "이미 이 워크스페이스의 멤버입니다",
+  "invite.member.title": "다른 사람의 초대일 수 있습니다",
   "invite.member.body":
-    "{email} 계정으로 {workspace}에 로그인되어 있어 초대를 수락할 필요가 없습니다.",
+    "지금 {email} 계정으로 로그인되어 있습니다. 이 초대는 {invited} 앞으로 온 것입니다. 본인의 이메일이 맞으면 로그아웃하고 수락하세요.",
   "invite.member.home": "워크스페이스로 가기",
   "invite.member.switch": "로그아웃하고 다른 계정으로 수락",
   "invite.steps": "초대 수락 단계",
@@ -122,9 +118,6 @@ export const authKo = {
   "invite.passwordTitle.existing": "기존 계정으로 수락",
   "invite.passwordTitle.new": "새 계정으로 수락",
   "invite.back": "이전",
-  "invite.invalid.title": "초대 링크가 올바르지 않습니다",
-  "invite.invalid.body":
-    "링크가 잘렸거나 바뀌었거나, 더 쓰지 않는 옛 링크일 수 있습니다. 받은 링크 전체를 그대로 다시 여세요. 그래도 열리지 않으면 초대한 사람에게 새 초대를 요청하세요.",
 };
 
 export const authEn: Record<keyof typeof authKo, string> = {
@@ -150,7 +143,7 @@ export const authEn: Record<keyof typeof authKo, string> = {
   "login.provider.starting": "Going to the sign-in page…",
   "login.provider.title": "SSO login",
   "login.provider.rejected":
-    "Could not log in with this account — make sure it uses the email address you were invited with, then try again. If you already use Werft, log in the way you do now and connect this account in {menu.account} > {menu.loginMethods}.",
+    "Could not log in with this account — make sure it uses the email address you were invited with, then try again. If you already use Werft, log in the way you do now and connect this account in {menu.account} > {menu.loginMethods}. If you have no other way to log in, ask an owner of the workspace.",
   "login.provider.askOwner":
     "Could not log in with this account — ask an owner of the workspace.",
   "login.provider.elsewhere":
@@ -170,9 +163,6 @@ export const authEn: Record<keyof typeof authKo, string> = {
   "bootstrap.password": "Password",
   "bootstrap.passwordHint": "At least {min} characters",
   "bootstrap.workspaceName": "Workspace name",
-  "bootstrap.workspaceSlug": "Workspace identifier (slug)",
-  "bootstrap.workspaceSlugHint":
-    "Tells workspaces apart, so no other workspace can use it, and it cannot be changed later. Lowercase letters, digits and hyphens (-)",
   "bootstrap.submit": "Create owner",
   "bootstrap.submitting": "Creating…",
   "bootstrap.loginLink": "Already have an owner? Log in",
@@ -209,17 +199,16 @@ export const authEn: Record<keyof typeof authKo, string> = {
   "invite.submit": "Accept invite",
   "invite.submitting": "Accepting…",
   "invite.wrongPassword":
-    "The password does not match. If this email already has an account, enter that account's password. An account that only signs in with SSO has no password and cannot accept here — ask an owner to re-enable it.",
-  "invite.expired.title": "This invite cannot be used",
-  "invite.expired.body":
-    "It expired or was revoked. Ask whoever invited you for a new link.",
-  "invite.used.title": "This invite was already accepted",
-  "invite.used.body":
-    "It has already been used. Log in with the account that accepted it.",
+    "The password does not match. If this email already has an account, enter that account's password. If you have only ever logged in with a company account or Google, you have no password. Log in that way on the login page.",
+  "invite.invited.title": "You are invited to {workspace}",
+  "invite.invited.email": "Invited email: {email}",
+  "invite.unusable.title": "This invite link cannot be used",
+  "invite.unusable.body":
+    "It may have expired, been revoked or already been used. If you have already joined, log in. Otherwise, ask whoever invited you for a new link.",
   "invite.login": "Log in",
-  "invite.member.title": "You are already a member of this workspace",
+  "invite.member.title": "This invite may be for someone else",
   "invite.member.body":
-    "You are logged in to {workspace} as {email}, so there is nothing to accept.",
+    "You are logged in as {email}. This invite was sent to {invited}. If that is your email, log out and accept.",
   "invite.member.home": "Go to the workspace",
   "invite.member.switch": "Log out and accept with another account",
   "invite.steps": "Invite steps",
@@ -253,9 +242,6 @@ export const authEn: Record<keyof typeof authKo, string> = {
   "invite.provider.unavailable":
     "You can't join with this sign-in provider right now — open your invite link again and join another way.",
   "invite.back": "Back",
-  "invite.invalid.title": "This invite link is not valid",
-  "invite.invalid.body":
-    "It may be cut short, changed, or an old link that is no longer used. Open the full link you received again. If it still does not open, ask whoever invited you for a new invite.",
 };
 
 export const authJa: Record<keyof typeof authKo, string> = {
@@ -283,7 +269,7 @@ export const authJa: Record<keyof typeof authKo, string> = {
   "login.provider.starting": "ログインページに移動しています…",
   "login.provider.title": "SSO ログイン",
   "login.provider.rejected":
-    "このアカウントでログインできませんでした。招待されたメールアドレスのアカウントか確認して、もう一度お試しください。すでに Werft をお使いの場合は、今お使いの方法でログインし、{menu.account} > {menu.loginMethods}でこのアカウントを連携してください。",
+    "このアカウントでログインできませんでした。招待されたメールアドレスのアカウントか確認して、もう一度お試しください。すでに Werft をお使いの場合は、今お使いの方法でログインし、{menu.account} > {menu.loginMethods}でこのアカウントを連携してください。ほかにログインする方法がない場合は、ワークスペースのオーナーに依頼してください。",
   "login.provider.askOwner":
     "このアカウントでログインできませんでした。ワークスペースのオーナーにお問い合わせください。",
   "login.provider.elsewhere":
@@ -304,9 +290,6 @@ export const authJa: Record<keyof typeof authKo, string> = {
   "bootstrap.password": "パスワード",
   "bootstrap.passwordHint": "{min}文字以上",
   "bootstrap.workspaceName": "ワークスペース名",
-  "bootstrap.workspaceSlug": "ワークスペース識別子（slug）",
-  "bootstrap.workspaceSlugHint":
-    "ワークスペースを区別する名前のため、ほかのワークスペースと重複できず、あとから変更できません。英小文字・数字・ハイフン（-）",
   "bootstrap.submit": "オーナーを作成",
   "bootstrap.submitting": "作成中…",
   "bootstrap.loginLink": "オーナーがすでにいる場合はログイン",
@@ -344,17 +327,16 @@ export const authJa: Record<keyof typeof authKo, string> = {
   "invite.submit": "招待を承諾",
   "invite.submitting": "承諾中…",
   "invite.wrongPassword":
-    "パスワードが一致しません。このメールアドレスのアカウントがすでにある場合は、そのアカウントのパスワードを入力してください。SSO ログインのみで利用してきたアカウントにはパスワードがないため、ここでは承諾できません。オーナーに再有効化を依頼してください。",
-  "invite.expired.title": "この招待は使用できません",
-  "invite.expired.body":
-    "期限切れか、取り消された招待です。招待した人に新しいリンクを依頼してください。",
-  "invite.used.title": "この招待は承諾済みです",
-  "invite.used.body":
-    "この招待はすでに使用されています。承諾したアカウントでログインしてください。",
+    "パスワードが一致しません。このメールアドレスのアカウントがすでにある場合は、そのアカウントのパスワードを入力してください。会社のアカウントや Google だけでログインしてきた場合、パスワードはありません。ログイン画面でその方法を使ってログインしてください。",
+  "invite.invited.title": "{workspace} に招待されました",
+  "invite.invited.email": "招待されたメールアドレス: {email}",
+  "invite.unusable.title": "使用できない招待リンクです",
+  "invite.unusable.body":
+    "期限切れか、取り消されたか、すでに使われたリンクの可能性があります。すでに参加している場合はログインし、そうでない場合は招待した人に新しいリンクを依頼してください。",
   "invite.login": "ログイン画面へ",
-  "invite.member.title": "すでにこのワークスペースのメンバーです",
+  "invite.member.title": "ほかの人への招待かもしれません",
   "invite.member.body":
-    "{email} で {workspace} にログインしているため、招待を承諾する必要はありません。",
+    "現在 {email} でログインしています。この招待は {invited} 宛てのものです。ご自身のメールアドレスであれば、ログアウトして承諾してください。",
   "invite.member.home": "ワークスペースへ移動",
   "invite.member.switch": "ログアウトして別のアカウントで承諾",
   "invite.steps": "招待承諾のステップ",
@@ -388,7 +370,4 @@ export const authJa: Record<keyof typeof authKo, string> = {
   "invite.passwordTitle.existing": "既存のアカウントで承諾",
   "invite.passwordTitle.new": "新しいアカウントで承諾",
   "invite.back": "戻る",
-  "invite.invalid.title": "招待リンクが正しくありません",
-  "invite.invalid.body":
-    "リンクが途中で切れているか、変更されているか、もう使われていない古いリンクの可能性があります。受け取ったリンク全体をもう一度開いてください。それでも開けない場合は、招待した人に新しい招待を依頼してください。",
 };

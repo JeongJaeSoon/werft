@@ -137,6 +137,9 @@ const MEMBER: MemberRecord = {
 
 const MEMBER_ROW: MemberRowRecord = {
   ...MEMBER,
+  departure: null,
+  replaced: null,
+  hasPassword: false,
   membershipDisabled: false,
   accountDisabled: false,
   primaryOwner: false,
@@ -396,6 +399,7 @@ describe("GET /v1/members", () => {
             unblock: { allowed: false, reason: "unchanged" },
           },
           blocked_at: null,
+          departure: null,
           company_account: {
             ended_by: null,
             off_at: null,
@@ -403,6 +407,7 @@ describe("GET /v1/members", () => {
             unlinked_from: null,
             to_connect: false,
             way_in: null,
+            has_password: null,
           },
           token_revocations: [],
           assigned_agents: [

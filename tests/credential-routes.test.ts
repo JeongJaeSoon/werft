@@ -7,7 +7,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import type { BootstrapClaimResponse } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresRoutineStore,
   createPostgresSessionUnitOfWork,
@@ -15,6 +14,7 @@ import {
   createPostgresWorkspaceMcpEgressStore,
   createProviderExchangeLedger,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { launchSession } from "@werft-ai/db/testing/launches";
 import { createLogger } from "@werft-ai/observability";
 import {

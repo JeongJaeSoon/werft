@@ -7,7 +7,6 @@ import {
   test,
 } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
-import * as schema from "@werft-ai/db";
 import {
   consumePasswordReset,
   loginMethods,
@@ -20,6 +19,7 @@ import {
   webSessions,
   workspaces,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { seedLoginProvider } from "@werft-ai/db/testing/login-provider";
 import type { MembershipRole } from "@werft-ai/platform";
 import {
@@ -183,7 +183,11 @@ integration("login-recovery on PostgreSQL", () => {
       line: {
         outcome: "ok",
         password_login: "on",
-        emergency_login: { email: admin.email, ready: true },
+        emergency_login: {
+          email: admin.email,
+          ready: true,
+          login_blocked: false,
+        },
         providers: [
           {
             id: alpha.id,
@@ -423,6 +427,14 @@ integration("login-recovery on PostgreSQL", () => {
     expect((await run(["status"])).line.emergency_login).toEqual({
       email: owner.email,
       ready: true,
+      login_blocked: false,
+    });
+    await db
+      .update(memberships)
+      .set({ blockedAt: new Date(), blockedVia: "slack" })
+      .where(eq(memberships.userId, owner.id));
+    expect((await run(["status"])).line.emergency_login).toMatchObject({
+      login_blocked: true,
     });
   });
 });

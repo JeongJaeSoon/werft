@@ -9,6 +9,7 @@ import {
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import * as dbTables from "@werft-ai/db/schema";
 import { makeFixtureRelease } from "@werft-ai/db/testing/spec-pins";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import { createAuthorizationPolicy, SecretKey } from "@werft-ai/platform";
@@ -119,7 +120,7 @@ const decisions = async () =>
 
 beforeAll(async () => {
   client = await migratedPGlite();
-  const db = drizzle(client, { schema }) as unknown as Database;
+  const db = drizzle(client, { schema: dbTables }) as unknown as Database;
   const releaseId = await makeFixtureRelease(db, { workspaceId: ws });
   const { rows } = await client.query<{ agent_id: string }>(
     "SELECT agent_id FROM agent_releases WHERE id = $1",
@@ -289,6 +290,7 @@ beforeAll(async () => {
     identity: sessions.identity,
     registerRoutes: conversationConsoleRoutes({
       db: db as never,
+      logger,
       secretKey: SecretKey.fromHex(randomBytes(32).toString("hex"), "test"),
       authorization,
       agents: { get: async () => ({ id: agentId }) as never },

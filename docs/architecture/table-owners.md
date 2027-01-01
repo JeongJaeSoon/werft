@@ -162,6 +162,8 @@
 | `memory_mounts` | `memory` | Logbuch. attempt가 받은 파일별 revision. `memory/memory-store.ts`가 쓴다 |
 | `memory_moves` | `memory` | Logbuch. 사람이 파일을 폴더로 옮기거나 되돌린 일마다 한 줄. id는 그 일의 receipt와 같다. 파일을 삭제하면 함께 지워진다(`memory/memory-moves.ts`) |
 | `memory_revisions` | `memory` | Logbuch. 파일의 revision. `memory/memory-store.ts`가 쓰고, 사람이 고치거나 일부를 삭제한 것은 `memory/memory-files.ts`가 쓴다. 삭제한 글은 줄마다의 해시만 `removed`에 남는다 |
+| `memory_secret_scans` | `memory` | Logbuch. 기억 파일의 지금 글에서 비밀 값처럼 보이는 줄의 번호와, 그 가운데 사람에게 알린 것. 파일마다 한 줄이고 값이나 그 해시는 남기지 않는다. 찾은 규칙의 판을 함께 적어, 글이나 규칙이 바뀌면 reconciler가 다시 본다(`memory/secret-scans.ts`) |
+| `memory_unsaved_files` | `memory` | Logbuch. 세션의 turn이 적었으나 저장하지 않은 파일의 경로와 까닭. 비밀 값은 줄 번호만 둔다. 거둘 때 더하고, 그 폴더를 읽는 다음 turn의 입력에 한 번 넣은 뒤 그다음 turn이 지운다. 저장되거나 세션이 닫히면 바로 지운다(`memory/unsaved-files.ts`) |
 | `memory_workspace_settings` | `memory` | Logbuch. 워크스페이스의 기억 상한. 턴을 내줄 때와 거둘 때 읽는다(`memory/ceiling.ts`, `memory/memory-store.ts`) |
 | `package_advisory_list` | `package-security` | Kiel. 한 행. 지금 쓰는 악성 패키지·고친 버전 목록 파일과, 새 목록을 마지막으로 받아 본 때와 그 결과 |
 | `package_alerts` | `package-security` | Kiel. 워크스페이스의 세션이 설치한 뒤에 악성으로 확인된 버전마다 한 행. 누가 언제 조치를 마쳤는지도 둔다. 세션을 적지 않는다 |
@@ -301,7 +303,7 @@
 | `slack_installations` | `surface` | Wache |
 | `slack_finish_tells` | `surface` | Wache. 부탁한 글에 🔔를 붙여 끝나면 알려 달라고 한 사람. 글의 자리와 Slack id만 둔다. DM을 보낼 줄을 만들었거나, 알릴 결과 없이 끝났거나, 세션이 스레드를 떠났으면 지운다 |
 | `slack_member_check_failures` | `surface` | Wache. 앱이 어느 채널의 멤버도 읽지 못하는 까닭과 다시 확인할 때. 설치마다 하나이고, Slack이 답하면 지운다 |
-| `slack_member_notices` | `surface` | Wache. 워크스페이스의 기본 Slack 앱이 멤버에게 보내는 알림 DM. 일 × 알림 종류 × 사람마다 하나이고, 같은 일을 두 번 알리지 않게 지우지 않는다. 글에 넣을 이름은 끝나면 비운다. 숨기기 부탁은 정해지면 결과로 고치도록, 그때까지 보낸 DM의 채널을 적어 둔다. 악성 패키지 알림은 비밀 값을 교체하라는 기록이라, 오너가 조치를 마쳐도 고치지 않고 남긴다 |
+| `slack_member_notices` | `surface` | Wache. 워크스페이스의 기본 Slack 앱이 멤버에게 보내는 알림 DM. 일 × 알림 종류 × 사람마다 하나이고, 같은 일을 두 번 알리지 않게 지우지 않는다. 글에 넣을 이름은 끝나면 비운다. 대화 삭제 예약 알림은 취소되거나 삭제되면 그 결과로 고치고, 숨기기 부탁은 정해지면 결과로 고치도록, 그때까지 보낸 DM의 채널을 적어 둔다. 악성 패키지 알림은 비밀 값을 교체하라는 기록이라, 오너가 조치를 마쳐도 고치지 않고 남긴다 |
 | `slack_outbox` | `surface` | Wache |
 | `slack_outbox_rate_blocks` | `surface` | Wache |
 | `slack_people_kinds` | `surface` | Wache. 설치의 Slack 사람마다 종류(member, guest, external)와 들은 때. id와 종류만 둔다. 설치를 폐기하면 지우고, 연결된 계정의 guest 줄만 남긴다 |
@@ -313,6 +315,7 @@
 | `slack_uninstall_purges` | `surface` | Wache. 앱을 지운 설치의 Slack 유래 내용 삭제 예약이자 무엇을 언제 지웠는지의 기록. 지우지 않는다 |
 | `slack_thread_status` | `surface` | Wache |
 | `surface_bindings` | `surface` | Wache |
+| `system_notices` | `surface` | Wache. 수신함의 "알림" 탭에 보이는 알림. 일 × 알림 종류 × 사람마다 하나이고, Slack으로 보냈는지와 상관없이 적는다. 사람과 그 메일 주소, 에이전트, 세션은 ID만 두고 이름과 주소는 열 때 찾는다. API 키와 로그인 서비스와 패키지의 이름, 요청한 바깥 주소, 거절하며 적은 사유는 그대로 둔다. ID를 모르고 이름이나 주소만 아는 사람은 그것을 둔다. 90일 뒤에 지우되, 할 일이 남은 알림은 끝날 때까지 둔다 |
 | `task_thread_mirrors` | `surface` | Wache |
 | `thread_personal_sessions` | `surface` | Wache. Slack 스레드에서 부탁해 본인만 쓰는 개인 세션과 그 스레드의 이음. 스레드 × 사람마다 하나. 세션 link는 두지 않는다. 세션이 지워지면 같이 지워진다 |
 | `agent_usage_targets` | `usage` | 걸침 |

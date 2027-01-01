@@ -2,24 +2,31 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
+import { settleDeletionNotices } from "@werft-ai/db/system-notices";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
+import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { seedLoginProvider } from "@werft-ai/db/testing/login-provider";
 import { memberManageAllow } from "@werft-ai/db/testing/member-manage-allow";
+import { databasePolicy } from "@werft-ai/db/testing/policy";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { runMemorySecretScan } from "../reconciler/memory-secrets.ts";
 import { staleAgentApp } from "../testing/stale-agent-app.ts";
 import { memberNoticeWorld } from "./test-support/member-notices.ts";
 
 // What the workspace's own app tells its members, from the transfer or the
 // revoke to the message the fake Slack holds.
 
-const { slack, step, world } = memberNoticeWorld();
+const { slack, step, world } = memberNoticeWorld(databasePolicy);
 let db: Database;
 let close = async () => {};
 
 beforeAll(async () => {
   const client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as Database;
+  db = drizzle(client, { schema: tables }) as unknown as Database;
   close = () => client.close();
 }, 60_000);
 
@@ -44,7 +51,7 @@ test("apps a new version needs approved are told to who may approve them, and a 
   expect((await w.statuses()).sort()).toEqual(["sent", "uncertain"]);
   for (const admin of [w.from, w.to]) {
     expect(w.told(admin).map((message) => message.text)).toEqual([
-      expect.stringContaining("회원님이 승인할 앱은 2개입니다"),
+      expect.stringContaining("Slack에서 승인할 앱이 2개 있습니다"),
     ]);
     expect(JSON.stringify(w.told(admin))).not.toContain("문서");
   }
@@ -59,14 +66,19 @@ test("a transfer reaches both people, and a revoke the key's owner, once each", 
 
   const [given, ...extra] = w.told(w.from);
   expect(extra).toEqual([]);
-  expect(given?.text).toContain("프라이머리 오너를 김도현 님에게 넘겼습니다");
+  expect(given?.text).toContain(
+    `<@${w.to.slackUserId}> 님에게 프라이머리 오너를 넘겼습니다`,
+  );
   expect(given?.options).not.toHaveProperty("username");
   const texts = w.told(w.to).map((message) => message.text);
   expect(texts).toHaveLength(2);
-  expect(texts.join("\n")).toContain("박하린 님이 한빛랩의 프라이머리 오너를");
+  expect(texts.join("\n")).toContain(
+    `<@${w.from.slackUserId}> 님이 프라이머리 오너를 나에게 넘겼습니다`,
+  );
   const revoked = texts.find((text) => text.includes("API 키")) ?? "";
-  expect(revoked).toContain("오너가 회원님의 API 키(“배포 스크립트”)");
+  expect(revoked).toContain("배포 스크립트");
   expect(revoked).not.toContain("박하린");
+  expect(revoked).not.toContain(w.from.slackUserId);
   expect(revoked).not.toContain("글로 적은 까닭");
 });
 
@@ -80,7 +92,7 @@ test("a way to sign in connected to an account reaches its person alone", async 
   await step(db);
   await step(db);
   expect(w.told(w.to).map((message) => message.text)).toEqual([
-    expect.stringContaining("새 로그인 방법(Keycloak)이 연결되었습니다"),
+    expect.stringContaining("내 계정에 Keycloak 로그인이 추가되었습니다"),
   ]);
   expect(w.told(w.from)).toEqual([]);
 });
@@ -92,10 +104,81 @@ test("a new owner is told to the owners, but not to the one who made them", asyn
   await step(db);
   expect(w.told(w.to).map((message) => message.text)).toEqual([
     expect.stringContaining(
-      "오너가 되었습니다\n박하린 님이 회원님을 오너로 바꿨습니다",
+      `오너가 되었습니다\n추가한 사람: <@${w.from.slackUserId}>`,
     ),
   ]);
   expect(w.told(w.from)).toEqual([]);
+});
+
+test("[보안] a secret found in stored memory is told by its line, to those who may change the file, and its value to nobody", async () => {
+  const w = await world(db);
+  const [agentId, folderId] = [randomUUID(), randomUUID()];
+  await fixtureAgent(db, {
+    id: agentId,
+    workspaceId: w.workspaceId,
+    slug: "docs",
+    name: "문서",
+    managingTeamId: await fixtureTeam(db, w.workspaceId),
+  });
+  const value = fakeSecret("github-pat");
+  const write = async (path: string, folderId: string | null) => {
+    const [id, body] = [randomUUID(), `- 배포는 금요일\n- ${value}\n`];
+    await db.execute(sql`
+      INSERT INTO memory_documents (id, workspace_id, scope, agent_id, folder_id, path, state)
+      VALUES (${id}, ${w.workspaceId}, ${folderId === null ? "agent" : "folder"},
+        ${agentId}, ${folderId}, ${path}, 'quarantined')`);
+    await db.execute(sql`
+      INSERT INTO memory_revisions (document_id, revision, title, body, body_sha256, scan_status, author_user_id)
+      VALUES (${id}, 1, 'a', ${body},
+        encode(sha256(convert_to(${body}, 'UTF8')), 'hex'), 'clean', ${w.to.id})`);
+    await db.execute(sql`
+      UPDATE memory_documents SET state = 'active', current_revision = 1
+      WHERE id = ${id}`);
+    return id;
+  };
+  await db.execute(sql`
+    INSERT INTO memory_folders (id, workspace_id, agent_id, kind, user_id, key)
+    VALUES (${folderId}, ${w.workspaceId}, ${agentId}, 'person', ${w.to.id},
+      ${`person:${w.to.id}`})`);
+  const all = await write("deploy.md", null);
+  const own = await write("mine.md", folderId);
+  const logged: unknown[] = [];
+  const log = (...line: unknown[]) => logged.push(line);
+  await runMemorySecretScan({
+    db,
+    dryRun: false,
+    logger: { info: log, warn: log } as never,
+  });
+  expect(logged).toEqual([
+    [
+      "Memory files looked through for secrets",
+      { files_count: 2, found_count: 2, unchecked_count: 0 },
+    ],
+  ]);
+  // What a database says of a statement it refuses may hold what was written.
+  await runMemorySecretScan({
+    db: {
+      execute: async () => {
+        throw new Error(`refused: ${value}`);
+      },
+    } as never,
+    dryRun: false,
+    logger: { info: log, warn: log } as never,
+  });
+  expect(logged).toHaveLength(2);
+  await step(db);
+  await step(db);
+  const said = [w.from, w.to].map((person) => w.told(person));
+  expect(said.map(({ length }) => length)).toEqual([1, 1]);
+  const [owner, both] = said.map((messages) => JSON.stringify(messages));
+  expect(w.told(w.from)[0]?.text).toContain(
+    "deploy.md\n문서 · 미분류 기억 · 2번째 줄",
+  );
+  expect(owner).toContain(`/agents/${agentId}?tab=memory&file=${all}`);
+  expect(owner).not.toContain("mine.md");
+  expect(both).toContain("deploy.md");
+  expect(both).toContain(`/dm/${agentId}?panel=1&file=${own}`);
+  expect(JSON.stringify([said, logged])).not.toContain(value);
 });
 
 test("a role changes while Slack refuses every message", async () => {
@@ -222,7 +305,7 @@ test("a booked deletion says what became of it where it was told", async () => {
   });
   await step(db);
   const [asked] = w.told(w.from);
-  expect(asked?.text).toContain("대화 삭제가 예약됐습니다");
+  expect(asked?.text).toContain("대화 삭제를 예약했습니다");
   const here = () => slack.updates.filter((update) => update.ts === asked?.ts);
   await step(db);
   expect(here()).toEqual([]);
@@ -231,14 +314,20 @@ test("a booked deletion says what became of it where it was told", async () => {
     UPDATE hidden_conversations SET state = 'hidden', delete_reason = NULL,
       delete_by_user_id = NULL, delete_after = NULL
     WHERE id = ${hiddenId}::uuid`);
+  await settleDeletionNotices(
+    db,
+    { workspaceId: w.workspaceId, hiddenId },
+    { state: "cancelled", byUserId: w.to.id, returned: false },
+  );
   await step(db);
   await step(db);
   expect(here()).toEqual([
     expect.objectContaining({
       channelId: w.from.slackUserId.replace("U", "D"),
-      text: expect.stringContaining("삭제 예약이 취소됐습니다"),
+      text: expect.stringContaining("대화 삭제 예약을 취소했습니다"),
     }),
   ]);
-  expect(JSON.stringify(here())).not.toContain("/sessions/hidden");
+  // It stays hidden, and can be opened there.
+  expect(JSON.stringify(here())).toContain(`/sessions/hidden/${hiddenId}`);
   expect(w.told(w.from)).toHaveLength(1);
 });

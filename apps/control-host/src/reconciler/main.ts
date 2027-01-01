@@ -1,5 +1,4 @@
 import { CONVERSATION_TOPIC_SESSION_IDLE_MS } from "@werft-ai/contracts";
-import type * as schema from "@werft-ai/db";
 import {
   addUpModelCallDays,
   announceLapsedInputWaits,
@@ -58,6 +57,11 @@ import {
 } from "@werft-ai/db";
 import { settleWork } from "@werft-ai/db/github-work";
 import { SEQUENTIAL_ROLE_POOL_MAX } from "@werft-ai/db/pool";
+import type * as schema from "@werft-ai/db/schema";
+import {
+  collectNoticesOfReceipts,
+  dropOldSystemNotices,
+} from "@werft-ai/db/system-notices";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   expireTaskProposals,
@@ -86,6 +90,7 @@ import { runConversationCallReconciler } from "./conversation-calls.ts";
 import { runDepartedMembers } from "./departed-members.ts";
 import { runEndedAttemptExchangeSettle } from "./ended-attempt-exchanges.ts";
 import { runJudgmentExchangeSettle } from "./judgment-exchanges.ts";
+import { runMemorySecretScan } from "./memory-secrets.ts";
 import { runModelCallDays, runUnreportedModelCalls } from "./model-calls.ts";
 import { runPendingDeletionRecords } from "./pending-deletion-records.ts";
 import { runProviderExchangeReconciler } from "./provider-exchanges.ts";
@@ -101,6 +106,7 @@ import {
   sessionForkCopyOver,
 } from "./session-fork-copy.ts";
 import { runSharedTakeoverRelease } from "./shared-takeover-release.ts";
+import { runSystemNotices } from "./system-notices.ts";
 import { runTaskProposalExpiry } from "./task-proposal-expiry.ts";
 import { runWaitWakePass } from "./wait-wakes.ts";
 
@@ -285,6 +291,12 @@ export async function reconcilerPass(
     dryRun,
     release: () => releaseSharedTakeoverMarks(db),
   });
+  await runSystemNotices({
+    logger,
+    dryRun,
+    collect: (limit) => collectNoticesOfReceipts(db, limit),
+    dropOld: (limit) => dropOldSystemNotices(db, limit),
+  });
   await withDeletionRecords(logger, environment, (records) =>
     runDepartedMembers({
       logger,
@@ -357,6 +369,7 @@ export async function reconcilerPass(
     environment,
     logger,
   });
+  await runMemorySecretScan({ db, dryRun, logger });
   // Last: it may spend its whole budget on one large object.
   await runSessionForkCopy({
     logger,

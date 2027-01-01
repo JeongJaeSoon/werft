@@ -3,12 +3,11 @@ import {
   slackEveryoneSaid,
   type UserLocale,
 } from "@werft-ai/contracts";
-import type { SurfaceRoutineCard } from "../surface/ports/routine-card.ts";
-import type {
+import {
   SURFACE_OUTBOX_KIND_TABLE,
-  SurfaceOutboxBody,
-  SurfaceOutboxKind,
-  SurfaceOutboxRow,
+  type SurfaceOutboxBody,
+  type SurfaceOutboxKind,
+  type SurfaceOutboxRow,
 } from "./surface-outbox-store.ts";
 
 export type SurfaceOutboxFrom = "agent" | "werft" | "person";
@@ -23,55 +22,6 @@ export type SurfaceOutboxFact = {
   for_members?: string;
 };
 
-/** What the buttons under one of Werft's own lines are about. */
-export type SurfaceOutboxPresses = {
-  /**
-   * On an `agent_admin_dm` that a repository file turned Docker on: the agent
-   * its [Block] names and its link opens.
-   */
-  docker_agent_id?: string;
-  /**
-   * On the `notice` that offers to ask for a refused address: what its
-   * [Ask to allow] asks for, and the agent's reason as the card shows it.
-   */
-  address_ask?: { host: string; port: number; why: string };
-  /** On a `routine_notice`: the routine's card it draws. */
-  routine_card?: SurfaceRoutineCard;
-};
-
-type KindLooking<L extends "answer" | "notice"> = {
-  [K in SurfaceOutboxKind]: (typeof SURFACE_OUTBOX_KIND_TABLE)[K]["look"] extends L
-    ? K
-    : never;
-}[SurfaceOutboxKind];
-
-/**
- * Whose name and face a kind goes out under, for each that looks like an
- * answer; one that looks like a notice is always Werft's.
- */
-const ANSWER_FROM = {
-  instruction: "person",
-  reply: "agent",
-  input_notice: "werft",
-  welcome: "agent",
-  input_mirror: "person",
-  progress: "agent",
-  reaction: "agent",
-  conversation_reply: "agent",
-  task_proposal: "agent",
-  routine_proposal: "agent",
-  channel_introduction: "agent",
-  publish_notice: "werft",
-  publish_dm: "werft",
-  look_around_post: "agent",
-  look_around_proposal: "agent",
-  thread_post: "agent",
-  file_post: "agent",
-} as const satisfies Record<KindLooking<"answer">, SurfaceOutboxFrom>;
-
-const answerFrom: Partial<Record<SurfaceOutboxKind, SurfaceOutboxFrom>> =
-  ANSWER_FROM;
-
 /** Whose name and face a row goes out under. */
 export function surfaceOutboxFrom(row: {
   kind: SurfaceOutboxKind;
@@ -79,17 +29,18 @@ export function surfaceOutboxFrom(row: {
 }): SurfaceOutboxFrom {
   if (row.body.from !== undefined) return row.body.from;
   if (row.body.look === "notice") return "werft";
-  return answerFrom[row.kind] ?? "werft";
+  const kind = SURFACE_OUTBOX_KIND_TABLE[row.kind];
+  return kind.look === "answer" ? kind.from : "werft";
 }
 
 /** The kinds that are Werft's unless a row of theirs says otherwise. */
-export type SurfaceOutboxWerftKind =
-  | KindLooking<"notice">
-  | {
-      [K in keyof typeof ANSWER_FROM]: (typeof ANSWER_FROM)[K] extends "werft"
-        ? K
-        : never;
-    }[keyof typeof ANSWER_FROM];
+export type SurfaceOutboxWerftKind = {
+  [K in SurfaceOutboxKind]: (typeof SURFACE_OUTBOX_KIND_TABLE)[K] extends
+    | { look: "notice" }
+    | { from: "werft" }
+    ? K
+    : never;
+}[SurfaceOutboxKind];
 
 /** The body of a line Werft itself says, shown as a notice whatever its kind. */
 export function asWerftNotice<

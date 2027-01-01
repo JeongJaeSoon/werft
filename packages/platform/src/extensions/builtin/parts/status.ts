@@ -19,6 +19,7 @@ import type {
   StatusStopped,
   StatusSwitch,
   WerftStatusStore,
+  WordsWriter,
 } from "../../ports/status-store.ts";
 import { asTold, NETWORK_CODE, UNREACHED_CODES } from "../named-address.ts";
 import {
@@ -235,6 +236,8 @@ type Told = {
   section: Section;
   /** What someone should look at, in the shape every error has. */
   attention?: readonly unknown[];
+  /** Who wrote the words of the section, and of `attention` where it has any. */
+  words?: readonly WordsWriter[];
 };
 
 /** What is told where someone from outside may read: these two, on or not. */
@@ -477,6 +480,12 @@ export type StatusToolDeps<Call> = {
    * the turn has them already, as a session's has those of its own turns.
    */
   keepRead?(call: Call, sources: readonly unknown[]): Promise<boolean>;
+  /**
+   * Keeps that the call's turn hears what these wrote, before it is given any
+   * of it; false for a turn that can hear no more. What a session wrote itself
+   * is nothing it hears.
+   */
+  keepHeard(call: Call, from: readonly WordsWriter[]): Promise<boolean>;
   version: string;
   /** Where the screens it names are; null when no console is known. */
   consoleOrigin: string | null;
@@ -695,6 +704,11 @@ export function statusTool<Call extends { requestId: string }>(
         attention: items
           .slice(0, 5)
           .map((item) => ({ waits_for_a_person: item })),
+        // A question is in the session's own words; a tool's name is not.
+        ...(ask.sessionId !== null &&
+          open.some(({ kind }) => kind === "question") && {
+            words: [{ sessionId: ask.sessionId }],
+          }),
       };
     },
 
@@ -715,13 +729,15 @@ export function statusTool<Call extends { requestId: string }>(
           state: waits.length === 0 ? "none" : "waiting",
           ...listed(
             "waits",
-            waits.map(({ since, until, ...wait }) => ({
+            waits.map(({ since, until, note, ...wait }) => ({
               ...wait,
+              note: note?.text ?? null,
               since: since.toISOString(),
               until: until.toISOString(),
             })),
           ),
         },
+        words: waits.flatMap(({ note }) => note?.by ?? []),
       };
     },
 
@@ -786,10 +802,14 @@ export function statusTool<Call extends { requestId: string }>(
       const ask = await deps.askOf(call);
       if (ask === null) return errorResult(agentError("TURN_OVER"));
       const sources: unknown[] = [];
-      const answer = async (value: Record<string, unknown>) =>
-        sources.length === 0 ||
-        deps.keepRead === undefined ||
-        (await deps.keepRead(call, sources))
+      const answer = async (
+        value: Record<string, unknown>,
+        words: readonly WordsWriter[] = [],
+      ) =>
+        (words.length === 0 || (await deps.keepHeard(call, words))) &&
+        (sources.length === 0 ||
+          deps.keepRead === undefined ||
+          (await deps.keepRead(call, sources)))
           ? answered(value)
           : errorResult(agentError("TURN_OVER"));
       /** Each with its address only where that may be told. */
@@ -834,7 +854,9 @@ export function statusTool<Call extends { requestId: string }>(
       };
       if (about !== undefined) {
         const told = await tellOne(about, ask, judge, lately);
-        return told === null ? NO_AGENT() : answer({ about, ...told.section });
+        return told === null
+          ? NO_AGENT()
+          : answer({ about, ...told.section }, told.words);
       }
       const all = await Promise.all(
         STATUS_ABOUT_VALUES.map(
@@ -852,7 +874,7 @@ export function statusTool<Call extends { requestId: string }>(
           : (await lately()).filter(({ still }) => still !== false),
       );
       const standing = [...stopped, ...unreached];
-      return answer({
+      const summary = {
         // Before the line of `secrets`: behind that name, the ids are hidden as
         // values of it in what a person reads of the session.
         attention: [
@@ -862,7 +884,13 @@ export function statusTool<Call extends { requestId: string }>(
         ...(ask.outsiders ? {} : { werft_version: version }),
         ...Object.fromEntries(told.map(([each, { line }]) => [each, line])),
         more: "Give `about` for one of these in full.",
-      });
+      };
+      return answer(
+        summary,
+        told.flatMap(([, { attention, words }]) =>
+          attention === undefined ? [] : (words ?? []),
+        ),
+      );
     },
   });
 }

@@ -78,6 +78,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   // Names, until it is sent.
   slack_member_notices:
     "source_key kind slack_user_id facts slack_ts standing_channel_id error_code",
+  // The start of a conversation's id, never what was said in it.
+  system_notices: "source_key kind facts",
   slack_outbox:
     "channel_id thread_ts slack_user_id -body dedupe_key slack_ts error_code settle_rendered settle_error sources progress_key progress_ts",
   slack_post_authors: "team_id channel_id ts author_kind author_id -files",
@@ -162,6 +164,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   memory_index_lines: "line_sha256 sources",
   // Of the lines deleted from a file it keeps digests alone.
   memory_revisions: "+title +body body_sha256 sources +unmerged removed",
+  memory_secret_scans: "rules",
+  memory_unsaved_files: "-path attempt_id",
 
   // Routines: the draft of one goes with the conversation, the routine stays.
   // A run's findings are emptied as it opens its session or ends, days before.
@@ -344,7 +348,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   slack_people_kinds: "slack_user_id",
   slack_settings: "events_public_url",
   user_photos: "bytes version",
-  users: "email password_hash display_name",
+  users: "email former_email password_hash display_name",
   web_sessions: "token_hash user_agent",
   web_task_drafts: "-body repository sources -accepted_body",
   // The tools here and on the server are what it answers when asked for its

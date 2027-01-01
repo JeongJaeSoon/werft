@@ -95,6 +95,7 @@ function inviteStore(overrides: Partial<InviteStore> = {}): InviteStore {
     revokeInvite: async () => ({ outcome: "revoked" }),
     peekInvite: async () => ({
       outcome: "pending",
+      workspaceId: WORKSPACE,
       email: PENDING.email,
       existingUser: null,
     }),
@@ -425,18 +426,172 @@ describe("DELETE /v1/invites/{id}", () => {
   });
 });
 
+describe("POST /v1/invites/check", () => {
+  const check = (
+    api: ReturnType<typeof app>,
+    body: unknown = { token: TOKEN },
+  ) => send(api, "/v1/invites/check", "POST", body, {});
+  const pending = (
+    email: string,
+    existingUser: { id: string; passwordHash: string } | null = null,
+  ) =>
+    inviteStore({
+      peekInvite: async () => ({
+        outcome: "pending",
+        workspaceId: WORKSPACE,
+        email,
+        existingUser,
+      }),
+    });
+
+  test("names the workspace and a part of the address, and spends nothing", async () => {
+    const asked: string[] = [];
+    const store = inviteStore();
+    const api = app({
+      ...store,
+      peekInvite: (hash) => {
+        asked.push("peek");
+        return store.peekInvite(hash);
+      },
+      acceptInvite: (input) => {
+        asked.push("accept");
+        return store.acceptInvite(input);
+      },
+    });
+    const response = await check(api);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Set-Cookie")).toBeNull();
+    expect(await response.json()).toEqual({
+      workspace_name: "Acme",
+      email_hint: "i***@example.com",
+    });
+    expect(asked).toEqual(["peek"]);
+  });
+
+  test("the part shown is as long for a short address as for a long one", async () => {
+    for (const [email, hint] of [
+      ["k@example.com", "k***@example.com"],
+      [`k${"i".repeat(60)}@example.com`, "k***@example.com"],
+      ['"a@b"@example.com', '"***@example.com'],
+    ] as const) {
+      const body = (await (await check(app(pending(email)))).json()) as {
+        email_hint: string;
+      };
+      expect(body.email_hint).toBe(hint);
+    }
+  });
+
+  test("an address with an account is answered like one without", async () => {
+    const answers = [
+      null,
+      { id: EXISTING_USER, passwordHash: STORED_HASH },
+    ].map(async (existingUser) => {
+      const response = await check(app(pending(PENDING.email, existingUser)));
+      return { status: response.status, body: await response.json() };
+    });
+    const [without, withAccount] = await Promise.all(answers);
+    expect(withAccount).toEqual(without);
+  });
+
+  test("a link that cannot be used gets one answer, whatever the cause", async () => {
+    const answers = await Promise.all(
+      (["expired", "unknown", "used"] as const).map(async (outcome) => {
+        const response = await check(
+          app(inviteStore({ peekInvite: async () => ({ outcome }) })),
+        );
+        const { code, message, details } = await errorOf(response);
+        return { status: response.status, code, message, details };
+      }),
+    );
+    expect(answers[0]).toMatchObject({ status: 410, code: "INVITE_EXPIRED" });
+    expect(answers[1]).toEqual(answers[0]);
+    expect(answers[2]).toEqual(answers[0]);
+  });
+
+  test("counts in the window of accept, one network at a time", async () => {
+    const api = app();
+    const from = (path: string, clientAddress: string) =>
+      api.request(
+        path,
+        {
+          method: "POST",
+          headers: { ...browserHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({ token: TOKEN }),
+        },
+        { clientAddress },
+      );
+    for (let i = 0; i < 30; i += 1) {
+      const response = await from("/v1/invites/check", "203.0.113.9");
+      expect(response.status).toBe(200);
+    }
+    const refused = await from("/v1/invites/check", "203.0.113.9");
+    expect(refused.status).toBe(429);
+    expect(Number(refused.headers.get("Retry-After"))).toBeGreaterThan(0);
+    expect((await from("/v1/invites/accept", "203.0.113.9")).status).toBe(429);
+    expect((await from("/v1/invites/check", "203.0.113.10")).status).toBe(200);
+  });
+
+  test("a broken body answers 400 while the network may ask, and 429 once it may not", async () => {
+    const api = app();
+    const broken = async () =>
+      (
+        await api.request(
+          "/v1/invites/check",
+          {
+            method: "POST",
+            headers: { ...browserHeaders, "Content-Type": "application/json" },
+            body: "{",
+          },
+          { clientAddress: "203.0.113.9" },
+        )
+      ).status;
+    for (let i = 0; i < 30; i += 1) expect(await broken()).toBe(400);
+    expect(await broken()).toBe(429);
+  });
+
+  test("neither an answer nor a log line has the link's value or the whole address", async () => {
+    for (const outcome of ["pending", "unknown"] as const) {
+      const logLines: string[] = [];
+      const api = app(
+        outcome === "pending"
+          ? inviteStore()
+          : inviteStore({ peekInvite: async () => ({ outcome }) }),
+        { logLines },
+      );
+      const said = await (await check(api)).text();
+      expect(logLines.length).toBeGreaterThan(0);
+      for (const text of [said, logLines.join("\n")]) {
+        expect(text).not.toContain(TOKEN.slice(4));
+        expect(text).not.toContain(PENDING.email);
+      }
+    }
+  });
+
+  test("needs a well-formed body, and maps a storage outage to 503", async () => {
+    expect((await check(app(), {})).status).toBe(400);
+    const huge = JSON.stringify({ token: TOKEN, pad: "x".repeat(2e6) });
+    expect((await check(app(), huge)).status).toBe(413);
+    expect((await check(app(inviteStore({ peekInvite: outage })))).status).toBe(
+      503,
+    );
+  });
+});
+
+const browserHeaders = { [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE };
+
 describe("POST /v1/invites/accept", () => {
-  const browser = { [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE };
   const accept = (
     api: ReturnType<typeof app>,
     body: unknown = { token: TOKEN, password: PASSWORD },
-    headers: Record<string, string> = browser,
+    headers: Record<string, string> = browserHeaders,
   ) => send(api, "/v1/invites/accept", "POST", body, headers);
 
   function existing(overrides: Partial<InviteStore> = {}) {
     return inviteStore({
       peekInvite: async () => ({
         outcome: "pending",
+        workspaceId: WORKSPACE,
         email: PENDING.email,
         existingUser: { id: EXISTING_USER, passwordHash: STORED_HASH },
       }),
@@ -483,6 +638,7 @@ describe("POST /v1/invites/accept", () => {
         inviteStore({
           peekInvite: async () => ({
             outcome: "pending",
+            workspaceId: WORKSPACE,
             email,
             existingUser: null,
           }),
@@ -626,6 +782,7 @@ describe("POST /v1/invites/accept", () => {
           userId: OWNER_USER,
           email: "owner@example.com",
           ready: true,
+          blocked: false,
         },
         enabledProviders: 1,
       }),
@@ -686,6 +843,7 @@ describe("POST /v1/invites/accept", () => {
             userId: EXISTING_USER,
             email: PENDING.email,
             ready: true,
+            blocked: false,
           },
           enabledProviders: 1,
         }),
@@ -715,6 +873,7 @@ describe("POST /v1/invites/accept", () => {
             userId: EXISTING_USER,
             email: PENDING.email,
             ready: true,
+            blocked: false,
           },
           enabledProviders: 1,
         }),

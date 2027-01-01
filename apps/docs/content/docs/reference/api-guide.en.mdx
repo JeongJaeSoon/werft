@@ -258,6 +258,7 @@ wait_for "/v1/receipts/$(echo "$question_answer" | jq -r .receipt_id)" .status s
 */}
 
 - The response is `202` with a receipt. The receipt becomes `succeeded` once the agent has the answer.
+- `waiting_for` is how many requests of the same turn (`group`) still wait for an answer. A paused session goes on when it reaches 0, and that answer has `resumed: true` ([When the answer is late](/sessions/lifecycle#parked-requests)).
 - `409 REQUEST_EXPIRED`: the request was already answered or closed when its time ran out.
 
 ## 4. Send messages and read the turn status

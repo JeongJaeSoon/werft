@@ -328,6 +328,33 @@ describe("waking a due follow-up", () => {
     expect(await foundOf(again.turnId)).toEqual(found);
   });
 
+  test("[보안] a turn woken by a follow-up has heard of work one not known called for where the turn that armed it had", async () => {
+    const heardOf = async (marked: boolean, ts: string) => {
+      const followUp = await due({
+        topic: await followUpThread(db, world, ts),
+      });
+      if (marked) {
+        await client.query(
+          `UPDATE conversation_turns SET caller_unknown = true
+           WHERE id = (SELECT armed_turn_id FROM conversation_follow_ups
+             WHERE id = $1)`,
+          [followUp.id],
+        );
+      }
+      const turn = turnWrite();
+      expect(await wake(followUp, { turn })).toMatchObject({
+        outcome: "issued",
+      });
+      const { rows } = await client.query<{ caller_unknown: boolean | null }>(
+        "SELECT caller_unknown FROM conversation_turns WHERE id = $1",
+        [turn.turnId],
+      );
+      return rows[0]?.caller_unknown;
+    };
+    expect(await heardOf(true, "1700000000.000901")).toBe(true);
+    expect(await heardOf(false, "1700000000.000902")).toBeNull();
+  });
+
   test("a turn woken by one that only followed a search says the conversation had searched", async () => {
     const followUp = await due();
     const {

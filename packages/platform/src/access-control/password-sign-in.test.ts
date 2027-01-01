@@ -43,7 +43,12 @@ function rules(passwordLogin: PasswordLogin, emergencyUserId: string | null) {
     read: async () =>
       ({
         passwordLogin,
-        emergencyLogin: { userId: emergencyUserId, email: null, ready: true },
+        emergencyLogin: {
+          userId: emergencyUserId,
+          email: null,
+          ready: true,
+          blocked: false,
+        },
         enabledProviders: 1,
       }) satisfies LoginSettingsRecord,
   };

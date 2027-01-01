@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
+import type * as schema from "@werft-ai/db";
 import {
   agentAdmins,
   createDatabaseAgentAuthority,
@@ -12,6 +12,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
@@ -111,7 +112,7 @@ describe("/v1/agent-budget-alerts over the real policy and stores", () => {
 
   beforeEach(async () => {
     pool = await migratedPGlite();
-    db = drizzle(pool, { schema }) as unknown as schema.Database;
+    db = drizzle(pool, { schema: tables }) as unknown as schema.Database;
     for (const key of ["a", "b"] as const) {
       ws[key] = crypto.randomUUID();
       await db

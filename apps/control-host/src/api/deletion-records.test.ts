@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "@werft-ai/db";
 import { LINE_STALL_MS } from "@werft-ai/db/pool";
+import * as tables from "@werft-ai/db/schema";
 import { createLogger, MemoryLogSink } from "@werft-ai/observability";
 import {
   appliedRecordId,
@@ -151,7 +152,7 @@ describe("the deletion records when the api starts", () => {
   let db: schema.Database;
   beforeAll(async () => {
     client = await migratedPGlite();
-    db = drizzle(client, { schema }) as unknown as schema.Database;
+    db = drizzle(client, { schema: tables }) as unknown as schema.Database;
   }, 120_000);
   afterAll(() => client.close());
 
@@ -273,7 +274,7 @@ describe("the deletion records when the api starts", () => {
     expect(log.lines()).toEqual([
       [
         "warn",
-        "Booked deletions of hidden conversations were let go, as this database may have been restored from an older backup; the conversations stay hidden, and their workspaces' primary owners are told",
+        "Booked deletions of hidden conversations were let go, as this database may have been restored from an older backup; the conversations are as they were before, and their workspaces' primary owners are told",
       ],
     ]);
     expect(log.text()).toContain('"conversations":1');
@@ -378,7 +379,7 @@ describe("the deletion records when the api starts", () => {
       const other = await migratedPGlite();
       try {
         const restored = drizzle(other, {
-          schema,
+          schema: tables,
         }) as unknown as schema.Database;
         let answering = db;
         const pool = new Proxy(db, {
@@ -411,7 +412,7 @@ describe("the deletion records when the api starts", () => {
     // Its own: what looks at it has no end but the process's.
     const own = await migratedPGlite();
     try {
-      const at = drizzle(own, { schema }) as unknown as schema.Database;
+      const at = drizzle(own, { schema: tables }) as unknown as schema.Database;
       await deletionRecordsAtStart(startDeps(await bucket(), logged(), at));
       await own.exec("UPDATE deletion_replay SET served_by = 'another'");
       expect(await schema.deletionsReplayed(at)).toBe(false);

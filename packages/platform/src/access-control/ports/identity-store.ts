@@ -1,5 +1,7 @@
 import type {
+  AccessEndedBy,
   ListMembersQuery,
+  MemberReplaced,
   MemberTokenRevocation,
   NewSessionShareScope,
   UserLocale,
@@ -267,14 +269,6 @@ export type ExternalSignInResult =
   | { outcome: "provider_off" }
   | { outcome: "rejected" };
 
-/** `hasPassword`: whether the person who gave it has a password to change. */
-export type PrimaryOwnerGiven = {
-  at: Date;
-  toName: string;
-  hasPassword: boolean;
-};
-/** `byName` is null when nobody here did it: Slack ended the app's token. */
-export type NoticesEnded = { at: Date; byName: string | null };
 /**
  * Who became an owner, and by whom: a person who changed their role or
  * invited them, or with null the server's operator. `own_invite`: by an invite
@@ -284,6 +278,8 @@ export type NoticesEnded = { at: Date; byName: string | null };
 export type NewAdminFacts = {
   owner_name: string;
   by_name: string | null;
+  owner_id?: string;
+  by_id?: string | null;
   via:
     | "role_change"
     | "invite"
@@ -292,7 +288,6 @@ export type NewAdminFacts = {
     | "you_by_role_change"
     | "you_by_operator";
 };
-export type NewAdmin = NewAdminFacts & { at: Date };
 
 export interface IdentityStore {
   /** Owners whose account and membership are both enabled. */
@@ -312,53 +307,10 @@ export interface IdentityStore {
     input: TransferPrimaryOwnerInput,
   ): Promise<TransferPrimaryOwnerResult>;
   /**
-   * When a transfer or the operator last named this person, if it is still
-   * them and that was after `since`; null otherwise.
-   */
-  primaryOwnerNamedAt(
-    workspaceId: string,
-    userId: string,
-    since: Date,
-  ): Promise<Date | null>;
-  /**
    * When the upgrade made everyone in the workspace's teams a team manager,
    * if that was after `since` and some team had more than one; null otherwise.
    */
   teamManagersMadeAt(workspaceId: string, since: Date): Promise<Date | null>;
-  /**
-   * This person's personal keys that another owner revoked after `since`,
-   * newest first. A key they revoked themselves is not among them.
-   */
-  keysRevokedByAdmin(
-    workspaceId: string,
-    userId: string,
-    since: Date,
-  ): Promise<{ name: string | null; revokedAt: Date }[]>;
-  /** Their own last transfer of the role after `since`; null otherwise. */
-  primaryOwnerGivenBy(
-    workspaceId: string,
-    userId: string,
-    since: Date,
-  ): Promise<PrimaryOwnerGiven | null>;
-  /**
-   * When the workspace's own Slack app last stopped sending notices after
-   * `since`, unless this person is who took it out; null otherwise.
-   */
-  noticesEndedByOthers(
-    workspaceId: string,
-    userId: string,
-    since: Date,
-  ): Promise<NoticesEnded | null>;
-  /**
-   * The owners made after `since` that this person, an owner, is told of,
-   * newest first: neither a role they changed, nor their own joining, nor
-   * those from before they were one.
-   */
-  newAdminsToldTo(
-    workspaceId: string,
-    userId: string,
-    since: Date,
-  ): Promise<NewAdmin[]>;
   /**
    * Whom the password link with this hash is for, without spending it. Null
    * when it cannot be used, whatever the reason.
@@ -463,8 +415,22 @@ export type MemberRecord = {
   createdAt: Date;
 };
 
+/** Of a member who is off: what did it, and what to know before turning them on. */
+export type MemberDeparture = {
+  /** Null for one who went off before it was kept. */
+  via: AccessEndedBy | null;
+  /** The owner who did, by name. */
+  byName: string | null;
+  /** Slack says every account of theirs there is deactivated. */
+  slackOff: boolean;
+};
+
 /** A listed member, with the two ways they can be off kept apart. */
 export type MemberRowRecord = MemberRecord & {
+  /** Null while they are not off. */
+  departure: MemberDeparture | null;
+  /** What of theirs is a new account's now: their email, or a sign-in alone. */
+  replaced: MemberReplaced | null;
   membershipDisabled: boolean;
   accountDisabled: boolean;
   primaryOwner: boolean;
@@ -482,6 +448,7 @@ export type MemberRowRecord = MemberRecord & {
   toConnect: boolean;
   /** What they can do about such an account once they are on. */
   wayBackIn: WayBackIn | null;
+  hasPassword: boolean;
   /** What `token_revocations` of the list says, for a disabled member. */
   tokenRevocations: MemberTokenRevocation[];
   assignedAgents: { id: string; name: string; via: "user" | "team" }[];
@@ -506,12 +473,6 @@ export type CreateInviteResult =
   | { outcome: "already_member" }
   /** A sign-in provider says the account with this address is off. */
   | { outcome: "company_account_off" }
-  /**
-   * The address stays with an account here, and the company gave it to another
-   * of its own: whoever has it there could not come in by the invite. With the
-   * name of whose it is, for whoever manages the members.
-   */
-  | { outcome: "address_stays"; name: string }
   | { outcome: "actor_inactive" };
 
 export type RevokeInviteResult =
@@ -531,7 +492,8 @@ export type ChangeRoleResult =
         | "self_protected"
         | "member_disabled"
         | "account_disabled"
-        | "company_account_off";
+        | "company_account_off"
+        | MemberReplaced;
     };
 
 export const inviteRefusal = refusals<CreateInviteResult["outcome"]>({
@@ -554,8 +516,9 @@ export const roleRefusal = refusals<ChangeRoleResult["outcome"]>({
 export type InvitePeek =
   | {
       outcome: "pending";
+      workspaceId: string;
       email: string;
-      /** Null when no account has this email. */
+      /** Null when nobody who is in has this email. */
       existingUser: { id: string; passwordHash: string } | null;
     }
   | { outcome: "expired" | "used" | "unknown" };

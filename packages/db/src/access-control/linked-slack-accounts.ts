@@ -4,12 +4,13 @@ import {
   heldKindOf,
   type LinkedSurfaceAccount,
   type LinkedSurfaceAccountStore,
+  type OutsiderReads,
   rolesHolding,
   storedStandingOf,
 } from "@werft-ai/platform";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
-import { readEach, rowsOfEach } from "../one-read.ts";
+import { oneRead, readEach, rowsOfEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import {
   agentIdentities,
@@ -180,6 +181,19 @@ export function createPostgresLinkedSlackAccountStore(
             ORDER BY told.seen_at NULLS FIRST, la.id LIMIT ${limit}`,
         )
       ).map(({ account }) => account),
+  };
+}
+
+/** Who is a guest or another organization's, by what is stored: no Slack call. */
+export function createPostgresOutsiderReads(db: Database): OutsiderReads {
+  const one = oneRead(db);
+  const accounts = createPostgresLinkedSlackAccountStore(one);
+  return {
+    setting: createPostgresSlackGuestSetting(one),
+    linked: {
+      kindOf: async ({ workspaceId, userId }) =>
+        storedStandingOf(await accounts.accountsOf(workspaceId, userId)),
+    },
   };
 }
 

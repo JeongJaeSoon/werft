@@ -828,7 +828,8 @@ const sharedPlatformDirs = new Set(["ports", "testing"]);
 // domain owns belongs in that domain's ports/. Two stay here although one
 // domain owns them: the conversation turn queue is also read by limits, and
 // the surface outbox store also names an action port; owned there, each would
-// be a Kiel to Wache (L1) or surface to action (R4) import.
+// be a Kiel to Wache (L1) or surface to action (R4) import. Its rows by kind
+// are outbox-kinds/, a file for each feature, which no list here names.
 const SHARED_PLATFORM_PORTS = [
   "context-fragment-source.ts",
   "conversation-turn-queue.ts",
@@ -1228,12 +1229,16 @@ export async function crossDomainImports(repo: string): Promise<string[]> {
   ].sort();
 }
 
+// Folders that may reach into any domain: what the package entry gives, put
+// together there, and the test fixtures. No domain may import entry/.
+const entryDirs = new Set(["entry", "testing"]);
+
 async function domainImportsIn(src: string, prefix: string): Promise<string[]> {
   const found: string[] = [];
   for (const file of await productSourcesIn(src)) {
     const from = slashed(relative(src, file)).split("/");
     const domain = from[0];
-    if (from.length < 2 || !domain || domain === "testing") continue;
+    if (from.length < 2 || !domain || entryDirs.has(domain)) continue;
     for (const target of await relativeTargets(file, src)) {
       const to = target.split("/");
       const other = to[0];
@@ -1281,7 +1286,7 @@ function importedNames(source: ts.SourceFile): string[] {
  * sessions/index.ts, a sessions file imports no surface or conversations
  * file, and the Wache parts the session factories take
  * (slackSession…Participation, conversationSession…Participation) are put
- * together with them only in packages/db/src/index.ts: no product file
+ * together with them only in packages/db/src/entry/: no other product file
  * outside surface/ and conversations/ imports one. Test files and testing/
  * are left out. Returns "<rule>: <file> -> <target>" lines.
  */
@@ -1307,11 +1312,11 @@ export async function dbSessionSurfaceSeams(repo: string): Promise<string[]> {
     if (
       domain !== "surface" &&
       domain !== "conversations" &&
-      from !== "index.ts"
+      domain !== "entry"
     )
       for (const name of importedNames(await parse(file)))
         if (/^(slack|conversation)Session\w*Participation$/.test(name))
-          found.push(`a Wache part outside index.ts: ${from} -> ${name}`);
+          found.push(`a Wache part outside entry/: ${from} -> ${name}`);
   }
   return found.sort();
 }
@@ -1670,7 +1675,7 @@ export async function unlistedDbRootFiles(
  * access or type, only in the files that declare and implement them, the
  * assembler, a composition root (an app's main.ts) and test code. Their
  * implementation files are imported by path, resolved, only from each
- * other, the conversations entrance and the db package entry, so nothing
+ * other, the conversations entrance and its part of the db package entry, so nothing
  * goes around index.ts either. Every workspace package is scanned.
  */
 const fragmentReaderNames = new Set([
@@ -1692,7 +1697,7 @@ const fragmentReaderNamers = [
 ];
 const fragmentReaderPathImporters = [
   /^packages\/db\/src\/conversations\/(?:context-fragments|channel-summaries|index)\.ts$/,
-  /^packages\/db\/src\/index\.ts$/,
+  /^packages\/db\/src\/entry\/conversations\.ts$/,
   /\/src\/testing\//,
 ];
 
@@ -3811,8 +3816,8 @@ describe("architecture", () => {
             'import { createPostgresChannelSummaryStore } from "./channel-summaries.ts";\nexport function createPostgresContextFragmentSource() { return createPostgresChannelSummaryStore; }\n',
           "packages/db/src/conversations/index.ts":
             'export { dropChannelSummaryLinesOf } from "./channel-summaries.ts";\n',
-          "packages/db/src/index.ts":
-            'export * from "./conversations/context-fragments.ts";\n',
+          "packages/db/src/entry/conversations.ts":
+            'export * from "../conversations/context-fragments.ts";\n',
           "apps/control-host/src/slack/main.ts":
             'import { createPostgresChannelSummaryStore } from "@werft-ai/db";\nexport const s = createPostgresChannelSummaryStore;\n',
           "packages/db/src/testing/fixture.ts":
@@ -3863,17 +3868,17 @@ describe("architecture", () => {
   test("A2: the shared platform ports/ holds only the ports it lists", async () => {
     const shared = join(platformSrc(root), "ports");
     expect(
-      (await productSourcesIn(shared)).map((file) =>
-        slashed(relative(shared, file)),
-      ),
+      (await productSourcesIn(shared))
+        .map((file) => slashed(relative(shared, file)))
+        .filter((file) => !file.startsWith("outbox-kinds/")),
     ).toEqual(SHARED_PLATFORM_PORTS);
   });
 
   test("the API wires verified installation webhooks to the GitHub credential registry", async () => {
-    const server = await Bun.file(
-      join(root, "apps/control-host/src/api/server.ts"),
+    const assembly = await Bun.file(
+      join(root, "apps/control-host/src/api/assembly/github-work.ts"),
     ).text();
-    expect(server).toMatch(
+    expect(assembly).toMatch(
       /wireGitHubWebhook\(\{[^}]*?installationChanged:\s*registeredGitHub\.installationChanged,/,
     );
   });
@@ -3912,6 +3917,22 @@ describe("architecture", () => {
 
   test("L1 reads no tsconfig alias: the contracts, platform, db, control-host and worker tsconfigs set no paths or baseUrl", () => {
     expect(tsconfigAliases(root)).toEqual([]);
+  });
+
+  test("an entry file gives names only through the entry/ file of each feature", async () => {
+    for (const path of [
+      "packages/db/src/index.ts",
+      "packages/db/src/sessions/index.ts",
+      "packages/platform/src/index.ts",
+    ]) {
+      const source = await parse(join(root, path));
+      const others = source.statements
+        .map((statement) => statement.getText(source))
+        .filter(
+          (text) => !/^export \* from "\.\/entry\/[a-z-]+\.ts";$/.test(text),
+        );
+      expect({ path, others }).toEqual({ path, others: [] });
+    }
   });
 
   test("only the product source files tests/architecture.baseline.ts lists sit directly under packages/db/src, where A2 does not read", async () => {
@@ -3971,6 +3992,8 @@ describe("architecture", () => {
       "packages/db/src/sessions/attempt-requesters.ts",
       // Lends nothing: what someone who asks for a memory is told.
       "packages/db/src/sessions/memory-turns.ts",
+      // Lends nothing: what is kept of who called for a turn to be emptied.
+      "packages/db/src/sessions/unknown-callers.ts",
     ]);
   });
 
