@@ -88,6 +88,7 @@ const READERS: Record<string, GoesTo> = {
   "packages/db/src/conversations/task-proposals.ts#startAtomic": "work",
   "packages/db/src/conversations/task-proposals.ts#startable": "work",
   "packages/db/src/conversations/task-proposals.ts#withdrawOfSource": "nobody",
+  "packages/db/src/conversations/topic-contents.ts#emptyTurns": "nobody",
   // Reads the follow-up's whole row for who asked for it, and not its note.
   "packages/db/src/conversations/turn-asker.ts#turnClosedToAsker": "nobody",
   "packages/db/src/conversations/turn-channel-reads.ts#withhold": "nobody",

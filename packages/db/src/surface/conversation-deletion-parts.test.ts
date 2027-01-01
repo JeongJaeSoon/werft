@@ -98,7 +98,8 @@ afterEach(() => client.close());
 async function left() {
   const { rows } = await client.query<Record<string, number>>(
     `SELECT
-      (SELECT count(*) FROM conversation_inputs WHERE topic_id = $1)::int AS inputs,
+      (SELECT count(*) FROM conversation_inputs WHERE topic_id = $1
+        AND body <> '')::int AS inputs,
       (SELECT count(*) FROM conversation_turns WHERE topic_id = $1)::int AS turns,
       (SELECT count(*) FROM slack_outbox WHERE thread_ts = '1710000001.000100'
         AND body ->> 'text' <> '')::int AS posts,
@@ -167,7 +168,7 @@ describe("the deletion of a conversation of very many messages", () => {
     await client.exec(`
       CREATE FUNCTION cut() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN RAISE EXCEPTION 'connection lost'; END $$;
-      CREATE TRIGGER cut BEFORE DELETE ON conversation_inputs FOR EACH ROW
+      CREATE TRIGGER cut BEFORE UPDATE ON conversation_inputs FOR EACH ROW
         WHEN (OLD.seq = 1600) EXECUTE FUNCTION cut()`);
     const failed = await pass();
     expect(failed).toMatchObject({ failed: 1 });
@@ -189,9 +190,9 @@ describe("the deletion of a conversation of very many messages", () => {
       BEGIN
         UPDATE hidden_conversations SET state = 'deleted', deleted_at = now()
         WHERE state = 'deleting';
-        RETURN OLD;
+        RETURN NEW;
       END $$;
-      CREATE TRIGGER ended BEFORE DELETE ON conversation_inputs FOR EACH ROW
+      CREATE TRIGGER ended BEFORE UPDATE ON conversation_inputs FOR EACH ROW
         WHEN (OLD.seq = 1600) EXECUTE FUNCTION ended()`);
     expect(await pass()).toMatchObject({ finished: 0, waiting: 0, failed: 0 });
     const after = await left();
