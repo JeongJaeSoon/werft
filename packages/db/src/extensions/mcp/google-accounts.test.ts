@@ -652,6 +652,13 @@ describe("Google Drive's accounts", () => {
     const own = await slack.channel("C0OWN", true);
     await slack.routine("C0OWN");
     await slack.routine("C0OWN");
+    await db.insert(schema.agentMcpServerSettings).values({
+      workspaceId: w.ws,
+      agentId,
+      serverId: id,
+      state: "on",
+      stateAt: new Date(),
+    });
     // The switch does nothing until the agent has an account of its own.
     expect(await service.getImpact(admin, id)).toEqual({
       agents: 1,

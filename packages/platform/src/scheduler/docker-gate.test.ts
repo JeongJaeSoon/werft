@@ -39,6 +39,7 @@ const PASSING: DockerGateEvidence = {
   probe: PROBE,
   spoofing: "held",
   impersonation: "held",
+  ipv6: "held",
 };
 
 const judge = (change: Partial<DockerGateEvidence>): string[] => {
@@ -224,8 +225,9 @@ describe("judgeDockerGate", () => {
     }
   });
 
-  test("Pods with IPv6 addresses are unproven, alone or beside IPv4", () => {
+  test("Pods with IPv6 addresses are unproven, alone or beside IPv4, and so is IPv6 no check showed closed", () => {
     expect(judge({ podIps: ["10.42.0.9"] })).toEqual(["passed"]);
+    expect(judge({ ipv6: null })).toEqual(["unproven", "ipv6_unproven"]);
     expect(judge({ podIps: ["fd00::9"] })).toEqual([
       "unproven",
       "ipv6_unproven",
@@ -321,7 +323,7 @@ describe("dockerCheckDue", () => {
   const due = (last: StoredIsolationCheck | null, later = 0, complete = true) =>
     dockerCheckDue({ last, now: after(later), fingerprint: "now", complete });
 
-  test("checks at once without a result, for new settings, and after a session's failure", () => {
+  test("checks at once without a result, for new settings, after a session's failure and after a pass taken back at a start", () => {
     expect(due(null)).toBe(true);
     expect(due(stored({ fingerprint: "before" }))).toBe(true);
     // Stored under the new settings' name, but no check of them.
@@ -329,6 +331,15 @@ describe("dockerCheckDue", () => {
       due(stored({ verdict: "unproven", reasonCodes: ["settings_changed"] })),
     ).toBe(true);
     expect(due(stored(), -1)).toBe(true);
+    expect(
+      due(
+        stored({
+          verdict: "unproven",
+          reasonCodes: ["probe_unreadable"],
+          details: { restarted: true },
+        }),
+      ),
+    ).toBe(true);
     expect(
       due(
         stored({

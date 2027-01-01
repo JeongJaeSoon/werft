@@ -76,7 +76,7 @@ function readApiReferenceHtml(): Promise<string> {
     .then((html) => {
       if (!html.includes(READ_ONLY_REFERENCE_ATTRIBUTES))
         throw new Error(
-          "docs/api/index.html is stale; run apps/control-host/scripts/generate-openapi.ts",
+          "docs/api/index.html is stale; run apps/control-host/scripts/generate-api-reference.ts",
         );
       return html
         .replace(

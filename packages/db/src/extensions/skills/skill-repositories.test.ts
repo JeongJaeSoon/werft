@@ -677,19 +677,16 @@ describe("reading through the App's installation", () => {
     });
   });
 
-  /** A skill approved from the repository has a source row that moves with it. */
+  /**
+   * A skill approved from the repository has a source row, whose copy of what
+   * the repository says a trigger keeps for the release before this one.
+   */
   async function withSourceRow() {
     const setup = await registered();
     await db.insert(skillGitSources).values({
       workspaceId: setup.workspaceId,
       name: "skills:pdf",
-      connectionId: setup.connectionId,
-      installationId: 40,
-      access: "public",
-      repositoryId: 7,
-      repository: "anthropics/skills",
       path: "skills/pdf",
-      ref: "main",
       syncEnabled: false,
       repositorySourceId: setup.id,
       createdBy: setup.owner.userId,
@@ -707,7 +704,10 @@ describe("reading through the App's installation", () => {
     return { ...setup, sources };
   }
 
-  /** The source row refuses a write that points it at this installation. */
+  /**
+   * The source row refuses a write that points it at this installation. Named
+   * to run after the trigger that fills the copy.
+   */
   const refuseSourceRowsAt = (installationId: number) =>
     client.exec(`
       CREATE FUNCTION refuse_source_row() RETURNS trigger AS $$
@@ -717,7 +717,7 @@ describe("reading through the App's installation", () => {
         END IF;
         RETURN NEW;
       END $$ LANGUAGE plpgsql;
-      CREATE TRIGGER refuse_source_row BEFORE UPDATE ON skill_git_sources
+      CREATE TRIGGER z_refuse_source_row BEFORE UPDATE ON skill_git_sources
         FOR EACH ROW EXECUTE FUNCTION refuse_source_row();
     `);
 

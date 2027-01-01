@@ -751,6 +751,7 @@ describe("docker session Pod", () => {
   const settings = {
     cpus: 2,
     diskBytes: 8 * 1024 ** 3,
+    gateTargets: [],
     image: `docker-slot@sha256:${"d".repeat(64)}`,
     memoryBytes: 2 * 1024 ** 3,
     namespace: "agents-docker",
@@ -843,7 +844,12 @@ describe("docker session Pod", () => {
         limits: { cpu: "2000m", memory: String(settings.memoryBytes) },
         requests: { cpu: "2000m", memory: String(settings.memoryBytes) },
       },
-      securityContext: { privileged: true, runAsNonRoot: false, runAsUser: 0 },
+      securityContext: {
+        privileged: true,
+        runAsNonRoot: false,
+        runAsUser: 0,
+        seccompProfile: { type: "Unconfined" },
+      },
       volumeMounts: [
         { mountPath: "/run/docker-sock", name: "docker-sock" },
         { mountPath: "/disk", name: "docker-disk" },
@@ -947,8 +953,7 @@ describe("docker session Pod", () => {
       "not the docker namespace agents-docker",
     );
     const left = { ...dockerConfig, previousDockerNamespace: "old-docker" };
-    expect(() => make({ ...left, namespace: "old-docker" })).not.toThrow();
-    expect(() => make({ ...left, namespace: "agents" })).toThrow(
+    expect(() => make({ ...left, namespace: "old-docker" })).toThrow(
       DockerPodError,
     );
     expect(() => make({ ...dockerConfig, vmRuntimeClassName: null })).toThrow(
@@ -974,8 +979,8 @@ describe("docker session Pod", () => {
       policyDigest: "0".repeat(64),
       startConfigMap: "werft-docker-start-fedcba9876543210",
       storageClass: null,
-    } satisfies typeof settings;
-    for (const key of Object.keys(moved) as Array<keyof typeof settings>) {
+    } satisfies Omit<typeof settings, "gateTargets">;
+    for (const key of Object.keys(moved) as Array<keyof typeof moved>) {
       expect(
         stamp({ ...dockerConfig, docker: { ...settings, [key]: moved[key] } }),
       ).not.toBe(base);

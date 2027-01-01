@@ -550,6 +550,7 @@ function dockerRules(admit: "the Pod" | "every Pod", refusedBy: string) {
       docker: {
         cpus: 1,
         diskBytes: 8 * 1024 ** 3,
+        gateTargets: [],
         image: `docker@sha256:${"d".repeat(64)}`,
         memoryBytes: 2 * 1024 ** 3,
         namespace: "agents-docker",
@@ -624,6 +625,12 @@ test("docker_rules passes when the docker session Pod is admitted and each copy 
       "the workspace in the init container",
       "a second init env",
       "an init sidecar",
+      "a third container",
+      "no docker container",
+      "no seccomp profile on the docker container",
+      "another seccomp profile on the docker container",
+      "no seccomp profile on the worker container",
+      "an unconfined worker container",
     ].map((what) => `refused: ${what}`),
   );
 });

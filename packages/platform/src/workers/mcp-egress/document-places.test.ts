@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { GOOGLE_DRIVE_MCP, type McpFolder } from "@werft-ai/contracts";
+import { createMcpConnectionChoice } from "../../access-control/index.ts";
 import type { SessionTools } from "../../access-control/session-tools.ts";
 import {
   type DocumentPlaceReader,
@@ -71,7 +72,8 @@ function placesIn({
           agentConnection: null,
           personConnection: null,
           ownAccountUnused: null,
-          audience: null,
+          place: null,
+          askedBy: "user",
           requesterSlackKind: "member",
           attemptRequesters: "inside",
           routine: null,
@@ -80,7 +82,9 @@ function placesIn({
           ...state,
         }) as unknown as WorkspaceMcpSessionState,
     },
-    agentAccount: { guestsIn: async () => "absent", pause: async () => null },
+    chosen: createMcpConnectionChoice({
+      agentAccount: { guestsIn: async () => "absent", pause: async () => null },
+    }),
     tools: async () => tools ?? { refused: null, shared: false },
     folderOf: async (_workspace, _server, subject) => {
       read.push(subject.kind);
@@ -100,7 +104,7 @@ const PRIVATE = ["private_channel"];
 const DM = ["dm"];
 const inDm = (state: Partial<WorkspaceMcpSessionState>): Scene => ({
   answersIn: DM,
-  state: { audience: { kind: "personal", insideAgent: true }, ...state },
+  state: { place: { kind: "personal", insideAgent: true }, ...state },
 });
 
 describe("where a new spreadsheet or slides go", () => {
@@ -270,17 +274,12 @@ describe("where a new spreadsheet or slides go", () => {
       answersIn: PUBLIC,
       state: {
         agentConnection: connected() as never,
-        audience: {
+        place: {
           kind: "channels",
-          routine: false,
           channels: [
-            {
-              installationId: "i",
-              channelId: "c",
-              agentAccount: "on",
-            },
+            { installationId: "i", channelId: "c", agentAccount: "on" },
           ],
-        } as never,
+        },
       },
     };
     const alone = placesIn(scene);

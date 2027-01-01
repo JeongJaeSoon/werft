@@ -816,15 +816,12 @@ describe("while it is hidden", () => {
   test("its pull request is shown there once it is back", async () => {
     const work = await moved();
     await run(sql`
-      INSERT INTO pull_requests (session_id, url, repository_id, number)
-      VALUES (${work.sessionId}::uuid, 'https://github.com/acme/app/pull/7',
-        'acme/app', 7)`);
-    await run(sql`
-      INSERT INTO session_outcomes (id, owner_id, session_id, type, url, state,
-        state_changed_at)
+      INSERT INTO session_outcomes (id, owner_id, session_id, type, url,
+        repository_id, external_id, state, state_changed_at)
       VALUES (gen_random_uuid(), ${world.workspaceId},
         ${work.sessionId}::uuid, 'github_pull_request',
-        'https://github.com/acme/app/pull/7', 'open', now())`);
+        'https://github.com/acme/app/pull/7', 'acme/app', '7', 'open',
+        now())`);
     const hiddenId = await hide(byId(work.sessionId));
     expect(await toDo()).toEqual(NOTHING);
     await restore(hiddenId);

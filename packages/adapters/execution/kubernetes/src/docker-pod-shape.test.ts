@@ -21,6 +21,7 @@ const scriptHash = createHash("sha256").update(startScript).digest("hex");
 const docker = {
   cpus: 1,
   diskBytes: 8 * 1024 ** 3,
+  gateTargets: [],
   image: `docker@sha256:${"d".repeat(64)}`,
   memoryBytes: 2 * 1024 ** 3,
   namespace: "agents-docker",

@@ -5,6 +5,7 @@ import type {
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { callerHoldsRight } from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
+import { dropUnlistenedBuffer } from "../conversations/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agents, surfaceBindings } from "../schema.ts";
@@ -71,7 +72,10 @@ export async function removeGoneBinding(
       eq(surfaceBindings.agentId, agentId),
     );
     const [found] = await tx
-      .select({ status: surfaceBindings.status })
+      .select({
+        status: surfaceBindings.status,
+        channelId: surfaceBindings.externalSurfaceId,
+      })
       .from(surfaceBindings)
       .where(own)
       .limit(1)
@@ -79,11 +83,14 @@ export async function removeGoneBinding(
     if (!found) return { outcome: "not_found" };
     if (found.status === "revoked") return { outcome: "replayed", bindingId };
     // A join that proved the channel is there after all may have come first.
-    if (found.status !== "gone") return { outcome: "conflict" };
+    if (found.status !== "gone" && !input.archived) {
+      return { outcome: "conflict", channelId: found.channelId };
+    }
     await tx
       .update(surfaceBindings)
       .set({
         status: "revoked",
+        home: false,
         revokedAt: DB_NOW,
         revision: sql`${surfaceBindings.revision} + 1`,
         updatedAt: DB_NOW,
@@ -97,12 +104,15 @@ export async function removeGoneBinding(
       throw new Error(`surface binding ${bindingId} vanished in its tx`);
     // The live row was what held the channel's waiting posts back.
     await closeWaitingOf(tx, row);
+    if (row.channelId !== null) {
+      await dropUnlistenedBuffer(tx, { agentId, channelId: row.channelId });
+    }
     const receiptId = await writeReceipt(
       tx,
       input.principal,
       recordOf(row),
       "set_surface_binding",
-      { reason: "removed_from_list", previous_status: "gone" },
+      { reason: "removed_from_list", previous_status: found.status },
     );
     return { outcome: "removed", bindingId, receiptId };
   });

@@ -105,7 +105,7 @@ beforeEach(async () => {
      DELETE FROM session_share_targets; DELETE FROM session_shares;
      DELETE FROM hidden_sessions;
      DELETE FROM workspace_mcp_connections; DELETE FROM sessions;
-     DELETE FROM memberships; DELETE FROM agent_workspace_mcp_servers_off;
+     DELETE FROM memberships; DELETE FROM agent_mcp_server_settings;
      UPDATE surface_bindings SET agent_account = true, status = 'ready', surface_kind = 'public_channel';
      UPDATE workspace_mcp_servers SET deleted_at = NULL, deleted_by = NULL, network = 'public', connection_layers = '{agent,user}';
      UPDATE agents SET status = 'active';
@@ -595,7 +595,7 @@ const OVER: [string, (of: string) => Promise<unknown>][] = [
     "the server was turned off for the agent",
     () =>
       run(
-        "INSERT INTO agent_workspace_mcp_servers_off (agent_id, server_id, workspace_id) VALUES ($1, $2, $3)",
+        "INSERT INTO agent_mcp_server_settings (agent_id, server_id, workspace_id, state, state_at) VALUES ($1, $2, $3, 'off', now())",
         [AGENT, LINEAR, WORKSPACE],
       ),
   ],
@@ -660,6 +660,18 @@ test.each(OVER)(
     expect(await going()).toEqual([]);
   },
 );
+
+test("work that waits for a server turned on for the agent stays on the list", async () => {
+  await roleOf("owner");
+  await agentStopped(await session());
+  await run(
+    "INSERT INTO agent_mcp_server_settings (agent_id, server_id, workspace_id, state, state_at) VALUES ($1, $2, $3, 'on', now())",
+    [AGENT, LINEAR, WORKSPACE],
+  );
+  expect(await listed()).toHaveLength(1);
+  await run("UPDATE agent_mcp_server_settings SET state = 'off'");
+  expect(await listed()).toEqual([]);
+});
 
 const queuedBehind = (of: string) =>
   run(

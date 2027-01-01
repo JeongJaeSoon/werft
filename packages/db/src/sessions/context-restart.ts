@@ -114,6 +114,7 @@ export function restartsContext(session: RestartColumns): boolean {
 export async function restoreUnmet(
   tx: Database,
   worker: {
+    executionId: string;
     workspaceRestore?: boolean;
     workspaceStale?: boolean;
     remoteBaseRestore?: boolean;
@@ -128,7 +129,7 @@ export async function restoreUnmet(
   if (
     worker.workspaceStale !== true &&
     !hasRestorePoint(session) &&
-    (await volumeIsStale(tx, session))
+    (await volumeIsStale(tx, session, worker.executionId))
   ) {
     return { outcome: "workspace_restore_unsupported" } as const;
   }

@@ -8,6 +8,7 @@ import type {
   SurfaceInboundClaim,
 } from "@werft-ai/platform";
 import {
+  createSlackArchivedCheck,
   createSlackChannelJoiner,
   createSlackMemberJoinedHandler,
   createSlackMemberLeftHandler,
@@ -262,6 +263,23 @@ describe("joining a bound channel", () => {
     }
     expect(told).toEqual([]);
   });
+});
+
+test("whether a channel is archived is Slack's word, and no answer where Slack gives none or there is no token", async () => {
+  const ask = (
+    seen: Partial<SlackChannelMembership> | Error,
+    held: string | null = "held",
+  ) =>
+    createSlackArchivedCheck({
+      slack: slackWith(seen).slack,
+      botToken: async () => held,
+    })(WORKSPACE, AGENT, "C1");
+  expect(await ask({ isArchived: true })).toBe(true);
+  expect(await ask({ isArchived: false })).toBe(false);
+  await expect(ask({ isArchived: true }, null)).rejects.toThrow();
+  await expect(
+    ask(new SlackRateLimitedError("conversations.info", 30)),
+  ).rejects.toThrow();
 });
 
 test("a public channel the bot was removed from is asked about but not joined again; an invite Slack shows is recorded", async () => {
