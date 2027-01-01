@@ -9,6 +9,8 @@ import {
   createSlackInstallService,
   createSlackLinkAppService,
   createSlackSigningSecrets,
+  createSlackSystemAppApi,
+  createSlackSystemAppService,
   slackBotToken,
 } from "@werft-ai/chat-slack";
 import { openSlackEventsGate } from "@werft-ai/chat-slack/testing/slack";
@@ -132,6 +134,29 @@ async function world() {
     api,
     consoleOrigin: CONSOLE,
   });
+  const never = async () => {
+    throw new Error("not asked here");
+  };
+  const system = createSlackSystemAppService({
+    authorization,
+    store: schema.createPostgresSlackSystemAppStore(db, key),
+    apps: store,
+    secrets,
+    tokens,
+    linkApps: link,
+    slackApps: apps,
+    api: new Proxy({} as Api & ReturnType<typeof createSlackSystemAppApi>, {
+      get: (_, method: keyof Api) =>
+        ({
+          ...createSlackConfigApi({ apiUrl: slack.url }),
+          ...createSlackSystemAppApi({ apiUrl: slack.url }),
+        })[method],
+    }),
+    notify: never,
+    lastNotice: never,
+    icon: async () => null,
+    logger: { warn: () => {} },
+  });
   const tokenOf = async (team: Slack) => {
     slack = team;
     const stored = await tokens.register(workspaceId, team.issueConfigToken(), {
@@ -212,6 +237,8 @@ async function world() {
     apps,
     install,
     link,
+    startNotices: () =>
+      system.start(caller, workspaceId, { replace_uncertain: false }),
     tokenOf,
     create,
     finish,
@@ -340,6 +367,20 @@ describe("the config token moves to another Slack workspace", () => {
     await w.tokenOf(second);
     expect((await w.listedChanges()).link).toEqual(CHANGED);
     expect(await w.link.clientForStart(w.caller)).toEqual(before);
+  });
+
+  test("the app people sign in with is not installed for notices, until the first workspace's token is put back", async () => {
+    const w = await world();
+    await w.link.clientForStart(w.caller);
+    await w.tokenOf(second);
+    const asked = second.calls.length;
+    expect(await refusal(w.startNotices())).toMatchObject(REFUSED);
+    expect(second.calls).toHaveLength(asked);
+
+    await w.tokenOf(first);
+    expect((await w.startNotices()).authorize_url).toContain(
+      "https://slack.com/oauth/v2/authorize",
+    );
   });
 
   test("an app made before its workspace was kept is left as it was", async () => {
