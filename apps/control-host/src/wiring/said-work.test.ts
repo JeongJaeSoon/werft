@@ -26,6 +26,7 @@ import {
   conversationStopWorkTool,
   createInterruptService,
   createTurnPeople,
+  workRunningInTurn,
   workToldInTurn,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -436,7 +437,11 @@ describe("stop_work in a conversation", () => {
     inChannel?: boolean;
     standing?: "unlinked" | "unconfirmed";
   };
-  const called = async (caller: Caller | null, id: string, over: Over = {}) => {
+  const called = async (
+    caller: Caller | null,
+    id: string | null,
+    over: Over = {},
+  ) => {
     const at = {
       ...turn,
       ...(caller !== null && {
@@ -454,26 +459,28 @@ describe("stop_work in a conversation", () => {
       store,
       door: { membership: answer, slackMembership: answer },
     });
+    const work = {
+      ...wireWorkFinding({
+        db: w.db,
+        events: schema.createPostgresSessionReader(w.db),
+        consoleOrigin: null,
+        readers: { settle: async () => {} },
+        authorization: databasePolicy(w.db),
+      }).deps,
+      turns: store,
+      people,
+    };
     return conversationStopWorkTool({
       stops: stopsOn(w.db),
       turns: store,
       people,
-      told: workToldInTurn({
-        ...wireWorkFinding({
-          db: w.db,
-          events: schema.createPostgresSessionReader(w.db),
-          consoleOrigin: null,
-          readers: { settle: async () => {} },
-          authorization: databasePolicy(w.db),
-        }).deps,
-        turns: store,
-        people,
-      }),
+      told: workToldInTurn(work),
+      goesOn: workRunningInTurn(work),
       askerOf: async () => ({
         standing: over.standing ?? "confirmed",
         caller,
       }),
-    }).call({ id }, { turn: at, requestId: "r1" });
+    }).call(id === null ? {} : { id }, { turn: at, requestId: "r1" });
   };
   const stop = async (...args: Parameters<typeof called>) =>
     read(await called(...args));
@@ -613,6 +620,97 @@ describe("stop_work in a conversation", () => {
       expect(await stopIn(await says(at), id)).toBe("stopped");
       expect(await interruptsOf(w.db, id)).toBe(1);
     }, 60_000);
+
+    describe("with none named", () => {
+      const titled = async (title: string) => {
+        const id = await began("workspace");
+        await w.db
+          .update(schema.sessions)
+          .set({ title, titleSource: "user" })
+          .where(eq(schema.sessions.id, id as SessionId));
+        return id;
+      };
+      type Found = { id: string; title: string | null };
+      const which = async (caller: Caller, at: ConversationToolTurn) => {
+        const answer = await called(caller, null, { turn: at });
+        const told = JSON.parse(answer.content[0]?.text ?? "") as {
+          state: string;
+          this_thread?: Found[];
+          other_threads?: Found[];
+        };
+        const titles = (works: Found[] = []) =>
+          works.map(({ title }) => title).sort();
+        return {
+          text: JSON.stringify(answer),
+          state: told.state,
+          here: titles(told.this_thread),
+          elsewhere: titles(told.other_threads),
+        };
+      };
+      // What the tests above left at work is no part of these.
+      beforeEach(async () => {
+        await w.db
+          .update(schema.sessions)
+          .set({ admissionState: "closed" } as never)
+          .where(eq(schema.sessions.workspaceId, w.world.workspaceId));
+      });
+
+      test("one of another thread is named, asked about, and stopped once the person says so", async () => {
+        const id = await titled("Counting");
+        const at = await thread();
+        const first = await says(at);
+        expect(await which(maker, first)).toMatchObject({
+          state: "ask_which",
+          here: [],
+          elsewhere: ["Counting"],
+        });
+        expect(await stopIn(first, id)).toBe("ask_first");
+        expect(await interruptsOf(w.db, id)).toBe(0);
+        await ends(first);
+        expect(await stopIn(await says(at), id)).toBe("stopped");
+        expect(await interruptsOf(w.db, id)).toBe(1);
+      }, 60_000);
+
+      test("every one that goes on is named, the thread's own apart", async () => {
+        const first = await titled("Counting");
+        const second = await titled("Weekly report");
+        const at = await says(await thread());
+        const own = await began("workspace", at.conversationId, at.turnId);
+        expect(await which(maker, at)).toMatchObject({
+          here: ["Fix the checkout test."],
+          elsewhere: ["Counting", "Weekly report"],
+        });
+        expect(await stopIn(at, own)).toBe("stopped");
+        for (const id of [first, second]) {
+          expect(await interruptsOf(w.db, id)).toBe(0);
+        }
+      }, 60_000);
+
+      test("one the person does not see is neither named nor counted", async () => {
+        const unseen = await began("private");
+        const at = await says(await thread(), member);
+        const alone = await which(member, at);
+        expect(alone.state).toBe("nothing_goes_on");
+        expect(alone.text).not.toContain("checkout");
+
+        await titled("Counting");
+        const beside = await which(member, at);
+        expect(beside.elsewhere).toEqual(["Counting"]);
+        expect(beside.text).not.toContain(unseen);
+      }, 60_000);
+
+      test("nothing is named where a guest reads", async () => {
+        await titled("Counting");
+        await readBy("guest");
+        try {
+          const told = await which(maker, await says(await thread()));
+          expect(told.state).toBe("nothing_goes_on");
+          expect(told.text).not.toContain("Counting");
+        } finally {
+          await readBy("member");
+        }
+      }, 60_000);
+    });
 
     test("is asked about again unless it is that person's next message there, about that task", async () => {
       const id = await began("workspace");

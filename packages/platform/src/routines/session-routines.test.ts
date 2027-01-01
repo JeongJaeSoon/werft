@@ -55,6 +55,7 @@ function rig(
     unread?: boolean;
     kept?: boolean;
     thread?: boolean;
+    slackApp?: boolean;
     zone?: string | null;
     routines?: ToldRoutine[];
     /** Why the console refuses each of them; may do it when absent. */
@@ -125,6 +126,7 @@ function rig(
           : null;
     },
     hasAssistant: async () => true,
+    hasSlackApp: async () => options.slackApp ?? true,
     callerOf: (workspaceId, userId) =>
       ({ ownerId: workspaceId, actor: { userId } }) as never,
     consoleOrigin: "https://werft.example",
@@ -309,12 +311,24 @@ describe("a routine drafted in a session", () => {
     expect(told.state).toBe("nothing_made");
     expect(told.answer).toContain(DRAFT.instructions);
     expect(alone.offered).toEqual([]);
-    expect(
-      await rig({ thread: false }).use("propose_routine", {
-        ...DRAFT,
-        schedule: { kind: "once", date: "2026-12-01", time: "09:00" },
-      }),
-    ).toEqual({ refused: "schedule_unclear" });
+    const noSlack = rig({ thread: false, slackApp: false });
+    const other = await noSlack.use("propose_routine", DRAFT);
+    expect(other.answer).not.toContain("‘작업’");
+    expect(other.answer).not.toBe(told.answer);
+    const english = await alone.use("propose_routine", {
+      ...DRAFT,
+      language: "en",
+    });
+    expect(english.answer).toStartWith("To get this just for yourself");
+  });
+
+  test("one time alone is set in the session itself, and is no routine", async () => {
+    const schedule = { kind: "once", date: "2027-01-05", time: "09:00" };
+    const { use, offered } = rig({ thread: false });
+    const told = await use("propose_routine", { ...DRAFT, schedule });
+    expect(told.state).toBe("nothing_made");
+    expect(told.note).toContain("set_follow_up");
+    expect(offered).toEqual([]);
   });
 
   test("goes to the channel the person names, in a new thread each run", async () => {

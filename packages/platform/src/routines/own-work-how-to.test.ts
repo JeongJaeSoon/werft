@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { ownWorkAnswer } from "./own-work-how-to.ts";
-import type { NewScheduledWork } from "./scheduled-work-definition.ts";
 
 const WORDS = {
   ko: "어제 배포랑 실패한 CI를 정리해 줘",
@@ -9,18 +8,34 @@ const WORDS = {
 };
 const NOW = new Date("2026-12-26T00:00:00.000Z");
 
+type Schedule = Parameters<typeof ownWorkAnswer>[0]["schedule"];
 const answerOf = (
-  schedule: NewScheduledWork["schedule"],
+  schedule: Schedule,
   {
     words = WORDS.ko,
     zone,
     assistant = true,
+    slack = true,
+    language,
     now = NOW,
-  }: { words?: string; zone?: string; assistant?: boolean; now?: Date } = {},
+  }: {
+    words?: string;
+    zone?: string;
+    assistant?: boolean;
+    slack?: boolean;
+    language?: "ko" | "en" | "ja";
+    now?: Date;
+  } = {},
 ) => {
   const told = ownWorkAnswer(
-    { name: "Deploys", instructions: words, schedule, time_zone: zone },
-    { timeZone: "Asia/Seoul", assistant },
+    {
+      name: "Deploys",
+      instructions: words,
+      schedule,
+      time_zone: zone,
+      language,
+    },
+    { timeZone: "Asia/Seoul", assistant, hasApp: slack },
     now,
   );
   if (told === null) throw new Error("no answer");
@@ -32,7 +47,7 @@ describe("how a person makes a task of their own in Slack", () => {
     expect(answerOf({ kind: "daily", time: "09:00" })).toBe(
       [
         "나만 받으려면 Slack에서 저와의 DM 위쪽 ‘작업’ 탭에서 새 작업을 만드세요. 아래 글을 프롬프트에 붙여 넣고, 일정에서 [대신 특정 시간 설정]을 눌러 오전 9시로, 빈도는 매일로 바꾸면 돼요. 9시에서 9시 15분 사이에 시작돼요. 끝나는 날은 넣지 않았으니, 끝낼 날이 있으면 그날 작업을 직접 멈추세요.",
-        `\`\`\`\n이미 예약된 일이니, 지금 이번 한 번을 해 주세요.\n${WORDS.ko}\n\`\`\``,
+        `\`\`\`\n지금 이 일을 한 번만 해 주세요. 새로 예약하지 말고 결과만 알려 주세요.\n${WORDS.ko}\n\`\`\``,
         "‘작업’ 탭이 보이지 않으면 Werft 비서에게 부탁하세요. 팀과 함께 보려면 어느 채널에 올릴지 말해 주세요. 제가 루틴으로 만들게요.",
       ].join("\n\n"),
     );
@@ -62,18 +77,10 @@ describe("how a person makes a task of their own in Slack", () => {
       "오전 12시로, 빈도는 매월 5일로",
     ],
     [
-      { kind: "once", date: "2027-01-05", time: "15:00" },
-      "눌러 2027년 1월 5일 오후 3시로, 빈도는 한 번으로",
-    ],
-    [
-      { kind: "once", date: "2026-12-30", time: "15:00" },
-      "눌러 12월 30일 오후 3시로, 빈도는 한 번으로",
-    ],
-    [
       { kind: "every_hours", hours: 48, date: "2027-01-05", time: "09:00" },
       "눌러 2027년 1월 5일 오전 9시로, 빈도는 2일마다 반복으로",
     ],
-  ] as [NewScheduledWork["schedule"], string][])(
+  ] as [Schedule, string][])(
     "the time and how often are as the person said: %p",
     (schedule, words) => {
       expect(answerOf(schedule)).toContain(`${words} 바꾸면 돼요.`);
@@ -107,12 +114,6 @@ describe("how a person makes a task of their own in Slack", () => {
       expect(answerOf(every(48, "2026-12-31"), { now, zone })).toContain(
         "눌러 2027년 1월 2일 오전 9시로",
       );
-      expect(
-        answerOf(
-          { kind: "once", date: "2026-12-31", time: "23:00" },
-          { now, zone },
-        ),
-      ).toContain("눌러 12월 31일 오후 11시로");
     });
 
     test("in each language", () => {
@@ -140,8 +141,7 @@ describe("how a person makes a task of their own in Slack", () => {
     });
   });
 
-  test("of one that repeats, that no last day is set is told; one that is once has none", () => {
-    const once = { kind: "once", date: "2026-12-30", time: "15:00" } as const;
+  test("that no last day is set is told", () => {
     const few = {
       kind: "every_hours",
       hours: 3,
@@ -157,7 +157,6 @@ describe("how a person makes a task of their own in Slack", () => {
         told,
       );
       expect(answerOf(few, { words })).toContain(told);
-      expect(answerOf(once, { words })).not.toContain(told);
     }
   });
 
@@ -185,10 +184,10 @@ describe("how a person makes a task of their own in Slack", () => {
   test("words to paste are always headed as work to do now", () => {
     const at = { kind: "daily", time: "09:00" } as const;
     for (const [words, head] of [
-      [WORDS.ko, "이미 예약된 일이니,"],
-      ["월요일마다 실패한 CI를 정리해 줘", "이미 예약된 일이니,"],
-      [WORDS.en, "This is already"],
-      [WORDS.ja, "すでに予約済み"],
+      [WORDS.ko, "지금 이 일을 한 번만"],
+      ["월요일마다 실패한 CI를 정리해 줘", "지금 이 일을 한 번만"],
+      [WORDS.en, "Do this now, one time only"],
+      [WORDS.ja, "今、この仕事を1回だけ"],
     ] as const) {
       expect(answerOf(at, { words })).toMatch(
         new RegExp(`\`\`\`\\n${head}[^\\n]+\\n${words}\\n\`\`\``),
@@ -224,7 +223,7 @@ describe("how a person makes a task of their own in Slack", () => {
   test("words that hold a code block are still pasted whole", () => {
     const words = `이걸 돌려 줘\n\`\`\`\nbun test\n\`\`\``;
     const answer = answerOf({ kind: "daily", time: "09:00" }, { words });
-    expect(answer).toContain("\n\n````\n이미 예약된 일이니,");
+    expect(answer).toContain("\n\n````\n지금 이 일을 한 번만");
     expect(answer).toContain(`\n${words}\n\`\`\`\`\n\n`);
   });
 
@@ -234,5 +233,43 @@ describe("how a person makes a task of their own in Slack", () => {
         answerOf({ kind: "daily", time: "09:00" }, { words, assistant: false }),
       ).not.toMatch(/비서|Assistant|アシスタント/);
     }
+  });
+
+  test("the words to paste never read as set already, and ask for no new one", () => {
+    for (const words of Object.values(WORDS)) {
+      const answer = answerOf({ kind: "daily", time: "09:00" }, { words });
+      expect(answer).not.toMatch(/이미 예약|already scheduled|予約済み/);
+      expect(answer).toMatch(
+        /새로 예약하지 말고|Do not schedule anything new|新しく予約はせず/,
+      );
+    }
+  });
+
+  test.each([
+    [true, "ko", "Werft 비서에게", true],
+    [true, "en", "the Werft Assistant", true],
+    [true, "ja", "Werft アシスタントに", true],
+    [false, "ko", "에이전트 관리자에게", false],
+    [false, "en", "an agent manager", false],
+    [false, "ja", "エージェント管理者に", false],
+  ] as const)(
+    "an agent with no Slack app says what there is instead of a tab or a channel (assistant: %p, %s)",
+    (assistant, language, who, pastes) => {
+      const words = WORDS[language];
+      const answer = answerOf(
+        { kind: "daily", time: "09:00" },
+        { words, assistant, slack: false },
+      );
+      expect(answer).toContain(who);
+      expect(answer).not.toMatch(/탭|Tasks tab|タブ|채널|channel|チャンネル/);
+      expect(answer.includes(`\`\`\`\n${words}\n\`\`\``)).toBe(pastes);
+    },
+  );
+
+  test("the language given goes before that of the words to paste", () => {
+    const at = { kind: "daily", time: "09:00" } as const;
+    const en = answerOf(at, { words: WORDS.ko, language: "en" });
+    expect(en).toStartWith("To get this just for yourself");
+    expect(en).toContain(WORDS.ko);
   });
 });

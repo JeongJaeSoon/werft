@@ -14,7 +14,7 @@ import {
 import { aloneThere, outsidersRead } from "../sessions/index.ts";
 import type { SessionPlaceReaders } from "../sessions/ports/session-place-readers.ts";
 import type { WorkReadStore } from "../sessions/ports/work-store.ts";
-import { ownWorkAnswer } from "./own-work-how-to.ts";
+import { ONE_TIME_BY, ownWorkAnswer } from "./own-work-how-to.ts";
 import { proposeRoutineTool } from "./propose-routine-definition.ts";
 import type {
   RoutineCards,
@@ -83,7 +83,8 @@ export function sessionRoutinesPart(deps: {
     person: Omit<Person, "userId"> & { userId: string | null },
     channelId: string,
   ): Promise<string | null>;
-  timeZoneOf(person: Person): Promise<string | null>;
+  /** Of the person, on whose clock the call's turn is read. */
+  timeZoneOf(person: Person, call: WerftMcpCall): Promise<string | null>;
   /** The channel by the name a person gave, if it may be told as `channelName` has it. */
   channelNamed(
     person: Omit<Person, "userId"> & { userId: string | null },
@@ -91,6 +92,8 @@ export function sessionRoutinesPart(deps: {
   ): Promise<NamedChannel>;
   /** Whether the person has the assistant to ask instead. */
   hasAssistant(workspaceId: string, userId: string): Promise<boolean>;
+  /** Whether the agent has a Slack app of its own to ask in. */
+  hasSlackApp(workspaceId: string, agentId: string): Promise<boolean>;
   /** The person as the console judges them. */
   callerOf(workspaceId: string, userId: string, requestId: string): Caller;
   consoleOrigin: string | null;
@@ -166,7 +169,9 @@ export function sessionRoutinesPart(deps: {
     const agent = { workspaceId, agentId };
     const [asker] = askers;
     const [own, names] = await Promise.all([
-      asker === undefined ? null : deps.timeZoneOf({ ...agent, userId: asker }),
+      asker === undefined
+        ? null
+        : deps.timeZoneOf({ ...agent, userId: asker }, call),
       toldChannelNames(items, (channelId) =>
         deps.channelName(
           { ...agent, userId: aloneThere(audiences, askers) },
@@ -256,18 +261,20 @@ export function sessionRoutinesPart(deps: {
         const { turn } = may;
         const { workspaceId, agentId, audiences, askers } = turn;
         const [asker = ""] = askers;
-        const own = await deps.timeZoneOf({
-          workspaceId,
-          agentId,
-          userId: asker,
-        });
+        const own = await deps.timeZoneOf(
+          { workspaceId, agentId, userId: asker },
+          call,
+        );
         const thread = await deps.threadOf(call.sessionId);
+        const { schedule } = args;
         if (args.channel === undefined && thread === null) {
+          if (schedule.kind === "once") return jsonResult(ONE_TIME_BY.session);
           const told = ownWorkAnswer(
-            args,
+            { ...args, schedule },
             {
               timeZone: own,
               assistant: await deps.hasAssistant(workspaceId, asker),
+              hasApp: await deps.hasSlackApp(workspaceId, agentId),
             },
             now(),
           );
@@ -292,7 +299,7 @@ export function sessionRoutinesPart(deps: {
               );
         if (target === null) return errorResult(CHANNEL_NOT_THERE());
         if (target === "unavailable") return refused("unavailable");
-        const { name, instructions, schedule, results_in } = args;
+        const { name, instructions, results_in } = args;
         const here = target.channelId === thread?.channelId;
         return offerFor(turn, call, {
           act: "make",
