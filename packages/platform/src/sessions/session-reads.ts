@@ -27,6 +27,7 @@ import {
   type Caller,
   hiddenFromAudit,
   NOT_FOUND,
+  permitted,
   refusalReasonOf,
   requirePermitted,
   requireSessionRead,
@@ -70,21 +71,23 @@ import {
   agentRefsOf,
   agentRefsRowOf,
   maskAgentRefs,
-  namesWorkspaceConnection,
-  onAnothersKey,
   settingsAgentOf,
   targetRoutineOf,
   targetsHidden,
-  withoutNames,
 } from "./receipt-agent-refs.ts";
 import { countsAllMemory, withoutMemoryCount } from "./receipt-memory-count.ts";
 import { memoryFileIn, withMemoryFileShown } from "./receipt-memory-files.ts";
+import { withPlacesSeen } from "./receipt-places.ts";
+import { didReceipt, outcomeOf, readsReceipt } from "./receipt-readers.ts";
 import { controlAccess } from "./session-control-access.ts";
 import { renameAccess } from "./session-rename-access.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
 import type { SessionServiceDeps } from "./session-service-deps.ts";
-import { startChannelReads } from "./session-start-channel-reads.ts";
-import { viewerFor, viewerOf } from "./session-viewer.ts";
+import {
+  channelNameGate,
+  startChannelReads,
+} from "./session-start-channel-reads.ts";
+import { viewerFor } from "./session-viewer.ts";
 import { turnRecordFields } from "./turn-record-fields.ts";
 
 /**
@@ -391,7 +394,12 @@ export function sessionDetails(
 export function sessionReads(
   deps: Pick<
     SessionServiceDeps,
-    "authorization" | "reader" | "catalog" | "fleet" | "slackChannels"
+    | "authorization"
+    | "reader"
+    | "catalog"
+    | "fleet"
+    | "slackChannels"
+    | "managingChannels"
   >,
   { detailOf, runtimeFor }: ReturnType<typeof sessionDetails>,
 ) {
@@ -399,6 +407,8 @@ export function sessionReads(
   const { startChannelsOf, shownTurnsOf } = startChannelReads(
     deps.slackChannels,
   );
+  const namesChannels =
+    deps.slackChannels && channelNameGate(deps.slackChannels);
   const readBy =
     (actor: Caller): ReadBy =>
     async () =>
@@ -788,137 +798,128 @@ export function sessionReads(
         : { ...page, items: page.items.map(withoutBudgetAmounts) };
     },
 
-    // Any principal of the issuing owner's partition may read a receipt,
-    // not only the one that issued the command; another owner sees the same
-    // 404 as for a receipt that never existed, and so does anyone outside
-    // the share of the session it names.
+    // Any principal of the issuing owner's partition may ask for a receipt,
+    // not only the one that issued the command. What it holds goes to who
+    // sees that work or setting (receipt-readers.ts); who did it is told how
+    // it ended after losing sight of it; anyone else, another owner too, sees
+    // the same 404 as for a receipt that never existed.
     async getReceipt(actor: Caller, receiptId: string): Promise<ReceiptRead> {
-      // Resolve only within the caller's partition. A null session would
-      // incorrectly require an agent key to read across all agents.
       const receipt = await reader.getReceipt(actor.ownerId, receiptId);
-      // A receipt names an agent or release only to those who may use it:
-      // one aimed at a private agent they may not use is not
-      // there for them, and one on a session they see is shown without the
-      // ids the table in receipt-agent-refs.ts lists. This comes before the
-      // permission check, so a refusal never tells a hidden receipt from a
-      // missing one.
-      let hidden: Awaited<ReturnType<SessionReader["hiddenAgentRefs"]>> | null =
-        null;
-      // The one answer for a receipt that is not there and one the caller may
-      // not read, by who asks alone: a key without the scope or whose
-      // creator is gone is refused, whatever it asked for. A key of one agent
-      // reads no receipt outside it, so for it no session at all is no
-      // refusal.
-      const notThere = async (): Promise<never> => {
-        await requirePermitted(authorization, actor, "session.read", {
+      // By who asks alone: a key without the scope or whose creator is gone is
+      // refused, whatever it asked for. A key of one agent reads no receipt
+      // outside it, so for it no session at all is no refusal.
+      const mayAsk = () =>
+        requirePermitted(authorization, actor, "session.read", {
           kind: "session",
           id: null,
         }).catch((error: unknown) => {
           if (refusalReasonOf(error) !== "agent_ceiling") throw error;
         });
-        throw NOT_FOUND();
-      };
-      if (receipt === null) return notThere();
-      const onWorkspace = { kind: "workspace", id: actor.ownerId } as const;
-      // As GET /v1/members/{user_id}/api-keys: a person's key is there for
-      // them and for who manages members.
-      if (
-        onAnothersKey(receipt, viewerOf(actor).userId) &&
-        !(await wouldAllow(authorization, actor, "member.manage", onWorkspace))
-      ) {
-        return notThere();
-      }
-      // Asked apart from the ids below: the receipt's actor may be another
-      // agent, whose being hidden does not hide the routine.
-      const routineId = targetRoutineOf(receipt);
-      if (routineId !== null) {
-        const of = { agentIds: [], releaseIds: [], routineId };
-        const { agentIds } = await hiddenAgentRefs(actor, of);
-        if (agentIds.size > 0) return notThere();
-      }
-      const refs = agentRefsOf(receipt);
-      const sessionId =
-        "session_id" in receipt.target_ref
-          ? receipt.target_ref.session_id
-          : null;
-      if (
-        refs.agentIds.length > 0 ||
-        refs.releaseIds.length > 0 ||
-        (sessionId !== null && agentRefsRowOf(receipt) !== undefined)
-      ) {
-        hidden = await hiddenAgentRefs(actor, { ...refs, sessionId });
-        if (targetsHidden(receipt, hidden)) return notThere();
-      }
-      const agentId = settingsAgentOf(receipt);
-      // A binding receipt is read as its agent's settings, so it hides with it.
-      if (agentId !== null && hidden?.agentIds.has(agentId.toLowerCase())) {
-        return notThere();
-      }
-      try {
-        await (agentId === null
-          ? requirePermitted(authorization, actor, "session.read", {
-              kind: "session",
-              id: sessionId,
-            })
-          : requirePermitted(authorization, actor, "agent.settings_read", {
-              kind: "agent",
-              id: agentId,
-            }));
-      } catch (error) {
-        // A session cleaned up or hidden keeps its own words.
-        if (refusalReasonOf(error) === null) throw error;
-        return notThere();
-      }
-      const named = await withOwnAccountReason(
-        hidden === null ? receipt : maskAgentRefs(receipt, hidden),
-        actor,
-        (sessionId, turnId) => reader.getTurn(actor.ownerId, sessionId, turnId),
-      );
-      const file = memoryFileIn(receipt);
-      const masked =
-        file === null
-          ? named
-          : withMemoryFileShown(
-              named,
-              await reader.memoryFileShown(
-                {
-                  ...(await viewerFor(authorization, actor)),
-                  manages:
-                    agentId !== null &&
-                    (await wouldAllow(authorization, actor, "agent.manage", {
-                      kind: "agent",
-                      id: agentId,
-                    })),
-                },
-                file,
-              ),
-            );
-      // As GET /v1/workspace/api-connections: who manages them lists them.
-      const shown =
-        namesWorkspaceConnection(receipt) &&
-        !(await wouldAllow(
-          authorization,
-          actor,
-          "api_connection.manage",
-          onWorkspace,
-        ))
-          ? withoutNames(masked)
-          : masked;
-      if (countsAllMemory(receipt)) {
-        return (await wouldAllow(
-          authorization,
-          actor,
-          // The primary owner's alone, as this number is.
-          "audit_retention.manage",
-          onWorkspace,
-        ))
-          ? shown
-          : withoutMemoryCount(shown);
-      }
-      return receiptKeepsBudget(receipt) &&
-        !(await seesBudgetAmounts(authorization, actor, agentId))
-        ? withoutReceiptBudget(shown)
-        : shown;
+      const did = receipt !== null && didReceipt(receipt, actor);
+      if (did) await mayAsk();
+      const whole = receipt && (await wholeReceipt(actor, receipt, did));
+      if (whole) return whole;
+      if (did) return outcomeOf(receipt);
+      await mayAsk();
+      throw NOT_FOUND();
     },
   };
+
+  /** The receipt as its readers see it; null for anyone else. */
+  async function wholeReceipt(
+    actor: Caller,
+    receipt: ReceiptRead,
+    did: boolean,
+  ): Promise<ReceiptRead | null> {
+    const onWorkspace = { kind: "workspace", id: actor.ownerId } as const;
+    const routineId = targetRoutineOf(receipt);
+    const routineAgent =
+      routineId === null
+        ? null
+        : await reader.routineAgent(actor.ownerId, routineId);
+    const readable = await readsReceipt(receipt, actor, {
+      did,
+      routineAgent,
+      allows: (action, on) => permitted(authorization, actor, action, on),
+    });
+    if (!readable) return null;
+    // Asked apart from the ids below: the receipt's actor may be another
+    // agent, whose being hidden does not hide the routine. A guest is not told
+    // of one closed to guests.
+    if (routineId !== null) {
+      const of = { agentIds: [], releaseIds: [], routineId };
+      const { agentIds } = await hiddenAgentRefs(actor, of);
+      if (agentIds.size > 0) return null;
+    }
+    // A receipt names an agent or release only to those who are told of it, so
+    // one they read is shown without the ids receipt-agent-refs.ts lists.
+    let hidden: Awaited<ReturnType<SessionReader["hiddenAgentRefs"]>> | null =
+      null;
+    const refs = agentRefsOf(receipt);
+    const sessionId =
+      "session_id" in receipt.target_ref ? receipt.target_ref.session_id : null;
+    if (
+      refs.agentIds.length > 0 ||
+      refs.releaseIds.length > 0 ||
+      (sessionId !== null && agentRefsRowOf(receipt) !== undefined)
+    ) {
+      hidden = await hiddenAgentRefs(actor, { ...refs, sessionId });
+      if (targetsHidden(receipt, hidden)) return null;
+    }
+    const agentId = settingsAgentOf(receipt);
+    // A binding receipt is read as its agent's settings, so it hides with it.
+    if (agentId !== null && hidden?.agentIds.has(agentId.toLowerCase())) {
+      return null;
+    }
+    const named = await withOwnAccountReason(
+      hidden === null ? receipt : maskAgentRefs(receipt, hidden),
+      actor,
+      (sessionId, turnId) => reader.getTurn(actor.ownerId, sessionId, turnId),
+    );
+    const file = memoryFileIn(receipt);
+    const masked =
+      file === null
+        ? named
+        : withMemoryFileShown(
+            named,
+            await reader.memoryFileShown(
+              {
+                ...(await viewerFor(authorization, actor)),
+                manages:
+                  agentId !== null &&
+                  (await wouldAllow(authorization, actor, "agent.manage", {
+                    kind: "agent",
+                    id: agentId,
+                  })),
+              },
+              file,
+            ),
+          );
+    const shown = await withPlacesSeen(masked, {
+      allows: (action, on) => wouldAllow(authorization, actor, action, on),
+      async channels(ids) {
+        const of = agentId ?? routineAgent;
+        if (of !== null) {
+          return (await namesChannels?.(actor, of, ids)) ?? new Set();
+        }
+        const channels = await deps.managingChannels?.(actor, ids);
+        return new Set(ids.filter((_, at) => channels?.[at]?.name));
+      },
+    });
+    if (countsAllMemory(receipt)) {
+      return (await wouldAllow(
+        authorization,
+        actor,
+        // The primary owner's alone, as this number is.
+        "audit_retention.manage",
+        onWorkspace,
+      ))
+        ? shown
+        : withoutMemoryCount(shown);
+    }
+    return receiptKeepsBudget(receipt) &&
+      !(await seesBudgetAmounts(authorization, actor, agentId))
+      ? withoutReceiptBudget(shown)
+      : shown;
+  }
 }

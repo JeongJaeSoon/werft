@@ -129,7 +129,7 @@ export const auditEventSchema = z
       .optional()
       .meta({
         description:
-          "Only on a `revoke_mcp_token` receipt: the MCP server's name when the token was given up, and what became of the token. `revoked`: the service took it back. `same_account`: the service was not told, since another connection uses the same account. `no_way`: the service offers no way to revoke. `refused`: the service refused. `gave_up`: the service did not answer. Absent from a server older than the field.",
+          "Only on a `revoke_mcp_token` receipt: the MCP server's name when the token was given up, and what became of the token. `server` is null for a person's own connection, and for a row that does not say whose it was. `revoked`: the service took it back. `same_account`: the service was not told, since another connection uses the same account. `no_way`: the service offers no way to revoke. `refused`: the service refused. `gave_up`: the service did not answer. Absent from a server older than the field.",
       }),
     automatic: z.literal(true).optional().meta({
       description:
