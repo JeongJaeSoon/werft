@@ -3061,6 +3061,18 @@ const credentialShape =
 const otherMarker = /<redacted>|\[redacted\]/;
 
 /**
+ * Whether a file's text can hold what maskingRuleViolations looks for, so that
+ * the many others need no parse. A string may spell a marker in escapes: one
+ * that only repeats its character is dropped, and any other counts.
+ */
+function mayMask(text: string): boolean {
+  return (
+    credentialShape.test(text) ||
+    /redacted|&#|\\[xu\d\r\n]/.test(text.replace(/\\(?![xu\d\r\n])/g, ""))
+  );
+}
+
+/**
  * Masking written outside the one file, in the product code of every
  * package but testkit: a regular expression that names a credential shape,
  * or a placeholder other than [REDACTED].
@@ -3072,16 +3084,21 @@ export async function maskingRuleViolations(repo: string): Promise<string[]> {
     for (const file of await productSourcesIn(join(directory, "src"))) {
       const path = slashed(relative(repo, file));
       if (maskingRuleFiles.has(path)) continue;
-      const source = await parse(file);
+      const text = await readFile(file, "utf8");
+      if (!mayMask(text)) continue;
+      const source = parseText(file, text);
+      const report = (node: ts.Node, what: string) =>
+        found.push(
+          `${path}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1} ${what}`,
+        );
       walk(source, (node) => {
-        const at = `${path}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
         if (
           node.kind === ts.SyntaxKind.RegularExpressionLiteral &&
           credentialShape.test(node.getText())
         )
-          found.push(`${at} masking rule`);
+          report(node, "masking rule");
         else if (ts.isStringLiteralLike(node) && otherMarker.test(node.text))
-          found.push(`${at} placeholder`);
+          report(node, "placeholder");
       });
     }
   }
@@ -4105,6 +4122,7 @@ describe("architecture", () => {
       "const model = /\\bsk-[a-z]/;",
       "const platform = /\\b[a-z]{2,4}_x/;",
     ].join("\n");
+    const escaped = ["\\[redacted\\]", "<\\x72edacted>", "<red\\\nacted>"];
     expect(
       await inFixture(
         {
@@ -4114,12 +4132,21 @@ describe("architecture", () => {
           "packages/platform/package.json": manifestOf("@werft-ai/platform"),
           "packages/platform/src/leak.ts": leak,
           "packages/platform/src/leak.test.ts": leak,
+          ...Object.fromEntries(
+            escaped.map((marker, index) => [
+              `packages/platform/src/escaped-${index}.ts`,
+              `const marker = "${marker}";`,
+            ]),
+          ),
           "packages/testkit/package.json": manifestOf("@werft-ai/testkit"),
           "packages/testkit/src/fakes.ts": leak,
         },
         maskingRuleViolations,
       ),
     ).toEqual([
+      "packages/platform/src/escaped-0.ts:1 placeholder",
+      "packages/platform/src/escaped-1.ts:1 placeholder",
+      "packages/platform/src/escaped-2.ts:1 placeholder",
       "packages/platform/src/leak.ts:1 masking rule",
       "packages/platform/src/leak.ts:2 placeholder",
       "packages/platform/src/leak.ts:3 placeholder",
