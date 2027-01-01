@@ -133,7 +133,6 @@ function refusalPagesQuery(
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
     enabled,
-    retry: false,
   });
 }
 
@@ -155,7 +154,6 @@ function heldPagesQuery(client: ApiClient, agentId: string, enabled: boolean) {
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
     enabled,
-    retry: false,
   });
 }
 
@@ -173,7 +171,6 @@ function memoryIndexQuery(
         }),
       ) as Promise<MemoryIndexResponse>,
     enabled,
-    retry: false,
   });
 }
 
@@ -596,7 +593,6 @@ function HeldBody({
         }),
       ) as Promise<MemoryHeldRevisionResponse>,
     enabled: open,
-    retry: false,
   });
   const path = shownPath(row.path);
   return (

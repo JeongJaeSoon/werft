@@ -23,7 +23,6 @@ export const monitoringQuery = (client: ApiClient) =>
     queryKey: scopedKey(client, "monitoring"),
     queryFn: () =>
       unwrap(client.GET("/v1/monitoring")) as Promise<MonitoringResponse>,
-    retry: false,
     refetchInterval: REFETCH_MS,
   });
 

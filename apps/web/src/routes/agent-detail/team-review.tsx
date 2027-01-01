@@ -54,7 +54,6 @@ function useTeamReview(agentId: string) {
           params: { path: { id: agentId } },
         }),
       ) as Promise<GetManagingTeamReviewResponse>,
-    retry: false,
   });
 }
 

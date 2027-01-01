@@ -27,6 +27,5 @@ export function agentBudgetsQuery(client: ApiClient) {
   return {
     queryKey: scopedKey(client, "agent-budgets"),
     queryFn: () => readBudgets(client),
-    retry: false as const,
   };
 }

@@ -76,7 +76,6 @@ function InstallationNow() {
     queryFn: () =>
       unwrap(client.GET("/v1/execution-queue")) as Promise<ExecutionQueueFlow>,
     refetchInterval: readOnceMore(60_000),
-    retry: false,
   });
   const flow = queue.data;
   return (

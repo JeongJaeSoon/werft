@@ -33,7 +33,6 @@ export function McpImpactLine({
     // Another opening is another decision: no count from the last one.
     gcTime: 0,
     staleTime: 0,
-    retry: false,
   });
   return (
     <span aria-live="polite" className="mt-2 block font-medium text-foreground">

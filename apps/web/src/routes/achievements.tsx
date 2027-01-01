@@ -142,7 +142,6 @@ export function AchievementsScreen() {
       unwrap(
         client.GET("/v1/achievement-categories"),
       ) as Promise<ListAchievementCategoriesResponse>,
-    retry: false,
   });
   const data = figures.data;
   const recent = data?.recent ?? [];

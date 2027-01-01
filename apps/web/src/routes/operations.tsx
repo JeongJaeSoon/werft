@@ -168,7 +168,6 @@ function usageSeriesQuery(
           },
         }),
       ) as Promise<UsageSeriesResponse>,
-    retry: false,
   });
 }
 
@@ -211,7 +210,6 @@ function usageBreakdownQuery(
           },
         }),
       ) as Promise<UsageBreakdownResponse>,
-    retry: false,
   });
 }
 
@@ -240,7 +238,6 @@ function usagePeopleQuery(
           },
         }),
       ) as Promise<UsagePeopleResponse>,
-    retry: false,
   });
 }
 
@@ -368,7 +365,6 @@ function usageToolsQuery(
           },
         }),
       ) as Promise<UsageToolsResponse>,
-    retry: false,
   });
 }
 
@@ -412,7 +408,6 @@ function usageToolCallsQuery(
         }),
       ) as Promise<UsageToolCallsResponse>,
     refetchInterval: readOnceMore(),
-    retry: false,
   });
 }
 

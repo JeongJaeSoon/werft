@@ -728,7 +728,6 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${REFUSALS}`]: () => json(200, { items: [], next_cursor: null }),
-      [`GET ${HELD}`]: () => json(200, { items: [], next_cursor: null }),
       [`GET ${INDEX}`]: () =>
         json(200, {
           index: { bytes: 72000, length: 24000, lines: 200, over: false },

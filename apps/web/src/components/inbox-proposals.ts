@@ -36,7 +36,6 @@ export function inboxProposalsQuery(client: ApiClient) {
     queryKey: inboxProposalsKey(client),
     queryFn: () => unwrap(client.GET("/v1/task-proposals")),
     refetchInterval: 30_000,
-    retry: false,
   });
 }
 

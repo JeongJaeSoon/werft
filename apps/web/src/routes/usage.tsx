@@ -93,8 +93,6 @@ export function usageSummaryQuery(
           },
         }),
       ) as Promise<UsageSummaryResponse>,
-    // A failure shows its retry button at once, like the home's limits.
-    retry: false,
   };
 }
 

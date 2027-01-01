@@ -51,7 +51,6 @@ export const workspaceSecretsQuery = (client: ApiClient) =>
       sayingWhatCloses(
         await unwrap(client.GET("/v1/workspace/api-connections")),
       ),
-    retry: false,
     staleTime: 0,
   });
 
@@ -68,7 +67,6 @@ export function useAgentSecrets(agentId: string) {
           }),
         ),
       ),
-    retry: false,
   });
 }
 

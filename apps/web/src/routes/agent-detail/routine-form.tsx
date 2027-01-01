@@ -374,7 +374,6 @@ function RoutineForm({
       ),
     enabled: place !== null,
     placeholderData: keepPreviousData,
-    retry: false,
   });
 
   const submit = () => {

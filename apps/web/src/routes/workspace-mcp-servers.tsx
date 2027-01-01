@@ -101,7 +101,6 @@ export function workspaceMcpServersQuery(client: ApiClient) {
   return queryOptions({
     queryKey: workspaceMcpServersKey(client),
     queryFn: () => unwrap(client.GET("/v1/workspace/mcp-servers")),
-    retry: false,
   });
 }
 

@@ -894,7 +894,6 @@ function OpenProposals({
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
     refetchInterval: readOnceMore(),
-    retry: false,
   });
   const [pressed, setPressed] = useState<readonly OpenProposal[]>([]);
   const items = pages.data?.pages.flatMap((page) => page.items) ?? [];
@@ -1052,7 +1051,6 @@ function UnpostedProposals({
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
     refetchInterval: readOnceMore(),
-    retry: false,
   });
   const items = pages.data?.pages.flatMap((page) => page.items) ?? [];
   if (items.length === 0 && !pages.error) return null;

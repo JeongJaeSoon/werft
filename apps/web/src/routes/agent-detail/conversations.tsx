@@ -152,7 +152,6 @@ function turnPagesQuery(client: ApiClient, agentId: string, show: Show) {
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
     refetchInterval: readOnceMore(),
-    retry: false,
   });
 }
 

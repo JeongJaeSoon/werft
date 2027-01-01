@@ -36,7 +36,6 @@ export function workspaceAllowRulesQuery(client: ApiClient, id: string) {
         }),
       ) as Promise<WorkspaceAutoModeAllowRules>,
     enabled: id !== "",
-    retry: false,
   });
 }
 
@@ -61,7 +60,6 @@ export function useAllowRules(place: AllowRulePlace) {
         }),
       ) as Promise<AgentAutoModeAllowRules>,
     enabled: place.kind === "agent",
-    retry: false,
   });
   const read = place.kind === "workspace" ? workspace : agent;
   return {
@@ -88,7 +86,6 @@ export function useAllowRuleChanges(agentId: string, enabled: boolean) {
         }),
       ),
     enabled,
-    retry: false,
   });
 }
 

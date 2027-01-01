@@ -77,7 +77,6 @@ export function useSessionAchievements(session: SessionDetail) {
           params: { path: { id: session.id } },
         }),
       ) as Promise<ListSessionAchievementsResponse>,
-    retry: false,
     refetchInterval: ACHIEVEMENTS_REFETCH_MS,
   });
 }

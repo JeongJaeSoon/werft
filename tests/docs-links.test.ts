@@ -276,7 +276,6 @@ const NOT_SETTINGS: Record<string, string> = {
     "read by the console demo mode of the Vite dev server (apps/web/vite.config.ts)",
   DEMO_ACCOUNTS_PASSWORD:
     "a local stack's own demo password in place of the public one (scripts/local.sh)",
-  CHOKIDAR_USEPOLLING: "the Vite dev server's file watcher",
   EXECUTION_VOLUME_LABEL_NAMESPACE:
     "kept out of public docs; an existing install sets it to keep its volumes",
   EXECUTION_VOLUME_NAME_PREFIX:

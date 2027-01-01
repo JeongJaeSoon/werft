@@ -64,7 +64,7 @@ export function UnansweredAlert({
 function Unanswered({ agentId }: { agentId: string | undefined }) {
   const { t } = useI18n();
   const { client } = useWerft();
-  const servers = useQuery({ ...responseServersQuery(client), retry: false });
+  const servers = useQuery(responseServersQuery(client));
   if (servers.error) {
     return (
       <Alert variant="amber">

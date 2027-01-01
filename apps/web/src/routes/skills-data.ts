@@ -29,7 +29,6 @@ export function skillsQuery(client: ApiClient, enabled = true) {
     queryFn: () =>
       unwrap(client.GET("/v1/workspace/skills")) as Promise<SkillList>,
     enabled,
-    retry: false,
   });
 }
 
@@ -45,7 +44,6 @@ export function skillFilesQuery(client: ApiClient, versionId: string) {
           params: { path: { id: versionId } },
         }),
       ) as Promise<SkillVersionFiles>,
-    retry: false,
   });
 }
 
@@ -66,7 +64,6 @@ export function agentSkillsQuery(
         }),
       ) as Promise<AgentSkillList>,
     enabled,
-    retry: false,
   });
 }
 
@@ -97,7 +94,6 @@ export function skillRepositoriesQuery(client: ApiClient, enabled = true) {
         client.GET("/v1/workspace/skill-repositories"),
       ) as Promise<SkillRepositoryList>,
     enabled,
-    retry: false,
   });
 }
 

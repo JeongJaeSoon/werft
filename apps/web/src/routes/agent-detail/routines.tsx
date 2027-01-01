@@ -83,7 +83,6 @@ export const routineRunsQuery = (client: ApiClient, routineId: string) =>
       query.state.data?.pages[0]?.runs.some((run) => run.state === "open")
         ? OPEN_RUN_REFETCH_MS
         : false,
-    retry: false,
   });
 
 export interface StateView {
@@ -241,7 +240,6 @@ export function RoutinesTab({
           params: { path: { id: agentId } },
         }),
       ) as Promise<ListRoutines>,
-    retry: false,
   });
   const rows = list.data?.items ?? [];
   const channelOf = useChannelNames(
@@ -353,7 +351,6 @@ function useOpenProposals(agentId: string, enabled: boolean) {
       return counts;
     },
     enabled,
-    retry: false,
   });
   return (routineId: string) => open.data?.get(routineId) ?? 0;
 }

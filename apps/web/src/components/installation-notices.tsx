@@ -66,7 +66,6 @@ export function useInstallationStatusRead() {
     enabled: manages,
     // Fixed for the life of an API process, but a restart can change it under
     // an open console.
-    retry: false,
     refetchInterval: (query) => installationStatusRefetchMs(query.state.error),
   });
 }
@@ -394,7 +393,6 @@ export function InstallationNotices() {
     enabled: manages,
     // A server from before the notices answers 404: nothing to show, and
     // nothing to keep asking for.
-    retry: false,
     refetchInterval: (query) =>
       query.state.status === "error" ? false : NOTICES_REFETCH_MS,
   });

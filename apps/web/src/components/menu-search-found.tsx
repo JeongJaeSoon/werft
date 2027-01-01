@@ -54,7 +54,6 @@ export function useFoundRows(
         }),
       ) as Promise<ListAgentsResponse>,
     enabled: open && !waiting,
-    retry: false,
   });
   const sessions = useQuery({
     queryKey: [...queryKeysOf(client).sessions, "search", q ?? null],
@@ -65,7 +64,6 @@ export function useFoundRows(
         }),
       ) as Promise<ListSessionsResponse>,
     enabled: open && !waiting,
-    retry: false,
   });
   // Until it is read nobody manages: the conversation opens for everyone.
   const administers = useAgentsAllowing("agent.manage", open);

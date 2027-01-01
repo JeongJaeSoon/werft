@@ -290,6 +290,10 @@ export function agentServer({
     "GET /v1/teams": () => json(200, { items: [TEAM], next_cursor: null }),
     [`GET ${path}/channel-search`]: () =>
       json(200, { channel_search_off: false, workspace_channel_search: true }),
+    [`GET ${path}/memory/refusals`]: () =>
+      json(200, { items: [], next_cursor: null }),
+    [`GET ${path}/memory/held`]: () =>
+      json(200, { items: [], next_cursor: null }),
     [`GET /v1/teams/${TEAM_ID}`]: () =>
       json(200, {
         ...TEAM,
