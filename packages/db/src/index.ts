@@ -977,6 +977,7 @@ export { createPostgresAccountNeedStore } from "./surface/account-needs.ts";
 export { createPostgresAccountNoticeStore } from "./surface/account-notices.ts";
 export { createPostgresAddressAskStore } from "./surface/address-asks.ts";
 export * from "./surface/connection-waits.ts";
+export { createPostgresWebOwnAccountStore } from "./surface/web-own-account.ts";
 
 /** The session shares: a narrower share detaches the session's channel threads. */
 export const createPostgresSessionShareStore = (db: Database) =>

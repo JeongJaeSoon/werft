@@ -64,6 +64,7 @@ const PLACES: Record<string, [number, "asks" | (string & {})]> = {
     "the session goes on with its own work",
   ],
   [`${PLATFORM}/surface/own-account-work.ts`]: [2, "a person's own words"],
+  [`${PLATFORM}/surface/web-own-account.ts`]: [2, "a person's own words"],
   "apps/control-host/src/api/routes/sessions/sessions.ts": [
     2,
     "the caller's own words",

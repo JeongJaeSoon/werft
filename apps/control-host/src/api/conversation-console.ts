@@ -18,6 +18,7 @@ import {
   createPostgresSpokeFirstStore,
   createPostgresTeamTalkReadStore,
   createPostgresWaitListStore,
+  createPostgresWebOwnAccountStore,
   createPostgresWebTaskDrafts,
   releasedDeletions,
   rolloutOf,
@@ -40,6 +41,7 @@ import {
   createDirectMessageReadService,
   createDirectMessageWriteService,
   createJudgmentReviewService,
+  createSessionOwnAccountWorkService,
   createSessionRestartService,
   createSpokeFirstService,
   createTeamTalkService,
@@ -61,6 +63,7 @@ import { registerConversationHidingRoutes } from "./routes/surface/conversation-
 import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
 import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-message-writes.ts";
 import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
+import { registerOwnAccountWorkRoutes } from "./routes/surface/own-account-work.ts";
 import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts";
 import { registerSpokeFirstRoutes } from "./routes/surface/spoke-first.ts";
 import { registerTeamTalkRoutes } from "./routes/surface/team-talk.ts";
@@ -232,6 +235,13 @@ export function conversationConsoleRoutes(deps: {
         restarts,
         deps.endingNotices,
         deps.accountNotices,
+      );
+      registerOwnAccountWorkRoutes(
+        router,
+        createSessionOwnAccountWorkService({
+          authorization,
+          store: createPostgresWebOwnAccountStore(db),
+        }),
       );
       registerDirectMessageRoutes(router, directMessages);
       registerDirectMessageWriteRoutes(router, directMessageWrites);

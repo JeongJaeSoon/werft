@@ -1399,7 +1399,7 @@ describe("work that stopped for want of an account", () => {
     const of = await threadSession();
     await inLine(of);
     const before = await toldAhead(of);
-    expect(before).toContain("- calendar, linear: used in this channel only");
+    expect(before).toContain("- calendar, linear: used here only");
     expect(before).toContain("mcp__werft__needs_own_account");
     await connect();
     await connect(CALENDAR, "active", `user:${JUN}`);

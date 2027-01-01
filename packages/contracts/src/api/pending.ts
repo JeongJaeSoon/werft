@@ -322,6 +322,52 @@ export const accountAskParamsSchema = z.object({ id: z.guid() });
 export const answerAccountAskRequestSchema = z
   .object({ choice: z.enum(ACCOUNT_ASK_ANSWERS) })
   .strict();
+const workRequesterSchema = z.object({
+  user_id: z.guid(),
+  name: z.string().nullable(),
+});
+/**
+ * Work asked for in a session others read too that needs its requester's own
+ * account of an MCP server.
+ */
+export const sessionOwnAccountWorkSchema = z.object({
+  items: z.array(
+    z.object({
+      turn_id: z.string(),
+      status: z.enum(["waiting", "posted", "stopped"]),
+      requester: workRequesterSchema,
+      // Null for everyone but the requester.
+      yours: z
+        .object({
+          ask_id: z.guid(),
+          step: z.enum([
+            "ask",
+            "connect",
+            "working",
+            "review",
+            "posted",
+            "declined",
+            "unposted",
+            "stopped",
+          ]),
+          server_name: z.string(),
+          session_id: sessionIdSchema.nullable(),
+        })
+        .nullable(),
+    }),
+  ),
+  posts: z.array(
+    z.object({
+      id: z.guid(),
+      turn_id: z.string(),
+      requester: workRequesterSchema,
+      text: z.string(),
+      server_names: z.array(z.string()),
+      posted_at: timestampSchema,
+    }),
+  ),
+});
+export type SessionOwnAccountWork = z.infer<typeof sessionOwnAccountWorkSchema>;
 export const listAnswerablePendingRequestsResponseSchema = z.object({
   items: z.array(answerablePendingRequestSchema),
   stopped_waits: z.array(stoppedWaitItemSchema).optional(),

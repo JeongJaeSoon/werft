@@ -31,6 +31,7 @@ import { askerPlace, tellAsker } from "./asker-notices.ts";
 import { originThreadAskedIn, takesFrom } from "./code-channel-links.ts";
 import { linkDetached } from "./detached-threads.ts";
 import { slackSessionPlaceParticipation } from "./session-slack-place.ts";
+import { askedOnWeb, readersOf, takesWebAsks } from "./web-own-account.ts";
 
 // Link `l` is the channel thread its session answers in, still open.
 const inChannelNow =
@@ -47,7 +48,10 @@ async function askedInThread(
   db: Database,
   turn: { sessionId: string; turn: number },
 ): Promise<AccountNeedOf | null> {
-  const [found] = rowsOf<AccountNeedOf & { linkId: string }>(
+  const [found] = rowsOf<
+    Omit<AccountNeedOf, "slack"> &
+      NonNullable<AccountNeedOf["slack"]> & { linkId: string }
+  >(
     await db.execute(sql`
       SELECT l.id AS "linkId", l.workspace_id AS "workspaceId",
         l.agent_id AS "agentId",
@@ -76,13 +80,43 @@ async function askedInThread(
       LIMIT 1`),
   );
   if (found === undefined) return null;
-  const { linkId, ...asked } = found;
+  const { linkId, workspaceId, agentId, requesterUserId, ...slack } = found;
   const origin = await originThreadAskedIn(db, linkId, {
     sessionId: turn.sessionId,
     sequence: turn.turn,
   });
-  return { ...asked, ...origin };
+  return {
+    workspaceId,
+    agentId,
+    requesterUserId,
+    slack: { ...slack, ...origin },
+  };
 }
+
+/** The same of a turn typed on the web, in a session others read too. */
+async function askedInSession(
+  db: Database,
+  turn: { sessionId: string; turn: number },
+): Promise<AccountNeedOf | null> {
+  const [found] = rowsOf<Omit<AccountNeedOf, "slack">>(
+    await db.execute(sql`
+      SELECT a.workspace_id AS "workspaceId", a.id AS "agentId",
+        t.requester_id AS "requesterUserId"
+      FROM turns t JOIN sessions s ON s.id = t.session_id
+      JOIN agent_releases r ON r.id = s.agent_release_id
+      JOIN agents a ON a.id = r.agent_id
+      WHERE t.session_id = ${turn.sessionId}::uuid
+        AND t.sequence = ${turn.turn} AND ${askedOnWeb()}`),
+  );
+  if (found === undefined) return null;
+  const readers = await readersOf(db, turn.sessionId);
+  return readers?.others ? { ...found, slack: null } : null;
+}
+
+const askedOf = async (
+  db: Database,
+  turn: { sessionId: string; turn: number },
+) => (await askedInThread(db, turn)) ?? (await askedInSession(db, turn));
 
 /**
  * Keeps that the turn needs its requester's own account of the server, for
@@ -99,7 +133,7 @@ export async function noteAccountNeed(
     answeredRest?: boolean;
   },
 ): Promise<boolean> {
-  const asked = await askedInThread(tx, need);
+  const asked = await askedOf(tx, need);
   return asked !== null && insertAccountNeed(tx, need, asked);
 }
 
@@ -179,7 +213,7 @@ async function ownServersFor(
   turn: NeedTurn,
   servers: Servers = () => serversFor(db, turn),
 ) {
-  if ((await askedInThread(db, turn)) === null) return [];
+  if ((await askedOf(db, turn)) === null) return [];
   return (await servers()).filter(({ takesOwn }) => takesOwn);
 }
 
@@ -319,7 +353,7 @@ function toConnectLine(
     ...(asked.length === 0
       ? []
       : [
-          `- ${listed(asked)}: used in this channel only with the account of the person asking. When the work needs one, call ${engineTool(OWN_ACCOUNT_TOOL)} with its name before you answer.`,
+          `- ${listed(asked)}: used here only with the account of the person asking. When the work needs one, call ${engineTool(OWN_ACCOUNT_TOOL)} with its name before you answer.`,
         ]),
   ];
   return [
@@ -348,7 +382,7 @@ export function createPostgresAccountNeedStore(db: Database): AccountNeedStore {
           WHERE l.session_id = ${sessionId}::uuid AND ${inChannelNow()}
           LIMIT 1`),
       );
-      return rows.length === 1;
+      return rows.length === 1 || (await takesWebAsks(db, sessionId));
     },
 
     async servers(call) {

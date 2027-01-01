@@ -90,6 +90,7 @@ import { conversationHidingApi } from "./surface/conversation-hiding.ts";
 import { conversationTurnsApi } from "./surface/conversation-turns.ts";
 import { directMessageWritesApi } from "./surface/direct-message-writes.ts";
 import { directMessagesApi } from "./surface/direct-messages.ts";
+import { ownAccountWorkApi } from "./surface/own-account-work.ts";
 import { routineCardsApi } from "./surface/routine-cards.ts";
 import { shadowDayResultsApi } from "./surface/shadow-day-results.ts";
 import { slackAppApprovalsApi } from "./surface/slack-app-approvals.ts";
@@ -161,6 +162,7 @@ export const API = {
   ...sessionHandoffsApi,
   ...sessionCarryApi,
   ...sessionThreadsApi,
+  ...ownAccountWorkApi,
   ...turnToolCallsApi,
   ...eventsApi,
   ...consoleStreamApi,

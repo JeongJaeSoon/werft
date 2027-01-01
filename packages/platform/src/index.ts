@@ -172,6 +172,8 @@ export * from "./surface/account-notices.ts";
 export * from "./surface/asked-language.ts";
 export * from "./surface/connection-wait-work.ts";
 export * from "./surface/own-account-work.ts";
+export * from "./surface/web-own-account.ts";
+export * from "./surface/ports/web-own-account-store.ts";
 export * from "./surface/ports/account-ask-pass-store.ts";
 export * from "./surface/ports/account-notice-store.ts";
 export * from "./surface/ports/connection-wait-store.ts";

@@ -462,10 +462,12 @@ test.each([...STOP_REACHES])(
           workspaceId: place.workspaceId,
           agentId: place.agentId,
           requesterUserId: requester,
-          requesterSlackUserId: "U0MINJI",
-          teamId: "T1",
-          channelId,
-          threadTs: "100.1",
+          slack: {
+            requesterSlackUserId: "U0MINJI",
+            teamId: "T1",
+            channelId,
+            threadTs: "100.1",
+          },
         },
       );
     }

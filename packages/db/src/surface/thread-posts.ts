@@ -21,6 +21,7 @@ import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   linkedAccounts,
+  sessionPosts,
   slackApps,
   slackInstallations,
   slackOutbox,
@@ -47,7 +48,11 @@ import {
   retireUnsent,
 } from "./attached-outbox-rows.ts";
 import { sessionNoticeLocale } from "./notice-locale.ts";
-import { sessionSlackPlace } from "./session-slack-place.ts";
+import {
+  type SessionSlackPlace,
+  sessionSlackPlace,
+} from "./session-slack-place.ts";
+import { ownWorkOf, readersOf } from "./web-own-account.ts";
 
 const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex");
@@ -165,6 +170,26 @@ export async function threadPosterToAsk(
   };
 }
 
+type OwnWork = NonNullable<Awaited<ReturnType<typeof ownWorkOf>>>;
+
+/** Who reads what the session posts, in the thread and on the web: the widest. */
+async function readBy(
+  db: Database,
+  sessionId: string,
+  thread: AttachedThread | undefined,
+  web: OwnWork | null,
+): Promise<SessionSlackPlace> {
+  const places = [
+    thread && (await sessionSlackPlace(db, { ...thread, sessionId })),
+    web && ((await readersOf(db, web.ofSessionId))?.place ?? "unconfirmed"),
+  ];
+  return (
+    (["external", "unconfirmed", "stale"] as const).find((place) =>
+      places.includes(place),
+    ) ?? "internal"
+  );
+}
+
 /**
  * What the post is of: the messages its turn was asked with, so one deleted
  * in Slack takes the post with it, and whose account of which servers it was
@@ -173,6 +198,7 @@ export async function threadPosterToAsk(
 async function madeOf(
   tx: Database,
   to: AttachedThread,
+  servers: string[],
   at: { sessionId: string; turnId: string | null },
 ) {
   const [turn] =
@@ -187,11 +213,6 @@ async function madeOf(
               eq(turns.sequence, Number(at.turnId)),
             ),
           );
-  const servers = await ownAccountServersOf(tx, {
-    id: at.sessionId,
-    ownerId: to.ownerId,
-    since: to.attachedAt,
-  });
   const used = (named: { servers?: string[] }) =>
     slackAccountUsedLine(to.locale ?? DEFAULT_USER_LOCALE, {
       slackUserId: to.requesterSlackUserId,
@@ -238,6 +259,23 @@ async function postedBefore(
   }
 }
 
+/** `postedBefore` of a session that posts on the web alone. */
+async function postedOnWeb(
+  tx: Database,
+  post: { sessionId: string; text: string },
+): Promise<"duplicate" | null> {
+  const [earlier] = await tx
+    .select({ id: sessionPosts.id })
+    .from(sessionPosts)
+    .where(
+      and(
+        eq(sessionPosts.fromSessionId, post.sessionId),
+        eq(sessionPosts.textHash, sha256(post.text)),
+      ),
+    );
+  return earlier === undefined ? null : "duplicate";
+}
+
 /**
  * Whether the session's requester approved this very text, which uses the
  * approval up. One kept for later calls approves none of them: each post is
@@ -245,7 +283,7 @@ async function postedBefore(
  */
 async function requesterApproved(
   tx: Database,
-  to: AttachedThread,
+  to: { requesterUserId: string },
   call: { sessionId: string; attemptId: string; text: string },
 ): Promise<boolean> {
   const inputHash = approvalInputHash(THREAD_POST_REQUEST_TOOL, {
@@ -307,13 +345,16 @@ async function tellRequesterUnreviewed(
 export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
   return {
     async target(sessionId) {
-      const to = await attachedThread(db, sessionId);
-      if (to === undefined) return null;
+      const thread = await attachedThread(db, sessionId);
+      const web = await ownWorkOf(db, sessionId);
+      const to = thread ?? web;
+      if (!to) return null;
       return {
         workspaceId: to.workspaceId,
         agentId: to.agentId,
-        channelId: to.channelId,
-        place: await sessionSlackPlace(db, { ...to, sessionId }),
+        channelId: thread?.channelId ?? null,
+        onWeb: web !== null,
+        place: await readBy(db, sessionId, thread, web),
       };
     },
 
@@ -325,8 +366,10 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
         if (await holdAttemptFence(tx, { sessionId, attemptId })) {
           return "fenced";
         }
-        const to = await attachedThread(tx, sessionId);
-        if (to === undefined) return "not_attached";
+        const thread = await attachedThread(tx, sessionId);
+        const web = await ownWorkOf(tx, sessionId);
+        const to = thread ?? web;
+        if (!to) return "not_attached";
         const turnId = await runningTurnId(tx, { sessionId, attemptId });
         const receipt = {
           ownerId: to.ownerId,
@@ -350,8 +393,11 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
           server_id: WERFT_MCP_SERVER,
           tool: THREAD_POST_TOOL,
           posted_by: to.requesterUserId,
-          channel_id: to.channelId,
-          thread_ts: to.threadTs,
+          ...(thread && {
+            channel_id: thread.channelId,
+            thread_ts: thread.threadTs,
+          }),
+          ...(web && { to_session_id: web.ofSessionId }),
         };
         const refuse = (reason: string, message: string) =>
           insertRequestReceipt(tx, {
@@ -363,7 +409,7 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
           }).onConflictDoNothing();
         // Read here, in the post's own transaction: a channel another
         // organization came to share since the request takes no post.
-        const place = await sessionSlackPlace(tx, { ...to, sessionId });
+        const place = await readBy(tx, sessionId, thread, web);
         if (place !== "internal") {
           const refused = place === "external" ? "external" : "unconfirmed";
           await refuse(
@@ -377,12 +423,12 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
         // A release that let posts go unread listed the tool to this
         // attempt's engine unmarked, and the engine keeps that entry: nobody
         // was asked about this call.
-        if (to.unmarkedAttemptId === attemptId) {
+        if (thread?.unmarkedAttemptId === attemptId) {
           await refuse(
             "post_unreviewed",
             "The session's posts wait for its requester's review, and nobody was asked about this call",
           );
-          await tellRequesterUnreviewed(tx, to, {
+          await tellRequesterUnreviewed(tx, thread, {
             sessionId,
             attemptId,
             turnId,
@@ -405,13 +451,17 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
           );
           return "unseen";
         }
-        const dedupeKey = threadPostDedupeKey({ ...to, ...input });
-        const before = await postedBefore(tx, dedupeKey);
+        const dedupeKey =
+          thread && threadPostDedupeKey({ ...thread, ...input });
+        const before =
+          dedupeKey === undefined
+            ? await postedOnWeb(tx, { sessionId, text: input.text })
+            : await postedBefore(tx, dedupeKey);
         if (before !== null && before !== "not_sent") return before;
         const reviewed = await requesterApproved(tx, to, input);
         // One that never got to Slack goes again only on a new approval, as
         // a row of its own.
-        if (before === "not_sent") {
+        if (dedupeKey !== undefined && before === "not_sent") {
           if (!reviewed) return "undelivered";
           await retireUnsent(tx, dedupeKey);
         }
@@ -423,44 +473,77 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
           );
           return "unapproved";
         }
-        const made = await madeOf(tx, to, { sessionId, turnId });
-        const [row] = await tx
-          .insert(slackOutbox)
-          .values({
-            id: randomUUID(),
-            workspaceId: to.workspaceId,
-            agentId: to.agentId,
-            slackAppId: to.slackAppId,
-            installationId: to.installationId,
-            ...surfaceOutboxSaid({
-              kind: "thread_post",
-              body: {
-                text: input.text,
-                ...made.foot,
-                ...(to.locale === null ? {} : { locale: to.locale }),
-              },
-            }),
-            channelId: to.channelId,
-            threadTs: to.threadTs,
-            slackUserId: null,
-            sessionId,
-            // The session has no link: the thread is its attachment's.
-            sessionLinkId: null,
-            sources: made.sources,
-            sourcesTurn: turnId === null ? null : Number(turnId),
-            dedupeKey,
-          })
-          .onConflictDoNothing({ target: slackOutbox.dedupeKey })
-          .returning({ id: slackOutbox.id });
-        // Another call queued it meanwhile.
-        if (!row) return "duplicate";
+        const servers = await ownAccountServersOf(tx, {
+          id: sessionId,
+          ownerId: to.ownerId,
+          since: to.attachedAt,
+        });
+        let queued: string | null = null;
+        if (thread !== undefined && dedupeKey !== undefined) {
+          const made = await madeOf(tx, thread, servers, { sessionId, turnId });
+          const [row] = await tx
+            .insert(slackOutbox)
+            .values({
+              id: randomUUID(),
+              workspaceId: thread.workspaceId,
+              agentId: thread.agentId,
+              slackAppId: thread.slackAppId,
+              installationId: thread.installationId,
+              ...surfaceOutboxSaid({
+                kind: "thread_post",
+                body: {
+                  text: input.text,
+                  ...made.foot,
+                  ...(thread.locale === null ? {} : { locale: thread.locale }),
+                },
+              }),
+              channelId: thread.channelId,
+              threadTs: thread.threadTs,
+              slackUserId: null,
+              sessionId,
+              // The session has no link: the thread is its attachment's.
+              sessionLinkId: null,
+              sources: made.sources,
+              sourcesTurn: turnId === null ? null : Number(turnId),
+              dedupeKey,
+            })
+            .onConflictDoNothing({ target: slackOutbox.dedupeKey })
+            .returning({ id: slackOutbox.id });
+          // Another call queued it meanwhile.
+          if (!row) return "duplicate";
+          queued = row.id;
+        }
+        if (web !== null) {
+          const under = {
+            askId: web.askId,
+            turnSequence: web.turn,
+            servers,
+            awaitsSlackPost: queued,
+          };
+          // One is there already when Slack did not take it before.
+          await tx
+            .insert(sessionPosts)
+            .values({
+              id: randomUUID(),
+              sessionId: web.ofSessionId,
+              fromSessionId: sessionId,
+              requesterUserId: web.requesterUserId,
+              text: input.text,
+              textHash: sha256(input.text),
+              ...under,
+            })
+            .onConflictDoUpdate({
+              target: [sessionPosts.fromSessionId, sessionPosts.textHash],
+              set: under,
+            });
+        }
         await insertRequestReceipt(tx, {
           ...receipt,
           id: randomUUID(),
           status: "accepted",
           result,
         });
-        await wakeSlack(tx, "outbox");
+        if (queued !== null) await wakeSlack(tx, "outbox");
         return "posted";
       });
       // Only the engine's change at the turn's end rests on this mark: every

@@ -121,4 +121,5 @@ export {
   soleReaderOf,
   UPDATE_NOT_SAVED,
 } from "./use/memory-rules.ts";
+export { ownAccountStep } from "./use/own-account-ask.ts";
 export { watchViewerOf } from "./watches.ts";

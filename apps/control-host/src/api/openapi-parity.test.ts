@@ -81,6 +81,7 @@ import type {
   SessionCleanupAdminService,
   SessionOutcomeService,
   SessionOutputService,
+  SessionOwnAccountWorkService,
   SessionPushList,
   SessionRestartService,
   SessionService,
@@ -221,6 +222,7 @@ import type { ConversationRolloutAdmin } from "./routes/surface/conversation-rol
 import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
 import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-message-writes.ts";
 import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
+import { registerOwnAccountWorkRoutes } from "./routes/surface/own-account-work.ts";
 import { registerRoutineCardRoutes } from "./routes/surface/routine-cards.ts";
 import { registerShadowDayResultRoutes } from "./routes/surface/shadow-day-results.ts";
 import { registerSlackAppApprovalRoutes } from "./routes/surface/slack-app-approvals.ts";
@@ -349,6 +351,7 @@ function apiApp() {
         {} as EndingNoticeService,
         {} as AccountNoticeService,
       );
+      registerOwnAccountWorkRoutes(router, {} as SessionOwnAccountWorkService);
       registerTaskProposalStartRoutes(
         router,
         {} as ConsoleTaskProposalStart,

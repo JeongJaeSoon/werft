@@ -369,7 +369,7 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
   ),
   THREAD_NOT_ATTACHED: final(
     "invalid_request",
-    "Not posted: this session is attached to no thread to post to.",
+    "Not posted: this session has no thread, and no session others read, to post to.",
   ),
   THREAD_NOT_READ: later(
     "service_no_answer",

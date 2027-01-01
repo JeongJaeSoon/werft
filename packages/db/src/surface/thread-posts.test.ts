@@ -960,6 +960,7 @@ describe("the place of the thread's channel, read again as the post is made", ()
       workspaceId: WORKSPACE,
       agentId: AGENT,
       channelId: "C0ROOM",
+      onWeb: false,
       place: "internal",
     });
     // Shared after the requester allowed posting.

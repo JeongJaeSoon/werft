@@ -157,6 +157,7 @@ export {
   lockedTopicHidden,
   lockThreadHiding,
   proposalOfHidden,
+  sessionHiddenAt,
   threadHidden,
   threadHidingOf,
   topicHidden,
