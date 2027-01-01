@@ -107,6 +107,7 @@ type Queued = {
   preface?: { agents_md: string | null };
   refusedCalls?: RefusedCall[];
   clockNote?: string;
+  erasedFiles?: string[];
 };
 /** ISO times the input says it was queued at and first handed out at. */
 type Queue = { at: string; deliveredAt: string };
@@ -340,6 +341,7 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
       preface?: { agents_md: string | null };
       refusedCalls?: RefusedCall[];
       clockNote?: string;
+      erasedFiles?: string[];
     } = {},
   ): string {
     const turnId = String(this.nextTurn);
@@ -366,6 +368,7 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
       ...(options.clockNote === undefined
         ? {}
         : { clockNote: options.clockNote }),
+      ...(options.erasedFiles && { erasedFiles: options.erasedFiles }),
     });
     for (const wake of this.waiting.splice(0)) wake();
     return turnId;
@@ -582,6 +585,7 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
               ...(next.clockNote === undefined
                 ? {}
                 : { clock_note: next.clockNote }),
+              ...(next.erasedFiles && { erased_files: next.erasedFiles }),
               ...(this.stallAfterSec === undefined
                 ? {}
                 : { stall_after_sec: this.stallAfterSec }),

@@ -711,6 +711,10 @@ export const nextInputResponseSchema = z.object({
       // marked. A worker older than the field drops it, and the turn runs
       // with the names its message says alone.
       files: z.array(turnFileSchema).min(1).optional(),
+      // The digests of what was in files the session was handed from threads
+      // deleted since: the worker takes each copy still the same out of the
+      // workspace. A worker older than the field drops it.
+      erased_files: z.array(sha256HexSchema).min(1).optional(),
     })
     .nullable(),
   lease_expires_at: timestampSchema,

@@ -163,6 +163,31 @@ export function createPostgresSessionFiles(db: Database) {
       }));
     },
     /**
+     * The digests of files from threads deleted since. A copy of a session, or
+     * one given work by it, has what it had in its own workspace.
+     */
+    async erased(sessionId: string): Promise<string[]> {
+      const rows = rowsOf<{ sha256: string }>(
+        await db.execute(sql`
+          WITH RECURSIVE came(id) AS (
+            SELECT ${sessionId}::uuid
+            UNION
+            SELECT of.id FROM came JOIN LATERAL (
+              SELECT s.forked_from_session_id AS id FROM sessions s
+              WHERE s.id = came.id
+              UNION ALL
+              SELECT h.giver_session_id FROM agent_handoffs h
+              WHERE h.receiver_session_id = came.id
+            ) of ON of.id IS NOT NULL
+          )
+          SELECT DISTINCT o.file_sha256 AS sha256
+          FROM came JOIN session_file_origins o ON o.session_id = came.id
+          WHERE o.scope = 'sent' AND o.ts IS NULL
+          ORDER BY 1`),
+      );
+      return rows.map(({ sha256 }) => sha256);
+    },
+    /**
      * Whose app reads the file, or why nobody's does, when every message of
      * the session that has it holds it; null for one no message has, or only
      * one of a deleted request.

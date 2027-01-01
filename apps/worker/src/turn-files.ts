@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import {
   MESSAGE_FILES_MAX,
@@ -14,6 +14,8 @@ import type {
   CheckpointObjectStore,
   WorkerGatewayClient,
 } from "@werft-ai/runtime-core";
+import { digestFile } from "./file-digests.ts";
+import { entriesIn, openDirectories } from "./workspace-tree.ts";
 
 /** Where the files people attached to the session's messages are laid out. */
 export const turnFilesDirectory = (home: string) => join(home, "attachments");
@@ -91,6 +93,35 @@ const MAY_PASS: ReadonlySet<TurnFileUnread> = new Set([
 ]);
 
 /**
+ * Removes each file under `directory` whose digest is one of `digests`. A link
+ * is not followed. Answers how many could not be looked at or removed.
+ */
+async function removeCopies(
+  directory: string | Buffer,
+  digests: ReadonlySet<string>,
+): Promise<number> {
+  let failed = 0;
+  for (const { path } of await entriesIn(directory)) {
+    try {
+      const found = await lstat(path);
+      if (found.isDirectory()) failed += await removeCopies(path, digests);
+      else if (
+        found.isFile() &&
+        found.size > 0 &&
+        found.size <= TURN_FILE_MAX_BYTES &&
+        digests.has((await digestFile(path)).sha256)
+      ) {
+        await rm(path, { force: true });
+      }
+    } catch (error) {
+      // The engine's tools run beside this process: one may have taken it.
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") failed += 1;
+    }
+  }
+  return failed;
+}
+
+/**
  * The files attached to the session's messages, under the engine's HOME and
  * outside its workspace: no commit or output takes them. Each is in a folder
  * named by its id, under its own name. Nothing is unpacked here: a file is
@@ -98,6 +129,7 @@ const MAY_PASS: ReadonlySet<TurnFileUnread> = new Set([
  */
 export function sessionTurnFiles(options: {
   home: string;
+  workspace: string;
   gateway: Pick<WorkerGatewayClient, "sessionFile">;
   objects: Pick<CheckpointObjectStore, "get">;
   warn: (message: string, fields: Record<string, unknown>) => void;
@@ -110,6 +142,8 @@ export function sessionTurnFiles(options: {
   let told: { turn: string | null; ids: Set<string> } | undefined;
   const pathOf = (file: TurnFile) =>
     join(directory, file.id, savedFileName(file));
+
+  const erased = new Set<string>();
 
   // The scope of the last `take`, for a file the agent opens in that turn.
   let running: WorkerScope | undefined;
@@ -212,6 +246,26 @@ export function sessionTurnFiles(options: {
           reason: missing.get(file.id),
         })),
       );
+    },
+
+    /**
+     * Takes files with these digests out of the workspace, each digest once
+     * the workspace was gone through whole: one left is looked for again at
+     * the next turn.
+     */
+    async erase(digests: readonly string[]): Promise<void> {
+      const left = new Set(digests.filter((one) => !erased.has(one)));
+      if (left.size === 0) return;
+      try {
+        await openDirectories(options.workspace);
+        const failed = await removeCopies(options.workspace, left);
+        if (failed === 0) for (const one of left) erased.add(one);
+        else options.warn("worker.erased_files.left", { count: failed });
+      } catch (error) {
+        options.warn("worker.erased_files.left", {
+          error_name: error instanceof Error ? error.name : "UnknownError",
+        });
+      }
     },
 
     /**

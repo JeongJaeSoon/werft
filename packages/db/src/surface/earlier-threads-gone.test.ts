@@ -192,8 +192,17 @@ test("[보안] a thread deleted takes its words and files out of the one that go
   ]);
   await db.execute(sql`UPDATE sessions
     SET checkpoint_collection_settled_at = now() WHERE id = ${next}::uuid`);
-  await deleted(await deletedBy(db, world, owner, first.topicId));
+  const copy = await copyOf(next, 1, []);
+  const erased = (of: string) => createPostgresSessionFiles(db).erased(of);
+  const booked = await deletedBy(db, world, owner, first.topicId);
+  expect(await erased(next)).toEqual([]);
+  await deleted(booked);
   expect(await rowsHolding(db, words[0])).toEqual({});
+  // Its worker takes them out of its workspace, and a copy's out of that one.
+  expect([await erased(next), await erased(copy)]).toEqual([
+    [a.sha256],
+    [a.sha256],
+  ]);
   expect(await told(next)).toContain(words[1]);
   expect(nameless(await filesOf(next))).toEqual(["own.txt", b.name]);
   // The collection of stored objects looks at the session again.

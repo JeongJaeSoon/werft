@@ -1,6 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionFileAnswer, WorkerScope } from "@werft-ai/contracts";
@@ -27,11 +36,13 @@ function stage(
   openWaitMs?: number,
 ) {
   const home = mkdtempSync(join(tmpdir(), "turn-files-"));
-  homes.push(home);
+  const workspace = mkdtempSync(join(tmpdir(), "turn-files-workspace-"));
+  homes.push(home, workspace);
   const asked: string[] = [];
   const warned: string[] = [];
   const files = sessionTurnFiles({
     home,
+    workspace,
     gateway: {
       async sessionFile({ file_id }) {
         asked.push(file_id);
@@ -55,7 +66,13 @@ function stage(
     warn: (message) => warned.push(message),
     ...(openWaitMs !== undefined && { openWaitMs }),
   });
-  return { files, asked, warned, directory: turnFilesDirectory(home) };
+  return {
+    files,
+    asked,
+    warned,
+    workspace,
+    directory: turnFilesDirectory(home),
+  };
 }
 
 const stored = (key: string, kind: "txt" | "png" = "txt") =>
@@ -303,4 +320,49 @@ test("a file no message has any more is taken out", async () => {
   ]);
   await files.take(SCOPE, [{ id: "F2", name: "b" }]);
   expect(readdirSync(directory)).toEqual(["F2"]);
+});
+
+const sha256 = (text: string) =>
+  createHash("sha256").update(text).digest("hex");
+
+test("[보안] a file of a thread deleted since is taken out of the workspace wherever it was copied, and one that was changed stays", async () => {
+  const { files, workspace, warned } = stage({});
+  const at = (...path: string[]) => join(workspace, ...path);
+  const theirs = `form ${randomUUID()}`;
+  mkdirSync(at("out", "deep"), { recursive: true });
+  const outside = mkdtempSync(join(tmpdir(), "turn-files-outside-"));
+  homes.push(outside);
+  writeFileSync(join(outside, "form.md"), theirs);
+  symlinkSync(outside, at("linked"));
+  const copies = [at("form.md"), at("out", "deep", "다른 이름.md")];
+  for (const copy of copies) writeFileSync(copy, theirs);
+  const kept = [at("out", "filled.md"), at("empty")];
+  writeFileSync(at("out", "filled.md"), `${theirs}, filled in`);
+  writeFileSync(at("empty"), "");
+
+  await files.erase([]);
+  expect(copies.map((path) => existsSync(path))).toEqual([true, true]);
+  await files.erase([sha256(theirs), sha256("")]);
+  expect(copies.map((path) => existsSync(path))).toEqual([false, false]);
+  expect(kept.map((path) => existsSync(path))).toEqual([true, true]);
+  expect(existsSync(join(outside, "form.md"))).toBe(true);
+
+  // Another thread deleted while the same worker runs on.
+  const another = `second ${randomUUID()}`;
+  writeFileSync(at("second.md"), another);
+  await files.erase([sha256(theirs), sha256(another)]);
+  expect(existsSync(at("second.md"))).toBe(false);
+  expect(warned).toEqual([]);
+});
+
+test("a workspace that could not be gone through is at the next turn", async () => {
+  const { files, workspace, warned } = stage({});
+  const text = `form ${randomUUID()}`;
+  rmSync(workspace, { recursive: true });
+  await files.erase([sha256(text)]);
+  expect(warned).toEqual(["worker.erased_files.left"]);
+  mkdirSync(workspace);
+  writeFileSync(join(workspace, "form.md"), text);
+  await files.erase([sha256(text)]);
+  expect(readdirSync(workspace)).toEqual([]);
 });

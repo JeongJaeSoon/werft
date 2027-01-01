@@ -260,6 +260,8 @@ export type WorkerHostOptions = {
       scope: WorkerScope,
       files: readonly TurnFile[] | undefined,
     ): Promise<string | undefined>;
+    /** Takes files with these digests out of the workspace. Never throws. */
+    erase(digests: readonly string[]): Promise<void>;
   };
   /**
    * Checks the files a completed turn's agent picked to send against the
