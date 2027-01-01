@@ -445,13 +445,13 @@ Job が 240 秒以内に終わらないと、設置やアップグレードが�
 
 ### ノードのポートの行を読む [#node-ports]
 
-ネットワークプラグインによっては、worker NetworkPolicy があっても worker が自分のノードのアドレスに届くことがあります。手順 3 の Job はノードの IPv4 アドレスで kubelet ポート `10250` と ssh ポート `22` にも接続を試し、判定の行の前に結果を残します。ノードの IPv6 アドレスとほかのポートは試さず、EKS ではまだ測定していません。IPv6 は下の[ネットワークプラグインの設定](#node-ipv6)で確認します。**判定が `isolated` でも、この行を別に読みます。**
+ネットワークプラグインによっては、worker NetworkPolicy があっても worker が自分のノードのアドレスに届くことがあります。手順 3 の Job はノードの IPv4 アドレスと IPv6 アドレスで kubelet ポート `10250` と ssh ポート `22` にも接続を試し、判定の行の前に結果を残します。IPv6 の行には `over IPv6` が入ります。ほかのポートは試さず、EKS ではまだ測定していません。**判定が `isolated` でも、この行を別に読みます。**
 
 | 行 | 意味 | 対処 |
 | --- | --- | --- |
-| `WARNING  node port <ポート> answers …` | worker ラベルを付けた Pod から、自分のノードのそのポートに接続できた | ネットワークプラグインの host ポリシー（対応している場合）やノードのファイアウォールで、Pod からそのポートへの経路を塞ぎます。塞げない場合は、kubelet の anonymous 認証が無効で authorization の方式が `AlwaysAllow` でないことを確認し、ssh が不要なノードでは ssh サーバーを止めます |
-| `ok       node port <ポート> blocked (no answer)` | ノードの IPv4 アドレスから 5 秒以内に応答がなかった | [ネットワークプラグインの設定](#node-ipv6)を確認します |
-| `UNKNOWN  node port <ポート> was not determined: …` | 確認できなかった。塞がれているという意味ではありません。 | 確認が早く終わった場合は、まず判定表の `unproven` を直します。それ以外は、ノードでそのポートを待ち受けるプログラムの有無とネットワークポリシーを確認します |
+| `WARNING  node port <ポート> answers …` | worker ラベルを付けた Pod から、自分のノードのそのポートに接続できた | `over IPv6` があれば、まず[ネットワークプラグインの設定](#node-ipv6)を確認します。それ以外は、ネットワークプラグインの host ポリシー（対応している場合）やノードのファイアウォールで、Pod からそのポートへの経路を塞ぎます。塞げない場合は、kubelet の anonymous 認証が無効で authorization の方式が `AlwaysAllow` でないことを確認し、ssh が不要なノードでは ssh サーバーを止めます |
+| `ok       node port <ポート> … blocked (no answer)` | 5 秒以内に応答がなかった。`over IPv6` があれば、試したすべての IPv6 アドレスでそうだった | なし |
+| `UNKNOWN  node port <ポート> … was not determined: …` | 確認できなかった。塞がれているという意味ではありません。 | 確認が早く終わった場合は、まず判定表の `unproven` を直します。`this Pod has no IPv6 address` は Pod に IPv6 がないため試さなかったという意味で、対処は不要です。`an IPv6 address of the node is not known` なら、[ネットワークプラグインの設定](#node-ipv6)を自分で確認します。それ以外は、ノードでそのポートを待ち受けるプログラムの有無とネットワークポリシーを確認します |
 
 ログを読めない場合は、同じ `VERSION` で手順 4 のコマンドをもう一度実行します。Job は設置・アップグレードのたびに新しく作られます。
 
