@@ -34,6 +34,9 @@ export const TURN_INTERRUPT_REASON = "turn_interrupted";
 // The same, gone with a worker that said nothing of it: the control plane
 // writes the event, with no command to name.
 export const WORKER_GONE_REASON = "worker_gone";
+// The same, stopped while another person's turn ran on: whoever asked for it
+// may not ask any more. It says nothing of other work the worker runs.
+export const ASKER_GONE_REASON = "asker_gone";
 // The field the control plane stores beside such an event (`events.neutral`)
 // when a person had stopped the work and the worker, of a release that is not
 // told so, gave a seat handover as its reason.
@@ -321,11 +324,12 @@ export function stoppedForWorkerChange(data: unknown): boolean {
   return asRecord(data)?.reason === WORKER_CHANGE_REASON;
 }
 
-/** Whether the work went with its worker, which named none of it. */
-export function stoppedWithWorker(data: unknown): boolean {
+/** Whether the work is only said to have stopped early, with no command named. */
+export function stoppedEarly(data: unknown): boolean {
+  const reason = asRecord(data)?.reason;
   return (
     stoppedBackgroundCommands(data) !== null &&
-    asRecord(data)?.reason === WORKER_GONE_REASON
+    (reason === WORKER_GONE_REASON || reason === ASKER_GONE_REASON)
   );
 }
 

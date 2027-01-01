@@ -743,6 +743,10 @@ export const heartbeatResponseSchema = z.object({
   auth_revision: epochSchema.optional(),
   control_pending: z.boolean(),
   notes: z.array(z.string()).optional(),
+  // Ended turns of this attempt whose background work stops now, while another
+  // turn runs on. Said with every beat until then. A worker that does not know
+  // it stops that work once the open turn has ended.
+  stop_work_of: z.array(turnIdSchema).min(1).optional(),
 });
 
 const v = sessionEventVariants;

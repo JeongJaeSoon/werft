@@ -1,4 +1,5 @@
 import {
+  ASKER_GONE_REASON,
   BACKGROUND_TASKS_STOPPED_SUBTYPE,
   MCP_TOOL_PREFIX,
   WERFT_MCP_SERVER,
@@ -95,9 +96,13 @@ const tellsWhole = (of: AfterTurnResultAlias) =>
 // and little follows it: no more events than this are read for it.
 const STOP_NOTICE_WITHIN = 200;
 
-/** Whether `x` says that its worker stopped background work. */
+/**
+ * Whether `x` says that its worker stopped background work: all it ran, so
+ * not one that stopped only an earlier asker's and ran on.
+ */
 const saysStopped = (x: SQL) => sql`${x}.type = 'system'
-  AND ${x}.payload ->> 'subtype' = ${BACKGROUND_TASKS_STOPPED_SUBTYPE}`;
+  AND ${x}.payload ->> 'subtype' = ${BACKGROUND_TASKS_STOPPED_SUBTYPE}
+  AND ${x}.payload ->> 'reason' IS DISTINCT FROM ${ASKER_GONE_REASON}`;
 
 /**
  * Whether the work result `e` left running was over before `until` (an event

@@ -21,10 +21,10 @@ import {
   replacedBaseOf,
   stashLeftOutOf,
   stoppedBackgroundCommands,
+  stoppedEarly,
   stoppedForSeatHandover,
   stoppedForWorkerChange,
   stoppedWithTurn,
-  stoppedWithWorker,
   type UnsavedFor,
   unrestoredPathsOf,
   unsavedWorkOf,
@@ -407,8 +407,8 @@ function lostBranchesMessage({
     : message("session.event.mergedBranchesLost", { names });
 }
 
-/** The words for one whose work went with its worker, which names no command. */
-export const BACKGROUND_WENT_WITH_WORKER =
+/** The words for one that names no command (`stoppedEarly`). */
+export const BACKGROUND_STOPPED_EARLY =
   "session.event.backgroundTasksStopped.workerGone";
 
 /** The words for a `background_tasks_stopped` event, by why the work stopped. */
@@ -889,8 +889,8 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
         summary: [message("session.event.continuedFromSave", { savedAt })],
       };
     }
-    if (stoppedWithWorker(data)) {
-      return { label, summary: [message(BACKGROUND_WENT_WITH_WORKER)] };
+    if (stoppedEarly(data)) {
+      return { label, summary: [message(BACKGROUND_STOPPED_EARLY)] };
     }
     const stopped = stoppedBackgroundCommands(data);
     if (stopped !== null && stopped.length > 0) {

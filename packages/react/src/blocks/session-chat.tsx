@@ -1,6 +1,6 @@
 import {
   addEventText,
-  BACKGROUND_WENT_WITH_WORKER,
+  BACKGROUND_STOPPED_EARLY,
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   backgroundTasksStoppedKey,
   continuesText,
@@ -16,7 +16,7 @@ import {
   type SessionDetail,
   type SettledRequest,
   stoppedBackgroundCommands,
-  stoppedWithWorker,
+  stoppedEarly,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   type TurnSummary,
@@ -535,8 +535,8 @@ export function chatItems(
       const stopped = stoppedBackgroundCommands(payload.data);
       // Only the checked names go in: an engine_event beside them would
       // otherwise steer presentTurnEvent to its own summary.
-      const text = stoppedWithWorker(payload.data)
-        ? turnSummaryText([{ key: BACKGROUND_WENT_WITH_WORKER }], formatMessage)
+      const text = stoppedEarly(payload.data)
+        ? turnSummaryText([{ key: BACKGROUND_STOPPED_EARLY }], formatMessage)
         : stopped !== null && stopped.length > 0
           ? turnSummaryText(
               [

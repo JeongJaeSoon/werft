@@ -41,6 +41,7 @@ import {
 import { claimScope, type WorkerCheckpointPort } from "./checkpoint.ts";
 import { LEASE_SAFETY_MARGIN_MS } from "./config.ts";
 import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
+import { EarlierWork } from "./earlier-work.ts";
 import { EventPublisher } from "./event-publisher.ts";
 import { Heartbeat } from "./heartbeat.ts";
 import { agentsMdPreface } from "./instruction-files.ts";
@@ -91,6 +92,7 @@ import {
   limitTerminal,
   logFinalized,
   MEMORY_HARVEST_BUDGET_MS,
+  OUTSIDE_TURN_CHECKPOINT,
   PARK_NOT_NOW_MAX,
   RELEASE_RESERVE_MS,
   type RuntimeWarning,
@@ -216,6 +218,7 @@ export class WorkerHost {
   private readonly startup: WorkerStartup;
   private readonly approvals: TurnApprovals;
   private readonly owedCapture: OwedCapture;
+  private earlierWork: EarlierWork | undefined;
   private readonly wakeups: WakeupNotices;
 
   constructor(options: WorkerHostOptions) {
@@ -507,6 +510,18 @@ export class WorkerHost {
       requestOf: (localId) => this.pending?.requestOf(localId),
       enqueue: (...audit) => publisher.audit(...audit),
     });
+    this.earlierWork = new EarlierWork({
+      attemptId: this.scope.attempt_id,
+      engines: this.options.engines,
+      logger: this.logger,
+      publisher,
+      stopWaitMs:
+        this.options.outsideTurnCheckpoint?.stopSignalWaitMs ??
+        OUTSIDE_TURN_CHECKPOINT.stopSignalWaitMs,
+      openTurn: () =>
+        this.turn?.closed === false && !this.turn.cut ? this.turn.turnId : null,
+      sleep: (ms) => this.sleep(ms),
+    });
     this.heartbeat = new Heartbeat({
       gateway: this.options.gateway,
       scope: () => this.scope,
@@ -530,6 +545,11 @@ export class WorkerHost {
           not_found_beats: beats,
         }),
       onControlPending: () => this.pending?.poll(true),
+      onStopWorkOf: (turns) => {
+        if (this.engine !== undefined && this.stopping === undefined) {
+          void this.earlierWork?.stop(this.engine, turns);
+        }
+      },
       transcript: () => transcriptReportOf(this.checkpoints, this.mirrorError),
     });
     this.options.gateway.holdWhile?.(() => this.ownershipUnconfirmed);
@@ -1421,6 +1441,12 @@ export class WorkerHost {
       ].filter((line) => line !== undefined);
       const message = [...lines, input.message].join("\n\n");
       const words = { message, note: input.clock_note };
+      await this.untilAbandoned(
+        this.earlierWork?.turnStarts(
+          run,
+          this.owedCapture.lastFinalizedTurnId,
+        ) ?? Promise.resolve(),
+      );
       await this.deliver(run, turn, words, checking);
       if (turn.sent) {
         this.wakeups.lineSent();

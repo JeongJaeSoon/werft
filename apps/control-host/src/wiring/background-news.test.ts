@@ -650,6 +650,32 @@ describe("work that ends with no word of its end", () => {
     },
   );
 
+  test("a turn that ended well stands done, though work of an earlier asker was stopped while it ran", async () => {
+    const at = await work();
+    await leavesWork(at);
+    await nextTurn(at, "completed");
+    await write(
+      at,
+      2,
+      [
+        [
+          "system",
+          {
+            type: "system",
+            subtype: "background_tasks_stopped",
+            commands: ["npm test"],
+            reason: "asker_gone",
+          },
+        ],
+      ],
+      null,
+    );
+    await answers(at, said("Here it is."));
+    await saved(at);
+    await passes();
+    expect(await progress(at)).toBe(DONE);
+  });
+
   test("what its worker stopped once it had said that none was left is told as left on", async () => {
     const at = await work();
     await leavesWork(at);

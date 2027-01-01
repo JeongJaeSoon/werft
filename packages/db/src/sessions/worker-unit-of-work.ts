@@ -253,6 +253,7 @@ import {
 } from "./restore-failures.ts";
 import { completeResume, failResume } from "./resume-control.ts";
 import { noteRetiredCatalogMcp } from "./retired-catalog-mcp-note.ts";
+import { workOfGoneAskers } from "./revoked-turns.ts";
 import { sameEvent } from "./same-event.ts";
 import { recordPendingReason } from "./save-block-row.ts";
 import { UNSAVED_TOLD_CLEARED } from "./saved-point.ts";
@@ -2234,7 +2235,17 @@ export function createPostgresWorkerUnitOfWork(
       );
     },
 
-    heartbeatAtomic: writeBeat,
+    async heartbeatAtomic(input, gone) {
+      const beat = await writeBeat(input, gone);
+      if (beat.outcome !== "ok" || beat.askerGone !== true) return beat;
+      // Never at the cost of the lease: one not read in time comes with the
+      // next beat.
+      const stopWorkOf = await Promise.race([
+        workOfGoneAskers(db, input.fence).catch(() => []),
+        new Promise<string[]>((resolve) => setTimeout(resolve, 1_000, [])),
+      ]);
+      return { ...beat, stopWorkOf };
+    },
 
     commitEventsAtomic(input: CommitEventsInput): Promise<CommitEventsResult> {
       const { fence } = input;
