@@ -1810,7 +1810,7 @@ exports[`컴포넌트 갤러리 360px 1`] = `
       <span class="flex min-w-0 flex-1 flex-col">
         <span data-slot="phone-header-title" class="truncate font-semibold text-part tracking-[-0.015em] has-[+:not(:empty)]:leading-5">수신함</span>
       </span>
-      <span class="flex flex-none items-center gap-2">
+      <span class="flex flex-none items-center gap-2 [&amp;_[data-size=icon-sm]>svg]:size-5 [&amp;_[data-size=icon-sm]]:size-9">
         <button type="button" aria-label="새 대화" title="새 대화" data-slot="phone-header-button" class="inline-grid size-9 flex-none place-items-center rounded-control text-muted-foreground no-underline hover:bg-hover hover:text-foreground [&amp;>svg]:size-5 [&amp;>svg]:stroke-[1.5] relative max-lg:after:absolute max-lg:after:top-1/2 max-lg:after:left-1/2 max-lg:after:h-11 max-lg:after:min-h-full max-lg:after:w-full max-lg:after:min-w-11 max-lg:after:-translate-1/2 max-lg:after:content-[''] focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2">
           <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-square-pen lucide-pen-box lucide-edit lucide-pen-square" aria-hidden="true">
             <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7">
