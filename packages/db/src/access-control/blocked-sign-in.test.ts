@@ -34,6 +34,7 @@ import {
   signInWithExternalIdentity,
 } from "./identity.ts";
 import { createPostgresInviteStore } from "./invites.ts";
+import { createPostgresLoginSettingsStore } from "./login-settings.ts";
 
 const HOUR = 3_600_000;
 const ISSUER = "https://idp.example.invalid";
@@ -243,6 +244,38 @@ describe("[보안] an owner blocked as Slack deactivated their account", () => {
     expect(await signsIn(owner)).toBe(true);
     expect(await makesKey(owner)).toBe("actor_inactive");
   });
+
+  test.each([
+    ["open", "the primary owner", false],
+    ["closed", "the primary owner", true],
+    ["closed", "another owner", false],
+  ] as const)(
+    "the status says they are blocked, and whether they come in all the same: passwords %s, held by %s",
+    async (passwords, holder, comesIn) => {
+      if (passwords === "closed") {
+        await closePasswords(
+          idOf(
+            holder === "another owner"
+              ? await person(db, workspaceId, "owner")
+              : owner,
+          ),
+        );
+      }
+      const status = async () => {
+        const { emergencyLogin } =
+          await createPostgresLoginSettingsStore(db).read();
+        const { ready, blocked } = emergencyLogin;
+        expect(ready).toBe(await signsIn(owner));
+        return { ready, blocked };
+      };
+      const before = await status();
+      expect(before.blocked).toBe(false);
+      await slackSays(true);
+      expect(await status()).toEqual({ ready: comesIn, blocked: true });
+      await slackSays(false);
+      expect(await status()).toEqual(before);
+    },
+  );
 
   test("whoever holds that password is only blocked too, primary owner or not", async () => {
     await db

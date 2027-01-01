@@ -77,8 +77,11 @@ export type SeenAccount = { slackUserId: string; deactivated: boolean };
 export type MemberAccessNotice =
   /** `agents`: the names of those left with no active manager. */
   | { how: "disabled"; invites: number; agents: string[] }
-  /** Only their sign-ins ended: the workspace cannot do without them. */
-  | { how: "blocked" }
+  /**
+   * Only their sign-ins ended: the workspace cannot do without them.
+   * `primary_owner`: only as they are that, another owner can sign in.
+   */
+  | { how: "blocked"; primary_owner?: true }
   /** Nothing ended: another Slack account of theirs is not deactivated. */
   | { how: "still_in" };
 

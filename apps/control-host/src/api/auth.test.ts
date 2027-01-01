@@ -1541,7 +1541,12 @@ describe("primary owner transfer", () => {
       loginSettings: {
         read: async () => ({
           passwordLogin,
-          emergencyLogin: { userId: null, email: null, ready: false },
+          emergencyLogin: {
+            userId: null,
+            email: null,
+            ready: false,
+            blocked: false,
+          },
           enabledProviders: 1,
         }),
       },
@@ -2192,6 +2197,7 @@ describe("login lockout", () => {
           userId: stillSignsIn,
           email: "owner@example.com",
           ready: true,
+          blocked: false,
         },
         enabledProviders: 1,
       }),

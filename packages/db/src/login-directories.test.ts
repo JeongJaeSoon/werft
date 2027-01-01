@@ -959,6 +959,42 @@ describe("the primary owner and the only one", () => {
     ]);
   });
 
+  test.each(["slack", "provider"] as const)(
+    "the other owners are told who is only kept from signing in as the primary owner, by the word of %s",
+    async (by) => {
+      await noticesOn();
+      await makePrimary(db, w.member);
+      await named(w.member, "Kim");
+      if (by === "slack") {
+        await slackSays(true);
+        expect(await told()).toMatchObject([
+          {
+            kind: "member_access_ended",
+            facts: { how: "blocked", member_name: "Kim", primary_owner: true },
+          },
+        ]);
+        return;
+      }
+      const { says, add } = await directory(db, key, w.member, "scim");
+      await says(await add(theirs()), false);
+      // Gathered with what is said of another since.
+      const other = await person(db, w.workspaceId, "member");
+      await named(other, "Lee");
+      const userName = addressOf(other);
+      await says(await add(account({ externalId: "e-2", userName })), false);
+      expect(await told()).toMatchObject([
+        {
+          kind: "company_accounts_off",
+          facts: {
+            disabled: ["Lee"],
+            blocked: ["Kim"],
+            blocked_primary_owner: "Kim",
+          },
+        },
+      ]);
+    },
+  );
+
   test("are disabled by it once the role is somebody else's", async () => {
     await makePrimary(db, w.member);
     const { says, add, providerId } = await directory(

@@ -126,7 +126,7 @@ Stopping the scheduler does not end the workers that are running.
 
 If the [primary owner](/members#primary-owner) knows their password, they sign in with **Emergency login** on the console's `/login` and turn off or fix the broken provider under **Workspace settings > Manage > Sign-in**. Only when that is not possible, use the commands below in the API container.
 
-1. Look at the current state. `email` in `emergency_login` is the person who can use the emergency login, and `ready` says whether they can come in now.
+1. Look at the current state. `email` in `emergency_login` is the person who can use the emergency login, and `ready` says whether the primary owner can come in with a password now. When `login_blocked` is `true`, the primary owner's [login is blocked](/members) because their account was turned off in the company's login service or Slack. If password login is open, `ready` is `false` then too, and comes back once the block is lifted. While password login is closed, the emergency login works even when it is blocked.
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
@@ -311,7 +311,7 @@ The Compose database starts with these settings on. Put them in a database you r
 ## Verify [#확인]
 
 - **Session recovery**: after resuming, check that a new turn carries on the earlier conversation.
-- **Sign-in recovery**: in `login-recovery.ts status`, check `password_login`, `emergency_login.ready`, and `enabled` for each provider. What the commands changed is in the database's `receipts` table as `operator_cli`.
+- **Sign-in recovery**: in `login-recovery.ts status`, check `password_login`, `ready` and `login_blocked` in `emergency_login`, and `enabled` for each provider. What the commands changed is in the database's `receipts` table as `operator_cli`.
 - **Master key**: check that `done` is `true` and `stopped` is `null` in the output. The turns in `skipped_turn_ids` could not be opened before either; keep them in the incident record too.
 - **Slow database**: after your fix, check that connections are within the budget and that `duration:` and `still waiting` appear less.
 
