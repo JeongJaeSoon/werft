@@ -504,14 +504,14 @@ export const RECEIPT_READERS: Record<ReceiptOperation, Readers> = {
   ),
   ...read(
     { user: either(personItIsOn, may("member.manage")) },
-    "link_account",
-    "unlink_account",
     "unlink_company_account",
     "change_member_role",
     "issue_password_reset",
     "reset_password",
     "lock_login",
   ),
+  // By whose account it is, whoever linked it.
+  ...read({ user: personItIsOn }, "link_account", "unlink_account"),
   ...read(
     { workspace: either(thatPerson, may("member.manage")) },
     "link_login_method",

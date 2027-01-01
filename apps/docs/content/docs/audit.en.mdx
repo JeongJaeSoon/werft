@@ -14,6 +14,7 @@ Filter by period, kind, person and agent in the console's **Audit log**. Click a
 - Consecutive reads by one person, and consecutive rows that are the same in everything, fold into one row with the first and last time. Refusals, failures and anything done with a reason on record stay apart.
 - "(name not shown)" beside a target means the target was deleted or you cannot see it.
 - Even with the list open to you, [the content of one record](/integrations/github-work#receipts) is read only by people who can see the session or setting it is about.
+- When someone connects or disconnects an MCP server or a Slack or GitHub account of their own, the list shows only who did what and when. It does not name the server or the outside account, and only that person reads the content of the record.
 - If the last line of an exported NDJSON file is not `{"kind":"end","rows":N}`, the file is incomplete. Continue from the `cursor` of the last line you received.
 - Records show for 90 days by default. The primary owner can set 30 to 3650 days. After that they only leave the screen and stay in the database. To let your company's SIEM read them, keep [a copy in a bucket](/run-server/self-hosting/reference/storage#감사-기록의-사본).
 - Rows of the audit log cannot be edited. While records cannot be written, requests are refused too (`503`).

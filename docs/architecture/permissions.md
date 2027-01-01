@@ -354,9 +354,11 @@ DB의 표와 열 이름은 역할의 이름이 바뀌기 전의 것이 남아 �
 - 그 일을 한 사람이나 키는 내용을 볼 권한이 없어져도 결과는 읽는다. 결과는 상태, 시각, 대상의 번호, 오류의 `code`다. `result`는 null이고 `error.message`는 정해진 문장이다.
 - `set_workspace_mcp_tools`는 두 곳에서 쓴다. 워크스페이스의 도구 규칙을 바꾼 것(`after`가 있다)은 오너가, 한 사람이 자기 연결의 도구를 켠 것(`subject`가 그 사람이다)은 본인만 읽는다. 어느 쪽인지 알 수 없으면 아무도 읽지 못한다.
 - `revoke_mcp_token`은 `subject`로 나눈다. 한 사람의 연결이면 그 사람만, 에이전트나 워크스페이스의 연결이면 오너가 읽는다. `subject`가 없거나 모르는 값이면 아무도 읽지 못한다. 비활성화한 멤버의 토큰을 끊었다고 오너가 누른 기록(`confirm_mcp_token_revoked`)은 그 멤버와 오너가 읽는다.
+- Slack이나 GitHub 계정을 연결하고 끊은 기록(`link_account`, `unlink_account`)은 그 계정의 주인만 읽는다. 누른 사람이 아니라 대상의 `user_id`로 정하고, 그것이 없으면 아무도 읽지 못한다.
 - 읽는 사람에게도 볼 수 없는 것의 번호는 나오지 않는다. 비공개 채널은 그 채널에 있는 사람에게만(오너와 에이전트 관리자도 같다), 세션과 대화는 그것을 보는 사람에게만 나온다(`receipt-places.ts`). 쓸 수 없는 에이전트의 id도 나오지 않는다(`receipt-agent-refs.ts`).
 - 사람의 메일 주소는 기록에 넣지 않는다. 쓸 때, 읽을 때, 내보낼 때가 모두 같다(`receipt-addresses.ts`).
 - 감사 기록 목록의 권한(`audit_log.read`)은 목록에 있는 것까지만 보여 준다. 그 번호로 내용을 읽는 권한은 아래 표가 따로 정한다.
+- 사람이 자기 계정이나 MCP 서버를 연결하고 끊은 줄은 목록과 내려받기에 누가, 언제, 무엇을 했는지만 나온다. 바깥 계정의 번호와 로그인 이름, 서버 이름은 나오지 않는다. 폐기한 토큰의 서버 이름은 에이전트나 워크스페이스의 연결일 때만 나오고, 누구의 연결인지 모르면 나오지 않는다(`audit-events.ts`의 `tokenRevocation`).
 
 "조건부"는 그 세션이나 대화를 볼 수 있을 때, "결과만"은 위의 결과만 읽는다는 뜻이다. "다른 멤버"는 그 일을 하지 않았고 에이전트와 관계가 없는 멤버다. `tests/receipt-readers.test.ts`가 이 표를 실제 판정과 견준다. 규칙이 바뀌면 `bun scripts/receipt-readers.ts`로 표의 줄을 다시 출력해 옮긴다.
 
@@ -418,7 +420,9 @@ DB의 표와 열 이름은 역할의 이름이 바뀌기 전의 것이 남아 �
 | `set_team_managing_channel` | 팀 | 예 | 예 | 예 | 예 | — | 결과만 | — | — |
 | `bootstrap_owner`, `recover_owner`, `set_primary_owner`, `transfer_primary_owner`, `set_workspace_permissions` | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
 | `disable_member`, `enable_member`, `disable_user`, `enable_user`, `block_member`, `unblock_member`, `finish_disable_member`, `note_slack_deactivation` | 다른 사람 | 예 | 예 | — | — | — | 결과만 | — | — |
-| `link_account`, `unlink_account`, `unlink_company_account`, `change_member_role`, `issue_password_reset`, `reset_password`, `lock_login` | 다른 사람 | 예 | 예 | — | — | — | 결과만 | — | — |
+| `unlink_company_account`, `change_member_role`, `issue_password_reset`, `reset_password`, `lock_login` | 다른 사람 | 예 | 예 | — | — | — | 결과만 | — | — |
+| ┗ 위와 같음 | 자기 | 예 | 예 | 예 | 예 | 예 | 예 | — | — |
+| `link_account`, `unlink_account` | 다른 사람 | — | — | — | — | — | 결과만 | — | — |
 | ┗ 위와 같음 | 자기 | 예 | 예 | 예 | 예 | 예 | 예 | — | — |
 | `link_login_method`, `unlink_login_method`, `rename_self` | 워크스페이스 | 예 | 예 | — | — | — | 예 | — | — |
 | `invite_member`, `revoke_invite` | 초대 | 예 | 예 | — | — | — | 결과만 | — | — |

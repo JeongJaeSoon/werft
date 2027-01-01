@@ -198,6 +198,40 @@ test("how a token ended is read by whose connection it was, and by the owners fo
   }
 });
 
+test("a linked account is read by whose it is alone, whoever linked it, and by nobody when it does not say whose", async () => {
+  const of = (target: unknown) =>
+    (["link_account", "unlink_account"] as const).map((operation) =>
+      onWorkspace({
+        operation,
+        target_ref: target as ReceiptRead["target_ref"],
+      }),
+    );
+  const readBy = (
+    who: "primary" | "outside",
+    receipt: ReceiptRead,
+    did: boolean,
+  ) =>
+    readsReceipt(receipt, callerOf(who), {
+      did,
+      routineAgent: null,
+      allows: async () => true,
+    });
+  for (const receipt of of({
+    user_id: PEOPLE.outside,
+    workspace_id: WORKSPACE,
+  })) {
+    expect(await readBy("outside", receipt, false)).toBe(true);
+    expect(await readBy("primary", receipt, true)).toBe(false);
+  }
+  for (const receipt of [
+    ...of({ user_id: null, workspace_id: WORKSPACE }),
+    ...of(onWorkspace({}).target_ref),
+  ]) {
+    expect(await readBy("outside", receipt, true)).toBe(false);
+    expect(await readBy("primary", receipt, true)).toBe(false);
+  }
+});
+
 test("doing it lets a key read only a start of its own that failed", async () => {
   const whole: string[] = [];
   for (const operation of RECEIPT_OPERATION_VALUES) {

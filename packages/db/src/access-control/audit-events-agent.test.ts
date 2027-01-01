@@ -170,6 +170,38 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
     ]);
   });
 
+  test.each([
+    ["the workspace's", "workspace", true],
+    ["an agent's", `agent:${randomUUID()}`, true],
+    ["a person's", `user:${randomUUID()}`, false],
+    ["nobody's on record", undefined, false],
+    ["nobody's, said as null", null, false],
+    ["an agent's with no id", "agent:", false],
+    ["of a kind not known", `team:${randomUUID()}`, false],
+    ["that only begins like the workspace's", "workspace:1", false],
+    ["that only ends like an agent's", `my agent:${randomUUID()}`, false],
+  ])(
+    "a revoked token's row names the server only of a shared connection: %s",
+    async (_, subject, named) => {
+      const ownerId = await workspace();
+      await receipt(ownerId, {
+        operation: "revoke_mcp_token",
+        targetRef: { resource: { kind: "workspace", id: ownerId } },
+        result: { subject, name: "linear", outcome: "revoked" },
+        actor: null,
+      });
+      const { items } = await createPostgresAuditLogReader(db).page(
+        ownerId,
+        {},
+        undefined,
+        10,
+      );
+      expect(items.map((row) => row.token_revocation)).toEqual([
+        { server: named ? "linear" : null, outcome: "revoked" },
+      ]);
+    },
+  );
+
   const own = (operation: string, result: Record<string, unknown> = {}) =>
     [operation, result] as const;
   const from = (kind: string, user: string | null = null) => ({

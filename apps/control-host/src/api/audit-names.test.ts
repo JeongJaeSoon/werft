@@ -120,6 +120,26 @@ const told = {
   /** Of `inside`'s own connection. */
   ownTools: randomUUID(),
 };
+/** Of `inside`'s accounts and connections, and beside them others' tokens. */
+const personal = {
+  /** By `admin`, on the account of `inside`. */
+  linked: randomUUID(),
+  unlinked: randomUUID(),
+  connected: randomUUID(),
+  disconnected: randomUUID(),
+  ended: randomUUID(),
+  /** It does not say whose it was. */
+  endedOfNobody: randomUUID(),
+  endedOfAgent: randomUUID(),
+  endedOfWorkspace: randomUUID(),
+};
+const ACCOUNT = {
+  provider: "github",
+  external_tenant: "tenant-of-inside",
+  external_user_id: "account-of-inside",
+  login: "login-of-inside",
+};
+const OWN_SERVER = "server-of-inside";
 const MAIL_DOMAIN = "directory.example.invalid";
 const by = (id: string) => ({
   principal: { kind: "user" as const, id },
@@ -400,6 +420,44 @@ beforeAll(async () => {
         turned_on: 1,
       },
     },
+    ...(
+      [
+        ["linked", "link_account", people.admin],
+        ["unlinked", "unlink_account", people.inside],
+      ] as const
+    ).map(([of, operation, actor]) => ({
+      ...onWorkspace,
+      id: personal[of],
+      operation,
+      actor: by(actor),
+      targetRef: { user_id: people.inside, workspace_id: WORKSPACE },
+      result: ACCOUNT,
+    })),
+    ...(
+      [
+        ["connected", "connect_workspace_mcp_server"],
+        ["disconnected", "disconnect_workspace_mcp_server"],
+      ] as const
+    ).map(([of, operation]) => ({
+      ...onWorkspace,
+      id: personal[of],
+      operation,
+      actor: by(people.inside),
+      result: { subject: `user:${people.inside}`, name: OWN_SERVER },
+    })),
+    ...(
+      [
+        ["ended", { subject: `user:${people.inside}`, name: OWN_SERVER }],
+        ["endedOfNobody", { name: OWN_SERVER }],
+        ["endedOfAgent", { subject: `agent:${AGENT}`, name: "agent's" }],
+        ["endedOfWorkspace", { subject: "workspace", name: "shared" }],
+      ] as const
+    ).map(([of, result]) => ({
+      ...onWorkspace,
+      id: personal[of],
+      operation: "revoke_mcp_token",
+      result: { ...result, outcome: "no_way" },
+    })),
   ]);
   const authorization = createAuthorizationPolicy({
     identity: createDatabaseIdentityReader(db),
@@ -683,6 +741,89 @@ test.each([
     expect(await answerTo(other, told[of])).toEqual(
       await answerTo(other, randomUUID()),
     );
+  },
+);
+
+test("a linked account is read by whose it is, and by who linked it for them only how it ended", async () => {
+  const receiptFor = async (who: Person, id: string) =>
+    getReceiptResponseSchema.parse(JSON.parse((await answerTo(who, id)).body));
+  for (const id of [personal.linked, personal.unlinked]) {
+    expect((await receiptFor("inside", id)).result).toEqual(ACCOUNT);
+  }
+  expect(await answerTo("admin", personal.unlinked)).toEqual(
+    await answerTo("admin", randomUUID()),
+  );
+  expect(await receiptFor("admin", personal.linked)).toMatchObject({
+    status: "succeeded",
+    result: null,
+  });
+});
+
+const OWN_WORDS = [
+  OWN_SERVER,
+  ACCOUNT.login,
+  ACCOUNT.external_user_id,
+  ACCOUNT.external_tenant,
+];
+
+test.each(["admin", "inside", "outside"] as const)(
+  "the list and the export tell %s who linked or connected an account of their own and when, not which",
+  async (who) => {
+    for (const rows of await logs(who)) {
+      const said = JSON.stringify([...rows]);
+      for (const word of OWN_WORDS) expect(said).not.toContain(word);
+      for (const [of, action, actor] of [
+        ["linked", "link_account", people.admin],
+        ["unlinked", "unlink_account", people.inside],
+        ["connected", "connect_workspace_mcp_server", people.inside],
+        ["disconnected", "disconnect_workspace_mcp_server", people.inside],
+      ] as const) {
+        expect(rows.get(personal[of])).toMatchObject({
+          action,
+          actor: { user_id: actor },
+          outcome: "succeeded",
+          at: expect.any(String),
+        });
+      }
+      for (const [of, server] of [
+        ["ended", null],
+        ["endedOfNobody", null],
+        ["endedOfAgent", "agent's"],
+        ["endedOfWorkspace", "shared"],
+      ] as const) {
+        expect(rows.get(personal[of])).toMatchObject({
+          action: "revoke_mcp_token",
+          token_revocation: { server, outcome: "no_way" },
+        });
+      }
+    }
+  },
+);
+
+test.each(OWN_WORDS)(
+  "no filter of the log, its count or its people finds a row by %s",
+  async (word) => {
+    for (const filter of ["action", "outcome", "justification_category"]) {
+      const query = `${filter}=${encodeURIComponent(word)}`;
+      expect(
+        (await (await read("admin", `/v1/audit/events?${query}`)).json()).items,
+      ).toEqual([]);
+      expect(
+        (await (await read("admin", `/v1/audit/events/counts?${query}`)).json())
+          .total,
+      ).toEqual({ count: 0, more: false });
+    }
+    // Nothing else of a row can be asked for.
+    for (const path of ["events", "events/counts"]) {
+      for (const filter of ["q", "server", "target"]) {
+        expect(
+          (await read("admin", `/v1/audit/${path}?${filter}=${word}`)).status,
+        ).toBe(400);
+      }
+    }
+    expect(
+      await (await read("admin", "/v1/audit/actors")).text(),
+    ).not.toContain(word);
   },
 );
 
