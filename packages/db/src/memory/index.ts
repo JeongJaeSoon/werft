@@ -42,3 +42,4 @@ export {
   untoldSecretFiles,
 } from "./secret-scans.ts";
 export { forgetMountsOf, forgetUntakenOf } from "./session-purge.ts";
+export { tellUnsavedFiles } from "./unsaved-files.ts";

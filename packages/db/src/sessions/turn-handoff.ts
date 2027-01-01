@@ -8,7 +8,7 @@ import { eq } from "drizzle-orm";
 import { endedByUpdateLine } from "../action/index.ts";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { dbNow } from "../db-clock.ts";
-import type { MemoryReaders } from "../memory/index.ts";
+import { type MemoryReaders, tellUnsavedFiles } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, turns } from "../schema.ts";
 import { agentsNamedIn } from "./agent-names.ts";
@@ -41,6 +41,7 @@ import { settleStatus } from "./session-events.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 import { nameTakenAlong, takenAlongLine } from "./taken-along.ts";
 import { talkToldFirst } from "./talk-told.ts";
+import { neverGiven } from "./unstarted-request.ts";
 import type { WebAddressBox } from "./web-address-key.ts";
 import { keepSentAddresses } from "./web-addresses.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
@@ -318,6 +319,22 @@ export async function prepareTurnHandoff(
     }
     // A worker that was handed none reads none, whatever the turn may.
     const handed = held === "none" ? NO_MEMORY : memory;
+    const notSaved = await tellUnsavedFiles(
+      tx,
+      {
+        sessionId: session.id,
+        sequence: turn.sequence,
+        attemptId: attempt.id,
+        folderIds:
+          handed === null
+            ? (turn.memoryFolderIds ?? [])
+            : handed.read.map(({ id }) => id),
+      },
+      neverGiven,
+    );
+    if (notSaved !== null) {
+      delivered.message = `${notSaved}\n\n${delivered.message}`;
+    }
     return { delivered, memory: handed, preface };
   }
   // One queued before deletions ended what waits lost no permission.

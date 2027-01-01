@@ -2,12 +2,10 @@ import { randomUUID } from "node:crypto";
 import {
   type AgentId,
   MEMORY_HARVEST_WHOLE_TURN_PATH,
-  MEMORY_TITLE_MAX_LENGTH,
   type MemoryAccess,
   type MemoryHarvestRefusalReason,
   type MemoryHarvestTurnRefusal,
   memoryPathBeside,
-  memoryShownPath,
 } from "@werft-ai/contracts";
 import {
   bodyBytes,
@@ -68,6 +66,7 @@ import {
   staysIn,
 } from "./folder.ts";
 import type { MemoryReaders } from "./readers.ts";
+import { keepUnsavedFiles, refusalPath } from "./unsaved-files.ts";
 
 /**
  * A file's first answer, for its request sent again. What it hands back of
@@ -170,17 +169,6 @@ async function answeredAgain(
   return { path, ...kept };
 }
 
-/**
- * The path a refusal row keeps, shown as a notice shows it and cut to the
- * path limit in code points. PostgreSQL text cannot hold the NUL a name may
- * have, nor the lone surrogate: sent as it is, the row would lose its end or
- * be refused whole.
- */
-function refusalPath(path: string): string {
-  const kept = [...memoryShownPath(path)];
-  return kept.slice(0, MEMORY_TITLE_MAX_LENGTH).join("") || "(empty)";
-}
-
 async function recordRefusal(
   tx: Database,
   input: {
@@ -261,6 +249,7 @@ type HarvestTurn = {
 async function judgedTurn(
   tx: Database,
   ref: MemoryTurnRef,
+  handedIn: readonly { directory: string | null; path: string }[],
   readers: MemoryReaders,
 ): Promise<HarvestTurn | { refused: MemoryHarvestTurnRefusal }> {
   const row = await memoryTurnOf(tx, ref.sessionId, ref.turn);
@@ -279,6 +268,23 @@ async function judgedTurn(
         bodySha256: sha256(`${ref.sessionId}:${ref.turn}`),
         reason: refused,
       });
+      if (row.writeFolderId !== null) {
+        await keepUnsavedFiles(
+          tx,
+          {
+            ...ref,
+            folderIds: row.folderIds ?? [],
+            writeFolderId: row.writeFolderId,
+          },
+          handedIn.map((file) => ({
+            path: named(file),
+            directory: file.directory,
+            reason: refused,
+            way: null,
+            lines: [],
+          })),
+        );
+      }
     }
     return { refused };
   };
@@ -430,7 +436,25 @@ type FileOutcome = {
   documentId?: string;
   /** Of the file kept beside `documentId`'s. */
   besideId?: string;
+  /** The lines of what was handed in that a secret is on. */
+  lines?: number[];
 };
+
+/**
+ * The lines of `written` that say what the `found` lines of `checked` do:
+ * what is checked may be merged with another session's, or have lost lines.
+ */
+function linesAsWritten(
+  written: string,
+  checked: string,
+  found: readonly number[],
+): number[] {
+  const texts = checked.split("\n");
+  const held = new Set(found.map((line) => texts[line - 1]));
+  return written
+    .split("\n")
+    .flatMap((text, at) => (held.has(text) ? [at + 1] : []));
+}
 
 async function refuseFile(
   db: Database,
@@ -719,14 +743,17 @@ async function harvestBody(
     if (lined.apart) apart = { revision: currentRevision, body: current };
   }
   if (verdict.kind === "refused") {
-    return refuseFile(
-      db,
-      turn,
-      file.path,
-      body,
-      verdict.reason,
-      merged ? "merged" : undefined,
-    );
+    return {
+      ...(await refuseFile(
+        db,
+        turn,
+        file.path,
+        body,
+        verdict.reason,
+        merged ? "merged" : undefined,
+      )),
+      lines: linesAsWritten(file.body, body, verdict.lines ?? []),
+    };
   }
   const bodySha256 = sha256(body);
   const write = memoryHarvestWrite({
@@ -936,7 +963,7 @@ export async function harvestIn(
   deletions: DeletionRecords,
   readers: MemoryReaders,
 ): Promise<MemoryHarvestResult> {
-  const turn = await judgedTurn(tx, ref, readers);
+  const turn = await judgedTurn(tx, ref, [...files, ...unread], readers);
   if ("refused" in turn) return turn;
 
   // Deleted since the turn was judged.
@@ -959,6 +986,8 @@ export async function harvestIn(
   const results: MemoryHarvestFileResult[] = [];
   const answers: StoredMemoryHarvestAnswer[] = [];
   const deleted: MemoryDeletionRecord["items"] = [];
+  const unsaved: Parameters<typeof keepUnsavedFiles>[2][number][] = [];
+  const saved: string[] = [];
   for (const file of sorted) {
     const outcome = await harvestFileAlone(
       tx,
@@ -975,6 +1004,23 @@ export async function harvestIn(
       });
     }
     if (outcome.row !== undefined) folder.set(outcome.row.path, outcome.row);
+    const { result } = outcome;
+    if (result.outcome === "refused" || result.outcome === "quarantined") {
+      const refused = result.outcome === "refused";
+      unsaved.push({
+        path: named(file),
+        directory: file.directory,
+        reason: refused ? result.reason : "held",
+        way: !refused
+          ? null
+          : result.held !== undefined
+            ? "held_apart"
+            : result.merged
+              ? "merged"
+              : null,
+        lines: outcome.lines ?? [],
+      });
+    } else saved.push(named(file));
     results.push(answerTo(file, outcome.result));
     answers.push(
       storedMemoryHarvestAnswer(
@@ -996,12 +1042,29 @@ export async function harvestIn(
       bodySha256: file.bodySha256,
       reason: file.reason,
     });
+    unsaved.push({
+      path: named(file),
+      directory: file.directory,
+      reason: file.reason,
+      way: null,
+      lines: [],
+    });
     results.push({
       path: named(file),
       outcome: "refused",
       reason: file.reason,
     });
   }
+  await keepUnsavedFiles(
+    tx,
+    {
+      ...ref,
+      folderIds: turn.row.folderIds ?? [],
+      writeFolderId: turn.folderId,
+    },
+    unsaved,
+    saved,
+  );
   // Only a session's last turn hands in: its earlier turns' answers go.
   await tx
     .delete(memoryHarvestAnswers)

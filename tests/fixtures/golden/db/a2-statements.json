@@ -54398,6 +54398,11 @@
       "where \"memory_dropped_paths\".\"session_id\" = $1"
     ],
     [
+      "delete",
+      "from \"memory_unsaved_files\"",
+      "where \"memory_unsaved_files\".\"session_id\" = $1"
+    ],
+    [
       "select ceil(extract(epoch",
       "FROM coalesce(\"occurred_at\",",
       "\"created_at\")) * 1000)::text",
