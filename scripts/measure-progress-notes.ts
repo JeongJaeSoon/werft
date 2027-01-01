@@ -175,6 +175,17 @@ const runEnv = (root: string, port: number) => ({
   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
 });
 
+/** One of its own, so that runs at the same time keep off each other's. */
+function freePort(): number {
+  const server = Bun.listen({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: { data() {} },
+  });
+  server.stop(true);
+  return server.port;
+}
+
 const sandbox = (root: string) => ({
   enabled: true,
   failIfUnavailable: true,
@@ -512,7 +523,7 @@ async function main() {
   const ledger = await measureLedger(values.ledger, most);
   const outcomes: Outcome[] = [];
   await Promise.all(
-    Array.from({ length: Number(values.jobs) }, async (_, lane) => {
+    Array.from({ length: Number(values.jobs) }, async () => {
       for (let job = waiting.shift(); job; job = waiting.shift()) {
         const budget = await ledger.begin();
         if (budget === null) return;
@@ -521,7 +532,7 @@ async function main() {
           seed: resolve(seed),
           model: values.model,
           most: budget,
-          port: 3100 + lane,
+          port: freePort(),
         });
         outcomes.push(outcome);
         // One that broke off before it answered did not say what it cost.

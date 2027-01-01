@@ -55,7 +55,7 @@ const input = z.strictObject({
       message: `At most ${PROGRESS_STEPS_MAX} steps: join those that belong together`,
     })
     .describe(
-      'The job in order, as those waiting would list it. Each title is short plain text for a person without the code open, such as "Find why payments run twice". Writing your answer is no step.',
+      'The job in order, as those waiting would list it. Each title is short plain text for a person without the code open, such as "Find why payments run twice".',
     ),
   changed: line(
     PROGRESS_TEXT_MAX,
@@ -97,7 +97,7 @@ function withSteps(args: unknown): unknown {
 
 const DESCRIPTION = [
   "Writes this session's one progress note: the single post people in the thread read to see where the work stands, also shown on the web. Werft edits that post in place, so nobody is notified.",
-  "Use it for work of more than one step: write the list once you understand the job, then call it as each step ends, in the same message as the first tool call of the next, and once more before your answer when the last one ends. Begin the list again for another job. Never use it for a quick answer, or post steps as separate messages.",
+  "Use it for work of more than one step: write the list once you understand the job, then call it in the same message as the first tool call of every step, to show that step as `now`, and once more before your answer when the last one ends. Begin the list again for another job. Never use it for a quick answer, or post steps as separate messages.",
   "Each call replaces the whole note: give every part that still holds, in the language of the thread. Leave out the time, whether you are running, and whose answer you wait for: Werft shows those itself.",
   "It is not your answer. Say the result in your reply when the turn ends.",
 ].join(" ");
