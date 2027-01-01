@@ -146,11 +146,15 @@ describe("what goes under a command's result", () => {
     });
 
     test("is read in little time under a very long line", async () => {
-      const long = "a".repeat(300_000);
       const started = performance.now();
-      expect(
-        await after(errors, "make install", `${long}\n${npm("^2.0.0")}`),
-      ).toBe(under(first));
+      for (const long of [
+        "a".repeat(300_000),
+        "satisfies the requirement a>1 ".repeat(20_000),
+      ]) {
+        expect(
+          await after(errors, "make install", `${long}\n${npm("^2.0.0")}`),
+        ).toBe(under(first));
+      }
       expect(
         await after(errors, "make", `demo-pkg@^2.0.0${"1".repeat(300_000)}`),
       ).toBeUndefined();
