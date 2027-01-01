@@ -1,8 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
-import type { AgentDetail, SessionSummary } from "@werft-ai/contracts";
-import { agentQuery, ENDED_ADMISSION_STATES } from "@werft-ai/core";
-import { useAdminTerminateSession, useWerft } from "@werft-ai/react";
+import { Link } from "@tanstack/react-router";
+import type { SessionSummary } from "@werft-ai/contracts";
+import { ENDED_ADMISSION_STATES } from "@werft-ai/core";
+import { useAdminTerminateSession } from "@werft-ai/react";
 import {
+  Button,
   ConfirmDialog,
   Field,
   FieldDescription,
@@ -15,14 +16,12 @@ import {
   Textarea,
 } from "@werft-ai/ui";
 import { useId, useState } from "react";
+import { useDmAgent } from "../api/dm-agent.ts";
 import { useCan, useHasPermission } from "../auth/guard.tsx";
 import type { MenuPart } from "../components/conversation-menu.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
-import {
-  NewSessionButton,
-  useNewSessionStart,
-} from "./agent-detail/new-session.tsx";
 import { SessionStopBand } from "./session-stop-band.tsx";
+import { talkAddress } from "./team-talk-data.ts";
 
 /** contracts justificationSchema's max; apps/web imports contracts as types only. */
 const REASON_MAX = 1000;
@@ -158,7 +157,7 @@ function AdminStopDialog({
 /**
  * A session an owner stopped: what its requester reads, then that it was an
  * owner's stop and when. Not who: the owner's name is not the session's
- * viewers' to see. The way on is a new session with the same agent.
+ * viewers' to see. The way on is the talk with the same agent.
  */
 export function AdminStopNotice({
   session,
@@ -180,26 +179,20 @@ export function AdminStopNotice({
       })}
       action={
         session.agent && !goesOnHere ? (
-          <NewSessionWith agentId={session.agent.id} />
+          <TalkWith agentId={session.agent.id} />
         ) : null
       }
     />
   );
 }
 
-function NewSessionWith({ agentId }: { readonly agentId: string }) {
-  const { client } = useWerft();
-  // An agent the viewer cannot read leaves the composer's words to say how.
-  const agent = useQuery(agentQuery(client, agentId));
-  return agent.data ? <NewSessionFrom detail={agent.data} /> : null;
-}
-
-function NewSessionFrom({ detail }: { readonly detail: AgentDetail }) {
-  return (
-    <NewSessionButton
-      start={useNewSessionStart(detail)}
-      audience={detail.agent}
-      inBand={true}
-    />
-  );
+/** None for a viewer who may not talk to the agent. */
+function TalkWith({ agentId }: { readonly agentId: string }) {
+  const { t } = useI18n();
+  const { agent } = useDmAgent(agentId);
+  return agent ? (
+    <Button asChild={true} variant="outline" size="sm">
+      <Link {...talkAddress(agent)}>{t("roster.openChat")}</Link>
+    </Button>
+  ) : null;
 }

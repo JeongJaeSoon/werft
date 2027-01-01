@@ -211,11 +211,12 @@ const threadsIn = (item: DmTalkItem) =>
 
 /** The work a line answers for did not come to its end: how it was left. */
 export function UnfinishedLine({
-  status,
+  answer: { status, denied },
 }: {
-  readonly status: Exclude<TalkAnswer["status"], "completed">;
+  readonly answer: Pick<TalkAnswer, "status" | "denied">;
 }) {
   const { t } = useI18n();
+  if (status === "completed") return null;
   return (
     <Text
       as="p"
@@ -224,7 +225,7 @@ export function UnfinishedLine({
       className="flex items-baseline gap-2"
     >
       <StatusDot status={statusDot("turn", status)} className="shrink-0" />
-      <span>{t(`dm.talk.ended.${status}`)}</span>
+      <span>{t(`dm.talk.ended.${denied ? "denied" : status}`)}</span>
     </Text>
   );
 }
@@ -491,9 +492,7 @@ export function TalkFeed({
   const drawAnswer = (answer: TalkAnswer) => {
     const notes = (
       <>
-        {answer.status === "completed" ? null : (
-          <UnfinishedLine status={answer.status} />
-        )}
+        <UnfinishedLine answer={answer} />
         {answer.files_withheld ? (
           <WithheldFiles why={answer.files_withheld} />
         ) : null}

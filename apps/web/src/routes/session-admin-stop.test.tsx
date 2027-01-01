@@ -312,7 +312,7 @@ function detailRoutes(session: SessionDetail) {
 }
 
 describe("세션 상세: 오너가 종료한 세션", () => {
-  test("까닭과 때를 보이고, 재개 없이 새 세션만 두며 글 칸을 끈다", async () => {
+  test("까닭과 때를 보이고, 재개 없이 대화로 가는 길만 두며 글 칸을 끈다", async () => {
     renderAt(
       `/sessions/${SESSION_ID}?tab=info`,
       detailRoutes({
@@ -325,13 +325,10 @@ describe("세션 상세: 오너가 종료한 세션", () => {
     );
     const alert = notice.closest('[role="status"]') as HTMLElement;
     expect(alert.textContent).toContain("오너 종료 · ");
-    const fresh = await within(alert).findByRole("button", {
-      name: "새 세션",
-    });
-    // White with a pen, as the design draws the way on beside a stop.
-    expect(fresh.classList.contains("bg-card")).toBe(true);
-    expect(fresh.classList.contains("border-border-strong")).toBe(true);
-    expect(fresh.querySelector("svg")).not.toBeNull();
+    const on = await within(alert).findByRole("link", { name: "대화 열기" });
+    expect(on.getAttribute("href")).toStartWith(`/dm/${AGENT_ID}`);
+    // White, as the design draws the way on beside a stop.
+    expect(on.classList.contains("bg-card")).toBe(true);
     const head = screen.getByRole("heading", { level: 1 }).closest("header");
     expect(head?.textContent).toContain("멈춤");
     for (const other of ["쉬는 중", "일시 정지됨", "종료됨"])
@@ -349,16 +346,35 @@ describe("세션 상세: 오너가 종료한 세션", () => {
       ),
     ).toBe(true);
     expect(alert.className).toContain("flex-wrap");
-    expect(alert.lastElementChild?.contains(fresh)).toBe(true);
-    expect(alert.firstElementChild?.contains(fresh)).toBe(false);
+    expect(alert.lastElementChild?.contains(on)).toBe(true);
+    expect(alert.firstElementChild?.contains(on)).toBe(false);
     expect(screen.queryByRole("button", { name: "다시 시작" })).toBeNull();
     const composer = screen.getByRole("textbox", { name: "다음 지시" });
     expect(composer.hasAttribute("disabled")).toBe(true);
     expect(
       screen.getByText(
-        "오너가 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트와 새 세션을 여세요.",
+        "오너가 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트와의 대화에서 다시 부탁하세요.",
       ),
     ).toBeDefined();
+  });
+
+  test("그 에이전트와 말할 수 없는 사람에게는 대화로 가는 길이 없다", async () => {
+    const { api } = renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+      ...detailRoutes({ ...detail, termination: { at: AT, reason: REASON } }),
+      "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
+      "GET /v1/assistant": () => json(200, { assistant: null }),
+      [`GET /v1/agents/${AGENT_ID}/dm`]: () => apiError(404, "NOT_FOUND", "x"),
+    });
+    await screen.findByText(`오너가 이 세션을 멈췄습니다. 이유: ${REASON}`);
+    await waitFor(() =>
+      expect(
+        api.calls.some(({ path }) => path === `/v1/agents/${AGENT_ID}/dm`),
+      ).toBe(true),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryAllByRole("link", { name: "대화 열기" })).toHaveLength(
+      0,
+    );
   });
 
   test("오늘 멈췄으면 날짜 대신 오늘이라고 적는다", async () => {
@@ -387,7 +403,7 @@ describe("세션 상세: 오너가 종료한 세션", () => {
     expect(screen.queryByText(/오너가 이 세션을 멈췄습니다/)).toBeNull();
   });
 
-  test("본 뒤에 오너가 멈춰 재개가 거절되면 새 세션을 시작하라고 말한다", async () => {
+  test("본 뒤에 오너가 멈춰 재개가 거절되면 대화에서 다시 부탁하라고 말한다", async () => {
     const user = await setupUser();
     renderAt(
       `/sessions/${SESSION_ID}?tab=info`,
@@ -396,7 +412,7 @@ describe("세션 상세: 오너가 종료한 세션", () => {
     await user.click(await screen.findByRole("button", { name: "다시 시작" }));
     expect(
       await screen.findByText(
-        "오너가 종료한 세션이라 이어 갈 수 없습니다. 새 세션을 시작하세요.",
+        "오너가 종료한 세션이라 이어 갈 수 없습니다. 에이전트와의 대화에서 다시 부탁하세요.",
       ),
     ).toBeDefined();
   });

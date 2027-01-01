@@ -249,7 +249,10 @@ export const dmTopicItemSchema = z
     first_message: z
       .object({
         source: z.enum(DM_MESSAGE_SOURCE_VALUES),
-        /** A web message's first line, cut to DM_TOPIC_PREVIEW_CHARS. */
+        /**
+         * Its first line, cut to DM_TOPIC_PREVIEW_CHARS; null where Slack
+         * holds it and was not asked.
+         */
         preview: z.string().nullable(),
         body_state: z.enum(DM_BODY_STATE_VALUES).nullable(),
       })

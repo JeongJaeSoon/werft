@@ -173,6 +173,24 @@ describe("the acceptance with no surface taking part", () => {
   });
 });
 
+test("a first turn whose message says nothing of what it carries still rests on what was read before it", async () => {
+  const restsOn = {
+    direct: [{ team_id: "T1", channel_id: "C1", ts: FIRST_TS }],
+    inherited: [],
+  };
+  const given = await slackSessionInputParticipation.startSources(db, {
+    workspaceId: null,
+    sessionId: randomUUID(),
+    from: {
+      place: slackMessageAt(SECOND_TS),
+      carriesSources: true,
+      part: { sources: null, standings: [] },
+    },
+    readBefore: { sources: restsOn, restsOn, standings: [] },
+  });
+  expect(given.sources).toEqual(restsOn);
+});
+
 describe("the acceptance and the part a surface has in it", () => {
   const SOURCES: TurnSources = {
     direct: [slackPlaceAt(FIRST_TS)],

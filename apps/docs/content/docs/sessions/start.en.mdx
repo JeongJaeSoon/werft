@@ -3,15 +3,17 @@ title: "Start and follow a session"
 description: "Start a session in the web console, follow it, decide who can see it, and stop or end it."
 ---
 
-A session is one conversation with an agent, together with its working folder. To start one, choose an agent and write the first message. To do this over the HTTP API, see the [API guide](/reference/api-guide).
+A session is one conversation with an agent, together with its working folder. To start one, choose an agent and write what you need. To do this over the HTTP API, see the [API guide](/reference/api-guide).
 
 ## Start in the web console [#start-on-web]
 
-1. Click **All** beside **Agents** in the left sidebar, then the gear at the end of the agent's row. Only people who can see that agent's settings get the gear. Without it, click the row to open the conversation, click **New session** in the side panel, and write the first message.
-2. Click **New session with this agent** and write the first message.
-3. Under **Visibility**, choose **Only me** or **Responsible team**, and send. It starts as **Responsible team**, and your choice is used next time too.
+A session starts from your conversation with the agent. There is no separate button for it.
 
-You can also start with **New conversation** in the sidebar. It has no choice of who can see the session and uses your last one. When a session cannot start, the button or the dialog says why.
+1. Click the agent's name in the left sidebar. If it is not there, click **All** beside **Agents** and choose it from the list.
+2. If you are in its responsible team, choose **Only me** or **Team**. Whoever can see that conversation can see the session.
+3. Write what you need and send it. When the agent takes the work on, a thread appears beside the conversation, and that thread is the session.
+
+On an agent's **Overview**, **Open conversation** leads to the same conversation. An agent that is not published yet, or is paused, does not have it. See [Chat on the web](/agents/dm) for more.
 
 ## Start without a repository [#without-repository]
 
@@ -21,7 +23,7 @@ Have the agent put results to keep in `out/` in the working folder. Dependency f
 
 ## The session screen [#console-screen]
 
-Find the sessions you started under **Sessions** in the sidebar, and every session you can see under **All sessions**, to the right of that screen's title. An open session has the conversation in the middle and three tabs in the side panel. On a narrow screen, press **Open side panel**.
+Find the sessions you started under **Sessions** in the sidebar, and every session you can see under **All sessions**, to the right of that screen's title. A session started in a conversation opens as its thread there, and **Details** on the thread opens the session screen. One started over the API opens on the session screen at once. That screen has the conversation in the middle and three tabs in the side panel. On a narrow screen, press **Open side panel**.
 
 - **Outputs**: changed files, pull requests and reviews, pushes, and files in `out/`
 - **Activity**: steps and checkpoints, tool calls, blocked addresses, and the approvals and questions it waited for

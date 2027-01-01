@@ -1484,10 +1484,10 @@ export function slackInstructionFallbackText(
   body: SurfaceOutboxBody,
   text: string,
   username: string,
-  guard?: SlackTextGuard,
+  drawn: (body: SurfaceOutboxBody) => string = slackOutboxText,
 ): string {
   const named = `${username}\n`;
   return body.text.startsWith(named)
     ? text
-    : slackOutboxText({ ...body, text: named + body.text }, guard);
+    : drawn({ ...body, text: named + body.text });
 }

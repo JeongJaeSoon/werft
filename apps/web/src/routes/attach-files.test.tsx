@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { MessageFile, SessionDetail } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
   json,
@@ -93,7 +92,11 @@ const box = (root: HTMLElement) =>
     return found;
   });
 
-const NEW_CHAT = { ko: "새 대화", en: "New chat", ja: "新しい会話" };
+const NEW_SESSION = {
+  ko: "새 세션",
+  en: "New session",
+  ja: "新しいセッション",
+};
 
 const dmAgent = workAgent("결제 담당");
 const session = workSession("매출 정리", "idle");
@@ -171,12 +174,12 @@ const SCREENS: Record<string, Screen> = {
       return { calls: api.calls, root: document.body };
     },
   },
-  "new conversation": {
+  "new session": {
     send: "POST /v1/sessions",
     text: "message",
     async open(locale, routes) {
       const { api } = renderAt(
-        "/inbox",
+        `/dm/${dmAgent.id}?panel=open`,
         {
           "GET /v1/auth/me": () => json(200, me()),
           ...workRoutes({ agents: [dmAgent] }),
@@ -187,45 +190,8 @@ const SCREENS: Record<string, Screen> = {
       );
       const user = await setupUser();
       await user.click(
-        await screen.findByRole("button", { name: NEW_CHAT[locale] }),
+        await screen.findByRole("button", { name: NEW_SESSION[locale] }),
       );
-      const root = await screen.findByRole("dialog");
-      await box(root);
-      return { calls: api.calls, root };
-    },
-  },
-  "new session": {
-    send: "POST /v1/sessions",
-    text: "message",
-    async open(locale, routes) {
-      const server = agentServer({ settingsRepository: "sample-app" });
-      const path = `/v1/agents/${AGENT_ID}`;
-      const served = server.routes as Routes;
-      await served[`PATCH ${path}`]?.(
-        new Request(`http://test${path}`, {
-          method: "PATCH",
-          body: JSON.stringify({ connection_id: "anthropic-main" }),
-        }),
-      );
-      const { api } = renderAt(
-        `/agents/${AGENT_ID}`,
-        {
-          "GET /v1/auth/me": () => json(200, me()),
-          ...served,
-          [this.send]: created,
-          ...routes,
-        },
-        locale,
-      );
-      const user = await setupUser();
-      const start = await waitFor(() => {
-        const found = document.querySelector<HTMLElement>(
-          "[data-slot=new-session] button:not([aria-disabled=true])",
-        );
-        if (found === null) throw new Error("no way to start a session");
-        return found;
-      });
-      await user.click(start);
       const root = await screen.findByRole("dialog");
       await box(root);
       return { calls: api.calls, root };

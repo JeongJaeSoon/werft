@@ -66,7 +66,6 @@ export function AgentReadiness({
               ) : unreadable === null ? (
                 t("agent.overview.notActive")
               ) : (
-                // The new-session button's reason, with the same way out.
                 <>
                   {settingsLine(
                     (vars) => t("newSession.settingsUnreadable", vars),

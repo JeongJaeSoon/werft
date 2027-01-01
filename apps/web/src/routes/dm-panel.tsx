@@ -214,7 +214,7 @@ function AgentSessions({
   return (
     <>
       <NewConversation
-        agents={[agent]}
+        agent={agent}
         title={t("dm.newSession")}
         trigger={
           <Button

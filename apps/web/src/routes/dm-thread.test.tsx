@@ -460,6 +460,28 @@ describe("열린 스레드", () => {
     );
   });
 
+  test.each([false, true])(
+    "스레드를 연 첫 말에는 옮긴 뒤에만(%p) 옮겨졌다고 적는다",
+    async (moved) => {
+      const first = from(1, { moved });
+      const work = thread("결제 테스트 고치기", { from: [first] });
+      renderAt(`/dm/${AGENT.id}?topic=${work.id}`, {
+        ...server([work], {
+          items: [said(first.message_id, "잘못 연 말", work)],
+        }),
+        ...workOf(work, { turns: ["잘못 연 말", "스레드에서 쓴 말"] }),
+      });
+      const side = await besideTalk();
+      await within(side).findByText("스레드에서 쓴 말");
+      expect(
+        within(side)
+          .getAllByRole("button")
+          .map((button) => button.textContent)
+          .filter((text) => text === "대화에서 전달됨" || text === "옮겨짐"),
+      ).toEqual(moved ? ["옮겨짐"] : []);
+    },
+  );
+
   test("그 일이 긴급 정지되면 까닭이 스레드에도 보이고 거기서 말을 보낼 수 없다", async () => {
     const work = thread("결제 테스트 고치기");
     renderAt(`/dm/${AGENT.id}?topic=${work.id}`, {
@@ -663,6 +685,58 @@ describe("여러 스레드가 함께 기다릴 때", () => {
     expect(seen).toEqual(
       new Set(["req_0", "req_1", "req_1b", "req_2", "req_3"]),
     );
+  });
+
+  test("가장 오래 기다린 요청부터 서고, 넘겨서 답해도 남은 것 가운데 가장 오래된 것이 선다", async () => {
+    const minutes = [30, 10, 40, 20];
+    const threads = minutes.map((_, index) =>
+      thread(`일 ${index}`, { group: "waiting" }),
+    );
+    const waiting = new Set(minutes.map((_, index) => `req_${index}`));
+    renderAt(`/dm/${AGENT.id}`, {
+      ...server(threads),
+      ...Object.assign(
+        {},
+        ...threads.map((one, index): Routes => {
+          const id = `req_${index}`;
+          const asked = {
+            ...command(id, `run ${index}`),
+            created_at: at(minutes[index] ?? 0),
+          };
+          return {
+            ...workOf(one, { asks: [asked] }),
+            // The oldest is the last to be read.
+            [`GET /v1/sessions/${sessionOf(one)}/pending-requests`]:
+              async () => {
+                if (index === 1)
+                  await new Promise((resolve) => setTimeout(resolve, 60));
+                return json(200, {
+                  answerable: true,
+                  items: waiting.has(id) ? [asked] : [],
+                });
+              },
+            [`POST /v1/sessions/${sessionOf(one)}/answers`]: () => {
+              waiting.delete(id);
+              return json(202, {
+                receipt_id: crypto.randomUUID(),
+                receipt_status: "accepted",
+              });
+            },
+          };
+        }),
+      ),
+    });
+    const foot = await talkFoot();
+    await within(foot).findByText("기다리는 요청 4개");
+    expect(cards(foot)).toEqual(["req_1"]);
+
+    // The newest of them, answered out of turn.
+    for (const _ of [1, 2, 3]) fireEvent.click(next(foot));
+    expect(cards(foot)).toEqual(["req_2"]);
+    for (const then of ["req_1", "req_3", "req_0"]) {
+      fireEvent.click(within(foot).getByRole("button", { name: /^허용/ }));
+      await waitFor(() => expect(cards(foot)).toEqual([then]));
+    }
   });
 
   test("답하면 다른 스레드의 요청이 그 자리에 오고 초점도 거기로 가며, 거절된 답의 요청은 그 까닭과 함께 돌아온다", async () => {

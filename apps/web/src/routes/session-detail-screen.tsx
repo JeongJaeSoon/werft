@@ -12,7 +12,7 @@ import {
   SessionDetail,
   type SessionDetailProps,
 } from "@werft-ai/react/blocks";
-import { Fragment, type ReactNode, useMemo } from "react";
+import { Fragment, type ReactNode, useMemo, useState } from "react";
 import { useDmAgent } from "../api/dm-agent.ts";
 import { useMe } from "../auth/guard.tsx";
 import {
@@ -21,6 +21,7 @@ import {
 } from "../components/budget-zero.tsx";
 import { useConversationActs } from "../components/conversation-menu.tsx";
 import { DockerGuide } from "../components/docker-guide.tsx";
+import { useListBefore } from "../components/list-before.tsx";
 import { NoApproverAdminsLink } from "../components/no-approver-admins-link.tsx";
 import { HiddenSession } from "../components/own-conversation-hiding.tsx";
 import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
@@ -51,6 +52,11 @@ import {
 } from "./session-task.tsx";
 import { useSessionWatching } from "./session-watching.tsx";
 import { loadError, sessionSearch, useUnavailable } from "./sessions.tsx";
+import {
+  hasTeamTalk,
+  useSessionConversation,
+  useTeamTalk,
+} from "./team-talk-data.ts";
 
 const SESSION_REFUSALS = {
   terminated: "session.adminStop.refused",
@@ -177,29 +183,58 @@ export function useSessionChatProps(id: string): {
 }
 
 /**
- * A session at its own address. The work of the reader's own conversation with
- * an agent opens there, as its thread, while that conversation opens; an address
- * that names a tab asks for the session's details.
+ * A session at its own address. The work of a conversation the reader is in
+ * opens there, as its thread, while that conversation opens; an address that
+ * names a tab asks for the session's details.
  */
 export function SessionDetailScreen() {
   const { id } = useParams({ from: "/authed/sessions/$id" });
   const { tab } = sessionSearch(useSearch({ from: "/authed/sessions/$id" }));
+  const before = useListBefore();
+  // Held as the session was opened: once the address moves on, that list is no
+  // longer the page before.
+  const [opened, setOpened] = useState({ id, listBefore: before });
+  if (opened.id !== id) setOpened({ id, listBefore: before });
+  const { listBefore } = opened;
   const session = useSession(id).data;
-  const agentId =
-    tab === undefined && session?.parent_conversation_id
-      ? (session.agent?.id ?? null)
-      : null;
-  const thread = useDmThread(agentId, { sessionId: id });
-  const talk = useDmAgent(agentId ?? "", Boolean(thread.data));
-  if (agentId !== null && (thread.isPending || talk.pending))
+  const agentId = tab === undefined ? (session?.agent?.id ?? null) : null;
+  const ownId = session?.parent_conversation_id ? agentId : null;
+  const thread = useDmThread(ownId, { sessionId: id });
+  const talk = useDmAgent(agentId ?? "", agentId !== null);
+  const own = Boolean(thread.data && (talk.agent || talk.assistant));
+  const mayBeTeams =
+    !own && talk.agent !== undefined && hasTeamTalk(talk.agent);
+  const around = useSessionConversation(id, mayBeTeams);
+  const place = around.data?.conversation;
+  const teams =
+    mayBeTeams &&
+    place !== undefined &&
+    place !== null &&
+    place.kind !== "dm" &&
+    place.agent_id === agentId;
+  // Closed to the reader, the talk would send them back here.
+  const team = useTeamTalk(agentId ?? "", teams);
+  if (
+    agentId !== null &&
+    (talk.pending ||
+      (ownId !== null && thread.isPending) ||
+      (mayBeTeams && around.isPending) ||
+      (teams && team.isPending))
+  )
     return <StatusScreen kind="loading" />;
-  if (agentId !== null && thread.data && (talk.agent || talk.assistant))
+  const inTeams = teams && Boolean(team.data?.pages[0]);
+  if (agentId !== null && (own || inTeams))
     return (
       <Navigate
         to="/dm/$agentId"
         params={{ agentId }}
-        search={{ topic: thread.data.id }}
+        search={
+          own && thread.data
+            ? { topic: thread.data.id }
+            : { tab: "team", session: id }
+        }
         hash={true}
+        state={listBefore === null ? {} : { listBefore }}
         replace
       />
     );

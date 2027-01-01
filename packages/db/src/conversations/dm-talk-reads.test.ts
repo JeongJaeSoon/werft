@@ -9,6 +9,7 @@ import {
   listDmThreadsResponseSchema,
   readDmTalkResponseSchema,
   type SessionId,
+  TURN_REQUEST_DENIED_REASON,
 } from "@werft-ai/contracts";
 import {
   callerFor,
@@ -610,6 +611,63 @@ describe("a DM's threads", () => {
       InvalidCursorError,
     );
   });
+});
+
+test("a thread begun in Slack with no work is called by the words it began with, and by none once they are deleted", async () => {
+  const dm = await world.person();
+  const [kept, gone] = [world.nextTs(), world.nextTs()];
+  const first = await dm.writeInSlack("under one", kept);
+  const second = await dm.writeInSlack("under another", gone);
+  const names = async () =>
+    new Map(
+      (await threadsOf(dm)).items.map(({ id, first_message }) => [
+        id,
+        [first_message?.source, first_message?.preview],
+      ]),
+    );
+  expect(await names()).toEqual(
+    new Map([
+      [second.topicId, ["slack", gone]],
+      [first.topicId, ["slack", kept]],
+    ]),
+  );
+  await createPostgresSlackSourceMarkStore(db).markDeleted({
+    workspaceId: world.workspaceId,
+    teamId: world.teamId,
+    channelId: dm.channelId,
+    ts: gone,
+    at: new Date(),
+  });
+  expect(await names()).toEqual(
+    new Map([
+      [second.topicId, ["slack", null]],
+      [first.topicId, ["slack", kept]],
+    ]),
+  );
+});
+
+test("work a person stopped by denying a call is told apart from work stopped otherwise", async () => {
+  const dm = await world.person({ linked: false });
+  const [denied, stopped] = [
+    await askedFor(dm, "push it"),
+    await askedFor(dm, "build it"),
+  ];
+  const stops = (sessionId: string, reason: string) =>
+    client.query(
+      `UPDATE turns SET status = 'interrupted', terminal_reason = $2,
+         ended_at = now() WHERE session_id = $1`,
+      [sessionId, reason],
+    );
+  await stops(denied.sessionId, TURN_REQUEST_DENIED_REASON);
+  await stops(stopped.sessionId, "interrupted");
+  const deniedOf = new Map(
+    (await talkOf(dm)).items.flatMap((item) =>
+      item.kind === "answer" ? [[item.topic_id, item.denied] as const] : [],
+    ),
+  );
+  expect(deniedOf.size).toBe(2);
+  expect(deniedOf.get(denied.topicId)).toBe(true);
+  expect(deniedOf.get(stopped.topicId)).toBeUndefined();
 });
 
 test("a DM's thread works for as long as work runs behind its turn, and rests by itself after", async () => {

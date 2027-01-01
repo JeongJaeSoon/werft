@@ -31,6 +31,7 @@ export {
   teamPagesQuery,
   teamQuery,
   teamsQuery,
+  usableAgentsQuery,
   viewerQuery,
   workspacePermissionsQuery,
 } from "@werft-ai/core";

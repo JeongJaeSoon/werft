@@ -65,6 +65,7 @@ import {
   slackNamedPost,
   slackPostSender,
 } from "./slack-sender-name.ts";
+import { slackTypedText, typedForDm } from "./slack-typed-words.ts";
 import { slackWerftSaid } from "./slack-werft-said.ts";
 
 /** The longest Retry-After the outbox honours before asking again. */
@@ -239,6 +240,18 @@ async function guardedRow(
       body: slackRoutineProposalBody(unmasked.body),
     }),
   );
+  if (typedForDm(row)) {
+    return {
+      guard: (text: string) => text,
+      dropped: new Set<string>(),
+      body: row.body,
+      words: (_kind: SurfaceOutboxClaim["kind"], said: SurfaceOutboxBody) => ({
+        shown: said,
+        label: undefined,
+        text: slackTypedText(said),
+      }),
+    };
+  }
   const { guard: rowGuard, dropped } = slackOutboxGuard({
     ...row,
     conversationScope: row.conversationScope ?? null,
@@ -438,10 +451,15 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
             },
           }
         : {};
+    const typed = typedForDm(claim);
+    const own = {
+      personsWords: true as const,
+      ...(typed && { asTyped: true as const }),
+    };
     const response = await deps.slack.postMessage(botToken, {
       ...target,
       ...metadata,
-      personsWords: true,
+      ...own,
       username: sender.username,
       ...(iconUrl === null ? {} : { iconUrl }),
     });
@@ -451,12 +469,12 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     return deps.slack.postMessage(botToken, {
       ...target,
       ...metadata,
-      personsWords: true,
+      ...own,
       text: slackInstructionFallbackText(
         claim.body,
         text,
         sender.username,
-        guard,
+        typed ? slackTypedText : (body) => slackOutboxText(body, guard),
       ),
     });
   };

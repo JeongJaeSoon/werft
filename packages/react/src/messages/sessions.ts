@@ -304,7 +304,7 @@ export const sessionsKo = {
   "session.composer.held":
     "세션이 멈춰 있어 메시지를 받지 않습니다. 세션이 다시 이어지면 쓸 수 있습니다.",
   "session.composer.adminStopped":
-    "오너가 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트와 새 세션을 여세요.",
+    "오너가 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트와의 대화에서 다시 부탁하세요.",
   "session.composer.sent": "메시지를 보냈습니다.",
   "session.wait.queued": "앞선 요청을 처리하고 있습니다.",
 
@@ -761,7 +761,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.composer.held":
     "The session is on hold and takes no messages. You can write once it goes on again.",
   "session.composer.adminStopped":
-    "An owner stopped this session, so it cannot be resumed. To go on, start a new session with this agent.",
+    "An owner stopped this session, so it cannot be resumed. To go on, ask again in your conversation with this agent.",
   "session.composer.sent": "Message sent.",
   "session.wait.queued": "Working through earlier requests.",
 
@@ -1217,7 +1217,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.composer.held":
     "セッションが止まっているため、メッセージを受け付けません。セッションが再び続くと書けます。",
   "session.composer.adminStopped":
-    "オーナーが終了したセッションのため、再開できません。続けるには、このエージェントで新しいセッションを開いてください。",
+    "オーナーが終了したセッションのため、再開できません。続けるには、このエージェントとの会話でもう一度依頼してください。",
   "session.composer.sent": "メッセージを送信しました。",
   "session.wait.queued": "先の依頼を処理しています。",
 

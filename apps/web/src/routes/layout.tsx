@@ -1,8 +1,10 @@
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import {
+  defaultParseSearch,
   type ErrorComponentProps,
   Link,
   Outlet,
+  useLocation,
   useRouter,
   useRouterState,
   useSearch,
@@ -37,15 +39,7 @@ import {
   SkipLink,
   useMediaQuery,
 } from "@werft-ai/ui";
-import {
-  Bot,
-  ChevronLeft,
-  Inbox,
-  LifeBuoy,
-  List,
-  Menu,
-  SquarePen,
-} from "lucide-react";
+import { Bot, ChevronLeft, Inbox, LifeBuoy, List, Menu } from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -60,8 +54,7 @@ import {
 import { assistantQuery } from "../api/assistant.ts";
 import { dmAgentQuery } from "../api/dm-agent.ts";
 import { agentQuery, agentsQuery } from "../api/queries.ts";
-import { useCan, useMe, useScopeReason } from "../auth/guard.tsx";
-import { ReasonButton } from "../auth/reason-button.tsx";
+import { useCan, useMe } from "../auth/guard.tsx";
 import { useLeaveSignedOut } from "../auth/signed-out.ts";
 import { agentPageOf } from "../components/agent-menu.tsx";
 import { AppSidebar } from "../components/app-sidebar.tsx";
@@ -71,8 +64,9 @@ import {
   useMyAssistant,
 } from "../components/assistant.tsx";
 import { InstallationNotices } from "../components/installation-notices.tsx";
+import { ListBeforeProvider } from "../components/list-before.tsx";
 import { MAIN_CONTENT_ID, Main } from "../components/main.tsx";
-import { NewConversation } from "../components/new-conversation.tsx";
+import { useUsableAgents } from "../components/outside-agents.ts";
 import { PhoneHeaderSlotProvider } from "../components/phone-header-slot.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { useTabTitle } from "../components/tab-title.ts";
@@ -83,9 +77,7 @@ import {
   CARRY_PATH,
   isAccountPath,
   SESSION_PATH,
-  startsConversations,
   useInboxCount,
-  useWorkAgents,
 } from "../components/work-nav.tsx";
 import {
   errorKey,
@@ -267,7 +259,9 @@ export function AuthedLayout() {
   if (!scope) return null;
   return (
     <QueryScopeProvider scope={scope}>
-      <AuthedShell />
+      <ListBeforeProvider>
+        <AuthedShell />
+      </ListBeforeProvider>
     </QueryScopeProvider>
   );
 }
@@ -318,8 +312,9 @@ function AuthedShell() {
         : null,
     [phone, titlePlace, underPlace, phoneSlot, tabsPlace],
   );
-  // Agents are drawn by the characters this list holds, on every screen.
+  // Agents are drawn by the characters these lists hold, on every screen.
   useQuery(agentsQuery(client));
+  useUsableAgents();
   // The assistant is a tab, so its talk keeps the tabs under it.
   const onAssistant = isAssistantPath(pathname, useMyAssistant()?.id);
   const tabs =
@@ -345,8 +340,6 @@ function AuthedShell() {
             slotRef={setPhoneSlot}
             titleRef={setTitlePlace}
             underRef={setUnderPlace}
-            // It has no sidebar to hold the button.
-            starts={threadHead === null && startsConversations(pathname)}
           />
         ) : null}
         <AppSidebar
@@ -442,6 +435,8 @@ interface PhoneHead {
     | "/more/settings"
     | "/my-sessions"
     | { readonly session: string }
+    /** The address of the list a thread was opened from. */
+    | { readonly list: string }
     /** An agent's overview. */
     | { readonly agent: string }
     /** An agent's routines. */
@@ -459,6 +454,13 @@ interface PhoneHead {
 
 function phoneBackLink(back: NonNullable<PhoneHead["back"]>) {
   if (typeof back === "string") return { to: back } as const;
+  if ("list" in back) {
+    const { pathname, search } = new URL(back.list, location.origin);
+    return {
+      to: pathname as "/my-sessions",
+      search: defaultParseSearch(search),
+    } as const;
+  }
   if ("session" in back)
     return { to: "/sessions/$id", params: { id: back.session } } as const;
   if ("talkWith" in back)
@@ -637,8 +639,8 @@ function usePhoneHead({ work, rest }: NavScreens, pathname: string): PhoneHead {
 
 /**
  * What the line says while a thread of a talk, or their list, covers it; null
- * otherwise. It leads back one step: to the list a thread was opened from, or
- * to the talk.
+ * otherwise. It leads back one step: to the list a thread was opened from, of
+ * the talk or of sessions, or to the talk.
  */
 function useThreadHead(pathname: string): PhoneHead | null {
   const { t } = useI18n();
@@ -650,6 +652,7 @@ function useThreadHead(pathname: string): PhoneHead | null {
     ...sessionQuery(client, session ?? ""),
     enabled: false,
   }).data;
+  const list = useLocation({ select: ({ state }) => state.listBefore });
   if (agentId === "") return null;
   if (tab === "team")
     return session === undefined
@@ -657,31 +660,33 @@ function useThreadHead(pathname: string): PhoneHead | null {
       : {
           title: work?.title ?? t("dm.talk.threads"),
           own: true,
-          back: { talkWith: agentId, threads: false, team: true },
+          back: list
+            ? { list }
+            : { talkWith: agentId, threads: false, team: true },
         };
   if (topic === undefined && threads !== true) return null;
   return {
     title: thread ? threadTitle(t, thread) : t("dm.talk.threads"),
     own: true,
-    back: {
-      talkWith: agentId,
-      threads: topic !== undefined && threads === true,
-    },
+    back:
+      list && topic !== undefined
+        ? { list }
+        : {
+            talkWith: agentId,
+            threads: topic !== undefined && threads === true,
+          },
   };
 }
 
 function ShellPhoneHeader({
   head,
   icon,
-  starts,
   slotRef,
   titleRef,
   underRef,
 }: {
   readonly head: PhoneHead;
   readonly icon: ReactNode;
-  /** Whether a new conversation starts from here. */
-  readonly starts: boolean;
   /** Receives where a screen's own header button goes. */
   readonly slotRef: (element: HTMLElement | null) => void;
   /** Receives where a page under this one's list says its own title. */
@@ -728,45 +733,8 @@ function ShellPhoneHeader({
           </>
         )
       }
-      actions={
-        <>
-          <span ref={slotRef} data-slot="phone-header-actions" />
-          {starts ? <ShellNewChat /> : null}
-        </>
-      }
+      actions={<span ref={slotRef} data-slot="phone-header-actions" />}
     />
-  );
-}
-
-function ShellNewChat() {
-  const { t } = useI18n();
-  const reason = useScopeReason("sessions:write");
-  const agents = useWorkAgents();
-  return reason === undefined ? (
-    <NewConversation
-      agents={agents}
-      trigger={
-        <PhoneHeaderButton
-          aria-label={t("shell.newChat")}
-          title={t("shell.newChat")}
-        >
-          <SquarePen aria-hidden="true" />
-        </PhoneHeaderButton>
-      }
-    />
-  ) : (
-    // Without the permission the pen stays and is off, saying why in
-    // the words the sidebar's [New conversation] uses; a phone has no
-    // hover, so the reason opens on a tap.
-    <PhoneHeaderButton
-      asChild={true}
-      className="aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground"
-      aria-label={t("shell.newChat")}
-    >
-      <ReasonButton reason={reason}>
-        <SquarePen aria-hidden="true" />
-      </ReasonButton>
-    </PhoneHeaderButton>
   );
 }
 

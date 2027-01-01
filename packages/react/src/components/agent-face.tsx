@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ApiClient } from "@werft-ai/client";
 import type { AgentCharacter } from "@werft-ai/contracts";
-import { agentsQuery } from "@werft-ai/core";
+import { agentsQuery, usableAgentsQuery } from "@werft-ai/core";
 import {
   Avatar,
   avatarInitials,
@@ -111,9 +111,9 @@ export const ReadAgentProvider = Read.Provider;
 
 /**
  * Hands over the character to draw. An answer that carries none takes it from
- * the agent or the list of agents the host has already read; this never reads
- * that list itself. There is none for an agent neither has, or for a character
- * newer than this build.
+ * the agent or the lists of agents the host has already read; this never reads
+ * those lists itself. There is none for an agent none of them has, or for a
+ * character newer than this build.
  */
 function Drawn({
   agent,
@@ -144,11 +144,15 @@ function LookedUp({
   readonly draw: Draw;
 }) {
   const agents = useQuery({ ...agentsQuery(client), enabled: false }).data;
-  const found = agents?.items.filter((one) =>
-    id ? one.id === id : one.name === name,
-  );
+  // Those of other teams the person may talk to are in this one alone.
+  const usable = useQuery({ ...usableAgentsQuery(client), enabled: false });
+  const found = new Map<string, FacedAgent>();
+  for (const one of [...(agents?.items ?? []), ...(usable.data ?? [])])
+    if ((id ? one.id === id : one.name === name) && !found.has(one.id))
+      found.set(one.id, one);
+  const [only, another] = found.values();
   // Two agents of one name: neither's character says which this is.
-  return draw(known(found?.length === 1 ? found[0]?.character : undefined));
+  return draw(known(another ? undefined : only?.character));
 }
 
 const known = (character: AgentCharacter | undefined) =>

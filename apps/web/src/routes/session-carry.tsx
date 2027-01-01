@@ -61,7 +61,7 @@ import { StatusScreen } from "../components/status-screen.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import {
   newSessionRefusal,
-  useNewSessionStart,
+  useNewSessionReason,
 } from "./agent-detail/new-session.tsx";
 
 type Refusal = (typeof SESSION_CARRY_REFUSALS)[number];
@@ -165,7 +165,7 @@ function AgentReason({
   readonly detail: AgentDetail;
   readonly children: Draw;
 }) {
-  return children(useNewSessionStart(detail).reason);
+  return children(useNewSessionReason(detail));
 }
 
 /** The agent as the session's own screen read it, for its head's link. */

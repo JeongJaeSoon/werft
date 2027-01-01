@@ -940,7 +940,7 @@ describe("app shell", () => {
     const user = await setupUser();
     screen.getByRole("button", { name: "사이드바 접기" }).focus();
     const stops = ["사이드바 접기"];
-    for (let stop = 0; stop < 12; stop++) {
+    for (let stop = 0; stop < 11; stop++) {
       await user.tab();
       const active = document.activeElement as HTMLElement;
       expect(box.contains(active)).toBe(true);
@@ -950,7 +950,6 @@ describe("app shell", () => {
       "사이드바 접기",
       // The key hint is hidden from screen readers but is the row's text.
       "검색Ctrl K",
-      "새 대화",
       "수신함",
       "내 비서",
       "전체",

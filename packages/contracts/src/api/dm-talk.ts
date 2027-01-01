@@ -38,6 +38,8 @@ export const dmTalkAnswerSchema = z
     sent_at: timestampSchema,
     /** The turn's; of what was said after it, how the work it left ended. */
     status: z.enum(TERMINAL_TURN_STATUS_VALUES),
+    /** A person stopped the turn by denying a call it asked about. */
+    denied: z.literal(true).optional(),
     /** Null when it said nothing, or Slack deleted what it answers. */
     text: z.string().nullable(),
     /** The files the agent handed over with it; absent when there are none. */

@@ -230,7 +230,7 @@ const talkPane = paneIn("[data-slot=talk-layout] > div");
 const threadsColumn = () => screen.findByRole("region", { name: "스레드" });
 
 describe("웹 DM 화면", () => {
-  test("일의 이름이 없는 스레드는 웹 첫 줄, Slack에서 시작함, 남지 않은 글로 부르고 줄마다 그 스레드로 간다", async () => {
+  test("일의 이름이 없는 스레드는 첫 줄, 읽지 못했으면 Slack에서 시작함, 남지 않은 글로 부르고 줄마다 그 스레드로 간다", async () => {
     const reviewer = agent("리뷰 도우미", true);
     const items = [
       thread(),
@@ -249,6 +249,13 @@ describe("웹 DM 화면", () => {
         },
       }),
       thread({ first_message: null }),
+      thread({
+        first_message: {
+          source: "slack",
+          preview: "지난주 매출 알려 줘",
+          body_state: null,
+        },
+      }),
     ];
     renderAt(`/dm/${reviewer.id}`, {
       ...dmServer({ agents: [reviewer] }),
@@ -265,6 +272,7 @@ describe("웹 DM 화면", () => {
     expect(texts[1]).toContain(dmTalkKo["dm.talk.thread.fromSlack"]);
     expect(texts[2]).toContain(dmTalkKo["dm.talk.thread.notKept"]);
     expect(texts[3]).toContain(dmTalkKo["dm.talk.thread.noMessage"]);
+    expect(texts[4]).toContain("지난주 매출 알려 줘");
     expect(rows.map((row) => row.getAttribute("href"))).toEqual(
       items.map((item) => `/dm/${reviewer.id}?topic=${item.id}&threads=true`),
     );

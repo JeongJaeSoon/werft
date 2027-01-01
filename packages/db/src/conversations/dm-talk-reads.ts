@@ -12,6 +12,7 @@ import {
   type SessionStatus,
   sessionStateOf,
   type TERMINAL_TURN_STATUS_VALUES,
+  TURN_REQUEST_DENIED_REASON,
   withStoredNeutralFields,
 } from "@werft-ai/contracts";
 import {
@@ -202,7 +203,11 @@ const TOLD_IN_TALK: ToldIn = {
 
 /** What a thread's work told the DM, as the page's query gives it. */
 type TurnWork = { session_id: string; sequence: number; at: string } & (
-  | { kind: "answer"; status: (typeof TERMINAL_TURN_STATUS_VALUES)[number] }
+  | {
+      kind: "answer";
+      status: (typeof TERMINAL_TURN_STATUS_VALUES)[number];
+      denied: boolean | null;
+    }
   | { kind: "after_turn"; result: number }
   | {
       kind: "request";
@@ -252,6 +257,7 @@ function workItem(
         ...at,
         kind: "answer",
         status: work.kind === "answer" ? work.status : "completed",
+        ...(work.kind === "answer" && work.denied && { denied: true as const }),
         ...(answers.get(
           work.kind === "answer" ? turnName(work) : String(work.result),
         ) ?? { text: null }),
@@ -527,7 +533,8 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
             SELECT work.topic_id, ${idOf(sql`'answer:' || t.id`)},
               ${microsOf(sql`t.ended_at`)}, jsonb_build_object('kind', 'answer',
                 'session_id', t.session_id, 'sequence', t.sequence,
-                'at', t.ended_at, 'status', t.status)
+                'at', t.ended_at, 'status', t.status, 'denied',
+                t.terminal_reason = ${TURN_REQUEST_DENIED_REASON}::text)
             FROM work JOIN turns t ON t.session_id = work.session_id
             WHERE t.ended_at IS NOT NULL AND ${NOT_RUN_AGAIN}
               AND ${answersTalk({ session: sql`t.session_id`, turn: sql`t.sequence` })}
@@ -672,6 +679,7 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
           first_web_at: Date | string | null;
           first_other_at: Date | string | null;
           open: boolean;
+          root_deleted: boolean;
           from_talk: DmThread["from_talk"];
         } & ThreadWork
       >(
@@ -685,7 +693,7 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
             ${fromSessions("sessions")} JOIN work ON work.session_id = ${s}.id
           ), listed AS (
             SELECT tp.id, tp.created_at, tp.slack_channel_id, tp.slack_thread_ts,
-              standing.session_id, standing.title, standing.status,
+              tp.slack_team_id, standing.session_id, standing.title, standing.status,
               standing.needs_input, at_work.open,
               CASE WHEN standing.needs_input THEN 0
                 WHEN at_work.open OR standing.behind
@@ -720,6 +728,11 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
           SELECT tp.id, tp.rank, tp.us::text AS us, tp.created_at, tp.last_at,
             tp.slack_channel_id, tp.slack_thread_ts, tp.open, tp.session_id,
             tp.title, tp.status, stands.*,
+            EXISTS (SELECT 1 FROM deleted_sources d
+              WHERE d.workspace_id = ${input.workspaceId}::uuid
+                AND d.team_id = tp.slack_team_id
+                AND d.channel_id = tp.slack_channel_id
+                AND d.ts = tp.slack_thread_ts) AS root_deleted,
             first_web.id AS first_web_id, first_web.received_at AS first_web_at,
             COALESCE((SELECT min(ct.created_at) FROM ${TURN_FROM}
               WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
@@ -756,23 +769,39 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
         ),
       );
       const last = page[page.length - 1];
-      return {
-        items: page.map(
-          (row): DmThread => ({
-            id: row.id,
-            session: threadSession(row),
-            started_at: iso(row.created_at),
-            last_activity_at: iso(row.last_at),
-            first_message: firstMessageOf(row, texts),
-            open: row.open,
-            slack_thread: slackThreadOf(
-              row.slack_channel_id,
-              row.slack_thread_ts,
-            ),
-            group: DM_THREAD_GROUP_VALUES[row.rank] ?? "resting",
-            from_talk: row.from_talk,
-          }),
+      const items = page.map(
+        (row): DmThread => ({
+          id: row.id,
+          session: threadSession(row),
+          started_at: iso(row.created_at),
+          last_activity_at: iso(row.last_at),
+          first_message: firstMessageOf(row, texts),
+          open: row.open,
+          slack_thread: slackThreadOf(
+            row.slack_channel_id,
+            row.slack_thread_ts,
+          ),
+          group: DM_THREAD_GROUP_VALUES[row.rank] ?? "resting",
+          from_talk: row.from_talk,
+        }),
+      );
+      const deleted = new Set(
+        page.flatMap((row) => (row.root_deleted ? [row.id] : [])),
+      );
+      const unnamed = await topicHeads(
+        db,
+        input,
+        items.flatMap(({ id, session, first_message }) =>
+          session === null &&
+          first_message?.source === "slack" &&
+          !deleted.has(id)
+            ? [id]
+            : [],
         ),
+      );
+      return {
+        items,
+        unnamed: new Map(unnamed.map((topic) => [topic.id, placeOf(topic)])),
         nextCursor:
           rows.length > input.limit && last !== undefined
             ? encodeRankedCursor({ rank: last.rank, us: last.us, id: last.id })

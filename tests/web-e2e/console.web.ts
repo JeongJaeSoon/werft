@@ -4,13 +4,11 @@ import type { Locator, Page, Request, Route } from "playwright-core";
 import fixtures from "../../apps/web/src/demo/fixtures.json" with {
   type: "json",
 };
-import { agentOverviewEn } from "../../apps/web/src/i18n/agent-overview.ts";
-import { agentSkillsEn } from "../../apps/web/src/i18n/agent-skills.ts";
 import { authEn } from "../../apps/web/src/i18n/auth.ts";
 import { commonEn } from "../../apps/web/src/i18n/common.ts";
+import { dmEn } from "../../apps/web/src/i18n/dm.ts";
 import { errorsEn } from "../../apps/web/src/i18n/errors.ts";
 import { membersEn } from "../../apps/web/src/i18n/members.ts";
-import { shellEn } from "../../apps/web/src/i18n/shell.ts";
 import { MESSAGE_FILES_MAX } from "../../packages/contracts/src/domain/turn-file-unread.ts";
 import { CONSOLE_ROLES } from "../../packages/contracts/src/shared/console-menu.ts";
 import { ERROR_GUIDANCE_BY_LOCALE } from "../../packages/react/src/components/feedback/error-guidance.ts";
@@ -311,39 +309,6 @@ for (const { width, height } of [
   );
 }
 
-scene("a phone's new conversation keeps each agent's state", async (open) => {
-  const page = await open({ width: 390 });
-  await page.route("**/v1/agents?*", (route) =>
-    fulfil(route, {
-      ...agentList,
-      items: agentList.items.map((agent) => ({
-        ...agent,
-        description: "A description longer than the row. ".repeat(6).trim(),
-      })),
-    }),
-  );
-  await page.goto(`${site.url}/my-sessions`);
-  await page
-    .getByRole("button", { name: shellEn["shell.newChat"] })
-    .filter({ visible: true })
-    .first()
-    .click();
-  const row = page.getByRole("dialog").locator("[data-agent]").first();
-  await row.waitFor();
-  const past = await row.evaluate((element) => {
-    const list = element.closest("[role=radiogroup]");
-    const dot = element.querySelector("label > :last-child");
-    if (!list || !dot) return null;
-    const edge = list.getBoundingClientRect().left + list.clientWidth;
-    const shown = dot.getBoundingClientRect();
-    return {
-      sideways: list.scrollWidth > list.clientWidth,
-      dotInside: shown.width > 0 && shown.right <= edge,
-    };
-  });
-  expect(past).toEqual({ sideways: false, dotInside: true });
-});
-
 const SESSION = "3a17c2d0-0000-4000-8000-000000000000";
 const SESSION_AT = `/v1/sessions/${SESSION}` as const;
 
@@ -367,28 +332,15 @@ const MESSAGE_BOXES: Record<string, (page: Page) => Promise<Locator>> = {
     await page.goto(`${site.url}/sessions/${SESSION}`);
     return page.getByRole("main");
   },
-  async "a new conversation"(page) {
-    await page.goto(`${site.url}/my-sessions`);
-    await page
-      .getByRole("button", { name: shellEn["shell.newChat"] })
-      .filter({ visible: true })
-      .first()
-      .click();
-    return page.getByRole("dialog");
-  },
   async "a new session"(page) {
-    await page.goto(`${site.url}/agents/${reviewer.id}`);
-    const name = agentOverviewEn["agent.newSession"];
-    if ((page.viewportSize()?.width ?? 0) < 768) {
-      await page
-        .getByRole("button", {
-          name: agentSkillsEn["agentSkills.actions"],
-          exact: true,
-        })
-        .click();
-      await page.getByRole("menuitem", { name }).click();
-    } else await page.getByRole("button", { name }).click();
-    return page.getByRole("dialog");
+    await page.goto(`${site.url}/dm/${reviewer.id}?panel=open`);
+    await page
+      .getByRole("button", { name: dmEn["dm.newSession"], exact: true })
+      .click();
+    // The panel is a dialog too on a phone.
+    return page.getByRole("dialog").filter({
+      has: page.locator("[data-slot=attach-box]"),
+    });
   },
 };
 

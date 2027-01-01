@@ -11,6 +11,7 @@ import {
   type DmMessage,
   type DmNotStartedReason,
   type DmTalkItem,
+  type DmThread,
   type Principal,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
@@ -157,6 +158,8 @@ function world(
     answer?: (ts: string) => ThreadPostText;
     /** The agents there are, each with its one-to-one setting; none unless given. */
     agents?: Record<string, boolean>;
+    /** The threads of each DM, begun in Slack with no work; none unless given. */
+    begunInSlack?: ConversationTopicId[];
   } = {},
 ) {
   const agentRows = options.agents ?? {};
@@ -286,7 +289,30 @@ function world(
     },
     async threads({ conversationId }) {
       calls.push(`threads:${conversationId}`);
-      return { items: [], nextCursor: null };
+      const begun = options.begunInSlack ?? [];
+      return {
+        items: begun.map(
+          (id): DmThread => ({
+            id,
+            started_at: new Date(0).toISOString(),
+            last_activity_at: new Date(0).toISOString(),
+            first_message: {
+              source: "slack",
+              preview: null,
+              body_state: "not_loaded",
+            },
+            open: false,
+            slack_thread: null,
+            group: "resting",
+            session: null,
+            from_talk: [],
+          }),
+        ),
+        unnamed: new Map(
+          begun.map((id) => [id, { agentId: AGENT, thread: THREAD, dm: true }]),
+        ),
+        nextCursor: null,
+      };
     },
   };
   const conversations: ConversationAccess = {
@@ -394,6 +420,21 @@ async function refusal(promise: Promise<unknown>) {
   expect(error).toBeInstanceOf(SessionServiceError);
   return (error as SessionServiceError).code;
 }
+
+test("a page of threads asks Slack for the first words of ten at most", async () => {
+  const begunInSlack = Array.from({ length: 12 }, () =>
+    conversationTopicIdSchema.parse(randomUUID()),
+  );
+  const { dmOf, service, slackAsked } = world(undefined, { begunInSlack });
+  dmOf(AGENT, USERS.member);
+  const { items } = await service.listThreads(caller("member"), AGENT, query);
+  expect(slackAsked).toHaveLength(10);
+  expect(items.map(({ first_message }) => first_message?.preview)).toEqual([
+    ...Array.from({ length: 10 }, () => `text of ${THREAD.ts}`),
+    null,
+    null,
+  ]);
+});
 
 describe("who reads a DM through the person's own DM routes", () => {
   test("the person reads their own topics and topic", async () => {

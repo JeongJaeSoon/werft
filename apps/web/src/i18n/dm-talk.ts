@@ -53,6 +53,8 @@ export const dmTalkKo = {
     "일을 끝내지 못했습니다. 자세한 것은 스레드에서 볼 수 있습니다.",
   "dm.talk.ended.interrupted":
     "일이 도중에 멈췄습니다. 자세한 것은 스레드에서 볼 수 있습니다.",
+  "dm.talk.ended.denied":
+    "도구 사용을 거절해 일이 멈췄습니다. 자세한 것은 스레드에서 볼 수 있습니다.",
   "dm.talk.ended.cancelled": "취소되어 끝내지 않은 일입니다.",
   "dm.talk.ended.outcome_unknown":
     "일이 어떻게 끝났는지 확인하지 못했습니다. 자세한 것은 스레드에서 볼 수 있습니다.",
@@ -115,6 +117,8 @@ export const dmTalkEn: Record<keyof typeof dmTalkKo, string> = {
     "The work was not finished. See the thread for details.",
   "dm.talk.ended.interrupted":
     "The work stopped partway. See the thread for details.",
+  "dm.talk.ended.denied":
+    "The work stopped because a tool call was denied. See the thread for details.",
   "dm.talk.ended.cancelled": "The work was cancelled before it was finished.",
   "dm.talk.ended.outcome_unknown":
     "How the work ended could not be confirmed. See the thread for details.",
@@ -178,6 +182,8 @@ export const dmTalkJa: Record<keyof typeof dmTalkKo, string> = {
     "作業を終えられませんでした。詳しくはスレッドで確認できます。",
   "dm.talk.ended.interrupted":
     "作業が途中で止まりました。詳しくはスレッドで確認できます。",
+  "dm.talk.ended.denied":
+    "ツールの使用が拒否されたため、作業が止まりました。詳しくはスレッドで確認できます。",
   "dm.talk.ended.cancelled": "取り消されたため、終えていない作業です。",
   "dm.talk.ended.outcome_unknown":
     "作業がどのように終わったか確認できませんでした。詳しくはスレッドで確認できます。",

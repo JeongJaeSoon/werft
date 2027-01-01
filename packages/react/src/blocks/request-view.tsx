@@ -26,7 +26,8 @@ export interface RequestView {
 
 /**
  * One request in view at a time, `first` to begin with. It stays in view while
- * others come and go; once it goes itself, the one that takes its place is.
+ * others come and go; once it goes itself, the first of `listed` is, which
+ * has waited longest.
  */
 export function useRequestView(
   listed: readonly string[],
@@ -43,8 +44,9 @@ export function useRequestView(
     asked?: true;
   } | null>(first === undefined ? null : { id: first, at: 0, asked: true });
   const found = viewed === null ? -1 : ids.indexOf(viewed.id);
-  const at =
-    found >= 0 ? found : Math.max(0, Math.min(viewed?.at ?? 0, ids.length - 1));
+  // `asked`: one not listed yet leaves the one in view where it is.
+  const from = viewed?.asked ? Math.min(viewed.at, ids.length - 1) : 0;
+  const at = found >= 0 ? found : Math.max(0, from);
   const id = ids[at];
   // One asked for stays asked for until it is listed. While drawing, not in an
   // effect, so that a list just shown is not drawn again.

@@ -117,7 +117,7 @@ const answered = (
   text: string | null,
   sent_files?: Answered["sent_files"],
   over: Partial<
-    Pick<Answered, "status" | "slack_late" | "files_withheld">
+    Pick<Answered, "status" | "denied" | "slack_late" | "files_withheld">
   > = {},
 ): DmTalkItem =>
   readDmTalkResponseSchema.parse({
@@ -234,6 +234,20 @@ describe("나와 에이전트의 대화", () => {
       expect(lineOf(done)).not.toContain(words);
     },
   );
+
+  test("도구 사용을 거절해 멈춘 일은 거절로 멈췄다고 적는다", async () => {
+    const work = thread("매출 정리");
+    const over = { status: "interrupted", denied: true } as const;
+    renderAt(
+      `/dm/${AGENT.id}`,
+      talkServer([answered(work, 3, null, undefined, over)], [work]),
+    );
+    const list = await feed();
+    await within(list).findByText(dmTalkKo["dm.talk.ended.denied"]);
+    expect(list.textContent).not.toContain(
+      dmTalkKo["dm.talk.ended.interrupted"],
+    );
+  });
 
   test("하루가 지나 Slack에 올리지 않은 답은 그대로 있고, 그 답에만 그렇다고 적는다", async () => {
     const work = thread("매출 정리");

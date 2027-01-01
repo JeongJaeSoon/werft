@@ -29,7 +29,8 @@ import {
 } from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within, fireEvent } = await appHarness();
+const { act, cleanup, renderAt, screen, waitFor, within, fireEvent } =
+  await appHarness();
 
 /** In the agent's team: the list tells them what the agent is at. */
 const INSIDE: AgentListItem = agentListItem({
@@ -566,6 +567,99 @@ describe("세션 번호로 온 스레드의 주소", () => {
       );
     }
     expect(shown[0]).toBe(shown[1] as string);
+  });
+});
+
+describe("세션의 주소", () => {
+  const ONE = crypto.randomUUID();
+  const CHANNEL = {
+    kind: "channel",
+    team: null,
+    channel: { id: "C0000000001", name: "배포" },
+  };
+  const THREAD_AT = `/dm/${ID}?tab=team&session=${ONE}`;
+  const open = () => json(200, talk([]));
+  const routes = (
+    around: ReadSessionConversationResponse,
+    { agent = INSIDE, items = open } = {},
+  ): Routes => ({
+    ...server(items, [], agent),
+    ...work(ONE, "결제 테스트 고치기", around),
+  });
+
+  test.each([
+    ["팀 대화에서 맡긴 일", conversationOf()],
+    ["Slack 채널에서 맡긴 일", conversationOf({}, CHANNEL)],
+  ])("%s은 팀 대화의 스레드로 열린다", async (_name, around) => {
+    const { history } = renderAt(`/sessions/${ONE}`, routes(around));
+    await waitFor(() => expect(history.location.href).toBe(THREAD_AT));
+    await side();
+  });
+
+  test.each([
+    [
+      "대화 없이 시작한 세션",
+      `/sessions/${ONE}`,
+      routes(conversationOf({}, null)),
+    ],
+    [
+      "팀 대화를 볼 수 없는 사람이 보는 채널의 일",
+      `/sessions/${ONE}`,
+      routes(conversationOf({}, CHANNEL), {
+        agent: agentListItem({ ...INSIDE, summary: undefined }),
+      }),
+    ],
+    [
+      "팀 대화가 닫힌 에이전트의 일",
+      `/sessions/${ONE}`,
+      routes(conversationOf(), {
+        items: () => apiError(404, "NOT_FOUND", "closed"),
+      }),
+    ],
+    [
+      "상세를 가리키는 주소",
+      `/sessions/${ONE}?tab=activity`,
+      routes(conversationOf()),
+    ],
+  ])("%s은 세션 화면으로 열린다", async (_name, address, served) => {
+    const { history } = renderAt(address, served);
+    await screen.findByRole("heading", {
+      level: 1,
+      name: /결제 테스트 고치기/,
+    });
+    expect(history.location.href).toBe(address);
+  });
+
+  const back = () =>
+    waitFor(() => {
+      const link = document.querySelector(
+        "[data-slot=phone-header] a[aria-label=뒤로]",
+      );
+      if (link === null) throw new Error("no way back");
+      return link.getAttribute("href");
+    });
+
+  test("휴대폰에서 목록으로 들어온 스레드는 그 목록으로, 링크로 바로 연 스레드는 그 대화로 돌아간다", async () => {
+    resizeViewport(390);
+    try {
+      const { history } = renderAt(
+        "/my-sessions?status=running",
+        routes(conversationOf()),
+      );
+      await screen.findByRole("heading", { level: 1, name: "내 세션" });
+      await act(async () => history.push(`/sessions/${ONE}`));
+      await waitFor(() => expect(history.location.href).toBe(THREAD_AT));
+      await waitFor(async () =>
+        expect(await back()).toStartWith("/my-sessions"),
+      );
+      cleanup();
+
+      const linked = renderAt(`/sessions/${ONE}`, routes(conversationOf()));
+      await waitFor(() => expect(linked.history.location.href).toBe(THREAD_AT));
+      await waitFor(async () => expect(await back()).toBe(TEAM));
+    } finally {
+      resizeViewport(1440);
+    }
   });
 });
 

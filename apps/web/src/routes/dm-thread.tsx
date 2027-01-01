@@ -226,8 +226,11 @@ function ThreadWork({
       sessionId={sessionId}
       team={false}
       talk={{
-        // What began the thread is plain from its place; the rest is told.
-        passed: new Map([...from].filter(([turnId]) => turnId !== "1")),
+        // What began the thread is plain from its place, unless it was moved
+        // out since; the rest is told.
+        passed: new Map(
+          [...from].filter(([turnId, { moved }]) => turnId !== "1" || moved),
+        ),
         undoing: new Set(
           thread.from_talk.flatMap(({ undo_turn_id }) => undo_turn_id ?? []),
         ),

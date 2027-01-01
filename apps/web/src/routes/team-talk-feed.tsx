@@ -324,9 +324,7 @@ export function TeamTalkFeed({
   const drawAnswer = (answer: TalkAnswer) => {
     const notes = (
       <>
-        {answer.status === "completed" ? null : (
-          <UnfinishedLine status={answer.status} />
-        )}
+        <UnfinishedLine answer={answer} />
         {answer.files_withheld ? (
           <WithheldFiles why={answer.files_withheld} />
         ) : null}

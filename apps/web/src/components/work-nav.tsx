@@ -29,7 +29,11 @@ import {
 import { useAgentsAllowing } from "./assigned-agents.ts";
 import { AssistantNavItem } from "./assistant.tsx";
 import { useInboxProposals } from "./inbox-proposals.ts";
-import { NewConversation } from "./new-conversation.tsx";
+import {
+  type ListedAgent,
+  readsAgent,
+  useOutsideAgents,
+} from "./outside-agents.ts";
 import { type Attention, attentionOf } from "./skill-pending-marker.tsx";
 import { useSlackApprovals } from "./slack-approvals.tsx";
 
@@ -37,12 +41,6 @@ import { useSlackApprovals } from "./slack-approvals.tsx";
 export function emergencyStopped(agent: AgentListItem): boolean {
   return listedAgentState(agent) === "emergencyStopped";
 }
-
-/** The screens whose phone header has the new-conversation button. */
-export const startsConversations = (pathname: string): boolean =>
-  /^\/(inbox|my-sessions|dm)(\/|$)/.test(pathname) ||
-  SESSION_PATH.test(pathname) ||
-  CARRY_PATH.test(pathname);
 
 /** "My account", its pages, and where Slack and GitHub return to it. */
 export const isAccountPath = (pathname: string): boolean =>
@@ -101,10 +99,12 @@ export function countFolded(total: number): string | undefined {
   return total === 1_000 ? "1k" : undefined;
 }
 
-export function useWorkAgents(): readonly AgentListItem[] {
+/** Those the menu lists, then the ones of other teams the person may talk to. */
+function useMenuAgents(): readonly ListedAgent[] {
   const { client } = useWerft();
   const agents = useQuery(agentsQuery(client));
-  return agents.data ? workAgents(agents.data.items) : [];
+  const outside = useOutsideAgents();
+  return [...workAgents(agents.data?.items ?? []), ...outside];
 }
 
 /**
@@ -251,8 +251,8 @@ function AllAgentsLink({
 const AGENT_ROWS = 20;
 
 /**
- * The menu's list: the new conversation, the inbox, the person's assistant
- * and the agents. Folded, the agents are one row with their total.
+ * The menu's list: the inbox, the person's assistant and the agents. Folded,
+ * the agents are one row with their total.
  */
 export function WorkNavList({
   label,
@@ -266,7 +266,7 @@ export function WorkNavList({
     select: (state) => state.location.pathname,
   });
   const agentId = AGENT_PATH.exec(pathname)?.[1];
-  const agents = useWorkAgents();
+  const agents = useMenuAgents();
   const inbox = useInboxCount();
   const waiting = useAgentsAttention();
   const { ref, shown } = useAppNavRows([agents.length], AGENT_ROWS);
@@ -278,7 +278,6 @@ export function WorkNavList({
   const agentsTotal = piledCountText(agents.length);
   return (
     <AppNavList aria-label={label} ref={ref}>
-      <NewConversation agents={agents} onStarted={onNavigate} />
       <AppNavItem
         icon={<Inbox aria-hidden="true" />}
         {...(inbox
@@ -334,7 +333,7 @@ export function WorkNavList({
             key={agent.id}
             only="open"
             icon={<AgentFace agent={agent} />}
-            end={<RosterStateDot agent={agent} />}
+            end={readsAgent(agent) ? <RosterStateDot agent={agent} /> : null}
             title={agent.name}
             asChild={true}
           >

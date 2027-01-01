@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ApiClient } from "@werft-ai/client";
 import type { AgentCharacter } from "@werft-ai/contracts";
-import { agentsQuery, withQueryScope } from "@werft-ai/core";
+import { agentsQuery, usableAgentsQuery, withQueryScope } from "@werft-ai/core";
 import { setupDom } from "@werft-ai/ui/test-support/dom";
 
 const { render } = await setupDom();
@@ -17,9 +17,15 @@ const client = withQueryScope({} as ApiClient, {
 const CRAB: AgentCharacter = { kind: "crab", color: "red" };
 const BOAT: AgentCharacter = { kind: "boat", color: "blue" };
 
-/** The face drawn beside `agent` where the host has read `listed`. */
-function faceOf(agent: FacedAgent, listed?: readonly FacedAgent[]) {
+/** The face drawn beside `agent` where the host has read `listed` and `usable`. */
+function faceOf(
+  agent: FacedAgent,
+  listed?: readonly FacedAgent[],
+  usable?: readonly FacedAgent[],
+) {
   const queries = new QueryClient();
+  if (usable)
+    queries.setQueryData(usableAgentsQuery(client).queryKey, usable as never);
   if (listed)
     queries.setQueryData(agentsQuery(client).queryKey, {
       items: listed,
@@ -54,6 +60,21 @@ describe("AgentFace", () => {
     ];
     expect(faceOf({ id: "b", name: "배포 지기" }, listed)).toBe("boat");
     expect(faceOf({ name: "배포 지기" }, listed)).toBe("crab");
+  });
+
+  test("finds one of another team among those the person may talk to", () => {
+    const listed = [{ id: "a", name: "배포 지기", character: CRAB }];
+    const usable = [
+      { id: "a", name: "배포 지기", character: CRAB },
+      { id: "b", name: "문서 지기", character: BOAT },
+    ];
+    expect(faceOf({ id: "b", name: "문서 지기" }, listed, usable)).toBe("boat");
+    expect(faceOf({ name: "문서 지기" }, listed, usable)).toBe("boat");
+    // In both lists it is still one agent, not two of a name.
+    expect(faceOf({ name: "배포 지기" }, listed, usable)).toBe("crab");
+    expect(faceOf({ id: "b", name: "문서 지기" }, undefined, usable)).toBe(
+      "boat",
+    );
   });
 
   test("stands two letters in for one it cannot tell or draw", () => {

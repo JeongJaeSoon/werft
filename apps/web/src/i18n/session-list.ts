@@ -59,7 +59,7 @@ export const sessionListKo = {
   "session.adminStop.what":
     "이 세션을 바로 멈춥니다. 하던 일이 있으면 실패로 끝나고, 기다리던 승인과 질문은 취소됩니다. 바깥에 이미 한 일은 되돌리지 않습니다.",
   "session.adminStop.undo":
-    "요청자는 멈춘 세션을 재개할 수 없고, 이어서 하려면 이 에이전트와 새 세션을 엽니다.",
+    "요청자는 멈춘 세션을 재개할 수 없고, 이어서 하려면 이 에이전트와의 대화에서 다시 부탁합니다.",
   "session.adminStop.who": "워크스페이스 오너만 할 수 있습니다.",
   "session.adminStop.preview": "세션 요청자에게 보이는 글",
   "session.adminStop.reason": "이유",
@@ -72,7 +72,7 @@ export const sessionListKo = {
   "session.adminStop.notice": "오너가 이 세션을 멈췄습니다. 이유: {reason}",
   "session.adminStop.meta": "오너 종료 · {at}",
   "session.adminStop.refused":
-    "오너가 종료한 세션이라 이어 갈 수 없습니다. 새 세션을 시작하세요.",
+    "오너가 종료한 세션이라 이어 갈 수 없습니다. 에이전트와의 대화에서 다시 부탁하세요.",
   "session.controlWithheld":
     "세션을 시작한 사람이나 이 에이전트의 담당 팀과 관리자가 할 수 있습니다.",
   "session.shareChange": "변경",
@@ -217,7 +217,7 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "session.adminStop.what":
     "Stops this session at once. A running turn ends as failed, and pending approvals and questions are cancelled. What was already done outside is not undone.",
   "session.adminStop.undo":
-    "The requester cannot resume it; to go on, they start a new session with this agent.",
+    "The requester cannot resume it; to go on, they ask again in their conversation with this agent.",
   "session.adminStop.who": "Only workspace owners can do this.",
   "session.adminStop.preview": "What the session's requester sees",
   "session.adminStop.reason": "Reason",
@@ -231,7 +231,7 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "session.adminStop.notice": "An owner stopped this session. Reason: {reason}",
   "session.adminStop.meta": "Owner stop · {at}",
   "session.adminStop.refused":
-    "An owner stopped this session, so it cannot go on. Start a new session.",
+    "An owner stopped this session, so it cannot go on. Ask again in your conversation with the agent.",
   "session.controlWithheld":
     "The person who started the session, or this agent's responsible team and managers, can do this.",
   "session.shareChange": "Change",
@@ -380,7 +380,7 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "session.adminStop.what":
     "このセッションをすぐに止めます。実行中のターンは失敗で終わり、待っていた承認と質問は取り消されます。外部で済んだことは元に戻りません。",
   "session.adminStop.undo":
-    "依頼者は止めたセッションを再開できません。続けるには、このエージェントで新しいセッションを開きます。",
+    "依頼者は止めたセッションを再開できません。続けるには、このエージェントとの会話でもう一度依頼します。",
   "session.adminStop.who": "ワークスペースオーナーだけが実行できます。",
   "session.adminStop.preview": "セッションの依頼者に表示される文",
   "session.adminStop.reason": "理由",
@@ -394,7 +394,7 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
     "オーナーがこのセッションを停止しました。理由: {reason}",
   "session.adminStop.meta": "オーナーによる終了 · {at}",
   "session.adminStop.refused":
-    "オーナーが終了したセッションのため、続けられません。新しいセッションを開始してください。",
+    "オーナーが終了したセッションのため、続けられません。エージェントとの会話でもう一度依頼してください。",
   "session.controlWithheld":
     "セッションを開始した人、またはこのエージェントの担当チームと管理者が操作できます。",
   "session.shareChange": "変更",

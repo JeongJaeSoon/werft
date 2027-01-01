@@ -399,6 +399,16 @@ exports[`query keys 1`] = `
     },
     "teams",
   ],
+  "usableAgents": [
+    {
+      "actor": "user:u-1",
+      "workspace": "w-1",
+    },
+    "agents",
+    {
+      "usable": true,
+    },
+  ],
   "usageAgentCosts": [
     {
       "actor": "user:u-1",
@@ -1618,6 +1628,31 @@ exports[`query options and the request each query makes 1`] = `
           "workspace": "w-1",
         },
         "teams",
+      ],
+      "retry": false,
+    },
+  },
+  "usableAgentsQuery": {
+    "calls": [
+      [
+        "/v1/usable-agents",
+        {
+          "params": {
+            "query": {},
+          },
+        },
+      ],
+    ],
+    "options": {
+      "queryKey": [
+        {
+          "actor": "user:u-1",
+          "workspace": "w-1",
+        },
+        "agents",
+        {
+          "usable": true,
+        },
       ],
       "retry": false,
     },

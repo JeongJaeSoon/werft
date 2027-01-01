@@ -1154,24 +1154,8 @@ describe("from screen to screen without a reload", () => {
   );
 });
 
-/** Opens each window with a field that files go with. */
-const WRITES: Record<string, (page: Page, width: number) => Promise<void>> = {
-  "new conversation": async (page) => {
-    await page.goto(`${site.url}/my-sessions`);
-    await settle(page);
-    await page.getByRole("button", { name: "새 대화", exact: true }).click();
-  },
-  "new session with an agent": async (page, width) => {
-    await page.goto(`${site.url}${AGENT}`);
-    await settle(page);
-    if (width >= 768)
-      return page.locator("[data-slot=new-session] button").click();
-    await page.getByRole("button", { name: "더 보기", exact: true }).click();
-    await page.getByRole("menuitem", { name: "이 에이전트로 새 세션" }).click();
-  },
-};
-
-describe.each(Object.keys(WRITES))("the text of a %s", (name) => {
+// The one window with a field that files go with.
+describe("the text of a new session", () => {
   test.each([1440, 390])(
     "starts at its field's left padding, clear of the button for files, at %d px",
     async (width) => {
@@ -1182,7 +1166,9 @@ describe.each(Object.keys(WRITES))("the text of a %s", (name) => {
           json: { id: "file-1", name: "매출.csv", bytes: 12 },
         }),
       );
-      await WRITES[name]?.(page, width);
+      await page.goto(`${site.url}${TALK}?panel=open`);
+      await settle(page);
+      await page.getByRole("button", { name: "새 세션", exact: true }).click();
       const field = page.locator("[role=dialog] [data-slot=attach-box]");
       const text = field.locator("textarea");
       await text.waitFor();
