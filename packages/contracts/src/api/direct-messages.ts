@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { CONVERSATION_CALL_REFUSED_BY_VALUES } from "../domain/budget.ts";
-import { answerChannelsReadSchema } from "../domain/channel-reads.ts";
+import { toldChannelsReadSchema } from "../domain/channel-reads.ts";
 import {
   CONVERSATION_INPUT_SLACK_MIRROR_VALUES,
   CONVERSATION_TURN_DECISION_VALUES,
@@ -168,7 +168,7 @@ export const dmTurnSchema = z
      * The channels the answer was made from; null for none. Absent from an
      * older server.
      */
-    channels_read: answerChannelsReadSchema.nullable().optional(),
+    channels_read: toldChannelsReadSchema.nullable().optional(),
     /**
      * The answer was not posted to Slack, as a day had passed since it was
      * given. Absent otherwise, and from an older server.

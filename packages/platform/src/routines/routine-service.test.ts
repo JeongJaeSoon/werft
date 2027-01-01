@@ -195,6 +195,7 @@ type ThreadAnswers = Record<
 const UNWATCHABLE: Record<string, RoutineChannelRefusal> = {
   CSHARED: "external_shared",
   COFF: "channel_off",
+  CHIDDEN: "private_channel",
 };
 
 /** What Slack, asked or from its kept list, says of a person in a channel. */
@@ -1400,10 +1401,11 @@ describe("the channels a look-around routine watches", () => {
 
   test("a channel not taken is told of with its reason and not saved; the others are, and one watched already is not judged again", async () => {
     const made = watching("COFF");
-    const { service, watchAsks, channelSets } = world(
+    const { service, watchAsks, channelSets, named } = world(
       [manageAgent(MANAGER), readAgent(MANAGER)],
       [made],
     );
+    named.add("COFF");
     const set = await service.setChannels(person(MANAGER), made.id, {
       add_channel_ids: ["COFF", "C9", "CSHARED", "C9"],
     });
@@ -1418,10 +1420,11 @@ describe("the channels a look-around routine watches", () => {
 
   test("a whole list that is not the saved one is 409 with no channel asked about; the saved one changes nothing", async () => {
     const made = watching("COFF", "C8");
-    const { service, watchAsks, channelSets } = world(
+    const { service, watchAsks, channelSets, named } = world(
       [manageAgent(MANAGER), readAgent(MANAGER)],
       [made],
     );
+    for (const id of ["COFF", "C8", "C9"]) named.add(id);
     const send = (...channel_ids: string[]) =>
       outcome(service.setChannels(person(MANAGER), made.id, { channel_ids }));
     expect([
@@ -1434,6 +1437,46 @@ describe("the channels a look-around routine watches", () => {
       "ok",
     ]);
     expect([watchAsks, channelSets]).toEqual([[], [["COFF", "C8"]]]);
+  });
+
+  test("[보안] a channel the caller is not told of is answered of alike, watched or not", async () => {
+    const answers = async (...watched: string[]) => {
+      const made = watching(...watched);
+      const { service, named } = world(
+        [manageAgent(MANAGER), readAgent(MANAGER)],
+        [made],
+      );
+      named.add("C9");
+      const sent = [];
+      for (const change of [
+        { add_channel_ids: ["CHIDDEN"] },
+        { remove_channel_ids: ["CHIDDEN"] },
+        { channel_ids: ["C9", "CHIDDEN"] },
+      ]) {
+        const set = await service
+          .setChannels(person(MANAGER), made.id, change)
+          .catch((error) => error.details);
+        sent.push(
+          "routine" in set
+            ? {
+                refused: set.refused,
+                kept: set.routine.sources?.length === watched.length,
+              }
+            : set,
+        );
+      }
+      return sent;
+    };
+    const watched = await answers("C9", "CHIDDEN");
+    expect(watched).toEqual(await answers("C9"));
+    expect(watched).toEqual([
+      {
+        refused: [{ channel_id: "CHIDDEN", reason: "private_channel" }],
+        kept: true,
+      },
+      { refused: [], kept: true },
+      { reason_code: "list_changed" },
+    ]);
   });
 
   test("a task routine watches none", async () => {

@@ -522,11 +522,11 @@ describe("who reads a DM through the person's own DM routes", () => {
         {
           history: [
             { id: "C0OPEN", name: "open", days: 7 },
-            { id: "C0CLOSED", name: null, is_private: true, days: 2 },
+            { id: null, name: null, is_private: true, days: 2 },
           ],
           search: [
-            { id: "C0CLOSED", name: null, is_private: true },
-            { id: "C0NEVER", name: null },
+            { id: null, name: null, is_private: true },
+            { id: null, name: null, is_private: true },
           ],
           found_at: new Date(0).toISOString(),
         },

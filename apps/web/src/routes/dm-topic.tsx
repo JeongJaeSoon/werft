@@ -1,7 +1,6 @@
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { isApiError, unwrap } from "@werft-ai/client";
 import type {
-  AnswerChannelsRead,
   DmMessage,
   DmTurn,
   ReadDmTopicResponse,
@@ -419,7 +418,11 @@ export function SlackLateLine() {
  * The other channels the answer was made from, as the server kept them:
  * Slack shows the same line under the same answer.
  */
-function ChannelsReadLine({ read }: { readonly read: AnswerChannelsRead }) {
+function ChannelsReadLine({
+  read,
+}: {
+  readonly read: NonNullable<DmTurn["channels_read"]>;
+}) {
   const { t } = useI18n();
   const { list, found: foundIn } = useFoundChannels();
   const found = foundIn(read);

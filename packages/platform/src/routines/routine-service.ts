@@ -1246,7 +1246,10 @@ export function createRoutineService(deps: {
      * while they are of the agent's teams and see it. Each new one is judged
      * and the agent gets into it first; one that is not taken is told of and
      * left out, the others saved. One already watched stays whatever became of
-     * it: a run skips it and says why.
+     * it: a run skips it and says why. Of a channel the caller is not told of,
+     * the answer is the same whether it is watched or not: one to watch is
+     * judged anew, one to take away changes nothing, and no list with it in is
+     * the saved one.
      */
     async setChannels(
       caller: Caller,
@@ -1281,8 +1284,14 @@ export function createRoutineService(deps: {
           "Only a look-around routine watches places",
         );
       }
+      const told = await deps.channelNames(caller, routine.agentId, [
+        ...new Set([...added, ...(removed ?? []), ...(whole ?? [])]),
+      ]);
+      if (whole?.some((id) => !told.has(id))) throw LIST_CHANGED();
       const watched = new Set(
-        watchedChannels(routine.sources).map((source) => source.channelId),
+        watchedChannels(routine.sources)
+          .map((source) => source.channelId)
+          .filter((id) => told.has(id)),
       );
       const refused: SetRoutineChannelsResponse["refused"] = [];
       // A whole list is saved only when it is the saved one: it adds nothing.
@@ -1301,7 +1310,7 @@ export function createRoutineService(deps: {
         listChangeOf(
           whole,
           added.filter((id) => !refused.some((one) => one.channel_id === id)),
-          removed,
+          removed?.filter((id) => told.has(id)),
         ),
         audit(caller, right),
       );
