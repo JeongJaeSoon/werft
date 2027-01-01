@@ -444,6 +444,59 @@ describe("모델 호출 탭", () => {
     );
   });
 
+  test("글자를 이어 치면 앞의 찾기를 끊고, 늦게 온 앞의 답은 새 답을 덮지 않는다", async () => {
+    const [first, second] = CALLS;
+    if (!first || !second) throw new Error("no call");
+    const early: { path: string; signal: AbortSignal; answer: () => void }[] =
+      [];
+    const held =
+      (path: string, now: () => Response, late: () => Response) =>
+      (request: Request): Response | Promise<Response> => {
+        if (new URL(request.url).searchParams.get("q") !== "결제") return now();
+        const { promise, resolve } = Promise.withResolvers<Response>();
+        early.push({
+          path,
+          signal: request.signal,
+          answer: () => resolve(late()),
+        });
+        return promise;
+      };
+    const spells = () => json(200, { spells: [] });
+    at("", {
+      [BASE]: held(
+        "",
+        () => json(200, page([second])),
+        () => json(200, page([first, second])),
+      ),
+      [`${BASE}/summary`]: held(
+        "/summary",
+        () => json(200, summary()),
+        () => json(200, EMPTY),
+      ),
+      [`${BASE}/busy`]: held("/busy", spells, spells),
+    });
+    const user = await setupUser();
+    const box = await screen.findByRole("searchbox", { name: /찾기/ });
+    await user.type(box, "결제");
+    const paths = ["", "/busy", "/summary"];
+    await waitFor(() =>
+      expect(early.map(({ path }) => path).sort()).toEqual(paths),
+    );
+    expect(early.some(({ signal }) => signal.aborted)).toBe(false);
+    await user.type(box, " 모듈");
+    await waitFor(() =>
+      expect(early.every(({ signal }) => signal.aborted)).toBe(true),
+    );
+    await findFigure("66.7%");
+    for (const { answer } of early) answer();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(early).toHaveLength(paths.length);
+    expect(
+      within(await list()).getAllByRole("button", { name: /호출 열기$/ }),
+    ).toHaveLength(2);
+    expect(figureTexts()).toContain("66.7%");
+  });
+
   test("번호를 붙여 넣으면 기간과 필터에 상관없이 찾고, Enter가 하나뿐인 호출을 연다", async () => {
     const [only] = CALLS;
     if (only === undefined) throw new Error("no call");

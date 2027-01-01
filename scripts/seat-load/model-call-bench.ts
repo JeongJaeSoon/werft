@@ -40,6 +40,7 @@ import {
 } from "../../packages/db/src/usage/model-call-reads.ts";
 import {
   createPostgresModelCallStore,
+  modelCallBusy,
   modelCallChunk,
 } from "../../packages/db/src/usage/model-call-store.ts";
 import { type SeededCalls, seedModelCalls } from "./model-call-seed.ts";
@@ -396,12 +397,43 @@ try {
             "모델과 실패": { models: ["model-1"], ...failed },
             "모델 이름의 글자": { text: "MODEL-1" },
             "세션 제목의 글자": { text: "WEEKLY" },
+            "거의 모든 제목의 글자": { text: "session" },
             "없는 글자": { text: "no such name" },
           })) {
             await compare(`합계, 거르개 ${title}`, name, who, (side) =>
               summary(side, filter),
             );
           }
+          const common = { text: "session" };
+          await compare(
+            "걸린 시간의 중앙값, 거의 모든 제목의 글자",
+            name,
+            who,
+            (side) => modelCallTook(side.db, reader, period, common),
+          );
+          for (const [title, filter] of [
+            ["붐빈 때의 수", {}],
+            ["붐빈 때의 수, 거의 모든 제목의 글자", common],
+          ] as const) {
+            const spell = {
+              connectionIds: connections.flatMap(({ key }) => key ?? []),
+              model: "model-1",
+              since: period.since,
+              until: period.until,
+            };
+            await compare(title, name, who, (side) =>
+              modelCallBusy(side.db, reader, [spell], filter, period.until),
+            );
+          }
+          await compare("목록, 거의 모든 제목의 글자", name, who, (side) =>
+            page(side, "recent", common),
+          );
+          await compare(
+            "목록, 오래 걸린 순, 거의 모든 제목의 글자",
+            name,
+            who,
+            (side) => page(side, "longest", common),
+          );
           await compare("목록, 실패만", name, who, (side) =>
             page(side, "recent", failed),
           );
@@ -443,7 +475,12 @@ try {
       };
       const { period, buckets } = thirty;
       const answers = [];
-      for (const filter of [{}, failed, { text: "MODEL-1" }]) {
+      for (const filter of [
+        {},
+        failed,
+        { text: "MODEL-1" },
+        { text: "session" },
+      ]) {
         answers.push(
           await modelCallSummary(
             after.db,

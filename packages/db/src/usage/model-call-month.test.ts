@@ -15,6 +15,10 @@ import { eq, not, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { addUpModelCallDays } from "../limits/model-call-days.ts";
 import type { Database } from "../queries.ts";
+import {
+  RequestDeadlineExceededError,
+  runWithRequestSignal,
+} from "../request-deadline.ts";
 import * as schema from "../schema.ts";
 import {
   agents,
@@ -462,7 +466,9 @@ test.each([1, 2])(
         fc.constantFrom(...TEXTS.filter((text) => text !== "model-b")),
         fc.nat({ max: it.readers.length - 1 }),
         fc.array(cutArbitrary, { minLength: 2, maxLength: 2 }),
-        async (first, later, then, now, again, text, out, cuts) => {
+        // Whether every session's title has "model-b", or hardly one.
+        fc.boolean(),
+        async (first, later, then, now, again, text, out, cuts, titled) => {
           const texts = ["model-b", text];
           // Two readers a run, for time too.
           const asked = {
@@ -477,6 +483,11 @@ test.each([1, 2])(
           for (const table of [modelCalls, ...TABLES]) {
             await db.execute(sql`TRUNCATE ${table}`);
           }
+          const common = "On model-b: ";
+          const title = sql`replace(COALESCE(${sessions.title}, ''), ${common}, '')`;
+          await db
+            .update(sessions)
+            .set({ title: titled ? sql`${common}::text || ${title}` : title });
           await it.be(then);
           for (const of of first) await make(it, of);
           await addUp();
@@ -505,7 +516,7 @@ test.each([1, 2])(
 );
 
 /** Two calls a day in each place, on the hour. */
-async function filled(it: World) {
+async function filled(it: World, model = "model-a") {
   for (let day = 0; day < DAYS; day += 1) {
     for (const [nth, place] of it.places.entries()) {
       for (const endedAs of ["succeeded", "busy"] as const) {
@@ -513,6 +524,7 @@ async function filled(it: World) {
           ...place,
           endedAt: new Date(SINCE + day * DAY + nth * HOUR),
           endedAs,
+          model,
           firstHeaderMs: 700,
           inputTokens: 3,
         });
@@ -631,6 +643,84 @@ test("[보안] a text finds a session by the title it is served with and an agen
   await all();
   await addUp();
   await all();
+});
+
+test("[보안] a text most titles have is told from the days added up too, to the letter as from the calls, and of no hidden place", async () => {
+  const it = await world();
+  await it.be({ shared: false, gone: true, kind: "public_channel" });
+  // Every session's title has it, a hidden one's too; no conversation's does.
+  await db
+    .update(sessions)
+    .set({ title: sql`'Work on model-b ' || ${sessions.id}` });
+  for (const model of ["model-a", "model-b"]) {
+    await filled(it, model);
+  }
+  const texts = ["work", "model-b"];
+  const [ann] = it.readers;
+  if (!ann) throw new Error("nobody to read as");
+  const unlike = { times: 0 };
+  const read = (filter: ModelCallFilter) =>
+    modelCallSummary(db, ann, PERIOD, filter, DAYS, () => {
+      unlike.times += 1;
+    });
+  // One of them sees less than half of the calls.
+  const newest = () =>
+    Promise.all(
+      it.readers.map((reader) =>
+        modelCallPage(
+          db,
+          reader,
+          PERIOD,
+          { text: "work" },
+          { sort: "recent", limit: 7 },
+        ),
+      ),
+    );
+  const expected = await toldByCalls(it, texts);
+  const pages = await newest();
+  await addUp();
+  expect(await told(it, never, texts)).toBe(expected);
+  expect(await newest()).toEqual(pages);
+  // Its own, the workspace's, the helper's and the channel's; not the one
+  // whose title is withheld.
+  const { counts } = await read({ text: "work" });
+  expect(counts.all).toBe(4 * 4 * DAYS);
+  expect((await read({})).counts.all).toBe(7 * 4 * DAYS);
+  // These figures were of the days: with one of them wrong they are not used.
+  expect(unlike.times).toBe(0);
+  await db.execute(sql`UPDATE model_call_day_sums SET calls = calls + 1
+    WHERE ctid = (SELECT ctid FROM model_call_day_sums
+      WHERE workspace_id = ${it.workspaceId} AND open LIMIT 1)`);
+  expect((await read({ text: "work" })).counts).toEqual(counts);
+  expect(unlike.times).toBe(1);
+}, 120_000);
+
+test("a read whose client hung up asks nothing more of the database", async () => {
+  const it = await world();
+  await filled(it);
+  await addUp();
+  const [reader] = it.readers;
+  if (!reader) throw new Error("nobody to read as");
+  const leaving = new AbortController();
+  let asked = 0;
+  const logged = drizzle(client, {
+    schema,
+    logger: {
+      logQuery(text) {
+        if (!/^\s*(WITH|SELECT)/i.test(text)) return;
+        asked += 1;
+        if (asked === 3) leaving.abort();
+      },
+    },
+  }) as unknown as Database;
+  const read = () =>
+    modelCallSummary(logged, reader, PERIOD, { text: "talk" }, DAYS);
+  await expect(runWithRequestSignal(leaving.signal, read)).rejects.toThrow(
+    RequestDeadlineExceededError,
+  );
+  expect(asked).toBe(3);
+  await read();
+  expect(asked).toBeGreaterThan(6);
 });
 
 test("which part of the days a place was added up in tells nothing: turned around, they tell the same", async () => {
