@@ -306,7 +306,7 @@ describe("a post over a connection Slack closes", () => {
         }
         served += 1;
         received.push(text);
-        const body = JSON.stringify({ ok: true, ts: "1.1" });
+        const body = JSON.stringify({ ok: true, ts: "1.1", view: { id: "V" } });
         socket.write(
           `HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body}`,
         );
@@ -317,7 +317,7 @@ describe("a post over a connection Slack closes", () => {
     const api = createSlackBotApi({ apiUrl: `http://127.0.0.1:${port}` });
     const post = (text: string) =>
       api.postMessage("", { channelId: "C0ROOM", threadTs: "", text });
-    return { received, post, server };
+    return { api, received, post, server };
   }
 
   test("none is lost to one left idle, and none is sent twice", async () => {
@@ -327,6 +327,32 @@ describe("a post over a connection Slack closes", () => {
         expect((await post(text)).httpStatus).toBe(200);
       }
       expect(received).toEqual(["one", "two", "three"]);
+    } finally {
+      server.close();
+    }
+  });
+
+  test("a window opens and is filled, and a post is changed, each once", async () => {
+    const { api, received, server } = await closing(1);
+    const view = (text: string) => ({ view: { text } });
+    try {
+      for (const text of ["one", "two"]) {
+        await api.openView?.("", { triggerId: "t", ...view(`open ${text}`) });
+        await api.pushView?.("", { triggerId: "t", ...view(`push ${text}`) });
+        await api.updateView?.("", { viewId: "V", ...view(`fill ${text}`) });
+        await api.publishView?.("", { userId: "U", ...view(`home ${text}`) });
+        await api.updateMessage?.("", {
+          channelId: "C0ROOM",
+          ts: "1.1",
+          text: `change ${text}`,
+          blocks: [],
+        });
+      }
+      const each = ["open", "push", "fill", "home", "change"];
+      expect(received).toEqual([
+        ...each.map((what) => `${what} one`),
+        ...each.map((what) => `${what} two`),
+      ]);
     } finally {
       server.close();
     }

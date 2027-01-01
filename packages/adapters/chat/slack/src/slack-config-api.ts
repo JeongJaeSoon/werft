@@ -208,6 +208,13 @@ function scopeList(scopes: string): string[] {
     .filter((scope) => scope.length > 0);
 }
 
+/**
+ * What someone sees at once, a window or a post changed, goes out on a
+ * connection of its own: one left idle may be closed as the call goes out on
+ * it, and nothing asks for it again. A read can be asked again, so it need not.
+ */
+const OWN_CONNECTION = /^(?:views\.|chat\.(?:update|delete)$)/;
+
 export function slackCaller(options?: SlackApiOptions) {
   const apiUrl = (options?.apiUrl ?? SLACK_API_URL).replace(/\/+$/, "");
   const fetchImpl = options?.fetch ?? fetch;
@@ -249,6 +256,7 @@ export function slackCaller(options?: SlackApiOptions) {
             : json
               ? jsonBody
               : init.body.toString(),
+        keepalive: !OWN_CONNECTION.test(method),
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
@@ -327,8 +335,7 @@ function slackSender(options?: SlackApiOptions) {
           "Content-Type": "application/json; charset=utf-8",
         },
         body: sent,
-        // A connection left idle may be closed as the post goes out on it, and
-        // one that may have been sent is not sent again: each has its own.
+        // As `OWN_CONNECTION`: a post that may have been sent is not sent again.
         keepalive: false,
         signal: AbortSignal.timeout(timeoutMs),
       });
