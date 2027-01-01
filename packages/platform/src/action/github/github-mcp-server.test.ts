@@ -156,7 +156,10 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     judgeErrors: { message: string; sessionId: string; requestId: string }[];
     /** What was logged of calls that broke. */
     faults: unknown[];
+    /** A comment on GitHub asked for the running turn. */
+    commentAsked: boolean;
   } = {
+    commentAsked: false,
     judgeErrors: [],
     faults: [],
     approval: { kind: "not_needed" },
@@ -327,8 +330,19 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
           answer("open", actor, sessionId, await readBody()),
         update: async (actor, sessionId, number, { readBody }) =>
           answer("update", actor, sessionId, await readBody(), number),
-        comment: async (actor, sessionId, number, { readBody }) =>
-          answer("comment", actor, sessionId, await readBody(), number),
+        comment: async (
+          actor,
+          sessionId,
+          number,
+          { readBody, answersComment },
+        ) =>
+          answer(
+            answersComment ? "comment, in a turn that answers one" : "comment",
+            actor,
+            sessionId,
+            await readBody(),
+            number,
+          ),
         closeOther: async (actor, sessionId, body) =>
           answer("closeOther", actor, sessionId, body, body.number),
         merge: async (actor, sessionId, number, { readBody }) => {
@@ -342,6 +356,11 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
         },
       },
       followReviews: async () => {},
+      mentions: {
+        asked: async () => control.commentAsked,
+        answer: async (actor, { sessionId }, body) =>
+          answer("answer", actor, sessionId, body),
+      },
       githubWork: createGitHubWorkService({
         authorization,
         gate,
@@ -537,6 +556,7 @@ describe("tools/list", () => {
       "open_pull_request",
       "update_pull_request",
       "comment_pull_request",
+      "answer_comment",
       "close_other_pull_request",
       "merge_pull_request",
       "read_merge_status",
@@ -550,6 +570,7 @@ describe("tools/list", () => {
       "open_pull_request",
       "update_pull_request",
       "comment_pull_request",
+      "answer_comment",
       "close_other_pull_request",
       "merge_pull_request",
       "read_merge_status",
@@ -872,6 +893,7 @@ describe("tools/call", () => {
         { number: 7, body: "Done" },
         { tool: "comment", number: 7, body: { body: "Done" } },
       ],
+      ["answer_comment", { body: "Done" }, { tool: "answer", body: "Done" }],
       [
         "merge_pull_request",
         { ...MERGE, method: "rebase" },
@@ -897,6 +919,18 @@ describe("tools/call", () => {
     expect(h.works.map((work) => work.sessionId)).toEqual([SESSION]);
   });
 
+  test("a comment is posted as one of a turn that answers a comment only in such a turn", async () => {
+    const h = harness();
+    for (const commentAsked of [false, true]) {
+      h.control.commentAsked = commentAsked;
+      await h.call("comment_pull_request", { number: 7, body: "Done" });
+    }
+    expect(h.asked.map(({ tool }) => tool)).toEqual([
+      "comment",
+      "comment, in a turn that answers one",
+    ]);
+  });
+
   test("a pull request is named by its branch or its number, and nothing else reaches the service", async () => {
     const h = harness();
     for (const [tool, args] of [
@@ -905,6 +939,8 @@ describe("tools/call", () => {
       ["update_pull_request", { number: 7 }],
       ["update_pull_request", { title: "Fix" }],
       ["comment_pull_request", { number: 0, body: "Done" }],
+      ["answer_comment", { body: "Done", number: 7 }],
+      ["answer_comment", { body: " " }],
       // Which commit is merged, and of which pull request, is the caller's to say.
       ["merge_pull_request", { number: 7 }],
       ["merge_pull_request", { ...MERGE, commit_sha: undefined }],

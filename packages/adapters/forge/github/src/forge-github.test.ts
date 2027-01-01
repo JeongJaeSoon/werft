@@ -825,6 +825,7 @@ describe("session writes under a stopped installation", () => {
           gate: { lookup: () => ({ ok: true }) },
           pushed: async () => {},
           pullRequestSignalled: async () => {},
+          wordsWritten: async () => {},
           installationChanged: (change) =>
             connection.installationChanged?.(
               change.installationId,

@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
   CountSessionsResponse,
@@ -32,7 +32,6 @@ import {
   AlertActions,
   AlertDescription,
   Button,
-  cn,
   EmptyState,
   FilterBar,
   Page,
@@ -170,6 +169,12 @@ export type SessionsPick = (typeof SESSIONS_PICKS)[number];
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
+/** The one agent an address keeps a session list to, if it names one. */
+export const agentNamed = (search: Record<string, unknown>) =>
+  typeof search.agent_id === "string" && UUID.test(search.agent_id)
+    ? search.agent_id
+    : undefined;
+
 /**
  * The address after a filter change: a field left out keeps its value, null
  * clears it. The list's `from` is not carried over, so it opens on the first
@@ -210,12 +215,12 @@ export function sessionsSearch(
   const pick = SESSIONS_PICKS.find((name) => name === search.pick);
   const status = pick ? undefined : filterNamed(search.status);
   const relation = SESSION_RELATIONS.find((name) => name === search.relation);
-  const agentId = search.agent_id;
+  const agentId = agentNamed(search);
   return {
     ...(pick ? { pick } : {}),
     ...(status ? { status } : {}),
     ...(relation ? { relation } : {}),
-    ...(typeof agentId === "string" && UUID.test(agentId)
+    ...(agentId
       ? {
           agent_id: agentId,
           ...(search.left === 1 ? { left: 1 as const } : {}),
@@ -255,7 +260,6 @@ export function SessionTabs({
   const { t } = useI18n();
   const navigate = useNavigate();
   const row = useActiveTabInView(value, counts ? "counted" : "");
-  const trigger = "group-data-[variant=line]/tabs-list:h-9.25";
   return (
     <Tabs
       className={TABS_ALONE}
@@ -268,12 +272,11 @@ export function SessionTabs({
           : onPick(filterNamed(next) ?? null)
       }
     >
-      {/* The rule runs the table's width; the kit's bar, 1px past each tab, sits on it. */}
       <TabsList
         ref={row}
         variant="line"
         aria-label={t("sessionList.filter.label")}
-        className={cn(TAB_ROW, "gap-4.5")}
+        className={TAB_ROW}
       >
         {(["all", ...SESSION_FILTERS] as const).map((name) => (
           <TabsTrigger
@@ -287,7 +290,6 @@ export function SessionTabs({
               ) ||
                 undefined)
             }
-            className={trigger}
           >
             {t(
               name === "all"
@@ -296,7 +298,7 @@ export function SessionTabs({
             )}
           </TabsTrigger>
         ))}
-        <TabsTrigger value="hidden" className={trigger}>
+        <TabsTrigger value="hidden">
           {t("menu.hiddenConversations")}
         </TabsTrigger>
       </TabsList>
@@ -349,17 +351,25 @@ export function SessionsScreen() {
     go({});
     search.current?.focus();
   };
+  const stopById = stopsById ? (
+    <ToastProvider dismissLabel={t("common.dismiss")}>
+      <StopSessionById />
+    </ToastProvider>
+  ) : null;
   return (
     <Page
       title={t("menu.sessions")}
       description={t(countsAll ? "sessionList.adminIntro" : "sessions.intro")}
       actions={
-        stopsById ? (
-          <ToastProvider dismissLabel={t("common.dismiss")}>
-            <StopSessionById />
-          </ToastProvider>
-        ) : undefined
+        <>
+          <Button asChild variant="outline">
+            <Link to="/my-sessions">{t("menu.mySessions")}</Link>
+          </Button>
+          {stopById}
+        </>
       }
+      // The way back on the phone's line leads to one's own sessions.
+      phoneActions={stopById}
     >
       <div className="flex flex-col gap-[var(--werft-space-block)]">
         <div className="flex min-w-0 flex-col gap-4 [--werft-stack-gap:var(--werft-space-4)]">
@@ -434,7 +444,7 @@ export function SessionsScreen() {
             onClear={clear}
             note={
               hidden > 0 ? (
-                <Text variant="meta" className="flex items-center gap-1.5">
+                <Text variant="meta" className="flex items-center gap-2">
                   <Lock
                     aria-hidden="true"
                     strokeWidth={1.5}
@@ -456,7 +466,7 @@ export function SessionsScreen() {
 }
 
 /** Keeps the list and its counts to one agent of those the viewer can see. */
-function AgentFilter({
+export function AgentFilter({
   value,
   onChange,
 }: {

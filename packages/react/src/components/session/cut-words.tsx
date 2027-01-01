@@ -57,7 +57,7 @@ export function CutWords({
           aria-expanded={open}
           aria-controls={id}
           onClick={() => setOpen(!open)}
-          className="mt-1.5 cursor-pointer rounded-control border-0 bg-transparent p-0 text-(color:--werft-color-link) text-control focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-lg:min-h-11"
+          className="mt-2 cursor-pointer rounded-control border-0 bg-transparent p-0 text-(color:--werft-color-link) text-control focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-lg:min-h-11"
         >
           {open ? less : more}
         </button>

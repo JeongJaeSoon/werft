@@ -71,14 +71,18 @@ export const GITHUB_TOOL_HANDLERS: ToolHandlers = {
     ),
 
   comment_pull_request: async (
-    { services, actor, sessionId },
+    { services, actor, sessionId, attemptId },
     { number, ...body },
   ) =>
     done(
       await services.pullRequests.comment(actor, sessionId, number, {
         readBody: async () => body,
+        answersComment: await services.mentions.asked({ sessionId, attemptId }),
       }),
     ),
+
+  answer_comment: async ({ services, actor, sessionId, attemptId }, { body }) =>
+    done(await services.mentions.answer(actor, { sessionId, attemptId }, body)),
 
   close_other_pull_request: async ({ services, actor, sessionId }, body) =>
     done(await services.pullRequests.closeOther(actor, sessionId, body)),

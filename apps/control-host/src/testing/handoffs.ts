@@ -74,7 +74,11 @@ async function agentIn(db: Database, workspaceId: string) {
 
 export function handoffSessions(
   db: Database,
-  { storageLimitBytes = 1e15, authorization = databasePolicy(db) } = {},
+  {
+    storageLimitBytes = 1e15,
+    authorization = databasePolicy(db),
+    catalog: on = catalog,
+  } = {},
 ): SessionService {
   return createSessionService({
     place: { observe: async () => {} },
@@ -87,8 +91,8 @@ export function handoffSessions(
     inputs: createPostgresSessionUnitOfWork(db),
     controls: createPostgresSessionControl(db),
     reader: createPostgresSessionReader(db),
-    catalog,
-    releases: sessionReleases(db, catalog),
+    catalog: on,
+    releases: sessionReleases(db, on),
     threads: createPostgresSessionThreadStore(db),
   });
 }
@@ -443,7 +447,8 @@ export async function receiverSessionOf(
 }
 
 /** Has an attempt run the session's last turn; the attempt's id. */
-async function runLastTurn(
+/** Has a worker take the session's last turn; the attempt that has it. */
+export async function runLastTurn(
   db: Database,
   sessionId: SessionId,
 ): Promise<string> {

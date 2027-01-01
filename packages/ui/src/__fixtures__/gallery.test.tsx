@@ -24,7 +24,10 @@ describe("컴포넌트 갤러리", () => {
   });
 
   test("폭이 바뀌어도 마크업은 그대로다", () => {
-    const [narrow, ...rest] = WIDTHS.map((width) => galleryAt(width));
+    // A table measures its place once drawn, and marks itself.
+    const [narrow, ...rest] = WIDTHS.map((width) =>
+      galleryAt(width).replaceAll(' data-narrow=""', ""),
+    );
     for (const markup of rest) {
       // Breakpoints belong to CSS. A JS branch on width would desync SSR and
       // client and would not survive a window resize.

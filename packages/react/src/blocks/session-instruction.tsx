@@ -221,7 +221,7 @@ export function Instruction({
           t("session.chat.apiKey")
         ) : bot ? (
           // A bot may carry a person's name, so the mark is words, read too.
-          <span className="inline-flex flex-wrap items-center gap-x-1.5">
+          <span className="inline-flex flex-wrap items-center gap-x-1">
             {bot} <Badge variant="gray">{t("session.chat.bot")}</Badge>
           </span>
         ) : asker === "slack_bot" ? (

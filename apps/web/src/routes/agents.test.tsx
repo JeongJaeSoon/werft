@@ -499,7 +499,7 @@ function costedAgents() {
 describe("에이전트 목록", () => {
   beforeEach(() => localStorage.clear());
 
-  test("표는 에이전트·설명·상태·지금·담당 팀·모델·릴리스·30일 비용 여덟 칸이고, 비용은 마지막 칸에 끝을 맞춘다", async () => {
+  test("표는 에이전트·설명·상태·지금·담당 팀·모델·릴리스·30일 비용 여덟 칸이고, 행 끝에 상세로 가는 톱니가 선다", async () => {
     const { agents, costs } = costedAgents();
     const { api } = renderAt("/agents", {
       ...meOk,
@@ -508,7 +508,7 @@ describe("에이전트 목록", () => {
     });
     const table = await screen.findByRole("table");
     expect(
-      screen.getByRole("region", { name: "에이전트 관리" }).contains(table),
+      screen.getByRole("region", { name: "에이전트" }).contains(table),
     ).toBe(true);
     expect(
       within(table)
@@ -528,9 +528,10 @@ describe("에이전트 목록", () => {
       ["모델", "nowrap", "0.8"],
       ["마지막 변경", "nowrap", "0.8"],
       ["30일 비용", "numeric", undefined],
+      ["상세 보기", "nowrap", undefined],
     ]);
     await waitFor(() => expect(cellsOf("배포 지기")[7]).toBe("$96.40"));
-    expect(cellsOf("배포 지기").slice(1)).toEqual([
+    expect(cellsOf("배포 지기").slice(1, 8)).toEqual([
       "PR을 읽고 리뷰 의견을 답니다",
       "켜짐",
       "진행 중 2 · 답변 대기 1",
@@ -560,7 +561,7 @@ describe("에이전트 목록", () => {
     // A draft knows no sessions or settings: each a dash read as "없음". Its
     // model is the one it names. Its cost is 0, not withheld: the design's
     // dash, read as the amount.
-    expect(cellsOf("정산 도우미").slice(1)).toEqual([
+    expect(cellsOf("정산 도우미").slice(1, 8)).toEqual([
       "—없음",
       "게시 전",
       "—없음",
@@ -599,6 +600,7 @@ describe("에이전트 목록", () => {
       "",
       "비용 합계",
       "$132.75",
+      "",
     ]);
     // 96.40 + 0 + 36.35; the withheld one adds nothing.
     expect(foot.querySelector("[data-slot=table-sum]")?.textContent).toBe(
@@ -607,19 +609,15 @@ describe("에이전트 목록", () => {
     expect(cells[7]?.dataset.variant).toBe("numeric");
   });
 
-  describe("비서가 있는 목록", () => {
+  test("켜진 비서는 이 목록의 줄도, 수도, 합계도 아니다: 메뉴의 자기 줄에서 연다", async () => {
     const { agents, costs } = costedAgents();
-    const spent = 5_250_000;
-    const routes = (
-      assistant: ReturnType<typeof fakeAssistant> | null,
-      listed: readonly unknown[] = agents,
-    ) => ({
+    const { api } = renderAt("/agents", {
       ...meOk,
-      "GET /v1/agents": () => json(200, { items: listed, next_cursor: null }),
+      "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
       "GET /v1/agents/counts": () =>
         json(200, {
           counts: {
-            all: listed.length,
+            all: agents.length,
             assigned: 0,
             active: 0,
             draft: 0,
@@ -628,110 +626,35 @@ describe("에이전트 목록", () => {
             awaiting_budget: 1,
           },
         }),
-      "GET /v1/assistant": () => json(200, { assistant }),
-      "GET /v1/usage/agent-costs": async (request: Request) => {
-        const read = (await costs(request).json()) as {
-          items: { agent_id: string; cost_micros: number }[];
-        };
-        if (request.url.includes(ASSISTANT_ID))
-          read.items.push({ agent_id: ASSISTANT_ID, cost_micros: spent });
-        return json(200, read);
-      },
+      "GET /v1/assistant": () => json(200, { assistant: fakeAssistant() }),
+      "GET /v1/usage/agent-costs": costs,
     });
-    const rows = () =>
-      screen.getByRole("table").querySelectorAll("tbody tr").length;
-    const wholeList = () =>
-      within(
-        screen.getByRole("navigation", { name: "에이전트 관리" }),
-      ).getByRole("link", { name: /^전체/ }).textContent;
-    const sum = () =>
-      document.querySelector("tfoot [data-slot=table-sum]")?.textContent;
-
-    test("켜져 있으면 전체의 수는 비서까지 센 줄의 수이고, 비서의 비용은 그 줄과 합계에 든다", async () => {
-      renderAt("/agents", routes(fakeAssistant()));
-      await waitFor(() => expect(cellsOf("비서")[7]).toBe("$5.25"));
-      expect(rows()).toBe(5);
-      expect(wholeList()).toBe("전체 5");
-      expect(
-        screen.getByRole("button", { name: /^전체/ }).textContent,
-      ).toContain("5");
-      // 96.40 + 0 + 36.35, and the assistant's 5.25.
-      expect(sum()).toBe("$138.00");
-    });
-
-    test("켜지 않았어도 켜러 가는 줄이 보이면 전체의 수에 들고, 합계는 에이전트만의 것이다", async () => {
-      renderAt("/agents", routes(null));
-      await waitFor(() => expect(wholeList()).toBe("전체 5"));
-      await waitFor(() => expect(sum()).toBe("$132.75"));
-      expect(rows()).toBe(5);
-      expect(
-        screen.getByRole("button", { name: /^전체/ }).textContent,
-      ).toContain("5");
-      fireEvent.change(screen.getByRole("combobox", { name: "예산" }), {
-        target: { value: "0" },
-      });
-      await waitFor(() => expect(rows()).toBe(4));
-    });
-
-    test("켜지 않았고 에이전트도 없으면 줄이 없으니 전체는 0이다", async () => {
-      renderAt("/agents", routes(null, []));
-      await screen.findByRole("link", { name: "비서 설정" });
-      expect(wholeList()).toBe("전체 0");
-    });
-
-    test("비서의 줄이 없는 멤버에게는 전체의 수에도 없다", async () => {
-      renderAt("/agents", {
-        ...routes(fakeAssistant()),
-        "GET /v1/auth/me": () => json(200, memberMe()),
-      });
-      await waitFor(() => expect(rows()).toBe(4));
-      expect(
-        screen.getByRole("button", { name: /^전체/ }).textContent,
-      ).toContain("4");
-    });
-
-    test("예산으로 거르면 비서는 예산이 0이어도 줄과 합계에서 빠지고, 고르기의 수에도 없다", async () => {
-      renderAt(
-        "/agents",
-        routes(
-          fakeAssistant({ awaiting_budget: { owners: [], more_owners: 0 } }),
-        ),
-      );
-      await waitFor(() => expect(sum()).toBe("$138.00"));
-      fireEvent.change(screen.getByRole("combobox", { name: "예산" }), {
-        target: { value: "0" },
-      });
-      await waitFor(() => expect(sum()).toBe("$132.75"));
-      expect(document.querySelector("[data-slot=assistant-row]")).toBeNull();
-      expect(screen.getByRole("option", { name: "예산 0 (1)" })).toBeDefined();
-    });
-
-    test("에이전트가 없어도 켜진 비서는 한 줄로 나오고 전체는 1이다", async () => {
-      renderAt("/agents", routes(fakeAssistant(), []));
-      await waitFor(() => expect(cellsOf("비서")[7]).toBe("$5.25"));
-      expect(rows()).toBe(1);
-      expect(wholeList()).toBe("전체 1");
-    });
-
-    test("비서의 모델에도 만든 회사의 로고가 붙는다", async () => {
-      const settings = {
-        connection_id: "anthropic-main",
-        model: "claude-sonnet-5",
-        failure: null,
-      };
-      renderAt("/agents", routes(fakeAssistant({ settings }), []));
-      await waitFor(() =>
-        expect(cellsOf("비서")[5]).toContain("claude-sonnet-5"),
-      );
-      expect(
-        document.querySelectorAll(
-          "[data-slot=assistant-row] [data-maker=anthropic]",
-        ).length,
-      ).toBe(1);
-    });
+    const table = await screen.findByRole("table");
+    await waitFor(() =>
+      expect(table.querySelector("[data-slot=table-sum]")?.textContent).toBe(
+        "$132.75",
+      ),
+    );
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(agents.length);
+    expect(within(table).queryByText("비서") === null).toBe(true);
+    expect(screen.getByRole("button", { name: /^전체/ }).textContent).toBe(
+      `전체 ${agents.length}`,
+    );
+    expect(
+      api.calls.some(
+        ({ path, search }) =>
+          path === "/v1/usage/agent-costs" && search.includes(ASSISTANT_ID),
+      ),
+    ).toBe(false);
+    const menu = screen.getByRole("navigation", { name: "주요 메뉴" });
+    expect(
+      within(menu)
+        .getByRole("link", { name: /^내 비서/ })
+        .getAttribute("href"),
+    ).toBe(`/dm/${ASSISTANT_ID}`);
   });
 
-  test("the agents list keeps search and team on the left", async () => {
+  test("찾기 줄에는 이름 찾기와 탭만 있고, 팀·상태·예산을 고르는 칸은 없다", async () => {
     const { agents, costs } = costedAgents();
     const user = await setupUser();
     renderAt("/agents", {
@@ -741,44 +664,52 @@ describe("에이전트 목록", () => {
       "GET /v1/usage/agent-costs": costs,
     });
     const search = await screen.findByRole("searchbox");
-    await screen.findByRole("option", { name: TEAM.name });
-    const team = screen.getByRole("combobox", { name: "팀" });
-    expect(
-      search.compareDocumentPosition(team) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    const all = await screen.findByRole("button", { name: /^전체/ });
+    expect(screen.queryAllByRole("combobox").length).toBe(0);
     search.focus();
     await user.tab();
-    expect(document.activeElement === team).toBe(true);
-    // From the left: search, team, then the tabs. The shared bar sizes them.
+    expect(document.activeElement === all).toBe(true);
+    // The shared bar sizes them.
     const parts = [
       ...(document.querySelector("[data-slot=filter-bar]")?.children ?? []),
     ];
+    expect(parts).toHaveLength(2);
     expect(parts[0] === search.parentElement).toBe(true);
-    expect(
-      parts.at(-1)?.contains(screen.getByRole("button", { name: /^전체/ })),
-    ).toBe(true);
+    expect(parts[1]?.contains(all)).toBe(true);
   });
 
-  test("the team filter holds its place until the teams are read", async () => {
+  test("켜진 에이전트의 줄은 대화를 열고 톱니가 상세를 연다. 볼 수 없는 상세에는 톱니가 없다", async () => {
     const { agents, costs } = costedAgents();
-    const teams = Promise.withResolvers<void>();
+    const [on, draft, hidden] = agents as [
+      (typeof agents)[number],
+      (typeof agents)[number],
+      (typeof agents)[number],
+    ];
+    const { summary: _, ...unread } = hidden;
     renderAt("/agents", {
       ...meOk,
-      "GET /v1/teams": async () => {
-        await teams.promise;
-        return json(200, { items: [TEAM], next_cursor: null });
-      },
-      "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
+      "GET /v1/agents": () =>
+        json(200, { items: [on, draft, unread], next_cursor: null }),
       "GET /v1/usage/agent-costs": costs,
     });
-    const filter = () =>
-      screen.getByRole("combobox", { name: "팀" }) as HTMLSelectElement;
-    await screen.findByRole("searchbox");
-    expect(filter().disabled).toBe(true);
-    expect(filter().textContent).toBe("모든 팀");
-    teams.resolve();
-    await waitFor(() => expect(filter().disabled).toBe(false));
-    expect(filter().textContent).toBe(`모든 팀${TEAM.name}`);
+    await screen.findByRole("table");
+    const links = (name: string) =>
+      within(rowOf(name))
+        .getAllByRole("link")
+        .map((link) => [
+          link.getAttribute("aria-label") ?? link.textContent,
+          link.getAttribute("href"),
+        ]);
+    expect(links(on.name)).toEqual([
+      [on.name, `/dm/${on.id}`],
+      [`${on.name} 상세 보기`, `/agents/${on.id}`],
+    ]);
+    // Nobody can talk to it yet.
+    expect(links(draft.name)).toEqual([
+      [draft.name, `/agents/${draft.id}`],
+      [`${draft.name} 상세 보기`, `/agents/${draft.id}`],
+    ]);
+    expect(links(hidden.name)).toEqual([[hidden.name, `/dm/${hidden.id}`]]);
   });
 
   test("에이전트 옆에는 그 에이전트의 캐릭터가 24px로 서고, 멈춰 있다", async () => {
@@ -806,7 +737,7 @@ describe("에이전트 목록", () => {
     }
   });
 
-  test("새 에이전트 단추는 아이콘과 글 사이가 6px(gap-1.5)이다", async () => {
+  test("새 에이전트 단추는 아이콘과 글 사이가 8px(gap-2)이다", async () => {
     const { agents, costs } = costedAgents();
     renderAt("/agents", {
       ...meOk,
@@ -817,8 +748,7 @@ describe("에이전트 목록", () => {
     const classes = screen
       .getByRole("button", { name: "새 에이전트" })
       .className.split(" ");
-    expect(classes).toContain("gap-1.5");
-    expect(classes).not.toContain("gap-2");
+    expect(classes).toContain("gap-2");
   });
 
   test("비용 대시는 정확히 0일 때만이고, 1달러보다 적은 비용은 금액으로 보인다", async () => {
@@ -840,9 +770,9 @@ describe("에이전트 목록", () => {
     const table = await screen.findByRole("table");
     await waitFor(() =>
       expect(
-        [
-          ...table.querySelectorAll("tbody tr:not([data-slot=assistant-row])"),
-        ].map((row) => row.querySelector("td:last-child")?.textContent),
+        [...table.querySelectorAll("tbody tr")].map(
+          (row) => row.querySelectorAll("td")[7]?.textContent,
+        ),
       ).toEqual(["$0.50", "—$0.00", "$0.50", "$0.50"]),
     );
   });
@@ -1243,14 +1173,13 @@ describe("에이전트 목록", () => {
         }),
     });
     await screen.findByRole("table");
-    // The seven and the assistant.
-    await screen.findByRole("button", { name: "전체 8" });
+    await screen.findByRole("button", { name: "전체 7" });
     const tabs = screen.getByRole("group", { name: "보여 줄 에이전트" });
     expect(
       within(tabs)
         .getAllByRole("button")
         .map((tab) => tab.textContent),
-    ).toEqual(["전체 8", "내 담당 2"]);
+    ).toEqual(["전체 7", "내 담당 2"]);
     expect(screen.queryByRole("list", { name: "세션 요약" })).toBeNull();
     expect(document.body.textContent).not.toContain("예상 비용");
     // Nothing on this screen reads the sessions' counts any more.
@@ -1357,7 +1286,7 @@ describe("에이전트 목록 탭과 검색", () => {
       "GET /v1/assigned-agents": () => assignedAgents([server.detail().agent]),
     });
     expect(
-      (await screen.findByRole("button", { name: "전체 3" })).getAttribute(
+      (await screen.findByRole("button", { name: "전체 2" })).getAttribute(
         "aria-pressed",
       ),
     ).toBe("true");
@@ -1397,7 +1326,7 @@ describe("에이전트 목록 탭과 검색", () => {
       },
       "GET /v1/assigned-agents": () => assignedAgents([other]),
     });
-    const all = await screen.findByRole("button", { name: "전체 3" });
+    const all = await screen.findByRole("button", { name: "전체 2" });
     const search = screen.getByRole("searchbox", {
       name: "이름으로 찾기",
     });
@@ -1418,7 +1347,7 @@ describe("에이전트 목록 탭과 검색", () => {
       true,
     );
     expect(screen.getByRole("link", { name: "다른 에이전트" })).toBeDefined();
-    expect(screen.getByRole("button", { name: "전체 3" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "전체 2" })).toBeDefined();
     expect(
       listReads(api).map((c) => new URLSearchParams(c.search).get("q")),
     ).toEqual([null, "REFUND"]);
@@ -1444,144 +1373,6 @@ describe("에이전트 목록 탭과 검색", () => {
     ).toBeDefined();
     expect((search as HTMLInputElement).value).toBe("");
     expect(document.activeElement === search).toBe(true);
-  });
-
-  /** 재무 manages the fake agent; 고객지원 manages one more. */
-  function twoTeams() {
-    const base = agentServer().detail().agent;
-    const support = { ...TEAM, id: crypto.randomUUID(), name: "고객지원" };
-    const other = {
-      ...base,
-      id: crypto.randomUUID(),
-      slug: "support",
-      name: "지원 담당",
-      managing_team_id: support.id,
-      managing_team_name: support.name,
-    };
-    const unmanaged = { ...base, id: crypto.randomUUID(), name: "남의 담당" };
-    return {
-      support,
-      routes: {
-        ...meOk,
-        "GET /v1/teams": () =>
-          json(200, { items: [TEAM, support], next_cursor: null }),
-        "GET /v1/agents": (request: Request) => {
-          const team = new URL(request.url).searchParams.get(
-            "managing_team_id",
-          );
-          return json(200, {
-            items: [base, other, unmanaged].filter(
-              (agent) => !team || agent.managing_team_id === team,
-            ),
-            next_cursor: null,
-          });
-        },
-        "GET /v1/assigned-agents": () => assignedAgents([base, other]),
-      },
-    };
-  }
-
-  test("담당 팀을 고르면 그 팀이 맡은 에이전트만 서버에서 읽고, 관리하는 에이전트 탭도 그 팀으로 좁힌다", async () => {
-    const { support, routes } = twoTeams();
-    const { api } = renderAt("/agents", routes);
-    const picker = (await screen.findByRole("combobox", {
-      name: "팀",
-    })) as HTMLSelectElement;
-    await waitFor(() => expect(picker.disabled).toBe(false));
-    expect([...picker.options].map((option) => option.textContent)).toEqual([
-      "모든 팀",
-      "재무",
-      "고객지원",
-    ]);
-    await screen.findByRole("link", { name: "결제 담당" });
-    const user = await setupUser();
-    await user.selectOptions(picker, support.id);
-    await waitFor(() =>
-      expect(screen.queryByRole("link", { name: "결제 담당" })).toBeNull(),
-    );
-    expect(screen.getByRole("link", { name: "지원 담당" })).toBeDefined();
-    expect(
-      listReads(api).map((call) =>
-        new URLSearchParams(call.search).get("managing_team_id"),
-      ),
-    ).toEqual([null, support.id]);
-    // The tab counts stay the server's, which know no team.
-    expect(await screen.findByRole("button", { name: "전체 4" })).toBeDefined();
-
-    await showList(user, "내 담당 2");
-    await screen.findByRole("link", { name: "지원 담당" });
-    expect(screen.queryByRole("link", { name: "결제 담당" })).toBeNull();
-  });
-
-  test("고른 팀이 맡은 에이전트가 없으면 비었다고 하고, 지우기는 팀도 모든 팀으로 돌린다", async () => {
-    const { routes } = twoTeams();
-    const empty = { ...TEAM, id: crypto.randomUUID(), name: "빈 팀" };
-    renderAt("/agents", {
-      ...routes,
-      "GET /v1/teams": () =>
-        json(200, { items: [TEAM, empty], next_cursor: null }),
-    });
-    const picker = (await screen.findByRole("combobox", {
-      name: "팀",
-    })) as HTMLSelectElement;
-    await screen.findByRole("link", { name: "결제 담당" });
-    const user = await setupUser();
-    await user.selectOptions(picker, empty.id);
-    // No search was typed, so the words are the team's, not a search's.
-    expect(
-      await screen.findByText("이 팀이 담당하는 에이전트가 없습니다"),
-    ).toBeDefined();
-    expect(screen.queryByText("검색어에 맞는 에이전트가 없습니다")).toBeNull();
-    expect(screen.queryByRole("table")).toBeNull();
-    // A screen reader hears the narrowed count, as it does for a search.
-    expect(document.querySelector("output")?.textContent).toBe("0개 표시");
-    await user.click(screen.getByRole("button", { name: "모든 팀 보기" }));
-    await screen.findByRole("link", { name: "결제 담당" });
-    expect(picker.value).toBe("");
-    expect(document.querySelector("output")?.textContent).toBe("");
-  });
-
-  test("팀과 검색어를 함께 고른 빈 결과는 검색어 안내를 보이고, 지우기는 둘 다 돌린다", async () => {
-    const { support, routes } = twoTeams();
-    renderAt("/agents", {
-      ...routes,
-      // No agent's name has the term.
-      "GET /v1/agents": (request: Request) =>
-        new URL(request.url).searchParams.get("q")
-          ? json(200, { items: [], next_cursor: null })
-          : routes["GET /v1/agents"](request),
-    });
-    const picker = (await screen.findByRole("combobox", {
-      name: "팀",
-    })) as HTMLSelectElement;
-    await screen.findByRole("link", { name: "결제 담당" });
-    const user = await setupUser();
-    await user.selectOptions(picker, support.id);
-    await screen.findByRole("link", { name: "지원 담당" });
-    expect(document.querySelector("output")?.textContent).toBe("1개 표시");
-    await user.type(
-      screen.getByRole("searchbox", { name: "이름으로 찾기" }),
-      "없는 이름",
-    );
-    expect(
-      await screen.findByText("검색어에 맞는 에이전트가 없습니다"),
-    ).toBeDefined();
-    await user.click(screen.getByRole("button", { name: "검색어 지우기" }));
-    await screen.findByRole("link", { name: "결제 담당" });
-    expect(picker.value).toBe("");
-  });
-
-  test("팀 목록을 읽지 못하면 팀 고르기 없이 목록만 보인다", async () => {
-    renderAt("/agents", {
-      ...meOk,
-      "GET /v1/agents": () =>
-        json(200, {
-          items: [agentServer().detail().agent],
-          next_cursor: null,
-        }),
-    });
-    await screen.findByRole("link", { name: "결제 담당" });
-    expect(screen.queryByRole("combobox", { name: "팀" })).toBeNull();
   });
 
   /** The agent, switched on, as GET /v1/agents?include=summary lists it. */
@@ -1684,7 +1475,7 @@ describe("에이전트 목록 탭과 검색", () => {
       [
         ...screen
           .getByRole("table")
-          .querySelectorAll("tbody tr a[href^='/agents/']"),
+          .querySelectorAll("tbody tr td:first-child a"),
       ].map((link) => link.textContent);
     const columns = async (name = "결제 담당") => {
       await screen.findByRole("link", { name });
@@ -1831,9 +1622,7 @@ describe("에이전트 목록 페이지", () => {
     [
       ...screen
         .getByRole("table")
-        .querySelectorAll(
-          "tbody tr:not([data-slot=assistant-row]) a[href^='/agents/']",
-        ),
+        .querySelectorAll("tbody tr td:first-child a"),
     ].map((link) => link.textContent);
   const nav = () => screen.queryByRole("navigation", { name: "페이지 이동" });
   const range = (from: number, to: number) =>
@@ -1849,26 +1638,21 @@ describe("에이전트 목록 페이지", () => {
     });
     await screen.findByRole("link", { name: "에이전트 10" });
     expect(listedNames()).toEqual(range(1, 10));
-    // The assistant's row stands before them, on this page only.
-    const assistantRow = () =>
-      document.querySelector("[data-slot=assistant-row]") !== null;
-    expect(await screen.findByText("56개 가운데 1–11")).toBeDefined();
-    expect(assistantRow()).toBe(true);
+    expect(await screen.findByText("55개 가운데 1–10")).toBeDefined();
     expect(screen.getAllByText("이 쪽 비용 합계").length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole("button", { name: "다음" }));
     await screen.findByRole("link", { name: "에이전트 20" });
     expect(listedNames()).toEqual(range(11, 20));
     expect(history.location.search).toBe("?from=11");
-    expect(screen.getByText("56개 가운데 12–21")).toBeDefined();
-    expect(assistantRow()).toBe(false);
+    expect(screen.getByText("55개 가운데 11–20")).toBeDefined();
 
     for (const last of [30, 40, 50, 55]) {
       await user.click(screen.getByRole("button", { name: "다음" }));
       await screen.findByRole("link", { name: `에이전트 ${last}` });
     }
     expect(listedNames()).toEqual(range(51, 55));
-    expect(screen.getByText("56개 가운데 52–56")).toBeDefined();
+    expect(screen.getByText("55개 가운데 51–55")).toBeDefined();
     expect(history.location.search).toBe("?from=51");
 
     await user.click(screen.getByRole("button", { name: "이전" }));
@@ -5911,7 +5695,7 @@ describe("새 에이전트: 브라우저 history", () => {
     await user.click(
       within(screen.getByRole("navigation", { name: "주요 메뉴" })).getByRole(
         "link",
-        { name: "에이전트 관리" },
+        { name: /^전체, 에이전트/ },
       ),
     );
     await user.click(
@@ -6016,10 +5800,10 @@ describe("에이전트 머리 경로", () => {
   test("상세는 제목 위에 에이전트 목록으로 가는 링크 하나가 있다", async () => {
     renderAt(DETAIL, { ...meOk, ...agentServer().routes });
     const trail = await trailAbove("결제 담당");
-    expect(trail.textContent).toBe("에이전트 관리");
+    expect(trail.textContent).toBe("에이전트");
     expect(
       within(trail)
-        .getByRole("link", { name: "에이전트 관리" })
+        .getByRole("link", { name: "에이전트" })
         .getAttribute("href"),
     ).toBe("/agents");
   });
@@ -6029,7 +5813,7 @@ describe("에이전트 머리 경로", () => {
     const trail = await trailAbove("새 에이전트");
     expect(
       within(trail)
-        .getByRole("link", { name: "에이전트 관리" })
+        .getByRole("link", { name: "에이전트" })
         .getAttribute("href"),
     ).toBe("/agents");
   });

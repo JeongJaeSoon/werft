@@ -67,7 +67,7 @@ export function PhoneNavExamples(): JSX.Element {
             </a>
           </PhoneHeaderButton>
         }
-        title="세션 관리"
+        title="모든 세션"
       />
       <div className="px-4">
         <PhoneMenu>

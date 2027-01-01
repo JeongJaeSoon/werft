@@ -177,14 +177,14 @@ function Rows({
             type="button"
             id={`${rowId}-${file.document_id}`}
             onClick={() => onOpen(file.document_id)}
-            className="flex min-h-11 w-full min-w-0 cursor-pointer items-start gap-2.5 border-0 border-b bg-transparent py-2.5 text-left text-foreground hover:bg-hover"
+            className="flex min-h-11 w-full min-w-0 cursor-pointer items-start gap-3 border-0 border-b bg-transparent py-2.5 text-left text-foreground hover:bg-hover"
           >
             <FileText
               aria-hidden="true"
               className="mt-0.5 size-4 shrink-0 text-muted-foreground"
               strokeWidth={1.5}
             />
-            <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="flex min-w-0 flex-col gap-1">
               <span
                 dir="auto"
                 className="font-medium text-control wrap-anywhere"

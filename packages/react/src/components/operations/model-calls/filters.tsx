@@ -122,7 +122,7 @@ function FacetBones() {
     <div
       // biome-ignore lint/suspicious/noArrayIndexKey: placeholders have no identity
       key={group}
-      className="flex flex-col gap-3.5 pt-2 pb-3"
+      className="flex flex-col gap-4 pt-2 pb-3"
     >
       {Array.from({ length: count }, (_, index) => index).map((index) => (
         <Skeleton
@@ -174,7 +174,7 @@ function Facet({
         <span>
           {title}
           {picked.length > 0 ? (
-            <span className="ml-1.5 font-normal text-caption text-subtle-foreground">
+            <span className="ml-2 font-normal text-caption text-subtle-foreground">
               {m.picked(picked.length)}
             </span>
           ) : null}

@@ -359,16 +359,20 @@ DB의 표와 열 이름은 역할의 이름이 바뀌기 전의 것이 남아 �
 - 사람의 메일 주소는 기록에 넣지 않는다. 쓸 때, 읽을 때, 내보낼 때가 모두 같다(`receipt-addresses.ts`).
 - 감사 기록 목록의 권한(`audit_log.read`)은 목록에 있는 것까지만 보여 준다. 그 번호로 내용을 읽는 권한은 아래 표가 따로 정한다.
 - 사람이 자기 계정이나 MCP 서버를 연결하고 끊은 줄은 목록과 내려받기에 누가, 언제, 무엇을 했는지만 나온다. 바깥 계정의 번호와 로그인 이름, 서버 이름은 나오지 않는다. 폐기한 토큰의 서버 이름은 에이전트나 워크스페이스의 연결일 때만 나오고, 누구의 연결인지 모르면 나오지 않는다(`audit-events.ts`의 `tokenRevocation`).
+- GitHub에서 에이전트를 부른 기록(`github_mention`)은 부름이 세션으로 갔으면 그 세션을, 에이전트만 정해졌으면 그 에이전트의 설정을 볼 수 있는 사람이 읽고, 둘 다 정해지지 않았으면 워크스페이스를 관리하는 사람이 읽는다. 부른 사람의 GitHub 로그인 이름과 번호는 저장만 하고, 읽은 답, 감사 기록의 목록, 내보내기 어디에도 나오지 않는다(`receipt-addresses.ts`).
 
 "조건부"는 그 세션이나 대화를 볼 수 있을 때, "결과만"은 위의 결과만 읽는다는 뜻이다. "다른 멤버"는 그 일을 하지 않았고 에이전트와 관계가 없는 멤버다. `tests/receipt-readers.test.ts`가 이 표를 실제 판정과 견준다. 규칙이 바뀌면 `bun scripts/receipt-readers.ts`로 표의 줄을 다시 출력해 옮긴다.
 
 | 기록의 종류 | 무엇에 관한 기록 | 프라이머리 오너 | 워크스페이스 오너 | 에이전트 관리자 | 팀 멤버 | 다른 멤버 | 그 일을 한 다른 멤버 | 개인 키 | 에이전트 키 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `answer`, `interrupt`, `pause`, `close`, `terminate`, `resume`, `recovery_decision`, `revoke_execution`, `share_session`, `rejudge_session`, `review_achievement`, `push`, `open_pull_request`, `update_pull_request`, `comment_pull_request`, `close_pull_request`, `attach_repository`, `call_mcp`, `fetch_package`, `fetch_github_package`, `refuse_egress`, `interject_look_around`, `stop_archived_code_channel`, `archive_deleted_code_channel`, `delete_inactive_session`, `restore_inactive_session`, `purge_inactive_session`, `defer_inactive_session`, `hide_conversation`, `restore_conversation`, `schedule_conversation_deletion`, `cancel_conversation_deletion`, `delete_conversation`, `rearm_wait` | 세션 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 |
+| `answer`, `interrupt`, `pause`, `close`, `terminate`, `resume`, `recovery_decision`, `revoke_execution`, `share_session`, `rejudge_session`, `review_achievement`, `push`, `open_pull_request`, `update_pull_request`, `comment_pull_request`, `answer_comment`, `close_pull_request`, `attach_repository`, `call_mcp`, `fetch_package`, `fetch_github_package`, `refuse_egress`, `interject_look_around`, `stop_archived_code_channel`, `archive_deleted_code_channel`, `delete_inactive_session`, `restore_inactive_session`, `purge_inactive_session`, `defer_inactive_session`, `hide_conversation`, `restore_conversation`, `schedule_conversation_deletion`, `cancel_conversation_deletion`, `delete_conversation`, `rearm_wait` | 세션 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 |
 | `create_session`, `append_message` | 세션 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 |
 | ┗ 위와 같음 | 에이전트 | 예 | 예 | 예 | 예 | — | 예 | — | — |
 | ┗ 위와 같음 | 워크스페이스 | — | — | — | — | — | 예 | — | — |
 | `merge_pull_request`, `review_pull_request`, `dispatch_workflow`, `rerun_workflow`, `mint_github_token` | 세션 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 |
+| ┗ 위와 같음 | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
+| `github_mention` | 세션 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 |
+| ┗ 위와 같음 | 에이전트 | 예 | 예 | 예 | 예 | — | 결과만 | — | — |
 | ┗ 위와 같음 | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
 | `arm_wait`, `hand_off_work` | 세션 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 |
 | ┗ 위와 같음 | 대화 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | — | — |

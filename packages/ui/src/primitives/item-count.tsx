@@ -113,15 +113,15 @@ export function ItemCount({
           badge
             ? cn(
                 "inline-flex items-center justify-center rounded-full border font-medium text-caption",
-                // 18px with a 14px line and a 1px edge each side fits the
-                // 32px sidebar row without moving it. The danger pill keeps
-                // its icon, 16px high, so the two tones differ without colour.
+                // 20px fits the 32px sidebar row without moving it. The danger
+                // pill keeps its icon, 16px high, so the two tones differ
+                // without colour.
                 tone === "danger"
                   ? cn(
-                      "h-4 min-w-4 gap-0.5 leading-[14px]",
-                      count === undefined ? "px-px" : "px-1.5",
+                      "h-4 min-w-4 gap-1 leading-[14px]",
+                      count === undefined ? "px-px" : "px-2",
                     )
-                  : "h-4.5 min-w-4.5 px-1.25 leading-none",
+                  : "h-5 min-w-5 px-1 leading-none",
                 BADGE[tone],
               )
             : "font-normal text-caption text-subtle-foreground",

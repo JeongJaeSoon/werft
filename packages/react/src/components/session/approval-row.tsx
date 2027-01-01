@@ -161,7 +161,7 @@ export function ApprovalRow({
             {inputToggle}
           </div>
         ) : (
-          <div className="flex min-w-0 flex-1 basis-60 flex-col gap-0.5">
+          <div className="flex min-w-0 flex-1 basis-60 flex-col gap-1">
             <Text
               id={titleId}
               className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-medium text-control leading-5"

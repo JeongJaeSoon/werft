@@ -70,14 +70,17 @@ const objectOf = (value: unknown): Record<string, unknown> | null =>
 
 /**
  * The root a running turn's calls are charged to. A push follow-up is the
- * agent's turn, and its root is the push request's (requester_auth.root);
- * every other turn, a carried one too, holds its root in its own columns.
+ * agent's turn, and its root is the push request's (requester_auth.root); so
+ * is one a comment on GitHub asked for, whose root is the person it runs for.
+ * Every other turn, a carried one too, holds its root in its own columns.
  * Null when they say nothing this can read: such a call is held on the
  * session's limit alone, never refused as the agent's own work.
  */
 export function budgetRootOfTurn(turn: StoredTurnRequester): BudgetRoot | null {
   const auth = objectOf(turn.requesterAuth);
-  if (auth?.method !== "push_decision") return rootOfColumns(turn);
+  if (auth?.method !== "push_decision" && auth?.method !== "github_mention") {
+    return rootOfColumns(turn);
+  }
   const root = objectOf(auth.root);
   if (root === null) return null;
   const asked = {

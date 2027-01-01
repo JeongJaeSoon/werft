@@ -13,14 +13,14 @@ import { createPostgresSessionPushes } from "../action/session-pushes.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
-import { receipts, sessions, turns } from "../schema.ts";
+import { receipts, routines, sessions, turns } from "../schema.ts";
 import {
   type RoutineWorld,
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
 import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
-import { causeOfTurn } from "./routine-of-turn.ts";
+import { attemptReadsOnly, causeOfTurn } from "./routine-of-turn.ts";
 
 // What a routine's session records and asks when the agent's own turn writes
 // to GitHub: the same path as a person's session, with the routine named on
@@ -176,6 +176,60 @@ describe("where a request is asked", () => {
   test("a person's turn after a routine's run is asked where the person is", async () => {
     await routineRun(2);
     expect(await placeOf(await personAsks(3))).not.toBe("scheduled");
+  });
+
+  /** The session's turn at `sequence`, for a comment on GitHub; its row id. */
+  const mentioned = async (sequence: number, kind: string, id: string) => {
+    const turnId = await agentAsks(sequence);
+    await db
+      .update(turns)
+      .set({
+        requesterAuth: {
+          method: "github_mention",
+          mention_id: crypto.randomUUID(),
+          root: {
+            requester_kind: kind,
+            requester_id: id,
+            requester_auth: null,
+            via: [],
+          },
+        },
+      } as never)
+      .where(eq(turns.id, turnId));
+    return turnId;
+  };
+
+  test("a GitHub comment's turn is asked as its root is, whoever's turn came before it", async () => {
+    const { routineId } = await routineRun(1);
+    const sender = crypto.randomUUID();
+    const ofPerson = await requestPlaceOf(await mentioned(2, "user", sender));
+    expect(ofPerson.place).not.toBe("scheduled");
+    expect(ofPerson.requesterUserId).toBe(sender);
+    await personAsks(3);
+    expect(await placeOf(await mentioned(4, "routine", routineId))).toBe(
+      "scheduled",
+    );
+  });
+
+  test("a GitHub comment's turn reads only where its root is a routine that does, whoever's turn came before it", async () => {
+    const readsOnly = async (turnId: number) => {
+      const attemptId = crypto.randomUUID();
+      await db.update(turns).set({ attemptId }).where(eq(turns.id, turnId));
+      const { sessionId } = world;
+      return attemptReadsOnly(db, { sessionId, attemptId, agentId });
+    };
+    const { routineId } = await routineRun(1);
+    await db
+      .update(routines)
+      .set({ kind: "look_around", sources: [] })
+      .where(eq(routines.id, routineId));
+    expect(
+      await readsOnly(await mentioned(2, "user", crypto.randomUUID())),
+    ).toBe(false);
+    await personAsks(3);
+    expect(await readsOnly(await mentioned(4, "routine", routineId))).toBe(
+      true,
+    );
   });
 
   test("another agent's routine run on the session does not make the agent's turn a routine's", async () => {

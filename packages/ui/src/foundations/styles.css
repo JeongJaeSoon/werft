@@ -201,7 +201,11 @@
     [data-slot="table-container"]:not([data-framed])
       > [data-slot="table"]:not([data-narrow])
       > tbody
-      > :is(tr:hover, tr:has(+ tr:hover), tr:last-child)
+      > :is(
+        tr:hover:not(:has(> [colspan]:only-child)),
+        tr:has(+ tr:hover:not(:has(> [colspan]:only-child))),
+        tr:last-child
+      )
       > td {
       background-image: none;
     }
@@ -762,6 +766,76 @@
   }
 
   /*
+   * A phone's frame ----------------------------------------------------------
+   *
+   * One rule for every page (phone-places.tsx): the line on top with the title
+   * and the page's actions, right under it the tabs when the page has them,
+   * 16px, then what the page says and its content.
+   */
+  @media (width < 48rem) {
+    [data-slot="phone-tabs-place"] {
+      flex: none;
+
+      &:empty {
+        display: none;
+      }
+      > :is([data-slot="link-tabs"], [data-slot="tabs-list"]) {
+        width: 100%;
+        max-width: none;
+        margin: 0;
+        padding: 0;
+        border-bottom: 1px solid var(--werft-color-border);
+      }
+      > [data-slot="tabs-list"],
+      > [data-slot="link-tabs"] > ul {
+        gap: 1.25rem;
+        padding-inline: var(--werft-space-4);
+      }
+      > [data-slot="tabs-list"] {
+        height: calc(var(--werft-phone-tabs-height) + 1px);
+      }
+      > [data-slot="link-tabs"] > ul {
+        height: var(--werft-phone-tabs-height);
+        border-bottom: 0;
+      }
+      [role="tab"],
+      [data-slot="link-tab"] {
+        height: var(--werft-phone-tabs-height);
+        padding: 0;
+      }
+    }
+    /* What stood around the tabs only to hold them. */
+    [data-phone-titled] [data-slot="tabs"]:empty {
+      display: none;
+    }
+    /* A page's main action is its icon there, its words for screen readers; one
+       without an icon keeps its words. */
+    [data-slot="phone-header-actions"] {
+      display: contents;
+
+      > :is([data-slot="button"], [data-werft-button]):has(> svg) {
+        width: 2.25rem;
+        height: 2.25rem;
+        min-width: 0;
+        padding: 0;
+        gap: 0;
+        border: 0;
+        background: transparent;
+        color: var(--werft-color-muted-foreground);
+        box-shadow: none;
+        font-size: 0;
+
+        > svg {
+          width: 1.25rem;
+          height: 1.25rem;
+          margin: 0;
+          stroke-width: 1.5;
+        }
+      }
+    }
+  }
+
+  /*
    * Tabs wider than a phone fade at an edge with more past it. With nothing to
    * slide the timeline is inactive, so nothing fades; a browser without scroll
    * timelines draws them plain.
@@ -820,6 +894,14 @@
   /* Words end in "…" sideways; a small link's 44px reaches out up and down. */
   [data-narrow] td:not([data-keep]) {
     overflow: clip visible;
+  }
+  /* The row's second line is read: a press on it is a press on the row. */
+  @media (width < 48rem) {
+    [data-narrow] [data-slot="table-summary"] a {
+      color: inherit;
+      font-weight: inherit;
+      pointer-events: none;
+    }
   }
   @media (width < 64rem) {
     [data-stack]:not([data-narrow]) td:first-child {
@@ -1223,29 +1305,6 @@
             )
         ) {
         grid-column: 1 / -1;
-      }
-    }
-
-    /* Two of a page's actions share its width, or take a line each where their
-       words do not fit; one keeps its own. */
-    [data-slot="page-actions"]
-      > div:first-child:not(:has(~ :not([data-head-part]))) {
-      flex: 1 1 auto;
-    }
-    [data-slot="page-actions"]
-      [data-werft-button]:not([data-size^="icon"]):is(
-        :has(~ [data-werft-button]:not([data-size^="icon"])),
-        [data-werft-button]:not([data-size^="icon"]) ~ *,
-        [data-slot="page-actions"] > div ~ *
-      ),
-    [data-slot="page-actions"]
-      > div:is(:not(:first-child), :has(~ :not([data-head-part]))) {
-      flex: 1 1 0;
-      min-width: min-content;
-      --werft-press-scale: 0.98;
-
-      > [data-werft-button] {
-        width: 100%;
       }
     }
   }

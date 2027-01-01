@@ -5,6 +5,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
 import {
   commitsPushedFor,
+  endGuestOf,
   endWork,
   type GitHubWorkRow,
   githubNumberOf,
@@ -170,6 +171,7 @@ export function createPostgresWorkTakeOver(
       baseline = await endWaitsOn(tx, before, input.headSha, parts, now);
       await endWork(tx, before.id, "taken_over", now);
     }
+    await endGuestOf(tx, at, agentId, now);
     const held = await holdPullRequest(tx, {
       sessionId,
       workspaceId,

@@ -78,7 +78,7 @@ export function OverviewTab({
     <>
       <Figures agentId={agent.id} />
       <SpokeFirst agentId={agent.id} />
-      <div className="grid grid-cols-1 items-start gap-8 @3xl:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-8 @3xl:grid-cols-2 @beside:grid-cols-[calc(var(--werft-line-side)-var(--werft-column-gap))_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-8">
           <NewestSessions agentId={agent.id} />
           {menu}
@@ -112,7 +112,8 @@ function Figures({ agentId }: { readonly agentId: string }) {
   return (
     <ul
       aria-label={t("agent.glance.label")}
-      className="m-0 grid list-none grid-cols-2 items-stretch gap-2 p-0 @3xl:grid-cols-3 @3xl:gap-4 [&>:last-child]:col-span-2 @3xl:[&>:last-child]:col-span-1"
+      // The last card starts where what stands on the right below it does.
+      className="m-0 grid list-none grid-cols-2 items-stretch gap-3 p-0 @3xl:grid-cols-3 @3xl:gap-4 @beside:grid-cols-[repeat(2,calc((var(--werft-line-side)_-_--spacing(12))/2))_minmax(0,1fr)] [&>:last-child]:col-span-2 @3xl:[&>:last-child]:col-span-1 @beside:[&>:last-child]:ml-4"
     >
       <Figure
         label={t("agent.glance.running")}
@@ -449,7 +450,7 @@ function People({ agent }: { readonly agent: AgentDetail["agent"] }) {
                       {managers.people.map(({ name, photo }) => (
                         <span
                           key={name}
-                          className="inline-flex min-w-0 items-center gap-1.5 *:first:size-5"
+                          className="inline-flex min-w-0 items-center gap-2 *:first:size-5"
                         >
                           <MemberPhoto name={name} photo={photo} />
                           <span className="min-w-0">{name}</span>
@@ -561,7 +562,7 @@ function Connections({ agentId }: { readonly agentId: string }) {
       state: appMissing
         ? ({ dot: "wait", text: t("agent.connections.none") } as const)
         : on
-          ? ({ dot: "done", text: t("agent.connections.inUse") } as const)
+          ? ({ dot: "done", text: t("agentGitHub.state.on") } as const)
           : ({ dot: "idle", text: t("agent.connections.off") } as const),
       note:
         on && !appMissing && repositoryCount > 0

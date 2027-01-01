@@ -431,7 +431,7 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
                       }
                       summary={<TableFacts facts={[status, member.email]} />}
                     >
-                      <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="flex min-w-0 items-center gap-2">
                         <Text
                           as="span"
                           weight="medium"
@@ -835,7 +835,7 @@ function AddMembersForm({
           {picked.map((member) => (
             <li
               key={member.user_id}
-              className="inline-flex items-center gap-1 rounded-full border bg-surface-sunken py-0.5 ps-2.5 pe-0.5 text-caption"
+              className="inline-flex items-center gap-1 rounded-full border bg-surface-sunken py-0.5 ps-3 pe-1 text-caption"
             >
               <span className="max-w-48 truncate" title={member.email}>
                 {nameOf(member)}

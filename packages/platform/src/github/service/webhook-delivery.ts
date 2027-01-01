@@ -2,6 +2,7 @@ import type { GitHubWebhookFailure } from "@werft-ai/contracts";
 import {
   type GitHubPullRequestSignal,
   pullRequestSignalOf,
+  wordsWrittenIn,
 } from "./pull-request-signal.ts";
 import { githubSignatureMatches } from "./webhook-signature.ts";
 
@@ -103,6 +104,11 @@ export function createGitHubWebhookDeliveries(deps: {
   pullRequestSignalled: (
     signal: GitHubPullRequestSignal & { workspaceIds: string[] },
   ) => Promise<void>;
+  /** Someone wrote on an issue or a pull request of the repository. */
+  wordsWritten: (
+    workspaceIds: string[],
+    githubRepositoryId: number,
+  ) => Promise<void>;
   installationChanged?: (change: GitHubInstallationChange) => void;
   gate: GitHubWebhookGate;
   log: GitHubWebhookLog;
@@ -137,6 +143,8 @@ export function createGitHubWebhookDeliveries(deps: {
       }
       return;
     }
+    const written = wordsWrittenIn(input.event, payload);
+    if (written !== null) await deps.wordsWritten(workspaceIds, written);
     const signal = pullRequestSignalOf(input.event, payload);
     if (signal !== null) {
       await deps.pullRequestSignalled({ ...signal, workspaceIds });

@@ -91,7 +91,7 @@ docker ps --filter label=werft.session-id --format '{{.Names}} {{.Label "werft.s
 kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
 ```
 
-- **콘솔 세션 목록에 보이는 세션**: 줄 끝의 **오너 종료**를 누르고 이유를 적는다. 돌던 턴은 실패로 끝나고, 요청자는 그 세션을 이어 갈 수 없다.
+- **콘솔 세션 목록에 보이는 세션**: 줄 끝의 **⋯** 메뉴에서 **오너 종료**를 누르고 이유를 적는다. 돌던 턴은 실패로 끝나고, 요청자는 그 세션을 이어 갈 수 없다.
 - **목록에 보이지 않는 세션**: 세션 id로 [실행 권한을 회수](/run-server/self-hosting/incident-response#2-실행-권한-회수)한다.
 - **`recovery_required` 세션**: 결정 `close`를 보낸다.
 

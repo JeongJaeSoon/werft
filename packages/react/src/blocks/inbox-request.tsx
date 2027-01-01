@@ -31,10 +31,6 @@ import { useAnswerRefusal } from "./session-refusal.ts";
 import { useBlockText } from "./text.ts";
 import { instructionOf } from "./turn-words.tsx";
 
-/** The design's small buttons: 10px sides and a 1px edge, the filled one's in its own colour. */
-const MAIN_ACTION = "border border-primary px-2.5";
-const PLAIN_ACTION = "px-2.5";
-
 export interface InboxRequestProps extends SessionActionProps {
   readonly sessionId: string;
   readonly request: PendingRequest;
@@ -257,7 +253,7 @@ export function InboxRowAnswer({
         type="button"
         variant="outline"
         size="sm"
-        className={PLAIN_ACTION}
+        className="px-3"
         aria-disabled={pending || undefined}
         aria-label={t("request.deny", { request: text })}
         once={true}
@@ -269,8 +265,10 @@ export function InboxRowAnswer({
       </Button>
       <Button
         type="button"
+        // The filled one is where the whole request is read.
+        variant="outline"
         size="sm"
-        className={MAIN_ACTION}
+        className="border-primary px-3"
         aria-disabled={pending || undefined}
         aria-label={t("request.allow", { request: text })}
         once={true}
@@ -477,7 +475,7 @@ export function InboxContext({
           >
             <span aria-hidden="true" className="flex w-4">
               <MessageSquare
-                className="mt-0.75 size-3.5 text-muted-foreground"
+                className="mt-0.5 size-4 text-muted-foreground"
                 strokeWidth={1.5}
               />
             </span>
@@ -496,7 +494,7 @@ export function InboxContext({
         {renderLink({
           to: "session",
           id: sessionId,
-          className: `${LINK_TOUCH_CLASS} inline-flex items-center gap-0.5 text-control text-link leading-5 hover:underline`,
+          className: `${LINK_TOUCH_CLASS} inline-flex items-center gap-1 text-control text-link leading-5 hover:underline`,
           children: (
             <>
               {viewLabel}

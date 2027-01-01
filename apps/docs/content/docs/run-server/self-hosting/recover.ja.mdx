@@ -91,7 +91,7 @@ docker ps --filter label=werft.session-id --format '{{.Names}} {{.Label "werft.s
 kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
 ```
 
-- **コンソールのセッション一覧に出るセッション**: 行の末尾の**オーナーによる終了**を押し、理由を書きます。動いていたターンは失敗で終わり、依頼者はそのセッションを続けられません。
+- **コンソールのセッション一覧に出るセッション**: 行の末尾の**⋯**メニューで**オーナーによる終了**を押し、理由を書きます。動いていたターンは失敗で終わり、依頼者はそのセッションを続けられません。
 - **一覧に出ないセッション**: セッション ID で[実行権限を取り消します](/run-server/self-hosting/incident-response#2-실행-권한-회수)。
 - **`recovery_required` のセッション**: 決定 `close` を送ります。
 

@@ -113,7 +113,7 @@ export function RequestLine({
   const head = {
     "data-request-title": "",
     className:
-      "flex min-w-0 flex-1 items-start gap-2 rounded-control py-[7px] text-left text-[0.9375rem] leading-[1.375rem] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring @max-[35rem]:flex-none @max-[35rem]:py-2.5 @max-[35rem]:text-base @max-[35rem]:leading-6",
+      "flex min-w-0 flex-1 items-start gap-2 rounded-control py-2 text-left text-control leading-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring @max-[35rem]:flex-none @max-[35rem]:py-2.5 @max-[35rem]:text-base @max-[35rem]:leading-6",
   };
   const words = (
     <>
@@ -150,7 +150,7 @@ export function RequestLine({
     >
       <div
         className={cn(
-          "-mx-3 -mt-3 sticky top-0 z-10 flex min-w-0 items-start gap-x-4 gap-y-2.5 bg-card px-3 pt-3 @max-[35rem]:contents",
+          "-mx-3 -mt-3 sticky top-0 z-10 flex min-w-0 items-start gap-x-4 gap-y-3 bg-card px-3 pt-3 @max-[35rem]:contents",
           open && "pb-2",
           stackedAnswers && "flex-col items-stretch",
         )}
@@ -185,7 +185,7 @@ export function RequestLine({
         id={`${rowId}-more`}
         hidden={!open}
         className={cn(
-          "min-w-0 flex-col gap-2.5 pt-1 @max-[35rem]:order-1",
+          "min-w-0 flex-col gap-3 pt-1 @max-[35rem]:order-1",
           open && "flex",
         )}
       >
@@ -215,7 +215,7 @@ export function RequestAnswers({
 }
 
 const ANSWER =
-  "h-9 w-full min-w-0 px-3 font-semibold text-[0.9375rem] @max-[35rem]:h-11 @max-[35rem]:text-base";
+  "h-9 w-full min-w-0 px-3 font-semibold text-control @max-[35rem]:h-11 @max-[35rem]:text-base";
 
 /** An answer that is a link, for a host that draws the anchor itself. */
 export const REQUEST_ANSWER_LINK = cn(buttonVariants(), ANSWER);
@@ -262,7 +262,7 @@ export function RequestNotice({
         </p>
       ) : null}
       <div className="flex min-w-0 items-start gap-x-4 gap-y-3 @max-[35rem]:flex-col @max-[35rem]:items-stretch">
-        <div className="flex min-w-0 flex-1 items-start gap-2 py-[7px] text-[0.9375rem] leading-[1.375rem] @max-[35rem]:py-0.5 @max-[35rem]:text-base @max-[35rem]:leading-6">
+        <div className="flex min-w-0 flex-1 items-start gap-2 py-2 text-control leading-5 @max-[35rem]:py-0.5 @max-[35rem]:text-base @max-[35rem]:leading-6">
           <span className="inline-flex h-[1lh] flex-none items-center">
             <RequestMark of={mark} />
           </span>
@@ -395,7 +395,7 @@ export function RequestPages({
   return (
     <div
       data-slot="request-pages"
-      className="flex items-center justify-between pt-1.5 pr-1.5 pl-3 text-caption text-muted-foreground"
+      className="flex items-center justify-between pt-2 pr-2 pl-3 text-caption text-muted-foreground"
     >
       <span>{label}</span>
       <span className="flex items-center gap-1 tabular-nums">

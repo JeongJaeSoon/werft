@@ -6,6 +6,7 @@ import type {
   ReceiptActor,
 } from "@werft-ai/contracts";
 import type { z } from "zod";
+import type { MentionAnswer } from "../../github/index.ts";
 import type { RepositoryAttachmentService } from "../../sessions/index.ts";
 import type { PullRequestService } from "../change-request/pull-request-service.ts";
 import type { PushActor } from "../change-request/push-decision.ts";
@@ -22,6 +23,8 @@ export type GitHubMcpServices = {
     "dispatch" | "hasBranch" | "mergeStatus" | "readCiLog" | "rerun" | "review"
   >;
   attachments: Pick<RepositoryAttachmentService, "list" | "attach">;
+  /** Answers the comment on GitHub the attempt's running turn is for. */
+  mentions: MentionAnswer;
   /** Has the session go on with the reviews of a pull request it opened. */
   followReviews: (
     call: { sessionId: string; attemptId: string },

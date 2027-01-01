@@ -12,7 +12,7 @@ export const sessionTaskKo = {
   "session.task.closedTitle": "종료된 이유",
   "session.task.soon": "곧 바뀌는 것",
   "session.task.soon.deleted":
-    "이 세션을 오래 쓰지 않아 {at} 이후에 숨깁니다. 그 뒤 7일 안에 오너가 되살리지 않으면 대화 기록까지 삭제됩니다.",
+    "이 세션을 오래 쓰지 않아 {at} 이후에 숨깁니다. 그 뒤 7일 안에 오너가 다시 보이게 하지 않으면 대화 기록까지 삭제됩니다.",
   "session.task.soon.keep.message":
     "그 전에 이 세션에 메시지를 보내면 숨기지 않고, 쓰지 않은 기간을 처음부터 다시 셉니다.",
   "session.task.soon.keep.thread":
@@ -48,7 +48,7 @@ export const sessionTaskJa: Record<keyof typeof sessionTaskKo, string> = {
   "session.task.closedTitle": "終了した理由",
   "session.task.soon": "まもなく変わること",
   "session.task.soon.deleted":
-    "このセッションは長く使われていないため、{at} を過ぎると非表示になります。その後 7 日以内にオーナーが復元しないと、会話の記録まで削除されます。",
+    "このセッションは長く使われていないため、{at} を過ぎると非表示になります。その後 7 日以内にオーナーが再表示しないと、会話の記録まで削除されます。",
   "session.task.soon.keep.message":
     "それまでにこのセッションにメッセージを送ると非表示にならず、使われていない期間を最初から数え直します。",
   "session.task.soon.keep.thread":
@@ -83,7 +83,7 @@ export const sessionTaskEn: Record<keyof typeof sessionTaskKo, string> = {
   "session.task.closedTitle": "Why it ended",
   "session.task.soon": "Changing soon",
   "session.task.soon.deleted":
-    "This session has gone unused for a long time, so it is hidden after {at}. Unless an owner restores it within 7 days of that, it and its conversation are deleted.",
+    "This session has gone unused for a long time, so it is hidden after {at}. Unless an owner shows it again within 7 days of that, it and its conversation are deleted.",
   "session.task.soon.keep.message":
     "Send it a message before then to keep it. Its unused time is then counted from the start.",
   "session.task.soon.keep.thread":

@@ -5,6 +5,7 @@ import {
   type CiStopStore,
   ciFixesAfter,
   type GitHubWorkEnd,
+  type GitHubWorkRole,
   type GitHubWorkStart,
 } from "@werft-ai/platform";
 import {
@@ -177,6 +178,35 @@ export async function holdOpened(
   });
 }
 
+/**
+ * Gives an issue or pull request to a session a comment there started, its
+ * row locked by the caller. As its holder it follows what comes in on a pull
+ * request; as a guest it goes on with what is said to it alone. Nothing where
+ * another session has it by now.
+ */
+export async function giveMentioned(
+  tx: Database,
+  input: WorkedPullRequest & {
+    workspaceId: string;
+    agentId: string;
+    githubRepositoryId: number;
+    role: GitHubWorkRole;
+    follow: boolean;
+  },
+): Promise<void> {
+  const { follow, ...of } = input;
+  await tx
+    .insert(githubWork)
+    .values({
+      id: randomUUID(),
+      ...of,
+      startedBy: "mention",
+      turnSequence: 1,
+      armAt: follow && of.role === "holder" ? FOLLOWED_BY_TURN : null,
+    })
+    .onConflictDoNothing();
+}
+
 /** Whose work a session's is, and its newest turn that began. */
 export async function workOwnerOf(
   tx: Database,
@@ -264,6 +294,40 @@ export const turnSessionRepliesOff = (
       ),
     );
 
+const leftByMention = sql`${githubWork.armAt} IS NOT NULL AND EXISTS (
+  SELECT 1 FROM turns t
+  WHERE t.session_id = ${githubWork.sessionId}
+    AND t.sequence = ${githubWork.turnSequence}
+    AND t.requester_auth -> 'root' ->> 'mention_id' IS NOT NULL)`;
+
+/** The sessions of work a call on GitHub began that is yet to be followed. */
+export const sessionsLeftByMentions = async (db: Database) =>
+  (
+    await db
+      .selectDistinct({ id: githubWork.sessionId })
+      .from(githubWork)
+      .where(and(isNull(githubWork.endedAt), leftByMention))
+  ).map(({ id }) => id);
+
+/** As `turnRepliesOff`, for that work of the session. */
+export const turnMentionRepliesOff = (
+  tx: Database,
+  sessionId: string,
+  now: Date,
+) =>
+  tx
+    .update(githubWork)
+    .set({ repliesOffAt: now, armAt: null, ciTellAt: null })
+    .where(
+      and(
+        eq(githubWork.sessionId, sessionId),
+        isNull(githubWork.endedAt),
+        leftByMention,
+      ),
+    );
+
+const ENDED = { armAt: null, ciTellAt: null, readingSince: null };
+
 export async function endWork(
   tx: Database,
   id: string,
@@ -272,15 +336,48 @@ export async function endWork(
 ): Promise<void> {
   await tx
     .update(githubWork)
-    .set({
-      endedAt: now,
-      endReason: reason,
-      armAt: null,
-      ciTellAt: null,
-      readingSince: null,
-    })
+    .set({ ...ENDED, endedAt: now, endReason: reason })
     .where(and(eq(githubWork.id, id), isNull(githubWork.endedAt)));
 }
+
+/** Ends what the agent was called there for beside the one that has it. */
+export const endGuestOf = (
+  tx: Database,
+  at: { githubRepositoryId: number; pullRequestNumber: number },
+  agentId: string,
+  now: Date,
+) =>
+  tx
+    .update(githubWork)
+    .set({ ...ENDED, endedAt: now, endReason: "taken_over" })
+    .where(
+      and(
+        eq(githubWork.githubRepositoryId, at.githubRepositoryId),
+        eq(githubWork.pullRequestNumber, at.pullRequestNumber),
+        eq(githubWork.agentId, agentId),
+        eq(githubWork.role, "guest"),
+        isNull(githubWork.endedAt),
+      ),
+    );
+
+/** Ends a session's part in an issue or pull request, for a session over. */
+export const endWorkOf = (
+  tx: Database,
+  sessionId: string,
+  at: { githubRepositoryId: number; number: number },
+  now: Date,
+) =>
+  tx
+    .update(githubWork)
+    .set({ ...ENDED, endedAt: now, endReason: "session_ended" })
+    .where(
+      and(
+        eq(githubWork.sessionId, sessionId),
+        eq(githubWork.githubRepositoryId, at.githubRepositoryId),
+        eq(githubWork.pullRequestNumber, at.number),
+        isNull(githubWork.endedAt),
+      ),
+    );
 
 /**
  * The commits the session of a row of work `k` pushed to the branch of its

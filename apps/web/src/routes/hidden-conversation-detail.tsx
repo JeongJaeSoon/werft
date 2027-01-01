@@ -1,10 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import {
-  Link,
-  useLocation,
-  useNavigate,
-  useParams,
-} from "@tanstack/react-router";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import type { ApiError } from "@werft-ai/client";
 import type {
   CONVERSATION_DELETE_AFTER_DAYS,
@@ -32,8 +27,9 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { Clock } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { ConversationMemoryRow } from "../components/conversation-memory.tsx";
+import { DeleteConversationDialog } from "../components/delete-conversation.tsx";
 import {
   counted,
   HiddenListCrumb,
@@ -99,13 +95,7 @@ function Detail({ row }: { readonly row: HiddenConversationView }) {
     [row.hidden_by_user_id, row.delete_by_user_id ?? null],
   );
   const [restoring, setRestoring] = useState(false);
-  const booking = useRef<HTMLDivElement>(null);
-  const booked = useLocation({
-    select: ({ state }) => state.hiddenConversations?.booked,
-  });
-  useEffect(() => {
-    if (booked) booking.current?.focus({ preventScroll: true });
-  }, [booked]);
+  const [deleting, setDeleting] = useState(false);
   // The audit view lists it until its deletion begins.
   const readable = row.state !== "deleting" && row.state !== "deleted";
   const at = (iso: string) =>
@@ -149,12 +139,7 @@ function Detail({ row }: { readonly row: HiddenConversationView }) {
     >
       <div className={ONE_COLUMN}>
         {row.state === "delete_scheduled" && row.delete_after ? (
-          <Alert
-            ref={booking}
-            variant="red"
-            tabIndex={-1}
-            icon={<Clock strokeWidth={1.5} />}
-          >
+          <Alert variant="red" icon={<Clock strokeWidth={1.5} />}>
             <AlertTitle>
               {t("hiddenConversations.booked", { at: at(row.delete_after) })}
             </AlertTitle>
@@ -341,16 +326,17 @@ function Detail({ row }: { readonly row: HiddenConversationView }) {
               title={t("hiddenConversations.delete")}
               description={t("hiddenConversations.deleteHint")}
               actionLabel={t("hiddenConversations.delete")}
-              onAction={() =>
-                void navigate({
-                  to: "/sessions/hidden/new",
-                  search: { conversation: row.name_id },
-                })
-              }
+              onAction={() => setDeleting(true)}
             />
           </DangerZone>
         ) : null}
       </div>
+      {deleting ? (
+        <DeleteConversationDialog
+          conversation={row.name_id}
+          onClose={() => setDeleting(false)}
+        />
+      ) : null}
       <RestoreDialog
         row={restoring ? row : null}
         names={names}

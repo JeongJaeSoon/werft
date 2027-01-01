@@ -378,7 +378,7 @@ function Graph({
           </Button>
         )}
       </div>
-      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-0.5 text-caption leading-5">
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-caption leading-5">
         <p
           className={cn(
             "m-0 flex flex-wrap gap-x-4",
@@ -596,7 +596,7 @@ function BarTip({
     <div
       aria-hidden="true"
       data-slot="call-tip"
-      className="pointer-events-none absolute top-8.5 z-5 min-w-40 whitespace-nowrap rounded-control bg-popover px-2.5 py-1.5 text-caption leading-4.5 shadow-pop"
+      className="pointer-events-none absolute top-8.5 z-5 min-w-40 whitespace-nowrap rounded-control bg-popover px-3 py-1.5 text-caption leading-4.5 shadow-pop"
       style={beside}
     >
       <b className="font-medium">{words(bar)}</b>
@@ -669,7 +669,7 @@ function Key({
   readonly value?: string | undefined;
 }) {
   return (
-    <li className="inline-flex items-center gap-1.5 whitespace-nowrap">
+    <li className="inline-flex items-center gap-2 whitespace-nowrap">
       {color === undefined ? null : (
         <Swatch color={color} line={line === true} />
       )}
