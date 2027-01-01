@@ -241,6 +241,7 @@ const onRoutine: Receipt = {
 
 test.each<[string, Receipt]>([
   ["an agent's settings", { ...onAgent, operation: "save_agent_settings" }],
+  ["a refused start", refusedStart],
   ["a channel's binding", onBinding],
   ["a routine", onRoutine],
 ])(
