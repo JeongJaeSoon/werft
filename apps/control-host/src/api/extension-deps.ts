@@ -1,6 +1,5 @@
 import {
   createPostgresExtensionBundleStore,
-  createPostgresSkillDefaultInstallStore,
   createPostgresSkillGitSourceStore,
   type Database,
 } from "@werft-ai/db";
@@ -48,7 +47,6 @@ export function skillServiceOn(
     ...deps,
     objects,
     store: createPostgresExtensionBundleStore(db),
-    defaultInstalls: createPostgresSkillDefaultInstallStore(db),
     gitSources: (workspaceId) => gitSources.list(workspaceId),
     ...(repositories === undefined
       ? {}

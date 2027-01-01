@@ -19,7 +19,6 @@ const skills = (pending: number) => ({
           versions: [],
           attachable_version_ids: [],
           workspace_attachment: null,
-          default_install: false,
         },
       ],
     }),

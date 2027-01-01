@@ -179,7 +179,6 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "plugins.name",
     "previous_approved.name",
     "putAgentSkillAttachment.name",
-    "putSkillDefaultInstall.name",
     "putWorkspaceSkillAttachment.name",
     "revertSkill.name",
     "skill_name",

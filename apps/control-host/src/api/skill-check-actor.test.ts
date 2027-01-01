@@ -6,7 +6,6 @@ import * as schema from "@werft-ai/db";
 import {
   createPostgresAuditLogReader,
   createPostgresExtensionBundleStore,
-  createPostgresSkillDefaultInstallStore,
   createPostgresSkillRepositoryStore,
   extensionBundles,
   memberships,
@@ -98,7 +97,6 @@ describe("who a skill repository's check is from in the audit log", () => {
       objects,
       hosts: plainTextHostExtractor,
       gate,
-      defaultInstalls: createPostgresSkillDefaultInstallStore(db),
       repositoryAccess: (workspaceId, name) =>
         service.readableForApproval(workspaceId, name),
     });

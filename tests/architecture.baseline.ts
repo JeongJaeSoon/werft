@@ -534,7 +534,6 @@ export const baseline: Baseline = {
   slackFiles: [],
   slackExports: {
     "access-control/policy.ts": 2,
-    "access-control/ports/workspace-settings.ts": 1,
   },
   testRelativeImports: [],
   undeclaredImports: [

@@ -361,7 +361,6 @@ export const OLD_ROUTES = [
   "putGitHubUserLinkApp",
   "putMemoryCeiling",
   "putPersonalMcpBearerToken",
-  "putSkillDefaultInstall",
   "putSkillRepositoryRef",
   "putSkillRepositorySkillSwitch",
   "putSlackAppBots",
