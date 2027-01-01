@@ -40,10 +40,7 @@ beforeEach(() => client.exec("DELETE FROM hidden_conversations"));
 
 const digest = () => randomUUID().replaceAll("-", "").repeat(2);
 
-/**
- * The booked deletion as an earlier release left it, done, with all of the
- * words that release would have known of still there as well.
- */
+/** The booked deletion as done, before this release's job went over it. */
 async function doneEarlier(workspaceId: string, hiddenId: string) {
   const { rows } = await client.query<{ id: string }>(
     "SELECT session_id AS id FROM hidden_sessions WHERE hidden_id = $1",
