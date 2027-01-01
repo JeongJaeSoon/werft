@@ -237,15 +237,20 @@ export interface WorkspaceMcpEgressStore {
 export interface McpConfirmStore {
   /**
    * The allows for the call, asked by the attempt's running turn and used by
-   * no call yet, newest first.
+   * no call yet, newest first; one this exchange used is given to it again.
    */
   given(input: {
     sessionId: string;
     attemptId: string;
     callSha256: string;
+    exchangeId: string | undefined;
   }): Promise<GivenMcpConfirm[]>;
   /** Uses the allow up; false when another call did before. */
-  spend(input: { sessionId: string; requestId: string }): Promise<boolean>;
+  spend(input: {
+    sessionId: string;
+    requestId: string;
+    exchangeId: string | undefined;
+  }): Promise<boolean>;
 }
 
 export type WorkspaceMcpCallOutcome =

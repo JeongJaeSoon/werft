@@ -39,7 +39,12 @@ export const createPostgresMcpConfirmStore = (
             eq(pendingRequests.settledOutcome, "answered"),
           ),
           allowRunsOwnCall(db),
-          isNull(approvalSpends.requestId),
+          or(
+            isNull(approvalSpends.requestId),
+            input.exchangeId === undefined
+              ? undefined
+              : eq(approvalSpends.exchangeId, input.exchangeId),
+          ),
         ),
       )
       .orderBy(desc(pendingRequests.answeredAt));
@@ -51,12 +56,17 @@ export const createPostgresMcpConfirmStore = (
     });
   },
 
-  // The insert is the spend: of two calls on one allow, one goes out.
-  async spend({ sessionId, requestId }) {
+  // The insert is the spend: of two calls on one allow, one goes out. The
+  // update changes nothing; it says whether the spend was this exchange's.
+  async spend({ sessionId, requestId, exchangeId }) {
     const spent = await db
       .insert(approvalSpends)
-      .values({ sessionId, requestId })
-      .onConflictDoNothing()
+      .values({ sessionId, requestId, exchangeId })
+      .onConflictDoUpdate({
+        target: approvalSpends.requestId,
+        set: { exchangeId: sql`excluded.exchange_id` },
+        setWhere: sql`${approvalSpends.exchangeId} = excluded.exchange_id`,
+      })
       .returning({ requestId: approvalSpends.requestId });
     return spent.length === 1;
   },

@@ -109,18 +109,26 @@ export async function mcpConfirmToStore(
 /**
  * Whether a person gave the answer a call carries to its server, for this
  * very call, state and account, and may still give it now. The allow is used
- * up by saying so. `url` is the server's registered address now: what its
+ * up by saying so: by the proxy's exchange, which is still that one call when
+ * it asks again. `url` is the server's registered address now: what its
  * options do was told to the person by the one it had then.
  */
 export async function useMcpAnswer(
   deps: McpConfirmDeps,
   attempt: { sessionId: string; attemptId: string },
-  call: { server: string; url: string; reply: McpConfirmReply; mark: string },
+  call: {
+    server: string;
+    url: string;
+    reply: McpConfirmReply;
+    mark: string;
+    exchangeId: string | undefined;
+  },
 ): Promise<boolean> {
-  const { reply } = call;
+  const { reply, exchangeId } = call;
   const given = await deps.store.given({
     ...attempt,
     callSha256: reply.call_sha256,
+    exchangeId,
   });
   for (const { requestId, ownerScope, subject, choice, confirm } of given) {
     const same =
@@ -149,7 +157,12 @@ export async function useMcpAnswer(
       },
       (error) => deps.onJudgeError?.(error, context),
     );
-    if (judged === "allowed" && (await deps.store.spend(context))) return true;
+    if (
+      judged === "allowed" &&
+      (await deps.store.spend({ ...context, exchangeId }))
+    ) {
+      return true;
+    }
   }
   return false;
 }

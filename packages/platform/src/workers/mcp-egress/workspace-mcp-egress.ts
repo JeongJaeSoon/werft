@@ -424,6 +424,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
             url: state.url ?? url,
             reply: request.confirm,
             mark: account,
+            exchangeId: request.exchangeId,
           })))
       ) {
         return {
