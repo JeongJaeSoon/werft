@@ -82,10 +82,10 @@ import {
 } from "../schema.ts";
 import {
   actionableNow,
-  afterTurnEvents,
   afterTurnResultOf,
   afterTurnResultSays,
   afterTurnResults,
+  afterTurnTelling,
   answersSaid,
   attemptsJoined,
   budgetRefusalOfTurn,
@@ -109,6 +109,7 @@ import {
   questionAskedAgain,
   requestsAskedIn,
   retryRunAgain,
+  saidAfterTurn,
   sessionAlias,
   sessionAwaitsRecovery,
   sessionLimitOfTurn,
@@ -158,6 +159,7 @@ import {
   stopLineAtSend,
 } from "./emergency-stop-hold.ts";
 import { unaskedOfHanded, unaskedOfTaken } from "./handed-posts.ts";
+import { heldInThread } from "./held-posts.ts";
 import {
   ANSWER_LATE_CODE,
   lateAnswer,
@@ -182,6 +184,7 @@ import {
   reportsStartOnly,
   reportsTurns,
   reportsWorkOnly,
+  toldInThread,
 } from "./link-posting.ts";
 import { beginMuted, mutedWorkTakes, passesMute } from "./muted-lines.ts";
 import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
@@ -710,7 +713,7 @@ export function createPostgresSlackOutboxStore(
     payload,
     neutral,
     runtimeKind,
-  }: Awaited<ReturnType<typeof answersSaid>>[number]) => ({
+  }: Omit<Awaited<ReturnType<typeof answersSaid>>[number], "turnId">) => ({
     type,
     payload:
       neutral !== null || options.neutralize === undefined
@@ -1365,6 +1368,8 @@ export function createPostgresSlackOutboxStore(
         result_id: number | string;
         result_sequence: number;
         previous_id: number | string | null;
+        telling: SurfaceAfterTurnReply["telling"];
+        held: { id: number; previous: number | null }[] | null;
         runtime_kind: RuntimeKind | null;
       }>(
         await withoutJit(db, (tx) =>
@@ -1376,7 +1381,7 @@ export function createPostgresSlackOutboxStore(
           tt.id AS turn_row_id, tt.sequence AS turn_id, tt.sources,
           tt.attempt_id, la.external_user_id AS requester_slack_user_id,
           r.id AS result_id, r.source_sequence AS result_sequence,
-          r.previous_id,
+          r.previous_id, r.telling, ${heldInThread()} AS held,
           ${sessionRuntimeKind(sessionAlias("s"))} AS runtime_kind
         FROM session_links l
         ${joinSession("s", "l.session_id")}
@@ -1385,7 +1390,8 @@ export function createPostgresSlackOutboxStore(
         -- Per live link, from the index of after-turn results alone.
         CROSS JOIN LATERAL (
           SELECT e.id, e.turn_id, e.source_sequence,
-            ${previousAfterTurnResult("e")} AS previous_id
+            ${previousAfterTurnResult("e")} AS previous_id,
+            ${afterTurnTelling("e", toldInThread(sql.raw("l")))} AS telling
           ${afterTurnResults("e", "et")}
           WHERE ${afterTurnResultOf("e", expression(sql`l.session_id`), after ?? "0")}
             -- A turn from before the thread is not the thread's to answer,
@@ -1424,6 +1430,7 @@ export function createPostgresSlackOutboxStore(
                 || ':' || e.source_sequence)
             -- One with nothing to say leaves no row: never a candidate.
             AND ${afterTurnResultSays("e")}
+            AND ${afterTurnTelling("e", toldInThread(sql.raw("l")))} IS NOT NULL
           ORDER BY e.id
           LIMIT ${limit}
         ) r
@@ -1459,18 +1466,14 @@ export function createPostgresSlackOutboxStore(
         })),
       );
       for (const row of found) {
-        // What the engine said after the previous such result of the turn,
-        // newest first: the text that counts comes after the last tool call,
-        // so a long run is read from its end.
-        const said = (
-          await afterTurnEvents(db, {
-            sessionId: row.session_id,
-            resultId: row.result_id,
-            previousId: row.previous_id,
-            turnRowId: row.turn_row_id,
-            attemptId: row.attempt_id,
-          })
-        ).reverse();
+        const said = await saidAfterTurn(db, {
+          sessionId: row.session_id,
+          resultId: row.result_id,
+          previousId: row.previous_id,
+          turnRowId: row.turn_row_id,
+          attemptId: row.attempt_id,
+          held: row.held,
+        });
         replies.push({
           sessionLinkId: row.session_link_id,
           sessionId: row.session_id,
@@ -1487,16 +1490,12 @@ export function createPostgresSlackOutboxStore(
           requesterSlackUserId: row.requester_slack_user_id,
           resultSequence: row.result_sequence,
           resultId: String(row.result_id),
-          events: said.map(({ type, payload, neutral }) => ({
-            type,
-            payload:
-              neutral !== null || options.neutralize === undefined
-                ? withStoredNeutralFields(payload, neutral)
-                : options.neutralize(row.runtime_kind, {
-                    event: type,
-                    data: payload,
-                  } as SessionEventPayload).data,
-          })),
+          telling: row.telling,
+          said: said.map((events) =>
+            events.map((event) =>
+              neutralEvent({ ...event, runtimeKind: row.runtime_kind }),
+            ),
+          ),
         });
       }
       return replies;

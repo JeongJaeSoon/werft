@@ -1,4 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import {
   usageAgentCostsResponseSchema,
   usageBreakdownResponseSchema,
@@ -13,6 +20,10 @@ import {
   usageSeriesQuerySchema,
   usageSummaryQuerySchema,
 } from "./usage-queries.ts";
+
+// A query with `since` alone reaches to now, at most USAGE_PERIOD_MAX_DAYS on.
+beforeEach(() => setSystemTime(new Date("2026-12-20T09:00:00.000Z")));
+afterEach(() => setSystemTime());
 
 describe("usageBreakdownResponseSchema", () => {
   const figures = {

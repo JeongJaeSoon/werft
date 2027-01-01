@@ -36,6 +36,7 @@ export const dmTalkAnswerSchema = z
     session_id: sessionIdSchema,
     turn_id: turnIdSchema,
     sent_at: timestampSchema,
+    /** The turn's; of what was said after it, how the work it left ended. */
     status: z.enum(TERMINAL_TURN_STATUS_VALUES),
     /** Null when it said nothing, or Slack deleted what it answers. */
     text: z.string().nullable(),
@@ -115,7 +116,7 @@ export const readDmTalkResponseSchema = z
     topic_id: conversationTopicIdSchema.nullable(),
     /** The DM in Slack; null while it is not known there. */
     in_slack: z.object({ url: z.url() }).strict().nullable(),
-    /** The threads an owner hid, on every page, oldest first. */
+    /** The hidden threads, on every page, oldest first. */
     hidden_topics: z.array(dmHiddenTopicSchema),
     /** A turn of the DM waits or runs, on this page or not. */
     open: z.boolean(),

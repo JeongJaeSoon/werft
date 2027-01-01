@@ -42,6 +42,8 @@ export const CODE_CHANNEL_REFUSALS = [
   "open_failed",
 ] as const;
 export type CodeChannelRefusal = (typeof CODE_CHANNEL_REFUSALS)[number];
+/** What an ask is refused for at once; Slack's failure to open comes later. */
+export type CodeChannelAskRefusal = Exclude<CodeChannelRefusal, "open_failed">;
 
 /** What the person who asked is told of each reason the work stays. */
 export const CODE_CHANNEL_REFUSAL_NOTICE = {

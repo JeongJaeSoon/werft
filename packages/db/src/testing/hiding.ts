@@ -6,6 +6,8 @@ import type { Caller, HidingAct, SessionViewer } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import type { Database } from "../queries.ts";
+import { createPostgresConversationHiding } from "../surface/conversation-hiding.ts";
+import { fixtureTeam } from "./fixture-team.ts";
 import { idOf, person } from "./people.ts";
 import { queuedSession } from "./sessions.ts";
 import { makeFixtureRelease, releaseAgent } from "./spec-pins.ts";
@@ -123,7 +125,7 @@ async function asked(
   return { conversationId, topicId, turnId, sessionId };
 }
 
-/** A queued session of `by`, seen by whoever sees the conversation. */
+/** A queued session of `by`, seen by whoever sees the conversation: a DM's alone. */
 export async function openedSession(
   db: Database,
   world: Pick<HidingWorld, "releaseId">,
@@ -137,6 +139,11 @@ export async function openedSession(
   await db.execute(sql`
     UPDATE sessions SET parent_conversation_id = ${conversationId}::uuid
     WHERE id = ${sessionId}::uuid`);
+  await db.execute(sql`
+    INSERT INTO session_shares (session_id, owner_id, workspace_id, scope)
+    SELECT s.id, s.owner_id, s.workspace_id, 'private' FROM sessions s
+    JOIN conversations c ON c.id = s.parent_conversation_id AND c.kind = 'dm'
+    WHERE s.id = ${sessionId}::uuid`);
   return sessionId;
 }
 
@@ -186,6 +193,86 @@ export async function hidingDm(
   return asked(db, world, by, conversation.id, topicId);
 }
 
+/**
+ * What the member wrote in the agent's talk with its team, with the session it
+ * opened, or with `thread` a thread of that talk. With `teamId`, in the talk
+ * of another team, which does not manage the agent: a closed one.
+ */
+export async function hidingTeamTalk(
+  db: Database,
+  world: HidingWorld,
+  { thread = false, teamId }: { thread?: boolean; teamId?: string } = {},
+): Promise<HidingTopic> {
+  const conversation = await createPostgresConversationStore(
+    db,
+  ).findOrCreateConversation({
+    kind: "team",
+    workspaceId: world.workspaceId,
+    agentId: world.agentId,
+    managingTeamId: teamId ?? (await fixtureTeam(db, world.workspaceId)),
+  });
+  const topicId = randomUUID();
+  await db.execute(sql`
+    INSERT INTO conversation_topics (id, workspace_id, agent_id,
+      conversation_id, conversation_kind)
+    VALUES (${topicId}::uuid, ${world.workspaceId}::uuid,
+      ${world.agentId}::uuid, ${conversation.id}::uuid, 'team')`);
+  const topic = await asked(db, world, world.member, conversation.id, topicId);
+  if (thread) {
+    await db.execute(sql`
+      UPDATE conversation_topics SET session_id = ${topic.sessionId}::uuid
+      WHERE id = ${topicId}::uuid`);
+  }
+  return topic;
+}
+
+/** Shows the session to the people, or the team, chosen, and to who holds it. */
+export async function shareWith(
+  db: Database,
+  sessionId: string,
+  chosen: { people: readonly Caller[] } | { teamId: string },
+): Promise<void> {
+  const team = "teamId" in chosen;
+  await db.execute(sql`
+    INSERT INTO session_shares (session_id, owner_id, workspace_id, scope)
+    SELECT id, owner_id, workspace_id, ${team ? "team" : "people"}
+    FROM sessions WHERE id = ${sessionId}::uuid
+    ON CONFLICT (session_id) DO UPDATE SET scope = excluded.scope`);
+  const targets = team
+    ? [{ userId: null, teamId: chosen.teamId }]
+    : chosen.people.map((one) => ({ userId: idOf(one), teamId: null }));
+  for (const { userId, teamId } of targets) {
+    await db.execute(sql`
+      INSERT INTO session_share_targets (id, workspace_id, session_id, user_id,
+        team_id)
+      SELECT gen_random_uuid(), workspace_id, id, ${userId}::uuid,
+        ${teamId}::uuid
+      FROM sessions WHERE id = ${sessionId}::uuid`);
+  }
+}
+
+/** A session `by` opened from a channel's thread that they alone see. */
+export async function aloneInThread(
+  db: Database,
+  world: HidingWorld,
+  by: Caller,
+  threadTs: string,
+  channelId = HIDING_CHANNEL,
+): Promise<string> {
+  const sessionId = await openedSession(db, world, by, null);
+  await db.execute(sql`
+    INSERT INTO session_shares (session_id, owner_id, workspace_id, scope)
+    SELECT id, owner_id, workspace_id, 'private' FROM sessions
+    WHERE id = ${sessionId}::uuid`);
+  await db.execute(sql`
+    INSERT INTO thread_personal_sessions (session_id, workspace_id, agent_id,
+      installation_id, channel_id, thread_ts, requester_user_id, post_mode)
+    VALUES (${sessionId}::uuid, ${world.workspaceId}::uuid,
+      ${world.agentId}::uuid, ${world.installationId}::uuid, ${channelId},
+      ${threadTs}, ${idOf(by)}::uuid, 'allow')`);
+  return sessionId;
+}
+
 /** A session `by` forked from another's checkpoint, theirs alone if `closed`. */
 export async function copyOf(
   db: Database,
@@ -220,9 +307,11 @@ export async function carriedOn(
   return sessionId;
 }
 
+type HidingPlace = Pick<HidingWorld, "workspaceId" | "agentId">;
+
 /** What the policy says of the caller, where they are in no private channel. */
 export const viewerIn = (
-  world: HidingWorld,
+  world: HidingPlace,
   caller: Caller,
 ): SessionViewer => ({
   userId: idOf(caller),
@@ -232,18 +321,56 @@ export const viewerIn = (
   privateChannels: [],
 });
 
-/** One act of an owner of the world: the primary owner's reaches all. */
+/** One act of a person of the world, who writes no reason. */
 export const actIn = (
-  world: HidingWorld,
+  world: HidingPlace,
   caller: Caller,
 ): HidingAct & { principal: Caller } => ({
   workspaceId: world.workspaceId,
   userId: idOf(caller),
   viewer: viewerIn(world, caller),
-  all: caller === world.primaryOwner,
   principal: caller,
   receiptId: randomUUID(),
+  reasonWritten: false,
 });
+
+type Records = Parameters<typeof createPostgresConversationHiding>[1];
+
+/** Hides the conversation that the session or topic is of. */
+export async function hiddenBy(
+  db: Database,
+  world: HidingPlace,
+  caller: Caller,
+  id: string,
+  records: Records = "disabled",
+): Promise<string> {
+  const hidden = await createPostgresConversationHiding(db, records).hide({
+    ...actIn(world, caller),
+    ref: { by: "id", id },
+  });
+  if (hidden.outcome !== "hidden") throw new Error(JSON.stringify(hidden));
+  return hidden.hiddenId;
+}
+
+/** Books its deletion, hidden already or not. */
+export async function deletedBy(
+  db: Database,
+  world: HidingPlace,
+  caller: Caller,
+  id: string,
+  records: Records = "disabled",
+): Promise<string> {
+  const booked = await createPostgresConversationHiding(
+    db,
+    records,
+  ).scheduleDeletion({
+    ...actIn(world, caller),
+    ref: { by: "id", id },
+    reason: "personal_data",
+  });
+  if (booked.outcome !== "hidden") throw new Error(JSON.stringify(booked));
+  return booked.hiddenId;
+}
 
 /** A message its person wrote in the console, in the DM's topic. */
 export async function webMessage(

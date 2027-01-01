@@ -217,6 +217,7 @@ domains:
       - tests/until.
     shards: 2
     weights:
+      apps/control-host/src/wiring/background-news.test.ts: 700
       apps/control-host/src/wiring/sent-files.test.ts: 270
       apps/control-host/src/wiring/told-sessions.test.ts: 133
       apps/control-host/src/wiring/after-turn-replies.test.ts: 114
@@ -591,7 +592,6 @@ domains:
       - tests/agent-sdk-compat/
       - tests/baseline-ratchet.
       - tests/fake-servers
-      - tests/hiding-words.
       - tests/shell-early-close.
       - tests/ci-concurrency.
       - tests/ci-dispatch-coverage.
@@ -648,6 +648,7 @@ domains:
       - tests/shard-weights.
       - tests/stack-cleanup.
       - tests/supply-chain.
+      - tests/temp-root.
       - tests/test-files.
       - tests/ui-release.
       - tests/unit-part.

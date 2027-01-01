@@ -1,9 +1,4 @@
-import {
-  type AgentError,
-  type AgentWhere,
-  type AgentWho,
-  agentError,
-} from "@werft-ai/contracts/agent-error";
+import { type AgentError, agentError } from "@werft-ai/contracts/agent-error";
 import { agentReply, toldHost, uncheckedReply } from "./agent-reply.ts";
 import { failing } from "./forward-allow.ts";
 import type { ProxyLogger } from "./logger.ts";
@@ -36,80 +31,118 @@ const DROPPED = [
 
 const ASK_TIMEOUT_MS = 5_000;
 
-/** Why the authorizer let no key go with a request, and who changes that. */
-const KEY_NOT_USED: Record<
-  string,
-  {
-    why: string;
-    next: "ask_person" | "fix_call" | "stop";
-    who?: AgentWho;
-    where?: AgentWhere;
-  }
-> = {
-  stale: {
-    why: "this session can no longer use its connections",
-    next: "stop",
-  },
-  not_connected: {
-    why: "no API connection is on for this address",
-    next: "ask_person",
-  },
-  foreign_key: {
-    why: "this address takes only the key Werft gave the session",
-    next: "fix_call",
-  },
-  keyless: {
-    why: "this address is open only to requests that carry the key Werft gave the session",
-    next: "fix_call",
-  },
-  key_rules: {
-    why: "the key of this address is set not to go with this request",
-    next: "ask_person",
-  },
-  look_around: {
-    why: "no key is used in a look-around run",
-    next: "stop",
-  },
-  two_connections: {
-    why: "it names the keys of two connections",
-    next: "fix_call",
-  },
-  place: {
-    why: "no key is used where guests or other organizations take part",
-    next: "stop",
-  },
-  no_key: {
-    why: "no key is stored for this connection",
-    next: "ask_person",
-  },
-  key_unusable: {
-    why: "the stored key of this connection cannot be used",
-    next: "ask_person",
-  },
-  github_read_only: {
-    why: "GitHub's API is only read from this session. git pushes, and the github tools do pull requests, reviews, merges and workflow runs",
-    next: "fix_call",
-  },
-  github_api_only: {
-    why: "only API requests with the token Werft gave the session go out to this GitHub server, as the gh command sends them",
-    next: "fix_call",
-  },
-  github_unavailable: {
-    why: "no GitHub App token could be issued for this session's repositories",
-    next: "ask_person",
-    who: "agent_manager",
-    where: "agent_github",
-  },
-  access_lost: {
-    why: "whoever asked for this work can no longer use this session",
-    next: "stop",
-  },
-  budget_spent: {
-    why: "this agent's budget for the month is 0 or used up",
-    next: "ask_person",
-    where: "agent_budget",
-  },
-};
+const because =
+  (
+    code:
+      | "CONNECTION_KEY_NOT_FOR_THIS"
+      | "CONNECTION_KEY_NOT_HERE"
+      | "CONNECTION_KEY_NOT_USED",
+    why: string,
+  ) =>
+  (host: string) =>
+    agentError(code, { fill: { host, why } });
+
+/** Why the authorizer let no key go with a request. */
+const KEY_NOT_USED = new Map<string, (host: string) => AgentError>([
+  [
+    "stale",
+    because(
+      "CONNECTION_KEY_NOT_HERE",
+      "this session can no longer use its connections",
+    ),
+  ],
+  [
+    "not_connected",
+    because(
+      "CONNECTION_KEY_NOT_USED",
+      "no API connection is on for this address",
+    ),
+  ],
+  [
+    "foreign_key",
+    because(
+      "CONNECTION_KEY_NOT_FOR_THIS",
+      "this address takes only the key Werft gave the session",
+    ),
+  ],
+  [
+    "keyless",
+    because(
+      "CONNECTION_KEY_NOT_FOR_THIS",
+      "this address is open only to requests that carry the key Werft gave the session",
+    ),
+  ],
+  [
+    "key_rules",
+    because(
+      "CONNECTION_KEY_NOT_USED",
+      "the key of this address is set not to go with this request",
+    ),
+  ],
+  [
+    "look_around",
+    because("CONNECTION_KEY_NOT_HERE", "no key is used in a look-around run"),
+  ],
+  [
+    "two_connections",
+    because(
+      "CONNECTION_KEY_NOT_FOR_THIS",
+      "it names the keys of two connections",
+    ),
+  ],
+  [
+    "place",
+    because(
+      "CONNECTION_KEY_NOT_HERE",
+      "no key is used where guests or other organizations take part",
+    ),
+  ],
+  [
+    "no_key",
+    because("CONNECTION_KEY_NOT_USED", "no key is stored for this connection"),
+  ],
+  [
+    "key_unusable",
+    because(
+      "CONNECTION_KEY_NOT_USED",
+      "the stored key of this connection cannot be used",
+    ),
+  ],
+  [
+    "github_read_only",
+    because(
+      "CONNECTION_KEY_NOT_FOR_THIS",
+      "GitHub's API is only read from this session. git pushes, and the github tools do pull requests, reviews, merges and workflow runs",
+    ),
+  ],
+  [
+    "github_api_only",
+    because(
+      "CONNECTION_KEY_NOT_FOR_THIS",
+      "only API requests with the token Werft gave the session go out to this GitHub server, as the gh command sends them",
+    ),
+  ],
+  [
+    "github_unavailable",
+    (host) => agentError("CONNECTION_KEY_NOT_GOT", { fill: { host } }),
+  ],
+  [
+    "access_lost",
+    because(
+      "CONNECTION_KEY_NOT_HERE",
+      "whoever asked for this work can no longer use this session",
+    ),
+  ],
+  [
+    "budget_spent",
+    (host) => agentError("CONNECTION_KEY_NO_BUDGET", { fill: { host } }),
+  ],
+]);
+
+const notLetThrough = because(
+  "CONNECTION_KEY_NOT_USED",
+  "its API connection does not let it through",
+);
 
 function refusalOf(
   reason: string,
@@ -123,13 +156,7 @@ function refusalOf(
   if (reason === "traversal") {
     return agentError("REQUEST_PATH_UNCLEAR", { fill: { host } });
   }
-  const { why, ...how } = (Object.hasOwn(KEY_NOT_USED, reason)
-    ? KEY_NOT_USED[reason]
-    : undefined) ?? {
-    why: "its API connection does not let it through",
-    next: "ask_person" as const,
-  };
-  return agentError("CONNECTION_KEY_NOT_USED", { ...how, fill: { host, why } });
+  return (KEY_NOT_USED.get(reason) ?? notLetThrough)(host);
 }
 
 export type ConnectionQuestion = {

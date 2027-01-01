@@ -168,6 +168,7 @@ import {
 } from "./sessions/team-change-requests.ts";
 import { createTimelineStoreWith } from "./sessions/timeline-events.ts";
 import { withStartingRoutines } from "./sessions/usage-record.ts";
+import { withoutWithheldPlace } from "./sessions/withheld-from-viewer.ts";
 import { createPostgresWorkerUnitOfWork as createWorkerUnitOfWorkWith } from "./sessions/worker-unit-of-work.ts";
 import {
   createPostgresWorkspaceMcpEgressStore as createWorkspaceMcpEgressStoreWith,
@@ -747,6 +748,7 @@ export const createPostgresSessionReader = (
       sources,
     });
     found = await withPersonRoutine(db, ownerId, sessionId, found);
+    found = await withoutWithheldPlace(db, sessionId, found, readBy);
     const seen = await withoutUnseenWords(db, sessionId, found, readBy);
     const messages = seen.map(({ message }) => message);
     const named = await agentsNamedIn(db, sessionId, messages, readBy);
@@ -1416,6 +1418,7 @@ export * from "./surface/bot-talk-facts.ts";
 export * from "./surface/bound-replies.ts";
 export * from "./surface/channel-introduction-turns.ts";
 export * from "./surface/channel-introductions.ts";
+export { createChannelOwners } from "./surface/channel-owners.ts";
 export * from "./surface/channel-scope.ts";
 export * from "./surface/code-channel-asks.ts";
 export * from "./surface/code-channels.ts";
@@ -1423,10 +1426,7 @@ export {
   type ConversationDeletionRun,
   createPostgresConversationDeletion,
 } from "./surface/conversation-deletion.ts";
-export {
-  createPostgresConversationHiding,
-  createPostgresHideAsks,
-} from "./surface/conversation-hiding.ts";
+export { createPostgresConversationHiding } from "./surface/conversation-hiding.ts";
 export * from "./surface/conversation-proposals.ts";
 export { finishEarlierRecordDeletes } from "./surface/conversation-records.ts";
 export * from "./surface/conversation-replies.ts";
@@ -1453,7 +1453,6 @@ export * from "./surface/m1-judgments.ts";
 export * from "./surface/mcp-connection-impact.ts";
 export * from "./surface/member-notices.ts";
 export * from "./surface/mention-turn-retries.ts";
-export { createPostgresHideAskReader } from "./surface/notice-locale.ts";
 export * from "./surface/package-stores.ts";
 export { createPostgresPostRemovalStore } from "./surface/post-removals.ts";
 export * from "./surface/publish-dms.ts";

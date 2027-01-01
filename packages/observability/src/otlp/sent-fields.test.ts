@@ -46,6 +46,7 @@ describe("[보안] a line's fields on their way out", () => {
     const names = {
       kind: SAID,
       code: SAID,
+      type: SAID,
       category: SAID,
       source: SAID,
       source_code: SAID,

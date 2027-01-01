@@ -532,7 +532,7 @@ test("CI runs the user-namespace step on the crun node unless a dispatch asks fo
   )?.env;
   expect(env?.SMOKE_USER_NAMESPACE).toBe("1");
   expect(env?.KIND_NODE_IMAGE).toMatch(
-    /^\$\{\{ inputs\.runc_kind_node && '[^']+\/kind-node@[^']+' \|\| '[^']+\/kind-node-crun@[^']+' \}\}$/,
+    /^\$\{\{ inputs\.runc_kind_node && 'kindest\/node@[^']+' \|\| '[^']+\/kind-node-crun@[^']+' \}\}$/,
   );
 });
 

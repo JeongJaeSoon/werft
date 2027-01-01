@@ -4,12 +4,8 @@ import {
   type ConversationRuntimeTurn,
   conversationTurnIdSchema,
 } from "@werft-ai/contracts";
-import type { Database } from "@werft-ai/db";
-import { StructuredLogger } from "@werft-ai/observability";
-import type { SQL } from "drizzle-orm";
-import { PgDialect } from "drizzle-orm/pg-core";
 import ts from "typescript";
-import { turnHandOut, workerStores } from "./gateway-wiring.ts";
+import { turnHandOut } from "./gateway-wiring.ts";
 
 const path = new URL("./server.ts", import.meta.url);
 const source = ts.createSourceFile(
@@ -113,45 +109,13 @@ test("the conversation turns are given the read-tool store's earlier reads", () 
   ]);
 });
 
-// Optional in both: without it the engine's words on hiding are in English.
-test("a turn and a session are given how their person asks for a hide", async () => {
-  expect(spreadInto("createConversationRuntimeTurns")).toContain(
-    "turnHandOut(db, conversationCallStore, fold)",
-  );
-  expect(spreadInto("createWorkerGateway")).toContain(
-    "workerStores(db, logger, tools)",
-  );
-
-  const hide = { locale: "ja", page: true, mention: true } as const;
-  const read: string[] = [];
-  const db = {
-    execute: async (query: SQL) => {
-      read.push(new PgDialect().sqlToQuery(query).sql);
-      return [hide];
-    },
-  } as unknown as Database;
-  const turn = turnHandOut(
-    db,
-    { boundTurnPermitAtomic: async () => {} },
-    () => {},
-  );
-  const worker = workerStores(db, new StructuredLogger({ sinks: [] }), () => {
-    throw new Error("a claim asks nothing of connected tools");
-  });
-  const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
-  expect(await turn.hideAsk?.(turnId)).toEqual(hide);
-  expect(await worker.hideAsk?.(crypto.randomUUID())).toEqual(hide);
-  expect(read).toEqual([
-    expect.stringContaining("FROM conversation_turns t"),
-    expect.stringContaining("FROM session_links l"),
-  ]);
-});
-
 test("a turn's calls are bound to end when its lease does, and its talk is summed up", async () => {
+  expect(spreadInto("createConversationRuntimeTurns")).toContain(
+    "turnHandOut(conversationCallStore, fold)",
+  );
   const bound: unknown[] = [];
   const folded: string[] = [];
   const { leased } = turnHandOut(
-    {} as Database,
     {
       boundTurnPermitAtomic: async (input) => {
         bound.push(input);

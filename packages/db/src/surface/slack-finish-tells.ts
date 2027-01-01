@@ -1,7 +1,13 @@
 import type { SlackStatusEmoji } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { ownTurn } from "../sessions/index.ts";
+import {
+  expression,
+  fromSessions,
+  ownTurn,
+  sessionAlias,
+  workUnfinished,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { FOLLOWING, marksAsTheyStand } from "./slack-request-marks.ts";
 
@@ -60,6 +66,11 @@ export async function forgetEndedFinishTells(
               ORDER BY t.sequence DESC LIMIT 1) = 'completed'
             AND NOT EXISTS (SELECT 1 FROM agent_waits aw
               WHERE aw.session_id = w.session_id AND aw.state <> 'ended')
+            AND NOT EXISTS (SELECT 1 ${fromSessions("sessions")}
+              WHERE sessions.id = w.session_id AND ${workUnfinished(
+                sessionAlias("sessions"),
+                expression(sql`sessions.id`),
+              )})
           END)`);
 }
 

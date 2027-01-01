@@ -8,8 +8,8 @@ import { leftItsThread, topicIdHidden } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { WAIT_KIND_OF_AW } from "../schema-shared.ts";
 import {
+  backgroundMark,
   closedReasonMark,
-  endedTurnMark,
   expression,
   fromSessions,
   leftJoinSession,
@@ -20,6 +20,8 @@ import {
   sessionHoldMark,
   sessionNeedsInput,
   unfinishedTurnMark,
+  workEndMark,
+  worksInBackground,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -148,19 +150,20 @@ const standing = (db: Database) => {
     CASE WHEN ${sessionClosed(session)}
       THEN 'closed:0' || ${closedReasonMark(session, id)} END,
     ${sessionHoldMark(session, id)},
-    ${personStopMark(id)},
+    CASE WHEN NOT ${worksInBackground(session)} THEN ${personStopMark(id)} END,
     CASE WHEN EXISTS (SELECT 1 ${fromSessions("sessions")}
       WHERE sessions.id = e.session_id AND ${sessionNeedsInput(db)})
       THEN 'needs_input' END,
     ${unfinishedTurnMark(id)},
+    ${backgroundMark(session, id)},
     (SELECT CASE WHEN NOT (aw.follows_reviews AND aw.note IS NULL)
           THEN 'waiting:0:' || ${WAIT_KIND_OF_AW}
-        WHEN (${endedTurnMark(id)}) NOT LIKE '%:cut' THEN '${FOLLOWING}' END
+        WHEN ${workEndMark(session, id)} NOT LIKE '%:cut' THEN '${FOLLOWING}' END
       FROM agent_waits aw
       WHERE aw.session_id = e.session_id AND aw.state <> 'ended'
       ORDER BY aw.follows_reviews AND aw.note IS NULL, aw.created_at DESC
       LIMIT 1),
-    ${endedTurnMark(id)}, 'queued')`;
+    ${workEndMark(session, id)}, 'queued')`;
 };
 
 /** How long an ask stopped or cut short is looked at, should it go on. */

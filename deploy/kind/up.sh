@@ -62,8 +62,8 @@
 #
 # CI pulls nothing from Docker Hub:
 #   KIND_NODE_IMAGE, REGISTRY_IMAGE  the node and registry images
-#   KIND_IMAGE_MIRROR                prefix the stand-ins' images are pulled
-#                                    from instead, by the same digest
+#   KIND_REGISTRY_MIRROR             registry the nodes pull Docker Hub's names
+#                                    from (.github/actions/registry-mirror)
 #   BUN_IMAGE, BUILDKIT_SYNTAX       build args of the app images
 # and reads main's image build cache (.github/actions/image-cache):
 #   IMAGE_CACHE_ARCH                 arch of the images.yml cache scopes
@@ -142,22 +142,6 @@ if [ -n "${KIND_SLOTS:-}" ] && ! [[ "$KIND_SLOTS" =~ ^(0|[1-9][0-9]{0,3}|10000)$
   echo "KIND_SLOTS must be a whole number from 0 to 10000, not '${KIND_SLOTS}'" >&2
   exit 1
 fi
-# It goes into a sed replacement below.
-if ! [[ "${KIND_IMAGE_MIRROR:-}" =~ ^[a-z0-9./:-]*$ ]]; then
-  echo "KIND_IMAGE_MIRROR must be a registry path, not '${KIND_IMAGE_MIRROR}'" >&2
-  exit 1
-fi
-
-# The manifest with each image moved to the mirror: `<path>/<name>:<tag>@<digest>`
-# becomes `$KIND_IMAGE_MIRROR/<name>@<digest>`, the mirror's naming.
-manifest() {
-  if [ -n "${KIND_IMAGE_MIRROR:-}" ]; then
-    sed -E "s#^( *image: )([^ ]*/)?([a-z0-9-]+):[^@ ]+@#\\1${KIND_IMAGE_MIRROR}/\\3@#" "$1"
-  else
-    cat "$1"
-  fi
-}
-
 if [ "$CLUSTER_PROVIDER" = kind ]; then
 if [ -z "$(docker ps -q --filter "name=^${REGISTRY_NAME}$")" ]; then
   docker run -d --restart=always -p "127.0.0.1:${REGISTRY_PORT}:5000" \
@@ -249,6 +233,13 @@ for node in $kind_nodes; do
   dir="/etc/containerd/certs.d/localhost:${REGISTRY_PORT}"
   docker exec "$node" mkdir -p "$dir"
   printf '[host."http://%s:5000"]\n' "$REGISTRY_NAME" | docker exec -i "$node" cp /dev/stdin "$dir/hosts.toml"
+  # The node's containerd does not read the Docker daemon's registry-mirrors.
+  if [ -n "${KIND_REGISTRY_MIRROR:-}" ]; then
+    dir=/etc/containerd/certs.d/docker.io
+    docker exec "$node" mkdir -p "$dir"
+    printf 'server = "%s"\n[host."%s"]\n  capabilities = ["pull", "resolve"]\n' "$KIND_REGISTRY_MIRROR" "$KIND_REGISTRY_MIRROR" |
+      docker exec -i "$node" cp /dev/stdin "$dir/hosts.toml"
+  fi
 done
 fi
 
@@ -299,7 +290,7 @@ fi
 kubectl -n "$NAMESPACE" create configmap localstack-init \
   --from-file=10-create-resources.sh="$root/infra/localstack/init/10-create-resources.sh" \
   --dry-run=client -o yaml | kubectl apply -f -
-manifest "$root/deploy/kind/deps.yaml" | kubectl -n "$NAMESPACE" apply -f -
+kubectl -n "$NAMESPACE" apply -f "$root/deploy/kind/deps.yaml"
 deps=(postgres localstack)
 values=(-f "$root/deploy/kind/values.yaml")
 # A published chart from before secrets.catalogEnv was removed hands the api
@@ -311,8 +302,7 @@ if [ -n "${CHART_PACKAGE:-}" ] && chart_values="$(helm show values "$CHART_PACKA
 fi
 
 if [ "$KIND_MODEL" != none ]; then
-  manifest "$root/deploy/kind/deps-session.yaml" |
-    sed "s#CONTROL_HOST_IMAGE#${image_repo}-control-host@${control_host_digest}#" |
+  sed "s#CONTROL_HOST_IMAGE#${image_repo}-control-host@${control_host_digest}#" "$root/deploy/kind/deps-session.yaml" |
     kubectl -n "$NAMESPACE" apply -f -
   deps+=(fake-git)
   values+=(-f "$root/deploy/kind/values-${KIND_MODEL}-model.yaml")
@@ -328,7 +318,7 @@ if [ "$KIND_MODEL" = fake ]; then
     --from-file="$testkit/request-log.ts" \
     --from-file="$testkit/scripted-messages.ts" \
     --dry-run=client -o yaml | kubectl apply -f -
-  manifest "$root/deploy/kind/deps-fake-model.yaml" | kubectl -n "$NAMESPACE" apply -f -
+  kubectl -n "$NAMESPACE" apply -f "$root/deploy/kind/deps-fake-model.yaml"
   deps+=(fake-messages)
 fi
 

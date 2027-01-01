@@ -35,7 +35,7 @@ import {
   type WorkerGatewayClient,
   WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
-import { WIRE_VALUES } from "@werft-ai/system";
+import { maskOrWithhold, WIRE_VALUES } from "@werft-ai/system";
 
 import { WORKER_CAPABILITIES } from "./capabilities.ts";
 import { messageOf } from "./message-of.ts";
@@ -108,7 +108,10 @@ export type PendingDecided = {
 };
 
 /** What the refusal tells the agent itself, where the server wrote one. */
-function noApproverError(words: string): AgentError {
+function toldByServer(
+  error: WorkerGatewayRequestError,
+): AgentError | undefined {
+  const words = maskOrWithhold(messageOf(error));
   const at = words.indexOf('{"error":');
   if (at !== -1) {
     try {
@@ -118,8 +121,14 @@ function noApproverError(words: string): AgentError {
       // Not one after all: the row's own words do.
     }
   }
-  return agentError("NO_APPROVER");
+  return error.code === "NO_APPROVER" ? agentError("NO_APPROVER") : undefined;
 }
+
+/** The server's words of a failure, without secrets; none for any other. */
+const serverWords = (error: unknown): string =>
+  error instanceof WorkerGatewayRequestError
+    ? `: ${maskOrWithhold(messageOf(error))}`
+    : "";
 
 function decisionLabel(decision: ApprovalDecisionPayload): string {
   switch (decision.kind) {
@@ -765,7 +774,7 @@ export class PendingRequestRegistry {
       this.close(requestId, {
         kind: "cancelled",
         reason: "refused",
-        message: `The events before this request could not be stored: ${messageOf(error)}`,
+        message: `The events before this request could not be stored${serverWords(error)}`,
       });
       this.settlements.delete(requestId);
       return;
@@ -869,14 +878,15 @@ export class PendingRequestRegistry {
         }
         if (!isRetryable(error)) {
           // A refused call left no row, or found one already settled.
+          const told =
+            error instanceof WorkerGatewayRequestError
+              ? toldByServer(error)
+              : undefined;
           this.close(requestId, {
             kind: "cancelled",
             reason: "refused",
-            message: `Werft's server did not take its request for an approval: ${messageOf(error)}`,
-            ...(error instanceof WorkerGatewayRequestError &&
-            error.code === "NO_APPROVER"
-              ? { error: noApproverError(messageOf(error)) }
-              : {}),
+            message: `Werft's server did not take its request for an approval${serverWords(error)}`,
+            ...(told === undefined ? {} : { error: told }),
           });
           this.settlements.delete(requestId);
           return;

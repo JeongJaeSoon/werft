@@ -39,6 +39,7 @@ import {
   HIDING_TEAM,
   type HidingTopic,
   type HidingWorld,
+  hiddenBy,
   hidingThread,
   hidingWorld,
   viewerIn,
@@ -49,7 +50,6 @@ import { armedWait } from "../testing/waits.ts";
 import { createPostgresUsageReader } from "../usage/usage-reader.ts";
 import { createPostgresWaitListStore } from "../waits/wait-list.ts";
 import { createPostgresBoundReplyStore } from "./bound-replies.ts";
-import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 import { createPostgresJudgmentReviewStore } from "./judgment-review.ts";
 import { createPostgresScheduledWork } from "./scheduled-work.ts";
 import { createPostgresShadowDayResultStore } from "./shadow-day-results.ts";
@@ -89,6 +89,13 @@ async function fill(topic: HidingTopic, word: string, threadTs: string) {
   const sessionId = topic.sessionId as SessionId;
   await db.execute(sql`
     UPDATE sessions SET cost_usd = 1 WHERE id = ${sessionId}::uuid`);
+  // A later post of the thread, which went to the session.
+  const laterTs = threadTs.replace(/100$/, "200");
+  await db.execute(sql`
+    INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+      channel_id, ts, kind, session_id)
+    VALUES (${world.workspaceId}::uuid, ${world.agentId}::uuid, ${HIDING_TEAM},
+      ${HIDING_CHANNEL}, ${laterTs}, 'mention', ${sessionId}::uuid)`);
   await db.execute(sql`
     UPDATE conversation_judgments SET decision = 'speak',
       reason = 'needs_agent'
@@ -369,13 +376,7 @@ describe("a thread an owner hid", () => {
     for (const read of Object.keys(READS)) {
       before.set(read, await showing(marks, read));
     }
-    const done = await createPostgresConversationHiding(db, "disabled").hide({
-      ...actIn(world, world.admin),
-      ref: { by: "id", id: hidden.sessionId },
-      reason: "sensitive",
-      keep: [],
-    });
-    if (done.outcome !== "hidden") throw new Error(done.outcome);
+    await hiddenBy(db, world, world.admin, hidden.sessionId);
   }, 120_000);
   afterAll(() => client.close());
 

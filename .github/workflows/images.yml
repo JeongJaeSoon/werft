@@ -38,17 +38,16 @@ env:
   # The owner, not github.repository: the images are named werft-*, whatever
   # the repository is called.
   IMAGE_PREFIX: ${{ github.repository_owner }}/werft
-  # Pulled from the CI mirror, not Docker Hub: the Dockerfiles'
-  # own BUN_IMAGE by the same digest, so the image bytes do not change, the
-  # BuildKit that setup-buildx-action runs, and the Dockerfile frontend.
-  # ci-image-mirror.yml copies them; tests/ci-images.test.ts holds them to
-  # that list and the Dockerfiles.
-  BUN_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
-  BUILDKIT_IMAGE: ghcr.io/jeongjaesoon/werft-ci/buildkit@sha256:28a898719c18a33f4e8000685287fa36fd0dd9560c6440227d3a732d79bb41d8
+  # Docker Hub's names, served by the mirror
+  # .github/actions/registry-mirror sets up: the Dockerfiles' own BUN_IMAGE by
+  # the same digest, so the image bytes do not change, the BuildKit that
+  # setup-buildx-action runs, and the Dockerfile frontend.
+  # tests/ci-images.test.ts holds them to the Dockerfiles.
+  BUN_IMAGE: oven/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
+  BUILDKIT_IMAGE: moby/buildkit@sha256:28a898719c18a33f4e8000685287fa36fd0dd9560c6440227d3a732d79bb41d8
   # The frontend the Dockerfiles' `# syntax=` line names, by the digest of
-  # that tag; BUILDKIT_SYNTAX overrides the line, which BuildKit would
-  # otherwise resolve on Docker Hub.
-  DOCKERFILE_FRONTEND_IMAGE: ghcr.io/jeongjaesoon/werft-ci/dockerfile@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+  # that tag; BUILDKIT_SYNTAX overrides the line.
+  DOCKERFILE_FRONTEND_IMAGE: docker/dockerfile@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
   # The tools of ci.yml's k8s-smoke, by the same pins; tests/images.test.ts
   # holds the two together.
   HELM_VERSION: v4.3.0
@@ -200,9 +199,24 @@ jobs:
       - if: matrix.app != 'none'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - if: matrix.app != 'none'
+        uses: ./.github/actions/registry-mirror
+        with:
+          pull: ${{ env.BUILDKIT_IMAGE }}
+      - id: buildx
+        if: matrix.app != 'none'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: image=${{ env.BUILDKIT_IMAGE }}
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
+      # BuildKit resolves names in its own container; without this a name the
+      # mirror lacks would come from Docker Hub unseen.
+      - if: matrix.app != 'none'
+        name: BuildKit cannot reach Docker Hub
+        env:
+          BUILDER: ${{ steps.buildx.outputs.name }}
+        run: docker exec "buildx_buildkit_${BUILDER}0" sh -c 'printf "127.0.0.1 registry-1.docker.io\n::1 registry-1.docker.io\n" >>/etc/hosts'
 
       - id: meta
         name: Image name and tags
@@ -462,9 +476,23 @@ jobs:
             echo "::error::${GITHUB_SHA} is not on main"
             exit 1
           fi
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # `step`: this job logs in to ghcr.io, so only the pull goes without a
+      # stored login. setup-buildx then finds the image locally.
+      - uses: ./.github/actions/registry-mirror
+        with:
+          anonymous: step
+          pull: ${{ env.BUILDKIT_IMAGE }}
+      - id: buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: image=${{ env.BUILDKIT_IMAGE }}
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
+      - name: BuildKit cannot reach Docker Hub
+        env:
+          BUILDER: ${{ steps.buildx.outputs.name }}
+        run: docker exec "buildx_buildkit_${BUILDER}0" sh -c 'printf "127.0.0.1 registry-1.docker.io\n::1 registry-1.docker.io\n" >>/etc/hosts'
       - id: meta
         env:
           APP: ${{ matrix.app }}
@@ -711,6 +739,12 @@ jobs:
         with:
           name: unverified-sources
           path: unverified-sources
+      # `step`: this job logs in to ghcr.io, so only the pull goes without a
+      # stored login. setup-buildx then finds the image locally.
+      - uses: ./.github/actions/registry-mirror
+        with:
+          anonymous: step
+          pull: ${{ env.BUILDKIT_IMAGE }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: image=${{ env.BUILDKIT_IMAGE }}
@@ -753,6 +787,12 @@ jobs:
         with:
           name: staged-digests
           path: staged
+      # `step`: this job logs in to ghcr.io, so only the pull goes without a
+      # stored login. setup-buildx then finds the image locally.
+      - uses: ./.github/actions/registry-mirror
+        with:
+          anonymous: step
+          pull: ${{ env.BUILDKIT_IMAGE }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: image=${{ env.BUILDKIT_IMAGE }}
@@ -786,6 +826,7 @@ jobs:
     timeout-minutes: 30
     steps: &chart-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/registry-mirror
       - uses: ./.github/actions/bun-setup
       - &helm-tool
         name: helm
@@ -829,10 +870,9 @@ jobs:
         env:
           CLUSTER_NAME: chart-check
           STATE_DIR: ${{ runner.temp }}/kind
-          KIND_NODE_IMAGE: ghcr.io/jeongjaesoon/werft-ci/kind-node@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
-          REGISTRY_IMAGE: ghcr.io/jeongjaesoon/werft-ci/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+          KIND_NODE_IMAGE: kindest/node@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
         run: |
-          CHART_PACKAGE="$(ls "$PWD"/chart-out/werft-*.tgz)" KIND_IMAGE_MIRROR="${BUN_IMAGE%/*}" deploy/kind/up.sh
+          CHART_PACKAGE="$(ls "$PWD"/chart-out/werft-*.tgz)" deploy/kind/up.sh
       - if: failure()
         name: Why the install stopped
         env:
@@ -1144,6 +1184,12 @@ jobs:
           path: restorable
       - name: The earlier builds the release's worker image resumes
         run: .github/scripts/restorable-runtimes.sh merge restorable/restorable-runtimes/restorable-runtimes.json staged
+      # `step`: this job logs in to ghcr.io, so only the pull goes without a
+      # stored login. setup-buildx then finds the image locally.
+      - uses: ./.github/actions/registry-mirror
+        with:
+          anonymous: step
+          pull: ${{ env.BUILDKIT_IMAGE }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: image=${{ env.BUILDKIT_IMAGE }}
@@ -1280,6 +1326,12 @@ jobs:
         with:
           name: image-digests-published-release
           path: tested
+      # `step`: this job logs in to ghcr.io, so only the pull goes without a
+      # stored login. setup-buildx then finds the image locally.
+      - uses: ./.github/actions/registry-mirror
+        with:
+          anonymous: step
+          pull: ${{ env.BUILDKIT_IMAGE }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: image=${{ env.BUILDKIT_IMAGE }}

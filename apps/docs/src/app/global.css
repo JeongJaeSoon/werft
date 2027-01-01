@@ -167,7 +167,7 @@ body {
   }
 }
 
-/* The tables of the page about access by place: with no room for the columns
+/* Stacked tables (lib/access-tables.ts): with no room for the columns
    each row is a block of its own, titled by its first cell. The room is what
    the page leaves beside its menus, not the window's. The names of the columns
    are in the header, so a screen reader does not hear them twice. */

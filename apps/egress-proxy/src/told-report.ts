@@ -1,5 +1,6 @@
 import { type AgentError, agentError } from "@werft-ai/contracts/agent-error";
 import { agentTellingOf, isAgentErrorCode } from "@werft-ai/contracts/errors";
+import { NOT_CONNECTED } from "./agent-reply.ts";
 import { routeOf } from "./credential-route.ts";
 import { toldIn } from "./credential-told.ts";
 import { egressTraceIdOf } from "./denial-report.ts";
@@ -26,10 +27,14 @@ export type Told = { error: AgentError; names: readonly string[] };
  * is answered after, so the command that asked does not end first. Undefined
  * when there is nothing to keep.
  */
-export type TellAgent = (
-  token: string,
-  told: readonly Told[],
-) => Promise<void> | undefined;
+export type TellAgent = {
+  (token: string, told: readonly Told[]): Promise<void> | undefined;
+  /**
+   * A connection to `host` was made: what the token's agent was told before of
+   * not reaching it no longer holds. Undefined when it was told nothing.
+   */
+  reached?(token: string | undefined, host: string): Promise<void> | undefined;
+};
 
 export const TOLD_ERRORS_PATH = "/told-errors";
 /** As many as one report carries. */
@@ -39,10 +44,20 @@ const DEFAULT_TIMEOUT_MS = 5_000;
 /** Reports past this many in flight are dropped, not queued. */
 const DEFAULT_MAX_IN_FLIGHT = 32;
 
-/** A site that is down is not of Werft's doing, and its client says so. */
-const stoppedByWerft = ({ error }: Told): boolean => {
-  const code = error.code.toUpperCase();
-  return !isAgentErrorCode(code) || agentTellingOf(code).actor === "werft";
+/** Addresses not reached that are kept in mind; the oldest goes first. */
+const MAX_UNREACHED = 1_000;
+
+const isUnreached = ({ error }: Told): boolean =>
+  NOT_CONNECTED.has(error.code) || error.code === "address_unreached";
+
+/** What the other service answered, its client says itself. */
+const isWerfts = (told: Told): boolean => {
+  const code = told.error.code.toUpperCase();
+  return (
+    isUnreached(told) ||
+    !isAgentErrorCode(code) ||
+    agentTellingOf(code).actor === "werft"
+  );
 };
 
 export function createToldReporter(options: {
@@ -79,23 +94,58 @@ export function createToldReporter(options: {
       options.logger.warn("Told error report failed", { error });
     }
   };
-  return (token, all) => {
-    const told = all.filter(stoppedByWerft).slice(0, TOLD_AT_ONCE);
-    if (told.length === 0) return undefined;
-    const body = JSON.stringify({ token, told });
-    let sent = inFlight.get(body);
-    if (sent === undefined) {
-      if (inFlight.size >= maxInFlight) {
-        options.logger.warn("Told error report dropped", {
-          reason: "too many in flight",
-        });
-        return undefined;
-      }
-      sent = post(body).finally(() => inFlight.delete(body));
-      inFlight.set(body, sent);
+  /** Undefined where it was dropped. */
+  const send = (
+    report: object,
+    after?: Promise<void>,
+  ): Promise<void> | undefined => {
+    const body = JSON.stringify(report);
+    const sending = inFlight.get(body);
+    if (sending !== undefined) return sending;
+    if (inFlight.size >= maxInFlight) {
+      options.logger.warn("Told error report dropped", {
+        reason: "too many in flight",
+      });
+      return undefined;
     }
-    return Promise.race([sent, Bun.sleep(options.waitMs ?? DEFAULT_WAIT_MS)]);
+    const sent = (after ?? Promise.resolve())
+      .then(() => post(body))
+      .finally(() => inFlight.delete(body));
+    inFlight.set(body, sent);
+    return sent;
   };
+  const awhile = (sent: Promise<void> | undefined) =>
+    sent && Promise.race([sent, Bun.sleep(options.waitMs ?? DEFAULT_WAIT_MS)]);
+  const keyOf = (token: string, name: string) => JSON.stringify([token, name]);
+  /** The report of each address an agent was last told it did not reach. */
+  const unreached = new Map<string, Promise<void>>();
+  const tell: TellAgent = (token, all) => {
+    const told = all.filter(isWerfts).slice(0, TOLD_AT_ONCE);
+    if (told.length === 0) return undefined;
+    const sent = send({ token, told });
+    if (sent === undefined) return undefined;
+    for (const one of told) {
+      const [name] = one.names;
+      if (name === undefined || !isUnreached(one)) continue;
+      const key = keyOf(token, name);
+      unreached.delete(key);
+      unreached.set(key, sent);
+      const [oldest] = unreached.keys();
+      if (unreached.size > MAX_UNREACHED && oldest !== undefined) {
+        unreached.delete(oldest);
+      }
+    }
+    return awhile(sent);
+  };
+  tell.reached = (token, host) => {
+    const key = token === undefined ? undefined : keyOf(token, host);
+    const told = key === undefined ? undefined : unreached.get(key);
+    if (key === undefined || told === undefined) return undefined;
+    unreached.delete(key);
+    // An API from before this takes no such report, and keeps what it has.
+    return awhile(send({ token, told: [], reached: [host] }, told));
+  };
+  return tell;
 }
 
 /** What the forward proxy was asked for, and by whom. */
@@ -163,11 +213,14 @@ export function telling<Server>(
     const { method, headers } = request;
     const response = await handle(request, server);
     const error = toldIn(response);
-    if (error === undefined) return response;
+    if (error === undefined && !(response.ok && tell.reached)) return response;
     const url = new URL(request.url);
     const route = routeOf(method, url.pathname, url.search);
     const token = route && (route.pathToken ?? tokenOf(headers, route.purpose));
-    if (token) await tell(token, [{ error, names: namesOf(url, method) }]);
+    if (!token) return response;
+    const names = namesOf(url, method);
+    if (error !== undefined) await tell(token, [{ error, names }]);
+    else if (names[0] !== undefined) await tell.reached?.(token, names[0]);
     return response;
   };
 }

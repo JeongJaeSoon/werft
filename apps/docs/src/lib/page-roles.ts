@@ -112,9 +112,9 @@ export const pageRoles: Record<string, Record<Locale, string>> = {
     ja: "オーナーが行えます。監査閲覧と保存期間の変更は、プライマリーオーナーだけが行います。",
   },
   "hidden-conversations": {
-    ko: "오너가 할 수 있다. 대화를 시작한 사람은 숨겨 달라고 부탁할 수 있다.",
-    en: "Owners can do this. Whoever started a conversation can ask for it to be hidden.",
-    ja: "オーナーが行えます。会話を始めた人は、非表示にするよう依頼できます。",
+    ko: "자기 개인 대화는 본인이 숨긴다. 그 밖의 대화를 숨기는 것과 삭제는 오너가 한다.",
+    en: "People hide their own one-to-one conversations. Owners hide the others, and only they delete.",
+    ja: "自分の個人会話は本人が非表示にします。ほかの会話の非表示と削除は、オーナーが行います。",
   },
   "run-server/self-hosting/model-connections": {
     ko: "오너가 할 수 있다.",

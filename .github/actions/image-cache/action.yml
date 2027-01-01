@@ -20,7 +20,9 @@ runs:
         [ -n "$current" ] || current='{}'
         printf '%s\n' "$current" | jq '.features["containerd-snapshotter"] = true' >"$RUNNER_TEMP/daemon.json"
         sudo install -m 644 "$RUNNER_TEMP/daemon.json" "$config"
-        sudo systemctl restart docker
+        # As in ../registry-mirror: not counted against the unit's start limit.
+        sudo systemctl reset-failed docker.service
+        sudo systemctl restart docker || { systemctl status docker --no-pager -l; exit 1; }
         for _ in $(seq 30); do docker info >/dev/null 2>&1 && break; sleep 1; done
         status="$(docker info -f '{{json .DriverStatus}}')"
         echo "docker storage: ${status}"

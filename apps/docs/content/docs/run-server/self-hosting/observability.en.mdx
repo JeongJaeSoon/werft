@@ -161,6 +161,7 @@ Search by the `session_id` of the session that had a problem, and you get every 
 | Field | What it holds |
 | --- | --- |
 | `code`, `category`, `retryable` | Werft's error code, its category, and whether the same request may succeed later. The same code appears in the API's turn `error_code`, `error.type` in traces, and the metric `werft_turns_failed_total` |
+| `type` | The kind of cause, the same as `type` in the error an agent gets. Example: `werft_setting`, `network_error` |
 | `kind`, `message` | The kind of error and its original text |
 | `source`, `source_code` | The outside service that failed and the name it gave the error. Example: `ECONNREFUSED`, `not_in_channel` |
 | `causes` | The causes behind it, nearest first, up to five |

@@ -436,6 +436,17 @@ export const sessionEventVariants = {
       usage: opaque(requiredUnknownSchema.optional()),
       turn: turnEndSchema.optional(),
       runtime: runtimeRefSchema.optional(),
+      background: z
+        .object({
+          running: z.boolean(),
+          failed: z.boolean(),
+          ended_meanwhile: z.boolean(),
+        })
+        .optional()
+        .meta({
+          description:
+            "Present on a `result` that ends an answer the engine gave on its own after its turn, for example once background work ended. `running` is `true` while other background work of the session still runs, so the answer is news on the way and not the result. `failed` is `true` when background work failed since the engine's previous `result`, or the answer itself did. `ended_meanwhile` is `true` when background work ended while the answer was given, so another answer about it may follow. Absent from an older worker.",
+        }),
     }),
   }),
   status: z.object({

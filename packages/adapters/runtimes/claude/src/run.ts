@@ -473,9 +473,19 @@ export class ClaudeSdkRun implements DriverRun {
           isEngineInit(native) ? this.toolDescriptions() : undefined,
           (toolUseId) => this.ledger.notRun(toolUseId),
         );
-        yield native.type === "result" && this.ledger.endedUnprompted()
-          ? { ...frame, unprompted: true }
-          : frame;
+        const background =
+          native.type === "result" ? this.ledger.leftInBackground() : undefined;
+        yield background === undefined
+          ? frame
+          : {
+              ...frame,
+              events: frame.events.map((event) =>
+                event.event === "result"
+                  ? { ...event, data: { ...event.data, background } }
+                  : event,
+              ),
+              unprompted: true,
+            };
         cursor += 1;
       }
     } finally {

@@ -315,6 +315,7 @@ export function registerConversationRuntimeRoutes(
             context,
             response,
             toldAnswer(
+              context,
               conversationReadKind(body.tool),
               answered,
               consoleOrigin,
@@ -358,7 +359,7 @@ export function registerConversationRuntimeRoutes(
           return jsonWithSchema(
             context,
             response,
-            toldAnswer("decision", answered, consoleOrigin),
+            toldAnswer(context, "decision", answered, consoleOrigin),
           );
         case "unknown_turn":
           throw new ApiHttpError(404, "NOT_FOUND", "No such turn");

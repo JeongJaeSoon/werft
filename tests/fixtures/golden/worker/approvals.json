@@ -280,7 +280,7 @@
     },
     {
       "behavior": "deny",
-      "message": "{\"error\":{\"code\":\"request_denied\",\"message\":\"The user denied this request. Their own words are in outside_text.\",\"next\":\"stop\",\"outside_text\":\"Not on this workspace\"}}"
+      "message": "{\"error\":{\"code\":\"request_denied\",\"type\":\"person_decision\",\"message\":\"A person was asked to approve this and said no, so it was not done.\",\"next\":\"stop\",\"outside_text\":\"Not on this workspace\"}}"
     },
     {
       "behavior": "allow",

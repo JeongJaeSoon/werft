@@ -6,7 +6,6 @@ import * as schema from "@werft-ai/db";
 import {
   archiveModelCalls,
   createPostgresConversationDeletion,
-  createPostgresConversationHiding,
   createPostgresMessageFiles,
   createPostgresSlackSourceMarkStore,
   createWithheldFilesReader,
@@ -14,8 +13,8 @@ import {
 } from "@werft-ai/db";
 import { putWords, rowsHolding } from "@werft-ai/db/testing/conversation-words";
 import {
-  actIn,
   copyOf,
+  deletedBy,
   HIDING_CHANNEL,
   HIDING_TEAM,
   type HidingTopic,
@@ -180,7 +179,7 @@ async function movedModelCall(
   if (parts !== 1) throw new Error("the model call was not moved");
 }
 
-type Records = Parameters<typeof createPostgresConversationHiding>[1];
+type Records = Parameters<typeof createPostgresConversationDeletion>[1];
 
 const FILE = "out/report.md";
 
@@ -234,41 +233,28 @@ export const messageDeleted = (
     at: new Date(),
   });
 
-/** An owner hides each and books its deletion; seven days go by. */
+/**
+ * An owner deletes each; seven days go by. `kept` are copies left out of it,
+ * as an owner could up to v0.9.0: they are no copies while it is booked.
+ */
 export async function bookedByAnOwner(
   db: Database,
   world: HidingWorld,
   records: Records,
   ids: readonly string[],
-  keep: string[] = [],
+  kept: ReadonlyArray<{ sessionId: string; copy: string }> = [],
 ): Promise<string[]> {
-  const hiding = createPostgresConversationHiding(db, records);
-  const act = () => actIn(world, world.admin);
-  const [owner] = await db
-    .select({ hash: schema.users.passwordHash })
-    .from(schema.users)
-    .where(eq(schema.users.id, idOf(world.admin)));
+  const forkedFrom = async (copy: string, source: string | null) =>
+    db.execute(sql`
+      UPDATE sessions SET forked_from_session_id = ${source}::uuid,
+        forked_from_revision = ${source === null ? null : 1}::integer
+      WHERE id = ${copy}::uuid`);
+  for (const { copy } of kept) await forkedFrom(copy, null);
   const booked: string[] = [];
   for (const id of ids) {
-    const hidden = await hiding.hide({
-      ...act(),
-      ref: { by: "id", id },
-      reason: "sensitive",
-      keep,
-    });
-    if (hidden.outcome !== "hidden") throw new Error(hidden.outcome);
-    const { hiddenId } = hidden;
-    const shown = await hiding.find({ ...act(), hiddenId });
-    const { outcome } = await hiding.scheduleDeletion({
-      ...act(),
-      hiddenId,
-      reason: "personal_data",
-      sessionCount: shown?.conversation?.sessions.length ?? 0,
-      proof: { kind: "password", passwordHash: owner?.hash ?? "" },
-    });
-    if (outcome !== "done") throw new Error(outcome);
-    booked.push(hiddenId);
+    booked.push(await deletedBy(db, world, world.admin, id, records));
   }
+  for (const { copy, sessionId } of kept) await forkedFrom(copy, sessionId);
   await db.execute(sql`
     UPDATE hidden_conversations
     SET delete_after = delete_after - interval '7 days'

@@ -12,12 +12,11 @@ import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresTalkToldStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { createPostgresConversationHiding } from "../surface/conversation-hiding.ts";
 import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
-import { idOf, person } from "../testing/people.ts";
+import { hiddenBy } from "../testing/hiding.ts";
 import {
   createPostgresTalkRecordStore,
   createPostgresTopicTurnContexts,
@@ -31,17 +30,11 @@ import {
 let client: PGlite;
 let db: Database;
 let world: Awaited<ReturnType<typeof dmTalkWorld>>;
-let owner: Awaited<ReturnType<typeof person>>;
 
 beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   world = await dmTalkWorld(db);
-  owner = await person(db, world.workspaceId, "owner");
-  await client.query(
-    "UPDATE workspaces SET primary_owner_user_id = $2 WHERE id = $1",
-    [world.workspaceId, idOf(owner)],
-  );
 }, 60_000);
 
 afterAll(() => client.close());
@@ -159,29 +152,8 @@ const deletedInSlack = async (dm: Dm, ts: string) => {
   });
 };
 
-const act = () => ({
-  workspaceId: world.workspaceId,
-  userId: idOf(owner),
-  viewer: {
-    userId: idOf(owner),
-    apiKeyId: null,
-    keyAgentId: null,
-    agentIds: [world.agentId],
-    privateChannels: [],
-  },
-  all: true,
-  principal: owner,
-  receiptId: randomUUID(),
-});
-async function hide(topicId: string) {
-  const done = await createPostgresConversationHiding(db, "disabled").hide({
-    ...act(),
-    ref: { by: "id", id: topicId },
-    reason: "sensitive",
-    keep: [],
-  });
-  if (done.outcome !== "hidden") throw new Error(done.outcome);
-}
+const hide = (dm: Dm, topicId: string) =>
+  hiddenBy(db, world, dm.caller, topicId);
 
 describe("what a run of a DM's talk that starts anew is told", () => {
   test("both sides from the web and from Slack, in order, up to the message it answers", async () => {
@@ -242,7 +214,7 @@ describe("what a run of a DM's talk that starts anew is told", () => {
        WHERE id = $1`,
       [lost.sessionId, other.userId, other.conversationId],
     );
-    await hide(hidden.topicId);
+    await hide(dm, hidden.topicId);
 
     const now = await dm.writeOnWeb("how is it going?");
     const text = await told(dm, now.receipt.topicId, now.turnId);
@@ -491,7 +463,7 @@ describe("the DM's record, as a turn of it reads it", () => {
     const hidden = await onSlack(dm, "the leak", "Seen.", world.nextTs());
     const gone = await onSlack(dm, "a slip", "Heard the slip.");
     await onWeb(dm, "keep this", "Kept.");
-    await hide(hidden.topicId);
+    await hide(dm, hidden.topicId);
     await deletedInSlack(dm, gone.ts);
     const now = await dm.writeOnWeb("read back");
     expect((await read(now.turnId)).said).toEqual([["keep this", "Kept."]]);
@@ -511,7 +483,7 @@ describe("a thread an owner hid", () => {
     );
     await summedUp(said.topicId, "asked to look into the leak");
     const before = await contexts().recordsDeletedAt(refOf(dm, said.topicId));
-    await hide(thread.topicId);
+    await hide(dm, thread.topicId);
 
     expect(await notes(said.topicId)).toEqual([]);
     // Nor are they written of it again.
@@ -555,7 +527,7 @@ describe("writing a talk's notes", () => {
     const { topicId } = await onWeb(other, "thanks", null);
     const before = await folds().read(topicId, 1);
     expect(before.messages.map(({ id }) => id)).toEqual([asked.messageId]);
-    await hide(asked.topicId);
+    await hide(other, asked.topicId);
     expect(await folds().add(topicId, { text: "x", ...before })).toBe(false);
   });
 
@@ -594,7 +566,7 @@ describe("writing a talk's notes", () => {
   test("[보안] is for no hidden talk to be read for", async () => {
     const dm = await world.person();
     const { topicId } = await onWeb(dm, "hello", null);
-    await hide(topicId);
+    await hide(dm, topicId);
     expect(await folds().mayRead(topicId)).toBe(false);
   });
 

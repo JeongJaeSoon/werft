@@ -77,7 +77,14 @@ const ROLES: Record<string, [count: number, what: string]> = {
   [`${ACCESS}/new-admins.ts`]: [2, "whom a new owner is told to"],
   [`${ACCESS}/primary-owner.ts`]: [1, "who may be handed the ownership"],
   [`${ACCESS}/workspace-admins.ts`]: [2, "names the owners to ask"],
-  "packages/db/src/surface/hiding-notices.ts": [1, "whom a request is told to"],
+  "packages/db/src/surface/channel-owners.ts": [
+    1,
+    "the owners looked for in a private channel",
+  ],
+  "packages/db/src/surface/hiding-notices.ts": [
+    1,
+    "whom a deletion is told to",
+  ],
   "packages/db/src/surface/member-access-notices.ts": [
     1,
     "the owners told what Slack did to a member's access",

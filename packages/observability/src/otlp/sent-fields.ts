@@ -133,6 +133,7 @@ export function sentError(error: LogError): OtlpAttributes {
   const named: Record<string, OtlpAttributeValue | undefined> = {
     "error.type": wordOf(error.code) ?? kind,
     "exception.type": kind,
+    "werft.error.type": wordOf(error.type),
     "werft.error.category": wordOf(error.category),
     "werft.error.retryable":
       typeof error.retryable === "boolean" ? error.retryable : undefined,

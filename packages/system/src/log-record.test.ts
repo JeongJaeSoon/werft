@@ -27,6 +27,7 @@ function twoCauses(): Error {
     retryable: true,
     source: "github",
     sourceCode: "HTTP 502",
+    type: "service_no_answer",
   });
 }
 
@@ -48,6 +49,7 @@ describe("an error in a log line", () => {
     expect(JSON.stringify(error)).toBe(
       JSON.stringify({
         code: "GITHUB_UNAVAILABLE",
+        type: "service_no_answer",
         category: "outside",
         retryable: true,
         kind: "GithubUnavailableError",

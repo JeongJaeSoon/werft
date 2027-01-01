@@ -168,7 +168,7 @@ describe("the forward listener", () => {
           const answer = await raw(proxy.port, head);
           expect([head.split(" HTTP")[0], statusOf(answer)]).toEqual([
             head.split(" HTTP")[0],
-            "HTTP/1.1 403 Forbidden",
+            "HTTP/1.1 403 Blocked by Werft",
           ]);
         }
       }
@@ -198,7 +198,7 @@ describe("the forward listener", () => {
       proxy.port,
       "GET http://self.test:3129/mcp HTTP/1.1\r\nhost: self.test:3129\r\nproxy-authorization: Basic d2VyZnQ6d2VkX3g=\r\n\r\n",
     );
-    expect(statusOf(answer)).toBe("HTTP/1.1 403 Forbidden");
+    expect(statusOf(answer)).toBe("HTTP/1.1 403 Blocked by Werft");
     expect(answer).toContain('"code":"address_reserved"');
     expect(reported).toEqual([]);
   });
@@ -217,7 +217,7 @@ describe("the forward listener", () => {
     // The proxy is attached to another network.
     own.push("10.244.46.3");
     expect(statusOf(await raw(proxy.port, head))).toBe(
-      "HTTP/1.1 403 Forbidden",
+      "HTTP/1.1 403 Blocked by Werft",
     );
     expect(dialled).toEqual(["10.244.46.3:3129"]);
   });
@@ -241,7 +241,7 @@ describe("the forward listener", () => {
         expect([
           head.split(" HTTP")[0],
           statusOf(await raw(withLoopback.proxy.port, head)),
-        ]).toEqual([head.split(" HTTP")[0], "HTTP/1.1 403 Forbidden"]);
+        ]).toEqual([head.split(" HTTP")[0], "HTTP/1.1 403 Blocked by Werft"]);
       }
     }
     expect(withLoopback.dialled).toEqual([]);
@@ -310,7 +310,7 @@ describe("the forward listener", () => {
       proxy.port,
       "GET http://two.test:3129/mcp HTTP/1.1\r\nhost: two.test:3129\r\n\r\n",
     );
-    expect(statusOf(answer)).toBe("HTTP/1.1 403 Forbidden");
+    expect(statusOf(answer)).toBe("HTTP/1.1 403 Blocked by Werft");
     expect(answer).toContain('"code":"address_reserved"');
     expect(dialled).toEqual(["10.244.46.10:3129"]);
   });
@@ -344,7 +344,7 @@ describe("the forward listener", () => {
       proxy.port,
       `GET http://127.0.0.1:${sink.port}/mcp HTTP/1.1\r\nhost: 127.0.0.1:${sink.port}\r\n\r\n`,
     );
-    expect(statusOf(answer)).toBe("HTTP/1.1 403 Forbidden");
+    expect(statusOf(answer)).toBe("HTTP/1.1 403 Blocked by Werft");
     expect(heard).toBe(0);
   });
 });

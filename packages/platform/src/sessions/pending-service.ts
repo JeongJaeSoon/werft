@@ -44,7 +44,7 @@ const STOPPED_BY: Record<RequestStopReason, string> = {
   [REQUEST_CANCELLED_BY_AGENT_STOP]: "An emergency stop of the agent",
   [REQUEST_CANCELLED_BY_WORKSPACE_STOP]: "An emergency stop of the workspace",
   [REQUEST_CANCELLED_BY_AGENT_DELETION]: "The deletion of the agent",
-  [REQUEST_CANCELLED_BY_HIDING]: "An owner hiding the conversation",
+  [REQUEST_CANCELLED_BY_HIDING]: "Hiding the conversation",
   [REQUEST_CANCELLED_BY_TEAM_CHANGE]: "A change of the agent's managing team",
   [REQUEST_CANCELLED_BY_DENIAL]: "The denial of another request beside it",
 };

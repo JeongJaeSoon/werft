@@ -1243,6 +1243,7 @@ export function createAgentService(deps: {
         ...(request.monthly_budget_usd === undefined
           ? {}
           : { monthlyBudget: { costUsd: request.monthly_budget_usd } }),
+        ...(request.memory_access && { memoryAccess: request.memory_access }),
         card,
         contentSha256: cardContentSha256(card),
         createdBy: userId,

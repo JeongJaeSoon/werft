@@ -24,7 +24,8 @@ export type ProgressCall = Pick<WerftMcpCall, "sessionId" | "attemptId">;
 export interface ProgressNoteStore {
   /**
    * Replaces the note of the call's session with `note`. False when the
-   * call's attempt runs no turn: what it says is no longer the session's.
+   * call's attempt has had no turn, or no longer is the session's: what it
+   * says is not the session's.
    */
   write(call: ProgressCall, note: ProgressNoteText): Promise<boolean>;
 }
@@ -67,6 +68,12 @@ const input = z.strictObject({
     PROGRESS_BLOCKED_ON_MAX,
     'Only while something other than a person\'s answer keeps you from going on: the name of that thing in a few words, such as "staging connection". Leave it out once you can go on.',
   ),
+  tell_now: z
+    .boolean()
+    .optional()
+    .describe(
+      "Only once your turn is over and background work still runs: what you write then is not posted. `true` posts the words you write after this call and calls the person who asked. Give it for a question, a failure, each time they asked to be told, or the result once only what never ends, such as a server, still runs. Never for news on the way.",
+    ),
 });
 
 /** A title as the plain text of one line: no list shows code or bold as such. */

@@ -155,7 +155,7 @@ describe("the forward port reports what it refused", () => {
     );
     expect(answer).toStartWith("HTTP/1.1 403");
     expect(answer).toContain(
-      "connect to blocked.test: the address is not on this agent's allowed list",
+      "do not allow a connection to blocked.test, so none was made.",
     );
     expect(reported).toEqual([
       { token: TOKEN, host: "blocked.test", port: 443 },
@@ -169,7 +169,7 @@ describe("the forward port reports what it refused", () => {
       `GET http://Blocked.test/private/path?key=hidden HTTP/1.1\r\nhost: blocked.test\r\nproxy-authorization: ${basic(TOKEN, "none")}`,
     );
     expect(answer).toStartWith("HTTP/1.1 403");
-    expect(answer).toContain("connect to blocked.test:");
+    expect(answer).toContain("a connection to blocked.test,");
     expect(answer).not.toContain("private/path");
     expect(answer).not.toContain("hidden");
     expect(reported).toEqual([
@@ -262,7 +262,7 @@ describe("the forward port reports what it refused", () => {
       proxy.port,
       `CONNECT [2001:db8::1]:443 HTTP/1.1\r\nproxy-authorization: ${basic(TOKEN, "none")}`,
     );
-    expect(answer).toContain("connect to [2001:db8::1]:");
+    expect(answer).toContain("a connection to [2001:db8::1],");
     expect(reported).toEqual([
       { token: TOKEN, host: "2001:db8::1", port: 443 },
     ]);
