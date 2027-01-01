@@ -342,7 +342,7 @@ export const handoffWakes = pgTable(
     // How many of the tries so far failed at the work, this one counted.
     failures: integer().notNull().default(0),
     /** What it was told of. */
-    told: jsonb().$type<HandoffReturnRef[]>().notNull(),
+    told: jsonb().$type<Omit<HandoffReturnRef, "notForAll">[]>().notNull(),
     state: text().$type<HandoffWakeState>().notNull().default("open"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

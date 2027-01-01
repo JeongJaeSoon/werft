@@ -65,7 +65,9 @@ export type GivenHandoff = {
     kind: HandoffMessageKind;
     /** A turn there took it, or none ever will. */
     told: boolean;
-    /** Null once what it was written from is deleted. */
+    /** As `HandoffBack.notForAll`. */
+    notForAll: boolean;
+    /** Null once what it was written from is deleted, and where `notForAll`. */
     text: string | null;
     /** The posts it was written from. */
     sources: unknown;

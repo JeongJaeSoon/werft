@@ -25,6 +25,7 @@ import {
   handoffErrorOf,
   handoffRequestInput,
   handoffReturnsInput,
+  NOT_FOR_ALL,
   returnsAtOnce,
 } from "./handoff-pass.ts";
 import type { GivenHandoff } from "./ports/handoff-calls.ts";
@@ -109,6 +110,7 @@ describe("what a giver is told of what came back", () => {
     cutOff: null,
     messageId: randomUUID(),
     emptied: false,
+    notForAll: false,
     title: "The numbers",
     receiverAgentId: BOOKS,
     receiverAgentName: "books",
@@ -175,6 +177,25 @@ describe("what a giver is told of what came back", () => {
     });
     expect(input).toContain(words);
   });
+
+  test.each([
+    ["an answer", {}, "It did the work."],
+    [
+      "a question",
+      { state: "asking", endReason: null },
+      "It asks you something.",
+    ],
+    ["one held", { state: "held", endReason: null }, "It asks you something."],
+  ] as const)(
+    "%s not all who read there may see is only said to be kept, and why",
+    (_, over, is) => {
+      const kept = { ...over, notForAll: true, text: null };
+      const input = handoffReturnsInput({ back: [back(kept)], others: [] });
+      expect(input).toContain(is);
+      expect(input).toContain(NOT_FOR_ALL);
+      expect(input).not.toMatch(/It wrote:|It asks you this|DATA/);
+    },
+  );
 
   test.each([1, 2, 40])("%d long ones fit one message, each cut alike", (n) => {
     const input = handoffReturnsInput({
@@ -279,6 +300,7 @@ describe("what a giver is told of work that was cut off", () => {
           cutOff: [1, 2, 3, 4].map((m) => call(`${n}${m}${name}`)),
           messageId: null,
           emptied: false,
+          notForAll: false,
           title: null,
           receiverAgentId: BOOKS,
           receiverAgentName: "n".repeat(HANDOFF_TITLE_MAX),
@@ -306,6 +328,7 @@ test("a text that is kept marks the agent, whose name is told in quotes on that 
     cutOff: null,
     messageId: randomUUID(),
     emptied: false,
+    notForAll: false,
     title: null,
     receiverAgentName: name,
     text: "Gross or net?",
@@ -343,6 +366,7 @@ test("no line of the other agent's words gets out of the block that holds them",
           cutOff: null,
           messageId: randomUUID(),
           emptied: false,
+          notForAll: false,
           title: null,
           receiverAgentId: BOOKS,
           receiverAgentName: null,

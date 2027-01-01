@@ -257,18 +257,25 @@ const titleOf = ({ title }: Pick<HandoffBack, "title">) =>
 /** Who did the work, as a text that is kept says it. */
 const markOf = ({ receiverAgentId }: HandoffBack) => agentMark(receiverAgentId);
 
+/** Of a word kept from the giver since others read its answers by now. */
+export const NOT_FOR_ALL =
+  "What it wrote is not told here: someone who reads your answers here now may not see what it was made of. People who may open its session can read it there: say so, and do not hand the same work on again unless the person asks for it.";
+
 function backWords(
   back: HandoffBack,
   textMax: number,
   receiver: string,
-  named: boolean,
+  namedHere: boolean,
 ): string {
+  const named = namedHere && !back.notForAll;
   const says =
-    back.state === "asking"
-      ? `It asks you this, and waits for your answer with \`${ANSWER_HANDOFF_TOOL}\`:`
-      : back.state === "held"
-        ? "It asks you this. The two of you have gone back and forth without getting further, so your answer is taken only once the person who asked for the work writes: tell them what is needed from them, and end your turn."
-        : `${handoffEndWords(back, named)}${back.text === null ? "" : " It wrote:"}`;
+    back.notForAll && back.state !== "ended"
+      ? "It asks you something."
+      : back.state === "asking"
+        ? `It asks you this, and waits for your answer with \`${ANSWER_HANDOFF_TOOL}\`:`
+        : back.state === "held"
+          ? "It asks you this. The two of you have gone back and forth without getting further, so your answer is taken only once the person who asked for the work writes: tell them what is needed from them, and end your turn."
+          : `${handoffEndWords(back, named)}${back.text === null ? "" : " It wrote:"}`;
   const cut = (text: string) =>
     text.length <= textMax
       ? text
@@ -277,9 +284,11 @@ function backWords(
     `Handoff ${back.id}, ${titleOf(back)}, to ${receiver}. ${says}`,
     ...(back.emptied
       ? ["What it wrote is deleted, with a message it came from."]
-      : back.text === null
-        ? []
-        : [dataBlock(cut(back.text))]),
+      : back.notForAll
+        ? [NOT_FOR_ALL]
+        : back.text === null
+          ? []
+          : [dataBlock(cut(back.text))]),
   ].join("\n");
 }
 

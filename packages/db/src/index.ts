@@ -32,6 +32,7 @@ import {
   dropFollowUpsOfRestart,
   forgetFollowUpNotes,
 } from "./conversations/follow-up-wake.ts";
+import { answersNotForAllTo } from "./conversations/handed-answer-readers.ts";
 import { conversationTurnRuns } from "./conversations/handoff-turns.ts";
 import { createPostgresTopicHandoffWakes as createTopicHandoffWakesWith } from "./conversations/handoff-wakes.ts";
 import {
@@ -71,7 +72,7 @@ import { createPostgresGitHubGateStore as createGitHubGateStoreWith } from "./gi
 import {
   createPostgresHandoffReader as createHandoffReaderWith,
   createPostgresHandoffStore as createHandoffStoreWith,
-  handedSessions,
+  handedSessionsWith,
   stoppedHandoffsLine,
   tellSilentHandoffs,
   untoldAnswers,
@@ -629,13 +630,15 @@ const continuationSources = {
   notices: slackSessionThreadNotices,
 };
 
+const answersNotForAll = answersNotForAllTo(slackSessionPlaceParticipation);
+
 /** The acceptance of a session's input: a parked turn it wakes keeps its sources. */
 export function createPostgresSessionUnitOfWork(db: Database, box?: SecretBox) {
   return createSessionUnitOfWorkWith(
     db,
     slackSessionInputParticipation,
     continuationSources,
-    handedSessions,
+    handedSessionsWith(answersNotForAll),
     box,
   );
 }
@@ -1163,6 +1166,7 @@ export const createPostgresHandoffStore = (
     endWaits: endWaitsOfHandedWork,
     placeOf: slackSessionPlaceParticipation.place,
     takeWords,
+    answersNotForAll,
     tellUnconfirmed: returnsUnconfirmedNotices.tellSession,
     tellBudget: returnsBudgetNotices.tellSession,
     conversationTurnRuns,
@@ -1174,6 +1178,7 @@ export const createPostgresHandoffStore = (
 export const createPostgresTopicHandoffWakes = (db: Database) =>
   createTopicHandoffWakesWith(db, {
     ...slackAskerKind,
+    answersNotForAll,
     tellUnconfirmed: returnsUnconfirmedNotices.tellTopic,
     tellBudget: returnsBudgetNotices.tellTopic,
   });

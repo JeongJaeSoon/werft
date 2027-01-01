@@ -115,6 +115,8 @@ export type HandoffReturnRef = {
   messageId: string | null;
   /** What the message was written from is deleted, and its words with it. */
   emptied: boolean;
+  /** Someone who reads the giver's answers now may not see what it was made of. */
+  notForAll: boolean;
 };
 
 export type HandoffBack = HandoffReturnRef & {
@@ -131,7 +133,7 @@ export type HandoffBack = HandoffReturnRef & {
   denied?: DeniedCall | undefined;
   /** The session whose answer could not be checked for secrets; unset: none. */
   unchecked?: UncheckedAnswer | undefined;
-  /** Null without a message, and for an emptied one. */
+  /** Null without a message, for an emptied one and for one `notForAll`. */
   text: string | null;
   sources: unknown;
 };

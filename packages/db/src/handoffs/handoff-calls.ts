@@ -36,9 +36,11 @@ import {
   type WordsOf,
 } from "../sessions/index.ts";
 import {
+  type AnswersNotForAll,
   cutOffOfEach,
   deniedOfEach,
   lastWordOfEach,
+  notForAllOf,
   receiverName,
   writtenIn,
 } from "./handoff-returns.ts";
@@ -128,6 +130,7 @@ export const createHandoffCallStore = (
   db: Database,
   placeOf: HandingPlace,
   takeWords: TakeWords,
+  answersNotForAll: AnswersNotForAll,
 ): HandoffCallStore => ({
   toldOf: (reader, ids) =>
     db.transaction(async (tx) => {
@@ -250,6 +253,14 @@ export const createHandoffCallStore = (
     );
     const cutOffOf = await cutOffOfEach(db, rows);
     const deniedOf = await deniedOfEach(db, rows);
+    const kept = await notForAllOf(
+      db,
+      answersNotForAll,
+      rows.map(({ id, receiverSessionId }) => ({
+        receiverSessionId,
+        word: words.get(id),
+      })),
+    );
     return rows.map(
       ({
         endToldAt,
@@ -262,6 +273,7 @@ export const createHandoffCallStore = (
         const word = words.get(row.id);
         // What a stop left untold wakes no turn: it is there to be read.
         const settled = endToldAt !== null || row.endReason === "giver_stopped";
+        const notForAll = kept({ receiverSessionId });
         return {
           ...row,
           endReason: endReasonOf({ endReason: row.endReason, endDetail }),
@@ -278,8 +290,9 @@ export const createHandoffCallStore = (
               : {
                   kind: word.kind,
                   told: word.deliveredAt !== null || settled,
-                  text: word.body,
-                  sources: word.sources,
+                  notForAll,
+                  text: notForAll ? null : word.body,
+                  sources: notForAll ? null : word.sources,
                 },
         };
       },
