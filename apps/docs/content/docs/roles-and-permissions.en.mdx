@@ -82,7 +82,7 @@ Owners change permissions in **Workspace settings > Manage > Roles and permissio
 
 ## When a change takes effect [#timing]
 
-A change applies from the next request. A turn requested by someone who lost the permission stops within seconds, and their waiting input is cancelled. Turns other people asked for continue.
+A change applies from the next request. A turn requested by someone who lost the permission stops within seconds, and their waiting input is cancelled. Background work they asked for stops too, without waiting for another person's turn in the same session that is running or waiting for an answer. Turns other people asked for continue.
 
 Slack messages, MCP calls and GitHub pushes sent before the turn stops are not undone.
 

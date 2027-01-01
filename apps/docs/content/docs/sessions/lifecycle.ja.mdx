@@ -164,7 +164,7 @@ worker が消えるかストレージが応答しないと、ターンは `faile
 
 - **外に届いた作業がなければ**、Werft が同じ依頼を最初を含めて 3 回まで実行し直します。
 - **外に届いた可能性があれば**、自動ではやり直しません（`may_have_reached_outside`）。すでに終わったことを確認し、コンソールか Slack の**続きから進める**（続けられないときは、コンソールに理由が表示され、API では `continue_refused` に入ります）、または [`POST …/turns/{turn_id}/continue`](/reference/http-api/messages-and-turns/continueSessionTurn) で続けます。
-- **push やツール呼び出しの結果が分からなければ**、最大 15 分間 GitHub を読み取って確認し、それでも分からなければ人の次のメッセージを待ちます。その間 `status` は `idle`、`admission_state` は `recovery_required` で、確認できない作業は `continues_from_save.unconfirmed_work` にあります。エージェントキーのメッセージでは続かないので、[復旧判断](#recovery-decision)を送ります。
+- **push やツール呼び出しの結果が分からなければ**、最大 15 分間 GitHub を読み取って確認し、それでも分からなければ人の次のメッセージを待ちます。その間 `status` は `idle`、`admission_state` は `recovery_required` で、確認できない作業は `continues_from_save.unconfirmed_work` にあります。エージェントキーのメッセージでは続かないので、[復旧判断](#recovery-decision)を送ります。確認できなかったと知らせてから 15 分以内に GitHub のコメント、PR のマージ、ワークフローの実行の結果が確認できると、送信済みのメッセージがその結果に変わります。ワークフローは、実行が開始されたかどうかだけを知らせます。
 - **30 分間何も出力がなければ**（サーバー設定 `turn_stall_after_sec`）、ターンを `failed`（`terminal_reason: turn_stalled`）で終えます。ツールが実際に動いていれば待ちます。
 
 ### 続けるときに残るもの [#what-survives]
