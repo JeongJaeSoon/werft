@@ -25,6 +25,7 @@ import {
   stageCheckpointBundle,
   stagedInstructions,
 } from "./checkpoint-restore.ts";
+import { onGitShortage } from "./git-shortage.ts";
 import { placeInstructionFiles } from "./instruction-files.ts";
 import { GitResourceLimitError, GitWorkspace } from "./workspace.ts";
 import {
@@ -475,6 +476,61 @@ describe("restoring a captured checkout", () => {
       process.env.PATH = path;
     }
   }, 30_000);
+
+  test.each([
+    { times: 2, ends: "is restored", again: [true, true] },
+    { times: 9, ends: "fails after three runs", again: [true, true, false] },
+  ])(
+    "a reset that gets no thread $times times $ends",
+    async (scene) => {
+      await commitFiles({ "a.txt": "a\n" });
+      await writeFile(join(root, "a.txt"), "edited\n");
+      const capture = await captured();
+      const said =
+        "fatal: unable to create threaded lstat: Resource temporarily unavailable";
+      const runs = join(scratch, "runs");
+      const bin = join(scratch, "bin");
+      await mkdir(bin);
+      await writeFile(
+        join(bin, "git"),
+        `#!/bin/sh
+if [ "$1" = reset ]; then
+  echo run >> ${runs}
+  [ $(wc -l < ${runs}) -le ${scene.times} ] && { echo "${said}" >&2; exit 128; }
+fi
+exec ${Bun.which("git")} "$@"
+`,
+        { mode: 0o755 },
+      );
+      const told: Record<string, unknown>[] = [];
+      onGitShortage((fields) => told.push(fields));
+      const path = process.env.PATH;
+      process.env.PATH = `${bin}:${path ?? ""}`;
+      try {
+        const restored = restore(capture);
+        if (scene.again.includes(false)) {
+          await expect(restored).rejects.toThrow(
+            `git reset failed (exit 128): ${said}`,
+          );
+        } else {
+          const target = await restored;
+          expect(await git(target, "status", "--porcelain")).toBe(" M a.txt\n");
+        }
+      } finally {
+        process.env.PATH = path;
+        onGitShortage(() => undefined);
+      }
+      expect(told).toMatchObject(
+        scene.again.map((again) => ({ command: "reset", said, again })),
+      );
+      // The container's count, where there is one to read.
+      if (existsSync("/sys/fs/cgroup/pids.max")) {
+        expect(told[0]?.processes_limit).toMatch(/^(\d+|max)$/);
+        expect(told[0]?.processes_refused).toMatch(/^\d+$/);
+      }
+    },
+    30_000,
+  );
 });
 
 describe("a capture that carries the index", () => {

@@ -45,6 +45,7 @@ import {
   publishExtensionBundles,
 } from "./extension-bundles.ts";
 import { HttpWorkerGatewayClient } from "./gateway-client.ts";
+import { onGitShortage } from "./git-shortage.ts";
 import {
   gitEnvironmentFor,
   IMAGE_GIT_HOOKS,
@@ -130,6 +131,7 @@ export function createWorkerHost(
   const imageHooks = existsSync(IMAGE_GIT_HOOKS) ? IMAGE_GIT_HOOKS : undefined;
   const warn = (message: string, fields: Record<string, unknown>) =>
     logger.warn(message, fields);
+  onGitShortage((fields) => warn("worker.git.short_of_resources", fields));
   // Only the image's own transport hands a list in.
   const imageList =
     overrides.gateway === undefined

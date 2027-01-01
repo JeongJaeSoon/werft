@@ -110,7 +110,7 @@ scheduler가 worker 컨테이너를 만들 때 읽는다. user, 경로, tmpfs �
 | --- | --- | --- |
 | `WORKER_CPUS` | `1` | worker당 CPU 몫(`0.01` 이상) |
 | `WORKER_MEMORY_MB` | `4608` | worker 하나의 메모리 MiB(`512` MiB transcript 복원 기준) |
-| `WORKER_PIDS_LIMIT` | `512` | worker 하나가 띄울 수 있는 PID 수 |
+| `WORKER_PIDS_LIMIT` | `512` | worker 하나가 띄울 수 있는 PID 수. worker 로그의 `worker.git.short_of_resources`에서 `processes_refused`가 1 이상이면 이 값에 닿은 것이니 올린다 |
 | `EXECUTION_DOCKER_USER` | `1000:1000` | 숫자 `uid[:gid]`(`0` 금지, `/workspace` 소유자와 일치) |
 | `EXECUTION_DOCKER_HOME_DIR` | `/home/worker` | tmpfs HOME 절대 경로 |
 | `EXECUTION_DOCKER_WORKSPACE_DIR` | `/workspace` | 세션 volume 마운트 절대 경로(worker에는 `WORKER_WORKSPACE_DIR`) |

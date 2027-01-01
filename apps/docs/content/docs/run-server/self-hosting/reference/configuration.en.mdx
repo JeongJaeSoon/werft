@@ -109,7 +109,7 @@ The scheduler reads these when it creates worker containers. Changing the user, 
 | --- | --- | --- |
 | `WORKER_CPUS` | `1` | CPU share per worker (`>= 0.01`) |
 | `WORKER_MEMORY_MB` | `4608` | Memory of one worker (MiB, sized for `512` MiB transcript resume) |
-| `WORKER_PIDS_LIMIT` | `512` | Number of PIDs one worker may start |
+| `WORKER_PIDS_LIMIT` | `512` | Number of PIDs one worker may start. Raise it when `processes_refused` is 1 or more in a `worker.git.short_of_resources` line of the worker log, which means this number was reached |
 | `EXECUTION_DOCKER_USER` | `1000:1000` | Numeric `uid[:gid]` (`0` rejected; must match `/workspace` owner) |
 | `EXECUTION_DOCKER_HOME_DIR` | `/home/worker` | tmpfs HOME absolute path |
 | `EXECUTION_DOCKER_WORKSPACE_DIR` | `/workspace` | Session volume mount path (passed as `WORKER_WORKSPACE_DIR`) |

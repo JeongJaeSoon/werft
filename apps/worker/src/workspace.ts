@@ -44,6 +44,7 @@ import {
   type Secret,
 } from "./git-environment.ts";
 import { type Collected, collect, collectTail } from "./git-output.ts";
+import { pastShortage } from "./git-shortage.ts";
 import {
   LOCAL_WORKSPACE_IDENTITY,
   writeLocalExcludes,
@@ -188,7 +189,12 @@ export function committedInstructionsOf(
 export type GitResult = { code: number; stdout: string; stderr: string };
 export type Git = (
   args: string[],
-  options?: { cwd?: string; network?: boolean },
+  options?: {
+    cwd?: string;
+    /** The directory a clone fills, emptied when git is run again. */
+    into?: string;
+    network?: boolean;
+  },
 ) => Promise<GitResult>;
 
 /**
@@ -289,8 +295,9 @@ export class GitWorkspace implements WorkspacePreparer {
       access === undefined ? [] : [access.token],
     );
     const git: Git = (args, options = {}) =>
-      runGit(args, {
+      runPreparingGit(args, {
         cwd: options.cwd ?? this.root,
+        into: options.into,
         egressTraceId: this.egressTraceId(),
         network: options.network === true ? remote : null,
         overrides,
@@ -463,8 +470,9 @@ export class GitWorkspace implements WorkspacePreparer {
     // git shows how far a fetch is where it is asked to, a terminal or not.
     const progress = { heard: () => void silence.refresh() };
     const git: Git = (args, options = {}) =>
-      runGit(args, {
+      runPreparingGit(args, {
         cwd: options.cwd ?? this.root,
+        into: options.into,
         egressTraceId: this.egressTraceId(),
         network: options.network === true ? remote : null,
         overrides: [],
@@ -508,7 +516,7 @@ export class GitWorkspace implements WorkspacePreparer {
               source,
               mirror,
             ],
-            { network: true, cwd: "/" },
+            { network: true, cwd: "/", into: mirror },
           ),
           "fetch",
         );
@@ -569,7 +577,7 @@ export class GitWorkspace implements WorkspacePreparer {
     signal: AbortSignal,
   ): Promise<string> {
     const git: Git = (args) =>
-      runGit(args, {
+      runPreparingGit(args, {
         cwd: this.root,
         egressTraceId: this.egressTraceId(),
         network: null,
@@ -651,7 +659,7 @@ export class GitWorkspace implements WorkspacePreparer {
     signal: AbortSignal,
   ): Git {
     return (args, options = {}) =>
-      runGit(args, {
+      runPreparingGit(args, {
         cwd: options.cwd ?? this.root,
         network: null,
         overrides,
@@ -678,7 +686,7 @@ export class GitWorkspace implements WorkspacePreparer {
     );
     await writeLocalExcludes(this.root);
     await check(
-      runGit(
+      runPreparingGit(
         ["commit", "--quiet", "--allow-empty", "-m", "Werft: empty workspace"],
         {
           cwd: this.root,
@@ -841,7 +849,7 @@ export class GitWorkspace implements WorkspacePreparer {
           // `/`, read-only: the mount above the root is the engine's to write
           // (the Kubernetes backend), so a git looking for a repository from
           // there could find a config the last engine planted.
-          { network: true, cwd: "/" },
+          { network: true, cwd: "/", into: staging },
         );
       let cloned = await cloneOf(["--branch", branch]);
       // A restore onto a moved remote goes on from its default branch.
@@ -926,6 +934,7 @@ export class GitWorkspace implements WorkspacePreparer {
         network: true,
         // Outside the checkout and its mount, as for the clone.
         cwd: "/",
+        into: mirror,
       }),
       "fetch",
     );
@@ -1349,6 +1358,15 @@ export async function runGit(
     stdout: new TextDecoder().decode(result.stdout),
     stderr: result.stderr,
   };
+}
+
+/** `runGit` for what readies a workspace, which a short shortage must not end. */
+export function runPreparingGit(
+  args: string[],
+  { into, ...options }: GitRunOptions & { into?: string | undefined },
+): Promise<GitResult> {
+  const run = () => runGit(args, options);
+  return pastShortage(args, run, options.signal, into);
 }
 
 /**
