@@ -22,6 +22,7 @@ import {
 } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
@@ -81,6 +82,16 @@ export const users = pgTable(
     disabledAt: timestamp("disabled_at", { withTimezone: true }),
     // Null until the console saves one; Slack then tells them in English.
     locale: text().$type<UserLocale>(),
+    /**
+     * The address they had until an invite took it to a new account. `email`
+     * then holds one that nobody has, and this is what is shown of them.
+     */
+    formerEmail: text("former_email"),
+    /**
+     * The new account their address, or a sign-in of theirs, went to. Theirs
+     * stays as it was left, and is never turned on again.
+     */
+    succeededBy: uuid("succeeded_by").references((): AnyPgColumn => users.id),
   },
   (table) => [
     // The unique above is case-sensitive, so lower-casing has to be a fact of
@@ -225,7 +236,10 @@ export const loginMethods = pgTable(
      * way in, or a row of an older release. `confirmsPerson` reads it.
      */
     confirmed: boolean(),
-    /** Set when the person unlinked it; the row stays. */
+    /**
+     * Set when the person unlinked it, or when an invite took it to a new
+     * account, which `deleted_by` then is; the row stays.
+     */
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     deletedBy: uuid("deleted_by"),
   },
