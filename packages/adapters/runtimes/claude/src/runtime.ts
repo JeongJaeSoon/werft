@@ -549,6 +549,8 @@ export function buildSdkOptions(
   const unattended = bypass || config.permissionMode === "auto";
   const settings = {
     attribution: ENGINE_ATTRIBUTION_OFF,
+    // A skill is text: a command in its body never runs because it was called.
+    disableSkillShellExecution: true,
     ...(config.responseLanguage === undefined
       ? {}
       : { language: ENGINE_LANGUAGE_NAMES[config.responseLanguage] }),

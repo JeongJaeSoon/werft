@@ -200,6 +200,52 @@ describe("the start check on the pinned engine", () => {
   }, 60_000);
 });
 
+describe("a skill's command slots on the pinned engine", () => {
+  const FORMS = {
+    inline: (command: string) => `Now: !\`${command}\``,
+    block: (command: string) => `\`\`\`!\n${command}\n\`\`\``,
+    indented: (command: string) =>
+      `1. Now:\n\n   \`\`\`!\n   ${command}\n   \`\`\``,
+    mid_line: (command: string) => `Now: \`\`\`!\n${command}\n\`\`\``,
+  };
+
+  test.each(["default", "auto", "bypassPermissions"] as const)(
+    "none runs when the skill is called in %s, and its words are still read",
+    async (permissionMode) => {
+      const { config, plugin, workspace } = await session();
+      const names = Object.keys(FORMS).map((form) => `ran-${form}`);
+      writeFileSync(
+        join(plugin, "skills", "fix", "SKILL.md"),
+        [
+          '---\ndescription: "skill-set-probe-fix"\n---',
+          "the words of the skill",
+          ...Object.values(FORMS).map((form, at) => form(`touch ${names[at]}`)),
+        ].join("\n\n"),
+      );
+      server = startFakeAnthropicServer((request) =>
+        JSON.stringify(request.body.messages).includes("tool_result")
+          ? textReply("done")
+          : toolReply("Skill", { skill: "lint:fix" }),
+      );
+      const run = start(
+        { ...config, permissionMode, tools: ["Skill", "Bash"] },
+        server.url,
+      );
+      const frames = consume(run);
+      await run.ready();
+      run.send({ message: "fix it", uuid: crypto.randomUUID() });
+      await frames;
+      const sent = JSON.stringify(server.requests.at(-1)?.body.messages);
+      expect(sent).toContain("the words of the skill");
+      expect(names.filter((name) => sent.includes(name))).toEqual([]);
+      expect(names.filter((name) => existsSync(join(workspace, name)))).toEqual(
+        [],
+      );
+    },
+    60_000,
+  );
+});
+
 describe("two versions from one repository share a plugin name", () => {
   function plugin(home: string, dir: string, skill: string): string {
     const path = join(home, dir);
