@@ -249,9 +249,16 @@ describe("[보안] an owner blocked as Slack deactivated their account", () => {
     ["open", "the primary owner", false],
     ["closed", "the primary owner", true],
     ["closed", "another owner", false],
+    ["closed", "the primary owner, who has none", false],
   ] as const)(
     "the status says they are blocked, and whether they come in all the same: passwords %s, held by %s",
     async (passwords, holder, comesIn) => {
+      if (holder === "the primary owner, who has none") {
+        await db
+          .update(users)
+          .set({ passwordHash: null })
+          .where(eq(users.id, idOf(owner)));
+      }
       if (passwords === "closed") {
         await closePasswords(
           idOf(

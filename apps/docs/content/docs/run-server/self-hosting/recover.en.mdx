@@ -126,7 +126,7 @@ Stopping the scheduler does not end the workers that are running.
 
 If the [primary owner](/members#primary-owner) knows their password, they sign in with **Emergency login** on the console's `/login` and turn off or fix the broken provider under **Workspace settings > Manage > Sign-in**. Only when that is not possible, use the commands below in the API container.
 
-1. Look at the current state. `email` in `emergency_login` is the person who can use the emergency login, and `ready` says whether the primary owner can come in with a password now. When `login_blocked` is `true`, the primary owner's [login is blocked](/members) because their account was turned off in the company's login service or Slack. If password login is open, `ready` is `false` then too, and comes back once the block is lifted. While password login is closed, the emergency login works even when it is blocked.
+1. Look at the current state. `email` in `emergency_login` is the person who can use the emergency login, and `ready` says whether the primary owner can come in with a password now. When `login_blocked` is `true`, the primary owner's [login is blocked](/members) because their account was turned off in the company's login service or Slack. If password login is open, `ready` is `false` then too, and comes back once the block is lifted. While password login is closed, a blocked primary owner can still come in, but only with the emergency login, so both show `true`. Without a password, `ready` is `false` here as well.
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
