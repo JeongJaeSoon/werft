@@ -47,15 +47,12 @@ const UNCHECKED_HANDLERS: readonly string[] = [
   "markSessionEndingSeen",
   "markWaitSeen",
   "readViewMark",
-  "refuseConversationHideRequest",
   "resolvePackageAlert",
-  "restoreHiddenConversation",
   "revokeInvite",
   "revokeLoginSession",
   "skipTaskProposal",
   "streamConsoleEvents",
   "streamSessionEvents",
-  "withdrawConversationHideRequest",
 ];
 
 const API_DIR = import.meta.dir;

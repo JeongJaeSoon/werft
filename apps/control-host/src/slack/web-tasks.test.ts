@@ -528,7 +528,7 @@ test("[보안] a message whose topic was hidden before its task opened opens non
     await uploaded("hidden.csv"),
   ]);
   const { turnId } = await w.runNext(SPAWN);
-  await hidingBy(w.db, w.world.workspaceId, w.admin).hide(topic_id);
+  await hidingBy(w.db, w.world.workspaceId, callerOf(me)).hide(topic_id);
   const before = await sessions();
   await w.endings();
   expect(await sessions()).toBe(before);
@@ -839,7 +839,7 @@ test("[보안] a draft of a hidden topic can no longer be started", async () => 
     "SELECT topic_id FROM conversation_turns WHERE id = $1",
     [turnId],
   );
-  const hiding = hidingBy(w.db, w.world.workspaceId, w.admin);
+  const hiding = hidingBy(w.db, w.world.workspaceId, callerOf(me));
   await hiding.hide(rows[0]?.topic_id as never);
   await expect(start(turnId, DRAFTED)).rejects.toMatchObject({
     code: "NOT_FOUND",

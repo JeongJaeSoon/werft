@@ -1,5 +1,6 @@
 import {
   bookedDeletions,
+  createChannelOwners,
   createDatabaseAgentAuthority,
   createPostgresConversationCalls,
   createPostgresConversationHiding,
@@ -100,14 +101,12 @@ export function conversationConsoleRoutes(deps: {
   endingNotices: EndingNoticeService;
   accountNotices: AccountNoticeService;
   deletionRecords: Parameters<typeof createPostgresConversationHiding>[1];
-  /** Names a hidden conversation's channel. */
-  channels: SessionStartChannels;
+  /** Tells whether an owner is in one, as it is deleted. */
+  channelMembers: Parameters<typeof createChannelOwners>[1];
   moves: DmMoves;
 }): {
   register: (router: ApiRouter) => void;
   deletions: {
-    /** For a sign-in that comes back with the proof a deletion asks for. */
-    scheduleDeletion: ConversationHidingService["scheduleDeletion"];
     /** For the notice to a new primary owner. */
     bookedDeletions: (
       workspaceId: string,
@@ -118,15 +117,22 @@ export function conversationConsoleRoutes(deps: {
       since: Date,
     ) => ReturnType<typeof releasedDeletions>;
   };
-  /** Whose one-to-one conversation it is, for what else is shown there. */
-  directMessages: Pick<DirectMessageReadService, "readTopic">;
+  talks: {
+    /** Whose one-to-one conversation it is, for what else is shown there. */
+    directMessages: Pick<DirectMessageReadService, "readTopic">;
+    hiding: Pick<ConversationHidingService, "sessionsSeen">;
+  };
 } {
   const { db, authorization, agents, catalog, stoppedWaits } = deps;
   const { postTexts, auditPostTexts } = deps.postTexts;
   const hiding = createConversationHidingService({
     authorization,
-    store: createPostgresConversationHiding(db, deps.deletionRecords),
-    channels: deps.channels,
+    store: createPostgresConversationHiding(
+      db,
+      deps.deletionRecords,
+      createChannelOwners(db, deps.channelMembers),
+    ),
+    channels: deps.startChannels,
   });
   const judgments = createJudgmentReviewService({
     authorization,
@@ -207,9 +213,8 @@ export function conversationConsoleRoutes(deps: {
     teamTalks: createPostgresTeamTalkReadStore(db),
   });
   return {
-    directMessages,
+    talks: { directMessages, hiding },
     deletions: {
-      scheduleDeletion: hiding.scheduleDeletion,
       bookedDeletions: (workspaceId) => bookedDeletions(db, workspaceId),
       releasedDeletions: (workspaceId, since) =>
         releasedDeletions(db, workspaceId, since),

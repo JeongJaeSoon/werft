@@ -176,6 +176,7 @@ describe("an agent's memory refusals over the real policy and store", () => {
       readers: {
         viewerFor: (caller) => viewerFor(deps.authorization, caller),
         dmConversation: createPostgresDirectMessageReadStore(db).dmConversation,
+        sessionsSeen: async () => [],
         channelNamed: async () => null,
         membersAlone: async () => false,
       },

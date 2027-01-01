@@ -1,15 +1,14 @@
 import {
-  type ConversationDeleteReason,
   type ConversationHidingResponse,
+  type DeleteConversationRequest,
   type HiddenConversationView,
   type HideConversationRequest,
   type HidingConversationView,
-  type ListConversationHideRequestsResponse,
+  type HidingRefusalReason,
   type ListHiddenConversationsQuery,
   type ListHiddenConversationsResponse,
   type PreviewConversationHidingResponse,
-  type RequestConversationHidingRequest,
-  type RequestConversationHidingResponse,
+  type RestoreHiddenConversationRequest,
   slackMessageUrl,
 } from "@werft-ai/contracts";
 import {
@@ -20,23 +19,19 @@ import {
   SessionServiceError,
   wouldAllow,
 } from "../access-control/index.ts";
-import type {
-  ReauthProof,
-  ReauthRefusal,
-} from "../access-control/ports/reauth-proof.ts";
 import {
   type SessionStartChannels,
   startChannelReads,
   viewerFor,
 } from "../sessions/index.ts";
+import type { ConversationRefusal } from "./conversation-authority.ts";
 import type {
   ConversationHidingStore,
-  HiddenChange,
   HiddenConversationRow,
-  HidingAct,
   HidingConversation,
   HidingReader,
   HidingRef,
+  HidingRefused,
 } from "./ports/conversation-hiding-store.ts";
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
@@ -61,6 +56,12 @@ export function hidingRefOf(pasted: string): HidingRef | null {
   }
   const id = UUID.exec(lower)?.[0];
   return id === undefined ? null : { by: "id", id };
+}
+
+function refOf(conversation: string): HidingRef {
+  const ref = hidingRefOf(conversation);
+  if (ref === null) throw NOT_FOUND();
+  return ref;
 }
 
 const conversationView = (
@@ -94,7 +95,6 @@ const conversationView = (
     waiting_count: session.waiting,
   })) as HidingConversationView["sessions"],
   in_channel_summary: found.summarized,
-  memory_file_count: found.memoryFiles,
   pull_request_urls: found.pullRequests,
   routine_count: found.routines.length,
   routines: found.routines
@@ -105,79 +105,114 @@ const conversationView = (
       name,
     })) as HidingConversationView["routines"],
   unsettled_work: found.unsettled,
+  threads_stay: found.threadsStay,
 });
 
 function hiddenView(
   row: HiddenConversationRow,
-  { all }: Pick<HidingReader, "all">,
   conversation: HidingConversationView | null,
 ): HiddenConversationView {
+  const { rights } = row;
+  const hidden = row.state === "hidden";
   return {
     id: row.id,
     state: row.state,
-    reason: row.reason,
     hidden_at: row.hiddenAt.toISOString(),
     hidden_by_user_id:
       row.hiddenByUserId as HiddenConversationView["hidden_by_user_id"],
-    delete_reason: row.deleteReason,
+    // An owner's own word, which the notices do not tell either.
+    delete_reason: rights.delete === "owner_only" ? null : row.deleteReason,
     delete_by_user_id:
       row.deleteByUserId as HiddenConversationView["delete_by_user_id"],
     delete_after: row.deleteAfter?.toISOString() ?? null,
     deleted_at: row.deletedAt?.toISOString() ?? null,
     deletion_released_at: row.deletionReleasedAt?.toISOString() ?? null,
     name_id: row.nameId,
-    restorable: row.state === "hidden" && (all || conversation !== null),
+    restorable: hidden && rights.hide === null,
+    deletable: hidden && rights.delete === null,
+    justification_required: rights.writtenReason,
     deletion_cancellable: row.callableOff,
+    returns_when_cancelled: row.returnsWhenCalledOff,
     conversation,
   };
 }
 
-const ALREADY_HIDDEN = () =>
-  new SessionServiceError(
-    "REQUEST_STALE",
-    "This conversation is already hidden",
-    undefined,
-    { reason_code: "already_hidden" },
-  );
+const REFUSED: Readonly<
+  Record<
+    Exclude<ConversationRefusal, "not_found">,
+    { reason: HidingRefusalReason; message: string }
+  >
+> = {
+  owner_only: {
+    reason: "role",
+    message: "Only an owner of the workspace does this",
+  },
+  primary_owner_only: {
+    reason: "primary_owner_only",
+    message: "Only the primary owner does this",
+  },
+  unseen: {
+    reason: "conversation_unseen",
+    message: "Only a person who may see the conversation does this",
+  },
+  owner_in_channel: {
+    reason: "owner_in_channel",
+    message:
+      "An owner is in the conversation's private channel; one who is deletes it",
+  },
+  owner_in_share: {
+    reason: "owner_in_share",
+    message:
+      "An owner is among those the session is shared with; one who is deletes it",
+  },
+  channel_unknown: {
+    reason: "channel_unknown",
+    message:
+      "Who is in the conversation's private channel could not be confirmed; invite the app to the channel again, then try again",
+  },
+};
 
-function settled(change: HiddenChange): void {
-  switch (change.outcome) {
-    case "done":
-      return;
-    case "not_found":
-      throw NOT_FOUND();
-    case "primary_owner_only":
+/** Why the caller may not, for a conversation they may know of. */
+const refusalOf = (refusal: ConversationRefusal | null) =>
+  // Not found to do one thing, and there to do the other.
+  refusal === null
+    ? null
+    : REFUSED[refusal === "not_found" ? "unseen" : refusal].reason;
+
+/** `inHidden`: what a conversation that is hidden already answers. */
+function refuse(refused: HidingRefused, inHidden = "wrong_state"): never {
+  switch (refused.outcome) {
+    case "refused": {
+      if (refused.refusal === "not_found") throw NOT_FOUND();
+      const { reason, message } = REFUSED[refused.refusal];
+      throw new SessionServiceError("FORBIDDEN", message, undefined, {
+        reason_code: reason,
+      });
+    }
+    case "reason_required":
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only the primary owner does this",
+        refused.written
+          ? "The person this conversation was with has left; say why in a justification"
+          : "Choose a reason for the deletion",
         undefined,
-        { reason_code: "primary_owner_only" },
-      );
-    case "owner_only":
-      throw new SessionServiceError(
-        "FORBIDDEN",
-        "Only an owner of the workspace does this",
-        undefined,
-        { reason_code: "role" },
-      );
-    case "scheduled_by_another":
-      throw new SessionServiceError(
-        "FORBIDDEN",
-        "Only the person who scheduled the deletion and the primary owner can cancel it",
-        undefined,
-        { reason_code: change.outcome },
+        {
+          reason_code: refused.written
+            ? "justification_required"
+            : "reason_required",
+        },
       );
     case "wrong_state":
       throw new SessionServiceError(
         "REQUEST_STALE",
         "The state of this hidden conversation does not allow this",
         undefined,
-        { reason_code: "wrong_state", state: change.state },
+        { reason_code: inHidden, state: refused.state },
       );
   }
 }
 
-/** Hiding conversations and bringing them back, and what people ask of it. */
+/** Hiding and deleting conversations, and bringing them back. */
 export function createConversationHidingService(deps: {
   authorization: AuthorizationPolicy;
   store: ConversationHidingStore;
@@ -219,28 +254,32 @@ export function createConversationHidingService(deps: {
 
   async function rowViewsOf(
     caller: Caller,
-    reader: HidingReader,
     rows: readonly HiddenConversationRow[],
   ): Promise<HiddenConversationView[]> {
     const views = await viewsOf(
       caller,
       rows.map((row) => row.conversation),
     );
-    return rows.map((row, index) =>
-      hiddenView(row, reader, views[index] ?? null),
-    );
+    return rows.map((row, index) => hiddenView(row, views[index] ?? null));
   }
 
-  /** The signed-in person asking, once the policy lets them. */
+  /**
+   * The signed-in person asking, once the policy lets them. Which
+   * conversations are theirs to act on is the store's to judge.
+   */
   async function person(
     caller: Caller,
-    action:
-      | "conversation.hide"
-      | "conversation.hide_request"
-      | "conversation.delete",
-  ) {
+    action: "conversation.hide" | "conversation.delete" = "conversation.hide",
+    justification?: string,
+  ): Promise<HidingReader> {
     const workspace = { kind: "workspace", id: caller.ownerId } as const;
-    await requirePermitted(authorization, caller, action, workspace);
+    await requirePermitted(
+      authorization,
+      caller,
+      action,
+      workspace,
+      justification,
+    );
     const userId = caller.actor?.userId;
     if (!userId) throw NOT_FOUND();
     return {
@@ -250,15 +289,15 @@ export function createConversationHidingService(deps: {
     };
   }
 
-  async function admin(caller: Caller): Promise<HidingReader> {
-    const who = await person(caller, "conversation.hide");
-    return { ...who, all: await store.isPrimaryOwner(who) };
-  }
-
-  const act = async (caller: Caller): Promise<HidingAct> => ({
-    ...(await admin(caller)),
+  const act = async (
+    caller: Caller,
+    action: "conversation.hide" | "conversation.delete",
+    justification?: string,
+  ) => ({
+    ...(await person(caller, action, justification)),
     principal: caller,
     receiptId: newId(),
+    reasonWritten: justification !== undefined,
   });
 
   async function get(
@@ -267,13 +306,9 @@ export function createConversationHidingService(deps: {
     hiddenId: string,
   ): Promise<HiddenConversationView> {
     const row = await store.find({ ...reader, hiddenId });
-    const [view] = row ? await rowViewsOf(caller, reader, [row]) : [];
+    const [view] = row ? await rowViewsOf(caller, [row]) : [];
     if (view === undefined) throw NOT_FOUND();
-    if (reader.all) return view;
-    return {
-      ...view,
-      primary_owner_told: await store.tellsPrimaryOwner(reader.workspaceId),
-    };
+    return view;
   }
 
   return {
@@ -281,36 +316,45 @@ export function createConversationHidingService(deps: {
       caller: Caller,
       conversation: string,
     ): Promise<PreviewConversationHidingResponse> {
-      const reader = await admin(caller);
-      const ref = hidingRefOf(conversation);
-      const found = ref && (await store.preview({ ...reader, ref }));
-      if (found === null || found.outcome === "not_found") throw NOT_FOUND();
+      const reader = await person(caller);
+      const found = await store.preview({
+        ...reader,
+        ref: refOf(conversation),
+      });
+      if (found.outcome === "not_found") throw NOT_FOUND();
       if (found.outcome === "hidden") {
         return { state: "hidden", hidden_id: found.hiddenId };
       }
       const [conversationShown = null] = await viewsOf(caller, [
         found.conversation,
       ]);
-      return { state: "shown", conversation: conversationShown };
+      return {
+        state: "shown",
+        hide_refusal: refusalOf(found.rights.hide),
+        delete_refusal: refusalOf(found.rights.delete),
+        justification_required: found.rights.writtenReason,
+        already_hidden: found.hiddenWithAnother,
+        conversation: conversationShown,
+      };
+    },
+
+    /** One there is no such conversation of answers as one they may not see. */
+    async sessionsSeen(
+      caller: Caller,
+      conversation: string,
+    ): Promise<string[]> {
+      const reader = await person(caller);
+      const ref = hidingRefOf(conversation);
+      return ref === null ? [] : store.sessionsSeen({ ...reader, ref });
     },
 
     async hide(
       caller: Caller,
-      request: HideConversationRequest,
+      { conversation, justification }: HideConversationRequest,
     ): Promise<HiddenConversationView> {
-      const by = await act(caller);
-      let what: Parameters<ConversationHidingStore["hide"]>[0];
-      if ("hide_request_id" in request) {
-        what = { ...by, requestId: request.hide_request_id };
-      } else {
-        const ref = hidingRefOf(request.conversation);
-        if (ref === null) throw NOT_FOUND();
-        const { reason, keep_session_ids: keep } = request;
-        what = { ...by, ref, reason, keep };
-      }
-      const hidden = await store.hide(what);
-      if (hidden.outcome === "not_found") throw NOT_FOUND();
-      if (hidden.outcome === "already_hidden") throw ALREADY_HIDDEN();
+      const by = await act(caller, "conversation.hide", justification);
+      const hidden = await store.hide({ ...by, ref: refOf(conversation) });
+      if (hidden.outcome !== "hidden") refuse(hidden, "already_hidden");
       return get(caller, by, hidden.hiddenId);
     },
 
@@ -318,151 +362,77 @@ export function createConversationHidingService(deps: {
       caller: Caller,
       { cursor, limit }: ListHiddenConversationsQuery,
     ): Promise<ListHiddenConversationsResponse> {
-      const reader = await admin(caller);
+      const reader = await person(caller);
       const page = await store.list({ ...reader, cursor, limit });
       return {
-        items: await rowViewsOf(caller, reader, page.items),
+        items: await rowViewsOf(caller, page.items),
         next_cursor: page.nextCursor,
       };
     },
 
-    async get(
+    get: async (
       caller: Caller,
       hiddenId: string,
-    ): Promise<HiddenConversationView> {
-      return get(caller, await admin(caller), hiddenId);
-    },
+    ): Promise<HiddenConversationView> =>
+      get(caller, await person(caller), hiddenId),
 
-    async restore(caller: Caller, hiddenId: string): Promise<void> {
-      settled(await store.restore({ ...(await act(caller)), hiddenId }));
-    },
-
-    /**
-     * Books the deletion for an owner, who the caller has checked may do it
-     * and just proved who they are; answers why the proof no longer holds,
-     * null once it is booked.
-     */
-    async scheduleDeletion(
+    async restore(
       caller: Caller,
-      input: {
-        hiddenId: string;
-        reason: ConversationDeleteReason;
-        sessionCount: number;
-        proof: ReauthProof;
-      },
-    ): Promise<ReauthRefusal | null> {
-      const userId = caller.actor?.userId;
-      if (!userId) throw NOT_FOUND();
-      const change = await store.scheduleDeletion({
-        workspaceId: caller.ownerId,
-        userId,
-        ...(await viewerFor(authorization, caller)),
-        principal: caller,
-        ...input,
+      hiddenId: string,
+      { justification }: RestoreHiddenConversationRequest,
+    ): Promise<void> {
+      const by = await act(caller, "conversation.hide", justification);
+      const change = await store.restore({ ...by, hiddenId });
+      if (change.outcome !== "done") refuse(change);
+    },
+
+    /** Out of sight at once, and deleted once the days are over. */
+    async delete(
+      caller: Caller,
+      request: DeleteConversationRequest,
+    ): Promise<HiddenConversationView> {
+      const written = "justification" in request;
+      const by = await act(
+        caller,
+        "conversation.delete",
+        written ? request.justification : undefined,
+      );
+      const booked = await store.scheduleDeletion({
+        ...by,
+        ref: refOf(request.conversation),
+        reason: written ? null : request.reason,
       });
-      switch (change.outcome) {
-        case "sender_changed":
-        case "other_account":
-        case "already_used":
-        case "method_unconfirmed":
-          return change.outcome;
-        case "sessions_changed":
-          throw new SessionServiceError(
-            "REQUEST_STALE",
-            "Other sessions are hidden with this conversation now",
-            undefined,
-            { reason_code: change.outcome },
-          );
-        default:
-          settled(change);
-          return null;
-      }
+      if (booked.outcome !== "hidden") refuse(booked);
+      return get(caller, by, booked.hiddenId);
     },
 
     async cancelDeletion(caller: Caller, hiddenId: string): Promise<void> {
-      settled(
-        await store.cancelDeletion({
-          ...(await person(caller, "conversation.delete")),
-          hiddenId,
-          principal: caller,
-          receiptId: newId(),
-        }),
-      );
-    },
-
-    async requests(
-      caller: Caller,
-    ): Promise<ListConversationHideRequestsResponse> {
-      const { workspaceId } = await person(caller, "conversation.hide");
-      return {
-        items: (await store.requests(workspaceId)).map((row) => ({
-          id: row.id,
-          requested_by_user_id: row.requestedByUserId,
-          requested_at: row.requestedAt.toISOString(),
-          reason: row.reason,
-        })) as ListConversationHideRequestsResponse["items"],
-      };
-    },
-
-    async refuse(caller: Caller, requestId: string): Promise<void> {
-      if (!(await store.refuse({ ...(await act(caller)), requestId }))) {
-        throw NOT_FOUND();
-      }
+      const by = await act(caller, "conversation.delete");
+      const change = await store.cancelDeletion({ ...by, hiddenId });
+      if (change.outcome !== "done") refuse(change);
     },
 
     async told(
       caller: Caller,
       conversationId: string,
     ): Promise<ConversationHidingResponse> {
-      const reader = await person(caller, "conversation.hide_request");
-      const ref = { by: "id", id: conversationId } as const;
-      const told = await store.toldOf({ ...reader, ref });
-      return {
-        may_request: told.mayAsk,
-        request: told.request && {
-          id: told.request.id,
-          requested_at: told.request.requestedAt.toISOString(),
-        },
-        hidden: told.hidden && {
-          hidden_at: told.hidden.hiddenAt.toISOString(),
-          requested_at: told.hidden.requestedAt?.toISOString() ?? null,
-          restored_by: told.hidden.restoredBy,
-          deletion: told.hidden.deletion,
-          in_slack: told.hidden.inSlack,
-        },
-      };
-    },
-
-    async request(
-      caller: Caller,
-      {
-        conversation_id: conversationId,
-        reason,
-      }: RequestConversationHidingRequest,
-    ): Promise<RequestConversationHidingResponse> {
-      const asked = await store.ask({
-        ...(await person(caller, "conversation.hide_request")),
+      const { mayHide, mayDelete, hidden } = await store.toldOf({
+        ...(await person(caller)),
         ref: { by: "id", id: conversationId },
-        reason,
-        requestId: newId(),
       });
-      if (asked === null) throw NOT_FOUND();
       return {
-        request: {
-          id: asked.id,
-          requested_at: asked.requestedAt.toISOString(),
+        may_hide: mayHide,
+        may_delete: mayDelete,
+        hidden: hidden && {
+          id: hidden.id,
+          hidden_at: hidden.hiddenAt.toISOString(),
+          restored_by: hidden.restoredBy,
+          delete_after: hidden.deleteAfter?.toISOString() ?? null,
+          returns_when_cancelled: hidden.returnsWhenCalledOff,
+          deletion: hidden.deletion,
+          in_slack: hidden.inSlack,
         },
       };
-    },
-
-    async withdraw(caller: Caller, requestId: string): Promise<void> {
-      const { workspaceId, userId } = await person(
-        caller,
-        "conversation.hide_request",
-      );
-      if (!(await store.withdraw({ workspaceId, userId, requestId }))) {
-        throw NOT_FOUND();
-      }
     },
   };
 }

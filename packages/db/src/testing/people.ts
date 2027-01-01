@@ -38,7 +38,16 @@ export async function person(
     sql`INSERT INTO memberships (workspace_id, user_id, role)
         VALUES (${workspaceId}, ${userId}, ${role})`,
   );
-  return callerFor(
+  return signedIn(workspaceId, role, userId);
+}
+
+/** The user as they sign in to the console. */
+export const signedIn = (
+  workspaceId: string,
+  role: WorkspaceRole,
+  userId: string,
+): Caller =>
+  callerFor(
     {
       kind: "user",
       id: userId,
@@ -49,7 +58,6 @@ export async function person(
     { kind: "web" },
     randomUUID(),
   );
-}
 
 export const idOf = (caller: Caller) => caller.actor?.userId ?? "";
 

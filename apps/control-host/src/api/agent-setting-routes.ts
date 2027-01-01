@@ -26,6 +26,7 @@ import {
   type AuthorizationPolicy,
   type ChannelReadAudience,
   type ChannelSharingReadable,
+  type ConversationHidingService,
   channelSharingNow,
   createAgentBudgetAlertService,
   createAgentBudgetService,
@@ -96,6 +97,8 @@ export function agentSettingRoutes(deps: {
   routineCards: Pick<RoutineCards, "press">;
   sessions: Pick<SessionService, "getSession">;
   directMessages: Pick<DirectMessageReadService, "readTopic">;
+  /** For the memory that a conversation's sessions wrote. */
+  hiding: Pick<ConversationHidingService, "sessionsSeen">;
   deletionRecords: DeletionRecords;
   /** Turning the assistant on seals a key of the server's own. */
   secretKey: SecretBox;
@@ -118,6 +121,7 @@ export function agentSettingRoutes(deps: {
     readers: {
       viewerFor: (caller) => viewerFor(authorization, caller),
       dmConversation: createPostgresDirectMessageReadStore(db).dmConversation,
+      sessionsSeen: deps.hiding.sessionsSeen,
       channelNamed: (question) => deps.startChannels.named(question),
       async membersAlone(channel) {
         const [sharing, outsiders] = await Promise.all([

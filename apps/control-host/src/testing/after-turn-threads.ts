@@ -291,6 +291,7 @@ export function afterTurnThreads(open: () => Promise<PGlite>) {
     exec: (text: string) => client.exec(text),
     work,
     turn,
+    write,
     sayAfter,
     passes,
   };

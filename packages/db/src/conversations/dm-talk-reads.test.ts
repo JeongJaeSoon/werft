@@ -28,8 +28,8 @@ import { asks, PERMISSION, QUESTION } from "../testing/asking-session.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
+import { actIn, hiddenBy } from "../testing/hiding.ts";
 import { leavesWork } from "../testing/left-work.ts";
-import { idOf, person } from "../testing/people.ts";
 import { createPostgresConversationAccess } from "./conversation-access.ts";
 import { createPostgresConversationCalls } from "./conversation-call-store.ts";
 import { createPostgresConversationReadToolStore } from "./conversation-read-tools.ts";
@@ -245,6 +245,142 @@ describe("a DM read as one talk", () => {
           : [],
       ),
     ).toEqual([[null, ["out/table.csv"]]]);
+  });
+
+  test("tells of work left running what could not wait and its end, never news on the way", async () => {
+    const dm = await world.person({ linked: false });
+    const asked = await askedFor(dm, "build it");
+    await ended(asked.sessionId, 1, "Building.");
+    // Its worker still runs it, and nothing is saved.
+    await client.query(
+      `UPDATE sessions s SET checkpoint_pending_reason = 'background_writer',
+         checkpoint_pending_attempt_id = (SELECT attempt_id FROM turns t
+           WHERE t.session_id = s.id AND t.sequence = 1)
+       WHERE s.id = $1`,
+      [asked.sessionId],
+    );
+    const on = { running: true, failed: false };
+    await work.saidAfter(asked.sessionId, 1, "Halfway.", on);
+    await work.saidAfter(asked.sessionId, 1, "A shard failed.", {
+      ...on,
+      failed: true,
+    });
+    await work.saidAfter(asked.sessionId, 1, "Nearly.", on);
+    const told = ["build it", "> Building.", "> A shard failed."];
+    expect(linesOf(await talkOf(dm))).toEqual(told);
+    await work.saidAfter(asked.sessionId, 1, "Built.", {
+      running: false,
+      failed: false,
+    });
+    expect(linesOf(await talkOf(dm))).toEqual([...told, "> Built."]);
+  });
+
+  test("tells all that was held of work that was stopped as one answer cut short, though the next turn was cancelled", async () => {
+    const dm = await world.person({ linked: false });
+    const asked = await askedFor(dm, "build it");
+    await ended(asked.sessionId, 1, "Building.");
+    await client.query(
+      `UPDATE sessions s SET checkpoint_pending_reason = 'background_writer',
+         checkpoint_pending_attempt_id = (SELECT attempt_id FROM turns t
+           WHERE t.session_id = s.id AND t.sequence = 1)
+       WHERE s.id = $1`,
+      [asked.sessionId],
+    );
+    const on = { running: true, failed: false };
+    await work.saidAfter(asked.sessionId, 1, "Halfway.", on);
+    await work.saidAfter(asked.sessionId, 1, "Nearly.", on);
+    await client.query(
+      `INSERT INTO turns (session_id, sequence, message, status, attempt_id, ended_at)
+       SELECT session_id, 2, 'how is it?', 'cancelled', attempt_id, now()
+       FROM turns WHERE session_id = $1 AND sequence = 1`,
+      [asked.sessionId],
+    );
+    expect(linesOf(await talkOf(dm))).toEqual(["build it", "> Building."]);
+    await client.query(
+      `INSERT INTO checkpoints (session_id, revision, manifest_ref,
+         manifest_sha256, committed_at)
+       VALUES ($1, 1, 'ref', 'sha', now() + interval '1 second')`,
+      [asked.sessionId],
+    );
+    const { items } = await talkOf(dm);
+    expect(
+      items.flatMap((item) =>
+        item.kind === "answer" && item.turn_id === "1"
+          ? [[item.text, item.status]]
+          : [],
+      ),
+    ).toEqual([
+      ["Building.", "completed"],
+      ["Halfway.\n\nNearly.", "interrupted"],
+    ]);
+
+    // What it says of work begun since is an answer of its own.
+    await client.query(
+      `UPDATE events SET created_at = now() - interval '1 minute'
+       WHERE session_id = $1`,
+      [asked.sessionId],
+    );
+    await client.query(
+      `UPDATE checkpoints SET committed_at = now() - interval '30 seconds'
+       WHERE session_id = $1`,
+      [asked.sessionId],
+    );
+    await work.saidAfter(asked.sessionId, 1, "Again.", on);
+    await client.query(
+      `INSERT INTO checkpoints (session_id, revision, manifest_ref,
+         manifest_sha256, committed_at)
+       VALUES ($1, 2, 'ref', 'sha', now() + interval '1 second')`,
+      [asked.sessionId],
+    );
+    expect(
+      linesOf(await talkOf(dm)).filter((line) =>
+        /Halfway|Again/.test(line ?? ""),
+      ),
+    ).toEqual(["> Halfway.\n\nNearly.", "> Again."]);
+  });
+
+  test("tells what was held of work that is over though a turn of the thread's own answered since, or told its whole result there", async () => {
+    const dm = await world.person({ linked: false });
+    const inThread = async (then: (sessionId: string) => Promise<unknown>) => {
+      const asked = await askedFor(dm, "build it");
+      await ended(asked.sessionId, 1, "Building.");
+      await work.saidAfter(asked.sessionId, 1, "Built.", {
+        running: true,
+        failed: false,
+      });
+      await work.saidInThread(dm, asked.sessionId, "how is it?");
+      await ended(asked.sessionId, 2, "It is built.");
+      // The same engine had both turns.
+      for (const table of ["events", "turns"]) {
+        await client.query(
+          `UPDATE ${table} SET attempt_id = $2,
+             ${table === "events" ? "source_sequence = id" : "sequence = sequence"}
+           WHERE session_id = $1`,
+          [asked.sessionId, `att-both-${asked.sessionId}`],
+        );
+      }
+      await then(asked.sessionId);
+      await client.query(
+        `INSERT INTO checkpoints (session_id, revision, manifest_ref,
+           manifest_sha256, committed_at)
+         VALUES ($1, 1, 'ref', 'sha', now() + interval '1 second')`,
+        [asked.sessionId],
+      );
+      return (await talkOf(dm)).items.flatMap((item) =>
+        item.kind === "answer" && item.session_id === asked.sessionId
+          ? [item.text]
+          : [],
+      );
+    };
+    expect(await inThread(async () => {})).toEqual(["Building.", "Built."]);
+    expect(
+      await inThread((sessionId) =>
+        work.saidAfter(sessionId, 2, "All of it passed.", {
+          running: false,
+          failed: false,
+        }),
+      ),
+    ).toEqual(["Building.", "Built."]);
   });
 
   test("tells what a thread's work said on its own after its turn, each once, and nothing after a turn of the thread's own", async () => {
@@ -565,36 +701,10 @@ describe("[보안] a DM's talk and threads", () => {
     await dm.decided(kept.turnId, "hi");
     const asked = await askedFor(dm, "look into the leak");
     await ended(asked.sessionId, 1, "The leak is there.");
-    const owner = await person(db, world.workspaceId, "owner");
-    await client.query(
-      "UPDATE workspaces SET primary_owner_user_id = $2 WHERE id = $1",
-      [world.workspaceId, idOf(owner)],
-    );
-    const hiding = createPostgresConversationHiding(db, "disabled");
-    const act = () => ({
-      workspaceId: world.workspaceId,
-      userId: idOf(owner),
-      viewer: {
-        userId: idOf(owner),
-        apiKeyId: null,
-        keyAgentId: null,
-        agentIds: [world.agentId],
-        privateChannels: [],
-      },
-      all: true,
-      principal: owner,
-      receiptId: randomUUID(),
-    });
-    let hidden: Awaited<ReturnType<typeof hiding.hide>> | undefined;
+    let hiddenId = "";
     const told = await toldBy(async () => {
-      hidden = await hiding.hide({
-        ...act(),
-        ref: { by: "id", id: asked.topicId },
-        reason: "sensitive",
-        keep: [],
-      });
+      hiddenId = await hiddenBy(db, world, dm.caller, asked.topicId);
     });
-    if (hidden?.outcome !== "hidden") throw new Error(hidden?.outcome);
     expect(told).toEqual([talkWord(dm)]);
     const read = await talkOf(dm);
     expect(linesOf(read)).toEqual(["hello"]);
@@ -606,10 +716,12 @@ describe("[보안] a DM's talk and threads", () => {
       limit: 50,
     });
     expect(messages.messages.map((message) => message.body)).toEqual(["hello"]);
-    const { hiddenId } = hidden;
-    expect(await toldBy(() => hiding.restore({ ...act(), hiddenId }))).toEqual([
-      talkWord(dm),
-    ]);
+    const hiding = createPostgresConversationHiding(db, "disabled");
+    expect(
+      await toldBy(() =>
+        hiding.restore({ ...actIn(world, dm.caller), hiddenId }),
+      ),
+    ).toEqual([talkWord(dm)]);
     expect(linesOf(await talkOf(dm))).toHaveLength(3);
   });
 

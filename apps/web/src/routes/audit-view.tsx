@@ -455,11 +455,11 @@ function Targets({
                               <Link
                                 to="/sessions/hidden/new"
                                 search={{ conversation: name }}
-                                aria-label={t("auditView.hideOf", {
+                                aria-label={t("auditView.deleteOf", {
                                   kind: said,
                                 })}
                               >
-                                {t("hiddenConversations.ok")}
+                                {t("hiddenConversations.delete")}
                               </Link>
                             </Button>
                           ) : null}

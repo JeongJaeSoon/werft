@@ -33,26 +33,21 @@ const HAD = {
   place: "thread",
   short_id: "0a1b2c3d",
 } as const;
-const HIDDEN: MemberNotice = {
-  kind: "conversation_hidden",
-  facts: {
-    ...HAD,
-    hidden_id: "h1",
-    hider_name: "Park",
-    requester_name: "Kim",
-    reason: "sensitive",
-  },
-};
-const SCHEDULED: MemberNotice = {
+const SCHEDULED = {
   kind: "conversation_deletion_scheduled",
   facts: {
     ...HAD,
     hidden_id: "h1",
     booker_name: "Park",
-    requester_name: "Kim",
+    requester_name: null,
     reason: "personal_data",
+    reason_written: false,
     delete_after: "2026-12-25T00:00:00.000Z",
   },
+} as const satisfies MemberNotice;
+const DELETING: MemberNotice = {
+  kind: "conversation_deletion_scheduled_yours",
+  facts: { ...HAD, delete_after: SCHEDULED.facts.delete_after },
 };
 const LINKED: MemberNotice = {
   kind: "login_method_linked",
@@ -215,88 +210,98 @@ describe("what a notice says", () => {
       "プライマリーオーナーが変わりました\nサーバーの運用者が、AcmeのプライマリーオーナーをあなたからKim さんに変更しました。心当たりがない場合は、ワークスペースオーナーに確認してください。",
     ],
     [
-      HIDDEN,
-      "ko",
-      "대화를 숨겼습니다\nPark 님이 대화를 숨겼습니다. 문서 에이전트와 나눈 스레드, 요청한 사람 Kim, 세션 ID 0a1b2c3d. 이유: 개인정보나 비밀값이 들어감. 아직 남아 있는 것: Slack에 올라간 글.",
-    ],
-    [
-      {
-        kind: "conversation_hide_done",
-        facts: { ...HAD, restored_by: "owner" },
-      },
-      "ko",
-      "부탁하신 대화를 숨겼습니다\n부탁하신 대화를 오너가 숨겼습니다(문서 에이전트와 나눈 스레드, 세션 ID 0a1b2c3d). 이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다. Slack에 쓴 글은 남아 있으니 필요하면 직접 삭제하세요. 다시 보아야 하면 오너에게 세션 ID를 알려 주세요.",
-    ],
-    [
       {
         kind: "conversation_hidden_yours",
-        facts: { ...HAD, place: "web", restored_by: "primary_owner" },
-      },
-      "en",
-      "An owner hid one of your conversations\nAn owner hid a session with 문서 (session ID 0a1b2c3d). You can no longer see it in the console, and the agent no longer reads it. If you need it back, give the primary owner the session ID.",
-    ],
-    [
-      { kind: "conversation_hide_refused", facts: { ...HAD, place: "dm" } },
-      "ja",
-      "依頼された会話は非表示になりません\n依頼された会話について、オーナーは非表示にしないことにしました（문서 との DM、セッション ID 0a1b2c3d）。会話はこれまでどおり閲覧でき、続きを書けます。必要なら、もう一度依頼できます。",
-    ],
-    ...(
-      [
-        [
-          "ko",
-          "부탁하신 대화를 숨기지 않기로 했습니다\n부탁하신 대화를 오너가 숨기지 않기로 했습니다(에이전트와 나눈 스레드, 세션 ID 0a1b2c3d). 대화는 지금처럼 보고 이어서 쓸 수 있습니다. 필요하면 다시 부탁할 수 있습니다.",
-        ],
-        [
-          "en",
-          "The conversation you asked about stays visible\nAn owner decided not to hide the conversation you asked about (thread with an agent, session ID 0a1b2c3d). You can see it and go on with it as before. You can ask again if you need to.",
-        ],
-        [
-          "ja",
-          "依頼された会話は非表示になりません\n依頼された会話について、オーナーは非表示にしないことにしました（エージェントとのスレッド、セッション ID 0a1b2c3d）。会話はこれまでどおり閲覧でき、続きを書けます。必要なら、もう一度依頼できます。",
-        ],
-      ] as const
-    ).map(([locale, text]) => [
-      {
-        kind: "conversation_hide_refused",
         facts: { ...HAD, agent_name: null },
       },
-      locale,
-      text,
-    ]),
+      "ko",
+      "대화 하나를 오너가 숨겼습니다\n에이전트와 나눈 스레드 하나를 오너가 숨겼습니다(세션 ID 0a1b2c3d). 이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다. Slack에 쓴 글은 남아 있으니 필요하면 직접 삭제하세요. 다시 보아야 하면 오너에게 세션 ID를 알려 주세요.",
+    ],
+    [
+      { kind: "conversation_hidden_yours", facts: { ...HAD, place: "web" } },
+      "en",
+      "An owner hid one of your conversations\nAn owner hid a session with 문서 (session ID 0a1b2c3d). You can no longer see it in the console, and the agent no longer reads it. If you need it back, give an owner the session ID.",
+    ],
+    [
+      { kind: "conversation_hidden_yours", facts: { ...HAD, place: "dm" } },
+      "ja",
+      "会話の 1 つをオーナーが非表示にしました\n문서 との DMの 1 つをオーナーが非表示にしました（セッション ID 0a1b2c3d）。コンソールでは見られなくなり、エージェントも読みません。Slack に書いたメッセージは残っているので、必要なら自分で削除してください。再度見る必要がある場合は、オーナーにセッション ID を伝えてください。",
+    ],
     [
       SCHEDULED,
       "ko",
-      "대화 삭제가 예약됐습니다\nPark 님이 대화 삭제를 예약했습니다. 문서 에이전트와 나눈 스레드, 요청한 사람 Kim, 세션 ID 0a1b2c3d. 이유: 개인정보가 들어감. <!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>까지 취소할 수 있습니다.",
+      "대화 삭제가 예약됐습니다\nPark 님이 대화 삭제를 예약했습니다. 문서 에이전트와 나눈 스레드, 세션 ID 0a1b2c3d. 이유: 개인정보가 들어감. <!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>까지 취소할 수 있습니다.",
     ],
     [
       SCHEDULED,
       "en",
-      "A conversation is set to be deleted\nPark scheduled the deletion of a conversation: thread with 문서, requested by Kim, session ID 0a1b2c3d. Reason: Holds personal data. You can cancel it until <!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>.",
+      "A conversation is set to be deleted\nPark scheduled the deletion of a conversation: thread with 문서, session ID 0a1b2c3d. Reason: Holds personal data. You can cancel it until <!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>.",
     ],
     [
-      SCHEDULED,
+      {
+        ...SCHEDULED,
+        facts: { ...SCHEDULED.facts, reason: "other", reason_written: true },
+      },
       "ja",
-      "会話の削除が予約されました\nPark さんが会話の削除を予約しました。문서 とのスレッド、依頼者 Kim、セッション ID 0a1b2c3d。理由: 個人情報が含まれている。<!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>まで取り消せます。",
+      "会話の削除が予約されました\nPark さんが会話の削除を予約しました。문서 とのスレッド、セッション ID 0a1b2c3d。入力された理由は監査ログにあります。<!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>まで取り消せます。",
+    ],
+    [
+      DELETING,
+      "ko",
+      "대화 하나를 오너가 삭제합니다\n문서 에이전트와 나눈 스레드 하나의 삭제를 오너가 예약했습니다(세션 ID 0a1b2c3d). 이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다. Slack에 쓴 글은 남아 있으니 필요하면 직접 삭제하세요. 그대로 두어야 하면 오너에게 세션 ID를 알려 주세요. <!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>까지 오너가 취소할 수 있고, 그 뒤에는 되돌릴 수 없습니다.",
+    ],
+    [
+      DELETING,
+      "en",
+      "An owner is deleting one of your conversations\nAn owner scheduled the deletion of a thread with 문서 (session ID 0a1b2c3d). You can no longer see it in the console, and the agent no longer reads it. What you wrote in Slack is still there, so delete it yourself if you need to. If it has to stay, give an owner the session ID. An owner can cancel it until <!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>; after that it cannot be undone.",
+    ],
+    [
+      DELETING,
+      "ja",
+      "会話の 1 つをオーナーが削除します\n문서 とのスレッドの 1 つの削除をオーナーが予約しました（セッション ID 0a1b2c3d）。コンソールでは見られなくなり、エージェントも読みません。Slack に書いたメッセージは残っているので、必要なら自分で削除してください。残す必要がある場合は、オーナーにセッション ID を伝えてください。<!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>まではオーナーが取り消せます。その後は元に戻せません。",
     ],
     ...(
       [
         [
           "ko",
-          "예약한 대화 삭제가 취소됐습니다\n예약하신 대화 삭제를 프라이머리 오너가 취소했습니다(세션 ID 0a1b2c3d). 대화는 삭제되지 않았고 숨긴 채로 있습니다.",
+          "예약한 대화 삭제가 취소됐습니다\n세션 ID 0a1b2c3d의 삭제를 오너가 취소했습니다. 대화는 삭제되지 않았고 숨긴 채로 있습니다.",
         ],
         [
           "en",
-          "Scheduled deletion cancelled\nThe primary owner cancelled the conversation deletion you scheduled (session ID 0a1b2c3d). The conversation was not deleted and stays hidden.",
+          "Scheduled deletion cancelled\nAn owner cancelled the deletion of session ID 0a1b2c3d. The conversation was not deleted and stays hidden.",
         ],
         [
           "ja",
-          "予約した会話の削除が取り消されました\n予約された会話の削除を、プライマリーオーナーが取り消しました（セッション ID 0a1b2c3d）。会話は削除されず、非表示のままです。",
+          "予約した会話の削除が取り消されました\nセッション ID 0a1b2c3d の削除をオーナーが取り消しました。会話は削除されず、非表示のままです。",
         ],
       ] as const
     ).map(([locale, text]) => [
       {
         kind: "conversation_deletion_cancelled",
         facts: { hidden_id: "h1", short_id: "0a1b2c3d" },
+      },
+      locale,
+      text,
+    ]),
+    ...(
+      [
+        [
+          "ko",
+          "예약한 대화 삭제가 취소됐습니다\n세션 ID 0a1b2c3d의 삭제를 오너가 취소했습니다. 대화는 삭제되지 않았고 예약하기 전으로 돌아갔습니다.",
+        ],
+        [
+          "en",
+          "Scheduled deletion cancelled\nAn owner cancelled the deletion of session ID 0a1b2c3d. The conversation was not deleted and is back to how it was before.",
+        ],
+        [
+          "ja",
+          "予約した会話の削除が取り消されました\nセッション ID 0a1b2c3d の削除をオーナーが取り消しました。会話は削除されず、予約する前の状態に戻りました。",
+        ],
+      ] as const
+    ).map(([locale, text]) => [
+      {
+        kind: "conversation_deletion_cancelled",
+        facts: { hidden_id: null, short_id: "0a1b2c3d", returned: true },
       },
       locale,
       text,
@@ -310,14 +315,6 @@ describe("what a notice says", () => {
       { kind: "conversation_deletions_released", facts: { count: 1 } },
       "en",
       "Scheduled deletion called off\n1 scheduled conversation deletion was called off. The conversation was not deleted and stays hidden. Schedule it again if you still want it deleted.",
-    ],
-    [
-      {
-        kind: "conversation_hide_asked",
-        facts: { requester_name: "Kim", reason: null },
-      },
-      "en",
-      "Someone asked to hide a conversation\nKim asked to hide a conversation of theirs. You will not see what it says; decide in the console.",
     ],
     [
       LINKED,
@@ -676,18 +673,6 @@ describe("what a notice says", () => {
     }
   });
 
-  test("one queued before the roles were renamed still says whom to ask", () => {
-    const queued = (restored_by: string) =>
-      message(
-        {
-          kind: "conversation_hidden_yours",
-          facts: { ...HAD, restored_by },
-        } as MemberNotice,
-        "en",
-      ).text;
-    expect(queued("admin")).toBe(queued("owner"));
-  });
-
   test("links to where the person sees it in the console", () => {
     const trial: MemberNotice = { kind: "test", facts: {} };
     const approve: MemberNotice = {
@@ -701,7 +686,8 @@ describe("what a notice says", () => {
       LINKED,
       UNLINKED,
       trial,
-      HIDDEN,
+      SCHEDULED,
+      DELETING,
       ADDED,
       approve,
       FOUND,
@@ -718,6 +704,7 @@ describe("what a notice says", () => {
       `${CONSOLE}/account#login-methods`,
       `${CONSOLE}/settings/workspace/integrations/slack`,
       `${CONSOLE}/sessions/hidden/h1`,
+      `${CONSOLE}/`,
       `${CONSOLE}/members`,
       `${CONSOLE}/agents/slack-approvals`,
       `${CONSOLE}/package-security`,
@@ -898,73 +885,6 @@ describe("the last notice of an app taken out", () => {
   );
 });
 
-describe("a request to hide a conversation, once settled", () => {
-  const over = (state: "hidden" | "refused" | "cancelled") => ({
-    workspaceName: "Acme",
-    kind: "conversation_hide_asked" as const,
-    settled: { state, requester_name: "Kim" },
-  });
-
-  test.each([
-    [
-      "ko",
-      "hidden",
-      "Kim 님이 부탁한 대화를 오너가 숨겼습니다. 하실 일은 없습니다.",
-    ],
-    [
-      "ko",
-      "refused",
-      "Kim 님이 부탁한 대화를 오너가 숨기지 않기로 했습니다. 하실 일은 없습니다.",
-    ],
-    [
-      "ko",
-      "cancelled",
-      "Kim 님이 대화를 숨겨 달라는 부탁을 취소했습니다. 하실 일은 없습니다.",
-    ],
-    [
-      "en",
-      "hidden",
-      "An owner hid the conversation Kim asked about. There is nothing to do.",
-    ],
-    [
-      "en",
-      "refused",
-      "An owner decided not to hide the conversation Kim asked about. There is nothing to do.",
-    ],
-    [
-      "en",
-      "cancelled",
-      "Kim withdrew the request to hide a conversation. There is nothing to do.",
-    ],
-    [
-      "ja",
-      "hidden",
-      "Kim さんが依頼した会話をオーナーが非表示にしました。必要な操作はありません。",
-    ],
-    [
-      "ja",
-      "refused",
-      "Kim さんが依頼した会話について、オーナーは非表示にしないことにしました。必要な操作はありません。",
-    ],
-    [
-      "ja",
-      "cancelled",
-      "Kim さんが会話を非表示にする依頼を取り消しました。必要な操作はありません。",
-    ],
-  ] as const)(
-    "in %s, %s: says so with nothing to open",
-    (locale, state, body) => {
-      const { text, blocks } = slackMemberNoticeOverMessage(
-        { ...over(state), locale },
-        CONSOLE,
-      );
-      expect(text.split("\n")[1]).toBe(body);
-      expect(JSON.stringify(blocks)).toContain(body);
-      expect(JSON.stringify(blocks)).not.toContain('"url"');
-    },
-  );
-});
-
 test.each([
   [
     "ko",
@@ -1006,7 +926,6 @@ test.each([
       {
         workspaceName: "Acme",
         locale,
-        kind: "conversation_deletion_scheduled",
         settled: state && { state, short_id: "0a1b2c3d" },
       },
       CONSOLE,
@@ -1080,12 +999,11 @@ describe("a pass", () => {
     slackTs: "1.0",
     locale: "en",
     attempts,
-    kind: "conversation_hide_asked",
-    settled: { state: "refused", requester_name: "Kim" },
+    settled: { state: "begun", short_id: "0a1b2c3d" },
   });
   const noPost = () => Promise.reject(new Error("nothing is posted"));
 
-  test("edits the message of a request settled since, where it was put", async () => {
+  test("edits the message of a deletion settled since, where it was put", async () => {
     const edits: unknown[] = [];
     const { swept, redrawn } = await pass([], noPost, {
       overs: [settledAsk(1)],

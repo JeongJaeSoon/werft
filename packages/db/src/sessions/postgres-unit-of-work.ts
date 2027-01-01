@@ -181,7 +181,6 @@ import { recordInputAcceptance } from "./receipt-writes.ts";
 import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import { resultParts } from "./result-parts.ts";
-import { routineTitlesWithheld } from "./routine-titles.ts";
 import {
   agentBudgetRefusesSession,
   agentIsDeleted,
@@ -242,6 +241,7 @@ import { slackPlaceOf, summarizeTurn, turnBeside } from "./turn-summary.ts";
 import { finishedTurnTimes, unfinishedTurns } from "./turn-timing.ts";
 import { startingRoutinesOf, usageRecord } from "./usage-record.ts";
 import { eventShown } from "./withheld-events.ts";
+import { withheldFromViewer } from "./withheld-from-viewer.ts";
 import { turnWaitsForSave } from "./worker-change.ts";
 
 export const CREATE_SESSION = "create_session";
@@ -1253,8 +1253,7 @@ export function createPostgresSessionReader(
       ));
     const costSeen = viewer && (await sessionCostsSeen(executor, viewer, ids));
     const wakeups = await sessionWakeups(executor, ids);
-    const titlesWithheld =
-      viewer && (await routineTitlesWithheld(executor, viewer, ids));
+    const untold = viewer && (await withheldFromViewer(executor, viewer, ids));
     return rows.map(({ session: row, awaiting, askedPerson, lastEventAt }) => {
       const mine = openTurns.filter((turn) => turn.sessionId === row.id);
       const current = mine
@@ -1268,7 +1267,6 @@ export function createPostgresSessionReader(
         id: row.id,
         ...startingRoutineOf(row),
         ...withheldTitle(row, firstTurnOf(row)?.sourceDeletedAt ?? null),
-        ...(titlesWithheld?.has(row.id) ? { title: null } : {}),
         preview: row.preview,
         agent_hidden: saved !== undefined && usable?.has(saved.id) === false,
         agent:
@@ -1305,6 +1303,7 @@ export function createPostgresSessionReader(
         wakeup: wakeups.get(row.id) ?? null,
         parent_conversation_id:
           row.parentConversationId as ConversationId | null,
+        ...untold?.(row.id),
         // numeric(14, 6) read as a number: toFixed(6) gives back its digits.
         ...(costSeen?.has(row.id) === false
           ? {}

@@ -330,7 +330,12 @@ test("on a phone the two buttons under a move are one height, of two lines or of
 
 describe("under a finger", () => {
   test.each([
-    ["two icons in a row", "/sessions", /^오너 종료: /, /^대화 숨기기: /],
+    [
+      "two icons in a row",
+      "/operations/model-calls?call=00000000-0000-4000-8000-001700000006",
+      "위의 호출",
+      "아래 호출",
+    ],
     [
       "two icons of a conversation's head",
       "/sessions/3bb67940-0000-4000-8000-000000000000",

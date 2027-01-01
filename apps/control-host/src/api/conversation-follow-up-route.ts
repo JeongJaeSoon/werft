@@ -8,7 +8,11 @@ import {
   conversationRefusalError,
   scheduledWorkToolArgsSchema,
 } from "@werft-ai/contracts";
-import type { AgentError } from "@werft-ai/contracts/agent-error";
+import {
+  type AgentError,
+  READS_ERROR_TYPE_HEADER,
+  withoutType,
+} from "@werft-ai/contracts/agent-error";
 import { conversationWaitToolArgsSchema } from "@werft-ai/contracts/conversation-waits";
 import { followUpToolArgsSchema } from "@werft-ai/contracts/follow-ups";
 import {
@@ -50,6 +54,7 @@ const NO_TOOL = { outcome: "refused", reason: "tool_not_allowed" } as const;
 
 /** A tool's answer as it is sent: a refusal with what the model is told of it. */
 export function toldAnswer<Answered extends { outcome: string }>(
+  context: Context<ApiEnvironment>,
   kind: ConversationToolKind,
   answered: Answered,
   consoleOrigin: string | null,
@@ -62,7 +67,8 @@ export function toldAnswer<Answered extends { outcome: string }>(
     { ...answered, reason: answered.reason },
     { consoleOrigin },
   );
-  return { ...answered, error };
+  const reads = context.req.header(READS_ERROR_TYPE_HEADER) !== undefined;
+  return { ...answered, error: reads ? error : withoutType(error) };
 }
 
 /** The status of a call whose turn is not, or no longer, its caller's. */
@@ -123,7 +129,7 @@ function registerToolRoute<Args>(
       const body = await parseJsonBody(context, request.extend({ args }));
       await runtime.ownProcess(context, body.runtime_id);
       const told = <Answered extends { outcome: string }>(answer: Answered) =>
-        toldAnswer(KIND_OF_ROUTE[path], answer, runtime.consoleOrigin);
+        toldAnswer(context, KIND_OF_ROUTE[path], answer, runtime.consoleOrigin);
       if (tool === undefined) {
         return jsonWithSchema(context, response, told(NO_TOOL));
       }
@@ -174,7 +180,7 @@ export function registerHandoffToolRoute(
       const body = await parseJsonBody(context, request);
       await runtime.ownProcess(context, body.runtime_id);
       const told = <Answered extends { outcome: string }>(answer: Answered) =>
-        toldAnswer("handoff", answer, runtime.consoleOrigin);
+        toldAnswer(context, "handoff", answer, runtime.consoleOrigin);
       if (handoffs === undefined) {
         return jsonWithSchema(context, response, told(NO_TOOL));
       }

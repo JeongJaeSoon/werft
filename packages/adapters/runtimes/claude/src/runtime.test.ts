@@ -11,21 +11,27 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Options } from "@anthropic-ai/claude-agent-sdk";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {
   PERMISSION_MODE_VALUES,
   THREAD_POST_REQUEST_TOOL,
 } from "@werft-ai/contracts";
+import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
 import {
   ATTACHED_PLATFORM_AUTO_MODE,
   PLATFORM_AUTO_MODE,
   platformAutoMode,
   TRUSTED_PLATFORM_AUTO_MODE,
 } from "./auto-mode.ts";
+import { BACKGROUND_ENDED } from "./background-note.ts";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import { engineGuardPath, waitForEngineGuard } from "./engine-guard.ts";
 import { MirrorProgress } from "./mirror-progress.ts";
+import { remoteMcpRelay } from "./remote-mcp.ts";
 import {
-  hidingIsAskedFor,
+  HIDING_IS_DONE_IN_THE_CONSOLE,
   MEMORY_SEEN_FROM_HERE,
   WHEN_SOMETHING_FAILS,
 } from "./repository-instructions.ts";
@@ -503,7 +509,7 @@ describe("Claude SDK adapter options", () => {
     expect(options.systemPrompt).toEqual({
       type: "preset",
       preset: "claude_code",
-      append: `platform rules\n\n${hidingIsAskedFor()}\n\n${WHEN_SOMETHING_FAILS}\n\n${MEMORY_SEEN_FROM_HERE}`,
+      append: `platform rules\n\n${HIDING_IS_DONE_IN_THE_CONSOLE}\n\n${WHEN_SOMETHING_FAILS}\n\n${MEMORY_SEEN_FROM_HERE}`,
       snapshot: true,
     });
     expect(options.plugins).toEqual([
@@ -716,6 +722,35 @@ describe("Claude SDK adapter options", () => {
     over = true;
     expect(await call("PostToolUse", "toolu_2")).toEqual({ continue: false });
     expect(ledger.prepareCheckpoint().status).toBe("ready");
+  });
+
+  test("what the engine is woken with between turns carries whether its words are posted", async () => {
+    const ledger = new TurnLedger("s1");
+    const options = buildSdkOptions(
+      config,
+      { onPermission: async () => ({ behavior: "allow" }) },
+      ledger,
+    );
+    const callback = options.hooks?.UserPromptSubmit?.[0]?.hooks[0];
+    if (callback === undefined) throw new Error("the hook is required");
+    const woken = () =>
+      callback(
+        {
+          hook_event_name: "UserPromptSubmit",
+          prompt: "<task-notification>",
+        } as never,
+        undefined,
+        { signal: new AbortController().signal },
+      );
+    expect(await woken()).toEqual({
+      hookSpecificOutput: {
+        hookEventName: "UserPromptSubmit",
+        additionalContext: BACKGROUND_ENDED,
+      },
+    });
+    // A person's own turn is told nothing.
+    ledger.queued("a");
+    expect(await woken()).toEqual({});
   });
 
   test("the PreToolUse gate refuses a call the host's precheck refuses, before the ledger admits it", async () => {
@@ -1745,6 +1780,60 @@ describe("Claude SDK adapter options", () => {
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
+  });
+
+  test("a turn starts with why a server's tools are not there", async () => {
+    const relay = remoteMcpRelay({
+      name: "s",
+      url: "http://127.0.0.1:1/mcp",
+      token: crypto.randomUUID(),
+      tools: ["mcp__s__look"],
+    });
+    let options: Options | undefined;
+    const runtime = new ClaudeSdkRuntime(
+      { endpoints: ["https://api.anthropic.com"], models: ["primary"] },
+      undefined,
+      ((args: { options: Options }) => {
+        options = args.options;
+        return { close: () => undefined };
+      }) as never,
+    );
+    const { plugins: _plugins, ...base } = config;
+    const home = mkdtempSync(join(tmpdir(), "turn-start-"));
+    try {
+      runtime.start(
+        {
+          ...base,
+          claudeConfigDir: join(home, ".claude"),
+          cwd: join(home, "workspace"),
+          home,
+          identities: { mcpServers: { s: "s@1" } },
+          mcpServers: { s: relay },
+        },
+        { onPermission: async () => ({ behavior: "allow" }) },
+      );
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+    const [engineSide, relaySide] = InMemoryTransport.createLinkedPair();
+    await relay.instance.connect(relaySide);
+    const engine = new Client({ name: "engine", version: "1" });
+    await engine.connect(engineSide);
+    await expect(engine.listTools()).rejects.toThrow();
+    const told = await options?.hooks?.UserPromptSubmit?.[0]?.hooks[0]?.(
+      { hook_event_name: "UserPromptSubmit", prompt: "hello" } as never,
+      undefined,
+      { signal: new AbortController().signal },
+    );
+    expect(told).toEqual({
+      hookSpecificOutput: {
+        hookEventName: "UserPromptSubmit",
+        additionalContext: `[Werft] Not available in this turn:\n${agentErrorJson(
+          agentError("MCP_TOOLS_NOT_LISTED", { fill: { status: "" } }),
+        )}`,
+      },
+    });
+    await engine.close();
   });
 
   test("rejects an unknown permission mode before starting a query", () => {

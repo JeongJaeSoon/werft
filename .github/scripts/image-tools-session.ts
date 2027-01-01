@@ -317,7 +317,7 @@ await refused(
 await refused(
   "npm from an address that is not open",
   `cd js && npm install --fetch-retries=0 ${closed}/a.tgz`,
-  /403 Forbidden - GET https:\/\/example\.com/,
+  /403 Blocked by Werft - GET https:\/\/example\.com/,
 );
 await refused(
   "pip from an address that is not open",
@@ -327,7 +327,8 @@ await refused(
 await refused(
   "go from an address that is not open",
   `cd go && GOPROXY=${closed} GONOSUMDB='*' GOFLAGS=-mod=mod go mod download github.com/pkg/errors@v0.9.1`,
-  /403|Forbidden/,
+  // go shows the words of the status line without its number.
+  /Get "https:\/\/example\.com\/[^"\n]+": Blocked by Werft/,
 );
 await refused(
   "no way around the proxy",

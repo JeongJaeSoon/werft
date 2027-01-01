@@ -9,6 +9,9 @@ export type SlackWerftWord =
   | "queued"
   | "started"
   | "running"
+  | "background"
+  | "backgroundCut"
+  | "leftOnStopped"
   | "updated"
   | "capacityWait"
   | "startLate"
@@ -63,6 +66,12 @@ const ko = {
   queued: "곧 시작",
   started: "{at} 시작",
   running: "진행 중",
+  // As the web says it (`session.background.running`).
+  background: "배경 작업을 하고 있습니다.",
+  // Over what the agent had said by then, so none of it reads as the result.
+  backgroundCut:
+    "배경 작업이 끝나기 전에 멈췄습니다. 멈추기 전까지 적은 내용입니다.",
+  leftOnStopped: "켜 둔 배경 명령은 멈췄습니다.",
   updated: "{at} 업데이트",
   capacityWait: "서버의 빈 곳을 기다리는 중",
   startLate: "시작이 늦어지는 중",
@@ -127,6 +136,11 @@ export const SLACK_WERFT_LINE: Readonly<
     queued: "まもなく開始",
     started: "{at} 開始",
     running: "進行中",
+    background: "バックグラウンドで作業が続いています。",
+    backgroundCut:
+      "バックグラウンド作業は終わる前に止まりました。止まるまでに書いた内容です。",
+    leftOnStopped:
+      "起動したままにしていたバックグラウンドコマンドは停止しました。",
     updated: "{at} 更新",
     capacityWait: "サーバーの空きを待っています",
     startLate: "開始が遅れています",
@@ -182,6 +196,10 @@ export const SLACK_WERFT_LINE: Readonly<
     queued: "Starting soon",
     started: "Started {at}",
     running: "In progress",
+    background: "Work is running in the background.",
+    backgroundCut:
+      "The background work stopped before it finished. This is what was written until then.",
+    leftOnStopped: "The background command left on was stopped.",
     updated: "Updated {at}",
     capacityWait: "Waiting for room on the server",
     startLate: "Taking a while to start",

@@ -7,10 +7,14 @@ export interface ToldErrorStore {
     attempt: { sessionId: string; attemptId: string },
     told: readonly ToldError[],
   ): Promise<void>;
-  /** For the attempt whose live egress token it is; false for any other. */
+  /**
+   * For the attempt whose live egress token it is; false for any other. What
+   * it was told of not reaching a `reached` host is taken away.
+   */
   keepByToken(
     tokenHash: Uint8Array,
     told: readonly ToldError[],
+    reached?: readonly string[],
   ): Promise<boolean>;
   /** Those of the attempt's last `sinceMs`, the newest last. */
   ofAttempt(attemptId: string, sinceMs: number): Promise<ToldError[]>;

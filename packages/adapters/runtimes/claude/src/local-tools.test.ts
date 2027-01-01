@@ -1,8 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import {
+  type AgentError,
+  agentError,
+  agentErrorJson,
+} from "@werft-ai/contracts/agent-error";
 import type { LocalToolServer } from "@werft-ai/runtime-core";
 import { localToolNames, localToolRelay } from "./local-tools.ts";
+
+const failedAs = (error: AgentError) =>
+  expect.objectContaining({
+    isError: true,
+    content: [{ type: "text", text: agentErrorJson(error) }],
+  });
 
 async function connected(server: LocalToolServer) {
   const relay = localToolRelay(server);
@@ -75,20 +86,20 @@ describe("localToolRelay", () => {
       content: [{ type: "text", text: '{"turns":[]}' }],
     });
     expect(await client.callTool({ name: "read_file", arguments: {} })).toEqual(
-      {
-        isError: true,
-        content: [{ type: "text", text: "Tool read_file is not allowed" }],
-      },
+      failedAs(agentError("MCP_TOOL_NOT_ALLOWED")),
     );
     expect(
       await client.callTool({
         name: "read_turns",
         arguments: { channel: "C0OTHER" },
       }),
-    ).toEqual({
-      isError: true,
-      content: [{ type: "text", text: "Tool read_turns takes no arguments" }],
-    });
+    ).toEqual(
+      failedAs(
+        agentError("BAD_REQUEST", {
+          fill: { problem: "This tool takes no arguments." },
+        }),
+      ),
+    );
     expect(ran).toEqual(["read_turns"]);
   });
 
@@ -128,11 +139,6 @@ describe("localToolRelay", () => {
     const { client } = await connected(server);
     expect(
       await client.callTool({ name: "read_thread", arguments: {} }),
-    ).toEqual({
-      isError: true,
-      content: [
-        { type: "text", text: "Tool read_thread could not be answered" },
-      ],
-    });
+    ).toEqual(failedAs(agentError("INTERNAL_ERROR")));
   });
 });

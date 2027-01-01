@@ -10,6 +10,7 @@ export {
   type StoredAddressRequest,
   toldInTurns,
 } from "./address-requests.ts";
+export { saidAfterTurn } from "./after-turn-said.ts";
 export type {
   ApprovalWaitNotice,
   ApprovalWaitNotices,
@@ -59,6 +60,13 @@ export {
   turnsAskedByEach,
 } from "./attempt-requesters.ts";
 export { auditSlackTextHidden } from "./audit-reads.ts";
+export {
+  afterTurnTelling,
+  backgroundEndMark,
+  backgroundMark,
+  heldWith,
+  type ToldIn,
+} from "./background-news.ts";
 export {
   backgroundWork,
   upInBackground,
@@ -258,7 +266,7 @@ export {
   recordSessionPurge,
 } from "./purge-again.ts";
 export { pushStopped, sessionPushStopped } from "./push-stop.ts";
-export { bringBack, putAway } from "./put-away.ts";
+export { bringBack, moveHidden, putAway } from "./put-away.ts";
 export {
   questionAskedAgain,
   repliedQuestion,
@@ -556,7 +564,6 @@ export { turnInterruptPending } from "./turn-interrupts.ts";
 export {
   type AfterTurnResultAlias,
   actorOfTurn,
-  afterTurnEvents,
   afterTurnResultOf,
   afterTurnResultSays,
   afterTurnResults,
@@ -595,6 +602,7 @@ export {
   releaseOfSession,
   requestsAskedIn,
   retryRunAgain,
+  samePlace,
   sessionAwaitsRecovery,
   sessionClosed,
   sessionLimitOfTurn,
@@ -690,6 +698,8 @@ export {
   personStopMark,
   pickedUpMark,
   sessionHoldMark,
+  workEndMark,
+  workUnfinished,
 } from "./work-standing.ts";
 export type { WorkerSources } from "./worker-sources.ts";
 export {

@@ -635,9 +635,11 @@ describe("[보안] each kind goes only to who may have it at that moment", () =>
       return "not_primary_owner";
     }
     if (needed === "owner" && now === "a member") return "not_an_admin";
-    // These two stand for something as well, and here there is none.
+    // These stand for something as well, and here there is none.
     if (kind === "slack_apps_to_approve") return "nothing_to_approve";
-    if (kind === "conversation_deletion_scheduled") return "already_settled";
+    if (kind.startsWith("conversation_deletion_scheduled")) {
+      return "already_settled";
+    }
     return null;
   };
   const tell = (to: Person, kind: MemberNotice["kind"], sourceKey: string) =>
@@ -702,7 +704,10 @@ describe("[보안] each kind goes only to who may have it at that moment", () =>
     const next = await someone({ role: "owner" });
     const to = await someone({ role: "owner" });
     await makePrimary(to);
-    const kinds = ["conversation_hidden", "conversation_hide_asked"] as const;
+    const kinds = [
+      "conversation_deletions_released",
+      "malicious_package_found",
+    ] as const;
     const told = async (event: string) => {
       for (const kind of kinds) await tell(to, kind, event);
       return (await sendEach()).sort();
@@ -714,7 +719,7 @@ describe("[보안] each kind goes only to who may have it at that moment", () =>
     await LOSES["a member"](to, next);
     expect(await told("event:3")).toEqual([]);
     await set(to, { role: "owner" });
-    expect(await told("event:4")).toEqual(["conversation_hide_asked"]);
+    expect(await told("event:4")).toEqual(["malicious_package_found"]);
     await makePrimary(to);
     expect(await told("event:5")).toEqual([...kinds]);
   });

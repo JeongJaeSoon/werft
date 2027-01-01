@@ -47,6 +47,7 @@ import { mirrorPosted } from "../surface/slack-input-holds.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import { fixtureAgent } from "./fixture-agent.ts";
 import { fixtureTeam } from "./fixture-team.ts";
+import { signedIn } from "./people.ts";
 import { makeFixtureRelease } from "./spec-pins.ts";
 import { fixtureWebAddressKey, testBox } from "./web-address-key.ts";
 
@@ -180,7 +181,13 @@ export async function dmTalkWorld(
         agentId,
         personUserId: userId,
       });
-      return dmOf({ userId, channelId, conversationId: conversation.id, link });
+      return dmOf({
+        userId,
+        caller: signedIn(workspaceId, "member", userId),
+        channelId,
+        conversationId: conversation.id,
+        link,
+      });
     },
 
     /** `userId` of the workspace, writing in the agent's talk with its team now. */

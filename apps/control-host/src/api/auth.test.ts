@@ -2055,7 +2055,7 @@ describe("login, logout, me", () => {
       "account.link",
       "agent.create",
       "api_key.manage_own",
-      "conversation.hide_request",
+      "conversation.hide",
     ]);
     const admin = permissionsOf("owner", false);
     expect(admin).toContain("team.manage");

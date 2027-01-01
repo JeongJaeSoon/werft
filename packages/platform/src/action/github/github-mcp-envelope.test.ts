@@ -7,7 +7,7 @@ import {
   type PullRequest,
   type ReceiptActor,
 } from "@werft-ai/contracts";
-import { agentError } from "@werft-ai/contracts/agent-error";
+import { agentError, READS_ERROR_TYPE } from "@werft-ai/contracts/agent-error";
 import { SessionServiceError } from "../../access-control/index.ts";
 import type { GitHubToolCallRecord } from "../../github/ports/github-mcp.ts";
 import { openTools } from "../../testing/session-tools.ts";
@@ -259,6 +259,7 @@ type ToolResult = {
 async function callTool(
   handle: ReturnType<typeof server>,
   tool: GitHubMcpTool,
+  meta: object | null = { [READS_ERROR_TYPE]: true },
 ): Promise<ToolResult> {
   const answer = await handle(
     grant,
@@ -266,7 +267,11 @@ async function callTool(
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: { name: tool, arguments: ARGUMENTS[tool] },
+      params: {
+        name: tool,
+        arguments: ARGUMENTS[tool],
+        ...(meta === null ? {} : { _meta: meta }),
+      },
     },
     "req-1",
   );
@@ -333,6 +338,20 @@ describe("tools/call", () => {
         error: agentError("BACKEND_UNAVAILABLE"),
       });
       expect(result.content[0]?.text).not.toContain("instruction");
+    }
+  });
+
+  test("a worker that does not say it reads `type` is told the same error without it", async () => {
+    const handle = server(new SessionServiceError("BACKEND_UNAVAILABLE", ""));
+    const { type: _, ...error } = agentError("BACKEND_UNAVAILABLE");
+    for (const tool of GITHUB_MCP_FIXED_TOOLS) {
+      for (const meta of [null, {}, { [READS_ERROR_TYPE]: "true" }]) {
+        const result = await callTool(handle, tool, meta);
+        expect(result.structuredContent).toEqual({ error });
+        expect(JSON.parse(result.content[0]?.text ?? "null")).toEqual({
+          error,
+        });
+      }
     }
   });
 });

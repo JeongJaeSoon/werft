@@ -12,14 +12,15 @@ import * as schema from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { putWords, rowsHolding } from "../testing/conversation-words.ts";
 import {
-  actIn,
   besideAgent,
   carriedOn,
   copyOf,
+  deletedBy,
   HIDING_CHANNEL,
   HIDING_TEAM,
   type HidingTopic,
   type HidingWorld,
+  hiddenBy,
   hidingDm,
   hidingThread,
   hidingWorld,
@@ -27,7 +28,6 @@ import {
 } from "../testing/hiding.ts";
 import { idOf } from "../testing/people.ts";
 import { createPostgresConversationDeletion } from "./conversation-deletion.ts";
-import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 
 /** Every row of every table, as text. */
 async function everyRow(db: Database) {
@@ -126,10 +126,6 @@ test("deleting a conversation changes no row of its neighbours", async () => {
     const theirs = await hidingThread(db, second, ts);
     await putWords(db, second, theirs, word);
     const copy = await copyOf(db, world, mine.sessionId, world.admin);
-    const kept = await copyOf(db, world, mine.sessionId, world.admin);
-    await db.execute(sql`
-      UPDATE sessions SET title = 'kept' WHERE id = ${kept}::uuid`);
-
     const carried = await carriedOn(
       db,
       world,
@@ -138,12 +134,8 @@ test("deleting a conversation changes no row of its neighbours", async () => {
       undefined,
       word,
     );
-    const keptOn = await carriedOn(db, world, mine.sessionId, world.admin);
 
-    const marks = new Map([
-      ["a copy the owner kept", [kept]],
-      ["a session carried on that the owner kept", [keptOn]],
-    ]);
+    const marks = new Map<string, string[]>();
     const beside = async (
       name: string,
       of: HidingWorld,
@@ -184,36 +176,11 @@ test("deleting a conversation changes no row of its neighbours", async () => {
       elsewhere.sessionId,
     ]);
 
-    const hiding = createPostgresConversationHiding(db, "disabled");
-    const hide = async (id: string, keep: string[]) => {
-      const done = await hiding.hide({
-        ...actIn(world, world.primaryOwner),
-        ref: { by: "id", id },
-        reason: "sensitive",
-        keep,
-      });
-      if (done.outcome !== "hidden") throw new Error(done.outcome);
-      return done.hiddenId;
-    };
     // Hidden as well, and not booked for deletion.
-    await hide(another.sessionId, []);
+    await hiddenBy(db, world, world.primaryOwner, another.sessionId);
     const before = await everyRow(db);
 
-    const hiddenId = await hide(mine.sessionId, [kept, keptOn]);
-    const [user] = rowsOf<{ hash: string }>(
-      await db.execute(sql`
-        SELECT password_hash AS hash FROM users
-        WHERE id = ${idOf(world.primaryOwner)}::uuid`),
-    );
-    expect(
-      await hiding.scheduleDeletion({
-        ...actIn(world, world.primaryOwner),
-        hiddenId,
-        reason: "personal_data",
-        sessionCount: 4,
-        proof: { kind: "password", passwordHash: user?.hash ?? "" },
-      }),
-    ).toEqual({ outcome: "done" });
+    await deletedBy(db, world, world.primaryOwner, mine.sessionId);
     await db.execute(sql`
       UPDATE hidden_conversations SET delete_after = now()
       WHERE state = 'delete_scheduled'`);

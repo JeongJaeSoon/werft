@@ -19,16 +19,18 @@ import {
   type WorkerGateway,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
   createPostgresSessionReader,
+  createPostgresSessionStops,
   createPostgresTurnInterrupts,
   createPostgresWorkerUnitOfWork,
   expireOverdueInterrupts,
 } from "../index.ts";
 import * as schema from "../schema.ts";
 import { controlIntents, turns } from "../schema.ts";
+import { moveToChannel } from "../testing/channel-session.ts";
 import { finalizeTurn, testWorkerGateway } from "../testing/gateway.ts";
 import { newWorkspaceAdmin, person } from "../testing/people.ts";
 import {
@@ -42,6 +44,7 @@ import {
   backgroundStoppedByPersonLine,
   NEW_WORKER_LINE,
 } from "./cut-off-input.ts";
+import { expression, sessionAlias, workEndMark } from "./index.ts";
 
 // A turn that ended with work still running behind it, and a person who stops
 // that work: from the press until the worker runs none of it.
@@ -274,6 +277,37 @@ test.each([{ ofRestart: true }, { ofMessage: true }] as const)(
   },
 );
 
+test("the work stands stopped where it stopped it, and done where it came once that had ended", async () => {
+  const session = sessionAlias("sessions");
+  const stands = async ({ sessionId }: Worker) =>
+    (
+      await db
+        .select({
+          mark: sql<string>`${workEndMark(session, expression(sql`${session}.id`))}`,
+        })
+        .from(schema.sessions)
+        .where(eq(schema.sessions.id, sessionId))
+    )[0]?.mark;
+  const worker = await leftRunning();
+  await stops(worker);
+  await saves(worker);
+  expect(await stands(worker)).toBe("idle:1:cut");
+
+  const over = await leftRunning();
+  await saves(over);
+  await stops(over);
+  expect(await stands(over)).toBe("idle:1");
+
+  const unheard = await leftRunning();
+  await stops(unheard);
+  await askedAgo(121_000);
+  await expires();
+  // Since its turn ended, as every stop of what that left is.
+  await askedAgo(0);
+  await saves(unheard);
+  expect(await stands(unheard)).toBe("idle:1");
+});
+
 test("after it only a person's word takes the session on", async () => {
   const worker = await leftRunning();
   await stops(worker);
@@ -310,6 +344,33 @@ test("pressed twice, both are answered; pressed once it has ended, it did nothin
   expect(receipt_status).toBe("succeeded");
   expect((await settled(receipt_id)).result).toMatchObject({ no_op: true });
   expect(await polls(worker)).toEqual(NOTHING);
+});
+
+test("a stop of the session's work names the turn that left it, once no turn is open; a restart, an archived channel and one message taken back name none", async () => {
+  const stops = createPostgresSessionStops(db);
+  const stop = (
+    worker: Running,
+    as: Partial<Parameters<typeof stops.cancelQueued>[0]> = {},
+  ) =>
+    stops.cancelQueued({
+      principal: owner,
+      sessionId: worker.sessionId,
+      idempotencyKey: randomUUID(),
+      ...as,
+    });
+  const worker = await leftRunning();
+  expect(await stop(worker)).toMatchObject({ runningTurnId: worker.turnId });
+  await saves(worker);
+  expect(await stop(worker)).toMatchObject({ runningTurnId: null });
+  for (const as of [
+    { restart: true },
+    { archived: { bySlackUserId: "U0ADA" } },
+    { turn: "1" },
+  ] as const) {
+    expect(await stop(await leftRunning(), as)).toMatchObject({
+      runningTurnId: null,
+    });
+  }
 });
 
 test("a turn that is not the last names nothing to stop", async () => {
@@ -360,6 +421,27 @@ test("work that goes on is shown as running again, and its end later is no stop"
 });
 
 describe("who may stop it", () => {
+  test("whoever may stop a turn at work stops what it left running, from the thread as from the console", async () => {
+    const from = async (at: Promise<Running>) => {
+      const worker = await at;
+      await moveToChannel(db, worker.sessionId, "public_channel");
+      const member = await person(db, owner.ownerId, "member");
+      const stopped = await createPostgresSessionStops(db).cancelQueued({
+        principal: member,
+        sessionId: worker.sessionId,
+        idempotencyKey: randomUUID(),
+      });
+      return { worker, member, stopped };
+    };
+    const names = { outcome: "cancelled", runningTurnId: "1", turnAlone: true };
+    expect((await from(running())).stopped).toMatchObject(names);
+    const left = await from(leftRunning());
+    expect(left.stopped).toMatchObject(names);
+    expect(await stops(left.worker, left.member)).toMatchObject({
+      receipt_status: "accepted",
+    });
+  });
+
   test.each([
     ["a turn at work", () => running()],
     ["what it left running", () => leftRunning()],

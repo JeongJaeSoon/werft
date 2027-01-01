@@ -17,17 +17,16 @@ import { createPostgresConversationInputStore } from "../conversations/conversat
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
-  actIn,
   HIDING_CHANNEL,
   HIDING_TEAM,
   type HidingTopic,
   type HidingWorld,
+  hiddenBy,
   hidingDm,
   hidingThread,
   hidingWorld,
 } from "../testing/hiding.ts";
 import { idOf } from "../testing/people.ts";
-import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 import { createPostgresConversationRoutes } from "./conversation-routes.ts";
 import { createPostgresConversationTasks } from "./conversation-tasks.ts";
 import { slackSessionInputParticipation } from "./session-input-participation.ts";
@@ -119,16 +118,8 @@ beforeAll(async () => {
   for (const [start, of] of Object.entries(STARTS)) {
     before.set(start, await of(hidden));
   }
-  const hiding = createPostgresConversationHiding(db, "disabled");
-  for (const id of [hidden.thread.sessionId, hidden.dm.topicId]) {
-    const done = await hiding.hide({
-      ...actIn(world, world.primaryOwner),
-      ref: { by: "id", id },
-      reason: "sensitive",
-      keep: [],
-    });
-    if (done.outcome !== "hidden") throw new Error(done.outcome);
-  }
+  await hiddenBy(db, world, world.primaryOwner, hidden.thread.sessionId);
+  await hiddenBy(db, world, world.member, hidden.dm.topicId);
 }, 120_000);
 afterAll(() => client.close());
 

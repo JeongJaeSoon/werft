@@ -124,6 +124,12 @@ const TARGETS = [
   on("team"),
 ];
 
+/** What the policy lets a role, and the conversation itself narrows (`conversationRefusal`). */
+const NARROWED: ReadonlySet<AuthorizationAction> = new Set([
+  "conversation.hide",
+  "conversation.delete",
+]);
+
 /** What the policy answers one person, with the rules assigned to them. */
 export function personCell(
   person: Person,
@@ -144,7 +150,10 @@ export function personCell(
 export async function actionCells(
   action: AuthorizationAction,
 ): Promise<[Cell, Cell, Cell, Cell, Cell]> {
-  const cell = (person: Person) => personCell(person, action);
+  const cell = async (person: Person) => {
+    const told = await personCell(person, action);
+    return told === "yes" && NARROWED.has(action) ? "if" : told;
+  };
   const admin = await cell("admin");
   return [
     admin === "no" && (await cell("primary")) !== "no" ? "primary" : admin,
