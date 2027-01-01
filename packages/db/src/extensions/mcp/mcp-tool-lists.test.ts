@@ -18,7 +18,7 @@ import {
   fakeRemote,
 } from "@werft-ai/platform/testing/workspace-mcp";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createDatabaseAgentAuthority } from "../../access-control/agent-authority.ts";
 import { createDatabaseIdentityReader } from "../../access-control/identity-reader.ts";
@@ -497,6 +497,113 @@ describe("the tools a server lists to each account", () => {
         ),
       );
       expect(await shownOn(at)).toEqual(both({ search: true }));
+    });
+
+    describe("an agent whose managing team changed is not shown the tools of accounts the team before connected", () => {
+      const changeTeam = (at: World) =>
+        db.transaction((tx) =>
+          cutAgentOwnConnections(
+            tx as unknown as Database,
+            { workspaceId: at.ws, agentId: at.agentId },
+            { secretIds: new Set(), serverIds: new Set() },
+          ),
+        );
+      const own = (at: World) =>
+        and(
+          eq(workspaceMcpConnections.serverId, at.server.id),
+          eq(workspaceMcpConnections.subject, `agent:${at.agentId}`),
+        );
+      // Each way an account is taken out that is no change of team.
+      const OUT: Record<string, (at: World) => Promise<unknown>> = {
+        disconnecting: (at) =>
+          at.service.disconnectAgent(at.admin, at.agentId, at.server.id),
+        "turning the agents' accounts off": (at) =>
+          at.store.setAcceptedAuthKinds({
+            workspaceId: at.ws,
+            serverId: at.server.id,
+            layers: ["workspace"],
+            oauth: null,
+            acknowledgeDisconnects: true,
+            actorUserId: idOf(at.admin),
+            principal: at.admin,
+          } as never),
+        "another OAuth client": async (at) => {
+          await db
+            .update(workspaceMcpConnections)
+            .set({ authKind: "oauth" })
+            .where(own(at));
+          await db
+            .update(workspaceMcpServers)
+            .set({ oauth: {} as never })
+            .where(eq(workspaceMcpServers.id, at.server.id));
+          const saved = await at.store.setOAuthClient({
+            workspaceId: at.ws,
+            serverId: at.server.id,
+            client: { clientId: "client", registered: false },
+            clientSecret: null,
+            actorUserId: idOf(at.admin),
+            principal: at.admin,
+          } as never);
+          expect(saved.outcome).toBe("saved");
+        },
+      };
+      const hidden = both({ search: true });
+      const kept = both({ search: true, file_report: false });
+
+      test.each(Object.entries(OUT))(
+        "%s keeps a connected account's list and brings no hidden one back",
+        async (_, out) => {
+          const at = await world();
+          await connectAgent(at, { name: "file_report" });
+          await out(at);
+          expect(await shownOn(at)).toEqual(kept);
+          // Once more, on what is out already.
+          await out(at);
+          expect(await shownOn(at)).toEqual(kept);
+          await changeTeam(at);
+          expect(await shownOn(at)).toEqual(hidden);
+
+          const other = await world();
+          await connectAgent(other, { name: "file_report" });
+          await changeTeam(other);
+          expect(await shownOn(other)).toEqual(hidden);
+          await out(other);
+          expect(await shownOn(other)).toEqual(hidden);
+        },
+      );
+
+      test("nor where the release before this one changed the team", async () => {
+        const at = await world();
+        await connectAgent(at, { name: "file_report" });
+        await at.service.disconnectAgent(at.admin, at.agentId, at.server.id);
+        expect(await shownOn(at)).toEqual(kept);
+        // It leaves the list as it is.
+        await db
+          .update(workspaceMcpConnections)
+          .set({
+            state: "none",
+            generation: sql`${workspaceMcpConnections.generation} + 1`,
+          })
+          .where(own(at));
+        expect(await shownOn(at)).toEqual(hidden);
+        await at.service.disconnectAgent(at.admin, at.agentId, at.server.id);
+        expect(await shownOn(at)).toEqual(hidden);
+      });
+
+      test("nor once the new team's account, whose list was never read, is out", async () => {
+        const at = await world();
+        await connectAgent(at, { name: "file_report" });
+        await changeTeam(at);
+        // One the server refuses: connected, and its list not read.
+        await at.service.putAgentBearerToken(
+          at.admin,
+          at.agentId,
+          at.server.id,
+          { token: fresh() },
+        );
+        await at.service.disconnectAgent(at.admin, at.agentId, at.server.id);
+        expect(await shownOn(at)).toEqual(hidden);
+      });
     });
   });
 

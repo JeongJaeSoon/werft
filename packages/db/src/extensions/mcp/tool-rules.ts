@@ -99,6 +99,14 @@ export function heldToolListOf(
     : null;
 }
 
+/** The list of a disconnected account that still shows; null for none. */
+export const keptToolListOf = ({
+  state,
+  generation,
+  toolList,
+}: Parameters<typeof heldToolListOf>[0]): WorkspaceMcpHeldToolList | null =>
+  state === "none" && toolList?.kept === generation ? toolList : null;
+
 type ListColumns = RuleColumns &
   Pick<typeof workspaceMcpServers.$inferSelect, "tools" | "toolsIncomplete">;
 
@@ -229,9 +237,7 @@ export async function agentOnlyToolsOf(
         const active = connection.state === "active";
         const gone = connection.state === "none";
         const list = gone
-          ? connection.toolList?.kept
-            ? connection.toolList
-            : null
+          ? keptToolListOf(connection)
           : heldToolListOf(connection);
         if (!gone) {
           inUse = true;

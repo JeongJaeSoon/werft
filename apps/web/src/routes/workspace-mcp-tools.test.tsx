@@ -746,6 +746,25 @@ describe("워크스페이스 MCP 서버의 바뀐 도구", () => {
     expect(changedLines(connection)).toEqual(["새 도구 1개: look"]);
   });
 
+  test("reading again counts only the tools that can be used now", async () => {
+    renderAt(PAGE, {
+      ...routes([server()]),
+      [`POST ${TOOLS}/refresh`]: () =>
+        json(
+          200,
+          server({
+            tools: [
+              search,
+              { ...search, name: "file_report", unavailable: true },
+            ],
+          }),
+        ),
+    });
+    const { user } = await opened();
+    await user.click(again());
+    await screen.findByText("wiki의 도구를 다시 읽었습니다. 1개입니다.");
+  });
+
   test("tools still off are named for whoever comes later, with no reading of their own", async () => {
     renderAt(PAGE, routes([server({ tools: CHANGED })]));
     const { connection } = await opened();

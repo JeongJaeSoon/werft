@@ -48,6 +48,10 @@ test("an upgrade keeps a leftover `manual` app's row, and nothing lists or finds
     expect(
       (await store.listMade(workspaceId)).map(({ app }) => app.id),
     ).toEqual([link]);
+    await client.exec("UPDATE slack_apps SET state = 'deleting'");
+    expect(
+      (await store.listLeftInSlack(workspaceId)).map(({ app }) => app.id),
+    ).toEqual([link]);
   } finally {
     await client.close();
     rmSync(before, { recursive: true, force: true });

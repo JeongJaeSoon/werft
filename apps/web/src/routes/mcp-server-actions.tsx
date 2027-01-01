@@ -29,7 +29,7 @@ import {
   workspaceMcpRefusal,
   workspaceMcpServersKey,
 } from "./workspace-mcp-servers.tsx";
-import { WorkspaceMcpTools } from "./workspace-mcp-tools.tsx";
+import { usableTools, WorkspaceMcpTools } from "./workspace-mcp-tools.tsx";
 
 const LIST = "/settings/workspace/mcp-servers";
 
@@ -79,7 +79,7 @@ export function useMcpServerActions(server: ListedMcpServer) {
             answer.tool_changes,
             t("workspaceMcp.refreshed", {
               name,
-              count: String(answer.tools.length),
+              count: String(usableTools(answer.tools).length),
             }),
           ),
         ),
