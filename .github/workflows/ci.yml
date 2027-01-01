@@ -25,11 +25,6 @@ on:
         type: boolean
         required: false
         default: false
-      update_snapshots:
-        description: 'web-snapshots: upload the taken images as the web-snapshots-baseline artifact instead of comparing (a reviewer other than the worker checks them before they are committed)'
-        type: boolean
-        required: false
-        default: false
       runc_kind_node:
         description: 'k8s-smoke: start the cluster from the runc node image; its user-namespace step must then fail'
         type: boolean
@@ -1732,9 +1727,9 @@ jobs:
   # The demo console's main screens at 1440, 2560 and 390 wide in Korean,
   # English and Japanese against tests/web-snapshots/baseline, with no
   # sideways scroll, one breadcrumb x across settings and the Slack tab of an
-  # agent with no home channel. The same plan as web-e2e. A dispatch with
-  # update_snapshots uploads the taken images for a reviewer other than the
-  # worker to check before they are committed.
+  # agent with no home channel. The same plan as web-e2e. A failed run's
+  # `actual` images are the next baseline, once a reviewer other than the worker
+  # has checked them.
   web-snapshots:
     needs: [changes]
     if: >-
@@ -1743,8 +1738,6 @@ jobs:
       && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    env:
-      WEB_SNAPSHOTS_UPDATE: ${{ github.event.inputs.update_snapshots == 'true' && '1' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/bun-setup
@@ -1754,9 +1747,7 @@ jobs:
       - name: Build the console
         run: bun run --cwd apps/web build
       - run: bun .github/scripts/temp-left.ts before "$RUNNER_TEMP/temp-before.json"
-      # A run that only takes a new baseline compares nothing, so it goes by
-      # another name: a release passes on the comparing one.
-      - name: ${{ inputs.update_snapshots && 'Screens for a new baseline' || 'Screens against the baseline' }}
+      - name: Screens against the baseline
         env:
           WEB_SNAPSHOTS_OUT: ${{ runner.temp }}/web-snapshots
         run: |
@@ -1765,13 +1756,6 @@ jobs:
       - if: '!cancelled()'
         name: No temporary folder left by the tests
         run: bun .github/scripts/temp-left.ts after "$RUNNER_TEMP/temp-before.json"
-      - if: env.WEB_SNAPSHOTS_UPDATE == '1'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: web-snapshots-baseline
-          path: ${{ runner.temp }}/web-snapshots/baseline
-          if-no-files-found: error
-          retention-days: 14
       - if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
