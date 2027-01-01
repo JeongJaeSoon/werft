@@ -597,7 +597,7 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
   purge_inactive_session: "使っていないセッションの削除",
   defer_inactive_session: "使っていないセッションの削除の延期",
   hide_conversation: "会話を非表示にする",
-  restore_conversation: "非表示の会話の再表示",
+  restore_conversation: "非表示の会話を再表示",
   refuse_hide_request: "会話を非表示にする依頼を断る",
   schedule_conversation_deletion: "会話の削除の予約",
   cancel_conversation_deletion: "会話の削除の取り消し",

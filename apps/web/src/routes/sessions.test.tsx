@@ -2890,7 +2890,7 @@ describe("session detail", () => {
     ],
     [
       "spend",
-      "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 오너가 세션 규칙의 '세션 하나의 비용 최대치'나 '세션 하나의 토큰 최대치'를 올리면 풀립니다.",
+      "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 오너가 세션 규칙의 '세션당 최대 비용'이나 '세션당 최대 토큰'을 올리면 풀립니다.",
     ],
   ] as const) {
     test(`a call the session's ${session_limit} refusal stopped at its open says why, and what lifts it`, async () => {

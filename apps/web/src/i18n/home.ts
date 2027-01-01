@@ -180,7 +180,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.today.alone": "{count} without asking anyone",
   "home.today.replies": "Direct replies",
   "home.today.failed": "Failed",
-  "home.today.seats": "Seats {used} / {limit}",
+  "home.today.seats": "Execution slots {used} / {limit}",
   "home.today.inLine": "{count} waiting for a slot",
   "home.agents.title": "Agents",
   "home.agents.mine": "My agents",

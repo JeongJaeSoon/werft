@@ -3,6 +3,7 @@ import {
   listUnreleasedLaunchImages,
   listUpgradeSessions,
 } from "@werft-ai/db";
+import { savedInstallationConfig } from "@werft-ai/db/retired-config";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   assessNothingReplaced,
@@ -20,6 +21,10 @@ import {
 } from "@werft-ai/platform";
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import { withJobDatabase } from "../job-database.ts";
+import {
+  type RetiredSetting,
+  retiredSettingsIn,
+} from "../wiring/retired-settings.ts";
 import { exitWithJob } from "./one-shot-job.ts";
 
 export type UpgradeCheckEnvironment = Readonly<
@@ -54,7 +59,8 @@ const UPGRADE_CHECK_EXIT = {
  * leave any of them with nothing to resume on. It also reads the session of
  * every worker holding a slot, and lists them when the target gives workers
  * another gateway address than the deployed scheduler does: those workers
- * end with the upgrade.
+ * end with the upgrade. `retired_settings` names each saved setting this
+ * release no longer has whose value changes, and stops nothing.
  *
  * Read: `DATABASE_URL`; the target's `WORKER_IMAGES`, or its `WORKER_IMAGE`,
  * `WORKER_IMAGE_RUNTIME`, `WORKER_IMAGE_PREVIOUS`,
@@ -86,6 +92,7 @@ export async function runUpgradeCheck(input: {
   listSessions?: (databaseUrl: string) => Promise<readonly UpgradeSession[]>;
   listWriters?: (databaseUrl: string) => Promise<readonly UpgradeImage[]>;
   listWorkers?: (databaseUrl: string) => Promise<readonly string[]>;
+  savedSettings?: (databaseUrl: string) => Promise<Record<string, unknown>>;
   databaseUnused?: (databaseUrl: string) => Promise<boolean>;
   write?: (line: string) => void;
 }): Promise<number> {
@@ -108,8 +115,15 @@ export async function runUpgradeCheck(input: {
     );
     return UPGRADE_CHECK_EXIT.check_failed;
   };
+  let retired: readonly RetiredSetting[] = [];
   const report = (assessment: UpgradeAssessment) => {
-    write(JSON.stringify({ ...base, ...assessment }));
+    write(
+      JSON.stringify({
+        ...base,
+        ...assessment,
+        ...(retired.length === 0 ? {} : { retired_settings: retired }),
+      }),
+    );
     return UPGRADE_CHECK_EXIT[assessment.verdict];
   };
 
@@ -186,6 +200,15 @@ export async function runUpgradeCheck(input: {
     };
   } catch (error) {
     return failed(`could not read sessions: ${causeOf(error)}`);
+  }
+  try {
+    retired = retiredSettingsIn(
+      await (input.savedSettings ?? savedSettings(input.logger))(
+        settings.databaseUrl,
+      ),
+    );
+  } catch (error) {
+    return failed(`could not read the saved settings: ${causeOf(error)}`);
   }
 
   const candidates = withRuntimes(settings.target);
@@ -407,6 +430,13 @@ function listWorkers(logger: StructuredLogger) {
   return (databaseUrl: string) =>
     withJobDatabase("upgrade-check", databaseUrl, logger, ({ db }) =>
       listSlotHoldingWorkerSessions(db),
+    );
+}
+
+function savedSettings(logger: StructuredLogger) {
+  return (databaseUrl: string) =>
+    withJobDatabase("upgrade-check", databaseUrl, logger, ({ db }) =>
+      savedInstallationConfig(db),
     );
 }
 

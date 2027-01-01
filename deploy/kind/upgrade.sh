@@ -596,6 +596,11 @@ if [ -n "$FROM_RELEASE" ]; then
   checked="$(console GET /v1/agents | jq -r '[.items[] | select(.slug | endswith("-norepo") | not)][0].id')"
   console PATCH "/v1/agents/${checked}" '{"packages_enabled":false}' >/dev/null
   console POST "/v1/workspaces/$(jq -r .workspace_id <<<"$downloads")/new-agent-packages" '{"new_agent_packages":false}' >/dev/null
+  # An owner's own values of settings the upgrade fixes or merges, where
+  # FROM_RELEASE still has them.
+  retired_before="$(console GET /v1/installation-config | jq -c 'has("workspace_gc_min_age_sec")')"
+  [ "$retired_before" = false ] ||
+    console PATCH /v1/installation-config '{"workspace_gc_min_age_sec":86400,"session_archive_after_days":90,"session_archive_dry_run":true}' >/dev/null
   packages_before="$(agent_packages)"
   echo "public package downloads on ${FROM_RELEASE}: ${packages_before}"
   jq -e '[.[]] | sort == [false, true]' <<<"$packages_before" >/dev/null || fail "not one agent with downloads off and one with them on"
@@ -970,13 +975,25 @@ if [ -n "$FROM_RELEASE" ]; then
     fail "the default changed an agent that existed: $(agent_packages)"
   pass
 
+  if [ "$retired_before" = true ]; then
+    step "the values of settings that are gone are carried"
+    kept="$(turn_sql "SELECT value #>> '{}' FROM installation_config WHERE key = 'workspace_gc_min_age_sec'")"
+    [ "$kept" = 86400 ] || fail "workspaces ${FROM_RELEASE} made are kept by '${kept}', not 86400 s"
+    carried="$(console GET /v1/installation-config | jq -c '{archiving: .session_archiving.value, gone: (has("workspace_gc_min_age_sec") or has("session_archive_dry_run"))}')"
+    [ "$carried" = '{"archiving":{"mode":"count","after_days":90},"gone":false}' ] ||
+      fail "the archive settings came over as ${carried}"
+    pass
+  fi
+
   # The chart's own job moves the old calls out of the database, and every read
   # answers as before.
   step "old model calls move to the bucket and read the same"
   # Their idle workers hold memory the job and the rollback's surge Pods need.
   pause_session "$s2"
   pause_session "$s5"
-  console PATCH /v1/installation-config '{"session_archive_after_days":30,"session_archive_dry_run":false}' >/dev/null
+  archiving="$(console GET /v1/installation-config | jq -c '.session_archiving.value')"
+  console PATCH /v1/installation-config \
+    "{\"session_archiving\":{\"mode\":\"move\",\"after_days\":30},\"expected_session_archiving\":${archiving}}" >/dev/null
   # The reconciler adds a day up and counts it again before it may move.
   for _ in $(seq 1 60); do
     [ "$(turn_sql "SELECT checked FROM model_call_added_days WHERE day = '${old_day}'")" != t ] || break

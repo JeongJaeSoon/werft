@@ -431,6 +431,12 @@
     --werft-check-size: 1rem;
     /* The one dropdown at the end of a setting row, the same on every row. */
     --werft-setting-control-width: 16rem;
+    /* Every setting row (setting-row.tsx), whatever it holds. */
+    --werft-setting-row-height: 4rem;
+    --werft-setting-row-padding-y: 0.5rem;
+    /* A setting's field (setting-input.tsx): a number, and anything else. */
+    --werft-setting-number-width: 10rem;
+    --werft-setting-field-width: 28rem;
 
     /*
      * A chart that counts one thing draws it in one blue. A part a reader
@@ -482,6 +488,7 @@
       --werft-switch-height: 1.625rem;
       --werft-check-size: 1.25rem;
       --werft-row-action-button-min-width: 3.5rem;
+      --werft-setting-row-height: var(--werft-phone-row-one);
       --werft-layout-mobile-tabbar-height: 3.75rem;
     }
   }

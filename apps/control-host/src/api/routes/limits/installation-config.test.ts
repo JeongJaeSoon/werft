@@ -7,6 +7,7 @@ import {
   updateInstallationConfigResponseSchema,
 } from "@werft-ai/contracts";
 import { SessionServiceError } from "@werft-ai/platform";
+import { FIXED_SETTINGS } from "../../../wiring/retired-settings.ts";
 import type { InstallationConfigAdmin } from "../../installation-config.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { bearerFor } from "../../test-support/bearer.ts";
@@ -45,8 +46,7 @@ const CONFIG: InstallationConfig = {
   workspace_enforce: unsaved("warn" as const),
   provider_max_retries: unsaved(2),
   worker_idle_sec: unsaved(INSTALLATION_CONFIG.worker_idle_sec.default),
-  session_archive_after_days: unsaved(180),
-  session_archive_dry_run: unsaved(true),
+  session_archiving: unsaved({ mode: "count" as const, after_days: 180 }),
   audit_export_enabled: unsaved(false),
   checkpoint_gc_dry_run: unsaved(false),
   reconciler_dry_run: unsaved(false),
@@ -54,7 +54,6 @@ const CONFIG: InstallationConfig = {
   workspace_stopped_ttl_sec: unsaved(86_400),
   workspace_paused_ttl_sec: unsaved(86_400),
   workspace_detached_ttl_sec: unsaved(86_400),
-  workspace_gc_min_age_sec: unsaved(3600),
   checkpoint_workspace_limit_bytes: unsaved(10_737_418_240),
   pending_request_park_after_sec: unsaved(300),
   parked_request_ttl_sec: unsaved(604_800),
@@ -64,21 +63,13 @@ const CONFIG: InstallationConfig = {
   slack_close_links: unsaved(true),
   turn_stall_after_sec: unsaved(1800),
   queue_owner_share_percent: unsaved(25),
-  queue_slot_hold_sec: unsaved(90),
   warm_seats: unsaved(0),
-  queue_long_turn_sec: unsaved(240),
   turn_yield_enabled: unsaved(true),
   task_proposal_open_sec: unsaved(86_400),
   task_proposals_closed_per_pass: unsaved(50),
   packages_redirect_hosts: unsaved([] as string[]),
-  event_replay_batch_bytes: unsaved(1_048_576),
-  trace_ingest_request_bytes: unsaved(4_194_304),
-  trace_ingest_bytes_per_minute: unsaved(33_554_432),
-  slack_input_hold_sec: unsaved(3600),
-  slack_task_reply_wait_sec: unsaved(30),
   packages_min_release_age_days: unsaved(7),
   budget_time_zone: unsaved("UTC"),
-  slack_channel_kind_check_utc_minute: unsaved(240),
   slack_channel_kind_check_interval_hours: unsaved(1),
   session_archive: { available: false, reason: "unversioned" },
 };
@@ -128,7 +119,9 @@ describe("installation config routes", () => {
       { pending_request_ttl_sec: 3600 },
       { session_cost_limit_usd: 0.5, session_token_limit: 0 },
       { workspace_enforce: "fail" },
-      { session_archive_after_days: 0, session_archive_dry_run: false },
+      { session_archiving: { mode: "off" } },
+      { session_archiving: { mode: "count", after_days: 30 } },
+      { session_archiving: { mode: "move", after_days: 3650 } },
       { session_cleanup_after_days: 30 },
       { session_cleanup_after_days: 3650 },
       { session_cleanup_after_days: 0 },
@@ -164,9 +157,16 @@ describe("installation config routes", () => {
     [{ session_cost_limit_usd: 0 }, "session_cost_limit_usd"],
     [{ session_token_limit: -1 }, "session_token_limit"],
     [{ workspace_enforce: "force" }, "workspace_enforce"],
-    [{ session_archive_after_days: 29 }, "session_archive_after_days"],
-    [{ session_archive_after_days: 3651 }, "session_archive_after_days"],
-    [{ session_archive_dry_run: "false" }, "session_archive_dry_run"],
+    [
+      { session_archiving: { mode: "move", after_days: 29 } },
+      "session_archiving.after_days",
+    ],
+    [
+      { session_archiving: { mode: "count", after_days: 3651 } },
+      "session_archiving.after_days",
+    ],
+    [{ session_archiving: { mode: "move" } }, "session_archiving.after_days"],
+    [{ session_archiving: { mode: "on" } }, "session_archiving.mode"],
     [{ session_cleanup_after_days: 29 }, "session_cleanup_after_days"],
     [{ session_cleanup_after_days: 3651 }, "session_cleanup_after_days"],
     [{ session_cleanup_after_days: 30.5 }, "session_cleanup_after_days"],
@@ -183,17 +183,11 @@ describe("installation config routes", () => {
     ],
     [{ slack_events_bot_per_minute: 0 }, "slack_events_bot_per_minute"],
     [{ slack_events_bot_per_minute: "120" }, "slack_events_bot_per_minute"],
-    [{ queue_long_turn_sec: 0 }, "queue_long_turn_sec"],
-    [{ queue_long_turn_sec: 1.5 }, "queue_long_turn_sec"],
     [{ turn_yield_enabled: "true" }, "turn_yield_enabled"],
     [{ turn_yield_enabled: 1 }, "turn_yield_enabled"],
     [{ budget_time_zone: "+09:00" }, "budget_time_zone"],
     [{ budget_time_zone: "Asia/Nowhere" }, "budget_time_zone"],
     [{ budget_time_zone: "asia/seoul" }, "budget_time_zone"],
-    [
-      { slack_channel_kind_check_utc_minute: 1440 },
-      "slack_channel_kind_check_utc_minute",
-    ],
     [
       { slack_channel_kind_check_interval_hours: 0 },
       "slack_channel_kind_check_interval_hours",
@@ -209,6 +203,11 @@ describe("installation config routes", () => {
     [{ queue_long_share_percent: 70 }, ""],
     [{ timed_park_enabled: true }, ""],
     [{ workspace_reuse: false }, ""],
+    ...Object.entries(FIXED_SETTINGS).map(
+      ([key, value]) => [{ [key]: value }, ""] as const,
+    ),
+    [{ session_archive_after_days: 180 }, ""],
+    [{ session_archive_dry_run: true }, ""],
     // Light checkpoints are closed in this build; no setting opens them.
     [{ checkpoint_light_write_enabled: true }, ""],
     // The status is the deployment's, not a setting.
@@ -262,10 +261,12 @@ describe("installation config routes", () => {
     });
   }
 
-  test("PATCH hands the service the list that was read, and answers 409 when it refuses the change for it", async () => {
+  test("PATCH hands the service the values that were read, and answers 409 when it refuses the change for them", async () => {
     const body = {
       packages_redirect_hosts: ["cdn.example.test:443"],
       expected_packages_redirect_hosts: [],
+      session_archiving: { mode: "off" },
+      expected_session_archiving: { mode: "move", after_days: 90 },
     };
     const asked: unknown[] = [];
     const response = await request(

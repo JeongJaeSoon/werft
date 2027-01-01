@@ -11,6 +11,7 @@ import { useWerft } from "@werft-ai/react";
 import { shortSessionId } from "@werft-ai/react/components";
 import {
   Button,
+  cn,
   Dialog,
   DialogClose,
   DialogContent,
@@ -407,7 +408,15 @@ function HiddenRow({
     <TableRow>
       <TableCell
         summary={
-          <span className="block whitespace-normal wrap-break-word">
+          <span
+            className={cn(
+              "block",
+              // Until when it can be cancelled is said whole.
+              row.state === "delete_scheduled"
+                ? "whitespace-normal wrap-break-word"
+                : "truncate",
+            )}
+          >
             {conversation ? `${agent} · ${status}` : status}
           </span>
         }

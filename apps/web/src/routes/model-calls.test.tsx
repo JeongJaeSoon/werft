@@ -276,7 +276,7 @@ describe("모델 호출 탭", () => {
       expect(keys()).toEqual([
         "중앙값0.9초",
         "95%가 이 안에2.0초",
-        "걸린 시간 중앙값1.9초",
+        "소요 시간 중앙값1.9초",
       ]),
     );
     expect(asked(shown, "/duration")).toHaveLength(1);
@@ -307,7 +307,7 @@ describe("모델 호출 탭", () => {
     at();
     await list();
     const filter = await screen.findByRole("complementary", { name: "필터" });
-    await within(filter).findByText("하던 일");
+    await within(filter).findByText("용도");
     expect(within(filter).queryByText("에이전트")).toBeNull();
     expect(within(filter).queryByText("연결")).toBeNull();
     cleanup();
@@ -690,7 +690,7 @@ describe("모델 호출 탭", () => {
         }),
     });
     const dialog = await screen.findByRole("dialog", { name: "호출 상세" });
-    const heading = { name: "이 호출이 부른 도구" };
+    const heading = { name: "사용한 도구" };
     await within(dialog).findByRole("heading", heading);
     expect(
       within(dialog)
@@ -862,7 +862,7 @@ describe("모델 호출 탭", () => {
       memberMe(),
     );
     const user = await setupUser();
-    await user.click(await screen.findByText("맡은 에이전트"));
+    await user.click(await screen.findByText("내 담당 에이전트"));
     await waitFor(() =>
       expect(asked(manager, "/summary").at(-1)?.get("scope")).toBe("all"),
     );
@@ -936,7 +936,7 @@ describe("모델 호출 탭", () => {
     };
   };
   const dayField = () =>
-    screen.findByLabelText<HTMLInputElement>("하루 고르기 (UTC)");
+    screen.findByLabelText<HTMLInputElement>("날짜 선택 (UTC)");
 
   test("30일보다 오래된 날을 고르면 그날의 그래프와 목록이 나오고, 기간을 고르면 돌아온다", async () => {
     const shown = at("", oldRoutes([oldCall()]));

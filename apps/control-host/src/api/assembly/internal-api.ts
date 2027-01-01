@@ -36,7 +36,6 @@ export async function serveInternalApi(
     logger,
     counters,
     tracingSettings,
-    installationConfig,
     db,
     monitoringPipeline,
     conversationRuntime,
@@ -69,18 +68,14 @@ export async function serveInternalApi(
   const metricsServer = serveApiMetrics(process.env, counters, logger);
   // The other processes hand their logs and spans in here: this process alone
   // sends them to a monitoring tool.
-  const ingestListener = startTelemetryIngest(
-    tracingSettings,
-    installationConfig,
-    {
-      db,
-      pipeline: monitoringPipeline.pipeline,
-      engine: monitoringPipeline.engine,
-      logger: monitoringPipeline.local,
-      guard: ambiguousPaths,
-      conversationRuntime,
-      runtimeEnrollment,
-    },
-  );
+  const ingestListener = startTelemetryIngest(tracingSettings, {
+    db,
+    pipeline: monitoringPipeline.pipeline,
+    engine: monitoringPipeline.engine,
+    logger: monitoringPipeline.local,
+    guard: ambiguousPaths,
+    conversationRuntime,
+    runtimeEnrollment,
+  });
   return { internalServer, metricsServer, ingestListener };
 }

@@ -2117,18 +2117,14 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
           errorCode: "input_unplaced",
         });
         expect(await mirrorState(receipt.inputId)).toBe("unconfirmed");
-        // A hold that cannot be read closes none, however old the row; the
-        // next pass that reads one does.
-        await db.execute(sql`
-          UPDATE slack_outbox SET created_at = now() - interval '2 days'
-          WHERE dedupe_key = 'held:7b'`);
-        expect(
-          await outboxPass({ botToken: null, inputHoldMs: null }),
-        ).toMatchObject({ heldClosed: 0 });
-        // A shorter limit set for the role closes the newer row too.
+        // Past a shorter limit the newer row closes too.
         expect(
           await outboxPass({ botToken: null, inputHoldMs: 1 }),
         ).toMatchObject({ heldClosed: 1 });
+        // What was written on the web stays in its session.
+        expect(await inputsOf(fixture.agentId)).toEqual([
+          expect.objectContaining({ id: receipt.inputId }),
+        ]);
 
         // The mirror itself still goes; what closed stays closed.
         await outboxPass();

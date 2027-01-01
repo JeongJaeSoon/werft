@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
+import type { SessionArchiving } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -43,6 +44,59 @@ const previousOf = async (): Promise<unknown[]> => {
     .orderBy(receipts.createdAt);
   return rows.map((row) => (row.result as { previous: unknown }).previous);
 };
+
+describe("record archiving", () => {
+  const move = { mode: "move", after_days: 90 } as const;
+  const count = { mode: "count", after_days: 90 } as const;
+  const unsaved = { mode: "count", after_days: 180 } as const;
+  const save = (next: SessionArchiving, read?: SessionArchiving) =>
+    createPostgresInstallationConfigStore(db).setValues({
+      values: { session_archiving: next, warm_seats: 9 },
+      audit: audit(),
+      seen: {
+        packages_redirect_hosts: { read: undefined },
+        session_archiving: { read },
+      },
+    });
+  const saved = () => createPostgresInstallationConfigStore(db).readAll();
+
+  test("one put in the place of another than its sender read is refused with the whole save", async () => {
+    // Nothing is saved: what the console shows is the starting value.
+    for (const refused of [() => save(move), () => save(move, count)])
+      await expect(refused()).rejects.toMatchObject({
+        code: "REVISION_CONFLICT",
+        details: { reason_code: "settings_changed" },
+      });
+    expect(await saved()).toEqual({});
+    expect(await save(move, unsaved)).toEqual({ changed: true });
+    // The same value needs no word of what was read.
+    expect(await save(move)).toEqual({ changed: false });
+
+    expect(await save(count, move)).toEqual({ changed: true });
+    await expect(
+      save({ mode: "move", after_days: 365 }, move),
+    ).rejects.toMatchObject({ code: "REVISION_CONFLICT" });
+    expect(await saved()).toEqual({ session_archiving: count, warm_seats: 9 });
+  });
+
+  test("is judged by, and replaces, what the release before saved under its two settings", async () => {
+    const store = createPostgresInstallationConfigStore(db);
+    await store.importValue("session_archive_after_days", 90);
+    await store.importValue("session_archive_dry_run", false);
+    await expect(save(count, unsaved)).rejects.toMatchObject({
+      code: "REVISION_CONFLICT",
+    });
+    // Another setting saved beside it unchanged takes nothing away.
+    expect(await save(move, move)).toEqual({ changed: true });
+    expect((await saved()).session_archiving).toEqual(move);
+    expect(await save({ mode: "off" }, move)).toEqual({ changed: true });
+    expect(await saved()).toEqual({
+      session_archiving: { mode: "off" },
+      warm_seats: 9,
+    });
+    expect(await previousOf()).toContainEqual({ session_archiving: move });
+  });
+});
 
 test("a manager who lost the role cannot commit even part of a mixed save", async () => {
   const other = crypto.randomUUID();
@@ -223,10 +277,13 @@ describe("package download hosts saved over allowed addresses that already overl
       store.setValues({
         values: {
           packages_redirect_hosts: hosts,
-          session_archive_dry_run: true,
+          checkpoint_gc_dry_run: true,
         },
         audit: audit(),
-        seenRedirectHosts: { read },
+        seen: {
+          packages_redirect_hosts: { read },
+          session_archiving: { read: undefined },
+        },
       });
     for (const refused of [() => save(after, []), () => save(after)])
       await expect(refused()).rejects.toMatchObject({
@@ -241,7 +298,7 @@ describe("package download hosts saved over allowed addresses that already overl
     expect(await save(after, saved)).toEqual({ changed: true });
     expect(await store.readAll()).toEqual({
       packages_redirect_hosts: after,
-      session_archive_dry_run: true,
+      checkpoint_gc_dry_run: true,
     });
   });
 
@@ -251,7 +308,7 @@ describe("package download hosts saved over allowed addresses that already overl
       await store.setValues({
         values: {
           packages_redirect_hosts: [...saved, "10.0.3.15:443"],
-          session_archive_dry_run: true,
+          checkpoint_gc_dry_run: true,
         },
         audit: audit(),
       }),

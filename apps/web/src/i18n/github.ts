@@ -152,9 +152,9 @@ export const githubKo = {
   "github.newApp.webhookFailed":
     "App을 저장했지만 webhook URL을 GitHub에 넣지 못했습니다",
   "github.newApp.webhookFailedHint":
-    "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 다시 시도하거나, 설치를 이어간 뒤 {menu.workspaceSettings} > {menu.group.connections} > {menu.github}의 'GitHub 알림을 받는 주소'를 비웠다가 다시 저장하세요.",
+    "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 다시 시도하거나, 설치를 이어간 뒤 {menu.workspaceSettings} > {menu.group.connections} > {menu.github}의 '수신 주소'를 비웠다가 다시 저장하세요.",
   "github.newApp.webhookFailedHintMember":
-    "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 오너에게 {menu.workspaceSettings} > {menu.group.connections} > {menu.github}의 'GitHub 알림을 받는 주소'를 비웠다가 다시 저장해 달라고 하세요.",
+    "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 오너에게 {menu.workspaceSettings} > {menu.group.connections} > {menu.github}의 '수신 주소'를 비웠다가 다시 저장해 달라고 하세요.",
   "github.newApp.install": "GitHub에 설치하기",
   "github.newApp.retryFailed": "다시 시도했지만 이번에도 넣지 못했습니다.",
   "github.install.done": "GitHub 설치를 연결했습니다.",
@@ -250,24 +250,23 @@ export const githubKo = {
   "github.feature.baseHint": "clone, push, PR 열기와 코멘트",
   "github.feature.actions": "workflow 실행",
   "github.feature.actionsHint":
-    "에이전트의 허용 목록에 있는 workflow를 실행, 다시 실행, 취소합니다. push와 PR로 도는 CI는 이 스위치와 상관없습니다.",
+    "에이전트가 스스로 허용 목록의 workflow를 실행하고, 다시 돌리고, 취소합니다.",
   "github.feature.actionsHelp":
-    "켜면 에이전트가 스스로 workflow를 실행하고, 다시 돌리고, 취소합니다. push와 PR로 도는 CI는 이 스위치와 상관없이 GitHub가 돌립니다.",
+    "push와 PR로 도는 CI는 이 스위치와 상관없이 GitHub가 돌립니다.",
   "github.feature.workflows": "workflow 수정·CI 조회",
   "github.feature.workflowsHelp":
-    "켜면 에이전트가 스스로 workflow 파일을 고쳐 push하고, PR의 CI 결과를 읽습니다.",
+    ".github/workflows 아래 파일을 바꾼 commit도 push합니다. CI 결과는 세션 저장소의 것만 읽습니다.",
   "github.feature.workflowsHint":
-    ".github/workflows 아래 파일을 바꾼 commit도 push하고, 세션 저장소의 CI 결과를 읽습니다.",
+    "에이전트가 스스로 workflow 파일을 고쳐 push하고, CI 결과를 읽습니다.",
   "github.feature.review": "PR 리뷰 승인",
   "github.feature.reviewHint":
     "PR에 코멘트·변경 요청·승인 리뷰를 남깁니다. 리뷰 승인용 App이 있어야 켤 수 있습니다.",
   "github.feature.merge": "PR 병합",
   "github.feature.mergeHint":
     "사람이 부탁하면 누가 연 PR이든 병합합니다. 필요한 검사와 리뷰는 저장소의 규칙이 정합니다. 에이전트의 GitHub 화면에서도 켜야 합니다.",
-  "github.ceiling.title": "기능",
   "github.ceiling.hint":
     "에이전트마다 켜는 것은 에이전트의 GitHub 화면에서 합니다. 여기서 끄면 하던 세션도 다음 GitHub 요청부터 따릅니다.",
-  "github.ceiling.always": "항상 켜짐",
+  "github.ceiling.always": "항상 켬",
   "github.ceiling.agentsUsing": "지금 설정에서 켠 에이전트 {count}개",
   "github.ceiling.viaApp": "{name} App으로 · {using}",
   "github.ceiling.appShort": "App 권한 필요",
@@ -298,7 +297,6 @@ export const githubKo = {
   "github.webhook.title": "수신 주소",
   "github.webhook.hint":
     "저장소에 새 변경이 올라오면 GitHub가 이 주소(웹훅)로 알립니다. 비우면 스킬 저장소의 새 버전을 하루 한 번만 확인합니다.",
-  "github.webhook.label": "https 주소",
   "github.webhook.scope": "이 서버의 모든 워크스페이스에 적용됩니다.",
   "github.webhook.invalid":
     "https 주소여야 하고 ?·#·계정 정보는 넣을 수 없습니다. 경로(/werft 등)는 넣을 수 있습니다.",
@@ -493,9 +491,9 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.newApp.webhookFailed":
     "Saved the App, but its webhook URL could not be set on GitHub",
   "github.newApp.webhookFailedHint":
-    "GitHub keeps the webhook URL the App was made with. Retry, or go on to install and later clear and save again the address that receives GitHub events in {menu.workspaceSettings} > {menu.group.connections} > {menu.github}.",
+    "GitHub keeps the webhook URL the App was made with. Retry, or go on to install and later clear and save again the Receiving address in {menu.workspaceSettings} > {menu.group.connections} > {menu.github}.",
   "github.newApp.webhookFailedHintMember":
-    "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an owner to clear and save again the address that receives GitHub events in {menu.workspaceSettings} > {menu.group.connections} > {menu.github}.",
+    "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an owner to clear and save again the Receiving address in {menu.workspaceSettings} > {menu.group.connections} > {menu.github}.",
   "github.newApp.install": "Install on GitHub",
   "github.newApp.retryFailed":
     "Retried, and it could not be set this time either.",
@@ -593,21 +591,20 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.feature.baseHint": "Clone, push, open PRs and comment",
   "github.feature.actions": "Run workflows",
   "github.feature.actionsHint":
-    "Runs, reruns and cancels workflows on the agent's allow-list. CI on pushes and PRs is not affected.",
+    "The agent itself runs, reruns and cancels the workflows on its allow-list.",
   "github.feature.actionsHelp":
-    "When on, the agent runs, reruns and cancels workflows on its own. CI that runs on push and pull requests is run by GitHub whatever this switch says.",
+    "GitHub runs CI on pushes and PRs whatever this is set to.",
   "github.feature.workflows": "Edit workflows and read CI results",
   "github.feature.workflowsHelp":
-    "When on, the agent edits and pushes workflow files and reads CI results on its own.",
+    "Commits that change files under .github/workflows are pushed too. Only CI results of the session's repository are read.",
   "github.feature.workflowsHint":
-    "Also pushes commits that change files under .github/workflows, and reads CI results of the session's repository.",
+    "The agent itself edits and pushes workflow files, and reads CI results.",
   "github.feature.review": "Approve PRs",
   "github.feature.reviewHint":
     "Leave comments, change requests and approvals on pull requests. Needs a reviewer App.",
   "github.feature.merge": "Merge PRs",
   "github.feature.mergeHint":
     "Merges any PR when a person asks. The repository's rules decide on checks and reviews. The agent's GitHub page must have it on too.",
-  "github.ceiling.title": "Features",
   "github.ceiling.hint":
     "Each agent turns features on in its own GitHub page. When turned off here, running sessions follow from their next GitHub request.",
   "github.ceiling.always": "Always on",
@@ -643,7 +640,6 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.webhook.title": "Receiving address",
   "github.webhook.hint":
     "GitHub tells this address (a webhook) when a repository gets a new change. Left empty, skill repositories are checked for new versions once a day.",
-  "github.webhook.label": "https address",
   "github.webhook.scope": "Applies to every workspace on this server.",
   "github.webhook.invalid":
     "It must be an https address without ?, # or account details. A path (such as /werft) is allowed.",
@@ -838,9 +834,9 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.newApp.webhookFailed":
     "App を保存しましたが、webhook URL を GitHub に設定できませんでした",
   "github.newApp.webhookFailedHint":
-    "GitHub には App を作成したときの webhook URL が残っています。再試行するか、インストールを続けたあとで {menu.workspaceSettings} > {menu.group.connections} > {menu.github} の「GitHub の通知を受け取るアドレス」を空にしてからもう一度保存してください。",
+    "GitHub には App を作成したときの webhook URL が残っています。再試行するか、インストールを続けたあとで {menu.workspaceSettings} > {menu.group.connections} > {menu.github} の「受信アドレス」を空にしてからもう一度保存してください。",
   "github.newApp.webhookFailedHintMember":
-    "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。オーナーに {menu.workspaceSettings} > {menu.group.connections} > {menu.github} の「GitHub の通知を受け取るアドレス」を空にしてからもう一度保存するよう依頼してください。",
+    "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。オーナーに {menu.workspaceSettings} > {menu.group.connections} > {menu.github} の「受信アドレス」を空にしてからもう一度保存するよう依頼してください。",
   "github.newApp.install": "GitHub にインストール",
   "github.newApp.retryFailed": "再試行しましたが、今回も設定できませんでした。",
   "github.install.done": "GitHub のインストールを接続しました。",
@@ -938,21 +934,20 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.feature.baseHint": "clone、push、PR の作成とコメント",
   "github.feature.actions": "ワークフローの実行",
   "github.feature.actionsHint":
-    "エージェントの許可リストにあるワークフローを実行・再実行・キャンセルします。push と PR で動く CI には影響しません。",
+    "エージェントが自分で、許可リストのワークフローを実行・再実行・キャンセルします。",
   "github.feature.actionsHelp":
-    "オンにすると、エージェントが自分でワークフローを実行・再実行・キャンセルします。push と PR で動く CI は、このスイッチに関係なく GitHub が実行します。",
+    "push と PR で動く CI は、この設定に関係なく GitHub が実行します。",
   "github.feature.workflows": "ワークフローの編集と CI 結果の確認",
   "github.feature.workflowsHelp":
-    "オンにすると、エージェントが自分でワークフローファイルを変更して push し、PR の CI 結果を読みます。",
+    ".github/workflows 以下のファイルを変えた commit も push します。CI の結果はセッションのリポジトリのものだけを読みます。",
   "github.feature.workflowsHint":
-    ".github/workflows 以下のファイルを変えた commit も push し、セッションのリポジトリの CI 結果を読みます。",
+    "エージェントが自分でワークフローのファイルを直して push し、CI の結果を読みます。",
   "github.feature.review": "PR のレビュー承認",
   "github.feature.reviewHint":
     "PR にコメント・変更依頼・承認のレビューを残します。レビュー承認用 App があると有効にできます。",
   "github.feature.merge": "PR のマージ",
   "github.feature.mergeHint":
     "人に頼まれると、だれが開いた PR でもマージします。必須チェックとレビューはリポジトリのルールが決めます。エージェントの GitHub 画面でもオンにする必要があります。",
-  "github.ceiling.title": "機能",
   "github.ceiling.hint":
     "エージェントごとのオンは、エージェントの GitHub 画面で行います。ここでオフにすると、実行中のセッションも次の GitHub リクエストから従います。",
   "github.ceiling.always": "常にオン",
@@ -987,7 +982,6 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.webhook.title": "受信アドレス",
   "github.webhook.hint":
     "リポジトリに新しい変更が入ると、GitHub がこのアドレス(Webhook)に知らせます。空にすると、スキルリポジトリの新しいバージョンは 1 日 1 回だけ確認します。",
-  "github.webhook.label": "https アドレス",
   "github.webhook.scope":
     "このサーバーのすべてのワークスペースに適用されます。",
   "github.webhook.invalid":

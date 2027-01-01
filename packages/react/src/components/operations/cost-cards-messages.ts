@@ -57,9 +57,9 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
   {
     ko: {
       review: {
-        title: "살펴볼 것",
+        title: "확인할 항목",
         found: (count) => `${count}건`,
-        none: "이 기간에는 살펴볼 것이 없습니다.",
+        none: "이 기간에는 확인할 항목이 없습니다.",
         unpriced: (calls) => `단가가 없는 모델 호출 ${calls}건`,
         unpricedNote: "비용에 들어가지 않았습니다.",
         zeroed: (calls) => `오너가 $0으로 바꾼 모델 호출 ${calls}건`,
@@ -69,18 +69,18 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         models: "AI 모델",
       },
       topSessions: {
-        title: "비용이 큰 세션",
+        title: "비용 상위 세션",
         cost: "비용",
         tokens: "토큰",
         runTime: "실행 시간",
-        startedAt: "시작한 날",
+        startedAt: "시작일",
         atLeast: (cost) => `${cost} 이상`,
         hiddenAgent: "볼 수 없는 에이전트",
         empty: "보여 줄 세션이 없습니다.",
         note: "아직 세지 못한 비용이 있으면 '이상'으로 적습니다.",
       },
       sessionLimits: {
-        title: "세션 하나의 최대치",
+        title: "세션당 최대 사용량",
         cost: "비용",
         tokens: "토큰",
         none: "없음",
@@ -90,7 +90,7 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         level: "격리 수준",
         team: "팀",
         agents: "에이전트",
-        time: "자리 시간",
+        time: "자리 사용 시간",
         levels: { reduced: "가벼움", standard: "표준", highest: "전용 VM" },
         agentCount: (count) => `${count}개`,
         hours: (hours) => `${hours}시간`,
@@ -100,9 +100,9 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
     },
     en: {
       review: {
-        title: "Worth a look",
+        title: "Worth checking",
         found: (count) => (count === 1 ? "1 item" : `${count} items`),
-        none: "Nothing to look at in this period.",
+        none: "Nothing to check in this period.",
         unpriced: (calls) =>
           calls === "1"
             ? "1 call on a model without a price"
@@ -119,7 +119,7 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         models: "AI models",
       },
       topSessions: {
-        title: "Costliest sessions",
+        title: "Highest-cost sessions",
         cost: "Cost",
         tokens: "Tokens",
         runTime: "Run time",
@@ -130,7 +130,7 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         note: '"At least" marks a session with cost not counted yet.',
       },
       sessionLimits: {
-        title: "Most one session may use",
+        title: "Maximum per session",
         cost: "Cost",
         tokens: "Tokens",
         none: "None",
@@ -140,7 +140,7 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         level: "Isolation level",
         team: "Team",
         agents: "Agents",
-        time: "Seat hours",
+        time: "Slot time",
         levels: {
           reduced: "Light",
           standard: "Standard",
@@ -148,15 +148,15 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         },
         agentCount: (count) => count,
         hours: (hours) => `${hours} h`,
-        empty: "No session held a seat in this period.",
-        note: "Seats of cleaned-up sessions are left out.",
+        empty: "No session used a slot in this period.",
+        note: "Slots of cleaned-up sessions are left out.",
       },
     },
     ja: {
       review: {
-        title: "確認したい点",
+        title: "確認項目",
         found: (count) => `${count}件`,
-        none: "この期間に確認する点はありません。",
+        none: "この期間に確認する項目はありません。",
         unpriced: (calls) => `単価のないモデルの呼び出し${calls}件`,
         unpricedNote: "費用に含まれていません。",
         zeroed: (calls) => `オーナーが$0にしたモデルの呼び出し${calls}件`,
@@ -167,7 +167,7 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         models: "AI モデル",
       },
       topSessions: {
-        title: "費用の大きいセッション",
+        title: "コスト上位のセッション",
         cost: "費用",
         tokens: "トークン",
         runTime: "実行時間",
@@ -178,7 +178,7 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         note: "まだ数えられていない費用があれば「以上」と表示します。",
       },
       sessionLimits: {
-        title: "1セッションの最大量",
+        title: "セッションあたりの最大使用量",
         cost: "費用",
         tokens: "トークン",
         none: "なし",
@@ -188,12 +188,12 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         level: "分離レベル",
         team: "チーム",
         agents: "エージェント",
-        time: "利用時間",
+        time: "枠の使用時間",
         levels: { reduced: "軽量", standard: "標準", highest: "専用VM" },
         agentCount: (count) => `${count}件`,
         hours: (hours) => `${hours}時間`,
         empty: "この期間に枠を使ったセッションはありません。",
-        note: "整理されたセッションの席は含まれません。",
+        note: "整理されたセッションの枠は含まれません。",
       },
     },
   };

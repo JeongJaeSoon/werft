@@ -652,11 +652,6 @@ worker:
   ephemeralStorageMb: 1024
   workspace:
     quotaMb: 4096
-    # How old an unowned workspace must be before it is reclaimed is the
-    # owner's, in Workspace settings > Runtime > Session rules. Read and carried
-    # no more: one still set here goes only to the migrate Job, which names
-    # it as ignored. Remove it.
-    gcMinAgeSec: null
     # Declares that storage hard-enforces the requested bytes for every workspace
     # PVC in this installation, including existing PVCs. With an empty storageClass,
     # the cluster default applies: verify enforcement for each PVC. Werft does not

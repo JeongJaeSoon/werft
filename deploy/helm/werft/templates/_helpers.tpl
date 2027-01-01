@@ -579,7 +579,7 @@ security, data or cost. No role reads them now: the migrate Job only names
 one still set as ignored.
 */}}
 {{- define "ap.carriedSettingNames" -}}
-PENDING_REQUEST_TTL_SEC STORAGE_LIMIT_BYTES SESSION_COST_LIMIT_USD SESSION_TOKEN_LIMIT WORKSPACE_ENFORCE PROVIDER_MAX_RETRIES SESSION_ARCHIVE_AFTER_DAYS SESSION_ARCHIVE_DRY_RUN EXECUTION_WORKSPACE_STOPPED_TTL_SEC EXECUTION_WORKSPACE_PAUSED_TTL_SEC WORKER_IDLE_TIMEOUT_SEC EXECUTION_WORKSPACE_GC_MIN_AGE_SEC CHECKPOINT_GC_DRY_RUN RECONCILER_DRY_RUN SLACK_ROLE_CLOSE_LINKS PACKAGES_MIN_RELEASE_AGE_DAYS
+PENDING_REQUEST_TTL_SEC STORAGE_LIMIT_BYTES SESSION_COST_LIMIT_USD SESSION_TOKEN_LIMIT WORKSPACE_ENFORCE PROVIDER_MAX_RETRIES SESSION_ARCHIVE_AFTER_DAYS SESSION_ARCHIVE_DRY_RUN EXECUTION_WORKSPACE_STOPPED_TTL_SEC EXECUTION_WORKSPACE_PAUSED_TTL_SEC WORKER_IDLE_TIMEOUT_SEC CHECKPOINT_GC_DRY_RUN RECONCILER_DRY_RUN SLACK_ROLE_CLOSE_LINKS PACKAGES_MIN_RELEASE_AGE_DAYS
 {{- end -}}
 
 {{/* config.limits as a role reads them: the carried settings left out. */}}
@@ -597,7 +597,6 @@ PENDING_REQUEST_TTL_SEC STORAGE_LIMIT_BYTES SESSION_COST_LIMIT_USD SESSION_TOKEN
 The carried settings where earlier releases took them from, in the order
 the reading role's env let win: for the provider retries and the workspace
 TTLs the scheduler's (scheduler.extraEnv, then config.limits), for the
-workspace GC age the same and then worker.workspace.gcMinAgeSec, for the
 worker idle time the same and then worker.idleTimeoutSeconds, for the
 Slack link closing the slack role's (slack.extraEnv, then
 config.limits), for the reconciler dry run reconciler.extraEnv alone,
@@ -613,11 +612,6 @@ it takes a 0 for unset and lets a later source win.
 {{- $apiSources = append $apiSources (dict "WORKSPACE_ENFORCE" .) -}}
 {{- end }}
 {{- $schedulerSources := list (.Values.scheduler.extraEnv | default dict) (.Values.config.limits | default dict) -}}
-{{- $gcAgeSources := $schedulerSources -}}
-{{- $workspace := (.Values.worker | default dict).workspace | default dict -}}
-{{- if and (hasKey $workspace "gcMinAgeSec") (not (kindIs "invalid" $workspace.gcMinAgeSec)) }}
-{{- $gcAgeSources = append $gcAgeSources (dict "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC" $workspace.gcMinAgeSec) -}}
-{{- end }}
 {{- $idleSources := $schedulerSources -}}
 {{- $worker := .Values.worker | default dict -}}
 {{- if and (hasKey $worker "idleTimeoutSeconds") (not (kindIs "invalid" $worker.idleTimeoutSeconds)) }}
@@ -641,9 +635,7 @@ it takes a 0 for unset and lets a later source win.
 {{- range $name := splitList " " (include "ap.carriedSettingNames" .) }}
 {{- $sources := $apiSources }}
 {{- $ttl := or (hasPrefix "EXECUTION_WORKSPACE_" $name) (eq $name "WORKER_IDLE_TIMEOUT_SEC") }}
-{{- if eq $name "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC" }}
-{{- $sources = $gcAgeSources }}
-{{- else if eq $name "WORKER_IDLE_TIMEOUT_SEC" }}
+{{- if eq $name "WORKER_IDLE_TIMEOUT_SEC" }}
 {{- $sources = $idleSources }}
 {{- else if or $ttl (eq $name "PROVIDER_MAX_RETRIES") }}
 {{- $sources = $schedulerSources }}

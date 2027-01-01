@@ -43,6 +43,8 @@ export const permissionsKo = {
   "permissions.deleteReview": "변경을 검토하고 저장해야 적용됩니다.",
   "permissions.freed": "막아 둔 일이 다시 될 수 있습니다: {list}",
   "permissions.reach": "바로 적용되는 곳: 팀 {teams}개, 사람 {people}명",
+  "permissions.teamPerson":
+    "지금 이 팀에 있는 1명이 이 권한을 받습니다: {names}",
   "permissions.teamPeople":
     "지금 이 팀에 있는 {count}명이 이 권한을 받습니다: {names}",
   "permissions.teamEmpty":
@@ -279,7 +281,9 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
     "It takes effect once you review the changes and save.",
   "permissions.freed":
     "Denied until now, and possible again if other roles allow it: {list}",
-  "permissions.reach": "Applies at once to {teams} teams and {people} people",
+  "permissions.reach": "Applies at once. Teams: {teams}. People: {people}",
+  "permissions.teamPerson":
+    "The 1 person in this team now gets these permissions: {names}",
   "permissions.teamPeople":
     "The {count} people in this team now get these permissions: {names}",
   "permissions.teamEmpty":
@@ -517,6 +521,8 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
   "permissions.freed":
     "拒否していた操作が再びできるようになる場合があります: {list}",
   "permissions.reach": "すぐに適用される対象: チーム {teams}件、{people}人",
+  "permissions.teamPerson":
+    "現在このチームにいる1人がこの権限を受け取ります: {names}",
   "permissions.teamPeople":
     "現在このチームにいる{count}人がこの権限を受け取ります: {names}",
   "permissions.teamEmpty":

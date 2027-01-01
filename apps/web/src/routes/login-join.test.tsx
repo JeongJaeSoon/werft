@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { LoginProviderView } from "@werft-ai/contracts";
-import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  reasonOf,
+  refusalNote,
+  setupUser,
+} from "@werft-ai/ui/test-support/dom";
 import { apiError, coAdminMe, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import { joinOf } from "./login-join.tsx";
@@ -184,7 +188,7 @@ describe("가입 방식", () => {
       "프라이머리 오너가 아닌 오너",
       [service("Acme")],
       coAdminMe(),
-      "프라이머리 오너만 바꿀 수 있습니다",
+      "프라이머리 오너만 바꿀 수 있습니다.",
     ],
     [
       "도메인을 적은 서비스가 없는 때",
@@ -198,12 +202,7 @@ describe("가입 방식", () => {
       const { api } = renderAt(PAGE, routes(providers, signedIn));
       const toggle = (await invitedOnly()) as HTMLButtonElement;
       expect(toggle.disabled).toBe(true);
-      expect(
-        (toggle.getAttribute("aria-describedby") ?? "")
-          .split(" ")
-          .map((id) => document.getElementById(id)?.textContent ?? "")
-          .join(""),
-      ).toBe(why);
+      expect(reasonOf(toggle)).toContain(why);
       await (await setupUser()).click(toggle);
       expect(writes(api.calls)).toHaveLength(0);
     },

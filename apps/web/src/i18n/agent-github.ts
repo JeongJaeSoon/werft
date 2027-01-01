@@ -19,8 +19,8 @@ export const agentGitHubKo = {
   "agentGitHub.status.app": "GitHub App {name}",
   "agentGitHub.status.repositories": "저장소 {count}개",
   "agentGitHub.status.repositoriesLegacy": "저장소: 지금 설정대로",
-  "agentGitHub.on": "켜짐",
-  "agentGitHub.off": "꺼짐",
+  "agentGitHub.on": "켬",
+  "agentGitHub.off": "끔",
   "agentGitHub.enabledHint":
     "해제하면 하던 세션의 GitHub 요청도 바로 거절됩니다. 저장소와 기능 설정은 남습니다.",
   "agentGitHub.disableTitle": "GitHub 연결을 해제할까요?",
@@ -64,7 +64,7 @@ export const agentGitHubKo = {
     "켠 것은 다음 턴부터, 끈 것은 바로 적용됩니다.",
   "agentGitHub.base": "PR 작성·수정",
   "agentGitHub.baseHint": "브랜치를 push하고 PR을 열고 코멘트를 답니다.",
-  "agentGitHub.baseState": "항상 켜짐",
+  "agentGitHub.baseState": "항상 켬",
   "agentGitHub.feature.review": "PR 리뷰 승인",
   "agentGitHub.feature.reviewHint":
     "리뷰용 App으로 사람 대신 PR을 승인합니다. 켤 때 한 번 더 묻습니다.",

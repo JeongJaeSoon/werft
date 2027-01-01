@@ -428,10 +428,12 @@ function Lost({
   return (
     <Part title={t("hiddenConversations.lost")}>
       <SettingRow
+        danger
         title={t("hiddenConversations.lostWords")}
         description={t("hiddenConversations.lostWordsHint")}
       />
       <SettingRow
+        danger
         title={
           sessions.length > 0
             ? counted(t, "hiddenConversations.lostSessions", sessions.length)
@@ -474,11 +476,13 @@ function Stays({
           staysRows(t, conversation)
         ) : (
           <SettingRow
+            danger
             title={t("hiddenConversations.slack")}
             description={t("hiddenConversations.slackUnseenHint")}
           />
         )}
         <SettingRow
+          danger
           title={t("hiddenConversations.copied")}
           description={t("hiddenConversations.copiedHint")}
         />

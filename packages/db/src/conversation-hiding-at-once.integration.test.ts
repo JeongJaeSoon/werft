@@ -131,16 +131,13 @@ integration.each(["a 1:1", "a Slack thread"])("two at once on %s", (kind) => {
   }, 30_000);
 
   // A 1:1 is hidden by its person alone.
-  test.skipIf(kind === "a 1:1")(
-    "hide and another's hide: hidden once, and the other is told it is",
-    async () => {
+  if (kind !== "a 1:1")
+    test("hide and another's hide: hidden once, and the other is told it is", async () => {
       const at = await scene();
       const [, second] = await atOnce(at.hide, at.hideByAnother);
       expect(second).toEqual({ outcome: "wrong_state", state: "hidden" });
       expect(await at.receipts("hide_conversation")).toBe(1);
-    },
-    30_000,
-  );
+    }, 30_000);
 
   test.each(["in sight", "hidden"])(
     "call off and another's call off: told once, and the other what it is now, of one that was %s before",

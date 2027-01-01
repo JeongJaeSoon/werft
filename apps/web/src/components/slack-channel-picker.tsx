@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { isApiError, unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
-import { Button, FieldError, Input, Text } from "@werft-ai/ui";
+import { Button, FieldError, SettingInput, Text } from "@werft-ai/ui";
 import { useId, useState } from "react";
 import { queryKeysOf } from "../api/queries.ts";
 import { useI18n } from "../i18n/i18n.tsx";
@@ -75,11 +75,10 @@ export function SlackChannelPicker({
   const nothing = settled && !found.isError && items.length === 0;
   return (
     <div className="flex flex-col gap-2">
-      <Input
+      <SettingInput
+        kind="text"
         name="managing-slack-channel"
-        className="max-w-80"
         autoComplete="off"
-        spellCheck={false}
         placeholder={t("teams.channel.placeholder")}
         value={pick.text}
         readOnly={readOnly}
@@ -101,7 +100,7 @@ export function SlackChannelPicker({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="w-full max-w-80 justify-start"
+                className="w-full justify-start"
                 title={`#${channel.name}`}
                 onClick={() =>
                   onChange({ text: `#${channel.name}`, channelId: channel.id })

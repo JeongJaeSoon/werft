@@ -2,8 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
 import { DoneNotice } from "@werft-ai/react/components";
-import { RefusalNote, SettingRow, Switch, Text } from "@werft-ai/ui";
-import { useId, useState } from "react";
+import { RefusalNote, SettingRow, Switch } from "@werft-ai/ui";
+import { useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import { refusalText, useHasPermission, useRole } from "../../auth/guard.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
@@ -19,7 +19,6 @@ export function AgentWebSearch({ agentId }: { readonly agentId: string }) {
   const role = useRole();
   const queryClient = useQueryClient();
   const admin = useHasPermission("workspace.manage");
-  const notesId = useId();
   const [notice, setNotice] = useState("");
   const key = scopedKey(client, "agent-web-search", agentId);
   const read = useQuery({
@@ -51,59 +50,40 @@ export function AgentWebSearch({ agentId }: { readonly agentId: string }) {
     return (
       <SettingRow
         title={t("agentWebSearch.label")}
-        meta={
+        result={
           <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
         }
       />
     );
   const { web_search_off, workspace_web_search } = read.data;
   const on = workspace_web_search && !web_search_off;
-  const why = !workspace_web_search
-    ? t("agentWebSearch.workspaceOff")
-    : admin
-      ? null
-      : t("agentWebSearch.adminOnly");
   return (
     <SettingRow
       title={t("agentWebSearch.label")}
-      description={t("agentWebSearch.hint")}
-      status={
-        <Text as="span" variant="sub">
-          {t(on ? "workspace.switchOn" : "workspace.switchOff")}
-        </Text>
+      description={t("workspace.webSearchNote")}
+      locked={
+        !workspace_web_search
+          ? t("agentWebSearch.workspaceOff")
+          : admin
+            ? undefined
+            : t("agentWebSearch.adminOnly")
       }
-      meta={
-        <>
-          <ul id={notesId} className="m-0 flex list-none flex-col gap-1 p-0">
-            {why === null ? null : (
-              <li>
-                <Text as="span" variant="meta">
-                  {why}
-                </Text>
-              </li>
-            )}
-            <li>
-              <Text as="span" variant="meta">
-                {t("workspace.webSearchNote")}
-              </Text>
-            </li>
-          </ul>
-          {save.error ? (
-            <RefusalNote>
-              {refusalText(t, save.error, "workspace.manage", role)}
-            </RefusalNote>
-          ) : null}
+      result={
+        save.error ? (
+          <RefusalNote>
+            {refusalText(t, save.error, "workspace.manage", role)}
+          </RefusalNote>
+        ) : (
           <DoneNotice>{notice}</DoneNotice>
-        </>
+        )
       }
       control={
         <Switch
           checked={on}
-          aria-label={t("agentWebSearch.label")}
-          aria-describedby={notesId}
           aria-disabled={save.isPending || undefined}
-          disabled={!admin || !workspace_web_search}
-          onCheckedChange={(next) => save.mutate(!next)}
+          onCheckedChange={(next) => {
+            if (!save.isPending) save.mutate(!next);
+          }}
         />
       }
     />

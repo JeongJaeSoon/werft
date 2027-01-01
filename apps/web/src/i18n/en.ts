@@ -76,6 +76,7 @@ import { sessionCarryEn } from "./session-carry.ts";
 import { sessionEmergencyStopEn } from "./session-emergency-stop.ts";
 import { sessionListEn } from "./session-list.ts";
 import { sessionTaskEn } from "./session-task.ts";
+import { settingRowsEn } from "./setting-rows.ts";
 import { settingsEn } from "./settings.ts";
 import { settingsTransferEn } from "./settings-transfer.ts";
 import { sharedChannelsEn } from "./shared-channels.ts";
@@ -108,7 +109,7 @@ export const slackEn = {
   "slack.error.consoleOrigin":
     "The console's public address (CONSOLE_ORIGIN) is not set, so no Slack app can be created. Ask an owner to configure it.",
   "slack.error.eventsUrl":
-    "No https address is known for Slack to send events to. Ask an owner to set CONSOLE_ORIGIN, or, when events enter apart from the console, have an owner fill in the address for Slack notifications under {menu.workspaceSettings} > {menu.group.connections} > {menu.slack}.",
+    "No https address is known for Slack to send events to. Ask an owner to set CONSOLE_ORIGIN, or, when events enter apart from the console, have an owner fill in “{setting.slack_events_address.name}” under {menu.workspaceSettings} > {menu.group.connections} > {menu.slack}.",
   "slack.error.creating":
     "The app is being created. Refresh in a moment to see how it went.",
   "slack.error.notInstalled":
@@ -272,7 +273,6 @@ export const slackEn = {
   "slack.report.per_step": "A new post per step",
   "slack.report.default": "Default",
   "slack.report.defaultNow": "Now: {mode}",
-  "slack.reportOf": "Reports in {channel}",
   "slack.reportSaved":
     "Reports saved. Work under way that has no setting of its own uses it at once.",
   "slack.reportFailed": "Could not save reports for {channel}. {reason}",
@@ -290,7 +290,6 @@ export const slackEn = {
   "slack.agentAccount.guestUnknown":
     "Slack didn't say whether a guest or someone from another organization is in this channel, so it wasn't turned on. Try again shortly.",
   "slack.agentAccount.pausedShort": "Paused",
-  "slack.agentAccount.pausedOf": "Paused: see why in {channel}",
   "slack.agentAccount.paused":
     "Paused: a guest or someone from another organization joined",
   "slack.agentAccount.pausedAt":
@@ -418,7 +417,6 @@ export const slackEn = {
   "slack.botIdInvalid": "Enter a Slack user ID that starts with U or W.",
   "slack.search": "Find channels",
   "slack.privateInvite": "/invite required",
-  "slack.joinTroubleOf": "{state}: see why in {channel}",
   "slack.joinFailed": "Join failed",
   "slack.joinFailedWhy":
     "The channel is archived, or a workspace policy kept the bot out.",
@@ -539,6 +537,7 @@ export const en: Record<MessageKey, string> = {
   ...assistantEn,
   ...rosterEn,
   ...executionLimitsEn,
+  ...settingRowsEn,
   ...budgetZeroEn,
   ...slackApprovalsEn,
   ...auditExportEn,

@@ -14,7 +14,7 @@ A new agent runs only after an owner sets its **monthly budget**. To keep one se
 | What runs and waits now | **Usage** › **Running now** (`/operations`) | Seats and the line are for owners only |
 | Tool calls | **Usage** › **Tool activity** (`/operations/tools`) | Members see their own; owners see the whole workspace too |
 | Every agent's budget | **Usage** › **Agent budgets** (`/operations/limits`) | Owners only. Anyone else who opens the address goes to **Cost** |
-| The most one of my sessions may use | **Usage** › **Cost** › the foot of **My usage** | Everyone |
+| Maximum per session of mine | **Usage** › **Cost** › the foot of **My usage** | Everyone |
 
 ## Set an agent's monthly budget [#set-an-agents-monthly-budget]
 
@@ -57,19 +57,25 @@ They apply to every workspace of the installation, and only owners can open them
 
 | Setting | What it controls |
 | --- | --- |
-| Wait for a person's answer | How long a session waits for a person to answer a permission or question |
+| Answer timeout | How long a session waits for a person to answer a permission or question |
+| Max cost per session | Model cost cap (USD) for one session |
+| Max tokens per session | Model token cap for one session (`0` disables the token cap) |
+| Delete unused sessions | Deletes sessions nobody used for the period you set. That can be cancelled within 7 days (off at first) |
+
+The rest are under **Advanced** at the foot of the screen.
+
+| Advanced setting | What it controls |
+| --- | --- |
 | Model request retries | Retries after a failed provider call before failing the turn |
-| Most one session may cost | Model cost cap (USD) for one session |
-| Most tokens one session may use | Model token cap for one session (`0` disables the token cap) |
-| Time zone for budget months | IANA time zone the budget ledger (agent monthly budgets and others) starts months in (default UTC). A change takes effect on the 1st of next month; until then the screen shows when it applies and the zone still in force |
-| Space for received messages | Total input messages retained across the installation |
-| Largest saved copy of a workspace | Maximum stored per checkpoint (`.gitignore` excluded, deduplicated content) |
-| Keep a stopped session's workspace | Retention time for Docker volumes or Kubernetes PVCs of stopped sessions |
-| Keep a paused session's workspace | Retention time for workspaces from when a session paused |
-| When a workspace is over its size | Action taken when a worker workspace exceeds its quota |
-| Move history of sessions idle for | Policy for moving long-idle session events from DB to object storage |
-| Share of seats per person or agent | Slot share (1–100%) above which an owner yields slots first under contention |
-| Conversations answered at once | Concurrent conversation turns the runtime runs for its memory (read-only) |
+| Slot share per person or agent | Slot share (1–100%) above which an owner yields slots first under contention |
+| Workspace retention: stopped sessions | Retention time for Docker volumes or Kubernetes PVCs of stopped sessions |
+| Workspace retention: paused sessions | Retention time for workspaces from when a session paused |
+| When over the size limit | Action taken when a worker workspace exceeds its quota |
+| Max saved copy size | Maximum stored per checkpoint (`.gitignore` excluded, deduplicated content) |
+| Message storage | Total input messages retained across the installation |
+| Record archiving | Whether events of long-idle sessions move from DB to object storage, and after how long |
+
+The time zone the budget ledger (agent monthly budgets and others) starts months in is **Budget time zone** under **Workspace settings > Basics > General** (default UTC). A change takes effect on the 1st of next month; until then the screen shows when it applies and the zone still in force.
 
 The [configuration reference](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) lists every setting and its range.
 
@@ -79,7 +85,7 @@ The [configuration reference](/run-server/self-hosting/reference/configuration#�
 
 ### Response servers screen
 
-Response servers make the answers in Slack channels and one-to-one conversations. See the list and when each last asked for work under **Workspace settings > Runtime > Response servers**. With none running, no answers come in channels and one-to-one conversations, and this screen and **Overview** say so.
+Response servers make the answers in Slack channels and one-to-one conversations. See the list, when each last asked for work, and **Concurrent conversations**, how many they answer at once for their memory, under **Workspace settings > Runtime > Response servers**. With none running, no answers come in channels and one-to-one conversations, and this screen and **Overview** say so.
 
 <Callout type="warn" title="Disconnect a server you do not know or suspect was broken into">
   After **Disconnect**, the server gets no more turns, and its turns in progress end. The same Pod or container cannot enroll again, so start a new one to run it again.

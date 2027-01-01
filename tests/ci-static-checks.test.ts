@@ -1110,7 +1110,11 @@ test("every scene file of the console runs in one part of web-e2e, and a red par
   };
   const job = jobs["web-e2e"];
   const parts = job?.strategy?.matrix.include ?? [];
-  expect(parts.map(({ part }) => part)).toEqual(["phone", "steady"]);
+  expect(parts.map(({ part }) => part)).toEqual([
+    "phone",
+    "steady",
+    "settings",
+  ]);
   expect(job?.strategy?.["fail-fast"]).toBe(false);
   // Either would let `needs.web-e2e.result` be a success with a red part.
   for (const at of [job, ...(job?.steps ?? [])])
@@ -2062,7 +2066,7 @@ esac
     "otel-ingest": [
       passed("otel-ingest", "Trace ingest against the compose stack"),
     ],
-    "web-e2e": ["phone", "steady"].map((part) =>
+    "web-e2e": ["phone", "steady", "settings"].map((part) =>
       passed(`web-e2e (${part})`, "Scenes in the browser"),
     ),
     "web-snapshots": [passed("web-snapshots", "Screens against the baseline")],

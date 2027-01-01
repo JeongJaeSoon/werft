@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { type BudgetTimeZoneChange, parseRequestId } from "@werft-ai/contracts";
+import {
+  type BudgetTimeZoneChange,
+  INSTALLATION_CONFIG,
+  parseRequestId,
+  type SessionArchiving,
+} from "@werft-ai/contracts";
 import {
   addedRedirectHostOverlaps,
   installationConfigActions,
@@ -7,7 +12,7 @@ import {
   type Seen,
   SessionServiceError,
 } from "@werft-ai/platform";
-import { inArray, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { lockManager } from "../access-control/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import {
@@ -29,6 +34,11 @@ import {
   requestReceipt,
   systemReceipt,
 } from "./receipt-writes.ts";
+import {
+  dropOldSessionArchiving,
+  readSavedConfig,
+  SESSION_ARCHIVING_KEY,
+} from "./retired-config.ts";
 
 /** The owner saving the settings, and the receipt it leaves. */
 export type InstallationConfigAudit = {
@@ -54,11 +64,14 @@ export interface InstallationConfigStore {
     values: Record<string, unknown>;
     audit: InstallationConfigAudit;
     /**
-     * The package download hosts `values` replaces, as its sender read them: a
-     * change of others is refused (`requireSeen`). Left out, nothing is
-     * compared.
+     * What `values` replaces, as its sender read it, of the keys that hold
+     * several values: a change of another is refused (`requireSeen`). Left
+     * out, nothing is compared.
      */
-    seenRedirectHosts?: Seen<string[]>;
+    seen?: {
+      packages_redirect_hosts: Seen<string[]>;
+      session_archiving: Seen<SessionArchiving>;
+    };
   }): Promise<{
     changed: boolean;
     redirectOverlaps?: string[];
@@ -108,21 +121,13 @@ export function createPostgresInstallationConfigStore(
   db: Database,
 ): InstallationConfigStore {
   return {
-    async readAll() {
-      const rows = await db
-        .select({
-          key: installationConfig.key,
-          value: installationConfig.value,
-        })
-        .from(installationConfig);
-      return Object.fromEntries(rows.map((row) => [row.key, row.value]));
-    },
+    readAll: () => readSavedConfig(db),
 
     allowedAddresses: () => allowedEgressAddresses(db),
 
     budgetTimeZoneChange: () => pendingBudgetTimeZoneChange(db),
 
-    setValues({ values, audit, seenRedirectHosts }) {
+    setValues({ values, audit, seen }) {
       const keys = Object.keys(values).sort();
       if (keys.length === 0) return Promise.resolve({ changed: false });
       return db.transaction(async (tx) => {
@@ -139,21 +144,25 @@ export function createPostgresInstallationConfigStore(
             );
           }
         }
-        const rows = await tx
-          .select({
-            key: installationConfig.key,
-            value: installationConfig.value,
-          })
-          .from(installationConfig)
-          .where(inArray(installationConfig.key, keys));
-        const stored = new Map(rows.map((row) => [row.key, row.value]));
+        const stored = new Map(Object.entries(await readSavedConfig(tx)));
+        if (seen && keys.includes(SESSION_ARCHIVING_KEY)) {
+          const { schema, default: unsaved } =
+            INSTALLATION_CONFIG.session_archiving;
+          // What the console shows where nothing usable is saved.
+          const shown = schema.safeParse(stored.get(SESSION_ARCHIVING_KEY));
+          requireSeen(
+            shown.data ?? unsaved,
+            values[SESSION_ARCHIVING_KEY] as SessionArchiving,
+            seen.session_archiving,
+          );
+        }
         // Read under the lock a destination add takes too, so the allowed
         // addresses cannot change between this check and the write.
         if (keys.includes(PACKAGES_REDIRECT_HOSTS_KEY)) {
           const row = stored.get(PACKAGES_REDIRECT_HOSTS_KEY);
           const before = Array.isArray(row) ? (row as string[]) : [];
           const after = values[PACKAGES_REDIRECT_HOSTS_KEY] as string[];
-          if (seenRedirectHosts) requireSeen(before, after, seenRedirectHosts);
+          if (seen) requireSeen(before, after, seen.packages_redirect_hosts);
           const redirectOverlaps = addedRedirectHostOverlaps(
             before,
             after,
@@ -180,10 +189,12 @@ export function createPostgresInstallationConfigStore(
           // zone in force now, and the saved one cuts from its next 1st.
           await recordBudgetTimeZoneChangeIn(tx);
         }
+        if (changedKeys.includes(SESSION_ARCHIVING_KEY))
+          await dropOldSessionArchiving(tx);
         for (const key of changedKeys) {
           await tx
             .insert(installationConfig)
-            .values({ key, value: values[key] })
+            .values({ key, value: values[key], updatedAt: DB_NOW })
             .onConflictDoUpdate({
               target: installationConfig.key,
               set: { value: values[key], updatedAt: DB_NOW },

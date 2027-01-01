@@ -237,6 +237,7 @@ import {
 } from "./session-emergency-stop.ts";
 import { sessionListEn, sessionListJa, sessionListKo } from "./session-list.ts";
 import { sessionTaskEn, sessionTaskJa, sessionTaskKo } from "./session-task.ts";
+import { settingRowsEn, settingRowsJa, settingRowsKo } from "./setting-rows.ts";
 import { settingsEn, settingsJa, settingsKo } from "./settings.ts";
 import {
   settingsTransferEn,
@@ -492,16 +493,16 @@ describe("i18n", () => {
     {
       name: "audit retention says the primary owner changes it, in every locale",
       key: "workspace.retentionFoot",
-      ko: "30일보다 짧게 할 수 없고, 프라이머리 오너만 바꿀 수 있습니다.",
-      en: "At least 30 days. Only the primary owner can change this.",
-      ja: "最短 30 日です。変更できるのはプライマリーオーナーのみです。",
+      ko: "{min}보다 짧게 할 수 없고, 프라이머리 오너만 바꿀 수 있습니다.",
+      en: "At least {min}. Only the primary owner can change this.",
+      ja: "最短 {min}です。変更できるのはプライマリーオーナーのみです。",
     },
     {
       name: "the webhook-failed hint for a member asks an owner, in every locale",
       key: "github.newApp.webhookFailedHintMember",
-      ko: "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 오너에게 워크스페이스 설정 > 연결 > GitHub의 'GitHub 알림을 받는 주소'를 비웠다가 다시 저장해 달라고 하세요.",
-      en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an owner to clear and save again the address that receives GitHub events in Workspace settings > Connections > GitHub.",
-      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。オーナーに ワークスペース設定 > 接続 > GitHub の「GitHub の通知を受け取るアドレス」を空にしてからもう一度保存するよう依頼してください。",
+      ko: "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 오너에게 워크스페이스 설정 > 연결 > GitHub의 '수신 주소'를 비웠다가 다시 저장해 달라고 하세요.",
+      en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an owner to clear and save again the Receiving address in Workspace settings > Connections > GitHub.",
+      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。オーナーに ワークスペース設定 > 接続 > GitHub の「受信アドレス」を空にしてからもう一度保存するよう依頼してください。",
     },
   ] as const;
 
@@ -948,6 +949,7 @@ describe("i18n", () => {
         assistantKo,
         rosterKo,
         executionLimitsKo,
+        settingRowsKo,
         slackApprovalsKo,
         auditExportKo,
         auditLogKo,
@@ -1049,6 +1051,7 @@ describe("i18n", () => {
         assistantJa,
         rosterJa,
         executionLimitsJa,
+        settingRowsJa,
         slackApprovalsJa,
         auditExportJa,
         auditLogJa,
@@ -1150,6 +1153,7 @@ describe("i18n", () => {
         assistantEn,
         rosterEn,
         executionLimitsEn,
+        settingRowsEn,
         slackApprovalsEn,
         auditExportEn,
         auditLogEn,

@@ -83,12 +83,10 @@ export function TeamChannel({
       <SettingRow
         title={t("teams.channel.title")}
         description={t("teams.channel.description")}
-        meta={
-          <StatusText status={shown === null ? "wait" : "done"}>
-            {shown === null
-              ? t("teams.channel.none")
-              : t("teams.channel.current", { channel: shown })}
-          </StatusText>
+        status={
+          shown ?? (
+            <StatusText status="wait">{t("teams.channel.none")}</StatusText>
+          )
         }
         actions={
           canSet ? (

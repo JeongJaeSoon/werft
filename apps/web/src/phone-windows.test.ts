@@ -57,7 +57,6 @@ const SHEETS: Readonly<Record<string, number>> = {
   "apps/web/src/components/reason-dialog.tsx": 1,
   "apps/web/src/routes/account-profile.tsx": 1,
   "apps/web/src/routes/achievement-rules.tsx": 2,
-  "apps/web/src/routes/agent-detail/basics.tsx": 1,
   "apps/web/src/routes/agent-detail/github.tsx": 1,
   "apps/web/src/routes/agent-detail/memory-window.tsx": 2,
   "apps/web/src/routes/agent-detail/new-session.tsx": 1,
@@ -89,6 +88,8 @@ const SHEETS: Readonly<Record<string, number>> = {
   "packages/ui/src/patterns/command-search.tsx": 1,
   // Every ConfirmDialog and FormDialog.
   "packages/ui/src/patterns/confirm-dialog.tsx": 1,
+  // What a setting's row holds, opened from it.
+  "packages/ui/src/patterns/setting-row.tsx": 1,
   "packages/ui/src/patterns/side-nav.tsx": 1,
 };
 
