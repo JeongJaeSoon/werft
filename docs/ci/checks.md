@@ -36,17 +36,17 @@ ruleset의 필수 이름은 아래 일곱 개다. 이름은 그 job이 PR에서 
 
 | 이름 | 내는 job | 지키는 것 | 도는 때 | 실행 시간 예산 (p90) / 한도 |
 | --- | --- | --- | --- | --- |
-| `gitleaks` | `gitleaks.yml` · `gitleaks` | 새 commit 범위에 secret이 없다. 범위 안 merge commit의 diff도 본다. 클라우드 agent의 commit처럼 로컬 hook을 거치지 않은 commit에는 이것이 유일한 secret 검사다 | 모든 PR, main push | 2분 / 10분 |
+| `gitleaks` | `gitleaks.yml` · `gitleaks` | 새 commit 범위에 secret이 없다. 범위 안 merge commit의 diff도 본다. 클라우드 agent의 commit처럼 로컬 hook을 거치지 않은 commit에는 이것이 유일한 secret 검사다. 그 뒤에 PR의 [변경 기록](#변경-기록)도 본다 | 모든 PR, 본문을 고칠 때도, main push | 2분 / 10분 |
 | `supply-chain` | `images.yml` · `supply-chain` | 이미지 빌드가 계획됐으면 그 빌드가 끝났다. 빌드한 이미지와 npm 의존성에 고칠 수 있는 high·critical 취약점이 없다. 예외 항목마다 이유와 만료일이 있고, `path`를 적은 항목은 이미지의 그 자리에만 듣는다. 빌드나 scan이 실패하거나 결과가 없으면 실패다. PR과 main push에서 경고로 지나가는 것은 advisory 쪽 장애로 답을 얻지 못한 scan이다. 이미지에 들어가는 것을 바꾸지 않은 PR은 npm 감사가 찾은 취약점도 경고로 지나간다. 그 PR이 만든 것이 아니기 때문이고, main push와 릴리스는 막히며 매일의 검사가 이슈로 알린다 | 모든 PR, main push, 릴리스 tag, 매일 03:17 UTC. 이미지에 들어가는 것을 바꾸지 않은 변경은 npm 감사만 한다. 무엇이 들어가는지는 `images.yml` `plan`의 경로 목록이 정하고, Dockerfile이 가져오는 파일이 빠지면 `tests/supply-chain.test.ts`가 실패한다 | 10분 / 빌드 30분, 판정 10분 |
 | `check` | `ci.yml` · `check` | 집계. 타입, lint, 정책 시험, 문서 사이트, chart ([구성원](#check의-구성원)) | 모든 PR, main push | 구성원 표 / 2분 |
 | `integration` | `ci.yml` · `integration` | 집계. 서비스가 붙는 시험 전체와 `e2e`, `quickstart`, conformance, `k8s-smoke`, `ui-pack`, `compose-scenes`, `otel-ingest`, `web-e2e`, `web-snapshots`, `test-ops` ([구성원](#integration의-구성원)) | 모든 PR, main push | 구성원 표 / 2분 |
 | `e2e` | `ci.yml` · `e2e-gate` | compose 스택에서 세션 한 바퀴가 돈다(`tests/e2e/run.sh`). 판정은 `e2e (scenario)` job의 결과다 | 판정은 모든 PR과 main push. 시나리오 job은 릴리스용 push, 하루 한 번 main head의 수동 run(`daily-suites.yml`), `only=e2e`나 `everything=true`를 준 수동 실행에서 돈다 | 9분 / 시나리오 30분, 판정 2분 |
 | `quickstart` | `ci.yml` · `quickstart-gate` | `docs/quickstart.md`, 문서 사이트의 첫 세션 안내(`getting-started/quickstart.mdx`), API 가이드의 명령이 적힌 대로 돈다. 판정은 `quickstart (guides)` job의 결과다 | 판정은 모든 PR과 main push. 가이드 job은 릴리스용 push, 하루 한 번 main head의 수동 run(`daily-suites.yml`), `only=quickstart`나 `everything=true`를 준 수동 실행에서 돈다 | 8분 / 가이드 30분, 판정 2분 |
-| `pr-ticket-ref` | `pr-ticket-ref.yml` · `pr-ticket-ref` | PR 본문에 티켓 번호가 있고, 제품 코드를 바꾸면 변경 기록이 있다([자세히](#필수가-아닌-gate)) | 모든 PR, 본문을 고칠 때도 | - / 5분 |
+| `pr-ticket-ref` | `pr-ticket-ref.yml` · `pr-ticket-ref` | 제품 코드를 바꾸면 [변경 기록](#변경-기록)이 있다. `gitleaks`의 마지막 단계와 같은 검사다 | 모든 PR, 본문을 고칠 때도 | - / 5분 |
 
 집계 job과 판정 job이 통과로 보는 것은 둘뿐이다. 계획된 job이 성공했거나, 계획에 없어서 생략됐다. 계획된 job이 skipped나 cancelled로 끝나면 실패다.
 
-- PR의 검사는 base가 `main`일 때만 돈다(`pull_request: branches: [main]`). feature branch로 가는 작은 PR은 CI를 기다리지 않고 차례로 병합하고, 전체 검증은 main으로 가는 PR에서 한 번 한다. 모든 PR에서 도는 것은 `gitleaks`와 `pr-ticket-ref`뿐이다. base를 `main`으로 바꿔도 CI는 저절로 돌지 않는다. 새 push를 하거나 PR을 닫았다가 다시 연다. 그때까지는 필수 검사가 없어 병합이 막힌다. 제목 수정에도 전체가 돌게 되므로 `edited` 이벤트는 더하지 않는다. workflow는 PR 쪽 파일로 돌므로, 이 규칙 전에 갈라진 branch는 `main`을 받아야 적용된다.
+- PR의 검사는 base가 `main`일 때만 돈다(`pull_request: branches: [main]`). feature branch로 가는 작은 PR은 CI를 기다리지 않고 차례로 병합하고, 전체 검증은 main으로 가는 PR에서 한 번 한다. 모든 PR에서 도는 것은 `gitleaks`와 `pr-ticket-ref`뿐이다. base를 `main`으로 바꿔도 CI는 저절로 돌지 않는다. 새 push를 하거나 PR을 닫았다가 다시 연다. 그때까지는 필수 검사가 없어 병합이 막힌다. 제목 수정에도 전체가 돌게 되므로 `edited` 이벤트는 본문을 읽는 검사에만 둔다. workflow는 PR 쪽 파일로 돌므로, 이 규칙 전에 갈라진 branch는 `main`을 받아야 적용된다.
 - 문서만 바꾼 PR은 시험과 제품 job을 계획하지 않는다. 루트 `CHANGELOG.md`는 PR에서만 문서로 센다(main push는 새 릴리스 heading이 릴리스를 시작하므로 전체 계획이다). 사이트 내용을 바꿨으면 `docs`가 돈다.
 - main push가 같은 트리를 시험한 PR run을 찾으면 그 run을 재사용하고 아래 job들을 생략한다(`.github/scripts/ci-reuse.sh`). 같은 트리인지는 PR run의 `changes` job이 step 이름(`Tested tree <sha>`)에 적은, 실제로 checkout한 merge commit의 트리로 본다. PR head가 main 뒤에 있어도 그 run이 병합 직전의 main 위에서 시험했다면 트리가 같아 재사용한다. 병합 사이에 main이 움직여 트리가 다르거나 기록이 없으면 재사용하지 않고 전부 돈다. 그 조합은 main 위에서 처음 만나기 때문이다. 판단에 쓴 값(PR 번호, PR run id, head sha, 병합 트리와 시험한 트리 해시)은 main push run의 `changes` job 로그에 `ci-reuse:` 한 줄로 남는다. `helm-chart`, `k8s-smoke`, `ui-pack`은 하나씩 본다. 같은 트리의 PR run에서 통과한 독립 job은 통합 묶음을 재실행하더라도 재사용한다. `e2e (scenario)`, 가이드, `workspace-quota`는 야간·릴리스·수동 실행에서 확인한다. e2e나 가이드가 실패하면 그 판정(`e2e`, `quickstart`)이 빨강이 되고, 그 판정을 읽는 `integration`과 run도 빨강이 된다. `workspace-quota`가 실패하면 `check`와 run이 빨강이 된다(`check`는 e2e·가이드 판정을 기다리지 않는다). 어느 쪽이든 `main-failure.yml`이 이슈를 연다. 릴리스가 필요한 push(conformance를 계획한 push)는 재사용하지 않는다. 릴리스 gate가 그 commit의 push·수동 run에서 e2e, 가이드, `workspace-quota`가 통과했는지 읽기 때문이다.
 - 각 `is_*_path` 목록은 `tests/ci-plan.test.ts`가 지킨다. job의 파일과 그 step이 적은 경로에서 import, 상대 경로 문자열, 셸 스크립트가 적은 경로를 따라가서 닿은 경로가 목록에 없으면 실패한다.
@@ -56,6 +56,10 @@ ruleset의 필수 이름은 아래 일곱 개다. 이름은 그 job이 PR에서 
 - 브랜치의 수동 run(`gh workflow run ci.yml --ref <branch>`)은 그 branch의 PR이 돌릴 것만 돌린다. `ci-plan.sh`가 main에서 갈라진 commit과 견줘 PR과 같은 규칙으로 계획하고, 그 결과를 `planned_as`로 낸다. 갈라진 commit을 알 수 없으면 전부 돈다. `-f everything=true`를 주면 e2e, 가이드, conformance, `workspace-quota`까지 모두 돈다. main과 tag의 수동 run, `only`로 고른 job은 전과 같이 계획과 상관없이 돈다. 릴리스 gate는 run의 결과가 아니라 job마다 시험 step이 통과했는지를 읽으므로, 좁게 계획한 run은 그 job의 근거가 되지 않는다. `migration-order`와 `baseline-ratchet`은 PR에서만 돌므로 수동 run은 PR의 검사를 대신하지 못한다. 아래 표의 "도는 때"는 PR과 main push 기준이다.
 
 `e2e`와 `quickstart`는 이 workflow의 job이 낸다. API로 만든 check run은 그 commit의 가장 오래된 check suite에 붙어서, 다른 workflow가 다시 돌면 merge 판정에서 빠진다.
+
+### 변경 기록
+
+제품 코드(`apps`, `packages`, `deploy`, `infra`와 단일 서버 묶음에 드는 스크립트. 시험과 문서는 빼고)를 바꾸는 PR은 [변경 기록 조각](../../changelog.d/README.md)을 새로 더하거나 본문에 `변경 기록: 없음 (까닭)`이 있어야 한다. HTML 주석 안은 세지 않는다. dependabot과 릴리스 PR(`release/next`)만 예외다. `gitleaks`가 비밀 값을 다 본 뒤의 단계가 본다(`.github/scripts/changelog-fragment.ts`).
 
 ### check의 구성원
 
@@ -145,7 +149,7 @@ PR은 바뀐 경로가 닿는 시험 파일이 하나라도 든 domain만 돌린
 
 ## 필수가 아닌 gate
 
-PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak login, K8s replicas·upgrade·NetworkPolicy)는 PR에서도, main push마다도 돌지 않는다. 매일 한 번 main head에서, 그리고 수동 dispatch로만 돈다. 그래서 그날 병합된 commit은 따로 돌지 않고 하루 한 번에 묶여 본다. 아래 표 밖의 Worker compatibility와 Install rehearsal은 경로가 닿는 PR에서도 돈다. 표의 `package-retention.yml`은 경로가 닿는 PR에서, `pr-ticket-ref.yml`은 모든 PR에서 돈다. 실패가 남는 곳은 gate마다 다르다. main의 예약 run은 실패하면 모두 이슈를 낸다. 길은 둘이다. 자기 workflow의 job이 내거나, 그런 job이 없으면 `main-failure.yml`이 예약 run을 읽어 낸다. 새 예약 workflow가 둘 다 빠지면 `tests/ci-concurrency.test.ts`가 실패한다. `main-failure.yml` 자신의 실패는 아무도 알리지 않는다.
+PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak login, K8s replicas·upgrade·NetworkPolicy)는 PR에서도, main push마다도 돌지 않는다. 매일 한 번 main head에서, 그리고 수동 dispatch로만 돈다. 그래서 그날 병합된 commit은 따로 돌지 않고 하루 한 번에 묶여 본다. 아래 표 밖의 Worker compatibility와 Install rehearsal은 경로가 닿는 PR에서도 돈다. 표의 `package-retention.yml`은 경로가 닿는 PR에서 돈다. 실패가 남는 곳은 gate마다 다르다. main의 예약 run은 실패하면 모두 이슈를 낸다. 길은 둘이다. 자기 workflow의 job이 내거나, 그런 job이 없으면 `main-failure.yml`이 예약 run을 읽어 낸다. 새 예약 workflow가 둘 다 빠지면 `tests/ci-concurrency.test.ts`가 실패한다. `main-failure.yml` 자신의 실패는 아무도 알리지 않는다.
 
 이슈는 CI가 열고 닫는다(`.github/scripts/upsert-ci-issue.sh`). 사람이 닫지 않아도 된다.
 
@@ -177,7 +181,6 @@ PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak
 | `litellm-price-drift.yml` | 모델 가격표가 LiteLLM의 가격에서 벗어나지 않았다. 적어 둔 의도한 차이는 허용한다 | 가격표와 비교 스크립트 | 월요일 00:17 | 이슈 `litellm-price-drift` |
 | `package-advisories.yml` | 악성으로 알려진 패키지의 목록을 만들어 `package-security-data` 브랜치에 올린다. 이 브랜치는 늘 그 파일 하나만 든 부모 없는 commit 하나이고, 릴리스와 태그는 건드리지 않는다. 앞 목록의 절반보다 많이 줄었으면 올리지 않는다(정말 준 것이면 `take_smaller`로 수동 실행) | 목록을 만들고 읽는 코드, workflow 자신. PR에서는 만들기만 한다 | 6시간마다 41분 | 이슈 `package-advisories` |
 | `package-retention.yml` | 패키지 보존 규칙의 시험과 dry run | 스크립트, 그 시험, workflow 자신 | 일요일 20:41 | 예약 run은 이슈 `ci-scheduled-failure` |
-| `pr-ticket-ref.yml` | PR 본문에 `Fixes`, `Part of`, `Refs` 가운데 하나와 `94S-<번호>`가 줄 어디엔가 있다(대소문자 무시, 코드 블록 안도 센다). 없으면 무엇을 적을지 알리고 실패한다. 작성자가 GitHub bot(`user.type`이 `Bot`이거나 login이 `[bot]`으로 끝남, 예: dependabot)이면 "bot PR이라 티켓 검사 생략"을 찍고 통과한다. 제품 코드를 바꾸는 PR은 [변경 기록 조각](../../changelog.d/README.md) 파일을 새로 더하거나 본문에 `변경 기록: 없음 (까닭)`이 있어야 한다(HTML 주석 안은 세지 않는다). 이것이 없어도 되는 bot은 의존성을 갱신하는 dependabot뿐이다. 사람과 worker PR은 예외가 없고, 조각을 모으는 릴리스 PR(`release/next`)만 둘 다 보지 않는다. ruleset이 이것도 필수로 요구한다 | 모든 PR, 본문을 고칠 때도. 판정 시험은 `pr-ticket-ref-test.yml`이 스크립트와 시험이 바뀐 PR에서 돌린다 | - | 빨간 run뿐 |
 | `images.yml`의 야간 run | checkout의 Dockerfile로 두 아키텍처의 이미지를 빌드해 취약점을 다시 본다(게시하지 않는다). npm 감사도 한다. | - | 매일 03:17 | 이슈 `ci-supply-chain` |
 | `images.yml`의 릴리스 경로(`release-gate`, `worker-compat-release`) | 릴리스할 commit에서 `ci.yml`의 push run이 green이고, 세 엔진의 conformance가 통과했고, 그 commit의 push·수동 run에서 `e2e (scenario)` 세 shard, `quickstart` 세 가이드, `workspace-quota`, `compose-scenes`, `otel-ingest`, `web-e2e` 두 부분, `web-snapshots`, `test-ops`가 시험 step까지 통과했고(`release-auto.sh suites`), 그 commit의 `k8s-upgrade` run이 직전 판에서 올리는 upgrade를 통과했고(`release-auto.sh k8s-upgrade`), main의 게시 chain이 chart 게시까지 갔고, core 번들 entry가 총량(`packages/core/src/bundle-total.ts`의 `TOTAL_BYTES`, 재는 쪽은 `.github/scripts/bundle-size.ts`) 안이고, 이전 worker와 호환되고, `release` 환경에 승인자가 있다(`release-auto.sh reviewers`). 승인한 뒤에는 `release-approve`가 병합된 릴리스 PR에 이 run의 commit, 이미지, chart를 확인했다고 적혀 있는지 본다. 릴리스가 필요한 main push는 이 근거를 남기려고 PR run을 재사용하지 않고 직접 돈다 | - | 릴리스가 필요한 main push. main에서 손으로 연 run | 릴리스가 멈춘다 |
 | `daily-suites.yml` | main head에서 conformance, `k8s-smoke`와 `k8s-smoke-levels`, `e2e (scenario)`, `quickstart` 세 가이드, `workspace-quota`, `compose-scenes`, `otel-ingest`, `web-e2e`, `web-snapshots`, `test-ops`가 통과한다. 근거가 없는 suite마다 `ci.yml`을 `only=<suite>`(`allow_parallel`)로 수동 실행한다. 그 commit의 push·수동 run이 이미 통과했으면 그 suite는 다시 돌리지 않는다(릴리스와 같은 확인) | - | 매일 21:53 | 이슈 `ci-conformance-daily-failure`, 제목 "CI: a daily suite failed on main"(통과하지 못한 run은 `main-failure.yml`이 실패한 suite를 한 줄씩 적어 열고, dispatch job이 성공하지 못한 날은 이 workflow가 연다) |
