@@ -717,6 +717,144 @@ describe("멤버 화면", () => {
     await screen.findByRole("button", { name: "Gone 관리" });
   });
 
+  describe("비활성화한 까닭과 날짜", () => {
+    const departed = (departure: NonNullable<MemberRow["departure"]>) => ({
+      ...gone,
+      disabled_at: "2025-10-05T00:00:00.000Z",
+      departure,
+    });
+    const show = (
+      row: Parameters<typeof memberPage>[0]["items"][number],
+      locale: "ko" | "en" | "ja" = "ko",
+    ) =>
+      renderAt(
+        "/members",
+        {
+          "GET /v1/auth/me": () => json(200, me()),
+          "GET /v1/members": () =>
+            json(200, memberPage({ items: [owner, row], next_cursor: null })),
+          ...noInvites,
+        },
+        locale,
+      );
+    const goneText = async () => {
+      const name = await screen.findAllByText("Gone");
+      const row = name[0]?.closest("tr");
+      if (!row) throw new Error("no row");
+      return {
+        state: cellText(cellsOf(row)[1]),
+        // What a phone shows of it, under the name.
+        phone: row.querySelector("[data-slot=table-summary]")?.textContent,
+      };
+    };
+    const by = (
+      ended_by: "manager" | "slack" | "login_provider" | null,
+      by_name: string | null = null,
+    ) => ({ ended_by, by_name, slack_deactivated: false });
+
+    test.each([
+      ["ko", by("manager", "Kim"), "Kim 님이 비활성화함 · 2025년 10월 5일"],
+      ["en", by("manager", "Kim"), "Disabled by Kim · Oct 5, 2025"],
+      ["ja", by("manager", "Kim"), "Kim さんが無効化 · 2025年10月5日"],
+      ["ko", by("slack"), "Slack에서 비활성화됨 · 2025년 10월 5일"],
+      ["en", by("slack"), "Deactivated in Slack · Oct 5, 2025"],
+      ["ja", by("slack"), "Slack で無効 · 2025年10月5日"],
+      ["ko", by("login_provider"), "OneLogin에서 비활성화됨 · 2025년 10월 5일"],
+      ["en", by("login_provider"), "Deactivated in OneLogin · Oct 5, 2025"],
+      ["ja", by("login_provider"), "OneLogin で無効 · 2025年10月5日"],
+    ] as const)("%s: %p", async (locale, departure, says) => {
+      const provider = departure.ended_by === "login_provider";
+      show(
+        {
+          ...departed(departure),
+          ...(provider
+            ? {
+                company_account: {
+                  ended_by: "OneLogin",
+                  off_at: null,
+                  new_account: false,
+                  unlinked_from: null,
+                  to_connect: false,
+                  way_in: null,
+                },
+              }
+            : {}),
+        },
+        locale,
+      );
+      const { state, phone } = await goneText();
+      expect(state).toContain(says);
+      expect(phone).toContain(says);
+    });
+
+    test.each([
+      ["까닭이 남지 않은 옛 기록", by(null)],
+      ["누른 사람이 남지 않은 기록", by("manager")],
+    ])("%s은 날짜만 보인다", async (_, departure) => {
+      show(departed(departure));
+      // The exact time follows, in the tooltip a screen reader has.
+      expect((await goneText()).state).toStartWith("비활성2025년 10월 5일");
+    });
+
+    test("이메일을 새 계정이 쓰는 줄은 그렇게 말하고, 다시 활성화가 없다", async () => {
+      show({
+        ...departed(by("manager", "Kim")),
+        actions: {
+          ...openActions(gone),
+          enable: { allowed: false, reason: "replaced" },
+        },
+      });
+      const { state, phone } = await goneText();
+      expect(state).toContain("이 이메일은 새 계정이 씁니다");
+      expect(phone).toContain("이 이메일은 새 계정이 씁니다");
+      const user = await setupUser();
+      expect(await itemsOf(user, "Gone")).toEqual([CHANGE_TO.admin]);
+      expect(await itemRule(user, "Gone", CHANGE_TO.admin)).toEqual({
+        refused: true,
+        reason: "이 이메일은 새 계정이 씁니다",
+      });
+    });
+
+    test("그 사이 이메일이 새 계정으로 간 사람을 켜면 거절된 까닭을 말한다", async () => {
+      renderAt("/members", {
+        "GET /v1/auth/me": () => json(200, me()),
+        "GET /v1/members": () =>
+          json(200, memberPage({ items: [owner, gone], next_cursor: null })),
+        ...noInvites,
+        [`POST /v1/members/${GONE_ID}/enable`]: () =>
+          apiError(409, "REVISION_CONFLICT", "taken", false, {
+            reason_code: "replaced",
+          }),
+      });
+      const user = await setupUser();
+      await choose(user, "Gone", "다시 활성화");
+      const dialog = await screen.findByRole("dialog");
+      await user.click(
+        within(dialog).getByRole("button", { name: "다시 활성화" }),
+      );
+      expect(await toastAlert()).toContain("이 이메일은 새 계정이 씁니다");
+    });
+
+    test.each([true, false])(
+      "다시 활성화하는 창은 Slack 계정이 아직 꺼져 있으면(%p) 그것을 말하고, 막지 않는다",
+      async (slack_deactivated) => {
+        show(departed({ ended_by: "slack", by_name: null, slack_deactivated }));
+        const user = await setupUser();
+        await choose(user, "Gone", "다시 활성화");
+        const dialog = await screen.findByRole("dialog");
+        expect(
+          dialog.textContent?.includes(
+            "이 사람의 Slack 계정은 아직 비활성화되어 있습니다. 다시 활성화하면 콘솔은 쓸 수 있지만 Slack에서는 쓸 수 없습니다.",
+          ),
+        ).toBe(slack_deactivated);
+        const press = within(dialog).getByRole("button", {
+          name: "다시 활성화",
+        });
+        expect(press.matches(":disabled, [aria-disabled=true]")).toBe(false);
+      },
+    );
+  });
+
   describe("회사 계정이 꺼진 사람", () => {
     const refused = {
       allowed: false,
@@ -777,18 +915,82 @@ describe("멤버 화면", () => {
     });
 
     const CONNECTS = "내 계정 > 로그인 방법에서";
-    const NO_WAY = "이 사람은 다시 활성화해도 로그인할 방법이 없습니다";
-    const STUCK = "계정을 연결할 수 있는 다른 수단이 없습니다";
+    const NEW_ACCOUNT =
+      "새 계정으로 시작해 예전 대화는 보이지 않고, 예전 계정은 다시 활성화할 수 없습니다.";
+    const NO_WAY = "이 사람은 다시 활성화해도 로그인할 방법이 없습니다.";
+    const NO_WAY_NOW = "이 사람은 지금 로그인할 방법이 없습니다.";
+    const WITH = `프라이머리 오너가 비밀번호 로그인을 켠 뒤 다시 활성화합니다. 본인이 로그인해 ${CONNECTS} 계정을 연결하면 예전 대화를 그대로 씁니다.`;
+    const WITH_NOW = `프라이머리 오너가 비밀번호 로그인을 잠시 켭니다. 본인이 로그인해 ${CONNECTS} 계정을 연결하면 예전 대화를 그대로 씁니다.`;
+    const WITHOUT = `다시 활성화하지 말고 같은 이메일로 초대합니다. ${NEW_ACCOUNT}`;
+    const WITHOUT_NOW = `비활성화한 뒤 같은 이메일로 초대합니다. ${NEW_ACCOUNT}`;
+    const BOTH = `비밀번호가 있으면: ${WITH}비밀번호가 없으면: ${WITHOUT}`;
+    const BOTH_NOW = `비밀번호가 있으면: ${WITH_NOW}비밀번호가 없으면: ${WITHOUT_NOW}`;
+    const EARLIER = `그때는 비활성화한 채 같은 이메일로 초대하세요. ${NEW_ACCOUNT}`;
+    const EARLIER_NOW = `전에 쓰던 방법으로 로그인되지 않으면 비활성화한 뒤 같은 이메일로 초대하세요. ${NEW_ACCOUNT}`;
+    const has = (has_password: boolean) => ({
+      way_in: "none" as const,
+      has_password,
+    });
     test.each([
-      ["활성인", owner, "Owner", "connect", `본인이 로그인해 ${CONNECTS}`],
-      ["비활성인", gone, "Gone", "connect", "저절로 돌아오지 않습니다"],
-      ["연결할 수단이 없는 활성", owner, "Owner", "earlier", STUCK],
-      ["로그인할 방법이 없는 활성", owner, "Owner", "none", STUCK],
-      ["연결할 수단이 없는 비활성", gone, "Gone", "earlier", "그때는 다른"],
-      ["로그인할 방법이 없는 비활성", gone, "Gone", "none", NO_WAY],
+      [
+        "활성인",
+        owner,
+        "Owner",
+        { way_in: "connect" },
+        `본인이 로그인해 ${CONNECTS}`,
+      ],
+      [
+        "비활성인",
+        gone,
+        "Gone",
+        { way_in: "connect" },
+        "저절로 돌아오지 않습니다",
+      ],
+      [
+        "연결할 수단이 없는 활성",
+        owner,
+        "Owner",
+        { way_in: "earlier" },
+        EARLIER_NOW,
+      ],
+      [
+        "로그인할 방법이 없고 비밀번호가 있는 활성",
+        owner,
+        "Owner",
+        has(true),
+        `${NO_WAY_NOW}${WITH_NOW}`,
+      ],
+      [
+        "로그인할 방법도 비밀번호도 없는 활성",
+        owner,
+        "Owner",
+        has(false),
+        `${NO_WAY_NOW}${WITHOUT_NOW}`,
+      ],
+      [
+        "비밀번호가 있는지 모르는(이전 서버) 활성",
+        owner,
+        "Owner",
+        { way_in: "none" },
+        `${NO_WAY_NOW}${BOTH_NOW}`,
+      ],
+      [
+        "연결할 수단이 없는 비활성",
+        gone,
+        "Gone",
+        { way_in: "earlier" },
+        EARLIER,
+      ],
+      [
+        "로그인할 방법도 비밀번호도 없는 비활성",
+        gone,
+        "Gone",
+        has(false),
+        `${NO_WAY}${WITHOUT}`,
+      ],
     ] as const)(
       "%s 멤버의 회사 계정과 연결이 끊겼으면 그 사람의 줄에 보이고, 누르면 그 사람이 할 수 있는 일만 말한다",
-      async (_, who, name, way_in, says) => {
+      async (_, who, name, way, says) => {
         const [row] = memberPage({ items: [who], next_cursor: null }).items;
         const [other] = memberPage({
           items: [who === owner ? gone : owner],
@@ -800,7 +1002,7 @@ describe("멤버 화면", () => {
           rows(
             {
               ...(row as MemberRow),
-              company_account: { ...none, unlinked_from: "OneLogin", way_in },
+              company_account: { ...none, unlinked_from: "OneLogin", ...way },
             },
             { ...(other as MemberRow), company_account: none },
           ),
@@ -820,19 +1022,25 @@ describe("멤버 화면", () => {
         await user.click(mark);
         await waitFor(() => expect(document.body.textContent).toContain(says));
         expect(document.body.textContent?.includes(CONNECTS)).toBe(
-          way_in === "connect",
+          way.way_in === "connect" || says.includes(CONNECTS),
         );
       },
     );
 
     test.each([
       ["connect", `본인이 로그인해 ${CONNECTS} 지금 쓰는`],
-      ["none", "다른 이메일로 초대하세요"],
+      ["none", `${NO_WAY_NOW}${WITHOUT_NOW}`],
+      ["earlier", EARLIER_NOW],
     ] as const)(
       "회사 계정을 본인이 연결해야 하는 활성 멤버는 끊긴 공급자가 없어도 줄에 보이고, 누르면 할 일을 말한다(%s)",
       async (way_in, says) => {
         const none = { ...account, ended_by: null, off_at: null };
-        const theirs = { ...none, to_connect: true, way_in };
+        const theirs = {
+          ...none,
+          to_connect: true,
+          way_in,
+          has_password: way_in === "none" ? false : null,
+        };
         renderAt(
           "/members",
           rows(
@@ -869,31 +1077,46 @@ describe("멤버 화면", () => {
     });
 
     test.each([
-      ["새 회사 계정이 있고 로그인할 방법이 없으면", true, "none", NO_WAY],
-      ["로그인할 방법이 없으면", false, "none", NO_WAY],
+      [
+        "새 회사 계정이 있고 로그인할 방법이 없으면",
+        true,
+        { way_in: "none" },
+        `${NO_WAY}${BOTH}`,
+      ],
+      [
+        "로그인할 방법이 없고 비밀번호가 있으면",
+        false,
+        has(true),
+        `${NO_WAY}${WITH}`,
+      ],
+      [
+        "로그인할 방법도 비밀번호도 없으면",
+        false,
+        has(false),
+        `${NO_WAY}${WITHOUT}`,
+      ],
       [
         "새 회사 계정을 연결할 수단이 없으면",
         true,
-        "earlier",
-        "전에 쓰던 방법으로 로그인되지 않으면 다시 활성화해도 들어올 방법이 없습니다",
+        { way_in: "earlier" },
+        `전에 쓰던 방법으로 로그인되지 않으면 다시 활성화해도 들어올 방법이 없습니다. ${EARLIER}`,
       ],
     ] as const)(
-      "다시 활성화하는 창은 %s 누르기 전에 그것과 지금 되는 길을 말하고, 연결하라고 하지 않는다",
-      async (_, new_account, way_in, says) => {
+      "다시 활성화하는 창은 %s 누르기 전에 그것과 지금 되는 길을 말한다",
+      async (_, new_account, way, says) => {
         renderAt(
           "/members",
           rows(ownerRow, {
             ...goneRow,
-            company_account: { ...back, new_account, way_in },
+            company_account: { ...back, new_account, ...way },
           }),
         );
         const user = await setupUser();
         await choose(user, "Gone", "다시 활성화");
         const text = (await screen.findByRole("dialog")).textContent ?? "";
         expect(text).toContain(says);
-        expect(text).toContain("다른 이메일로 초대하세요");
-        expect(text).not.toContain(CONNECTS);
-        expect(text.includes("로그인은 다시 하고")).toBe(way_in !== "none");
+        expect(text.includes(CONNECTS)).toBe(says.includes(CONNECTS));
+        expect(text.includes("로그인은 다시 하고")).toBe(way.way_in !== "none");
       },
     );
 
@@ -1233,7 +1456,7 @@ describe("멤버 화면", () => {
     await toastAlert();
   });
 
-  test("초대 링크는 한 번 보이고, 비활성 멤버의 주소면 재활성을 안내한다", async () => {
+  test("떠난 사람이 쓰던 주소도 이메일과 역할만 묻고, 그 말 없이 링크를 만든다", async () => {
     const token = "k".repeat(43);
     const { api } = renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -1264,22 +1487,27 @@ describe("멤버 화면", () => {
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "초대" }));
     const email = await screen.findByLabelText("이메일");
+    const dialog = screen.getByRole("dialog");
+    const before = dialog.textContent;
     await user.type(email, "GONE@example.com");
-    await waitFor(() =>
-      expect(
-        document.getElementById(email.getAttribute("aria-describedby") ?? "")
-          ?.textContent,
-      ).toContain("같은 사람이면 목록에서 다시 활성화하고"),
-    );
     // The server is asked about the typed address once typing pauses, not
     // for every member.
+    await waitFor(() =>
+      expect(
+        api.calls
+          .filter((c) => c.path === "/v1/members")
+          .map((c) => new URLSearchParams(c.search).get("q")),
+      ).toEqual([null, null, "GONE@example.com", "GONE@example.com"]),
+    );
+    await act(() => Bun.sleep(20));
+    // Only the reason the empty form could not be sent is gone.
+    expect(dialog.textContent).toBe(
+      before?.replace("필요한 항목을 먼저 채우거나 고르세요.", "") ?? "",
+    );
     expect(
-      api.calls
-        .filter((c) => c.path === "/v1/members")
-        .map((c) => new URLSearchParams(c.search).get("q")),
-    ).toEqual([null, null, "GONE@example.com", "GONE@example.com"]);
-    await user.clear(email);
-    await user.type(email, "new@example.com");
+      within(dialog).getAllByRole("textbox").length +
+        within(dialog).getAllByRole("combobox").length,
+    ).toBe(2);
     await user.click(screen.getByRole("button", { name: "초대 링크 만들기" }));
     const link = (await screen.findByLabelText(
       "초대 링크",
@@ -1289,12 +1517,12 @@ describe("멤버 화면", () => {
       api.calls.find((c) => c.path === "/v1/invites" && c.method === "POST")
         ?.body,
     ).toEqual({
-      email: "new@example.com",
+      email: "GONE@example.com",
       role: "member",
     });
   });
 
-  test("검색어 한도(200자)보다 긴 주소도 앞부분으로 찾아 같은 주소면 재활성을 안내한다", async () => {
+  test("검색어 한도(200자)보다 긴 주소도 앞부분으로 찾아 멤버의 주소면 보내지 않는다", async () => {
     const long = `${"g".repeat(230)}@example.com`;
     const { api } = renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -1303,7 +1531,11 @@ describe("멤버 화면", () => {
           200,
           memberPage({
             items: new URL(request.url).searchParams.has("q")
-              ? [{ ...gone, email: long }]
+              ? // Somebody off has it too: a new account took it from them.
+                [
+                  { ...gone, email: long },
+                  { ...teammate, email: long },
+                ]
               : [owner],
             next_cursor: null,
           }),
@@ -1317,9 +1549,10 @@ describe("멤버 화면", () => {
     await user.paste(long);
     await waitFor(() =>
       expect(
-        document.getElementById(email.getAttribute("aria-describedby") ?? "")
-          ?.textContent,
-      ).toContain("같은 사람이면 목록에서 다시 활성화하고"),
+        screen
+          .getByRole("button", { name: "초대 링크 만들기" })
+          .getAttribute("aria-disabled"),
+      ).toBe("true"),
     );
     expect(
       api.calls

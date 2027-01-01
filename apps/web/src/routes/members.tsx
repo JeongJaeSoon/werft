@@ -52,7 +52,10 @@ import {
   WORKSPACE_ROLE_VALUES,
 } from "../auth/guard.tsx";
 import { MemberPhoto } from "../components/agent-avatar.tsx";
-import { CompanyAccountApart } from "../components/company-account-apart.tsx";
+import {
+  CompanyAccountApart,
+  isStuck,
+} from "../components/company-account-apart.tsx";
 import {
   CursorListFailure,
   ListPagination,
@@ -109,6 +112,20 @@ const REASONS: Record<
   unblock: {},
 };
 
+/** A new account took their address: nobody turns them on again. */
+const isReplaced = (member: MemberRow) =>
+  !member.actions.enable.allowed && member.actions.enable.reason === "replaced";
+
+/** What turned a disabled or blocked member off; null where nobody kept it. */
+function endedByOf(t: Translate, member: MemberRow): string | null {
+  const provider = member.company_account?.ended_by;
+  if (provider) return t("members.companyAccount.from", { provider });
+  if (member.departure?.ended_by === "slack")
+    return t("members.departure.slack");
+  const name = member.departure?.by_name;
+  return name ? t("members.departure.by", { name }) : null;
+}
+
 /** Turning them on here cannot work yet, and choosing it says what would. */
 const waitsForCompany = (verdict: MemberVerdict | undefined) =>
   verdict?.allowed === false && verdict.reason === "company_account_off";
@@ -145,10 +162,7 @@ export function memberRefusal(
     return t("members.primaryOwnerKept");
   if (reasonCode(error) === "company_account_off")
     return t("members.companyAccount.off");
-  if (reasonCode(error) === "address_stays")
-    return t("members.invite.disabledHint", {
-      name: (error.details as { member_name: string }).member_name,
-    });
+  if (reasonCode(error) === "replaced") return t("members.departure.replaced");
   const reason = error.code.toLowerCase() as MemberRefusal;
   const key = action ? REASONS[action][reason] : undefined;
   return t(key ?? errorKey(error.code));
@@ -547,7 +561,16 @@ function MemberTable({
       // owner. The notice over the list stays until the next change.
       setLeft(!enable && agents.length > 0 ? { name, agents } : null);
       if (enable || agents.length === 0)
-        notify(t(enable ? "members.enabled" : "members.disabled", { name }));
+        notify(
+          t(
+            !enable
+              ? "members.disabled"
+              : isStuck(member.company_account)
+                ? "members.enabledNoWayIn"
+                : "members.enabled",
+            { name },
+          ),
+        );
       void queryClient.invalidateQueries({
         queryKey: queryKeysOf(client).invites,
       });
@@ -610,20 +633,28 @@ function MemberTable({
                 )}
               </StatusText>
             );
+            const cause = disabled || blocked ? endedByOf(t, member) : null;
             const endedBy =
-              (disabled || blocked) && member.company_account?.ended_by
-                ? t("members.companyAccount.from", {
-                    provider: member.company_account.ended_by,
-                  })
-                : null;
+              member.disabled_at === null ? (
+                cause
+              ) : (
+                <>
+                  {cause ? `${cause} · ` : null}
+                  <RelativeTime
+                    value={member.disabled_at}
+                    locale={locale}
+                    tableForm
+                  />
+                </>
+              );
+            const replaced = isReplaced(member);
             const apart =
               (member.company_account?.unlinked_from ??
               member.company_account?.to_connect) ? (
                 <CompanyAccountApart
                   name={member.display_name}
-                  provider={member.company_account.unlinked_from}
+                  account={member.company_account}
                   off={disabled || blocked}
-                  wayIn={member.company_account.way_in}
                 />
               ) : null;
             const tokens = member.token_revocations ?? [];
@@ -679,6 +710,7 @@ function MemberTable({
                       facts={[
                         disabled || blocked ? state : null,
                         endedBy,
+                        replaced ? t("members.departure.replaced") : null,
                         apart,
                         settling,
                         member.email,
@@ -717,6 +749,11 @@ function MemberTable({
                     {endedBy ? (
                       <Text as="span" variant="meta" className="basis-full">
                         {endedBy}
+                      </Text>
+                    ) : null}
+                    {replaced ? (
+                      <Text as="span" variant="meta" className="basis-full">
+                        {t("members.departure.replaced")}
                       </Text>
                     ) : null}
                     {apart ? <span className="basis-full">{apart}</span> : null}
@@ -779,11 +816,15 @@ function MemberTable({
                           </RowMenuItem>
                         )}
                         <RowMenuItem
-                          reason={reasonOf(
-                            t,
-                            "role",
-                            member.actions.change_role[nextRole],
-                          )}
+                          reason={
+                            replaced
+                              ? t("members.departure.replaced")
+                              : reasonOf(
+                                  t,
+                                  "role",
+                                  member.actions.change_role[nextRole],
+                                )
+                          }
                           onSelect={() => {
                             close();
                             ask({ member, to: nextRole });
@@ -812,7 +853,7 @@ function MemberTable({
                             {t("members.unblock")}
                           </RowMenuItem>
                         ) : null}
-                        {disabled ? (
+                        {replaced ? null : disabled ? (
                           <RowMenuItem
                             reason={reasonOf(
                               t,

@@ -16,7 +16,7 @@ import {
 import type { ReactNode } from "react";
 import { memberDepartureQuery, queryKeysOf } from "../api/queries.ts";
 import { roleLabel } from "../auth/guard.tsx";
-import { NO_OTHER_WAY } from "../components/company-account-apart.tsx";
+import { isStuck, WayForStuck } from "../components/company-account-apart.tsx";
 import { useNotify } from "../components/toast.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 
@@ -162,7 +162,8 @@ function LeftToSee({ member }: { readonly member: MemberRow }) {
 
 function Returning({ member }: { readonly member: MemberRow }) {
   const { t } = useI18n();
-  const { new_account: anew, way_in: wayIn } = member.company_account ?? {};
+  const account = member.company_account;
+  const { new_account: anew, way_in: wayIn } = account ?? {};
   const teams = member.teams?.map((team) => team.name).join(", ");
   return (
     <>
@@ -173,15 +174,22 @@ function Returning({ member }: { readonly member: MemberRow }) {
             : roleLabel(t, member.role as WorkspaceRole),
         })}
       </Line>
-      {anew || wayIn ? (
+      {account && (anew || wayIn) ? (
         <span className="my-3 block text-foreground [overflow-wrap:anywhere]">
-          {t(
-            wayIn === "none" || wayIn === "earlier"
-              ? NO_OTHER_WAY[wayIn]
-              : anew
+          {isStuck(account) ? (
+            <WayForStuck account={account} off />
+          ) : (
+            t(
+              anew
                 ? "members.companyAccount.notLinked"
                 : "members.companyAccount.connects",
+            )
           )}
+        </span>
+      ) : null}
+      {member.departure?.slack_deactivated ? (
+        <span className="my-3 block text-foreground">
+          {t("members.enableSlackOff")}
         </span>
       ) : null}
       {teams === undefined ? null : (

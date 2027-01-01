@@ -191,7 +191,7 @@ export const loginProvidersKo = {
   "loginProviders.toConnect.how":
     "이 사람들이 새 로그인 서비스를 쓰려면 먼저 Werft에 로그인해 {menu.account} > {menu.loginMethods}에서 그 서비스를 연결해야 합니다.",
   "loginProviders.toConnect.first":
-    "다른 로그인 방법이 없는 사람은 삭제하면 들어올 수 없습니다. 삭제하기 전에 이 공급자를 다시 켜고, 그 사람이 로그인해 새 로그인 서비스를 연결하게 하세요. 이 공급자로도 로그인되지 않으면 다른 이메일로 초대하세요. 새 멤버로 시작합니다.",
+    "다른 로그인 방법이 없는 사람은 삭제하면 들어올 수 없습니다. 삭제하기 전에 이 공급자를 다시 켜고, 그 사람이 로그인해 새 로그인 서비스를 연결하게 하세요. 이 공급자로도 로그인되지 않으면 비활성화한 뒤 같은 이메일로 초대하세요. 새 계정으로 시작해 예전 대화는 보이지 않고, 예전 계정은 다시 활성화할 수 없습니다.",
   "loginProviders.toConnect.unknown":
     "새 로그인 서비스를 직접 연결해야 하는 사람이 있는지 확인하지 못했습니다. 창을 닫고 다시 열어 보세요.",
   "loginProviders.deleteReason": "켜진 공급자는 끈 뒤에 지울 수 있습니다.",
@@ -500,7 +500,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.toConnect.how":
     "To use a new sign-in service, they first log in to Werft and connect it under {menu.account} > {menu.loginMethods}.",
   "loginProviders.toConnect.first":
-    "Whoever has no other sign-in method cannot log in once this is deleted. Before you delete it, turn this provider back on and have them log in and connect the new sign-in service. If this provider does not let them in either, invite another email address of theirs. They start as a new member.",
+    "Whoever has no other sign-in method cannot log in once this is deleted. Before you delete it, turn this provider back on and have them log in and connect the new sign-in service. If this provider does not let them in either, disable them, then invite the same email. They start with a new account, their earlier conversations are not visible, and the earlier account cannot be re-enabled.",
   "loginProviders.toConnect.unknown":
     "Could not check whether anybody has to connect the new sign-in service themselves. Close this and open it again.",
   "loginProviders.deleteReason":
@@ -815,7 +815,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.toConnect.how":
     "この人たちが新しいログインサービスを使うには、先に Werft にログインし、{menu.account} > {menu.loginMethods}でそのサービスを連携する必要があります。",
   "loginProviders.toConnect.first":
-    "別のログイン方法がない人は、削除するとログインできなくなります。削除する前にこのプロバイダーをもう一度オンにし、本人がログインして新しいログインサービスを連携するようにしてください。このプロバイダーでもログインできない場合は、別のメールアドレスを招待してください。新しいメンバーとして始まります。",
+    "別のログイン方法がない人は、削除するとログインできなくなります。削除する前にこのプロバイダーをもう一度オンにし、本人がログインして新しいログインサービスを連携するようにしてください。このプロバイダーでもログインできない場合は、無効化してから、同じメールアドレスを招待してください。新しいアカウントで始まり、以前の会話は表示されず、以前のアカウントは再有効化できなくなります。",
   "loginProviders.toConnect.unknown":
     "新しいログインサービスを自分で連携する必要がある人がいるか確認できませんでした。閉じてからもう一度開いてください。",
   "loginProviders.deleteReason":
