@@ -532,6 +532,24 @@ describe("POST /v1/invites/check", () => {
     expect((await from("/v1/invites/check", "203.0.113.10")).status).toBe(200);
   });
 
+  test("a broken body answers 400 while the network may ask, and 429 once it may not", async () => {
+    const api = app();
+    const broken = async () =>
+      (
+        await api.request(
+          "/v1/invites/check",
+          {
+            method: "POST",
+            headers: { ...browserHeaders, "Content-Type": "application/json" },
+            body: "{",
+          },
+          { clientAddress: "203.0.113.9" },
+        )
+      ).status;
+    for (let i = 0; i < 30; i += 1) expect(await broken()).toBe(400);
+    expect(await broken()).toBe(429);
+  });
+
   test("neither an answer nor a log line has the link's value or the whole address", async () => {
     for (const outcome of ["pending", "unknown"] as const) {
       const logLines: string[] = [];

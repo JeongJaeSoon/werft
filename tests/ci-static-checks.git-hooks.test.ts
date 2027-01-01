@@ -321,6 +321,9 @@ describe("the pre-push hook", () => {
         scripts,
       }),
       "scripts/typecheck-test-imports.ts": "",
+      // No API to make files from.
+      "scripts/generate-api.ts":
+        "export const generateApi = () => {};\nexport const generatedFrom = () => [];\n",
       "node_modules/.bin/tsc": "#!/bin/sh\n",
       ...Object.fromEntries(
         heavy.map((dir) => [

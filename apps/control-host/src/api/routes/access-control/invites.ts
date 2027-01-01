@@ -2,8 +2,6 @@ import { randomUUID } from "node:crypto";
 import {
   acceptInviteRequestSchema,
   acceptInviteResponseSchema,
-  checkInviteRequestSchema,
-  checkInviteResponseSchema,
   clampDisplayName,
   createInviteRequestSchema,
   createInviteResponseSchema,
@@ -37,10 +35,12 @@ import {
   verifyPassword,
   webSessionInput,
 } from "../../auth.ts";
+import { invitesApi } from "../../definitions/access-control/invites.ts";
 import type {
   PasswordChecks,
   PasswordReservation,
 } from "../../password-checks.ts";
+import { serve } from "../../serve.ts";
 import { requireParams } from "../errors.ts";
 import { passwordClosedTo, workspaceView } from "./auth.ts";
 
@@ -150,21 +150,24 @@ export function registerPublicInviteRoutes(
   router: ApiRouter,
   deps: PublicInviteRouteDeps,
 ) {
-  apiRoute(router, "checkInvite", ingestThenStopClock, async (context) => {
-    await deps.passwords.admitTokenRequest(deps.passwords.clientOf(context));
-    const { token } = await parseJsonBody(context, checkInviteRequestSchema);
-    const peek = await deps.invites.peekInvite(hashWebSessionToken(token));
-    const workspace =
-      peek.outcome === "pending"
-        ? await deps.identity.findWorkspace(peek.workspaceId)
-        : null;
-    // One answer for every link that cannot be used.
-    if (peek.outcome !== "pending" || !workspace) throw inviteUnusable();
-    context.header("Cache-Control", "no-store");
-    return jsonWithSchema(context, checkInviteResponseSchema, {
-      workspace_name: workspace.name,
-      email_hint: emailHint(peek.email),
-    });
+  router.post("/invites/check", ingestThenStopClock);
+  serve(router, invitesApi, {
+    checkInvite: async ({ context, readBody }) => {
+      await deps.passwords.admitTokenRequest(deps.passwords.clientOf(context));
+      const { token } = await readBody();
+      const peek = await deps.invites.peekInvite(hashWebSessionToken(token));
+      const workspace =
+        peek.outcome === "pending"
+          ? await deps.identity.findWorkspace(peek.workspaceId)
+          : null;
+      // One answer for every link that cannot be used.
+      if (peek.outcome !== "pending" || !workspace) throw inviteUnusable();
+      context.header("Cache-Control", "no-store");
+      return {
+        workspace_name: workspace.name,
+        email_hint: emailHint(peek.email),
+      };
+    },
   });
 
   apiRoute(router, "acceptInvite", ingestThenStopClock, async (context) => {

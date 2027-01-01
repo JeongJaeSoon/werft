@@ -1,5 +1,10 @@
 import { isGoogleDriveMcp } from "@werft-ai/contracts";
-import type { SessionToolsGate } from "../../access-control/index.ts";
+import {
+  attemptRequesterRefusal,
+  type McpConnections,
+  type SessionToolsGate,
+  type UsedMcpConnection,
+} from "../../access-control/index.ts";
 import {
   type DefaultFolderNow,
   type DocumentAccount,
@@ -7,24 +12,19 @@ import {
   documentPlaceOf,
   type WorkspaceMcpSubject,
 } from "../../extensions/index.ts";
-import { attemptRequesterRefusal } from "../attempt-requesters.ts";
 import type {
   SessionMcpServersReader,
   WorkspaceMcpEgressStore,
   WorkspaceMcpSessionState,
 } from "../ports/workspace-mcp-egress.ts";
-import {
-  usedMcpConnection,
-  type WorkspaceMcpConnectionDeps,
-  type WorkspaceMcpUsedConnection,
-} from "./mcp-connection.ts";
+import { callableOn } from "./workspace-mcp-egress.ts";
 
 /**
  * Reads where a session's documents go from the connection its calls to
- * Google Drive would use now, chosen as each call's is (`usedMcpConnection`).
+ * Google Drive would use now, chosen as each call's is (`chosen`).
  */
 export function createDocumentPlaces(
-  deps: WorkspaceMcpConnectionDeps & {
+  deps: Pick<McpConnections<WorkspaceMcpSessionState>, "chosen"> & {
     store: Pick<WorkspaceMcpEgressStore, "sessionState"> &
       SessionMcpServersReader;
     tools: SessionToolsGate;
@@ -44,7 +44,8 @@ export function createDocumentPlaces(
   async function accountOf(
     server: string,
     state: WorkspaceMcpSessionState,
-  ): Promise<[DocumentAccount, WorkspaceMcpUsedConnection | null]> {
+    shared: boolean,
+  ): Promise<[DocumentAccount, UsedMcpConnection | null]> {
     if (
       !state.available ||
       attemptRequesterRefusal(state, { connecting: false }) !== null
@@ -52,10 +53,10 @@ export function createDocumentPlaces(
       return [{ state: "none" }, null];
     }
     // Another account would do for a call; a document is to be the person's.
-    if (state.ownAccountUnused?.reason === "sign_in_again") {
+    if (!shared && state.ownAccountUnused?.reason === "sign_in_again") {
       return [{ state: "sign_in_again", owner: "person" }, null];
     }
-    const used = await usedMcpConnection(state, deps);
+    const used = await deps.chosen(state, shared);
     if (used === null) return [{ state: "none" }, null];
     const owner = used.owner === "user" ? "person" : used.owner;
     return [
@@ -64,7 +65,9 @@ export function createDocumentPlaces(
         : {
             state: "ready",
             owner,
-            makes: used.tools.includes(`mcp__${server}__create_file`),
+            makes: callableOn(state, used).tools.includes(
+              `mcp__${server}__create_file`,
+            ),
           },
       used,
     ];
@@ -77,30 +80,20 @@ export function createDocumentPlaces(
       const server = await serverOf(sessionId);
       if (server === null) return null;
       const tools = await deps.tools({ sessionId });
-      const read = await deps.store.sessionState({
+      const state = await deps.store.sessionState({
         sessionId,
         attemptId,
         server,
       });
-      if (read === null) return null;
+      if (state === null) return null;
       const shared = tools.refused !== null || tools.shared;
-      // Another organization reads the answer: as for a call, the
-      // workspace's connection or none.
-      const state = shared
-        ? {
-            ...read,
-            agentConnection: null,
-            personConnection: null,
-            ownAccountUnused: null,
-          }
-        : read;
       const everyoneReads =
         !shared &&
         state.answersIn.length > 0 &&
         state.answersIn.every((kind) => kind === "public_channel");
       const [account, used] =
         tools.refused === null
-          ? await accountOf(server, state)
+          ? await accountOf(server, state, shared)
           : [{ state: "off_here" } as const, null];
       const folder =
         used === null ||

@@ -13,8 +13,8 @@ import {
   checkpoints,
   createPostgresAchievementJudgments,
   createPostgresAchievementRuleStore,
+  createPostgresPullRequests,
   insertBuiltinAchievementTypes,
-  insertPullRequestOutcome,
   memberships,
   receipts,
   sessions as sessionRows,
@@ -165,36 +165,22 @@ integration("a session's achievement reviews on PostgreSQL", () => {
       manifestRef: `${checkpointDirectory}manifest.json`,
       manifestSha256: "a".repeat(64),
     });
-    const receiptId = crypto.randomUUID();
-    await db.insert(receipts).values({
-      id: receiptId,
+    await createPostgresPullRequests(db).savePullRequest({
       ownerId: workspaceId,
-      operation: "open_pull_request",
-      targetRef: { session_id: sessionId, turn_id: null, request_id: null },
-      status: "succeeded",
-      result: {},
-      error: null,
+      sessionId,
       actor: {
         principal: { kind: "api_key", id: "key-pr" },
         actor_user_id: null,
         agent_id: null,
       },
+      url: "https://github.com/acme/app/pull/12",
+      repositoryId: "app",
+      number: 12,
+      title: "Retry failed payments",
+      head: `agent/${sessionId}`,
+      base: "main",
+      created: true,
     });
-    await db.transaction((tx) =>
-      insertPullRequestOutcome(tx, {
-        ownerId: workspaceId,
-        sessionId,
-        url: "https://github.com/acme/app/pull/12",
-        repositoryId: "app",
-        number: 12,
-        title: "Retry failed payments",
-        head: `agent/${sessionId}`,
-        base: "main",
-        adopted: false,
-        receiptId,
-        createdAt: new Date(),
-      }),
-    );
     await quietPassed();
     await judge().runOnce();
 

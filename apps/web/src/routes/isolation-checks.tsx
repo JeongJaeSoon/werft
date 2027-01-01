@@ -82,16 +82,25 @@ const PLACES = {
   internal: "isolationChecks.place.internal",
   dns: "isolationChecks.place.dns",
   metadata: "isolationChecks.place.metadata",
+  database: "isolationChecks.place.database",
+  node: "isolationChecks.place.node",
+  "node-ipv6": "isolationChecks.place.nodeLinkLocal",
+  "worker-pod": "isolationChecks.place.workerPod",
+  internet: "isolationChecks.place.internet",
 } as const;
 
+/** One place may be reached several ways, as `dns/udp` and `dns/tcp`. */
 const namesOf = (t: Translate, reached: readonly string[]) =>
-  reached
-    .map((name) =>
-      Object.hasOwn(PLACES, name)
-        ? t(PLACES[name as keyof typeof PLACES])
-        : name,
-    )
-    .join(", ");
+  [
+    ...new Set(
+      reached.map((name) => {
+        const place = name.split(/[:/]/)[0] ?? name;
+        return Object.hasOwn(PLACES, place)
+          ? t(PLACES[place as keyof typeof PLACES])
+          : name;
+      }),
+    ),
+  ].join(", ");
 
 /** The installation runs a check: one from Compose, or an older API, has none. */
 export const hasIsolationChecks = (config: Results) =>

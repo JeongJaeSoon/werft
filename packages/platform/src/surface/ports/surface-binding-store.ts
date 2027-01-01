@@ -242,8 +242,8 @@ export type RemoveGoneBindingResult =
   // Off the list already.
   | { outcome: "replayed"; bindingId: string }
   | { outcome: "not_found" }
-  // Not `gone`, or no longer.
-  | { outcome: "conflict" }
+  // Not `gone`, or no longer. The channel, null for the DM row.
+  | { outcome: "conflict"; channelId: string | null }
   | { outcome: "actor_inactive" }
   | { outcome: "outranked" };
 
@@ -359,8 +359,9 @@ export interface SurfaceBindingStore {
     reason: string;
   }): Promise<EmergencyStopResult>;
   /**
-   * Revokes the binding of a channel Slack deleted (`gone`), which takes it
-   * off the agent's list, with a `set_surface_binding` receipt. What was said
+   * Revokes the binding of a channel Slack deleted (`gone`) or, when the
+   * caller has Slack's word that it is `archived`, one in any other status.
+   * That takes it off the agent's list, with a `set_surface_binding` receipt. What was said
    * there and its sessions stay; a join of the bot binds the channel anew.
    */
   removeGone(input: {
@@ -368,6 +369,7 @@ export interface SurfaceBindingStore {
     workspaceId: string;
     agentId: string;
     bindingId: string;
+    archived?: boolean;
   }): Promise<RemoveGoneBindingResult>;
   /**
    * The agent's live bindings, home first, then oldest first. A code channel

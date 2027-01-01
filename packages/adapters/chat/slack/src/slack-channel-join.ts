@@ -2,6 +2,7 @@ import type { SurfaceMembership } from "@werft-ai/contracts";
 import type {
   AgentIdentityStore,
   AgentWelcomable,
+  ChannelArchivedReadable,
   ChannelIntroductionStore,
   ChannelJoinable,
   SurfaceChannelLifecycle,
@@ -298,6 +299,18 @@ export function createSlackMemberLeftHandler(deps: {
       parsed.data.channel,
       lifecycleTime(claim),
     );
+  };
+}
+
+/** Asks Slack, with the agent's own bot, whether a channel is archived now. */
+export function createSlackArchivedCheck(deps: {
+  slack: Pick<SlackBotApi, "channelMembership">;
+  botToken(workspaceId: string, agentId: string): Promise<string | null>;
+}): ChannelArchivedReadable {
+  return async (workspaceId, agentId, channelId) => {
+    const held = await deps.botToken(workspaceId, agentId);
+    if (held === null) throw new Error("The agent has no Slack bot token");
+    return (await deps.slack.channelMembership(held, channelId)).isArchived;
   };
 }
 

@@ -91,10 +91,26 @@ describe("a person's own MCP connections", () => {
     return { ws, admin, member, agentId };
   }
 
-  const turnOff = (workspaceId: string, agentId: string, serverId: string) =>
+  const turn = (
+    state: "on" | "off",
+    { ws, agentId, serverId }: Record<"ws" | "agentId" | "serverId", string>,
+  ) =>
     db
-      .insert(schema.agentWorkspaceMcpServersOff)
-      .values({ workspaceId, agentId, serverId });
+      .insert(schema.agentMcpServerSettings)
+      .values({
+        workspaceId: ws,
+        agentId,
+        serverId,
+        state,
+        stateAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: [
+          schema.agentMcpServerSettings.agentId,
+          schema.agentMcpServerSettings.serverId,
+        ],
+        set: { state },
+      });
 
   const keyOf = (ws: string, creator: Caller) =>
     callerFor(
@@ -477,7 +493,8 @@ describe("a person's own MCP connections", () => {
       name: "draft",
       managingTeamId: await fixtureTeam(db, ws),
     });
-    await turnOff(ws, agentId, server.id);
+    await turn("off", { ws, agentId, serverId: server.id });
+    await turn("on", { ws, agentId: draft, serverId: server.id });
 
     const waysIn = (caller: Caller, id: string) => [
       service.putPersonalBearerToken(caller, id, { token: fresh() }),
@@ -516,7 +533,7 @@ describe("a person's own MCP connections", () => {
 
     // The draft has it on, and an owner may use every agent.
     expect((await service.listPersonal(admin)).items).toHaveLength(1);
-    await turnOff(ws, draft, server.id);
+    await turn("off", { ws, agentId: draft, serverId: server.id });
     expect((await service.listPersonal(admin)).items).toEqual([]);
     expect(await answers(waysIn(admin, server.id))).toEqual(
       missing.slice(0, 4),

@@ -2,7 +2,13 @@ import { WORKSPACE_STARTED_OVER_SUBTYPE } from "@werft-ai/contracts";
 import { isRestoreRefusedReason } from "@werft-ai/runtime-core";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { attempts, checkpoints, sessions, workerLaunches } from "../schema.ts";
+import {
+  attempts,
+  checkpoints,
+  launchPlans,
+  sessions,
+  workerLaunches,
+} from "../schema.ts";
 import {
   type ContextCoverage,
   contextCoverage,
@@ -19,7 +25,8 @@ import { recordEvent } from "./session-events.ts";
 
 /**
  * Whether the session's own volume is behind its workspace: the last worker
- * that started ran on another one, a warm launch's, which went with its Pod.
+ * that started ran on another one, a warm launch's, which went with its Pod,
+ * or the one the session has for its launches with Docker (`withDocker`).
  * What the volume holds is then no workspace to go on from, whatever the claim
  * restores. The mark moves to each attempt a claim opens until one starts, so
  * an attempt it does not name was opened by a control-host that knows no mark
@@ -27,6 +34,9 @@ import { recordEvent } from "./session-events.ts";
  *
  * Or it holds work a person gave up as they started over (`givenUpBy`), and
  * then only while there is a checkpoint to write over it.
+ *
+ * With `executionId`, whether the volume that launch runs on is: for one with
+ * Docker its own, behind unless the last worker that started ran there too.
  */
 export async function volumeIsStale(
   tx: Database,
@@ -37,18 +47,62 @@ export async function volumeIsStale(
     | "workspaceAwayAttemptId"
     | "workspaceRestoreRevision"
   >,
+  executionId?: string,
 ): Promise<boolean> {
   const mark = session.workspaceAwayAttemptId;
-  if (mark === null) return false;
+  const docker =
+    executionId !== undefined && (await launchedWithDocker(tx, executionId));
+  if (mark === null && !docker) return false;
   const last = await lastAttemptId(tx, session.id);
   if (last === null) return false;
+  if (docker) {
+    return mark !== withDocker(last) && (await ranWithoutDocker(tx, session));
+  }
   return (
     mark === last ||
+    mark === withDocker(last) ||
     (mark === givenUpBy(last) &&
       session.contextRestartRequestedAt === null &&
       session.workspaceRestoreRevision !== null)
   );
 }
+
+async function launchedWithDocker(
+  tx: Database,
+  executionId: string,
+): Promise<boolean> {
+  const [launch] = await tx
+    .select({ docker: launchPlans.docker })
+    .from(workerLaunches)
+    .innerJoin(launchPlans, eq(launchPlans.id, workerLaunches.planId))
+    .where(eq(workerLaunches.executionId, executionId));
+  return launch?.docker === true;
+}
+
+/** Whether any attempt of the session ran on a launch without Docker. */
+async function ranWithoutDocker(
+  tx: Database,
+  { id }: Pick<SessionRow, "id">,
+): Promise<boolean> {
+  const [found] = await tx
+    .select({ id: attempts.id })
+    .from(attempts)
+    .leftJoin(
+      workerLaunches,
+      eq(workerLaunches.executionId, attempts.executionId),
+    )
+    .leftJoin(launchPlans, eq(launchPlans.id, workerLaunches.planId))
+    .where(
+      and(eq(attempts.sessionId, id), sql`${launchPlans.docker} IS NOT TRUE`),
+    )
+    .limit(1);
+  return found !== undefined;
+}
+
+const WITH_DOCKER = "docker:";
+
+/** The mark of a workspace on the volume of that attempt's launch with Docker. */
+const withDocker = (attemptId: string) => `${WITH_DOCKER}${attemptId}`;
 
 const GIVEN_UP = "unsaved:";
 
@@ -66,6 +120,7 @@ export function staleMarkFor(
   { attemptId }: { attemptId: string },
 ): string | null {
   if (!stale) return null;
+  if (mark?.startsWith(WITH_DOCKER)) return withDocker(attemptId);
   return mark?.startsWith(GIVEN_UP) ? givenUpBy(attemptId) : attemptId;
 }
 
@@ -114,7 +169,12 @@ export async function unsavedAtRestart(
   if (!discard || (await pointerWorkspace(tx, session)) === null) return "kept";
   await tx
     .update(sessions)
-    .set({ workspaceAwayAttemptId: givenUpBy(last) })
+    .set({
+      // Given up on the volume for Docker, both are behind the checkpoint, and
+      // the other one stays so if the work is saved after all.
+      workspaceAwayAttemptId:
+        mark === withDocker(last) ? last : givenUpBy(last),
+    })
     .where(eq(sessions.id, session.id));
   return "lost";
 }
@@ -139,6 +199,7 @@ export async function restartedWorkspace(
   const stale =
     last !== null &&
     (mark === last ||
+      mark === withDocker(last) ||
       (mark === givenUpBy(last) &&
         saved !== null &&
         volumeUnsaved(session, coverage)));
@@ -212,14 +273,16 @@ const namesWorkspace = (session: SessionRow) =>
   hasRestorePoint(session) || session.workspaceRestoreRevision !== null;
 
 /**
- * What a claim says of the session's volume. With nothing named to write over
- * a stale one, a checkpoint that is still there was left out as damaged.
+ * What a claim says of the volume its launch runs on. With nothing named to
+ * write over a stale one, a checkpoint that is still there was left out as
+ * damaged.
  */
 export async function volumeOf(
   tx: Database,
   session: SessionRow,
+  executionId: string,
 ): Promise<{ workspaceStale?: true; workspaceDamaged?: true }> {
-  if (!(await volumeIsStale(tx, session))) return {};
+  if (!(await volumeIsStale(tx, session, executionId))) return {};
   return {
     workspaceStale: true,
     ...(!namesWorkspace(session) &&
@@ -240,21 +303,27 @@ export async function startSucceeded(
   { session, attempt }: { session: SessionRow; attempt: AttemptRow },
   now: Date,
 ): Promise<void> {
+  const [launch] = await tx
+    .select({ docker: launchPlans.docker, warm: workerLaunches.warm })
+    .from(workerLaunches)
+    .leftJoin(launchPlans, eq(launchPlans.id, workerLaunches.planId))
+    .where(eq(workerLaunches.executionId, attempt.executionId));
+  const startedOver =
+    !namesWorkspace(session) &&
+    (await volumeIsStale(tx, session, attempt.executionId));
   await tx
     .update(sessions)
     .set({
       ...RESTORE_SUCCEEDED,
-      workspaceAwayAttemptId: sql`(SELECT ${attempt.id}::text FROM ${workerLaunches}
-        WHERE ${workerLaunches.executionId} = ${attempt.executionId}
-          AND ${workerLaunches.warm})`,
+      workspaceAwayAttemptId:
+        launch?.docker === true
+          ? withDocker(attempt.id)
+          : launch?.warm === true
+            ? attempt.id
+            : null,
     })
     .where(eq(sessions.id, session.id));
-  if (
-    session.workspaceAwayAttemptId !== attempt.id ||
-    namesWorkspace(session)
-  ) {
-    return;
-  }
+  if (!startedOver) return;
   const kept = await pointerWorkspace(tx, session);
   await recordEvent(tx, {
     sessionId: session.id,

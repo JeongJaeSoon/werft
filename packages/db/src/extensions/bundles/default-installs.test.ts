@@ -8,7 +8,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
 import {
-  agentWorkspaceMcpServersOff,
+  agentMcpServerSettings,
   extensionAttachments,
   receipts,
   workspaceMcpConnections,
@@ -107,9 +107,14 @@ describe("default installs reach only agents created after them", () => {
   const offOf = async (agentId: string) =>
     (
       await db
-        .select({ serverId: agentWorkspaceMcpServersOff.serverId })
-        .from(agentWorkspaceMcpServersOff)
-        .where(eq(agentWorkspaceMcpServersOff.agentId, agentId))
+        .select({ serverId: agentMcpServerSettings.serverId })
+        .from(agentMcpServerSettings)
+        .where(
+          and(
+            eq(agentMcpServerSettings.agentId, agentId),
+            eq(agentMcpServerSettings.state, "off"),
+          ),
+        )
     )
       .map((row) => row.serverId)
       .sort();

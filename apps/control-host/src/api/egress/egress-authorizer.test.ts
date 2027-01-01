@@ -2058,6 +2058,17 @@ describe("egress authorizer: where a redirect or an LFS object is followed", () 
   const REPOSITORY = { token: "t", purpose: "repository" };
   const KEEPS = "registered-upstream-routes,registered-redirects";
 
+  test("a packages question is passed on with the proxy's id for the exchange asking", async () => {
+    const asked: unknown[] = [];
+    following(undefined, async (...request: unknown[]) => {
+      asked.push(...request);
+      return granted();
+    });
+    const exchangeId = crypto.randomUUID();
+    await ask(PACKAGES, { headers: { "x-werft-exchange-id": exchangeId } });
+    expect(asked).toMatchObject([{ registry: "npm", exchangeId }]);
+  });
+
   test("a packages grant and a repository grant name the saved hosts to a proxy that follows only those", async () => {
     following(async () => SAVED);
     for (const body of [PACKAGES, REPOSITORY]) {

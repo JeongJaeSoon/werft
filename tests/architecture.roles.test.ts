@@ -130,7 +130,7 @@ const ACTION_LISTS = [
   "packages/contracts/src/access-control/authorization-requests.ts",
   "packages/platform/src/access-control/action-rules.ts",
   "packages/platform/src/access-control/permission-policy.ts",
-  "apps/control-host/src/api/openapi.ts",
+  "apps/control-host/src/api/definitions/",
 ];
 
 const wordOf = (node: ts.Node): string | null =>

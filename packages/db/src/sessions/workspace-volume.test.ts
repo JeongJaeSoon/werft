@@ -24,6 +24,7 @@ import {
   executions,
   launchPlans,
   sessions,
+  workerLaunches,
 } from "../schema.ts";
 import {
   deliverTurn,
@@ -36,6 +37,7 @@ import {
 import { launchSession, TEST_QUEUE } from "../testing/launches.ts";
 import {
   claimedSession,
+  firstInput,
   moveToPartition,
   sampleAppCatalog,
   sendInput,
@@ -380,6 +382,167 @@ describe("a session whose last worker ran in a warm seat", () => {
     const { claim } = await claimedOnItsOwnVolume(session);
 
     expect(told(claim)).toEqual({ restore: null, workspace: 2, stale: false });
+  });
+});
+
+describe("a session that moves between its own volume and the one for Docker", () => {
+  /** A claim by a launch with Docker, which runs on a volume of its own. */
+  async function claimedWithDocker(
+    session: Session,
+    capabilities: Parameters<typeof claimedOnItsOwnVolume>[1] = CARRIES,
+  ) {
+    const launch = await launchSession(db, { sessionId: session.id });
+    const [plan] = await db
+      .insert(launchPlans)
+      .values({
+        sessionId: session.id,
+        workerLaunchId: launch.executionId,
+        outcome: "launch",
+        level: "highest",
+        runtime: "highest",
+        decidedBy: "installation",
+        installedStandard: true,
+        installedHighest: true,
+        installedDocker: true,
+        dockerRequested: true,
+        dockerPolicy: "repository",
+        docker: true,
+      })
+      .returning({ id: launchPlans.id });
+    await db
+      .update(workerLaunches)
+      .set({ planId: plan?.id ?? null })
+      .where(eq(workerLaunches.executionId, launch.executionId));
+    const claim = await gateway.bootstrapClaim(
+      { kind: "bootstrap" },
+      {
+        execution_id: launch.executionId,
+        execution_generation: launch.generation,
+        credential: { kind: "launch_nonce", nonce: launch.nonce },
+        capabilities,
+      },
+    );
+    return { claim, worker: workerOf(claim, launch.executionId) };
+  }
+  type Claims = typeof claimedOnItsOwnVolume;
+
+  /**
+   * A turn that leaves no checkpoint, and an operator who goes on without it:
+   * what the next claim is told is about the volumes alone.
+   */
+  async function ran(claims: Claims, session: Session) {
+    const { claim, worker } = await claims(session);
+    const turn = await deliverTurn(gateway, worker);
+    await finishTurn(gateway, worker, turn, false);
+    await gone(worker.executionId);
+    await startFresh(session);
+    return told(claim);
+  }
+  /** A claim whose worker goes before it asks for input. */
+  async function neverStarted(claims: Claims, session: Session) {
+    const { claim, worker } = await claims(session);
+    await gone(worker.executionId);
+    await db
+      .update(sessions)
+      .set({ restoreRetryAt: null })
+      .where(eq(sessions.id, session.id));
+    return told(claim);
+  }
+  /** A session whose one turn ran on its own volume and was not saved. */
+  async function neverSaved(): Promise<Session> {
+    const ownerId = crypto.randomUUID();
+    const worker = await claimedSession(db, gateway, { ownerId });
+    const turn = await deliverTurn(gateway, worker);
+    await finishTurn(gateway, worker, turn, false);
+    await gone(worker.executionId);
+    const session = { id: worker.sessionId, ownerId };
+    await startFresh(session);
+    return session;
+  }
+  const FRESH = { restore: null, workspace: null, stale: false };
+  const BEHIND = { ...FRESH, stale: true };
+
+  test("keeps nothing of the one it comes to, and says it started over, where no checkpoint is there to write over it", async () => {
+    const session = await neverSaved();
+
+    expect(await ran(claimedWithDocker, session)).toEqual(BEHIND);
+    expect(await startedOver(session)).toHaveLength(1);
+    expect(await ran(claimedOnItsOwnVolume, session)).toEqual(BEHIND);
+    expect(await startedOver(session)).toHaveLength(2);
+  });
+
+  test("goes on from the one it last ran on, until a worker started on the other", async () => {
+    const session = await neverSaved();
+
+    expect(await ran(claimedOnItsOwnVolume, session)).toEqual(FRESH);
+    await ran(claimedWithDocker, session);
+    expect(await ran(claimedWithDocker, session)).toEqual(FRESH);
+    expect(await neverStarted(claimedOnItsOwnVolume, session)).toEqual(BEHIND);
+    expect(await neverStarted(claimedWithDocker, session)).toEqual(FRESH);
+    expect(await ran(claimedOnItsOwnVolume, session)).toEqual(BEHIND);
+    expect(await ran(claimedOnItsOwnVolume, session)).toEqual(FRESH);
+    expect(await startedOver(session)).toHaveLength(2);
+  });
+
+  test("with Docker from its first launch, has nothing behind it to clear", async () => {
+    const ownerId = crypto.randomUUID();
+    const session = { id: await firstInput(db, { ownerId }), ownerId };
+
+    expect(await neverStarted(claimedWithDocker, session)).toEqual(FRESH);
+    expect(await neverStarted(claimedWithDocker, session)).toEqual(FRESH);
+  });
+
+  test("restarted, writes the last checkpoint over the volume it comes to", async () => {
+    const session = await ranOnItsOwnVolume();
+    await send(session);
+    const docker = await claimedWithDocker(session);
+    const turn = await deliverTurn(gateway, docker.worker);
+    await finishTurn(gateway, docker.worker, turn);
+    await gone(docker.worker.executionId);
+    await restart(session);
+    await send(session);
+
+    const { claim } = await claimedOnItsOwnVolume(session);
+
+    expect(told(claim)).toEqual({ restore: null, workspace: 1, stale: true });
+  });
+
+  test("restarted with unsaved work given up, comes to a volume that is behind, saved since or not", async () => {
+    for (const savedSince of [false, true]) {
+      const session = await ranOnItsOwnVolume();
+      await send(session);
+      const { worker } = await claimedWithDocker(session);
+      await finishTurn(
+        gateway,
+        worker,
+        await deliverTurn(gateway, worker),
+        false,
+      );
+      const held = (checkpointPendingReason: "workspace_too_large" | null) =>
+        db
+          .update(sessions)
+          .set({ checkpointPendingReason })
+          .where(eq(sessions.id, session.id));
+      await held("workspace_too_large");
+      expect(await restart(session, "first", true)).toMatchObject({
+        unsaved: "lost",
+      });
+      if (savedSince) await held(null);
+      await send(session);
+      await gone(worker.executionId);
+
+      const { claim } = await claimedOnItsOwnVolume(session);
+
+      expect(told(claim)).toEqual({ restore: null, workspace: 0, stale: true });
+    }
+  });
+
+  test("is not handed, with nothing to restore, to a worker that would keep the old files", async () => {
+    const session = await neverSaved();
+
+    await expect(
+      claimedWithDocker(session, { workspace_restore: true }),
+    ).rejects.toMatchObject({ status: 503 });
   });
 });
 

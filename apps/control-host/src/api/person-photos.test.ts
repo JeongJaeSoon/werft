@@ -22,6 +22,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { fakeWebSessions } from "../testing/web-session.ts";
 import { apiRoute, createApiApp } from "./app.ts";
 import { REQUEST_DEADLINE_MS } from "./deadline.ts";
+import type { HandWrittenRouteId } from "./old-routes.ts";
 import { type ApiOperationId, buildOpenApiDocument } from "./openapi.ts";
 import {
   PHOTO_READ_MS,
@@ -219,6 +220,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "secrets.name",
   ],
   "a way to sign in": [
+    "cause.name",
     "linkable.display_name",
     "provider.display_name",
     "provider_display_name",
@@ -368,7 +370,7 @@ describe("each answer that names a person", () => {
       }),
       photoVersions,
       registerRoutes: (router) =>
-        apiRoute(router, operationId, (context) =>
+        apiRoute(router, operationId as HandWrittenRouteId, (context) =>
           context.json(body as object, status as 200),
         ),
     });

@@ -1,0 +1,1 @@
+ALTER TABLE "egress_requests" ADD COLUMN "exchange_id" uuid;

@@ -155,7 +155,8 @@ export async function resumedSession(
     .where(eq(sessions.id, sessionId));
 }
 
-const firstInput = async (
+/** A `queuedSession` of the principal's, on an agent made for it. */
+export const firstInput = async (
   db: Database,
   principal: AcceptSessionInput["principal"],
 ) =>

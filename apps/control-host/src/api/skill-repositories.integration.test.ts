@@ -10,7 +10,6 @@ import {
   extensionBundles,
   memberships,
   receipts,
-  skillGitSources,
   skillRepositories,
   users,
   workspaces,
@@ -441,8 +440,7 @@ integration("skill repositories against fake GitHub", () => {
   });
 
   test("a public repository the App is then installed on is read no more through the public path: no ref or file is asked and no ref taken; read with the installation, what its check reads waits for a manager", async () => {
-    const { workspaceId, caller, repo, id, onApproved, versions } =
-      await following();
+    const { caller, repo, id, onApproved, versions } = await following();
     const first = await onApproved();
     github.setInstallation({
       installedOn: ["acme/home", `anthropics/${repo.name}`],
@@ -495,16 +493,6 @@ integration("skill repositories against fake GitHub", () => {
         operation: "update_skill_repository_access",
         result: { from: "public", to: "installation" },
       });
-      // The skill's source row is read the same way.
-      expect(
-        await db
-          .select({
-            access: skillGitSources.access,
-            installationId: skillGitSources.installationId,
-          })
-          .from(skillGitSources)
-          .where(eq(skillGitSources.workspaceId, workspaceId)),
-      ).toEqual([{ access: "installation", installationId: INSTALLATION }]);
       const again = await service.setAccess(caller, id);
       expect([again.receipt_id, again.check]).toEqual([null, null]);
     } finally {
@@ -588,8 +576,8 @@ integration("skill repositories against fake GitHub", () => {
       ).toEqual([]);
 
       // The App installed again, under another installation: the check moves
-      // the repository and its skill's source row to it, and the version
-      // waiting may be approved once that check passed it again.
+      // the repository to it, and the version waiting may be approved once that
+      // check passed it again.
       github.setInstallation({
         id: INSTALLATION + 1,
         installedOn: ["acme/home", `acme/${name}`],
@@ -600,12 +588,6 @@ integration("skill repositories against fake GitHub", () => {
         generation: lost.repository.generation + 1,
         last_sync: { result: "listed" },
       });
-      expect(
-        await db
-          .select({ installationId: skillGitSources.installationId })
-          .from(skillGitSources)
-          .where(eq(skillGitSources.workspaceId, ws.workspaceId)),
-      ).toEqual([{ installationId: INSTALLATION + 1 }]);
       expect(back.skills[0]?.pending_version).toMatchObject({
         version_id: second,
         refusal: null,

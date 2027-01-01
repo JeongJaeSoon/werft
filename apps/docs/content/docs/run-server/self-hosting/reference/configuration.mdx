@@ -196,6 +196,7 @@ Werft는 자기 구성요소의 주소만 스스로 막는다. 부하 분산기,
 | `EXECUTION_K8S_DOCKER_IMAGE` | 없음 | docker 칸 이미지, `<image>@sha256:<digest>`(values `worker.vm.docker.image`) |
 | `EXECUTION_K8S_DOCKER_START_CONFIGMAP` | 없음 | docker 칸 시작 스크립트의 ConfigMap 이름. chart가 내용 hash를 넣어 짓는다. 바뀌면 떠 있는 docker Pod를 교체 |
 | `EXECUTION_K8S_DOCKER_POLICY_DIGEST` | 없음 | chart가 그린 docker 거부 규칙의 hash. 바뀌면 떠 있는 docker Pod를 교체 |
+| `EXECUTION_K8S_DOCKER_GATE_TARGETS` | 없음 | [Docker 확인](/run-server/self-hosting/kubernetes#docker-gate)이 닿지 않아야 한다고 시험하는 이 설치의 Service(`<이름>=<Service>:<포트>`, 공백 구분). chart만 넣음 |
 | `EXECUTION_K8S_DOCKER_DISK_MB` | `8192` | docker 디스크 크기(MiB, values `worker.vm.docker.diskMb`) |
 | `EXECUTION_K8S_DOCKER_STORAGE_CLASS` | 클러스터 기본값 | docker 디스크 StorageClass |
 | `EXECUTION_K8S_DOCKER_MEMORY_MB` | `2048` | docker 칸 memory requests·limits(MiB) |
@@ -344,7 +345,7 @@ usage가 없거나 끊긴 응답은 넉넉하게 어림해 `estimated=true`로 �
 | `CONVERSATION_TOPICS_DIR` | 응답 서버 | `/conversation` | 주제별 임시 디렉터리 tmpfs 경로(필수) |
 | `CONVERSATION_STATUS_FILE` | 응답 서버 | `/tmp/conversation-runtime-status.json` | healthcheck 상태 파일(`200`초 초과 시 unhealthy) |
 
-이상한 응답 서버는 오너가 콘솔의 응답 서버 화면(`/conversation-runtimes`)에서 연결을 끊는다. 하던 턴은 중단되고, 아직 답하지 않은 멘션과 DM은 다시 시도한다.
+이상한 응답 서버는 오너가 콘솔의 응답 서버 화면(`/settings/workspace/conversation-runtimes`)에서 연결을 끊는다. 하던 턴은 중단되고, 아직 답하지 않은 멘션과 DM은 다시 시도한다.
 
 1. 줄의 상태가 "응답 없음"인지, 마지막으로 요청한 때가 언제인지 본다.
 2. 그 줄에서 **연결 해제**를 누른다. 누가 끊었는지는 감사 기록에 남는다.
