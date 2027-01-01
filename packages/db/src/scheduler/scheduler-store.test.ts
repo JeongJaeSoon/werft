@@ -2683,8 +2683,10 @@ describe("PostgresSchedulerStore", () => {
     const left = await set({ executionId: null });
     expect(left).not.toBeNull();
     expect(await set({ title: "two", updatedAt: new Date() })).toEqual(left);
+    const dayAgo = new Date(Date.now() - DAY_MS);
+    expect(await set({ restedAt: dayAgo })).toEqual(dayAgo);
     const stopped = await set({ admissionState: "stopped" });
-    expect(stopped?.getTime()).toBeGreaterThan(left?.getTime() ?? 0);
+    expect(stopped?.getTime()).toBeGreaterThan(dayAgo.getTime());
     expect(await set({ admissionState: "resuming" })).toBeNull();
     expect(await set({ admissionState: "recovery_required" })).toBeNull();
     expect(await set({ admissionState: "active" })).not.toBeNull();
