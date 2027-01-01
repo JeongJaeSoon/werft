@@ -156,7 +156,12 @@ export async function queueMemorySecretNotices(
               ),
             )})`),
       );
-      const readers = [];
+      const readers: {
+        userId: string;
+        manager: boolean;
+        bySlack: boolean;
+        files: Set<string>;
+      }[] = [];
       for (const { user_id: userId, manager, owner } of people) {
         const of = { workspaceId, agentId, userId };
         const theirs = await theirFiles(db, deps, of, manager || owner, files);
