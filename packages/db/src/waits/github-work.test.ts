@@ -1603,6 +1603,17 @@ describe("a turn a comment on GitHub asked for", () => {
         expect(await asks()).toEqual(saves);
       });
 
+      test("a turn that had ended by then may still be saved of", async () => {
+        await called();
+        await asks();
+        const { sequence } = await lastTurn(first);
+        await comesBack(first, second);
+        const { write } = await memorySince(db, first, sequence, {
+          audiences: async () => [],
+        });
+        expect(write).not.toBeNull();
+      });
+
       test("through a session between them it is the same", async () => {
         const third = await waitSession(db, world);
         await called(third);
@@ -1632,7 +1643,7 @@ describe("a turn a comment on GitHub asked for", () => {
       });
 
       test.each(["the first", "the last"])(
-        "so it does where that comes back by two ways, the later one %s",
+        "so it does where that comes back by two ways, and the later one is read %s",
         async (way) => {
           // No session is handed work twice now: that is for one that was.
           await client.exec(`ALTER TABLE agent_handoffs

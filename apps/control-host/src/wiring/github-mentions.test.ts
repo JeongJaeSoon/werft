@@ -684,10 +684,19 @@ describe("stopping", () => {
       await wokenOn(sessionId);
       await runLastTurn(db, sessionId);
       await hides(sessionId);
+      // As one whose worker is yet to end it.
+      const { id } = await lastTurn(sessionId);
+      await db
+        .update(turns)
+        .set({ status: "running", endedAt: null, terminalReason: null })
+        .where(eq(turns.id, id));
       const before = await interrupted(sessionId);
       await stops();
       expect(await interrupted(sessionId)).toEqual(before);
-      expect(posted().join()).not.toContain("멈췄습니다");
+      expect(posted()).toEqual([]);
+      expect(await world.mentionsOf()).toMatchObject([
+        { outcome: "session_hidden" },
+      ]);
     });
 
     test("nor is one of another agent than the one named", async () => {
@@ -704,7 +713,7 @@ describe("stopping", () => {
       ["before", [2], "모두 멈췄습니다"],
       ["after", [], NOTHING],
     ] as const)(
-      "what a comment %s it asked for, and was answered in, is stopped as it came before",
+      "of the turns of comments already answered, one written %s it is taken so",
       async (when, stopped, said) => {
         const sessionId = await closed();
         world.judges(routes());
