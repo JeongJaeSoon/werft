@@ -21,7 +21,6 @@ import type { Slack } from "./slack.ts";
 
 export type WerftMcp = ReturnType<typeof wireWerftMcp>;
 
-/** The built-in werft MCP server and what its tools read. */
 export function wireWerftMcp(
   parts: Environment &
     Databases &

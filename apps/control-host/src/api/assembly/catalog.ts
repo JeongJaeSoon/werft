@@ -24,7 +24,6 @@ import type { Environment } from "./environment.ts";
 
 export type Catalog = ReturnType<typeof readInstallation>;
 
-/** The saved installation settings and the session catalog made of them. */
 export function readInstallation(parts: Environment & Databases) {
   const { db, logger, secretKey } = parts;
   const installationConfigStore = installationConfigStoreOf(db);

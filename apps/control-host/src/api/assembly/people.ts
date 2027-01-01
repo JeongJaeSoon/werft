@@ -48,7 +48,6 @@ import type { Slack } from "./slack.ts";
 
 export type People = Awaited<ReturnType<typeof wirePeople>>;
 
-/** Sign-in, members, teams and API keys. */
 export async function wirePeople(
   parts: Environment & Databases & Access & Conversations,
 ) {

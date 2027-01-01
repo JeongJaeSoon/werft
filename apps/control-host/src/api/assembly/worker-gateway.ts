@@ -49,7 +49,6 @@ import type { WerftMcp } from "./werft-mcp.ts";
 
 export type WorkerGateway = ReturnType<typeof wireWorkerGateway>;
 
-/** What a session's worker is served. */
 export function wireWorkerGateway(
   parts: Environment &
     Databases &

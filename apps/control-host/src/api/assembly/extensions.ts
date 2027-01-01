@@ -30,7 +30,6 @@ import type { Installation } from "./installation.ts";
 
 export type Extensions = ReturnType<typeof wireExtensions>;
 
-/** The workspace's MCP servers and its skills. */
 export function wireExtensions(
   parts: Environment &
     Databases &

@@ -7,14 +7,13 @@ import type { Environment } from "./environment.ts";
 
 export type Databases = Awaited<ReturnType<typeof openDatabases>>;
 
-/** The pools, and the key everything sealed in the database opens with. */
 export async function openDatabases(parts: Environment) {
   const { logger, databaseUrl, tracer, startupWait, configuredKey } = parts;
   const counters = apiCounters(logger);
   const onWait = counters.dbConnectionWaits.observe;
   const pool = createApiPool(databaseUrl, logger, undefined, tracer, onWait);
-  // Before anything below reads it: the passes that run once per start leave
-  // what they could not read to the next start.
+  // Before anything reads it: the passes that run once per start leave what
+  // they could not read to the next start.
   await startupWait(
     "database",
     () => sizeApiPool(pool, logger, process.env.API_MAX_REPLICAS),

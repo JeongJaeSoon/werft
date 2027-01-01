@@ -14,7 +14,6 @@ import type { PassStart } from "./start.ts";
 
 export type PassCalls = ReturnType<typeof wireCalls>;
 
-/** How the steps reach Slack and read its channels and people. */
 export function wireCalls(parts: SlackRole & PassStart) {
   const { db, secretKey, environment, otel, outbox, calling, logger, send } =
     parts;

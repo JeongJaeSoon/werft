@@ -42,7 +42,6 @@ import type { StartWork } from "./start-work.ts";
 
 export type Sessions = ReturnType<typeof wireSessions>;
 
-/** The sessions API's own services. */
 export function wireSessions(
   parts: Environment &
     Databases &

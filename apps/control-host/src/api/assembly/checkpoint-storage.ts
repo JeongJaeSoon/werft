@@ -13,7 +13,6 @@ export type CheckpointStorage = Awaited<
   ReturnType<typeof wireCheckpointStorage>
 >;
 
-/** The checkpoints and what else the checkpoint bucket holds. */
 export async function wireCheckpointStorage(
   parts: Environment & Databases & Catalog,
 ) {

@@ -19,7 +19,6 @@ import type { Environment } from "./environment.ts";
 
 export type Access = ReturnType<typeof wireAccess>;
 
-/** Who may do what, with Slack asked about people and channels. */
 export function wireAccess(parts: Environment & Databases & CheckpointStorage) {
   const { db, secretKey, deletionRecords, outbound, logger } = parts;
   const sessionShares = createPostgresSessionShareStore(db);

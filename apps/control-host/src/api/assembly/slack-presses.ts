@@ -14,7 +14,6 @@ import type { Slack } from "./slack.ts";
 
 export type SlackPresses = ReturnType<typeof wirePresses>;
 
-/** The buttons people press in Slack. */
 export function wirePresses(
   parts: Catalog &
     Access &

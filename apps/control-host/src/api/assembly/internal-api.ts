@@ -47,7 +47,7 @@ export async function serveInternalApi(
       runtimeEnrollment.routes(conversationTurns, conversationReads, telemetry),
     isStorageUnavailable,
   );
-  // /internal, which the public listener above does not serve at all.
+  // /internal, which the public listener does not serve at all.
   const internalApp = createInternalApiApp({
     ...listener,
     registerInternalRoutes: (router) =>

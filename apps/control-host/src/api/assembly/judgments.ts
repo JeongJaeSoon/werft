@@ -18,7 +18,6 @@ import type { Slack } from "./slack.ts";
 
 export type Judgments = ReturnType<typeof startJudgments>;
 
-/** The small model's judgments: unmentioned posts, starter questions and GitHub mentions. */
 export function startJudgments(
   parts: Environment &
     Databases &

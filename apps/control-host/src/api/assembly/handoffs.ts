@@ -13,7 +13,6 @@ import type { Sessions } from "./sessions.ts";
 
 export type Handoffs = ReturnType<typeof startHandoffs>;
 
-/** What sessions wait for, and the work agents hand each other. */
 export function startHandoffs(
   parts: Environment &
     Databases &

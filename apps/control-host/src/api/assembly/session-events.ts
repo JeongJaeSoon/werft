@@ -10,7 +10,6 @@ import type { WorkerGateway } from "./worker-gateway.ts";
 
 export type SessionEvents = ReturnType<typeof wireSessionEvents>;
 
-/** The live streams of sessions and of the console. */
 export function wireSessionEvents(
   parts: Environment & Databases & Access & Sessions & WorkerGateway,
 ) {

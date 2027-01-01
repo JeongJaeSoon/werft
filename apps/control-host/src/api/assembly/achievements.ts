@@ -19,7 +19,6 @@ import type { Environment } from "./environment.ts";
 
 export type Achievements = ReturnType<typeof startAchievements>;
 
-/** The achievement rules and the judge. */
 export function startAchievements(
   parts: Environment & Databases & Catalog & CheckpointStorage & Access,
 ) {

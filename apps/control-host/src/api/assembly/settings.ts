@@ -31,7 +31,6 @@ import type { Installation } from "./installation.ts";
 
 export type Settings = ReturnType<typeof wireSettings>;
 
-/** The settings document: its console, its transfer and what is carried into it. */
 export function wireSettings(
   parts: Environment & Databases & Catalog & Access & Installation & Extensions,
 ) {
@@ -82,7 +81,7 @@ export function wireSettings(
     },
   });
   // Not awaited: each name is resolved, and until a row is carried it is held
-  // as a public one. Both passes end on shutdown (wired below).
+  // as a public one. Both passes end on shutdown.
   const carryStop = new AbortController();
   carryOperatorPrivateOnStart({
     logger,

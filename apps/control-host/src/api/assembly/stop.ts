@@ -14,7 +14,6 @@ import type { SessionEvents } from "./session-events.ts";
 import type { WerftMcp } from "./werft-mcp.ts";
 import type { WorkerGateway } from "./worker-gateway.ts";
 
-/** What a stop signal closes, and in which order. */
 export function stopOnSignals(
   parts: Environment &
     Databases &

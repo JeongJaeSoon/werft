@@ -44,7 +44,6 @@ import type { Judgments } from "./judgments.ts";
 
 export type GitHubWork = ReturnType<typeof wireGitHubWorkParts>;
 
-/** What sessions do on GitHub: pushes, pull requests and what becomes of them. */
 export function wireGitHubWorkParts(
   parts: Environment & Databases & Catalog & Access & GitHubApp & Installation,
 ) {

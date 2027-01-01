@@ -44,7 +44,6 @@ import type { Environment } from "./environment.ts";
 
 export type Slack = ReturnType<typeof wireSlack>;
 
-/** The Slack apps, their installs and their events. */
 export function wireSlack(
   parts: Environment &
     Databases &

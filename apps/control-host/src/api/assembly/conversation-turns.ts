@@ -22,7 +22,6 @@ import type { WerftMcp } from "./werft-mcp.ts";
 
 export type ConversationTurns = ReturnType<typeof wireConversationTurns>;
 
-/** The turns the conversation runtime takes. */
 export function wireConversationTurns(
   parts: Environment &
     Databases &

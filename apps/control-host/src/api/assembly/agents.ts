@@ -29,7 +29,6 @@ import type { GitHubApp } from "./github-app.ts";
 
 export type Agents = ReturnType<typeof wireAgents>;
 
-/** The agents and what each is set to. */
 export function wireAgents(
   parts: Environment & Databases & Catalog & Access & GitHubApp,
 ) {

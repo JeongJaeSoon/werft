@@ -24,7 +24,6 @@ import type { WorkerGateway } from "./worker-gateway.ts";
 
 export type EgressListener = ReturnType<typeof serveEgress>;
 
-/** The egress proxy's authorizer, on a listener of its own. */
 export function serveEgress(
   parts: Environment &
     Databases &

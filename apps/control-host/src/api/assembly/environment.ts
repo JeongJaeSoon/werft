@@ -26,7 +26,6 @@ import { createStartupWait } from "../startup-wait.ts";
 
 export type Environment = Awaited<ReturnType<typeof readEnvironment>>;
 
-/** What the process is started with, and the object store it needs before anything else. */
 export async function readEnvironment() {
   // The sessions API is storage-backed, so a process without a database would
   // advertise routes it cannot serve; refuse to start instead.

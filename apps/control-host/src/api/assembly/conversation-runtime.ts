@@ -17,7 +17,6 @@ export type ConversationRuntimes = ReturnType<
   typeof enrollConversationRuntimes
 >;
 
-/** The conversation runtimes that may take turns. */
 export function enrollConversationRuntimes(
   parts: Environment &
     Databases &

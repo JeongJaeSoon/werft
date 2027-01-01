@@ -19,7 +19,6 @@ import type { Sessions } from "./sessions.ts";
 
 export type PublicApi = ReturnType<typeof servePublicApi>;
 
-/** The API people, keys and webhooks call. */
 export function servePublicApi(
   parts: Environment &
     Databases &

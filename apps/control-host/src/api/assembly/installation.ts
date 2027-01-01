@@ -48,7 +48,6 @@ import type { Environment } from "./environment.ts";
 
 export type Installation = ReturnType<typeof watchInstallation>;
 
-/** The installation's own hosts, which nothing private may name, and its status. */
 export function watchInstallation(parts: Environment & Databases & Access) {
   const {
     authorization,

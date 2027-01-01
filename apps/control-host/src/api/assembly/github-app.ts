@@ -54,7 +54,6 @@ import type { Environment } from "./environment.ts";
 
 export type GitHubApp = ReturnType<typeof wireGitHubApp>;
 
-/** The GitHub App, its repositories and the settings of both. */
 export function wireGitHubApp(
   parts: Environment & Databases & Catalog & Access,
 ) {

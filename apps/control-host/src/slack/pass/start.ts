@@ -12,7 +12,6 @@ import { passTracer, slackSend } from "../traced-calls.ts";
 
 export type PassStart = Awaited<ReturnType<typeof startPass>>;
 
-/** The pass's time, its key and its settings, read once. */
 export async function startPass(parts: SlackRole) {
   const { environment, telemetry, db, openedBox, logger, registry } = parts;
   const settings = slackRoleSettings();

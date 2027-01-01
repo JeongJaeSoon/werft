@@ -16,7 +16,6 @@ import type { Slack } from "./slack.ts";
 
 export type Conversations = ReturnType<typeof wireConversations>;
 
-/** The console's conversations and routines, and the agent settings that change them. */
 export function wireConversations(
   parts: Databases &
     Catalog &
