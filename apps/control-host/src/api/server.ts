@@ -848,11 +848,9 @@ const slackLinkOff = signInWithSlackOff(consoleOrigin, true);
 if (slackLinkOff !== null) logger.warn(slackLinkOff, {});
 const slackSettingsStore = createPostgresSlackSettingsStore(db);
 const slackEventsBase = slackEventsBaseOf(slackSettingsStore, consoleOrigin);
-void sayUnsetAddress({
+void sayUnsetAddress(logger, "Slack settings", {
   read: slackEventsBase,
   unset: () => logger.warn(SLACK_EVENTS_UNSET, {}),
-  failed: (fields) =>
-    logger.warn("Slack settings could not be read; retrying", fields),
   retryMs: CATALOG_READ_RETRY_MS,
 });
 const installationConfigAdmin = createInstallationConfigAdmin({
@@ -1330,11 +1328,9 @@ const githubRepositories = createGitHubRepositoryService({
 const githubInstallations = createPostgresGitHubInstallationStore(db);
 const githubWebhookSettingsStore = createPostgresGitHubWebhookSettingsStore(db);
 const githubWebhookUrl = githubWebhookUrlFrom(githubWebhookSettingsStore);
-void sayUnsetAddress({
+void sayUnsetAddress(logger, "GitHub webhook settings", {
   read: githubWebhookUrl,
   unset: () => logger.info(GITHUB_WEBHOOK_UNSET, {}),
-  failed: (fields) =>
-    logger.warn("GitHub webhook settings could not be read; retrying", fields),
   retryMs: CATALOG_READ_RETRY_MS,
 });
 const githubWebhookDeliveries = createPostgresGitHubWebhookDeliveryStore(db);

@@ -5,12 +5,14 @@ function saying(read: () => Promise<string | null>) {
   const said: string[] = [];
   return {
     said,
-    started: sayUnsetAddress({
-      read,
-      unset: () => said.push("unset"),
-      failed: ({ error_name }) => said.push(error_name),
-      retryMs: 5,
-    }),
+    started: sayUnsetAddress(
+      {
+        warn: (message, fields) =>
+          said.push(`${message}: ${fields.error_name}`),
+      },
+      "Test settings",
+      { read, unset: () => said.push("unset"), retryMs: 5 },
+    ),
   };
 }
 
@@ -31,8 +33,9 @@ test("a database that does not answer yet is retried, not a stopped start", asyn
     return null;
   });
   await started;
-  expect(said).toEqual(["TypeError"]);
+  const failed = "Test settings could not be read; retrying: TypeError";
+  expect(said).toEqual([failed]);
   down = false;
   await Bun.sleep(50);
-  expect(said).toEqual(["TypeError", "unset"]);
+  expect(said).toEqual([failed, "unset"]);
 });
