@@ -78,7 +78,7 @@ async function writeReceipt(
 }
 
 // A save by a release that keeps the servers on and the servers off in two
-// tables, as v0.6.21 to v0.9.0 make it.
+// tables, as v0.6.21 to v0.10.0 make it.
 async function olderSave(serverIds: string[]) {
   const all = [s1, s2];
   const found = await client.query<{ server_id: string }>(
