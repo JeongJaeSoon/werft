@@ -7856,7 +7856,7 @@ export interface paths {
         put?: never;
         /**
          * Make a routine: the agent's task on a schedule in a channel
-         * @description Turns a routine on: at each scheduled time the agent is asked `instructions` in the binding's Slack channel, in a new thread under a notice each run, or in `thread_ts` when given. A `thread_ts` is asked of Slack with the agent's app: one that is not a message of the channel is 400 `thread_not_found`, and 503 when Slack could not be asked. `run_token_max` (default null: none) is the tokens one run may use before its session pauses; it must be a whole number above zero. For the workspace's owners, the agent's managers and the people in its managing team and additional teams, judged as a start through the binding (`session.submit` on it); anyone else who may use the agent is 403 `role`. The binding must be the agent's and live, in a Slack channel (a DM binding is 400 `binding_not_channel`). In a private channel only a person in it makes one: anyone else is 403 `not_channel_member`, and 503 when Slack could not say. However many routines the agent has, making one is not refused. A one-time routine whose time is past is 400 `no_run_left`; a time zone, date or schedule that cannot run is 400 with `details.reason_code`. `updates_repository_id` makes a `task` one that keeps that repository's packages updated, for the workspace's owners alone: each run is told which packages to update and opens one pull request, no session it works in has a tool that merges, and a time with nothing to update or with an update under way is skipped as `unchanged`. It takes the place of the workspace's present one for the repository, which is deleted. It is made in a channel, not a thread, and is no look-around (400 `updates_not_task`), for a repository the agent's GitHub settings turn on (400 `repository_not_on`), and in a channel only the workspace's own people are in (400 `channel_guests`, also when Slack could not say so): while a guest or someone of another organization is in it later, its runs are skipped as `channel_guests`, which does not count toward the skips in a row that pause a routine. A run is told the most serious packages first, as many as one message holds, and how many more there are. With `includes_dependabot_alerts` true, runs also update what the repository's Dependabot alerts name, so everyone in the channel sees those alerts; without it they are left out. Either way a package that Dependabot has a pull request open for is skipped. `kind` `look_around` (default `task`) makes one whose runs only read the places in `sources`, each given an `id`. Its run posts no notice and opens its session on its own at every scheduled time; a time with a place the agent may no longer read is skipped as `source_unreadable`, and a run whose session waits for a person fails as `awaited_input`. Only whoever may also read the agent makes one; anyone else is 404 before its places are looked at. It is made in a channel, not a thread (400 `look_around_in_thread`), never one another organization shares (400 `look_around_shared_channel`; 503 `sharing_unconfirmed` when Slack could not say), with one place or more (400 `no_sources`), none named twice (400 `source_repeated`), and each one the agent may read now: a repository its GitHub settings turn on while GitHub is on, or a workspace MCP server it has on (400 `source_unreadable`). A `task` routine takes no `sources` (400 `sources_not_look_around`). When the agent's managing team changes while it is being made, nothing is made: 409 `REVISION_CONFLICT`, ask again. Writes a `create_routine` receipt. A replayed Idempotency-Key answers the routine it made with 200. Signed in; API keys are refused.
+         * @description Turns a routine on: at each scheduled time the agent is asked `instructions` in the binding's Slack channel, in a new thread under a notice each run, or in `thread_ts` when given. A `thread_ts` is asked of Slack with the agent's app: one that is not a message of the channel is 400 `thread_not_found`, and 503 when Slack could not be asked. `run_token_max` (default null: none) is the tokens one run may use before its session pauses; it must be a whole number above zero. For the workspace's owners, the agent's managers and the people in its managing team and additional teams, judged as a start through the binding (`session.submit` on it); anyone else who may use the agent is 403 `role`. The binding must be the agent's and live, in a Slack channel (a DM binding is 400 `binding_not_channel`). In a private channel only a person in it makes one: anyone else is 403 `not_channel_member`, and 503 when Slack could not say. However many routines the agent has, making one is not refused. A one-time routine whose time is past is 400 `no_run_left`; a time zone, date or schedule that cannot run is 400 with `details.reason_code`. `updates_repository_id` makes a `task` one that keeps that repository's packages updated, for the workspace's owners alone: each run is told which packages to update and opens one pull request, no session it works in has a tool that merges, and a time with nothing to update or with an update under way is skipped as `unchanged`, where the run's `update_under_way` tells the two apart. It takes the place of the workspace's present one for the repository, which is deleted. It is made in a channel, not a thread, and is no look-around (400 `updates_not_task`), for a repository the agent's GitHub settings turn on (400 `repository_not_on`), and in a channel only the workspace's own people are in (400 `channel_guests`, also when Slack could not say so): while a guest or someone of another organization is in it later, its runs are skipped as `channel_guests`, which does not count toward the skips in a row that pause a routine. A run is told the most serious packages first, as many as one message holds, and how many more there are. With `includes_dependabot_alerts` true, runs also update what the repository's Dependabot alerts name, so everyone in the channel sees those alerts; without it they are left out. Either way a package that Dependabot has a pull request open for is skipped. `kind` `look_around` (default `task`) makes one whose runs only read the places in `sources`, each given an `id`. Its run posts no notice and opens its session on its own at every scheduled time; a time with a place the agent may no longer read is skipped as `source_unreadable`, and a run whose session waits for a person fails as `awaited_input`. Only whoever may also read the agent makes one; anyone else is 404 before its places are looked at. It is made in a channel, not a thread (400 `look_around_in_thread`), never one another organization shares (400 `look_around_shared_channel`; 503 `sharing_unconfirmed` when Slack could not say), with one place or more (400 `no_sources`), none named twice (400 `source_repeated`), and each one the agent may read now: a repository its GitHub settings turn on while GitHub is on, or a workspace MCP server it has on (400 `source_unreadable`). A `task` routine takes no `sources` (400 `sources_not_look_around`). When the agent's managing team changes while it is being made, nothing is made: 409 `REVISION_CONFLICT`, ask again. Writes a `create_routine` receipt. A replayed Idempotency-Key answers the routine it made with 200. Signed in; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
          */
@@ -14730,6 +14730,7 @@ export interface components {
                 budget_held?: true;
                 budget_reserve_cost_usd?: string;
                 budget_left_usd?: string;
+                budget_line_percent?: number;
                 budget_time_zone?: string;
                 /** Format: date */
                 budget_lifts_on?: string;
@@ -29164,6 +29165,7 @@ export interface components {
                 refusal: ("budget" | "unknown_price_tokens" | "budget_zero") | null;
                 refusal_reserve_cost_usd?: string | null;
                 budget_left_usd?: string | null;
+                budget_line_percent?: number;
                 /** @constant */
                 budget_held?: true;
                 end_reason: ("completed_no_decision" | "engine_failed" | "runtime_failed" | "model_call_limit" | "tool_call_limit" | "time_limit" | "interrupted" | "not_taken" | "stale" | "lease_expired" | "emergency_stopped" | "rollout_lowered" | "dm_turned_off" | "not_queued" | "budget" | "concurrency" | "gave_up_after_retries") | null;
@@ -29251,6 +29253,7 @@ export interface components {
                 refusal: ("budget" | "unknown_price_tokens" | "budget_zero") | null;
                 refusal_reserve_cost_usd?: string | null;
                 budget_left_usd?: string | null;
+                budget_line_percent?: number;
                 /** @constant */
                 budget_held?: true;
                 end_reason: ("completed_no_decision" | "engine_failed" | "runtime_failed" | "model_call_limit" | "tool_call_limit" | "time_limit" | "interrupted" | "not_taken" | "stale" | "lease_expired" | "emergency_stopped" | "rollout_lowered" | "dm_turned_off" | "not_queued" | "budget" | "concurrency" | "gave_up_after_retries") | null;
@@ -29395,6 +29398,7 @@ export interface components {
                     refusal: ("budget" | "unknown_price_tokens" | "budget_zero") | null;
                     refusal_reserve_cost_usd?: string | null;
                     budget_left_usd?: string | null;
+                    budget_line_percent?: number;
                     /** @constant */
                     budget_held?: true;
                     end_reason: ("completed_no_decision" | "engine_failed" | "runtime_failed" | "model_call_limit" | "tool_call_limit" | "time_limit" | "interrupted" | "not_taken" | "stale" | "lease_expired" | "emergency_stopped" | "rollout_lowered" | "dm_turned_off" | "not_queued" | "budget" | "concurrency" | "gave_up_after_retries") | null;
@@ -29951,6 +29955,7 @@ export interface components {
                     budget_held?: true;
                     refusal_reserve_cost_usd?: string | null;
                     budget_left_usd?: string | null;
+                    budget_line_percent?: number | null;
                     answer: string | null;
                     channels_read?: {
                         history: {
@@ -30117,6 +30122,7 @@ export interface components {
                     budget_held?: true;
                     refusal_reserve_cost_usd?: string | null;
                     budget_left_usd?: string | null;
+                    budget_line_percent?: number | null;
                     answer: string | null;
                     channels_read?: {
                         history: {
@@ -30196,6 +30202,7 @@ export interface components {
                     budget_held?: true;
                     refusal_reserve_cost_usd?: string | null;
                     budget_left_usd?: string | null;
+                    budget_line_percent?: number | null;
                     answer: string | null;
                     channels_read?: {
                         history: {
@@ -30480,6 +30487,7 @@ export interface components {
                     budget_held?: true;
                     refusal_reserve_cost_usd?: string | null;
                     budget_left_usd?: string | null;
+                    budget_line_percent?: number | null;
                     answer: string | null;
                     channels_read?: {
                         history: {
@@ -32306,6 +32314,16 @@ export interface components {
                 state: "open" | "ended" | "skipped" | "failed";
                 /** @description Why the time did not run through; null while the run is open and once it ended. `channel_guests`: a routine that updates packages rests while its channel has, or may have, a guest or someone of another organization. `source_deleted`: the run was closed because a message it rests on was deleted. `no_sources`: a look-around with no place to look at chosen yet, so no run opened and nothing was spent. A later release may add a value. */
                 reason: ("previous_run_open" | "server_down" | "failed" | "agent_stopped" | "no_agent_manager" | "place_unreachable" | "thread_work_stopped" | "budget_refused" | "budget_zero" | "provider_refused" | "membership_unconfirmed" | "guest_instructions" | "writer_unconfirmed" | "channel_shared" | "sharing_unconfirmed" | "channel_guests" | "unchanged" | "source_unreadable" | "awaited_input" | "source_deleted" | "no_sources") | null;
+                /** @description Set on a run of a routine that updates packages, skipped as `unchanged` because an update was open already: `by` is `pull_request` when its pull request waited to be merged or closed, and `session` while a session worked on it. `pull_request` is null for `session`, for a pull request of a session the caller may not see, and for one of Dependabot's on a routine without `includes_dependabot_alerts`. Null on a run skipped for any other reason, also when there was nothing to update. Absent from a server older than the field. */
+                update_under_way?: {
+                    /** @enum {string} */
+                    by: "pull_request" | "session";
+                    pull_request: {
+                        number: number;
+                        /** Format: uri */
+                        url: string;
+                    } | null;
+                } | null;
                 missed_count: number;
                 /** @description True on a run a person started with `POST /v1/routines/{id}/run`, whose `scheduled_at` is when they did. Absent from a server older than the field. */
                 manual?: boolean;
@@ -90122,7 +90140,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `settings_unapproved` (the settings named never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace owner sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`without_manager`) is not refused for that. Here `details.reason_code` is why no run opened, in the words of a skipped run's `reason`: `previous_run_open`, `budget_zero`, `agent_stopped` and the others. No run is recorded.
+             * @description - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `settings_unapproved` (the settings named never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace owner sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`without_manager`) is not refused for that. Here `details.reason_code` is why no run opened, in the words of a skipped run's `reason`: `previous_run_open`, `budget_zero`, `agent_stopped` and the others. For a routine that updates packages, `unchanged` comes with `details.update_under_way`, `pull_request` or `session`, when an update is open already. No run is recorded.
              *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
              */
             409: {

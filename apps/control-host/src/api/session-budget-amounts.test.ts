@@ -124,6 +124,7 @@ beforeAll(async () => {
       budget_short: "true",
       reserve_cost_usd: COST,
       budget_left_usd: LEFT,
+      budget_line_percent: "80",
     },
   ]) {
     await client.query(
@@ -250,7 +251,13 @@ test.each(readers)(
       reason: expect.any(String),
       budget_owner: "agent",
       budget_short: true,
-      ...(sees ? { budget_reserve_cost_usd: COST, budget_left_usd: LEFT } : {}),
+      ...(sees
+        ? {
+            budget_reserve_cost_usd: COST,
+            budget_left_usd: LEFT,
+            budget_line_percent: 80,
+          }
+        : {}),
     });
   },
 );

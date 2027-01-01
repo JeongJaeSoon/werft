@@ -1,13 +1,14 @@
 import { infiniteQueryOptions, useInfiniteQuery } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
-import type {
-  ConversationTurnBodyState,
-  ConversationTurnItem,
-  ConversationTurnRequesterKind,
-  Initiator,
-  ListConversationTurnsResponse,
-  NamedPerson,
+import {
+  budgetLineOf,
+  type ConversationTurnBodyState,
+  type ConversationTurnItem,
+  type ConversationTurnRequesterKind,
+  type Initiator,
+  type ListConversationTurnsResponse,
+  type NamedPerson,
 } from "@werft-ai/contracts";
 import { readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
@@ -513,6 +514,12 @@ function Asked({ turn }: { readonly turn: Turn }) {
 const outcomeText = (t: Translate, row: Turn) =>
   t(row.decision ? DECISION_LABEL[row.decision] : STATE_LABEL[row.state]);
 
+const BUDGET_RESERVE_LABEL = {
+  asked: "agent.conversations.refusal.budgetReserveAsked",
+  ownWork: "agent.conversations.refusal.budgetReserveOwnWork",
+  unknown: "agent.conversations.refusal.budgetReserve",
+} as const;
+
 /** What more there is to say of how it ended, a line each. */
 function outcomeNotes(
   t: Translate,
@@ -537,9 +544,10 @@ function outcomeNotes(
           ? t("agent.conversations.refusal.budgetHeld")
           : row.budget_left_usd == null
             ? t("agent.conversations.refusal.budgetShort")
-            : t("agent.conversations.refusal.budgetReserve", {
+            : t(BUDGET_RESERVE_LABEL[budgetLineOf(row.budget_line_percent)], {
                 cost: usd(row.refusal_reserve_cost_usd),
                 left: usd(row.budget_left_usd),
+                percent: row.budget_line_percent ?? "",
               }),
     );
   }

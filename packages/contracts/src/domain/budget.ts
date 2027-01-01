@@ -16,6 +16,18 @@ export const BUDGET_ROOT_KIND_VALUES = [
 ] as const;
 export type BudgetRootKind = (typeof BUDGET_ROOT_KIND_VALUES)[number];
 
+/**
+ * The share of a monthly budget, in percent, a call may reach: 100 for what
+ * someone asked for, less for the agent's own work.
+ */
+export const budgetLinePercentSchema = z.int().min(1).max(100);
+
+/** Whose work a refusal held to `percent` stopped; older ones keep none. */
+export const budgetLineOf = (
+  percent: number | null | undefined,
+): "asked" | "ownWork" | "unknown" =>
+  percent == null ? "unknown" : percent < 100 ? "ownWork" : "asked";
+
 /** Who started a call's chain, as the usage screen splits its total. */
 export const INITIATOR_VALUES = ["person", "agent"] as const;
 export type Initiator = (typeof INITIATOR_VALUES)[number];

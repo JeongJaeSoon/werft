@@ -227,8 +227,9 @@ export async function recordBudgetAccountRefusal(
     owner: BudgetOwnerKind | null;
     /** Only the call's reserve took the account over its line: its cost. */
     reserveCostUsd?: number;
-    /** Beside it: what was left of the budget. */
+    /** Beside it: what was left of the budget, up to `budgetLinePercent` of it. */
     budgetLeftUsd?: number;
+    budgetLinePercent?: number;
     /** The agent has no budget at all: no month lifts it, so none is kept. */
     budgetZero?: true;
     /** Other calls held what the call needed until its wait ended. */
@@ -269,6 +270,9 @@ export async function recordBudgetAccountRefusal(
     ...(input.budgetLeftUsd === undefined
       ? {}
       : { budget_left_usd: input.budgetLeftUsd.toFixed(6) }),
+    ...(input.budgetLinePercent === undefined
+      ? {}
+      : { budget_line_percent: String(input.budgetLinePercent) }),
   });
 }
 
@@ -447,6 +451,8 @@ export async function budgetAccountRefused(
   reserveCostUsd: number | null;
   /** Null as `reserveCostUsd` is, and for a refusal an older image kept. */
   budgetLeftUsd: number | null;
+  /** The share of the budget that was left of; none as the amount is. */
+  budgetLinePercent?: number;
   /** Null for a refusal an older image kept: it lifts in UTC. */
   timeZone: string | null;
   /** The day it lifts on in `timeZone`; null as the zone is. */
@@ -461,6 +467,9 @@ export async function budgetAccountRefused(
       owner: sql<string | null>`${events.payload}->>'budget_owner'`,
       reserveCost: sql<string | null>`${events.payload}->>'reserve_cost_usd'`,
       budgetLeft: sql<string | null>`${events.payload}->>'budget_left_usd'`,
+      linePercent: sql<
+        number | null
+      >`(${events.payload}->>'budget_line_percent')::int`,
       timeZone: sql<string | null>`${events.payload}->>'budget_time_zone'`,
       liftsOn: sql<string | null>`${events.payload}->>'budget_lifts_on'`,
       zero: sql<boolean>`${events.payload}->>'budget_zero' IS NOT DISTINCT FROM 'true'`,
@@ -485,6 +494,7 @@ export async function budgetAccountRefused(
         timeZone: row?.timeZone ?? null,
         liftsOn: row?.liftsOn ?? null,
         zero: row?.zero ?? false,
+        ...(row?.linePercent ? { budgetLinePercent: row.linePercent } : {}),
         ...(row?.held ? { held: true } : {}),
       }
     : null;

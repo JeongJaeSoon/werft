@@ -316,7 +316,7 @@ async function refusedFor(who: { sessionId: string; attemptId: string }) {
       : { reserveCostUsd: opened.reserveCostUsd }),
     ...(opened.budgetLeftUsd === undefined
       ? {}
-      : { budgetLeftUsd: opened.budgetLeftUsd }),
+      : { budgetLeftUsd: opened.budgetLeftUsd, budgetLinePercent: 100 }),
     ...(opened.budgetHeld ? { budgetHeld: true } : {}),
   });
 }
@@ -518,6 +518,7 @@ describe("a budget account's refusal on its session", () => {
           budget_short: "true",
           reserve_cost_usd: "0.998040",
           budget_left_usd: "0.010000",
+          budget_line_percent: "100",
           budget_time_zone: "UTC",
           budget_lifts_on: NEXT_UTC_FIRST,
         },
@@ -533,6 +534,7 @@ describe("a budget account's refusal on its session", () => {
       owner: "agent",
       reserveCostUsd: 0.99804,
       budgetLeftUsd: 0.01,
+      budgetLinePercent: 100,
       timeZone: "UTC",
       liftsOn: NEXT_UTC_FIRST,
       zero: false,
