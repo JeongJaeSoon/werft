@@ -321,7 +321,7 @@ const HAND_WRITTEN = [
   "function agent_mcp_server_settings_from_old() trigger language plpgsql volatility=v parallel=u body md5 0b108dc975f0a6d47a063c98d35c68b8",
   "function agent_mcp_server_settings_to_old() trigger language plpgsql volatility=v parallel=u body md5 efa77bd01613321f286f74b7f89e1650",
   "function credential_bindings_follow_identity() trigger language plpgsql volatility=v parallel=u body md5 e1dd3ab57608789bb7cec48b416bdb4b",
-  "function pull_requests_follow_outcome() trigger language plpgsql volatility=v parallel=u body md5 972caa300d96ff90351442c55f85679e",
+  "function pull_requests_follow_outcome() trigger language plpgsql volatility=v parallel=u body md5 0b181d93335486d2de97a1adfc32a7b0",
   "function skill_git_sources_follow_repository() trigger language plpgsql volatility=v parallel=u body md5 0dd1980fd0d757d5e59095cd89bacd5c",
   "function skill_repositories_move_sources() trigger language plpgsql volatility=v parallel=u body md5 1e9b34769d2474e1a3766daa0cf28e51",
   "trigger CREATE TRIGGER agent_identities_to_credential_bindings AFTER INSERT OR UPDATE OF status ON public.agent_identities FOR EACH ROW EXECUTE FUNCTION credential_bindings_follow_identity() enabled=O",
