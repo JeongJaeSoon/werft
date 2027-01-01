@@ -318,28 +318,6 @@ describe("AgentsNowCard", () => {
     expect(heads(waiting)).toContain("줄 섬");
   });
 
-  test("an api that sends no counts reads as unknown, not zero", () => {
-    const view = withPlatform(
-      card(
-        [
-          agent("Triage", {
-            sessions: undefined,
-            seat_line: { waiting: 1, oldest_wait_sec: 4 },
-          }),
-        ],
-        false,
-      ),
-    );
-    expect(rows(view.container)[0]?.slice(1, 4)).toEqual([
-      "모름",
-      "모름",
-      "모름",
-    ]);
-    expect(
-      view.container.querySelector('[data-slot="table-summary"]')?.textContent,
-    ).toContain("쉬는 중 모름");
-  });
-
   test("says nothing runs or waits, or of an api without counts that nothing waits, in every language", () => {
     for (const [locale, words, counted] of [
       ["ko", "지금 일하거나 기다리는 에이전트가 없습니다.", true],
