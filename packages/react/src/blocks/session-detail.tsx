@@ -614,6 +614,7 @@ export function SessionDetail({
       status={detail.status}
       continueIn={detail.channel === "slack" ? "thread" : "session"}
       showEmpty={false}
+      held={pausedForGood}
       unavailable={
         pausedForGood
           ? { answer: t("session.answer.paused"), ...unavailable }

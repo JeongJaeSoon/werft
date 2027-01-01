@@ -726,6 +726,10 @@ describe("requests a person's pause holds", () => {
       )
     )?.map(({ request_id, answerable }) => [request_id, answerable !== false]);
 
+  const offered = async (sessionId: string) =>
+    (await createPostgresSessionReader(db).getSession(owner.ownerId, sessionId))
+      ?.available_actions;
+
   test.each(KINDS)(
     "$name answered after the pause is refused and runs nothing; the resume asks it again and the answer then goes on",
     async (kind) => {
@@ -735,6 +739,7 @@ describe("requests a person's pause holds", () => {
       await pause(turn.sessionId);
 
       expect(await listed(turn)).toEqual([[turn.requestId, false]]);
+      expect(await offered(turn.sessionId)).toContain("resume");
       expect(await answer(turn, kind)).toBe("SESSION_PAUSED");
       expect(await carriedOn(parkedTurn)).toEqual([]);
       expect(await granted(turn.sessionId)).toEqual([]);
@@ -744,6 +749,7 @@ describe("requests a person's pause holds", () => {
         admission: "paused",
         pauseReason: "awaiting_input",
       });
+      expect(await offered(turn.sessionId)).not.toContain("resume");
       expect(await listed(turn)).toEqual([[turn.requestId, true]]);
       expect(await carriedOn(parkedTurn)).toEqual([]);
 

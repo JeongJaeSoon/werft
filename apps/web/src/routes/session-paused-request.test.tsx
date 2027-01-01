@@ -65,6 +65,7 @@ const show = (
             attempt_id: "att_1",
             kind: "permission",
             tool: "Bash",
+            state: "parked",
             input: { command: "ls" },
             created_at: AT,
             expires_at: new Date(Date.now() + 3_600_000).toISOString(),
@@ -73,6 +74,8 @@ const show = (
         ],
       }),
   });
+
+const UNTIL = /까지 답하면 이어 갑니다/;
 
 const allows = () =>
   screen.queryAllByRole("button", { name: /^(이번만 )?허용/ });
@@ -85,6 +88,7 @@ describe("세션 화면: 일시 정지한 세션의 요청", () => {
       allows().filter((button) => !(button as HTMLButtonElement).disabled)
         .length,
     ).toBe(0);
+    expect(screen.queryAllByText(UNTIL).length).toBe(0);
   });
 
   test("답을 기다리느라 멈춘 세션의 요청에는 답할 수 있다", async () => {
@@ -95,5 +99,6 @@ describe("세션 화면: 일시 정지한 세션의 요청", () => {
         .length,
     ).toBe(0);
     expect(screen.queryAllByText(WHY).length).toBe(0);
+    expect(screen.queryAllByText(UNTIL).length).toBe(1);
   });
 });
