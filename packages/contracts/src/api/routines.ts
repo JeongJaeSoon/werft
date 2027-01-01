@@ -383,7 +383,7 @@ export const routineRunSchema = z
       .optional()
       .meta({
         description:
-          "Set on a run of a routine that updates packages, skipped as `unchanged` because an update was open already: `by` is `pull_request` when its pull request waited to be merged or closed, and `session` while a session worked on it. `pull_request` is null for `session`, for a pull request of a session the caller may not see, and for one of Dependabot's on a routine without `includes_dependabot_alerts`. Null on a run skipped for any other reason, also when there was nothing to update. Absent from a server older than the field.",
+          "Set on a run of a routine that updates packages, skipped as `unchanged` because an update was open already: `by` is `pull_request` when its pull request waited to be merged or closed, and `session` while a session worked on it. `pull_request` is null for `session`, for a pull request of a session the caller may not see, and for one of Dependabot's on a routine without `includes_dependabot_alerts` or for a caller who is neither a workspace owner nor someone who may see the routine's channel. Null on a run skipped for any other reason, also when there was nothing to update. Absent from a server older than the field.",
       }),
     missed_count: z.int().min(0),
     manual: z.boolean().optional().meta({

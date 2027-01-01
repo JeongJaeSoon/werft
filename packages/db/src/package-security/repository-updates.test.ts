@@ -588,10 +588,11 @@ describe("the repositories with updates", () => {
       dependabot: told(runs.dependabot),
     }).toEqual({
       nothing: null,
-      seen: { by, pullRequest: pullRequestAt(1) },
-      hidden: { by, pullRequest: null },
-      gone: { by, pullRequest: null },
-      dependabot: { by, pullRequest: pullRequestAt(4) },
+      seen: { by, ofSession: true, pullRequest: pullRequestAt(1) },
+      hidden: { by, ofSession: true, pullRequest: null },
+      gone: { by, ofSession: true, pullRequest: null },
+      // For the service to judge by the routine's channel.
+      dependabot: { by, ofSession: false, pullRequest: pullRequestAt(4) },
     });
   });
 

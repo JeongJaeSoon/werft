@@ -1047,6 +1047,10 @@ test.each([
         row.querySelector("[data-slot=row-lines] a")?.getAttribute("href"),
       ),
     ).toEqual([url, undefined, undefined, undefined, undefined]);
+    // Withheld, neither its number nor its repository is on the screen.
+    expect(
+      rows.map((row) => /77|example\.com/.test(row.textContent ?? "")),
+    ).toEqual([true, false, false, false, false]);
   },
 );
 

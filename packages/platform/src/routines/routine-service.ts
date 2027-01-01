@@ -1139,6 +1139,14 @@ export function createRoutineService(deps: {
       const view = await viewFor(caller, routine.agentId, [routine], page.runs);
       const allowed = await allowedFor(caller, routine.agentId);
       const lookAround = routine.kind === "look_around";
+      // A pull request no session made is as open as the routine's channel.
+      const toldOfUpdates =
+        view.told(routine.channelId) ||
+        (personOf(caller) !== null &&
+          (await wouldAllow(authorization, caller, "workspace.manage", {
+            kind: "workspace",
+            id: caller.ownerId,
+          })));
       return {
         routine: {
           ...view(routine),
@@ -1169,7 +1177,10 @@ export function createRoutineService(deps: {
           ended_at: run.endedAt === null ? null : iso(run.endedAt),
           update_under_way: run.underWay && {
             by: run.underWay.by,
-            pull_request: run.underWay.pullRequest,
+            pull_request:
+              run.underWay.ofSession || toldOfUpdates
+                ? run.underWay.pullRequest
+                : null,
           },
           proposals: lookAround ? run.proposals : null,
           ...(view.guest ? {} : { channels: runChannels(run, view.told) }),

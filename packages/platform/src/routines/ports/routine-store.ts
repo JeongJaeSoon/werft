@@ -209,9 +209,10 @@ export type RoutineRunRead = Omit<RoutineRunRecord, "reason"> & {
   placeReads: LookAroundPlaceRead[] | null;
   /**
    * The open update it was skipped for, its pull request only where `viewer`
-   * may see the session that made it.
+   * may see the session that made it. One made by no session has nothing the
+   * store judges by: whoever shows the run judges who is told of it.
    */
-  underWay: Omit<UpdateUnderWay, "sessionId"> | null;
+  underWay: (Omit<UpdateUnderWay, "sessionId"> & { ofSession: boolean }) | null;
 };
 
 /**

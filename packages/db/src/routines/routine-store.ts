@@ -1028,6 +1028,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             placeReads: row.place_reads,
             underWay: row.update_under_way && {
               by: row.update_under_way.by,
+              ofSession: row.update_under_way.sessionId !== null,
               pullRequest: row.update_visible
                 ? row.update_under_way.pullRequest
                 : null,
