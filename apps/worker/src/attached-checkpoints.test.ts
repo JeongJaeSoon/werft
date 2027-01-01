@@ -1120,6 +1120,21 @@ describe("the new files of a session that attached a repository", () => {
     });
   });
 
+  test("do not come back once an ignore rule made after the attach leaves them out", async () => {
+    const saved = await session(async (worker) => {
+      await writeFile(join(workspace, "run.log"), "ignored later\n");
+      await writeFile(join(workspace, "kept.txt"), "wanted\n");
+      await worker.save();
+      await worker.attach("app");
+      await writeFile(join(workspace, ".gitignore"), "*.log\n");
+    });
+    expect(await read("run.log")).toBe("ignored later\n");
+    await next(saved);
+    expect(await status()).toBe("?? .gitignore\n?? kept.txt\n");
+    expect(await read("kept.txt")).toBe("wanted\n");
+    await expect(read("run.log")).rejects.toThrow("ENOENT");
+  });
+
   test("come back where an ignore rule or a repository inside would leave them out", async () => {
     const saved = await session(async (worker) => {
       await writeFile(join(workspace, "run.log"), "wanted\n");
