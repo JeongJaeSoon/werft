@@ -7,9 +7,10 @@
 // until the process held 196 GB.
 import { afterAll } from "bun:test";
 
-// Twice what the fullest file of the suite takes (tests/architecture.test.ts,
-// about 6 GB), and under the 16 GB of a CI runner.
-const LIMIT_MB = Number(process.env.TEST_MEMORY_LIMIT_MB || 12_288);
+// A process that runs hundreds of files keeps part of what each took and grows
+// past 12 GB, so this is over all a CI runner has (16 GB): what passes there
+// never meets it. It is for the machine a person works on.
+const LIMIT_MB = Number(process.env.TEST_MEMORY_LIMIT_MB || 24_576);
 
 const watch = new Worker(new URL("./memory-watch.ts", import.meta.url).href);
 watch.postMessage({ limitMb: LIMIT_MB });
@@ -26,7 +27,12 @@ Bun.plugin({
   },
 });
 
+// At the end of the run; with --parallel after each file, so there only once
+// the peak has grown by a quarter.
+let printed = 0;
 afterAll(() => {
   const peak = Math.round(process.resourceUsage().maxRSS / 1024);
+  if (peak < printed * 1.25) return;
+  printed = peak;
   console.log(`peak memory: ${peak} MB of ${LIMIT_MB} MB`);
 });
