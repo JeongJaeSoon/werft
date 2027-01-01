@@ -376,7 +376,7 @@ describe("claudeContractRun", () => {
         [{ kind: "selected", optionKind: "allow_once" }, "none was given"],
         [
           { kind: "selected", optionKind: "reject_once", message: "not now" },
-          "The user denied this request",
+          "A person was asked to approve this and said no",
         ],
         [{ kind: "cancelled", reason: "expired" }, "No answer arrived in time"],
       ] as const) {
@@ -1184,10 +1184,9 @@ describe("claudeContractRun", () => {
       };
       expect(error).toEqual({
         code: "request_denied",
+        type: "person_decision",
         message:
-          told === undefined
-            ? "The user denied this request without giving a reason."
-            : "The user denied this request. Their own words are in outside_text.",
+          "A person was asked to approve this and said no, so it was not done.",
         next: "stop",
         ...(told === undefined ? {} : { outside_text: told }),
       });

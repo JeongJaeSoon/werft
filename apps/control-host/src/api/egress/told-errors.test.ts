@@ -17,10 +17,10 @@ const TOLD = {
 };
 
 function setup(keep = async () => true) {
-  const kept: Array<[Uint8Array, readonly ToldError[]]> = [];
+  const kept: Array<[Uint8Array, readonly ToldError[], readonly string[]]> = [];
   const handler = createToldErrorsHandler({
-    keep: async (hash, told) => {
-      kept.push([hash, told]);
+    keep: async (hash, told, reached = []) => {
+      kept.push([hash, told, reached]);
       return keep();
     },
     logger: recordingLogger().logger,
@@ -42,7 +42,19 @@ function setup(keep = async () => true) {
 test("what the proxy told an agent is kept under the token's hash, whoever the token is of", async () => {
   const { kept, post } = setup(async () => false);
   expect(await post({ token: TOKEN, told: [TOLD] })).toBe(204);
-  expect(kept).toEqual([[hashToken(TOKEN), [TOLD]]]);
+  expect(kept).toEqual([[hashToken(TOKEN), [TOLD], []]]);
+});
+
+test("a host reached after all is a report of its own", async () => {
+  const { kept, post } = setup();
+  const token = crypto.randomUUID();
+  const reached = ["a.example.com"];
+  expect(await post({ token, told: [], reached })).toBe(204);
+  expect(kept).toEqual([[hashToken(token), [], reached]]);
+  for (const nothing of [[], [""], Array(5).fill("a.example.com")]) {
+    expect(await post({ token, told: [], reached: nothing })).toBe(400);
+  }
+  expect(kept).toHaveLength(1);
 });
 
 test("[보안] nothing is kept for a caller that is not the proxy, or in another shape", async () => {

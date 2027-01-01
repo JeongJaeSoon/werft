@@ -237,18 +237,40 @@ describe("a file of the thread the agent opens", () => {
     expect(asked).toEqual(["F9"]);
   });
 
-  test("that is not to be read refuses the call with why", async () => {
-    const { files, directory } = stage({
-      F9: { outcome: "unread", reason: "too_large" },
-      F8: { outcome: "unread", reason: "deleted" },
-    });
+  test.each([
+    ["too_large", "file_not_opened", "werft_rule", "ask_person"],
+    ["unsupported", "file_not_opened", "werft_rule", "ask_person"],
+    ["external", "file_not_opened", "werft_rule", "ask_person"],
+    ["too_many", "file_not_opened", "werft_rule", "ask_person"],
+    ["no_permission", "file_no_permission", "werft_setting", "ask_person"],
+    ["outsider", "file_from_outside", "no_permission", "ask_person"],
+    ["unknown_poster", "file_from_outside", "no_permission", "ask_person"],
+    ["failed", "file_not_got", "service_no_answer", "retry_later"],
+  ] as const)(
+    "that is not to be read refuses the call with why: %s",
+    async (reason, code, type, next) => {
+      const { files, directory } = stage({
+        F9:
+          reason === "too_many" ||
+          reason === "outsider" ||
+          reason === "unknown_poster"
+            ? { outcome: "unread", reason: "failed", held: reason }
+            : { outcome: "unread", reason },
+      });
+      await files.take(SCOPE);
+      const said = JSON.parse(
+        (await files.beforeTool(OPEN, { id: "F9" })) ?? "null",
+      );
+      expect(said.error).toMatchObject({ code, type, next });
+      expect(said.error.message).toStartWith("The file was not opened: ");
+      expect(readdirSync(directory)).toEqual([]);
+    },
+  );
+
+  test("[보안] that was deleted is left to the server, which answers for it", async () => {
+    const { files } = stage({ F8: { outcome: "unread", reason: "deleted" } });
     await files.take(SCOPE);
-    expect(await files.beforeTool(OPEN, { id: "F9" })).toContain(
-      "The file was not opened: larger than 64 MB.",
-    );
-    // The server refuses this one: the session has no such file.
     expect(await files.beforeTool(OPEN, { id: "F8" })).toBeNull();
-    expect(readdirSync(directory)).toEqual([]);
   });
 
   test("[보안] is asked for by an id alone, and by no other tool", async () => {

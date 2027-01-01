@@ -26,6 +26,7 @@ import {
   type SCHEDULED_WORK_TOOL,
   type ScheduledWorkToolArgs,
 } from "@werft-ai/contracts";
+import { READS_ERROR_TYPE_HEADER } from "@werft-ai/contracts/agent-error";
 import type {
   CONVERSATION_WAIT_TOOL,
   ConversationWaitToolArgs,
@@ -186,6 +187,7 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
         headers: {
           authorization: `Bearer ${this.options.token}`,
           "content-type": "application/json",
+          [READS_ERROR_TYPE_HEADER]: "1",
         },
         body: JSON.stringify(body),
         signal,

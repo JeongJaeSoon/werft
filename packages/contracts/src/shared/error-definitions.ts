@@ -68,12 +68,14 @@ const API_ROWS = {
   AGENT_SETTINGS_UNAVAILABLE: row("conflict", 409),
   ALREADY_EXISTS: row("conflict", 409),
   BACKEND_UNAVAILABLE: withAgent(row("unavailable", 503, true), {
+    type: "werft_unavailable",
     message:
-      "Werft could not check whether this is allowed, because its own storage did not answer. Nothing was done, and no other service was asked.",
+      "Werft's own storage did not answer, so whether this is allowed could not be checked. Nothing was done, and no other service was asked.",
     next: ["retry_later"],
     actor: "werft",
   }),
   BAD_REQUEST: withAgent(row("invalid_request", 400), {
+    type: "invalid_request",
     message: "Werft did not run this call: its input is wrong. {problem}",
     next: ["fix_call"],
     actor: "werft",
@@ -81,6 +83,7 @@ const API_ROWS = {
   BOOTSTRAP_DONE: row("conflict", 409),
   // The worker gateway's: a run that would spend past its budget.
   BUDGET_EXCEEDED: withAgent(row("forbidden", 403), {
+    type: "budget",
     message:
       "Werft did not {action}: this agent's budget for the month is used up.",
     next: ["ask_person"],
@@ -89,6 +92,7 @@ const API_ROWS = {
     actor: "werft",
   }),
   CATALOG_MISMATCH: withAgent(row("conflict", 409), {
+    type: "werft_setting",
     message:
       "Nothing was done: the repository is no longer registered in Werft as it was when this session started. GitHub was not asked.",
     next: ["ask_person"],
@@ -108,6 +112,7 @@ const API_ROWS = {
   // Its narrower reasons have rows of their own: this one is left for a
   // refusal whose reason is not the agent's to know.
   FORBIDDEN: withAgent(row("forbidden", 403), {
+    type: "cause_withheld",
     message:
       "Werft itself refused this, not another service. The reason cannot be told here.",
     next: ["stop"],
@@ -119,6 +124,7 @@ const API_ROWS = {
   // 403 when details.reason_code is a policy refusal: githubRefusalStatus.
   // To an agent, only where GitHub itself was asked and said no.
   GITHUB_REFUSED: withAgent(row("conflict", 409), {
+    type: "service_refused",
     message:
       "GitHub refused this with status {status}. Werft allowed it and sent it.",
     next: ["ask_person", "fix_call"],
@@ -126,6 +132,7 @@ const API_ROWS = {
     actor: "github",
   }),
   GITHUB_UNAVAILABLE: withAgent(row("outside", 502), {
+    type: "service_no_answer",
     message:
       "Werft sent this to GitHub, and no answer came that says whether it was done.",
     next: ["check_first", "retry_later"],
@@ -135,8 +142,9 @@ const API_ROWS = {
   IDEMPOTENCY_CONFLICT: row("conflict", 409),
   INSTALLATION_SUSPENDED: row("conflict", 409),
   INTERNAL_ERROR: withAgent(row("internal", 500), {
+    type: "unexpected_error",
     message:
-      "Something failed inside Werft while it handled this. Whether it was done is not known.",
+      "An unexpected error inside Werft stopped this. Waiting may not put it right: if it comes again, whoever runs the Werft server has to look at it. Whether this was done is not known.",
     next: ["check_first", "retry_later"],
     actor: "werft",
     reason: "unknown",
@@ -147,12 +155,14 @@ const API_ROWS = {
   LAST_AGENT_MANAGER: row("conflict", 409),
   LAST_TEAM_MANAGER: row("conflict", 409),
   LAUNCH_FAILED: withAgent(row("conflict", 409), {
+    type: "werft_unavailable",
     message:
       "The turn did not start: Werft could not start a worker for this session.",
     next: ["retry_later"],
     actor: "werft",
   }),
   LEASE_EXPIRED: withAgent(row("conflict", 409), {
+    type: "invalid_request",
     message:
       "Werft did not take this call: another worker has this session now. Nothing was done.",
     next: ["stop"],
@@ -168,20 +178,23 @@ const API_ROWS = {
   MEMORY_REVISION_CURRENT: row("conflict", 409),
   // The same for what is not there and what the caller may not know of.
   NOT_FOUND: withAgent(row("not_found", 404), {
+    type: "invalid_request",
     message: "There is no {what} that can be used from here.",
     next: ["fix_call", "stop"],
     actor: "werft",
   }),
   NOT_READY: row("unavailable", 503, true),
   NO_APPROVER: withAgent(row("conflict", 409), {
+    type: "person_decision",
     message:
-      "This was not done: it needs a person's approval, and nobody who may give it can be asked here.",
+      "This needs a person's approval, and nobody who may give it can be asked here, so it was not done.",
     next: ["ask_person"],
     who: "approver",
     actor: "werft",
   }),
   // Written on a session event, never answered.
   NO_CAPACITY: withAgent(row("unavailable", null), {
+    type: "werft_unavailable",
     message:
       "The turn did not start: no server had room for this session in time.",
     next: ["retry_later"],
@@ -193,6 +206,7 @@ const API_ROWS = {
   PENDING_REQUESTS_OPEN: row("conflict", 409),
   PRECONDITION_REQUIRED: row("conflict", 428),
   PULL_REQUEST_CLOSED: withAgent(row("conflict", 409), {
+    type: "invalid_request",
     message:
       "Nothing was merged: the pull request was closed without being merged. It has to be opened again first.",
     next: ["ask_person"],
@@ -200,25 +214,28 @@ const API_ROWS = {
     actor: "werft",
   }),
   PULL_REQUEST_MERGED: withAgent(row("conflict", 409), {
+    type: "invalid_request",
     message:
       "The pull request is already merged, so it can be neither closed nor opened again.",
     next: ["stop"],
     actor: "werft",
   }),
   PULL_REQUEST_MERGE_BLOCKED: withAgent(row("conflict", 409), {
-    message:
-      "GitHub did not merge the pull request; Werft allowed the merge. {why}",
+    type: "service_refused",
+    message: "GitHub did not merge the pull request. {why}",
     next: ["ask_person", "fix_call", "retry_later"],
     who: "reviewer",
     actor: "github",
   }),
   PULL_REQUEST_MISSING: withAgent(row("conflict", 409), {
+    type: "invalid_request",
     message:
       "Nothing was done: there is no pull request of that number that this call can act on. One that another task opened is taken over with open_pull_request, its branch as `head`.",
     next: ["fix_call", "ask_person"],
     who: "requester",
   }),
   PUSH_NOT_PUSHED: withAgent(row("conflict", 409), {
+    type: "invalid_request",
     message:
       "No pull request was opened: this session has not pushed that branch. Push it with git push, then call again.",
     next: ["fix_call"],
@@ -229,12 +246,14 @@ const API_ROWS = {
   PUSH_REQUEST_RESOLVED: row("conflict", 409),
   PUSH_SOURCE_MISSING: row("conflict", 409),
   RATE_LIMITED: withAgent(row("limited", 429, true), {
+    type: "rate_limit",
     message:
       "{service} did not take this: it limits how many requests it takes, and the limit is reached. Nothing was done.",
     next: ["retry_later"],
     actor: "service",
   }),
   RECOVERY_REQUIRED: withAgent(row("conflict", 409), {
+    type: "cause_unknown",
     message:
       "The turn ended with no record of how: what it had done until then may stand.",
     next: ["check_first"],
@@ -252,6 +271,7 @@ const API_ROWS = {
   SESSION_PAUSED: row("conflict", 409),
   SESSION_RESUMING: row("conflict", 409),
   SESSION_STOPPED: withAgent(row("conflict", 409), {
+    type: "person_decision",
     message:
       "Werft did not do this: a person stopped this session. It can be asked for again once the session can be used again.",
     next: ["ask_person"],
@@ -267,6 +287,7 @@ const API_ROWS = {
   SLACK_LINK_NOT_CONFIGURED: row("conflict", 409),
   SLACK_NOT_INSTALLED: row("conflict", 409),
   SOURCE_DELETED: withAgent(row("conflict", 409), {
+    type: "person_decision",
     message:
       "The turn was not run: the message that asked for it was deleted first.",
     next: ["stop"],
@@ -274,6 +295,7 @@ const API_ROWS = {
   }),
   // The worker gateway's: the caller's attempt is no longer the current one.
   STALE_EPOCH: withAgent(row("conflict", 409), {
+    type: "invalid_request",
     message:
       "Werft did not take this request: what asked no longer runs for this session. Nothing was done.",
     next: ["stop"],
@@ -282,6 +304,7 @@ const API_ROWS = {
   STORAGE_LIMIT_EXCEEDED: row("invalid_request", 413),
   TEAM_MANAGES_AGENTS: row("conflict", 409),
   TOOL_CALL_LIMIT: withAgent(row("limited", null), {
+    type: "werft_rule",
     message:
       "The turn was ended before its answer, because it made as many tool calls as one turn may. What it had done until then stands.",
     next: ["check_first"],
@@ -295,6 +318,7 @@ const API_ROWS = {
   VERSION_MISMATCH: row("conflict", 412),
   WORKER_OWNERSHIP_LOST: row("conflict", null),
   WORKSPACE_QUOTA_EXCEEDED: withAgent(row("limited", null), {
+    type: "budget",
     message:
       "The turn did not go on: the workspace reached the most its model use may cost for now.",
     next: ["ask_person"],
@@ -335,24 +359,28 @@ const INTERNAL_ERROR_DEFINITIONS = {
 /** How a model provider failed a call: `providerErrorCodeOf` picks one. */
 const PROVIDER_ERROR_DEFINITIONS = {
   PROVIDER_BUSY: withAgent(row("outside", null, true), {
+    type: "rate_limit",
     message:
-      "The model provider had no room for the call and turned it back, so there was no answer.",
+      "The model provider had no room for the model call and turned it back, so your last turn ended without an answer.",
     next: ["retry_later"],
     actor: "service",
   }),
   PROVIDER_FAILED: withAgent(row("outside", null), {
+    type: "service_no_answer",
     message: "The model provider failed the call, so there was no answer.",
     next: ["retry_later"],
     actor: "service",
     reason: "unknown",
   }),
   PROVIDER_INTERRUPTED: withAgent(row("outside", null, true), {
+    type: "service_no_answer",
     message:
       "The model provider's answer broke off before its end. What the turn had done until then stands.",
     next: ["check_first"],
     actor: "service",
   }),
   PROVIDER_REFUSED: withAgent(row("outside", null), {
+    type: "werft_setting",
     message:
       "The model provider refused the call with the model connection's key, so there was no answer. Its key, permission or payment has to be put right.",
     next: ["ask_person"],
@@ -361,6 +389,7 @@ const PROVIDER_ERROR_DEFINITIONS = {
     actor: "service",
   }),
   PROVIDER_UNREACHED: withAgent(row("outside", null, true), {
+    type: "network_error",
     message: "The model provider could not be reached, so there was no answer.",
     next: ["retry_later"],
     reason: "unknown",

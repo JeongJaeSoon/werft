@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { startFakeEgressAuthorizer } from "@werft-ai/testkit/fakes/egress-authorizer";
+import { toldWords } from "./agent-reply.ts";
 import { createConnectionRequests } from "./connection-request.ts";
 import { plainReply } from "./proxy-words.ts";
 
@@ -32,7 +33,7 @@ describe("a refusal by an API connection", () => {
       ["authorization"],
     );
     if (reply.kind !== "reply") throw new Error("it was sent");
-    const text = plainReply(reply.status, reply.message, reply.head);
+    const text = plainReply(...toldWords(reply));
     const [head = "", body = ""] = text.split("\r\n\r\n");
     const [status = "", ...lines] = head.split("\r\n");
     const headers = new Headers(
@@ -41,18 +42,70 @@ describe("a refusal by an API connection", () => {
     return { status, type: headers.get("content-type"), headers, body };
   }
 
+  test.each([
+    ["not_connected", "connection_key_not_used", "werft_setting", "ask_person"],
+    ["key_rules", "connection_key_not_used", "werft_setting", "ask_person"],
+    ["no_key", "connection_key_not_used", "werft_setting", "ask_person"],
+    ["key_unusable", "connection_key_not_used", "werft_setting", "ask_person"],
+    ["of_later", "connection_key_not_used", "werft_setting", "ask_person"],
+    [
+      "foreign_key",
+      "connection_key_not_for_this",
+      "invalid_request",
+      "fix_call",
+    ],
+    ["keyless", "connection_key_not_for_this", "invalid_request", "fix_call"],
+    [
+      "two_connections",
+      "connection_key_not_for_this",
+      "invalid_request",
+      "fix_call",
+    ],
+    [
+      "github_read_only",
+      "connection_key_not_for_this",
+      "invalid_request",
+      "fix_call",
+    ],
+    [
+      "github_api_only",
+      "connection_key_not_for_this",
+      "invalid_request",
+      "fix_call",
+    ],
+    ["stale", "connection_key_not_here", "no_permission", "stop"],
+    ["look_around", "connection_key_not_here", "no_permission", "stop"],
+    ["place", "connection_key_not_here", "no_permission", "stop"],
+    ["access_lost", "connection_key_not_here", "no_permission", "stop"],
+    ["budget_spent", "connection_key_no_budget", "budget", "ask_person"],
+    [
+      "github_unavailable",
+      "connection_key_not_got",
+      "cause_unknown",
+      "retry_later",
+    ],
+  ])(
+    "says by its type what kept the key back: %s",
+    async (reason, code, type, next) => {
+      answer = () => Response.json({ decision: "deny", reason });
+      const { body } = await told("api.example.com");
+      expect(JSON.parse(body).error).toMatchObject({ code, type, next });
+    },
+  );
+
   test("tells every client the error, and GitHub's its message where they read one", async () => {
     answer = () =>
       Response.json({ decision: "deny", reason: "github_read_only" });
     const github = await told("api.github.com");
-    expect(github.status).toBe("HTTP/1.1 403 Forbidden");
+    expect(github.status).toBe("HTTP/1.1 403 Blocked by Werft");
     expect(github.type).toBe("application/json; charset=utf-8");
     const said = JSON.parse(github.body);
     expect(said.message).toContain(
       "GitHub's API is only read from this session",
     );
     expect(said.error).toMatchObject({
-      code: "connection_key_not_used",
+      code: "connection_key_not_for_this",
+      type: "invalid_request",
       message: said.message,
     });
     for (const path of ["/api/v3/repos/acme/app/issues", "/api/graphql"]) {

@@ -8,7 +8,7 @@ import {
   isRecord,
   withoutMergeTools,
 } from "@werft-ai/contracts";
-import { agentError } from "@werft-ai/contracts/agent-error";
+import { agentError, READS_ERROR_TYPE } from "@werft-ai/contracts/agent-error";
 import { z } from "zod";
 import type {
   AuthorizationPolicy,
@@ -23,6 +23,7 @@ import {
   describeTools,
   servedTool,
   toolAnswer,
+  withoutErrorType,
 } from "../tools/dispatch.ts";
 import { GITHUB_TOOL_HANDLERS } from "../tools/github-handlers.ts";
 import {
@@ -191,6 +192,10 @@ export function createGitHubMcpServer(deps: {
       error: { code, message: text },
     });
     const params = isRecord(message.params) ? message.params : {};
+    const { _meta: meta } = params;
+    const readsType = isRecord(meta) && meta[READS_ERROR_TYPE] === true;
+    const answerCall = (answered: ReturnType<typeof toolAnswer>) =>
+      answer(readsType ? answered : withoutErrorType(answered));
     switch (message.method) {
       case "initialize": {
         const asked = params.protocolVersion;
@@ -226,7 +231,7 @@ export function createGitHubMcpServer(deps: {
         });
       } catch {}
       const writes = GITHUB_MCP_TOOL_WRITES_AT_ONCE[tool];
-      return answer(
+      return answerCall(
         toolAnswer({
           error: agentError("INTERNAL_ERROR", {
             next: writes ? "check_first" : "retry_later",
@@ -271,7 +276,7 @@ export function createGitHubMcpServer(deps: {
     }
     const instead = retiredTool(params.name);
     if (instead !== null) {
-      return answer(
+      return answerCall(
         toolAnswer({
           error: agentError("TOOL_REMOVED", { fill: { instead } }),
         }),
@@ -282,7 +287,7 @@ export function createGitHubMcpServer(deps: {
       return fail(-32602, "Unknown tool");
     }
     try {
-      return answer(
+      return answerCall(
         await dispatchTool({
           grant,
           tool,

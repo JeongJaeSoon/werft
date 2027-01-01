@@ -54,6 +54,7 @@ import {
   modeSettings,
   TOOL_SEARCH_TOOL,
 } from "./engine-settings.ts";
+import { unavailableLines } from "./mcp-failures.ts";
 import { MirrorProgress } from "./mirror-progress.ts";
 import { expectedPluginSkills } from "./plugin-skills.ts";
 import {
@@ -64,7 +65,11 @@ import {
   validateRuntimeConfig,
 } from "./profile.ts";
 import { PROGRESS_TOOL, ProgressReminder } from "./progress-reminder.ts";
-import { askThrough, relayedToolDescriptions } from "./remote-mcp.ts";
+import {
+  askThrough,
+  relayedToolDescriptions,
+  unlistedServers,
+} from "./remote-mcp.ts";
 import { resumeNotice, systemPromptAppend } from "./repository-instructions.ts";
 import { ResumedHistory } from "./resumed-history.ts";
 import { GO_ON_AFTER_A_RULE, ruleRefusalNote } from "./rule-refusals.ts";
@@ -201,9 +206,8 @@ const ENGINE_LANGUAGE_NAMES = {
 // Not a person's refusal: the platform could not record that the
 // checkpoint this turn waits on no longer holds once the tool runs.
 const ADMISSION_GUARD_REFUSED = agentErrorJson(
-  agentError("CALL_NOT_RUN", {
+  agentError("CALL_NOT_STARTED", {
     fill: { why: "That it was starting could not be recorded" },
-    next: "retry_later",
   }),
 );
 
@@ -328,6 +332,25 @@ export class ClaudeSdkRuntime {
           : { language: config.responseLanguage }),
       });
     }
+    if (launched.mcpServers !== undefined) {
+      const tellUnlisted: HookCallback = async () => {
+        const told = unavailableLines(
+          await unlistedServers(launched.mcpServers),
+        );
+        return told === undefined
+          ? {}
+          : {
+              hookSpecificOutput: {
+                hookEventName: "UserPromptSubmit",
+                additionalContext: told,
+              },
+            };
+      };
+      options.hooks = {
+        ...options.hooks,
+        UserPromptSubmit: [{ hooks: [tellUnlisted] }],
+      };
+    }
     const shell = startShellEnvironment(launched, options.env ?? {});
     if (hooks.repositoryEnvironments !== undefined) {
       options.hooks?.PostToolUse?.push({
@@ -447,9 +470,8 @@ const MONITOR_TOOL = "Monitor";
  */
 export const MONITOR_SOURCE_FIELDS = ["command", "ws"] as const;
 export const MONITOR_SOURCE_REFUSED = agentErrorJson(
-  agentError("CALL_NOT_RUN", {
+  agentError("CALL_NOT_TAKEN", {
     fill: { why: "Monitor watches only a command's output here" },
-    next: "fix_call",
   }),
 );
 

@@ -138,7 +138,7 @@ function harness(
 const DENIED = {
   behavior: "deny" as const,
   message: expect.stringContaining(
-    "The user denied this request without giving a reason.",
+    '"message":"A person was asked to approve this and said no, so it was not done.","next":"stop"',
   ),
 };
 
@@ -172,7 +172,11 @@ describe("WorkerHost: a call auto mode refused", () => {
     });
     await loop;
     expect(runtime.permissionDecisions).toEqual([
-      { ...DENIED, byPeople: true },
+      {
+        behavior: "deny",
+        byPeople: true,
+        message: "The user denied this request without giving a reason.",
+      },
     ]);
     expect(gateway.delivered).toEqual([
       { request_id: "req_parked_curl", outcome: "grant_unused" },
