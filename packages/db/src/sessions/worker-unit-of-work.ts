@@ -1218,7 +1218,7 @@ async function bindingOf(
       restore === undefined ? await restoreRef(tx, session) : restore,
     )),
     ...(await workspaceRestoreOf(tx, session)),
-    ...(await volumeOf(tx, session)),
+    ...(await volumeOf(tx, session, attempt.executionId)),
     costUsd: session.costUsd,
     providerTokens: session.providerTokens,
     ...(await claimedMcpFieldsOf(tx, session)),
@@ -1264,6 +1264,7 @@ async function workerCannotCarry(
   tx: Database,
   input: Pick<
     ClaimInput,
+    | "executionId"
     | "workspaceMcp"
     | "workspaceMcpWide"
     | "workspaceMcpOrdered"
