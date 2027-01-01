@@ -78,8 +78,11 @@ export function PhoneHeader({
           />
         ) : null}
       </span>
+      {/* A menu's own ⋯ button stands here as the others do. */}
       {actions ? (
-        <span className="flex flex-none items-center gap-2">{actions}</span>
+        <span className="flex flex-none items-center gap-2 [&_[data-size=icon-sm]>svg]:size-5 [&_[data-size=icon-sm]]:size-9">
+          {actions}
+        </span>
       ) : null}
     </header>
   );

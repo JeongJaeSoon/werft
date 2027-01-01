@@ -697,7 +697,7 @@ function MemberTable({
                       {member.display_name}
                     </Text>
                     {member.user_id === self ? (
-                      <Text as="span" variant="meta" className="shrink-0">
+                      <Text as="span" variant="meta" className="-ml-1 shrink-0">
                         ({t("members.you")})
                       </Text>
                     ) : null}

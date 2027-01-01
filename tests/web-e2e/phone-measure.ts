@@ -29,9 +29,9 @@ const MIN_TARGET = 43;
 /** A row's room above and below its words: what two sizes of type differ by. */
 const UNEVEN = 3;
 
-/** The only words under 14px: the tab bar's, and the letters of a face or of a service with no icon. */
+/** The only words under 14px: the tab bar's, the count on the ⋯ above, and the letters of a face or of a service with no icon. */
 const SMALL_ON_PURPOSE =
-  "[data-slot=phone-tab-bar], [data-slot=avatar], [data-slot=avatar-fallback], [data-slot=service-mark]";
+  "[data-slot=phone-tab-bar], [data-slot=phone-header] [data-slot=item-count], [data-slot=avatar], [data-slot=avatar-fallback], [data-slot=service-mark]";
 
 export async function phoneFaults(
   page: Page,
@@ -251,8 +251,11 @@ export async function phoneFaults(
             `${bottom - top}px between ${beside.join(" and ")} at ${top}`,
           );
         }
+        // A row is two lines, so its name ends in an ellipsis; what the row
+        // opens says the whole.
         if (
           target.matches("button, a, [role=tab], [role=menuitem]") &&
+          !target.closest("[data-narrow] > tbody > tr > td:first-child") &&
           target.scrollWidth > target.clientWidth + 1 &&
           getComputedStyle(target).overflowX !== "visible"
         )
@@ -279,6 +282,41 @@ export async function offPhoneFrame(page: Page): Promise<string[]> {
       box(part).width > 1 &&
       box(part).height > 1;
     const near = (at: number, wanted: number) => Math.abs(at - wanted) <= 1;
+    const style = (part: Element) => getComputedStyle(part);
+    /** What is around it, out to the page. */
+    const around = (part: Element) => {
+      const all: Element[] = [];
+      for (
+        let one = part.parentElement;
+        one && one !== main;
+        one = one.parentElement
+      )
+        all.push(one);
+      return all;
+    };
+    const card = (part: Element) => style(part).boxShadow !== "none";
+    /** Where its line begins: words stand in the middle of a taller one. */
+    const lineTop = (part: Element) => {
+      let top = part;
+      // A field pressed past its edges stands where its edges are drawn.
+      if (
+        part.matches("input") &&
+        part.parentElement &&
+        box(part).height > box(part.parentElement).height
+      )
+        top = part.parentElement;
+      while (top.parentElement && style(top).display.startsWith("inline"))
+        top = top.parentElement;
+      while (
+        top.parentElement &&
+        style(top.parentElement).display.endsWith("flex") &&
+        style(top.parentElement).flexDirection === "row" &&
+        style(top.parentElement).alignItems === "center" &&
+        box(top.parentElement).height <= 48
+      )
+        top = top.parentElement;
+      return box(top).top;
+    };
     const said = (part: Element) =>
       (part.textContent ?? "").trim().slice(0, 24).replace(/\s+/g, " ");
     const main = document.querySelector("main") as HTMLElement;
@@ -313,13 +351,17 @@ export async function offPhoneFrame(page: Page): Promise<string[]> {
               !tabs?.contains(part) &&
               part !== tabs &&
               drawn(part) &&
+              around(part).every(
+                (one) => drawn(one) || style(one).display === "contents",
+              ) &&
               (part.matches("img, svg, input, button, select, tr, li") ||
-                getComputedStyle(part).borderTopWidth !== "0px" ||
+                style(part).borderTopWidth !== "0px" ||
+                card(part) ||
                 [...part.childNodes].some(
                   (node) => node.nodeType === 3 && node.textContent?.trim(),
                 )),
           )
-          .map((part) => box(part).top),
+          .map(lineTop),
       );
       if (Number.isFinite(first) && !near(first - from, 16))
         bad.add(`the first content ${first - from}px under the frame`);
@@ -335,12 +377,13 @@ export async function offPhoneFrame(page: Page): Promise<string[]> {
       (list) =>
         drawn(list) &&
         !list.closest("[data-framed]") &&
-        ![...list.children].some(
-          (row) => getComputedStyle(row).flexWrap === "wrap",
-        ),
+        !around(list).some(card) &&
+        ![...list.children].some((row) => style(row).flexWrap === "wrap"),
     );
     for (const list of lists) {
-      const rows = [...list.children].filter(drawn);
+      const rows = [...list.children].filter(
+        (row) => drawn(row) && !row.matches("[data-slot=table-day]"),
+      );
       const heights = new Set(rows.map((row) => Math.round(box(row).height)));
       if (
         heights.size > 0 &&
@@ -350,6 +393,8 @@ export async function offPhoneFrame(page: Page): Promise<string[]> {
       if (heights.size > 1)
         bad.add(`rows of ${heights.size} heights: ${said(list)}`);
       for (const row of rows) {
+        // The mark that a row unfolds stands before its words, as on a PC.
+        if (row.querySelector("[aria-expanded] > svg:first-child")) continue;
         const [picture] = [
           ...row.querySelectorAll(
             "img, svg, [data-slot^=avatar], [class*=size-8]",

@@ -26,6 +26,7 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
@@ -357,15 +358,15 @@ export function SoonHidden({ names }: { readonly names: ConversationNames }) {
                   <TableRow key={one.session_id}>
                     <TableCell
                       summary={
-                        <>
-                          <span className="block truncate">{`${agent} · ${person}`}</span>
-                          <span className="block truncate">
-                            {`${t("unusedSessions.lastUsed")} ${day(one.last_used_at)} · ${t("unusedSessions.hideDay")} ${hides}`}
-                          </span>
-                          <span className="block truncate">
-                            {`${t("unusedSessions.told")} · ${told}`}
-                          </span>
-                        </>
+                        <TableFacts
+                          facts={[
+                            `${t("unusedSessions.hideDay")} ${hides}`,
+                            agent,
+                            person,
+                            `${t("unusedSessions.told")} ${told}`,
+                            `${t("unusedSessions.lastUsed")} ${day(one.last_used_at)}`,
+                          ]}
+                        />
                       }
                     >
                       <TextLink asChild variant="table">

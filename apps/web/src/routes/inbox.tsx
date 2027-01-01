@@ -551,7 +551,9 @@ function Inbox() {
       className: cn(
         // On a phone the whole row is the link's to press.
         "font-medium text-foreground text-control leading-5 hover:underline focus-visible:underline max-md:before:absolute max-md:before:inset-0 max-md:before:content-['']",
-        item.proposal ? "truncate" : "line-clamp-2 break-keep wrap-anywhere",
+        item.proposal
+          ? "truncate"
+          : "line-clamp-2 break-keep wrap-anywhere max-md:line-clamp-1",
       ),
       // The title picks the row; where it leads is the detail's link.
       onClick: (event: MouseEvent) => {

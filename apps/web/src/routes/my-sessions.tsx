@@ -521,8 +521,8 @@ function MySessionRow({
         summary={
           // Too narrow, the agent's name gives way first, then the state; the
           // time stays whole.
-          <span className="flex min-w-0 items-center gap-2 *:flex-none">
-            <span className="min-w-0 shrink! truncate *:mr-2 *:last:mr-0">
+          <span className="flex min-w-0 items-center gap-1 *:flex-none">
+            <span className="min-w-0 shrink! truncate *:mr-1 *:last:mr-0">
               <StatusText status={dot}>{status}</StatusText>
               {detail}
               <MarkWords session={session} marks={marks} />

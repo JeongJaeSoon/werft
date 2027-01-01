@@ -160,11 +160,12 @@ describe("one set of sizes on every screen", () => {
         ),
       ]
         .filter((part) => part.checkVisibility() && part.offsetWidth > 1)
-        // Allow, deny and what stands beside them have a size of their own.
+        // Allow, deny and what stands beside them have a size of their own, and
+        // so has a phone's title line.
         .filter(
           (part) =>
             !part.closest(
-              '[data-slot="request-answers"], [data-window-buttons]',
+              '[data-slot="request-answers"], [data-window-buttons], [data-slot="phone-header"]',
             ),
         )
         .map((part) => {
@@ -447,34 +448,32 @@ describe("under a finger", () => {
 });
 
 describe("room", () => {
-  test.each([
-    ["ko-KR", true],
-    ["en-US", false],
-    ["ja-JP", false],
-  ])(
-    "a title's two buttons hold their words in %s, on one line: %p",
-    async (locale, oneLine) => {
+  test.each(["ko-KR", "en-US", "ja-JP"])(
+    "a phone's title line holds its button's words whole, beside the name: %s",
+    async (locale) => {
       const page = await open(`/agents/${AGENT}`, 390, { locale });
-      const buttons = page.locator(
-        '[data-slot="page-actions"] [data-werft-button]',
-      );
+      const line = page.locator('[data-slot="phone-header"]');
+      const buttons = line.locator("[data-werft-button]");
+      // The stop, and the ⋯ with the rest.
       expect(await buttons.count()).toBe(2);
-      const [first, second] = await Promise.all([
+      const [stop, more] = await Promise.all([
         box(buttons.first()),
         box(buttons.last()),
       ]);
-      expect(first.y === second.y).toBe(oneLine);
-      for (const button of await buttons.all()) {
-        const spare = await button.evaluate((element) => {
-          const words = document.createRange();
-          words.selectNodeContents(element);
-          return (
-            element.getBoundingClientRect().width -
-            words.getBoundingClientRect().width
-          );
-        });
-        expect(spare).toBeGreaterThan(20);
-      }
+      expect(stop.y + stop.height / 2).toBe(more.y + more.height / 2);
+      const spare = await buttons.first().evaluate((element) => {
+        const words = document.createRange();
+        words.selectNodeContents(element);
+        return (
+          element.getBoundingClientRect().width -
+          words.getBoundingClientRect().width
+        );
+      });
+      expect(spare).toBeGreaterThan(20);
+      const name = line.locator('[data-slot="phone-header-title"]');
+      expect(
+        await name.evaluate((title) => title.scrollWidth - title.clientWidth),
+      ).toBe(0);
       await page.context().close();
     },
   );
@@ -554,17 +553,14 @@ describe("room", () => {
     },
   );
 
-  test.each([
-    ["ko-KR", false],
-    ["en-US", true],
-  ])(
-    "on a phone a time that would be cut takes a row, %s: %p",
-    async (locale, rows) => {
+  test.each(["ko-KR", "en-US"])(
+    "on a phone a table is rows even where its columns would fit: %s",
+    async (locale) => {
       const page = await open(`/agents/${AGENT}`, 390, { locale });
       const table = page.locator('[data-slot="table"]').first();
       await table.locator("tbody tr").first().waitFor({ state: "attached" });
       expect(await table.evaluate((t) => t.hasAttribute("data-narrow"))).toBe(
-        rows,
+        true,
       );
       expect(await table.locator("[data-cut]").count()).toBe(0);
       await page.context().close();
@@ -1056,7 +1052,14 @@ describe("motion", () => {
 
   const TITLE_BUTTON = '[data-slot="page-actions"] [data-werft-button]';
   test.each([
-    ["one of two that share a line", 390, "", TITLE_BUTTON, false, "0.98"],
+    [
+      "on a phone's title line",
+      390,
+      "",
+      '[data-slot="phone-header"] [data-werft-button]',
+      false,
+      "0.96",
+    ],
     [
       "words that press like a link",
       1440,

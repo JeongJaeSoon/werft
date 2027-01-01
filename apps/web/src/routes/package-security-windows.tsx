@@ -149,7 +149,7 @@ export function Lines({
           {items.map(({ key, what, more }) => (
             <li
               key={key}
-              className="flex min-h-11 items-center justify-between gap-3 border-b py-1 max-md:py-3"
+              className="flex min-h-11 items-center justify-between gap-3 border-b py-1 max-lg:[&_a]:inline-flex max-lg:[&_a]:min-h-11 max-lg:[&_a]:items-center"
             >
               <span className="flex min-w-0 flex-wrap items-center gap-x-2 [overflow-wrap:anywhere]">
                 {what}

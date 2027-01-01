@@ -145,13 +145,14 @@ export function LinkTab({
   return (
     <li className="flex">
       {/* Link brings asChild and the focus outline; its colour, weight and
-          underline give way to the tab's. */}
+          underline give way to the tab's. On a phone a short word is pressed
+          past its ends, into the gaps beside it. */}
       <Link
         data-slot="link-tab"
         aria-current={current ? "page" : undefined}
         asChild={child !== null}
         className={cn(
-          "relative flex items-center gap-2 max-md:min-w-11 max-md:justify-center whitespace-nowrap font-normal text-control text-muted-foreground no-underline!",
+          "relative flex items-center gap-2 whitespace-nowrap font-normal text-control text-muted-foreground no-underline!",
           "hover:text-foreground aria-[current=page]:font-medium group-data-[variant=line]/tabs-list:aria-[current=page]:text-sidebar-selected-text group-data-[variant=line]/tabs-list:aria-[current=page]:after:opacity-100",
           underlineTabClassName,
           "group-data-[variant=segment]/tabs-list:h-[calc(var(--werft-control-height)-4px)] group-data-[variant=segment]/tabs-list:gap-2 group-data-[variant=segment]/tabs-list:rounded-[var(--werft-radius-sm)] group-data-[variant=segment]/tabs-list:px-3 group-data-[variant=segment]/tabs-list:text-description",

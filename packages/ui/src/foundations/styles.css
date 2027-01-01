@@ -1303,29 +1303,6 @@
         grid-column: 1 / -1;
       }
     }
-
-    /* Two of a page's actions share its width, or take a line each where their
-       words do not fit; one keeps its own. */
-    [data-slot="page-actions"]
-      > div:first-child:not(:has(~ :not([data-head-part]))) {
-      flex: 1 1 auto;
-    }
-    [data-slot="page-actions"]
-      [data-werft-button]:not([data-size^="icon"]):is(
-        :has(~ [data-werft-button]:not([data-size^="icon"])),
-        [data-werft-button]:not([data-size^="icon"]) ~ *,
-        [data-slot="page-actions"] > div ~ *
-      ),
-    [data-slot="page-actions"]
-      > div:is(:not(:first-child), :has(~ :not([data-head-part]))) {
-      flex: 1 1 0;
-      min-width: min-content;
-      --werft-press-scale: 0.98;
-
-      > [data-werft-button] {
-        width: 100%;
-      }
-    }
   }
 
   /* In a window a dropdown fills its line, and beside words the rest of it. A

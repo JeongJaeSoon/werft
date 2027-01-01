@@ -27,7 +27,7 @@ export function MoreSettingsScreen() {
       {/* The phone's header line says the title; the head stays for screen
           readers and the focus a page change gives the h1. */}
       <PageHeader title={t("menu.workspaceSettings")} />
-      <div className="flex flex-col gap-5 pt-5">
+      <div className="flex flex-col gap-5">
         {groups.map((group) => (
           <section key={group.label} aria-labelledby={group.label}>
             <h2

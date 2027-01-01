@@ -336,16 +336,7 @@ function TurnTable({
                       <>
                         <TableFacts
                           facts={[
-                            <span
-                              key="requester"
-                              className="flex min-w-0 items-center gap-2"
-                            >
-                              <Requester
-                                row={row}
-                                people={people}
-                                nameOf={nameOf}
-                              />
-                            </span>,
+                            requesterLabel(t, row, nameOf),
                             <TableTime
                               key="started"
                               value={row.started_at}

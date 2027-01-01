@@ -323,12 +323,12 @@ function Row({
         lead={session.agent ? <AgentFace agent={session.agent} /> : <span />}
         leadOnPhone
         summary={
-          // One line, its parts 6px apart, "·" a part of its own. Too narrow,
+          // One line, its parts 4px apart, "·" a part of its own. Too narrow,
           // the requester's name gives way before the agent's, and both before
           // the state; the time stays whole. How long it has waited says more
           // than when it started. Each step is 10,000 times the next, as a part
           // that gives a fraction of a pixel already ends in "…".
-          <span className="flex min-w-0 items-center gap-2 *:flex-none">
+          <span className="flex min-w-0 items-center gap-1 *:flex-none">
             <span className="min-w-0 shrink! truncate">
               <StatusText status={dot}>{status}</StatusText>
             </span>

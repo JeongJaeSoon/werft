@@ -1224,7 +1224,7 @@ const unpostedText = (
   ]);
 
 // On a phone the result, the cost and the session share the line under the time.
-const RUN_FACT = `${PHONE_LINE} as-rows:basis-auto as-rows:max-w-full as-rows:self-start`;
+const RUN_FACT = `${PHONE_LINE} as-rows:basis-auto as-rows:max-w-full as-rows:self-start as-rows:py-0.5`;
 
 function RunTable({
   runs,
@@ -1383,7 +1383,8 @@ function RunTable({
                 </TableCell>
                 <TableCell
                   keepOnPhone
-                  className={`${RUN_FACT} as-rows:order-last`}
+                  // A cell cuts what reaches past it, a thumb's room too.
+                  className={`${RUN_FACT} as-rows:order-last as-rows:overflow-visible`}
                 >
                   {run.session_id ? (
                     <Link asChild variant="table">

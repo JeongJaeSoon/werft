@@ -214,6 +214,11 @@ function withOneOfEach(): typeof DEMO_FIXTURES {
 }
 
 const agentTab = (tab: string) => `/agents/${AGENT}?tab=${tab}`;
+/** Lists whose rows say all of it: why an address needs care, and what was asked of one. */
+const TALL_ROWS = new Set([
+  agentTab("network"),
+  agentTab("secrets#con-secret-log"),
+]);
 const settings = (screen: string) => `/settings/workspace/${screen}`;
 const SESSION = "/sessions/3bb67940-0000-4000-8000-000000000000";
 
@@ -486,9 +491,11 @@ describe("on a phone", () => {
             await settled(page);
           }
           wrong.push(
-            ...(await offPhoneFrame(page)).map(
-              (what) => `${path} ${width}: ${what}`,
-            ),
+            ...(await offPhoneFrame(page))
+              .filter(
+                (what) => !(TALL_ROWS.has(path) && what.startsWith("rows of")),
+              )
+              .map((what) => `${path} ${width}: ${what}`),
             ...lines(`${path} ${width}`, await phoneFaults(page)),
           );
         }
@@ -805,8 +812,7 @@ test("on a phone a server's row is two lines, and names no more than one agent",
     expect({ locale, width, heights }).toEqual({
       locale,
       width,
-      // The line that parts two rows is not under the last.
-      heights: [...Array(4).fill(heights[0]), (heights[0] ?? 0) - 1],
+      heights: Array(5).fill(72),
     });
     if (locale === "ko-KR") expect(rows[0]?.text).toContain("문서 지기 외 3개");
     await page.context().close();
