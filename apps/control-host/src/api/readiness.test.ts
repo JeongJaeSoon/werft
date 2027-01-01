@@ -3,7 +3,6 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { expectedMigrationHead, expectedMigrations } from "@werft-ai/db";
-import { installationLimitProblems } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   API_READINESS_REQUIRED_ENV,
@@ -252,30 +251,21 @@ describe("readiness probe", () => {
     });
   }, 30_000);
 
-  test("fails the config check on invalid installation limits", async () => {
+  test("fails the config check on a problem the role's own validation names", async () => {
     const db = await database(true);
-    const limits = { EXECUTION_SLOT_LIMIT: "10" };
     const probe = (extra: Record<string, string | undefined>) =>
       createReadinessProbe({
         db,
         requiredEnv,
-        configProblems: installationLimitProblems,
-        environment: { ...environment, ...limits, ...extra },
+        configProblems: ({ S3_BUCKET }) =>
+          S3_BUCKET === undefined ? [] : ["S3_BUCKET has no region"],
+        environment: { ...environment, ...extra },
       })();
     expect(await probe({})).toEqual({ ready: true });
-    // A limit the console keeps is not read here, set or not.
-    expect(
-      await probe({
-        SESSION_COST_LIMIT_USD: "abc",
-        MAX_TURN_SECONDS: "0",
-        PROVIDER_MAX_RETRIES: "11",
-      }),
-    ).toEqual({ ready: true });
-    expect(await probe({ EXECUTION_SLOT_LIMIT: "ten" })).toEqual({
+    expect(await probe({ S3_BUCKET: "claude-sessions" })).toEqual({
       ready: false,
       check: "config",
-      reason:
-        "configuration: EXECUTION_SLOT_LIMIT must be an integer from 0 to 10000",
+      reason: "configuration: S3_BUCKET has no region",
     });
   });
 

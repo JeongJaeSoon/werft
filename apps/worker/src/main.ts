@@ -1,6 +1,5 @@
 import { lstat, mkdir } from "node:fs/promises";
 import { WORKER_EXIT_LEASE_LOST } from "@werft-ai/contracts";
-import { removedTimerSettingsWarning } from "@werft-ai/contracts/settings";
 import { imageVersion, startProcess } from "@werft-ai/observability";
 
 import { createWorkerHost } from "./composition.ts";
@@ -46,8 +45,6 @@ export async function main(
     version: imageVersion(environment),
     forward: logLines.forward,
   });
-  const ignored = removedTimerSettingsWarning(environment);
-  if (ignored !== undefined) logger.warn(ignored);
   const measured = measuredOnlyLimits(config.workspace.evidence);
   const observer = new WorkspaceObserver(
     {

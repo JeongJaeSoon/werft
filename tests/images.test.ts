@@ -19,7 +19,6 @@ import {
   imagePackagesSchema,
   WORKER_LEASE_SAFETY_MARGIN_MS,
 } from "@werft-ai/contracts";
-import { REMOVED_TIMER_SETTINGS } from "@werft-ai/contracts/settings";
 import {
   DEFAULT_LEASE_TTL_MS,
   DEFAULT_MAX_CONCURRENT_BUNDLE_VERIFICATIONS,
@@ -869,19 +868,6 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(services.scheduler?.image).toBe(services.api?.image);
   });
 
-  test("no service is handed a setting that is a code value now", () => {
-    for (const files of [LOCAL_LAYERS, TEST_OPS_LAYERS]) {
-      const passed = Object.entries(
-        layeredServices<ComposeService>(files),
-      ).flatMap(([name, service]) =>
-        REMOVED_TIMER_SETTINGS.filter(
-          (setting) => service.environment?.[setting] !== undefined,
-        ).map((setting) => `${name} ${setting}`),
-      );
-      expect(passed).toEqual([]);
-    }
-  });
-
   test.each(["scheduler", "reconciler", "slack"] as const)(
     "the %s runs as its role's supervised pass loop",
     (role) => {
@@ -903,12 +889,6 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       ]);
       // Unhealthy alone never restarts a container; the loop exits instead.
       expect(service?.restart).toBe("unless-stopped");
-      // The loop's timers are code values: compose passes none of them.
-      expect(
-        REMOVED_TIMER_SETTINGS.filter(
-          (name) => service?.environment?.[name] !== undefined,
-        ),
-      ).toEqual([]);
       // Docker waits for the pass in flight to stop before killing the loop.
       const graceSeconds = Number(
         String(service?.stop_grace_period).match(/^(\d+)s$/)?.[1],

@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { REMOVED_TIMER_SETTINGS } from "@werft-ai/contracts/settings";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 
 import {
@@ -216,14 +215,5 @@ describe("workerConfigFromEnv", () => {
     expect(WORKER_TIMEOUTS.nextInputWaitMs).toBeLessThan(
       WORKER_TIMEOUTS.requestTimeoutMs,
     );
-  });
-
-  test("the removed timer settings are ignored, however they are set", () => {
-    const set = Object.fromEntries(
-      REMOVED_TIMER_SETTINGS.map((name) => [name, "0"]),
-    );
-    expect(
-      workerConfigFromEnv({ ...launched, ...set } as WorkerEnvironment),
-    ).toEqual(workerConfigFromEnv(launched));
   });
 });

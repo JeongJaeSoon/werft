@@ -64,7 +64,6 @@ import {
   queueRssMibOf,
 } from "./request-bodies.ts";
 import { startRequestEnds } from "./request-ends.ts";
-import { sourceDigest } from "./source.ts";
 import { createToldReporter, type TellAgent } from "./told-report.ts";
 import type { McpToolList } from "./tool-list-report.ts";
 
@@ -412,7 +411,6 @@ export function listenerOptions(
             logger,
           }),
         }),
-    sourceDigest: sourceDigest(import.meta.dir),
   };
   const routes = config.credential;
   if (routes === null || rooms === null) return { forward, credential: null };

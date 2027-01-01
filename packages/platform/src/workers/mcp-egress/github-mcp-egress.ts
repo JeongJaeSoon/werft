@@ -16,11 +16,7 @@ import {
 } from "../../catalog/index.ts";
 import { MCP_TOOL_METHODS } from "../../extensions/index.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
-import {
-  type BuiltinMcpAudit,
-  type BuiltinMcpEgress,
-  createBuiltinMcpEgress,
-} from "./builtin-mcp-egress.ts";
+import type { BuiltinMcpEgress } from "./builtin-mcp-egress.ts";
 
 /**
  * Where the proxy sends the built-in server's exchanges: a path, which it
@@ -92,16 +88,6 @@ export function githubMcpEgress(deps: {
     grantKey: deps.grantKey,
     ...(deps.now === undefined ? {} : { now: deps.now }),
   };
-}
-
-export function createGitHubMcpEgress(
-  deps: {
-    store: Pick<GitHubMcpStore, "sessionState">;
-    grantKey: () => Promise<Uint8Array>;
-    now?: () => number;
-  } & BuiltinMcpAudit,
-) {
-  return createBuiltinMcpEgress(githubMcpEgress(deps), deps);
 }
 
 /**

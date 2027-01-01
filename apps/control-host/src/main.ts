@@ -86,14 +86,6 @@ const telemetry = await roleTelemetry();
 const TELEMETRY_CLOSE_MS = 1_000;
 
 if (role === "api") {
-  const { removedTimerSettingsWarning } = await import(
-    "@werft-ai/contracts/settings"
-  );
-  const ignored = removedTimerSettingsWarning(process.env);
-  if (ignored !== undefined) {
-    const { createLogger } = await import("@werft-ai/observability");
-    createLogger().warn(ignored, {});
-  }
   // Serves until a signal stops it (api/shutdown.ts).
   await import("./api/server.ts");
 } else if (role === "metrics") {
@@ -294,11 +286,6 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
     );
   }
   await checkNodes?.(logger);
-  const { removedTimerSettingsWarning } = await import(
-    "@werft-ai/contracts/settings"
-  );
-  const ignored = removedTimerSettingsWarning(process.env);
-  if (ignored !== undefined) logger.warn(ignored, {});
   if (role === "slack") {
     const { slackApiUrlWarnings } = await import("./api/slack-config.ts");
     for (const warning of slackApiUrlWarnings(process.env)) {

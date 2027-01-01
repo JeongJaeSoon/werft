@@ -16,7 +16,7 @@ import {
   approval,
   approverRule,
   approves,
-  turnHasApprover,
+  turnNoApprover,
 } from "./approvers.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
@@ -623,23 +623,24 @@ describe("whether anyone may answer, before the turn waits", () => {
         yield people;
       },
     });
-    expect(await turnHasApprover({ sessions: store(null, []) }, turn)).toBe(
-      true,
-    );
     expect(
-      await turnHasApprover(
+      await turnNoApprover({ sessions: store(null, []) }, turn),
+    ).toBeNull();
+    expect(
+      await turnNoApprover(
         { sessions: store({ ...placeAt("console"), workspaceId: null }, []) },
         turn,
       ),
-    ).toBe(true);
+    ).toBeNull();
+    const console = placeAt("console");
     expect(
-      await turnHasApprover({ sessions: store(placeAt("console"), []) }, turn),
-    ).toBe(false);
+      await turnNoApprover({ sessions: store(console, []) }, turn),
+    ).toEqual({ place: console.place });
     expect(
-      await turnHasApprover(
-        { sessions: store(placeAt("console"), [candidate("requester")]) },
+      await turnNoApprover(
+        { sessions: store(console, [candidate("requester")]) },
         turn,
       ),
-    ).toBe(true);
+    ).toBeNull();
   });
 });

@@ -7,9 +7,12 @@ import type {
   McpRefusalRecord,
   McpSessionState,
 } from "../ports/mcp-egress.ts";
-import type { BuiltinMcpAudit } from "./builtin-mcp-egress.ts";
-import { createGitHubMcpEgress } from "./github-mcp-egress.ts";
-import { createWerftMcpEgress } from "./werft-mcp-egress.ts";
+import {
+  type BuiltinMcpAudit,
+  createBuiltinMcpEgress,
+} from "./builtin-mcp-egress.ts";
+import { githubMcpEgress } from "./github-mcp-egress.ts";
+import { werftMcpEgress } from "./werft-mcp-egress.ts";
 
 const KEY = async () => new Uint8Array(32).fill(7);
 const fenced = { sessionId: "sess-1", attemptId: "att-1" };
@@ -90,20 +93,25 @@ function githubEgress(
   state: Partial<GitHubMcpSessionState> | null,
   deps: BuiltinMcpAudit,
 ) {
-  return createGitHubMcpEgress({
-    store: {
-      sessionState: async () =>
-        state === null ? null : { ...githubState, ...state },
-    },
-    grantKey: KEY,
-    ...deps,
-  });
+  return createBuiltinMcpEgress(
+    githubMcpEgress({
+      store: {
+        sessionState: async () =>
+          state === null ? null : { ...githubState, ...state },
+      },
+      grantKey: KEY,
+    }),
+    deps,
+  );
 }
 
 describe("a built-in MCP server's refusal receipt", () => {
   test("werft: a method it does not route is FORBIDDEN as before, with one receipt however often the turn asks", async () => {
     const { deps, recorded } = audit();
-    const decide = createWerftMcpEgress({ grantKey: KEY, ...deps });
+    const decide = createBuiltinMcpEgress(
+      werftMcpEgress({ grantKey: KEY }),
+      deps,
+    );
     const ids = new Set<string | undefined>();
     for (let round = 0; round < 3; round++) {
       const decision = await decide(
@@ -136,7 +144,10 @@ describe("a built-in MCP server's refusal receipt", () => {
 
   test("werft: a granted exchange reads nothing for a receipt", async () => {
     const { deps, recorded, reads } = audit();
-    const decide = createWerftMcpEgress({ grantKey: KEY, ...deps });
+    const decide = createBuiltinMcpEgress(
+      werftMcpEgress({ grantKey: KEY }),
+      deps,
+    );
     expect(
       (await decide(fenced, rpc("werft", "tools/call", "about"))).kind,
     ).toBe("granted");

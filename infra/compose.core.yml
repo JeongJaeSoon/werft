@@ -256,9 +256,6 @@ services:
       - "host.docker.internal:host-gateway"
     labels:
       werft.egress-proxy: ${EXECUTION_INSTALLATION_ID:-local}
-    # Also unhealthy when /app/src no longer matches what the process loaded
-    # . The image bakes the source in, so this now only fires when
-    # someone mounts a source tree over it and moves that checkout.
     healthcheck:
       test: ["CMD", "bun", "run", "/app/src/healthcheck.ts"]
       interval: 5s

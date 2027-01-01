@@ -1,11 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkHealth } from "./healthcheck.ts";
 import { createProxyLogger } from "./logger.ts";
 import { type EgressProxyServer, startEgressProxy } from "./proxy.ts";
-import { sourceDigest } from "./source.ts";
 
 const silent = createProxyLogger("error", () => undefined);
 const policy = { allow: [], allowPrivate: [{ host: "api", port: 3000 }] };
@@ -19,76 +16,41 @@ afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
 });
 
-async function proxy(digest?: string): Promise<EgressProxyServer> {
+async function proxy(): Promise<EgressProxyServer> {
   const server = await startEgressProxy({
     logger: silent,
     policy,
     port: 0,
-    ...(digest === undefined ? {} : { sourceDigest: digest }),
   });
   cleanups.push(() => server.stop());
   return server;
-}
-
-function checkout(): string {
-  const dir = mkdtempSync(join(tmpdir(), "egress-checkout-"));
-  cleanups.push(() => rmSync(dir, { force: true, recursive: true }));
-  writeFileSync(
-    join(dir, "proxy.ts"),
-    "// pipes bytes to the first upstream\n",
-  );
-  return dir;
 }
 
 const healthz = (server: EgressProxyServer) =>
   `http://127.0.0.1:${server.port}/healthz`;
 
 describe("checkHealth", () => {
-  test("a proxy running the source on disk is healthy", async () => {
-    const dir = checkout();
-    const server = await proxy(sourceDigest(dir));
-    expect(await checkHealth({ dir, url: healthz(server) })).toEqual({
+  test("a proxy that answers is healthy", async () => {
+    const server = await proxy();
+    expect(await checkHealth({ url: healthz(server) })).toEqual({
       healthy: true,
     });
   });
 
-  test("a checkout moved under a running proxy makes it unhealthy", async () => {
-    // The proxy starts before the checkout moves; the process keeps its
-    // already-loaded modules.
-    const dir = checkout();
-    const server = await proxy(sourceDigest(dir));
-    writeFileSync(join(dir, "proxy.ts"), "// frames the answer, then closes\n");
-    const verdict = await checkHealth({ dir, url: healthz(server) });
-    expect(verdict.healthy).toBe(false);
-    if (!verdict.healthy) expect(verdict.reason).toStartWith("stale:");
-  });
-
-  test("a proxy that reports no digest is unhealthy", async () => {
-    const dir = checkout();
-    const server = await proxy();
-    const verdict = await checkHealth({ dir, url: healthz(server) });
-    expect(verdict).toEqual({
-      healthy: false,
-      reason: "/healthz reported no source digest",
-    });
-  });
-
   test("credential routes that do not answer make it unhealthy", async () => {
-    const dir = checkout();
-    const server = await proxy(sourceDigest(dir));
+    const server = await proxy();
     const credential = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
       fetch: () => new Response("ok"),
     });
     const credentialUrl = `http://127.0.0.1:${credential.port}/healthz`;
-    expect(
-      await checkHealth({ dir, url: healthz(server), credentialUrl }),
-    ).toEqual({ healthy: true });
+    expect(await checkHealth({ url: healthz(server), credentialUrl })).toEqual({
+      healthy: true,
+    });
     credential.stop(true);
     const started = performance.now();
     const verdict = await checkHealth({
-      dir,
       url: healthz(server),
       credentialUrl: `http://127.0.0.1:${REFUSING_PORT}/healthz`,
     });
@@ -102,18 +64,16 @@ describe("checkHealth", () => {
   });
 
   test("no proxy listening is unhealthy", async () => {
-    const dir = checkout();
-    const server = await proxy(sourceDigest(dir));
+    const server = await proxy();
     const url = healthz(server);
     server.stop();
-    const verdict = await checkHealth({ dir, url });
+    const verdict = await checkHealth({ url });
     expect(verdict.healthy).toBe(false);
   });
 });
 
 describe("the compose healthcheck script", () => {
-  // What compose runs: `bun run /app/src/healthcheck.ts` next to the proxy's
-  // own src. main.ts records the same digest at start.
+  // What compose runs: `bun run /app/src/healthcheck.ts` in the proxy's image.
   const script = join(import.meta.dir, "healthcheck.ts");
   // Async: the proxy under test answers from this process's event loop.
   const run = async (port: number) => {
@@ -161,10 +121,9 @@ describe("the compose healthcheck script", () => {
     expect(result.exitCode).toBe(0);
   });
 
-  test("fails and says why against a proxy running other source", async () => {
-    const server = await proxy("0".repeat(64));
-    const result = await run(server.port);
+  test("fails and says why where no proxy answers", async () => {
+    const result = await run(REFUSING_PORT);
     expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain("stale: the running proxy");
+    expect(result.stderr).toContain("/healthz failed");
   });
 });
