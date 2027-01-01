@@ -9392,7 +9392,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Invite a person to the workspace",
     description:
-      "The token is returned once and expires in seven days; only its sha256 is stored. Addresses are compared trimmed and lower-cased. Inviting an address that already has a live invite revokes that invite. An address whose membership in the workspace is on, even while its account is suspended, answers 409 ALREADY_EXISTS; a member whose membership is disabled may be invited again, and accepting turns the membership back on. Every invite writes an `invite_member` receipt.",
+      "The token is returned once and expires in seven days; only its sha256 is stored. Addresses are compared trimmed and lower-cased. Inviting an address that already has a live invite revokes that invite. An address whose membership in the workspace is on, even while its account is suspended, answers 409 ALREADY_EXISTS; the address of a member whose membership is disabled may be invited. Accepting makes a new account with the invite's role, which takes the address, and the disabled one stays as it was; only who signs in by the same provider account with the same address has the disabled one back, with the invite's role. Every invite writes an `invite_member` receipt.",
     auth: "session",
     body: "CreateInviteRequest",
     success: { status: 201, schema: "CreateInviteResponse" },
@@ -9405,7 +9405,7 @@ export const API_ROUTE_DECLARATIONS = [
       ALREADY_EXISTS:
         'The address belongs to a member of the workspace; `details` is `{ field: "email", reason_code: "already_member" }`.',
       REVISION_CONFLICT:
-        "A sign-in provider that is followed keeps whoever has the address out: `details.reason_code` is `company_account_off` when their account there is off, or `address_stays` when the address stays with an account here and the provider gives it to another account now, with whose it is in `details.member_name`.",
+        "A sign-in provider that is followed keeps whoever has the address out: `details.reason_code` is `company_account_off`.",
     },
     idempotent: false,
   },
@@ -9573,7 +9573,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Enable a disabled member again",
     description:
-      "Revoked web sessions, personal keys, linked accounts and MCP connections stay revoked: the person signs in and connects them again. Frozen sessions no manager took over open again; stopped turns do not run again. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written), a followed sign-in provider that says their account is off (409 REVISION_CONFLICT, `details.reason_code: company_account_off`). A company account with their address that is not known to be theirs is not linked: they connect it themselves, where they can sign in another way (`company_account.way_in` of the member list). Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).",
+      "Revoked web sessions, personal keys, linked accounts and MCP connections stay revoked: the person signs in and connects them again. Frozen sessions no manager took over open again; stopped turns do not run again. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written), a member whose email or sign-in an invite took to a new account (409 REVISION_CONFLICT, `details.reason_code: replaced`: that account is the one in use), a followed sign-in provider that says their account is off (409 REVISION_CONFLICT, `details.reason_code: company_account_off`). A company account with their address that is not known to be theirs is not linked: they connect it themselves, where they can sign in another way (`company_account.way_in` of the member list). Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).",
     auth: "session",
     body: "SetAccessRequest",
     success: { status: 200, schema: "SetAccessResponse" },

@@ -28,6 +28,7 @@ export const BLOCK_OFF = {
 export const MEMBERSHIP_ON = {
   disabledAt: null,
   disabledVia: null,
+  disabledBy: null,
   ...BLOCK_OFF,
 };
 

@@ -76,6 +76,7 @@ import {
   suspendedAmong,
 } from "./people-locks.ts";
 import { sessionVisibleTo } from "./session-shares.ts";
+import { isSucceeded } from "./successions.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 type SetAccessInput = Parameters<MemberStore["setAccess"]>[0];
@@ -496,6 +497,9 @@ async function setAccess(
     if (disabled && emergencyLoginOf(settings) === userId) {
       return { outcome: "emergency_login" };
     }
+    if (!disabled && (await isSucceeded(tx, userId))) {
+      return { outcome: "replaced" };
+    }
     // Last of what may refuse, as it writes which accounts stay theirs.
     if (
       !disabled &&
@@ -509,7 +513,10 @@ async function setAccess(
         .update(memberships)
         .set(
           disabled
-            ? offVia({ via: "manager", providerId: null })
+            ? {
+                ...offVia({ via: "manager", providerId: null }),
+                disabledBy: actor.userId,
+              }
             : MEMBERSHIP_ON,
         )
         .where(
@@ -521,7 +528,11 @@ async function setAccess(
     } else {
       await tx
         .update(users)
-        .set({ disabledAt: disabled ? DB_NOW : null })
+        .set(
+          disabled
+            ? { disabledAt: DB_NOW, disabledBy: actor.userId }
+            : { disabledAt: null, disabledBy: null },
+        )
         .where(eq(users.id, userId));
     }
     // A disable is never refused for the agents it leaves with no manager; it

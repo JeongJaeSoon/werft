@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { union } from "drizzle-orm/pg-core";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   loginDirectories,
   loginProviders,
+  memberships,
   unlinkedMembers,
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
@@ -15,7 +17,8 @@ import { notDeleted } from "../soft-delete.ts";
 //
 // A held address is a state of the person, and nothing else is read for it:
 // not whether the provider is on, followed or still there. Nothing ends it: an
-// account they connect is theirs by its id, and says nothing of any other.
+// account they connect is theirs by its id, and says nothing of any other. So
+// is that of whoever is in and was turned off once, with no row of it here.
 
 /** What is kept of an account that came apart, as a receipt nobody asked for. */
 export type UnlinkedReceipt = {
@@ -123,14 +126,51 @@ export async function unlinkedAtOnce(
     });
 }
 
+/** In, and turned off once before: what was theirs then is known by its id alone. */
+export const cameBack = sql`("memberships"."disabled_at" IS NULL
+  AND "memberships"."cut_off_at" IS NOT NULL)`;
+const isOrCameBack = sql`("memberships"."disabled_at" IS NOT NULL
+  OR "memberships"."cut_off_at" IS NOT NULL)`;
+
+/** Those of the people whose address is held, or is to be `once` they are in. */
+export async function heldAmong(
+  db: Database,
+  userIds: string[],
+  once?: "in",
+): Promise<Set<string>> {
+  if (userIds.length === 0) return new Set();
+  const held = db
+    .select({ userId: unlinkedMembers.userId })
+    .from(unlinkedMembers)
+    .where(
+      and(
+        inArray(unlinkedMembers.userId, userIds),
+        eq(unlinkedMembers.addressHeld, true),
+      ),
+    );
+  const back = db
+    .select({ userId: memberships.userId })
+    .from(memberships)
+    .where(
+      and(
+        inArray(memberships.userId, userIds),
+        once === "in" ? isOrCameBack : cameBack,
+      ),
+    );
+  return new Set((await union(held, back)).map(({ userId }) => userId));
+}
+
+/** By what somebody's address is held: a provider, or that they came back. */
+export type HeldBy = { providerId: string | null };
+
 /**
- * The provider by which the person's address is held; null when none is, and
- * an account may be taken for theirs by it.
+ * By what the person's address is held; null when nothing holds it, and an
+ * account may be taken for theirs by it.
  */
 export async function addressHeldAt(
   db: Database,
   userId: string,
-): Promise<string | null> {
+): Promise<HeldBy | null> {
   const [held] = await db
     .select({ id: unlinkedMembers.providerId })
     .from(unlinkedMembers)
@@ -150,7 +190,8 @@ export async function addressHeldAt(
       asc(unlinkedMembers.providerId),
     )
     .limit(1);
-  return held?.id ?? null;
+  if (held) return { providerId: held.id };
+  return (await heldAmong(db, [userId])).size > 0 ? { providerId: null } : null;
 }
 
 /**

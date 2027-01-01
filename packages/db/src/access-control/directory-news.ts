@@ -45,6 +45,7 @@ import { BACK_AS_MEMBER, BLOCK_OFF } from "./member-blocks.ts";
 import { releaseSessionsOf } from "./members.ts";
 import { isPrimaryOwner } from "./people-locks.ts";
 import { waysBackIn } from "./sign-in-ways.ts";
+import { isSucceeded } from "./successions.ts";
 import {
   holdAddress,
   linkedAgain,
@@ -546,6 +547,7 @@ async function act(
       await endAccess(tx, person, held, by, parts);
     }
   } else if (
+    !(await isSucceeded(tx, person.userId)) &&
     target?.endedByProviderId === row.providerId &&
     // The provider's id may outlast its word: what keeps them out now decides.
     (target.membershipDisabledAt === null

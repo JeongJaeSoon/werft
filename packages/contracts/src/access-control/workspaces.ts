@@ -528,6 +528,12 @@ export type AccessEndedBy = (typeof ACCESS_ENDED_BY_VALUES)[number];
 export const COMPANY_ACCOUNT_OFF = "company_account_off";
 
 /**
+ * `details.reason_code` where a member stays disabled: an invite took their
+ * email, or a sign-in of theirs, to a new account.
+ */
+export const MEMBER_REPLACED = "replaced";
+
+/**
  * What a member can do about a company account that is not known to be theirs,
  * once they are on: sign in some other way and `connect` it, sign in by what
  * they have at most and connect nothing (`earlier`), or `none`: nothing they
@@ -550,8 +556,8 @@ export const memberViewSchema = z
 
 /**
  * Why the caller may not do something to a member: the lower-cased error code
- * the write answers with, `primary_owner` or `company_account_off` (reasons of
- * the write's `REVISION_CONFLICT`), or `unchanged` when it would answer 200 and
+ * the write answers with, `primary_owner`, `company_account_off` or `replaced`
+ * (reasons of the write's `REVISION_CONFLICT`), or `unchanged` when it would answer 200 and
  * change nothing. A list never says `last_owner`: only two owners demoting or
  * disabling each other at once reach it, or a caller whose own sign-in is
  * blocked, and the write's row locks decide.
@@ -563,6 +569,7 @@ export const MEMBER_REFUSAL_VALUES = [
   "member_disabled",
   "account_disabled",
   COMPANY_ACCOUNT_OFF,
+  MEMBER_REPLACED,
   "unchanged",
 ] as const;
 export const memberRefusalSchema = z.enum(MEMBER_REFUSAL_VALUES);
@@ -633,6 +640,28 @@ export const memberRowSchema = memberViewSchema
       description:
         "Since when the member cannot sign in or make a personal API key, though they keep their role: their Slack account or their account with a sign-in provider was deactivated and the workspace cannot do without them. Null when they can. Absent from a server older than the field.",
     }),
+    departure: z
+      .object({
+        ended_by: z.enum(ACCESS_ENDED_BY_VALUES).nullable().meta({
+          description:
+            "`manager` when an owner disabled them, `slack` when Slack said their account was deactivated, `login_provider` when a sign-in provider said so of their account with it (`company_account.ended_by` names it). Null for one disabled before Werft kept it.",
+        }),
+        by_name: z.string().nullable().meta({
+          description:
+            "The owner who disabled them, by name. Null where nobody pressed it or Werft did not keep it.",
+        }),
+        slack_deactivated: z.boolean().meta({
+          description:
+            "Whether Slack says the Slack account they had linked is deactivated now: once enabled, they can use the console but not Slack.",
+        }),
+      })
+      .strict()
+      .nullable()
+      .exactOptional()
+      .meta({
+        description:
+          "What disabled the member; `disabled_at` says when. Null while they are not disabled. Absent from a server older than the field.",
+      }),
     company_account: z
       .object({
         ended_by: z.string().nullable().meta({
@@ -754,14 +783,6 @@ export const createInviteRequestSchema = z
  * answers when the address belongs to a member whose membership is on.
  */
 export const INVITE_ALREADY_MEMBER = "already_member";
-
-/**
- * `details.reason_code` of the 409 REVISION_CONFLICT that POST /v1/invites
- * answers when the address stays with an account of the workspace, and a
- * sign-in provider that is followed gives it to another account now.
- * `details.member_name` is whose account it is.
- */
-export const INVITE_ADDRESS_STAYS = "address_stays";
 
 /**
  * The only place an invite token ever appears. It is returned once, to the

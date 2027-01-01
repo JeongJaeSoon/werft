@@ -42,6 +42,8 @@ export type SetAccessResult =
   | { outcome: "elsewhere" }
   /** Enabling: a sign-in provider says their account with it is off. */
   | { outcome: "company_account_off" }
+  /** Enabling: a new account has their email or a sign-in of theirs. */
+  | { outcome: "replaced" }
   // What `memberVerdict` refuses.
   | { outcome: "self_protected" | "account_disabled" }
   | { outcome: "actor_inactive" };

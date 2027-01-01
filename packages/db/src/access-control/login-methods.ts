@@ -44,6 +44,7 @@ import {
   reauthReceiptId,
 } from "./reauth.ts";
 import { standingOf } from "./sign-in-ways.ts";
+import { passSignIn } from "./successions.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 /**
@@ -86,6 +87,7 @@ async function linkLoginMethod(
     );
     if (held.refusal) return { outcome: held.refusal };
     const { confirmed } = held;
+    await passSignIn(tx, input, input.userId);
     const [taken] = await tx
       .select({ id: loginMethods.id })
       .from(loginMethods)

@@ -69,10 +69,12 @@ export type MemberTarget = {
   accountDisabled: boolean;
   /** Their sign-ins are off while the role stays. */
   blocked?: boolean;
-  // The stores leave both out: they ask under their own locks.
+  // The stores leave these out: they ask under their own locks.
   primaryOwner?: boolean;
   /** A sign-in provider says their account with it is off. */
   companyAccountOff?: boolean;
+  /** Their email or a sign-in of theirs is a new account's now. */
+  replaced?: boolean;
 };
 
 export type MemberAction =
@@ -104,6 +106,7 @@ export function memberVerdict(
       if (target.membershipDisabled) return refused("unchanged");
       return target.primaryOwner ? refused("primary_owner") : ALLOWED;
     case "enable":
+      if (target.replaced) return refused("replaced");
       if (target.accountDisabled) return refused("account_disabled");
       if (!target.membershipDisabled) return refused("unchanged");
       break;

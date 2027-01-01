@@ -1,5 +1,4 @@
 import {
-  INVITE_ADDRESS_STAYS,
   INVITE_ALREADY_MEMBER,
   INVITE_LIST_LIMIT,
   INVITE_TTL_DAYS,
@@ -23,6 +22,7 @@ import {
   EMERGENCY_LOGIN,
   NOT_FOUND,
   PRIMARY_OWNER,
+  REPLACED,
   SessionServiceError,
 } from "./service-errors.ts";
 
@@ -71,15 +71,7 @@ const REFUSALS = {
       { field: "email", reason_code: INVITE_ALREADY_MEMBER },
     ),
   company_account_off: COMPANY_ACCOUNT,
-  // The name goes only to whoever may read the member list: `member.manage` is
-  // what both ask for.
-  address_stays: ({ name }: { outcome: string; name?: string }) =>
-    new SessionServiceError(
-      "REVISION_CONFLICT",
-      "This address stays with an account of the workspace; turn that one on if it is the same person, or invite another address",
-      undefined,
-      { reason_code: INVITE_ADDRESS_STAYS, member_name: name ?? "" },
-    ),
+  replaced: REPLACED,
   accepted: () =>
     new SessionServiceError("INVITE_USED", "The invite was already accepted"),
   last_owner: () =>
@@ -112,7 +104,7 @@ function passed<R extends { outcome: string }>(
   result: R,
 ): Exclude<R, { outcome: Refusal }> {
   if (Object.hasOwn(REFUSALS, result.outcome)) {
-    throw REFUSALS[result.outcome as Refusal](result);
+    throw REFUSALS[result.outcome as Refusal]();
   }
   return result as Exclude<R, { outcome: Refusal }>;
 }
@@ -211,7 +203,13 @@ export function createInviteService(deps: {
             ...row,
             blocked: row.blockedAt !== null,
             companyAccountOff: row.offAtProvider !== null,
+            replaced: row.departure?.replaced ?? false,
           }),
+          departure: row.departure && {
+            ended_by: row.departure.via,
+            by_name: row.departure.byName,
+            slack_deactivated: row.departure.slackOff,
+          },
           blocked_at: row.blockedAt?.toISOString() ?? null,
           company_account: {
             ended_by: row.endedByProvider,
