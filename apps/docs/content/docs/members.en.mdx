@@ -11,7 +11,7 @@ An owner creates an invite link and passes it on, and whoever opens it becomes a
 2. Enter the email address and role (`owner` or `member`), then click **Create invite link**.
 3. Copy the link shown once immediately after creation and send it to the invitee. The server stores only a hash of the token; if you close the dialog without copying it, withdraw the invite and create a new one.
 
-Werft does not send the invite by email. The link works for 7 days, and inviting the same address again ends the earlier link. The sender has to be an active owner when the invite is accepted. To take an invite back, click **Withdraw** under **Members > Invites**.
+Werft does not send the invite by email. The link works for 7 days, and inviting the same address again ends the earlier link. The sender has to be an active owner when the invite is accepted. To take an invite back, click **Withdraw** under **Members > Invites**. You can also withdraw an expired invite, but one that was accepted is refused with `409 INVITE_USED`.
 
 <a id="api-응답" />
 
@@ -34,7 +34,7 @@ When `CONSOLE_ORIGIN` is unset, append `accept_path` directly to the console's o
 1. Open the link you received. It shows the workspace's name and the invited email address, partly hidden. Opening it does not use the link up.
 2. If you are new, choose **No, I am new here** and enter a password (12 or more characters) and your name. If you have an account, choose **Yes, I have an account** and enter its password.
 
-On an installation with company sign-in, use the button under **Join without a password**. The company account must have the invited email address ([Set up SSO](/run-server/self-hosting/sso)).
+On an installation with company sign-in, use the button under **Join without a password**. The company account must have the invited email address ([Set up SSO](/run-server/self-hosting/sso)). If a Werft account is already in use with that address and the provider vouches for the email, you are connected to that account and signed in instead of joining. The invite is then left unused.
 
 ### Acceptance errors and unusable links
 
@@ -42,13 +42,17 @@ On an installation with company sign-in, use the button under **Join without a p
 | --- | --- | --- |
 | This invite link cannot be used | `410 INVITE_EXPIRED`, `409 INVITE_USED` | Expired, withdrawn, replaced by a newer invite, already used, sender can no longer invite, or an unknown link. The screen does not say which. If you have already joined, log in |
 | This invite may be for someone else | — | An invite link was opened while already signed in (if the invite is yours, log out and accept) |
-| This account cannot join here | — | Account is outside the provider's allowed domains |
+| This account cannot join here | — | Account is outside the provider's allowed domains, or the provider has allowed domains and does not vouch for this account's email (a personal Gmail, for example) |
 | You can't join with this sign-in provider right now | — | Provider was deleted or turned off |
 | Joining started at a different address than the one it came back to | — | Console canonical origin mismatch or flow stayed on provider over 10 minutes |
 | This provider account is already connected to another user | `409 ALREADY_EXISTS` | Provider account is already linked to a different user |
 | This provider account can't be connected to the console account with the same email | `409 LOGIN_LINK_REQUIRED` | Email unproven, account suspended/deactivated, or another account of that provider already linked |
 | Could not join | `401` | `email_verified: false`, missing verified email, invalid provider response, invite revoked/expired, or an account the provider's list has as a member's already |
 | Joining was not completed | — | Sign-in was cancelled on the provider screen |
+| The password does not match | `401` | Differs from the password of the account already in use with the invited email |
+| Too many requests at once | `429 RATE_LIMITED` | Too many wrong passwords or requests (try again shortly) |
+| The server is unavailable | `503 BACKEND_UNAVAILABLE` | The server cannot reach its storage (try again shortly) |
+| Password login is turned off on this installation, so you can't join with a password | `403` (`password_login_closed`) | The installation has closed password login. The invite still works: open the link again and join with company sign-in |
 
 ## Change a role [#change-role]
 
