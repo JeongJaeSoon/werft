@@ -203,9 +203,12 @@ export const agentMcpServerSettings = pgTable(
     stateAt: timestamp("state_at", { withTimezone: true }),
     /**
      * The tools blocked for the agent, bare names as the server lists them: a
-     * narrowing of the workspace's rules only.
+     * narrowing of the workspace's rules only. Holds those of `ask_tools` too,
+     * which a release that knows no such value blocks.
      */
     blockedTools: text("blocked_tools").array().notNull().default([]),
+    /** The tools a person is asked about before each of the agent's calls. */
+    askTools: text("ask_tools").array().notNull().default([]),
     /** No foreign key: the row outlives the account. */
     blockedByUserId: uuid("blocked_by_user_id"),
     blockedAt: timestamp("blocked_at", { withTimezone: true }),

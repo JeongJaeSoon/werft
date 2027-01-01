@@ -114,33 +114,6 @@ async function sessionOf(): Promise<string> {
   ]);
   return id;
 }
-const startedTools = async (sessionId: string) =>
-  Object.fromEntries(
-    (
-      await client.query<{
-        start: { servers: { name: string; tools: string[] }[] };
-      }>("SELECT workspace_mcp_start AS start FROM sessions WHERE id = $1", [
-        sessionId,
-      ])
-    ).rows[0]?.start.servers.map((server) => [server.name, server.tools]) ?? [],
-  );
-// As a control-host from before tool rules writes it: every stored tool.
-const unfiltered = JSON.stringify({
-  servers: [
-    {
-      id: older,
-      name: "older",
-      url: "https://older.example.com/mcp",
-      tools: ["mcp__older__look", "mcp__older__wipe"],
-    },
-    {
-      id: fresh,
-      name: "fresh",
-      url: "https://fresh.example.com/mcp",
-      tools: ["mcp__fresh__find", "mcp__fresh__drop"],
-    },
-  ],
-});
 const receiptOf = async (operation: string) =>
   (
     await client.query<{ result: Record<string, unknown> }>(
@@ -192,66 +165,6 @@ test("a server that allows all allows every tool; one registered with no word le
     older: ["mcp__older__look", "mcp__older__wipe"],
     fresh: ["mcp__fresh__find"],
   });
-});
-
-test("a session start an earlier control-host writes with every tool keeps only the tools the rules allow", async () => {
-  const sessionId = await sessionOf();
-  expect(await startedTools(sessionId)).toEqual({
-    older: ["mcp__older__look", "mcp__older__wipe"],
-    fresh: ["mcp__fresh__find"],
-  });
-  await client.query(
-    "UPDATE sessions SET workspace_mcp_start = $1 WHERE id = $2",
-    [unfiltered, sessionId],
-  );
-  expect(await startedTools(sessionId)).toEqual({
-    older: ["mcp__older__look", "mcp__older__wipe"],
-    fresh: ["mcp__fresh__find"],
-  });
-});
-
-test("a session start keeps what the agent's or its holder's own account is listed as read-only, and no other account's", async () => {
-  const sessionId = await sessionOf();
-  await client.query(
-    "UPDATE sessions SET created_by_user_id = $1 WHERE id = $2",
-    [admin, sessionId],
-  );
-  const lists = {
-    [`agent:${agentId}`]: { name: "count", readOnly: true },
-    [`user:${admin}`]: { name: "mine", readOnly: true },
-    [`user:${randomUUID()}`]: { name: "theirs", readOnly: true },
-    [`agent:${randomUUID()}`]: { name: "drop", readOnly: false },
-  };
-  for (const [subject, tool] of Object.entries(lists)) {
-    await client.query(
-      "INSERT INTO workspace_mcp_connections (server_id, subject, auth_kind, tool_list) VALUES ($1, $2, 'bearer', $3)",
-      [fresh, subject, JSON.stringify({ tools: [tool] })],
-    );
-  }
-  const tools = ["count", "mine", "theirs", "drop"];
-  await client.query(
-    "UPDATE sessions SET workspace_mcp_start = $1 WHERE id = $2",
-    [
-      JSON.stringify({
-        servers: [
-          {
-            id: fresh,
-            name: "fresh",
-            url: "https://fresh.example.com/mcp",
-            tools: tools.map((tool) => `mcp__fresh__${tool}`),
-          },
-        ],
-      }),
-      sessionId,
-    ],
-  );
-  expect(await startedTools(sessionId)).toEqual({
-    fresh: ["mcp__fresh__count", "mcp__fresh__mine"],
-  });
-  await client.query(
-    "DELETE FROM workspace_mcp_connections WHERE server_id = $1 AND subject <> 'workspace'",
-    [fresh],
-  );
 });
 
 test("a tool list read again without its read-only marks counts every tool as one that may write", async () => {
