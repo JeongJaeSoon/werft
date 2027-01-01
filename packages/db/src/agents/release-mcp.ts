@@ -1,5 +1,5 @@
-import { retiredCatalogServerOf } from "@werft-ai/contracts";
-import { deniedMcpTools, mcpDenyOf } from "@werft-ai/platform";
+import { MCP_TOOL_PREFIX, retiredCatalogServerOf } from "@werft-ai/contracts";
+import { mcpDenyOf } from "@werft-ai/platform";
 import { and, eq } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { agentReleases, agentVersions } from "../schema.ts";
@@ -48,7 +48,9 @@ export async function releaseMcpOf(
     retired: retiredCatalogServerOf(release.card),
     deny: [
       ...mcpDenyOf(release.snapshot),
-      ...deniedMcpTools(pins.tools?.per_tool ?? {}),
+      ...Object.entries(pins.tools?.per_tool ?? {}).flatMap(([tool, policy]) =>
+        tool.startsWith(MCP_TOOL_PREFIX) && policy === "deny" ? [tool] : [],
+      ),
     ],
   };
 }

@@ -21,7 +21,6 @@ import {
   type AgentVersion,
   agentActivationOf,
   agentsMdWarnings,
-  type BehaviorValues,
   GITHUB_CEILING_NONE,
   type GitHubRefusal,
   githubFeaturesOverCeiling,
@@ -38,6 +37,7 @@ import {
   TEAM_LIST_LIMIT,
   type UnreadableRelease,
   type UsableAgent,
+  withToolPolicy,
 } from "@werft-ai/contracts";
 import { secretLikeLines } from "@werft-ai/system";
 import {
@@ -77,6 +77,7 @@ import {
   withFleet,
 } from "../sessions/index.ts";
 import type { AgentWelcomable } from "../surface/ports/agent-welcomable.ts";
+import { agentAnswer } from "./agent-answer.ts";
 import type {
   ActivationIntent,
   AgentReader,
@@ -103,7 +104,6 @@ import {
   assertLevelAvailable,
   type InstalledLevels,
   securityLevelFields,
-  unavailableLevels,
 } from "./security-level.ts";
 
 /**
@@ -732,48 +732,13 @@ export function createAgentService(deps: {
     }
   }
 
-  function behaviorValues(connectionId: string, model: string): BehaviorValues {
-    return { connection_id: connectionId, model };
-  }
-
   async function activeUnreadable(workspaceId: string, agentId: string) {
     const record = await store.get(workspaceId, agentId);
     return record ? unreadableActiveOf(record) : null;
   }
 
-  function withBehavior(record: AgentRecord): AgentDetail {
-    const cardOf = (versionId: string) =>
-      record.versions.find((version) => version.id === versionId)?.card;
-    const active = record.active_settings;
-    const activeCard = active ? cardOf(active.version_id) : undefined;
-    const { draft } = record;
-    const draftCard = draft ? cardOf(draft.version_id) : undefined;
-    const { managing_team_id, managing_team_name, ...agent } = record.agent;
-    // The assistant is read on its own route, never as an agent.
-    if (managing_team_id === null || managing_team_name === null)
-      throw NOT_FOUND();
-    return {
-      ...record,
-      agent: { ...agent, managing_team_id, managing_team_name },
-      unavailable_security_levels: unavailableLevels(
-        deps.installedIsolation?.(),
-      ),
-      standard_runtime_available: deps.installedIsolation?.().standard === true,
-      effective_behavior: {
-        applied:
-          active && activeCard
-            ? behaviorValues(
-                active.connection_id,
-                releaseModel(active) ?? activeCard.model,
-              )
-            : null,
-        draft:
-          draft && draftCard
-            ? behaviorValues(draft.connection_id, draftCard.model)
-            : null,
-      },
-    };
-  }
+  const shown = (caller: Caller, record: AgentRecord) =>
+    agentAnswer(deps, caller, record);
 
   const MAX_SAVE_ATTEMPTS = 3;
 
@@ -790,7 +755,7 @@ export function createAgentService(deps: {
     caller: Caller,
     userId: string,
     agentId: string,
-    fields: {
+    sent: {
       name?: string;
       description?: string | null;
       packages_enabled?: boolean;
@@ -804,7 +769,12 @@ export function createAgentService(deps: {
     >,
     seen?: AgentRevisions | null,
   ): Promise<{ record: AgentRecord; settings_save: SettingsSave }> {
-    if (fields.card !== undefined) assertCardWritable(fields.card);
+    if (sent.card !== undefined) assertCardWritable(sent.card);
+    const toolPolicy = sent.card?.capabilities.tool_policy;
+    const fields =
+      sent.card === undefined
+        ? sent
+        : { ...sent, card: withToolPolicy(sent.card) };
     const done = (record: AgentRecord, settingsSave: SettingsSave) => ({
       record,
       settings_save: settingsSave,
@@ -829,13 +799,14 @@ export function createAgentService(deps: {
       ...(fields.agent_account_public_channels === undefined
         ? {}
         : { agentAccountPublicChannels: fields.agent_account_public_channels }),
+      ...(toolPolicy && { toolPolicy }),
     } as const;
     const versionOfCard = (
       record: AgentRecord,
-      sent: AgentCard | undefined,
+      card: AgentCard | undefined,
     ) => {
-      if (sent === undefined) return null;
-      const sha = cardContentSha256(sent);
+      if (card === undefined) return null;
+      const sha = cardContentSha256(card);
       return (
         record.versions.find((version) => version.content_sha256 === sha)?.id ??
         null
@@ -1047,7 +1018,7 @@ export function createAgentService(deps: {
     ...input: Parameters<typeof saveSettings>
   ): Promise<SaveAgentResponse> {
     const { record, settings_save } = await saveSettings(...input);
-    return { ...withBehavior(record), settings_save };
+    return { ...(await shown(input[0], record)), settings_save };
   }
 
   const releaseReaders = agentReleaseReaders(store, catalog);
@@ -1191,9 +1162,9 @@ export function createAgentService(deps: {
       const detail = await store.get(caller.ownerId, agentId);
       if (!detail) throw NOT_FOUND();
       // An installation without a reader cannot say that no repository requests Docker.
-      if (!store.repositoryConfigs) return withBehavior(detail);
+      if (!store.repositoryConfigs) return shown(caller, detail);
       return {
-        ...withBehavior(detail),
+        ...(await shown(caller, detail)),
         docker_available: deps.installedIsolation?.().docker === true,
         repository_configs: await store.repositoryConfigs(
           caller.ownerId,
@@ -1229,7 +1200,8 @@ export function createAgentService(deps: {
         await onWorkspace(caller, "agent.budget.manage");
       }
       assertCardWritable(request.card);
-      const card = request.card;
+      const card = withToolPolicy(request.card);
+      const { tool_policy: toolPolicy } = request.card.capabilities;
       const result = await store.create({
         principal: caller,
         workspaceId: caller.ownerId,
@@ -1246,6 +1218,7 @@ export function createAgentService(deps: {
         ...(request.memory_access && { memoryAccess: request.memory_access }),
         card,
         contentSha256: cardContentSha256(card),
+        ...(toolPolicy && { toolPolicy }),
         createdBy: userId,
       });
       if (result.outcome === "slug_taken") {
@@ -1257,7 +1230,7 @@ export function createAgentService(deps: {
       const { detail } = accepted(result);
       if (request.connection_id === undefined) {
         return warnedOf(card, {
-          ...withBehavior(detail),
+          ...(await shown(caller, detail)),
           settings_save: {
             status: "unchanged",
             reason: null,

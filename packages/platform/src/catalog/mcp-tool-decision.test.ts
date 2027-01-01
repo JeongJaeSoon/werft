@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { TOOL_PERMISSIONS, type ToolPermission } from "@werft-ai/contracts";
-import { deniedMcpTools } from "./bindings.ts";
 import {
   judgedWorkspaceMcpTools,
   mcpToolDenied,
@@ -35,12 +34,11 @@ describe("visibleMcpTools", () => {
   });
 
   test("a name both allowed and denied is denied", () => {
-    const pins = { mcp__docs__read: "deny", mcp__docs__search: "allow" };
     expect(
       visibleMcpTools(
         "docs",
         [...allow, "mcp__docs__read"],
-        deniedMcpTools(pins),
+        ["mcp__docs__read"],
       ),
     ).toEqual(["mcp__docs__search"]);
   });
@@ -92,20 +90,6 @@ describe("mcpToolDenied", () => {
     expect(mcpToolDenied(["mcp__docs__*"], "docs", "mcp__docs___read")).toBe(
       true,
     );
-  });
-});
-
-describe("deniedMcpTools", () => {
-  test("keeps every mcp__ deny pin, whichever server it names", () => {
-    expect(
-      deniedMcpTools({
-        mcp__docs__a: "deny",
-        mcp__docs__b: "allow",
-        mcp__docs__c: "ask",
-        mcp__wiki__d: "deny",
-        Bash: "deny",
-      }),
-    ).toEqual(["mcp__docs__a", "mcp__wiki__d"]);
   });
 });
 

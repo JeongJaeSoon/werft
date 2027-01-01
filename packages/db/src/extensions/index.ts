@@ -30,6 +30,10 @@ export {
   takesOwnAccount,
 } from "./mcp/account-asks.ts";
 export {
+  agentToolPolicyOf,
+  saveAgentToolPolicy,
+} from "./mcp/agent-tool-policy.ts";
+export {
   accountsUsedIn,
   captureWorkspaceMcpStart,
   type SessionMcpTurn,

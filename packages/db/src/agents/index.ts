@@ -21,6 +21,7 @@ export {
 export { createPostgresAssistantStore } from "./assistant-store.ts";
 export { autoModeAllowRulesFor } from "./auto-mode-allow-rules.ts";
 export { awaitingBudget } from "./awaiting-budget.ts";
+export { createPostgresAgentBuiltinToolsStore } from "./builtin-tools.ts";
 export { agentsWithChannelSearch } from "./channel-search.ts";
 export {
   type ConversationGate,

@@ -33,6 +33,7 @@ import {
   agentCardRequestSchema,
   agentCardSchema,
   mcpServerIdSchema,
+  withToolPolicy,
 } from "./card.ts";
 import { agentCharacterSchema } from "./character.ts";
 import { agentGitHubInputSchema } from "./github-policy.ts";
@@ -244,16 +245,8 @@ export function behaviorKey(
   connectionId: string,
 ): string {
   const { role: _role, instructions: _instructions, ...behavior } = card;
-  const { tool_policy: policy, ...capabilities } = behavior.capabilities;
   return canonicalJsonOfJson({
-    card: {
-      ...behavior,
-      capabilities: {
-        ...capabilities,
-        per_tool: policy?.per_tool ?? {},
-      },
-      model,
-    },
+    card: { ...withToolPolicy(behavior), model },
     connection_id: connectionId,
   });
 }

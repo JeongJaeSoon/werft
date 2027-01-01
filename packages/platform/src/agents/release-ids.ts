@@ -1,17 +1,13 @@
 import {
   type AgentCard,
   type AgentRelease,
-  BUILTIN_MCP_SERVER_NAMES,
-  type BuiltinMcpServerName,
   canonicalJsonOfJson,
   DEFAULT_TOOL_POLICY,
   type EffectiveTools,
-  MCP_TOOL_PREFIX,
   type PolicyPins,
   permissionModeOf,
   RETIRED_CATALOG_MCP_MESSAGE,
   type RuntimeKind,
-  type ToolPolicy,
 } from "@werft-ai/contracts";
 import { CodedError, sha256Hex } from "@werft-ai/runtime-core";
 import {
@@ -26,12 +22,6 @@ import {
 // one by accident. 5: the release names its connection and the runtime its
 // snapshot holds.
 export const RELEASE_ID_VERSION = 5;
-
-// Why a release policy may not name a built-in server's tools.
-const BUILTIN_POLICY_REFUSALS: Record<BuiltinMcpServerName, string> = {
-  github: "whose tools follow the agent's GitHub settings, not this policy",
-  werft: "which every session has and no policy changes",
-};
 
 export function cardContentSha256(card: AgentCard): string {
   return sha256Hex(canonicalJsonOfJson(card));
@@ -141,9 +131,6 @@ export function resolveReleaseContent(
     };
   }
   const tools = [...run.tools];
-  const policy = resolveToolPolicy(card, tools);
-  if (!policy.ok) return policy;
-  const policy_pins = policy.pins;
   // Migration 0304 refuses the same version or release at the database.
   if (card.capabilities.mcp !== undefined && card.capabilities.mcp !== null) {
     return {
@@ -186,7 +173,7 @@ export function resolveReleaseContent(
           : {}),
       },
       effective_tools,
-      policy_pins,
+      policy_pins: toolPinsOf(tools),
       // Read from the repository by the service that makes the release.
       instructions_snapshot: null,
     },
@@ -194,55 +181,15 @@ export function resolveReleaseContent(
 }
 
 /**
- * Pins a policy for every tool the release runs, so a later change to the
- * defaults cannot move a release that already exists. Built-in tools take
- * the default; only the card's MCP entries are read, since they name the
- * MCP tools the release may call.
+ * Every release runs under the same policy; an agent's tool permissions are
+ * its own, read at each claim and call. It stays pinned for the release's id
+ * and for a build from before they were.
  */
-function resolveToolPolicy(
-  card: AgentCard,
-  tools: string[],
-):
-  | { ok: true; pins: PolicyPins }
-  | { ok: false; error: ReleaseCompatibilityError } {
-  const named = card.capabilities.tool_policy?.per_tool ?? {};
-  // A built-in server's tools are judged by its own rule, so a policy here
-  // would read as a permission or a switch the release does not give.
-  // Releases made before this check keep what they have; only a new release
-  // is refused.
-  for (const server of BUILTIN_MCP_SERVER_NAMES) {
-    const prefix = `${MCP_TOOL_PREFIX}${server}__`;
-    const builtinNamed = Object.keys(named).filter(
-      // Past one more `_` it is another server's, whose name ends in one.
-      (tool) => tool.startsWith(prefix) && !tool.startsWith(`${prefix}_`),
-    );
-    if (builtinNamed.length > 0) {
-      return {
-        ok: false,
-        error: {
-          field: "card.capabilities.tool_policy.per_tool",
-          message: `${builtinNamed.join(", ")} belongs to the built-in ${server} server, ${BUILTIN_POLICY_REFUSALS[server]}`,
-        },
-      };
-    }
-  }
-  // Entries, not property writes: a tool named `__proto__` stays a tool.
-  const per_tool: [string, ToolPolicy][] = [
-    ...tools.map((tool): [string, ToolPolicy] => [
-      tool,
-      DEFAULT_TOOL_POLICY.builtin,
-    ]),
-    ...Object.entries(named).filter(([tool]) =>
-      tool.startsWith(MCP_TOOL_PREFIX),
+const toolPinsOf = (tools: readonly string[]): PolicyPins => ({
+  tools: {
+    default: { ...DEFAULT_TOOL_POLICY },
+    per_tool: Object.fromEntries(
+      tools.map((tool) => [tool, DEFAULT_TOOL_POLICY.builtin]),
     ),
-  ];
-  return {
-    ok: true,
-    pins: {
-      tools: {
-        default: { ...DEFAULT_TOOL_POLICY },
-        per_tool: Object.fromEntries(per_tool),
-      },
-    },
-  };
-}
+  },
+});

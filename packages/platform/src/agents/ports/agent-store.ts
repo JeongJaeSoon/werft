@@ -8,6 +8,7 @@ import type {
   AgentSummary,
   AgentVersion,
   BudgetZeroReader,
+  CardToolPolicy,
   CountAgentsResponse,
   DockerPolicy,
   ListAgentsQuery,
@@ -203,6 +204,15 @@ export interface AgentStore {
     agentId: string,
     releasePin: unknown,
   ): Promise<RepositoryConfigStatus[]>;
+  /**
+   * The agent's tool permissions now, as its card says them, without those
+   * only its manager is told of unless the reader `manages` it.
+   */
+  toolPolicy?(of: {
+    workspaceId: string;
+    agentId: string;
+    manages: boolean;
+  }): Promise<CardToolPolicy | null>;
   findVersion(
     workspaceId: string,
     agentId: string,
@@ -263,6 +273,8 @@ export interface AgentStore {
     memoryAccess?: MemoryAccess;
     card: AgentCard;
     contentSha256: string;
+    /** As `update` takes it. */
+    toolPolicy?: CardToolPolicy;
     createdBy: string;
   }): Promise<CreateAgentResult>;
   /**
@@ -289,6 +301,12 @@ export interface AgentStore {
     dockerPolicy?: DockerPolicy;
     /** Row only, like `packagesEnabled`: no release, no revision. */
     agentAccountPublicChannels?: boolean;
+    /**
+     * The agent's own, so no version or revision: what it sets is saved as
+     * the tools' own screens save it. One it may not hold throws, and refuses
+     * the whole save.
+     */
+    toolPolicy?: CardToolPolicy;
     card?: { card: AgentCard; contentSha256: string };
     /**
      * Makes the save a change of behavior (needs `card`): it takes a
