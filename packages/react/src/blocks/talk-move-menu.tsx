@@ -167,7 +167,7 @@ function MoveChoices({
       id={id}
       role="menu"
       aria-label={t("talk.move.menu")}
-      className="flex max-h-80 flex-col gap-0.5 overflow-y-auto"
+      className="flex max-h-80 flex-col gap-1 overflow-y-auto"
       onKeyDown={moveFocus}
     >
       {threads.map(({ id, title }) => (

@@ -430,7 +430,7 @@ function HandedRow({
   const row = (
     <>
       <AgentFace agent={{ id: handoff.receiver.agent_id, name: agent }} />
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span
           className={cn(
             "[overflow-wrap:anywhere]",
@@ -446,7 +446,7 @@ function HandedRow({
       </span>
       <span
         data-slot="handoff-standing"
-        className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap"
+        className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap"
       >
         <StatusDot status={awaits ? "wait" : DOT[standing]} />
         {awaits

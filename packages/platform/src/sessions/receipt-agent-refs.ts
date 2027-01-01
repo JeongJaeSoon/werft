@@ -258,6 +258,10 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     rerun_workflow: GATE,
     review_pull_request: GATE,
     merge_pull_request: GATE,
+    // On the session a comment on GitHub went to; on the agent it called, or
+    // the workspace, where it went to none.
+    github_mention: { target: "agent", agents: ["agent_id"] },
+    answer_comment: { agents: ["agent_id"] },
     // On a session or a conversation.
     arm_wait: { agents: ["agent_id"] },
     hand_off_work: { agents: ["agent_id", "receiver_agent_id"] },

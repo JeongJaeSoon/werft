@@ -111,7 +111,7 @@ function InboxSkeleton({
         <div
           // Placeholder rows have no identity beyond their position.
           key={index}
-          className="flex min-h-[var(--werft-row-min-height)] flex-col justify-center gap-1.5 px-[var(--werft-row-padding-x)] py-[var(--werft-row-padding-y)]"
+          className="flex min-h-[var(--werft-row-min-height)] flex-col justify-center gap-2 px-[var(--werft-row-padding-x)] py-[var(--werft-row-padding-y)]"
         >
           <Skeleton
             width="40%"
@@ -527,7 +527,7 @@ function WaitingSession({
         <div
           data-slot="inbox-row-skeleton"
           className={cn(
-            "flex min-h-[var(--werft-row-min-height)] flex-col justify-center gap-1.5",
+            "flex min-h-[var(--werft-row-min-height)] flex-col justify-center gap-2",
             summary
               ? "px-[var(--werft-row-padding-x)] py-[var(--werft-row-padding-y)]"
               : cn(FRAME, FRAME_PADDING),

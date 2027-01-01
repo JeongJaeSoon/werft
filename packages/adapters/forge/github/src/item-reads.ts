@@ -116,7 +116,7 @@ const allListed = ({ totalCount, nodes }: Listed<unknown>) =>
   totalCount === nodes.length;
 
 /** The page GitHub's `link` header names last; `page` itself without one. */
-function lastPageOf(link: string | undefined, page: number): number {
+export function lastPageOf(link: string | undefined, page: number): number {
   const last = /[?&]page=(\d+)[^>]*>;\s*rel="last"/.exec(link ?? "")?.[1];
   return last === undefined ? page : Number(last);
 }

@@ -31,6 +31,15 @@ export function rootOf(turnAuth: unknown) {
 }
 
 /**
+ * The comment on GitHub a turn goes on for, as the root it carries names it:
+ * so for what the turn itself waited for, too. Null for any other turn.
+ */
+export function mentionIdOf(turnAuth: unknown): string | null {
+  const id = rootOf(turnAuth)?.mention_id;
+  return typeof id === "string" ? id : null;
+}
+
+/**
  * What a turn the platform queues keeps as its root: the requester of the
  * turn it carries on, or that turn's own root when it has one, so roots
  * never nest and later work traces back to the person who asked.

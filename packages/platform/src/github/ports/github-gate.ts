@@ -24,6 +24,7 @@ import type {
   GitHubRateLimit,
 } from "../../action/ports/github-api.ts";
 import type { AgentPushedBranches } from "./agent-pushed-branches.ts";
+import type { GitHubMentionApi } from "./github-mention-api.ts";
 
 export type GitHubPermissions = Readonly<Record<string, "read" | "write">>;
 
@@ -52,6 +53,10 @@ export type GitHubWork = {
    * for the session through (`ownPullRequest`).
    */
   pullRequestUrl?: string;
+  /** A pull_request that closes one the session may not have opened. */
+  closesOther?: true;
+  /** merge only: the pull request's number, and the commit it merges. */
+  merges?: { number: number; sha: string };
   /**
    * A workspace owner closes the pull request from the console, with a
    * reason: an owner's end of the session does not refuse it. A stop does.
@@ -197,6 +202,14 @@ const REFUSAL_MESSAGES: Partial<Record<GitHubRefusal, string>> = {
     "An agent has pushed a branch or a tag of this name or merged into it, so an agent starts no workflow on it; if the run is needed, ask a person to start it on GitHub",
   not_own_pull_request:
     "This session did not open the pull request, so this call does not close it. `close_other_pull_request` closes it when a person asked for that",
+  mention_not_permitted:
+    "Whoever wrote the comment on GitHub may not have this done: it takes write access to the repository, a GitHub account linked in Werft and the use of this agent. Say so in your answer, and do not try again",
+  mention_late:
+    "The comment on GitHub that asks for this was written over an hour ago, and the pull request has commits since then that you did not push for it, or may have. Nothing was merged. Say in your answer that it was not merged because of new commits, and that they can call you again if it is still to be merged; do not try again",
+  mention_base_changed:
+    "The pull request is to be merged into another branch than when the comment on GitHub that asks for this was read, or which one it was then is not known, as of a pull request the comment is not on. Nothing was merged. Say in your answer that it was not merged because the branch it goes into may have changed, and that they can call you again in a comment on that pull request if it is still to be merged; do not try again",
+  answers_comment_only:
+    "A comment on GitHub asked for this turn, and `answer_comment` is the only tool that comments on GitHub in it",
 };
 
 export const githubRefusalMessage = (reason: GitHubRefusal): string =>
@@ -317,6 +330,26 @@ export type GitHubSessionContext = {
   neverMerges?: boolean;
   /** No person asked for the turn it runs: it merges nothing in it. */
   unasked?: boolean;
+  /**
+   * The turn it runs goes on for a comment on GitHub: GitHub's number of who
+   * wrote it, and whether they are linked and may use the agent now. A merge
+   * or a close is theirs, whoever first asked for the session's work. `into`:
+   * the pull request it is on and the branch that was to be merged into as it
+   * was read, the one merge it may ask for (null: not known). `late`:
+   * it was written over an hour ago, and merges at most the pull request it is
+   * on, as that was when it was read (null: not known) or with no more than
+   * its own turns pushed since.
+   */
+  mention?: {
+    authorId: number;
+    permitted: boolean;
+    into: { repositoryId: string; number: number; base: string } | null;
+    late?: {
+      read: { repositoryId: string; number: number; headSha: string } | null;
+      /** What its turns pushed in the repository, and GitHub took. */
+      pushes: readonly { ref: string; from: string; to: string }[];
+    };
+  };
   ownerId: string;
   sessionId: string;
   repositoryId: string | null;
@@ -364,7 +397,8 @@ export type GitHubTokenUse =
   | "lockfile_read"
   | "pull_request_checks_read"
   | "dependabot_alerts_read"
-  | "visibility_read";
+  | "visibility_read"
+  | "mention";
 
 /** A new release reading its repository's instruction file. */
 export type GitHubReleaseRead = {
@@ -456,6 +490,35 @@ export interface GitHubDependabotAlertsReadGate {
   dependabotAlertsRead(
     read: GitHubConfigRead,
   ): Promise<Pick<GitHubApi, "getDependabotAlerts"> | null>;
+}
+
+/**
+ * What reading the texts that call the App takes, and answering them where
+ * they are. It writes no contents: a merge or a push is a session's.
+ */
+export const MENTION_PERMISSIONS: GitHubPermissions = Object.freeze({
+  actions: "read",
+  checks: "read",
+  contents: "read",
+  issues: "write",
+  pull_requests: "write",
+});
+
+export interface GitHubMentionGate {
+  /**
+   * An API holding a `MENTION_PERMISSIONS` token, asked for as a config read
+   * is: by the repository's author App. `beforeWrite` as for
+   * `GitHubConnection.writeApi`. Null where no App registered in Werft
+   * serves the repository on github.com.
+   */
+  mentionWork(
+    at: GitHubConfigRead,
+    beforeWrite: () => Promise<void>,
+  ): Promise<{
+    api: GitHubMentionApi;
+    repo: RepoRef;
+    connectionId: string;
+  } | null>;
 }
 
 /** The reads a conversation turn's token is granted for. */
@@ -557,7 +620,8 @@ export type GitHubGateReceipt = {
     | "dispatch_workflow"
     | "rerun_workflow"
     | "review_pull_request"
-    | "merge_pull_request";
+    | "merge_pull_request"
+    | "answer_comment";
   status: "succeeded" | "failed";
   result: Record<string, unknown>;
   error: { code: "GITHUB_REFUSED"; message: string } | null;
@@ -652,6 +716,10 @@ export interface GitHubConnection {
     repo: RepoRef,
     issued: GitCredential,
   ): GitHubApi;
+  /** `writeApi`, with what answering a mention reads and writes besides. */
+  mentionApi?(
+    ...of: Parameters<GitHubConnection["writeApi"]>
+  ): GitHubMentionApi;
   api(repo: RepoRef, credential: GitCredential): GitHubApi;
 }
 

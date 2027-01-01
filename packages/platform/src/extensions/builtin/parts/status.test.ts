@@ -654,9 +654,9 @@ describe("[보안] who is told what of an agent's standing", () => {
       setup: {
         path: `/agents/${AGENT}?tab=${tab}`,
         menu: {
-          en: `Manage agents > this agent > ${name}`,
-          ko: expect.stringContaining("에이전트 관리 > 이 에이전트 > "),
-          ja: expect.stringContaining("エージェント管理 > このエージェント > "),
+          en: `Agents > this agent > ${name}`,
+          ko: expect.stringMatching(/^에이전트 > 이 에이전트 > /),
+          ja: expect.stringMatching(/^エージェント > このエージェント > /),
         },
       },
     });

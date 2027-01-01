@@ -4,6 +4,7 @@ import {
   canonicalJsonOfJson,
   LEGACY_WORKER_MCP_SERVERS,
   type McpRefusal,
+  mcpBrandOf,
   SESSION_WORKSPACE_MCP_SERVERS_MAX,
   type UserId,
   type WorkspaceMcpLeftOut,
@@ -72,6 +73,7 @@ import {
 import { holdAttemptFence } from "./fence.ts";
 import { recordMcpRefusal } from "./mcp-egress.ts";
 import { insertReceipt, unlinkedReceipt } from "./receipt-writes.ts";
+import { mentionIdOf } from "./request-places.ts";
 import {
   allowedBeforeConnecting,
   ownAccountHolder,
@@ -490,7 +492,8 @@ type ListedServer = Parameters<typeof toolRulesOf>[0] & {
  * is refused, whatever the snapshot listed. A look-around run (`readsOnly`)
  * reads only, whatever an owner allowed: a tool the server did not mark
  * read-only is refused in its turn and for as long as the attempt that ran it
- * lasts.
+ * lasts. So is one of GitHub's own server in a turn a comment there asked for
+ * (`onGitHub`): what that writes is the App's, which calls no agent.
  */
 function callableTools(
   started: WorkspaceMcpStart["servers"][number],
@@ -499,6 +502,7 @@ function callableTools(
     releaseDeny: readonly string[];
     agentBlocked: readonly string[];
     readsOnly: boolean;
+    onGitHub: boolean;
   },
 ): WorkspaceMcpCallableTools {
   const prefix = `mcp__${started.name}__`;
@@ -510,10 +514,15 @@ function callableTools(
     rules === null
       ? new Map()
       : blockedWorkspaceMcpTools(started.name, kept, rules, by.agentBlocked);
-  if (rules !== null && by.readsOnly) {
+  const readsFor = by.readsOnly
+    ? "look_around"
+    : by.onGitHub
+      ? "github_comment"
+      : null;
+  if (rules !== null && readsFor !== null) {
     for (const tool of kept) {
       if (!blocked.has(tool) && mcpToolKind(rules, bare(tool)) === "write") {
-        blocked.set(tool, "look_around");
+        blocked.set(tool, readsFor);
       }
     }
   }
@@ -637,7 +646,13 @@ export function createPostgresWorkspaceMcpEgressStore(
       const agentBlocked = await agentBlockedToolsOf(db, release.agentId, [
         started.id,
       ]);
+      const goesOn =
+        ran.own.find((turn) => turn.status === "running") ?? ran.own.at(-1);
       const by = {
+        onGitHub:
+          row !== undefined &&
+          mcpBrandOf(row.url) === "github" &&
+          mentionIdOf(goesOn?.requesterAuth) !== null,
         releaseDeny: release.deny,
         agentBlocked: agentBlocked.get(started.id) ?? [],
         readsOnly: await attemptReadsOnly(db, {

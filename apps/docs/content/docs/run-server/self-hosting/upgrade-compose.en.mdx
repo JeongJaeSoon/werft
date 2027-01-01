@@ -139,6 +139,275 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-si
 
 <NextRelease />
 
+<a id="v090-다음-판으로-올릴-때" />
+### Upgrading past `v0.9.0`
+
+**The rollback floor of this release is `v0.8.0`.** If you upgrade straight from `v0.7.0` or `v0.6.21`, you cannot roll back to the release you ran. The only way back is to restore the backup you took before the upgrade. The upgrade floor is still `v0.6.21`.
+
+#### Release that changes who hides and deletes a conversation [#대화를-숨기고-삭제하는-사람이-바뀌는-릴리스]
+
+People hide and restore their own one-to-one conversations themselves, at once. Owners delete, choosing one reason, and are not asked for their password again. Who does what is in [Hidden conversations](/hidden-conversations#who).
+
+- **Before you upgrade, deal with the requests to hide that are waiting.** An owner opens **Requests to hide** under **Sessions > Hidden conversations** and hides each one or presses **Don't hide**. This release has no requests and no list of them. The ones left are not hidden by themselves, and whoever asked is not told. If it is their own one-to-one conversation, they hide it themselves after the upgrade.
+- **Tell members who hides and restores a one-to-one conversation.** Owners can no longer hide someone else's. They can delete it once they are sent its link.
+- Conversations already hidden and deletions already scheduled carry on, with the same sessions and the same time. Who restores or cancels follows the new table: a one-to-one conversation that an owner hid before is now restored by the person whose it is.
+- A new agent starts with memory on and empty. You can turn it off as you create it. The settings of existing agents do not change.
+- These API operations are removed: `POST /v1/workspace/hidden-conversations/{id}/deletion`, `GET /v1/workspace/conversation-hide-requests`, `POST /v1/workspace/conversation-hide-requests/{id}/refuse`, `POST /v1/conversation-hide-requests`, `DELETE /v1/conversation-hide-requests/{id}`. A deletion is scheduled with `POST /v1/workspace/conversation-deletions`. `POST /v1/workspace/hidden-conversations/{id}/restore` takes a JSON body.
+- The request screens and the address of a hidden conversation's deletion screen (`/sessions/hidden/<id>/delete`) are removed too. Refresh consoles that were open before the upgrade. Upgrade the API and the web together.
+- You can roll back to `v0.9.0`. Hidden conversations stay hidden, and scheduled deletions happen at their time. While you are rolled back, the rules of `v0.9.0` apply: the primary owner restores a one-to-one conversation its person hid, and requests nobody dealt with are listed again.
+
+#### Release that lets a session whose resume failed go on [#재개하다-실패해-멈춘-세션을-이어-가는-릴리스]
+
+Read this only if your installation has a session that stopped in "Needs recovery" because its checkpoint could not be restored when it was resumed from a pause. The same goes for one that stopped as it resumed because someone answered the request it waited on, or sent a message to a session paused for heavy token use. Up to `v0.9.0`, such a session does not offer **Open again**. From this release on it does, and a session that an earlier release already left stopped goes on after you upgrade, too.
+
+- **Before you upgrade**, do not choose **Start over** on such a session, and leave it as it is. Starting over does not bring back changes in the workspace that were not pushed.
+- **After you upgrade**, fix what made the restore fail, and choose **Open again** on the session's page. Through the API, send `retry_restore` ([Recovery](/run-server/self-hosting/recover)). The session goes on from its checkpoint, and changes that were not pushed come back as far as the checkpoint holds them. Answers and messages it already received are kept and handled next.
+- For a session that you resumed while rolled back to `v0.8.0`, upgrading to this release removes the cause, so there is nothing else to fix.
+- You can roll back to `v0.9.0`. The database does not change. While rolled back, such a session does not offer the button, and it does again after you upgrade.
+
+**If you rolled back and upgraded again, confirm that the server and the worker are both on the new release before you choose it.** Run this from the checkout of the release you upgraded to.
+
+```bash
+scripts/test-ops.sh status
+```
+
+The `IMAGE` of the server containers, and `images.control_host`, `images.egress_proxy` and `images.worker` on the `release:` line, must match the release file you upgraded with, and there must be no `UNFINISHED upgrade to:` line. If you chose it before you confirmed this, wait until you see the pending reply end in failure, then send the message again. A message sent before that can fail along with it. This can take a few minutes even after you have confirmed the new release.
+
+#### Release that saves only the settings you changed [#바꾼-설정만-저장하는-릴리스]
+
+The console saves only the settings you changed. If someone else changed them after you opened the page, it saves nothing and tells you. The database does not change.
+
+- After you upgrade, refresh the console tabs you had open. In a tab that was not refreshed, some settings are not saved and a message says the request could not be handled. What you wrote stays in place, so copy it and then refresh. This is so for the managing team, an agent's instructions, model and tools, attached skills, the web search domain list, what a model costs, the other addresses for package files and the requests a secret is attached to.
+- If a script changes these settings with a console sign-in, have it send what it read as well. Without that, a change to something other than what is saved answers `409`. The changelog names the field of each request.
+- You can roll back to `v0.9.0`. There is nothing to do when you roll back.
+
+#### Release that says one word for a session's state [#세션의-상태를-낱말-하나로-보이는-릴리스]
+
+There is nothing you must do when you upgrade.
+
+- It adds two nullable columns (`session_cleanups.cause`, `turns.edited_message`). Existing rows are not changed. If a lock is not free within `30` seconds (`5` for `turns`), the migration stops, and running it again carries on.
+- If you upgrade the API and the web separately, upgrade the API first. An earlier API does not know what the new screens ask for.
+- You can roll back to `v0.9.0`. The added columns stay.
+
+#### Release that drops unused tables and columns from the database [#쓰지-않는-표와-열을-db에서-지우는-릴리스]
+
+This release drops 10 tables and 16 columns that features removed in earlier releases left in the database. **You cannot bring back what is dropped.** It does not return when you roll back to `v0.9.0`, and stays only in a backup you took before the upgrade. The upgrade does not stop when they hold values. Conversations, agents and their settings, audit records, usage, and cost all stay.
+
+The following held values that a person set or that you may want as a record. `v0.9.0` reads none of them.
+
+| What | Dropped table or column |
+| --- | --- |
+| The format and template of pull request text, set per agent | `agent_pull_request_settings` |
+| The workspace's settings for pull request text | `github_workspace_settings.pull_request`, `pull_request_revision` |
+| The model families written on a model connection | `provider_connections.model_families` |
+| Automatic moves to a newer model turned off, and why a move failed | `agents.auto_model_migration`, `model_migration_failed_revision`, `model_migration_failure`, `model_migration_failed_at` |
+| The most days of an operator API key and of an organization API key | `login_settings.operator_key_max_days`, `org_admin_key_max_days` |
+| The note on a version of an agent's settings | `agent_releases.note` |
+| Records of agent memory a person confirmed and moved | `memory_candidates`, `memory_candidate_releases`, `memory_promotions`, `memory_derivations`, `memory_tombstones` |
+
+The rest held values the server wrote for itself, so there is nothing to keep: `bootstrap_token_uses`, `judgment_buffer_overflows`, `slack_thread_bot_turns`, `workers`, `provider_connections.auto_mode`, `provider_usage.first_header_ms`, `session_event_archives.activity`, `session_event_archives.activity_through`, `session_links.visibility`, `agent_github_settings.push_approval`.
+
+The most days of an API key counted only when a key was made. Keys that exist keep their expiry date.
+
+**Before you upgrade, check whether there are values.** Save this as `count.sql`.
+
+```sql
+SELECT place, count FROM (
+  SELECT 'agent_pull_request_settings' AS place, count(*) AS count FROM agent_pull_request_settings
+  UNION ALL
+  SELECT 'github_workspace_settings.pull_request', count(*) FROM github_workspace_settings WHERE pull_request IS NOT NULL
+  UNION ALL
+  SELECT 'provider_connections.model_families', count(*) FROM provider_connections WHERE model_families IS NOT NULL
+  UNION ALL
+  SELECT 'agents.auto_model_migration', count(*) FROM agents WHERE NOT auto_model_migration OR model_migration_failure IS NOT NULL
+  UNION ALL
+  SELECT 'login_settings', count(*) FROM login_settings WHERE operator_key_max_days IS DISTINCT FROM 365 OR org_admin_key_max_days IS DISTINCT FROM 90
+  UNION ALL
+  SELECT 'agent_releases.note', count(*) FROM agent_releases WHERE note IS NOT NULL
+  UNION ALL
+  SELECT 'memory_candidates', count(*) FROM memory_candidates
+  UNION ALL
+  SELECT 'memory_candidate_releases', count(*) FROM memory_candidate_releases
+  UNION ALL
+  SELECT 'memory_promotions', count(*) FROM memory_promotions
+  UNION ALL
+  SELECT 'memory_derivations', count(*) FROM memory_derivations
+  UNION ALL
+  SELECT 'memory_tombstones', count(*) FROM memory_tombstones
+) AS kept
+WHERE count > 0
+ORDER BY place;
+```
+
+```bash
+docker exec -i '<postgres-container>' \
+  sh -c 'psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < count.sql
+```
+
+**If it prints no line, there is no value to take out.** If it prints lines and you want to keep those values, save this as `take-out.sql` and take them out before you upgrade. Each line is one value: where it was, and its JSON.
+
+```sql
+SELECT 'agent_pull_request_settings' AS place, to_jsonb(t) AS value FROM agent_pull_request_settings t
+UNION ALL
+SELECT 'github_workspace_settings.pull_request', jsonb_build_object('workspace_id', workspace_id, 'pull_request', pull_request, 'pull_request_revision', pull_request_revision) FROM github_workspace_settings WHERE pull_request IS NOT NULL
+UNION ALL
+SELECT 'provider_connections.model_families', jsonb_build_object('id', id, 'model_families', model_families) FROM provider_connections WHERE model_families IS NOT NULL
+UNION ALL
+SELECT 'agents.auto_model_migration', jsonb_build_object('id', id, 'name', name, 'auto_model_migration', auto_model_migration, 'model_migration_failed_revision', model_migration_failed_revision, 'model_migration_failure', model_migration_failure, 'model_migration_failed_at', model_migration_failed_at) FROM agents WHERE NOT auto_model_migration OR model_migration_failure IS NOT NULL
+UNION ALL
+SELECT 'login_settings', jsonb_build_object('operator_key_max_days', operator_key_max_days, 'org_admin_key_max_days', org_admin_key_max_days) FROM login_settings WHERE operator_key_max_days IS DISTINCT FROM 365 OR org_admin_key_max_days IS DISTINCT FROM 90
+UNION ALL
+SELECT 'agent_releases.note', jsonb_build_object('id', id, 'agent_id', agent_id, 'note', note) FROM agent_releases WHERE note IS NOT NULL
+UNION ALL
+SELECT 'memory_candidates', to_jsonb(t) FROM memory_candidates t
+UNION ALL
+SELECT 'memory_candidate_releases', to_jsonb(t) FROM memory_candidate_releases t
+UNION ALL
+SELECT 'memory_promotions', to_jsonb(t) FROM memory_promotions t
+UNION ALL
+SELECT 'memory_derivations', to_jsonb(t) FROM memory_derivations t
+UNION ALL
+SELECT 'memory_tombstones', to_jsonb(t) FROM memory_tombstones t;
+```
+
+```bash
+docker exec -i '<postgres-container>' \
+  sh -c 'psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < take-out.sql > old-values.txt
+```
+
+**If you made views, foreign keys, triggers or functions of your own in this database, find the ones that depend on what is dropped.** If you made none, there is nothing to do. If you did, save this as `find-own.sql` and run it before you upgrade.
+
+```sql
+WITH gone AS (
+  SELECT to_regclass('public.' || split_part(name, '.', 1)) AS rel, nullif(split_part(name, '.', 2), '') AS col
+  FROM unnest(ARRAY[
+    'agent_pull_request_settings', 'bootstrap_token_uses', 'judgment_buffer_overflows', 'memory_candidate_releases',
+    'memory_candidates', 'memory_derivations', 'memory_promotions', 'memory_tombstones', 'slack_thread_bot_turns', 'workers',
+    'agent_github_settings.push_approval', 'agent_releases.note', 'agents.auto_model_migration',
+    'agents.model_migration_failed_at', 'agents.model_migration_failed_revision', 'agents.model_migration_failure',
+    'github_workspace_settings.pull_request', 'github_workspace_settings.pull_request_revision',
+    'login_settings.operator_key_max_days', 'login_settings.org_admin_key_max_days',
+    'provider_connections.auto_mode', 'provider_connections.model_families', 'provider_usage.first_header_ms',
+    'session_event_archives.activity', 'session_event_archives.activity_through', 'session_links.visibility'
+  ]) AS name
+), target AS (
+  SELECT 'pg_class'::regclass AS class, rel::oid AS id, NULL::int AS sub FROM gone WHERE col IS NULL
+  UNION ALL
+  SELECT 'pg_class'::regclass, rel::oid, a.attnum FROM gone JOIN pg_attribute a ON a.attrelid = rel AND a.attname = col
+  UNION ALL
+  SELECT 'pg_type'::regclass, t.oid, NULL FROM gone JOIN pg_type r ON r.typrelid = rel JOIN pg_type t ON t.oid IN (r.oid, r.typarray) WHERE col IS NULL
+), held AS (
+  SELECT d.* FROM pg_depend d JOIN target ON d.refclassid = class AND d.refobjid = id AND (sub IS NULL OR d.refobjsubid = sub)
+)
+SELECT DISTINCT pg_describe_object(classid, objid, objsubid) AS yours, pg_describe_object(refclassid, refobjid, refobjsubid) AS uses
+FROM held h
+WHERE deptype = 'n' AND NOT EXISTS (
+  SELECT FROM held own WHERE (own.classid, own.objid, own.objsubid) = (h.classid, h.objid, h.objsubid) AND own.deptype <> 'n'
+)
+ORDER BY yours, uses;
+```
+
+```bash
+docker exec -i '<postgres-container>' \
+  sh -c 'psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < find-own.sql
+```
+
+- Each line names one thing you made and the table or column it depends on. A view is shown as `rule _RETURN on view <name>`. If it prints no line, there is nothing to do.
+- Before you upgrade, remove what it prints, or change it so that it does not use that table or column. If one is left, migrate stops with `cannot drop`. Find it with this SQL, fix it, and run the same command again: the upgrade goes on from there.
+- An `upgrade` that also changes the worker image stops api, slack, scheduler, reconciler, maintenance and then runs migrate. If the migration stops because a view of your own is left or a lock could not be taken, the server stays down until you fix it and run the same command again. So run `find-own.sql` before you upgrade.
+- A function that only names a table or column inside its body is not printed and does not stop migrate. It fails when it is called after the upgrade, so change it yourself.
+- Releases from `v0.8.0` on do not use what is dropped. You cannot roll back to a release before `v0.8.0`.
+
+#### Release that adds Google Slides and a default folder [#google-슬라이드와-기본-저장-폴더를-더하는-릴리스]
+
+Agents make and edit tables and slides in Google Sheets and Google Slides. Nothing has to be done when you upgrade, and the Drive, Docs and Sheets tools in use now keep working without slides.
+
+- A company that already connected Google Drive turns on two more APIs in Google Cloud and reads the tools again to use slides. [Turn on slides](/integrations/google-drive#slides) has the steps.
+- If your firewall narrows where the server can go, open `slidesmcp.googleapis.com`.
+- To have tables asked for in public channels made in Google, set a [default folder](/integrations/google-drive#default-folder). Without one they come as files, as before.
+- If you serve the console separately, upgrade the api and the egress proxy before the web.
+
+You can roll back to `v0.9.0`. The new column stays, and the slides tools and the default folder are not used while rolled back. If you disconnect or change a Google account in the meantime, check the default folder after you upgrade again.
+
+#### Release that removes the old addresses of the Slack conversation switch and unused response fields [#slack-대화-스위치의-옛-주소와-쓰지-않는-응답-필드를-지우는-릴리스]
+
+This release removes from the API the addresses that got new names in an earlier release, and response fields that no longer have a value. **If you have a program that calls the Werft API, change it by the table below before you upgrade.** The new addresses answer from `v0.8.0` on, so you can switch early. If you use only the console and Slack, there is nothing to do.
+
+| Where | Removed | Use instead |
+| --- | --- | --- |
+| Addresses of the Slack conversation switch | `/v1/agents/{id}/slack/notice`, `/v1/agents/{id}/slack/notice/rollout` (now `404`) | `/v1/agents/{id}/slack/conversation`, `/v1/agents/{id}/slack/conversation/rollout` |
+| An agent | `audience_limited` (it was always `true`) | Nothing. `audience_limited` in a session's sharing (`GET /v1/sessions/{id}/share`) stays |
+| `target` in `GET /v1/watches` and `GET /v1/sessions/{id}/restarts` | `branch` | `repository`, `pull_request_number`, `commit_sha` |
+
+- `branch` had a value only on an old wait for a push whose pull request was never opened. If one is left, the console shows it under **Watching** by its repository and what it waits for, without the branch name.
+- Reload any console that was open during the upgrade.
+- You can roll back as far as `v0.8.0`.
+
+#### Release whose look-arounds can have their places chosen later [#볼-곳을-나중에-고르는-둘러보기-릴리스]
+
+A look-around routine made in Slack by naming only a channel starts with no place to look at, and looks from the first run after a workspace owner or an agent manager picks a channel. There is nothing to do when you upgrade.
+
+- It widens one check (CHECK) on `routines` and one on `task_proposals`. Existing rows are not changed.
+- You can roll back to `v0.9.0`. Before you do, pause each look-around routine whose places read "Nothing chosen yet", or pick channels for it. If you leave one on, the earlier release records each of its runs as failed because a place could not be read, and pauses the routine after three in a row. It calls no model.
+- While rolled back, "Nothing to look at, not started" reads "Nothing changed, not started", and proposals not posted because the home channel is archived are not listed. After you upgrade again they read as before.
+
+#### Release whose work sessions look again at a set time [#작업-세션이-정한-때에-다시-보는-릴리스]
+
+Ask a work session to look again in three hours, and the server keeps the time and carries on the same session then. There is nothing to do when you upgrade.
+
+- It adds two columns (`due_at`, `due_check_at`) and an index to the `agent_waits` table, and the time a person renamed a session (`title_renamed_at`) to `sessions`. Existing rows are not changed.
+- You can roll back to `v0.9.0`. Leave the columns as they are. The earlier release does not wake what was set in this one. Its screens show it as waiting for a reply in the thread, and it cannot be turned off there. If you upgrade again within 24 hours of the set time, the session still looks, late. After that it ends without looking, and the person who asked is told.
+
+#### Release that brings the Werft Assistant [#werft-비서를-켤-수-있는-릴리스]
+
+From this release a workspace can turn on one assistant. Nothing changes while it is not turned on, and the assistant's Slack app is not made.
+
+- **Turn it on once every api, scheduler, worker and egress proxy runs this release.** Do not turn it on during the upgrade.
+- **To go back to `v0.9.0` once the assistant is on, stop the assistant first.** Click **Emergency stop** in its settings, and do not lift the stop while you are on `v0.9.0`. `v0.9.0` treats the assistant as any other agent and would open sessions without the assistant's rules. While it is stopped no new session opens, and each session there is seen only by its own person. Lift the stop after you are back on this release.
+- While you are on `v0.9.0`, the assistant shows in the list of agents and in the list of agents with no manager. Leave it as it is and give it no team or manager. You can see and change your other agents as before.
+- Do not delete the assistant in order to go back. That ends everyone's talks and removes their memory and routines. If it was never turned on, you can go back to `v0.9.0` as you are.
+
+#### Release that renames the Werft app in Slack [#slack의-werft-앱-이름이-바뀌는-릴리스]
+
+After the upgrade, Werft itself changes the name and description of the Werft app it already made. There is no app to create, install or approve again.
+
+- **The name follows the primary owner's display language.** It is `Werft Notifications` in English or when no language is chosen, `Werft 通知` in Japanese, and the Korean name in Korean. For the Korean or Japanese name, have the primary owner choose the display language in the console before the upgrade. Notices go on even if none is chosen, and choosing one later changes the name within an hour.
+- When the App Configuration Token cannot be used, the app keeps its earlier name and notices go on. The reason shows under **Workspace settings > Connections > Slack** in the console, and adding the token again changes the name.
+- You can go back to `v0.9.0`. The new app name stays in Slack and notices go on.
+
+#### Release that adds a team's conversation with its agent to the server [#팀과-에이전트의-대화를-서버에-더하는-릴리스]
+
+Nothing has to be done when you upgrade, and nothing changes in the console or in Slack. The server gains a conversation that an agent shares with its managing team, and an API that goes on from an ended session. No screen uses them yet.
+
+You can roll back to `v0.9.0`. The new table and column stay, and are not used while rolled back. If you made a team's conversation through the new API before that, it is not shown while rolled back, and the sessions opened from it stay in the session list. After you upgrade again, the conversation is there as before.
+
+#### Release that goes on with the reviews and CI of its PRs [#연-pr의-리뷰와-ci를-이어서-고치는-릴리스]
+
+When a review comes in or CI fails on a PR an agent opened, the session that has the PR goes on to fix it by itself. There is nothing you must do when you upgrade.
+
+- After the upgrade it also goes on with new CI failures of PRs that were already open, and the cost comes out of the agent's monthly budget. On a PR where you do not want that, press **Turn off auto-replies** on the session's **this session's PR** card. A PR whose wait for reviews was turned off before stays off.
+- A GitHub App you made before needs no change: Werft reads about once a minute and goes on from there. To have it go on within seconds, [add the permissions and events to the App](/integrations/github#follow-events).
+- It creates the table `github_work` and copies into it the PRs that wait for a review now. It widens one check (CHECK) on `inbound_events`. Existing rows are not changed.
+- You can roll back to `v0.9.0`. Leave the table as it is. While rolled back, sessions go on with reviews as before and not with failed CI. A PR taken over in this release stays with the session that waits on it.
+
+#### Release that reads Dependabot alerts [#dependabot-알림을-읽는-릴리스]
+
+From this release, the package security screen also shows the vulnerabilities Dependabot found. Nothing has to be done when you upgrade. The GitHub App you already use does not have this permission, so everything else works as before and the screen shows how to add it.
+
+- To use it, [give the App read access to Dependabot alerts](/integrations/github#dependabot-alerts). An owner of each organization or account where the App is installed then approves it on GitHub.
+- Automatic updates that are already on do not start to include the packages Dependabot found. They do once an owner selects **Change** for the automatic updates on the package security screen, checks the notice channel and saves. Everyone in that channel will then see that repository's vulnerabilities.
+- If you serve the console (web) separately, upgrade the api before the web. The new console cannot open the **Security updates** tab of package security against an earlier api.
+- You can go back to `v0.9.0`. The new table and column can stay.
+
+#### Release that disables people your login provider deactivated [#회사-로그인-서비스에서-비활성화된-사람을-werft에서도-비활성화하는-릴리스]
+
+Each login provider can now have **Automatic deactivation**. With it on, people your company deactivates at that provider are disabled in Werft too, and come back when they are reactivated. It starts off, and nothing changes until you turn it on. Nothing has to be done when you upgrade.
+
+- [Disable people as their company accounts are](/run-server/self-hosting/sso#auto-deactivation) says how to turn it on and how long each provider takes.
+- To connect OneLogin, Okta or Microsoft Entra ID, what is under `/v1/scim/v2/` of `CONSOLE_ORIGIN` has to be reachable from the internet over HTTPS. For Google Workspace it is Werft that asks, so nothing has to be opened, but the server has to reach `admin.googleapis.com`.
+
+You can roll back to `v0.9.0`. The new tables stay. While rolled back, people deactivated at the company are not disabled by themselves, so disable them yourself. People already disabled stay disabled, and an owner can re-enable them while rolled back.
+
 <a id="v080-다음-판으로-올릴-때" />
 ### Upgrading past `v0.8.0`
 

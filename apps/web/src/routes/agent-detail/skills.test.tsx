@@ -516,7 +516,8 @@ describe("에이전트의 스킬", () => {
     await within(await rowOf("pdf")).findByRole("combobox");
     const notes = await rowOf("notes");
     expect(within(notes).getAllByText("워크스페이스")).toHaveLength(1);
-    expect(within(notes).getAllByText("v1")).toHaveLength(1);
+    // Its cell, and a phone's line.
+    expect(within(notes).getAllByText("v1")).toHaveLength(2);
     expect(await switchOf("notes")).toHaveProperty("disabled", true);
     for (const name of ["pdf", "xlsx"])
       expect(

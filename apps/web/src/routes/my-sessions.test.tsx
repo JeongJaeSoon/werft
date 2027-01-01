@@ -13,8 +13,13 @@ import {
   waitEvent,
   watchServer,
 } from "../test-support/fake-watches.ts";
-import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
+import {
+  workAgent,
+  workSession,
+  workSessionDetail,
+} from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
+import { rowMenuOf } from "../test-support/session-parts.ts";
 import { mySessionsSearch } from "./my-sessions.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
@@ -362,6 +367,42 @@ describe("my sessions (/my-sessions)", () => {
     expect(panel().getByRole("link", { name: "세션 열기" })).toBeTruthy();
   });
 
+  test("picking an agent keeps to my sessions with it, in the list and in the tabs' counts, through a change of tab", async () => {
+    const user = await setupUser();
+    const agent = workAgent("리뷰 도우미");
+    const { api, history } = renderAt("/my-sessions", {
+      ...server(five()).routes,
+      "GET /v1/agents": () => json(200, { items: [agent], next_cursor: null }),
+    });
+    const select = await screen.findByRole("combobox", { name: "에이전트" });
+    await within(select).findByRole("option", { name: "리뷰 도우미" });
+    await user.selectOptions(select, agent.id);
+    await waitFor(() =>
+      expect(history.location.search).toBe(`?agent_id=${agent.id}`),
+    );
+    const last = (path: string) =>
+      new URLSearchParams(
+        api.calls
+          .filter(
+            (call) =>
+              call.path === path &&
+              /limit=50|by=state/.test(call.search) &&
+              call.search.includes("relation=started"),
+          )
+          .at(-1)?.search,
+      );
+    await waitFor(() => {
+      expect(last("/v1/sessions").get("agent_id")).toBe(agent.id);
+      expect(last("/v1/sessions/counts").get("agent_id")).toBe(agent.id);
+    });
+    await user.click(await screen.findByRole("tab", { name: /^종료/ }));
+    await waitFor(() =>
+      expect(history.location.search).toBe(`?tab=ended&agent_id=${agent.id}`),
+    );
+    await user.selectOptions(select, "all");
+    await waitFor(() => expect(history.location.search).toBe("?tab=ended"));
+  });
+
   test("a session of an agent out of the viewer's sight says so in place of a name", async () => {
     renderAt(
       "/my-sessions",
@@ -570,14 +611,133 @@ describe("my sessions (/my-sessions)", () => {
     expect(document.activeElement?.tagName).toBe("A");
   });
 
-  test("each row takes one Tab stop", async () => {
+  test("each row takes one Tab stop, and its menu beside it", async () => {
     renderAt("/my-sessions", server(five()).routes);
     for (const row of within(await table())
       .getAllByRole("row")
       .slice(1, -1)) {
-      expect(row.querySelectorAll("a, button, [tabindex='0']")).toHaveLength(1);
+      expect(
+        Array.from(row.querySelectorAll("a, button, [tabindex='0']")).map(
+          ({ tagName }) => tagName,
+        ),
+      ).toEqual(["A", "BUTTON"]);
     }
   });
+
+  test("a row's menu asks what may be done only once opened, hides in place without picking the row, and takes it back", async () => {
+    const sessions = [...five()];
+    const gone = sessions[2] as SessionSummary;
+    const id = crypto.randomUUID();
+    const hidden = "/v1/workspace/hidden-conversations";
+    let out = false;
+    const app = renderAt("/my-sessions", {
+      ...server(sessions).routes,
+      "GET /v1/sessions": () =>
+        json(200, {
+          items: sessions.filter((one) => !out || one !== gone),
+          next_cursor: null,
+        }),
+      "GET /v1/conversation-hiding": () =>
+        json(200, { may_hide: true, may_delete: false, hidden: null }),
+      [`POST ${hidden}`]: () => {
+        out = true;
+        return json(201, {
+          id,
+          state: "hidden",
+          hidden_at: SET_AT,
+          hidden_by_user_id: null,
+          delete_reason: null,
+          delete_after: null,
+          deleted_at: null,
+          deletion_released_at: null,
+          name_id: gone.id,
+          restorable: true,
+          conversation: null,
+        });
+      },
+      [`POST ${hidden}/${id}/restore`]: () => {
+        out = false;
+        return new Response(null, { status: 204 });
+      },
+    });
+    const all = await titles();
+    const asks = () =>
+      app.api.calls.filter(({ path }) => path === "/v1/conversation-hiding");
+    const picked = () =>
+      document.querySelector("tr[data-selected] a")?.textContent;
+    const before = picked();
+    expect(before).toBe("답을 기다림");
+    expect(asks()).toHaveLength(0);
+    const menu = await rowMenuOf("줄 서 있음");
+    expect(asks()).toHaveLength(1);
+    const user = await setupUser();
+    await user.click(menu);
+    await user.click(
+      within(menu).getByRole("menuitem", { name: "대화 숨기기" }),
+    );
+    await waitFor(async () =>
+      expect(await titles()).toEqual(all.filter((one) => one !== "줄 서 있음")),
+    );
+    expect(app.history.location.pathname).toBe("/my-sessions");
+    expect(picked()).toBe(before);
+    await user.click(await screen.findByRole("button", { name: "되돌리기" }));
+    await waitFor(async () => expect(await titles()).toEqual(all));
+  });
+
+  test.each([
+    ["hidden", null, /^이미 숨긴 대화입니다\.$/],
+    [
+      "booked for deletion",
+      "2027-01-08T05:20:00.000Z",
+      /^이미 삭제가 예약된 대화입니다\. .*1월 8일.*에 글을 삭제합니다\.$/,
+    ],
+  ])(
+    "the menu of a row %s since the list was read says so, not that it is not allowed, and reads the list again",
+    async (_, delete_after, words) => {
+      const sessions = [...five()];
+      const gone = sessions[2] as SessionSummary;
+      let out = false;
+      renderAt("/my-sessions", {
+        ...server(sessions).routes,
+        "GET /v1/sessions": () =>
+          json(200, {
+            items: sessions.filter((one) => !out || one !== gone),
+            next_cursor: null,
+          }),
+        "GET /v1/conversation-hiding": () => {
+          out = true;
+          return json(200, {
+            may_hide: false,
+            may_delete: false,
+            hidden: {
+              id: null,
+              hidden_at: SET_AT,
+              restored_by: "you",
+              delete_after,
+              deletion: null,
+              in_slack: false,
+            },
+          });
+        },
+      });
+      const all = await titles();
+      const user = await setupUser();
+      await user.click(
+        await screen.findByRole("button", { name: "대화 메뉴: 줄 서 있음" }),
+      );
+      await waitFor(async () =>
+        expect(await titles()).toEqual(
+          all.filter((one) => one !== "줄 서 있음"),
+        ),
+      );
+      await waitFor(() =>
+        expect(
+          document.querySelector("[data-slot=toast]")?.textContent,
+        ).toMatch(words),
+      );
+      expect(document.body.textContent).not.toContain("권한이 없습니다");
+    },
+  );
 });
 
 describe("the address", () => {

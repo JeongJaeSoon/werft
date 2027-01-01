@@ -258,8 +258,8 @@ describe("ApprovalCard", () => {
     const deny = view.getByRole("button", { name: "Deny" });
 
     expect(allow.parentElement?.classList.contains("mt-1")).toBe(true);
-    expect(allow.classList.contains("px-2.5")).toBe(true);
-    expect(deny.classList.contains("px-2.5")).toBe(true);
+    expect(allow.classList.contains("px-3")).toBe(true);
+    expect(deny.classList.contains("px-3")).toBe(true);
     // The allow button keeps a transparent 1px border so both buttons are as
     // wide as the deny one; deny draws the stronger border color.
     expect(allow.classList.contains("border")).toBe(true);

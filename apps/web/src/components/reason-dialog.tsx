@@ -147,7 +147,7 @@ function ReasonForm({
       <DialogHeader className="text-left">
         <DialogTitle className="[overflow-wrap:anywhere]">{title}</DialogTitle>
         <DialogDescription asChild>
-          <div className="grid gap-1.5">{body}</div>
+          <div className="grid gap-2">{body}</div>
         </DialogDescription>
       </DialogHeader>
       {record}

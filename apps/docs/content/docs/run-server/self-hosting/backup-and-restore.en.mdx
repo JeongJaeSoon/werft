@@ -70,7 +70,7 @@ For a restore you will run in production, go in this order.
 2. Stop the original installation's API, workers, and cleanup jobs. What you delete there after this is not copied.
 3. Restore while the original bucket can be read. The restore copies the deletion records to the new bucket.
 4. Check the API log for records it could not apply. If there is a warning or error naming a record, check in the console whether that conversation shows again, and hide it.
-5. Check scheduled deletions of hidden conversations. **A restore can call them off, and if you put the database and object store back together, a deletion you cancelled can run again.** The primary owner cancels the unwanted ones under **Sessions > Hidden conversations** and schedules the needed ones again.
+5. Check scheduled deletions of hidden conversations. **A restore can call them off, and if you put the database and object store back together, a deletion you cancelled can run again.** The primary owner cancels the unwanted ones under **All sessions > Hidden conversations** and schedules the needed ones again.
 6. If you had removed a Slack app and installed it again, install it again right away. Once its cleanup day passes, that app's conversations are deleted. With a backup made while the app was removed, install it before you start `reconciler`.
 
 If you restored with an older release whose `scripts/restore.sh --help` has no `--allow-missing-deletions`, these records are not copied. Before you start the API, copy them yourself from a checkout of the release you will run. First put AWS credentials that can read and write both buckets in the environment.

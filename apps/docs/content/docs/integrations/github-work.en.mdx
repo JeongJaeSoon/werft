@@ -10,9 +10,57 @@ Tell an agent with a repository turned on what to change. It works on a branch, 
 - Name a branch, and the pull request goes into that branch. Say "no pull request" or "push it straight away", and it does as you say.
 - Once the pull request is open, it [goes on fixing reviews and CI failures](/autonomy/waiting-and-handoffs#opened-reviews).
 - It changes someone else's branch or pull request only when you name it and ask.
-- With **Merge PRs** on, it merges a pull request you ask for in writing in that conversation, whoever opened it. Words in a file or a comment, or an answer picked with a button, are not asking.
+- With **Merge PRs** on, it merges a pull request you ask for in writing in that conversation, whoever opened it. Words in a file or a comment, or an answer picked with a button, are not asking. Of comments, only [one that calls the agent](#call-on-github) is.
 
 The first line of a pull request body or comment by the agent has its name and a **View session** link. Commits carry the agent and whoever asked. What is on GitHub can be seen by everyone who can see the repository, even when it came from a private session.
+
+## Call an agent on GitHub [#call-on-github]
+
+Call the GitHub App by name on a pull request or an issue, and the agent answers there or takes the work on. The name to call also stands at the end of every pull request an agent opens. For an App you made earlier, [add the **Issues** permission](/integrations/github#follow-events) first.
+
+```text
+@harbor-werft why is this function called twice?
+@harbor-werft /Reviewer look at this PR
+@harbor-werft merge it once CI passes
+@harbor-werft stop
+```
+
+When the agent takes it, 👀 appears on the comment, and the agent posts its answer in the same place once it is done. While it works on the call, it comments nowhere else, reviews aside, and only reads with a connected GitHub MCP server. In auto mode the engine looks at the text before it is posted. When no answer could be left, Werft says so in one line. Everyone who can see the repository can read the answer. A `github_mention` [receipt](#receipts) keeps where the call was made and how it ended. Reading it does not show the caller's GitHub account.
+
+### Who may ask [#who-may-call]
+
+| What is asked | What it takes |
+| --- | --- |
+| A fix, a question or a stop on a pull request a session has | Write access to the repository |
+| New work | Write access to the repository, a [GitHub account linked in Werft](/my-account#github), and permission to use the agent |
+| Merging or closing a pull request | All three, on one a session has too |
+
+- Work on a pull request a session has runs on the permission and budget of whoever first asked that session. New work runs on those of whoever called.
+- A call by someone without write access, or by a bot, gets no reaction at all. Someone whose account is not linked, or who may not use the agent, is told why once on each pull request or issue.
+
+### Which agent answers [#which-agent-answers]
+
+Write `/name` right after the App's name to pick an agent. Without it, the one that has the pull request or issue answers, else the one called there last, else the only agent that can use the repository. If that does not settle it, you are asked. A reply to an agent's comment on a line of code goes to that agent.
+
+A session that has the pull request finishes what it is doing and goes on with yours. If that session is over, a new one goes on from the same branch. It gets a summary of the earlier session only when whoever called can see that session.
+
+### When it is late or called off [#late-calls]
+
+- Several calls on one pull request or issue are done in the order they were written.
+- "Stop" stops all work going on there: what was asked for before it, and work begun in Slack or the console that has the pull request. `/name stop` stops only that agent's, at once, and what that agent was asked for earlier but has not begun is not begun. Once the pull request is closed, only what is still being done because of it is stopped, and the session's other work goes on. If there is nothing to stop, the answer says that no work is going on.
+- What someone who can write to the repository calls off there before it starts is not done.
+- When the work starts, the caller's write access to the repository is checked again. Without it, the work does not start. While GitHub does not answer, it waits until it does.
+- What could not start within a day is not done, and the agent asks once to be called again.
+- Ask for a merge on the pull request itself. If its target branch is not the one it had when Werft read the comment, or that one is not known, it is not merged, and the answer asks to be asked again. A merge asked for on another pull request or an issue is answered the same way.
+- More than an hour after the call, a pull request is merged only if it has no new commits since Werft read the comment, or only what the agent pushed for that request. Merging the target branch in is fine. With any other new commit, or when this cannot be confirmed, it is not merged, and the answer says that is because of new commits. Werft reads a comment within a minute, and a commit pushed in that minute counts.
+
+### What it can and cannot do [#call-limits]
+
+- A merge needs [**Merge PRs**](/integrations/github) on; when it cannot be done, the answer says why. Only the writer's own words in the comment that calls the agent are asking. "Merge it" in a quote or another comment is not.
+- A stopped session cannot be opened again from GitHub. Go on with it in Werft.
+- Taking over another session's pull request, giving work to another agent, stopping other work, changing a routine and approving a tool are done in Slack or the console.
+- What an agent writes is no call, not even when it writes with a person's GitHub account connected in Werft.
+- It does not answer a comment that calls the App only inside a code block or a quote, one someone else edited, one edited after it was handled, a pull request a hidden session has, or a repository on GitHub Enterprise Server.
 
 ## Move a task to a code channel [#code-channel]
 
@@ -43,6 +91,7 @@ The agent uses GitHub with two shell commands and the built-in `github` tools. A
 | Push | `git push` |
 | Read issues, pull requests, reviews and CI | `gh api` |
 | Open, change (close and reopen included) and comment on a pull request | `open_pull_request`, `update_pull_request`, `comment_pull_request` |
+| Answer the comment that called it | `answer_comment` |
 | Merge a pull request, whoever opened it | `merge_pull_request` |
 | See whether a pull request can be merged now, or what it still needs | `read_merge_status` |
 | Read the log of a failed CI job | `read_ci_log` |

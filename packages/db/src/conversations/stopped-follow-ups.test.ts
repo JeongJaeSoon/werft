@@ -17,6 +17,7 @@ import {
   dataBlock,
   type FollowUpRecord,
   messageOrigin,
+  receiptActorOf,
   type WorkerGateway,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -26,6 +27,7 @@ import { createPostgresAgentEmergencyStopStore } from "../agents/agent-emergency
 import {
   createPostgresSessionReader,
   createPostgresSessionUnitOfWork,
+  createPostgresTurnInterrupts,
   forgetRestartedNotes,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
@@ -570,3 +572,38 @@ test("a turn alone stopped holds what was set for its own message, and nothing e
   expect(await wake(its)).toEqual(HELD);
   expect((await says(worker)).message).toContain(NOTE);
 });
+
+test.each([
+  ["by itself leaves", { alone: true as const }, "running"],
+  ["with its session ends", {}, "no_decision"],
+])(
+  "a turn stopped %s what a reminder of the thread woke, where the session rests",
+  async (_, how, state) => {
+    const { worker, world } = await inThread();
+    const followUp = await sets(world);
+    const turnId = await wokenBy(followUp);
+    const { state: before } = await stateOf(followUp);
+    await db.insert(schema.sessionStops).values({
+      sessionId: worker.sessionId,
+      idempotencyKey: randomUUID(),
+      kind: "stop",
+      cancelled: 0,
+      runningTurnId: worker.turnId,
+      heldBy: receiptActorOf(owner),
+    });
+    const key = randomUUID();
+    const { outcome } = await createPostgresTurnInterrupts(db).interruptAtomic({
+      principal: owner,
+      sessionId: worker.sessionId,
+      idempotencyKey: key,
+      payloadHash: key,
+      targetTurnId: worker.turnId,
+      ...how,
+    });
+    expect(outcome).toBe("accepted");
+    expect(await turnState(turnId)).toBe(state);
+    expect((await stateOf(followUp)).state).toBe(
+      state === "running" ? before : "held",
+    );
+  },
+);

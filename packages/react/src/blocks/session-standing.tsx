@@ -42,7 +42,7 @@ export function SessionStanding({
       axisLabel={t("sessions.column.status")}
       appearance="dot"
       // The kit's dot and words sit as close as StatusText's.
-      className="min-w-0 gap-1.5 text-description"
+      className="min-w-0 gap-2 text-description"
     />
   );
 }

@@ -28311,7 +28311,11 @@
                     "merge_off",
                     "review_off",
                     "not_own_pull_request",
-                    "agent_deleted"
+                    "agent_deleted",
+                    "mention_not_permitted",
+                    "mention_late",
+                    "mention_base_changed",
+                    "answers_comment_only"
                   ]
                 },
                 "created_at": {
@@ -32145,6 +32149,8 @@
               "review_pull_request",
               "dispatch_workflow",
               "rerun_workflow",
+              "github_mention",
+              "answer_comment",
               "attach_repository",
               "set_github_packages_token",
               "delete_github_packages_token",
@@ -76377,7 +76383,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The approved version its automatic check measured it from; null for a first version."
+                          "description": "The approved version its security scan measured it from; null for a first version."
                         },
                         "current": {
                           "anyOf": [
@@ -76433,7 +76439,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "When the automatic check passed it."
+                          "description": "When the security scan passed it."
                         },
                         "warnings": {
                           "type": "array",
@@ -76466,7 +76472,7 @@
                             ],
                             "additionalProperties": false
                           },
-                          "description": "What the automatic check found and let through, in what changed since the baseline."
+                          "description": "What the security scan found and let through, in what changed since the baseline."
                         },
                         "notices": {
                           "type": "array",
@@ -76537,7 +76543,7 @@
                       "type": "null"
                     }
                   ],
-                  "description": "The one version of the skill waiting for a manager's approval, as its automatic check passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version."
+                  "description": "The one version of the skill waiting for a manager's approval, as its security scan passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version."
                 },
                 "last_check": {
                   "anyOf": [
@@ -77781,7 +77787,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The approved version its automatic check measured it from; null for a first version."
+                          "description": "The approved version its security scan measured it from; null for a first version."
                         },
                         "current": {
                           "anyOf": [
@@ -77837,7 +77843,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "When the automatic check passed it."
+                          "description": "When the security scan passed it."
                         },
                         "warnings": {
                           "type": "array",
@@ -77870,7 +77876,7 @@
                             ],
                             "additionalProperties": false
                           },
-                          "description": "What the automatic check found and let through, in what changed since the baseline."
+                          "description": "What the security scan found and let through, in what changed since the baseline."
                         },
                         "notices": {
                           "type": "array",
@@ -77941,7 +77947,7 @@
                       "type": "null"
                     }
                   ],
-                  "description": "The one version of the skill waiting for a manager's approval, as its automatic check passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version."
+                  "description": "The one version of the skill waiting for a manager's approval, as its security scan passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version."
                 },
                 "last_check": {
                   "anyOf": [
@@ -79181,7 +79187,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The approved version its automatic check measured it from; null for a first version."
+                          "description": "The approved version its security scan measured it from; null for a first version."
                         },
                         "current": {
                           "anyOf": [
@@ -79237,7 +79243,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "When the automatic check passed it."
+                          "description": "When the security scan passed it."
                         },
                         "warnings": {
                           "type": "array",
@@ -79270,7 +79276,7 @@
                             ],
                             "additionalProperties": false
                           },
-                          "description": "What the automatic check found and let through, in what changed since the baseline."
+                          "description": "What the security scan found and let through, in what changed since the baseline."
                         },
                         "notices": {
                           "type": "array",
@@ -79341,7 +79347,7 @@
                       "type": "null"
                     }
                   ],
-                  "description": "The one version of the skill waiting for a manager's approval, as its automatic check passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version."
+                  "description": "The one version of the skill waiting for a manager's approval, as its security scan passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version."
                 },
                 "last_check": {
                   "anyOf": [
@@ -80279,7 +80285,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The approved version its automatic check measured it from; null for a first version."
+                          "description": "The approved version its security scan measured it from; null for a first version."
                         },
                         "current": {
                           "anyOf": [
@@ -80335,7 +80341,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "When the automatic check passed it."
+                          "description": "When the security scan passed it."
                         },
                         "warnings": {
                           "type": "array",
@@ -80368,7 +80374,7 @@
                             ],
                             "additionalProperties": false
                           },
-                          "description": "What the automatic check found and let through, in what changed since the baseline."
+                          "description": "What the security scan found and let through, in what changed since the baseline."
                         },
                         "notices": {
                           "type": "array",
@@ -80439,7 +80445,7 @@
                       "type": "null"
                     }
                   ],
-                  "description": "The one version of the skill waiting for a manager's approval, as its automatic check passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version."
+                  "description": "The one version of the skill waiting for a manager's approval, as its security scan passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version."
                 },
                 "last_check": {
                   "anyOf": [
@@ -81397,7 +81403,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The approved version its automatic check measured it from; null for a first version."
+                          "description": "The approved version its security scan measured it from; null for a first version."
                         },
                         "current": {
                           "anyOf": [
@@ -81453,7 +81459,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "When the automatic check passed it."
+                          "description": "When the security scan passed it."
                         },
                         "warnings": {
                           "type": "array",
@@ -81486,7 +81492,7 @@
                             ],
                             "additionalProperties": false
                           },
-                          "description": "What the automatic check found and let through, in what changed since the baseline."
+                          "description": "What the security scan found and let through, in what changed since the baseline."
                         },
                         "notices": {
                           "type": "array",
@@ -81557,7 +81563,7 @@
                       "type": "null"
                     }
                   ],
-                  "description": "The one version of the skill waiting for a manager's approval, as its automatic check passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version."
+                  "description": "The one version of the skill waiting for a manager's approval, as its security scan passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version."
                 },
                 "last_check": {
                   "anyOf": [
@@ -82513,7 +82519,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The approved version its automatic check measured it from; null for a first version."
+                          "description": "The approved version its security scan measured it from; null for a first version."
                         },
                         "current": {
                           "anyOf": [
@@ -82569,7 +82575,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "When the automatic check passed it."
+                          "description": "When the security scan passed it."
                         },
                         "warnings": {
                           "type": "array",
@@ -82602,7 +82608,7 @@
                             ],
                             "additionalProperties": false
                           },
-                          "description": "What the automatic check found and let through, in what changed since the baseline."
+                          "description": "What the security scan found and let through, in what changed since the baseline."
                         },
                         "notices": {
                           "type": "array",
@@ -82673,7 +82679,7 @@
                       "type": "null"
                     }
                   ],
-                  "description": "The one version of the skill waiting for a manager's approval, as its automatic check passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version."
+                  "description": "The one version of the skill waiting for a manager's approval, as its security scan passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version."
                 },
                 "last_check": {
                   "anyOf": [
@@ -194755,7 +194761,7 @@
           "Workspace settings"
         ],
         "summary": "Upload a skill as its next version",
-        "description": "Owners signed in to the console as a person. `files` is one skill directory: `SKILL.md` at its root and the files beside it, each as base64, up to 255 files (the stored tree adds a manifest of its own and holds at most 256). The body is at most 128 KiB for a console session of an owner and the usual 64 KiB for anyone else; past 128 KiB the server refuses it with 413 before any check. A stored tree may hold up to 8 MiB; larger trees will arrive through an upload path of their own. The platform keeps only what its checker allows, rebuilt into a tree of its own, and that tree's digest names the version. Refused with 400 `reason_code` `skill_invalid` and `details.issues` (each with the uploaded `path` and a `code`): a second `SKILL.md` (`multiple_skills`), an engine manifest such as `.claude-plugin/plugin.json` (`engine_manifest`), a frontmatter `name` other than the request's `name` (`bad_frontmatter`), `allowed-tools` or any key outside `name`, `description`, `license`, `compatibility`, `metadata`, `disable-model-invocation` and `user-invocable`, or both `disable-model-invocation: true` and `user-invocable: false`, which leave a skill no one can call (`bad_frontmatter`). `metadata` is a one-level map of one-line strings, up to 32 keys. Before anything is stored, the upload passes the automatic check a registered repository's version passes, the same rules and secret scan: a file of a type it refuses (`file_type`), a hidden direction override (`hidden_override`) or a value shaped like a secret (`secret`) is the same 400 `skill_invalid`, each issue with the message `The automatic check refused this file.`; while other checks run, this one waits its turn inside the request, ahead of the daily repository check; a check that gives no answer (it ran out of time or failed) is 503 `BACKEND_UNAVAILABLE` `gate_unavailable`. Either way nothing is stored. Content the workspace already has under this name answers 200 with `already_registered` and that version, archived or not; the same content under another name, a skill from GitHub of this name, or the name the engine calls a repository skill `<name>:<name>` by is 409 `ALREADY_EXISTS` `source_mismatch`; the name of a GitHub skill registered by path, which was removed with its versions kept archived, is 409 `ALREADY_EXISTS` `name_retired`; a name an older multi-skill bundle holds is 409 `ALREADY_EXISTS`. A new version is `pending` until another manager reviews it, and writes a `register_extension` receipt.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Owners signed in to the console as a person. `files` is one skill directory: `SKILL.md` at its root and the files beside it, each as base64, up to 255 files (the stored tree adds a manifest of its own and holds at most 256). The body is at most 128 KiB for a console session of an owner and the usual 64 KiB for anyone else; past 128 KiB the server refuses it with 413 before any check. A stored tree may hold up to 8 MiB; larger trees will arrive through an upload path of their own. The platform keeps only what its checker allows, rebuilt into a tree of its own, and that tree's digest names the version. Refused with 400 `reason_code` `skill_invalid` and `details.issues` (each with the uploaded `path` and a `code`): a second `SKILL.md` (`multiple_skills`), an engine manifest such as `.claude-plugin/plugin.json` (`engine_manifest`), a frontmatter `name` other than the request's `name` (`bad_frontmatter`), `allowed-tools` or any key outside `name`, `description`, `license`, `compatibility`, `metadata`, `disable-model-invocation` and `user-invocable`, or both `disable-model-invocation: true` and `user-invocable: false`, which leave a skill no one can call (`bad_frontmatter`). `metadata` is a one-level map of one-line strings, up to 32 keys. Before anything is stored, the upload passes the security scan a registered repository's version passes, the same rules and secret scan: a file of a type it refuses (`file_type`), a hidden direction override (`hidden_override`) or a value shaped like a secret (`secret`) is the same 400 `skill_invalid`, each issue with the message `The automatic check refused this file.`; while other checks run, this one waits its turn inside the request, ahead of the daily repository check; a check that gives no answer (it ran out of time or failed) is 503 `BACKEND_UNAVAILABLE` `gate_unavailable`. Either way nothing is stored. Content the workspace already has under this name answers 200 with `already_registered` and that version, archived or not; the same content under another name, a skill from GitHub of this name, or the name the engine calls a repository skill `<name>:<name>` by is 409 `ALREADY_EXISTS` `source_mismatch`; the name of a GitHub skill registered by path, which was removed with its versions kept archived, is 409 `ALREADY_EXISTS` `name_retired`; a name an older multi-skill bundle holds is 409 `ALREADY_EXISTS`. A new version is `pending` until another manager reviews it, and writes a `register_extension` receipt.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []

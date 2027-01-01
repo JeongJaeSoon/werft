@@ -407,6 +407,25 @@ describe("이어진 같은 기록", () => {
       expect(lines(grid)).toHaveLength(2);
     }));
 
+  test("여러 번 다시 확인한 요청은 한 줄로 접혀도 그렇다고 하고, 처음 줄과는 따로 선다", async () => {
+    const call = receipt({
+      action: "call_mcp",
+      actor: agentActor,
+      target: { kind: "session", id: crypto.randomUUID(), name: "주간 보고" },
+    });
+    const again = () => ({
+      ...call,
+      id: crypto.randomUUID(),
+      recheck_of: call.id,
+    });
+    const grid = await show([again(), again(), call]);
+    const [folded, first, ...rest] = lines(grid).map((cells) => cells[2] ?? "");
+    expect(rest).toEqual([]);
+    expect(folded).toBe(`${first} · 2번다시 확인한 같은 요청`);
+    const [summary] = grid.querySelectorAll("[data-slot=table-summary]");
+    expect(summary?.textContent).toEndWith("다시 확인한 같은 요청 · 주간 보고");
+  });
+
   test("한 사람이 이어서 조회한 것은 대상이 달라도 한 줄이고, 한 시간 묶음의 수까지 더한다", async () => {
     const grid = await show([
       read(),

@@ -215,7 +215,7 @@ describe("what the table tells an agent", () => {
 });
 
 const GITHUB_NAMES =
-  "(in English: Manage agents > this agent > GitHub; in Korean: 에이전트 관리 > 이 에이전트 > GitHub; in Japanese: エージェント管理 > このエージェント > GitHub)";
+  "(in English: Agents > this agent > GitHub; in Korean: 에이전트 > 이 에이전트 > GitHub; in Japanese: エージェント > このエージェント > GitHub)";
 
 describe("an error for an agent", () => {
   test("names the person and the screen, and starts of the record's id", () => {

@@ -73,7 +73,7 @@ export function FilterMenu({
         data-filtered={filtered ? "" : undefined}
         className={cn(
           buttonVariants({ variant: "outline" }),
-          "justify-between gap-1.5 border-border px-3 font-normal hover:border-subtle-foreground",
+          "justify-between gap-2 border-border px-3 font-normal hover:border-subtle-foreground",
           filtered && "bg-active",
           className,
         )}

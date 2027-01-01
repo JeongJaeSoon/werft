@@ -720,7 +720,7 @@ describe("deleting unused sessions", () => {
     const box = input(dialog, "cleanup");
     await type(user, box, "0");
     await within(dialog).findByText(
-      "이미 숨긴 세션 3개는 되살리지 않으면 정해진 날에 삭제됩니다.",
+      "이미 숨긴 세션 3개는 다시 보이게 하지 않으면 정해진 날에 삭제됩니다.",
     );
     expect(described(box)).toContain("숨긴 세션 3개는");
     within(dialog).getByRole("link", { name: "숨긴 세션 보기" });
@@ -733,7 +733,8 @@ describe("deleting unused sessions", () => {
     const { api } = open(running, primary(false));
     const user = await setupUser();
     const dialog = await openDialog(user, "cleanup");
-    const warning = "이미 숨긴 세션은 되살리지 않으면 정해진 날에 삭제됩니다.";
+    const warning =
+      "이미 숨긴 세션은 다시 보이게 하지 않으면 정해진 날에 삭제됩니다.";
     await type(user, input(dialog, "cleanup"), "60");
     expect(within(dialog).queryByText(warning) === null).toBe(true);
     await type(user, input(dialog, "cleanup"), "0");

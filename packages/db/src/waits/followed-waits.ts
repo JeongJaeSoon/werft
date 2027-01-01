@@ -10,7 +10,7 @@ import {
   inboundDedupeKey,
   waitsForNextTurn,
 } from "@werft-ai/platform";
-import { and, eq, max, sql } from "drizzle-orm";
+import { and, eq, max, or, sql } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
 import {
   commitsPushedFor,
@@ -126,7 +126,11 @@ async function heldBy(
   return made ?? "elsewhere";
 }
 
-/** When a person last had a turn of the session's, or null. */
+/**
+ * When a person last had a turn of the session's, or null. A comment on GitHub
+ * is one only where it asked for a change: a question leaves the count of
+ * fixes as it is.
+ */
 async function lastPersonTurnAt(
   tx: Database,
   sessionId: string,
@@ -134,7 +138,16 @@ async function lastPersonTurnAt(
   const [row] = await tx
     .select({ at: max(turns.createdAt) })
     .from(turns)
-    .where(and(eq(turns.sessionId, sessionId), personWaitsOnTurn));
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        or(
+          personWaitsOnTurn,
+          sql`(${turns.requesterAuth} ->> 'method' = 'github_mention'
+            AND ${turns.requesterAuth} ->> 'asks_change' = 'true')`,
+        ),
+      ),
+    );
   return row?.at ?? null;
 }
 

@@ -33,7 +33,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { Plus } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { shownOnly } from "../../api/conversation-lists.ts";
 import { scopedKey } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
@@ -505,21 +505,19 @@ function RoutineTable({
               >
                 <TableCell
                   summary={
-                    <>
-                      <TableFacts
-                        facts={[
-                          <StateText key="state" row={row} />,
-                          kindText(t, row.kind),
-                          schedule,
-                          place,
-                        ]}
-                      />
-                      {next ? (
-                        <>
-                          {column.next} {next}
-                        </>
-                      ) : null}
-                    </>
+                    <TableFacts
+                      facts={[
+                        <StateText key="state" row={row} />,
+                        next ? (
+                          <Fragment key="next">
+                            {column.next} {next}
+                          </Fragment>
+                        ) : null,
+                        schedule,
+                        kindText(t, row.kind),
+                        place,
+                      ]}
+                    />
                   }
                 >
                   <span className="flex min-w-0 items-center gap-2">

@@ -477,7 +477,7 @@ export async function memoryNow(
   // for members: only a folder that is theirs too takes it.
   const membersOnly =
     audiences.some(({ kind }) => kind !== "shared_channel") &&
-    (await outsiderBefore(tx, session.id, turn.sequence));
+    (await outsiderBefore(tx, session.id, turn.sequence, "for_memory"));
   const reach: MemoryTurnReach = {
     agentAccess: of.agentAccess,
     ceiling: of.ceiling,

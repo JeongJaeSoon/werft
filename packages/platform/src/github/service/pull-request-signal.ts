@@ -22,6 +22,29 @@ const idOf = (value: unknown): number[] =>
 
 const COMMIT_SHAPE = /^[0-9a-f]{40}$/;
 
+const WRITTEN: Readonly<Record<string, readonly string[]>> = {
+  issues: ["opened", "edited"],
+  pull_request: ["opened", "edited"],
+  issue_comment: ["created", "edited"],
+  pull_request_review_comment: ["created", "edited"],
+};
+
+/**
+ * The repository a person wrote something new in, on an issue or a pull
+ * request; null for any other delivery, and for what an app wrote.
+ */
+export function wordsWrittenIn(
+  event: string | null,
+  payload: unknown,
+): number | null {
+  const { action, repository, sender } = fieldsOf(payload);
+  const said =
+    event !== null && Object.hasOwn(WRITTEN, event) ? WRITTEN[event] : [];
+  if (!said?.some((one) => one === action)) return null;
+  if (fieldsOf(sender).type === "Bot") return null;
+  return idOf(fieldsOf(repository).id)[0] ?? null;
+}
+
 /** Null for a delivery no pull request has anything new of. */
 export function pullRequestSignalOf(
   event: string | null,

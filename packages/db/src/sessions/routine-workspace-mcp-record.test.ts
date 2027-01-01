@@ -401,6 +401,74 @@ describe("a look-around run's turn", () => {
   });
 });
 
+describe("a turn a comment on GitHub asked for", () => {
+  /** The server at `url`, with a tool that reads and one that writes. */
+  async function servedAt(url: string) {
+    const readAt = new Date();
+    await db
+      .update(workspaceMcpServers)
+      .set({
+        url,
+        tools: [
+          { name: "create", description: null },
+          { name: "list", description: null },
+        ],
+        toolsReadOnly: ["list"],
+        toolsReadAt: readAt,
+        toolsHintsReadAt: readAt,
+      })
+      .where(eq(workspaceMcpServers.id, serverId));
+    const tools = ["mcp__tracker__create", "mcp__tracker__list"];
+    await db
+      .update(sessions)
+      .set({
+        workspaceMcpStart: {
+          servers: [{ id: serverId, name: "tracker", url, tools }],
+        },
+      })
+      .where(eq(sessions.id, world.sessionId));
+  }
+  const asked = (sequence: number) =>
+    db
+      .update(turns)
+      .set({
+        requesterAuth: {
+          method: "github_mention",
+          root: { mention_id: crypto.randomUUID() },
+        },
+      } as never)
+      .where(
+        and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, sequence)),
+      );
+  const both = {
+    tools: ["mcp__tracker__create", "mcp__tracker__list"],
+    toolBlocks: {},
+  };
+
+  test("[보안] writes nothing with GitHub's own server, and reads with it; a person's turn after it writes", async () => {
+    await servedAt("https://api.githubcopilot.com/mcp/");
+    const readsOnly = {
+      tools: ["mcp__tracker__list"],
+      toolBlocks: { mcp__tracker__create: "github_comment" },
+    };
+    await runs(1, agentTurn());
+    await asked(1);
+    expect(await state()).toMatchObject(readsOnly);
+    // The engine answers between turns, carrying on the turn that ended.
+    await turnsEnd();
+    expect(await state()).toMatchObject(readsOnly);
+    await runs(2, { kind: "user", id: await person() });
+    expect(await state()).toMatchObject(both);
+  });
+
+  test("writes with any other server as before", async () => {
+    await servedAt("https://tracker.example.com/mcp");
+    await runs(1, agentTurn());
+    await asked(1);
+    expect(await state()).toMatchObject(both);
+  });
+});
+
 describe("whom a workspace MCP call is recorded as", () => {
   test("in a person's thread, a routine's turn and then the person's, each with the agent's own turn after it", async () => {
     const { routine, runId } = await routineRun();

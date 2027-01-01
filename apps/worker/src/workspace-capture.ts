@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { lstat, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT } from "@werft-ai/contracts";
 import {
   CHECKPOINT_BRANCH_PREFIX,
@@ -61,6 +61,7 @@ import { digestFile, hashParts } from "./file-digests.ts";
 import type { GitExtras } from "./git-environment.ts";
 import { bundleHeader, lightObjects } from "./light-bundle.ts";
 import { contentsRefusal, MissingContents } from "./missing-contents.ts";
+import { isUnmarked, markNewFiles, takingTurns } from "./new-files.ts";
 import { mayLackContents } from "./promisor-remotes.ts";
 import { RemoteBaseRefused, type RepositoryAccess } from "./remote-base.ts";
 import { untrackedPaths } from "./untracked-paths.ts";
@@ -72,7 +73,6 @@ import {
   GitResourceLimitError,
   type GitResult,
   LOCAL_DEADLINE_MS,
-  runGit,
   runGitBytes,
   workerScratch,
 } from "./workspace.ts";
@@ -198,13 +198,6 @@ export const DEFAULT_WORKSPACE_CAPTURE_LIMITS: WorkspaceCaptureLimits = {
 };
 
 /**
- * A new file at least this large in a session without a repository travels
- * as an untracked file rather than in the bundle, whose limit is far below
- * what a checkpoint may hold.
- */
-export const LARGE_NEW_FILE_BYTES = 8 * 1024 * 1024;
-
-/**
  * The bundles a capture may build on: the chain of the checkpoint
  * before it, as the control plane will check the new one against it.
  */
@@ -247,7 +240,10 @@ export type InstructionsPin = { commit: string; objects?: string };
 // One pack thread, for `checkpointGitLimits`: each thread takes a malloc
 // arena of its own out of the address space, and left alone git starts one
 // per host CPU whatever the container's CPU share. `index-pack` reads the
-// same setting, so a restore's delta resolution is one thread too.
+// same setting, so a restore's delta resolution is one thread too. The same
+// goes for the index: git reads it and looks at its files with up to twenty
+// threads, whose stacks and arenas alone come near the whole address space,
+// and a thread that gets none ends the command.
 export const CHECKPOINT_GIT_CONFIG: Array<[string, string]> = [
   ["core.attributesFile", "/dev/null"],
   ["core.autocrlf", "false"],
@@ -259,6 +255,8 @@ export const CHECKPOINT_GIT_CONFIG: Array<[string, string]> = [
   ["core.symlinks", "true"],
   ["core.trustctime", "true"],
   ["core.useReplaceRefs", "false"],
+  ["core.preloadIndex", "false"],
+  ["index.threads", "1"],
   ["pack.threads", "1"],
 ];
 
@@ -403,13 +401,15 @@ type WorkspaceCaptureInput = {
   judging?: boolean;
   base?: BundleBase;
   /**
-   * For a session without a repository: first marks every new file in the
-   * workspace's own index intent-to-add, the one change a capture makes, so
-   * the files ride the bundle — symlinks included, which the untracked
-   * path leaves out — rather than travel as untracked files. A regular file of
-   * `LARGE_NEW_FILE_BYTES` or more is left unmarked and travels untracked.
+   * For a session without a repository of its own: first marks every new file
+   * intent-to-add, so the files ride the bundle — symlinks included, which the
+   * untracked path leaves out — rather than travel as untracked files. A
+   * regular file of `LARGE_NEW_FILE_BYTES` or more is left unmarked and
+   * travels untracked. `true` marks them in the workspace's own index, the one
+   * change a capture makes; "apart" in the capture's copy of it, for a session
+   * that attached repositories and whose `git status` is somebody's to read.
    */
-  markNewFiles?: boolean;
+  markNewFiles?: boolean | "apart";
   /**
    * Carry every local branch (`CHECKPOINT_SOURCE_PREFIX`). An older API
    * refuses the manifest field and an older verifier refuses the refs, so the
@@ -470,11 +470,23 @@ export async function workspaceFingerprint(
 export async function captureWorkspace(
   input: WorkspaceCaptureInput,
 ): Promise<WorkspaceCaptureResult> {
-  const limits = input.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS;
   // Judged once: what changes meanwhile is the save's to find.
   if (input.judging === true) return captureWorkspaceOnce(input);
+  if (!input.markNewFiles) return captureUnchanging(input);
+  return takingTurns(input.root, () =>
+    // An attach may have unmarked them since the caller asked.
+    captureUnchanging(
+      isUnmarked(input.root) ? { ...input, markNewFiles: "apart" } : input,
+    ),
+  );
+}
+
+async function captureUnchanging(
+  input: WorkspaceCaptureInput,
+): Promise<WorkspaceCaptureResult> {
+  const limits = input.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS;
   if (input.markNewFiles === true) {
-    const marked = await markNewFiles(input.root, input.signal, limits);
+    const marked = await markOwnIndex(input.root, input.signal, limits);
     if (marked !== undefined) return { status: "refused", reason: marked };
   }
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -510,84 +522,32 @@ export async function captureWorkspace(
 }
 
 /**
- * Marks the untracked, unignored paths intent-to-add in the workspace's own
- * index, under the capture's settings and limits, its filter drivers
- * emptied. Only those: `add --all` would also stage tracked paths, turning an
- * unmerged path into a resolved one the capture no longer refuses. A `.git`
- * that is no directory is left for the capture to refuse.
+ * `markNewFiles` in the workspace's own index, under the capture's settings
+ * and limits, its filter drivers emptied. A `.git` that is no directory is
+ * left for the capture to refuse.
  */
-async function markNewFiles(
+async function markOwnIndex(
   root: string,
   signal: AbortSignal,
   limits: WorkspaceCaptureLimits,
 ): Promise<string | undefined> {
-  const gitDirectory = join(root, ".git");
-  const found = await lstat(gitDirectory).catch(() => null);
-  if (found?.isDirectory() !== true) return undefined;
-  const neutralized: Array<[string, string]> = [];
-  const options = {
-    cwd: root,
-    extra: captureExtra({ GIT_DIR: gitDirectory, GIT_WORK_TREE: root }),
-    limits: checkpointGitLimits(limits),
-    network: null,
-    overrides: neutralized,
-    redact: (text: string) => text,
-    signal,
-  };
-  neutralized.push(...(await filterOverrides((args) => runGit(args, options))));
-  const listed = await runGitBytes(
-    ["ls-files", "-z", "--others", "--exclude-standard"],
-    { ...options, maxStdoutBytes: OUTPUT_LIMIT_BYTES },
-  );
-  if (listed.code !== 0) {
-    return `new files cannot be listed: ${lastLine({ ...listed, stdout: "" })}`;
-  }
-  if (listed.stdout.byteLength === 0) return undefined;
-  const pathspec = await withoutLargeFiles(root, listed.stdout);
-  if (pathspec.byteLength === 0) return undefined;
   const scratch = await workerScratch(root, "mark");
   if (scratch === undefined) return undefined;
   try {
-    const paths = join(scratch, "paths");
-    await writeFile(paths, pathspec);
-    const marked = await runGit(
-      [
-        "--literal-pathspecs",
-        "add",
-        "--intent-to-add",
-        `--pathspec-from-file=${paths}`,
-        "--pathspec-file-nul",
-      ],
-      options,
+    const neutralized: Array<[string, string]> = [];
+    const runBytes = captureGit(root, limits, signal, neutralized);
+    const git = (args: string[]) =>
+      runBytes(args, { GIT_DIR: join(root, ".git"), GIT_WORK_TREE: root });
+    neutralized.push(
+      ...(await filterOverrides(async (args) => {
+        const result = await git(args);
+        return { ...result, stdout: new TextDecoder().decode(result.stdout) };
+      })),
     );
-    return marked.code === 0
-      ? undefined
-      : `new files cannot be marked intent-to-add: ${lastLine(marked)}`;
+    return await markNewFiles(root, scratch, git);
   } finally {
     await rm(scratch, { force: true, recursive: true });
   }
-}
-
-/**
- * The NUL-separated `listed` without the regular files of
- * `LARGE_NEW_FILE_BYTES` or more. Only sizes are read, by lstat: what is
- * left out is read later through the capture's confined open. A list that
- * does not decode is passed on whole, for the capture to refuse.
- */
-async function withoutLargeFiles(
-  root: string,
-  listed: Uint8Array,
-): Promise<Uint8Array> {
-  const names = namesOf(listed);
-  if (names === undefined) return listed;
-  const kept: string[] = [];
-  for (const name of names.split("\0")) {
-    if (name === "") continue;
-    const info = await lstat(join(root, name)).catch(() => null);
-    if (info?.isFile() === true && info.size >= LARGE_NEW_FILE_BYTES) continue;
-    kept.push(name);
-  }
-  return new TextEncoder().encode(kept.map((name) => `${name}\0`).join(""));
 }
 
 async function captureWorkspaceOnce(
@@ -1267,7 +1227,12 @@ function captureGit(
 
 type BeforeStaging = Pick<
   WorkspaceCaptureInput,
-  "instructions" | "began" | "restored" | "submodules"
+  | "instructions"
+  | "began"
+  | "restored"
+  | "submodules"
+  | "markNewFiles"
+  | "judging"
 >;
 
 /**
@@ -1283,11 +1248,12 @@ async function beforeStaging(
   index: string,
   limits: WorkspaceCaptureLimits,
   signal: AbortSignal,
-  { instructions: pin, began = [], restored, submodules }: BeforeStaging,
+  input: BeforeStaging,
 ): Promise<
   | { headCommit: string; submodules: LeftSubmodules | undefined }
   | CaptureRefused
 > {
+  const { instructions: pin, began = [], restored, submodules } = input;
   const gitDirectory = join(root, ".git");
   const env = { GIT_DIR: gitDirectory, GIT_WORK_TREE: root };
   const head = await runBytes(
@@ -1301,6 +1267,10 @@ async function beforeStaging(
   if (copied !== undefined) return refused(copied);
   const indexed = (args: string[]) =>
     runBytes(args, { ...env, GIT_INDEX_FILE: index });
+  if (input.markNewFiles === "apart" && input.judging !== true) {
+    const unmarked = await markNewFiles(root, dirname(index), indexed);
+    if (unmarked !== undefined) return refused(unmarked);
+  }
   const problem = await unrepresentable(async (args) => {
     const result = await indexed(args);
     return { ...result, stdout: new TextDecoder().decode(result.stdout) };

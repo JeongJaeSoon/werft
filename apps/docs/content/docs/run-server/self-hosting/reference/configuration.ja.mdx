@@ -109,7 +109,7 @@ scheduler が worker コンテナを作るときに読みます。user、パス�
 | --- | --- | --- |
 | `WORKER_CPUS` | `1` | worker あたりの CPU 割当（`0.01` 以上） |
 | `WORKER_MEMORY_MB` | `4608` | worker 一つのメモリ（MiB、`512` MiB transcript 復元基準） |
-| `WORKER_PIDS_LIMIT` | `512` | worker 一つが起動できる PID の数 |
+| `WORKER_PIDS_LIMIT` | `512` | worker 一つが起動できる PID の数。worker ログの `worker.git.short_of_resources` で `processes_refused` が 1 以上なら、この値に達しているので上げる |
 | `EXECUTION_DOCKER_USER` | `1000:1000` | 数値 `uid[:gid]`（`0` 禁止、`/workspace` 所有者と一致） |
 | `EXECUTION_DOCKER_HOME_DIR` | `/home/worker` | tmpfs HOME の絶対パス |
 | `EXECUTION_DOCKER_WORKSPACE_DIR` | `/workspace` | セッション volume マウント先（worker へは `WORKER_WORKSPACE_DIR`） |

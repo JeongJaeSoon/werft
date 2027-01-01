@@ -25,7 +25,7 @@ GitHub が passkey の確認を求めて空のフォームになったら、確�
 
 機能は、ワークスペースとエージェントの両方でオンにしたときだけ使えます。エージェントごとには、エージェント管理者かオーナーがエージェントの**GitHub**画面でオンにします。オフにすると、次の呼び出しから拒否されます。
 
-**PR のマージ**をオンにすると、エージェントは、人がその会話で文章で頼んだ PR だけをマージします。ほかの人が開いた PR もマージします。GitHub の ruleset は回避せず、[シークレットの検査](/integrations/github-work#secret-check)の設定ファイルを変える PR はマージしません。
+**PR のマージ**をオンにすると、エージェントは、人がその会話か [GitHub で呼んだコメント](/integrations/github-work#call-on-github)で頼んだ PR だけをマージします。ほかの人が開いた PR もマージします。GitHub の ruleset は回避せず、[シークレットの検査](/integrations/github-work#secret-check)の設定ファイルを変える PR はマージしません。
 
 **PR のマージ** がオフのエージェントは、開いている PR の commit を、その PR のマージ先のブランチに push することもできません。内容だけを写して新しい commit として push することまで止めるには、そのブランチを [GitHub のルール](#default-branch-protection)で守ります。
 
@@ -59,13 +59,13 @@ GitHub が passkey の確認を求めて空のフォームになったら、確�
 オーナーが `github.com` リポジトリのスキルを取り込みます。非公開リポジトリには作成用 App のインストールが必要です。承認してエージェントに付ける方法は[スキル](/agents/skills)にあります。
 
 1. **ワークスペース設定 > 基本 > スキル > リポジトリ**で**リポジトリを追加**を押し、`owner/name` とブランチかタグを入力します。空なら既定ブランチを読みます。
-2. 使うスキルのスイッチをオンにします。検査を経て承認を待ちます。
+2. 使うスキルのスイッチをオンにします。スキルとプラグインのセキュリティスキャンに合格すると、承認を待ちます。
 
 1 日に 1 回ほど新しいバージョンを確認し、**今すぐ確認**を押すとすぐに確認します。リポジトリが App から外れると（`access_lost`）、承認済みのバージョンだけが使われ続けます。公開として追加したリポジトリに後から App がインストールされると（`access_changed`）、**App のインストールで読む**を押します。
 
 ## GitHub の通知をすぐに受け取る [#follow-events]
 
-オンにしなくても、エージェントが開いた PR の[レビューと CI の失敗](/autonomy/waiting-and-handoffs#opened-reviews)は約 1 分ごとに、スキルリポジトリは 1 日に 1 回ほど確認します。オンにすると数秒以内に分かります。**GitHub App を作成**で作った App には、権限とイベントがすでに入っています。
+オンにしなくても、エージェントが開いた PR の[レビューと CI の失敗](/autonomy/waiting-and-handoffs#opened-reviews)と、[GitHub でエージェントを呼んだコメント](/integrations/github-work#call-on-github)は約 1 分ごとに、スキルリポジトリは 1 日に 1 回ほど確認します。オンにすると数秒以内に分かります。**GitHub App を作成**で作った App には、権限とイベントがすでに入っています。イベントをオンにしなくても、呼んだコメントに答えるには、下の 2 と 3 で **Issues** の権限を加える必要があります。App ID で接続した App には、**Actions** と **Checks** の読み取り権限も必要です。権限が足りないと答えず、API ログの `Comments that call an agent were not read` 行に GitHub が返した `status` が残ります。
 
 1. オーナーが**ワークスペース設定 > 接続 > GitHub**の**詳細設定**にある**受信アドレス**に、GitHub から届く API の `https` アドレスを保存します。
 2. App の行に**GitHub で追加**が表示されたら、GitHub の App 設定で **Permissions & events** を開きます。**Issues** と **Checks** を **Read and write** に変え、**Pull request**、**Pull request review**、**Pull request review comment**、**Issue comment**、**Issues**、**Check suite**、**Push** をオンにします。

@@ -180,6 +180,7 @@ function MembersPage() {
   // The router also serves a tab with a slash at its end.
   const path = pathname.replace(/\/$/, "");
   const onInvites = path === "/members/invites";
+  const onTab = path === "/members" || onInvites;
 
   // The open tab's one primary action sits at the head's end, as on the
   // agents page.
@@ -187,7 +188,9 @@ function MembersPage() {
     <Page
       title={t("menu.members")}
       description={manages ? undefined : t("members.withheld")}
-      actions={path === "/members" || onInvites ? <InviteButton /> : undefined}
+      // A screen of one member, under the tabs, says itself whose it is.
+      breadcrumb={onTab ? undefined : null}
+      actions={onTab ? <InviteButton /> : undefined}
     >
       <div className="flex flex-col gap-[var(--werft-space-block)] [--werft-stack-gap:var(--werft-space-block)]">
         {/* Nothing to choose between for who may not manage members. */}
@@ -672,23 +675,19 @@ function MemberTable({
                     />
                   }
                   summary={
-                    <>
-                      <span className="block truncate">{member.email}</span>
-                      {disabled || blocked || apart || teams ? (
-                        <TableFacts
-                          facts={[
-                            disabled || blocked ? state : null,
-                            endedBy,
-                            apart,
-                            settling,
-                            teams,
-                          ]}
-                        />
-                      ) : null}
-                    </>
+                    <TableFacts
+                      facts={[
+                        disabled || blocked ? state : null,
+                        endedBy,
+                        apart,
+                        settling,
+                        member.email,
+                        teams,
+                      ]}
+                    />
                   }
                 >
-                  <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="flex min-w-0 items-center gap-2">
                     <Text
                       as="span"
                       weight="medium"
@@ -701,7 +700,7 @@ function MemberTable({
                       {member.display_name}
                     </Text>
                     {member.user_id === self ? (
-                      <Text as="span" variant="meta" className="shrink-0">
+                      <Text as="span" variant="meta" className="-ml-1 shrink-0">
                         ({t("members.you")})
                       </Text>
                     ) : null}
@@ -748,7 +747,7 @@ function MemberTable({
                       asChild
                       size="sm"
                       variant="outline"
-                      className="mr-1.5"
+                      className="mr-2"
                     >
                       <Link
                         to="/members/$userId/frozen"

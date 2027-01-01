@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { GITHUB_MCP_TOOLS } from "@werft-ai/contracts";
+import { mentionTurnText } from "@werft-ai/platform";
 import {
   agentGitHubEn,
   agentGitHubJa,
@@ -24,6 +25,45 @@ const RULES = read("packages/adapters/runtimes/claude/src/settings/auto.json");
 const SYSTEM_TEXT = read(
   "packages/adapters/runtimes/claude/src/repository-instructions.ts",
 );
+
+describe("a comment on GitHub that called an agent", () => {
+  const rulesOnComments = RULES.split("\n").filter((line) =>
+    line.includes("**GitHub comments**"),
+  );
+  const turn = (confirmed: boolean) =>
+    mentionTurnText({
+      login: "dana",
+      repository: "acme/webapp",
+      number: 7,
+      kind: "pull request",
+      body: "merge it",
+      confirmed,
+      later: false,
+      material: "",
+    });
+
+  test("both sets of rules say the same of it", () => {
+    expect(rulesOnComments).toHaveLength(2);
+    expect(new Set(rulesOnComments).size).toBe(1);
+  });
+
+  test("the rules know the turn by the words it opens with", () => {
+    const [opening, block, confirmation] = [
+      "A comment on GitHub called you",
+      "<<<COMMENT",
+      "Werft confirmed the writer:",
+    ];
+    for (const words of [opening, block, confirmation]) {
+      expect(rulesOnComments[0]).toContain(words);
+    }
+    const confirmed = turn(true).split("\n");
+    expect(confirmed[0]).toStartWith(opening);
+    expect(confirmed[0]).toContain(confirmation);
+    expect(confirmed).toContain(block);
+    // Someone who may only write there is not taken for the user.
+    expect(turn(false)).not.toContain(confirmation);
+  });
+});
 
 describe("merging a pull request", () => {
   test.each([

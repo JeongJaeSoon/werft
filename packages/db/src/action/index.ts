@@ -6,6 +6,7 @@ export {
   pushedBranchesOf,
   pushIdsOfTurn,
 } from "./ended-pushes.ts";
+export { pushesForMention } from "./mention-pushes.ts";
 export { followUpFact } from "./push-follow-ups.ts";
 export { purgeSessionPushes } from "./session-purge.ts";
 export { createPostgresSessionPushes } from "./session-pushes.ts";

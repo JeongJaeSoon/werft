@@ -8,9 +8,15 @@ import {
   type GitHubWebhookFailure,
 } from "@werft-ai/contracts";
 import {
+  GITHUB_MENTION_OUTCOMES,
+  GITHUB_MENTION_STATES,
+  GITHUB_WORDS_SOURCES,
   GITHUB_WORK_ENDS,
   GITHUB_WORK_ROLES,
   GITHUB_WORK_STARTS,
+  type GitHubMentionOutcome,
+  type GitHubMentionState,
+  type GitHubWordsSource,
   type GitHubWorkEnd,
   type GitHubWorkRole,
   type GitHubWorkStart,
@@ -494,6 +500,149 @@ export const githubWork = pgTable(
       "github_work_numbers_check",
       sql`${table.githubRepositoryId} > 0 AND ${table.pullRequestNumber} > 0 AND ${table.fixesFailed} >= 0`,
     ),
+  ],
+);
+
+/**
+ * The texts on GitHub that call the App, one row each for good: the same one
+ * delivered again, read again or edited later is the same row. Never what it
+ * says, which is read from GitHub as it is worked on.
+ */
+export const githubMentions = pgTable(
+  "github_mentions",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    /** GitHub's own number, which a rename or a new registration keeps. */
+    githubRepositoryId: bigint("github_repository_id", {
+      mode: "number",
+    }).notNull(),
+    repositoryId: text("repository_id").notNull(),
+    /** The issue's or pull request's. */
+    number: integer().notNull(),
+    source: text().$type<GitHubWordsSource>().notNull(),
+    /** 0 for the issue's or pull request's own text. */
+    commentId: bigint("comment_id", { mode: "number" }).notNull(),
+    /** GitHub's own number of who wrote it, which a new login keeps. */
+    authorId: bigint("author_id", { mode: "number" }).notNull(),
+    authorLogin: text("author_login").notNull(),
+    state: text().$type<GitHubMentionState>().notNull().default("received"),
+    outcome: text().$type<GitHubMentionOutcome>(),
+    /** No foreign key, like `session_id`: the row outlives both. */
+    agentId: uuid("agent_id"),
+    sessionId: uuid("session_id"),
+    turnSequence: integer("turn_sequence"),
+    /** It asks for a change, not only for an answer. */
+    asksChange: boolean("asks_change").notNull().default(false),
+    attempts: integer().notNull().default(0),
+    /** When a pass may take it; past it while one has it. Null: settled. */
+    nextTryAt: timestamp("next_try_at", { withTimezone: true }).defaultNow(),
+    /** The comment that answered it, or told how the turn before ended. */
+    answerId: bigint("answer_id", { mode: "number" }),
+    /** The comments the agent answered with, by the turn each is of. */
+    answers: jsonb().$type<Record<string, number>>().notNull().default({}),
+    /** Whether it only asks to stop; null until it was looked at. */
+    asksStop: boolean("asks_stop"),
+    /**
+     * The agent it is for, as far as that is settled before it is decided on.
+     * For the order of an issue's calls alone: it is nobody's answer.
+     */
+    meantAgentId: uuid("meant_agent_id"),
+    /** When its writer wrote it, or edited it last: GitHub's own time. */
+    calledAt: timestamp("called_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    /** The pull request's head as it was written; null where not known. */
+    headSha: text("head_sha"),
+    /** The branch it was to be merged into as it was read; the same. */
+    base: text(),
+    /** A hash of which comments after it its turn was made with. */
+    heard: text(),
+    /** When GitHub last said that its writer may write to the repository. */
+    writerSeenAt: timestamp("writer_seen_at", { withTimezone: true }),
+    /** The attempt whose worker was told of it at its claim. */
+    toldAttemptId: text("told_attempt_id"),
+    receivedAt: timestamp("received_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("github_mentions_text_uniq").on(
+      table.githubRepositoryId,
+      table.number,
+      table.source,
+      table.commentId,
+    ),
+    index("github_mentions_due_idx")
+      .on(table.nextTryAt)
+      .where(sql`${table.nextTryAt} IS NOT NULL`),
+    index("github_mentions_session_idx")
+      .on(table.sessionId)
+      .where(sql`${table.sessionId} IS NOT NULL`),
+    check(
+      "github_mentions_source_check",
+      sql`${table.source} IN (${sqlLiterals(GITHUB_WORDS_SOURCES)})
+        AND (${table.commentId} = 0) = (${table.source} = 'item')`,
+    ),
+    check(
+      "github_mentions_state_check",
+      sql`${table.state} IN (${sqlLiterals(GITHUB_MENTION_STATES)})
+        AND (${table.state} NOT IN ('waiting', 'working') OR (${table.sessionId} IS NOT NULL AND ${table.agentId} IS NOT NULL))
+        AND (${table.state} <> 'working' OR ${table.turnSequence} IS NOT NULL)`,
+    ),
+    check(
+      "github_mentions_settled_check",
+      sql`(${table.state} = 'settled') = (${table.outcome} IS NOT NULL)
+        AND (${table.state} = 'settled') = (${table.settledAt} IS NOT NULL)
+        AND (${table.state} = 'settled') = (${table.nextTryAt} IS NULL)
+        AND (${table.outcome} IS NULL OR ${table.outcome} IN (${sqlLiterals(GITHUB_MENTION_OUTCOMES)}))`,
+    ),
+  ],
+);
+
+/**
+ * The repositories read for texts that call the App, and from when each list
+ * is read. One no agent works on any more has no row, so nothing written
+ * meanwhile is taken for a call once one does again.
+ */
+export const githubMentionReads = pgTable(
+  "github_mention_reads",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    repositoryId: text("repository_id").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    itemsSince: timestamp("items_since", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    commentsSince: timestamp("comments_since", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    linesSince: timestamp("lines_since", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    /** Past it while a read is under way. */
+    nextReadAt: timestamp("next_read_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    /** When GitHub last said something was written there. */
+    signalledAt: timestamp("signalled_at", { withTimezone: true }),
+    readingSince: timestamp("reading_since", { withTimezone: true }),
+    /** The name its App is called by there; null until a read went through. */
+    appSlug: text("app_slug"),
+  },
+  (table) => [
+    primaryKey({
+      name: "github_mention_reads_pkey",
+      columns: [table.workspaceId, table.repositoryId],
+    }),
+    index("github_mention_reads_due_idx").on(table.nextReadAt),
   ],
 );
 

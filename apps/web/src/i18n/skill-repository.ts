@@ -52,7 +52,7 @@ export const skillRepositoryKo = {
     "마지막 확인의 결과를 이 화면이 알지 못합니다. 웹과 API를 같은 판으로 올립니다.",
   "skills.repos.refDialog.title": "ref 바꾸기",
   "skills.repos.refDialog.description":
-    "바꾸면 목록을 새 ref에서 다시 읽고, 켠 스킬은 새 ref의 내용으로 다시 자동 검사를 받습니다.",
+    "바꾸면 목록을 새 ref에서 다시 읽고, 켠 스킬은 새 ref의 내용으로 다시 보안 스캔을 받습니다.",
   "skills.repos.refDialog.submit": "바꾸기",
   "skills.repos.refDialog.pending": "바꾸는 중…",
   "skills.repos.refChanged": "따라가는 ref를 바꿨습니다: {ref}",
@@ -132,7 +132,7 @@ export const skillRepositoryEn = {
     "This screen does not know the last check's result. Upgrade the web console and the API to the same release.",
   "skills.repos.refDialog.title": "Change the ref",
   "skills.repos.refDialog.description":
-    "The listing is read again at the new ref, and each skill that is switched on goes through the automatic check again with the content there.",
+    "The listing is read again at the new ref, and each skill that is switched on goes through the security scan again with the content there.",
   "skills.repos.refDialog.submit": "Change",
   "skills.repos.refDialog.pending": "Changing…",
   "skills.repos.refChanged": "The ref followed is now {ref}.",
@@ -211,7 +211,7 @@ export const skillRepositoryJa = {
     "この画面は最後の確認の結果を知りません。Web と API を同じリリースに上げます。",
   "skills.repos.refDialog.title": "ref を変更",
   "skills.repos.refDialog.description":
-    "変更すると、新しい ref で一覧を読み直し、オンのスキルは新しい ref の内容でもう一度自動検査を受けます。",
+    "変更すると、新しい ref で一覧を読み直し、オンのスキルは新しい ref の内容でもう一度セキュリティスキャンを受けます。",
   "skills.repos.refDialog.submit": "変更",
   "skills.repos.refDialog.pending": "変更中…",
   "skills.repos.refChanged": "追従する ref を変更しました: {ref}",

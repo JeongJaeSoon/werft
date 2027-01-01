@@ -49,6 +49,8 @@ export interface EntryRow {
   readonly key: string;
   /** What the row's button is called. */
   readonly name: string;
+  /** At the row's front, beside both of a phone's lines. */
+  readonly lead?: ReactNode;
   readonly face: ReactNode;
   readonly cells: readonly string[];
 }
@@ -143,6 +145,7 @@ export function EntryTable({
               }}
             >
               <TableCell
+                lead={row.lead}
                 summary={
                   wrap ? (
                     <span className="block whitespace-normal">

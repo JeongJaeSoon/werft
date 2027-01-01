@@ -146,8 +146,6 @@ function liveRoutes({
   sessions?: readonly SessionSummary[];
   failAgents?: boolean;
 } = {}) {
-  const asked: string[] = [];
-  const read = { assigned: 0 };
   const rowsFor = <Row,>(
     request: Request,
     all: readonly Row[],
@@ -155,23 +153,14 @@ function liveRoutes({
   ) => {
     const url = new URL(request.url);
     const q = url.searchParams.get("q");
-    // The dialog's own reads; the sidebar reads these lists too, by other words.
-    if (q || url.searchParams.get("limit") === "4" || url.search === "") {
-      asked.push(url.pathname + url.search);
-    }
     return q
       ? all.filter((row) => has(row, q))
       : all.slice(0, Number(url.searchParams.get("limit") ?? 50));
   };
   return {
-    asked,
-    read,
     routes: {
       "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/assigned-agents": () => {
-        read.assigned += 1;
-        return json(200, { items: [] });
-      },
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
       "GET /v1/agents": (request: Request) =>
         failAgents
           ? json(500, { error: { code: "INTERNAL", message: "x" } })
@@ -543,20 +532,24 @@ describe("menu search: a server that answers as the real one", () => {
     await waitFor(() => expect(labelsNow()).toContain("리뷰 도우미"));
   });
 
-  test("while the dialog is closed the agents and sessions are not read; opened, they are", async () => {
-    const { routes, asked, read } = liveRoutes();
-    // Not the home page, which reads the administered agents itself.
-    renderAt("/inbox", routes);
+  test("while the dialog is closed it reads neither agents nor sessions; opened, it does", async () => {
+    const { api } = renderAt("/inbox", liveRoutes().routes);
+    // By the calls: the fake API reads its own routes to count the agents.
+    const asked = () =>
+      api.calls
+        .map(({ path, search }) => path + search)
+        .filter((call) =>
+          /^\/v1\/(agents|assigned-agents|sessions\?limit=4)$/.test(call),
+        )
+        .sort();
     await ready();
     await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(asked).toEqual([]);
-    expect(read.assigned).toBe(0);
+    expect(asked()).toEqual([]);
     await openByRow();
-    await waitFor(() =>
-      expect([...asked].sort()).toEqual(["/v1/agents", "/v1/sessions?limit=4"]),
-    );
     // An owner manages every agent: there is no list of some to read.
-    expect(read.assigned).toBe(0);
+    await waitFor(() =>
+      expect(asked()).toEqual(["/v1/agents", "/v1/sessions?limit=4"]),
+    );
   });
 
   test("words typed after others were answered list no agent of the older words: a screen's name and Enter open the screen", async () => {
@@ -702,14 +695,14 @@ describe("menu search", () => {
   beforeEach(() => platform("MacIntel"));
   afterEach(() => Reflect.deleteProperty(navigator, "platform"));
 
-  test("the search row sits between the switch and the list, keys shown at its end", async () => {
+  test("the search row sits right under the workspace's name, over the list, keys shown at its end", async () => {
     renderAt("/", signedIn);
     const nav = await ready();
     const row = searchRow();
     expect(row.getAttribute("data-slot")).toBe("app-nav-item");
     expect(row.getAttribute("aria-haspopup")).toBe("dialog");
     expect(row.previousElementSibling?.getAttribute("data-slot")).toBe(
-      "segmented-control",
+      "app-nav-head",
     );
     expect(row.nextElementSibling).toBe(nav);
     expect(row.querySelector('[data-slot="app-nav-key"]')?.textContent).toMatch(
@@ -784,8 +777,11 @@ describe("menu search", () => {
     for (const [word, rows] of [
       ["기본", ["일반", "AI 모델", "스킬"]],
       ["연결", ["Slack", "GitHub", "MCP 서버", "비밀 값", "모니터링"]],
-      ["실행 환경", ["외부 사이트 접속", "세션 규칙", "응답 서버"]],
-      ["관리", ["역할과 권한", "로그인", "API 키", "감사 기록"]],
+      [
+        "실행 환경",
+        ["외부 사이트 접속", "세션 규칙", "응답 서버", "패키지 보안"],
+      ],
+      ["관리", ["멤버", "팀", "역할과 권한", "로그인", "API 키", "감사 기록"]],
     ] as const) {
       await user.clear(input() as HTMLInputElement);
       await user.type(input() as HTMLInputElement, word);
@@ -794,7 +790,7 @@ describe("menu search", () => {
       );
     }
     for (const [name, under] of [
-      ["관리자 없는 에이전트", "에이전트 관리"],
+      ["관리자 없는 에이전트", "에이전트"],
       ["설치된 프로그램", "세션 규칙"],
       ["설정 내보내기·가져오기", "일반"],
     ] as const) {
@@ -914,6 +910,7 @@ describe("menu search", () => {
       "외부 사이트 접속",
       "세션 규칙",
       "응답 서버",
+      "패키지 보안",
     ]);
     await user.clear(input() as HTMLInputElement);
     await user.type(input() as HTMLInputElement, "없는 화면");
@@ -1005,14 +1002,14 @@ describe("menu search", () => {
   test("opened with ⌘K, Esc hands focus back to where it was", async () => {
     renderAt("/", signedIn);
     const nav = await ready();
-    const agents = within(nav).getByRole("link", { name: "에이전트 관리" });
-    agents.focus();
-    fireEvent.keyDown(agents, { key: "k", metaKey: true });
+    const inbox = within(nav).getByRole("link", { name: /^수신함/ });
+    inbox.focus();
+    fireEvent.keyDown(inbox, { key: "k", metaKey: true });
     await waitFor(() => expect(document.activeElement).toBe(input()));
     const user = await setupUser();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(input()).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(agents));
+    await waitFor(() => expect(document.activeElement).toBe(inbox));
   });
 
   test("the arrows and Enter go to the row's address, with focus on its title", async () => {

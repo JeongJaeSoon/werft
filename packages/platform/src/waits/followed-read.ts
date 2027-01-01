@@ -155,6 +155,8 @@ type ReadParts = {
     spend: Spend,
   ): Promise<IgnoredReview["reason"] | null>;
   spend: Spend;
+  /** Whether each comment of a review is a call that is worked on by itself. */
+  onlyCalls(reviewId: number): Promise<boolean>;
   /** Gives back what GitHub took nothing for. */
   giveBack(grant: ReadGrant): Promise<void>;
 };
@@ -215,6 +217,14 @@ export async function readFollowedPullRequest(
         if (!(await api.reviewHasComments(number, review.id))) {
           becomes = "nothing_to_do";
         }
+      }
+      if (
+        becomes === "turn" &&
+        review.state === "COMMENTED" &&
+        !review.hasBody &&
+        (await parts.onlyCalls(review.id))
+      ) {
+        becomes = "nothing_to_do";
       }
       const submitted_at = review.submittedAt.getTime();
       kept = passed(kept || becomes === "turn", {

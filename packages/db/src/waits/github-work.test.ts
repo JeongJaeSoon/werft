@@ -20,37 +20,50 @@ import {
   createPostgresWaitArmStore,
   createPostgresWaitListStore,
   createPostgresWaitReadStore,
+  createPostgresWorkspaceEmergencyStopStore,
   runWaitWakes,
 } from "../index.ts";
 import { MIGRATIONS_FOLDER } from "../migration-journal.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  agents,
+  agentUsage,
   agentWaits,
   catalogRepositories,
   githubApps,
+  githubMentions,
   githubWebhookDeliveries,
   githubWork,
   hiddenSessions,
   inboundEvents,
+  linkedAccounts,
+  memberships,
   sessionOutcomes,
   sessionPushes,
   sessions,
   slackOutbox,
   turns,
 } from "../schema.ts";
+import { outsiderBefore } from "../sessions/attempt-requesters.ts";
+import { memoryColumns, memorySince } from "../sessions/memory-turns.ts";
+import { markMentionsSince } from "../sessions/mentions-since.ts";
 import { closeSessionRow } from "../sessions/recovery-control.ts";
+import { unsavedMemoryLine } from "../sessions/turn-handoff.ts";
 import { createPostgresConversationHiding } from "../surface/conversation-hiding.ts";
 import {
+  clearMentions,
   createPostgresCiStopStore,
+  createPostgresMentionStore,
   createPostgresWorkTakeOver,
   settleWork,
   signalWork,
 } from "../surface/github-work.ts";
-import { idOf } from "../testing/people.ts";
+import { idOf, person } from "../testing/people.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { sendInput } from "../testing/sessions.ts";
 import {
+  armedWait,
   endTurn,
   turnsOf,
   WAIT_SESSION_BUDGET,
@@ -84,6 +97,7 @@ let second: SessionId;
 beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
+  await markMentionsSince(db);
   world = await waitWorld(db);
   first = world.sessionId;
   second = await waitSession(db, world);
@@ -1263,6 +1277,756 @@ describe("another session goes on with it", () => {
   });
 });
 
+/** A comment on GitHub that calls the agent is the first session's turn, and runs. */
+async function calledOn({
+  asksChange = false,
+  authorId = randomInt(1_000, 1_000_000),
+  sessionId = first,
+} = {}) {
+  const store = createPostgresMentionStore(db);
+  const comment = randomInt(1_000, 1_000_000);
+  await store.take(
+    {
+      workspaceId: world.workspaceId,
+      repositoryId: REPOSITORY,
+      githubRepositoryId: GITHUB_REPOSITORY,
+      number: 7,
+      source: "comment",
+      commentId: comment,
+    },
+    { id: authorId, login: "mina", isBot: false },
+    { at: new Date(), headSha: null, base: "main" },
+  );
+  const [mention] = await store.due(1);
+  if (mention === undefined) throw new Error("no mention");
+  expect(
+    await store.hand(mention, {
+      sessionId,
+      message: "A comment on GitHub called you.",
+      asksChange,
+    }),
+  ).toMatchObject({ outcome: "queued" });
+  return { ...(await running(sessionId)), mentionId: mention.id };
+}
+
+describe("a turn a comment on GitHub asked for", () => {
+  const judged = async () => {
+    const context = await createPostgresGitHubGateStore(db).context(first);
+    return { mention: context?.mention, unasked: context?.unasked };
+  };
+  const links = async (authorId: number) => {
+    const who = await person(db, world.workspaceId, "member");
+    await db.insert(linkedAccounts).values({
+      id: randomUUID(),
+      workspaceId: world.workspaceId,
+      userId: idOf(who),
+      provider: "github",
+      externalTenant: "github.com",
+      externalUserId: String(authorId),
+      verifiedVia: "github_oauth",
+      verifiedAt: new Date(),
+    });
+    return who;
+  };
+
+  const into = { repositoryId: REPOSITORY, number: 7, base: "main" };
+
+  test("has a merge judged by who wrote it, not by the owner who first asked for the work", async () => {
+    await opened(first, 7);
+    expect(await judged()).toEqual({ mention: undefined, unasked: false });
+    const authorId = 41;
+    await calledOn({ authorId });
+    expect(await judged()).toEqual({
+      mention: { authorId, permitted: false, into },
+      unasked: false,
+    });
+    await links(authorId);
+    expect((await judged()).mention).toEqual({
+      authorId,
+      permitted: true,
+      into,
+    });
+    await db.insert(agentUsage).values({
+      agentId: world.agentId,
+      workspaceId: world.workspaceId,
+      scope: "private",
+    });
+    expect((await judged()).mention).toEqual({
+      authorId,
+      permitted: false,
+      into,
+    });
+  });
+
+  test("so is a merge once its checks pass, in the turn they wake; a person's own message is theirs again", async () => {
+    await opened(first, 7);
+    const authorId = 41;
+    const who = await links(authorId);
+    const call = await calledOn({ authorId });
+    const commit = await pushes(first);
+    await waitsFor(call, { commitSha: commit }, "merge it once CI passes");
+    await ends(first);
+    await wake();
+    await readBoth(seen([]), failedOn(commit));
+    expect((await wake()).woken).toBe(1);
+    await running(first);
+    expect(await judged()).toEqual({
+      mention: { authorId, permitted: true, into },
+      unasked: false,
+    });
+    await db
+      .update(memberships)
+      .set({ disabledAt: new Date() })
+      .where(eq(memberships.userId, idOf(who)));
+    expect((await judged()).mention).toEqual({
+      authorId,
+      permitted: false,
+      into,
+    });
+    await ends(first);
+    await says(first, "merge it");
+    expect((await judged()).mention).toBeUndefined();
+  });
+
+  test("once cleared for an older release, no pull request of its is followed by itself later, and another's is", async () => {
+    await running(first);
+    await ends(first);
+    await calledOn();
+    await save(first, 7);
+    await ends(first);
+    await says(second, "open one of your own");
+    await save(second, 8);
+    await ends(second);
+    expect((await clearMentions(db)).sessionsAtWork).toEqual([]);
+    // Of all: a pass that had read the first before then sets its time again.
+    await db.execute(
+      sql`UPDATE github_work SET arm_at = now() - interval '1 second'`,
+    );
+    await reads().armLeftOver();
+    expect(await waitOf(first)).toBeUndefined();
+    expect(await waitOf(second)).toMatchObject({ followsReviews: true });
+    expect(await workNow()).toMatchObject({
+      armAt: null,
+      repliesOffAt: expect.any(Date),
+    });
+  });
+
+  describe("and the agent's memory", () => {
+    const at = (sequence: number) =>
+      and(eq(turns.sessionId, first), eq(turns.sequence, sequence));
+    /** Hands the session's newest turn the memory it is judged to have. */
+    const handed = async () => {
+      const { sequence } = await lastTurn(first);
+      const memory = await memorySince(db, first, sequence, {
+        audiences: async () => [],
+      });
+      await db.update(turns).set(memoryColumns(memory)).where(at(sequence));
+      await ends(first);
+      return {
+        reads: memory.read.length > 0,
+        writes: memory.write !== null,
+        saving: memory.saving,
+      };
+    };
+    const asks = async () => {
+      await says(first, "remember that we deploy on Fridays");
+      return handed();
+    };
+    const saves = { reads: true, writes: true, saving: "here" as const };
+
+    beforeEach(async () => {
+      await db
+        .update(agents)
+        .set({ memoryAccess: "read_write" })
+        .where(eq(agents.id, world.agentId));
+      await running(first);
+      await handed();
+    });
+
+    const after = { reads: true, writes: false, saving: "new_thread" as const };
+
+    test("called by one whose account is linked: the turn reads it, and a member's turn after saves", async () => {
+      expect(await asks()).toEqual(saves);
+      await links(41);
+      await calledOn({ authorId: 41 });
+      expect(await handed()).toMatchObject({ reads: true, writes: false });
+      expect(await asks()).toEqual(saves);
+    });
+
+    test("called by one with no linked account, nothing is saved from then on, and a member who asks hears of a new session", async () => {
+      await calledOn();
+      expect(await handed()).toMatchObject({ reads: false, writes: false });
+      expect(await asks()).toEqual(after);
+      expect(unsavedMemoryLine(after.saving, "session")).toContain(
+        "you cannot save to memory in this session, and ask them to say it again in a new session",
+      );
+    });
+
+    test("the same as after a Slack guest's words", async () => {
+      await says(first, "a guest's post");
+      await db
+        .update(turns)
+        .set({
+          textAuthors: [
+            { kind: "slack_user", team_id: "T1", id: "U1", standing: "guest" },
+          ],
+        })
+        .where(at((await lastTurn(first)).sequence));
+      await handed();
+      expect(await asks()).toEqual(after);
+    });
+
+    test.each([
+      ["taken back", { status: "revoked", revokedAt: new Date() }],
+      ["with another host", { externalTenant: "github.example" }],
+      ["with another service", { provider: "slack" }],
+    ])("a link %s counts as none", async (_, link) => {
+      await links(41);
+      await db
+        .update(linkedAccounts)
+        .set({
+          ...link,
+          ...("status" in link ? { revokedReason: "unlinked" } : {}),
+        } as Partial<typeof linkedAccounts.$inferInsert>)
+        .where(eq(linkedAccounts.externalUserId, "41"));
+      await calledOn({ authorId: 41 });
+      await handed();
+      expect(await asks()).toEqual(after);
+    });
+
+    test("nor does a link in another workspace", async () => {
+      const other = await waitWorld(db);
+      await links(41);
+      await db
+        .update(linkedAccounts)
+        .set({ workspaceId: other.workspaceId, userId: idOf(other.asker) })
+        .where(eq(linkedAccounts.externalUserId, "41"));
+      await calledOn({ authorId: 41 });
+      await handed();
+      expect(await asks()).toEqual(after);
+    });
+
+    test("only its memory: what the session's tools are lent stays as it was", async () => {
+      await calledOn();
+      await ends(first);
+      expect(await outsiderBefore(db, first, null)).toBe(false);
+      expect(await outsiderBefore(db, first, null, "for_memory")).toBe(true);
+    });
+
+    describe("where work it handed on comes back", () => {
+      let last = 0;
+      /** `from` handed `to` work that ended, or that asks something. */
+      const handsOn = async (
+        from: SessionId,
+        to: SessionId,
+        kind: "result" | "question",
+        endReason = "done",
+      ) => {
+        const id = randomUUID();
+        last += 1;
+        // The two sessions are of one agent here, which no handoff is.
+        await client.exec("SET session_replication_role = replica");
+        await db.execute(sql`
+          INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id,
+            receiver_agent_id, giver_session_id, giver_turn_sequence, send_key,
+            asked_by_user_id, person_wrote_at, state, receiver_session_id,
+            opened_at, ended_at, end_reason)
+          VALUES (${id}::uuid, ${world.workspaceId}::uuid,
+            ${world.agentId}::uuid, ${randomUUID()}::uuid, ${from}::uuid, 1,
+            ${`handed-${last}`}, ${idOf(world.asker)}::uuid, now(),
+            ${kind === "result" ? "ended" : "asking"}, ${to}::uuid, now(),
+            ${kind === "result" ? sql`clock_timestamp()` : null},
+            ${kind === "result" ? endReason : null})`);
+        await db.execute(sql`
+          INSERT INTO handoff_messages (handoff_id, sequence, kind, written_key,
+            body, created_at)
+          VALUES (${id}::uuid, 1, ${kind}, ${kind}, 'It is 1,204.',
+            clock_timestamp())`);
+        await client.exec("SET session_replication_role = origin");
+        return id;
+      };
+      /** What `to` was handed comes back to `from`, whose next turn takes it. */
+      const comesBack = async (
+        from: SessionId,
+        to: SessionId,
+        kind: "result" | "question" = "result",
+      ) => {
+        const id = await handsOn(from, to, kind);
+        await says(from, "what came back");
+        await db.execute(sql`UPDATE handoff_messages
+          SET delivered_at = clock_timestamp() WHERE handoff_id = ${id}::uuid`);
+        await db.execute(sql`UPDATE agent_handoffs
+          SET end_told_at = clock_timestamp()
+          WHERE id = ${id}::uuid AND state = 'ended'`);
+        await (from === first ? handed() : ends(from));
+        return id;
+      };
+      /** `from` stops what it handed `to`; what that wrote is told to no turn. */
+      const stopped = async (from: SessionId, to: SessionId, told = false) => {
+        const id = await handsOn(from, to, "result", "giver_stopped");
+        if (told) {
+          await db.execute(sql`UPDATE agent_handoffs
+            SET end_told_at = clock_timestamp() WHERE id = ${id}::uuid`);
+        }
+        return id;
+      };
+      const called = async (of = second, authorId?: number) => {
+        await running(of);
+        await ends(of);
+        await calledOn({
+          sessionId: of,
+          ...(authorId === undefined ? {} : { authorId }),
+        });
+        await ends(of);
+      };
+
+      test.each(["result", "question"] as const)(
+        "a %s from a session called before then by one with no linked account: nothing is saved from then on",
+        async (kind) => {
+          await called();
+          expect(await asks()).toEqual(saves);
+          await comesBack(first, second, kind);
+          expect(await asks()).toEqual(after);
+        },
+      );
+
+      test("by one whose account is linked, it is saved", async () => {
+        await links(41);
+        await called(second, 41);
+        await comesBack(first, second);
+        expect(await asks()).toEqual(saves);
+      });
+
+      test("what came back before the call is saved as ever", async () => {
+        await comesBack(first, second);
+        await called();
+        expect(await asks()).toEqual(saves);
+      });
+
+      test("a turn that had ended by then may still be saved of", async () => {
+        await called();
+        await asks();
+        const { sequence } = await lastTurn(first);
+        await comesBack(first, second);
+        const { write } = await memorySince(db, first, sequence, {
+          audiences: async () => [],
+        });
+        expect(write).not.toBeNull();
+      });
+
+      test("through a session between them it is the same", async () => {
+        const third = await waitSession(db, world);
+        await called(third);
+        await running(second);
+        await ends(second);
+        await comesBack(second, third);
+        await comesBack(first, second);
+        expect(await asks()).toEqual(after);
+      });
+
+      test("what one session writes at two times counts as of the later one", async () => {
+        const third = await waitSession(db, world);
+        await running(third);
+        await ends(third);
+        const id = await comesBack(second, third, "question");
+        await called(third);
+        await ends(third);
+        await db.execute(sql`UPDATE agent_handoffs SET state = 'ended',
+          end_reason = 'done', ended_at = clock_timestamp()
+          WHERE id = ${id}::uuid`);
+        await says(second, "its result");
+        await db.execute(sql`UPDATE agent_handoffs
+          SET end_told_at = clock_timestamp() WHERE id = ${id}::uuid`);
+        await ends(second);
+        await comesBack(first, second);
+        expect(await asks()).toEqual(after);
+      });
+
+      test.each(["the first", "the last"])(
+        "so it does where that comes back by two ways, and the later one is read %s",
+        async (way) => {
+          // No session is handed work twice now: that is for one that was.
+          await client.exec(`ALTER TABLE agent_handoffs
+            DROP CONSTRAINT agent_handoffs_receiver_session_uniq`);
+          const third = await waitSession(db, world);
+          const [early, late] =
+            way === "the first" ? [second, first] : [first, second];
+          await running(third);
+          await ends(third);
+          await running(second);
+          await ends(second);
+          await comesBack(early, third, "question");
+          await called(third);
+          await comesBack(late, third);
+          await comesBack(first, second);
+          expect(await asks()).toEqual(after);
+        },
+      );
+
+      describe("of work it stopped, as soon as it did", () => {
+        test.each(["told of", "not told of yet"])(
+          "%s, nothing is saved from then on",
+          async (told) => {
+            await called();
+            expect(await asks()).toEqual(saves);
+            await stopped(first, second, told === "told of");
+            expect(await asks()).toMatchObject({ reads: false, writes: false });
+            expect(await asks()).toEqual(after);
+          },
+        );
+
+        test("nor by the turn that stopped it, with more in line behind", async () => {
+          await called();
+          await says(first, "stop it");
+          const { sequence } = await lastTurn(first);
+          await stopped(first, second);
+          await sendInput(db, world.asker, first, "and this");
+          const { write } = await memorySince(db, first, sequence, {
+            audiences: async () => [],
+          });
+          expect(write).toBeNull();
+        });
+
+        test("through a session between them it is the same", async () => {
+          const third = await waitSession(db, world);
+          await called(third);
+          await running(second);
+          await ends(second);
+          await stopped(second, third);
+          await comesBack(first, second);
+          expect(await asks()).toEqual(after);
+        });
+
+        test("one the session between them stopped only after it answered is not", async () => {
+          const third = await waitSession(db, world);
+          await called(third);
+          await running(second);
+          await ends(second);
+          await comesBack(first, second);
+          await stopped(second, third);
+          expect(await asks()).toEqual(saves);
+        });
+
+        test("what ended otherwise and was told to no turn is not", async () => {
+          await called();
+          const id = await stopped(first, second);
+          await db.execute(sql`UPDATE agent_handoffs SET end_reason = 'failed'
+            WHERE id = ${id}::uuid`);
+          expect(await asks()).toEqual(saves);
+        });
+      });
+
+      test("but not by what came back to that one only after it answered", async () => {
+        const third = await waitSession(db, world);
+        await called(third);
+        await running(second);
+        await ends(second);
+        await comesBack(first, second);
+        await comesBack(second, third);
+        expect(await asks()).toEqual(saves);
+      });
+
+      test("what its tools are lent stays as it was", async () => {
+        await called();
+        await comesBack(first, second);
+        expect(await outsiderBefore(db, first, null)).toBe(false);
+      });
+    });
+  });
+
+  /** The comment's row, as the pass over them finds it. */
+  const mentionNow = async (id: string) => {
+    await db.update(githubMentions).set({ nextTryAt: new Date(0) });
+    const found = await createPostgresMentionStore(db).due(10);
+    const mention = found.find((one) => one.id === id);
+    if (mention === undefined) throw new Error("no mention");
+    return mention;
+  };
+
+  describe("and the calls around it", () => {
+    const called = async (commentId: number) => {
+      await createPostgresMentionStore(db).take(
+        {
+          workspaceId: world.workspaceId,
+          repositoryId: REPOSITORY,
+          githubRepositoryId: GITHUB_REPOSITORY,
+          number: 7,
+          source: "comment",
+          commentId,
+        },
+        { id: 41, login: "mina", isBot: false },
+        { at: new Date(Date.now() - MINUTE), headSha: null, base: null },
+      );
+      const [row] = await db
+        .select()
+        .from(githubMentions)
+        .where(eq(githubMentions.commentId, commentId));
+      if (row === undefined) throw new Error("no mention");
+      return row;
+    };
+    const waits = (mention: Awaited<ReturnType<typeof called>>) =>
+      createPostgresMentionStore(db).waits(
+        mention,
+        { sessionId: first, agentId: world.agentId, asksChange: false },
+        new Date(0),
+      );
+
+    test("of two that wait for a session the one written first is next", async () => {
+      await waits(await called(1));
+      await waits(await called(2));
+      const due = await createPostgresMentionStore(db).due(10);
+      expect(due.map(({ commentId }) => commentId)).toEqual([1]);
+    });
+
+    test("a stop that names an agent passed by what was asked of it before, and nothing after", async () => {
+      const store = createPostgresMentionStore(db);
+      const { agentId } = world;
+      const calls = [await called(1), await called(2), await called(3)];
+      const [before, stop, later] = calls;
+      if (!before || !stop || !later) throw new Error("no calls");
+      const asks = { named: agentId, agentId };
+      await store.itsTurn(before, { ...asks, asksStop: false });
+      await store.itsTurn(later, { ...asks, asksStop: false });
+      await store.itsTurn(stop, { ...asks, asksStop: true });
+      expect((await store.passedBy(stop, agentId)).map(({ id }) => id)).toEqual(
+        [before.id],
+      );
+    });
+
+    test("a stop already done is known by a call it ended without a word, of the agent it is for", async () => {
+      const store = createPostgresMentionStore(db);
+      const request = await called(1);
+      const { agentId } = world;
+      await store.settle(request, "stopped", { agentId });
+      const stop = await called(2);
+      const ended = (change: Partial<typeof githubMentions.$inferInsert>) =>
+        db
+          .update(githubMentions)
+          .set({
+            outcome: "stopped",
+            answerId: null,
+            calledAt: request.calledAt,
+            settledAt: new Date(),
+            ...change,
+          })
+          .where(eq(githubMentions.id, request.id));
+      expect(await store.calledOff(stop, null)).toBe(true);
+      expect(await store.calledOff(stop, agentId)).toBe(true);
+      expect(await store.calledOff(stop, randomUUID())).toBe(false);
+      for (const change of [
+        { answerId: 9 },
+        { outcome: "answered" as const },
+        { settledAt: new Date(+stop.calledAt - MINUTE) },
+        { calledAt: new Date(+stop.calledAt + MINUTE) },
+      ]) {
+        await ended(change);
+        expect(await store.calledOff(stop, null)).toBe(false);
+      }
+      await ended({});
+      expect(await store.calledOff(stop, null)).toBe(true);
+    });
+
+    /** One of those is handed to the session, and its turn is in line. */
+    const inLine = async () => {
+      const store = createPostgresMentionStore(db);
+      await ends(first);
+      const mention = await called(1);
+      expect(
+        await store.hand(mention, {
+          sessionId: first,
+          message: "look",
+          asksChange: false,
+        }),
+      ).toMatchObject({ outcome: "queued" });
+      const { id: turnId } = await lastTurn(first);
+      return { store, mention, turnId };
+    };
+    const turnsToAsk = async () =>
+      (await createPostgresMentionStore(db).turnsDue(10)).map(
+        ({ turnId }) => turnId,
+      );
+
+    test("its writer is asked of where nobody was for half a minute", async () => {
+      const { store, mention, turnId } = await inLine();
+      expect(await turnsToAsk()).toEqual([turnId]);
+      await store.writerSeen(mention.id, first);
+      expect(await turnsToAsk()).toEqual([]);
+      await db
+        .update(githubMentions)
+        .set({ writerSeenAt: new Date(Date.now() - MINUTE) });
+      expect(await turnsToAsk()).toEqual([turnId]);
+    });
+
+    test("nor while a turn before it has not ended", async () => {
+      const { turnId } = await inLine();
+      const before = and(eq(turns.sessionId, first), ne(turns.id, turnId));
+      await db
+        .update(turns)
+        .set({ status: "running", terminalReason: null, endedAt: null })
+        .where(before);
+      expect(await turnsToAsk()).toEqual([]);
+    });
+
+    test("nor of one nobody asked for", async () => {
+      const { turnId } = await inLine();
+      await db
+        .update(turns)
+        .set({
+          requesterAuth: sql`${turns.requesterAuth} || '{"unasked": true}'::jsonb`,
+        })
+        .where(eq(turns.id, turnId));
+      expect(await turnsToAsk()).toEqual([]);
+    });
+
+    test("nor while the workspace is stopped", async () => {
+      const { turnId } = await inLine();
+      const principal = await person(db, world.workspaceId, "owner");
+      const at = {
+        workspaceId: world.workspaceId,
+        principal,
+        actorUserId: idOf(principal),
+        reason: "Looking into it",
+      };
+      const stops = createPostgresWorkspaceEmergencyStopStore(db);
+      await stops.stop(at);
+      // As one that came into line while it stopped.
+      await db
+        .update(turns)
+        .set({ status: "queued", terminalReason: null, endedAt: null })
+        .where(eq(turns.id, turnId));
+      expect(await turnsToAsk()).toEqual([]);
+      await stops.reenable(at);
+      expect(await turnsToAsk()).toEqual([turnId]);
+    });
+
+    test("one that runs is not taken out of line", async () => {
+      const { store, mention, turnId } = await inLine();
+      await running(first);
+      const turn = { mention, sessionId: first, turnId };
+      expect(await store.withdraw(turn, "not_writer")).toBe(false);
+      expect((await lastTurn(first)).status).toBe("running");
+    });
+
+    test.each([
+      ["permission_revoked", "open"],
+      ["interrupted", "stopped"],
+    ] as const)(
+      "a session whose last turn was cancelled as %s is %s to the next",
+      async (terminalReason, stands) => {
+        await opened(first, 7);
+        const { store, turnId } = await inLine();
+        await db
+          .update(turns)
+          .set({ status: "cancelled", terminalReason, endedAt: new Date() })
+          .where(eq(turns.id, turnId));
+        const item = {
+          workspaceId: world.workspaceId,
+          repositoryId: REPOSITORY,
+          githubRepositoryId: GITHUB_REPOSITORY,
+          number: 7,
+        };
+        expect((await store.holder(item))?.stands).toBe(stands);
+      },
+    );
+
+    test.each([
+      [
+        "only follows the pull request is over",
+        { followsReviews: true, note: null },
+        "over",
+      ],
+      ["nobody asked for is over", { unasked: true }, "over"],
+      ["a person asked for goes on", { unasked: false }, "waits"],
+    ] as const)("one that leaves a wait that %s", async (_, wait, outcome) => {
+      const { store, mention } = await inLine();
+      await running(first);
+      const { sequence } = await lastTurn(first);
+      const id = await armedWait(db, world, {
+        place: { sessionId: first, armedTurnSequence: sequence },
+      });
+      await db.update(agentWaits).set(wait).where(eq(agentWaits.id, id));
+      await ends(first);
+      expect(
+        await store.turnEnd({
+          ...mention,
+          sessionId: first,
+          turnSequence: sequence,
+          answerId: 1,
+        }),
+      ).toMatchObject({ outcome });
+    });
+
+    test("one that moved on since it was read is not settled", async () => {
+      const read = await called(1);
+      await waits(read);
+      const store = createPostgresMentionStore(db);
+      await store.settle(read, "stopped");
+      const [now] = await db.select().from(githubMentions);
+      expect(now).toMatchObject({ state: "waiting", outcome: null });
+      if (now === undefined) throw new Error("no mention");
+      await store.settle(now, "stopped");
+      expect((await db.select().from(githubMentions))[0]?.outcome).toBe(
+        "stopped",
+      );
+    });
+  });
+
+  test("goes on in the turn a review wakes that it waited for, on a pull request followed before", async () => {
+    const store = createPostgresMentionStore(db);
+    await opened(first, 7);
+    const { mentionId, ...call } = await calledOn();
+    expect(await store.answering(call)).toMatchObject({
+      mention: { id: mentionId },
+    });
+    expect(
+      await store.answering({ ...call, attemptId: randomUUID() }),
+    ).toBeNull();
+    await waitsFor(call, { pullRequestNumber: 7 }, "merge it once approved");
+    await ends(first);
+    const answerId = randomInt(1, 1_000_000);
+    const ended = await store.turnEnd(await mentionNow(mentionId));
+    expect(ended).toMatchObject({ outcome: "ended" });
+    if (ended.outcome !== "ended") throw new Error(ended.outcome);
+    await store.told(await mentionNow(mentionId), {
+      sequence: ended.sequence,
+      answerId,
+    });
+    expect(await store.turnEnd(await mentionNow(mentionId))).toEqual({
+      outcome: "waits",
+    });
+
+    await read(() => seen([review(1)]));
+    expect((await wake()).woken).toBe(1);
+    expect(await store.turnEnd(await mentionNow(mentionId))).toEqual({
+      outcome: "running",
+    });
+    const woken = await running(first);
+    expect(await store.answering(woken)).toMatchObject({
+      mention: { id: mentionId },
+    });
+    expect((await judged()).mention).toBeDefined();
+  });
+
+  test("does not go on in a turn that only follows its pull request", async () => {
+    const store = createPostgresMentionStore(db);
+    await opened(first, 7);
+    const { mentionId } = await calledOn();
+    await ends(first);
+    const ended = await store.turnEnd(await mentionNow(mentionId));
+    if (ended.outcome !== "ended") throw new Error(ended.outcome);
+    await store.told(await mentionNow(mentionId), {
+      sequence: ended.sequence,
+      answerId: randomInt(1, 1_000_000),
+    });
+    const over = { outcome: "over", answered: false } as const;
+    expect(await store.turnEnd(await mentionNow(mentionId))).toEqual(over);
+    await read(() => seen([review(1)]));
+    expect((await wake()).woken).toBe(1);
+    expect(await store.answering(await running(first))).toBeNull();
+    expect(await store.turnEnd(await mentionNow(mentionId))).toEqual(over);
+  });
+});
+
 describe("failed checks", () => {
   /** The lines Slack is told of an end of fixes, or of the checks of a commit. */
   const toldLines = async () =>
@@ -1338,6 +2102,32 @@ describe("failed checks", () => {
     const commit = await pushes(first);
     await ends(first);
     expect(await checked(failedOn(commit))).toBe(4);
+    expect(await workNow()).toMatchObject({
+      fixesFailed: 0,
+      ciStoppedAt: null,
+    });
+  });
+
+  test("a comment on GitHub that asks for a change starts the count over, one that only asks does not", async () => {
+    await opened(first, 7);
+    await checked(failedOn(await pushes(first)));
+    await checked(failedOn(await fixes()));
+    await checked(failedOn(await fixes()));
+    await checked(failedOn(await fixes()));
+    const stopped = { fixesFailed: 3, ciStoppedAt: expect.any(Date) };
+    expect(await workNow()).toMatchObject(stopped);
+
+    /** The turns the checks of what the comment's turn pushed woke. */
+    const wokenAfter = async (asksChange: boolean) => {
+      await calledOn({ asksChange });
+      const before = (await wokenTurns(first)).length;
+      const commit = await pushes(first);
+      await ends(first);
+      return (await checked(failedOn(commit))) - before;
+    };
+    expect(await wokenAfter(false)).toBe(0);
+    expect(await workNow()).toMatchObject({ ciStoppedAt: expect.any(Date) });
+    expect(await wokenAfter(true)).toBe(1);
     expect(await workNow()).toMatchObject({
       fixesFailed: 0,
       ciStoppedAt: null,

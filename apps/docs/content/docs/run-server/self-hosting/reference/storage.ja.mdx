@@ -104,7 +104,7 @@ checkpoint 一つに入る会話の記録は合計 `512` MiB、ファイル一�
 | Werft がブロックしたことをセッションのエージェントに伝えた文（`told_errors`） | PostgreSQL | 無期限 | 未使用セッション整理の purge 時 | なし |
 | Slack 送信行（`slack_outbox`） | PostgreSQL | 無期限 | 未使用セッション整理の purge 時、会話の削除時は本文のみ | なし |
 | 削除したセッションの案内のうち Slack で削除または書き換えるメッセージの位置と、代わりに入れる決まった文言（`slack_post_removals`、セッションの内容なし） | PostgreSQL | 削除または書き換えるまで、最大 `30` 日 | slack ロール | なし |
-| 非表示の会話（`hidden_conversations`・`hidden_sessions`）と、以前のリリースで受け取った非表示の依頼（`conversation_hide_requests`）。内容なし | PostgreSQL | 無期限（元に戻すと非表示の行は削除） | 元に戻したとき | なし |
+| 非表示の会話（`hidden_conversations`・`hidden_sessions`）と、以前のリリースで受け取った非表示の依頼（`conversation_hide_requests`）。内容なし | PostgreSQL | 無期限（再表示すると非表示の行は削除） | 再表示したとき | なし |
 | 削除・編集マーカー（`deleted_sources`・`edited_sources`） | PostgreSQL | `70` 分（参照があれば維持）。処理の前に編集された投稿は、編集後の本文を暗号化して最大 `15` 分保管する | reconciler | なし |
 | API key・ユーザー・招待・連携・暗号化シークレット | PostgreSQL | 無期限 | シークレットは接続・App 削除時 | なし |
 | transcript・checkpoint オブジェクト | bucket `sessions/<id>/` | ポインター + 親 `3` 世代 | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)・purge job | `checkpointGc.*`、セッションルール |
@@ -121,13 +121,13 @@ checkpoint 一つに入る会話の記録は合計 `512` MiB、ファイル一�
 ## 未使用セッション整理 [#안-쓰는-세션-정리]
 
 <Callout type="warn" title="有効にすると、長く動きのないセッションの本文が完全に削除される">
-元に戻せるのは、非表示になってから `7` 日間だけです。有効にする前に、すべてのコンポーネントをこの設定があるリリースに上げます。
+再表示できるのは、非表示になってから `7` 日間だけです。有効にする前に、すべてのコンポーネントをこの設定があるリリースに上げます。
 </Callout>
 
 プライマリーオーナーが `session_cleanup_after_days` を決めます。既定は `0`（オフ）で、`30`–`3650` 日から選びます。
 
 1. 満了の `7` 日前に、スレッドとコンソールへ知らせます。
-2. 満了すると非表示にします。`7` 日間は元に戻せます。
+2. 満了すると非表示にします。`7` 日間は再表示できます。
 3. その後セッションを閉じ、毎日動く作業が内容を削除します。
 
 知らせた後にスレッドで動きがあったセッションと、待機中か実行中のセッションは対象外です。エージェントが待っていることや[リマインド](/autonomy/waiting-and-handoffs#follow-ups)が残るセッションは、知らせも非表示もしません。

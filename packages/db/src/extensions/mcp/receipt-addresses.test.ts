@@ -151,6 +151,21 @@ test.each([
   }
 });
 
+test("the account on GitHub that called an agent is kept, and is in neither", async () => {
+  const result = { outcome: "answered", repository_id: "app", number: 7 };
+  const kept = { ...result, github_user_id: 1234, github_login: "octocat" };
+  expect(await shown("github_mention", kept)).toEqual({
+    stored: kept,
+    api: result,
+    exported: result,
+  });
+  expect(await shown("github_mention", null)).toEqual({
+    stored: null,
+    api: null,
+    exported: null,
+  });
+});
+
 test("a receipt is written as it is shown, whichever store writes it", async () => {
   const id = crypto.randomUUID();
   await insertSystemReceipt(db as unknown as Database, {

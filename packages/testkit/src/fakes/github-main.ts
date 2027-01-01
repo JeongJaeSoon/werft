@@ -50,10 +50,15 @@ const git = await startFakeGitHub({
   hostname: "0.0.0.0",
   port: Number(env.FAKE_GIT_PORT ?? "3000"),
 });
+// The same first commit in every stack: a session restored from a backup into a
+// new one finds the commit it stands on, as it would on GitHub.
 for (const name of repositories) {
-  await git.createRepository(owner, name, {
-    "README.md": `# ${name}\n`,
-  });
+  await git.createRepository(
+    owner,
+    name,
+    { "README.md": `# ${name}\n` },
+    { commitDate: "2026-01-01T00:00:00Z" },
+  );
 }
 // A public skills repository, as a workspace adds one from the console: the
 // API reaches it through this fake only where MOCK_GITHUB_API_URL points here.

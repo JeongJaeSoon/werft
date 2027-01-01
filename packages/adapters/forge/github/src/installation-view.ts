@@ -1,6 +1,7 @@
 import type {
   GitHubAppInstallationView,
   GitHubAppOwner,
+  GitHubInstallationRepository,
 } from "@werft-ai/platform";
 
 /** `GET /app`'s permissions, keeping only the levels GitHub names. */
@@ -33,6 +34,24 @@ function accountOf(raw: unknown): {
     accountType: type === "User" ? "user" : "organization",
     accountId:
       typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? id : null,
+  };
+}
+
+export function installationRepositoryOf(repository: {
+  id: number | bigint;
+  owner: { login: string };
+  name: string;
+  html_url: string;
+  default_branch?: string;
+  private: boolean;
+}): GitHubInstallationRepository {
+  return {
+    id: Number(repository.id),
+    owner: repository.owner.login,
+    name: repository.name,
+    url: repository.html_url,
+    defaultBranch: repository.default_branch ?? "main",
+    private: repository.private,
   };
 }
 
