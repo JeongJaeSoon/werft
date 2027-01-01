@@ -475,6 +475,20 @@ describe("the phone's header line", () => {
     });
   }
 
+  for (const [path, title] of [
+    ["/agents/slack-approvals", "Slack 앱 승인"],
+    ["/agents/ownerless", "관리자 없는 에이전트"],
+  ] as const) {
+    test(`${path} opens from the agents' ⋯: its own title on the line, back to the agents`, async () => {
+      renderAt(path, signedIn);
+      const line = await header();
+      await waitFor(() => expect(headerTitle(line)).toBe(title));
+      expect(
+        within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
+      ).toBe("/agents");
+    });
+  }
+
   test("More itself: its title, no way back", async () => {
     renderAt("/more", signedIn);
     const line = await header();

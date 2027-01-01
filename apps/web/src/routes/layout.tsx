@@ -8,6 +8,7 @@ import {
   useSearch,
 } from "@tanstack/react-router";
 import { ApiError, isApiError, unwrap } from "@werft-ai/client";
+import { UNDER_MENU } from "@werft-ai/contracts/console-menu";
 import { queryScopeOf, sessionQuery } from "@werft-ai/core";
 import {
   QueryScopeProvider,
@@ -581,6 +582,16 @@ function usePhoneHead({ work, rest }: NavScreens, pathname: string): PhoneHead {
       back: "/sessions/hidden",
     };
   }
+  // A PC has these as tabs of the agents; a phone opens them from the list's ⋯.
+  const besideAgents = UNDER_MENU.find(
+    ({ under, to }) => under === "agents" && pathname.startsWith(to),
+  );
+  if (besideAgents)
+    return {
+      title: t(`menu.${besideAgents.id}`),
+      own: true,
+      back: "/agents",
+    };
   // A page no item names for this person still leads back to "More".
   if (!here) return { own: false, back: settingsBack(pathname) };
   const own =
