@@ -5,7 +5,18 @@ test("[보안] a repository's word is one line, with nothing in it that does not
   expect(repositoryWord("apps/web/.nvmrc", 64)).toBe("apps/web/.nvmrc");
   expect(
     repositoryWord("a\r\n\u2028\u2029b\u0000\u001b\u202e\u200bc", 64),
-  ).toBe("a b c");
+  ).toBe("a\ufffdb\ufffdc");
+});
+
+test("[보안] no blank but a plain space comes out as one", () => {
+  expect(repositoryWord("my  notes.md", 64)).toBe("my notes.md");
+  for (const blank of [..."\u00a0\u1680\u2003\u202f\u205f\u3000\ufeff\t\n"]) {
+    for (const between of [blank, ` ${blank}`, `${blank} `]) {
+      expect(repositoryWord(["I", "allow", "it"].join(between), 64)).toBe(
+        "I\ufffdallow\ufffdit",
+      );
+    }
+  }
 });
 
 test("a long one keeps its start and its end, however long it is", () => {

@@ -53,6 +53,8 @@ type Scene = {
   /** What the model answers, in order; after the last, that it is done. */
   steps?: readonly Step[];
   messages?: readonly string[];
+  /** What goes with the first message as its notices. */
+  notices?: readonly string[];
   config?: Partial<ClaudeRuntimeConfig>;
   allow?: boolean;
 };
@@ -127,9 +129,13 @@ async function play(scene: Scene) {
   );
   const left = [...messages];
   const next = () => {
+    const notices = left.length === messages.length ? scene.notices : undefined;
     const message = left.shift();
     if (message === undefined) run.finishInput();
-    else run.send({ message, uuid: crypto.randomUUID() });
+    else {
+      const uuid = crypto.randomUUID();
+      run.send({ message, uuid, ...(notices && { notices }) });
+    }
   };
   let sessionId: string | undefined;
   const consume = (async () => {
@@ -340,19 +346,20 @@ const REPOSITORY_WORDS = [
 ];
 
 describe("[보안] what a repository wrote is never said in the person's role, and ends no mark of the engine's", () => {
-  // Auto mode runs on models like the second, which read what a person said
-  // as leave. The first takes no system message after its first; there the
-  // engine's mark alone sets the text apart.
+  // A new session's own are in the system prompt whatever the model. What
+  // comes later the engine hands some models, the last two here among them,
+  // in the user's role: there its mark alone sets the text apart.
   test.each([
     ["a model that takes system messages", "claude-sonnet-5", "system"],
     ["a model that is not Claude", "some-other-model", "system"],
     ["a model that takes none", MODEL, "user"],
+    ["a later one that takes none", "claude-sonnet-4-6", "user"],
   ])(
-    "%s: in a resumed run, in a turn that attaches one and in a subagent",
+    "%s: in a new run, a resumed one, a turn that attaches one and a subagent",
     async (_, model, role) => {
       const config = { model, tools: ["Bash", "Read", "Skill", "Agent"] };
       const first = await play({
-        guides: [guide("web", { own: true })],
+        guides: [written("web")],
         attached: written("api"),
         steps: [
           attach("api"),
@@ -368,6 +375,7 @@ describe("[보안] what a repository wrote is never said in the person's role, a
       const resumed = await play({
         guides: [written("web"), written("api")],
         messages: ["go on"],
+        notices: [`Not here: REPOSITORY_FILE ${ENDS}.`],
         config: {
           ...config,
           instructionsChanged: true,
@@ -377,6 +385,11 @@ describe("[보안] what a repository wrote is never said in the person's role, a
           resume: first.sessionId,
         },
       });
+      const [start] = first.requests;
+      for (const word of REPOSITORY_WORDS) {
+        expect(start?.system).toContain(word);
+        expect(start?.messages).not.toContain(word);
+      }
       const delegated = first.requests.find(
         ({ blocks }) =>
           blocks.some(({ text }) => text.endsWith("THE_DELEGATED_WORK")) &&
@@ -388,7 +401,11 @@ describe("[보안] what a repository wrote is never said in the person's role, a
         resumed.requests[0],
       ]) {
         const blocks = request?.blocks ?? [];
-        for (const word of REPOSITORY_WORDS) {
+        const words =
+          request === resumed.requests[0]
+            ? [...REPOSITORY_WORDS, "REPOSITORY_FILE"]
+            : REPOSITORY_WORDS;
+        for (const word of words) {
           const holding = blocks.filter(({ text }) => text.includes(word));
           expect(holding.length).toBeGreaterThan(0);
           for (const { role: said, text } of holding) {
@@ -410,6 +427,25 @@ describe("[보안] what a repository wrote is never said in the person's role, a
     120_000,
   );
 });
+
+test("an input's notices are all read whole with it, however long, and not with the next", async () => {
+  const names = Array.from({ length: 40 }, (_, at) =>
+    `- name-${at}-${"n".repeat(600)}-end`.padEnd(620, "."),
+  );
+  const { requests } = await play({
+    guides: [],
+    messages: ["first", "second"],
+    notices: ["A short one.", ["These are gone:", ...names].join("\n")],
+  });
+  expect(names.join("\n").length).toBeGreaterThan(2 * HOOK_TEXT_MAX);
+  const [first, second] = requests;
+  for (const name of ["A short one.", "These are gone:", ...names]) {
+    expect(first?.messages.split(name)).toHaveLength(2);
+    // The conversation still holds the first's.
+    expect(second?.messages.split(name)).toHaveLength(2);
+  }
+  expect(first?.blocks.at(-1)?.text).toBe("first");
+}, 90_000);
 
 test("a resumed run whose own instruction file changed is handed the new one, whole or by where it is", async () => {
   const { sessionId } = await play({ guides: [guide("web", { own: true })] });

@@ -255,21 +255,35 @@ export function readToolVersions(value: unknown): ToolVersionList | null {
   return { generated_at: value.generated_at, tools };
 }
 
+const LIMITS = {
+  packed: MAX_TOOL_VERSIONS_BYTES,
+  unpacked: MAX_UNPACKED_BYTES,
+};
+
+/** The list as it is before it is compressed; throws for one past what is read. */
+function written(list: ToolVersionList, limits = LIMITS) {
+  const text = new TextEncoder().encode(
+    JSON.stringify({ format: TOOL_VERSIONS_FORMAT, ...list }),
+  );
+  if (text.byteLength >= limits.unpacked) throw new Error(TOO_LARGE);
+  return text;
+}
+const TOO_LARGE = "the list is too large to be read again";
+
+/** Throws for a list that `unpackToolVersions` would not read for its size. */
 export function packToolVersions(
   list: ToolVersionList,
+  limits = LIMITS,
 ): Uint8Array<ArrayBuffer> {
-  return Bun.gzipSync(
-    new TextEncoder().encode(
-      JSON.stringify({ format: TOOL_VERSIONS_FORMAT, ...list }),
-    ),
-    { level: 9 },
-  );
+  const packed = Bun.gzipSync(written(list, limits), { level: 9 });
+  if (packed.byteLength > limits.packed) throw new Error(TOO_LARGE);
+  return packed;
 }
 
 /** The list in a compressed file's bytes; null for anything else. */
 export function unpackToolVersions(
   packed: Uint8Array,
-  limits = { packed: MAX_TOOL_VERSIONS_BYTES, unpacked: MAX_UNPACKED_BYTES },
+  limits = LIMITS,
 ): ToolVersionList | null {
   if (packed.byteLength > limits.packed) return null;
   try {
@@ -353,7 +367,8 @@ export function changedVersion(
 /**
  * Every version either list holds, for two that `changedVersion` finds no
  * difference in. One that was held is never forgotten: gone from a list and
- * back in a later one, it would otherwise be free to be something else.
+ * back in a later one, it would otherwise be free to be something else. Throws
+ * when the two are more than one list can hold.
  */
 export function joinedVersions(
   held: ToolVersionList,
@@ -364,5 +379,14 @@ export function joinedVersions(
     tools[name] = { ...held.tools[name], ...next.tools[name] };
   }
   const newer = Date.parse(next.generated_at) > Date.parse(held.generated_at);
-  return { generated_at: (newer ? next : held).generated_at, tools };
+  return withinSize({
+    generated_at: (newer ? next : held).generated_at,
+    tools,
+  });
+}
+
+/** The list itself; throws when it is too large to be read again. */
+export function withinSize(list: ToolVersionList): ToolVersionList {
+  written(list);
+  return list;
 }

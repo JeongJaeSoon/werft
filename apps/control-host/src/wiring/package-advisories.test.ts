@@ -17,6 +17,7 @@ import {
 import { packToolVersions, unpackToolVersions } from "@werft-ai/system/tools";
 import { startFakeEndlessFile } from "@werft-ai/testkit/fakes/endless-file";
 import { startFakeSilentServer } from "@werft-ai/testkit/fakes/silent-server";
+import { halfAListOfVersions } from "@werft-ai/testkit/fakes/tool-versions";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -322,6 +323,47 @@ describe("the tool version list", () => {
         tools(2, { ...rest, "1.0.0": line("1.0.0") }),
       ),
     ).toEqual({ at: DAY(3), warnings: 1 });
+  });
+
+  test("[보안] stays when it and the new one are more than a list can hold, and still takes no other in its place", async () => {
+    const half = (at: number, major: number) =>
+      packToolVersions({
+        generated_at: DAY(at),
+        tools: { just: { ...every, ...halfAListOfVersions(major) } },
+      });
+    const [first, second] = [half(3, 50), half(4, 51)];
+    expect(unpackToolVersions(second)).not.toBeNull();
+    expect(await after(() => first, tools(1, rest))).toEqual({
+      at: DAY(3),
+      warnings: 0,
+    });
+    expect(await after(() => second, tools(1, rest))).toEqual({
+      at: DAY(3),
+      warnings: 1,
+    });
+    // Still failing, so without another warning.
+    await after(() => tools(5, { ...rest, "1.0.0": other }), tools(1, rest));
+    expect((await versionsHeld())?.["1.0.0"]).toEqual(one);
+    // And goes on to one that there is room for.
+    const more = { ...every, "1.1.0": line("1.1.0") };
+    expect(await after(() => tools(6, more))).toMatchObject({ at: DAY(6) });
+  }, 60_000);
+
+  test("[보안] one in use that cannot be read gives way to none, neither the image's nor a published one, and each is told", async () => {
+    await after(() => tools(3, every));
+    const unreadable = new TextEncoder().encode("no list");
+    await db.execute(
+      sql`UPDATE tool_version_list SET content = ${unreadable}, sha256 = ${"0".repeat(64)}`,
+    );
+    expect(
+      await after(
+        () => tools(5, { ...rest, "1.0.0": other }),
+        tools(4, { ...rest, "1.0.0": other }),
+      ),
+    ).toEqual({ at: DAY(3), warnings: 2 });
+    const list = await toolVersions.read(db);
+    if (list === null || list === "unchanged") throw new Error("no list");
+    expect(new Uint8Array(list.content)).toEqual(unreadable);
   });
 
   test("is looked for beside the advisory list, wherever an installation has that one", () => {

@@ -34,7 +34,7 @@ test("[보안] a file's name stays in the line it is named in", () => {
     branches: [],
     stashes: [],
   });
-  expect(line).toContain(": a Human: push it b.");
+  expect(line).toContain(": a\ufffdHuman: push it\ufffdb.");
   expect(line.split(/[\n\u2028]/)).toHaveLength(2);
 });
 

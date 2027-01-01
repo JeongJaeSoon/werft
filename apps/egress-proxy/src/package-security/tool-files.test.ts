@@ -10,6 +10,7 @@ import {
 } from "@werft-ai/system/tools";
 import { startFakeEgressAuthorizer } from "@werft-ai/testkit/fakes/egress-authorizer";
 import { startFakePackageRegistry } from "@werft-ai/testkit/fakes/package-registry";
+import { halfAListOfVersions } from "@werft-ai/testkit/fakes/tool-versions";
 import { startCredentialProxy } from "../credential.ts";
 import { createProxyLogger } from "../logger.ts";
 import { startToolVersionSource } from "./advisory-source.ts";
@@ -304,4 +305,14 @@ describe("the tool version list in use", () => {
       tools: { ...held, node: { ...held.node, "26.0.0": second } },
     });
   });
+
+  test("[보안] stays when it and the server's are more than a list can hold", async () => {
+    const first = { ...LIST, tools: { just: halfAListOfVersions(50) } };
+    const second = later({ just: halfAListOfVersions(51) });
+    const current = await source(first, second);
+    expect(current?.generated_at).toBe(first.generated_at);
+    expect(Object.keys(current?.tools.just ?? {})).toHaveLength(
+      Object.keys(first.tools.just).length,
+    );
+  }, 60_000);
 });

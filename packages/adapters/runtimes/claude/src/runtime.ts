@@ -382,12 +382,14 @@ export class ClaudeSdkRuntime {
       };
     }
     const resumed = firstInputHooks(resumeTexts(config, guides));
-    if (resumed.hooks.length > 0) {
-      options.hooks = {
-        ...options.hooks,
-        UserPromptSubmit: [...(options.hooks?.UserPromptSubmit ?? []), resumed],
-      };
-    }
+    options.hooks = {
+      ...options.hooks,
+      UserPromptSubmit: [
+        ...(options.hooks?.UserPromptSubmit ?? []),
+        ...(resumed.hooks.length > 0 ? [resumed] : []),
+        input.notices.matcher,
+      ],
+    };
     const { autoMode } = options.settings as {
       autoMode?: typeof PLATFORM_AUTO_MODE;
     };

@@ -44,8 +44,8 @@ import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
 import { EarlierWork } from "./earlier-work.ts";
 import { EventPublisher } from "./event-publisher.ts";
 import { Heartbeat } from "./heartbeat.ts";
-import { agentsMdPreface } from "./instruction-files.ts";
-import { droppedInputLine, harvestsTurn, unsaidOf } from "./memory-folder.ts";
+import { inputWords } from "./input-words.ts";
+import { harvestsTurn, unsaidOf } from "./memory-folder.ts";
 import { messageOf as describe } from "./message-of.ts";
 import {
   NOTHING_WAITING,
@@ -1443,23 +1443,21 @@ export class WorkerHost {
         this.abandoned.then(() => undefined),
       ]);
       const unsaid = unsaidOf(this.startup.earlierDropped, this.turnDropped);
-      // A turn without memory is told nothing of its files, their names
-      // included: the lines wait for one that may read them.
-      const off = input.memory_access === "off";
-      const lines = [
-        this.startup.unrestoredLine,
-        off ? undefined : this.unmergedLine,
-        this.wakeups.droppedLine(),
-        this.owedCapture.restartLine(),
-        off ? undefined : droppedInputLine(unsaid.paths, unsaid.more),
-        this.startup.memoryDirectory === undefined
-          ? undefined
-          : this.options.memory?.folderNotice(),
-        agentsMdPreface(input.preface),
+      const words = inputWords(input, {
+        lines: [
+          this.startup.unrestoredLine,
+          this.wakeups.droppedLine(),
+          this.owedCapture.restartLine(),
+        ],
         files,
-      ].filter((line) => line !== undefined);
-      const message = [...lines, input.message].join("\n\n");
-      const words = { message, note: input.clock_note };
+        restored: this.startup.restoreNotices,
+        unmerged: this.unmergedLine,
+        unsaid,
+        folder:
+          this.startup.memoryDirectory === undefined
+            ? undefined
+            : this.options.memory?.folderNotice(),
+      });
       await this.untilAbandoned(
         this.earlierWork?.turnStarts(
           run,
@@ -1472,8 +1470,9 @@ export class WorkerHost {
         this.options.memory?.noticeSent();
         this.owedCapture.restartLineSent();
         this.startup.unrestoredLine = undefined;
+        this.startup.restoreNotices = [];
       }
-      const told = turn.sent && !off;
+      const told = turn.sent && input.memory_access !== "off";
       if (told) this.unmergedLine = undefined;
       // Unseen by the engine, and the finalize drops the server's copy: kept
       // for the next turn, or for the release when this attempt ends first.
@@ -1639,7 +1638,7 @@ export class WorkerHost {
   private async deliver(
     run: AgentRun,
     turn: Turn,
-    words: Pick<AgentInput, "message" | "note">,
+    words: Pick<AgentInput, "message" | "note" | "notices">,
     checking: Promise<boolean | undefined>,
   ) {
     const held = await checking;

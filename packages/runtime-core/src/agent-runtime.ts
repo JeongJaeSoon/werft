@@ -20,6 +20,12 @@ export type AgentInput = {
    */
   note?: string | undefined;
   /**
+   * The platform's own words on the session as this input starts that hold
+   * names a repository, or a command of the session, can have given. They go
+   * as the engine's context and never in the sender's message.
+   */
+  notices?: readonly string[];
+  /**
    * Named texts that go with the message, after it and in this order, as
    * material for the engine to read and not as the sender's words. They are
    * part of the one message: the engine takes the whole as one turn.

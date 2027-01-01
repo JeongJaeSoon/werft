@@ -44,6 +44,7 @@ import { type AttachedRepositories, AttachLimitError } from "./workspace.ts";
 import {
   absentServersInputLine,
   firstInputLine,
+  restoreNotices,
 } from "./workspace-mcp-left-out.ts";
 import { reportReuseDeclined } from "./workspace-reuse.ts";
 
@@ -98,8 +99,10 @@ export class WorkerStartup {
   private readonly restoreFailures = new Map<string, string>();
   /** What startup fetched of the additional repositories, by id. */
   private fetched: ReadonlyMap<string, string> = new Map();
-  /** Said before the first input: servers and restore paths left out. */
+  /** Said before the first input: servers left out and what the workspace lacks. */
   unrestoredLine: string | undefined;
+  /** Told with the first input: what the restore left behind, by name. */
+  restoreNotices: readonly string[] = [];
   /**
    * Said before the next input: files the session's earlier attempts'
    * read-write turns changed and could not tell, as the mount answered them.
@@ -771,13 +774,15 @@ export class WorkerStartup {
     const stash = resumed?.stashLeftOut;
     this.unrestoredLine = firstInputLine(
       this.unrestoredLine,
-      unrestored,
       stash,
-      replaced,
-      resumed?.emptySubmodules,
-      plan.lostSubmodules,
       claim.workspace.repository?.contents_on_demand,
     );
+    this.restoreNotices = restoreNotices({
+      replaced,
+      unrestored,
+      submodules: resumed?.emptySubmodules,
+      lost: plan.lostSubmodules,
+    });
     if (claim.restore === null && replaced === undefined) return true;
     let base = replaced && {
       revision: replaced.revision,

@@ -94,7 +94,7 @@ type Kind<List> = {
   keeps?: {
     /** What the two disagree in; null when they do not. */
     differs(held: List, next: List): string | null;
-    /** Both in one. */
+    /** Both in one. This and `pack` throw for what could not be read again. */
     joined(held: List, next: List): List;
     pack(list: List): Uint8Array;
   };
@@ -163,11 +163,30 @@ function startPublishedList<List>(
   const stopping = new AbortController();
   let bundledSeen = false;
 
-  async function listInUse(): Promise<List | null> {
+  /** `unreadable` when there is one and it cannot be read. */
+  async function listInUse(): Promise<List | "unreadable" | null> {
     const held = await rows.read(db);
     return held === null || held === "unchanged"
       ? null
-      : kind.unpack(held.content);
+      : (kind.unpack(held.content) ?? "unreadable");
+  }
+
+  /** `next` with every version held beside it, to be stored; throws when it may not be. */
+  function joinedWith(
+    keeps: NonNullable<Kind<List>["keeps"]>,
+    next: List,
+    held: readonly (List | null)[],
+  ): Uint8Array {
+    let all = next;
+    for (const one of held) {
+      if (one === null) continue;
+      const differs = keeps.differs(one, next);
+      if (differs !== null) {
+        throw new Error(`it says something else of ${differs}`);
+      }
+      all = keeps.joined(one, all);
+    }
+    return keeps.pack(all);
   }
 
   /** Null for a development build, which may come with none. */
@@ -183,10 +202,11 @@ function startPublishedList<List>(
     const next = kind.unpack(given);
     if (next === null) throw new Error(`not a ${what}`);
     const generatedAt = new Date(kind.madeAt(next));
-    const inUse =
+    const held =
       from === "published" || kind.keeps !== undefined
         ? await listInUse()
         : null;
+    const inUse = held === "unreadable" ? null : held;
     if (from === "published") {
       // One dated ahead would make every list after it look like an old one.
       if (generatedAt.getTime() > Date.now() + CLOCKS_APART_MS) {
@@ -203,22 +223,23 @@ function startPublishedList<List>(
     let content = given;
     if (kind.keeps !== undefined) {
       const image = from === "published" ? await listInImage() : null;
-      let all: List = next;
-      for (const held of [image === null ? null : kind.unpack(image), inUse]) {
-        if (held === null) continue;
-        const differs = kind.keeps.differs(held, next);
-        if (differs !== null) {
-          const error = new Error(`it says something else of ${differs}`);
-          if (from === "published") throw error;
-          // Asking again changes nothing of it, and the published list waits.
-          logger.warn(`The image's ${what} not taken; the one held stays`, {
-            error,
-          });
-          return;
+      try {
+        // What it holds is not known, so nothing can be held against it.
+        if (held === "unreadable") {
+          throw new Error("the one in use cannot be read");
         }
-        all = kind.keeps.joined(held, all);
+        content = joinedWith(kind.keeps, next, [
+          image === null ? null : kind.unpack(image),
+          inUse,
+        ]);
+      } catch (error) {
+        if (from === "published") throw error;
+        // Asking again changes nothing of it, and the published list waits.
+        logger.warn(`The image's ${what} not taken; the one held stays`, {
+          error,
+        });
+        return;
       }
-      content = kind.keeps.pack(all);
     }
     const sha256 = createHash("sha256").update(content).digest("hex");
     if (await rows.store(db, { content, sha256, generatedAt })) {

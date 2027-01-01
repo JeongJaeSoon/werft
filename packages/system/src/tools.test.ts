@@ -50,6 +50,22 @@ describe("the list", () => {
     ).toBeNull();
   });
 
+  test("[보안] is not written when it could not be read again for its size", () => {
+    const list = listOf("1.0.0");
+    const packed = packToolVersions(list).byteLength;
+    const unpacked = Bun.gunzipSync(packToolVersions(list)).byteLength;
+    const fits = { packed, unpacked: unpacked + 1 };
+    expect(unpackToolVersions(packToolVersions(list, fits), fits)).toEqual(
+      list,
+    );
+    for (const limits of [
+      { ...fits, packed: packed - 1 },
+      { ...fits, unpacked },
+    ]) {
+      expect(() => packToolVersions(list, limits)).toThrow("too large");
+    }
+  });
+
   const file = (name: string) => ({
     files: { "linux-x64": { file: name, sha256: sha256("x") } },
   });

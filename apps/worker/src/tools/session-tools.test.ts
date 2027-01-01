@@ -280,20 +280,32 @@ describe("[보안] the agent's note", () => {
   });
 
   test.each([
-    [".tool-versions", (at: number) => `made-up-${at} 1.0.${at}`],
-    [".nvmrc", () => "20 and more"],
+    [
+      "many lines",
+      ".tool-versions",
+      9_000,
+      (at: number) => `made-up-${at} 1.0.${at}`,
+    ],
+    ["lines of no tool", ".nvmrc", 9_000, () => "20 and more"],
+    // Fewer than are told of by their number, and too much by their length.
+    [
+      "long lines",
+      ".tool-versions",
+      30,
+      (at: number) => `made-up-${at}-${"x".repeat(90)} 1.0.${"1".repeat(90)}`,
+    ],
   ])(
     "and the conversation's event stay small however much a file says: %s",
-    async (name, line) => {
+    async (_, name, count, line) => {
       await write(
         name,
-        Array.from({ length: 9_000 }, (_, at) => line(at)).join("\n"),
+        Array.from({ length: count }, (_, at) => line(at)).join("\n"),
       );
       const told = await started().message();
       expect(told?.note?.length).toBeLessThan(4_200);
       expect(told?.note?.split("\n").length).toBeLessThanOrEqual(32);
       expect(JSON.stringify(told?.outcomes).length).toBeLessThan(16_000);
-      expect((told?.outcomes.length ?? 0) + (told?.more ?? 0)).toBe(9_000);
+      expect((told?.outcomes.length ?? 0) + (told?.more ?? 0)).toBe(count);
     },
   );
 });

@@ -10,6 +10,7 @@ import {
   type ToolVersionList,
   toolRegistryOf,
 } from "../../packages/system/src/tools.ts";
+import { halfAListOfVersions } from "../../packages/testkit/src/fakes/tool-versions.ts";
 import {
   type Asset,
   githubVersions,
@@ -657,6 +658,18 @@ describe("a new list over the one published last", () => {
       merged(list({ "1.0.0": "a" }), list({ "1.0.0": "b" })),
     ).toThrow("just@1.0.0 (linux-x64) has another hash");
   });
+
+  test("is not made when the two are more than a list can hold", () => {
+    const half = (major: number): ToolVersionList => ({
+      generated_at: OLD,
+      tools: { just: halfAListOfVersions(major) },
+    });
+    const held = half(50);
+    expect(() => merged(held, half(51))).toThrow("too large to be read again");
+    expect(merged(held, list({ "1.0.0": "a" })).tools.just).toHaveProperty([
+      "1.0.0",
+    ]);
+  }, 60_000);
 
   test("keeps the versions of a tool whose releases could not be read", () => {
     const held = list({ "1.0.0": "a" });

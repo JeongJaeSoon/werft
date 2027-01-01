@@ -3,7 +3,7 @@ import type { ReplacedWorkspace } from "./replaced-workspace.ts";
 import { repositoryWord } from "./repository-word.ts";
 
 /**
- * The line a restored session's first input starts with: the engine finds
+ * The notice a restored session's first input goes with: the engine finds
  * these paths gone and nothing else tells it why. Its names are those the
  * restore read back, which only take a shape that may be shown.
  */

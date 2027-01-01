@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
-import { chmod, mkdir, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { RepositoryGuide } from "@werft-ai/runtime-core";
 import { isolatedGit } from "@werft-ai/testkit/git";
@@ -334,6 +334,34 @@ test("a repository that takes too long to read names what was left, and hands ov
     new Set(["there was no time left to read it"]),
   );
 }, 60_000);
+
+test("a repository is waited for ten seconds in all, whatever does not answer", async () => {
+  const { workspace } = isolated;
+  const at = await commit({
+    "AGENTS.md": "web rules\n",
+    ".claude/skills/here/SKILL.md": skill("description: here"),
+  });
+  // Git waits on a pipe in place of the file's content for as long as it may.
+  const oid = (await git(workspace, "rev-parse", `${at}:AGENTS.md`)).trim();
+  const object = join(workspace, ".git/objects", oid.slice(0, 2), oid.slice(2));
+  await rm(object, { force: true });
+  await Bun.$`mkfifo ${object}`.quiet();
+  const all = guides();
+  const began = performance.now();
+  await all.take(
+    { id: "web", url: "/srv/web", own: true, registered: [] },
+    { commit: at },
+    new AbortController().signal,
+  );
+  const took = performance.now() - began;
+  expect(took).toBeGreaterThan(9_000);
+  expect(took).toBeLessThan(13_000);
+  const [guide] = all.all();
+  expect(guide?.instructions).toMatchObject({
+    leftOut: "there was no time left to read it",
+  });
+  expect(guide?.skills.map(({ name }) => name)).toEqual(["here"]);
+}, 30_000);
 
 test("the commit is read as it was made, whatever the session put in its place", async () => {
   const real = await commit({ "AGENTS.md": "main rules" });

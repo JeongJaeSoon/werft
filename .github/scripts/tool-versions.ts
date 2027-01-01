@@ -34,6 +34,7 @@ import {
   type ToolVersionList,
   toolRegistryOf,
   unpackToolVersions,
+  withinSize,
 } from "../../packages/system/src/tools.ts";
 
 const DAY_MS = 86_400_000;
@@ -286,7 +287,8 @@ export function sha256In(text: string, file: string): string | null {
 
 /**
  * `held`'s versions as they are and `found`'s beside them. Throws when one
- * of them has another hash now: what a version is does not change.
+ * of them has another hash now: what a version is does not change. Throws too
+ * when they are more than one list can hold.
  */
 export function merged(
   held: ToolVersionList,
@@ -317,7 +319,7 @@ export function merged(
   const next = { generated_at: found.generated_at, tools };
   const changed = changedVersion(held, next);
   if (changed !== null) throw new Error(`${changed} is not as it was listed`);
-  return next;
+  return withinSize(next);
 }
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
