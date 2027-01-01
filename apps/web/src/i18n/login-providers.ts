@@ -254,6 +254,8 @@ export const loginProvidersKo = {
     "프라이머리 오너인 나 말고는 비밀번호로 로그인할 수 없게 됩니다. 비밀번호로 로그인한 다른 사람은 모두 로그아웃됩니다.",
   "loginProviders.access.createFirst":
     "끄면 프라이머리 오너만 비밀번호로 들어올 수 있는데, 내 계정에 아직 비밀번호가 없습니다. 먼저 만드세요. 지금 쓰는 로그인 서비스에서 다시 로그인하면 만들어지고, 이 창으로 돌아와 끌 수 있습니다.",
+  "loginProviders.access.linkFirst":
+    "비밀번호 로그인을 끄려면 먼저 비밀번호가 있어야 합니다. 로그인 서비스가 멈추면 이 비밀번호로 들어옵니다. 서버 운영자에게 비밀번호를 만드는 링크를 요청하세요. 비밀번호를 만들고 다시 로그인하면 끌 수 있습니다.",
   "loginProviders.access.openTitle": "비밀번호 로그인을 켤까요?",
   "loginProviders.access.openConsequence":
     "비밀번호가 있는 사람은 누구나 다시 비밀번호로 로그인할 수 있습니다.",
@@ -565,6 +567,8 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
     "Nobody but you, the primary owner, will be able to log in with a password. Everyone else who logged in with a password is logged out.",
   "loginProviders.access.createFirst":
     "Once it is off, only the primary owner can sign in with a password, and your account has none yet. Create one first: sign in again with the sign-in service you are using now, and you come back to this window to turn it off.",
+  "loginProviders.access.linkFirst":
+    "You need a password before you can turn password login off. It is how you get in if the sign-in service stops working. Ask the server's operator for a link to create one. Once you have created it and signed in again, you can turn password login off.",
   "loginProviders.access.openTitle": "Turn on password login?",
   "loginProviders.access.openConsequence":
     "Everyone with a password can log in with it again.",
@@ -882,6 +886,8 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
     "プライマリーオーナーである自分以外は、パスワードでログインできなくなります。パスワードでログインしているほかの人は全員ログアウトされます。",
   "loginProviders.access.createFirst":
     "オフにすると、パスワードでログインできるのはプライマリーオーナーだけになりますが、あなたのアカウントにはまだパスワードがありません。先に作成してください。使用中のログインサービスで再ログインすると作成され、この画面に戻ってオフにできます。",
+  "loginProviders.access.linkFirst":
+    "パスワードログインをオフにするには、先にパスワードが必要です。ログインサービスが止まったときは、このパスワードでログインします。パスワードを作成するリンクを、サーバーの運用者に依頼してください。作成して再ログインすると、オフにできます。",
   "loginProviders.access.openTitle": "パスワードログインをオンにしますか？",
   "loginProviders.access.openConsequence":
     "パスワードを持つ人は、もう一度パスワードでログインできるようになります。",
