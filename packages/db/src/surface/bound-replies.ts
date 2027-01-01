@@ -315,7 +315,7 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
 
     async holdFrom(hold) {
       // The line's row, by the outbox's key index. A Slack ts orders as the
-      // number it reads as. A hidden session's line keeps its kind with it.
+      // number it reads as.
       await db.execute(sql`
         UPDATE slack_outbox SET body = body || jsonb_build_object(
           'held_from_ts', ${hold.ts}::text, 'held_turns', ${hold.turns}::int)

@@ -542,7 +542,7 @@ integration("stopped workspace reclaim against resume on PostgreSQL", () => {
     const recent = await detachedSession();
     await db
       .update(sessions)
-      .set({ updatedAt: new Date() })
+      .set({ restedAt: new Date() })
       .where(eq(sessions.id, recent.id));
     const unknown = Array.from({ length: 70_000 }, () => crypto.randomUUID());
 

@@ -968,15 +968,9 @@ describe("[보안] what the line shows of the work", () => {
     tellsNothing(only(await after(SECOND)));
   });
 
-  test("goes from Slack when its session is deleted", async () => {
+  test("goes from Slack when the deletion of its session is booked", async () => {
     const { id } = await over();
     const sessionId = await receiverSessionOf(w.db, id);
-    const cleanup = async () => {
-      await sql(
-        "UPDATE session_cleanup_sweep SET last_run_at = now() - interval '2 hours'",
-      );
-      return schema.createPostgresSessionCleanup(w.db).apply(30);
-    };
     await sql(
       `UPDATE sessions SET admission_state = 'closed', status = 'stopped',
          created_at = now() - interval '50 days',
@@ -989,14 +983,7 @@ describe("[보안] what the line shows of the work", () => {
          ended_at = now() - interval '45 days' WHERE session_id = $1`,
       sessionId,
     );
-    await cleanup();
-    expect(await after(SECOND)).toEqual([]);
-    await sql(
-      `UPDATE session_cleanups SET notified_at = notified_at - interval '9 days',
-         notice_settled_at = notice_settled_at - interval '9 days',
-         delete_after = delete_after - interval '9 days'`,
-    );
-    await cleanup();
+    await schema.createPostgresSessionCleanup(w.db).apply(30);
     const { rows } = await sql("SELECT state FROM session_cleanups");
     expect(rows).toEqual([{ state: "deleted" }]);
     tellsNothing(only(await after(SECOND)));

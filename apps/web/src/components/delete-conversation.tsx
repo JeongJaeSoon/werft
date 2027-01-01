@@ -273,7 +273,8 @@ export function DeleteConversationDialog({
             <>
               <OfThisOne conversation={conversation} />
               <Text>{t("hiddenConversations.copiedStays")}</Text>
-              <RowList variant="joined">
+              {/* Cut at its corners, it would give its height away in a long window. */}
+              <RowList variant="joined" className="shrink-0">
                 <ConversationMemoryRow conversation={name} />
               </RowList>
               {found.writes ? (

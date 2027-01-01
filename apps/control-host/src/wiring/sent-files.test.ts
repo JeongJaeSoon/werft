@@ -1745,14 +1745,8 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
     expect(await kept(at)).toEqual([]);
   });
 
-  /** The cleanup of sessions long unused tells of the session, then hides it. */
+  /** The cleanup of sessions long unused hides the session, and tells of it. */
   const hide = async () => {
-    const run = async () => {
-      await client.exec(
-        "UPDATE session_cleanup_sweep SET last_run_at = now() - interval '2 hours'",
-      );
-      return createPostgresSessionCleanup(db).apply(30);
-    };
     await client.exec(`
       UPDATE sessions SET admission_state = 'closed', status = 'stopped',
         created_at = now() - interval '41 days',
@@ -1760,18 +1754,13 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
       UPDATE turns SET created_at = now() - interval '40 days',
         started_at = now() - interval '40 days',
         ended_at = now() - interval '40 days'`);
-    expect(await run()).toMatchObject({ notified: 1 });
+    expect(await createPostgresSessionCleanup(db).apply(30)).toMatchObject({
+      booked: 1,
+    });
     await client.exec(
       `UPDATE slack_outbox SET status = 'sent', slack_ts = '1.1'
        WHERE dedupe_key LIKE 'session_cleanup_notice:%'`,
     );
-    await run();
-    await client.exec(
-      `UPDATE session_cleanups SET notified_at = notified_at - interval '8 days',
-         notice_settled_at = notice_settled_at - interval '8 days',
-         delete_after = delete_after - interval '8 days'`,
-    );
-    expect(await run()).toMatchObject({ deleted: 1 });
   };
   const hiding = () => createPostgresConversationHiding(db, "disabled");
   const admin = () => ({
@@ -1808,10 +1797,7 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
         await bring(() => hides(at));
         const before = methods().length;
         await settle();
-        // The cleanup's own line says how it came out where it stands.
-        expect(methods().slice(before)).toEqual(
-          hides === hide ? ["chat.update"] : [],
-        );
+        expect(methods().slice(before)).toEqual([]);
         await nothingOfFiles(at, "no_answer");
       });
     }

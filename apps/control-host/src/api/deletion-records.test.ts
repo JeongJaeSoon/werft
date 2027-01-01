@@ -259,7 +259,7 @@ describe("the deletion records when the api starts", () => {
     expect(await schema.deletionsReplayed(db)).toBe(true);
   });
 
-  test("the start on a restored database says how many booked deletions it let go", async () => {
+  test("the start on a restored database says of how many booked deletions it counted the days anew", async () => {
     await client.exec(`
       WITH w AS (INSERT INTO workspaces (id, slug, name)
         VALUES (gen_random_uuid(), 'restored', 'ws') RETURNING id)
@@ -274,10 +274,10 @@ describe("the deletion records when the api starts", () => {
     expect(log.lines()).toEqual([
       [
         "warn",
-        "Booked deletions of hidden conversations were let go, as this database may have been restored from an older backup; the conversations are as they were before, and their workspaces' primary owners are told",
+        "The seven days of booked deletions are counted from now, as this database may have been restored from an older backup; their workspaces' primary owners are told",
       ],
     ]);
-    expect(log.text()).toContain('"conversations":1');
+    expect(log.text()).toContain('"deletions":1');
   });
 
   /** Two records, and a store and database that fail where they are told to. */

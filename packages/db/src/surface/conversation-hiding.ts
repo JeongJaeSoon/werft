@@ -684,7 +684,7 @@ async function wasTheirs(
 ): Promise<boolean> {
   const [last] = rowsOf<{ theirs: boolean }>(
     await tx.execute(sql`
-      SELECT coalesce(r.actor ->> 'user_id' = ${userId}, false) AS theirs
+      SELECT coalesce(r.actor ->> 'actor_user_id' = ${userId}, false) AS theirs
       FROM receipts r
       WHERE r.owner_id = ${workspaceId}
         AND r.created_at >= ${new Date(since).toISOString()}::timestamptz

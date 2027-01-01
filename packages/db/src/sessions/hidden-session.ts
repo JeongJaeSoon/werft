@@ -10,10 +10,12 @@ import { sessionResponseLanguage } from "./response-language.ts";
  * or begun. Its admission is not touched while it is, so calling that off
  * brings it back as it was.
  */
-export const sessionHidden = (alias: string): SQL => sql`EXISTS (
+export function sessionHidden(alias: string): SQL {
+  return sql`EXISTS (
   SELECT 1 FROM session_cleanups hidden
   WHERE hidden.session_id = ${sql.raw(alias)}.id
     AND hidden.state IN ('deleted', 'purging'))`;
+}
 
 export type HiddenSession = {
   /** The notice its deletion was told by: one booked again has another. */

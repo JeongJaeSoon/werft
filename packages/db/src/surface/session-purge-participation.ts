@@ -23,7 +23,7 @@ export const slackSessionPurgeParticipation: SessionPurgeParticipation = {
     await unusedDeletions.begun(tx, sessionId);
     await keepFileOrigins(tx, sessionId);
   },
-  purged: unusedDeletions.purged,
+  purged: (tx, sessionId) => unusedDeletions.purged(tx, sessionId),
   async clear(tx, session) {
     const ofRuns = sql`ANY(${`{${(await routineRowsOf(tx, session.sessionId)).join(",")}}`}::uuid[])`;
     await bookPostRemovals(

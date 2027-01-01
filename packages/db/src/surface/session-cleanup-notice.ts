@@ -82,8 +82,8 @@ export const slackSessionCleanupNotices: SessionCleanupNotices = {
     return true;
   },
 
-  booked: unusedDeletions.booked,
-  letGo: unusedDeletions.letGo,
+  booked: (tx, sessionId) => unusedDeletions.booked(tx, sessionId),
+  letGo: (tx, sessionId) => unusedDeletions.letGo(tx, sessionId),
 
   outcome(noticeId) {
     return sql`(SELECT CASE

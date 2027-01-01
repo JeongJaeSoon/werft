@@ -407,7 +407,7 @@ function HiddenRow({
     <TableRow>
       <TableCell
         summary={
-          <span className="block truncate">
+          <span className="block whitespace-normal wrap-break-word">
             {conversation ? `${agent} · ${status}` : status}
           </span>
         }

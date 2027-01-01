@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -43,7 +43,7 @@ async function threaded() {
   const store = createPostgresBoundReplyStore(db);
   const turns = await lastTurnOf(db, sessionId);
   /** Says a line in the thread, then marks it from `ts` at the session's last turn. */
-  const line = async (ts: string, kind?: "hidden" | "bots") => {
+  const line = async (ts: string, kind?: "bots") => {
     const dedupeKey = `thread_notice:${randomUUID()}`;
     await db.insert(slackOutbox).values({
       id: randomUUID(),
@@ -66,6 +66,7 @@ async function threaded() {
       turns,
       ...(kind === undefined ? {} : { [kind]: true as const }),
     });
+    return dedupeKey;
   };
   return { sessionId, store, line };
 }
@@ -88,9 +89,12 @@ describe("where the replies the lines of one turn held begin (heldSince)", () =>
     },
   );
 
-  test("a bot talk's line and a hidden session's line of one turn: both kinds hold", async () => {
+  test("a bot talk's line and a hidden session's line, as an earlier release marked it, of one turn: both kinds hold", async () => {
     const { sessionId, store, line } = await threaded();
-    await line("100.000300", "hidden");
+    const key = await line("100.000300");
+    await db.execute(sql`
+      UPDATE slack_outbox SET body = body || '{"held_kind": "hidden"}'
+      WHERE dedupe_key = ${key}`);
     await line("100.000200", "bots");
     expect(await store.heldSince(sessionId)).toEqual({
       ts: "100.000200",
