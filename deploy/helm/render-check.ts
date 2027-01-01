@@ -5517,6 +5517,16 @@ exec "${Bun.which("timeout")}" "$@"
 `,
     { mode: 0o755 },
   );
+  // Beside it, a bun whose isolation-check-neighbour finds the owners in OWNED.
+  writeFileSync(
+    join(dropping, "bun"),
+    `#!/bin/sh
+[ "$1 $2 $3" = "run apps/control-host/src/cli/isolation-check-neighbour.ts --address" ] || exit 2
+case " $OWNED " in *" $4 "*) echo ok ;; esac
+exit "\${OWNER_EXIT:-0}"
+`,
+    { mode: 0o755 },
+  );
   const droppingPath = `${dropping}:${process.env.PATH}`;
   // The node's address, spelled so no other line of the log can hold it.
   const node = "127.1";
@@ -5563,6 +5573,7 @@ exec "${Bun.which("timeout")}" "$@"
       NODE_IP: node,
       NODE_IPS: `10.0.0.7,${nodeGlobal}`,
       NODE_PORTS: "12",
+      OWNED: `${nodeGlobal} ${linkOfMac}`,
       PATH: droppingPath,
       ...given,
     },
@@ -5640,8 +5651,8 @@ UNKNOWN  node port ${closedPort} was not determined: the connection failed at on
       undefined,
       `${[10250, 22, "10250 over IPv6", "22 over IPv6"].map(ended).join("\n")}\n`,
     ],
-    // Over IPv6 a port is blocked only where every address of the node was
-    // tried and dropped it.
+    // Over IPv6 a port is blocked only where every address of the node has an
+    // owner and dropped it.
     ipv6Case(
       "node ports over IPv6 open, dropped and refused",
       {
@@ -5652,14 +5663,37 @@ UNKNOWN  node port ${closedPort} was not determined: the connection failed at on
       `${ipv6Open(11)}\n${ipv6Blocked}\n${ipv6Unknown(13, "the connection failed at once")}`,
     ),
     ipv6Case(
-      "both IPv6 addresses of the node drop a port",
-      { PROC_NET: procNet("both", ["00", "20"], MAC) },
-      ipv6Blocked,
+      "both IPv6 addresses of the node drop both ports",
+      {
+        NODE_PORTS: "12 14",
+        PROC_NET: procNet("both", ["00", "20"], MAC),
+      },
+      `${ipv6Blocked}\n${ipv6Blocked.replace("12", "14")}`,
+    ),
+    ...["", linkOfMac, nodeGlobal].map((owned) =>
+      ipv6Case(
+        `both IPv6 addresses are silent, with an owner: ${owned || "neither"}`,
+        {
+          NODE_PORTS: "12 14",
+          OWNED: owned,
+          PROC_NET: join(scratch, "both"),
+        },
+        [12, 14]
+          .map((port) =>
+            ipv6Unknown(port, "an IPv6 address of the node is not known"),
+          )
+          .join("\n"),
+      ),
+    ),
+    ipv6Case(
+      "an owner named by a command that fails",
+      { OWNER_EXIT: "1", PROC_NET: join(scratch, "link") },
+      ipv6Unknown(12, "an IPv6 address of the node is not known"),
     ),
     ...[linkOfMac, nodeGlobal].map((open) =>
       ipv6Case(
         `one IPv6 address of the node answers: ${open}`,
-        { NODE_OPEN: open, PROC_NET: join(scratch, "both") },
+        { NODE_OPEN: open, OWNED: "", PROC_NET: join(scratch, "both") },
         ipv6Open(12),
       ),
     ),
