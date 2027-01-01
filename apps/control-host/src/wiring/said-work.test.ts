@@ -520,6 +520,32 @@ describe("stop_work in a conversation", () => {
     return sessionId;
   }
 
+  /** Another public channel, whose work they see. */
+  const anotherChannel = async () => {
+    if (turn.place.kind !== "channel") throw new Error("no channel");
+    const { id } = await schema
+      .createPostgresConversationStore(w.db)
+      .findOrCreateConversation({
+        kind: "channel",
+        workspaceId: w.world.workspaceId,
+        agentId: w.world.agentId,
+        teamId: turn.place.teamId,
+        channelId: "C0ELSEWHERE",
+      });
+    await w.client.query(
+      `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+         installation_id, external_surface_id, surface_kind, mode, listen,
+         ceiling_actions, ceiling_disclosure, status)
+       SELECT gen_random_uuid(), workspace_id, agent_id, surface,
+         installation_id, 'C0ELSEWHERE', 'public_channel', mode, listen,
+         ceiling_actions, ceiling_disclosure, status
+       FROM surface_bindings WHERE agent_id = $1 LIMIT 1
+       ON CONFLICT DO NOTHING`,
+      [w.world.agentId],
+    );
+    return id;
+  };
+
   describe("[보안] a task started in another thread", () => {
     type At = { conversationId: string; topicId: string };
     /** Has Slack say just now who reads the channel. */
@@ -699,6 +725,13 @@ describe("stop_work in a conversation", () => {
         expect(beside.text).not.toContain(unseen);
       }, 60_000);
 
+      test("one begun in another channel is not named, though they see it", async () => {
+        const there = await began("workspace", await anotherChannel());
+        const told = await which(maker, await says(await thread()));
+        expect(told.state).toBe("nothing_goes_on");
+        expect(told.text).not.toContain(there);
+      }, 60_000);
+
       test("nothing is named where a guest reads", async () => {
         await titled("Counting");
         await readBy("guest");
@@ -873,27 +906,7 @@ describe("stop_work in a conversation", () => {
   }, 60_000);
 
   test("[보안] one begun in another conversation, and one there is not, are answered alike", async () => {
-    // Another public channel, whose work they see.
-    if (turn.place.kind !== "channel") throw new Error("no channel");
-    const { id: elsewhere } = await schema
-      .createPostgresConversationStore(w.db)
-      .findOrCreateConversation({
-        kind: "channel",
-        workspaceId: w.world.workspaceId,
-        agentId: w.world.agentId,
-        teamId: turn.place.teamId,
-        channelId: "C0ELSEWHERE",
-      });
-    await w.client.query(
-      `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
-         installation_id, external_surface_id, surface_kind, mode, listen,
-         ceiling_actions, ceiling_disclosure, status)
-       SELECT gen_random_uuid(), workspace_id, agent_id, surface,
-         installation_id, 'C0ELSEWHERE', 'public_channel', mode, listen,
-         ceiling_actions, ceiling_disclosure, status
-       FROM surface_bindings WHERE agent_id = $1 LIMIT 1`,
-      [w.world.agentId],
-    );
+    const elsewhere = await anotherChannel();
     const other = await began("workspace", elsewhere);
     expect(await stop(maker, other)).toEqual({ refused: "not_found" });
     expect(await stop(maker, randomUUID())).toEqual({ refused: "not_found" });
