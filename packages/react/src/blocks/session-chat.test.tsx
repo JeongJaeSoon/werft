@@ -2247,7 +2247,7 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
     const { UnsentFiles } = await import("./turn-words.tsx");
     const told = (why?: "locked" | "too_large" | "form") =>
       renderToStaticMarkup(
-        <WerftProvider client={CLIENT} locale="ko">
+        <WerftProvider client={CLIENT} locale="ko" renderLink={() => null}>
           <UnsentFiles
             files={[
               {
