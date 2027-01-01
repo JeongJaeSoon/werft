@@ -4,8 +4,9 @@
 #
 #   pages-site.sh <docs-out> <site dir>
 #
-# Shared by ci.yml (a pull request proves the layout) and pages.yml (the
-# deploy), so the two cannot drift apart.
+# Shared by ci.yml (a pull request proves the layout) and pages.yml (the site
+# it deploys), so the two cannot drift apart. Both run it after the install
+# that writes docs/openapi.json.
 set -euo pipefail
 
 if [ "$#" -ne 2 ]; then
@@ -39,6 +40,10 @@ fi
 
 mkdir -p "$site/api"
 cp docs/api/index.html docs/api/scalar.js "$site/api/"
-# The spec in the checkout is indented to be read; the published one need not be.
-jq -c . docs/openapi.json > "$site/api/openapi.json"
+# The install writes the spec, indented to be read; the published one need not
+# be. -e fails on a file with nothing in it, which jq alone lets through.
+jq -ce 'select(.paths != {} and .paths != null)' docs/openapi.json > "$site/api/openapi.json" || {
+  echo "::error::docs/openapi.json is missing or has no API; run bun install first" >&2
+  exit 1
+}
 ls "$site" "$site/api"

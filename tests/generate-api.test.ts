@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { directImports } from "../scripts/changed.ts";
 import {
   GENERATED,
@@ -9,6 +9,58 @@ import {
 } from "../scripts/generate-api.ts";
 
 const root = realpathSync(join(import.meta.dir, ".."));
+
+type Step = { run?: string; uses?: string };
+
+const SCRIPT =
+  /(?<![\w./-])(?:\.\/)?((?:\.github|scripts|apps|packages|tests)\/[\w./-]+\.(?:sh|ts|mjs))\b/g;
+const INSTALL = /\bbun install\b|bun-install\.sh/;
+// These name the files and open none of them.
+const NAMES_ONLY = new Set([
+  ".github/scripts/ci-plan.sh",
+  "scripts/generate-api.ts",
+]);
+
+/** What runs in these steps, and every repository script it reaches. */
+function textsOf(steps: readonly Step[]): Map<string, string> {
+  const texts = new Map(
+    steps.map(({ run = "" }, at) => [`step ${at + 1}`, run] as const),
+  );
+  for (const [from, text] of texts) {
+    const code = text.replace(/^\s*(?:#|\/\/|\*|\/\*).*$/gm, "");
+    texts.set(from, code);
+    // A script names others in its data too, so only its imports count. One
+    // by package name needs the install.
+    const reached = /\.(?:ts|mjs)$/.test(from)
+      ? [...code.matchAll(/\bfrom "(\.[^"]+)"/g)].map(([, path = ""]) =>
+          join(dirname(from), path),
+        )
+      : [...code.matchAll(SCRIPT)].map(([, file = ""]) => file);
+    for (const file of reached)
+      if (
+        !texts.has(file) &&
+        !NAMES_ONLY.has(file) &&
+        existsSync(join(root, file))
+      )
+        texts.set(file, readFileSync(join(root, file), "utf8"));
+  }
+  return texts;
+}
+
+/** The jobs' steps that run before an install, if the job has one. */
+function beforeInstall(steps: readonly Step[]): Step[] {
+  const flat = steps.flatMap((step) =>
+    step.uses?.startsWith("./")
+      ? ((
+          Bun.YAML.parse(
+            readFileSync(join(root, step.uses, "action.yml"), "utf8"),
+          ) as { runs: { steps?: Step[] } }
+        ).runs.steps ?? [])
+      : [step],
+  );
+  const at = flat.findIndex(({ run }) => run && INSTALL.test(run));
+  return at < 0 ? flat : flat.slice(0, at);
+}
 
 describe("the files made from the API's definitions", () => {
   test("are made again for a change to any file their scripts load", () => {
@@ -50,6 +102,28 @@ describe("the files made from the API's definitions", () => {
     );
     expect(stdout.toString()).toBe("");
     for (const file of Object.keys(GENERATED)) expect(plan).toContain(file);
+  });
+
+  // An install writes them, so until then a job has none.
+  test("are read by no workflow job before its install", () => {
+    const found: string[] = [];
+    let jobs = 0;
+    for (const file of new Bun.Glob(".github/workflows/*.yml").scanSync({
+      cwd: root,
+      dot: true,
+    })) {
+      const workflow = Bun.YAML.parse(
+        readFileSync(join(root, file), "utf8"),
+      ) as { jobs: Record<string, { steps?: Step[] }> };
+      for (const [job, { steps = [] }] of Object.entries(workflow.jobs)) {
+        jobs += 1;
+        for (const [from, text] of textsOf(beforeInstall(steps)))
+          if (Object.keys(GENERATED).some((made) => text.includes(made)))
+            found.push(`${file} ${job}: ${from}`);
+      }
+    }
+    expect(jobs).toBeGreaterThan(30);
+    expect(found).toEqual([]);
   });
 
   test("are not in the repository", () => {

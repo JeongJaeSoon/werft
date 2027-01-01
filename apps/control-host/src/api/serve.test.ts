@@ -4,6 +4,7 @@ import { SessionServiceError } from "@werft-ai/platform";
 import { type ApiRouter, apiRoute, createApiApp } from "./app.ts";
 import { teamsApi } from "./definitions/access-control/teams.ts";
 import { API } from "./definitions/index.ts";
+import { installationStatusApi } from "./definitions/limits/installation-status.ts";
 import { OLD_ROUTES } from "./old-routes.ts";
 import { type Handlers, serve } from "./serve.ts";
 import {
@@ -80,6 +81,48 @@ describe("the old routes", () => {
   test("are operations of the API, each named once and in order", () => {
     expect(OLD_ROUTES.filter((id) => !(id in API))).toEqual([]);
     expect([...OLD_ROUTES]).toEqual([...new Set(OLD_ROUTES)].sort());
+  });
+});
+
+describe("what a handler returns", () => {
+  const HOSTS = {
+    state: "pending",
+    reason_code: "installation_hosts_pending",
+    cause: "database_function_refused",
+    since: "2026-11-30T00:00:00.000Z",
+  };
+  const STATUS = {
+    profile: "production",
+    no_disk_quota: false,
+    installation_hosts: HOSTS,
+  };
+  const answer = async (value: unknown) => {
+    const response = await createApiApp({
+      keyStore: testKeyStore,
+      identity: withTestPeople(),
+      registerRoutes: (router) =>
+        serve(router, installationStatusApi, {
+          getInstallationStatus: async () => value as never,
+        }),
+    }).request("/v1/installation-status", {
+      headers: signedIn(crypto.randomUUID()),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+
+  test("is answered without the fields its definition lacks, at any depth", async () => {
+    expect(
+      await answer({
+        ...STATUS,
+        internal: 1,
+        installation_hosts: { ...HOSTS, internal: 1 },
+      }),
+    ).toEqual({ status: 200, body: STATUS });
+  });
+
+  test("is no answer without a field its definition requires", async () => {
+    const { no_disk_quota: _, ...missing } = STATUS;
+    expect((await answer(missing)).status).toBe(500);
   });
 });
 
