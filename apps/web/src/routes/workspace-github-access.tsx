@@ -227,10 +227,10 @@ export function FeatureList({
         title={featureName(t, feature)}
         badge={
           <>
+            {mark(feature)}
             {help === undefined ? null : (
               <Badge variant="amber">{t("isolationChecks.warning")}</Badge>
             )}
-            {mark(feature)}
           </>
         }
         description={t(`github.feature.${feature}Hint`)}

@@ -650,19 +650,24 @@ function PhoneRow({
     >
       {/* The name has its room first: the value beside it gives way. */}
       <span className="flex min-w-0 flex-auto flex-col gap-[var(--werft-row-line-gap)]">
-        {/* A badge with no room beside the name goes under it. */}
-        <span className="flex min-w-0 flex-wrap items-center gap-x-2">
-          <span
-            id={`${ids}-title`}
-            // Broken only between phrases, a Japanese name can need a third line.
-            className={cn(
-              TITLE,
-              "line-clamp-2 min-w-0 wrap-anywhere [:lang(ja)_&]:break-normal",
-            )}
-          >
-            {title}
-          </span>
-          {badge}
+        <span
+          // Broken only between phrases, a Japanese name can need a third line.
+          className={cn(
+            TITLE,
+            "line-clamp-2 min-w-0 wrap-anywhere [:lang(ja)_&]:break-normal",
+          )}
+        >
+          <span id={`${ids}-title`}>{title}</span>
+          {/* On the name's last line, or the next: a line of its own under a
+              name of two would be a third. */}
+          {there(badge) ? (
+            <>
+              {"\u2002"}
+              <span className="inline-flex flex-wrap gap-x-2 align-middle">
+                {badge}
+              </span>
+            </>
+          ) : null}
         </span>
         {danger ? (
           <span
