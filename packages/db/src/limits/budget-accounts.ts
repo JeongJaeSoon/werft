@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type {
-  BudgetAccountId,
-  BudgetAccountKind,
-  ReceiptOperation,
+import {
+  type BudgetAccountId,
+  type BudgetAccountKind,
+  type ReceiptOperation,
+  TURN_MAX_REQUEST_BYTES,
+  TURN_MAX_TOKENS,
 } from "@werft-ai/contracts";
 import {
   type AgentBudgetRead,
@@ -21,9 +23,8 @@ import {
   budgetLeftUsd,
   budgetRefusalReason,
   type ModelRateBook,
-  modelHasPrice,
+  meteredCallReserve,
   reachesBudgetShare,
-  turnCallUsdOf,
 } from "@werft-ai/platform";
 import {
   type AnyColumn,
@@ -235,11 +236,17 @@ export function modelPriceOf(
   rates: ModelRateBook | null,
 ): Pick<AgentBudgetRead, "unpricedModel" | "turnCallUsd"> {
   if (model === null) return { unpricedModel: null, turnCallUsd: null };
-  const book = rates ?? undefined;
-  return {
-    unpricedModel: modelHasPrice(model, book) ? null : model,
-    turnCallUsd: turnCallUsdOf(model, book),
-  };
+  const { costUsd, pricedBy } = meteredCallReserve(
+    {
+      model,
+      maxTokens: TURN_MAX_TOKENS,
+      maxRequestBytes: TURN_MAX_REQUEST_BYTES,
+    },
+    rates ?? undefined,
+  );
+  return pricedBy === "unknown"
+    ? { unpricedModel: model, turnCallUsd: null }
+    : { unpricedModel: null, turnCallUsd: costUsd };
 }
 
 function ownerColumns(owner: BudgetOwner): {

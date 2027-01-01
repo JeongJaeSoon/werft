@@ -10,6 +10,8 @@ import {
   conversationTurnIdSchema,
   MODEL_OF_FAMILY,
   parseUserId,
+  TURN_MAX_REQUEST_BYTES,
+  TURN_MAX_TOKENS,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import * as tables from "@werft-ai/db/schema";
@@ -22,10 +24,10 @@ import {
   createMemoryConversationTurnQueue,
   createWorkerGateway,
   type EnqueueConversationTurn,
+  meteredCallReserve,
   personTurnToolDefinitions,
   priceProviderUsage,
   type QueuedConversationTurn,
-  turnCallUsdOf,
   type WebInputTurnRequest,
   type WebInputTurnRetryRequests,
   type WebInputTurnStart,
@@ -498,7 +500,11 @@ describe("a web input's turn start over the store", () => {
 
   test("a budget of what one call may cost lets none through, and a little more lets it through", async () => {
     const model = MODEL_OF_FAMILY.haiku as string;
-    const call = turnCallUsdOf(model) ?? Number.NaN;
+    const { costUsd: call } = meteredCallReserve({
+      model,
+      maxTokens: TURN_MAX_TOKENS,
+      maxRequestBytes: TURN_MAX_REQUEST_BYTES,
+    });
     expect(call).toBeGreaterThan(0);
     for (const [limitUsd, lets] of [
       [call, false],

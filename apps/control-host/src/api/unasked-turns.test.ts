@@ -14,6 +14,7 @@ import {
   conversationTopicIdSchema,
   conversationTurnIdSchema,
   TASK_PROPOSAL_OPEN_FOR_MS,
+  TURN_MAX_TOKENS,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import * as tables from "@werft-ai/db/schema";
@@ -29,7 +30,6 @@ import {
   OVERHEARD_FRESH_MS,
   runReplyJudgments,
   SecretKey,
-  TURN_MAX_TOKENS,
   UNTOLD_TURN_TAKE_MS,
   type UnsolicitedTurnRequest,
 } from "@werft-ai/platform";

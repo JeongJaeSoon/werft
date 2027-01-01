@@ -24,6 +24,21 @@ export const BUILTIN_TYPE_NAMES = {
   document: "문서",
 } as const;
 
+const BUILTIN_TYPE_KEYS = {
+  pull_request: {
+    name: "achievementRules.type.pull_request",
+    fields: "achievementRules.fields.pull_request",
+  },
+  code_review: {
+    name: "achievementRules.type.code_review",
+    fields: "achievementRules.fields.code_review",
+  },
+  document: {
+    name: "achievementRules.type.document",
+    fields: "achievementRules.fields.document",
+  },
+} as const satisfies Record<keyof typeof BUILTIN_TYPE_NAMES, object>;
+
 /** A type's name: a built-in's in the reader's language, unless renamed. */
 export function typeName(
   t: Translate,
@@ -31,7 +46,7 @@ export function typeName(
 ): string {
   const key = type.key as keyof typeof BUILTIN_TYPE_NAMES;
   return type.builtin && type.name === BUILTIN_TYPE_NAMES[key]
-    ? t(`achievementRules.type.${key}`)
+    ? t(BUILTIN_TYPE_KEYS[key].name)
     : type.name;
 }
 
@@ -43,7 +58,7 @@ export function typeFields(
   const key = type.key as keyof typeof BUILTIN_TYPE_NAMES;
   return t(
     type.builtin && key in BUILTIN_TYPE_NAMES
-      ? `achievementRules.fields.${key}`
+      ? BUILTIN_TYPE_KEYS[key].fields
       : "achievementRules.fields.custom",
   );
 }

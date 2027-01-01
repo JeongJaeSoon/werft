@@ -17,6 +17,8 @@ import {
   SLACK_FEATURES,
   type SlackAppGrant,
   slackAppCan,
+  TURN_MAX_REQUEST_BYTES,
+  TURN_MAX_TOKENS,
 } from "@werft-ai/contracts";
 import { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
@@ -51,8 +53,6 @@ import {
   type ScheduledWorkTool,
   type SessionCatalog,
   storedRuntimeRuns,
-  TURN_MAX_REQUEST_BYTES,
-  TURN_MAX_TOKENS,
   talkRecordToolDefinition,
   UNTOLD_TURN_TAKE_MS,
   type UnaskedTurnRetryRequests,

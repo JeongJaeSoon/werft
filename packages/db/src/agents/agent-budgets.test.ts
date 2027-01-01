@@ -5,12 +5,14 @@ import {
   AGENT_NAME_MAX_LENGTH,
   MODEL_OF_FAMILY,
   modelRatesSchema,
+  TURN_MAX_REQUEST_BYTES,
+  TURN_MAX_TOKENS,
 } from "@werft-ai/contracts";
 import {
   type BudgetAmount,
   type BudgetChoice,
   InvalidCursorError,
-  turnCallUsdOf,
+  meteredCallReserve,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
@@ -350,7 +352,11 @@ describe("every agent's budget this month, with what its account was charged eac
       return (await readAgentBudget(db, workspaceId, agentId))?.turnCallUsd;
     };
     expect(await held("opus")).toBe(
-      turnCallUsdOf(MODEL_OF_FAMILY.opus as string),
+      meteredCallReserve({
+        model: MODEL_OF_FAMILY.opus as string,
+        maxTokens: TURN_MAX_TOKENS,
+        maxRequestBytes: TURN_MAX_REQUEST_BYTES,
+      }).costUsd,
     );
     expect(await held("opus")).toBeGreaterThan(0);
     // 4,096 tokens of an answer at $1,000 a million, times 6 and 1.1 for the
