@@ -187,7 +187,7 @@ export function OutsideLink({
       title={title}
       target="_blank"
       underline="hover"
-      className="font-normal"
+      className="max-w-full font-normal"
       newTabLabel={` (${t("packageSecurity.newTab")})`}
     >
       {children}
