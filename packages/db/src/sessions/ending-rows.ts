@@ -104,6 +104,11 @@ export async function recordEnding(
 export const sessionOfEnding = (receiptId: SQL) =>
   sql`(SELECT se.session_id FROM session_endings se WHERE se.receipt_id = ${receiptId})`;
 
+/** The place in its session of the turn the ending `receiptId` is of. */
+export const turnOfEnding = (receiptId: SQL) =>
+  sql`(SELECT gt.sequence FROM session_endings se
+    JOIN turns gt ON gt.id = se.turn_id WHERE se.receipt_id = ${receiptId})`;
+
 /** The endings whose pushes GitHub is asked about, and what it said. */
 export function createPostgresSessionEndingReadStore(
   db: Database,

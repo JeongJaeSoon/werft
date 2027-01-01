@@ -49,6 +49,7 @@ import {
   sessionWrapsUp,
   stillToStart,
   turnAnswered,
+  turnOfEnding,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -112,8 +113,10 @@ const turnToStart = (row: Expression) =>
 
 // A row that names no turn in a column names it in its key, or none.
 const turnOf = (row: Expression) =>
-  expression(sql`coalesce(${row}.sources_turn, CASE WHEN ${row}.dedupe_key LIKE 'failure:%'
-    THEN ${numberOf(row)} END)`);
+  expression(sql`coalesce(${row}.sources_turn, CASE
+    WHEN ${row}.dedupe_key LIKE 'failure:%' THEN ${numberOf(row)}
+    WHEN ${row}.dedupe_key LIKE 'checkpoint-waits:%'
+      THEN ${turnOfEnding(idAt(row, 2))} END)`);
 
 /** The routine a routine's row is about: its own, or its run's. */
 const routineOf = (row: SQL) => sql`coalesce(

@@ -149,6 +149,7 @@ export {
   type EndingMessages,
   type EndingNoticeOf,
   sessionOfEnding,
+  turnOfEnding,
 } from "./ending-rows.ts";
 export { enqueueWithin } from "./enqueue.ts";
 export { eventWithNeutralFields } from "./event-payload.ts";

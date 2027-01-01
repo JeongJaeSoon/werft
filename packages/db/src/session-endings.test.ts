@@ -120,6 +120,7 @@ import type { SessionThreadNotices } from "./sessions/thread-notices.ts";
 import { unsavedAtPoll } from "./sessions/unsaved-leave.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
+import { slackRequestMarksDue } from "./surface/slack-request-marks.ts";
 import { createPostgresSurfaceBindingStore } from "./surface/surface-bindings.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
@@ -3256,6 +3257,17 @@ describe("a session cut off after its last save", () => {
         seenAt: at,
       });
     }
+    /** The turn came of a Slack message. */
+    const saidInSlack = (s: Working, sequence: string, ts: string) =>
+      db
+        .update(turns)
+        .set({ slackMessage: sql`${JSON.stringify({ ts })}::jsonb` })
+        .where(
+          and(
+            eq(turns.sessionId, s.sessionId),
+            eq(turns.sequence, Number(sequence)),
+          ),
+        );
     /** A thread session cut off in a push nobody could confirm. */
     async function inThreadCut(before: (s: Working) => Promise<unknown>) {
       const w = await world();
@@ -3281,6 +3293,58 @@ describe("a session cut off after its last save", () => {
       expect(lines[0]).toContain("agent/fix");
       expect(dms).toEqual([]);
     });
+
+    test.each([
+      ["completed", "finished", "white_check_mark"],
+      ["failed", "broke_off", "warning"],
+    ] as const)(
+      "and the line, with the emoji on the message that asked, follows a person's words to how they came out: %s",
+      async (status, cameTo, emoji) => {
+        const { w, s } = await inThreadCut(async (cutOff) => {
+          const ts = "1700000000.000100";
+          await saidInSlack(cutOff, cutOff.sequence, ts);
+          const at = { agentId: cutOff.agentId, teamId: cutOff.team, ts };
+          await db.insert(schema.conversationEngagements).values({
+            ...at,
+            sessionId: cutOff.sessionId,
+            workspaceId: cutOff.workspaceId,
+            channelId: "C0PRIVATE",
+            kind: "mention",
+          });
+          await db.insert(schema.slackRequestMarks).values({
+            ...at,
+            workspaceId: cutOff.workspaceId,
+            installationId: cutOff.installationId,
+            channelId: "C0PRIVATE",
+            askTs: ts,
+          });
+        });
+        await db
+          .update(slackOutbox)
+          .set({ status: "sent", slackTs: "101.1" })
+          .where(eq(slackOutbox.agentId, w.agentId));
+        const now = async () => {
+          const [row] = await db
+            .select({ id: slackOutbox.id })
+            .from(slackOutbox)
+            .where(eq(slackOutbox.agentId, w.agentId));
+          const { standing } = await createPostgresSlackOutboxStore(
+            db,
+          ).cards.standing({ id: row?.id ?? "" } as never);
+          const mark = (await slackRequestMarksDue(db, 100)).find(
+            ({ agentId }) => agentId === w.agentId,
+          );
+          return [standing, mark?.wanted];
+        };
+        expect(await now()).toEqual(["up", "warning"]);
+        await says(s, "go on");
+        await saidInSlack(s, "3", "1700000000.000200");
+        expect(await now()).toEqual(["went_on", "eyes"]);
+        const next = await nextWorker(s);
+        await finalizeTurn(next.gateway, next.worker, "3", null, status);
+        expect(await now()).toEqual([cameTo, emoji]);
+      },
+    );
 
     test.each([
       ["a guest is in it", (s: Working) => companyAlone(s, "guest")],
