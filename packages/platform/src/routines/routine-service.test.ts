@@ -3191,6 +3191,18 @@ describe("a routine's runs", () => {
       whole,
     ]);
     expect(await told(person(MANAGER))).toEqual([whole, whole]);
+    const key = callerFor(
+      {
+        kind: "api_key",
+        id: MANAGER,
+        owner_id: WORKSPACE,
+        workspace_id: WORKSPACE,
+        scopes: [...scopesForRole("owner")],
+      },
+      { kind: "api" },
+      crypto.randomUUID(),
+    );
+    expect(await told(key)).toEqual([{ by, pull_request: null }, whole]);
     named.add("C4");
     expect(await told(person(READER))).toEqual([whole, whole]);
   });
