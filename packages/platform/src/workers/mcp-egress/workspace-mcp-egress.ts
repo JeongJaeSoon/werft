@@ -1,23 +1,21 @@
 import { randomUUID } from "node:crypto";
-import { mcpPartUrl } from "@werft-ai/contracts";
 import { type AgentError, agentError } from "@werft-ai/contracts/agent-error";
 import {
-  type SessionToolsGate,
+  type McpConnections,
+  refusedCallActor,
   SHARED_TOOLS_ERRORS,
+  type UsedMcpConnection,
+  usedConnectionResult,
 } from "../../access-control/index.ts";
+import type { McpConnectionOwner } from "../../access-control/ports/mcp-connection-facts.ts";
 import type { EgressUpstream } from "../../catalog/index.ts";
 import {
   decideMcpCall,
   MCP_TOOL_METHODS,
   WorkspaceMcpRemoteError,
-  type WorkspaceMcpSubject,
 } from "../../extensions/index.ts";
-import {
-  attemptRequesterRefusal,
-  refusedCallActor,
-} from "../attempt-requesters.ts";
 import type {
-  WorkspaceMcpConnectionOwner,
+  WorkspaceMcpCallableTools,
   WorkspaceMcpEgressStore,
   WorkspaceMcpRefusalReason,
   WorkspaceMcpRefusalRecord,
@@ -33,14 +31,6 @@ import {
   registeredUpstream,
 } from "../private-upstream.ts";
 import { type McpConfirmDeps, useMcpAnswer } from "./mcp-confirm.ts";
-import {
-  ownAccountUnusedResult,
-  usedConnectionMark,
-  usedConnectionResult,
-  usedMcpConnection,
-  type WorkspaceMcpConnectionDeps,
-  type WorkspaceMcpUsedConnection,
-} from "./mcp-connection.ts";
 import {
   forbidden,
   type McpEgressDecision,
@@ -59,12 +49,6 @@ import {
  * tool is in the stored list less every deny. The token's binding is not
  * compared: one token serves every server of the attempt.
  */
-
-/** What control-host sends a server's calls with (`credentialFor`). */
-export type WorkspaceMcpCallCredential =
-  | { kind: "none" }
-  | { kind: "bearer"; token: string }
-  | { kind: "oauth"; accessToken: string };
 
 const REFUSAL_MESSAGES: Record<WorkspaceMcpRefusalReason, string> = {
   workspace_server_unavailable:
@@ -102,7 +86,7 @@ const AGENT_NEEDS_REAUTH =
  */
 function toldCode(
   why: WorkspaceMcpRefusalReason,
-  owner: WorkspaceMcpConnectionOwner | undefined,
+  owner: McpConnectionOwner | undefined,
 ): string | undefined {
   switch (why) {
     case "attempt_outside_requester":
@@ -122,7 +106,7 @@ function toldCode(
 /** What the agent is told of a refusal, whoever's account it was for. */
 function toldOf(
   why: WorkspaceMcpRefusalReason,
-  owner: WorkspaceMcpConnectionOwner | undefined,
+  owner: McpConnectionOwner | undefined,
 ): AgentError {
   const byOwner = { who: "workspace_owner", where: "workspace_mcp" } as const;
   switch (why) {
@@ -153,26 +137,21 @@ function toldOf(
   }
 }
 
-/** What would have the agent's connection used, when it has one. */
-const agentAccountTodoOf = ({
-  agentConnection,
-  audience,
-}: Pick<WorkspaceMcpSessionState, "agentConnection" | "audience">) =>
-  agentConnection !== null &&
-  audience !== null &&
-  "todo" in audience &&
-  audience.todo !== undefined
-    ? { agent_account_todo: audience.todo }
-    : {};
+/** What the connection a call uses may call. */
+export const callableOn = (
+  state: WorkspaceMcpSessionState,
+  { owner }: Pick<UsedMcpConnection, "owner">,
+): WorkspaceMcpCallableTools =>
+  (owner === "user"
+    ? state.personConnection
+    : owner === "agent"
+      ? state.agentConnection
+      : null) ?? state;
 
-export type WorkspaceMcpEgressDeps = WorkspaceMcpConnectionDeps & {
+export type WorkspaceMcpEgressDeps = {
   store: WorkspaceMcpEgressStore;
-  /** Refreshed first when near expiry; null when there is none to use. */
-  credentialFor: (
-    workspaceId: string,
-    serverId: string,
-    subject: WorkspaceMcpSubject,
-  ) => Promise<WorkspaceMcpCallCredential | null>;
+  /** Says whose connection a call uses, and alone opens it. */
+  connections: McpConnections<WorkspaceMcpSessionState>;
   /**
    * The installation's own hosts for a server registered as private. Absent,
    * such a server is refused.
@@ -184,7 +163,6 @@ export type WorkspaceMcpEgressDeps = WorkspaceMcpConnectionDeps & {
    * left to the proxy's public rules.
    */
   publicUpstream?: PublicUpstreamGate;
-  tools: SessionToolsGate;
   /** Absent, no call may carry a person's answer. */
   confirms?: McpConfirmDeps;
   onReceiptError?: (error: unknown) => void;
@@ -197,30 +175,19 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
     fenced: { sessionId: string; attemptId: string },
     request: McpEgressRequest,
   ): Promise<McpEgressDecision | null> {
-    // First: it may wait for Slack, and who takes part is read as of after.
-    const tools = await deps.tools({ sessionId: fenced.sessionId });
-    const read = await store.sessionState({
-      sessionId: fenced.sessionId,
-      attemptId: fenced.attemptId,
-      server: request.server,
-    });
-    if (read === null) return null;
-    // Another organization reads what comes back: the workspace's connection
-    // or none, whatever own ones the agent or its person has.
-    const state =
-      tools.refused === null && tools.shared
-        ? {
-            ...read,
-            agentConnection: null,
-            personConnection: null,
-            ownAccountUnused: null,
-          }
-        : read;
-
-    let used: WorkspaceMcpUsedConnection | null = null;
+    const found = await deps.connections.connection(
+      { ...fenced, server: request.server },
+      { part: request.part, connecting: request.rpc.method !== "tools/call" },
+    );
+    if (found === null) return null;
+    const { facts: state, answer } = found;
+    const used = "used" in answer ? answer.used : null;
     const refuse = async (
       why: WorkspaceMcpRefusalReason,
-      forRequester = false,
+      more: Pick<
+        WorkspaceMcpRefusalRecord["result"],
+        "agent_account_todo" | "for_requester"
+      > = {},
     ): Promise<McpEgressDecision> => {
       const status = request.regrant ? "unknown" : "failed";
       const called =
@@ -264,10 +231,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
             ...connection,
             ...(called === null ? {} : { tool: called }),
             reason: why,
-            ...(used === null && why === "credential_unavailable"
-              ? agentAccountTodoOf(state)
-              : {}),
-            ...(forRequester ? { for_requester: true } : {}),
+            ...more,
             ...state.routine,
           },
           message:
@@ -284,29 +248,23 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
         : refused;
     };
 
-    // Before anything of the server is read: no exchange at all where a guest
-    // takes part or the channel keeps connected tools off, or where that is
-    // not known. Before the first turn the engine only connects and lists what
-    // it may call.
-    const forRequesters = attemptRequesterRefusal(state, {
-      connecting: request.rpc.method !== "tools/call",
-    });
-    if (forRequesters !== null) return refuse(forRequesters, true);
-    if (tools.refused !== null) return refuse(tools.refused);
-    if (!state.available || state.url === null || state.connection === null) {
-      return refuse("workspace_server_unavailable");
+    if (answer.outcome === "refused") {
+      return refuse(
+        answer.why,
+        answer.forRequester ? { for_requester: true } : {},
+      );
     }
-    // The registered address, or the other server of it the route names.
-    const url = mcpPartUrl(state.url, request.part);
-    if (url === null) return refuse("workspace_server_unavailable");
-    // One connection per exchange, chosen before anything goes out: whatever
-    // the server answers, the call is not sent again on another's.
-    const chosen = await usedMcpConnection(state, deps);
-    if (chosen === null) return refuse("credential_unavailable");
-    used = chosen;
-    if (chosen.state === "needs_reauth") return refuse("oauth_needs_reauth");
+    if (answer.outcome === "none") {
+      const { todo } = answer;
+      return refuse(
+        "credential_unavailable",
+        todo === null ? {} : { agent_account_todo: todo },
+      );
+    }
+    if (answer.outcome === "sign_in_again") return refuse("oauth_needs_reauth");
+    const { url, mark: account } = answer;
+    const callable = callableOn(state, answer.used);
     const { method, tool } = request.rpc;
-    const account = usedConnectionMark(state.serverId, chosen);
     // A session begun on another account is not gone on with on this one:
     // the proxy begins a new one and asks again. Nothing was refused, so no
     // receipt. A call already under way ends on the account it went out on,
@@ -327,7 +285,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
     const verdict = decideMcpCall({
       server: request.server,
       rpc: request.rpc,
-      rule: { methods: MCP_TOOL_METHODS, tools: chosen.tools },
+      rule: { methods: MCP_TOOL_METHODS, tools: callable.tools },
     });
     if (verdict !== "allowed") {
       const named = `mcp__${request.server}__${tool}`;
@@ -341,12 +299,12 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
           ...(verdict === "method_not_routed"
             ? methodNotRouted(method)
             : {
-                message: chosen.unlisted?.includes(named)
+                message: callable.unlisted?.includes(named)
                   ? "The MCP server does not offer this tool to the account this call uses now"
                   : "The workspace does not allow this MCP tool",
                 agent: agentError("MCP_TOOL_NOT_ALLOWED"),
               }),
-          blockedBy: tool === null ? undefined : chosen.toolBlocks[named],
+          blockedBy: tool === null ? undefined : callable.toolBlocks[named],
         },
         deps,
       );
@@ -435,13 +393,9 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
       }
       deny = fenced.deny;
     }
-    let credential: WorkspaceMcpCallCredential | null;
+    let headers: Awaited<ReturnType<typeof answer.open>>;
     try {
-      credential = await deps.credentialFor(
-        state.workspaceId,
-        state.serverId,
-        chosen.subject,
-      );
+      headers = await answer.open();
     } catch (error) {
       // A refresh held for where its token endpoint would go: nothing was
       // sent, and the call is refused, or held, for the same reason.
@@ -456,15 +410,9 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
       }
       throw error;
     }
-    if (credential === null) return refuse("credential_unavailable");
-    const token =
-      credential.kind === "none"
-        ? null
-        : credential.kind === "bearer"
-          ? credential.token
-          : credential.accessToken;
+    if (headers === null) return refuse("credential_unavailable");
     const named = `mcp__${request.server}__${tool}`;
-    const reads = tool !== null && chosen.reads?.includes(named) === true;
+    const reads = tool !== null && callable.reads?.includes(named) === true;
     if (method === "tools/call" && tool !== null && !request.regrant) {
       // Last before the call goes out, so an answer is used up by the call
       // it lets through and by nothing refused above.
@@ -473,7 +421,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
         (deps.confirms === undefined ||
           !(await useMcpAnswer(deps.confirms, fenced, {
             server: request.server,
-            url: state.url,
+            url: state.url ?? url,
             reply: request.confirm,
             mark: account,
           })))
@@ -517,8 +465,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
           release_id: state.releaseId,
           server_id: request.server,
           workspace_server_id: state.serverId,
-          ...usedConnectionResult(chosen),
-          ...ownAccountUnusedResult(state.ownAccountUnused, chosen, tool),
+          ...answer.receiptOf(tool),
           tool,
           place: state.answersIn,
           ...(state.recoveredBy === undefined
@@ -564,7 +511,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
         account,
         // A server that takes no credential gets no Authorization at all; the
         // proxy drops the one the worker sent it.
-        headers: token === null ? [] : [["authorization", `Bearer ${token}`]],
+        headers,
         ...(mark !== null
           ? mark
           : publicHttps

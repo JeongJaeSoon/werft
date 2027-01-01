@@ -402,8 +402,6 @@ export const baseline: Baseline = {
     "packages/platform/src/agents/werft-config/read.ts -> packages/platform/src/action/ports/github-api.ts",
     "packages/platform/src/extensions/api-connections/request-service.ts -> packages/platform/src/secrets/index.ts",
     "packages/platform/src/extensions/api-connections/request-service.ts -> packages/platform/src/secrets/secret-cipher.ts",
-    "packages/platform/src/extensions/api-connections/request-service.ts -> packages/platform/src/workers/attempt-requesters.ts",
-    "packages/platform/src/extensions/api-connections/request-service.ts -> packages/platform/src/workers/index.ts",
     "packages/platform/src/extensions/api-connections/request-service.ts -> packages/platform/src/workers/ports/egress-forward.ts",
     "packages/platform/src/extensions/api-connections/request-service.ts -> packages/platform/src/workers/ports/workspace-mcp-egress.ts",
     "packages/platform/src/extensions/api-connections/service.ts -> packages/contracts/src/api/api-connections.ts",

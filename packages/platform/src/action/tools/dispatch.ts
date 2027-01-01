@@ -27,15 +27,13 @@ import {
 } from "@werft-ai/contracts/agent-error";
 import { z } from "zod";
 import {
+  type AttemptRequesterRefusal,
   type AuthorizationPolicy,
+  refusedCallActor,
   SHARED_TOOLS_ERRORS,
   type SharedToolsRefusal,
 } from "../../access-control/index.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
-import {
-  type AttemptRequesterRefusal,
-  refusedCallActor,
-} from "../../workers/index.ts";
 import { callApproved } from "./approval.ts";
 import type {
   GitHubMcpServices,
