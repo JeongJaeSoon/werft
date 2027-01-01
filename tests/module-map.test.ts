@@ -250,7 +250,7 @@ export function isOutwardText(file: string): boolean {
     /^packages\/adapters\/chat\/slack\/src\//,
     /^packages\/contracts\/src\/surface\/slack\/slack-[^/]+\.ts$/,
     /^packages\/contracts\/src\/domain\/slack-notice\.ts$/,
-    /^packages\/contracts\/src\/domain\/slack-notices\.ts$/,
+    /^packages\/contracts\/src\/domain\/slack-([a-z-]+-)?notices\.ts$/,
     /^packages\/contracts\/src\/domain\/slack-routine-notice\.ts$/,
     /^packages\/contracts\/src\/access-control\/slack-secrets\.ts$/,
     // What an account link answers a person with.
@@ -626,6 +626,8 @@ describe("module map", () => {
           'export const text = "Use Kiel";',
         "packages/contracts/src/access-control/linked-accounts.ts":
           'export const notice = "Linked by Kollegium";',
+        "packages/contracts/src/domain/slack-start-notices.ts":
+          'export const en = "Kiel starts";',
         "apps/docs/src/lib/i18n.ts": 'export const title = "Lotse docs";',
         "apps/web/src/i18n/i18n.test.ts": 'expect("Kiel")',
         "packages/platform/src/sessions/service.ts": 'log("Kiel")',
@@ -638,6 +640,7 @@ describe("module map", () => {
       "apps/worker/src/conversation/conversation-tools.ts: Kiel",
       "docs/openapi.json: Lotse",
       "packages/contracts/src/access-control/linked-accounts.ts: Kollegium",
+      "packages/contracts/src/domain/slack-start-notices.ts: Kiel",
     ]);
   });
 

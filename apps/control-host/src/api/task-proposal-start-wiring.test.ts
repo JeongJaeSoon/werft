@@ -3,8 +3,7 @@ import { join } from "node:path";
 import ts from "typescript";
 import { assembledSource } from "../testing/assembled-source.ts";
 
-function parse(file: string) {
-  const path = join(import.meta.dir, file);
+function parse(path: string) {
   return ts.createSourceFile(
     path,
     assembledSource(path),
@@ -47,8 +46,8 @@ function initialisersOf(source: ts.SourceFile, name: string) {
 // starter built over the Slack press; a route left out answers 404 and one
 // given anything else starts tasks on its own terms.
 test("the console's [Start] route is given the Slack starter's console press", () => {
-  const server = parse("server.ts");
-  const stage = parse("../wiring/slack-api.ts");
+  const server = parse(join(import.meta.dir, "server.ts"));
+  const stage = parse(join(import.meta.dir, "../wiring/slack-api.ts"));
   expect(callsOf(server, "slackPresses.proposalStartRoutes")).toEqual([
     ["router"],
   ]);
