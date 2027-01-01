@@ -93,7 +93,7 @@ ruleset의 필수 이름은 아래 일곱 개다. 이름은 그 job이 PR에서 
 | `test-ops` | 단일 서버 설치 스크립트의 시험(`tests/test-ops.test.ts`)이 실제 PostgreSQL과 LocalStack에서 통과한다. 건너뛴 시험이 하나라도 있으면 실패다. 이 파일은 domain에도 `check (<묶음>)`에도 들지 않는다(`test-files.ts`의 `OWN_JOB_FILES`). 로컬에서는 `bun test ./tests/test-ops.test.ts`이고, 두 서비스가 없으면 그것을 쓰는 일곱 시험은 건너뛴다 | 설치 스크립트와 그것이 읽는 설정, 이 시험을 바꾼 PR(`is_test_ops_path`). 그것이 쓰는 `packages/`나 `bun.lock`만 바꾼 PR에서는 돌지 않는다. 릴리스용 push, 하루 한 번 main head의 수동 run(`daily-suites.yml`), 수동 `only=test-ops` | 5분 / 15분 |
 | `conformance (<engine>)` | 엔진 셋의 conformance suite | PR에서는 돌지 않는다. 릴리스가 필요한 main push(릴리스 여부를 읽지 못한 push도), `only=conformance`나 `everything=true`를 준 수동 run, 하루 한 번 main head의 수동 run(`daily-suites.yml`) | - / 30분 |
 
-시험을 돌리는 job은 앞뒤로 시스템 임시 폴더를 세고(`.github/scripts/temp-left.ts`), 시험이 남긴 것이 하나라도 있으면 실패한다. `bun test`는 프로세스마다 임시 폴더 하나를 만들어 `os.tmpdir()`가 그곳을 가리키게 하고 끝나면 지우므로(`tests/support/temp-root.ts`), 시험은 `/tmp`를 직접 적지 않고 `os.tmpdir()`를 쓴다. 강제 종료로 남은 것은 다음 실행이 치운다. 만든 프로세스가 끝난 것이 확실하지 않으면 남긴다.
+`bun test`는 프로세스마다 임시 폴더 하나를 만들어 `os.tmpdir()`가 그곳을 가리키게 하고 끝나면 지우므로(`tests/support/temp-root.ts`), 시험은 `/tmp`를 직접 적지 않고 `os.tmpdir()`를 쓴다. 강제 종료로 남은 것은 다음 실행이 치운다. 만든 프로세스가 끝난 것이 확실하지 않으면 남긴다.
 
 domain과 그 서비스는 `.github/integration-domains.yml`에 한 번 적는다.
 
@@ -290,14 +290,14 @@ PR CI 실패의 절반은 로컬에서 몇 초면 잡히는 결정적 가드다.
 bun run check:fast
 ```
 
-| 도는 것 | 잡는 것 | 2026-11-13 ~ 11-27에 PR CI에서 실패한 run |
-| --- | --- | --- |
-| `biome check --diagnostic-level=error .` | 형식과 lint. `bun run lint`와 같은 검사이고 error만 보인다 | 14 |
-| `integration-jobs.ts files` | 새 시험 파일이 어느 integration domain에도 속하지 않는다 | 8 |
-| `packages/core/src/bundle-budget.test.ts` | core 번들(gzip)이 합친 main보다 entry마다 512 B를 넘게 늘었다. PR마다 512 B씩 쌓인 총량은 릴리스 gate가 막는다 | 26 |
-| `tests/architecture.test.ts` | 패키지 사이의 금지된 import | 22 |
-| `packages/db/src/schema.test.ts`, `migration-folder.test.ts` | migration이 적용되지 않거나 고른 기본값·키·제약이 다르다. migration 파일의 이름이나 시각이 규칙에서 벗어났다 | 13. 이 수에는 PostgreSQL이 필요한 `schema-drift.integration.test.ts`의 실패가 섞여 있다. 선언과 migration 결과 전체의 비교는 그 시험만 하고, 묶음에는 없다 |
-| `tests/docs-self-hosting-facts.test.ts` | 운영 문서의 한국어 원문과 영어·일본어 번역이 구조, 코드, 명령, 수치, 링크에서 어긋난다 | 14 |
+| 도는 것 | 잡는 것 |
+| --- | --- |
+| `biome check --diagnostic-level=error .` | 형식과 lint. `bun run lint`와 같은 검사이고 error만 보인다 |
+| `integration-jobs.ts files` | 새 시험 파일이 어느 integration domain에도 속하지 않는다 |
+| `packages/core/src/bundle-budget.test.ts` | core 번들(gzip)이 합친 main보다 entry마다 512 B를 넘게 늘었다. PR마다 512 B씩 쌓인 총량은 릴리스 gate가 막는다 |
+| `tests/architecture.test.ts` | 패키지 사이의 금지된 import |
+| `packages/db/src/schema.test.ts`, `migration-folder.test.ts` | migration이 적용되지 않거나 고른 기본값·키·제약이 다르다. migration 파일의 이름이나 시각이 규칙에서 벗어났다. 선언과 migration 결과 전체의 비교는 PostgreSQL이 필요한 `schema-drift.integration.test.ts`만 하고, 묶음에는 없다 |
+| `tests/docs-self-hosting-facts.test.ts` | 운영 문서의 한국어 원문과 영어·일본어 번역이 구조, 코드, 명령, 수치, 링크에서 어긋난다 |
 
 - 새 gate가 아니다. CI는 같은 시험을 그대로 돌린다.
 - 번들 크기 시험은 이 변경이 들어갈 main(PR run은 합친 ref의 첫 부모, 로컬은 `origin/main`과의 merge-base)을 임시 폴더에 내려 `bun install --frozen-lockfile` 뒤 그 main의 `.github/scripts/bundle-size.ts`로 빌드하고, entry마다 gzip 바이트가 512 B를 넘게 늘면 실패한다. 줄어들면 통과한다. 두 빌드가 같은 Bun이라 Bun 판은 차이에 들지 않는다. 재는 것은 웹이 받는 것과 같다. 스키마의 설명 글(`.meta({ description })`, `.describe()`)은 API 문서에만 쓰므로 `apps/web/scripts/schema-descriptions.ts`가 웹의 빌드와 이 스크립트에서 함께 뺀다. 같은 파일이 contracts의 모듈 최상위 값을 만드는 호출에 `/* @__PURE__ */`를 붙여, 화면이 읽지 않는 스키마도 번들러가 버리게 한다. CI에서 base를 못 얻으면 실패한다. 로컬에 `origin/main`이 없으면 "NOT CHECKED"를 찍고 넘어간다. 총량은 릴리스 gate가 `bun .github/scripts/bundle-size.ts`로 막는다. 릴리스 commit의 entry가 `packages/core/src/bundle-total.ts`의 `TOTAL_BYTES`(`.` 5120, `./schemas` 93184, `./forms` 57344, Bun 1.4.5로 잰 gzip 바이트)를 넘으면 릴리스가 멈춘다.
