@@ -36,6 +36,7 @@ import { postFootOf } from "./post-foot.ts";
 import { createPostgresSessionLinkStore } from "./session-links.ts";
 import { unnoticedSlackChannels } from "./slack-channel-notices.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+import { createPostgresUnsureAnswerStore } from "./unsure-answers.ts";
 
 let client: PGlite;
 let db: Database;
@@ -1118,6 +1119,11 @@ describe("the end", () => {
       const { id, link } = await ended();
       await store().queueResult(id);
       await lineIs(codeChannelKeys.end(id, 0), "uncertain");
+      expect(await store().endTold(id)).toBe("waiting");
+      const unsure = createPostgresUnsureAnswerStore(db);
+      const [answer] = await unsure.due(10);
+      if (answer === undefined) throw new Error("not looked up");
+      await unsure.settle(answer, "unconfirmed");
       const [owed] = await outbox().untoldUncertain(10);
       expect(owed?.dedupeKey).toBe(codeChannelKeys.end(id, 0));
       expect(await store().endTold(id)).toBe("waiting");

@@ -1,10 +1,12 @@
 import type { UnsureAnswer, UnsureAnswerStore } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { answerTooLateAt } from "./answer-resumes.ts";
+import { conversationScopeOf } from "./slack-owner-prompts.ts";
+import { touchSlackThreadStatus } from "./slack-thread-status.ts";
 
-/** An answer's row once Slack could not be asked whether it holds it. */
+/** An answer's row once Slack could not say whether it holds it. */
 export const SLACK_OUTBOX_UNCONFIRMED = "unconfirmed";
 
 /** Whether the agent is in use in the channel of the outbox row (alias `o`). */
@@ -18,7 +20,27 @@ const channelInUse = sql`EXISTS (
 /** Whether no emergency stop gave the answer up (alias `j`, its judgment). */
 const notGivenUp = sql`j.answer_resume IS DISTINCT FROM 'stopped'`;
 
-/** The unasked answers in the outbox that ended `uncertain`. */
+/**
+ * Whether the thread of outbox row `row`, a session's answer, is still to be
+ * told that nobody can say whether Slack holds it. One at a DM's top from
+ * before the guard is not: its notice could stand nowhere a DM takes.
+ */
+export const replyUntold = (row: SQL) => sql`(${row}.kind = 'reply'
+  AND ${row}.status = 'uncertain' AND ${row}.session_id IS NOT NULL
+  AND NOT (${row}.channel_id LIKE 'D%' AND ${row}.thread_ts = '')
+  AND NOT EXISTS (SELECT 1 FROM slack_outbox n
+    WHERE n.dedupe_key = 'uncertain:' || ${row}.id))`;
+
+/** What each due row `o` of installation `i` is looked up by. */
+const LOOKED_UP = sql`o.id AS "outboxId", o.attempts,
+  o.workspace_id AS "workspaceId", o.slack_app_id AS "appId",
+  i.bot_user_id AS "botUserId", o.channel_id AS "channelId",
+  o.thread_ts AS "threadTs", o.created_at AS "queuedAt"`;
+const DUE = sql`o.status = 'uncertain'
+  AND o.error_code IS DISTINCT FROM ${SLACK_OUTBOX_UNCONFIRMED}
+  AND (o.next_attempt_at IS NULL OR o.next_attempt_at <= now())`;
+
+/** The answers in the outbox that ended `uncertain`. */
 export function createPostgresUnsureAnswerStore(
   db: Database,
 ): UnsureAnswerStore {
@@ -26,33 +48,63 @@ export function createPostgresUnsureAnswerStore(
   const still = (answer: UnsureAnswer) => sql`
     o.id = ${answer.outboxId}::uuid AND o.status = 'uncertain'
       AND o.attempts = ${answer.attempts}`;
+  const read = async (query: SQL): Promise<UnsureAnswer[]> =>
+    rowsOf<Omit<UnsureAnswer, "queuedAt"> & { queuedAt: Date | string }>(
+      await db.execute(query),
+    ).map((row) => ({ ...row, queuedAt: new Date(row.queuedAt) }));
   return {
     async due(limit) {
-      const rows = rowsOf<
-        Omit<UnsureAnswer, "queuedAt"> & { queuedAt: Date | string }
-      >(
-        await db.execute(sql`
-          SELECT o.id AS "outboxId", o.attempts,
-            o.workspace_id AS "workspaceId", o.slack_app_id AS "appId",
-            i.bot_user_id AS "botUserId", o.channel_id AS "channelId",
-            o.thread_ts AS "threadTs", o.created_at AS "queuedAt",
-            ${answerTooLateAt(sql`j.target_ts`)} <= now() AS late
-          FROM slack_outbox o
-          JOIN conversation_judgments j ON j.turn_id = o.conversation_turn_id
-          JOIN slack_installations i ON i.id = o.installation_id
-          WHERE o.status = 'uncertain' AND o.kind = 'conversation_reply'
-            AND o.error_code IS DISTINCT FROM ${SLACK_OUTBOX_UNCONFIRMED}
-            AND ${notGivenUp}
-            -- One of long ago is not looked at.
-            AND o.created_at > now() - interval '1 hour'
-            AND (o.next_attempt_at IS NULL OR o.next_attempt_at <= now())
-          ORDER BY o.seq LIMIT ${limit}`),
-      );
-      return rows.map((row) => ({ ...row, queuedAt: new Date(row.queuedAt) }));
+      const unasked = await read(sql`
+        SELECT ${LOOKED_UP}, ${answerTooLateAt(sql`j.target_ts`)} <= now() AS late
+        FROM slack_outbox o
+        JOIN conversation_judgments j ON j.turn_id = o.conversation_turn_id
+        JOIN slack_installations i ON i.id = o.installation_id
+        WHERE ${DUE} AND o.kind = 'conversation_reply' AND ${notGivenUp}
+          -- One of long ago is not looked at.
+          AND o.created_at > now() - interval '1 hour'
+        ORDER BY o.seq LIMIT ${limit}`);
+      const replies = await read(sql`
+        SELECT ${LOOKED_UP},
+          o.created_at <= now() - interval '15 minutes' AS late,
+          json_build_object('body', o.body,
+            'conversationScope', ${conversationScopeOf(sql`o.session_id`, sql`o.installation_id`)},
+            'known', ARRAY(SELECT k.slack_ts FROM slack_outbox k
+              WHERE k.channel_id = o.channel_id AND k.thread_ts = o.thread_ts
+                AND k.slack_ts IS NOT NULL)) AS reply
+        FROM slack_outbox o
+        JOIN slack_installations i ON i.id = o.installation_id
+        WHERE ${DUE} AND ${replyUntold(sql.raw("o"))}
+        ORDER BY o.seq LIMIT ${limit}`);
+      return [...unasked, ...replies];
     },
 
     async settle(answer, found) {
       await db.transaction(async (tx) => {
+        if (answer.reply !== undefined) {
+          const [settled] = rowsOf<{ session_id: string }>(
+            await tx.execute(
+              typeof found === "object"
+                ? sql`
+                  UPDATE slack_outbox o SET status = 'sent',
+                    slack_ts = ${found.ts}, error_code = NULL
+                  WHERE ${still(answer)} AND NOT EXISTS (
+                    SELECT 1 FROM slack_outbox k
+                    WHERE k.channel_id = o.channel_id AND k.slack_ts = ${found.ts})
+                  RETURNING o.session_id`
+                : sql`
+                  UPDATE slack_outbox o SET
+                    status = ${found === "not_sent" ? "pending" : "uncertain"},
+                    error_code = ${found === "not_sent" ? "not_in_slack" : SLACK_OUTBOX_UNCONFIRMED},
+                    next_attempt_at = NULL
+                  WHERE ${still(answer)}
+                  RETURNING o.session_id`,
+            ),
+          );
+          if (settled !== undefined && typeof found === "object") {
+            await touchSlackThreadStatus(tx, settled.session_id);
+          }
+          return;
+        }
         // The judgment before its post, as an emergency stop takes them: a
         // stop under way is waited for, and one after finds the post pending.
         const [judgment] = rowsOf<{ id: string; in_use: boolean }>(

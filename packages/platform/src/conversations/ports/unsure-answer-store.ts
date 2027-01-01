@@ -1,7 +1,6 @@
-/**
- * An answer nobody asked for whose send ended without Slack's word: Slack may
- * hold it or not.
- */
+import type { SurfaceOutboxClaim } from "../../ports/surface-outbox-store.ts";
+
+/** An answer whose send ended without Slack's word: Slack may hold it or not. */
 export type UnsureAnswer = {
   outboxId: string;
   /** Its sends so far: a change to the row holds only while it is these. */
@@ -14,12 +13,23 @@ export type UnsureAnswer = {
   threadTs: string;
   /** When it was queued: no post of it is older. */
   queuedAt: Date;
-  /** Past ANSWER_RESUME_MS of the post it answers. */
+  /**
+   * Past ANSWER_RESUME_MS of the post an unasked one answers. Of a session's
+   * answer: Slack was asked for long enough.
+   */
   late: boolean;
+  /** A session's own answer; absent for one nobody asked for. */
+  reply?: Pick<SurfaceOutboxClaim, "body" | "conversationScope"> & {
+    /** The thread's posts that other rows are known to be. */
+    known: string[];
+  };
 };
 
-/** What was found of one: gone from Slack, or no telling (or Slack has it). */
-export type UnsureAnswerFound = "not_sent" | "unconfirmed";
+/**
+ * What was found of one: gone from Slack, the post it is, or no telling (or,
+ * of one nobody asked for, Slack has it).
+ */
+export type UnsureAnswerFound = "not_sent" | "unconfirmed" | { ts: string };
 
 export interface UnsureAnswerStore {
   /** Those due a look, oldest first; each till `settle` ends it. */

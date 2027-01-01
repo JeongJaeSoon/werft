@@ -22,6 +22,7 @@ import * as schema from "../schema.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { readSlackOutboxState } from "./slack-outbox-due.ts";
+import { createPostgresUnsureAnswerStore } from "./unsure-answers.ts";
 
 // A row to be tried again after working on it threw keeps its place in its
 // thread, and what the metrics read of the outbox.
@@ -195,6 +196,90 @@ describe("a row that threw", () => {
       retryInMs: 30_000,
     });
     expect(names(await claim())).toEqual(["first"]);
+  });
+
+  describe("a session's answer Slack never confirmed", () => {
+    const unsure = () => createPostgresUnsureAnswerStore(db);
+    const rowOf = async (name: string) =>
+      (
+        await client.query<{ status: string; slack_ts: string | null }>(
+          "SELECT status, slack_ts FROM slack_outbox WHERE dedupe_key = $1",
+          [name],
+        )
+      ).rows[0];
+
+    /** Sent in its thread, Slack's word on it lost, and due a look. */
+    async function unconfirmed(name = "answer") {
+      const sessionId = crypto.randomUUID();
+      const sessionLinkId = crypto.randomUUID();
+      await client.query(
+        `INSERT INTO session_links (id, workspace_id, owner_id, session_id, installation_id, surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts, agent_id, release_id, role)
+         VALUES ($1, $2, 'owner', $3, $4, $5, $6, 'C0ROOM', $7, $7, $8, 'r1', 'primary')`,
+        [
+          sessionLinkId,
+          WORKSPACE,
+          sessionId,
+          INSTALL,
+          crypto.randomUUID(),
+          `ref-${sessionLinkId}`,
+          THREAD,
+          AGENT,
+        ],
+      );
+      await enqueue(name, { sessionId, sessionLinkId });
+      await sends(name);
+      await due(name);
+      const [answer, ...others] = await unsure().due(10);
+      if (answer === undefined || others.length > 0) {
+        throw new Error("not the one answer to look up");
+      }
+      return answer;
+    }
+    async function sends(name: string) {
+      const row = (await claim()).find(({ dedupeKey }) => dedupeKey === name);
+      if (row === undefined) throw new Error(`${name} not claimed`);
+      expect(await outbox().beginSend(row)).not.toBe(false);
+      await outbox().settle(row, { status: "uncertain", errorCode: "timeout" });
+      // Slack may still post it.
+      expect(await unsure().due(10)).toEqual([]);
+      expect(await outbox().untoldUncertain(10)).toEqual([]);
+    }
+
+    test("is sent where its post was found, which no other answer is then", async () => {
+      const answer = await unconfirmed();
+      expect(answer.reply).toMatchObject({
+        body: { text: "answer" },
+        known: [],
+      });
+      const ts = "1700000000.000300";
+      await unsure().settle(answer, { ts });
+      expect(await rowOf("answer")).toEqual({ status: "sent", slack_ts: ts });
+      expect(await outbox().untoldUncertain(10)).toEqual([]);
+
+      const other = await unconfirmed("other");
+      expect(other.reply?.known).toEqual([ts]);
+      await unsure().settle(other, { ts });
+      expect((await rowOf("other"))?.status).toBe("uncertain");
+    });
+
+    test("goes out once more when Slack does not hold it, and by one look alone", async () => {
+      const answer = await unconfirmed();
+      await unsure().settle(answer, "not_sent");
+      await sends("answer");
+      await unsure().settle(answer, "not_sent");
+      expect(names(await claim())).toEqual([]);
+    });
+
+    test("has its thread told once nobody can say, and is never sent again", async () => {
+      const answer = await unconfirmed();
+      await unsure().putOff(answer, 30_000);
+      expect(await unsure().due(10)).toEqual([]);
+      await unsure().settle(answer, "unconfirmed");
+      expect(names(await outbox().untoldUncertain(10))).toEqual(["answer"]);
+      await due("answer");
+      expect(await unsure().due(10)).toEqual([]);
+      expect(names(await claim())).toEqual([]);
+    });
   });
 
   test("given up, holds nothing back", async () => {

@@ -219,14 +219,14 @@ describe("a row working on which throws", () => {
     });
   });
 
-  test("is never sent again once its send began, and a reply's thread is told so", async () => {
+  test("is not sent again once its send began, nor is a reply's thread told so before Slack was asked", async () => {
     const reply = row("a", { kind: "reply", sessionId: crypto.randomUUID() });
     const pass = await drain([reply, row("b")], { throws: { a: "after" } });
     expect(pass.settled).toEqual({
       a: { status: "uncertain", errorCode: "send_threw" },
       b: SENT,
     });
-    expect(pass.enqueued).toEqual(["uncertain:a"]);
+    expect(pass.enqueued).toEqual([]);
   });
 
   test("keeps the later rows of its thread waiting, unsettled, but no reaction", async () => {

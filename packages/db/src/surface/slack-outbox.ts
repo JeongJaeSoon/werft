@@ -262,6 +262,7 @@ import {
   standsOtherwise,
 } from "./standing-rows.ts";
 import { toldInTalkToo } from "./talk-threads.ts";
+import { replyUntold, SLACK_OUTBOX_UNCONFIRMED } from "./unsure-answers.ts";
 
 const t = slackOutbox;
 
@@ -1937,21 +1938,13 @@ export function createPostgresSlackOutboxStore(
     },
 
     async untoldUncertain(limit) {
-      // The key platform's drain gives the notice, spelled in SQL.
       return db
         .select({ id: t.id, ...entry })
         .from(t)
         .where(
           and(
-            eq(t.kind, "reply"),
-            eq(t.status, "uncertain"),
-            sql`${t.sessionId} IS NOT NULL`,
-            // A reply at a DM's top from before the guard: its notice could
-            // stand nowhere a DM takes, so none is owed.
-            sql`NOT (${t.channelId} LIKE 'D%' AND ${t.threadTs} = '')`,
-            sql`NOT EXISTS (
-              SELECT 1 FROM ${t} n WHERE n.dedupe_key = 'uncertain:' || ${t.id}
-            )`,
+            eq(t.errorCode, SLACK_OUTBOX_UNCONFIRMED),
+            replyUntold(sql`${t}`),
           ),
         )
         .orderBy(asc(t.seq))
@@ -2443,7 +2436,7 @@ export function createPostgresSlackOutboxStore(
                 errorCode: outcome.errorCode,
                 // A call that ended a progress row still spaces the next, by
                 // the Retry-After it was given up on too.
-                nextAttemptAt: sql`CASE WHEN ${t.progressKey} IS NOT NULL THEN now() + greatest(${ms(outcome.status === "failed" ? (outcome.retryInMs ?? 0) : 0)}, ${ms(progressIntervalMs)}) WHEN ${t.kind} = 'conversation_reply' THEN ${ANSWER_LANDS_BY} ELSE ${t.nextAttemptAt} END`,
+                nextAttemptAt: sql`CASE WHEN ${t.progressKey} IS NOT NULL THEN now() + greatest(${ms(outcome.status === "failed" ? (outcome.retryInMs ?? 0) : 0)}, ${ms(progressIntervalMs)}) WHEN ${t.kind} IN ('reply', 'conversation_reply') THEN ${ANSWER_LANDS_BY} ELSE ${t.nextAttemptAt} END`,
               };
       return withoutJit(db, async (tx) => {
         const outcome: typeof given =
