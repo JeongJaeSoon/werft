@@ -1,5 +1,5 @@
 import { retiredCatalogServerOf } from "@werft-ai/contracts";
-import { mcpDenyOf } from "@werft-ai/platform";
+import { deniedMcpTools, mcpDenyOf } from "@werft-ai/platform";
 import { and, eq } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { agentReleases, agentVersions } from "../schema.ts";
@@ -8,7 +8,11 @@ type ReleaseMcp = {
   agentId: string;
   /** The retired catalog server the card names (`retiredCatalogServerOf`). */
   retired: string | null;
-  perTool: Record<string, string>;
+  /**
+   * The MCP tools a release from before an agent's blocks were all its own
+   * row's denies. They were moved there, and count for a session only until
+   * its servers are taken again (`release_denies_moved`).
+   */
   deny: string[];
 };
 
@@ -42,7 +46,9 @@ export async function releaseMcpOf(
   return {
     agentId: release.agentId,
     retired: retiredCatalogServerOf(release.card),
-    perTool: pins.tools?.per_tool ?? {},
-    deny: mcpDenyOf(release.snapshot),
+    deny: [
+      ...mcpDenyOf(release.snapshot),
+      ...deniedMcpTools(pins.tools?.per_tool ?? {}),
+    ],
   };
 }

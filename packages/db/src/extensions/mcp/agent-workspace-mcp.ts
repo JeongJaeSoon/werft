@@ -27,7 +27,7 @@ import {
   workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
-import { lockAgentToChange } from "../../agents/index.ts";
+import { lockAgentToChange, releaseMcpOf } from "../../agents/index.ts";
 import type { Database } from "../../queries.ts";
 import {
   agentMcpServerSettings,
@@ -460,8 +460,10 @@ export async function captureWorkspaceMcpStart(
     listed,
     some.agentKind === "assistant",
   );
+  const release = await releaseMcpOf(tx, releaseId);
   return {
     servers: ride.carried,
+    ...(release?.deny.length ? { release_denies_moved: true } : {}),
     ...(ride.leftOut.length === 0 ? {} : { left_out: ride.leftOut }),
     ...(signInAgain.length === 0 ? {} : { sign_in_again: signInAgain }),
     ...(agentAccountOff.length === 0
