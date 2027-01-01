@@ -11,8 +11,13 @@ import {
   deleteTopicContents,
   deleteTurns,
   dropSummaryLinesOfHidden,
+  dropTopicSummariesOfMessages,
+  forgetToldOf,
+  messagesGoneTo,
+  POSTS_OF_TURN,
   proposalsOfHidden,
   setHiddenDeletion,
+  turnsAnswering,
 } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import {
@@ -100,14 +105,21 @@ const postsAt = (
 async function emptyPosts(tx: Database, posts: SQL): Promise<void> {
   // Emptied, a row no longer says that its post is a notice.
   await bookPostRemovals(tx, posts);
+  // One in a DM itself goes on saying so: its CHECK asks for a place.
   await tx.execute(sql`
-    UPDATE slack_outbox o SET body = ${NO_WORDS} WHERE ${posts}`);
+    UPDATE slack_outbox o SET body = ${NO_WORDS} || CASE
+      WHEN o.body @> '{"in_talk": true}' THEN '{"in_talk": true}'::jsonb
+      ELSE '{}'::jsonb END
+    WHERE ${posts}`);
 }
 
 const inputsOf = (topics: SQL) =>
-  sql`SELECT i.id FROM conversation_inputs i WHERE i.topic_id IN (${topics})`;
+  sql`SELECT i.id FROM conversation_inputs i WHERE i.topic_id IN (${topics})
+    UNION SELECT i.id FROM conversation_inputs i
+    WHERE i.id IN (${messagesGoneTo(topics)})`;
 const turnsOf = (topics: SQL) =>
-  sql`SELECT ct.id FROM conversation_turns ct WHERE ct.topic_id IN (${topics})`;
+  sql`SELECT ct.id FROM conversation_turns ct WHERE ct.topic_id IN (${topics})
+    UNION ${turnsAnswering(messagesGoneTo(topics))}`;
 
 /** What points at the messages, which goes before them. */
 async function deleteOfInputs(tx: Database, inputs: SQL): Promise<void> {
@@ -128,6 +140,13 @@ async function deleteOfTurns(tx: Database, turns: SQL): Promise<void> {
   await tx.execute(sql`
     DELETE FROM conversation_judgments WHERE turn_id IN (${turns})`);
   await forgetHandoffsOfTurns(tx, turns);
+  // An answer in a DM is in no thread, which `postsAt` would find it by.
+  await emptyPosts(
+    tx,
+    sql`o.body - 'in_talk'::text <> ${NO_WORDS} AND o.id IN (
+      SELECT o.id FROM conversation_turns ct
+      JOIN slack_outbox o ON ${POSTS_OF_TURN} WHERE ct.id IN (${turns}))`,
+  );
 }
 
 /**
@@ -187,6 +206,12 @@ async function deleteAround(
 ): Promise<void> {
   const { workspaceId, thread } = place;
   const topics = topicsWithCodeChannelsAt(place);
+  await forgetToldOf(tx, {
+    topics,
+    inputs: inputsOf(topics),
+    turns: turnsOf(topics),
+  });
+  await dropTopicSummariesOfMessages(tx, topics, messagesGoneTo(topics));
   for (const spot of await spotsOf(tx, place)) {
     const { teamId, channelId, threadTs } = spot;
     await dropSummaryLinesOfHidden(
@@ -456,6 +481,9 @@ export function createPostgresConversationDeletion(
         inputsOf,
         async (tx, ids) => {
           await deleteOfInputs(tx, ids);
+          const answers = turnsAnswering(ids);
+          await deleteOfTurns(tx, answers);
+          await deleteTurns(tx, answers);
           await deleteInputs(tx, ids);
         },
       ],
