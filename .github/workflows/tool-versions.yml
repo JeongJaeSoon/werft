@@ -29,7 +29,21 @@ env:
   FILE: tool-versions-v1.gz
 
 jobs:
+  # Here, as no test job looks into .github. Apart from the job that makes the
+  # list, which installs no package.
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - run: bun test ./.github/scripts/tool-versions.test.ts
+
   make:
+    needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     outputs:
@@ -41,8 +55,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/bun-setup
-      # Here, as no test job looks into .github.
-      - run: bun test ./.github/scripts/tool-versions.test.ts
       # The first run has no list before it.
       - id: last
         name: The list published last
@@ -126,7 +138,7 @@ jobs:
           fi
 
   report:
-    needs: [make, publish]
+    needs: [test, make, publish]
     # A scheduled run nobody cancels, so a cancelled one hit a job timeout.
     if: >-
       always() && github.ref == 'refs/heads/main' &&
