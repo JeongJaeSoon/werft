@@ -28,6 +28,7 @@ import {
   sessionPushes,
   sessions,
 } from "../schema.ts";
+import { isPullRequestRow } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 
@@ -289,7 +290,8 @@ export const commitsPushedFor = (k: SQL) => sql`(
   SELECT p.commit FROM session_outcomes r JOIN session_pushes p
     ON p.repository_id = r.repository_id
       AND p.ref = 'refs/heads/' || (r.metadata ->> 'head')
-  WHERE r.type = 'github_pull_request' AND r.repository_id = ${k}.repository_id
+  WHERE ${isPullRequestRow(sql`r.type`)}
+    AND r.repository_id = ${k}.repository_id
     AND r.external_id = ${k}.pull_request_number::text
     AND p.session_id = ${k}.session_id AND p.commit IS NOT NULL)`;
 

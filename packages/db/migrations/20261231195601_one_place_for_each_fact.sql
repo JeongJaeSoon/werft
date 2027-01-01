@@ -151,8 +151,11 @@ END $$;--> statement-breakpoint
 DROP TRIGGER IF EXISTS "skill_repositories_move_sources" ON "skill_repositories";--> statement-breakpoint
 CREATE TRIGGER "skill_repositories_move_sources" AFTER UPDATE OF "connection_id", "installation_id", "access" ON "skill_repositories" FOR EACH ROW WHEN (NEW."removed_at" IS NOT DISTINCT FROM OLD."removed_at" AND (NEW."connection_id", NEW."installation_id", NEW."access") IS DISTINCT FROM (OLD."connection_id", OLD."installation_id", OLD."access")) EXECUTE FUNCTION "skill_repositories_move_sources"();--> statement-breakpoint
 -- The release before this one writes both rows itself, `pull_requests` first.
+-- Whichever release records a pull request, its unread row goes for it.
 CREATE OR REPLACE FUNCTION "pull_requests_follow_outcome"() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+  DELETE FROM "session_outcomes"
+    WHERE "session_id" = NEW."session_id" AND "url" = NEW."url" AND "type" = 'github_pull_request_unread';
   INSERT INTO "pull_requests" ("session_id", "url", "owner_id", "repository_id", "number", "head", "base", "receipt_id", "created_at")
     VALUES (NEW."session_id", NEW."url", NEW."owner_id", NEW."repository_id", NEW."external_id"::integer, NEW."metadata" ->> 'head', NEW."metadata" ->> 'base', NEW."receipt_id", NEW."created_at")
     ON CONFLICT DO NOTHING;
@@ -161,22 +164,25 @@ END $$;--> statement-breakpoint
 DROP TRIGGER IF EXISTS "session_outcomes_to_pull_requests" ON "session_outcomes";--> statement-breakpoint
 CREATE TRIGGER "session_outcomes_to_pull_requests" AFTER INSERT ON "session_outcomes" FOR EACH ROW WHEN (NEW."type" = 'github_pull_request') EXECUTE FUNCTION "pull_requests_follow_outcome"();--> statement-breakpoint
 DROP INDEX CONCURRENTLY IF EXISTS "session_outcomes_pull_request_idx";--> statement-breakpoint
-CREATE INDEX CONCURRENTLY "session_outcomes_pull_request_idx" ON "session_outcomes" USING btree ("repository_id","external_id") WHERE "session_outcomes"."type" = 'github_pull_request';--> statement-breakpoint
--- The pull requests of the first versions, which have no outcome. One that has
--- its URL alone gets what its session and the URL say, for the refresher to
--- read its state by. An outcome that is there keeps every value it has.
+CREATE INDEX CONCURRENTLY "session_outcomes_pull_request_idx" ON "session_outcomes" USING btree ("repository_id","external_id") WHERE "session_outcomes"."type" IN ('github_pull_request', 'github_pull_request_unread');--> statement-breakpoint
+DROP INDEX CONCURRENTLY IF EXISTS "session_outcomes_refresh_idx";--> statement-breakpoint
+CREATE INDEX CONCURRENTLY "session_outcomes_refresh_idx" ON "session_outcomes" USING btree ("state_checked_at") WHERE "session_outcomes"."type" IN ('github_pull_request', 'github_pull_request_unread') AND "session_outcomes"."state" <> 'merged';--> statement-breakpoint
+ALTER TABLE "session_outcomes" DROP CONSTRAINT IF EXISTS "session_outcomes_type_check", ADD CONSTRAINT "session_outcomes_type_check" CHECK ("session_outcomes"."type" IN ('github_pull_request','github_review','github_pull_request_unread')) NOT VALID;--> statement-breakpoint
+ALTER TABLE "session_outcomes" VALIDATE CONSTRAINT "session_outcomes_type_check";--> statement-breakpoint
+-- The pull requests of the first versions, which have no outcome; an outcome
+-- that is there has all the other table says, and stays as it is. What became
+-- of one is not known here, so it is no outcome yet: its first read makes it
+-- one (session-outcomes.ts), and one whose repository is not known stays as it
+-- is. One that has its URL alone is of its session's repository if the URL is.
 INSERT INTO "session_outcomes" ("id", "owner_id", "session_id", "agent_release_id", "agent_id", "type", "url", "repository_id", "external_id", "state", "state_changed_at", "metadata", "receipt_id", "created_at")
-SELECT gen_random_uuid(), COALESCE(p."owner_id", s."owner_id"), p."session_id", s."agent_release_id", r."agent_id", 'github_pull_request', p."url",
-	COALESCE(p."repository_id", s."repository_id"), COALESCE(p."number"::text, substring(p."url" from '/pull/([0-9]{1,9})$')),
+SELECT gen_random_uuid(), COALESCE(p."owner_id", s."owner_id"), p."session_id", s."agent_release_id", r."agent_id", 'github_pull_request_unread', p."url",
+	COALESCE(p."repository_id", CASE WHEN starts_with(lower(p."url"), lower(regexp_replace(s."repo_url", '(\.git)?/?$', '')) || '/pull/') THEN s."repository_id" END),
+	COALESCE(p."number"::text, substring(p."url" from '/pull/([0-9]{1,9})$')),
 	'open', COALESCE(p."created_at", s."created_at"), jsonb_strip_nulls(jsonb_build_object('head', p."head", 'base', p."base")), p."receipt_id", COALESCE(p."created_at", s."created_at")
 FROM "pull_requests" p
 JOIN "sessions" s ON s."id" = p."session_id"
 LEFT JOIN "agent_releases" r ON r."id" = s."agent_release_id"
-LEFT JOIN "session_outcomes" o ON o."session_id" = p."session_id" AND o."type" = 'github_pull_request' AND o."url" = p."url"
-WHERE o."id" IS NULL OR o."repository_id" IS NULL OR o."external_id" IS NULL OR o."receipt_id" IS NULL OR o."metadata" ->> 'head' IS NULL OR o."metadata" ->> 'base' IS NULL
-ON CONFLICT ("session_id", "type", "url") DO UPDATE SET
-	"repository_id" = COALESCE("session_outcomes"."repository_id", excluded."repository_id"),
-	"external_id" = COALESCE("session_outcomes"."external_id", excluded."external_id"),
-	"receipt_id" = COALESCE("session_outcomes"."receipt_id", excluded."receipt_id"),
-	"metadata" = "session_outcomes"."metadata" || excluded."metadata" || jsonb_strip_nulls(jsonb_build_object('head', "session_outcomes"."metadata" -> 'head', 'base', "session_outcomes"."metadata" -> 'base'));--> statement-breakpoint
+WHERE NOT EXISTS (SELECT 1 FROM "session_outcomes" o
+	WHERE o."session_id" = p."session_id" AND o."type" = 'github_pull_request' AND o."url" = p."url")
+ON CONFLICT ("session_id", "type", "url") DO NOTHING;--> statement-breakpoint
 RESET lock_timeout;

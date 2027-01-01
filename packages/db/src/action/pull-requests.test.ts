@@ -5,6 +5,7 @@ import type { ReceiptActor } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresSessionOutcomes } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -13,7 +14,6 @@ import {
   sessionPushes,
   sessions,
 } from "../schema.ts";
-import { createPostgresSessionOutcomes } from "../sessions/session-outcomes.ts";
 import { createPostgresPullRequests } from "./pull-requests.ts";
 
 const OWNER = "owner-pull";

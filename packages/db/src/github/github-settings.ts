@@ -39,6 +39,7 @@ import {
 import {
   insertPrincipalReceipt,
   insertRequestReceipt,
+  isPullRequestRow,
   pushStopped,
   queueAchievementJudgment,
   type SessionHoldParticipation,
@@ -470,7 +471,7 @@ export function createPostgresGitHubGateStore(
         .where(
           and(
             eq(sessionOutcomes.sessionId, rawSessionId.toLowerCase()),
-            eq(sessionOutcomes.type, "github_pull_request"),
+            isPullRequestRow(sessionOutcomes.type),
             eq(sessionOutcomes.url, url),
             isNotNull(sessionOutcomes.repositoryId),
           ),
@@ -606,7 +607,7 @@ export function createPostgresGitHubGateStore(
         .where(
           and(
             eq(sessions.ownerId, ownerId),
-            eq(sessionOutcomes.type, "github_pull_request"),
+            isPullRequestRow(sessionOutcomes.type),
             eq(sessionOutcomes.repositoryId, repositoryId),
             eq(sessionOutcomes.externalId, String(number)),
           ),

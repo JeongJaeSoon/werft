@@ -2,6 +2,8 @@
 
 두 곳이나 세 곳에 적던 사실 다섯을 한 곳으로 모은다. 옛 값은 migrate Job이 옮긴다. `vPREVIOUS`로 되돌릴 수 있고, 되돌릴 때 할 일은 없다.
 
+옮기는 도중에 migrate Job이 멈추면 Job을 다시 돌린다. 이미 옮긴 것은 그대로 두고 이어 간다.
+
 **두 에이전트가 봇 토큰 하나를 함께 쓰면 migrate Job이 멈춘다.** 콘솔과 API로는 둘을 이을 수 없었으므로, DB를 직접 고친 적이 없으면 할 일이 없다. 확인하려면 올리기 전에 [단일 서버 업그레이드의 해당 절](/run-server/self-hosting/upgrade-compose#같은-사실을-한-곳에만-적는-릴리스)에 있는 `shared-slack.sql`을 돌린다.
 
 ```bash

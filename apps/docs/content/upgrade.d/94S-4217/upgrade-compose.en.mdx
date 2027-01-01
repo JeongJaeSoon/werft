@@ -2,6 +2,8 @@
 
 This release brings five facts that were written in two or three places into one place each: the pull requests a session opened, where a skill comes from, what was written on the web, the name of a Slack bot token, and an agent's MCP server settings. Migrate moves the old values. The API moves very old messages written on the web in the background after it starts. The screens and the API stay the same.
 
+If migrate stops part way through the move, run it again. It leaves what it already moved and goes on.
+
 You can roll back to `vPREVIOUS`. The old places stay, and what changes in this release is written there too. You have nothing to do when you roll back.
 
 **Migrate stops when two agents share one bot token.** From this release, a bot token belongs to one agent alone. The console and the API could never link two, so you have nothing to do unless you changed the database by hand. To check, save the following as `shared-slack.sql` and run it before you upgrade. It prints neither the name nor the value of a token.

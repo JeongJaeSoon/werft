@@ -2804,11 +2804,12 @@ describe("when a need is taken up", () => {
     const due = await dueOne();
     expect((await store().standing(due)).askable).toBe(false);
     await run("UPDATE turns SET status = 'completed'");
-    expect((await store().standing(due)).askable).toBe(true);
     await run(
-      "INSERT INTO agent_mcp_server_settings (agent_id, server_id, workspace_id, state, state_at) VALUES ($1, $2, $3, 'off', now())",
+      "INSERT INTO agent_mcp_server_settings (agent_id, server_id, workspace_id, state, state_at) VALUES ($1, $2, $3, 'on', now())",
       [AGENT, LINEAR, WORKSPACE],
     );
+    expect((await store().standing(due)).askable).toBe(true);
+    await run("UPDATE agent_mcp_server_settings SET state = 'off'");
     expect((await store().standing(due)).askable).toBe(false);
   });
 

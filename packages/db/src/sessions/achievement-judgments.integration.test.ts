@@ -37,6 +37,7 @@ import { createPostgresGitHubGateStore } from "../github/github-settings.ts";
 import {
   createPostgresAchievementJudgments,
   createPostgresJudgmentEgress,
+  createPostgresSessionOutcomes,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -70,7 +71,6 @@ import {
   insertBuiltinAchievementTypes,
 } from "./achievement-rules.ts";
 import { acquireFence } from "./fence.ts";
-import { createPostgresSessionOutcomes } from "./session-outcomes.ts";
 import { advanceCheckpointPointer } from "./worker-unit-of-work.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;

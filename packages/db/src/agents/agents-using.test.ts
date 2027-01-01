@@ -170,13 +170,16 @@ test("names the agents that use each skill", async () => {
 
 test("names the agents that use each MCP server", async () => {
   expect((await serversFor(manager)).get(server)).toEqual([ALPHA, BETA]);
-  await db.insert(agentMcpServerSettings).values({
-    agentId: ids.alpha,
-    workspaceId,
-    serverId: server,
-    state: "off",
-    stateAt: new Date(),
-  });
+  const turned = (agentId: string, state: "on" | "off") =>
+    db.insert(agentMcpServerSettings).values({
+      agentId,
+      workspaceId,
+      serverId: server,
+      state,
+      stateAt: new Date(),
+    });
+  await turned(ids.beta, "on");
+  await turned(ids.alpha, "off");
   expect((await serversFor(manager)).get(server)).toEqual([BETA]);
   await db.delete(agentMcpServerSettings);
 });

@@ -86,6 +86,7 @@ const install = { research: randomUUID(), finance: randomUUID() };
 const sharedRef = `slack/${randomUUID()}`;
 const leftRef = `slack/${randomUUID()}`;
 const pull = (n: number) => `https://github.com/acme/app/pull/${n}`;
+const elsewhere = "https://github.com/acme/app-web/pull/8";
 const topicId = randomUUID();
 const input = Object.fromEntries(
   ["old", "blank", "same", "other"].map((name) => [name, randomUUID()]),
@@ -179,7 +180,8 @@ async function seedPullRequests() {
       ],
     );
   // 1: in both, the same. 2: in both, with other values. 3: the outcome has
-  // its URL alone. 4: no outcome. 5: no outcome, and its URL alone.
+  // its URL alone. 4: no outcome. 5: no outcome, and its URL alone. 8: so too,
+  // and of another repository than its session's.
   await kept(1, "fix/one");
   await outcome(1, {
     repository: "app",
@@ -190,15 +192,21 @@ async function seedPullRequests() {
   await outcome(2, {
     repository: "renamed",
     number: "22",
-    metadata: { title: "Two", head: "fix/other", base: null },
+    metadata: { title: "Two", head: "fix/other", base: "dev" },
   });
   await kept(3, "fix/three");
   await outcome(3, { metadata: { title: "Three" } });
   await kept(4, "fix/four");
-  await run("INSERT INTO pull_requests (session_id, url) VALUES ($1, $2)", [
-    sessions[1],
-    pull(5),
-  ]);
+  await run(
+    "UPDATE sessions SET repository_id = 'app', repo_url = 'https://github.com/Acme/app.git' WHERE id = $1",
+    [sessions[1]],
+  );
+  for (const url of [pull(5), elsewhere]) {
+    await run("INSERT INTO pull_requests (session_id, url) VALUES ($1, $2)", [
+      sessions[1],
+      url,
+    ]);
+  }
 }
 
 async function seedSkills() {
@@ -357,6 +365,26 @@ async function seedIdentities() {
       [workspace.id, agent.id, install[who], `C0${who.toUpperCase()}`],
     );
   }
+  // Another workspace's, of the same name: the two have nothing to do with it.
+  const [other, agent, installation] = [
+    randomUUID(),
+    randomUUID(),
+    randomUUID(),
+  ];
+  await run("SET session_replication_role = replica");
+  await run(
+    "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'other', 'Other')",
+    [other],
+  );
+  await run(
+    "INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, 'other', 'Other', $3)",
+    [agent, other, randomUUID()],
+  );
+  await run(
+    "INSERT INTO agent_identities (id, workspace_id, agent_id, provider, installation_id, external_principal_id, credential_ref, created_by) VALUES (gen_random_uuid(), $1, $2, 'slack_bot', $3, 'U0OTHER', $4, $5)",
+    [other, agent, installation, sharedRef, user],
+  );
+  await run("SET session_replication_role = origin");
   // One of them, and one no identity has any more: neither keeps a name taken.
   for (const [ref, target] of [
     [sharedRef, identity.research],
@@ -627,13 +655,25 @@ describe("the pull requests a session opened", () => {
       `SELECT url, ${table === "pull_requests" ? "number::text" : "external_id"} AS number FROM ${table} ORDER BY url`,
     );
 
-  test("are all outcomes: an outcome keeps what it says, and takes from the other table what it does not", async () => {
+  test("are all in one table: an outcome stays as it is, and one with none is of a state not read", async () => {
     const read = await rows(
-      `SELECT url, repository_id AS repository, external_id AS number, state, metadata, receipt_id IS NOT NULL AS receipt, created_at
-       FROM session_outcomes WHERE type = 'github_pull_request' ORDER BY url`,
+      `SELECT type, url, repository_id AS repository, external_id AS number, state, metadata, receipt_id IS NOT NULL AS receipt, created_at
+       FROM session_outcomes WHERE type <> 'github_review' ORDER BY url COLLATE "C"`,
     );
+    const outcome = { type: "github_pull_request" };
+    const unread = { type: "github_pull_request_unread", state: "open" };
     expect(read).toEqual([
       {
+        ...unread,
+        url: elsewhere,
+        repository: null,
+        number: "8",
+        metadata: {},
+        receipt: false,
+        created_at: expect.any(Date),
+      },
+      {
+        ...outcome,
         url: pull(1),
         repository: "app",
         number: "1",
@@ -643,43 +683,45 @@ describe("the pull requests a session opened", () => {
         created_at: new Date(at(2)),
       },
       {
+        ...outcome,
         url: pull(2),
         repository: "renamed",
         number: "22",
         state: "merged",
-        metadata: { title: "Two", head: "fix/other", base: "main" },
+        metadata: { title: "Two", head: "fix/other", base: "dev" },
         receipt: true,
         created_at: new Date(at(2)),
       },
       {
+        ...outcome,
         url: pull(3),
-        repository: "app",
-        number: "3",
+        repository: null,
+        number: null,
         state: "merged",
-        metadata: { title: "Three", head: "fix/three", base: "main" },
-        receipt: true,
+        metadata: { title: "Three" },
+        receipt: false,
         created_at: new Date(at(2)),
       },
       {
+        ...unread,
         url: pull(4),
         repository: "app",
         number: "4",
-        state: "open",
         metadata: { head: "fix/four", base: "main" },
         receipt: true,
         created_at: new Date(at(1)),
       },
       {
+        ...unread,
         url: pull(5),
-        repository: null,
+        repository: "app",
         number: "5",
-        state: "open",
         metadata: {},
         receipt: false,
         created_at: expect.any(Date),
       },
     ]);
-    expect(await recorded("pull_requests")).toHaveLength(5);
+    expect(await recorded("pull_requests")).toHaveLength(6);
     const listed = await createPostgresPullRequests(db).listPullRequests(
       user,
       sessions[0] ?? "",
@@ -687,9 +729,39 @@ describe("the pull requests a session opened", () => {
     expect(listed.map(({ url, head }) => [url, head]).sort()).toEqual([
       [pull(1), "fix/one"],
       [pull(2), "fix/other"],
-      [pull(3), "fix/three"],
       [pull(4), "fix/four"],
     ]);
+  });
+
+  test("with no state read are one row once the release before records one, and after the next upgrade", async () => {
+    const unread = () =>
+      rows(
+        "SELECT 1 FROM session_outcomes WHERE type = 'github_pull_request_unread'",
+      );
+    expect(await unread()).toHaveLength(3);
+    // That release's save of one that kept its URL alone.
+    const receipt = release.tables.receipts?.[0]?.id;
+    await run(
+      "UPDATE pull_requests SET owner_id = $3, repository_id = 'app', number = 5, head = 'fix/five', base = 'main', receipt_id = $4, created_at = now() WHERE session_id = $1 AND url = $2",
+      [sessions[1], pull(5), user, receipt],
+    );
+    await run(
+      `INSERT INTO session_outcomes (id, owner_id, session_id, type, url, repository_id, external_id, state, state_changed_at, metadata, receipt_id)
+       VALUES (gen_random_uuid(), $1, $2, 'github_pull_request', $3, 'app', '5', 'open', now(), '{"head":"fix/five","base":"main"}', $4) ON CONFLICT DO NOTHING`,
+      [user, sessions[1], pull(5), receipt],
+    );
+    const five = () =>
+      rows("SELECT type FROM session_outcomes WHERE url = $1", [pull(5)]);
+    expect(await five()).toEqual([{ type: "github_pull_request" }]);
+    expect(await unread()).toHaveLength(2);
+    await old.exec(
+      readFileSync(
+        join(MIGRATIONS_FOLDER, `${ONE_PLACE}.sql`),
+        "utf8",
+      ).replaceAll("INDEX CONCURRENTLY", "INDEX"),
+    );
+    expect(await five()).toEqual([{ type: "github_pull_request" }]);
+    expect(await unread()).toHaveLength(2);
   });
 
   test("are in the old table too once this release records one, and once here when the release before does", async () => {
@@ -787,6 +859,17 @@ describe("where a skill comes from", () => {
       [repository.moved],
     );
     expect(await copy()).toEqual({ ...now, installation_id: 81 });
+    // Removed, and back with another reader: its skills are checked first.
+    for (const [removedBy, installation] of [
+      [user, 82],
+      [null, 83],
+    ]) {
+      await run(
+        "UPDATE skill_repositories SET removed_at = CASE WHEN $2::uuid IS NOT NULL THEN now() END, removed_by = $2::uuid, installation_id = $3 WHERE id = $1",
+        [repository.moved, removedBy, installation],
+      );
+      expect(await copy()).toEqual({ ...now, installation_id: 81 });
+    }
   });
 });
 
@@ -888,5 +971,13 @@ describe("a bot token's name", () => {
       status: "resolved",
       agentId: finance.id,
     });
+    const { outcome } = await createPostgresAgentIdentityStore(db).revoke({
+      principal: caller(),
+      workspaceId: workspace.id,
+      agentId: finance.id,
+      identityId: linked.identity.id,
+    });
+    expect(outcome).toBe("revoked");
+    expect(await heldBefore(leftRef)).toEqual([]);
   });
 });

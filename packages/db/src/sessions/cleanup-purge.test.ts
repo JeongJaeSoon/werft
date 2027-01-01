@@ -1434,17 +1434,29 @@ describe("the rows of a purged session", () => {
   test("a pull request the session opened stays listed, no longer naming its push request", async () => {
     const s = await closedSession();
     await fill(s);
-    await deleted(s.sessionId);
     const url = `https://example.invalid/pr/${s.sessionId}`;
-    const listed = () =>
-      count(sql`
-        SELECT count(*)::int AS n FROM session_outcomes
-        WHERE session_id = ${s.sessionId}::uuid
-          AND type = 'github_pull_request' AND url = ${url}`);
-    expect(await listed()).toBe(1);
+    // Another whose state was never read is kept as any is.
+    await db.execute(sql`
+      INSERT INTO session_outcomes (id, session_id, type, url, owner_id, state,
+        state_changed_at, metadata)
+      SELECT gen_random_uuid(), session_id, 'github_pull_request_unread',
+        url || '/unread', owner_id, state, state_changed_at, metadata
+      FROM session_outcomes WHERE session_id = ${s.sessionId}::uuid AND url = ${url}`);
+    await deleted(s.sessionId);
+    const kept = async () =>
+      rowsOf(
+        await db.execute(sql`
+          SELECT type, url, metadata FROM session_outcomes
+          WHERE session_id = ${s.sessionId}::uuid ORDER BY url`),
+      );
+    const before = await kept();
+    expect(before).toMatchObject([
+      { type: "github_pull_request", url },
+      { type: "github_pull_request_unread", url: `${url}/unread` },
+    ]);
 
     await run();
-    expect(await listed()).toBe(1);
+    expect(await kept()).toEqual(before);
     expect(
       rowsOf(
         await db.execute(sql`

@@ -24,7 +24,7 @@
 | `auth_attempt_windows` | `access-control` | Musterrolle |
 | `authz_decision_repeats` | `access-control` | Musterrolle. 한 시간 창에 되풀이된 읽기 허용의 횟수와 마지막 시각. 판정 줄(`authz_decisions`)은 고칠 수 없어 그 옆에 둔다 |
 | `authz_decisions` | `access-control` | Musterrolle |
-| `credential_bindings` | `access-control` | Musterrolle |
+| `credential_bindings` | `access-control` | Musterrolle. 앞 판만 읽고 쓴다. 봇 토큰의 이름은 `agent_identities`에 있고, 거기서 잇거나 끊은 것을 trigger가 여기에도 적는다 |
 | `held_address_notices` | `access-control` | Musterrolle. 회사의 다른 계정이 쓰는 이메일이 이 멤버에게 남아 있다고 오너들에게 알린 것. 알림을 보냈는지와 상관없이, 멤버가 다시 활성화될 때까지 한 번만 알리려고 둔다 |
 | `invites` | `access-control` | Musterrolle |
 | `linked_accounts` | `access-control` | Musterrolle |
@@ -47,7 +47,7 @@
 | `web_sessions` | `access-control` | Musterrolle |
 | `workspace_permission_policies` | `access-control` | Musterrolle |
 | `workspaces` | `access-control` | Musterrolle |
-| `pull_requests` | `action` | Kiel |
+| `pull_requests` | `action` | Kiel. 앞 판만 읽고 쓴다. 세션이 연 PR은 `session_outcomes`에 있고, 거기에 적은 것을 trigger가 여기에도 적는다. 지금 판은 세션을 삭제할 때 `push_request_id`만 비운다 |
 | `push_follow_ups` | `action` | Kiel. 없앤 push 승인의 표. 읽는 곳이 없고, 세션을 삭제할 때 행만 지운다 |
 | `push_intents` | `action` | Kiel. 없앤 push 승인의 표. 읽는 곳이 없고, 세션을 삭제할 때 행만 지운다 |
 | `push_requests` | `action` | Kiel. 없앤 push 승인의 표. 읽는 곳이 없고, 세션을 삭제할 때 행만 지운다 |

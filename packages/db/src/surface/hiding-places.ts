@@ -29,6 +29,7 @@ import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import {
   actionableOfSession,
+  isPullRequestRow,
   privateSession,
   sessionAlias,
   sessionMadeUnderLinkKey,
@@ -665,7 +666,7 @@ async function leftElsewhere(
   }>(
     await db.execute(sql`
       SELECT ARRAY(SELECT p.url FROM session_outcomes p
-          WHERE p.session_id IN ${ids} AND p.type = 'github_pull_request'
+          WHERE p.session_id IN ${ids} AND ${isPullRequestRow(sql`p.type`)}
           ORDER BY p.created_at, p.url) AS pull_requests,
         EXISTS (SELECT 1 FROM channel_summary_line_sources hs
           WHERE hs.workspace_id = ${workspaceId}::uuid

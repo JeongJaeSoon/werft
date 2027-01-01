@@ -21,6 +21,7 @@ import {
 } from "../schema.ts";
 import {
   insertPrincipalReceipt,
+  isPullRequestRow,
   queueAchievementJudgment,
   sessionFrozen,
 } from "../sessions/index.ts";
@@ -29,7 +30,7 @@ import { knownState } from "./push-state.ts";
 type Row = typeof sessionOutcomes.$inferSelect;
 type PullRequestInput = Parameters<PullRequestStore["savePullRequest"]>[0];
 
-const isPullRequest = eq(sessionOutcomes.type, "github_pull_request");
+const isPullRequest = isPullRequestRow(sessionOutcomes.type);
 
 /** Null for a row of the first versions, which kept its URL alone. */
 function publicPullRequest(row: Row): PullRequest | null {
@@ -106,7 +107,8 @@ function outcomeTitle(title: string | null): string | null {
 
 /**
  * Records a pull request, its agent copied from the session's release. A row
- * of the first versions, which kept its URL alone, is filled in.
+ * of the first versions, which kept its URL alone, is filled in, or goes for
+ * this one where its state was not read yet (`pull_requests_follow_outcome`).
  */
 async function writePullRequest(
   tx: Database,
@@ -374,7 +376,7 @@ export function createPostgresPullRequests(db: Database): PullRequestStore {
         // lease too: a read that began before this change must not finish.
         const changed = and(
           eq(sessionOutcomes.sessionId, input.sessionId),
-          eq(sessionOutcomes.type, "github_pull_request"),
+          isPullRequest,
           eq(sessionOutcomes.url, url),
           ne(sessionOutcomes.state, "merged"),
         );
@@ -394,7 +396,14 @@ export function createPostgresPullRequests(db: Database): PullRequestStore {
           const moved = await tx
             .update(sessionOutcomes)
             .set({ state: "closed", stateChangedAt: new Date() })
-            .where(and(changed, eq(sessionOutcomes.state, "open")))
+            .where(
+              and(
+                changed,
+                // One not read yet gets its state from its first read alone.
+                eq(sessionOutcomes.type, "github_pull_request"),
+                eq(sessionOutcomes.state, "open"),
+              ),
+            )
             .returning({ id: sessionOutcomes.id });
           if (moved.length > 0) {
             await queueAchievementJudgment(tx, input.sessionId);

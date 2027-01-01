@@ -51,6 +51,7 @@ import {
   carryingOnNeedsPerson,
   givenUpContext,
   insertAgentActReceipt,
+  isPullRequestRow,
   personWaitsOnTurn,
   requesterRootOf,
   resultTextOf,
@@ -167,7 +168,7 @@ async function subjectOf(
     )
     .where(
       and(
-        eq(sessionOutcomes.type, "github_pull_request"),
+        isPullRequestRow(sessionOutcomes.type),
         eq(sessionOutcomes.sessionId, sessionId),
         eq(sessionOutcomes.repositoryId, repositoryId),
         eq(sessionPushes.commit, commitSha),
