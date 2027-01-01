@@ -844,6 +844,10 @@ const requestComponents = {
   ListSessionsQuery: listSessionsQuerySchema,
   ListAgentsQuery: listAgentsQuerySchema,
   ListRoutineCardsQuery: listRoutineCardsQuerySchema,
+  GetRoutineQuery: getRoutineQuerySchema,
+  ListSlackAppApprovalsQuery: listSlackAppApprovalsQuerySchema,
+  ImportSettingsQuery: importSettingsQuerySchema,
+  ListMemoryFilesQuery: listMemoryFilesQuerySchema,
   ListUsableAgentsQuery: listUsableAgentsQuerySchema,
   ListApiKeysQuery: listApiKeysQuerySchema,
   ListTeamsQuery: listTeamsQuerySchema,
@@ -1261,7 +1265,6 @@ const responseComponents = {
   CreateSlackAppResponse: createSlackAppResponseSchema,
   DeleteSlackAppResponse: deleteSlackAppResponseSchema,
   ListWorkspaceSlackAppsResponse: listWorkspaceSlackAppsResponseSchema,
-  ListSlackAppApprovalsQuery: listSlackAppApprovalsQuerySchema,
   ListSlackAppApprovalsResponse: listSlackAppApprovalsResponseSchema,
   StartSlackAppApprovalRequest: startSlackAppApprovalRequestSchema,
   StartSlackInstallResponse: startSlackInstallResponseSchema,
@@ -1315,7 +1318,6 @@ const responseComponents = {
   SettingsTodo: settingsTodoSchema,
   SettingsExportCounts: settingsExportCountsSchema,
   ExportSettingsResponse: exportSettingsResponseSchema,
-  ImportSettingsQuery: importSettingsQuerySchema,
   ImportSettingsResponse: importSettingsResponseSchema,
   ListSettingsConnectionsResponse: listSettingsConnectionsResponseSchema,
   ListSettingsModelPricesResponse: listSettingsModelPricesResponseSchema,
@@ -1504,7 +1506,6 @@ const responseComponents = {
   ListMemoryHeldRevisionsResponse: listMemoryHeldRevisionsResponseSchema,
   MemoryHeldRevisionResponse: memoryHeldRevisionResponseSchema,
   MemoryIndexResponse: memoryIndexResponseSchema,
-  ListMemoryFilesQuery: listMemoryFilesQuerySchema,
   ListMemoryFilesResponse: listMemoryFilesResponseSchema,
   MemoryFileResponse: memoryFileResponseSchema,
   EditMemoryFileResponse: editMemoryFileResponseSchema,
@@ -1541,7 +1542,6 @@ const responseComponents = {
   SaveRoutineInstructionsRequest: saveRoutineInstructionsRequestSchema,
   EditRoutineRequest: editRoutineRequestSchema,
   RunRoutineResponse: runRoutineResponseSchema,
-  GetRoutineQuery: getRoutineQuerySchema,
   RoutineDetail: routineDetailSchema,
   AgentRoutineDigest: agentRoutineDigestSchema,
   AgentRoutineDigestRequest: agentRoutineDigestRequestSchema,
@@ -1742,7 +1742,8 @@ export type RouteDeclaration = {
   // A public route that sets the session cookie needs the CSRF header from
   // every caller (login CSRF), not only from cookie principals.
   csrf?: "always";
-  query?: ComponentName;
+  // A schema written as an answer would require the values with a default.
+  query?: keyof typeof requestComponents;
   body?: ComponentName;
   form?: true;
   // The body is one file's bytes, its name in `UPLOAD_NAME_HEADER`.
@@ -4290,6 +4291,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [400, 401, 403, 404, 409, 503],
     errorCodes: { 409: ["GITHUB_APP_CONFLICT"] },
+    idempotent: false,
   },
   {
     method: "delete",
@@ -10064,7 +10066,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Make a routine with the assistant",
     description:
-      "Turned on at once. `id` is the caller's own choice, and the same `id` sent again answers the routine as it is and makes nothing. A run asks nobody to allow anything: what would need an allow is not sent, and the result says so. A schedule with no run left is 400 `no_run_left`. Whoever may not use the assistant is 403. Signed in; API keys are refused. Writes a `create_routine` receipt that holds none of its words.",
+      "Turned on at once. Sent again with the same `Idempotency-Key` and body, it makes nothing and answers the routine as it is now, with the receipt of the first request. `id` is the caller's own choice: the same `id` under another key makes nothing either and answers `receipt_id: null`. A run asks nobody to allow anything: what would need an allow is not sent, and the result says so. A schedule with no run left is 400 `no_run_left`. Whoever may not use the assistant is 403. Signed in; API keys are refused. Writes a `create_routine` receipt that holds none of its words.",
     auth: "session",
     body: "CreatePersonRoutineRequest",
     requestExample: {
@@ -10078,13 +10080,14 @@ export const API_ROUTE_DECLARATIONS = [
       status: 200,
       schema: "PersonRoutineResponse",
       description:
-        "The routine; the receipt, or null when the id had been sent before.",
+        "The routine; the receipt that records it, or null when the `id` had been sent under another key.",
       example: {
         routine: EXAMPLE_PERSON_ROUTINE,
         receipt_id: EXAMPLE_RECEIPT_ID,
       },
     },
-    errors: [400, 401, 403, 404, 413, 503],
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["IDEMPOTENCY_CONFLICT"] },
   },
   {
     method: "put",
@@ -10169,6 +10172,7 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [400, 401, 403, 404, 503],
+    idempotent: false,
   },
   {
     method: "delete",
@@ -14258,6 +14262,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [400, 401, 403, 404, 409, 413, 503],
     errorCodes: { 409: ["REVISION_CONFLICT"] },
+    idempotent: false,
   },
   {
     method: "get",
@@ -14569,6 +14574,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [400, 401, 403, 404, 409, 413, 503],
     errorCodes: { 409: ["REVISION_CONFLICT"] },
+    idempotent: false,
   },
   {
     method: "put",
@@ -15070,6 +15076,7 @@ export const API_ROUTE_DECLARATIONS = [
       example: { mention_only: true },
     },
     errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
   },
   {
     method: "get",
@@ -15207,6 +15214,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [400, 401, 403, 404, 409, 413, 503],
     errorCodes: { 409: ["SLACK_NOT_INSTALLED", "REVISION_CONFLICT"] },
+    idempotent: false,
   },
   {
     method: "get",
@@ -16460,6 +16468,7 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
   },
   {
     method: "delete",

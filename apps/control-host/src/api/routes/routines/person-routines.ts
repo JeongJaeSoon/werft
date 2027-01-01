@@ -14,7 +14,7 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
-import { requireParams } from "../errors.ts";
+import { requireIdempotencyKey, requireParams } from "../errors.ts";
 
 /** The caller's own routines with the assistant, and nobody else's. */
 export function registerPersonRoutineRoutes(
@@ -30,11 +30,12 @@ export function registerPersonRoutineRoutes(
   );
 
   apiRoute(router, "createMyRoutine", async (context) => {
+    const idempotencyKey = requireIdempotencyKey(context);
     const body = await parseJsonBody(context, createPersonRoutineRequestSchema);
     return jsonWithSchema(
       context,
       personRoutineResponseSchema,
-      await service.create(context.get("caller"), body),
+      await service.create(context.get("caller"), { idempotencyKey, body }),
     );
   });
 
