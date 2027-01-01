@@ -141,7 +141,7 @@ checkpoint 一つに入る会話の記録は合計 `512` MiB、ファイル一�
 
 - Helm は `sessionPurge.schedule`（既定 `0 6 * * *`）、Compose は `maintenance` が 1 日 1 回動かします。[バックアップ](/run-server/self-hosting/backup-and-restore#kubernetes-설치)と重ならないようにします。
 - 削除の前に[削除の記録](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)を bucket に書きます。object store が止まると、削除も延期されます。
-- 整理が 1 日を超えて動かなかった場合は、知らせるところからやり直します。設定を読めなければ何も削除しません。
+- 整理が 1 日を超えて動かなかった場合や、バックアップを復元した場合は、知らせるところからやり直します。設定を読めなければ何も削除しません。
 
 すぐに動かすには次を実行します。
 

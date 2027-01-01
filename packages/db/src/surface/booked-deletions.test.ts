@@ -21,6 +21,7 @@ import {
 } from "../memory/deletion-replay.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { createPostgresSessionPurge } from "../sessions/cleanup-purge.ts";
 import { sessionHidingOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { deletionBucket } from "../testing/deletion-bucket.ts";
@@ -35,9 +36,12 @@ import {
   hidingThread,
   hidingWorld,
 } from "../testing/hiding.ts";
+import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { releaseBookedDeletions } from "./booked-deletions.ts";
 import { createPostgresConversationDeletion } from "./conversation-deletion.ts";
 import { createPostgresConversationHiding } from "./conversation-hiding.ts";
+import { slackSessionCloseParticipation } from "./session-close-participation.ts";
+import { slackSessionPurgeParticipation } from "./session-purge-participation.ts";
 
 const HOUR = 60 * 60_000;
 
@@ -380,5 +384,63 @@ describe("a booked deletion when the database server is another", () => {
     await db.execute(markedBy());
     expect(await start(db, bucket.store)).toBe(0);
     expect(await dueIn(soon)).toBe(4);
+  });
+});
+
+describe("the days the unused session cleanup counts", () => {
+  test.each([
+    ["start over in a database loaded from a dump", { loaded: true }, true],
+    [
+      "start over in one unused for more than a day",
+      { unusedFor: "25 hours" },
+      true,
+    ],
+    ["go on where the server was started again", {}, false],
+    ["go on where it was not", null, false],
+  ] as const)("%s", async (_name, how, anew) => {
+    const { sessionId } = await hidingThread(db, world, thread());
+    const told = (await hidingThread(db, world, thread())).sessionId;
+    const workspaceId = world.workspaceId;
+    await seedSessionCleanup(db, { sessionId, workspaceId, state: "deleted" });
+    await seedSessionCleanup(db, {
+      sessionId: told,
+      workspaceId,
+      state: "notified",
+    });
+    // The cleanup ran an hour ago, so nothing but the restore tells.
+    await db.execute(sql`
+      INSERT INTO session_cleanup_sweep (id, last_run_at)
+      VALUES (true, now() - interval '1 hour')
+      ON CONFLICT (id) DO UPDATE SET last_run_at = EXCLUDED.last_run_at`);
+    if (how) await db.execute(markedBy(how));
+    await start(db, "disabled");
+
+    const states = async () =>
+      rowsOf<{ state: string }>(
+        await db.execute(sql`
+          SELECT state FROM session_cleanups
+          WHERE session_id IN (${sessionId}::uuid, ${told}::uuid)
+          ORDER BY state`),
+      ).map(({ state }) => state);
+    // Once its restore days are over, a closed session is taken to be deleted.
+    await db.execute(sql`
+      UPDATE session_cleanups SET purge_after = now() - interval '1 hour'
+      WHERE session_id = ${sessionId}::uuid`);
+    await db.execute(sql`
+      UPDATE sessions SET admission_state = 'closed', status = 'stopped'
+      WHERE id = ${sessionId}::uuid`);
+    await db.execute(sql`
+      UPDATE turns SET status = 'completed'
+      WHERE session_id = ${sessionId}::uuid`);
+    const { claimed } = await createPostgresSessionPurge(
+      db,
+      "disabled",
+      slackSessionCloseParticipation,
+      slackSessionPurgeParticipation,
+    ).claim((error) => {
+      throw error;
+    });
+    expect(claimed.some((claim) => claim.sessionId === sessionId)).toBe(!anew);
+    expect(await states()).toEqual(anew ? [] : ["notified", "purging"]);
   });
 });

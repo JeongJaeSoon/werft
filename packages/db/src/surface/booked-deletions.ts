@@ -5,7 +5,7 @@ import { putOffHiddenDeletions } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import { databaseSinceReplay } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
-import { insertSystemReceipt } from "../sessions/index.ts";
+import { insertSystemReceipt, startCleanupOver } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { endBooking, lockedHidden } from "./conversation-hiding.ts";
 import { enqueueMemberNotice } from "./member-notices.ts";
@@ -17,7 +17,8 @@ import { enqueueMemberNotice } from "./member-notices.ts";
  * owner is told once. That is every one in a restored database, and with a
  * server started again those whose hiding has no record in the bucket, whose
  * calling off would have none either. `keys` are the bucket's, none where no
- * store is kept. Answers how many it let go.
+ * store is kept. In a restored database the cleanup of unused sessions starts
+ * over as well. Answers how many it let go.
  */
 export function releaseBookedDeletions(
   db: Database,
@@ -26,6 +27,7 @@ export function releaseBookedDeletions(
   return db.transaction(async (tx) => {
     const since = await databaseSinceReplay(tx);
     if (since === "same") return 0;
+    if (since === "restored") await startCleanupOver(tx);
     const booked = rowsOf<{
       id: string;
       workspace_id: string;
