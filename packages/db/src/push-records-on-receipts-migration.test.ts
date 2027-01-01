@@ -320,7 +320,11 @@ test("each old row with no receipt of its end is given one, with its asker, bran
     const found = made.find((row) => row.id === id);
     return found && end(found);
   };
-  const ask = { operation: "request_push", status: "failed", asker: true };
+  const ask = {
+    operation: "request_push",
+    status: "failed",
+    asker: true,
+  } as const;
   expect(of(failed)).toEqual({
     ...ask,
     turn: "1",
@@ -368,7 +372,7 @@ test("each old row with no receipt of its end is given one, with its asker, bran
     status: "failed",
     asker: true,
     turn: null,
-  };
+  } as const;
   expect(stage(stages.failed)).toEqual([{ ...pull, refusal: "head_moved" }]);
   expect(stage(stages.uncertain)).toEqual([
     { ...pull, refusal: "lookup_failed", unanswered: true },

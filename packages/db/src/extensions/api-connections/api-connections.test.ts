@@ -57,7 +57,6 @@ import {
   type CreateApiConnectionInput,
   createApiConnection,
   deleteApiConnection,
-  dropAgentApiConnections,
   dropApiConnectionKeysOf,
   putApiConnectionKey,
   readApiConnectionKey,
