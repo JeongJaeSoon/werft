@@ -22,6 +22,7 @@ import {
   fromSessions,
   sessionAlias,
   sessionCleanedUp,
+  unknownlyCalled,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { answerChannelsRead } from "./answer-channels.ts";
@@ -61,7 +62,7 @@ type MessageRow = {
   ts: string | null;
   thread_ts: string | null;
   turn_id: ConversationTurnId | null;
-  answered_at: Date | string | null;
+  heard_unknown: boolean | null;
   sources: unknown;
   told: unknown;
   told_work_elsewhere: boolean | null;
@@ -72,7 +73,9 @@ type MessageRow = {
 /**
  * Messages of a talk that its summary does not hold, oldest first: the oldest
  * `limit` of them, or with `newest` the newest. Web text and the agent's
- * answers are read here; a message written in Slack comes with where it is.
+ * answers are read here; a message written in Slack comes with where it is. What
+ * a turn answered that had heard of work one not known to be a member called for
+ * is told no more: whoever needs it looks that work up again.
  * One that went to a thread an owner hid is left out, as is one Slack deleted.
  * With `before`, only those written before the message that turn answers.
  *
@@ -173,7 +176,7 @@ export async function talkMessages(
       )
       SELECT p.id, p.at, p.web, p.team_id, p.channel_id, p.ts,
         pt.slack_thread_ts AS thread_ts, an.id AS turn_id,
-        an.ended_at AS answered_at, an.sources, an.told,
+        an.heard_unknown, an.sources, an.told,
         an.told_work_elsewhere,
         COALESCE(an.posts, '[]'::jsonb) AS answer_posts,
         ARRAY(SELECT mt.topic_id::text FROM conversation_message_threads mt
@@ -182,7 +185,7 @@ export async function talkMessages(
       FROM picked p
       JOIN conversation_topics pt ON pt.id = p.topic_id
       LEFT JOIN LATERAL (
-        SELECT ct.id, ct.ended_at, ct.sources, ct.told,
+        SELECT ct.id, ct.sources, ct.told, ct.caller_unknown AS heard_unknown,
           ${toldWorkElsewhere()} AS told_work_elsewhere, (
           SELECT jsonb_agg(jsonb_build_object('team_id', oi.team_id,
             'channel_id', o.channel_id, 'ts', o.slack_ts))
@@ -212,10 +215,9 @@ export async function talkMessages(
         ? null
         : { teamId: row.team_id, channelId: row.channel_id, ts: row.ts };
     const set = sourceSetOf(row.sources);
+    const untold = set.overflow || row.heard_unknown === true;
     const answer =
-      row.turn_id === null || set.overflow
-        ? undefined
-        : answers.get(row.turn_id);
+      row.turn_id === null || untold ? undefined : answers.get(row.turn_id);
     const sources = [...set.direct, ...set.inherited];
     return {
       id: row.id,
@@ -225,15 +227,12 @@ export async function talkMessages(
       threadTs: row.thread_ts,
       web: row.web,
       threads: row.threads,
-      ...(row.turn_id !== null && set.overflow && { answerUntold: true }),
+      ...(row.turn_id !== null && untold && { answerUntold: true }),
       answer:
         answer === undefined
           ? null
           : {
               ...(row.turn_id !== null && { turnId: row.turn_id }),
-              ...(row.answered_at !== null && {
-                at: new Date(row.answered_at),
-              }),
               text: answer.text,
               sources,
               elsewhere:
@@ -319,7 +318,12 @@ export async function talkThreads(
   const turnOf = ({ turn_id }: { turn_id: string | null }) =>
     turn_id === null ? [] : [Number(turn_id)];
   const answers = await finalAnswers(tx, rows.flatMap(turnOf));
+  const unknown = await unknownlyCalled(
+    tx,
+    rows.map((row) => row.session_id),
+  );
   return rows.map((row) => {
+    const unknownCaller = unknown.get(row.session_id);
     const titled = sourceSetOf(row.title_sources);
     const came = sourceSetOf(row.turn_sources);
     const [answer] = turnOf(row).map((id) => answers.get(id));
@@ -346,6 +350,7 @@ export async function talkThreads(
       // As `titleDeletedAt` judges a title.
       titleSources: title === null ? [] : titled.direct,
       staysPrivate: row.stays_private,
+      ...(unknownCaller !== undefined && { unknownCaller }),
     };
   });
 }

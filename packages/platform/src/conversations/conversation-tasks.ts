@@ -532,6 +532,7 @@ async function openPendingTask(
         sources,
         standings,
         ...(talkBefore && { talkBefore }),
+        ...(known.reads.open && { wordsOf: turnId }),
       },
     ),
     ...(task.traceContext === null ? {} : { traceContext: task.traceContext }),

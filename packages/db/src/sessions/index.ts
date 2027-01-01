@@ -661,6 +661,7 @@ export {
   confirmTextAuthors,
   unconfirmedAuthors,
 } from "./unconfirmed-authors.ts";
+export { keepHeardUnknown, unknownlyCalled } from "./unknown-callers.ts";
 export { queueUnsentTurn } from "./unsent-turns.ts";
 export {
   goesOnFromUpdate,

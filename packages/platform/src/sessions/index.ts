@@ -8,7 +8,7 @@ export {
 } from "./additional-repositories.ts";
 export { agentMark, quotedAgent } from "./agent-marks.ts";
 export { seesBudgetAmounts, withoutBudgetAmounts } from "./budget-amounts.ts";
-export type { ToldThread } from "./earlier-work-text.ts";
+export { EARLIER_THREADS_TOLD, type ToldThread } from "./earlier-work-text.ts";
 export { type NeutralizeEvent, neutralFieldsOf } from "./event-codecs.ts";
 export {
   type AgentWorkFinder,

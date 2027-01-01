@@ -1,5 +1,6 @@
 import { TURN_FILE_MAX_BYTES } from "@werft-ai/contracts";
 import {
+  EARLIER_THREADS_TOLD,
   type EarlierWork,
   type EarlierWorkStore,
   mergeSources,
@@ -10,6 +11,7 @@ import {
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
+  anyHeardUnknown,
   readsFolders,
   talkThreads,
   withoutDeletedSources,
@@ -21,8 +23,7 @@ import { placesIn, requestsOf } from "./file-origins.ts";
 import { slackSessionPlaceParticipation } from "./session-slack-place.ts";
 import { withheldOf } from "./withheld-files.ts";
 
-/** How many earlier threads a new one is told of, and how much of each. */
-const THREADS_TOLD = 3;
+/** How much a new thread is told of what each earlier one came to. */
 const RESULT_CHARS = 2_000;
 
 type Row = {
@@ -97,13 +98,24 @@ export function createPostgresEarlierWork(db: Database): EarlierWorkStore {
   }
 
   return {
-    async earlierWork({ workspaceId, conversationId, requesterUserId }) {
+    async earlierWork({
+      turnId,
+      workspaceId,
+      conversationId,
+      requesterUserId,
+    }) {
       const threads = await talkThreads(
         db,
         { id: conversationId, personUserId: requesterUserId },
-        THREADS_TOLD,
+        EARLIER_THREADS_TOLD,
         RESULT_CHARS,
       );
+      // Work that only heard of what one not known to be a member called for is
+      // not handed on for that alone: each thread would keep the next from the
+      // agent's memory. A thread that hears of such work anyway is told it.
+      const hears =
+        threads.some(({ unknownCaller }) => unknownCaller === "called") ||
+        (await anyHeardUnknown(db, [turnId]));
       const works: (EarlierWork | UntoldWork)[] = [];
       for (const thread of threads) {
         const { sessionId, title, result, untold, at, staysPrivate } = thread;
@@ -121,7 +133,12 @@ export function createPostgresEarlierWork(db: Database): EarlierWorkStore {
           asked,
         ]);
         // Past its list, a deleted source would not be seen.
-        if (result === null || overflow || sets.some((set) => set.overflow)) {
+        if (
+          result === null ||
+          overflow ||
+          sets.some((set) => set.overflow) ||
+          (thread.unknownCaller === "heard" && !hears)
+        ) {
           works.push({ result: null, sources: keys });
           continue;
         }

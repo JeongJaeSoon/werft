@@ -25,6 +25,7 @@ import {
   closeToldSession,
   conversationAudiences,
   holdsUpdateWords,
+  keepHeardUnknown,
   memorySince,
   personSpoke,
   type SessionAlias,
@@ -33,6 +34,7 @@ import {
   tellRunningSession,
   turnAskersOf,
   turnStopped,
+  unknownlyCalled,
   updatesToldRoutine,
   updatesToldTurn,
   updateWorkClosedToGuests,
@@ -152,10 +154,76 @@ export async function updatesHeld(
 }
 
 /**
+ * Whether any of the turns heard of work one not known to be a member called
+ * for: itself, or in a thread an earlier turn there, whose words it goes on
+ * from. A talk tells no later turn what one that heard of it said
+ * (`talkMessages`).
+ */
+export async function anyHeardUnknown(
+  tx: Database,
+  turnIds: readonly string[],
+): Promise<boolean> {
+  if (turnIds.length === 0) return false;
+  return (
+    rowsOf(
+      await tx.execute(sql`
+        SELECT 1 FROM conversation_turns ct
+        WHERE ct.id = ANY(${sql.param([...turnIds])}::uuid[])
+          AND (ct.caller_unknown OR EXISTS (
+            SELECT 1 FROM conversation_topics tp
+            JOIN conversation_turns before ON before.topic_id = tp.id
+            WHERE tp.id = ct.topic_id AND NOT tp.floor
+              AND before.created_at <= ct.created_at
+              AND before.caller_unknown))
+        LIMIT 1`),
+    ).length > 0
+  );
+}
+
+/**
+ * Keeps that a turn, or the turn a session is at, is given what came of work
+ * one not known to be a member called for, or what a turn that heard of it said.
+ */
+async function hearUnknown(
+  tx: Database,
+  to: Told,
+  from: WordsOf,
+): Promise<void> {
+  if (
+    !(await anyHeardUnknown(tx, from.turns ?? [])) &&
+    (await unknownlyCalled(tx, from.sessions)).size === 0
+  ) {
+    return;
+  }
+  if ("sessionId" in to) {
+    await keepHeardUnknown(tx, to.sessionId);
+    return;
+  }
+  await tx.execute(sql`UPDATE conversation_turns SET caller_unknown = true
+    WHERE id = ${to.turnId}::uuid`);
+}
+
+/** The works whose words are told, and not how they stand alone. */
+const toldOf = (works: Works): WordsOf => ({
+  sessions: works.flatMap(({ id, statusOnly }) => (statusOnly ? [] : [id])),
+});
+
+/**
  * Keeps that the words of `from` are handed to a turn or a session, as they
- * are. Of any of an update, whoever takes them is closed to guests as it is.
+ * are. What comes back to a session of work it handed on is asked of that work
+ * itself (`turn-callers.ts`).
  */
 export async function takeWords(
+  tx: Database,
+  to: Told,
+  from: WordsOf,
+): Promise<void> {
+  await hearUnknown(tx, to, "turnId" in to ? from : { ...from, sessions: [] });
+  await takeUpdates(tx, to, from);
+}
+
+/** Of any of an update, whoever takes them is closed to guests as it is. */
+export async function takeUpdates(
   tx: Database,
   to: Told,
   from: WordsOf,
@@ -350,10 +418,11 @@ export function createWorkReadStoreWith(
           await tx.execute(sql`
             SELECT 1 FROM conversation_turns
             WHERE id = ${turnId}::uuid AND state = 'running'
-            FOR SHARE`),
+            FOR NO KEY UPDATE`),
         );
         if (running.length === 0) return false;
         await keep(tx, { turnId }, works);
+        await hearUnknown(tx, { turnId }, toldOf(works));
         return true;
       });
     },
@@ -373,6 +442,7 @@ export function createWorkReadStoreWith(
         if (turnRowId === null) return false;
         const { sessionId } = call;
         await keep(tx, { sessionId }, works);
+        await hearUnknown(tx, { sessionId }, toldOf(works));
         const { keys, cut } = sourcesOfWorks(works);
         if (keys.length > 0 || cut) {
           await addTurnSources(

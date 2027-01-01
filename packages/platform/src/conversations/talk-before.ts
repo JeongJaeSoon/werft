@@ -55,8 +55,6 @@ export type TalkedBefore = {
   posts: SourceKey[];
   /** What the turns that gave its answers held. */
   said: AnswerHeld[];
-  /** When the last of those answers was given; absent for none. */
-  heardAt?: Date;
 };
 
 /** What was said in a talk before the message a turn answers; null for none. */
@@ -112,13 +110,10 @@ export function talkedBefore(
         })),
       ],
       said: told.answer === null ? [] : [told.answer.held],
-      // One of no known time is taken as just given.
-      ...(told.answer !== null && { heardAt: told.answer.at ?? new Date() }),
     });
   }
   if (kept.length === 0) return leftOut ? nothingBut : null;
   const { keys, overflow } = mergeSources(kept.map(({ sources }) => sources));
-  const heard = kept.flatMap(({ heardAt }) => heardAt?.getTime() ?? []);
   return overflow
     ? kept.some(({ said }) => said.length > 0) || leftOut
       ? nothingBut
@@ -130,7 +125,6 @@ export function talkedBefore(
           .flatMap(({ posts }) => posts)
           .filter(({ inputId, place }) => inputId !== null || place !== null),
         said: kept.flatMap(({ said }) => said),
-        ...(heard.length > 0 && { heardAt: new Date(Math.max(...heard)) }),
       };
 }
 
@@ -205,7 +199,6 @@ export async function toldTalkBefore(
         folders: work?.folders ?? [],
       }),
       ...(earlier.length > 0 && { earlier }),
-      ...(talk?.heardAt && { heard_until: talk.heardAt.toISOString() }),
     },
     sources,
     staysPrivate:

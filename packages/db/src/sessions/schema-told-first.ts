@@ -8,8 +8,6 @@ export type TalkGiven = {
   direct: readonly unknown[];
   folders?: readonly string[];
   earlier?: readonly ToldThread[];
-  /** When the last of the agent's answers in the talk was given. */
-  heard_until?: string;
 };
 
 /**

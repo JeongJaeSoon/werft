@@ -35,8 +35,6 @@ export type TalkMessage = {
   answer: {
     /** The turn that gave it. */
     turnId?: ConversationTurnId;
-    /** When it was given; absent where that is not known. */
-    at?: Date;
     text: string;
     sources: SourceKey[];
     posts: SourcePlace[];
@@ -44,7 +42,10 @@ export type TalkMessage = {
     elsewhere: boolean;
     held: AnswerHeld;
   } | null;
-  /** It was answered, by an answer whose sources are too many to be told. */
+  /**
+   * It was answered, by an answer whose sources are too many to be told, or of a
+   * turn that had heard of work one not known to be a member called for.
+   */
   answerUntold?: boolean;
 };
 
@@ -66,6 +67,11 @@ export type TalkThread = {
   titleSources: SourceKey[];
   /** What its work says stays its person's. */
   staysPrivate: boolean;
+  /**
+   * One not known to be a member called for work in it, or for work that it
+   * heard of elsewhere. Absent where nobody did.
+   */
+  unknownCaller?: "called" | "heard";
 };
 
 /** A stretch of a talk in the agent's own words. */

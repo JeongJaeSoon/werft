@@ -1,7 +1,10 @@
+import { EARLIER_THREADS_TOLD } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { creditedRequesterKindOf } from "./attempt-requesters.ts";
+import { sessionCleanedUp } from "./cleanup-hidden.ts";
+import { inParts, TURNS_AT_ONCE } from "./in-parts.ts";
 import { type Caller, callersBehind, turnCallers } from "./turn-callers.ts";
 
 // What keeps a session from writing memory after one not known to be a member
@@ -83,4 +86,87 @@ export async function keepCallersOfTalk(
     ),
     callersBehind,
   );
+}
+
+/**
+ * Of the sessions, those with work one not known to be a member called for:
+ * `called`, in the session itself, or only `heard` of there.
+ */
+export async function unknownlyCalled(
+  tx: Database,
+  sessionIds: readonly string[],
+): Promise<Map<string, "called" | "heard">> {
+  const found = new Map<string, "called" | "heard">();
+  if (sessionIds.length === 0) return found;
+  const turns = rowsOf<Turn & { session_id: string }>(
+    await tx.execute(sql`
+      SELECT t.id, t.session_id, s.workspace_id FROM turns t
+      JOIN sessions s ON s.id = t.session_id
+      WHERE t.session_id = ANY(${sql.param([...sessionIds])}::uuid[])`),
+  );
+  const workspaceId = turns[0]?.workspace_id ?? null;
+  const calls = async (of: readonly Turn[], kept: boolean) => {
+    for (const ids of inParts(
+      of.map(({ id }) => Number(id)),
+      TURNS_AT_ONCE,
+    )) {
+      const callers = rowsOf<Caller>(await tx.execute(turnCallers(ids, kept)));
+      if (await anyUnknown(tx, workspaceId, callers)) return true;
+    }
+    return false;
+  };
+  const hears = async (of: readonly Turn[]) =>
+    (await calls(of, true)) ||
+    anyUnknown(
+      tx,
+      workspaceId,
+      await callersBehind(
+        tx,
+        of.map(({ id }) => Number(id)),
+      ),
+    );
+  // Most often nobody did, which asking of them all at once tells.
+  if (!(await hears(turns))) return found;
+  for (const sessionId of new Set(turns.map((turn) => turn.session_id))) {
+    const own = turns.filter((turn) => turn.session_id === sessionId);
+    if (await calls(own, false)) found.set(sessionId, "called");
+    else if (await hears(own)) found.set(sessionId, "heard");
+  }
+  return found;
+}
+
+/** Keeps, on the turn the session is at, that it heard of such work. */
+export async function keepHeardUnknown(
+  tx: Database,
+  sessionId: string,
+): Promise<void> {
+  await tx.execute(sql`UPDATE turns SET caller_unknown = true WHERE id = (
+    SELECT t.id FROM turns t WHERE t.session_id = ${sessionId}::uuid
+    ORDER BY t.status = 'running' DESC, t.sequence DESC LIMIT 1)`);
+}
+
+/**
+ * Whether a thread opened now beside this session of a DM would begin with work
+ * one not known called for: of the DM's latest threads, this one the latest.
+ */
+export async function nextThreadHears(
+  tx: Database,
+  sessionId: string,
+): Promise<boolean> {
+  const latest = rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      SELECT s.id FROM sessions own
+      JOIN conversations c ON c.id = own.parent_conversation_id
+        AND c.kind = 'dm'
+      JOIN sessions s ON s.parent_conversation_id = c.id
+        AND s.owner_id = own.owner_id
+      WHERE own.id = ${sessionId}::uuid AND NOT ${sessionCleanedUp(sql`s.id`)}
+      ORDER BY s.id = own.id DESC, s.updated_at DESC, s.id
+      LIMIT ${EARLIER_THREADS_TOLD}`),
+  );
+  const called = await unknownlyCalled(
+    tx,
+    latest.map(({ id }) => id),
+  );
+  return [...called.values()].includes("called");
 }

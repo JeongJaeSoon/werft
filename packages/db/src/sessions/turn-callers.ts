@@ -3,6 +3,7 @@ import { UNKNOWN_AUTHOR } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { sessionCleanupHid } from "./cleanup-hidden.ts";
 import { inParts, TURNS_AT_ONCE } from "./in-parts.ts";
 
 /** An author, and no turn: a row beside those of who wrote to the turns. */
@@ -15,16 +16,18 @@ const SESSIONS_AT_ONCE = 100;
 
 /**
  * Who called for the turns on GitHub, of rows of their columns. What a purge
- * empties is asked of the comment's own row, and what was kept of them before
+ * empties is asked of the comment's own row, which goes on to name a later turn
+ * of the session where its work goes on: of a session cleaned up, every comment
+ * there was by `until` counts, beside the others and not for each, which is
+ * estimated too high. What was kept of them before
  * (`unknown-callers.ts`) is one more that is not known.
  */
-const callersOf = (turns: SQL) => sql`
+const callersOf = (turns: SQL, kept = true) => sql`
   SELECT DISTINCT CASE WHEN l.user_id IS NULL
       THEN ${JSON.stringify([UNKNOWN_AUTHOR])}::jsonb -> 0
       ELSE jsonb_build_object('kind', 'user', 'id', l.user_id) END AS author,
     NULL::bigint AS turn_id
-  FROM (${turns}) t
-  CROSS JOIN LATERAL (
+  FROM (SELECT found.* FROM (${turns}) t CROSS JOIN LATERAL (
     SELECT c.workspace_id, c.author_id FROM github_mentions c
     WHERE c.id = (t.requester_auth -> 'root' ->> 'mention_id')::uuid
     UNION ALL
@@ -32,18 +35,30 @@ const callersOf = (turns: SQL) => sql`
     WHERE t.requester_auth IS NULL AND c.session_id = t.session_id
       AND c.turn_sequence = t.sequence
     UNION ALL
-    SELECT NULL::uuid, NULL::bigint WHERE t.caller_unknown) m
+    SELECT NULL::uuid, NULL::bigint WHERE ${kept} AND t.caller_unknown) found
+    UNION ALL
+    SELECT c.workspace_id, c.author_id FROM (${turns}) t
+    JOIN github_mentions c ON c.session_id = t.session_id
+      AND c.received_at <= t.until
+    WHERE t.requester_auth IS NULL
+      AND ${sessionCleanupHid(sql`t.session_id`)}) m
   LEFT JOIN linked_accounts l ON l.workspace_id = m.workspace_id
     AND l.provider = 'github' AND l.external_tenant = ${GITHUB_LINK_TENANT}
     AND l.external_user_id = m.author_id::text AND l.status = 'active'`;
 
-const CALLED_BY = sql`r.session_id, r.sequence, r.requester_auth,
-  r.caller_unknown`;
+const calledBy = (until: SQL) => sql`r.session_id, r.sequence, r.requester_auth,
+  r.caller_unknown, ${until} AS until`;
 
-/** Who wrote the comment on GitHub each of the turns goes on for. */
-export const turnCallers = (ids: readonly number[]) =>
-  callersOf(sql`SELECT ${CALLED_BY} FROM turns r
-    WHERE r.id = ANY(${sql.param(ids)}::bigint[])`);
+/**
+ * Who wrote the comment on GitHub each of the turns goes on for; but for
+ * `kept`, with none for what was kept of one.
+ */
+export const turnCallers = (ids: readonly number[], kept = true) =>
+  callersOf(
+    sql`SELECT ${calledBy(sql`'infinity'::timestamptz`)} FROM turns r
+    WHERE r.id = ANY(${sql.param(ids)}::bigint[])`,
+    kept,
+  );
 
 /**
  * The same of the sessions whose work came back to the turns, as of when it
@@ -58,9 +73,11 @@ export async function callersBehind(
     callers.push(
       ...rowsOf<Caller>(
         await db.execute(
-          callersOf(sql`SELECT ${CALLED_BY} FROM ${timesOf(some)}
+          callersOf(
+            sql`SELECT ${calledBy(sql`back.written_at`)} FROM ${timesOf(some)}
             JOIN turns r ON r.session_id = back.session_id
-              AND r.started_at <= back.written_at`),
+              AND r.started_at <= back.written_at`,
+          ),
         ),
       ),
     );
@@ -85,38 +102,17 @@ const backFrom = (giver: SQL) => sql`
   WHERE h.giver_session_id = ${giver} AND m.kind = 'question'
     AND m.delivered_at IS NOT NULL`;
 
-/** To the millisecond above, as the time was kept without the rest of it. */
-const HEARD_UNTIL = sql`((f.talk_before ->> 'heard_until')::timestamptz
-  + interval '1 millisecond')`;
-
 /**
- * What the sessions `first` picks by their first turn `f` began with: the
- * threads before them it was told of, and, where it was told what the agent
- * had said in the talk, every thread of that talk there was by then, as the
- * talk is told of them all. Beside what came back and not within it: as one of
- * its rows, each is estimated to cost what a handoff does.
+ * What the sessions `first` picks by their first turn `f` began with of the
+ * threads before them. Beside what came back and not within it: as one of its
+ * rows, each is estimated to cost what a handoff does.
  */
 const begunWith = (first: SQL) => sql`
   SELECT (e.value ->> 'session_id')::uuid AS session_id,
     f.created_at AS written_at
   FROM turns f
   CROSS JOIN jsonb_array_elements(f.talk_before -> 'earlier') e
-  WHERE f.sequence = 1 AND ${first}
-  UNION ALL
-  SELECT s.id, ${HEARD_UNTIL}
-  FROM turns f JOIN sessions own ON own.id = f.session_id
-  JOIN sessions s ON s.owner_id = own.owner_id
-    AND s.parent_conversation_id = own.parent_conversation_id
-    AND s.id <> own.id AND s.created_at <= ${HEARD_UNTIL}
-  WHERE f.sequence = 1 AND f.talk_before ? 'heard_until' AND ${first}
-  UNION ALL
-  SELECT s.id, ${HEARD_UNTIL}
-  FROM turns f JOIN conversation_topics own ON own.session_id = f.session_id
-    AND own.conversation_kind = 'team'
-  JOIN conversation_topics tp ON tp.conversation_id = own.conversation_id
-  JOIN sessions s ON s.id = tp.session_id AND s.id <> f.session_id
-    AND s.created_at <= ${HEARD_UNTIL}
-  WHERE f.sequence = 1 AND f.talk_before ? 'heard_until' AND ${first}`;
+  WHERE f.sequence = 1 AND ${first}`;
 
 const timesOf = (back: readonly WorkBack[]) => sql`
   unnest(${sql.param(back.map((one) => one.session_id))}::uuid[],

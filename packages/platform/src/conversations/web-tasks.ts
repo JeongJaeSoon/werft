@@ -422,6 +422,7 @@ async function talkOpening(deps: Deps, task: PendingWebTask) {
     readBefore: {
       ...(await readBeforeOf(deps, { ...task, sources })),
       ...(talkBefore && { talkBefore }),
+      ...(reads.open && { wordsOf: task.turnId }),
     },
     ...(staysPrivate && { staysPrivate: true as const }),
   };
@@ -482,12 +483,7 @@ async function draftOpening(
     readBefore: {
       ...carried.readBefore,
       asked: { inputId: task.inputId, topicId: task.topicId },
-      // The agent wrote the draft in the talk, from what it knew there.
-      talkBefore: {
-        text: "",
-        direct: [],
-        heard_until: new Date().toISOString(),
-      },
+      wordsOf: task.turnId,
     },
     task: taskTerms(accepted, {
       ...draft,

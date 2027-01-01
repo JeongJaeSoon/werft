@@ -588,7 +588,14 @@ async function talkRead(
     },
   );
   const stretches = await talkStretches(tx, topicId);
-  const threads = await talkThreads(tx, conversation, TALK_THREADS_TOLD);
+  // Every turn is told of these, whatever it is about: one that needs what work
+  // called for by one not known to be a member came to looks it up.
+  const threads = (await talkThreads(tx, conversation, TALK_THREADS_TOLD)).map(
+    (thread) =>
+      thread.unknownCaller === undefined
+        ? thread
+        : { ...thread, result: null, sources: thread.titleSources },
+  );
   const { workspace_id: workspaceId } = conversation;
   // Every mark lock at once, in their one order: the two below take no other.
   await deletedAmong(tx, workspaceId, [

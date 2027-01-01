@@ -308,8 +308,8 @@ test("the text its person accepted is the session's message letter for letter, a
         sources: both,
         restsOn: both,
         standings: STANDINGS,
-        // The agent's words of the talk, which it heard until now.
-        talkBefore: { text: "", direct: [], heard_until: expect.any(String) },
+        // The agent's words, which count as having heard what it had.
+        wordsOf: expect.any(String),
       },
       closedToGuests: { channels: ["C2"] },
     },

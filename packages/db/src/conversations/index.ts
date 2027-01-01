@@ -314,4 +314,4 @@ export {
   recordTaskDraft,
   webTaskDrafted,
 } from "./web-task-drafts.ts";
-export { takeWords, updatesHeld } from "./work-reads.ts";
+export { anyHeardUnknown, takeWords, updatesHeld } from "./work-reads.ts";

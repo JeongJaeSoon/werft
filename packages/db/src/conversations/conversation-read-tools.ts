@@ -574,7 +574,8 @@ export function createPostgresConversationReadToolStore(
         const [turn] = rowsOf<{ workspace_id: string }>(
           await tx.execute(sql`
             SELECT workspace_id FROM conversation_turns
-            WHERE id = ${turnId}::uuid AND state = 'running' FOR SHARE`),
+            WHERE id = ${turnId}::uuid AND state = 'running'
+            FOR NO KEY UPDATE`),
         );
         if (turn === undefined) return false;
         const wrote = await writersOf(tx, turn.workspace_id, posts);
@@ -910,9 +911,13 @@ export function createPostgresConversationReadToolStore(
         read_internal: boolean;
         told_notes: boolean;
         told_work: boolean;
+        untold: boolean;
       }>(
         await db.execute(sql`
           SELECT id, ended_at, sources,
+            caller_unknown IS TRUE AND EXISTS (
+              SELECT 1 FROM conversation_topics tp
+              WHERE tp.id = conversation_turns.topic_id AND tp.floor) AS untold,
             coalesce((told->>'notes')::boolean, true) AS told_notes,
             EXISTS (SELECT 1 FROM conversation_turn_permits p
               WHERE p.turn_id = conversation_turns.id
@@ -933,7 +938,8 @@ export function createPostgresConversationReadToolStore(
         turnId: row.id,
         ended: row.ended_at !== null,
         sources: [...set.direct, ...set.inherited],
-        overflow: set.overflow,
+        // What a talk tells no later turn, no session of it goes on with.
+        overflow: set.overflow || row.untold,
         readInternal: row.read_internal,
         toldNotes: row.told_notes,
         toldWork: row.told_work,

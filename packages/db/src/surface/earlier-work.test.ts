@@ -272,7 +272,7 @@ test("[보안] a message known by its place in Slack alone is of a hidden conver
   expect(await hidden()).toBe(true);
 });
 
-test("[보안] a thread told of work someone not known called for on GitHub keeps nothing in the memory of members, nor does one that goes on from it", async () => {
+test("[보안] a thread told of work someone not known called for on GitHub keeps nothing in the memory of members, and hands what it came to on only where that work is told with it", async () => {
   const dm = await world.person({ linked: false });
   const first = await asksOnWeb(dm, "make the minutes form");
   await came(first, "made it");
@@ -307,14 +307,20 @@ test("[보안] a thread told of work someone not known called for on GitHub keep
   await came(next, "sent it");
   expect((await startOf(next)).talk).toContain("Result: made it");
   expect(await keeps(next)).toBe(false);
+  const beside = await asksOnWeb(dm, "send it again");
+  await came(beside, "sent it twice");
+  expect((await startOf(beside)).talk).toContain("Result: sent it");
+  expect(await keeps(beside)).toBe(false);
   await client.query(
     "UPDATE conversation_topics SET session_id = NULL WHERE session_id = $1",
     [first],
   );
   const last = await asksOnWeb(dm, "and once more");
   await came(last, "sent again");
-  expect((await startOf(last)).talk).toContain("Result: sent it");
-  expect(await keeps(last)).toBe(false);
+  const { talk } = await startOf(last);
+  expect(talk).not.toContain("Result: sent it");
+  expect(talk).toContain("the result of some of that work");
+  expect(await keeps(last)).toBe(true);
 });
 
 test("[보안] a thread whose request was deleted in Slack gives a new one nothing, and takes its file back from one that has it", async () => {

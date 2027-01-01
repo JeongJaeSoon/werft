@@ -38,7 +38,7 @@ import { lockedTopicHidden } from "./hidden-conversations.ts";
 import { JUDGMENT_BUFFER_TTL_MS } from "./judgment-buffer.ts";
 import { handedUnknownMemory } from "./talk-messages.ts";
 import { wokenTurns } from "./turn-asks.ts";
-import { takeWords } from "./work-reads.ts";
+import { takeUpdates } from "./work-reads.ts";
 
 /** A web turn whose task its person starts from a draft. */
 type DraftingTurn = {
@@ -290,7 +290,8 @@ export function createTalkToldStoreWith(
               OR EXISTS (SELECT 1 FROM ${wokenTurns} woke
                 WHERE woke.turn_id = ct.id))
           WHERE ct.id = ${turnId}::uuid`);
-        await takeWords(tx, { turnId }, { sessions: work });
+        // Told of each, and of none that one not known called for what it came to.
+        await takeUpdates(tx, { turnId }, { sessions: work });
       });
     },
 
