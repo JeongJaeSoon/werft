@@ -33,12 +33,17 @@ async function settled(
   answer: () => Promise<string | undefined>,
 ) {
   const ended: EndedCommand[] = [];
+  const ran: unknown[] = [];
   const options = buildSdkOptions(
     claudeStartConfig(start, { stateDir: "/tenant/config" }),
     {
       onPermission: async () => ({ behavior: "allow" as const }),
       commandEnded: (command) => {
         ended.push(command);
+        return answer();
+      },
+      toolRan: (...call) => {
+        ran.push(call);
         return answer();
       },
     },
@@ -59,7 +64,7 @@ async function settled(
     "toolu_1",
     { signal: new AbortController().signal },
   );
-  return { ended, output };
+  return { ended, ...(ran.length > 0 && { ran }), output };
 }
 
 const because = async () => "because";
@@ -110,11 +115,30 @@ test("nothing to say, or a host that fails, leaves the result as it is", async (
   ).toEqual({});
 });
 
-test("only a shell command is told of", async () => {
+test("another tool's call is told of apart, and only when it did not fail", async () => {
+  const call = { tool_name: "Read", tool_input: { file_path: "a" } };
+  const ran = { hook_event_name: "PostToolUse", tool_response: {}, ...call };
+  expect(await settled({ ...ran } as never, because)).toEqual({
+    ended: [],
+    ran: [["Read", { file_path: "a" }]],
+    output: {
+      hookSpecificOutput: {
+        hookEventName: "PostToolUse",
+        additionalContext: "because",
+      },
+    },
+  });
   expect(
     await settled(
-      { hook_event_name: "PostToolUse", tool_name: "Read", tool_response: {} },
+      { hook_event_name: "PostToolUseFailure", error: "E", ...call },
       because,
     ),
   ).toEqual({ ended: [], output: {} });
+  expect(
+    (
+      await settled({ ...ran } as never, async () => {
+        throw new Error("down");
+      })
+    ).output,
+  ).toEqual({});
 });
