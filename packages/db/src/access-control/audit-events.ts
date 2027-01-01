@@ -280,6 +280,16 @@ const automatic = sql<boolean>`coalesce(${and(
   ),
 )}, false)`;
 
+// A command on the server says so under one of these, by its operation.
+const operator = sql<boolean>`coalesce(${and(
+  noActor,
+  sql`'operator_cli' IN (
+    ${receipts.result} ->> 'by',
+    ${receipts.result} ->> 'via',
+    ${receipts.result} ->> 'issued_by'
+  )`,
+)}, false)`;
+
 // What a filter keeps of each table, so a count reads the rows a page lists.
 function matching(ownerId: string, filter: AuditLogFilter, start: string) {
   const userId = filter.actor_user_id?.toLowerCase();
@@ -488,6 +498,7 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                       THEN nullif(${receipts.result} ->> 'name', '') END,
                     'outcome', ${receipts.result} ->> 'outcome') END`,
                 automatic,
+                operator,
               })
               .from(receipts)
               .where(
@@ -567,6 +578,7 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
               token_revocation: row.tokenRevocation,
             }),
             ...(row.automatic && { automatic: true as const }),
+            ...(row.operator && { operator: true as const }),
           };
         }),
       ].sort(newerFirst);

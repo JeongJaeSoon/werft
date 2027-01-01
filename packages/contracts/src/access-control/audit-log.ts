@@ -135,6 +135,10 @@ export const auditEventSchema = z
       description:
         "Only on a receipt of what the platform did by itself, with no one asking, such as revoking a token or reading a skill repository after a push or once a day. `actor` holds nothing then. Absent from a server older than the field, and from a row that does not tell who asked. What a check of a skill repository wrote because a person asked for the check has that person as `actor.user_id`, with no principal.",
     }),
+    operator: z.literal(true).optional().meta({
+      description:
+        "Only on a receipt of a command run on the server, such as making a link that sets a password, and of what that link was used for. `actor` holds nothing then: the command does not know who ran it. Absent from a server older than the field.",
+    }),
     counted: z
       .object({
         count: z.number().int().positive(),

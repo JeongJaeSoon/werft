@@ -143,8 +143,13 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
       }),
       await written("register_extension", { by: "env_import" }),
       await written("register_extension", { by: "env_import" }, person),
-      // Such as an operator's command: who did it is not on record.
+      // Who did it is not on record.
       await written("revoke_execution", { outcome: "stopped" }),
+      // A command on the server, under each name it goes by.
+      await written("reset_password", { issued_by: "operator_cli" }),
+      await written("set_primary_owner", { via: "operator_cli" }),
+      await written("register_extension", { by: "operator_cli" }),
+      await written("reset_password", { issued_by: "operator_cli" }, person),
     ];
     const { items } = await createPostgresAuditLogReader(db).page(
       ownerId,
@@ -157,15 +162,19 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
     expect(ids.map((id) => rows.get(id)?.token_revocation)).toEqual([
       { server: "linear", outcome: "gave_up" },
       { server: null, outcome: "revoked" },
-      undefined,
-      undefined,
-      undefined,
+      ...Array(7).fill(undefined),
     ]);
     expect(ids.map((id) => rows.get(id)?.automatic)).toEqual([
       true,
       true,
       true,
-      undefined,
+      ...Array(6).fill(undefined),
+    ]);
+    expect(ids.map((id) => rows.get(id)?.operator)).toEqual([
+      ...Array(5).fill(undefined),
+      true,
+      true,
+      true,
       undefined,
     ]);
   });

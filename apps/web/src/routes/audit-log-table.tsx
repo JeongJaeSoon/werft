@@ -130,7 +130,8 @@ function actorLabel(
     return t("auditLog.actor.apiKey", { id: short(actor.principal_id) });
   }
   if (agent !== null) return agent;
-  return row.automatic ? "Werft" : t("auditLog.actor.unknown");
+  if (row.automatic) return "Werft";
+  return t(row.operator ? "auditLog.actor.operator" : "auditLog.actor.unknown");
 }
 
 /** Who did it, a person with their photo. */

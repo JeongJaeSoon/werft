@@ -19484,6 +19484,11 @@ export interface components {
                  * @constant
                  */
                 automatic?: true;
+                /**
+                 * @description Only on a receipt of a command run on the server, such as making a link that sets a password, and of what that link was used for. `actor` holds nothing then: the command does not know who ran it. Absent from a server older than the field.
+                 * @constant
+                 */
+                operator?: true;
                 /** @description Only on an ordinary allow of a read: the row stands for every such read by the same principal of the same target within one hour (UTC). `count` is how many there were, `at` the first and `last_at` the last; `request_id` is the first one's. */
                 counted?: {
                     count: number;
@@ -19604,6 +19609,11 @@ export interface components {
              * @constant
              */
             automatic?: true;
+            /**
+             * @description Only on a receipt of a command run on the server, such as making a link that sets a password, and of what that link was used for. `actor` holds nothing then: the command does not know who ran it. Absent from a server older than the field.
+             * @constant
+             */
+            operator?: true;
             /** @description Only on an ordinary allow of a read: the row stands for every such read by the same principal of the same target within one hour (UTC). `count` is how many there were, `at` the first and `last_at` the last; `request_id` is the first one's. */
             counted?: {
                 count: number;
