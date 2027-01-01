@@ -729,13 +729,16 @@ describe("what a notice says", () => {
     expect(about("ja")[1]).toBe(
       "名前か説明に含まれるファイル · Docs · #ops · 1行目、2行目、3行目、4行目、5行目 …",
     );
-    expect(JSON.stringify(message(notice)).match(/"url":"[^"]*"/g)).toEqual(
+    const sent = JSON.stringify(message(notice));
+    expect(
+      [...sent.matchAll(/"url":"([^"]*)"/g)].map(([, url]) => url),
+    ).toEqual(
       [
         "/agents/a1?tab=memory&file=d1",
         "/agents/a1?tab=memory&file=d2",
         "/dm/a1?panel=1&file=d3",
         "/agents/a1?tab=memory&file=d4",
-      ].map((path) => `"url":"${CONSOLE}${path}"`),
+      ].map((path) => `${CONSOLE}${path}`),
     );
   });
 
