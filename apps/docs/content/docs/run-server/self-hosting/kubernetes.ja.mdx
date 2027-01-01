@@ -461,7 +461,7 @@ worker NetworkPolicy がノードの IPv6 アドレスにも適用されるよ�
 
 | ネットワークプラグイン | 設定 | 変更する前に |
 | --- | --- | --- |
-| Calico | manifest でインストールした場合は、`calico-node` DaemonSet の環境変数 `FELIX_IPV6SUPPORT` を `true` にします。ほかの方法でインストールした場合は、[FelixConfiguration](https://docs.tigera.io/calico/latest/reference/resources/felixconfig) の `ipv6Support` が `false` でないことを確認します | ノードが router advertisement で IPv6 の経路を受け取っているか確認します。ノードで `ip -6 route show default` の行に `proto ra` があれば受け取っています。この設定を有効にするとノードがその経路を失うことがあるため、先に影響を確認します |
+| Calico | どの方法でインストールした場合も、まず `calico-node` DaemonSet の環境変数 `FELIX_IPV6SUPPORT` を見ます。値があれば、[その値がほかの設定より優先されます](https://docs.tigera.io/calico/latest/reference/felix/configuration)。値がない場合だけ、[FelixConfiguration](https://docs.tigera.io/calico/latest/reference/resources/felixconfig) の `ipv6Support` が `false` でないことを確認します。<br />**manifest でインストールした場合は**、この環境変数を `true` にします。<br />**operator でインストールした場合は**、operator がこの環境変数を管理します。[`Installation`](https://docs.tigera.io/calico/latest/reference/installation/api) の `calicoNetwork.nodeAddressAutodetectionV6` を設定すると `true` になります。IPv4 だけを使うクラスタでこのフィールドが与えるほかの影響は、Werft は測定していません | ノードが router advertisement で IPv6 の経路を受け取っているか確認します。ノードで `ip -6 route show default` の行に `proto ra` があれば受け取っています。この設定を有効にするとノードがその経路を失うことがあるため、先に影響を確認します |
 | EKS の Amazon VPC CNI（IPv4 クラスタ） | [AWS の VPC CNI のドキュメント](https://github.com/aws/amazon-vpc-cni-k8s#disable_pod_v6-v1150)にある `DISABLE_POD_V6` を `true` にします。`v1.15.0` から使えます。**Werft はこの設定の効果を EKS で測定していません** | クラスタで新しく作るすべての Pod の IPv6 が無効になります。IPv6 を使う Pod がないか確認します |
 
 ここにないプラグインは測定していません。そのプラグインのドキュメントで、NetworkPolicy が IPv6 にも適用されるか確認します。
