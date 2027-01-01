@@ -30,7 +30,12 @@ import { earliestUnknownTurn } from "./control-locks.ts";
 import { wakeDormant } from "./dormant.ts";
 import { RESUME } from "./drain.ts";
 import { attemptHolds, leaseHeld } from "./fence.ts";
-import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
+import {
+  type ContinuationSources,
+  carryOnWhereActive,
+  closeParkedGroup,
+  type ParkedGroupResult,
+} from "./parked-group.ts";
 import { openPauseReceipt } from "./pause-control.ts";
 import { pausedResumeRefusal } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
@@ -268,9 +273,14 @@ export async function resumePauseFamily(
     return { outcome: "budget_exceeded" };
   }
   return session.admissionState === "pausing"
-    ? cancelPause(tx, session, context)
+    ? cancelPause(tx, session, context, sources)
     : resumePaused(tx, session, context, sources);
 }
+
+const refusalShown = (parked: ParkedGroupResult) =>
+  parked.outcome !== "ok" || parked.refused === undefined
+    ? {}
+    : { refused: callerLimitedRefusal(parked.refused) };
 
 async function resumePaused(
   tx: Database,
@@ -318,12 +328,7 @@ async function resumePaused(
   });
   return {
     outcome: "accepted",
-    response: {
-      ...response,
-      ...(parked.refused === undefined
-        ? {}
-        : { refused: callerLimitedRefusal(parked.refused) }),
-    },
+    response: { ...response, ...refusalShown(parked) },
   };
 }
 
@@ -512,6 +517,7 @@ async function cancelPause(
   tx: Database,
   session: SessionRow,
   context: ResumeContext,
+  sources: ContinuationSources,
 ): Promise<ResumeSessionResult> {
   const { now } = context;
   // Once the stop intent is written — the pause release committed it, or
@@ -576,7 +582,13 @@ async function cancelPause(
 
   // The drainer keeps its epoch and lease: the turn in flight runs on, and
   // the worker learns the pause is gone when its pause release is refused
-  // as stale.
+  // as stale. One it had cut already goes on as its answers say.
+  const carried = await carryOnWhereActive(
+    tx,
+    session,
+    await dbNow(tx),
+    sources,
+  );
   const status = await takeInputAgain(tx, session.id, {
     revision: sql`${sessions.revision} + 1`,
     updatedAt: now,
@@ -619,5 +631,8 @@ async function cancelPause(
     error: null,
     now,
   });
-  return { outcome: "accepted", response };
+  return {
+    outcome: "accepted",
+    response: { ...response, ...refusalShown(carried) },
+  };
 }

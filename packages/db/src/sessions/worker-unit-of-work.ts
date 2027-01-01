@@ -238,7 +238,11 @@ import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
 import { memoryColumns, memoryHandedTo } from "./memory-turns.ts";
 import { queueHead } from "./next-turn.ts";
 import { parkAndRedraw, parkSession } from "./park-and-redraw.ts";
-import { endExpiredWait, settleContinuationInputs } from "./parked-group.ts";
+import {
+  carryOnWhereActive,
+  endExpiredWait,
+  settleContinuationInputs,
+} from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { gapAtClaim, messageStartsOver } from "./recovery-control.ts";
@@ -2692,6 +2696,14 @@ export function createPostgresWorkerUnitOfWork(
           turnRowId: turn.id,
           now,
         });
+        if (parked.length > 0 && fenced.session.admissionState === "active") {
+          await carryOnWhereActive(
+            tx,
+            fenced.session,
+            await dbNow(tx),
+            sources,
+          );
+        }
         const endedTurn = { sessionId: fence.sessionId, turnRowId: turn.id };
         if (ended.reason === TURN_INPUT_WAIT_EXPIRED_REASON)
           await endExpiredWait(tx, sources, endedTurn, now);

@@ -822,6 +822,42 @@ describe("requests a person's pause holds", () => {
       ]);
     },
   );
+
+  // The worker cut the turn for the pause; its release has not come yet.
+  test.each([
+    ["answer", "save", "resume"],
+    ["save", "answer", "resume"],
+    ["answer", "resume", "save"],
+    ["resume", "answer", "save"],
+    ["save", "resume", "answer"],
+  ] as const)(
+    "a resume that takes the pause back once its turn is cut goes on with the answer, in the order %s, %s, %s",
+    async (first, second, third) => {
+      const turn = await asking();
+      const cutTurn = await parkedTurnOf(turn.requestId);
+      await pause(turn.sessionId);
+      const steps = {
+        answer: async () =>
+          expect(await answer(turn, KINDS[0])).toBe("accepted"),
+        save: () => gateway().finalize(turn.principal, parkedTerminal(turn)),
+        resume: async () =>
+          expect((await resume(turn.sessionId)).outcome).toBe("accepted"),
+      };
+      for (const step of [first, second, third] as const) await steps[step]();
+
+      expect((await admission(turn.sessionId))?.admission).toBe("active");
+      expect(await carriedOn(cutTurn)).toEqual([
+        expect.stringContaining(KINDS[0].carried),
+      ]);
+      expect(await granted(turn.sessionId)).toEqual([
+        { requestId: turn.requestId },
+      ]);
+      // This worker was claimed before the allow: the next one takes it.
+      expect(
+        await gateway().nextInput(turn.principal, turn.scope),
+      ).toMatchObject({ input: null, draining: true });
+    },
+  );
 });
 
 describe("a drain park, whose session stays active", () => {

@@ -809,7 +809,7 @@ describe("stop_work in a conversation", () => {
       }, 60_000);
 
       test.each(["member", "guest"] as const)(
-        "work handed on from the thread is listed until it ends, where a %s reads",
+        "work handed on is listed in its own thread alone, until it ends, where a %s reads",
         async (who) => {
           const receiver = await h.receiver();
           const { topicId } = await w.newThread();
@@ -829,12 +829,12 @@ describe("stop_work in a conversation", () => {
               state: "ask_which",
               handed: [id],
             });
-            expect(await stopIn(at, id, asker)).toBe("stopped");
-            expect((await which(asker, at)).state).toBe("none_found");
-            // Nor is it the next thread's.
+            // At work still, it is none of the next thread's.
             expect((await which(maker, await says(await thread()))).state).toBe(
               "none_found",
             );
+            expect(await stopIn(at, id, asker)).toBe("stopped");
+            expect((await which(asker, at)).state).toBe("none_found");
           } finally {
             await readBy("member");
           }
