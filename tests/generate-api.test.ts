@@ -23,8 +23,8 @@ const NAMES_ONLY = new Set([
 
 /** What runs in these steps, and every repository script it reaches. */
 function textsOf(steps: readonly Step[]): Map<string, string> {
-  const texts = new Map(
-    steps.map(({ run = "" }, at) => [`step ${at + 1}`, run] as const),
+  const texts = new Map<string, string>(
+    steps.map(({ run = "" }, at) => [`step ${at + 1}`, run]),
   );
   for (const [from, text] of texts) {
     const code = text.replace(/^\s*(?:#|\/\/|\*|\/\*).*$/gm, "");
