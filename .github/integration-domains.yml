@@ -90,7 +90,6 @@ domains:
       - deploy/helm/werft/templates/migrate-job.yaml
       - infra/compose.core.yml
       - infra/datadog/conf.d/postgres.d/conf.yaml
-      - scripts/regen-only-check.ts
       - tests/fixtures/golden/db/
       - tests/fixtures/golden/decisions/
     shards: 4
@@ -722,7 +721,6 @@ domains:
       - tests/release-pr.
       - tests/release-tags.
       - tests/release-versions.
-      - tests/regen-only-check.
       - tests/schema-subset.
       - tests/select-observe.
       - tests/shard-weights.
