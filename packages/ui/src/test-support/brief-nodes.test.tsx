@@ -35,6 +35,165 @@ function screen() {
 
 type Screen = ReturnType<typeof screen>;
 
+class Row {
+  a = 1;
+}
+const uuid = /^[0-9a-f-]{36}$/;
+const { any } = expect;
+
+type Refused = [
+  name: string,
+  matcher:
+    | "toEqual"
+    | "toStrictEqual"
+    | "toMatchObject"
+    | "toHaveBeenCalledWith"
+    | "toHaveBeenLastCalledWith"
+    | "not.toStrictEqual"
+    | "not.toMatchObject",
+  received: unknown,
+  expected: unknown,
+];
+
+// What bun refuses. Bun's own comparisons outside its matchers pass most.
+const refused: Refused[] = [
+  ["{} as any(String)", "toEqual", { id: {} }, { id: any(String) }],
+  ["{} as any(Number)", "toEqual", { n: {} }, { n: any(Number) }],
+  [
+    "{} as stringMatching",
+    "toEqual",
+    { id: {} },
+    { id: expect.stringMatching(uuid) },
+  ],
+  ["{} as stringContaining", "toEqual", {}, expect.stringContaining("x")],
+  [
+    "{} as arrayContaining",
+    "toEqual",
+    { l: {} },
+    { l: expect.arrayContaining([1]) },
+  ],
+  [
+    "{} as objectContaining",
+    "toEqual",
+    { l: {} },
+    { l: expect.objectContaining({ a: 1 }) },
+  ],
+  [
+    "only undefined as objectContaining",
+    "toEqual",
+    { l: { a: undefined } },
+    { l: expect.objectContaining({ a: 1 }) },
+  ],
+  [
+    "a promise as any(String)",
+    "toEqual",
+    { id: Promise.resolve("x") },
+    { id: any(String) },
+  ],
+  [
+    "a date as any(String)",
+    "toEqual",
+    { at: new Date(0) },
+    { at: any(String) },
+  ],
+  [
+    "an error as any(String)",
+    "toEqual",
+    { at: new Error("x") },
+    { at: any(String) },
+  ],
+  [
+    "a map as any(String)",
+    "toEqual",
+    { at: new Map([[1, 1]]) },
+    { at: any(String) },
+  ],
+  [
+    "[] as arrayContaining",
+    "toEqual",
+    { l: [] },
+    { l: expect.arrayContaining([1]) },
+  ],
+  ["called with {} for any(String)", "toHaveBeenCalledWith", {}, any(String)],
+  [
+    "last called with {} for a uuid",
+    "toHaveBeenLastCalledWith",
+    { id: {} },
+    { id: expect.stringMatching(uuid) },
+  ],
+  ["{} for any(String)", "toMatchObject", { id: {} }, { id: any(String) }],
+  [
+    "a promise for any(String)",
+    "toMatchObject",
+    { id: Promise.resolve(1) },
+    { id: any(String) },
+  ],
+  [
+    "an undefined key beside any",
+    "toStrictEqual",
+    { a: 1, b: undefined },
+    { a: any(Number) },
+  ],
+  [
+    "a class beside any",
+    "toStrictEqual",
+    { row: new Row(), n: 1 },
+    { row: { a: 1 }, n: any(Number) },
+  ],
+  ["{} as any(String)", "toStrictEqual", { id: {} }, { id: any(String) }],
+  [
+    "a hole beside any",
+    "toStrictEqual",
+    [1, undefined],
+    Object.assign(new Array(2), { 0: any(Number) }),
+  ],
+  ["anything", "not.toStrictEqual", { a: undefined }, expect.anything()],
+  [
+    "any(Object)",
+    "not.toStrictEqual",
+    { at: { a: undefined } },
+    { at: any(Object) },
+  ],
+  [
+    "objectContaining",
+    "not.toStrictEqual",
+    { at: { a: undefined } },
+    { at: expect.objectContaining({ a: undefined }) },
+  ],
+  [
+    "a subset in a class",
+    "not.toMatchObject",
+    { row: new Row() },
+    { row: { a: 1 } },
+  ],
+  [
+    "a set matching a function",
+    "not.toMatchObject",
+    { b: new Set([1]) },
+    { b: () => 1 },
+  ],
+];
+
+function check(
+  matcher: Refused[1],
+  received: unknown[],
+  expected: unknown[],
+): void {
+  const [negated, name] = matcher.startsWith("not.")
+    ? [true, matcher.slice(4)]
+    : [false, matcher];
+  let on: unknown = received[0];
+  if (name.includes("Called")) {
+    const mock = jest.fn();
+    mock(...received);
+    on = mock;
+  }
+  const chain = negated ? expect(on).not : expect(on);
+  (chain as unknown as Record<string, (...args: unknown[]) => void>)[name]?.(
+    ...expected,
+  );
+}
+
 // Without the setup each of these walks the window and the React tree: hundreds
 // of megabytes, or a run ended by the memory limit.
 const failing: [string, (at: Screen) => void][] = [
@@ -130,6 +289,23 @@ describe("a failed assertion on a DOM node", () => {
     expect(() => expect(received).toMatchObject(expected)).toThrow();
     expect(received).not.toMatchObject(expected);
   });
+
+  test.each(refused)("refuses %s (%s)", (_, matcher, received, expected) => {
+    expect(() => check(matcher, [received], [expected])).toThrow();
+  });
+
+  // With a node beside the value, the setup judges instead of bun's matcher.
+  test.each(refused)(
+    "refuses %s beside a node (%s)",
+    (_, matcher, received, expected) => {
+      const { one } = screen();
+      const beside = (value: unknown) =>
+        matcher.includes("Called") ? [one, value] : [{ one, value }];
+      expect(() =>
+        check(matcher, beside(received), beside(expected)),
+      ).toThrow();
+    },
+  );
 
   test("one without a node reads as the matcher says it", () => {
     expect(said(() => expect({ a: 1 }).toEqual({ a: 2 }))).toContain(

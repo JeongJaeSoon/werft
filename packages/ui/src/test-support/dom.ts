@@ -4,7 +4,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { UserEvent } from "@testing-library/user-event";
 
 import { forgetPresses, refusedPress } from "../foundations/pressed.ts";
-import { printNodesBriefly } from "./brief-nodes.ts";
+import { forgetCounting, printNodesBriefly } from "./brief-nodes.ts";
 
 /*
  * Three constraints shape this helper.
@@ -144,6 +144,7 @@ export async function setupDom({
   afterEach(() => {
     testingLibrary.cleanup();
     forgetPresses();
+    forgetCounting();
   });
 
   afterAll(async () => {
