@@ -801,6 +801,7 @@ domains:
       - tests/agent-cost-window.
       - tests/agent-face.
       - tests/agent-told-names.
+      - tests/allow-rules-
       - tests/architecture.
       - tests/bundle-total.
       - tests/code-channel-places.

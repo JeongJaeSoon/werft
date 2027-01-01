@@ -412,7 +412,7 @@ describe("what a session's worker is told", () => {
     const fence = fenceOf(await workerOfAgent(first, 0));
     await db
       .update(attempts)
-      .set({ status: "failed", endedAt: new Date() })
+      .set({ endedAt: new Date() })
       .where(eq(attempts.id, fence.attemptId));
     expect(await sessionAutoModeAllowRules(db, fence)).toEqual([]);
   });

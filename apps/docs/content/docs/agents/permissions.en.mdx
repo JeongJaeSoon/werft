@@ -34,6 +34,25 @@ The agent does the following only when a person asked for it in that conversatio
 
 Approving a PR, submitting a review, changing repository settings or branch protection, and deleting a repository also lean toward a block. An automatic update session never merges a PR.
 
+### Auto mode allow rules [#allow-rules]
+
+When the classifier keeps blocking routine work, a workspace owner writes **Auto mode allow rules**. The classifier treats the work a rule describes as allowed when it decides. It gets each rule as written: Werft adds nothing and changes nothing.
+
+| Applies to | Where to write it |
+| --- | --- |
+| Every agent | **Workspace settings > Basics > General** |
+| One agent | The agent's **Model and instructions** page, which shows the workspace's rules too |
+
+1. Click **Add rule**.
+2. Say what may be done and where. Example: "Deploying to the staging cluster (stg-) is allowed. It is separate from production."
+3. Click **Save**. Running sessions follow it from their next request. The same goes for an edit or a deletion.
+
+Work that matches a rule can be done without asking a person, so keep each rule narrow. One rule holds up to 1,024 characters. The workspace, like each agent, holds up to 50 rules of 1,300 characters together.
+
+A rule does not lift everything. Calls that are refused or asked about before the classifier, tools you turned off, the [secret check of a push](#secret-values), [allowed addresses](/agents/network-access) and budgets stay as they are. Rules do not apply to a model that does not run in auto mode, and their text is kept.
+
+Only owners write and edit rules, and the audit log keeps who changed what and when. Changes to an agent's rules are also in that agent's **Change history**. Neither a file in a repository nor an agent can change them.
+
 ### Pushes and PR text with secrets [#secret-values]
 
 The server checks the commits of a push, and a PR's title, body, comments and review text, before sending them to GitHub. Anything that looks like a secret stops them, and a person's approval does not lift that. Write exceptions in [a file on the default branch](/integrations/github-work#secret-check).

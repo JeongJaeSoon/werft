@@ -127,6 +127,12 @@ function InstructionsNote({ settings }: { readonly settings: SavedSettings }) {
 
 type AllowRuleChange = AutoModeAllowRuleChanges["items"][number];
 
+const ALLOW_RULE_CHANGED = {
+  added: "allowRules.changed.added",
+  edited: "allowRules.changed.edited",
+  deleted: "allowRules.changed.deleted",
+} as const satisfies Record<AllowRuleChange["change"], MessageKey>;
+
 function AllowRuleChangeLines({
   change,
 }: {
@@ -322,7 +328,7 @@ export function SettingsHistory({
                       <TableCell keepOnPhone className={WRAPPED_CELL}>
                         <div className="flex min-w-0 flex-col gap-[var(--werft-row-line-gap)]">
                           <Text as="span" weight="medium">
-                            {t(`allowRules.changed.${item.change}`)}
+                            {t(ALLOW_RULE_CHANGED[item.change])}
                           </Text>
                           <AllowRuleChangeLines change={item} />
                           <Text as="span" variant="meta">
