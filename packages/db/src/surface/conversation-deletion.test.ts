@@ -23,10 +23,7 @@ import {
 } from "../access-control/primary-owner.ts";
 import { applyDeletionRecords } from "../apply-deletion-records.ts";
 import { createPostgresDirectMessageReadStore } from "../conversations/direct-message-reads.ts";
-import {
-  bookedDeletions,
-  threadHidingOf,
-} from "../conversations/hidden-conversations.ts";
+import { threadHidingOf } from "../conversations/hidden-conversations.ts";
 import { createPostgresSessionPurge } from "../index.ts";
 import { markDeletionsReplayed, servedBy } from "../memory/deletion-replay.ts";
 import type { Database } from "../queries.ts";
@@ -871,9 +868,6 @@ test.each([
           SELECT round(extract(epoch FROM delete_after - now()) / 3600)::int
             AS hours FROM hidden_conversations WHERE id = ${id}::uuid`),
       )[0]?.hours;
-    const booked = await bookedDeletions(db, world.workspaceId);
-    expect(booked?.count).toBe(3);
-    expect(await bookedDeletions(db, far.workspaceId)).toBeNull();
     for (const [id, hours] of [
       [soon, 1],
       [due, -1],

@@ -178,6 +178,7 @@
     "/v1/workspace/skill-repositories": {"status":200,"json":{"items":[]}},
     "/v1/workspace/egress-allow-requests?limit=1&state=open": {"status":200,"json":{"items":[],"next_cursor":null,"open_count":0}},
     "/v1/lost-checkpoint-notices": {"status":200,"json":{"notices":[]}},
+    "/v1/notices": {"status":200,"json":{"items":[]}},
     "/v1/console/stream": {"status":200,"sse":""},
     "/v1/usage/series?scope=installation&since=2026-11-17T00%3A00%3A00.000Z&until=2026-12-17T00%3A00%3A00.000Z": {
       "status": 200,

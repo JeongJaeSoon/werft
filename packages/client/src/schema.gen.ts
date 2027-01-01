@@ -21845,50 +21845,7 @@ export interface components {
                 locale: ("ko" | "ja" | "en") | null;
                 primary_owner?: boolean;
                 /** Format: date-time */
-                primary_owner_since?: string;
-                booked_deletions?: {
-                    count: number;
-                    /** Format: date-time */
-                    first_at: string;
-                };
-                deletions_released?: {
-                    count: number;
-                    /** Format: date-time */
-                    at: string;
-                };
-                api_keys_revoked?: {
-                    name: string | null;
-                    /** Format: date-time */
-                    revoked_at: string;
-                }[];
-                primary_owner_given?: {
-                    /** Format: date-time */
-                    at: string;
-                    to_name: string;
-                    password: boolean;
-                };
-                slack_notices_ended?: {
-                    /** Format: date-time */
-                    at: string;
-                    by_name: string | null;
-                };
-                login_methods_changed?: {
-                    /** Format: date-time */
-                    at: string;
-                    /** @enum {string} */
-                    change: "linked" | "unlinked";
-                    method: string | null;
-                }[];
-                /** Format: date-time */
                 team_managers_made_at?: string;
-                owners_added?: {
-                    /** Format: date-time */
-                    at: string;
-                    owner_name: string;
-                    by_name: string | null;
-                    /** @enum {string} */
-                    via: "role_change" | "invite" | "own_invite" | "operator" | "you_by_role_change" | "you_by_operator";
-                }[];
                 /** Format: uuid */
                 login_session_id?: string;
             } | null;

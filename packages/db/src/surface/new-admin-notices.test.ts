@@ -15,7 +15,6 @@ import {
   signUpWithInvite,
 } from "../access-control/identity.ts";
 import { createPostgresInviteStore } from "../access-control/invites.ts";
-import { newAdminsToldTo } from "../access-control/new-admins.ts";
 import { findPgError } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -38,6 +37,10 @@ import {
   registerSlackInstallation,
   verifySlackInstallation,
 } from "./slack-installations.ts";
+import {
+  collectNoticesOfReceipts,
+  listSystemNotices,
+} from "./system-notices.ts";
 
 const TEAM = "T0TEAM";
 const APP = { appId: "A0OWN", teamId: TEAM };
@@ -206,15 +209,22 @@ async function inSlack() {
   return sent.sort();
 }
 
-const inConsole = async (to: { id: string }, since = new Date(0)) =>
-  Promise.all(
-    (await newAdminsToldTo(db, workspaceId, to.id, since)).map(
-      ({ at, ...facts }) => {
-        expect(at).toBeInstanceOf(Date);
-        return byName(facts);
-      },
-    ),
-  );
+/** What their list in the console says, in the words of the Slack message. */
+async function inConsole(to: { id: string }, workspace = workspaceId) {
+  await collectNoticesOfReceipts(db, 50);
+  const reader = { workspaceId: workspace, userId: to.id };
+  const listed = await listSystemNotices(db, reader, async () => false);
+  return listed.map(({ notice }): NewAdminFacts => {
+    if (notice.kind !== "owner_added") throw new Error(notice.kind);
+    const { person, by, via, you } = notice.facts;
+    const way = by === null ? "operator" : via;
+    return {
+      owner_name: person.name ?? "",
+      by_name: by?.name ?? null,
+      via: you ? (by === null ? "you_by_operator" : "you_by_role_change") : way,
+    };
+  });
+}
 
 /** The facts without their ids, once those are of the people they name. */
 async function byName({ owner_id, by_id, ...facts }: NewAdminFacts) {
@@ -505,7 +515,6 @@ test("a person is told once, and of no owner made before they were one", async (
     "Choi",
     "Kim",
   ]);
-  expect(await inConsole(lee, new Date(Date.now() + 60_000))).toEqual([]);
 });
 
 describe("a new owner's notice goes only to people who are owners when it is sent", () => {
@@ -594,11 +603,10 @@ test("another workspace's owners are told nothing", async () => {
     .insert(memberships)
     .values({ workspaceId: elsewhere, userId: both.id, role: "owner" });
   await changeRole(park, kim, "owner");
-  const since = new Date(0);
   expect(await inConsole(both)).toHaveLength(1);
-  expect(await newAdminsToldTo(db, elsewhere, both.id, since)).toEqual([]);
-  expect(await newAdminsToldTo(db, elsewhere, other, since)).toEqual([]);
-  expect(await newAdminsToldTo(db, workspaceId, other, since)).toEqual([]);
+  expect(await inConsole(both, elsewhere)).toEqual([]);
+  expect(await inConsole({ id: other }, elsewhere)).toEqual([]);
+  expect(await inConsole({ id: other })).toEqual([]);
 });
 
 test("with no linked account, or no app, it is in the console alone", async () => {

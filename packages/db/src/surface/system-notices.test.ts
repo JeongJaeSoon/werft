@@ -16,7 +16,7 @@ import {
 } from "../access-control/identity.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { agentAdmins, systemNotices } from "../schema.ts";
+import { agentAdmins, receipts, systemNotices } from "../schema.ts";
 import { type HidingWorld, hidingWorld } from "../testing/hiding.ts";
 import { idOf, person } from "../testing/people.ts";
 import {
@@ -142,6 +142,45 @@ test("a password the server operator's link set is told once, as set or as chang
   ]);
   expect(await listed(world.primaryOwner)).toEqual([]);
   expect(await listed(world.member)).toEqual([]);
+});
+
+test("the end of the workspace's Slack app is told to the primary owner, but not of their own doing", async () => {
+  const ended = async (
+    operation: "disconnect_slack_system_app" | "delete_slack_app",
+    by: Caller | null,
+    result: Record<string, unknown> = {},
+  ) => {
+    await db.delete(systemNotices);
+    await db.delete(receipts);
+    await db.insert(receipts).values({
+      id: randomUUID(),
+      ownerId: world.workspaceId,
+      operation,
+      targetRef: {},
+      status: "succeeded",
+      result,
+      ...(by && { actor: { actor_user_id: idOf(by), agent_id: null } }),
+    });
+    await collectNoticesOfReceipts(db, 200);
+    expect(await listed(world.admin)).toEqual([]);
+    return (await factsOf(world.primaryOwner)) as unknown[];
+  };
+  const byAdmin = { by: expect.objectContaining({ user: idOf(world.admin) }) };
+  expect(await ended("disconnect_slack_system_app", world.admin)).toEqual([
+    byAdmin,
+  ]);
+  expect(
+    await ended("disconnect_slack_system_app", world.primaryOwner),
+  ).toEqual([]);
+  // Slack ended the app's token.
+  expect(await ended("disconnect_slack_system_app", null)).toEqual([
+    { by: null },
+  ]);
+  // A deleted app, only when it sent notices until then.
+  expect(await ended("delete_slack_app", world.admin)).toEqual([]);
+  expect(
+    await ended("delete_slack_app", world.admin, { notices_ended: true }),
+  ).toEqual([byAdmin]);
 });
 
 test("a person reads and marks their own notices alone", async () => {

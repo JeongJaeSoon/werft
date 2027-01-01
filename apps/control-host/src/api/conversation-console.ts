@@ -1,5 +1,4 @@
 import {
-  bookedDeletions,
   createChannelOwners,
   createDatabaseAgentAuthority,
   createPostgresConversationCalls,
@@ -19,7 +18,6 @@ import {
   createPostgresTeamTalkReadStore,
   createPostgresWaitListStore,
   createPostgresWebTaskDrafts,
-  releasedDeletions,
   rolloutOf,
 } from "@werft-ai/db";
 import { createPostgresSystemNoticeStore } from "@werft-ai/db/system-notices";
@@ -109,17 +107,6 @@ export function conversationConsoleRoutes(deps: {
   moves: DmMoves;
 }): {
   register: (router: ApiRouter) => void;
-  deletions: {
-    /** For the notice to a new primary owner. */
-    bookedDeletions: (
-      workspaceId: string,
-    ) => ReturnType<typeof bookedDeletions>;
-    /** For the notice to the primary owner of those let go. */
-    releasedDeletions: (
-      workspaceId: string,
-      since: Date,
-    ) => ReturnType<typeof releasedDeletions>;
-  };
   talks: {
     /** Whose one-to-one conversation it is, for what else is shown there. */
     directMessages: Pick<DirectMessageReadService, "readTopic">;
@@ -221,11 +208,6 @@ export function conversationConsoleRoutes(deps: {
   });
   return {
     talks: { directMessages, hiding },
-    deletions: {
-      bookedDeletions: (workspaceId) => bookedDeletions(db, workspaceId),
-      releasedDeletions: (workspaceId, since) =>
-        releasedDeletions(db, workspaceId, since),
-    },
     register(router) {
       registerConversationTurnRoutes(router, turnList);
       registerConversationFollowUpRoutes(router, followUps);

@@ -28,9 +28,7 @@ import {
   type IssuePasswordResetResult,
   type IssueSetupLinkInput,
   type LoginSettingsStore,
-  type NoticesEnded,
   type PermissionReader,
-  type PrimaryOwnerGiven,
   type ResolvedWebSession,
   SetupLinkEmailMismatchError,
   SetupLinkInvalidError,
@@ -66,10 +64,6 @@ import {
   registerAuthRoutes,
   registerPublicAuthRoutes,
 } from "./routes/access-control/auth.ts";
-import type {
-  BookedDeletionsRead,
-  ReleasedDeletionsRead,
-} from "./routes/access-control/personal-notices.ts";
 
 const createApiApp = recordRouteErrors("auth.test.ts");
 
@@ -289,36 +283,12 @@ class MemoryIdentityStore implements IdentityStore {
     workspace.primaryOwnerUserId = input.toUserId;
     return { outcome: "transferred" };
   }
-  namedAt: Date | Error | null = null;
-  async primaryOwnerNamedAt(_: string, __: string, since: Date) {
-    if (this.namedAt instanceof Error) throw this.namedAt;
-    return this.namedAt && this.namedAt > since ? this.namedAt : null;
-  }
-  managersMadeAt: Date | null = null;
+  managersMadeAt: Date | Error | null = null;
   async teamManagersMadeAt(_: string, since: Date) {
+    if (this.managersMadeAt instanceof Error) throw this.managersMadeAt;
     return this.managersMadeAt && this.managersMadeAt > since
       ? this.managersMadeAt
       : null;
-  }
-  revokedKeys: { name: string; revokedAt: Date }[] | Error = [];
-  async keysRevokedByAdmin(_: string, __: string, since: Date) {
-    if (this.revokedKeys instanceof Error) throw this.revokedKeys;
-    return this.revokedKeys.filter((key) => key.revokedAt > since);
-  }
-  given: PrimaryOwnerGiven | Error | null = null;
-  async primaryOwnerGivenBy(_: string, __: string, since: Date) {
-    if (this.given instanceof Error) throw this.given;
-    return this.given && this.given.at > since ? this.given : null;
-  }
-  slackEnded: NoticesEnded | Error | null = null;
-  async noticesEndedByOthers(_: string, __: string, since: Date) {
-    if (this.slackEnded instanceof Error) throw this.slackEnded;
-    return this.slackEnded && this.slackEnded.at > since
-      ? this.slackEnded
-      : null;
-  }
-  async newAdminsToldTo() {
-    return [];
   }
   liveReset(tokenHash: Uint8Array) {
     const hex = Buffer.from(tokenHash).toString("hex");
@@ -525,8 +495,6 @@ function harness(
     loginSettings?: Pick<LoginSettingsStore, "read">;
     slackAccountOf?: () => Promise<"unconfirmed" | "unreadable" | null>;
     slackMembers?: AuthRouteDeps["slackMembers"];
-    bookedDeletions?: BookedDeletionsRead;
-    releasedDeletions?: ReleasedDeletionsRead;
   } = {},
 ) {
   const identity = new MemoryIdentityStore();
@@ -553,12 +521,6 @@ function harness(
       ? { permissionReader: options.permissionReader }
       : {}),
     ...(options.loginSettings ? { loginSettings: options.loginSettings } : {}),
-    ...(options.bookedDeletions
-      ? { bookedDeletions: options.bookedDeletions }
-      : {}),
-    ...(options.releasedDeletions
-      ? { releasedDeletions: options.releasedDeletions }
-      : {}),
     ...(options.slackMembers ? { slackMembers: options.slackMembers } : {}),
     authorization: {
       ...createAuthorizationPolicy({
@@ -1411,28 +1373,7 @@ describe("primary owner transfer", () => {
     expect(statuses).toContain(429);
   });
 
-  test("me dates the primary owner's naming for 14 days, and a failed read leaves it out", async () => {
-    const h = harness();
-    await h.bootstrap();
-    const cookie = cookieOf(await h.login());
-    const since = async () => {
-      const me = await h.app.request("/v1/auth/me", {
-        headers: { Cookie: cookie },
-      });
-      expect(me.status).toBe(200);
-      return authMeResponseSchema.parse(await me.json()).user
-        ?.primary_owner_since;
-    };
-    const named = new Date(Date.now() - 13 * 24 * 60 * 60 * 1000);
-    h.identity.namedAt = named;
-    expect(await since()).toBe(named.toISOString());
-    h.identity.namedAt = new Date(Date.now() - 15 * 24 * 60 * 60 * 1000);
-    expect(await since()).toBeUndefined();
-    h.identity.namedAt = new Error("receipts unreadable");
-    expect(await since()).toBeUndefined();
-  });
-
-  test("me tells whoever manages the teams when the upgrade made everyone a team manager, for 14 days", async () => {
+  test("me tells whoever manages the teams when the upgrade made everyone a team manager, for 14 days, and a failed read leaves it out", async () => {
     const h = harness();
     await h.bootstrap();
     const cookie = cookieOf(await h.login());
@@ -1453,160 +1394,22 @@ describe("primary owner transfer", () => {
     for (const membership of h.identity.memberships) membership.role = "owner";
     h.identity.managersMadeAt = new Date(Date.now() - 15 * 24 * 60 * 60 * 1000);
     expect(await told()).toBeUndefined();
+    h.identity.managersMadeAt = new Error("settings unreadable");
+    expect(await told()).toBeUndefined();
   });
 
-  test("me tells a new primary owner of the deletions that are booked, and nobody once their naming is old", async () => {
-    const firstAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-    let read = async () => ({ count: 2, firstAt });
-    const h = harness({ bookedDeletions: () => read() });
-    await h.bootstrap();
-    const cookie = cookieOf(await h.login());
-    const booked = async () => {
-      const me = await h.app.request("/v1/auth/me", {
-        headers: { Cookie: cookie },
-      });
-      expect(me.status).toBe(200);
-      return authMeResponseSchema.parse(await me.json()).user?.booked_deletions;
-    };
-    expect(await booked()).toBeUndefined();
-    h.identity.namedAt = new Date();
-    expect(await booked()).toEqual({
-      count: 2,
-      first_at: firstAt.toISOString(),
-    });
-    read = () => Promise.reject(new Error("unreadable"));
-    expect(await booked()).toBeUndefined();
-  });
-
-  test("me tells the primary owner alone of the booked deletions let go in the last 14 days", async () => {
-    const at = new Date();
-    const since: Date[] = [];
-    const h = harness({
-      releasedDeletions: async (_, from) => {
-        since.push(from);
-        return { count: 3, at };
-      },
-    });
-    await h.bootstrap();
-    const cookie = cookieOf(await h.login());
-    const released = async () => {
-      const me = await h.app.request("/v1/auth/me", {
-        headers: { Cookie: cookie },
-      });
-      expect(me.status).toBe(200);
-      return authMeResponseSchema.parse(await me.json()).user
-        ?.deletions_released;
-    };
-    expect(await released()).toEqual({ count: 3, at: at.toISOString() });
-    expect(
-      Math.round((at.getTime() - Number(since[0])) / (24 * 60 * 60 * 1000)),
-    ).toBe(14);
-    for (const workspace of h.identity.workspaces) {
-      workspace.primaryOwnerUserId = crypto.randomUUID();
-    }
-    expect(await released()).toBeUndefined();
-    expect(since).toHaveLength(1);
-  });
-
-  test("me names the keys an owner revoked for 14 days, and a failed read leaves them out", async () => {
+  test("me names the login it was asked from", async () => {
     const h = harness();
     await h.bootstrap();
-    const cookie = cookieOf(await h.login());
-    const revoked = async () => {
+    const logins = new Set<string | undefined>();
+    for (const response of [await h.login(), await h.login()]) {
       const me = await h.app.request("/v1/auth/me", {
-        headers: { Cookie: cookie },
+        headers: { Cookie: cookieOf(response) },
       });
-      expect(me.status).toBe(200);
-      return authMeResponseSchema.parse(await me.json()).user?.api_keys_revoked;
-    };
-    const daysAgo = (days: number) =>
-      new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-    const recent = daysAgo(13);
-    h.identity.revokedKeys = [
-      { name: "laptop", revokedAt: recent },
-      { name: "old", revokedAt: daysAgo(15) },
-    ];
-    expect(await revoked()).toEqual([
-      { name: "laptop", revoked_at: recent.toISOString() },
-    ]);
-    h.identity.revokedKeys = [{ name: "old", revokedAt: daysAgo(15) }];
-    expect(await revoked()).toBeUndefined();
-    h.identity.revokedKeys = new Error("receipts unreadable");
-    expect(await revoked()).toBeUndefined();
-  });
-
-  test("me says what the person gave away and names their login, for 14 days", async () => {
-    let passwordLogin: "on" | "emergency_only" = "on";
-    const h = harness({
-      loginSettings: {
-        read: async () => ({
-          passwordLogin,
-          emergencyLogin: { userId: null, email: null, ready: false },
-          enabledProviders: 1,
-        }),
-      },
-    });
-    await h.bootstrap();
-    const cookies = [cookieOf(await h.login()), cookieOf(await h.login())];
-    const told = async (cookie = cookies[0] ?? "") => {
-      const me = await h.app.request("/v1/auth/me", {
-        headers: { Cookie: cookie },
-      });
-      expect(me.status).toBe(200);
       const { user } = authMeResponseSchema.parse(await me.json());
-      return [user?.primary_owner_given, user?.login_session_id] as const;
-    };
-    const given = {
-      at: new Date(Date.now() - 13 * 24 * 60 * 60 * 1000),
-      toName: "Kim",
-      hasPassword: true,
-    };
-    const said = { at: given.at.toISOString(), to_name: "Kim" };
-    expect((await told())[0]).toBeUndefined();
-    h.identity.given = given;
-    const logins = [await told(cookies[0]), await told(cookies[1])];
-    expect(logins.map(([notice]) => notice)).toEqual([
-      { ...said, password: true },
-      { ...said, password: true },
-    ]);
-    expect(new Set(logins.map(([, login]) => login)).size).toBe(2);
-    // A password they cannot sign in with is not one to change.
-    passwordLogin = "emergency_only";
-    expect((await told())[0]).toEqual({ ...said, password: false });
-    passwordLogin = "on";
-    h.identity.given = { ...given, hasPassword: false };
-    expect((await told())[0]).toEqual({ ...said, password: false });
-    h.identity.given = {
-      ...given,
-      at: new Date(Date.now() - 15 * 24 * 60 * 60 * 1000),
-    };
-    expect((await told())[0]).toBeUndefined();
-    h.identity.given = new Error("receipts unreadable");
-    expect((await told())[0]).toBeUndefined();
-  });
-
-  test("me says when the Slack app stopped sending, to the primary owner alone", async () => {
-    const h = harness();
-    await h.bootstrap();
-    const cookie = cookieOf(await h.login());
-    const ended = async () => {
-      const me = await h.app.request("/v1/auth/me", {
-        headers: { Cookie: cookie },
-      });
-      expect(me.status).toBe(200);
-      return authMeResponseSchema.parse(await me.json()).user
-        ?.slack_notices_ended;
-    };
-    const at = new Date();
-    h.identity.slackEnded = { at, byName: "Kim" };
-    const workspace = h.identity.workspaces[0];
-    if (!workspace) throw new Error("no workspace");
-    workspace.primaryOwnerUserId = h.identity.users[0]?.id ?? null;
-    expect(await ended()).toEqual({ at: at.toISOString(), by_name: "Kim" });
-    h.identity.slackEnded = { at, byName: null };
-    expect(await ended()).toEqual({ at: at.toISOString(), by_name: null });
-    workspace.primaryOwnerUserId = null;
-    expect(await ended()).toBeUndefined();
+      logins.add(user?.login_session_id);
+    }
+    expect(logins.size).toBe(2);
   });
 });
 

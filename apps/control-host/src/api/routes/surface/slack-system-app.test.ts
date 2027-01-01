@@ -21,7 +21,6 @@ import {
   createPostgresSlackConfigTokenStore,
   createPostgresSlackInstallStore,
   createPostgresSlackSystemAppStore,
-  DatabaseIdentityStore,
   linkedAccounts,
   memberships,
   receipts,
@@ -32,6 +31,10 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import {
+  collectNoticesOfReceipts,
+  listSystemNotices,
+} from "@werft-ai/db/system-notices";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
@@ -570,16 +573,18 @@ describe("installing it", () => {
     await w.install();
     const appId = await w.removeInSlack();
     w.slack.apps.delete(appId);
-    const ended = () =>
-      new DatabaseIdentityStore(db).noticesEndedByOthers(
-        w.workspaceId,
-        owner.id,
-        new Date(0),
-      );
-    expect(await ended()).toBeNull();
+    const told = async () => {
+      await collectNoticesOfReceipts(db, 200);
+      const reader = { workspaceId: w.workspaceId, userId: owner.id };
+      const listed = await listSystemNotices(db, reader, async () => false);
+      return listed.map(({ notice }) => notice);
+    };
+    expect(await told()).toEqual([]);
     // Nobody looked in between: this is what finds it out.
     await w.install();
-    expect(await ended()).toMatchObject({ byName: null });
+    expect(await told()).toEqual([
+      { kind: "slack_app_disconnected", facts: { by: null } },
+    ]);
     expect(await w.receiptsOf("disconnect_slack_system_app")).toMatchObject([
       { actor: null, result: { app_id: appId, via: "slack" } },
     ]);

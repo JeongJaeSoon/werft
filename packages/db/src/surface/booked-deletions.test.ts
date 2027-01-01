@@ -12,7 +12,6 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { applyDeletionRecords } from "../apply-deletion-records.ts";
-import { releasedDeletions } from "../conversations/hidden-conversations.ts";
 import { storePendingRecords } from "../deletion-records.ts";
 import {
   databaseSinceReplay,
@@ -240,10 +239,8 @@ describe("a booked deletion when the database server is another", () => {
         WHERE owner_id = ${world.workspaceId}
           AND operation = 'release_conversation_deletions'`),
     );
-    const at = new Date(Date.now() - HOUR);
-    const released = await releasedDeletions(db, world.workspaceId, at);
     if (count === 0) {
-      expect([receipts, released]).toEqual([[], null]);
+      expect(receipts).toEqual([]);
       return;
     }
     expect(receipts).toEqual([
@@ -255,13 +252,8 @@ describe("a booked deletion when the database server is another", () => {
         },
       },
     ]);
-    expect(released?.count).toBe(count);
-    const other = await hidingWorld(db);
-    expect(await releasedDeletions(db, other.workspaceId, at)).toBeNull();
-
-    // Booked again, it is no longer among those let go.
+    // It may be booked again.
     expect(await book(mine.sessionId, records)).toBe(mine.id);
-    expect((await releasedDeletions(db, world.workspaceId, at))?.count).toBe(1);
   });
 
   test("does not begin until the recorded deletions are applied there", async () => {

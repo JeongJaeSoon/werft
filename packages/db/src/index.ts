@@ -334,10 +334,6 @@ export type {
   DueTopicReturns,
   TopicReturnsJudged,
 } from "./conversations/handoff-wakes.ts";
-export {
-  bookedDeletions,
-  releasedDeletions,
-} from "./conversations/hidden-conversations.ts";
 export { createPostgresJudgmentBatchStore } from "./conversations/judgment-batches.ts";
 export {
   createPostgresJudgmentBufferStore,

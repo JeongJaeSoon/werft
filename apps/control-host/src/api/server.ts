@@ -1941,7 +1941,6 @@ const auth = {
   profiles,
   syncPhoto: createGooglePhotoSync({ profiles, logger, ...outbound.oidc }),
   identity,
-  ...conversationConsole.deletions,
   authorization,
   ...access.signedIn,
   providers: loginProviders.login,
