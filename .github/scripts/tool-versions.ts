@@ -270,11 +270,12 @@ export function versionsIn(
 
 /** The SHA-256 a maker's checksum file gives a file; null without one. */
 export function sha256In(text: string, file: string): string | null {
-  const hash = /\b[0-9a-f]{64}\b/gi;
   for (const line of text.split("\n")) {
-    const names = line.split(/[\s()*]+/);
-    const [found] = line.match(hash) ?? [];
-    if (found !== undefined && names.includes(file)) return found.toLowerCase();
+    const plain = /^([0-9a-f]{64})\s+\*?(?:\.\/)?(\S+)\s*$/i.exec(line);
+    // This form says which hash it is: other kinds are as long.
+    const named = /^SHA256\s+\((\S+)\) = ([0-9a-f]{64})\s*$/i.exec(line);
+    if (plain?.[2] === file) return plain[1]?.toLowerCase() ?? null;
+    if (named?.[1] === file) return named[2]?.toLowerCase() ?? null;
   }
   // A file of its own may hold the hash and nothing else.
   const alone = text.trim();
@@ -306,7 +307,9 @@ export function merged(
   }
   const tools: ToolVersionList["tools"] = { ...held.tools };
   for (const name of Object.keys(found.tools) as ToolName[]) {
-    tools[name] = { ...found.tools[name], ...held.tools[name] };
+    const was = held.tools[name];
+    // In the order it was: a list with nothing new is the same file.
+    tools[name] = { ...was, ...found.tools[name], ...was };
   }
   const next = { generated_at: found.generated_at, tools };
   const changed = changedVersion(held, next);

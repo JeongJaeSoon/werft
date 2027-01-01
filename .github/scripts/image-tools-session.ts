@@ -249,6 +249,12 @@ await works("npm pack", "cd js && npm pack --pack-destination /tmp");
 await works("pip install -r", "pip install -r py/requirements.txt");
 await works("pytest", "cd py && pytest -q", "1 passed");
 await works("go test ./...", "cd go && go test ./...", /^ok\s/m);
+// Its file comes from the one place the Go mirror may send it.
+await works(
+  "the Go a go.mod asks for",
+  "cd go && GOTOOLCHAIN=go1.27.4 go version",
+  "go1.27.4",
+);
 await works("make", "make -C c", "made");
 await works(
   "a Python package with a C extension",
