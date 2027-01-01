@@ -50,6 +50,7 @@ import {
 } from "@werft-ai/ui";
 import { ArrowUpRight, Plus } from "lucide-react";
 import {
+  type ComponentProps,
   type ReactNode,
   type RefObject,
   useEffect,
@@ -102,6 +103,7 @@ import {
   NewKeyDialog,
 } from "./workspace-github-app-dialogs.tsx";
 import { githubNavigation } from "./workspace-github-new-app.tsx";
+import { ReceiveDialog, receivesLate } from "./workspace-github-receive.tsx";
 import {
   defaultInstallation,
   installationRequired,
@@ -595,7 +597,13 @@ function AppList({
   const keys = useKeyLines();
   const [newKey, setNewKey] = useState<NamedConnection | null>(null);
   // Kept past the close: the dialog reads it as it closes.
-  const [keyOpener, setKeyOpener] = useState<HTMLElement | null>(null);
+  const [opener, setOpener] = useState<HTMLElement | null>(null);
+  const [receiving, setReceiving] =
+    useState<ComponentProps<typeof ReceiveDialog>["target"]>(null);
+  const lineOf = (connection: NamedConnection) =>
+    keys.data?.github_apps.find(
+      (app) => app.connection_id === connection.connection_id,
+    );
   return (
     <>
       <SettingsSection
@@ -638,12 +646,16 @@ function AppList({
                   key={connection.connection_id}
                   connection={connection}
                   ceiling={ceiling}
-                  keyLine={keys.data?.github_apps.find(
-                    (app) => app.connection_id === connection.connection_id,
-                  )}
-                  onNewKey={(opener) => {
-                    setKeyOpener(opener);
+                  keyLine={lineOf(connection)}
+                  onNewKey={(from) => {
+                    setOpener(from);
                     setNewKey(connection);
+                  }}
+                  onReceive={(from) => {
+                    const webhook = lineOf(connection)?.webhook;
+                    if (!webhook) return;
+                    setOpener(from);
+                    setReceiving({ connection, webhook });
                   }}
                 />
               ))}
@@ -653,9 +665,16 @@ function AppList({
       </SettingsSection>
       <NewKeyDialog
         connection={newKey}
-        opener={keyOpener}
+        opener={opener}
         onClose={() => setNewKey(null)}
         onOutcome={onOutcome}
+        onSaved={() => void onChanged()}
+      />
+      <ReceiveDialog
+        target={receiving}
+        opener={opener}
+        fallback={headingRef}
+        onClose={() => setReceiving(null)}
         onSaved={() => void onChanged()}
       />
     </>
@@ -667,11 +686,13 @@ function AppRow({
   ceiling,
   keyLine,
   onNewKey,
+  onReceive,
 }: {
   readonly connection: NamedConnection;
   readonly ceiling: GitHubCeiling;
   readonly keyLine: GitHubApp | undefined;
   readonly onNewKey: (opener: HTMLElement | null) => void;
+  readonly onReceive: (opener: HTMLElement | null) => void;
 }) {
   const { t, locale } = useI18n();
   const shortfalls = appShortfalls(connection, ceiling);
@@ -720,6 +741,23 @@ function AppRow({
                 />
               </span>
             </Text>
+            {receivesLate(keyLine) ? (
+              <Text variant="meta">
+                {t("github.receive.late")}{" "}
+                <Button
+                  type="button"
+                  variant="link"
+                  className="h-auto p-0 text-[length:inherit]"
+                  aria-haspopup="dialog"
+                  aria-label={t("github.receive.turnOnFor", {
+                    name: connection.name,
+                  })}
+                  onClick={(event) => onReceive(event.currentTarget)}
+                >
+                  {t("github.receive.turnOn")}
+                </Button>
+              </Text>
+            ) : null}
           </div>
           <AppNotes
             connection={connection}
@@ -743,9 +781,20 @@ function AppRow({
         {/* Disconnecting lives in the page's danger zone. */}
         <RowMenu label={t("github.apps.menu", { name: connection.name })}>
           {(close) => (
-            <RowMenuItem onSelect={() => onNewKey(close())}>
-              {t("github.apps.newKey")}
-            </RowMenuItem>
+            <>
+              <RowMenuItem onSelect={() => onNewKey(close())}>
+                {t("github.apps.newKey")}
+              </RowMenuItem>
+              {keyLine?.webhook?.url == null ? null : (
+                <RowMenuItem onSelect={() => onReceive(close())}>
+                  {t(
+                    receivesLate(keyLine)
+                      ? "github.receive.menuOn"
+                      : "github.receive.menuRenew",
+                  )}
+                </RowMenuItem>
+              )}
+            </>
           )}
         </RowMenu>
       </TableCell>

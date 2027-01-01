@@ -365,7 +365,6 @@ export const githubAppApi = defineApi({
     path: "/v1/workspaces/{id}/github-apps/{role}/webhook-secret",
     params: githubAppRoleParamsSchema,
     parameters: { role: GITHUB_APPS_ROLE_PARAMETER },
-    screenPending: true,
     tag: "Workspace settings",
     summary:
       "Store the push webhook secret of one of the workspace's GitHub Apps (owner)",
@@ -378,6 +377,27 @@ export const githubAppApi = defineApi({
       status: 200,
       schema: putGitHubAppWebhookSecretResponseSchema,
       description: "Stored.",
+      example: { secret_set: true, receipt_id: EXAMPLE_RECEIPT_ID },
+    },
+    errors: [400, 401, 403, 404, 409, 503],
+    errorCodes: { 409: ["GITHUB_APP_CONFLICT"] },
+    idempotent: false,
+  },
+  receiveWorkspaceGitHubAppWebhook: {
+    method: "post",
+    path: "/v1/workspaces/{id}/github-apps/{role}/webhook-secret",
+    params: githubAppRoleParamsSchema,
+    parameters: { role: GITHUB_APPS_ROLE_PARAMETER },
+    tag: "Workspace settings",
+    summary:
+      "Make a webhook secret and set it on GitHub for one of the workspace's Apps (owner)",
+    description:
+      "Makes a secret, sets it with the saved webhook address on the App (`PATCH /app/hook/config` with the App's own JWT, content type JSON), then stores it, replacing any secret before. It is in no response, receipt, log or error. GitHub comes first: what it refuses changes nothing (400 `github_rejected`, `url_refused` or `key_unreadable`; 503 `github_unreachable`, after which GitHub may hold the new secret). When storing fails afterwards, the App's deliveries are refused until this is called again, which sets a new secret in both places. Whoever received the App's webhook before no longer does. GitHub has no call that says whether the App's webhook is active, nor one that turns it on: an owner checks that in the App's settings. 409 `GITHUB_APP_CONFLICT`: `app_shared` when another workspace connects the App (enter its secret with PUT instead), `webhook_url_unset` while no address is saved (PUT /v1/github-webhook-settings), `webhook_moved` when the webhook was changed at the same time. `role` is a role or a connection id. Writes a `set_github_app` receipt with `purpose: webhook_secret`. API keys are refused.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: putGitHubAppWebhookSecretResponseSchema,
+      description: "Set on GitHub and stored.",
       example: { secret_set: true, receipt_id: EXAMPLE_RECEIPT_ID },
     },
     errors: [400, 401, 403, 404, 409, 503],

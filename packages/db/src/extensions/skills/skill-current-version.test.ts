@@ -14,7 +14,7 @@ import {
   receipts,
 } from "../../schema.ts";
 import { idOf, newWorkspaceAdmin, person } from "../../testing/people.ts";
-import { createPostgresExtensionBundleStore } from "./extension-bundles.ts";
+import { createPostgresExtensionBundleStore } from "../bundles/extension-bundles.ts";
 
 // Which version of an uploaded skill is current, and whom a change reaches.
 // Two writers at once are in extension-bundles.integration.test.ts.

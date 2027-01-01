@@ -43,8 +43,10 @@ export type GitHubAppRecord = Omit<GitHubAppProfile, "permissions"> & {
     updatedAt: Date;
     updatedBy: { userId: string; displayName: string } | null;
   };
-  /** Whether the App's push webhook secret is stored (Git skill sync). */
-  webhookSecretSet: boolean;
+  /** When the App's push webhook secret was stored; null with none. */
+  webhookSecretAt: Date | null;
+  /** Another workspace of the installation connects the same App. */
+  shared: boolean;
 };
 
 /** What the server signs with: for its own GitHub calls only. */
@@ -285,16 +287,18 @@ export interface GitHubAppStore {
   /**
    * Stores the push webhook secret entered for a connection whose App was
    * not made from this console's manifest, with its `set_github_app`
-   * receipt (`purpose: webhook_secret`).
+   * receipt (`purpose: webhook_secret`). With `over`, only while the one
+   * stored is still the one of that time (null: none): else `moved`.
    */
   setWebhookSecret(
     workspaceId: string,
     connectionId: string,
     secret: string,
     audit: SecretAudit,
+    over?: Date | null,
   ): Promise<
     | { outcome: "stored"; receiptId: string }
-    | { outcome: "not_found" | "actor_inactive" | "outranked" }
+    | { outcome: "not_found" | "actor_inactive" | "outranked" | "moved" }
   >;
   /**
    * Every connection of App `appId`, in any workspace, with a webhook

@@ -137,6 +137,11 @@ import {
   githubDeliveriesKo,
 } from "./github-deliveries.ts";
 import {
+  githubReceiveEn,
+  githubReceiveJa,
+  githubReceiveKo,
+} from "./github-receive.ts";
+import {
   githubUserLinkEn,
   githubUserLinkJa,
   githubUserLinkKo,
@@ -982,6 +987,7 @@ describe("i18n", () => {
         skillRepositoryWaitKo,
         githubKo,
         githubDeliveriesKo,
+        githubReceiveKo,
         githubUserLinkKo,
         googleDriveKo,
         agentGitHubKo,
@@ -1085,6 +1091,7 @@ describe("i18n", () => {
         skillRepositoryWaitJa,
         githubJa,
         githubDeliveriesJa,
+        githubReceiveJa,
         githubUserLinkJa,
         googleDriveJa,
         agentGitHubJa,
@@ -1188,6 +1195,7 @@ describe("i18n", () => {
         skillRepositoryWaitEn,
         githubEn,
         githubDeliveriesEn,
+        githubReceiveEn,
         githubUserLinkEn,
         googleDriveEn,
         agentGitHubEn,

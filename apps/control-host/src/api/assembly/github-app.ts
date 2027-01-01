@@ -109,12 +109,13 @@ export function wireGitHubApp(
     retryMs: CATALOG_READ_RETRY_MS,
   });
   const githubWebhookDeliveries = createPostgresGitHubWebhookDeliveryStore(db);
+  const setHook = wireGitHubAppHookConfig({ logger });
   const githubWebhookSettingsAdmin = createGitHubWebhookSettingsAdmin({
     authorization,
     store: githubWebhookSettingsStore,
     deliveries: githubWebhookDeliveries,
     apps: () => listGitHubWebhookApps(db, secretKey),
-    setHook: wireGitHubAppHookConfig({ logger }),
+    setHook,
     warn: (message, fields) => logger.warn(message, fields ?? {}),
   });
   const githubApps = createGitHubAppService({
@@ -123,6 +124,7 @@ export function wireGitHubApp(
     directory: githubAppDirectory,
     apiBase: githubAppApiBaseFrom(process.env),
     webhookUrl: githubWebhookUrlFrom(githubWebhookSettingsStore),
+    setHook,
     repositories: () =>
       Object.entries(catalog.repositories)
         .filter(

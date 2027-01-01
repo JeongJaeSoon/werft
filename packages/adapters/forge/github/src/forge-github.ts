@@ -965,17 +965,19 @@ export type GitHubAppHookOutcome =
 
 /**
  * Sets an App's webhook URL (`PATCH /app/hook/config`), asked with its JWT.
- * Only the URL is sent: the secret and the content type stay as they are.
+ * Without a secret only the URL is sent: the secret and the content type stay
+ * as they are.
  */
 export function createGitHubAppHookConfig(
   options: { logger?: Logger; retryAfterBaseMs?: number } = {},
 ): (
   app: { appId: number; apiBase: string; privateKey: string },
   url: string,
+  secret?: string,
 ) => Promise<GitHubAppHookOutcome> {
   const { logger } = options;
   const clientFor = clientsByBase(logger, options);
-  return async (app, url) => {
+  return async (app, url, secret) => {
     const client = clientFor(app.apiBase);
     try {
       const auth = createAppAuth({
@@ -986,7 +988,12 @@ export function createGitHubAppHookConfig(
       // `data`, not `url`: Octokit reads a `url` parameter as the request's
       // own address and would send the PATCH to the webhook URL.
       await client.request("PATCH /app/hook/config", {
-        data: { url },
+        data: {
+          url,
+          ...(secret === undefined
+            ? {}
+            : { secret, content_type: "json", insecure_ssl: "0" }),
+        },
         headers: await appHeaders(auth),
       });
       return "updated";

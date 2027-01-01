@@ -44,6 +44,7 @@ import { errorsEn } from "./errors.ts";
 import { executionLimitsEn } from "./execution-limits.ts";
 import { githubEn } from "./github.ts";
 import { githubDeliveriesEn } from "./github-deliveries.ts";
+import { githubReceiveEn } from "./github-receive.ts";
 import { githubUserLinkEn } from "./github-user-link.ts";
 import { googleDriveEn } from "./google-drive.ts";
 import { hiddenConversationsEn } from "./hidden-conversations.ts";
@@ -570,6 +571,7 @@ export const en: Record<MessageKey, string> = {
   ...skillRepositoryWaitEn,
   ...githubEn,
   ...githubDeliveriesEn,
+  ...githubReceiveEn,
   ...githubUserLinkEn,
   ...googleDriveEn,
   ...agentGitHubEn,

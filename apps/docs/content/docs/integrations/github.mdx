@@ -71,7 +71,11 @@ GitHub가 passkey 확인을 요구해 빈 화면이 나오면, 확인을 마치�
 2. App 줄에 **GitHub에서 더하기**가 보이면 GitHub의 App 설정에서 **Permissions & events**를 연다. **Issues**와 **Checks**를 **Read and write**로 바꾸고, **Pull request**, **Pull request review**, **Pull request review comment**, **Issue comment**, **Issues**, **Check suite**, **Push**를 켠다.
 3. App을 설치한 조직이나 계정의 주인이 GitHub에서 권한 요청을 받아들인다.
 
-App ID와 키로 연결한 App은 GitHub의 Webhook 설정에서 URL(`<저장한 주소>/v1/github/webhook`)과 Secret을 넣고, 오너의 로그인 세션으로 `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret`에 같은 secret을 등록한다. 외부 CI가 Checks가 아니라 commit status만 쓰면 그 실패는 알지 못한다.
+App ID와 키로 연결한 App의 줄에는 **GitHub 알림이 늦게 옵니다**가 보인다. **바로 받기**를 누르면 Werft가 webhook 비밀 값을 만들어 수신 주소와 함께 GitHub의 App 설정에 넣는다. 그 App의 알림을 다른 서버가 받고 있었다면 그 서버는 더 받지 못한다. 그다음 GitHub의 App 설정에서 **Webhook**의 **Active**가 켜져 있는지 확인한다. 이것은 Werft가 알 수도, 켤 수도 없다.
+
+다른 워크스페이스에도 연결한 App이거나 값을 직접 정하려면 **비밀 값 직접 넣기**를 쓴다. GitHub의 Webhook 설정에 URL(`<저장한 주소>/v1/github/webhook`)과 Secret을 넣고, 같은 값을 창에 저장한다. 비밀 값은 App 줄의 메뉴에서 바꾼다.
+
+외부 CI가 Checks가 아니라 commit status만 쓰면 그 실패는 알지 못한다.
 
 ### 알림이 오는지 확인하기 [#webhook-deliveries]
 

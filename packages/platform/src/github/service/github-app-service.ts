@@ -14,6 +14,7 @@ import {
   type GitHubAppRepository,
   type GitHubAppRole,
   type GitHubWebhookUpdate,
+  type GitHubWebhookUpdateFailure,
   githubAppWarnings,
   type ListGitHubAppsResponse,
   type PostGitHubAppRequest,
@@ -90,7 +91,13 @@ export function githubAppOf(
     warnings: githubAppWarnings(role, record.permissions),
     ...(webhookUrl === undefined
       ? {}
-      : { webhook: { url: webhookUrl, secret_set: record.webhookSecretSet } }),
+      : {
+          webhook: {
+            url: webhookUrl,
+            secret_set: record.webhookSecretAt !== null,
+            shared: record.shared,
+          },
+        }),
   };
 }
 
@@ -113,6 +120,24 @@ const conflict = (reasonCode: string, message: string) =>
     reason_code: reasonCode,
   });
 
+const webhookMoved = () =>
+  conflict(
+    "webhook_moved",
+    "The App's webhook was changed at the same time: set it again",
+  );
+
+const HOOK_REFUSED = (
+  reason: Exclude<GitHubWebhookUpdateFailure, "github_unreachable">,
+) =>
+  refused(
+    reason,
+    reason === "url_refused"
+      ? "GitHub refused the webhook address"
+      : reason === "key_unreadable"
+        ? "The App's stored key could not be opened: register a new key"
+        : "GitHub refused the App's key: register a new key",
+  );
+
 const authorAppChanged = ({ outcome }: { outcome: string }) =>
   conflict(outcome, "The author GitHub App changed; nothing was stored");
 
@@ -125,6 +150,7 @@ const REFUSALS: Record<
   actor_inactive: ACTOR_INACTIVE,
   outranked: OUTRANKED,
   ambiguous_role: ambiguousRole,
+  moved: webhookMoved,
   author_app_exists: authorAppChanged,
   author_app_changed: authorAppChanged,
   in_use_for_user_link: () =>
@@ -259,6 +285,12 @@ export function createGitHubAppService(deps: {
    * without a public address, absent on a server that does not sync.
    */
   webhookUrl?: () => Promise<string | null>;
+  /** Sets an App's webhook on GitHub: its URL, secret and content type. */
+  setHook?: (
+    app: GitHubAppCredential,
+    url: string,
+    secret: string,
+  ) => Promise<"updated" | GitHubWebhookUpdateFailure>;
   /** Making the author App from a manifest; absent, it is refused. */
   manifests?: {
     states: GitHubAppManifestStore;
@@ -873,6 +905,66 @@ export function createGitHubAppService(deps: {
         ),
         "stored",
       );
+      return { secret_set: true, receipt_id: result.receiptId };
+    },
+
+    /**
+     * Makes a webhook secret, sets it with the saved address on GitHub, then
+     * stores it here. GitHub comes first, so a refusal leaves the old secret
+     * working. When storing fails the two differ; a retry sets a new one in
+     * both.
+     */
+    async receiveWebhook(
+      caller: Caller,
+      workspaceId: string,
+      ref: GitHubAppRef,
+    ): Promise<PutGitHubAppWebhookSecretResponse> {
+      const store = await managedStore(caller, workspaceId);
+      const record = await recordOf(store, workspaceId, ref);
+      if (record === null) throw NOT_FOUND();
+      if (record.shared) {
+        throw conflict(
+          "app_shared",
+          "Another workspace connects this App, whose webhook has one secret: enter that secret here instead",
+        );
+      }
+      const url = (await webhookUrl()) ?? null;
+      if (url === null || !deps.setHook) {
+        throw conflict(
+          "webhook_url_unset",
+          "No webhook address is saved: save one first",
+        );
+      }
+      const app = (
+        await store.credentials(record.role, workspaceId, {
+          onUnreadable: () => {},
+        })
+      ).find(({ id }) => id === record.id);
+      const made = randomBytes(32).toString("base64url");
+      const outcome = app
+        ? await deps.setHook(app, url, made)
+        : "key_unreadable";
+      if (outcome === "github_unreachable") {
+        throw githubUnavailable(
+          { kind: "transient" },
+          "GitHub could not be reached to set the App's webhook",
+          new Date(),
+          "github_unreachable",
+        );
+      }
+      if (outcome !== "updated") throw HOOK_REFUSED(outcome);
+      const result = accepted(
+        await store.setWebhookSecret(
+          workspaceId,
+          record.id,
+          made,
+          auditOf(caller),
+          record.webhookSecretAt,
+        ),
+        "stored",
+      );
+      // An address saved meanwhile did not count this App yet.
+      if ((await webhookUrl()) !== url) throw webhookMoved();
       return { secret_set: true, receipt_id: result.receiptId };
     },
   };

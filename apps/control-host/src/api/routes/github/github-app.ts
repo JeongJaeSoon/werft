@@ -29,6 +29,8 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
+import { githubAppApi } from "../../definitions/github/github-app.ts";
+import { serve } from "../../serve.ts";
 import { mapped, requireParams } from "../errors.ts";
 
 function target(context: Context<ApiEnvironment>): {
@@ -105,6 +107,15 @@ export function registerGitHubAppRoutes(
       putGitHubAppWebhookSecretResponseSchema,
       set,
     );
+  });
+
+  serve(router, githubAppApi, {
+    receiveWorkspaceGitHubAppWebhook: ({ caller, params }) =>
+      service.receiveWebhook(
+        caller,
+        params.id.toLowerCase(),
+        params.role.toLowerCase(),
+      ),
   });
 
   apiRoute(router, "listWorkspaceGitHubApps", async (context) => {
