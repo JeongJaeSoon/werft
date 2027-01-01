@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  calledModel,
   conversationCallKeySchema,
   conversationIdSchema,
 } from "@werft-ai/contracts";
@@ -240,6 +241,20 @@ describe("an agent's judgment calls use its release's judgment model", () => {
       model: MODEL,
       jsonAnswers: true,
     });
+  });
+
+  test("a family's name goes out as the model the engine calls for it", () => {
+    const families = {
+      connections: {
+        "conn-anthropic": {
+          provider: provider("anthropic"),
+          models: ["haiku"],
+        },
+      },
+    } as unknown as Pick<SessionCatalog, "connections">;
+    expect(judgmentCallOf(families, release({ model: "haiku" }))).toMatchObject(
+      { outcome: "ready", model: calledModel("haiku") },
+    );
   });
 
   test("a judgment model off the list or a connection gone is a reason, not a fallback", () => {

@@ -14,6 +14,7 @@ import {
   conversationInputIdSchema,
   conversationRepositoryReadTools,
   conversationTurnIdSchema,
+  releaseTurnModel,
   SLACK_FEATURES,
   type SlackAppGrant,
   slackAppCan,
@@ -246,10 +247,10 @@ export function createMentionConversationTurns(deps: {
     const release = agent.active_settings;
     if (release === null) return { outcome: "no_active_release" };
     const connection = connectionOf(deps.catalog, release.connection_id);
-    const model = release.runtime_config_snapshot.model;
+    const model = releaseTurnModel(release);
     if (
       connection === undefined ||
-      typeof model !== "string" ||
+      model === undefined ||
       !turnRunsHere(release, deps.runtimeKinds)
     ) {
       return { outcome: "connection_unavailable" };
@@ -475,7 +476,7 @@ export function createWebInputConversationTurns(deps: {
       release === null
         ? undefined
         : connectionOf(deps.catalog, release.connection_id);
-    const model = release?.runtime_config_snapshot.model;
+    const model = releaseTurnModel(release);
     const refusal = webInputTurnRefusal({
       agent:
         agent === null || rollout === null
@@ -490,17 +491,13 @@ export function createWebInputConversationTurns(deps: {
       connection:
         release !== null &&
         connection !== undefined &&
-        typeof model === "string" &&
+        model !== undefined &&
         turnRunsHere(release, deps.runtimeKinds),
       tooLong: request.text.length > CONVERSATION_TURN_TEXT_MAX,
     });
     if (refusal !== null) return webInputTurnRefused(refusal);
     // Each held above, as no refusal was found.
-    if (
-      release === null ||
-      connection === undefined ||
-      typeof model !== "string"
-    ) {
+    if (release === null || connection === undefined || model === undefined) {
       return { outcome: "connection_unavailable" };
     }
     const turnId =
@@ -669,10 +666,10 @@ export function createUnsolicitedConversationTurns(deps: {
     const release = agent.active_settings;
     if (release === null) return { outcome: "no_active_release" };
     const connection = connectionOf(deps.catalog, release.connection_id);
-    const model = release.runtime_config_snapshot.model;
+    const model = releaseTurnModel(release);
     if (
       connection === undefined ||
-      typeof model !== "string" ||
+      model === undefined ||
       !turnRunsHere(release, deps.runtimeKinds)
     ) {
       return { outcome: "connection_unavailable" };

@@ -15,8 +15,8 @@ import {
 } from "@werft-ai/contracts";
 import { mint, WIRE_VALUES } from "@werft-ai/system";
 import {
+  connectionCalls,
   connectionKindOf,
-  connectionModels,
   connectionNetworkOf,
   connectionOf,
   type SessionCatalog,
@@ -172,7 +172,7 @@ function callConnection(
   | { reason: ConversationCallUnavailable } {
   const connection = connectionOf(catalog, connectionId);
   if (!connection) return { reason: "connection_missing" };
-  return model !== undefined && connectionModels(connection).includes(model)
+  return model !== undefined && connectionCalls(connection, model)
     ? { connection }
     : { reason: "model_removed" };
 }

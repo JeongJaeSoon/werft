@@ -7,6 +7,7 @@ import {
   conversationTurnIdSchema,
   LOOK_AROUND_CHANNEL_SKIP_VALUES,
   type LookAroundChannelSkip,
+  releaseTurnModel,
 } from "@werft-ai/contracts";
 import {
   createPostgresAgentBudgetStore,
@@ -98,10 +99,10 @@ export function createLookAroundChannelWakes(deps: {
       ?.active_settings;
     if (release == null) return "wait";
     const connection = connectionOf(deps.catalog, release.connection_id);
-    const model = release.runtime_config_snapshot.model;
+    const model = releaseTurnModel(release);
     if (
       connection === undefined ||
-      typeof model !== "string" ||
+      model === undefined ||
       !storedRuntimeRuns(release.runtime_config_snapshot, deps.runtimeKinds) ||
       !budgetTakesWork(await deps.budgets.get(workspaceId, agentId))
     ) {

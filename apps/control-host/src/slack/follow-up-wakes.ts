@@ -6,6 +6,7 @@ import {
   conversationDecisionTools,
   conversationInputIdSchema,
   conversationTurnIdSchema,
+  releaseTurnModel,
   SCHEDULED_TURN_GRACE_MS,
 } from "@werft-ai/contracts";
 import { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
@@ -150,12 +151,12 @@ export function createThreadWakes(
       release === null
         ? undefined
         : connectionOf(deps.catalog, release.connection_id);
-    const model = release?.runtime_config_snapshot.model;
+    const model = releaseTurnModel(release);
     if (
       how.dryRun ||
       release === null ||
       connection === undefined ||
-      typeof model !== "string" ||
+      model === undefined ||
       !storedRuntimeRuns(release.runtime_config_snapshot, deps.runtimeKinds)
     ) {
       return judgedAlone();

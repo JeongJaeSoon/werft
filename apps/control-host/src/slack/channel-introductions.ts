@@ -5,6 +5,7 @@ import {
   type ConversationTurnId,
   conversationInputIdSchema,
   conversationTurnIdSchema,
+  releaseTurnModel,
 } from "@werft-ai/contracts";
 import {
   createPostgresAgentBudgetStore,
@@ -186,11 +187,11 @@ export function createChannelIntroductionWakes(deps: {
     // month's use has stopped the agent's work at passes: it waits.
     if (budget === "none") return { outcome: "no_budget" };
     const connection = connectionOf(deps.catalog, release.connection_id);
-    const model = release.runtime_config_snapshot.model;
+    const model = releaseTurnModel(release);
     if (
       budget === "stopped" ||
       connection === undefined ||
-      typeof model !== "string" ||
+      model === undefined ||
       !storedRuntimeRuns(release.runtime_config_snapshot, deps.runtimeKinds)
     ) {
       return { outcome: "wait" };

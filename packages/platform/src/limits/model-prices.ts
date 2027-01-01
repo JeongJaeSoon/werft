@@ -22,7 +22,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { modelRatesSchema } from "@werft-ai/contracts";
+import { calledModel, modelRatesSchema } from "@werft-ai/contracts";
 import {
   CLAUDE_CACHE_WRITE_1H as CACHE_WRITE_1H,
   CLAUDE_CACHE_WRITE_5M as CACHE_WRITE_5M,
@@ -218,14 +218,30 @@ export function priceVersionOf(priced: {
 }
 
 /**
+ * What an operator set for `model`: under that name, else under another the
+ * connection calls it by. A call names the model it reached, and the operator
+ * may have set it for the family's name.
+ */
+function setFor<T>(
+  book: Readonly<Record<string, T>> | undefined,
+  model: string,
+): T | undefined {
+  if (book === undefined) return undefined;
+  if (Object.hasOwn(book, model)) return book[model];
+  const called = calledModel(model);
+  return Object.entries(book).find(
+    ([name]) => calledModel(name) === called,
+  )?.[1];
+}
+
+/**
  * An operator's rates with every part filled: a cache read at the input
  * rate, a cache write at the dearer provider's multiple of it, and no write
  * below plain input, nor a long-lived one below a short one or a read (a
  * reserve counts every prompt token as the longest-lived write).
  */
 function operatorRatesFor(book: ModelRateBook | undefined, model: string) {
-  const own =
-    book !== undefined && Object.hasOwn(book, model) ? book[model] : undefined;
+  const own = setFor(book, model);
   return own === undefined
     ? undefined
     : { ...filledRates(own), setAt: own.setAt };
@@ -252,12 +268,14 @@ export function filledRates(own: TieredRates) {
 }
 
 /**
- * A name is priced as it came: a route's rates are its own page's, so one
- * route never borrows another's card. The one exception is a gateway's name
- * for the provider's own API, `anthropic/<a Claude card>` or `openai/<an
- * OpenAI card>`, which is the route that card's page prices.
+ * A name is priced as the model it calls, and otherwise as it came: a route's
+ * rates are its own page's, so one route never borrows another's card. The
+ * one exception is a gateway's name for the provider's own API,
+ * `anthropic/<a Claude card>` or `openai/<an OpenAI card>`, which is the
+ * route that card's page prices.
  */
-function cardRouteName(model: string): string {
+function cardRouteName(named: string): string {
+  const model = calledModel(named);
   const slash = model.indexOf("/");
   const route = model.slice(0, slash);
   const name = model.slice(slash + 1);
@@ -513,7 +531,7 @@ export function operatorUnmetered(
     billingOverrides?: Readonly<Record<string, ModelBilling>> | undefined;
   },
 ): boolean {
-  const own = connection.billingOverrides?.[model];
+  const own = setFor(connection.billingOverrides, model);
   return (own ?? connection.billing) === "none";
 }
 
@@ -582,7 +600,7 @@ export function modelBillingOf(
     { unmetered, network: connection.network },
   );
   const billing = charged.pricedBy === "unmetered" ? "none" : "per_token";
-  if (connection.billingOverrides?.[model] !== undefined) {
+  if (setFor(connection.billingOverrides, model) !== undefined) {
     return { billing, basis: "admin" };
   }
   if (unmetered) return { billing, basis: "admin_carried" };

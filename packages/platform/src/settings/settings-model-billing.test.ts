@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   listSettingsConnectionsResponseSchema,
+  MODEL_OF_FAMILY,
   type Principal,
   type SetConnectionModelBillingRequest,
   scopesForRole,
@@ -449,6 +450,24 @@ describe("an operator gives a model no price table names its own rates", () => {
         changed_at: null,
       },
     ]);
+  });
+
+  test("a model written as its family's name is listed priced, by the table", async () => {
+    const families = Object.keys(MODEL_OF_FAMILY);
+    const { settings } = service([
+      row("relay", { network: "private", models: families }),
+    ]);
+    const listed = await settings.listConnections(admin);
+    expect(listed.items[0]?.model_billing).toEqual(
+      families.map((model) => ({
+        model,
+        billing: "per_token",
+        basis: "table",
+        priced: true,
+        changed_by: null,
+        changed_at: null,
+      })),
+    );
   });
 });
 

@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { MODEL_OF_FAMILY } from "@werft-ai/contracts";
 import {
   hasListPrice,
   modelBillingOf,
   modelBillingRefusal,
+  modelHasPrice,
   operatorUnmetered,
   paidModelsZeroed,
   storedModelBillings,
@@ -57,6 +59,35 @@ describe("how a model of a connection is charged, and why", () => {
       basis: "table",
     });
   });
+
+  test.each(Object.entries(MODEL_OF_FAMILY))(
+    "%s is priced, and set by the operator, as the %s its calls name",
+    (family, model) => {
+      expect(modelHasPrice(family, undefined)).toBe(true);
+      for (const connection of [PUBLIC, PRIVATE]) {
+        expect(modelBillingOf(family, connection)).toEqual(
+          modelBillingOf(model, connection),
+        );
+      }
+      for (const [set, called] of [
+        [family, model],
+        [model, family],
+      ] as const) {
+        const connection = { billingOverrides: { [set]: "none" as const } };
+        expect(operatorUnmetered(called, connection)).toBe(true);
+        expect(operatorUnmetered("claude-opus-5", connection)).toBe(false);
+        expect(
+          modelBillingOf(called, { ...PRIVATE, ...connection }).basis,
+        ).toBe("admin");
+      }
+      // What is set for the name asked itself goes first.
+      expect(
+        operatorUnmetered(model, {
+          billingOverrides: { [family]: "none", [model]: "per_token" },
+        }),
+      ).toBe(false);
+    },
+  );
 });
 
 describe("a route no price page confirmed", () => {
