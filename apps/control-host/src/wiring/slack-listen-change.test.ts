@@ -5,6 +5,7 @@ import type { AuthorizationDecision } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import { createPostgresLinkedAccountStore } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import type { SecretStore } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -19,7 +20,7 @@ let db: Database;
 
 beforeAll(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as Database;
+  db = drizzle(client, { schema: tables }) as unknown as Database;
 }, 60_000);
 
 afterAll(async () => {

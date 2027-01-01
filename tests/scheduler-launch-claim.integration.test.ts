@@ -10,6 +10,7 @@ import {
   turns,
   workerLaunches,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import {
   DockerClient,
@@ -172,7 +173,7 @@ integration(
 
     let database: TempDatabase;
     let pool: Pool;
-    let db: NodePgDatabase<typeof schema>;
+    let db: NodePgDatabase<typeof tables>;
     let server: ReturnType<typeof Bun.serve>;
     let authorizer: ReturnType<typeof Bun.serve>;
     let messages: FakeAnthropicServer;
@@ -219,7 +220,7 @@ integration(
 
       database = await createTempDatabase({ prefix: "launch_claim_it" });
       pool = new Pool({ connectionString: database.url });
-      db = drizzle(pool, { schema });
+      db = drizzle(pool, { schema: tables });
       await schema.markDeletionsReplayed(db, await schema.servedBy(db));
       // The Messages upstream, on the host: only the proxy's credential
       // route reaches it, and only with the catalog's key on the request.

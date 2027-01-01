@@ -23,17 +23,13 @@ type Said = Record<LateWorkCameOut["result"], string>;
 
 const COPY: Record<
   UserLocale,
-  Record<LateWorkName, Said & { cutOff: string; alone?: Said }>
+  Record<LateWorkName, Said & { cutOff: string }>
 > = {
   ko: {
     comment: {
       cutOff: "GitHub에 댓글을 쓰던 중에 끊겼어요.",
       done: "댓글은 올라갔어요.",
       not_done: "댓글은 올라가지 않았어요.",
-      alone: {
-        done: "GitHub 댓글은 올라갔어요.",
-        not_done: "GitHub 댓글은 올라가지 않았어요.",
-      },
     },
     merge: {
       cutOff: "PR을 병합하던 중에 끊겼어요.",
@@ -51,10 +47,6 @@ const COPY: Record<
       cutOff: "I was cut off while posting a GitHub comment.",
       done: "The comment was posted.",
       not_done: "The comment was not posted.",
-      alone: {
-        done: "The GitHub comment was posted.",
-        not_done: "The GitHub comment was not posted.",
-      },
     },
     merge: {
       cutOff: "I was cut off while merging the PR.",
@@ -72,10 +64,6 @@ const COPY: Record<
       cutOff: "GitHubにコメントしている途中で途切れました。",
       done: "コメントは投稿されました。",
       not_done: "コメントは投稿されませんでした。",
-      alone: {
-        done: "GitHubのコメントは投稿されました。",
-        not_done: "GitHubのコメントは投稿されませんでした。",
-      },
     },
     merge: {
       cutOff: "PRをマージしている途中で途切れました。",
@@ -92,44 +80,34 @@ const COPY: Record<
 
 const SPACE: Record<UserLocale, string> = { ko: " ", en: " ", ja: "" };
 
-/** What a notice says of work that came out: in a `thread`, what it cut off too. */
-type Way = "thread" | "person";
-
-const between = (locale: UserLocale, way: Way) =>
-  way === "thread" ? "\n" : SPACE[locale];
-
+/** What a thread hears of one: what was cut off, and how it came out. */
 const sayOne = (
   locale: UserLocale,
-  way: Way,
   { work, result }: LateWorkCameOut,
 ): string => {
   const copy = COPY[locale][work];
-  return way === "thread"
-    ? `${copy.cutOff}${SPACE[locale]}${copy[result]}`
-    : (copy.alone ?? copy)[result];
+  return `${copy.cutOff}${SPACE[locale]}${copy[result]}`;
 };
 
 /** What came out, then `unsure` while some work is left. */
-export const lateWorkSaid = (
+const lateWorkSaid = (
   locale: UserLocale,
-  way: Way,
   { came_out, left }: LateWork,
   unsure: string,
 ): string =>
   [
-    ...new Set(came_out.map((one) => sayOne(locale, way, one))),
+    ...new Set(came_out.map((one) => sayOne(locale, one))),
     ...(left ? [unsure] : []),
-  ].join(between(locale, way));
+  ].join("\n");
 
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * A notice that said `unsure` of its work, or what some of it came to since
- * then, with what is known now in that place. Its other words stay.
+ * A thread's line that said `unsure` of its work, or what some of it came to
+ * since then, with what is known now in that place. Its other words stay.
  */
 export function withLateWork(
   locale: UserLocale,
-  way: Way,
   text: string,
   late: LateWork,
   unsure: string,
@@ -139,11 +117,11 @@ export function withLateWork(
     unsure,
     ...works.flatMap((work) =>
       (["done", "not_done"] as const).map((result) =>
-        sayOne(locale, way, { work, result }),
+        sayOne(locale, { work, result }),
       ),
     ),
   ];
   const one = `(?:${known.map(literal).join("|")})`;
-  const run = new RegExp(`${one}(?:${literal(between(locale, way))}${one})*`);
-  return text.replace(run, () => lateWorkSaid(locale, way, late, unsure));
+  const run = new RegExp(`${one}(?:\\n${one})*`);
+  return text.replace(run, () => lateWorkSaid(locale, late, unsure));
 }

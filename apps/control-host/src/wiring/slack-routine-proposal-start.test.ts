@@ -9,7 +9,7 @@ import {
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
-import * as schema from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import { guestUse } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";

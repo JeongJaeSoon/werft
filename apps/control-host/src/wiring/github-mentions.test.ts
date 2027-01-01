@@ -9,7 +9,6 @@ import {
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SessionId } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   agentHandoffs,
   agentWaits,
@@ -38,6 +37,7 @@ import {
   dropMentionsSince,
   markMentionsSince,
 } from "@werft-ai/db/github-work";
+import * as schema from "@werft-ai/db/schema";
 import { idOf, person } from "@werft-ai/db/testing/people";
 import { armedWait } from "@werft-ai/db/testing/waits";
 import type { MentionJudged } from "@werft-ai/platform";

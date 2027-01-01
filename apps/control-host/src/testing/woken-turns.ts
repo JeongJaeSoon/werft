@@ -8,6 +8,7 @@ import {
   conversationRuntimeIdSchema,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import {
   FOLLOW_UP_CHANNEL,
   FOLLOW_UP_TEAM,
@@ -27,10 +28,8 @@ import {
   SecretKey,
 } from "@werft-ai/platform";
 import { drizzle } from "drizzle-orm/pglite";
-import {
-  slackConversationTasks,
-  slackMentionTurnEndings,
-} from "../slack/main.ts";
+import { slackConversationTasks } from "../slack/conversation-tasks.ts";
+import { slackMentionTurnEndings } from "../slack/mention-turn-endings.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import { testCatalog } from "./catalog.ts";
 import { releaseOnConnection } from "./releases.ts";
@@ -73,7 +72,7 @@ export type WokenTurnWorld = Awaited<ReturnType<typeof wokenTurnWorld>>;
 export async function wokenTurnWorld(
   client: ReturnType<typeof drizzle>["$client"],
 ) {
-  const db = drizzle(client, { schema }) as unknown as schema.Database;
+  const db = drizzle(client, { schema: tables }) as unknown as schema.Database;
   const world: FollowUpWorld = await followUpWorld(db);
   const place = await followUpPlace(db, world, { unpublished: true });
   const sink = new MemoryLogSink();

@@ -143,7 +143,7 @@ The workspace has one of these. Members use it to link their Slack accounts, and
 2. Click **Allow** in Slack within 10 minutes.
 3. Click **Send me a test** and see whether the DM arrives. Your own Slack account must be linked first.
 
-It tells people about revoked API keys, changes to sign-in methods, new owners and a new primary owner, hidden and deleted conversations, cancelled deletions, and Slack apps to approve. Members cannot turn it off. Key values, the titles and contents of conversations, channel names, and the names of those who spoke in a conversation are never in a notice.
+[The table below](#notices) says what it tells and to whom. Members cannot turn it off. Key values, the titles and contents of conversations, channel names, and the names of those who spoke in a conversation are never in this app's notices.
 
 | What happened to a conversation | Who is told, except whoever did it |
 | --- | --- |
@@ -151,9 +151,47 @@ It tells people about revoked API keys, changes to sign-in methods, new owners a
 | [To be deleted in 7 days](/hidden-conversations#once-deleted) | Those who spoke in it and the primary owner |
 | Its deletion cancelled | Those told of the deletion and the owner who scheduled it |
 
-Those who spoke are the people who wrote to the agent. Those who only read are not told. Someone who spoke only in a session carried on from it is pointed to their own session alone. Nobody is told when a conversation is shown again, or when its content is deleted 7 days later.
+Those who spoke are the people who wrote to the agent. Those who only read are not told. Someone who spoke only in a session carried on from it is pointed to their own session alone. When the deletion is cancelled, or the content is deleted 7 days later, the DM that announced it changes to say so. Nobody is told when a conversation is shown again.
 
 The app does not read channel messages, DMs, email addresses or the member list. If its state is **Disconnected**, click **Reinstall**. To stop using it, click **Disconnect notices** in the **Danger zone**. Members' linked Slack accounts stay.
+
+## Who gets which notice, and where it shows [#notices]
+
+These are all the notices Werft sends to one person. The Werft Notifications app or the agent's own app sends the Slack DM, and the console shows the same text in the **Inbox**. Someone with no linked Slack account still sees it in the console.
+
+- The **Notices** tab keeps a notice for 90 days. One with something left to do stays until someone has done it, and counts in the **All** tab and the menu's number.
+- A notice at the **top of every screen** shows there as one line for 14 days, or until you close it.
+- A notice of work waiting for approval or of a session that ended shows the session's title only to someone who can see that session. No notice shows what a conversation says.
+
+| What happened | Who is told | Sent by | Where in the console |
+| --- | --- | --- | --- |
+| A conversation's deletion is scheduled, cancelled or carried out | The primary owner | Werft | **Notices** tab |
+| An owner schedules or cancels the deletion of a conversation you spoke in, or it is carried out | You | Werft | **Notices** tab |
+| An owner hides a conversation you spoke in | You | Werft | **Notices** tab |
+| Another owner cancels a deletion you scheduled | You | Werft | **Notices** tab |
+| Scheduled deletions are cancelled automatically | The primary owner | Werft | **Notices** tab, top of every screen |
+| Somebody becomes an owner | Owners | Werft | **Notices** tab, top of every screen |
+| You become the primary owner | You | Werft | **Notices** tab, top of every screen |
+| The primary owner role moves from you to somebody else | You | Werft | **Notices** tab, top of every screen |
+| A member's Slack account is deactivated, which ends their access to Werft | Owners | Werft | **Notices** tab |
+| Your company's sign-in service deactivates accounts, or it is unclear whose they are | Owners | Werft | **Notices** tab |
+| The accounts of your company's sign-in service can't be checked | Owners | Werft | **Notices** tab |
+| A way to sign in to your account is added or removed, or the server's operator sets your password | You | Werft | **Notices** tab, top of every screen |
+| An owner revokes your API key | You | Werft | **Notices** tab, top of every screen |
+| The Werft app is disconnected from Slack | The primary owner | Werft | **Notices** tab, top of every screen |
+| A new version needs more Slack permissions, so apps wait for approval | Whoever can approve the apps | Werft | Another inbox tab |
+| A package that sessions installed is found to be malicious | Owners / You | Werft | **Notices** tab |
+| A trial sent from the settings screen | Owners | Werft | — |
+| Lines that look like a secret are found in memory you can edit | You | Werft | **Notices** tab |
+| An agent's work waits for your answer | You | The agent | Another inbox tab |
+| A session you asked for is closed or cut off, can't be saved, or is not confirmed to have finished | You | The agent | Another inbox tab |
+| Work you put 🔔 on finishes | You | The agent | — |
+| You publish an agent for the first time | You | The agent | — |
+| Someone from outside or another organization joins a channel of the agent, or all of them leave | The agent's managers | The agent | **Notices** tab |
+| A repository's file requests Docker | The agent's managers | The agent | Another inbox tab |
+| An agent starts at a lower isolation level than set | The agent's managers | The agent | **Notices** tab |
+| One session keeps getting blocked within a short while | The agent's managers | The agent | **Notices** tab |
+| The addresses you asked for are allowed or refused, or the request is cancelled as the responsible team changed | You | The agent | **Notices** tab |
 
 ## Read next
 

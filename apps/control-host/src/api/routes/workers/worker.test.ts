@@ -17,7 +17,6 @@ import {
   WAITS_FOR_SESSION_REASON,
   WORKER_PROTOCOL_ROUTES,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresSessionUnitOfWork,
   createPostgresWorkerPendingStore,
@@ -32,6 +31,7 @@ import {
   ConnectionLineStalledError,
   RequestDeadlineExceededError,
 } from "@werft-ai/db/pool";
+import * as schema from "@werft-ai/db/schema";
 import {
   insertUnreservedLaunch,
   launchSession,

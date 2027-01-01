@@ -13,6 +13,7 @@ import {
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import {
   createMessageFileService,
   type MessageFileService,
@@ -50,7 +51,7 @@ let withheldPaths: string[] = [];
 
 beforeAll(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as Database;
+  db = drizzle(client, { schema: tables }) as unknown as Database;
   // Only the rows of the files themselves.
   await client.exec("SET session_replication_role = replica");
   service = createMessageFileService({

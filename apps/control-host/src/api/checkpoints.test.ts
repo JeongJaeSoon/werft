@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { type AddressInfo, createServer, type Socket } from "node:net";
 import { PGlite } from "@electric-sql/pglite";
-import * as schema from "@werft-ai/db";
 import {
   CHECKPOINT_OBJECTS_LOST_REASON,
   checkpoints,
@@ -19,6 +18,7 @@ import {
   users,
 } from "@werft-ai/db";
 import { migrate } from "@werft-ai/db/migrate";
+import * as schema from "@werft-ai/db/schema";
 import {
   type CheckpointStore,
   manifestRefFor,

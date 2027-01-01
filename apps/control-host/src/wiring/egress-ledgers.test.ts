@@ -7,8 +7,8 @@ import {
   test,
 } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import * as schema from "@werft-ai/db";
 import { createPostgresWorkerUnitOfWork } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { testBox } from "@werft-ai/db/testing/web-address-key";
 import { createLogger } from "@werft-ai/observability";
 import {

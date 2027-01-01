@@ -15,7 +15,6 @@ import {
   type EgressDenialReason,
   scopesForRole,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresDecisionLog,
   createPostgresEgressAllowRequestStore,
@@ -24,6 +23,7 @@ import {
   createPostgresSlackOutboxStore,
   type Database,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { idOf, person } from "@werft-ai/db/testing/people";

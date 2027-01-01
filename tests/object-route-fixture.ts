@@ -7,6 +7,7 @@ import {
   createPostgresWorkerUnitOfWork,
 } from "@werft-ai/db";
 import { migrate } from "@werft-ai/db/migrate";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
 import {
   confirmExecutionGone,
@@ -86,7 +87,7 @@ export async function startObjectRouteFixture(options: {
   port?: number;
 }): Promise<ObjectRouteFixture> {
   const client = new PGlite();
-  const db = drizzle(client, { schema });
+  const db = drizzle(client, { schema: tables });
   await migrate(db, {
     migrationsFolder: join(import.meta.dir, "..", "packages/db/migrations"),
   });

@@ -16,6 +16,7 @@ import {
   topicsWithCodeChannelsAt,
 } from "./hiding-places.ts";
 import { deletionKey, enqueueMemberNotice } from "./member-notices.ts";
+import { settleDeletionNotices } from "./system-notices.ts";
 
 // Whom the workspace's Slack app tells of a hiding and of a deletion. Nothing
 // said in the conversation goes into a notice, nor who spoke there.
@@ -180,6 +181,7 @@ export async function tellOfBooking(
       kind: "conversation_deletion_scheduled",
       facts: {
         ...facts,
+        booker_id: bookerId,
         place: placeWord(place, found.inTeamTalk),
         short_id: found.nameId.slice(0, 8),
         hidden_id: hiddenId,
@@ -229,24 +231,48 @@ export async function tellOfCancelling(
         AND r.result ->> 'hidden_id' = ${hiddenId}
       ORDER BY r.created_at DESC LIMIT 1`),
   );
-  const told = rowsOf<{ user_id: string; spoke: boolean }>(
+  await settleDeletionNotices(
+    tx,
+    { workspaceId, hiddenId },
+    {
+      state: "cancelled",
+      byUserId: cancelled.cancellerId,
+      returned: returns,
+    },
+  );
+  const told = rowsOf<{
+    user_id: string;
+    told_as: "booker" | "primary_owner" | "speaker";
+  }>(
     await tx.execute(sql`
       SELECT n.user_id::text AS user_id,
-        n.kind = 'conversation_deletion_scheduled_yours' AS spoke
+        CASE n.kind WHEN 'conversation_deletion_scheduled_yours'
+          THEN 'speaker' ELSE 'primary_owner' END AS told_as
       FROM slack_member_notices n
       WHERE n.workspace_id = ${workspaceId}::uuid
         AND n.source_key = ${booked === undefined ? null : deletionKey(hiddenId, new Date(booked.delete_after))}
         AND n.status IN ('sending', 'sent', 'uncertain')
       UNION
-      SELECT m.user_id::text, false FROM memberships m
+      SELECT m.user_id::text, 'booker' FROM memberships m
       WHERE m.workspace_id = ${workspaceId}::uuid AND m.role = 'owner'
         AND m.user_id = ${cancelled.bookerId}::uuid`),
   );
   const talks = await talksIn(tx, cancelled.place, cancelled.held);
-  for (const { user_id, spoke } of told) {
+  const [agent] = rowsOf<{ agent_id: string; agent_name: string }>(
+    await tx.execute(sql`
+      SELECT a.id::text AS agent_id, a.name AS agent_name FROM agents a
+      WHERE a.id = coalesce(
+        (SELECT tp.agent_id FROM conversation_topics tp
+         WHERE tp.id = ${cancelled.place.topicId}::uuid),
+        (SELECT ${agentIdOfRelease(sql`s.agent_release_id`)} FROM sessions s
+         WHERE s.id = ${cancelled.place.sessionId}::uuid))`),
+  );
+  for (const { user_id, told_as } of told) {
     if (user_id === cancelled.cancellerId) continue;
+    const spoke = told_as === "speaker";
     const talk = spoke ? talks.get(user_id) : undefined;
     if (spoke && talk === undefined) continue;
+    const spokenTo = talk ?? agent;
     // What the booking took along of one hidden before is back as well.
     const returned =
       returns ||
@@ -264,6 +290,12 @@ export async function tellOfCancelling(
         short_id:
           talk?.short_id ?? (booked?.name_id ?? cancelled.nameId).slice(0, 8),
         ...(returned ? { returned: true } : {}),
+        told_as,
+        ...(!spoke && { by_id: cancelled.cancellerId }),
+        ...(spokenTo && {
+          agent_id: spokenTo.agent_id,
+          agent_name: spokenTo.agent_name,
+        }),
       },
     });
   }

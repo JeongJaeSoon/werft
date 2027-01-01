@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import type { PostSessionAnswerRequest } from "@werft-ai/contracts";
-import { type Caller, guestUse } from "@werft-ai/platform";
+import { type Caller, guestUse, turnNoApprover } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { guestsAlone } from "./access-control/guest-work.ts";
+import { createPostgresOutsiderReads } from "./access-control/linked-slack-accounts.ts";
+import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import { slackPeopleKinds } from "./surface/schema-slack-people.ts";
@@ -16,6 +18,7 @@ import {
   askingWorld,
   onSlack,
   PERMISSION,
+  QUESTION,
   seenBy,
   toldPerson,
 } from "./testing/asking-session.ts";
@@ -142,6 +145,65 @@ test("in a session kept private too, whose it is may answer only what they may a
   expect(await press(guest, theirs)).toBe("ok");
   const members = await keptPrivate(guest, member);
   expect(await press(member, members)).toBe("ok");
+});
+
+test("a request waits only for someone whose press would be taken", async () => {
+  const outsider = await toldPerson(db, world, "external");
+  const waitsFor = async (by: Caller, at: Asking, request = PERMISSION) => {
+    const [turn] = await db
+      .select({ sequence: schema.turns.sequence })
+      .from(schema.turns)
+      .where(eq(schema.turns.sessionId, at.sessionId));
+    const verdict = await turnNoApprover(
+      {
+        sessions: {
+          ...createPostgresSessionShareStore(db),
+          // The only one the approver table names.
+          approverCandidatePages: async function* () {
+            yield [{ userId: idOf(by), role: "owner", agentRelation: null }];
+          },
+        },
+        outsiders: createPostgresOutsiderReads(db),
+      },
+      {
+        sessionId: at.sessionId,
+        attemptId: at.attemptId,
+        turnId: String(turn?.sequence),
+        kind: request.kind,
+      },
+    );
+    return verdict === null;
+  };
+  const told: Record<string, boolean> = {};
+  for (const admitted of [true, false]) {
+    for (const [asker, askedBy] of Object.entries({ member, guest })) {
+      for (const [name, by] of Object.entries({ member, guest, outsider })) {
+        await allowGuests(db, world.workspaceId, true);
+        const at = await askingSession(db, world, askedBy, PERMISSION);
+        await seenBy(db, at.sessionId, by);
+        await allowGuests(db, world.workspaceId, admitted);
+        const waits = await waitsFor(by, at);
+        expect(await waitsFor(by, at, QUESTION)).toBe(true);
+        expect((await press(by, at, {}, { admitted })) === "ok").toBe(waits);
+        told[`${asker}'s work, ${name}, guests ${admitted ? "on" : "off"}`] =
+          waits;
+      }
+    }
+  }
+  expect(told).toEqual({
+    "member's work, member, guests on": true,
+    "member's work, guest, guests on": false,
+    "member's work, outsider, guests on": false,
+    "guest's work, member, guests on": true,
+    "guest's work, guest, guests on": true,
+    "guest's work, outsider, guests on": true,
+    "member's work, member, guests off": true,
+    "member's work, guest, guests off": false,
+    "member's work, outsider, guests off": false,
+    "guest's work, member, guests off": true,
+    "guest's work, guest, guests off": false,
+    "guest's work, outsider, guests off": true,
+  });
 });
 
 test("a lasting allow is judged apart from the one call", async () => {

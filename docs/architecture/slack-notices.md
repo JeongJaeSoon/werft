@@ -65,10 +65,19 @@ MCP 서버의 계정이 없거나 풀려 일이 멈춘 안내는 부탁한 사�
 
 ## 새 안내를 더하는 법
 
-1. 문구를 ko, en, ja로 더한다(`slack-notices.ts`나 그 안내의 파일).
+1. 문구를 ko, en, ja로 더한다(`packages/contracts/src/domain/`의 `slack-<기능>-notices.ts`. `slack-notices.ts`는 그 파일들을 합치기만 한다).
 2. `SLACK_NOTICE_KINDS`에 한 줄을 더한다. 종류는 위 표의 위에서부터 처음 맞는 것이다. 문구만 있고 이 줄이 없으면 컴파일되지 않는다. 다른 글의 일부이면 `part`다.
 3. 올리는 행에 `tells`로 그 이름을 적는다. `slackNoticeSaid`가 문구와 이름을 함께 돌려준다. 이름이 없으면 `enqueue`가 컴파일되지 않는다.
 4. `enqueue`를 거치지 않고 `slack_outbox`에 직접 쓰는 문장은 `surfaceOutboxSaid`로 감싼다. 감싸지 않으면 `tests/slack-write-paths.test.ts`가 실패한다.
+
+## 한 사람에게 가는 알림
+
+한 사람에게 가는 DM과 수신함의 "알림" 탭, 화면 맨 위의 한 줄은 같은 글이다. 정본은 [`packages/contracts/src/notices`](../../packages/contracts/src/notices/index.ts)의 `NOTICES`다. 알림마다 받을 자격, 사실, 글(ko, en, ja), 목록의 짧은 이름과 아이콘, 열리는 곳, 전에 쓰던 이름(`old`), 콘솔의 어디에 보이는지(`web`)를 한 정의에 적는다.
+
+1. 정의 하나를 더한다. 언어, 열 곳, 목록의 아이콘이 없으면 컴파일되지 않는다.
+2. 상태마다 본보기를 `samples.ts`에 더한다. `notices.test.ts`가 모든 상태를 세 언어로 그리고, 쓰지 않은 사실이 있으면 실패한다.
+3. `system_notices`에는 사람, 에이전트, 세션, 멤버의 메일 주소를 ID로만 저장한다(`byIdAlone`). 이름과 주소와 세션 제목은 보내거나 열 때 `noticesNow`가 받는 사람에게 보이는 것만 채운다. 제목을 말할 수 있는 알림은 `TITLED`에 적은 둘뿐이다. 그 밖의 사실(API 키와 로그인 서비스와 패키지의 이름, 요청한 바깥 주소, 거절하며 적은 사유)은 적은 그대로 저장한다. 기억 파일은 ID, 판, 줄 번호만 저장하고, 열 때 그 사람이 고칠 수 있는 파일만 이름을 채운다(`memorySecretsToTell`). ID를 모르고 이름이나 주소만 아는 사람은 그것을 저장한다. 사람이 적은 글은 제목에 넣지 않고 `{이름}` 자리와 `named`로 따로 준다.
+4. 공개 문서의 표는 `bun scripts/notice-table.ts <ko|en|ja>`가 찍는다. 다르면 `tests/docs-notice-table.test.ts`가 실패한다.
 
 ## Werft 앱의 알림을 받는 사람
 

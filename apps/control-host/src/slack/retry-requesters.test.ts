@@ -17,6 +17,7 @@ import {
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import {
   makeFixtureRelease,
   TEST_CONNECTION_ID,
@@ -38,7 +39,7 @@ import {
 } from "../api/conversation-runtime.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import { turnPickUpCheck } from "../wiring/turn-pick-up-check.ts";
-import { slackMentionTurnEndings } from "./main.ts";
+import { slackMentionTurnEndings } from "./mention-turn-endings.ts";
 
 // The Slack role's own turn-ending pass over the real policy and stores: who
 // asked is judged again before their message is tried again.
@@ -65,7 +66,7 @@ let db: schema.Database;
 
 beforeAll(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as schema.Database;
+  db = drizzle(client, { schema: tables }) as unknown as schema.Database;
 }, 60_000);
 
 // A lease takes any try queued: none is left of the test before.

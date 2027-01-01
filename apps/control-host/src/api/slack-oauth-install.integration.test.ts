@@ -46,6 +46,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
@@ -77,7 +78,7 @@ integration(
   () => {
     let database: TempDatabase;
     let pool: Pool;
-    let db: NodePgDatabase<typeof schema>;
+    let db: NodePgDatabase<typeof tables>;
     let slack: ReturnType<typeof startFakeSlackApi>;
     const key = SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY");
     const finalized: SlackInstalled[] = [];
@@ -86,7 +87,7 @@ integration(
     beforeAll(async () => {
       database = await createTempDatabase({ prefix: "slack_install" });
       pool = new Pool({ connectionString: database.url, max: 4 });
-      db = drizzle(pool, { schema });
+      db = drizzle(pool, { schema: tables });
       slack = startFakeSlackApi({ teamId: "T0INSTALL", userId: "U0INSTALL" });
     }, 60_000);
 

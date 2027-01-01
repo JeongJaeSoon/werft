@@ -13,7 +13,6 @@ import {
   CONFIRMED_HAND_OFF_TOOL,
   type SessionId,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   agentHandoffs,
   createPostgresAccountNeedStore,
@@ -28,6 +27,7 @@ import {
   workspaceMcpConnections,
   workspaceMcpServers,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { idOf } from "@werft-ai/db/testing/people";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
 import {
