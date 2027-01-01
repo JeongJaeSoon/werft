@@ -653,6 +653,7 @@ describe("UsageCostTable", () => {
           costUsd: 0.25,
           conversationUsd: 0,
           unknownCalls: 4,
+          unknownConversationCalls: 0,
           totalUsd: 4.75,
         }}
       />,
@@ -813,6 +814,63 @@ describe("UsageCostTable", () => {
     expect(costs(mixed)).toEqual([
       ["$0.07 이상", "세션 금액 미상 · 대화 $0.07 · 단가 미상 2건"],
       ["금액 미상", "세션 금액 미상 · 대화 $0.00 · 단가 미상 2건"],
+    ]);
+    mixed.unmount();
+    // So have conversations, whose calls of unknown price join the sessions'.
+    const unknownTalk = (usd: string, calls: number) => ({
+      ...talk("0"),
+      cost_usd: usd,
+      unknown_price_calls: {
+        call_count: calls,
+        by_class: { judgment: 0, turn: calls, summary: 0, other: 0 },
+        by_requester: { person: 0, agent: calls },
+      },
+    });
+    const talks = withPlatform(
+      <UsageCostTable
+        label="에이전트별"
+        head="에이전트"
+        by="agent"
+        conversation
+        rows={[
+          {
+            ...row("a1", "triage", "3.00"),
+            conversation: unknownTalk("0.07", 4),
+          },
+          { ...row("a2", "docs", "1.00"), conversation: unknownTalk("0", 5) },
+          { ...row("a3", "quiet", "0"), conversation: unknownTalk("0", 6) },
+          { ...unpriced, key: "a4", conversation: unknownTalk("0", 1) },
+        ]}
+        rest={{
+          count: 2,
+          sessionCount: 2,
+          tokenCount: 90,
+          costUsd: 0.25,
+          conversationUsd: 0,
+          unknownCalls: 0,
+          unknownConversationCalls: 7,
+          totalUsd: 4.75,
+        }}
+      />,
+    );
+    expect(costs(talks)).toEqual([
+      ["$3.07 이상", "세션 $3.00 · 대화 $0.07 · 단가 미상 4건"],
+      ["$1.00 이상", "세션 $1.00 · 대화 금액 미상 · 단가 미상 5건"],
+      ["금액 미상", "세션 $0.00 · 대화 금액 미상 · 단가 미상 6건"],
+      ["금액 미상", "세션 금액 미상 · 대화 금액 미상 · 단가 미상 3건"],
+      ["$0.25 이상", "세션 $0.25 · 대화 금액 미상 · 단가 미상 7건"],
+    ]);
+    expect(
+      [1, 2, 3, 4, 5].map(
+        (i) =>
+          cellsOf(talks, i).at(3)?.querySelector("[tabindex='0']")?.textContent,
+      ),
+    ).toEqual([
+      "$0.07 이상",
+      "금액 미상",
+      "금액 미상",
+      "금액 미상",
+      "금액 미상",
     ]);
   });
 

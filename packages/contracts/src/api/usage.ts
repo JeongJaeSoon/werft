@@ -935,6 +935,26 @@ export const usageConversationCostSchema = z
         agent_usd: costUsdSchema,
       })
       .strict(),
+    // The calls no price is known for, in all and split as the cost is: an
+    // amount of 0 with such calls is unknown, not free. Optional for readers
+    // of an API from before it.
+    unknown_price_calls: z
+      .object({
+        call_count: countSchema,
+        by_class: z
+          .object({
+            judgment: countSchema,
+            turn: countSchema,
+            summary: countSchema,
+            other: countSchema,
+          })
+          .strict(),
+        by_requester: z
+          .object({ person: countSchema, agent: countSchema })
+          .strict(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 

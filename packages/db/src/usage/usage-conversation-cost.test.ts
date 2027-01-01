@@ -572,6 +572,69 @@ describe("conversation call cost on the usage reads", () => {
     ).toEqual([3, 1]);
   });
 
+  test("the breakdown counts the calls of unknown price by class and by side, for the calls its reader sees", async () => {
+    const day = {
+      since: new Date("2026-06-10T00:00:00.000Z"),
+      until: new Date("2026-06-11T00:00:00.000Z"),
+    };
+    const at = "2026-06-10T09:00:00Z";
+    for (const c of [
+      { agent: agentA, cls: "m2" as const, by: me },
+      { agent: agentA, cls: "m1" as const, by: other },
+      { agent: agentA, cls: "summary" as const },
+      { agent: agentB, cls: null, root: "slack_bot" as const },
+      // Priced, and one that never ran: neither is counted.
+      { agent: agentA, cls: "m2" as const, by: me, unpriced: false, cost: 1 },
+      { agent: agentB, cls: "m2" as const, state: "released" as const },
+    ])
+      await call({ at, state: "settled", unpriced: true, ...c });
+    const counts = async (filter: UsageSummaryFilter) => {
+      const { rows, totals } = await createPostgresUsageReader(
+        db,
+      ).usageBreakdown(filter, day, "agent");
+      return [...rows, { key: "all", ...totals }].map((row) => [
+        row.key,
+        row.conversation?.unknownPriceCalls,
+      ]);
+    };
+    const none = { judgment: 0, turn: 0, summary: 0, other: 0 };
+    expect(await counts({ kind: "installation" })).toEqual([
+      [
+        agentA,
+        {
+          callCount: 3,
+          byClass: { judgment: 1, turn: 1, summary: 1, other: 0 },
+          byRequester: { person: 2, agent: 1 },
+        },
+      ],
+      [
+        agentB,
+        {
+          callCount: 1,
+          byClass: { ...none, other: 1 },
+          byRequester: { person: 0, agent: 1 },
+        },
+      ],
+      [
+        "all",
+        {
+          callCount: 4,
+          byClass: { judgment: 1, turn: 1, summary: 1, other: 1 },
+          byRequester: { person: 2, agent: 2 },
+        },
+      ],
+    ]);
+    const mine = {
+      callCount: 1,
+      byClass: { ...none, turn: 1 },
+      byRequester: { person: 1, agent: 0 },
+    };
+    expect(await counts({ kind: "user", ownerId: ws, userId: me })).toEqual([
+      [agentA, mine],
+      ["all", mine],
+    ]);
+  });
+
   test("a period takes a call made at its since and none made at its until or released", async () => {
     const bounds = {
       since: new Date("2026-08-10T00:00:00.000Z"),

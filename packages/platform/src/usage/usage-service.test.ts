@@ -437,6 +437,11 @@ function service(
                   otherUsd: "0",
                 },
                 byRequester: { personUsd: "0.050000", agentUsd: "0.010000" },
+                unknownPriceCalls: {
+                  callCount: 1,
+                  byClass: { judgment: 1, turn: 0, summary: 0, other: 0 },
+                  byRequester: { person: 0, agent: 1 },
+                },
               },
             },
             {
@@ -1647,6 +1652,11 @@ describe("usage service", () => {
         other_usd: "0",
       },
       by_requester: { person_usd: "0.050000", agent_usd: "0.010000" },
+      unknown_price_calls: {
+        call_count: 1,
+        by_class: { judgment: 1, turn: 0, summary: 0, other: 0 },
+        by_requester: { person: 0, agent: 1 },
+      },
     });
   });
 
