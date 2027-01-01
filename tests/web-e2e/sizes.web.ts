@@ -101,13 +101,6 @@ afterAll(async () => {
  * nothing else on the page says it is still to come.
  */
 const COMES_LATE: readonly (readonly [path: RegExp, parts: string[]])[] = [
-  [
-    /^\/my-sessions\?session=/,
-    [
-      '[data-slot="my-session-panel"] [data-slot="copy-button"]',
-      '[data-slot="my-session-panel"] button:has-text("이름 바꾸기")',
-    ],
-  ],
   // The threads of the last message, and what one of them asks.
   [
     /^\/dm\/[^?]*$/,
@@ -258,8 +251,7 @@ describe("one set of sizes on every screen", () => {
         "/account",
         "/agents/new",
         "/audit-log",
-        // Beside a request's command stands the icon that copies it.
-        "/my-sessions?session=3bb67940-0000-4000-8000-000000000000",
+        "/my-sessions",
         "/operations/model-calls",
         "/operations/tools?tool=Read",
         "/operations/usage",
@@ -715,21 +707,6 @@ describe("room", () => {
       on = await startConsole({ fixtures, now: () => NOW });
     });
     afterAll(() => on?.close());
-
-    test("its rename button is whole inside the panel", async () => {
-      const page = await open(`/my-sessions?session=${id}`, 1440, { on });
-      const panel = page.locator('[data-slot="my-session-panel"]');
-      const heading = await box(panel.getByRole("heading").first());
-      expect(heading.height).toBeGreaterThan(48);
-      const button = panel.getByRole("button", { name: "이름 바꾸기" });
-      const [inside, at] = [await box(panel), await box(button)];
-      expect(at.x).toBeGreaterThanOrEqual(heading.x + heading.width);
-      expect(at.x + at.width).toBeLessThanOrEqual(inside.x + inside.width);
-      expect(
-        await button.evaluate((it) => it.scrollWidth <= it.clientWidth),
-      ).toBe(true);
-      await page.context().close();
-    });
 
     test("on a phone the line of a carried conversation still says it was carried", async () => {
       for (const [locale, words] of [

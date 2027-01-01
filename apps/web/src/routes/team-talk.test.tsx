@@ -11,7 +11,7 @@ import {
   readTeamTalkResponseSchema,
   type TeamThread,
 } from "@werft-ai/contracts";
-import { resizeViewport } from "@werft-ai/ui/test-support/dom";
+import { resizeViewport, setupUser } from "@werft-ai/ui/test-support/dom";
 import { dmKo } from "../i18n/dm.ts";
 import { dmTalkEn, dmTalkJa, dmTalkKo } from "../i18n/dm-talk.ts";
 import { agentListItem } from "../test-support/fake-agents.ts";
@@ -275,7 +275,7 @@ describe("팀 대화와 나만의 탭", () => {
   });
 
   test("휴대폰에서 스레드를 열면 탭이 없고, 뒤로 가면 팀 대화로 간다", async () => {
-    resizeViewport(390);
+    await resizeViewport(390);
     try {
       const one = thread("결제 테스트 고치기");
       renderAt(`${TEAM}&session=${one.session.id}`, {
@@ -294,7 +294,7 @@ describe("팀 대화와 나만의 탭", () => {
         ).toContain(TEAM),
       );
     } finally {
-      resizeViewport(1440);
+      await resizeViewport(1440);
     }
   });
 });
@@ -630,6 +630,55 @@ describe("세션의 주소", () => {
     expect(history.location.href).toBe(address);
   });
 
+  describe.each([1440, 390])("너비 %i의 목록에서 누른 줄", (width) => {
+    test.each([
+      ["/my-sessions", "이름", conversationOf(), THREAD_AT],
+      ["/my-sessions", "빈 곳", conversationOf(), THREAD_AT],
+      ["/my-sessions", "이름", conversationOf({}, null), `/sessions/${ONE}`],
+      ["/sessions", "이름", conversationOf(), THREAD_AT],
+      ["/sessions", "빈 곳", conversationOf(), THREAD_AT],
+      ["/sessions", "이름", conversationOf({}, null), `/sessions/${ONE}`],
+    ])("%s의 %s은 그 일을 바로 연다", async (list, part, around, to) => {
+      await resizeViewport(width);
+      try {
+        const { history } = renderAt(list, {
+          ...routes(around),
+          "GET /v1/sessions": () =>
+            json(200, {
+              items: [
+                { ...workSession("결제 테스트 고치기", "idle"), id: ONE },
+              ],
+              next_cursor: null,
+            }),
+        });
+        const link = await waitFor(() => {
+          const found = document.querySelector<HTMLElement>(
+            `table a[href="/sessions/${ONE}"]`,
+          );
+          if (found === null) throw new Error("no row yet");
+          return found;
+        });
+        await (await setupUser()).click(
+          part === "이름"
+            ? link
+            : (link.closest("tr")?.lastElementChild as HTMLElement),
+        );
+        await waitFor(() => expect(history.location.href).toBe(to));
+        if (to === THREAD_AT) await side();
+        else
+          await screen.findByRole("heading", {
+            level: 1,
+            name: /결제 테스트 고치기/,
+          });
+        // One press was enough, and nothing opened over the list before it.
+        expect(history.length).toBe(2);
+        expect(document.querySelectorAll("[role=dialog]").length).toBe(0);
+      } finally {
+        await resizeViewport(1440);
+      }
+    });
+  });
+
   test("에이전트를 읽지 못해도 한 번 그린 세션은 그대로 있다", async () => {
     // What tells that an owner stopped it reads the agent again.
     const { api } = renderAt(`/sessions/${ONE}`, {
@@ -660,7 +709,7 @@ describe("세션의 주소", () => {
     });
 
   test("휴대폰에서 목록으로 들어온 스레드는 그 목록으로, 링크로 바로 연 스레드는 그 대화로 돌아간다", async () => {
-    resizeViewport(390);
+    await resizeViewport(390);
     try {
       const { history } = renderAt(
         "/my-sessions?status=running",
@@ -678,7 +727,7 @@ describe("세션의 주소", () => {
       await waitFor(() => expect(linked.history.location.href).toBe(THREAD_AT));
       await waitFor(async () => expect(await back()).toBe(TEAM));
     } finally {
-      resizeViewport(1440);
+      await resizeViewport(1440);
     }
   });
 });

@@ -1,10 +1,10 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   SESSION_STATE_VALUES,
   type SessionSummary,
   sessionStateOf,
 } from "@werft-ai/contracts";
-import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { json, me } from "../test-support/fake-api.ts";
 import {
   followUp,
@@ -13,37 +13,12 @@ import {
   waitEvent,
   watchServer,
 } from "../test-support/fake-watches.ts";
-import {
-  workAgent,
-  workSession,
-  workSessionDetail,
-} from "../test-support/fake-work.ts";
+import { workAgent, workSession } from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 import { rowMenuOf } from "../test-support/session-parts.ts";
 import { mySessionsSearch } from "./my-sessions.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
-
-const realResizeObserver = globalThis.ResizeObserver;
-afterEach(() => {
-  setViewport({ width: 1440, height: 900 });
-  globalThis.ResizeObserver = realResizeObserver;
-});
-
-/** happy-dom lays nothing out: this tells the layout how wide it is. */
-const frameOf = (width: number) =>
-  class {
-    constructor(private readonly heard: ResizeObserverCallback) {}
-    observe(target: Element) {
-      if (target.getAttribute("data-slot") !== "detail-layout") return;
-      this.heard(
-        [{ contentRect: { width } } as ResizeObserverEntry],
-        this as unknown as ResizeObserver,
-      );
-    }
-    unobserve() {}
-    disconnect() {}
-  } as unknown as typeof ResizeObserver;
 
 const session = (
   title: string,
@@ -121,8 +96,6 @@ const tabs = () =>
   screen
     .getAllByRole("tab")
     .map((tab) => tab.textContent?.replace(/\s+/g, " ").trim());
-const panel = () =>
-  within(document.querySelector("[data-slot=my-session-panel]") as HTMLElement);
 
 describe("my sessions (/my-sessions)", () => {
   for (const [locale, title, intro] of [
@@ -168,7 +141,7 @@ describe("my sessions (/my-sessions)", () => {
     );
   });
 
-  test("the watching tab lists what is watched with its count, and neither the table nor the panel", async () => {
+  test("the watching tab lists what is watched with its count, and not the table", async () => {
     const watched = session("웹훅 고치기", "idle");
     const { routes } = server([watched, session("다른 일", "idle")]);
     renderAt("/my-sessions", {
@@ -190,7 +163,6 @@ describe("my sessions (/my-sessions)", () => {
     const user = await setupUser();
     await user.click(screen.getByRole("tab", { name: /추적 중인 작업\s*2/ }));
     await waitFor(() => expect(screen.queryByRole("table")).toBeNull());
-    expect(document.querySelector("[data-slot=my-session-panel]")).toBeNull();
     const list = within(
       screen.getByRole("region", { name: "추적 중인 작업" }),
     ).getAllByRole("listitem");
@@ -364,7 +336,6 @@ describe("my sessions (/my-sessions)", () => {
       ).toEqual([true, false]),
     );
     expect(tabs().some((tab) => tab?.startsWith("답변 대기"))).toBe(false);
-    expect(panel().getByRole("link", { name: "세션 열기" })).toBeTruthy();
   });
 
   test("picking an agent keeps to my sessions with it, in the list and in the tabs' counts, through a change of tab", async () => {
@@ -411,7 +382,7 @@ describe("my sessions (/my-sessions)", () => {
     );
     const row = within(await table()).getAllByRole("row")[1] as HTMLElement;
     expect(row.querySelector("[data-slot=hidden-agent]") === null).toBe(false);
-    expect(panel().getByText("볼 수 없는 에이전트")).toBeTruthy();
+    expect(row.textContent).toContain("볼 수 없는 에이전트");
   });
 
   test("the done tab loads ended sessions at once", async () => {
@@ -497,118 +468,6 @@ describe("my sessions (/my-sessions)", () => {
     expect(
       await screen.findByText(/^아직 세션이 없습니다\. 에이전트에게/),
     ).toBeTruthy();
-    expect(document.querySelectorAll("[data-slot=detail-panel]")).toHaveLength(
-      0,
-    );
-  });
-
-  test("a picked row's details show beside the list and take the keyboard", async () => {
-    globalThis.ResizeObserver = frameOf(1400);
-    const user = await setupUser();
-    const { history } = renderAt("/my-sessions", server(five()).routes);
-    // The first row is picked to begin with, and focus stays on the page.
-    await waitFor(() =>
-      expect(panel().getByRole("heading").textContent).toBe("답을 기다림"),
-    );
-    expect(document.activeElement?.tagName).toBe("BODY");
-    await user.click(
-      within(await table()).getByRole("link", { name: "일하는 중" }),
-    );
-    await waitFor(() =>
-      expect(document.activeElement?.textContent).toBe("일하는 중"),
-    );
-    expect(document.activeElement?.tagName).toBe("H2");
-    expect(history.location.pathname).toBe("/my-sessions");
-    expect(
-      panel().getByRole("link", { name: "대화 열기" }).getAttribute("href"),
-    ).toMatch(/^\/sessions\//);
-  });
-
-  test("the panel says who sees the session and what happened, and renames it for who may", async () => {
-    globalThis.ResizeObserver = frameOf(1400);
-    const mine = session("일하는 중", "running");
-    const other = session("남의 일", "running");
-    const at = (id: string, renamable: boolean, one: SessionSummary) => ({
-      [`GET /v1/sessions/${id}`]: () =>
-        json(200, { ...workSessionDetail(one), renamable }),
-      [`GET /v1/sessions/${id}/share`]: () =>
-        json(200, {
-          session_id: id,
-          scope: "private",
-          user_ids: [],
-          team_ids: [],
-          revision: 1,
-          updated_by: null,
-          updated_at: null,
-          audience_limited: false,
-        }),
-      [`GET /v1/sessions/${id}/turns`]: () =>
-        json(200, {
-          items: [
-            {
-              turn_id: "1",
-              session_id: id,
-              status: "running",
-              message: "시작해 줘",
-              channel: "web",
-              created_by: one.created_by,
-              slack_permalink: null,
-              terminal_reason: null,
-              checkpoint_revision: null,
-              created_at: one.created_at,
-              started_at: one.created_at,
-              ended_at: null,
-            },
-          ],
-          next_cursor: null,
-        }),
-    });
-    const user = await setupUser();
-    renderAt("/my-sessions", {
-      ...server([mine, other]).routes,
-      ...at(mine.id, true, mine),
-      ...at(other.id, false, other),
-    });
-    await waitFor(() =>
-      expect(
-        panel().queryAllByRole("button", { name: /이름 바꾸기/ }),
-      ).toHaveLength(1),
-    );
-    await waitFor(() =>
-      expect(panel().queryAllByText("나만 보기")).toHaveLength(1),
-    );
-    await waitFor(() =>
-      expect(panel().queryAllByText("세션 시작")).toHaveLength(1),
-    );
-    await user.click(
-      within(await table()).getByRole("link", { name: "남의 일" }),
-    );
-    await waitFor(() =>
-      expect(panel().queryAllByText("나만 보기")).toHaveLength(1),
-    );
-    expect(
-      panel().queryAllByRole("button", { name: /이름 바꾸기/ }),
-    ).toHaveLength(0);
-  });
-
-  test("on a phone the picked row opens as a sheet, and closing it gives the row focus back", async () => {
-    setViewport({ width: 390, height: 844 });
-    globalThis.ResizeObserver = frameOf(358);
-    const user = await setupUser();
-    renderAt("/my-sessions", server(five()).routes);
-    const link = within(await table()).getByRole("link", {
-      name: "일하는 중",
-    });
-    await user.click(link);
-    const sheet = await screen.findByRole("dialog", { name: "상세" });
-    expect(
-      within(sheet).getByRole("heading", { name: "일하는 중" }).tagName,
-    ).toBe("H2");
-    await user.keyboard("{Escape}");
-    await waitFor(() =>
-      expect(document.activeElement?.textContent).toBe("일하는 중"),
-    );
-    expect(document.activeElement?.tagName).toBe("A");
   });
 
   test("each row takes one Tab stop, and its menu beside it", async () => {
@@ -624,7 +483,7 @@ describe("my sessions (/my-sessions)", () => {
     }
   });
 
-  test("a row's menu asks what may be done only once opened, hides in place without picking the row, and takes it back", async () => {
+  test("a row's menu asks what may be done only once opened, hides in place without opening the row, and takes it back", async () => {
     const sessions = [...five()];
     const gone = sessions[2] as SessionSummary;
     const id = crypto.randomUUID();
@@ -663,10 +522,6 @@ describe("my sessions (/my-sessions)", () => {
     const all = await titles();
     const asks = () =>
       app.api.calls.filter(({ path }) => path === "/v1/conversation-hiding");
-    const picked = () =>
-      document.querySelector("tr[data-selected] a")?.textContent;
-    const before = picked();
-    expect(before).toBe("답을 기다림");
     expect(asks()).toHaveLength(0);
     const menu = await rowMenuOf("줄 서 있음");
     expect(asks()).toHaveLength(1);
@@ -679,7 +534,6 @@ describe("my sessions (/my-sessions)", () => {
       expect(await titles()).toEqual(all.filter((one) => one !== "줄 서 있음")),
     );
     expect(app.history.location.pathname).toBe("/my-sessions");
-    expect(picked()).toBe(before);
     await user.click(await screen.findByRole("button", { name: "되돌리기" }));
     await waitFor(async () => expect(await titles()).toEqual(all));
   });

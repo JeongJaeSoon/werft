@@ -34,12 +34,6 @@ export {
   type SessionDetailTab,
   type SessionOutputsSummary,
 } from "./session-detail.tsx";
-export {
-  type SessionGlanceProps,
-  SessionGlanceRecord,
-  SessionGlanceRename,
-  SessionGlanceShare,
-} from "./session-glance.tsx";
 export type { SessionHostMenu } from "./session-host-menu.ts";
 export { CarryingSessionInfo } from "./session-info.tsx";
 export {

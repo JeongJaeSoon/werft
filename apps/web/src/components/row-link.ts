@@ -8,6 +8,17 @@ export const isPlainClick = (event: MouseEvent) =>
   !event.shiftKey &&
   !event.altKey;
 
+/**
+ * A table row opens what its first link does, for rows whose other cells say
+ * more on hover than a link stretched over them would let through.
+ */
+export function openRow(event: MouseEvent<HTMLElement>) {
+  const on = event.target as HTMLElement;
+  // A press in its menu's window comes up to the row as well.
+  if (on.closest("a, button") || !event.currentTarget.contains(on)) return;
+  if (isPlainClick(event)) event.currentTarget.querySelector("a")?.click();
+}
+
 // A row or card that opens as a whole: its one name link's box stretches
 // over it, so the link, its name and its one Tab stop stay as they were, and
 // its keyboard ring is drawn around the row. `!` because styles.css rings

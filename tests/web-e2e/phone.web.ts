@@ -298,8 +298,6 @@ const SCREENS = [
 const PAGES: Readonly<Record<string, string>> = {
   "an inbox request":
     "/inbox?request=3e2f5724-0000-4000-8000-000000000000%3Areq-4",
-  "one of my sessions":
-    "/my-sessions?session=3bb67940-0000-4000-8000-000000000000",
   "a team": `/teams?team=${TEAM}`,
   "an audit record": `/audit-log?event=decision:${EVENT}`,
   "a session's facts": `${SESSION}?panel=open`,

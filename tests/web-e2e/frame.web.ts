@@ -295,7 +295,7 @@ function broken(width: number): string[] {
     (part) =>
       part.matches("button, a") &&
       !part.closest("[role=dialog], [data-slot=request-answers]") &&
-      !["/inbox", "/my-sessions"].includes(location.pathname) &&
+      location.pathname !== "/inbox" &&
       !location.pathname.startsWith("/settings/workspace/integrations/"),
   );
   if (blue.length > 1)
@@ -579,11 +579,6 @@ describe("one frame on every screen of the menus", () => {
       const stands = [
         [TALK, "[data-slot=talk-layout] > section > *", side],
         [SESSION, "[data-slot=detail-panel]", side],
-        [
-          `/my-sessions?session=${SESSION.slice("/sessions/".length)}`,
-          "[data-slot=detail-panel]",
-          side,
-        ],
         [ROLES, "[data-slot=detail-panel]", side],
         ["/audit-log", "[data-slot=detail-panel]", side],
         [AGENT, '[data-slot=section]:has(a[href*="tab=permissions"])', side],

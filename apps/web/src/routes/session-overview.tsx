@@ -33,6 +33,7 @@ import {
 } from "@werft-ai/ui";
 import { Fragment } from "react";
 import { SessionRowMenu } from "../components/conversation-menu.tsx";
+import { openRow } from "../components/row-link.ts";
 import { isLate, LATE, useWaitText } from "../components/wait-time.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 import { scheduleText } from "./agent-detail/routines.tsx";
@@ -204,7 +205,7 @@ export function WaitWords({
 }
 
 /** Who asked for a session, as its page says it: a routine for one a routine began. */
-export function useSessionRequester(): (
+function useSessionRequester(): (
   session: SessionSummary,
 ) => string | undefined {
   const { t } = useI18n();
@@ -216,11 +217,7 @@ export function useSessionRequester(): (
 }
 
 /** Who asked for a session, a person with their photo; nothing where nobody is known. */
-export function SessionRequester({
-  session,
-}: {
-  readonly session: SessionSummary;
-}) {
+function SessionRequester({ session }: { readonly session: SessionSummary }) {
   const name = useSessionRequester()(session);
   if (name === undefined) return null;
   const person =
@@ -242,7 +239,7 @@ export function SessionRequester({
 }
 
 /** Where a session was started: its routine's times, else the surface and its Slack channel. */
-export function useSessionSource(): (session: SessionSummary) => string {
+function useSessionSource(): (session: SessionSummary) => string {
   const { t, locale } = useI18n();
   return (session) => {
     const routine = session.routine_source;
@@ -318,7 +315,12 @@ function Row({
       (AT_WORK.has(state) ? t("sessionList.inProgress") : unknown))
     );
   return (
-    <TableRow data-slot="session-admin-row" data-status={session.status}>
+    <TableRow
+      data-slot="session-admin-row"
+      data-status={session.status}
+      className="cursor-pointer"
+      onClick={openRow}
+    >
       <TableCell
         lead={session.agent ? <AgentFace agent={session.agent} /> : <span />}
         leadOnPhone
