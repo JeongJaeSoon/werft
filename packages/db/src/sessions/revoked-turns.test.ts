@@ -34,11 +34,11 @@ import {
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { recordingDatabase } from "../testing/a2-statements.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import { checkpointOf, testWorkerGateway } from "../testing/gateway.ts";
 import { allowOf, memberManageAllow } from "../testing/member-manage-allow.ts";
 import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
+import { recordingDatabase } from "../testing/recording-database.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import {
   claimLaunch,

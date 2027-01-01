@@ -1324,7 +1324,10 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
   };
 
   for (const [whose, { stop, reenable }] of Object.entries(stops)) {
+    // The workspace's stop is read and marked where the agent's is.
+    const again = whose === "workspace";
     for (const [when, bring] of Object.entries(TIMES)) {
+      if (again && when !== "while the post waited to go") continue;
       test(`an emergency stop of the ${whose} ${when}, and none goes once it ends`, async () => {
         const at = await work();
         await answered(at, FOUND);
@@ -1367,6 +1370,8 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
       });
     }
 
+    if (again) continue;
+
     test(`an emergency stop of the ${whose} between two files keeps the bytes of the second`, async () => {
       const at = await work();
       await answered(at, { "out/a.csv": "clear", "out/b.csv": "clear" });
@@ -1400,12 +1405,16 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
       ]);
     });
 
-    test.each([
-      ["neither", false, true, null],
-      ["the stop", true, true, "emergency_stopped"],
-      ["calls turned off", false, false, "channel_shared"],
-      ["both", true, false, "emergency_stopped"],
-    ] as const)(
+    test.each(
+      (
+        [
+          ["neither", false, true, null],
+          ["the stop", true, true, "emergency_stopped"],
+          ["calls turned off", false, false, "channel_shared"],
+          ["both", true, false, "emergency_stopped"],
+        ] as const
+      ).filter(([, stopped]) => stopped || whose === "agent"),
+    )(
       `in a shared channel, with %s of an emergency stop of the ${whose} and calls turned off there, an answer and its files go only with neither`,
       async (_name, stopped, on, code) => {
         await sharedBefore(true);

@@ -240,10 +240,9 @@ export type WorkspaceMcpHeldToolList = Omit<
    */
   on?: readonly string[];
   /**
-   * Its account was disconnected and the list still shows, while this is the
-   * connection's generation: any later write to the connection hides it. Absent
-   * where the agent went to another managing team, whose own the account never
-   * was.
+   * The connection's generation up to which the list is of those who have it
+   * now, past a disconnect or another credential. It stays behind where the
+   * agent went to another managing team, whose own the account never was.
    */
   kept?: number;
   generation: number;
@@ -512,7 +511,8 @@ export interface WorkspaceMcpServerStore {
    * read by itself: for an agent's connection only.
    *
    * `changes` is how it differs from the list before, with a receipt when it
-   * does; null on a first read. What the change turns off is
+   * does; null on a first read. A list before of the team an agent had then is
+   * not named: everything is `added`. What the change turns off is
    * `mcpToolsOffAfter`'s to say. One not read to its end leaves a whole one
    * before it as it was (`unfinished`).
    */

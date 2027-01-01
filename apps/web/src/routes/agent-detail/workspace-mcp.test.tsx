@@ -393,6 +393,52 @@ describe("에이전트 계정 연결", () => {
     },
   );
 
+  test.each([
+    [3, "전에 읽은 목록을 그대로 둡니다. 잠시 뒤 다시 읽어 주세요."],
+    [
+      null,
+      "끝까지 읽을 때까지 이 계정의 도구는 쓸 수 없습니다. 잠시 뒤 다시 읽어 주세요.",
+    ],
+  ])(
+    "reading again that stops short says whether a list stays: %p tools",
+    async (tool_count, says) => {
+      const items = [
+        server(1, { agent_connection: own({ state: "active", tool_count }) }),
+      ];
+      renderAt(ACCESS, {
+        ...agentServer().routes,
+        "GET /v1/auth/me": () => json(200, me()),
+        [`GET ${SERVERS}`]: () => json(200, { items }),
+        [`POST ${SERVERS}/${id(1)}/tools/refresh`]: () => {
+          const agent_connection = own({
+            state: "active",
+            tool_count,
+            tool_changes: {
+              added: [],
+              now_writes: [],
+              now_reads: [],
+              removed: [],
+              unfinished: true,
+            },
+          });
+          return json(200, {
+            servers: { items: [server(1, { agent_connection })] },
+          });
+        },
+      });
+      const user = await setupUser();
+      const mcp = await section();
+      await user.click(
+        within(mcp).getByRole("button", {
+          name: ko("agentMcpConnection.refreshFor", "srv-1"),
+        }),
+      );
+      expect(
+        (await screen.findByText(/도구 목록을 끝까지 읽지 못/)).textContent,
+      ).toEndWith(says);
+    },
+  );
+
   test("a server whose account must be connected again is open from the start; the others wait for a press", async () => {
     renderAt(ACCESS, {
       ...agentServer().routes,

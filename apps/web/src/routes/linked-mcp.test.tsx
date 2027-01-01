@@ -521,6 +521,37 @@ describe("연동 계정의 MCP 서버", () => {
     ).toBeNull();
   });
 
+  test.each([
+    [3, "전에 읽은 목록을 그대로 둡니다"],
+    [null, "이 계정의 도구는 쓸 수 없습니다"],
+  ])(
+    "reading again that stops short says whether a list stays: %p tools",
+    async (tool_count, says) => {
+      renderAt("/account", {
+        ...routes([signedIn({ tool_count })]),
+        [`POST ${LIST}/${DOCS}/tools/refresh`]: () =>
+          json(200, {
+            ...signedIn({ tool_count }),
+            tool_changes: {
+              added: [],
+              now_writes: [],
+              now_reads: [],
+              removed: [],
+              unfinished: true,
+            },
+          }),
+      });
+      const user = await setupUser();
+      const details = await openRow(user, "docs");
+      await user.click(
+        within(details).getByRole("button", { name: "도구 다시 읽기" }),
+      );
+      expect(
+        (await screen.findByText(/도구 목록을 끝까지 읽지 못/)).textContent,
+      ).toContain(says);
+    },
+  );
+
   test("the person's sign-in finishes on their own connection and comes back here", async () => {
     markMcpSignIn(DOCS, { kind: "person" });
     const { api, history } = renderAt(
