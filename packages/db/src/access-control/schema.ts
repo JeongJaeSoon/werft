@@ -80,6 +80,7 @@ export const users = pgTable(
     // Account suspension. Losing one workspace is memberships.disabled_at, a
     // different thing.
     disabledAt: timestamp("disabled_at", { withTimezone: true }),
+    disabledBy: uuid("disabled_by").references((): AnyPgColumn => users.id),
     // Null until the console saves one; Slack then tells them in English.
     locale: text().$type<UserLocale>(),
     /**
@@ -124,6 +125,8 @@ export const memberships = pgTable(
     // What disabled them; null while they are not, and for one disabled
     // before it was kept. No check: a new way in needs no migration.
     disabledVia: text("disabled_via").$type<AccessEndedBy>(),
+    // Who did, where a manager is what disabled them.
+    disabledBy: uuid("disabled_by").references(() => users.id),
     // When what was theirs last ended with their access, here or in the whole
     // account. Older than the disable, or null: a build that ended less did it.
     cutOffAt: timestamp("cut_off_at", { withTimezone: true }),
