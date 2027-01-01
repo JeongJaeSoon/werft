@@ -24104,6 +24104,9 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "in_slack": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -24589,6 +24592,9 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "in_slack": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -145349,7 +145355,7 @@
           "Sessions"
         ],
         "summary": "What hiding or deleting a conversation would take with it",
-        "description": "Signed in. `conversation` names one: the id of a session of it or of its topic, the console address of the session, a link to a Slack message in it, or the first eight characters of a session's id. A talk with an agent is one conversation and each thread of it another. `hide_refusal` and `delete_refusal` are null where the caller may, and otherwise say why not; `justification_required` is true where either takes a `justification`. A conversation the caller may see answers with its place, the sessions of it that they may see, and what stays elsewhere. One they may not see answers `conversation: null` to an owner, for a whole id or link; anyone else, and eight characters, get the `404` of one that is not there. `state: hidden` is a conversation hidden already. A session hidden along with the conversation it went on from can still be deleted on its own: `already_hidden` is then true, and it cannot be hidden again. A session opened in a channel's thread names that thread, and what the caller may do is judged by the thread. It changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "Signed in. `conversation` names one: the id of a session of it or of its topic, the console address of the session, the link the console copies for a 1:1 or a thread of it, a link to a Slack message in it, or the first eight characters of a session's id. A talk with an agent is one conversation and each thread of it another. `hide_refusal` and `delete_refusal` are null where the caller may, and otherwise say why not; `justification_required` is true where either takes a `justification`. A conversation the caller may see answers with its place, the sessions of it that they may see, and what stays elsewhere. One they may not see answers `conversation: null` to an owner, for a whole id or link; anyone else, and eight characters, get the `404` of one that is not there. `state: hidden` is a conversation hidden already. A session hidden along with the conversation it went on from can still be deleted on its own: `already_hidden` is then true, and it cannot be hidden again. A session opened in a channel's thread names that thread, and what the caller may do is judged by the thread. It changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []

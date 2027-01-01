@@ -54,7 +54,11 @@ export function hidingRefOf(pasted: string): HidingRef | null {
   if (/^[0-9a-f]{8}$/.test(lower)) {
     return { by: "session_prefix", prefix: lower };
   }
-  const id = UUID.exec(lower)?.[0];
+  // A 1:1's address names the agent first, which is not what was asked about.
+  const named = /\/dm\//.test(lower)
+    ? (/[?&]topic=([^&#]*)/.exec(lower)?.[1] ?? "")
+    : lower;
+  const id = UUID.exec(named)?.[0];
   return id === undefined ? null : { by: "id", id };
 }
 
@@ -78,6 +82,7 @@ const conversationView = (
       place.channelId && place.threadTs
         ? slackMessageUrl(place.channelId, place.threadTs)
         : null,
+    in_slack: place.inSlack,
   },
   title: found.title,
   agent_id: found.agentId as HidingConversationView["agent_id"],

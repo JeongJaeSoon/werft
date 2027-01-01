@@ -172,6 +172,8 @@ export type NoticedConversation = {
   /** Null for a person who may not see the agent as it is sent. */
   agent_name: string | null;
   place: "dm" | "thread" | "web";
+  /** What they wrote may stand in Slack; absent on one an earlier release made. */
+  in_slack?: boolean;
   /** The start of a session's id, as the console shows it. */
   short_id: string;
 };

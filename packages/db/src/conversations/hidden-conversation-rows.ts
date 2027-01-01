@@ -2,12 +2,27 @@ import type {
   ConversationDeleteReason,
   HiddenConversationReason,
 } from "@werft-ai/contracts";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 // The writes of a hiding, for the module that hides a conversation with its
 // sessions.
+
+/**
+ * Whether something written in the topic stands in Slack: a message taken
+ * from there or posted there from the web. Nothing once it is deleted.
+ */
+export const topicInSlack = (topicId: SQL): SQL =>
+  sql`(EXISTS (SELECT 1 FROM conversation_inputs si
+      WHERE si.topic_id = ${topicId} AND si.slack_ts IS NOT NULL)
+    OR EXISTS (SELECT 1 FROM conversation_turns st
+      JOIN conversation_engagements se ON se.conversation_turn_id = st.id
+      WHERE st.topic_id = ${topicId}))`;
+
+/** Whether what was said in the hiding `hc` stands in Slack. */
+export const hiddenInSlack = sql`coalesce(hc.in_slack,
+  hc.slack_thread_ts IS NOT NULL OR ${topicInSlack(sql`hc.topic_id`)})`;
 
 export async function insertHiddenConversation(
   tx: Database,
@@ -26,11 +41,12 @@ export async function insertHiddenConversation(
 ): Promise<void> {
   await tx.execute(sql`
     INSERT INTO hidden_conversations (id, workspace_id, session_id, topic_id,
-      slack_team_id, slack_channel_id, slack_thread_ts, state, reason,
+      slack_team_id, slack_channel_id, slack_thread_ts, in_slack, state, reason,
       hidden_by_user_id, hider_saw, hidden_at)
     VALUES (${row.id}::uuid, ${row.workspaceId}::uuid, ${row.sessionId}::uuid,
       ${row.topicId}::uuid, ${row.thread?.teamId ?? null},
       ${row.thread?.channelId ?? null}, ${row.thread?.threadTs ?? null},
+      ${row.thread !== null} OR ${topicInSlack(sql`${row.topicId}::uuid`)},
       'hidden', ${row.reason}, ${row.userId}::uuid, ${row.saw},
       ${row.at.toISOString()}::timestamptz)`);
 }

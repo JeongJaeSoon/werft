@@ -141,9 +141,11 @@ export {
   advanceHiddenDeletion,
   clearHiddenDeletion,
   deleteHiddenConversation,
+  hiddenInSlack,
   insertHiddenConversation,
   releaseHiddenDeletions,
   setHiddenDeletion,
+  topicInSlack,
 } from "./hidden-conversation-rows.ts";
 export {
   codeChannelHidingOf,

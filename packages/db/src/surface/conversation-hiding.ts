@@ -51,6 +51,7 @@ import {
   deleteHiddenConversation,
   dropTopicSummariesOfTopics,
   endFloorsOf,
+  hiddenInSlack,
   insertHiddenConversation,
   lockThreadHiding,
   resumeClosedTalk,
@@ -189,14 +190,17 @@ const ofPlace = ({ workspaceId, thread, topicId, sessionId }: HidingPlace) =>
 async function hidingAt(
   db: Database,
   place: HidingPlace,
-): Promise<(HiddenRow & { far: boolean }) | null> {
+): Promise<(HiddenRow & { far: boolean; stands_in_slack: boolean }) | null> {
   const at = ofPlace(place);
   const holds = sql`hc.id = ANY(ARRAY(SELECT hs.hidden_id
     FROM hidden_sessions hs WHERE hs.session_id = ${place.sessionId}::uuid))`;
-  const [row] = rowsOf<HiddenRow & { ended: boolean; far: boolean }>(
+  const [row] = rowsOf<
+    HiddenRow & { ended: boolean; far: boolean; stands_in_slack: boolean }
+  >(
     await db.execute(sql`
       SELECT * FROM (
         SELECT hc.*, hc.hidden_at::text AS hidden_at_text,
+          ${hiddenInSlack} AS stands_in_slack,
           hc.state = 'deleted' AND NOT ${holds} AS ended,
           (${at}) IS NOT TRUE AS far, ${holds} AS held
         FROM hidden_conversations hc WHERE (${at}) OR ${holds}
@@ -1266,7 +1270,7 @@ export function createPostgresConversationHiding(
             row.state === "deleting" || row.state === "deleted"
               ? row.state
               : null,
-          inSlack: row.slack_thread_ts !== null,
+          inSlack: row.stands_in_slack,
         },
       };
     },

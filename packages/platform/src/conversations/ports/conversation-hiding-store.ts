@@ -30,6 +30,8 @@ export type HidingPlaceView = {
   kind: "channel" | "private_channel" | "dm" | "routine" | "web";
   channelId: string | null;
   threadTs: string | null;
+  /** Something written in it stands in Slack: a 1:1's may, in no thread. */
+  inSlack: boolean;
 };
 
 export type HidingSession = {

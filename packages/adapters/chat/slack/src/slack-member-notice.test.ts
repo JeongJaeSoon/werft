@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { UserLocale } from "@werft-ai/contracts";
 import type {
   MemberNotice,
   MemberNoticeClaim,
@@ -227,6 +228,37 @@ describe("what a notice says", () => {
       "ja",
       "会話の 1 つをオーナーが非表示にしました\n문서 との DMの 1 つをオーナーが非表示にしました（セッション ID 0a1b2c3d）。コンソールでは見られなくなり、エージェントも読みません。Slack に書いたメッセージは残っているので、必要なら自分で削除してください。再度見る必要がある場合は、オーナーにセッション ID を伝えてください。",
     ],
+    ...(
+      [
+        [
+          "ko",
+          "대화 하나를 오너가 삭제합니다\n문서 에이전트와 나눈 DM 하나의 삭제를 오너가 예약했습니다(세션 ID 0a1b2c3d). 이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다. 그대로 두어야 하면 오너에게 세션 ID를 알려 주세요. <!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>까지 오너가 취소할 수 있고, 그 뒤에는 되돌릴 수 없습니다.",
+        ],
+        [
+          "en",
+          "An owner is deleting one of your conversations\nAn owner scheduled the deletion of a DM with 문서 (session ID 0a1b2c3d). You can no longer see it in the console, and the agent no longer reads it. If it has to stay, give an owner the session ID. An owner can cancel it until <!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>; after that it cannot be undone.",
+        ],
+        [
+          "ja",
+          "会話の 1 つをオーナーが削除します\n문서 との DMの 1 つの削除をオーナーが予約しました（セッション ID 0a1b2c3d）。コンソールでは見られなくなり、エージェントも読みません。残す必要がある場合は、オーナーにセッション ID を伝えてください。<!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>まではオーナーが取り消せます。その後は元に戻せません。",
+        ],
+      ] as const
+    ).map(
+      ([locale, text]) =>
+        [
+          {
+            kind: "conversation_deletion_scheduled_yours",
+            facts: {
+              ...HAD,
+              place: "dm",
+              in_slack: false,
+              delete_after: SCHEDULED.facts.delete_after,
+            },
+          },
+          locale,
+          text,
+        ] as [MemberNotice, UserLocale, string],
+    ),
     [
       SCHEDULED,
       "ko",

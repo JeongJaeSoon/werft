@@ -31,6 +31,7 @@ import { deletionBucket } from "../testing/deletion-bucket.ts";
 import { deliverTurn, testWorkerGateway } from "../testing/gateway.ts";
 import {
   actIn,
+  askedInSlack,
   besideAgent,
   carriedOn,
   copyOf,
@@ -43,6 +44,7 @@ import {
   hidingThread,
   hidingWorld,
   openedSession,
+  webMessage,
 } from "../testing/hiding.ts";
 import { confirmExecutionGone } from "../testing/launches.ts";
 import { idOf, person } from "../testing/people.ts";
@@ -566,6 +568,10 @@ describe("who finds what", () => {
       conversation: null,
     };
     expect(await look(byId(dm.sessionId))).toEqual(unseen as never);
+    // Nor whether anything of it stands in Slack.
+    const spoken = await hidingDm(db, world);
+    await askedInSlack(db, world, spoken);
+    expect(await look(byId(spoken.sessionId))).toEqual(unseen as never);
     expect(await store.hide({ ...admin, ref: byId(dm.sessionId) })).toEqual(
       REFUSED("unseen"),
     );
@@ -584,6 +590,42 @@ describe("who finds what", () => {
     expect(
       await store.preview({ ...actIn(world, other), ref: byId(dm.sessionId) }),
     ).toEqual(nothing);
+  });
+
+  test("who sees a 1:1 is told whether something written in it stands in Slack, before it is hidden and after", async () => {
+    const own = actIn(world, world.member);
+    const standsAt = async (ref: HidingRef) => {
+      const found = await store.preview({ ...own, ref });
+      if (found.outcome !== "found") throw new Error(found.outcome);
+      return found.conversation?.place.inSlack;
+    };
+    const web = await hidingDm(db, world);
+    await webMessage(db, world, web);
+    const asked = await hidingDm(db, world);
+    await askedInSlack(db, world, asked);
+    // Written on the web, and posted to Slack as theirs.
+    const posted = await hidingDm(db, world);
+    const inputId = await webMessage(db, world, posted);
+    await db.execute(sql`
+      UPDATE conversation_inputs SET slack_team_id = ${HIDING_TEAM},
+        slack_channel_id = 'D0HIDE', slack_ts = '1700009998.000100'
+      WHERE id = ${inputId}::uuid`);
+    for (const [dm, stands] of [
+      [web, false],
+      [asked, true],
+      [posted, true],
+    ] as const) {
+      expect(await standsAt(byId(dm.topicId))).toBe(stands);
+      const { hiddenId } = await hide(byId(dm.topicId), world.member);
+      const told = async () =>
+        (await store.toldOf({ ...own, ref: byId(dm.topicId) })).hidden?.inSlack;
+      expect(await told()).toBe(stands);
+      // One an earlier release hid.
+      await db.execute(sql`
+        UPDATE hidden_conversations SET in_slack = NULL
+        WHERE id = ${hiddenId}::uuid`);
+      expect(await told()).toBe(stands);
+    }
   });
 
   test("a Slack link finds the thread by any message of it the agent took in", async () => {

@@ -17,6 +17,7 @@ import {
 import {
   actIn,
   aloneInThread,
+  askedInSlack,
   besideAgent,
   copyOf,
   deletedBy,
@@ -150,8 +151,13 @@ const at = async (
   agent_id: agentId,
   agent_name: await agentName(agentId),
   place,
+  in_slack: place === "thread",
   short_id: id.slice(0, 8),
 });
+
+/** The same to an owner, who is told nothing of what stands in Slack. */
+const toOwner = ({ in_slack: _, ...facts }: Awaited<ReturnType<typeof at>>) =>
+  facts;
 
 test("who spoke in its code channel alone is told by what they said there, and not of the thread's session", async () => {
   await allowCodeChannels(db, world);
@@ -249,7 +255,7 @@ test("a deletion is told once to everyone who spoke in any of it and to the prim
       [
         "conversation_deletion_scheduled",
         {
-          ...(await at(world, "thread", mine.sessionId)),
+          ...toOwner(await at(world, "thread", mine.sessionId)),
           hidden_id: hiddenId,
           booker_name: "Admin",
           requester_name: null,
@@ -282,17 +288,26 @@ test("a deletion is told once to everyone who spoke in any of it and to the prim
   });
 });
 
-test("a person's own hiding of their 1:1 is told to nobody, and an owner's deletion of it to them and the primary owner", async () => {
-  const dm = await hidingDm(db, world);
-  await hide(dm.sessionId, world.member);
-  expect(await told()).toEqual({});
-  await book(dm.sessionId);
-  expect(await told()).toMatchObject({
-    Asker: [["conversation_deletion_scheduled_yours", { place: "dm" }]],
-    Owner: [["conversation_deletion_scheduled", { booker_name: "Admin" }]],
-  });
-  expect(Object.keys(await told()).sort()).toEqual(["Asker", "Owner"]);
-});
+test.each([
+  ["on the web alone", false],
+  ["in Slack", true],
+] as const)(
+  "a person's own hiding of their 1:1 %s is told to nobody, and an owner's deletion of it to them and the primary owner",
+  async (_where, in_slack) => {
+    const dm = await hidingDm(db, world);
+    if (in_slack) await askedInSlack(db, world, dm);
+    await hide(dm.sessionId, world.member);
+    expect(await told()).toEqual({});
+    await book(dm.sessionId);
+    expect(await told()).toMatchObject({
+      Asker: [
+        ["conversation_deletion_scheduled_yours", { place: "dm", in_slack }],
+      ],
+      Owner: [["conversation_deletion_scheduled", { booker_name: "Admin" }]],
+    });
+    expect(Object.keys(await told()).sort()).toEqual(["Asker", "Owner"]);
+  },
+);
 
 test("the deletion of a session no owner sees is told to who spoke in it and the primary owner, and not to who only reads it", async () => {
   const id = await openedSession(db, world, world.member, null);
@@ -301,7 +316,7 @@ test("the deletion of a session no owner sees is told to who spoke in it and the
   const name = await at(world, "web", id);
   expect(await told()).toMatchObject({
     Asker: [["conversation_deletion_scheduled_yours", { ...name }]],
-    Owner: [["conversation_deletion_scheduled", { ...name }]],
+    Owner: [["conversation_deletion_scheduled", toOwner(name)]],
   });
   expect(Object.keys(await told()).sort()).toEqual(["Asker", "Owner"]);
   await sendAll();
@@ -433,7 +448,7 @@ test("a thread that opened nothing but handed work is named by itself", async ()
   const name = await at(world, "thread", mine.topicId);
   expect(await told()).toMatchObject({
     Asker: [["conversation_deletion_scheduled_yours", { ...name }]],
-    Owner: [["conversation_deletion_scheduled", { ...name }]],
+    Owner: [["conversation_deletion_scheduled", toOwner(name)]],
   });
 });
 
@@ -465,7 +480,7 @@ test("a closed team's talk is named as one on the web, and its people are told i
   const name = await at(world, "web", talk.sessionId);
   expect(await told()).toMatchObject({
     Asker: [["conversation_deletion_scheduled_yours", { ...name }]],
-    Owner: [["conversation_deletion_scheduled", { ...name }]],
+    Owner: [["conversation_deletion_scheduled", toOwner(name)]],
   });
   await sendAll();
   await cancel(hiddenId, world.primaryOwner);

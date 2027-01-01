@@ -50,6 +50,9 @@ const JA: Phrases = {
   },
 };
 
+const standsInSlack = ({ place, in_slack }: NoticedConversation) =>
+  in_slack ?? place !== "web";
+
 type Over = Pick<NoticeWords, "title" | "body">;
 
 /** What the notice of a booked deletion says once it is past calling off. */
@@ -94,8 +97,8 @@ export const HIDING_WORDS: Readonly<
   ko: (notice) => {
     const of = ({ agent_name, place }: NoticedConversation) =>
       `${agent_name === null ? "" : `${agent_name} `}에이전트와 나눈 ${KO.place[place]}`;
-    const now = ({ place }: NoticedConversation) =>
-      `이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다.${place === "web" ? "" : " Slack에 쓴 글은 남아 있으니 필요하면 직접 삭제하세요."}`;
+    const now = (talk: NoticedConversation) =>
+      `이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다.${standsInSlack(talk) ? " Slack에 쓴 글은 남아 있으니 필요하면 직접 삭제하세요." : ""}`;
     const home = { link: "콘솔 열기", path: "/" };
     const hidden = (id: string) => ({
       link: "숨긴 대화 열기",
@@ -147,8 +150,8 @@ export const HIDING_WORDS: Readonly<
   en: (notice) => {
     const of = ({ agent_name, place }: NoticedConversation) =>
       `${EN.place[place]} with ${agent_name ?? "an agent"}`;
-    const now = ({ place }: NoticedConversation) =>
-      `You can no longer see it in the console, and the agent no longer reads it.${place === "web" ? "" : " What you wrote in Slack is still there, so delete it yourself if you need to."}`;
+    const now = (talk: NoticedConversation) =>
+      `You can no longer see it in the console, and the agent no longer reads it.${standsInSlack(talk) ? " What you wrote in Slack is still there, so delete it yourself if you need to." : ""}`;
     const home = { link: "Open the console", path: "/" };
     const hidden = (id: string) => ({
       link: "Open the hidden conversation",
@@ -208,8 +211,8 @@ export const HIDING_WORDS: Readonly<
   ja: (notice) => {
     const of = ({ agent_name, place }: NoticedConversation) =>
       `${agent_name === null ? "エージェント" : `${agent_name} `}との${JA.place[place]}`;
-    const now = ({ place }: NoticedConversation) =>
-      `コンソールでは見られなくなり、エージェントも読みません。${place === "web" ? "" : "Slack に書いたメッセージは残っているので、必要なら自分で削除してください。"}`;
+    const now = (talk: NoticedConversation) =>
+      `コンソールでは見られなくなり、エージェントも読みません。${standsInSlack(talk) ? "Slack に書いたメッセージは残っているので、必要なら自分で削除してください。" : ""}`;
     const home = { link: "コンソールを開く", path: "/" };
     const hidden = (id: string) => ({
       link: "非表示の会話を開く",

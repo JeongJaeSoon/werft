@@ -24,7 +24,11 @@ import {
   workspaceAdmin,
 } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
-import { servedTitle, topicHidden } from "../conversations/index.ts";
+import {
+  servedTitle,
+  topicHidden,
+  topicInSlack,
+} from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import {
@@ -914,6 +918,7 @@ export async function readPlace(
         kind: topic?.kind ?? (await threadKind(db, place)) ?? at?.kind ?? "web",
         channelId: place.thread?.channelId ?? null,
         threadTs: place.thread?.threadTs ?? null,
+        inSlack: place.thread !== null || (await talkInSlack(db, place)),
       },
       title: told?.visible ? (at?.title ?? null) : null,
       agentId: at?.agent_id ?? topic?.agent_id ?? null,
@@ -944,6 +949,19 @@ export async function readPlace(
       )),
     },
   };
+}
+
+/** Whether something written outside every thread stands in Slack. */
+async function talkInSlack(
+  db: Database,
+  { topicId }: HidingPlace,
+): Promise<boolean> {
+  const [row] = rowsOf<{ stands: boolean }>(
+    await db.execute(
+      sql`SELECT ${topicInSlack(sql`${topicId}::uuid`)} AS stands`,
+    ),
+  );
+  return row?.stands === true;
 }
 
 /** The kind of a thread no topic is kept of; null outside Slack. */
