@@ -597,29 +597,6 @@ describe("워크스페이스 MCP 서버", () => {
     expect(refusal.textContent).toContain("IP 주소가 아닌 호스트 이름");
   });
 
-  test("an old API's host_not_allowed answer says the operator opens it by upgrading the API", async () => {
-    renderAt(PAGE, {
-      ...routes([]),
-      [`POST ${LIST}/discover`]: () =>
-        apiError(400, "BAD_REQUEST", "refused", false, {
-          reason_code: "host_not_allowed",
-        }),
-    });
-    const user = await setupUser();
-    await byAddress(user);
-    const dialog = await screen.findByRole("dialog");
-    await user.type(
-      within(dialog).getByLabelText("서버 URL"),
-      "https://mcp.example.com/mcp",
-    );
-    await user.click(within(dialog).getByRole("button", { name: "탐색" }));
-    expect(
-      await screen.findByText(
-        /운영자 설정에 없는 host:port의 서버는 등록할 수 없습니다\. 운영자에게 API 업그레이드를 요청하세요/,
-      ),
-    ).toBeDefined();
-  });
-
   test("a replaced static value leaves the cache and the keyboard goes back", async () => {
     const { api, services } = renderAt(PAGE, {
       ...routes([bearerServer()]),

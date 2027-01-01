@@ -214,7 +214,7 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 - 화면 전체로 열리는 창의 제목은 화살표 옆에 두 줄까지 선다. `DialogTitle`이 스스로 그리로 간다.
 - 닫는 자리는 창마다 꼭 하나다. 취소 단추가 있으면 ×를 두지 않고, 없으면 폰에서 `closeLabel`로 ×를 둔다. 글을 적기 시작한 창은 바깥을 눌러도 닫히지 않는다. 되돌릴 수 없는 창은 빨간 단추를 고른 채로 열지 않고, 열린 뒤 0.3초 동안 누름을 받지 않는다.
 
-새 창은 `apps/web/src/phone-windows.test.ts`의 목록에 적어야 통과한다. 선 자리와 글자 크기, 누를 자리(44px)는 `tests/web-e2e/phone.web.ts`가 390과 360에서 잰다.
+창은 `Dialog`와 `Sheet`로만 그린다(`apps/web/src/phone-windows.test.ts`가 본다). 선 자리와 글자 크기, 누를 자리(44px)는 `tests/web-e2e/phone.web.ts`가 390과 360에서 잰다.
 
 ### 폭에 따라 놓는 법
 

@@ -4,7 +4,12 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
+import {
+  type ApiClient,
+  type ApiError,
+  isApiError,
+  unwrap,
+} from "@werft-ai/client";
 import type {
   AgentAutoModeAllowRules,
   AutoModeAllowRule,
@@ -22,6 +27,10 @@ export type AllowRulePlace =
       /** The settings in use, whose model decides if the rules apply. */
       readonly settingsId: string | null;
     };
+
+/** An api from before the rules answers 404 for their path. */
+export const allowRulesAbsent = (error: unknown) =>
+  isApiError(error) && error.status === 404;
 
 const allowRulesKey = (client: ApiClient) =>
   scopedKey(client, "auto-mode-allow-rules");

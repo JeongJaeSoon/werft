@@ -46,9 +46,6 @@ export function DmSetting({
     },
   });
   const title = t("agent.conversations.dm.title");
-  // Off only when the server says so: an older server that leaves it out
-  // still answers one-to-one conversations.
-  const on = agent.dm_enabled !== false;
   return (
     <SettingRow
       title={title}
@@ -63,7 +60,7 @@ export function DmSetting({
       }
       control={
         <Switch
-          checked={on}
+          checked={agent.dm_enabled}
           aria-disabled={save.isPending || undefined}
           onCheckedChange={(next) => {
             if (!save.isPending) save.mutate(next);

@@ -118,6 +118,7 @@ function record(): AgentRecord {
       packages_enabled: false,
       security_level: "standard" as const,
       docker_policy: "repository" as const,
+      agent_account_public_channels: false,
       dm_enabled: true,
       without_manager: false,
       without_manager_since: null,

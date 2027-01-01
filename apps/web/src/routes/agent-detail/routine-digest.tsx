@@ -56,7 +56,6 @@ export function RoutineDigestSetting({
       unwrap(
         client.GET("/v1/agents/{id}/routine-digest", { params }),
       ) as Promise<Digest>,
-    retry: false,
   });
   const save = useMutation<Digest, ApiError, DigestRequest>({
     onMutate: () => setNotice(""),

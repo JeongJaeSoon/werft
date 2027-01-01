@@ -1548,29 +1548,6 @@ describe("일반 쪽의 개인 대화 설정", () => {
     );
   });
 
-  test("an older server that leaves the setting out reads as on", async () => {
-    const server = agentServer();
-    renderAt(
-      TAB,
-      {
-        ...server.routes,
-        "GET /v1/auth/me": () => json(200, me()),
-        [`GET ${TURNS}`]: empty,
-        [`GET /v1/agents/${AGENT_ID}`]: () => {
-          const { dm_enabled: _, ...agent } = server.detail().agent;
-          return json(200, { ...server.detail(), agent });
-        },
-      },
-      "ko",
-      "warn",
-    );
-    const row = await setting();
-    const toggle = await within(row).findByRole("switch", {
-      name: "개인 대화",
-    });
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-  });
-
   test("a second press while a save is in flight sends nothing more", async () => {
     const server = agentServer();
     const sent: unknown[] = [];

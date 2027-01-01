@@ -222,6 +222,7 @@ const TOOLS = {
       description: null,
     },
   ],
+  refreshed_at: "2026-10-24T12:40:00.000Z",
   findings: [
     { kind: "most_time", name: "Bash" },
     { kind: "fails_often", name: "Edit" },
@@ -755,7 +756,7 @@ describe("사용량", () => {
       "GET /v1/auth/me": () => json(200, me()),
       ...usageRoutes,
       "GET /v1/usage/tools": () =>
-        json(200, { tools: [mcp, silent, unknown], findings: [] }),
+        json(200, { ...TOOLS, tools: [mcp, silent, unknown], findings: [] }),
     });
     await screen.findByRole("button", { name: "Mystery" });
     expect(toolRows().map((row) => row.lastElementChild?.textContent)).toEqual([
@@ -932,7 +933,7 @@ describe("사용량", () => {
       ).toEqual(["2", "1", "0"]);
     });
 
-    test("per_day가 없는 옛 API면 카드 대신 지금의 요약 문장을 둔다", async () => {
+    test("per_day를 주지 않을 만큼 긴 기간이면 카드 대신 요약 문장을 둔다", async () => {
       setSystemTime(NOW);
       renderAt("/operations/tools", {
         "GET /v1/auth/me": () => json(200, me()),

@@ -86,9 +86,3 @@ test("someone who does not manage the agent reads the setting on a locked switch
     "에이전트 관리자와 오너만 할 수 있습니다",
   );
 });
-
-test("a server without the setting shows nothing of it", async () => {
-  renderAt(PAGE, routes(undefined).api);
-  await screen.findByRole("heading", { level: 2, name: "서버" });
-  expect(screen.queryByText(LABEL)).toBeNull();
-});

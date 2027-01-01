@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
-import { ApiError, unwrap } from "@werft-ai/client";
+import { type ApiError, unwrap } from "@werft-ai/client";
 import type {
   AuthMeResponse,
   InstallationStatus,
@@ -28,17 +28,6 @@ import { useNoticesFollowActions } from "./system-notices.tsx";
 
 // Another owner may close it, and a restart may add to it.
 const NOTICES_REFETCH_MS = 60_000;
-
-/**
- * How often an open console asks again whether the disk quota is off: a
- * failed ask during an API restart keeps the polling, a server from before
- * the route ends it.
- */
-export function installationStatusRefetchMs(error: unknown): number | false {
-  return error instanceof ApiError && error.code === "NOT_FOUND"
-    ? false
-    : NOTICES_REFETCH_MS;
-}
 
 /** What one close takes (closeLostCheckpointNoticesRequestSchema). */
 const CLOSE_BATCH = 100;
@@ -68,7 +57,7 @@ export function useInstallationStatusRead() {
     enabled: manages,
     // Fixed for the life of an API process, but a restart can change it under
     // an open console.
-    refetchInterval: (query) => installationStatusRefetchMs(query.state.error),
+    refetchInterval: NOTICES_REFETCH_MS,
   });
 }
 

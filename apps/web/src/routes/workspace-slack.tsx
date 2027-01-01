@@ -88,7 +88,6 @@ import {
   SlackSystemDisconnect,
   SlackSystemNotices,
   SlackSystemSection,
-  systemMissing,
   useSlackSystemApp,
 } from "./workspace-slack-system.tsx";
 
@@ -246,7 +245,7 @@ function WorkspaceSlackScreen() {
             <ConnectionParts>
               {connected ? null : setup}
               {ready ? <SlackApps /> : null}
-              {ready && !systemMissing(system.error) ? (
+              {ready ? (
                 <SlackSystemSection
                   app={system}
                   issuerTeam={token.data?.issuer?.team_id ?? null}

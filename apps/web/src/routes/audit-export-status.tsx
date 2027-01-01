@@ -31,7 +31,6 @@ export const installationConfigQuery = (client: ApiClient) =>
       unwrap(
         client.GET("/v1/installation-config"),
       ) as Promise<InstallationConfig>,
-    retry: false,
     refetchInterval: ({ state }) => {
       const copy = state.data?.audit_export;
       return copy?.state === "waiting" && copy.checked_at === null

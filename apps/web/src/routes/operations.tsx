@@ -999,8 +999,7 @@ export function OperationsToolsScreen() {
             }),
         }}
       />
-      {/* An API from before the time answers without it. */}
-      {tools.isError || (tools.data && !tools.data.refreshed_at) ? null : (
+      {tools.isError ? null : (
         <UsageClock>
           <UsageReadAt refreshedAt={tools.data?.refreshed_at} />
         </UsageClock>

@@ -84,9 +84,6 @@ export function useSlackSystemApp(): UseQueryResult<SlackSystemApp, unknown> {
   });
 }
 
-/** A server from before the app could be installed has no such route. */
-export const systemMissing = (error: unknown) => isApiError(error, "NOT_FOUND");
-
 function useWorkspace() {
   const { client } = useWerft();
   const cache = useQueryClient();

@@ -80,7 +80,6 @@ export function SlackConnect({
   if (app.isPending || identities.isPending) return <SlackSkeleton />;
   const events = app.data?.events;
   const status = slackState(readError ?? saveError, identity, record);
-  // An older API sends no state; leave the create error to say why.
   const configToken = app.data?.config_token;
   const tokenBlock =
     !record && (configToken === "unset" || configToken === "needs_reentry")

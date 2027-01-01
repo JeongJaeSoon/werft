@@ -193,9 +193,9 @@ export const agentSchema = z
      * Whether MCP calls use the agent's own account in every public channel no
      * one set by hand, later ones included; a channel shared with another
      * organization, or with a guest or someone who may be one, never does. PATCH
-     * changes it, no release is made. Absent from an older server.
+     * changes it, no release is made.
      */
-    agent_account_public_channels: z.boolean().optional(),
+    agent_account_public_channels: z.boolean(),
     /** One-to-one conversations, on the web and in Slack DMs; applies at once. */
     dm_enabled: z.boolean(),
     /**

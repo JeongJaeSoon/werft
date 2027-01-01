@@ -45,7 +45,6 @@ function usageOf(
     reserved?: number;
     zone?: string;
     shortOf?: 80 | 100;
-    /** Absent as from an API older than the field. */
     inWorkspace?: boolean;
   } = {},
 ): AgentBudgetUsage {
@@ -63,9 +62,7 @@ function usageOf(
       spent,
       billed,
       converted,
-      ...(figures.inWorkspace === undefined
-        ? {}
-        : { converted_in_workspace: figures.inWorkspace }),
+      converted_in_workspace: figures.inWorkspace ?? converted > 0,
       reserved,
       agent_stopped: spent + reserved >= of * 0.8,
       stopped: spent + reserved >= of,
@@ -372,13 +369,6 @@ describe("에이전트 월 예산", () => {
         "청구 비용 $12.00 · 환산 비용 $0.00",
       ],
       [{ billed: 12, inWorkspace: false }, "$12.00", null],
-      // An older API does not say, so this agent's own cost decides.
-      [
-        { billed: 12, converted: 30 },
-        "$42.00",
-        "청구 비용 $12.00 · 환산 비용 $30.00",
-      ],
-      [{ billed: 12 }, "$12.00", null],
     ] as const) {
       renderAt(
         CARD,

@@ -637,7 +637,6 @@ function Reading({
     staleTime: Number.POSITIVE_INFINITY,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    retry: false,
   });
   const pages = read.data?.pages ?? [];
   return (
@@ -796,7 +795,6 @@ function ToolBodies({
     staleTime: Number.POSITIVE_INFINITY,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    retry: false,
   });
   return (
     <details
@@ -892,8 +890,7 @@ function SessionPage({
       {first && page.turns.items.length > 0 ? (
         <Text variant="meta">{t("auditView.answerNote")}</Text>
       ) : null}
-      {page.turns.items.map(({ tools = [], ...turn }) => (
-        // An api before this field sends no `tools`.
+      {page.turns.items.map(({ tools, ...turn }) => (
         <article key={turn.turn_id} className={CARD}>
           <Text variant="meta">{formatTimestamp(turn.created_at, locale)}</Text>
           <Block label={t("auditView.instruction")} author={turn.author_kind}>
@@ -919,8 +916,7 @@ function SessionPage({
           ) : null}
           {turn.answer ? (
             <Block label={t("auditView.answer")}>{turn.answer}</Block>
-          ) : turn.answer_archived === undefined ? null : (
-            // An api before the field cannot tell a moved answer from none.
+          ) : (
             <Block label={t("auditView.answer")}>
               {t(
                 turn.answer_archived

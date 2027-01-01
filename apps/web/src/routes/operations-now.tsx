@@ -54,13 +54,7 @@ const agentLink: AgentsNowCardProps["agentLink"] = (id, link) => (
 function ViewerAgentsNow() {
   const counts = useNowCounts(true);
   if (counts.isError) return null;
-  return (
-    <AgentsNowCard
-      agents={counts.data?.agents}
-      counted={true}
-      agentLink={agentLink}
-    />
-  );
+  return <AgentsNowCard agents={counts.data?.agents} agentLink={agentLink} />;
 }
 
 /** The seats, their line and who holds them, for the installation's readers. */
@@ -136,11 +130,7 @@ function InstallationNow() {
         )}
         {queue.isError ? null : (
           <UsageCell span={12}>
-            <AgentsNowCard
-              agents={flow?.agents}
-              counted={true}
-              agentLink={agentLink}
-            />
+            <AgentsNowCard agents={flow?.agents} agentLink={agentLink} />
           </UsageCell>
         )}
       </UsageGrid>

@@ -316,16 +316,6 @@ const changedElsewhere = () => screen.findByText(CHANGED_ELSEWHERE);
 const reloadButton = () =>
   screen.getByRole("button", { name: "최신 상태 불러오기" });
 
-const FORBIDDEN_ISSUE = (code: string) => ({
-  issues: [
-    {
-      path: "card.capabilities.forbidden",
-      message: "capabilities.forbidden was removed and blocked nothing",
-      code,
-    },
-  ],
-});
-
 describe("agentRefusal", () => {
   const refusal = (
     locale: Locale,
@@ -338,19 +328,6 @@ describe("agentRefusal", () => {
       { code, message, status: 422, details } as ApiError,
       "owner",
     );
-
-  test("카드의 금지 목록에 든 MCP 도구는 도구별 차단으로 가라는 문구를 세 언어로 보인다", () => {
-    const mcp = FORBIDDEN_ISSUE("card_forbidden_mcp");
-    expect(refusal("ko", "BAD_REQUEST", "Request body is invalid", mcp)).toBe(
-      "MCP 도구는 카드에서 막을 수 없습니다. 워크스페이스 설정 > 연결 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
-    );
-    expect(refusal("en", "BAD_REQUEST", "Request body is invalid", mcp)).toBe(
-      "A card cannot block MCP tools. In Workspace settings > Connections > MCP servers, open the server and block each tool under Tool access.",
-    );
-    expect(refusal("ja", "BAD_REQUEST", "Request body is invalid", mcp)).toBe(
-      "カードでは MCP ツールをブロックできません。ワークスペース設定 > 接続 > MCP サーバーでサーバーを開き、「ツールの権限」でツールごとにブロックしてください。",
-    );
-  });
 
   test("오너가 막은 일은 모자란 역할이 아니라 그 제한을 세 언어로 말한다", () => {
     const restricted = { reason_code: "restricted_by_policy" };
@@ -368,17 +345,6 @@ describe("agentRefusal", () => {
         ),
       );
     }
-  });
-
-  test("형식 오류 code나 code 없는 400은 MCP 안내가 아니라 일반 문구를 보인다", () => {
-    for (const details of [
-      FORBIDDEN_ISSUE("card_forbidden_shape"),
-      { issues: [{ path: "card.model", message: "required" }] },
-      null,
-    ])
-      expect(
-        refusal("ko", "BAD_REQUEST", "Request body is invalid", details),
-      ).toBe(`${translate("ko", "error.BAD_REQUEST")} Request body is invalid`);
   });
 
   test("모델 불일치는 공백이 든 모델 이름도 원문 없이 옮긴다", () => {
@@ -2792,28 +2758,6 @@ describe("새 에이전트", () => {
     expect(currentStep()).toBe("2. 하는 일");
   });
 
-  test("카드의 금지 목록에 든 MCP 도구로 거절되면 도구별 차단으로 가라는 문구를 보인다", async () => {
-    renderAt("/agents/new", {
-      ...meOk,
-      ...agentServer().routes,
-      "POST /v1/agents": () =>
-        apiError(
-          400,
-          "BAD_REQUEST",
-          "Request body is invalid",
-          false,
-          FORBIDDEN_ISSUE("card_forbidden_mcp"),
-        ),
-    });
-    const user = await setupUser();
-    await toJobStep(user);
-    await fillJob(user);
-    expect((await refusalNote()).textContent).toBe(
-      "MCP 도구는 카드에서 막을 수 없습니다. 워크스페이스 설정 > 연결 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
-    );
-    expect(currentStep()).toBe("2. 하는 일");
-  });
-
   test("모델 목록을 읽는 동안과 못 읽었을 때는 이유를 보이고 만들지 못하게 한다", async () => {
     let fail: () => void = () => {};
     const gate = new Promise<void>((resolve) => {
@@ -3601,18 +3545,12 @@ describe("게시 전 에이전트", () => {
       ...meOk,
       ...server.routes,
       [`PATCH /v1/agents/${AGENT_ID}`]: () =>
-        apiError(
-          400,
-          "BAD_REQUEST",
-          "Request body is invalid",
-          false,
-          FORBIDDEN_ISSUE("card_forbidden_mcp"),
-        ),
+        apiError(400, "BAD_REQUEST", "Request body is invalid"),
     });
     const user = await setupUser();
     await pickLanguage(user, "en");
     expect((await refusalNote()).textContent).toBe(
-      "MCP 도구는 카드에서 막을 수 없습니다. 워크스페이스 설정 > 연결 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
+      `${translate("ko", "error.BAD_REQUEST")} Request body is invalid`,
     );
     const language = screen.getByLabelText("답변 언어") as HTMLSelectElement;
     expect(language.value).toBe("ko");
