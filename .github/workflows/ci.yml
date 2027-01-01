@@ -807,10 +807,9 @@ jobs:
       - if: '!cancelled()'
         name: No temporary folder left by the tests
         run: bun .github/scripts/temp-left.ts after "$RUNNER_TEMP/temp-before.json"
-      # ci-budget and shard-weights.ts read this report; a failed job never
-      # reaches `verify`. The attempt is in the name, which
-      # must differ in a re-run of the same run. An upload that fails must not
-      # change the required check this job feeds.
+      # ci-budget and shard-weights.ts read this report. The attempt is in the
+      # name, which must differ in a re-run of the same run. An upload that
+      # fails must not change the required check this job feeds.
       - if: '!cancelled()'
         continue-on-error: true
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
