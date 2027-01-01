@@ -31,6 +31,8 @@ export const BACKGROUND_ENDED = [
 export const TOLD_TOO_EARLY =
   "The note is updated, but nothing was posted: your turn still runs, and until it ends the people read only the note. To tell them at the times they asked for, leave the work and a `sleep` to the next time running in the background and end your turn: you are woken as each ends. Otherwise say it in your answer, and do not say there that you told them before.";
 
+const NOTE_FIRST = `If the progress note still shows a step as not done, call \`${PROGRESS_TOOL}\` first, alone, with every step as it now stands.`;
+
 /** What the engine begins an answer with when a background task ended. */
 const TASK_NOTICE = "<task-notification>";
 
@@ -47,5 +49,8 @@ export function backgroundNote(
   if (ledger.liveBackgroundTasks().length > 0) {
     return servesProgress ? BACKGROUND_NEWS : BACKGROUND_NEWS_WITHOUT_NOTE;
   }
-  return prompt.startsWith(TASK_NOTICE) ? BACKGROUND_ENDED : undefined;
+  if (!prompt.startsWith(TASK_NOTICE)) return undefined;
+  return servesProgress
+    ? `${NOTE_FIRST} ${BACKGROUND_ENDED}`
+    : BACKGROUND_ENDED;
 }

@@ -6,6 +6,7 @@ import {
   PROGRESS_STEPS_MAX,
   PROGRESS_TEXT_MAX,
   type ProgressNoteText,
+  type ProgressStep,
   WERFT_PROGRESS_TOOL,
 } from "@werft-ai/contracts";
 import { agentError } from "@werft-ai/contracts/agent-error";
@@ -96,11 +97,26 @@ function withSteps(args: unknown): unknown {
 
 const DESCRIPTION = [
   "Writes this session's one progress note: the single post people in the thread read to see where the work stands, also shown on the web. Werft edits that post in place, so nobody is notified.",
-  "Use it for work of more than one step: write the list once you understand the job, then call it in the same message as the first tool call of every step, to show that step as `now`. Begin the list again for another job. Never use it for a quick answer, or post steps as separate messages.",
+  "Use it for work of more than one step: write the list once you understand the job, then call it in the same message as the first tool call of every step, to show that step as `now`, and once more before your answer when the last one ends. Begin the list again for another job. Never use it for a quick answer, or post steps as separate messages.",
   "Nothing else you write reaches the people before your turn ends, so waiting inside a turn tells them nothing. Only when they asked to be told at intervals, such as every minute: start the work and a `sleep` of that length as two background commands, then end your turn with a line that says so. Each time the `sleep` ends you are woken: start the next one, call this tool with `tell_now: true`, then write the news, until the work is done. Once it is, give the result at once in the same way; to a `sleep` that ends after that, write one short line and not the result again. Never say that you told them on the way unless you did it so.",
   "Each call replaces the whole note: give every part that still holds, in the language of the thread. Leave out the time, whether you are running, and whose answer you wait for: Werft shows those itself.",
   "It is not your answer. Say the result in your reply when the turn ends.",
 ].join(" ");
+
+/**
+ * What a call is answered with: when to call next, for the note to change as
+ * the step under way ends. The last step has no next call to go beside.
+ */
+function whenNext(steps: readonly ProgressStep[]): string {
+  const current = currentProgressStep(steps);
+  if (current === undefined || steps.length === 1) return "";
+  const last = steps.every((step) => step === current || step.state === "done");
+  return ` It shows step ${steps.indexOf(current) + 1} of ${steps.length} as under way. Once that step is done, ${
+    last
+      ? "call this again, alone, before you write your answer."
+      : "say so in your very next message, beside the first call of the next step."
+  }`;
+}
 
 export function progressPart(store: ProgressNoteStore): WerftMcpPart {
   const tool = werftTool({
@@ -124,7 +140,11 @@ export function progressPart(store: ProgressNoteStore): WerftMcpPart {
         }),
       );
       return written
-        ? { content: [{ type: "text", text: "The note is updated." }] }
+        ? {
+            content: [
+              { type: "text", text: `The note is updated.${whenNext(steps)}` },
+            ],
+          }
         : errorResult(agentError("NO_TURN_YET"));
     },
   });

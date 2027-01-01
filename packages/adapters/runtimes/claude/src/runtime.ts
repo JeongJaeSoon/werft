@@ -618,7 +618,8 @@ export function buildSdkOptions(
       input.hook_event_name === "PostToolUse" &&
       input.tool_name === PROGRESS_TOOL
     ) {
-      progress.noteWritten();
+      const { steps } = recordOf(input.tool_input);
+      progress.noteWritten(Array.isArray(steps) ? steps : []);
     }
     if (hooks.endsTurn?.() === true) return { continue: false };
     const note = notes.get(input.tool_use_id);
