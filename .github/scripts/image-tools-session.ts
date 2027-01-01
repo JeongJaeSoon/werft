@@ -4,7 +4,8 @@
  * writes and in the environment the engine gives its commands. Every download
  * goes to the real public registry through the real egress proxy.
  */
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { CredentialRelay } from "../../apps/worker/src/credential-relay.ts";
 import {
@@ -12,8 +13,19 @@ import {
   temporaryDirectory,
   writePackageManagerConfig,
 } from "../../apps/worker/src/package-managers.ts";
+import type { Version } from "../../apps/worker/src/tools/choose.ts";
+import {
+  imageInstaller,
+  miseInstaller,
+} from "../../apps/worker/src/tools/mise-installer.ts";
+import {
+  imageVersions,
+  sessionTools,
+  toolCommandsFile,
+} from "../../apps/worker/src/tools/session-tools.ts";
 import { captureWorkspace } from "../../apps/worker/src/workspace-capture.ts";
 import { runtimeEnvironment } from "../../packages/adapters/runtimes/claude/src/profile.ts";
+import type { ToolOutcome } from "../../packages/contracts/src/agents/tool-outcome.ts";
 
 const HOME = process.env.HOME as string;
 const ROOT = "/workspace";
@@ -129,8 +141,11 @@ async function checkpoint(): Promise<number> {
   );
 }
 
-const as = async (agent: "on" | "held" | "off") =>
-  writePackageManagerConfig(HOME, relay.packagesOriginFor(agent));
+let agentNow: "on" | "held" | "off" = "on";
+const as = async (agent: typeof agentNow) => {
+  agentNow = agent;
+  await writePackageManagerConfig(HOME, relay.packagesOriginFor(agent));
+};
 
 await run("git init -q && git commit -q --allow-empty -m start");
 await as("on");
@@ -283,6 +298,179 @@ await works(
 );
 await native;
 
+// The versions a repository names, as a session gets them: the worker's own
+// code, the image's mise, the proxy's list. Every shape a tool comes in.
+const warned: Record<string, unknown>[] = [];
+const sessionsTools = () =>
+  sessionTools({
+    root: ROOT,
+    commandsFile: toolCommandsFile(HOME),
+    installer: () =>
+      imageInstaller(HOME, ROOT, relay.packagesOriginFor(agentNow)),
+    imageVersion: imageVersions(process.env.PATH ?? "", [HOME, ROOT]),
+    uvRuns: async () => {},
+    warn: (_, fields) => void warned.push(fields),
+  });
+async function toolsFor(
+  name: string,
+  versions: string,
+  expected: Record<string, string>,
+): Promise<void> {
+  await files({ ".tool-versions": versions });
+  const from = performance.now();
+  let told: readonly ToolOutcome[] = [];
+  warned.length = 0;
+  const tools = sessionsTools();
+  tools.turnStarts(({ outcomes }) => {
+    told = outcomes;
+  });
+  await tools.beforeCommand();
+  const got = Object.fromEntries(
+    told.map((one) => [
+      one.tool,
+      one.kind === "used" ? one.version : one.because,
+    ]),
+  );
+  judge(
+    name,
+    {
+      code: 0,
+      output: JSON.stringify(warned, null, 2),
+      seconds: Math.round((performance.now() - from) / 100) / 10,
+    },
+    Bun.deepEquals(got, expected) ? undefined : JSON.stringify(got),
+  );
+}
+await rm(join(ROOT, ".tool-versions"), { force: true });
+{
+  const from = performance.now();
+  const tools = sessionsTools();
+  let said = false;
+  tools.turnStarts(() => {
+    said = true;
+  });
+  await tools.beforeCommand();
+  const took = performance.now() - from;
+  console.log(`a repository that names no version: ${took.toFixed(1)} ms`);
+  if (said || took > 1_000 || existsSync(toolCommandsFile(HOME))) {
+    failed++;
+    console.log("FAIL a repository that names no version was not left alone");
+  }
+}
+await toolsFor(
+  "the versions a repository names",
+  "nodejs 22\npython 3.12\nruby 3.4.7\nbun 1.3.1\nyq 4.48.1\njust 1.43\npnpm 10.34.11\nyarn 1.22.22\n",
+  {
+    node: "22.20.0",
+    python: "3.12.12",
+    ruby: "3.4.7",
+    bun: "1.3.1",
+    yq: "4.48.1",
+    just: "1.43.0",
+    pnpm: "10.34.11",
+    yarn: "1.22.22",
+  },
+);
+const withTools = `. ${toolCommandsFile(HOME)} &&`;
+await works(
+  "each command is the version's",
+  `${withTools} node --version && python3 --version && ruby --version && bun --version && yq --version && just --version && pnpm --version && yarn --version`,
+  /^v22\.20\.0\nPython 3\.12\.12\nruby 3\.4\.7 [^\n]+\n1\.3\.1\nyq [^\n]+v4\.48\.1\njust 1\.43\.0\n10\.34\.11\n1\.22\.22$/m,
+);
+await works(
+  "a virtual environment of the version",
+  `${withTools} python3 -m venv /tmp/v312 && /tmp/v312/bin/python -c 'import ssl, sqlite3, sys; print(sys.version)' && rm -r /tmp/v312`,
+  /^3\.12\.12 /m,
+);
+await works(
+  "a gem is installed by the version's Ruby",
+  `${withTools} ruby -ropenssl -e 'puts OpenSSL::VERSION' && gem --version`,
+);
+await works(
+  "npm installs for the version's Node.js",
+  `${withTools} cd js && rm -rf node_modules && npm ci && npm test`,
+  /pass 1/,
+);
+await toolsFor(
+  "a file with another hash, a version without one and one that is not",
+  "actionlint 1.7.8\nhugo 0.1.0\njust 99.1.0\nshellcheck 0.11.0\n",
+  {
+    actionlint: "failed",
+    hugo: "no_checksum",
+    just: "no_such_version",
+    shellcheck: "no_checksum",
+  },
+);
+if (!JSON.stringify(warned).includes("Checksum mismatch")) {
+  failed++;
+  console.log(`FAIL not for its hash: ${JSON.stringify(warned)}`);
+}
+await refused(
+  "nothing of the file with another hash is left",
+  "find /workspace/.git -name actionlint -type f | grep .",
+  /^$/,
+);
+
+// An archive that would write outside its folder, its own hash in the lock.
+await files({
+  "zips/make.py": `
+import stat, zipfile
+def made(name, entries):
+    with zipfile.ZipFile(f"/tmp/{name}.zip", "w") as out:
+        for path, text, mode in entries:
+            entry = zipfile.ZipInfo(path)
+            entry.external_attr = mode << 16
+            out.writestr(entry, text)
+made("9.9.1", [("../../../../escaped", "x", stat.S_IFREG | 0o644)])
+made("9.9.2", [("/workspace/escaped", "x", stat.S_IFREG | 0o644)])
+made("9.9.3", [("out", "/workspace", stat.S_IFLNK | 0o777), ("out/escaped", "x", stat.S_IFREG | 0o644)])
+`,
+});
+await works("the archives are made", "python3 zips/make.py && rm -r zips");
+const archives = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  async fetch(request) {
+    const [, , , version = "", , file] = new URL(request.url).pathname.split(
+      "/",
+    );
+    const zip = await Bun.file(`/tmp/${version}.zip`).bytes();
+    return file === undefined
+      ? Response.json({
+          version,
+          file: "deno.zip",
+          sha256: new Bun.CryptoHasher("sha256").update(zip).digest("hex"),
+        })
+      : new Response(zip);
+  },
+});
+const unpacked = join(ROOT, ".git", "image-tools-archives");
+await mkdir(unpacked);
+const unpacks = miseInstaller({
+  mise: "/usr/local/lib/werft/mise",
+  home: HOME,
+  root: unpacked,
+  packages: `http://127.0.0.1:${archives.port}`,
+  platform: process.arch === "arm64" ? "linux-arm64" : "linux-x64",
+});
+for (const version of ["9.9.1", "9.9.2", "9.9.3"]) {
+  const end = await unpacks
+    .install("deno", version as Version, AbortSignal.timeout(60_000))
+    .then(
+      () => "unpacked inside its folder",
+      (error) => String(error),
+    );
+  console.log(`archive ${version}: ${end}`);
+}
+archives.stop(true);
+await refused(
+  "no archive wrote outside its folder",
+  'find / -name escaped -not -path "/proc/*" -not -path "*/installs/http-deno/*" 2>/dev/null | grep .',
+  /^$/,
+);
+await rm(unpacked, { recursive: true });
+await rm(join(ROOT, ".tool-versions"));
+
 const after = await checkpoint();
 const cache = await run(
   'du -sLm "$HOME/.cache" "$HOME/.npm" "$HOME/go" "$HOME/.local" | awk \'{ sum += $1 } END { print sum }\'',
@@ -379,8 +567,19 @@ for (const [tool, command, says] of holds) {
   await refused(`${tool} is not given a release on hold`, command, says);
 }
 
+await toolsFor(
+  "no version on hold is installed",
+  "nodejs 22.20.0\npnpm 10.34.11\n",
+  { node: "too_new", pnpm: "too_new" },
+);
+
 // And off, from the next request.
 await as("off");
+await toolsFor(
+  "no version is installed with downloads off",
+  "nodejs 22.20.0\npnpm 10.34.11\n",
+  { node: "address_closed", pnpm: "address_closed" },
+);
 await refused(
   "npm with downloads off",
   "mkdir -p o && cd o && npm install --fetch-retries=0 ms@2.1.3",

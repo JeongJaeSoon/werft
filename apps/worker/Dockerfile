@@ -226,7 +226,49 @@ ADD --checksum=sha256:445cbe20f8dd106dabd470c81bcb0f7758684dac81dc2b68dffcb8af6d
 RUN mkdir /tmp/node \
   && tar -xzf "/tmp/node-${TARGETARCH}.tar.gz" --no-same-owner --strip-components=1 -C /tmp/node
 
+FROM --platform=$BUILDPLATFORM ${BUN_IMAGE} AS tools
+# mise, which puts the tool versions a repository names in place
+# (apps/worker/src/tools), and ripgrep, both as released. Bumped by hand with
+# MISE_VERSION and RIPGREP_VERSION in scripts/third-party-notices.ts;
+# tests/images.test.ts keeps them equal.
+ARG MISE_VERSION=2026.12.21
+ARG RIPGREP_VERSION=16.0.0
+ARG TARGETARCH
+RUN --mount=type=bind,source=scripts/fetch-pinned.ts,target=/tmp/fetch-pinned.ts \
+  case "$TARGETARCH" in \
+    amd64) arch=x64 pin=2faaf2ca717f18a97600f3801a168ac8d8de44f0190e529937e0b917b874f132 asset=958042822 ;; \
+    arm64) arch=arm64 pin=ecc1d979f75d7d055c3416231582c9322f8327f3597f66a352ce5b240dcfc44d asset=958039921 ;; \
+    *) exit 1 ;; \
+  esac \
+  && FETCH_PINNED_MAX_BYTES=134217728 FETCH_PINNED_TIMEOUT_MS=300000 \
+  bun /tmp/fetch-pinned.ts \
+  "https://github.com/jdx/mise/releases/download/v${MISE_VERSION}/mise-v${MISE_VERSION}-linux-${arch}.tar.gz" \
+  "$pin" \
+  /tmp/mise.tar.gz \
+  "https://api.github.com/repos/jdx/mise/releases/assets/${asset}" \
+  && mkdir /tmp/mise \
+  && tar -xzf /tmp/mise.tar.gz --no-same-owner --strip-components=1 -C /tmp/mise
+RUN --mount=type=bind,source=scripts/fetch-pinned.ts,target=/tmp/fetch-pinned.ts \
+  case "$TARGETARCH" in \
+    amd64) arch=x86_64 pin=54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0 asset=780740424 ;; \
+    arm64) arch=aarch64 pin=374f1886be881e8e8683d7107278f7af1b6017fda75eb97de71f5783f42b0110 asset=780740689 ;; \
+    *) exit 1 ;; \
+  esac \
+  && bun /tmp/fetch-pinned.ts \
+  "https://github.com/BurntSushi/ripgrep/releases/download/${RIPGREP_VERSION}/ripgrep-${RIPGREP_VERSION}-${arch}-unknown-linux-musl.tar.gz" \
+  "$pin" \
+  /tmp/ripgrep.tar.gz \
+  "https://api.github.com/repos/BurntSushi/ripgrep/releases/assets/${asset}" \
+  && mkdir /tmp/ripgrep \
+  && tar -xzf /tmp/ripgrep.tar.gz --no-same-owner --strip-components=1 -C /tmp/ripgrep
+
 FROM ${BUN_IMAGE} AS runtime
+# Off PATH: the worker runs mise on a configuration of its own, and a
+# repository's commands are not to find one that would read theirs.
+COPY --from=tools --chmod=0755 /tmp/mise/bin/mise /usr/local/lib/werft/mise
+COPY --from=tools /tmp/mise/LICENSE /usr/local/share/doc/mise/LICENSE
+COPY --from=tools --chmod=0755 /tmp/ripgrep/rg /usr/local/bin/rg
+COPY --from=tools /tmp/ripgrep/COPYING /tmp/ripgrep/LICENSE-MIT /tmp/ripgrep/UNLICENSE /usr/local/share/doc/ripgrep/
 COPY --from=engine-guard --chmod=0555 /engine-guard.so /usr/local/lib/werft-engine-guard.so
 ENV WERFT_ENGINE_GUARD=/usr/local/lib/werft-engine-guard.so
 # git: workspace checkout, bundles and the tools Claude Code shells out to.
