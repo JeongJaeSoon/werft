@@ -89,6 +89,13 @@ async function fill(topic: HidingTopic, word: string, threadTs: string) {
   const sessionId = topic.sessionId as SessionId;
   await db.execute(sql`
     UPDATE sessions SET cost_usd = 1 WHERE id = ${sessionId}::uuid`);
+  // A later post of the thread, which went to the session.
+  const laterTs = threadTs.replace(/100$/, "200");
+  await db.execute(sql`
+    INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+      channel_id, ts, kind, session_id)
+    VALUES (${world.workspaceId}::uuid, ${world.agentId}::uuid, ${HIDING_TEAM},
+      ${HIDING_CHANNEL}, ${laterTs}, 'mention', ${sessionId}::uuid)`);
   await db.execute(sql`
     UPDATE conversation_judgments SET decision = 'speak',
       reason = 'needs_agent'

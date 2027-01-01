@@ -77,6 +77,7 @@ describe("isolated workspace fixture", () => {
       "ANTHROPIC_API_KEY",
       "ANTHROPIC_BASE_URL",
       "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+      "CLAUDE_CODE_TMPDIR",
       "CLAUDE_CONFIG_DIR",
       "HOME",
       "LANG",
