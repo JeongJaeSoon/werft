@@ -42,24 +42,21 @@ describe("a deadlock in the packaged migrations, on a release's rows", () => {
   /**
    * `start` after every migration since the release. With `deadlocks`, each
    * transaction fails once at its COMMIT, and each no-transaction migration
-   * once at its last statement.
+   * once before every one of its statements, starting over each time.
    */
   async function upgraded(start: PGlite, deadlocks: boolean) {
     const db = (await start.clone()) as PGlite;
     const sink = new MemoryLogSink();
-    const lastStatements = new Set(
-      alone.map(({ sql }) =>
-        sql.at(-1)?.replaceAll(/\bINDEX CONCURRENTLY\b/g, "INDEX"),
+    const unmet = new Set(
+      alone.flatMap(({ sql }) =>
+        sql.map((text) => text.replaceAll(/\bINDEX CONCURRENTLY\b/g, "INDEX")),
       ),
     );
     let refused = false;
     const $client = {
       query: async (text: string, params?: unknown[]) => {
         if (text === "COMMIT") refused = !refused;
-        if (
-          deadlocks &&
-          (text === "COMMIT" ? refused : lastStatements.delete(text))
-        ) {
+        if (deadlocks && (text === "COMMIT" ? refused : unmet.delete(text))) {
           throw sqlError("40P01");
         }
         return db.query(text, params);
@@ -68,8 +65,9 @@ describe("a deadlock in the packaged migrations, on a release's rows", () => {
     try {
       await applyMigrations({ $client }, migrations, {
         logger: createLogger({ sinks: [sink] }),
-        deadlockWaitsMs: [0],
+        deadlockWaitsMs: Array(200).fill(0),
       });
+      if (deadlocks) expect(unmet.size).toBe(0);
       const { rows: journal } = await db.query(
         'SELECT hash, created_at FROM "drizzle"."__drizzle_migrations" ORDER BY id',
       );
@@ -101,10 +99,8 @@ describe("a deadlock in the packaged migrations, on a release's rows", () => {
       await fillUnusedValues(start);
 
       const plain = await upgraded(start, false);
-      const retried = await upgraded(start, true);
       expect(plain.retries).toBe(0);
-      expect(retried.retries).toBeGreaterThan(alone.length);
-      expect(retried.database).toEqual(plain.database);
+      expect((await upgraded(start, true)).database).toEqual(plain.database);
     } finally {
       await start.close();
     }
@@ -241,8 +237,9 @@ integration("a deadlock with a running server on PostgreSQL", () => {
     return { ...(await ended), blockedMs };
   }
 
-  // The server of a release cancels its own statement after 10 seconds.
-  const SERVER_STATEMENT_MS = 10_000;
+  // PostgreSQL looks for a deadlock after 1 second. A server gives a statement
+  // 10 seconds, so one that the migrate blocks for this long still finishes.
+  const BLOCKED_MS = 3_000;
 
   for (const [where, sql] of Object.entries(MIGRATIONS)) {
     test(`${where}: the migrate goes on after the server and applies it once`, async () => {
@@ -260,7 +257,7 @@ integration("a deadlock with a running server on PostgreSQL", () => {
           ["db.migrate.deadlock", 2],
           ["db.migrate.applied", undefined],
         ]);
-        expect(Math.max(...blockedMs)).toBeLessThan(SERVER_STATEMENT_MS);
+        expect(Math.max(...blockedMs)).toBeLessThan(BLOCKED_MS);
         expect(await state()).toEqual({
           recorded: packaged + 1,
           columns: 2,
