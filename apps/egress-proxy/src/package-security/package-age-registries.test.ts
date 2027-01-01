@@ -8,7 +8,7 @@ import {
   GO_LIST_LOOKUPS,
   gemListing,
   goEncode,
-  goInfoOf,
+  goInfoVersion,
   goRetracted,
   goRetractionSources,
   goRetractionsOf,
@@ -392,16 +392,13 @@ describe("RubyGems /info", () => {
 });
 
 describe("Go", () => {
-  test(".info reads the version and time", () => {
+  test(".info tells its version", () => {
     const body = new TextEncoder().encode(
       '{"Version":"v1.0.0","Time":"2026-11-01T00:00:00Z","Origin":{}}',
     );
-    expect(goInfoOf(body)).toEqual({
-      version: "v1.0.0",
-      at: Date.parse("2026-11-01T00:00:00Z"),
-    });
-    expect(goInfoOf(new TextEncoder().encode("{}"))).toBeNull();
-    expect(goInfoOf(new TextEncoder().encode("nope"))).toBeNull();
+    expect(goInfoVersion(body)).toBe("v1.0.0");
+    expect(goInfoVersion(new TextEncoder().encode("{}"))).toBeNull();
+    expect(goInfoVersion(new TextEncoder().encode("nope"))).toBeNull();
   });
 
   test("only the highest versions are looked up", () => {

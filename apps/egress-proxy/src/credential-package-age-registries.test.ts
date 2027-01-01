@@ -9,7 +9,14 @@ const AUTHORIZER_KEY = "authorizer-test-bearer";
 const DAY = 86_400_000;
 const ago = (days: number) => new Date(Date.now() - days * DAY);
 
-type Seen = { path: string; headers: Record<string, string> };
+type Seen = { method: string; path: string; headers: Record<string, string> };
+
+/** The go.mod files read, not only asked for their date. */
+const modsRead = (seen: readonly Seen[]) =>
+  seen
+    .filter(({ method, path }) => method === "GET" && path.endsWith(".mod"))
+    .map(({ path }) => path)
+    .sort();
 type Logged = {
   level: string;
   message: string;
@@ -27,11 +34,17 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
   function registry(): { port: number; seen: Seen[] } {
     const seen: Seen[] = [];
     const [month, twoDays, today] = [ago(30), ago(2), ago(0)];
-    const info = (version: string, at: Date) =>
-      Response.json({ Version: version, Time: at.toISOString() });
+    // As proxy.golang.org answers: a `.info` tells the commit's time and has
+    // no date of its own, and a version's other files the day it got them.
+    const info = (version: string) =>
+      Response.json({ Version: version, Time: ago(900).toISOString() });
+    const dated = (at: Date | undefined) =>
+      new Response(null, {
+        headers: at === undefined ? {} : { "last-modified": at.toUTCString() },
+      });
     // Go modules whose highest version's go.mod retracts v1.0.0, read or not.
     const retracting = "module example.com/m\n\nretract v1.0.0 // broken\n";
-    const young: Array<[string, Date]> = [
+    const young: Array<[string, Date?]> = [
       ["v0.9.0", month],
       ["v1.0.0", month],
       ["v1.0.1", twoDays],
@@ -44,7 +57,7 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
           ? "module example.com/m\n\nretract v1.1.0\n"
           : "module example.com/m\n",
       );
-    const hotfix = (above: string): Array<[string, Date]> => [
+    const hotfix = (above: string): Array<[string, Date?]> => [
       ["v1.1.0", month],
       ["v1.1.1", twoDays],
       [above, month],
@@ -52,7 +65,8 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
     const modules: Record<
       string,
       {
-        list: Array<[string, Date]>;
+        /** Each version and when the mirror got it, for one it can tell of. */
+        list: Array<[string, Date?]>;
         mod: (version: string) => Response | Promise<Response>;
       }
     > = {
@@ -110,6 +124,10 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
         mod: () => new Response("module example.com/m\nretract [v1.0.0\n"),
       },
       stalled: { list: young, mod: () => new Promise<Response>(() => {}) },
+      undated: {
+        list: [["v1.0.0", month], ["v1.1.0"]],
+        mod: () => new Response("module example.com/m\n"),
+      },
     };
     const server = Bun.serve({
       hostname: "127.0.0.1",
@@ -118,7 +136,12 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
       idleTimeout: 0,
       fetch(request) {
         const path = new URL(request.url).pathname;
-        seen.push({ path, headers: Object.fromEntries(request.headers) });
+        const { method } = request;
+        seen.push({
+          method,
+          path,
+          headers: Object.fromEntries(request.headers),
+        });
         const file = {
           headers: { "last-modified": today.toUTCString() },
         };
@@ -129,10 +152,11 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
         const module = modules[name];
         if (module !== undefined) {
           const last = module.list.at(-1);
-          if (latest !== undefined && last !== undefined) return info(...last);
+          if (latest !== undefined && last !== undefined) return info(last[0]);
+          const listed = module.list.find(([v]) => v === version);
+          if (ext === "mod" && method === "HEAD") return dated(listed?.[1]);
           if (ext === "mod") return module.mod(version);
-          const at = module.list.find(([v]) => v === version)?.[1];
-          if (at !== undefined) return info(version ?? "", at);
+          if (listed !== undefined) return info(version);
           return new Response(module.list.map(([v]) => `${v}\n`).join(""));
         }
         switch (path) {
@@ -150,12 +174,16 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
           case "/example.com/!azure/mod/@v/list":
             return new Response("v1.0.0\nv1.1.0\n");
           case "/example.com/!azure/mod/@v/v1.0.0.info":
-            return info("v1.0.0", month);
+            return info("v1.0.0");
           case "/example.com/!azure/mod/@v/v1.1.0.info":
           case "/example.com/!azure/mod/@latest":
-            return info("v1.1.0", twoDays);
+            return info("v1.1.0");
+          case "/example.com/!azure/mod/@v/v1.0.0.mod":
+            return dated(month);
           case "/example.com/!azure/mod/@v/v1.1.0.mod":
-            return new Response("module example.com/Azure/mod\n", file);
+            return new Response("module example.com/Azure/mod\n", {
+              headers: { "last-modified": twoDays.toUTCString() },
+            });
           default:
             return new Response("file", file);
         }
@@ -288,18 +316,35 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
     expect(await old.text()).toBe("file");
   });
 
-  test("a Go list leaves out a young version, its times read from .info", async () => {
+  test("a Go list leaves out a version the mirror got lately, whatever time its commit has", async () => {
     const go = registry();
     const { get } = proxy(go.port);
     const response = await get("/go/example.com/!azure/mod/@v/list");
     expect(response.status).toBe(200);
     expect(await response.text()).toBe("v1.0.0\n");
-    expect(go.seen.map((seen) => seen.path).sort()).toEqual([
-      "/example.com/!azure/mod/@v/list",
-      "/example.com/!azure/mod/@v/v1.0.0.info",
-      "/example.com/!azure/mod/@v/v1.1.0.info",
-      "/example.com/!azure/mod/@v/v1.1.0.mod",
+    expect(
+      go.seen.map(({ method, path }) => `${method} ${path}`).sort(),
+    ).toEqual([
+      "GET /example.com/!azure/mod/@v/list",
+      "GET /example.com/!azure/mod/@v/v1.1.0.mod",
+      "HEAD /example.com/!azure/mod/@v/v1.0.0.mod",
+      "HEAD /example.com/!azure/mod/@v/v1.1.0.mod",
     ]);
+  });
+
+  test("a Go version the mirror gives no date of waits: left out of the list, and refused by name", async () => {
+    const { get, held } = proxy(registry().port);
+    const list = await get("/go/example.com/undated/mod/@v/list");
+    expect(await list.text()).toBe("v1.0.0\n");
+    for (const path of ["@latest", "@v/v1.1.0.info", "@v/v1.1.0.mod"]) {
+      const response = await get(`/go/example.com/undated/mod/${path}`);
+      expect(response.status).toBe(502);
+      expect(await response.text()).toContain(
+        "example.com/undated/mod@v1.1.0: it could not check it, because when it was published could not be confirmed.",
+      );
+    }
+    expect(held).toHaveLength(3);
+    expect(held[0]).toMatchObject({ version: "v1.1.0", publishedAt: null });
   });
 
   test("a Go list leaves out what its held-back highest version retracts, read from that version's go.mod", async () => {
@@ -308,9 +353,9 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
     const response = await get("/go/example.com/retract/mod/@v/list");
     expect(response.status).toBe(200);
     expect(await response.text()).toBe("v0.9.0\n");
-    expect(
-      go.seen.filter((seen) => seen.path.endsWith(".mod")).map((s) => s.path),
-    ).toEqual(["/example.com/retract/mod/@v/v1.0.1.mod"]);
+    expect(modsRead(go.seen)).toEqual([
+      "/example.com/retract/mod/@v/v1.0.1.mod",
+    ]);
     expect(
       logged.find(
         (line) =>
@@ -324,17 +369,13 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
     });
   });
 
-  test("a Go list whose highest version is not held back asks no go.mod", async () => {
+  test("a Go list whose highest version is not held back reads no go.mod", async () => {
     const go = registry();
     const { get } = proxy(go.port);
     const response = await get("/go/example.com/old/mod/@v/list");
     expect(response.status).toBe(200);
     expect(await response.text()).toBe("v1.0.0\nv1.1.0\n");
-    expect(go.seen.map((seen) => seen.path).sort()).toEqual([
-      "/example.com/old/mod/@v/list",
-      "/example.com/old/mod/@v/v1.0.0.info",
-      "/example.com/old/mod/@v/v1.1.0.info",
-    ]);
+    expect(modsRead(go.seen)).toEqual([]);
   });
 
   test("a Go list reads the retractions of go's latest, the highest release, when an older release candidate tops it", async () => {
@@ -343,9 +384,9 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
     const response = await get("/go/example.com/candidate/mod/@v/list");
     expect(response.status).toBe(200);
     expect(await response.text()).toBe("v1.2.0-rc.1\n");
-    expect(
-      go.seen.filter((seen) => seen.path.endsWith(".mod")).map((s) => s.path),
-    ).toEqual(["/example.com/candidate/mod/@v/v1.1.1.mod"]);
+    expect(modsRead(go.seen)).toEqual([
+      "/example.com/candidate/mod/@v/v1.1.1.mod",
+    ]);
   });
 
   test("a Go list reads the retractions of the highest module-aware release when a +incompatible major tops it", async () => {
@@ -354,9 +395,9 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
     const response = await get("/go/example.com/incompatible/mod/@v/list");
     expect(response.status).toBe(200);
     expect(await response.text()).toBe("v2.0.0+incompatible\n");
-    expect(
-      go.seen.filter((seen) => seen.path.endsWith(".mod")).map((s) => s.path),
-    ).toEqual(["/example.com/incompatible/mod/@v/v1.1.1.mod"]);
+    expect(modsRead(go.seen)).toEqual([
+      "/example.com/incompatible/mod/@v/v1.1.1.mod",
+    ]);
   });
 
   test("a Go list with one go.mod unread still leaves out what the go.mod it read retracts, and warns of the other", async () => {
@@ -365,12 +406,7 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
     const response = await get("/go/example.com/partial/mod/@v/list");
     expect(response.status).toBe(200);
     expect(await response.text()).toBe("v1.0.0\n");
-    expect(
-      go.seen
-        .filter((seen) => seen.path.endsWith(".mod"))
-        .map((s) => s.path)
-        .sort(),
-    ).toEqual([
+    expect(modsRead(go.seen)).toEqual([
       "/example.com/partial/mod/@v/v1.1.1.mod",
       "/example.com/partial/mod/@v/v1.2.0-rc.1.mod",
     ]);
@@ -457,10 +493,8 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
       await response.body?.cancel();
     }
     expect(held).toHaveLength(2);
-    // The second asked no .info: the first one's time was kept.
-    expect(
-      go.seen.filter((seen) => seen.path.endsWith("v1.1.0.info")),
-    ).toHaveLength(1);
+    // The second was not looked up: the first one's time was kept.
+    expect(go.seen.filter(({ method }) => method === "HEAD")).toHaveLength(1);
     const old = await get("/go/example.com/!azure/mod/@v/v1.0.0.zip");
     expect(old.status).toBe(200);
     expect(await old.text()).toBe("file");

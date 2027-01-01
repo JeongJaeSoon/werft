@@ -2,7 +2,7 @@ import {
   type AdvisoryList,
   packageNameKey,
 } from "@werft-ai/system/package-advisories";
-import { readAtMost } from "../credential-bodies.ts";
+import { readWhole } from "../credential-bodies.ts";
 import { DEFAULT_GO_RETRACTIONS_TIMEOUT_MS } from "../credential-constants.ts";
 import type { Dialable, Send } from "../credential-dial.ts";
 import type { EgressGrant } from "../credential-grant.ts";
@@ -48,7 +48,7 @@ import {
   type GoRetraction,
   gemListing,
   goEncode,
-  goInfoOf,
+  goInfoVersion,
   goListVersions,
   goRetracted,
   goRetractionSources,
@@ -103,6 +103,20 @@ export type PackageExchange = {
 
 type Judged = Exclude<Verdict, { kind: "take" }>;
 
+const UNUSABLE = {
+  too_large: "the registry's document of it is larger than Werft reads",
+  cut_off: "the registry's document of it broke off while it was read",
+  unreadable: "the registry's document of it could not be read",
+};
+
+/** Of a release that waits since no one could tell when it was published. */
+const undatedError = (name: string, version: string) =>
+  packageUnchecked(
+    "when it was published could not be confirmed",
+    "retry_later",
+    `${name}@${version}`,
+  );
+
 /** A package's name to record: a Go module's in one case, however asked. */
 const packageNameOf = ({ registry, name }: AgedRead) =>
   registry === "go" ? packageNameKey("Go", name) : name;
@@ -131,14 +145,14 @@ export function createPackageReads(
   const goRetractionsMs =
     options.goRetractionsTimeoutMs ?? DEFAULT_GO_RETRACTIONS_TIMEOUT_MS;
 
-  async function readAt<T>(
+  /** What a registry answers to a request of Werft's own; null for no success. */
+  async function askAt(
     { upstream, at, grant }: RegistryAt,
+    method: "GET" | "HEAD",
     path: string,
-    parse: (text: string) => T | null,
     signal: AbortSignal,
     accept = "*/*",
-    maxBytes = MAX_PACKUMENT_BYTES,
-  ): Promise<T | null> {
+  ): Promise<Response | null> {
     if (
       at.refusal?.() != null ||
       at.own?.() != null ||
@@ -148,7 +162,7 @@ export function createPackageReads(
     }
     try {
       const answer = await send(grant, upstream, at, {
-        method: "GET",
+        method,
         target: `${upstream.pathname.replace(/\/$/, "")}${path}`,
         headers: [
           ["host", upstream.host],
@@ -159,13 +173,41 @@ export function createPackageReads(
         body: null,
         signal,
       });
-      const encoding = answer.headers.get("content-encoding") ?? "identity";
-      if (!answer.ok || encoding.toLowerCase() !== "identity") {
-        await answer.body?.cancel();
-        return null;
-      }
-      const body = await readAtMost(answer, maxBytes);
-      return body === null ? null : parse(new TextDecoder().decode(body));
+      if (answer.ok) return answer;
+      await answer.body?.cancel();
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function readAt<T>(
+    own: RegistryAt,
+    path: string,
+    parse: (text: string) => T | null,
+    signal: AbortSignal,
+    accept = "*/*",
+    maxBytes = MAX_PACKUMENT_BYTES,
+  ): Promise<T | null> {
+    const answer = await askAt(own, "GET", path, signal, accept);
+    if (answer === null) return null;
+    const encoding = answer.headers.get("content-encoding") ?? "identity";
+    if (encoding.toLowerCase() !== "identity") {
+      await answer.body?.cancel();
+      return null;
+    }
+    const body = await readWhole(answer, maxBytes);
+    if (typeof body === "string") {
+      logger.warn("Credential route package document unusable", {
+        ...own.grant.logFields,
+        host: own.at.host,
+        path,
+        reason: body,
+      });
+      return null;
+    }
+    try {
+      return parse(new TextDecoder().decode(body));
     } catch {
       return null;
     }
@@ -204,7 +246,7 @@ export function createPackageReads(
           ? {
               ask: () => {},
               answer: (response, headers) =>
-                pypiAnswer(response, headers, request, fields),
+                pypiAnswer({ request, fields }, response, headers),
             }
           : null;
       }
@@ -415,21 +457,25 @@ export function createPackageReads(
     signal: AbortSignal;
   };
 
+  /** What an answer is to; without `read` where its path names no package. */
+  type Asked = Pick<Context, "fields" | "request"> & Partial<Context>;
+
   function unusable(
-    { read, fields }: Pick<Context, "read" | "fields">,
-    tooLarge: boolean,
+    { read, fields, request }: Asked,
+    reason: keyof typeof UNUSABLE,
   ): Response {
     logger.warn("Credential route package document unusable", {
       ...fields,
-      package: read.name,
-      too_large: tooLarge,
+      package: read?.name,
+      reason:
+        reason === "cut_off" && request.signal.aborted ? "client_left" : reason,
     });
-    const why = "the registry's document of it could not be read";
-    return reply(
-      502,
-      packageUnchecked(why, "retry_later", read.name),
-      "packages",
+    const told = packageUnchecked(
+      UNUSABLE[reason],
+      reason === "too_large" ? "fix_call" : "retry_later",
+      read?.name,
     );
+    return reply(502, told, "packages");
   }
 
   function refuse(
@@ -464,11 +510,7 @@ export function createPackageReads(
       return reply(
         // PyPI's index was read, and gives this file no time.
         registry === "pypi" ? 403 : 502,
-        packageUnchecked(
-          "when it was published could not be confirmed",
-          "retry_later",
-          `${name}@${version}`,
-        ),
+        undatedError(name, version ?? "*"),
         "packages",
       );
     }
@@ -509,7 +551,9 @@ export function createPackageReads(
     let unread = false;
     if (read.registry === "pypi") {
       release = await pypiFile(context, path);
-      if (release === null) return { refused: unusable(context, false) };
+      if (release === null) {
+        return { refused: unusable(context, "unreadable") };
+      }
       if (release === undefined) {
         logger.warn("Credential route PyPI file not in its index", {
           ...fields,
@@ -533,22 +577,29 @@ export function createPackageReads(
       wait !== null &&
       (stored === undefined || stored > wait.cutoff)
     ) {
-      release = releaseTimes.get(read.registry, read.name, version);
-      if (release === undefined) {
-        const found = await releasesOf(context, version);
-        unread = found === null;
-        if (found !== null) {
-          releaseTimes.remember(read.registry, read.name, found);
-        }
-        release = found?.get(version) ?? {};
-      }
+      release = await releaseOf(context, version);
+      unread = release === null;
     }
-    const verdict = await judge.verdict(version, release);
+    const verdict = await judge.verdict(version, release ?? {});
     return verdict.kind === "take"
       ? { refused: null, early: verdict.early }
       : {
           refused: refuse(judge, version, verdict, fields, session, "", unread),
         };
+  }
+
+  /** What the registry says of one version; null when it could not be read. */
+  async function releaseOf(
+    context: Context,
+    version: string,
+  ): Promise<Release | null> {
+    const { registry, name } = context.read;
+    const known = releaseTimes.get(registry, name, version);
+    if (known !== undefined) return known;
+    const found = await releasesOf(context, version);
+    if (found === null) return null;
+    releaseTimes.remember(registry, name, found);
+    return found.get(version) ?? {};
   }
 
   /** What the registry says of a package's versions, or for Go of one. */
@@ -581,18 +632,14 @@ export function createPackageReads(
           )
         );
       }
-      case "go":
-        return readAt(
-          own,
-          `${read.base}${goEncode(version)}.info`,
-          (text) => {
-            const info = goInfoOf(new TextEncoder().encode(text));
-            return info && new Map([[info.version, { at: info.at }]]);
-          },
-          signal,
-          "*/*",
-          MAX_GO_INFO_BYTES,
-        );
+      case "go": {
+        // The mirror dates a version's files by when it first had them. The
+        // time in a `.info` is the commit's, which its author writes.
+        const path = `${read.base}${goEncode(version)}.mod`;
+        const mod = await askAt(own, "HEAD", path, signal);
+        const at = timeOf(mod?.headers.get("last-modified"));
+        return mod && new Map([[version, { at }]]);
+      }
       default:
         return null;
     }
@@ -642,12 +689,14 @@ export function createPackageReads(
     const { name } = read;
     const days = judge.wait?.days ?? 0;
     const told = [...held].map(([version, why]) => {
-      const at = (why.kind === "young" ? why.at : undefined) ?? 0;
+      const at = why.kind === "young" ? why.at : undefined;
       const error =
         why.kind === "malicious"
           ? maliciousError({ name, version }, why)
-          : tooNewError(name, version, at, days, lockfileNote(why.lockfile));
-      return { at, error, names: [name, version] };
+          : at === undefined
+            ? undatedError(name, version)
+            : tooNewError(name, version, at, days, lockfileNote(why.lockfile));
+      return { at: at ?? 0, error, names: [name, version] };
     });
     // The newest are the ones that are asked for by their number.
     told.sort((a, b) => b.at - a.at);
@@ -679,8 +728,8 @@ export function createPackageReads(
     tarballs: string | null | undefined,
   ): Promise<Response> {
     const { read, judge, headers, request } = context;
-    const body = await readAtMost(response, MAX_PACKUMENT_BYTES);
-    if (body === null) return unusable(context, true);
+    const body = await readWhole(response, MAX_PACKUMENT_BYTES);
+    if (typeof body === "string") return unusable(context, body);
     const text = new TextDecoder().decode(body);
     let doc: unknown = null;
     let parsed: Listing | null = null;
@@ -694,7 +743,7 @@ export function createPackageReads(
     let out: string | null = null;
     if (read.registry === "go") out = await goList(context, text);
     else {
-      if (parsed === null && judges) return unusable(context, false);
+      if (parsed === null && judges) return unusable(context, "unreadable");
       const held =
         parsed === null || !judges
           ? new Map<string, Judged>()
@@ -729,29 +778,19 @@ export function createPackageReads(
 
   /**
    * A Go list, which holds no times: those of its highest versions are
-   * looked up, and one that cannot be told stays listed, its download still
-   * judged.
+   * looked up. One whose time cannot be told is left out as a young one is.
    */
   async function goList(context: Context, text: string): Promise<string> {
     const { read, judge, fields, own, signal } = context;
     const base = read.registry === "go" ? read.base : "";
     const versions = goListVersions(text);
     const checked = judge.wait === null ? [] : goVersionsToCheck(versions);
-    const releases = new Map<string, Release>();
-    const unknown: string[] = [];
-    for (const version of checked) {
-      const release = releaseTimes.get("go", read.name, version);
-      if (release === undefined) unknown.push(version);
-      else releases.set(version, release);
-    }
-    const found = await Promise.all(unknown.map((v) => releasesOf(context, v)));
-    for (const one of found) {
-      for (const [version, release] of one ?? []) {
-        releases.set(version, release);
-      }
-    }
-    releaseTimes.remember("go", read.name, releases);
-    const held = await judge.withheld(releases);
+    const releases = await Promise.all(
+      checked.map(
+        async (v) => [v, (await releaseOf(context, v)) ?? {}] as const,
+      ),
+    );
+    const held = await judge.withheld(new Map(releases));
     const malicious = await judge.malicious();
     for (const version of versions) {
       const bad = malicious(version);
@@ -816,18 +855,17 @@ export function createPackageReads(
   ): Promise<Response> {
     const { read, judge, headers, fields, session } = context;
     const go = read.registry === "go";
-    const body = await readAtMost(
+    const body = await readWhole(
       response,
       go ? MAX_GO_INFO_BYTES : MAX_PACKUMENT_BYTES,
     );
-    if (body === null) return unusable(context, true);
+    if (typeof body === "string") return unusable(context, body);
     let refused: Response | null;
     if (go) {
-      const info = goInfoOf(body);
-      if (info === null) return unusable(context, false);
-      const { version, at } = info;
-      releaseTimes.remember("go", read.name, new Map([[version, { at }]]));
-      const verdict = await judge.verdict(version, { at });
+      const version = goInfoVersion(body);
+      if (version === null) return unusable(context, "unreadable");
+      const release = judge.wait && (await releaseOf(context, version));
+      const verdict = await judge.verdict(version, release ?? {});
       // go asks `@latest` when the list it got is empty: say how to go on.
       const note =
         read.version === null
@@ -836,14 +874,22 @@ export function createPackageReads(
       refused =
         verdict.kind === "take"
           ? null
-          : refuse(judge, version, verdict, fields, session, note);
+          : refuse(
+              judge,
+              version,
+              verdict,
+              fields,
+              session,
+              note,
+              release === null,
+            );
     } else {
       let version: unknown = null;
       try {
         version = JSON.parse(new TextDecoder().decode(body))?.version;
       } catch {}
       if (typeof version !== "string" || version === "") {
-        return unusable(context, false);
+        return unusable(context, "unreadable");
       }
       ({ refused } = await judged(context, version, response, ""));
     }
@@ -859,12 +905,12 @@ export function createPackageReads(
     response: Response,
     judges: boolean,
   ): Promise<Response> {
-    const { read, judge, headers, request, fields } = context;
+    const { read, judge, headers, fields } = context;
     const contentType = response.headers.get("content-type");
     if (!isPypiJson(contentType)) {
       if (judge.wait === null) {
         const malicious = await judge.malicious();
-        return pypiAnswer(response, headers, request, fields, (html) =>
+        return pypiAnswer(context, response, headers, (html) =>
           judges ? withoutMaliciousLinks(html, malicious) : html,
         );
       }
@@ -883,7 +929,7 @@ export function createPackageReads(
         "packages",
       );
     }
-    return pypiAnswer(response, headers, request, fields, async (text) => {
+    return pypiAnswer(context, response, headers, async (text) => {
       const index = pypiIndexOf(text);
       if (index === null) return null;
       rememberFiles(read.name, index.files);
@@ -903,28 +949,18 @@ export function createPackageReads(
   }
 
   async function pypiAnswer(
+    asked: Asked,
     response: Response,
     headers: Headers,
-    request: Request,
-    fields: Readonly<Record<string, unknown>>,
     filter?: (text: string) => Promise<string | null> | string | null,
   ): Promise<Response> {
     const answer = await pypiAnswerForWorker(
       response,
       headers,
-      request,
+      asked.request,
       filter,
     );
-    if (answer !== null) return answer;
-    logger.warn("Credential route PyPI answer unusable", {
-      ...fields,
-      status: response.status,
-    });
-    return reply(
-      502,
-      packageUnchecked("the registry's answer could not be read"),
-      "packages",
-    );
+    return answer instanceof Response ? answer : unusable(asked, answer);
   }
 
   return { begin };
