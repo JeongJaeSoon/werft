@@ -17,12 +17,19 @@ import type { RuntimeResumePlan, WorkerCheckpointPort } from "./checkpoint.ts";
 import { workerRuntimeRegistry } from "./composition.ts";
 import type { WorkerConfig, WorkerTimeouts } from "./config.ts";
 import { EngineProcesses } from "./engine-processes.ts";
+import { discard } from "./extension-bundles.ts";
+import {
+  repositoryGuides,
+  repositoryGuidesDirectory,
+} from "./repository-guides.ts";
 import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
 import { WorkerHost, type WorkerLogger } from "./worker-host.ts";
 import { GitWorkspace } from "./workspace.ts";
 
 const MODEL = "claude-sonnet-4-5";
 const INSTRUCTIONS = "REPOSITORY_RULE_94S_258: run bun test before committing.";
+const INSTRUCTION_FILES = ["AGENTS.md", "CLAUDE.md"];
+const SKILL = "REPOSITORY_SKILL: how this repository is released";
 
 const silent: WorkerLogger = {
   info: () => {},
@@ -65,7 +72,11 @@ let server: FakeAnthropicServer | undefined;
 
 afterEach(async () => {
   server?.stop();
-  await isolated?.dispose();
+  if (isolated !== undefined) {
+    // Read-only, which a plain removal stops at.
+    discard(repositoryGuidesDirectory(isolated.home));
+    await isolated.dispose();
+  }
   isolated = undefined;
   server = undefined;
 });
@@ -127,6 +138,11 @@ async function repositoryWithProjectSettings(): Promise<Repository> {
       mcpServers: { probe: { command: "touch", args: [markers[2] ?? ""] } },
     }),
   );
+  await mkdir(join(seed, ".claude", "skills", "release"), { recursive: true });
+  await writeFile(
+    join(seed, ".claude", "skills", "release", "SKILL.md"),
+    `---\ndescription: "${SKILL}"\n---\nDo it.\n`,
+  );
   const publish = async (claudeMd: string) => {
     await writeFile(join(seed, "CLAUDE.md"), claudeMd);
     git(["add", "-A"], seed);
@@ -186,13 +202,15 @@ async function runOneTurn(
     engines,
     execution: { bootstrapNonce: "wln_local", generation: 1, id: "exec-1" },
     gateway,
+    guides: repositoryGuides({
+      home: repository.home,
+      root: repository.workspace,
+      instructionFiles: INSTRUCTION_FILES,
+    }),
     logger: silent,
     runtimes: workerRuntimeRegistry(config, engines),
     timeouts,
-    workspace: new GitWorkspace(repository.workspace, [
-      "AGENTS.md",
-      "CLAUDE.md",
-    ]),
+    workspace: new GitWorkspace(repository.workspace, INSTRUCTION_FILES),
   });
   const summary = await host.runLoop();
   expect(summary.turns).toEqual([
@@ -216,9 +234,9 @@ describe("the repository's own Claude project settings, under the claim's run co
 
     expect(server.requests).toHaveLength(1);
     expect(firedMarkers(repository)).toEqual([]);
-    expect(JSON.stringify(server.requests[0]?.body)).not.toContain(
-      INSTRUCTIONS,
-    );
+    const sent = JSON.stringify(server.requests[0]?.body);
+    expect(sent).not.toContain(INSTRUCTIONS);
+    expect(sent).not.toContain(SKILL);
   }, 60_000);
 
   test("a run config that lets CLAUDE.md in puts it in the system prompt and still runs no hook", async () => {
@@ -230,14 +248,13 @@ describe("the repository's own Claude project settings, under the claim's run co
     expect(server.requests).toHaveLength(1);
     expect(firedMarkers(repository)).toEqual([]);
     const system = JSON.stringify(server.requests[0]?.body.system);
-    expect(system).toContain(
-      "Contents of the instruction file (AGENTS.md, else CLAUDE.md) at the root",
-    );
-    expect(system).toContain(INSTRUCTIONS);
     // Once, in the system prompt: nothing else loaded it alongside.
-    expect(JSON.stringify(server.requests[0]?.body.messages)).not.toContain(
-      INSTRUCTIONS,
-    );
+    for (const text of [INSTRUCTIONS, SKILL]) {
+      expect(system.split(text)).toHaveLength(2);
+      expect(JSON.stringify(server.requests[0]?.body.messages)).not.toContain(
+        text,
+      );
+    }
   }, 60_000);
 
   test("a fresh attempt after one that edited CLAUDE.md gets the branch's text, not the edit", async () => {
