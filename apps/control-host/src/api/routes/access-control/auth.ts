@@ -113,15 +113,12 @@ import {
   registerReauthRoutes,
   requireReauthActionPermitted,
   runReauthAction,
-  type ScheduleDeletion,
 } from "./reauth.ts";
 import { registerViewMarkRoutes } from "./view-marks.ts";
 
 export interface AuthRouteDeps {
   permissionReader?: PermissionReader;
   identity: IdentityStore;
-  /** Absent: no conversation is deleted here. */
-  scheduleDeletion?: ScheduleDeletion;
   /** Absent: a new primary owner is told of none. */
   bookedDeletions?: BookedDeletionsRead;
   /** Absent: the primary owner is told of none let go. */
@@ -866,7 +863,6 @@ export function registerPublicAuthRoutes(
     }
     await runReauthAction(deps, {
       who: session,
-      caller,
       action,
       passwordHash,
       proof,
@@ -1241,7 +1237,6 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
     );
     await runReauthAction(deps, {
       who: { userId: principal.id, workspaceId: params.id },
-      caller: context.get("caller"),
       action: { kind: "transfer_primary_owner", user_id: body.user_id },
       proof: { kind: "password", passwordHash },
       requestId: context.get("requestId"),

@@ -99,6 +99,30 @@ export function heldToolListOf(
     : null;
 }
 
+/**
+ * The list last read for the connection, with this credential or an earlier
+ * one, while every account since was of those who have it now: an agent's goes
+ * with its managing team. What another's list names is compared with and never
+ * told, so whatever is said of a list before goes by this.
+ */
+export function ownToolListOf({
+  state,
+  generation,
+  toolList,
+}: Parameters<typeof heldToolListOf>[0]): WorkspaceMcpHeldToolList | null {
+  if (toolList === null) return null;
+  // An earlier release marks nothing: its one write since put a credential
+  // in the place of another.
+  const replaced = state !== "none" && toolList.generation >= generation - 1;
+  return toolList.kept === generation || replaced ? toolList : null;
+}
+
+/** The list of a disconnected account that still shows; null for none. */
+export const keptToolListOf = (
+  connection: Parameters<typeof heldToolListOf>[0],
+): WorkspaceMcpHeldToolList | null =>
+  connection.state === "none" ? ownToolListOf(connection) : null;
+
 type ListColumns = RuleColumns &
   Pick<typeof workspaceMcpServers.$inferSelect, "tools" | "toolsIncomplete">;
 
@@ -174,9 +198,8 @@ export function listedTo<Row extends ListColumns>(
  * read-only when every connection it is listed to marks it. `whole` when each
  * of those connections stands and its list was read to the end. `on` is what
  * is on for `agentSubject` though off for others. `now` is every tool a
- * connection that is active is listed; `inUse` is false where there is none
- * but one that was disconnected, and `unread` true where an active one's list
- * is still to be read.
+ * connection that is active is listed, none while its list is still to be
+ * read; `inUse` is false where there is none but one that was disconnected.
  */
 export async function agentOnlyToolsOf(
   db: Database,
@@ -191,7 +214,6 @@ export async function agentOnlyToolsOf(
       on: readonly string[];
       now: ReadonlySet<string>;
       inUse: boolean;
-      unread: boolean;
     }
   >
 > {
@@ -223,21 +245,17 @@ export async function agentOnlyToolsOf(
       let on: readonly string[] = [];
       const now = new Set<string>();
       let inUse = false;
-      let unread = false;
       for (const connection of connections) {
         if (connection.serverId !== server.id) continue;
         const active = connection.state === "active";
         const gone = connection.state === "none";
         const list = gone
-          ? connection.toolList?.kept
-            ? connection.toolList
-            : null
+          ? keptToolListOf(connection)
           : heldToolListOf(connection);
         if (!gone) {
           inUse = true;
           if (agentSubject !== undefined) on = list?.on ?? [];
           whole &&= active && list?.incomplete === null;
-          unread ||= active && list === null;
         }
         for (const tool of list?.tools ?? []) {
           if (active) now.add(tool.name);
@@ -250,7 +268,7 @@ export async function agentOnlyToolsOf(
         }
       }
       const tools = [...own.values()];
-      return [server.id, { tools, whole, on, now, inUse, unread }];
+      return [server.id, { tools, whole, on, now, inUse }];
     }),
   );
 }

@@ -6,6 +6,7 @@ import { AGENT_NEXT_VALUES } from "../shared/agent-error-rows.ts";
 export const agentErrorSchema = z
   .object({
     code: z.string(),
+    type: z.string().exactOptional(),
     message: z.string(),
     who: z.string().exactOptional(),
     where: z.string().exactOptional(),

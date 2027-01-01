@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { TOLD_ERRORS_MAX, type ToldError } from "@werft-ai/contracts";
 import { agentErrorIdOf } from "@werft-ai/contracts/agent-error";
-import type { ToldErrorStore } from "@werft-ai/platform";
-import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { type ToldErrorStore, UNREACHED_CODES } from "@werft-ai/platform";
+import { and, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { attempts, toldErrors, workerCredentials } from "../schema.ts";
@@ -49,7 +49,7 @@ export function createPostgresToldErrors(db: Database): ToldErrorStore {
   return {
     keep,
 
-    async keepByToken(tokenHash, told) {
+    async keepByToken(tokenHash, told, reached = []) {
       const [attempt] = await db
         .select({ attemptId: attempts.id, sessionId: attempts.sessionId })
         .from(workerCredentials)
@@ -63,6 +63,17 @@ export function createPostgresToldErrors(db: Database): ToldErrorStore {
           ),
         );
       if (attempt === undefined) return false;
+      if (reached.length > 0) {
+        await db
+          .delete(toldErrors)
+          .where(
+            and(
+              eq(toldErrors.attemptId, attempt.attemptId),
+              inArray(sql`${toldErrors.error} ->> 'code'`, UNREACHED_CODES),
+              or(...reached.map((host) => eq(toldErrors.names, [host]))),
+            ),
+          );
+      }
       await keep(attempt, told);
       return true;
     },

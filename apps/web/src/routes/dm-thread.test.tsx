@@ -356,6 +356,21 @@ describe("열린 스레드", () => {
     within(side).getByRole("button", { name: "끝난 단계 1개" });
   });
 
+  test("단계를 모두 끝냈어도 배경 작업이 돌면 모두 끝냈다고 하지 않는다", async () => {
+    const work = thread("결제 테스트 고치기");
+    renderAt(`/dm/${AGENT.id}?topic=${work.id}`, {
+      ...server([work]),
+      ...workOf(work, {
+        turns: ["고쳐 주세요"],
+        frames: ALL,
+        over: { background_work: { turn_id: "1", stopping: false } },
+      }),
+    });
+    const side = await besideTalk();
+    await within(side).findByRole("button", { name: "끝난 단계 3개" });
+    expect(within(side).queryByText(/모두 끝냄/)).toBeNull();
+  });
+
   test.each([
     ["모두 끝낸", "completed", ALL, "3단계를 모두 끝냄"],
     ["끝냈다고 적지 않은 단계가 있는", "completed", NOTED, "끝난 단계"],

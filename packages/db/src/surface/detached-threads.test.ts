@@ -31,7 +31,10 @@ import { redrawParkedCards } from "./parked-card-redraws.ts";
 import { createPostgresSessionLinkStore } from "./session-links.ts";
 import { slackSessionPurgeParticipation } from "./session-purge-participation.ts";
 import { sessionSlackPlace } from "./session-slack-place.ts";
-import { createPostgresSlackFinishTells } from "./slack-finish-tells.ts";
+import {
+  createPostgresSlackFinishTells,
+  forgetEndedFinishTells,
+} from "./slack-finish-tells.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import {
   holdSlackRequestMark,
@@ -921,6 +924,146 @@ describe("the agent's emoji on the message that asked", () => {
         [work.session],
       );
       expect(await oneDue()).toMatchObject({ wanted, final: true });
+    },
+  );
+
+  /** What its engine, or its worker, said last of the work. */
+  type LastSaid = readonly [type: string, payload: Record<string, unknown>];
+  const stopped = (reason?: string): LastSaid => [
+    "system",
+    {
+      type: "system",
+      subtype: "background_tasks_stopped",
+      commands: ["npm test"],
+      ...(reason && { reason }),
+    },
+  ];
+  test.each<[string, LastSaid | null, "white_check_mark" | "warning"]>([
+    [
+      "ended",
+      ["result", { background: { failed: false } }],
+      "white_check_mark",
+    ],
+    ["failed", ["result", { background: { failed: true } }], "warning"],
+    ["was idle too long", stopped(), "warning"],
+    ["gave its seat up", stopped("seat_handover"), "warning"],
+    ["went with its worker", null, "warning"],
+  ])(
+    "of work that runs on behind its turn, it changes once that %s, and so does what the bell tells",
+    async (_how, last, wanted) => {
+      await asked(work, { status: "running" });
+      const attempt = randomUUID();
+      await client.query(
+        `INSERT INTO attempts (id, session_id, execution_id, lease_epoch,
+           execution_generation, auth_revision, state, lease_expires_at)
+         VALUES ($1, $2, 'exe-1', 1, 1, 0, 'running', now())`,
+        [attempt, work.session],
+      );
+      await client.query(
+        `UPDATE turns SET status = 'completed', ended_at = now(),
+           attempt_id = $2 WHERE session_id = $1`,
+        [work.session, attempt],
+      );
+      await client.query(
+        `UPDATE sessions SET execution_id = 'exe-1',
+           checkpoint_pending_reason = 'background_writer',
+           checkpoint_pending_attempt_id = $2 WHERE id = $1`,
+        [work.session, attempt],
+      );
+      expect(await due()).toEqual([]);
+      const tells = createPostgresSlackFinishTells(db);
+      const asksToBeTold = () =>
+        tells.tellWhenDone({
+          workspaceId: WORKSPACE,
+          teamId: "T1",
+          channelId: work.channel,
+          agentId: AGENT,
+          ts: work.thread,
+          slackUserId: "U0BELL",
+        });
+      const waiting = async () => {
+        await forgetEndedFinishTells(db, sql`true`);
+        return (await db.select().from(schema.slackFinishTells)).length;
+      };
+      await asksToBeTold();
+      expect(await waiting()).toBe(1);
+      // Nor does a stop change it before it stopped the work.
+      await client.query(
+        `INSERT INTO session_stops (session_id, idempotency_key, kind,
+           running_turn_id, cancelled)
+         VALUES ($1, 'stop-1', 'stop', '1', 0)`,
+        [work.session],
+      );
+      expect(await due()).toEqual([]);
+      await client.query("DELETE FROM session_stops");
+
+      if (last === null) {
+        await client.query(
+          "UPDATE sessions SET execution_id = NULL WHERE id = $1",
+          [work.session],
+        );
+      } else {
+        await client.query(
+          `INSERT INTO events (session_id, turn_id, attempt_id, source_sequence,
+             type, payload, neutral)
+           SELECT session_id, id, attempt_id, 1, $2, $3::jsonb,
+             '{"after_turn": true}'
+           FROM turns WHERE session_id = $1`,
+          [work.session, last[0], JSON.stringify(last[1])],
+        );
+        await client.query(
+          "UPDATE sessions SET checkpoint_pending_reason = NULL WHERE id = $1",
+          [work.session],
+        );
+      }
+      expect((await oneDue()).wanted).toBe(wanted);
+      await client.query(
+        "UPDATE turns SET ended_at = now() - interval '1 hour'",
+      );
+      const done = wanted === "white_check_mark";
+      const [told] = await tells.due(10);
+      if (told !== undefined) expect(told.done).toBe(done);
+      expect(await waiting()).toBe(done ? 0 : 1);
+    },
+  );
+
+  test.each<[string, LastSaid, "white_check_mark" | "warning"]>([
+    [
+      "ended by itself",
+      ["result", { background: { running: false, failed: false } }],
+      "white_check_mark",
+    ],
+    ["was stopped", stopped(), "warning"],
+  ])(
+    "of work that has only a review to follow, it tells how what ran behind it %s",
+    async (_how, last, wanted) => {
+      await asked(work, { status: "completed", settled: false });
+      await client.query(
+        "UPDATE slack_request_marks SET shown = 'eyes', placed = '{eyes}'",
+      );
+      const attempt = randomUUID();
+      await client.query(
+        "UPDATE turns SET attempt_id = $2 WHERE session_id = $1",
+        [work.session, attempt],
+      );
+      await client.query(
+        `INSERT INTO agent_waits (id, workspace_id, agent_id, session_id,
+           armed_turn_sequence, target_kind, repository_id,
+           pull_request_number, follows_reviews, state, asked_by_kind,
+           asked_by_id, expires_at)
+         VALUES ($1, $2, $3, $4, 1, 'pr_review', 'acme/app', 7, true,
+           'waiting', 'slack_user', 'U0ASKER', now() + interval '1 day')`,
+        [randomUUID(), WORKSPACE, AGENT, work.session],
+      );
+      await client.query(
+        `INSERT INTO events (session_id, turn_id, attempt_id, source_sequence,
+           type, payload, neutral)
+         SELECT session_id, id, attempt_id, 1, $2, $3::jsonb,
+           '{"after_turn": true}'
+         FROM turns WHERE session_id = $1`,
+        [work.session, last[0], JSON.stringify(last[1])],
+      );
+      expect((await oneDue()).wanted).toBe(wanted);
     },
   );
 

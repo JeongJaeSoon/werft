@@ -147,6 +147,38 @@ test("a secret in a note is not kept, and a note that could not be checked leave
   expect(await progressNoteOf(db, call.sessionId)).toEqual(kept);
 });
 
+test("a call made once its turn ended writes while its worker is the session's, and not after", async () => {
+  const call = await runningTurn();
+  await client.query(
+    `INSERT INTO sessions (id, owner_id, repository_mode, execution_id)
+     VALUES ($1, $2, 'none', 'exe-1')`,
+    [call.sessionId, randomUUID()],
+  );
+  await client.query(
+    `INSERT INTO attempts (id, session_id, execution_id, lease_epoch,
+       execution_generation, auth_revision, state, lease_expires_at)
+     VALUES ($1, $2, 'exe-1', 1, 1, 0, 'running', now())`,
+    [call.attemptId, call.sessionId],
+  );
+  await client.query(
+    "UPDATE turns SET status = 'completed', ended_at = now() WHERE session_id = $1",
+    [call.sessionId],
+  );
+  expect(await write(call)).toBe(true);
+  const first = await revisionOf(call.sessionId);
+  for (const gone of ["execution_id = 'exe-2'", "admission_state = 'closed'"]) {
+    await client.query(`UPDATE sessions SET ${gone} WHERE id = $1`, [
+      call.sessionId,
+    ]);
+    expect(await write(call, { ...NOTE, changed: gone })).toBe(false);
+    await client.query(
+      "UPDATE sessions SET execution_id = 'exe-1' WHERE id = $1",
+      [call.sessionId],
+    );
+  }
+  expect(await revisionOf(call.sessionId)).toBe(first as number);
+});
+
 test("a call whose turn is over, or another session's, writes nothing", async () => {
   const call = await runningTurn();
   const other = await runningTurn();

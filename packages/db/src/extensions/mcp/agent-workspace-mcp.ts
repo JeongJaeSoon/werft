@@ -487,12 +487,10 @@ export async function captureWorkspaceMcpStart(
  */
 function availableTo(
   server: { state: string | null },
-  own:
-    | { now: ReadonlySet<string>; inUse: boolean; unread: boolean }
-    | undefined,
+  own: { now: ReadonlySet<string>; inUse: boolean } | undefined,
   tool: { name: string; agentAccountOnly: boolean },
 ): boolean {
-  if (own?.inUse) return own.unread || own.now.has(tool.name);
+  if (own?.inUse) return own.now.has(tool.name);
   return server.state === "active" && !tool.agentAccountOnly;
 }
 

@@ -67,9 +67,9 @@ export const sessionStoppedKo = {
     "종료할 때 하던 일이 끝났는지 확인하지 못했습니다. 이미 반영됐을 수 있고, 에이전트가 다시 하지는 않습니다.",
   "session.unconfirmed.push": "GitHub {repo}에 브랜치 {branch} 올리기",
   "session.unconfirmed.tool": "MCP 서버 {server}의 {tool}",
-  "session.pending.closedConversationHidden": "오너가 대화를 숨겨 취소됨",
+  "session.pending.closedConversationHidden": "대화를 숨겨 취소됨",
   "session.event.conversationHidden":
-    "오너가 이 대화를 숨겨 작업을 멈췄습니다. 글을 쓰면 이어집니다.",
+    "이 대화를 숨겨 작업을 멈췄습니다. 글을 쓰면 이어집니다.",
 };
 
 export const sessionStoppedEn: Record<keyof typeof sessionStoppedKo, string> = {
@@ -139,9 +139,9 @@ export const sessionStoppedEn: Record<keyof typeof sessionStoppedKo, string> = {
   "session.unconfirmed.push": "pushing branch {branch} to {repo} on GitHub",
   "session.unconfirmed.tool": "{tool} on the MCP server {server}",
   "session.pending.closedConversationHidden":
-    "Cancelled because an owner hid the conversation",
+    "Cancelled because the conversation was hidden",
   "session.event.conversationHidden":
-    "This work stopped because an owner hid the conversation. Write a message to go on.",
+    "This work stopped because the conversation was hidden. Write a message to go on.",
 };
 
 export const sessionStoppedJa: Record<keyof typeof sessionStoppedKo, string> = {
@@ -211,8 +211,7 @@ export const sessionStoppedJa: Record<keyof typeof sessionStoppedKo, string> = {
   "session.unconfirmed.push":
     "ブランチ {branch} を GitHub の {repo} にプッシュする作業",
   "session.unconfirmed.tool": "MCP サーバー {server} の {tool}",
-  "session.pending.closedConversationHidden":
-    "オーナーが会話を非表示にしたため取り消し",
+  "session.pending.closedConversationHidden": "会話を非表示にしたため取り消し",
   "session.event.conversationHidden":
-    "オーナーがこの会話を非表示にしたため、作業を停止しました。メッセージを書くと続きます。",
+    "この会話を非表示にしたため、作業を停止しました。メッセージを書くと続きます。",
 };

@@ -6,6 +6,7 @@
 import {
   AGENT_NEXT_VALUES,
   AGENT_WHO,
+  type AgentErrorType,
   type AgentNext,
   type AgentTelling,
   type AgentWho,
@@ -26,6 +27,7 @@ import {
 
 export {
   AGENT_WHERE,
+  type AgentErrorType,
   type AgentPlace,
   type AgentWhere,
   type AgentWho,
@@ -36,6 +38,8 @@ export {
 export type AgentError = {
   /** The table's code in lower case. */
   code: string;
+  /** Absent from one a release before it made; a later one's can be new here. */
+  type?: AgentErrorType | (string & {});
   message: string;
   /** Who can change it, and the screen or place where they do. */
   who?: string;
@@ -50,6 +54,22 @@ export type AgentError = {
   /** The start of the id of what the server keeps of it. */
   id?: string;
 };
+
+/**
+ * On every answer of the egress proxy's credential routes: `1` where the body
+ * is Werft's own error, `0` where it is the other server's, whose own copy of
+ * the header is dropped. An older proxy sends none.
+ */
+export const WERFT_ERROR_HEADER = "x-werft-error";
+
+/**
+ * In the `_meta` of a tool call from a worker that takes a `type` in an
+ * error. One before it holds an answer to the schema it was listed, and
+ * would lose the whole error to a field that schema does not name.
+ */
+export const READS_ERROR_TYPE = "werft/readsErrorType";
+/** The same, on a tool call of a conversation runtime. */
+export const READS_ERROR_TYPE_HEADER = "x-werft-reads-error-type";
 
 /** The names a message leaves open. */
 type Slots<Message extends string> =
@@ -115,6 +135,7 @@ export function agentError<Code extends AgentErrorCode>(
   const where = options.where ?? row.where;
   return {
     code: code.toLowerCase(),
+    type: row.type,
     message: row.message.replace(/\{([a-z]+)\}/g, (_, slot: string) =>
       String(options.fill?.[slot]),
     ),
@@ -149,26 +170,62 @@ export function wrongInputError(
 }
 
 export const OUTSIDE_TEXT_MAX = 300;
+const OUTSIDE_TEXT_START = 200;
+export const OUTSIDE_TEXT_CUT = " [… the middle was cut …] ";
+/** As much of a page as its words are looked for in. */
+const HTML_READ_MAX = 20_000;
+
+const ENTITIES: Readonly<Record<string, string>> = {
+  amp: "&",
+  apos: "'",
+  gt: ">",
+  lt: "<",
+  nbsp: " ",
+  quot: '"',
+};
+
+/** The words of a web page; any other text as it is. */
+function wordsOf(text: string): string {
+  if (!/^\s*(?:<!doctype html|<html)\b/i.test(text)) return text;
+  return text
+    .slice(0, HTML_READ_MAX)
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, " ")
+    .replace(/<(script|style)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, " ")
+    .replace(/<[^<>]*(?:>|$)/g, " ")
+    .replace(/&([a-z]+);/gi, (whole, name) => ENTITIES[name] ?? whole)
+    .replace(/\s+/g, " ");
+}
 
 /**
  * The error with another service's own words. `mask` takes secrets out before
- * the cut, which could leave half of one that nothing recognizes.
+ * the cut, which could leave half of one that nothing recognizes, and once
+ * more where a page's marks had stood in the way.
  */
 export function withOutsideText(
   error: AgentError,
   text: string | null | undefined,
   mask: (text: string) => string,
 ): AgentError {
-  const said = mask(text ?? "").trim();
-  if (said === "") return error;
-  const cut = [...said].slice(0, OUTSIDE_TEXT_MAX).join("");
-  return { ...error, outside_text: cut };
+  const masked = mask(text ?? "");
+  const words = wordsOf(masked);
+  const said = [...(words === masked ? masked : mask(words)).trim()];
+  if (said.length === 0) return error;
+  return {
+    ...error,
+    outside_text:
+      said.length <= OUTSIDE_TEXT_MAX
+        ? said.join("")
+        : said.slice(0, OUTSIDE_TEXT_START).join("") +
+          OUTSIDE_TEXT_CUT +
+          said.slice(OUTSIDE_TEXT_START - OUTSIDE_TEXT_MAX).join(""),
+  };
 }
 
 /**
  * An error as another part of Werft handed it on; null for anything else, a
- * later release's `next` included. Written without a schema: the egress
- * proxy's image carries no package for one.
+ * later release's `next` included. One without `type` stays so: a code can
+ * have meant more than one before it was split. Written without a schema: the
+ * egress proxy's image carries no package for one.
  */
 export function readAgentError(value: unknown): AgentError | null {
   if (typeof value !== "object" || value === null) return null;
@@ -181,10 +238,11 @@ export function readAgentError(value: unknown): AgentError | null {
   ) {
     return null;
   }
-  const text = (key: "who" | "where" | "outside_text" | "id") =>
+  const text = (key: "type" | "who" | "where" | "outside_text" | "id") =>
     typeof told[key] === "string" ? { [key]: told[key] } : {};
   return {
     code,
+    ...text("type"),
     message,
     ...text("who"),
     ...text("where"),
@@ -197,6 +255,10 @@ export function readAgentError(value: unknown): AgentError | null {
     ...text("id"),
   };
 }
+
+/** For a worker that would refuse the whole error over its `type`. */
+export const withoutType = ({ type: _, ...error }: AgentError): AgentError =>
+  error;
 
 /** As an agent reads it, in a tool's text, an HTTP body or a line. */
 export const agentErrorJson = (error: AgentError): string =>

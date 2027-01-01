@@ -32,6 +32,7 @@ import {
   heldToolListOf,
   listToolMarks,
   ownToolAllowed,
+  ownToolListOf,
   serverToolMarks,
   unreadToolsOf,
   wholeListOf,
@@ -294,9 +295,16 @@ async function storeList(
     .where(connectionOf(server.id, ref));
   const wasOff = mcpToolsOffFor(server.toolsOff, connection.toolList);
   const off = mcpToolsOffFor(personal ? server.toolsOff : after, marks);
+  // Another's list names nothing here: against it, all there is now is new.
+  const told = ref === SUBJECT || ownToolListOf(connection) !== null;
   return {
-    changes: before === null ? null : mcpToolListChanges(before, now),
-    turnedOff: Object.keys(off).filter((name) => wasOff[name] !== off[name]),
+    changes:
+      before === null
+        ? null
+        : mcpToolListChanges(told ? before : new Map(), now),
+    turnedOff: Object.keys(off).filter(
+      (name) => wasOff[name] !== off[name] && (told || now.has(name)),
+    ),
   };
 }
 
@@ -330,6 +338,7 @@ export const toolListWrites = (
       ) {
         return { outcome: "stale" as const };
       }
+      const own = ownToolListOf(connection);
       let changes: McpToolListChanges | "unfinished" | null = "unfinished";
       if (
         input.incomplete === null ||
@@ -348,11 +357,11 @@ export const toolListWrites = (
             said,
           );
         }
-      } else if (connection.toolList !== null) {
+      } else if (own !== null) {
         // The list before stands, for the credential there is now too.
         await tx
           .update(workspaceMcpConnections)
-          .set({ toolList: { ...connection.toolList, generation } })
+          .set({ toolList: { ...own, generation } })
           .where(connectionOf(server.id, ref));
       }
       const record = await readRecord(tx, ws, server.id, ref);

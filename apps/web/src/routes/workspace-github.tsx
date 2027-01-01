@@ -292,17 +292,12 @@ function GitHubConnection({
             icon={GitHubTileMark}
             title="GitHub"
             status={
-              !connected ? undefined : connections.some(
-                  ({ key_status }) => key_status === "rejected",
-                ) ? (
-                <StatusText status="failed">
-                  {t("github.apps.state.rejected")}
-                </StatusText>
-              ) : (
-                <StatusText status="done">
-                  {t("github.apps.state.ok")}
-                </StatusText>
-              )
+              connected ? (
+                <HeadState
+                  connections={connections}
+                  ceiling={settings.data.ceiling}
+                />
+              ) : undefined
             }
             summary={
               connected
@@ -550,6 +545,34 @@ function appState(
     return "pending";
   }
   return connection.key_status === "unknown" ? "unknown" : "ok";
+}
+
+// A refused key is said first; then one App that works is a connection.
+const HEAD_ORDER = ["rejected", "ok", "short", "pending", "unknown"] as const;
+
+/** How the workspace stands with GitHub, by all of its Apps. */
+function HeadState({
+  connections,
+  ceiling,
+}: {
+  readonly connections: readonly NamedConnection[];
+  readonly ceiling: GitHubCeiling;
+}) {
+  const states = connections.map((connection) =>
+    appState(connection, appShortfalls(connection, ceiling)),
+  );
+  return (
+    <AppStateText
+      state={HEAD_ORDER.find((state) => states.includes(state)) ?? "unknown"}
+      pending={connections.reduce(
+        (sum, { installations }) =>
+          sum +
+          installations.filter(({ status }) => status === "approval_pending")
+            .length,
+        0,
+      )}
+    />
+  );
 }
 
 function AppList({

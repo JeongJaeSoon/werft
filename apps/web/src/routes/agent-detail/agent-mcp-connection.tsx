@@ -211,16 +211,17 @@ export function AgentConnection({
         mcpToolsReadOutcome(
           t,
           name,
-          changesIn(servers),
+          connectionIn(servers)?.tool_changes,
           t("personalMcp.refreshed", { name }),
+          connectionIn(servers)?.tool_count !== null,
         ),
       );
     },
     onError: refused,
   });
-  const changesIn = (servers: AgentWorkspaceMcpServerList | undefined) =>
+  const connectionIn = (servers: AgentWorkspaceMcpServerList | undefined) =>
     servers?.items.find((one) => one.server_id === server.server_id)
-      ?.agent_connection?.tool_changes;
+      ?.agent_connection;
   // `held`: another start is on its way out; a second would replace its flow.
   const busy =
     held ||
@@ -237,7 +238,7 @@ export function AgentConnection({
   const changed = (
     <McpToolChangesNotice
       unread={connection.tools_unread}
-      changes={changesIn(refresh.data)}
+      changes={connectionIn(refresh.data)?.tool_changes}
       off={off}
       busy={busy}
       onRead={read}

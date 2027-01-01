@@ -113,8 +113,7 @@ async function enqueueOutsideStopNotice(
     stop.kind === "interrupted" && (await messageWaiting(tx, stop.sessionId))
       ? "interruptedNext"
       : stop.kind;
-  // The progress message says how the turn ended, and nothing of what it left.
-  if (!stop.leftWork && (await progressSaysIt(tx, link.id, message))) return;
+  if (await progressSaysIt(tx, link.id, message)) return;
   const [actor] =
     stop.actorUserId === null || stop.kind === "stopped"
       ? []

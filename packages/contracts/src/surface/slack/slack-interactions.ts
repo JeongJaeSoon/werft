@@ -147,16 +147,10 @@ export const SLACK_INTERACTION_ACTIONS = {
    */
   handoffView: "handoff.view",
   /**
-   * [Ask to hide] on the card its asker alone sees. Its value is a
-   * {@link slackHideRequestValueSchema}; the reason is read off its press,
-   * the select's own presses are ignored.
+   * [Ask to hide] and [Cancel request], on the messages an earlier release
+   * sent. A press is told where a conversation is hidden now.
    */
   hideRequest: "hide.request",
-  hideReason: "hide.reason",
-  /**
-   * [Cancel request] under the answer that a request to hide waits. Its value
-   * is a {@link slackHideRequestValueSchema}.
-   */
   hideWithdraw: "hide.withdraw",
   /**
    * An agent's name on the question whoever put an emoji on a message alone
@@ -245,9 +239,6 @@ export const slackAddressAskValueSchema = z
 
 /** [Undo]'s value: the binding it changes back, the line's own row says more. */
 export const slackListenUndoValueSchema = z.object({ b: z.uuid() }).strict();
-
-/** [Ask to hide]'s value, and [Cancel request]'s: the thread, in the channel it was pressed in. */
-export const slackHideRequestValueSchema = z.object({ t: slackTs }).strict();
 
 /**
  * `allow`: the requester's account, its result posted to the thread unless

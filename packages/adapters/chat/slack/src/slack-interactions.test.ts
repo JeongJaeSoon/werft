@@ -3596,39 +3596,21 @@ describe("a press on the MCP account question, as Slack sends it", () => {
     expect(called("ephemeral")).toEqual([]);
   });
 
-  test("a press of [Cancel request] takes back the request to hide, and one of [Ask to hide] sends it", async () => {
-    const took: string[] = [];
-    const hides = {
-      toldOf: async () => ({
-        mayAsk: true,
-        request: null,
-        inCodeChannel: false,
-        hidden: null,
-      }),
-      ask: async () => {
-        took.push("ask");
-        return { id: "r", requestedAt: new Date(0) };
-      },
-      withdrawAt: async () => {
-        took.push("withdraw");
-        return "withdrawn" as const;
-      },
-    };
-    for (const [action, message] of [
-      [SLACK_INTERACTION_ACTIONS.hideRequest, "hideAsked"],
-      [SLACK_INTERACTION_ACTIONS.hideWithdraw, "hideWithdrawn"],
-    ] as const) {
-      const outcome = await sendAlone(alone(action, { t: THREAD_TS }), {
-        hides,
-      });
-      expect((outcome as { result: string }).result).toBe(`hide:${message}`);
+  test("a press of a hide button an earlier release sent hides nothing and says where it is done now", async () => {
+    for (const action of [
+      SLACK_INTERACTION_ACTIONS.hideRequest,
+      SLACK_INTERACTION_ACTIONS.hideWithdraw,
+    ]) {
+      const outcome = await sendAlone(alone(action, { t: THREAD_TS }));
+      expect((outcome as { result: string }).result).toBe("hide:hideInConsole");
     }
-    expect(took).toEqual(["ask", "withdraw"]);
-    const [asked, withdrawn] = called("ephemeral").map((call) =>
-      JSON.stringify(call),
-    );
-    expect(asked).toContain(SLACK_INTERACTION_ACTIONS.hideWithdraw);
-    expect(withdrawn).not.toContain(SLACK_INTERACTION_ACTIONS.hideWithdraw);
+    const told = called("ephemeral");
+    expect(told).toHaveLength(2);
+    expect(told[0]?.args[1]).toMatchObject({
+      channelId: CHANNEL,
+      userId: LINKED,
+    });
+    expect(JSON.stringify(told)).not.toContain("action_id");
   });
 
   test.each([

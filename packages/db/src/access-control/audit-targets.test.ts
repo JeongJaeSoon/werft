@@ -20,6 +20,7 @@ import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import {
   actIn,
+  hiddenBy,
   hidingDm,
   hidingThread,
   hidingWorld,
@@ -216,16 +217,16 @@ test("a conversation has a row for each thread or topic the person asked in, whi
     await hidingDm(db, world),
   ] as const;
   const act = actIn(world, world.primaryOwner);
-  const hiding = createPostgresConversationHiding(db, "disabled");
-  for (const { sessionId } of [threads[0], topics[0]]) {
-    await hiding.hide({
-      ...act,
-      receiptId: randomUUID(),
-      ref: { by: "id", id: sessionId },
-      reason: "sensitive",
-      keep: [],
-    });
-  }
+  await hiddenBy(db, world, world.member, topics[0].sessionId);
+  const { outcome } = await createPostgresConversationHiding(
+    db,
+    "disabled",
+  ).hide({
+    ...act,
+    viewer: { ...act.viewer, privateChannels: [threads[0].conversationId] },
+    ref: { by: "id", id: threads[0].sessionId },
+  });
+  expect(outcome).toBe("hidden");
   const { items } = await createPostgresSessionShareStore(db).auditTargets({
     ownerId: world.workspaceId,
     workspaceId: world.workspaceId,

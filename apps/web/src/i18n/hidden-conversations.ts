@@ -1,17 +1,14 @@
 /**
- * Sessions > Hidden conversations: what people asked to have hidden, hiding a
- * conversation and bringing it back, and deleting it.
+ * Hiding a conversation and bringing it back, deleting it, and what its agent
+ * remembers of it.
  */
 export const hiddenConversationsKo = {
-  "hiddenConversations.waiting": "기다리는 부탁 {count}개",
   "hiddenConversations.hide": "대화 숨기기",
-  "hiddenConversations.hideOf": "대화 숨기기: {name}",
-  "hiddenConversations.ok": "숨기기",
   "hiddenConversations.restore": "되살리기",
   "hiddenConversations.desc":
-    "누가 숨겼든, 오래 쓰지 않아 숨겨졌든 여기서 되살립니다. 내가 볼 수 없는 대화는 ID와 숨긴 시각만 나오고, 프라이머리 오너만 되살릴 수 있습니다.",
-  "hiddenConversations.descOwner":
-    "누가 숨겼든, 오래 쓰지 않아 숨겨졌든 여기서 되살립니다. 내용은 감사 보기에서 사유를 적고 읽습니다.",
+    "숨긴 대화는 언제든 되살릴 수 있고, 서버에 남습니다. 오래 쓰지 않아 숨겨진 세션도 여기서 되살립니다.",
+  "hiddenConversations.descOwn":
+    "내가 숨긴 내 대화입니다. 언제든 되살릴 수 있고, 서버에 남습니다.",
   "hiddenConversations.search": "사람, 에이전트, ID로 찾기",
   "hiddenConversations.column.conversation": "대화",
   "hiddenConversations.column.id": "ID",
@@ -19,12 +16,13 @@ export const hiddenConversationsKo = {
   "hiddenConversations.column.requester": "요청자",
   "hiddenConversations.column.by": "숨긴 사람",
   "hiddenConversations.column.byAt": "숨긴 사람·시각",
+  "hiddenConversations.hiddenAt": "숨긴 시각",
   "hiddenConversations.none": "숨긴 대화가 없습니다.",
   "hiddenConversations.noMatch": "맞는 대화가 없습니다.",
   "hiddenConversations.sessions": "세션 {count}개",
   "hiddenConversations.sessions.one": "세션 1개",
-  "hiddenConversations.copies": "복제한 세션 {count}개",
-  "hiddenConversations.copies.one": "복제한 세션 1개",
+  "hiddenConversations.copies": "이어 간 세션 {count}개",
+  "hiddenConversations.copies.one": "이어 간 세션 1개",
   "hiddenConversations.unseen": "볼 수 없는 대화",
   "hiddenConversations.byBackup": "백업 복원",
 
@@ -35,97 +33,41 @@ export const hiddenConversationsKo = {
   "hiddenConversations.place.web": "웹에서 시작한 세션",
   "hiddenConversations.place.routine": "루틴이 연 세션",
 
-  "hiddenConversations.asks": "숨기기 부탁",
-  "hiddenConversations.asksHint":
-    "멤버가 자기 대화를 숨겨 달라고 부탁한 것입니다. 대화의 내용은 보이지 않습니다.",
-  "hiddenConversations.asksNone": "기다리는 부탁이 없습니다.",
-  "hiddenConversations.askBy": "부탁한 사람",
-  "hiddenConversations.askAt": "부탁한 시각",
-  "hiddenConversations.askActions": "숨기기 / 숨기지 않음",
-  "hiddenConversations.askHide": "{name} 님이 부탁한 대화 숨기기",
-  "hiddenConversations.refuse": "숨기지 않음",
-  "hiddenConversations.askRefuse": "{name} 님이 부탁한 대화 숨기지 않음",
-  "hiddenConversations.refused":
-    "숨기지 않기로 했습니다. {name} 님에게 알립니다.",
-  "hiddenConversations.askGone": "이미 처리했거나 취소한 부탁입니다.",
-  "hiddenConversations.noReason": "이유 없음",
-  "hiddenConversations.byLink": "링크로 숨기기",
-  "hiddenConversations.askTitle": "부탁받은 대화를 숨길까요?",
-  "hiddenConversations.askWho": "{name} · {at} · 이유: {reason}",
-  "hiddenConversations.askWhat":
-    "이 대화와 여기서 나온 세션이 모두 숨겨지고, 진행 중인 일이 있으면 멈춥니다.",
-  "hiddenConversations.askStays":
-    "Slack에 올라간 글과 에이전트의 기억은 그대로 남습니다.",
-  "hiddenConversations.askTold":
-    "부탁한 사람과 프라이머리 오너에게 알립니다. 내가 볼 수 없는 대화였다면 프라이머리 오너만 되살릴 수 있습니다.",
-  "hiddenConversations.askToldOwner": "부탁한 사람에게 알립니다.",
-
-  "hiddenConversations.find": "Slack 메시지 링크나 세션 주소",
+  "hiddenConversations.byLink": "링크로 찾기",
+  "hiddenConversations.find": "Slack 메시지 링크, 세션 주소, 세션 ID",
   "hiddenConversations.findHint":
-    "부탁 목록에는 없고 링크만 받았을 때 씁니다. 받은 링크 전체를 넣으세요. 링크도 없으면 프라이머리 오너에게 부탁하세요.",
-  "hiddenConversations.findHintOwner":
-    "링크나 세션 ID로 찾습니다. 둘 다 없으면 감사 보기에서 사람으로 찾아 숨깁니다.",
+    "멤버가 자기 대화를 삭제해 달라고 보낸 링크를 넣으세요. 볼 수 없는 대화는 내용이 보이지 않습니다.",
   "hiddenConversations.findAction": "찾기",
-  "hiddenConversations.findEmpty": "링크를 넣으세요.",
+  "hiddenConversations.findEmpty": "링크나 세션 ID를 넣으세요.",
   "hiddenConversations.findNone":
     "맞는 대화를 찾지 못했습니다. 받은 링크 전체를 넣었는지 확인하세요.",
-  "hiddenConversations.already": "이미 숨긴 대화입니다.",
-
-  "hiddenConversations.stopsRun": "진행 중인 세션 {count}개가 멈춥니다.",
-  "hiddenConversations.stopsRun.one": "진행 중인 세션 1개가 멈춥니다.",
-  "hiddenConversations.stopsAsk":
-    "기다리던 승인이나 질문 {count}개가 취소됩니다.",
-  "hiddenConversations.stopsAsk.one":
-    "기다리던 승인이나 질문 1개가 취소됩니다.",
-  "hiddenConversations.stopsStay": "되살려도 저절로 다시 시작하지 않습니다.",
-  "hiddenConversations.lead":
-    "주고받은 말과 여기서 연 세션이 숨겨지고, 에이전트도 더는 읽지 않습니다. 이 대화에서 나온 세션 가운데 내가 볼 수 없는 것도 있으면 함께 숨깁니다.",
-  "hiddenConversations.leadOwner":
-    "주고받은 말과 여기서 연 세션이 숨겨지고, 에이전트도 더는 읽지 않습니다.",
-  "hiddenConversations.all": "숨겨지는 것 모두 보기",
-  "hiddenConversations.words": "대화 내용",
-  "hiddenConversations.wordsHint":
-    "대화 화면, 검색, API에서 보이지 않습니다. 프라이머리 오너만 감사 보기에서 사유를 적고 읽을 수 있습니다.",
-  "hiddenConversations.opened": "시작한 세션 {count}개",
-  "hiddenConversations.opened.one": "여기서 연 세션 1개",
-  "hiddenConversations.thisSession": "이 세션",
-  "hiddenConversations.handed": "다른 에이전트에게 맡긴 일",
-  "hiddenConversations.files": "결과물과 첨부 파일",
-  "hiddenConversations.filesHint":
-    "세션에서 만든 파일과 콘솔에 올린 첨부도 보거나 내려받을 수 없습니다.",
-  "hiddenConversations.summary": "채널 요약",
-  "hiddenConversations.summaryHint": "이 스레드에서 온 줄만 숨겨집니다.",
+  "hiddenConversations.given": "받은 링크나 ID",
   "hiddenConversations.unseenHint":
-    "내가 볼 수 없는 대화입니다. 내용도, 누구의 대화인지도 보이지 않습니다. 링크가 맞는지 부탁한 사람에게 확인하세요.",
-  "hiddenConversations.given": "받은 링크",
-  "hiddenConversations.leadUnseen":
-    "이 대화와 여기서 나온 세션이 모두 숨겨집니다. 진행 중인 일이 있으면 멈춥니다. 숨긴 뒤에는 프라이머리 오너만 되살릴 수 있습니다.",
-  "hiddenConversations.withCopies": "복제한 세션도 함께 숨기기",
-  "hiddenConversations.withCopiesHint":
-    "이 대화의 말을 이어받아 연 세션입니다. 함께 숨기면 그 뒤에 나눈 말까지 숨겨집니다.",
-  "hiddenConversations.fork": "복제한 세션",
+    "내가 볼 수 없는 대화입니다. 내용도, 누구의 대화인지도 보이지 않습니다. 링크나 ID가 맞는지 부탁한 사람에게 확인하세요.",
+
+  "hiddenConversations.done":
+    "대화를 숨겼습니다. 언제든 여기서 되살릴 수 있습니다. 함께 대화하던 사람이 있으면 알립니다.",
+  "hiddenConversations.threadsStay":
+    "스레드는 남습니다. 스레드는 따로 숨기거나 삭제하세요.",
+
+  "hiddenConversations.fork": "이어 간 세션",
+  "hiddenConversations.opened": "시작한 세션 {count}개",
+  "hiddenConversations.opened.one": "시작한 세션 1개",
 
   "hiddenConversations.reason": "이유",
-  "hiddenConversations.reason.sensitive": "개인정보나 비밀값이 들어감",
-  "hiddenConversations.reason.mistake": "잘못 만든 대화",
-  "hiddenConversations.reason.other": "그 밖",
-  "hiddenConversations.reason.asked": "본인이 부탁함",
-  "hiddenConversations.reason.unknown": "알 수 없는 이유",
   "hiddenConversations.reasonNeeded": "이유를 고르세요.",
+  "hiddenConversations.written": "사유",
+  "hiddenConversations.writtenHint":
+    "이 대화를 하던 사람이 떠나서 사유를 적어야 합니다. 사유는 감사 기록에 남으니 대화의 내용은 옮겨 적지 마세요.",
+  "hiddenConversations.writtenNeeded": "사유를 적으세요.",
 
   "hiddenConversations.stays": "남는 항목",
   "hiddenConversations.slack": "Slack에 올라간 글",
   "hiddenConversations.slackHint":
     "멤버가 쓴 글과 에이전트의 답이 그대로 남습니다. Slack에서 따로 삭제하세요.",
+  "hiddenConversations.slackUnseenHint":
+    "있으면 그대로 남습니다. 부탁한 사람에게 Slack에서 직접 삭제해 달라고 하세요.",
   "hiddenConversations.slackOpen": "Slack에서 열기",
-  "hiddenConversations.memory": "이 대화에서 적은 기억 {count}곳",
-  "hiddenConversations.memory.one": "이 대화에서 적은 기억 1곳",
-  "hiddenConversations.memoryHint":
-    "에이전트가 계속 읽습니다. 고객 정보가 있으면 기억에서 그 줄을 삭제하세요.",
-  "hiddenConversations.memoryOpen": "기억 보기",
-  "hiddenConversations.left": "함께 숨기지 않은 복제한 세션 {count}개",
-  "hiddenConversations.left.one": "함께 숨기지 않은 복제한 세션 1개",
-  "hiddenConversations.leftHint": "이어받은 말이 그 세션에 계속 보입니다.",
   "hiddenConversations.pulls": "올린 PR과 브랜치 {count}개",
   "hiddenConversations.pulls.one": "올린 PR과 브랜치 1개",
   "hiddenConversations.pullsHint":
@@ -139,23 +81,18 @@ export const hiddenConversationsKo = {
   "hiddenConversations.routine": "루틴",
   "hiddenConversations.routineHint":
     "루틴은 그대로이고, 다음 차례에는 새 세션을 엽니다. 멈추려면 루틴을 끄세요.",
-  "hiddenConversations.staysUnseen": "Slack에 올라간 글과 에이전트의 기억",
-  "hiddenConversations.staysUnseenHint":
-    "있으면 그대로 남습니다. Slack의 글은 부탁한 사람에게 직접 삭제해 달라고 하세요. 기억은 프라이머리 오너가 알림을 받고 확인합니다.",
-  "hiddenConversations.foot":
-    "서버의 데이터는 삭제되지 않고, 숨긴 일은 감사 기록에 남습니다. 프라이머리 오너와 이 대화를 하던 사람에게 알림이 갑니다.",
-  "hiddenConversations.footOwner":
-    "서버의 데이터는 삭제되지 않고, 숨긴 일은 감사 기록에 남습니다. 이 대화를 하던 사람에게 알림이 갑니다.",
-  "hiddenConversations.footUnseen":
-    "서버의 데이터는 삭제되지 않고, 숨긴 일은 감사 기록에 남습니다. 프라이머리 오너와 그 대화를 하던 사람에게 알림이 갑니다.",
 
-  "hiddenConversations.done":
-    "대화를 숨기고, 프라이머리 오너와 이 대화를 하던 사람에게 알렸습니다.",
-  "hiddenConversations.doneOwner":
-    "대화를 숨기고, 이 대화를 하던 사람에게 알렸습니다.",
-  "hiddenConversations.doneUnseen":
-    "대화를 숨기고, 프라이머리 오너와 그 대화를 하던 사람에게 알렸습니다. 되살려야 하면 프라이머리 오너에게 ID를 알려 주세요.",
-  "hiddenConversations.todo": "아직 남아 있는 것: {what}",
+  "hiddenConversations.memory": "에이전트의 기억",
+  "hiddenConversations.memoryHint":
+    "대화를 숨기거나 삭제해도 기억은 그대로 남고, 에이전트가 계속 씁니다. 남으면 안 되는 것이 있으면 기억에서 따로 삭제하세요.",
+  "hiddenConversations.memoryOpen": "기억 보기",
+  "hiddenConversations.memoryTitle": "이 대화에서 적거나 고친 기억",
+  "hiddenConversations.memoryNone": "여기에 보여 드릴 기억이 없습니다.",
+  "hiddenConversations.memoryLimits":
+    "내가 볼 수 있는 기억만 나옵니다. 어느 대화에서 적었는지 기록이 없는 오래된 기억은 여기에 나오지 않으니 에이전트의 기억 화면에서 확인하세요.",
+  "hiddenConversations.memoryShared":
+    "한 파일에는 다른 대화에서 적은 내용도 있을 수 있습니다. 파일을 삭제하면 그 내용도 함께 삭제됩니다.",
+  "hiddenConversations.memoryDeleteOf": "기억 삭제: {name}",
 
   "hiddenConversations.restoreOf": "되살리기: {name}",
   "hiddenConversations.restoreTitle": "이 대화를 되살릴까요?",
@@ -169,11 +106,12 @@ export const hiddenConversationsKo = {
   "hiddenConversations.restored": "대화를 되살렸습니다.",
   "hiddenConversations.moved":
     "그 사이 이 대화의 상태가 바뀌었습니다. 목록을 다시 확인하세요.",
-  "hiddenConversations.sessionsChanged":
-    "그 사이 함께 삭제할 세션이 달라졌습니다. 아래에서 다시 확인하고 진행하세요.",
 
   "hiddenConversations.oneHint":
     "제목은 대화의 말로 만들어져 여기에 보이지 않습니다. 내용은 감사 보기에서 사유를 적고 읽습니다.",
+  "hiddenConversations.seenOne":
+    "제목은 대화의 말로 만들어져 여기에 보이지 않습니다. 내용은 되살리면 다시 볼 수 있습니다.",
+  "hiddenConversations.unseenOne": "내용도, 누구의 대화인지도 보이지 않습니다.",
   "hiddenConversations.last": "마지막 메시지",
   "hiddenConversations.sessionId": "세션 ID",
   "hiddenConversations.audit": "감사 보기에서 열람",
@@ -182,78 +120,71 @@ export const hiddenConversationsKo = {
   "hiddenConversations.delete": "대화 삭제",
   "hiddenConversations.deleteHint":
     "대화와 세션의 내용을 서버에서 실제로 삭제합니다. 7일 안에 취소할 수 있습니다.",
-  "hiddenConversations.identity": "본인 확인",
-  "hiddenConversations.signIn": "다시 로그인하고 7일 뒤 삭제",
-  "hiddenConversations.signInHint":
-    "대화를 실제로 삭제하려면 다시 로그인해 본인인지 확인합니다. 로그인하면 삭제가 바로 예약되고, 언제 삭제하는지 보고 취소할 수 있는 화면이 열립니다.",
-  "hiddenConversations.password": "지금 비밀번호",
-  "hiddenConversations.passwordHint":
-    "대화를 실제로 삭제하려면 지금 비밀번호로 본인인지 확인합니다.",
-  "hiddenConversations.passwordNeeded": "지금 비밀번호를 넣으세요.",
-  "hiddenConversations.passwordWrong":
-    "비밀번호가 맞지 않습니다. 삭제를 예약하지 않았습니다.",
+  "hiddenConversations.hideInstead": "삭제하지 않고 숨기기",
   "hiddenConversations.deleteReason.personal_data": "개인정보가 들어감",
   "hiddenConversations.deleteReason.secret": "비밀값이 들어감",
   "hiddenConversations.deleteReason.requested": "당사자나 고객이 삭제를 요청함",
   "hiddenConversations.deleteReason.other": "그 밖",
-  "hiddenConversations.unseenOne":
-    "내용도, 누구의 대화인지도 보이지 않습니다. 되살리는 것은 프라이머리 오너만 할 수 있습니다.",
-  "hiddenConversations.seenOne":
-    "제목은 대화의 말로 만들어져 여기에 보이지 않습니다. 내용은 프라이머리 오너만 감사 보기에서 사유를 적고 읽을 수 있습니다.",
-  "hiddenConversations.unseenDelete":
-    "내가 볼 수 없는 대화입니다. 내용도, 누구의 대화인지도 보이지 않습니다. ID가 맞는지 확인하세요.",
-  "hiddenConversations.lostSessionsUnseen": "여기서 나온 세션의 내용과 파일",
-  "hiddenConversations.lostSessionsToo":
-    "이 대화에서 나온 세션이면 내가 볼 수 없는 것도 함께 삭제합니다.",
-  "hiddenConversations.copied": "다른 대화와 기억에 옮겨 적힌 내용",
-  "hiddenConversations.copiedHint":
-    "에이전트가 이 대화의 내용을 다른 대화의 답이나 기억에 옮겨 적었다면 그 글은 남습니다.",
-  "hiddenConversations.copiesStay": "함께 숨기지 않은 복제한 세션",
-  "hiddenConversations.copiesStayHint":
-    "있으면 그대로 남습니다. 이어받은 말과 파일이 그 세션에 계속 보입니다.",
-  "hiddenConversations.staysUnseenDelete":
-    "있으면 그대로 남습니다. Slack의 글은 부탁한 사람에게 직접 삭제해 달라고 하세요. 기억은 프라이머리 오너에게 확인해 달라고 하세요.",
-  "hiddenConversations.unsettledUnseen":
-    "볼 수 없는 대화라 결과를 확인하지 못한 일이 있는지 알려 드릴 수 없습니다.",
-  "hiddenConversations.tellPrimary":
-    "프라이머리 오너도 알림을 받고 취소할 수 있습니다.",
-  "hiddenConversations.untoldPrimary":
-    "프라이머리 오너에게 Slack으로 알림이 가지 않습니다. 예약한 삭제는 콘솔의 {menu.sessions} > {menu.hiddenConversations}에서 보고 취소할 수 있다고 직접 알려 주세요.",
-  "hiddenConversations.bookedBy": "삭제를 예약한 사람",
-  "hiddenConversations.bookedWhy": "삭제하는 이유",
-  "hiddenConversations.bookedOnly":
-    "예약한 사람과 프라이머리 오너만 취소할 수 있습니다.",
   "hiddenConversations.lost": "삭제되는 항목",
   "hiddenConversations.lostWords": "대화 원문과 요약",
   "hiddenConversations.lostWordsHint":
     "에이전트가 언제 끼어들지 판단한 기록도 함께 삭제합니다.",
   "hiddenConversations.lostSessions": "세션 {count}개의 내용과 파일",
   "hiddenConversations.lostSessions.one": "세션 1개의 내용과 파일",
+  "hiddenConversations.lostSessionsUnseen": "여기서 나온 세션의 내용과 파일",
   "hiddenConversations.lostSessionsHint":
     "주고받은 말, 도구 기록, 결과물, 첨부 파일입니다.",
+  "hiddenConversations.lostSessionsToo":
+    "이어 간 세션은 볼 수 없는 것도 함께 삭제됩니다.",
+  "hiddenConversations.wholeThread":
+    "이 스레드 전체와 거기서 열린 세션이 모두 삭제됩니다. 나만 보기 세션도 포함합니다.",
+  "hiddenConversations.wholeThreadUnseen":
+    "Slack 스레드에서 열린 세션이라면 그 스레드 전체와 거기서 열린 세션이 모두 삭제됩니다.",
+  "hiddenConversations.copied": "다른 대화에 옮겨 적힌 내용",
+  "hiddenConversations.copiedHint":
+    "에이전트가 이 대화의 내용을 다른 대화의 답에 옮겨 적었다면 그 글은 남습니다.",
   "hiddenConversations.lostKeeps":
     "세션이 있었다는 사실, 쓴 비용, 내용 없는 감사 기록도 남습니다.",
   "hiddenConversations.outside": "이미 밖으로 내보낸 사본은 삭제되지 않습니다.",
   "hiddenConversations.outsideDoc": "삭제해도 남는 것",
-  "hiddenConversations.when":
-    "대화의 글은 {at}에, 세션의 내용과 파일은 그 뒤 하루 안에 삭제합니다. {at}까지는 숨긴 채로 두고, 언제든 취소할 수 있습니다. 삭제한 뒤에는 되돌릴 수 없습니다.",
-  "hiddenConversations.backupDeletes": "백업을 복원해도 다시 삭제됩니다.",
-  "hiddenConversations.backupReturns":
-    "백업을 복원하면 되살아날 수 있습니다. 그때는 다시 숨기고 삭제하세요.",
   "hiddenConversations.unsettled":
     "이 대화에는 결과를 확인하지 못한 일이 있습니다",
   "hiddenConversations.unsettledHint":
     "확인할 수 있게 남겨 둔 작업 공간의 파일도 함께 삭제합니다. 확인해야 하면 삭제하기 전에 하세요.",
+  "hiddenConversations.unsettledUnseen":
+    "볼 수 없는 대화라 결과를 확인하지 못한 일이 있는지 알려 드릴 수 없습니다.",
+  "hiddenConversations.when":
+    "누르면 바로 보이지 않게 되고, 대화의 글은 {at}에, 세션의 내용과 파일은 그 뒤 하루 안에 삭제합니다. 그때까지는 오너가 취소할 수 있고, 삭제한 뒤에는 되돌릴 수 없습니다.",
+  "hiddenConversations.whoTold":
+    "이 대화를 하던 사람들과 프라이머리 오너에게 알립니다.",
+  "hiddenConversations.backupDeletes": "백업을 복원해도 다시 삭제됩니다.",
+  "hiddenConversations.backupReturns":
+    "백업을 복원하면 되살아날 수 있습니다. 그때는 다시 삭제하세요.",
   "hiddenConversations.deleteAction": "7일 뒤 삭제",
-  "hiddenConversations.deleteTag": "{at}부터 삭제",
+  "hiddenConversations.refusedTitle": "삭제를 예약하지 않았습니다",
+  "hiddenConversations.cannotDelete": "이 대화는 삭제할 수 없습니다",
+  "hiddenConversations.refused.conversation_unseen":
+    "볼 수 있는 대화만 숨길 수 있습니다.",
+  "hiddenConversations.refused.owner_in_channel":
+    "이 비공개 채널에는 오너가 있습니다. 그 오너에게 삭제해 달라고 하세요.",
+  "hiddenConversations.refused.owner_in_share":
+    "이 세션을 볼 수 있는 오너가 있습니다. 그 오너에게 삭제해 달라고 하세요.",
+  "hiddenConversations.refused.channel_unknown":
+    "이 비공개 채널에 누가 있는지 Slack에서 확인하지 못했습니다. 채널에 앱을 다시 초대한 뒤 해 보세요.",
+
+  "hiddenConversations.deleteTag": "삭제 예정: {at}",
   "hiddenConversations.releasedTag": "삭제 예약 풀림",
   "hiddenConversations.released": "{at}에 삭제 예약이 풀렸습니다",
   "hiddenConversations.releasedHint":
     "대화는 삭제되지 않았고 숨긴 채로 있습니다. 삭제가 필요하면 다시 예약하세요.",
-  "hiddenConversations.deleting": "삭제하는 중",
   "hiddenConversations.booked": "{at}에 대화의 글을 삭제합니다",
   "hiddenConversations.bookedHint":
     "세션의 내용과 파일은 그 뒤 하루 안에 삭제합니다. {at}까지 취소할 수 있고, 취소하면 숨긴 채로 남습니다.",
+  "hiddenConversations.bookedOwner":
+    "그 전에는 오너가 취소할 수 있습니다. 취소하면 숨긴 채로 남습니다.",
+  "hiddenConversations.bookedBy": "삭제를 예약한 사람",
+  "hiddenConversations.bookedWhy": "삭제하는 이유",
+  "hiddenConversations.deleting": "삭제하는 중",
   "hiddenConversations.deletingHint":
     "대화의 글을 먼저 삭제하고, 세션의 내용과 파일은 그 뒤 하루 안에 삭제합니다. 이제 취소할 수 없습니다.",
   "hiddenConversations.deleted": "{at}에 삭제했습니다",
@@ -261,50 +192,28 @@ export const hiddenConversationsKo = {
   "hiddenConversations.undoOf": "삭제 취소: {id}",
   "hiddenConversations.undone":
     "삭제를 취소했습니다. 대화는 숨긴 채로 있습니다.",
-  "hiddenConversations.refusedTitle": "삭제를 예약하지 않았습니다",
-  "hiddenConversations.refusedKept": "대화는 숨긴 채로 있습니다.",
-  "hiddenConversations.passwordFirst":
-    "{provider}에서는 본인인지 확인할 수 없습니다. 서버 운영자에게 비밀번호를 만드는 링크를 요청하세요. 비밀번호를 만들고 다시 로그인하면 이 화면에서 삭제할 수 있습니다.",
-  "hiddenConversations.methodUnconfirmed":
-    "지금 쓰는 로그인 방법은 아직 확인되지 않았습니다. 원래 방법으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다. 그래도 확인되지 않거나 원래 방법을 쓸 수 없으면 서버에서 비밀번호를 다시 정해야 합니다.",
-  "hiddenConversations.resetDoc": "서버에서 비밀번호를 다시 정하는 방법",
-  "hiddenConversations.domain":
-    "다시 로그인한 계정의 도메인을 워크스페이스가 허용하지 않습니다. 다른 계정으로 로그인했다면 지금 쓰는 계정으로 다시 해 보세요.",
+  "hiddenConversations.bookedHintReturns":
+    "세션의 내용과 파일은 그 뒤 하루 안에 삭제합니다. {at}까지 취소할 수 있고, 취소하면 예약하기 전으로 돌아갑니다.",
+  "hiddenConversations.bookedOwnerReturns":
+    "그 전에는 오너가 취소할 수 있습니다. 취소하면 예약하기 전으로 돌아갑니다.",
+  "hiddenConversations.undoneReturns":
+    "삭제를 취소했습니다. 대화는 예약하기 전으로 돌아갔습니다.",
 
-  "hiddenConversations.ask": "숨기기 부탁",
-  "hiddenConversations.ask.title": "이 대화를 숨겨 달라고 부탁할까요?",
-  "hiddenConversations.ask.seen":
-    "오너에게는 내 이름, 부탁한 시각, 이유만 보입니다. 대화의 내용은 보이지 않습니다.",
-  "hiddenConversations.ask.then":
-    "오너가 숨기면 나도 콘솔에서 볼 수 없고, 에이전트도 더는 읽지 않습니다. 여기서 나온 세션도 함께 숨겨지고 진행 중인 일은 멈춥니다.",
-  "hiddenConversations.ask.slack":
-    "Slack에 쓴 글은 남습니다. 필요하면 Slack에서 직접 삭제하세요.",
-  "hiddenConversations.ask.reason": "이유(선택)",
-  "hiddenConversations.ask.noReason": "선택 안 함",
-  "hiddenConversations.ask.ok": "부탁하기",
-  "hiddenConversations.ask.sent": "숨기기를 부탁했습니다 · {at}",
-  "hiddenConversations.ask.wait":
-    "오너가 숨기기 전까지는 그대로 보입니다. 숨기면 Slack DM으로 알려 드립니다.",
-  "hiddenConversations.ask.undo": "부탁 취소",
-  "hiddenConversations.ask.toast": "오너에게 부탁했습니다.",
-  "hiddenConversations.ask.undone": "부탁을 취소했습니다.",
-  "hiddenConversations.ask.moved": "그 사이 이 대화의 상태가 바뀌었습니다.",
-  "hiddenConversations.gone.title": "오너가 숨긴 대화입니다",
+  "hiddenConversations.gone.title": "숨긴 대화입니다",
   "hiddenConversations.gone.body":
-    "되살리기 전까지 볼 수 없습니다. 데이터는 서버에 남아 있고, 프라이머리 오너만 사유를 적고 감사 보기에서 읽을 수 있습니다.",
-  "hiddenConversations.gone.askAdmin":
+    "되살리기 전까지 볼 수 없고, 에이전트도 읽지 않습니다. 데이터는 서버에 남아 있습니다.",
+  "hiddenConversations.gone.person":
+    "이 대화를 하던 사람이 되살릴 수 있습니다.",
+  "hiddenConversations.gone.owner":
     "다시 보아야 하면 오너에게 이 세션 ID를 알려 주세요.",
-  "hiddenConversations.gone.askOwner":
+  "hiddenConversations.gone.primaryOwner":
     "다시 보아야 하면 프라이머리 오너에게 이 세션 ID를 알려 주세요.",
-  "hiddenConversations.gone.mineTitle": "부탁하신 대화를 숨겼습니다",
-  "hiddenConversations.gone.mineBody":
-    "{asked}에 부탁하셨고, {hidden}에 오너가 숨겼습니다. 이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다. 데이터는 서버에 남아 있고, 프라이머리 오너만 사유를 적고 감사 보기에서 읽을 수 있습니다.",
-  "hiddenConversations.gone.mineSlack":
+  "hiddenConversations.gone.open": "숨긴 대화에서 보기",
+  "hiddenConversations.gone.slack":
     "Slack에 쓴 글은 남아 있으니 필요하면 Slack에서 직접 삭제하세요.",
   "hiddenConversations.gone.topic":
-    "여기 있던 대화는 오너가 숨겼습니다. 에이전트도 더는 읽지 않습니다.",
-  "hiddenConversations.gone.mineTopic":
-    "부탁하신 대로 오너가 여기 있던 대화를 숨겼습니다({at}). 에이전트도 더는 읽지 않습니다.",
+    "여기 있던 대화를 숨겼습니다. 에이전트도 더는 읽지 않습니다.",
+  "hiddenConversations.gone.bookedTitle": "삭제 예정인 대화입니다",
   "hiddenConversations.gone.deletingTitle": "삭제하는 중인 대화입니다",
   "hiddenConversations.gone.deletingBody":
     "이 대화의 내용은 삭제하는 중이라 되살릴 수 없습니다.",
@@ -321,15 +230,12 @@ export const hiddenConversationsEn: Record<
   keyof typeof hiddenConversationsKo,
   string
 > = {
-  "hiddenConversations.waiting": "{count} requests waiting",
   "hiddenConversations.hide": "Hide conversation",
-  "hiddenConversations.hideOf": "Hide conversation: {name}",
-  "hiddenConversations.ok": "Hide",
   "hiddenConversations.restore": "Restore",
   "hiddenConversations.desc":
-    "Restore here what a person hid or what went unused for long. For conversations you cannot see, only the ID and the time are shown, and only the primary owner can restore them.",
-  "hiddenConversations.descOwner":
-    "Restore here what a person hid or what went unused for long. To read one, open it in the audit view with a reason.",
+    "A hidden conversation stays on the server and can be restored at any time. Sessions hidden because they went unused for long are restored here too.",
+  "hiddenConversations.descOwn":
+    "Your own conversations that you hid. They stay on the server and can be restored at any time.",
   "hiddenConversations.search": "Find by person, agent or ID",
   "hiddenConversations.column.conversation": "Conversation",
   "hiddenConversations.column.id": "ID",
@@ -337,12 +243,13 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.column.requester": "Requester",
   "hiddenConversations.column.by": "Hidden by",
   "hiddenConversations.column.byAt": "Hidden by, time",
+  "hiddenConversations.hiddenAt": "Hidden",
   "hiddenConversations.none": "No hidden conversations.",
   "hiddenConversations.noMatch": "No conversation matches.",
   "hiddenConversations.sessions": "{count} sessions",
   "hiddenConversations.sessions.one": "1 session",
-  "hiddenConversations.copies": "{count} copied sessions",
-  "hiddenConversations.copies.one": "1 copied session",
+  "hiddenConversations.copies": "{count} continued sessions",
+  "hiddenConversations.copies.one": "1 continued session",
   "hiddenConversations.unseen": "Conversation you cannot see",
   "hiddenConversations.byBackup": "Restored from a backup",
 
@@ -353,102 +260,41 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.place.web": "Session started on the web",
   "hiddenConversations.place.routine": "Session opened by a routine",
 
-  "hiddenConversations.asks": "Requests to hide",
-  "hiddenConversations.asksHint":
-    "Members asked to have their own conversations hidden. What the conversations say is not shown.",
-  "hiddenConversations.asksNone": "No requests are waiting.",
-  "hiddenConversations.askBy": "Asked by",
-  "hiddenConversations.askAt": "Asked at",
-  "hiddenConversations.askActions": "Hide / Don't hide",
-  "hiddenConversations.askHide":
-    "Hide the conversation {name} asked you to hide",
-  "hiddenConversations.refuse": "Don't hide",
-  "hiddenConversations.askRefuse":
-    "Don't hide the conversation {name} asked you to hide",
-  "hiddenConversations.refused": "It will not be hidden. {name} is notified.",
-  "hiddenConversations.askGone":
-    "This request was already dealt with or taken back.",
-  "hiddenConversations.noReason": "No reason given",
-  "hiddenConversations.byLink": "Hide by link",
-  "hiddenConversations.askTitle":
-    "Hide the conversation this person asked you to hide?",
-  "hiddenConversations.askWho": "{name} · {at} · Reason: {reason}",
-  "hiddenConversations.askWhat":
-    "This conversation and every session that came from it are hidden. Anything running stops.",
-  "hiddenConversations.askStays":
-    "Messages in Slack and the agent's memory stay.",
-  "hiddenConversations.askTold":
-    "The person who asked and the primary owner are notified. If it is one you cannot see, only the primary owner can restore it.",
-  "hiddenConversations.askToldOwner": "The person who asked is notified.",
-
-  "hiddenConversations.find": "Slack message link or session address",
+  "hiddenConversations.byLink": "Find by link",
+  "hiddenConversations.find": "Slack message link, session address or ID",
   "hiddenConversations.findHint":
-    "Use this when you only got a link and there is no request in the list. Enter the whole link. If you have no link either, ask the primary owner.",
-  "hiddenConversations.findHintOwner":
-    "Finds it by link or session ID. Without either, find it by person in the audit view and hide it there.",
+    "Enter the link a member sent you to have their conversation deleted. If you cannot see the conversation, its content is not shown.",
   "hiddenConversations.findAction": "Find",
-  "hiddenConversations.findEmpty": "Enter a link.",
+  "hiddenConversations.findEmpty": "Enter a link or a session ID.",
   "hiddenConversations.findNone":
     "No conversation found. Check that you entered the whole link.",
-  "hiddenConversations.already": "This conversation is already hidden.",
-
-  "hiddenConversations.stopsRun": "{count} running sessions stop.",
-  "hiddenConversations.stopsRun.one": "1 running session stops.",
-  "hiddenConversations.stopsAsk":
-    "{count} pending approvals or questions are cancelled.",
-  "hiddenConversations.stopsAsk.one":
-    "1 pending approval or question is cancelled.",
-  "hiddenConversations.stopsStay": "Restoring does not start them again.",
-  "hiddenConversations.lead":
-    "What was said and the sessions opened from it are hidden, and the agent stops reading them. Sessions that came from it and that you cannot see, if any, are hidden too.",
-  "hiddenConversations.leadOwner":
-    "What was said and the sessions opened from it are hidden, and the agent stops reading them.",
-  "hiddenConversations.all": "See all that gets hidden",
-  "hiddenConversations.words": "Messages",
-  "hiddenConversations.wordsHint":
-    "It no longer shows in conversations, search or the API. Only the primary owner can read it, in the audit view and with a reason.",
-  "hiddenConversations.opened": "{count} sessions started",
-  "hiddenConversations.opened.one": "1 session opened from it",
-  "hiddenConversations.thisSession": "This session",
-  "hiddenConversations.handed": "Handed to another agent",
-  "hiddenConversations.files": "Outputs and attachments",
-  "hiddenConversations.filesHint":
-    "Files made in the sessions and attachments added in the console can no longer be viewed or downloaded.",
-  "hiddenConversations.summary": "Channel summary",
-  "hiddenConversations.summaryHint":
-    "Only the lines that came from this thread are hidden.",
+  "hiddenConversations.given": "The link or ID you got",
   "hiddenConversations.unseenHint":
-    "You cannot see this conversation. Its content and the person it belongs to are not shown. Check the link with the person who asked.",
-  "hiddenConversations.given": "The link you got",
-  "hiddenConversations.leadUnseen":
-    "This conversation and every session that came from it are hidden. Anything running stops. Once hidden, only the primary owner can restore it.",
-  "hiddenConversations.withCopies": "Hide copied sessions too",
-  "hiddenConversations.withCopiesHint":
-    "These were opened with this conversation carried over. Hiding them also hides what was said in them afterwards.",
-  "hiddenConversations.fork": "Copied session",
+    "You cannot see this conversation. Its content and the person it belongs to are not shown. Check the link or ID with the person who asked.",
+
+  "hiddenConversations.done":
+    "Conversation hidden. You can restore it here at any time. Anyone else who was in it is notified.",
+  "hiddenConversations.threadsStay":
+    "Threads stay. Hide or delete them separately.",
+
+  "hiddenConversations.fork": "Continued session",
+  "hiddenConversations.opened": "{count} sessions started",
+  "hiddenConversations.opened.one": "1 session started",
 
   "hiddenConversations.reason": "Reason",
-  "hiddenConversations.reason.sensitive": "Holds personal data or a secret",
-  "hiddenConversations.reason.mistake": "Started by mistake",
-  "hiddenConversations.reason.other": "Other",
-  "hiddenConversations.reason.asked": "Asked for by the person",
-  "hiddenConversations.reason.unknown": "Unknown reason",
   "hiddenConversations.reasonNeeded": "Choose a reason.",
+  "hiddenConversations.written": "Reason",
+  "hiddenConversations.writtenHint":
+    "The person in this conversation has left, so you must write a reason. It stays in the audit log: do not copy anything from the conversation into it.",
+  "hiddenConversations.writtenNeeded": "Write a reason.",
 
   "hiddenConversations.stays": "Kept",
   "hiddenConversations.slack": "Messages in Slack",
   "hiddenConversations.slackHint":
     "What people wrote and the agent's answers stay. Delete them in Slack.",
+  "hiddenConversations.slackUnseenHint":
+    "If there are any, they stay. Ask the person who made the request to delete them in Slack.",
   "hiddenConversations.slackOpen": "Open in Slack",
-  "hiddenConversations.memory": "{count} memories written from it",
-  "hiddenConversations.memory.one": "1 memory written from it",
-  "hiddenConversations.memoryHint":
-    "The agent keeps reading them. If they hold customer information, delete those lines from memory.",
-  "hiddenConversations.memoryOpen": "View memory",
-  "hiddenConversations.left": "{count} copied sessions not hidden",
-  "hiddenConversations.left.one": "1 copied session not hidden",
-  "hiddenConversations.leftHint":
-    "The words carried over still show in those sessions.",
   "hiddenConversations.pulls": "{count} pull requests and their branches",
   "hiddenConversations.pulls.one": "1 pull request and its branch",
   "hiddenConversations.pullsHint":
@@ -463,23 +309,19 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.routine": "Routine",
   "hiddenConversations.routineHint":
     "The routine stays and opens a new session next time. Turn the routine off to stop it.",
-  "hiddenConversations.staysUnseen": "Messages in Slack and the agent's memory",
-  "hiddenConversations.staysUnseenHint":
-    "If there are any, they stay. Ask the person who made the request to delete their messages in Slack. The primary owner is notified and checks the memory.",
-  "hiddenConversations.foot":
-    "The data stays on the server and hiding is recorded in the audit log. The primary owner and the people in this conversation are notified.",
-  "hiddenConversations.footOwner":
-    "The data stays on the server and hiding is recorded in the audit log. The people in this conversation are notified.",
-  "hiddenConversations.footUnseen":
-    "The data stays on the server and hiding is recorded in the audit log. The primary owner and the people in that conversation are notified.",
 
-  "hiddenConversations.done":
-    "Conversation hidden. The primary owner and the people in it were notified.",
-  "hiddenConversations.doneOwner":
-    "Conversation hidden. The people in it were notified.",
-  "hiddenConversations.doneUnseen":
-    "Conversation hidden. The primary owner and the people in it were notified. If it has to come back, give the primary owner its ID.",
-  "hiddenConversations.todo": "Still there: {what}",
+  "hiddenConversations.memory": "The agent's memory",
+  "hiddenConversations.memoryHint":
+    "Hiding or deleting the conversation leaves the memory as it is, and the agent keeps using it. If it holds something that must not stay, delete that from the memory.",
+  "hiddenConversations.memoryOpen": "View memory",
+  "hiddenConversations.memoryTitle":
+    "Memory written or changed in this conversation",
+  "hiddenConversations.memoryNone": "There is no memory to show you here.",
+  "hiddenConversations.memoryLimits":
+    "Only memory you can see is listed. Older memory with no record of the conversation it came from is not listed: check the agent's memory page for it.",
+  "hiddenConversations.memoryShared":
+    "A file may also hold what other conversations wrote. Deleting the file deletes that too.",
+  "hiddenConversations.memoryDeleteOf": "Delete memory: {name}",
 
   "hiddenConversations.restoreOf": "Restore: {name}",
   "hiddenConversations.restoreTitle": "Restore this conversation?",
@@ -493,11 +335,13 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.restored": "Conversation restored.",
   "hiddenConversations.moved":
     "This conversation changed in the meantime. Check the list again.",
-  "hiddenConversations.sessionsChanged":
-    "The sessions deleted with it changed in the meantime. Check them again below before you go on.",
 
   "hiddenConversations.oneHint":
     "The title is made from the words, so it is not shown here. Read the content in the audit view, with a reason.",
+  "hiddenConversations.seenOne":
+    "The title is made from the words, so it is not shown here. Restore the conversation to see its content again.",
+  "hiddenConversations.unseenOne":
+    "What it says and whose it is are not shown.",
   "hiddenConversations.last": "Last message",
   "hiddenConversations.sessionId": "Session ID",
   "hiddenConversations.audit": "Read in audit view",
@@ -506,50 +350,12 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.delete": "Delete conversation",
   "hiddenConversations.deleteHint":
     "Really deletes the conversation and what its sessions hold from the server. You can cancel within 7 days.",
-  "hiddenConversations.identity": "Confirm it is you",
-  "hiddenConversations.signIn": "Sign in again and delete in 7 days",
-  "hiddenConversations.signInHint":
-    "To delete a conversation for real, sign in again to confirm it is you. Signing in schedules the deletion at once, and opens the page that says when it happens and lets you cancel.",
-  "hiddenConversations.password": "Current password",
-  "hiddenConversations.passwordHint":
-    "To delete a conversation for real, confirm it is you with your current password.",
-  "hiddenConversations.passwordNeeded": "Enter your current password.",
-  "hiddenConversations.passwordWrong":
-    "The password is wrong. The deletion was not scheduled.",
+  "hiddenConversations.hideInstead": "Hide it instead",
   "hiddenConversations.deleteReason.personal_data": "Holds personal data",
-  "hiddenConversations.deleteReason.secret": "Holds a secret",
+  "hiddenConversations.deleteReason.secret": "Holds a secret value",
   "hiddenConversations.deleteReason.requested":
     "The person or a customer asked for it",
   "hiddenConversations.deleteReason.other": "Other",
-  "hiddenConversations.unseenOne":
-    "What it says and whose it is are not shown. Only the primary owner can restore it.",
-  "hiddenConversations.seenOne":
-    "The title is made from the words, so it is not shown here. Only the primary owner can read the content, in the audit view and with a reason.",
-  "hiddenConversations.unseenDelete":
-    "You cannot see this conversation. Its content and the person it belongs to are not shown. Check that the ID is right.",
-  "hiddenConversations.lostSessionsUnseen":
-    "What the sessions that came from it hold, with their files",
-  "hiddenConversations.lostSessionsToo":
-    "Sessions that came from it are deleted too, including any you cannot see.",
-  "hiddenConversations.copied":
-    "What was copied into other conversations and memory",
-  "hiddenConversations.copiedHint":
-    "If the agent copied something from here into an answer in another conversation or into its memory, that text stays.",
-  "hiddenConversations.copiesStay": "Copied sessions not hidden with it",
-  "hiddenConversations.copiesStayHint":
-    "If there are any, they stay. The words and files carried over still show in those sessions.",
-  "hiddenConversations.staysUnseenDelete":
-    "If there are any, they stay. Ask the person who made the request to delete their messages in Slack, and the primary owner to check the memory.",
-  "hiddenConversations.unsettledUnseen":
-    "You can't see this conversation, so we can't tell you whether it has work whose result nobody confirmed.",
-  "hiddenConversations.tellPrimary":
-    "The primary owner is notified and can cancel it too.",
-  "hiddenConversations.untoldPrimary":
-    "The primary owner gets no Slack notification. Tell them yourself that they can see and cancel the scheduled deletion in the console, under {menu.sessions} > {menu.hiddenConversations}.",
-  "hiddenConversations.bookedBy": "Deletion scheduled by",
-  "hiddenConversations.bookedWhy": "Reason for deletion",
-  "hiddenConversations.bookedOnly":
-    "Only the person who scheduled it and the primary owner can cancel.",
   "hiddenConversations.lost": "Deleted",
   "hiddenConversations.lostWords": "The words and the summary",
   "hiddenConversations.lostWordsHint":
@@ -558,34 +364,64 @@ export const hiddenConversationsEn: Record<
     "What {count} sessions hold, with their files",
   "hiddenConversations.lostSessions.one":
     "What 1 session holds, with its files",
+  "hiddenConversations.lostSessionsUnseen":
+    "What the sessions that came from it hold, with their files",
   "hiddenConversations.lostSessionsHint":
     "The words, tool records, outputs and attachments.",
+  "hiddenConversations.lostSessionsToo":
+    "Continued sessions are deleted too, including any you cannot see.",
+  "hiddenConversations.wholeThread":
+    "This whole thread and every session opened from it are deleted, sessions only one person sees included.",
+  "hiddenConversations.wholeThreadUnseen":
+    "If it is a session opened from a Slack thread, that whole thread and every session opened from it are deleted.",
+  "hiddenConversations.copied": "What was copied into other conversations",
+  "hiddenConversations.copiedHint":
+    "If the agent copied something from here into an answer in another conversation, that text stays.",
   "hiddenConversations.lostKeeps":
     "That the sessions existed, what they cost and an audit log without content stay too.",
   "hiddenConversations.outside":
     "Copies already exported from Werft are not deleted.",
   "hiddenConversations.outsideDoc": "What a deletion leaves",
-  "hiddenConversations.when":
-    "The words are deleted on {at}, and what its sessions hold, with their files, within a day after that. Until {at} it stays hidden and you can cancel at any time. After that it cannot be undone.",
-  "hiddenConversations.backupDeletes":
-    "If a backup is restored, it is deleted again.",
-  "hiddenConversations.backupReturns":
-    "Restoring a backup may bring it back. If it does, hide and delete it again.",
   "hiddenConversations.unsettled":
     "This conversation has work whose result nobody confirmed",
   "hiddenConversations.unsettledHint":
     "The workspace files kept for checking it are deleted too. If someone has to check them, do it before you delete.",
+  "hiddenConversations.unsettledUnseen":
+    "You can't see this conversation, so we can't tell you whether it has work whose result nobody confirmed.",
+  "hiddenConversations.when":
+    "It goes out of sight at once. The words are deleted on {at}, and what its sessions hold, with their files, within a day after that. Until then an owner can cancel. After that it cannot be undone.",
+  "hiddenConversations.whoTold":
+    "The people in this conversation and the primary owner are notified.",
+  "hiddenConversations.backupDeletes":
+    "If a backup is restored, it is deleted again.",
+  "hiddenConversations.backupReturns":
+    "Restoring a backup may bring it back. If it does, delete it again.",
   "hiddenConversations.deleteAction": "Delete in 7 days",
-  "hiddenConversations.deleteTag": "Deletes from {at}",
+  "hiddenConversations.refusedTitle": "The deletion was not scheduled",
+  "hiddenConversations.cannotDelete": "You cannot delete this conversation",
+  "hiddenConversations.refused.conversation_unseen":
+    "You can only hide a conversation you can see.",
+  "hiddenConversations.refused.owner_in_channel":
+    "An owner is in this private channel. Ask that owner to delete it.",
+  "hiddenConversations.refused.owner_in_share":
+    "An owner can see this session. Ask that owner to delete it.",
+  "hiddenConversations.refused.channel_unknown":
+    "Slack did not confirm who is in this private channel. Invite the app to the channel again, then try again.",
+
+  "hiddenConversations.deleteTag": "To be deleted: {at}",
   "hiddenConversations.releasedTag": "Deletion called off",
   "hiddenConversations.released":
     "The scheduled deletion was called off on {at}",
   "hiddenConversations.releasedHint":
     "The conversation was not deleted and stays hidden. Schedule the deletion again if you still want it deleted.",
-  "hiddenConversations.deleting": "Deleting",
   "hiddenConversations.booked": "The words will be deleted on {at}",
   "hiddenConversations.bookedHint":
     "What the sessions hold, with their files, is deleted within a day after that. You can cancel until {at}; if you do, it stays hidden.",
+  "hiddenConversations.bookedOwner":
+    "An owner can cancel before then. If they do, it stays hidden.",
+  "hiddenConversations.bookedBy": "Deletion scheduled by",
+  "hiddenConversations.bookedWhy": "Reason for deletion",
+  "hiddenConversations.deleting": "Deleting",
   "hiddenConversations.deletingHint":
     "The words are deleted first, and what the sessions hold, with their files, within a day after that. It can no longer be cancelled.",
   "hiddenConversations.deleted": "Deleted on {at}",
@@ -593,51 +429,29 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.undoOf": "Cancel deletion: {id}",
   "hiddenConversations.undone":
     "Deletion cancelled. The conversation stays hidden.",
-  "hiddenConversations.refusedTitle": "The deletion was not scheduled",
-  "hiddenConversations.refusedKept": "The conversation stays hidden.",
-  "hiddenConversations.passwordFirst":
-    "{provider} cannot confirm it is you. Ask the server's operator for a link to create a password. Once you have created it and signed in again, you can delete the conversation here.",
-  "hiddenConversations.methodUnconfirmed":
-    "The sign-in method you are using is not confirmed yet. Sign in with your original method, disconnect this one, then connect it again to confirm it. If it is still not confirmed, or you cannot use your original method, your password has to be reset on the server.",
-  "hiddenConversations.resetDoc": "How to reset a password on the server",
-  "hiddenConversations.domain":
-    "This workspace does not allow the domain of the account you signed in again with. If it was a different account, try again with the one you are using.",
+  "hiddenConversations.bookedHintReturns":
+    "What the sessions hold, with their files, is deleted within a day after that. You can cancel until {at}; if you do, it goes back to how it was before.",
+  "hiddenConversations.bookedOwnerReturns":
+    "An owner can cancel before then. If they do, it goes back to how it was before.",
+  "hiddenConversations.undoneReturns":
+    "Deletion cancelled. The conversation is back to how it was before.",
 
-  "hiddenConversations.ask": "Ask to hide",
-  "hiddenConversations.ask.title": "Ask to have this conversation hidden?",
-  "hiddenConversations.ask.seen":
-    "Owners see your name, when you asked and the reason. They do not see what the conversation says.",
-  "hiddenConversations.ask.then":
-    "Once an owner hides it, you can no longer see it in the console and the agent stops reading it. Sessions that came from it are hidden too, and running work stops.",
-  "hiddenConversations.ask.slack":
-    "What you wrote in Slack stays. Delete it in Slack yourself if you need to.",
-  "hiddenConversations.ask.reason": "Reason (optional)",
-  "hiddenConversations.ask.noReason": "Not selected",
-  "hiddenConversations.ask.ok": "Send request",
-  "hiddenConversations.ask.sent": "Asked to hide · {at}",
-  "hiddenConversations.ask.wait":
-    "It stays visible until an owner hides it. You get a Slack DM when that happens.",
-  "hiddenConversations.ask.undo": "Cancel request",
-  "hiddenConversations.ask.toast": "Your request was sent to the owners.",
-  "hiddenConversations.ask.undone": "Request cancelled.",
-  "hiddenConversations.ask.moved": "This conversation changed in the meantime.",
-  "hiddenConversations.gone.title": "An owner hid this conversation",
+  "hiddenConversations.gone.title": "This conversation is hidden",
   "hiddenConversations.gone.body":
-    "It cannot be seen until it is restored. Its data stays on the server, and only the primary owner can read it, in the audit view and with a reason.",
-  "hiddenConversations.gone.askAdmin":
+    "It cannot be seen until it is restored, and the agent does not read it. Its data stays on the server.",
+  "hiddenConversations.gone.person":
+    "The person in this conversation can restore it.",
+  "hiddenConversations.gone.owner":
     "If you need it back, give an owner this session ID.",
-  "hiddenConversations.gone.askOwner":
+  "hiddenConversations.gone.primaryOwner":
     "If you need it back, give the primary owner this session ID.",
-  "hiddenConversations.gone.mineTitle":
-    "The conversation you asked us to hide is hidden",
-  "hiddenConversations.gone.mineBody":
-    "You asked at {asked} and an owner hid it at {hidden}. It can no longer be seen in the console, and the agent does not read it. Its data stays on the server, and only the primary owner can read it, in the audit view and with a reason.",
-  "hiddenConversations.gone.mineSlack":
+  "hiddenConversations.gone.open": "See it in hidden conversations",
+  "hiddenConversations.gone.slack":
     "What you wrote in Slack is still there; delete it in Slack if you need to.",
   "hiddenConversations.gone.topic":
-    "An owner hid the conversation that was here. The agent no longer reads it either.",
-  "hiddenConversations.gone.mineTopic":
-    "As you asked, an owner hid the conversation that was here ({at}). The agent no longer reads it either.",
+    "The conversation that was here is hidden. The agent no longer reads it either.",
+  "hiddenConversations.gone.bookedTitle":
+    "This conversation is going to be deleted",
   "hiddenConversations.gone.deletingTitle":
     "This conversation is being deleted",
   "hiddenConversations.gone.deletingBody":
@@ -655,15 +469,12 @@ export const hiddenConversationsJa: Record<
   keyof typeof hiddenConversationsKo,
   string
 > = {
-  "hiddenConversations.waiting": "待っている依頼 {count}件",
   "hiddenConversations.hide": "会話を非表示にする",
-  "hiddenConversations.hideOf": "会話を非表示にする: {name}",
-  "hiddenConversations.ok": "非表示にする",
   "hiddenConversations.restore": "元に戻す",
   "hiddenConversations.desc":
-    "人が非表示にしたものも、長く使われず非表示になったものも、ここで復元します。閲覧できない会話は ID と時刻だけが表示され、復元できるのはプライマリーオーナーだけです。",
-  "hiddenConversations.descOwner":
-    "人が非表示にしたものも、長く使われず非表示になったものも、ここで復元します。内容は、監査閲覧で理由を入力して読みます。",
+    "非表示にした会話はサーバーに残り、いつでも元に戻せます。長く使われず非表示になったセッションも、ここで元に戻します。",
+  "hiddenConversations.descOwn":
+    "自分が非表示にした自分の会話です。サーバーに残り、いつでも元に戻せます。",
   "hiddenConversations.search": "人、エージェント、ID で探す",
   "hiddenConversations.column.conversation": "会話",
   "hiddenConversations.column.id": "ID",
@@ -671,12 +482,13 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.column.requester": "依頼者",
   "hiddenConversations.column.by": "非表示にした人",
   "hiddenConversations.column.byAt": "非表示にした人・日時",
+  "hiddenConversations.hiddenAt": "非表示にした日時",
   "hiddenConversations.none": "非表示の会話はありません。",
   "hiddenConversations.noMatch": "該当する会話がありません。",
   "hiddenConversations.sessions": "セッション {count}件",
   "hiddenConversations.sessions.one": "セッション 1件",
-  "hiddenConversations.copies": "複製したセッション {count}件",
-  "hiddenConversations.copies.one": "複製したセッション 1件",
+  "hiddenConversations.copies": "引き継いだセッション {count}件",
+  "hiddenConversations.copies.one": "引き継いだセッション 1件",
   "hiddenConversations.unseen": "閲覧できない会話",
   "hiddenConversations.byBackup": "バックアップの復元",
 
@@ -687,100 +499,43 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.place.web": "ウェブで始めたセッション",
   "hiddenConversations.place.routine": "ルーティンが開いたセッション",
 
-  "hiddenConversations.asks": "非表示の依頼",
-  "hiddenConversations.asksHint":
-    "メンバーが自分の会話を非表示にするよう依頼したものです。会話の内容は表示されません。",
-  "hiddenConversations.asksNone": "待っている依頼はありません。",
-  "hiddenConversations.askBy": "依頼した人",
-  "hiddenConversations.askAt": "依頼した時刻",
-  "hiddenConversations.askActions": "非表示にする / 非表示にしない",
-  "hiddenConversations.askHide": "{name} さんが依頼した会話を非表示にする",
-  "hiddenConversations.refuse": "非表示にしない",
-  "hiddenConversations.askRefuse": "{name} さんが依頼した会話を非表示にしない",
-  "hiddenConversations.refused":
-    "非表示にしないことにしました。{name} さんに通知します。",
-  "hiddenConversations.askGone":
-    "この依頼はすでに処理されたか、取り消されています。",
-  "hiddenConversations.noReason": "理由なし",
-  "hiddenConversations.byLink": "リンクで非表示にする",
-  "hiddenConversations.askTitle": "依頼された会話を非表示にしますか？",
-  "hiddenConversations.askWho": "{name} · {at} · 理由: {reason}",
-  "hiddenConversations.askWhat":
-    "この会話と、ここから生まれたセッションがすべて非表示になり、実行中の作業があれば停止します。",
-  "hiddenConversations.askStays":
-    "Slack に投稿されたメッセージとエージェントのメモリはそのまま残ります。",
-  "hiddenConversations.askTold":
-    "依頼した人とプライマリーオーナーに通知します。自分が閲覧できない会話の場合、元に戻せるのはプライマリーオーナーだけです。",
-  "hiddenConversations.askToldOwner": "依頼した人に通知します。",
-
-  "hiddenConversations.find": "Slack のメッセージリンクまたはセッションの URL",
+  "hiddenConversations.byLink": "リンクで探す",
+  "hiddenConversations.find":
+    "Slack のメッセージリンク、セッションの URL、セッション ID",
   "hiddenConversations.findHint":
-    "依頼の一覧になく、リンクだけを受け取ったときに使います。リンク全体を入力してください。リンクもない場合は、プライマリーオーナーに依頼してください。",
-  "hiddenConversations.findHintOwner":
-    "リンクまたはセッション ID で探します。どちらもない場合は、監査閲覧で人から探して非表示にします。",
+    "メンバーが自分の会話の削除を頼むために送ったリンクを入力してください。閲覧できない会話の内容は表示されません。",
   "hiddenConversations.findAction": "探す",
-  "hiddenConversations.findEmpty": "リンクを入力してください。",
+  "hiddenConversations.findEmpty":
+    "リンクまたはセッション ID を入力してください。",
   "hiddenConversations.findNone":
     "会話が見つかりません。受け取ったリンク全体を入力したか確認してください。",
-  "hiddenConversations.already": "すでに非表示の会話です。",
-
-  "hiddenConversations.stopsRun": "実行中のセッション {count}件が停止します。",
-  "hiddenConversations.stopsRun.one": "実行中のセッション 1件が停止します。",
-  "hiddenConversations.stopsAsk":
-    "待っていた承認や質問 {count}件が取り消されます。",
-  "hiddenConversations.stopsAsk.one":
-    "待っていた承認や質問 1件が取り消されます。",
-  "hiddenConversations.stopsStay": "元に戻しても自動では再開しません。",
-  "hiddenConversations.lead":
-    "やり取りした内容とここから開いたセッションが非表示になり、エージェントも読まなくなります。この会話から生まれたセッションのうち、自分が閲覧できないものがあれば、それも一緒に非表示になります。",
-  "hiddenConversations.leadOwner":
-    "やり取りした内容とここから開いたセッションが非表示になり、エージェントも読まなくなります。",
-  "hiddenConversations.all": "非表示になるものをすべて見る",
-  "hiddenConversations.words": "会話の内容",
-  "hiddenConversations.wordsHint":
-    "会話画面、検索、API に表示されません。プライマリーオーナーだけが、監査閲覧で理由を入力して読めます。",
-  "hiddenConversations.opened": "開始したセッション {count}件",
-  "hiddenConversations.opened.one": "ここから開いたセッション 1件",
-  "hiddenConversations.thisSession": "このセッション",
-  "hiddenConversations.handed": "別のエージェントに任せた作業",
-  "hiddenConversations.files": "成果物と添付ファイル",
-  "hiddenConversations.filesHint":
-    "セッションで作成したファイルとコンソールに添付したファイルも、閲覧やダウンロードができなくなります。",
-  "hiddenConversations.summary": "チャンネル要約",
-  "hiddenConversations.summaryHint":
-    "このスレッドから来た行だけが非表示になります。",
+  "hiddenConversations.given": "受け取ったリンクまたは ID",
   "hiddenConversations.unseenHint":
-    "自分が閲覧できない会話です。内容も、誰の会話かも表示しません。リンクが正しいか、依頼した人に確認してください。",
-  "hiddenConversations.given": "受け取ったリンク",
-  "hiddenConversations.leadUnseen":
-    "この会話と、ここから生まれたセッションがすべて非表示になります。実行中の作業があれば停止します。非表示にした後は、プライマリーオーナーだけが元に戻せます。",
-  "hiddenConversations.withCopies": "複製したセッションも一緒に非表示",
-  "hiddenConversations.withCopiesHint":
-    "この会話を引き継いで開いたセッションです。一緒に非表示にすると、その後の会話も非表示になります。",
-  "hiddenConversations.fork": "複製したセッション",
+    "自分が閲覧できない会話です。内容も、誰の会話かも表示しません。リンクや ID が正しいか、依頼した人に確認してください。",
+
+  "hiddenConversations.done":
+    "会話を非表示にしました。いつでもここで元に戻せます。ほかにこの会話をしていた人がいれば通知します。",
+  "hiddenConversations.threadsStay":
+    "スレッドは残ります。スレッドは別に非表示にするか、削除してください。",
+
+  "hiddenConversations.fork": "引き継いだセッション",
+  "hiddenConversations.opened": "開始したセッション {count}件",
+  "hiddenConversations.opened.one": "開始したセッション 1件",
 
   "hiddenConversations.reason": "理由",
-  "hiddenConversations.reason.sensitive": "個人情報や秘密の値が含まれている",
-  "hiddenConversations.reason.mistake": "誤って作成した会話",
-  "hiddenConversations.reason.other": "その他",
-  "hiddenConversations.reason.asked": "本人からの依頼",
-  "hiddenConversations.reason.unknown": "不明な理由",
   "hiddenConversations.reasonNeeded": "理由を選んでください。",
+  "hiddenConversations.written": "理由",
+  "hiddenConversations.writtenHint":
+    "この会話をしていた人が離れたため、理由の入力が必要です。理由は監査ログに残るので、会話の内容は書き写さないでください。",
+  "hiddenConversations.writtenNeeded": "理由を入力してください。",
 
   "hiddenConversations.stays": "残る項目",
   "hiddenConversations.slack": "Slack に投稿されたメッセージ",
   "hiddenConversations.slackHint":
     "メンバーの書き込みとエージェントの返信はそのまま残ります。Slack で別に削除してください。",
+  "hiddenConversations.slackUnseenHint":
+    "ある場合はそのまま残ります。依頼した人に、Slack で自分で削除するよう頼んでください。",
   "hiddenConversations.slackOpen": "Slack で開く",
-  "hiddenConversations.memory": "この会話から書いたメモリ {count}件",
-  "hiddenConversations.memory.one": "この会話から書いたメモリ 1件",
-  "hiddenConversations.memoryHint":
-    "エージェントは引き続き読みます。顧客情報があれば、メモリからその行を削除してください。",
-  "hiddenConversations.memoryOpen": "メモリを見る",
-  "hiddenConversations.left": "一緒に非表示にしない複製セッション {count}件",
-  "hiddenConversations.left.one": "一緒に非表示にしない複製セッション 1件",
-  "hiddenConversations.leftHint":
-    "引き継いだ内容はそのセッションに表示され続けます。",
   "hiddenConversations.pulls": "作成した PR とブランチ {count}件",
   "hiddenConversations.pulls.one": "作成した PR とブランチ 1件",
   "hiddenConversations.pullsHint":
@@ -794,24 +549,18 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.routine": "ルーティン",
   "hiddenConversations.routineHint":
     "ルーティンはそのまま残り、次回は新しいセッションを開きます。止めるにはルーティンをオフにしてください。",
-  "hiddenConversations.staysUnseen":
-    "Slack に投稿されたメッセージとエージェントのメモリ",
-  "hiddenConversations.staysUnseenHint":
-    "ある場合はそのまま残ります。Slack のメッセージは、依頼した人に自分で削除するよう頼んでください。メモリは、通知を受けたプライマリーオーナーが確認します。",
-  "hiddenConversations.foot":
-    "サーバーのデータは削除されず、非表示にしたことは監査ログに残ります。プライマリーオーナーと、この会話をしていた人に通知されます。",
-  "hiddenConversations.footOwner":
-    "サーバーのデータは削除されず、非表示にしたことは監査ログに残ります。この会話をしていた人に通知されます。",
-  "hiddenConversations.footUnseen":
-    "サーバーのデータは削除されず、非表示にしたことは監査ログに残ります。プライマリーオーナーと、その会話をしていた人に通知されます。",
 
-  "hiddenConversations.done":
-    "会話を非表示にし、プライマリーオーナーとこの会話をしていた人に通知しました。",
-  "hiddenConversations.doneOwner":
-    "会話を非表示にし、この会話をしていた人に通知しました。",
-  "hiddenConversations.doneUnseen":
-    "会話を非表示にし、プライマリーオーナーとその会話をしていた人に通知しました。元に戻す必要があれば、プライマリーオーナーに ID を伝えてください。",
-  "hiddenConversations.todo": "まだ残っているもの: {what}",
+  "hiddenConversations.memory": "エージェントのメモリ",
+  "hiddenConversations.memoryHint":
+    "会話を非表示にしたり削除したりしても、メモリはそのまま残り、エージェントが使い続けます。残してはいけない内容があれば、メモリから別に削除してください。",
+  "hiddenConversations.memoryOpen": "メモリを見る",
+  "hiddenConversations.memoryTitle": "この会話で書いた、または直したメモリ",
+  "hiddenConversations.memoryNone": "ここに表示できるメモリはありません。",
+  "hiddenConversations.memoryLimits":
+    "自分が閲覧できるメモリだけを表示します。どの会話で書いたか記録のない古いメモリはここに出ないので、エージェントのメモリ画面で確認してください。",
+  "hiddenConversations.memoryShared":
+    "1つのファイルには、ほかの会話で書いた内容が入っていることもあります。ファイルを削除すると、その内容も一緒に削除されます。",
+  "hiddenConversations.memoryDeleteOf": "メモリを削除: {name}",
 
   "hiddenConversations.restoreOf": "元に戻す: {name}",
   "hiddenConversations.restoreTitle": "この会話を元に戻しますか？",
@@ -825,11 +574,12 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.restored": "会話を元に戻しました。",
   "hiddenConversations.moved":
     "その間にこの会話の状態が変わりました。一覧をもう一度確認してください。",
-  "hiddenConversations.sessionsChanged":
-    "その間に、一緒に削除するセッションが変わりました。下の内容をもう一度確認してから進めてください。",
 
   "hiddenConversations.oneHint":
     "タイトルは会話の内容から作られるため、ここには表示しません。内容は監査閲覧で理由を入力して読みます。",
+  "hiddenConversations.seenOne":
+    "タイトルは会話の内容から作られるため、ここには表示しません。内容は、元に戻すと再び閲覧できます。",
+  "hiddenConversations.unseenOne": "内容も、誰の会話かも表示しません。",
   "hiddenConversations.last": "最後のメッセージ",
   "hiddenConversations.sessionId": "セッション ID",
   "hiddenConversations.audit": "監査閲覧で読む",
@@ -838,81 +588,74 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.delete": "会話を削除",
   "hiddenConversations.deleteHint":
     "会話とセッションの内容をサーバーから実際に削除します。7日以内なら取り消せます。",
-  "hiddenConversations.identity": "本人確認",
-  "hiddenConversations.signIn": "再ログインして 7日後に削除",
-  "hiddenConversations.signInHint":
-    "会話を実際に削除するには、再ログインして本人であることを確認します。ログインするとすぐに削除が予約され、削除の時刻を確認して取り消せる画面が開きます。",
-  "hiddenConversations.password": "現在のパスワード",
-  "hiddenConversations.passwordHint":
-    "会話を実際に削除するには、現在のパスワードで本人であることを確認します。",
-  "hiddenConversations.passwordNeeded": "現在のパスワードを入力してください。",
-  "hiddenConversations.passwordWrong":
-    "パスワードが正しくありません。削除は予約していません。",
+  "hiddenConversations.hideInstead": "削除せずに非表示にする",
   "hiddenConversations.deleteReason.personal_data": "個人情報が含まれている",
   "hiddenConversations.deleteReason.secret": "秘密の値が含まれている",
   "hiddenConversations.deleteReason.requested":
     "本人または顧客から削除の依頼があった",
   "hiddenConversations.deleteReason.other": "その他",
-  "hiddenConversations.unseenOne":
-    "内容も、誰の会話かも表示しません。元に戻せるのはプライマリーオーナーだけです。",
-  "hiddenConversations.seenOne":
-    "タイトルは会話の内容から作られるため、ここには表示しません。内容は、プライマリーオーナーだけが監査閲覧で理由を入力して読めます。",
-  "hiddenConversations.unseenDelete":
-    "自分が閲覧できない会話です。内容も、誰の会話かも表示しません。ID が正しいか確認してください。",
-  "hiddenConversations.lostSessionsUnseen":
-    "ここから生まれたセッションの内容とファイル",
-  "hiddenConversations.lostSessionsToo":
-    "この会話から生まれたセッションは、自分が閲覧できないものも一緒に削除します。",
-  "hiddenConversations.copied": "ほかの会話やメモリに書き写された内容",
-  "hiddenConversations.copiedHint":
-    "エージェントがこの会話の内容をほかの会話の返信やメモリに書き写していた場合、その文章は残ります。",
-  "hiddenConversations.copiesStay": "一緒に非表示にしなかった複製セッション",
-  "hiddenConversations.copiesStayHint":
-    "ある場合はそのまま残ります。引き継いだ内容とファイルは、そのセッションに表示され続けます。",
-  "hiddenConversations.staysUnseenDelete":
-    "ある場合はそのまま残ります。Slack のメッセージは、依頼した人に自分で削除するよう頼んでください。メモリは、プライマリーオーナーに確認を頼んでください。",
-  "hiddenConversations.unsettledUnseen":
-    "閲覧できない会話のため、結果を確認できていない作業があるかどうかはお知らせできません。",
-  "hiddenConversations.tellPrimary":
-    "プライマリーオーナーも通知を受け取り、取り消せます。",
-  "hiddenConversations.untoldPrimary":
-    "プライマリーオーナーに Slack の通知は届きません。予約した削除はコンソールの「{menu.sessions} > {menu.hiddenConversations}」で確認して取り消せることを、直接伝えてください。",
-  "hiddenConversations.bookedBy": "削除を予約した人",
-  "hiddenConversations.bookedWhy": "削除の理由",
-  "hiddenConversations.bookedOnly":
-    "取り消せるのは、予約した人とプライマリーオーナーだけです。",
   "hiddenConversations.lost": "削除される項目",
   "hiddenConversations.lostWords": "会話の原文と要約",
   "hiddenConversations.lostWordsHint":
     "エージェントがいつ反応するかを判断した記録も一緒に削除します。",
   "hiddenConversations.lostSessions": "セッション {count}件の内容とファイル",
   "hiddenConversations.lostSessions.one": "セッション 1件の内容とファイル",
+  "hiddenConversations.lostSessionsUnseen":
+    "ここから生まれたセッションの内容とファイル",
   "hiddenConversations.lostSessionsHint":
     "やり取りした内容、ツールの記録、成果物、添付ファイルです。",
+  "hiddenConversations.lostSessionsToo":
+    "引き継いだセッションは、閲覧できないものも一緒に削除されます。",
+  "hiddenConversations.wholeThread":
+    "このスレッド全体と、そこから開いたセッションがすべて削除されます。自分だけに表示するセッションも含みます。",
+  "hiddenConversations.wholeThreadUnseen":
+    "Slack のスレッドから開いたセッションの場合は、そのスレッド全体と、そこから開いたセッションがすべて削除されます。",
+  "hiddenConversations.copied": "ほかの会話に書き写された内容",
+  "hiddenConversations.copiedHint":
+    "エージェントがこの会話の内容をほかの会話の返信に書き写していた場合、その文章は残ります。",
   "hiddenConversations.lostKeeps":
     "セッションがあったという事実、費用、内容を含まない監査ログも残ります。",
   "hiddenConversations.outside": "すでに外へ書き出した写しは削除されません。",
   "hiddenConversations.outsideDoc": "削除しても残るもの",
-  "hiddenConversations.when":
-    "会話のメッセージは {at} に、セッションの内容とファイルはその後 1 日以内に削除します。{at} までは非表示のままで、いつでも取り消せます。削除後は元に戻せません。",
-  "hiddenConversations.backupDeletes":
-    "バックアップを復元しても、もう一度削除されます。",
-  "hiddenConversations.backupReturns":
-    "バックアップを復元すると、会話が戻ることがあります。そのときは、もう一度非表示にして削除してください。",
   "hiddenConversations.unsettled":
     "この会話には結果を確認できていない作業があります",
   "hiddenConversations.unsettledHint":
     "確認のために残してある作業領域のファイルも一緒に削除します。確認が必要なら、削除する前に済ませてください。",
+  "hiddenConversations.unsettledUnseen":
+    "閲覧できない会話のため、結果を確認できていない作業があるかどうかはお知らせできません。",
+  "hiddenConversations.when":
+    "押すとすぐに表示されなくなり、会話のメッセージは {at} に、セッションの内容とファイルはその後 1 日以内に削除します。それまではオーナーが取り消せます。削除後は元に戻せません。",
+  "hiddenConversations.whoTold":
+    "この会話をしていた人とプライマリーオーナーに通知します。",
+  "hiddenConversations.backupDeletes":
+    "バックアップを復元しても、もう一度削除されます。",
+  "hiddenConversations.backupReturns":
+    "バックアップを復元すると、会話が戻ることがあります。そのときは、もう一度削除してください。",
   "hiddenConversations.deleteAction": "7日後に削除",
-  "hiddenConversations.deleteTag": "{at} から削除",
+  "hiddenConversations.refusedTitle": "削除を予約していません",
+  "hiddenConversations.cannotDelete": "この会話は削除できません",
+  "hiddenConversations.refused.conversation_unseen":
+    "非表示にできるのは、閲覧できる会話だけです。",
+  "hiddenConversations.refused.owner_in_channel":
+    "この非公開チャンネルにはオーナーがいます。そのオーナーに削除を頼んでください。",
+  "hiddenConversations.refused.owner_in_share":
+    "このセッションを閲覧できるオーナーがいます。そのオーナーに削除を頼んでください。",
+  "hiddenConversations.refused.channel_unknown":
+    "この非公開チャンネルに誰がいるか、Slack で確認できませんでした。チャンネルにアプリをもう一度招待してから、やり直してください。",
+
+  "hiddenConversations.deleteTag": "削除予定: {at}",
   "hiddenConversations.releasedTag": "削除予約 解除済み",
   "hiddenConversations.released": "{at} に削除の予約が解除されました",
   "hiddenConversations.releasedHint":
     "会話は削除されず、非表示のままです。削除が必要なら、もう一度予約してください。",
-  "hiddenConversations.deleting": "削除中",
   "hiddenConversations.booked": "{at} に会話のメッセージを削除します",
   "hiddenConversations.bookedHint":
     "セッションの内容とファイルはその後 1 日以内に削除します。{at} まで取り消せます。取り消すと非表示のまま残ります。",
+  "hiddenConversations.bookedOwner":
+    "それまではオーナーが取り消せます。取り消すと非表示のまま残ります。",
+  "hiddenConversations.bookedBy": "削除を予約した人",
+  "hiddenConversations.bookedWhy": "削除の理由",
+  "hiddenConversations.deleting": "削除中",
   "hiddenConversations.deletingHint":
     "会話のメッセージを先に削除し、セッションの内容とファイルはその後 1 日以内に削除します。もう取り消せません。",
   "hiddenConversations.deleted": "{at} に削除しました",
@@ -920,50 +663,27 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.undoOf": "削除を取り消す: {id}",
   "hiddenConversations.undone":
     "削除を取り消しました。会話は非表示のままです。",
-  "hiddenConversations.refusedTitle": "削除を予約していません",
-  "hiddenConversations.refusedKept": "会話は非表示のままです。",
-  "hiddenConversations.passwordFirst":
-    "{provider} では本人確認ができません。パスワードを作成するリンクを、サーバーの運用者に依頼してください。作成して再ログインすると、この画面で削除できます。",
-  "hiddenConversations.methodUnconfirmed":
-    "使用中のログイン方法はまだ確認されていません。元の方法でログインし、連携を解除してからもう一度連携すると確認されます。それでも確認されない場合や元の方法が使えない場合は、サーバーでパスワードを再設定する必要があります。",
-  "hiddenConversations.resetDoc": "サーバーでパスワードを再設定する方法",
-  "hiddenConversations.domain":
-    "再ログインしたアカウントのドメインはワークスペースで許可されていません。別のアカウントでログインした場合は、使用中のアカウントでやり直してください。",
+  "hiddenConversations.bookedHintReturns":
+    "セッションの内容とファイルはその後 1 日以内に削除します。{at} まで取り消せます。取り消すと予約する前の状態に戻ります。",
+  "hiddenConversations.bookedOwnerReturns":
+    "それまではオーナーが取り消せます。取り消すと予約する前の状態に戻ります。",
+  "hiddenConversations.undoneReturns":
+    "削除を取り消しました。会話は予約する前の状態に戻りました。",
 
-  "hiddenConversations.ask": "非表示を依頼",
-  "hiddenConversations.ask.title": "この会話を非表示にするよう依頼しますか？",
-  "hiddenConversations.ask.seen":
-    "オーナーに表示されるのは、自分の名前、依頼した時刻、理由だけです。会話の内容は表示されません。",
-  "hiddenConversations.ask.then":
-    "オーナーが非表示にすると、自分もコンソールで閲覧できなくなり、エージェントも読まなくなります。ここから生まれたセッションも非表示になり、実行中の作業は停止します。",
-  "hiddenConversations.ask.slack":
-    "Slack に書いたメッセージは残ります。必要なら Slack で自分で削除してください。",
-  "hiddenConversations.ask.reason": "理由（任意）",
-  "hiddenConversations.ask.noReason": "未選択",
-  "hiddenConversations.ask.ok": "依頼する",
-  "hiddenConversations.ask.sent": "非表示を依頼しました · {at}",
-  "hiddenConversations.ask.wait":
-    "オーナーが非表示にするまではそのまま表示されます。非表示になったら Slack の DM でお知らせします。",
-  "hiddenConversations.ask.undo": "依頼を取り消す",
-  "hiddenConversations.ask.toast": "オーナーに依頼しました。",
-  "hiddenConversations.ask.undone": "依頼を取り消しました。",
-  "hiddenConversations.ask.moved": "その間にこの会話の状態が変わりました。",
-  "hiddenConversations.gone.title": "オーナーが非表示にした会話です",
+  "hiddenConversations.gone.title": "非表示の会話です",
   "hiddenConversations.gone.body":
-    "元に戻すまで閲覧できません。データはサーバーに残り、プライマリーオーナーだけが理由を入力して監査閲覧で読めます。",
-  "hiddenConversations.gone.askAdmin":
+    "元に戻すまで閲覧できず、エージェントも読みません。データはサーバーに残っています。",
+  "hiddenConversations.gone.person": "この会話をしていた人が元に戻せます。",
+  "hiddenConversations.gone.owner":
     "再度見る必要がある場合は、オーナーにこのセッション ID を伝えてください。",
-  "hiddenConversations.gone.askOwner":
+  "hiddenConversations.gone.primaryOwner":
     "再度見る必要がある場合は、プライマリーオーナーにこのセッション ID を伝えてください。",
-  "hiddenConversations.gone.mineTitle": "依頼された会話を非表示にしました",
-  "hiddenConversations.gone.mineBody":
-    "{asked} に依頼され、{hidden} にオーナーが非表示にしました。コンソールでは閲覧できず、エージェントも読みません。データはサーバーに残り、プライマリーオーナーだけが理由を入力して監査閲覧で読めます。",
-  "hiddenConversations.gone.mineSlack":
+  "hiddenConversations.gone.open": "非表示の会話で見る",
+  "hiddenConversations.gone.slack":
     "Slack に書いたメッセージは残っています。必要なら Slack で削除してください。",
   "hiddenConversations.gone.topic":
-    "ここにあった会話はオーナーが非表示にしました。エージェントも読みません。",
-  "hiddenConversations.gone.mineTopic":
-    "依頼どおり、ここにあった会話をオーナーが非表示にしました（{at}）。エージェントも読みません。",
+    "ここにあった会話は非表示にしました。エージェントも読みません。",
+  "hiddenConversations.gone.bookedTitle": "削除予定の会話です",
   "hiddenConversations.gone.deletingTitle": "削除中の会話です",
   "hiddenConversations.gone.deletingBody":
     "この会話の内容は削除中のため、元に戻せません。",

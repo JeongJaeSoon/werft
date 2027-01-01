@@ -1,0 +1,57 @@
+name: Docker Hub through a mirror
+description: >-
+  Points this runner's Docker daemon at mirror.gcr.io and takes Docker Hub away
+  from it, so an image named as on Docker Hub comes from the mirror or not at
+  all. assert-no-docker-hub-images.sh checks that both still hold. Use it after
+  the checkout and before anything runs on the daemon, which it restarts.
+
+inputs:
+  anonymous:
+    description: >-
+      `job` sets DOCKER_CONFIG to an empty directory for every later step; a
+      job that logs in after this keeps that login there. `step` leaves it as
+      it is, for a job whose later steps need the runner's configuration: only
+      `pull` goes without a login.
+    default: job
+  pull:
+    description: An image to pull now, with no login.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    # Nothing is blocked yet, so this fails on any Docker Hub image already
+    # held, which the later check would take for the mirror's.
+    - name: No Docker Hub image held yet
+      shell: bash
+      run: '"$GITHUB_ACTION_PATH/../../scripts/assert-no-docker-hub-images.sh" docker'
+    - name: The daemon on mirror.gcr.io, Docker Hub blocked
+      shell: bash
+      run: |
+        config=/etc/docker/daemon.json
+        current="$(sudo cat "$config" 2>/dev/null || true)"
+        [ -n "$current" ] || current='{}'
+        jq '."registry-mirrors" = ["https://mirror.gcr.io"]' <<<"$current" >"$RUNNER_TEMP/daemon.json"
+        sudo install -m 644 "$RUNNER_TEMP/daemon.json" "$config"
+        # The daemon turns to Docker Hub on a mirror miss; there it finds nothing.
+        printf '127.0.0.1 registry-1.docker.io\n::1 registry-1.docker.io\n' | sudo tee -a /etc/hosts >/dev/null
+        # docker.service takes 3 starts a minute, and the runner's boot uses
+        # two: a restart we mean is not counted.
+        sudo systemctl reset-failed docker.service
+        sudo systemctl restart docker || { systemctl status docker --no-pager -l; exit 1; }
+        for _ in $(seq 30); do docker info >/dev/null 2>&1 && break; sleep 1; done
+        docker info --format 'mirrors={{.RegistryConfig.Mirrors}}'
+    # The daemon hands the runner's stored Docker Hub login to the mirror too,
+    # which refuses it.
+    - name: An empty Docker client configuration
+      shell: bash
+      env:
+        ANONYMOUS: ${{ inputs.anonymous }}
+        PULL: ${{ inputs.pull }}
+      run: |
+        dir="$RUNNER_TEMP/anonymous-docker"
+        mkdir -p "$dir"
+        [ "$ANONYMOUS" != job ] || echo "DOCKER_CONFIG=${dir}" >>"$GITHUB_ENV"
+        # deploy/kind/up.sh gives the nodes' containerd the same mirror.
+        echo "KIND_REGISTRY_MIRROR=https://mirror.gcr.io" >>"$GITHUB_ENV"
+        [ -z "$PULL" ] || DOCKER_CONFIG="$dir" docker pull -q "$PULL"

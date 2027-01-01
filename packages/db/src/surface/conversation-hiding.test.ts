@@ -8,13 +8,17 @@ import {
 } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { UserLocale } from "@werft-ai/contracts";
-import type { Caller, HidingRef } from "@werft-ai/platform";
+import type {
+  Caller,
+  ConversationRefusal,
+  HidingRef,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { applyDeletionRecords } from "../apply-deletion-records.ts";
 import { createPostgresDirectMessageReadStore } from "../conversations/direct-message-reads.ts";
+import { topicHidden } from "../conversations/index.ts";
 import {
   createPostgresPushTargets,
   createPostgresSessionControl,
@@ -30,9 +34,11 @@ import {
   besideAgent,
   carriedOn,
   copyOf,
+  deletedBy,
   HIDING_CHANNEL,
   HIDING_TEAM,
   type HidingWorld,
+  hiddenBy,
   hidingDm,
   hidingThread,
   hidingWorld,
@@ -41,7 +47,6 @@ import {
 import { confirmExecutionGone } from "../testing/launches.ts";
 import { idOf, person } from "../testing/people.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
-import { fixtureSessionThread } from "../testing/session-thread.ts";
 import {
   claimLaunch,
   executionRow,
@@ -49,17 +54,11 @@ import {
   sendInput,
   sessionRow,
 } from "../testing/sessions.ts";
-import {
-  makeFixtureRelease,
-  releaseAgent,
-  TEST_MODEL,
-} from "../testing/spec-pins.ts";
+import { TEST_MODEL } from "../testing/spec-pins.ts";
 import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 import { sessionHeld } from "./emergency-stop-hold.ts";
 import { endHiddenPost } from "./hidden-threads.ts";
-import { createPostgresHideAskReader } from "./notice-locale.ts";
 import { createPostgresSlackFinishTells } from "./slack-finish-tells.ts";
-import { recordSlackPostAuthors } from "./slack-post-authors.ts";
 import { slackRequestMarksDue } from "./slack-request-marks.ts";
 
 let client: PGlite;
@@ -85,21 +84,19 @@ beforeEach(async () => {
 });
 
 /** Hidden by `by`, the world's owner unless told. */
-async function hide(
-  ref: HidingRef,
-  by: Caller = world.admin,
-  keep: string[] = [],
-  of = world,
-) {
-  const hidden = await store.hide({
-    ...actIn(of, by),
-    ref,
-    reason: "sensitive",
-    keep,
-  });
-  if (hidden.outcome !== "hidden") throw new Error(hidden.outcome);
+async function hide(ref: HidingRef, by: Caller = world.admin) {
+  const hidden = await store.hide({ ...actIn(world, by), ref });
+  if (hidden.outcome !== "hidden") throw new Error(JSON.stringify(hidden));
   return hidden;
 }
+
+const restore = async (by: Caller, hiddenId: string) =>
+  (await store.restore({ ...actIn(world, by), hiddenId })).outcome;
+
+const REFUSED = (refusal: ConversationRefusal) => ({
+  outcome: "refused" as const,
+  refusal,
+});
 
 const hiddenNow = async (...ids: string[]) => {
   const found = await Promise.all(ids.map((id) => sessionHidingOf(db, id)));
@@ -146,47 +143,86 @@ describe("what is hidden with a conversation", () => {
     expect(shown).toEqual([]);
   });
 
-  test.each(COPIED)(
-    "a copy %s is left out when the owner sees it, and one they do not see goes with the rest unsaid",
-    async (_, open) => {
-      const mine = await hidingThread(db, world, thread());
-      const seen = await open(db, world, mine.sessionId, world.admin);
-      const dm = await hidingDm(db, world);
-      const unseen = await open(
-        db,
-        world,
-        mine.sessionId,
-        world.member,
-        dm.conversationId,
+  /**
+   * A conversation, and what was copied from it: one its hider may hide, one
+   * they may not, and one like the first made from that.
+   */
+  const copiedOn = async (kind: "a team's" | "a 1:1", open: typeof copyOf) => {
+    const own = await hidingDm(db, world);
+    const theirs = (by: Caller, from: string) =>
+      open(db, world, from, by, own.conversationId);
+    if (kind === "a 1:1") {
+      const { sessionId } = own;
+      const with_ = await theirs(world.member, sessionId);
+      const team = await open(db, world, sessionId, world.member);
+      const beyond = await theirs(world.member, team);
+      return { sessionId, hider: world.member, with_, apart: team, beyond };
+    }
+    const { sessionId } = await hidingThread(db, world, thread());
+    const with_ = await open(db, world, sessionId, world.admin);
+    const personal = await theirs(world.member, sessionId);
+    const beyond = await open(db, world, personal, world.admin);
+    return { sessionId, hider: world.admin, with_, apart: personal, beyond };
+  };
+  const EACH = (["a team's", "a 1:1"] as const).flatMap((kind) =>
+    COPIED.map(([how, open]) => [kind, how, open] as const),
+  );
+
+  test.each(EACH)(
+    "of %s, a session %s goes with it where the same person may hide it, whatever lies between, and comes back with it",
+    async (kind, _, open) => {
+      const { sessionId, hider, with_, apart, beyond } = await copiedOn(
+        kind,
+        open,
       );
-      const beneath = await open(db, world, seen, world.admin);
-
-      const before = await store.preview({
-        ...actIn(world, world.admin),
-        ref: byId(mine.sessionId),
-      });
-      if (before.outcome !== "found") throw new Error(before.outcome);
-      expect(before.conversation?.sessions.map((s) => s.id)).toEqual([
-        mine.sessionId,
-        seen,
-        beneath,
-      ]);
-      const { hiddenId } = await hide(byId(mine.sessionId), world.admin, [
-        seen,
-        unseen,
-      ]);
-
-      expect(await hiddenNow(seen, unseen, beneath)).toEqual([
-        false,
+      const { hiddenId } = await hide(byId(sessionId), hider);
+      expect(await hiddenNow(sessionId, with_, apart, beyond)).toEqual([
         true,
         true,
+        false,
+        true,
       ]);
-      await store.restore({ ...actIn(world, world.admin), hiddenId });
-      expect(await hiddenNow(seen, unseen, beneath)).toEqual([
+      expect(await restore(hider, hiddenId)).toBe("done");
+      expect(await hiddenNow(sessionId, with_, apart, beyond)).toEqual([
+        false,
         false,
         false,
         false,
       ]);
+    },
+  );
+
+  test.each(EACH)(
+    "deleting %s takes every session %s from it, hidden before or not; called off, each is brought back by whom it is for",
+    async (kind, _, open) => {
+      for (const hiddenFirst of [true, false]) {
+        const { sessionId, hider, with_, apart, beyond } = await copiedOn(
+          kind,
+          open,
+        );
+        const all = () => hiddenNow(sessionId, with_, apart, beyond);
+        if (hiddenFirst) await hide(byId(sessionId), hider);
+        const hiddenId = await deletedBy(db, world, world.admin, sessionId);
+        expect(await all()).toEqual([true, true, true, true]);
+
+        const admin = actIn(world, world.admin);
+        expect(await store.cancelDeletion({ ...admin, hiddenId })).toEqual({
+          outcome: "done",
+        });
+        expect(await all()).toEqual([true, true, true, true]);
+        // Whose the other is need not wait for the conversation's.
+        const other = kind === "a 1:1" ? world.admin : world.member;
+        const { items } = await store.list({
+          ...actIn(world, other),
+          cursor: undefined,
+          limit: 10,
+        });
+        const left = items.find((item) => item.nameId === apart)?.id ?? "";
+        expect(await restore(other, left)).toBe("done");
+        expect(await all()).toEqual([true, true, false, true]);
+        expect(await restore(hider, hiddenId)).toBe("done");
+        expect(await all()).toEqual([false, false, false, false]);
+      }
     },
   );
 
@@ -197,16 +233,61 @@ describe("what is hidden with a conversation", () => {
       await hidingDm(db, world),
     ];
     const { hiddenId } = await hide(byId(alone));
-    await hide(byId(first.topicId), world.primaryOwner);
+    await hide(byId(first.topicId), world.member);
     expect(await hiddenNow(alone, first.sessionId, second.sessionId)).toEqual([
       true,
       true,
       false,
     ]);
-    // An owner who sees that session brings it back.
-    expect(
-      await store.restore({ ...actIn(world, world.admin), hiddenId }),
-    ).toEqual({ outcome: "done" });
+    expect(await restore(world.admin, hiddenId)).toBe("done");
+  });
+
+  test("what is written in a 1:1 itself and each of its threads are hidden and deleted one at a time, and only the 1:1's is said to leave threads", async () => {
+    const { member, admin } = world;
+    const parts = {
+      talk: await hidingDm(db, world),
+      thread: await hidingDm(db, world),
+      another: await hidingDm(db, world),
+    };
+    type Part = keyof typeof parts;
+    await db.execute(sql`UPDATE conversation_topics SET floor = true
+      WHERE id = ${parts.talk.topicId}::uuid`);
+    const out = async () => {
+      const found = [];
+      for (const [part, { sessionId, topicId }] of Object.entries(parts)) {
+        const [session] = await hiddenNow(sessionId);
+        const topic = await one(sql`SELECT 1 FROM conversation_topics tp
+          WHERE tp.id = ${topicId}::uuid AND ${topicHidden("tp")}`);
+        expect([part, topic !== undefined]).toEqual([part, session === true]);
+        if (session) found.push(part);
+      }
+      return found;
+    };
+    const { viewer, workspaceId } = actIn(world, member);
+    const threadsStay = async (part: Part) => {
+      const found = await store.preview({
+        workspaceId,
+        userId: idOf(member),
+        viewer,
+        ref: byId(parts[part].sessionId),
+      });
+      return found.outcome === "found" && found.conversation?.threadsStay;
+    };
+    expect(await threadsStay("talk")).toBe(true);
+    expect(await threadsStay("thread")).toBe(false);
+    for (const part of ["talk", "thread"] as const) {
+      const { sessionId, topicId } = parts[part];
+      for (const id of [sessionId, topicId]) {
+        const { hiddenId } = await hide(byId(id), member);
+        expect(await out()).toEqual([part]);
+        expect(await restore(member, hiddenId)).toBe("done");
+      }
+      const booked = await deletedBy(db, world, admin, sessionId);
+      expect(await out()).toEqual([part]);
+      await store.cancelDeletion({ ...actIn(world, admin), hiddenId: booked });
+      await restore(member, booked);
+      expect(await out()).toEqual([]);
+    }
   });
 
   test("nothing of it is changed but what was still to run, and restoring shows it as it was", async () => {
@@ -464,7 +545,7 @@ describe("what was still to run", () => {
 });
 
 describe("who finds what", () => {
-  test("a short id finds only what the owner sees; a hidden DM answers as nothing there", async () => {
+  test("a short id finds only what the owner sees; another's DM, by its whole id, is there and nothing more, hidden or not", async () => {
     const dm = await hidingDm(db, world);
     const mine = await hidingThread(db, world, thread());
     const short = (id: string): HidingRef => ({
@@ -472,35 +553,37 @@ describe("who finds what", () => {
       prefix: id.slice(0, 8),
     });
     const admin = actIn(world, world.admin);
-    const look = async (ref: HidingRef, who = admin) =>
-      (await store.preview({ ...who, ref })).outcome;
-    const nothing = await store.preview({ ...admin, ref: short(randomUUID()) });
+    const look = (ref: HidingRef) => store.preview({ ...admin, ref });
+    const nothing = await look(short(randomUUID()));
+    expect(nothing).toEqual({ outcome: "not_found" });
 
-    expect(await store.preview({ ...admin, ref: short(dm.sessionId) })).toEqual(
-      nothing,
-    );
-    expect(await look(short(mine.sessionId))).toBe("found");
-    expect(
-      await look(short(dm.sessionId), actIn(world, world.primaryOwner)),
-    ).toBe("found");
-    // The whole id was given to them: there, and nothing more.
-    expect(await store.preview({ ...admin, ref: byId(dm.sessionId) })).toEqual({
+    expect(await look(short(dm.sessionId))).toEqual(nothing);
+    expect((await look(short(mine.sessionId))).outcome).toBe("found");
+    const unseen = {
       outcome: "found",
+      rights: { hide: "unseen", delete: null, writtenReason: false },
+      hiddenWithAnother: false,
       conversation: null,
-    });
-
-    await hide(byId(dm.sessionId), world.primaryOwner);
-    expect(await store.preview({ ...admin, ref: byId(dm.sessionId) })).toEqual(
-      nothing,
+    };
+    expect(await look(byId(dm.sessionId))).toEqual(unseen as never);
+    expect(await store.hide({ ...admin, ref: byId(dm.sessionId) })).toEqual(
+      REFUSED("unseen"),
     );
+    const other = await person(db, world.workspaceId, "member");
     expect(
-      await store.hide({
-        ...admin,
-        ref: byId(dm.sessionId),
-        reason: "other",
-        keep: [],
-      }),
-    ).toEqual({ outcome: "not_found" });
+      await store.preview({ ...actIn(world, other), ref: byId(dm.sessionId) }),
+    ).toEqual(nothing);
+
+    // Who may delete it learns that it is hidden, which they may delete too.
+    const { hiddenId } = await hide(byId(dm.sessionId), world.member);
+    expect(await look(byId(dm.sessionId))).toEqual({
+      outcome: "hidden",
+      hiddenId,
+    });
+    expect((await store.find({ ...admin, hiddenId }))?.conversation).toBeNull();
+    expect(
+      await store.preview({ ...actIn(world, other), ref: byId(dm.sessionId) }),
+    ).toEqual(nothing);
   });
 
   test("a Slack link finds the thread by any message of it the agent took in", async () => {
@@ -542,60 +625,51 @@ describe("who finds what", () => {
     ).toEqual({ outcome: "not_found" });
   });
 
-  test("an owner lists what they could see, and by id alone what they hid unseen; the primary owner all", async () => {
+  test("each lists what is theirs to bring back; one whose deletion is booked, its booker and the primary owner too, by id alone", async () => {
     const mine = await hidingThread(db, world, thread());
-    const [dm, others] = [await hidingDm(db, world), await hidingDm(db, world)];
-    const seen = await hide(byId(mine.sessionId), world.primaryOwner);
-    const unseen = await hide(byId(dm.sessionId));
-    const theirs = await hide(byId(others.sessionId), world.primaryOwner);
+    const [dm, other] = [await hidingDm(db, world), await hidingDm(db, world)];
+    const team = (await hide(byId(mine.sessionId))).hiddenId;
+    const own = (await hide(byId(dm.sessionId), world.member)).hiddenId;
+    const booked = await deletedBy(db, world, world.admin, other.sessionId);
+    const third = await person(db, world.workspaceId, "owner");
 
-    const admin = actIn(world, world.admin);
-    const { items } = await store.list({
-      ...admin,
-      cursor: undefined,
-      limit: 1,
-    });
-    expect(items.map((row) => [row.id, row.conversation])).toEqual([
-      [unseen.hiddenId, null],
-    ]);
-    const listed = async (who: typeof admin) => {
-      const ids: string[] = [];
+    /** Page by page, each with whether they are shown what it is. */
+    const listed = async (who: Caller) => {
+      const rows: (string | boolean)[][] = [];
       let cursor: string | undefined;
       do {
-        const page = await store.list({ ...who, cursor, limit: 1 });
-        ids.push(...page.items.map((row) => row.id));
+        const page = await store.list({
+          ...actIn(world, who),
+          cursor,
+          limit: 1,
+        });
+        for (const row of page.items) {
+          rows.push([row.id, row.conversation !== null]);
+        }
         cursor = page.nextCursor ?? undefined;
       } while (cursor);
-      return ids;
+      return rows;
     };
-    expect(await listed(admin)).toEqual([unseen.hiddenId, seen.hiddenId]);
-    const all = actIn(world, world.primaryOwner);
-    expect(await listed(all)).toEqual([
-      theirs.hiddenId,
-      unseen.hiddenId,
-      seen.hiddenId,
+    expect(await listed(world.member)).toEqual([
+      [booked, true],
+      [own, true],
     ]);
-
-    expect(
-      await store.restore({ ...admin, hiddenId: unseen.hiddenId }),
-    ).toEqual({ outcome: "primary_owner_only" });
-    expect(
-      await store.restore({ ...admin, hiddenId: theirs.hiddenId }),
-    ).toEqual({ outcome: "not_found" });
-    expect(await store.restore({ ...all, hiddenId: unseen.hiddenId })).toEqual({
-      outcome: "done",
-    });
+    for (const told of [world.admin, world.primaryOwner]) {
+      expect(await listed(told)).toEqual([
+        [booked, false],
+        [team, true],
+      ]);
+    }
+    expect(await listed(third)).toEqual([[team, true]]);
+    expect(await listed(await person(db, world.workspaceId, "member"))).toEqual(
+      [],
+    );
   });
 
-  test("the receipt says who, when, why and which, and no word of it", async () => {
+  test("the receipt says who, when and which, and no word of it", async () => {
     const mine = await hidingThread(db, world, thread());
     const act = actIn(world, world.admin);
-    const hidden = await store.hide({
-      ...act,
-      ref: byId(mine.sessionId),
-      reason: "mistake",
-      keep: [],
-    });
+    const hidden = await store.hide({ ...act, ref: byId(mine.sessionId) });
     if (hidden.outcome !== "hidden") throw new Error(hidden.outcome);
     expect(
       await one(sql`
@@ -611,27 +685,14 @@ describe("who finds what", () => {
       result: {
         hidden_id: hidden.hiddenId,
         topic_id: mine.topicId,
-        reason: "mistake",
-        hidden_at: hidden.hiddenAt.toISOString(),
+        hidden_at: expect.any(String),
       },
       by: idOf(world.admin),
     });
   });
 });
 
-describe("a request to hide", () => {
-  const ask = (
-    named: string | HidingRef,
-    by: Caller,
-    reason: "sensitive" | null = null,
-  ) =>
-    store.ask({
-      workspaceId: world.workspaceId,
-      userId: idOf(by),
-      ref: typeof named === "string" ? { by: "id", id: named } : named,
-      reason,
-      requestId: randomUUID(),
-    });
+describe("what who opens a conversation is told", () => {
   const toldOf = (who: Caller, id: string) => {
     const { workspaceId, userId, viewer } = actIn(world, who);
     return store.toldOf({ workspaceId, userId, viewer, ref: byId(id) });
@@ -647,316 +708,44 @@ describe("a request to hide", () => {
       copier,
       (await hidingDm(db, world, copier)).conversationId,
     );
-    await hide(byId(dm.sessionId), world.primaryOwner);
-    expect((await toldOf(copier, copy)).hidden === null).toBe(false);
-    expect((await toldOf(world.admin, copy)).hidden).toBeNull();
+    await deletedBy(db, world, world.admin, dm.sessionId);
+    const told = (await toldOf(copier, copy)).hidden;
+    expect([told?.id, told?.restoredBy]).toEqual([null, "owner"]);
+    const other = await person(db, world.workspaceId, "owner");
+    expect((await toldOf(other, copy)).hidden).toBeNull();
   });
 
-  test("only who started the conversation asks, once, and can take it back", async () => {
-    const mine = await hidingThread(db, world, thread());
-    expect(await ask(mine.sessionId, world.admin)).toBeNull();
-    const first = await ask(mine.sessionId, world.member);
-    const again = await ask(mine.topicId, world.member);
-    expect(again).toEqual(first);
-    const withdrawal = {
-      workspaceId: world.workspaceId,
-      requestId: first?.id ?? "",
-    };
-    expect(
-      await store.withdraw({ ...withdrawal, userId: idOf(world.admin) }),
-    ).toBe(false);
-    expect(
-      await store.withdraw({ ...withdrawal, userId: idOf(world.member) }),
-    ).toBe(true);
-    expect(await store.requests(world.workspaceId)).toEqual([]);
-  });
-
-  test("taken back by its thread, it leaves the owners' list; settled before, it says how, and another's is none", async () => {
-    const asked = async () => {
-      const ts = thread();
-      const mine = await hidingThread(db, world, ts);
-      const request = await ask(mine.sessionId, world.member);
-      const takeBack = (who: Caller) =>
-        store.withdrawAt({
-          workspaceId: world.workspaceId,
-          userId: idOf(who),
-          ref: { by: "slack", channelId: HIDING_CHANNEL, ts, threadTs: ts },
-        });
-      return { requestId: request?.id ?? "", takeBack };
-    };
-    const waiting = async () =>
-      (await store.requests(world.workspaceId)).map(({ id }) => id);
-
-    const taken = await asked();
-    expect(await taken.takeBack(world.admin)).toBeNull();
-    expect(await waiting()).toContain(taken.requestId);
-    expect(await taken.takeBack(world.member)).toBe("withdrawn");
-    expect(await waiting()).not.toContain(taken.requestId);
-    expect(await taken.takeBack(world.member)).toBe("cancelled");
-
-    const refused = await asked();
-    await store.refuse({
-      ...actIn(world, world.admin),
-      requestId: refused.requestId,
+  test("[보안] an owner who sees a copy alone is offered nothing of the 1:1 it came from", async () => {
+    const dm = await hidingDm(db, world);
+    await copyOf(db, world, dm.sessionId, world.admin);
+    expect(await toldOf(world.admin, dm.sessionId)).toEqual({
+      mayHide: false,
+      mayDelete: false,
+      hidden: null,
     });
-    expect(await refused.takeBack(world.member)).toBe("refused");
-    expect(await refused.takeBack(world.admin)).toBeNull();
-
-    const hidden = await asked();
-    await store.hide({
-      ...actIn(world, world.admin),
-      requestId: hidden.requestId,
-    });
-    expect(await hidden.takeBack(world.member)).toBe("hidden");
   });
 
-  /** The thread's first message, by a Slack account or by the agent. */
-  const firstPost = async (ts: string, writer: Caller | "agent") => {
-    const account =
-      writer === "agent"
-        ? (
-            await one<{ bot: string }>(sql`
-              SELECT bot_user_id AS bot FROM slack_installations
-              WHERE id = ${world.installationId}::uuid`)
-          )?.bot
-        : `U${idOf(writer).slice(0, 8).toUpperCase()}`;
-    if (writer === "agent") {
-      await db.insert(schema.agentIdentities).values({
-        id: randomUUID(),
-        workspaceId: world.workspaceId,
-        agentId: world.agentId,
-        provider: "slack_bot",
-        installationId: world.installationId,
-        externalPrincipalId: account ?? "",
-        credentialRef: `slack_app:${world.installationId}/slack_bot_token`,
-        status: "active",
-      });
-    }
-    await recordSlackPostAuthors(db, world.workspaceId, [
-      {
-        place: { teamId: HIDING_TEAM, channelId: HIDING_CHANNEL, ts },
-        writer: { kind: "slack_user", id: account ?? "" },
-      },
-    ]);
-  };
-  const linked = (who: Caller) =>
-    db.insert(schema.linkedAccounts).values({
-      id: randomUUID(),
-      workspaceId: world.workspaceId,
-      userId: idOf(who),
-      provider: "slack",
-      externalTenant: HIDING_TEAM,
-      externalUserId: `U${idOf(who).slice(0, 8).toUpperCase()}`,
-      verifiedVia: "slack_oidc",
-      verifiedAt: new Date(),
-    });
-  /** A thread whose first turn is the agent's own: nobody called it. */
-  const uncalledThread = async (ts: string) => {
-    const at = await hidingThread(db, world, ts);
-    await db.execute(sql`
-      UPDATE conversation_turns
-      SET requester_kind = 'agent', requester_id = ${world.agentId}
-      WHERE id = ${at.turnId}::uuid`);
-    return at;
-  };
-  /** Whether they may ask, by the console's id of it and by its thread. */
-  const mayAsk = async (who: Caller, id: string, ts: string) => {
-    const { workspaceId, userId, viewer } = actIn(world, who);
-    const inThread: HidingRef = {
-      by: "slack",
-      channelId: HIDING_CHANNEL,
-      ts,
-      threadTs: ts,
-    };
-    const told = await Promise.all(
-      [byId(id), inThread].map((ref) =>
-        store.toldOf({ workspaceId, userId, viewer, ref }),
-      ),
-    );
-    return told.map((of) => of.mayAsk);
-  };
-
-  test("who wrote the thread's first message may ask without having called the agent, in the console and in Slack alike", async () => {
-    const ts = thread();
-    const at = await uncalledThread(ts);
-    const { member: writer, admin: other } = world;
-    await firstPost(ts, writer);
-    // An account linked to nobody is nobody's.
-    expect(await mayAsk(writer, at.sessionId, ts)).toEqual([false, false]);
-    await linked(writer);
-    await linked(other);
-    expect(await mayAsk(writer, at.sessionId, ts)).toEqual([true, true]);
-    expect(await mayAsk(writer, at.topicId, ts)).toEqual([true, true]);
-    expect(await mayAsk(other, at.sessionId, ts)).toEqual([false, false]);
-    const request = await ask(at.sessionId, writer);
-    expect(request === null).toBe(false);
-    expect(await ask(at.topicId, other)).toBeNull();
-
-    await db.execute(sql`
-      UPDATE linked_accounts SET status = 'revoked', revoked_at = now(),
-        revoked_reason = 'unlinked'
-      WHERE user_id = ${idOf(writer)}::uuid`);
-    expect(await mayAsk(writer, at.sessionId, ts)).toEqual([false, false]);
-  });
-
-  test("a thread the agent's own message began is nobody's to ask of, whoever wrote in it later", async () => {
-    const ts = thread();
-    const at = await uncalledThread(ts);
-    await firstPost(ts, "agent");
-    await linked(world.member);
-    await firstPost(thread(), world.member);
-    expect(await mayAsk(world.member, at.sessionId, ts)).toEqual([
-      false,
-      false,
-    ]);
-  });
-
-  test("a turn nobody asked for speaks of hiding in the language of who wrote the post it answers", async () => {
-    const [ts, answered] = [thread(), thread()];
-    const at = await uncalledThread(ts);
-    const { workspaceId, agentId, member: writer, admin: starter } = world;
-    await db.execute(sql`
-      INSERT INTO conversation_judgments (id, workspace_id, agent_id,
-        conversation_id, grade, slack_team_id, slack_channel_id, refs,
-        prompt_version, outcome, decision, reason, judged_at, target_ts,
-        turn_id)
-      VALUES (${randomUUID()}::uuid, ${workspaceId}::uuid, ${agentId}::uuid,
-        ${at.conversationId}::uuid, 'buffer_m1', ${HIDING_TEAM},
-        ${HIDING_CHANNEL}, ARRAY[${ts}, ${answered}], 3, 'judged', 'speak',
-        'needs_agent', now(), ${answered}, ${at.turnId}::uuid)`);
-    await firstPost(ts, starter);
-    await firstPost(answered, writer);
-    for (const [who, locale] of [
-      [starter, "ja"],
-      [writer, "ko"],
-    ] as const) {
-      await db.execute(sql`
-        UPDATE users SET locale = ${locale} WHERE id = ${idOf(who)}::uuid`);
-    }
-    const spoken = async () =>
-      (await createPostgresHideAskReader(db).ofTurn(at.turnId))?.locale;
-    expect(await spoken()).toBe("en");
-    await linked(starter);
-    await linked(writer);
-    expect(await spoken()).toBe("ko");
-  });
-
-  test("the engine is told how its person asks: in their language, else the one its agent is fixed to, with a mention in a channel, and of no page in its thread", async () => {
-    const [dm, at] = [
-      await hidingDm(db, world),
-      await hidingThread(db, world, thread()),
-    ];
-    const asks = createPostgresHideAskReader(db);
-    const told = async () => [
-      await asks.ofTurn(at.turnId),
-      await asks.ofTurn(dm.turnId),
-      await asks.ofSession(at.sessionId),
-      await asks.ofSession(dm.sessionId),
-    ];
-    const speaks = (locale: string | null) =>
-      db.execute(sql`
-        UPDATE users SET locale = ${locale}
-        WHERE id = ${idOf(world.member)}::uuid`);
-    const inAll = (locale: UserLocale) => [
-      { locale, page: false, mention: true },
-      { locale, page: true, mention: false },
-      { locale, page: true, mention: true },
-      { locale, page: true, mention: false },
-    ];
-    await speaks(null);
-    expect(await told()).toEqual(inAll("en"));
-    const releaseId = `fixed-${randomUUID()}`;
-    const { agentId } = world;
-    await db.execute(sql`
-      INSERT INTO agent_releases
-      SELECT (jsonb_populate_record(r, jsonb_build_object(
-        'id', ${releaseId}::text, 'runtime_config_snapshot',
-        r.runtime_config_snapshot || '{"language":"ja"}'::jsonb))).*
-      FROM agent_releases r WHERE r.id = ${world.releaseId}`);
-    await db.execute(sql`
-      UPDATE conversation_turns SET release_id = ${releaseId}
-      WHERE agent_id = ${agentId}::uuid`);
-    await db.execute(sql`
-      UPDATE sessions SET agent_release_id = ${releaseId}
-      WHERE id IN (${at.sessionId}::uuid, ${dm.sessionId}::uuid)`);
-    expect(await told()).toEqual(inAll("ja"));
-    await speaks("ko");
-    expect(await told()).toEqual(inAll("ko"));
-    expect(await asks.ofTurn(randomUUID())).toBeNull();
-  });
-
-  test("it can be asked by the thread, which is the same request, and by one a session's link alone holds", async () => {
-    const ts = thread();
-    const mine = await hidingThread(db, world, ts);
-    const inSlack = (channelId: string, at: string): HidingRef => ({
-      by: "slack",
-      channelId,
-      ts: at,
-      threadTs: at,
-    });
-    expect(await ask(inSlack(HIDING_CHANNEL, ts), world.admin)).toBeNull();
-    const first = await ask(inSlack(HIDING_CHANNEL, ts), world.member);
-    expect(first === null).toBe(false);
-    expect(await ask(mine.sessionId, world.member)).toEqual(first);
-
-    const { workspaceId } = world;
-    const releaseId = await makeFixtureRelease(db, { workspaceId });
-    await releaseAgent(db, releaseId);
-    const linked = await openedSession(db, { releaseId }, world.member, null);
-    await fixtureSessionThread(db, linked);
-    const byLink = await ask(inSlack("C1", "100.1"), world.member);
-    expect(byLink === null).toBe(false);
-    expect(await ask(linked, world.member)).toEqual(byLink);
-  });
-
-  test("an owner hides what was asked without seeing it, for the reason given; one refused can be asked again", async () => {
-    const [dm, other] = [await hidingDm(db, world), await hidingDm(db, world)];
-    const asked = await ask(dm.topicId, world.member, "sensitive");
-    const refused = await ask(other.sessionId, world.member);
-    const admin = actIn(world, world.admin);
-    expect(
-      await store.refuse({
-        ...actIn(world, world.admin),
-        requestId: refused?.id ?? "",
-      }),
-    ).toBe(true);
-    expect((await ask(other.sessionId, world.member))?.id === refused?.id).toBe(
-      false,
-    );
-
-    const hidden = await store.hide({ ...admin, requestId: asked?.id ?? "" });
-    if (hidden.outcome !== "hidden") throw new Error(hidden.outcome);
-    const [row] = (await store.list({ ...admin, cursor: undefined, limit: 5 }))
-      .items;
-    expect([row?.id, row?.reason, row?.conversation]).toEqual([
-      hidden.hiddenId,
-      "sensitive",
-      null,
-    ]);
-    const again = actIn(world, world.admin);
-    expect(await store.hide({ ...again, requestId: asked?.id ?? "" })).toEqual({
-      outcome: "not_found",
-    });
-
-    // Its person is told when, and that the primary owner brings it back; an
-    // owner who could not have seen it is told nothing by its id.
+  test("whose 1:1 it is may hide it from its menu, and is then told how it stands, in their DM as well", async () => {
+    const dm = await hidingDm(db, world);
     const told = (who: Caller) => toldOf(who, dm.sessionId);
-    expect(await told(world.member)).toEqual({
-      mayAsk: false,
-      request: null,
-      inCodeChannel: false,
-      hidden: {
-        hiddenAt: hidden.hiddenAt,
-        requestedAt: asked?.requestedAt ?? null,
-        restoredBy: "primary_owner",
-        deletion: null,
-        inSlack: false,
-      },
-    });
-    expect((await told(world.admin)).hidden).toBeNull();
+    const none = { mayHide: false, mayDelete: false, hidden: null };
+    expect(await told(world.member)).toEqual({ ...none, mayHide: true });
+    expect(await told(world.admin)).toEqual(none);
 
-    // Their DM names the topic in the place its messages had. Hidden once
-    // more with no one asking, it no longer says they did.
+    const { hiddenId } = await hide(byId(dm.topicId), world.member);
+    const row = await store.find({ ...actIn(world, world.member), hiddenId });
+    const hidden = {
+      id: hiddenId,
+      hiddenAt: row?.hiddenAt ?? new Date(0),
+      restoredBy: "you" as const,
+      deleteAfter: null,
+      returnsWhenCalledOff: false,
+      deletion: null,
+      inSlack: false,
+    };
+    expect(await told(world.member)).toEqual({ ...none, hidden });
+    expect(await told(world.admin)).toEqual(none);
+
     const inDm = async () =>
       (
         await createPostgresDirectMessageReadStore(db).messages({
@@ -965,26 +754,30 @@ describe("a request to hide", () => {
           cursor: undefined,
           limit: 50,
         })
-      ).hiddenTopics.map(({ topic_id, hidden_at, requested_at }) => [
-        topic_id,
-        hidden_at,
-        requested_at,
-      ]);
-    expect(await inDm()).toEqual([
-      [
-        dm.topicId,
-        hidden.hiddenAt.toISOString(),
-        asked?.requestedAt.toISOString() ?? null,
-      ],
-    ]);
-    const owner = actIn(world, world.primaryOwner);
-    await store.restore({ ...owner, hiddenId: hidden.hiddenId });
+      ).hiddenTopics.map(({ topic_id, hidden_at }) => [topic_id, hidden_at]);
+    expect(await inDm()).toEqual([[dm.topicId, hidden.hiddenAt.toISOString()]]);
+    await deletedBy(db, world, world.admin, dm.sessionId);
+    expect((await told(world.member)).hidden?.deleteAfter).toBeInstanceOf(Date);
+    const cancelled = actIn(world, world.admin);
+    await store.cancelDeletion({ ...cancelled, hiddenId });
+    expect(await restore(world.member, hiddenId)).toBe("done");
     expect(await inDm()).toEqual([]);
-    const later = await hide(byId(dm.sessionId), world.primaryOwner);
-    expect(await inDm()).toEqual([
-      [dm.topicId, later.hiddenAt.toISOString(), null],
-    ]);
-    expect((await told(world.member)).hidden?.requestedAt).toBeNull();
+  });
+
+  test("an owner may hide and delete a team's from its menu, and a member neither", async () => {
+    const { sessionId } = await hidingThread(db, world, thread());
+    const may = async (who: Caller) => {
+      const { mayHide, mayDelete } = await toldOf(who, sessionId);
+      return [mayHide, mayDelete];
+    };
+    expect(await may(world.admin)).toEqual([true, true]);
+    expect(await may(world.member)).toEqual([false, false]);
+    await hide(byId(sessionId));
+    expect(await may(world.admin)).toEqual([false, false]);
+    expect((await toldOf(world.member, sessionId)).hidden).toMatchObject({
+      id: null,
+      restoredBy: "owner",
+    });
   });
 });
 
@@ -1013,24 +806,22 @@ describe("a database restored from a backup made before", () => {
       await hidingThread(db, world, thread()),
       await hidingThread(db, world, thread()),
     ];
-    const copy = await copyOf(db, world, kept.sessionId, world.admin);
+    // A copy hiding leaves out: its person's alone.
+    const copy = await copyOf(
+      db,
+      world,
+      kept.sessionId,
+      world.member,
+      (await hidingDm(db, world)).conversationId,
+    );
     const backup = await client.dumpDataDir("none");
     const bucket = deletionBucket();
     const recorded = createPostgresConversationHiding(db, bucket.store);
     const admin = actIn(world, world.admin);
-    const hideRecorded = async (sessionId: string, keep: string[]) => {
-      const hidden = await recorded.hide({
-        ...admin,
-        receiptId: randomUUID(),
-        ref: byId(sessionId),
-        reason: "sensitive",
-        keep,
-      });
-      if (hidden.outcome !== "hidden") throw new Error(hidden.outcome);
-      return hidden.hiddenId;
-    };
-    await hideRecorded(kept.sessionId, [copy]);
-    const hiddenId = await hideRecorded(returned.sessionId, []);
+    const hideRecorded = (sessionId: string) =>
+      hiddenBy(db, world, world.admin, sessionId, bucket.store);
+    await hideRecorded(kept.sessionId);
+    const hiddenId = await hideRecorded(returned.sessionId);
     await recorded.restore({ ...admin, hiddenId });
     expect(JSON.stringify(bucket.records())).not.toContain(idOf(world.admin));
 

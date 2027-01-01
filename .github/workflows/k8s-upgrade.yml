@@ -106,6 +106,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/registry-mirror
       - uses: ./.github/actions/bun-setup
       - name: kind, kubectl and helm
         run: |
@@ -125,15 +126,12 @@ jobs:
         env:
           CLUSTER_NAME: k8s-upgrade
           STATE_DIR: ${{ runner.temp }}/kind
-          KIND_NODE_IMAGE: ghcr.io/jeongjaesoon/werft-ci/kind-node@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
-          REGISTRY_IMAGE: ghcr.io/jeongjaesoon/werft-ci/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
-          BUN_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
-          BUILDKIT_SYNTAX: ghcr.io/jeongjaesoon/werft-ci/dockerfile@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+          KIND_NODE_IMAGE: kindest/node@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+          BUILDKIT_SYNTAX: docker/dockerfile@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
           FROM_RELEASE: ${{ matrix.from != 'none' && matrix.from || '' }}
           UPGRADE_RUNTIME_REPLICAS: ${{ inputs.runtimes || '2' }}
           UPGRADE_EVIDENCE_DIR: ${{ runner.temp }}/upgrade-evidence
-        # The stand-ins come from the same mirror as the bun base.
-        run: KIND_IMAGE_MIRROR="${BUN_IMAGE%/*}" deploy/kind/upgrade.sh
+        run: deploy/kind/upgrade.sh
       # Public: the logger masks secrets, every credential in this cluster is
       # made for the run and gone with it, its messages are the script's own, and
       # Postgres logs no parameters (deploy/kind/deps.yaml).

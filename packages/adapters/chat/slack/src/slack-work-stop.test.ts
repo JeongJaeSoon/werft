@@ -191,6 +191,8 @@ describe("[Move to a code channel] on a progress message", () => {
 
   test("every reason the work stays is told to the presser alone", async () => {
     for (const reason of CODE_CHANNEL_REFUSALS) {
+      // Said once a channel could not be opened, after the press.
+      if (reason === "open_failed") continue;
       told = [];
       const { go } = moving({ outcome: "refused", reason });
       expect(await go()).toBe(`refused:code_channel_${reason}`);

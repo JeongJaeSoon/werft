@@ -21,6 +21,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { useEffect, useState } from "react";
+import { resendHeaders } from "../../api/retry.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { useListDraft } from "../../components/list-draft.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
@@ -111,10 +112,8 @@ export function PickChannels({
     mutationFn: () =>
       unwrap(
         client.PUT("/v1/routines/{id}/channels", {
-          params: {
-            path: { id: routine.id },
-            header: { "Idempotency-Key": crypto.randomUUID() },
-          },
+          params: { path: { id: routine.id } },
+          headers: resendHeaders(),
           body: {
             add_channel_ids: draft.add,
             remove_channel_ids: draft.remove,

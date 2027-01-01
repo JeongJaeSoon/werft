@@ -193,7 +193,6 @@ export async function settleBackgroundStops(
     await told.stoppedOutside(tx, {
       sessionId,
       kind: "interrupted",
-      leftWork: true,
       actorUserId: by.data?.actor_user_id ?? null,
       key: `turn:${turnRowId}`,
     });

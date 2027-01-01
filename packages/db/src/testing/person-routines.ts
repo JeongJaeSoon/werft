@@ -2,7 +2,10 @@
 // the web, over the real store.
 import { randomUUID } from "node:crypto";
 import { parseUserId, webSessionIdSchema } from "@werft-ai/contracts";
-import type { PersonRoutineWords, RoutineAudit } from "@werft-ai/platform";
+import type {
+  PersonRoutineWords,
+  RoutineCreateAudit,
+} from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { createPostgresPersonRoutineStore } from "../routines/person-routine-store.ts";
@@ -27,7 +30,7 @@ export function personRoutines(db: Database, world: World) {
     userId: parseUserId(dm.userId),
   });
   /** `dm`'s person, by a login of their own or by none anybody can name. */
-  const auditOf = (dm: Dm, signedIn = true): RoutineAudit => {
+  const auditOf = (dm: Dm, signedIn = true): RoutineCreateAudit => {
     const { caller } = dmWork(db, world).effects(dm);
     return {
       principal: {
@@ -38,8 +41,10 @@ export function personRoutines(db: Database, world: World) {
             ? webSessionIdSchema.parse(randomUUID())
             : undefined,
         },
-      } as RoutineAudit["principal"],
+      } as RoutineCreateAudit["principal"],
       receiptId: randomUUID(),
+      idempotencyKey: randomUUID(),
+      payloadHash: randomUUID(),
     };
   };
   return {

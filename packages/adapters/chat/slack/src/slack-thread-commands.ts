@@ -37,7 +37,6 @@ import {
   slackCallerOf,
 } from "./slack-decision.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
-import { type HideAskDeps, slackHideAsker } from "./slack-hide-ask.ts";
 import { type SlackInboxLogger, slackInboundLastTry } from "./slack-inbox.ts";
 import { placeOf, withoutBotMention } from "./slack-mention.ts";
 import type {
@@ -91,7 +90,8 @@ const ANSWER = (
       ? "commandHelpStop"
       : "commandHelp";
 
-export type ThreadCommandDeps = HideAskDeps & {
+export type ThreadCommandDeps = Parameters<typeof authorizeSlackInput>[0] & {
+  connectUrl: string;
   buffer: Pick<JudgmentBufferStore, "place">;
   bindings: Pick<
     SurfaceBindingLookup,
@@ -448,21 +448,6 @@ async function muteOf(
 }
 
 /**
- * Asked in words that the conversation be hidden: the question its asker
- * alone sees, whose button sends the request, or why they cannot ask.
- */
-async function hideOf(
-  deps: ThreadCommandDeps,
-  post: Omit<CommandPost, "work">,
-): Promise<SlackNotice[]> {
-  // The post opens its thread: nothing was said before it.
-  if (post.threadTs === post.ts) return [{ message: "hideNothing" }];
-  const judged = await slackHideAsker(deps, { ...post, event: post.claim });
-  if ("asker" in judged) return [{ message: "hideAsk" }];
-  return judged.told === null ? [] : [judged.told];
-}
-
-/**
  * `!restart`: the thread's work starts over, by whoever may stop it, and the
  * thread hears so with what that ended. What the writer alone is told: that
  * there is nothing to start over, or why not. `failed`: the last try of this
@@ -727,7 +712,7 @@ export async function runThreadCommand(
       lines = await muteOf(deps, { ...post, work }, name === "mute");
       break;
     case "hide":
-      lines = await hideOf(deps, post);
+      lines = [{ message: "hideInConsole" }];
       break;
     case "restart":
       ({ lines, failed } = await restartOf(deps, { ...post, work }));

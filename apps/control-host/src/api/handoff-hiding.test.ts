@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { HandoffId, SessionId } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
-import { type Database, sessions, turns } from "@werft-ai/db";
+import { type Database, sessionShares, sessions, turns } from "@werft-ai/db";
 import { person } from "@werft-ai/db/testing/people";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
@@ -138,23 +138,30 @@ describe("[보안] an owner hides a conversation that handed work on", () => {
     expect(await turnsIn(world.giverSessionId)).toBe(1);
   });
 
-  test("the work of a copy goes, or stays, with the copy", async () => {
-    const copy = await copyOfGiver();
-    const { id, sessionId } = await working(copy);
-    // Only the copy is there to choose.
-    expect(await hiding.shown(world.giverSessionId)).toEqual([
-      world.giverSessionId,
-      copy,
-    ]);
-    const hiddenId = await hiding.hide(world.giverSessionId, [copy]);
-    expect(await hiddenNow(db, copy)).toBe(false);
-    expect(await hiddenNow(db, sessionId)).toBe(false);
-    expect(await stands(id)).toBe("working");
-
-    await hiding.restore(hiddenId);
-    await hiding.hide(world.giverSessionId, [sessionId]);
-    expect(await hiddenNow(db, copy)).toBe(true);
-    expect(await hiddenNow(db, sessionId)).toBe(true);
-    expect(await stands(id)).toBe("ended: giver_stopped");
-  });
+  test.each([
+    ["everybody sees", "workspace", true],
+    ["its person alone sees", "private", false],
+  ] as const)(
+    "the work of a copy %s goes, or stays, with the copy",
+    async (_, scope, goes) => {
+      const copy = await copyOfGiver();
+      const { id, sessionId } = await working(copy);
+      await db
+        .insert(sessionShares)
+        .values({
+          sessionId: copy,
+          ownerId: world.workspaceId,
+          workspaceId: world.workspaceId,
+          scope,
+        })
+        .onConflictDoUpdate({
+          target: sessionShares.sessionId,
+          set: { scope },
+        });
+      await hiding.hide(world.giverSessionId);
+      expect(await hiddenNow(db, copy)).toBe(goes);
+      expect(await hiddenNow(db, sessionId)).toBe(goes);
+      expect(await stands(id)).toBe(goes ? "ended: giver_stopped" : "working");
+    },
+  );
 });

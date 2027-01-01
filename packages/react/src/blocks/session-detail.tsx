@@ -1020,6 +1020,7 @@ export function SessionDetail({
             newest?.status,
             watched.waits === true,
           )}
+          background={state === "background"}
         />
         {chat}
       </>

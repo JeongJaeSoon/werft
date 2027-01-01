@@ -37,6 +37,7 @@ export const WORKER_LINE_PARTS = {
 /** The same of the line's `error`. */
 export const WORKER_ERROR_PARTS = {
   code: "sent",
+  type: "sent",
   category: "sent",
   retryable: "sent",
   kind: "sent",

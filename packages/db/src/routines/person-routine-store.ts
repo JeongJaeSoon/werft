@@ -24,9 +24,14 @@ import {
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { requesterAuthOf } from "../access-control/index.ts";
-import { UUID } from "../control-shared.ts";
+import {
+  findIdempotent,
+  lockIdempotencyScope,
+  UUID,
+} from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import {
+  insertIdempotencyKey,
   personRoutineBudgetRefused,
   personRoutineTurnStatuses,
 } from "../sessions/index.ts";
@@ -403,24 +408,49 @@ export function createPostgresPersonRoutineStore(
 
     create: (person, input, audit) =>
       db.transaction(async (tx) => {
-        const askedOn = await askedOnOf(tx, person, audit);
-        if (askedOn === null) return { refused: "not_in_person" };
-        const made = await insert(
-          tx,
-          person,
-          { ...input, replacesId: null },
-          {
-            state: sql`'on'`,
-            askedOn,
-            nextRunAt: input.nextRunAt,
-            cameOf: sql`NULL`,
-          },
-        );
-        if (made !== null) return changed(tx, made, "create_routine", audit);
+        const { payloadHash, receiptId } = audit;
+        const scope = {
+          principal: person.workspaceId,
+          operation: "create_routine",
+          resource: person.userId,
+          key: audit.idempotencyKey,
+          actor: null,
+          requestId: null,
+        } as const;
+        await lockIdempotencyScope(tx, scope);
+        const sent = await findIdempotent(tx, scope);
+        if (sent !== undefined && sent.payloadHash !== payloadHash) {
+          return { refused: "key_reused" };
+        }
+        if (sent === undefined) {
+          const askedOn = await askedOnOf(tx, person, audit);
+          if (askedOn === null) return { refused: "not_in_person" };
+          const made = await insert(
+            tx,
+            person,
+            { ...input, replacesId: null },
+            {
+              state: sql`'on'`,
+              askedOn,
+              nextRunAt: input.nextRunAt,
+              cameOf: sql`NULL`,
+            },
+          );
+          if (made !== null) {
+            const change = await changed(tx, made, scope.operation, audit);
+            await insertIdempotencyKey(tx, {
+              ...scope,
+              payloadHash,
+              receiptId,
+            });
+            return change;
+          }
+        }
+        // The body a key came with names the routine, so its id finds it.
         const held = await heldOf(tx, person, input.id);
         return held === null
           ? { refused: "not_found" }
-          : { routine: routineOf(held), receiptId: null };
+          : { routine: routineOf(held), receiptId: sent?.receiptId ?? null };
       }),
 
     draft: (person, input) =>

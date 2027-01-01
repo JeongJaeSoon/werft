@@ -108,7 +108,7 @@ A user whose address Keycloak has not verified is refused under any setting (`em
 
 ## Signing in again to confirm it is you [#reauth]
 
-A person who signs in only with SSO, without a password, signs in again to prove who they are when they [transfer the primary owner role](/members#primary-owner) or schedule the [deletion of a hidden conversation](/hidden-conversations#once-deleted). This does not work if the IdP does not say when they signed in again (`auth_time`). Signing in again counts once.
+A person who signs in only with SSO, without a password, signs in again to prove who they are when they [transfer the primary owner role](/members#primary-owner). This does not work if the IdP does not say when they signed in again (`auth_time`). Signing in again counts once.
 
 | Provider | `auth_time` | What to do |
 | --- | --- | --- |
@@ -121,7 +121,7 @@ Without `auth_time` they cannot create the password in the console themselves, b
 1. The owner asks the server's operator for a link to create a password.
 2. The operator checks some other way that the person asking is that owner, then makes the link with `reset-password` of [login recovery](/run-server/self-hosting/recover#2-로그인-복구-sso-장애) and sends it.
 3. The owner opens the link, creates a password, and signs in again through the company login as before.
-4. They enter that password when they transfer the role or schedule the deletion of a hidden conversation.
+4. They enter that password when they transfer the role.
 
 - This also works while password login is off. An owner who is not the primary owner then cannot sign in with the password and uses it only for this confirmation.
 - A [linked sign-in method](/run-server/self-hosting/sso#8-계정-연결과-끊기) is **not confirmed** if `auth_time` did not arrive, or if it was linked automatically because the email matched. It cannot be used to confirm who you are.

@@ -17,7 +17,6 @@ import {
   type ConversationTurnResult,
   type ConversationTurnState,
   type ConversationTurnTake,
-  type HideAsk,
   type JudgmentAnswer,
   WORKER_HEARTBEAT_INTERVAL_MS,
 } from "@werft-ai/contracts";
@@ -1120,8 +1119,6 @@ export function createConversationRuntimeTurns(deps: {
    * runtime that takes them to read again first. Absent, no turn carries any.
    */
   earlierReads?: (turnId: ConversationTurnId) => Promise<readonly string[]>;
-  /** Absent, or null for a turn, the engine's own words on hiding stand. */
-  hideAsk?: (turnId: ConversationTurnId) => Promise<HideAsk | null>;
   /** As `withEveryTurnTools` has them; absent, none. */
   everyTurnTools?: readonly ConversationHandoffTool[];
   now?: () => Date;
@@ -1296,14 +1293,8 @@ export function createConversationRuntimeTurns(deps: {
       ? ((await deps.earlierReads?.(handed.turn_id).catch(() => undefined)) ??
         [])
       : [];
-    const hideAsk = input.takes?.includes(
-      "hide_ask" satisfies ConversationTurnTake,
-    )
-      ? await deps.hideAsk?.(handed.turn_id).catch(() => null)
-      : null;
     const carried: ConversationRuntimeTurn = {
       ...handed,
-      ...(hideAsk == null ? {} : { hide_ask: hideAsk }),
       ...(reads.length === 0 ? {} : { reads_first: [...reads] }),
     };
     await deps.leased?.(carried);

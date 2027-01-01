@@ -50,6 +50,7 @@ import {
   type Folder,
   type MemoryFile,
   type MemoryText,
+  type MemoryTextOf,
   memoryTextQuery,
   nameOf,
   useReadAgain,
@@ -101,7 +102,7 @@ export function MemoryBody({
   onLine,
 }: {
   readonly agentId: string;
-  readonly file: MemoryFile;
+  readonly file: MemoryTextOf;
   readonly source?: boolean;
   /** Edits the line of the whole text that was pointed at. */
   readonly onLine?: (line: number) => void;

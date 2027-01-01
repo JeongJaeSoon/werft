@@ -83,14 +83,15 @@ export type LogCause = {
 };
 
 /**
- * An error in a record. `code`, `category` and `retryable` are the error
- * table's (`error-definitions.ts`), so they are absent on an error the table
- * does not name. `source` is who failed outside Werft, and `source_code` the
- * name they gave it, as they wrote it: a SQLSTATE, `ECONNREFUSED`,
- * `not_in_channel`.
+ * An error in a record. `code`, `type`, `category` and `retryable` are the
+ * error table's (`error-definitions.ts`), so they are absent on an error the
+ * table does not name; `type` also on a code no agent is told. `source` is who
+ * failed outside Werft, and `source_code` the name they gave it, as they wrote
+ * it: a SQLSTATE, `ECONNREFUSED`, `not_in_channel`.
  */
 export type LogError = {
   readonly code?: string;
+  readonly type?: string;
   readonly category?: string;
   readonly retryable?: boolean;
   readonly kind: string;
@@ -148,6 +149,7 @@ type ErrorParts = {
   retryable?: unknown;
   source?: unknown;
   sourceCode?: unknown;
+  type?: unknown;
 };
 
 const shownString = (value: unknown): string | undefined =>
@@ -163,7 +165,7 @@ const isFailedQuery = ({ query, params }: ErrorParts): boolean =>
  * somebody else gave it.
  */
 function namesOf(error: Error) {
-  const { category, code, retryable, sourceCode } = error as ErrorParts;
+  const { category, code, retryable, sourceCode, type } = error as ErrorParts;
   const kind = shownText(
     // Anything may have been assigned to a name or a text.
     String(
@@ -173,6 +175,7 @@ function namesOf(error: Error) {
   return typeof category === "string" && typeof retryable === "boolean"
     ? {
         code: shownString(code),
+        type: shownString(type),
         category,
         retryable,
         kind,
@@ -230,6 +233,7 @@ export function logError(error: Error, withStack: boolean): LogError {
   const causes = causesOf(error);
   return defined({
     code: names.code,
+    type: names.type,
     category: names.category,
     retryable: names.retryable,
     kind: names.kind,

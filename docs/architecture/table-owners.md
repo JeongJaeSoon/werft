@@ -69,7 +69,7 @@
 | `channel_summary_versions` | `conversations` | Wache |
 | `conversation_engagements` | `conversations` | Wache |
 | `conversation_follow_ups` | `conversations` | Wache. 에이전트의 턴이 스레드에 건 "나중에 다시 확인" 한 줄. 한 스레드에 걸린 것은 하나이고 다시 걸면 앞의 것이 바뀐다. 메모는 걸려 있는 동안만 남는다. 건 턴이나 깬 턴이 지워지면 같이 지워진다 |
-| `conversation_hide_requests` | `conversations` | Wache. 자기 대화를 숨겨 달라는 부탁 하나(누가, 언제, 고른 이유, 어떻게 되었는지). 대화의 내용은 없다. 한 대화에 기다리는 부탁은 하나이다 |
+| `conversation_hide_requests` | `conversations` | Wache. 앞선 판에서 자기 대화를 숨겨 달라고 한 부탁 하나(누가, 언제, 고른 이유, 어떻게 되었는지). 대화의 내용은 없다. 이제 쓰지도 읽지도 않는다 |
 | `conversation_inputs` | `conversations` | Wache |
 | `conversation_repository_read_tallies` | `conversations` | Wache. 에이전트가 스스로 도는 대화 턴의 저장소 읽기를 도구와 결과(읽음, 거절 까닭)별로 센다. 에이전트별로 나누거나 지우지 않는다. `conversations/turn-repository-reads.ts`가 기록하고 metrics는 수집할 때 `conversations/index.ts`의 `readRepositoryReadTallies`로 읽는다 |
 | `conversation_runtime_reports` | `conversations` | Wache |

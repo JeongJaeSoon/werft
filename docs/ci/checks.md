@@ -92,6 +92,8 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 | `test-ops` | 단일 서버 설치 스크립트의 시험(`tests/test-ops.test.ts`)이 실제 PostgreSQL과 LocalStack에서 통과한다. 건너뛴 시험이 하나라도 있으면 실패다. 이 파일은 domain에도 `check (<묶음>)`에도 들지 않는다(`test-files.ts`의 `OWN_JOB_FILES`). 로컬에서는 `bun test ./tests/test-ops.test.ts`이고, 두 서비스가 없으면 그것을 쓰는 일곱 시험은 건너뛴다 | 설치 스크립트와 그것이 읽는 설정, 이 시험을 바꾼 PR(`is_test_ops_path`). 그것이 쓰는 `packages/`나 `bun.lock`만 바꾼 PR에서는 돌지 않는다. 릴리스용 push, 하루 한 번 main head의 수동 run(`daily-suites.yml`), 수동 `only=test-ops` | 5분 / 15분 |
 | `conformance (<engine>)` | 엔진 셋의 conformance suite | PR에서는 돌지 않는다. 릴리스가 필요한 main push(릴리스 여부를 읽지 못한 push도), `only=conformance`나 `everything=true`를 준 수동 run, 하루 한 번 main head의 수동 run(`daily-suites.yml`) | - / 30분 |
 
+시험을 돌리는 job은 앞뒤로 시스템 임시 폴더를 세고(`.github/scripts/temp-left.ts`), 시험이 남긴 것이 하나라도 있으면 실패한다. `bun test`는 프로세스마다 임시 폴더 하나를 만들어 `os.tmpdir()`가 그곳을 가리키게 하고 끝나면 지우므로(`tests/support/temp-root.ts`), 시험은 `/tmp`를 직접 적지 않고 `os.tmpdir()`를 쓴다. 강제 종료로 남은 것은 다음 실행이 치운다. 만든 프로세스가 끝난 것이 확실하지 않으면 남긴다.
+
 domain과 그 서비스는 `.github/integration-domains.yml`에 한 번 적는다.
 
 PR은 바뀐 경로가 닿는 시험 파일이 하나라도 든 domain만 돌린다(`select-observe.ts select`). 고른 domain 안에서는 그 domain의 시험 파일이 모두 돈다.
@@ -374,7 +376,7 @@ bun run check:fast
 - 고칠 행이나 schema가 있으면 새 migration을 넣는다. 들어간 파일은 고치지 않는다.
 - 행의 차례는 같은 PR에서 `migration-order.integration.test.ts`의 `READ_TOGETHER`에 짝과 지금 맞는 까닭을 적는다.
 
-**생성 파일이 충돌하면.** `docs/openapi.json`, `packages/client/src/schema.gen.ts`, `tests/fixtures/golden/db/a2-statements.json`의 충돌은 손으로 풀지 않는다. 다른 충돌을 풀고 나서 `bun run --cwd apps/control-host openapi:generate`, `bun run --cwd packages/client api:generate`, `bun run --cwd packages/db a2:generate`로 다시 만든다.
+**생성 파일이 충돌하면.** `docs/openapi.json`, `packages/client/src/schema.gen.ts`의 충돌은 손으로 풀지 않는다. 다른 충돌을 풀고 나서 `bun run --cwd apps/control-host openapi:generate`, `bun run --cwd packages/client api:generate`로 다시 만든다.
 
 ## 규칙
 

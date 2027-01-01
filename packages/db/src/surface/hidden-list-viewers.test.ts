@@ -66,6 +66,7 @@ beforeAll(async () => {
   viewers = {
     owner: world.admin,
     member: outside,
+    "the 1:1's person": world.member,
     "team manager": lead,
     "agent manager": manager,
     "agent member": inside,
@@ -99,15 +100,14 @@ beforeAll(async () => {
   await thread("shown");
 
   const hide = (sessionId: string) =>
-    hidingOf().hide(world.admin, {
-      conversation: sessionId,
-      reason: "mistake",
-      keep_session_ids: [],
-    });
+    hidingOf().hide(world.admin, { conversation: sessionId });
   await hide(await thread("hidden"));
   const both = await thread("hidden, and cleaned up");
   await cleaned(both, "deleted", 6);
   await hide(both);
+  const { sessionId: own } = await hidingDm(db, world);
+  names.set(own, "hidden by its person");
+  await hidingOf().hide(world.member, { conversation: own });
   // Last: the conversations' own member is outside the agent's teams.
   await db.execute(sql`
     INSERT INTO agent_usage (agent_id, workspace_id, scope)
@@ -169,7 +169,7 @@ test("each viewer is answered the rows, the count and the deadlines that are the
   const nothing = {
     soon: "FORBIDDEN",
     cleaned: "FORBIDDEN",
-    hidden: "FORBIDDEN",
+    hidden: [],
   };
   expect(seen).toEqual({
     owner: {
@@ -190,6 +190,10 @@ test("each viewer is answered the rows, the count and the deadlines that are the
       ],
     },
     member: nothing,
+    "the 1:1's person": {
+      ...nothing,
+      hidden: [["hidden by its person", null, true]],
+    },
     "team manager": nothing,
     "agent manager": nothing,
     "agent member": nothing,

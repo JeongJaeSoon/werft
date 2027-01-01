@@ -68,6 +68,7 @@ async function ask(
       Cookie: cookieOf(who),
       [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
       "Content-Type": "application/json",
+      "Idempotency-Key": randomUUID(),
       ...headers,
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -208,6 +209,34 @@ test("a person makes, edits, stops, starts and deletes their own", async () => {
   expect((await ask("member", "DELETE", `/${id}`)).status).toBe(200);
   expect((await ask("member", "DELETE", `/${id}`)).status).toBe(404);
   expect((await ask("member", "GET")).body).toEqual({ routines: [] });
+});
+
+test("the same Idempotency-Key makes one routine and answers as it did", async () => {
+  const body = { id: randomUUID(), ...WORDS };
+  const sent = { "Idempotency-Key": randomUUID() };
+  const create = (given: object, headers: Record<string, string>) =>
+    ask("member", "POST", "", given, headers);
+  const first = await create(body, sent);
+  expect(first).toMatchObject({
+    status: 200,
+    body: { receipt_id: expect.any(String) },
+  });
+  expect(await create(body, sent)).toEqual(first);
+  expect(await create({ ...body, id: randomUUID() }, sent)).toMatchObject({
+    status: 409,
+    body: { error: { code: "IDEMPOTENCY_CONFLICT" } },
+  });
+  expect((await create(body, { "Idempotency-Key": "" })).status).toBe(400);
+  expect((await ask("member", "GET")).body.routines).toHaveLength(1);
+
+  // A key is its person's: another's with the same one makes their own.
+  const theirs = { id: randomUUID(), ...WORDS };
+  expect(await ask("other", "POST", "", theirs, sent)).toMatchObject({
+    status: 200,
+    body: { routine: { id: theirs.id } },
+  });
+  await ask("other", "DELETE", `/${theirs.id}`);
+  await ask("member", "DELETE", `/${body.id}`);
 });
 
 test("[보안] nobody else's is there: not another member's, an owner's or the primary owner's to see", async () => {

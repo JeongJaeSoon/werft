@@ -59,7 +59,7 @@ import {
   heldServer,
   listedColumns,
   lockedConnection,
-  RECONNECTED,
+  reconnected,
   signsInWith,
   subjectOfReceipt,
   takenOut,
@@ -498,10 +498,9 @@ export function createPostgresWorkspaceMcpStore(
         await tx
           .update(workspaceMcpConnections)
           .set({
-            ...RECONNECTED,
+            ...reconnected(connection),
             connectedByUserId: input.actorUserId,
             connectedAt: DB_NOW,
-            generation: sql`${workspaceMcpConnections.generation} + 1`,
           })
           .where(connectionOf(server.id, ref));
         await writeReceipt(
@@ -832,8 +831,7 @@ export function createPostgresWorkspaceMcpStore(
         await tx
           .update(workspaceMcpConnections)
           .set({
-            ...RECONNECTED,
-            generation,
+            ...reconnected(connection),
             connectedByUserId: input.actorUserId,
             connectedAt: DB_NOW,
             accessExpiresAt: tokens.expiresAt,
@@ -1169,11 +1167,10 @@ export function createPostgresWorkspaceMcpStore(
           await tx
             .update(workspaceMcpConnections)
             .set({
-              ...RECONNECTED,
+              ...reconnected(connection),
               connectedByUserId:
                 bearerToken === null ? null : input.actorUserId,
               connectedAt: DB_NOW,
-              generation: connection.generation + 1,
             })
             .where(connectionOf(server.id, SUBJECT));
         }
