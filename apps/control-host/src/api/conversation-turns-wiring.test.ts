@@ -111,8 +111,12 @@ test("the conversation turns are given the read-tool store's earlier reads", () 
 
 // Optional as well: a server.ts without it hands out every turn leased.
 test("the conversation turns are checked as a runtime picks them up", () => {
-  expect(given("createConversationRuntimeTurns", "pickUpCheck")).toEqual([
-    "turnPickUpCheck({ ...slackDeps, authorization })",
+  expect(
+    given("createConversationRuntimeTurns", "pickUpCheck").map((made) =>
+      made?.replace(/\s+/g, " "),
+    ),
+  ).toEqual([
+    "turnPickUpCheck({ ...slackReads, slack: slackBotApi, consoleOrigin, authorization, })",
   ]);
 });
 

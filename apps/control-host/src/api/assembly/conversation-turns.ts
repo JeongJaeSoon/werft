@@ -61,7 +61,7 @@ export function wireConversationTurns(
     logger,
     heartbeatDb,
     conversationTurnNotifier,
-    slackDeps,
+    consoleOrigin,
     authorization,
   } = parts;
   const conversationCallStore = createPostgresConversationCalls(db);
@@ -99,7 +99,12 @@ export function wireConversationTurns(
     beats: turnQueueOn(heartbeatDb),
     memory: agentMemory.conversationFolders,
     earlierReads: conversationReadToolStore.earlierReads,
-    pickUpCheck: turnPickUpCheck({ ...slackDeps, authorization }),
+    pickUpCheck: turnPickUpCheck({
+      ...slackReads,
+      slack: slackBotApi,
+      consoleOrigin,
+      authorization,
+    }),
     wakeup: conversationTurnNotifier,
     ...turnHandOut(conversationCallStore, fold),
     everyTurnTools: conversationReads.everyTurnTools,
