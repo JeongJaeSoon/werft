@@ -168,8 +168,12 @@ export class OwedCapture {
     },
   ): Promise<Captured> {
     if (ended.cut) return this.captureCut(run);
-    if (ended.parked !== null) return this.capture(run, ended.parked);
-    return ended.interrupted ? this.captureInterrupted(run) : this.capture(run);
+    if (ended.parked !== null) {
+      return this.captureStopping(run, WORKER_CHANGE_REASON, ended.parked);
+    }
+    return ended.interrupted
+      ? this.captureStopping(run, TURN_INTERRUPT_REASON)
+      : this.capture(run);
   }
 
   /**
@@ -198,17 +202,29 @@ export class OwedCapture {
   }
 
   /**
-   * The capture of an interrupted turn. What it left running goes with it:
-   * nobody is left to wait for that work, and while it runs there is no
-   * checkpoint for the session to go on from.
+   * The capture of a turn someone interrupted, or cut as it waits for an
+   * answer and its worker goes. What it left running goes with it: nobody is left to wait for that
+   * work, and while it runs there is no checkpoint for the session to go on
+   * from.
    */
-  private async captureInterrupted(run: AgentRun): Promise<Captured> {
-    const first = await this.capture(run);
+  private async captureStopping(
+    run: AgentRun,
+    reason: StopAskedFor,
+    workerState?: WorkerCheckpointState,
+  ): Promise<Captured> {
+    const first = await this.capture(run, workerState);
     if (first.refusal?.reason !== "background_writer") return first;
     const below = await this.descendantsNow();
     if (below === undefined) return first;
-    await this.stopBackground(run, below, TURN_INTERRUPT_REASON);
-    return this.capture(run);
+    // The drain this turn is cut for waits for its save.
+    const outer = this.drainCapturing;
+    this.drainCapturing = outer || reason === WORKER_CHANGE_REASON;
+    try {
+      await this.stopBackground(run, below, reason);
+    } finally {
+      this.drainCapturing = outer;
+    }
+    return this.capture(run, workerState);
   }
 
   /**
