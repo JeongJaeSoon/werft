@@ -25,7 +25,10 @@ export const MODEL_MAKER_MARKS: Marks = {
 const PUBLISHED: readonly (readonly [RegExp, string])[] = [
   [/^claude-/, "anthropic"],
   [/^(?:opus|sonnet|haiku|fable)$/, "anthropic"],
-  [/^(?:chatgpt-|gpt-\d|gpt-oss-|o\d(?:-|$))/, "openai"],
+  [
+    /^(?:chatgpt-|gpt-(?:\d|oss-|image-|(?:audio|realtime)(?:-|$))|o\d(?:-|$))/,
+    "openai",
+  ],
   [/^gemini-/, "google"],
 ];
 
