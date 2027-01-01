@@ -3,6 +3,7 @@ import {
   AUTHORIZATION_REASON_VALUES,
   type AuditEvent,
 } from "@werft-ai/contracts";
+import { formatTableDateTime } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { auditLogKo } from "../i18n/audit-log.ts";
 import { atWidth } from "../test-support/at-width.ts";
@@ -16,6 +17,9 @@ const { continuesRequest } = await import("./audit-log-table.tsx");
 const PAGE = "/audit-log";
 const MEMBER_ID = crypto.randomUUID();
 const AGENT_ID = crypto.randomUUID();
+/** Who has the name of the member, and of the agent, above. */
+const NAMESAKE_ID = crypto.randomUUID();
+const TWIN_ID = crypto.randomUUID();
 
 const row = (over: Partial<AuditEvent>): AuditEvent => ({
   kind: "decision",
@@ -66,17 +70,16 @@ async function show(
           items: [
             { user_id: USER_ID, display_name: "Owner" },
             { user_id: MEMBER_ID, display_name: "Mina" },
+            { user_id: NAMESAKE_ID, display_name: "Mina" },
           ],
         }),
       "GET /v1/agents": () =>
         json(200, {
-          items: [
-            {
-              ...agentServer().detail().agent,
-              id: AGENT_ID,
-              name: "배포 지기",
-            },
-          ],
+          items: [AGENT_ID, TWIN_ID].map((id) => ({
+            ...agentServer().detail().agent,
+            id,
+            name: "배포 지기",
+          })),
           next_cursor: null,
         }),
       "GET /v1/audit/events": () =>
@@ -352,6 +355,119 @@ describe("이어진 같은 기록", () => {
     ]);
     expect(lines(grid)).toHaveLength(5);
   });
+
+  const target = { kind: "workspace", id: crypto.randomUUID(), name: "Acme" };
+  const person = (id: string, kind = "user"): AuditEvent["actor"] => ({
+    principal_kind: kind as "user",
+    principal_id: id,
+    user_id: USER_ID,
+    agent_id: null,
+  });
+  const nobody = { ...agentActor, agent_id: null };
+  const made = (over: Partial<AuditEvent> = {}) =>
+    receipt({ action: "set_workspace_permissions", target, ...over });
+
+  test.each<[string, Partial<AuditEvent>, Partial<AuditEvent>]>([
+    [
+      "이름이 같은 두 사람",
+      { actor: { ...person(MEMBER_ID), user_id: MEMBER_ID } },
+      { actor: { ...person(NAMESAKE_ID), user_id: NAMESAKE_ID } },
+    ],
+    [
+      "이름이 같은 두 에이전트",
+      { actor: agentActor },
+      { actor: { ...agentActor, agent_id: TWIN_ID } },
+    ],
+    [
+      "웹과 API key로 한 한 사람",
+      {},
+      { actor: person(crypto.randomUUID(), "api_key") },
+    ],
+    ["누구인지 모르는 둘", { actor: nobody }, { actor: nobody }],
+    [
+      "이름 모르는 두 루틴",
+      { actor: nobody, routine: { id: null, name: null } },
+      { actor: nobody, routine: { id: null, name: null } },
+    ],
+  ])("%s의 기록은 조회도 변경도 접지 않는다", async (_, one, other) => {
+    expect(lines(await show([read(one), read(other)]))).toHaveLength(2);
+    cleanup();
+    expect(lines(await show([made(one), made(other)]))).toHaveLength(2);
+  });
+
+  const nameless = { kind: "workspace", id: null, name: "Acme" };
+  test.each<[string, Partial<AuditEvent>, Partial<AuditEvent>]>([
+    ["거절", { outcome: "deny" }, { outcome: "deny" }],
+    ["실패", { outcome: "failed" }, { outcome: "failed" }],
+    [
+      "사유를 남긴 일",
+      { justification: "a", justification_category: "legal_request" },
+      { justification: "a", justification_category: "legal_request" },
+    ],
+    ["번호 없는 대상", { target: nameless }, { target: nameless }],
+    ["접속 경로가 다른 것", { surface: "web" }, { surface: "slack" }],
+    ["이유가 다른 것", { reason_code: null }, { reason_code: "ok" }],
+    [
+      "MCP 도구가 다른 것",
+      { mcp: { server: "linear", tool: "read" } },
+      { mcp: { server: "linear", tool: "write" } },
+    ],
+    [
+      "폐기한 키의 이유가 다른 것",
+      { key_revocation: { name: "ci", reason: "a" } },
+      { key_revocation: { name: "ci", reason: "b" } },
+    ],
+  ])("한 사람이 이어서 했어도 %s은 접지 않는다", async (_, one, other) => {
+    expect(lines(await show([made(one), made(other)]))).toHaveLength(2);
+  });
+
+  const at = (time: string) => ({ at: `2026-11-${time}:00.000Z` });
+  const when = async (rows: AuditEvent[], locale?: "ko" | "en" | "ja") => {
+    const grid = await show(rows, locale);
+    const [first] = lines(grid);
+    // The button and a phone's line say the same span.
+    const button = within(grid).getAllByRole("button")[0] as HTMLElement;
+    expect(button.getAttribute("aria-label")).toStartWith(`${first?.[0]}, `);
+    expect(
+      grid.querySelector("[data-slot=table-summary]")?.textContent,
+    ).toStartWith(first?.[0] ?? "");
+    cleanup();
+    return first?.[0];
+  };
+  const clock = (time: string, locale: "ko" | "en" | "ja" = "ko") =>
+    formatTableDateTime(at(time).at, locale);
+
+  test("접은 줄은 처음과 마지막 때를 보이고, 같은 날이면 날짜는 한 번만 적는다", async () => {
+    for (const locale of ["ko", "en", "ja"] as const) {
+      const from = clock("20T06:20", locale);
+      const to = clock("20T06:51", locale);
+      expect(
+        await when([made(at("20T06:51")), made(at("20T06:20"))], locale),
+      ).toBe(`${from}–${to.slice(-5)}`);
+      // A run of reads, and one over more than a day.
+      expect(
+        await when([read(at("20T06:51")), read(at("17T06:20"))], locale),
+      ).toBe(`${clock("17T06:20", locale)} – ${to}`);
+    }
+  });
+
+  test("표에 보이는 때가 같으면 하나만 적고, 시간별 묶음은 마지막으로 읽은 때까지다", async () => {
+    expect(
+      await when([
+        made({ at: "2026-11-20T06:51:40.000Z" }),
+        made({ at: "2026-11-20T06:51:05.000Z" }),
+      ]),
+    ).toBe(clock("20T06:51"));
+    expect(
+      await when([
+        read(at("20T06:30")),
+        read({
+          ...at("20T06:20"),
+          counted: { count: 4, last_at: "2026-11-20T06:55:00.000Z" },
+        }),
+      ]),
+    ).toBe(`${clock("20T06:20")}–${clock("20T06:55").slice(-5)}`);
+  });
 });
 
 describe("Werft가 저절로 한 일", () => {
@@ -379,7 +495,7 @@ describe("Werft가 저절로 한 일", () => {
       expect(facts(beside())).toMatchObject({
         실행자: "Werft",
         결과: said,
-        까닭: why,
+        이유: why,
         "MCP 서버": "linear",
       });
     },

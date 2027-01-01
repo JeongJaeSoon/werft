@@ -217,38 +217,46 @@ interface Run {
 }
 
 /**
- * Rows next to each other that say the same, or are one person's looks. A row
- * with a reason someone gave stands alone.
+ * The actor by kind and ids: a name may be another's too. Null where the row
+ * does not tell one actor from the next.
  */
-export function runsOf(
-  rows: readonly AuditEvent[],
-  actorOf: (row: AuditEvent) => string,
-  targetOf: (row: AuditEvent) => string,
-): Run[] {
-  const says = (row: AuditEvent) =>
-    JSON.stringify([
-      actorOf(row),
-      row.kind,
-      row.action,
-      row.target.id,
-      targetOf(row),
-      row.outcome,
-      row.token_revocation,
-    ]);
-  const alone = (row: AuditEvent) =>
-    Boolean(row.justification_category || row.justification);
+function actorKey({ actor, routine, automatic }: AuditEvent): string | null {
+  const told = routine
+    ? routine.id !== null
+    : automatic || actor.principal_id || actor.user_id || actor.agent_id;
+  return told ? JSON.stringify([actor, routine?.id, automatic]) : null;
+}
+
+/** All a row holds but when it was and its own ids; null without a target. */
+function sayingOf(row: AuditEvent): string | null {
+  const { id: _, at: _at, request_id: _request, counted: _n, ...said } = row;
+  return row.target.id === null ? null : JSON.stringify(said);
+}
+
+/** A refusal, a failure, and a row with a reason someone gave. */
+const standsAlone = (row: AuditEvent) =>
+  row.outcome === "deny" ||
+  row.outcome === "failed" ||
+  Boolean(row.justification_category || row.justification);
+
+/** Rows next to each other that say the same, or are one actor's looks. */
+function runsOf(rows: readonly AuditEvent[]): Run[] {
   const runs: { rows: AuditEvent[]; same: boolean }[] = [];
   for (const row of rows) {
     const run = runs.at(-1);
     const first = run?.rows[0];
-    if (run && first && !alone(first) && !alone(row)) {
-      const same = says(first) === says(row);
-      if (
-        (same && run.same) ||
-        (run.rows.every(isLook) &&
-          isLook(row) &&
-          actorOf(first) === actorOf(row))
-      ) {
+    const actor = actorKey(row);
+    if (
+      run &&
+      first &&
+      actor !== null &&
+      actor === actorKey(first) &&
+      !standsAlone(first) &&
+      !standsAlone(row)
+    ) {
+      const saying = sayingOf(row);
+      const same = saying !== null && saying === sayingOf(first);
+      if ((same && run.same) || (run.rows.every(isLook) && isLook(row))) {
         run.rows.push(row);
         run.same &&= same;
         continue;
@@ -257,6 +265,24 @@ export function runsOf(
     runs.push({ rows: [row], same: true });
   }
   return runs;
+}
+
+/** From the first to the last of the rows, newest first as they are listed. */
+function spanOf(
+  rows: readonly AuditEvent[],
+  timeOf: (at: string) => string,
+): string {
+  const last = rows
+    .map((row) => row.counted?.last_at ?? row.at)
+    .reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+  const from = timeOf((rows.at(-1) as AuditEvent).at);
+  const to = timeOf(last);
+  if (from === to) return to;
+  // The clock ends every locale's time; a day both share is said once.
+  const clock = to.lastIndexOf(" ");
+  return from.startsWith(to.slice(0, clock + 1))
+    ? `${from}–${to.slice(clock + 1)}`
+    : `${from} – ${to}`;
 }
 
 /** The rows, and beside them everything the picked one holds. */
@@ -328,14 +354,12 @@ function Rows({
   const column = useDetailPanelColumn();
   const now = Date.now();
   const [openRuns, setOpenRuns] = useState<ReadonlySet<string>>(new Set());
-  const runs = runsOf(
-    rows,
-    (row) => actorLabel(t, row, people, agents),
-    (row) => targetLabel(t, row),
-  );
+  const runs = runsOf(rows);
+  const timeOf = (at: string) => formatTableDateTime(at, locale, { now });
   const line = (
     row: AuditEvent,
     said: {
+      at: string;
       action: string;
       target: string | null;
       /** Whether the run this line stands for is open; none for one row. */
@@ -345,9 +369,8 @@ function Rows({
       onPress: () => void;
     },
   ) => {
-    const { action, target, open, inside = false, onPress } = said;
+    const { at, action, target, open, inside = false, onPress } = said;
     const actor = <Actor row={row} people={people} agents={agents} />;
-    const at = formatTableDateTime(row.at, locale, { now });
     const run = open !== undefined;
     const Icon = open ? ChevronDown : ChevronRight;
     const chosen = !run && row === picked;
@@ -383,8 +406,20 @@ function Rows({
               inside && "pl-4",
             )}
           >
-            <time dateTime={row.at} className="truncate max-md:hidden">
-              {at}
+            <time
+              dateTime={row.at}
+              // The table keeps a folded line's times whole: two days stand on
+              // two lines.
+              data-gives={run ? "" : undefined}
+              className={cn("max-md:hidden", run ? "min-w-max" : "truncate")}
+            >
+              {run
+                ? at.split(/(?<=– )/).map((part) => (
+                    <span key={part} className="block">
+                      {part}
+                    </span>
+                  ))
+                : at}
             </time>
             <span data-slot="phone-title" className="truncate md:hidden">
               {action}
@@ -408,6 +443,7 @@ function Rows({
   };
   const one = (row: AuditEvent, inside: boolean) =>
     line(row, {
+      at: timeOf(row.at),
       action: actionLabel(t, locale, row),
       target: targetLabel(t, row),
       inside,
@@ -448,6 +484,7 @@ function Rows({
             return (
               <Fragment key={key}>
                 {line(first, {
+                  at: spanOf(held, timeOf),
                   action: same
                     ? `${actionLabel(t, locale, first)} · ${t("auditLog.times", { count })}`
                     : t("auditLog.looks", { count }),
