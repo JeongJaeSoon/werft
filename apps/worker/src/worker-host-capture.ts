@@ -976,20 +976,19 @@ export class OwedCapture {
       (naming === undefined ? [] : await this.deps.untilAbandoned(naming)) ??
       [];
     // For a stop someone asked for the thread is told the work was stopped,
-    // so the engine must not then answer it as finished. A subagent is no
-    // process a signal reaches; only a seat handover leaves one be.
+    // so the engine must not then answer it as finished. A subagent is stopped
+    // whatever the reason: it is no process a signal reaches, and while it
+    // runs there is no capture.
     let subagents = 0;
-    if (reason !== undefined) {
-      const told = [run.stopShellTasks?.()];
-      if (reason !== SEAT_HANDOVER_REASON) {
-        told.push(
-          run.stopSubagents?.().then((count) => {
-            subagents = count;
-          }),
-        );
-      }
-      await settledWithin(Promise.allSettled(told), config.stopSignalWaitMs);
-    }
+    await settledWithin(
+      Promise.allSettled([
+        reason === undefined ? undefined : run.stopShellTasks?.(),
+        run.stopSubagents?.().then((count) => {
+          subagents = count;
+        }),
+      ]),
+      config.stopSignalWaitMs,
+    );
     if (subagents > 0) commands.push(STOPPED_SUBAGENT);
     // Named again right before each signal: only what is under the run then.
     // Undefined is a scan that did not answer, so nothing is known to be left.
@@ -1118,8 +1117,11 @@ export class OwedCapture {
     const startedAt = performance.now();
     let capturedFrom: number | undefined;
     try {
-      if (below.length > 0) await this.stopBackground(run, below);
-      else await this.untilQuiet(run);
+      if (below.length > 0 || (run.backgroundTasks?.() ?? []).length > 0) {
+        await this.stopBackground(run, below);
+      } else {
+        await this.untilQuiet(run);
+      }
       if (this.halted) return;
       capturedFrom = performance.now();
       this.captureCutInto = false;
