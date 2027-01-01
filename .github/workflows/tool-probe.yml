@@ -54,7 +54,7 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
-          docker run -d -p 5000:5000 --name registry ghcr.io/project-zot/zot-minimal:v2.1.2 >/dev/null 2>&1 || docker run -d -p 5000:5000 --name registry public.ecr.aws/docker/library/registry:2 >/dev/null
+          docker run -d -p 5000:5000 --name registry public.ecr.aws/docker/library/registry:2 >/dev/null
           sleep 3
           docker pull -q "$BEFORE"
           docker tag "$BEFORE" localhost:5000/worker:before
