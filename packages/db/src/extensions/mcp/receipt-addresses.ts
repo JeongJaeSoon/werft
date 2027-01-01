@@ -5,8 +5,9 @@ import { type SQL, sql } from "drizzle-orm";
  * connection's, the server it leads to: scheme, host and port. Of a
  * repository's, all but the userinfo, the query and the fragment. It is
  * written that way (receipt-writes.ts), and read that way wherever a receipt
- * leaves the database: `receiptResultShown` for the API, `receiptRowShown`
- * for the audit export. Of a person's mail address it keeps nothing.
+ * leaves the database: `receiptResultRead` for the API, `receiptRowShown`
+ * for the audit export. Of a person's mail address it keeps nothing; the
+ * account on GitHub that called an agent it keeps, and no reader is told it.
  */
 
 type Kept = {
@@ -16,6 +17,8 @@ type Kept = {
   readonly shown: (address: string) => string | null;
   readonly shownInSql: (address: SQL) => SQL;
 };
+
+type ResultOf = { readonly operation: unknown; readonly result?: unknown };
 
 const serverOf = (address: string) =>
   URL.canParse(address) ? new URL(address).origin : null;
@@ -91,6 +94,11 @@ const MAIL_ADDRESS = {
   field: "account_email",
 };
 
+const OUTSIDE_ACCOUNT = {
+  operation: "github_mention",
+  fields: ["github_user_id", "github_login"],
+};
+
 /** An MCP server's address as its receipts are written with it. */
 export function mcpAddressInReceipt(url: string) {
   const at = new URL(url);
@@ -99,13 +107,10 @@ export function mcpAddressInReceipt(url: string) {
 }
 
 /**
- * A receipt's `result` as it is written and as a reader is given it. An
- * address that does not parse is null.
+ * A receipt's `result` as it is written. An address that does not parse is
+ * null.
  */
-export function receiptResultShown(row: {
-  readonly operation: unknown;
-  readonly result?: unknown;
-}): unknown {
+export function receiptResultShown(row: ResultOf): unknown {
   const result = row.result as Record<string, unknown> | null | undefined;
   if (row.operation === MAIL_ADDRESS.operation && result) {
     const { [MAIL_ADDRESS.field]: _, ...rest } = result;
@@ -120,6 +125,17 @@ export function receiptResultShown(row: {
     ...result,
     [kept.field]: typeof address === "string" ? kept.shown(address) : null,
   };
+}
+
+/** A receipt's `result` as a reader is given it. */
+export function receiptResultRead(row: ResultOf): unknown {
+  const shown = receiptResultShown(row);
+  if (row.operation !== OUTSIDE_ACCOUNT.operation || !shown) return shown;
+  return Object.fromEntries(
+    Object.entries(shown).filter(
+      ([field]) => !OUTSIDE_ACCOUNT.fields.includes(field),
+    ),
+  );
 }
 
 /**
@@ -139,5 +155,12 @@ export function receiptRowShown(): SQL {
   return sql`CASE ${sql.join(cases, sql` `)}
     WHEN t.operation = ${MAIL_ADDRESS.operation}
     THEN to_jsonb(t) #- ARRAY['result', ${MAIL_ADDRESS.field}::text]
+    WHEN t.operation = ${OUTSIDE_ACCOUNT.operation}
+    THEN to_jsonb(t) ${sql.join(
+      OUTSIDE_ACCOUNT.fields.map(
+        (field) => sql`#- ARRAY['result', ${field}::text]`,
+      ),
+      sql` `,
+    )}
     ELSE to_jsonb(t) END`;
 }

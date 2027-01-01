@@ -125,6 +125,33 @@ test("an API connection's receipt of an earlier release says whose it is in its 
   ]);
 });
 
+test("a call on GitHub is read by whom sees the session it went to, else the agent it called, else the workspace's owners", async () => {
+  const id = crypto.randomUUID();
+  const asked: unknown[] = [];
+  for (const target of [
+    { session_id: id, turn_id: null, request_id: null },
+    { resource: { kind: "agent", id }, workspace_id: WORKSPACE },
+    { resource: { kind: "workspace", id }, workspace_id: WORKSPACE },
+    { resource: { kind: "team", id }, workspace_id: WORKSPACE },
+  ]) {
+    await readsReceipt(
+      onWorkspace({ operation: "github_mention", target_ref: target }),
+      callerOf("primary"),
+      {
+        // Having called is no reason to read it.
+        did: true,
+        routineAgent: null,
+        allows: async (action) => asked.push(action) < 0,
+      },
+    );
+  }
+  expect(asked).toEqual([
+    "session.read",
+    "agent.settings_read",
+    "workspace.manage",
+  ]);
+});
+
 test("a person's own connection is theirs alone, in whatever case its id was kept", async () => {
   const connected = (id: string) =>
     onWorkspace({

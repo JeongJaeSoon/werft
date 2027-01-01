@@ -11,19 +11,24 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { SessionId } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
+  agentHandoffs,
   agentWaits,
   controlIntents,
+  createPostgresAuditLogReader,
+  createPostgresSessionReader,
   createPostgresWorkspaceEmergencyStopStore,
   type Database,
   githubApps,
   githubMentionReads,
   githubMentions,
   githubWork,
+  pickAuditExportBundle,
   receipts,
   sessionCarriedTurns,
   sessions as sessionRows,
   sessionShares,
   slackOutbox,
+  startAuditExport,
   turns,
   workspaceMcpServers,
 } from "@werft-ai/db";
@@ -37,7 +42,7 @@ import { idOf, person } from "@werft-ai/db/testing/people";
 import { armedWait } from "@werft-ai/db/testing/waits";
 import type { MentionJudged } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   GITHUB_REPOSITORY,
@@ -677,6 +682,37 @@ describe("stopping", () => {
       await stops();
       expect(await interrupted(sessionId)).toEqual([]);
       expect(posted()).toEqual([expect.stringContaining(NOTHING)]);
+    });
+
+    test.each([
+      ["another turn of the session handed on goes on", 1, "working"],
+      ["the stopped turn handed on ends with it", 2, "ended"],
+    ] as const)("what %s", async (_, giverTurnSequence, state) => {
+      const sessionId = await closed();
+      await wokenOn(sessionId);
+      await runLastTurn(db, sessionId);
+      const id = randomUUID();
+      await db.insert(agentHandoffs).values({
+        id,
+        workspaceId: world.workspaceId,
+        giverAgentId: world.agentId,
+        giverSessionId: sessionId,
+        giverTurnSequence,
+        receiverAgentId: await world.agent("Guest"),
+        receiverSessionId: await world.opened(teammate.caller, PULL + 50),
+        sendKey: randomUUID(),
+        askedByUserId: idOf(teammate.caller),
+        personWroteAt: new Date(),
+        openedAt: new Date(),
+        state: "working",
+      } as typeof agentHandoffs.$inferInsert);
+      await stops();
+      expect(await interrupted(sessionId)).toEqual([2]);
+      const [row] = await db
+        .select({ state: agentHandoffs.state })
+        .from(agentHandoffs)
+        .where(sql`${agentHandoffs.id} = ${id}::uuid`);
+      expect(row?.state).toBe(state);
     });
 
     test("nor is one of a session out of sight", async () => {
@@ -2496,6 +2532,59 @@ describe("the answer", () => {
     expect(JSON.stringify(kept)).not.toContain("timeout");
     expect(JSON.stringify(kept)).not.toContain("ten seconds");
   });
+
+  test.each([
+    ["a session", () => world.judges(spawns()), "look"],
+    ["its agent", () => world.judges(replies("It is ten seconds.")), "look"],
+    ["the workspace", () => world.agent("Guest"), "/nobody look"],
+  ] as const)(
+    "the record on %s is read, listed and exported without the GitHub account that called",
+    async (_, given, words) => {
+      await startAuditExport(db);
+      // One workspace's rows go at a time, the oldest first.
+      await db.execute(sql`DELETE FROM audit_export_marks`);
+      await given();
+      const writer = await world.writer();
+      world.github.comments(PULL, writer, `${CALL} ${words}`);
+      const { sessionId } = (await world.look()) ?? {};
+      if (sessionId != null) await answered(sessionId, "Done.");
+      const [kept, ...more] = await receiptsOf();
+      if (kept === undefined) throw new Error("no record");
+      expect(more).toEqual([]);
+      const account = { github_user_id: writer.id, github_login: writer.login };
+      expect(kept.result).toMatchObject(account);
+      const {
+        github_user_id: _id,
+        github_login: _login,
+        ...rest
+      } = kept.result as Record<string, unknown>;
+
+      const { workspaceId } = world;
+      const read = await createPostgresSessionReader(db).getReceipt(
+        workspaceId,
+        kept.id,
+      );
+      expect(read?.result).toEqual(rest);
+      const { items } = await createPostgresAuditLogReader(db).page(
+        workspaceId,
+        { action: "github_mention" },
+        undefined,
+        10,
+      );
+      expect(items.map(({ id }) => id)).toEqual([kept.id]);
+      const bundle = await pickAuditExportBundle(db, {
+        table: "receipts",
+        settledForMs: 0,
+        maxRows: 1_000,
+        maxBytes: 1024 * 1024,
+      });
+      const line = bundle?.rows.find(({ id }) => id === kept.id)?.line ?? "{}";
+      expect(JSON.parse(line).row.result).toEqual(rest);
+      for (const told of [read, items, line]) {
+        expect(JSON.stringify(told)).not.toContain(writer.login);
+      }
+    },
+  );
 });
 
 test("a turn a comment asked for keeps the person's words apart from everyone else's", async () => {
