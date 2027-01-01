@@ -1,6 +1,13 @@
-import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import type { ListAgentBudgetsResponse } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import { budgetMonth, byUrgency, runsOutOn } from "./agent-budgets.tsx";
@@ -63,6 +70,8 @@ const cellsOf = (within_: HTMLElement) =>
     [...line.querySelectorAll("td")].map((cell) => cell.textContent),
   );
 
+// Every column, whatever the workspace's agents spend.
+beforeEach(() => setViewport({ width: 1600, height: 900 }));
 afterEach(() => {
   setSystemTime();
 });
@@ -187,8 +196,13 @@ describe("에이전트 예산 탭", () => {
     expect(summaries).toEqual([
       ["$0.00 / $0.00", "청구 비용 $0.00 · 환산 비용 $0.00"],
       // Already spent: no day is left to name.
-      ["$50.00 / $50.00 · 100%", "청구 비용 $50.00 · 환산 비용 $0.00"],
       [
+        "플랫폼",
+        "$50.00 / $50.00 · 100%",
+        "청구 비용 $50.00 · 환산 비용 $0.00",
+      ],
+      [
+        "플랫폼",
         "$60.00 / $100.00 · 60%",
         "청구 비용 $40.00 · 환산 비용 $20.00",
         "다 쓰는 날 12월 27일",
@@ -196,37 +210,43 @@ describe("에이전트 예산 탭", () => {
     ]);
   });
 
-  test("768~1024px에서는 열 없이 휴대폰과 같은 줄과 상태만 있다", async () => {
-    setSystemTime(NOW);
-    const all = window.matchMedia;
-    const asked: string[] = [];
-    window.matchMedia = ((query: string) => {
-      asked.push(query);
-      return query === "(48rem <= width <= 64rem)"
-        ? { matches: true, addEventListener() {}, removeEventListener() {} }
-        : all.call(window, query);
-    }) as typeof window.matchMedia;
-    try {
+  test.each([
+    [768, false, 0],
+    [1280, false, 0],
+    [1439, false, 0],
+    [1440, false, 7],
+    [1440, true, 0],
+    [1535, true, 0],
+    [1536, true, 9],
+  ])(
+    "%dpx에서 환산 비용이 있는지(%p)에 따라, 열이 다 들어가지 않으면 열 없이 이름 아래의 줄과 상태만 있다",
+    async (width, inWorkspace, columns) => {
+      setSystemTime(NOW);
+      setViewport({ width, height: 900 });
       renderAt("/operations/limits", {
         "GET /v1/auth/me": () => json(200, me()),
         "GET /v1/agent-budgets": () =>
-          page([row("다 쓴 이", 100, 100), row("문서 지기", 100, 0)]),
+          page([row("다 쓴 이", 100, 100, { inWorkspace })]),
       });
       const budgets = await table();
-      expect(asked).toContain("(48rem <= width <= 64rem)");
-      expect(within(budgets).queryAllByRole("columnheader")).toEqual([]);
+      expect(within(budgets).queryAllByRole("columnheader")).toHaveLength(
+        columns,
+      );
+      if (columns > 0) return;
       // The avatar's initials come first in the cell.
       expect(cellsOf(budgets)).toEqual([
-        ["다쓴다 쓴 이$100.00 / $100.00 · 100%", "멈춤"],
-        ["문지문서 지기$0.00 / $100.00 · 0%", ""],
+        [
+          `다쓴다 쓴 이플랫폼$100.00 / $100.00 · 100%${
+            inWorkspace ? "청구 비용 $100.00 · 환산 비용 $0.00" : ""
+          }`,
+          "멈춤",
+        ],
       ]);
       expect(
         within(budgets).getByRole("link", { name: "다 쓴 이" }),
       ).toBeTruthy();
-    } finally {
-      window.matchMedia = all;
-    }
-  });
+    },
+  );
 
   test("진행 중인 호출이 잡아 둔 금액이 있는 에이전트에만 쓴 돈 아래에 그 금액이 있고, 그것은 멈춤으로 세지 않는다", async () => {
     setSystemTime(NOW);

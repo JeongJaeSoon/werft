@@ -17,7 +17,6 @@ import {
   ItemCount,
   Meter,
   Skeleton,
-  TABLET_QUERY,
   Table,
   TableBody,
   TableCell,
@@ -49,6 +48,10 @@ import { INSTALLATION_READ } from "./execution-now.tsx";
 
 /** The rows shown before every agent is asked for. */
 const SHOWN = 20;
+/** Wider than a phone, but too narrow beside the menu for every column. */
+const SUMMARY_QUERY = "(48rem <= width < 90rem)";
+/** The same with billed and converted cost in columns of their own. */
+const SUMMARY_SPLIT_QUERY = "(48rem <= width < 96rem)";
 /** Coloured only where an agent has stopped spending the team's budget. */
 const STATE_BADGE = { stop: "red", zero: "amber" } as const;
 
@@ -269,7 +272,10 @@ function BudgetTable({
   const [all, setAll] = useState(false);
   // The columns would cut names and badges here, so each agent keeps the lines
   // a phone gives it.
-  const summarized = useMediaQuery(TABLET_QUERY, false);
+  const summarized = useMediaQuery(
+    split ? SUMMARY_SPLIT_QUERY : SUMMARY_QUERY,
+    false,
+  );
   const rows = agents && byUrgency(agents);
   const shown = all ? rows : rows?.slice(0, SHOWN);
   // Were every row to say "not this month", the column would tell nothing.
@@ -429,6 +435,7 @@ function BudgetRow({
       <Badge variant={STATE_BADGE[state]}>{t(BUDGET_STATE[state].key)}</Badge>
     );
   const lines = [
+    [agent.team?.name ?? null],
     [`${usd(spent)} / ${usd(limit)}`, percent === null ? null : `${percent}%`],
     [held],
     split
@@ -471,7 +478,11 @@ function BudgetRow({
       <TableCell variant="numeric">
         {usd(spent)}
         {held === null ? null : (
-          <Text as="span" variant="meta" className="block">
+          <Text
+            as="span"
+            variant="meta"
+            className="ms-auto block w-32 whitespace-normal"
+          >
             {held}
           </Text>
         )}
@@ -490,7 +501,7 @@ function BudgetRow({
         ) : (
           <span className="flex items-center gap-2">
             {/* An empty bar says no more than its 0%. */}
-            <span className="w-30 flex-none">
+            <span className="w-16 flex-none">
               {spent === 0 ? null : (
                 <Meter
                   size="share"
@@ -509,7 +520,9 @@ function BudgetRow({
         {badge}
       </TableCell>
       {ends ? (
-        <TableCell className="text-muted-foreground">{runsOut}</TableCell>
+        <TableCell className="text-muted-foreground">
+          <span className="block w-28 whitespace-normal">{runsOut}</span>
+        </TableCell>
       ) : null}
     </TableRow>
   );
