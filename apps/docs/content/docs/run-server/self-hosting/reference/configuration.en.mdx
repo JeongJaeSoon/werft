@@ -341,7 +341,7 @@ The response server answers Slack mentions and DMs for agents that [answer when 
 | `CONVERSATION_TOPICS_DIR` | response server | `/conversation` | tmpfs path for per-topic temp dirs (required) |
 | `CONVERSATION_STATUS_FILE` | response server | `/tmp/conversation-runtime-status.json` | Healthcheck status file (unhealthy past `200`s) |
 
-An owner disconnects a misbehaving response server on the console's Response servers page (`/conversation-runtimes`). Its turns under way stop, and mentions and DMs not yet answered are tried again.
+An owner disconnects a misbehaving response server on the console's Response servers page (`/settings/workspace/conversation-runtimes`). Its turns under way stop, and mentions and DMs not yet answered are tried again.
 
 1. Check whether the row says "Not responding" and when it last asked.
 2. Press **Disconnect** on that row. The audit log records who did it.
