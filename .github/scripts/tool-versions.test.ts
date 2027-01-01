@@ -263,6 +263,14 @@ describe("the hash a maker's checksum file gives", () => {
   });
   test("is not another file's, nor a shorter or a longer hash", () => {
     expect(sha256In(`${other}  a.zip.sig\n`, "a.zip")).toBeNull();
+    // Other kinds of hash are as long, and may come first.
+    expect(sha256In(`GOST94 (a.zip) = ${other}\n`, "a.zip")).toBeNull();
+    expect(
+      sha256In(
+        `GOST94 (a.zip) = ${other}\nSHA256 (a.zip) = ${hash}\n`,
+        "a.zip",
+      ),
+    ).toBe(hash);
     expect(sha256In(`${hash.slice(1)}  a.zip\n`, "a.zip")).toBeNull();
     expect(sha256In(`${hash}${hash}  a.zip\n`, "a.zip")).toBeNull();
     expect(sha256In("", "a.zip")).toBeNull();
@@ -308,6 +316,12 @@ describe("a new list over the one published last", () => {
     ]);
     expect(next.tools.just).toMatchObject(held.tools.just ?? {});
     expect(next.generated_at).toBe(found.generated_at);
+  });
+
+  test("is the same file when nothing is new, in whatever order it was read", () => {
+    const held = list({ "1.0.0": "a", "1.1.0": "b" });
+    const found = list({ "1.1.0": "b", "1.0.0": "a" });
+    expect(JSON.stringify(merged(held, found))).toBe(JSON.stringify(held));
   });
 
   test("is not made when a version's file has another hash", () => {

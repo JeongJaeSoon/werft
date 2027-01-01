@@ -249,6 +249,12 @@ await works("npm pack", "cd js && npm pack --pack-destination /tmp");
 await works("pip install -r", "pip install -r py/requirements.txt");
 await works("pytest", "cd py && pytest -q", "1 passed");
 await works("go test ./...", "cd go && go test ./...", /^ok\s/m);
+// Its file comes from the one place the Go mirror may send it.
+await works(
+  "the Go a go.mod asks for",
+  "cd go && GOTOOLCHAIN=go1.27.4 go version",
+  "go1.27.4",
+);
 await works("make", "make -C c", "made");
 await works(
   "a Python package with a C extension",
@@ -359,7 +365,7 @@ await rm(join(ROOT, ".tool-versions"), { force: true });
 }
 await toolsFor(
   "the versions a repository names",
-  "nodejs 22\npython 3.12\nruby 3.4.7\nbun 1.3.1\nyq 4.48.1\njust 1.43\npnpm 10.34.11\nyarn 1.22.22\n",
+  "nodejs 22\npython 3.12\nruby 3.4.7\nbun 1.3.1\nyq 4.48.1\njust 1.43\npnpm 10.34.10\nyarn 1.22.22\n",
   {
     node: "22.20.0",
     python: "3.12.12",
@@ -367,7 +373,7 @@ await toolsFor(
     bun: "1.3.1",
     yq: "4.48.1",
     just: "1.43.0",
-    pnpm: "10.34.11",
+    pnpm: "10.34.10",
     yarn: "1.22.22",
   },
 );
@@ -375,7 +381,7 @@ const withTools = `. ${toolCommandsFile(HOME)} &&`;
 await works(
   "each command is the version's",
   `${withTools} node --version && python3 --version && ruby --version && bun --version && yq --version && just --version && pnpm --version && yarn --version`,
-  /^v22\.20\.0\nPython 3\.12\.12\nruby 3\.4\.7 [^\n]+\n1\.3\.1\nyq [^\n]+v4\.48\.1\njust 1\.43\.0\n10\.34\.11\n1\.22\.22$/m,
+  /^v22\.20\.0\nPython 3\.12\.12\nruby 3\.4\.7 [^\n]+\n1\.3\.1\nyq [^\n]+v4\.48\.1\njust 1\.43\.0\n10\.34\.10\n1\.22\.22$/m,
 );
 await works(
   "a virtual environment of the version",
@@ -569,7 +575,7 @@ for (const [tool, command, says] of holds) {
 
 await toolsFor(
   "no version on hold is installed",
-  "nodejs 22.20.0\npnpm 10.34.11\n",
+  "nodejs 22.20.0\npnpm 10.34.10\n",
   { node: "too_new", pnpm: "too_new" },
 );
 
@@ -577,7 +583,7 @@ await toolsFor(
 await as("off");
 await toolsFor(
   "no version is installed with downloads off",
-  "nodejs 22.20.0\npnpm 10.34.11\n",
+  "nodejs 22.20.0\npnpm 10.34.10\n",
   { node: "address_closed", pnpm: "address_closed" },
 );
 await refused(

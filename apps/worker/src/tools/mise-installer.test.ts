@@ -3,10 +3,25 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readlink, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  type AgentError,
+  agentError,
+  agentErrorJson,
+} from "@werft-ai/contracts/agent-error";
 import type { ToolName } from "@werft-ai/system/tools";
 import type { Version } from "./choose.ts";
 import { type ToolInstaller, ToolUnavailable } from "./installer.ts";
 import { miseInstaller } from "./mise-installer.ts";
+
+/** A refusal as the egress proxy writes one on the npm route. */
+const refusal = (error: AgentError) => ({ error: agentErrorJson(error) });
+const asked = { package: "pnpm", version: "10.1.0" };
+const tooNew = agentError("RELEASE_TOO_NEW", {
+  fill: { ...asked, date: "then", days: 7, from: "later", note: "" },
+});
+const malicious = agentError("PACKAGE_MALICIOUS", {
+  fill: { package: "pnpm@10.1.0", advisory: "MAL-1", other: "Others are not" },
+});
 
 const sha256 = createHash("sha256").update("a file").digest("hex");
 const sha512 = createHash("sha512").update("a package").digest();
@@ -220,9 +235,9 @@ describe("a package manager comes from the npm route", () => {
 
   test.each([
     ["no_checksum", 200, { dist: { shasum: "abc" } }],
-    ["too_new", 403, { error: '{"code":"RELEASE_TOO_NEW"}' }],
-    ["refused", 403, { error: '{"code":"PACKAGE_MALICIOUS"}' }],
-    ["address_closed", 403, { error: '{"code":"PACKAGES_OFF"}' }],
+    ["too_new", 403, refusal(tooNew)],
+    ["refused", 403, refusal(malicious)],
+    ["address_closed", 403, refusal(agentError("PACKAGES_OFF"))],
     ["no_such_version", 404, {}],
     ["failed", 503, {}],
   ])("or not at all: %s", async (because, status, body) => {

@@ -69,6 +69,7 @@ worker が外に出る道は egress proxy だけです。単一サーバーで�
 | 通信 | 接続先 | 既定 | オフにする方法 |
 | --- | --- | --- | --- |
 | 公開パッケージ | `registry.npmjs.org`、`rubygems.org`、`proxy.golang.org`、`sum.golang.org`、`pypi.org`、`files.pythonhosted.org`、`index.crates.io`、`static.crates.io`、`repo.maven.apache.org` | 新しい設置ではオン、以前の版から上げた設置ではオフ | エージェントの**外部サイトへのアクセス**で「パッケージの取得」をオフにします |
+| リポジトリに書かれた[ツールのバージョン](/sessions/repository-config#tool-versions) | `nodejs.org`、`github.com` とそこから転送される `release-assets.githubusercontent.com`、`proxy.golang.org` から転送される `storage.googleapis.com`。Werft のツールバージョン一覧にあるファイルと Go のファイルを取得するだけです | 公開パッケージと同じ | 公開パッケージと一緒にオフになります |
 | GitHub Packages | `npm.pkg.github.com`、`rubygems.pkg.github.com` | オフ | token か許可リストを削除します |
 | コンテナイメージ | `ghcr.io`、Compose の PostgreSQL は Docker Hub | オン | 社内ミラーに変えます |
 
@@ -81,7 +82,7 @@ worker が外に出る道は egress proxy だけです。単一サーバーで�
 
 ## Werft サーバーの通信 [#server]
 
-エージェントと関係なくサーバーが始める通信と、外から入ってくるリクエストです。DB、object store、悪意のあるパッケージの一覧のほかは、その連携を設定したときだけ通信します。ファイアウォールを絞るときは、この表のうち設置が使う行だけを開きます。
+エージェントと関係なくサーバーが始める通信と、外から入ってくるリクエストです。DB、object store、悪意のあるパッケージの一覧、ツールバージョンの一覧のほかは、その連携を設定したときだけ通信します。ファイアウォールを絞るときは、この表のうち設置が使う行だけを開きます。
 
 | 方向 | 送信元 | 接続先 | ポート | いつ |
 | --- | --- | --- | --- | --- |
@@ -91,7 +92,7 @@ worker が外に出る道は egress proxy だけです。単一サーバーで�
 | 外向き | api | SSO の OIDC issuer（discovery、key、token） | 通常 `443` | SSO を設定したとき |
 | 外向き | api | `admin.googleapis.com`、`oauth2.googleapis.com`（各アカウントが無効になっているか。読み取りのみ） | `443` | Google ログインサービスの[自動無効化](/run-server/self-hosting/sso#auto-deactivation)を接続したとき。1 時間ごと |
 | 外向き | サーバー | `github.com`、`api.github.com`（App token の発行、アカウント連携、パッケージ token の確認、lockfile と Dependabot アラートの読み取り、GitHub ツールと push） | `443` | GitHub App か GitHub token を登録したとき |
-| 外向き | api | `raw.githubusercontent.com`（悪意のあるパッケージの一覧。取得だけをします。アドレスは [`PACKAGE_ADVISORIES_URL`](/run-server/self-hosting/reference/configuration) で変えます） | `443` | 6 時間ごと。止めても、設置に入っている一覧で止め続けます |
+| 外向き | api | `raw.githubusercontent.com`（悪意のあるパッケージの一覧とツールバージョンの一覧。取得だけをします。アドレスは [`PACKAGE_ADVISORIES_URL`](/run-server/self-hosting/reference/configuration) で変えます） | `443` | 6 時間ごと。止めても、設置に入っている一覧を使い続けます |
 | 外向き | api、slack | `slack.com` | `443` | Slack アプリをインストールしたとき |
 | 外向き | api | `files.slack.com` | `443` | 作業が Slack に添付されたファイルを読むとき、または作ったファイルを上げるとき |
 | 外向き | api | `hooks.slack.com` | `443` | 絵文字で依頼するエージェントを選んだあと、その質問を消すとき |
