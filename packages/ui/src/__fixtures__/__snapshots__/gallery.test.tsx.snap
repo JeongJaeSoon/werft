@@ -551,8 +551,8 @@ exports[`컴포넌트 갤러리 360px 1`] = `
       <ul data-slot="row-list" data-variant="joined" data-framed="true" class="m-0 flex list-none flex-col p-0 [container:werft-rows/inline-size] [&amp;>li:last-child]:border-b-0 [&amp;>li]:border-b overflow-hidden rounded-card bg-card shadow-card">
         <li data-slot="danger-zone-row" class="flex min-h-[var(--werft-row-min-height)] items-center gap-x-3 gap-y-2 px-[var(--werft-row-padding-x)] py-[var(--werft-list-row-padding-y)] has-[[data-slot=row-lines],[data-slot=field-content]]:min-h-[var(--werft-row-lines-min-height)] scroll-mt-4 min-h-(--werft-setting-row-height)! py-(--werft-setting-row-padding-y)! outline-none focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2! [&amp;:has(+[data-slot=setting-row-result])]:border-b-0! relative flex-nowrap has-[>[data-slot=setting-row-press]:active]:bg-hover">
           <span class="flex min-w-0 flex-auto flex-col gap-[var(--werft-row-line-gap)]">
-            <span class="flex min-w-0 flex-wrap items-center gap-x-2">
-              <span id="_id34_-title" class="m-0 font-medium text-control leading-5 line-clamp-2 min-w-0 wrap-anywhere [:lang(ja)_&amp;]:break-normal">팀 삭제</span>
+            <span class="m-0 font-medium text-control leading-5 line-clamp-2 min-w-0 wrap-anywhere [:lang(ja)_&amp;]:break-normal">
+              <span id="_id34_-title">팀 삭제</span>
             </span>
             <span id="_id34_-description" class="text-description text-muted-foreground leading-5 text-pretty wrap-anywhere">팀과 멤버 목록이 지워집니다. 되돌릴 수 없습니다.</span>
           </span>
@@ -567,8 +567,8 @@ exports[`컴포넌트 갤러리 360px 1`] = `
         </li>
         <li data-slot="danger-zone-row" class="flex min-h-[var(--werft-row-min-height)] items-center gap-x-3 gap-y-2 px-[var(--werft-row-padding-x)] py-[var(--werft-list-row-padding-y)] has-[[data-slot=row-lines],[data-slot=field-content]]:min-h-[var(--werft-row-lines-min-height)] scroll-mt-4 min-h-(--werft-setting-row-height)! py-(--werft-setting-row-padding-y)! outline-none focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2! [&amp;:has(+[data-slot=setting-row-result])]:border-b-0! relative flex-nowrap has-[>[data-slot=setting-row-press]:active]:bg-hover">
           <span class="flex min-w-0 flex-auto flex-col gap-[var(--werft-row-line-gap)]">
-            <span class="flex min-w-0 flex-wrap items-center gap-x-2">
-              <span id="_id35_-title" class="m-0 font-medium text-control leading-5 line-clamp-2 min-w-0 wrap-anywhere [:lang(ja)_&amp;]:break-normal">GitHub App 삭제</span>
+            <span class="m-0 font-medium text-control leading-5 line-clamp-2 min-w-0 wrap-anywhere [:lang(ja)_&amp;]:break-normal">
+              <span id="_id35_-title">GitHub App 삭제</span>
             </span>
             <span id="_id35_-description" class="text-description text-muted-foreground leading-5 text-pretty wrap-anywhere">저장소는 clone할 수 없게 됩니다.</span>
           </span>
