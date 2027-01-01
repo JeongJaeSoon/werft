@@ -6,6 +6,7 @@ import {
   type ResourceKind,
 } from "@werft-ai/contracts";
 import type { Caller } from "../access-control/index.ts";
+import { WORKSPACE_MCP_WORKSPACE_REF } from "../extensions/ports/workspace-mcp-store.ts";
 import { onAnothersKey } from "./receipt-agent-refs.ts";
 
 /** What a receipt is on, of either kind its `target_ref` has. */
@@ -73,7 +74,9 @@ function holderIn(result: Record<string, unknown> | null): Target | null {
   const { agent_id: agentId, subject } = result;
   if (typeof agentId === "string") return { kind: "agent", id: agentId };
   if (agentId !== undefined && agentId !== null) return null;
-  if (subject === undefined) return { kind: "workspace", id: "" };
+  if (subject === undefined || subject === WORKSPACE_MCP_WORKSPACE_REF) {
+    return { kind: "workspace", id: "" };
+  }
   if (typeof subject === "string") {
     const [kind, id] = subject.split(":");
     return (kind === "agent" || kind === "user") && id ? { kind, id } : null;
@@ -147,6 +150,15 @@ const toolRulesOrOwnTools: Judge = (reading) => {
   if (subject === undefined && after === undefined) return false;
   return byHolder({ workspace: "workspace.manage", person: true })(reading);
 };
+
+/** How a connection's token ended, which always says whose it was. */
+const tokenEnding: Judge = (reading) =>
+  resultOf(reading)?.subject !== undefined &&
+  byHolder({
+    workspace: "workspace.manage",
+    agent: "workspace.manage",
+    person: true,
+  })(reading);
 
 const read = <const O extends ReceiptOperation>(
   readers: Readers,
@@ -373,12 +385,7 @@ export const RECEIPT_READERS: Record<ReceiptOperation, Readers> = {
     "set_mcp_default_folder",
   ),
   ...read({ workspace: toolRulesOrOwnTools }, "set_workspace_mcp_tools"),
-  ...read(
-    {
-      workspace: either(byHolder({ person: true }), ofWorkspace.workspace),
-    },
-    "revoke_mcp_token",
-  ),
+  ...read({ workspace: tokenEnding }, "revoke_mcp_token"),
   ...read(
     { workspace: either(personInResult, ofWorkspace.workspace) },
     "confirm_mcp_token_revoked",

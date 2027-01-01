@@ -60,11 +60,15 @@ export const SCENES: readonly Scene[] = [
     kind: "api_key",
     result: (self) => ({ agent_id: null, owner_user_id: self }),
   },
-  { name: "워크스페이스", kind: "workspace", result: () => ({ after: {} }) },
+  {
+    name: "워크스페이스",
+    kind: "workspace",
+    result: () => ({ subject: "workspace", after: {} }),
+  },
   {
     name: "워크스페이스, 에이전트의 것",
     kind: "workspace",
-    result: () => ({ agent_id: AGENT }),
+    result: () => ({ subject: `agent:${AGENT}`, agent_id: AGENT }),
   },
   {
     name: "워크스페이스, 자기 것",

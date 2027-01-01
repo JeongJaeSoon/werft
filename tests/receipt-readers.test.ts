@@ -167,6 +167,37 @@ test("the tools a person turned on in their own connection are theirs alone, and
   }
 });
 
+test("how a token ended is read by whose connection it was, and by the owners for an agent's or the workspace's", async () => {
+  const readers = async (result: unknown) => {
+    const told: string[] = [];
+    for (const who of ["primary", "outside"] as const) {
+      const reads = await readsReceipt(
+        onWorkspace({ operation: "revoke_mcp_token", result }),
+        callerOf(who),
+        {
+          did: false,
+          routineAgent: null,
+          allows: async (action, on) =>
+            who === "primary" &&
+            action === "workspace.manage" &&
+            on.id === WORKSPACE,
+        },
+      );
+      if (reads) told.push(who);
+    }
+    return told;
+  };
+  const of = (subject?: unknown) => ({ server_id: "tracker", subject });
+  expect(await readers(of(`user:${PEOPLE.outside}`))).toEqual(["outside"]);
+  expect(await readers(of("workspace"))).toEqual(["primary"]);
+  expect(await readers(of(`agent:${crypto.randomUUID()}`))).toEqual([
+    "primary",
+  ]);
+  for (const unknown of [null, of(), of(null), of("team:1"), of("user:")]) {
+    expect([unknown, await readers(unknown)]).toEqual([unknown, []]);
+  }
+});
+
 test("doing it lets a key read only a start of its own that failed", async () => {
   const whole: string[] = [];
   for (const operation of RECEIPT_OPERATION_VALUES) {
