@@ -15,7 +15,7 @@ import {
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
+const { act, cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const BASE = "/settings/workspace/integrations";
 const SLACK = `${BASE}/slack`;
@@ -159,6 +159,25 @@ describe("Slack과 GitHub 화면의 목차", () => {
     expect(folded("앱에 등록할 주소")).toBe(true);
     await (await setupUser()).click(fold);
     expect(folded("앱 생성 토큰")).toBe(false);
+  });
+
+  test("Slack의 위험 구역은 오너에게만 있다", async () => {
+    let who = admin;
+    const { services } = renderAt(SLACK, {
+      "GET /v1/auth/me": () => who(),
+      ...slack(true),
+    });
+    const danger = { level: 2, name: /^위험 구역/ } as const;
+    await screen.findByRole("heading", danger);
+    // What an owner read stays at hand once they are a member.
+    who = member;
+    await act(() => services.queryClient.refetchQueries({ queryKey: ["me"] }));
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", danger)).toBeNull(),
+    );
+    expect(
+      screen.getByRole("heading", { level: 2, name: "채널" }),
+    ).toBeTruthy();
   });
 
   test("GitHub의 수신 주소는 App이 있으면 고급에 접히고, 없으면 처음부터 보인다", async () => {

@@ -204,6 +204,49 @@ describe("GitHub 연결 › 카드와 설치 표", () => {
     expect(screen.queryByText("GitHub에서 승인") === null).toBe(true);
   });
 
+  type App = NonNullable<Parameters<typeof githubConnection>[0]>;
+  const KEY_UNREAD: App = {
+    key_status: "unknown",
+    check: {
+      state: "failed",
+      reason_code: "github_app_auth_failed",
+      checked_at: "2026-11-01T00:00:00.000Z",
+    },
+  };
+  const SHORT: App = { permissions: { metadata: "read" } };
+  const WAITING: App = {
+    installations: [githubInstallation({ status: "approval_pending" })],
+  };
+  const WORKS: App = { connection_id: crypto.randomUUID(), name: "other" };
+  test.each<[string, App[], string]>([
+    ["확인하지 못한 App뿐", [KEY_UNREAD], "확인 못 함"],
+    ["권한이 모자란 App뿐", [SHORT], "권한 추가 필요"],
+    ["승인을 기다리는 App뿐", [WAITING], "승인 대기 1곳"],
+    ["확인된 App도 있음", [KEY_UNREAD, WORKS], "연결됨"],
+    [
+      "GitHub가 키를 거절한 App이 있음",
+      [{ key_status: "rejected" }, WORKS],
+      "GitHub 인증 실패",
+    ],
+  ])(
+    "머리의 상태는 확인된 App이 있을 때만 연결됨이다: %s",
+    async (_, apps, says) => {
+      renderAt(
+        PATH,
+        routes(settingsWith(apps.map((app) => githubConnection(app)))),
+      );
+      await screen.findByRole("heading", { level: 2, name: "기능" });
+      const head = screen
+        .getByRole("heading", { level: 1, name: "GitHub" })
+        .closest("[data-slot=page-header]");
+      const states = Array.from(
+        head?.querySelectorAll("[data-slot=status-text]") ?? [],
+        (state) => state.textContent,
+      );
+      expect(states).toEqual([says]);
+    },
+  );
+
   test("없애야 할 것이 화면에 없다", async () => {
     renderAt(PATH, routes(twoAccounts()));
     await installationTable();
@@ -230,7 +273,8 @@ describe("GitHub 연결 › App 목록과 GitHub 링크", () => {
       screen.getAllByRole("link", { name: /GitHub에서 권한 추가/ }),
     ).toHaveLength(1);
     expect(hrefs()).toEqual([PERMISSIONS_URL]);
-    expect(screen.getByText("권한 추가 필요")).toBeDefined();
+    // At the head, and on the App's row.
+    expect(screen.getAllByText("권한 추가 필요")).toHaveLength(2);
   });
 
   test("PR 소식을 바로 받는 데 빠진 권한과 이벤트가 App 행에 보이고, 고칠 곳은 한 번만 링크한다", async () => {
@@ -334,7 +378,8 @@ describe("GitHub 연결 › App 목록과 GitHub 링크", () => {
       { ceiling: { ...githubSettings().ceiling, actions: true } },
     );
     renderAt(PATH, routes(pending));
-    expect(await screen.findByText("승인 대기 1곳")).toBeDefined();
+    // At the head, and on the App's row.
+    expect(await screen.findAllByText("승인 대기 1곳")).toHaveLength(2);
     expect(
       screen.getByText(/acme의 owner가 승인하면 .*기다리는 승인: Issues 쓰기/),
     ).toBeDefined();
