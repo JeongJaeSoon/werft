@@ -20,7 +20,7 @@ AWS S3 없이 내 컴퓨터의 kind 클러스터나 Linux 서버의 Docker Compo
 | 경로 | 필수 도구와 환경 |
 | --- | --- |
 | kind harness (checkout) | Docker, `kind`, `helm` 3, `kubectl`, `git`, Bun 1.4.5 |
-| kind 게시 chart (checkout 없음) | Docker, `kind`, `helm` 3, `kubectl`, `curl`, `openssl` |
+| kind 게시 chart (checkout 없음) | Docker, `kind`, `helm` 3, `kubectl`, `curl`, `jq`, `openssl` |
 | Linux Compose + LocalStack | Linux(`x86_64`·`arm64`), Docker 28+, Compose 2.24.6+, `jq`, `curl`, `openssl` |
 
 `ghcr.io`와 Docker Hub에서 로그인 없이 이미지를 받을 수 있어야 하고, `api.anthropic.com`과 `github.com`에 닿아야 한다.
@@ -66,10 +66,11 @@ kubectl -n werft create secret generic werft-test-postgres \
   --from-file=POSTGRES_PASSWORD="$SECRETS/POSTGRES_PASSWORD"
 ```
 
-2. [배포 패키지](/run-server/self-hosting/reference/packages)에서 chart 버전을 골라 DB와 LocalStack을 띄운다. 받은 chart에 `examples/`가 없으면 [examples가 없는 chart](#examples가-없는-chart)를 따른다.
+2. 최신 릴리스의 chart 버전을 읽어 DB와 LocalStack을 띄운다. 다른 판을 쓰려면 `VERSION`에 [배포 패키지](/run-server/self-hosting/reference/packages)의 chart 버전을 직접 넣는다. 받은 chart에 `examples/`가 없으면 [examples가 없는 chart](#examples가-없는-chart)를 따른다.
 
 ```bash
-VERSION='<published-chart-version>'
+VERSION="$(curl -fsSL https://api.github.com/repos/JeongJaeSoon/werft/releases/latest | jq -er '.tag_name | ltrimstr("v")')"
+echo "$VERSION"
 helm pull oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" --untar --untardir werft-chart
 cp werft-chart/werft/examples/test-deps.yaml werft-chart/werft/examples/values-test.yaml .
 kubectl -n werft apply -f test-deps.yaml
@@ -91,11 +92,12 @@ kubectl -n werft create secret generic werft --from-file="$SECRETS"
 rm -r "${SECRETS:?}"
 ```
 
-4. chart를 설치한다.
+4. chart를 설치한다. `CONSOLE_ORIGIN`은 브라우저로 콘솔을 여는 주소이고, 아래 [확인](#확인)의 port-forward 주소와 같아야 한다.
 
 ```bash
 helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
-  --namespace werft -f values-test.yaml --timeout 10m
+  --namespace werft -f values-test.yaml --timeout 10m \
+  --set-string api.extraEnv.CONSOLE_ORIGIN=http://127.0.0.1:13000
 ```
 
 ## 4. Linux에서 LocalStack으로 Compose 시험

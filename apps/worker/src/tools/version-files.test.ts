@@ -97,6 +97,11 @@ test("[보안] no command a file holds is run to read its version", async () => 
     expect(wanted).toEqual([]);
   }
   expect(await Bun.file(ran).exists()).toBe(false);
+  for (const name of [".werft/config.yaml", "mise.toml", ".mise.toml"]) {
+    expect(read(name, hostile[name] ?? "")).toEqual([
+      { tool: "node", because: "runs_code" },
+    ]);
+  }
 });
 
 describe("which file's version counts", () => {

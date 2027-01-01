@@ -20,6 +20,8 @@ export type LoginSettingsRecord = {
     email: string | null;
     /** The primary owner can sign in with a password now. */
     ready: boolean;
+    /** The primary owner's sign-ins are blocked. */
+    blocked: boolean;
   };
   /** How many providers are on. */
   enabledProviders: number;

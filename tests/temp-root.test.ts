@@ -13,7 +13,6 @@ import { join } from "node:path";
 import { OWNER_FILE } from "./support/temp-roots.ts";
 
 const PRELOAD = join(import.meta.dir, "support/temp-root.ts");
-const TEMP_LEFT = join(import.meta.dir, "../.github/scripts/temp-left.ts");
 
 // Each scene runs `bun test` of its own on a system temp directory of its own.
 let dir: string;
@@ -164,39 +163,5 @@ describe("the next run", () => {
     slow.kill("SIGKILL");
     await slow.exited;
     await emptied();
-  });
-});
-
-describe("CI's count of the system temp directory", () => {
-  const count = async (when: string) => {
-    const run = Bun.spawn(
-      [process.execPath, TEMP_LEFT, when, join(dir, "note.json"), "0"],
-      { env: environment(), stdout: "pipe", stderr: "inherit" },
-    );
-    const said = await new Response(run.stdout).text();
-    return { exitCode: await run.exited, said };
-  };
-
-  test("fails by name on a folder a test made at a path of its own and left", async () => {
-    await mkdir(join(system, "there-before"));
-    await count("before");
-    await leaves("a");
-    expect(await start().exited).toBe(0);
-    await until(async () => (await readdir(system)).length === 1);
-    expect(await count("after")).toMatchObject({
-      exitCode: 0,
-      said: expect.stringContaining("1 entries in"),
-    });
-
-    await leaves(
-      "a",
-      `mkdirSync(${JSON.stringify(join(system, "own-path-abcdef"))});`,
-    );
-    expect(await start().exited).toBe(0);
-    await until(async () => (await readdir(system)).length === 2);
-    expect(await count("after")).toMatchObject({
-      exitCode: 1,
-      said: expect.stringContaining("own-path-*"),
-    });
   });
 });

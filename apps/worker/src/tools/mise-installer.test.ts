@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readlink, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -259,9 +260,10 @@ describe("a tool that is not installed", () => {
     // What the route answers goes into a lock: only a version and a hash do.
     ["failed", 200, { version: "../1", file: "x", sha256 }],
     ["failed", 200, { version: "1.60.0", file: "x", sha256: "none" }],
-  ])("says why: %s", async (because, status, body) => {
+  ])("says why, and mise is not run: %s", async (because, status, body) => {
     const made = await installer({ [route]: { status, body } });
     expect(await why(made.install("just", "1.60.0"))).toBe(because);
+    expect(existsSync(join(folder, "kept/arguments"))).toBe(false);
   });
 
   test("is one whose maker publishes no checksum, and nothing is asked for", async () => {

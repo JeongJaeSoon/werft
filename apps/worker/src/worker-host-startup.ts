@@ -203,6 +203,7 @@ export class WorkerStartup {
         | "allowRules"
         | "allowRulesLeftOut"
         | "privateRepositories"
+        | "privateRepositoriesLeftOut"
         | "repositoryEnvironments"
         | "repositoryGuides"
       >
@@ -218,6 +219,14 @@ export class WorkerStartup {
     const attached = gateway.attachedEnvironment?.bind(gateway);
     const known = gateway.privateRepositories?.bind(gateway);
     const written = gateway.allowRules?.bind(gateway);
+    const leftOut =
+      (what: "allow_rules" | "private_repositories") => (count: number) => {
+        if (count > 0)
+          this.deps.logger.warn(`worker.${what}.left_out`, {
+            left_out: count,
+            reason: "no_room",
+          });
+      };
     const gitEnvironment = this.deps.options.gitEnvironment?.(claim);
     const egressTrust = await this.deps.options.egressTrust?.(claim);
     const environments = sessionEnvironments(claim.session_environment);
@@ -244,19 +253,14 @@ export class WorkerStartup {
             allowRules: async () =>
               (await written({ ...this.deps.scope })).rules,
             // Their number alone: the rules are the owners' own words.
-            allowRulesLeftOut: (count: number) => {
-              if (count > 0)
-                this.deps.logger.warn("worker.allow_rules.left_out", {
-                  left_out: count,
-                  reason: "no_room",
-                });
-            },
+            allowRulesLeftOut: leftOut("allow_rules"),
           }),
       ...(known === undefined
         ? {}
         : {
             privateRepositories: async () =>
               (await known({ ...this.deps.scope })).repositories,
+            privateRepositoriesLeftOut: leftOut("private_repositories"),
           }),
       ...(gitEnvironment === undefined ? {} : { gitEnvironment }),
       ...(egressTrust === undefined ? {} : { egressTrust }),

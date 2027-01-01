@@ -633,6 +633,10 @@ export type HeartbeatResult =
       controlPending: boolean;
       /** The vulnerable versions its session added that its agent is told of. */
       packageNotices?: PackageNotice[];
+      /** Someone who asked this attempt for a turn may not ask any more. */
+      askerGone?: true;
+      /** Their ended turns, by sequence, while another turn is open. */
+      stopWorkOf?: string[];
     }
   | { outcome: "token_refused"; refusal: TokenRefusal }
   | FenceRejection;

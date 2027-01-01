@@ -415,6 +415,7 @@ export class ClaudeAgentRuntime implements AgentRuntime {
       allowRules,
       allowRulesLeftOut,
       privateRepositories,
+      privateRepositoriesLeftOut,
       repositoryEnvironments,
       repositoryGuides,
       takeNotes,
@@ -432,6 +433,9 @@ export class ClaudeAgentRuntime implements AgentRuntime {
           ...(allowRules === undefined ? {} : { allowRules }),
           ...(allowRulesLeftOut === undefined ? {} : { allowRulesLeftOut }),
           ...(privateRepositories === undefined ? {} : { privateRepositories }),
+          ...(privateRepositoriesLeftOut === undefined
+            ? {}
+            : { privateRepositoriesLeftOut }),
           ...(endsTurn === undefined ? {} : { endsTurn }),
           ...(commandEnded === undefined ? {} : { commandEnded }),
           ...(toolRan === undefined ? {} : { toolRan }),

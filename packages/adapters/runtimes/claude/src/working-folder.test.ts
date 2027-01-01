@@ -59,6 +59,10 @@ describe("workingFolder", () => {
 });
 
 describe("the folder a person is asked about", () => {
+  // No folder on disk: the system's temp path can be too long for the rules.
+  const base = "/gone";
+  const workspace = "/gone/workspace";
+
   /** The gates of a run, and what it asked people. */
   function gates() {
     const asked: PermissionRequest[] = [];

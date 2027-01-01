@@ -22,6 +22,23 @@ An uploaded version is approved by an owner other than the person who uploaded i
 
 Until you approve a new version, the previous one stays current.
 
+### Version states [#version-states]
+
+| State | Meaning |
+| --- | --- |
+| **Awaiting review** | Cannot be used yet. For a repository skill only the newest version waits |
+| **Approved** | Can be attached to agents. Approving a version with a higher number than the current one makes it current |
+| **Rejected** | Cannot be attached. Agents it is already attached to cannot start new sessions |
+| **Superseded** | A higher version was approved while this one waited. An uploaded one can still be approved later, but it does not become current |
+
+### Go back to an earlier version [#revert]
+
+1. Open the current version in the skill's **Versions**.
+2. Click **Reject**. The approved version just before it becomes current.
+3. On agents attached to the rejected version itself, pick another version.
+
+For an uploaded skill, a signed-in owner can also go back through the API ([`revertSkill`](/reference/http-api/workspace-settings/revertSkill)). That does not reject the version.
+
 ## Attach skills to an agent [#attach-skills]
 
 Workspace owners and the agent's managers attach or block skills for each agent.

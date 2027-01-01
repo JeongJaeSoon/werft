@@ -258,6 +258,7 @@ wait_for "/v1/receipts/$(echo "$question_answer" | jq -r .receipt_id)" .status s
 */}
 
 - 응답은 `202`와 receipt다. 에이전트가 답을 받으면 receipt가 `succeeded`가 된다.
+- `waiting_for`는 같은 턴(`group`)에서 아직 답을 기다리는 요청의 수다. 일시 정지된 세션은 이 수가 0이 되면 이어지고, 그 답의 `resumed`가 `true`다([답이 늦을 때](/sessions/lifecycle#parked-requests)).
 - `409 REQUEST_EXPIRED`: 이미 답했거나 시간이 지나 닫힌 요청이다.
 
 ## 4. 메시지 보내기와 turn 상태 보기

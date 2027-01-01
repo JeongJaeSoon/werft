@@ -178,6 +178,49 @@ test("a link is followed inside the repository and never out of it, and none is 
   });
 });
 
+test("[보안] a skill whose tree was made by hand to write beside its folder is not laid out", async () => {
+  const { home, workspace } = isolated;
+  const tree = async (entries: string) => {
+    const child = Bun.spawn(["git", "mktree"], {
+      cwd: workspace,
+      env: { HOME: home, PATH: process.env.PATH },
+      stdin: new Blob([entries]),
+    });
+    return (await new Response(child.stdout).text()).trim();
+  };
+  await commit({ "a.md": skill("description: a") });
+  const file = (await git(workspace, "rev-parse", "HEAD:a.md")).trim();
+  const above = await tree(`100644 blob ${file}\tbeside.md\n`);
+  const bad = await tree(
+    `100644 blob ${file}\tSKILL.md\n040000 tree ${above}\t..\n`,
+  );
+  const good = await tree(`100644 blob ${file}\tSKILL.md\n`);
+  const skills = await tree(
+    `040000 tree ${bad}\tbad\n040000 tree ${good}\tgood\n`,
+  );
+  const claude = await tree(`040000 tree ${skills}\tskills\n`);
+  const root = await tree(`040000 tree ${claude}\t.claude\n`);
+  const made = await git(workspace, "commit-tree", root, "-m", "by hand");
+  const all = guides();
+  await all.take(
+    {
+      id: "web",
+      url: "https://github.com/acme/web.git",
+      own: true,
+      registered: [],
+    },
+    { commit: made.trim() },
+    new AbortController().signal,
+  );
+  const [guide] = all.all();
+  expect(guide?.skills.map(({ name }) => name)).toEqual(["good"]);
+  expect(guide?.skillsLeftOut).toEqual([
+    { name: "bad", because: "one of its paths leads out of its folder" },
+  ]);
+  const laidOut = dirname(dirname(guide?.skills[0]?.path ?? ""));
+  expect(existsSync(join(laidOut, "beside.md"))).toBe(false);
+});
+
 test("what cannot be handed over is named with its reason, and the rest is there all the same", async () => {
   const guide = await guideOf({
     "AGENTS.md": "x".repeat(256 * 1024 + 1),

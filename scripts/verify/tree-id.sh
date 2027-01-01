@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # What the images are built from: HEAD plus a digest of uncommitted changes
-# (tracked diffs and untracked files), the verify skill and its scripts excluded
-# (github-sandbox/ stays in: the derived worker builds from it).
+# (tracked diffs and untracked files), the verify skill and the files right under
+# scripts/verify excluded.
 #   tree-id.sh <repo>
 set -euo pipefail
 cd "$1"

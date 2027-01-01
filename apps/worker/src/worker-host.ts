@@ -42,6 +42,7 @@ import {
 import { claimScope, type WorkerCheckpointPort } from "./checkpoint.ts";
 import { LEASE_SAFETY_MARGIN_MS } from "./config.ts";
 import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
+import { EarlierWork } from "./earlier-work.ts";
 import { EventPublisher } from "./event-publisher.ts";
 import { Heartbeat } from "./heartbeat.ts";
 import { agentsMdPreface } from "./instruction-files.ts";
@@ -93,6 +94,7 @@ import {
   inputUuid,
   limitTerminal,
   logFinalized,
+  logInterruptStage,
   MEMORY_HARVEST_BUDGET_MS,
   RELEASE_RESERVE_MS,
   type RuntimeWarning,
@@ -116,7 +118,7 @@ import {
 import { WakeupNotices } from "./worker-host-wakeups.ts";
 import { WorkspaceQuota } from "./workspace-quota.ts";
 import { sealBeforeRelease } from "./workspace-reuse.ts";
-import { captureBudgetMs } from "./yield-preflight.ts";
+import { captureBudgetMs, withinCaptureBudget } from "./yield-preflight.ts";
 
 export type { WorkerLogger };
 export {
@@ -220,6 +222,7 @@ export class WorkerHost {
   private readonly startup: WorkerStartup;
   private readonly approvals: TurnApprovals;
   private readonly owedCapture: OwedCapture;
+  private earlierWork: EarlierWork | undefined;
   private readonly wakeups: WakeupNotices;
 
   constructor(options: WorkerHostOptions) {
@@ -512,6 +515,16 @@ export class WorkerHost {
       requestOf: (localId) => this.pending?.requestOf(localId),
       enqueue: (...audit) => publisher.audit(...audit),
     });
+    this.earlierWork = new EarlierWork({
+      attemptId: this.scope.attempt_id,
+      engines: this.options.engines,
+      logger: this.logger,
+      publisher,
+      stopWaitMs: this.options.outsideTurnCheckpoint?.stopSignalWaitMs,
+      openTurn: () =>
+        this.turn?.closed === false && !this.turn.cut ? this.turn.turnId : null,
+      sleep: (ms) => this.sleep(ms),
+    });
     this.heartbeat = new Heartbeat({
       gateway: this.options.gateway,
       scope: () => this.scope,
@@ -535,6 +548,11 @@ export class WorkerHost {
           not_found_beats: beats,
         }),
       onControlPending: () => this.pending?.poll(true),
+      onStopWorkOf: (turns) => {
+        if (this.engine !== undefined && this.stopping === undefined) {
+          void this.earlierWork?.stop(this.engine, turns);
+        }
+      },
       transcript: () => transcriptReportOf(this.checkpoints, this.mirrorError),
     });
     this.options.gateway.holdWhile?.(() => this.ownershipUnconfirmed);
@@ -1458,6 +1476,12 @@ export class WorkerHost {
       ].filter((line) => line !== undefined);
       const message = [...lines, input.message].join("\n\n");
       const words = { message, note: input.clock_note };
+      await this.untilAbandoned(
+        this.earlierWork?.turnStarts(
+          run,
+          this.owedCapture.lastFinalizedTurnId,
+        ) ?? Promise.resolve(),
+      );
       await this.deliver(run, turn, words, checking);
       if (turn.sent) {
         this.wakeups.lineSent();
@@ -1922,12 +1946,19 @@ export class WorkerHost {
             // none. Any other turn fails the worker, and its budget above
             // starts the drain that ends the wait.
             interrupted
-              ? this.withinCaptureBudget(
-                  capturing,
-                  turnId,
-                  interruptTurn,
-                  finishInterruptCapture,
-                )
+              ? withinCaptureBudget(capturing, {
+                  budgetMs: captureBudgetMs(
+                    this.options.timeouts,
+                    this.abandonsAt,
+                  ),
+                  logger: this.logger,
+                  about: {
+                    session_id: this.scope.session_id,
+                    turn_id: turnId,
+                    control_id: interruptTurn?.controlId ?? null,
+                  },
+                  finishCapture: finishInterruptCapture,
+                })
               : capturing,
           );
         } finally {
@@ -2459,7 +2490,12 @@ export class WorkerHost {
 
   private parkBlockedNow(run: AgentRun, turn: Turn) {
     const { pending, mirrorError } = this;
-    return parkBlockedNow({ run, turn, pending, mirrorError });
+    const blocked = parkBlockedNow({ run, turn, pending, mirrorError });
+    if (blocked !== undefined || !this.earlierWork?.beingStopped) {
+      return blocked;
+    }
+    // A process still ending would have the park's capture refused.
+    return { lasting: false, reason: "Earlier work is still being stopped" };
   }
 
   private parkBlocker(run: AgentRun, turn: Turn) {
@@ -2555,52 +2591,6 @@ export class WorkerHost {
     });
   }
 
-  /**
-   * A capture for an interrupted turn, bounded by a budget of its own that
-   * starts once the engine has stopped: the interrupt's effect is already
-   * recorded (engine_stopped), so the capture no longer shares its grace. One
-   * that fails or runs late counts as no checkpoint; a lease it takes after
-   * that is let go as soon as it arrives, since nothing will commit what it
-   * guards. A drain already under way can only cut it shorter
-   * (untilAbandoned).
-   */
-  private withinCaptureBudget(
-    capturing: Promise<Captured>,
-    turnId: string,
-    turn: Turn | undefined,
-    finishCapture: (fields: Record<string, unknown>) => void,
-  ): Promise<Captured> {
-    const none: Captured = { lease: null, ref: null, failed: true };
-    const tolerant = capturing.then(
-      (captured) => captured,
-      (error: unknown): Captured => {
-        this.logger.warn("worker.checkpoint.failed", {
-          session_id: this.scope.session_id,
-          turn_id: turnId,
-          control_id: turn?.controlId ?? null,
-          reason: describe(error),
-        });
-        return none;
-      },
-    );
-    const budgetMs = captureBudgetMs(this.options.timeouts, this.abandonsAt);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<Captured>((resolve) => {
-      timer = setTimeout(() => {
-        finishCapture({ budget_ms: budgetMs, outcome: "timeout" });
-        this.logger.warn("worker.checkpoint.late", {
-          session_id: this.scope.session_id,
-          turn_id: turnId,
-          control_id: turn?.controlId ?? null,
-          budget_ms: budgetMs,
-        });
-        tolerant.then(({ lease }) => lease?.release());
-        resolve(none);
-      }, budgetMs);
-    });
-    return Promise.race([tolerant, late]).finally(() => clearTimeout(timer));
-  }
-
   private interruptGraceMs(): number {
     return this.options.timeouts.interruptGraceMs ?? INTERRUPT_GRACE_MS;
   }
@@ -2610,17 +2600,8 @@ export class WorkerHost {
     stage: string,
     fields: Record<string, unknown> = {},
   ): void {
-    this.logger.info("worker.turn.interrupt.stage", {
-      ...fields,
-      session_id: this.scope.session_id,
-      turn_id: turn.turnId,
-      control_id: turn.controlId ?? null,
-      stage,
-      elapsed_ms:
-        turn.interruptStartedAt === undefined
-          ? null
-          : Math.round(performance.now() - turn.interruptStartedAt),
-    });
+    const { session_id } = this.scope;
+    logInterruptStage(this.logger, session_id, turn, stage, fields);
   }
 
   /**

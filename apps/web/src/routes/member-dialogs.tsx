@@ -16,7 +16,7 @@ import {
 import type { ReactNode } from "react";
 import { memberDepartureQuery, queryKeysOf } from "../api/queries.ts";
 import { roleLabel } from "../auth/guard.tsx";
-import { NO_OTHER_WAY } from "../components/company-account-apart.tsx";
+import { isStuck, WayForStuck } from "../components/company-account-apart.tsx";
 import { useNotify } from "../components/toast.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 
@@ -162,7 +162,8 @@ function LeftToSee({ member }: { readonly member: MemberRow }) {
 
 function Returning({ member }: { readonly member: MemberRow }) {
   const { t } = useI18n();
-  const { new_account: anew, way_in: wayIn } = member.company_account ?? {};
+  const account = member.company_account;
+  const { new_account: anew, way_in: wayIn } = account ?? {};
   const teams = member.teams?.map((team) => team.name).join(", ");
   return (
     <>
@@ -173,15 +174,22 @@ function Returning({ member }: { readonly member: MemberRow }) {
             : roleLabel(t, member.role as WorkspaceRole),
         })}
       </Line>
-      {anew || wayIn ? (
+      {account && (anew || wayIn) ? (
         <span className="my-3 block text-foreground [overflow-wrap:anywhere]">
-          {t(
-            wayIn === "none" || wayIn === "earlier"
-              ? NO_OTHER_WAY[wayIn]
-              : anew
+          {isStuck(account) ? (
+            <WayForStuck account={account} off />
+          ) : (
+            t(
+              anew
                 ? "members.companyAccount.notLinked"
                 : "members.companyAccount.connects",
+            )
           )}
+        </span>
+      ) : null}
+      {member.departure?.slack_deactivated ? (
+        <span className="my-3 block text-foreground">
+          {t("members.enableSlackOff")}
         </span>
       ) : null}
       {teams === undefined ? null : (
@@ -197,6 +205,77 @@ function Returning({ member }: { readonly member: MemberRow }) {
         {wayIn === "none" ? null : <Line>{t("members.enableReconnect")}</Line>}
       </span>
     </>
+  );
+}
+
+/** What a phone's two lines of a member have no room for, each in full. */
+export function MemberDetailsDialog({
+  member,
+  standing,
+  open,
+  onClose,
+  returnFocus,
+}: {
+  readonly member: MemberRow | undefined;
+  readonly standing:
+    | {
+        readonly state: ReactNode;
+        readonly notes: readonly ReactNode[];
+        readonly lastSeen: ReactNode;
+        readonly teams: string | undefined;
+      }
+    | undefined;
+  readonly open: boolean;
+  readonly onClose: () => void;
+  readonly returnFocus: () => void;
+}) {
+  const { t } = useI18n();
+  const facts: [MessageKey, ReactNode][] = [
+    [
+      "members.column.status",
+      [standing?.state, ...(standing?.notes ?? [])].map((line, at) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a member's notes keep their order
+        <Line key={at}>{line}</Line>
+      )),
+    ],
+    ["members.column.email", member?.email],
+    // An older server names no teams: that is not "none".
+    [
+      "members.column.teams",
+      standing?.teams === "" ? t("members.noTeams") : standing?.teams,
+    ],
+    ["members.column.lastSeen", standing?.lastSeen],
+  ];
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <DialogContent
+        aria-describedby={undefined}
+        closeLabel={t("common.close")}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          returnFocus();
+        }}
+      >
+        <DialogTitle>{member?.display_name}</DialogTitle>
+        <dl className="flex flex-col gap-3">
+          {facts.map(([name, value]) =>
+            value ? (
+              <div key={name}>
+                <dt className="text-description text-muted-foreground">
+                  {t(name)}
+                </dt>
+                <dd className="[overflow-wrap:anywhere]">{value}</dd>
+              </div>
+            ) : null,
+          )}
+        </dl>
+      </DialogContent>
+    </Dialog>
   );
 }
 

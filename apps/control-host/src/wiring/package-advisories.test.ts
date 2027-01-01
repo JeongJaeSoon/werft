@@ -224,7 +224,9 @@ describe("the tool version list", () => {
   });
   const tools = (at: number, just: Record<string, ReturnType<typeof line>>) =>
     packToolVersions({ generated_at: DAY(at), tools: { just } });
-  const held = tools(2, { "1.0.0": line("1.0.0") });
+  const all = ["1.0.0", "0.9.0", "0.8.0", "0.7.0"];
+  const every = Object.fromEntries(all.map((one) => [one, line(one)]));
+  const held = tools(2, every);
 
   /** The list in use once `published` was looked at. */
   async function after(published: () => Uint8Array) {
@@ -258,7 +260,11 @@ describe("the tool version list", () => {
     ["cannot be had", unreachable],
     [
       "[보안] gives a version it holds another hash",
-      () => tools(3, { "1.0.0": line("1.0.0", "other") }),
+      () => tools(3, { ...every, "1.0.0": line("1.0.0", "other") }),
+    ],
+    [
+      "lost more than half of a tool's versions",
+      () => tools(3, { "1.0.0": line("1.0.0") }),
     ],
   ])(
     "stays the image's when the published one %s, with one warning",

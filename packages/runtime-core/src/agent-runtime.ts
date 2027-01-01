@@ -403,6 +403,8 @@ export type RuntimeStart = {
    * judges a call takes any other for public. Absent, all are.
    */
   privateRepositories?: () => Promise<readonly string[]>;
+  /** How many of those had no room and were not named, when that changes. */
+  privateRepositoriesLeftOut?: (count: number) => void;
 };
 
 export type RepositoryEnvironment = {

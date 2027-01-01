@@ -258,6 +258,7 @@ wait_for "/v1/receipts/$(echo "$question_answer" | jq -r .receipt_id)" .status s
 */}
 
 - 応答は `202` と receipt です。エージェントが答えを受け取ると receipt が `succeeded` になります。
+- `waiting_for` は、同じターン（`group`）でまだ回答を待っているリクエストの数です。一時停止したセッションはこの数が 0 になると続き、その回答の `resumed` は `true` になります（[回答が遅いとき](/sessions/lifecycle#parked-requests)）。
 - `409 REQUEST_EXPIRED`: すでに答えたか、時間切れで閉じたリクエストです。
 
 ## 4. メッセージを送って turn の状態を読む
