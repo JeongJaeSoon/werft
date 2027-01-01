@@ -91,7 +91,7 @@ import {
 } from "./session-figures.ts";
 import {
   rootKindIn,
-  type TalkColumns,
+  type TalkRow,
   talkCost,
   talkFigures,
   talkFrom,
@@ -151,7 +151,7 @@ function talkInPeriod(filter: UsageSummaryFilter, since: SQL, until: SQL) {
     AND ${talkedBy(filter)}`;
 }
 
-type BreakdownRow = Partial<TalkColumns> & BreakdownFiguresRow;
+type BreakdownRow = Partial<TalkRow> & BreakdownFiguresRow;
 
 // What a row counts under, read alike from the sessions, the rollup and the
 // conversation calls: the agent, the person who started the session or
@@ -704,10 +704,11 @@ function groupRules(
 }
 
 // The model breakdown alone selects no talk columns.
+const withTalk = (row: BreakdownRow): row is BreakdownRow & TalkRow =>
+  row.talk_cost_usd !== undefined;
+
 function conversationOfRow(row: BreakdownRow) {
-  return row.talk_cost_usd === undefined
-    ? {}
-    : { conversation: talkOf(row as TalkColumns) };
+  return withTalk(row) ? { conversation: talkOf(row) } : {};
 }
 
 function counted(condition: SQL | undefined) {

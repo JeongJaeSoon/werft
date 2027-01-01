@@ -59,7 +59,7 @@ export const talkFigures = sql.join(
 
 type TalkSplit = (typeof TALK_SPLITS)[number][0];
 
-export type TalkColumns = {
+export type TalkRow = {
   talk_call_count: number;
   talk_cost_usd: string;
   talk_incomplete: number;
@@ -82,7 +82,7 @@ export const talkSelect = sql.join(
   sql`, `,
 );
 
-export function talkOf(row: TalkColumns): UsageConversationCostRecord {
+export function talkOf(row: TalkRow): UsageConversationCostRecord {
   return {
     callCount: row.talk_call_count,
     costUsd: row.talk_cost_usd,
