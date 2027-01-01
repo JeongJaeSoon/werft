@@ -165,6 +165,14 @@ const judged = async (sessionId: string) =>
       .from(achievementJudgments)
       .where(eq(achievementJudgments.sessionId, sessionId))
   ).length;
+/** Each row that wakes a session or posts to Slack. */
+const stirred = async () =>
+  (
+    await client.query(
+      `SELECT (SELECT count(*) FROM turns) AS turns, (SELECT count(*) FROM events) AS events,
+        (SELECT count(*) FROM slack_outbox) AS posts, (SELECT count(*) FROM attempts) AS attempts`,
+    )
+  ).rows;
 const closes = () => createPostgresTaskCloses(db).closeOnPullRequests(100);
 const counted = async () => {
   const { prCount, mergedPrCount, closedPrCount } =
@@ -223,6 +231,7 @@ describe("a pull request whose state was never read", () => {
     "read as %s it is an outcome with that state, and no news",
     async (state) => {
       const { sessionId, url } = await opened("github_pull_request_unread");
+      const before = await stirred();
       expect(await read(sessionId, state)).toBe(true);
       expect(await listed(sessionId)).toEqual([[url, state]]);
       expect(await rowsOf(sessionId)).toMatchObject([
@@ -235,6 +244,7 @@ describe("a pull request whose state was never read", () => {
       ]);
       expect(await judged(sessionId)).toBe(0);
       expect(await closes()).toBe(0);
+      expect(await stirred()).toEqual(before);
     },
   );
 
