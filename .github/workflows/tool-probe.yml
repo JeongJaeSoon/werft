@@ -18,7 +18,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          time bun .github/scripts/tool-versions.ts --out first.gz --attested 40
+          time bun .github/scripts/tool-versions.ts --out first.gz
           ls -l first.gz
       - name: Again over it, with nothing but attestations new
         env:
