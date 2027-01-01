@@ -332,6 +332,35 @@ export const memoryMoves = pgTable(
   ],
 );
 
+// What the last look through a file's text for secrets found, by the numbers of
+// its lines: never a value, nor anything made of one. It is of `revision`
+// alone, and a file with no row, or whose row is of an earlier revision or of
+// other rules, is looked through next.
+export const memorySecretScans = pgTable(
+  "memory_secret_scans",
+  {
+    documentId: uuid("document_id")
+      .primaryKey()
+      .references(() => memoryDocuments.id, { onDelete: "cascade" }),
+    revision: integer().notNull(),
+    /** `secretRulesVersion`; empty for lines that were only carried along. */
+    rules: text().notNull(),
+    found: integer().array().notNull(),
+    /** Those of its lines somebody was sent a notice of. */
+    told: integer().array().notNull().default(sql`'{}'::integer[]`),
+    /** When it is next looked at whom to tell of what is not told yet. */
+    tellAfter: timestamp("tell_after", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "memory_secret_scans_arrays_check",
+      sql`${oneDimensional(table.found)} AND ${oneDimensional(table.told)}`,
+    ),
+  ],
+);
+
 // The deletion records in the bucket that this database has carried out: one
 // that is not here was written after the backup the database came from.
 export const appliedDeletionRecords = pgTable("applied_deletion_records", {
