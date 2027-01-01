@@ -159,6 +159,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   // Of the lines deleted from a file it keeps digests alone.
   memory_revisions: "+title +body body_sha256 sources +unmerged removed",
   memory_secret_scans: "rules",
+  memory_unsaved_files: "-path attempt_id",
 
   // Routines: the draft of one goes with the conversation, the routine stays.
   // A run's findings are emptied as it opens its session or ends, days before.

@@ -16,6 +16,7 @@ import {
 import type {
   StoredMemoryHarvestAnswer,
   StoredSourceSet,
+  UnsavedMemoryReason,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
@@ -447,6 +448,52 @@ export const memoryDroppedPaths = pgTable(
     check(
       "memory_dropped_paths_more_check",
       sql`(${table.path} = '') = (${table.more} IS NOT NULL) AND (${table.more} IS NULL OR ${table.more} >= 0)`,
+    ),
+  ],
+);
+
+// Files a turn of the session handed in that were not saved, until a later
+// turn that reads their folder is told and has gone by. Never a value: `lines`
+// are where a secret stood in what the turn wrote.
+export const memoryUnsavedFiles = pgTable(
+  "memory_unsaved_files",
+  {
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    /** As its worker named it; empty for a name that is not to be said. */
+    path: text().notNull(),
+    folderId: uuid("folder_id")
+      .notNull()
+      .references(() => memoryFolders.id, { onDelete: "cascade" }),
+    reason: text().$type<UnsavedMemoryReason>().notNull(),
+    way: text().$type<"merged" | "held_apart">(),
+    lines: integer().array().notNull(),
+    /** The attempt that handed it in. */
+    attemptId: text("attempt_id").notNull(),
+    /** The sequence of the turn that was told. */
+    toldTurn: integer("told_turn"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: "memory_unsaved_files_pk",
+      columns: [table.sessionId, table.path],
+    }),
+    index("memory_unsaved_files_folder_idx").on(table.folderId),
+    check(
+      "memory_unsaved_files_reason_check",
+      sql`${table.reason} IN (${sqlLiterals([...MEMORY_HARVEST_REFUSAL_REASON_VALUES, ...MEMORY_HARVEST_TURN_REFUSAL_VALUES, "held"])})`,
+    ),
+    check(
+      "memory_unsaved_files_way_check",
+      sql`${table.way} IN ('merged', 'held_apart')`,
+    ),
+    check(
+      "memory_unsaved_files_lines_check",
+      sql`${oneDimensional(table.lines)}`,
     ),
   ],
 );

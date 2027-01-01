@@ -87,3 +87,8 @@ export {
   type MemoryService,
   type WorkerMemory,
 } from "./service.ts";
+export {
+  type UnsavedMemoryFile,
+  type UnsavedMemoryReason,
+  unsavedMemoryTold,
+} from "./unsaved-told.ts";

@@ -436,6 +436,7 @@ export const SESSION_TABLE_ITEM = {
   memory_harvest_refusals: "agent_memory",
   memory_mounts: "folders_read",
   memory_revisions: "agent_memory",
+  memory_unsaved_files: "agent_memory",
   // Shown with their message, and put in the workspace for its turn.
   message_files: ["conversation", "workspace"],
   model_call_day_places: "usage",
