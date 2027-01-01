@@ -205,7 +205,7 @@ exports[`컴포넌트 갤러리 360px 1`] = `
     </div>
   </div>
   <h2>SettingInput</h2>
-  <div class="flex flex-col gap-4" data-slot="setting-inputs">
+  <div class="flex max-w-120 flex-col gap-4" data-slot="setting-inputs">
     <div data-slot="field" data-orientation="vertical" class="group/field flex w-full gap-2 data-[invalid=true]:text-destructive flex-col [&amp;>*]:w-full [&amp;>.sr-only]:w-auto" data-kind="number">
       <label data-slot="field-label" for="_id11_-control" class="group/field-label peer/field-label flex w-fit select-none items-center gap-2 font-medium text-control leading-snug max-md:leading-normal group-data-[disabled=true]/field:opacity-50 peer-disabled:cursor-not-allowed peer-disabled:opacity-50 has-[>[data-slot=field]]:w-full has-[>[data-slot=field]]:flex-col has-[>[data-slot=field]]:rounded-card has-[>[data-slot=field]]:border [&amp;>*]:data-[slot=field]:p-4 has-data-[state=checked]:border-primary has-data-[state=checked]:bg-primary/5 has-[>[data-slot=field]]:cursor-pointer has-[>[data-slot=field]]:has-[:disabled]:cursor-not-allowed has-[>[data-slot=field]]:not-has-[:disabled,[data-state=checked]]:hover:border-border-strong has-[>[data-slot=field]]:not-has-[:disabled,[data-state=checked]]:hover:bg-hover">숫자와 단위</label>
       <div class="flex min-w-0 items-center gap-2">
