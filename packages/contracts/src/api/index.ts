@@ -60,6 +60,7 @@ export * from "./session-threads.ts";
 export * from "./settings-transfer.ts";
 export * from "./skill-repositories.ts";
 export * from "./skills.ts";
+export * from "./system-notices.ts";
 export * from "./team-talk.ts";
 export * from "./team-talk-requests.ts";
 export * from "./time-zone-header.ts";

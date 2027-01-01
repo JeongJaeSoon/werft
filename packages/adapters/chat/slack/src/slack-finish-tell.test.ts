@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { SLACK_FINISHED_WORDS, type UserLocale } from "@werft-ai/contracts";
+import type { UserLocale } from "@werft-ai/contracts";
 import type {
   SurfaceOutboxClaim,
   SurfaceOutboxEntry,
@@ -14,6 +14,7 @@ const TEAM = "T0ACME";
 const due: SlackFinishTellDue = {
   workspaceId: "w",
   agentId: "a",
+  agentName: "Ops",
   slackAppId: "app",
   installationId: "i",
   teamId: TEAM,
@@ -70,23 +71,27 @@ describe("telling who asked to be told", () => {
       deadline: Date.now() + 10_000,
     });
 
-  test.each(["ko", "ja", "en"] as const)(
+  test.each([
+    ["ko", "Ops 에이전트가 부탁한 일을 마쳤습니다", "결과 보기"],
+    ["ja", "Ops が依頼された作業を終えました", "結果を見る"],
+    ["en", "Ops finished what you asked for", "See the result"],
+  ] as const)(
     "a direct message in their language (%s) with a link and nothing more",
-    async (theirs) => {
+    async (theirs, text, link) => {
       locale = theirs;
       expect(await sweep()).toEqual({ told: 1 });
-      const words = SLACK_FINISHED_WORDS[theirs];
       expect(sent).toMatchObject([
         {
           kind: "finish_dm",
           channelId: "U0PERSON",
           threadTs: "",
           sessionId: null,
-          body: { text: words.finished, finished: { channel_id: "C0OPS" } },
+          body: { text, finished: { channel_id: "C0OPS" } },
         },
       ]);
+      expect(sent[0]?.body.blocks).toHaveLength(1);
       expect(JSON.stringify(sent[0]?.body.blocks)).toContain(
-        `${words.finished} <${permalink}|${words.link}>`,
+        JSON.stringify({ type: "link", url: permalink, text: link }),
       );
       expect(settled).toEqual(["U0PERSON"]);
     },

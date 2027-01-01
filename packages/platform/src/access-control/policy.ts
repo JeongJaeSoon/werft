@@ -50,6 +50,7 @@ import {
 } from "./channel-ceiling.ts";
 import { createChannelDoors, holds, same, viewerOf } from "./channel-doors.ts";
 import {
+  approvalForMembers,
   closedToOutsiders,
   createOutsiderStanding,
   type GuestStanding,
@@ -416,24 +417,17 @@ export function createAuthorizationPolicy(
       ? "ok"
       : "role";
   }
-  // An approval runs what it allows with the rights of the turn's own people,
-  // so ahead of every right to approve: someone held to the guest setting or
-  // of another organization, an owner too, approves only where all of the work
-  // was asked for by guests, and never past the one call. A store that cannot
-  // say is a member's work.
-  async function onlyForMembers(
+  // Ahead of every right to approve.
+  const onlyForMembers = (
     outsider: OutsiderStanding,
     workspaceId: string,
     sessionId: string,
     lasting: boolean,
-  ): Promise<boolean> {
-    if (outsider.guest === undefined && outsider.externalUserId === undefined) {
-      return false;
-    }
-    return (
-      lasting || (await sessions.guestsAlone?.(workspaceId, sessionId)) !== true
-    );
-  }
+  ): Promise<boolean> =>
+    approvalForMembers(outsider, {
+      lasting,
+      guestsAlone: () => sessions.guestsAlone?.(workspaceId, sessionId),
+    });
   // A tool permission or question card, by the approver table. Only a
   // signed-in person answers one: a key, personal or an agent's, never does,
   // and the key that made the session is told so with its own reason.

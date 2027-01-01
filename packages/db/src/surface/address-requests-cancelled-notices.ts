@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
+import type { Notice } from "@werft-ai/contracts/notices";
 import {
   type ADDRESS_DM_TO,
   addressRequestsCancelledDmKey,
-  addressRequestsCancelledText,
   addressRequestsDecidedDmKey,
-  addressRequestsDecidedText,
   surfaceOutboxSaid,
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -26,6 +25,10 @@ import type {
   DecidedAddressRequests,
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
+import { personNoticeBody } from "./person-notices.ts";
+import { keepNotices } from "./system-notices.ts";
+
+type Refused = { state: "refused"; reason: string };
 
 /** One message: to whom, of which of their addresses, asked from where. */
 type Telling = {
@@ -36,10 +39,10 @@ type Telling = {
 };
 
 /**
- * Each message from the agent's app to a person who asked for some of its
- * addresses. Left out: an agent with no Slack app, a person with no account
- * linked where it is installed, and one who is no member now or is not told of
- * the agent.
+ * Each notice to a person who asked for some of the agent's addresses, in the
+ * console and from the agent's app. Left out: one who is no member now or is
+ * not told of the agent, and in Slack an agent with no app there and a person
+ * with no account linked where it is installed.
  */
 async function tellAskers(
   tx: Database,
@@ -47,16 +50,56 @@ async function tellAskers(
     agentId: string;
     tellings: readonly Telling[];
     tells: keyof typeof ADDRESS_DM_TO;
-    textOf: (locale: UserLocale, agent: string, addresses: string[]) => string;
+    settled: { state: "cancelled" | "allowed" } | Refused;
   },
 ): Promise<void> {
   const askers = [...new Set(input.tellings.map(({ userId }) => userId))];
   if (askers.length === 0) return;
+  const noticeOf = ({ addresses, askedIn }: Telling) =>
+    ({
+      kind: "address_requests_settled",
+      facts: {
+        agent: { agent: input.agentId },
+        addresses,
+        ...(askedIn && { asked_in: { session: askedIn.sessionId } }),
+        ...input.settled,
+      },
+    }) satisfies Notice;
+  const asker = and(
+    eq(agents.id, input.agentId),
+    inArray(memberships.userId, askers),
+    isNull(users.disabledAt),
+    addressAskerTold(tx, {
+      workspaceId: sql`${memberships.workspaceId}`,
+      userId: sql`${memberships.userId}`,
+      agentId: sql`${agents.id}`,
+    }),
+  );
+  const told = await tx
+    .select({
+      userId: memberships.userId,
+      workspaceId: memberships.workspaceId,
+    })
+    .from(agents)
+    .innerJoin(memberships, eq(memberships.workspaceId, agents.workspaceId))
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(asker);
+  await keepNotices(
+    tx,
+    input.tellings.flatMap((telling) =>
+      told
+        .filter(({ userId }) => userId === telling.userId)
+        .map((person) => ({
+          ...person,
+          sourceKey: telling.dedupeKey,
+          notice: noticeOf(telling),
+        })),
+    ),
+  );
   const people = await tx
     .selectDistinctOn([memberships.userId], {
       userId: memberships.userId,
       workspaceId: agents.workspaceId,
-      agentName: agents.name,
       locale: users.locale,
       slackAppId: slackApps.id,
       installationId: slackInstallations.id,
@@ -96,28 +139,16 @@ async function tellAskers(
         eq(memberships.userId, linkedAccounts.userId),
       ),
     )
-    .innerJoin(
-      users,
-      and(eq(users.id, memberships.userId), isNull(users.disabledAt)),
-    )
-    .where(
-      and(
-        eq(agents.id, input.agentId),
-        inArray(memberships.userId, askers),
-        addressAskerTold(tx, {
-          workspaceId: sql`${memberships.workspaceId}`,
-          userId: sql`${memberships.userId}`,
-          agentId: sql`${agents.id}`,
-        }),
-      ),
-    )
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(asker)
     .orderBy(memberships.userId, slackInstallations.id);
-  const rows = input.tellings.flatMap((telling) => {
+  const rows: (typeof slackOutbox.$inferInsert)[] = [];
+  for (const telling of input.tellings) {
     const person = people.find(({ userId }) => userId === telling.userId);
-    if (person === undefined) return [];
+    if (person === undefined) continue;
     const { askedIn } = telling;
     const locale = (person.locale as UserLocale | null) ?? DEFAULT_USER_LOCALE;
-    return {
+    rows.push({
       id: randomUUID(),
       workspaceId: person.workspaceId,
       agentId: input.agentId,
@@ -132,7 +163,11 @@ async function tellAskers(
         kind: "agent_admin_dm",
         body: {
           tells: input.tells,
-          text: input.textOf(locale, person.agentName, telling.addresses),
+          ...(await personNoticeBody(
+            tx,
+            { ...person, locale },
+            noticeOf(telling),
+          )),
           locale,
           // The console tells no one who only asked.
           under_stop: "goes",
@@ -151,8 +186,8 @@ async function tellAskers(
         },
       }),
       dedupeKey: telling.dedupeKey,
-    };
-  });
+    });
+  }
   if (rows.length === 0) return;
   await tx.insert(slackOutbox).values(rows);
   await wakeSlack(tx, "outbox");
@@ -187,7 +222,7 @@ export const enqueueAddressRequestsCancelledDms = (
       ),
     })),
     tells: "addresses.cancelled",
-    textOf: addressRequestsCancelledText,
+    settled: { state: "cancelled" },
   });
 };
 
@@ -229,8 +264,8 @@ export async function enqueueAddressRequestsDecidedDms(
         };
       }),
       tells: "addresses.decided",
-      textOf: (locale, agent, addresses) =>
-        addressRequestsDecidedText(locale, agent, addresses, reason),
+      settled:
+        reason === null ? { state: "allowed" } : { state: "refused", reason },
     });
   }
 }

@@ -162,6 +162,8 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts
 
 4. 그 오너가 링크를 열어 12자 이상 새 비밀번호를 만든다. 만들면 모든 기기에서 로그아웃된다. 콘솔을 열 수 없으면 출력의 `token`으로 API를 부른다.
 
+비밀번호가 만들어지거나 바뀌면 그 오너에게 [Slack DM과 콘솔로 알린다](/integrations/slack#notices). 감사 기록에는 누구의 비밀번호가 언제 바뀌었는지가 실행자 "서버 운영자"로 남는다. 비밀번호와 링크는 남지 않는다.
+
 ```bash
 read -rs WERFT_RESET_TOKEN
 read -rs WERFT_NEW_PASSWORD

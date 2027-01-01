@@ -93,7 +93,12 @@ describe("a request no one may answer", () => {
     expect(refused).toBeInstanceOf(WorkerGatewayError);
     expect(refused).toMatchObject({ status: 409, code: "NO_APPROVER" });
     expect(asked).toEqual([
-      { sessionId: SESSION, attemptId: "att_1", turnId: "3" },
+      {
+        sessionId: SESSION,
+        attemptId: "att_1",
+        turnId: "3",
+        kind: "permission",
+      },
     ]);
     expect(registered.map((input) => input.noApprover)).toEqual([
       { place: "scheduled" },
@@ -251,10 +256,20 @@ describe("a private channel request, judged by the approver table", () => {
                 { userId: ADMIN, role: "owner", agentRelation: null },
               ];
             },
+            guestsAlone: async () => false,
           },
           channelMembers,
+          outsiders: {
+            setting: { enabled: async () => false },
+            linked: undefined,
+          },
         },
-        { sessionId: SESSION, attemptId: "att_1", turnId: "3" },
+        {
+          sessionId: SESSION,
+          attemptId: "att_1",
+          turnId: "3",
+          kind: "permission",
+        },
       ),
     );
   };

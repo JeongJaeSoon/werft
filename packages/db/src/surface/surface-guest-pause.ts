@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import {
   DEFAULT_USER_LOCALE,
-  type SlackNoticeMessage,
+  type SlackNoticeName,
   slackNoticeSaid,
   type UserLocale,
 } from "@werft-ai/contracts";
+import type { Notice, NoticeFacts } from "@werft-ai/contracts/notices";
 import {
   type SurfaceBindingRecord,
   type SurfaceGuestPauseChannel,
@@ -26,8 +27,10 @@ import {
   users,
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
+import { keepForManagers } from "./agent-admin-dms.ts";
 import { agentAccountOn } from "./channel-agent-account.ts";
 import { publishedNoticeLocale } from "./notice-locale.ts";
+import { personNoticeBody } from "./person-notices.ts";
 import { liveSlackInstallOf } from "./slack-channel-members.ts";
 import {
   bindingColumns,
@@ -158,10 +161,10 @@ async function enqueueChannelLine(
 }
 
 /**
- * A direct message from the channel's app to each manager of the agent whose
- * Slack account in the channel's workspace is linked, once per person, pause
- * and `what`. The workspace's managers are not told, and with no such owner
- * no one is: the channel's line and the console say it.
+ * The notice to each manager of the agent, once per person, pause and `what`:
+ * in the console, and in a direct message from the channel's app where their
+ * Slack account in the channel's workspace is linked. The workspace's managers
+ * are not told.
  */
 const enqueueAdminDms = (
   tx: Database,
@@ -169,10 +172,11 @@ const enqueueAdminDms = (
   what: "paused" | "left",
 ) =>
   enqueueChannelAdminDms(tx, binding, {
-    message:
+    tells:
       what === "paused"
         ? "agentAccountGuestPausedAdmin"
         : "agentAccountGuestsLeftAdmin",
+    state: what === "paused" ? "guests" : "left",
     key: `agent-account-${what}`,
     at: binding.pausedAt,
     // The channel's settings say it is paused, not that it need not be.
@@ -185,13 +189,25 @@ export async function enqueueChannelAdminDms(
   binding: Pick<PausedChannel, "id" | "workspaceId" | "agentId"> & {
     installationId: string;
   },
-  notice: {
-    message: SlackNoticeMessage;
+  told: {
+    tells: SlackNoticeName;
+    state: NoticeFacts<"channel_outsiders">["state"];
     key: string;
     at: Date;
     under_stop?: "goes";
   },
 ): Promise<void> {
+  const notice = {
+    kind: "channel_outsiders",
+    facts: { agent: { agent: binding.agentId }, state: told.state },
+  } satisfies Notice;
+  const at = `${binding.id}:${told.at.toISOString()}`;
+  await keepForManagers(
+    tx,
+    { id: binding.agentId, workspaceId: binding.workspaceId },
+    `${told.key}:${binding.agentId}:${at}`,
+    notice,
+  );
   const admins = await tx
     .select({
       userId: memberships.userId,
@@ -234,37 +250,42 @@ export async function enqueueChannelAdminDms(
         ),
       ),
     );
-  if (admins.length === 0) return;
-  await tx
-    .insert(slackOutbox)
-    .values(
-      admins.map((admin) => {
-        const locale =
-          (admin.locale as UserLocale | null) ?? DEFAULT_USER_LOCALE;
-        return {
-          id: randomUUID(),
-          workspaceId: binding.workspaceId,
-          agentId: binding.agentId,
-          slackAppId: admin.slackAppId,
-          installationId: binding.installationId,
-          ...surfaceOutboxSaid({
-            kind: "agent_admin_dm",
-            body: {
-              ...slackNoticeSaid(locale, { message: notice.message }),
-              locale,
-              ...(notice.under_stop && { under_stop: notice.under_stop }),
-              channels_agent_id: binding.agentId,
-            },
-          }),
-          channelId: admin.slackUserId,
-          threadTs: "",
-          slackUserId: null,
-          sessionId: null,
-          sessionLinkId: null,
-          // `agentAdminDmHolds` reads the person from the key's third part.
-          dedupeKey: `${notice.key}:${binding.agentId}:${admin.userId}:${binding.id}:${notice.at.toISOString()}`,
-        };
-      }),
-    )
-    .onConflictDoNothing({ target: slackOutbox.dedupeKey });
+  for (const admin of admins) {
+    const locale = (admin.locale as UserLocale | null) ?? DEFAULT_USER_LOCALE;
+    await tx
+      .insert(slackOutbox)
+      .values({
+        id: randomUUID(),
+        workspaceId: binding.workspaceId,
+        agentId: binding.agentId,
+        slackAppId: admin.slackAppId,
+        installationId: binding.installationId,
+        ...surfaceOutboxSaid({
+          kind: "agent_admin_dm",
+          body: {
+            tells: told.tells,
+            ...(await personNoticeBody(
+              tx,
+              {
+                workspaceId: binding.workspaceId,
+                userId: admin.userId,
+                locale,
+              },
+              notice,
+            )),
+            locale,
+            ...(told.under_stop && { under_stop: told.under_stop }),
+            channels_agent_id: binding.agentId,
+          },
+        }),
+        channelId: admin.slackUserId,
+        threadTs: "",
+        slackUserId: null,
+        sessionId: null,
+        sessionLinkId: null,
+        // `agentAdminDmHolds` reads the person from the key's third part.
+        dedupeKey: `${told.key}:${binding.agentId}:${admin.userId}:${at}`,
+      })
+      .onConflictDoNothing({ target: slackOutbox.dedupeKey });
+  }
 }

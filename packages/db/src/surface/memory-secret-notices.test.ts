@@ -21,8 +21,9 @@ import {
   memorySecretScans,
   slackApps,
   slackMemberNotices,
+  systemNotices,
 } from "../schema.ts";
-import { joinFixtureTeam } from "../testing/fixture-team.ts";
+import { joinFixtureTeam, lowerFixtureTeam } from "../testing/fixture-team.ts";
 import { type OldRevision, oldMemoryScene } from "../testing/old-memory.ts";
 import { idOf, person } from "../testing/people.ts";
 import { createPostgresMemberNoticeStore } from "./member-notices.ts";
@@ -30,6 +31,7 @@ import {
   registerSlackInstallation,
   verifySlackInstallation,
 } from "./slack-installations.ts";
+import { createPostgresSystemNoticeStore } from "./system-notices.ts";
 
 const APP = { appId: "A0OWN", teamId: "T1" };
 const RULES = "rules-1";
@@ -258,6 +260,47 @@ test("nobody is told before every file is looked through, then of a line once, w
   await s.revise(late, 2, { body: `- ${token(1)}\n` });
   await s.scan();
   expect(await s.sent()).toEqual({ owner: ["b.md 1"] });
+});
+
+test("the console lists what was told by ids and lines alone, of the files the person may change as it is read", async () => {
+  const s = await scene();
+  const owner = await s.someone("owner", "owner", { linked: false });
+  const lead = await s.someone("lead", "member", { inTeam: true });
+  const body = `- one\n- ${token()}\n`;
+  const file = await s.put({ kind: "everyone" }, "all.md", { body });
+  await s.put({ kind: "everyone" }, "more.md", { body });
+  await s.scan();
+  const listed = async (who: Caller, agentIds = [s.agentId]) => {
+    const reader = { workspaceId: s.workspaceId, userId: idOf(who) };
+    const viewer = { ...reader, apiKeyId: null, agentIds, privateChannels: [] };
+    const all = await createPostgresSystemNoticeStore(db).list(reader, viewer);
+    return all.flatMap(({ notice }) =>
+      notice.kind === "memory_secrets_found"
+        ? notice.facts.files.map(({ name, lines }) => `${name} ${lines}`)
+        : [],
+    );
+  };
+  expect(await listed(lead)).toEqual([]);
+  await s.sent();
+  expect((await listed(lead)).sort()).toEqual(["all.md 2", "more.md 2"]);
+  expect(await listed(owner)).toEqual([]);
+
+  const kept = await db.select().from(systemNotices);
+  expect(kept.map(({ facts }) => facts)).toEqual([
+    {
+      files: [
+        { document_id: expect.any(String), revision: 1, lines: [2] },
+        { document_id: expect.any(String), revision: 1, lines: [2] },
+      ],
+    },
+  ]);
+
+  // A file written anew is no longer the one told of.
+  await s.revise(file, 2, { body: `- one\n- ${token(1)}\n` });
+  await s.scan();
+  expect(await listed(lead)).toEqual(["more.md 2"]);
+  await lowerFixtureTeam(db, s.workspaceId);
+  expect(await listed(lead, [])).toEqual([]);
 });
 
 test("who may see the file, and which lines are in it, is asked again as the notice goes out", async () => {

@@ -6,21 +6,65 @@
       "body": {
         "blocks": [
           {
-            "text": {
-              "emoji": false,
-              "text": "Your agent is published: Deploy",
-              "type": "plain_text"
-            },
-            "type": "header"
-          },
-          {
-            "fields": [
+            "elements": [
               {
-                "text": "*Responsible team*\nPlatform",
-                "type": "mrkdwn"
+                "elements": [
+                  {
+                    "style": {
+                      "bold": true
+                    },
+                    "text": "Deploy is published",
+                    "type": "text"
+                  }
+                ],
+                "type": "rich_text_section"
+              },
+              {
+                "elements": [
+                  {
+                    "text": "\n",
+                    "type": "text"
+                  }
+                ],
+                "type": "rich_text_section"
+              },
+              {
+                "elements": [
+                  {
+                    "style": {
+                      "bold": true
+                    },
+                    "text": "Team  ",
+                    "type": "text"
+                  },
+                  {
+                    "text": "Platform",
+                    "type": "text"
+                  }
+                ],
+                "type": "rich_text_section"
+              },
+              {
+                "elements": [
+                  {
+                    "text": "\n",
+                    "type": "text"
+                  }
+                ],
+                "type": "rich_text_section"
+              },
+              {
+                "elements": [
+                  {
+                    "text": "Open the agent's settings",
+                    "type": "link",
+                    "url": "https://werft.example.invalid/agents/019a0000-0000-7000-8000-0000000000a5"
+                  }
+                ],
+                "type": "rich_text_section"
               }
             ],
-            "type": "section"
+            "type": "rich_text"
           },
           {
             "text": {
@@ -35,11 +79,21 @@
               "type": "mrkdwn"
             },
             "type": "section"
+          },
+          {
+            "elements": [
+              {
+                "emoji": false,
+                "text": "werft.example.invalid",
+                "type": "plain_text"
+              }
+            ],
+            "type": "context"
           }
         ],
         "locale": "en",
         "tells": "published.person",
-        "text": "Your agent is published: Deploy"
+        "text": "Deploy is published\nTeam: Platform"
       },
       "channelId": "U0PUBLISHER",
       "dedupeKey": "publish-dm:019a0000-0000-7000-8000-0000000000a5",
@@ -57,21 +111,65 @@
       "body": {
         "blocks": [
           {
-            "text": {
-              "emoji": false,
-              "text": "公開が完了しました: Deploy",
-              "type": "plain_text"
-            },
-            "type": "header"
-          },
-          {
-            "fields": [
+            "elements": [
               {
-                "text": "*担当チーム*\nPlatform",
-                "type": "mrkdwn"
+                "elements": [
+                  {
+                    "style": {
+                      "bold": true
+                    },
+                    "text": "Deploy を公開しました",
+                    "type": "text"
+                  }
+                ],
+                "type": "rich_text_section"
+              },
+              {
+                "elements": [
+                  {
+                    "text": "\n",
+                    "type": "text"
+                  }
+                ],
+                "type": "rich_text_section"
+              },
+              {
+                "elements": [
+                  {
+                    "style": {
+                      "bold": true
+                    },
+                    "text": "担当チーム  ",
+                    "type": "text"
+                  },
+                  {
+                    "text": "Platform",
+                    "type": "text"
+                  }
+                ],
+                "type": "rich_text_section"
+              },
+              {
+                "elements": [
+                  {
+                    "text": "\n",
+                    "type": "text"
+                  }
+                ],
+                "type": "rich_text_section"
+              },
+              {
+                "elements": [
+                  {
+                    "text": "エージェントの設定を開く",
+                    "type": "link",
+                    "url": "https://werft.example.invalid/agents/019a0000-0000-7000-8000-0000000000a5"
+                  }
+                ],
+                "type": "rich_text_section"
               }
             ],
-            "type": "section"
+            "type": "rich_text"
           },
           {
             "text": {
@@ -86,11 +184,21 @@
               "type": "mrkdwn"
             },
             "type": "section"
+          },
+          {
+            "elements": [
+              {
+                "emoji": false,
+                "text": "werft.example.invalid",
+                "type": "plain_text"
+              }
+            ],
+            "type": "context"
           }
         ],
         "locale": "ja",
         "tells": "published.person",
-        "text": "公開が完了しました: Deploy"
+        "text": "Deploy を公開しました\n担当チーム: Platform"
       },
       "channelId": "U0PUBLISHER",
       "dedupeKey": "publish-dm:019a0000-0000-7000-8000-0000000000a5",
@@ -108,21 +216,65 @@
       "body": {
         "blocks": [
           {
-            "text": {
-              "emoji": false,
-              "text": "게시를 마쳤습니다: Deploy",
-              "type": "plain_text"
-            },
-            "type": "header"
-          },
-          {
-            "fields": [
+            "elements": [
               {
-                "text": "*담당 팀*\nPlatform",
-                "type": "mrkdwn"
+                "elements": [
+                  {
+                    "style": {
+                      "bold": true
+                    },
+                    "text": "Deploy 에이전트를 게시했습니다",
+                    "type": "text"
+                  }
+                ],
+                "type": "rich_text_section"
+              },
+              {
+                "elements": [
+                  {
+                    "text": "\n",
+                    "type": "text"
+                  }
+                ],
+                "type": "rich_text_section"
+              },
+              {
+                "elements": [
+                  {
+                    "style": {
+                      "bold": true
+                    },
+                    "text": "담당 팀  ",
+                    "type": "text"
+                  },
+                  {
+                    "text": "Platform",
+                    "type": "text"
+                  }
+                ],
+                "type": "rich_text_section"
+              },
+              {
+                "elements": [
+                  {
+                    "text": "\n",
+                    "type": "text"
+                  }
+                ],
+                "type": "rich_text_section"
+              },
+              {
+                "elements": [
+                  {
+                    "text": "에이전트 설정 열기",
+                    "type": "link",
+                    "url": "https://werft.example.invalid/agents/019a0000-0000-7000-8000-0000000000a5"
+                  }
+                ],
+                "type": "rich_text_section"
               }
             ],
-            "type": "section"
+            "type": "rich_text"
           },
           {
             "text": {
@@ -137,11 +289,21 @@
               "type": "mrkdwn"
             },
             "type": "section"
+          },
+          {
+            "elements": [
+              {
+                "emoji": false,
+                "text": "werft.example.invalid",
+                "type": "plain_text"
+              }
+            ],
+            "type": "context"
           }
         ],
         "locale": "ko",
         "tells": "published.person",
-        "text": "게시를 마쳤습니다: Deploy"
+        "text": "Deploy 에이전트를 게시했습니다\n담당 팀: Platform"
       },
       "channelId": "U0PUBLISHER",
       "dedupeKey": "publish-dm:019a0000-0000-7000-8000-0000000000a5",

@@ -40,19 +40,20 @@ import { registerTeamRoutes } from "./routes/access-control/teams.ts";
  */
 const NOT_A_PERSON_WITH_A_PHOTO = {
   "people named without saying who they are, so no id is told either": [
-    "owners_added.owner_name",
-    "owners_added.by_name",
     "api_keys.created_by_name",
     "awaiting_budget.owners",
     "departure.by_name",
     "listen_changed.by_name",
     "additional_teams.manager_names",
     "managing_team.manager_names",
-    "primary_owner_given.to_name",
     "progress.waits_on_name",
-    "slack_notices_ended.by_name",
     "owners.display_name",
   ],
+  "a person named inside a notice's sentence, which has an icon and no face": [
+    "person.name",
+    "person.user",
+  ],
+  "a line or a link of a notice": ["lines.label", "links.label", "open.label"],
   "the person whose keys the path asks for": ["member.display_name"],
   "someone who is no longer an active member": ["inactive_targets.name"],
   "an account outside Werft": [
@@ -212,7 +213,6 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
   ],
   "an API key or a secret": [
     "api_keys.name",
-    "api_keys_revoked.name",
     "key.name",
     "key_revocation.name",
     "listApiKeys.name",

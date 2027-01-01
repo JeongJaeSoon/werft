@@ -12,6 +12,7 @@ export {
 } from "./address-requests.ts";
 export { saidAfterTurn } from "./after-turn-said.ts";
 export type {
+  ApprovalWaitDmWords,
   ApprovalWaitNotice,
   ApprovalWaitNotices,
 } from "./approval-reminders.ts";
@@ -240,7 +241,11 @@ export type {
   OutsideStopParticipation,
 } from "./outside-stop.ts";
 export { ownAccountOf, ownAccountsUsedIn } from "./own-account-use.ts";
-export { parkedGroupWaits, parkStanding } from "./parked-group-waits.ts";
+export {
+  groupApprovalBar,
+  parkedGroupWaits,
+  parkStanding,
+} from "./parked-group-waits.ts";
 export { hasRestorePoint } from "./pause-policy.ts";
 export { createPostgresPendingRequests } from "./pending-requests.ts";
 export {

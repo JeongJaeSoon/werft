@@ -1,24 +1,11 @@
 import { parseRequestId } from "@werft-ai/contracts";
 import type {
-  LoginMethodChange,
-  NoticesEnded,
-  PrimaryOwnerGiven,
   TransferPrimaryOwnerInput,
   TransferPrimaryOwnerResult,
 } from "@werft-ai/platform";
-import {
-  and,
-  desc,
-  eq,
-  gt,
-  inArray,
-  isNotNull,
-  isNull,
-  type SQL,
-  sql,
-} from "drizzle-orm";
+import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { receipts, users, workspaces } from "../schema.ts";
+import { users, workspaces } from "../schema.ts";
 import * as receiptWrites from "../sessions/index.ts";
 import {
   type OperatorPasswordLink,
@@ -142,96 +129,6 @@ export async function teamManagersMadeAt(
   return row ? new Date(row.at) : null;
 }
 
-/** Read from the receipts, so the upgrade's own naming is told apart. */
-export async function primaryOwnerNamedAt(
-  db: Database,
-  workspaceId: string,
-  userId: string,
-  since: Date,
-): Promise<Date | null> {
-  const [latest] = await db
-    .select({ result: receipts.result, at: receipts.createdAt })
-    .from(receipts)
-    .where(
-      and(
-        eq(receipts.ownerId, workspaceId),
-        inArray(receipts.operation, [
-          "transfer_primary_owner",
-          "set_primary_owner",
-        ]),
-        gt(receipts.createdAt, since),
-      ),
-    )
-    .orderBy(desc(receipts.createdAt), desc(receipts.id))
-    .limit(1);
-  const result = latest?.result as
-    | { user_id?: unknown; via?: unknown }
-    | null
-    | undefined;
-  return latest && result?.user_id === userId && result.via !== "upgrade"
-    ? latest.at
-    : null;
-}
-
-// What the console tells one person of, read from the receipts. Each operation
-// is written out for the partial index over these receipts.
-
-/** The person's own last transfer of the role; the operator's is not theirs. */
-export async function primaryOwnerGivenBy(
-  db: Database,
-  workspaceId: string,
-  userId: string,
-  since: Date,
-): Promise<PrimaryOwnerGiven | null> {
-  const [given] = await db
-    .select({
-      at: receipts.createdAt,
-      toName: users.displayName,
-      hasPassword: sql<boolean>`(SELECT ${isNotNull(sql`f.password_hash`)}
-        FROM users f WHERE f.id = ${userId}::uuid)`,
-    })
-    .from(receipts)
-    .innerJoin(users, sql`${users.id}::text = ${receipts.result} ->> 'user_id'`)
-    .where(
-      and(
-        eq(receipts.ownerId, workspaceId),
-        gt(receipts.createdAt, since),
-        sql`${receipts.operation} = 'transfer_primary_owner'`,
-        sql`${receipts.result} ->> 'previous_user_id' = ${userId}`,
-      ),
-    )
-    .orderBy(desc(receipts.createdAt), desc(receipts.id))
-    .limit(1);
-  return given ?? null;
-}
-
-/** By a disconnect, by deleting the app, or by Slack ending its token. */
-export async function noticesEndedByOthers(
-  db: Database,
-  workspaceId: string,
-  userId: string,
-  since: Date,
-): Promise<NoticesEnded | null> {
-  const actor = sql`${receipts.actor} ->> 'actor_user_id'`;
-  const [ended] = await db
-    .select({ at: receipts.createdAt, byName: users.displayName })
-    .from(receipts)
-    .leftJoin(users, sql`${users.id}::text = ${actor}`)
-    .where(
-      and(
-        eq(receipts.ownerId, workspaceId),
-        gt(receipts.createdAt, since),
-        sql`(${receipts.operation} = 'disconnect_slack_system_app'
-          OR (${receipts.operation} = 'delete_slack_app'
-            AND ${receipts.result} ->> 'notices_ended' = 'true'))`,
-        sql`${actor} IS DISTINCT FROM ${userId}`,
-      ),
-    )
-    .orderBy(desc(receipts.createdAt), desc(receipts.id))
-    .limit(1);
-  return ended ?? null;
-}
-
 /**
  * What a receipt's `result` calls the way to sign in it is about: its
  * provider's name, a deleted one's too, or null for the password. A function
@@ -244,33 +141,6 @@ export function namedLoginMethod(result: SQL) {
      WHERE lp.issuer = ${result} ->> 'issuer'
      ORDER BY lp.deleted_at DESC NULLS FIRST LIMIT 1),
     ${result} ->> 'issuer') END`;
-}
-
-/** The ways to sign in connected to their account or removed, newest first. */
-export async function loginMethodChanges(
-  db: Database,
-  workspaceId: string,
-  userId: string,
-  since: Date,
-): Promise<LoginMethodChange[]> {
-  return db
-    .select({
-      at: receipts.createdAt,
-      change: sql<LoginMethodChange["change"]>`CASE ${receipts.operation}
-        WHEN 'link_login_method' THEN 'linked' ELSE 'unlinked' END`,
-      method: namedLoginMethod(sql`${receipts.result}`),
-    })
-    .from(receipts)
-    .where(
-      and(
-        eq(receipts.ownerId, workspaceId),
-        gt(receipts.createdAt, since),
-        sql`${receipts.operation} IN ('link_login_method', 'unlink_login_method')`,
-        sql`${receipts.actor} ->> 'actor_user_id' = ${userId}`,
-      ),
-    )
-    .orderBy(desc(receipts.createdAt), desc(receipts.id))
-    .limit(20);
 }
 
 /**
