@@ -205,7 +205,7 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
       if (of === undefined) return;
       const found = await turnsOfRunsReads(tx, of.routines ?? []);
       const turns = [...(of.turns ?? []), ...found];
-      await takeWords(tx, { sessionId, queued: true }, { ...of, turns });
+      await takeWords(tx, { sessionId, by: "queued" }, { ...of, turns });
     },
 
     async handedOnEnded(tx, from) {

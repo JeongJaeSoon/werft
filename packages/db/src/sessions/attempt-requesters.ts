@@ -4,7 +4,6 @@ import {
   ROOTED_REQUESTER_METHODS,
   requesterAuthSchema,
   type SlackUserKind,
-  TURN_EMERGENCY_STOPPED_REASON,
 } from "@werft-ai/contracts";
 import {
   type AttemptRequesters,
@@ -29,10 +28,10 @@ import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions, turns } from "../schema.ts";
 import type { PersonKind } from "../schema-shared.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { countedBefore, countedSequences, givenWith } from "./counted-turns.ts";
 import { inParts, TURNS_AT_ONCE } from "./in-parts.ts";
 import { nextTurnOf, type QuotedWork } from "./next-turn.ts";
 import { beforePostAuthors } from "./post-authors-since.ts";
-import { quotedOf } from "./quoted-work.ts";
 import { callersBehind, turnCallers } from "./turn-callers.ts";
 
 type TurnRequesterKind = SlackUserKind | "unknown" | null;
@@ -271,10 +270,12 @@ async function voicesOf<Turn extends AskedTurn & { id?: number }>(
   db: Database,
   asked: readonly Turn[],
   forMemory = false,
+  /** Of a session whose first turn is not asked about: that turn. */
+  began: readonly number[] = [],
 ): Promise<Voice<Turn>[]> {
   const askers = asked.map((turn) => ({ by: "asker" as const, turn }));
   const ids = asked.flatMap((turn) => turn.id ?? []);
-  if (ids.length === 0) return askers;
+  if (ids.length === 0 && began.length === 0) return askers;
   const written: { author: unknown; turn_id: string | null }[] = [];
   for (const some of inParts(ids, TURNS_AT_ONCE)) {
     written.push(
@@ -292,7 +293,9 @@ async function voicesOf<Turn extends AskedTurn & { id?: number }>(
       ),
     );
   }
-  if (forMemory) written.push(...(await callersBehind(db, ids)));
+  if (forMemory) {
+    written.push(...(await callersBehind(db, [...ids, ...began])));
+  }
   const answered = rowsOf<{
     user_id: string | null;
     kind: PersonKind | null;
@@ -532,19 +535,27 @@ function wentOnByItself(turn: RanTurn, own: readonly RanTurn[]): boolean {
   }
 }
 
-const ROOTED = sql.join(
-  [...ROOTED_REQUESTER_METHODS].map((method) => sql`${method}`),
-  sql`, `,
-);
-
 // An old session names no workspace: its agent's is where its tools are.
 const sessionWorkspaceId = sql<
   string | null
 >`coalesce(${agents.workspaceId}, ${sessions.workspaceId})`;
 
-/** The turns the session ran, before `sequence` when it is given. */
-const ranBefore = (db: Database, sessionId: string, sequence: number | null) =>
-  askedTurns(
+/**
+ * The turns the session ran, before `sequence` when it is given, and those
+ * whose input one of them was given, run or not (`givenWith`).
+ */
+async function ranBefore(
+  db: Database,
+  sessionId: string,
+  sequence: number | null,
+) {
+  const given = await givenWith(
+    db,
+    sql`SELECT r.session_id, r.sequence, r.prepended_turn FROM turns r
+      WHERE r.session_id = ${sessionId}::uuid AND r.attempt_id IS NOT NULL
+        ${sequence === null ? sql`` : sql`AND r.sequence < ${sequence}`}`,
+  );
+  return askedTurns(
     db,
     sessionId,
     or(
@@ -552,28 +563,31 @@ const ranBefore = (db: Database, sessionId: string, sequence: number | null) =>
         isNotNull(turns.attemptId),
         sequence === null ? undefined : lt(turns.sequence, sequence),
       ),
-      // One set aside was heard with the turn that took it along.
-      sql`${turns.sequence} IN (SELECT along.sequence FROM turns along
-        JOIN turns took ON took.session_id = along.session_id
-          AND took.sequence = along.taken_along_by
-        WHERE along.session_id = ${sessionId}
-          AND along.taken_along_by IS NOT NULL
-          AND took.attempt_id IS NOT NULL
-          ${sequence === null ? sql`` : sql`AND took.sequence < ${sequence}`})`,
+      given.length === 0
+        ? undefined
+        : sql`${turns.id} = ANY(${sql.param(given)}::bigint[])`,
     ),
   );
+}
 
 /**
  * Whether anyone whose words a turn the session ran before `sequence` took in
- * is outside (`anyOutside`).
+ * is outside (`anyOutside`). For memory the session's beginning counts for
+ * every turn after its first, whichever of them was the first to run.
  */
-export const outsiderBefore = async (
+export async function outsiderBefore(
   db: Database,
   sessionId: string,
   sequence: number | null,
   as?: Judging,
-): Promise<boolean> =>
-  anyOutside(db, await ranBefore(db, sessionId, sequence), as);
+): Promise<boolean> {
+  const ran = await ranBefore(db, sessionId, sequence);
+  if (as !== "for_memory" || sequence === 1 || ran[0]?.sequence === 1) {
+    return anyOutside(db, ran, as);
+  }
+  const [first] = await askedTurns(db, sessionId, eq(turns.sequence, 1));
+  return anyOutside(db, ran, as, first);
+}
 
 /**
  * Whether the agent may not carry on by itself for `root`: they, or anyone
@@ -602,122 +616,6 @@ export async function carryingOnNeedsPerson(
   }
   return outsiderBefore(db, sessionId, null, but);
 }
-
-/**
- * The number of the turn `t` goes on from, null when what it names is not a
- * number as a turn's is written. A number, so that turn is looked up: compared
- * as text, every turn before `t` is read for it.
- */
-const CARRIED_FROM = sql`CASE
-  WHEN t.requester_auth #>> '{carried_from,turn}' ~ '^(0|[1-9][0-9]{0,17})$'
-  THEN (t.requester_auth #>> '{carried_from,turn}')::bigint END`;
-
-/**
- * The turns before turn `t` of its session that it goes on from as its next
- * part: the one a limit cut, or whose request was allowed or answered.
- */
-export const goesOnFrom = sql<number[]>`ARRAY(
-  SELECT DISTINCT part.turn::int FROM (
-    SELECT ${CARRIED_FROM} AS turn
-    WHERE lower(COALESCE(t.requester_auth #>> '{carried_from,session_id}',
-      t.session_id::text)) = t.session_id::text
-    UNION ALL
-    SELECT parked.sequence FROM turn_continuations c
-    JOIN turns parked ON parked.id = c.parked_turn_id
-    WHERE c.turn_id = t.id) part
-  WHERE part.turn < t.sequence)`;
-
-/**
- * The turns of the session `named` picks out, as rows of `own`, and the turns
- * whose input they carry. Three of them count a turn before: the agent's own
- * counts the last input before it that was not the agent's (`causeOfTurn`), one
- * that goes on from another (`carried_from`) counts that turn with all it was
- * delivered with, and one delivered with cut-off turns' inputs first
- * (put-first.ts) counts each of those turns, for its own input alone, one that
- * is only told of too. So does one that took along what a rest had set aside
- * (`taken_along_by`), and one told what was asked for in work that was not
- * saved (`quoted_after`, `quoted_through`; `quoted` before it is written). With
- * `again`, one of them that takes a cut-off turn up again, by a person's word or
- * by itself, counts that turn too with all it was delivered with.
- */
-function countedSequences(
-  // Of an `asked` outside this, never with `quoted`, whose turns are `asked` too.
-  sessionId: string | SQL,
-  named: SQL,
-  again: boolean,
-  quoted: QuotedWork | null = null,
-): SQL {
-  // `delivered`: the turn counts with what it was delivered with, not for its
-  // own input alone. `first`: it was cut off and handed over with the turn
-  // that counts, so what it had been handed first was too; one whose input was
-  // left out is only passed on the way to those. The input of one that took
-  // another up again is that other's, which counts wherever it does. Each step
-  // goes to a lower sequence, or to a turn that was set aside and took nothing
-  // along itself, so it ends.
-  return sql`${turns.sequence} IN (
-    WITH RECURSIVE counted (sequence, delivered, first, counts) AS (
-      SELECT own.sequence, true, false, true FROM turns own
-      WHERE own.session_id = ${sessionId} AND ${named}${
-        quoted === null
-          ? sql``
-          : sql`
-      UNION
-      SELECT asked.sequence, false, false, true FROM turns asked
-      WHERE asked.session_id = ${sessionId}
-        AND ${quotedOf(sql`${quoted.after}::int`, sql`${quoted.through}::int`)}`
-      }
-      UNION
-      SELECT before.sequence, before.delivered, before.first, before.counts
-      FROM counted
-      JOIN turns t ON t.session_id = ${sessionId}
-        AND t.sequence = counted.sequence
-      CROSS JOIN LATERAL (${countedBefore(again)}) before
-    )
-    SELECT counted.sequence FROM counted WHERE counted.counts)`;
-}
-
-/** One step of `countedSequences`: the turns the row `counted` of `t` leads to. */
-const countedBefore = (again: boolean): SQL => sql`
-  SELECT t.prepended_turn AS sequence,
-    counted.delivered AND ${again}
-      AND coalesce(t.prepend_skip_reason, '') IN ('continuation', 'retry')
-      AS delivered,
-    counted.delivered OR counted.first AS first,
-    CASE WHEN t.prepend_skip_reason IN ('continuation', 'retry')
-      THEN counted.counts AND (NOT counted.delivered OR ${again})
-      ELSE coalesce(t.prepend_skip_reason, 'left_trace') = 'left_trace'
-      END AS counts
-  WHERE (counted.delivered OR counted.first
-      OR t.prepend_skip_reason IN ('continuation', 'retry'))
-    AND t.prepended_turn < t.sequence
-    AND t.prepend_skip_reason
-      IS DISTINCT FROM ${TURN_EMERGENCY_STOPPED_REASON}
-  UNION ALL
-  SELECT along.sequence, false, false, true FROM turns along
-  WHERE counted.delivered AND along.session_id = t.session_id
-    AND along.taken_along_by = t.sequence
-  UNION ALL
-  SELECT asked.sequence, false, false, true FROM turns asked
-  WHERE counted.delivered AND asked.session_id = t.session_id
-    AND asked.sequence < t.sequence
-    AND ${quotedOf(sql`t.quoted_after`, sql`t.quoted_through`)}
-  UNION ALL
-  SELECT source.sequence, true, false, true FROM turns source
-  WHERE counted.counts AND source.session_id = t.session_id
-    AND source.sequence < t.sequence
-    AND source.sequence = ${CARRIED_FROM}
-    AND lower(COALESCE(
-      t.requester_auth #>> '{carried_from,session_id}',
-      t.session_id::text)) = t.session_id::text
-  UNION ALL
-  SELECT (
-    SELECT asked.sequence FROM turns asked
-    WHERE asked.session_id = t.session_id
-      AND asked.sequence < t.sequence
-      AND asked.requester_kind IS DISTINCT FROM 'agent'
-    ORDER BY asked.sequence DESC LIMIT 1), true, false, true
-  WHERE counted.counts AND t.requester_kind = 'agent'
-    AND COALESCE(t.requester_auth->>'method', '') NOT IN (${ROOTED})`;
 
 /** One turn, by its session and its number there. */
 export type TurnRef = { sessionId: string; sequence: number };
@@ -1382,11 +1280,15 @@ async function anyOutside(
   db: Database,
   counted: readonly CountedTurn[],
   as?: Judging,
+  /** The session's first turn, for what the session began with alone. */
+  began?: CountedTurn,
 ): Promise<boolean> {
-  const workspaceId = counted[0]?.workspaceId ?? null;
+  const workspaceId = (counted[0] ?? began)?.workspaceId ?? null;
   // Whoever is known by what was kept goes first: the rest are read for.
   const read: (() => Promise<boolean>)[] = [];
-  for (const voice of await voicesOf(db, counted, as === "for_memory")) {
+  const firstOf = began === undefined ? [] : [began.id];
+  const voices = await voicesOf(db, counted, as === "for_memory", firstOf);
+  for (const voice of voices) {
     if (voice.by === "asker") {
       if (outside(voice.turn.kind)) return true;
     } else if (voice.by === "answerer") {

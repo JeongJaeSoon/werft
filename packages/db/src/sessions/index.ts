@@ -49,7 +49,6 @@ export {
   attemptRequestersOf,
   carryingOnNeedsPerson,
   creditedRequesterKindOf,
-  goesOnFrom,
   outsideRoutineOfTurn,
   outsiderBefore,
   requestAskedOnlyBy,
@@ -100,6 +99,7 @@ export {
   cancelQueuedInput,
   expireOverdueTerminations,
 } from "./control-unit-of-work.ts";
+export { goesOnFrom } from "./counted-turns.ts";
 export {
   type CutTurnRequesterParticipation,
   requesterStands,
@@ -664,7 +664,11 @@ export {
   confirmTextAuthors,
   unconfirmedAuthors,
 } from "./unconfirmed-authors.ts";
-export { keepHeardUnknown, unknownlyCalled } from "./unknown-callers.ts";
+export {
+  type HeardBy,
+  keepHeardUnknown,
+  unknownlyCalled,
+} from "./unknown-callers.ts";
 export { queueUnsentTurn } from "./unsent-turns.ts";
 export {
   goesOnFromUpdate,

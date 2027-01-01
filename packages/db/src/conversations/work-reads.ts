@@ -24,6 +24,7 @@ import {
 import {
   closeToldSession,
   conversationAudiences,
+  type HeardBy,
   holdsUpdateWords,
   keepHeardUnknown,
   memorySince,
@@ -48,9 +49,9 @@ type Works = Parameters<WorkReadStore["keepForTurn"]>[1];
 
 /**
  * Who is told of work: a conversation's turn, or a session, by what it reads
- * or by an input just `queued` for it.
+ * by an input just `queued` for it, or by the one it was `opened` with.
  */
-type Told = { turnId: string } | { sessionId: string; queued?: true };
+type Told = { turnId: string } | { sessionId: string; by?: HeardBy };
 
 /** The channels the words of the session `s` were said in; null when not known. */
 export const channelsOfWork = (s: SessionAlias) => sql`
@@ -199,7 +200,7 @@ async function hearUnknown(
     return;
   }
   if ("sessionId" in to) {
-    await keepHeardUnknown(tx, to.sessionId, to.queued);
+    await keepHeardUnknown(tx, to.sessionId, to.by);
     return;
   }
   await tx.execute(sql`UPDATE conversation_turns SET caller_unknown = true

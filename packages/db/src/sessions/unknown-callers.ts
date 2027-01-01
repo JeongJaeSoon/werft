@@ -32,18 +32,22 @@ async function anyUnknown(
 }
 
 type Turn = { id: number | string; workspace_id: string | null };
+/** `on`: the turn it is kept on, where that is another. */
+type Kept = Turn & { on?: number | string };
 
 /** Keeps it of the turns, as `callers` finds who called for each. */
 async function keepOf(
   tx: Database,
-  turns: readonly Turn[],
+  turns: readonly Kept[],
   callers: (tx: Database, ids: readonly number[]) => Promise<Caller[]>,
 ): Promise<void> {
   const found: number[] = [];
   for (const turn of turns) {
     const id = Number(turn.id);
     const called = await callers(tx, [id]);
-    if (await anyUnknown(tx, turn.workspace_id, called)) found.push(id);
+    if (await anyUnknown(tx, turn.workspace_id, called)) {
+      found.push(Number(turn.on ?? id));
+    }
   }
   if (found.length === 0) return;
   await tx.execute(sql`UPDATE turns SET caller_unknown = true
@@ -69,7 +73,10 @@ export async function keepUnknownCallers(
   await keepCallersOfTalk(tx, [sessionId]);
 }
 
-/** Of the work the sessions began with, whose talk is about to be emptied. */
+/**
+ * Of the work the sessions began with, whose talk is about to be emptied: on
+ * the first turn each ran, which was given it.
+ */
 export async function keepCallersOfTalk(
   tx: Database,
   sessionIds: readonly string[],
@@ -77,12 +84,14 @@ export async function keepCallersOfTalk(
   if (sessionIds.length === 0) return;
   await keepOf(
     tx,
-    rowsOf<Turn>(
+    rowsOf<Kept>(
       await tx.execute(sql`
-        SELECT t.id, s.workspace_id FROM turns t
-        JOIN sessions s ON s.id = t.session_id
+        SELECT t.id, s.workspace_id, coalesce((SELECT ran.id FROM turns ran
+            WHERE ran.session_id = t.session_id AND ran.attempt_id IS NOT NULL
+            ORDER BY ran.sequence LIMIT 1), t.id) AS "on"
+        FROM turns t JOIN sessions s ON s.id = t.session_id
         WHERE t.session_id = ANY(${sql.param([...sessionIds])}::uuid[])
-          AND t.sequence = 1 AND t.caller_unknown IS NULL
+          AND t.sequence = 1
           AND t.talk_before IS NOT NULL`),
     ),
     callersBehind,
@@ -136,14 +145,17 @@ export async function unknownlyCalled(
   return found;
 }
 
+/** How words came to a session, where not by what its turn read. */
+export type HeardBy = "queued" | "opened";
+
 /**
- * Keeps that the session heard of such work, on the turn it is at, or on the
- * one `queued` last with the words.
+ * Keeps that the session heard of such work, on the turn it is at, on the one
+ * `queued` last with the words, or on the one the words `opened` it with.
  */
 export async function keepHeardUnknown(
   tx: Database,
   sessionId: string,
-  queued = false,
+  by?: HeardBy,
 ): Promise<void> {
   await tx
     .update(turns)
@@ -152,7 +164,8 @@ export async function keepHeardUnknown(
       eq(
         turns.id,
         sql`(SELECT t.id FROM turns t WHERE t.session_id = ${sessionId}::uuid
-          ORDER BY t.status = 'running' AND NOT ${queued}::boolean DESC,
+          ORDER BY t.sequence = 1 AND ${by === "opened"}::boolean DESC,
+            t.status = 'running' AND ${by === undefined}::boolean DESC,
             t.sequence DESC LIMIT 1)`,
       ),
     );

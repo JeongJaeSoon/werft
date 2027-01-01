@@ -4,14 +4,22 @@ import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { sessionCleanupHid } from "./cleanup-hidden.ts";
+import { givenWith } from "./counted-turns.ts";
 import { inParts, TURNS_AT_ONCE } from "./in-parts.ts";
 import { wordsFrom } from "./words-from.ts";
 
 /** An author, and no turn: a row beside those of who wrote to the turns. */
 export type Caller = { author: unknown; turn_id: null };
 
-/** A session, and when what a later one read of its work was last written. */
-type WorkBack = { session_id: string; written_at: string };
+/**
+ * A session, and when what a later one read of its work was last written: of a
+ * fork, by its checkpoint, through which turn.
+ */
+type WorkBack = {
+  session_id: string;
+  written_at: string;
+  through: number | null;
+};
 
 const SESSIONS_AT_ONCE = 100;
 
@@ -63,7 +71,8 @@ export const turnCallers = (ids: readonly number[], kept = true) =>
 
 /**
  * The same of the sessions whose work came back to the turns, as of when it
- * was written.
+ * was written: of the turns run by then, and those whose input one of them was
+ * given (`givenWith`).
  */
 export async function callersBehind(
   db: Database,
@@ -71,13 +80,21 @@ export async function callersBehind(
 ): Promise<Caller[]> {
   const callers: Caller[] = [];
   for (const some of inParts(await workBackTo(db, ids), SESSIONS_AT_ONCE)) {
+    const given = await givenWith(
+      db,
+      sql`SELECT r.session_id, r.sequence, r.prepended_turn
+        FROM ${timesOf(some)} JOIN turns r ON ${RAN_BY_THEN}`,
+    );
     callers.push(
       ...rowsOf<Caller>(
         await db.execute(
           callersOf(
             sql`SELECT ${calledBy(sql`back.written_at`)} FROM ${timesOf(some)}
+            JOIN turns r ON ${RAN_BY_THEN}
+            UNION ALL
+            SELECT ${calledBy(sql`back.written_at`)} FROM ${timesOf(some)}
             JOIN turns r ON r.session_id = back.session_id
-              AND r.started_at <= back.written_at`,
+              AND r.id = ANY(${sql.param(given)}::bigint[])`,
           ),
         ),
       ),
@@ -106,29 +123,39 @@ const backFrom = (giver: SQL) => sql`
 /**
  * What the sessions `first` picks by their first turn `f` began with: of the
  * threads before them, and of the session each goes on from or is a fork of
- * (`wordsFrom`), a fork's as of the checkpoint it copied. Beside what came back
+ * (`wordsFrom`), a fork's through the turn whose checkpoint it copied: turns
+ * are told apart by their number, which no clock has a part in. Beside what came back
  * and not within it: as one of its rows, each is estimated to cost what a
  * handoff does.
  */
 const begunWith = (first: SQL) => sql`
   SELECT (e.value ->> 'session_id')::uuid AS session_id,
-    f.created_at AS written_at
+    f.created_at AS written_at, NULL::int AS through
   FROM turns f
   CROSS JOIN jsonb_array_elements(f.talk_before -> 'earlier') e
   WHERE f.sequence = 1 AND ${first}
   UNION ALL
-  SELECT w.source_id, least(f.created_at, cp.committed_at)
+  SELECT w.source_id, CASE WHEN held.sequence IS NULL
+      THEN least(f.created_at, cp.committed_at)
+      ELSE greatest(held.started_at, cp.committed_at) END, held.sequence
   FROM turns f
   JOIN ${wordsFrom} w ON w.session_id = f.session_id
   JOIN sessions own ON own.id = f.session_id
   LEFT JOIN checkpoints cp ON own.forked_from_session_id = w.source_id
     AND cp.session_id = w.source_id AND cp.revision = own.forked_from_revision
+  LEFT JOIN turns held ON held.id = cp.turn_id
   WHERE f.sequence = 1 AND ${first}`;
 
 const timesOf = (back: readonly WorkBack[]) => sql`
   unnest(${sql.param(back.map((one) => one.session_id))}::uuid[],
-    ${sql.param(back.map((one) => one.written_at))}::timestamptz[])
-    AS back (session_id, written_at)`;
+    ${sql.param(back.map((one) => one.written_at))}::timestamptz[],
+    ${sql.param(back.map((one) => one.through))}::int[])
+    AS back (session_id, written_at, through)`;
+
+/** That turn `r` is of the session `back`, and had begun by what was read. */
+const RAN_BY_THEN = sql`r.session_id = back.session_id
+  AND CASE WHEN back.through IS NULL THEN r.started_at <= back.written_at
+    ELSE r.sequence <= back.through AND r.started_at IS NOT NULL END`;
 
 /** A time to the microsecond, as text in the same order. */
 const exactly = (at: SQL) =>
@@ -151,8 +178,9 @@ async function workBackTo(
     found.push(
       ...rowsOf<WorkBack>(
         await db.execute(sql`
-          SELECT r.session_id, ${exactly(sql`max(r.written_at)`)} AS written_at
-          FROM (SELECT b.session_id, b.written_at
+          SELECT r.session_id, r.through,
+            ${exactly(sql`max(r.written_at)`)} AS written_at
+          FROM (SELECT b.session_id, b.written_at, NULL::int AS through
             FROM (SELECT session_id, min(sequence) AS first,
                 min(created_at) AS since,
                 max(coalesce(ended_at, 'infinity')) AS until
@@ -166,17 +194,18 @@ async function workBackTo(
                 ORDER BY p.sequence DESC LIMIT 1))
             UNION ALL
             ${begunWith(sql`f.id = ANY(${sql.param(some)}::bigint[])`)}) r
-          GROUP BY r.session_id`),
+          GROUP BY r.session_id, r.through`),
       ),
     );
   }
   // The latest of a session counts all that an earlier one does, so one is
   // taken again only for a later time, of which there are so many: it ends.
-  const known = new Map<string, string>();
+  const known = new Map<string, WorkBack>();
   while (found.length > 0) {
-    const later = found.filter(({ session_id, written_at }) => {
-      if (written_at <= (known.get(session_id) ?? "")) return false;
-      known.set(session_id, written_at);
+    const later = found.filter((one) => {
+      const key = `${one.session_id} ${one.through}`;
+      if (one.written_at <= (known.get(key)?.written_at ?? "")) return false;
+      known.set(key, one);
       return true;
     });
     found = [];
@@ -184,9 +213,9 @@ async function workBackTo(
       found.push(
         ...rowsOf<WorkBack>(
           await db.execute(sql`
-            SELECT r.session_id,
+            SELECT r.session_id, r.through,
               ${exactly(sql`max(r.written_at)`)} AS written_at
-            FROM (SELECT b.session_id, b.written_at
+            FROM (SELECT b.session_id, b.written_at, NULL::int AS through
               FROM ${timesOf(some)}
               CROSS JOIN LATERAL (${backFrom(sql`back.session_id`)}) b
               WHERE b.shown_at <= back.written_at
@@ -196,13 +225,10 @@ async function workBackTo(
                   some.map((one) => one.session_id),
                 )}::uuid[])`,
               )}) r
-            GROUP BY r.session_id`),
+            GROUP BY r.session_id, r.through`),
         ),
       );
     }
   }
-  return [...known].map(([session_id, written_at]) => ({
-    session_id,
-    written_at,
-  }));
+  return [...known.values()];
 }
