@@ -89,6 +89,7 @@ import {
   agentListFor,
   beforeApproval,
   leftToBots,
+  writerOf,
 } from "./slack-post-facts.ts";
 import {
   filesFrom,
@@ -2011,22 +2012,10 @@ export function createSlackSessionHandler(
     if (botToken === null) {
       throw new Error("The Slack app has no bot token stored");
     }
-    const user = await deps.slack
-      .userInfo(botToken, event.user)
-      .catch(async (error: unknown) => {
-        if (!fromBot) await tellAuthorUnconfirmed(event.user);
-        throw error;
-      });
-    // Slack still lists a deactivated account: nothing starts from what it
-    // posts, a task it left among them, and nobody is there to be told. A bot
-    // that posts as a user does, with no bot_id, is no person either.
-    if (user.deleted === true || fromBot !== (user.is_bot === true)) {
-      deps.logger.info(
-        "Slack account is gone or not as it posts; ignored",
-        ids,
-      );
-      return;
-    }
+    const user = await writerOf(deps, botToken, event.user, fromBot, ids, () =>
+      tellAuthorUnconfirmed(event.user),
+    );
+    if (user === null) return;
     const dayLine = (
       message: SlackNoticeMessage,
       how: DayLineHow,
