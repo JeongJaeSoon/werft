@@ -299,6 +299,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "api_connection_keys",
     "api_connections",
     "api_keys",
+    "auto_mode_allow_rules",
     "budget_limits",
     "catalog_repositories",
     "catalog_repository_github_apps",
