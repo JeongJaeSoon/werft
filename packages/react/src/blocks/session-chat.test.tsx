@@ -829,6 +829,20 @@ describe("chatItems for background work stopped while idle", () => {
     ]);
   });
 
+  test("says that work which went with its worker stopped, with no command to name", () => {
+    expect(
+      shape(
+        chatItems(
+          [stopped("5", "1", { commands: [], reason: "worker_gone" })],
+          [],
+          format,
+        ),
+      ),
+    ).toEqual([
+      ["notice", "session.event.backgroundTasksStopped.workerGone()"],
+    ]);
+  });
+
   test("draws nothing for an event with no command it could name", () => {
     expect(
       chatItems(

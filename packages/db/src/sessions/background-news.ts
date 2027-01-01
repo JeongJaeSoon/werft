@@ -3,11 +3,19 @@ import {
   MCP_TOOL_PREFIX,
   WERFT_MCP_SERVER,
   WERFT_PROGRESS_TOOL,
+  WORKER_GONE_REASON,
 } from "@werft-ai/contracts";
 import type { SurfaceAfterTurnReply } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
 import { sqlLiterals } from "../sql-literals.ts";
-import { REFUSED_WHEN_QUIET, worksInBackground } from "./background-stop.ts";
+import { rowsOf } from "../statement-rows.ts";
+import {
+  backgroundWorkOf,
+  REFUSED_WHEN_QUIET,
+  worksInBackground,
+} from "./background-stop.ts";
+import { recordEvent } from "./session-events.ts";
 import type { Expression, SessionAlias } from "./session-fragments.ts";
 import {
   type AfterTurnResultAlias,
@@ -256,12 +264,15 @@ export const backgroundMark = (session: SessionAlias, id: Expression) =>
         AND be.turn_id = (SELECT max(bt.id) FROM turns bt WHERE bt.session_id = ${id})
     ) END`;
 
-/** Turn `bt`'s worker said that it stopped work the turn left. */
+/**
+ * Turn `bt`'s worker said that it stopped work the turn left, or went with it
+ * (recordBackgroundLost, whose event has no place in the worker's own order
+ * and so comes first here).
+ */
 const stoppedByWorker = sql`EXISTS (
     SELECT 1 FROM (
       SELECT sb.turn_id, sb.type, sb.payload FROM events sb
       WHERE sb.session_id = bt.session_id AND sb.attempt_id = bt.attempt_id
-        AND sb.source_sequence IS NOT NULL
       ORDER BY sb.source_sequence DESC
       LIMIT ${sql.raw(String(STOP_NOTICE_WITHIN))}) sx
     WHERE sx.turn_id = bt.id AND ${saysStopped(sql.raw("sx"))})`;
@@ -299,6 +310,61 @@ export const backgroundEndedItself = (session: Expression, sequence: SQL) =>
     SELECT 1 FROM turns bt
     WHERE bt.session_id = ${session} AND bt.sequence::text = ${sequence}
       AND ${saidLast("running")} = 'false' AND NOT ${stoppedByWorker})`;
+
+/** Background work that went with its worker, by the turn that left it. */
+export type BackgroundLost = {
+  turnRowId: number;
+  attemptId: string;
+  /** Who asked for that turn; null for no person. */
+  actorId: string | null;
+};
+
+/**
+ * Notes, as the session's execution is seen gone and before its row lets go
+ * of it, that the work its last turn left running stopped with it. Null, and
+ * nothing written, where none ran, the worker or the engine had said how it
+ * ended, or a person's stop of it is open, which is told as theirs.
+ */
+export async function recordBackgroundLost(
+  tx: Database,
+  sessionId: string,
+  now: Date,
+): Promise<BackgroundLost | null> {
+  const work = await backgroundWorkOf(tx, { id: sessionId });
+  if (work === null || work.stopping) return null;
+  const [turn] = rowsOf<{
+    id: number | string;
+    attempt_id: string;
+    actor_id: string | null;
+  }>(
+    await tx.execute(sql`
+      SELECT bt.id, bt.attempt_id, bt.actor_id FROM turns bt
+      WHERE bt.session_id = ${sessionId}::uuid
+        AND bt.sequence = ${Number(work.turn_id)}
+        AND ${saidLast("running")} IS DISTINCT FROM 'false'
+        AND NOT ${stoppedByWorker}`),
+  );
+  if (turn === undefined) return null;
+  const lost = {
+    turnRowId: Number(turn.id),
+    attemptId: turn.attempt_id,
+    actorId: turn.actor_id,
+  };
+  await recordEvent(tx, {
+    sessionId,
+    type: "system",
+    payload: {
+      type: "system",
+      subtype: BACKGROUND_TASKS_STOPPED_SUBTYPE,
+      commands: [],
+      reason: WORKER_GONE_REASON,
+    },
+    turnRowId: lost.turnRowId,
+    attemptId: lost.attemptId,
+    now,
+  });
+  return lost;
+}
 
 /**
  * How the work behind `session`'s last turn ended where it did not end by

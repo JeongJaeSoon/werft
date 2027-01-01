@@ -147,6 +147,7 @@ import {
   turnEndedLastBy,
   turnWroteEvents,
 } from "./attempt-stream.ts";
+import { recordBackgroundLost } from "./background-news.ts";
 import {
   backgroundStopAsked,
   settleBackgroundStops,
@@ -3226,6 +3227,8 @@ export function confirmExecutionGone(
         endReason: input.endReason,
         now,
       });
+      // Before the stops of it settle and the row lets go of the execution.
+      const background = await recordBackgroundLost(tx, session.id, now);
       if (session.checkpointPendingAttemptId !== null) {
         await settleBackgroundStops(tx, sources, {
           attemptId: session.checkpointPendingAttemptId,
@@ -3308,6 +3311,12 @@ export function confirmExecutionGone(
         (await raiseExitContextGap(tx, session, settlement, observedAt));
       await failPauseOnUnknownTurn(tx, session, settlement, observedAt);
       await settleKillReceipts(tx, session, { now, controlResults });
+      if (background !== null) {
+        await sources.notices.enqueueBackgroundLostNotice(tx, {
+          sessionId: session.id,
+          ...background,
+        });
+      }
       if (atSave === null) {
         await signalNextWorker(tx, session, settlement, {
           startupOutcome,

@@ -62,6 +62,7 @@ export {
 export { auditSlackTextHidden } from "./audit-reads.ts";
 export {
   afterTurnTelling,
+  type BackgroundLost,
   backgroundEndMark,
   backgroundMark,
   heldWith,

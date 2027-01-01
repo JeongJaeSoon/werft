@@ -31,6 +31,9 @@ export const SEAT_HANDOVER_REASON = "seat_handover";
 export const WORKER_CHANGE_REASON = "worker_change";
 // The same, stopped with the turn that was interrupted, open or ended.
 export const TURN_INTERRUPT_REASON = "turn_interrupted";
+// The same, gone with a worker that said nothing of it: the control plane
+// writes the event, with no command to name.
+export const WORKER_GONE_REASON = "worker_gone";
 // The field the control plane stores beside such an event (`events.neutral`)
 // when a person had stopped the work and the worker, of a release that is not
 // told so, gave a seat handover as its reason.
@@ -316,6 +319,14 @@ export function stoppedForSeatHandover(data: unknown): boolean {
 /** Whether it stopped its work so that a new worker takes the next turn. */
 export function stoppedForWorkerChange(data: unknown): boolean {
   return asRecord(data)?.reason === WORKER_CHANGE_REASON;
+}
+
+/** Whether the work went with its worker, which named none of it. */
+export function stoppedWithWorker(data: unknown): boolean {
+  return (
+    stoppedBackgroundCommands(data) !== null &&
+    asRecord(data)?.reason === WORKER_GONE_REASON
+  );
 }
 
 /** Whether it stopped its work with the turn that was interrupted. */

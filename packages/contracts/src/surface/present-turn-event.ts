@@ -24,6 +24,7 @@ import {
   stoppedForSeatHandover,
   stoppedForWorkerChange,
   stoppedWithTurn,
+  stoppedWithWorker,
   type UnsavedFor,
   unrestoredPathsOf,
   unsavedWorkOf,
@@ -147,6 +148,7 @@ export type TurnEventMessageKey =
   | "session.event.backgroundTasksStopped.seatHandover"
   | "session.event.backgroundTasksStopped.turnInterrupt"
   | "session.event.backgroundTasksStopped.workerChange"
+  | "session.event.backgroundTasksStopped.workerGone"
   | "session.event.catalogMcpSkipped"
   | "session.event.lookAroundInterjected"
   | "session.event.noApprover"
@@ -404,6 +406,10 @@ function lostBranchesMessage({
     ? message("session.event.mergedBranchesLost.more", { names, more })
     : message("session.event.mergedBranchesLost", { names });
 }
+
+/** The words for one whose work went with its worker, which names no command. */
+export const BACKGROUND_WENT_WITH_WORKER =
+  "session.event.backgroundTasksStopped.workerGone";
 
 /** The words for a `background_tasks_stopped` event, by why the work stopped. */
 export function backgroundTasksStoppedKey(
@@ -882,6 +888,9 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
         label,
         summary: [message("session.event.continuedFromSave", { savedAt })],
       };
+    }
+    if (stoppedWithWorker(data)) {
+      return { label, summary: [message(BACKGROUND_WENT_WITH_WORKER)] };
     }
     const stopped = stoppedBackgroundCommands(data);
     if (stopped !== null && stopped.length > 0) {
