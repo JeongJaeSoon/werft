@@ -35,6 +35,8 @@ worker가 바깥으로 나가는 길은 egress proxy 하나다. 단일 서버에
 
 컨테이너는 진짜 키를 갖지 않는다. egress proxy나 서버가 키를 붙이고 정해진 요청만 보낸다. 이 주소들은 허용 주소에 적지 않아도 되고, 적어도 이 길로만 나간다.
 
+{/* stacked */}
+
 | 통신 | 어디로 | 기본 | 끄는 법 |
 | --- | --- | --- | --- |
 | GitHub 도구, `git push` | `github.com`, `api.github.com`(GitHub Enterprise는 등록한 주소) | 꺼짐 | 에이전트의 **GitHub** 화면에서 저장소를 끈다. push만 막으려면 GitHub의 저장소 규칙을 쓴다 |
@@ -50,6 +52,8 @@ worker가 바깥으로 나가는 길은 egress proxy 하나다. 단일 서버에
 
 **모델 요청에는 대화와 작업 내용이 실린다.** 키는 egress proxy가 붙인다.
 
+{/* stacked */}
+
 | 통신 | 어디로 | 기본 | 끄는 법 |
 | --- | --- | --- | --- |
 | 모델 호출, 자동 모드의 판정 | [모델 연결](/run-server/self-hosting/model-connections)에 등록한 주소 | 꺼짐 | 연결을 끄거나 지운다. 자동 모드의 판정만 끌 수는 없다 |
@@ -59,6 +63,8 @@ worker가 바깥으로 나가는 길은 egress proxy 하나다. 단일 서버에
 도메인 확인을 켜고 `api.anthropic.com`을 허용하지 않으면 WebFetch가 실패한다. 이 주소를 모델 연결이 쓰고 있으면 허용 주소에 더할 수 없으므로 도메인 확인을 끈다.
 
 ## 패키지 받기 [#packages]
+
+{/* stacked */}
 
 | 통신 | 어디로 | 기본 | 끄는 법 |
 | --- | --- | --- | --- |

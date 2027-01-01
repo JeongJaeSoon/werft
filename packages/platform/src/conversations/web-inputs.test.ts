@@ -350,6 +350,7 @@ describe("web input receipt", () => {
           workspaceId: "ws",
           agentId: "a1",
           conversationId: "c1" as ConversationId,
+          conversationKind: "dm",
           topicId: topicOf,
           inputId: inputOf,
           requesterUserId: person,

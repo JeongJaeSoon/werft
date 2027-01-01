@@ -11,7 +11,7 @@ import {
   PROXY_TOKEN_REFUSED,
   TURN_STOPPED,
 } from "./credential-constants.ts";
-import { type Said, saidOf } from "./credential-told.ts";
+import { type Asked, type Said, saidOf } from "./credential-told.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { MCP_SESSION_MOVED } from "./mcp-session-account.ts";
 import {
@@ -24,7 +24,6 @@ import {
   type Unreachable,
   unanswerableOf,
 } from "./provider-line-hold.ts";
-import type { EgressPurpose } from "./purposes.ts";
 
 /**
  * What the agent is told of a refused credential: the authorizer's own words
@@ -75,12 +74,9 @@ export type Refused = {
 };
 
 /** The words of an answer nothing else names: a 503 refuses no one's token. */
-export const refusedWords = (
-  { status, said }: Refused,
-  purpose: EgressPurpose,
-): Said =>
+export const refusedWords = ({ status, said }: Refused, asked: Asked): Said =>
   status === 503
-    ? saidOf("unchecked", purpose, NOT_DECIDED)
+    ? saidOf("unchecked", asked, NOT_DECIDED)
     : (said ?? credentialRefused(null));
 
 /** What a 403 of the authorizer's says by its reason_code, else its words. */

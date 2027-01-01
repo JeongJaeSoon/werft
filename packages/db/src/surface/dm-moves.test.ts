@@ -33,8 +33,7 @@ import * as schema from "../schema.ts";
 import { asks, QUESTION } from "../testing/asking-session.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork, NOTHING_READ } from "../testing/dm-work.ts";
-import { idOf, person } from "../testing/people.ts";
-import { createPostgresConversationHiding } from "./conversation-hiding.ts";
+import { hiddenBy } from "../testing/hiding.ts";
 import { createPostgresDmMoveStore } from "./dm-moves.ts";
 import { judgedTurnsOf } from "./withheld-files.ts";
 
@@ -947,29 +946,7 @@ describe("[보안] moving a message of the talk", () => {
     const dm = await world.person({ linked: false });
     const leak = await work.askedFor(dm, "look into the leak");
     const ours = await work.askedFor(dm, "my plan");
-    const owner = await person(db, world.workspaceId, "owner");
-    await client.query(
-      "UPDATE workspaces SET primary_owner_user_id = $2 WHERE id = $1",
-      [world.workspaceId, idOf(owner)],
-    );
-    const hidden = await createPostgresConversationHiding(db, "disabled").hide({
-      workspaceId: world.workspaceId,
-      userId: idOf(owner),
-      viewer: {
-        userId: idOf(owner),
-        apiKeyId: null,
-        keyAgentId: null,
-        agentIds: [world.agentId],
-        privateChannels: [],
-      },
-      all: true,
-      principal: owner,
-      receiptId: randomUUID(),
-      ref: { by: "id", id: leak.topicId },
-      reason: "sensitive",
-      keep: [],
-    });
-    expect(hidden.outcome).toBe("hidden");
+    await hiddenBy(db, world, dm.caller, leak.topicId);
     expect(
       await refusal(
         move(dm, ours.messageId, ours.topicId, {

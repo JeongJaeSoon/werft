@@ -1073,7 +1073,7 @@ describe("a session's own git push", () => {
         name: "a workflow file, with workflows off",
         change: { git: workflowRefused },
         ends: { refusal: "push_failed", reasonCode: "workflows_both_off" },
-        said: "changes a file under .github/workflows",
+        said: "this workspace's settings in Werft let no agent change files under .github/workflows",
       },
       {
         name: "a workflow file, with workflows off in the agent's settings alone",
@@ -1082,13 +1082,13 @@ describe("a session's own git push", () => {
           ceiling: { ...GITHUB_CEILING_NONE, workflows: true },
         },
         ends: { refusal: "push_failed", reasonCode: "workflows_off" },
-        said: "changes a file under .github/workflows",
+        said: "this agent's settings in Werft do not let it change files under .github/workflows",
       },
       {
         name: "a workflow file, with workflows off in the workspace alone",
         change: { git: workflowRefused, workflows: true },
         ends: { refusal: "push_failed", reasonCode: "workflows_ceiling_off" },
-        said: "changes a file under .github/workflows",
+        said: "this workspace's settings in Werft let no agent change files under .github/workflows",
       },
       {
         name: "a workflow file GitHub refuses, with workflows on",
@@ -1251,7 +1251,7 @@ describe("a session's own git push", () => {
       ],
       [
         { toolsRefused: "shared_tools_channel_off" },
-        "because another organization shares this channel",
+        "in a channel that another organization shares, and this is one",
       ],
       [{ state: { readsOnly: true } }, "only reads"],
       [{ state: { turnId: null } }, "no turn of this session is running"],
@@ -1321,7 +1321,7 @@ describe("a session's own git push", () => {
               { base: "two" },
               gone.length === 0
                 ? "settings in Werft changed"
-                : "got no access to GitHub",
+                : "No access to GitHub was to be had",
             ] as const,
           ].map(async ([change, said]) => {
             const own = await session();
@@ -1938,12 +1938,12 @@ describe("a session's own git push", () => {
       [
         "the session's channel has connected tools off",
         { toolsRefused: "shared_tools_channel_off" },
-        "because another organization shares this channel",
+        "in a channel that another organization shares, and this is one",
       ],
       [
         "it has them off and the session's folder is being brought back, before any turn",
         { toolsRefused: "shared_tools_channel_off", state: { turnId: null } },
-        "because another organization shares this channel",
+        "in a channel that another organization shares, and this is one",
       ],
       ["a look-around run asks", { state: { readsOnly: true } }, "only reads"],
       [

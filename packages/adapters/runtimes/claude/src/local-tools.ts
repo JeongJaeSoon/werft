@@ -4,6 +4,11 @@ import {
   type CallToolResult,
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
+import {
+  type AgentError,
+  agentError,
+  agentErrorJson,
+} from "@werft-ai/contracts/agent-error";
 import type { LocalToolServer } from "@werft-ai/runtime-core";
 
 // What a tool of no argument takes: nothing, and nothing else.
@@ -40,11 +45,15 @@ export function localToolRelay(server: LocalToolServer): {
     async (request, extra): Promise<CallToolResult> => {
       const tool = tools.get(request.params.name);
       if (tool === undefined) {
-        return failed(`Tool ${request.params.name} is not allowed`);
+        return failed(agentError("MCP_TOOL_NOT_ALLOWED"));
       }
       const input = request.params.arguments ?? {};
       if (tool.inputSchema === undefined && Object.keys(input).length > 0) {
-        return failed(`Tool ${tool.name} takes no arguments`);
+        return failed(
+          agentError("BAD_REQUEST", {
+            fill: { problem: "This tool takes no arguments." },
+          }),
+        );
       }
       try {
         // A tool with a schema judges its own input.
@@ -54,7 +63,7 @@ export function localToolRelay(server: LocalToolServer): {
           content: [{ type: "text", text: answer.text }],
         };
       } catch {
-        return failed(`Tool ${tool.name} could not be answered`);
+        return failed(agentError("INTERNAL_ERROR"));
       }
     },
   );
@@ -66,6 +75,9 @@ export function localToolNames(server: LocalToolServer): string[] {
   return server.tools.map((tool) => `mcp__${server.name}__${tool.name}`);
 }
 
-function failed(text: string): CallToolResult {
-  return { isError: true, content: [{ type: "text", text }] };
+function failed(error: AgentError): CallToolResult {
+  return {
+    isError: true,
+    content: [{ type: "text", text: agentErrorJson(error) }],
+  };
 }

@@ -45,10 +45,7 @@ function workflowsError(reasonCode: PushReasonCode): AgentError | null {
       return agentError("PUSH_WORKFLOWS_OFF");
     case "workflows_ceiling_off":
     case "workflows_both_off":
-      return agentError("PUSH_WORKFLOWS_OFF", {
-        who: "workspace_owner",
-        where: "workspace_github",
-      });
+      return agentError("PUSH_WORKFLOWS_OVER_CEILING");
     case "workflows_permission_missing":
     case "workflows_refused":
       return agentError("APP_PERMISSION_MISSING");

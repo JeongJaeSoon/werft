@@ -1,4 +1,8 @@
-import type { RequesterAuth, SurfaceChannelKind } from "@werft-ai/contracts";
+import type {
+  ConversationKind,
+  RequesterAuth,
+  SurfaceChannelKind,
+} from "@werft-ai/contracts";
 import {
   type ConversationHandingStore,
   type ConversationHandingTurn,
@@ -28,7 +32,7 @@ type HandingRow = {
   slack_subject: ConversationTurnSurfaceSubject | null;
   installation_id: string | null;
   assistant: boolean;
-  kind: "channel" | "dm";
+  kind: ConversationKind;
   team_id: string | null;
   channel_id: string | null;
   channel_kind: SurfaceChannelKind | null;
@@ -94,7 +98,7 @@ function askOf(
       sourceTs: null,
     };
   }
-  const web = row.kind === "dm" && row.installation_id === null;
+  const web = row.kind !== "channel" && row.installation_id === null;
   const asker = linkedAsker(row);
   return {
     // Unasked talk is the agent's own turn, and answers no one's call.
@@ -153,7 +157,7 @@ export function createPostgresConversationHandingStore(
         ...ask,
         assistant: row.assistant,
         place:
-          row.kind === "dm" && row.installation_id === null
+          row.kind !== "channel" && row.installation_id === null
             ? "web_conversation"
             : "other",
         personWroteAt: new Date(row.person_at),

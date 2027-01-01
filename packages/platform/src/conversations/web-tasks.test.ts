@@ -69,6 +69,7 @@ function stage(options: {
     workspaceId: "workspace",
     agentId: "agent",
     conversationId: "dm",
+    conversationKind: "dm",
     topicId: "talk",
     inputId: "input",
     requesterUserId: "person",

@@ -772,6 +772,59 @@ describe("the thread of a session whose idle worker stopped background work", ()
     expect((await posts())[0]?.text).not.toMatch(/npm|node|3000/);
   });
 
+  test("is told by its progress message alone, where the whole result was told before", async () => {
+    const sessionId = await threaded();
+    const { attemptId } = fenceOf(sessionId, A);
+    await client.query(
+      `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+         installation_id, kind, channel_id, thread_ts, body, dedupe_key,
+         progress_key, status)
+       SELECT gen_random_uuid(), l.workspace_id, l.agent_id, gen_random_uuid(),
+         l.installation_id, 'progress', l.channel_id, l.thread_id,
+         '{"text":"done"}', 'progress:' || l.id || ':1', 'progress:' || l.id,
+         'sent' FROM session_links l WHERE l.session_id = $1`,
+      [sessionId],
+    );
+    await client.query(
+      "UPDATE session_links SET report_mode = 'progress' WHERE session_id = $1",
+      [sessionId],
+    );
+    for (const [sequence, type, neutral] of [
+      [
+        1,
+        "tool_use",
+        {
+          tool_call: {
+            id: "note",
+            name: "mcp__werft__update_progress",
+            input: { steps: [], tell_now: true },
+          },
+        },
+      ],
+      [2, "assistant", { text: "24 tests passed." }],
+      [3, "result", {}],
+    ] as const) {
+      await client.query(
+        `INSERT INTO events (session_id, turn_id, attempt_id, source_sequence,
+           type, payload, neutral)
+         SELECT session_id, id, $2, $3, $4,
+           '{"background": {"running": true}}', $5::jsonb
+         FROM turns WHERE session_id = $1`,
+        [
+          sessionId,
+          attemptId,
+          sequence,
+          type,
+          JSON.stringify({ ...neutral, after_turn: true }),
+        ],
+      );
+    }
+
+    await append(fenceOf(sessionId, A), [stopped(4, ["npm"], "seat_handover")]);
+
+    expect((await posts()).map(({ kind }) => kind)).toEqual(["progress"]);
+  });
+
   test("is told that work stopped so a new worker takes the next turn", async () => {
     const sessionId = await threaded();
 

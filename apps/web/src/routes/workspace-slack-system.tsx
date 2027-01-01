@@ -482,29 +482,19 @@ const NOTICES = [
     where: "slackSystem.notices.ended.where",
   },
   {
-    what: "slackSystem.notices.hidden",
-    who: "slackSystem.notices.hidden.who",
-    where: "slackSystem.notices.hidden.where",
-  },
-  {
     what: "slackSystem.notices.hiddenYours",
     who: "slackSystem.notices.hiddenYours.who",
     where: "slackSystem.notices.hiddenYours.where",
   },
   {
-    what: "slackSystem.notices.hideDone",
-    who: "slackSystem.notices.hideDone.who",
-    where: "slackSystem.notices.hideDone.where",
+    what: "slackSystem.notices.deletion",
+    who: "slackSystem.notices.deletion.who",
+    where: "slackSystem.notices.deletion.where",
   },
   {
-    what: "slackSystem.notices.hideRefused",
-    who: "slackSystem.notices.hideRefused.who",
-    where: "slackSystem.notices.hideRefused.where",
-  },
-  {
-    what: "slackSystem.notices.hideAsked",
-    who: "slackSystem.notices.hideAsked.who",
-    where: "slackSystem.notices.hideAsked.where",
+    what: "slackSystem.notices.deletionCancelled",
+    who: "slackSystem.notices.deletionCancelled.who",
+    where: "slackSystem.notices.deletionCancelled.where",
   },
   {
     what: "slackSystem.notices.approve",

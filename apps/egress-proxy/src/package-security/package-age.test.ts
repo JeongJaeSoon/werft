@@ -241,6 +241,7 @@ describe("the rest of the wait", () => {
     expect(JSON.parse(error)).toEqual({
       error: {
         code: "package_malicious",
+        type: "werft_setting",
         message:
           "Werft did not download p@1.0.1: it is known to be malicious (MAL-2026-1). Other versions of it are not. A workspace owner can review it on this screen of Werft's console: in English Package security, in Korean 패키지 보안, in Japanese パッケージセキュリティ.",
         next: "fix_call",
@@ -268,6 +269,7 @@ describe("the rest of the wait", () => {
     expect(JSON.parse(error)).toEqual({
       error: {
         code: "release_too_new",
+        type: "werft_setting",
         message: told("p 2.0.0"),
         next: "retry_later",
         retry_after: from,

@@ -264,7 +264,7 @@ describe("a woken turn's input", () => {
       { repositoryId: "acme/api", note: "fix it", createdAt: new Date() },
       {
         kind: "pr_checks",
-        facts: { branch: "agent/x", push_failure: "server_updated" },
+        facts: { push_failure: "server_updated" },
       },
     );
     expect(input).toStartWith(

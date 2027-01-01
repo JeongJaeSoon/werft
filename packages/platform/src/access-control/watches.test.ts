@@ -125,7 +125,6 @@ function wait(overrides: Partial<WaitListed> = {}): WaitListed {
       repository: "acme/api",
       pullRequestNumber: 491,
       commitSha: null,
-      branch: null,
       url: "https://github.com/acme/api/pull/491",
       dueAt: null,
     },

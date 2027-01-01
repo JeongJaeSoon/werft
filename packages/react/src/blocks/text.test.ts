@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { SLACK_WERFT_LINE } from "@werft-ai/contracts";
 import { formatClockTime } from "@werft-ai/ui";
 import {
   backgroundStopsEn,
@@ -11,6 +12,19 @@ import {
   unsavedWorkKo,
 } from "../messages/unsaved-work.ts";
 import { type BlockText, turnEventText } from "./text.ts";
+
+test.each([
+  ["ko", backgroundStopsKo],
+  ["en", backgroundStopsEn],
+  ["ja", backgroundStopsJa],
+] as const)(
+  "%s: Slack says of running background work what the web does",
+  (locale, words) => {
+    expect(SLACK_WERFT_LINE[locale].background).toBe(
+      words["session.background.running"],
+    );
+  },
+);
 
 test.each([
   ["ko", backgroundStopsKo, "npm, 하위 에이전트"],

@@ -178,7 +178,7 @@ describe("the Home tab of a confirmed person", () => {
           pressed("멈추기", "home.stop_work", JSON.stringify({ s: S1, r: L1 })),
         ),
         { type: "divider" },
-        mrkdwn("*정해진 시간에 하는 일*"),
+        mrkdwn("*채널 루틴*"),
         mrkdwn(
           "장애 요약\n매주 금 오후 5:00 · <#C0PAY>",
           pressed("멈추기", "home.routine_pause", JSON.stringify({ t: T1 })),
@@ -285,6 +285,56 @@ describe("the Home tab of a confirmed person", () => {
       }
     },
   );
+
+  test("an agent's list is named by its channels, in the tab and in its window, and the assistant's is not", () => {
+    const work = (ofAssistant: boolean): HomeWork => ({
+      ...NO_WORK,
+      ofAssistant,
+      scheduled: [
+        {
+          kind: "routine",
+          id: T1,
+          name: "a",
+          channelId: ofAssistant ? null : "C0PAY",
+          schedule: { kind: "daily", time: "09:00" } as never,
+          timeZone: "Asia/Seoul",
+          paused: false,
+          may: { pause: true, resume: true },
+        },
+      ],
+    });
+    const titles = (locale: UserLocale, ofAssistant: boolean) => {
+      const accounts = accountsOf(null);
+      const tab = view(
+        { kind: "confirmed", work: work(ofAssistant), accounts },
+        { locale },
+      );
+      const window = slackHomeListView({
+        locale,
+        list: "scheduled",
+        work: work(ofAssistant),
+        webUrl: null,
+        now: NOW,
+      });
+      const { text } = window.title as { text: string };
+      expect(JSON.stringify(tab)).toContain(`*${text}*`);
+      return text;
+    };
+    const both = (ofAssistant: boolean) =>
+      (["ko", "en", "ja"] as const).map((locale) =>
+        titles(locale, ofAssistant),
+      );
+    expect(both(false)).toEqual([
+      "채널 루틴",
+      "Channel routines",
+      "チャンネルルーティン",
+    ]);
+    expect(both(true)).toEqual([
+      "정해진 시간에 하는 일",
+      "Scheduled work",
+      "予定されている作業",
+    ]);
+  });
 
   test("a line parts each group from the one above it, and none is over the first", () => {
     const dividers = (viewer: HomeViewer) =>

@@ -43,6 +43,7 @@ import {
 } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { memberTeamColumns } from "./live-columns.ts";
 import {
   agentsLeftEmpty,
   emptiedByTrigger,
@@ -181,7 +182,7 @@ async function lockTeamToChange(
 async function lockLiveTeam(tx: Database, workspaceId: string, teamId: string) {
   if (!UUID.test(teamId)) return null;
   const [row] = await tx
-    .select()
+    .select(memberTeamColumns)
     .from(memberTeams)
     .where(
       and(
@@ -255,7 +256,7 @@ async function sameListing(
 
 async function teamOf(
   db: Database,
-  row: typeof memberTeams.$inferSelect,
+  row: Pick<typeof memberTeams.$inferSelect, keyof typeof memberTeamColumns>,
 ): Promise<Team> {
   // The active people only, as list() counts them.
   const [counted] = await db
@@ -322,7 +323,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
               createdBy: actor.userId,
             })
             .onConflictDoNothing()
-            .returning();
+            .returning(memberTeamColumns);
           if (!row) return { outcome: "name_taken" as const };
           await writeSucceededReceipt(tx, actor.principal, {
             id: input.receiptId,
@@ -375,7 +376,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
               revision: sql`${memberTeams.revision} + 1`,
             })
             .where(eq(memberTeams.id, team.id))
-            .returning();
+            .returning(memberTeamColumns);
           if (!row) throw new Error(`team ${team.id} vanished under its lock`);
           await writeSucceededReceipt(tx, actor.principal, {
             id: input.receiptId,
@@ -416,7 +417,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
             revision: sql`${memberTeams.revision} + 1`,
           })
           .where(eq(memberTeams.id, team.id))
-          .returning();
+          .returning(memberTeamColumns);
         if (!row) throw new Error(`team ${team.id} vanished under its lock`);
         await writeSucceededReceipt(tx, actor.principal, {
           id: input.receiptId,
@@ -610,7 +611,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
             },
           });
           const [after] = await tx
-            .select()
+            .select(memberTeamColumns)
             .from(memberTeams)
             .where(eq(memberTeams.id, team.id));
           if (!after)
@@ -644,7 +645,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
       // aliases keep the three tables' columns apart for the same reason.
       const rows = await db
         .select({
-          team: memberTeams,
+          team: memberTeamColumns,
           memberCount: sql<number>`(
             SELECT count(*)::int FROM ${memberTeamMembers} AS m
             JOIN ${memberships} AS ms
@@ -775,7 +776,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
       return db.transaction(
         async (tx) => {
           const [row] = await tx
-            .select()
+            .select(memberTeamColumns)
             .from(memberTeams)
             .where(
               and(
@@ -937,7 +938,7 @@ async function changeMember(
       result: { team_id: team.id, team_name: team.name, ...(add && { role }) },
     });
     const [after] = await tx
-      .select()
+      .select(memberTeamColumns)
       .from(memberTeams)
       .where(eq(memberTeams.id, team.id));
     if (!after) throw new Error(`team ${team.id} vanished under its lock`);

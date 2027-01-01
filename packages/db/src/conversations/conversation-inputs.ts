@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   type ConversationInputId,
   type ConversationInputSlackMirror,
+  type ConversationKind,
   type ConversationTopicId,
   SLACK_FEATURES,
   type UserLocale,
@@ -388,11 +389,17 @@ export function createPostgresConversationInputStore(
       // An input that opened its topic was inserted in the topic's own
       // transaction, whose now() both rows' defaults took.
       const [earlier] = rowsOf<
-        InputRow & { same_body: boolean; opened_topic: boolean; floor: boolean }
+        InputRow & {
+          same_body: boolean;
+          same_conversation: boolean;
+          opened_topic: boolean;
+          floor: boolean;
+        }
       >(
         await tx.execute(sql`
           SELECT i.id, i.topic_id, i.seq, i.requester_id, i.slack_mirror,
             COALESCE(i.body_sha256, sha256(convert_to(i.body, 'UTF8'))) = ${bodyHash} AS same_body,
+            t.conversation_id = ${request.conversationId}::uuid AS same_conversation,
             t.created_at = i.received_at AS opened_topic, t.floor
           FROM conversation_inputs i
           JOIN conversation_topics t ON t.id = i.topic_id
@@ -409,15 +416,19 @@ export function createPostgresConversationInputStore(
           return { outcome: "body_mismatch" };
         }
         const sameTopic =
-          request.topicId === null
+          earlier.same_conversation &&
+          (request.topicId === null
             ? earlier.opened_topic || earlier.floor
             : (!earlier.opened_topic || earlier.floor) &&
-              earlier.topic_id === request.topicId.toLowerCase();
+              earlier.topic_id === request.topicId.toLowerCase());
         return sameTopic
           ? { outcome: "replayed", receipt: receiptOf(earlier) }
           : { outcome: "topic_mismatch" };
       }
-      const [conversation] = rowsOf<{ kind: string; team_id: string | null }>(
+      const [conversation] = rowsOf<{
+        kind: ConversationKind;
+        team_id: string | null;
+      }>(
         await tx.execute(sql`
           SELECT kind, team_id FROM conversations
           WHERE id = ${request.conversationId}::uuid
@@ -447,10 +458,13 @@ export function createPostgresConversationInputStore(
       }
       // Slack can mirror it only through the agent's app, installed in a
       // team the person is linked in (a channel's own team for a channel).
+      // A team's talk is in no Slack.
       const teams =
-        conversation.kind === "channel" && conversation.team_id !== null
-          ? [conversation.team_id]
-          : links.map((link) => link.external_tenant);
+        conversation.kind === "team"
+          ? []
+          : conversation.kind === "channel" && conversation.team_id !== null
+            ? [conversation.team_id]
+            : links.map((link) => link.external_tenant);
       const installed =
         teams.length > 0 &&
         rowsOf<{ installed: boolean }>(
@@ -475,9 +489,9 @@ export function createPostgresConversationInputStore(
       let topicId: string;
       const named =
         request.topicId ??
-        (conversation.kind === "dm"
-          ? await floorTopicOf(tx, request.conversationId)
-          : null);
+        (conversation.kind === "channel"
+          ? null
+          : await floorTopicOf(tx, request.conversationId));
       if (named === null) {
         topicId = randomUUID();
         await tx.execute(sql`

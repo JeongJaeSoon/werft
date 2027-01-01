@@ -42,7 +42,9 @@ import type { dmTalkWorld } from "./dm-talk.ts";
 import { TEST_MODEL } from "./spec-pins.ts";
 
 type World = Awaited<ReturnType<typeof dmTalkWorld>>;
-type Dm = Awaited<ReturnType<World["person"]>>;
+type Dm =
+  | Awaited<ReturnType<World["person"]>>
+  | Awaited<ReturnType<World["inTeamTalk"]>>;
 
 /** No turn read another channel. */
 export const NOTHING_READ = {
@@ -336,7 +338,13 @@ export function dmWork(db: Database, world: World) {
     },
 
     /** What the engine said on its own after the turn `ended`; null: nothing. */
-    async saidAfter(sessionId: string, turn: number, words: string | null) {
+    async saidAfter(
+      sessionId: string,
+      turn: number,
+      words: string | null,
+      background?: { running: boolean; failed: boolean },
+    ) {
+      const result = JSON.stringify(background ? { background } : {});
       for (const [type, neutral] of [
         ...(words === null ? [] : [["assistant", { text: words }] as const]),
         ["result", {}] as const,
@@ -344,7 +352,8 @@ export function dmWork(db: Database, world: World) {
         await db.execute(sql`
           INSERT INTO events (session_id, type, payload, neutral, turn_id,
             attempt_id, source_sequence)
-          SELECT t.session_id, ${type}, '{}'::jsonb,
+          SELECT t.session_id, ${type},
+            ${type === "result" ? result : "{}"}::jsonb,
             ${JSON.stringify({ ...neutral, after_turn: true })}::jsonb, t.id,
             t.attempt_id, (SELECT max(e.source_sequence) + 1 FROM events e
               WHERE e.attempt_id = t.attempt_id)

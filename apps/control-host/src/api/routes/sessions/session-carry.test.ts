@@ -42,6 +42,7 @@ import {
 } from "@werft-ai/db";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { testWorkerGateway } from "@werft-ai/db/testing/gateway";
+import { deletedBy } from "@werft-ai/db/testing/hiding";
 import { idOf, joinTeam, newTeam, person } from "@werft-ai/db/testing/people";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
 import { seedSessionCleanup } from "@werft-ai/db/testing/session-cleanups";
@@ -538,6 +539,27 @@ describe("a session that is not carried on, whoever asks", () => {
     );
   });
 
+  test("[보안] a private channel's, by one outside it whom it is shared with: not there, nor its share", async () => {
+    const { id } = await createPostgresConversationStore(
+      db,
+    ).findOrCreateConversation({
+      kind: "channel",
+      workspaceId: world.workspaceId,
+      agentId: world.giver.agentId,
+      teamId: "T0CARRY",
+      channelId: "C0PRIVATE",
+    });
+    await set({ parentConversationId: id });
+    expect(await refusal(await carry(outsider))).toEqual([404, "NOT_FOUND"]);
+    for (const path of ["", "/share"]) {
+      expect(
+        await refusal(
+          await send(outsider, "GET", `/v1/sessions/${source}${path}`),
+        ),
+      ).toEqual([404, "NOT_FOUND"]);
+    }
+  });
+
   test("handed work", async () => {
     await set({ handedByAgentId: world.receiver.agentId });
     expect(await refusal(await carry(world.asker))).toEqual([
@@ -599,30 +621,36 @@ describe("someone who may not", () => {
   });
 });
 
-test("an owner hides it with every session that carries it on, and nobody carries it on until it is restored", async () => {
+test("an owner hides it with what of the team's carries it on, and deletes it with all that does; nobody carries on what is hidden", async () => {
   const alone = await carriedOn(await carry(outsider));
-  const again = await carriedOn(await carry(outsider, { from: alone }));
-  await shares().setShare(world.asker, source, { scope: "private" });
+  const between = await carriedOn(await carry(world.asker));
   const team = await carriedOn(
-    await carry(world.asker, { share_scope: "workspace" }),
+    await carry(world.asker, { from: between, share_scope: "workspace" }),
   );
-  const hiding = hidingBy(
-    db,
-    world.workspaceId,
-    await person(db, world.workspaceId, "owner"),
-  );
-  // The owner may choose among those they see: the private ones they do not.
-  expect(await hiding.shown(source)).toContain(team);
+  await shares().setShare(world.asker, source, { scope: "workspace" });
+  const owner = await person(db, world.workspaceId, "owner");
+  const hiding = hidingBy(db, world.workspaceId, owner);
+  // They are shown no other than those they see.
+  expect(await hiding.shown(source)).toEqual([source, team]);
   const hiddenId = await hiding.hide(source);
 
-  const made = [source, alone, again, team];
-  const hidden = () => Promise.all(made.map((id) => hiddenNow(db, id)));
-  expect(await hidden()).toEqual([true, true, true, true]);
+  const hidden = () =>
+    Promise.all([source, alone, between, team].map((id) => hiddenNow(db, id)));
+  expect(await hidden()).toEqual([true, false, false, true]);
   expect((await carry(world.asker)).status).toBe(404);
-  expect((await carry(outsider, { from: alone })).status).toBe(404);
+  const later = await carriedOn(await carry(outsider, { from: alone }));
   await hiding.restore(hiddenId);
   expect(await hidden()).toEqual([false, false, false, false]);
   await carriedOn(await carry(world.asker));
+
+  const place = {
+    workspaceId: world.workspaceId,
+    agentId: world.giver.agentId,
+  };
+  await deletedBy(db, place, owner, source);
+  expect(await hidden()).toEqual([true, true, true, true]);
+  expect(await hiddenNow(db, later)).toBe(true);
+  expect((await carry(outsider, { from: alone })).status).toBe(404);
 });
 
 describe("whoever started it shares it with another team, which they are not in", () => {

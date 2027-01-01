@@ -53,6 +53,13 @@ export const MESSAGE_THREAD_PLACER_VALUES = ["agent", "person"] as const;
 export type MessageThreadPlacer = (typeof MESSAGE_THREAD_PLACER_VALUES)[number];
 
 /**
+ * Why a thread that goes on from an ended one did not take along what was said
+ * there: people who may not read it see the new one, or there was nothing.
+ */
+export const THREAD_NOT_CARRIED_VALUES = ["audience", "nothing_said"] as const;
+export type ThreadNotCarried = (typeof THREAD_NOT_CARRIED_VALUES)[number];
+
+/**
  * The key a web client gives an input so a retry finds it again: unique per
  * agent and person, with no expiry. The DB checks the same pattern.
  */
@@ -248,16 +255,17 @@ export type DeletedSourceReason = (typeof DELETED_SOURCE_REASON_VALUES)[number];
 
 /**
  * An agent's main conversation: one per channel it is in, one per person it
- * talks to in DMs.
+ * talks to in DMs, and one per team that manages it, that team's own talk
+ * with it on the web.
  */
-export const CONVERSATION_KIND_VALUES = ["channel", "dm"] as const;
+export const CONVERSATION_KIND_VALUES = ["channel", "dm", "team"] as const;
 export const conversationKindSchema = z.enum(CONVERSATION_KIND_VALUES);
 export type ConversationKind = z.infer<typeof conversationKindSchema>;
 
 /**
  * What Slack last said of a channel conversation's channel. `deleted` is
  * final; `archived` goes back to `active` when the channel is unarchived. A
- * DM conversation stays `active`.
+ * DM conversation and a team's stay `active`.
  */
 export const CONVERSATION_CHANNEL_STATE_VALUES = [
   "active",
@@ -321,18 +329,25 @@ export const scopeSchema = z.discriminatedUnion("kind", [
     workspaceId: workspaceIdSchema,
     agentId: agentIdSchema,
   }),
+  z.object({
+    kind: z.literal("team"),
+    workspaceId: workspaceIdSchema,
+    agentId: agentIdSchema,
+    managingTeamId: z.uuid(),
+  }),
 ]);
 export type Scope = z.infer<typeof scopeSchema>;
 
 export const scopeKeySchema = z
   .string()
   .regex(
-    /^(channel:[0-9a-f-]{36}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}|person:[0-9a-f-]{36}:[0-9a-f-]{36}|agent:[0-9a-f-]{36}:[0-9a-f-]{36})$/,
+    /^(channel:[0-9a-f-]{36}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}|person:[0-9a-f-]{36}:[0-9a-f-]{36}|agent:[0-9a-f-]{36}:[0-9a-f-]{36}|team:[0-9a-f-]{36}:[0-9a-f-]{36}:[0-9a-f-]{36})$/,
   )
   .brand<"ScopeKey">();
 /**
- * `channel:{W}:{T}:{C}` · `person:{W}:{U}` · `agent:{W}:{A}`. Every agent in
- * a channel reads the one channel key; U is a Werft user id, not Slack's.
+ * `channel:{W}:{T}:{C}` · `person:{W}:{U}` · `agent:{W}:{A}` ·
+ * `team:{W}:{A}:{M}`. Every agent in a channel reads the one channel key; U is
+ * a Werft user id, not Slack's; M is the team whose talk with A it is.
  */
 export type ScopeKey = z.infer<typeof scopeKeySchema>;
 
@@ -340,16 +355,26 @@ export function scopeKeyOf(input: Scope): ScopeKey {
   const scope = scopeSchema.parse(input);
   // Uuids may arrive in either case; one scope has one key.
   const w = scope.workspaceId.toLowerCase();
-  const raw =
-    scope.kind === "channel"
-      ? `channel:${w}:${scope.teamId}:${scope.channelId}`
-      : scope.kind === "person"
-        ? `person:${w}:${scope.userId.toLowerCase()}`
-        : `agent:${w}:${scope.agentId.toLowerCase()}`;
-  return scopeKeySchema.parse(raw);
+  return scopeKeySchema.parse(rawScopeKey(scope, w));
 }
 
-/** Where a main conversation is: a channel of a Slack team, or one person. */
+function rawScopeKey(scope: Scope, w: string): string {
+  switch (scope.kind) {
+    case "channel":
+      return `channel:${w}:${scope.teamId}:${scope.channelId}`;
+    case "person":
+      return `person:${w}:${scope.userId.toLowerCase()}`;
+    case "agent":
+      return `agent:${w}:${scope.agentId.toLowerCase()}`;
+    case "team":
+      return `team:${w}:${scope.agentId.toLowerCase()}:${scope.managingTeamId.toLowerCase()}`;
+  }
+}
+
+/**
+ * Where a main conversation is: a channel of a Slack team, one person, or the
+ * team that manages the agent.
+ */
 export type ConversationPlace =
   | {
       kind: "channel";
@@ -357,20 +382,30 @@ export type ConversationPlace =
       teamId: string;
       channelId: string;
     }
-  | { kind: "dm"; workspaceId: string; personUserId: string };
+  | { kind: "dm"; workspaceId: string; personUserId: string }
+  | {
+      kind: "team";
+      workspaceId: string;
+      agentId: string;
+      managingTeamId: string;
+    };
 
 /**
  * The scope a conversation reads: a channel conversation reads the channel's,
- * shared by every agent there; a DM reads the person's.
+ * shared by every agent there; a DM reads the person's; a team's its own.
  */
 export function conversationScopeKey(place: ConversationPlace): ScopeKey {
-  return place.kind === "channel"
-    ? scopeKeyOf(place)
-    : scopeKeyOf({
+  switch (place.kind) {
+    case "channel":
+    case "team":
+      return scopeKeyOf(place);
+    case "dm":
+      return scopeKeyOf({
         kind: "person",
         workspaceId: place.workspaceId,
         userId: place.personUserId,
       });
+  }
 }
 
 /** One M1 judgment's record: a batch's, or one unmentioned reply's. */

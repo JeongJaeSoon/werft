@@ -1,0 +1,11 @@
+#### Release that changes who hides and deletes a conversation [#대화를-숨기고-삭제하는-사람이-바뀌는-릴리스]
+
+People hide and restore their own one-to-one conversations themselves, at once. Owners delete, choosing one reason, and are not asked for their password again. Who does what is in [Hidden conversations](/hidden-conversations#who).
+
+- **Before you upgrade, deal with the requests to hide that are waiting.** An owner opens **Requests to hide** under **Sessions > Hidden conversations** and hides each one or presses **Don't hide**. This release has no requests and no list of them. The ones left are not hidden by themselves, and whoever asked is not told. If it is their own one-to-one conversation, they hide it themselves after the upgrade.
+- **Tell members who hides and restores a one-to-one conversation.** Owners can no longer hide someone else's. They can delete it once they are sent its link.
+- Conversations already hidden and deletions already scheduled carry on, with the same sessions and the same time. Who restores or cancels follows the new table: a one-to-one conversation that an owner hid before is now restored by the person whose it is.
+- A new agent starts with memory on and empty. You can turn it off as you create it. The settings of existing agents do not change.
+- These API operations are removed: `POST /v1/workspace/hidden-conversations/{id}/deletion`, `GET /v1/workspace/conversation-hide-requests`, `POST /v1/workspace/conversation-hide-requests/{id}/refuse`, `POST /v1/conversation-hide-requests`, `DELETE /v1/conversation-hide-requests/{id}`. A deletion is scheduled with `POST /v1/workspace/conversation-deletions`. `POST /v1/workspace/hidden-conversations/{id}/restore` takes a JSON body.
+- The request screens and the address of a hidden conversation's deletion screen (`/sessions/hidden/<id>/delete`) are removed too. Refresh consoles that were open before the upgrade. Upgrade the API and the web together.
+- You can roll back to `vPREVIOUS`. Hidden conversations stay hidden, and scheduled deletions happen at their time. While you are rolled back, the rules of `vPREVIOUS` apply: the primary owner restores a one-to-one conversation its person hid, and requests nobody dealt with are listed again.

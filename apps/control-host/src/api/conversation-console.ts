@@ -1,5 +1,6 @@
 import {
   bookedDeletions,
+  createChannelOwners,
   createDatabaseAgentAuthority,
   createPostgresConversationCalls,
   createPostgresConversationHiding,
@@ -12,8 +13,10 @@ import {
   createPostgresFollowUpStore,
   createPostgresJudgmentReviewStore,
   createPostgresMessageFiles,
+  createPostgresSessionFleet,
   createPostgresSessionRestartStore,
   createPostgresSpokeFirstStore,
+  createPostgresTeamTalkReadStore,
   createPostgresWaitListStore,
   createPostgresWebTaskDrafts,
   releasedDeletions,
@@ -39,6 +42,7 @@ import {
   createJudgmentReviewService,
   createSessionRestartService,
   createSpokeFirstService,
+  createTeamTalkService,
   createThreadPostTexts,
   createWatchService,
   type DirectMessageReadService,
@@ -59,6 +63,7 @@ import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-messag
 import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
 import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts";
 import { registerSpokeFirstRoutes } from "./routes/surface/spoke-first.ts";
+import { registerTeamTalkRoutes } from "./routes/surface/team-talk.ts";
 import { registerWatchRoutes } from "./routes/surface/watches.ts";
 
 /** Chat posts' texts for the usual screens, and for an audit read apart. */
@@ -96,14 +101,12 @@ export function conversationConsoleRoutes(deps: {
   endingNotices: EndingNoticeService;
   accountNotices: AccountNoticeService;
   deletionRecords: Parameters<typeof createPostgresConversationHiding>[1];
-  /** Names a hidden conversation's channel. */
-  channels: SessionStartChannels;
+  /** Tells whether an owner is in one, as it is deleted. */
+  channelMembers: Parameters<typeof createChannelOwners>[1];
   moves: DmMoves;
 }): {
   register: (router: ApiRouter) => void;
   deletions: {
-    /** For a sign-in that comes back with the proof a deletion asks for. */
-    scheduleDeletion: ConversationHidingService["scheduleDeletion"];
     /** For the notice to a new primary owner. */
     bookedDeletions: (
       workspaceId: string,
@@ -114,15 +117,22 @@ export function conversationConsoleRoutes(deps: {
       since: Date,
     ) => ReturnType<typeof releasedDeletions>;
   };
-  /** Whose one-to-one conversation it is, for what else is shown there. */
-  directMessages: Pick<DirectMessageReadService, "readTopic">;
+  talks: {
+    /** Whose one-to-one conversation it is, for what else is shown there. */
+    directMessages: Pick<DirectMessageReadService, "readTopic">;
+    hiding: Pick<ConversationHidingService, "sessionsSeen">;
+  };
 } {
   const { db, authorization, agents, catalog, stoppedWaits } = deps;
   const { postTexts, auditPostTexts } = deps.postTexts;
   const hiding = createConversationHidingService({
     authorization,
-    store: createPostgresConversationHiding(db, deps.deletionRecords),
-    channels: deps.channels,
+    store: createPostgresConversationHiding(
+      db,
+      deps.deletionRecords,
+      createChannelOwners(db, deps.channelMembers),
+    ),
+    channels: deps.startChannels,
   });
   const judgments = createJudgmentReviewService({
     authorization,
@@ -155,7 +165,7 @@ export function conversationConsoleRoutes(deps: {
     restarts: createPostgresSessionRestartStore(db),
   });
   const dms = createPostgresDirectMessageReadStore(db);
-  const directMessages = createDirectMessageReadService({
+  const talkReads = {
     authorization,
     agents,
     catalog,
@@ -164,7 +174,8 @@ export function conversationConsoleRoutes(deps: {
     store: dms,
     talks: createPostgresDmTalkReadStore(db),
     channelNames: channelNameGate(deps.startChannels),
-  });
+  };
+  const directMessages = createDirectMessageReadService(talkReads);
   // A message's first try starts here; the Slack role's pass ends it and
   // writes its next tries.
   const webTurns = createWebInputConversationTurns({
@@ -179,22 +190,31 @@ export function conversationConsoleRoutes(deps: {
     runtimeKinds: installedRuntimeKinds,
   });
   const { usageOf } = createDatabaseAgentAuthority(db);
-  const directMessageWrites = createDirectMessageWriteService({
-    authorization,
-    agents,
-    usage: { usageOf },
+  const talkWrites = {
     conversations: createPostgresConversationStore(db),
-    dms,
     inputs: createPostgresConversationInputStore(db),
     files: createPostgresMessageFiles(db),
     turns: webTurns,
-    moves: deps.moves,
     drafts: createPostgresWebTaskDrafts(db, deps.secretKey),
+  };
+  const directMessageWrites = createDirectMessageWriteService({
+    ...talkWrites,
+    authorization,
+    agents,
+    usage: { usageOf },
+    dms,
+    moves: deps.moves,
+  });
+  const teamTalk = createTeamTalkService({
+    ...talkReads,
+    ...talkWrites,
+    channels: conversationChannels(deps.startChannels),
+    fleet: createPostgresSessionFleet(db),
+    teamTalks: createPostgresTeamTalkReadStore(db),
   });
   return {
-    directMessages,
+    talks: { directMessages, hiding },
     deletions: {
-      scheduleDeletion: hiding.scheduleDeletion,
       bookedDeletions: (workspaceId) => bookedDeletions(db, workspaceId),
       releasedDeletions: (workspaceId, since) =>
         releasedDeletions(db, workspaceId, since),
@@ -215,6 +235,7 @@ export function conversationConsoleRoutes(deps: {
       );
       registerDirectMessageRoutes(router, directMessages);
       registerDirectMessageWriteRoutes(router, directMessageWrites);
+      registerTeamTalkRoutes(router, teamTalk);
     },
   };
 }

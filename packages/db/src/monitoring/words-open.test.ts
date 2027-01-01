@@ -28,20 +28,19 @@ import { createPostgresConversationReadToolStore } from "../conversations/conver
 import { deleteRuntimeTurns } from "../conversations/conversation-turns.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { createPostgresConversationHiding } from "../surface/conversation-hiding.ts";
 import {
   allowCodeChannels,
   begunWork,
   moveWork,
 } from "../testing/code-channel-hiding.ts";
 import {
-  actIn,
   besideAgent,
   copyOf,
   HIDING_CHANNEL,
   HIDING_TEAM,
   type HidingTopic,
   type HidingWorld,
+  hiddenBy,
   hidingDm,
   hidingThread,
   hidingWorld,
@@ -80,16 +79,7 @@ async function open(...turnIds: string[]) {
   return turnIds.map((id) => ids.has(id));
 }
 
-async function hide(id: string) {
-  const done = await createPostgresConversationHiding(db, "disabled").hide({
-    ...actIn(world, world.primaryOwner),
-    ref: { by: "id", id },
-    reason: "sensitive",
-    keep: [],
-  });
-  if (done.outcome !== "hidden") throw new Error(done.outcome);
-  return done.hiddenId;
-}
+const hide = (id: string) => hiddenBy(db, world, world.primaryOwner, id);
 
 describe("[보안] the words of a conversation's turn may leave Werft", () => {
   test("in a public channel, and not in a DM, a private channel or one not known", async () => {
@@ -715,6 +705,23 @@ describe("[보안] the words of what read only what every owner may open leave W
     expect(await session(carried)).toBe(false);
   });
 
+  test("of a session in no conversation, and not once it is a thread of a team's talk", async () => {
+    const id = await openedSession(db, world, world.member, null);
+    expect(await session(id)).toBe(true);
+    const talk = randomUUID();
+    await db.execute(sql`
+      INSERT INTO conversations (id, workspace_id, agent_id, kind,
+        managing_team_id)
+      SELECT ${talk}::uuid, workspace_id, id, 'team', managing_team_id
+      FROM agents WHERE id = ${world.agentId}::uuid`);
+    await db.execute(sql`
+      INSERT INTO conversation_topics (id, workspace_id, agent_id,
+        conversation_id, conversation_kind, session_id)
+      VALUES (${randomUUID()}::uuid, ${world.workspaceId}::uuid,
+        ${world.agentId}::uuid, ${talk}::uuid, 'team', ${id}::uuid)`);
+    expect(await session(id)).toBe(false);
+  });
+
   test("of a session that handed work on, while the work is open", async () => {
     const { sessionId, conversationId } = await hidingThread(
       db,
@@ -973,7 +980,7 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
         ..."turn_id lease_id lease_expires_at scope model provider call".split(
           " ",
         ),
-        ..."topic_session telemetry engine_telemetry hide_ask".split(" "),
+        ..."topic_session telemetry engine_telemetry".split(" "),
         // Its message, its agent's instructions, and the pieces below.
         ..."input fresh_input instructions_notice instructions_bytes".split(
           " ",
@@ -1032,8 +1039,6 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
         "handoff_messages.asker_awaited_turn_id",
         "turn_continuations.parked_turn_id",
         // Memory, judged by the folder it is in.
-        "memory_candidates.source_session_id",
-        "memory_promotions.source_session_id",
         "memory_revisions.author_session_id",
         "memory_revisions.author_turn_id",
         // Handed to no turn: what a place did, cost, posted or was stopped by.
@@ -1050,6 +1055,8 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
         "handoff_lines.giver_turn_id",
         "inbound_events.conversation_turn_id",
         "inbound_events.turn_session_id",
+        // Its words come by session_carried_turns.
+        "session_continuations.from_session_id",
         "session_forks.source_session_id",
         "session_stops.running_turn_id",
         "sessions.claude_session_id",

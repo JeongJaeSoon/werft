@@ -27,6 +27,44 @@ import { turnSentFileSchema } from "./turn.ts";
 // A person's own DM with an agent as one talk: what stands in the DM itself,
 // and the threads its work is in.
 
+/** What a thread's work answered a message of the talk with. */
+export const dmTalkAnswerSchema = z
+  .object({
+    kind: z.literal("answer"),
+    id: z.guid(),
+    topic_id: conversationTopicIdSchema,
+    session_id: sessionIdSchema,
+    turn_id: turnIdSchema,
+    sent_at: timestampSchema,
+    /** The turn's; of what was said after it, how the work it left ended. */
+    status: z.enum(TERMINAL_TURN_STATUS_VALUES),
+    /** Null when it said nothing, or Slack deleted what it answers. */
+    text: z.string().nullable(),
+    /** The files the agent handed over with it; absent when there are none. */
+    sent_files: z.array(turnSentFileSchema).min(1).optional(),
+    /** Why some of them are left out, as a turn's `files_withheld` says. */
+    files_withheld: z.enum(FILES_WITHHELD_VALUES).optional(),
+    /** Not posted to Slack, as a day had passed since it was given. */
+    slack_late: z.literal(true).optional(),
+  })
+  .strict();
+
+/** What a thread's work asked a person for, answering such a message. */
+export const dmTalkRequestSchema = z
+  .object({
+    kind: z.literal("request"),
+    id: z.guid(),
+    topic_id: conversationTopicIdSchema,
+    session_id: sessionIdSchema,
+    turn_id: turnIdSchema,
+    sent_at: timestampSchema,
+    request_id: requestIdSchema,
+    asks: z.enum(["permission", "question"]),
+    /** It still waits for an answer. */
+    open: z.boolean(),
+  })
+  .strict();
+
 /** What stands in the DM itself, in the order it was said. */
 const dmTalkItemSchema = z.discriminatedUnion("kind", [
   dmMessageSchema
@@ -46,26 +84,7 @@ const dmTalkItemSchema = z.discriminatedUnion("kind", [
       ),
     })
     .strict(),
-  /** What a thread's work answered a message of the talk with. */
-  z
-    .object({
-      kind: z.literal("answer"),
-      id: z.guid(),
-      topic_id: conversationTopicIdSchema,
-      session_id: sessionIdSchema,
-      turn_id: turnIdSchema,
-      sent_at: timestampSchema,
-      status: z.enum(TERMINAL_TURN_STATUS_VALUES),
-      /** Null when it said nothing, or Slack deleted what it answers. */
-      text: z.string().nullable(),
-      /** The files the agent handed over with it; absent when there are none. */
-      sent_files: z.array(turnSentFileSchema).min(1).optional(),
-      /** Why some of them are left out, as a turn's `files_withheld` says. */
-      files_withheld: z.enum(FILES_WITHHELD_VALUES).optional(),
-      /** Not posted to Slack, as a day had passed since it was given. */
-      slack_late: z.literal(true).optional(),
-    })
-    .strict(),
+  dmTalkAnswerSchema,
   /** A run of the person's own routine with the assistant began this thread. */
   z
     .object({
@@ -78,21 +97,7 @@ const dmTalkItemSchema = z.discriminatedUnion("kind", [
       name: z.string().nullable(),
     })
     .strict(),
-  /** What a thread's work asked the person for, answering such a message. */
-  z
-    .object({
-      kind: z.literal("request"),
-      id: z.guid(),
-      topic_id: conversationTopicIdSchema,
-      session_id: sessionIdSchema,
-      turn_id: turnIdSchema,
-      sent_at: timestampSchema,
-      request_id: requestIdSchema,
-      asks: z.enum(["permission", "question"]),
-      /** It still waits for an answer. */
-      open: z.boolean(),
-    })
-    .strict(),
+  dmTalkRequestSchema,
 ]);
 
 const standingSchema = {
@@ -111,7 +116,7 @@ export const readDmTalkResponseSchema = z
     topic_id: conversationTopicIdSchema.nullable(),
     /** The DM in Slack; null while it is not known there. */
     in_slack: z.object({ url: z.url() }).strict().nullable(),
-    /** The threads an owner hid, on every page, oldest first. */
+    /** The hidden threads, on every page, oldest first. */
     hidden_topics: z.array(dmHiddenTopicSchema),
     /** A turn of the DM waits or runs, on this page or not. */
     open: z.boolean(),

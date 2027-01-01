@@ -186,7 +186,8 @@ test("a refusal comes with the reason Werft tells people", async () => {
   await run("UPDATE slack_apps SET bot_scopes = '{chat:write}'");
   await turnOf({ kind: "slack_user", id: "U1" });
   expect(await ask()).toEqual({
-    refused: SLACK_NOTICE_MESSAGES.en.codeChannelNotApproved,
+    refused: "not_approved",
+    why: SLACK_NOTICE_MESSAGES.en.codeChannelNotApproved,
   });
   expect(await kept()).toEqual([]);
 });
@@ -212,7 +213,8 @@ test("work begun in a code channel is told that it goes on there", async () => {
   );
   await turnOf({ kind: "slack_user", id: "U1" });
   expect(await ask()).toEqual({
-    refused: SLACK_NOTICE_MESSAGES.en.codeChannelNested,
+    refused: "nested",
+    why: SLACK_NOTICE_MESSAGES.en.codeChannelNested,
   });
   expect(await asker().availableTo(SESSION)).toBe(true);
   expect(await kept()).toHaveLength(1);

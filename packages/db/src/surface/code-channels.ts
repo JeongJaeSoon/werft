@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
-  type CodeChannelRefusal,
+  type CodeChannelAskRefusal,
   codeChannelId,
   DEFAULT_SURFACE_CEILING,
   formatSurfaceRef,
@@ -251,7 +251,7 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
   return {
     ask(input) {
       return db.transaction(async (tx) => {
-        const refused = (reason: CodeChannelRefusal) => ({
+        const refused = (reason: CodeChannelAskRefusal) => ({
           outcome: "refused" as const,
           reason,
         });

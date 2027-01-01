@@ -25,7 +25,6 @@ import {
   timestampSchema,
   workspaceIdSchema,
 } from "../shared/ids.ts";
-import { hideAskSchema } from "./claim-session.ts";
 import {
   CONVERSATION_TURN_TEXT_MAX,
   conversationTurnIdSchema,
@@ -204,7 +203,7 @@ export function conversationDecisionTools(
   return conversationDecisionToolsKnown(
     tools.filter(
       (tool) =>
-        !(place === "dm" && tool === "propose_routine") &&
+        !(place !== "channel" && tool === "propose_routine") &&
         !(listen !== undefined && listen !== "free" && tool === "propose_task"),
     ),
     runtimeKnows,
@@ -667,11 +666,6 @@ export const conversationRuntimeTurnSchema = z
      * that said it takes the field (`takes`).
      */
     engine_telemetry: claimEngineTelemetrySchema.optional(),
-    /**
-     * For a new session of the topic, which keeps it. Only in a turn handed to
-     * a runtime that said it takes the field (`takes`).
-     */
-    hide_ask: hideAskSchema.optional(),
   })
   .strict();
 export type ConversationRuntimeTurn = z.infer<
@@ -698,7 +692,6 @@ export const CONVERSATION_TURN_TAKES = [
   "tasks_keep_times",
   "instructions_notice",
   "instructions_bytes",
-  "hide_ask",
   "beats_at_once",
   "memory_folders",
   "telemetry",

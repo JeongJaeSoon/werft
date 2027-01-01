@@ -435,6 +435,16 @@ export const conversationVisibleTo = (viewer: DoorViewer, at: SQL): SQL =>
   )})`;
 
 /**
+ * The session the enclosing query reads came of a private channel `viewer`
+ * does not see, so they are not told where it came from.
+ */
+export const placeWithheldFrom = (viewer: DoorViewer): SQL =>
+  sql`(${behindPrivateChannel} AND NOT ${conversationVisibleTo(
+    viewer,
+    sql`${sessions}.parent_conversation_id`,
+  )})`;
+
+/**
  * Whether most of a workspace sees a session, or a conversation, by its id: a
  * public channel, or a session shared with the workspace that came of none
  * but one, and is not cleaned up. Tells what figures are worth keeping apart,
@@ -641,6 +651,7 @@ async function readShare(
   db: Database,
   ownerId: string,
   sessionId: string,
+  viewer: SessionViewer | undefined,
 ): Promise<SessionShare | null> {
   const [row] = await db
     .select({
@@ -653,6 +664,9 @@ async function readShare(
       audienceTeams: openedToTeamNames(),
       behindDoor: sql<boolean>`${behindPrivateChannel}`,
       publicChannel: sql<boolean>`${inPublicChannel}`,
+      withheld: viewer
+        ? sql<boolean>`${placeWithheldFrom(viewer)}`
+        : sql<boolean>`false`,
     })
     .from(sessions)
     .leftJoin(sessionShares, eq(sessionShares.sessionId, sessions.id))
@@ -692,7 +706,7 @@ async function readShare(
     audienceLimited: row.audienceLimited === true,
     ...(row.audienceLimited &&
       row.audienceTeams && { audienceTeams: row.audienceTeams }),
-    ...(audience && { audience }),
+    ...(audience && !row.withheld && { audience }),
   };
 }
 
@@ -833,7 +847,7 @@ async function setShare(
       .from(sessionShares)
       .where(eq(sessionShares.sessionId, sessionId))
       .for("update");
-    const current = await readShare(tx, input.ownerId, sessionId);
+    const current = await readShare(tx, input.ownerId, sessionId, input.viewer);
     if (!locked || !current) return { outcome: "not_found" };
     if (
       input.expectedRevision !== undefined &&
@@ -900,7 +914,7 @@ async function setShare(
     // the session is refused there and ends.
     await notifyAfterCommit(tx, "session_events", sessionId);
     await notifyPermissionChange(tx, input.workspaceId);
-    const share = await readShare(tx, input.ownerId, sessionId);
+    const share = await readShare(tx, input.ownerId, sessionId, input.viewer);
     if (!share) throw new Error("session share vanished inside its write");
     return { outcome: "changed", share };
   });
@@ -1092,12 +1106,12 @@ export function createPostgresSessionShareStore(
       return row ?? null;
     },
 
-    get(ownerId, sessionId) {
+    get(ownerId, sessionId, viewer) {
       if (!UUID.test(sessionId)) return Promise.resolve(null);
       // The row and its targets are two reads; one snapshot keeps a change
       // committed between them from mixing two shares.
       return db.transaction(
-        (tx) => readShare(tx, ownerId, sessionId.toLowerCase()),
+        (tx) => readShare(tx, ownerId, sessionId.toLowerCase(), viewer),
         { isolationLevel: "repeatable read", accessMode: "read only" },
       );
     },
@@ -1194,8 +1208,8 @@ async function auditTargetsPage(
           ) n
           WHERE c.workspace_id = ${input.workspaceId}::uuid AND (
             c.person_user_id = ${input.userId}::uuid
-            OR (c.kind = 'channel' AND n.asked
-              AND ${channelKindOf(sql`c`)} IS DISTINCT FROM 'public_channel')
+            OR (n.asked AND (c.kind = 'team' OR (c.kind = 'channel'
+              AND ${channelKindOf(sql`c`)} IS DISTINCT FROM 'public_channel')))
           )
           UNION ALL
           SELECT ${sessions.id}, ${sessions.id}, NULL::uuid,

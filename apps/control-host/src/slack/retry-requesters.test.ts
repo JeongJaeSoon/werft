@@ -220,6 +220,7 @@ async function asked(
         workspaceId,
         agentId,
         conversationId: conversation.id,
+        conversationKind: "dm",
         topicId: taken.receipt.topicId,
         inputId: taken.receipt.inputId,
         requesterUserId: userId,
@@ -501,6 +502,13 @@ test("the check of a mention reads the Slack team of who asked, as for a new men
   const a = await asked("mention");
   await a.fails();
   await a.pass({ slackUser: { team_id: "T0OTHER" } });
+  expect(await a.kept()).toEqual(notTried("requester_not_allowed"));
+});
+
+test("a mention is not tried again for a person whose Slack account is deactivated", async () => {
+  const a = await asked("mention");
+  await a.fails();
+  await a.pass({ slackUser: { deleted: true } });
   expect(await a.kept()).toEqual(notTried("requester_not_allowed"));
 });
 

@@ -50,6 +50,24 @@ export function agentReply(
   };
 }
 
+/** The errors of a request no connection was made for. */
+export const NOT_CONNECTED: ReadonlySet<string> = new Set([
+  "address_certificate_unverified",
+  "address_not_connected",
+  "address_not_resolved",
+]);
+
+/** The status line's words, for a client that shows no more than that line. */
+function toldPhrase(status: number, error?: AgentError): string | undefined {
+  if (error === undefined) return undefined;
+  if (NOT_CONNECTED.has(error.code)) return "Could not connect";
+  return status === 403 ? "Blocked by Werft" : undefined;
+}
+
+/** What `plainReply` sends of it. */
+export const toldWords = ({ status, message, head, error }: UnlistedReply) =>
+  [status, message, head, toldPhrase(status, error)] as const;
+
 export const SOON = "retry-after: 1\r\n";
 
 /** The host as an error names it: with its port where that is not the usual. */

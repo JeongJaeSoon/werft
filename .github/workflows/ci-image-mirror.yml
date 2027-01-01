@@ -1,18 +1,14 @@
 name: CI image mirror
 
-# Copies every third-party image CI pulls — service containers, the images
-# the Docker suites start, the dind daemon of `workspace-quota` — from Docker
-# Hub (and Keycloak from quay.io) to ghcr.io/<owner>/werft-ci/<name>, byte
-# for byte: the copy
-# keeps the upstream digest, so ci.yml pins the very digest Docker Hub
-# publishes and the daemon verifies it on every pull. Docker Hub is
-# then out of the CI path: its anonymous rate limit had already failed
-# integration runs with `toomanyrequests`.
+# ghcr.io/<owner>/werft-ci holds what CI pulls that Docker Hub does not serve:
+# the kind node image with crun, built here (ci-kind-node.yml). Third-party
+# images are pulled by their own names through
+# .github/actions/registry-mirror, not copied. Copies published before that
+# stay: earlier releases and commits pull them.
 #
-# The list below is the only record of what is mirrored.
-# tests/ci-images.test.ts fails when ci.yml pulls an image that is not on it,
-# by another digest, or from anywhere but the mirror; each Docker job of
-# ci.yml also fails when its daemon ends up holding any other image.
+# The list below is the record the release check reads
+# (.github/scripts/assert-mirror-digests.sh): the digest, and that ghcr serves
+# it without a login.
 #
 # Runs from main only, as images.yml publishes only from a tag: the token
 # can write every package this repository can, the release images included,
@@ -54,104 +50,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The tag is for the reader and the mirror's tag list; the digest is
-        # what is copied and what ci.yml pins. Every platform of the index is
-        # copied, attestations included: dropping any would change the digest.
-        # While a bump is under way one name may carry two entries, the old
-        # digest and the new; the tag follows whichever copied last.
+        # The tag is for the reader; the digest is what ci.yml pins.
         include:
-          - name: postgres
-            source: docker.io/library/postgres
-            tag: "16"
-            digest: sha256:a3b7f434b2dc57ce85a67e171163eb8ab1a1ebcb39d27484661f26b1dfbe30d6
-          - name: seaweedfs
-            source: docker.io/chrislusf/seaweedfs
-            tag: "4.48"
-            digest: sha256:4e61d15fd35994cb1e43e1e553dff106794841fd9a99ade2fc8c8bfce4d7872d
-          - name: localstack
-            source: docker.io/localstack/localstack
-            tag: "3"
-            digest: sha256:b279c01f4cfb8f985a482e4014cabc1e2697b9d7a6c8c8db2e40f4d9f93687c7
-          # Also the workspace-migration helper (DEFAULT_MIGRATION_HELPER_IMAGE).
-          - name: busybox
-            source: docker.io/library/busybox
-            tag: "1.36"
-            digest: sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
-          # The app Dockerfiles' base; the egress suite runs the proxy on it.
-          - name: bun
-            source: docker.io/oven/bun
-            tag: "1.4.5"
-            digest: sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
-          # images.yml's BuildKit: setup-buildx-action's docker-container
-          # driver runs it (buildx-stable-1 was this version when pinned).
-          - name: buildkit
-            source: docker.io/moby/buildkit
-            tag: "v0.32.2"
-            digest: sha256:28a898719c18a33f4e8000685287fa36fd0dd9560c6440227d3a732d79bb41d8
-          # images.yml's Dockerfile frontend, which `# syntax=docker/dockerfile:1.7`
-          # would otherwise fetch from Docker Hub (BUILDKIT_SYNTAX overrides it).
-          - name: dockerfile
-            source: docker.io/docker/dockerfile
-            tag: "1.7"
-            digest: sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
-          - name: curl
-            source: docker.io/curlimages/curl
-            tag: "8.11.1"
-            digest: sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
-          - name: docker
-            source: docker.io/library/docker
-            tag: "28-dind"
-            digest: sha256:2a232a42256f70d78e3cc5d2b5d6b3276710a0de0596c145f627ecfae90282ac
-          # An image for the docker session slot, of which the chart pins none:
-          # the docker suite (ci.yml's DOCKER_SLOT_TEST_IMAGE) runs the slot's
-          # start script in it.
-          - name: docker
-            source: docker.io/library/docker
-            tag: "29.10.2-dind"
-            digest: sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c
-          # The kind cluster `k8s-smoke` starts: the node image
-          # kind v0.33.0 defaults to, and the registry deploy/kind/up.sh
-          # pushes the app images to.
-          - name: kind-node
-            source: docker.io/kindest/node
-            tag: "v1.37.0"
-            digest: sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
-          # The one image built here and not copied from a third party
-          # (ci-kind-node.yml pushes it); listed so the release check knows it.
           - name: kind-node-crun
             source: ghcr.io/jeongjaesoon/werft-ci/kind-node-crun
             tag: "v1.37.0-crun-1.32-r2"
             digest: sha256:07ff41584c0ee5262ba908023202af860e8f23c21317a741e46af9f3f55947b3
-          # registry:2 when pinned; the full tag, since images.yml's
-          # comments name `registry:2` (tests/ci-images.test.ts).
-          - name: registry
-            source: docker.io/library/registry
-            tag: "2.8.3"
-            digest: sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
-          # k8s-istio.yml's Istio control plane (minimal profile) on kind,
-          # and the sidecar image its injector would name. The check asserts
-          # no worker or egress-proxy Pod gets that sidecar.
-          - name: istio-pilot
-            source: docker.io/istio/pilot
-            tag: "1.32.2"
-            digest: sha256:4e01f68ed6978eb34384c30799a748f6b27f69201cb66e949e1dfef4486bcd9d
-          - name: istio-proxyv2
-            source: docker.io/istio/proxyv2
-            tag: "1.32.2"
-            digest: sha256:70a3c7ecfb675488d3466bcca2e0ed9594aafc46b487ac76e209f37ca3214024
-          # ci.yml's otel-ingest job: the collector the stack exports
-          # spans to, writing them to a file the job reads.
-          - name: otel-collector
-            source: docker.io/otel/opentelemetry-collector-contrib
-            tag: "0.167.0"
-            digest: sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
-          # The login provider the Keycloak sign-in check drives
-          # (infra/compose.keycloak.yml pins the same digest). From quay.io,
-          # not Docker Hub, and mirrored the same way.
-          - name: keycloak
-            source: quay.io/keycloak/keycloak
-            tag: "26.8.1"
-            digest: sha256:3f3c5f8e03c614774b4bd9173b88391fefa4153bfc010d8012d59ad825377332
     steps:
       - name: Copy by digest
         env:

@@ -17,7 +17,6 @@ import {
   type ConversationTurnResult,
   type ConversationTurnState,
   type ConversationTurnTake,
-  type HideAsk,
   type JudgmentAnswer,
   WORKER_HEARTBEAT_INTERVAL_MS,
 } from "@werft-ai/contracts";
@@ -770,8 +769,8 @@ export async function endMentionTurns(deps: {
     }
     if (started.outcome === "agent_inactive") return tellInactive(turnId);
     // Deleted since (its message or its agent), the channel stopped, its
-    // one-to-one conversations off, or the rollout off: as a first try,
-    // nothing said.
+    // one-to-one conversations off, its team's talk closed, or the rollout
+    // off: as a first try, nothing said.
     // An input gone with a stop that came after this pass read the try's end
     // (and the channel on again) is said nothing too.
     if (
@@ -779,6 +778,7 @@ export async function endMentionTurns(deps: {
       started.outcome === "unknown_agent" ||
       started.outcome === "channel_stopped" ||
       started.outcome === "dm_off" ||
+      started.outcome === "talk_closed" ||
       started.outcome === "rollout_off" ||
       (started.outcome === "input_gone" &&
         (await deps.retries.attemptOf(turnId)) === null)
@@ -1119,8 +1119,6 @@ export function createConversationRuntimeTurns(deps: {
    * runtime that takes them to read again first. Absent, no turn carries any.
    */
   earlierReads?: (turnId: ConversationTurnId) => Promise<readonly string[]>;
-  /** Absent, or null for a turn, the engine's own words on hiding stand. */
-  hideAsk?: (turnId: ConversationTurnId) => Promise<HideAsk | null>;
   /** As `withEveryTurnTools` has them; absent, none. */
   everyTurnTools?: readonly ConversationHandoffTool[];
   now?: () => Date;
@@ -1295,14 +1293,8 @@ export function createConversationRuntimeTurns(deps: {
       ? ((await deps.earlierReads?.(handed.turn_id).catch(() => undefined)) ??
         [])
       : [];
-    const hideAsk = input.takes?.includes(
-      "hide_ask" satisfies ConversationTurnTake,
-    )
-      ? await deps.hideAsk?.(handed.turn_id).catch(() => null)
-      : null;
     const carried: ConversationRuntimeTurn = {
       ...handed,
-      ...(hideAsk == null ? {} : { hide_ask: hideAsk }),
       ...(reads.length === 0 ? {} : { reads_first: [...reads] }),
     };
     await deps.leased?.(carried);

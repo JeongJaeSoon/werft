@@ -1,4 +1,5 @@
 import type {
+  CodeChannelAskRefusal,
   CodeChannelId,
   CodeChannelRefusal,
   UserLocale,
@@ -27,7 +28,7 @@ export type CodeChannelAsked =
   | { outcome: "there"; channelId: string }
   /** The work was begun in another's code channel, and stays there. */
   | { outcome: "nested" }
-  | { outcome: "refused"; reason: CodeChannelRefusal };
+  | { outcome: "refused"; reason: CodeChannelAskRefusal };
 
 /** Where a code channel's lines go: the thread the work came from. */
 type CodeChannelPlace = {

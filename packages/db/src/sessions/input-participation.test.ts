@@ -275,6 +275,9 @@ describe("the acceptance and the part a surface has in it", () => {
       async attachAsked() {
         calls.push("attachAsked");
       },
+      async openThread() {
+        calls.push("openThread");
+      },
     };
     return {
       calls,

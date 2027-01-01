@@ -19,11 +19,20 @@ import { markDeletionsReplayed, servedBy } from "../memory/deletion-replay.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
-import { actIn, type HidingWorld, hidingWorld } from "../testing/hiding.ts";
+import {
+  actIn,
+  deletedBy,
+  HIDING_CHANNEL,
+  HIDING_TEAM,
+  type HidingWorld,
+  hiddenBy,
+  hidingWorld,
+} from "../testing/hiding.ts";
 import { agentOf, teamFolders, teamMemory } from "../testing/memory-scenes.ts";
 import { idOf, person } from "../testing/people.ts";
 import { createPostgresConversationDeletion } from "./conversation-deletion.ts";
 import { createPostgresConversationHiding } from "./conversation-hiding.ts";
+import { createPostgresSlackSourceMarkStore } from "./slack-source-marks.ts";
 
 let client: PGlite;
 let db: Database;
@@ -39,7 +48,7 @@ afterAll(() => client.close());
 
 const FILE = "customers.md";
 
-test("hiding, restoring and deleting a conversation leave the memory as it was, for the agent and on its page", async () => {
+test("a message deleted in Slack, and hiding, restoring and deleting its conversation, leave the memory as it was, for the agent and on its page", async () => {
   const store = createPostgresMemoryStore(db, "disabled");
   const memory = teamMemory(db, store);
   const workspaceId = world.workspaceId as WorkspaceId;
@@ -131,40 +140,36 @@ test("hiding, restoring and deleting a conversation leave the memory as it was, 
   ]);
   expect(before.found).toBe(1);
 
-  const hiding = createPostgresConversationHiding(db, "disabled");
-  const act = () => actIn(world, world.primaryOwner);
-  const hide = async () => {
-    const done = await hiding.hide({
-      ...act(),
-      ref: { by: "id", id: first },
-      reason: "sensitive",
-      keep: [],
-    });
-    if (done.outcome !== "hidden") throw new Error(done.outcome);
-    return done.hiddenId;
-  };
-
-  const once = await hide();
-  expect(await shown()).toEqual(before);
-  expect(await hiding.restore({ ...act(), hiddenId: once })).toEqual({
-    outcome: "done",
-  });
-  expect(await shown()).toEqual(before);
-
-  const hiddenId = await hide();
-  const { rows } = await client.query<{ hash: string; n: number }>(
-    "SELECT password_hash AS hash, (SELECT count(*)::int FROM hidden_sessions WHERE hidden_id = $2) AS n FROM users WHERE id = $1",
-    [idOf(world.primaryOwner), hiddenId],
+  // The message that asked for it, deleted in Slack.
+  const ts = "1700000001.000100";
+  const at = { team_id: HIDING_TEAM, channel_id: HIDING_CHANNEL, ts };
+  await client.query(
+    "UPDATE turns SET channel = 'slack', slack_message = $2, sources = $3 WHERE session_id = $1",
+    [first, at, { direct: [at], inherited: [] }],
   );
   expect(
-    await hiding.scheduleDeletion({
-      ...act(),
-      hiddenId,
-      reason: "personal_data",
-      sessionCount: rows[0]?.n ?? 0,
-      proof: { kind: "password", passwordHash: rows[0]?.hash ?? "" },
+    await createPostgresSlackSourceMarkStore(db).markDeleted({
+      workspaceId,
+      teamId: HIDING_TEAM,
+      channelId: HIDING_CHANNEL,
+      ts,
+      at: new Date(),
+    }),
+  ).toBe("recorded");
+  expect(await shown()).toEqual(before);
+
+  const hiding = createPostgresConversationHiding(db, "disabled");
+  const once = await hiddenBy(db, world, world.primaryOwner, first);
+  expect(await shown()).toEqual(before);
+  expect(
+    await hiding.restore({
+      ...actIn(world, world.primaryOwner),
+      hiddenId: once,
     }),
   ).toEqual({ outcome: "done" });
+  expect(await shown()).toEqual(before);
+
+  const hiddenId = await deletedBy(db, world, world.primaryOwner, first);
   await client.query(
     "UPDATE hidden_conversations SET delete_after = now() - interval '1 minute' WHERE id = $1",
     [hiddenId],

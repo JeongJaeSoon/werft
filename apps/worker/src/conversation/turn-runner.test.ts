@@ -17,6 +17,7 @@ import {
   conversationRuntimeIdSchema,
   conversationRuntimeTurnSchema,
   conversationTurnIdSchema,
+  SCHEDULED_WORK_TOOL,
   TALK_RECORD_TOOL,
 } from "@werft-ai/contracts";
 import { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
@@ -116,28 +117,30 @@ describe("what a turn is told of a later time", () => {
     }
   });
 
-  test("a one-to-one talk points to a channel's thread, and the assistant's to a task of its own", () => {
-    const inTalk = (tasks_keep_times?: true) =>
+  test("a one-to-one talk is sent to the tool that says how, and the assistant's to a task of its own", () => {
+    const inTalk = (handoffs: string[], tasks_keep_times?: true) =>
       turnInstructions(
         conversationRuntimeTurnSchema.parse({
           ...turn,
           decision_tools: CALLED,
-          handoff_tools: [
-            {
-              name: TALK_RECORD_TOOL,
-              description: "Reads the talk.",
-              input_schema: { type: "object" },
-            },
-          ],
+          handoff_tools: handoffs.map((name) => ({
+            name,
+            description: "Does something.",
+            input_schema: { type: "object" },
+          })),
           tasks_keep_times,
         }),
       )[1]?.text;
-    const channel = "mentioning you in a thread of a channel you are in";
-    expect(inTalk()).toContain(channel);
-    expect(inTalk(true)).toContain("start a task for it with spawn_task");
-    expect(inTalk(true)).not.toContain("channel");
-    // Where it is no one-to-one talk, it says no more than that it cannot.
-    expect(told(...CALLED)).toEndWith("that you cannot do that here.");
+    const both = [TALK_RECORD_TOOL, SCHEDULED_WORK_TOOL];
+    const cannot = "that you cannot do that here.";
+    expect(inTalk(both)).toContain("call scheduled_work with make");
+    expect(inTalk(both)).not.toContain("mentioning you");
+    expect(inTalk(both, true)).toContain("start a task for it with spawn_task");
+    expect(inTalk(both, true)).not.toContain("make");
+    // Nobody's message asked for the turn, or it is in a channel.
+    expect(inTalk([TALK_RECORD_TOOL])).toEndWith(cannot);
+    expect(inTalk([SCHEDULED_WORK_TOOL])).toEndWith(cannot);
+    expect(told(...CALLED)).toEndWith(cannot);
   });
 
   test("a turn that cannot answer, or that nobody asked and only proposes tasks, is told nothing of it", () => {
@@ -352,19 +355,6 @@ const runnerOf = (module: RuntimeModule, limitMs?: number) => {
   });
 };
 const live = () => new AbortController().signal;
-
-test("a new session's engine is told how the turn's person asks for a hide", async () => {
-  const hide_ask = { locale: "ja", page: false, mention: true } as const;
-  const carried = scripted([said("ok"), ended(), ended()]);
-  await runnerOf(carried.module).run(
-    conversationRuntimeTurnSchema.parse({ ...turn, hide_ask }),
-    live(),
-  );
-  expect(carried.seen.start?.config.hideAsk).toEqual(hide_ask);
-  const without = scripted([said("ok"), ended(), ended()]);
-  await runnerOf(without.module).run(turn, live());
-  expect(without.seen.start?.config).not.toHaveProperty("hideAsk");
-});
 
 test("[보안] a topic's engine writes its own data under each turn in turn, the keys the runtime holds taken out, to an address that is gone with its session", async () => {
   const claimed = {

@@ -1,6 +1,5 @@
 import type {
   ClaimEngineTelemetry,
-  HideAsk,
   PermissionMode,
   RuntimeConfig,
 } from "@werft-ai/contracts";
@@ -197,12 +196,6 @@ export type RuntimeStartConfig = RuntimeMode & {
    * turn's preface, so its checkpoints still resume.
    */
   agentInstructions?: string;
-  /**
-   * How the engine tells its person to ask for the conversation to be hidden,
-   * for the system prompt. Absent: in English, with the mention a channel
-   * needs and the console's page. Never part of a checkpoint's fingerprint.
-   */
-  hideAsk?: HideAsk;
   /**
    * The workspace turned off the engine's check of a WebFetch host with
    * Anthropic (`runtime_config.skip_web_fetch_preflight`). Absent: the check

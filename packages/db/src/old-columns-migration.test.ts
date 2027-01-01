@@ -4,7 +4,6 @@ import { rmSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "./migrate.ts";
-import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 
 const OLD_COLUMNS = "20261228033000_old_columns_go";
@@ -12,12 +11,13 @@ const OLD_COLUMNS = "20261228033000_old_columns_go";
 // The rows are as v0.6.21 left them, written by the columns it knows.
 let client: PGlite;
 let before: string;
+/** Up to it alone: a later migration takes the columns it leaves. */
+let through: string;
 const waited = randomUUID();
 const allowed = randomUUID();
 const summary = randomUUID();
 
-const upgrade = () =>
-  migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
+const upgrade = () => migrate(drizzle(client), { migrationsFolder: through });
 
 const pushOf = async (agentId: string) =>
   (
@@ -29,6 +29,7 @@ const pushOf = async (agentId: string) =>
 
 beforeAll(async () => {
   before = migrationsThrough(OLD_COLUMNS, { exclusive: true });
+  through = migrationsThrough(OLD_COLUMNS);
   client = new PGlite();
   await migrate(drizzle(client), { migrationsFolder: before });
   // The rows these name are not what is under test.
@@ -59,7 +60,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await client?.close();
-  rmSync(before, { recursive: true, force: true });
+  for (const folder of [before, through]) {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 test("[보안] the upgrade stops while a link says how it reports by its old column alone, changes none of the settings, and goes on once the link is moved", async () => {

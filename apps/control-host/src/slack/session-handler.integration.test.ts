@@ -3700,7 +3700,7 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
     expect(threadNotices).toEqual([]);
   });
 
-  test("a row left under the removed buffer limit key is ignored: every held post stays, none is counted", async () => {
+  test("a row left under the removed buffer limit key is ignored: every held post stays", async () => {
     const fixture = await agentInSlack("main", { rollout: "shadow" });
     expect(
       await schema
@@ -3718,7 +3718,6 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
       "100.000200",
       "100.000300",
     ]);
-    expect(await db.select().from(schema.judgmentBufferOverflows)).toEqual([]);
   });
 
   test("switched on, a mention is a conversation turn, not a session, and is not held", async () => {
@@ -13283,7 +13282,53 @@ describe.each(ENGINES)(
         { threadTs: "100.000100", notice: { message: "agentInactive" } },
       ]);
       expect(notices).toEqual([]);
+      // Back on, it takes the next one and none of those it missed.
+      await db
+        .update(agents)
+        .set({ status: "active" })
+        .where(eq(agents.id, fixture.agentId));
+      await drain(handle);
+      expect(await mentionTurnsOf(fixture)).toEqual([]);
+      await deliver(fixture, dmPost("86500.000100"));
+      await drain(handle);
+      expect(await mentionTurnsOf(fixture)).toHaveLength(1);
     });
+
+    test("[보안] rollout on: a DM from someone whose Slack or Werft account is off starts nothing", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      const { handle, notices, threadNotices } = handler();
+      slack.users.set(PERSON, { deleted: true });
+      await deliver(fixture, dmPost("100.000100"));
+      expect(await drain(handle)).toMatchObject({ processed: 1 });
+      expect([notices, threadNotices]).toEqual([[], []]);
+      expect(await mentionTurnsOf(fixture)).toEqual([]);
+
+      slack.users.set(PERSON, {});
+      const otherOwner = randomUUID();
+      await db.insert(users).values({
+        id: otherOwner,
+        email: `${otherOwner}@example.invalid`,
+        passwordHash: "argon2id$placeholder",
+        displayName: "other",
+      });
+      await db.insert(memberships).values({
+        workspaceId: fixture.workspaceId,
+        userId: otherOwner,
+        role: "owner",
+      });
+      await db
+        .update(users)
+        .set({ disabledAt: new Date() })
+        .where(eq(users.id, fixture.ownerId));
+      await deliver(fixture, dmPost("100.000200"));
+      expect(await drain(handle)).toMatchObject({ processed: 1 });
+      expect(notices.map(({ reason, notice }) => ({ reason, notice }))).toEqual(
+        [{ reason: "disabled", notice: { message: "noUseRight" } }],
+      );
+      expect(await mentionTurnsOf(fixture)).toEqual([]);
+      expect(await sessionsOf(fixture)).toEqual([]);
+    });
+
     const turnPlacesOf = (fixture: Fixture) =>
       db
         .select({
@@ -13300,27 +13345,34 @@ describe.each(ENGINES)(
         .where(eq(schema.conversationTurns.agentId, fixture.agentId))
         .orderBy(asc(schema.conversationTurns.createdAt));
 
-    test("rollout on: a top-level DM is one turn of the DM's own talk, in the person's DM conversation, and no session", async () => {
-      const fixture = await agentInSlack("main", { rollout: "on" });
-      const { handle, notices } = handler();
-      await deliver(fixture, dmPost("100.000100"));
-      await drain(handle);
-      const [turn, ...others] = await mentionTurnsOf(fixture);
-      expect(others).toEqual([]);
-      expect(turn).toMatchObject({
-        state: "running",
-        requesterKind: "user",
-        requesterId: fixture.ownerId,
-        threadTs: null,
-      });
-      expect(await turnPlacesOf(fixture)).toMatchObject([
-        { kind: "dm", personUserId: fixture.ownerId },
-      ]);
-      expect(slack.statuses).toEqual([]);
-      expect(await sessionsOf(fixture)).toEqual([]);
-      expect(await links()).toEqual([]);
-      expect(notices).toEqual([]);
-    });
+    test.each([
+      ["typed", {}],
+      // Run by hand, a task's post comes with no mark: as if typed.
+      ["sent by a Slack task", { trigger_id: "Ft0TASK", workflow_id: "Wf0T" }],
+    ])(
+      "rollout on: a top-level DM (%s) is one turn of the DM's own talk, in the person's DM conversation, and no session",
+      async (_how, marks) => {
+        const fixture = await agentInSlack("main", { rollout: "on" });
+        const { handle, notices } = handler();
+        await deliver(fixture, dmPost("100.000100", marks));
+        await drain(handle);
+        const [turn, ...others] = await mentionTurnsOf(fixture);
+        expect(others).toEqual([]);
+        expect(turn).toMatchObject({
+          state: "running",
+          requesterKind: "user",
+          requesterId: fixture.ownerId,
+          threadTs: null,
+        });
+        expect(await turnPlacesOf(fixture)).toMatchObject([
+          { kind: "dm", personUserId: fixture.ownerId },
+        ]);
+        expect(slack.statuses).toEqual([]);
+        expect(await sessionsOf(fixture)).toEqual([]);
+        expect(await links()).toEqual([]);
+        expect(notices).toEqual([]);
+      },
+    );
 
     const withFile = { subtype: "file_share", files: [{ id: "F0PLAN" }] };
 

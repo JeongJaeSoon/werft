@@ -219,11 +219,10 @@ export function laterInstructions(
     if (tasksKeepTimes) {
       return "start a task for it with spawn_task: the task sets the reminder or drafts the routine. Until it has, never say that it is set.";
     }
-    const cannot = "say in your reply that you cannot do that here";
     // Only a one-to-one talk has its record to read.
-    return has(TALK_RECORD_TOOL)
-      ? `${cannot}, and that they can ask for it by mentioning you in a thread of a channel you are in.`
-      : `${cannot}.`;
+    return has(TALK_RECORD_TOOL) && has(SCHEDULED_WORK_TOOL)
+      ? `call ${SCHEDULED_WORK_TOOL} with make, and never say that anything is set.`
+      : "say in your reply that you cannot do that here.";
   };
   return [
     "You cannot come back here by yourself at a set time, so never promise to: do not say that you will look again tomorrow, or remind someone then.",
@@ -468,9 +467,6 @@ export function createConversationTurnRunner(deps: {
               tmpDir: directory.tmp,
               model: turn.model,
               ...memoryOf(directory, turn),
-              ...(turn.hide_ask === undefined
-                ? {}
-                : { hideAsk: turn.hide_ask }),
               // Nobody answers a permission request here: what is not allowed is refused.
               permissionMode: "dontAsk",
               tools: turnTools(turn),

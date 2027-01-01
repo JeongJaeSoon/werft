@@ -96,6 +96,33 @@ test("only what came since is read, the newest when there is more than fits", as
   expect(read.flatMap(({ names }) => names)).not.toContain("old.example.com");
 });
 
+test("what an address was not reached for goes once it is reached, of its own attempt and address alone", async () => {
+  const own = await attempt();
+  const other = await attempt();
+  const token = await own.credentialOf("egress_report");
+  const unreached = (host: string) => ({
+    error: agentError("ADDRESS_NOT_CONNECTED", { fill: { host } }),
+    names: [host],
+  });
+  const all = [
+    unreached("a.example.com"),
+    unreached("b.example.com"),
+    refused("a.example.com"),
+  ];
+  await told.keepByToken(token, all);
+  await told.keep(other, all);
+  await told.keepByToken(token, [], ["a.example.com"]);
+  const left = async (attemptId: string) =>
+    (await told.ofAttempt(attemptId, 60_000))
+      .map(({ error, names }) => `${error.code} ${names}`)
+      .sort();
+  expect(await left(own.attemptId)).toEqual([
+    "address_not_allowed a.example.com",
+    "address_not_connected b.example.com",
+  ]);
+  expect(await left(other.attemptId)).toHaveLength(3);
+});
+
 test("[보안] a report is kept for the attempt whose own token it came with, while that token stands", async () => {
   const own = await attempt();
   const say = (tokenHash: Uint8Array) =>

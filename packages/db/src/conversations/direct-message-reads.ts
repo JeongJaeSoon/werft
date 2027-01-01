@@ -666,20 +666,15 @@ export async function hiddenTopics(
   db: Database,
   input: { workspaceId: string; conversationId: ConversationId },
 ): Promise<DmHiddenTopic[]> {
-  // A topic's request is the DM's person's: no one else may ask for one.
   const rows = rowsOf<{
     id: ConversationTopicId;
     created_at: Date | string;
     hidden_at: Date | string;
-    requested_at: Date | string | null;
     deletion: ConversationDeletion | null;
     in_slack: boolean;
   }>(
     await db.execute(sql`
-      SELECT tp.id, tp.created_at, h.hidden_at, h.deletion, h.in_slack,
-        (SELECT max(r.requested_at) FROM conversation_hide_requests r
-          WHERE r.topic_id = tp.id AND r.state = 'hidden'
-            AND r.settled_at >= h.hidden_at) AS requested_at
+      SELECT tp.id, tp.created_at, h.hidden_at, h.deletion, h.in_slack
       FROM conversation_topics tp
       CROSS JOIN LATERAL (
         SELECT hc.hidden_at, hc.slack_thread_ts IS NOT NULL AS in_slack,
@@ -695,7 +690,6 @@ export async function hiddenTopics(
     topic_id: row.id,
     started_at: iso(row.created_at),
     hidden_at: iso(row.hidden_at),
-    requested_at: row.requested_at === null ? null : iso(row.requested_at),
     deletion: row.deletion,
     in_slack: row.in_slack,
   }));

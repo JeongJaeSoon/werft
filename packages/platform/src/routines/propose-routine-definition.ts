@@ -4,12 +4,12 @@ import {
   type WerftMcpToolResult,
   werftTool,
 } from "../extensions/index.ts";
-import { routineFields } from "./scheduled-work-definition.ts";
+import { routineChannel, routineFields } from "./scheduled-work-definition.ts";
 
 const input = z.strictObject({
   name: routineFields.name,
   instructions: routineFields.instructions.describe(
-    "In the person's language: what each run does, so that it can be done with no one watching and without this session.",
+    "The task, in the person's language: what each run does, never when or how often, so that it can be done with no one watching and without this session.",
   ),
   schedule: routineFields.schedule,
   time_zone: routineFields.time_zone
@@ -23,6 +23,9 @@ const input = z.strictObject({
     .describe(
       "Where each run's result goes: this session's Slack thread, or a new thread in its channel when the person says so.",
     ),
+  channel: routineChannel
+    .optional()
+    .describe("Only when they name another channel for the results."),
 });
 export type RoutineProposalArgs = z.infer<typeof input>;
 

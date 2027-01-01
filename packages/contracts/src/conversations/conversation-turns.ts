@@ -7,6 +7,7 @@ import {
 } from "../domain/budget.ts";
 import { conversationTurnChannelReadsSchema } from "../domain/channel-reads.ts";
 import {
+  CONVERSATION_KIND_VALUES,
   CONVERSATION_TURN_DECISION_VALUES,
   CONVERSATION_TURN_END_REASON_VALUES,
   CONVERSATION_TURN_LIMIT_SIDE_VALUES,
@@ -47,8 +48,11 @@ export const LISTED_CONVERSATION_TURN_STATE_VALUES = [
   "voided_by_delete",
 ] as const;
 
-/** Where a turn's conversation is: a channel, or a person's DM with the agent. */
-export const CONVERSATION_TURN_PLACE_VALUES = ["channel", "dm"] as const;
+/**
+ * Where a turn's conversation is: a channel, a person's DM with the agent, or
+ * the talk of the agent's team with it.
+ */
+export const CONVERSATION_TURN_PLACE_VALUES = CONVERSATION_KIND_VALUES;
 
 /**
  * Why a message or an answer comes with no text: not for this reader

@@ -1,8 +1,10 @@
 import {
   type ConversationId,
   type ConversationInputId,
+  type ConversationKind,
   type ConversationTopicId,
   type ConversationTurnId,
+  conversationScopeKey,
   type EngagementKind,
   type ScopeKey,
   scopeKeyOf,
@@ -29,7 +31,7 @@ import {
   talkMessageSources,
   topicTurnContexts,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   leftJoinSession,
@@ -59,33 +61,60 @@ import { talkStretches } from "./topic-summaries.ts";
 type ConversationColumns = {
   workspace_id: string;
   agent_id: string;
-  kind: "channel" | "dm";
+  kind: ConversationKind;
   team_id: string | null;
   channel_id: string | null;
   person_user_id: string | null;
+  managing_team_id: string | null;
 };
 
-/** The scope of the conversation row a fragment hangs off. */
-function scopeOfRow(row: ConversationColumns): ScopeKey {
-  return row.kind === "channel"
-    ? scopeKeyOf({
+/** What names the conversation of a row. */
+function keyOfRow(row: ConversationColumns): ConversationKey {
+  const of = { workspaceId: row.workspace_id, agentId: row.agent_id };
+  switch (row.kind) {
+    case "channel":
+      return {
+        ...of,
         kind: "channel",
-        workspaceId: row.workspace_id,
         teamId: row.team_id as string,
         channelId: row.channel_id as string,
-      })
-    : scopeKeyOf({
-        kind: "person",
-        workspaceId: row.workspace_id,
-        userId: row.person_user_id as string,
-      });
+      };
+    case "dm":
+      return {
+        ...of,
+        kind: "dm",
+        personUserId: row.person_user_id as string,
+      };
+    case "team":
+      return {
+        ...of,
+        kind: "team",
+        managingTeamId: row.managing_team_id as string,
+      };
+  }
 }
+
+/** The scope of the conversation row a fragment hangs off. */
+const scopeOfRow = (row: ConversationColumns): ScopeKey =>
+  conversationScopeKey(keyOfRow(row));
 
 const conversationColumns = (alias: string) => {
   const c = sql.raw(alias);
   return sql`${c}.workspace_id, ${c}.agent_id, ${c}.kind, ${c}.team_id,
-    ${c}.channel_id, ${c}.person_user_id`;
+    ${c}.channel_id, ${c}.person_user_id, ${c}.managing_team_id`;
 };
+
+/** The one conversation `c` of its kind that `key` names. */
+function rowOfKey(key: ConversationKey): SQL {
+  switch (key.kind) {
+    case "channel":
+      return sql`c.team_id = ${key.teamId} AND c.channel_id = ${key.channelId}`;
+    case "dm":
+      return sql`c.person_user_id = ${key.personUserId}::uuid`;
+    case "team":
+      return sql`c.managing_team_id = ${key.managingTeamId}::uuid`;
+  }
+}
 
 /** A judgment call's context, read through the assembler. */
 export function createPostgresJudgmentContexts(db: Database): JudgmentContexts {
@@ -128,21 +157,7 @@ export function createPostgresContextFragmentSource(
             AND c.workspace_id = ${ref.workspaceId}::uuid
             AND c.agent_id = ${ref.agentId}::uuid`),
       );
-      if (row === undefined) return null;
-      return row.kind === "channel"
-        ? {
-            kind: "channel",
-            workspaceId: row.workspace_id,
-            agentId: row.agent_id,
-            teamId: row.team_id as string,
-            channelId: row.channel_id as string,
-          }
-        : {
-            kind: "dm",
-            workspaceId: row.workspace_id,
-            agentId: row.agent_id,
-            personUserId: row.person_user_id as string,
-          };
+      return row === undefined ? null : keyOfRow(row);
     },
 
     async channelHeard(channel) {
@@ -251,14 +266,14 @@ export function createPostgresContextFragmentSource(
             SELECT c.id, ${conversationColumns("c")} FROM conversations c
             WHERE c.workspace_id = ${key.workspaceId}::uuid
               AND c.agent_id = ${key.agentId}::uuid
-              AND c.kind = ${key.kind}
-              AND ${
-                key.kind === "channel"
-                  ? sql`c.team_id = ${key.teamId} AND c.channel_id = ${key.channelId}`
-                  : sql`c.person_user_id = ${key.personUserId}::uuid`
-              }`),
+              AND c.kind = ${key.kind} AND ${rowOfKey(key)}`),
         );
         if (conversation === undefined) return { fragments: [], unreadable: 0 };
+        if (conversation.kind === "team") {
+          return options?.topicId === undefined
+            ? { fragments: [], unreadable: 0 }
+            : teamTalkRead(tx, conversation, options.topicId, options.turnId);
+        }
         const fragments: ContextFragment[] = [];
         let summaryVersion: number | undefined;
 
@@ -617,6 +632,69 @@ async function talkRead(
       threads.length -
       keptThreads.length,
   };
+}
+
+/**
+ * What a team's talk is gone on with from: its latest messages, each with who
+ * wrote it, and none of what came of its work.
+ */
+async function teamTalkRead(
+  tx: Database,
+  conversation: ConversationColumns & { id: string },
+  topicId: ConversationTopicId,
+  before: ConversationTurnId | undefined,
+): Promise<ContextRead> {
+  const messages = await talkMessages(
+    tx,
+    { floorTopicId: topicId },
+    {
+      limit: TALK_RECENT_MESSAGES,
+      newest: true,
+      ...(before === undefined ? {} : { before }),
+    },
+  );
+  const kept = await messagesNotDeleted(
+    tx,
+    conversation.workspace_id,
+    messages,
+  );
+  const writers = await messageWriters(
+    tx,
+    kept.map(({ id }) => id),
+  );
+  return {
+    fragments: kept.map((message): ContextFragment => {
+      const writer = writers.get(message.id);
+      return {
+        kind: "talk_message",
+        scope: scopeOfRow(conversation),
+        sources: talkMessageSources(message),
+        message:
+          message.said === null || writer === undefined
+            ? message
+            : { ...message, said: `${writer}: ${message.said}` },
+      };
+    }),
+    unreadable: messages.length - kept.length,
+  };
+}
+
+/** Who wrote each of the messages, by the name they go by now. */
+async function messageWriters(
+  tx: Database,
+  ids: readonly ConversationInputId[],
+): Promise<Map<ConversationInputId, string>> {
+  if (ids.length === 0) return new Map();
+  return new Map(
+    rowsOf<{ id: ConversationInputId; name: string }>(
+      await tx.execute(sql`
+        SELECT i.id, u.display_name AS name
+        FROM conversation_inputs i
+        JOIN users u ON u.id::text = i.requester_id
+        WHERE i.id = ANY(${`{${ids.join(",")}}`}::uuid[])
+          AND i.requester_kind = 'user' AND u.display_name IS NOT NULL`),
+    ).map(({ id, name }) => [id, name]),
+  );
 }
 
 /**

@@ -4,7 +4,6 @@ import type {
   BootstrapClaimResponse,
   CheckpointRef,
   ClaimPrincipal,
-  HideAsk,
   MemoryAccess,
   MemoryDropped,
   MemoryFilesRequest,
@@ -117,8 +116,6 @@ export type RuntimeLaunch = RuntimeResumePlan & {
   maxBudgetUsd?: number;
   /** Where the agent's memory folder was laid out; absent, the engine keeps none. */
   memoryDirectory?: string;
-  /** The claim's `hide_ask`. */
-  hideAsk?: HideAsk;
   principal: ClaimPrincipal;
   runtimeConfig: RuntimeConfig;
   toolDecisions?: ToolDecisionObserver;

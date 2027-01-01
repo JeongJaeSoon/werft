@@ -1,3 +1,4 @@
+import { type AgentError, agentError } from "@werft-ai/contracts/agent-error";
 import type { EgressPurpose } from "./purposes.ts";
 
 export const DEFAULT_CREDENTIAL_PORT = 3129;
@@ -106,20 +107,26 @@ export const PACKAGES_OFF = "packages_off";
  * `details.cause`. An authorizer from before causes sends none, and means
  * the switch.
  */
-export const PACKAGES_OFF_REASONS = new Map([
-  ["switched_off", "it is turned off in this agent's settings"],
+export const PACKAGES_OFF_REASONS: ReadonlyMap<string, AgentError> = new Map([
+  ["switched_off", agentError("PACKAGES_OFF")],
   [
     "agent_paused",
-    "this agent is paused, and a paused agent's sessions reach no registry",
+    agentError("PACKAGES_STOPPED", {
+      fill: {
+        why: "this agent is paused, and a paused agent's sessions reach no registry",
+      },
+    }),
   ],
   [
     "agent_deleted",
-    "this agent was deleted, and a deleted agent's sessions reach no registry",
+    agentError("PACKAGES_STOPPED", {
+      fill: {
+        why: "this agent was deleted, and a deleted agent's sessions reach no registry",
+      },
+      next: "stop",
+    }),
   ],
-  [
-    "no_agent",
-    "this session has no agent, whose settings could turn the registries on",
-  ],
+  ["no_agent", agentError("PACKAGES_NO_AGENT")],
 ]);
 /**
  * The Messages API's own request limit (32 MB), with the upstream left to

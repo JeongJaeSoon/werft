@@ -574,6 +574,7 @@ export function createAuthorizationPolicy(
     agents.usableAgents === undefined
       ? (await usageFor(reading, workspaceId, agentId)).allowed
       : (await usableAgents(reading, workspaceId)).includes(agentId);
+  // A team's talk is its people's, whoever is inside the agent, on the web.
   // View: a DM is its person's; a public channel is whoever may use the agent;
   // a private channel adds a live Slack link and current membership, and hides
   // whatever cannot be confirmed. Post: view, and on a channel a live link (the
@@ -613,6 +614,16 @@ export function createAuthorizationPolicy(
       // An installation speaks for the channel its event came from alone.
       const channelId = place.kind === "channel" ? place.channelId : undefined;
       if (surface.channel_id !== channelId) return "error";
+    }
+    if (place.kind === "team") {
+      // One answer for a talk closed since and for someone outside, so that
+      // neither learns there is one. Whoever reads it may write in it.
+      return place.open &&
+        surface.kind === "web" &&
+        guest === null &&
+        (await readInside(reading, workspaceId, agentId))
+        ? "ok"
+        : "not_found";
     }
     const inPlace = () =>
       personInPlace(

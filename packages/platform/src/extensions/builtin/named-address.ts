@@ -4,6 +4,13 @@ import type { StatusStopped } from "../ports/status-store.ts";
 /** What stopped a connection or a request to an address. */
 export const NETWORK_CODE =
   /^(address|request|connection|local_certificate|graphql|answer_held)_/;
+/** Of those, what no one refused: the connection itself did not come about. */
+export const UNREACHED_CODES: readonly string[] = [
+  "address_certificate_unverified",
+  "address_not_connected",
+  "address_not_resolved",
+  "address_unreached",
+];
 const NAMES_ADDRESS = new RegExp(`${NETWORK_CODE.source}|^package_host_`);
 
 const HIDDEN = "an address not named here";

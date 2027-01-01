@@ -3,13 +3,40 @@ title: "Hiding and deleting a conversation"
 description: "Hide and delete conversations with personal data or secrets, and clean up what a deletion leaves."
 ---
 
-Owners hide a conversation from its menu or under **Sessions > Hidden conversations**. Hiding can be undone. Deleting comes after hiding, with 7 days in between. Hiding one Slack thread or one-to-one conversation also hides the sessions opened from it, sessions that [carry it on](/sessions/start#carry-on) and those [another agent took over](/autonomy/waiting-and-handoffs#handoffs).
+Hide or delete a conversation from the menu of the session's screen or of the one-to-one conversation's screen. The menu shows only what you can do. **Hide conversation** asks nothing, hides it at once and can be undone at any time. **Delete conversation** asks for one reason, takes it out of sight at once too, and deletes its content 7 days later.
 
 <Callout type="warn" title="If a secret got in, revoke it first">
   Hiding or deleting leaves Slack messages, server logs, earlier backups and copies on GitHub.
 </Callout>
 
-An owner can leave out sessions that carry it on if they can see them, and those stay even after the conversation is deleted. A conversation the owner cannot see is hidden only at the request of whoever started it or from a link they were given, without showing its content.
+## Who can do it [#who]
+
+| Conversation | Hide and restore | Delete |
+| --- | --- | --- |
+| A one-to-one conversation with an agent, or a session only one person sees | That person | An owner |
+| A conversation or session the team sees, or a Slack channel's thread | An owner who can see it | An owner who can see it |
+| A thread in a private channel with no owner in it | Nobody | An owner given its link |
+| An agent's conversation with its former managing team, closed when the team changed | Nobody | An owner given its link |
+| A session shared only with chosen people or a team, with no owner among them | Nobody | An owner given its link |
+| The one-to-one conversation of someone who left | The primary owner, with a written reason | The primary owner, with a written reason |
+
+- Agents and API keys can do neither.
+- **If you are not an owner**, hide your own conversation, and send its link to an owner when it has to be deleted.
+- **An owner given a link** enters the Slack message link, session address or session ID in **Find by link** under **Sessions > Hidden conversations** and deletes it. A conversation they cannot see is shown without its content, its title or whose it is.
+- **When an owner is in the private channel**, that owner deletes it. A channel that Slack says was deleted counts as having no owner. When the app has left the channel or its members cannot be checked, the deletion is refused. Invite the app again, then try again.
+- **To hide a conversation in a private channel**, you have to be an owner who is in that channel and has [linked their Slack account](/my-account) to Werft.
+- **A session opened from a Slack channel's thread**, even one only one person sees, is hidden and deleted by whoever can do so with the thread. The whole thread and every session opened from it go together.
+- **Someone who left** is a person who was [deactivated](/members#offboarding), not one who is suspended. Find their conversation by its link or session ID. The written reason is kept where the reasons of [Audit view](/audit#audit-view) are, so do not copy content into it. When the person comes back, hiding and restoring are theirs again.
+
+## What goes together [#together]
+
+One Slack thread, the messages written directly in a one-to-one conversation, and one thread of that conversation are each a unit. The sessions opened from it are hidden and deleted with it. Hiding or deleting a one-to-one conversation leaves its threads, and the other way round. The same goes for an agent's conversation with its managing team.
+
+Sessions that [carry one on](/sessions/start#carry-on), however many times, go as follows. Sessions [another agent took over](/autonomy/waiting-and-handoffs#handoffs) go with the session that handed over the work.
+
+- **Hiding a one-to-one conversation** also hides those that only its person sees. Sessions someone else carried on and sessions the team sees stay.
+- **Hiding a conversation the team sees** also hides those of the team's that the person hiding it can see.
+- **Deleting** takes all of them, including any the owner cannot see. Sessions carried on after the hiding are included. Deleting by the link of a carried-on session takes that session and what was carried on from it, and leaves the first conversation as it is.
 
 ## Once hidden [#once-hidden]
 
@@ -17,22 +44,37 @@ An owner can leave out sessions that carry it on if they can see them, and those
 - Running work stops, waiting approvals and questions are cancelled, and work handed to other agents ends. Restoring does not carry it on by itself.
 - Calling the agent in that thread gets one reply that asks to talk in a new thread. For work moved to a [code channel](/integrations/github-work#code-channel), both places are hidden together.
 - A review or a failed CI run on its pull request starts nothing until the conversation is restored. To have the session follow the pull request again after that, ask it to.
-- Slack messages and the agent's memory stay. Delete the messages in Slack yourself, and fix the memory on the [memory page](/agents/memory).
-- To bring it back, press **Restore** under **Hidden conversations**. There is no deadline for what a person hid. What [unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) hid has to be restored within 7 days.
+- Slack messages and [the agent's memory](#memory) stay. Delete the messages in Slack yourself.
+- The other people who spoke in it are told once [by Slack DM](/integrations/slack#werft-app). Those who only read it are not told.
+
+### Restoring [#list]
+
+Press **Restore** under **Hidden conversations**. Owners open it under **Sessions**, everyone else under **My sessions**. Someone who is not an owner finds only their own conversations there. There is no deadline for what a person hid. What [unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) hid has to be restored within 7 days.
 
 ## Once deleted [#once-deleted]
 
-1. Press delete in your own **Hidden conversations** list and choose a reason.
-2. Confirm it is you with your current password or by signing in again. If your login service does not confirm it (Google, for example), [create a password first](/run-server/self-hosting/reference/sso-providers#reauth).
-3. It is scheduled for 7 days later. Until then, the person who scheduled it and the primary owner can cancel it.
+1. Press **Delete conversation** in the menu and choose one reason. A conversation does not have to be hidden first.
+2. Press **Delete in 7 days**. It goes out of sight at once, exactly as when hidden, and is scheduled for 7 days later.
+3. Until then, an owner who can delete the conversation can cancel under **Hidden conversations**. Everything, carried-on sessions included, then stays hidden, and the people in [the table above](#who) restore what is theirs. A former team's closed conversation, or a shared session no owner can see, goes back to how it was before if it had not been hidden.
 
 <Callout type="warn" title="Once deletion starts, it cannot be undone">
-  The messages and judgment records of the conversation, and the content and files of its sessions, are deleted. So is a workspace kept because a result was never confirmed. You can delete a conversation you hid even if you cannot see it, so check the target again.
+  The messages and judgment records of the conversation, and the content and files of its sessions, are deleted. So is a workspace kept because a result was never confirmed. For a conversation you cannot see, check again that the link you were given is the right one.
 </Callout>
 
-- The schedule stays when the person who made it is no longer an owner or the primary owner changes. When the person is no longer an owner, other owners who have the conversation in their list can cancel it too.
+- A scheduled deletion is listed under **Hidden conversations** for the owner who scheduled it, the primary owner and the owners who can see the conversation. For one they cannot see, only its ID, the time of the deletion and the chosen reason are shown. Any other owner finds it by its link and cancels it. In the person's own list it reads **To be deleted**.
+- Everyone who spoke in the conversation and the primary owner are told once [by Slack DM](/integrations/slack#werft-app). When it is cancelled, the same people are told so.
+- The schedule stays when the person who made it is no longer an owner or the primary owner changes. When less than a day is left at the change of primary owner, it becomes one day.
 - Restoring or restarting the database can call off a scheduled deletion. The primary owner is told, and it shows as **Deletion called off**. Schedule it again.
 - A deleted thread stays closed. The fact that a session existed, who started it and where, its cost, and audit records without content stay.
+
+## The agent's memory [#memory]
+
+Hiding or deleting a conversation leaves the agent's [memory](/agents/memory) as it is. When something must not stay, use **View memory** on the deletion screen to find the memory the conversation wrote or changed, and delete it there.
+
+- Only the memory you can see is listed. The answer is the same when there is some you cannot see.
+- One file may also hold what other conversations wrote, and deleting the file deletes that too.
+- Old memory with no record of which conversation wrote it, and the index the server makes (`MEMORY.md`), are not listed.
+- The API is `GET /v1/workspace/conversation-memory?conversation=…`. Give a session ID or a link as `conversation`.
 
 ## What a deletion leaves [#what-remains]
 
@@ -44,9 +86,9 @@ These columns may hold words that came from the conversation, and they stay when
 | Names of branches, which may be made of words of the conversation | `sessions.branch`, `pull_requests.head`, `pull_requests.base`, `agent_pushed_branches.branch`, `agent_waits.push_branch`, `github_workflow_dispatches.ref`, `receipts.result` | Delete the branches that reached GitHub in GitHub as well. The branch of a refused push is in Werft alone, in an audit record that cannot be changed |
 | The agent's memory files | `memory_documents.path`, `memory_revisions.title`, `memory_revisions.body`, `memory_revisions.unmerged` | Check and change them on the [memory screen](/agents/memory) |
 | Routines made in the conversation | `routines.name`, `routines.instructions` | Change them in the routine's settings. The screen names such routines before the deletion |
-| A person's own routines with the Werft Assistant | `person_routines.name`, `person_routines.instructions` | Only that person can change or delete them. Deleting a routine erases its name and instructions |
+| A person's own routines with the Werft Assistant | `person_routines.name`, `person_routines.instructions` | Only that person can change or delete them. Deleting a routine erases its name and task |
 | Addresses and paths the sessions reached. Values after a question mark are masked before they are stored | `egress_requests.host`, `egress_requests.path`, `egress_denials.host`, `egress_accesses.host` | Audit records; they cannot be changed |
-| The reason typed to read it in Audit view | `authz_decisions.justification` | An audit record; it cannot be changed. Do not copy content into the reason |
+| The reason typed to read it in Audit view, or to hide, restore or delete the conversation of someone who left | `authz_decisions.justification` | An audit record; it cannot be changed. Do not copy content into the reason |
 
 Rows of the audit log stay, but the file list and error text of refused pushes are cleared. Copies already exported and [copies in file storage](/run-server/self-hosting/reference/storage#감사-기록의-사본) keep what was there before.
 
@@ -58,7 +100,7 @@ Copies that are already outside Werft are not deleted. Delete each where you nee
 - Commits, branches and pull requests in GitHub
 - People's messages, the agent's answers and the records Werft posted, which stay in Slack
 
-After restoring a backup from before the deletion, Werft deletes again from its [deletion records](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용). Without an object store, or when it was rolled back too, the conversation comes back, so hide and delete it again.
+After restoring a backup from before the deletion, Werft deletes again from its [deletion records](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용). Without an object store, or when it was rolled back too, the conversation comes back, so delete it again.
 
 ## Read next
 

@@ -1,4 +1,4 @@
-import type { ConversationId } from "@werft-ai/contracts";
+import type { ConversationId, ConversationKind } from "@werft-ai/contracts";
 import type {
   ChannelMemberCheckable,
   ChannelMemberStore,
@@ -6,7 +6,7 @@ import type {
   ConversationListening,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { channelKindOf } from "../access-control/index.ts";
+import { channelKindOf, teamTalkOpen } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 
@@ -25,7 +25,8 @@ export function createPostgresConversationAccess(
   const placeRow = async (workspaceId: string, id: ConversationId) => {
     const [row] = rowsOf<{
       agent_id: string;
-      kind: "channel" | "dm";
+      kind: ConversationKind;
+      team_open: boolean;
       channel_id: string | null;
       person_user_id: string | null;
       channel_state: string;
@@ -34,6 +35,7 @@ export function createPostgresConversationAccess(
     }>(
       await db.execute(sql`
         SELECT c.agent_id, c.kind, c.channel_id, c.person_user_id,
+          ${teamTalkOpen(sql`c`)} AS team_open,
           c.channel_state, ${channelKindOf(sql`c`)} AS channel_kind, b.listen
         FROM conversations c
         LEFT JOIN LATERAL (
@@ -94,6 +96,9 @@ export function createPostgresConversationAccess(
               kind: "dm",
               personUserId: row.person_user_id,
             };
+      }
+      if (row.kind === "team") {
+        return { agentId: row.agent_id, kind: "team", open: row.team_open };
       }
       if (row.channel_id === null) return null;
       return {

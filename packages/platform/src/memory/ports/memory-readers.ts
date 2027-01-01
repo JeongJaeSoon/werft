@@ -11,6 +11,8 @@ export interface MemoryReaders {
     agentId: string;
     personUserId: string;
   }): Promise<string | null>;
+  /** The sessions of the conversation named so that the caller may see. */
+  sessionsSeen(caller: Caller, conversation: string): Promise<string[]>;
   /** The channel as Slack names it to the person; null when that cannot be told. */
   channelNamed(question: {
     workspaceId: string;

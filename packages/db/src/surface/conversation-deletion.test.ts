@@ -46,8 +46,10 @@ import {
   actIn,
   carriedOn,
   copyOf,
+  deletedBy,
   HIDING_CHANNEL,
   type HidingWorld,
+  hiddenBy,
   hidingDm,
   hidingThread,
   hidingWorld,
@@ -63,13 +65,7 @@ import {
   WORDS_AT_DELETION,
 } from "../testing/words-at-deletion.ts";
 import { createPostgresConversationDeletion } from "./conversation-deletion.ts";
-import {
-  createPostgresConversationHiding,
-  createPostgresHideAsks,
-} from "./conversation-hiding.ts";
-import { hideJoiningSession } from "./hidden-threads.ts";
-
-const DAY = 24 * 60 * 60_000;
+import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 
 let client: PGlite;
 let db: Database;
@@ -100,43 +96,48 @@ type Records = Parameters<typeof createPostgresConversationHiding>[1];
 const hidingOf = (records: Records = "disabled") =>
   createPostgresConversationHiding(db, records);
 
-/** Hidden by the primary owner. */
-async function hidden(id: string, records?: Records, of = world) {
-  const done = await hidingOf(records).hide({
-    ...actIn(of, of.primaryOwner),
-    ref: { by: "id", id },
-    reason: "sensitive",
-    keep: [],
-  });
-  if (done.outcome !== "hidden") throw new Error(done.outcome);
-  return done.hiddenId;
-}
+const kindOf = async (id: string) =>
+  rowsOf<{ kind: string }>(
+    await db.execute(sql`
+      SELECT c.kind FROM conversations c WHERE c.id IN (
+        SELECT conversation_id FROM conversation_topics WHERE id = ${id}::uuid
+        UNION ALL SELECT parent_conversation_id FROM sessions
+        WHERE id = ${id}::uuid)`),
+  )[0]?.kind;
+
+/** Hidden by who may: a 1:1 by its person, any other by the primary owner. */
+const hidden = async (id: string, records?: Records, of = world) =>
+  hiddenBy(
+    db,
+    of,
+    (await kindOf(id)) === "dm" ? of.member : of.primaryOwner,
+    id,
+    records,
+  );
 
 const count = async (from: ReturnType<typeof sql>) =>
   rowsOf<{ n: number }>(
     await db.execute(sql`SELECT count(*)::int AS n FROM ${from}`),
   )[0]?.n;
 
-/** How many sessions the person was shown to go with it. */
+/** How many sessions go with it. */
 const sessionsWith = async (hiddenId: string) =>
   (await count(sql`hidden_sessions WHERE hidden_id = ${hiddenId}::uuid`)) ?? 0;
 
-/** They just gave the password their account has. */
-async function passwordProof(by: Caller) {
-  const [user] = rowsOf<{ hash: string }>(
+/** The session or topic a hidden conversation goes by. */
+const nameOf = async (hiddenId: string) =>
+  rowsOf<{ id: string }>(
     await db.execute(sql`
-      SELECT password_hash AS hash FROM users WHERE id = ${idOf(by)}::uuid`),
-  );
-  return { kind: "password" as const, passwordHash: user?.hash ?? "" };
-}
+      SELECT coalesce(session_id, topic_id)::text AS id
+      FROM hidden_conversations WHERE id = ${hiddenId}::uuid`),
+  )[0]?.id ?? "";
 
+/** Books the deletion of a hidden conversation. */
 const book = async (hiddenId: string, by = world.primaryOwner) =>
   hidingOf().scheduleDeletion({
     ...actIn(world, by),
-    hiddenId,
+    ref: { by: "id", id: await nameOf(hiddenId) },
     reason: "personal_data",
-    sessionCount: await sessionsWith(hiddenId),
-    proof: await passwordProof(by),
   });
 
 /** So many days go by for each deletion that is booked. */
@@ -147,7 +148,7 @@ const daysPass = (days: number) =>
     WHERE state = 'delete_scheduled'`);
 
 async function bookDue(hiddenId: string) {
-  expect(await book(hiddenId)).toEqual({ outcome: "done" });
+  expect(await book(hiddenId)).toEqual({ outcome: "hidden", hiddenId });
   await daysPass(7);
 }
 
@@ -175,30 +176,46 @@ const stateOf = async (hiddenId: string, of = db) =>
   )[0]?.state;
 
 describe("a deletion carried out", () => {
-  test("after its seven days no table holds a word of the thread or the DM, and another thread of the channel is as it was", async () => {
-    const [word, kept] = [randomUUID(), randomUUID()];
-    const [ts, besideTs] = [thread(), thread()];
-    const mine = await hidingThread(db, world, ts);
-    const copy = await copyOf(db, world, mine.sessionId, world.admin);
-    const dm = await hidingDm(db, world);
-    const beside = await hidingThread(db, world, besideTs);
-    await putWords(db, world, mine, word, { threadTs: ts, besideTs });
-    await putWords(db, world, dm, word);
-    await putWords(db, world, beside, kept, {
-      threadTs: besideTs,
-      besideTs: thread(),
-    });
-    await db.execute(sql`
-      UPDATE sessions SET title = ${word} WHERE id = ${copy}::uuid`);
-    // The engine each of the threads and the DM left with a runtime.
-    const engines = async () =>
-      rowsOf<{ topic_id: string }>(
-        await db.execute(sql`
+  test.each([
+    ["hidden before", true],
+    ["at once", false],
+  ])(
+    "%s, after its seven days no table holds a word of the thread, of the 1:1 or of what was carried on from them, and another thread of each is as it was",
+    async (_, hiddenFirst) => {
+      const [word, kept] = [randomUUID(), randomUUID()];
+      const [ts, besideTs] = [thread(), thread()];
+      const mine = await hidingThread(db, world, ts);
+      const copy = await copyOf(db, world, mine.sessionId, world.admin);
+      const dm = await hidingDm(db, world);
+      // Its person's own, which hiding the thread leaves out.
+      const apart = await copyOf(
+        db,
+        world,
+        mine.sessionId,
+        world.member,
+        dm.conversationId,
+      );
+      const beside = await hidingThread(db, world, besideTs);
+      const inTalk = await hidingDm(db, world);
+      await putWords(db, world, inTalk, kept);
+      await putWords(db, world, mine, word, { threadTs: ts, besideTs });
+      await putWords(db, world, dm, word);
+      await putWords(db, world, beside, kept, {
+        threadTs: besideTs,
+        besideTs: thread(),
+      });
+      await db.execute(sql`
+      UPDATE sessions SET title = ${word}
+      WHERE id IN (${copy}::uuid, ${apart}::uuid)`);
+      // The engine each of the threads and the DM left with a runtime.
+      const engines = async () =>
+        rowsOf<{ topic_id: string }>(
+          await db.execute(sql`
           SELECT topic_id::text FROM conversation_topic_sessions
           WHERE topic_id IN (${mine.topicId}::uuid, ${dm.topicId}::uuid,
             ${beside.topicId}::uuid)`),
-      ).map((row) => row.topic_id);
-    await db.execute(sql`
+        ).map((row) => row.topic_id);
+      await db.execute(sql`
       INSERT INTO conversation_topic_sessions (topic_id, turn_id, runtime_id,
         internal, basis, instructions_digest, instructions_sure, handed_out_at)
       SELECT DISTINCT ON (topic_id) topic_id, id, gen_random_uuid(), false,
@@ -206,21 +223,21 @@ describe("a deletion carried out", () => {
       FROM conversation_turns
       WHERE topic_id IN (${mine.topicId}::uuid, ${dm.topicId}::uuid,
         ${beside.topicId}::uuid)`);
-    expect(await engines()).toHaveLength(3);
-    // Why a revision of a memory file, which stays, was held.
-    const file = `${randomUUID()}.md`;
-    await db.execute(sql`
+      expect(await engines()).toHaveLength(3);
+      // Why a revision of a memory file, which stays, was held.
+      const file = `${randomUUID()}.md`;
+      await db.execute(sql`
       INSERT INTO memory_documents (id, workspace_id, scope, agent_id, path,
         state)
       VALUES (gen_random_uuid(), ${world.workspaceId}::uuid, 'agent',
         ${world.agentId}::uuid, ${file}, 'quarantined')`);
-    await db.execute(sql`
+      await db.execute(sql`
       INSERT INTO memory_harvest_refusals (workspace_id, agent_id, path,
         body_sha256, reason, session_id)
       VALUES (${world.workspaceId}::uuid, ${world.agentId}::uuid, ${file},
         repeat('0', 64), 'size', ${mine.sessionId}::uuid)`);
-    // One for a folder that has no file of that path: only another place has.
-    await db.execute(sql`
+      // One for a folder that has no file of that path: only another place has.
+      await db.execute(sql`
       WITH folder AS (
         INSERT INTO memory_folders (workspace_id, agent_id, kind, key)
         VALUES (${world.workspaceId}::uuid, ${world.agentId}::uuid,
@@ -230,14 +247,14 @@ describe("a deletion carried out", () => {
         path, body_sha256, reason, session_id)
       SELECT ${world.workspaceId}::uuid, ${world.agentId}::uuid, id, ${file},
         repeat('1', 64), 'size', ${mine.sessionId}::uuid FROM folder`);
-    const refusals = () =>
-      count(sql`memory_harvest_refusals WHERE path = ${file}`);
-    expect(await refusals()).toBe(2);
-    const before = await rowsHolding(db, kept);
-    // Of what failed there: all but the two that are emptied, then those.
-    const failures = async () =>
-      rowsOf<{ rest: unknown; message: string; files: string[] | null }>(
-        await db.execute(sql`
+      const refusals = () =>
+        count(sql`memory_harvest_refusals WHERE path = ${file}`);
+      expect(await refusals()).toBe(2);
+      const before = await rowsHolding(db, kept);
+      // Of what failed there: all but the two that are emptied, then those.
+      const failures = async () =>
+        rowsOf<{ rest: unknown; message: string; files: string[] | null }>(
+          await db.execute(sql`
           SELECT to_jsonb(r) #- '{error,message}' #- '{result,files}' AS rest,
             r.error ->> 'message' AS message, r.result -> 'files' AS files
           FROM receipts r
@@ -245,78 +262,84 @@ describe("a deletion carried out", () => {
             AND r.target_ref ->> 'session_id'
               IN (${mine.sessionId}, ${dm.sessionId})
           ORDER BY r.operation, r.id`),
+        );
+      const failed = await failures();
+      // The scan finds a word in every column that is to hold none after.
+      const words = await rowsHolding(db, word);
+      expect(EMPTIED_WORDS.filter((column) => !(column in words))).toEqual([]);
+      // The purge of the sessions takes the rows of these.
+      expect(words).toMatchObject({
+        "session_pushes.ref": 2,
+        "session_pushes.reason": 2,
+      });
+
+      // The words above were written into turns already charged.
+      await checkStorageCounter(db, { timeoutMs: 10_000 });
+      const charged = await countedBytes(db);
+      const ids: string[] = [];
+      for (const id of [mine.sessionId, dm.topicId]) {
+        const first = hiddenFirst ? await hidden(id) : null;
+        const booked = await deletedBy(db, world, world.admin, id);
+        if (first !== null) expect(booked).toBe(first);
+        ids.push(booked);
+      }
+      expect(await countedBytes(db)).toBe(charged);
+      const held = await rowsHolding(db, word);
+      await daysPass(6);
+      expect(await pass()).toEqual({ finished: 0, waiting: 0, failed: 0 });
+      expect(await rowsHolding(db, word)).toEqual(held);
+
+      // The sessions' words go with the job that purges sessions.
+      await daysPass(1);
+      expect(await pass()).toEqual({ finished: 0, waiting: 2, failed: 0 });
+      await purgeSessions();
+      // Something may read why it failed until each of them has ended.
+      expect(await failures()).toEqual(failed);
+      expect(await pass()).toEqual({ finished: 2, waiting: 0, failed: 0 });
+      expect(await rowsHolding(db, word)).toEqual({});
+      expect(await rowsHolding(db, kept)).toEqual(before);
+      expect(await countedBytes(db)).toBeLessThan(charged);
+      expect(await engines()).toEqual([beside.topicId]);
+      expect(await Promise.all(ids.map((id) => stateOf(id)))).toEqual([
+        "deleted",
+        "deleted",
+      ]);
+
+      expect(failed.map(({ files }) => files?.length ?? null)).toEqual([
+        null,
+        null,
+        1,
+        1,
+      ]);
+      expect(await failures()).toEqual(
+        failed.map(({ rest, files }) => ({
+          rest,
+          message: EMPTIED_BY_DELETION,
+          files: files && [],
+        })),
       );
-    const failed = await failures();
-    // The scan finds a word in every column that is to hold none after.
-    const words = await rowsHolding(db, word);
-    expect(EMPTIED_WORDS.filter((column) => !(column in words))).toEqual([]);
-    // The purge of the sessions takes the rows of these.
-    expect(words).toMatchObject({
-      "session_pushes.ref": 2,
-      "session_pushes.reason": 2,
-    });
 
-    // The words above were written into turns already charged.
-    await checkStorageCounter(db, { timeoutMs: 10_000 });
-    const charged = await countedBytes(db);
-    const ids = [await hidden(mine.sessionId), await hidden(dm.topicId)];
-    for (const id of ids) expect(await book(id)).toEqual({ outcome: "done" });
-    expect(await countedBytes(db)).toBe(charged);
-    const held = await rowsHolding(db, word);
-    await daysPass(6);
-    expect(await pass()).toEqual({ finished: 0, waiting: 0, failed: 0 });
-    expect(await rowsHolding(db, word)).toEqual(held);
-
-    // The sessions' words go with the job that purges sessions.
-    await daysPass(1);
-    expect(await pass()).toEqual({ finished: 0, waiting: 2, failed: 0 });
-    await purgeSessions();
-    // Something may read why it failed until each of them has ended.
-    expect(await failures()).toEqual(failed);
-    expect(await pass()).toEqual({ finished: 2, waiting: 0, failed: 0 });
-    expect(await rowsHolding(db, word)).toEqual({});
-    expect(await rowsHolding(db, kept)).toEqual(before);
-    expect(await countedBytes(db)).toBeLessThan(charged);
-    expect(await engines()).toEqual([beside.topicId]);
-    expect(await Promise.all(ids.map((id) => stateOf(id)))).toEqual([
-      "deleted",
-      "deleted",
-    ]);
-
-    expect(failed.map(({ files }) => files?.length ?? null)).toEqual([
-      null,
-      null,
-      1,
-      1,
-    ]);
-    expect(await failures()).toEqual(
-      failed.map(({ rest, files }) => ({
-        rest,
-        message: EMPTIED_BY_DELETION,
-        files: files && [],
-      })),
-    );
-
-    // That they were, and what they cost, stays.
-    expect(
-      await count(sql`sessions WHERE id IN (${mine.sessionId}::uuid,
-        ${copy}::uuid, ${dm.sessionId}::uuid)`),
-    ).toBe(3);
-    expect(
-      await count(sql`conversation_calls WHERE cost_usd = 0.5
+      // That they were, and what they cost, stays.
+      expect(
+        await count(sql`sessions WHERE id IN (${mine.sessionId}::uuid,
+        ${copy}::uuid, ${apart}::uuid, ${dm.sessionId}::uuid)`),
+      ).toBe(4);
+      expect(
+        await count(sql`conversation_calls WHERE cost_usd = 0.5
         AND topic_id IN (${mine.topicId}::uuid, ${dm.topicId}::uuid)`),
-    ).toBe(2);
-    // A judgment of both threads' messages is the other's as well.
-    expect(
-      await count(sql`conversation_judgments WHERE ${ts} = ANY(refs)`),
-    ).toBe(1);
-    // A routine made there is its own, by what a person set it to do.
-    expect(
-      await count(sql`routines WHERE agent_id = ${world.agentId}::uuid`),
-    ).toBe(2);
-    expect(await refusals()).toBe(1);
-    expect(await pass()).toEqual({ finished: 0, waiting: 0, failed: 0 });
-  });
+      ).toBe(2);
+      // A judgment of both threads' messages is the other's as well.
+      expect(
+        await count(sql`conversation_judgments WHERE ${ts} = ANY(refs)`),
+      ).toBe(1);
+      // A routine made there is its own, by what a person set it to do.
+      expect(
+        await count(sql`routines WHERE agent_id = ${world.agentId}::uuid`),
+      ).toBe(2);
+      expect(await refusals()).toBe(1);
+      expect(await pass()).toEqual({ finished: 0, waiting: 0, failed: 0 });
+    },
+  );
 
   test("what was proposed of a reply in the thread goes with it", async () => {
     const [word, ts, reply] = [randomUUID(), thread(), "1757000000.000100"];
@@ -437,14 +460,31 @@ describe("a deletion carried out", () => {
     );
   });
 
+  test("why nothing went along to the next thread is no word of anyone's", async () => {
+    const from = await hidingThread(db, world, thread());
+    const next = await hidingThread(db, world, thread());
+    const goesOn = async (notCarried: string) => {
+      await db.execute(sql`
+        INSERT INTO session_continuations
+          (session_id, from_session_id, not_carried)
+        VALUES (${next.sessionId}::uuid, ${from.sessionId}::uuid, ${notCarried})`);
+    };
+    await expect(goesOn("What someone said")).rejects.toMatchObject({
+      cause: { constraint: "session_continuations_not_carried_check" },
+    });
+    await goesOn("audience");
+  });
+
   test("a session kept for someone to look into is deleted with the rest, and the audit log says so without its words", async () => {
     const settled = await hidingThread(db, world, thread());
     const kept = await hidingThread(db, world, thread());
     await db.execute(sql`
       UPDATE sessions SET workspace_retained_until = now() + interval '14 days'
       WHERE id = ${kept.sessionId}::uuid`);
-    const ids = [await hidden(settled.sessionId), await hidden(kept.sessionId)];
-    for (const id of ids) expect(await book(id)).toEqual({ outcome: "done" });
+    const ids: string[] = [];
+    for (const { sessionId } of [settled, kept]) {
+      ids.push(await deletedBy(db, world, world.admin, sessionId));
+    }
     await daysPass(7);
     expect(await pass()).toEqual({ finished: 0, waiting: 2, failed: 0 });
     await purgeSessions();
@@ -512,7 +552,7 @@ describe("a deletion carried out", () => {
     const dm = await hidingDm(db, world);
     const toldOf = async (who: Caller, id: string) => {
       const { workspaceId, userId, viewer } = actIn(world, who);
-      return createPostgresHideAsks(db).toldOf({
+      return hidingOf().toldOf({
         workspaceId,
         userId,
         viewer,
@@ -607,23 +647,8 @@ describe("a deletion carried out", () => {
   });
 });
 
-describe("[보안] an owner books the deletion of what is in their list", () => {
-  const bookAs = async (
-    by: Caller,
-    hiddenId: string,
-    sessionCount: number,
-  ): Promise<string> => {
-    const { outcome } = await hidingOf().scheduleDeletion({
-      ...actIn(world, by),
-      hiddenId,
-      reason: "personal_data",
-      sessionCount,
-      proof: await passwordProof(by),
-    });
-    return outcome;
-  };
-
-  test("one they may see, with a session of it they may not, which only the primary owner is told of", async () => {
+describe("[보안] an owner books the deletion of a hidden conversation", () => {
+  test("they may see, with a session of it they may not, which they are not told of", async () => {
     const mine = await hidingThread(db, world, thread());
     const theirs = await hidingDm(db, world);
     await copyOf(
@@ -634,18 +659,20 @@ describe("[보안] an owner books the deletion of what is in their list", () => 
       theirs.conversationId,
     );
     const id = await hidden(mine.sessionId);
+    expect(await sessionsWith(id)).toBe(1);
+    expect(await book(id, world.admin)).toEqual({
+      outcome: "hidden",
+      hiddenId: id,
+    });
+    expect(await sessionsWith(id)).toBe(2);
     const listed = await hidingOf().find({
       ...actIn(world, world.admin),
       hiddenId: id,
     });
     expect(listed?.conversation?.sessions).toHaveLength(1);
-    expect(await sessionsWith(id)).toBe(2);
-    expect(await bookAs(world.admin, id, 2)).toBe("sessions_changed");
-    expect(await bookAs(world.admin, id, 1)).toBe("done");
-    expect(await stateOf(id)).toBe("delete_scheduled");
   });
 
-  test("one they may see whose only session they may not: named by its topic, as one with none is", async () => {
+  test("they may see whose only session they may not: named by its topic, as one with none is", async () => {
     const { sessionId, topicId } = await hidingThread(db, world, thread());
     const alone = {
       sessionId,
@@ -671,103 +698,24 @@ describe("[보안] an owner books the deletion of what is in their list", () => 
     });
     expect(JSON.stringify(listed)).not.toContain(sessionId);
     expect(await sessionsWith(id)).toBe(1);
-    expect(await bookAs(world.admin, id, 0)).toBe("done");
+    expect((await book(id, world.admin)).outcome).toBe("hidden");
   });
 
-  test("one they hid without seeing it, by its id alone", async () => {
-    const dm = await hidingDm(db, world);
-    const done = await hidingOf().hide({
-      ...actIn(world, world.admin),
-      ref: { by: "id", id: dm.sessionId },
-      reason: "sensitive",
-      keep: [],
-    });
-    if (done.outcome !== "hidden") throw new Error(done.outcome);
-    // How many sessions it has is theirs to know in no answer.
-    expect(await bookAs(world.admin, done.hiddenId, 1)).toBe(
-      "sessions_changed",
-    );
-    expect(await bookAs(world.admin, done.hiddenId, 0)).toBe("done");
-  });
-
-  test("one another owner hid that they may not see is as one that is not there", async () => {
-    const id = await hidden((await hidingDm(db, world)).sessionId);
-    for (const at of [id, randomUUID()]) {
-      expect(await bookAs(world.admin, at, 1)).toBe("not_found");
-    }
-    expect(await stateOf(id)).toBe("hidden");
-  });
-
-  test("none by who is no owner at that moment", async () => {
+  test("and nobody does who is no owner at that moment", async () => {
     const id = await hidden(
       (await hidingThread(db, world, thread())).sessionId,
     );
     await db.execute(sql`
       UPDATE memberships SET role = 'member'
       WHERE user_id = ${idOf(world.admin)}::uuid`);
-    expect(await bookAs(world.admin, id, 1)).toBe("owner_only");
+    const refused = { outcome: "refused", refusal: "owner_only" } as const;
+    expect(await book(id, world.admin)).toEqual(refused);
     await db.execute(sql`
       UPDATE memberships SET role = 'owner', disabled_at = now()
       WHERE user_id = ${idOf(world.admin)}::uuid`);
-    expect(await bookAs(world.admin, id, 1)).toBe("owner_only");
+    expect(await book(id, world.admin)).toEqual(refused);
     expect(await stateOf(id)).toBe("hidden");
   });
-});
-
-test("[보안] a deletion is booked with the password the account has at that moment", async () => {
-  const mine = await hidingThread(db, world, thread());
-  const id = await hidden(mine.sessionId);
-  expect(
-    await hidingOf().scheduleDeletion({
-      ...actIn(world, world.primaryOwner),
-      hiddenId: id,
-      reason: "personal_data",
-      sessionCount: 1,
-      proof: { kind: "password", passwordHash: "one changed since" },
-    }),
-  ).toEqual({ outcome: "sender_changed" });
-  expect(await stateOf(id)).toBe("hidden");
-});
-
-test("[보안] one sign-in at the provider books one deletion", async () => {
-  const userId = idOf(world.primaryOwner);
-  const account = { issuer: "https://idp.example.invalid", subject: userId };
-  const loginMethodId = randomUUID();
-  const sessionId = randomUUID();
-  await db
-    .insert(schema.loginMethods)
-    .values({ id: loginMethodId, userId, kind: "oidc", ...account });
-  await db.insert(schema.webSessions).values({
-    id: sessionId,
-    userId,
-    tokenHash: randomBytes(32),
-    expiresAt: new Date(Date.now() + DAY),
-    loginMethodId,
-  });
-  const confirmationId = randomUUID();
-  const bookWith = (hiddenId: string) =>
-    hidingOf().scheduleDeletion({
-      ...actIn(world, world.primaryOwner),
-      hiddenId,
-      reason: "personal_data",
-      sessionCount: 1,
-      proof: { kind: "provider", sessionId, ...account, confirmationId },
-    });
-  const [first, second, grown] = [
-    await hidden((await hidingThread(db, world, thread())).sessionId),
-    await hidden((await hidingThread(db, world, thread())).sessionId),
-    await hidden((await hidingThread(db, world, thread())).sessionId),
-  ];
-  // A session joined it while they signed in.
-  const joined = await hidingDm(db, world);
-  await hideJoiningSession(db, joined.sessionId, grown);
-  // One that books nothing leaves the sign-in to be used.
-  expect(await bookWith(randomUUID())).toEqual({ outcome: "not_found" });
-  expect(await bookWith(grown)).toEqual({ outcome: "sessions_changed" });
-  expect(await stateOf(grown)).toBe("hidden");
-  expect(await bookWith(first)).toEqual({ outcome: "done" });
-  expect(await bookWith(second)).toEqual({ outcome: "already_used" });
-  expect(await stateOf(second)).toBe("hidden");
 });
 
 describe("calling a deletion off", () => {
@@ -808,31 +756,6 @@ describe("calling a deletion off", () => {
     ).toBe(2);
   });
 
-  test("[보안] it is for the owner who booked it and the primary owner, and no other", async () => {
-    const other = await person(db, world.workspaceId, "owner");
-    const seen = await hidden(
-      (await hidingThread(db, world, thread())).sessionId,
-    );
-    const cancelled = async (by: Caller) => {
-      expect(await book(seen, world.admin)).toEqual({ outcome: "done" });
-      expect(await cancel(seen, other)).toEqual({
-        outcome: "scheduled_by_another",
-      });
-      expect(await cancel(seen, by)).toEqual({ outcome: "done" });
-    };
-    await cancelled(world.admin);
-    await cancelled(world.primaryOwner);
-
-    const unseen = await hidden((await hidingDm(db, world)).sessionId);
-    await book(unseen);
-    expect(await cancel(unseen, other)).toEqual({ outcome: "not_found" });
-    await db.execute(sql`
-      UPDATE memberships SET role = 'member'
-      WHERE user_id = ${idOf(other)}::uuid`);
-    expect(await cancel(unseen, other)).toEqual({ outcome: "owner_only" });
-    expect(await stateOf(unseen)).toBe("delete_scheduled");
-  });
-
   describe("[보안] booked by who is an owner no more", () => {
     const left = {
       "made a member": sql`UPDATE memberships SET role = 'member'`,
@@ -841,60 +764,35 @@ describe("calling a deletion off", () => {
     const leaves = (how: keyof typeof left) =>
       db.execute(sql`${left[how]} WHERE user_id = ${idOf(world.admin)}::uuid
         AND workspace_id = ${world.workspaceId}::uuid`);
-    /** Whether they see it is booked and that they may call it off. */
-    const shown = async (hiddenId: string, by: Caller) => {
-      const row = await hidingOf().find({ ...actIn(world, by), hiddenId });
-      return row && [row.state, row.callableOff];
-    };
 
-    for (const how of Object.keys(left) as (keyof typeof left)[]) {
-      test(`${how}: the primary owner and another owner who sees it may call it off in time`, async () => {
+    test.each(Object.keys(left) as (keyof typeof left)[])(
+      "%s: they call off neither what others see nor what nobody does, and another owner does",
+      async (how) => {
         const other = await person(db, world.workspaceId, "owner");
-        const seen = await hidden(
-          (await hidingThread(db, world, thread())).sessionId,
-        );
-        await book(seen, world.admin);
-        expect(await shown(seen, other)).toEqual(["delete_scheduled", false]);
-        await leaves(how);
-        for (const by of [other, world.primaryOwner]) {
-          expect(await shown(seen, by)).toEqual(["delete_scheduled", true]);
+        for (const { sessionId } of [
+          await hidingThread(db, world, thread()),
+          await hidingDm(db, world),
+        ]) {
+          const id = await deletedBy(db, world, world.admin, sessionId);
+          await leaves(how);
+          const { outcome } = await cancel(id, world.admin);
+          expect(outcome).toBe("refused");
+          expect(await stateOf(id)).toBe("delete_scheduled");
+          expect(await cancel(id, other)).toEqual({ outcome: "done" });
+          await db.execute(sql`
+            UPDATE memberships SET role = 'owner', disabled_at = NULL
+            WHERE user_id = ${idOf(world.admin)}::uuid`);
         }
-        expect(await cancel(seen, world.admin)).toEqual({
-          outcome: "owner_only",
-        });
-        expect(await cancel(seen, other)).toEqual({ outcome: "done" });
-        expect(await stateOf(seen)).toBe("hidden");
-        expect(await book(seen, world.admin)).toEqual({
-          outcome: "owner_only",
-        });
-      });
-    }
+      },
+    );
 
-    test("it is carried out when nobody calls it off, and who may not see it is told of none", async () => {
-      const other = await person(db, world.workspaceId, "owner");
-      const unseen = await hidden((await hidingDm(db, world)).sessionId);
-      await db.execute(sql`
-        UPDATE hidden_conversations
-        SET hidden_by_user_id = ${idOf(world.admin)}::uuid
-        WHERE id = ${unseen}::uuid`);
-      expect(
-        await hidingOf().scheduleDeletion({
-          ...actIn(world, world.admin),
-          hiddenId: unseen,
-          reason: "personal_data",
-          sessionCount: 0,
-          proof: await passwordProof(world.admin),
-        }),
-      ).toEqual({ outcome: "done" });
+    test("it is carried out when nobody calls it off", async () => {
+      const { sessionId } = await hidingDm(db, world);
+      const id = await deletedBy(db, world, world.admin, sessionId);
       await leaves("made a member");
-      expect(await shown(unseen, other)).toBeNull();
-      expect(await cancel(unseen, other)).toEqual({ outcome: "not_found" });
-      await db.execute(sql`
-        UPDATE hidden_conversations SET delete_after = now()
-        WHERE id = ${unseen}::uuid`);
+      await daysPass(7);
       await pass();
-      expect(await stateOf(unseen)).toStartWith("delet");
-      expect(await stateOf(unseen)).not.toBe("delete_scheduled");
+      expect(await stateOf(id)).toBe("deleting");
     });
   });
 
@@ -930,7 +828,7 @@ test.each([
         fromUserId: idOf(world.primaryOwner),
         toUserId: to,
         requestId: randomUUID(),
-        proof: await passwordProof(world.primaryOwner),
+        proof: { kind: "password", passwordHash: "argon2id$placeholder" },
       }),
   ],
   [
@@ -954,9 +852,13 @@ test.each([
     const ids: string[] = [];
     for (const _each of ["soon", "later", "due"])
       ids.push(
-        await hidden((await hidingThread(db, world, thread())).sessionId),
+        await deletedBy(
+          db,
+          world,
+          world.primaryOwner,
+          (await hidingThread(db, world, thread())).sessionId,
+        ),
       );
-    for (const id of ids) expect(await book(id)).toEqual({ outcome: "done" });
     const [soon, later, due] = ids as [string, string, string];
     const theirs = await hidden(
       (await hidingThread(db, far, thread())).sessionId,
@@ -1054,16 +956,16 @@ describe("what an earlier release, which knows of no hiding, opened in a deleted
 
     const toldOf = async (id: string) => {
       const { workspaceId, userId, viewer } = actIn(world, world.member);
-      const told = await createPostgresHideAsks(db).toldOf({
+      const { hidden: told } = await hidingOf().toldOf({
         workspaceId,
         userId,
         viewer,
         ref: { by: "id", id },
       });
-      return [told.mayAsk, told.hidden && told.hidden.deletion];
+      return told && told.deletion;
     };
-    expect(await toldOf(later.sessionId)).toEqual([true, null]);
-    expect(await toldOf(old.sessionId)).toEqual([false, "deleted"]);
+    expect(await toldOf(later.sessionId)).toBeNull();
+    expect(await toldOf(old.sessionId)).toBe("deleted");
     const inThread = {
       installationId: world.installationId,
       channelId: HIDING_CHANNEL,
@@ -1073,7 +975,7 @@ describe("what an earlier release, which knows of no hiding, opened in a deleted
 
     const first = await hidden(later.sessionId);
     expect(await threadHidingOf(db, inThread)).toBe(first);
-    expect(await toldOf(old.sessionId)).toEqual([false, "deleted"]);
+    expect(await toldOf(old.sessionId)).toBe("deleted");
     expect(
       await hidingOf().restore({
         ...actIn(world, world.primaryOwner),
@@ -1081,8 +983,8 @@ describe("what an earlier release, which knows of no hiding, opened in a deleted
       }),
     ).toEqual({ outcome: "done" });
     // The deleted one's session is not brought back with it.
-    expect(await toldOf(later.sessionId)).toEqual([true, null]);
-    expect(await toldOf(old.sessionId)).toEqual([false, "deleted"]);
+    expect(await toldOf(later.sessionId)).toBeNull();
+    expect(await toldOf(old.sessionId)).toBe("deleted");
 
     const again = await hidden(later.sessionId);
     expect(await sessionsWith(again)).toBe(1);
@@ -1105,10 +1007,8 @@ describe("what an earlier release, which knows of no hiding, opened in a deleted
         await hidingOf().hide({
           ...actIn(world, world.primaryOwner),
           ref: { by: "id", id },
-          reason: "other",
-          keep: [],
         }),
-      ).toEqual({ outcome: "already_hidden" });
+      ).toEqual({ outcome: "wrong_state", state: "deleted" });
   });
 
   test("a deletion that had begun takes the sessions it began with alone", async () => {
@@ -1204,7 +1104,7 @@ describe("what an earlier release, which knows of no hiding, opened in a deleted
     // The deleted one's session is still linked there, and goes with neither.
     expect(found?.sessions.map(({ id }) => id)).toEqual([later]);
     expect(await sessionsWith(await hidden(later))).toBe(1);
-    const told = await createPostgresHideAsks(db).toldOf({
+    const told = await hidingOf().toldOf({
       ...actIn(world, world.member),
       ref: { by: "id", id: old },
     });
@@ -1332,9 +1232,10 @@ describe("a database restored from a backup", () => {
       for (const place of places) {
         const id = await hidden(place, bucket.store);
         first.push(id);
+        const by = place === dm.topicId ? world.member : world.primaryOwner;
         expect(
           await hidingOf(bucket.store).restore({
-            ...actIn(world, world.primaryOwner),
+            ...actIn(world, by),
             hiddenId: id,
           }),
         ).toEqual({ outcome: "done" });
@@ -1408,24 +1309,7 @@ describe("a database restored from a backup", () => {
         return told;
       };
       expect(await start()).toEqual(["unreadable", "unreadable"]);
-      const store = createPostgresConversationHiding(back, "disabled");
-      const act = actIn(world, world.primaryOwner);
-      const again = await store.hide({
-        ...act,
-        ref: { by: "id", id: mine.sessionId },
-        reason: "sensitive",
-        keep: [],
-      });
-      if (again.outcome !== "hidden") throw new Error(again.outcome);
-      expect(
-        await store.scheduleDeletion({
-          ...actIn(world, world.primaryOwner),
-          hiddenId: again.hiddenId,
-          reason: "personal_data",
-          sessionCount: 1,
-          proof: await passwordProof(world.primaryOwner),
-        }),
-      ).toEqual({ outcome: "done" });
+      await deletedBy(back, world, world.primaryOwner, mine.sessionId);
       const rows = async () =>
         rowsOf(await back.execute(sql`SELECT * FROM hidden_conversations`));
       const before = await rows();

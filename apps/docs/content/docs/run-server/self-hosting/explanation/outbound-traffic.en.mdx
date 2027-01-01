@@ -35,6 +35,8 @@ Commands and tools an agent runs reach only the [allowed addresses](/agents/netw
 
 The container never has the real keys. The egress proxy or the server adds them and sends only fixed kinds of request. You do not need to list these addresses in allowed addresses, and even if you do, traffic goes only this way.
 
+{/* stacked */}
+
 | Traffic | Where to | Default | How to turn it off |
 | --- | --- | --- | --- |
 | GitHub tools, `git push` | `github.com`, `api.github.com` (for GitHub Enterprise, the address you registered) | Off | Turn the repository off on the agent's **GitHub** screen. To block only pushes, use GitHub's repository rules |
@@ -50,6 +52,8 @@ Werft [checks](/integrations/github-work#git-push) a `git push`, then sends it i
 
 **Model requests carry the conversation and the work.** The egress proxy adds the key.
 
+{/* stacked */}
+
 | Traffic | Where to | Default | How to turn it off |
 | --- | --- | --- | --- |
 | Model calls, auto mode decisions | The address registered in the [model connection](/run-server/self-hosting/model-connections) | Off | Turn off or delete the connection. Auto mode decisions cannot be turned off alone |
@@ -59,6 +63,8 @@ Werft [checks](/integrations/github-work#git-push) a `git push`, then sends it i
 With the domain check on and `api.anthropic.com` not allowed, WebFetch fails. If a model connection uses that address, you cannot add it to allowed addresses, so turn the domain check off.
 
 ## Getting packages [#packages]
+
+{/* stacked */}
 
 | Traffic | Where to | Default | How to turn it off |
 | --- | --- | --- | --- |

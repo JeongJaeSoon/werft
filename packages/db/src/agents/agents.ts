@@ -113,11 +113,6 @@ import {
   awaitingBudget,
   readBudgetZeroReader,
 } from "./awaiting-budget.ts";
-import {
-  agentColumns,
-  agentReleaseColumns,
-  type ReleaseRow,
-} from "./live-columns.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
 import { findRelease, releaseSuperseded } from "./release-reads.ts";
 import { agentRepositoryConfigs } from "./repository-configs.ts";
@@ -186,7 +181,7 @@ export async function readReleases(
 ): Promise<ReadRelease[]> {
   const rows = await db
     .select({
-      release: agentReleaseColumns,
+      release: agentReleases,
       earlier: earlierInSecond(agentReleases),
     })
     .from(agentReleases)
@@ -208,7 +203,7 @@ export async function readReleases(
  * read of the agent. Rows are insert-only, so it cannot be fixed in place.
  */
 function releaseOf(
-  row: ReleaseRow,
+  row: typeof agentReleases.$inferSelect,
   earlier: number,
   span: ActivationSpan | undefined,
 ): ReadRelease {
@@ -255,7 +250,7 @@ async function detailOf(
 ): Promise<AgentRecord | null> {
   const [row] = await db
     .select({
-      agent: agentColumns,
+      agent: agents,
       teamName: managingTeamName,
       audienceTeams,
       stopperName: emergencyStopperName,
@@ -459,7 +454,7 @@ export function createPostgresAgentStore(
       const cursor = query.cursor ? decodeCreatedAtCursor(query.cursor) : null;
       const rows = await db
         .select({
-          agent: agentColumns,
+          agent: agents,
           teamName: managingTeamName,
           audienceTeams,
           stopperName: emergencyStopperName,
@@ -547,7 +542,7 @@ export function createPostgresAgentStore(
       if (who.keyAgentId !== null && keyAgentId === null) return [];
       const rows = await db
         .select({
-          agent: agentColumns,
+          agent: agents,
           teamName: managingTeamName,
           audienceTeams,
           stopperName: emergencyStopperName,
@@ -729,6 +724,7 @@ export function createPostgresAgentStore(
             ...(await newCharacter(tx, input, agentId)),
             managingTeamId: input.managingTeam.id.toLowerCase(),
             packagesEnabled,
+            memoryAccess: input.memoryAccess ?? "read_write",
             conversationShadowAwaitsInvite: true,
             createdBy: input.createdBy,
           })
@@ -781,6 +777,7 @@ export function createPostgresAgentStore(
             managing_team_id: input.managingTeam.id.toLowerCase(),
             monthly_budget_usd: budgetUsd,
             packages_enabled: packagesEnabled,
+            memory_access: input.memoryAccess ?? "read_write",
             default_skills: defaults.skills,
             workspace_mcp_servers_off: defaults.mcpServersOff,
           },

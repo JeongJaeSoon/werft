@@ -54,12 +54,25 @@ describe("what goes under a command's result", () => {
     expect(await after([version], "npm i left-pad@1.2.0")).toBeUndefined();
   });
 
-  test("an error the output already shows whole is not said twice", async () => {
-    const shown = agentErrorJson(host.error);
+  test("is there under an output that shows the same error too", async () => {
     const command = "curl https://api.example.com";
-    expect(await after([host], command, shown)).toBeUndefined();
-    // Its sentence alone does not say what to do next.
-    expect(await after([host], command, host.error.message)).toBe(under(host));
+    for (const shown of [agentErrorJson(host.error), host.error.message]) {
+      expect(await after([host], command, shown)).toBe(under(host));
+    }
+  });
+
+  test("says that it ran, not that Werft stopped it, with why an address was not reached", async () => {
+    const down: ToldError = {
+      error: agentError("ADDRESS_NOT_CONNECTED", {
+        fill: { host: "api.example.com" },
+      }),
+      names: ["api.example.com"],
+    };
+    const line = await after([down], "curl -s https://api.example.com");
+    expect(line).toBe(
+      `[Werft] While this command ran:\n${agentErrorJson(down.error)}`,
+    );
+    expect(line).toContain('"type":"network_error"');
   });
 
   test("looks back over the command's own time", async () => {

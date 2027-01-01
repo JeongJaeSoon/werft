@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-import { CONVERSATION_DELETE_REASON_VALUES } from "../domain/hidden-conversations.ts";
 import {
   personSchema,
   photoUrlSchema,
@@ -200,12 +199,6 @@ export const startProviderInviteRequestSchema = z
     invite_token: inviteTokenSchema,
   })
   .strict();
-/** The deletion of a hidden conversation, as the person was shown it. */
-const conversationDeletionSchema = z.object({
-  reason: z.enum(CONVERSATION_DELETE_REASON_VALUES),
-  /** How many sessions they saw go with it; another number books nothing. */
-  session_count: z.number().int().nonnegative(),
-});
 /** What signing in again does, in the request that ends it. */
 export const provenActionSchema = z.discriminatedUnion("kind", [
   z
@@ -213,14 +206,6 @@ export const provenActionSchema = z.discriminatedUnion("kind", [
       kind: z.literal("transfer_primary_owner"),
       /** Who becomes the primary owner. */
       user_id: userIdSchema,
-    })
-    .strict(),
-  z
-    .object({
-      kind: z.literal("delete_conversation"),
-      /** The hidden conversation whose deletion is booked. */
-      hidden_id: z.uuid(),
-      ...conversationDeletionSchema.shape,
     })
     .strict(),
   /** The first password of an account that has none. */
@@ -705,10 +690,6 @@ export const issuePasswordResetRequestSchema = z
 /** Proved again, as a password reset link is: a session alone moves nothing. */
 export const transferPrimaryOwnerRequestSchema =
   issuePasswordResetRequestSchema.extend({ user_id: userIdSchema });
-export const conversationDeletionParamsSchema = z.object({ id: z.uuid() });
-/** The same proof, for what cannot be undone once its days are over. */
-export const scheduleConversationDeletionRequestSchema =
-  issuePasswordResetRequestSchema.extend(conversationDeletionSchema.shape);
 /** The same for one more way to sign in. */
 export const startMyLoginMethodLinkRequestSchema =
   issuePasswordResetRequestSchema.extend({});

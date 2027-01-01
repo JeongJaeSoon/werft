@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ConversationTopicId } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
+import { teamTalkOpen } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 
@@ -56,4 +57,23 @@ export async function endFloorsOf(tx: Database, topics: SQL): Promise<void> {
     UPDATE conversation_topics SET floor = false, slack_team_id = NULL,
       slack_channel_id = NULL, slack_placed_at = NULL
     WHERE floor AND id IN (${topics})`);
+}
+
+/**
+ * Undoes `endFloorsOf` for the talk of a team that no longer manages the
+ * agent, where nobody can have begun another: it is as it was should the team
+ * manage the agent again.
+ */
+export async function resumeClosedTalk(
+  tx: Database,
+  topics: SQL,
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE conversation_topics tp SET floor = true
+    FROM conversations c
+    WHERE c.id = tp.conversation_id AND c.kind = 'team'
+      AND NOT ${teamTalkOpen(sql`c`)}
+      AND tp.id IN (${topics}) AND tp.session_id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM conversation_topics o
+        WHERE o.conversation_id = c.id AND o.floor)`);
 }

@@ -20,6 +20,7 @@ import type { SessionControl } from "./ports/session-control.ts";
 import type { SessionFleetReader } from "./ports/session-fleet.ts";
 import type { SessionPlaceObserver } from "./ports/session-place-observer.ts";
 import type { SessionStartChannels } from "./ports/session-start-channels.ts";
+import type { SessionThreadStore } from "./ports/session-threads.ts";
 import type {
   InputAcceptance,
   SessionReader,
@@ -84,6 +85,8 @@ export type SessionServiceDeps = {
   // names its repository all the same, and the worker gateway refuses it.
   tools?: SessionToolsGate;
   fleet?: SessionFleetReader;
+  // Which conversation a session is a thread of. Absent, none is of any.
+  threads?: SessionThreadStore;
   now?: () => Date;
 };
 
