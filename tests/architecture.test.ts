@@ -1437,7 +1437,17 @@ export async function layerImports(repo: string) {
       [...entries].map(([specifier, file]) => [specifier, [file]]),
     ),
   };
-  const program = ts.createProgram([...sources.keys()], options);
+  // An installed package exports nothing of a domain, and working out what
+  // flows through its types took over 5 GB.
+  const host = ts.createCompilerHost(options);
+  host.resolveModuleNameLiterals = (literals, file, _redirected, given) =>
+    literals.map(({ text }) => {
+      const found = ts.resolveModuleName(text, file, given, host);
+      return found.resolvedModule?.resolvedFileName.includes("/node_modules/")
+        ? { resolvedModule: undefined }
+        : found;
+    });
+  const program = ts.createProgram([...sources.keys()], options, host);
   const checker = program.getTypeChecker();
   // A loader is the global require or module.require, not a local or a method.
   const isLoader = (callee: ts.Expression): boolean => {
