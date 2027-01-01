@@ -344,16 +344,7 @@ export function createSlackSessionHandler(
       const judged =
         handling.kind === "table" ? handling.handling : handling.shadow;
       const holds = judged === "buffer_m1" || (engaged && judged === "m1");
-      if (handling.kind === "current_path") {
-        if (!holds) return "current_path";
-        const currentPathTakes =
-          judged === "buffer_m1" &&
-          live.mode === "on" &&
-          event.thread_ts === undefined &&
-          (await deps.settings.getSettings(agent.workspaceId, agent.agentId))
-            ?.mention_only === false;
-        if (currentPathTakes) return "current_path";
-      }
+      if (handling.kind === "current_path" && !holds) return "current_path";
       if (!holds) {
         deps.logger.info("Slack message not held for the judgment", {
           ...ids,
@@ -1971,21 +1962,7 @@ export function createSlackSessionHandler(
           agent.installationId,
           event.channel,
         );
-    // Unless the agent waits for a mention, a channel in use takes a
-    // person's top-level message unmentioned, never a reply in a thread the
-    // agent is not part of.
-    if (
-      found === null &&
-      !mentioned &&
-      !dm &&
-      !(
-        binding?.mode === "on" &&
-        event.thread_ts === undefined &&
-        (await deps.settings.getSettings(agent.workspaceId, agent.agentId))
-          ?.mention_only === false
-      )
-    )
-      return;
+    if (found === null && !mentioned && !dm) return;
     const reader = event.user;
     const opening = {
       ...writtenAt,

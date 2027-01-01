@@ -11,7 +11,6 @@ import type {
   SessionLinkStore,
   SessionService,
   SessionStop,
-  SurfaceAppLookup,
   SurfaceBindingLookup,
   SurfaceChannelLifecycle,
   SurfaceExternalShares,
@@ -37,8 +36,6 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   bindings: SurfaceBindingLookup &
     Pick<SurfaceChannelLifecycle, "channelKindChanged"> &
     Pick<SurfaceExternalShares, "unconfirmExternalShared">;
-  /** Whether the agent waits for a mention in every channel in use. */
-  settings: Pick<SurfaceAppLookup, "getSettings">;
   /** A turn's record, closed work and cut-off turn, as Slack names them. */
   sessionLinks: Pick<
     SessionLinkStore,

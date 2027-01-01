@@ -2,7 +2,6 @@ import type {
   GetSlackAppResponse,
   SlackAppKind,
   SlackAppSecretPurpose,
-  SlackAppSettings,
   SlackAppState,
   SlackManifestSync,
   SlackManifestSyncError,
@@ -236,16 +235,6 @@ export interface SurfaceAppStore extends SurfaceAppCleanupStore {
     slackAppId: string,
     at: Date,
   ): Promise<void>;
-  getSettings(
-    workspaceId: string,
-    agentId: string,
-  ): Promise<SlackAppSettings | null>;
-  putSettings(input: {
-    workspaceId: string;
-    agentId: string;
-    actor: SurfaceAppActor;
-    settings: SlackAppSettings;
-  }): Promise<"saved" | "not_found" | "actor_inactive" | "outranked">;
   /**
    * The Slack bots the agent answers, and its live install's team and bot
    * user (null while it has none); null for no such agent.
@@ -419,7 +408,6 @@ export type SurfaceAppLookup = Pick<
   | "findForAgent"
   | "findInstalledAgentApp"
   | "manifestAgent"
-  | "getSettings"
   | "lastTokenUser"
   | "listMade"
   | "listLeftInSlack"
@@ -443,7 +431,6 @@ export type SurfaceAppEvents = Pick<
 /** An app's life: made, given its token and settings, and deleted. */
 export type SurfaceAppLifecycle = Pick<
   SurfaceAppStore,
-  | "putSettings"
   | "getAllowedBots"
   | "putAllowedBots"
   | "beginAgentApp"

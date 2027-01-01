@@ -59,7 +59,6 @@ import {
   endShadowDays,
   endSourceDeletedSession,
   findLiveRole,
-  getSlackAppSettings,
   lookAroundRead,
   raiseToAnswering,
   readSettingsGeneration,
@@ -522,10 +521,6 @@ export function slackSessionHandler(deps: {
     // A member event reads that channel's list again, in this process.
     refill: (ref) => channelMembers.refill(ref),
     guestPause: { pauses: guestPauses, guests: channelGuests.settled },
-    settings: {
-      getSettings: (workspaceId, agentId) =>
-        getSlackAppSettings(db, workspaceId, agentId),
-    },
     sessionLinks: createPostgresSessionLinkStore(db),
     threadConversations: createPostgresThreadConversationReads(db),
     conversations: createPostgresConversationStore(db),

@@ -10,7 +10,6 @@ import {
   putSlackAppBotsRequestSchema,
   recheckSlackAppEventsResponseSchema,
   slackAppParamsSchema,
-  slackAppSettingsSchema,
   workspaceParamsSchema,
 } from "@werft-ai/contracts";
 import { defineApi } from "../define.ts";
@@ -146,43 +145,6 @@ export const slackAppsApi = defineApi({
       example: { manifest_yaml: "display_information:\n  name: Agent\n" },
     },
     errors: [401, 403, 404, 503],
-  },
-  getSlackAppSettings: {
-    method: "get",
-    path: "/v1/agents/{id}/slack/app/settings",
-    params: agentIdParamsSchema,
-    tag: "Agents",
-    summary: "Read whether the agent answers only when mentioned in Slack",
-    description:
-      "Returns `mention_only`: `true` (the initial value) answers only a mention, `false` also any person's top-level message without one. Either way, a reply in a thread already linked to the agent's session continues it without a mention. It covers every channel in use, connected before or after; DMs do not follow it. Owners, the agent's managers and the active people in its managing team and additional teams, with a web session only.",
-    auth: "session",
-    success: {
-      status: 200,
-      schema: slackAppSettingsSchema,
-      description: "The saved setting.",
-      example: { mention_only: true },
-    },
-    errors: [401, 403, 404, 503],
-  },
-  putSlackAppSettings: {
-    method: "put",
-    path: "/v1/agents/{id}/slack/app/settings",
-    params: agentIdParamsSchema,
-    tag: "Agents",
-    summary: "Save whether the agent answers only when mentioned in Slack",
-    description:
-      "Saves `mention_only` for every channel of the agent that is in use, the ones already connected included; the next message reads it. DMs do not follow it. Agent managers with a web session only.",
-    auth: "session",
-    body: slackAppSettingsSchema,
-    requestExample: { mention_only: false },
-    success: {
-      status: 200,
-      schema: slackAppSettingsSchema,
-      description: "The saved setting.",
-      example: { mention_only: true },
-    },
-    errors: [400, 401, 403, 404, 413, 503],
-    idempotent: false,
   },
   getSlackAppBots: {
     method: "get",

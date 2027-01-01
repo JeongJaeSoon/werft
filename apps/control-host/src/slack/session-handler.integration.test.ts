@@ -1062,11 +1062,9 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
     ]);
   });
 
-  test("a session an unmentioned top-level post opens is a reply; a DM's is a mention", async () => {
-    const fixture = await agentInSlack("main", { mentionOnly: false });
+  test("a session a DM opens is engaged as by a mention", async () => {
+    const fixture = await agentInSlack();
     const { handle } = handler();
-    await deliver(fixture, message("100.000100"));
-    await deliver(fixture, message("100.000200", { thread_ts: "100.000100" }));
     await deliver(fixture, {
       type: "message",
       channel: "D0OWNER",
@@ -1078,11 +1076,7 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
     await drain(handle);
     expect(
       (await engagementsOf(fixture)).map((row) => [row.ts, row.kind]),
-    ).toEqual([
-      ["100.000100", "reply"],
-      ["100.000200", "bound"],
-      ["200.000100", "mention"],
-    ]);
+    ).toEqual([["200.000100", "mention"]]);
   });
 
   test("a refused or ignored post leaves no engagement", async () => {
@@ -1639,32 +1633,6 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
     expect(await inboxStatuses()).toEqual(Array(7).fill("processed"));
   });
 
-  test("an agent not waiting for a mention opens a session on an unmentioned top-level post, not on a stray reply", async () => {
-    const fixture = await agentInSlack("main", { mentionOnly: false });
-    const { handle, notices } = handler();
-    await deliver(fixture, message("100.000100"));
-    await deliver(fixture, message("100.000200", { thread_ts: "100.000100" }));
-    await deliver(fixture, message("200.000200", { thread_ts: "200.000100" }));
-    // Someone not linked who did not ask the agent is not told anything.
-    await deliver(fixture, message("300.000100", { user: "U0STRANGER" }));
-    await deliver(fixture, message("400.000100", { bot_id: "B0OTHER" }));
-    await deliver(
-      fixture,
-      message("500.000100", { subtype: "message_changed" }),
-    );
-    await drain(handle);
-    expect((await links()).map((link) => link.threadId)).toEqual([
-      "100.000100",
-    ]);
-    const [session, ...others] = await sessionsOf(fixture);
-    expect(others).toEqual([]);
-    expect((await turnsOf(session?.id)).map((turn) => turn.message)).toEqual([
-      "and the next step",
-      "and the next step",
-    ]);
-    expect(notices).toEqual([]);
-  });
-
   // The switch on, a mention is the table's (the mention turns block below)
   // and opens no session; unmentioned posts open nothing either (the
   // judgment buffer block below holds them).
@@ -1694,32 +1662,6 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       expect(notices).toEqual([]);
     });
   }
-
-  test("with the switch off, an agent not waiting for a mention still opens a session on an unmentioned top-level post in a channel listening off", async () => {
-    const fixture = await agentInSlack("main", {
-      mentionOnly: false,
-      listen: "off",
-      rollout: "off",
-    });
-    const { handle } = handler();
-    await deliver(fixture, message("100.000100"));
-    await drain(handle);
-    expect((await links()).map((link) => link.threadId)).toEqual([
-      "100.000100",
-    ]);
-  });
-
-  test("an unused channel takes no unmentioned post", async () => {
-    const fixture = await agentInSlack("main", {
-      mode: "off",
-      mentionOnly: false,
-    });
-    const { handle, notices } = handler();
-    await deliver(fixture, message("100.000100"));
-    await drain(handle);
-    expect(await sessionsOf(fixture)).toEqual([]);
-    expect(notices).toEqual([]);
-  });
 
   test("a bot's reply in a linked thread is no turn", async () => {
     const fixture = await agentInSlack();
@@ -2194,7 +2136,6 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
   test("talk in a channel waiting for approval is not answered and not told", async () => {
     const fixture = await agentInSlack("main", {
       channelKind: "private_channel",
-      mentionOnly: false,
     });
     const { handle, notices } = handler();
     await deliver(fixture, message("100.000100"));
@@ -2999,32 +2940,6 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
       expect(await sessionsOf(fixture)).toEqual([]);
     });
   }
-
-  test("switched on, the table drops what the current path took: a top-level post where the agent waits for no mention, in a channel listening off", async () => {
-    // Before: rollout off opens a session on it (the test above this block).
-    const fixture = await agentInSlack("main", {
-      mentionOnly: false,
-      listen: "off",
-      rollout: "on",
-    });
-    await deliver(fixture, message("100.000100"));
-    await drain(handler().handle);
-    expect(await links()).toEqual([]);
-    expect(await heldTs(fixture)).toEqual([]);
-  });
-
-  test("in shadow, a post the current path takes is its session's turn, not held", async () => {
-    const fixture = await agentInSlack("main", {
-      mentionOnly: false,
-      rollout: "shadow",
-    });
-    await deliver(fixture, message("100.000100"));
-    await drain(handler().handle);
-    expect((await links()).map((link) => link.threadId)).toEqual([
-      "100.000100",
-    ]);
-    expect(await heldTs(fixture)).toEqual([]);
-  });
 
   test("a bot's post is not held", async () => {
     const fixture = await agentInSlack("main", { rollout: "on" });

@@ -68,7 +68,7 @@ export const surfaceChannelKindSchema = z.enum(SURFACE_CHANNEL_KIND_VALUES);
 
 /**
  * Admission, not output: `off` stops accepting input, mute only silences.
- * Whether an `on` channel waits for a mention is the agent's one setting.
+ * What an `on` channel hears is `BINDING_LISTEN_VALUES`.
  */
 export const BINDING_MODE_VALUES = ["off", "on"] as const;
 export const bindingModeSchema = z.enum(BINDING_MODE_VALUES);
@@ -77,7 +77,7 @@ export const bindingModeSchema = z.enum(BINDING_MODE_VALUES);
  * What the conversation layer listens to in an `on` channel: `free` every
  * message, `mention` mentions and threads the agent is part of, `off`
  * nothing. Read only while the agent's `CONVERSATION_ROLLOUT_VALUES` switch
- * is on; until then the agent's `mention_only` decides, as before.
+ * is on; until then a channel's top-level message needs a mention.
  */
 export const BINDING_LISTEN_VALUES = ["free", "mention", "off"] as const;
 export const bindingListenSchema = z.enum(BINDING_LISTEN_VALUES);

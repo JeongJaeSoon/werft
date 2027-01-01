@@ -78,7 +78,6 @@ export interface SlackInboundDeps {
     "agents" | "logger" | "next"
   >;
   cards: Pick<SurfaceCardSettleStore, "markChoiceCardsDueIn"> | undefined;
-  settings: Param<typeof createSlackSessionHandler>["settings"];
   sessionLinks: SessionLinkStore;
   conversations: ConversationStore;
   sessions: Pick<
@@ -158,7 +157,6 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
     agents: deps.identities,
     links: deps.links,
     bindings: deps.bindings,
-    settings: deps.settings,
     sessionLinks: deps.sessionLinks,
     threadConversations: deps.threadConversations,
     threadSessions,

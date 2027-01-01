@@ -21,8 +21,7 @@ import {
 // install's single row with no channel id.
 
 /**
- * `off`: the channel is not used. `on`: in use; the agent's `mention_only`
- * setting says whether it waits for a mention.
+ * `off`: the channel is not used. `on`: in use.
  */
 export const SLACK_BINDING_MODE_VALUES = ["off", "on"] as const;
 export const slackBindingModeSchema = z.enum(SLACK_BINDING_MODE_VALUES);

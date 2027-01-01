@@ -12,7 +12,6 @@ import {
   type SlackAgentWarning,
   type SlackApp,
   type SlackAppPermissions,
-  type SlackAppSettings,
   type SlackBot,
   type SlackBotRefusal,
   type SlackEventsUpdate,
@@ -633,7 +632,7 @@ export function createSlackAppService(deps: {
       const token = await tokens.describe(caller.ownerId);
       if (
         record === null &&
-        (await apps.getSettings(caller.ownerId, agentId)) === null
+        (await apps.getAllowedBots(caller.ownerId, agentId)) === null
       )
         throw NOT_FOUND();
       return {
@@ -663,34 +662,6 @@ export function createSlackAppService(deps: {
       return manifestOf(record, agent, {
         eventsUrl: (await eventsUrlOf(agentId)) ?? undefined,
       });
-    },
-
-    async getAgentAppSettings(
-      caller: Caller,
-      agentId: string,
-    ): Promise<SlackAppSettings> {
-      await readAgent(caller, agentId);
-      const settings = await ready().apps.getSettings(caller.ownerId, agentId);
-      if (settings === null) throw NOT_FOUND();
-      return settings;
-    },
-
-    async putAgentAppSettings(
-      caller: Caller,
-      agentId: string,
-      settings: SlackAppSettings,
-    ): Promise<SlackAppSettings> {
-      await permitAgent(caller, agentId);
-      const result = await ready().apps.putSettings({
-        workspaceId: caller.ownerId,
-        agentId,
-        actor: actorOf(caller, SLACK_INSTALL_ACTION),
-        settings,
-      });
-      if (result === "not_found") throw NOT_FOUND();
-      if (result === "actor_inactive") throw ACTOR_INACTIVE();
-      if (result === "outranked") throw OUTRANKED();
-      return settings;
     },
 
     async getAgentAppBots(
