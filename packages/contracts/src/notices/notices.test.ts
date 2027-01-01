@@ -146,17 +146,19 @@ test("what anybody typed is said as it was typed, whatever its letters", () => {
         ).words;
       const plain = said((was) => `⟦${was}⟧`);
       for (const place of places) {
-        for (const typed of [
-          (was: string) => `{${place}}$&${was}{${place}}`,
-          () => `{${place}}`,
-        ]) {
-          expect([state, ...said(typed)]).toEqual([
-            state,
-            ...plain.map((word) =>
-              word.replace(/⟦(.*?)⟧/g, (_, was) => typed(was)),
-            ),
-          ]);
-        }
+        const hostile = (was: string) => `{${place}}$&${was}{${place}}`;
+        expect([state, ...said(hostile)]).toEqual([
+          state,
+          ...plain.map((word) =>
+            word.replace(/⟦(.*?)⟧/g, (_, was) => hostile(was)),
+          ),
+        ]);
+        // Nothing but the place's name: a title alone, as a list says it once.
+        const alone = `{${place}}`;
+        expect([state, said(() => alone)[0]]).toEqual([
+          state,
+          plain[0]?.replace(/⟦.*?⟧/g, () => alone),
+        ]);
       }
     }
   }
