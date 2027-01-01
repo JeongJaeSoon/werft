@@ -589,12 +589,18 @@ async function talkRead(
   );
   const stretches = await talkStretches(tx, topicId);
   // Every turn is told of these, whatever it is about: one that needs what work
-  // called for by one not known to be a member came to looks it up.
+  // called for by one not known to be a member came to looks it up. Nor is it
+  // told a title made of the work's words.
   const threads = (await talkThreads(tx, conversation, TALK_THREADS_TOLD)).map(
     (thread) =>
       thread.unknownCaller === undefined
         ? thread
-        : { ...thread, result: null, sources: thread.titleSources },
+        : {
+            ...thread,
+            result: null,
+            ...(!thread.namedByPerson && { title: null, titleSources: [] }),
+            sources: thread.namedByPerson ? thread.titleSources : [],
+          },
   );
   const { workspace_id: workspaceId } = conversation;
   // Every mark lock at once, in their one order: the two below take no other.

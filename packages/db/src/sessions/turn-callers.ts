@@ -5,6 +5,7 @@ import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { sessionCleanupHid } from "./cleanup-hidden.ts";
 import { inParts, TURNS_AT_ONCE } from "./in-parts.ts";
+import { wordsFrom } from "./words-from.ts";
 
 /** An author, and no turn: a row beside those of who wrote to the turns. */
 export type Caller = { author: unknown; turn_id: null };
@@ -103,15 +104,25 @@ const backFrom = (giver: SQL) => sql`
     AND m.delivered_at IS NOT NULL`;
 
 /**
- * What the sessions `first` picks by their first turn `f` began with of the
- * threads before them. Beside what came back and not within it: as one of its
- * rows, each is estimated to cost what a handoff does.
+ * What the sessions `first` picks by their first turn `f` began with: of the
+ * threads before them, and of the session each goes on from or is a fork of
+ * (`wordsFrom`), a fork's as of the checkpoint it copied. Beside what came back
+ * and not within it: as one of its rows, each is estimated to cost what a
+ * handoff does.
  */
 const begunWith = (first: SQL) => sql`
   SELECT (e.value ->> 'session_id')::uuid AS session_id,
     f.created_at AS written_at
   FROM turns f
   CROSS JOIN jsonb_array_elements(f.talk_before -> 'earlier') e
+  WHERE f.sequence = 1 AND ${first}
+  UNION ALL
+  SELECT w.source_id, least(f.created_at, cp.committed_at)
+  FROM turns f
+  JOIN ${wordsFrom} w ON w.session_id = f.session_id
+  JOIN sessions own ON own.id = f.session_id
+  LEFT JOIN checkpoints cp ON own.forked_from_session_id = w.source_id
+    AND cp.session_id = w.source_id AND cp.revision = own.forked_from_revision
   WHERE f.sequence = 1 AND ${first}`;
 
 const timesOf = (back: readonly WorkBack[]) => sql`

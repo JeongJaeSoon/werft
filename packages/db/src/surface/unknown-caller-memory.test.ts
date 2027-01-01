@@ -1,26 +1,43 @@
 // What a session may keep in the memory of members after one not known to be
 // a member called for work it heard of: still none once that work's content is
 // gone, or where it heard of it in the talk.
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type {
-  ConversationTopicId,
-  ConversationTurnId,
+import {
+  type ConversationTopicId,
+  type ConversationTurnId,
+  type HandoffId,
+  parseSessionId,
+  type TaskProposalId,
 } from "@werft-ai/contracts";
+import {
+  type ConversationRoutineDraft,
+  routineRunCaller,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresTopicTurnContexts } from "../conversations/context-fragments.ts";
 import { createPostgresConversationReadToolStore } from "../conversations/conversation-read-tools.ts";
 import { keptTurnRequest } from "../conversations/conversation-turn-queue.ts";
+import { createPostgresTaskProposalStore } from "../conversations/task-proposals.ts";
 import { createPostgresTalkFoldStore } from "../conversations/topic-summaries.ts";
 import {
   anyHeardUnknown,
   createWorkReadStoreWith,
   takeWords,
 } from "../conversations/work-reads.ts";
+import {
+  createPostgresHandoffStore,
+  createPostgresSessionUnitOfWork,
+} from "../index.ts";
 import { markDeletionsReplayed, servedBy } from "../memory/deletion-replay.ts";
 import type { Database } from "../queries.ts";
+import {
+  createPostgresRoutineProposalStarts,
+  openRoutineProposal,
+} from "../routines/routine-proposal-starts.ts";
+import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import { outsiderBefore } from "../sessions/attempt-requesters.ts";
 import { memorySince } from "../sessions/memory-turns.ts";
@@ -32,6 +49,7 @@ import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import { deletedBy } from "../testing/hiding.ts";
 import { person } from "../testing/people.ts";
 import { createPostgresMentionStore } from "./github-work.ts";
+import { slackSessionInputParticipation } from "./session-input-participation.ts";
 import { slackSessionPlaceParticipation } from "./session-slack-place.ts";
 
 let client: PGlite;
@@ -522,8 +540,19 @@ test("[보안] who takes the words of such work, or of a turn that heard of it, 
   const other = await world.person({ linked: false });
   const plain = await thread(other, "other");
   const { sessionId } = await thread(other, "a task");
-  // The work itself says so for what comes back to a session.
-  await takeWords(db, { sessionId }, { sessions: [first.sessionId] });
+  const back = await thread(other, "another task");
+  await takeWords(
+    db,
+    { sessionId: back.sessionId },
+    { sessions: [plain.sessionId] },
+  );
+  expect(await marks(back.sessionId)).toEqual([null]);
+  await takeWords(
+    db,
+    { sessionId: back.sessionId },
+    { sessions: [first.sessionId] },
+  );
+  expect(await marks(back.sessionId)).toEqual([true]);
   await takeWords(db, { sessionId }, { sessions: [], turns: [turnId] });
   await takeWords(db, { turnId }, { sessions: [plain.sessionId] });
   expect(await anyHeardUnknown(db, [turnId])).toBe(false);
@@ -602,4 +631,380 @@ test("[보안] a thread opened by a turn that looked up a thread kept from memor
   const next = await looked.open();
   expect(JSON.stringify((await firstTurn(next))?.talk)).toContain("went on");
   expect(await keeps(next)).toBe(false);
+});
+
+/** A turn of the session's runs, looks work up, and ends. */
+async function looksUpAtWork(sessionId: string, sequence: number, of: string) {
+  const attempt = `a-${sessionId}-${sequence}`;
+  await client.query(
+    `UPDATE turns SET status = 'running', attempt_id = $3, started_at = now()
+     WHERE session_id = $1 AND sequence = $2`,
+    [sessionId, sequence, attempt],
+  );
+  expect(
+    await reads().keepForSession(
+      { sessionId, attemptId: attempt, sequence } as never,
+      [{ id: of, channels: [], sources: [] }] as never,
+    ),
+  ).toBe(true);
+}
+
+/** A new session that goes on from `from`, its first turn over. */
+async function goneOnFrom(dm: Dm, from: string) {
+  const { rows } = await client.query<Record<string, string>>(
+    "SELECT owner_id, agent_release_id, model FROM sessions WHERE id = $1",
+    [from],
+  );
+  const taken = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
+    principal: { ...work.effects(dm).caller, ownerId: rows[0]?.owner_id },
+    agentReleaseId: rows[0]?.agent_release_id,
+    model: rows[0]?.model,
+    idempotencyKey: randomUUID(),
+    payloadHash: randomUUID(),
+    carry: {
+      sessionId: from,
+      turns: [
+        {
+          turn: 1,
+          asked: "asked",
+          askedBy: "S",
+          answered: "did",
+          answerLost: false,
+        },
+      ],
+    },
+    repository: "none",
+    message: "go on",
+    shareScope: "private",
+    limits: { storageLimitBytes: 1e15 },
+  } as never);
+  if (taken.outcome !== "accepted") throw new Error(taken.outcome);
+  const { session_id: sessionId } = taken.response;
+  await work.ended(sessionId, 1, "did");
+  return sessionId;
+}
+
+const checkpointed = (sessionId: string, revision: number) =>
+  db.insert(schema.checkpoints).values({
+    sessionId,
+    revision,
+    manifestRef: `m-${revision}`,
+    manifestSha256: "sha",
+  });
+
+/** A session that is a fork of `from` as it was at `revision`. */
+async function forkOf(from: string, revision: number) {
+  const { sessionId } = await thread(
+    await world.person({ linked: false }),
+    "a fork",
+  );
+  await client.query(
+    `UPDATE sessions SET forked_from_session_id = $2,
+       forked_from_revision = $3 WHERE id = $1`,
+    [sessionId, from, revision],
+  );
+  return sessionId;
+}
+
+test.each(["there", "cleaned up", "deleted"] as const)(
+  "[보안] a session that goes on from one that heard of such work, or is a fork of it, keeps nothing, with the earlier one %s",
+  async (how) => {
+    const owner = await person(db, world.workspaceId, "owner");
+    const dm = await world.person({ linked: false });
+    const first = await pastWork(dm, "made");
+    const heard = await work.askedFor(dm, "go on");
+    const plain = await thread(dm, "and this");
+    await looksUpAtWork(heard.sessionId, 1, first.sessionId);
+    await work.ended(heard.sessionId, 1, "it came to made");
+    for (const { sessionId } of [heard, plain])
+      await checkpointed(sessionId, 1);
+    const on = await goneOnFrom(dm, heard.sessionId);
+    const from = {
+      heard: [on, await goneOnFrom(dm, on), await forkOf(heard.sessionId, 1)],
+      plain: [
+        await goneOnFrom(dm, plain.sessionId),
+        await forkOf(plain.sessionId, 1),
+      ],
+    };
+    for (const one of how === "there" ? [] : [first, heard, plain]) {
+      if (how === "cleaned up") await cleanedUp(db, one.sessionId);
+      else {
+        await deletionDone(db, await deletedBy(db, world, owner, one.topicId));
+      }
+    }
+    expect(await Promise.all(from.heard.map(keeps))).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    expect(await Promise.all(from.plain.map(keeps))).toEqual([true, true]);
+  },
+);
+
+test("[보안] a fork has heard what its session had by the checkpoint it is of", async () => {
+  const dm = await world.person({ linked: false });
+  const first = await pastWork(dm, "made");
+  const { sessionId } = await thread(dm, "go on");
+  await checkpointed(sessionId, 1);
+  await work.saidInThread(dm, sessionId, "how did the form go?");
+  await looksUpAtWork(sessionId, 2, first.sessionId);
+  await work.ended(sessionId, 2, "it came to made");
+  await checkpointed(sessionId, 2);
+  expect(await keeps(await forkOf(sessionId, 1))).toBe(true);
+  expect(await keeps(await forkOf(sessionId, 2))).toBe(false);
+});
+
+test.each(["generated", "derived", "user"] as const)(
+  "[보안] in the list of a talk's threads, the %s title of one that heard of such work is told only where a person gave it",
+  async (source) => {
+    const dm = await world.person({ linked: false });
+    const titles = [`t${randomUUID()}`, `t${randomUUID()}`];
+    const free = await thread(dm, "make a list");
+    const first = await thread(dm, "make a form");
+    await calledFor(first.sessionId);
+    const heard = await thread(dm, "go on");
+    for (const [n, { sessionId }] of [heard, free].entries()) {
+      await client.query(
+        "UPDATE sessions SET title = $2, title_source = $3 WHERE id = $1",
+        [sessionId, titles[n], source],
+      );
+    }
+    const { turnId } = await dm.writeOnWeb("hello");
+    const given = await givenTo(dm, turnId);
+    expect(given.includes(titles[0] as string)).toBe(source === "user");
+    expect(given).toContain(titles[1] as string);
+    // The list is told of no such work, so the turn goes on as it would.
+    expect(await anyHeardUnknown(db, [turnId])).toBe(false);
+  },
+);
+
+test("[보안] what a session reads while it runs is kept on the turn that runs, and what it is sent on the turn that takes it", async () => {
+  const dm = await world.person({ linked: false });
+  const first = await pastWork(dm, "made");
+  const twoTurns = async () => {
+    const { sessionId } = await thread(dm, "go on");
+    await work.saidInThread(dm, sessionId, "and more");
+    await client.query(
+      `UPDATE turns SET status = 'running', attempt_id = 'a1', ended_at = NULL
+       WHERE session_id = $1 AND sequence = 1`,
+      [sessionId],
+    );
+    return sessionId;
+  };
+  const reading = await twoTurns();
+  await reads().keepForSession(
+    { sessionId: reading, attemptId: "a1", sequence: 1 } as never,
+    [{ id: first.sessionId, channels: [], sources: [] }] as never,
+  );
+  expect(await marks(reading)).toEqual([true, null]);
+  const sent = await twoTurns();
+  await slackSessionInputParticipation.takeWords(db, sent, {
+    sessions: [first.sessionId],
+  });
+  expect(await marks(sent)).toEqual([null, true]);
+});
+
+describe("[보안] a turn of the talk has heard of such work", () => {
+  const markOf = async (turnId: string) =>
+    (
+      await client.query<{ caller_unknown: boolean | null }>(
+        "SELECT caller_unknown FROM conversation_turns WHERE id = $1",
+        [turnId],
+      )
+    ).rows[0]?.caller_unknown;
+  /** The mark of a turn told of work in `way`: one not called for, then one called for. */
+  async function marksBy(
+    way: (turnId: ConversationTurnId, sessionId: string) => Promise<unknown>,
+  ) {
+    const dm = await world.person({ linked: false });
+    const plain = await thread(dm, "make a list");
+    const called = await pastWork(dm, "made");
+    const found = [];
+    for (const { sessionId } of [plain, called]) {
+      const { turnId } = await dm.writeOnWeb("how did it go?");
+      await way(turnId, sessionId);
+      found.push(await markOf(turnId));
+    }
+    return found;
+  }
+
+  test("where it reads the work handed on in it", async () => {
+    const giver = await thread(await world.person({ linked: false }), "ask");
+    const store = createPostgresHandoffStore(
+      db,
+      () => {},
+      () => {},
+    );
+    const told = marksBy(async (turnId, sessionId) => {
+      const id = randomUUID() as HandoffId;
+      await client.exec("SET session_replication_role = replica");
+      await client.query(
+        `INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id,
+           receiver_agent_id, giver_session_id, giver_turn_sequence, send_key,
+           asked_by_user_id, person_wrote_at, state, receiver_session_id,
+           opened_at, ended_at, end_reason, end_told_at)
+         VALUES ($1, $2, $3, gen_random_uuid(), $4, 1, gen_random_uuid()::text,
+           gen_random_uuid(), now(), 'ended', $5,
+           now(), now(), 'done', now())`,
+        [id, world.workspaceId, world.agentId, giver.sessionId, sessionId],
+      );
+      await client.exec("SET session_replication_role = origin");
+      await store.toldOf({ turnId }, [id]);
+    });
+    expect(await told).toEqual([null, true]);
+  });
+
+  const posted = async (sessionId: string) => {
+    const ts = world.nextTs();
+    await client.exec("SET session_replication_role = replica");
+    await client.query(
+      `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+         installation_id, kind, channel_id, thread_ts, session_id, body,
+         dedupe_key, sources_turn, status, slack_ts)
+       VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), $3, 'thread_post',
+         'C0WORK', $5, $4, '{"text":"x"}', gen_random_uuid()::text, 1, 'sent',
+         $5)`,
+      [world.workspaceId, world.agentId, world.installationId, sessionId, ts],
+    );
+    await client.exec("SET session_replication_role = origin");
+    return { teamId: world.teamId, channelId: "C0WORK", ts };
+  };
+  const tools = () => createPostgresConversationReadToolStore(db);
+
+  test("where it reads a post of that work, or what a turn said of it", async () => {
+    expect(
+      await marksBy(async (turnId, sessionId) =>
+        tools().addDirectSources(
+          turnId,
+          [{ inputId: null, place: await posted(sessionId) }],
+          [],
+        ),
+      ),
+    ).toEqual([null, true]);
+    const other = await world.person({ linked: false });
+    expect(
+      await marksBy(async (turnId, sessionId) => {
+        const said = await other.writeOnWeb("how did it go?");
+        await looksUp(said.turnId, sessionId);
+        await tools().addDirectSources(turnId, [], [], false, [said.turnId]);
+      }),
+    ).toEqual([null, true]);
+  });
+
+  test("where it is told of a post of that work", async () => {
+    expect(
+      await marksBy(async (turnId, sessionId) =>
+        tools().keepUpdatesTold(turnId, { posts: [await posted(sessionId)] }),
+      ),
+    ).toEqual([null, true]);
+  });
+});
+
+test("[보안] a task started from a proposal keeps nothing where the turn that proposed it had heard of such work", async () => {
+  const dm = await world.person({ linked: false });
+  const first = await pastWork(dm, "made");
+  const startedFrom = async (looked: boolean) => {
+    const { turnId } = await dm.writeOnWeb("what next?");
+    if (looked) await looksUp(turnId, first.sessionId);
+    const proposalId = randomUUID() as TaskProposalId;
+    await client.query(
+      `INSERT INTO task_proposals (id, workspace_id, agent_id, conversation_id,
+         topic_id, turn_id, source_ts, draft, state, started_by_user_id,
+         started_at, expires_at)
+       SELECT $1, workspace_id, agent_id, conversation_id, topic_id, id, $3,
+         '{}', 'started', $4, now(), now() + interval '1 day'
+       FROM conversation_turns WHERE id = $2`,
+      [proposalId, turnId, world.nextTs(), dm.userId],
+    );
+    const { sessionId } = await thread(
+      await world.person({ linked: false }),
+      "the task",
+    );
+    expect(
+      await createPostgresTaskProposalStore(db).recordSession({
+        proposalId,
+        agentId: world.agentId,
+        sessionId: parseSessionId(sessionId),
+      }),
+    ).toBe(true);
+    // The proposal may be gone by the time it is asked.
+    await client.query("DELETE FROM task_proposals WHERE id = $1", [
+      proposalId,
+    ]);
+    return keeps(sessionId);
+  };
+  expect(await startedFrom(false)).toBe(true);
+  expect(await startedFrom(true)).toBe(false);
+});
+
+test("a routine a member started from its proposal runs what the proposal said, and keeps what it may", async () => {
+  const dm = await world.person({ linked: false });
+  const first = await pastWork(dm, "made");
+  const { turnId, receipt } = await dm.writeOnWeb("do that each morning");
+  await looksUp(turnId, first.sessionId);
+  const draft = {
+    name: "each morning",
+    instructions: "Make the form, and say what it came to.",
+    schedule: { kind: "daily", time: "09:00" },
+    timeZone: "Asia/Seoul",
+    runTokenMax: null,
+  } as never as ConversationRoutineDraft;
+  await joinFixtureTeam(db, world.workspaceId, dm.userId, "member");
+  const proposalId = await openRoutineProposal(db, {
+    workspaceId: world.workspaceId,
+    agentId: world.agentId,
+    conversationId: dm.conversationId,
+    topicId: receipt.topicId,
+    turnId,
+    installationId: world.installationId,
+    channelId: dm.channelId,
+    threadTs: null,
+    draft,
+    foundBySearch: null,
+    nowMs: Date.now(),
+    openForMs: 60_000,
+  });
+  const starts = createPostgresRoutineProposalStarts(db);
+  expect(
+    (await starts.startable(world.workspaceId, proposalId))?.draft,
+  ).toEqual(draft);
+  expect(
+    await starts.start({
+      workspaceId: world.workspaceId,
+      proposalId,
+      createdByUserId: dm.userId,
+      teamChangedAt: null,
+      schedule: draft.schedule as never,
+      timeZone: draft.timeZone as never,
+      nextRunAt: Date.now(),
+      audit: {
+        principal: { ownerId: world.workspaceId },
+        receiptId: randomUUID(),
+      },
+    }),
+  ).toBe("started");
+  const { rows } = await client.query<{ routine_id: string }>(
+    "SELECT routine_id FROM routine_proposals WHERE id = $1",
+    [proposalId],
+  );
+  const routine = await createPostgresRoutineStore(db).find(
+    world.workspaceId,
+    rows[0]?.routine_id as string,
+  );
+  if (routine === null) throw new Error("no routine");
+  expect(routine.instructions).toBe(draft.instructions);
+  const { session_id: sessionId } = await work.createSession(
+    routineRunCaller(
+      routine,
+      { bindingId: randomUUID(), channelKind: null, ceiling: {} } as never,
+      randomUUID(),
+    ),
+    {
+      idempotencyKey: randomUUID(),
+      body: { message: routine.instructions },
+    } as never,
+  );
+  await work.ended(sessionId, 1, "did");
+  expect(await marks(sessionId)).toEqual([null]);
+  expect(await keeps(sessionId)).toBe(true);
 });

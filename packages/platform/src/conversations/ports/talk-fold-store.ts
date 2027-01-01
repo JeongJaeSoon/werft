@@ -65,6 +65,8 @@ export type TalkThread = {
   sources: SourceKey[];
   /** What the title alone tells of, once the result is left out. */
   titleSources: SourceKey[];
+  /** A person gave it its name: else its name was made of what it says. */
+  namedByPerson?: boolean;
   /** What its work says stays its person's. */
   staysPrivate: boolean;
   /**

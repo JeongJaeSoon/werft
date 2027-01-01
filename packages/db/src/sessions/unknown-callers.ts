@@ -1,6 +1,7 @@
 import { EARLIER_THREADS_TOLD } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { creditedRequesterKindOf } from "./attempt-requesters.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
@@ -135,14 +136,26 @@ export async function unknownlyCalled(
   return found;
 }
 
-/** Keeps, on the turn the session is at, that it heard of such work. */
+/**
+ * Keeps that the session heard of such work, on the turn it is at, or on the
+ * one `queued` last with the words.
+ */
 export async function keepHeardUnknown(
   tx: Database,
   sessionId: string,
+  queued = false,
 ): Promise<void> {
-  await tx.execute(sql`UPDATE turns SET caller_unknown = true WHERE id = (
-    SELECT t.id FROM turns t WHERE t.session_id = ${sessionId}::uuid
-    ORDER BY t.status = 'running' DESC, t.sequence DESC LIMIT 1)`);
+  await tx
+    .update(turns)
+    .set({ callerUnknown: true })
+    .where(
+      eq(
+        turns.id,
+        sql`(SELECT t.id FROM turns t WHERE t.session_id = ${sessionId}::uuid
+          ORDER BY t.status = 'running' AND NOT ${queued}::boolean DESC,
+            t.sequence DESC LIMIT 1)`,
+      ),
+    );
 }
 
 /**

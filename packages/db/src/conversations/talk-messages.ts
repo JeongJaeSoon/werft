@@ -283,6 +283,7 @@ export async function talkThreads(
     session_id: SessionId;
     title: string | null;
     title_sources: unknown;
+    named_by_person: boolean | null;
     status: string;
     updated_at: Date | string;
     turn_id: string | null;
@@ -295,6 +296,7 @@ export async function talkThreads(
         ${taskTitle(tx, s, viewer)} AS title,
         CASE WHEN ${s}.title_source IN ('derived', 'generated') THEN (
           ${firstTurnSources("sessions")}) END AS title_sources,
+        ${s}.title_source = 'user' AS named_by_person,
         ${s}.status, ${s}.updated_at, ${s}.stays_private,
         done.id AS turn_id, done.sources AS turn_sources, done.unknown_memory
       ${fromSessions("sessions")}
@@ -349,6 +351,7 @@ export async function talkThreads(
       sources,
       // As `titleDeletedAt` judges a title.
       titleSources: title === null ? [] : titled.direct,
+      namedByPerson: row.named_by_person === true,
       staysPrivate: row.stays_private,
       ...(unknownCaller !== undefined && { unknownCaller }),
     };

@@ -46,8 +46,11 @@ import { writersOfPosts } from "./post-writers.ts";
 
 type Works = Parameters<WorkReadStore["keepForTurn"]>[1];
 
-/** Who is told of work: a conversation's turn, or a session. */
-type Told = { turnId: string } | { sessionId: string };
+/**
+ * Who is told of work: a conversation's turn, or a session, by what it reads
+ * or by an input just `queued` for it.
+ */
+type Told = { turnId: string } | { sessionId: string; queued?: true };
 
 /** The channels the words of the session `s` were said in; null when not known. */
 export const channelsOfWork = (s: SessionAlias) => sql`
@@ -196,7 +199,7 @@ async function hearUnknown(
     return;
   }
   if ("sessionId" in to) {
-    await keepHeardUnknown(tx, to.sessionId);
+    await keepHeardUnknown(tx, to.sessionId, to.queued);
     return;
   }
   await tx.execute(sql`UPDATE conversation_turns SET caller_unknown = true
@@ -208,17 +211,13 @@ const toldOf = (works: Works): WordsOf => ({
   sessions: works.flatMap(({ id, statusOnly }) => (statusOnly ? [] : [id])),
 });
 
-/**
- * Keeps that the words of `from` are handed to a turn or a session, as they
- * are. What comes back to a session of work it handed on is asked of that work
- * itself (`turn-callers.ts`).
- */
+/** Keeps that the words of `from` are handed to a turn or a session, as they are. */
 export async function takeWords(
   tx: Database,
   to: Told,
   from: WordsOf,
 ): Promise<void> {
-  await hearUnknown(tx, to, "turnId" in to ? from : { ...from, sessions: [] });
+  await hearUnknown(tx, to, from);
   await takeUpdates(tx, to, from);
 }
 
