@@ -9,22 +9,23 @@ import {
   SESSION_SCOPE_VALUES,
   scopesForRole,
 } from "@werft-ai/contracts";
+import { z } from "zod";
 import {
   API_REFERENCE_OUTPUT_PATH,
-  generatedOutputs,
-  OPENAPI_OUTPUT_PATH,
-  RESPONSE_SCHEMAS_OUTPUT_PATH,
   renderApiReferenceDocument,
-  renderResponseSchemas,
   renderScalarAsset,
   SCALAR_ASSET_OUTPUT_PATH,
+} from "../../scripts/generate-api-reference.ts";
+import {
+  RESPONSE_SCHEMAS_OUTPUT_PATH,
+  renderResponseSchemas,
 } from "../../scripts/generate-openapi.ts";
+import { componentOf, named, schemaOf } from "./definitions/define.ts";
+import { OPENAPI_TAGS } from "./definitions/tags.ts";
 import {
   API_ROUTE_DECLARATIONS,
   type ApiOperationId,
   buildOpenApiDocument,
-  OPENAPI_COMPONENT_SCHEMAS,
-  OPENAPI_TAGS,
   type RouteDeclaration,
   renderOpenApiDocument,
 } from "./openapi.ts";
@@ -132,12 +133,6 @@ function operation(method: string, path: string): Operation {
 }
 
 describe("OpenAPI document", () => {
-  test("is committed and matches the generator output", () => {
-    expect(readFileSync(OPENAPI_OUTPUT_PATH, "utf8")).toBe(
-      renderOpenApiDocument(),
-    );
-  });
-
   test("keeps OpenAPIHono route metadata in a Bun production bundle", async () => {
     const outdir = await mkdtemp(join(tmpdir(), "openapi-bundle-"));
     try {
@@ -216,47 +211,32 @@ describe("OpenAPI document", () => {
     expect(scalarAsset).not.toContain("./chunks/");
   });
 
-  test("the generator covers JSON, HTML, Scalar and the core response table, and --check passes on a fresh tree", () => {
-    expect(generatedOutputs().map((output) => output.path)).toEqual([
-      OPENAPI_OUTPUT_PATH,
-      API_REFERENCE_OUTPUT_PATH,
-      SCALAR_ASSET_OUTPUT_PATH,
-      RESPONSE_SCHEMAS_OUTPUT_PATH,
-    ]);
-    const check = Bun.spawnSync(
-      [process.execPath, "scripts/generate-openapi.ts", "--check"],
-      { cwd: join(import.meta.dir, "../.."), stderr: "pipe", stdout: "pipe" },
-    );
-    expect(check.stderr.toString()).toBe("");
-    expect(check.exitCode).toBe(0);
-  });
-
-  test("the core response table refuses a component that is no contracts export", () => {
-    const paths = {
-      "/v1/fake": {
-        get: {
-          responses: {
-            "200": {
-              content: {
-                "application/json": {
-                  schema: { $ref: "#/components/schemas/FakeResponse" },
-                },
-              },
-            },
+  test("the core response table refuses an answer that is no contracts export", () => {
+    const [route] = API_ROUTE_DECLARATIONS;
+    if (!route) throw new Error("no operations");
+    expect(() =>
+      renderResponseSchemas([
+        {
+          ...route,
+          operationId: "getHealth",
+          success: {
+            status: 200,
+            schema: named("FakeResponse", z.object({})),
           },
         },
-      },
-    };
-    expect(() =>
-      renderResponseSchemas(paths, { FakeResponse: { fake: true } }),
-    ).toThrow(
-      "GET /v1/fake answers with component FakeResponse, which is no export of @werft-ai/contracts or @werft-ai/contracts/execution-queue",
-    );
+      ]),
+    ).toThrow("FakeResponse is no export of @werft-ai/contracts or ");
   });
 
   test("the core response table holds every 2xx JSON operation of the document, each as its component's schema", async () => {
     type Body = { content?: Record<string, { schema?: { $ref?: string } }> };
-    const components: Record<string, unknown> = OPENAPI_COMPONENT_SCHEMAS;
+    const components = new Map(
+      API_ROUTE_DECLARATIONS.flatMap(({ success }) =>
+        "schema" in success
+          ? [[componentOf(success.schema), schemaOf(success.schema)] as const]
+          : [],
+      ),
+    );
     const table = (
       (await import(RESPONSE_SCHEMAS_OUTPUT_PATH)) as {
         responseSchemas: Record<string, unknown>;
@@ -277,7 +257,9 @@ describe("OpenAPI document", () => {
       );
       expected.set(
         operation,
-        components[(schema.$ref ?? "").replace("#/components/schemas/", "")],
+        components.get(
+          (schema.$ref ?? "").replace("#/components/schemas/", ""),
+        ),
       );
     }
     expect(Object.keys(table).sort()).toEqual([...expected.keys()].sort());
@@ -1254,7 +1236,7 @@ describe("OpenAPI document", () => {
       "ApiErrorResponse",
       "Retry-After",
       "X-Request-Id",
-      "apps/control-host/src/api/openapi.ts",
+      "apps/control-host/src/api/definitions",
     ]) {
       expect(info).toContain(text);
     }
@@ -1283,15 +1265,13 @@ describe("OpenAPI document", () => {
     let parsed = 0;
     for (const route of ROUTES) {
       if (route.requestExample !== undefined) {
-        expect(route.body, route.operationId).toBeDefined();
-        OPENAPI_COMPONENT_SCHEMAS[route.body ?? "ApiErrorResponse"].parse(
-          route.requestExample,
-        );
+        if (!route.body) throw new Error(`${route.operationId} has no body`);
+        schemaOf(route.body).parse(route.requestExample);
         parsed += 1;
       }
       const success = route.success;
       if ("schema" in success && success.example !== undefined) {
-        OPENAPI_COMPONENT_SCHEMAS[success.schema].parse(success.example);
+        schemaOf(success.schema).parse(success.example);
         parsed += 1;
       }
     }

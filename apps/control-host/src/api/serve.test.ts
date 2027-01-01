@@ -1,0 +1,62 @@
+import { describe, expect, test } from "bun:test";
+import type { ApiRouter } from "./app.ts";
+import { apiRoute } from "./app.ts";
+import { teamsApi } from "./definitions/access-control/teams.ts";
+import { API } from "./definitions/index.ts";
+import { OLD_ROUTES } from "./old-routes.ts";
+import { type Handlers, serve } from "./serve.ts";
+
+// Each `@ts-expect-error` is the check: the typecheck fails once the line
+// under it compiles.
+export function handlersAreHeldToTheirDefinition(
+  router: ApiRouter,
+  good: Handlers<typeof teamsApi>,
+) {
+  serve(router, teamsApi, good);
+
+  const { deleteTeam: _, ...missing } = good;
+  // @ts-expect-error an operation has no handler
+  serve(router, teamsApi, missing);
+
+  // @ts-expect-error no definition names this operation
+  serve(router, teamsApi, { ...good, renameTeem: good.updateTeam });
+
+  const team = { team_id: "t1" };
+  serve(router, teamsApi, {
+    ...good,
+    // @ts-expect-error the answer lacks the definition's fields
+    getTeam: async () => team,
+  });
+
+  serve(router, teamsApi, {
+    ...good,
+    // @ts-expect-error a value has another type
+    listTeams: async (input) => {
+      const answer = await good.listTeams(input);
+      return { ...answer, next_cursor: 1 };
+    },
+  });
+
+  serve(router, teamsApi, {
+    ...good,
+    // @ts-expect-error the status is the definition's, so no response is taken
+    createTeam: async ({ context }) => context.json({}, 202),
+  });
+
+  serve(router, teamsApi, {
+    ...good,
+    createTeam: (input) =>
+      // @ts-expect-error the body has no such field
+      good.createTeam({ ...input, body: { name: input.body.nmae } }),
+  });
+
+  // @ts-expect-error a served operation cannot be registered by hand
+  apiRoute(router, "createTeam", async (context) => context.json({}));
+}
+
+describe("the old routes", () => {
+  test("are operations of the API, each named once and in order", () => {
+    expect(OLD_ROUTES.filter((id) => !(id in API))).toEqual([]);
+    expect([...OLD_ROUTES]).toEqual([...new Set(OLD_ROUTES)].sort());
+  });
+});
