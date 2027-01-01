@@ -12,7 +12,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { pushedFiles } from "../scripts/git-hooks/pre-push.ts";
+import {
+  LINE_CAPS,
+  pushedFiles,
+  RULES,
+} from "../scripts/git-hooks/pre-push.ts";
 
 const root = join(import.meta.dir, "..");
 // Each test starts dozens of git processes, slow on a busy machine.
@@ -300,7 +304,10 @@ describe("the files a push has checked", () => {
 });
 
 describe("the pre-push hook", () => {
-  // A small workspace whose only typecheck and test the hook can run.
+  const rule = RULES[0] as string;
+  const testFile = (expected: number, name = "a") =>
+    `import { expect, test } from "bun:test";\ntest("${name}", () => expect(1).toBe(${expected}));\n`;
+  // A small workspace whose only typechecks and rules the hook can run.
   function workspace() {
     const made = repository();
     cpSync(join(root, "scripts"), join(made.dir, "scripts"), {
@@ -333,6 +340,9 @@ describe("the pre-push hook", () => {
       ),
       ...Object.fromEntries(heavy.map((dir) => [`${dir}/check.sh`, ""])),
       "docs/a.md": "a\n",
+      ...Object.fromEntries(RULES.map((file) => [file, testFile(1)])),
+      // The rest of the file is CI's.
+      [LINE_CAPS]: `${testFile(1, "over 1,500")}test("slow", () => expect(1).toBe(2));\n`,
     });
     chmodSync(join(made.dir, "node_modules/.bin/tsc"), 0o755);
     rmSync(join(made.dir, "scripts/git-hooks/pre-commit"));
@@ -354,38 +364,43 @@ describe("the pre-push hook", () => {
     };
     return { ...made, push };
   }
-  const testFile = (expected: number) =>
-    `import { expect, test } from "bun:test";\ntest("a", () => expect(1).toBe(${expected}));\n`;
-
   test("a failure stops the push with its output and command, a pass says so in short", () => {
     const { git, commit, push } = workspace();
     commit({
       "packages/db/check.sh": "echo broken type; exit 1\n",
+      [rule]: testFile(2),
+      // The package's own tests are CI's.
       "packages/db/a.test.ts": testFile(2),
-      "packages/db/b.test.ts": testFile(1),
     });
     const stopped = push();
     expect(stopped.exitCode).toBe(1);
     expect(stopped.output).toContain("FAILED packages/db\n");
     expect(stopped.output).toContain("broken type");
-    expect(stopped.output).toContain("FAILED packages/db/a.test.ts\n");
+    expect(stopped.output).toContain("FAILED rules\n");
     expect(stopped.output).toContain("Expected: 2");
     expect(stopped.output).toContain(
-      `2 of 3 checks failed. Fix them, commit and push again. To run them yourself:
+      `2 of 4 checks failed. Fix them, commit and push again. To run them yourself:
   (cd packages/db && bun run typecheck)
-  bun --no-env-file test ./packages/db/a.test.ts`,
+  bun --no-env-file test ${RULES.join(" ")}`,
     );
     expect(git("ls-remote", "origin", "topic")).toEqual([]);
 
     commit({
       "packages/db/check.sh": "echo a long report\n",
-      "packages/db/a.test.ts": testFile(1),
+      [rule]: testFile(1),
+      ".github/scripts/baseline-ratchet.ts":
+        "console.log('a list grew'); process.exit(1);",
     });
     const passed = push();
     expect(passed.exitCode).toBe(0);
-    expect(passed.output).toMatch(/^ {2}ok {2}types: packages\/db {2}\d+s$/m);
-    expect(passed.output).toMatch(/^ {2}ok {2}tests: 2 files {2}\d+s$/m);
+    expect(passed.output).toMatch(
+      /^ {2}ok {2}types: .*packages\/db.* {2}\d+s$/m,
+    );
+    expect(passed.output).toMatch(
+      /^ {2}ok {2}rules over the repository {2}\d+s$/m,
+    );
     expect(passed.output).not.toContain("a long report");
+    expect(passed.output).toContain("will fail in CI\na list grew");
     expect(git("ls-remote", "origin", "topic")).toHaveLength(1);
   });
 
@@ -399,7 +414,7 @@ describe("the pre-push hook", () => {
 
     commit({
       "packages/db/check.sh": "echo check >>../../ran\n",
-      "packages/db/a.test.ts": testFile(1),
+      "packages/db/a.ts": "",
     });
     expect(push().exitCode).toBe(0);
     expect(ran()).toBe("wait\ncheck\n");
@@ -410,6 +425,35 @@ describe("the pre-push hook", () => {
     expect(stopped.exitCode).toBe(1);
     expect(stopped.output).toContain("not pushed, that command failed");
     expect(ran()).toBe("wait\ncheck\n");
+  });
+
+  test("a commit that passed is not checked again, the next one is", () => {
+    const { dir, git, commit, push } = workspace();
+    const ran = () => run(dir, ["cat", "ran"]).stdout;
+    const again = () => {
+      git("push", "-q", "--no-verify", "--delete", "origin", "topic");
+      return push();
+    };
+    commit({
+      "packages/db/check.sh": "echo check >>../../ran\n",
+      "packages/db/a.ts": "",
+    });
+    // What passes with a change that is not committed is not the commit.
+    write(dir, { "packages/db/a.ts": "export {};\n" });
+    expect(push().exitCode).toBe(0);
+    git("checkout", "-q", "packages/db/a.ts");
+    expect(again().exitCode).toBe(0);
+    expect(ran()).toBe("check\ncheck\n");
+
+    const passed = again();
+    expect(passed.exitCode).toBe(0);
+    expect(passed.output).toContain("this commit passed already");
+    expect(git("ls-remote", "origin", "topic")).toHaveLength(1);
+    expect(ran()).toBe("check\ncheck\n");
+
+    commit({ "packages/db/a.ts": "export {};\n" });
+    expect(push().exitCode).toBe(0);
+    expect(ran()).toBe("check\ncheck\ncheck\n");
   });
 
   test("an interrupted push leaves nothing running", async () => {
@@ -435,7 +479,7 @@ describe("the pre-push hook", () => {
   test("a test that uses git does not reach this repository", () => {
     const { git, commit } = workspace();
     commit({
-      "packages/db/a.test.ts": `import { expect, test } from "bun:test";
+      [rule]: `import { expect, test } from "bun:test";
 test("a", () => expect(Object.keys(process.env).filter((name) => /^GIT_(DIR|WORK_TREE|INDEX_FILE|PREFIX)$/.test(name))).toEqual([]));
 `,
     });

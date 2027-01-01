@@ -236,6 +236,9 @@ export function registerWorkerRoutes(
   call("/attached-environment", (principal, body) =>
     gateway.attachedEnvironment(principal, body),
   );
+  call("/allow-rules", (principal, body) =>
+    gateway.allowRules(principal, body),
+  );
   call("/private-repositories", (principal, body) =>
     gateway.privateRepositories(principal, body),
   );

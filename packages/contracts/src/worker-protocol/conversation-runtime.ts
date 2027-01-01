@@ -626,8 +626,8 @@ export const conversationRuntimeTurnSchema = z
      */
     reply_calls_asker: z.literal(true).optional(),
     /**
-     * A task of this turn sets reminders and drafts routines for its person:
-     * the assistant's. Only in a turn handed to a runtime that said it takes
+     * A task of this turn sets reminders for its person, and drafts routines
+     * where no tool of the turn is for them: in a one-to-one talk. Only in a turn handed to a runtime that said it takes
      * the field (`takes`).
      */
     tasks_keep_times: z.literal(true).optional(),

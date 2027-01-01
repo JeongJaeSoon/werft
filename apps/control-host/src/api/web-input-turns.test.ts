@@ -171,15 +171,15 @@ describe("a web input's turn start", () => {
     expect(d.ended).toEqual([]);
   });
 
-  test("the assistant's turn says that its tasks keep a time, and any other agent's is told how a person makes a task of their own", async () => {
-    for (const [d, keeps] of [
-      [doubles(), undefined],
-      [doubles({ managingTeam: null }), true],
+  test("a one-to-one turn says that its tasks keep a time, and any agent's but the assistant's is told how a person makes a task of their own", async () => {
+    for (const [d, newWork] of [
+      [doubles(), true],
+      [doubles({ managingTeam: null }), false],
     ] as const) {
       await d.turns.start(request());
       const [turn] = d.queued[0] ?? [];
-      expect(turn?.tasks_keep_times).toBe(keeps);
-      for (const tool of personTurnToolDefinitions(keeps === undefined)) {
+      expect(turn?.tasks_keep_times).toBe(true);
+      for (const tool of personTurnToolDefinitions(newWork)) {
         expect(turn?.handoff_tools).toContainEqual(tool);
       }
     }

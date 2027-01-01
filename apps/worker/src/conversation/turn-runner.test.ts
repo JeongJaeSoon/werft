@@ -118,7 +118,11 @@ describe("what a turn is told of a later time", () => {
   });
 
   test("a one-to-one talk is sent to the tool that says how, and the assistant's to a task of its own", () => {
-    const inTalk = (handoffs: string[], tasks_keep_times?: true) =>
+    const inTalk = (
+      handoffs: string[],
+      tasks_keep_times?: true,
+      actions: string[] = [],
+    ) =>
       turnInstructions(
         conversationRuntimeTurnSchema.parse({
           ...turn,
@@ -126,7 +130,10 @@ describe("what a turn is told of a later time", () => {
           handoff_tools: handoffs.map((name) => ({
             name,
             description: "Does something.",
-            input_schema: { type: "object" },
+            input_schema: {
+              type: "object",
+              properties: { action: { enum: actions } },
+            },
           })),
           tasks_keep_times,
         }),
@@ -137,6 +144,13 @@ describe("what a turn is told of a later time", () => {
     expect(inTalk(both)).not.toContain("mentioning you");
     expect(inTalk(both, true)).toContain("start a task for it with spawn_task");
     expect(inTalk(both, true)).not.toContain("make");
+    // An agent that takes `make` sends there only what repeats.
+    const agent = inTalk(both, true, ["list", "make"]);
+    expect(agent).toContain("start a task for it with spawn_task");
+    expect(agent).toContain("route_to_task");
+    expect(agent).toContain("Only for something that repeats");
+    expect(agent).not.toContain("drafts the routine");
+    expect(inTalk(both, true, ["list"])).toContain("drafts the routine");
     // Nobody's message asked for the turn, or it is in a channel.
     expect(inTalk([TALK_RECORD_TOOL])).toEndWith(cannot);
     expect(inTalk([SCHEDULED_WORK_TOOL])).toEndWith(cannot);

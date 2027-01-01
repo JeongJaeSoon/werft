@@ -32,6 +32,14 @@ export const budgetRefusalsKo = {
     "이 에이전트가 하고 있는 다른 일이 이번 달 남은 예산을 잡아 두고 있어 모델을 부르지 못했습니다. 그 일이 끝난 뒤 다시 시도하세요.",
   "session.usage.budgetReserveAsk":
     "이번 호출의 최대 예상 비용({cost})이 남은 예산({left})보다 커서 모델을 부르지 않았습니다. 워크스페이스 오너에게 월 예산을 올려 달라고 하세요.",
+  "session.event.error.budgetReserveAsked":
+    "이번 달 예산에서 쓴 금액과 진행 중인 호출이 잡아 둔 금액을 빼면 {left} 남았습니다. 이번 호출의 최대 예상 비용({cost})이 그보다 커서 모델을 부르지 않았습니다. 이 에이전트의 월 예산을 올리면 이어서 쓸 수 있습니다.",
+  "session.usage.budgetReserveAskedAsk":
+    "이번 달 예산에서 쓴 금액과 진행 중인 호출이 잡아 둔 금액을 빼면 {left} 남았습니다. 이번 호출의 최대 예상 비용({cost})이 그보다 커서 모델을 부르지 않았습니다. 워크스페이스 오너에게 월 예산을 올려 달라고 하세요.",
+  "session.event.error.budgetReserveOwnWork":
+    "에이전트가 스스로 하는 일은 월 예산의 {percent}%까지만 씁니다. 거기에서 쓴 금액과 진행 중인 호출이 잡아 둔 금액을 빼면 {left} 남았습니다. 이번 호출의 최대 예상 비용({cost})이 그보다 커서 모델을 부르지 않았습니다. 이 에이전트의 월 예산을 올리면 이어서 쓸 수 있습니다.",
+  "session.usage.budgetReserveOwnWorkAsk":
+    "에이전트가 스스로 하는 일은 월 예산의 {percent}%까지만 씁니다. 거기에서 쓴 금액과 진행 중인 호출이 잡아 둔 금액을 빼면 {left} 남았습니다. 이번 호출의 최대 예상 비용({cost})이 그보다 커서 모델을 부르지 않았습니다. 워크스페이스 오너에게 월 예산을 올려 달라고 하세요.",
 } as const;
 
 export const budgetRefusalsEn: Record<keyof typeof budgetRefusalsKo, string> = {
@@ -67,6 +75,14 @@ export const budgetRefusalsEn: Record<keyof typeof budgetRefusalsKo, string> = {
     "Other work this agent is doing is holding what is left of its budget for this month, so the model could not be called. Try again once that work ends.",
   "session.usage.budgetReserveAsk":
     "This call's highest expected cost ({cost}) is more than what is left of the budget ({left}), so the model was not called. Ask a workspace owner to raise its monthly budget.",
+  "session.event.error.budgetReserveAsked":
+    "After what is spent and what running calls hold, {left} of this month's budget is left. This call's highest expected cost ({cost}) is more than that, so the model was not called. Once this agent's monthly budget is raised, you can keep using it.",
+  "session.usage.budgetReserveAskedAsk":
+    "After what is spent and what running calls hold, {left} of this month's budget is left. This call's highest expected cost ({cost}) is more than that, so the model was not called. Ask a workspace owner to raise its monthly budget.",
+  "session.event.error.budgetReserveOwnWork":
+    "The agent's own work uses up to {percent}% of its monthly budget. After what is spent and what running calls hold, {left} of that is left. This call's highest expected cost ({cost}) is more than that, so the model was not called. Once this agent's monthly budget is raised, you can keep using it.",
+  "session.usage.budgetReserveOwnWorkAsk":
+    "The agent's own work uses up to {percent}% of its monthly budget. After what is spent and what running calls hold, {left} of that is left. This call's highest expected cost ({cost}) is more than that, so the model was not called. Ask a workspace owner to raise its monthly budget.",
 };
 
 export const budgetRefusalsJa: Record<keyof typeof budgetRefusalsKo, string> = {
@@ -102,4 +118,12 @@ export const budgetRefusalsJa: Record<keyof typeof budgetRefusalsKo, string> = {
     "このエージェントが進めているほかの作業が今月の残りの予算を確保しているため、モデルを呼び出せませんでした。その作業が終わってから、もう一度お試しください。",
   "session.usage.budgetReserveAsk":
     "この呼び出しの最大見込み費用（{cost}）が予算の残り（{left}）より大きいため、モデルを呼び出しませんでした。ワークスペースオーナーに月間予算を上げてもらってください。",
+  "session.event.error.budgetReserveAsked":
+    "今月の予算から、使った金額と実行中の呼び出しが確保した金額を引くと、残りは{left}です。この呼び出しの最大見込み費用（{cost}）のほうが大きいため、モデルを呼び出しませんでした。このエージェントの月間予算を上げると、続けて使えます。",
+  "session.usage.budgetReserveAskedAsk":
+    "今月の予算から、使った金額と実行中の呼び出しが確保した金額を引くと、残りは{left}です。この呼び出しの最大見込み費用（{cost}）のほうが大きいため、モデルを呼び出しませんでした。ワークスペースオーナーに月間予算を上げてもらってください。",
+  "session.event.error.budgetReserveOwnWork":
+    "エージェントの自発的な作業は、月間予算の{percent}%までしか使いません。そこから使った金額と実行中の呼び出しが確保した金額を引くと、残りは{left}です。この呼び出しの最大見込み費用（{cost}）のほうが大きいため、モデルを呼び出しませんでした。このエージェントの月間予算を上げると、続けて使えます。",
+  "session.usage.budgetReserveOwnWorkAsk":
+    "エージェントの自発的な作業は、月間予算の{percent}%までしか使いません。そこから使った金額と実行中の呼び出しが確保した金額を引くと、残りは{left}です。この呼び出しの最大見込み費用（{cost}）のほうが大きいため、モデルを呼び出しませんでした。ワークスペースオーナーに月間予算を上げてもらってください。",
 };

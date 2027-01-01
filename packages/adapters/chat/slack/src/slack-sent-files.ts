@@ -4,6 +4,7 @@ import {
   DEFAULT_USER_LOCALE,
   type SentFileKept,
   TURN_CONVERSATION_HIDDEN_REASON,
+  type UncheckedWhy,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
@@ -75,8 +76,7 @@ const NAMED: Record<UserLocale, (n: number) => string> = {
 const REASONS: Record<UserLocale, Partial<Record<SentFileKept, string>>> = {
   ko: {
     secret: "이름이나 내용에 비밀 값으로 보이는 것이 있어요",
-    unchecked:
-      "비밀 값이 있는지 끝까지 확인하지 못했어요. 암호가 걸린 파일은 확인할 수 없어요",
+    unchecked: "비밀 값이 있는지 끝까지 확인하지 못했어요",
     too_large: "세션에 보관할 수 있는 크기보다 커요",
     missing: "작업이 끝났을 때 파일이 없었어요",
     no_permission: "에이전트의 Slack 앱에 파일을 올릴 권한이 없어요",
@@ -84,8 +84,7 @@ const REASONS: Record<UserLocale, Partial<Record<SentFileKept, string>>> = {
   },
   ja: {
     secret: "名前か内容に、シークレットと思われる値が含まれています",
-    unchecked:
-      "シークレットの値がないか、最後まで確認できませんでした。パスワード付きのファイルは確認できません",
+    unchecked: "シークレットの値がないか、最後まで確認できませんでした",
     too_large: "セッションに保管できるサイズを超えています",
     missing: "作業が終わったときにファイルがありませんでした",
     no_permission:
@@ -94,12 +93,32 @@ const REASONS: Record<UserLocale, Partial<Record<SentFileKept, string>>> = {
   },
   en: {
     secret: "its name or contents have what looks like a secret value",
-    unchecked:
-      "it could not be fully checked for secret values. A file with a password cannot be checked",
+    unchecked: "it could not be fully checked for secret values",
     too_large: "it is too large to keep in the session",
     missing: "it was not there when the work ended",
     no_permission: "the agent's Slack app has no permission to post files",
     refused: "it could not be posted this time",
+  },
+};
+
+/** The same of one not checked, where its worker said what kept it from that. */
+const UNCHECKED: Record<UserLocale, Record<UncheckedWhy, string>> = {
+  ko: {
+    locked: "암호가 걸려 있어 비밀 값이 있는지 확인하지 못했어요",
+    too_large: "너무 커서 비밀 값이 있는지 끝까지 확인하지 못했어요",
+    form: "비밀 값이 있는지 확인할 수 없는 형식이에요",
+  },
+  ja: {
+    locked:
+      "パスワードが付いているため、シークレットの値がないか確認できませんでした",
+    too_large:
+      "大きすぎるため、シークレットの値がないか最後まで確認できませんでした",
+    form: "シークレットの値がないか確認できない形式です",
+  },
+  en: {
+    locked: "it has a password, so it could not be checked for secret values",
+    too_large: "it is too large to be fully checked for secret values",
+    form: "it is in a format that cannot be checked for secret values",
   },
 };
 
@@ -274,8 +293,13 @@ export async function postSlackSentFiles(
           ...(["shared", "unsent", "unsure"] as const).flatMap((as) =>
             by[as] === 0 ? [] : [says[as](by[as])],
           ),
-          ...(named ? files : []).flatMap(({ path, kept }) => {
-            const why = kept === null ? undefined : REASONS[locale][kept];
+          ...(named ? files : []).flatMap(({ path, kept, uncheckedWhy }) => {
+            const why =
+              kept === "unchecked" && uncheckedWhy !== null
+                ? UNCHECKED[locale][uncheckedWhy]
+                : kept === null
+                  ? undefined
+                  : REASONS[locale][kept];
             return why === undefined ? [] : [`• ${nameAsCode(path)}: ${why}`];
           }),
         ].join("\n");

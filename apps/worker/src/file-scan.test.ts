@@ -3,7 +3,12 @@ import { randomUUID } from "node:crypto";
 import { crc32, deflateRawSync, gzipSync } from "node:zlib";
 import { SecretScrubber } from "@werft-ai/system";
 import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
-import { type PdfText, SCAN_BOUNDS, scanFile } from "./file-scan.ts";
+import {
+  type PdfText,
+  SCAN_BOUNDS,
+  scanFile,
+  uncheckedWhy,
+} from "./file-scan.ts";
 
 const VALUE = `made-up-${randomUUID()}`;
 const scrubber = new SecretScrubber([VALUE, "abc12"]);
@@ -102,6 +107,7 @@ const scan = (
     pdfText?: PdfText;
     ms?: number;
     cancelled?: () => boolean;
+    uncheckedFor?: (why: string) => void;
     bounds?: Partial<typeof SCAN_BOUNDS>;
   } = {},
 ) =>
@@ -112,6 +118,7 @@ const scan = (
       pdfText: options.pdfText ?? (async () => ""),
       deadline: performance.now() + (options.ms ?? 30_000),
       cancelled: options.cancelled ?? (() => false),
+      ...(options.uncheckedFor && { uncheckedFor: options.uncheckedFor }),
       bounds: { ...SCAN_BOUNDS, ...options.bounds },
     },
   );
@@ -273,6 +280,46 @@ describe("a file the agent picked to send", () => {
     for (const [what, data] of Object.entries(cases)) {
       expect([what, await scan(data)]).toEqual([what, "unchecked"]);
     }
+  });
+
+  test("what a person is told of why tells a password, the size and the form apart", async () => {
+    const office = new Uint8Array(
+      Buffer.concat([
+        bytes("\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "latin1"),
+        Buffer.from("EncryptedPackage", "utf16le"),
+      ]),
+    );
+    const why = async (
+      data: Uint8Array,
+      options: Parameters<typeof scan>[1] = {},
+    ) => {
+      let said: ReturnType<typeof uncheckedWhy> | undefined;
+      const found = await scan(data, {
+        ...options,
+        uncheckedFor: (code) => {
+          said = uncheckedWhy(code);
+        },
+      });
+      expect(found).toBe("unchecked");
+      return said;
+    };
+    const unread = { pdfText: async () => null };
+    const locked = { "a.txt": { data: bytes("a"), locked: true } };
+    expect(await why(zip(locked))).toBe("locked");
+    expect(await why(office)).toBe("locked");
+    expect(await why(zip({ "a.docx": office }))).toBe("locked");
+    expect(await why(bytes("%PDF-1.7 /Encrypt 5 0 R"), unread)).toBe("locked");
+    const two = zip({ a: "aaaa", b: "bbbb" });
+    expect(await why(two, { bounds: { unpackedBytes: 7 } })).toBe("too_large");
+    expect(await why(two, { bounds: { parts: 2 } })).toBe("too_large");
+    const bomb = zip({ a: new Uint8Array(300 * 1024 * 1024) });
+    expect(await why(bomb)).toBe("too_large");
+    expect(await why(bytes("%PDF-1.7"), unread)).toBe("form");
+    expect(await why(bytes("7z\xbc\xaf\x27\x1c\0\x04", "latin1"))).toBe("form");
+    expect(await why(two.subarray(0, -4))).toBe("form");
+    // Neither is the file's own doing.
+    expect(await why(two, { ms: -1 })).toBeNull();
+    expect(await why(two, { cancelled: () => true })).toBeNull();
   });
 
   test("a zip that lists other bytes than it holds is unchecked", async () => {

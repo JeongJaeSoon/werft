@@ -129,6 +129,8 @@ export type RuntimeHooks = {
   /** What the model reads beside the next tool result (`RuntimeStart`). */
   takeNotes?: () => readonly string[];
   /** What auto mode judges by (`RuntimeStart`). */
+  allowRules?: () => Promise<readonly string[]>;
+  allowRulesLeftOut?: (count: number) => void;
   privateRepositories?: () => Promise<readonly string[]>;
   /** True as a tool call ends: the turn ends there (`RuntimeHostDeps`). */
   endsTurn?: () => boolean;

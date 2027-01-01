@@ -1,4 +1,5 @@
 import { gunzip, inflateRaw } from "node:zlib";
+import type { UncheckedWhy } from "@werft-ai/contracts";
 
 /**
  * Where a scan ends whatever the file holds: someone else may have made it. A
@@ -19,13 +20,23 @@ export type PdfText = (
   bounds: { maxBytes: number; deadline: number },
 ) => Promise<string | null>;
 
-/** `form`: locked, broken or of no form that is known here. */
+/** `form`: broken or of no form that is known here. */
 const unchecked = (code = "form") =>
   Object.assign(new Error("The file could not be checked"), { code });
 
 const whyOf = (error: unknown): string => {
   const { code, name } = (error ?? {}) as { code?: unknown; name?: unknown };
   return String(code ?? name ?? "error");
+};
+
+/**
+ * What a person is told of why, by the word `uncheckedFor` was given; null for
+ * a check that ended for no reason of the file's own.
+ */
+export const uncheckedWhy = (why: string): UncheckedWhy | null => {
+  if (why === "locked") return "locked";
+  if (["bounds", "size"].includes(why)) return "too_large";
+  return ["stopped", "time", "not_as_stored"].includes(why) ? null : "form";
 };
 
 const PIECE = 1024 * 1024;
@@ -175,8 +186,8 @@ function zipParts(bytes: Uint8Array): ZipPart[] {
     const size = view.readUInt32LE(at + 20);
     const nameLength = view.readUInt16LE(at + 28);
     const local = view.readUInt32LE(at + 42);
+    if (locked) throw unchecked("locked");
     if (
-      locked ||
       (method !== 0 && method !== 8) ||
       local + 30 > end ||
       view.readUInt32LE(local) !== 0x04034b50
@@ -313,12 +324,18 @@ export async function scanFile(
     run: typeof gunzip | typeof inflateRaw,
     packed: Uint8Array,
   ) => {
-    const out = await new Promise<Buffer | null>((resolve) =>
+    const out = await new Promise<Buffer>((resolve, reject) =>
       run(packed, { maxOutputLength: Math.max(left, 1) }, (error, whole) =>
-        resolve(error === null ? whole : null),
+        error === null
+          ? resolve(whole)
+          : reject(
+              unchecked(
+                whyOf(error) === "ERR_BUFFER_TOO_LARGE" ? "size" : "unpack",
+              ),
+            ),
       ),
     );
-    if (out === null || out.length > left) throw unchecked("unpack");
+    if (out.length > left) throw unchecked("size");
     left -= out.length;
     return out;
   };
@@ -345,7 +362,12 @@ export async function scanFile(
         maxBytes: left,
         deadline: by.deadline,
       });
-      if (words === null) throw unchecked("pdf");
+      if (words === null) {
+        if (performance.now() > by.deadline) throw unchecked("time");
+        throw unchecked(
+          Buffer.from(bytes).includes("/Encrypt") ? "locked" : "pdf",
+        );
+      }
       left -= Buffer.byteLength(words);
       await look(cut(words));
       // A long value is broken over lines.
@@ -367,7 +389,13 @@ export async function scanFile(
     } else if (text(bytes, 12, 6) === "<?xml ") {
       for (const part of printerSettings(bytes)) await visit(part, depth + 1);
     } else if (!isMedia(bytes)) {
-      throw unchecked();
+      // An Office file with a password is one of Microsoft's older containers.
+      throw unchecked(
+        text(bytes, 0, 4) === "\xd0\xcf\x11\xe0" &&
+          Buffer.from(bytes).includes("EncryptedPackage", 0, "utf16le")
+          ? "locked"
+          : "form",
+      );
     }
   };
 

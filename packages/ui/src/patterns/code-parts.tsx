@@ -444,6 +444,9 @@ export type CodeBoxProps = {
   readonly className?: string | undefined;
 };
 
+// A drawing or a table in columns falls apart where its lines are folded.
+const KEEPS_LINES = /[\u2500-\u259f]|\S {3}|\t/;
+
 /** A block of code in an answer: its language, its colours, a button to copy it. */
 export function CodeBox({
   text,
@@ -463,6 +466,7 @@ export function CodeBox({
         : codeRuns(text, language),
     [text, language],
   );
+  const prose = language === null && !KEEPS_LINES.test(text);
   const name: ReactNode =
     language === null
       ? written?.trim() || labels.code
@@ -493,10 +497,11 @@ export function CodeBox({
           translate="no"
           className={cn(
             TEXT,
-            "overflow-x-auto whitespace-pre px-3 pt-2.5 pb-3 [overflow-wrap:normal]",
+            "px-3 pt-2.5 pb-3",
+            !prose && "overflow-x-auto whitespace-pre [overflow-wrap:normal]",
           )}
           // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region.
-          tabIndex={0}
+          tabIndex={prose ? undefined : 0}
         >
           <code className="font-mono">
             <Runs runs={runs} />

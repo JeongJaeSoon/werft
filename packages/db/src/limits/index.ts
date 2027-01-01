@@ -53,6 +53,7 @@ export {
 export {
   budgetAccountRefused,
   sessionLimitRefused,
+  withBudgetLines,
 } from "./exchange-budget.ts";
 export { MODEL_CALL_KEEP_DAYS } from "./model-call-archives.ts";
 export {

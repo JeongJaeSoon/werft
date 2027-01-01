@@ -26,10 +26,7 @@ import type {
   RuntimeProcessObserver,
   ToolDecisionObserver,
 } from "@werft-ai/runtime-core";
-import {
-  type PLATFORM_AUTO_MODE,
-  privateRepositoriesHook,
-} from "./auto-mode.ts";
+import { liveAutoMode, type PLATFORM_AUTO_MODE } from "./auto-mode.ts";
 import { backgroundNote } from "./background-note.ts";
 import {
   ALLOWED_ELSEWHERE,
@@ -361,22 +358,30 @@ export class ClaudeSdkRuntime {
     const { autoMode } = options.settings as {
       autoMode?: typeof PLATFORM_AUTO_MODE;
     };
-    if (hooks.privateRepositories !== undefined && autoMode !== undefined) {
-      const tell = privateRepositoriesHook(
+    const { allowRules, privateRepositories } = hooks;
+    if ((allowRules ?? privateRepositories) && autoMode !== undefined) {
+      const { ask, deny } = workspaceRules(launched.cwd, { auto: true });
+      const live = liveAutoMode(
         autoMode,
-        RULES_SIZE - rulesSize(workspaceRules(launched.cwd, { auto: true })),
-        hooks.privateRepositories,
+        RULES_SIZE -
+          rulesSize(
+            { ask, deny: [...deny, ...(launched.disallowedTools ?? [])] },
+            autoMode,
+            launched,
+          ),
+        { allowRules, privateRepositories },
         (told) => sdkQuery.applyFlagSettings({ autoMode: told }),
+        hooks.allowRulesLeftOut,
       );
       options.hooks = {
         ...options.hooks,
         UserPromptSubmit: [
           ...(options.hooks?.UserPromptSubmit ?? []),
-          { hooks: [tell] },
+          { hooks: [live.asInputStarts] },
         ],
         PostToolUse: [
           ...(options.hooks?.PostToolUse ?? []),
-          { matcher: ATTACH_TOOL, hooks: [tell] },
+          { matcher: ATTACH_TOOL, hooks: [live.afterAttach] },
         ],
       };
     }
@@ -549,6 +554,8 @@ export function buildSdkOptions(
   const unattended = bypass || config.permissionMode === "auto";
   const settings = {
     attribution: ENGINE_ATTRIBUTION_OFF,
+    // A skill is text: a command in its body never runs because it was called.
+    disableSkillShellExecution: true,
     ...(config.responseLanguage === undefined
       ? {}
       : { language: ENGINE_LANGUAGE_NAMES[config.responseLanguage] }),
@@ -580,8 +587,11 @@ export function buildSdkOptions(
     config.permissionMode === "auto" && "permissions" in settings
       ? settings.permissions
       : undefined;
+  const autoMode = "autoMode" in settings ? settings.autoMode : undefined;
   const rulesNotLoaded =
-    judgedRules !== undefined && rulesSize(judgedRules) > RULES_SIZE;
+    judgedRules !== undefined &&
+    autoMode !== undefined &&
+    rulesSize(judgedRules, autoMode, config) > RULES_SIZE;
   // Rules of any length fit the settings, but not one argument on Linux.
   const asArgument = (rule: string) => !rulesNotLoaded && isShellRule(rule);
   const disallowed = [

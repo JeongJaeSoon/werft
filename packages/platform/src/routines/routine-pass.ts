@@ -661,8 +661,9 @@ export async function runRoutinePass(
   const skip = async (
     run: RoutineRunRecord,
     reason: Parameters<RoutineStore["skipRun"]>[1],
+    underWay?: Parameters<RoutineStore["skipRun"]>[2],
   ) => {
-    await deps.store.skipRun(run.id, reason);
+    await deps.store.skipRun(run.id, reason, underWay);
     result.skipped += 1;
     deps.logger.info("Routine run skipped", {
       routine_id: run.routineId,
@@ -735,11 +736,18 @@ export async function runRoutinePass(
           ? "place_unreachable"
           : (read.block ?? look?.block ?? updates?.block ?? null);
       const claim = await deps.store.claim(
-        (claimed) => ({
-          ...routineRunDecision(claimed, block),
-          maker,
-          marks: look?.marks,
-        }),
+        (claimed) => {
+          const decision = routineRunDecision(claimed, block);
+          return {
+            ...decision,
+            maker,
+            marks: look?.marks,
+            underWay:
+              decision.skipped?.reason === "unchanged" && updates?.block
+                ? updates.underWay
+                : undefined,
+          };
+        },
         { routineId: routine.id },
       );
       if (claim?.run == null) continue;
@@ -957,7 +965,7 @@ export async function runRoutinePass(
     // Updated, or taken up by someone, since the run opened.
     if (updates.block !== null) {
       await leaveLine();
-      return skip(run, updates.block);
+      return skip(run, updates.block, updates.underWay);
     }
     const message = async () => {
       const input = routineRunInput(

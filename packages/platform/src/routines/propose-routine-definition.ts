@@ -4,7 +4,11 @@ import {
   type WerftMcpToolResult,
   werftTool,
 } from "../extensions/index.ts";
-import { routineChannel, routineFields } from "./scheduled-work-definition.ts";
+import {
+  askedIn,
+  routineChannel,
+  routineFields,
+} from "./scheduled-work-definition.ts";
 
 const input = z.strictObject({
   name: routineFields.name,
@@ -26,6 +30,7 @@ const input = z.strictObject({
   channel: routineChannel
     .optional()
     .describe("Only when they name another channel for the results."),
+  language: askedIn,
 });
 export type RoutineProposalArgs = z.infer<typeof input>;
 

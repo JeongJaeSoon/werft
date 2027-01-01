@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
 import type {
-  SentFileFound,
   SentFilesRequest,
   SentFilesResponse,
   WorkerScope,
@@ -13,7 +12,7 @@ import {
   WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
 import type { SecretScrubber } from "@werft-ai/system";
-import { type PdfText, scanFile } from "./file-scan.ts";
+import { type PdfText, scanFile, uncheckedWhy } from "./file-scan.ts";
 import type { indexOutputs, OutputIndex } from "./workspace-outputs.ts";
 
 /** What checking one turn's files may take in all; the rest are unchecked. */
@@ -63,8 +62,11 @@ export type ReadOutputs = (
 const HELD_NOW = {
   secret:
     "its name or contents have what looks like a secret value; write one that is only an example like <your-token>",
-  unchecked:
-    "it is locked, broken or of a form that cannot be opened to look for secret values",
+  unchecked: "it could not be fully checked for secret values",
+  locked: "it has a password, so it could not be checked for secret values",
+  too_large_to_check:
+    "it is too large to be fully checked for secret values; a smaller one may go",
+  form: "it is broken or of a form that cannot be checked for secret values",
   too_large: "it is past the size the session keeps",
   missing: "there is no such file, or it was still being written",
 };
@@ -93,18 +95,25 @@ export async function lookAtPicked(
     only,
     store: async ({ bytes, path }) => {
       let undecided = false;
+      let why: ReturnType<typeof uncheckedWhy> = null;
       const found = await scanFile(
         { name: basename(path), bytes },
         {
           finds: (text, name) => scrubber.refuses(text, name),
           pdfText: by.pdfText ?? pdfText,
           deadline,
-          uncheckedFor: () => {
+          uncheckedFor: (code) => {
             undecided = performance.now() > deadline;
+            why = uncheckedWhy(code);
           },
         },
       );
-      if (found !== "clear" && !undecided) held.set(path, found);
+      if (found !== "clear" && !undecided) {
+        held.set(
+          path,
+          why === "too_large" ? "too_large_to_check" : (why ?? found),
+        );
+      }
       return { path, bytes: bytes.byteLength, key: path, sha256: "" };
     },
   });
@@ -237,8 +246,8 @@ export function sentFileCheck(options: {
     if (!known) return;
     try {
       const deadline = performance.now() + (options.checkMs ?? CHECK_MS);
-      const found: { id: string; found: SentFileFound }[] = [];
-      let { files, unsaved = [] } = await ask(scope);
+      const found: NonNullable<SentFilesRequest["found"]> = [];
+      let { files, unsaved = [], takes_why } = await ask(scope);
       if (unsaved.length > 0) {
         ({ files } = await ask({ ...scope, saved: await save(unsaved) }));
       }
@@ -247,30 +256,35 @@ export function sentFileCheck(options: {
         const bytes = await options.objects.get(key).catch(() => undefined);
         // No name and nothing of the contents: what it is called is the
         // session's own.
-        const uncheckedFor = (why: string) =>
+        let told: ReturnType<typeof uncheckedWhy> = null;
+        const uncheckedFor = (why: string) => {
+          told = uncheckedWhy(why);
           options.warn("worker.sent_files.unchecked", {
             file_id: id,
             why,
             bytes: bytes?.byteLength,
             took_ms: Math.round(performance.now() - from),
           });
+        };
         if (bytes === undefined || sha256Of(bytes) !== sha256) {
           uncheckedFor("not_as_stored");
           found.push({ id, found: "unchecked" });
           continue;
         }
+        const one = await scanFile(
+          { name: basename(path), bytes },
+          {
+            finds: (text, name) => scrubber.refuses(text, name),
+            pdfText: options.pdfText ?? pdfText,
+            deadline,
+            cancelled,
+            uncheckedFor,
+          },
+        );
         found.push({
           id,
-          found: await scanFile(
-            { name: basename(path), bytes },
-            {
-              finds: (text, name) => scrubber.refuses(text, name),
-              pdfText: options.pdfText ?? pdfText,
-              deadline,
-              cancelled,
-              uncheckedFor,
-            },
-          ),
+          found: one,
+          ...(takes_why && told !== null && { why: told }),
         });
       }
       if (found.length > 0) await ask({ ...scope, found });

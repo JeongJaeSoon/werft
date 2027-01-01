@@ -2784,6 +2784,19 @@ describe("session detail", () => {
         "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않았습니다. 워크스페이스 오너에게 월 예산을 올려 달라고 하세요.",
         "예산 보기",
       ],
+      // What it was left of, as the server tells it.
+      [
+        me(),
+        { ...AMOUNTS, budget_line_percent: 80 },
+        "에이전트가 스스로 하는 일은 월 예산의 80%까지만 씁니다. 거기에서 쓴 금액과 진행 중인 호출이 잡아 둔 금액을 빼면 $0.99 남았습니다. 이번 호출의 최대 예상 비용($2.87)이 그보다 커서 모델을 부르지 않았습니다. 이 에이전트의 월 예산을 올리면 이어서 쓸 수 있습니다.",
+        "예산 바꾸기",
+      ],
+      [
+        memberMe(),
+        { ...AMOUNTS, budget_line_percent: 100 },
+        "이번 달 예산에서 쓴 금액과 진행 중인 호출이 잡아 둔 금액을 빼면 $0.99 남았습니다. 이번 호출의 최대 예상 비용($2.87)이 그보다 커서 모델을 부르지 않았습니다. 워크스페이스 오너에게 월 예산을 올려 달라고 하세요.",
+        "예산 보기",
+      ],
       [memberMe(), { budget_short: true }, memberWords(), null],
       [
         memberMe(),
@@ -8303,16 +8316,6 @@ describe("세션의 릴리스", () => {
     },
   );
 
-  test("저장 시각 딱지가 없는 옛 서버의 세션은 버전 번호를 대신 보이지 않고 릴리스 자리를 비운다", async () => {
-    renderAt(
-      `/sessions/${SESSION_ID}?tab=info`,
-      withSession({ agent: { ...AGENT, settings_label: null } }),
-    );
-    const { piece } = await agentPiece();
-    expect(piece.textContent).toBe("Release helper");
-    expect(settings()).toBeNull();
-  });
-
   // Why the active settings were not applied stands in for "not active".
   test.each([
     ["engine_changed", "엔진이 다름"],
@@ -8476,7 +8479,7 @@ describe("세션의 릴리스", () => {
     },
   );
 
-  test("라벨이 없으면 릴리스를 그리지 않는다", async () => {
+  test("라벨이 없는 옛 서버의 세션은 릴리스를 그리지 않는다", async () => {
     renderAt(
       `/sessions/${SESSION_ID}?tab=info`,
       withSession({ agent: { ...AGENT, settings_label: null } }),

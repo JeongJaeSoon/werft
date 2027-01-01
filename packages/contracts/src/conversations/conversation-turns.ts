@@ -2,6 +2,7 @@ import { z } from "zod";
 import { auditAuthorKindSchema } from "../access-control/authorization.ts";
 import { slackStartChannelSchema } from "../agents/surfaces.ts";
 import {
+  budgetLinePercentSchema,
   CONVERSATION_CALL_REFUSED_BY_VALUES,
   INITIATOR_VALUES,
 } from "../domain/budget.ts";
@@ -104,6 +105,8 @@ export const conversationTurnItemSchema = z
     refusal_reserve_cost_usd: costUsdSchema.nullable().optional(),
     /** Beside it: what was left of the budget; null for an older refusal. */
     budget_left_usd: costUsdSchema.nullable().optional(),
+    /** Beside it: the share it was left of. Absent from an older server. */
+    budget_line_percent: budgetLinePercentSchema.optional(),
     /**
      * Beside it: other calls held what the call needed until its wait
      * ended. Never from an older server.

@@ -10,6 +10,7 @@ import {
   type GitHubConversationReadGate,
   lookAroundChangeReader,
   lookAroundTargetReader,
+  onPersonsClock,
   waitEndTextIn,
   waitReadError,
   waitTimeText,
@@ -22,6 +23,7 @@ import type { createInstallationConfigSource } from "./installation-config.ts";
 import type { wireSlackFiles } from "./session-files.ts";
 import {
   type SlackTimeZoneDeps,
+  turnClockNotes,
   waitAskerTimeZoneOf,
 } from "./slack-time-zone.ts";
 import { waitReaderOf } from "./waits.ts";
@@ -73,6 +75,7 @@ export function werftMcpStores(
     waitReader: waitReaderOf(db, github, tools),
     waitEndTextOf: waitEndTextIn(waitTimeZoneOf),
     waitTimeZoneOf,
+    timeZoneOfCall: turnClockNotes(reads).zoneOfSessionCall,
     waitTimeTextOf: waitTimeText,
     waitReadErrorOf: (error) => waitReadError(error, { consoleOrigin }),
     // How long a proposal opened now stays open, read as each one opens.
@@ -100,8 +103,12 @@ export function wireWerftMcpServer(
   more: ReturnType<typeof werftMcpParts>,
   ...stores: Parameters<typeof werftMcpStores>
 ) {
-  const parts = werftMcpParts({ version }, werftMcpStores(...stores)).concat(
-    more,
+  const own = werftMcpStores(...stores);
+  const parts = werftMcpParts({ version }, own).concat(
+    more.map(({ tools = [], ...part }) => ({
+      ...part,
+      tools: tools.map((tool) => onPersonsClock(tool, own.timeZoneOfCall)),
+    })),
   );
   const onInternalError = werftMcpFaultLog(stores[0].logger);
   return {

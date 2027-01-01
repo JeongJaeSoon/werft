@@ -8,6 +8,7 @@ import {
   findWorkTool,
   type StatusToolDeps,
   statusTool,
+  WORK_PAGE_SIZE,
 } from "../extensions/index.ts";
 import {
   type AgentWorkFinder,
@@ -273,5 +274,56 @@ export function workToldInTurn(deps: TurnWorkDeps): WorkToldInTurn {
     const work = await finder.read(at.place, id);
     if (work === null) return null;
     return (await keep(call, at.place, [work])) ? work : "turn_over";
+  };
+}
+
+/** What goes on of the work a turn is told of, one the turn has not read yet. */
+export type WorkRunningInTurn = {
+  /**
+   * `here` is the thread's own task where the turn is told of no other work;
+   * "turn_over" as above.
+   */
+  running(call: TurnCall): Promise<
+    | {
+        works: StoredWork[];
+        here: { id: string; title: string | null } | null;
+      }
+    | "turn_over"
+  >;
+  /** Kept as read by the turn; false for one that can read no more. */
+  keep(call: TurnCall, works: readonly StoredWork[]): Promise<boolean>;
+};
+
+export function workRunningInTurn(deps: TurnWorkDeps): WorkRunningInTurn {
+  const { finder, placeOf, keep } = turnWork(deps);
+  return {
+    async running(call) {
+      const at = await placeOf(call);
+      if (at === null) return "turn_over";
+      if (at.readers === "outsiders") return { works: [], here: at.here };
+      const works: StoredWork[] = [];
+      for (let after: string | null = null; ; ) {
+        const found = await finder.search(at.place, {
+          words: [],
+          from: null,
+          to: null,
+          states: ["in_progress", "waits_for_a_person"],
+          routine: null,
+          after,
+          limit: WORK_PAGE_SIZE,
+        });
+        works.push(...found.works);
+        after = found.works.at(-1)?.cursor ?? null;
+        if (!found.more || after === null) return { works, here: null };
+      }
+    },
+    async keep(call, works) {
+      const at = await placeOf(call);
+      return (
+        at !== null &&
+        at.readers === "known" &&
+        (await keep(call, at.place, works))
+      );
+    },
   };
 }

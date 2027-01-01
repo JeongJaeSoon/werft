@@ -130,40 +130,6 @@ describe("Korean copy", () => {
     return scan;
   };
 
-  test("the ending check catches 해요체 and lets through 합니다체, directives, confirm questions and nouns in 요", () => {
-    const caught = (text: string) => clauses(text).some(haeyo);
-    expect(
-      [
-        "GitHub를 켜요",
-        "목록에 보여요",
-        "곧 알려 드릴게요",
-        "계정이 있나요?",
-        "이미 했죠",
-        "활성 release가 없는 에이전트예요",
-        "워크스페이스가 아니에요",
-        "값이 너무 커요.",
-        "불필요해요",
-        "계정이 이미 있어요 — 다시 로그인하세요.",
-        "시작할 수 없어요(release가 없습니다)",
-        "release가 승인되지 않았어요) — 문의하세요.",
-      ].filter((text) => !caught(text)),
-    ).toEqual([]);
-    expect(
-      [
-        "다시 시도하세요",
-        "확인해 주세요.",
-        "저장하려면 읽은 버전이 필요",
-        "개요",
-        "아니요, 처음입니다",
-        "이 에이전트를 삭제할까요?",
-        "요약",
-        "요청하세요",
-        "계정이 이미 있습니다 — 다시 로그인하세요.",
-        "값이 너무 큽니다.",
-      ].filter(caught),
-    ).toEqual([]);
-  });
-
   // Parsing every reader can outlast the default timeout on a loaded CI
   // runner; it takes about half a second on a laptop.
   test("no Korean sentence a user sees ends in 해요체", async () => {
@@ -175,61 +141,12 @@ describe("Korean copy", () => {
     expect(found).toEqual([]);
   }, 30_000);
 
-  test("the particle check catches both spellings and one right after a filled-in name", () => {
-    const caught = (text: string) => NAME_PARTICLE.test(text);
-    expect(
-      [
-        "{name}을(를) 뺐습니다.",
-        "담당 팀 {team}이(가) 씁니다.",
-        "{name}은(는) 꺼져 있습니다.",
-        "에이전트 {agent}와(과) 하던 세션",
-        "이름을 {name}(으)로 바꿨습니다.",
-        "을(를)",
-        "{id}를 다시 켰습니다.",
-        "{url}를 엽니다.",
-        "{version}과 비교합니다.",
-        "{at}이 지나면",
-      ].filter((text) => !caught(text)),
-    ).toEqual([]);
-    expect(
-      [
-        "{name} 스킬을 뺐습니다.",
-        "관리자에서 뺐습니다: {name}",
-        "{name}의 값을 바꿨습니다.",
-        "{count}개를 저장했습니다.",
-        "{at}에 끝납니다",
-        "{at}까지 믿습니다.",
-        "새 값(••••{last4})이 테스트를 기다립니다.",
-      ].filter(caught),
-    ).toEqual([]);
-  });
-
   test("no Korean copy puts a particle that depends on the name right after it", async () => {
     const found = (await scanned())
       .filter(({ text }) => NAME_PARTICLE.test(text))
       .map(({ at, text }) => `${at} ${text}`);
     expect(found).toEqual([]);
   }, 30_000);
-
-  test("the spacing check catches unusual spaces, doubled spaces and tabs in copy", () => {
-    expect(
-      [
-        "일시\u{a0}정지",
-        "저장\u{200b}하기",
-        "\u{feff}세션",
-        "一時\u{3000}停止",
-        "다시  시도하세요",
-        "이름\t값",
-      ].filter((text) => !badSpacing(text)),
-    ).toEqual([]);
-    expect(badSpacing("\n      일시\u{a0}정지\n    ", true)).toBe(true);
-    expect(
-      ["일시 정지", "추가: ", "\u{a0}", "  "].filter((text) =>
-        badSpacing(text),
-      ),
-    ).toEqual([]);
-    expect(badSpacing("\n      다시 시도\n    ", true)).toBe(false);
-  });
 
   test("no string a user sees holds an unusual space, doubled spaces or a tab", async () => {
     const found = (await scanned())

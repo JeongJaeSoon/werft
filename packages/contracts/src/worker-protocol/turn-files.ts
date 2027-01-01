@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { SENT_FILE_CHECK_VALUES, SENT_FILES_MAX } from "../domain/sent-file.ts";
+import {
+  SENT_FILE_CHECK_VALUES,
+  SENT_FILES_MAX,
+  UNCHECKED_WHY_VALUES,
+} from "../domain/sent-file.ts";
 import {
   TURN_FILE_HELD_VALUES,
   TURN_FILE_NOT_READ_VALUES,
@@ -94,7 +98,12 @@ export const sentFilesRequestSchema = workerScopeSchema
     found: z
       .array(
         z
-          .object({ id: z.uuid(), found: z.enum(SENT_FILE_FOUND_VALUES) })
+          .object({
+            id: z.uuid(),
+            found: z.enum(SENT_FILE_FOUND_VALUES),
+            /** Of an `unchecked` one, to a server whose answer `takes_why`. */
+            why: z.enum(UNCHECKED_WHY_VALUES).optional(),
+          })
           .strict(),
       )
       .max(SENT_FILES_MAX)
@@ -127,6 +136,8 @@ export const sentFilesResponseSchema = z.object({
       }),
     )
     .optional(),
+  /** `found` may say why a file was not checked. */
+  takes_why: z.literal(true).optional(),
 });
 export type SentFilesResponse = z.infer<typeof sentFilesResponseSchema>;
 

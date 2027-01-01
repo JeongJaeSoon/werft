@@ -10,6 +10,7 @@ import {
   type Database,
   recordInstallationHostsHeld,
   sealWorkspaceStamp,
+  sessionAutoModeAllowRules,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
@@ -47,7 +48,7 @@ export function egressTrustSource(
 
 /**
  * The stores behind what a worker reports (packages, startup, volume seal) and
- * asks for (the values of an attached repository, GitHub's credential), and
+ * asks for (auto mode's allow rules, the values of an attached repository), and
  * behind a held model call.
  */
 export function workerStores(
@@ -56,6 +57,7 @@ export function workerStores(
   tools: SessionToolsGate,
 ): Pick<
   GatewayDeps,
+  | "allowRules"
   | "attachedEnvironment"
   | "connectedToolsRefusal"
   | "onInstallationHostsHeld"
@@ -64,6 +66,7 @@ export function workerStores(
   | "workspaceStamps"
 > {
   return {
+    allowRules: (fence) => sessionAutoModeAllowRules(db, fence),
     attachedEnvironment: (fence) => attachedRepositoryEnvironment(db, fence),
     connectedToolsRefusal: attemptToolsRefusal(db, tools),
     onInstallationHostsHeld: installationHostsHeldRecorder(db, logger),

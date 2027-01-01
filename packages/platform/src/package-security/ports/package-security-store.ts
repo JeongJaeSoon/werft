@@ -6,6 +6,7 @@ import type {
   PackageHoldReason,
   PullRequestChecks,
   RepositoryLockedVersion,
+  UpdateUnderWay,
   VulnerablePackage,
 } from "./package-records.ts";
 
@@ -169,8 +170,14 @@ export type PackageSecurityStore = {
     /** Whether there may be more of what it is told of. */
     unread: boolean;
   } | null>;
-  /** Whether any session is at the repository's updates, or left a pull request open. */
-  updateUnderWay(workspaceId: string, repositoryId: string): Promise<boolean>;
+  /**
+   * The session at the repository's updates, or that left a pull request open,
+   * whoever may see it; null for none.
+   */
+  updateUnderWay(
+    workspaceId: string,
+    repositoryId: string,
+  ): Promise<UpdateUnderWay | null>;
   /** Holds the repository while an update is started; false where another is. */
   claimUpdate(workspaceId: string, repositoryId: string): Promise<boolean>;
   releaseUpdate(workspaceId: string, repositoryId: string): Promise<void>;
