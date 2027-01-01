@@ -84,9 +84,9 @@ checkpoint 一つに入る会話の記録は合計 `512` MiB、ファイル一�
 
 | データ | 保存場所 | 保存期間 | 削除主体 | 設定先 |
 | --- | --- | --- | --- | --- |
-| セッション・turn・入力・receipt・ツール監査・PR・使用量台帳 | PostgreSQL | 無期限 | 未使用セッション整理で本文・push の記録のみ削除 | セッションルール「使っていないセッションの削除」 |
+| セッション・turn・入力・receipt・ツール監査・PR・使用量台帳 | PostgreSQL | 無期限 | 未使用セッション整理で本文・push の記録のみ削除 | セッションルール「未使用セッションの削除」 |
 | モデル呼び出しの結果と所要時間（`model_calls`） | PostgreSQL / `model-call-archive/` | 無期限。[古い日の呼び出しは bucket へ移せます](#모델-호출-보관)。記録する項目は表の下にあります | なし（セッションを整理しても残ります） | なし |
-| セッションイベント | PostgreSQL / `session-archive/` | 無期限 | 保管 job 移動後に DB 削除、purge で削除 | セッションルール「この期間動きのないセッションの記録を移す」・「使っていないセッションの削除」 |
+| セッションイベント | PostgreSQL / `session-archive/` | 無期限 | 保管 job 移動後に DB 削除、purge で削除 | セッションルール「記録の移動」・「未使用セッションの削除」 |
 | 権限判定・ツール監査・外部アクセスの記録（接続した宛先、ブロックした宛先、登録済みの接続から送ったリクエスト） | PostgreSQL | 無期限。監査ログには既定 `90` 日（`30`–`3650` 日）以内のものだけが表示されます | なし | `POST /v1/workspaces/{id}/audit-retention`（表示する期間） |
 | worker の実行方法の決定・エージェントを動かした出来事・Slack アプリを削除した記録 | PostgreSQL | 無期限 | なし | なし |
 | インストールした公開パッケージのバージョン（`package_versions`・`session_package_versions`） | PostgreSQL | 無期限。各バージョンが最初と最後にインストールされた時刻と、セッションごとにインストールしたバージョン。待たずに取得したバージョンにはその理由も記録します | セッションごとの行は、使っていないセッションの整理と会話の削除のとき。バージョンの行は残ります（セッションは記録しません） | なし |
@@ -108,7 +108,7 @@ checkpoint 一つに入る会話の記録は合計 `512` MiB、ファイル一�
 | 削除・編集マーカー（`deleted_sources`・`edited_sources`） | PostgreSQL | `70` 分（参照があれば維持）。処理の前に編集された投稿は、編集後の本文を暗号化して最大 `15` 分保管する | reconciler | なし |
 | API key・ユーザー・招待・連携・暗号化シークレット | PostgreSQL | 無期限 | シークレットは接続・App 削除時 | なし |
 | transcript・checkpoint オブジェクト | bucket `sessions/<id>/` | ポインター + 親 `3` 世代 | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)・purge job | `checkpointGc.*`、セッションルール |
-| 保管済みセッションイベント | bucket `session-archive/` | 無期限 | purge job | セッションルール「使っていないセッションの削除」 |
+| 保管済みセッションイベント | bucket `session-archive/` | 無期限 | purge job | セッションルール「未使用セッションの削除」 |
 | 削除の記録（id・リビジョン番号・Slack メッセージの位置・日時） | bucket `deletions/` | 無期限。[バックアップより長く残す必要があります](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) | なし | なし |
 | 作業領域 volume | Docker volume / PVC | `stopped`・`paused` `24` 時間、自動終了 `14` 日 | scheduler | セッションルールの作業領域 TTL |
 | プロセス stdout ログ | json-file / ノード log driver | Docker では Compose サービスとセッションコンテナごとに `50` MB × `5` ファイル（試用の LocalStack は制限なし） | ローテーション。セッションコンテナのログはコンテナと一緒に削除 | Compose サービスは `x-logging`、セッションコンテナは固定、Kubernetes はノード設定 |
@@ -151,7 +151,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/session-purge.ts
 
 ## セッションイベント保管 [#세션-이벤트-보관]
 
-セッションルール**この期間動きのないセッションの記録を移す**（既定 `180` 日）を決めると、長く動きのないセッションのイベントを checkpoint bucket の `session-archive/` へ移します。保護モードが `locked` のときだけ動きます。**最初は数えるだけです。** 実際に移すには**移動処理の動作**を変えます。
+セッションルール**記録の移動**は、決めた日数（最初は `180` 日）より長く動きのないセッションのイベントを checkpoint bucket の `session-archive/` へ移します。保護モードが `locked` のときだけ動きます。**最初は件数の確認だけです。** 移すには**実際に移動**を、止めるには**移さない**を選びます。
 
 <Callout type="warn" title="移したファイルが唯一のコピー">
 bucket を DB と一緒に[バックアップ](/run-server/self-hosting/backup-and-restore#kubernetes-설치)します。

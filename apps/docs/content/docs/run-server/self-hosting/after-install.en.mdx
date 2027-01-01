@@ -50,8 +50,8 @@ This checklist is for an installation that uses only an in-house LiteLLM and kee
 | Claude sessions get auto mode decisions | [Below](#auto-mode-check) | `Auto mode server` in `/status` is `Enabled` |
 | Allowed addresses have no LLM service and no `api.github.com` | **Workspace settings > Runtime > Website access** and each agent's [allowed addresses](/agents/network-access) | Neither these addresses nor any `*.` row covering them |
 | Public web reading is off | **Web search & reading** on the same screen | Off for the workspace and every agent |
-| The WebFetch domain check is off | **Check the domain with Anthropic before WebFetch** on the same tab | Off |
-| Pushes and PRs go out in the GitHub App's name | In a test repository, have an agent push and open a PR, then look at the author on GitHub and **Commands run** in the **Audit log** | The author is `<App slug>[bot]`, and there are **push** and **Open a PR** rows |
+| The WebFetch domain check is off | **Domain check** on the same tab | Off |
+| Pushes and PRs go out in the GitHub App's name | In a test repository, have an agent push and open a PR, then look at the author on GitHub and **Completed actions** in the **Audit log** | The author is `<App slug>[bot]`, and there are **push** and **Open a PR** rows |
 | People see results from their personal account first | Ask for work that needs an MCP server on your personal account, and ask to post it in a channel | [Nothing is in the channel](#personal-mcp-accounts) until you press post |
 | Workers are isolated | `kubectl -n werft-workers logs job/werft-isolation-check`. With dedicated VMs, also `job/werft-isolation-check-vm` | The last line is `isolated`, and [`node port` lines](/run-server/self-hosting/kubernetes#node-ports) have no `WARNING` or `UNKNOWN` |
 | Worker nodes are safe | [Worker node check](#node-check) | All five items are right |

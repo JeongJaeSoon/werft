@@ -9,12 +9,12 @@ Pull requests a session opened, its reviews, files in `out/` and its conversatio
 
 1. As a workspace owner, open **Achievements > Achievement rules** and click **Set up decision model** in the header.
 2. Enter the endpoint (default `https://api.openai.com`) and OpenAI API key, then save.
-3. If **AI that judges** has no connection selected, the first connection created is selected automatically. This connection is used only for judging and never runs agents.
+3. If **Judging model** has no connection selected, the first connection created is selected automatically. This connection is used only for judging and never runs agents.
 
 The only decision model is OpenAI's `gpt-6-luna`, and it never runs agents. With no decision model on, rules cannot be edited and no new achievements are counted. The server operator has to allow `api.openai.com:443` ([Configuration reference](/run-server/self-hosting/reference/configuration)).
 
 <Callout type="warn" title="AI judging sends parts of conversations and files to OpenAI">
-  The [table below](#openai-data) lists what is sent. To send nothing, use only **Counted at once** rules, or turn off **Send the conversation**.
+  The [table below](#openai-data) lists what is sent. To send nothing, use only **Counted at once** rules, or turn off **Send conversation content**.
 </Callout>
 
 ## Make rules [#rules]
@@ -39,12 +39,12 @@ Change these in the AI judging settings on the **Achievement rules** screen. Res
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| Judge when evidence appears or changes | On | Triggers on PR open/merge, review submission, or `out/` files |
-| Judge every few turns | Off | Triggers every 5–100 turns (applies only with conversation rules) |
-| Judge when the session stops | Off | Triggers once on waiting, pause, or close |
-| Send conversation | Last 20 turns | Conversation input for conversation rules (none or last 20 turns, max 16,000 tokens, no tool results) |
-| Judging cost per day (USD) | $1 | Daily workspace Luna cost cap (defers Luna to 00:00 UTC next day; `always` continues) |
-| Most judgments per session | 20 | Maximum Luna-calling judgments per session (`always` excluded) |
+| Judge on new evidence | On | Triggers on PR open/merge, review submission, or `out/` files |
+| Judging interval (turns) | Off | Triggers every 5–100 turns (applies only with conversation rules) |
+| Judge on stop | Off | Triggers once on waiting, pause, or close |
+| Send conversation content | Last 20 turns | Conversation input for conversation rules (none or last 20 turns, max 16,000 tokens, no tool results) |
+| Max judging cost per day (USD) | $1 | Daily workspace Luna cost cap (defers Luna to 00:00 UTC next day; `always` continues) |
+| Max judgments per session | 20 | Maximum Luna-calling judgments per session (`always` excluded) |
 
 ## What is sent to OpenAI [#openai-data]
 

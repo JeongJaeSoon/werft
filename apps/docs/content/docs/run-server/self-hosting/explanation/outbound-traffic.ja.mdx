@@ -57,7 +57,7 @@ worker が外に出る道は egress proxy だけです。単一サーバーで�
 | 通信 | 接続先 | 既定 | オフにする方法 |
 | --- | --- | --- | --- |
 | モデルの呼び出し、自動モードの判定 | [モデル接続](/run-server/self-hosting/model-connections)に登録したアドレス | オフ | 接続をオフにするか削除します。自動モードの判定だけをオフにはできません |
-| WebFetch の前のドメイン確認 | `api.anthropic.com` | オフ | **外部サイトへのアクセス**の **Web 検索・Web 閲覧**タブで「WebFetch の前に Anthropic でドメインを確認」をオフにします |
+| WebFetch の前のドメイン確認 | `api.anthropic.com` | オフ | **外部サイトへのアクセス**の **Web 検索・Web 閲覧**タブで「ドメインの事前確認」をオフにします |
 | 成果の判定 | 判定用の接続のアドレス（既定 `https://api.openai.com`） | オフ | 判定用の接続をオフにします。設定によっては最近の会話が載ることがあります |
 
 ドメイン確認をオンにして `api.anthropic.com` を許可しなければ、WebFetch は失敗します。このアドレスをモデル接続が使っていると許可するアドレスに追加できないので、ドメイン確認をオフにします。
@@ -68,7 +68,7 @@ worker が外に出る道は egress proxy だけです。単一サーバーで�
 
 | 通信 | 接続先 | 既定 | オフにする方法 |
 | --- | --- | --- | --- |
-| 公開パッケージ | `registry.npmjs.org`、`rubygems.org`、`proxy.golang.org`、`sum.golang.org`、`pypi.org`、`files.pythonhosted.org`、`index.crates.io`、`static.crates.io`、`repo.maven.apache.org` | 新しい設置ではオン、以前の版から上げた設置ではオフ | エージェントの**外部サイトへのアクセス**で「パッケージの取得」をオフにします |
+| 公開パッケージ | `registry.npmjs.org`、`rubygems.org`、`proxy.golang.org`、`sum.golang.org`、`pypi.org`、`files.pythonhosted.org`、`index.crates.io`、`static.crates.io`、`repo.maven.apache.org` | 新しい設置ではオン、以前の版から上げた設置ではオフ | エージェントの**外部サイトへのアクセス**で「パッケージのダウンロード」をオフにします |
 | GitHub Packages | `npm.pkg.github.com`、`rubygems.pkg.github.com` | オフ | token か許可リストを削除します |
 | コンテナイメージ | `ghcr.io`、Compose の PostgreSQL は Docker Hub | オン | 社内ミラーに変えます |
 
@@ -76,7 +76,7 @@ worker が外に出る道は egress proxy だけです。単一サーバーで�
 
 **社内ミラーを使うには**、次のようにします。
 
-- パッケージ: 「パッケージの取得」をオフにし、ミラーを[許可するアドレス](/agents/network-access)に読み取り専用で追加し、リポジトリのパッケージツールがミラーを指すようにします。この道に Werft はキーを付けません。
+- パッケージ: 「パッケージのダウンロード」をオフにし、ミラーを[許可するアドレス](/agents/network-access)に読み取り専用で追加し、リポジトリのパッケージツールがミラーを指すようにします。この道に Werft はキーを付けません。
 - イメージ: `images.registry` をミラーに変えます。認証が必要なら、`images.pullSecrets` を release と worker の namespace の両方に置きます。
 
 ## Werft サーバーの通信 [#server]

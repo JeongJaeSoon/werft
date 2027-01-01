@@ -97,7 +97,7 @@ kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
 
 ### reconciler 1회 진단과 실행
 
-DB의 상태와 실제 컨테이너가 어긋난 것 같을 때 쓴다. 첫 명령은 고칠 것을 보여 주기만 한다. 결과를 검토한 뒤 두 번째 명령으로 고친다. 콘솔의 세션 규칙에서 **어긋난 상태: 고치지 않고 기록만 하기**를 켜 두면 고치지 않는다.
+DB의 상태와 실제 컨테이너가 어긋난 것 같을 때 쓴다. 첫 명령은 고칠 것을 보여 주기만 한다. 결과를 검토한 뒤 두 번째 명령으로 고친다. 콘솔의 세션 규칙에서 **상태 복구: 기록만 남김**을 켜 두면 고치지 않는다.
 
 ```bash
 RECONCILER_CONTAINER='<this-installation-reconciler-container-id>'

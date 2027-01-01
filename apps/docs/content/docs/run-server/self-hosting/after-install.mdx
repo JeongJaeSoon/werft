@@ -50,8 +50,8 @@ Slack 연결 뒤에는 `/settings/linked-accounts/slack`에서 본인 계정을 
 | Claude 세션에서 auto mode 판정이 나온다 | [아래](#auto-mode-check) | `/status`의 `Auto mode server`가 `Enabled` |
 | 허용 주소에 LLM 서비스와 `api.github.com`이 없다 | **워크스페이스 설정 > 실행 환경 > 외부 사이트 접속**과 각 에이전트의 [허용 주소](/agents/network-access) | 이 주소들도, 이를 덮는 `*.` 줄도 없다 |
 | 공개 웹 읽기가 꺼져 있다 | 같은 화면의 **웹 검색·웹 읽기** | 워크스페이스와 에이전트 모두 꺼짐 |
-| WebFetch의 도메인 확인이 꺼져 있다 | 같은 탭의 **WebFetch 전에 Anthropic에 도메인 확인하기** | 꺼짐 |
-| push와 PR이 GitHub App의 이름으로 나간다 | 시험 저장소에서 에이전트에게 push와 PR을 시키고 GitHub의 작성자와 **감사 기록**의 **실행한 명령**을 본다 | 작성자가 `<App slug>[bot]`이고, **push**와 **PR 열기** 줄이 있다 |
+| WebFetch의 도메인 확인이 꺼져 있다 | 같은 탭의 **도메인 사전 확인** | 끔 |
+| push와 PR이 GitHub App의 이름으로 나간다 | 시험 저장소에서 에이전트에게 push와 PR을 시키고 GitHub의 작성자와 **감사 기록**의 **실행한 작업**을 본다 | 작성자가 `<App slug>[bot]`이고, **push**와 **PR 열기** 줄이 있다 |
 | 개인 계정으로 얻은 결과를 본인이 먼저 본다 | 개인 계정의 MCP 서버가 필요한 일을 부탁하고, 채널에 올려 달라고 한다 | 본인이 올리기를 누르기 전에는 [채널에 아무것도 없다](#personal-mcp-accounts) |
 | worker가 격리돼 있다 | `kubectl -n werft-workers logs job/werft-isolation-check`. 전용 VM을 쓰면 `job/werft-isolation-check-vm`도 본다 | 마지막 줄이 `isolated`이고, [`node port` 줄](/run-server/self-hosting/kubernetes#node-ports)에 `WARNING`과 `UNKNOWN`이 없다 |
 | worker 노드가 안전하다 | [worker 노드 점검](#node-check) | 다섯 항목이 모두 맞다 |

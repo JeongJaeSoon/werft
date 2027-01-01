@@ -97,7 +97,7 @@ kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
 
 ### reconciler の 1 回だけの診断と実行 [#reconciler-1회-진단과-실행]
 
-DB の状態と実際のコンテナが食い違っているようなときに使います。最初のコマンドは直すものを見せるだけです。結果を確かめてから、二つ目のコマンドで直します。コンソールのセッションルールで**状態の修復: 直さず記録だけする**をオンにしていると直しません。
+DB の状態と実際のコンテナが食い違っているようなときに使います。最初のコマンドは直すものを見せるだけです。結果を確かめてから、二つ目のコマンドで直します。コンソールのセッションルールで**状態の修復: 記録のみ**をオンにしていると直しません。
 
 ```bash
 RECONCILER_CONTAINER='<this-installation-reconciler-container-id>'
