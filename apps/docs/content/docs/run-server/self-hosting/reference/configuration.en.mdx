@@ -184,6 +184,7 @@ A value in a list variable replaces the whole default; it is not added to it. Ma
 | `EXECUTION_K8S_DOCKER_IMAGE` | None | Docker slot image, `<image>@sha256:<digest>` (values `worker.vm.docker.image`) |
 | `EXECUTION_K8S_DOCKER_START_CONFIGMAP` | None | Name of the docker slot's start script ConfigMap, which the chart names with a hash of its content. A change replaces running docker Pods |
 | `EXECUTION_K8S_DOCKER_POLICY_DIGEST` | None | Hash of the docker admission rules the chart drew; a change replaces running docker Pods |
+| `EXECUTION_K8S_DOCKER_GATE_TARGETS` | None | This installation's Services the [Docker check](/run-server/self-hosting/kubernetes#docker-gate) tries and must not reach (`<name>=<Service>:<port>`, separated by spaces). Only the chart sets it |
 | `EXECUTION_K8S_DOCKER_DISK_MB` | `8192` | Docker disk size (MiB, values `worker.vm.docker.diskMb`) |
 | `EXECUTION_K8S_DOCKER_STORAGE_CLASS` | Cluster default | Docker disk StorageClass |
 | `EXECUTION_K8S_DOCKER_MEMORY_MB` | `2048` | Docker slot memory requests and limits (MiB) |
@@ -331,7 +332,7 @@ The response server answers Slack mentions and DMs for agents that [answer when 
 | `CONVERSATION_TOPICS_DIR` | response server | `/conversation` | tmpfs path for per-topic temp dirs (required) |
 | `CONVERSATION_STATUS_FILE` | response server | `/tmp/conversation-runtime-status.json` | Healthcheck status file (unhealthy past `200`s) |
 
-An owner disconnects a misbehaving response server on the console's Response servers page (`/conversation-runtimes`). Its turns under way stop, and mentions and DMs not yet answered are tried again.
+An owner disconnects a misbehaving response server on the console's Response servers page (`/settings/workspace/conversation-runtimes`). Its turns under way stop, and mentions and DMs not yet answered are tried again.
 
 1. Check whether the row says "Not responding" and when it last asked.
 2. Press **Disconnect** on that row. The audit log records who did it.

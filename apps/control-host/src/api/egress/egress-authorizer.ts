@@ -31,10 +31,10 @@ import {
 import {
   EGRESS_BUDGET_WAIT_HEADER,
   EGRESS_EXCHANGE_CALL_HEADER,
-  EGRESS_EXCHANGE_ID_HEADER,
   EGRESS_MCP_SESSION_ACCOUNT_HEADER,
   EGRESS_PROVIDER_STATUS_HEADER,
   EGRESS_TOOL_INPUT_HEADER,
+  exchangeIdOf,
   headerOf,
   proxyKeepsTo,
   REGISTERED_REDIRECTS,
@@ -527,11 +527,7 @@ export function createEgressAuthorizer(
                 EGRESS_TOOL_INPUT_HEADER,
                 sha256HexSchema,
               ),
-              exchangeId: headerOf(
-                request,
-                EGRESS_EXCHANGE_ID_HEADER,
-                z.uuid(),
-              ),
+              exchangeId: exchangeIdOf(request),
               registeredUpstream: proxyKeepsTo(request, "registered-upstream"),
               registeredPrivateUpstream: proxyKeepsTo(
                 request,
@@ -546,6 +542,7 @@ export function createEgressAuthorizer(
             return deps.gateway
               .authorizePackagesEgress({
                 ...body,
+                exchangeId: exchangeIdOf(request),
                 registeredPublicDeny: proxyKeepsTo(
                   request,
                   "registered-public-deny",

@@ -46,7 +46,7 @@ export const ISOLATION_CHECK_UNPROVEN_REASON_VALUES = [
   "target_unknown",
   /** The check ended without a result that can be relied on. */
   "probe_unreadable",
-  /** Pods get IPv6 addresses, which the check has not been proven for. */
+  /** IPv6 was not shown to be closed to the Pods. */
   "ipv6_unproven",
   /** The Docker settings changed and are being checked again. */
   "settings_changed",

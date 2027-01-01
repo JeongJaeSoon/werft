@@ -28,8 +28,9 @@ import {
 import { receipts, sessions, turns } from "../schema.ts";
 import { sqlList } from "../schema-shared.ts";
 
-// A row opened from a push request names it; the alpha columns stay as
-// they were.
+// The pull requests `session_outcomes` holds now. Only a release from before
+// that reads or writes them here: a trigger adds each one until the table is
+// dropped. A row opened from a push request names it.
 export const pullRequests = pgTable(
   "pull_requests",
   {

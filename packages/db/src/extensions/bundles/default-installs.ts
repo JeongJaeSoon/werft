@@ -4,12 +4,12 @@ import {
   type SkillDefaultInstallStore,
   WORKSPACE_MCP_WORKSPACE_REF,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { lockedRole } from "../../access-control/index.ts";
 import { UUID } from "../../control-shared.ts";
 import type { Database } from "../../queries.ts";
 import {
-  agentWorkspaceMcpServersOff,
+  agentMcpServerSettings,
   extensionAttachments,
   extensionBundles,
   skillDefaultInstalls,
@@ -69,13 +69,14 @@ export async function installDefaultsForNewAgent(
     .map((server) => server.id);
   if (mcpServersOff.length > 0) {
     await tx
-      .insert(agentWorkspaceMcpServersOff)
+      .insert(agentMcpServerSettings)
       .values(
         mcpServersOff.map((serverId) => ({
           agentId: input.agentId,
           workspaceId,
           serverId,
-          turnedOffByUserId: null,
+          state: "off" as const,
+          stateAt: sql`now()`,
         })),
       )
       .onConflictDoNothing();

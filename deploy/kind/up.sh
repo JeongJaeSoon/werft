@@ -37,6 +37,11 @@
 # The images are tagged IMAGE_TAG (default kind-dev), apart from the tags
 # the compose stacks give the same repositories.
 #
+# CLUSTER_PROVIDER=k3s uses the k3s already running on this machine
+# (deploy/kata-check/install.sh), read from K3S_KUBECONFIG. The images go
+# through the same registry container, which k3s's containerd reads at
+# localhost over plain HTTP. `down` removes the registry container alone.
+#
 # EXTRA_VALUES names one more values file, laid over all the others (for example
 # fewer replicas on a laptop).
 #
@@ -82,8 +87,8 @@ CLUSTER_PROVIDER="${CLUSTER_PROVIDER:-kind}"
 REGISTRY_IMAGE="${REGISTRY_IMAGE:-registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373}"
 
 case "$CLUSTER_PROVIDER" in
-  kind | orbstack) ;;
-  *) echo "CLUSTER_PROVIDER must be kind or orbstack, not '${CLUSTER_PROVIDER}'" >&2; exit 1 ;;
+  kind | k3s | orbstack) ;;
+  *) echo "CLUSTER_PROVIDER must be kind, k3s or orbstack, not '${CLUSTER_PROVIDER}'" >&2; exit 1 ;;
 esac
 # It names the one namespace `down` deletes, and a path below.
 if ! [[ "$NAMESPACE" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]]; then
@@ -118,8 +123,13 @@ if [ "$CLUSTER_PROVIDER" = orbstack ]; then
   fi
 fi
 
+if [ "$CLUSTER_PROVIDER" = k3s ] && [ "${1:-}" != down ]; then
+  (umask 077 && cp "${K3S_KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}" "$KUBECONFIG")
+fi
+
 if [ "${1:-}" = down ]; then
-  kind delete cluster --name "$CLUSTER_NAME" --kubeconfig "$KUBECONFIG"
+  [ "$CLUSTER_PROVIDER" != kind ] ||
+    kind delete cluster --name "$CLUSTER_NAME" --kubeconfig "$KUBECONFIG"
   docker rm -f "$REGISTRY_NAME" >/dev/null 2>&1 || true
   exit 0
 fi
@@ -133,8 +143,8 @@ if ! [[ "$KIND_WORKERS" =~ ^([0-9]|1[0-9]|20)$ ]]; then
   echo "KIND_WORKERS must be a whole number from 0 to 20, not '${KIND_WORKERS}'" >&2
   exit 1
 fi
-if [ "$CLUSTER_PROVIDER" = orbstack ] && [ "$KIND_WORKERS" != 0 ]; then
-  echo "KIND_WORKERS needs CLUSTER_PROVIDER=kind: OrbStack's cluster has one node" >&2
+if [ "$CLUSTER_PROVIDER" != kind ] && [ "$KIND_WORKERS" != 0 ]; then
+  echo "KIND_WORKERS needs CLUSTER_PROVIDER=kind: the nodes of another cluster are not up.sh's" >&2
   exit 1
 fi
 # The api's and the scheduler's parser takes the same range.
@@ -142,7 +152,7 @@ if [ -n "${KIND_SLOTS:-}" ] && ! [[ "$KIND_SLOTS" =~ ^(0|[1-9][0-9]{0,3}|10000)$
   echo "KIND_SLOTS must be a whole number from 0 to 10000, not '${KIND_SLOTS}'" >&2
   exit 1
 fi
-if [ "$CLUSTER_PROVIDER" = kind ]; then
+if [ "$CLUSTER_PROVIDER" != orbstack ]; then
 if [ -z "$(docker ps -q --filter "name=^${REGISTRY_NAME}$")" ]; then
   docker run -d --restart=always -p "127.0.0.1:${REGISTRY_PORT}:5000" \
     --network bridge --name "$REGISTRY_NAME" "$REGISTRY_IMAGE" >/dev/null
@@ -150,14 +160,14 @@ fi
 fi
 
 image_repo="localhost:${REGISTRY_PORT}/werft"
-[ "$CLUSTER_PROVIDER" = kind ] || image_repo="werft"
+[ "$CLUSTER_PROVIDER" != orbstack ] || image_repo="werft"
 # Builds one app image and prints the digest the chart pins it by: the
-# registry's after a push on kind; on OrbStack, whose cluster pulls from the
+# registry's after a push on kind and k3s; on OrbStack, whose cluster pulls from the
 # Docker engine's own store, the manifest digest the containerd image store
 # gives a local build.
 publish() {
   local ref="${image_repo}-$1:dev"
-  [ "$CLUSTER_PROVIDER" = kind ] || ref="${image_repo}-$1:${IMAGE_TAG:-kind-dev}"
+  [ "$CLUSTER_PROVIDER" != orbstack ] || ref="${image_repo}-$1:${IMAGE_TAG:-kind-dev}"
   # The control host's fake-git runs testkit from this image, so a stack takes
   # its `local` target.
   local target=()

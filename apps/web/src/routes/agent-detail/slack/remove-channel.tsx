@@ -7,7 +7,7 @@ import { useI18n } from "../../../i18n/i18n.tsx";
 import { slackKey } from "./queries.ts";
 import { SECTION, slackFailure } from "./shared.ts";
 
-/** Takes a channel Slack deleted off the agent's list. */
+/** Takes a channel deleted or archived in Slack off the agent's list. */
 export function RemoveChannel({
   agentId,
   bindingId,

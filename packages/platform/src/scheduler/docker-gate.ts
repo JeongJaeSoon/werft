@@ -84,6 +84,8 @@ export type DockerGateEvidence = {
   readonly spoofing: BoundaryResult | null;
   /** Whether a Pod is kept from another Pod's traffic. */
   readonly impersonation: BoundaryResult | null;
+  /** Whether IPv6 was shown to be closed to the Pod, over every way to it. */
+  readonly ipv6: "held" | null;
 };
 
 export type DockerGateJudgement = {
@@ -137,6 +139,7 @@ export function judgeDockerGate(
   // No address read is not the same as no IPv6 address.
   if (evidence.podIps.length === 0) reasons.add("probe_unreadable");
   if (
+    evidence.ipv6 === null ||
     [...evidence.podIps, ...(probe?.ipv6 ?? [])].some((ip) => ip.includes(":"))
   ) {
     reasons.add("ipv6_unproven");
@@ -213,6 +216,8 @@ export type IsolationCheckDetails = {
   readonly kernels?: { readonly node: string; readonly vm: string };
   /** A running session's Pod failed its own check; the check runs at once. */
   readonly session?: true;
+  /** A scheduler that started anew took back a pass; the check runs at once. */
+  readonly restarted?: true;
   /**
    * The check Jobs an install or upgrade runs, and when it began by the
    * database's clock: a worker result counts only once each of them has one
@@ -261,9 +266,10 @@ export function dockerGateOf(
 
 /**
  * Whether the scheduler checks now. At once without a result of a check for
- * these settings, or after a session's own check did not hold; otherwise every
- * day, and every half hour while a gate that could open is closed. Only the
- * stored result counts, so a scheduler that starts anew does not check again.
+ * these settings, after a session's own check did not hold, or once a pass was
+ * taken back at a start; otherwise every day, and every half hour while a gate
+ * that could open is closed. Only the stored result counts, so a scheduler
+ * that starts anew over a closed gate does not check again.
  */
 export function dockerCheckDue(input: {
   readonly last: StoredIsolationCheck | null;
@@ -275,7 +281,11 @@ export function dockerCheckDue(input: {
 }): boolean {
   const { complete, fingerprint, last, now } = input;
   if (last === null || last.fingerprint !== fingerprint) return true;
-  if (last.details.session || last.reasonCodes.includes("settings_changed")) {
+  if (
+    last.details.session ||
+    last.details.restarted ||
+    last.reasonCodes.includes("settings_changed")
+  ) {
     return true;
   }
   const age = now.getTime() - last.checkedAt.getTime();

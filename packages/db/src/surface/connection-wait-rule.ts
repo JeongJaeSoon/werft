@@ -63,8 +63,9 @@ export const waitWorkOver = () => sql`(
   OR s.admission_state IN ('closing', 'closed') OR s.source_deleted_at IS NOT NULL
   OR ${sessionCleanedUp(sql`w.session_id`)}
   OR ${workStopped(...work())} OR ${sessionRests(sql`w.session_id`)}
-  OR EXISTS (SELECT 1 FROM agent_workspace_mcp_servers_off off
-    WHERE off.agent_id = r.agent_id AND off.server_id = w.server_id))`;
+  OR EXISTS (SELECT 1 FROM agent_mcp_server_settings off
+    WHERE off.agent_id = r.agent_id AND off.server_id = w.server_id
+      AND off.state = 'off'))`;
 
 /**
  * Whether someone from outside is heard in the work turn `asked` began, so that

@@ -289,6 +289,87 @@ describe("감사 기록의 표", () => {
       ]),
     );
   });
+
+  test.each([
+    ["ko", "루틴", "볼 수 없는 에이전트"],
+    ["en", "Routine", "An agent you cannot see"],
+    ["ja", "ルーティン", "見られないエージェント"],
+  ] as const)(
+    "%s: 볼 수 없는 에이전트가 한 일은 그렇게만 말하고, 이어져도 접히지 않는다",
+    async (locale, routine, unseen) => {
+      const actor = {
+        ...agentActor,
+        agent_id: null,
+        agent_hidden: true as const,
+      };
+      const grid = await show(
+        [
+          receipt({ actor }),
+          receipt({ actor }),
+          receipt({ actor, routine: { id: null, name: null } }),
+        ],
+        locale,
+      );
+      expect(lines(grid).map((cells) => cells[1])).toEqual([
+        unseen,
+        unseen,
+        `${routine}, ${unseen}`,
+      ]);
+    },
+  );
+
+  test.each([
+    ["ko", "공유 밖 세션의 감사 보기", "대화의 감사 보기"],
+    [
+      "en",
+      "Audit view of sessions outside sharing",
+      "Audit view of a conversation",
+    ],
+    ["ja", "共有範囲外のセッションの監査閲覧", "会話の監査閲覧"],
+  ] as const)(
+    "%s: 감사 보기로 읽은 것이 세션인지 대화인지 동작이 말한다",
+    async (locale, session, conversation) => {
+      const grid = await show(
+        ["session", "conversation"].map((kind) =>
+          row({
+            action: "session.audit_read",
+            target: { kind, id: crypto.randomUUID(), name: null },
+            justification_category: "legal",
+          }),
+        ),
+        locale,
+      );
+      expect(lines(grid).map((cells) => cells[2])).toEqual([
+        session,
+        conversation,
+      ]);
+    },
+  );
+
+  test.each([
+    ["ko", "다시 확인한 같은 요청"],
+    ["en", "Same request, checked again"],
+    ["ja", "再確認した同じリクエスト"],
+  ] as const)(
+    "%s: 다시 확인한 같은 요청은 그렇게 말하고 앞의 줄과 접히지 않으며, 값이 없는 줄은 전과 같다",
+    async (locale, said) => {
+      const call = receipt({ action: "call_mcp", actor: agentActor });
+      const grid = await show(
+        [
+          { ...call, id: crypto.randomUUID(), recheck_of: call.id },
+          call,
+          receipt({ action: "call_mcp", actor: agentActor }),
+        ],
+        locale,
+      );
+      const actions = lines(grid).map((cells) => cells[2] ?? "");
+      expect(actions).toHaveLength(3);
+      expect(actions[0]).toBe(`${actions[1]}${said}`);
+      expect(actions[2]).toBe(actions[1] as string);
+      const panel = screen.getByRole("complementary");
+      expect(facts(panel)[said]).toBeString();
+    },
+  );
 });
 
 describe("이어진 같은 기록", () => {
@@ -325,6 +406,25 @@ describe("이어진 같은 기록", () => {
       await user.click(run);
       expect(lines(grid)).toHaveLength(2);
     }));
+
+  test("여러 번 다시 확인한 요청은 한 줄로 접혀도 그렇다고 하고, 처음 줄과는 따로 선다", async () => {
+    const call = receipt({
+      action: "call_mcp",
+      actor: agentActor,
+      target: { kind: "session", id: crypto.randomUUID(), name: "주간 보고" },
+    });
+    const again = () => ({
+      ...call,
+      id: crypto.randomUUID(),
+      recheck_of: call.id,
+    });
+    const grid = await show([again(), again(), call]);
+    const [folded, first, ...rest] = lines(grid).map((cells) => cells[2] ?? "");
+    expect(rest).toEqual([]);
+    expect(folded).toBe(`${first} · 2번다시 확인한 같은 요청`);
+    const [summary] = grid.querySelectorAll("[data-slot=table-summary]");
+    expect(summary?.textContent).toEndWith("다시 확인한 같은 요청 · 주간 보고");
+  });
 
   test("한 사람이 이어서 조회한 것은 대상이 달라도 한 줄이고, 한 시간 묶음의 수까지 더한다", async () => {
     const grid = await show([
@@ -513,6 +613,74 @@ describe("Werft가 저절로 한 일", () => {
     const shown = facts(beside());
     expect(shown).toMatchObject({ 실행자: "Werft", 결과: "폐기함" });
     expect(shown).not.toHaveProperty("MCP 서버");
+  });
+
+  const slack = { kind: "slack", name: null } as const;
+  const okta = { kind: "login_provider", name: "Okta" } as const;
+  const unnamed = { kind: "login_provider", name: null } as const;
+  const OFF = "에서 계정이 비활성화되었습니다.";
+  const ON = "에서 계정이 다시 활성화되었습니다.";
+  test.each([
+    ["disable_member", slack, "멤버 비활성화", "Slack", `Slack${OFF}`],
+    ["disable_member", okta, "멤버 비활성화", "Okta", `Okta${OFF}`],
+    [
+      "disable_member",
+      unnamed,
+      "멤버 비활성화",
+      "회사 로그인 서비스",
+      `회사 로그인 서비스${OFF}`,
+    ],
+    ["block_member", okta, "멤버 로그인 막기", "Okta", `Okta${OFF}`],
+    ["enable_member", okta, "멤버 재활성화", "Okta", `Okta${ON}`],
+    [
+      "unblock_member",
+      slack,
+      "멤버 로그인 막은 것 풀기",
+      "Slack",
+      `Slack${ON}`,
+    ],
+    [
+      "disconnect_slack_system_app",
+      slack,
+      "Werft 알림 앱의 Slack 연결 해제",
+      "Slack",
+      "Slack",
+    ],
+  ] as const)(
+    "%s의 줄과 상세는 Werft가 누구의 말로 했는지 보인다 (%j)",
+    async (action, cause, said, note, why) => {
+      const grid = await show([
+        receipt({ action, actor: nobody, automatic: true, cause }),
+      ]);
+      expect(lines(grid)[0]?.slice(1, 3)).toEqual(["Werft", said + note]);
+      expect(
+        grid.querySelector("[data-slot=table-summary]")?.textContent,
+      ).toContain(`Werft · ${note}`);
+      expect(facts(beside())).toMatchObject({ 실행자: "Werft", 까닭: why });
+    },
+  );
+
+  test.each([
+    ["en", "Cause", "The account was deactivated in Okta."],
+    ["ja", "理由", "Okta でアカウントが無効化されました。"],
+  ] as const)("%s에도 까닭이 있다", async (locale, label, why) => {
+    await show(
+      [
+        receipt({
+          action: "disable_member",
+          actor: nobody,
+          automatic: true,
+          cause: okta,
+        }),
+      ],
+      locale,
+    );
+    expect(facts(screen.getByRole("complementary"))[label]).toBe(why);
+  });
+
+  test("사람이 비활성화한 줄에는 까닭 칸이 없다", async () => {
+    await show([receipt({ action: "disable_member" })]);
+    expect(facts(beside())).not.toHaveProperty("까닭");
   });
 
   test("Git 동기화는 Werft가 한 일이고, 누가 했는지 모르는 기록은 알 수 없음이다", async () => {

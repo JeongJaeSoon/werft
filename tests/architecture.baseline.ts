@@ -402,8 +402,6 @@ export const baseline: Baseline = {
     "packages/platform/src/agents/werft-config/read.ts -> packages/platform/src/action/ports/github-api.ts",
     "packages/platform/src/extensions/api-connections/request-service.ts -> packages/platform/src/secrets/index.ts",
     "packages/platform/src/extensions/api-connections/request-service.ts -> packages/platform/src/secrets/secret-cipher.ts",
-    "packages/platform/src/extensions/api-connections/request-service.ts -> packages/platform/src/workers/attempt-requesters.ts",
-    "packages/platform/src/extensions/api-connections/request-service.ts -> packages/platform/src/workers/index.ts",
     "packages/platform/src/extensions/api-connections/request-service.ts -> packages/platform/src/workers/ports/egress-forward.ts",
     "packages/platform/src/extensions/api-connections/request-service.ts -> packages/platform/src/workers/ports/workspace-mcp-egress.ts",
     "packages/platform/src/extensions/api-connections/service.ts -> packages/contracts/src/api/api-connections.ts",
@@ -627,6 +625,7 @@ export const dbRootFiles: readonly string[] = [
  */
 export const pathFixed: readonly string[] = [
   // package.json `exports` subpaths of the packages the moves touch
+  "packages/db/src/conversations/web-input-texts.ts",
   "packages/contracts/src/access-control/departed-memory.ts",
   "packages/contracts/src/access-control/queue-keys.ts",
   "packages/contracts/src/agents/builtin-mcp.ts",

@@ -25,6 +25,10 @@ export const auditEventSchema = z
         principal_id: z.string().nullable(),
         user_id: z.string().nullable(),
         agent_id: z.string().nullable(),
+        agent_hidden: z.literal(true).optional().meta({
+          description:
+            "Only on a row of an agent the caller is not told of: `agent_id` is null then. Filtering by that agent's id answers as for an id that is no agent's. Absent from a server older than the field.",
+        }),
       })
       .strict(),
     action: z.string().meta({
@@ -134,6 +138,21 @@ export const auditEventSchema = z
     automatic: z.literal(true).optional().meta({
       description:
         "Only on a receipt of what the platform did by itself, with no one asking, such as revoking a token or reading a skill repository after a push or once a day. `actor` holds nothing then. Absent from a server older than the field, and from a row that does not tell who asked. What a check of a skill repository wrote because a person asked for the check has that person as `actor.user_id`, with no principal.",
+    }),
+    cause: z
+      .object({
+        kind: z.enum(["slack", "login_provider"]),
+        name: z.string().nullable(),
+      })
+      .strict()
+      .optional()
+      .meta({
+        description:
+          "Only on an `automatic` receipt of what the platform did on another service's word, such as disabling a member whose account was turned off there: Slack, or the company's sign-in service by the `name` it had then. `name` is null for Slack, and where the row does not keep it. Absent from a server older than the field.",
+      }),
+    recheck_of: z.uuid().optional().meta({
+      description:
+        "The `id` of the first receipt of the same request, on a receipt written because a session's outgoing request was authorized again after the answer was lost. Absent otherwise, and on rows from before it was kept.",
     }),
     counted: z
       .object({

@@ -58,20 +58,17 @@ export async function insertWebInputTurn(
     topicId: ConversationTopicId;
     requesterUserId: string;
     body: string;
-    /** A timestamptz's text, kept to the microsecond. */
-    receivedAt?: string;
   },
 ): Promise<ConversationTurnId> {
   const id = randomUUID() as ConversationTurnId;
   await tx.execute(sql`
     INSERT INTO conversation_turns (
       id, workspace_id, agent_id, conversation_id, topic_id, origin, state,
-      requester_kind, requester_id, input_text, created_at
+      requester_kind, requester_id, input_text
     ) VALUES (
       ${id}::uuid, ${input.workspaceId}::uuid, ${input.agentId}::uuid,
       ${input.conversationId}::uuid, ${input.topicId}::uuid, 'web_input',
-      'received', 'user', ${input.requesterUserId}, ${input.body},
-      COALESCE(${input.receivedAt ?? null}::timestamptz, now())
+      'received', 'user', ${input.requesterUserId}, ${input.body}
     )`);
   return id;
 }

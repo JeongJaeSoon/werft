@@ -89,13 +89,7 @@ integration("a session's start and its skills' switch on PostgreSQL", () => {
     await db.insert(skillGitSources).values({
       workspaceId,
       name: "skills:pdf",
-      connectionId,
-      installationId: 40,
-      access: "public",
-      repositoryId: 7,
-      repository: "anthropics/skills",
       path: "skills/pdf",
-      ref: "main",
       syncEnabled: false,
       repositorySourceId: repositoryId,
       createdBy: idOf(owner),

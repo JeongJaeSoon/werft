@@ -40,6 +40,8 @@ export type GitHubPackagesEgressRequest = {
   path: string;
   /** The proxy asking again mid-exchange: judged the same, not recorded again. */
   regrant: boolean;
+  /** The proxy's id for the exchange asking, the same while it asks again. */
+  exchangeId?: string | undefined;
 };
 
 /**
@@ -108,6 +110,9 @@ export function createGitHubPackagesEgress(deps: {
           package: allowed?.name ?? packageOf(read),
           version: allowed?.version ?? null,
           reason_code: reason,
+          ...(request.exchangeId === undefined
+            ? {}
+            : { exchange_id: request.exchangeId }),
         },
       };
       await deps.store.recordFetch(record);

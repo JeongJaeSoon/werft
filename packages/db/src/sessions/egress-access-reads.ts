@@ -1,7 +1,7 @@
 import type { EgressRequestLine } from "@werft-ai/contracts";
 import type { EgressAccessReadStore } from "@werft-ai/platform";
 import { maskedQuery } from "@werft-ai/system/redaction";
-import { and, asc, count, desc, eq, isNull, like, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, like, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { presentTeamSince, sessionVisibleTo } from "../access-control/index.ts";
 import { notOfAssistant, unarchivedAgents } from "../agents/index.ts";
@@ -27,6 +27,22 @@ import { sessionAgentOf, utcDate } from "./egress-denials.ts";
 import { viewedTurns } from "./egress-viewed-turns.ts";
 
 const iso = (value: Date) => value.toISOString();
+
+/** The same on every row of a request the proxy asked about more than once. */
+const oneRequest = sql`coalesce(${egressRequests.exchangeId}, ${egressRequests.id})`;
+
+/**
+ * The first row of the request a row was written again for; null on that one.
+ * The proxy holds a request for 75 seconds at most, so the minutes only keep
+ * the read to a few rows of the session's index.
+ */
+const firstAsked = sql<string | null>`(
+  SELECT first.id FROM egress_requests first
+  WHERE first.session_id = ${egressRequests.sessionId}
+    AND first.exchange_id = ${egressRequests.exchangeId}
+    AND first.allowed_at > ${egressRequests.allowedAt} - interval '5 minutes'
+    AND (first.allowed_at, first.id) < (${egressRequests.allowedAt}, ${egressRequests.id})
+  ORDER BY first.allowed_at, first.id LIMIT 1)`;
 
 /** Masked again on the way out, whatever the row holds. */
 function maskedRecordedPath(path: string): string {
@@ -100,6 +116,7 @@ export function createPostgresEgressAccessRead(
           agentName: agents.name,
           requesterName: users.displayName,
           cursorAt: sql<string>`${egressRequests.allowedAt}::text`,
+          recheckOf: firstAsked,
         })
         .from(egressRequests)
         .innerJoin(sessions, eq(sessions.id, egressRequests.sessionId))
@@ -148,13 +165,17 @@ export function createPostgresEgressAccessRead(
                 connection_name: apiConnections.name,
                 host: egressRequests.host,
                 port: egressRequests.port,
-                requests: count(),
+                requests: sql<number>`count(DISTINCT ${oneRequest})`.mapWith(
+                  Number,
+                ),
                 failed:
-                  sql<number>`count(*) FILTER (WHERE ${egressRequests.status} >= 400 OR ${egressRequests.endReason} IN ('echo_cut', 'upstream_failed'))`.mapWith(
+                  sql<number>`count(DISTINCT ${oneRequest}) FILTER (WHERE ${egressRequests.status} >= 400 OR ${egressRequests.endReason} IN ('echo_cut', 'upstream_failed'))`.mapWith(
                     Number,
                   ),
+                // Of a request asked about again, only the last row is told
+                // its end.
                 unknown_end:
-                  sql<number>`count(*) FILTER (WHERE ${egressRequests.endedAt} IS NULL)`.mapWith(
+                  sql<number>`count(DISTINCT ${oneRequest}) - count(DISTINCT ${oneRequest}) FILTER (WHERE ${egressRequests.endedAt} IS NOT NULL)`.mapWith(
                     Number,
                   ),
                 last_used_on: sql<string>`to_char(max(${egressRequests.allowedAt}) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
@@ -184,7 +205,14 @@ export function createPostgresEgressAccessRead(
       const last = page.at(-1);
       return {
         items: page.map(
-          ({ row, sequence, connectionName, agentName, requesterName }) => ({
+          ({
+            row,
+            sequence,
+            connectionName,
+            agentName,
+            requesterName,
+            recheckOf,
+          }) => ({
             id: row.id,
             agent_id: row.agentId,
             agent_name: agentName,
@@ -214,6 +242,7 @@ export function createPostgresEgressAccessRead(
             bytes_sent: row.bytesSent,
             bytes_received: row.bytesReceived,
             end_reason: row.endReason as EgressRequestLine["end_reason"],
+            ...(recheckOf === null ? {} : { recheck_of: recheckOf }),
           }),
         ),
         nextCursor:

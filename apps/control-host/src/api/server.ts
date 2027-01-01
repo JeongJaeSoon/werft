@@ -682,7 +682,7 @@ const agentStore = createPostgresAgentStore(db, deletionRecords);
 const surfaceBindingStore = createPostgresSurfaceBindingStore(db);
 const {
   api: slackBotApi,
-  join: slackJoin,
+  channelCalls: slackChannelCalls,
   welcome: slackWelcome,
   ...slackLookups
 } = wireSlackBot({
@@ -778,7 +778,7 @@ const slackBindings = wireSlackBindings(db, logger, {
   store: surfaceBindingStore,
   channels: slackChannelKinds,
   access,
-  join: slackJoin,
+  ...slackChannelCalls,
   welcome: slackWelcome,
 });
 const conversationConsole = conversationConsoleRoutes({
@@ -1711,9 +1711,8 @@ const workers = createWorkerGateway({
   },
   mcp: createPostgresMcpEgressStore(db),
   workspaceMcp: {
-    ...wireMcpEgress(db, logger, access, authorization, workspaceMcp),
+    ...wireMcpEgress(db, logger, access, authorization, workspaceMcp, tools),
     publicUpstream: { judge: publicUpstreamJudge(connectionNetwork) },
-    tools,
   },
   privateUpstream: {
     deny: installationHosts,

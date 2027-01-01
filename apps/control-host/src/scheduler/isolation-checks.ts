@@ -5,6 +5,7 @@ import {
   type IsolationChecks,
 } from "@werft-ai/db";
 import {
+  type ClosedService,
   DOCKER_CHECK_COMPLETE,
   type DockerCheckRun,
   type DockerSessionPod,
@@ -109,7 +110,7 @@ export function dockerGateKeeper(deps: {
   const stopping = new AbortController();
   /** Session Pods whose own check has a result. */
   const checked = new Set<string>();
-  let settingsLookedAt = false;
+  let lastLookedAt = false;
   /** How many sessions' own checks did not hold, to tell one apart by. */
   let sessionsFailed = 0;
   /** Those of them not stored yet, oldest first. */
@@ -134,16 +135,18 @@ export function dockerGateKeeper(deps: {
       podUid?: string;
     },
     node: string | null,
+    began?: Date,
   ) => {
     const verdict = verdictOf(result.reasonCodes);
-    await checks.record({
-      ...result,
-      fingerprint,
-      kind: "docker",
-      node,
-      verdict,
-    });
-    if (verdict === "passed") logger.info("Docker gate open", { node });
+    const stored = await checks.record(
+      { ...result, fingerprint, kind: "docker", node, verdict },
+      began,
+    );
+    if (!stored) {
+      logger.warn("Docker check not counted: another failed after it began", {
+        node,
+      });
+    } else if (verdict === "passed") logger.info("Docker gate open", { node });
     else {
       logger.warn("Docker gate closed", {
         node,
@@ -152,7 +155,7 @@ export function dockerGateKeeper(deps: {
     }
   };
 
-  async function check(): Promise<void> {
+  async function check(began: Date): Promise<void> {
     const failedBefore = sessionsFailed;
     const run = await cluster.check(
       await checks.lastDockerNodes(NODES_AVOIDED),
@@ -178,6 +181,7 @@ export function dockerGateKeeper(deps: {
           reasonCodes,
         },
         run.node,
+        began,
       ),
     );
   }
@@ -237,24 +241,30 @@ export function dockerGateKeeper(deps: {
 
   return {
     async tick(): Promise<void> {
-      if (!settingsLookedAt) {
-        // The gate must not stay open on another boundary's result while the
-        // first check runs.
+      if (!lastLookedAt) {
+        // The gate must not stay open while the first check runs: not on
+        // another boundary's result, nor on a pass from before this process,
+        // which cannot know of a failure the one before it could not store.
         const last = await checks.last("docker");
         if (last !== null && last.fingerprint !== fingerprint) {
           await record(
             { details: {}, reasonCodes: ["settings_changed"] },
             null,
           );
+        } else if (last?.verdict === "passed") {
+          await record(
+            { details: { restarted: true }, reasonCodes: ["probe_unreadable"] },
+            null,
+          );
         }
-        settingsLookedAt = true;
+        lastLookedAt = true;
       }
       await storeSessionFailures();
       await watchSessions(await checks.now());
       if (checking !== null || stopping.signal.aborted) return;
       const [last, now] = [await checks.last("docker"), await checks.now()];
       if (!dockerCheckDue({ complete, fingerprint, last, now })) return;
-      checking = check()
+      checking = check(now)
         .catch((error: unknown) => {
           if (stopping.signal.aborted) return;
           logger.warn("The Docker gate was not checked; it is tried again", {
@@ -350,6 +360,19 @@ const madeAt = ({ metadata }: Pod): number =>
   Date.parse(metadata.creationTimestamp ?? "");
 
 /**
+ * Where this process's database is, which the chart does not know. Without a
+ * host to read, its address counts as one that could not be worked out.
+ */
+export function databaseOf(url: string | undefined): ClosedService {
+  const parsed = URL.parse(url ?? "");
+  return {
+    host: parsed?.hostname.replace(/^\[|\]$/g, "") ?? "",
+    name: "database",
+    port: Number(parsed?.port) || 5432,
+  };
+}
+
+/**
  * The scheduler's isolation checks, in its loop process: the chart's check
  * read into the database, and the Docker gate kept. Null where there is
  * neither (Compose, or both off). `db` may end as soon as `stop` is called:
@@ -393,6 +416,7 @@ export function startIsolationChecks(options: {
                 client: await client,
                 config,
                 image,
+                services: [databaseOf(environment.DATABASE_URL)],
                 signal,
               }),
             complete: DOCKER_CHECK_COMPLETE,
