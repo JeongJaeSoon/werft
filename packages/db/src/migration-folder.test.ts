@@ -10,7 +10,7 @@ import {
 import { addMigration, migrationsWhere } from "./testing/migrations-through.ts";
 
 const copies: string[] = [];
-const now = new Date("2027-01-02T03:04:05Z");
+const now = new Date("2099-01-02T03:04:05Z");
 const ADD = "make one with `bun run --cwd packages/db db:generate`";
 const baseline = readBaseline(MIGRATIONS_FOLDER).tag;
 
@@ -24,7 +24,7 @@ const add = (folder: string, name: string, time: string) =>
   addMigration(folder, name, "SELECT 1;", time);
 
 const restamped = (from: string, name: string) =>
-  `run \`git mv packages/db/migrations/${from}.sql packages/db/migrations/20270102030405_${name}.sql\``;
+  `run \`git mv packages/db/migrations/${from}.sql packages/db/migrations/20990102030405_${name}.sql\``;
 
 afterEach(() => {
   for (const folder of copies.splice(0)) {
@@ -39,8 +39,8 @@ describe("migration folder", () => {
 
   test("migrations run after the baseline, by the time in their name", () => {
     const folder = copyOfMigrations();
-    const later = add(folder, "later", "20270102000000");
-    const earlier = add(folder, "earlier", "20270101000000");
+    const later = add(folder, "later", "20990102000000");
+    const earlier = add(folder, "earlier", "20990101000000");
 
     expect(migrationFolderProblems(folder, now)).toEqual([]);
     const entries = readJournal(folder);
@@ -50,8 +50,8 @@ describe("migration folder", () => {
         .slice(-2)
         .map(({ tag, when }) => [tag, new Date(when).toISOString()]),
     ).toEqual([
-      [earlier, "2027-01-01T00:00:00.000Z"],
-      [later, "2027-01-02T00:00:00.000Z"],
+      [earlier, "2099-01-01T00:00:00.000Z"],
+      [later, "2099-01-02T00:00:00.000Z"],
     ]);
   });
 
@@ -78,9 +78,9 @@ describe("migration folder", () => {
   test("a time before the baseline's, a shared one and one to come are caught", () => {
     const folder = copyOfMigrations();
     const old = add(folder, "old", "20261226193414");
-    const first = add(folder, "a_twin", "20270101000000");
-    const second = add(folder, "b_twin", "20270101000000");
-    const ahead = add(folder, "ahead", "20270102030406");
+    const first = add(folder, "a_twin", "20990101000000");
+    const second = add(folder, "b_twin", "20990101000000");
+    const ahead = add(folder, "ahead", "20990102030406");
 
     expect(migrationFolderProblems(folder, now)).toEqual([
       `${old}: its time is before ${baseline}'s, which every migration comes after; ${restamped(old, "old")}`,
@@ -91,8 +91,8 @@ describe("migration folder", () => {
 
   test("a time that does not exist and a name of other letters are caught", () => {
     const folder = copyOfMigrations();
-    const day = add(folder, "leap", "20270001000000");
-    const name = add(folder, "Add-Table", "20270101000000");
+    const day = add(folder, "leap", "20990001000000");
+    const name = add(folder, "Add-Table", "20990101000000");
 
     expect(migrationFolderProblems(folder, now)).toEqual(
       expect.arrayContaining([
