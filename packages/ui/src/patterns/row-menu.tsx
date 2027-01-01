@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 
+import { openerOf } from "../foundations/pressed.ts";
 import { Button, type ButtonProps } from "../primitives/button.tsx";
 import { Link } from "../primitives/link.tsx";
 import { MenuItem } from "../primitives/menu-item.tsx";
@@ -18,15 +19,18 @@ import {
 } from "../primitives/popover.tsx";
 
 /**
- * A Dialog's onCloseAutoFocus that gives the focus back to `opener`. Radix
+ * A Dialog's onCloseAutoFocus that gives the focus back to `opener`, or, when
+ * that left with the window it was in, to what opened that window. Radix
  * returns it only to a Dialog.Trigger, and these dialogs open from plain
  * buttons and menus, so without this it falls to <body>.
  */
 export const focusBack =
   (opener: HTMLElement | null | undefined) => (event: Event) => {
-    if (!opener?.isConnected) return;
+    let to = opener;
+    while (to && !to.isConnected) to = openerOf(to);
+    if (!to) return;
     event.preventDefault();
-    opener.focus();
+    to.focus();
   };
 
 const itemsOf = (menu: HTMLElement) =>

@@ -210,10 +210,24 @@ export async function whyNot(
 
 /** A withheld button's reason as readers get it: its description. */
 export function reasonOf(button: HTMLElement): string | undefined {
-  return (
-    document.getElementById(button.getAttribute("aria-describedby") ?? "")
-      ?.textContent ?? undefined
+  const said = (button.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .flatMap((id) => document.getElementById(id)?.textContent ?? []);
+  return said.length > 0 ? said.join(" ") : undefined;
+}
+
+/** Opens what a setting row has no room for, and hands over its window. */
+export async function rowDetails(
+  user: UserEvent,
+  row: HTMLElement,
+): Promise<HTMLElement> {
+  const button = row.querySelector<HTMLElement>(
+    "[data-slot=setting-row-below] button",
   );
+  if (!button) throw new Error("the row has nothing more to read");
+  await user.click(button);
+  const { screen } = await liveTesting();
+  return screen.findByRole("dialog");
 }
 
 interface HappyDomWindow {

@@ -1,143 +1,462 @@
+import { Check, ChevronRight, Lock, TriangleAlert } from "lucide-react";
 import {
   type ComponentProps,
+  cloneElement,
+  createContext,
+  Fragment,
   isValidElement,
   type JSX,
+  type MouseEvent,
+  type ReactElement,
   type ReactNode,
+  type RefObject,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
 } from "react";
 
 import { cn } from "../foundations/cn.ts";
-import { Field, FieldDescription, FieldLabel } from "../primitives/field.tsx";
+import { PHONE_QUERY } from "../foundations/phone-window.ts";
+import { openedBy } from "../foundations/pressed.ts";
+import { LINK_TOUCH_CLASS } from "../foundations/touch.ts";
+import { useMediaQuery } from "../foundations/use-media-query.ts";
+import { Button } from "../primitives/button.tsx";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../primitives/dialog.tsx";
+import { Field, FieldLabel } from "../primitives/field.tsx";
+import {
+  NativeSelect,
+  NativeSelectOption,
+} from "../primitives/native-select.tsx";
 import { RowListItem } from "../primitives/row-list.tsx";
-import { Switch } from "../primitives/switch.tsx";
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from "../primitives/segmented-control.tsx";
+import type { SwitchProps } from "../primitives/switch.tsx";
+import { focusBack } from "./row-menu.tsx";
 
-export type SettingRowProps = Omit<ComponentProps<"li">, "title"> & {
+/** The row's own words, in the reader's language. */
+export interface SettingRowLabels {
+  readonly on: string;
+  readonly off: string;
+  /** Opens what a row has no room for. */
+  readonly details: string;
+  readonly close: string;
+}
+const Labels = createContext<SettingRowLabels>({
+  on: "On",
+  off: "Off",
+  details: "Details",
+  close: "Close",
+});
+export const SettingRowLabelsProvider = Labels.Provider;
+
+/** One of a few, saved as it is picked. */
+export interface SettingChoice<V extends string = string> {
+  readonly value: V;
+  readonly options: readonly {
+    readonly value: V;
+    readonly label: string;
+    /** A service's logo before its name. */
+    readonly mark?: ReactNode | undefined;
+    /** The language of a label written in another than the page's. */
+    readonly lang?: string | undefined;
+    /** What it does, read where the choices are listed on a phone. */
+    readonly hint?: ReactNode | undefined;
+    readonly disabled?: boolean | undefined;
+  }[];
+  onChange(value: V): void;
+  readonly disabled?: boolean | undefined;
+  /** Being saved: keeps the focus and takes no other pick. */
+  readonly busy?: boolean | undefined;
+  /** The id of the words elsewhere that refused the last pick. */
+  readonly refusedBy?: string | undefined;
+  /** Side by side rather than in a list, for two or three always compared. */
+  readonly side?: boolean | undefined;
+}
+
+export type SettingRowProps = {
+  /** What an address and the search call the row. */
+  readonly id?: string | undefined;
   readonly title: ReactNode;
   /** A Badge after the title, outside the control's name. */
   readonly badge?: ReactNode | undefined;
+  /** One sentence. What narrows the value's meaning comes first. */
   readonly description?: ReactNode | undefined;
-  /** Lines under the description, such as a value or a time. */
+  /** Short facts after the description, on its line: a time, a count. */
   readonly meta?: ReactNode | undefined;
+  /** Only in the row's window: a notice, a link to the docs, longer words. */
+  readonly details?: ReactNode | undefined;
   /**
-   * Words for the control's state, before it. Not part of its name; hidden
-   * below 640px, and beside a switch the reader can press, which says it.
+   * What the setting is now, in a word or two. A switch the reader can press
+   * says it itself.
    */
   readonly status?: ReactNode | undefined;
+  /** What the value does not cover, in a word or two, after it: "not the shell". */
+  readonly warning?: string | undefined;
   /**
-   * One form control (Switch, NativeSelect). The title becomes its name and
-   * the description its description.
+   * Why the reader cannot change it. The control is disabled for it, and the
+   * button where `actions` is one; several, in a fragment, answer for
+   * themselves.
    */
-  readonly control?: ReactNode | undefined;
+  readonly locked?: ReactNode | undefined;
+  /** The lock is the switch's alone: the one button still works. */
+  readonly actionsStay?: boolean | undefined;
+  /** A switch. The title becomes its name and the description its description. */
+  readonly control?: ReactElement<SwitchProps> | null | undefined;
+  /** In the place of `control`. */
+  readonly choice?: SettingChoice | undefined;
   /** Buttons. They keep their own names. */
   readonly actions?: ReactNode | undefined;
   /**
-   * In a card narrower than 544px, on whatever screen, the right column goes
-   * under the text: a value at the left and its button at the right end, a
-   * dropdown or segments over the whole width. For a value beside a button and
-   * for a wide control. The width is the card's, so a narrow column on a tablet
-   * does the same.
+   * What the one button in `actions` opens says all the row does, so a phone
+   * goes straight there. Without it a row with more to say than its name opens
+   * its own window first, with the button in it.
    */
-  readonly stackOnPhone?: boolean | undefined;
+  readonly opensAll?: boolean | undefined;
+  /** What the last press came to or was refused for, on a line of its own below. */
+  readonly result?: ReactNode | undefined;
+  /**
+   * In a DangerZone, or where a screen lists what a press takes away and what
+   * it leaves: every word shows before the press, however many lines.
+   */
+  readonly danger?: boolean | undefined;
 };
 
 const TITLE = "m-0 font-medium text-control leading-5";
-const DESCRIPTION =
-  "m-0 text-pretty text-description text-muted-foreground leading-5";
+const LINE = "text-description text-muted-foreground leading-5";
+const ROW =
+  "scroll-mt-4 min-h-(--werft-setting-row-height)! py-(--werft-setting-row-padding-y)! outline-none focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2 [&:has(+[data-slot=setting-row-result])]:border-b-0!";
+
+/**
+ * The head of a card that folds, which stands among setting rows: as high as
+ * they are. With a line under its name (`data-lines`) a phone gives it 72px.
+ */
+export const FOLD_HEAD =
+  "flex min-h-(--werft-setting-row-height) w-full cursor-pointer items-center justify-between gap-3 rounded-card px-(--werft-row-padding-x) py-(--werft-setting-row-padding-y) text-left hover:bg-accent focus-visible:outline-2 focus-visible:outline-focus-ring max-md:data-lines:min-h-(--werft-phone-row-two)";
+
+const there = (node: ReactNode) =>
+  node !== undefined && node !== null && node !== false && node !== "";
 
 // A control keeps an id its caller gave it, so the title must point there
 // instead of at the Field's generated one.
-function ownId(control: ReactNode): string | undefined {
-  if (!isValidElement<{ id?: unknown }>(control)) return undefined;
-  return typeof control.props.id === "string" ? control.props.id : undefined;
-}
+const ownId = (control: ReactNode) =>
+  isValidElement<{ id?: unknown }>(control) &&
+  typeof control.props.id === "string"
+    ? control.props.id
+    : undefined;
 
-/** A switch that can be pressed shows its own state; a disabled one looks alike. */
-function saysItself(control: ReactNode): boolean {
+const isBusy = (props: { "aria-disabled"?: unknown }) =>
+  props["aria-disabled"] === true || props["aria-disabled"] === "true";
+
+type Press = {
+  readonly onClick?: (event: MouseEvent<HTMLElement>) => void;
+  readonly reason?: ReactNode;
+  readonly disabled?: boolean;
+  readonly asChild?: boolean;
+  readonly children?: ReactNode;
+  /** What its press is doing, or that one is under way. */
+  readonly busy?: unknown;
+  readonly "aria-describedby"?: string | undefined;
+  readonly "aria-disabled"?: unknown;
+};
+const buttonOf = ({
+  actions,
+  actionsStay,
+}: Pick<SettingRowProps, "actions" | "actionsStay">) =>
+  !actionsStay && isValidElement<Press>(actions) && actions.type !== Fragment
+    ? actions
+    : undefined;
+
+/**
+ * One setting in a `RowList variant="joined"`, or one action in a DangerZone.
+ * Every row is as high as the next (`--werft-setting-row-height`), whatever
+ * it holds: on a PC the name over one line of description, with the value and
+ * its control at the right; on a phone the name, what it is now and ›, pressed
+ * as a whole. What does not fit is read in the row's window. Only a danger
+ * row's height follows its words. A screen passes no height and no padding.
+ */
+export function SettingRow(props: SettingRowProps): JSX.Element {
+  const phone = useMediaQuery(PHONE_QUERY, false);
+  const reasonId = useId();
+  const button = buttonOf(props);
+  const reason = there(props.locked) ? props.locked : button?.props.reason;
+  const withheld = there(props.locked);
+  const describe = (own: string | undefined) =>
+    [own, withheld && reasonId].filter(Boolean).join(" ") || undefined;
+  const row = {
+    ...props,
+    locked: reason,
+    control:
+      props.control && withheld
+        ? cloneElement(props.control, {
+            disabled: true,
+            "aria-describedby": describe(
+              props.control.props["aria-describedby"],
+            ),
+          })
+        : props.control,
+    actions:
+      button && withheld
+        ? cloneElement(button, {
+            disabled: true,
+            "aria-describedby": describe(button.props["aria-describedby"]),
+          })
+        : props.actions,
+  };
   return (
-    isValidElement<{ disabled?: unknown }>(control) &&
-    control.type === Switch &&
-    !control.props.disabled
+    <>
+      {phone ? (
+        <PhoneRow {...row} />
+      ) : (
+        <WideRow {...row} reasonId={withheld ? reasonId : undefined} />
+      )}
+      {there(props.result) ? (
+        <li
+          data-slot="setting-row-result"
+          // No room for a live region that waits here empty, nor for a refusal
+          // whose note floats beside its button.
+          className="px-(--werft-row-padding-x) py-(--werft-setting-row-padding-y) empty:py-0 has-[>.sr-only:only-child]:py-0 [&:has(>:only-child:empty)]:py-0"
+        >
+          {props.result}
+        </li>
+      ) : null}
+    </>
   );
 }
 
-/**
- * One setting in a `RowList variant="joined"`, or one action in a
- * DangerZone: title and description on the left, the control or buttons on
- * the right. At every width the text keeps to its column and the right
- * column is centred on the whole row; nothing drops under the text unless the
- * row sets `stackOnPhone` (styles.css lays it out). The status words drop out
- * below 640px, since the control's own state says the same.
- */
-export function SettingRow({
+/** The lock and the warning stand before the value they are about. */
+function ValueMarks({
+  locked,
+  warning,
+}: Pick<SettingRowProps, "locked" | "warning">) {
+  return (
+    <>
+      {warning ? (
+        <TriangleAlert
+          aria-hidden="true"
+          className="size-4 shrink-0 text-(color:--werft-tone-caution-fg)"
+        />
+      ) : null}
+      {there(locked) ? (
+        <Lock
+          data-slot="setting-row-lock"
+          aria-hidden="true"
+          className="size-3.5 shrink-0 text-muted-foreground"
+        />
+      ) : null}
+    </>
+  );
+}
+
+function WideRow({
+  id,
   title,
   badge,
   description,
   meta,
+  details,
   status: words,
+  warning,
+  locked,
   control,
+  choice,
   actions,
-  stackOnPhone = false,
-  className,
-  ...props
-}: SettingRowProps): JSX.Element {
-  const status = saysItself(control) ? null : words;
-  const labelled = control !== undefined && control !== null;
-  const below = Boolean(description) || (meta !== undefined && meta !== null);
+  danger = false,
+  reasonId,
+}: SettingRowProps & {
+  /** What the disabled control is described by. */
+  readonly reasonId: string | undefined;
+}): JSX.Element {
+  const labels = useContext(Labels);
+  // A name a person typed may be as long as a description.
+  const name = useRef<HTMLSpanElement>(null);
+  const line = useRef<HTMLSpanElement>(null);
+  const lineId = useId();
+  const opener = useRef<HTMLButtonElement>(null);
+  const [cut, setCut] = useState(false);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    const nodes = [name.current, line.current].filter((node) => node !== null);
+    const look = () =>
+      setCut(nodes.some((node) => node.scrollWidth > node.clientWidth));
+    look();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(look);
+    for (const node of nodes) watch.observe(node);
+    return () => watch.disconnect();
+  });
+  // A switch that can be pressed shows its own state; a disabled one looks alike.
+  const status = control && !control.props.disabled ? null : words;
+  const labelled = there(control) || (choice !== undefined && !choice.side);
+  const facts = there(description) || there(meta);
+  // Alone, the reason has the line to itself.
+  const reasonOnLine = !facts && there(locked);
+  const more =
+    !danger && (cut || there(details) || (there(locked) && !reasonOnLine));
+  // The line describes the control by its id: not as a FieldDescription, whose
+  // <p> could not hold every `meta`.
+  const describe = (...rest: (string | undefined)[]) =>
+    [facts && lineId, ...rest].filter(Boolean).join(" ") || undefined;
+  const said = (
+    <>
+      {description}
+      {there(description) && there(meta) ? " · " : null}
+      {meta}
+      {reasonOnLine ? locked : null}
+    </>
+  );
   const body = (
     <>
-      <span className="col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-2 self-center leading-5">
-        {labelled ? (
-          <FieldLabel htmlFor={ownId(control)} className={TITLE}>
-            {title}
-          </FieldLabel>
-        ) : (
-          <span className={TITLE}>{title}</span>
+      <span
+        className={cn(
+          "col-start-1 row-start-1 flex min-w-0 items-center gap-2 self-center leading-5 *:shrink-0",
+          danger && "flex-wrap",
         )}
+      >
+        <span
+          ref={name}
+          className={cn(
+            "min-w-0 shrink!",
+            danger ? "wrap-anywhere" : "truncate [&>label]:inline",
+          )}
+        >
+          {labelled ? (
+            <FieldLabel htmlFor={ownId(control)} className={TITLE}>
+              {title}
+            </FieldLabel>
+          ) : (
+            <span className={TITLE}>{title}</span>
+          )}
+        </span>
         {badge}
       </span>
-      {below ? (
+      {facts || more || reasonOnLine ? (
         <span
           data-slot="setting-row-below"
-          // Beside the control, a long address must break, not run under it.
-          className="col-start-1 row-start-2 flex min-w-0 flex-col gap-[var(--werft-row-line-gap)] wrap-anywhere leading-4 max-md:leading-5"
+          className={cn(
+            "col-start-1 row-start-2 flex min-w-0 items-center gap-2",
+            LINE,
+          )}
         >
-          {description ? (
-            labelled ? (
-              <FieldDescription className={cn(DESCRIPTION, "mt-0!")}>
-                {description}
-              </FieldDescription>
-            ) : (
-              <p className={DESCRIPTION}>{description}</p>
-            )
+          <span
+            ref={line}
+            id={lineId}
+            className={cn(
+              "min-w-0",
+              danger
+                ? "text-pretty wrap-anywhere"
+                : // A <wbr> would end the line in spite of `truncate`.
+                  "truncate [&_*:not([hidden],wbr)]:inline [&_wbr]:hidden",
+            )}
+          >
+            {said}
+          </span>
+          {more ? (
+            <>
+              <button
+                ref={opener}
+                type="button"
+                // Read from its parts, the name gets a space before the colon.
+                aria-label={
+                  typeof title === "string"
+                    ? `${labels.details}: ${title}`
+                    : undefined
+                }
+                className={cn(
+                  LINK_TOUCH_CLASS,
+                  "shrink-0 cursor-pointer rounded-xs text-link hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring",
+                )}
+                onClick={() => setOpen(true)}
+              >
+                {labels.details}
+                <span className="sr-only">: {title}</span>
+              </button>
+              <RowWindow
+                open={open}
+                onOpenChange={setOpen}
+                opener={opener}
+                title={title}
+                description={description}
+                meta={meta}
+                details={details}
+                locked={locked}
+              />
+            </>
           ) : null}
-          {meta}
         </span>
       ) : null}
-      {labelled || status || actions ? (
+      {labelled ||
+      choice ||
+      there(status) ||
+      warning ||
+      there(actions) ||
+      there(locked) ? (
         <div
           data-slot="setting-row-end"
-          data-stack={stackOnPhone || undefined}
           className={cn(
             // The 2px more keeps a menu's 44px off the switch beside it. A
             // control is taller than the words; the row keeps their height.
-            "col-start-2 row-start-1 -my-1 flex flex-wrap items-center justify-end gap-2 self-center max-lg:gap-3",
-            below && "row-span-2",
+            "col-start-2 row-start-1 -my-1 flex items-center justify-end gap-2 self-center max-lg:gap-3",
+            (facts || more || reasonOnLine) && "row-span-2",
           )}
         >
-          {status ? <span className="hidden sm:contents">{status}</span> : null}
-          {control}
+          <ValueMarks locked={locked} warning={warning} />
+          {there(status) || warning ? (
+            <span
+              data-slot="setting-row-value"
+              // Two lines fit the row; what a person typed may be longer, and
+              // is whole where it is changed.
+              className={cn(
+                LINE,
+                "wrap-anywhere line-clamp-2 max-w-80 text-right",
+              )}
+            >
+              {status}
+              {warning && there(status) ? ` (${warning})` : warning}
+            </span>
+          ) : null}
+          {control
+            ? cloneElement(control, {
+                "aria-describedby": describe(control.props["aria-describedby"]),
+              })
+            : null}
+          {choice ? (
+            <WideChoice
+              choice={choice}
+              title={title}
+              locked={locked}
+              describedBy={describe(choice.refusedBy, reasonId)}
+            />
+          ) : null}
           {actions}
+          {reasonId ? (
+            <span id={reasonId} hidden>
+              {locked}
+            </span>
+          ) : null}
         </div>
       ) : null}
     </>
   );
   return (
     <RowListItem
-      data-slot="setting-row"
+      id={id}
+      tabIndex={id === undefined ? undefined : -1}
+      data-slot={danger ? "danger-zone-row" : "setting-row"}
       className={cn(
+        ROW,
         "grid grid-cols-[minmax(0,1fr)_auto] content-center items-center gap-y-[var(--werft-row-line-gap)]",
-        className,
       )}
-      {...props}
     >
       {labelled ? (
         // The Field only lends its ids; its children lay out in the row.
@@ -148,5 +467,368 @@ export function SettingRow({
         body
       )}
     </RowListItem>
+  );
+}
+
+function WideChoice({
+  choice: { value, options, onChange, disabled, busy, refusedBy, side },
+  title,
+  locked,
+  describedBy,
+}: {
+  readonly choice: SettingChoice;
+  readonly title: ReactNode;
+  readonly locked: ReactNode;
+  readonly describedBy: string | undefined;
+}) {
+  const off = disabled || there(locked);
+  if (side)
+    return (
+      <SegmentedControl
+        aria-label={typeof title === "string" ? title : ""}
+        aria-busy={busy || undefined}
+        aria-describedby={describedBy}
+        value={value}
+        onValueChange={(next) => {
+          if (!busy && next !== value) onChange(next);
+        }}
+      >
+        {options.map((option) => (
+          <SegmentedControlItem
+            key={option.value}
+            value={option.value}
+            lang={option.lang}
+            disabled={off || option.disabled}
+            aria-disabled={busy || undefined}
+          >
+            {option.label}
+          </SegmentedControlItem>
+        ))}
+      </SegmentedControl>
+    );
+  return (
+    <NativeSelect
+      value={value}
+      mark={options.find((option) => option.value === value)?.mark}
+      // A long choice is whole in the list it opens.
+      className="max-w-80"
+      disabled={off}
+      aria-disabled={busy || undefined}
+      aria-invalid={refusedBy !== undefined || undefined}
+      aria-describedby={describedBy}
+      onChange={(event) => {
+        if (!busy) onChange(event.target.value);
+      }}
+    >
+      {options.map((option) => (
+        <NativeSelectOption
+          key={option.value}
+          value={option.value}
+          lang={option.lang}
+          disabled={option.disabled}
+        >
+          {option.label}
+        </NativeSelectOption>
+      ))}
+    </NativeSelect>
+  );
+}
+
+/** A switch is a choice of two where it is read before it is pressed. */
+function choiceOf(
+  { control, choice }: Pick<SettingRowProps, "control" | "choice">,
+  labels: SettingRowLabels,
+): SettingChoice | undefined {
+  if (!control) return choice;
+  const { checked, disabled, onCheckedChange } = control.props;
+  return {
+    value: checked ? "on" : "off",
+    options: [
+      { value: "on", label: labels.on },
+      { value: "off", label: labels.off },
+    ],
+    onChange: (next) => onCheckedChange?.(next === "on"),
+    disabled,
+    busy: isBusy(control.props),
+  };
+}
+
+function PhoneRow({
+  id,
+  title,
+  badge,
+  description,
+  meta,
+  details,
+  status,
+  warning,
+  locked,
+  actions,
+  opensAll = false,
+  danger = false,
+  ...rest
+}: SettingRowProps): JSX.Element {
+  const ids = useId();
+  const labels = useContext(Labels);
+  const opener = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const choice = choiceOf(rest, labels);
+  const button = buttonOf({ actions, actionsStay: rest.actionsStay });
+  const shut =
+    there(locked) ||
+    button?.props.disabled === true ||
+    (button !== undefined &&
+      (isBusy(button.props) || Boolean(button.props.busy)));
+  const says = there(description) || there(meta) || there(details);
+  const straight =
+    !choice && !shut && (!says || opensAll || danger) ? button : undefined;
+  const link =
+    straight?.props.asChild &&
+    isValidElement<ComponentProps<"a">>(straight.props.children)
+      ? straight.props.children
+      : undefined;
+  const press = straight?.props.onClick;
+  const opens =
+    link !== undefined ||
+    press !== undefined ||
+    choice !== undefined ||
+    there(actions) ||
+    says ||
+    there(locked);
+  const picked =
+    // What a switch is fixed at has words of its own: "always on".
+    rest.control && !rest.control.props.disabled
+      ? undefined
+      : there(status)
+        ? status
+        : undefined;
+  const chosen =
+    picked === undefined
+      ? choice?.options.find((one) => one.value === choice.value)
+      : undefined;
+  const value = picked ?? chosen?.label;
+  const over = {
+    "data-slot": "setting-row-press",
+    "aria-labelledby": `${ids}-title ${ids}-value`,
+    ...(danger && { "aria-describedby": `${ids}-description` }),
+    className:
+      "absolute inset-0 cursor-pointer rounded-none focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2",
+  };
+  return (
+    <RowListItem
+      id={id}
+      tabIndex={id === undefined ? undefined : -1}
+      data-slot={danger ? "danger-zone-row" : "setting-row"}
+      className={cn(
+        ROW,
+        "relative flex-nowrap",
+        // Two lines fit the row's height; only a danger row's grows with them.
+        !danger && "py-0!",
+        opens && "has-[>[data-slot=setting-row-press]:active]:bg-hover",
+      )}
+    >
+      <span className="flex min-w-0 flex-1 flex-col gap-[var(--werft-row-line-gap)]">
+        {/* A badge with no room beside the name goes under it. */}
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+          <span
+            id={`${ids}-title`}
+            // Broken only between phrases, a Japanese name can need a third line.
+            className={cn(
+              TITLE,
+              "line-clamp-2 min-w-0 wrap-anywhere [:lang(ja)_&]:break-normal",
+            )}
+          >
+            {title}
+          </span>
+          {badge}
+        </span>
+        {danger ? (
+          <span
+            id={`${ids}-description`}
+            className={cn(LINE, "text-pretty wrap-anywhere")}
+          >
+            {description}
+            {there(meta) ? <span className="block">{meta}</span> : null}
+          </span>
+        ) : null}
+      </span>
+      <span
+        id={`${ids}-value`}
+        data-slot="setting-row-value"
+        className={cn(
+          LINE,
+          "wrap-anywhere flex max-w-1/2 shrink-0 items-center justify-end gap-1 text-right",
+        )}
+      >
+        <ValueMarks locked={locked} warning={warning} />
+        {chosen?.mark}
+        {there(value) || warning ? (
+          <span lang={chosen?.lang} className="line-clamp-2 min-w-0">
+            {value}
+            {warning && there(value) ? ` (${warning})` : warning}
+          </span>
+        ) : null}
+      </span>
+      {opens ? (
+        <ChevronRight
+          aria-hidden="true"
+          className="-mr-1 size-4 shrink-0 text-muted-foreground"
+        />
+      ) : null}
+      {link ? (
+        cloneElement(link, over, <span className="sr-only">{title}</span>)
+      ) : opens ? (
+        <button
+          ref={opener}
+          type="button"
+          {...over}
+          onClick={press ?? (() => setOpen(true))}
+        />
+      ) : null}
+      {opens && !link && !press ? (
+        <RowWindow
+          open={open}
+          onOpenChange={setOpen}
+          opener={opener}
+          title={title}
+          description={description}
+          meta={meta}
+          details={details}
+          locked={locked}
+          // Nothing there looks as if it could be changed.
+          choice={there(locked) ? undefined : choice}
+          actions={there(locked) && button ? undefined : actions}
+        />
+      ) : null}
+    </RowListItem>
+  );
+}
+
+/**
+ * A press whose answer is on the page or in a window of its own, so the row's
+ * goes; not one that only opens a menu. That window stands beside the row, not
+ * inside `actions`, or it would go too.
+ */
+function pressedToGo({ target, currentTarget }: MouseEvent): boolean {
+  const pressed =
+    target instanceof Element && target.closest("button,a,[role=menuitem]");
+  return (
+    pressed instanceof HTMLElement &&
+    // React also hears the presses in a window one of these opened; closing
+    // then would take that window away with its save under way.
+    (currentTarget.contains(pressed) ||
+      pressed.getAttribute("role") === "menuitem") &&
+    !pressed.hasAttribute("aria-haspopup") &&
+    // A copy is answered on its own button.
+    !pressed.closest("[data-slot=copy-button]") &&
+    !pressed.matches(":disabled,[aria-disabled=true]")
+  );
+}
+
+/** What the row has no room for, and on a phone what is done there. */
+function RowWindow({
+  open,
+  onOpenChange,
+  opener,
+  title,
+  description,
+  meta,
+  details,
+  locked,
+  choice,
+  actions,
+}: Pick<
+  SettingRowProps,
+  "title" | "description" | "meta" | "details" | "locked" | "choice" | "actions"
+> & {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly opener: RefObject<HTMLButtonElement | null>;
+}) {
+  const labels = useContext(Labels);
+  const close = () => onOpenChange(false);
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        ref={(dialog: HTMLElement | null) => {
+          if (dialog && opener.current) openedBy(dialog, opener.current);
+        }}
+        onCloseAutoFocus={(event) => focusBack(opener.current)(event)}
+        {...(!there(description) && { "aria-describedby": undefined })}
+      >
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          {there(description) ? (
+            <DialogDescription>{description}</DialogDescription>
+          ) : null}
+        </DialogHeader>
+        {there(meta) || there(details) || there(locked) ? (
+          <div className={cn("flex min-w-0 flex-col gap-2", LINE)}>
+            {there(meta) ? <div>{meta}</div> : null}
+            {details}
+            {there(locked) ? (
+              <p className="m-0">
+                <Lock
+                  aria-hidden="true"
+                  className="mr-1 inline size-4 align-text-bottom"
+                />
+                {locked}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+        {choice ? (
+          <ul className="m-0 flex list-none flex-col rounded-card p-0 shadow-card">
+            {choice.options.map((option) => {
+              const on = option.value === choice.value;
+              return (
+                <li key={option.value} className="border-b last:border-b-0">
+                  <button
+                    type="button"
+                    lang={option.lang}
+                    aria-pressed={on}
+                    disabled={choice.disabled || option.disabled}
+                    aria-disabled={choice.busy || undefined}
+                    className="flex min-h-12 w-full cursor-pointer items-center justify-between gap-3 px-4 py-2 text-left text-control focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2 active:bg-hover disabled:cursor-not-allowed disabled:text-muted-foreground"
+                    onClick={() => {
+                      if (choice.busy) return;
+                      close();
+                      if (!on) choice.onChange(option.value);
+                    }}
+                  >
+                    {option.mark}
+                    <span className="flex min-w-0 flex-1 flex-col gap-[var(--werft-row-line-gap)] wrap-anywhere">
+                      {option.label}
+                      {there(option.hint) ? (
+                        <span className={LINE}>{option.hint}</span>
+                      ) : null}
+                    </span>
+                    {on ? (
+                      <Check aria-hidden="true" className="size-4 shrink-0" />
+                    ) : null}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+        {there(actions) ? (
+          // biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: it only hears the presses of the buttons in it
+          <div
+            className="flex flex-wrap items-center gap-2"
+            onClick={(event) => {
+              if (pressedToGo(event)) close();
+            }}
+          >
+            {actions}
+          </div>
+        ) : null}
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={close}>
+            {labels.close}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
