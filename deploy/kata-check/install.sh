@@ -98,8 +98,7 @@ metadata:
   name: gvisor
 handler: runsc
 EOF
-# Calico as released applies no policy to IPv6, link-local included, and the
-# Docker check tries the node there too.
+# The Docker check tries the node over IPv6 too: Calico applies policy there.
 kubectl -n kube-system set env daemonset/calico-node FELIX_IPV6SUPPORT=true
 kubectl -n kube-system rollout status daemonset/calico-node --timeout=300s
 

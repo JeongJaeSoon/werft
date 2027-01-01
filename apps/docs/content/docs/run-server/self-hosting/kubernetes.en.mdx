@@ -346,7 +346,7 @@ Use different names for the two values. If they are the same, or break the Kuber
 
 On EKS, gVisor needs containerd 2.0 or later on the nodes and cannot be used on Fargate. Kata Containers needs instances with nested virtualization turned on or bare metal (`.metal`) instances. Nested virtualization is turned on when you launch the instance.
 
-Before turning either on, run a session with a real repository on a trial cluster. We have not yet tested a worker running on real `runsc` or Kata Containers, and Werft does not tell you which tools fail.
+Before turning either on, run a session with a real repository on a trial cluster. We have only tested that a session on gVisor answers with a fake model, on a trial k3s cluster. We have not yet tested sessions in a dedicated VM, work on a real repository, or managed clusters, and Werft does not tell you which tools fail.
 
 - **What gets slower**: work that opens many files, such as git clone, package installs, and builds.
 - **What may not work**: gVisor does not support every feature, for example io_uring, eBPF, and kernel modules. Browsers that use their own sandbox may need extra settings.
