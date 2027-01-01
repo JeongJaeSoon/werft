@@ -71,7 +71,7 @@ For a restore you will run in production, go in this order.
 3. Restore while the original bucket can be read. The restore copies the deletion records to the new bucket.
 4. Before you start the services, run [the command that starts the days over](#restart-days).
 5. Start the API. Check the API log for records it could not apply. If there is a warning or error naming a record, check in the console whether that conversation shows again, and hide it.
-6. Schedule again the conversations you still want deleted. Find hidden ones under **Sessions > Hidden conversations**, and the others by their menu or link.
+6. Check the scheduled conversation deletions. A restore calls them all off. The primary owner looks for any left under **Sessions > Hidden conversations** and schedules the needed ones again. Find conversations that are not hidden by their menu or link.
 7. If you had removed a Slack app and installed it again, install it again right away. Once its cleanup day passes, that app's conversations are deleted. With a backup made while the app was removed, install it before you start `reconciler`.
 
 If you restored with an older release whose `scripts/restore.sh --help` has no `--allow-missing-deletions`, these records are not copied. Before you start the API, copy them yourself from a checkout of the release you will run. First put AWS credentials that can read and write both buckets in the environment.
@@ -92,7 +92,7 @@ Start the API if both commands print the same count. If an installation has [mov
 Run this once after you restore the database and before you start the services. The days start over in a database put back from a snapshot or a point in time too.
 
 - [Unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) starts over from the notice. The sessions it had hidden show again.
-- Every scheduled conversation deletion is called off, and each conversation goes back to how it was before someone pressed delete. The primary owner is told.
+- As in a restore from a backup file, every scheduled conversation deletion is called off, and each conversation goes back to how it was before someone pressed delete. The primary owner is told.
 
 `--dry-run` only shows what would start over and how many. Check it, then run the command without it. You can run it twice, but deletions scheduled in between are called off too.
 
@@ -183,6 +183,7 @@ To put the database back, go in this order.
 3. Put RDS back and point the installation at that database.
 4. Run [the command that starts the days over](#restart-days).
 5. Scale the four Deployments back up. The others do not become `Ready` until the API has deleted that content again.
+6. Check the scheduled conversation deletions. A restore calls them all off. The primary owner looks for any left under **Sessions > Hidden conversations** and schedules the needed ones again. Find conversations that are not hidden by their menu or link.
 
 Set schedules and rules like this.
 
