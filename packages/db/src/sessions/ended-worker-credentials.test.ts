@@ -93,7 +93,7 @@ const REFUSED = {
   provider: "invalid_token",
   forward: "invalid_token",
   packages: null,
-};
+} as const;
 
 describe("the worker tokens that ended", () => {
   test("go seven days after they expired or were revoked, whichever came first; a live one and one that ended since stay", async () => {
