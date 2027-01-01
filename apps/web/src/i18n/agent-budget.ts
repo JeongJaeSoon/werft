@@ -20,6 +20,8 @@ export const agentBudgetKo = {
   "agentBudget.amount.hint": "0이면 누가 불러도 움직이지 않습니다.",
   "agentBudget.amount.invalid":
     "0부터 {max}까지의 금액을 적으세요. 센트는 두 자리까지 됩니다.",
+  "agentBudget.amount.small":
+    "이 금액으로는 한 번도 부르지 못할 수 있습니다(한 번에 최대 약 {amount}).",
   "agentBudget.toZero.title": "{agent}의 월 예산을 $0으로 바꿀까요?",
   "agentBudget.toZero.stops":
     "새 일을 시작하지 않습니다. 누가 불러도 같습니다.",
@@ -56,6 +58,8 @@ export const agentBudgetEn: Record<keyof typeof agentBudgetKo, string> = {
   "agentBudget.amount.hint": "At 0 the agent does not run for anyone.",
   "agentBudget.amount.invalid":
     "Enter an amount from 0 to {max}, with up to two decimals.",
+  "agentBudget.amount.small":
+    "This may not cover even one call (up to about {amount} each).",
   "agentBudget.toZero.title": "Set the monthly budget of {agent} to $0?",
   "agentBudget.toZero.stops": "It starts nothing new, whoever calls it.",
   "agentBudget.toZero.sessions":
@@ -93,6 +97,8 @@ export const agentBudgetJa: Record<keyof typeof agentBudgetKo, string> = {
   "agentBudget.amount.hint": "0の間は、誰が呼び出しても動きません。",
   "agentBudget.amount.invalid":
     "0から{max}までの金額を小数点以下2桁までで入力してください。",
+  "agentBudget.amount.small":
+    "この金額では1回も呼び出せないことがあります(1回で最大約{amount})。",
   "agentBudget.toZero.title": "{agent} の月間予算を$0にしますか？",
   "agentBudget.toZero.stops": "誰が呼び出しても、新しい作業を始めません。",
   "agentBudget.toZero.sessions":

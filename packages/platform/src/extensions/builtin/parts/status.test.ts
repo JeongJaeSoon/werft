@@ -134,6 +134,7 @@ const budgetOf = (
   limit: { costUsd },
   revision: null,
   unpricedModel: null,
+  turnCallUsd: null,
   usage: {
     periodStart: "2026-12-01",
     timeZone: "UTC",

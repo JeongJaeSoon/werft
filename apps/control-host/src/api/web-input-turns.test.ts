@@ -24,6 +24,7 @@ import {
   personTurnToolDefinitions,
   priceProviderUsage,
   type QueuedConversationTurn,
+  turnCallUsdOf,
   type WebInputTurnRequest,
   type WebInputTurnRetryRequests,
   type WebInputTurnStart,
@@ -442,59 +443,88 @@ describe("a web input's turn start over the store", () => {
     ).rows[0]?.n;
   }
 
+  /** The input's turn by an agent on `named`, and what its first model call is told. */
+  async function firstCall(asked: WebInputTurnRequest, named: string) {
+    const connections = {
+      anthropic: testConnection({ models: [named], network: "public" }),
+    };
+    const queued: QueuedConversationTurn[] = [];
+    const store = schema.createPostgresConversationCalls(db);
+    const turns = createWebInputConversationTurns({
+      calls: createConversationCalls({ store, catalog: { connections } }),
+      queue: {
+        async enqueue(turn) {
+          queued.push(turn);
+          return "queued";
+        },
+      },
+      agents: {
+        get: async () => ({
+          agent: { status: "active", dm_enabled: true },
+          active_settings: {
+            ...release,
+            runtime_config_snapshot: { model: named },
+          },
+        }),
+      } as never,
+      rollouts: { rolloutOf: (place) => schema.rolloutOf(db, place) },
+      catalog: { connections },
+      runtimeKinds: ["claude_agent_sdk"],
+    });
+    expect(await turns.start(asked)).toMatchObject({ outcome: "queued" });
+    const [turn] = queued;
+
+    const gateway = createWorkerGateway({
+      work: {} as WorkerUnitOfWork,
+      catalog: { connections, repositories: {} },
+      checkpoints: acceptAllCheckpoints,
+      meteredCalls: conversationCallGates(store),
+      settingsCaughtUp: async () => {},
+      options: {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        leaseTtlMs: 30_000,
+      },
+    });
+    const { auth } = turn?.provider ?? {};
+    if (auth?.kind !== "egress_token") throw new Error("no permit");
+    const exchangeId = randomUUID();
+    const answer = await gateway.authorizeMeteredCallEgress({
+      token: auth.token,
+      exchange_id: exchangeId,
+    });
+    return { turn, gateway, exchangeId, answer };
+  }
+
+  test("a budget of what one call may cost lets none through, and a little more lets it through", async () => {
+    const model = MODEL_OF_FAMILY.haiku as string;
+    const call = turnCallUsdOf(model) ?? Number.NaN;
+    expect(call).toBeGreaterThan(0);
+    for (const [limitUsd, lets] of [
+      [call, false],
+      [call + 0.01, true],
+    ] as const) {
+      const asked = await world("on", "active");
+      await client.query(
+        "UPDATE budget_limits SET cost_usd = $1 WHERE subject_id = $2",
+        [limitUsd, asked.agentId],
+      );
+      const { answer } = await firstCall(asked, model);
+      expect(answer !== null && "call_id" in answer, `${limitUsd}`).toBe(lets);
+    }
+  });
+
   test.each(Object.entries(MODEL_OF_FAMILY))(
     "a turn of an agent on %s is granted, reserved and settled as %s, out of its budget",
     async (family, model) => {
       const asked = await world("on", "active");
       await agentBudgetStands(db, asked, "nearly", 1_000);
-      const connections = {
-        anthropic: testConnection({ models: [family], network: "public" }),
-      };
-      const queued: QueuedConversationTurn[] = [];
-      const store = schema.createPostgresConversationCalls(db);
-      const turns = createWebInputConversationTurns({
-        calls: createConversationCalls({ store, catalog: { connections } }),
-        queue: {
-          async enqueue(turn) {
-            queued.push(turn);
-            return "queued";
-          },
-        },
-        agents: {
-          get: async () => ({
-            agent: { status: "active", dm_enabled: true },
-            active_settings: {
-              ...release,
-              runtime_config_snapshot: { model: family },
-            },
-          }),
-        } as never,
-        rollouts: { rolloutOf: (place) => schema.rolloutOf(db, place) },
-        catalog: { connections },
-        runtimeKinds: ["claude_agent_sdk"],
-      });
-      expect(await turns.start(asked)).toMatchObject({ outcome: "queued" });
-      const [turn] = queued;
+      const {
+        turn,
+        gateway,
+        exchangeId,
+        answer: granted,
+      } = await firstCall(asked, family);
       expect(turn?.model).toBe(model);
-
-      const gateway = createWorkerGateway({
-        work: {} as WorkerUnitOfWork,
-        catalog: { connections, repositories: {} },
-        checkpoints: acceptAllCheckpoints,
-        meteredCalls: conversationCallGates(store),
-        settingsCaughtUp: async () => {},
-        options: {
-          sessionBudget: { costUsd: 1_000, tokens: null },
-          leaseTtlMs: 30_000,
-        },
-      });
-      const { auth } = turn?.provider ?? {};
-      if (auth?.kind !== "egress_token") throw new Error("no permit");
-      const exchangeId = randomUUID();
-      const granted = await gateway.authorizeMeteredCallEgress({
-        token: auth.token,
-        exchange_id: exchangeId,
-      });
       if (granted === null || !("call_id" in granted)) {
         throw new Error(`not granted: ${JSON.stringify(granted)}`);
       }

@@ -3,7 +3,6 @@ import {
   type AgentBudgetStore,
   agentBudgetOf,
   budgetTakesWork,
-  modelHasPrice,
   type SetAgentBudgetLimitResult,
 } from "@werft-ai/platform";
 import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
@@ -15,6 +14,7 @@ import {
   budgetLimitRowOf,
   budgetUsageOf,
   connectionRatesColumn,
+  modelPriceOf,
   saveBudgetLimit,
   toStoredCost,
 } from "../limits/index.ts";
@@ -151,11 +151,7 @@ async function budgetIn(
   return {
     limit,
     revision: row?.revision ?? null,
-    unpricedModel:
-      agent.model === null ||
-      modelHasPrice(agent.model, agent.rates ?? undefined)
-        ? null
-        : agent.model,
+    ...modelPriceOf(agent.model, agent.rates),
     usage: {
       ...usage,
       costUsd: {

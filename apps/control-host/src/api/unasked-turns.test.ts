@@ -28,6 +28,7 @@ import {
   OVERHEARD_FRESH_MS,
   runReplyJudgments,
   SecretKey,
+  TURN_MAX_TOKENS,
   UNTOLD_TURN_TAKE_MS,
   type UnsolicitedTurnRequest,
 } from "@werft-ai/platform";
@@ -35,7 +36,6 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createUnsolicitedConversationTurns,
-  TURN_MAX_TOKENS,
   TURN_TAKE_MS,
 } from "./conversation-runtime.ts";
 

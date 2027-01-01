@@ -39,13 +39,11 @@ import {
   type SecretBox,
   type SessionCatalog,
   storedRuntimeRuns,
-} from "@werft-ai/platform";
-import { installedRuntimeKinds } from "../api/catalog-config.ts";
-import {
   TURN_MAX_REQUEST_BYTES,
   TURN_MAX_TOKENS,
-  TURN_TAKE_MS,
-} from "../api/conversation-runtime.ts";
+} from "@werft-ai/platform";
+import { installedRuntimeKinds } from "../api/catalog-config.ts";
+import { TURN_TAKE_MS } from "../api/conversation-runtime.ts";
 import {
   agentSlackBotToken,
   createSlackBotApi,

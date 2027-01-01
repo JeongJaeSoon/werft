@@ -12,6 +12,7 @@ const budget = (costUsd: number, stopped: boolean): Budget => ({
   limit: { costUsd },
   revision: "1",
   unpricedModel: null,
+  turnCallUsd: null,
   usage: {
     periodStart: "2026-12-01",
     timeZone: "UTC",

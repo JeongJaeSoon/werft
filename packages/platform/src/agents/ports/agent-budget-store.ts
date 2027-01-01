@@ -38,6 +38,8 @@ export type AgentBudgetRead = AgentBudgetLimitRead & {
   usage: AgentBudgetUsage;
   /** The active release's model when nothing prices it. */
   unpricedModel: string | null;
+  /** What a turn's call on that model reserves (turnCallUsdOf). */
+  turnCallUsd: number | null;
 };
 
 /** One agent of the workspace's list, read as `get` reads it. */

@@ -214,7 +214,6 @@ export const baseline: Baseline = {
     "packages/db/src/agents/agent-budget.ts -> packages/db/src/sessions/index.ts",
     "packages/db/src/agents/agent-budget.ts -> packages/db/src/sessions/provider-usage.ts",
     "packages/db/src/agents/agent-budget.ts -> packages/platform/src/limits/budget-accounts.ts",
-    "packages/db/src/agents/agent-budget.ts -> packages/platform/src/limits/model-prices.ts",
     "packages/db/src/agents/agent-deletion.ts -> packages/contracts/src/worker-protocol/turn-reasons.ts",
     "packages/db/src/agents/agent-deletion.ts -> packages/db/src/sessions/emergency-stop.ts",
     "packages/db/src/agents/agent-deletion.ts -> packages/db/src/sessions/index.ts",

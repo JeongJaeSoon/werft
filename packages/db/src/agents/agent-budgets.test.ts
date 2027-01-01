@@ -1,11 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { AGENT_NAME_MAX_LENGTH } from "@werft-ai/contracts";
+import {
+  AGENT_NAME_MAX_LENGTH,
+  MODEL_OF_FAMILY,
+  modelRatesSchema,
+} from "@werft-ai/contracts";
 import {
   type BudgetAmount,
   type BudgetChoice,
   InvalidCursorError,
+  turnCallUsdOf,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
@@ -23,11 +28,17 @@ import {
   budgetLimits,
   installationConfig,
   memberTeams,
+  providerConnections,
   workspaces,
 } from "../schema.ts";
 import { createBudgetLedger } from "../testing/budget-ledger.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { idOf, person } from "../testing/people.ts";
+import {
+  makeFixtureRelease,
+  TEST_CONNECTION_ID,
+} from "../testing/spec-pins.ts";
+import { readAgentBudget } from "./agent-budget.ts";
 
 let client: PGlite;
 let db: Database;
@@ -304,6 +315,49 @@ describe("every agent's budget this month, with what its account was charged eac
         .flat()
         .map((row) => [row.id, row.usage.costUsd.convertedInWorkspace]),
     ).toEqual([[elsewhereAgentId, false]]);
+  });
+
+  test("the read says what one call of a conversation's turn holds, at the called model's price or the operator's, and null where there is none", async () => {
+    const { workspaceId } = await workspace();
+    const teamId = await team(workspaceId, "research");
+    const rated = "hanbit-large";
+    // Past the trigger that asks for the key's value: none is read here.
+    await client.exec("SET session_replication_role = replica");
+    await db.insert(providerConnections).values({
+      id: TEST_CONNECTION_ID,
+      definition: {
+        kind: "litellm",
+        endpoint: "https://llm.example.com",
+        auth: { kind: "api_key", stored: `connection:${TEST_CONNECTION_ID}` },
+      },
+      credentialSource: "stored",
+      origin: "console",
+      network: "public",
+      billingOverrides: {
+        [rated]: {
+          billing: "per_token",
+          rates: modelRatesSchema.parse({ input: "0", output: "1000" }),
+          changed_by: null,
+          changed_at: "2026-12-15T10:00:00Z",
+        },
+      },
+    });
+    await client.exec("SET session_replication_role = origin");
+    const held = async (model: string | null) => {
+      const agentId = await agent(workspaceId, `on ${model}`, teamId);
+      if (model !== null)
+        await makeFixtureRelease(db, { workspaceId, agentId, model });
+      return (await readAgentBudget(db, workspaceId, agentId))?.turnCallUsd;
+    };
+    expect(await held("opus")).toBe(
+      turnCallUsdOf(MODEL_OF_FAMILY.opus as string),
+    );
+    expect(await held("opus")).toBeGreaterThan(0);
+    // 4,096 tokens of an answer at $1,000 a million, times 6 and 1.1 for the
+    // dearest speed and region the call may have had.
+    expect(await held(rated)).toBeCloseTo(4.096 * 6.6, 6);
+    expect(await held("hanbit-small")).toBeNull();
+    expect(await held(null)).toBeNull();
   });
 
   test("days are cut in the installation's budget time zone, like the month", async () => {

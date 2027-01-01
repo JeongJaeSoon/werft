@@ -3,7 +3,6 @@ import { dirname } from "node:path";
 import {
   CHANNEL_READ_TOOL_VALUES,
   CONVERSATION_RUNTIME_ENROLL_SOCKET,
-  CONVERSATION_TOPIC_SESSION_MAX_BYTES,
   CONVERSATION_TURN_DECISION_VALUES,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
@@ -52,6 +51,8 @@ import {
   type ScheduledWorkTool,
   type SessionCatalog,
   storedRuntimeRuns,
+  TURN_MAX_REQUEST_BYTES,
+  TURN_MAX_TOKENS,
   talkRecordToolDefinition,
   UNTOLD_TURN_TAKE_MS,
   type UnaskedTurnRetryRequests,
@@ -76,12 +77,6 @@ import { kubernetesEnrollmentFromServiceAccount } from "./kubernetes-enrollment.
 // worker's calls read nothing more than they did.
 const WORKER_BEARERS = ["launchToken", "runToken"] as const;
 
-// What a turn may use at most. The engine's own request (its system prompt,
-// with no tools) is about 16 KiB before the input. What its agent's
-// instructions add is allowed as a runtime takes the turn
-// (createTopicSessionChecks).
-export const TURN_MAX_TOKENS = 4_096;
-export const TURN_MAX_REQUEST_BYTES = CONVERSATION_TOPIC_SESSION_MAX_BYTES;
 // How long a queued turn no person asked for waits with no runtime there to
 // take it (a person's post waits `PERSON_TURN_TAKE_MS`). While one is, it
 // waits for its place however long that is.

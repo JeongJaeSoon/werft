@@ -82,6 +82,7 @@ function budgetServer({
   limit = { cost_usd: 0 },
   usage,
   unpriced = null,
+  turnCall,
   who = me(),
   read,
   actions,
@@ -91,6 +92,8 @@ function budgetServer({
   limit?: AgentBudgetLimit;
   usage?: AgentBudgetUsage;
   unpriced?: string | null;
+  /** Absent as from an API older than the field. */
+  turnCall?: number | null;
   who?: ReturnType<typeof me>;
   read?: () => Response;
 } = {}) {
@@ -122,6 +125,7 @@ function budgetServer({
           revision,
           usage: usage ?? usageOf(held),
           unpriced_model: unpriced,
+          ...(turnCall !== undefined && { turn_call_usd: turnCall }),
         }),
       [`PUT ${BUDGET}`]: async (request: Request) => {
         const { expected_revision, ...sent } = (await request.json()) as {
@@ -410,6 +414,59 @@ describe("에이전트 월 예산", () => {
     expect((await section()).textContent).not.toContain(
       budgetZeroKo["budgetSpend.unpriced"],
     );
+  });
+
+  test("한 번 부르는 금액 이하로 적으면 적는 동안 안내하고, 저장은 막지 않는다", async () => {
+    const note = "한 번도 부르지 못할 수 있습니다(한 번에 최대 약 $2.50)";
+    const user = await setupUser();
+    const { api } = renderAt(
+      CARD,
+      budgetServer({ limit: { cost_usd: 50 }, turnCall: 2.5 }).routes,
+    );
+    const box = await section();
+    const field = amountField(box);
+    for (const [text, shown] of [
+      ["2.51", false],
+      ["2.50", true],
+      ["0.01", true],
+      ["0", false],
+      ["", false],
+      ["2", true],
+    ] as const) {
+      await user.clear(field);
+      if (text !== "") await user.type(field, text);
+      expect(box.textContent?.includes(note), text).toBe(shown);
+    }
+    await user.click(screen.getByRole("button", { name: "저장" }));
+    await said("notice");
+    expect(budgetCalls(api, "PUT").map((c) => c.body)).toEqual([
+      { cost_usd: 2, expected_revision: "1" },
+    ]);
+    expect(box.textContent).toContain(note);
+  });
+
+  test("작은 예산의 안내는 세 언어로 나오고, 한 번의 금액을 모르거나 예산을 정할 수 없으면 나오지 않는다", async () => {
+    const limit = { cost_usd: 1 };
+    for (const [locale, title, note] of [
+      ["ko", "월 예산", "최대 약 $2.50"],
+      ["en", "Monthly budget", "up to about $2.50"],
+      ["ja", "月間予算", "最大約$2.50"],
+    ] as const) {
+      renderAt(CARD, budgetServer({ limit, turnCall: 2.5 }).routes, locale);
+      expect((await section(title)).textContent, locale).toContain(note);
+      cleanup();
+    }
+    for (const server of [
+      budgetServer({ limit, turnCall: null }),
+      budgetServer({ limit }),
+      budgetServer({ limit, turnCall: 2.5, who: memberMe() }),
+    ]) {
+      renderAt(CARD, server.routes);
+      const box = await section();
+      await waitFor(() => expect(box.textContent).toContain("월 예산 (USD)"));
+      expect(box.textContent).not.toContain("부르지 못할 수");
+      cleanup();
+    }
   });
 
   test("정할 권한이 없는 에이전트 관리자에게는 예산이 값으로만 보이고 입력 칸과 [저장]이 없다", async () => {

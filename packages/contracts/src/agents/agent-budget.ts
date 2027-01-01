@@ -113,6 +113,10 @@ export const agentBudgetLimitResponseSchema = agentBudgetLimitBaseSchema
       description:
         "The agent's current model when it has no price: its calls take nothing from the budget.",
     }),
+    turn_call_usd: z.number().nonnegative().nullable().optional().meta({
+      description:
+        "What one model call of the agent's turn in a conversation holds of the budget while it runs, the most it can cost: a budget that is not more than this lets none through. Null while the agent has no model or nothing prices it.",
+    }),
   })
   .strict();
 export const listAgentBudgetsQuerySchema = paginationQuerySchema;

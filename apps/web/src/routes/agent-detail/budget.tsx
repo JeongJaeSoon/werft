@@ -388,6 +388,9 @@ export function AgentBudget({
   // Text left as it stood is no change, whatever its decimals.
   const next = typed === budgetTextOf(saved) ? saved : budgetUsdOf(typed);
   const changed = next !== saved;
+  const call = read.data.turn_call_usd ?? null;
+  // At most this, not under it: a call that would use up the budget is refused.
+  const small = next && call !== null && next <= call ? call : null;
   const standing = budgetStateOf(limit, usage);
   const state = BUDGET_STATE[standing];
   const why = budgetStopWhy(t, limit, usage);
@@ -473,7 +476,17 @@ export function AgentBudget({
           <SettingRow
             title={t("agentBudget.amount")}
             description={t("agentBudget.amount.hint")}
-            meta={<FieldError>{error}</FieldError>}
+            meta={
+              <>
+                <FieldError>{error}</FieldError>
+                {/* Mounted before it speaks, or a screen reader misses it. */}
+                <Text as="span" variant="sub" role="status">
+                  {small === null
+                    ? null
+                    : t("agentBudget.amount.small", { amount: usd(small) })}
+                </Text>
+              </>
+            }
             control={
               <Input
                 className="w-32 text-right tabular-nums sm:w-40"

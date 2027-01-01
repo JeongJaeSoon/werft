@@ -24,6 +24,7 @@ export {
   budgetUsageOf,
   closedCallCost,
   lockBudgetCall,
+  modelPriceOf,
   reserveBudgetIn,
   saveBudgetLimit,
   savedBudget,

@@ -5,6 +5,7 @@ import type {
   ReceiptOperation,
 } from "@werft-ai/contracts";
 import {
+  type AgentBudgetRead,
   admitsBudgetReserve,
   agentBudgetOf,
   assertBudgetAmount,
@@ -19,7 +20,10 @@ import {
   budgetAlertLines,
   budgetLeftUsd,
   budgetRefusalReason,
+  type ModelRateBook,
+  modelHasPrice,
   reachesBudgetShare,
+  turnCallUsdOf,
 } from "@werft-ai/platform";
 import {
   type AnyColumn,
@@ -221,6 +225,22 @@ export const toStoredCost = (costUsd: number) =>
 
 /** An agent's limit as a store that turns one on saves it. */
 export const savedBudget = { stored: toStoredCost, save: saveBudgetLimit };
+
+/**
+ * What an agent's budget read says of the model it runs on, none before it
+ * has one. `rates` are the operator's on the model's connection.
+ */
+export function modelPriceOf(
+  model: string | null,
+  rates: ModelRateBook | null,
+): Pick<AgentBudgetRead, "unpricedModel" | "turnCallUsd"> {
+  if (model === null) return { unpricedModel: null, turnCallUsd: null };
+  const book = rates ?? undefined;
+  return {
+    unpricedModel: modelHasPrice(model, book) ? null : model,
+    turnCallUsd: turnCallUsdOf(model, book),
+  };
+}
 
 function ownerColumns(owner: BudgetOwner): {
   ownerKind: BudgetAccountKind;

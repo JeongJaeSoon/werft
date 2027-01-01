@@ -64,6 +64,7 @@ const budgetView = (
   revision: read.revision,
   usage: usageView(read.usage),
   unpriced_model: read.unpricedModel,
+  turn_call_usd: read.turnCallUsd,
 });
 
 /**
