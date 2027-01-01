@@ -407,12 +407,55 @@ export function answerableRequest(
     );
 }
 
+/** The message that started the session still stands. */
+export const sourceStands = () => isNull(sessions.sourceDeletedAt);
+
+/** Paused, and not by the platform's own park: nothing goes on until a resume. */
+export const pausedForGood = (session: {
+  admissionState: string;
+  pauseReason: string | null;
+}) =>
+  session.admissionState === "paused" &&
+  session.pauseReason !== "awaiting_input";
+
 /**
- * The session's requests still take answers: once the message that started
- * it is deleted each is refused, even while its worker stops. The statement
- * joins the request's session.
+ * The session's requests take answers now: each is refused once the message
+ * that started it is deleted, even while its worker stops, and while it is
+ * paused otherwise than for them (`pausedForGood`), until it is resumed. The
+ * statement joins the request's session.
  */
-export const takesAnswers = () => isNull(sessions.sourceDeletedAt);
+export const takesAnswers = () =>
+  and(
+    sourceStands(),
+    sql`NOT (${sessions.admissionState} = 'paused'
+      AND ${sessions.pauseReason} IS DISTINCT FROM 'awaiting_input')`,
+  ) as SQL;
+
+/**
+ * The request the outer statement names waits out a pause: it takes no answer
+ * until its session is resumed, and then does again.
+ */
+export function requestHeldByPause(
+  db: Database,
+  requestId: SQL,
+  sessionId: SQL,
+) {
+  return db
+    .select({ one: sql`1` })
+    .from(pendingRequests)
+    .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
+    .where(
+      and(
+        sql`${pendingRequests.requestId} = ${requestId}`,
+        sql`${pendingRequests.sessionId} = ${sessionId}`,
+        isNotNull(pendingRequests.parkedAt),
+        isNull(pendingRequests.resolvedAt),
+        gt(pendingRequests.expiresAt, STATEMENT_NOW),
+        sourceStands(),
+        sql`NOT ${takesAnswers()}`,
+      ),
+    );
+}
 
 /**
  * The same, for any request of the parked turn the outer statement names. A

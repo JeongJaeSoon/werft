@@ -33,6 +33,11 @@ import {
 const ROUTES: Record<string, "404" | "itself"> = {
   "DELETE /v1/agents/{id}": "404",
   "DELETE /v1/agents/{id}/additional-teams/{team_id}": "404",
+  "DELETE /v1/agents/{id}/auto-mode-allow-rules/{rule_id}": "404",
+  "GET /v1/agents/{id}/auto-mode-allow-rules": "404",
+  "GET /v1/agents/{id}/auto-mode-allow-rules/changes": "404",
+  "PATCH /v1/agents/{id}/auto-mode-allow-rules/{rule_id}": "404",
+  "POST /v1/agents/{id}/auto-mode-allow-rules": "404",
   "DELETE /v1/agents/{id}/managers/{user_id}": "404",
   "DELETE /v1/agents/{id}/api-connections/{connection_id}": "404",
   "DELETE /v1/agents/{id}/identities/{identity_id}": "404",

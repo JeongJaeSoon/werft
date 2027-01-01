@@ -43,6 +43,8 @@ const PARK: ControlIntent = {
   issued_at: "2026-10-27T00:00:00.000Z",
 };
 
+const PAUSE: ControlIntent = { ...PARK, kind: "pause" };
+
 const BASH_LS = {
   input: { command: "ls --token=s3cret" },
   requestId: "sdk-ls",
@@ -353,6 +355,119 @@ describe("WorkerHost park", () => {
     );
     expect(gateway.parkDeclines).toEqual([]);
     expect(runtime.inputs.map((input) => input.message)).toEqual(["run ls"]);
+  });
+
+  test("a pause parks a turn that waits only on a person at once, its request left open, and releases for the pause", async () => {
+    const { captured, gateway, host, runtime } = harness(askingTurn());
+    gateway.enqueue("run ls");
+    gateway.enqueue("left queued by the pause");
+    const loop = host.runLoop();
+    await waitFor(() => registered(gateway), "the request to register");
+
+    gateway.control = PAUSE;
+    const summary = await loop;
+
+    expect(summary.outcome).toBe("paused");
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "interrupted", reason: "input_wait_parked" },
+    ]);
+    // Nothing ran for want of an answer, and nobody is said to have refused.
+    expect(runtime.permissionDecisions).toEqual([
+      {
+        behavior: "deny",
+        message: expect.stringContaining("set aside for a later turn"),
+        interrupt: true,
+      },
+    ]);
+    expect(captured[0]?.pendingApprovals).toHaveLength(1);
+    expect(gateway.settled).toEqual([]);
+    expect(gateway.releases.map((release) => release.pause_control_id)).toEqual(
+      [PAUSE.control_id],
+    );
+    expect(runtime.inputs.map((input) => input.message)).toEqual(["run ls"]);
+  });
+
+  test("a pause lets a working turn go on, and parks it once it asks a person", async () => {
+    const { gateway, host, log } = harness([
+      { type: "await-input" },
+      { type: "delay", delayMs: 40 },
+      ...askingTurn().slice(1),
+    ]);
+    gateway.enqueue("run ls");
+    gateway.control = PAUSE;
+    const summary = await host.runLoop();
+
+    expect(log.indexOf("worker.pause.requested")).toBeLessThan(
+      log.indexOf("worker.turn.parking"),
+    );
+    expect(gateway.registrations).toHaveLength(1);
+    expect(summary.outcome).toBe("paused");
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "interrupted", reason: "input_wait_parked" },
+    ]);
+  });
+
+  test("a pause taken back before the cut leaves the turn waiting on its answer", async () => {
+    const { gateway, host, log, runtime } = harness(askingTurn());
+    const poll = gateway.pendingControl.bind(gateway);
+    gateway.pendingControl = async (request) => {
+      const response = await poll(request);
+      if (response.control?.kind === "pause") gateway.control = null;
+      return response;
+    };
+    gateway.pauseRefusal = new WorkerGatewayRequestError(
+      409,
+      "REQUEST_STALE",
+      "the pause was taken back",
+      false,
+    );
+    gateway.enqueue("run ls");
+    const loop = host.runLoop();
+    await waitFor(() => registered(gateway), "the request to register");
+    gateway.control = PAUSE;
+    await waitFor(
+      () => log.includes("worker.pause.requested"),
+      "the pause to reach the worker",
+    );
+    await Bun.sleep(30);
+    gateway.answer({
+      request_id: gateway.registrations[0]?.request_id ?? "",
+      kind: "permission",
+      decision: "allow",
+    });
+    const summary = await loop;
+
+    expect(log).not.toContain("worker.turn.parking");
+    expect(runtime.permissionDecisions).toEqual([{ behavior: "allow" }]);
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "completed", reason: null },
+    ]);
+  });
+
+  test("a pause whose turn could leave no checkpoint waits for the answer as before", async () => {
+    const { gateway, host, log, runtime } = harness(askingTurn(), {
+      parkBlocked: "the transcript is over its limit",
+    });
+    gateway.enqueue("run ls");
+    const loop = host.runLoop();
+    await waitFor(() => registered(gateway), "the request to register");
+    gateway.control = PAUSE;
+    await waitFor(
+      () => log.includes("worker.park.unavailable"),
+      "the park to be given up",
+    );
+    gateway.answer({
+      request_id: gateway.registrations[0]?.request_id ?? "",
+      kind: "permission",
+      decision: "allow",
+    });
+    const summary = await loop;
+
+    expect(
+      log.filter((event) => event === "worker.park.unavailable"),
+    ).toHaveLength(1);
+    expect(runtime.permissionDecisions).toEqual([{ behavior: "allow" }]);
+    expect(summary.outcome).toBe("paused");
   });
 
   test("a park whose engine ends on a provider refusal keeps the park's terms: no person stopped the turn", async () => {

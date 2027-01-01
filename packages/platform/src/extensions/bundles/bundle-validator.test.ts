@@ -205,6 +205,12 @@ describe("SKILL.md frontmatter", () => {
   const withSkill = (content: string) => [
     file("skills/research/SKILL.md", content),
   ];
+  const registered = (content: string) =>
+    validateExtensionBundle(
+      { slug: "research", files: withSkill(content) },
+      DEFAULT_BUNDLE_LIMITS,
+      "upload",
+    );
   const path = "skills/research/SKILL.md";
 
   test.each([
@@ -276,17 +282,38 @@ describe("SKILL.md frontmatter", () => {
     expectIssue([bad], path, "bad_frontmatter");
   });
 
-  test("dynamic context is rejected in both forms", () => {
-    expectIssue(
-      withSkill(skillMd("research", "", "Run !`ls` now\n")),
-      path,
-      "dynamic_context",
-    );
-    expectIssue(
-      withSkill(skillMd("research", "", "```!\nls\n```\n")),
-      path,
-      "dynamic_context",
-    );
+  test.each([
+    ["inline", "Run !`ls` now\n", 1],
+    ["a block", "Files:\n\n```!\nls\n```\n", 3],
+    ["an indented block", "1. Files:\n\n   ```!\n   ls\n   ```\n", 3],
+    ["a block under a tab", "-\t```!\n\tls\n\t```\n", 1],
+    ["a block in a quote", "> ```!\n> ls\n> ```\n", 1],
+    ["a block after text", "Files: ```! ls ```\n", 1],
+    ["a longer fence", "````!\nls\n````\n", 1],
+  ])("a command slot is refused with its line: %s", (_form, body, line) => {
+    const skill = skillMd("research", "", body);
+    const before = skill.slice(0, skill.indexOf(body)).split("\n").length - 1;
+    const result = registered(skill);
+    expect(result.ok ? [] : result.issues).toEqual([
+      expect.objectContaining({
+        path,
+        code: "dynamic_context",
+        message: expect.stringContaining(`Line ${before + line} `),
+      }),
+    ]);
+    // A version stored with it stays readable.
+    expect(validate(withSkill(skill)).ok).toBe(true);
+  });
+
+  test("a code block that explains a command is no command slot", () => {
+    for (const body of [
+      "```bash\nls -la\n```\n",
+      "   ```sh\n   [ ! -f x ] && echo no!\n   ```\n",
+      "Run `ls` now! Then `pwd`.\n",
+      "~~~\n! ls\n~~~\n",
+    ]) {
+      expect(registered(skillMd("research", "", body)).ok).toBe(true);
+    }
   });
 
   test("quoted values are re-emitted in one canonical form", () => {

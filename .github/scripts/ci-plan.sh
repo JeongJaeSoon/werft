@@ -27,10 +27,6 @@ selected=
 # The test files a pull request runs in place of whole domains (select-observe.ts
 # narrowedFiles); empty runs each planned domain whole.
 files=
-# A pull request that runs everything for a CI file or a root config: the
-# domains select-observe.ts select gives the rest of its changes. Shown only
-# (the step summary and a step name); no plan value reads it.
-observed=
 count=0
 
 # A changelog fragment or an upgrade note, which a release pull request moves
@@ -485,35 +481,6 @@ if [ -n "$base" ]; then
             false) quickstart=$guide ;;
             *) echo "::error::the domain selection gave no product value" >&2; exit 1 ;;
           esac
-          observe_paths="${RUNNER_TEMP}/ci-observe-paths"
-          : >"$observe_paths"
-          ci_changed=false
-          while IFS= read -r -d '' path; do
-            if [[ "$path" == .github/* ]] || is_ci_core_path "$path"; then
-              ci_changed=true
-            else
-              printf '%s\0' "$path" >>"$observe_paths"
-            fi
-          done <"$code_paths"
-          if [ "$ci_changed" = true ]; then
-            if [ ! -s "$observe_paths" ]; then
-              observed='[]'
-            elif observation=$(bun "$scripts/select-observe.ts" select "$observe_paths" 2>/dev/null); then
-              observed=$(sed -n 's/^domains=//p' <<<"$observation")
-            fi
-            [ -n "$observed" ] || observed=unknown
-            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-              printf '%s\n' \
-                '### Integration domains' \
-                '' \
-                'This pull request changes CI files or root configuration, so it runs every domain.' \
-                '' \
-                '| | Domains |' \
-                '|---|---|' \
-                "| Planned | \`$domains\` |" \
-                "| Without the CI and root files (select-observe.ts select) | \`$observed\` |" >>"$GITHUB_STEP_SUMMARY" || true
-            fi
-          fi
         else
           selected=$(sed -n 's/^domains=//p' <<<"$selection")
           # No domain to narrow to: reuse judges every domain.
@@ -649,7 +616,6 @@ printf '%s\n' \
   "base=$diff_base" \
   "dropped=$dropped" \
   "selected=$selected" \
-  "observed=$observed" \
   "planned_as=$event" >>"${GITHUB_OUTPUT:?}"
 [ -z "$files" ] || echo "files=$files" >>"$GITHUB_OUTPUT"
-echo "CI plan: planned_as=$event files=$count docs_only=$docs_only docs_pages=$docs_pages tests=$tests product=$product ui_pack=$ui_pack compose_scenes=$compose_scenes web_e2e=$web_e2e test_ops=$test_ops otel=$otel site=$site quickstart=$quickstart helm=$helm k8s=$k8s k8s_levels=$k8s_levels domains=$domains selected=${selected:--} observed=${observed:--}"
+echo "CI plan: planned_as=$event files=$count docs_only=$docs_only docs_pages=$docs_pages tests=$tests product=$product ui_pack=$ui_pack compose_scenes=$compose_scenes web_e2e=$web_e2e test_ops=$test_ops otel=$otel site=$site quickstart=$quickstart helm=$helm k8s=$k8s k8s_levels=$k8s_levels domains=$domains selected=${selected:--}"

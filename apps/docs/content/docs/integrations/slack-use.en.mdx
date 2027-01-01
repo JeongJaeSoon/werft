@@ -61,7 +61,7 @@ A file it could not read is named in the answer with the reason. It does not ope
 
 Ask for a document, and the file is posted right under the answer: up to 10 files an answer and 64 MB a file.
 
-It can post Excel, Word and PowerPoint files, PDF, text and CSV, archives, images, video and sound. A file that is locked, or that could not be opened to be checked, is not posted. A line under the answer names each file that was not posted and says why, with a link to get what the session has of them. While someone in the channel may not read the answer, the line gives only how many.
+It can post Excel, Word and PowerPoint files, PDF, text and CSV, archives, images, video and sound. A file that is locked, or that could not be opened to be checked, is not posted. A line under the answer names each file that was not posted and says why (a password, its size, a form that cannot be checked and so on), with a link to get what the session has of them. While someone in the channel may not read the answer, the line gives only how many.
 
 In a [shared channel](/integrations/slack#shared-channels), it posts files only while a manager has **File uploads** on.
 
@@ -82,6 +82,8 @@ Stopping or ending work on the web is also told once in the thread. How a channe
 ## Stop a task [#stop]
 
 Press **Stop** on the progress message, put 🛑 on the message that asked, or write only `stop` in the work's thread. The running work stops and queued messages are cancelled. Background work left after an answer is stopped the same way.
+
+To stop work running in another thread of the channel, mention the agent and tell it to stop. It asks by name which work you mean, and stops it once you say yes.
 
 Anyone who can write to the session can stop it. When that is not the person who started it, the responsible team, an agent manager or an owner, only the queued messages they sent are cancelled.
 

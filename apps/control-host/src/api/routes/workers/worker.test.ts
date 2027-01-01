@@ -542,6 +542,11 @@ describe("/internal/worker", () => {
         await post("private-repositories", binding.session_credential, forged),
       ),
     ).toEqual({ status: 403, code: "FORBIDDEN" });
+    expect(
+      await errorOf(
+        await post("allow-rules", binding.session_credential, forged),
+      ),
+    ).toEqual({ status: 403, code: "FORBIDDEN" });
     expect(seeded.session_id).toBe(binding.session_id);
   });
 
@@ -582,6 +587,37 @@ describe("/internal/worker", () => {
       repositories: [`github.com/acme/${binding.session_id}`],
     });
     expect(await (await ask(app)).json()).toEqual({ repositories: [] });
+  });
+
+  test("a session reads the allow rules written for it, as written, and none where nothing keeps them", async () => {
+    const { binding } = await claimed((await seedSession()).session_id);
+    const keeping = createWorkerGateway({
+      work: createPostgresWorkerUnitOfWork(db),
+      catalog: { connections: {}, repositories: {} },
+      checkpoints: acceptAllCheckpoints,
+      allowRules: async ({ sessionId }) => [` rule of ${sessionId}\n`],
+      options: {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        leaseTtlMs: LEASE_TTL_MS,
+        now: () => clock,
+      },
+    });
+    const ask = (at: typeof app) =>
+      at.request("/internal/worker/allow-rules", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: ["Bearer", binding.session_credential].join(" "),
+        },
+        body: JSON.stringify(scope(binding)),
+      });
+    const connected = createApiApp({
+      registerInternalRoutes: (router) => registerWorkerRoutes(router, keeping),
+    });
+    expect(await (await ask(connected)).json()).toEqual({
+      rules: [` rule of ${binding.session_id}\n`],
+    });
+    expect(await (await ask(app)).json()).toEqual({ rules: [] });
   });
 
   test("a memory harvest is a call like any other: answered within the body limit, 413 past it", async () => {

@@ -15,6 +15,8 @@ export type StoppableHandoff = {
 export interface HandoffSaidStops {
   /** Null for none handed on from there. */
   handedFrom(from: HandingFrom, id: string): Promise<StoppableHandoff | null>;
+  /** All that was handed on from there and has not ended, the newest first. */
+  goingFrom(from: HandingFrom): Promise<{ id: HandoffId; startedAt: Date }[]>;
   /**
    * Ends it as work a person stopped, which its giver is told; false when it
    * is in none of `states` any more.

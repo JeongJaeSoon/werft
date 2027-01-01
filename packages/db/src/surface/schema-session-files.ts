@@ -7,6 +7,7 @@ import {
   TURN_FILE_UNREAD_VALUES,
   type TurnFileHeld,
   type TurnFileUnread,
+  type UncheckedWhy,
 } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import {
@@ -178,6 +179,8 @@ export const sessionSentFiles = pgTable(
     path: text().notNull(),
     state: text().$type<SentFileState>().notNull().default("picked"),
     kept: text().$type<SentFileKept>(),
+    /** Of an `unchecked` one, where its worker said. */
+    uncheckedWhy: text("unchecked_why").$type<UncheckedWhy>(),
     sha256: text(),
     bytes: bigint({ mode: "number" }),
     objectKey: text("object_key"),

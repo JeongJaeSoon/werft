@@ -40,6 +40,11 @@ export class EarlierWork {
 
   constructor(private readonly deps: EarlierWorkDeps) {}
 
+  /** What is being stopped may outlive its place on the engine's list. */
+  get beingStopped(): boolean {
+    return this.stopping;
+  }
+
   /**
    * Read right before a turn's input goes out: whatever runs by then and is
    * not on record was left by the turn before it, `last`.

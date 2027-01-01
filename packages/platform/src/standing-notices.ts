@@ -83,7 +83,8 @@ export type StandingFact =
  * What became of the thing: work went on, or there is nothing left to do.
  * `finished`: what went on is done. `broke_off`: it failed or was stopped.
  * `lapsed`: what it said would come of an answer does not any more. `held`: it
- * waits for a person's next words, its buttons as good as before.
+ * waits for a person's next words, its buttons as good as before; a request's
+ * card waits for its paused session's resume, its buttons down until then.
  */
 export type StandingEnd =
   | "went_on"

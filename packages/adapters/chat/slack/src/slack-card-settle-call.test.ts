@@ -49,6 +49,7 @@ async function settleWith(
       markDue: async () => 0,
       claim: async () => batches.shift() ?? [],
       turnWaits: async () => waits,
+      standing: async () => ({ standing: "over" }),
       beginSend: async () => new Date(0),
       finish: () => did("finish"),
       skip: () => did("skip"),

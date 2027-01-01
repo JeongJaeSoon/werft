@@ -494,19 +494,6 @@ describe("the tools a server lists to each account", () => {
       ).toEqual(["search"]);
     });
 
-    test("what an agent's account was listed is not shown to the team that takes the agent over", async () => {
-      const at = await world();
-      await connectAgent(at, { name: "file_report" });
-      await db.transaction((tx) =>
-        cutAgentOwnConnections(
-          tx as unknown as Database,
-          { workspaceId: at.ws, agentId: at.agentId },
-          { secretIds: new Set(), serverIds: new Set() },
-        ),
-      );
-      expect(await shownOn(at)).toEqual(both({ search: true }));
-    });
-
     describe("an agent whose managing team changed is not shown the tools of accounts the team before connected", () => {
       const changeTeam = (at: World) =>
         db.transaction((tx) =>

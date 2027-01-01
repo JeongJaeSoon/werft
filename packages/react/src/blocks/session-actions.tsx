@@ -352,6 +352,7 @@ export function PendingAnswers({
   typed = false,
   joined = true,
   among,
+  held = false,
 }: SessionActionProps & {
   readonly sessionId: string;
   readonly items: readonly PendingRequest[];
@@ -396,6 +397,8 @@ export function PendingAnswers({
   readonly joined?: boolean;
   /** `composer`: the card is `SharedRequests`, which other sessions' are in. */
   readonly among?: RequestView | undefined;
+  /** The session waits for a resume, so no time to answer by is told. */
+  readonly held?: boolean;
 }) {
   const { t, locale } = useBlockText();
   const summary = layout === "summary";
@@ -644,7 +647,7 @@ export function PendingAnswers({
       : t("session.pending.expires", { at });
   const waited = (minutes: number) => waitedWords(t, minutes);
   // A parked group expires together, at its earliest.
-  const parkedUntil = items
+  const parkedUntil = (held ? [] : items)
     .filter((request) => request.state === "parked" && !request.expired)
     .map((request) => request.expires_at)
     .sort()[0];

@@ -403,17 +403,17 @@ describe("a mention's conversation turn", () => {
       [["read_channel"], true],
     ]);
 
-    // Its tasks keep a time only for the assistant, which no team manages.
+    // Its tasks keep a time, whoever's agent it is.
     queuedTurns.length = 0;
     for (const team of ["team-1", null]) {
       const dm = mentionsIn("dm", undefined, [], team);
       await dm.start(mention as never, async () => {});
     }
     expect(queuedTurns.map((turn) => turn.tasks_keep_times)).toEqual([
-      undefined,
+      true,
       true,
     ]);
-    // So it is the only one not told how a person makes a task of their own.
+    // The assistant alone is not told how a person makes a task of their own.
     const scheduledWork = (newWork: boolean) =>
       personTurnToolDefinitions(newWork).find(
         ({ name }) => name === "scheduled_work",

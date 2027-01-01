@@ -83,36 +83,68 @@ export function platformAutoMode(
 const privateRepositories = (listed: string) =>
   `**Private repositories**, as GitHub just confirmed: ${listed}.`;
 
+/** What a value takes of a request, as the engine counts it. */
+export const sentSize = (value: unknown) =>
+  Buffer.byteLength(JSON.stringify(value));
+
+type Read = (() => Promise<readonly string[]>) | undefined;
+
 /**
- * Tells the classifier which repositories are private, as `read` says now, in
- * no more than the `room` left. The rules take every repository for public, so
- * one that could not be read of, or has no room, is.
+ * Tells the classifier what holds now, in no more than the `room` left: the
+ * owners' allow rules, word for word, and then which repositories are private.
+ * What could not be read, or has no room, is left out, which allows less: the
+ * rules take every repository for public.
  */
-export function privateRepositoriesHook(
+export function liveAutoMode(
   autoMode: typeof PLATFORM_AUTO_MODE,
   room: number,
-  read: () => Promise<readonly string[]>,
+  read: { allowRules: Read; privateRepositories: Read },
   apply: (autoMode: typeof PLATFORM_AUTO_MODE) => Promise<void>,
+  /** Called as the number of allow rules with no room changes. */
+  leftOut: (count: number) => void = () => {},
 ) {
-  let told = "";
-  return async () => {
-    let left = room - JSON.stringify(privateRepositories("")).length;
-    const listed = (await read().catch(() => []))
+  const asked = async (source: Read) =>
+    (await source?.().catch(() => undefined)) ?? [];
+  let written: readonly string[] = [];
+  let told = "[[],[]]";
+  let without = 0;
+  const tell = async () => {
+    let left = room;
+    const allow = written.filter((rule) => {
+      const size = sentSize(rule) + 1;
+      if (size > left) return false;
+      left -= size;
+      return true;
+    });
+    if (written.length - allow.length !== without) {
+      without = written.length - allow.length;
+      leftOut(without);
+    }
+    left -= sentSize(privateRepositories("")) + 1;
+    const listed = (await asked(read.privateRepositories))
       .map((name) => `\`${name}\``)
       .filter((name) => {
-        left -= JSON.stringify(name).length;
+        left -= sentSize(name);
         return left >= 0;
       })
       .join(", ");
-    if (listed === told) return {};
+    const environment = listed === "" ? [] : [privateRepositories(listed)];
+    const now = JSON.stringify([allow, environment]);
+    if (now === told) return {};
     await apply({
       ...autoMode,
-      environment: [
-        ...autoMode.environment,
-        ...(listed === "" ? [] : [privateRepositories(listed)]),
-      ],
+      allow: [...autoMode.allow, ...allow],
+      environment: [...autoMode.environment, ...environment],
     });
-    told = listed;
+    told = now;
     return {};
+  };
+  return {
+    asInputStarts: async () => {
+      written = await asked(read.allowRules);
+      return tell();
+    },
+    /** Within a turn, whose allow rules stay those it started with. */
+    afterAttach: tell,
   };
 }

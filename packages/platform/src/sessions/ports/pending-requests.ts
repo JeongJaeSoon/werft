@@ -131,6 +131,9 @@ export type AnswerRequestResult =
   | { outcome: "conflict" | "not_found" }
   // Already answered, given up on by the worker, or past its expiry.
   | { outcome: "expired" }
+  // The session is paused, not for this request: it takes an answer again
+  // once the session is resumed.
+  | { outcome: "session_paused" }
   // The attempt that asked no longer owns the session, so its callback is
   // gone even if the row is still open.
   | { outcome: "stale" }
@@ -164,7 +167,8 @@ export type AnswerRequestResult =
   | { outcome: "actor_inactive" | "role" | "member_approval_only" };
 
 export type PendingRequestOutcome =
-  | { state: "open" | "closed"; kind: "permission" | "question" }
+  // `paused`: its session is, and it takes an answer again once resumed.
+  | { state: "open" | "paused" | "closed"; kind: "permission" | "question" }
   | { state: "answered"; kind: "question" }
   | {
       state: "answered";
@@ -253,13 +257,15 @@ export type PendingRequestDisplay = (
   decidedAt?: string | null;
   /**
    * Why a request closed with no answer, or with one nothing acted on.
-   * `wait_ended`: another its turn waited on beside it expired, which ended
+   * `session_paused`: for now, until the session is resumed. `wait_ended`:
+   * another its turn waited on beside it expired, which ended
    * the turn.
    */
   closedReason:
     | "expired"
     | "wait_ended"
     | "session_closed"
+    | "session_paused"
     | "stale"
     | RequestStopReason
     | null;

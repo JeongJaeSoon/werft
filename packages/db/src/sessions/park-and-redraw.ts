@@ -4,6 +4,10 @@ import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import type { SessionRow } from "./fence.ts";
+import {
+  type ContinuationSources,
+  carryOnWhereActive,
+} from "./parked-group.ts";
 import { parkTurnRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import {
@@ -27,6 +31,26 @@ export async function parkAndRedraw(
     requestIds: parked,
   });
   return parked;
+}
+
+/**
+ * Records what the turn's finalize parked. In a session that takes input it
+ * goes on at once when nobody has to answer it any more.
+ */
+export async function recordParked(
+  tx: Database,
+  session: SessionRow,
+  parked: { requestIds: string[]; turnRowId: number; now: Date },
+  sources: ContinuationSources,
+): Promise<void> {
+  await recordInputWaitStage(tx, {
+    ...parked,
+    sessionId: session.id,
+    stage: "parked",
+  });
+  if (parked.requestIds.length > 0 && session.admissionState === "active") {
+    await carryOnWhereActive(tx, session, await dbNow(tx), sources);
+  }
 }
 
 /** Parks the ended turn's requests, and has the session read as parked. */

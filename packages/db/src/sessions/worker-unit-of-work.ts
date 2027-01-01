@@ -236,7 +236,7 @@ import { recordTurnStart } from "./look-around-interjection.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
 import { memoryColumns, memoryHandedTo } from "./memory-turns.ts";
 import { queueHead } from "./next-turn.ts";
-import { parkAndRedraw, parkSession } from "./park-and-redraw.ts";
+import { parkAndRedraw, parkSession, recordParked } from "./park-and-redraw.ts";
 import { endExpiredWait, settleContinuationInputs } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
@@ -267,7 +267,6 @@ import { wakeScheduler } from "./scheduler-wake.ts";
 import {
   notBefore,
   recordEvent,
-  recordInputWaitStage,
   recordStatus,
   settleStatus,
   streamClock,
@@ -2614,13 +2613,8 @@ export function createPostgresWorkerUnitOfWork(
               ),
             );
         }
-        await recordInputWaitStage(tx, {
-          sessionId: fence.sessionId,
-          stage: "parked",
-          requestIds: parked,
-          turnRowId: turn.id,
-          now,
-        });
+        const put = { requestIds: parked, turnRowId: turn.id, now };
+        await recordParked(tx, fenced.session, put, sources);
         const endedTurn = { sessionId: fence.sessionId, turnRowId: turn.id };
         if (ended.reason === TURN_INPUT_WAIT_EXPIRED_REASON)
           await endExpiredWait(tx, sources, endedTurn, now);

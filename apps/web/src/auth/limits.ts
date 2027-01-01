@@ -7,6 +7,12 @@ export const API_KEY_NAME_MAX = 64;
 export const CREDENTIAL_LIFETIME_DAYS = { min: 1, max: 365 } as const;
 export const API_KEY_APPLY_GRACE_DAYS = 30;
 export const AGENT_DESCRIPTION_MAX_LENGTH = 2_000;
+/** One rule's characters, a place's together, and how many rules it holds. */
+export const AUTO_MODE_ALLOW_RULE_LIMITS = {
+  rule: 1_024,
+  total: 1_200,
+  count: 50,
+} as const;
 export const REPOSITORY_INSTRUCTIONS_MAX_BYTES = 256 * 1024;
 export const REPOSITORY_INSTRUCTIONS_WARN_LENGTH = 40_000;
 /** Every request body but a workspace owner's console agent save. */

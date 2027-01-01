@@ -2552,9 +2552,13 @@ integration("parked pending requests on PostgreSQL", () => {
     expect((await sessionRow(sessionId)).admissionState).toBe("resuming");
   });
 
-  test("under a person's pause an answer is only stored, and their resume waits for every answer", async () => {
+  test("under a person's pause no request takes an answer; their resume waits for the ones left, and the last of them goes on", async () => {
     const { owner, sessionId, requestIds, turnRowId } = await parked(2);
     const [first = "", second = ""] = requestIds;
+    expect(await answer(owner, sessionId, first)).toMatchObject({
+      resumed: false,
+      waiting_for: 1,
+    });
     const taken = await controls().pauseAtomic({
       principal: owner,
       sessionId,
@@ -2566,22 +2570,26 @@ integration("parked pending requests on PostgreSQL", () => {
     });
     expect(taken.outcome).toBe("accepted");
 
-    expect(await answer(owner, sessionId, first)).toMatchObject({
-      resumed: false,
-      waiting_for: 1,
+    expect(await failure(answer(owner, sessionId, second))).toBe(
+      "SESSION_PAUSED",
+    );
+    expect((await request(second)).answeredAt).toBeNull();
+
+    expect((await resumeBy(owner, sessionId)).outcome).toBe("accepted");
+    expect(await sessionRow(sessionId)).toMatchObject({
+      admissionState: "paused",
+      pauseReason: "awaiting_input",
     });
     expect(await resumeBy(owner, sessionId)).toEqual({
       outcome: "pending_requests_open",
       waitingFor: 1,
     });
+    expect(await continuations(turnRowId)).toEqual([]);
+
     expect(await answer(owner, sessionId, second)).toMatchObject({
-      resumed: false,
+      resumed: true,
       waiting_for: 0,
     });
-    expect(await continuations(turnRowId)).toEqual([]);
-    expect((await sessionRow(sessionId)).admissionState).toBe("paused");
-
-    expect((await resumeBy(owner, sessionId)).outcome).toBe("accepted");
     expect(await continuations(turnRowId)).toHaveLength(1);
     expect((await sessionRow(sessionId)).admissionState).toBe("resuming");
   });

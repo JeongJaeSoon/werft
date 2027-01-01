@@ -2602,6 +2602,12 @@ describe("WorkerHost with a repository's start servers running", () => {
               const ends = live.filter((s) => ids.includes(s.id));
               stopped.push(...ends.map((s) => s.command));
               live = live.filter((s) => !ends.includes(s));
+              if (slow.lingerMs > 0) {
+                dying = ends;
+                setTimeout(() => {
+                  dying = [];
+                }, slow.lingerMs);
+              }
             };
           }
           const value = Reflect.get(target, key, receiver);
@@ -2719,6 +2725,114 @@ describe("WorkerHost with a repository's start servers running", () => {
     expect(gateway.finalized[1]?.terminal.status).toBe("completed");
     // Told again with every beat, it stops nothing twice.
     expect(notices(gateway)).toHaveLength(1);
+    host.drain("the test is over");
+    await loop;
+  });
+
+  test("a pause parks a waiting turn once the work an earlier turn left running has been stopped and is gone, and nothing started after the resume is stopped", async () => {
+    const work = shells("bun test");
+    // Longer than a capture waits for a process to go.
+    work.slow.lingerMs = 1_300;
+    const gateway = new FakeWorkerGateway();
+    const { host, log, runtime } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "await-input" },
+        {
+          type: "permissions",
+          requests: [
+            {
+              input: { command: "ls" },
+              requestId: "req-ls",
+              tool: "Bash",
+              toolUseId: "toolu_ls",
+            },
+          ],
+        },
+        { type: "await-input" },
+        { type: "await-input" },
+      ],
+      {
+        gateway,
+        engines: work.engines,
+        // As the engine's ledger answers while a background task runs.
+        wrapRun: (run) =>
+          new Proxy(work.wrapRun(run), {
+            get(target, key) {
+              const value = Reflect.get(target, key);
+              if (key !== "parkable") return value;
+              return () =>
+                target.backgroundTasks?.().length
+                  ? { ok: false, reason: "tool_executing", background: true }
+                  : value();
+            },
+          }),
+        timeouts: {
+          heartbeatIntervalMs: 10,
+          idleTimeoutMs: 60_000,
+          questionTimeoutMs: 30_000,
+        },
+        outsideTurnCheckpoint: {
+          idleBackgroundGraceMs: 60_000,
+          stopSignalWaitMs: 5_000,
+        },
+      },
+    );
+    // The resume comes while the parked turn is being saved.
+    const finalize = gateway.finalize.bind(gateway);
+    gateway.finalize = async (request) => {
+      const response = await finalize(request);
+      if (request.turn_id === "2") {
+        gateway.control = null;
+        gateway.pauseRefusal = new WorkerGatewayRequestError(
+          409,
+          "REQUEST_STALE",
+          "The pause this release answers is no longer the session's open one",
+          false,
+        );
+      }
+      return response;
+    };
+    gateway.enqueue("run the tests in the background");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+    gateway.enqueue("list the files");
+    await eventually(() => gateway.questions().length === 1);
+
+    gateway.control = {
+      control_id: "0b6f7d1e-6a55-4c1e-9d59-2f7ad3a4c0aa",
+      kind: "pause",
+      target_turn_id: null,
+      issued_at: "2026-10-27T00:00:00.000Z",
+    };
+    await Bun.sleep(100);
+    expect(log).not.toContain("worker.turn.parking");
+    expect(work.stopped).toEqual([]);
+
+    gateway.stopWorkOf = ["1"];
+    await eventually(() => gateway.finalized.length === 2);
+    expect(work.stopped).toEqual(["bun test"]);
+    expect(gateway.finalized[1]).toMatchObject({
+      turn_id: "2",
+      terminal: { status: "interrupted", reason: "input_wait_parked" },
+      checkpoint: { revision: expect.any(Number) },
+    });
+
+    gateway.enqueue("and something else");
+    await eventually(() => runtime.inputs.length === 3);
+    expect(log).toContain("worker.pause.withdrawn");
+    work.start("bun build");
+    work.orphan("its-own");
+    gateway.stopWorkOf = ["1", "2"];
+    await Bun.sleep(100);
+
+    expect(work.stopped).toEqual(["bun test"]);
+    expect(work.signals).toEqual([1]);
+    expect(notices(gateway)).toMatchObject([
+      { commands: ["bun test"], reason: "asker_gone" },
+    ]);
+    expect(gateway.finalized).toHaveLength(2);
     host.drain("the test is over");
     await loop;
   });

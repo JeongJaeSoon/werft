@@ -319,7 +319,7 @@ function RoutineView({
   );
   const home =
     bindings.data?.items.find((one) => one.home)?.external_surface_id ?? null;
-  const channelOf = useChannelNames(agent.id, manages, [
+  const channelOf = useChannelNames(agent.id, [
     routine.channel_id,
     ...watched,
     ...(home === null ? [] : [home]),

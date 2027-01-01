@@ -45,6 +45,7 @@ import {
   guardSlackCardBlocks,
   slackDoneCard,
   slackGuardedCardText,
+  slackPausedCard,
   slackSettledCard,
 } from "./slack-prompts.ts";
 import { slackRoutineCardBlocks } from "./slack-routine-card.ts";
@@ -331,6 +332,15 @@ async function drawChoice(
   }
   if (claim.detached || prefix !== "prompt") {
     if (await store.turnWaits(claim)) return open;
+    if ((await store.standing(claim)).forNow) {
+      return {
+        rendered: "now:held",
+        ...slackPausedCard(
+          claim.body.locale ?? DEFAULT_USER_LOCALE,
+          claim.body.link_url ?? null,
+        ),
+      };
+    }
     return {
       rendered: "done",
       ...slackDoneCard(
@@ -344,7 +354,9 @@ async function drawChoice(
   const result = slackSettledResult(card.display);
   if (result !== null) {
     const settled = await checkedAside(() => slackSettledCard(card, guard));
-    return settled === null ? null : { rendered: result, ...settled };
+    return settled === null
+      ? null
+      : { rendered: result === "paused" ? "now:held" : result, ...settled };
   }
   return {
     ...open,

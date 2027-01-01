@@ -91,8 +91,6 @@ export interface RoutineCardStore {
   find(workspaceId: string, cardId: string): Promise<RoutineCard | null>;
   /** The place's latest cards, the oldest first. */
   listOf(workspaceId: string, of: RoutineCardsOf): Promise<RoutineCard[]>;
-  /** The ids of the turns the cards were asked for in, by card. */
-  turnsOf(cards: readonly RoutineCard[]): Promise<ReadonlyMap<string, string>>;
   /** An open card as its routine stands now, under a new version. */
   refresh(card: RoutineCard, routine: RoutineRecord): Promise<RoutineCard>;
   /**

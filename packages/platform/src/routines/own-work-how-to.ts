@@ -17,7 +17,7 @@ type Clock = { hour: number; minute: number };
 
 /** How often, as Slack's own choices have it; null for what it has none of. */
 type Often =
-  | { every: "once" | "day" | "workday" }
+  | { every: "day" | "workday" }
   | { every: "week"; days: readonly number[] }
   | { every: "month"; day: number }
   | { every: "days"; count: number };
@@ -38,12 +38,18 @@ type Copy = {
   noEnd: string;
   /**
    * Heads the words to paste: words that still say when or how often read,
-   * sent as they are, as one more request to set it up.
+   * sent as they are, as one more request to set it up. To the person it has
+   * to read as nothing set yet.
    */
   doItNow: string;
   noTab: { assistant: string; none: string };
   channel: string;
+  /** Of an agent no Slack app is connected to: no tab, and no channel. */
+  noSlack: { assistant: string; none: string };
 };
+
+/** What repeats: one time alone the agent sets by itself. */
+type Repeating = Exclude<RoutineSchedule, { kind: "once" }>;
 
 /** A day, with its year when it is not this one. */
 const dateText = (
@@ -78,8 +84,6 @@ const COPY: Record<UserLocale, Copy> = {
     between: (from, to) => `${from}에서 ${to} 사이`,
     often(often) {
       switch (often.every) {
-        case "once":
-          return "한 번으로";
         case "day":
           return "매일로";
         case "workday":
@@ -102,13 +106,19 @@ const COPY: Record<UserLocale, Copy> = {
       `첫 시각은 ${date} ${time}${time.endsWith("분") ? "이에요" : "예요"}.`,
     noEnd:
       "끝나는 날은 넣지 않았으니, 끝낼 날이 있으면 그날 작업을 직접 멈추세요.",
-    doItNow: "이미 예약된 일이니, 지금 이번 한 번을 해 주세요.",
+    doItNow:
+      "지금 이 일을 한 번만 해 주세요. 새로 예약하지 말고 결과만 알려 주세요.",
     noTab: {
       assistant: "‘작업’ 탭이 보이지 않으면 Werft 비서에게 부탁하세요.",
       none: "‘작업’ 탭이 보이지 않으면 채널에서만 받을 수 있어요.",
     },
     channel:
       "팀과 함께 보려면 어느 채널에 올릴지 말해 주세요. 제가 루틴으로 만들게요.",
+    noSlack: {
+      assistant:
+        "저는 Slack에 연결되어 있지 않아 되풀이하는 일을 맡을 수 없어요. 아래 글에 언제 받을지를 덧붙여 Werft 비서에게 보내 주세요.",
+      none: "되풀이하는 일은 제가 Slack에 연결되어야 맡을 수 있어요. 에이전트 관리자에게 연결해 달라고 부탁하세요.",
+    },
   },
   en: {
     clock: ({ hour, minute }, bare) =>
@@ -116,8 +126,6 @@ const COPY: Record<UserLocale, Copy> = {
     between: (from, to) => `between ${from} and ${to}`,
     often(often) {
       switch (often.every) {
-        case "once":
-          return "run once";
         case "day":
           return "repeat every day";
         case "workday":
@@ -139,13 +147,19 @@ const COPY: Record<UserLocale, Copy> = {
     first: (date, time) => `The first time is ${date} at ${time}.`,
     noEnd:
       "This sets no last day, so if you want it to end on one, stop the task yourself then.",
-    doItNow: "This is already scheduled, so do it now, this one time.",
+    doItNow:
+      "Do this now, one time only. Do not schedule anything new, just tell me the result.",
     noTab: {
       assistant: "If you see no Tasks tab, ask the Werft Assistant instead.",
       none: "If you see no Tasks tab, you can get this in a channel only.",
     },
     channel:
       "To share it with your team, tell me which channel to post in and I will make it a routine.",
+    noSlack: {
+      assistant:
+        "I am not connected to Slack, so I cannot take on work that repeats. Add when you want it to the text below and send it to the Werft Assistant.",
+      none: "I can take on work that repeats only once I am connected to Slack. Ask an agent manager to connect me.",
+    },
   },
   ja: {
     clock: ({ hour, minute }, bare) =>
@@ -153,8 +167,6 @@ const COPY: Record<UserLocale, Copy> = {
     between: (from, to) => `${from}から${to}の間`,
     often(often) {
       switch (often.every) {
-        case "once":
-          return "1回だけ";
         case "day":
           return "毎日";
         case "workday":
@@ -176,7 +188,8 @@ const COPY: Record<UserLocale, Copy> = {
     first: (date, time) => `最初は${date}${time}です。`,
     noEnd:
       "終わる日は入れていないので、終えたい日があれば、その日に自分でタスクを止めてください。",
-    doItNow: "すでに予約済みの仕事なので、今、今回の分を行ってください。",
+    doItNow:
+      "今、この仕事を1回だけ行ってください。新しく予約はせず、結果だけを教えてください。",
     noTab: {
       assistant:
         "タスクのタブが見えないときは、Werft アシスタントに頼んでください。",
@@ -184,13 +197,16 @@ const COPY: Record<UserLocale, Copy> = {
     },
     channel:
       "チームと一緒に見るには、どのチャンネルに投稿するかを教えてください。私がルーティンにします。",
+    noSlack: {
+      assistant:
+        "私はSlackに接続されていないため、繰り返す仕事は引き受けられません。下の文に受け取りたい日時を書き足して、Werft アシスタントに送ってください。",
+      none: "繰り返す仕事は、私がSlackに接続されてから引き受けられます。エージェント管理者に接続を頼んでください。",
+    },
   },
 };
 
-function oftenOf(schedule: RoutineSchedule): Often | null {
+function oftenOf(schedule: Repeating): Often | null {
   switch (schedule.kind) {
-    case "once":
-      return { every: "once" };
     case "daily":
       return { every: "day" };
     case "weekdays":
@@ -219,6 +235,11 @@ function startsBetween(copy: Copy, from: Clock): string {
   return copy.between(copy.clock(from, bare), copy.clock(to, bare));
 }
 
+function toPaste(words: string): string {
+  const fence = words.includes("```") ? "````" : "```";
+  return `${fence}\n${words}\n${fence}`;
+}
+
 /**
  * What a person is told who wants something at a set time for themselves
  * alone: how they make it a task of their own in Slack, which no app can make
@@ -227,8 +248,9 @@ function startsBetween(copy: Copy, from: Clock): string {
  * when it is not their own, which Slack takes by itself.
  */
 function slackTaskHowTo(asked: {
+  locale: UserLocale;
   instructions: string;
-  schedule: RoutineSchedule;
+  schedule: Repeating;
   timeZone: string | null;
   /** Its first run by the clock it is set to. */
   first: LocalDateTime;
@@ -239,7 +261,7 @@ function slackTaskHowTo(asked: {
   assistant: boolean;
 }): string {
   const { instructions, schedule, timeZone, first } = asked;
-  const locale = textLanguage(instructions) ?? DEFAULT_USER_LOCALE;
+  const { locale } = asked;
   const copy = COPY[locale];
   const joined = (sentences: string[]) =>
     sentences.join(locale === "ja" ? "" : " ");
@@ -247,10 +269,9 @@ function slackTaskHowTo(asked: {
   const often = oftenOf(schedule);
   const day = dateText(locale, first, asked.thisYear);
   const zone = timeZone === null ? [] : [copy.zone(timeZone)];
-  const noEnd = schedule.kind === "once" ? [] : [copy.noEnd];
   const how =
     often === null
-      ? [copy.tooOften, copy.first(day, copy.clock(first)), ...zone, ...noEnd]
+      ? [copy.tooOften, copy.first(day, copy.clock(first)), ...zone, copy.noEnd]
       : [
           copy.how({
             time: copy.clock({ hour, minute }),
@@ -262,24 +283,51 @@ function slackTaskHowTo(asked: {
           }),
           ...zone,
           copy.starts(startsBetween(copy, { hour, minute })),
-          ...noEnd,
+          copy.noEnd,
         ];
-  const words = `${copy.doItNow}\n${instructions}`;
-  const fence = words.includes("```") ? "````" : "```";
   return [
     joined(how),
-    `${fence}\n${words}\n${fence}`,
+    toPaste(`${copy.doItNow}\n${instructions}`),
     joined([copy.noTab[asked.assistant ? "assistant" : "none"], copy.channel]),
   ].join("\n\n");
 }
 
+const TOLD = {
+  state: "nothing_made",
+  note: "Nothing was made: they make this one themselves. `answer` is your whole answer: copy it out character by character, its code block and last sentences too, with nothing before or after it, also when you gave it to them before. Never say that something is set.",
+} as const;
+
+/** What an agent is told that was asked for one time alone, and no channel. */
+export const ONE_TIME_BY = {
+  conversation: {
+    state: "nothing_made",
+    note: "Nothing is set yet. For one time alone, start a task with spawn_task now: that task sets the time itself and answers here then. Until it has, never say that it is set.",
+  },
+  session: {
+    state: "nothing_made",
+    note: "Nothing was made. One time alone you set yourself, in this session: call set_follow_up, and a new turn starts here then.",
+  },
+} as const;
+
 /**
- * What an agent is told that was asked for new work at a set time and no
+ * What an agent is told that was asked for new work that repeats and no
  * channel: it makes none itself. Null for a time that never comes.
  */
 export function ownWorkAnswer(
-  { instructions, schedule, time_zone: named }: NewScheduledWork,
-  person: { timeZone: string | null; assistant: boolean },
+  {
+    instructions,
+    schedule,
+    time_zone: named,
+    language,
+  }: Omit<NewScheduledWork, "schedule"> & {
+    schedule: Exclude<NewScheduledWork["schedule"], { kind: "once" }>;
+  },
+  person: {
+    timeZone: string | null;
+    assistant: boolean;
+    /** Whether the agent's own Slack app is there to hold a task. */
+    hasApp: boolean;
+  },
   now: Date,
 ) {
   const read = readRoutineSchedule(schedule, named ?? person.timeZone ?? "UTC");
@@ -288,12 +336,23 @@ export function ownWorkAnswer(
     nextRunAt(asked, read.timeZone, now.getTime());
   const first = nextOf(read.schedule);
   if (first === null) return null;
+  const locale = language ?? textLanguage(instructions) ?? DEFAULT_USER_LOCALE;
+  if (!person.hasApp) {
+    const { noSlack } = COPY[locale];
+    return {
+      ...TOLD,
+      answer: person.assistant
+        ? `${noSlack.assistant}\n\n${toPaste(instructions)}`
+        : noSlack.none,
+    };
+  }
   const nextDaily = nextOf({ kind: "daily", time: read.schedule.time });
   return {
-    state: "nothing_made",
+    ...TOLD,
     answer: slackTaskHowTo({
+      locale,
       instructions,
-      schedule: read.schedule,
+      schedule: read.schedule as Repeating,
       first: localDateTimeAt(read.timeZone, first),
       startsLater: nextDaily !== null && first > nextDaily,
       thisYear: localDateTimeAt(read.timeZone, now.getTime()).year,
@@ -303,6 +362,5 @@ export function ownWorkAnswer(
           : read.timeZone,
       assistant: person.assistant,
     }),
-    note: "Nothing was made: they make this one themselves. `answer` is your whole answer: copy it out character by character, its code block and last sentences too, with nothing before or after it. Never say that something is set.",
   };
 }

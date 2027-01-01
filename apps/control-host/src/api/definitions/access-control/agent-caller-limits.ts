@@ -26,7 +26,7 @@ export const agentCallerLimitsApi = defineApi({
         rules: [
           {
             target: { kind: "team", id: EXAMPLE_TEAM_ID },
-            tools_deny: ["shell"],
+            tools_deny: ["Bash"],
             repositories: ["platform"],
             mcp_servers: null,
           },
@@ -51,7 +51,7 @@ export const agentCallerLimitsApi = defineApi({
       rules: [
         {
           target: { kind: "team", id: EXAMPLE_TEAM_ID },
-          tools_deny: ["shell"],
+          tools_deny: ["Bash"],
           repositories: ["platform"],
           mcp_servers: null,
         },
@@ -66,7 +66,7 @@ export const agentCallerLimitsApi = defineApi({
           rules: [
             {
               target: { kind: "team", id: EXAMPLE_TEAM_ID },
-              tools_deny: ["shell"],
+              tools_deny: ["Bash"],
               repositories: ["platform"],
               mcp_servers: null,
             },

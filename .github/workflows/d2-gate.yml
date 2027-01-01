@@ -15,6 +15,12 @@ on:
 permissions:
   contents: read
 
+# A newer run of a branch replaces the one of its older commit. Every run of
+# main ends, the nightly and one by hand alike.
+concurrency:
+  group: d2-gate-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   d2-gate:
     runs-on: ubuntu-24.04
