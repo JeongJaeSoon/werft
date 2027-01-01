@@ -18,7 +18,7 @@ import type {
   StartableRoutineProposal,
   SurfaceRoutineProposalCard,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { updatesHeld } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { agentTeamChanges } from "../schema.ts";
@@ -71,6 +71,15 @@ export async function expireRoutineProposalOf(
   await tx.execute(sql`
     UPDATE routine_proposals SET state = 'expired'
     WHERE turn_id = ${turnId}::uuid AND state = 'open'`);
+}
+
+/** Deletes what the turns `turns` names proposed. */
+export async function deleteRoutineProposalsOf(
+  tx: Database,
+  turns: SQL,
+): Promise<void> {
+  await tx.execute(sql`
+    DELETE FROM routine_proposals WHERE turn_id IN (${turns})`);
 }
 
 type ProposalRow = {

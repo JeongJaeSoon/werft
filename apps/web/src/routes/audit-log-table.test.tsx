@@ -501,6 +501,20 @@ describe("Werft가 저절로 한 일", () => {
     },
   );
 
+  test("서버 이름이 없는 토큰 폐기는 상세에 서버 칸이 없다", async () => {
+    await show([
+      receipt({
+        action: "revoke_mcp_token",
+        actor: nobody,
+        automatic: true,
+        token_revocation: { server: null, outcome: "revoked" },
+      }),
+    ]);
+    const shown = facts(beside());
+    expect(shown).toMatchObject({ 실행자: "Werft", 결과: "폐기함" });
+    expect(shown).not.toHaveProperty("MCP 서버");
+  });
+
   test("Git 동기화는 Werft가 한 일이고, 누가 했는지 모르는 기록은 알 수 없음이다", async () => {
     const grid = await show([
       receipt({ action: "register_extension", actor: nobody, automatic: true }),

@@ -39,6 +39,11 @@ export type ChangesFrom =
       readonly chain: readonly ObjectRef[];
       readonly commit: string;
       readonly needs?: readonly string[];
+      /**
+       * A candidate that builds on a repository is counted against that one:
+       * its parent does not, and would have all of it counted as changed.
+       */
+      readonly beforeRepository?: true;
     }
   | { readonly upstream: true };
 
@@ -98,9 +103,9 @@ export async function changesBasis(
           from: {
             chain: chainOf(manifest.workspace),
             commit: manifest.workspace.gitCommit,
-            ...(manifest.workspace.remoteBase === undefined
-              ? {}
-              : { needs: manifest.workspace.remoteBase.needs }),
+            ...(manifest.workspace.remoteBase !== undefined
+              ? { needs: manifest.workspace.remoteBase.needs }
+              : basis.attachedOnly && { beforeRepository: true }),
           },
         };
   } catch {
@@ -126,20 +131,23 @@ type LinkRead =
 /**
  * What the verifier is asked to count from. A chain that started over holds
  * nothing of its parent's commit, so the parent's bundles come along, only to
- * count against: `read` spools one, in a file named after `spooled` and its
- * place. Whatever keeps them from being read, within `room` bytes each, leaves
+ * count against: `read` spools one, in a file numbered on from the chain's own.
+ * Whatever keeps them from being read, within `room` bytes each, leaves
  * the count out, not the checkpoint.
  */
 export async function diffFromOf(
   changes: ChangesRequest | undefined,
-  chain: readonly ObjectRef[],
+  workspace: CheckpointManifest["workspace"],
   read: (index: number, link: ObjectRef, room: number) => Promise<LinkRead>,
-  spooled: number,
   room: number,
 ): Promise<{ diffFrom?: WorkspaceDiffBase }> {
   const from = changes?.from;
   if (from === undefined) return {};
   if (!("commit" in from)) return { diffFrom: from };
+  if (from.beforeRepository && workspace.remoteBase !== undefined) {
+    return { diffFrom: { upstream: true } };
+  }
+  const chain = chainOf(workspace);
   const parent = {
     commit: from.commit,
     ...(from.needs === undefined ? {} : { needs: from.needs }),
@@ -153,7 +161,7 @@ export async function diffFromOf(
   try {
     const bundles: WorkspaceBundleFile[] = [];
     for (const [at, link] of from.chain.entries()) {
-      const spool = await read(spooled + at, link, room);
+      const spool = await read(chain.length + at, link, room);
       if (
         "problem" in spool ||
         spool.body?.status !== "read" ||

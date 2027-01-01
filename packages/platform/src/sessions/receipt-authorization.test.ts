@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { Receipt } from "@werft-ai/contracts";
 import { testCaller } from "@werft-ai/testkit/callers";
 import {
@@ -40,6 +40,12 @@ function service(stored: Receipt | null = receipt, identity = bound) {
         return resource.id === "own-session" ? "own-agent" : "other-agent";
       },
       relationTo: async () => null,
+    },
+    sessions: {
+      visibleTo: async () => true,
+      originOf: async () => null,
+      cleanedUp: async () => null,
+      hiddenByAdmin: async () => false,
     },
     storageUnavailable: (error) => error === DOWN,
   });
@@ -129,6 +135,81 @@ test("a key without the scope is refused alike whether the receipt is there or n
   const refused = await refusal(service(), caller);
   expect(refused.code).toBe("FORBIDDEN");
   expect(await refusal(service(null), caller)).toEqual(refused);
+});
+
+const CREATOR = crypto.randomUUID();
+const personal: IdentityReader = {
+  reread: async (subject) => ({
+    status: "ok",
+    principal: subject.principal,
+    keyCreator: { userId: CREATOR, role: "owner" },
+  }),
+};
+
+describe.each([
+  ["an agent's key", bound, undefined],
+  ["an owner's personal key", personal, CREATOR],
+])("%s", (_name, identity, creator) => {
+  const keyWith = (...args: Parameters<typeof testCaller>) => {
+    const caller = testCaller(...args);
+    return {
+      ...caller,
+      subject: { ...caller.subject, actor_user_id: creator },
+    };
+  };
+  const caller = keyWith(WORKSPACE);
+  const byThisKey = {
+    principal: { kind: "api_key", id: WORKSPACE },
+    actor_user_id: null,
+    agent_id: null,
+  } as const;
+  const setting: Receipt = {
+    ...receipt,
+    operation: "set_web_search",
+    target_ref: {
+      resource: { kind: "workspace", id: WORKSPACE },
+      workspace_id: WORKSPACE,
+    },
+    status: "failed",
+    result: { after: "intranet" },
+    error: { code: "BAD_REQUEST", message: "intranet is ours" },
+  };
+
+  test("reads the receipt of a session it sees, and none of a setting", async () => {
+    expect(
+      await service(receipt, identity).getReceipt(caller, receipt.id),
+    ).toEqual(receipt);
+    expect(await refusal(service(setting, identity), caller)).toEqual(
+      await refusal(service(null, identity), caller),
+    );
+  });
+
+  test("reads how what it did itself ended, with the scope to read", async () => {
+    const own = { ...setting, actor: byThisKey };
+    const read = await service(own, identity).getReceipt(caller, receipt.id);
+    expect(read).toEqual({
+      ...own,
+      result: null,
+      error: { code: "BAD_REQUEST", message: expect.any(String) },
+    });
+    expect(JSON.stringify(read)).not.toContain("intranet");
+    const another = { ...byThisKey.principal, id: crypto.randomUUID() };
+    expect(
+      await refusal(
+        service(
+          { ...own, actor: { ...byThisKey, principal: another } },
+          identity,
+        ),
+        caller,
+      ),
+    ).toMatchObject({ code: "NOT_FOUND" });
+    expect(
+      await refusal(
+        service(own, identity),
+        keyWith(WORKSPACE, ["sessions:write"]),
+      ),
+    ).toMatchObject({ code: "FORBIDDEN" });
+  });
 });
 
 test("a receipt whose session could not be read is asked for again, not said to be missing", async () => {

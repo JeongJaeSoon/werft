@@ -4,7 +4,12 @@ import {
   WEB_BUILD_HEADER_NAME,
   WEB_BUILD_META_NAME,
 } from "@werft-ai/contracts";
-import { type Browser, chromium, type Page, type Route } from "playwright-core";
+import {
+  type BrowserContext,
+  chromium,
+  type Page,
+  type Route,
+} from "playwright-core";
 import {
   createDemoFetch,
   type DemoFixtures,
@@ -12,10 +17,8 @@ import {
 import fixtures from "../../apps/web/src/demo/fixtures.json" with {
   type: "json",
 };
-import {
-  egoServerName,
-  pickBrowserPath,
-} from "../../scripts/verify/browser-path.mjs";
+import { egoServerName } from "../../scripts/verify/browser-path.mjs";
+import { atRunEnd } from "../support/run-end.ts";
 
 /**
  * The built console (apps/web/dist, `vite build`) in a real browser against
@@ -29,9 +32,30 @@ const DIST = join(import.meta.dir, "../../apps/web/dist");
 
 export type Console = {
   readonly url: string;
-  readonly browser: Browser;
+  readonly scrollbars: boolean;
+  /** What its pages opened, closed with it. */
+  readonly contexts: BrowserContext[];
   close(): Promise<void>;
 };
+
+const named = process.env.WEB_E2E_BROWSER;
+/**
+ * The one browser of a test run, whatever the number of consoles and files:
+ * Playwright's own headless shell, the build CI compares the screens with,
+ * unless WEB_E2E_BROWSER names another.
+ *
+ * Started while this module loads, not by a test or a hook: bun ends what
+ * those started when a test runs out of time, and every test after it would
+ * find the browser gone.
+ */
+const browser = await chromium.launch({
+  ...(named ? { executablePath: named } : {}),
+  // Hidden page by page instead (openPage): one scene needs them.
+  ignoreDefaultArgs: ["--hide-scrollbars"],
+  args: [egoServerName()],
+  headless: true,
+});
+atRunEnd(() => browser.close());
 
 export const DEMO_FIXTURES = fixtures as DemoFixtures;
 
@@ -85,20 +109,13 @@ export async function startConsole(
       );
     },
   });
-  // CI hands the pinned headless shell; elsewhere ego lite, never Chrome.
-  const executablePath =
-    process.env.WEB_E2E_BROWSER || pickBrowserPath(undefined);
-  const browser = await chromium.launch({
-    ...(executablePath ? { executablePath } : {}),
-    ...(options.scrollbars ? { ignoreDefaultArgs: ["--hide-scrollbars"] } : {}),
-    args: [egoServerName()],
-    headless: true,
-  });
+  const contexts: BrowserContext[] = [];
   return {
     url: `http://127.0.0.1:${server.port}`,
-    browser,
+    scrollbars: options.scrollbars ?? false,
+    contexts,
     async close() {
-      await browser.close();
+      await Promise.all(contexts.map((context) => context.close()));
       server.stop(true);
     },
   };
@@ -114,14 +131,20 @@ export async function openPage(
     readonly trace?: boolean;
   } = {},
 ): Promise<Page> {
-  const context = await console.browser.newContext({
+  const context = await browser.newContext({
     locale: view.locale ?? "en-US",
     viewport: { width: view.width ?? 1440, height: view.height ?? 900 },
   });
+  console.contexts.push(context);
   if (view.trace !== false) {
     await context.tracing.start({ screenshots: true, snapshots: true });
   }
-  return context.newPage();
+  const page = await context.newPage();
+  if (!console.scrollbars) {
+    const session = await context.newCDPSession(page);
+    await session.send("Emulation.setScrollbarsHidden", { hidden: true });
+  }
+  return page;
 }
 
 /** Ends a page's context, its trace kept in WEB_E2E_OUT when that is set. */

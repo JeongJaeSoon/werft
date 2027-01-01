@@ -14,7 +14,7 @@ import {
   pinInstructions,
   redactor,
   routed,
-  runGit,
+  runPreparingGit,
   splitSecret,
 } from "./workspace.ts";
 import type { InstructionsPin } from "./workspace-capture.ts";
@@ -52,7 +52,7 @@ export async function fetchBranchInstructions(
     input.repositoryTransport,
   );
   const git: Git = (args, options = {}) =>
-    runGit(args, {
+    runPreparingGit(args, {
       cwd: options.cwd ?? input.into,
       egressTraceId: input.egressTraceId,
       extra: { env: { GIT_DIR: input.into } },

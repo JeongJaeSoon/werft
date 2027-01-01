@@ -156,7 +156,9 @@ const READS: Record<string, readonly Call[] | string> = {
     [`${DB}/usage/costliest-sessions.ts`, "sessionCostSeenBy("],
   ],
   "/v1/receipts/{id}": [
-    [`${PLATFORM}/sessions/session-reads.ts`, '"session.read"'],
+    [`${PLATFORM}/sessions/session-reads.ts`, "readsReceipt("],
+    [`${PLATFORM}/sessions/receipt-readers.ts`, '"session.read"'],
+    [`${PLATFORM}/sessions/receipt-readers.ts`, '"conversation.view"'],
   ],
   "/v1/workspace/session-cleanups": [
     [`${DB}/sessions/cleanup-admin.ts`, "sessionVisibleTo("],

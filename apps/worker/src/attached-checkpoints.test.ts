@@ -4,9 +4,18 @@ import {
   describe,
   expect,
   setDefaultTimeout,
+  spyOn,
   test,
 } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readlink,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -34,11 +43,16 @@ import {
   startGitHttpServer,
 } from "@werft-ai/testkit/git-http";
 import { fetchBranchInstructions } from "./branch-instructions.ts";
+import * as captureChecks from "./capture-checks.ts";
+import * as newFiles from "./new-files.ts";
 import { SessionCheckpoints } from "./session-checkpoints.ts";
 import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
 import { releaseReason } from "./worker-host-types.ts";
-import { AttachLimitError, GitWorkspace } from "./workspace.ts";
-import { DEFAULT_WORKSPACE_CAPTURE_LIMITS } from "./workspace-capture.ts";
+import { AttachLimitError, GitWorkspace, runGit } from "./workspace.ts";
+import {
+  captureWorkspace,
+  DEFAULT_WORKSPACE_CAPTURE_LIMITS,
+} from "./workspace-capture.ts";
 
 // Each test starts dozens of git processes, slow on a busy machine.
 setDefaultTimeout(60_000);
@@ -69,6 +83,8 @@ let workspace: string;
 let server: GitHttpServer;
 /** The repository the server turns away. */
 let refused: string | undefined;
+/** What the server waits for before it answers. */
+let holding: (() => Promise<void>) | undefined;
 const git = isolatedGit(() => scratch);
 const inWorkspace = (...args: string[]) => git(workspace, ...args);
 
@@ -76,8 +92,10 @@ beforeEach(async () => {
   scratch = await mkdtemp(join(tmpdir(), "94s-4158-attached-"));
   workspace = join(scratch, "workspace");
   refused = undefined;
+  holding = undefined;
   server = await startGitHttpServer({
     async intercept(request) {
+      await holding?.();
       return refused !== undefined && request.url.includes(`/${refused}.git/`)
         ? new Response("no", { status: 403 })
         : undefined;
@@ -144,6 +162,8 @@ type Saved = {
 type Settings = {
   /** Whether the server asks for light checkpoints. */
   light?: boolean;
+  /** Saves as the release before did, its marks in the workspace's index. */
+  marking?: boolean;
   maxBundleBytes?: number;
 };
 
@@ -158,7 +178,7 @@ class Worker {
 
   constructor(
     descriptor: WorkspaceDescriptor,
-    { light = true, maxBundleBytes }: Settings,
+    { light = true, marking = false, maxBundleBytes }: Settings,
     private readonly from?: Saved,
   ) {
     this.#objects = from?.objects ?? createMemoryCheckpointObjectStore();
@@ -206,6 +226,20 @@ class Worker {
       objects: this.#objects,
       workspaceRoot: workspace,
       instructionFiles: [],
+      ...(marking && {
+        captureWorkspace: async (input) => {
+          const listed = await inWorkspace(
+            ...["status", "--porcelain", "-z", "--untracked-files=all"],
+          );
+          const added = listed
+            .split("\0")
+            .flatMap((line) => (line.startsWith("?? ") ? line.slice(3) : []));
+          if (added.length > 0) {
+            await inWorkspace("add", "--intent-to-add", "--", ...added);
+          }
+          return captureWorkspace(input);
+        },
+      }),
       ...(maxBundleBytes !== undefined && {
         limits: { ...DEFAULT_WORKSPACE_CAPTURE_LIMITS, maxBundleBytes },
       }),
@@ -271,17 +305,20 @@ class Worker {
 
   /** As an order to attach a repository while the session runs. */
   async attach(...ids: string[]) {
-    for (const id of ids) {
-      const repository = repositoryOf(id);
-      const pin = await this.#preparer.attachRepository(repository, signal());
-      const { workspace: descriptor } = this.#claim;
-      descriptor.additional_repositories = [
-        ...(descriptor.additional_repositories ?? []),
-        { ...repository, commit: pin },
-      ];
-      // An order for one it lost takes the place of the pin it had.
-      this.#pins.set(id, pin);
-    }
+    for (const id of ids) await this.attachUntil(signal(), id);
+  }
+
+  /** As an order that is called off once `stop` aborts. */
+  async attachUntil(stop: AbortSignal, id: string) {
+    const repository = repositoryOf(id);
+    const pin = await this.#preparer.attachRepository(repository, stop);
+    const { workspace: descriptor } = this.#claim;
+    descriptor.additional_repositories = [
+      ...(descriptor.additional_repositories ?? []),
+      { ...repository, commit: pin },
+    ];
+    // An order for one it lost takes the place of the pin it had.
+    this.#pins.set(id, pin);
   }
 
   /** The server keeps the first commit it was told of. */
@@ -329,6 +366,7 @@ class Worker {
 async function acceptedByServer(
   { workspace: saved }: CheckpointManifest,
   objects: MemoryCheckpointObjectStore,
+  count = {},
 ) {
   const at = await mkdtemp(join(scratch, "verify-"));
   const links = await Promise.all(
@@ -347,8 +385,10 @@ async function acceptedByServer(
     commit: saved.gitCommit,
     ...(saved.remoteBase && { needs: saved.remoteBase.needs }),
     ...(saved.sources && { sources: saved.sources }),
+    ...count,
   });
   expect(verdict).toMatchObject({ status: "restorable" });
+  return verdict;
 }
 
 async function session(
@@ -977,4 +1017,417 @@ describe("a session that attached repositories while it ran", () => {
       expect((await later.save()).manifest.workspace.remoteBase).toBeDefined();
     },
   );
+});
+
+describe("the new files of a session that attached a repository", () => {
+  const status = () =>
+    inWorkspace("status", "--porcelain", "--untracked-files=all");
+  const NEW = {
+    "before.txt": "made before the repository came\n",
+    "empty.txt": "",
+    "deep/er/new.txt": "in a folder of its own\n",
+    "app/beside.txt": "beside the repository's files\n",
+    "이름 둘.txt": "a name with a space\n",
+  };
+  const contents = async () =>
+    Object.fromEntries(
+      await Promise.all(
+        Object.keys(NEW).map(async (path) => [path, await read(path)]),
+      ),
+    );
+  /** New files of every kind, one saved before `app` was attached. */
+  const unfinished = async (worker: Worker) => {
+    await writeFile(join(workspace, "before.txt"), NEW["before.txt"]);
+    await worker.save();
+    await worker.attach("app");
+    await inWorkspace("switch", "--quiet", "--create", "work", "app/main");
+    for (const [path, text] of Object.entries(NEW)) {
+      await mkdir(join(workspace, path, ".."), { recursive: true });
+      await writeFile(join(workspace, path), text);
+    }
+    await symlink("before.txt", join(workspace, "link"));
+    await writeFile(join(workspace, "added.txt"), "added\n");
+    await inWorkspace("add", "added.txt");
+    await writeFile(join(workspace, "app/small.txt"), "staged\n");
+    await inWorkspace("add", "app/small.txt");
+    await writeFile(join(workspace, "app/small.txt"), "edited since\n");
+    await rm(join(workspace, "app/large.txt"));
+  };
+  const UNFINISHED = [
+    " D app/large.txt",
+    "MM app/small.txt",
+    "A  added.txt",
+    "?? app/beside.txt",
+    "?? before.txt",
+    "?? deep/er/new.txt",
+    "?? empty.txt",
+    "?? link",
+    '?? "\\354\\235\\264\\353\\246\\204 \\353\\221\\230.txt"',
+  ];
+  const expectUnfinished = async () => {
+    const lines = (await status()).split("\n").filter((line) => line !== "");
+    expect(lines.sort()).toEqual([...UNFINISHED].sort());
+    expect(await contents()).toEqual(NEW);
+    expect(await readlink(join(workspace, "link"))).toBe("before.txt");
+    expect(await read("app/small.txt")).toBe("edited since\n");
+    expect(await inWorkspace("show", ":app/small.txt")).toBe("staged\n");
+  };
+
+  test("are as they were after each save and each restore", async () => {
+    let saved = await session(async (worker) => {
+      await unfinished(worker);
+      await expectUnfinished();
+    });
+    await expectUnfinished();
+    const before = await all();
+    for (let round = 0; round < 2; round += 1) {
+      const { worker } = await next(saved);
+      await expectUnfinished();
+      saved = await worker.save();
+      await expectUnfinished();
+      expect(await all()).toEqual(before);
+    }
+  });
+
+  test("are counted with the other changes, and the repository's own files are not", async () => {
+    const { manifest, objects } = await session(unfinished);
+    const verdict = await acceptedByServer(manifest, objects, {
+      diffFrom: { upstream: true },
+    });
+    expect(verdict).toMatchObject({
+      diff: { filesChanged: UNFINISHED.length },
+    });
+  });
+
+  test.each([
+    ["this release", false],
+    ["the release before", true],
+  ])(
+    "are put aside, taken back and left out of a commit after %s saved them",
+    async (_, marking) => {
+      const saved = await session(unfinished, { marking });
+      const { worker } = await next(saved);
+      await expectUnfinished();
+
+      await inWorkspace("stash", "push", "--quiet", "--include-untracked");
+      expect(await status()).toBe("");
+      await next(await worker.save());
+      await inWorkspace("stash", "pop", "--quiet", "--index");
+      await expectUnfinished();
+
+      await inWorkspace("commit", "--quiet", "--all", "-m", "all of it");
+      const committed = await inWorkspace(
+        ...["show", "--format=", "--name-only", "HEAD"],
+      );
+      expect(committed.trim().split("\n").sort()).toEqual([
+        "added.txt",
+        "app/large.txt",
+        "app/small.txt",
+      ]);
+      expect(await contents()).toEqual(NEW);
+    },
+  );
+
+  test("keep the mark the session gave them while its worker lives", async () => {
+    await session(async (worker) => {
+      await worker.attach("app");
+      await writeFile(join(workspace, "meant.txt"), "mine\n");
+      await inWorkspace("add", "--intent-to-add", "meant.txt");
+      await worker.attach("docs");
+      expect(await status()).toBe(" A meant.txt\n");
+      await worker.save();
+      expect(await status()).toBe(" A meant.txt\n");
+    });
+  });
+
+  test("do not come back once an ignore rule made after the attach leaves them out", async () => {
+    const saved = await session(async (worker) => {
+      await writeFile(join(workspace, "run.log"), "ignored later\n");
+      await writeFile(join(workspace, "kept.txt"), "wanted\n");
+      await worker.save();
+      await worker.attach("app");
+      await writeFile(join(workspace, ".gitignore"), "*.log\n");
+    });
+    expect(await read("run.log")).toBe("ignored later\n");
+    await next(saved);
+    expect(await status()).toBe("?? .gitignore\n?? kept.txt\n");
+    expect(await read("kept.txt")).toBe("wanted\n");
+    await expect(read("run.log")).rejects.toThrow("ENOENT");
+  });
+
+  test("come back where an ignore rule or a repository inside would leave them out", async () => {
+    const saved = await session(async (worker) => {
+      await writeFile(join(workspace, "run.log"), "wanted\n");
+      await worker.save();
+      await writeFile(join(workspace, ".gitignore"), "*.log\n");
+      await worker.attach("app");
+      await writeFile(join(workspace, "other.log"), "left out\n");
+    });
+    await next(saved);
+    expect(await read("run.log")).toBe("wanted\n");
+    expect(await status()).toBe(" A run.log\n?? .gitignore\n");
+
+    await session(async (worker) => {
+      const inside = join(workspace, "inside");
+      await mkdir(inside);
+      await git(inside, "init", "--quiet");
+      await commit(inside, { "a.txt": "a\n" });
+      await inWorkspace("add", "--intent-to-add", "inside");
+      await worker.attach("app");
+      expect(await status()).toBe(" A inside\n");
+      await rm(inside, { force: true, recursive: true });
+      await inWorkspace("rm", "--quiet", "--cached", "inside");
+    });
+  });
+
+  /** Attaches `app`, and answers once that has ended or waits for its turn. */
+  const attachAsFarAsItGets = async (worker: Worker) => {
+    const waits = Promise.withResolvers<void>();
+    const { takingTurns } = newFiles;
+    const spy = spyOn(newFiles, "takingTurns");
+    spy.mockImplementation(async (root, work) => {
+      let began = false;
+      const turn = takingTurns(root, () => {
+        began = true;
+        return work();
+      });
+      // By then a turn that had nothing to wait for has begun.
+      await new Promise((resolve) => setImmediate(resolve));
+      if (!began) waits.resolve();
+      return turn;
+    });
+    const attached = worker.attach("app");
+    await Promise.race([waits.promise, attached]);
+    spy.mockRestore();
+    return { attached };
+  };
+  const linked = async () => {
+    await rm(workspace, { force: true, recursive: true });
+    await mkdir(workspace);
+    const worker = new Worker({ repository: null }, {});
+    await worker.start();
+    await symlink("nowhere", join(workspace, "link"));
+    await symlink("/etc/hosts", join(workspace, "other"));
+    return worker;
+  };
+  const expectLinks = async (worker: Worker, saved: Saved) => {
+    expect(await status()).toBe("?? link\n?? other\n");
+    await worker.save();
+    expect(await status()).toBe("?? link\n?? other\n");
+    await next(saved);
+    expect(await readlink(join(workspace, "link"))).toBe("nowhere");
+    expect(await readlink(join(workspace, "other"))).toBe("/etc/hosts");
+  };
+
+  test.each([
+    "before it begins",
+    "once they are marked",
+    "once the index is copied",
+    "once it has ended",
+  ] as const)(
+    "are all in a save, links too, where the first attach comes to its end %s",
+    async (moment) => {
+      const worker = await linked();
+      let attach: Promise<{ attached: Promise<void> }> | undefined;
+      const begin = async () => {
+        attach ??= attachAsFarAsItGets(worker);
+        await attach;
+      };
+      const { markNewFiles } = newFiles;
+      const { copyIndex } = captureChecks;
+      const marking = spyOn(newFiles, "markNewFiles");
+      marking.mockImplementation(async (...args) => {
+        const answer = await markNewFiles(...args);
+        if (moment === "once they are marked") await begin();
+        return answer;
+      });
+      let copies = 0;
+      const copying = spyOn(captureChecks, "copyIndex");
+      copying.mockImplementation(async (...args) => {
+        const answer = await copyIndex(...args);
+        copies += 1;
+        // The first copy is only looked at, to tell later what has changed.
+        if (moment === "once the index is copied" && copies === 2) {
+          await begin();
+        }
+        return answer;
+      });
+      try {
+        if (moment === "before it begins") await begin();
+        const saved = await worker.save();
+        if (moment === "once it has ended") await begin();
+        expect(attach).toBeDefined();
+        await (await attach)?.attached;
+        await expectLinks(worker, saved);
+      } finally {
+        marking.mockRestore();
+        copying.mockRestore();
+      }
+    },
+  );
+
+  test("are all in a save asked for while the first attach comes to its end", async () => {
+    const worker = await linked();
+    const ending = Promise.withResolvers<void>();
+    const asked = Promise.withResolvers<void>();
+    const { takingTurns, unmarkNewFiles } = newFiles;
+    const unmarking = spyOn(newFiles, "unmarkNewFiles");
+    unmarking.mockImplementation(async (...args) => {
+      ending.resolve();
+      await asked.promise;
+      return unmarkNewFiles(...args);
+    });
+    const taking = spyOn(newFiles, "takingTurns");
+    try {
+      const attached = worker.attach("app");
+      await ending.promise;
+      taking.mockImplementation((root, work) => {
+        const turn = takingTurns(root, work);
+        asked.resolve();
+        return turn;
+      });
+      const saving = worker.save();
+      await Promise.race([asked.promise, saving]);
+      asked.resolve();
+      const saved = await saving;
+      await attached;
+      await expectLinks(worker, saved);
+    } finally {
+      unmarking.mockRestore();
+      taking.mockRestore();
+    }
+  });
+
+  test("are saved without waiting for a repository that is still coming", async () => {
+    const worker = await linked();
+    const asked = Promise.withResolvers<void>();
+    const coming = Promise.withResolvers<void>();
+    holding = () => {
+      asked.resolve();
+      return coming.promise;
+    };
+    const attached = worker.attach("app");
+    await asked.promise;
+    const saved = await worker.save();
+    coming.resolve();
+    await attached;
+    await expectLinks(worker, saved);
+  });
+
+  const withNote = async () => {
+    const worker = await linked();
+    await writeFile(join(workspace, "note.txt"), "first\n");
+    await worker.save();
+    await writeFile(join(workspace, "note.txt"), "since then\n");
+    return worker;
+  };
+  /** Saves, and looks at what the next worker has of it. */
+  const expectAllSaved = async (worker: Worker) => {
+    await next(await worker.save());
+    expect(await read("note.txt")).toBe("since then\n");
+    expect(await readlink(join(workspace, "link"))).toBe("nowhere");
+    expect(await readlink(join(workspace, "other"))).toBe("/etc/hosts");
+  };
+
+  test("are all in the save after an attach that was called off as it came to its end", async () => {
+    const worker = await withNote();
+    const order = new AbortController();
+    const { unmarkNewFiles } = newFiles;
+    const unmarking = spyOn(newFiles, "unmarkNewFiles");
+    unmarking.mockImplementation((...args) => {
+      order.abort(new Error("called off"));
+      return unmarkNewFiles(...args);
+    });
+    try {
+      await expect(worker.attachUntil(order.signal, "app")).rejects.toThrow();
+      expect(unmarking).toHaveBeenCalledTimes(1);
+    } finally {
+      unmarking.mockRestore();
+    }
+    await expectAllSaved(worker);
+  });
+
+  test("are all in the save after an attach that failed as it came to its end", async () => {
+    const worker = await withNote();
+    const held = join(workspace, ".git", "config.lock");
+    await writeFile(held, "");
+    await expect(worker.attach("app")).rejects.toThrow("remote set-url");
+    await rm(held);
+    await expectAllSaved(worker);
+  });
+
+  test.each(["save", "attach"] as const)(
+    "are all saved where a save broke off and the next thing is %s",
+    async (then) => {
+      const worker = await withNote();
+      const marking = spyOn(newFiles, "markNewFiles");
+      marking.mockRejectedValue(new Error("broke off"));
+      try {
+        await expect(worker.save()).rejects.toThrow();
+        expect(marking).toHaveBeenCalledTimes(1);
+      } finally {
+        marking.mockRestore();
+      }
+      if (then === "attach") {
+        await worker.attach("app");
+        expect(await status()).toBe("?? link\n?? note.txt\n?? other\n");
+      }
+      await expectAllSaved(worker);
+      if (then === "attach") {
+        expect(await inWorkspace("show", "app/main:app/small.txt")).toBe(
+          "the start\n",
+        );
+      }
+    },
+  );
+
+  test("stop the save where they cannot be marked in its copy of the index", async () => {
+    const worker = await linked();
+    await worker.attach("app");
+    const marking = spyOn(newFiles, "markNewFiles");
+    marking.mockResolvedValue("no marks today");
+    try {
+      await expect(worker.save()).rejects.toThrow("nothing published");
+      expect(marking).toHaveBeenCalled();
+    } finally {
+      marking.mockRestore();
+    }
+  });
+
+  test("keep their marks where git cannot list the ignored ones", async () => {
+    await linked();
+    await inWorkspace("add", "--intent-to-add", "link");
+    const unmark = (broken: boolean) =>
+      newFiles.unmarkNewFiles(workspace, (args, input) =>
+        broken && args.includes("--ignored")
+          ? Promise.resolve({ code: 128, stdout: "", stderr: "no" })
+          : runGit(args, {
+              cwd: workspace,
+              input,
+              network: null,
+              overrides: [],
+              redact: (text) => text,
+              signal: signal(),
+            }),
+      );
+    await unmark(true);
+    expect(await status()).toBe(" A link\n?? other\n");
+    await unmark(false);
+    expect(await status()).toBe("?? link\n?? other\n");
+  });
+
+  test("a repository is attached while the index is held, and the next attach unmarks them", async () => {
+    await session(async (worker) => {
+      await writeFile(join(workspace, "before.txt"), "one\n");
+      await worker.save();
+      const held = join(workspace, ".git", "index.lock");
+      await writeFile(held, "");
+      await worker.attach("app");
+      await rm(held);
+      expect(await status()).toBe(" A before.txt\n");
+      await worker.attach("docs");
+      expect(await status()).toBe("?? before.txt\n");
+      expect(await read("before.txt")).toBe("one\n");
+    });
+  });
 });
