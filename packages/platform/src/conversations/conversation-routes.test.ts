@@ -353,6 +353,12 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
       method: "follow_up" as const,
       follow_up_id: crypto.randomUUID(),
     };
+    const at = (ts: string) => ({ team_id: "T", channel_id: "C", ts });
+    const read = at("1792800000.000200");
+    const sources = {
+      direct: [at("1792800000.000100"), read],
+      inherited: [read],
+    };
     const h = standalone({
       found: {
         kind: "linked",
@@ -365,8 +371,8 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
       append: async (...input) => {
         handed.push(input);
       },
-      route: { ...DM_ROUTE, wokenBy },
-      held: { sources: sourceSetOf(null), notes: false, readIn: [] },
+      route: { ...DM_ROUTE, sources, wokenBy },
+      held: { sources: sourceSetOf(sources), notes: false, readIn: [] },
     });
     expect(await h.run()).toBe("routed");
     expect(h.settled).toEqual([["routed", null, null]]);
@@ -380,6 +386,8 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     expect(input.wokenBy).toEqual(wokenBy);
     expect(input.body.message).toStartWith("No one asked just now");
     expect(input.body.message).toEndWith("<<<DATA\n| carry on\nDATA>>>");
+    // What woke it may be made of all the turn held, what it read among it.
+    expect(input.origin.intake).toHaveProperty("sources", sources);
     // The post that asked is an earlier turn's input already.
     expect(input.origin.intake).not.toHaveProperty("topic");
   });

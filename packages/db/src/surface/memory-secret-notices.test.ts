@@ -495,13 +495,20 @@ test("with no app to send by, the console tells those who may change the file, a
     channelId: "C0ROOM",
   });
   s.channelsOf.set(idOf(lead), [room]);
-  await s.put(
+  const inRoom = await s.put(
     { kind: "channel", slackTeamId: "T1", channelId: "C0ROOM" },
     "room.md",
     { body },
   );
   await s.scan();
   expect(await s.sent()).toEqual({});
+  // Whom Slack reaches in the channel is asked again before the day is over.
+  expect(
+    await db
+      .select({ id: memorySecretScans.documentId })
+      .from(memorySecretScans)
+      .where(lt(memorySecretScans.tellAfter, new Date(Date.now() + 3_600_000))),
+  ).toEqual([{ id: inRoom }]);
   expect(await s.inConsole(lead)).toEqual([["a.md 1", "room.md 1"]]);
   expect(await s.inConsole(plain)).toEqual([["own.md 1"]]);
 
