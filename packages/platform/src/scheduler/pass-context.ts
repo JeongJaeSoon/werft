@@ -10,6 +10,7 @@ import type {
   ExecutionObservation,
   ExecutionRef,
   LaunchIntent,
+  ResourceRef,
   TerminateOptions,
   WarmLaunchIntent,
   WorkerLimits,
@@ -200,11 +201,12 @@ export function refOf(ref: ExecutionRef): ExecutionRef {
 
 /** What the backend knows the launch's resource by; `refOf` is the rows'. */
 export function resourceRefOf(
-  execution: ExecutionRef & { warm?: boolean },
-): ExecutionRef {
+  execution: ResourceRef & { warm?: boolean },
+): ResourceRef {
   return {
     executionId: execution.executionId,
     generation: bootGeneration(execution),
+    ...(execution.docker === undefined ? {} : { docker: execution.docker }),
   };
 }
 

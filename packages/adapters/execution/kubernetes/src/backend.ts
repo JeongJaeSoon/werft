@@ -17,6 +17,7 @@ import {
   type ManagedExecution,
   type ManagedWorkspace,
   outcomeUnknownOnTimeout,
+  type ResourceRef,
   readLogTail,
   staleOf,
   type TerminateExecutionResult,
@@ -316,10 +317,8 @@ export class KubernetesBackend implements ExecutionBackend {
     );
   }
 
-  async inspect(ref: ExecutionRef): Promise<ExecutionObservation> {
-    const found = await this.findPod(
-      podNameFor(ref, this.config.installationId),
-    );
+  async inspect(ref: ResourceRef): Promise<ExecutionObservation> {
+    const found = await this.findPod(ref);
     const observedAt = new Date();
     if (found === null) {
       return { found: false, observedAt, providerRef: null, state: "unknown" };
@@ -435,17 +434,17 @@ export class KubernetesBackend implements ExecutionBackend {
   }
 
   async terminate(
-    ref: ExecutionRef,
+    ref: ResourceRef,
     options: TerminateOptions = {},
   ): Promise<TerminateExecutionResult> {
     const { config, client } = this;
     const name = podNameFor(ref, config.installationId);
-    const found = await this.findPod(name);
+    const found = await this.findPod(ref);
     if (found === null) {
       // The name encodes the generation; another one lives under another
       // name. Found only to report it.
       const siblings: Pod[] = [];
-      for (const namespace of this.namespaces()) {
+      for (const namespace of this.namespacesOf(ref)) {
         siblings.push(
           ...(await client.list(
             namespace,
@@ -793,11 +792,20 @@ export class KubernetesBackend implements ExecutionBackend {
     return there === null ? current : previous;
   }
 
-  /** The Pod under `name`, this namespace first. */
+  /**
+   * Where the launch's Pod may be. One started without docker is never in a
+   * docker namespace, so one that cannot be read does not hold it up.
+   */
+  private namespacesOf(ref: ResourceRef): string[] {
+    return ref.docker === false ? this.workerNamespaces() : this.namespaces();
+  }
+
+  /** The launch's Pod, this namespace first. */
   private async findPod(
-    name: string,
+    ref: ResourceRef,
   ): Promise<{ pod: Pod; namespace: string } | null> {
-    for (const namespace of this.namespaces()) {
+    const name = podNameFor(ref, this.config.installationId);
+    for (const namespace of this.namespacesOf(ref)) {
       const pod = await this.client.get(namespace, "pods", name);
       if (pod !== null) return { pod, namespace };
     }

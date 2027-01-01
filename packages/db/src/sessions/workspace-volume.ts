@@ -170,7 +170,8 @@ export async function unsavedAtRestart(
   await tx
     .update(sessions)
     .set({
-      // Given up on the volume for Docker, both are behind the checkpoint.
+      // Given up on the volume for Docker, both are behind the checkpoint, and
+      // the other one stays so if the work is saved after all.
       workspaceAwayAttemptId:
         mark === withDocker(last) ? last : givenUpBy(last),
     })

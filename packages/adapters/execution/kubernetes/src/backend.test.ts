@@ -15,7 +15,7 @@ import {
   KubernetesBackend,
   WorkspaceClaimError,
 } from "./backend.ts";
-import { KubernetesApiError } from "./client.ts";
+import { KubernetesApiError, KubernetesTimeoutError } from "./client.ts";
 import type { KubernetesBackendConfig } from "./config.ts";
 import {
   ANNOTATIONS,
@@ -1701,6 +1701,62 @@ describe("docker sessions", () => {
     await expect(backend.listManaged()).rejects.toThrow("Forbidden");
     await expect(backend.listWorkspaces()).rejects.toThrow("Forbidden");
   });
+
+  const UNREADABLE = [
+    ["refused", new KubernetesApiError(403, "GET", "pods", "Forbidden")],
+    ["timed out", new KubernetesTimeoutError("GET", "pods", 1_000)],
+  ] as const;
+  const PLACES = [
+    ["the docker namespace", dockerConfig],
+    [
+      "the one docker sessions left",
+      {
+        ...testConfig(NS, INSTALLATION),
+        previousDockerNamespace: DOCKER_NS,
+        vmRuntimeClassName: "kata-qemu",
+      },
+    ],
+  ] as const;
+  for (const [how, error] of UNREADABLE) {
+    for (const [place, config] of PLACES) {
+      test(`reading ${place} ${how}: a launch without docker is still seen, stopped and found gone; any other is never taken for gone`, async () => {
+        const { api, backend: writes } = dockerSetup();
+        const { intent } = intentFor();
+        await writes.ensureExecution(intent);
+        api.setPhase(NS, podName, "Running");
+        const get = api.get.bind(api);
+        api.get = async (namespace, kind, name) => {
+          if (namespace === DOCKER_NS) throw error;
+          return get(namespace, kind, name);
+        };
+        const list = api.list.bind(api);
+        api.list = async (namespace, kind, selector) => {
+          if (namespace === DOCKER_NS) throw error;
+          return list(namespace, kind, selector);
+        };
+        const backend = new KubernetesBackend(
+          config,
+          api.asClient(),
+          testResolver,
+        );
+        const ref = {
+          executionId: intent.executionId,
+          generation: intent.generation,
+        };
+        const plain = { ...ref, docker: false };
+
+        expect((await backend.inspect(plain)).state).toBe("running");
+        expect((await backend.terminate(plain)).outcome).toBe("terminated");
+        expect((await backend.inspect(plain)).found).toBe(false);
+        expect(await backend.terminate(plain)).toEqual({ outcome: "absent" });
+
+        for (const other of [{ ...ref, docker: true }, ref]) {
+          await expect(backend.inspect(other)).rejects.toBe(error);
+          await expect(backend.terminate(other)).rejects.toBe(error);
+        }
+      });
+    }
+  }
 
   test("with docker turned off, a worker left in the old docker namespace is still seen and stopped", async () => {
     const { api, backend: before } = dockerSetup();

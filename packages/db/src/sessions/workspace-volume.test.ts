@@ -507,6 +507,36 @@ describe("a session that moves between its own volume and the one for Docker", (
     expect(told(claim)).toEqual({ restore: null, workspace: 1, stale: true });
   });
 
+  test("restarted with unsaved work given up, comes to a volume that is behind, saved since or not", async () => {
+    for (const savedSince of [false, true]) {
+      const session = await ranOnItsOwnVolume();
+      await send(session);
+      const { worker } = await claimedWithDocker(session);
+      await finishTurn(
+        gateway,
+        worker,
+        await deliverTurn(gateway, worker),
+        false,
+      );
+      const held = (checkpointPendingReason: "workspace_too_large" | null) =>
+        db
+          .update(sessions)
+          .set({ checkpointPendingReason })
+          .where(eq(sessions.id, session.id));
+      await held("workspace_too_large");
+      expect(await restart(session, "first", true)).toMatchObject({
+        unsaved: "lost",
+      });
+      if (savedSince) await held(null);
+      await send(session);
+      await gone(worker.executionId);
+
+      const { claim } = await claimedOnItsOwnVolume(session);
+
+      expect(told(claim)).toEqual({ restore: null, workspace: 0, stale: true });
+    }
+  });
+
   test("is not handed, with nothing to restore, to a worker that would keep the old files", async () => {
     const session = await neverSaved();
 
