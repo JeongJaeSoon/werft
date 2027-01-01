@@ -304,7 +304,7 @@ bun run check:fast
 - 타입을 바꿨으면 `bun run typecheck`도 돌린다(CI에서 약 5분. tsc를 CPU 수만큼씩만 동시에 돌려 러너 메모리 안에서 끝난다). 묶음에는 넣지 않았다. CI 밖에서는 메모리를 아끼려고 하나씩 돌린다(`CI` 변수가 있으면 CPU 수, `--jobs`로 덮어쓴다).
 - 로컬은 `bun run typecheck:changed`와 `bun run test:changed`, 전체는 CI다. 둘 다 origin/main과의 merge-base 대비 바뀐 것만 본다. typecheck는 바뀐 패키지와 그 패키지에 의존하는 패키지, `root`·`tests`를 돈다. 루트의 `tsconfig*.json`, 루트 `package.json`, `bun.lock`이 바뀌면 전체로 돈다(패키지 안의 `tsconfig.json`은 그 패키지만 고른다). test는 바뀐 시험 파일과 바뀐 파일을 직접 import하는 시험 파일만, 파일 하나마다 프로세스 하나로 차례로 돌리고 파일 이름을 먼저 찍는다. `*.integration.test.ts`는 CI에 맡긴다. 다시 내보내는 `index.ts`를 거쳐 import하는 시험은 고르지 않는다. 고른 파일이 40개를 넘거나, 루트 설정이 바뀌었거나, 소스가 바뀌었는데 고른 시험이 하나도 없으면 돌리지 않고 까닭과 `check in CI`를 찍은 뒤 3으로 끝난다(통과가 아니다). origin/main이 없으면 `git fetch origin main`을 안내하고 2로 끝난다.
 - `bun run lint`는 진단을 20개까지만 보인다. warning이 그보다 많아서, 실패해도 error의 위치가 "Diagnostics not shown"에 묻힌다. 묶음은 error만 보이게 돌린다.
-- PR을 열기 전에는 commit한 뒤 `bun scripts/pre-pr.ts`를 돌린다. `origin/main`을 받고, `test:changed`, lint, baseline ratchet, 바뀐 시험 파일이 도는 integration 잡, main 병합 충돌을 차례로 보고, 처음 실패한 단계에서 1로 끝난다. 시험을 CI에 맡겼으면 나머지 검사를 마치고 3으로 끝난다. 그 앞에 이 PR이 더한 시험을 다시 본다. 권한, 공개 범위, 삭제, 비밀 값을 지키는 새 조건은 하나씩 지워 보고 시험이 실패하는지 확인한다. 실패하는 시험이 없으면 그 조건을 볼 수 있는 가장 싼 층의 기존 시험을 넓힌다. 다른 시험이 이미 잡는 것만 잡는 시험은 뺀다. 같은 판정을 여러 길에서 부르면 판정은 한 곳에서 모든 경우로 시험하고, 길마다는 그 판정을 부르는지만 하나씩 시험한다.
+- PR을 열기 전에는 이 PR이 더한 시험을 다시 본다. 권한, 공개 범위, 삭제, 비밀 값을 지키는 새 조건은 하나씩 지워 보고 시험이 실패하는지 확인한다. 실패하는 시험이 없으면 그 조건을 볼 수 있는 가장 싼 층의 기존 시험을 넓힌다. 다른 시험이 이미 잡는 것만 잡는 시험은 뺀다. 같은 판정을 여러 길에서 부르면 판정은 한 곳에서 모든 경우로 시험하고, 길마다는 그 판정을 부르는지만 하나씩 시험한다.
 - 로컬의 typecheck, lint, 시험 전체는 `bun run check`다.
 
 ### 저절로 도는 검사 (git hook)

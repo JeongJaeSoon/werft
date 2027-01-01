@@ -12,7 +12,6 @@ export const testTypeErrors: Readonly<Record<string, number>> = {
   "tests/checkpoint-flow.test.ts": 3,
   "tests/checkpoint-pins.test.ts": 7,
   "tests/ci-concurrency.test.ts": 2,
-  "tests/ci-static-checks.pre-pr.test.ts": 1,
   "tests/ci-static-checks.test.ts": 6,
   "tests/context-gap-flow.integration.test.ts": 1,
   "tests/conversation-runtime-flow.test.ts": 2,
