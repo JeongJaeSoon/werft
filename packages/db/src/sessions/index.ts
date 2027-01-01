@@ -42,7 +42,6 @@ export {
 } from "./asked-work.ts";
 export { type AskerKindParticipation, askerNow } from "./asker-now.ts";
 export { isAssistantSession } from "./assistant-session.ts";
-export { spendAssistantWrite } from "./assistant-writes.ts";
 export { requestAttemptRelaunch } from "./attempt-relaunch.ts";
 export {
   askedInsideAgent,

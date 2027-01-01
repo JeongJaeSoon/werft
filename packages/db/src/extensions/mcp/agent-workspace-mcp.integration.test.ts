@@ -417,7 +417,7 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
         repositoryIds: [],
       }),
     );
-    expect(none?.mcp_servers).toEqual([]);
+    expect(none?.tools.filter((tool) => tool.startsWith("mcp__"))).toEqual([]);
 
     await service().put(owner, agentId, { add_server_ids: [wiki, tracker] });
     const start = await db.transaction((tx) =>
@@ -471,32 +471,10 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
         githubPolicyStart: null,
       }),
     );
-    expect([...(reach?.mcp_servers ?? [])].sort()).toEqual(["tracker", "wiki"]);
     expect([...(reach?.tools ?? [])].sort()).toEqual([
       "mcp__tracker__create",
       "mcp__tracker__search",
       "mcp__wiki__read",
     ]);
-  });
-
-  test("a caller limit leaves the servers outside it out of the start", async () => {
-    const { releaseId, tracker } = await setup();
-    expect(
-      await db.transaction((tx) =>
-        captureWorkspaceMcpStart(tx, releaseId, ["tracker", "elsewhere"]),
-      ),
-    ).toEqual({
-      servers: [
-        {
-          id: tracker,
-          name: "tracker",
-          url: "https://tracker.example.com/mcp",
-          tools: ["mcp__tracker__search", "mcp__tracker__create"],
-        },
-      ],
-    });
-    expect(
-      await db.transaction((tx) => captureWorkspaceMcpStart(tx, releaseId, [])),
-    ).toBeNull();
   });
 });

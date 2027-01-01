@@ -59,7 +59,7 @@ import {
 } from "../packages/db/src/testing/spec-pins.ts";
 import { createMcpConnections } from "../packages/platform/src/access-control/index.ts";
 import { createAgentPublicWebReadService } from "../packages/platform/src/agents/agent-public-web-read.ts";
-import { workspaceMcpToolBlocker } from "../packages/platform/src/catalog/mcp-tool-decision.ts";
+import { workspaceMcpToolPermission } from "../packages/platform/src/catalog/mcp-tool-decision.ts";
 import { createApiConnectionService } from "../packages/platform/src/extensions/api-connections/service.ts";
 import { createAgentGitHubService } from "../packages/platform/src/github/service/agent-github-service.ts";
 import { HAND_OFF_TOOL } from "../packages/platform/src/handoffs/handoff-tool-names.ts";
@@ -1053,7 +1053,6 @@ async function listedFor({ id, attemptId }: Session): Promise<Connection[]> {
   const used = await accountsUsedIn(
     db,
     releaseId,
-    null,
     runningMcpTurn(db, slackSessionPlaceParticipation, row, attemptId),
   );
   return (used.get(SERVER.id) ?? []).map((account) =>
@@ -1407,7 +1406,10 @@ test("a tool is blocked by the first of its rules that says anything", () => {
       choices: choice === undefined ? {} : { write: choice },
       off,
     };
-    const found = workspaceMcpToolBlocker(rules, "write", agent);
+    const { blocker: found } = workspaceMcpToolPermission(rules, "write", {
+      blocked: agent,
+      asks: [],
+    });
     return found === null ? null : by[found as keyof typeof by];
   };
   const [first, second, third, last] = OVERLAPS.tool;

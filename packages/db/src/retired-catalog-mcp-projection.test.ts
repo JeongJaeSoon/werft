@@ -143,7 +143,6 @@ describe("a release that named a retired catalog server", () => {
     expect(await reachOf(followsRelease)).toEqual({
       tools: ["Read"],
       repositories: [],
-      mcp_servers: [],
     });
   });
 

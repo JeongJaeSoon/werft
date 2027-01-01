@@ -300,9 +300,12 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
         deps,
       );
     }
+    const asksEach =
+      tool !== null &&
+      callable.asks?.includes(`mcp__${request.server}__${tool}`) === true;
     // Told nothing of what goes into the tool by a proxy that cannot say it.
     if (
-      state.ofAssistant === true &&
+      (state.ofAssistant === true || asksEach) &&
       method === "tools/call" &&
       !request.regrant &&
       request.toolInput !== true
@@ -426,8 +429,6 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
       throw error;
     }
     if (headers === null) return refuse("credential_unavailable");
-    const named = `mcp__${request.server}__${tool}`;
-    const reads = tool !== null && callable.reads?.includes(named) === true;
     if (method === "tools/call" && tool !== null && !request.regrant) {
       // Last before the call goes out, so an answer is used up by the call
       // it lets through and by nothing refused above.
@@ -459,12 +460,10 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
       }
       const recorded = await store.recordCall({
         // An answer used up above is its person's allow for this very call.
-        ...(state.ofAssistant === true &&
-        !reads &&
-        request.confirm === undefined
+        ...(asksEach && request.confirm === undefined
           ? {
               write: {
-                tool: named,
+                tool: `mcp__${request.server}__${tool}`,
                 inputHash: request.inputHash ?? null,
                 exchangeId: request.exchangeId,
               },

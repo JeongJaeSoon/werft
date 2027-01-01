@@ -4,6 +4,7 @@ import {
   OPTIONAL_MCP_PARTS,
 } from "@werft-ai/contracts";
 import {
+  type AgentMcpToolRules,
   type McpToolMarks,
   type McpToolsOff,
   mcpToolsOffFor,
@@ -15,7 +16,7 @@ import {
   type WorkspaceMcpListedTools,
   type WorkspaceMcpServerStore,
   type WorkspaceMcpToolRules,
-  workspaceMcpToolBlocker,
+  workspaceMcpToolPermission,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, like } from "drizzle-orm";
 import type { Database } from "../../queries.ts";
@@ -76,11 +77,10 @@ export const ownToolAllowed = (
   row: RuleColumns,
   { name, readOnly }: { name: string; readOnly: boolean },
 ): boolean =>
-  workspaceMcpToolBlocker(
+  workspaceMcpToolPermission(
     { ...toolRulesOf(row), readOnly: readOnly ? [name] : [] },
     name,
-    [],
-  ) === null;
+  ).value !== "block";
 
 /**
  * What the server listed to an agent's or a person's connection as it is now.
@@ -378,17 +378,18 @@ export function importedToolWords(
   };
 }
 
-/** The tools agent managers blocked for the agent, by server id. */
-export async function agentBlockedToolsOf(
+/** What agent managers made stricter for the agent, by server id. */
+export async function agentToolRulesOf(
   db: Database,
   agentId: string,
   serverIds: readonly string[],
-): Promise<Map<string, string[]>> {
+): Promise<Map<string, AgentMcpToolRules>> {
   if (serverIds.length === 0) return new Map();
   const rows = await db
     .select({
       serverId: agentMcpServerSettings.serverId,
       blocked: agentMcpServerSettings.blockedTools,
+      asks: agentMcpServerSettings.askTools,
     })
     .from(agentMcpServerSettings)
     .where(
@@ -397,5 +398,7 @@ export async function agentBlockedToolsOf(
         inArray(agentMcpServerSettings.serverId, [...serverIds]),
       ),
     );
-  return new Map(rows.map((row) => [row.serverId, row.blocked]));
+  return new Map(
+    rows.map(({ serverId, blocked, asks }) => [serverId, { blocked, asks }]),
+  );
 }

@@ -520,7 +520,9 @@ function mcpServersOf(
             }))
           : // One blocked for the agent stays so once it is turned on.
             tools
-              .filter((tool) => tool.off !== undefined && !tool.agentBlocked)
+              .filter(
+                (tool) => tool.off !== undefined && tool.agentValue !== "block",
+              )
               .map(({ name, agentAccountOnly }) => ({
                 name,
                 agentAccountOnly,

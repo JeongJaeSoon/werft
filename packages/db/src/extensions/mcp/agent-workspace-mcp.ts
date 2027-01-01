@@ -10,18 +10,20 @@ import {
   type AgentWorkspaceMcpServerRow,
   type AgentWorkspaceMcpStore,
   agentAccountSaid,
-  blockedWorkspaceMcpTools,
+  agentToolPermission,
   changedList,
   chosenMcpConnection,
+  judgedWorkspaceMcpTools,
   type McpSituation,
   mcpConnectionServes,
   mcpToolsOffFor,
+  NO_AGENT_TOOL_RULES,
   orderSessionExtensions,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
   savedToolWords,
   workspaceAccountServes,
   workspaceMcpSubjectRef,
-  workspaceMcpToolBlocker,
+  workspaceMcpToolPermission,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { lockAgentToChange } from "../../agents/index.ts";
@@ -39,8 +41,8 @@ import { notDeleted } from "../../soft-delete.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
 import { takesOwnAccount } from "./account-asks.ts";
 import {
-  agentBlockedToolsOf,
   agentOnlyToolsOf,
+  agentToolRulesOf,
   listedTo,
   toolRulesOf,
 } from "./tool-rules.ts";
@@ -111,19 +113,20 @@ async function sessionRideOf(
   db: Database,
   of: { workspaceId: string; agentId: string },
   rows: readonly RideRow[],
+  assistant = false,
 ): Promise<ReturnType<typeof orderSessionExtensions>> {
-  const agentBlocked = await agentBlockedToolsOf(
+  const agentRules = await agentToolRulesOf(
     db,
     of.agentId,
     rows.map((row) => row.id),
   );
   const candidates = rows.map((row) => {
     const tools = row.tools.map((tool) => `mcp__${row.name}__${tool.name}`);
-    const blocked = blockedWorkspaceMcpTools(
+    const { blocked, asks } = judgedWorkspaceMcpTools(
       row.name,
       tools,
       toolRulesOf(row),
-      agentBlocked.get(row.id) ?? [],
+      { ...(agentRules.get(row.id) ?? NO_AGENT_TOOL_RULES), assistant },
     );
     return {
       entry: {
@@ -131,6 +134,7 @@ async function sessionRideOf(
         name: row.name,
         url: row.url,
         tools: tools.filter((tool) => !blocked.has(tool)),
+        ...(asks.length === 0 ? {} : { asks }),
       },
       agentLevel: row.agentState === "on",
       lastCalledAt: null,
@@ -281,16 +285,8 @@ async function listedToAccounts(
   };
 }
 
-/**
- * The checked servers on for the release's agent, by name, and of those only
- * the ones the caller's limit names (`allowed`).
- */
-async function serversOnFor(
-  tx: Database,
-  releaseId: string,
-  allowed: readonly string[] | null,
-  lock: boolean,
-) {
+/** The checked servers on for the release's agent, by name. */
+async function serversOnFor(tx: Database, releaseId: string, lock: boolean) {
   const read = tx
     .select({
       ...rideColumns,
@@ -323,12 +319,7 @@ async function serversOnFor(
       ),
     )
     .orderBy(asc(workspaceMcpServers.name));
-  const rows = lock
-    ? await read.for("share", { of: workspaceMcpServers })
-    : await read;
-  return allowed === null
-    ? rows
-    : rows.filter((row) => allowed.includes(row.name));
+  return lock ? read.for("share", { of: workspaceMcpServers }) : read;
 }
 
 /**
@@ -341,10 +332,9 @@ async function serversOnFor(
 export async function accountsUsedIn(
   db: Database,
   releaseId: string,
-  allowed: readonly string[] | null,
   turn: SessionMcpTurn,
 ): Promise<ReadonlyMap<string, readonly ("own" | "agent" | "workspace")[]>> {
-  const rows = await serversOnFor(db, releaseId, allowed, false);
+  const rows = await serversOnFor(db, releaseId, false);
   const [some] = rows;
   if (some === undefined) return new Map();
   const agent = { workspaceId: some.workspaceId, agentId: some.agentId };
@@ -382,7 +372,6 @@ export async function accountsUsedIn(
 export async function serversWithoutAccount(
   db: Database,
   releaseId: string,
-  allowed: readonly string[] | null,
   nextTurn: SessionMcpTurn,
 ): Promise<
   {
@@ -393,7 +382,7 @@ export async function serversWithoutAccount(
     agentAccount: AgentAccountSaid;
   }[]
 > {
-  const rows = await serversOnFor(db, releaseId, allowed, false);
+  const rows = await serversOnFor(db, releaseId, false);
   const [some] = rows;
   if (some === undefined) return [];
   const agent = { workspaceId: some.workspaceId, agentId: some.agentId };
@@ -420,8 +409,7 @@ export async function serversWithoutAccount(
 /**
  * The workspace servers the release's agent uses, with their URLs and tools
  * now, for `sessions.workspace_mcp_start`: every server of its workspace but
- * those turned off for it, and, when the caller's limit names the MCP
- * servers it may reach (`allowed`), only those. Called with the agent row
+ * those turned off for it. Called with the agent row
  * held FOR SHARE (a save holds it FOR UPDATE), so the agent's choices cannot
  * move; the server rows are held FOR SHARE so a delete, or a change of their
  * tool rules, waits for the session row. Servers ride whole, in their order,
@@ -440,11 +428,10 @@ export async function serversWithoutAccount(
 export async function captureWorkspaceMcpStart(
   tx: Database,
   releaseId: string,
-  allowed: readonly string[] | null = null,
   lock = true,
   nextTurn?: SessionMcpTurn,
 ): Promise<WorkspaceMcpStart | null> {
-  const kept = await serversOnFor(tx, releaseId, allowed, lock);
+  const kept = await serversOnFor(tx, releaseId, lock);
   const [some] = kept;
   if (some === undefined) return null;
   const agent = { workspaceId: some.workspaceId, agentId: some.agentId };
@@ -465,7 +452,12 @@ export async function captureWorkspaceMcpStart(
   if (listed.length + signInAgain.length + agentAccountOff.length === 0) {
     return null;
   }
-  const ride = await sessionRideOf(tx, agent, listed);
+  const ride = await sessionRideOf(
+    tx,
+    agent,
+    listed,
+    some.agentKind === "assistant",
+  );
   return {
     servers: ride.carried,
     ...(ride.leftOut.length === 0 ? {} : { left_out: ride.leftOut }),
@@ -525,14 +517,13 @@ async function listOf(
       ),
     )
     .orderBy(asc(workspaceMcpServers.name));
-  const agentBlocked = await agentBlockedToolsOf(
+  const agentRules = await agentToolRulesOf(
     db,
     agentId,
     rows.map((row) => row.id),
   );
   const agentTools = await agentOnlyToolsOf(db, rows, agentSubjectOf(agentId));
-  // What a session started now would leave out, as its tab tells it; a
-  // caller's limit, known only at a start, is not applied here.
+  // What a session started now would leave out, as its tab tells it.
   const ride = await sessionRideOf(
     db,
     { workspaceId, agentId },
@@ -576,13 +567,14 @@ async function listOf(
       })),
     ].map((tool) => ({
       ...tool,
-      workspaceAllowed:
-        workspaceMcpToolBlocker(
-          { ...toolRulesOf(row), readOnly: tool.readOnly ? [tool.name] : [] },
-          tool.name,
-          [],
-        ) === null,
-      agentBlocked: (agentBlocked.get(row.id) ?? []).includes(tool.name),
+      workspaceValue: workspaceMcpToolPermission(
+        { ...toolRulesOf(row), readOnly: tool.readOnly ? [tool.name] : [] },
+        tool.name,
+      ).value,
+      agentValue: agentToolPermission(
+        agentRules.get(row.id) ?? NO_AGENT_TOOL_RULES,
+        tool.name,
+      ),
       available: availableTo(row, agentTools.get(row.id), tool),
       ...(Object.hasOwn(row.toolsOff, tool.name)
         ? { off: row.toolsOff[tool.name] }

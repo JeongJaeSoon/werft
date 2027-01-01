@@ -127,8 +127,8 @@ const listOf = (
     tools: row.tools.map((tool) => ({
       name: tool.name,
       read_only: tool.readOnly,
-      workspace_allowed: tool.workspaceAllowed,
-      agent_blocked: tool.agentBlocked,
+      workspace_allowed: tool.workspaceValue !== "block",
+      agent_blocked: tool.agentValue === "block",
       ...(tool.available ? {} : { unavailable: true as const }),
       ...(tool.off === undefined ? {} : { off: tool.off }),
       ...(tool.agentAccountOnly ? { agent_account_only: true as const } : {}),

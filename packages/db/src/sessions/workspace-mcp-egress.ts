@@ -11,14 +11,15 @@ import {
   workspaceMcpStartSchema,
 } from "@werft-ai/contracts";
 import {
-  blockedWorkspaceMcpTools,
   type DocumentAskStore,
   deniedMcpTools,
+  judgedWorkspaceMcpTools,
   type McpCallRefusalRecord,
   type McpRefusalCap,
   type McpRefusedResult,
   mcpConnectionServes,
   mcpToolKind,
+  NO_AGENT_TOOL_RULES,
   type SessionMcpServersReader,
   type SessionPlaceOf,
   type SessionToolsPlace,
@@ -37,13 +38,9 @@ import {
   workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
 import { and, eq, inArray } from "drizzle-orm";
+import { releaseMcpOf, releaseOfAssistant } from "../agents/index.ts";
 import {
-  isAssistantRelease,
-  releaseMcpOf,
-  releaseOfAssistant,
-} from "../agents/index.ts";
-import {
-  agentBlockedToolsOf,
+  agentToolRulesOf,
   checkedServer,
   listedTo,
   noteSeenTools,
@@ -65,7 +62,7 @@ import {
   workspaceMcpServers,
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
-import { spendAssistantWrite } from "./assistant-writes.ts";
+import { spendAskedCall } from "./asked-calls.ts";
 import {
   attemptAskedInside,
   attemptRequestersOf,
@@ -75,6 +72,7 @@ import {
 } from "./attempt-requesters.ts";
 import { documentAsks } from "./document-asks.ts";
 import { holdAttemptFence } from "./fence.ts";
+import { mcpAsksOf } from "./mcp-asks.ts";
 import { recordMcpRefusal } from "./mcp-egress.ts";
 import { insertReceipt, unlinkedReceipt } from "./receipt-writes.ts";
 import { mentionIdOf } from "./request-places.ts";
@@ -246,70 +244,22 @@ export async function sessionWorkspaceMcpOf(
   });
 }
 
-/**
- * As `sessionWorkspaceMcpOf`, for the claim: the assistant's also name the
- * tools its person is asked about before every call, which is each one not
- * marked read-only on the connection a call would use. The route judges the
- * call itself on what is marked then.
- */
+/** As `sessionWorkspaceMcpOf`, for the claim: with what a person is asked about. */
 async function claimedWorkspaceMcpOf(
   db: Database,
-  session: Parameters<typeof sessionWorkspaceMcpOf>[1] & {
-    createdByUserId: string | null;
-  },
+  session: Parameters<typeof sessionWorkspaceMcpOf>[1] &
+    Parameters<typeof mcpAsksOf>[1],
 ): Promise<SessionWorkspaceMcp[]> {
   const servers = await sessionWorkspaceMcpOf(db, session);
-  const { agentReleaseId, createdByUserId } = session;
-  if (
-    servers.length === 0 ||
-    agentReleaseId === null ||
-    !(await isAssistantRelease(db, agentReleaseId))
-  ) {
-    return servers;
-  }
-  const rows = await db
-    .select({
-      id: workspaceMcpServers.id,
-      tools: workspaceMcpServers.tools,
-      toolDefault: workspaceMcpServers.toolDefault,
-      toolChoices: workspaceMcpServers.toolChoices,
-      toolsReadOnly: workspaceMcpServers.toolsReadOnly,
-      toolsHintsReadAt: workspaceMcpServers.toolsHintsReadAt,
-      toolsReadAt: workspaceMcpServers.toolsReadAt,
-      toolsIncomplete: workspaceMcpServers.toolsIncomplete,
-      toolsOff: workspaceMcpServers.toolsOff,
-    })
-    .from(workspaceMcpServers)
-    .where(
-      inArray(
-        workspaceMcpServers.id,
-        servers.map(({ serverId }) => serverId),
-      ),
-    );
-  return Promise.all(
-    servers.map(async (server) => {
-      const row = rows.find(({ id }) => id === server.serverId);
-      const own =
-        createdByUserId === null
-          ? null
-          : await ownConnectionOf(
-              db,
-              server.serverId,
-              userSubjectOf(createdByUserId),
-            );
-      const rules =
-        row === undefined
-          ? { readOnly: [] }
-          : toolRulesOf(own?.state === "active" ? listedTo(row, own) : row);
-      const prefix = `mcp__${server.name}__`;
-      return {
-        ...server,
-        asks: server.tools.filter(
-          (tool) => mcpToolKind(rules, tool.slice(prefix.length)) === "write",
-        ),
-      };
-    }),
+  const asks = await mcpAsksOf(
+    db,
+    session,
+    servers.map(({ serverId: id, name, tools }) => ({ id, name, tools })),
   );
+  return servers.map((server) => {
+    const asked = asks.get(server.serverId) ?? [];
+    return asked.length === 0 ? server : { ...server, asks: asked };
+  });
 }
 
 /** What a claim is told of the session's MCP servers. */
@@ -493,7 +443,7 @@ function callableTools(
   listed: ListedServer | undefined,
   by: {
     releaseDeny: readonly string[];
-    agentBlocked: readonly string[];
+    agent: Parameters<typeof judgedWorkspaceMcpTools>[3];
     readsOnly: boolean;
     onGitHub: boolean;
   },
@@ -503,10 +453,10 @@ function callableTools(
   const bare = (tool: string) => tool.slice(prefix.length);
   const kept = started.tools.filter((tool) => stored.has(bare(tool)));
   const rules = listed === undefined ? null : toolRulesOf(listed);
-  const blocked: Map<string, WorkspaceMcpToolBlocker> =
+  const { blocked, asks } =
     rules === null
-      ? new Map()
-      : blockedWorkspaceMcpTools(started.name, kept, rules, by.agentBlocked);
+      ? { blocked: new Map<string, WorkspaceMcpToolBlocker>(), asks: [] }
+      : judgedWorkspaceMcpTools(started.name, kept, rules, by.agent);
   const readsFor = by.readsOnly
     ? "look_around"
     : by.onGitHub
@@ -525,9 +475,7 @@ function callableTools(
     ]),
     toolBlocks: Object.fromEntries(blocked),
     unlisted: started.tools.filter((tool) => !stored.has(bare(tool))),
-    reads: kept.filter(
-      (tool) => rules !== null && mcpToolKind(rules, bare(tool)) === "read",
-    ),
+    asks,
   };
 }
 
@@ -638,7 +586,7 @@ export function createPostgresWorkspaceMcpEgressStore(
               sessionId: input.sessionId,
               turn: { sequence: Number(turnId) },
             });
-      const agentBlocked = await agentBlockedToolsOf(db, release.agentId, [
+      const agentRules = await agentToolRulesOf(db, release.agentId, [
         started.id,
       ]);
       const goesOn =
@@ -649,7 +597,10 @@ export function createPostgresWorkspaceMcpEgressStore(
           mcpBrandOf(row.url) === "github" &&
           mentionIdOf(goesOn?.requesterAuth) !== null,
         releaseDeny: release.deny,
-        agentBlocked: agentBlocked.get(started.id) ?? [],
+        agent: {
+          ...(agentRules.get(started.id) ?? NO_AGENT_TOOL_RULES),
+          assistant: session.ofAssistant,
+        },
         readsOnly: await attemptReadsOnly(db, {
           sessionId: input.sessionId,
           attemptId: input.attemptId,
@@ -881,7 +832,7 @@ export function createPostgresWorkspaceMcpEgressStore(
         if (connection === undefined) return "reconnected";
         if (
           record.write !== undefined &&
-          !(await spendAssistantWrite(tx, {
+          !(await spendAskedCall(tx, {
             ...record.write,
             sessionId: record.sessionId,
             attemptId: record.result.attempt_id,

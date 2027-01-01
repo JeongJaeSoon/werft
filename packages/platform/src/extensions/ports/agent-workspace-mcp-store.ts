@@ -1,5 +1,6 @@
 import type {
   McpToolOffReason,
+  ToolPermission,
   WorkspaceMcpLeftOutReason,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
@@ -22,9 +23,9 @@ export type AgentWorkspaceMcpServerRow = {
   tools: {
     name: string;
     readOnly: boolean;
-    /** The workspace's rules let agents call it. */
-    workspaceAllowed: boolean;
-    agentBlocked: boolean;
+    /** What the workspace's rules make of it, and what the agent's do. */
+    workspaceValue: ToolPermission;
+    agentValue: ToolPermission;
     /** Listed to the agent's own account and not to the workspace's. */
     agentAccountOnly: boolean;
     /** The account the agent's calls use now is listed it. */

@@ -8,7 +8,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type WorkspaceMcpToolRules,
-  workspaceMcpToolBlocker,
+  workspaceMcpToolPermission,
 } from "../../catalog/index.ts";
 import {
   droppedToolAllows,
@@ -129,7 +129,7 @@ function toolView(
     read_only: tool.readOnly,
     choice:
       choice === undefined ? null : choice === "allow" ? "allow" : "block",
-    allowed: workspaceMcpToolBlocker(rules, tool.name, []) === null,
+    allowed: workspaceMcpToolPermission(rules, tool.name).value !== "block",
     ...(available ? {} : { unavailable: true as const }),
     ...offView(record.toolsOff, tool.name),
   };
@@ -203,11 +203,10 @@ export function workspaceMcpServerViewOf(
         tools: record.tools
           .filter(
             (tool) =>
-              workspaceMcpToolBlocker(
+              workspaceMcpToolPermission(
                 workspaceMcpToolRulesOf(record),
                 tool.name,
-                [],
-              ) === null,
+              ).value !== "block",
           )
           .map((tool) => `mcp__${record.name}__${tool.name}`),
       },
@@ -281,7 +280,7 @@ export function ownToolsOff(
       {
         name,
         reason,
-        canTurnOn: workspaceMcpToolBlocker(rules, name, []) === null,
+        canTurnOn: workspaceMcpToolPermission(rules, name).value !== "block",
       },
     ];
   });

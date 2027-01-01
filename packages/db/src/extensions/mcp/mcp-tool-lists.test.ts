@@ -10,7 +10,7 @@ import {
   createWorkspaceMcpService,
   SecretKey,
   type WorkspaceMcpSubject,
-  workspaceMcpToolBlocker,
+  workspaceMcpToolPermission,
 } from "@werft-ai/platform";
 import {
   FAKE_MCP_URL,
@@ -932,7 +932,8 @@ describe("the tools a server lists to each account", () => {
       .map(({ name }) => name)
       .filter(
         (name) =>
-          workspaceMcpToolBlocker(toolRulesOf(listed), name, []) === null,
+          workspaceMcpToolPermission(toolRulesOf(listed), name).value !==
+          "block",
       );
   };
   const rule = (

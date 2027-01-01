@@ -65,6 +65,7 @@ import {
 } from "./boundary-stop.ts";
 import { drainOf, openDrainReceipt } from "./drain.ts";
 import { acquireFence, fenceRejection, leaseHeld } from "./fence.ts";
+import { mcpToolAsks } from "./mcp-asks.ts";
 import { noteNoApprover } from "./no-approver-notices.ts";
 import { lockDeliveredParked, settleParkedDeliveries } from "./parked-group.ts";
 import { openPauseReceipt } from "./pause-control.ts";
@@ -175,20 +176,24 @@ function questionEvent(
 }
 
 /**
- * What the row keeps of the request. The assistant asks its person about each
- * call to a server's tool by itself, whatever its worker offers: every surface
- * then shows all of the input where it takes an allow, and none for longer.
+ * What the row keeps of the request. Each call the assistant makes to a
+ * server's tool, and each to a tool set to always ask, is asked about by
+ * itself, whatever the worker offers: every surface then shows all of the
+ * input where it takes an allow, and none for longer.
  */
 async function keptPayloadOf(
   tx: Database,
-  releaseId: string | null,
+  session: Parameters<typeof mcpToolAsks>[1],
   request: RegisterPendingInput["request"],
 ) {
   if (
     request.kind !== "permission" ||
     mcpServerOf(request.tool) === null ||
-    releaseId === null ||
-    !(await isAssistantRelease(tx, releaseId))
+    session.agentReleaseId === null ||
+    !(
+      (await isAssistantRelease(tx, session.agentReleaseId)) ||
+      (await mcpToolAsks(tx, session, request.tool))
+    )
   ) {
     return request;
   }
@@ -499,11 +504,7 @@ export function createPostgresWorkerPendingStore(
           attemptId: fence.attemptId,
           kind: input.request.kind,
           payload: {
-            ...(await keptPayloadOf(
-              tx,
-              fenced.session.agentReleaseId,
-              input.request,
-            )),
+            ...(await keptPayloadOf(tx, fenced.session, input.request)),
             ...(input.confirm === undefined ? {} : { confirm: input.confirm }),
           },
           inputHash: input.inputHash,

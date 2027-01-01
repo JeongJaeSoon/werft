@@ -113,6 +113,9 @@ export const workspaceMcpStartSchema = z.object({
       // Absent in a snapshot taken before the URL was kept.
       url: z.url().optional(),
       tools: z.array(mcpPrefixedToolNameSchema),
+      // Of `tools`, those a person was asked about before every call. Only
+      // says what has changed since: a claim and a call judge it anew.
+      asks: z.array(mcpPrefixedToolNameSchema).optional().catch(undefined),
     }),
   ),
   // A list this image cannot read costs the session only the notice, never

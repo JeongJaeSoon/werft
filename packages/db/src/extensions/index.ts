@@ -54,7 +54,7 @@ export {
 } from "./mcp/receipt-addresses.ts";
 export { isRetiredCatalogServer } from "./mcp/retired-catalog.ts";
 export {
-  agentBlockedToolsOf,
+  agentToolRulesOf,
   listedTo,
   toolRulesOf,
 } from "./mcp/tool-rules.ts";

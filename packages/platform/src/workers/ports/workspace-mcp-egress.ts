@@ -59,8 +59,8 @@ export type WorkspaceMcpCallableTools = {
   toolBlocks: Readonly<Record<string, WorkspaceMcpToolBlocker>>;
   /** Of the same, the ones the server does not list to this connection now. */
   unlisted?: readonly string[] | undefined;
-  /** Of `tools`, the ones the server marked read-only. */
-  reads?: readonly string[] | undefined;
+  /** Of `tools`, the ones a person allows each call of on its own. */
+  asks?: readonly string[] | undefined;
 };
 
 /**

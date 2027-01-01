@@ -1175,7 +1175,6 @@ describe("the tools the session's next turn is listed", () => {
     const start = await captureWorkspaceMcpStart(
       db,
       session.releaseId,
-      null,
       false,
       nextMcpTurn(db, slackSessionPlaceParticipation, session),
     );

@@ -162,7 +162,6 @@ async function serversFor(
   return serversWithoutAccount(
     db,
     session.releaseId,
-    session.allowed,
     (next ? nextMcpTurn : runningMcpTurn)(
       db,
       slackSessionPlaceParticipation,

@@ -1001,34 +1001,6 @@ describe("the GitHub settings an agent session started with, widened while its w
 });
 
 describe("the caller limit a session started under", () => {
-  test("lifted, is taken again at the next turn with the servers it had kept out", async () => {
-    let rule = "";
-    const scene = await sessionOfWorkspace({
-      before: async (agent) => {
-        await register(agent);
-        rule = await limit(agent, { mcpServers: [] });
-      },
-    });
-    expect(await held(scene.sessionId)).toMatchObject({
-      workspaceMcp: null,
-      callerLimit: { mcp_servers: [] },
-    });
-    const { worker } = await claim(scene.sessionId);
-    const turn = await poll(worker);
-    await db
-      .delete(schema.agentCallerLimits)
-      .where(eq(schema.agentCallerLimits.id, rule));
-    await finish(worker, turn.input?.turn_id ?? "");
-    await scene.send("second input");
-
-    expect(await poll(worker)).toMatchObject(DRAINING);
-    expect(await held(scene.sessionId)).toMatchObject({
-      callerLimit: null,
-      callerLimitDigest: null,
-    });
-    expect(await serversHeld(scene.sessionId)).toEqual(["wiki"]);
-  });
-
   test("lifted in its denied tools alone, with the servers as they were, is taken again at the next turn", async () => {
     let rule = "";
     const scene = await sessionOfWorkspace({
@@ -1066,28 +1038,6 @@ describe("the caller limit a session started under", () => {
     expect(await serversHeld(scene.sessionId)).toEqual(["wiki"]);
   });
 
-  test("naming the servers its starter may reach, keeps a server registered since out of the next turn, and nothing moves", async () => {
-    const scene = await sessionOfWorkspace({
-      before: async (agent) => {
-        await register(agent);
-        await limit(agent, { mcpServers: ["wiki"] });
-      },
-    });
-    const { worker } = await claim(scene.sessionId);
-    const turn = await poll(worker);
-    await register(scene, "tracker");
-    await finish(worker, turn.input?.turn_id ?? "");
-    await scene.send("second input");
-
-    expect((await poll(worker)).input?.message).toBe("second input");
-    expect(await serversHeld(scene.sessionId)).toEqual(["wiki"]);
-    expect(await held(scene.sessionId)).toMatchObject({
-      unapplied: null,
-      reason: null,
-    });
-    expect(await moves(scene.sessionId)).toEqual([]);
-  });
-
   test("of the person who started it, which would refuse what the session would take now, keeps what it holds and tells why", async () => {
     // A limit on the channel the session was started from: its later turns,
     // sent from elsewhere, meet no limit.
@@ -1122,14 +1072,14 @@ describe("the caller limit a session started under", () => {
   });
 });
 
-describe("a turn in line from where a caller limit keeps a server the session would take now", () => {
+describe("a turn in line from where a caller limit keeps a tool of a server the session would take now", () => {
   test("holds the session to what it holds until no such turn waits, then the server is taken", async () => {
     const scene = await sessionOfWorkspace({
       before: (agent) =>
         limit(agent, {
           targetKind: "channel",
           channelId: CHANNEL,
-          mcpServers: [],
+          toolsDeny: ["mcp__wiki__read"],
         }),
     });
     const { worker } = await claim(scene.sessionId);

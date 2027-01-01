@@ -270,7 +270,6 @@ integration("caller limits on session create and input", () => {
     target,
     tools_deny: [],
     repositories: null,
-    mcp_servers: null,
     ...patch,
   });
 
@@ -375,22 +374,6 @@ integration("caller limits on session create and input", () => {
         dimension: "tool",
       });
       expect(await refusals(ws)).toHaveLength(1);
-    });
-
-    test("an MCP server outside the caller's limit is refused", async () => {
-      const ws = await workspace();
-      const owner = await person(ws, "owner");
-      const member = await person(ws);
-      const { agentId, releaseId } = await agentRelease(ws);
-      await setRules(owner, agentId, [
-        rule({ kind: "workspace" }, { mcp_servers: ["jira"] }),
-      ]);
-      expect(
-        await create(member, releaseId, { githubPolicySource: "agent" }),
-      ).toEqual({
-        outcome: "caller_limited",
-        dimension: "mcp_server",
-      });
     });
 
     test("a repository the catalog lost is no allowance", async () => {
@@ -517,7 +500,7 @@ integration("caller limits on session create and input", () => {
       expect((await append(channelSender, id)).outcome).toBe("accepted");
     });
 
-    test("a narrower sender cannot move a session made wider; the session's repository and MCP server count", async () => {
+    test("a narrower sender cannot move a session made wider; the session's repository and the tools of its MCP servers count", async () => {
       const ws = await workspace();
       const owner = await person(ws, "owner");
       const creator = await person(ws, "owner");
@@ -529,7 +512,9 @@ integration("caller limits on session create and input", () => {
         .update(sessions)
         .set({
           workspaceMcpStart: {
-            servers: [{ id: randomUUID(), name: "docs", tools: [] }],
+            servers: [
+              { id: randomUUID(), name: "docs", tools: ["mcp__docs__read"] },
+            ],
           },
         })
         .where(eq(sessions.id, id));
@@ -542,11 +527,14 @@ integration("caller limits on session create and input", () => {
         dimension: "repository",
       });
       await setRules(owner, agentId, [
-        rule({ kind: "team", id: narrowTeam }, { mcp_servers: [] }),
+        rule(
+          { kind: "team", id: narrowTeam },
+          { tools_deny: ["mcp__docs__read"] },
+        ),
       ]);
       expect(await append(narrow, id)).toEqual({
         outcome: "caller_limited",
-        dimension: "mcp_server",
+        dimension: "tool",
       });
       expect((await append(creator, id)).outcome).toBe("accepted");
     });
@@ -561,19 +549,12 @@ integration("caller limits on session create and input", () => {
       review: false,
     };
 
-    test("the built-in github server and its tools count", async () => {
+    test("the built-in github server's tools count", async () => {
       const ws = await workspace();
       const owner = await person(ws, "owner");
       const member = await person(ws);
       const { agentId, releaseId } = await agentRelease(ws);
       const githubTool = githubMcpToolNames(GITHUB_MCP_FIXED_TOOLS)[0] ?? "";
-      await setRules(owner, agentId, [
-        rule({ kind: "workspace" }, { mcp_servers: [] }),
-      ]);
-      expect(
-        (await create(member, releaseId, { githubPolicySource: "agent" }))
-          .outcome,
-      ).toBe("caller_limited");
       await setRules(owner, agentId, [
         rule({ kind: "workspace" }, { tools_deny: [githubTool] }),
       ]);
