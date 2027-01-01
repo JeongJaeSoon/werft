@@ -256,10 +256,14 @@ export {
   deleteInputs,
   deleteTopicContents,
   deleteTurns,
+  emptyTurns,
   forgetToldOf,
+  inputsWithWords,
   messagesGoneTo,
   proposalsOfHidden,
   turnsAnswering,
+  turnsEmptiedWith,
+  turnsGoneWith,
 } from "./topic-contents.ts";
 export {
   createPostgresTalkFoldStore,

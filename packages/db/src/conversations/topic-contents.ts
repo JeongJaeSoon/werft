@@ -48,6 +48,35 @@ export const turnsAnswering = (messages: SQL): SQL =>
   sql`SELECT q.turn_id FROM conversation_turn_queue q
     WHERE q.input_id IN (${messages})`;
 
+const handedOn = sql`EXISTS (
+  SELECT 1 FROM agent_handoffs h WHERE h.giver_turn_id = q.turn_id)`;
+
+/**
+ * Those of `turnsAnswering` that go with their message, of a thread that is
+ * deleted: not one that handed work on. That work goes on, and what comes back
+ * of it is brought to the talk by what the turn had read.
+ */
+export const turnsGoneWith = (messages: SQL): SQL =>
+  sql`${turnsAnswering(messages)} AND NOT ${handedOn}`;
+
+/** The others of `turnsAnswering`, which `emptyTurns` is for. */
+export const turnsEmptiedWith = (messages: SQL): SQL =>
+  sql`${turnsAnswering(messages)} AND ${handedOn}`;
+
+/**
+ * Whether input `i` is what `deleteInputs` leaves of a message, or as good as
+ * that: one written on the web, its place in Slack known, and no text.
+ */
+export const WORDS_GONE = sql`(i.client_message_id IS NOT NULL
+  AND i.slack_ts IS NOT NULL AND i.conversation_turn_id IS NULL
+  AND i.body IS NOT DISTINCT FROM '')`;
+
+/** The ids among `inputs` that still have words, in an order of their own. */
+export const inputsWithWords = (inputs: SQL): SQL =>
+  sql`SELECT i.id::text AS id FROM conversation_inputs i
+    WHERE i.id IN (${inputs}) AND NOT ${WORDS_GONE}
+    ORDER BY i.topic_id, i.seq`;
+
 /**
  * Empties what sessions that stay were told of the talk before they began,
  * where it holds one of the messages `inputs` names or one that `turns` answer.
@@ -68,15 +97,60 @@ export const forgetToldOf = (
 
 /**
  * Deletes messages taken in, once nothing points at them, each with the turn
- * row that holds its text.
+ * row that holds its text. Of one written on the web, its place in Slack is
+ * left: work that was told of it names it by its id alone, and is judged by
+ * whether Slack deleted the post there.
  */
 export async function deleteInputs(tx: Database, inputs: SQL): Promise<void> {
   await tx.execute(sql`
-    WITH gone AS (
-      DELETE FROM conversation_inputs WHERE id IN (${inputs})
-      RETURNING conversation_turn_id)
+    WITH going AS MATERIALIZED (
+      SELECT i.id, i.conversation_turn_id AS text_id,
+        i.client_message_id IS NOT NULL AND i.slack_ts IS NOT NULL AS placed
+      FROM conversation_inputs i WHERE i.id IN (${inputs})
+      ORDER BY i.id FOR UPDATE),
+    gone AS (
+      DELETE FROM conversation_inputs i USING going
+      WHERE i.id = going.id AND NOT going.placed),
+    emptied AS (
+      UPDATE conversation_inputs i SET body = '', body_sha256 = NULL,
+        conversation_turn_id = NULL, not_started_reason = NULL,
+        time_zone = NULL, web_session_id = NULL
+      FROM going WHERE i.id = going.id AND going.placed
+        AND (NOT ${WORDS_GONE} OR num_nonnulls(i.not_started_reason,
+          i.time_zone, i.web_session_id) > 0))
     DELETE FROM conversation_turns
-    WHERE id IN (SELECT conversation_turn_id FROM gone)`);
+    WHERE id IN (SELECT text_id FROM going)`);
+}
+
+/**
+ * Empties turns that stay after their message is deleted: what each decided,
+ * read, proposed and waits for goes; its places stay.
+ */
+export async function emptyTurns(tx: Database, turns: SQL): Promise<void> {
+  for (const [table, turn] of [
+    ["conversation_turn_repository_reads", "turn_id"],
+    ["web_task_drafts", "turn_id"],
+    ["task_proposals", "turn_id"],
+    ["routine_proposals", "turn_id"],
+    ["routine_cards", "turn_id"],
+    ["conversation_follow_ups", "armed_turn_id"],
+    ["agent_waits", "armed_turn_id"],
+  ] as const) {
+    await tx.execute(sql`
+      DELETE FROM ${sql.identifier(table)}
+      WHERE ${sql.identifier(turn)} IN (${turns})`);
+  }
+  // As it was handed to its run, sealed.
+  await tx.execute(sql`
+    UPDATE conversation_turn_queue SET turn_nonce = NULL,
+      turn_ciphertext = NULL, input_kept_until = NULL
+    WHERE state IN ('ended', 'forgotten') AND turn_id IN (${turns})`);
+  // A proposed routine's draft is there as long as its turn says it made one.
+  await tx.execute(sql`
+    UPDATE conversation_turns SET answer_text = NULL, decision_reason = NULL,
+      task_draft = NULL,
+      routine_draft = CASE WHEN routine_draft IS NOT NULL THEN '{}'::jsonb END
+    WHERE id IN (${turns})`);
 }
 
 /** Deletes turns, once their messages are gone, with all that is theirs. */

@@ -6,7 +6,6 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresTalkFoldStore } from "../conversations/topic-summaries.ts";
-import { createPostgresSessionPurge } from "../index.ts";
 import { markDeletionsReplayed, servedBy } from "../memory/deletion-replay.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -15,26 +14,23 @@ import { rowsHolding } from "../testing/conversation-words.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
 import { idOf } from "../testing/people.ts";
+import { type Hiding, talkDeletion } from "../testing/talk-deletion.ts";
 import { teamTalkScene } from "../testing/team-talk.ts";
-import { createPostgresConversationDeletion } from "./conversation-deletion.ts";
 
 let client: PGlite;
 let db: Database;
+let { hidden, booked, pass, deleted, remove } = {} as ReturnType<
+  typeof talkDeletion
+>;
 
 beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
+  ({ hidden, booked, pass, deleted, remove } = talkDeletion(db));
   await markDeletionsReplayed(db, await servedBy(db));
 }, 60_000);
 
 afterAll(() => client.close());
-
-type Hiding = {
-  workspaceId: string;
-  /** Null for a session no conversation opened. */
-  topicId: string | null;
-  sessionIds: string[];
-};
 
 /**
  * `rowsHolding`, but for the fixture's own key of an append, which has its
@@ -54,62 +50,6 @@ const talkToldTo = async (sessionId: string) =>
       SELECT talk_before AS talk FROM turns
       WHERE session_id = ${sessionId}::uuid AND sequence = 1`),
   )[0]?.talk;
-
-/**
- * Hidden as an owner's hiding leaves it: written here, so that these tests are
- * of the deletion alone.
- */
-async function hidden({ workspaceId, topicId, sessionIds }: Hiding) {
-  const id = randomUUID();
-  await db.execute(sql`
-    INSERT INTO hidden_conversations (id, workspace_id, session_id, topic_id,
-      slack_team_id, slack_channel_id, slack_thread_ts, state, reason,
-      hider_saw, hidden_at)
-    SELECT ${id}::uuid, ${workspaceId}::uuid, ${sessionIds[0] ?? null}::uuid,
-      tp.id,
-      CASE WHEN tp.slack_thread_ts IS NOT NULL THEN tp.slack_team_id END,
-      CASE WHEN tp.slack_thread_ts IS NOT NULL THEN tp.slack_channel_id END,
-      tp.slack_thread_ts, 'hidden', 'sensitive', true, now()
-    FROM (SELECT ${topicId}::uuid AS id) of
-    LEFT JOIN conversation_topics tp ON tp.id = of.id`);
-  for (const sessionId of sessionIds) {
-    await db.execute(sql`
-      INSERT INTO hidden_sessions (hidden_id, session_id, relation)
-      VALUES (${id}::uuid, ${sessionId}::uuid, 'own')`);
-  }
-  return id;
-}
-
-const booked = (hiddenId: string) =>
-  db.execute(sql`
-    UPDATE hidden_conversations SET state = 'delete_scheduled',
-      delete_reason = 'personal_data', delete_after = now() + interval '7 days'
-    WHERE id = ${hiddenId}::uuid`);
-
-const pass = () =>
-  createPostgresConversationDeletion(db, "disabled").run((error) => {
-    throw error;
-  });
-
-async function deleted(hiddenId: string) {
-  await booked(hiddenId);
-  await db.execute(sql`
-    UPDATE hidden_conversations SET delete_after = now()
-    WHERE id = ${hiddenId}::uuid`);
-  const first = await pass();
-  const job = createPostgresSessionPurge(db, "disabled");
-  for (const claim of (await job.claim()).claimed) {
-    await job.finish(claim, {
-      rows: await job.rows(claim.sessionId),
-      objects: { objects: 0, archiveObjects: 0, objectsLeft: 0 },
-    });
-  }
-  const last = await pass();
-  expect(first.finished + last.finished).toBe(1);
-}
-
-/** Its days go by, every step of it is carried out. */
-const remove = async (hiding: Hiding) => deleted(await hidden(hiding));
 
 /** An agent's talk with its team, or a person's own with it, in no Slack. */
 async function talkOf(kind: "team" | "dm") {

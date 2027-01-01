@@ -12,12 +12,16 @@ import {
   deleteTurns,
   dropSummaryLinesOfHidden,
   dropTopicSummariesOfMessages,
+  emptyTurns,
   forgetToldOf,
+  inputsWithWords,
   messagesGoneTo,
   POSTS_OF_TURN,
   proposalsOfHidden,
   setHiddenDeletion,
   turnsAnswering,
+  turnsEmptiedWith,
+  turnsGoneWith,
 } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import {
@@ -51,6 +55,7 @@ import {
   withdrawalOf,
   withdrawalUnkept,
 } from "./conversation-hiding.ts";
+import { dmPostsGone } from "./dm-posts.ts";
 import { keepFileOrigins } from "./file-origins.ts";
 import {
   codeChannelsOf,
@@ -113,13 +118,27 @@ async function emptyPosts(tx: Database, posts: SQL): Promise<void> {
     WHERE ${posts}`);
 }
 
+/**
+ * What the turns said there, as rows `o`. An answer in a DM is in no thread,
+ * which `postsAt` would find it by.
+ */
+const postsOf = (turns: SQL) =>
+  sql`o.body - 'in_talk'::text <> ${NO_WORDS} AND o.id IN (
+    SELECT o.id FROM conversation_turns ct
+    JOIN slack_outbox o ON ${POSTS_OF_TURN} WHERE ct.id IN (${turns}))`;
+
 const inputsOf = (topics: SQL) =>
   sql`SELECT i.id FROM conversation_inputs i WHERE i.topic_id IN (${topics})
     UNION SELECT i.id FROM conversation_inputs i
     WHERE i.id IN (${messagesGoneTo(topics)})`;
+/** Every turn in the topics, and each that answers a message gone to one. */
 const turnsOf = (topics: SQL) =>
   sql`SELECT ct.id FROM conversation_turns ct WHERE ct.topic_id IN (${topics})
     UNION ${turnsAnswering(messagesGoneTo(topics))}`;
+/** Those of `turnsOf` that are deleted; the others are emptied. */
+const turnsGoneOf = (topics: SQL) =>
+  sql`SELECT ct.id FROM conversation_turns ct WHERE ct.topic_id IN (${topics})
+    UNION ${turnsGoneWith(messagesGoneTo(topics))}`;
 
 /** What points at the messages, which goes before them. */
 async function deleteOfInputs(tx: Database, inputs: SQL): Promise<void> {
@@ -140,13 +159,7 @@ async function deleteOfTurns(tx: Database, turns: SQL): Promise<void> {
   await tx.execute(sql`
     DELETE FROM conversation_judgments WHERE turn_id IN (${turns})`);
   await forgetHandoffsOfTurns(tx, turns);
-  // An answer in a DM is in no thread, which `postsAt` would find it by.
-  await emptyPosts(
-    tx,
-    sql`o.body - 'in_talk'::text <> ${NO_WORDS} AND o.id IN (
-      SELECT o.id FROM conversation_turns ct
-      JOIN slack_outbox o ON ${POSTS_OF_TURN} WHERE ct.id IN (${turns}))`,
-  );
+  await emptyPosts(tx, postsOf(turns));
 }
 
 /**
@@ -212,6 +225,18 @@ async function deleteAround(
     turns: turnsOf(topics),
   });
   await dropTopicSummariesOfMessages(tx, topics, messagesGoneTo(topics));
+  const posts = await dmPostsGone(tx, {
+    hiddenId,
+    topics,
+    turns: turnsOf(topics),
+  });
+  for (let at = 0; at < posts.length; at += ROWS_AT_ONCE) {
+    const ids = `{${posts.slice(at, at + ROWS_AT_ONCE).join(",")}}`;
+    await emptyPosts(tx, sql`o.id = ANY(${ids}::uuid[])`);
+  }
+  const emptied = turnsEmptiedWith(messagesGoneTo(topics));
+  await emptyPosts(tx, postsOf(emptied));
+  await emptyTurns(tx, emptied);
   for (const spot of await spotsOf(tx, place)) {
     const { teamId, channelId, threadTs } = spot;
     await dropSummaryLinesOfHidden(
@@ -267,7 +292,7 @@ async function deleteRest(
 ): Promise<void> {
   const topics = topicsWithCodeChannelsAt(place);
   await deleteOfInputs(tx, inputsOf(topics));
-  await deleteOfTurns(tx, turnsOf(topics));
+  await deleteOfTurns(tx, turnsGoneOf(topics));
   await deleteTopicContents(tx, topics, sessionIds);
   await forgetNotesOf(tx, sessionIds);
   await emptyAchievementsOf(tx, sessionIds);
@@ -331,8 +356,8 @@ export function createPostgresConversationDeletion(
     });
 
   /**
-   * Forgets what the files on the thread's posts are called. A post says no
-   * thread, so it is known by what took it in, and before the purge empties
+   * Forgets what the files on the conversation's posts are called. A post says
+   * no thread, so it is known by what took it in, and before the purge empties
    * the turns of the sessions; one of another thread that a session was
    * opened from is that thread's.
    */
@@ -341,7 +366,6 @@ export function createPostgresConversationDeletion(
       const row = await lockedHidden(tx, workspaceId, hiddenId);
       if (row?.state !== "deleting") return;
       const place = placeOfHidden(workspaceId, row);
-      if (place.thread === null) return;
       // The post first, as whoever writes both does.
       const forgetOf = async (posts: SQL) => {
         await tx.execute(sql`
@@ -358,8 +382,16 @@ export function createPostgresConversationDeletion(
         await forgetOf(sql`p.team_id = ${at.teamId}
           AND p.channel_id = ${at.channelId}`);
       }
-      const { teamId, channelId, threadTs } = place.thread;
       const topics = topicsAt(place);
+      // The messages that are deleted, wherever in the channel they were
+      // written: a talk's own are in no thread.
+      await forgetOf(sql`(p.team_id, p.channel_id, p.ts) IN (
+        SELECT e.team_id, e.channel_id, e.ts FROM conversation_engagements e
+          WHERE e.conversation_turn_id IN (${turnsOf(topics)})
+        UNION SELECT i.slack_team_id, i.slack_channel_id, i.slack_ts
+          FROM conversation_inputs i WHERE i.id IN (${inputsOf(topics)}))`);
+      if (place.thread === null) return;
+      const { teamId, channelId, threadTs } = place.thread;
       const named = (sources: SQL) => sql`${sources} -> 'direct' @>
         jsonb_build_array(jsonb_build_object('team_id', p.team_id,
           'channel_id', p.channel_id, 'ts', p.ts))`;
@@ -478,17 +510,17 @@ export function createPostgresConversationDeletion(
       goes: (tx: Database, ids: SQL) => Promise<void>,
     ][] = [
       [
-        inputsOf,
+        (topics) => inputsWithWords(inputsOf(topics)),
         async (tx, ids) => {
           await deleteOfInputs(tx, ids);
-          const answers = turnsAnswering(ids);
+          const answers = turnsGoneWith(ids);
           await deleteOfTurns(tx, answers);
           await deleteTurns(tx, answers);
           await deleteInputs(tx, ids);
         },
       ],
       [
-        turnsOf,
+        (topics) => sql`${turnsGoneOf(topics)} ORDER BY id`,
         async (tx, ids) => {
           await deleteOfTurns(tx, ids);
           await deleteTurns(tx, ids);
