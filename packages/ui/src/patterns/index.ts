@@ -176,6 +176,7 @@ export {
 export {
   PageBreadcrumbProvider,
   type PageBreadcrumbProviderProps,
+  PageHeadContext,
   PageHeader,
   type PageHeaderProps,
   PageHeadPart,
@@ -231,7 +232,7 @@ export {
   SecretField,
   type SecretFieldProps,
 } from "./secret-field.tsx";
-export { Section, type SectionProps } from "./section.tsx";
+export { PART_TITLE, Section, type SectionProps } from "./section.tsx";
 export {
   initialsOf,
   type ServiceBrand,

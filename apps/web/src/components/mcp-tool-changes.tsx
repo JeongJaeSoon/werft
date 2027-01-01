@@ -111,16 +111,26 @@ const changedCount = (changes: McpToolChanges) =>
     ...changes.removed,
   ]).size;
 
-/** What reading the tools again came to; `first` when there was none before. */
+/**
+ * What reading the tools again came to; `first` when there was none before.
+ * `held`: there is a list now, this one or the one before.
+ */
 export function mcpToolsReadOutcome(
   t: Translate,
   name: string,
   changes: McpToolChanges | undefined,
   first: string,
+  held = true,
 ): Outcome {
   if (changes === undefined) return { kind: "notice", text: first };
   if (changes.unfinished)
-    return { kind: "error", text: t("mcpToolChanges.unfinished", { name }) };
+    return {
+      kind: "error",
+      text: t(
+        held ? "mcpToolChanges.unfinished" : "mcpToolChanges.unfinishedNone",
+        { name },
+      ),
+    };
   const count = changedCount(changes);
   return {
     kind: "notice",

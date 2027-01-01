@@ -27,10 +27,11 @@ import {
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { refusalText, useRole } from "../auth/guard.tsx";
+import { AddressWords } from "../components/address-code.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { useI18n } from "../i18n/i18n.tsx";
-import { sectionTarget } from "./integration-sections.tsx";
+import { sectionTarget } from "./section-target.ts";
 import type { OnOutcome } from "./workspace-settings.tsx";
 
 const PERMISSION = "installation.settings.manage";
@@ -289,7 +290,9 @@ export function SlackEventsSetting({
         ) : effective === null ? (
           <Text variant="sub">{t("workspace.eventsPreviewNone")}</Text>
         ) : (
-          <Text className="font-mono break-all">{`${effective}${EVENTS_PATH}`}</Text>
+          <Text className="wrap-anywhere font-mono">
+            <AddressWords address={`${effective}${EVENTS_PATH}`} />
+          </Text>
         )}
       </div>
       <FormActions>

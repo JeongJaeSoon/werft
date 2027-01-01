@@ -28,7 +28,7 @@ export function SlackFirstDay({ agentId }: { readonly agentId: string }) {
   const data = useSlackProactive(agentId).data;
   if (data?.state !== "waiting" && data?.state !== "listening") return null;
   return (
-    <p className="m-0 rounded-card bg-muted px-3 py-2.5 text-control text-muted-foreground">
+    <p className="m-0 rounded-card bg-muted px-3 py-3 text-control text-muted-foreground">
       {data.state === "waiting"
         ? t("slack.proactive.firstDay.waiting")
         : t("slack.proactive.firstDay.listening", {

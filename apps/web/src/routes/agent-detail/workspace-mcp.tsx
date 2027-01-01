@@ -24,9 +24,9 @@ import {
   cn,
   EmptyState,
   MoreLink,
+  PageHeadPart,
   RowLines,
   SettingsSection,
-  type StatusDotStatus,
   StatusText,
   Switch,
   Table,
@@ -64,7 +64,10 @@ import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { reasonCode } from "../../components/refusal.ts";
 import { StatusScreen } from "../../components/status-screen.tsx";
 import { isMessageKey, useI18n } from "../../i18n/i18n.tsx";
-import { MCP_LEFT_OUT_MESSAGE } from "../workspace-mcp-servers.tsx";
+import {
+  MCP_LEFT_OUT_MESSAGE,
+  MCP_STATE_DOT,
+} from "../workspace-mcp-servers.tsx";
 import {
   AgentConnection,
   useAgentMcpConnected,
@@ -196,7 +199,7 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
   });
   const busy = save.isPending || block.isPending;
 
-  const title = t("menu.mcp");
+  const title = t("workspaceMcp.column.server");
   if (servers.isPending)
     return (
       <SettingsSection title={title}>
@@ -219,24 +222,22 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
 
   const { items } = servers.data;
   return (
-    <SettingsSection
-      title={title}
-      description={t("agentWorkspaceMcp.description")}
-      actions={
-        managesWorkspace ? (
-          <MoreLink asChild size="control" arrow>
+    <SettingsSection title={title}>
+      <PageHeadPart at="description">
+        {t("agentWorkspaceMcp.description")}{" "}
+        {managesWorkspace ? (
+          <MoreLink asChild>
             <Link to="/settings/workspace/mcp-servers">
               {t("agentWorkspaceMcp.settings")}
             </Link>
           </MoreLink>
-        ) : null
-      }
-    >
+        ) : null}
+      </PageHeadPart>
       <OutcomeLine outcome={outcome} live />
       {items.length === 0 ? (
         <EmptyState framed size="sm" title={t("agentWorkspaceMcp.empty")} />
       ) : (
-        <TableContainer label={title}>
+        <TableContainer label={t("menu.mcp")} framed>
           <Table aria-label={title} stackOnPhone>
             <TableHeader>
               <TableRow>
@@ -300,12 +301,6 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
   );
 }
 
-const STATE_DOT = {
-  none: "idle",
-  active: "done",
-  needs_reauth: "wait",
-} as const satisfies Record<AgentWorkspaceMcpServer["state"], StatusDotStatus>;
-
 const intoView = (row: HTMLElement | null) =>
   row?.scrollIntoView?.({ block: "center" });
 
@@ -368,12 +363,20 @@ function ServerRow({
   const toolCount = server.unchecked
     ? null
     : own
-      ? (own.tool_count ?? (server.tool_count || null))
-      : server.tool_count;
+      ? own.state === "active"
+        ? own.tool_count === undefined
+          ? // An older server does not say.
+            server.tool_count || null
+          : own.tool_count
+        : 0
+      : server.tool_count -
+        server.tools.filter(
+          (tool) => tool.unavailable && !tool.agent_account_only,
+        ).length;
   const state = server.unchecked ? (
     <StatusText status="wait">{t("workspaceMcp.unchecked.check")}</StatusText>
   ) : (
-    <StatusText status={STATE_DOT[stands]}>
+    <StatusText status={MCP_STATE_DOT[stands]}>
       {t(`workspaceMcp.state.${stands}`)}
     </StatusText>
   );
@@ -417,7 +420,7 @@ function ServerRow({
                   aria-expanded={open}
                   aria-controls={open ? detailId : undefined}
                   className={cn(
-                    "inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-control border-0 bg-transparent p-0 text-left text-inherit focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2",
+                    "inline-flex min-w-0 cursor-pointer items-center gap-2 rounded-control border-0 bg-transparent p-0 text-left text-inherit focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2",
                     TOUCH_CLASS,
                   )}
                   onClick={() => setToggled(!open)}
@@ -432,7 +435,7 @@ function ServerRow({
                   {name}
                 </button>
               ) : (
-                <span className="inline-flex min-w-0 items-center gap-1.5 pl-5.5">
+                <span className="inline-flex min-w-0 items-center gap-2 pl-6">
                   {name}
                 </span>
               )}

@@ -267,7 +267,6 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 | --- | --- |
 | 連携のシークレット | コンソールで入れ直すか削除します |
 | 設置 CA のキー | [許可するアドレス](/agents/network-access)の **TLS 検査の証明書**で**今すぐ入れ替える**を押します。壊れた行が `next` ならもう一度押します |
-| 自分で作った Slack アプリのシークレット | オーナーのログインセッションで `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}` を呼びます |
 | Werft が作った Slack アプリのボットトークン | エージェントの Slack 画面でアプリをもう一度インストールします |
 | Werft が作った Slack アプリの署名シークレットかクライアントシークレット | コンソールでアプリを削除し、作り直してインストールします。ボットトークンも一緒に壊れていれば、そのトークンは Slack アプリの設定（api.slack.com/apps の OAuth & Permissions）で自分で取り消します |
 

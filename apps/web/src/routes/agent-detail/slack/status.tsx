@@ -97,17 +97,17 @@ export function SlackHeader({
   const warnings = manages ? (app.data?.warnings ?? []) : [];
   // GitHub's summary line: "label value" pairs between middle dots.
   const item = (label: string, value: ReactNode, first = false) => (
-    <span className="inline-flex items-center gap-1.5">
+    <span className="inline-flex items-center gap-2">
       {first ? null : <span aria-hidden="true">·</span>}
       <span className="whitespace-nowrap">{label}</span>
       <span>{value}</span>
     </span>
   );
   const summary = (
-    <span className="flex flex-wrap items-center gap-x-1.5">
+    <span className="flex flex-wrap items-center gap-x-2">
       {item(
         t("slack.botId"),
-        <Code>{identity?.bot_user_id ?? "—"}</Code>,
+        <Code className="md:flex">{identity?.bot_user_id ?? "—"}</Code>,
         true,
       )}
       {connected
@@ -123,7 +123,7 @@ export function SlackHeader({
           )
         : null}
       {connected ? (
-        <span className="inline-flex items-center gap-1.5">
+        <span className="inline-flex items-center gap-2">
           <span aria-hidden="true">·</span>
           <Link asChild variant="table">
             <RouterLink

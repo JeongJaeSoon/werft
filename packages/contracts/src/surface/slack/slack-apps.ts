@@ -11,10 +11,9 @@ import { LIST_OR_CHANGE, listOrChange } from "../../shared/setting-change.ts";
 
 /**
  * `agent`: one app per agent, created by the platform. `link`: the
- * workspace's account-linking app, also platform-made. `manual`: an app a
- * person made, whose secrets a person enters.
+ * workspace's account-linking app, also platform-made.
  */
-export const SLACK_APP_KIND_VALUES = ["agent", "link", "manual"] as const;
+export const SLACK_APP_KIND_VALUES = ["agent", "link"] as const;
 
 /**
  * `creating` is written before Slack is asked, so a lost answer leaves a
@@ -40,9 +39,6 @@ export const SLACK_APP_SECRET_PURPOSE_VALUES = [
 
 export const slackAppKindSchema = z.enum(SLACK_APP_KIND_VALUES);
 export const slackAppStateSchema = z.enum(SLACK_APP_STATE_VALUES);
-export const slackAppSecretPurposeSchema = z.enum(
-  SLACK_APP_SECRET_PURPOSE_VALUES,
-);
 export const slackAppIdSchema = z.uuid();
 
 export const slackAppSchema = z
@@ -353,10 +349,6 @@ export const slackAppParamsSchema = workspaceParamsSchema
   .extend({ app_id: slackAppIdSchema })
   .strict();
 
-export const slackAppSecretParamsSchema = slackAppParamsSchema
-  .extend({ purpose: slackAppSecretPurposeSchema })
-  .strict();
-
 /** The Slack calls a delete makes once Werft's side is closed. */
 export const SLACK_APP_CLEANUP_STEP_VALUES = [
   "auth.revoke",
@@ -609,7 +601,8 @@ export type SlackManifestSyncError = z.infer<
   typeof slackManifestSyncErrorSchema
 >;
 export type SlackManifestSync = z.infer<typeof slackManifestSyncSchema>;
-export type SlackAppSecretPurpose = z.infer<typeof slackAppSecretPurposeSchema>;
+export type SlackAppSecretPurpose =
+  (typeof SLACK_APP_SECRET_PURPOSE_VALUES)[number];
 export type SlackApp = z.infer<typeof slackAppSchema>;
 export type SlackWarning = z.infer<typeof slackWarningSchema>;
 export type SlackAgentWarning = z.infer<typeof slackAgentWarningSchema>;

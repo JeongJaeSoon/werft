@@ -15,7 +15,7 @@ import {
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { act, cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const BASE = "/settings/workspace/integrations";
 const SLACK = `${BASE}/slack`;
@@ -94,92 +94,116 @@ describe("Slack과 GitHub 화면의 목차", () => {
   });
   const admin = () => json(200, me(undefined, "owner"));
   const member = () => json(200, memberMe());
-  // The connection's own state is on the page's head, so the list leaves out
-  // the part that says it.
-  const HEADS = new Set(["slack", "github"]);
-
-  const SLACK_ALL = [
-    "Slack 앱을 만드는 토큰",
-    "Slack 앱에 넣을 주소",
-    "Slack 알림을 받는 주소",
-    "자동으로 만든 Slack 앱",
-    "Slack 채널 읽기",
-    "공개 채널 검색",
-    "다른 조직과 함께 쓰는 채널",
-    "위험 구역",
-  ];
-  const GITHUB_ALL = [
-    "GitHub App",
-    "설치",
-    "에이전트가 쓰는 저장소",
-    "에이전트가 쓸 수 있는 기능",
-    "멤버 GitHub 계정 연결",
-    "GitHub 알림을 받는 주소",
-    "위험 구역",
-  ];
+  // One order for every connection; a screen only leaves out what it has not.
+  const SLACK_ALL = ["채널", "기능", "앱", "고급", "위험 구역"];
+  const GITHUB_ALL = ["저장소", "기능", "앱", "고급", "위험 구역"];
   test.each([
     ["Slack, 오너, 토큰 있음", SLACK, admin, slack(true), SLACK_ALL],
-    [
-      "Slack, 오너, 아직 아무것도 없음",
-      SLACK,
-      admin,
-      slack(false),
-      ["Slack 앱을 만드는 토큰", "Slack 알림을 받는 주소"],
-    ],
-    [
-      "Slack, 멤버",
-      SLACK,
-      member,
-      {},
-      ["Slack 채널 읽기", "공개 채널 검색", "다른 조직과 함께 쓰는 채널"],
-    ],
+    ["Slack, 오너, 아직 아무것도 없음", SLACK, admin, slack(false), ["앱"]],
+    ["Slack, 멤버", SLACK, member, {}, ["채널", "기능", "고급"]],
     ["GitHub, 오너, App 있음", GITHUB, admin, github(true), GITHUB_ALL],
-    [
-      "GitHub, 오너, App 없음",
-      GITHUB,
-      admin,
-      github(false),
-      ["GitHub 알림을 받는 주소"],
-    ],
+    ["GitHub, 오너, App 없음", GITHUB, admin, github(false), ["앱"]],
   ])(
-    "%s: 구역이 넷 이상이면 목차가 빠짐없이 차례대로 가리키고, 적으면 없다",
+    "%s: 구역은 정해진 차례로 서고, 목차가 있으면 빠짐없이 가리킨다",
     async (_, path, who, answers, names) => {
       renderAt(path, { "GET /v1/auth/me": who, ...answers });
       const main = within(await screen.findByRole("main"));
-      // The sections on the page itself, by what a screen reader calls them.
-      const sections = () =>
-        main
-          .queryAllByRole("region")
-          .filter((region) => region.id !== "" && !HEADS.has(region.id));
+      const titles = () => main.queryAllByRole("heading", { level: 2 });
       await waitFor(() =>
-        expect(
-          sections().map(
-            (region) => within(region).getAllByRole("heading")[0]?.textContent,
-          ),
-        ).toEqual(names),
+        expect(titles().map((title) => title.textContent)).toEqual(
+          names.map((name) => expect.stringContaining(name)),
+        ),
       );
       const nav = screen.queryByRole("navigation", { name: "목차" });
-      expect(
-        nav &&
+      if (nav)
+        expect(
           within(nav)
             .getAllByRole("link")
             .map((link) => [link.textContent, link.getAttribute("href")]),
-      ).toEqual(
-        names.length < 4
-          ? null
-          : sections().map((region, at) => [names[at] ?? "", `#${region.id}`]),
-      );
-      // No titled section is left out of the list.
-      expect(
-        main
-          .getAllByRole("region")
-          .filter((region) => region.tagName === "SECTION" && region.id === "")
-          // A table's frame is named for the table, not a section of the page.
-          .filter((region) => region.dataset.slot !== "table-container")
-          .map((region) => region.textContent),
-      ).toEqual([]);
+        ).toEqual(
+          titles().map((title, at) => [
+            names[at] ?? null,
+            `#${title.closest("[tabindex]")?.id}`,
+          ]),
+        );
+      expect(nav !== null).toBe(names.length >= 4);
     },
   );
+
+  const FOLD = { name: /^고급/ };
+  const folded = (text: string) =>
+    screen.getByText(text).closest("[hidden]") !== null;
+  test("Slack의 토큰과 등록할 주소는 연결되면 고급에 접히고, 연결 전과 토큰이 듣지 않을 때는 처음부터 보인다", async () => {
+    const at = (state: "unset" | "active" | "needs_reentry") => ({
+      "GET /v1/auth/me": admin,
+      ...slack(state !== "unset"),
+      [`GET ${WORKSPACE}/slack/config-token`]: () =>
+        json(200, { ...token(state !== "unset"), state }),
+    });
+    renderAt(SLACK, at("unset"));
+    await screen.findByText("앱 생성 토큰");
+    expect(folded("앱 생성 토큰")).toBe(false);
+    expect(screen.queryByRole("button", FOLD)).toBeNull();
+    cleanup();
+
+    renderAt(SLACK, at("needs_reentry"));
+    await screen.findByText("앱에 등록할 주소");
+    expect(folded("앱 생성 토큰")).toBe(false);
+    expect(folded("앱에 등록할 주소")).toBe(false);
+    cleanup();
+
+    renderAt(SLACK, at("active"));
+    const fold = await screen.findByRole("button", FOLD);
+    await screen.findByText("앱에 등록할 주소");
+    expect(folded("앱 생성 토큰")).toBe(true);
+    expect(folded("앱에 등록할 주소")).toBe(true);
+    await (await setupUser()).click(fold);
+    expect(folded("앱 생성 토큰")).toBe(false);
+  });
+
+  test("Slack의 위험 구역은 오너에게만 있다", async () => {
+    let who = admin;
+    const { services } = renderAt(SLACK, {
+      "GET /v1/auth/me": () => who(),
+      ...slack(true),
+    });
+    const danger = { level: 2, name: /^위험 구역/ } as const;
+    await screen.findByRole("heading", danger);
+    // What an owner read stays at hand once they are a member.
+    who = member;
+    await act(() => services.queryClient.refetchQueries({ queryKey: ["me"] }));
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", danger)).toBeNull(),
+    );
+    expect(
+      screen.getByRole("heading", { level: 2, name: "채널" }),
+    ).toBeTruthy();
+  });
+
+  test("GitHub의 수신 주소는 App이 있으면 고급에 접히고, 없으면 처음부터 보인다", async () => {
+    renderAt(GITHUB, { "GET /v1/auth/me": admin, ...github(false) });
+    await screen.findByText("수신 주소");
+    expect(folded("수신 주소")).toBe(false);
+    expect(screen.queryByRole("button", FOLD)).toBeNull();
+    cleanup();
+
+    renderAt(GITHUB, { "GET /v1/auth/me": admin, ...github(true) });
+    const fold = await screen.findByRole("button", FOLD);
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    expect(fold.textContent).toContain("수신 주소");
+  });
+
+  test.each([
+    ["고급의 줄 이름", "slack-token"],
+    ["고급", "slack-advanced"],
+  ])("주소가 %s을 가리키면 고급이 열린 채로 선다", async (_, hash) => {
+    renderAt(`${SLACK}#${hash}`, { "GET /v1/auth/me": admin, ...slack(true) });
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", FOLD).getAttribute("aria-expanded"),
+      ).toBe("true"),
+    );
+  });
 
   test("390에서는 고르는 단추로 접히고, 고르면 그 구역으로 간다", async () => {
     await resizeViewport(390);

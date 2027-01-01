@@ -17,6 +17,7 @@ import {
   RadioGroup,
   RadioGroupItem,
   SettingsSection,
+  StatusText,
   Table,
   TableBody,
   TableCell,
@@ -30,6 +31,28 @@ import { type ReactNode, useId, useState } from "react";
 import { IsolatedSentence } from "../components/mcp-tool-changes.tsx";
 import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { useI18n } from "../i18n/i18n.tsx";
+
+/** Those of a server's tools an account connected now is listed. */
+export const usableTools = <
+  Tool extends { readonly unavailable?: true | undefined },
+>(
+  tools: readonly Tool[],
+) => tools.filter((tool) => !tool.unavailable);
+
+/** How many tools can be used now, and how many cannot until it is connected. */
+export function toolsCountText(
+  t: ReturnType<typeof useI18n>["t"],
+  tools: readonly { readonly unavailable?: true | undefined }[],
+): string {
+  const usable = usableTools(tools).length;
+  const rest = tools.length - usable;
+  return [
+    t("workspaceMcp.tools", { count: String(usable) }),
+    ...(rest > 0
+      ? [t("workspaceMcp.toolsUnavailable", { count: String(rest) })]
+      : []),
+  ].join(" · ");
+}
 
 /** A sentence that ends in the tools it is about; nothing when there is none. */
 function ToolsNamed({
@@ -204,7 +227,7 @@ export function WorkspaceMcpTools({
   return (
     <SettingsSection
       title={t(each ? "drive.range.each" : "workspaceMcp.toolRules.title")}
-      titleAs={each ? "h3" : "h2"}
+      titleAs="h3"
       description={t("workspaceMcp.toolRules.trust")}
       actions={actions}
     >
@@ -330,15 +353,21 @@ export function WorkspaceMcpTools({
                         className={PHONE_LINE}
                         data-label={t("workspaceMcp.toolRules.column.now")}
                       >
-                        <Badge variant={tool.allowed ? "green" : "gray"}>
+                        <StatusText
+                          status={
+                            tool.allowed && !tool.unavailable ? "done" : "idle"
+                          }
+                        >
                           {t(
-                            tool.off
-                              ? "mcpToolChanges.off"
-                              : tool.allowed
-                                ? "workspaceMcp.toolRules.allowed"
-                                : "workspaceMcp.toolRules.blocked",
+                            tool.unavailable
+                              ? "workspaceMcp.toolRules.unavailable"
+                              : tool.off
+                                ? "mcpToolChanges.off"
+                                : tool.allowed
+                                  ? "workspaceMcp.toolRules.allowed"
+                                  : "workspaceMcp.toolRules.blocked",
                           )}
-                        </Badge>
+                        </StatusText>
                       </TableCell>
                       <TableCell
                         keepOnPhone

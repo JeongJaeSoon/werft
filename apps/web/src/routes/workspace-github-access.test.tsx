@@ -87,7 +87,7 @@ const featureSwitch = (name: string) =>
 const checked = (element: HTMLElement) =>
   element.getAttribute("aria-checked") === "true";
 
-describe("GitHub 연결 › 에이전트가 쓸 수 있는 기능", () => {
+describe("GitHub 연결 › 기능", () => {
   test("workflow 스위치는 둘이고, 직접 실행 아래에는 끌 수 없는 실행을 알리는 도움말이 늘 보인다", async () => {
     renderAt(
       PATH,
@@ -96,10 +96,8 @@ describe("GitHub 연결 › 에이전트가 쓸 수 있는 기능", () => {
         () => json(500, {}),
       ),
     );
-    const edits = await featureSwitch("workflow 파일 수정과 CI 결과 보기");
-    const runs = await featureSwitch(
-      "workflow 직접 실행 \\(실행·재실행·취소\\)",
-    );
+    const edits = await featureSwitch("workflow 수정·CI 조회");
+    const runs = await featureSwitch("workflow 실행");
     // Workflow edits come first, then running them; no Checks switch.
     expect(
       edits.compareDocumentPosition(runs) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -140,7 +138,7 @@ describe("GitHub 연결 › 에이전트가 쓸 수 있는 기능", () => {
       ),
     );
     const user = await setupUser();
-    await user.click(await featureSwitch("workflow 파일 수정과 CI 결과 보기"));
+    await user.click(await featureSwitch("workflow 수정·CI 조회"));
     await waitFor(() =>
       expect(api.calls.filter((call) => call.method === "PUT")).toHaveLength(1),
     );
@@ -162,7 +160,7 @@ describe("GitHub 연결 › 에이전트가 쓸 수 있는 기능", () => {
       ),
     );
     const user = await setupUser();
-    const workflows = await featureSwitch("workflow 파일 수정과 CI 결과 보기");
+    const workflows = await featureSwitch("workflow 수정·CI 조회");
     expect(checked(workflows)).toBe(false);
     await user.click(workflows);
     await waitFor(() => expect(checked(workflows)).toBe(true));
@@ -184,7 +182,7 @@ describe("GitHub 연결 › 에이전트가 쓸 수 있는 기능", () => {
     await waitFor(() =>
       expect(workflows.getAttribute("aria-busy") === null).toBe(true),
     );
-    const actions = await featureSwitch("workflow 직접 실행");
+    const actions = await featureSwitch("workflow 실행");
     await user.click(actions);
     await waitFor(() =>
       expect(api.calls.filter((call) => call.method === "PUT")).toHaveLength(2),
@@ -215,7 +213,7 @@ describe("GitHub 연결 › 에이전트가 쓸 수 있는 기능", () => {
       ),
     );
     const user = await setupUser();
-    const actions = await featureSwitch("workflow 직접 실행");
+    const actions = await featureSwitch("workflow 실행");
     expect(checked(actions)).toBe(true);
     await user.click(actions);
     const confirm = await screen.findByRole("dialog", {
@@ -231,7 +229,7 @@ describe("GitHub 연결 › 에이전트가 쓸 수 있는 기능", () => {
     await screen.findByText(
       /저장하지 못해 스위치를 저장된 값으로 되돌렸습니다/,
     );
-    expect(checked(await featureSwitch("workflow 직접 실행"))).toBe(true);
+    expect(checked(await featureSwitch("workflow 실행"))).toBe(true);
   });
 
   test("다른 곳에서 먼저 바꿨으면(409) 지금 저장된 값을 보인다", async () => {
@@ -255,15 +253,13 @@ describe("GitHub 연결 › 에이전트가 쓸 수 있는 기능", () => {
       ),
     );
     const user = await setupUser();
-    const workflows = await featureSwitch("workflow 파일 수정과 CI 결과 보기");
+    const workflows = await featureSwitch("workflow 수정·CI 조회");
     await user.click(workflows);
     expect((await refusalNote()).textContent).toMatch(
       /다른 곳에서 먼저 바꿨습니다/,
     );
     await waitFor(() => expect(reads).toBe(2));
-    expect(
-      checked(await featureSwitch("workflow 파일 수정과 CI 결과 보기")),
-    ).toBe(false);
+    expect(checked(await featureSwitch("workflow 수정·CI 조회"))).toBe(false);
   });
 
   test("기능이 쓰는 권한이 App에 없으면 그 기능에 배지를 단다", async () => {
@@ -281,7 +277,7 @@ describe("GitHub 연결 › 에이전트가 쓸 수 있는 기능", () => {
         () => refusal(503, "BACKEND_UNAVAILABLE"),
       ),
     );
-    const workflows = await featureSwitch("workflow 파일 수정과 CI 결과 보기");
+    const workflows = await featureSwitch("workflow 수정·CI 조회");
     const row = workflows.closest("[data-slot=setting-row]") as HTMLElement;
     expect(within(row).getByText("App 권한 필요")).toBeDefined();
   });
@@ -313,7 +309,7 @@ describe("GitHub 연결 › 에이전트가 쓸 수 있는 기능", () => {
         () => refusal(503, "BACKEND_UNAVAILABLE"),
       ),
     );
-    const actions = await featureSwitch("workflow 직접 실행");
+    const actions = await featureSwitch("workflow 실행");
     const row = actions.closest("[data-slot=setting-row]") as HTMLElement;
     expect(within(row).getByText("일부 계정 승인 대기")).toBeDefined();
   });

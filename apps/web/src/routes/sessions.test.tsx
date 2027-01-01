@@ -7765,7 +7765,7 @@ describe("세션 상세 레이아웃", () => {
       name: "다시 시도",
     });
     await user.click(retry);
-    expect(await within(section).findByText("GitHub 사용 꺼짐")).toBeTruthy();
+    expect(await within(section).findByText("GitHub 연결 안 됨")).toBeTruthy();
     expect(
       within(section).queryByRole("button", { name: "다시 시도" }) === null,
     ).toBe(true);

@@ -1,9 +1,6 @@
 import type {
   DeleteSlackSecretResponse,
   PutSlackConfigTokenResponse,
-  PutSlackSecretResponse,
-  SlackAppKind,
-  SlackAppSecretPurpose,
   SlackConfigTokenSummary,
   SlackPublicUrls,
   SlackSecretSummary,
@@ -15,11 +12,9 @@ import {
   type ConfigTokenSummary,
   NOT_FOUND,
   OUTRANKED,
-  type PutSecretResult,
   requirePermitted,
   SECRET_STORE_OFF,
   type SecretAudit,
-  type SecretStore,
   type SecretSummary,
   SessionServiceError,
 } from "@werft-ai/platform";
@@ -93,15 +88,9 @@ export function slackConfigTokenSummaryOf(
 export function createSlackSecretService(deps: {
   authorization: AuthorizationPolicy;
   /** Null when the API runs without a master key. */
-  store: SecretStore | null;
   tokens: SlackConfigTokens | null;
   /** Read on each answer: the events address can change while the API runs. */
   urls: () => Promise<SlackPublicUrls>;
-  /** The kind of one of the workspace's Slack apps, or null when it has none. */
-  appKind: (
-    workspaceId: string,
-    slackAppId: string,
-  ) => Promise<SlackAppKind | null>;
   newId?: () => string;
 }) {
   const { authorization } = deps;
@@ -119,15 +108,6 @@ export function createSlackSecretService(deps: {
     ) {
       throw FORBIDDEN_WEB_ONLY();
     }
-  }
-
-  async function managedStore(
-    caller: Caller,
-    workspaceId: string,
-  ): Promise<SecretStore> {
-    await permitted(caller, workspaceId);
-    if (deps.store === null) throw SECRET_STORE_OFF();
-    return deps.store;
   }
 
   async function managedTokens(
@@ -210,54 +190,6 @@ export function createSlackSecretService(deps: {
       switch (result.outcome) {
         case "deleted":
           return { receipt_id: audit.receiptId };
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
-        default:
-          throw NOT_FOUND();
-      }
-    },
-
-    /**
-     * A manual app's own values. An app the platform created keeps secrets
-     * only the server writes: an owner who knew its signing secret could
-     * sign events as Slack and act as any member.
-     */
-    async setAppSecret(
-      caller: Caller,
-      workspaceId: string,
-      slackAppId: string,
-      purpose: SlackAppSecretPurpose,
-      readValue: () => Promise<string>,
-    ): Promise<PutSlackSecretResponse> {
-      const store = await managedStore(caller, workspaceId);
-      const kind = await deps.appKind(workspaceId, slackAppId);
-      if (kind === null) throw NOT_FOUND();
-      if (kind !== "manual") {
-        throw new SessionServiceError(
-          "FORBIDDEN",
-          "This Slack app's secrets are written by the platform only",
-          undefined,
-          { reason_code: "server_managed_secret" },
-        );
-      }
-      const audit = auditOf(caller);
-      const result: PutSecretResult = await store.put(
-        {
-          workspaceId,
-          owner: { kind: "slack_app", id: slackAppId },
-          purpose,
-        },
-        await readValue(),
-        { audit },
-      );
-      switch (result.outcome) {
-        case "stored":
-          return {
-            ...slackSecretSummaryOf(result.summary),
-            receipt_id: audit.receiptId,
-          };
         case "actor_inactive":
           throw ACTOR_INACTIVE();
         case "outranked":

@@ -97,6 +97,7 @@ export function UsableByRows({
         usage={read.usage}
         notify={notify}
         note={note ?? t("agentUsage.note")}
+        keeps={note ?? t("agentUsage.confirmKeeps")}
       />
     );
   return (
@@ -118,11 +119,14 @@ function UsageRows({
   usage,
   notify,
   note,
+  keeps,
 }: {
   readonly agentId: string;
   readonly usage: AgentUsage;
   readonly notify: Notify;
   readonly note: string;
+  /** Who can still use it once it is narrowed. */
+  readonly keeps: string;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -156,6 +160,10 @@ function UsageRows({
       (teamIds.length !== savedIds.length ||
         teamIds.some((teamId) => !savedIds.includes(teamId))));
   const missing = scope === "private" && teamIds.length === 0;
+  const narrows =
+    scope === "private" &&
+    (usage.scope !== "private" ||
+      savedIds.some((teamId) => !teamIds.includes(teamId)));
 
   const edit = (next: Partial<Omit<Draft, "revision">>) => {
     setFailure("");
@@ -319,7 +327,10 @@ function UsageRows({
           if (!open && !save.isPending) setConfirming(false);
         }}
         title={t("agentUsage.confirmTitle")}
-        consequence={t("agentUsage.confirm")}
+        consequence={[
+          t("agentUsage.confirm"),
+          ...(narrows ? [t("agentUsage.confirmNarrow"), keeps] : []),
+        ].join(" ")}
         confirmLabel={t("agentUsage.save")}
         cancelLabel={t("common.cancel")}
         busy={save.isPending}

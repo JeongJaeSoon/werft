@@ -134,7 +134,7 @@ describe("SideNavSections", () => {
       "[data-slot=side-nav-layout]",
     ) as HTMLElement;
     expect(root.className.split(" ")).toContain(
-      "max-lg:[&_[id][tabindex='-1']]:scroll-mt-15",
+      "max-xl:[&_[id][tabindex='-1']]:scroll-mt-15",
     );
   });
 
@@ -203,13 +203,13 @@ describe("SideNavSections", () => {
     ).toBe("Slack 구역 채널");
   });
 
-  test("지금 구역은 위에서 96px 안으로 지나간 마지막 구역이다", async () => {
+  test("지금 구역은 위에서 112px 안으로 지나간 마지막 구역이다", async () => {
     renderPage();
     await scrollTo({ tops: { a: -500, b: 50, c: 700 } });
     expect(current()).toEqual(["채널"]);
-    await scrollTo({ tops: { a: -900, b: -400, c: 96 } });
+    await scrollTo({ tops: { a: -900, b: -400, c: 112 } });
     expect(current()).toEqual(["위험 구역"]);
-    await scrollTo({ tops: { a: -900, b: -400, c: 97 } });
+    await scrollTo({ tops: { a: -900, b: -400, c: 113 } });
     expect(current()).toEqual(["채널"]);
   });
 

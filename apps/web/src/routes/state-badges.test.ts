@@ -3,16 +3,16 @@ import { setupDom } from "@werft-ai/ui/test-support/dom";
 
 await setupDom();
 // After the DOM: the route modules pull in the UI.
-const { MCP_STATE_BADGE } = await import("./workspace-mcp-servers.tsx");
+const { MCP_STATE_DOT } = await import("./workspace-mcp-servers.tsx");
 const { ACHIEVEMENT_STATE_STATUS } = await import("./session-achievements.tsx");
 
-// Each table was two equal copies; these are the colors both screens drew.
+// Each table was two equal copies; these are the dots both screens drew.
 describe("두 화면이 같이 쓰는 상태 색", () => {
   test("MCP 연결 상태: 에이전트 화면과 워크스페이스 화면이 쓰는 색", () => {
-    expect(MCP_STATE_BADGE).toEqual({
-      none: "gray",
-      active: "green",
-      needs_reauth: "amber",
+    expect(MCP_STATE_DOT).toEqual({
+      none: "idle",
+      active: "done",
+      needs_reauth: "wait",
     });
   });
 

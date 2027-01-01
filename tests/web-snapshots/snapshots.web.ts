@@ -355,7 +355,7 @@ test(
         // The section the tab opens on either way, past its loading.
         await page
           .getByRole("heading", {
-            name: home ? en["slack.channels"] : en["slack.homeStep"],
+            name: home ? en["connection.channels"] : en["slack.homeStep"],
             exact: true,
           })
           .waitFor();

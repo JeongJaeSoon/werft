@@ -82,6 +82,7 @@ import {
 import { useSavedLocale } from "../i18n/saved-locale.ts";
 import {
   isSettingsPath,
+  keepsSettingsColumn,
   listedScreenAt,
   type NavGroup,
   type NavItem,
@@ -883,6 +884,10 @@ function ShellMain({
   const flush = [SESSION_PATH, CARRY_PATH, DM_AGENT_PATH].some((path) =>
     path.test(pathname),
   );
+  const agentPage = useRouterState({
+    select: (state) =>
+      agentPageOf(state.resolvedLocation ?? state.location)?.tab,
+  });
   return (
     <Main
       phoneTitled={titled}
@@ -907,7 +912,14 @@ function ShellMain({
           {children}
         </div>
       ) : (
-        <PageFrame className="flex-1">{children}</PageFrame>
+        <PageFrame
+          className="flex-1"
+          fit={
+            keepsSettingsColumn(pathname, agentPage) ? "settings" : undefined
+          }
+        >
+          {children}
+        </PageFrame>
       )}
     </Main>
   );
