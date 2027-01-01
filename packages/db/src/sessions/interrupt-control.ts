@@ -38,6 +38,7 @@ import {
   type ControlResultEvent,
   logControlResult,
 } from "./control-observability.ts";
+import { cancelGoingOn, goingOnFrom } from "./going-on.ts";
 import type {
   AccountWaitsParticipation,
   HandingSessionParticipation,
@@ -285,7 +286,7 @@ export function createPostgresTurnInterrupts(
         const refused = await writer.refusal(session);
         if (refused !== null) return { outcome: refused };
         const sequence = parseTurnSequence(input.targetTurnId);
-        const [turn] =
+        const [asked] =
           sequence === null
             ? []
             : await tx
@@ -304,8 +305,15 @@ export function createPostgresTurnInterrupts(
                   ),
                 )
                 .limit(1);
-        if (!turn) return { outcome: "not_found" };
-        if (turn.status === "queued") return { outcome: "not_started" };
+        if (!asked) return { outcome: "not_found" };
+        if (asked.status === "queued") return { outcome: "not_started" };
+        // A turn that was cut and goes on by itself is stopped where it is by
+        // now: at work in another turn, or about to be.
+        const next = OPEN_TURN_STATUSES.includes(asked.status)
+          ? null
+          : await goingOnFrom(tx, { sessionId, sequence: asked.sequence });
+        const waiting = next?.status === "queued" ? next : null;
+        const turn = waiting === null && next !== null ? next : asked;
         const open = OPEN_TURN_STATUSES.includes(turn.status);
         // A turn running with no attempt was handed out by the legacy pod
         // lifecycle; nothing there polls for control, so the intent would
@@ -365,6 +373,10 @@ export function createPostgresTurnInterrupts(
           input.alone === true ||
           (await stopHolds(tx, stop, input.idempotencyKey));
         const keepParked = turnOnly !== null && !held;
+        const takenBack = waiting !== null && !(waiting.answered && keepParked);
+        if (takenBack) {
+          await cancelGoingOn(tx, { sessionId, turn: waiting, now: at });
+        }
         await sources.handingSessionStopped(tx, {
           sessionId,
           askedBy: turnOnly,
@@ -372,7 +384,10 @@ export function createPostgresTurnInterrupts(
             asked: turn.askedSequence ?? turn.sequence,
           }),
         });
-        if (!input.fromThread && (open || (parked && !keepParked))) {
+        if (
+          !input.fromThread &&
+          (open || takenBack || (parked && !keepParked))
+        ) {
           await sources.stoppedOutside(tx, {
             sessionId,
             kind: "interrupted",
@@ -396,7 +411,7 @@ export function createPostgresTurnInterrupts(
         );
         // It stays stopped until the word it waits for (session-rest.ts).
         const whole = turnOnly === null && scope.actor !== null;
-        const stops = whole ? runs || parked !== undefined : runs;
+        const stops = runs || takenBack || (whole && parked !== undefined);
         if (!held && stops && (whole || turnOnly !== null)) {
           await sources.accountWaitsStopped(tx, {
             sessionId,

@@ -438,19 +438,6 @@ export const stopNames = (session: SQL, sequence: SQL) => sql<boolean>`EXISTS (
   SELECT 1 FROM session_stops st WHERE st.session_id = ${session}
     AND st.kind <> 'restart' AND st.running_turn_id = ${sequence}::text)`;
 
-/** The same of one turn. */
-export async function namedByStop(
-  tx: Database,
-  turnRowId: number,
-): Promise<boolean> {
-  const [row] = rowsOf<{ named: boolean }>(
-    await tx.execute(sql`
-      SELECT ${stopNames(sql`t.session_id`, sql`t.sequence`)} AS named
-      FROM turns t WHERE t.id = ${turnRowId}`),
-  );
-  return row?.named === true;
-}
-
 /** Whether a person or a key denied a call of the turn. */
 export async function callDenied(
   tx: Database,

@@ -215,7 +215,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{status, 
 
 Reference: [`POST /v1/sessions/{id}/interrupt`](/reference/http-api/session-control/interruptSession)
 
-Targeting a queued turn returns `409 TURN_NOT_STARTED`; targeting an already finished turn succeeds with `no_op: true`. If the last turn finished but left background work running (`background_work` on the session detail), the interrupt stops that work.
+Targeting a queued turn returns `409 TURN_NOT_STARTED`; targeting an already finished turn succeeds with `no_op: true`. If the turn was cut by a pause or a worker change and would go on by itself, the interrupt stops it from going on, or interrupts the turn that already carries it on. If the last turn finished but left background work running (`background_work` on the session detail), the interrupt stops that work.
 
 ## Pause and resume [#pause-resume]
 
