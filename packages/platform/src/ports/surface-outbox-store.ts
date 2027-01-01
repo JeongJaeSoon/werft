@@ -21,6 +21,10 @@ import type {
 import type { StoredSourceSet } from "../conversations/index.ts";
 import type { PendingRequestDisplay } from "../sessions/ports/pending-requests.ts";
 import type { StandingMark, SurfaceCardStanding } from "../standing-notices.ts";
+import type {
+  SurfaceApprovalCalls,
+  SurfacePersonNotice,
+} from "../surface/ports/person-notice.ts";
 import type { SurfaceRoutineProposalCard } from "../surface/ports/routine-proposal-card.ts";
 import type {
   SurfaceOwnerPrompt,
@@ -425,6 +429,11 @@ export type SurfaceOutboxBody = SurfaceOutboxPresses & {
   from?: "agent" | undefined;
   /** The notice a row of Werft's is; rows from before it have none. */
   tells?: SlackNoticeName | undefined;
+  /**
+   * The notice a direct message to one person is, which its post is drawn
+   * from. `text` is for a release that does not know it, and names no session.
+   */
+  person_notice?: SurfacePersonNotice;
   /** What a notice that stood says once over, where its row knows more of it. */
   over?: string;
   /**
@@ -617,19 +626,6 @@ export type SurfaceOutboxBody = SurfaceOutboxPresses & {
    * while Slack says the channel is public.
    */
   called_in?: string;
-};
-
-export type SurfaceApprovalCalls = {
-  people: {
-    user_id: string;
-    slack_user_id: string;
-    name: string;
-    as: "requester" | "agent_admin";
-    /** The direct message that calls them where the thread does not. */
-    dm: { tells: SlackNoticeName; text: string; locale: UserLocale };
-  }[];
-  /** The private channels the work is kept to; empty for none. */
-  kept_to: { agent_id: string; channel_id: string }[];
 };
 
 /** A row as it is read; `SurfaceOutboxEntry` is one to write. */

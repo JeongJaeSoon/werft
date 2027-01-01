@@ -1,5 +1,4 @@
 import {
-  bookedDeletions,
   createChannelOwners,
   createDatabaseAgentAuthority,
   createPostgresConversationCalls,
@@ -19,9 +18,9 @@ import {
   createPostgresTeamTalkReadStore,
   createPostgresWaitListStore,
   createPostgresWebTaskDrafts,
-  releasedDeletions,
   rolloutOf,
 } from "@werft-ai/db";
+import { createPostgresSystemNoticeStore } from "@werft-ai/db/system-notices";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AccountNoticeService,
@@ -42,6 +41,7 @@ import {
   createJudgmentReviewService,
   createSessionRestartService,
   createSpokeFirstService,
+  createSystemNoticeService,
   createTeamTalkService,
   createThreadPostTexts,
   createWatchService,
@@ -63,6 +63,7 @@ import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-messag
 import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
 import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts";
 import { registerSpokeFirstRoutes } from "./routes/surface/spoke-first.ts";
+import { registerSystemNoticeRoutes } from "./routes/surface/system-notices.ts";
 import { registerTeamTalkRoutes } from "./routes/surface/team-talk.ts";
 import { registerWatchRoutes } from "./routes/surface/watches.ts";
 
@@ -104,19 +105,9 @@ export function conversationConsoleRoutes(deps: {
   /** Tells whether an owner is in one, as it is deleted. */
   channelMembers: Parameters<typeof createChannelOwners>[1];
   moves: DmMoves;
+  logger: StructuredLogger;
 }): {
   register: (router: ApiRouter) => void;
-  deletions: {
-    /** For the notice to a new primary owner. */
-    bookedDeletions: (
-      workspaceId: string,
-    ) => ReturnType<typeof bookedDeletions>;
-    /** For the notice to the primary owner of those let go. */
-    releasedDeletions: (
-      workspaceId: string,
-      since: Date,
-    ) => ReturnType<typeof releasedDeletions>;
-  };
   talks: {
     /** Whose one-to-one conversation it is, for what else is shown there. */
     directMessages: Pick<DirectMessageReadService, "readTopic">;
@@ -212,13 +203,13 @@ export function conversationConsoleRoutes(deps: {
     fleet: createPostgresSessionFleet(db),
     teamTalks: createPostgresTeamTalkReadStore(db),
   });
+  const systemNotices = createSystemNoticeService({
+    authorization,
+    notices: createPostgresSystemNoticeStore(db),
+    logger: deps.logger,
+  });
   return {
     talks: { directMessages, hiding },
-    deletions: {
-      bookedDeletions: (workspaceId) => bookedDeletions(db, workspaceId),
-      releasedDeletions: (workspaceId, since) =>
-        releasedDeletions(db, workspaceId, since),
-    },
     register(router) {
       registerConversationTurnRoutes(router, turnList);
       registerConversationFollowUpRoutes(router, followUps);
@@ -236,6 +227,7 @@ export function conversationConsoleRoutes(deps: {
       registerDirectMessageRoutes(router, directMessages);
       registerDirectMessageWriteRoutes(router, directMessageWrites);
       registerTeamTalkRoutes(router, teamTalk);
+      registerSystemNoticeRoutes(router, systemNotices);
     },
   };
 }

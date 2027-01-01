@@ -66,6 +66,7 @@ test("a question about the reader's account is a line of its own kind, and leave
   expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
     "전체 1",
     "계정 연결 1",
+    "알림",
   ]);
   const list = screen.getByRole("list", ROWS);
   expect(list.textContent).toContain("내 linear 계정을 이 일에 쓸까요?");

@@ -186,6 +186,7 @@ const WRITERS: Record<string, (tx: Database, w: World) => Promise<string>> = {
   "an approval wait's DM": (tx, w) =>
     enqueueApprovalWaitDm(tx, {
       ...waitNotice(w),
+      dm: waitNotice(w).said,
       locale: "en",
       memberOf: [],
       workspaceId: w.workspaceId,

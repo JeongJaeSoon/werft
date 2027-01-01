@@ -112,7 +112,6 @@ import {
   createWorkspaceMcpService,
   publicUpstreamJudge,
   registryCatalog,
-  requestJudges,
   searchPasses,
   settingsJudgeConnections,
   werftMcpToolNames,
@@ -265,6 +264,7 @@ import {
   mcpStoresFor,
   turnHandOut,
   workerAnswerLogs,
+  workerRequestJudges,
   workerStores,
 } from "./gateway-wiring.ts";
 import {
@@ -783,6 +783,7 @@ const slackBindings = wireSlackBindings(db, logger, {
 });
 const conversationConsole = conversationConsoleRoutes({
   db,
+  logger,
   secretKey,
   authorization,
   agents: agentStore,
@@ -1686,9 +1687,9 @@ const workers = createWorkerGateway({
   checkpoints: checkpoints.verifier,
   checkpointProtocol: checkpoints.protocol,
   pending: createPostgresWorkerPendingStore(db, logger),
-  ...requestJudges(
+  ...workerRequestJudges(
     githubMcpStore,
-    { sessions: sessionShares, channelMembers: slackChannelMembers },
+    { db, sessions: sessionShares, channelMembers: slackChannelMembers },
     consoleOrigin,
     webReads.notAsked,
   ),
@@ -1935,7 +1936,6 @@ const auth = {
   profiles,
   syncPhoto: createGooglePhotoSync({ profiles, logger, ...outbound.oidc }),
   identity,
-  ...conversationConsole.deletions,
   authorization,
   ...access.signedIn,
   providers: loginProviders.login,

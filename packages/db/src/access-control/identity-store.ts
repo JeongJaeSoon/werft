@@ -10,7 +10,6 @@ import type {
   ViewMarkOwner,
 } from "@werft-ai/platform";
 import type { Database } from "../queries.ts";
-import { keysRevokedByAdmin } from "./api-keys.ts";
 import { findWorkspace } from "./find-workspace.ts";
 import {
   bootstrapAdmin,
@@ -33,15 +32,8 @@ import {
   revokeWebSession,
 } from "./login-sessions.ts";
 import { findLiveMembership } from "./member-blocks.ts";
-import { newAdminsToldTo } from "./new-admins.ts";
 import { checkPasswordReset } from "./password-reset-verdict.ts";
-import {
-  noticesEndedByOthers,
-  primaryOwnerGivenBy,
-  primaryOwnerNamedAt,
-  teamManagersMadeAt,
-  transferPrimaryOwner,
-} from "./primary-owner.ts";
+import { teamManagersMadeAt, transferPrimaryOwner } from "./primary-owner.ts";
 import { markViewSeen, readViewMark } from "./view-marks.ts";
 
 export class DatabaseIdentityStore implements IdentityStore {
@@ -64,23 +56,8 @@ export class DatabaseIdentityStore implements IdentityStore {
   transferPrimaryOwner(input: TransferPrimaryOwnerInput) {
     return transferPrimaryOwner(this.db, input);
   }
-  primaryOwnerNamedAt(workspaceId: string, userId: string, since: Date) {
-    return primaryOwnerNamedAt(this.db, workspaceId, userId, since);
-  }
   teamManagersMadeAt(workspaceId: string, since: Date) {
     return teamManagersMadeAt(this.db, workspaceId, since);
-  }
-  keysRevokedByAdmin(workspaceId: string, userId: string, since: Date) {
-    return keysRevokedByAdmin(this.db, workspaceId, userId, since);
-  }
-  primaryOwnerGivenBy(workspaceId: string, userId: string, since: Date) {
-    return primaryOwnerGivenBy(this.db, workspaceId, userId, since);
-  }
-  noticesEndedByOthers(workspaceId: string, userId: string, since: Date) {
-    return noticesEndedByOthers(this.db, workspaceId, userId, since);
-  }
-  newAdminsToldTo(workspaceId: string, userId: string, since: Date) {
-    return newAdminsToldTo(this.db, workspaceId, userId, since);
   }
   checkPasswordReset(tokenHash: Uint8Array) {
     return checkPasswordReset(this.db, tokenHash);

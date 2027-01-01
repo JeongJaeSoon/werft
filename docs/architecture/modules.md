@@ -124,6 +124,7 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `monitoring` | 걸침 | db | 서버와 실행 엔진의 로그·메트릭·트레이스를 보낼 연결, 항목별 전송 결과, 메트릭을 보낼 차례, 다른 역할이 api로 보낼 때 쓰는 토큰. 보내는 코드는 `apps/control-host/src/monitoring`, route는 `limits`에 있음 |
 | `usage` | 걸침 | platform · db · route | 집계는 Kiel, 사람별 열람 권한과 보고서는 Musterrolle·Kollegium |
 | `domain` | 공용 | contracts | 소속을 정하지 않은 계약 |
+| `notices` | 공용 | contracts | 한 사람에게 가는 알림의 정의: 사실, 세 언어의 글, 할 일, 아이콘, 여는 곳. 세션이 끝났거나 승인을 기다린다는 사실은 Kiel이, 나머지는 다른 모듈이 채우므로 공용이다. 받을 사람을 정하고 보내는 코드와 표와 store, route는 `surface`에 있음. 자세한 것은 [slack-notices.md](slack-notices.md#한-사람에게-가는-알림) |
 | `ports` | 공용 | platform |  |
 | `shared` | 공용 | contracts |  |
 | `testing` | 공용 | platform · db |  |

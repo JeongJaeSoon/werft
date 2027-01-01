@@ -281,6 +281,7 @@ export * from "./access-control/invites.ts";
 export * from "./access-control/linked-accounts.ts";
 export {
   createPostgresLinkedSlackAccountStore,
+  createPostgresOutsiderReads,
   type LinkedSlackTeam,
   linkedSlackTeams,
 } from "./access-control/linked-slack-accounts.ts";
@@ -333,10 +334,6 @@ export type {
   DueTopicReturns,
   TopicReturnsJudged,
 } from "./conversations/handoff-wakes.ts";
-export {
-  bookedDeletions,
-  releasedDeletions,
-} from "./conversations/hidden-conversations.ts";
 export { createPostgresJudgmentBatchStore } from "./conversations/judgment-batches.ts";
 export {
   createPostgresJudgmentBufferStore,
@@ -591,7 +588,6 @@ const approvalWaitDeps = (
 
 const sessionEndingParts = {
   people: approvalWaitDeps,
-  servedTitle: sessionSources.servedTitle,
   ...slackOutsideStopNotices,
   ...slackEndingNotices,
 };

@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import {
-  CHECK_ON_GITHUB,
   DEFAULT_USER_LOCALE,
-  endingNoticeWithLateWork,
+  type LateWork,
   SLACK_CHANNEL_THREAD_TS,
 } from "@werft-ai/contracts";
 import {
   APPROVAL_WAIT_DEDUPE_PREFIX,
+  type SurfaceOutboxBody,
   surfaceOutboxSaid,
   waitsAtSaveDedupeKey,
   waitsAtSaveNoticeText,
@@ -32,6 +32,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { sessionNoticeThread } from "./action-notices.ts";
 import { linkDetached } from "./detached-threads.ts";
 import { enqueueThreadNotice } from "./model-cut-notices.ts";
+import { personNoticeBody } from "./person-notices.ts";
 import { channelLeft, channelReadByMembersNow } from "./slack-channel-left.ts";
 import { outdatesDraw } from "./slack-shared.ts";
 
@@ -88,11 +89,12 @@ async function enqueueEndingDm(
         kind: "approval_dm",
         body: {
           tells: notice.tells,
-          text: [
-            notice.text(locale),
-            ...notice.urls.map((url) => `[${CHECK_ON_GITHUB[locale]}](${url})`),
-          ].join("\n"),
-          ...(notice.urls.length > 0 && { own_links: notice.urls }),
+          ...(await personNoticeBody(
+            tx,
+            { workspaceId: notice.workspaceId, userId: notice.userId, locale },
+            notice.said,
+            notice.sessionId !== null,
+          )),
           locale,
           approver_as: notice.as,
           ...memberOfBody(notice.userId, notice),
@@ -209,6 +211,28 @@ async function kindToldIn(
   return asked.length > 0;
 }
 
+/** The direct message's body with what came out; null for one in other words. */
+async function dmWithLateWork(
+  tx: Database,
+  workspaceId: string,
+  body: SurfaceOutboxBody,
+  late: LateWork,
+): Promise<SurfaceOutboxBody | null> {
+  const { person_notice: notice } = body;
+  if (notice?.said.kind !== "session_ended") return null;
+  const locale = body.locale ?? DEFAULT_USER_LOCALE;
+  const { kind, facts } = notice.said;
+  return {
+    ...body,
+    ...(await personNoticeBody(
+      tx,
+      { workspaceId, userId: notice.to, locale },
+      { kind, facts: { ...facts, late } },
+      true,
+    )),
+  };
+}
+
 /**
  * Its thread's line and its direct messages keep their words but for what
  * nobody could confirm; a post Slack has is drawn again from its row. Who
@@ -224,6 +248,7 @@ const cameOut: SessionEndingParts["cameOut"] = async (
   const rows = await tx
     .select({
       id: o.id,
+      workspaceId: o.workspaceId,
       body: o.body,
       kind: o.kind,
       dedupeKey: o.dedupeKey,
@@ -245,13 +270,19 @@ const cameOut: SessionEndingParts["cameOut"] = async (
       ),
     )
     .for("update");
-  for (const { id, body, kind, dedupeKey, linkId } of rows) {
-    const locale = body.locale ?? DEFAULT_USER_LOCALE;
+  for (const { id, workspaceId, body, kind, dedupeKey, linkId } of rows) {
     const dm = kind === "approval_dm";
-    const text = dm
-      ? endingNoticeWithLateWork(locale, body.text, all)
-      : waitsAtSaveWithLateWork(locale, body.text, tools);
-    if (text === body.text) continue;
+    const said = dm
+      ? await dmWithLateWork(tx, workspaceId, body, all)
+      : {
+          ...body,
+          text: waitsAtSaveWithLateWork(
+            body.locale ?? DEFAULT_USER_LOCALE,
+            body.text,
+            tools,
+          ),
+        };
+    if (said === null || said.text === body.text) continue;
     const userId = dm ? (dedupeKey.split(":")[3] ?? "") : null;
     const reads = userId === null ? {} : await reader(userId);
     if (reads === null) continue;
@@ -264,7 +295,7 @@ const cameOut: SessionEndingParts["cameOut"] = async (
     await tx
       .update(o)
       .set({
-        body: { ...body, text, ...memberOfBody(userId ?? "", reads) },
+        body: { ...said, ...memberOfBody(userId ?? "", reads) },
         // No notice's own mark (`saidMark`): its post shows other words.
         settleRendered: sql`CASE WHEN ${o.status} = 'pending' AND ${o.claimToken} IS NULL THEN ${o.settleRendered} ELSE 'said:' END`,
         settleState: sql`nullif(${o.settleState}, 'settled')`,

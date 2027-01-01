@@ -6,6 +6,7 @@ import {
 import {
   ANSWER_APPROVES,
   type AnswerRequestInput,
+  approvalForMembers,
   mcpChoiceMismatch,
   mcpConfirmOf,
 } from "@werft-ai/platform";
@@ -76,7 +77,13 @@ export async function answerRefusal(
   if (answerer.kind === "member") return null;
   const { ownerId, sessionId, requestId } = request;
   if (ANSWER_APPROVES[request.kind as PendingRequestKind] !== false) {
-    return request.lasting || !(await guestsAlone(tx, ownerId, sessionId))
+    return (await approvalForMembers(
+      { externalUserId: answerer.userId ?? "" },
+      {
+        lasting: request.lasting,
+        guestsAlone: () => guestsAlone(tx, ownerId, sessionId),
+      },
+    ))
       ? "member_approval_only"
       : null;
   }

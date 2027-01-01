@@ -153,12 +153,12 @@ test("each person is told once, in their language, of the addresses they asked f
       .map((row) => row.body.text);
   expect(rows).toHaveLength(2);
   expect(textTo("U0ONE")).toEqual([
-    expect.stringMatching(/a\.example\.com:443, b\.example\.com:443$/),
+    expect.stringContaining(
+      "\nAddresses: a.example.com:443, b.example.com:443\n",
+    ),
   ]);
   expect(textTo("U0TWO")).toEqual([
-    expect.stringMatching(
-      /담당 팀이 바뀌어 주소 허용 요청을 취소했습니다: c\.example\.com:443$/,
-    ),
+    expect.stringMatching(/담당 팀.*\n.*: c\.example\.com:443\n/),
   ]);
   expect(JSON.stringify(rows)).not.toContain(team);
   // Neither manages the agent, and both are sent it as the ones who asked.
@@ -245,8 +245,11 @@ const decide = (id: string, reason: string | null) => {
 };
 
 test.each<[string | null, RegExp]>([
-  [null, /allowed now: a\.example\.com:443/],
-  ["not this one", /a\.example\.com:443\nReason: not this one$/],
+  [null, /allowed now\nAddresses: a\.example\.com:443\n/],
+  [
+    "not this one",
+    /refused\nReason: not this one\nAddresses: a\.example\.com:443\n/,
+  ],
 ])(
   "everyone who asked hears once what an owner answered (%p), save the owner themself and whoever may not sign in",
   async (reason, said) => {

@@ -616,30 +616,28 @@ describe("whether anyone may answer, before the turn waits", () => {
   });
 
   test("a turn the store cannot place, or one from before workspaces, is left to the registration", async () => {
-    const turn = { sessionId: "s", attemptId: "a", turnId: "1" };
-    const store = (at: RequestPlace | null, people: ApproverCandidate[]) => ({
-      turnPlace: async () => at,
-      approverCandidatePages: async function* () {
-        yield people;
-      },
-    });
-    expect(await turnHasApprover({ sessions: store(null, []) }, turn)).toBe(
+    const has = (at: RequestPlace | null, people: ApproverCandidate[]) =>
+      turnHasApprover(
+        {
+          sessions: {
+            turnPlace: async () => at,
+            approverCandidatePages: async function* () {
+              yield people;
+            },
+            guestsAlone: async () => false,
+          },
+          outsiders: {
+            setting: { enabled: async () => false },
+            linked: undefined,
+          },
+        },
+        { sessionId: "s", attemptId: "a", turnId: "1", kind: "permission" },
+      );
+    expect(await has(null, [])).toBe(true);
+    expect(await has({ ...placeAt("console"), workspaceId: null }, [])).toBe(
       true,
     );
-    expect(
-      await turnHasApprover(
-        { sessions: store({ ...placeAt("console"), workspaceId: null }, []) },
-        turn,
-      ),
-    ).toBe(true);
-    expect(
-      await turnHasApprover({ sessions: store(placeAt("console"), []) }, turn),
-    ).toBe(false);
-    expect(
-      await turnHasApprover(
-        { sessions: store(placeAt("console"), [candidate("requester")]) },
-        turn,
-      ),
-    ).toBe(true);
+    expect(await has(placeAt("console"), [])).toBe(false);
+    expect(await has(placeAt("console"), [candidate("requester")])).toBe(true);
   });
 });
