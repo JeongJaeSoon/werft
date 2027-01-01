@@ -148,6 +148,17 @@ test("[보안] a secret found in stored memory is told by its line, to those who
       { files_count: 2, found_count: 2, unchecked_count: 0 },
     ],
   ]);
+  // What a database says of a statement it refuses may hold what was written.
+  await runMemorySecretScan({
+    db: {
+      execute: async () => {
+        throw new Error(`refused: ${value}`);
+      },
+    } as never,
+    dryRun: false,
+    logger: { info: log, warn: log } as never,
+  });
+  expect(logged).toHaveLength(2);
   await step(db);
   await step(db);
   const said = [w.from, w.to].map((person) => w.told(person));

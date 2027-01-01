@@ -65,6 +65,11 @@ const OWNER = who(false);
 const PRIMARY = who(true);
 const MEMBER = { "GET /v1/auth/me": () => json(200, memberMe()) };
 
+const THREAD = {
+  kind: "channel",
+  channel_name: "support",
+  thread_url: "https://slack.com/archives/C0SUPPORT/p1700010000000100",
+} as const;
 const conversationOf = (
   fields: Partial<HidingConversationView> = {},
 ): HidingConversationView => {
@@ -72,11 +77,7 @@ const conversationOf = (
   return {
     session_id: id,
     topic_id: null,
-    place: {
-      kind: "channel",
-      channel_name: "support",
-      thread_url: "https://slack.com/archives/C0SUPPORT/p1700010000000100",
-    },
+    place: THREAD,
     title: null,
     agent_id: AGENT.id,
     requested_by_user_id: PEOPLE.junu.id as UserId,
@@ -860,14 +861,20 @@ describe("숨긴 한 대화", () => {
       expect(await navigator.clipboard.readText()).toBe(
         `${window.location.origin}/dm/${AGENT.id}?topic=${topic_id}`,
       );
-      cleanup();
-      renderAt(
-        one,
-        oneServer(MEMBER, () => row),
-        locale,
-      );
-      await screen.findAllByText(short(row.name_id));
-      expect(screen.queryByRole("button", { name })).toBeNull();
+      for (const other of [
+        // A channel's, and one that is being deleted.
+        { ...row, conversation: { ...conversation, place: THREAD } },
+        { ...row, conversation, state: "deleting" as const },
+      ]) {
+        cleanup();
+        renderAt(
+          one,
+          oneServer(MEMBER, () => other),
+          locale,
+        );
+        await screen.findAllByText(short(row.name_id));
+        expect(screen.queryByRole("button", { name })).toBeNull();
+      }
     },
   );
 

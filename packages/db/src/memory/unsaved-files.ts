@@ -5,7 +5,7 @@ import {
   unsavedMemoryTold,
 } from "@werft-ai/platform";
 import { findSecrets } from "@werft-ai/system";
-import { and, eq, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { memoryFolders, memoryUnsavedFiles } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -158,19 +158,11 @@ export async function tellUnsavedFiles(
         sql`NOT (${memoryUnsavedFiles.attemptId} = ${turn.attemptId} AND ${inArray(memoryUnsavedFiles.reason, [...ROOM])})`,
       ),
     );
-  if (turn.folderIds.length === 0) return null;
   const files = await tx
     .update(memoryUnsavedFiles)
     .set({ toldTurn: turn.sequence })
     .where(
-      and(
-        ofSession,
-        inArray(memoryUnsavedFiles.folderId, [...turn.folderIds]),
-        or(
-          isNull(memoryUnsavedFiles.toldTurn),
-          eq(memoryUnsavedFiles.toldTurn, turn.sequence),
-        ),
-      ),
+      and(ofSession, inArray(memoryUnsavedFiles.folderId, [...turn.folderIds])),
     )
     .returning();
   return unsavedMemoryTold(

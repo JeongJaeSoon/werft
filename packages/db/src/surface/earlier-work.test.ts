@@ -11,6 +11,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork, NOTHING_READ, talkReadsOf } from "../testing/dm-work.ts";
+import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { createPostgresConversationTasks } from "./conversation-tasks.ts";
 import { createPostgresEarlierWork } from "./earlier-work.ts";
 import { createPostgresSlackSourceMarkStore } from "./slack-source-marks.ts";
@@ -196,6 +197,50 @@ test("[보안] a thread whose request was deleted in Slack gives a new one nothi
   expect(last.talk).not.toContain("made it");
 });
 
+test("a turn that did not end well hands nothing on, and one that came from more than is kept of it nothing at all", async () => {
+  const dm = await world.person({ linked: false });
+  const first = await asksOnWeb(dm, "make the minutes form");
+  await came(first, "made it", "minutes.md");
+  await work.saidInThread(dm, first, "add a title");
+  await came(first, "added the title", "broken.md");
+  const turn = (set: string, sequence: number) =>
+    client.query(
+      `UPDATE turns SET ${set} WHERE session_id = $1 AND sequence = $2`,
+      [first, sequence],
+    );
+  await turn("status = 'failed'", 2);
+  expect((await startOf(await asksOnWeb(dm, "fill it in"))).files).toEqual([
+    "minutes.md 1/minutes.md",
+  ]);
+  await turn("status = 'completed'", 2);
+  await turn(
+    `sources = '{"direct": [], "inherited": [], "overflow": true}'`,
+    1,
+  );
+  const next = await startOf(await asksOnWeb(dm, "once more"));
+  expect(next.files).toBeNull();
+  expect(next.talk).not.toContain("added the title");
+});
+
+test("[보안] no file of a thread that goes on from one whose content is gone, of which nobody knows what it was asked", async () => {
+  const dm = await world.person();
+  const before = await asksInSlack(dm, "an old one");
+  const first = await asksOnWeb(dm, "make the minutes form");
+  await came(first, "made it", "minutes.md");
+  await client.query(
+    "UPDATE sessions SET forked_from_session_id = $2, forked_from_revision = 1 WHERE id = $1",
+    [first, before],
+  );
+  await seedSessionCleanup(db, {
+    sessionId: before,
+    workspaceId: world.workspaceId,
+    state: "purged",
+  });
+  const next = await startOf(await asksOnWeb(dm, "fill it in"));
+  expect(next.talk).toContain("Result: made it");
+  expect(next.files).toBeNull();
+});
+
 test("[보안] another person's threads are not told of", async () => {
   const other = await asksOnWeb(await world.person(), "my own affairs");
   await came(other, "kept them", "mine.md");
@@ -273,6 +318,19 @@ describe("[보안] where what the turn held may not be told", () => {
       "given the talk with the agent's answers",
       `UPDATE turns SET talk_before = '{"text": "said", "direct": []}'
        WHERE session_id = $1`,
+      false,
+    ],
+    [
+      "made of memory only through the thread before it",
+      `UPDATE turns SET talk_before = jsonb_build_object('text', 'said',
+         'direct', '[]'::jsonb, 'folders', jsonb_build_array(gen_random_uuid()))
+       WHERE session_id = $1`,
+      false,
+    ],
+    [
+      "that goes on from another session",
+      `UPDATE sessions SET forked_from_session_id = (SELECT id FROM sessions
+         WHERE id <> $1 LIMIT 1) WHERE id = $1`,
       false,
     ],
   ])("the result of a thread %s", async (_which, change, told) => {

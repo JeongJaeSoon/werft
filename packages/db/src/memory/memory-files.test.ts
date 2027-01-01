@@ -601,6 +601,18 @@ describe("the memory files in an agent's folders", () => {
     // The same way back.
     expect(await revert(4, 4)).toEqual({ outcome: "written", revision: 5 });
     expect((await s.store.read(reader, id))?.body).toBe("- Friday\n- one\n");
+
+    // One that is held for a person to let in is no text of the file's.
+    await s.revise(id, 6, { body: "- held\n" });
+    await client.query(
+      "UPDATE memory_documents SET current_revision = 5 WHERE id = $1",
+      [id],
+    );
+    await client.query(
+      "UPDATE memory_revisions SET scan_status = 'quarantined' WHERE document_id = $1 AND revision = 6",
+      [id],
+    );
+    expect(await made(6)).toBeNull();
   });
 
   test("[보안] of a file that was moved only what it has said since is read and put back, unless the move was undone", async () => {

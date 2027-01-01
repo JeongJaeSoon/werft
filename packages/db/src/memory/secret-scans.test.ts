@@ -171,6 +171,30 @@ test("the lines are those of the page, told to who reads the file alone, and go 
   expect(await scanOf(id)).toMatchObject({ revision: 2, found: [] });
 });
 
+test("a file rewritten as it is looked through keeps what was found in it since", async () => {
+  const s = await scene();
+  const id = await s.put({ kind: "everyone" }, "a.md", { body: "- a\n" });
+  let read = false;
+  const racing = Object.assign(Object.create(db), {
+    execute: async (query: Parameters<Database["execute"]>[0]) => {
+      const rows = await db.execute(query);
+      if (!read) {
+        read = true;
+        await s.revise(id, 2, { body: `- ${token()}\n` });
+        await scan();
+      }
+      return rows;
+    },
+  }) as Database;
+  await scanMemorySecrets(racing, {
+    rules: "rules-1",
+    budgetMs: 0,
+    pageSize: 10,
+    linesOf: memorySecretLines,
+  });
+  expect(await scanOf(id)).toMatchObject({ revision: 2, found: [1] });
+});
+
 test("a line somebody was told of stays told where it stands later, by other rules too", async () => {
   const s = await scene();
   const [old, other] = [token(), token(1)];

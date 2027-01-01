@@ -38,11 +38,19 @@ describe("restart-cleanup-days", () => {
         expect([exit, err, out.length]).toEqual([0, [], 1]);
         return JSON.parse(out[0] as string);
       };
+      await client.query(
+        "INSERT INTO deletion_replay (served_by, written_in) VALUES ('here', '7')",
+      );
+      const since = async () =>
+        (await client.query("SELECT written_in FROM deletion_replay")).rows;
+      const before = await since();
       expect(await line(["--dry-run"])).toEqual({
         outcome: "would_start_over",
         ...none,
       });
+      expect(await since()).toEqual(before);
       expect(await line([])).toEqual({ outcome: "started_over", ...none });
+      expect(await since()).not.toEqual(before);
     } finally {
       await client.close();
     }

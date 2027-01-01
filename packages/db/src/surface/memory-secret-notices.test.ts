@@ -8,13 +8,14 @@ import {
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
-import { eq } from "drizzle-orm";
+import { eq, lt } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { memoryFoldersOf } from "../memory/index.ts";
 import { scanMemorySecrets } from "../memory/secret-scans.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  agents,
   linkedAccounts,
   memoryDocuments,
   memorySecretScans,
@@ -61,6 +62,10 @@ async function scene() {
   const names = new Map<string, string>();
   /** The private channels each person is in now, as the console reads them. */
   const channelsOf = new Map<string, string[]>();
+  /** Who no longer sees the agent. */
+  const without = new Set<string>();
+  /** What happens once while it is found out who sees what. */
+  const meanwhile: (() => Promise<unknown>)[] = [];
   const someone = async (
     name: string,
     role: "owner" | "member",
@@ -101,12 +106,15 @@ async function scene() {
   };
   const store = createPostgresMemberNoticeStore(db, undefined, {
     rules: RULES,
-    viewerOf: async (_workspaceId, userId) => ({
-      userId,
-      apiKeyId: null,
-      agentIds: [s.agentId],
-      privateChannels: channelsOf.get(userId) ?? [],
-    }),
+    viewerOf: async (_workspaceId, userId) => {
+      await meanwhile.pop()?.();
+      return {
+        userId,
+        apiKeyId: null,
+        agentIds: without.has(userId) ? [] : [s.agentId],
+        privateChannels: channelsOf.get(userId) ?? [],
+      };
+    },
   });
   const scan = () =>
     scanMemorySecrets(db, {
@@ -128,7 +136,9 @@ async function scene() {
         .from(slackMemberNotices)
         .where(eq(slackMemberNotices.id, claim.id));
       const { files, more } = claim.facts;
-      all[names.get(row?.userId ?? "") ?? "?"] = [
+      const name = names.get(row?.userId ?? "") ?? "?";
+      all[name] = [
+        ...(all[name] ?? []),
         ...files.map(({ name, lines }) => `${name} ${lines.join(",")}`),
         ...(more > 0 ? [`+${more}`] : []),
       ].sort();
@@ -137,7 +147,20 @@ async function scene() {
   };
   const tomorrow = () =>
     db.update(memorySecretScans).set({ tellAfter: new Date(0) });
-  return { ...s, store, someone, put, scan, sent, tomorrow, channelsOf };
+  const notices = () => db.$count(slackMemberNotices);
+  return {
+    ...s,
+    store,
+    someone,
+    put,
+    scan,
+    sent,
+    tomorrow,
+    notices,
+    channelsOf,
+    without,
+    meanwhile,
+  };
 }
 
 test("each folder's lines are told to those who may change its files, one notice a person", async () => {
@@ -156,8 +179,9 @@ test("each folder's lines are told to those who may change its files, one notice
     slackTeamId: "T1",
     channelId: "C0OUT",
   });
-  s.channelsOf.set(idOf(owner), [room]);
-  s.channelsOf.set(idOf(lead), [shared]);
+  for (const one of [owner, lead]) s.channelsOf.set(idOf(one), [room, shared]);
+  const gone = await s.someone("gone", "member");
+  s.without.add(idOf(gone));
   const slack = { slackTeamId: "T1" };
   const body = `- one\n- ${token()}\n`;
   await s.put({ kind: "everyone" }, "all.md", { body });
@@ -172,11 +196,12 @@ test("each folder's lines are told to those who may change its files, one notice
     { body },
   );
   await s.put({ kind: "person", userId: idOf(plain) }, "own.md", { body });
+  await s.put({ kind: "person", userId: idOf(gone) }, "gone.md", { body });
   await s.scan();
   const told = await s.sent();
   expect(told).toEqual({
-    lead: ["all.md 2", "out.md 2", "team.md 2", "unplaced.md 2"],
-    owner: ["room.md 2"],
+    lead: ["all.md 2", "out.md 2", "room.md 2", "team.md 2", "unplaced.md 2"],
+    owner: ["out.md 2", "room.md 2"],
     plain: ["own.md 2"],
   });
   // No value, in what is kept of the notices either.
@@ -199,13 +224,22 @@ test("the owners are told where no manager of the agent can be, and nobody of a 
   });
   const body = `- ${token()}\n`;
   await s.put({ kind: "team", teamId: s.team }, "team.md", { body });
-  await s.put(
+  const unknown = await s.put(
     { kind: "channel", slackTeamId: "T1", channelId: "C0ROOM" },
     "room.md",
     { body },
   );
   await s.scan();
   expect(await s.sent()).toEqual({ owner: ["team.md 1"] });
+  // Who is in the channel is not known yet: asked again before the day is over.
+  const soon = await db
+    .select({ id: memorySecretScans.documentId })
+    .from(memorySecretScans)
+    .where(lt(memorySecretScans.tellAfter, new Date(Date.now() + 3_600_000)));
+  expect(soon).toEqual([{ id: unknown }]);
+  await s.tomorrow();
+  expect(await s.sent()).toEqual({});
+  expect(await s.notices()).toBe(1);
 });
 
 test("nobody is told before every file is looked through, then of a line once, wherever it moves to", async () => {
@@ -243,17 +277,50 @@ test("who may see the file, and which lines are in it, is asked again as the not
   );
   const edited = await s.put({ kind: "everyone" }, "a.md", { body });
   await s.put({ kind: "everyone" }, "b.md", { body });
+  const rewritten = await s.put({ kind: "everyone" }, "c.md", { body });
+  const cleared = await s.put({ kind: "everyone" }, "d.md", { body });
   await s.scan();
+  // Two processes find the same lines at once.
+  s.meanwhile.push(() => s.store.collectMemorySecrets());
   await s.store.collectMemorySecrets();
+  expect(await s.notices()).toBe(1);
   s.channelsOf.clear();
+  await db
+    .update(memorySecretScans)
+    .set({ found: [] })
+    .where(eq(memorySecretScans.documentId, cleared));
   await s.revise(edited, 2, { body: "- said otherwise\n" });
+  await s.revise(rewritten, 2, { body: `- ${token(1)}\n` });
   await s.scan();
-  expect(await s.sent()).toEqual({ owner: ["b.md 1"] });
+  // The other secret at the same place is told of by a notice of its own.
+  expect(await s.sent()).toEqual({ owner: ["b.md 1", "c.md 1"] });
 
   // The one it could not be told of is no secret kept: back in, they are told.
   s.channelsOf.set(idOf(owner), [room]);
   await s.tomorrow();
   expect(await s.sent()).toEqual({ owner: ["room.md 1"] });
+});
+
+test("a line that came to be while a notice of the text before was on its way is told, unless the agent is gone", async () => {
+  const s = await scene();
+  const owner = idOf(await s.someone("owner", "owner"));
+  const id = await s.put({ kind: "everyone" }, "a.md", {
+    body: `- ${token()}\n`,
+  });
+  await s.scan();
+  await s.store.collectMemorySecrets();
+  const claim = await s.store.claim();
+  if (claim === null) throw new Error("no notice");
+  await s.revise(id, 2, { body: `- ${token(1)}\n` });
+  await s.scan();
+  await s.store.settle(claim, { status: "sent", slackTs: "1.1" });
+  await s.store.collectMemorySecrets();
+  expect(await s.notices()).toBe(2);
+  await db
+    .update(agents)
+    .set({ status: "archived", deletedAt: new Date(), deletedBy: owner })
+    .where(eq(agents.id, s.agentId));
+  expect(await s.sent()).toEqual({});
 });
 
 test("a name that may be the secret is not said, and past twenty files the rest are counted", async () => {
@@ -262,8 +329,11 @@ test("a name that may be the secret is not said, and past twenty files the rest 
   await s.put({ kind: "everyone" }, "named.md", {
     body: `---\nname: a\ndescription: ${token()}\n---\n\n- one\n`,
   });
+  await s.put({ kind: "everyone" }, `${token(1)}.md`, {
+    body: `- ${token()}\n`,
+  });
   await s.scan();
-  expect(await s.sent()).toEqual({ owner: ["null 3"] });
+  expect(await s.sent()).toEqual({ owner: ["null 1", "null 3"] });
 
   for (let at = 0; at < 22; at++) {
     await s.put({ kind: "everyone" }, `${at}.md`, { body: `- ${token()}\n` });

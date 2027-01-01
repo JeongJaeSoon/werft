@@ -149,6 +149,31 @@ test("a turn that does not read a file's folder is not told its name, and a late
   expect(await s.tell(4)).toContain("team/a.md");
 });
 
+test("a file is of the folder its directory names", async () => {
+  const s = await scene();
+  await keepUnsavedFiles(
+    db,
+    {
+      sessionId: s.sessionId,
+      attemptId: "att_first",
+      folderIds: s.folders.read,
+      writeFolderId: s.folders.write,
+    },
+    [
+      {
+        path: "a.md",
+        directory: "everyone",
+        reason: "size",
+        way: null,
+        lines: [],
+      },
+    ],
+  );
+  expect(await s.tell(2, [s.folders.write])).toBeNull();
+  const everyone = s.folders.read.filter((id) => id !== s.folders.write);
+  expect(await s.tell(3, everyone)).toContain("a.md");
+});
+
 test("a name that holds a secret is neither kept nor told", async () => {
   const s = await scene();
   const value = fakeSecret("github-pat");

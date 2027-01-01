@@ -129,7 +129,10 @@ describe("기억의 변경 기록에서 여는 바뀐 내용", () => {
     const { user, about, change } = await opened();
     // One that cannot be read is no button, and says nothing of it.
     expect(
-      within(about).queryByRole("button", { name: "에이전트가 처음 적음" }),
+      within(about).queryByRole("button", {
+        name: "에이전트가 처음 적음",
+        hidden: true,
+      }),
     ).toBeNull();
     within(about).getByText("에이전트가 처음 적음");
     within(about).getByText("김도현 님이 1곳을 삭제함");

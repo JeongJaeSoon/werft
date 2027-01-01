@@ -9,7 +9,6 @@ import {
 import { sql } from "drizzle-orm";
 import {
   hasAgentRelation,
-  liveMember,
   uuidIn,
   workspaceAdmin,
 } from "../access-control/index.ts";
@@ -138,8 +137,7 @@ export async function queueMemorySecretNotices(
         await db.execute(sql`
           SELECT * FROM (
             SELECT m.user_id, ${standing(db, { workspaceId, agentId })}
-            FROM memberships m WHERE m.workspace_id = ${workspaceId}::uuid
-              AND ${liveMember(db, workspaceId, sql`m.user_id`)}) p
+            FROM memberships m WHERE m.workspace_id = ${workspaceId}::uuid) p
           WHERE p.manager OR p.owner OR ${uuidIn(
             sql`p.user_id`,
             files.flatMap(({ user_id }) => user_id ?? []),
@@ -162,7 +160,6 @@ export async function queueMemorySecretNotices(
         );
         const managers = reading.filter(({ manager }) => manager);
         const everyone =
-          file.kind === "person" ||
           file.kind === "channel" ||
           file.kind === "shared_channel" ||
           managers.length === 0;

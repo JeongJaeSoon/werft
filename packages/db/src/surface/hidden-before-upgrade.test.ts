@@ -176,6 +176,19 @@ test.each(["hidden before", "no receipt"] as const)(
     }
     const booked = await deletedBy(db, world, world.admin, dm.sessionId);
     await bookedThen(booked);
+    if (how === "hidden before") {
+      // One of another conversation says nothing of this one.
+      await db.execute(sql`
+        INSERT INTO receipts (id, owner_id, operation, target_ref, actor,
+          result, created_at)
+        SELECT gen_random_uuid(), r.owner_id, r.operation, r.target_ref,
+          r.actor, r.result || jsonb_build_object(
+            'hidden_id', gen_random_uuid(), 'scheduled_at', hc.hidden_at),
+          hc.hidden_at
+        FROM receipts r, hidden_conversations hc
+        WHERE hc.id = ${booked}::uuid AND r.owner_id = ${world.workspaceId}
+          AND r.operation = 'schedule_conversation_deletion'`);
+    }
     if (how === "no receipt") {
       await db.execute(sql`
         UPDATE receipts SET result = result - 'scheduled_at'
