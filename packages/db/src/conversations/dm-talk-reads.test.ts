@@ -692,6 +692,31 @@ test("a DM's thread works for as long as work runs behind its turn, and rests by
   expect(await stands()).toEqual([["resting", "idle", null]]);
 });
 
+test("a thread with no work works while its turn does, and is then the last one something happened in", async () => {
+  const dm = await world.person();
+  const thread = world.nextTs();
+  const first = await dm.writeInSlack("first", thread);
+  await dm.decided(first.turnId, "Yes.");
+  const second = await dm.writeInSlack("second", world.nextTs());
+  await dm.decided(second.turnId, "No.");
+  const stands = async () =>
+    (await threadsOf(dm)).items.map(({ id, group }) => [id, group]);
+  expect(await stands()).toEqual([
+    [second.topicId, "resting"],
+    [first.topicId, "resting"],
+  ]);
+  const again = await dm.writeInSlack("once more", thread);
+  expect(await stands()).toEqual([
+    [first.topicId, "working"],
+    [second.topicId, "resting"],
+  ]);
+  await dm.decided(again.turnId, "Done.");
+  expect(await stands()).toEqual([
+    [first.topicId, "resting"],
+    [second.topicId, "resting"],
+  ]);
+});
+
 describe("[보안] a DM's talk and threads", () => {
   test("are its person's alone", async () => {
     const mine = await world.person({ linked: false });

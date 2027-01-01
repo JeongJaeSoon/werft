@@ -340,6 +340,30 @@ describe("an agent's talk with its team", () => {
     expect(idsOf(await s.threadsAs(mina))).toEqual([asked.sessionId]);
     expect(lines(await s.readAs(mina))).toEqual(["sort tickets", "> Sorted."]);
   });
+
+  test("fills each page with what the reader sees, however much lies between that they do not", async () => {
+    const s = await scene();
+    const mina = await s.teammate();
+    const jun = await s.teammate();
+    const talk = await s.write(mina);
+    const said: string[] = [];
+    for (const name of ["a", "b", "c", "d", "e", "f"]) {
+      const asked = await s.work.askedFor(talk, name);
+      await s.work.ended(asked.sessionId, 1, `${name} is done.`);
+      said.push(name);
+      if (name === "a" || name === "f") said.push(`> ${name} is done.`);
+      else await s.keepToSelf(mina, asked.sessionId);
+    }
+    const pages: (string | null)[][] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await s.readAs(jun, { limit: 3, ...(cursor && { cursor }) });
+      pages.unshift(lines(page));
+      cursor = page.next_cursor ?? undefined;
+    } while (cursor !== undefined);
+    expect(pages.flat()).toEqual(said);
+    expect(pages.map((page) => page.length)).toEqual([2, 3, 3]);
+  });
 });
 
 describe("the threads of an agent's talk with its team", () => {
@@ -429,6 +453,10 @@ describe("the threads of an agent's talk with its team", () => {
     } while (cursor !== undefined);
     expect(read).toEqual(shown);
     expect(pages).toBe(3);
+    // Full, though one left out lies between the two.
+    expect(idsOf(await s.threadsAs(jun, { limit: 2 }))).toEqual(
+      shown.slice(0, 2),
+    );
     expect(
       await s.threadsAs(jun, { cursor: "not one" }).catch((error) => error),
     ).toBeInstanceOf(InvalidCursorError);

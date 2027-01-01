@@ -631,16 +631,23 @@ describe("세션의 주소", () => {
   });
 
   test("에이전트를 읽지 못해도 한 번 그린 세션은 그대로 있다", async () => {
-    renderAt(`/sessions/${ONE}`, {
+    // What tells that an owner stopped it reads the agent again.
+    const { api } = renderAt(`/sessions/${ONE}`, {
       ...routes(conversationOf({}, null)),
+      ...work(ONE, "결제 테스트 고치기", conversationOf({}, null), {
+        admission_state: "closed",
+        termination: { at: "2026-12-16T05:00:00.000Z", reason: "잘못 시킨 일" },
+      }),
       "GET /v1/agents": () => apiError(403, "FORBIDDEN", "closed"),
     });
-    const title = await screen.findByRole("heading", {
-      level: 1,
-      name: /결제 테스트 고치기/,
-    });
+    const notice = await screen.findByText(/잘못 시킨 일/);
+    const reads = () =>
+      api.calls.filter(({ path }) => path === "/v1/agents").length;
     await act(() => Bun.sleep(300));
-    expect(title.isConnected).toBe(true);
+    const settled = reads();
+    await act(() => Bun.sleep(300));
+    expect(notice.isConnected).toBe(true);
+    expect(reads()).toBe(settled);
   });
 
   const back = () =>

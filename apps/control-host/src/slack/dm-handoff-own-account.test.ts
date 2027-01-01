@@ -546,10 +546,17 @@ const work = () => ({
 const handsOn = (sessionId: SessionId) =>
   callTool(w.db, h, sessionId, "hand_off_work", work());
 
+/** The same answer, with the next message in a thread of its own. */
+const elsewhere = async (ended: Ended): Promise<Ended> => ({
+  ...ended,
+  topicId: await topicAt(w.nextTs()),
+});
+
 describe("a task a DM's turn opens", () => {
   for (const tool of ["read_thread", "find_work"] as const) {
     test(`asks the person first when the turn read the answer by ${tool}`, async () => {
-      const task = await opensTask(await endedTask({ ownAccount: true }), tool);
+      const ended = await endedTask({ ownAccount: true });
+      const task = await opensTask(await elsewhere(ended), tool);
       expect(await toolsOf(w.db, h, task)).toContain(CONFIRMED_HAND_OFF_TOOL);
       const refused = await handsOn(task);
       expect(refused).toMatchObject({ isError: true });
@@ -559,7 +566,7 @@ describe("a task a DM's turn opens", () => {
   }
 
   test("hands on at once when no turn read the answer, or it used nobody's own account", async () => {
-    const unread = await endedTask({ ownAccount: true });
+    const unread = await elsewhere(await endedTask({ ownAccount: true }));
     expect(await handsOn(await opensTask(unread, null))).toMatchObject({
       isError: false,
     });
@@ -567,6 +574,13 @@ describe("a task a DM's turn opens", () => {
     expect(await handsOn(await opensTask(shared, "read_thread"))).toMatchObject(
       { isError: false },
     );
+  });
+
+  test("asks in the thread it goes on in, whatever its turn read: what was said there comes with it", async () => {
+    const ended = await endedTask({ ownAccount: true });
+    expect(await handsOn(await opensTask(ended, null))).toMatchObject({
+      isError: true,
+    });
   });
 
   test("asks from its start, before its turn keeps which task it opened", async () => {

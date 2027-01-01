@@ -148,7 +148,7 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
     });
     const user = await setupUser();
     const mcp = await section();
-    screen.getByRole("heading", {
+    await screen.findByRole("heading", {
       level: 1,
       description:
         /^워크스페이스에 등록한 서버입니다\. 쓰지 않을 것은 끕니다\./,
