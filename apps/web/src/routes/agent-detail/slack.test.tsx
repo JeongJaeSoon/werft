@@ -3098,7 +3098,7 @@ describe("Slack management", () => {
       );
       const row = toggle.closest("li") as HTMLElement;
       expect(
-        within(await rowDetails(await setupUser(), row))
+        within(row)
           .getByRole("link", { name: "워크스페이스 설정" })
           .getAttribute("href"),
       ).toBe("/settings/workspace/integrations/slack#channel_search");

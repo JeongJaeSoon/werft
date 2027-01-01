@@ -311,6 +311,15 @@ const look = (page: Page) =>
         if (Math.max(...middles) - Math.min(...middles) > 10)
           bad("the value is on two lines");
       }
+      // A PC says why it cannot be changed before anything else of the line.
+      if (
+        !phone &&
+        row.querySelector("[data-slot=setting-row-lock]") &&
+        !row
+          .querySelector("[data-slot=setting-row-below] > span")
+          ?.firstElementChild?.matches("[data-slot=setting-row-reason]")
+      )
+        bad("locked, and its line does not start with why");
       // What warns of the value is whole, however long the name is.
       const state = row.querySelector("[data-slot=setting-row-warning]");
       if (
@@ -487,7 +496,7 @@ const onPc = (page: Page) =>
         const select = end?.querySelector("select");
         const toggle = end?.querySelector<HTMLButtonElement>("[role=switch]");
         const line = row.querySelector(
-          "[data-slot=setting-row-below] > span",
+          "[data-slot=setting-row-facts]",
         ) as HTMLElement | null;
         return {
           title: (row.querySelector("label, .font-medium") as HTMLElement)

@@ -215,7 +215,7 @@ describe("워크스페이스 설정", () => {
     await openRetention(user);
     await user.click(retentionSave());
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "프라이머리 오너만 바꿀 수 있습니다",
+      "프라이머리 오너만 바꿀 수 있습니다.",
     );
   });
 

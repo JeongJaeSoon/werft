@@ -118,7 +118,7 @@ describe("비밀번호 로그인 설정", () => {
       ...routes(read({ password_login: "emergency_only" })),
       "GET /v1/auth/me": () => json(200, coAdminMe()),
     });
-    const why = "프라이머리 오너만 바꿀 수 있습니다";
+    const why = "프라이머리 오너만 바꿀 수 있습니다.";
     const reopen = await within(await section()).findByRole("button", {
       name: "비밀번호 로그인 켜기",
     });

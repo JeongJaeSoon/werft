@@ -168,6 +168,26 @@ describe("PC", () => {
     ).toHaveLength(2);
   });
 
+  test("잠근 까닭은 설명의 맨 앞에 서고, 컨트롤은 둘을 한 번씩 말한다", () => {
+    const why = "워크스페이스에서 꺼 두었습니다.";
+    const { container } = render(
+      list(
+        <SettingRow
+          title="병합"
+          description="PR을 병합합니다."
+          locked={why}
+          control={<Switch />}
+        />,
+      ),
+    );
+    expect(
+      container.querySelector("[data-slot=setting-row-below]")?.textContent,
+    ).toBe(`${why} PR을 병합합니다.`);
+    expect(describedBy(screen.getByRole("switch")).sort()).toEqual(
+      ["PR을 병합합니다.", why].sort(),
+    );
+  });
+
   test("actionsStay면 스위치만 잠기고 버튼은 눌린다", async () => {
     const user = await setupUser();
     let pressed = 0;

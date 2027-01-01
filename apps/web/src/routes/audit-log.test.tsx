@@ -362,7 +362,7 @@ describe("설정 › 감사 기록", () => {
     expect(
       document.getElementById(button.getAttribute("aria-describedby") ?? "")
         ?.textContent,
-    ).toBe("프라이머리 오너만 바꿀 수 있습니다");
+    ).toBe("프라이머리 오너만 바꿀 수 있습니다.");
   };
 
   test("[보안] 감사 기록 읽기를 받은 멤버에게는 워크스페이스 설정에 감사 기록 하나만 있고, 보존 기간은 읽기만 한다", async () => {

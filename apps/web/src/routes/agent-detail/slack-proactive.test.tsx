@@ -223,7 +223,7 @@ describe("Slack first-suggestion line", () => {
       const toggle = within(box).getByRole("switch", {
         name: "먼저 제안하기",
       });
-      expect(sentence(box)).toBe(HINT);
+      expect(sentence(box)).toBe(row.locked ? `${row.locked} ${HINT}` : HINT);
       expect(toggle.getAttribute("aria-checked")).toBe(String(row.on));
       expect(toggle.hasAttribute("disabled")).toBe(row.locked !== undefined);
       if (row.locked) expect(describedBy(toggle)).toContain(row.locked);

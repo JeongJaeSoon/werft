@@ -312,20 +312,28 @@ function WideRow({
   const status = control && !control.props.disabled ? null : words;
   const labelled = there(control) || (choice !== undefined && !choice.side);
   const facts = there(description) || there(meta);
-  // Alone, the reason has the line to itself.
-  const reasonOnLine = !facts && there(locked);
-  const more =
-    !danger && (cut || there(details) || (there(locked) && !reasonOnLine));
+  const below = facts || there(locked);
+  const more = !danger && (cut || there(details));
   // The line describes the control by its id: not as a FieldDescription, whose
   // <p> could not hold every `meta`.
   const describe = (...rest: (string | undefined)[]) =>
     [facts && lineId, ...rest].filter(Boolean).join(" ") || undefined;
+  // Why it cannot be changed comes before what it does.
   const said = (
     <>
-      {description}
-      {there(description) && there(meta) ? " · " : null}
-      {meta}
-      {reasonOnLine ? locked : null}
+      {there(locked) ? (
+        <span id={reasonId} data-slot="setting-row-reason">
+          {locked}
+        </span>
+      ) : null}
+      {there(locked) && facts ? " " : null}
+      {facts ? (
+        <span id={lineId} data-slot="setting-row-facts">
+          {description}
+          {there(description) && there(meta) ? " · " : null}
+          {meta}
+        </span>
+      ) : null}
     </>
   );
   const body = (
@@ -353,7 +361,7 @@ function WideRow({
         </span>
         {badge}
       </span>
-      {facts || more || reasonOnLine ? (
+      {below || more ? (
         <span
           data-slot="setting-row-below"
           className={cn(
@@ -363,7 +371,6 @@ function WideRow({
         >
           <span
             ref={line}
-            id={lineId}
             className={cn(
               "min-w-0",
               danger
@@ -420,7 +427,7 @@ function WideRow({
             // The 2px more keeps a menu's 44px off the switch beside it. A
             // control is taller than the words; the row keeps their height.
             "col-start-2 row-start-1 -my-1 flex items-center justify-end gap-2 self-center max-lg:gap-3",
-            (facts || more || reasonOnLine) && "row-span-2",
+            (below || more) && "row-span-2",
           )}
         >
           <ValueMarks locked={locked} warning={warning} />
@@ -452,11 +459,6 @@ function WideRow({
             />
           ) : null}
           {actions}
-          {reasonId ? (
-            <span id={reasonId} hidden>
-              {locked}
-            </span>
-          ) : null}
         </div>
       ) : null}
     </>

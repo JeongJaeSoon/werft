@@ -51,7 +51,7 @@ export const commonKo = {
   "guard.restricted":
     "워크스페이스 오너가 이 일을 할 권한을 제한했습니다. 필요하면 오너에게 문의하세요.",
   "guard.checking": "권한을 확인하는 중입니다.",
-  "guard.only.primaryOwner": "프라이머리 오너만 바꿀 수 있습니다",
+  "guard.only.primaryOwner": "프라이머리 오너만 바꿀 수 있습니다.",
   "guard.only.owner": "오너만 할 수 있습니다.",
   "guard.only.agentManager": "에이전트 관리자와 오너만 할 수 있습니다.",
   "guard.only.agentTeam":
@@ -137,7 +137,7 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
   "guard.restricted":
     "A workspace owner restricted your permission to do this. Ask an owner if you need it.",
   "guard.checking": "Checking permissions.",
-  "guard.only.primaryOwner": "Only the primary owner can change this",
+  "guard.only.primaryOwner": "Only the primary owner can change this.",
   "guard.only.owner": "Only an owner can do this.",
   "guard.only.agentManager": "Only an agent manager or an owner can do this.",
   "guard.only.agentTeam":
@@ -226,7 +226,7 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "guard.restricted":
     "ワークスペースオーナーがこの操作の権限を制限しています。必要な場合はオーナーにお問い合わせください。",
   "guard.checking": "権限を確認しています。",
-  "guard.only.primaryOwner": "プライマリーオーナーのみ変更できます",
+  "guard.only.primaryOwner": "プライマリーオーナーのみ変更できます。",
   "guard.only.owner": "オーナーのみ操作できます。",
   "guard.only.agentManager": "エージェント管理者とオーナーのみ操作できます。",
   "guard.only.agentTeam":

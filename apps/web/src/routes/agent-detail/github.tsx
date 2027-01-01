@@ -806,23 +806,15 @@ function GitHubSettings({
                                 repository.repository ?? repository.url,
                             )
                         : [];
-                    const reason = option.reason
-                      ? t(`agentGitHub.featureReason.${option.reason}`)
-                      : null;
-                    // What would open it; no setting opens another host.
-                    const opening =
-                      option.reason === null ||
-                      option.reason === "github_host_unsupported" ? null : (
-                        <>
-                          {admin && option.reason === "app_permission_missing"
-                            ? `${t("agentGitHub.appPermissionNext")} `
-                            : null}
-                          {next}
-                        </>
-                      );
-                    const why = reason ? (
+                    const why = option.reason ? (
                       <span>
-                        {reason} {opening}
+                        {t(`agentGitHub.featureReason.${option.reason}`)}{" "}
+                        {admin && option.reason === "app_permission_missing"
+                          ? `${t("agentGitHub.appPermissionNext")} `
+                          : null}
+                        {option.reason === "github_host_unsupported"
+                          ? null
+                          : next}
                       </span>
                     ) : uninstalled.length > 0 ? (
                       <span>
@@ -834,7 +826,6 @@ function GitHubSettings({
                     ) : undefined;
                     // One that no longer works can still be turned off.
                     const shut = !option.available && !on;
-                    const hint = t(`agentGitHub.feature.${feature}Hint`);
                     return (
                       <SettingRow
                         key={feature}
@@ -850,25 +841,11 @@ function GitHubSettings({
                             </Badge>
                           ) : undefined
                         }
-                        // Why it cannot be turned on comes before what it does.
-                        // With nothing to open it, the lock's own line says so.
-                        description={
-                          !shut || reason === null
-                            ? hint
-                            : opening === null
-                              ? undefined
-                              : `${reason} ${hint}`
-                        }
-                        details={
-                          !shut
-                            ? why
-                            : reason !== null && opening === null
-                              ? hint
-                              : undefined
-                        }
+                        description={t(`agentGitHub.feature.${feature}Hint`)}
+                        details={shut ? undefined : why}
                         locked={
                           shut && why
-                            ? (opening ?? why)
+                            ? why
                             : manages
                               ? undefined
                               : t("guard.only.agentManager")

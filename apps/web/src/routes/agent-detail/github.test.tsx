@@ -204,19 +204,11 @@ const describedBy = (element: HTMLElement) =>
     .split(" ")
     .map((id) => document.getElementById(id)?.textContent ?? "")
     .join(" ");
-/** Where a locked feature's window sends its reader to lift the lock. */
-async function settingsLinkOf(
-  user: Awaited<ReturnType<typeof setupUser>>,
-  name: string,
-) {
-  const more = await rowDetails(user, rowNamed(name));
-  const href = within(more)
+/** Where a locked feature's line sends its reader to lift the lock. */
+const settingsLinkOf = (name: string) =>
+  within(rowNamed(name))
     .getByRole("link", { name: "워크스페이스의 GitHub 설정" })
     .getAttribute("href");
-  await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
-  return href;
-}
 const ACCESS = `PUT ${PATH}/github/repository-access`;
 const accessed = (revision = 4) =>
   json(200, {
@@ -668,13 +660,10 @@ describe("에이전트 GitHub 쪽", () => {
     expect(screen.queryByRole("switch", { name: "검사 결과 쓰기" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "이슈 쓰기" })).toBeNull();
     // A ceiling reason links to where it is lifted; the host one does not.
-    const user = await setupUser();
-    expect(await settingsLinkOf(user, WORKFLOWS)).toBe(
+    expect(settingsLinkOf(WORKFLOWS)).toBe(
       "/settings/workspace/integrations/github",
     );
     expect(rowOf(ACTIONS).querySelector("a") === null).toBe(true);
-    const more = await rowDetails(user, rowOf(ACTIONS));
-    expect(more.querySelector("a") === null).toBe(true);
   });
 
   test("막힌 까닭 뒤에 오너에게는 설정 화면 링크가, 오너가 아닌 에이전트 관리자에게는 요청하라는 말이 온다", async () => {
@@ -791,10 +780,8 @@ describe("에이전트 GitHub 쪽", () => {
       "설치를 다시 승인하세요. 워크스페이스의 GitHub 설정",
     );
     expect(document.body.textContent).not.toContain("오너에게 요청하세요");
-    // The note under the features; each locked one has its own in its window.
-    expect(links()).toBe(1);
     for (const name of [WORKFLOWS, "PR 리뷰 승인"])
-      expect(await settingsLinkOf(user, name)).toBe(
+      expect(settingsLinkOf(name)).toBe(
         "/settings/workspace/integrations/github",
       );
     expect(await activity()).toContain("저장소 관리에서");
@@ -1242,7 +1229,7 @@ describe("에이전트 GitHub 쪽", () => {
         expect(describedBy(locked)).toContain(
           "워크스페이스에서 꺼 두었습니다.",
         );
-        expect(await settingsLinkOf(user, name)).toBe(
+        expect(settingsLinkOf(name)).toBe(
           "/settings/workspace/integrations/github",
         );
         await user.click(locked);
