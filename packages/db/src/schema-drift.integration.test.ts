@@ -332,6 +332,10 @@ const HAND_WRITTEN = [
   "trigger CREATE TRIGGER session_outcomes_to_pull_requests AFTER INSERT ON public.session_outcomes FOR EACH ROW WHEN ((new.type = 'github_pull_request'::text)) EXECUTE FUNCTION pull_requests_follow_outcome() enabled=O",
   "trigger CREATE TRIGGER skill_git_sources_from_repository BEFORE INSERT OR UPDATE ON public.skill_git_sources FOR EACH ROW EXECUTE FUNCTION skill_git_sources_follow_repository() enabled=O",
   "trigger CREATE TRIGGER skill_repositories_move_sources AFTER UPDATE OF connection_id, installation_id, access ON public.skill_repositories FOR EACH ROW WHEN (((NOT (new.removed_at IS DISTINCT FROM old.removed_at)) AND (((new.connection_id IS DISTINCT FROM old.connection_id) OR (new.installation_id IS DISTINCT FROM old.installation_id)) OR (new.access IS DISTINCT FROM old.access)))) EXECUTE FUNCTION skill_repositories_move_sources() enabled=O",
+  // A purged session's rows of push approval, whose tables no code names. They
+  // go with those tables.
+  "function session_cleanups_purge_old_pushes() trigger language plpgsql volatility=v parallel=u body md5 98efd81f361a0e65e81f9843359124d8",
+  "trigger CREATE TRIGGER session_cleanups_purge_old_pushes AFTER UPDATE OF state ON public.session_cleanups FOR EACH ROW WHEN (((new.state = 'purged'::text) AND (old.state <> 'purged'::text))) EXECUTE FUNCTION session_cleanups_purge_old_pushes() enabled=O",
 ];
 
 // Sorted as readCatalog returns its lines.
