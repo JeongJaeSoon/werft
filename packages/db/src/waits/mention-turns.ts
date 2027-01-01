@@ -45,6 +45,7 @@ import {
   lastTurnSequence,
   lastTurnStatus,
   mentionIdOf,
+  mentionsBegin,
   queueUnsentTurn,
   requesterRootOf,
   requesterStands,
@@ -319,10 +320,11 @@ export function createMentionStoreWith(
         }
         const [at] = rowsOf<{
           stands: "open" | "busy" | "stopped" | "ended";
+          begins: boolean;
           agent_id: string | null;
         }>(
           await tx.execute(sql`
-            SELECT ${standsNow()} AS stands,
+            SELECT ${standsNow()} AS stands, ${mentionsBegin} AS begins,
               ${agentIdOfRelease(sql`s.agent_release_id`)} AS agent_id
             FROM sessions s WHERE s.id = ${sessionId}::uuid`),
         );
@@ -330,7 +332,7 @@ export function createMentionStoreWith(
           return { outcome: "ended" };
         }
         if (at.stands !== "open") return { outcome: at.stands };
-        if (stopped) return { outcome: "busy" };
+        if (stopped || !at.begins) return { outcome: "busy" };
         const first = await firstAsker(tx, sessionId);
         if (first === undefined) return { outcome: "ended" };
         // On the permission of whoever first asked for the work, as it is now.

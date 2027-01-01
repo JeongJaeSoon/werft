@@ -2,6 +2,7 @@ import { readAgentBudget } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import { routineCutTurnRequester } from "../routines/index.ts";
 import {
+  clearMentions as clearMentionsWith,
   createMentionStoreWith,
   createPostgresWorkTakeOver as createTakeOverWith,
 } from "../waits/index.ts";
@@ -12,6 +13,7 @@ import { slackWaitNotices } from "./wait-notices.ts";
 // put together for the servers.
 
 export { createPostgresCiStopStore, settleWork } from "../github/index.ts";
+export { dropMentionsSince, markMentionsSince } from "../sessions/index.ts";
 export {
   askerOfSession,
   budgetRootOfSession,
@@ -25,3 +27,7 @@ export const createPostgresWorkTakeOver = (db: Database) =>
 /** The comments on GitHub that call an agent, and the turns they become. */
 export const createPostgresMentionStore = (db: Database) =>
   createMentionStoreWith(db, { ...routineCutTurnRequester, ...slackAskerKind });
+
+/** `waits/mentions-before-older-release.ts`, on that store. */
+export const clearMentions = (db: Database) =>
+  clearMentionsWith(db, createPostgresMentionStore(db));

@@ -26,6 +26,12 @@ import {
   turns,
   workspaceMcpServers,
 } from "@werft-ai/db";
+import {
+  clearMentions,
+  createPostgresMentionStore,
+  dropMentionsSince,
+  markMentionsSince,
+} from "@werft-ai/db/github-work";
 import { idOf, person } from "@werft-ai/db/testing/people";
 import { armedWait } from "@werft-ai/db/testing/waits";
 import type { MentionJudged } from "@werft-ai/platform";
@@ -836,6 +842,146 @@ describe("before a turn in line begins", () => {
     world.github.failing.clear();
     await world.work();
     expect(await world.mentionsOf()).toMatchObject([{ state: "working" }]);
+  });
+});
+
+describe("while calls may not begin", () => {
+  // The database is every test's here: what another left is not looked at.
+  let others: string[];
+  const cleared = async () => {
+    const left = await clearMentions(db);
+    const sessionsAtWork = left.sessionsAtWork.filter(
+      (id) => !others.includes(id),
+    );
+    return { ...left, sessionsAtWork };
+  };
+  beforeEach(async () => {
+    others = (await clearMentions(db)).sessionsAtWork;
+  });
+
+  test("a call waits with nothing done, and is worked on once they may", async () => {
+    await dropMentionsSince(db);
+    world.judges(spawns());
+    world.github.comments(PULL, teammate, `${CALL} look`);
+    await world.look();
+    await expectNothingDone();
+    expect(await world.mentionsOf()).toMatchObject([{ state: "received" }]);
+    await markMentionsSince(db);
+    await world.work();
+    expect(await world.mentionsOf()).toMatchObject([{ state: "working" }]);
+    expect(await allSessions()).toHaveLength(1);
+  });
+
+  test("one that waits a day is told to call again", async () => {
+    await dropMentionsSince(db);
+    world.github.comments(PULL, teammate, `${CALL} look`);
+    await world.look();
+    await world.ages(25 * HOUR);
+    await world.work();
+    expect(await world.mentionsOf()).toMatchObject([{ outcome: "late" }]);
+    expect(posted()).toEqual([expect.stringContaining("Call again")]);
+    expect(await allSessions()).toEqual([]);
+  });
+
+  test("one a model was being asked about begins no session, and no turn of one", async () => {
+    world.judges(async () => {
+      await dropMentionsSince(db);
+      return spawns();
+    });
+    world.github.comments(PULL, teammate, `${CALL} look`);
+    await world.look();
+    expect(await allSessions()).toEqual([]);
+    expect(await world.mentionsOf()).toMatchObject([{ state: "received" }]);
+    const [mention] = await world.mentionsOf();
+    const sessionId = await held(ISSUE);
+    expect(
+      await createPostgresMentionStore(db).hand(mention as never, {
+        sessionId,
+        message: "look",
+        asksChange: false,
+      }),
+    ).toEqual({ outcome: "busy" });
+  });
+
+  test("clearing takes those in line out, to be looked at anew, and leaves what runs", async () => {
+    world.judges(spawns());
+    world.github.comments(PULL, teammate, `${CALL} look`);
+    const inLine = (await world.look())?.sessionId ?? "";
+    world.github.comments(ISSUE, teammate, `${CALL} look`);
+    const runs = (await world.look())?.sessionId ?? "";
+    await db
+      .update(turns)
+      .set({ status: "running", attemptId: randomUUID() })
+      .where(eq(turns.sessionId, runs));
+    const own = await held(9);
+
+    await dropMentionsSince(db);
+    expect(await cleared()).toEqual({
+      turnsWithdrawn: 1,
+      waitsEnded: 0,
+      sessionsAtWork: [runs],
+    });
+    expect((await lastTurn(inLine)).status).toBe("cancelled");
+    expect((await lastTurn(runs)).status).toBe("running");
+    expect((await lastTurn(own)).status).toBe("completed");
+    await world.work();
+    expect(await world.mentionsOf()).toMatchObject([
+      { state: "received" },
+      { state: "working" },
+    ]);
+    await ended(runs);
+    expect(await cleared()).toEqual({
+      turnsWithdrawn: 0,
+      waitsEnded: 0,
+      sessionsAtWork: [],
+    });
+
+    await markMentionsSince(db);
+    await world.work();
+    expect((await world.mentionsOf())[0]).toMatchObject({
+      state: "working",
+      sessionId: inLine,
+    });
+    expect((await lastTurn(inLine)).status).toBe("queued");
+  });
+
+  test("clearing ends what a call's work waits for, and no other wait", async () => {
+    const waitOf = async (sessionId: SessionId) => {
+      const { sequence } = await lastTurn(sessionId);
+      const id = await armedWait(
+        db,
+        {
+          workspaceId: world.workspaceId,
+          agentId: world.agentId,
+          sessionId,
+          asker: teammate.caller,
+        } as never,
+        { place: { sessionId, armedTurnSequence: sequence } },
+      );
+      return async () => {
+        const [wait] = await db
+          .select({ state: agentWaits.state, why: agentWaits.endReason })
+          .from(agentWaits)
+          .where(eq(agentWaits.id, id));
+        return wait;
+      };
+    };
+    const own = await waitOf(await held(9));
+    world.judges(spawns());
+    world.github.comments(PULL, teammate, `${CALL} look`);
+    const sessionId = (await world.look())?.sessionId as SessionId;
+    const called = await waitOf(sessionId);
+    await ended(sessionId);
+    expect(await cleared()).toEqual({
+      turnsWithdrawn: 0,
+      waitsEnded: 1,
+      sessionsAtWork: [],
+    });
+    expect(await called()).toEqual({
+      state: "ended",
+      why: "cancelled_by_person",
+    });
+    expect((await own())?.state).not.toBe("ended");
   });
 });
 

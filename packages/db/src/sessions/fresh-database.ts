@@ -1,6 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { installationConfig } from "../schema.ts";
+import { markMentionsSince } from "./mentions-since.ts";
 
 /**
  * Written by the migrate run that found the database empty, and removed by
@@ -21,6 +22,8 @@ export async function noteFreshDatabase(
     .insert(installationConfig)
     .values({ key: FRESH_DATABASE_KEY, value: sql`'true'::jsonb` })
     .onConflictDoNothing();
+  // No older release ran on it, so calls need no rollout to be over.
+  await markMentionsSince(db);
 }
 
 /**

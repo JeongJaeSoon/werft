@@ -370,6 +370,10 @@ export function createMentionPass(deps: MentionPassDeps) {
    */
   async function mayBegin(read: Read): Promise<boolean> {
     const { mention, api, words, later } = read;
+    if (!(await store.begins())) {
+      await store.again(mention.id, soon(BUSY_AGAIN_MS));
+      return false;
+    }
     if (!(await writersOf(api)(words.author))) {
       await store.settle(mention, "not_writer");
       return false;

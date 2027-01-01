@@ -164,6 +164,12 @@ export type MentionRole = "holder" | "guest" | null;
 
 export interface GitHubMentionStore {
   /**
+   * Whether a call may become a turn: not before every control-host is known
+   * to be of a release that runs one. Until then `due` gives only calls too
+   * old to begin, and `hand` says `busy`.
+   */
+  begins(): Promise<boolean>;
+  /**
    * The agents of each workspace a comment may reach: active, with GitHub on.
    * An emergency-stopped workspace has none.
    */
@@ -235,7 +241,7 @@ export interface GitHubMentionStore {
    * or has that decided on anew. False when the turn had started, or ended.
    */
   withdraw(
-    turn: MentionTurnInLine,
+    turn: Pick<MentionTurnInLine, "mention" | "sessionId" | "turnId">,
     outcome: GitHubMentionOutcome | "again",
   ): Promise<boolean>;
   /** `failed` counts one more try that came to nothing. */

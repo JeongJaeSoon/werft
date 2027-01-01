@@ -1,3 +1,17 @@
 ### Release that lets people call an agent on GitHub [#github에서-에이전트를-부를-수-있는-릴리스]
 
-Call the GitHub App by name on a PR or an issue, and the agent answers there or takes the work on. There is nothing you must do when you upgrade. For the permission to add to the App, the cost, the added tables and how to roll back, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#github에서-에이전트를-부를-수-있는-릴리스).
+Call the GitHub App by name on a PR or an issue, and the agent answers there or takes the work on. For the permission to add to the App, the cost and the added tables, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#github에서-에이전트를-부를-수-있는-릴리스).
+
+**After you upgrade**, [check](#확인) that the `werft-cut-turn-retry-since` Job wrote the time, and write it by hand if it did not. Calls wait until then and are worked on in order. One that waited more than a day is asked to call again.
+
+**To roll back to `vPREVIOUS`**, first run the command below while this release is running. Calls start no new work, work in line is taken out, and the reviews, CI and times that called work was waiting for are ended. Leave the tables as they are.
+
+```bash
+kubectl -n werft exec deploy/werft-api -- bun run apps/control-host/src/cli/cut-turn-retry-since.ts --before-older-release
+```
+
+1. For each session in `sessions_at_work` of the output, wait until its work ends or stop it in the console.
+2. Run the command above again until `sessions_at_work` is `[]`.
+3. [Roll back](#되돌리기). While rolled back, calls get no answer. Do not go on with stopped work that was called for on GitHub from the console or Slack. Do that after you upgrade again.
+
+If you decide not to roll back, run the same command without `--before-older-release`. The calls that were left are worked on then. When you upgrade to this release again, the Job does it.

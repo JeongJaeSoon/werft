@@ -206,6 +206,11 @@ export {
   wroteOther,
 } from "./memory-turns.ts";
 export {
+  dropMentionsSince,
+  markMentionsSince,
+  mentionsBegin,
+} from "./mentions-since.ts";
+export {
   attachMessageFiles,
   filesOfInputs,
   forgetFilesOfInputs,

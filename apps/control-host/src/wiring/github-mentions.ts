@@ -275,6 +275,16 @@ export function startMentions(deps: Deps) {
         : judgeMention({ executor, release }, input),
   });
   const { store } = wired;
+  store.begins().then(
+    (begins) => {
+      if (begins) return;
+      deps.logger.info(
+        "Calls on GitHub wait until cut-turn-retry-since is run, once every control-host runs this release",
+      );
+    },
+    // The passes report a database that does not answer.
+    () => {},
+  );
   const pass = wired.pass.start();
   const reads = wired.readsWith(() => pass.wake()).start();
   return {

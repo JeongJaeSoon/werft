@@ -26,6 +26,7 @@ import { MIGRATIONS_FOLDER } from "../migration-journal.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  agents,
   agentUsage,
   agentWaits,
   catalogRepositories,
@@ -43,7 +44,11 @@ import {
   slackOutbox,
   turns,
 } from "../schema.ts";
+import { outsiderBefore } from "../sessions/attempt-requesters.ts";
+import { memoryColumns, memorySince } from "../sessions/memory-turns.ts";
+import { markMentionsSince } from "../sessions/mentions-since.ts";
 import { closeSessionRow } from "../sessions/recovery-control.ts";
+import { unsavedMemoryLine } from "../sessions/turn-handoff.ts";
 import { createPostgresConversationHiding } from "../surface/conversation-hiding.ts";
 import {
   createPostgresCiStopStore,
@@ -89,6 +94,7 @@ let second: SessionId;
 beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
+  await markMentionsSince(db);
   world = await waitWorld(db);
   first = world.sessionId;
   second = await waitSession(db, world);
@@ -1364,6 +1370,79 @@ describe("a turn a comment on GitHub asked for", () => {
     await ends(first);
     await says(first, "merge it");
     expect((await judged()).mention).toBeUndefined();
+  });
+
+  describe("and the agent's memory", () => {
+    const at = (sequence: number) =>
+      and(eq(turns.sessionId, first), eq(turns.sequence, sequence));
+    /** Hands the session's newest turn the memory it is judged to have. */
+    const handed = async () => {
+      const { sequence } = await lastTurn(first);
+      const memory = await memorySince(db, first, sequence, {
+        audiences: async () => [],
+      });
+      await db.update(turns).set(memoryColumns(memory)).where(at(sequence));
+      await ends(first);
+      return {
+        reads: memory.read.length > 0,
+        writes: memory.write !== null,
+        saving: memory.saving,
+      };
+    };
+    const asks = async () => {
+      await says(first, "remember that we deploy on Fridays");
+      return handed();
+    };
+    const saves = { reads: true, writes: true, saving: "here" as const };
+
+    beforeEach(async () => {
+      await db
+        .update(agents)
+        .set({ memoryAccess: "read_write" })
+        .where(eq(agents.id, world.agentId));
+      await running(first);
+      await handed();
+    });
+
+    const after = { reads: true, writes: false, saving: "new_thread" as const };
+
+    test("called by one whose account is linked: the turn reads it, and a member's turn after saves", async () => {
+      expect(await asks()).toEqual(saves);
+      await links(41);
+      await calledOn({ authorId: 41 });
+      expect(await handed()).toMatchObject({ reads: true, writes: false });
+      expect(await asks()).toEqual(saves);
+    });
+
+    test("called by one with no linked account, nothing is saved from then on, and a member who asks hears of a new session", async () => {
+      await calledOn();
+      expect(await handed()).toMatchObject({ reads: false, writes: false });
+      expect(await asks()).toEqual(after);
+      expect(unsavedMemoryLine(after.saving, "session")).toContain(
+        "you cannot save to memory in this session, and ask them to say it again in a new session",
+      );
+    });
+
+    test("the same as after a Slack guest's words", async () => {
+      await says(first, "a guest's post");
+      await db
+        .update(turns)
+        .set({
+          textAuthors: [
+            { kind: "slack_user", team_id: "T1", id: "U1", standing: "guest" },
+          ],
+        })
+        .where(at((await lastTurn(first)).sequence));
+      await handed();
+      expect(await asks()).toEqual(after);
+    });
+
+    test("only its memory: what the session's tools are lent stays as it was", async () => {
+      await calledOn();
+      await ends(first);
+      expect(await outsiderBefore(db, first, null)).toBe(false);
+      expect(await outsiderBefore(db, first, null, "for_memory")).toBe(true);
+    });
   });
 
   /** The comment's row, as the pass over them finds it. */

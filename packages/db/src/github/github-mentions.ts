@@ -37,7 +37,7 @@ import {
   sessions,
   workspaceMcpServers,
 } from "../schema.ts";
-import { insertUnlinkedReceipt } from "../sessions/index.ts";
+import { insertUnlinkedReceipt, mentionsBegin } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -245,6 +245,13 @@ export function createMentionRows(
   | "answering"
 > {
   return {
+    async begins() {
+      const [row] = rowsOf<{ begins: boolean }>(
+        await db.execute(sql`SELECT ${mentionsBegin} AS begins`),
+      );
+      return row?.begins === true;
+    },
+
     async callable(workspaceId) {
       const rows = await db
         .select({
@@ -429,6 +436,9 @@ export function createMentionRows(
               sql`${githubMentions.nextTryAt} <= now()`,
               sql`NOT ${workspaceStoppedOf(sql`${githubMentions.workspaceId}`)}`,
               sql`(${githubMentions.state} = 'working' OR NOT ${afterAnother})`,
+              // One held back past its day is told so: it begins nothing.
+              sql`(${githubMentions.state} = 'working' OR ${mentionsBegin}
+                OR ${githubMentions.calledAt} < now() - interval '1 day')`,
             ),
           )
           .orderBy(githubMentions.nextTryAt)

@@ -1,4 +1,5 @@
 import {
+  GITHUB_LINK_TENANT,
   type PushRoot,
   type ReceiptActor,
   ROOTED_REQUESTER_METHODS,
@@ -261,11 +262,14 @@ type Voice<Turn extends AskedTurn> =
  * session's turn (`id`) also who wrote what it was given beside its own input
  * and who answered what it asked. What a turn's tools are lent
  * (`anyOutside`) and how the agent's memory reaches it (`turnVoiceKindOf`)
- * are both judged on this list, and on nobody else.
+ * are both judged on this list, and on nobody else. `forMemory` counts with it
+ * who called for a turn on GitHub: the person whose account is linked now, or
+ * one not known.
  */
 async function voicesOf<Turn extends AskedTurn & { id?: number }>(
   db: Database,
   asked: readonly Turn[],
+  forMemory = false,
 ): Promise<Voice<Turn>[]> {
   const askers = asked.map((turn) => ({ by: "asker" as const, turn }));
   const ids = asked.flatMap((turn) => turn.id ?? []);
@@ -282,7 +286,8 @@ async function voicesOf<Turn extends AskedTurn & { id?: number }>(
             CASE WHEN ${beforePostAuthors(sql`t.created_at`)}
               THEN ${JSON.stringify([UNRECORDED_AUTHOR])}::jsonb
               ELSE ${JSON.stringify([UNKNOWN_AUTHOR])}::jsonb END)) author
-          WHERE t.id = ANY(${sql.param(some)}::bigint[])`),
+          WHERE t.id = ANY(${sql.param(some)}::bigint[])
+          ${forMemory ? sql`UNION ${callersOf(some)}` : sql``}`),
       ),
     );
   }
@@ -316,6 +321,20 @@ async function voicesOf<Turn extends AskedTurn & { id?: number }>(
     })),
   ];
 }
+
+/** Who wrote the comment each of the turns goes on for, as an author. */
+const callersOf = (ids: readonly number[]) => sql`
+  SELECT CASE WHEN l.user_id IS NULL
+      THEN ${JSON.stringify([UNKNOWN_AUTHOR])}::jsonb -> 0
+      ELSE jsonb_build_object('kind', 'user', 'id', l.user_id) END,
+    NULL::bigint
+  FROM turns t
+  JOIN github_mentions m
+    ON m.id = (t.requester_auth -> 'root' ->> 'mention_id')::uuid
+  LEFT JOIN linked_accounts l ON l.workspace_id = m.workspace_id
+    AND l.provider = 'github' AND l.external_tenant = ${GITHUB_LINK_TENANT}
+    AND l.external_user_id = m.author_id::text AND l.status = 'active'
+  WHERE t.id = ANY(${sql.param(ids)}::bigint[])`;
 
 /** The posts the turns came from, each once a session. */
 async function postsOf(db: Database, ids: readonly number[]) {
@@ -496,6 +515,9 @@ async function allInsideAgent(
 const outside = (kind: TurnRequesterKind) =>
   kind === "guest" || kind === "external" || kind === "unknown";
 
+/** Whom `anyOutside` leaves out, or counts too: `carryingOnNeedsPerson`, `voicesOf`. */
+type Judging = "unconfirmed_writers" | "for_memory";
+
 type RanTurn = Pick<
   typeof turns.$inferSelect,
   | "sequence"
@@ -576,9 +598,9 @@ export const outsiderBefore = async (
   db: Database,
   sessionId: string,
   sequence: number | null,
-  but?: "unconfirmed_writers",
+  as?: Judging,
 ): Promise<boolean> =>
-  anyOutside(db, await ranBefore(db, sessionId, sequence), but);
+  anyOutside(db, await ranBefore(db, sessionId, sequence), as);
 
 /**
  * Whether the agent may not carry on by itself for `root`: they, or anyone
@@ -1333,7 +1355,8 @@ export async function turnVoiceKindOf(
   const unrecorded: number[] = [];
   // Whose kind their own turn says: an old post of theirs asks nothing more.
   const askers = new Set<string | null>();
-  for (const voice of await voicesOf(db, await turnRequestersOf(db, turn))) {
+  const counted = await turnRequestersOf(db, turn);
+  for (const voice of await voicesOf(db, counted, true)) {
     if (voice.by === "asker") {
       kinds.push(voice.turn.kind);
       if (voice.turn.requesterKind === "user") {
@@ -1385,12 +1408,12 @@ export async function turnVoiceKindOf(
 async function anyOutside(
   db: Database,
   counted: readonly CountedTurn[],
-  but?: "unconfirmed_writers",
+  as?: Judging,
 ): Promise<boolean> {
   const workspaceId = counted[0]?.workspaceId ?? null;
   // Whoever is known by what was kept goes first: the rest are read for.
   const read: (() => Promise<boolean>)[] = [];
-  for (const voice of await voicesOf(db, counted)) {
+  for (const voice of await voicesOf(db, counted, as === "for_memory")) {
     if (voice.by === "asker") {
       if (outside(voice.turn.kind)) return true;
     } else if (voice.by === "answerer") {
@@ -1413,7 +1436,13 @@ async function anyOutside(
       );
     } else if (voice.author.kind !== "agent") {
       const { kind, standing } = voice.author;
-      if (but && kind !== "unknown" && standing === "unknown") continue;
+      if (
+        as === "unconfirmed_writers" &&
+        kind !== "unknown" &&
+        standing === "unknown"
+      ) {
+        continue;
+      }
       if (standing !== "member" && standing !== "unrecorded") return true;
     }
   }

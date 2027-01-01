@@ -25,6 +25,7 @@ import {
   sessions as sessionRows,
   turns,
 } from "@werft-ai/db";
+import { markMentionsSince } from "@werft-ai/db/github-work";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { idOf, person } from "@werft-ai/db/testing/people";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
@@ -268,6 +269,7 @@ export type MentionWorld = Awaited<ReturnType<typeof mentionWorld>>;
 let accounts = 1_000;
 
 export async function mentionWorld(db: Database) {
+  await markMentionsSince(db);
   const workspaceId = randomUUID();
   const github = fakeGitHub();
   const catalog = testCatalog({
