@@ -223,7 +223,7 @@ describe("package download hosts saved over allowed addresses that already overl
       store.setValues({
         values: {
           packages_redirect_hosts: hosts,
-          session_archive_dry_run: true,
+          checkpoint_gc_dry_run: true,
         },
         audit: audit(),
         seenRedirectHosts: { read },
@@ -241,7 +241,7 @@ describe("package download hosts saved over allowed addresses that already overl
     expect(await save(after, saved)).toEqual({ changed: true });
     expect(await store.readAll()).toEqual({
       packages_redirect_hosts: after,
-      session_archive_dry_run: true,
+      checkpoint_gc_dry_run: true,
     });
   });
 
@@ -251,7 +251,7 @@ describe("package download hosts saved over allowed addresses that already overl
       await store.setValues({
         values: {
           packages_redirect_hosts: [...saved, "10.0.3.15:443"],
-          session_archive_dry_run: true,
+          checkpoint_gc_dry_run: true,
         },
         audit: audit(),
       }),

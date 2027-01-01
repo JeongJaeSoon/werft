@@ -466,11 +466,10 @@ if [ "$KIND_MODEL" != none ] && [ "$status" = 0 ]; then
   fi
   seed_credentials kind_owner_cookie "${seeds[@]}" repositories:sample-app -- kind_seed ||
     { echo "storing the settings' keys failed" >&2; status=1; }
-  # The execution settings, as the owner: an unowned workspace, and a
-  # stopped session's, is reclaimed on the next pass, as smoke.sh's reclaim
-  # step needs within 180 s, where the product waits an hour and a day. On
-  # the real model a session spends a dollar at most.
-  settings='"workspace_gc_min_age_sec":0,"workspace_stopped_ttl_sec":0'
+  # The execution settings, as the owner: a stopped session's workspace is
+  # kept no longer, where the product waits a day, so smoke.sh's reclaim step
+  # can see it go. On the real model a session spends a dollar at most.
+  settings='"workspace_stopped_ttl_sec":0'
   [ "$KIND_MODEL" != real ] ||
     settings+=',"session_cost_limit_usd":1'
   if [ "$status" = 0 ]; then

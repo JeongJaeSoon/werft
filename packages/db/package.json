@@ -13,6 +13,7 @@
     "./migration-journal": "./src/migration-journal.ts",
     "./package-security": "./src/package-security/index.ts",
     "./pool": "./src/pool.ts",
+    "./retired-config": "./src/sessions/retired-config.ts",
     "./scheduler-wake": "./src/sessions/scheduler-wake.ts",
     "./slack-wake": "./src/slack-wake.ts",
     "./turn-clock": "./src/surface/turn-clock.ts",

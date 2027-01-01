@@ -40,7 +40,7 @@ export const SCHEDULER_ROLE_POOL_MAX = 1 + 1 + LAUNCH_STARTS_AT_ONCE;
  */
 export async function main(
   environment: NodeJS.ProcessEnv = process.env,
-  options: { stop?: AbortSignal } = {},
+  options: { stop?: AbortSignal; workspaceGcMinAgeSec?: number } = {},
 ): Promise<SchedulerRunSummary> {
   const config = schedulerConfigFromEnv(environment);
   const logger = createLogger({ level: config.logLevel });
@@ -57,8 +57,13 @@ export async function main(
         logger,
       );
       const installationConfig = installationConfigOf(db, logger);
-      const workspaceGcMinAgeSec = () =>
-        installationConfig.get("workspace_gc_min_age_sec");
+      const reclaimBy = {
+        workspaceTtls: installationConfig.workspaceTtls,
+        workspacesKept: installationConfig.workspacesKept,
+        ...(options.workspaceGcMinAgeSec === undefined
+          ? {}
+          : { workspaceGcMinAgeSec: options.workspaceGcMinAgeSec }),
+      };
       // The API runs its line by this row, not by the scheduler's env. A
       // write that fails leaves the API on the last row, or on the default;
       // this pass still runs under its own count.
@@ -93,8 +98,7 @@ export async function main(
           ({ image }) => image === config.image,
         ),
         store,
-        workspaceTtls: installationConfig.workspaceTtls,
-        workspaceGcMinAgeSec,
+        ...reclaimBy,
       });
       const summary = await runScheduler({
         backend,
@@ -120,12 +124,10 @@ export async function main(
         warmSeats: () => installationConfig.get("warm_seats"),
         ownerSharePercent: () =>
           installationConfig.get("queue_owner_share_percent"),
-        longWork: installationConfig.longWork,
         turnYield: installationConfig.turnYield,
         stopDeadlineMs: stopDeadlineMsOf(config.execution),
         store,
-        workspaceTtls: installationConfig.workspaceTtls,
-        workspaceGcMinAgeSec,
+        ...reclaimBy,
         ...(options.stop === undefined ? {} : { stop: options.stop }),
       });
       // The pass records a lost connection against each execution it was

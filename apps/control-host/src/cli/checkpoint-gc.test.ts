@@ -210,8 +210,8 @@ test("a run reads its dry run from the console's checkpoint_gc_dry_run row, and 
   try {
     const db = drizzle(client, { schema }) as unknown as Database;
     const saved = createPostgresInstallationConfigStore(db);
-    // The archive's switch says the opposite, so reading it would show.
-    await saved.importValue("session_archive_dry_run", false);
+    // Another job's switch says the opposite, so reading it would show.
+    await saved.importValue("reconciler_dry_run", false);
     await saved.importValue("checkpoint_gc_dry_run", true);
     expect(await checkpointGcDatabase(db, logger()).dryRun()).toBe(true);
 

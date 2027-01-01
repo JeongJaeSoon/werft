@@ -5,6 +5,7 @@ import * as schema from "@werft-ai/db";
 import { createPostgresInstallationConfigStore } from "@werft-ai/db";
 import { memoryBucket } from "@werft-ai/db/testing/archive-bucket";
 import { createLogger } from "@werft-ai/observability";
+import { InstallationConfigUnavailableError } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { WAITING_REASON } from "../pass-loop/loop.ts";
@@ -152,9 +153,8 @@ test("with nothing saved it is a dry run at 180 days", async () => {
   ]);
 });
 
-test("archives with the saved days and dry run, never the env's", async () => {
-  await saved("session_archive_after_days", 30);
-  await saved("session_archive_dry_run", false);
+test("archives by the saved setting, never the env's", async () => {
+  await saved("session_archiving", { mode: "move", after_days: 30 });
   const log = logger();
   const { connect } = stores();
   const code = await runSessionArchive({
@@ -173,8 +173,8 @@ test("archives with the saved days and dry run, never the env's", async () => {
   });
 });
 
-test("moves old model calls by the same two settings, once every server reads them", async () => {
-  await saved("session_archive_after_days", 30);
+test("moves old model calls by the same setting, once every server reads them", async () => {
+  await saved("session_archiving", { mode: "count", after_days: 30 });
   const db = drizzle(client, { schema });
   const workspaceId = randomUUID();
   await db
@@ -230,7 +230,8 @@ test("moves old model calls by the same two settings, once every server reads th
     },
   ]);
 
-  await saved("session_archive_dry_run", false);
+  await client.exec("DELETE FROM installation_config");
+  await saved("session_archiving", { mode: "move", after_days: 30 });
   old = "an older release";
   const waited = await run();
   expect(waited).toMatchObject({ code: 0, ...nothing });
@@ -264,7 +265,7 @@ test("moves old model calls by the same two settings, once every server reads th
 });
 
 test("moves nothing until the api has carried out the recorded deletions", async () => {
-  await saved("session_archive_dry_run", false);
+  await saved("session_archiving", { mode: "move", after_days: 180 });
   const run = async () => {
     const log = logger();
     const { connect } = stores();
@@ -281,8 +282,8 @@ test("moves nothing until the api has carried out the recorded deletions", async
   expect((await run()).at(-1)?.message).toBe("Model call archive completed");
 });
 
-test("a saved 0 skips archiving after the read", async () => {
-  await saved("session_archive_after_days", 0);
+test("off skips archiving after the read", async () => {
+  await saved("session_archiving", { mode: "off" });
   const log = logger();
   const { calls, connect } = stores();
   expect(
@@ -291,29 +292,27 @@ test("a saved 0 skips archiving after the read", async () => {
   expect(calls).toEqual(["close"]);
   expect(log.lines.at(-1)).toEqual({
     message: "Session archive skipped",
-    fields: { reason: "session_archive_after_days is 0" },
+    fields: { reason: "session_archiving is off" },
   });
 });
 
-test.each(["session_archive_after_days", "session_archive_dry_run"])(
-  "a blocked %s refuses the whole run and names only the key",
-  async (key) => {
-    await saved(key, { refused_env: "X" });
-    const log = logger();
-    const { calls, connect } = stores();
-    expect(
-      await runSessionArchive({ connect, environment: running, logger: log }),
-    ).toBe(1);
-    expect(calls).toEqual(["close"]);
-    expect(log.lines.at(-1)).toEqual({
-      message: "Session archive refused: its settings cannot be read",
-      fields: {
-        error: `${key} has no value this release accepts; save it in Workspace settings > Runtime > Session rules`,
-        setting: key,
-      },
-    });
-  },
-);
+test("a blocked setting refuses the whole run and names only the key", async () => {
+  await saved("session_archiving", { refused_env: "X" });
+  const log = logger();
+  const { calls, connect } = stores();
+  expect(
+    await runSessionArchive({ connect, environment: running, logger: log }),
+  ).toBe(1);
+  expect(calls).toEqual(["close"]);
+  expect(log.lines.at(-1)).toEqual({
+    message: "Session archive refused: its settings cannot be read",
+    fields: {
+      error: new InstallationConfigUnavailableError("session_archiving")
+        .message,
+      setting: "session_archiving",
+    },
+  });
+});
 
 test("settings that cannot be read refuse the run", async () => {
   const log = logger();
@@ -350,7 +349,7 @@ test("settings that cannot be read refuse the run", async () => {
 });
 
 test("restore runs whatever the settings say", async () => {
-  await saved("session_archive_after_days", { refused_env: "X" });
+  await saved("session_archiving", { refused_env: "X" });
   const log = logger();
   const { connect } = stores();
   const sessionId = "00000000-0000-0000-0000-000000000001";

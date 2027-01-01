@@ -21,14 +21,15 @@ import {
   loginProviderTestResultSchema,
   passwordLoginSchema,
 } from "./login-providers.ts";
-import { webSessionIdSchema } from "./turn-requester.ts";
 import {
-  DISPLAY_NAME_MAX,
   displayNameInputSchema,
   displayNameSchema,
   emailSchema,
   inviteTokenSchema,
-  isPlainDisplayName,
+  passwordSchema,
+} from "./people.ts";
+import { webSessionIdSchema } from "./turn-requester.ts";
+import {
   workspaceNameInputSchema,
   workspaceSchema,
   workspaceSlugSchema,
@@ -82,23 +83,6 @@ export const AUTH_ATTEMPT_KIND_VALUES = [
   "ip_request",
 ] as const;
 export type AuthAttemptKind = (typeof AUTH_ATTEMPT_KIND_VALUES)[number];
-
-export const PASSWORD_MIN_LENGTH = 12;
-export const PASSWORD_MAX_BYTES = 1024;
-const utf8 = new TextEncoder();
-
-/**
- * A password crosses this boundary exactly twice — login and the two places
- * that set one. It is argon2id-hashed on arrival and appears in no stored,
- * response or projection schema.
- */
-export const passwordSchema = z
-  .string()
-  .min(PASSWORD_MIN_LENGTH)
-  .refine(
-    (value) => utf8.encode(value).length <= PASSWORD_MAX_BYTES,
-    `Password exceeds ${PASSWORD_MAX_BYTES} UTF-8 bytes`,
-  );
 
 /**
  * The secret in a setup link: issued by the setup-link command only while no
@@ -638,29 +622,6 @@ export const updateAuthMeRequestSchema = z
     { message: "name at least one of locale and display_name" },
   );
 
-/**
- * Redeeming an invite. It never touches an existing account's password: a known
- * email proves it and joins the workspace, an unknown one gets an account with
- * it.
- */
-export const acceptInviteRequestSchema = z
-  .object({
-    /** In the body, never the URL, for the same reason as a reset token. */
-    token: inviteTokenSchema,
-    password: passwordSchema,
-    /** Whitespace alone counts as absent: the email's local part is used. */
-    display_name: z
-      .string()
-      .trim()
-      .max(DISPLAY_NAME_MAX)
-      .refine(
-        (name) => name === "" || isPlainDisplayName(name),
-        "must be visible text on one line",
-      )
-      .transform((name) => name || undefined)
-      .optional(),
-  })
-  .strict();
 export const acceptInviteResponseSchema = z
   .object({
     user_id: userIdSchema,

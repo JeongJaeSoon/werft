@@ -77,8 +77,6 @@ export type SettingShape = Common & {
   widens?: (value: never) => boolean;
   /** The variable migrate carries in once, while nothing is saved. */
   env?: string;
-  /** Such a variable that is carried no more, only named as ignored. */
-  removedEnv?: string;
 };
 
 export type SettingListShape = Common & {

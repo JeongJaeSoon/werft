@@ -2156,8 +2156,6 @@ const app = createApiApp({
       wakeup: notifier,
       logger,
       stopWaiting: shutdown.stopWaiting,
-      replayBatchBytes: () =>
-        installationConfig.get("event_replay_batch_bytes"),
       ...settings.sse,
     });
     stream.routes(router);
@@ -2229,19 +2227,15 @@ const metricsServer = serveApiMetrics(process.env, counters, logger);
 
 // The other processes hand their logs and spans in here: this process alone
 // sends them to a monitoring tool.
-const ingestListener = startTelemetryIngest(
-  tracingSettings,
-  installationConfig,
-  {
-    db,
-    pipeline: monitoringPipeline.pipeline,
-    engine: monitoringPipeline.engine,
-    logger: monitoringPipeline.local,
-    guard: ambiguousPaths,
-    conversationRuntime,
-    runtimeEnrollment,
-  },
-);
+const ingestListener = startTelemetryIngest(tracingSettings, {
+  db,
+  pipeline: monitoringPipeline.pipeline,
+  engine: monitoringPipeline.engine,
+  logger: monitoringPipeline.local,
+  guard: ambiguousPaths,
+  conversationRuntime,
+  runtimeEnrollment,
+});
 
 // Pools close last: requests still draining hold their clients until then.
 onStopSignals(

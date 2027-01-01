@@ -5728,21 +5728,60 @@
             "minimum": 60,
             "maximum": 7200
           },
-          "session_archive_after_days": {
-            "anyOf": [
+          "session_archiving": {
+            "oneOf": [
               {
-                "type": "number",
-                "const": 0
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "const": "off"
+                  }
+                },
+                "required": [
+                  "mode"
+                ],
+                "additionalProperties": false
               },
               {
-                "type": "integer",
-                "minimum": 30,
-                "maximum": 3650
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "const": "count"
+                  },
+                  "after_days": {
+                    "type": "integer",
+                    "minimum": 30,
+                    "maximum": 3650
+                  }
+                },
+                "required": [
+                  "mode",
+                  "after_days"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "const": "move"
+                  },
+                  "after_days": {
+                    "type": "integer",
+                    "minimum": 30,
+                    "maximum": 3650
+                  }
+                },
+                "required": [
+                  "mode",
+                  "after_days"
+                ],
+                "additionalProperties": false
               }
             ]
-          },
-          "session_archive_dry_run": {
-            "type": "boolean"
           },
           "audit_export_enabled": {
             "type": "boolean"
@@ -5777,11 +5816,6 @@
             "maximum": 315360000
           },
           "workspace_detached_ttl_sec": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 315360000
-          },
-          "workspace_gc_min_age_sec": {
             "type": "integer",
             "minimum": 0,
             "maximum": 315360000
@@ -5829,20 +5863,10 @@
             "minimum": 1,
             "maximum": 100
           },
-          "queue_slot_hold_sec": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 86400
-          },
           "warm_seats": {
             "type": "integer",
             "minimum": 0,
             "maximum": 100
-          },
-          "queue_long_turn_sec": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 604800
           },
           "turn_yield_enabled": {
             "type": "boolean"
@@ -5865,31 +5889,6 @@
               "pattern": "^(?:\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?):\\d{1,5}$"
             }
           },
-          "event_replay_batch_bytes": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 16777216
-          },
-          "trace_ingest_request_bytes": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 67108864
-          },
-          "trace_ingest_bytes_per_minute": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 1073741824
-          },
-          "slack_input_hold_sec": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 86400
-          },
-          "slack_task_reply_wait_sec": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 3600
-          },
           "packages_min_release_age_days": {
             "type": "integer",
             "minimum": 0,
@@ -5897,11 +5896,6 @@
           },
           "budget_time_zone": {
             "type": "string"
-          },
-          "slack_channel_kind_check_utc_minute": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 1439
           },
           "slack_channel_kind_check_interval_hours": {
             "type": "integer",
@@ -6980,7 +6974,7 @@
           },
           "max_per_session": {
             "type": "integer",
-            "exclusiveMinimum": 0,
+            "minimum": 1,
             "maximum": 9007199254740991
           }
         },
@@ -25489,7 +25483,7 @@
                   "idle_pause_minutes": {
                     "default": 30,
                     "type": "integer",
-                    "exclusiveMinimum": 0,
+                    "minimum": 1,
                     "maximum": 9007199254740991
                   },
                   "audit_retention_days": {
@@ -25648,7 +25642,7 @@
                       "max_per_session": {
                         "default": 20,
                         "type": "integer",
-                        "exclusiveMinimum": 0,
+                        "minimum": 1,
                         "maximum": 9007199254740991
                       }
                     },
@@ -32859,7 +32853,7 @@
                   "idle_pause_minutes": {
                     "default": 30,
                     "type": "integer",
-                    "exclusiveMinimum": 0,
+                    "minimum": 1,
                     "maximum": 9007199254740991
                   },
                   "audit_retention_days": {
@@ -33018,7 +33012,7 @@
                       "max_per_session": {
                         "default": 20,
                         "type": "integer",
-                        "exclusiveMinimum": 0,
+                        "minimum": 1,
                         "maximum": 9007199254740991
                       }
                     },
@@ -39664,58 +39658,118 @@
             ],
             "additionalProperties": false
           },
-          "session_archive_after_days": {
+          "session_archiving": {
             "type": "object",
             "properties": {
               "value": {
-                "anyOf": [
+                "oneOf": [
                   {
-                    "type": "number",
-                    "const": 0
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "off"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ],
+                    "additionalProperties": false
                   },
                   {
-                    "type": "integer",
-                    "minimum": 30,
-                    "maximum": 3650
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "count"
+                      },
+                      "after_days": {
+                        "type": "integer",
+                        "minimum": 30,
+                        "maximum": 3650
+                      }
+                    },
+                    "required": [
+                      "mode",
+                      "after_days"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "move"
+                      },
+                      "after_days": {
+                        "type": "integer",
+                        "minimum": 30,
+                        "maximum": 3650
+                      }
+                    },
+                    "required": [
+                      "mode",
+                      "after_days"
+                    ],
+                    "additionalProperties": false
                   }
                 ]
               },
               "default": {
-                "anyOf": [
+                "oneOf": [
                   {
-                    "type": "number",
-                    "const": 0
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "off"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ],
+                    "additionalProperties": false
                   },
                   {
-                    "type": "integer",
-                    "minimum": 30,
-                    "maximum": 3650
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "count"
+                      },
+                      "after_days": {
+                        "type": "integer",
+                        "minimum": 30,
+                        "maximum": 3650
+                      }
+                    },
+                    "required": [
+                      "mode",
+                      "after_days"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "move"
+                      },
+                      "after_days": {
+                        "type": "integer",
+                        "minimum": 30,
+                        "maximum": 3650
+                      }
+                    },
+                    "required": [
+                      "mode",
+                      "after_days"
+                    ],
+                    "additionalProperties": false
                   }
                 ]
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "session_archive_dry_run": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "boolean"
-              },
-              "default": {
-                "type": "boolean"
               },
               "saved": {
                 "type": "boolean"
@@ -39905,34 +39959,6 @@
             "additionalProperties": false
           },
           "workspace_detached_ttl_sec": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 315360000
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 315360000
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "workspace_gc_min_age_sec": {
             "type": "object",
             "properties": {
               "value": {
@@ -40208,34 +40234,6 @@
             ],
             "additionalProperties": false
           },
-          "queue_slot_hold_sec": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 86400
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 86400
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
           "warm_seats": {
             "type": "object",
             "properties": {
@@ -40248,34 +40246,6 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 100
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "queue_long_turn_sec": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 604800
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 604800
               },
               "saved": {
                 "type": "boolean"
@@ -40406,146 +40376,6 @@
             ],
             "additionalProperties": false
           },
-          "event_replay_batch_bytes": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 16777216
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 16777216
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "trace_ingest_request_bytes": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 67108864
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 67108864
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "trace_ingest_bytes_per_minute": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 1073741824
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 1073741824
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "slack_input_hold_sec": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 86400
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 86400
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "slack_task_reply_wait_sec": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 3600
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 3600
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
           "packages_min_release_age_days": {
             "type": "object",
             "properties": {
@@ -40582,34 +40412,6 @@
               },
               "default": {
                 "type": "string"
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "slack_channel_kind_check_utc_minute": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 1439
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 1439
               },
               "saved": {
                 "type": "boolean"
@@ -41002,8 +40804,7 @@
           "workspace_enforce",
           "provider_max_retries",
           "worker_idle_sec",
-          "session_archive_after_days",
-          "session_archive_dry_run",
+          "session_archiving",
           "audit_export_enabled",
           "checkpoint_gc_dry_run",
           "reconciler_dry_run",
@@ -41011,7 +40812,6 @@
           "workspace_stopped_ttl_sec",
           "workspace_paused_ttl_sec",
           "workspace_detached_ttl_sec",
-          "workspace_gc_min_age_sec",
           "checkpoint_workspace_limit_bytes",
           "pending_request_park_after_sec",
           "parked_request_ttl_sec",
@@ -41021,21 +40821,13 @@
           "slack_close_links",
           "turn_stall_after_sec",
           "queue_owner_share_percent",
-          "queue_slot_hold_sec",
           "warm_seats",
-          "queue_long_turn_sec",
           "turn_yield_enabled",
           "task_proposal_open_sec",
           "task_proposals_closed_per_pass",
           "packages_redirect_hosts",
-          "event_replay_batch_bytes",
-          "trace_ingest_request_bytes",
-          "trace_ingest_bytes_per_minute",
-          "slack_input_hold_sec",
-          "slack_task_reply_wait_sec",
           "packages_min_release_age_days",
           "budget_time_zone",
-          "slack_channel_kind_check_utc_minute",
           "slack_channel_kind_check_interval_hours",
           "session_archive"
         ],
@@ -41246,58 +41038,118 @@
             ],
             "additionalProperties": false
           },
-          "session_archive_after_days": {
+          "session_archiving": {
             "type": "object",
             "properties": {
               "value": {
-                "anyOf": [
+                "oneOf": [
                   {
-                    "type": "number",
-                    "const": 0
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "off"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ],
+                    "additionalProperties": false
                   },
                   {
-                    "type": "integer",
-                    "minimum": 30,
-                    "maximum": 3650
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "count"
+                      },
+                      "after_days": {
+                        "type": "integer",
+                        "minimum": 30,
+                        "maximum": 3650
+                      }
+                    },
+                    "required": [
+                      "mode",
+                      "after_days"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "move"
+                      },
+                      "after_days": {
+                        "type": "integer",
+                        "minimum": 30,
+                        "maximum": 3650
+                      }
+                    },
+                    "required": [
+                      "mode",
+                      "after_days"
+                    ],
+                    "additionalProperties": false
                   }
                 ]
               },
               "default": {
-                "anyOf": [
+                "oneOf": [
                   {
-                    "type": "number",
-                    "const": 0
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "off"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ],
+                    "additionalProperties": false
                   },
                   {
-                    "type": "integer",
-                    "minimum": 30,
-                    "maximum": 3650
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "count"
+                      },
+                      "after_days": {
+                        "type": "integer",
+                        "minimum": 30,
+                        "maximum": 3650
+                      }
+                    },
+                    "required": [
+                      "mode",
+                      "after_days"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "move"
+                      },
+                      "after_days": {
+                        "type": "integer",
+                        "minimum": 30,
+                        "maximum": 3650
+                      }
+                    },
+                    "required": [
+                      "mode",
+                      "after_days"
+                    ],
+                    "additionalProperties": false
                   }
                 ]
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "session_archive_dry_run": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "boolean"
-              },
-              "default": {
-                "type": "boolean"
               },
               "saved": {
                 "type": "boolean"
@@ -41487,34 +41339,6 @@
             "additionalProperties": false
           },
           "workspace_detached_ttl_sec": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 315360000
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 315360000
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "workspace_gc_min_age_sec": {
             "type": "object",
             "properties": {
               "value": {
@@ -41790,34 +41614,6 @@
             ],
             "additionalProperties": false
           },
-          "queue_slot_hold_sec": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 86400
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 86400
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
           "warm_seats": {
             "type": "object",
             "properties": {
@@ -41830,34 +41626,6 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 100
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "queue_long_turn_sec": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 604800
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 604800
               },
               "saved": {
                 "type": "boolean"
@@ -41988,146 +41756,6 @@
             ],
             "additionalProperties": false
           },
-          "event_replay_batch_bytes": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 16777216
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 16777216
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "trace_ingest_request_bytes": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 67108864
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 67108864
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "trace_ingest_bytes_per_minute": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 1073741824
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 1073741824
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "slack_input_hold_sec": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 86400
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 86400
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "slack_task_reply_wait_sec": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 3600
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 3600
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
           "packages_min_release_age_days": {
             "type": "object",
             "properties": {
@@ -42164,34 +41792,6 @@
               },
               "default": {
                 "type": "string"
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "slack_channel_kind_check_utc_minute": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 1439
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 1439
               },
               "saved": {
                 "type": "boolean"
@@ -42589,8 +42189,7 @@
           "workspace_enforce",
           "provider_max_retries",
           "worker_idle_sec",
-          "session_archive_after_days",
-          "session_archive_dry_run",
+          "session_archiving",
           "audit_export_enabled",
           "checkpoint_gc_dry_run",
           "reconciler_dry_run",
@@ -42598,7 +42197,6 @@
           "workspace_stopped_ttl_sec",
           "workspace_paused_ttl_sec",
           "workspace_detached_ttl_sec",
-          "workspace_gc_min_age_sec",
           "checkpoint_workspace_limit_bytes",
           "pending_request_park_after_sec",
           "parked_request_ttl_sec",
@@ -42608,21 +42206,13 @@
           "slack_close_links",
           "turn_stall_after_sec",
           "queue_owner_share_percent",
-          "queue_slot_hold_sec",
           "warm_seats",
-          "queue_long_turn_sec",
           "turn_yield_enabled",
           "task_proposal_open_sec",
           "task_proposals_closed_per_pass",
           "packages_redirect_hosts",
-          "event_replay_batch_bytes",
-          "trace_ingest_request_bytes",
-          "trace_ingest_bytes_per_minute",
-          "slack_input_hold_sec",
-          "slack_task_reply_wait_sec",
           "packages_min_release_age_days",
           "budget_time_zone",
-          "slack_channel_kind_check_utc_minute",
           "slack_channel_kind_check_interval_hours",
           "session_archive"
         ],
@@ -48984,7 +48574,7 @@
                       "idle_pause_minutes": {
                         "default": 30,
                         "type": "integer",
-                        "exclusiveMinimum": 0,
+                        "minimum": 1,
                         "maximum": 9007199254740991
                       },
                       "audit_retention_days": {
@@ -49143,7 +48733,7 @@
                           "max_per_session": {
                             "default": 20,
                             "type": "integer",
-                            "exclusiveMinimum": 0,
+                            "minimum": 1,
                             "maximum": 9007199254740991
                           }
                         },
@@ -58787,7 +58377,7 @@
               "max_per_session": {
                 "default": 20,
                 "type": "integer",
-                "exclusiveMinimum": 0,
+                "minimum": 1,
                 "maximum": 9007199254740991
               }
             },
@@ -58879,7 +58469,7 @@
               "max_per_session": {
                 "default": 20,
                 "type": "integer",
-                "exclusiveMinimum": 0,
+                "minimum": 1,
                 "maximum": 9007199254740991
               }
             },
@@ -135437,7 +135027,7 @@
           "Installation settings"
         ],
         "summary": "Execution settings for the whole installation",
-        "description": "A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Each key gives `value`, what applies now; `default`, what applies while nothing is saved; `saved`, false until an owner saves the key or an upgrade carries its old environment variable in; and `blocked`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. `pending_request_ttl_sec` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. A session queues every input it is given; no key limits how many. `storage_limit_bytes` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. `session_cost_limit_usd` (above 0, up to 1000000) and `session_token_limit` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. `workspace_enforce` (`warn`, `fail`, `off`) is what a worker does once its workspace outgrows its quota, read at each claim. `session_archive_after_days` (0 archives nothing, otherwise 30 to 3650) and `session_archive_dry_run` (true only counts) are read at each run by the job that moves the events of sessions idle that long, and the model calls of days as old, to the object store; while either is blocked, the job moves nothing and exits 1. `session_archive` is not a setting: whether this API's object store settings could hold archived events (`reason`: `object_store_disabled` or `unversioned` when not); it does not know whether the job itself is turned off. `audit_export_enabled` (default false) copies the installation's audit rows to the object store under `audit-log/`, those from before it was turned on too; saving true answers 400 (`details.reason_code: object_store_disabled`) where this API has no object store. `audit_export` is not a setting: how that copy stands. Its `state` is `off`, `unavailable` (no object store), `waiting` (on, and the reconciler has said nothing for 10 minutes), `running` or `stopped` (on, and nothing goes out since `stopped_since`), and `reason` says why it is unavailable or stopped: `object_store_disabled`, `key_missing` or `key_differs` (the reconciler has no export key, or not the one the database holds: run the migrate step again), `object_store_failed`, or `rows_failed` (the rows of some table could not be read or confirmed; the others go out). `waiting_rows` are the rows not copied yet (null while it is off), without those from before the start still to be counted while `reading_earlier_rows`. Absent from an API older than it. `workspace_stopped_ttl_sec`, `workspace_paused_ttl_sec` and `workspace_detached_ttl_sec` (0 to 315360000 seconds) are how long a stopped session, a paused one with a checkpoint to resume from, and an open one whose worker left (counted from then, and only if its checkpoint covers its last turn) keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume or input restores from the checkpoint. While any of the three is blocked, none of these sessions' workspaces is reclaimed. `workspace_detached_ttl_sec` is absent from an API older than it. A permission or question with an approval-wait checkpoint that nobody answers for `pending_request_park_after_sec` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until `parked_request_ttl_sec` (1 to 604800, default 604800) after it was registered. What an agent asks back about work another agent handed it is waited for as long. A session's `permission_wait` only shortens the first two. Unless the park wait is below `pending_request_ttl_sec` and that is not above the parked lifetime, requests wait on their worker and expire at `pending_request_ttl_sec`. No setting turns parks off. The values apply to every workspace of the installation. `packages_redirect_overlaps` is not a setting: the saved `packages_redirect_hosts` entries some workspace also allows its agents to reach directly, kept from before saving them was refused; a save may drop them one by one or leave them and change the others. Absent from an API older than it. `allowed_address_refusals` is not a setting either: the saved allowed addresses of any workspace, public or private, that adding there now is refused as `packages_redirect_host` or `resolves_to_private`, each `host:port` once with its `reason`; kept from a carry of an old list, which carries a name on a private address all the same, or an add before the address became one, they stay until an owner removes them. Absent from an API older than it. `budget_time_zone` (an IANA time zone name, default `UTC`) is where team and person budget accounts, and the month an unknown price is held to, start each month: at 00:00 on the 1st there. A saved change starts from the 1st of the next month as the zone in force counts it; the month under way keeps its boundary and its account row. `budget_time_zone_change` is not a setting: `{previous, applies_from}` while a saved zone waits for that 1st, `previous` cutting months until `applies_from`, and null once the saved zone cuts them. A second change in the same month keeps `previous` and `applies_from`. Absent from an API older than it. `slack_channel_kind_check_utc_minute` (0 to 1439, default 240, which is 04:00 UTC) and `slack_channel_kind_check_interval_hours` (1 to 168, default 24) say when the Slack role asks Slack again whether each channel with sessions is public or private, and moves the sessions of one that changed. The checks fall every interval from that minute of 1970-01-01. A change applies from the next check due.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Each key gives `value`, what applies now; `default`, what applies while nothing is saved; `saved`, false until an owner saves the key or an upgrade carries its old environment variable in; and `blocked`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. `pending_request_ttl_sec` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. A session queues every input it is given; no key limits how many. `storage_limit_bytes` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. `session_cost_limit_usd` (above 0, up to 1000000) and `session_token_limit` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. `workspace_enforce` (`warn`, `fail`, `off`) is what a worker does once its workspace outgrows its quota, read at each claim. `session_archiving` is read at each run by the job that moves the events of sessions idle for `after_days` (30 to 3650), and the model calls of days as old, to the object store: with `mode` `off`, which takes no `after_days`, it does nothing, with `count` it only counts what it would move, and with `move` it moves them and deletes them from the database; while it is blocked, the job moves nothing and exits 1. `session_archive` is not a setting: whether this API's object store settings could hold archived events (`reason`: `object_store_disabled` or `unversioned` when not); it does not know whether the job itself is turned off. `audit_export_enabled` (default false) copies the installation's audit rows to the object store under `audit-log/`, those from before it was turned on too; saving true answers 400 (`details.reason_code: object_store_disabled`) where this API has no object store. `audit_export` is not a setting: how that copy stands. Its `state` is `off`, `unavailable` (no object store), `waiting` (on, and the reconciler has said nothing for 10 minutes), `running` or `stopped` (on, and nothing goes out since `stopped_since`), and `reason` says why it is unavailable or stopped: `object_store_disabled`, `key_missing` or `key_differs` (the reconciler has no export key, or not the one the database holds: run the migrate step again), `object_store_failed`, or `rows_failed` (the rows of some table could not be read or confirmed; the others go out). `waiting_rows` are the rows not copied yet (null while it is off), without those from before the start still to be counted while `reading_earlier_rows`. Absent from an API older than it. `workspace_stopped_ttl_sec`, `workspace_paused_ttl_sec` and `workspace_detached_ttl_sec` (0 to 315360000 seconds) are how long a stopped session, a paused one with a checkpoint to resume from, and an open one whose worker left (counted from then, and only if its checkpoint covers its last turn) keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume or input restores from the checkpoint. While any of the three is blocked, none of these sessions' workspaces is reclaimed. `workspace_detached_ttl_sec` is absent from an API older than it. A permission or question with an approval-wait checkpoint that nobody answers for `pending_request_park_after_sec` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until `parked_request_ttl_sec` (1 to 604800, default 604800) after it was registered. What an agent asks back about work another agent handed it is waited for as long. A session's `permission_wait` only shortens the first two. Unless the park wait is below `pending_request_ttl_sec` and that is not above the parked lifetime, requests wait on their worker and expire at `pending_request_ttl_sec`. No setting turns parks off. The values apply to every workspace of the installation. `packages_redirect_overlaps` is not a setting: the saved `packages_redirect_hosts` entries some workspace also allows its agents to reach directly, kept from before saving them was refused; a save may drop them one by one or leave them and change the others. Absent from an API older than it. `allowed_address_refusals` is not a setting either: the saved allowed addresses of any workspace, public or private, that adding there now is refused as `packages_redirect_host` or `resolves_to_private`, each `host:port` once with its `reason`; kept from a carry of an old list, which carries a name on a private address all the same, or an add before the address became one, they stay until an owner removes them. Absent from an API older than it. `budget_time_zone` (an IANA time zone name, default `UTC`) is where team and person budget accounts, and the month an unknown price is held to, start each month: at 00:00 on the 1st there. A saved change starts from the 1st of the next month as the zone in force counts it; the month under way keeps its boundary and its account row. `budget_time_zone_change` is not a setting: `{previous, applies_from}` while a saved zone waits for that 1st, `previous` cutting months until `applies_from`, and null once the saved zone cuts them. A second change in the same month keeps `previous` and `applies_from`. Absent from an API older than it. `slack_channel_kind_check_interval_hours` (1 to 168, default 1) says how often the Slack role asks Slack again whether each channel with sessions is public or private, and moves the sessions of one that changed. The checks fall every interval from 04:00 UTC on 1970-01-01. A change applies from the next check due.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -135497,15 +135087,15 @@
                     "saved": false,
                     "blocked": false
                   },
-                  "session_archive_after_days": {
-                    "value": 180,
-                    "default": 180,
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "session_archive_dry_run": {
-                    "value": true,
-                    "default": true,
+                  "session_archiving": {
+                    "value": {
+                      "mode": "count",
+                      "after_days": 180
+                    },
+                    "default": {
+                      "mode": "count",
+                      "after_days": 180
+                    },
                     "saved": false,
                     "blocked": false
                   },
@@ -135548,12 +135138,6 @@
                   "workspace_detached_ttl_sec": {
                     "value": 86400,
                     "default": 86400,
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "workspace_gc_min_age_sec": {
-                    "value": 3600,
-                    "default": 3600,
                     "saved": false,
                     "blocked": false
                   },
@@ -135611,21 +135195,9 @@
                     "saved": false,
                     "blocked": false
                   },
-                  "queue_slot_hold_sec": {
-                    "value": 120,
-                    "default": 120,
-                    "saved": false,
-                    "blocked": false
-                  },
                   "warm_seats": {
                     "value": 0,
                     "default": 0,
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "queue_long_turn_sec": {
-                    "value": 300,
-                    "default": 300,
                     "saved": false,
                     "blocked": false
                   },
@@ -135653,36 +135225,6 @@
                     "saved": false,
                     "blocked": false
                   },
-                  "event_replay_batch_bytes": {
-                    "value": 1048576,
-                    "default": 1048576,
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "trace_ingest_request_bytes": {
-                    "value": 4194304,
-                    "default": 4194304,
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "trace_ingest_bytes_per_minute": {
-                    "value": 33554432,
-                    "default": 33554432,
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "slack_input_hold_sec": {
-                    "value": 3600,
-                    "default": 3600,
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "slack_task_reply_wait_sec": {
-                    "value": 30,
-                    "default": 30,
-                    "saved": false,
-                    "blocked": false
-                  },
                   "packages_min_release_age_days": {
                     "value": 7,
                     "default": 7,
@@ -135692,12 +135234,6 @@
                   "budget_time_zone": {
                     "value": "UTC",
                     "default": "UTC",
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "slack_channel_kind_check_utc_minute": {
-                    "value": 240,
-                    "default": 240,
                     "saved": false,
                     "blocked": false
                   },
@@ -135936,15 +135472,15 @@
                     "saved": false,
                     "blocked": false
                   },
-                  "session_archive_after_days": {
-                    "value": 180,
-                    "default": 180,
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "session_archive_dry_run": {
-                    "value": true,
-                    "default": true,
+                  "session_archiving": {
+                    "value": {
+                      "mode": "count",
+                      "after_days": 180
+                    },
+                    "default": {
+                      "mode": "count",
+                      "after_days": 180
+                    },
                     "saved": false,
                     "blocked": false
                   },
@@ -135987,12 +135523,6 @@
                   "workspace_detached_ttl_sec": {
                     "value": 86400,
                     "default": 86400,
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "workspace_gc_min_age_sec": {
-                    "value": 3600,
-                    "default": 3600,
                     "saved": false,
                     "blocked": false
                   },
@@ -136050,21 +135580,9 @@
                     "saved": false,
                     "blocked": false
                   },
-                  "queue_slot_hold_sec": {
-                    "value": 120,
-                    "default": 120,
-                    "saved": false,
-                    "blocked": false
-                  },
                   "warm_seats": {
                     "value": 0,
                     "default": 0,
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "queue_long_turn_sec": {
-                    "value": 300,
-                    "default": 300,
                     "saved": false,
                     "blocked": false
                   },
@@ -136092,36 +135610,6 @@
                     "saved": false,
                     "blocked": false
                   },
-                  "event_replay_batch_bytes": {
-                    "value": 1048576,
-                    "default": 1048576,
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "trace_ingest_request_bytes": {
-                    "value": 4194304,
-                    "default": 4194304,
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "trace_ingest_bytes_per_minute": {
-                    "value": 33554432,
-                    "default": 33554432,
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "slack_input_hold_sec": {
-                    "value": 3600,
-                    "default": 3600,
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "slack_task_reply_wait_sec": {
-                    "value": 30,
-                    "default": 30,
-                    "saved": false,
-                    "blocked": false
-                  },
                   "packages_min_release_age_days": {
                     "value": 7,
                     "default": 7,
@@ -136131,12 +135619,6 @@
                   "budget_time_zone": {
                     "value": "UTC",
                     "default": "UTC",
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "slack_channel_kind_check_utc_minute": {
-                    "value": 240,
-                    "default": 240,
                     "saved": false,
                     "blocked": false
                   },

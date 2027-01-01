@@ -258,7 +258,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // again from.
   mentionUnfinished: "답을 마치지 못했어요. 다시 보내 주세요",
   storageLimit:
-    "이 설치의 저장 한도에 남은 자리가 모자라 이 요청을 받지 못했어요. 오너에게 ‘받은 메시지 보관 용량’을 늘려 달라고 요청하세요",
+    "이 설치의 저장 한도에 남은 자리가 모자라 이 요청을 받지 못했어요. 오너에게 ‘메시지 저장 용량’을 늘려 달라고 요청하세요",
   // Once in each thread whose turns not started yet were cancelled as the
   // agent's conversation switch left on.
   rolloutLowered: "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했어요.",
@@ -710,7 +710,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "お答えが遅れています。順番が来たらこのスレッドで続けてお答えします",
     mentionUnfinished: "回答を終えられませんでした。もう一度送ってください",
     storageLimit:
-      "この環境の保存容量の上限に空きが足りず、このリクエストを受け付けられませんでした。オーナーに「受け取ったメッセージの保存容量」を増やすよう依頼してください",
+      "この環境の保存容量の上限に空きが足りず、このリクエストを受け付けられませんでした。オーナーに「メッセージの保存容量」を増やすよう依頼してください",
     rolloutLowered:
       "このエージェントは現在オフになっているため、リクエストを処理できませんでした。",
     workspaceToolsSharedChannel:
@@ -1084,7 +1084,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "My answer is running late. I'll reply in this thread when it's my turn.",
     mentionUnfinished: "I couldn't finish my answer. Please send it again.",
     storageLimit:
-      "This installation's storage limit has too little room left, so this request was not taken. Ask an owner to raise “Space for received messages”",
+      "This installation's storage limit has too little room left, so this request was not taken. Ask an owner to raise “Message storage”",
     rolloutLowered:
       "This agent is turned off right now, so your request could not be handled.",
     workspaceToolsSharedChannel:

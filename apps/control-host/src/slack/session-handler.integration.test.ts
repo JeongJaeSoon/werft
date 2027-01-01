@@ -602,7 +602,7 @@ function handler(
   log: typeof logger = logger,
   audienceCache?: SlackAudienceCache,
   environment: Record<string, string> = LIMITS,
-  taskReplyWaitMs?: number | null,
+  taskReplyWaitMs?: number,
   sink?: ReturnType<typeof createOutboxSlackNoticeSink>,
   interrupts?: Parameters<typeof slackSessionHandler>[0]["interrupts"],
   send?: typeof fetch,
@@ -18045,44 +18045,7 @@ describe.each(ENGINES)(
         expect(await judgments()).toEqual([]);
       });
 
-      test("a wait that cannot be read defers the reply, judging and delivering nothing, and names the setting", async () => {
-        const { fixture, sessionId } = await workThread("running");
-        const warned: unknown[] = [];
-        const blocked = handler(
-          undefined,
-          new Proxy(logger, {
-            get(target, property, receiver) {
-              if (property !== "warn") {
-                const value = Reflect.get(target, property, receiver);
-                return typeof value === "function" ? value.bind(target) : value;
-              }
-              return (message: string, fields?: Record<string, unknown>) => {
-                if (
-                  message ===
-                  "Slack reply of work going on deferred: its wait setting cannot be read"
-                ) {
-                  warned.push(fields);
-                }
-              };
-            },
-          }),
-          undefined,
-          LIMITS,
-          null,
-        );
-        await deliver(fixture, reply());
-        expect(await drain(blocked.handle)).toMatchObject({
-          deferred: 1,
-          processed: 0,
-        });
-        expect(warned).toEqual([
-          expect.objectContaining({ setting: "slack_task_reply_wait_sec" }),
-        ]);
-        expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
-        expect(await judgments()).toEqual([]);
-      });
-
-      test("a wait of none (slack_task_reply_wait_sec 0): nothing is judged, the work takes the reply", async () => {
+      test("a wait of none: nothing is judged, the work takes the reply", async () => {
         const { fixture, sessionId } = await workThread("running");
         const unwaiting = handler(undefined, logger, undefined, LIMITS, 0);
         await deliver(fixture, reply());

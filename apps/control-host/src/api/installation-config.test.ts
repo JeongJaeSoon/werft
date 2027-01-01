@@ -304,7 +304,7 @@ test("both the read and the save say whether this deployment can archive, and su
   expect(read.conversation_turns_at_once).toBe(16);
   expect(read.conversation_turns_reported_at).toBe("2026-12-08T03:00:00.000Z");
   rows = [];
-  const saved = await admin.change(owner, { session_archive_dry_run: false });
+  const saved = await admin.change(owner, { checkpoint_gc_dry_run: false });
   expect(saved.session_archive).toEqual(status);
   expect(saved.conversation_runtimes).toBe(0);
   expect(saved.conversation_turns_at_once).toBeNull();
@@ -464,7 +464,7 @@ test("[보안] package download hosts a workspace also allows directly are refus
           "free.example.test:443",
           "[FD00::15]:8443",
         ],
-        session_archive_dry_run: false,
+        checkpoint_gc_dry_run: false,
       }),
     ),
   ).toEqual({
@@ -508,9 +508,9 @@ test("a list saved before the overlap was refused stays: other settings still sa
     "cdn.example.test:443",
   ]);
   const answer = await admin.change(signInAdmin(), {
-    session_archive_dry_run: false,
+    checkpoint_gc_dry_run: false,
   });
-  expect(saves).toEqual([{ session_archive_dry_run: false }]);
+  expect(saves).toEqual([{ checkpoint_gc_dry_run: false }]);
   expect(answer.packages_redirect_overlaps).toEqual(["cdn.example.test:443"]);
 });
 

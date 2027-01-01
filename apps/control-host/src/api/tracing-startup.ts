@@ -7,7 +7,6 @@ import {
   telemetrySenderOf,
 } from "@werft-ai/db";
 import {
-  type IngestSizes,
   otlpLogOf,
   type StructuredLogger,
   type TracingSettings,
@@ -71,7 +70,6 @@ export const engineTo = ({
  */
 export function startTelemetryIngest(
   settings: Pick<TracingSettings, "ingest">,
-  installation: { ingestSizes: () => Promise<IngestSizes> },
   deps: {
     readonly db: Database;
     readonly pipeline: Pick<
@@ -100,7 +98,6 @@ export function startTelemetryIngest(
   const store = createPostgresTelemetryIngestStore(db);
   const listener = startIngestListener({
     settings,
-    sizes: installation.ingestSizes,
     authenticator: postgresAttemptAuthenticator(store),
     turns: postgresTurnTraceDirectory(store),
     ownProcesses: { serviceOf: (token) => telemetrySenderOf(db, token) },

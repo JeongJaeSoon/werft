@@ -338,18 +338,28 @@ jq -e '.worker_isolation_check | .state == "passed" and .checked_at != null and 
 jq -e '.docker_gate == null' <<<"$found" >/dev/null || fail "a release without Docker answers a Docker gate"
 pass
 
-# After terminate, the session's worker Pod, nonce Secret and workspace PVC
-# are gone.
+# After terminate, the scheduler's own passes end the session's worker Pod and
+# nonce Secret and leave its workspace PVC, which is not an hour old. A pass
+# told to take any age reclaims that PVC and no other.
 step reclaim
 # This session's alone: the Pod and PVC by its id, the nonce Secret by the
 # execution the Pod ran.
 [ -n "${execution:-}" ] || fail "no execution id on ${pod}"
 session_resources() {
-  kw get pods,pvc -l "werft.session-id=${sid}" "$@"
+  kw get pods -l "werft.session-id=${sid}" "$@"
   kw get secrets -l "werft.session-execution-id=${execution}" "$@"
 }
+claim_of() { kw get pvc -l "werft.session-id=$1" -o name; }
+# A session that stays, for a workspace the pass must leave.
+staying="$(post /v1/sessions "$body" | jq -r .session_id)"
+for _ in $(seq 1 180); do
+  [ -z "$(claim_of "$staying")" ] || break
+  sleep 1
+done
+[ -n "$(claim_of "$staying")" ] || fail "no workspace was made for ${staying} in 180s"
 echo "before terminate:"
 session_resources
+claim_of "$sid"
 revision="$(get "/v1/sessions/${sid}" | jq .revision)"
 post "/v1/sessions/${sid}/terminate" \
   "$(jq -nc --argjson r "$revision" '{expected_revision: $r, reason: "kind smoke"}')" | jq -c .
@@ -363,6 +373,31 @@ echo "after terminate:"
 session_resources 2>&1
 [ -z "$left" ] || fail "still there after 180s: $(echo "$left" | tr '\n' ' ')"
 get "/v1/sessions/${sid}" | jq -c '{status, admission_state}'
+in_scheduler() { k exec "deploy/${fullname}-scheduler" -- "$@"; }
+# shellcheck source=../../scripts/lib/scheduler-pass.sh
+. "$root/scripts/lib/scheduler-pass.sh"
+wait_scheduler_pass in_scheduler || fail "the scheduler runs no pass of its own"
+[ -n "$(claim_of "$sid")" ] || fail "a pass took a workspace less than an hour old"
+# The role's own passes hold the lock now and then; this one then did nothing.
+reclaimed=""
+for _ in $(seq 1 30); do
+  reclaimed="$(in_scheduler bun -e 'const { main } = await import("/app/apps/control-host/src/scheduler/main.ts");
+    const { skipped, workspacesReclaimed } = await main(process.env, { workspaceGcMinAgeSec: 0 });
+    console.log("reclaimed " + JSON.stringify(skipped ? null : workspacesReclaimed));' |
+    sed -n 's/^reclaimed //p')"
+  [ "$reclaimed" = null ] || break
+  sleep 2
+done
+echo "a pass at any age reclaimed ${reclaimed}"
+[ "$reclaimed" = "$(jq -nc --arg claim "$mounted" '[$claim]')" ] || fail "not ${mounted} alone"
+for _ in $(seq 1 60); do
+  [ -n "$(claim_of "$sid")" ] || break
+  sleep 1
+done
+[ -z "$(claim_of "$sid")" ] || fail "${mounted} is still there"
+[ -n "$(claim_of "$staying")" ] || fail "the workspace of ${staying} went too"
+post "/v1/sessions/${staying}/terminate" \
+  "$(get "/v1/sessions/${staying}" | jq -c '{expected_revision: .revision, reason: "kind smoke"}')" >/dev/null
 pass
 
 # With the audit log's copy on, the reconciler uploads rows under the key the

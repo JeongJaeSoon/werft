@@ -267,7 +267,7 @@ moved_calls() {
 psql_in "$project" -c "SET session_replication_role = replica" \
   -c "UPDATE model_calls SET ended_at = '${old_day} 12:00+00', recorded_at = '${old_day} 12:00+00' WHERE session_id = '${session}'" \
   -c "UPDATE turns SET created_at = '${old_day} 11:00+00' WHERE session_id = '${session}'" \
-  -c "INSERT INTO installation_config (key, value) VALUES ('session_archive_after_days', '30'), ('session_archive_dry_run', 'false')
+  -c "INSERT INTO installation_config (key, value) VALUES ('session_archiving', '{\"mode\":\"move\",\"after_days\":30}')
     ON CONFLICT (key) DO UPDATE SET value = excluded.value" </dev/null
 # The reconciler adds a day up and counts it again before it may move.
 for _ in $(seq 60); do

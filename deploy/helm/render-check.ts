@@ -3135,14 +3135,13 @@ for (const [label, args, want, passedThrough] of [
     }
   }
 }
-// The workspace GC age and the three switches reach migrate, to be named as
-// ignored, as their roles read them: the GC age as the scheduler did
-// (extraEnv, config.limits, then worker.workspace.gcMinAgeSec), the link
-// closing as the slack role did (extraEnv, then config.limits), the
-// reconciler dry run from its extraEnv alone and the checkpoint GC one from
-// checkpointGc.dryRun alone; the api's extraEnv reached none of them. The
-// scheduler and the CronJob get no values' line any more; an extraEnv line
-// is the operator's own.
+// The three switches reach migrate, to be named as ignored, as their roles
+// read them: the link closing as the slack role did (extraEnv, then
+// config.limits), the reconciler dry run from its extraEnv alone and the
+// checkpoint GC one from checkpointGc.dryRun alone; the api's extraEnv
+// reached none of them. The CronJob gets no values' line any more.
+// worker.workspace.gcMinAgeSec is no value of the chart any more: one still
+// set renders, and reaches nothing.
 {
   const SWITCH_NAMES = [
     "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC",
@@ -3150,8 +3149,8 @@ for (const [label, args, want, passedThrough] of [
     "RECONCILER_DRY_RUN",
     "SLACK_ROLE_CLOSE_LINKS",
   ];
-  for (const [label, args, want, roleWant] of [
-    ["unset", [], {}, { scheduler: undefined, checkpoint: undefined }],
+  for (const [label, args, want] of [
+    ["unset", [], {}],
     [
       "the chart values",
       [
@@ -3160,19 +3159,11 @@ for (const [label, args, want, passedThrough] of [
         "--set",
         "checkpointGc.dryRun=true",
       ],
-      {
-        EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "600",
-        CHECKPOINT_GC_DRY_RUN: "true",
-      },
-      { scheduler: undefined, checkpoint: undefined },
+      { CHECKPOINT_GC_DRY_RUN: "true" },
     ],
     [
       "role sources",
       [
-        "--set",
-        "worker.workspace.gcMinAgeSec=600",
-        "--set-json",
-        'scheduler.extraEnv={"EXECUTION_WORKSPACE_GC_MIN_AGE_SEC":0}',
         "--set-json",
         'slack.extraEnv={"SLACK_ROLE_CLOSE_LINKS":true}',
         "--set-json",
@@ -3180,35 +3171,17 @@ for (const [label, args, want, passedThrough] of [
         "--set-json",
         'api.extraEnv={"CHECKPOINT_GC_DRY_RUN":true,"SLACK_ROLE_CLOSE_LINKS":false}',
         "--set-json",
-        'config.limits={"EXECUTION_SLOT_LIMIT":10,"EXECUTION_WORKSPACE_GC_MIN_AGE_SEC":7200,"SLACK_ROLE_CLOSE_LINKS":false}',
+        'config.limits={"EXECUTION_SLOT_LIMIT":10,"SLACK_ROLE_CLOSE_LINKS":false}',
       ],
-      {
-        EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "0",
-        RECONCILER_DRY_RUN: "1",
-        SLACK_ROLE_CLOSE_LINKS: "true",
-      },
-      { scheduler: "0", checkpoint: undefined },
+      { RECONCILER_DRY_RUN: "1", SLACK_ROLE_CLOSE_LINKS: "true" },
     ],
     [
       "config.limits alone",
       [
         "--set-json",
-        'config.limits={"EXECUTION_SLOT_LIMIT":10,"EXECUTION_WORKSPACE_GC_MIN_AGE_SEC":7200,"SLACK_ROLE_CLOSE_LINKS":false,"RECONCILER_DRY_RUN":true}',
+        'config.limits={"EXECUTION_SLOT_LIMIT":10,"SLACK_ROLE_CLOSE_LINKS":false,"RECONCILER_DRY_RUN":true}',
       ],
-      {
-        EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "7200",
-        SLACK_ROLE_CLOSE_LINKS: "false",
-      },
-      { scheduler: undefined, checkpoint: undefined },
-    ],
-    [
-      "an explicit empty GC age",
-      [
-        "--set-json",
-        'scheduler.extraEnv={"EXECUTION_WORKSPACE_GC_MIN_AGE_SEC":""}',
-      ],
-      { EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "" },
-      { scheduler: "", checkpoint: undefined },
+      { SLACK_ROLE_CLOSE_LINKS: "false" },
     ],
   ] as const) {
     const manifests = render(["-f", ciDigests, ...args]);
@@ -3230,20 +3203,17 @@ for (const [label, args, want, passedThrough] of [
         );
       }
     }
-    // Kubernetes takes the last of two same-named entries, as the old
-    // roles did.
-    for (const [component, name, value] of [
-      ["scheduler", "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC", roleWant.scheduler],
-      ["checkpoint-gc", "CHECKPOINT_GC_DRY_RUN", roleWant.checkpoint],
+    for (const [component, name] of [
+      ["scheduler", "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC"],
+      ["checkpoint-gc", "CHECKPOINT_GC_DRY_RUN"],
     ] as const) {
       const env = envOf(component);
       if (env.length === 0) {
         errors.push(`carried switches (${label}): no ${component} rendered`);
       }
-      const got = env.filter((e) => e.name === name).at(-1)?.value;
-      if (got !== value) {
+      if (env.some((e) => e.name === name)) {
         errors.push(
-          `carried switches (${label}): ${component} ${name} is ${got}, not ${value}`,
+          `carried switches (${label}): ${component} is handed ${name}`,
         );
       }
     }

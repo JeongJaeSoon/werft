@@ -14,6 +14,7 @@ import {
   createPostgresSettingsTransferStore,
   type Database,
 } from "@werft-ai/db";
+import { WORKSPACES_KEPT_KEY } from "@werft-ai/db/retired-config";
 import {
   acting,
   idOf,
@@ -34,6 +35,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { egressDestinationServiceOf } from "../api/egress/egress-destination-routes.ts";
+import { FIXED_SETTINGS } from "./retired-settings.ts";
 import { SETTING_SECTIONS, TRANSFER_DEFINITIONS } from "./settings.ts";
 import { wireSettingsTransfer } from "./settings-transfer.ts";
 
@@ -229,6 +231,7 @@ const SPELLED: Record<string, unknown> = {
   packages_redirect_hosts: ["cdn.example.com:443"],
   budget_time_zone: "Asia/Seoul",
   session_cleanup_after_days: 60,
+  session_archiving: { mode: "move", after_days: 90 },
   parked_request_ttl_sec: 600_000,
 };
 const EVERY_SETTING = Object.fromEntries(
@@ -655,6 +658,43 @@ describe("an import", () => {
       .connections as Document;
     expect(fresh).toBeDefined();
     expect(kept).toEqual(before.connections as Document);
+  });
+
+  test("a file exported by v0.10.0 is read: the archive settings become one, and each setting gone since is named and left", async () => {
+    const gone = Object.entries(FIXED_SETTINGS).map(
+      ([id, value]) => [id, value + 1] as const,
+    );
+    const file = {
+      version: 2,
+      settings: {
+        ...Object.fromEntries(gone),
+        session_archive_after_days: 90,
+        session_archive_dry_run: false,
+        worker_idle_sec: 300,
+      },
+    };
+    const plan = await planOf(target, target.owner, file);
+    await imported(target, target.owner, file);
+    expect(names(plan.add).sort()).toEqual([
+      "setting:session_archiving",
+      "setting:worker_idle_sec",
+    ]);
+    expect(
+      plan.leave.map(({ id, reason }) => `${id}: ${reason}`).sort(),
+    ).toEqual(gone.map(([id]) => `${id}: unknown`).sort());
+    expect((await exported(target, target.owner)).settings).toEqual({
+      session_archiving: { mode: "move", after_days: 90 },
+      worker_idle_sec: 300,
+    });
+  });
+
+  test("values earlier releases saved for settings gone since are in no export", async () => {
+    for (const key of [...Object.keys(FIXED_SETTINGS), WORKSPACES_KEPT_KEY]) {
+      await target.db.execute(
+        sql`INSERT INTO installation_config (key, value) VALUES (${key}, '7'::jsonb)`,
+      );
+    }
+    expect((await exported(target, target.owner)).settings ?? {}).toEqual({});
   });
 
   test("a setting only the primary owner changes is left out for an owner", async () => {

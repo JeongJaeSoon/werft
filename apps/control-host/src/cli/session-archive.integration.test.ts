@@ -48,8 +48,10 @@ integration("moving old model calls on PostgreSQL", () => {
     db = drizzle(pool, { schema }) as unknown as Database;
     await schema.markDeletionsReplayed(db, await schema.servedBy(db));
     const config = createPostgresInstallationConfigStore(db);
-    await config.importValue("session_archive_after_days", 30);
-    await config.importValue("session_archive_dry_run", false);
+    await config.importValue("session_archiving", {
+      mode: "move",
+      after_days: 30,
+    });
     const workspaceId = randomUUID();
     await db
       .insert(schema.workspaces)
