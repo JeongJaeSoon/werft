@@ -151,8 +151,9 @@ export async function toldTalkBefore(
           { ...deps, earlier: deps.earlier },
           { ...ask, sources: rests ?? ask.sources },
         );
-  const text = [talk?.text, work?.text].filter(Boolean).join("\n\n");
-  if (text === "") return nothing;
+  const text = talk?.text ?? "";
+  const earlier = work?.earlier ?? [];
+  if (text === "" && earlier.length === 0) return nothing;
   const sources = work?.sources ?? rests;
   const { direct, inherited } = sourceSetOf(sources);
   const posts = storedSourceSet({
@@ -164,6 +165,7 @@ export async function toldTalkBefore(
       text,
       direct: posts?.direct ?? [],
       ...(!reads.open && { folders: work?.folders ?? [] }),
+      ...(earlier.length > 0 && { earlier }),
     },
     sources,
     staysPrivate:

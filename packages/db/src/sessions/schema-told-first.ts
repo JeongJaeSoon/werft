@@ -6,6 +6,7 @@ export type TalkGiven = {
   text: string;
   direct: readonly unknown[];
   folders?: readonly string[];
+  earlier?: readonly { session_id: string; text: string }[];
 };
 
 /**

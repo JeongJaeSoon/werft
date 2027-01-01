@@ -16720,7 +16720,8 @@
               "session_request",
               "later_request",
               "copied_request",
-              "source_emptied"
+              "source_emptied",
+              "earlier_thread"
             ]
           },
           "slack_late_answers": {
@@ -17642,7 +17643,8 @@
               "session_request",
               "later_request",
               "copied_request",
-              "source_emptied"
+              "source_emptied",
+              "earlier_thread"
             ]
           },
           "slack_late_answers": {
@@ -18286,7 +18288,8 @@
                       "session_request",
                       "later_request",
                       "copied_request",
-                      "source_emptied"
+                      "source_emptied",
+                      "earlier_thread"
                     ]
                   },
                   "occurred_at": {
@@ -18425,7 +18428,8 @@
                       "session_request",
                       "later_request",
                       "copied_request",
-                      "source_emptied"
+                      "source_emptied",
+                      "earlier_thread"
                     ]
                   },
                   "occurred_at": {
@@ -18577,7 +18581,8 @@
                       "session_request",
                       "later_request",
                       "copied_request",
-                      "source_emptied"
+                      "source_emptied",
+                      "earlier_thread"
                     ]
                   },
                   "occurred_at": {
@@ -18724,7 +18729,8 @@
                       "session_request",
                       "later_request",
                       "copied_request",
-                      "source_emptied"
+                      "source_emptied",
+                      "earlier_thread"
                     ]
                   },
                   "occurred_at": {
@@ -18813,7 +18819,8 @@
                       "session_request",
                       "later_request",
                       "copied_request",
-                      "source_emptied"
+                      "source_emptied",
+                      "earlier_thread"
                     ]
                   },
                   "occurred_at": {
@@ -18941,7 +18948,8 @@
                       "session_request",
                       "later_request",
                       "copied_request",
-                      "source_emptied"
+                      "source_emptied",
+                      "earlier_thread"
                     ]
                   },
                   "occurred_at": {
@@ -19145,7 +19153,8 @@
                       "session_request",
                       "later_request",
                       "copied_request",
-                      "source_emptied"
+                      "source_emptied",
+                      "earlier_thread"
                     ]
                   },
                   "occurred_at": {
@@ -19271,7 +19280,8 @@
                       "session_request",
                       "later_request",
                       "copied_request",
-                      "source_emptied"
+                      "source_emptied",
+                      "earlier_thread"
                     ]
                   },
                   "occurred_at": {
@@ -22827,7 +22837,8 @@
                         "session_request",
                         "later_request",
                         "copied_request",
-                        "source_emptied"
+                        "source_emptied",
+                        "earlier_thread"
                       ]
                     },
                     "slack_late_answers": {
@@ -56396,7 +56407,7 @@
             }
           },
           "withheld": {
-            "description": "Why some of the session's files, these or those of its messages, are given to nobody: the request they came of was deleted in Slack, or it is not known any more. `session_request`: the message that started the session, which takes all of them. `later_request`: one that came after. `copied_request`: one of the session this one was copied from. `source_emptied`: the session this one was copied from, or was handed its work by, is emptied, so nothing says what the files it brought came of. Null when every file is given. Absent from a server older than the field.",
+            "description": "Why some of the session's files, these or those of its messages, are given to nobody: the request they came of was deleted in Slack, it is not known any more, or the conversation they are from is hidden or deleted. `session_request`: the message that started the session, which takes all of them. `later_request`: one that came after. `copied_request`: one of the session this one was copied from. `source_emptied`: the session this one was copied from, or was handed its work by, is emptied, so nothing says what the files it brought came of. `earlier_thread`: an earlier thread the session goes on from, which handed it the files, is hidden or deleted. Null when every file is given. Absent from a server older than the field.",
             "anyOf": [
               {
                 "type": "string",
@@ -56404,7 +56415,8 @@
                   "session_request",
                   "later_request",
                   "copied_request",
-                  "source_emptied"
+                  "source_emptied",
+                  "earlier_thread"
                 ]
               },
               {
@@ -56631,7 +56643,8 @@
                                     "session_request",
                                     "later_request",
                                     "copied_request",
-                                    "source_emptied"
+                                    "source_emptied",
+                                    "earlier_thread"
                                   ]
                                 },
                                 "files": {
@@ -93078,7 +93091,8 @@
                         "session_request",
                         "later_request",
                         "copied_request",
-                        "source_emptied"
+                        "source_emptied",
+                        "earlier_thread"
                       ]
                     },
                     "slack_late": {
@@ -94466,7 +94480,8 @@
                         "session_request",
                         "later_request",
                         "copied_request",
-                        "source_emptied"
+                        "source_emptied",
+                        "earlier_thread"
                       ]
                     }
                   },

@@ -41,6 +41,7 @@ type Row = {
     sha256: string;
     key: string;
     version: string | null;
+    from: string[] | null;
   }[];
 };
 
@@ -57,7 +58,7 @@ export function createPostgresEarlierWork(db: Database): EarlierWorkStore {
           ARRAY(SELECT DISTINCT unnest(t.memory_folder_ids)::text FROM turns t
             WHERE t.session_id = s.id AND t.started_at IS NOT NULL
               AND t.memory_access IS DISTINCT FROM 'off') AS folders,
-          (SELECT t.talk_before - 'text' FROM turns t
+          (SELECT t.talk_before - 'text' - 'earlier' FROM turns t
             WHERE t.session_id = s.id AND t.sequence = 1) AS given,
           -- Opened with no reading of its person's words, nor from a draft.
           COALESCE(s.task_interpretation->>'doneWhen' = ${REQUEST_DONE_WHEN}
@@ -69,7 +70,10 @@ export function createPostgresEarlierWork(db: Database): EarlierWorkStore {
             WHERE r.session_id = s.id) AS told_of_work,
           COALESCE((SELECT jsonb_agg(jsonb_build_object('turn', f.turn,
               'path', f.path, 'bytes', f.bytes, 'sha256', f.sha256,
-              'key', f.object_key, 'version', f.object_version)
+              'key', f.object_key, 'version', f.object_version,
+              'from', (SELECT m.from_session_ids FROM message_files m
+                WHERE m.session_id = s.id AND m.sha256 = f.sha256
+                  AND m.from_session_ids IS NOT NULL LIMIT 1))
               ORDER BY f.turn DESC, f.position)
             FROM (SELECT DISTINCT ON (h.path) h.turn_sequence AS turn, h.*
               FROM session_sent_files h
@@ -129,9 +133,17 @@ export function createPostgresEarlierWork(db: Database): EarlierWorkStore {
             : null,
           foundBySearch: made.found_by_search,
           files: made.files.flatMap(
-            ({ turn, path, bytes, sha256, key, version }) =>
+            ({ turn, path, bytes, sha256, key, version, from }) =>
               (withheld.turn(turn) ?? withheld.output(path, { turn })) === null
-                ? [{ path, bytes, sha256, object: { key, version } }]
+                ? [
+                    {
+                      path,
+                      bytes,
+                      sha256,
+                      object: { key, version },
+                      fromSessionIds: [sessionId, ...(from ?? [])],
+                    },
+                  ]
                 : [],
           ),
         });

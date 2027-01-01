@@ -95,17 +95,25 @@ export type ReadBefore = {
 
 export const toldTalkSchema = z
   .object({
-    text: z.string().min(1),
+    // Empty for one of earlier threads alone.
+    text: z.string(),
     // Read by isStoredSourceSet.
     direct: z.array(z.unknown()),
     folders: z.array(z.uuid()).optional(),
+    earlier: z
+      .array(
+        z.object({ session_id: z.uuid(), text: z.string().min(1) }).strict(),
+      )
+      .min(1)
+      .optional(),
   })
-  .strict();
+  .strict()
+  .refine(({ text, earlier }) => text !== "" || earlier !== undefined);
 
 /**
- * What was said in a DM's talk before a message, word for word, and what its
- * earlier threads came to; `direct`, the messages and answers those words are
- * of: kept beside the turn's own message, and told and shown no more once one
+ * What was said in a DM's talk before a message, word for word, and in
+ * `earlier` what each of its earlier threads came to, apart so that it goes
+ * with that thread; `direct`, the messages and answers those words are of: kept beside the turn's own message, and told and shown no more once one
  * of them is deleted. `folders`: the thread was given no more than this and
  * its person's words, and these are the folders of memory it is made of.
  */
@@ -113,6 +121,7 @@ export type ToldTalk = {
   text: string;
   direct: StoredSourceSet["direct"];
   folders?: string[];
+  earlier?: { session_id: string; text: string }[];
 };
 
 /** An author Slack is asked about, and the channels their posts are in. */

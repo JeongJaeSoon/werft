@@ -15186,7 +15186,7 @@ export interface components {
              * @description Present when `files`, `unread_files`, `sent_files` or `unsent_files` leaves out a file that is given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why. Absent otherwise, and from a server before the field.
              * @enum {string}
              */
-            files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied";
+            files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied" | "earlier_thread";
             /** @description The answers of the turn that were not posted to Slack, as a day had passed since each was given: those the agent gave on its own after the turn ended (`after_turn`), and in a direct message the turn's own answer too. These are the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field. */
             slack_late_answers?: string[];
             /**
@@ -15437,7 +15437,7 @@ export interface components {
              * @description Present when `files`, `unread_files`, `sent_files` or `unsent_files` leaves out a file that is given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why. Absent otherwise, and from a server before the field.
              * @enum {string}
              */
-            files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied";
+            files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied" | "earlier_thread";
             /** @description The answers of the turn that were not posted to Slack, as a day had passed since each was given: those the agent gave on its own after the turn ended (`after_turn`), and in a direct message the turn's own answer too. These are the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field. */
             slack_late_answers?: string[];
             /**
@@ -15593,7 +15593,7 @@ export interface components {
                  * @description Present on an event of a turn whose files are given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why: what its tools were told and returned is left out. An `assistant` or `tool_use` with a tool call keeps that call's `id` and `name`, with an empty `input`, and the agent's own `text`; one a subagent wrote keeps no `text`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `question` of `kind` `permission` keeps an empty `input`, and one the agent asked in words stays as it is; a `system` event of `workspace_paths_not_restored` names no path, and one of `unattended_refusal` gives no `reason`. Absent otherwise, and from a server older than the field.
                  * @enum {string}
                  */
-                files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied";
+                files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied" | "earlier_thread";
                 /**
                  * Format: date-time
                  * @description When the event happened: for an engine event, when the worker published it; for a control-plane event, when the control plane recorded it. A new event is stamped no earlier than the one before it in `id` order; events stored before that rule may still go back. Order and resume by `id`, not by this time: events can share it.
@@ -15644,7 +15644,7 @@ export interface components {
                  * @description Present on an event of a turn whose files are given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why: what its tools were told and returned is left out. An `assistant` or `tool_use` with a tool call keeps that call's `id` and `name`, with an empty `input`, and the agent's own `text`; one a subagent wrote keeps no `text`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `question` of `kind` `permission` keeps an empty `input`, and one the agent asked in words stays as it is; a `system` event of `workspace_paths_not_restored` names no path, and one of `unattended_refusal` gives no `reason`. Absent otherwise, and from a server older than the field.
                  * @enum {string}
                  */
-                files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied";
+                files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied" | "earlier_thread";
                 /**
                  * Format: date-time
                  * @description When the event happened: for an engine event, when the worker published it; for a control-plane event, when the control plane recorded it. A new event is stamped no earlier than the one before it in `id` order; events stored before that rule may still go back. Order and resume by `id`, not by this time: events can share it.
@@ -15696,7 +15696,7 @@ export interface components {
                  * @description Present on an event of a turn whose files are given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why: what its tools were told and returned is left out. An `assistant` or `tool_use` with a tool call keeps that call's `id` and `name`, with an empty `input`, and the agent's own `text`; one a subagent wrote keeps no `text`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `question` of `kind` `permission` keeps an empty `input`, and one the agent asked in words stays as it is; a `system` event of `workspace_paths_not_restored` names no path, and one of `unattended_refusal` gives no `reason`. Absent otherwise, and from a server older than the field.
                  * @enum {string}
                  */
-                files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied";
+                files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied" | "earlier_thread";
                 /**
                  * Format: date-time
                  * @description When the event happened: for an engine event, when the worker published it; for a control-plane event, when the control plane recorded it. A new event is stamped no earlier than the one before it in `id` order; events stored before that rule may still go back. Order and resume by `id`, not by this time: events can share it.
@@ -15743,7 +15743,7 @@ export interface components {
                  * @description Present on an event of a turn whose files are given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why: what its tools were told and returned is left out. An `assistant` or `tool_use` with a tool call keeps that call's `id` and `name`, with an empty `input`, and the agent's own `text`; one a subagent wrote keeps no `text`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `question` of `kind` `permission` keeps an empty `input`, and one the agent asked in words stays as it is; a `system` event of `workspace_paths_not_restored` names no path, and one of `unattended_refusal` gives no `reason`. Absent otherwise, and from a server older than the field.
                  * @enum {string}
                  */
-                files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied";
+                files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied" | "earlier_thread";
                 /**
                  * Format: date-time
                  * @description When the event happened: for an engine event, when the worker published it; for a control-plane event, when the control plane recorded it. A new event is stamped no earlier than the one before it in `id` order; events stored before that rule may still go back. Order and resume by `id`, not by this time: events can share it.
@@ -15772,7 +15772,7 @@ export interface components {
                  * @description Present on an event of a turn whose files are given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why: what its tools were told and returned is left out. An `assistant` or `tool_use` with a tool call keeps that call's `id` and `name`, with an empty `input`, and the agent's own `text`; one a subagent wrote keeps no `text`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `question` of `kind` `permission` keeps an empty `input`, and one the agent asked in words stays as it is; a `system` event of `workspace_paths_not_restored` names no path, and one of `unattended_refusal` gives no `reason`. Absent otherwise, and from a server older than the field.
                  * @enum {string}
                  */
-                files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied";
+                files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied" | "earlier_thread";
                 /**
                  * Format: date-time
                  * @description When the event happened: for an engine event, when the worker published it; for a control-plane event, when the control plane recorded it. A new event is stamped no earlier than the one before it in `id` order; events stored before that rule may still go back. Order and resume by `id`, not by this time: events can share it.
@@ -15814,7 +15814,7 @@ export interface components {
                  * @description Present on an event of a turn whose files are given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why: what its tools were told and returned is left out. An `assistant` or `tool_use` with a tool call keeps that call's `id` and `name`, with an empty `input`, and the agent's own `text`; one a subagent wrote keeps no `text`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `question` of `kind` `permission` keeps an empty `input`, and one the agent asked in words stays as it is; a `system` event of `workspace_paths_not_restored` names no path, and one of `unattended_refusal` gives no `reason`. Absent otherwise, and from a server older than the field.
                  * @enum {string}
                  */
-                files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied";
+                files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied" | "earlier_thread";
                 /**
                  * Format: date-time
                  * @description When the event happened: for an engine event, when the worker published it; for a control-plane event, when the control plane recorded it. A new event is stamped no earlier than the one before it in `id` order; events stored before that rule may still go back. Order and resume by `id`, not by this time: events can share it.
@@ -15874,7 +15874,7 @@ export interface components {
                  * @description Present on an event of a turn whose files are given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why: what its tools were told and returned is left out. An `assistant` or `tool_use` with a tool call keeps that call's `id` and `name`, with an empty `input`, and the agent's own `text`; one a subagent wrote keeps no `text`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `question` of `kind` `permission` keeps an empty `input`, and one the agent asked in words stays as it is; a `system` event of `workspace_paths_not_restored` names no path, and one of `unattended_refusal` gives no `reason`. Absent otherwise, and from a server older than the field.
                  * @enum {string}
                  */
-                files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied";
+                files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied" | "earlier_thread";
                 /**
                  * Format: date-time
                  * @description When the event happened: for an engine event, when the worker published it; for a control-plane event, when the control plane recorded it. A new event is stamped no earlier than the one before it in `id` order; events stored before that rule may still go back. Order and resume by `id`, not by this time: events can share it.
@@ -15910,7 +15910,7 @@ export interface components {
                  * @description Present on an event of a turn whose files are given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why: what its tools were told and returned is left out. An `assistant` or `tool_use` with a tool call keeps that call's `id` and `name`, with an empty `input`, and the agent's own `text`; one a subagent wrote keeps no `text`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `question` of `kind` `permission` keeps an empty `input`, and one the agent asked in words stays as it is; a `system` event of `workspace_paths_not_restored` names no path, and one of `unattended_refusal` gives no `reason`. Absent otherwise, and from a server older than the field.
                  * @enum {string}
                  */
-                files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied";
+                files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied" | "earlier_thread";
                 /**
                  * Format: date-time
                  * @description When the event happened: for an engine event, when the worker published it; for a control-plane event, when the control plane recorded it. A new event is stamped no earlier than the one before it in `id` order; events stored before that rule may still go back. Order and resume by `id`, not by this time: events can share it.
@@ -16879,7 +16879,7 @@ export interface components {
                      * @description Present when `files`, `unread_files`, `sent_files` or `unsent_files` leaves out a file that is given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why. Absent otherwise, and from a server before the field.
                      * @enum {string}
                      */
-                    files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied";
+                    files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied" | "earlier_thread";
                     /** @description The answers of the turn that were not posted to Slack, as a day had passed since each was given: those the agent gave on its own after the turn ended (`after_turn`), and in a direct message the turn's own answer too. These are the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field. */
                     slack_late_answers?: string[];
                     /**
@@ -23267,8 +23267,8 @@ export interface components {
                 /** @description Its line count when it is text. Null for a binary or omitted file and for one its checkpoint did not count. Absent from a server older than the field. */
                 lines?: number | null;
             }[];
-            /** @description Why some of the session's files, these or those of its messages, are given to nobody: the request they came of was deleted in Slack, or it is not known any more. `session_request`: the message that started the session, which takes all of them. `later_request`: one that came after. `copied_request`: one of the session this one was copied from. `source_emptied`: the session this one was copied from, or was handed its work by, is emptied, so nothing says what the files it brought came of. Null when every file is given. Absent from a server older than the field. */
-            withheld?: ("session_request" | "later_request" | "copied_request" | "source_emptied") | null;
+            /** @description Why some of the session's files, these or those of its messages, are given to nobody: the request they came of was deleted in Slack, it is not known any more, or the conversation they are from is hidden or deleted. `session_request`: the message that started the session, which takes all of them. `later_request`: one that came after. `copied_request`: one of the session this one was copied from. `source_emptied`: the session this one was copied from, or was handed its work by, is emptied, so nothing says what the files it brought came of. `earlier_thread`: an earlier thread the session goes on from, which handed it the files, is hidden or deleted. Null when every file is given. Absent from a server older than the field. */
+            withheld?: ("session_request" | "later_request" | "copied_request" | "source_emptied" | "earlier_thread") | null;
         };
         UploadFileResponse: {
             id: string;
@@ -23306,7 +23306,7 @@ export interface components {
                     /** @description How many of `more_files` are left out because they are given to nobody, and why, as `withheld` of `GET /v1/sessions/{id}/outputs` says. Null when none is. Absent from a server older than the field. */
                     withheld?: {
                         /** @enum {string} */
-                        reason: "session_request" | "later_request" | "copied_request" | "source_emptied";
+                        reason: "session_request" | "later_request" | "copied_request" | "source_emptied" | "earlier_thread";
                         files: number;
                     } | null;
                 } | null;
@@ -30312,7 +30312,7 @@ export interface components {
                     state: "ready" | "preparing" | "too_large" | "missing";
                 }[];
                 /** @enum {string} */
-                files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied";
+                files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied" | "earlier_thread";
                 /** @constant */
                 slack_late?: true;
             } | {
@@ -30606,7 +30606,7 @@ export interface components {
                     state: "ready" | "preparing" | "too_large" | "missing";
                 }[];
                 /** @enum {string} */
-                files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied";
+                files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied" | "earlier_thread";
             } | {
                 /** @constant */
                 kind: "request";

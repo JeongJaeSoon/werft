@@ -285,7 +285,7 @@ describe("moving a message of the talk", () => {
       kind: "new_thread",
     });
     const { rows } = await client.query(
-      `SELECT f.name, t.talk_before->>'text' LIKE '%Result: made it%' AS told
+      `SELECT f.name, t.talk_before->'earlier'->0->>'text' LIKE '%Result: made it%' AS told
        FROM conversation_topics th
        JOIN message_files f ON f.session_id = th.session_id
        JOIN turns t ON t.session_id = th.session_id AND t.sequence = 1

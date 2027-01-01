@@ -55,13 +55,35 @@ const whyOfTurn = (
 ): FilesWithheld | null =>
   own.all ?? (own[of].has(turn) ? "later_request" : null);
 
+/** Why a turn's message goes with its files, or the one of them alone. */
+const whyOfMessage = (
+  { own, session }: Judged,
+  turn: number,
+  fileId?: string,
+): FilesWithheld | null =>
+  whyOfTurn(own, turn, "messages") ??
+  (fileId !== undefined &&
+  session.uploads.some(({ id, hidden }) => hidden && id === fileId)
+    ? "earlier_thread"
+    : null);
+
 /** Null when no file of the session is withheld, as of most. */
 async function judged(db: Database, sessionId: string): Promise<Judged | null> {
   const session = await requestsOf(db, sessionId);
   if (session === null) return null;
   const deleted = await deletedIn(db, session);
   const own = judgeTurns(session, deleted);
-  if (own.turns.size === 0 && own.all === null && session.copied === null) {
+  const earlier =
+    session.uploads.some(({ hidden }) => hidden) ||
+    session.origins.some(
+      ({ scope, place }) => scope === "sent" && place === null,
+    );
+  if (
+    own.turns.size === 0 &&
+    own.all === null &&
+    session.copied === null &&
+    !earlier
+  ) {
     return null;
   }
   const revisions = await revisionsOf(db, session);
@@ -197,17 +219,17 @@ async function whyOfTurns(
   found: Judged,
 ): Promise<FilesWithheld[]> {
   const { session, own, held } = found;
-  const rows = rowsOf<{ turn: number; path: string | null }>(
+  const rows = rowsOf<{ turn: number; path: string | null; id: string }>(
     await db.execute(sql`
-      SELECT DISTINCT m.turn_sequence AS turn, NULL AS path FROM message_files m
+      SELECT m.turn_sequence AS turn, NULL AS path, m.id FROM message_files m
       WHERE m.session_id = ${session.id}::uuid AND m.turn_sequence IS NOT NULL
-      UNION SELECT f.turn_sequence, f.path FROM session_sent_files f
+      UNION SELECT f.turn_sequence, f.path, f.id::text FROM session_sent_files f
       WHERE f.session_id = ${session.id}::uuid`),
   );
   return rows.flatMap(
-    ({ turn, path }) =>
+    ({ turn, path, id }) =>
       (path === null
-        ? whyOfTurn(own, turn, "messages")
+        ? whyOfMessage(found, turn, id)
         : (whyOfTurn(own, turn) ?? outputWithheld(held, path, { turn }))) ?? [],
   );
 }
@@ -222,7 +244,7 @@ const answerOf = (found: Judged | null): Answer =>
   found === null
     ? NONE
     : {
-        message: (sequence) => whyOfTurn(found.own, sequence, "messages"),
+        message: (sequence, fileId) => whyOfMessage(found, sequence, fileId),
         turn: (sequence) => whyOfTurn(found.own, sequence),
         output: (path, of) => outputWithheld(found.held, path, of),
       };
@@ -307,6 +329,14 @@ export async function withoutWithheldFiles<
       why.push(message);
       delete shown.files;
       delete shown.unread_files;
+    }
+    const attached = shown.files?.filter(
+      ({ id }) => withheld.message(turn, id) === null,
+    );
+    if (attached && attached.length < (shown.files?.length ?? 0)) {
+      why.push("earlier_thread");
+      if (attached.length > 0) shown.files = attached;
+      else delete shown.files;
     }
     const given = ({ path }: { path: string }) => {
       const reason = own ?? withheld.output(path, { turn });

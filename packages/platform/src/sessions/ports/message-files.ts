@@ -13,6 +13,8 @@ export type NewMessageFile = MessageFileOwner & {
    * over; null for an upload.
    */
   from?: HandedFile["object"] | null;
+  /** The earlier threads it is from; none for a file of the person's own. */
+  fromSessionIds?: string[];
 };
 
 /** A file of a message one of the session's turns took. */

@@ -142,7 +142,10 @@ async function startOf(sessionId: string) {
     found_by_search: unknown;
     files: string[] | null;
   }>(
-    `SELECT t.talk_before->>'text' AS talk, s.closed_to_guests,
+    `SELECT NULLIF(concat_ws(E'\\n', t.talk_before->>'text',
+         t.talk_before->'earlier'->0->>'text',
+         t.talk_before->'earlier'->1->>'text',
+         t.talk_before->'earlier'->2->>'text'), '') AS talk, s.closed_to_guests,
        s.told_channel_ids, s.stays_private, s.found_by_search,
        (SELECT array_agg(f.name || ' ' || f.from_key ORDER BY f.position)
          FROM message_files f WHERE f.session_id = s.id) AS files

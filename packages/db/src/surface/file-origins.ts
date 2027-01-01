@@ -8,6 +8,7 @@ import { readEach, readOfSession, rowsOfEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import {
   directKeysOf,
+  fromHiddenThread,
   fromSessions,
   fromTurns,
   goesOnFrom,
@@ -97,8 +98,16 @@ export type SessionRequests = {
    * (`session_file_origins`).
    */
   origins: readonly Origin[];
-  /** What was in the files sent from the console, by the turn they went to. */
-  uploads: readonly { turn: number; sha256: string }[];
+  /**
+   * What was in the files sent from the console, by the turn they went to, and
+   * in those of earlier threads, `hidden` while one of these is.
+   */
+  uploads: readonly {
+    id: string;
+    turn: number;
+    sha256: string;
+    hidden: boolean;
+  }[];
   handed: {
     by: SessionRequests | null;
     turn: number;
@@ -314,7 +323,9 @@ const originsOf = readOfSession<Origin>(
 // An empty file is like any other empty one: it tells nothing of either.
 const uploadsOf = readOfSession<SessionRequests["uploads"][number]>(
   (id) => sql`
-      SELECT m.turn_sequence AS turn, m.sha256 FROM message_files m
+      SELECT m.id, m.turn_sequence AS turn, m.sha256,
+        ${fromHiddenThread(sql`m`)} AS hidden
+      FROM message_files m
       WHERE m.session_id = ${id} AND m.bytes > 0`,
 );
 
@@ -715,12 +726,18 @@ const takenBy = (session: SessionRequests, revisions: Revisions) =>
 
 /** The same reason, as a copy of the session has it. */
 const asCopied = (why: FilesWithheld): FilesWithheld =>
-  why === "source_emptied" ? why : "copied_request";
+  ofNoRequest(why) ? why : "copied_request";
+
+/** Of no request that was deleted: the same wherever it is copied to. */
+const ofNoRequest = (why: FilesWithheld) =>
+  why === "source_emptied" || why === "earlier_thread";
 
 /** Of the files attached to messages: what was in those that go, and stay. */
 type Attached = {
   /** With the first turn that had it. */
   gone: ReadonlyMap<string, number>;
+  /** Those of them from an earlier thread that is hidden or deleted. */
+  earlier: ReadonlySet<string>;
   stands: ReadonlySet<string>;
   /** The first turn that had one that goes, of content nobody knows. */
   unread: number | null;
@@ -736,6 +753,7 @@ function attachedOf(
     ? attachedOf(session.copied.from, deleted, told || knownHere(session))
     : null;
   const gone = new Map([...(from?.gone.keys() ?? [])].map((sha) => [sha, 0]));
+  const earlier = new Set(from?.earlier);
   const stands = new Set(from?.stands);
   const goes = (sha256: string, since: number) =>
     gone.set(sha256, Math.min(since, gone.get(sha256) ?? since));
@@ -750,8 +768,11 @@ function attachedOf(
   );
   let unread = from?.unread == null ? null : 0;
   for (const { scope, place, fileId, sha256 } of session.origins) {
-    if (sha256 === null || place === null) continue;
-    if (deleted(place)) {
+    if (sha256 === null) continue;
+    if (place === null) {
+      earlier.add(sha256);
+      goes(sha256, 0);
+    } else if (deleted(place)) {
       const since =
         session.turns.find(({ places }) => places.includes(place))?.sequence ??
         0;
@@ -760,11 +781,13 @@ function attachedOf(
     } else if (scope === "given") stands.add(sha256);
   }
   const { all, messages } = judgeTurns(session, deleted, told);
-  for (const { turn, sha256 } of session.uploads) {
-    if (all === "session_request" || messages.has(turn)) goes(sha256, turn);
+  for (const { turn, sha256, hidden } of session.uploads) {
+    if (hidden) earlier.add(sha256);
+    if (hidden || all === "session_request" || messages.has(turn))
+      goes(sha256, turn);
     else stands.add(sha256);
   }
-  return { gone, stands, unread };
+  return { gone, earlier, stands, unread };
 }
 
 /** What a copy was given of files a deleted request made. */
@@ -848,7 +871,7 @@ function takenOf(
       [...gone].flatMap(([{ sha256 }, why]) =>
         sha256 === null || stands.has(sha256)
           ? []
-          : [[sha256, why === "source_emptied" ? why : "later_request"]],
+          : [[sha256, ofNoRequest(why) ? why : "later_request"]],
       ),
     ),
     written,
@@ -913,7 +936,10 @@ export function heldOutputs(
     }
     for (const [sha256, turn] of attached.gone) {
       if (turn <= to && !others.has(sha256) && !contents.has(sha256)) {
-        contents.set(sha256, "later_request");
+        contents.set(
+          sha256,
+          attached.earlier.has(sha256) ? "earlier_thread" : "later_request",
+        );
       }
     }
     for (const { path, sha256 } of outputs) {
@@ -924,8 +950,11 @@ export function heldOutputs(
         if (sha256 !== null) others.add(sha256);
         continue;
       }
-      const emptied = (moved ?? paths.get(path)?.why) === "source_emptied";
-      const why = !theirs && emptied ? "source_emptied" : "later_request";
+      const was = moved ?? paths.get(path)?.why;
+      const why =
+        !theirs && was !== undefined && ofNoRequest(was)
+          ? was
+          : "later_request";
       if (!paths.has(path)) paths.set(path, { why, since: from });
       if (sha256 !== null && !others.has(sha256) && moved === undefined) {
         contents.set(sha256, why);
@@ -1026,6 +1055,23 @@ async function writeOrigins(
         ELSE ARRAY(SELECT DISTINCT unnest(o.outputs || EXCLUDED.outputs)
           ORDER BY 1) END`);
 }
+
+/** Keeps what was in files of earlier threads, whose rows were deleted. */
+export const keepEarlierFiles = (
+  db: Database,
+  workspaceId: string,
+  files: readonly { sessionId: string; sha256: string }[],
+): Promise<void> =>
+  writeOrigins(
+    db,
+    workspaceId,
+    files.map(({ sessionId, sha256 }) => ({
+      session_id: sessionId,
+      place: null,
+      scope: "sent",
+      file_sha256: sha256,
+    })),
+  );
 
 /**
  * Keeps, for each session copied from this one or given work by it, what is

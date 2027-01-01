@@ -28,6 +28,7 @@ import {
   emptyAchievementsOf,
   emptyFailuresOf,
   endWorkspaceRetention,
+  forgetEarlierThreads,
   forgetFilesOfInputs,
   insertSystemReceipt,
   lockSessionForControl,
@@ -43,7 +44,7 @@ import {
   placeOfHidden,
   withdrawalOf,
 } from "./conversation-hiding.ts";
-import { keepFileOrigins } from "./file-origins.ts";
+import { keepEarlierFiles, keepFileOrigins } from "./file-origins.ts";
 import {
   codeChannelsOf,
   type HidingPlace,
@@ -189,6 +190,13 @@ async function deleteAround(
 ): Promise<void> {
   const { workspaceId, thread } = place;
   const topics = topicsWithCodeChannelsAt(place);
+  const handedOn = await forgetEarlierThreads(
+    tx,
+    sessionIds,
+    sql`SELECT tp.conversation_id FROM conversation_topics tp
+      WHERE tp.id IN (${topics})`,
+  );
+  await keepEarlierFiles(tx, workspaceId, handedOn);
   for (const spot of await spotsOf(tx, place)) {
     const { teamId, channelId, threadTs } = spot;
     await dropSummaryLinesOfHidden(

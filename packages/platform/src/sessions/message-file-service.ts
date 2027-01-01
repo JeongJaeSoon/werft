@@ -225,7 +225,7 @@ export function createMessageFileService(deps: {
       const withheld = await deps.withheld.withheldFiles(sessionId);
       if (
         (handed === null
-          ? withheld.message(turn)
+          ? withheld.message(turn, fileId)
           : (withheld.turn(turn) ?? withheld.output(handed.path, { turn }))) !==
         null
       ) {
