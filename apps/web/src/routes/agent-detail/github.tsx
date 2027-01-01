@@ -66,6 +66,7 @@ import {
   ConnectionSection,
 } from "../../components/connection-page.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
+import { SeeLink } from "../../components/see-link.tsx";
 import {
   PHONE_LINE,
   PHONE_ROW,
@@ -662,7 +663,11 @@ function GitHubSettings({
       </RouterLink>
     </Link>
   ) : null;
-  const next = settingsLink ?? t("agentGitHub.askAdmin");
+  const next = settingsLink ? (
+    <SeeLink>{settingsLink}</SeeLink>
+  ) : (
+    t("agentGitHub.askAdmin")
+  );
   // Turning on fails under the header; turning off, in the danger zone.
   const enableError =
     enabled.update.error && !enabled.confirming && !data.enabled ? (

@@ -17,6 +17,7 @@ import {
   useWithheldReason,
 } from "../../../auth/guard.tsx";
 import { LoadFailure } from "../../../components/load-failure.tsx";
+import { SeeLink } from "../../../components/see-link.tsx";
 import type { Notify } from "../../../components/toast.tsx";
 import { useI18n } from "../../../i18n/i18n.tsx";
 import { slackKey } from "./queries.ts";
@@ -115,14 +116,16 @@ export function SlackSearchRow({
           <>
             {t("agentChannelSearch.workspaceOff")}{" "}
             {withheld ? null : (
-              <MoreLink asChild>
-                <Link
-                  to="/settings/workspace/integrations/slack"
-                  hash="channel_search"
-                >
-                  {t("agentChannelSearch.settings")}
-                </Link>
-              </MoreLink>
+              <SeeLink>
+                <MoreLink asChild>
+                  <Link
+                    to="/settings/workspace/integrations/slack"
+                    hash="channel_search"
+                  >
+                    {t("agentChannelSearch.settings")}
+                  </Link>
+                </MoreLink>
+              </SeeLink>
             )}
           </>
         )

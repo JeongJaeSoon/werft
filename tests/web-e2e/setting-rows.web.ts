@@ -320,6 +320,15 @@ const look = (page: Page) =>
           ?.firstElementChild?.matches("[data-slot=setting-row-reason]")
       )
         bad("locked, and its line does not start with why");
+      // That is a sentence of its own, a link at its end too.
+      const why = row.querySelector<HTMLElement>(
+        "[data-slot=setting-row-reason]",
+      );
+      if (
+        why?.nextElementSibling &&
+        !/[.。]$/.test((why.textContent ?? "").trim())
+      )
+        bad("why it is locked runs into what it does");
       // What warns of the value is whole, however long the name is.
       const state = row.querySelector("[data-slot=setting-row-warning]");
       if (
@@ -414,6 +423,55 @@ for (const [who, locales] of [
         expect(seen.get(width) ?? 0).toBeGreaterThan(least);
       if (who !== "member") expect(heads).toBeGreaterThan(WIDTHS.length * 3);
     }, 180_000);
+
+// What a press costs or takes away is read before it, without [Details].
+const SAYS_THE_COST: readonly (readonly [string, MessageKey])[] = [
+  [`/agents/${AGENT}?tab=routines`, "agent.routines.digest.title"],
+  [`/agents/${AGENT}?tab=slack`, "slack.proactive"],
+  [`${SETTINGS}/limits`, "setting.warm_seats.name"],
+  [`${SETTINGS}/limits`, "setting.session_cleanup_after_days.name"],
+  ...PLACED_SETTINGS.filter(
+    ({ id }) => id === "storage_limit_bytes" || id === "audit_export_enabled",
+  ).map(
+    (one) =>
+      [
+        addressOf(one) as string,
+        `setting.${one.id}.name` as MessageKey,
+      ] as const,
+  ),
+];
+for (const locale of ["ko", "en", "ja"] as const)
+  test(`a PC shows the whole line of a row that warns: ${locale}`, async () => {
+    const cut: string[] = [];
+    await spread(
+      SAYS_THE_COST,
+      () => newPage("owner", locale, 1440),
+      async (page, [path, key]) => {
+        const title = translate(locale, key);
+        for (const width of [1440, 2560]) {
+          await page.setViewportSize({ width, height: 900 });
+          await go(page, "owner", path);
+          const room = await page.evaluate((name) => {
+            const line = [
+              ...document.querySelectorAll("main [data-slot=setting-row]"),
+            ]
+              .find(
+                (row) =>
+                  row.querySelector("label, .font-medium")?.textContent ===
+                  name,
+              )
+              ?.querySelector("[data-slot=setting-row-below] > span");
+            return line && line.textContent !== ""
+              ? line.clientWidth - line.scrollWidth
+              : null;
+          }, title);
+          if (room === null) cut.push(`${title} ${width}: no line`);
+          else if (room < 0) cut.push(`${title} ${width}: ${-room}px cut`);
+        }
+      },
+    );
+    expect(cut).toEqual([]);
+  }, 60_000);
 
 test("each setting has its row on the screen it is placed on, and on no other", async () => {
   const ids = PLACED_SETTINGS.map(({ id }) => id);

@@ -340,7 +340,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.openProposals": "Open proposals {count}",
   "agent.routines.digest.title": "Overnight digest",
   "agent.routines.digest.hint":
-    "Posts the results and costs of the routines that ran overnight once more, together, in each channel. People in the channel see the costs too.",
+    "Posts overnight results and costs once more, together, in each channel. People in the channel see the costs too.",
   "agent.routines.digest.zone": "The time zone is {zone}.",
   "agent.routines.digest.starts_at": "Covers runs from",
   "agent.routines.digest.ends_at": "Ends and is posted at",
@@ -687,7 +687,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.openProposals": "未対応の提案 {count}",
   "agent.routines.digest.title": "夜間ルーティンのまとめ",
   "agent.routines.digest.hint":
-    "夜間に実行したルーティンの結果と費用を、チャンネルごとにもう一度まとめて投稿します。そのチャンネルにいる人には費用も見えます。",
+    "夜間の結果と費用をチャンネルごとにもう一度まとめて投稿します。チャンネルにいる人には費用も見えます。",
   "agent.routines.digest.zone": "タイムゾーンは{zone}です。",
   "agent.routines.digest.starts_at": "まとめ始める時刻",
   "agent.routines.digest.ends_at": "終わって投稿する時刻",

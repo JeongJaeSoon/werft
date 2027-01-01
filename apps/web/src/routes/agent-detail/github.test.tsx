@@ -777,7 +777,7 @@ describe("에이전트 GitHub 쪽", () => {
     show(me(), "no_author_app");
     await screen.findByText("작성용 App을 먼저 연결하세요.");
     expect(rowNamed(WORKFLOWS).textContent).toContain(
-      "설치를 다시 승인하세요. 워크스페이스의 GitHub 설정",
+      "설치를 다시 승인하세요. 워크스페이스의 GitHub 설정에서 확인하세요.",
     );
     expect(document.body.textContent).not.toContain("오너에게 요청하세요");
     for (const name of [WORKFLOWS, "PR 리뷰 승인"])

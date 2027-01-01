@@ -254,7 +254,7 @@ export const slackJa = {
   "slack.appMenu": "Slack アプリのメニュー",
   "slack.proactive": "先に提案する",
   "slack.proactive.hint":
-    "呼ばれなくてもチャンネルの投稿を聞き、できる作業を見つけて提案します。開始は人が押します。聞くのにもモデルの費用がかかります。",
+    "呼ばれなくても投稿を聞いて作業を提案します。開始は人が押します。聞くのにもモデルの費用がかかります。",
   "slack.proactive.firstDay.waiting":
     "呼ばれれば今すぐ答えます。先に提案するのは、チャンネルに初めて招待されてから1日後です。",
   "slack.proactive.firstDay.listening":
