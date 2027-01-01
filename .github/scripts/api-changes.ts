@@ -17,7 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { generatedFrom } from "../../scripts/generate-api.ts";
+import { generateApi, generatedFrom } from "../../scripts/generate-api.ts";
 import {
   type JsonSchema,
   subsetProblems,
@@ -229,6 +229,7 @@ function changesSince(base: string): ApiChange[] {
   const root = join(import.meta.dir, "../..");
   const files = run(root, "git", "diff", "--name-only", "--no-renames", base);
   if (generatedFrom(files.split("\n")).length === 0) return [];
+  generateApi(root);
   const temporary = realpathSync(mkdtempSync(join(tmpdir(), "api-base-")));
   const dir = join(temporary, "repo");
   try {
