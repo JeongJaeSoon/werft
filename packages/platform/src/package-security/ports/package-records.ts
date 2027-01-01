@@ -89,6 +89,15 @@ export type DependabotPackage = VulnerablePackage & {
   pullRequest: { number: number; url: string } | null;
 };
 
+/** Why no second update of a repository starts. */
+export type UpdateUnderWay = {
+  by: "pull_request" | "session";
+  /** Who may see `pullRequest` is who may see this; null for Dependabot's. */
+  sessionId: string | null;
+  /** Null for a session with none open, and for one not to be told of. */
+  pullRequest: { number: number; url: string } | null;
+};
+
 /** A vulnerable version a session added, as its agent is told of it. */
 export type PackageNotice = {
   name: string;

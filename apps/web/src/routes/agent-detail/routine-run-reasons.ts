@@ -1,7 +1,7 @@
 import type { ApiError } from "@werft-ai/client";
 import { reasonKey } from "../../components/refusal.ts";
 import type { MessageKey, Translate } from "../../i18n/i18n.tsx";
-import type { Routine, RoutineDetail } from "./routines.tsx";
+import { labelOf, type Routine, type RoutineDetail } from "./routines.tsx";
 
 type RoutineRun = RoutineDetail["runs"][number];
 
@@ -38,13 +38,29 @@ const TASK_RUN_REASON = {
 export const runReasons = (kind: Routine["kind"]) =>
   kind === "task" ? TASK_RUN_REASON : RUN_REASON;
 
+const UPDATE_UNDER_WAY = {
+  pull_request: "agent.routines.run.underWay.pull_request",
+  session: "agent.routines.run.underWay.session",
+} as const satisfies Record<
+  NonNullable<RoutineRun["update_under_way"]>["by"],
+  MessageKey
+>;
+
+/** The update that was open already, which a run skipped as `unchanged` may name. */
+export const underWayReason = (by: unknown): MessageKey | null =>
+  typeof by === "string" ? labelOf(UPDATE_UNDER_WAY, by) : null;
+
 /** Why a run asked for now did not open, or null for any other refusal. */
 export function runBlocked(
   t: Translate,
   kind: Routine["kind"],
   error: ApiError,
 ): string | null {
-  const reason = reasonKey(error, runReasons(kind));
+  const reason =
+    underWayReason(
+      (error.details as { update_under_way?: unknown } | null)
+        ?.update_under_way,
+    ) ?? reasonKey(error, runReasons(kind));
   if (reason === null) return null;
   return reason === RUN_REASON.previous_run_open
     ? t("agent.routines.runNow.running")

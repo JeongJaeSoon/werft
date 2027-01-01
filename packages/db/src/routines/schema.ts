@@ -17,6 +17,7 @@ import type {
   RoutineRunState,
   RoutineState,
   RoutineToldUpdate,
+  UpdateUnderWay,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
@@ -392,6 +393,10 @@ export const routineRuns = pgTable(
     // A look-around run only: which places it read, as judged once it was
     // over; null until then, and on one an older release ended.
     placeReads: jsonb("place_reads").$type<LookAroundPlaceRead[]>(),
+    // An updates routine's run skipped as `unchanged` only: the update open
+    // when its time came. Apart from `reason`, whose values an older api
+    // would fail on.
+    updateUnderWay: jsonb("update_under_way").$type<UpdateUnderWay>(),
     // Who asked the session to go on with what the run left undone, once. No
     // foreign key: the record outlives the account.
     continuedByUserId: uuid("continued_by_user_id"),

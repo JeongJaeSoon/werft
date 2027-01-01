@@ -19,6 +19,7 @@ export function budgetAccountAttention(
     owner: BudgetOwnerKind;
     reserveCostUsd: number | null;
     budgetLeftUsd?: number | null;
+    budgetLinePercent?: number;
     timeZone?: string | null;
     liftsOn?: string | null;
     /** The agent has no budget at all, which no month lifts. */
@@ -57,6 +58,9 @@ export function budgetAccountAttention(
       : {
           budget_reserve_cost_usd: reserve.toFixed(6),
           ...(left === null ? {} : { budget_left_usd: left.toFixed(6) }),
+          ...(left === null || refused.budgetLinePercent === undefined
+            ? {}
+            : { budget_line_percent: refused.budgetLinePercent }),
         }),
     ...(refused.timeZone ? { budget_time_zone: refused.timeZone } : {}),
     ...(refused.liftsOn ? { budget_lifts_on: refused.liftsOn } : {}),
