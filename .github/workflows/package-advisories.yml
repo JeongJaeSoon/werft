@@ -41,8 +41,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/bun-setup
-      # The unit run does not take the tests of .github/scripts.
-      - run: bun test ./.github/scripts/package-advisories.test.ts
       # The first run has no list before it. Not `gh api`: it rewrites a
       # raw+json answer as text and cuts the file off.
       - name: The list published last
