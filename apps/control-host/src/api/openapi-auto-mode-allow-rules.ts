@@ -1,6 +1,8 @@
 import {
+  AUTO_MODE_ALLOW_RULE_CHANGES_MAX,
   AUTO_MODE_ALLOW_RULE_LIMITS,
   agentAutoModeAllowRulesSchema,
+  autoModeAllowRuleChangesSchema,
   autoModeAllowRuleRequestSchema,
   deletedAutoModeAllowRuleSchema,
   savedAutoModeAllowRuleSchema,
@@ -15,6 +17,7 @@ export const AUTO_MODE_ALLOW_RULE_REQUEST_COMPONENTS = {
 export const AUTO_MODE_ALLOW_RULE_RESPONSE_COMPONENTS = {
   WorkspaceAutoModeAllowRules: workspaceAutoModeAllowRulesSchema,
   AgentAutoModeAllowRules: agentAutoModeAllowRulesSchema,
+  AutoModeAllowRuleChanges: autoModeAllowRuleChangesSchema,
   SavedAutoModeAllowRule: savedAutoModeAllowRuleSchema,
   DeletedAutoModeAllowRule: deletedAutoModeAllowRuleSchema,
 };
@@ -121,7 +124,7 @@ export const AUTO_MODE_ALLOW_RULE_ROUTE_DECLARATIONS = [
     operationId: "listAgentAutoModeAllowRules",
     tag: "Agents",
     summary: "List the allow rules auto mode has for the agent",
-    description: `${WHAT} \`rules\` are the agent's own and \`workspace_rules\` its workspace's, which apply to it too, each oldest first. They reach the agent's sessions only while they run in auto mode, which depends on the model; the rules are kept either way. Whoever reads the agent's settings (\`agent.settings_read\`); anyone else is 403.`,
+    description: `${WHAT} \`rules\` are the agent's own and \`workspace_rules\` its workspace's, which apply to it too, each oldest first. They reach the agent's sessions only while they run in auto mode, which their model and its connection decide: \`in_auto_mode\` says it for the settings in use, and is null while there are none. The rules are kept either way. Whoever reads the agent's settings (\`agent.settings_read\`); anyone else is 403.`,
     auth: "session",
     success: {
       status: 200,
@@ -130,6 +133,35 @@ export const AUTO_MODE_ALLOW_RULE_ROUTE_DECLARATIONS = [
       example: {
         rules: [AGENT_RULE],
         workspace_rules: [RULE],
+        in_auto_mode: true,
+        people: PEOPLE,
+      },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/auto-mode-allow-rules/changes",
+    operationId: "listAgentAutoModeAllowRuleChanges",
+    tag: "Agents",
+    summary: "List the latest changes to an agent's allow rules",
+    description: `Up to ${AUTO_MODE_ALLOW_RULE_CHANGES_MAX}, newest first: who added, edited or deleted which of the agent's own rules, with its text before and after. A change to a workspace rule is in the audit log alone. Whoever reads the agent's settings (\`agent.settings_read\`); anyone else is 403.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "AutoModeAllowRuleChanges",
+      description: "The changes.",
+      example: {
+        items: [
+          {
+            receipt_id: RECEIPT_ID,
+            change: "added",
+            text_before: null,
+            text_after: AGENT_RULE.text,
+            changed_by: USER_ID,
+            changed_at: AGENT_RULE.updated_at,
+          },
+        ],
         people: PEOPLE,
       },
     },

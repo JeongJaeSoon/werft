@@ -2,6 +2,7 @@ import {
   agentAutoModeAllowRuleParamsSchema,
   agentAutoModeAllowRulesSchema,
   agentIdParamsSchema,
+  autoModeAllowRuleChangesSchema,
   autoModeAllowRuleRequestSchema,
   deletedAutoModeAllowRuleSchema,
   savedAutoModeAllowRuleSchema,
@@ -84,6 +85,11 @@ export function registerAutoModeAllowRuleRoutes(
     const { id } = requireParams(context, agentIdParamsSchema);
     const rules = await service.ofAgent(context.get("caller"), id);
     return jsonWithSchema(context, agentAutoModeAllowRulesSchema, rules);
+  });
+  apiRoute(router, "listAgentAutoModeAllowRuleChanges", async (context) => {
+    const { id } = requireParams(context, agentIdParamsSchema);
+    const changes = await service.changesOfAgent(context.get("caller"), id);
+    return jsonWithSchema(context, autoModeAllowRuleChangesSchema, changes);
   });
   apiRoute(router, "addAgentAutoModeAllowRule", async (context) => {
     const { id } = requireParams(context, agentIdParamsSchema);

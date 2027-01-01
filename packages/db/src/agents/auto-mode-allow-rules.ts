@@ -1,18 +1,27 @@
 import { randomUUID } from "node:crypto";
 import {
+  AUTO_MODE_ALLOW_RULE_CHANGES_MAX,
   type AutoModeAllowRule,
   autoModeAllowRuleRefusal,
+  permissionModeOf,
   type ReceiptOperation,
+  specSourceSchema,
 } from "@werft-ai/contracts";
 import type {
   AutoModeAllowRulePlace,
   AutoModeAllowRuleStore,
   Principal,
 } from "@werft-ai/platform";
-import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { lockManager, namedPeople } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
-import { agents, autoModeAllowRules } from "../schema.ts";
+import {
+  agentReleases,
+  agents,
+  autoModeAllowRules,
+  receipts,
+} from "../schema.ts";
+import { receiptFromRow } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { lockAgent } from "./agents.ts";
@@ -21,6 +30,14 @@ type Change = AutoModeAllowRulePlace & {
   actorUserId: string;
   principal: Principal;
 };
+
+const CHANGE_OF = {
+  add_auto_mode_allow_rule: "added",
+  edit_auto_mode_allow_rule: "edited",
+  delete_auto_mode_allow_rule: "deleted",
+} as const satisfies Partial<Record<ReceiptOperation, string>>;
+/** What a change's receipt keeps of the rule. */
+type ChangedText = { text_before: string | null; text_after: string | null };
 
 const ruleOf = (
   row: Pick<
@@ -72,12 +89,8 @@ async function lockPlace(tx: Database, change: Change) {
 const receiptOf = (
   tx: Database,
   change: Change,
-  operation: ReceiptOperation,
-  result: {
-    rule_id: string;
-    text_before: string | null;
-    text_after: string | null;
-  },
+  operation: keyof typeof CHANGE_OF,
+  result: ChangedText & { rule_id: string },
 ) =>
   writeSucceededReceipt(tx, change.principal, {
     operation,
@@ -110,12 +123,44 @@ export function createPostgresAutoModeAllowRuleStore(
       return (await rulesIn(db, place)).map(ruleOf);
     },
 
-    people: (workspaceId, rules) =>
-      namedPeople(
-        db,
-        workspaceId,
-        rules.map((rule) => rule.updated_by),
-      ),
+    people: (workspaceId, userIds) => namedPeople(db, workspaceId, userIds),
+
+    async inAutoMode(agentId) {
+      const [settings] = await db
+        .select({ source: agentReleases.specSource })
+        .from(agents)
+        .innerJoin(agentReleases, eq(agentReleases.id, agents.activeReleaseId))
+        .where(eq(agents.id, agentId));
+      const source = specSourceSchema.safeParse(settings?.source);
+      return source.success ? permissionModeOf(source.data) === "auto" : null;
+    },
+
+    async changes(workspaceId, agentId) {
+      const rows = await db
+        .select()
+        .from(receipts)
+        .where(
+          and(
+            eq(receipts.ownerId, workspaceId),
+            inArray(receipts.operation, Object.keys(CHANGE_OF)),
+            sql`${receipts.targetRef} -> 'resource' = ${JSON.stringify({ kind: "agent", id: agentId.toLowerCase() })}::jsonb`,
+          ),
+        )
+        .orderBy(desc(receipts.createdAt), desc(receipts.id))
+        .limit(AUTO_MODE_ALLOW_RULE_CHANGES_MAX);
+      return rows.map((row) => {
+        const { actor, operation, result } = receiptFromRow(row);
+        const texts = result as ChangedText;
+        return {
+          receipt_id: row.id,
+          change: CHANGE_OF[operation as keyof typeof CHANGE_OF],
+          text_before: texts.text_before,
+          text_after: texts.text_after,
+          changed_by: actor?.actor_user_id as string,
+          changed_at: row.createdAt.toISOString(),
+        };
+      });
+    },
 
     add: (change) =>
       db.transaction(async (tx) => {

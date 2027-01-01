@@ -11317,7 +11317,7 @@ export interface paths {
         };
         /**
          * List the allow rules auto mode has for the agent
-         * @description Auto mode takes what a rule describes for allowed when it judges a call, as the rule is written: nothing is added to it or changed. A rule opens no call that is refused or asked about before auto mode, and no address, secret or budget. A session follows a change from its next request. `rules` are the agent's own and `workspace_rules` its workspace's, which apply to it too, each oldest first. They reach the agent's sessions only while they run in auto mode, which depends on the model; the rules are kept either way. Whoever reads the agent's settings (`agent.settings_read`); anyone else is 403.
+         * @description Auto mode takes what a rule describes for allowed when it judges a call, as the rule is written: nothing is added to it or changed. A rule opens no call that is refused or asked about before auto mode, and no address, secret or budget. A session follows a change from its next request. `rules` are the agent's own and `workspace_rules` its workspace's, which apply to it too, each oldest first. They reach the agent's sessions only while they run in auto mode, which their model and its connection decide: `in_auto_mode` says it for the settings in use, and is null while there are none. The rules are kept either way. Whoever reads the agent's settings (`agent.settings_read`); anyone else is 403.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -11330,6 +11330,28 @@ export interface paths {
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         post: operations["addAgentAutoModeAllowRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/auto-mode-allow-rules/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the latest changes to an agent's allow rules
+         * @description Up to 50, newest first: who added, edited or deleted which of the agent's own rules, with its text before and after. A change to a workspace rule is in the audit log alone. Whoever reads the agent's settings (`agent.settings_read`); anyone else is 403.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listAgentAutoModeAllowRuleChanges"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -23325,6 +23347,32 @@ export interface components {
                 updated_by: string;
                 /** Format: date-time */
                 updated_at: string;
+            }[];
+            in_auto_mode: boolean | null;
+            /** @description The members of this workspace the rows above name by id, each once, by display name and photo alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field. */
+            people?: {
+                /** Format: uuid */
+                user_id: string;
+                /** @description Null for a person with no display name of their own. */
+                display_name: string | null;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
+                /** @description False once their membership of the workspace, or their account, is disabled. */
+                active: boolean;
+            }[];
+        };
+        AutoModeAllowRuleChanges: {
+            items: {
+                /** Format: uuid */
+                receipt_id: string;
+                /** @enum {string} */
+                change: "added" | "edited" | "deleted";
+                text_before: string | null;
+                text_after: string | null;
+                /** Format: uuid */
+                changed_by: string;
+                /** Format: date-time */
+                changed_at: string;
             }[];
             /** @description The members of this workspace the rows above name by id, each once, by display name and photo alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field. */
             people?: {
@@ -112536,6 +112584,7 @@ export interface operations {
                      *           "updated_at": "2027-01-04T01:00:00.000Z"
                      *         }
                      *       ],
+                     *       "in_auto_mode": true,
                      *       "people": [
                      *         {
                      *           "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
@@ -112743,6 +112792,113 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listAgentAutoModeAllowRuleChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The agent's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The changes. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "receipt_id": "019a0000-0000-7000-8000-0000000000d3",
+                     *           "change": "added",
+                     *           "text_before": null,
+                     *           "text_after": "Creating and deleting preview environments whose names start with preview- is allowed.",
+                     *           "changed_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                     *           "changed_at": "2027-01-04T01:00:00.000Z"
+                     *         }
+                     *       ],
+                     *       "people": [
+                     *         {
+                     *           "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                     *           "display_name": "Ada Owner",
+                     *           "active": true
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AutoModeAllowRuleChanges"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
                         };
                     };
                 };

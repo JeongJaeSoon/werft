@@ -816,6 +816,7 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/channel-search",
         "/v1/agents/{id}/public-web-read",
         "/v1/agents/{id}/auto-mode-allow-rules",
+        "/v1/agents/{id}/auto-mode-allow-rules/changes",
         "/v1/agents/{id}/auto-mode-allow-rules/{rule_id}",
         "/v1/agents/{id}/caller-limits",
         "/v1/workspace/egress-destinations",

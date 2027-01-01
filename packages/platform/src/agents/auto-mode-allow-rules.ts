@@ -1,5 +1,7 @@
 import type {
   AgentAutoModeAllowRules,
+  AutoModeAllowRule,
+  AutoModeAllowRuleChanges,
   AutoModeAllowRuleRefusal,
   SavedAutoModeAllowRule,
   WorkspaceAutoModeAllowRules,
@@ -29,6 +31,9 @@ const REFUSED: Record<
   too_many_allow_rules: ({ max, over }) =>
     `There is room for ${max} rules here; delete ${over}`,
 };
+
+const writers = (rules: readonly AutoModeAllowRule[]) =>
+  rules.map((rule) => rule.updated_by);
 
 function savedOf(result: SaveAutoModeAllowRuleResult): SavedAutoModeAllowRule {
   switch (result.outcome) {
@@ -89,7 +94,7 @@ export function createAutoModeAllowRuleService(deps: {
       if (rules === null) throw NOT_FOUND();
       return {
         rules: [...rules],
-        people: await store.people(workspaceId, rules),
+        people: await store.people(workspaceId, writers(rules)),
       };
     },
 
@@ -107,11 +112,32 @@ export function createAutoModeAllowRuleService(deps: {
         store.list({ workspaceId, agentId: null }),
       ]);
       if (own === null || above === null) throw NOT_FOUND();
+      const [in_auto_mode, people] = await Promise.all([
+        store.inAutoMode(agentId),
+        store.people(workspaceId, writers([...own, ...above])),
+      ]);
       return {
         rules: [...own],
         workspace_rules: [...above],
-        people: await store.people(workspaceId, [...own, ...above]),
+        in_auto_mode,
+        people,
       };
+    },
+
+    async changesOfAgent(
+      caller: Caller,
+      agentId: string,
+    ): Promise<AutoModeAllowRuleChanges> {
+      await requirePermitted(authorization, caller, "agent.settings_read", {
+        kind: "agent",
+        id: agentId,
+      });
+      const items = await store.changes(caller.ownerId, agentId);
+      const people = await store.people(
+        caller.ownerId,
+        items.map((item) => item.changed_by),
+      );
+      return { items, people };
     },
 
     async add(

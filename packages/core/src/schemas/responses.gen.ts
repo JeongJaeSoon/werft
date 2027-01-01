@@ -42,6 +42,7 @@ import {
   auditSlackTextResponseSchema,
   auditToolCallsResponseSchema,
   authMeResponseSchema,
+  autoModeAllowRuleChangesSchema,
   bootstrapResponseSchema,
   channelReadingResponseSchema,
   checkSkillRepositoryResponseSchema,
@@ -986,6 +987,7 @@ export const responseSchemas = {
   "DELETE /v1/workspaces/{id}/auto-mode-allow-rules/{rule_id}": deletedAutoModeAllowRuleSchema,
   "GET /v1/agents/{id}/auto-mode-allow-rules": agentAutoModeAllowRulesSchema,
   "POST /v1/agents/{id}/auto-mode-allow-rules": savedAutoModeAllowRuleSchema,
+  "GET /v1/agents/{id}/auto-mode-allow-rules/changes": autoModeAllowRuleChangesSchema,
   "PATCH /v1/agents/{id}/auto-mode-allow-rules/{rule_id}": savedAutoModeAllowRuleSchema,
   "DELETE /v1/agents/{id}/auto-mode-allow-rules/{rule_id}": deletedAutoModeAllowRuleSchema,
 } as const satisfies Partial<Record<OperationKey, ZodType>>;

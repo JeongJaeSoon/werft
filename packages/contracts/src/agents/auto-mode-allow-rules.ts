@@ -96,6 +96,34 @@ export const agentAutoModeAllowRulesSchema = z
     /** The agent's own; its workspace's apply to it as well. */
     rules: rulesSchema,
     workspace_rules: rulesSchema,
+    /**
+     * Whether the agent's settings in use run in auto mode, which their model
+     * and connection decide. The rules are kept but reach no session where
+     * they do not. Null while the agent has no settings in use.
+     */
+    in_auto_mode: z.boolean().nullable(),
+    people: namedPeopleSchema,
+  })
+  .strict();
+
+/** The latest changes to an agent's own rules, newest first. */
+export const AUTO_MODE_ALLOW_RULE_CHANGES_MAX = 50;
+export const autoModeAllowRuleChangesSchema = z
+  .object({
+    items: z.array(
+      z
+        .object({
+          receipt_id: receiptIdSchema,
+          change: z.enum(["added", "edited", "deleted"]),
+          /** Null for an added rule. */
+          text_before: z.string().nullable(),
+          /** Null for a deleted rule. */
+          text_after: z.string().nullable(),
+          changed_by: userIdSchema,
+          changed_at: timestampSchema,
+        })
+        .strict(),
+    ),
     people: namedPeopleSchema,
   })
   .strict();
@@ -128,6 +156,9 @@ export type WorkspaceAutoModeAllowRules = z.infer<
 >;
 export type AgentAutoModeAllowRules = z.infer<
   typeof agentAutoModeAllowRulesSchema
+>;
+export type AutoModeAllowRuleChanges = z.infer<
+  typeof autoModeAllowRuleChangesSchema
 >;
 export type SavedAutoModeAllowRule = z.infer<
   typeof savedAutoModeAllowRuleSchema
