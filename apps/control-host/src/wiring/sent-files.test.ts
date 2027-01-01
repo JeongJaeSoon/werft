@@ -593,6 +593,13 @@ async function settle(rounds = 4) {
   }
 }
 
+/** The words of the rows that wait to go. */
+const waiting = async () =>
+  (
+    await client.query<{ text: string }>(
+      "SELECT body->>'text' AS text FROM slack_outbox WHERE status = 'pending'",
+    )
+  ).rows.map(({ text }) => text);
 const methods = () => seen.map(({ method }) => method);
 const posts = () =>
   seen
@@ -781,6 +788,13 @@ describe("files an agent picked for its answer", () => {
     expect(posts()[1]).toContain("`'&lt;!channel&gt; *b*.csv`");
   });
 
+  test("[보안] a name in the line stays on its line, and reads in its own order", async () => {
+    const at = await work();
+    await answered(at, { "out/plan\n\u202Evsc.exe": "secret" });
+    await settle();
+    expect(posts()[1]).toContain("`plan vsc.exe`");
+  });
+
   test("[보안] are told by number alone once not all there may read the answer", async () => {
     const at = await work(["C0PUB"]);
     await answered(at, { "out/payroll-plan.csv": "secret" });
@@ -798,13 +812,45 @@ describe("files an agent picked for its answer", () => {
     await answered(at, { "out/payroll-plan.csv": "secret" });
     await pass();
     await step();
-    const { rows } = await client.query<{ text: string }>(
-      "SELECT body->>'text' AS text FROM slack_outbox WHERE status = 'pending'",
-    );
-    expect(rows.map(({ text }) => text.includes("payroll"))).toEqual([true]);
+    expect(await waiting()).toEqual([expect.stringContaining("payroll")]);
     slack.people.push("U0GUEST");
     await createPostgresChannelMemberStore(db).forget(INSTALL, HERE);
     await settle();
+    expect(JSON.stringify(seen)).not.toContain("payroll");
+  });
+
+  test("[보안] are told by number alone in a thread that takes no more of the work's words", async () => {
+    const at = await work();
+    await answered(at, { "out/payroll-plan.csv": "secret" });
+    await pass();
+    await client.exec("UPDATE session_links SET muted = true");
+    await settle();
+    expect(posts()).toHaveLength(2);
+    expect(posts()[1]).toContain("파일 1개는 Slack에 올리지 못했어요");
+    expect(JSON.stringify(seen)).not.toContain("payroll");
+  });
+
+  test("[보안] are told by number alone when some were withheld, though all there may read the answer again", async () => {
+    const at = await work(["C0PUB"]);
+    const members = createPostgresChannelMemberStore(db);
+    await answered(at, {
+      "out/a.csv": "clear",
+      "out/payroll-plan.csv": "secret",
+    });
+    await pass();
+    await step();
+    slack.people.push("U0GUEST");
+    await members.forget(INSTALL, HERE);
+    await pass();
+    slack.people.pop();
+    await members.forget(INSTALL, HERE);
+    await settle();
+    expect(await kept(at)).toEqual([
+      { path: "out/a.csv", reason: "withheld" },
+      { path: "out/payroll-plan.csv", reason: "secret" },
+    ]);
+    expect(posts()).toHaveLength(2);
+    expect(posts()[1]).toContain("파일 2개는 Slack에 올리지 못했어요");
     expect(JSON.stringify(seen)).not.toContain("payroll");
   });
 
@@ -1729,23 +1775,46 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
     ]);
   });
 
+  const deleted = (asked: {
+    team_id: string;
+    channel_id: string;
+    ts: string;
+  }) =>
+    client.query(
+      `INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts,
+         deleted_at) VALUES ($1, $2, $3, $4, now())`,
+      [WORKSPACE, asked.team_id, asked.channel_id, asked.ts],
+    );
+
   for (const [when, bring] of Object.entries(TIMES)) {
     test(`the message that asked for them deleted ${when}`, async () => {
       const at = await work();
       const asked = { team_id: "T0SENT", channel_id: HERE, ts: at.thread };
-      await answered(at, { "out/a.csv": "clear" }, { asked });
-      await bring(() =>
-        client.query(
-          `INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts,
-             deleted_at) VALUES ($1, $2, $3, $4, now())`,
-          [WORKSPACE, asked.team_id, asked.channel_id, asked.ts],
-        ),
+      await answered(
+        at,
+        { "out/a.csv": "clear", "out/payroll.csv": "secret" },
+        { asked },
       );
+      await bring(() => deleted(asked));
       await settle();
       expect(shown()).toEqual([]);
       expect(posts()).toHaveLength(1);
+      expect(JSON.stringify(seen)).not.toContain("payroll");
     });
   }
+
+  test("the message that asked for them deleted while the line that names them waited to go", async () => {
+    const at = await work();
+    const asked = { team_id: "T0SENT", channel_id: HERE, ts: at.thread };
+    await answered(at, { "out/payroll.csv": "secret" }, { asked });
+    await pass();
+    await step();
+    expect(await waiting()).toEqual([expect.stringContaining("payroll")]);
+    await deleted(asked);
+    await settle();
+    expect(posts()).toHaveLength(1);
+    expect(JSON.stringify(seen)).not.toContain("payroll");
+  });
 });
 
 describe("files whose steps were cut short", () => {
