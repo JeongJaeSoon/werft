@@ -18,6 +18,7 @@ export {
   bodyBytes,
   checkMemoryFile,
   type MemoryFileVerdict,
+  memorySecretLines,
 } from "./harvest-checks.ts";
 export {
   lineUpMemoryFile,
@@ -61,7 +62,11 @@ export type {
   MemoryUnreadFile,
   StoredMemoryHarvestAnswer,
 } from "./ports/memory-store.ts";
-export { memoryLineTexts, withoutRemovedLines } from "./removed-lines.ts";
+export {
+  memoryLinesIn,
+  memoryLineTexts,
+  withoutRemovedLines,
+} from "./removed-lines.ts";
 export {
   createMemoryService,
   type MemoryHandedFile,
@@ -70,3 +75,8 @@ export {
   type MemoryService,
   type WorkerMemory,
 } from "./service.ts";
+export {
+  type UnsavedMemoryFile,
+  type UnsavedMemoryReason,
+  unsavedMemoryTold,
+} from "./unsaved-told.ts";

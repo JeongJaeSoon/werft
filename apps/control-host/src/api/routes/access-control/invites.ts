@@ -35,10 +35,12 @@ import {
   verifyPassword,
   webSessionInput,
 } from "../../auth.ts";
+import { invitesApi } from "../../definitions/access-control/invites.ts";
 import type {
   PasswordChecks,
   PasswordReservation,
 } from "../../password-checks.ts";
+import { serve } from "../../serve.ts";
 import { requireParams } from "../errors.ts";
 import { passwordClosedTo, workspaceView } from "./auth.ts";
 
@@ -115,6 +117,9 @@ function inviteExpired(): SessionServiceError {
   );
 }
 
+const inviteUnusable = () =>
+  new SessionServiceError("INVITE_EXPIRED", "This invite cannot be used");
+
 function inviteUsed(): SessionServiceError {
   return new SessionServiceError("INVITE_USED", "This invite was already used");
 }
@@ -129,6 +134,12 @@ function passwordClosed(): SessionServiceError {
   );
 }
 
+/** Enough of an address for its owner to know it, whatever its length. */
+function emailHint(email: string): string {
+  const at = email.lastIndexOf("@");
+  return `${[...email.slice(0, at)][0] ?? ""}***${email.slice(at)}`;
+}
+
 // The local part may be longer than a display name is allowed to be.
 function defaultDisplayName(email: string): string {
   return clampDisplayName(email.split("@")[0] || email);
@@ -139,6 +150,26 @@ export function registerPublicInviteRoutes(
   router: ApiRouter,
   deps: PublicInviteRouteDeps,
 ) {
+  router.post("/invites/check", ingestThenStopClock);
+  serve(router, invitesApi, {
+    checkInvite: async ({ context, readBody }) => {
+      await deps.passwords.admitTokenRequest(deps.passwords.clientOf(context));
+      const { token } = await readBody();
+      const peek = await deps.invites.peekInvite(hashWebSessionToken(token));
+      const workspace =
+        peek.outcome === "pending"
+          ? await deps.identity.findWorkspace(peek.workspaceId)
+          : null;
+      // One answer for every link that cannot be used.
+      if (peek.outcome !== "pending" || !workspace) throw inviteUnusable();
+      context.header("Cache-Control", "no-store");
+      return {
+        workspace_name: workspace.name,
+        email_hint: emailHint(peek.email),
+      };
+    },
+  });
+
   apiRoute(router, "acceptInvite", ingestThenStopClock, async (context) => {
     // It sets the session cookie, so it needs the login CSRF checks.
     const violation = browserRequestViolation(context);

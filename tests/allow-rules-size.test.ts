@@ -14,7 +14,10 @@ import { turnFilesDirectory } from "../apps/worker/src/turn-files.ts";
 import { kubernetesConfigFromEnv } from "../packages/adapters/execution/kubernetes/src/config.ts";
 import { checkoutDirOf } from "../packages/adapters/execution/kubernetes/src/specs.ts";
 import { localDockerConfigFromEnv } from "../packages/adapters/execution/local-docker/src/config.ts";
-import { sentSize } from "../packages/adapters/runtimes/claude/src/auto-mode.ts";
+import {
+  liveAutoMode,
+  sentSize,
+} from "../packages/adapters/runtimes/claude/src/auto-mode.ts";
 import { modeSettings } from "../packages/adapters/runtimes/claude/src/engine-settings.ts";
 import {
   RULES_SIZE,
@@ -24,9 +27,9 @@ import { trustedGitHubTools } from "../packages/platform/src/catalog/bindings.ts
 import { webToolsConfigOf } from "../packages/platform/src/workers/worker-gateway-egress-record.ts";
 
 // Whether all an owner may write still fits what the engine sends the judge,
-// beside the most tools a session is allowed by name, in the folders each
-// backend gives it. What the engine sends of it is in
-// `owner-allow-rules.integration.test.ts`.
+// beside the most tools a session is allowed by name and its private
+// repositories, in the folders each backend gives it. What the engine sends of
+// it is in `owner-allow-rules.integration.test.ts`.
 
 /** Read for nothing but the tools' names: no store is asked. */
 const NO_STORES = {} as never;
@@ -84,17 +87,22 @@ const WEB_TOOLS = {
   "both web tools off": { webSearchOff: true, webFetchOff: true },
 };
 const SESSIONS = {
-  "a session": { trusted: false, attached: false },
-  "a session with GitHub": { trusted: true, attached: false },
-  "a session attached to a thread": { trusted: false, attached: true },
+  // One attached to a thread too: its claim trusts no GitHub tool.
+  "a session whose every tool is judged": { trusted: false },
+  "a session with GitHub": { trusted: true },
 };
+/** Of an ordinary length, with their host 30 characters. */
+const repositories = (count: number) =>
+  Array.from({ length: count }, (_, i) =>
+    `github.com/acme-org/app-${i}-`.padEnd(30, "x"),
+  );
 
-/** What a session has left for the owners' rules, in bytes. */
+/** What a session tells auto mode, and has left for what holds now, in bytes. */
 function roomOf(
   folders: (typeof BACKENDS)["Docker"],
-  session: { trusted: boolean; attached: boolean },
+  session: { trusted: boolean },
   web: Parameters<typeof webToolsConfigOf>[0],
-): number {
+) {
   const settings = modeSettings({
     cwd: folders.cwd,
     permissionMode: "auto",
@@ -105,16 +113,11 @@ function roomOf(
   if (!("autoMode" in settings) || settings.autoMode === undefined) {
     throw new Error("not in auto mode");
   }
-  const { ask, deny } = settings.permissions;
+  const { autoMode, permissions } = settings;
+  const { ask, deny } = permissions;
   const off = webToolsConfigOf(web, { permission_rules: true });
-  return (
-    RULES_SIZE -
-    rulesSize(
-      { ask, deny: [...deny, ...(off.disallowed_tools ?? [])] },
-      settings.autoMode,
-      folders,
-    )
-  );
+  const rules = { ask, deny: [...deny, ...(off.disallowed_tools ?? [])] };
+  return { autoMode, room: RULES_SIZE - rulesSize(rules, autoMode, folders) };
 }
 
 /** One place's rules at the limit, each as long as the others. */
@@ -133,15 +136,48 @@ for (const [backend, folders] of Object.entries(BACKENDS)) {
           ["emoji", "😀"],
           ["quotes", '"'],
           ["line ends", "\n"],
-        ])(`${session}, ${tools}, %s`, (_, character) => {
+        ])(`${session}, ${tools}, %s`, async (_, character) => {
           const { count } = AUTO_MODE_ALLOW_RULE_LIMITS;
+          const { autoMode, room } = roomOf(folders, kind, web);
           for (const rows of [2, count]) {
             const rules = full(character, rows);
-            const taken = [...rules, ...rules].reduce(
-              (size, rule) => size + sentSize(rule) + 1,
-              0,
-            );
-            expect(taken).toBeLessThanOrEqual(roomOf(folders, kind, web));
+            const written = [...rules, ...rules];
+            // The names go first, and the session's own, the first, last.
+            for (const held of [29, 1_000]) {
+              const names = repositories(held);
+              const left = { rules: 0, names: 0 };
+              let sent = autoMode;
+              await liveAutoMode(
+                autoMode,
+                room,
+                {
+                  allowRules: async () => written,
+                  privateRepositories: async () => names,
+                },
+                async (told) => {
+                  sent = told;
+                },
+                {
+                  allowRules: (without) => {
+                    left.rules = without;
+                  },
+                  privateRepositories: (without) => {
+                    left.names = without;
+                  },
+                },
+              ).asInputStarts();
+              expect(sent.allow).toEqual([...autoMode.allow, ...written]);
+              expect(left.rules).toBe(0);
+              const told = held - left.names;
+              expect(told).toBeGreaterThanOrEqual(29);
+              expect(sent.environment.at(-1)).toContain(
+                names
+                  .slice(0, told)
+                  .map((name) => `\`${name}\``)
+                  .join(", "),
+              );
+              expect(sent.environment.at(-1)?.split("`, `")).toHaveLength(told);
+            }
           }
         });
       }

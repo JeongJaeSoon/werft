@@ -76,6 +76,4 @@ export const fakeServerFiles: readonly string[] = [
   "tests/seat-load.scale-cluster.test.ts",
   "tests/tool-call-audit.integration.test.ts",
   "tests/turn-trace-context.integration.test.ts",
-  "tests/verify-design-compare-cleanup.test.ts",
-  "tests/verify-design-compare.test.ts",
 ];

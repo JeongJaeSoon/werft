@@ -131,6 +131,7 @@ test("what a turn was told of the agent's other work is read where listed alone"
       // Whether there is any at all, whatever it is of.
       `${DB}/conversations/conversation-read-tools.ts`,
       `${DB}/conversations/web-task-drafts.ts`,
+      `${DB}/surface/earlier-work.ts`,
       `${DB}/handoffs/own-account-reads.ts`,
       // Whether those a handed answer goes back to may each see that work.
       `${DB}/conversations/handed-answer-readers.ts`,

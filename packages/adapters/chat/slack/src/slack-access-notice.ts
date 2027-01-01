@@ -36,7 +36,7 @@ export const ACCESS_WORDS: Readonly<
       case "blocked":
         return {
           title: "오너의 로그인을 막았습니다",
-          body: `${why} 이 사람이 없으면 워크스페이스를 관리할 수 없게 되어 비활성화하지 않고, 로그인과 개인 API 키만 막았습니다. 오너 역할은 그대로입니다. 회사를 떠난 사람이라면 서버 운영자에게 다른 오너를 프라이머리 오너로 지정해 달라고 하세요. 로그인할 수 있는 다른 오너가 자리를 이어받으면 비활성화됩니다. 계속 일하는 사람이라면 멤버 화면에서 막은 것을 풀 수 있습니다.`,
+          body: `${why} ${facts.primary_owner ? "프라이머리 오너라서 비활성화하지 않고 로그인과 개인 API 키만 막았습니다." : "이 사람이 없으면 워크스페이스를 관리할 수 없게 되어 비활성화하지 않고, 로그인과 개인 API 키만 막았습니다."} 오너 역할은 그대로입니다. 회사를 떠난 사람이라면 서버 운영자에게 다른 오너를 프라이머리 오너로 지정해 달라고 하세요. 로그인할 수 있는 다른 오너가 자리를 이어받으면 비활성화됩니다. 계속 일하는 사람이라면 멤버 화면에서 막은 것을 풀 수 있습니다.`,
           ...link,
         };
       case "still_in":
@@ -75,7 +75,7 @@ export const ACCESS_WORDS: Readonly<
       case "blocked":
         return {
           title: "An owner's login was blocked",
-          body: `${why} The workspace could not be managed without them, so they were not disabled: only their login and personal API keys are blocked. They are still an owner. If they left the company, ask the server operator to name another owner as the primary owner. Once another owner who can log in takes their place, they are disabled. If they still work with you, you can lift the block on the members screen.`,
+          body: `${why} ${facts.primary_owner ? "They are the primary owner" : "The workspace could not be managed without them"}, so they were not disabled: only their login and personal API keys are blocked. They are still an owner. If they left the company, ask the server operator to name another owner as the primary owner. Once another owner who can log in takes their place, they are disabled. If they still work with you, you can lift the block on the members screen.`,
           ...link,
         };
       case "still_in":
@@ -112,7 +112,7 @@ export const ACCESS_WORDS: Readonly<
       case "blocked":
         return {
           title: "オーナーのログインを停止しました",
-          body: `${why}この人がいないとワークスペースを管理できなくなるため、無効化はせず、ログインと個人の API キーだけを停止しました。オーナーのロールはそのままです。退職した人であれば、サーバーの運用者に、ほかのオーナーをプライマリーオーナーに指定するよう依頼してください。ログインできるほかのオーナーが引き継ぐと、この人は無効化されます。引き続き働く人であれば、メンバー画面で停止を解除できます。`,
+          body: `${why}${facts.primary_owner ? "プライマリーオーナーのため" : "この人がいないとワークスペースを管理できなくなるため"}、無効化はせず、ログインと個人の API キーだけを停止しました。オーナーのロールはそのままです。退職した人であれば、サーバーの運用者に、ほかのオーナーをプライマリーオーナーに指定するよう依頼してください。ログインできるほかのオーナーが引き継ぐと、この人は無効化されます。引き続き働く人であれば、メンバー画面で停止を解除できます。`,
           ...link,
         };
       case "still_in":

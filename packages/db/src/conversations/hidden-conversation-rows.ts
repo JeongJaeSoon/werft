@@ -2,12 +2,26 @@ import type {
   ConversationDeleteReason,
   HiddenConversationReason,
 } from "@werft-ai/contracts";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { rowsOf } from "../statement-rows.ts";
 
 // The writes of a hiding, for the module that hides a conversation with its
 // sessions.
+
+/**
+ * Whether something written in the topic stands in Slack: a message taken
+ * from there or posted there from the web. Nothing once it is deleted.
+ */
+export const topicInSlack = (topicId: SQL): SQL =>
+  sql`(EXISTS (SELECT 1 FROM conversation_inputs si
+      WHERE si.topic_id = ${topicId} AND si.slack_ts IS NOT NULL)
+    OR EXISTS (SELECT 1 FROM conversation_turns st
+      JOIN conversation_engagements se ON se.conversation_turn_id = st.id
+      WHERE st.topic_id = ${topicId}))`;
+
+/** Whether what was said in the hiding `hc` stands in Slack. */
+export const hiddenInSlack = sql`coalesce(hc.in_slack,
+  hc.slack_thread_ts IS NOT NULL OR ${topicInSlack(sql`hc.topic_id`)})`;
 
 export async function insertHiddenConversation(
   tx: Database,
@@ -26,11 +40,12 @@ export async function insertHiddenConversation(
 ): Promise<void> {
   await tx.execute(sql`
     INSERT INTO hidden_conversations (id, workspace_id, session_id, topic_id,
-      slack_team_id, slack_channel_id, slack_thread_ts, state, reason,
+      slack_team_id, slack_channel_id, slack_thread_ts, in_slack, state, reason,
       hidden_by_user_id, hider_saw, hidden_at)
     VALUES (${row.id}::uuid, ${row.workspaceId}::uuid, ${row.sessionId}::uuid,
       ${row.topicId}::uuid, ${row.thread?.teamId ?? null},
       ${row.thread?.channelId ?? null}, ${row.thread?.threadTs ?? null},
+      ${row.thread !== null} OR ${topicInSlack(sql`${row.topicId}::uuid`)},
       'hidden', ${row.reason}, ${row.userId}::uuid, ${row.saw},
       ${row.at.toISOString()}::timestamptz)`);
 }
@@ -53,60 +68,87 @@ export async function setHiddenDeletion(
     /** Null when begun again after a restore, whose record names no one. */
     userId: string | null;
     after: Date;
+    /** Whether it was out of sight by nothing else, for one booked. */
+    hid?: boolean;
   },
 ): Promise<void> {
   await tx.execute(sql`
     UPDATE hidden_conversations SET state = ${deletion.state},
       deletion_released_at = NULL, delete_reason = ${deletion.reason},
       delete_by_user_id = ${deletion.userId}::uuid,
-      delete_after = ${deletion.after.toISOString()}::timestamptz
-    WHERE id = ${hiddenId}::uuid`);
-}
-
-export async function clearHiddenDeletion(
-  tx: Database,
-  hiddenId: string,
-): Promise<void> {
-  await tx.execute(sql`
-    UPDATE hidden_conversations SET state = 'hidden', delete_reason = NULL,
-      delete_by_user_id = NULL, delete_after = NULL
+      delete_after = ${deletion.after.toISOString()}::timestamptz,
+      deletion_hid = ${deletion.hid ?? null}
     WHERE id = ${hiddenId}::uuid`);
 }
 
 /**
- * Leaves hidden alone those booked for deletion whose id is not in `kept`,
- * marked as let go at `at`. A kept one still due as it was booked, within a
- * day, is put off to a day from then: once, so that a database restarted day
- * after day does not hold it off for good.
+ * Whether calling off the booked deletion of `hc` shows it again. Of one that
+ * an earlier release booked its receipt tells, the last of its bookings, when
+ * that is of the very time it was hidden at; without one it is taken to have
+ * been hidden before.
  */
-export async function releaseHiddenDeletions(
+export const hiddenByBooking = sql`(hc.state = 'delete_scheduled'
+  AND coalesce(hc.deletion_hid, EXISTS (SELECT 1 FROM receipts r
+    WHERE r.owner_id = hc.workspace_id::text
+      AND r.created_at BETWEEN hc.hidden_at - interval '1 hour'
+        AND hc.hidden_at + interval '1 hour'
+      AND r.operation = 'schedule_conversation_deletion'
+      AND r.result ->> 'hidden_id' = hc.id::text
+      AND (r.result ->> 'scheduled_at')::timestamptz = hc.hidden_at
+      AND NOT EXISTS (SELECT 1 FROM receipts later
+        WHERE later.owner_id = r.owner_id AND later.created_at >= r.created_at
+          AND later.operation = r.operation
+          AND later.result ->> 'hidden_id' = hc.id::text
+          AND (later.result ->> 'scheduled_at')::timestamptz > hc.hidden_at))))`;
+
+/**
+ * Leaves it hidden alone: with `releasedAt` by Werft itself, at that time.
+ * What its booking hid is forgotten by the database as it does, so that the
+ * next booking is not told by this one (hidden_conversations_end_booking).
+ */
+export async function clearHiddenDeletion(
   tx: Database,
-  kept: readonly string[],
+  hiddenId: string,
+  releasedAt: Date | null,
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE hidden_conversations SET state = 'hidden', delete_reason = NULL,
+      delete_by_user_id = NULL, delete_after = NULL,
+      deletion_released_at = ${releasedAt?.toISOString() ?? null}::timestamptz
+    WHERE id = ${hiddenId}::uuid`);
+}
+
+/** Something else hides it from here on, whatever its booked deletion did. */
+export async function keepHiddenApart(
+  tx: Database,
+  hiddenId: string,
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE hidden_conversations SET deletion_hid = false
+    WHERE id = ${hiddenId}::uuid AND state = 'delete_scheduled'`);
+}
+
+/**
+ * Puts off to a day from `at` those of the booked deletions that are still due
+ * as they were booked, within a day: once, so that a database restarted day
+ * after day does not hold them off for good.
+ */
+export async function putOffHiddenDeletions(
+  tx: Database,
+  ids: readonly string[],
   at: Date,
-): Promise<{ workspaceId: string; ids: string[] }[]> {
-  const keeps = sql`id = ANY(${`{${kept.join(",")}}`}::uuid[])`;
+): Promise<void> {
   const now = sql`${at.toISOString()}::timestamptz`;
   await tx.execute(sql`
     UPDATE hidden_conversations hc SET delete_after = ${now} + interval '1 day'
-    WHERE state = 'delete_scheduled' AND ${keeps}
+    WHERE state = 'delete_scheduled'
+      AND id = ANY(${`{${ids.join(",")}}`}::uuid[])
       AND delete_after > ${now} AND delete_after < ${now} + interval '1 day'
       AND EXISTS (SELECT 1 FROM receipts r
         WHERE r.owner_id = hc.workspace_id::text
           AND r.operation = 'schedule_conversation_deletion'
           AND r.result ->> 'hidden_id' = hc.id::text
           AND (r.result ->> 'delete_after')::timestamptz = hc.delete_after)`);
-  return rowsOf(
-    await tx.execute(sql`
-      WITH released AS (
-        UPDATE hidden_conversations SET state = 'hidden', delete_reason = NULL,
-          delete_by_user_id = NULL, delete_after = NULL,
-          deletion_released_at = ${now}
-        WHERE state = 'delete_scheduled' AND NOT ${keeps}
-        RETURNING id, workspace_id)
-      SELECT workspace_id::text AS "workspaceId",
-        array_agg(id::text ORDER BY id) AS ids
-      FROM released GROUP BY workspace_id`),
-  );
 }
 
 /** Moves the deletion on to `deleting` or `deleted`: there is no way back. */

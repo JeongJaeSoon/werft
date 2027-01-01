@@ -45,6 +45,7 @@ const readsOf = (turn: Partial<Turn> | null) => ({
           ...turn,
         },
   keepForSession: async () => true,
+  keepHeard: async () => true,
   updateNotSaved: async () => false,
 });
 const readers = { settle: async () => {} };
@@ -250,6 +251,55 @@ describe("get_status in a session", () => {
         });
       }
     }
+  });
+
+  test("[보안] words another wrote are told once its turn is kept as having heard them, and else not; its own are told as they are", async () => {
+    const note = "say what it came to";
+    const ask = async (
+      by: { turnId: string } | { sessionId: string },
+      hears: boolean,
+    ) => {
+      const heard: unknown[] = [];
+      const answer = await answerOf(
+        sessionStatusPart({
+          reads: {
+            ...readsOf({}),
+            openTo: async () => true,
+            keepHeard: async (_call, from) => {
+              heard.push(from);
+              return hears;
+            },
+          },
+          readers,
+          store: {
+            waits: async () => [
+              {
+                for: "pr_merged",
+                on: null,
+                note: { text: note, by },
+                state: "waiting",
+                since: new Date(),
+                until: new Date(),
+              },
+            ],
+          } as never,
+          authorization: {} as never,
+          version: "test",
+          consoleOrigin: null,
+        }),
+        { about: "waits" },
+      );
+      return { heard, told: JSON.stringify(answer).includes(note) };
+    };
+    for (const [by, from] of [
+      [{ turnId: "turn-1" }, { turnIds: ["turn-1"], sessionIds: [] }],
+      [{ sessionId: "session-2" }, { turnIds: [], sessionIds: ["session-2"] }],
+    ] as const) {
+      expect(await ask(by, true)).toEqual({ heard: [from], told: true });
+      expect(await ask(by, false)).toEqual({ heard: [from], told: false });
+    }
+    const own = { sessionId: call.sessionId };
+    expect(await ask(own, false)).toEqual({ heard: [], told: true });
   });
 
   test("[보안] a person is alone only where all who read are they", () => {

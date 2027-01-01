@@ -107,6 +107,21 @@ export const agentMemoryFilesKo = {
   "agent.memory.files.move": "옮기기",
   "agent.memory.files.delete": "삭제",
 
+  // Lines that look like a secret
+  "agent.memory.found.files": "비밀 값처럼 보이는 줄이 있는 파일 {count}개",
+  "agent.memory.found.file": "비밀 값처럼 보이는 줄이 있음",
+  "agent.memory.found.title": "비밀 값처럼 보이는 줄이 {count}개 있습니다",
+  "agent.memory.found.line": "{line}번째 줄",
+  "agent.memory.found.more": "그 밖에 {count}줄",
+  "agent.memory.found.looks": "비밀 값처럼 보임",
+  "agent.memory.found.real":
+    "진짜 값이면 새로 발급받고 옛 값은 폐기한 뒤, “일부 삭제”로 그 줄을 삭제하세요. 이전 버전에서도 삭제됩니다.",
+  "agent.memory.found.realWhole":
+    "진짜 값이면 새로 발급받고 옛 값은 폐기한 뒤, 이 파일을 삭제하세요.",
+  "agent.memory.found.example":
+    "예시 값이면 “고치기”로 다르게 적으세요. 표시가 사라집니다.",
+  "agent.memory.found.exampleUnplaced": "예시 값이면 폴더를 정한 뒤 고치세요.",
+
   // One file
   "agent.memory.files.back": "기억 파일",
   "agent.memory.files.view": "보는 방법",
@@ -207,6 +222,23 @@ export const agentMemoryFilesKo = {
   "agent.memory.files.changes.untitled": "제목 없는 세션",
   "agent.memory.files.changes.all": "모두 보기 {count}",
   "agent.memory.files.changes.fewer": "줄이기",
+
+  // What a change made of the text
+  "agent.memory.change.title": "바뀐 내용",
+  "agent.memory.change.loading": "바뀐 내용을 불러오는 중",
+  "agent.memory.change.name": "이름",
+  "agent.memory.change.about": "설명",
+  "agent.memory.change.then": "이때 바뀐 것",
+  "agent.memory.change.now": "되돌리면 바뀌는 것",
+  "agent.memory.change.leftOut": "그대로인 {count}줄",
+  "agent.memory.change.back": "바뀌기 전으로 되돌리기",
+  "agent.memory.change.same": "지금 글이 바뀌기 전과 같습니다.",
+  "agent.memory.change.secret":
+    "비밀 값처럼 보이는 글이 있어 이 내용으로는 되돌릴 수 없습니다.",
+  "agent.memory.change.changed":
+    "창을 연 사이에 이 파일이 바뀌어 되돌리지 않았습니다. 바뀐 글로 다시 보여 드립니다.",
+  "agent.memory.change.done":
+    "“{name}” 파일을 바뀌기 전 내용으로 되돌렸습니다. 새 세션부터 읽습니다.",
 
   // Moving
   "agent.memory.files.moveOne": "{name} 옮기기",
@@ -396,6 +428,22 @@ export const agentMemoryFilesEn: Record<
   "agent.memory.files.move": "Move",
   "agent.memory.files.delete": "Delete",
 
+  "agent.memory.found.files":
+    "Files with a line that looks like a secret: {count}",
+  "agent.memory.found.file": "Has a line that looks like a secret",
+  "agent.memory.found.title": "Lines that look like a secret: {count}",
+  "agent.memory.found.line": "Line {line}",
+  "agent.memory.found.more": "{count} more",
+  "agent.memory.found.looks": "Looks like a secret",
+  "agent.memory.found.real":
+    "If it is real, get a new one and revoke the old one, then delete the line with “Delete a part”. It goes from the earlier versions too.",
+  "agent.memory.found.realWhole":
+    "If it is real, get a new one and revoke the old one, then delete this file.",
+  "agent.memory.found.example":
+    "If it is only an example, change it with “Edit”. The mark goes away.",
+  "agent.memory.found.exampleUnplaced":
+    "If it is only an example, move the file to a folder, then edit it.",
+
   "agent.memory.files.back": "Memory files",
   "agent.memory.files.view": "How it is shown",
   "agent.memory.files.read": "Read",
@@ -495,6 +543,22 @@ export const agentMemoryFilesEn: Record<
   "agent.memory.files.changes.untitled": "A session with no title",
   "agent.memory.files.changes.all": "See all {count}",
   "agent.memory.files.changes.fewer": "Show less",
+
+  "agent.memory.change.title": "What changed",
+  "agent.memory.change.loading": "Loading what changed",
+  "agent.memory.change.name": "Name",
+  "agent.memory.change.about": "Description",
+  "agent.memory.change.then": "What changed then",
+  "agent.memory.change.now": "What restoring changes now",
+  "agent.memory.change.leftOut": "Unchanged lines: {count}",
+  "agent.memory.change.back": "Restore the text before this",
+  "agent.memory.change.same": "The text now is the same as before this change.",
+  "agent.memory.change.secret":
+    "This text cannot be restored: some of it looks like a secret.",
+  "agent.memory.change.changed":
+    "Not restored: this file changed after you opened this. Here is the text as it is now.",
+  "agent.memory.change.done":
+    "“{name}” is back to the text before the change. New sessions read it.",
 
   "agent.memory.files.moveOne": "Move {name}",
   "agent.memory.files.moveMany": "Move {count} files",
@@ -681,6 +745,22 @@ export const agentMemoryFilesJa: Record<
   "agent.memory.files.move": "移す",
   "agent.memory.files.delete": "削除",
 
+  "agent.memory.found.files":
+    "シークレットのように見える行があるファイル {count}件",
+  "agent.memory.found.file": "シークレットのように見える行があります",
+  "agent.memory.found.title": "シークレットのように見える行が{count}行あります",
+  "agent.memory.found.line": "{line}行目",
+  "agent.memory.found.more": "ほか{count}行",
+  "agent.memory.found.looks": "シークレットのように見えます",
+  "agent.memory.found.real":
+    "本物の値なら、新しい値を発行して古い値を失効させてから、「一部を削除」でその行を削除してください。以前のバージョンからも削除されます。",
+  "agent.memory.found.realWhole":
+    "本物の値なら、新しい値を発行して古い値を失効させてから、このファイルを削除してください。",
+  "agent.memory.found.example":
+    "例として書いた値なら、「編集」で別の文に書き換えてください。この表示は消えます。",
+  "agent.memory.found.exampleUnplaced":
+    "例として書いた値なら、フォルダを決めてから編集してください。",
+
   "agent.memory.files.back": "メモリファイル",
   "agent.memory.files.view": "表示方法",
   "agent.memory.files.read": "読む",
@@ -782,6 +862,22 @@ export const agentMemoryFilesJa: Record<
   "agent.memory.files.changes.untitled": "タイトルのないセッション",
   "agent.memory.files.changes.all": "すべて見る {count}",
   "agent.memory.files.changes.fewer": "減らす",
+
+  "agent.memory.change.title": "変更内容",
+  "agent.memory.change.loading": "変更内容を読み込み中",
+  "agent.memory.change.name": "名前",
+  "agent.memory.change.about": "説明",
+  "agent.memory.change.then": "このときの変更",
+  "agent.memory.change.now": "戻すと変わる内容",
+  "agent.memory.change.leftOut": "変わっていない{count}行",
+  "agent.memory.change.back": "変更前に戻す",
+  "agent.memory.change.same": "今の内容は変更前と同じです。",
+  "agent.memory.change.secret":
+    "シークレットのような文があるため、この内容には戻せません。",
+  "agent.memory.change.changed":
+    "開いている間にこのファイルが変わったため、戻しませんでした。今の内容で表示し直しています。",
+  "agent.memory.change.done":
+    "「{name}」を変更前の内容に戻しました。新しいセッションから読みます。",
 
   "agent.memory.files.moveOne": "{name}を移す",
   "agent.memory.files.moveMany": "{count}件を移す",

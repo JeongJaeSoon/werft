@@ -25,7 +25,7 @@ GitHub が passkey の確認を求めて空のフォームになったら、確�
 
 機能は、ワークスペースとエージェントの両方でオンにしたときだけ使えます。エージェントごとには、エージェント管理者かオーナーがエージェントの**GitHub**画面でオンにします。オフにすると、次の呼び出しから拒否されます。
 
-**PR のマージ**をオンにすると、エージェントは、人がその会話か [GitHub で呼んだコメント](/integrations/github-work#call-on-github)で頼んだ PR だけをマージします。ほかの人が開いた PR もマージします。GitHub の ruleset は回避せず、[シークレットの検査](/integrations/github-work#secret-check)の設定ファイルを変える PR はマージしません。
+**PR のマージ**をオンにすると、エージェントは、人がその会話か [GitHub で呼んだコメント](/integrations/github-work#call-on-github)で頼んだ PR をマージします。ほかの人が開いた PR もマージします。GitHub の ruleset は回避せず、[シークレットの検査](/integrations/github-work#secret-check)の設定ファイルを変える PR はマージしません。
 
 **PR のマージ** がオフのエージェントは、開いている PR の commit を、その PR のマージ先のブランチに push することもできません。内容だけを写して新しい commit として push することまで止めるには、そのブランチを [GitHub のルール](#default-branch-protection)で守ります。
 
@@ -144,7 +144,7 @@ API と egress プロキシから `api.github.com:443` と `github.com:443` に�
 | `listing_refused` | `marketplace.json` を直します。詳細は `details.issues` にあります |
 | `repository_already_registered`, `source_name_taken` | すでにあるリポジトリか名前です。既存のものを使うか、名前を変えます |
 
-## 次に読む
+## 次に読む [#다음에-읽을-곳]
 
 - [コードの作業を任せる・push](/integrations/github-work): 作業を任せ、push が拒否されたときに直す
 - [スキル](/agents/skills): 取り込んだスキルを承認してエージェントに付ける

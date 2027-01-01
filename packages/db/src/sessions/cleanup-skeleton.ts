@@ -293,6 +293,8 @@ export const TURN_SKELETON = {
   requester_kind: "keep",
   requester_id: "keep",
   requester_auth: NULLED,
+  // That one who called for it was not known, and not who.
+  caller_unknown: "keep",
   caller_channel: NULLED,
   caller_limit_digest: NULLED,
   // A turn that had sources still says so: a set that names none and holds

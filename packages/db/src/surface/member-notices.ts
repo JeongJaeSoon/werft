@@ -29,12 +29,19 @@ import {
   newAdminTold,
 } from "../access-control/index.ts";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
+import { markSecretLinesTold } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import { slackInstallations, slackMemberNotices } from "../schema.ts";
 import { MEMBER_NOTICE_RECEIPT_OPERATIONS } from "../schema-shared.ts";
 import { insertSystemReceipt } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  type MemorySecretNoticeDeps,
+  memorySecretsToTell,
+  type QueuedSecretFiles,
+  queueMemorySecretNotices,
+} from "./memory-secret-notices.ts";
 import {
   approversOfNewScopes,
   appsToApprove,
@@ -376,11 +383,28 @@ const owedByReceipt = sql`
     FROM (${newAdminTold()}) told
   ) owed`;
 
+/** A notice whose facts are all there but for memory files, named as it is sent. */
+type NoticeAsQueued =
+  | Exclude<MemberNotice, { kind: "memory_secrets_found" }>
+  | { kind: "memory_secrets_found"; facts: QueuedSecretFiles };
+
 /** The notices of the workspaces' own Slack apps, and their one-time sends. */
 export function createPostgresMemberNoticeStore(
   db: Database,
   catalog: SlackFeatureCatalog = SLACK_FEATURES,
+  /** Left out, no lines of memory files are told of. */
+  secrets: MemorySecretNoticeDeps | null = null,
 ): MemberNoticeStore {
+  const close = (
+    tx: Database,
+    id: string,
+    status: "skipped" | "failed",
+    errorCode: string,
+  ) =>
+    tx
+      .update(slackMemberNotices)
+      .set({ status, errorCode, facts: {}, settledAt: DB_NOW })
+      .where(eq(slackMemberNotices.id, id));
   // Whether person `u` sees the agent notice `n` names, as it is sent.
   const agentShown = agentUsable(
     db,
@@ -388,7 +412,10 @@ export function createPostgresMemberNoticeStore(
     { userId: sql`n.user_id`, keyAgentId: null },
     sql`(n.facts ->> 'agent_id')::uuid`,
   );
-  return {
+  const collecting: Pick<
+    MemberNoticeStore,
+    "collect" | "collectScopeAsks" | "collectMemorySecrets"
+  > = {
     async collect(limit) {
       const owed = rowsOf<{
         workspace_id: string;
@@ -445,53 +472,56 @@ export function createPostgresMemberNoticeStore(
         }
       }),
 
-    claim: () =>
-      db.transaction(async (tx) => {
-        const close = (
-          id: string,
-          status: "skipped" | "failed",
-          errorCode: string,
-        ) =>
-          tx
-            .update(slackMemberNotices)
-            .set({ status, errorCode, facts: {}, settledAt: DB_NOW })
-            .where(eq(slackMemberNotices.id, id));
-        await tx
-          .update(slackMemberNotices)
-          .set({
-            status: "uncertain",
-            errorCode: "send_interrupted",
-            facts: {},
-            settledAt: DB_NOW,
-          })
-          .where(
-            and(
-              eq(slackMemberNotices.status, "sending"),
-              sql`${slackMemberNotices.attemptedAt} < ${fromDbNow(-SEND_LOST_AFTER_MS)}`,
-            ),
-          );
-        for (;;) {
-          const [row] = rowsOf<
-            Recipient &
-              Standing & {
-                id: string;
-                workspace_id: string;
-                workspace_name: string;
-                slack_app_id: string;
-                slack_user_id: string;
-                user_id: string;
-                over: boolean;
-                notice:
-                  | Exclude<MemberNotice, { kind: "slack_apps_to_approve" }>
-                  | {
-                      kind: "slack_apps_to_approve";
-                      facts: { scopes: string[] };
-                    };
-                locale: UserLocale | null;
-                connected: boolean;
-              }
-          >(
-            await tx.execute(sql`
+    collectMemorySecrets: async () => {
+      if (secrets === null) return;
+      await queueMemorySecretNotices(db, secrets, {
+        reaches: (workspaceId, userId) =>
+          noticeReaches(db, workspaceId, userId),
+        queue: (tx, notice) =>
+          queueNotice(tx, { ...notice, kind: "memory_secrets_found" }),
+      });
+    },
+  };
+
+  /** The next notice; of memory files, with what was queued for its facts. */
+  const takeNext = () =>
+    db.transaction(async (tx) => {
+      await tx
+        .update(slackMemberNotices)
+        .set({
+          status: "uncertain",
+          errorCode: "send_interrupted",
+          facts: {},
+          settledAt: DB_NOW,
+        })
+        .where(
+          and(
+            eq(slackMemberNotices.status, "sending"),
+            sql`${slackMemberNotices.attemptedAt} < ${fromDbNow(-SEND_LOST_AFTER_MS)}`,
+          ),
+        );
+      for (;;) {
+        const [row] = rowsOf<
+          Recipient &
+            Standing & {
+              id: string;
+              workspace_id: string;
+              workspace_name: string;
+              slack_app_id: string;
+              slack_user_id: string;
+              user_id: string;
+              over: boolean;
+              notice:
+                | Exclude<NoticeAsQueued, { kind: "slack_apps_to_approve" }>
+                | {
+                    kind: "slack_apps_to_approve";
+                    facts: { scopes: string[] };
+                  };
+              locale: UserLocale | null;
+              connected: boolean;
+            }
+        >(
+          await tx.execute(sql`
               SELECT n.id, n.workspace_id, w.name AS workspace_name,
                      n.slack_app_id, n.slack_user_id, n.user_id, u.locale,
                      ${noticeStanding},
@@ -519,67 +549,110 @@ export function createPostgresMemberNoticeStore(
               ORDER BY n.next_attempt_at, n.id
               LIMIT 1
               FOR UPDATE OF n SKIP LOCKED`),
-          );
-          if (row === undefined) return null;
-          if (!row.connected) {
-            await close(row.id, "failed", "app_disconnected");
-            continue;
-          }
-          // What they are as it is sent, not as it was queued.
-          const skip = keptFrom(row.notice.kind, row);
-          if (skip !== null) {
-            await close(row.id, "skipped", skip);
-            continue;
-          }
-          if (row.over) {
-            await close(row.id, "skipped", "already_settled");
-            continue;
-          }
-          let notice: MemberNotice;
-          if (row.notice.kind === "slack_apps_to_approve") {
-            const count = await appsToApprove(
-              tx,
-              catalog,
-              row.notice.facts.scopes,
-              {
-                workspaceId: row.workspace_id,
-                userId: row.user_id,
-                role: row.role,
-              },
-            );
-            if (count === 0) {
-              await close(row.id, "skipped", "nothing_to_approve");
-              continue;
-            }
-            notice = { kind: row.notice.kind, facts: { count } };
-          } else {
-            notice = row.notice;
-          }
-          const [taken] = await tx
-            .update(slackMemberNotices)
-            .set({
-              status: "sending",
-              attempts: sql`${slackMemberNotices.attempts} + 1`,
-              attemptedAt: DB_NOW,
-            })
-            .where(eq(slackMemberNotices.id, row.id))
-            .returning({ attempts: slackMemberNotices.attempts });
-          if (!taken) throw new Error(`member notice ${row.id} vanished`);
-          return {
-            ...notice,
-            id: row.id,
-            workspaceId: row.workspace_id,
-            workspaceName: row.workspace_name,
-            slackAppId: row.slack_app_id,
-            slackUserId: row.slack_user_id,
-            locale: row.locale ?? DEFAULT_USER_LOCALE,
-            attempts: taken.attempts,
-          } satisfies MemberNoticeClaim;
+        );
+        if (row === undefined) return null;
+        if (!row.connected) {
+          await close(tx, row.id, "failed", "app_disconnected");
+          continue;
         }
-      }),
+        // What they are as it is sent, not as it was queued.
+        const skip = keptFrom(row.notice.kind, row);
+        if (skip !== null) {
+          await close(tx, row.id, "skipped", skip);
+          continue;
+        }
+        if (row.over) {
+          await close(tx, row.id, "skipped", "already_settled");
+          continue;
+        }
+        let notice: NoticeAsQueued;
+        if (row.notice.kind === "slack_apps_to_approve") {
+          const count = await appsToApprove(
+            tx,
+            catalog,
+            row.notice.facts.scopes,
+            {
+              workspaceId: row.workspace_id,
+              userId: row.user_id,
+              role: row.role,
+            },
+          );
+          if (count === 0) {
+            await close(tx, row.id, "skipped", "nothing_to_approve");
+            continue;
+          }
+          notice = { kind: row.notice.kind, facts: { count } };
+        } else {
+          notice = row.notice;
+        }
+        const [taken] = await tx
+          .update(slackMemberNotices)
+          .set({
+            status: "sending",
+            attempts: sql`${slackMemberNotices.attempts} + 1`,
+            attemptedAt: DB_NOW,
+          })
+          .where(eq(slackMemberNotices.id, row.id))
+          .returning({ attempts: slackMemberNotices.attempts });
+        if (!taken) throw new Error(`member notice ${row.id} vanished`);
+        return {
+          ...notice,
+          id: row.id,
+          workspaceId: row.workspace_id,
+          workspaceName: row.workspace_name,
+          slackAppId: row.slack_app_id,
+          slackUserId: row.slack_user_id,
+          locale: row.locale ?? DEFAULT_USER_LOCALE,
+          attempts: taken.attempts,
+          userId: row.user_id,
+        };
+      }
+    });
+
+  return {
+    ...collecting,
+
+    async claim() {
+      for (;;) {
+        const taken = await takeNext();
+        if (taken === null) return null;
+        const { userId, ...claim } = taken;
+        if (claim.kind !== "memory_secrets_found") return claim;
+        // Not in that transaction: what the person sees is read on another
+        // connection.
+        const { id, workspaceId, facts } = claim;
+        const to = { workspaceId, userId };
+        const now =
+          secrets && (await memorySecretsToTell(db, secrets, to, facts));
+        if (now === null) {
+          await close(db, id, "skipped", "already_settled");
+          continue;
+        }
+        await db
+          .update(slackMemberNotices)
+          .set({ facts: now.kept })
+          .where(eq(slackMemberNotices.id, id));
+        return { ...claim, facts: now.facts };
+      }
+    },
 
     settle: (claim, result) =>
       db.transaction(async (tx) => {
+        if (result.status === "sent") {
+          const [told] = await tx
+            .select({ facts: slackMemberNotices.facts })
+            .from(slackMemberNotices)
+            .where(
+              and(
+                eq(slackMemberNotices.id, claim.id),
+                eq(slackMemberNotices.kind, "memory_secrets_found"),
+              ),
+            );
+          if (told !== undefined) {
+            const { files = [] } = told.facts as Partial<QueuedSecretFiles>;
+            await markSecretLinesTold(tx, files);
+          }
+        }
         const [settled] = await tx
           .update(slackMemberNotices)
           .set({

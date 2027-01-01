@@ -2,6 +2,11 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  type ConversationTurnId,
+  conversationCallKeySchema,
+} from "@werft-ai/contracts";
+import {
+  hashConversationCallToken,
   SURFACE_OUTBOX_KIND_VALUES,
   type SurfaceOutboxKind,
 } from "@werft-ai/platform";
@@ -14,6 +19,7 @@ import {
   lockedReadChanges,
 } from "../conversations/deleted-sources.ts";
 import { createPostgresDmTalkReadStore } from "../conversations/dm-talk-reads.ts";
+import { conversationSessionSourceParticipation } from "../conversations/session-source-participation.ts";
 import {
   createPostgresTopicHandoffWakes,
   createWithheldFilesReader,
@@ -744,6 +750,52 @@ describe("work handed to another agent", () => {
     expect(await wordsLeft(text)).toEqual({});
   });
 
+  test.each([false, true])(
+    "[보안] the turn what came back wakes has heard of work one not known called for where the work had: %s",
+    async (called) => {
+      const { said, receiver, id, wrote } = await handed("make it", "Asked.");
+      await db.execute(sql`
+        UPDATE turns SET caller_unknown = ${called || null}::boolean
+        WHERE session_id = ${receiver}::uuid`);
+      await db.execute(sql`
+        UPDATE agent_handoffs SET state = 'ended', end_reason = 'done',
+          ended_at = now() WHERE id = ${id}::uuid`);
+      await wrote(2, "result", "All done.");
+      const wakes = createPostgresTopicHandoffWakes(db);
+      const back = (await wakes.due()).find(
+        ({ returns }) => returns.giverTurnId === said.turnId,
+      );
+      if (back === undefined) throw new Error("nothing came back");
+      const turnId = randomUUID() as ConversationTurnId;
+      expect(
+        await wakes.judge(back, {
+          block: null,
+          asker: "member",
+          sharing: null,
+          turn: {
+            turnId,
+            tokenHash: hashConversationCallToken(randomUUID()),
+            releaseId: null,
+            connectionId: "conn-messages",
+            path: "/v1/messages",
+            model: "claude-haiku-4-5",
+            maxTokens: 256,
+            maxRequestBytes: 4_096,
+            callKey: conversationCallKeySchema.parse(`${turnId}:m2`),
+            ttlMs: 180_000,
+          },
+        }),
+      ).toMatchObject({ outcome: "issued" });
+      expect(
+        rowsOf(
+          await db.execute(sql`
+            SELECT caller_unknown FROM conversation_turns
+            WHERE id = ${turnId}::uuid`),
+        ),
+      ).toEqual([{ caller_unknown: called || null }]);
+    },
+  );
+
   test("leaves nothing its turn proposed, drafted, read or waits for once the thread is deleted", async () => {
     const { s, said } = await handed("look", "Asked.");
     const word = randomUUID();
@@ -826,11 +878,18 @@ test.each(["the thread", "the talk"] as const)(
         .from(schema.sessions)
         .where(sql`id = ${beside.sessionId}::uuid`);
       if (session === undefined) throw new Error("no session");
-      return talkToldFirst(db, { directSourceDeletedAt }, session);
+      return talkToldFirst(db, conversationSessionSourceParticipation, session);
     };
     expect(await told()).toContain("look into this");
+    const before = "What you and the person had said";
+    const earlier = "What earlier threads";
+    expect(await told()).toMatch(new RegExp(`^${before}[^]*\\n${earlier}`));
     await remove(what === "the thread" ? asked : s.talk);
-    expect(await told()).toBeNull();
+    // What the other thread came to is that thread's, and goes with it alone.
+    const left = await told();
+    expect([left?.includes(before), left?.includes(earlier)]).toEqual(
+      what === "the thread" ? [undefined, undefined] : [false, true],
+    );
     expect(
       await s.work.saidInThread(s.dm, beside.sessionId, "more"),
     ).toMatchObject({ receipt_status: "accepted" });

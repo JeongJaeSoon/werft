@@ -42,6 +42,7 @@ import {
   readIn,
   writtenIn,
 } from "./memory-folder-words.ts";
+import { FoundMark, withFound } from "./memory-found.tsx";
 import { MemoryPlacePicker } from "./memory-place.tsx";
 
 /** What stands beside the list when it is not a file. */
@@ -609,6 +610,13 @@ function TreeFolder({
             variant="meta"
             className="flex shrink-0 items-center gap-2 tabular-nums"
           >
+            {withFound(shown) > 0 && !unfolded ? (
+              <FoundMark
+                title={t("agent.memory.found.files", {
+                  count: withFound(shown),
+                })}
+              />
+            ) : null}
             {narrowed && shown.length !== all.length
               ? `${shown.length} / ${all.length}`
               : all.length}
@@ -732,6 +740,11 @@ function FileRow({
               </Text>
             )}
           </span>
+          {file.secret_lines.length > 0 ? (
+            <span className="flex h-5 shrink-0 items-center">
+              <FoundMark title={t("agent.memory.found.file")} />
+            </span>
+          ) : null}
           {isNew(file) ? (
             <span className="flex h-5 shrink-0 items-center">
               <New title={t("agent.memory.files.isNew")} />

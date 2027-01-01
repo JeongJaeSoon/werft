@@ -20,7 +20,7 @@ Try Werft without AWS S3, in a kind cluster on your computer or with Docker Comp
 | Path | Required tools and environment |
 | --- | --- |
 | kind harness (checkout) | Docker, `kind`, `helm` 3, `kubectl`, `git`, Bun 1.4.5 |
-| kind published chart (no checkout) | Docker, `kind`, `helm` 3, `kubectl`, `curl`, `openssl` |
+| kind published chart (no checkout) | Docker, `kind`, `helm` 3, `kubectl`, `curl`, `jq`, `openssl` |
 | Linux Compose + LocalStack | Linux (`x86_64`, `arm64`), Docker 28+, Compose 2.24.6+, `jq`, `curl`, `openssl` |
 
 You must be able to pull images from `ghcr.io` and Docker Hub without signing in, and reach `api.anthropic.com` and `github.com`.
@@ -66,10 +66,11 @@ kubectl -n werft create secret generic werft-test-postgres \
   --from-file=POSTGRES_PASSWORD="$SECRETS/POSTGRES_PASSWORD"
 ```
 
-2. Pick a chart version from [Deployment packages](/run-server/self-hosting/reference/packages) and start the database and LocalStack. If the chart you pulled has no `examples/`, follow [Charts without examples](#examples가-없는-chart).
+2. Read the latest release's chart version and start the database and LocalStack. For another release, set `VERSION` to a chart version from [Deployment packages](/run-server/self-hosting/reference/packages) yourself. If the chart you pulled has no `examples/`, follow [Charts without examples](#examples가-없는-chart).
 
 ```bash
-VERSION='<published-chart-version>'
+VERSION="$(curl -fsSL https://api.github.com/repos/JeongJaeSoon/werft/releases/latest | jq -er '.tag_name | ltrimstr("v")')"
+echo "$VERSION"
 helm pull oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" --untar --untardir werft-chart
 cp werft-chart/werft/examples/test-deps.yaml werft-chart/werft/examples/values-test.yaml .
 kubectl -n werft apply -f test-deps.yaml
@@ -91,11 +92,12 @@ kubectl -n werft create secret generic werft --from-file="$SECRETS"
 rm -r "${SECRETS:?}"
 ```
 
-4. Install the chart.
+4. Install the chart. `CONSOLE_ORIGIN` is the address you open the console at in a browser, and must match the port-forward address in [Verify](#확인) below.
 
 ```bash
 helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
-  --namespace werft -f values-test.yaml --timeout 10m
+  --namespace werft -f values-test.yaml --timeout 10m \
+  --set-string api.extraEnv.CONSOLE_ORIGIN=http://127.0.0.1:13000
 ```
 
 ## 4. Try Docker Compose with LocalStack on Linux [#4-linux에서-localstack으로-compose-시험]

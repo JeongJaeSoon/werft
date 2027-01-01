@@ -43,6 +43,9 @@ export const channelNameWithheldSchema = z.boolean().optional().meta({
     "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
 });
 
+export const CHANNEL_ID_WITHHELD =
+  "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.";
+
 /**
  * The Slack message an input came from. Only where it is, never its text:
  * the permalink opens it for whoever may read it in Slack.

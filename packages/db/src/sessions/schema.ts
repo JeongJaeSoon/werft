@@ -691,6 +691,9 @@ export const turns = pgTable(
     // What the agent said its person asked of where new documents go
     // (`DOCUMENT_ASKS`), each once. Null for nothing.
     documentAsks: text("document_asks").array().$type<DocumentAsk[]>(),
+    // Kept as what says who called for it, or for work its session began with,
+    // is emptied: one of them was not known to be a member. Null otherwise.
+    callerUnknown: boolean("caller_unknown"),
   },
   (table) => [
     check(

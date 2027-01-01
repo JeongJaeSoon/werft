@@ -237,6 +237,17 @@ export function passwordClosedTo(
   return closedToPassword(loginSettings, userId, storageMapped);
 }
 
+/** A slug of what a slug can hold of the name, accents dropped. */
+function slugOf(workspaceName: string): string {
+  const words = workspaceName
+    .normalize("NFKD")
+    .replace(/\p{M}+/gu, "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  return words.join("-").slice(0, 64).replace(/-$/, "") || "workspace";
+}
+
 /** Reads leniently: a settings key this build does not know is left out, not refused. */
 export function workspaceView(row: WorkspaceRow): Workspace {
   const settings = storedWorkspaceSettingsSchema.parse(row.settings);
@@ -316,7 +327,7 @@ export function registerPublicAuthRoutes(
         email: normalizeEmail(body.email),
         displayName: body.display_name,
         workspaceId: randomUUID(),
-        workspaceSlug: body.workspace_slug,
+        workspaceSlug: body.workspace_slug ?? slugOf(body.workspace_name),
         workspaceName: body.workspace_name,
         setupTokenHash: tokenHash,
         receiptId: randomUUID(),
