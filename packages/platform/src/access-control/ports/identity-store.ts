@@ -284,6 +284,8 @@ export type NoticesEnded = { at: Date; byName: string | null };
 export type NewAdminFacts = {
   owner_name: string;
   by_name: string | null;
+  owner_id?: string;
+  by_id?: string | null;
   via:
     | "role_change"
     | "invite"

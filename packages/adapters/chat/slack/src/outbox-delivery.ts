@@ -743,8 +743,13 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
               deps.consoleOrigin,
             ).toString()
           : modelLink;
+    const { person_notice: notice } = claim.body;
     const body = {
       ...claim.body,
+      ...(notice !== undefined &&
+        deps.consoleOrigin !== null && {
+          person_notice: { ...notice, origin: deps.consoleOrigin },
+        }),
       ...(link === undefined ? {} : { link_url: link }),
       ...(foot === null ? {} : { foot }),
     };

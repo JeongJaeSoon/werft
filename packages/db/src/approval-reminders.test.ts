@@ -73,6 +73,7 @@ const DAY = 24 * HOUR;
 const ON = { limit: 100, dryRun: false };
 const THREAD = "1700000000.000300";
 const TEXT = SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE];
+const CALL_DM = "An agent is waiting for your answer\nAnswer by: {time}";
 // A line with its Slack date put back as the copy's placeholder.
 const undated = (text: string) =>
   text.replace(/<!date\^\d+\^[^|>]+\|[^>]+>/g, "{time}");
@@ -393,10 +394,11 @@ describe("a console session's parked turn", () => {
     });
     const said = (stage: string, userId: string) =>
       undated((byKey[w.keyOf(stage, userId)]?.body as { text: string }).text);
-    // The same fixed words at each stage, with nothing of the work.
-    expect(said("parked", w.requester)).toBe(TEXT.approvalCallDm);
-    expect(said("first", w.admin)).toBe(TEXT.approvalCallDm);
-    expect(said("last", w.requester)).toBe(TEXT.approvalCallDm);
+    // The same words at each stage, with nothing of the work; the agent is
+    // named to who sees it.
+    expect(said("parked", w.requester)).toBe(CALL_DM);
+    expect(said("first", w.admin)).toBe(CALL_DM.replace("An agent", "agent"));
+    expect(said("last", w.requester)).toBe(CALL_DM);
     const channels = new Set((await w.rows()).map((row) => row.channelId));
     expect([...channels].sort()).toEqual(["U0ADM", "U0REQ"]);
   });
@@ -670,7 +672,7 @@ describe("a parked turn of a session kept private", () => {
           TEXT.approvalWaitContinueThread,
         ),
       ],
-      ["web", false, TEXT.approvalCallDm],
+      ["web", false, CALL_DM],
     ] as const) {
       const w = await world({ channel, thread });
       await db.insert(sessionShares).values({

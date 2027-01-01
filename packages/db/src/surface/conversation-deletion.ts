@@ -68,6 +68,7 @@ import {
 } from "./hiding-places.ts";
 import { deleteLookAroundProposals } from "./look-around-posts.ts";
 import { bookPostRemovals } from "./post-removals.ts";
+import { settleDeletionNotices } from "./system-notices.ts";
 
 // Deleting a hidden conversation for good: carried out by the reconciler days
 // after it was booked, and again in a database restored from a backup. Its
@@ -530,6 +531,11 @@ export function createPostgresConversationDeletion(
       // Not before: what still ends or is tried again reads them.
       await emptyFailuresOf(tx, workspaceId, sessionIds);
       await advanceHiddenDeletion(tx, hiddenId, "deleted", now);
+      await settleDeletionNotices(
+        tx,
+        { workspaceId, hiddenId },
+        { state: "deleted", at: now },
+      );
       await shutDeletedCodeChannels(tx, hiddenId);
       await insertSystemReceipt(tx, {
         id: randomUUID(),

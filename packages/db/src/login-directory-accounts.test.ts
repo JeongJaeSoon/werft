@@ -39,6 +39,7 @@ import {
   receipts,
   slackApps,
   slackMemberNotices,
+  systemNotices,
   users,
   webSessions,
   workspaces,
@@ -216,6 +217,19 @@ const waiting = async () =>
 /** Every address told of, whatever was said of it. */
 const heldTold = async () =>
   (await waiting()).flatMap((facts) => APART.flatMap((as) => facts[as]));
+/** The same in the console's list. */
+const heldListed = async () =>
+  (
+    await db
+      .select({ facts: systemNotices.facts })
+      .from(systemNotices)
+      .where(
+        and(
+          eq(systemNotices.userId, idOf(admin)),
+          eq(systemNotices.kind, "company_accounts_off"),
+        ),
+      )
+  ).flatMap(({ facts }) => APART.flatMap((as) => (facts as Facts)[as]));
 const toldAs = async (as: keyof Omit<Facts, "provider_id">) =>
   (await waiting()).flatMap((facts) => facts[as]);
 
@@ -1593,6 +1607,7 @@ describe("what a member with a new company account can do once they are on", () 
     const again = () =>
       Promise.all([
         db.delete(slackMemberNotices),
+        db.delete(systemNotices),
         db.delete(heldAddressNotices),
       ]);
     const tries = () =>
@@ -2871,7 +2886,7 @@ describe("what the owners are told to do", () => {
     }
   });
 
-  test("a notice no owner could be reached with does not count as told", async () => {
+  test("owners with no Slack account are told once, in the console", async () => {
     await noticesOn();
     const links = await db.delete(linkedAccounts).returning();
     const d = await directory(db, key, admin, "scim");
@@ -2880,11 +2895,11 @@ describe("what the owners are told to do", () => {
     const tries = () =>
       d.store.addressHeld({ issuer: d.provider.issuer, address });
     await tries();
-    expect(await db.$count(slackMemberNotices)).toBe(0);
+    expect(await heldListed()).toEqual([address]);
     await db.insert(linkedAccounts).values(links);
     await tries();
-    await tries();
-    expect(await heldTold()).toEqual([address]);
+    expect(await heldListed()).toEqual([address]);
+    expect(await heldTold()).toEqual([]);
   });
 });
 
@@ -2941,7 +2956,7 @@ describe("the owners are told of a held address", () => {
     expect(await heldTold()).toEqual([address]);
   });
 
-  test("anew once the member was back by the company's word, or there was no Slack app to tell them by", async () => {
+  test("anew once the member was back by the company's word, in Slack too once there is an app", async () => {
     const d = await directory(db, key, admin, "scim");
     const tries = () =>
       d.store.addressHeld({ issuer: d.provider.issuer, address });
@@ -2950,12 +2965,18 @@ describe("the owners are told of a held address", () => {
     await tries();
     await noticesOn();
     await tries();
-    expect(await heldTold()).toEqual([address]);
+    expect(await heldTold()).toEqual([]);
+    expect(await heldListed()).toEqual([address]);
+    // Past the time in which news of one provider is gathered.
+    await db
+      .update(systemNotices)
+      .set({ createdAt: sql`now() - interval '1 hour'` });
     await d.says(at, true);
     await d.says(at, false);
     await tries();
     await tries();
-    expect(await heldTold()).toEqual([address, address]);
+    expect(await heldTold()).toEqual([address]);
+    expect(await heldListed()).toEqual([address, address]);
   });
 });
 

@@ -200,18 +200,36 @@ async function inSlack() {
       .from(slackMemberNotices)
       .innerJoin(users, eq(users.id, slackMemberNotices.userId))
       .where(eq(slackMemberNotices.id, claim.id));
-    sent.push([to?.name, claim.kind, claim.facts]);
+    if (claim.kind !== "admin_added") throw new Error(claim.kind);
+    sent.push([to?.name, claim.kind, await byName(claim.facts)]);
   }
   return sent.sort();
 }
 
 const inConsole = async (to: { id: string }, since = new Date(0)) =>
-  (await newAdminsToldTo(db, workspaceId, to.id, since)).map(
-    ({ at, ...facts }) => {
-      expect(at).toBeInstanceOf(Date);
-      return facts;
-    },
+  Promise.all(
+    (await newAdminsToldTo(db, workspaceId, to.id, since)).map(
+      ({ at, ...facts }) => {
+        expect(at).toBeInstanceOf(Date);
+        return byName(facts);
+      },
+    ),
   );
+
+/** The facts without their ids, once those are of the people they name. */
+async function byName({ owner_id, by_id, ...facts }: NewAdminFacts) {
+  const nameOf = async (id: string | null = null) => {
+    if (id === null) return null;
+    const [row] = await db
+      .select({ name: users.displayName })
+      .from(users)
+      .where(eq(users.id, id));
+    return row?.name;
+  };
+  expect(await nameOf(owner_id)).toBe(facts.owner_name);
+  expect(await nameOf(by_id)).toBe(facts.by_name);
+  return facts;
+}
 
 const idByName = async (name: string) => {
   const [row] = await db

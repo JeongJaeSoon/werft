@@ -1,6 +1,5 @@
 import {
   DEFAULT_USER_LOCALE,
-  SLACK_NOTICE_MESSAGES,
   slackMessageUrl,
   waitHeldForWordsText,
   waitNoticeText,
@@ -35,6 +34,7 @@ import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { slackNoticeNow } from "./slack-notice-over.ts";
 import { slackOutboxFoot } from "./slack-outbox-foot.ts";
 import { sessionUrl, slackOutboxGuard } from "./slack-outbox-render.ts";
+import { slackPersonNotice } from "./slack-person-notice.ts";
 import type { SlackPostFootReader } from "./slack-post-foot.ts";
 import { withPromptExpiry } from "./slack-prompt-expiry.ts";
 import {
@@ -172,13 +172,24 @@ async function drawChoice(
     if (!DIRECT.test(claim.channelId)) {
       return { rendered: "done", text: "", blocks: [], removed: true };
     }
-    const text =
-      SLACK_NOTICE_MESSAGES[claim.body.locale ?? DEFAULT_USER_LOCALE]
-        .approvalCallOver;
+    const { person_notice: notice, locale } = claim.body;
+    // One an earlier release sent names no agent.
+    const agent =
+      notice?.said.kind === "approval_waiting"
+        ? notice.said.facts.agent
+        : { agent: "", name: null };
     return {
       rendered: "done",
-      text,
-      blocks: slackWerftSaid("approvalCallOver", text) ?? [],
+      ...slackPersonNotice(
+        { kind: "approval_waiting", facts: { state: "over", agent } },
+        {
+          locale: locale ?? DEFAULT_USER_LOCALE,
+          workspaceName: notice?.workspace ?? null,
+          accounts: {},
+          consoleOrigin,
+          guard,
+        },
+      ),
     };
   }
   // A wait's line goes once the wait is over: the agent's answer follows, or

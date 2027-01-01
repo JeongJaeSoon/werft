@@ -15,6 +15,7 @@
     "./pool": "./src/pool.ts",
     "./scheduler-wake": "./src/sessions/scheduler-wake.ts",
     "./slack-wake": "./src/slack-wake.ts",
+    "./system-notices": "./src/surface/system-notices.ts",
     "./turn-clock": "./src/surface/turn-clock.ts",
     "./testing/archive-bucket": "./src/testing/archive-bucket.ts",
     "./testing/asking-session": "./src/testing/asking-session.ts",

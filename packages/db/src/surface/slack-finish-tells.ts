@@ -15,6 +15,7 @@ import { FOLLOWING, marksAsTheyStand } from "./slack-request-marks.ts";
 export type SlackFinishTell = {
   workspaceId: string;
   agentId: string;
+  agentName: string;
   slackAppId: string;
   installationId: string;
   teamId: string;
@@ -124,6 +125,7 @@ export function createPostgresSlackFinishTells(db: Database) {
       return rowsOf<{
         workspace_id: string;
         agent_id: string;
+        agent_name: string;
         slack_app_id: string;
         installation_id: string;
         team_id: string;
@@ -139,6 +141,7 @@ export function createPostgresSlackFinishTells(db: Database) {
           SELECT w.workspace_id, w.agent_id, w.slack_app_id, w.installation_id,
             w.team_id, w.channel_id, w.ts, f.slack_user_id, w.session_id,
             w.wanted = ${DONE} AS done,
+            (SELECT a.name FROM agents a WHERE a.id = w.agent_id) AS agent_name,
             answer.slack_ts AS answer_ts, answer.thread_ts AS answer_thread_ts
           FROM (${marksAsTheyStand(db, TOLD_OF)}) w
           JOIN slack_finish_tells f ON f.agent_id = w.agent_id
@@ -173,6 +176,7 @@ export function createPostgresSlackFinishTells(db: Database) {
       ).map((row) => ({
         workspaceId: row.workspace_id,
         agentId: row.agent_id,
+        agentName: row.agent_name,
         slackAppId: row.slack_app_id,
         installationId: row.installation_id,
         teamId: row.team_id,

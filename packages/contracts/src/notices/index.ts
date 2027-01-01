@@ -19,7 +19,12 @@ import { WORK_NOTICES } from "./work.ts";
 import { WORKSPACE_NOTICES } from "./workspace.ts";
 
 export type * from "./definition.ts";
-export type { DrawnNotice, DrawnNoticeRow, NoticePart } from "./draw.ts";
+export {
+  type DrawnNotice,
+  type DrawnNoticeRow,
+  type NoticePart,
+  noticeText,
+} from "./draw.ts";
 
 /**
  * Every notice Werft sends one person: what it says, to whom, under which

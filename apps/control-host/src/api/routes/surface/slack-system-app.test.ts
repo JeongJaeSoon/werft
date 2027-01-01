@@ -1054,7 +1054,7 @@ describe("the app's last notice", () => {
       await remove(w, how, w.admin);
       const said = texts(w, owner);
       expect(said).toHaveLength(1);
-      expect(said[0]).toContain("Werft 알림 앱을 Slack에서 해제했습니다");
+      expect(said[0]).toContain("Slack에서 Werft 앱 연결을 해제했습니다");
       expect(w.slack.messages).toHaveLength(1);
       const calls = w.slack.calls.map((call) => call.method);
       expect(calls.indexOf("chat.postMessage")).toBeLessThan(

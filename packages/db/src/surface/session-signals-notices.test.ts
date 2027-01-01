@@ -255,26 +255,36 @@ describe("whether the message names the session", () => {
       .set({ createdByUserId: userId })
       .where(eq(sessions.id, world.sessionId));
 
+  const noticeTo = (userId: string) => ({
+    to: userId,
+    said: expect.objectContaining({ kind: "session_signals" }),
+  });
+
   test("one the workspace may open is named to each owner", async () => {
-    await member("U0ADMIN");
+    const owner = await member("U0ADMIN");
     expect((await bodies()).get("U0ADMIN")).toEqual({
       tells: "session.signals",
       text: expect.any(String),
       locale: "en",
       session_id: world.sessionId,
+      person_notice: noticeTo(owner),
     });
   });
 
   test("one kept to a person is named to them alone, and another owner is told the same without it", async () => {
     const holder = await member("U0HOLDER");
-    await member("U0OTHER");
+    const other = await member("U0OTHER");
     await heldBy(holder);
     await share("private");
     const told = await bodies();
     expect(told.get("U0HOLDER")?.session_id).toBe(world.sessionId);
     const { text, ...rest } = told.get("U0OTHER") ?? {};
     expect(text).toBe(told.get("U0HOLDER")?.text as string);
-    expect(rest).toEqual({ tells: "session.signals", locale: "en" });
+    expect(rest).toEqual({
+      tells: "session.signals",
+      locale: "en",
+      person_notice: noticeTo(other),
+    });
   });
 
   test("one of another workspace is not opened by an owner of this one", async () => {
@@ -301,6 +311,7 @@ describe("whether the message names the session", () => {
       tells: "session.signals",
       text: expect.any(String),
       locale: "en",
+      person_notice: noticeTo(holder),
     });
   });
 

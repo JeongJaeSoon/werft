@@ -12,6 +12,7 @@ export {
 } from "./address-requests.ts";
 export { saidAfterTurn } from "./after-turn-said.ts";
 export type {
+  ApprovalWaitDmWords,
   ApprovalWaitNotice,
   ApprovalWaitNotices,
 } from "./approval-reminders.ts";

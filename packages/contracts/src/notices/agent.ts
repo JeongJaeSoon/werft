@@ -35,10 +35,15 @@ const counts = (of: readonly (readonly [number, NoticeText])[]): NoticeText => {
   );
 };
 
-type AddressAsk = { agent: NoticeAgent; addresses: string[] } & (
-  | { state: "cancelled" | "allowed" }
-  | { state: "refused"; reason: string }
-);
+type AddressAsk = {
+  agent: NoticeAgent;
+  addresses: string[];
+  /**
+   * Never said: the notice is listed only for who opens it still, or manages
+   * the agent. Left out where it is for anyone who asked.
+   */
+  asked_in?: NoticeSession;
+} & ({ state: "cancelled" | "allowed" } | { state: "refused"; reason: string });
 
 const firstAddress = ({ addresses }: AddressAsk): NoticeText => {
   const [first = ""] = addresses;

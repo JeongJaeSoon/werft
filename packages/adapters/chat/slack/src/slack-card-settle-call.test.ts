@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
 import type {
   SurfaceCardClaim,
   SurfaceCardSettleStore,
@@ -19,7 +18,24 @@ const claimOf = (channelId: string): SurfaceCardClaim => ({
   channelId,
   messageTs: TS,
   dedupeKey: `approval_wait:7:first:${crypto.randomUUID()}`,
-  body: { text: "waiting", locale: "ko", called: true },
+  body: {
+    text: "waiting",
+    locale: "ko",
+    called: true,
+    person_notice: {
+      to: crypto.randomUUID(),
+      said: {
+        kind: "approval_waiting",
+        facts: {
+          state: "waiting",
+          agent: { agent: "a1", name: "배포 지기" },
+          session: { session: "s1", title: "결제 오류", opens: true },
+          channel: null,
+          at: "2026-12-25T00:00:00.000Z",
+        },
+      },
+    },
+  },
   kind: channelId.startsWith("U") ? "approval_dm" : "failure_notice",
   surfaceUserId: null,
   rendered: null,
@@ -84,8 +100,11 @@ test("once the request waits no more the thread's call is taken down, and a DM s
   expect(edit).toMatchObject({
     channelId: "D0ADMIN",
     ts: TS,
-    text: SLACK_NOTICE_MESSAGES.ko.approvalCallOver,
   });
-  expect(JSON.stringify(edit)).not.toContain("button");
+  const said = JSON.stringify(edit);
+  expect(said).toContain("이제 답하지 않아도 됩니다");
+  expect(said).toContain("배포 지기");
+  // Nothing to press or open, and nothing of the work any more.
+  expect(said).not.toMatch(/button|"url"|결제 오류/);
   expect(finish).toEqual(["finish", undefined]);
 });

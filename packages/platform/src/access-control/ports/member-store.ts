@@ -75,8 +75,13 @@ export type SeenAccount = { slackUserId: string; deactivated: boolean };
 
 /** What the owners are told Slack or a provider did to someone's access. */
 export type MemberAccessNotice =
-  /** `agents`: the names of those left with no active manager. */
-  | { how: "disabled"; invites: number; agents: string[] }
+  /** `agents`: the names of those left with no active manager, and their ids. */
+  | {
+      how: "disabled";
+      invites: number;
+      agents: string[];
+      agent_ids?: string[];
+    }
   /** Only their sign-ins ended: the workspace cannot do without them. */
   | { how: "blocked" }
   /** Nothing ended: another Slack account of theirs is not deactivated. */

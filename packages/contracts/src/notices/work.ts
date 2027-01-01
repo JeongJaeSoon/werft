@@ -203,7 +203,7 @@ export const WORK_NOTICES = {
     session: NoticeSession;
     /** What it was doing outside as it ended. */
     work: readonly UnconfirmedWorkKind[];
-    /** Where a person can look on GitHub; none for who cannot see the session. */
+    /** Where who sees the session can look on GitHub. */
     urls: readonly string[];
     at: string;
     /** No push can keep what was not saved. */
@@ -258,7 +258,7 @@ export const WORK_NOTICES = {
               ]),
         ],
         note: sentences(what, sees ? next : hidden),
-        links: f.urls.map((url) => ({
+        links: (sees ? f.urls : []).map((url) => ({
           label: say("GitHub에서 확인", "Check on GitHub", "GitHub で確認"),
           url,
         })),

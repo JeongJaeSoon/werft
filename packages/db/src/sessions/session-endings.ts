@@ -2,19 +2,17 @@ import { randomUUID } from "node:crypto";
 import {
   ENDING_TELLS,
   type EndingAskedAs,
-  endingNoticeText,
   GITHUB_MCP_SERVER,
   parseUserId,
   receiptActorSchema,
   relationHolds,
   type SlackNoticeName,
-  slackDateTime,
   TURN_WORKER_GONE_REASON,
   type UnconfirmedWork,
   type UserId,
-  type UserLocale,
   WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
+import type { Notice } from "@werft-ai/contracts/notices";
 import {
   type AnswerMembershipCheck,
   type EndingWork,
@@ -43,7 +41,6 @@ import {
   endedPushesOf,
   pushIdsOfTurn,
 } from "../action/index.ts";
-import { agentNameOfRelease } from "../agents/index.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
 import { listedTo, toolRulesOf } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
@@ -88,7 +85,6 @@ import { askedNoMore, goOnFromSave, savedPointOf } from "./saved-point.ts";
 import { recordStatus } from "./session-events.ts";
 import { sessionAlias } from "./session-fragments.ts";
 import { silentSince, toldSilent } from "./silent-worker.ts";
-import type { SessionSourceParticipation } from "./source-participation.ts";
 import { usedSubjectOf } from "./workspace-mcp-egress.ts";
 
 /**
@@ -116,13 +112,10 @@ export type EndingNotice = {
   /** As `ApprovalWaitNotices.dm` has it; absent for work of no private channel. */
   memberOf?: { agentId: string; channelId: string }[];
   tells: SlackNoticeName;
-  text: (locale: UserLocale) => string;
-  /** Where on GitHub they can look; none for one who cannot see it. */
-  urls: readonly string[];
+  said: Extract<Notice, { kind: "session_ended" }>;
 };
 
 export type SessionEndingParts = OutsideStopParticipation &
-  Pick<SessionSourceParticipation, "servedTitle"> &
   Pick<EndingMessages, "readsExpiredLine"> & {
     /** Read on the pass's own transaction, never a second connection. */
     people(tx: Database): {
@@ -952,7 +945,6 @@ async function tell(
   if (people.size === 0 || workspaceId === null) return false;
   const [facts] = await tx
     .select({
-      agentName: agentNameOfRelease(sql`${sessions}.agent_release_id`),
       agentId: sql<
         string | null
       >`(SELECT r.agent_id FROM agent_releases r WHERE r.id = ${sessions}.agent_release_id)`,
@@ -1005,15 +997,6 @@ async function tell(
       agentId === null || as === "workspace_admin"
         ? null
         : await subjects({ workspaceId, agentId, userId });
-    const [told] = await tx
-      .select({
-        title: sql<string | null>`${parts.servedTitle("sessions", {
-          db: tx,
-          viewer: { userId, apiKeyId: null },
-        })}`,
-      })
-      .from(sessions)
-      .where(eq(sessions.id, session.id));
     const sent =
       agentId === null || as === "workspace_admin" || subject === null
         ? "no_app"
@@ -1027,17 +1010,18 @@ async function tell(
             subject,
             ...(memberOf === undefined ? {} : { memberOf }),
             tells: ENDING_TELLS[cause],
-            text: (locale) =>
-              endingNoticeText(locale, {
+            said: {
+              kind: "session_ended",
+              facts: {
                 cause,
                 as,
-                agentName: facts?.agentName ?? "",
-                session: sees ? { title: told?.title ?? null } : null,
-                sessionId: session.id,
-                endedAt: slackDateTime(ending.createdAt),
-                kinds: kindsOf(left),
-              }),
-            urls: sees ? urls : [],
+                agent: { agent: agentId },
+                session: { session: session.id },
+                work: kindsOf(left),
+                urls: sees ? urls : [],
+                at: ending.createdAt.toISOString(),
+              },
+            },
           });
     await note(userId, as, sent === "no_app" ? "inbox" : "slack");
   }

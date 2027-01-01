@@ -591,7 +591,6 @@ const approvalWaitDeps = (
 
 const sessionEndingParts = {
   people: approvalWaitDeps,
-  servedTitle: sessionSources.servedTitle,
   ...slackOutsideStopNotices,
   ...slackEndingNotices,
 };

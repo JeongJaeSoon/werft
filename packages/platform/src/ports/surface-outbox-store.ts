@@ -18,6 +18,7 @@ import type {
   UserLocale,
   WaitId,
 } from "@werft-ai/contracts";
+import type { Notice } from "@werft-ai/contracts/notices";
 import type { StoredSourceSet } from "../conversations/index.ts";
 import type { PendingRequestDisplay } from "../sessions/ports/pending-requests.ts";
 import type { StandingMark, SurfaceCardStanding } from "../standing-notices.ts";
@@ -372,6 +373,19 @@ export type SurfaceOutboxStatus =
   | "uncertain"
   | "voided_by_delete";
 
+export type SurfacePersonNotice = {
+  /** The person it is to. */
+  to: string;
+  /** Kept with ids alone: a claim fills in what they are called then. */
+  said: Notice;
+  /** From here on, what is put in for the post as it is sent. */
+  workspace?: string;
+  /** The Slack accounts of the people it names, by their ids. */
+  accounts?: Readonly<Record<string, string>>;
+  /** The console its link opens; without it, the post has none. */
+  origin?: string;
+};
+
 /**
  * What goes out, before Slack controls are escaped. `mention_user_ids`: the
  * only Slack users the text may notify (a reply's requester). `sender`: the
@@ -425,6 +439,11 @@ export type SurfaceOutboxBody = SurfaceOutboxPresses & {
   from?: "agent" | undefined;
   /** The notice a row of Werft's is; rows from before it have none. */
   tells?: SlackNoticeName | undefined;
+  /**
+   * The notice a direct message to one person is, which its post is drawn
+   * from. `text` is for a release that does not know it, and names no session.
+   */
+  person_notice?: SurfacePersonNotice;
   /** What a notice that stood says once over, where its row knows more of it. */
   over?: string;
   /**
@@ -626,7 +645,12 @@ export type SurfaceApprovalCalls = {
     name: string;
     as: "requester" | "agent_admin";
     /** The direct message that calls them where the thread does not. */
-    dm: { tells: SlackNoticeName; text: string; locale: UserLocale };
+    dm: {
+      tells: SlackNoticeName;
+      text: string;
+      person_notice?: SurfacePersonNotice;
+      locale: UserLocale;
+    };
   }[];
   /** The private channels the work is kept to; empty for none. */
   kept_to: { agent_id: string; channel_id: string }[];

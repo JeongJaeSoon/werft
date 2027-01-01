@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { CHECK_ON_GITHUB, DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
+import { DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
 import {
   APPROVAL_WAIT_DEDUPE_PREFIX,
   surfaceOutboxSaid,
@@ -23,6 +23,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { sessionNoticeThread } from "./action-notices.ts";
 import { linkDetached } from "./detached-threads.ts";
 import { enqueueThreadNotice } from "./model-cut-notices.ts";
+import { personNoticeBody } from "./person-notices.ts";
 import { channelLeft, channelReadByMembersNow } from "./slack-channel-left.ts";
 
 /** A row's key; its fourth part names the person, as an approval wait's does. */
@@ -61,11 +62,12 @@ async function enqueueEndingDm(
         kind: "approval_dm",
         body: {
           tells: notice.tells,
-          text: [
-            notice.text(locale),
-            ...notice.urls.map((url) => `[${CHECK_ON_GITHUB[locale]}](${url})`),
-          ].join("\n"),
-          ...(notice.urls.length > 0 && { own_links: notice.urls }),
+          ...(await personNoticeBody(
+            tx,
+            { workspaceId: notice.workspaceId, userId: notice.userId, locale },
+            notice.said,
+            notice.sessionId !== null,
+          )),
           locale,
           approver_as: notice.as,
           ...(notice.memberOf === undefined

@@ -95,6 +95,24 @@ export function drawNoticeView(
   };
 }
 
+/**
+ * The notice as lines of text, for a place that draws nothing else: what it
+ * opens and links is left out. `said` writes one piece as that place has it.
+ */
+export function noticeText(
+  { title, lines, note, more }: DrawnNotice,
+  said: (part: NoticePart) => string,
+): string {
+  const all = (pieces: readonly NoticePart[]) => pieces.map(said).join("");
+  const plain = (text: string) => said({ text });
+  return [
+    all(title),
+    ...lines.map(({ label, value }) => `${plain(label)}: ${all(value)}`),
+    ...(note === null ? [] : [plain(note)]),
+    ...more.flatMap((one) => [plain(one.title), plain(one.note)]),
+  ].join("\n");
+}
+
 export const drawNoticeRow = (
   { icon, row }: ListedNoticeView,
   locale: UserLocale,

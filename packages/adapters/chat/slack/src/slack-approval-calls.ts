@@ -106,14 +106,29 @@ export function createSlackApprovalCalls(deps: {
     const [named] = await publicChannelsOf(deps.slack, token, [called_in]);
     // The outbox drops a channel other than its session's own.
     const own = scope?.kind === "channel" && scope.channelId === called_in;
+    if (!named || !own) return { ...input, row: { ...input.row, body } };
+    const { person_notice: notice } = body;
+    const said = notice?.said;
     return {
       ...input,
       row: {
         ...input.row,
-        body:
-          named && own
-            ? { ...body, called_in, text: `<#${called_in}> · ${body.text}` }
-            : body,
+        body: {
+          ...body,
+          called_in,
+          text: `<#${called_in}> · ${body.text}`,
+          ...(notice &&
+            said?.kind === "approval_waiting" &&
+            said.facts.state === "waiting" && {
+              person_notice: {
+                ...notice,
+                said: {
+                  kind: said.kind,
+                  facts: { ...said.facts, channel: called_in },
+                },
+              },
+            }),
+        },
       },
     };
   };

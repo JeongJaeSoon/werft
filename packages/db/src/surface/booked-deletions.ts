@@ -8,6 +8,7 @@ import type { Database } from "../queries.ts";
 import { insertSystemReceipt } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { enqueueMemberNotice } from "./member-notices.ts";
+import { settleDeletionNotices } from "./system-notices.ts";
 
 /**
  * Lets go of the booked deletions that may have been called off since, once
@@ -62,6 +63,13 @@ export function releaseBookedDeletions(
         },
         requestId: null,
       });
+      for (const hiddenId of ids) {
+        await settleDeletionNotices(
+          tx,
+          { workspaceId, hiddenId },
+          { state: "cancelled", byUserId: null, returned: false },
+        );
+      }
       const [owner] = rowsOf<{ id: string | null }>(
         await tx.execute(sql`
           SELECT primary_owner_user_id::text AS id FROM workspaces
