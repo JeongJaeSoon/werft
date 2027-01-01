@@ -126,7 +126,6 @@ describe("first day result", () => {
       report_mode: null,
       ceiling: { actions: ["session.read"], disclosure: "summary" },
       home: false,
-      memory_write_policy: "deny",
       status: "ready",
       muted: false,
       revision: 0,

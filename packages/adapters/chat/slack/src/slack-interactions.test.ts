@@ -443,7 +443,6 @@ function deps(): SlackInteractionDeps {
             disclosure: "full",
           },
           home: false,
-          memoryWritePolicy: "deny",
           agentAccount: false,
           agentAccountGuestPausedAt: null,
           status: "ready",

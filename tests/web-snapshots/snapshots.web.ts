@@ -318,7 +318,6 @@ function withSlack(home: boolean): DemoFixtures {
                     report_mode: null,
                     ceiling: { actions: ["session.read"], disclosure: "none" },
                     home: true,
-                    memory_write_policy: "deny",
                     status: "ready",
                     muted: false,
                     revision: 0,

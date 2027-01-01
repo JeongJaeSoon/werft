@@ -1,7 +1,6 @@
 import type {
   BindingListen,
   BindingMode,
-  MemoryWritePolicy,
   ReportModeChoice,
   SessionShareScope,
   SlackChannelSharing,
@@ -103,7 +102,6 @@ export type SurfaceBindingRecord = {
   reportMode: ReportModeChoice | null;
   ceiling: SurfaceCeiling;
   home: boolean;
-  memoryWritePolicy: MemoryWritePolicy;
   /**
    * Whether the channel's MCP calls may use the agent's own account: as an
    * owner set the channel, or as the agent's "every public channel" says of a

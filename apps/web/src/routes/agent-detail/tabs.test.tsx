@@ -1041,7 +1041,6 @@ describe("에이전트 상세 탭", () => {
     report_mode: null,
     ceiling: { actions: ["session.read"], disclosure: "summary" },
     home,
-    memory_write_policy: "deny",
     status: "ready",
     muted: false,
     revision: 0,

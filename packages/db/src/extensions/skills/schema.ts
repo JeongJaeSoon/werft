@@ -44,8 +44,6 @@ export const skillGitSources = pgTable(
     checkingToken: uuid("checking_token"),
     // The trigger that arrived while a check ran: it runs once more after.
     checkAgain: jsonb("check_again"),
-    // Auto-approve: one manager turns it on and fills both user columns;
-    // `requested` is from when a second manager consented.
     autoApprove: text("auto_approve").notNull().default("off"),
     autoApproveRequestedBy: uuid("auto_approve_requested_by").references(
       () => users.id,
@@ -53,12 +51,7 @@ export const skillGitSources = pgTable(
     autoApproveConsentedBy: uuid("auto_approve_consented_by").references(
       () => users.id,
     ),
-    // The receipt that last changed settings while on (turning it on, a
-    // pause, a resume): a check that read them under another approves nothing.
     autoApproveGrantId: uuid("auto_approve_grant_id"),
-    // The grant again, written only by a host that approves on the fixed-rule
-    // checks alone. A host from before writes the grant and not this, so
-    // what it turned on, or paused and resumed, reads as off.
     autoApproveChecksGrantId: uuid("auto_approve_checks_grant_id"),
     // The skill repository this skill was switched on in: which repository, at
     // which ref and who reads it are its row's alone. A skill registered on its
@@ -118,6 +111,11 @@ retireColumns(
   "repositoryId",
   "repository",
   "ref",
+  "autoApprove",
+  "autoApproveRequestedBy",
+  "autoApproveConsentedBy",
+  "autoApproveGrantId",
+  "autoApproveChecksGrantId",
 );
 
 // A public GitHub repository a workspace registered for its skills.

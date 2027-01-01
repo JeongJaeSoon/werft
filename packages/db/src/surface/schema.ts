@@ -31,7 +31,6 @@ import {
   M1_SUMMARY_OUTCOME_VALUES,
   type M1Decision,
   type M1SummaryOutcome,
-  MEMORY_WRITE_POLICY_VALUES,
   REPORT_MODE_CHOICES,
   type ReportModeChoice,
   SESSION_LINK_REPORT_MODE_VALUES,
@@ -99,6 +98,7 @@ import {
 } from "../schema.ts";
 import {
   bytea,
+  retireColumns,
   sqlList,
   storedReason,
   textArrayLiteral,
@@ -580,10 +580,7 @@ export const surfaceBindings = pgTable(
      * Null: none picked, so its agent's rollout says (`reportModeOf`).
      */
     reportMode: text("report_mode").$type<ReportModeChoice>(),
-    memoryWritePolicy: text("memory_write_policy")
-      .$type<"deny" | "allow_explicit">()
-      .notNull()
-      .default("deny"),
+    memoryWritePolicy: text("memory_write_policy").notNull().default("deny"),
     /**
      * Whether the channel's MCP calls may use the agent's own account, as a
      * manager of the agent set this channel. Null: no one set it, so the agent's
@@ -727,7 +724,7 @@ export const surfaceBindings = pgTable(
     ),
     check(
       "surface_bindings_memory_write_policy_check",
-      sql`${table.memoryWritePolicy} IN (${sql.raw(sqlList(MEMORY_WRITE_POLICY_VALUES))})`,
+      sql`${table.memoryWritePolicy} IN ('deny', 'allow_explicit')`,
     ),
     check(
       "surface_bindings_status_check",
@@ -774,6 +771,7 @@ export const surfaceBindings = pgTable(
     ),
   ],
 );
+retireColumns(surfaceBindings, "memoryWritePolicy");
 
 /**
  * The newest join/leave Slack told us of per channel of an install, as

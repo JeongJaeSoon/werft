@@ -20,6 +20,7 @@ import {
 } from "../../schema.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
 import { createApiConnection } from "./api-connections.ts";
+import { apiConnectionColumns } from "./live-columns.ts";
 
 const KEY_OF = "workspace";
 
@@ -28,7 +29,7 @@ export const apiConnectionsSection: SettingListSection<Database> = {
   list: "api_connections",
   async read(tx, workspaceId) {
     const rows = await tx
-      .select()
+      .select(apiConnectionColumns)
       .from(apiConnections)
       .where(
         and(

@@ -128,7 +128,6 @@ export const slackBindingsApi = defineApi({
             disclosure: "summary",
           },
           home: false,
-          memory_write_policy: "deny",
           status: "ready",
           muted: false,
           revision: 4,

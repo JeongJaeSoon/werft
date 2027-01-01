@@ -119,9 +119,6 @@ export const CONVERSATION_ROLLOUT_REFUSAL_VALUES = [
 export type ConversationRolloutRefusal =
   (typeof CONVERSATION_ROLLOUT_REFUSAL_VALUES)[number];
 
-export const MEMORY_WRITE_POLICY_VALUES = ["deny", "allow_explicit"] as const;
-export const memoryWritePolicySchema = z.enum(MEMORY_WRITE_POLICY_VALUES);
-
 /**
  * `pending_approval`: a private channel none of the agent's managers
  * (`binding.approve`) has let the agent use yet. Input reads only `ready`, so it takes nothing.
@@ -260,7 +257,6 @@ export const surfaceBindingSchema = z
     ceiling: surfaceCeilingSchema,
     /** The agent's home channel; an agent has one at most, never a DM. */
     home: z.boolean(),
-    memory_write_policy: memoryWritePolicySchema,
     /**
      * Whether the channel's MCP calls may use the agent's own account: as a
      * manager of the agent set the channel, or, on a public channel no one set,
@@ -475,7 +471,6 @@ export type SurfaceChannelKind = z.infer<typeof surfaceChannelKindSchema>;
 export type BindingMode = z.infer<typeof bindingModeSchema>;
 export type BindingListen = z.infer<typeof bindingListenSchema>;
 export type ConversationRollout = z.infer<typeof conversationRolloutSchema>;
-export type MemoryWritePolicy = z.infer<typeof memoryWritePolicySchema>;
 export type SurfaceBindingStatus = z.infer<typeof surfaceBindingStatusSchema>;
 export type SurfaceMembership = z.infer<typeof surfaceMembershipSchema>;
 export type SurfaceMembershipState = SurfaceMembership["state"];
