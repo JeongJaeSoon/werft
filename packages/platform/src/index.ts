@@ -127,6 +127,7 @@ export * from "./surface/checkpoint-unrestored-notice.ts";
 export * from "./surface/unsaved-drain-notice.ts";
 export * from "./surface/unsaved-work-notice.ts";
 export * from "./surface/runtime-retired-notice.ts";
+export * from "./surface/worker-outdated-notice.ts";
 export * from "./surface/uninstall-deadline.ts";
 export * from "./surface/release-unapplied-notice.ts";
 export * from "./surface/isolation-lowered-notice.ts";

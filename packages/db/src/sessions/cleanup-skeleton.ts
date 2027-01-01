@@ -26,6 +26,7 @@ import { type SQL, sql } from "drizzle-orm";
 import {
   INCOMPATIBLE_CHECKPOINT_REASON,
   RUNTIME_RETIRED_REASON,
+  WORKER_OUTDATED_REASON,
 } from "./restore-failures.ts";
 import { START_FRESH_REASON } from "./status-sets.ts";
 import {
@@ -128,6 +129,7 @@ const TURN_REASON_CODES: readonly string[] = [
 const RESTORE_FAILURE_CODES: readonly string[] = [
   INCOMPATIBLE_CHECKPOINT_REASON,
   RUNTIME_RETIRED_REASON,
+  WORKER_OUTDATED_REASON,
   "execution_gone",
 ];
 
@@ -231,6 +233,7 @@ export const SESSION_SKELETON = {
   restore_retry_at: "keep",
   restore_failure_reason: { emptied: "NULL", unless: RESTORE_FAILURE_CODES },
   restore_success_count: "keep",
+  worker_wait_since: "keep",
   partition: "keep",
   pause_reason: "keep",
   paused_at: "keep",

@@ -573,6 +573,7 @@ export const SLACK_NOTICE_KINDS = {
   "session.seat_stopped": log("stopped"),
   "session.settings_kept": log("not_done"),
   "session.runtime_retired": turn("stopped"),
+  "session.worker_outdated": turn("stopped"),
   "repository.base_refused": turn("stopped"),
   "repository.setup_stopped": log("not_done"),
   "repository.docker_on": dm("turn", "note"),

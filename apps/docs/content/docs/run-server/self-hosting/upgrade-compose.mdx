@@ -165,13 +165,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-si
 - `v0.8.0`로 되돌린 동안 다시 시작해서 멈춘 세션은 이 판으로 올린 것으로 까닭이 풀리므로, 따로 고칠 것이 없다.
 - `v0.9.0`로 되돌릴 수 있다. DB는 바뀌지 않는다. 되돌린 동안에는 이런 세션에 단추가 다시 나오지 않고, 다시 올리면 나온다.
 
-**되돌렸다가 다시 올린 설치는 서버와 worker가 모두 새 판인 것을 확인한 뒤에 누른다.** 올린 판의 checkout에서 아래를 실행한다.
-
-```bash
-scripts/test-ops.sh status
-```
-
-서버 컨테이너의 `IMAGE`와 `release:` 줄의 `images.control_host`·`images.egress_proxy`·`images.worker`가 올릴 때 쓴 release 파일의 값과 같아야 하고, `UNFINISHED upgrade to:` 줄이 없어야 한다. 확인하기 전에 이미 눌렀으면, 기다리던 답이 실패로 끝난 것을 본 뒤에 메시지를 다시 보낸다. 그 전에 보낸 메시지도 함께 실패할 수 있다. 새 판을 확인한 뒤에도 몇 분 걸릴 수 있다.
+**되돌렸다가 다시 올리는 설치는 worker까지 새 판이 되기 전에 눌러도 된다.** 그동안 세션은 이을 수 있는 worker를 기다리고, 세션 화면에 그 까닭이 나온다. 보낸 메시지는 그대로 기다리므로 다시 보내지 않는다. worker까지 새 판이 되면 저절로 이어지고, 몇 분 걸릴 수 있다. 하루가 지나도 그런 worker가 없으면 저장본과 메시지를 둔 채 "복구 필요"로 멈추고, 까닭은 `worker_outdated`다([장애 복구](/run-server/self-hosting/recover)).
 
 #### 바꾼 설정만 저장하는 릴리스
 

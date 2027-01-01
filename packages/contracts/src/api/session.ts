@@ -334,8 +334,10 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // that lacks a feature the settings need after the first launch with
   // reason unsupported_features. What a worker said in its own words reads
   // worker_failed: the server log has them. A checkpoint only a retracted worker image
-  // restores stops before any launch with reason runtime_retired. After the
-  // cause is fixed, retry_restore tries the same checkpoint again; start_fresh
+  // restores stops before any launch with reason runtime_retired. While every
+  // worker that starts is one that cannot take the session on, the reason is
+  // worker_outdated: no try is spent, the input waits, and after a day
+  // retry_at is null and the session is held. After the cause is fixed, retry_restore tries the same checkpoint again; start_fresh
   // continues without it, close ends the session. A restore that succeeds
   // clears it. When a repository attached to the session cannot be read, the
   // reason is remote_base_refused and repository_id names it. An older API
@@ -350,7 +352,8 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // The same for a session with no checkpoint to restore
   // workers kept ending before they were ready for input, while preparing
   // the workspace or starting the engine. An engine that lacks a feature
-  // the settings need stops it after the first launch. At the limit
+  // the settings need stops it after the first launch, and worker_outdated is
+  // as above. At the limit
   // start_fresh launches again once the cause is fixed; close ends the session.
   z.object({
     code: z.literal("STARTUP_FAILED"),

@@ -182,6 +182,20 @@ export function blockedReason(
         ? "session.blocked.needsDecision"
         : "session.blocked.retrying",
     );
+  if (
+    (attention.code === "RESTORE_FAILED" ||
+      attention.code === "STARTUP_FAILED") &&
+    attention.reason === "worker_outdated"
+  ) {
+    const why = t("session.blocked.workerOutdated");
+    return attention.retry_at === null
+      ? { text: `${why} ${decision(null)}`, agent: false }
+      : {
+          text: `${why} ${t("session.blocked.waitsForWorker")}`,
+          agent: false,
+          pending: true,
+        };
+  }
   switch (attention.code) {
     case "CONTEXT_GAP":
       return { text: t("session.blocked.contextGap"), agent: false };

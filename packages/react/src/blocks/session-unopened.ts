@@ -21,6 +21,7 @@ const NO_IMAGE_OPENS: readonly string[] = [
   "incompatible_checkpoint",
   "runtime_retired",
   "unsupported_features",
+  "worker_outdated",
 ];
 
 export function unopenedWords(t: BlockText, unopened: Unopened): string {

@@ -91,6 +91,11 @@ export type SessionThreadNotices = {
     tx: Database,
     input: { sessionId: string; checkpointRevision: number },
   ): Promise<number>;
+  /** `since`: when the wait for a worker that can take it on began. */
+  enqueueWorkerOutdatedNotices(
+    tx: Database,
+    input: { sessionId: string; since: Date },
+  ): Promise<number>;
   enqueueReleaseUnappliedNotices(
     tx: Database,
     input: {

@@ -360,6 +360,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     "session.seat_stopped": "backgroundStopped",
     "session.settings_kept": "settingsKept",
     "session.runtime_retired": "stopped",
+    "session.worker_outdated": "stopped",
     "repository.base_refused": "stopped",
     "repository.setup_stopped": "setupStopped",
     "repository.docker_on": "gone",

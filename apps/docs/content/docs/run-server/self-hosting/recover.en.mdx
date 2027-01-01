@@ -49,6 +49,7 @@ A session that could not start is tried again after 30 seconds and 60 seconds, a
 | `CHECKPOINT_UNAVAILABLE` | The saved checkpoint is missing, not permitted, or does not match its contents | Fix the cause, then `retry_restore` |
 | `incompatible_checkpoint` | The current runtime or settings do not fit the checkpoint | Put the runtime and settings back, then `retry_restore`; or `start_fresh` or `close` |
 | `runtime_retired` | The image it would continue on was withdrawn ([configuration reference](/run-server/self-hosting/reference/configuration)) | Register a fixed image, then `retry_restore`; or `start_fresh` or `close` |
+| `worker_outdated` | Every worker that starts is an earlier release that cannot take this session on. With a retry time it is still waiting, and the messages you sent do not fail. It stops after 24 hours | Upgrade the workers too. A waiting session goes on by itself; for one that stopped, `retry_restore` or `start_fresh` |
 | `STARTUP_FAILED` | The repository URL, branch, credentials, or proxy settings are wrong | Fix the cause, then `start_fresh` or `close` |
 | `worker_ownership_lost` / `worker_gone` | The worker disappeared, for example out of memory or with its node | Most go on by themselves. If the session waits for a person's next message, check what was done outside and send a new message |
 

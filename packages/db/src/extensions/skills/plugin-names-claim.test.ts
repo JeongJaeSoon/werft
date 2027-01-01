@@ -27,7 +27,7 @@ import {
   workspaces,
 } from "../../schema.ts";
 import { testWorkerGateway } from "../../testing/gateway.ts";
-import { launchSession } from "../../testing/launches.ts";
+import { launchSession, relaunchSession } from "../../testing/launches.ts";
 import {
   fixtureRelease,
   TEST_MODEL,
@@ -288,16 +288,19 @@ describe("a plugin name two repositories give the engine alike", () => {
     const old = await version(workspaceId, "y:x", "x", 11);
     const other = await version(workspaceId, "x:x", "x", 22);
     const { sessionId } = await created([old, other], [11, 22]);
-    const launch = await launchSession(db, { sessionId });
     const rowOf = () =>
       db.select().from(sessions).where(eq(sessions.id, sessionId));
-    const before = await rowOf();
+    const first = await launchSession(db, { sessionId });
+    const [before] = await rowOf();
     await expect(
-      claim(launch, {
+      claim(first, {
         qualified_extension_names: true,
       } as unknown as typeof BOTH),
     ).rejects.toMatchObject({ status: 503, retryable: true });
-    expect(await rowOf()).toEqual(before);
+    expect(await rowOf()).toMatchObject([
+      { podId: null, leaseEpoch: before?.leaseEpoch, restoreAttemptId: null },
+    ]);
+    const launch = await relaunchSession(db, sessionId);
     await claim(launch, BOTH);
     const bound = await rowOf();
     await expect(
