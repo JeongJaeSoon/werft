@@ -945,6 +945,28 @@ describe("while calls may not begin", () => {
     expect((await lastTurn(inLine)).status).toBe("queued");
   });
 
+  test("clearing leaves in line what goes on with work that had begun, and names its session", async () => {
+    world.judges(spawns());
+    world.github.comments(PULL, teammate, `${CALL} look`);
+    const sessionId = (await world.look())?.sessionId ?? "";
+    const { id, requesterAuth } = await lastTurn(sessionId);
+    await db
+      .update(turns)
+      .set({
+        requesterAuth: {
+          ...(requesterAuth as object),
+          carried_from: { turn: "1", reason: "worker_lost" },
+        },
+      })
+      .where(eq(turns.id, id));
+    expect(await cleared()).toEqual({
+      turnsWithdrawn: 0,
+      waitsEnded: 0,
+      sessionsAtWork: [sessionId],
+    });
+    expect((await lastTurn(sessionId)).status).toBe("queued");
+  });
+
   test("clearing ends what a call's work waits for, and no other wait", async () => {
     const waitOf = async (sessionId: SessionId) => {
       const { sequence } = await lastTurn(sessionId);

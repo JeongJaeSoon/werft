@@ -1437,6 +1437,36 @@ describe("a turn a comment on GitHub asked for", () => {
       expect(await asks()).toEqual(after);
     });
 
+    test.each([
+      ["taken back", { status: "revoked", revokedAt: new Date() }],
+      ["with another host", { externalTenant: "github.example" }],
+      ["with another service", { provider: "slack" }],
+    ])("a link %s counts as none", async (_, link) => {
+      await links(41);
+      await db
+        .update(linkedAccounts)
+        .set({
+          ...link,
+          ...("status" in link ? { revokedReason: "unlinked" } : {}),
+        } as Partial<typeof linkedAccounts.$inferInsert>)
+        .where(eq(linkedAccounts.externalUserId, "41"));
+      await calledOn({ authorId: 41 });
+      await handed();
+      expect(await asks()).toEqual(after);
+    });
+
+    test("nor does a link in another workspace", async () => {
+      const other = await waitWorld(db);
+      await links(41);
+      await db
+        .update(linkedAccounts)
+        .set({ workspaceId: other.workspaceId, userId: idOf(other.asker) })
+        .where(eq(linkedAccounts.externalUserId, "41"));
+      await calledOn({ authorId: 41 });
+      await handed();
+      expect(await asks()).toEqual(after);
+    });
+
     test("only its memory: what the session's tools are lent stays as it was", async () => {
       await calledOn();
       await ends(first);
