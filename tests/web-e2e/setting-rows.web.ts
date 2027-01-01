@@ -300,7 +300,24 @@ const look = (page: Page) =>
       )
         bad("the name is cut");
       const words = phone ? value?.lastElementChild : value;
-      if (words && cut(words)) bad(`the value is cut`);
+      if (!phone && words && cut(words)) bad("the value is cut");
+      // A phone keeps it on the name's line, and has the whole in the window.
+      if (phone && words) {
+        const all = document.createRange();
+        all.selectNodeContents(words);
+        const middles = [...all.getClientRects()]
+          .filter(({ width }) => width > 0)
+          .map(({ top, bottom }) => (top + bottom) / 2);
+        if (Math.max(...middles) - Math.min(...middles) > 10)
+          bad("the value is on two lines");
+      }
+      if (
+        phone &&
+        words &&
+        cut(words) &&
+        !row.querySelector("[data-slot=setting-row-press]")
+      )
+        bad("the value is cut, and nothing opens");
     }
     // What a press came to has a line under the row, and no room before that.
     for (const line of document.querySelectorAll<HTMLElement>(
@@ -361,7 +378,7 @@ for (const [who, locales] of [
                   (what) =>
                     who !== "longest" ||
                     !(
-                      what.startsWith("the value is cut") ||
+                      what.startsWith("the value is cut:") ||
                       (what.startsWith("the name is cut") &&
                         what.includes("unbroken-name"))
                     ),
@@ -488,6 +505,54 @@ const onPc = (page: Page) =>
     ),
   );
 
+test("a value a phone cuts is whole in the window its row opens", async () => {
+  const wrong: string[] = [];
+  let cut = 0;
+  await spread(
+    SCREENS,
+    () => newPage("longest", "ko", 390),
+    async (page, path) => {
+      await page.setViewportSize({ width: 360, height: 844 });
+      await go(page, "longest", path);
+      const rows = page.locator("main [data-slot=setting-row]");
+      for (let index = 0; index < (await rows.count()); index++) {
+        const row = rows.nth(index);
+        const value = await row.evaluate((one) => {
+          const words = one.querySelector(
+            "[data-slot=setting-row-value]",
+          )?.lastElementChild;
+          return words && words.scrollWidth > words.clientWidth
+            ? (words.textContent ?? "")
+            : "";
+        });
+        if (value === "") continue;
+        const press = row.locator("[data-slot=setting-row-press]");
+        // A link's own screen has it.
+        if ((await press.evaluate((one) => one.tagName)) === "A") continue;
+        cut++;
+        await press.press("Enter");
+        const window = page.locator("[role=dialog], [role=alertdialog]").last();
+        await window.waitFor({ timeout: 2_000 }).catch(() => {});
+        const there =
+          (await window.count()) === 0
+            ? ""
+            : await window.evaluate((one) =>
+                [
+                  one.textContent,
+                  ...[...one.querySelectorAll("input, textarea")].map(
+                    (field) => (field as HTMLInputElement).value,
+                  ),
+                ].join(" "),
+              );
+        if (!there.includes(value)) wrong.push(`${path}: ${value}`);
+        await go(page, "longest", path);
+      }
+    },
+  );
+  expect(wrong).toEqual([]);
+  expect(cut).toBeGreaterThan(3);
+}, 180_000);
+
 test("on a phone one press of a row reaches all a PC does there", async () => {
   const wrong: string[] = [];
   let pressed = 0;
@@ -507,7 +572,14 @@ test("on a phone one press of a row reaches all a PC does there", async () => {
         const does =
           pc.options.length + pc.presses.length > 0 ||
           pc.line !== "" ||
-          pc.locked;
+          pc.locked ||
+          // Its window has the whole of a value with no room here.
+          (await row.evaluate((one) => {
+            const words = one.querySelector(
+              "[data-slot=setting-row-value]",
+            )?.lastElementChild;
+            return !!words && words.scrollWidth > words.clientWidth;
+          }));
         if ((await press.count()) !== (does ? 1 : 0)) {
           wrong.push(`${where}: ${await press.count()} ways in`);
           continue;

@@ -550,13 +550,13 @@ exports[`컴포넌트 갤러리 360px 1`] = `
       <h2 id="_id33_" class="m-0 font-semibold text-part tracking-[-0.01em] text-destructive">위험 구역</h2>
       <ul data-slot="row-list" data-variant="joined" data-framed="true" class="m-0 flex list-none flex-col p-0 [container:werft-rows/inline-size] [&amp;>li:last-child]:border-b-0 [&amp;>li]:border-b overflow-hidden rounded-card bg-card shadow-card">
         <li data-slot="danger-zone-row" class="flex min-h-[var(--werft-row-min-height)] items-center gap-x-3 gap-y-2 px-[var(--werft-row-padding-x)] py-[var(--werft-list-row-padding-y)] has-[[data-slot=row-lines],[data-slot=field-content]]:min-h-[var(--werft-row-lines-min-height)] scroll-mt-4 min-h-(--werft-setting-row-height)! py-(--werft-setting-row-padding-y)! outline-none focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2! [&amp;:has(+[data-slot=setting-row-result])]:border-b-0! relative flex-nowrap has-[>[data-slot=setting-row-press]:active]:bg-hover">
-          <span class="flex min-w-0 flex-1 flex-col gap-[var(--werft-row-line-gap)]">
+          <span class="flex min-w-0 flex-auto flex-col gap-[var(--werft-row-line-gap)]">
             <span class="flex min-w-0 flex-wrap items-center gap-x-2">
               <span id="_id34_-title" class="m-0 font-medium text-control leading-5 line-clamp-2 min-w-0 wrap-anywhere [:lang(ja)_&amp;]:break-normal">팀 삭제</span>
             </span>
             <span id="_id34_-description" class="text-description text-muted-foreground leading-5 text-pretty wrap-anywhere">팀과 멤버 목록이 지워집니다. 되돌릴 수 없습니다.</span>
           </span>
-          <span id="_id34_-value" data-slot="setting-row-value" class="text-description text-muted-foreground leading-5 wrap-anywhere flex max-w-1/2 shrink-0 items-center justify-end gap-1 text-right">
+          <span id="_id34_-value" data-slot="setting-row-value" class="text-description text-muted-foreground leading-5 flex shrink-9999 items-center justify-end gap-1">
           </span>
           <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right -mr-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true">
             <path d="m9 18 6-6-6-6">
@@ -566,13 +566,13 @@ exports[`컴포넌트 갤러리 360px 1`] = `
           </button>
         </li>
         <li data-slot="danger-zone-row" class="flex min-h-[var(--werft-row-min-height)] items-center gap-x-3 gap-y-2 px-[var(--werft-row-padding-x)] py-[var(--werft-list-row-padding-y)] has-[[data-slot=row-lines],[data-slot=field-content]]:min-h-[var(--werft-row-lines-min-height)] scroll-mt-4 min-h-(--werft-setting-row-height)! py-(--werft-setting-row-padding-y)! outline-none focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2! [&amp;:has(+[data-slot=setting-row-result])]:border-b-0! relative flex-nowrap has-[>[data-slot=setting-row-press]:active]:bg-hover">
-          <span class="flex min-w-0 flex-1 flex-col gap-[var(--werft-row-line-gap)]">
+          <span class="flex min-w-0 flex-auto flex-col gap-[var(--werft-row-line-gap)]">
             <span class="flex min-w-0 flex-wrap items-center gap-x-2">
               <span id="_id35_-title" class="m-0 font-medium text-control leading-5 line-clamp-2 min-w-0 wrap-anywhere [:lang(ja)_&amp;]:break-normal">GitHub App 삭제</span>
             </span>
             <span id="_id35_-description" class="text-description text-muted-foreground leading-5 text-pretty wrap-anywhere">저장소는 clone할 수 없게 됩니다.</span>
           </span>
-          <span id="_id35_-value" data-slot="setting-row-value" class="text-description text-muted-foreground leading-5 wrap-anywhere flex max-w-1/2 shrink-0 items-center justify-end gap-1 text-right">
+          <span id="_id35_-value" data-slot="setting-row-value" class="text-description text-muted-foreground leading-5 flex shrink-9999 items-center justify-end gap-1">
             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-lock size-3.5 shrink-0 text-muted-foreground" data-slot="setting-row-lock" aria-hidden="true">
               <rect width="18" height="11" x="3" y="11" rx="2" ry="2">
               </rect>

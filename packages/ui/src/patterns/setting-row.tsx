@@ -258,6 +258,24 @@ function ValueMarks({
   );
 }
 
+/** Whether an ellipsis ends one of these lines. */
+function useCut(...lines: readonly RefObject<HTMLElement | null>[]): boolean {
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const nodes = lines
+      .map((line) => line.current)
+      .filter((node) => node !== null);
+    const look = () =>
+      setCut(nodes.some((node) => node.scrollWidth > node.clientWidth));
+    look();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(look);
+    for (const node of nodes) watch.observe(node);
+    return () => watch.disconnect();
+  });
+  return cut;
+}
+
 function WideRow({
   id,
   title,
@@ -283,18 +301,8 @@ function WideRow({
   const line = useRef<HTMLSpanElement>(null);
   const lineId = useId();
   const opener = useRef<HTMLButtonElement>(null);
-  const [cut, setCut] = useState(false);
+  const cut = useCut(name, line);
   const [open, setOpen] = useState(false);
-  useLayoutEffect(() => {
-    const nodes = [name.current, line.current].filter((node) => node !== null);
-    const look = () =>
-      setCut(nodes.some((node) => node.scrollWidth > node.clientWidth));
-    look();
-    if (typeof ResizeObserver === "undefined") return;
-    const watch = new ResizeObserver(look);
-    for (const node of nodes) watch.observe(node);
-    return () => watch.disconnect();
-  });
   // A switch that can be pressed shows its own state; a disabled one looks alike.
   const status = control && !control.props.disabled ? null : words;
   const labelled = there(control) || (choice !== undefined && !choice.side);
@@ -579,7 +587,10 @@ function PhoneRow({
     button?.props.disabled === true ||
     (button !== undefined &&
       (isBusy(button.props) || Boolean(button.props.busy)));
-  const says = there(description) || there(meta) || there(details);
+  const line = useRef<HTMLSpanElement>(null);
+  const cut = useCut(line);
+  // A value the row has no room for is whole in its window.
+  const says = there(description) || there(meta) || there(details) || cut;
   const straight =
     !choice && !shut && (!says || opensAll || danger) ? button : undefined;
   const link =
@@ -607,6 +618,13 @@ function PhoneRow({
       ? choice?.options.find((one) => one.value === choice.value)
       : undefined;
   const value = picked ?? chosen?.label;
+  const words =
+    there(value) || warning ? (
+      <>
+        {value}
+        {warning && there(value) ? ` (${warning})` : warning}
+      </>
+    ) : undefined;
   const over = {
     "data-slot": "setting-row-press",
     "aria-labelledby": `${ids}-title ${ids}-value`,
@@ -627,7 +645,8 @@ function PhoneRow({
         opens && "has-[>[data-slot=setting-row-press]:active]:bg-hover",
       )}
     >
-      <span className="flex min-w-0 flex-1 flex-col gap-[var(--werft-row-line-gap)]">
+      {/* The name has its room first: the value beside it gives way. */}
+      <span className="flex min-w-0 flex-auto flex-col gap-[var(--werft-row-line-gap)]">
         {/* A badge with no room beside the name goes under it. */}
         <span className="flex min-w-0 flex-wrap items-center gap-x-2">
           <span
@@ -657,15 +676,15 @@ function PhoneRow({
         data-slot="setting-row-value"
         className={cn(
           LINE,
-          "wrap-anywhere flex max-w-1/2 shrink-0 items-center justify-end gap-1 text-right",
+          "flex shrink-9999 items-center justify-end gap-1",
+          words && "min-w-16",
         )}
       >
         <ValueMarks locked={locked} warning={warning} />
         {chosen?.mark}
-        {there(value) || warning ? (
-          <span lang={chosen?.lang} className="line-clamp-2 min-w-0">
-            {value}
-            {warning && there(value) ? ` (${warning})` : warning}
+        {words ? (
+          <span ref={line} lang={chosen?.lang} className="min-w-0 truncate">
+            {words}
           </span>
         ) : null}
       </span>
@@ -692,6 +711,10 @@ function PhoneRow({
           opener={opener}
           title={title}
           description={description}
+          // The choices there name it whole themselves.
+          value={
+            cut && (!choice || warning || there(locked)) ? words : undefined
+          }
           meta={meta}
           details={details}
           locked={locked}
@@ -732,6 +755,7 @@ function RowWindow({
   opener,
   title,
   description,
+  value,
   meta,
   details,
   locked,
@@ -741,6 +765,8 @@ function RowWindow({
   SettingRowProps,
   "title" | "description" | "meta" | "details" | "locked" | "choice" | "actions"
 > & {
+  /** What the setting is now, where the row cuts it. */
+  readonly value?: ReactNode | undefined;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly opener: RefObject<HTMLButtonElement | null>;
@@ -762,6 +788,9 @@ function RowWindow({
             <DialogDescription>{description}</DialogDescription>
           ) : null}
         </DialogHeader>
+        {there(value) ? (
+          <p className="m-0 text-control wrap-anywhere">{value}</p>
+        ) : null}
         {there(meta) || there(details) || there(locked) ? (
           <div className={cn("flex min-w-0 flex-col gap-2", LINE)}>
             {there(meta) ? <div>{meta}</div> : null}
