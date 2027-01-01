@@ -21,7 +21,7 @@ type AgentSummary = Pick<
  * it; for anyone else there is no summary, and a stop says only when it was.
  */
 export type UsedAgent = Omit<ReadDmAgentResponse, "emergency_stop"> &
-  Pick<AgentListItem, "summary" | "audience_teams"> & {
+  Pick<AgentListItem, "summary"> & {
     readonly emergency_stop?:
       | ReadDmAgentResponse["emergency_stop"]
       | AgentListItem["emergency_stop"];

@@ -30011,6 +30011,8 @@ export interface components {
                 /** @enum {string} */
                 color: "red" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink" | "orange" | "slate" | "brown" | "mint" | "navy" | "sky" | "coral" | "amber";
             };
+            /** @description The names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent from a server older than the field. */
+            audience_teams?: string[];
             /** @enum {string} */
             status: "active" | "paused" | "archived";
             active_settings_id: string | null;

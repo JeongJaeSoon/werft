@@ -9,7 +9,8 @@ import {
   readDmTopicResponseSchema,
 } from "@werft-ai/contracts";
 import { resizeViewport, setupUser } from "@werft-ai/ui/test-support/dom";
-import { dmKo } from "../i18n/dm.ts";
+import { dmEn, dmJa, dmKo } from "../i18n/dm.ts";
+import { dmTalkEn, dmTalkJa, dmTalkKo } from "../i18n/dm-talk.ts";
 import { agentListItem } from "../test-support/fake-agents.ts";
 import { json, memberMe, USER_ID } from "../test-support/fake-api.ts";
 import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
@@ -18,7 +19,8 @@ import { appHarness, type Routes } from "../test-support/render-app.tsx";
 // A member outside the agent's managing team: the list of agents leaves the
 // agent out, and the talk tells them of it while they may use it.
 
-const { renderAt, screen, waitFor, within, fireEvent } = await appHarness();
+const { cleanup, renderAt, screen, waitFor, within, fireEvent } =
+  await appHarness();
 
 const AGENT_ID = crypto.randomUUID();
 const TALK = crypto.randomUUID();
@@ -367,6 +369,59 @@ describe("담당 팀 밖의 멤버가 여는 1:1 대화", () => {
     expect(addressOf(history)).toBe(`/sessions/${WORK}`);
     expect(screen.queryAllByText(dmKo["dm.notFound.agentTitle"])).toHaveLength(
       0,
+    );
+  });
+
+  describe.each([
+    ["ko", dmTalkKo, dmKo, "오너", "추가된 팀"],
+    ["en", dmTalkEn, dmEn, "the owners", "teams added to it"],
+    ["ja", dmTalkJa, dmJa, "オーナー", "追加されたチーム"],
+  ] as const)("새 세션을 볼 사람 (%s)", (locale, talk, dm, owners, added) => {
+    test.each([
+      ["추가된 팀 없음", ["플랫폼팀"], ["플랫폼팀"]],
+      ["추가된 팀 있음", ["플랫폼팀", "법무팀"], ["플랫폼팀", "법무팀"]],
+      ["이름을 모름", undefined, [added]],
+    ] as const)(
+      "%s: 담당 팀 사람에게와 같이 모두 말한다",
+      async (_name, teams, said) => {
+        const audience = teams && { audience_teams: [...teams] };
+        const row = { ...agentListItem({ name: "배포 지기" }), id: AGENT_ID };
+        const user = await setupUser();
+        const lines: string[] = [];
+        for (const routes of [
+          server(() => told(audience)),
+          {
+            ...server(),
+            "GET /v1/agents": () =>
+              json(200, {
+                items: [{ ...row, ...audience }],
+                next_cursor: null,
+              }),
+          },
+        ]) {
+          renderAt(`/dm/${AGENT_ID}`, routes, locale);
+          await talkScreen();
+          await user.click(
+            screen.getAllByRole("button", {
+              name: talk["dm.talk.panel"],
+            })[0] as HTMLElement,
+          );
+          await user.click(
+            await screen.findByRole("button", { name: dm["dm.newSession"] }),
+          );
+          await waitFor(() =>
+            expect(
+              document.querySelectorAll("[data-share-scope=workspace]").length,
+            ).toBe(1),
+          );
+          lines.push(
+            document.querySelector("[data-share-scope]")?.textContent ?? "",
+          );
+          cleanup();
+        }
+        for (const one of [...said, owners]) expect(lines[0]).toContain(one);
+        expect(lines[0]).toBe(lines[1] as string);
+      },
     );
   });
 

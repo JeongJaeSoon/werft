@@ -793,6 +793,28 @@ describe("who reaches an agent, path by path", () => {
     expect(await told(users.usage, agentId)).toEqual(inside);
   });
 
+  test("dm × read: every team whose people see its sessions, to one outside them too", async () => {
+    const agent = async () =>
+      (await told(users.usage, agentId)).agent as ReadDmAgentResponse;
+    const { rows } = await client.query<{ team_id: string; name: string }>(
+      "SELECT a.team_id, t.name FROM agent_admin_teams a JOIN member_teams t ON t.id = a.team_id WHERE a.agent_id = $1",
+      [agentId],
+    );
+    const added = rows[0] as (typeof rows)[number];
+    const { audience_teams, managing_team_name } = await agent();
+    expect(audience_teams).toEqual([managing_team_name as string, added.name]);
+    await client.query("DELETE FROM agent_admin_teams WHERE agent_id = $1", [
+      agentId,
+    ]);
+    expect((await agent()).audience_teams).toEqual([
+      managing_team_name as string,
+    ]);
+    await client.query(
+      "INSERT INTO agent_admin_teams (workspace_id, agent_id, team_id) VALUES ($1, $2, $3)",
+      [ws, agentId, added.team_id],
+    );
+  });
+
   test("dm × read: that the agent was stopped and when, not by whom or why", async () => {
     await client.query(
       "UPDATE agents SET status = 'paused', emergency_stopped_at = now(), emergency_stopped_by = $2, emergency_stop_reason = 'why' WHERE id = $1",

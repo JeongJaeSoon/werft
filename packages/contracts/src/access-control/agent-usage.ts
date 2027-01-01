@@ -118,6 +118,7 @@ export const readDmAgentResponseSchema = agentSchema
     name: true,
     description: true,
     character: true,
+    audience_teams: true,
     status: true,
     active_settings_id: true,
     awaiting_budget: true,

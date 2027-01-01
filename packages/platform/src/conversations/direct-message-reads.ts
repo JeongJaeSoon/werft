@@ -565,6 +565,8 @@ export function createDirectMessageReadService(
         description: agent.description,
         character: agent.character,
         managing_team_name: agent.managing_team_name,
+        // What a session they open tells them of its audience, before they do.
+        audience_teams: agent.audience_teams,
         status: agent.status,
         active_settings_id: agent.active_settings_id,
         awaiting_budget: agent.awaiting_budget,

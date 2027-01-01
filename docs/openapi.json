@@ -91595,6 +91595,13 @@
             ],
             "additionalProperties": false
           },
+          "audience_teams": {
+            "description": "The names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent from a server older than the field.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "status": {
             "type": "string",
             "enum": [
