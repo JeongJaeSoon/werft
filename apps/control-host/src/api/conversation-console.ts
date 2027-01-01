@@ -22,6 +22,7 @@ import {
   releasedDeletions,
   rolloutOf,
 } from "@werft-ai/db";
+import { createPostgresSystemNoticeStore } from "@werft-ai/db/system-notices";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AccountNoticeService,
@@ -42,6 +43,7 @@ import {
   createJudgmentReviewService,
   createSessionRestartService,
   createSpokeFirstService,
+  createSystemNoticeService,
   createTeamTalkService,
   createThreadPostTexts,
   createWatchService,
@@ -63,6 +65,7 @@ import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-messag
 import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
 import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts";
 import { registerSpokeFirstRoutes } from "./routes/surface/spoke-first.ts";
+import { registerSystemNoticeRoutes } from "./routes/surface/system-notices.ts";
 import { registerTeamTalkRoutes } from "./routes/surface/team-talk.ts";
 import { registerWatchRoutes } from "./routes/surface/watches.ts";
 
@@ -212,6 +215,10 @@ export function conversationConsoleRoutes(deps: {
     fleet: createPostgresSessionFleet(db),
     teamTalks: createPostgresTeamTalkReadStore(db),
   });
+  const systemNotices = createSystemNoticeService({
+    authorization,
+    notices: createPostgresSystemNoticeStore(db),
+  });
   return {
     talks: { directMessages, hiding },
     deletions: {
@@ -236,6 +243,7 @@ export function conversationConsoleRoutes(deps: {
       registerDirectMessageRoutes(router, directMessages);
       registerDirectMessageWriteRoutes(router, directMessageWrites);
       registerTeamTalkRoutes(router, teamTalk);
+      registerSystemNoticeRoutes(router, systemNotices);
     },
   };
 }

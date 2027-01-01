@@ -58,6 +58,10 @@ import {
 } from "@werft-ai/db";
 import { settleWork } from "@werft-ai/db/github-work";
 import { SEQUENTIAL_ROLE_POOL_MAX } from "@werft-ai/db/pool";
+import {
+  collectNoticesOfReceipts,
+  purgeSystemNotices,
+} from "@werft-ai/db/system-notices";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   expireTaskProposals,
@@ -101,6 +105,7 @@ import {
   sessionForkCopyOver,
 } from "./session-fork-copy.ts";
 import { runSharedTakeoverRelease } from "./shared-takeover-release.ts";
+import { runSystemNotices } from "./system-notices.ts";
 import { runTaskProposalExpiry } from "./task-proposal-expiry.ts";
 import { runWaitWakePass } from "./wait-wakes.ts";
 
@@ -284,6 +289,12 @@ export async function reconcilerPass(
     logger,
     dryRun,
     release: () => releaseSharedTakeoverMarks(db),
+  });
+  await runSystemNotices({
+    logger,
+    dryRun,
+    collect: (limit) => collectNoticesOfReceipts(db, limit),
+    purge: (limit) => purgeSystemNotices(db, limit),
   });
   await withDeletionRecords(logger, environment, (records) =>
     runDepartedMembers({

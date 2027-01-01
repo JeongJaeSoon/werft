@@ -6875,6 +6875,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What Werft told you
+         * @description Lists the notices Werft sent you, newest first, whether or not Slack told you of them too, written in `locale`. One stays for 90 days, and one with something left to do (`todo` is not null) until that is done by you or by anyone else. `band` is not null for one the console also tells above its screens: `first` is about your own account and comes before the `rest`. `title`, `who`, `fact` and the `value` of a line are pieces to put one after another: a text, a person (`user` is null for one known by name alone, `off` is true for one who can no longer sign in), a time (`day`: show the date alone) or a Slack channel. People and agents are called what they are called now, and an agent or a session you may not see is not named. `open` is where the console shows more, as a path of it, and `ref` the start of the id of the conversation a notice is about. One meant for an owner or for a manager of an agent is listed only while you still are one. Signed in; API keys are refused. The call changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listSystemNotices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notices/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark notices as read
+         * @description Marks those of `ids` that are yours as read; any other id is passed over. It changes nothing else: what a notice asks for stays asked until it is done. Signed in; API keys are refused.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        post: operations["markSystemNoticesRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/account-asks/{id}/answer": {
         parameters: {
             query?: never;
@@ -11514,6 +11558,10 @@ export interface components {
             cursor?: string;
             /** @default 50 */
             limit: number;
+        };
+        ListSystemNoticesQuery: {
+            /** @enum {string} */
+            locale: "ko" | "ja" | "en";
         };
         ListTeamsQuery: {
             cursor?: string;
@@ -21946,6 +21994,9 @@ export interface components {
             locale?: "ko" | "ja" | "en";
             display_name?: string;
         };
+        MarkSystemNoticesReadRequest: {
+            ids: string[];
+        };
         MarkViewSeenRequest: {
             /** Format: date-time */
             seen_at: string;
@@ -25099,6 +25150,97 @@ export interface components {
         };
         RevokeMemberApiKeyResponse: {
             receipt_id: string | null;
+        };
+        ListSystemNoticesResponse: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                kind: string;
+                /** Format: date-time */
+                created_at: string;
+                read: boolean;
+                band: ("first" | "rest") | null;
+                icon: string;
+                short: string;
+                who: ({
+                    text: string;
+                } | {
+                    person: {
+                        user: string | null;
+                        name: string;
+                        off: boolean;
+                    };
+                } | {
+                    /** Format: date-time */
+                    at: string;
+                    day: boolean;
+                } | {
+                    channel: string;
+                })[];
+                fact: ({
+                    text: string;
+                } | {
+                    person: {
+                        user: string | null;
+                        name: string;
+                        off: boolean;
+                    };
+                } | {
+                    /** Format: date-time */
+                    at: string;
+                    day: boolean;
+                } | {
+                    channel: string;
+                })[];
+                todo: string | null;
+                title: ({
+                    text: string;
+                } | {
+                    person: {
+                        user: string | null;
+                        name: string;
+                        off: boolean;
+                    };
+                } | {
+                    /** Format: date-time */
+                    at: string;
+                    day: boolean;
+                } | {
+                    channel: string;
+                })[];
+                lines: {
+                    label: string;
+                    value: ({
+                        text: string;
+                    } | {
+                        person: {
+                            user: string | null;
+                            name: string;
+                            off: boolean;
+                        };
+                    } | {
+                        /** Format: date-time */
+                        at: string;
+                        day: boolean;
+                    } | {
+                        channel: string;
+                    })[];
+                }[];
+                note: string | null;
+                more: {
+                    title: string;
+                    note: string;
+                }[];
+                links: {
+                    label: string;
+                    url: string;
+                }[];
+                open: {
+                    label: string;
+                    path: string;
+                } | null;
+                ref: string | null;
+            }[];
         };
         ListTeamsResponse: {
             items: {
@@ -81560,6 +81702,256 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listSystemNotices: {
+        parameters: {
+            query: {
+                locale: "ko" | "ja" | "en";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Your notices; empty when there are none. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "019a0000-0000-7000-8000-00000000f0a1",
+                     *           "kind": "api_key_revoked",
+                     *           "created_at": "2026-12-30T08:14:30.000Z",
+                     *           "read": false,
+                     *           "band": "first",
+                     *           "icon": "key-round",
+                     *           "short": "API key revoked",
+                     *           "who": [
+                     *             {
+                     *               "text": "Owner"
+                     *             }
+                     *           ],
+                     *           "fact": [
+                     *             {
+                     *               "text": "deploy script"
+                     *             }
+                     *           ],
+                     *           "todo": null,
+                     *           "title": [
+                     *             {
+                     *               "text": "An owner revoked your API key “deploy script”"
+                     *             }
+                     *           ],
+                     *           "lines": [],
+                     *           "note": "Nothing can connect with this key anymore.",
+                     *           "more": [],
+                     *           "links": [],
+                     *           "open": {
+                     *             "label": "See the reason",
+                     *             "path": "/account#api-keys"
+                     *           },
+                     *           "ref": null
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListSystemNoticesResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    markSystemNoticesRead: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "ids": [
+                 *         "019a0000-0000-7000-8000-00000000f0a1"
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["MarkSystemNoticesReadRequest"];
+            };
+        };
+        responses: {
+            /** @description Marked as read. */
+            204: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE";
                         };
                     };
                 };
