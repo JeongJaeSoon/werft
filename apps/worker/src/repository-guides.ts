@@ -35,7 +35,13 @@ export interface RepositoryGuides {
    * the session goes on without what could not be read, and the guide says so.
    */
   take(
-    repository: { id: string; url: string; own: boolean },
+    repository: {
+      id: string;
+      url: string;
+      own: boolean;
+      /** Its folders of skills the session was given as registered ones. */
+      registered: readonly string[];
+    },
     from: InstructionsPin,
     signal: AbortSignal,
   ): Promise<void>;
@@ -51,7 +57,7 @@ export function repositoryGuides(options: {
   const { home, root, instructionFiles } = options;
   const taken = new Map<string, RepositoryGuide>();
   return {
-    async take({ id, url, own }, { commit, objects }, signal) {
+    async take({ id, url, own, registered }, { commit, objects }, signal) {
       const git = {
         cwd: root,
         network: null,
@@ -73,7 +79,7 @@ export function repositoryGuides(options: {
             };
           },
         ),
-        committedSkills(gitObjects(tree, git)),
+        committedSkills(gitObjects(tree, git), registered),
       ]);
       signal.throwIfAborted();
       const folder = join(

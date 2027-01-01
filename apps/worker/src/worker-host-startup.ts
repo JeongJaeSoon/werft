@@ -55,6 +55,11 @@ const followsRepositories = (claim: BootstrapClaimResponse) =>
   claim.workspace.repository === null ||
   repositoryInstructionsOn(claim.runtime_config.project_settings);
 
+const registeredIn = (claim: BootstrapClaimResponse, id: string | null) =>
+  (claim.registered_skills ?? [])
+    .filter(({ repository_id }) => repository_id === id)
+    .map(({ path }) => path);
+
 /** What the startup steps read of the host, and the host's waits they run under. */
 export type WorkerStartupDeps = {
   readonly checkpoints: WorkerCheckpointPort;
@@ -378,7 +383,12 @@ export class WorkerStartup {
       // Before the report, which is what the agent's call waits on.
       if (followsRepositories(claim)) {
         await this.deps.options.guides?.take(
-          { id: order.id, url: repository.url, own: false },
+          {
+            id: order.id,
+            url: repository.url,
+            own: false,
+            registered: registeredIn(claim, order.id),
+          },
           { commit },
           this.deps.preparation.signal,
         );
@@ -449,15 +459,27 @@ export class WorkerStartup {
           ? []
           : [
               guides.take(
-                { id: repository.id ?? "own", url: repository.url, own: true },
+                {
+                  id: repository.id ?? "own",
+                  url: repository.url,
+                  own: true,
+                  registered: registeredIn(claim, repository.id),
+                },
                 own,
                 signal,
               ),
             ]),
         ...others.flatMap(({ id, url, commit: pinned }) => {
           const at = this.fetched.has(id) && (pinned ?? this.fetched.get(id));
+          const registered = registeredIn(claim, id);
           return at
-            ? [guides.take({ id, url, own: false }, { commit: at }, signal)]
+            ? [
+                guides.take(
+                  { id, url, own: false, registered },
+                  { commit: at },
+                  signal,
+                ),
+              ]
             : [];
         }),
       ]).catch((error: unknown) => {

@@ -39,7 +39,8 @@ type Blob = {
   size: number;
   executable: boolean;
 };
-type Found = { folder: string; files: Blob[] };
+/** `at` is where its files are, from the repository's root, past any link. */
+type Found = { folder: string; at: string; files: Blob[] };
 
 /** Git's objects as the skills are read from: one process for each call. */
 type Objects = {
@@ -113,9 +114,11 @@ export function gitObjects(
 /**
  * The skills committed in a repository's root, each with the regular files of
  * its folder. Nothing here fails: what cannot be read is named in `leftOut`.
+ * One whose folder is among `registered` the session has already.
  */
 export async function committedSkills(
   objects: Objects,
+  registered: readonly string[] = [],
 ): Promise<CommittedSkills> {
   const leftOut: CommittedSkills["leftOut"] = [];
   const found = new Map<string, Found>();
@@ -131,6 +134,7 @@ export async function committedSkills(
   const taken: Found[] = [];
   let total = 0;
   for (const skill of found.values()) {
+    if (registered.includes(skill.at)) continue;
     const because = refusal(skill);
     const size = bytesOf(skill);
     if (because !== null) leftOut.push({ name: skill.folder, because });
@@ -202,6 +206,7 @@ async function skillsUnder(
     return [];
   }
   const skills = new Map<string, Blob[]>();
+  const linkedTo = new Map<string, string>();
   for (const { path, mode, object, size } of await list(folder.object)) {
     const slash = path.indexOf("/");
     if (slash !== -1) {
@@ -219,6 +224,7 @@ async function skillsUnder(
       if (linked.kind === "refused") {
         leftOut.push({ name: path, because: linked.reason });
       } else if (linked.kind === "folder") {
+        linkedTo.set(path, linked.path);
         skills.set(
           path,
           (await list(linked.object)).flatMap((file) =>
@@ -233,7 +239,13 @@ async function skillsUnder(
   // A folder without the file is no skill, such as one that others share.
   return [...skills].flatMap(([name, files]) =>
     files.some(({ path }) => path === SKILL_FILE)
-      ? [{ folder: name, files }]
+      ? [
+          {
+            folder: name,
+            at: linkedTo.get(name) ?? `${folder.path}/${name}`,
+            files,
+          },
+        ]
       : [],
   );
 }

@@ -52,11 +52,15 @@ const guides = () =>
     instructionFiles: ["AGENTS.md", "CLAUDE.md"],
   });
 
-async function guideOf(files: Files): Promise<RepositoryGuide> {
+async function guideOf(
+  files: Files,
+  registered: readonly string[] = [],
+): Promise<RepositoryGuide> {
   const at = await commit(files);
   const all = guides();
+  const url = "https://github.com/acme/web.git";
   await all.take(
-    { id: "web", url: "https://github.com/acme/web.git", own: true },
+    { id: "web", url, own: true, registered },
     { commit: at },
     new AbortController().signal,
   );
@@ -210,6 +214,22 @@ test("of two skills in folders of one name, the one in .claude/skills is taken",
   ]);
 });
 
+test("a skill registered from the same folder is not listed again, and one of its name from another folder is", async () => {
+  const guide = await guideOf(
+    {
+      ".claude/skills/release/SKILL.md": skill("description: registered"),
+      "tools/lint/SKILL.md": skill("description: registered past a link"),
+      ".claude/skills/lint": { link: "../../tools/lint" },
+      ".agents/skills/deploy/SKILL.md": skill("description: its own"),
+    },
+    [".claude/skills/release", "tools/lint", "skills/deploy"],
+  );
+  expect(guide.skills.map(({ description }) => description)).toEqual([
+    "its own",
+  ]);
+  expect(guide.skillsLeftOut).toEqual([]);
+});
+
 test("another branch in the workspace changes nothing of what was taken", async () => {
   const at = await commit({
     "AGENTS.md": "main rules",
@@ -222,7 +242,7 @@ test("another branch in the workspace changes nothing of what was taken", async 
   });
   const all = guides();
   await all.take(
-    { id: "web", url: "/srv/web", own: false },
+    { id: "web", url: "/srv/web", own: false, registered: [] },
     { commit: at },
     new AbortController().signal,
   );
@@ -242,7 +262,7 @@ test("a commit that is not there leaves a guide that says so, and throws nothing
   await commit({});
   const all = guides();
   await all.take(
-    { id: "web", url: "/srv/web", own: false },
+    { id: "web", url: "/srv/web", own: false, registered: [] },
     {
       commit: Buffer.from(crypto.getRandomValues(new Uint8Array(20))).toString(
         "hex",

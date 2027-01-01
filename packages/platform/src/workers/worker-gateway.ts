@@ -1679,7 +1679,7 @@ export function createWorkerGateway(
           const githubOwners = await githubOwnersOf(binding.ownerScope);
           const sessionFields = await claimSessionFields(
             deps,
-            binding.sessionId,
+            binding,
             request.capabilities,
           );
           const attribution = deps.attribution;

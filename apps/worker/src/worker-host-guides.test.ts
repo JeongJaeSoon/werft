@@ -52,6 +52,10 @@ async function taken(scene: {
     return {
       ...given,
       workspace: structuredClone(scene.workspace),
+      registered_skills: [
+        { repository_id: "web", path: "skills/web" },
+        { repository_id: "docs", path: "skills/docs" },
+      ],
       runtime_config: {
         ...config,
         ...(scene.off ? {} : { project_settings: { claude_md: true } }),
@@ -59,9 +63,11 @@ async function taken(scene: {
     };
   };
   const guides: RepositoryGuides = {
-    take: async ({ id, own }, from) => {
+    take: async ({ id, own, registered }, from) => {
       // A while, as reading a commit takes: nothing may overtake it.
       await Bun.sleep(10);
+      // Its own of the two the claim names, and not the other's.
+      expect(registered).toEqual([`skills/${id}`]);
       steps.push({ id, own, ...from, reported: gateway.attachReports.length });
     },
     all: () => [],
