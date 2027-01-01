@@ -1,3 +1,0 @@
-### Release that disables people your login provider deactivated [#회사-로그인-서비스에서-비활성화된-사람을-werft에서도-비활성화하는-릴리스]
-
-Each login provider can now have **Automatic deactivation**. It starts off, and nothing has to be done when you upgrade. To connect OneLogin, Okta or Microsoft Entra ID, what is under `/v1/scim/v2/` of the console address has to be reachable from the internet over HTTPS. The console's Ingress already sends `/v1` to the API, so no chart value changes. These calls do not come in through an address opened for Slack alone. For what changes after a rollback, see [the same release in the single-server guide](/run-server/self-hosting/upgrade-compose#회사-로그인-서비스에서-비활성화된-사람을-werft에서도-비활성화하는-릴리스).
