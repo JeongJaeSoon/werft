@@ -67,10 +67,8 @@ async function retentionStart(db: Database, ownerId: string): Promise<string> {
   return start;
 }
 
-type PrincipalKind = NonNullable<AuditEvent["actor"]["principal_kind"]>;
-
 type ReceiptActor = {
-  principal?: { kind?: PrincipalKind; id?: string };
+  principal?: { kind?: string; id?: string };
   actor_user_id?: string | null;
   agent_id?: string | null;
 } | null;
@@ -533,7 +531,7 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
             at: row.at,
             request_id: row.requestId,
             actor: {
-              principal_kind: row.principalKind as PrincipalKind | null,
+              principal_kind: row.principalKind,
               principal_id: row.principalId,
               user_id: row.userId,
               agent_id: row.agentId,
