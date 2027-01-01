@@ -23,7 +23,7 @@ case "$#" in
   *) echo "usage: down.sh <run id | run dir>   (named volumes stay; rm-volumes.sh removes them)" >&2; exit 2 ;;
 esac
 
-# run.sh also refuses the 4620 demo and werft-fresh.
+# run.sh also refuses what the keep list names (protected.sh).
 # shellcheck disable=SC1091
 . "$(dirname "$0")/run.sh" "${1:-}" || exit
 run=$VERIFY_RUN_DIR

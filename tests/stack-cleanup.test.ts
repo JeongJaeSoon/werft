@@ -200,20 +200,6 @@ describe("stack-cleanup start guard", () => {
       "an id Docker labels refuse",
       { STACK_PROJECT: "a b", EXECUTION_INSTALLATION_ID: "a b" },
     ],
-    [
-      "the 4620 demo",
-      {
-        STACK_PROJECT: "verify-ap-20261031-094644-90075",
-        EXECUTION_INSTALLATION_ID: "verify-ap-20261031-094644-90075",
-      },
-    ],
-    [
-      "werft-fresh",
-      {
-        STACK_PROJECT: "werft-fresh",
-        EXECUTION_INSTALLATION_ID: "werft-fresh",
-      },
-    ],
   ])("refuses %s", (_, environment) => {
     expect(refusal(environment)).not.toBeNull();
   });
@@ -326,7 +312,7 @@ describe("stack-cleanup on stop", () => {
           Id: "theirs",
           Names: ["/theirs"],
           Labels: {
-            "com.docker.compose.project": "verify-ap-20261031-094644-90075",
+            "com.docker.compose.project": "verify-ap-20260101-000000-90",
             "werft.installation": PROJECT,
           },
           Created: later,
@@ -557,7 +543,7 @@ describe("stack-cleanup on stop", () => {
     ).toBeNull();
   });
 
-  test("the 4620 demo's and werft-fresh's resources are never touched", async () => {
+  test("other stacks' resources are never touched", async () => {
     type Item = {
       kind: "container" | "network" | "volume";
       Id: string;
@@ -598,8 +584,8 @@ describe("stack-cleanup on stop", () => {
       },
     ];
     const world = [
-      ...ofStack("verify-ap-20261031-094644-90075", Date.parse(LATER)),
-      ...ofStack("werft-fresh", Date.parse(LATER)),
+      ...ofStack("verify-ap-20260101-000000-90", Date.parse(LATER)),
+      ...ofStack("hand-made", Date.parse(LATER)),
       ...ofStack(PROJECT, Date.parse(LATER)),
     ];
     const calls: string[] = [];
@@ -656,7 +642,7 @@ describe("stack-cleanup on stop", () => {
       `DELETE /networks/werft-net-${PROJECT}`,
       `DELETE /volumes/werft-ws-${PROJECT}`,
     ]);
-    for (const name of ["20261031-094644-90075", "werft-fresh"])
+    for (const name of ["20260101-000000-90", "hand-made"])
       expect(changes.join("\n")).not.toContain(name);
   });
 
@@ -984,11 +970,11 @@ describe("installation id = project name", () => {
 
 describe("stack-cleanup on any Docker inventory", () => {
   // Projects one daemon may also hold: a name that only adds a letter to this
-  // one, the 4620 demo, the werft-fresh machine.
+  // one, a verify stack, a stack named by hand.
   const OTHERS = [
     `${PROJECT}r`,
-    "verify-ap-20261031-094644-90075",
-    "werft-fresh",
+    "verify-ap-20260101-000000-90",
+    "hand-made",
   ] as const;
   const rarely = fc.oneof(
     { arbitrary: fc.constant(false), weight: 5 },
@@ -1334,15 +1320,15 @@ describe("stack-cleanup on any Docker inventory", () => {
     );
   });
 
-  test("(d) every call is one of the seven routes, and no change names the 4620 demo or werft-fresh", async () => {
+  test("(d) every call is one of the seven routes, and no change names another stack", async () => {
     await assertProperty(
       fc.asyncProperty(inventory, async (inv) => {
         const { calls, changes } = await run(inv);
         for (const call of calls)
           expect(ALLOWED.some((route) => route.test(call))).toBe(true);
         for (const change of changes) {
-          expect(change).not.toContain("20261031-094644-90075");
-          expect(change).not.toContain("werft-fresh");
+          expect(change).not.toContain("20260101-000000-90");
+          expect(change).not.toContain("hand-made");
         }
       }),
     );
@@ -1374,17 +1360,16 @@ describe("stack-cleanup on any Docker inventory", () => {
         inv.networks.some((n) => n.kind === "own" && n.ms === -1),
       ),
       startMidSecond: count((inv) => inv.startMs > 0),
-      demo4620: count((inv) =>
+      verifyStack: count((inv) =>
         [...inv.containers, ...inv.networks, ...inv.volumes].some(
           (item) =>
             item.kind.startsWith("other") &&
-            item.other === "verify-ap-20261031-094644-90075",
+            item.other === "verify-ap-20260101-000000-90",
         ),
       ),
-      werftFresh: count((inv) =>
+      handMade: count((inv) =>
         [...inv.containers, ...inv.networks, ...inv.volumes].some(
-          (item) =>
-            item.kind.startsWith("other") && item.other === "werft-fresh",
+          (item) => item.kind.startsWith("other") && item.other === "hand-made",
         ),
       ),
       schedulerRunning: count((inv) => inv.schedulerRunning),

@@ -23,9 +23,6 @@ export type Target = {
 const COMPOSE_PROJECT = "com.docker.compose.project";
 const COMPOSE_SERVICE = "com.docker.compose.service";
 const INSTALLATION_ID = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/;
-// The long-lived demo stack and the werft-fresh machine; as
-// scripts/verify/protected.sh.
-const PROTECTED = ["20261031-094644-90075", "werft-fresh"];
 export const ARMED_FILE = "/run/stack-cleanup/armed";
 
 /**
@@ -45,8 +42,6 @@ export function refusal(
     return `EXECUTION_INSTALLATION_ID "${id}" is not a label-safe id`;
   if (id !== project)
     return `EXECUTION_INSTALLATION_ID "${id}" is not this stack's project "${project}": another stack could share it`;
-  if (PROTECTED.some((name) => id.includes(name)))
-    return `"${id}" is a protected stack`;
   return null;
 }
 

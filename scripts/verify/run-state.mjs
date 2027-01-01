@@ -1,3 +1,7 @@
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
 // The run's state file as the .mjs helpers read it. lib.sh and down.sh source
 // the same file in a shell; a line both readers agree on is `NAME=value` or
 // `export NAME=value` with a value that needs no shell quoting, which is all
@@ -18,9 +22,26 @@ export function parseRunState(text) {
   return state;
 }
 
-// Throws when the run, or the Docker endpoint in the environment, is the 4620
-// demo stack or werft-fresh (protected.sh holds the shell scripts' copy).
+// This machine's keep list, as protected.sh reads it. A list that is there but
+// cannot be read throws, so nothing runs.
+function keepList() {
+  let text;
+  try {
+    text = readFileSync(join(homedir(), ".config/werft/verify-keep"), "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  }
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("#"));
+}
+
+// Throws when the run, or the Docker endpoint in the environment, is on the
+// keep list.
 export function refuseProtected(state) {
+  const kept = keepList();
   for (const name of [
     "COMPOSE_PROJECT_NAME",
     "EXECUTION_INSTALLATION_ID",
@@ -28,8 +49,8 @@ export function refuseProtected(state) {
     "DOCKER_HOST",
   ])
     for (const value of [state[name], process.env[name]])
-      if (/20261031-094644-90075|werft-fresh/.test(value ?? ""))
+      if (kept.some((entry) => value?.includes(entry)))
         throw new Error(
-          `${name} is the 4620 demo stack or werft-fresh; nothing was run`,
+          `${name} is on this machine's keep list; nothing was run`,
         );
 }

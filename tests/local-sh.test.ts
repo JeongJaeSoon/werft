@@ -1695,9 +1695,11 @@ esac
     expect(await Bun.file(join(runDir, "ports.yml")).exists()).toBe(true);
   });
 
-  test("refuses the demo stack before any docker command", async () => {
-    const demoId = "20261031-094644-90075";
+  test("refuses a stack on the keep list before any docker command", async () => {
+    const demoId = "20260101-000000-90";
     const demo = `verify-ap-${demoId}`;
+    await mkdir(join(dir, ".config", "werft"), { recursive: true });
+    await writeFile(join(dir, ".config/werft/verify-keep"), `${demoId}\n`);
     const demoRun = join(dir, "runs", demoId);
     const state = (path: string) =>
       writeFile(
@@ -1715,11 +1717,11 @@ esac
       join(dir, "no-state", demoId),
       runDir,
     ]) {
-      const { exitCode, stderr, calls } = await down([], {}, target);
+      const { exitCode, stderr, calls } = await down([], { HOME: dir }, target);
 
       expect(exitCode).toBe(1);
       expect(stderr).toContain(
-        "is the 4620 demo stack or werft-fresh; no docker command ran",
+        "is on this machine's keep list; no docker command ran",
       );
       expect(calls).toEqual([]);
     }

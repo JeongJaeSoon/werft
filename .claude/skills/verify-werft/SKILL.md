@@ -19,7 +19,7 @@ description: Drive the Werft stack the way a user does — launch it locally wit
 ## 원칙
 
 - **자기 스택만.** `up.sh`가 새 compose project(`verify-ap-<run id>`)와 installation id를 만들고, 모든 단계가 그 project에만 compose를 건다. 기본 project `werft`이나 다른 사람의 스택은 몰지도 내리지도 않는다.
-- **보호 대상.** 4620 데모 스택(`verify-ap-20261031-094644-90075`)과 `werft-fresh`는 verify 스크립트가 모두 거절한다. 직접 친 `docker compose`는 아무도 거절하지 않는다.
+- **보호 대상.** 이 컴퓨터의 보호 목록 `~/.config/werft/verify-keep`에 적힌 것은 verify 스크립트가 모두 거절한다. 한 줄에 이름 하나(run id, compose project, Docker context나 host)를 적고, 그 글이 들어 있는 이름이면 거절한다. `#`로 시작하는 줄은 읽지 않는다. 오래 두는 스택은 띄우자마자 여기에 적는다. 파일이 없으면 보호하는 것이 없고, 있는데 읽지 못하면 모두 거절한다. 이 파일은 지우거나 줄이지 않는다. 직접 친 `docker compose`는 아무도 거절하지 않으므로 치기 전에 이 목록을 본다.
 - **실제 모델 없이.** 항상 `--fake-model`이다. 세션은 프롬프트에 적은 GATE-SPEC 대본대로 돈다(`docs/quickstart.md` § 스크립트된 프롬프트). 실제 Claude(`local.sh up` 옵션 없음)는 유료라 이 스킬은 쓰지 않는다.
 - **비밀값을 출력하지 않는다.** API key는 변수에만 담고 길이만 보인다. 첫 owner 설정 링크의 token은 이 run의 빈 스택이 낸 일회용 값이고 `state.env`(700 디렉터리)에만 있다.
 - **자격 값을 명령에 쓰지 않는다.** 명령 텍스트에 비밀번호 JSON 리터럴이 있으면 agent-guard PreToolUse hook이 "secret-like value detected in shell command"로 그 호출을 거부한다. bootstrap·login·초대 수락·웹 key 발급은 `web-user.mjs`가 run 디렉터리의 값으로 보내고, 화면 로그인·수락은 `browser.mjs`가 같은 값을 칸에 넣는다.
@@ -190,7 +190,7 @@ docker compose -p verify-ap-<run id> -f compose.yaml -f infra/compose.fake-model
 - `-f scripts/verify/compose.cleanup.yml`을 빠뜨리면 compose가 `stack-cleanup`을 모르는 컨테이너로 두고 세우지 않는다. 그러면 정리가 돌지 않고 그 컨테이너도 남는다. `-p`만 준 `down --volumes`는 compose가 label로 서비스를 찾으므로 같이 지운다.
 - 시험 스택은 서비스 이름 없이 stop·restart·`rm -s`만 해도 작업공간이 지워진다. compose가 scheduler를 먼저 세우고, `stack-cleanup`은 down과 전체 stop을 가르지 못한다. 스택 전체를 세우되 작업공간을 남기려면 먼저 `ap_compose kill -s SIGKILL stack-cleanup`으로 끈다. SIGKILL에는 정리가 돌지 않는다.
 - Docker Desktop을 끄거나 재시작하면 compose의 순서를 따르지 않고 컨테이너가 SIGTERM을 받는다. scheduler가 아직 돌고 있으면 `stack-cleanup`은 아무것도 지우지 않고, scheduler가 먼저 멈췄으면 정리가 돈다. 그래서 다시 켠 run은 작업공간을 잃었을 수도, 자원을 남겼을 수도 있다. 이것은 남는 동작이다. 남은 자원은 `down.sh`와 `rm-volumes.sh`가 이름으로 지운다.
-- 4620 데모 스택과 `werft-fresh`는 어떤 꼴로도 내리지 않는다. 이 줄은 스크립트의 거절을 거치지 않으므로 치기 전에 run id를 기록한 값과 맞춰 본다.
+- 보호 목록에 적힌 스택은 어떤 꼴로도 내리지 않는다. 이 줄은 스크립트의 거절을 거치지 않으므로 치기 전에 run id를 기록한 값과 맞춰 본다.
 - overlay를 더해 띄운 run은 그 파일을 `-f`로 더 적는다(예: `-f infra/compose.mock-slack.yml`). Keycloak overlay는 필수 값이 없으면 compose가 거절하므로 적지 않는다. 그러면 `keycloak` 컨테이너가 남으니 아래대로 보고한다.
 - `browser.mjs`를 켰으면 `node scripts/verify/browser.mjs <run id> stop`으로 먼저 끈다.
 
@@ -233,7 +233,7 @@ scripts/verify/rm-volumes.sh [--dry-run] <run id>   # 별도 단계: 이 run의 
 - `down.sh`는 이름 있는 volume을 지우지 않는다(`down -v`도 `docker volume rm`도 없다). 그것은 `rm-volumes.sh`가 따로 맡는다.
 - 가장 먼저 `stack-cleanup`이 이 run의 compose에 있으면 `docker compose … kill -s SIGKILL stack-cleanup`으로 끈다. SIGKILL이라 정리가 돌지 않으므로 작업공간 volume이 `rm-volumes.sh`를 위해 남는다. 그 서비스가 없는 옛 run은 이 단계를 건너뛴다(`scripts/verify/teardown.test.sh`).
 - 이어서 `state.env`의 `COMPOSE_FILE`(overlay 포함)로 `docker compose --profile apps --profile fake-model rm -s -f -v`를 돌린다. 컨테이너를 세워 지우면서 그 익명 volume(끝난 `worker`의 `/workspace`, `local-s3-init` 이미지의 `VOLUME`)도 함께 지운다. `-v` 없는 `down`이 먼저 컨테이너를 지우면 익명 volume만 남는다.
-- 보호 대상(4620 데모 스택, `werft-fresh`)이면 인자나 state 파일 어느 쪽이 가리키든 docker 명령을 하나도 돌리지 않고 exit 1이다.
+- 보호 대상이면 인자나 state 파일 어느 쪽이 가리키든 docker 명령을 하나도 돌리지 않고 exit 1이다.
 - `scripts/local.sh down --keep-volumes`를 같은 env로 돌린다(installation label이 붙은 worker 컨테이너·네트워크는 지우고 volume은 남긴다).
 - 이어서 `--profile apps --profile fake-model`과 `-f compose.yaml -f ports.yml -f infra/compose.fake-model.yml`로 `down --remove-orphans`(`-v`도 `--rmi`도 없음)를 한 번 더 한다. `--rmi local`은 이미지를 id로 지워 같은 id에 붙인 다른 태그(섞인 판 확인용 `old-…` 태그)까지 사라지므로 쓰지 않는다. profile이나 fake-model overlay가 빠지면 api·scheduler·reconciler와 `fake-messages`, `<project>_default` 네트워크가 남는 일이 있었다.
 - 지우기 전에 대상(컨테이너 수, 네트워크, 볼륨, 이미지)을 출력하고 `evidence/teardown-targets.txt`에 남긴다. 대상은 label 값이나 태그가 이 run과 정확히 같은 것뿐이다. 접두어·glob은 쓰지 않는다. 장기 실행 스택의 project 이름도 `verify-ap-`로 시작하기 때문이다. `COMPOSE_PROJECT_NAME`과 installation id가 `verify-ap-<run id>`와 정확히 같지 않으면 `down.sh`는 아무것도 지우지 않고 exit 1이다.
@@ -248,7 +248,7 @@ scripts/verify/rm-volumes.sh [--dry-run] <run id>   # 별도 단계: 이 run의 
 
 - `down.sh` 뒤에 돌린다. 컨테이너가 아직 떠 있으면 아무것도 지우지 않고 exit 1이다.
 - 같은 가드(`COMPOSE_PROJECT_NAME`·installation id가 `verify-ap-<run id>`와 정확히 같음)를 통과해야 한다.
-- 대상은 `evidence/teardown-targets.txt`의 volume과 label이 붙은 volume 중 이름이 `verify-ap-<run id>_`(compose volume) 또는 `werft-ws-verify-ap-<run id>-`(이 설치의 세션 작업공간)로 시작하는 것뿐이다. 끝의 `_`·`-`까지 맞추므로 run id가 다른 run id의 접두사여도 겹치지 않는다. 하나씩 `docker volume rm <정확한 이름>`을 한다. `-f`, glob, prune은 쓰지 않는다. 작업공간 volume은 그것을 쓰는 컨테이너가 하나라도 있으면(멈춘 컨테이너 포함) `left (a container still uses it): …`로 출력하고 남긴다. 그 확인이 실패한 volume도 남기고, 나머지 이름은 계속 처리한 뒤 exit 1로 끝낸다. 접두사는 `werft-ws-`로 고정이다(`up.sh`가 `EXECUTION_VOLUME_NAME_PREFIX`를 바꾸지 않는다). 후보가 이 run의 label과 targets 파일로 먼저 좁혀지므로, 손으로 띄운 다른 설치(`verify-ap-<run id>-x`)의 volume은 후보에 들지 않는다. 그 밖의 이름은 `left (…)`로 출력하고 지우지 않는다. worker의 익명 volume(이름이 64자리 16진수)은 이름도 compose label도 없으므로, `down.sh`가 지우기 전에 run의 label이 붙은 컨테이너의 mount에서 읽어 `teardown-targets.txt`에 적어 둔 것만 후보다. 후보여도 volume이 있고, 쓰는 컨테이너가 없고, 익명 표시(`com.docker.volume.anonymous`) 하나만 label로 갖고 있을 때(compose project·installation 같은 다른 label이 하나라도 있으면 남긴다)만 지운다. 하나라도 어긋나면 `left (…)`로 남긴다. 보호 대상(4620 데모 스택, `werft-fresh`)은 state 파일이 무엇을 가리키든 run으로 받지 않고 exit 1이다. 먼저 `rm-volumes.sh --dry-run <run id>`로 지울 목록(`would remove: …`)만 보고, 아무것도 지우지 않은 채 exit 0으로 끝낼 수 있다.
+- 대상은 `evidence/teardown-targets.txt`의 volume과 label이 붙은 volume 중 이름이 `verify-ap-<run id>_`(compose volume) 또는 `werft-ws-verify-ap-<run id>-`(이 설치의 세션 작업공간)로 시작하는 것뿐이다. 끝의 `_`·`-`까지 맞추므로 run id가 다른 run id의 접두사여도 겹치지 않는다. 하나씩 `docker volume rm <정확한 이름>`을 한다. `-f`, glob, prune은 쓰지 않는다. 작업공간 volume은 그것을 쓰는 컨테이너가 하나라도 있으면(멈춘 컨테이너 포함) `left (a container still uses it): …`로 출력하고 남긴다. 그 확인이 실패한 volume도 남기고, 나머지 이름은 계속 처리한 뒤 exit 1로 끝낸다. 접두사는 `werft-ws-`로 고정이다(`up.sh`가 `EXECUTION_VOLUME_NAME_PREFIX`를 바꾸지 않는다). 후보가 이 run의 label과 targets 파일로 먼저 좁혀지므로, 손으로 띄운 다른 설치(`verify-ap-<run id>-x`)의 volume은 후보에 들지 않는다. 그 밖의 이름은 `left (…)`로 출력하고 지우지 않는다. worker의 익명 volume(이름이 64자리 16진수)은 이름도 compose label도 없으므로, `down.sh`가 지우기 전에 run의 label이 붙은 컨테이너의 mount에서 읽어 `teardown-targets.txt`에 적어 둔 것만 후보다. 후보여도 volume이 있고, 쓰는 컨테이너가 없고, 익명 표시(`com.docker.volume.anonymous`) 하나만 label로 갖고 있을 때(compose project·installation 같은 다른 label이 하나라도 있으면 남긴다)만 지운다. 하나라도 어긋나면 `left (…)`로 남긴다. 보호 대상은 state 파일이 무엇을 가리키든 run으로 받지 않고 exit 1이다. 먼저 `rm-volumes.sh --dry-run <run id>`로 지울 목록(`would remove: …`)만 보고, 아무것도 지우지 않은 채 exit 0으로 끝낼 수 있다.
 - 출력은 `evidence/rm-volumes.txt`에 남는다. 다 지워졌으면 `ports.yml`, cookie, `users/`·`keys/`를 지운다. 하나라도 실패하면 `ports.yml`을 남기고 exit 1이다. 성공하면 run은 목록에서 사라지므로 `left (…)`로 출력된 volume은 이 스킬이 더 추적하지 않는다. 그 이름은 `evidence/teardown-targets.txt`에만 남는다.- `lib.sh`와 `down.sh`는 run 상태(`state.env`, `verify-ap-*` project)를 읽지 못하면 아무 helper도 정의하지 않거나 아무것도 지우지 않고 멈춘다. 기본 project나 다른 세션의 run으로 넘어가지 않게 하려는 것이다.
 
 ## 알려진 함정
