@@ -83,6 +83,7 @@ export const MEMBER_NOTICE_RECEIPT_OPERATIONS = [
   "delete_slack_app",
   "link_login_method",
   "unlink_login_method",
+  "reset_password",
   "change_member_role",
   "accept_invite",
   "recover_admin",
