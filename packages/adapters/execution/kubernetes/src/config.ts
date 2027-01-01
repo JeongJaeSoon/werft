@@ -122,9 +122,9 @@ export type KubernetesBackendConfig = {
   /** Docker sessions; absent or null while the chart has them off. */
   docker?: DockerSessionConfig | null;
   /**
-   * The namespace docker sessions left, turned off or renamed: read like
-   * `previousNamespace` until it empties. A docker session whose workspace
-   * claim is there and not in the current one launches there again.
+   * The namespace docker sessions left, turned off or renamed: what is there
+   * is still seen, stopped and reclaimed, and nothing is launched there. A
+   * session with a workspace there goes on from its last checkpoint.
    */
   previousDockerNamespace?: string | null;
 };

@@ -274,6 +274,13 @@ docker_rules() {
   docker_refused "the workspace in the init container" "${i}.volumeMounts += [{\"name\": \"workspace\", \"mountPath\": \"/workspace\"}]"
   docker_refused "a second init env" "${i}.env += [{\"name\": \"HTTPS_PROXY\", \"value\": \"http://proxy:3128\"}]"
   docker_refused "an init sidecar" "${i}.restartPolicy = \"Always\""
+  docker_refused "a third container" ".spec.containers += [${i} | .name = \"extra\"]"
+  docker_refused "no docker container" "del(${d})"
+  # Without one of its own, the Pod's profile must not stand in for it.
+  docker_refused "no seccomp profile on the docker container" "del(${d}.securityContext.seccompProfile)"
+  docker_refused "another seccomp profile on the docker container" "${d}.securityContext.seccompProfile.type = \"RuntimeDefault\""
+  docker_refused "no seccomp profile on the worker container" "del(${w}.securityContext.seccompProfile)"
+  docker_refused "an unconfined worker container" "${w}.securityContext.seccompProfile.type = \"Unconfined\""
 }
 
 # docker_refused <what> <jq filter>, inside docker_rules: the filter's copy of

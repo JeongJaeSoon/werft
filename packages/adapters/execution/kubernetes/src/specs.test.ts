@@ -843,7 +843,12 @@ describe("docker session Pod", () => {
         limits: { cpu: "2000m", memory: String(settings.memoryBytes) },
         requests: { cpu: "2000m", memory: String(settings.memoryBytes) },
       },
-      securityContext: { privileged: true, runAsNonRoot: false, runAsUser: 0 },
+      securityContext: {
+        privileged: true,
+        runAsNonRoot: false,
+        runAsUser: 0,
+        seccompProfile: { type: "Unconfined" },
+      },
       volumeMounts: [
         { mountPath: "/run/docker-sock", name: "docker-sock" },
         { mountPath: "/disk", name: "docker-disk" },
@@ -947,8 +952,7 @@ describe("docker session Pod", () => {
       "not the docker namespace agents-docker",
     );
     const left = { ...dockerConfig, previousDockerNamespace: "old-docker" };
-    expect(() => make({ ...left, namespace: "old-docker" })).not.toThrow();
-    expect(() => make({ ...left, namespace: "agents" })).toThrow(
+    expect(() => make({ ...left, namespace: "old-docker" })).toThrow(
       DockerPodError,
     );
     expect(() => make({ ...dockerConfig, vmRuntimeClassName: null })).toThrow(

@@ -1604,6 +1604,103 @@ describe("docker sessions", () => {
     expect(await backend.listManaged()).toEqual([]);
   });
 
+  const RENAMED = {
+    ...dockerConfig,
+    docker: { ...docker, namespace: "agents-docker-2" },
+    previousDockerNamespace: DOCKER_NS,
+  };
+
+  test("once the docker namespace is renamed, a session with a disk in the old one starts in the new one, on a disk of its own there", async () => {
+    const { api, backend: before } = dockerSetup();
+    const { intent } = intentFor({ docker: true });
+    await before.ensureExecution(intent);
+    await before.terminate(intent);
+    const after = new KubernetesBackend(RENAMED, api.asClient(), testResolver);
+    const next = { ...intent, generation: 2 };
+    await after.assertReplaceable(next);
+    expect((await after.ensureExecution(next)).created).toBe(true);
+    const claim = claimOf(intent.sessionId);
+    expect(await names(api, "agents-docker-2", "pods")).toEqual([
+      podNameFor(next, INSTALLATION),
+    ]);
+    expect(
+      await names(api, "agents-docker-2", "persistentvolumeclaims"),
+    ).toEqual([claim]);
+    expect(await names(api, DOCKER_NS, "pods")).toEqual([]);
+    // The old one is the reclaim's to remove, not a launch's.
+    expect((await after.listWorkspaces()).map((w) => w.id)).toEqual([
+      `agents-docker-2/${claim}`,
+      `${DOCKER_NS}/${claim}`,
+    ]);
+  });
+
+  test("a launch whose Pod is still in the old docker namespace ends it there before it runs in the new one", async () => {
+    const { api, backend: before } = dockerSetup();
+    const { intent } = intentFor({ docker: true });
+    await before.ensureExecution(intent);
+    const after = new KubernetesBackend(RENAMED, api.asClient(), testResolver);
+    await expect(
+      after.ensureExecution({ ...intent, operationId: "op-other" }),
+    ).rejects.toThrow(ExecutionConflictError);
+    expect(await names(api, DOCKER_NS, "pods")).toEqual([podName]);
+
+    expect((await after.ensureExecution(intent)).created).toBe(true);
+
+    expect(await names(api, DOCKER_NS, "pods")).toEqual([]);
+    expect(await names(api, "agents-docker-2", "pods")).toEqual([podName]);
+  });
+
+  test("a replacement checked on one side and launched on the other is not held to the claim it left, now or when it comes back", async () => {
+    const { api, backend } = dockerSetup();
+    const first = intentFor().intent;
+    await backend.ensureExecution(first);
+    await backend.terminate(first);
+    await backend.assertReplaceable({ ...first, generation: 2 });
+    const second = { ...first, docker: true, generation: 2 };
+    expect((await backend.ensureExecution(second)).created).toBe(true);
+    await backend.terminate(second);
+    // Reclaimed while the session was on the other side.
+    await backend.removeWorkspace(claimOf(first.sessionId));
+    const third = { ...first, generation: 3 };
+    expect((await backend.ensureExecution(third)).created).toBe(true);
+    expect(await names(api, NS, "pods")).toEqual([
+      podNameFor(third, INSTALLATION),
+    ]);
+  });
+
+  test("a docker namespace that cannot be read is told of, and the other workers and workspaces are still listed; a worker namespace's fails the listing", async () => {
+    const { api, backend: writes } = dockerSetup();
+    const { intent } = intentFor();
+    await writes.ensureExecution(intent);
+    const unreadable = new Set([DOCKER_NS]);
+    const list = api.list.bind(api);
+    api.list = async (namespace, kind, selector) => {
+      if (unreadable.has(namespace)) {
+        throw new KubernetesApiError(403, "GET", namespace, "Forbidden");
+      }
+      return list(namespace, kind, selector);
+    };
+    const told: string[] = [];
+    const backend = new KubernetesBackend(
+      dockerConfig,
+      api.asClient(),
+      testResolver,
+      (namespace) => told.push(namespace),
+    );
+
+    expect(await backend.listManaged()).toMatchObject([
+      { executionId: intent.executionId },
+    ]);
+    expect(await backend.listWorkspaces()).toMatchObject([
+      { sessionId: intent.sessionId },
+    ]);
+    expect(told).toEqual([DOCKER_NS, DOCKER_NS]);
+
+    unreadable.add(NS);
+    await expect(backend.listManaged()).rejects.toThrow("Forbidden");
+    await expect(backend.listWorkspaces()).rejects.toThrow("Forbidden");
+  });
+
   test("with docker turned off, a worker left in the old docker namespace is still seen and stopped", async () => {
     const { api, backend: before } = dockerSetup();
     const { intent } = intentFor({ docker: true });

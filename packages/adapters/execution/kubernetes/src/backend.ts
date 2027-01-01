@@ -115,9 +115,13 @@ export class KubernetesBackend implements ExecutionBackend {
    * Docker backend's `replacementWorkspaces`. The claim's name is fixed per
    * session, so only the UID tells the checked claim from an empty one made
    * under that name since; either way the replacement fails rather than
-   * starting on an empty tree.
+   * starting on an empty tree. It binds a launch in its own namespace alone:
+   * one placed in another was never promised that claim.
    */
-  private readonly replacementWorkspaces = new Map<string, string>();
+  private readonly replacementWorkspaces = new Map<
+    string,
+    { namespace: string; uid: string }
+  >();
   /**
    * The proxy Service's ClusterIP as last resolved. Every launch, replace
    * check and inspect resolves it afresh; an inspect whose lookup fails
@@ -135,6 +139,11 @@ export class KubernetesBackend implements ExecutionBackend {
     config: KubernetesBackendConfig,
     private readonly client: KubernetesClient,
     private readonly resolveHost: HostResolver = lookupAddresses,
+    /** Told of a docker namespace a listing went on without. */
+    private readonly onUnreadable: (
+      namespace: string,
+      error: unknown,
+    ) => void = () => {},
   ) {
     this.config = validateKubernetesConfig(config);
   }
@@ -180,6 +189,9 @@ export class KubernetesBackend implements ExecutionBackend {
     const proxyAddress = await this.refreshProxyAddress();
     // Refuses limits this host would refuse before a nonce is spent on them.
     podFor(config, intent, "", "", proxyAddress);
+    if (intent.docker === true) {
+      await this.leavePreviousDocker(intent, name, config);
+    }
     let pvcCapacityBytes: number | undefined;
     if (intent.warm !== true) {
       await this.ensureWorkspace(intent.sessionId, config);
@@ -375,9 +387,12 @@ export class KubernetesBackend implements ExecutionBackend {
     const config = this.configIn(await this.namespaceFor(intent));
     podFor(config, intent, "", "", await this.refreshProxyAddress());
     if (intent.warm === true) return;
-    const claim = await this.existingWorkspace(intent.sessionId, config);
-    if (claim !== null) {
-      this.replacementWorkspaces.set(intent.sessionId, claim);
+    const uid = await this.existingWorkspace(intent.sessionId, config);
+    if (uid !== null) {
+      this.replacementWorkspaces.set(intent.sessionId, {
+        namespace: config.namespace,
+        uid,
+      });
     }
   }
 
@@ -385,10 +400,12 @@ export class KubernetesBackend implements ExecutionBackend {
     const pods: Pod[] = [];
     for (const namespace of await this.liveNamespaces()) {
       pods.push(
-        ...(await this.client.list(
-          namespace,
-          "pods",
-          workerSelectorFor(this.config.installationId),
+        ...(await this.listedIn(namespace, () =>
+          this.client.list(
+            namespace,
+            "pods",
+            workerSelectorFor(this.config.installationId),
+          ),
         )),
       );
     }
@@ -507,10 +524,12 @@ export class KubernetesBackend implements ExecutionBackend {
   async listWorkspaces(): Promise<ManagedWorkspace[]> {
     const workspaces: ManagedWorkspace[] = [];
     for (const namespace of this.namespaces()) {
-      const claims = await this.client.list(
-        namespace,
-        "persistentvolumeclaims",
-        selectorFor("workspace", this.config.installationId),
+      const claims = await this.listedIn(namespace, () =>
+        this.client.list(
+          namespace,
+          "persistentvolumeclaims",
+          selectorFor("workspace", this.config.installationId),
+        ),
       );
       for (const claim of claims) {
         if (claim.metadata.deletionTimestamp !== undefined) continue;
@@ -603,8 +622,10 @@ export class KubernetesBackend implements ExecutionBackend {
   ): Promise<void> {
     const { client } = this;
     const uid = await this.existingWorkspace(sessionId, config);
+    const promised = this.replacementWorkspaces.get(sessionId);
+    const checked =
+      promised?.namespace === config.namespace ? promised.uid : undefined;
     if (uid !== null) {
-      const checked = this.replacementWorkspaces.get(sessionId);
       if (checked !== undefined && checked !== uid) {
         throw new WorkspaceClaimError(
           workspaceClaimNameFor(sessionId, config),
@@ -614,13 +635,13 @@ export class KubernetesBackend implements ExecutionBackend {
       this.replacementWorkspaces.delete(sessionId);
       return;
     }
-    const promised = this.replacementWorkspaces.get(sessionId);
-    if (promised !== undefined) {
+    if (checked !== undefined) {
       throw new WorkspaceClaimError(
         workspaceClaimNameFor(sessionId, config),
         "is gone since the replacement was checked against it; a new one would start the session on an empty tree",
       );
     }
+    this.replacementWorkspaces.delete(sessionId);
     try {
       await client.create(
         config.namespace,
@@ -700,6 +721,42 @@ export class KubernetesBackend implements ExecutionBackend {
     return this.namespaces();
   }
 
+  /**
+   * One namespace's share of a listing. A docker namespace that cannot be read
+   * is told of and left out, so the workers and workspaces of ordinary
+   * sessions are still cleaned up; any other fails the listing. What is left
+   * out is only not seen: a launch missing from a listing is inspected.
+   */
+  private async listedIn<T>(
+    namespace: string,
+    list: () => Promise<T[]>,
+  ): Promise<T[]> {
+    try {
+      return await list();
+    } catch (error) {
+      if (!this.dockerNamespaces().includes(namespace)) throw error;
+      this.onUnreadable(namespace, error);
+      return [];
+    }
+  }
+
+  /**
+   * Ends this launch's Pod in the docker namespace sessions left: the launch
+   * goes on in the current one, and never runs in both.
+   */
+  private async leavePreviousDocker(
+    intent: ExecutionRef & Pick<LaunchIntent, "operationId">,
+    name: string,
+    config: KubernetesBackendConfig,
+  ): Promise<void> {
+    const previous = config.previousDockerNamespace ?? null;
+    if (previous === null || previous === config.namespace) return;
+    const pod = await this.client.get(previous, "pods", name);
+    if (pod === null) return;
+    this.assertSameLaunch(intent, pod);
+    await this.deleteAndWait(pod, config.stopTimeoutSeconds, previous);
+  }
+
   private configIn(namespace: string): KubernetesBackendConfig {
     return namespace === this.config.namespace
       ? this.config
@@ -707,8 +764,10 @@ export class KubernetesBackend implements ExecutionBackend {
   }
 
   /**
-   * Where the session's next worker goes: a docker namespace for a docker
-   * launch, a worker one for any other; of the two, the previous while the
+   * Where the session's next worker goes. A docker launch: the docker
+   * namespace, whose rules are the ones the gate checked, its workspace
+   * brought back from the last checkpoint where the claim is in the one
+   * sessions left. Any other: a worker namespace, the previous while the
    * workspace claim is there and not here, as a claim cannot be mounted from
    * another namespace. A warm launch mounts no such claim.
    */
@@ -718,10 +777,10 @@ export class KubernetesBackend implements ExecutionBackend {
     if (intent.warm === true) return this.config.namespace;
     // Without docker settings this is the worker namespace, where podFor
     // refuses a docker Pod.
-    const [current = this.config.namespace, previous] =
-      intent.docker === true
-        ? this.dockerNamespaces()
-        : this.workerNamespaces();
+    if (intent.docker === true) {
+      return this.config.docker?.namespace ?? this.config.namespace;
+    }
+    const [current = this.config.namespace, previous] = this.workerNamespaces();
     if (previous === undefined) return current;
     const name = workspaceClaimNameFor(intent.sessionId, this.config);
     const here = await this.client.get(current, "persistentvolumeclaims", name);

@@ -359,7 +359,19 @@ export async function checkWorkerDocker(
       "an init container without the RuntimeDefault seccomp profile",
       "has(c.securityContext.seccompProfile) && c.securityContext.seccompProfile.type == 'RuntimeDefault'",
     ],
+    [
+      "a container beyond the worker and docker",
+      "size(object.spec.containers) == 2 && object.spec.containers.all(c, c.name in ['worker', 'docker'])",
+    ],
     // Each container's clause by itself: the same words guard both.
+    [
+      "a docker container that does not name its seccomp profile Unconfined",
+      "filter(c, c.name == 'docker').all(c, has(c.securityContext)\n  && has(c.securityContext.seccompProfile) && c.securityContext.seccompProfile.type == 'Unconfined')",
+    ],
+    [
+      "a worker container that does not name its seccomp profile RuntimeDefault",
+      "filter(c, c.name == 'worker').all(c, has(c.securityContext)\n  && has(c.securityContext.seccompProfile) && c.securityContext.seccompProfile.type == 'RuntimeDefault')",
+    ],
     [
       "docker env from elsewhere",
       "filter(c, c.name == 'docker').all(c, !has(c.envFrom)",
