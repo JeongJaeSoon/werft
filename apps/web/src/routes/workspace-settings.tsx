@@ -21,6 +21,8 @@ import {
   useMe,
   useRole,
 } from "../auth/guard.tsx";
+import { AllowRules } from "../components/allow-rules.tsx";
+import { workspaceAllowRulesQuery } from "../components/allow-rules-data.ts";
 import type { Outcome } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider } from "../components/toast.tsx";
@@ -56,6 +58,10 @@ export function WorkspaceSettingsScreen() {
     ...ceilingQuery(client, workspaceId),
     enabled: manages,
   });
+  const allowRules = useQuery({
+    ...workspaceAllowRulesQuery(client, workspaceId),
+    enabled: manages && workspaceId !== "",
+  });
   if (!manages)
     return (
       <Page title={t("menu.general")}>
@@ -73,6 +79,9 @@ export function WorkspaceSettingsScreen() {
               ...(ceilingAbsent(ceiling.error)
                 ? []
                 : [{ id: "memory", label: t("memoryAccess.ceiling.title") }]),
+              ...(ceilingAbsent(allowRules.error)
+                ? []
+                : [{ id: "allow-rules", label: t("allowRules.title") }]),
               { id: "danger", label: t("workspace.danger") },
             ],
           },
@@ -82,6 +91,10 @@ export function WorkspaceSettingsScreen() {
           <LandOnHash />
           <Basics />
           <MemoryCeilingSetting />
+          <AllowRules
+            place={{ kind: "workspace", id: workspaceId }}
+            section={sectionTarget("allow-rules")}
+          />
           <WorkspaceDanger />
         </ToastProvider>
       </SectionNavLayout>

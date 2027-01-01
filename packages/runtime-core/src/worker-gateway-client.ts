@@ -1,6 +1,8 @@
 import type {
   AllowCheckRequest,
   AllowCheckResponse,
+  AllowRulesRequest,
+  AllowRulesResponse,
   ApiErrorCode,
   AppendEventsRequest,
   AppendEventsResponse,
@@ -115,6 +117,11 @@ export interface WorkerGatewayClient {
   attachedEnvironment?(
     request: AttachedEnvironmentRequest,
   ): Promise<AttachedEnvironmentResponse>;
+  /**
+   * What owners wrote for auto mode, as it is now. Optional: a worker without
+   * it runs by the platform's rules alone.
+   */
+  allowRules?(request: AllowRulesRequest): Promise<AllowRulesResponse>;
   /**
    * Which of the session's repositories are private. Optional: a worker
    * without it takes them all for public.

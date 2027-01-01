@@ -27,6 +27,7 @@ import { agentSkillsJa } from "./agent-skills.ts";
 import { agentSlackJa } from "./agent-slack.ts";
 import { agentSpokeFirstJa } from "./agent-spoke-first.ts";
 import { agentUsageJa } from "./agent-usage.ts";
+import { allowRulesJa } from "./allow-rules.ts";
 import { apiKeysJa } from "./api-keys.ts";
 import { assistantJa } from "./assistant.ts";
 import { auditExportJa } from "./audit-export.ts";
@@ -552,6 +553,7 @@ export const ja: Record<MessageKey, string> = {
   ...unusedSessionsJa,
   ...hiddenConversationsJa,
   ...runtimePackagesJa,
+  ...allowRulesJa,
   ...apiKeysJa,
   ...workspaceJa,
   ...workspaceGeneralJa,

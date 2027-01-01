@@ -885,6 +885,7 @@ domains:
       - tests/agent-cost-window.
       - tests/agent-face.
       - tests/agent-told-names.
+      - tests/allow-rules-
       - tests/architecture.
       - tests/code-channel-places.
       - tests/comment-tags.
