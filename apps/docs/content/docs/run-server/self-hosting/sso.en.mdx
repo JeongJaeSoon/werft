@@ -14,7 +14,7 @@ Let your team sign in to Werft with company accounts. Register Google Workspace,
 Only the [primary owner](/members#primary-owner) changes sign-in settings. Other owners can only view them. The password sign-in used to create the first owner can be closed later, and the primary owner can still sign in with a password after that. SAML, linking company groups to Werft roles, creating accounts through SCIM, and signing out together with the company are not supported.
 
 <Callout type="warn" title="A company account links to an existing Werft account by itself when the emails match">
-  It links only when the provider proves the email, and this includes the primary owner's account. Before the company gives an email address to someone else, disable the previous person in Werft.
+  It links only when the provider proves the email, and this includes the primary owner's account. A member who was disabled and came back is not linked by itself and [connects it themselves](/members#return). Before the company gives an email address to someone else, disable the previous person in Werft.
 </Callout>
 
 If your install used Google sign-in through environment variables, read [step 9](#9-환경-변수-google-로그인에서-옮기기) first.
@@ -113,8 +113,8 @@ Sign-in follows the first row that fits. Accounts outside the allowed domains an
 | Company account that signed in | Result |
 | --- | --- |
 | Already linked to a Werft account | Signs in to that account. The email is not checked |
-| Its proven email matches an existing Werft account | Links and signs in. The password stays |
-| There is an invitation for its proven email | Creates an account with the role in the invitation |
+| Its proven email matches an existing Werft account | Links and signs in. The password stays. A member who was disabled and came back is not linked, and [connects it themselves](/members#return) |
+| There is an invitation for its proven email | Creates an account with the role in the invitation. If it is a disabled member's same company account with the same email, [the earlier account opens](/members#return) |
 | **Join without an invite** is **Join as a member** and the email is proven | Creates a member account |
 | Anything else | Refused |
 
@@ -122,7 +122,7 @@ With [automatic deactivation](#auto-deactivation) on, a company account that alr
 
 ## 7. Join from an invite [#7-초대로-가입]
 
-Opening an invitation link sent from the **Members** screen shows the buttons of enabled providers. Joining with one creates an account with the invited email and role. The allowed domains and the **Verified email** rule apply here too. A company account already linked to someone else cannot join, and the invitation stays unused.
+Opening an invitation link sent from the **Members** screen shows the buttons of enabled providers. Joining with one creates an account with the invited email and role. The allowed domains and the **Verified email** rule apply here too. A company account already linked to an active member cannot join, and the invitation stays unused.
 
 ## 8. Link and unlink accounts [#8-계정-연결과-끊기]
 
@@ -167,7 +167,7 @@ Closing it takes both of these.
 | At least one provider is enabled | `no_provider` |
 | The primary owner has a password | `no_password` |
 
-If the primary owner has no password, they create one first in the window **Turn off** opens. If the provider gives no [proof of a fresh sign-in](/run-server/self-hosting/reference/sso-providers#reauth), they use a [password link](/run-server/self-hosting/recover#2-로그인-복구-sso-장애) made by the server operator. Closing it ends every password session except the primary owner's.
+If the primary owner has no password, they create one first in the window **Turn off** opens. If they signed in with Google, **Turn off** is locked and the screen says what to do. With a provider that, like Google, gives no [proof of a fresh sign-in](/run-server/self-hosting/reference/sso-providers#reauth), they use a [password link](/run-server/self-hosting/recover#2-로그인-복구-sso-장애) made by the server operator. Closing it ends every password session except the primary owner's.
 
 To hand over the primary owner role while it is closed, the receiver must have a password too. The person handing it over can no longer come in with a password, so they link a provider first under **My account > Sign-in methods**.
 
@@ -219,7 +219,7 @@ If Google stops honoring the consent, the screen shows **Reconnect needed** and 
 
 - Only people whose account the company clearly reports as disabled or deleted are disabled. For Google that means suspended, archived, or deleted. Nothing happens to people Werft could not ask about or who are not on the list.
 - Okta does not report **Suspend**, so disable the person in Werft yourself.
-- A disabled person cannot come in through an invitation or another sign-in method either. For an owner to re-enable them, enable the company account again or turn off automatic deactivation.
+- While the company account is off, they cannot come in through an invitation or another sign-in method either. For an owner to re-enable them, enable the company account again or turn off automatic deactivation.
 - When the company enables an account again, only people who were disabled automatically come back. A former owner comes back as a member, and people recreate their personal API keys and connections themselves. If the ID (`externalId`) and email are not the same as before, they do not come back, and the owners are told why. If it is the same person, an owner uses **Re-enable**.
 - For the primary owner and the last owner who can sign in, [only sign-in and personal API keys are blocked](/members#company-deactivated).
 - The company's list never creates accounts or changes names, emails, or roles.
@@ -228,7 +228,7 @@ If Google stops honoring the consent, the screen shows **Reconnect needed** and 
   This happens when the company account is deleted or its ID or email changes, and the owners are told once. If it is the same person, they [link the new company account](#come-back). If the person has left, an owner disables them on the [Members screen](/members#company-deactivated).
 </Callout>
 
-A new person who takes over an email cannot come in with that address. Even after the previous person is disabled, the address stays on that person's Werft account. Invite the new person with a different address.
+When a new person takes over an email, disable the previous person, then invite that email. The new person [starts with a new account](/members#return), and the previous person's name and conversations stay on the earlier account.
 
 Turning off or deleting automatic deactivation or the provider leaves people who are already disabled as they are. Updates sent while it is off are not received.
 
@@ -253,7 +253,7 @@ Once their earlier company account is gone, the people below have no way to log 
 
 This is what you can do today:
 
-- **Invite another email address.** They accept by logging in with the new company account, which is matched to them from then on. While password sign-in is open, they can also accept by creating a password. They start as a new member: the earlier Werft account, its role and its sessions do not come over. Once they are in, disable the earlier member.
+- **Keep them disabled and invite the same email.** If you have already re-enabled them, disable them first. They accept by logging in with the new company account, which is matched to them from then on. While password sign-in is open, they can also accept by creating a password. They [start with a new account](/members#return): the earlier conversations are not shown, and the earlier account cannot be re-enabled.
 - **Open password sign-in for a while, for someone who has a password.** Once the primary owner [opens it again](#되돌리기), they log in with their password and connect the new account. Close it afterwards.
 - **Ask the server operator, for an owner.** While password sign-in is open, the operator can give an active owner a link from [login recovery](/run-server/self-hosting/recover#2-로그인-복구-sso-장애) to create a password, even if they never had one.
 - A member without a password has no way back to their earlier Werft account. The password reset link an owner can give is only for someone who has a password.
@@ -268,6 +268,23 @@ If you change it in place, everyone looks like a new account, and until each per
 4. Change the `externalId` mapping in the provider's SCIM app. Turn on automatic deactivation, enter the new address and token, and send everyone again from the start.
 
 Members who are already disabled stay disabled. Those the earlier provider disabled do not come back by themselves, so an owner re-enables them and they [connect their account](#come-back) at the new provider themselves. So does anyone the dialog named when you deleted the provider.
+
+## 12. Move to another sign-in service [#move-provider]
+
+This is the order for moving from Google to OneLogin. It is the same between other services. **Keep both services on until everyone has signed in once with the new one, and do not delete or suspend the company's Google accounts before that.** This order has not been checked with real Google and OneLogin accounts yet.
+
+1. Check that the primary owner has a password, and [create one](#8-계정-연결과-끊기) if not. It is how they get in if the new service does not let them in.
+2. Make OneLogin [prove the email address](/run-server/self-hosting/reference/sso-providers#onelogin).
+3. With Google still on, [register OneLogin, test it and turn it on](#1-공급자-만들기). To disable people as their company accounts are, turn on [automatic deactivation](#auto-deactivation) for OneLogin too.
+4. Everyone signs in once with OneLogin. When the emails match, it links to the Werft account they already use, and conversations and settings stay as they are.
+5. A member who was disabled and came back is not linked by itself. Have them sign in with Google and connect OneLogin under **My account > Sign-in methods**.
+6. If automatic deactivation is on for Google, turn it off. Then turn Google sign-in off.
+7. Press **Delete** on the Google provider and see whether the window names anyone who has to connect the new sign-in service themselves. If it does, do not delete it: turn Google on again and have them finish step 5. If it names nobody, delete it.
+8. Clean up the company's Google accounts.
+
+- **If OneLogin cannot prove the email**, nobody is linked by itself in step 4. Everyone signs in with Google and connects it themselves, as in step 5.
+- **Members who are already disabled** stay disabled, even if the new service's list shows them as active.
+- **If the only owner cannot get in**, they use their password. Even with password sign-in closed, the primary owner has the [emergency sign-in](#10-비밀번호-로그인-닫기와-비상-관리자). Without a password, the server operator [recovers the login](/run-server/self-hosting/recover#2-로그인-복구-sso-장애).
 
 ## Verify [#확인]
 
