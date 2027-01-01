@@ -132,7 +132,7 @@ To link a company account with a different email, or to disconnect a sign-in met
 2. Enter the password if there is one. If not, sign in again at the provider in use now.
 3. Sign in with the company account to link. Only one account per provider can be linked.
 
-When a sign-in method is linked or disconnected, the console shows a notice for 14 days, and with the [Werft notification app](/integrations/slack#werft-app) a Slack DM is sent too. If you did not link it yourself, disconnect it at once.
+When a sign-in method is linked or disconnected, or a password is changed with a link the server's operator made, [the console shows a notice](/integrations/slack#notices), and with the [Werft notification app](/integrations/slack#werft-app) a Slack DM is sent too. If you did not link it yourself, disconnect it at once.
 
 - **Not confirmed**: marks a method that linked by itself because the emails matched, or whose provider gave no proof of a fresh sign-in. It works for signing in, but not for handing over the primary owner role or disconnecting other methods. Sign in with the original method, disconnect it, and link it again to confirm it. If it still is not confirmed, see [how to get that proof](/run-server/self-hosting/reference/sso-providers#reauth).
 - **Disconnect**: ends every session made with that method. The last remaining method cannot be disconnected. Disconnecting a password deletes it.

@@ -37,6 +37,7 @@ Transcripts, checkpoints, and outputs stay with secrets unmasked, and a default 
 | D20 | Skills and extension bundles (every version) | bucket `workspaces/<id>/bundles/` | No. Not stored if something looks like a secret | Never |
 | D21 | Files uploaded in the web console | bucket `uploads/<workspace id>/`. The copy in a session is under `sessions/<id>/` | No | After `24` hours if not sent, or once a session has its copy. The copy is as D9. A bucket without object protection keeps them |
 | D22 | [Accounts a login provider told of](#login-accounts) | PostgreSQL `login_directory_people`, `login_directories`, `login_methods`, `unlinked_members`, `held_address_notices` | No | When the login provider is deleted. Some stay |
+| D23 | [Notices](/integrations/slack#notices) in the inbox. Only the IDs of people, agents and sessions | PostgreSQL `system_notices` | No | After `90` days. One with something left to do stays until it is done |
 
 Backups of the database and the bucket contain all of the above. How long they are kept and who reads them is decided outside Werft.
 
@@ -97,6 +98,7 @@ Requesters, members, managers, and owners read only sessions within the [share s
 | D19 | Screen | Screen | Screen | None |
 | D20 | None | None | Screen | None |
 | D22 | None | None | Names of deactivated members | Only with that login provider's SCIM token |
+| D23 | Their own | Their own | Their own | None |
 | D5, D9, D10, D12, D15, D17, D18 | None | None | None | None |
 
 The server operator can read everything directly through the database, the bucket, `kubectl`, and log tools. The ciphertext in D16 can be decrypted by someone who also has `PLATFORM_SECRET_KEY`. An API key cannot read sessions of private channels.

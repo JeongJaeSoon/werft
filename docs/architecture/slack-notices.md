@@ -70,6 +70,15 @@ MCP 서버의 계정이 없거나 풀려 일이 멈춘 안내는 부탁한 사�
 3. 올리는 행에 `tells`로 그 이름을 적는다. `slackNoticeSaid`가 문구와 이름을 함께 돌려준다. 이름이 없으면 `enqueue`가 컴파일되지 않는다.
 4. `enqueue`를 거치지 않고 `slack_outbox`에 직접 쓰는 문장은 `surfaceOutboxSaid`로 감싼다. 감싸지 않으면 `tests/slack-write-paths.test.ts`가 실패한다.
 
+## 한 사람에게 가는 알림
+
+한 사람에게 가는 DM과 수신함의 "알림" 탭, 화면 맨 위의 한 줄은 같은 글이다. 정본은 [`packages/contracts/src/notices`](../../packages/contracts/src/notices/index.ts)의 `NOTICES`다. 알림마다 받을 자격, 사실, 글(ko, en, ja), 목록의 짧은 이름과 아이콘, 열리는 곳, 전에 쓰던 이름(`old`), 콘솔의 어디에 보이는지(`web`)를 한 정의에 적는다.
+
+1. 정의 하나를 더한다. 언어, 열 곳, 목록의 아이콘이 없으면 컴파일되지 않는다.
+2. 상태마다 본보기를 `samples.ts`에 더한다. `notices.test.ts`가 모든 상태를 세 언어로 그리고, 쓰지 않은 사실이 있으면 실패한다.
+3. 사람, 에이전트, 세션은 ID로만 저장한다. 이름과 세션 제목은 보내거나 열 때 `noticesNow`가 받는 사람에게 보이는 것만 채운다. 제목을 말할 수 있는 알림은 `TITLED`에 적은 둘뿐이다.
+4. 공개 문서의 표는 `bun scripts/notice-table.ts <ko|en|ja>`가 찍는다. 다르면 `tests/docs-notice-table.test.ts`가 실패한다.
+
 ## Werft 앱의 알림을 받는 사람
 
 워크스페이스의 Werft 앱이 DM으로 보내는 알림(`slack_member_notices`)은 종류마다 받을 자격을 [`MEMBER_NOTICE_TO`](../../packages/platform/src/surface/ports/member-notice-store.ts)에 적는다. 적지 않은 종류는 컴파일되지 않는다.
