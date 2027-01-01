@@ -580,6 +580,27 @@ describe("a migrated database used again", () => {
     expect(leases.every((client) => client.closed)).toBe(true);
   });
 
+  test("answers a long statement asked again as it is now, in this database and the next", async () => {
+    // Long enough for pglite-plans.ts to name it.
+    const long = `SELECT $1::text || (SELECT count(*) FROM long_plan) AS answer -- ${"x".repeat(20_000)}`;
+    const ask = async (client: PGlite, word: string) =>
+      (await client.query<{ answer: string }>(long, [word])).rows[0]?.answer;
+    for (const word of ["first", "next"]) {
+      const client = await migratedPGlite();
+      expect(ask(client, word)).rejects.toThrow("long_plan");
+      await client.exec("CREATE TABLE long_plan (id int)");
+      expect(await ask(client, word)).toBe(`${word}0`);
+      await client.exec("INSERT INTO long_plan VALUES (1)");
+      expect(
+        await client.transaction((tx) => ask(tx as unknown as PGlite, "tx")),
+      ).toBe("tx1");
+      expect(
+        (await client.query("SELECT name FROM pg_prepared_statements")).rows,
+      ).toHaveLength(1);
+      await client.close();
+    }
+  });
+
   test("keeps the two kinds of agent budget apart", async () => {
     const budget = "SELECT to_regproc('testkit_agent_budget')::text AS answer";
     for (const [agentBudgets, expected] of [

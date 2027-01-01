@@ -13,6 +13,7 @@ import { messages, PGlite, type Transaction } from "@electric-sql/pglite";
 import { migrate } from "@werft-ai/db/migrate";
 import { drizzle } from "drizzle-orm/pglite";
 import { DEFAULT_AGENT_BUDGETS_SQL } from "./agent-budgets.ts";
+import { keepLongPlans } from "./pglite-plans.ts";
 
 const migrationsFolder = join(import.meta.dir, "..", "..", "db", "migrations");
 
@@ -305,7 +306,15 @@ async function openMigrated(agentBudgets: boolean): Promise<Opened> {
   // library loaded later would keep the database from being used again.
   await client.exec("LOAD 'plpgsql'");
   if (agentBudgets) await client.exec(DEFAULT_AGENT_BUDGETS_SQL);
-  return { client, putBack: remember(client) };
+  const putBack = remember(client);
+  const forgetPlans = keepLongPlans(client);
+  return {
+    client,
+    putBack: () => {
+      forgetPlans();
+      return putBack();
+    },
+  };
 }
 
 /**
