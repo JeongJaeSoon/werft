@@ -217,6 +217,69 @@ describe("sessions without a repository", () => {
   );
 });
 
+describe("a worker killed while its turn waits for an approval", () => {
+  /** The session's worker container, running or not. */
+  const workerOf = async (sessionId: string) => {
+    const { stdout } = await docker(
+      "ps",
+      "-q",
+      "--filter",
+      `label=werft.installation=${installation}`,
+      "--filter",
+      `label=werft.session-id=${sessionId}`,
+    );
+    return stdout.trim().split("\n")[0] || null;
+  };
+
+  test(
+    "the request stays, and its answer has a new worker run the call once",
+    async () => {
+      const created = await api.createSession(
+        scripted(
+          spec("k1"),
+          [write(".kube/asked.txt", "written once\n")],
+          "written",
+        ),
+      );
+      expect(created.status).toBe(201);
+      const sessionId = created.body.session_id;
+      const [request] = await api.pendingUntil(sessionId, 1);
+      const requestId = request?.request_id ?? "";
+      const killed = (await workerOf(sessionId)) ?? "";
+      expect(killed).not.toBe("");
+
+      // How long the checkpoint of a waiting approval takes on this image.
+      const captured = await poll("the checkpoint", 60_000, async () => {
+        const { stdout, stderr } = await docker("logs", killed);
+        const line = `${stdout}\n${stderr}`
+          .split("\n")
+          .find((text) => text.includes("worker.approval_checkpoint.captured"));
+        return line?.match(/"elapsed_ms":(\d+)/)?.[1] ?? null;
+      });
+      console.log(`approval checkpoint of ${sessionId}: ${captured} ms`);
+      // The worker drops a slower one (APPROVAL_CHECKPOINT_MS).
+      expect(Number(captured)).toBeLessThan(10_000);
+
+      expect((await docker("kill", killed)).status).toBe(0);
+      await poll("the worker to go", 60_000, async () =>
+        (await workerOf(sessionId)) === killed ? null : true,
+      );
+      expect(
+        (await api.pending(sessionId)).map((item) => item.request_id),
+      ).toEqual([requestId]);
+
+      await api.allow(sessionId, requestId);
+      const turn = await api.settledTurn(sessionId, "1", 300_000);
+      expect(turn.status).toBe("completed");
+      const results = (
+        await api.events(sessionId, (event) => event.event === "result")
+      ).filter((event) => event.event === "tool_result");
+      expect(results).toHaveLength(1);
+    },
+    TIMEOUT,
+  );
+});
+
 describe("sessions with a repository", () => {
   test(
     "files written before the workspace volume is lost come back on resume",
