@@ -912,7 +912,7 @@ export interface paths {
          * Store the push webhook secret of one of the workspace's GitHub Apps (owner)
          * @description For an App added with its key, or made before this server had a public address: the manager sets the App's webhook on GitHub to the URL the App's `webhook.url` shows, turns on the push event, and enters the same secret here. An App made from the console's manifest while a webhook address is saved (PUT /v1/github-webhook-settings) already has both. `role` is a role or a connection id, as for PUT …/github-apps/{role}. The secret is sealed like the App's key and is in no response, receipt, log or error; a push delivery is read only when a stored secret of its App verifies `X-Hub-Signature-256`. Writes a `set_github_app` receipt with `purpose: webhook_secret`. API keys are refused.
          *
-         *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the owner right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** required.
+         *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the owner right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         put: operations["putWorkspaceGitHubAppWebhookSecret"];
         post?: never;
@@ -4774,7 +4774,7 @@ export interface paths {
         put?: never;
         /**
          * Make a routine with the assistant
-         * @description Turned on at once. `id` is the caller's own choice, and the same `id` sent again answers the routine as it is and makes nothing. A run asks nobody to allow anything: what would need an allow is not sent, and the result says so. A schedule with no run left is 400 `no_run_left`. Whoever may not use the assistant is 403. Signed in; API keys are refused. Writes a `create_routine` receipt that holds none of its words.
+         * @description Turned on at once. Sent again with the same `Idempotency-Key` and body, it makes nothing and answers the routine as it is now, with the receipt of the first request. `id` is the caller's own choice: the same `id` under another key makes nothing either and answers `receipt_id: null`. A run asks nobody to allow anything: what would need an allow is not sent, and the result says so. A schedule with no run left is 400 `no_run_left`. Whoever may not use the assistant is 403. Signed in; API keys are refused. Writes a `create_routine` receipt that holds none of its words.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
          */
@@ -4848,7 +4848,7 @@ export interface paths {
          * Stop your routine with the assistant
          * @description No run opens until the caller starts it again; a run already open goes on. A draft or an ended routine is 400. Signed in; API keys are refused. Writes a `pause_routine` receipt; one already paused writes none.
          *
-         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         post: operations["pauseMyRoutine"];
         delete?: never;
@@ -7753,7 +7753,7 @@ export interface paths {
          * Set an agent's monthly budget
          * @description Owners (`agent.budget.manage`); the agent's managers and anyone else are 403. An id that is no live agent of this workspace is 404. `cost_usd` is the new budget in USD, kept to six decimals (an amount below 0.0000005 is kept as 0). There is no unlimited budget. At 0 the agent stops for everyone: it starts nothing new, and its open sessions stop at their next model call. The budget holds from the next model call on, against what the agent has spent and holds this month, so raising it lets the agent run at once. It is no part of the saved settings. Writes a `set_agent_budget_limit` receipt with the budget before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision` (`null` when it was `null`): a budget changed since (another tab, another owner) is 409 REVISION_CONFLICT and nothing is written. Left out, the budget is replaced whatever it is now.
          *
-         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         put: operations["putAgentBudgetLimit"];
         post?: never;
@@ -7985,7 +7985,7 @@ export interface paths {
          * Set the public channels a look-around routine reads
          * @description Adds `add_channel_ids` to the channels each run of a `look_around` routine reads beside its other places, and takes `remove_channel_ids` out. Both apply to the list as it is when saved, so what someone else saved meanwhile stays. `channel_ids`, the whole list, is still taken and answers 409 REVISION_CONFLICT with `details.reason_code` `list_changed` when it is not the saved list. For those with `routine.manage` on the agent, and for its maker while they have `routine.pause` on it and may read the agent; for a routine in a private channel, only one in it now, as `resume` judges it, its 403 `not_channel_member` and `agent_deleted` and its 503 included. Each new channel is judged as Slack has it now: a private one, one another organization shares, or one the agent is turned off in is not taken. The agent joins a new one it is not in, and answers there only when mentioned until the channel is set otherwise; where it could not join, the channel is not taken and no setting for it is left. `refused` names each channel not taken with its `reason` (`private_channel`, `external_shared`, `sharing_unconfirmed`, `channel_off` or `not_in_channel`); the others are saved. A channel the routine reads already is not judged again: a run skips it, and says why, when it may no longer be read. A `task` routine is 400 `sources_not_look_around`. Writes a `set_routine_channels` receipt with the channel ids before and after, and a `set_surface_binding` receipt for each channel joined; the same channels again write none and `receipt_id` is null. Signed in; API keys are refused.
          *
-         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         put: operations["setRoutineChannels"];
         post?: never;
@@ -8327,7 +8327,7 @@ export interface paths {
          * Save whether the agent answers only when mentioned in Slack
          * @description Saves `mention_only` for every channel of the agent that is in use, the ones already connected included; the next message reads it. DMs do not follow it. Agent managers with a web session only.
          *
-         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         put: operations["putSlackAppSettings"];
         post?: never;
@@ -8427,7 +8427,7 @@ export interface paths {
          * Save which Slack bots the agent answers
          * @description Adds `add_user_ids` to the agent's allowed bots and takes `remove_user_ids` out (Slack user ids, none twice in a list; the request body limit is the only bound on how many). Both apply to the list as it is when saved, so what someone else saved meanwhile stays; an id already there, or already gone, changes nothing. `allowed_user_ids`, the whole list, is still taken and answers 409 REVISION_CONFLICT with `details.reason_code` `list_changed` when it is not the saved list. A bot added must be a live bot of the installed Slack workspace that belongs to no agent of this Werft install; otherwise 400 with `details.reason_code` `slack_bot_own` (the agent's own bot), `slack_bot_werft_agent` (another agent's bot of this install), `slack_bot_other_team` (a bot of another team, Slack Connect's included) or `slack_bot_unknown` (no live bot), and `details.user_ids` naming the ids refused for that reason. A bot already allowed may stay after Slack lost it. The next event reads the list. A turn an allowed bot starts acts as the agent with no person behind it, so it uses no one's personal connection, and counts toward the session's cost limit. Only the ids not allowed yet are checked with Slack (`users.info` one by one past the read pages); when Slack limits that check, 503 with `Retry-After` and nothing is saved. A save that adds no bot is written before Slack is read, so Slack not answering never holds it up: when Slack then does not answer, the saved bots come back as `unverified` with `truncated: true`. Answers the list as GET does. Agent managers with a web session only.
          *
-         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         put: operations["putSlackAppBots"];
         post?: never;
@@ -9295,7 +9295,7 @@ export interface paths {
          * Name the Slack channel a team's agents announce themselves in
          * @description The announcement of an agent the team manages goes to this channel when the agent is published (a Slack channel id, `C…` or `G…`, never a direct message); `channel_id` null takes it off. A workspace owner or anyone active in the team may set it. Writes a `set_team_managing_channel` receipt unless the channel is unchanged (`receipt_id` null).
          *
-         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         put: operations["setTeamManagingChannel"];
         post?: never;
@@ -11456,6 +11456,30 @@ export interface components {
             session_id?: string;
             /** Format: uuid */
             topic_id?: string;
+        };
+        GetRoutineQuery: {
+            cursor?: string;
+            /** @default 50 */
+            limit: number;
+        };
+        ListSlackAppApprovalsQuery: {
+            q?: string;
+            /** @enum {string} */
+            state?: "left" | "needs_approval" | "unfinished" | "approved";
+            /** @enum {string} */
+            feature?: "base" | "reactions" | "direct_messages" | "files" | "send_files" | "quick_asks" | "code_channels" | "channel_search";
+            /** @default 1 */
+            page: number;
+        };
+        ImportSettingsQuery: {
+            /** @enum {string} */
+            dry_run?: "true" | "false";
+            /** @enum {string} */
+            skip_conflicts?: "true" | "false";
+            digest?: string;
+        };
+        ListMemoryFilesQuery: {
+            q?: string;
         };
         ListUsableAgentsQuery: {
             cursor?: string;
@@ -21438,15 +21462,6 @@ export interface components {
                 } | null;
             }[];
         };
-        ListSlackAppApprovalsQuery: {
-            q?: string;
-            /** @enum {string} */
-            state?: "left" | "needs_approval" | "unfinished" | "approved";
-            /** @enum {string} */
-            feature?: "base" | "reactions" | "direct_messages" | "files" | "send_files" | "quick_asks" | "code_channels" | "channel_search";
-            /** @default 1 */
-            page: number;
-        };
         ListSlackAppApprovalsResponse: {
             items: {
                 /** Format: uuid */
@@ -23685,13 +23700,6 @@ export interface components {
         ExportSettingsResponse: {
             document: components["schemas"]["SettingsDocument"];
             digest: string;
-        };
-        ImportSettingsQuery: {
-            /** @enum {string} */
-            dry_run?: "true" | "false";
-            /** @enum {string} */
-            skip_conflicts?: "true" | "false";
-            digest?: string;
         };
         ImportSettingsResponse: {
             /** @enum {string} */
@@ -30642,9 +30650,6 @@ export interface components {
                 over: boolean;
             } | null;
         };
-        ListMemoryFilesQuery: {
-            q?: string;
-        };
         ListMemoryFilesResponse: {
             folders: {
                 /** @enum {string} */
@@ -32066,11 +32071,6 @@ export interface components {
             run_id: string;
             /** Format: uuid */
             receipt_id: string;
-        };
-        GetRoutineQuery: {
-            cursor?: string;
-            /** @default 50 */
-            limit: number;
         };
         RoutineDetail: {
             routine: {
@@ -38884,9 +38884,7 @@ export interface operations {
     putWorkspaceGitHubAppWebhookSecret: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Required, 1–255 characters; a UUID per user intent works. A retry with the same key and the same body returns the original response and runs the command once; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. A missing or invalid key answers `400 BAD_REQUEST`, after the body is read. */
-                "Idempotency-Key": string;
+            header?: {
                 /** @description Required with a cookie session: the literal `werft-web`. */
                 "X-Requested-With"?: "werft-web";
             };
@@ -38925,7 +38923,7 @@ export interface operations {
                     "application/json": components["schemas"]["PutGitHubAppWebhookSecretResponse"];
                 };
             };
-            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
             400: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -40332,12 +40330,12 @@ export interface operations {
     };
     listSlackAppApprovals: {
         parameters: {
-            query: {
+            query?: {
                 q?: string;
                 state?: "left" | "needs_approval" | "unfinished" | "approved";
                 feature?: "base" | "reactions" | "direct_messages" | "files" | "send_files" | "quick_asks" | "code_channels" | "channel_search";
                 /** @description The page of GitHub's listing, from 1. */
-                page: number;
+                page?: number;
             };
             header?: never;
             path: {
@@ -65574,7 +65572,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The routine; the receipt, or null when the id had been sent before. */
+            /** @description The routine; the receipt that records it, or null when the `id` had been sent under another key. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -65677,6 +65675,21 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "IDEMPOTENCY_CONFLICT";
                         };
                     };
                 };
@@ -66191,9 +66204,7 @@ export interface operations {
     pauseMyRoutine: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Required, 1–255 characters; a UUID per user intent works. A retry with the same key and the same body returns the original response and runs the command once; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. A missing or invalid key answers `400 BAD_REQUEST`, after the body is read. */
-                "Idempotency-Key": string;
+            header?: {
                 /** @description Required with a cookie session: the literal `werft-web`. */
                 "X-Requested-With"?: "werft-web";
             };
@@ -66236,7 +66247,7 @@ export interface operations {
                     "application/json": components["schemas"]["PersonRoutineResponse"];
                 };
             };
-            /** @description - `BAD_REQUEST`: The request is malformed: the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */
+            /** @description - `BAD_REQUEST`: The request is malformed: . Fix the request before retrying. */
             400: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -87606,9 +87617,7 @@ export interface operations {
     putAgentBudgetLimit: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Required, 1–255 characters; a UUID per user intent works. A retry with the same key and the same body returns the original response and runs the command once; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. A missing or invalid key answers `400 BAD_REQUEST`, after the body is read. */
-                "Idempotency-Key": string;
+            header?: {
                 /** @description Required with a cookie session: the literal `werft-web`. */
                 "X-Requested-With"?: "werft-web";
             };
@@ -87650,7 +87659,7 @@ export interface operations {
                     "application/json": components["schemas"]["PutAgentBudgetLimitResponse"];
                 };
             };
-            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
             400: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -88700,11 +88709,11 @@ export interface operations {
     };
     getRoutine: {
         parameters: {
-            query: {
+            query?: {
                 /** @description The `next_cursor` of the page before; omit it for the first page. */
                 cursor?: string;
                 /** @description How many items a page holds at most. */
-                limit: number;
+                limit?: number;
             };
             header?: never;
             path: {
@@ -89447,9 +89456,7 @@ export interface operations {
     setRoutineChannels: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Required, 1–255 characters; a UUID per user intent works. A retry with the same key and the same body returns the original response and runs the command once; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. A missing or invalid key answers `400 BAD_REQUEST`, after the body is read. */
-                "Idempotency-Key": string;
+            header?: {
                 /** @description Required with a cookie session: the literal `werft-web`. */
                 "X-Requested-With"?: "werft-web";
             };
@@ -89523,7 +89530,7 @@ export interface operations {
                     "application/json": components["schemas"]["SetRoutineChannelsResponse"];
                 };
             };
-            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
             400: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -91884,9 +91891,7 @@ export interface operations {
     putSlackAppSettings: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Required, 1–255 characters; a UUID per user intent works. A retry with the same key and the same body returns the original response and runs the command once; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. A missing or invalid key answers `400 BAD_REQUEST`, after the body is read. */
-                "Idempotency-Key": string;
+            header?: {
                 /** @description Required with a cookie session: the literal `werft-web`. */
                 "X-Requested-With"?: "werft-web";
             };
@@ -91922,7 +91927,7 @@ export interface operations {
                     "application/json": components["schemas"]["SlackAppSettings"];
                 };
             };
-            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
             400: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -92651,9 +92656,7 @@ export interface operations {
     putSlackAppBots: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Required, 1–255 characters; a UUID per user intent works. A retry with the same key and the same body returns the original response and runs the command once; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. A missing or invalid key answers `400 BAD_REQUEST`, after the body is read. */
-                "Idempotency-Key": string;
+            header?: {
                 /** @description Required with a cookie session: the literal `werft-web`. */
                 "X-Requested-With"?: "werft-web";
             };
@@ -92699,7 +92702,7 @@ export interface operations {
                     "application/json": components["schemas"]["GetSlackAppBotsResponse"];
                 };
             };
-            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
             400: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -99513,9 +99516,7 @@ export interface operations {
     setTeamManagingChannel: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Required, 1–255 characters; a UUID per user intent works. A retry with the same key and the same body returns the original response and runs the command once; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. A missing or invalid key answers `400 BAD_REQUEST`, after the body is read. */
-                "Idempotency-Key": string;
+            header?: {
                 /** @description Required with a cookie session: the literal `werft-web`. */
                 "X-Requested-With"?: "werft-web";
             };
@@ -99565,7 +99566,7 @@ export interface operations {
                     "application/json": components["schemas"]["TeamChangeResponse"];
                 };
             };
-            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
             400: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

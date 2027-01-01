@@ -66,6 +66,7 @@ import {
   queryKeysOf,
   scopedKey,
 } from "../api/queries.ts";
+import { resendHeaders } from "../api/retry.ts";
 import { useHasPermission, useRole } from "../auth/guard.tsx";
 import { AGENT_DESCRIPTION_MAX_LENGTH } from "../auth/limits.ts";
 import { FunnelResetNotice, useFunnel } from "../funnel/tanstack-funnel.tsx";
@@ -516,10 +517,8 @@ export function NewAgentFlow({
     if (saved && setsBudget && budgetUsd !== saved.budgetUsd)
       await unwrap(
         client.PUT("/v1/agents/{id}/budget-limit", {
-          params: {
-            path: { id: saved.agentId },
-            header: { "Idempotency-Key": crypto.randomUUID() },
-          },
+          params: { path: { id: saved.agentId } },
+          headers: resendHeaders(),
           body: { cost_usd: budgetUsd },
         }),
       );

@@ -249,6 +249,7 @@ import { registerEgressCaRoutes } from "./routes/workers/egress-ca.ts";
 import { registerEgressDestinationRoutes } from "./routes/workers/egress-destinations.ts";
 import { registerImagePackageRoutes } from "./routes/workers/image-packages.ts";
 import type { SlackSettingsAdmin } from "./slack-settings.ts";
+import { signedIn, withTestPeople } from "./test-support/bearer.ts";
 
 // Routes the OpenAPI table declares but no Hono handler serves yet. Shrink
 // this list as sibling tickets land; a route removed from here must exist.
@@ -268,6 +269,7 @@ function apiApp() {
     passwords: new PasswordChecks(),
   };
   return createApiApp({
+    identity: withTestPeople(),
     registerPublicRoutes: (router) => {
       registerPublicAuthRoutes(router, auth);
       registerPublicInviteRoutes(router, {
@@ -582,6 +584,44 @@ test("OpenAPI routes without a handler are exactly the pending list", () => {
   const served = honoRoutes();
   const pending = [...openApiRoutes()].filter((route) => !served.has(route));
   expect(pending.sort()).toEqual([...NOT_YET_IMPLEMENTED].sort());
+});
+
+test("every operation that requires an Idempotency-Key refuses a request without one", async () => {
+  const app = apiApp();
+  const accepted: string[] = [];
+  for (const [path, operations] of Object.entries(
+    buildOpenApiDocument().paths,
+  )) {
+    for (const [method, raw] of Object.entries(operations)) {
+      const { parameters = [], requestBody } = raw as {
+        parameters?: { name: string; in: string; required: boolean }[];
+        requestBody?: { content: Record<string, { example?: unknown }> };
+      };
+      const keyed = parameters.some(
+        ({ name, required }) => name === "Idempotency-Key" && required,
+      );
+      if (!keyed) continue;
+      const response = await app.request(
+        path.replace(/\{\w+\}/g, () => crypto.randomUUID()),
+        {
+          method: method.toUpperCase(),
+          headers: signedIn(crypto.randomUUID(), {
+            "Content-Type": "application/json",
+          }),
+          body: JSON.stringify(
+            requestBody?.content["application/json"]?.example,
+          ),
+        },
+      );
+      const answer = await response.text();
+      if (!answer.includes("Idempotency-Key header is required")) {
+        accepted.push(
+          `${method.toUpperCase()} ${path}: ${response.status} ${answer}`,
+        );
+      }
+    }
+  }
+  expect(accepted).toEqual([]);
 });
 
 test("every OpenAPI x-scope matches the enforced scope map", () => {
