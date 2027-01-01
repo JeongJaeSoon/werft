@@ -183,12 +183,59 @@ export const workspaceMcpServers = pgTable(
   ],
 );
 
-// The workspace servers an agent manager left on for an agent, which is what a
-// control-host from before default-on reads a row as. Nothing reads them to
-// decide what an agent uses: that is every server of its workspace but those
-// in agentWorkspaceMcpServersOff. `enabled` is no longer read or written
-// false; off pairs written there moved out. Both keys carry the workspace, so
-// a row cannot pair an agent with another workspace's server.
+// What an agent manager set of a workspace server for an agent. An agent uses
+// every server of its workspace but those `off` here; a pair with no row, or
+// with no `state`, was never chosen and is on. Both keys carry the workspace,
+// so a row cannot pair an agent with another workspace's server.
+export const agentMcpServerSettings = pgTable(
+  "agent_mcp_server_settings",
+  {
+    agentId: uuid("agent_id").notNull(),
+    workspaceId: uuid("workspace_id").notNull(),
+    serverId: uuid("server_id").notNull(),
+    /** `on` puts it ahead of the servers no one chose (session-extension-order). */
+    state: text().$type<"on" | "off">(),
+    /**
+     * No foreign key: the row outlives the account. Null where no person set
+     * the state: a migration or the agent's creation did.
+     */
+    stateByUserId: uuid("state_by_user_id"),
+    stateAt: timestamp("state_at", { withTimezone: true }),
+    /**
+     * The tools blocked for the agent, bare names as the server lists them: a
+     * narrowing of the workspace's rules only.
+     */
+    blockedTools: text("blocked_tools").array().notNull().default([]),
+    /** No foreign key: the row outlives the account. */
+    blockedByUserId: uuid("blocked_by_user_id"),
+    blockedAt: timestamp("blocked_at", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({
+      name: "agent_mcp_server_settings_pk",
+      columns: [table.agentId, table.serverId],
+    }),
+    foreignKey({
+      name: "agent_mcp_server_settings_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "agent_mcp_server_settings_server_fk",
+      columns: [table.workspaceId, table.serverId],
+      foreignColumns: [workspaceMcpServers.workspaceId, workspaceMcpServers.id],
+    }).onDelete("cascade"),
+    index("agent_mcp_server_settings_server_idx").on(table.serverId),
+    check(
+      "agent_mcp_server_settings_state_check",
+      sql`(${table.state} IS NULL) = (${table.stateAt} IS NULL) AND (${table.state} IS NULL OR ${table.state} IN ('on', 'off'))`,
+    ),
+  ],
+);
+
+// The three tables agentMcpServerSettings stands for now. Only a release from
+// before it reads or writes them: triggers keep the two sides the same until
+// the tables are dropped.
 export const agentWorkspaceMcpServers = pgTable(
   "agent_workspace_mcp_servers",
   {
@@ -218,9 +265,6 @@ export const agentWorkspaceMcpServers = pgTable(
   ],
 );
 
-// A workspace server an agent manager turned off for an agent. Kept apart from
-// agentWorkspaceMcpServers, whose rows an older control-host takes for
-// servers the agent has on: there an off pair would turn the server on.
 export const agentWorkspaceMcpServersOff = pgTable(
   "agent_workspace_mcp_servers_off",
   {
@@ -252,9 +296,6 @@ export const agentWorkspaceMcpServersOff = pgTable(
   ],
 );
 
-// The tools of one workspace server an agent manager blocked for an agent, a
-// narrowing of the workspace's rules only. Apart from agentWorkspaceMcpServers,
-// whose rows an earlier console's save deletes and writes again.
 export const agentWorkspaceMcpServerTools = pgTable(
   "agent_workspace_mcp_server_tools",
   {

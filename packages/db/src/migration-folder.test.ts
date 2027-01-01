@@ -10,6 +10,7 @@ import {
 import { addMigration, migrationsWhere } from "./testing/migrations-through.ts";
 
 const copies: string[] = [];
+// Later than any migration there is, since these are added beside them.
 const now = new Date("2099-01-02T03:04:05Z");
 const ADD = "make one with `bun run --cwd packages/db db:generate`";
 const baseline = readBaseline(MIGRATIONS_FOLDER).tag;

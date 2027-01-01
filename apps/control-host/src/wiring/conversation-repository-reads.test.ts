@@ -854,8 +854,8 @@ describe("wireConversationReads", () => {
       })),
     );
     await db
-      .insert(schema.agentWorkspaceMcpServersOff)
-      .values({ ...scope, serverId: off });
+      .insert(schema.agentMcpServerSettings)
+      .values({ ...scope, serverId: off, state: "off", stateAt: new Date() });
     const recorded: unknown[] = [];
     const turn = {
       ...scope,

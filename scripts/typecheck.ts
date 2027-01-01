@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { generateApi } from "./generate-api.ts";
 
 export type Target = {
   name: string;
@@ -200,6 +201,7 @@ if (import.meta.main) {
     console.error("--shard needs <n>/<of>, with n from 1 to of");
     process.exit(2);
   }
+  generateApi();
   console.log(`${targets.length} typecheck targets, ${jobs} at a time`);
   process.exit(await runAll(targets, jobs));
 }

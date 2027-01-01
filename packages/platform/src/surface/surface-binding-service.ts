@@ -33,6 +33,7 @@ import type { AgentWelcomable } from "./ports/agent-welcomable.ts";
 import type { ChannelIntroductionStore } from "./ports/channel-introduction-store.ts";
 import type { ChannelJoinable } from "./ports/channel-joinable.ts";
 import type {
+  ChannelArchivedReadable,
   ChannelGuestsReadable,
   ChannelKindReadable,
   ChannelSharingReadable,
@@ -163,6 +164,8 @@ export function createSurfaceBindingService(deps: {
   unjoined?: UnjoinedBindings;
   channels: ChannelKindReadable & ChannelSharingReadable;
   guests: ChannelGuestsReadable;
+  /** Absent, only a channel Slack deleted is taken off the list. */
+  archived?: ChannelArchivedReadable;
   /**
    * Who is in a private channel now; absent, no one who only reads the
    * agent's settings is told of one.
@@ -233,6 +236,19 @@ export function createSurfaceBindingService(deps: {
       })) === true
     );
   }
+
+  const archivedNow: ChannelArchivedReadable = async (...channel) => {
+    try {
+      return (await deps.archived?.(...channel)) ?? false;
+    } catch {
+      throw new SessionServiceError(
+        "BACKEND_UNAVAILABLE",
+        SLACK_BINDING_MESSAGES.slackUnavailable,
+        { afterSeconds: 10 },
+        { reason_code: SLACK_BINDING_REASON_CODES.slackUnavailable },
+      );
+    }
+  };
 
   const permitted = (
     caller: Caller,
@@ -585,22 +601,30 @@ export function createSurfaceBindingService(deps: {
       };
     },
 
-    /** Takes a channel Slack deleted off the agent's list. */
+    /** Takes a channel Slack deleted or archived off the agent's list. */
     async removeSlackBinding(
       caller: Caller,
       agentId: string,
       bindingId: string,
     ): Promise<RemoveSlackBindingResponse> {
       await permitted(caller, agentId);
-      const result = accepted(
-        await store.removeGone({
-          principal: caller,
-          workspaceId: caller.ownerId,
-          agentId,
-          bindingId,
-        }),
-        { conflict: () => bindingError("REVISION_CONFLICT", "notGone") },
-      );
+      const asked = {
+        principal: caller,
+        workspaceId: caller.ownerId,
+        agentId,
+        bindingId,
+      };
+      let removed = await store.removeGone(asked);
+      if (
+        removed.outcome === "conflict" &&
+        removed.channelId !== null &&
+        (await archivedNow(caller.ownerId, agentId, removed.channelId))
+      ) {
+        removed = await store.removeGone({ ...asked, archived: true });
+      }
+      const result = accepted(removed, {
+        conflict: () => bindingError("REVISION_CONFLICT", "notGone"),
+      });
       // An outcome the store does not name is taken as a lost membership.
       if (result.outcome !== "removed" && result.outcome !== "replayed") {
         throw ACTOR_INACTIVE();

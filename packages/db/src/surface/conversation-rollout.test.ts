@@ -96,8 +96,8 @@ async function newAgent(appId: string) {
   await client.query(
     `INSERT INTO agent_identities
        (id, workspace_id, agent_id, provider, installation_id, external_principal_id, credential_ref)
-     VALUES ($1, $2, $3, 'slack_bot', $4, 'U0ROLLOUT', 'slack/rollout-bot')`,
-    [randomUUID(), id, agentId, installationId],
+     VALUES ($1, $2, $3, 'slack_bot', $4, 'U0ROLLOUT', $5)`,
+    [randomUUID(), id, agentId, installationId, `slack/${installationId}`],
   );
   await client.query(
     `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,

@@ -1,7 +1,7 @@
 import type { McpRefusal } from "@werft-ai/contracts";
+import type { McpConnectionOwner } from "../../access-control/ports/mcp-connection-facts.ts";
 import type { McpCallRefusalRecord } from "../ports/mcp-egress.ts";
 import type {
-  WorkspaceMcpConnectionOwner,
   WorkspaceMcpRefusalRecord,
   WorkspaceMcpServerRefusalRecord,
 } from "../ports/workspace-mcp-egress.ts";
@@ -16,7 +16,7 @@ const ACCOUNT = {
   user: "own",
   agent: "agent",
   workspace: "workspace",
-} as const satisfies Record<WorkspaceMcpConnectionOwner, string>;
+} as const satisfies Record<McpConnectionOwner, string>;
 
 /**
  * What the person who asked for the turn is told of a refused call; null for

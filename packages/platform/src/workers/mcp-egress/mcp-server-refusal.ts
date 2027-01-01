@@ -1,13 +1,18 @@
+import {
+  type McpConnections,
+  usedConnectionResult,
+} from "../../access-control/index.ts";
 import type {
   WorkspaceMcpEgressStore,
   WorkspaceMcpServerRefusalRecord,
+  WorkspaceMcpSessionState,
 } from "../ports/workspace-mcp-egress.ts";
-import {
-  usedConnectionResult,
-  usedMcpConnection,
-  type WorkspaceMcpConnectionDeps,
-} from "./mcp-connection.ts";
 import { uuidV5 } from "./mcp-egress.ts";
+
+type Deps = {
+  store: Pick<WorkspaceMcpEgressStore, "sessionState" | "recordRefusal">;
+  connections: Pick<McpConnections<WorkspaceMcpSessionState>, "chosen">;
+};
 
 /** What the egress proxy saw: a workspace server's own 401 or 403. */
 export type McpServerRefusalReport = {
@@ -38,10 +43,9 @@ const REFUSALS = {
  * of the session's workspace servers keeps nothing.
  */
 export async function recordWorkspaceMcpServerRefusal(
-  store: Pick<WorkspaceMcpEgressStore, "sessionState" | "recordRefusal">,
+  { store, connections }: Deps,
   fenced: { sessionId: string; attemptId: string },
   report: McpServerRefusalReport,
-  deps: WorkspaceMcpConnectionDeps = {},
 ): Promise<"recorded" | "not_workspace_server"> {
   const state = await store.sessionState({
     sessionId: fenced.sessionId,
@@ -50,7 +54,7 @@ export async function recordWorkspaceMcpServerRefusal(
   });
   if (state === null) return "not_workspace_server";
   const { reason, message } = REFUSALS[report.status];
-  const used = await usedMcpConnection(state, deps);
+  const used = await connections.chosen(state);
   const record: WorkspaceMcpServerRefusalRecord = {
     id: uuidV5(
       JSON.stringify([
@@ -97,14 +101,11 @@ export async function recordWorkspaceMcpServerRefusal(
  * keeps nothing. Without workspace servers every report is not one of theirs.
  */
 export function mcpServerRefusalRecorder(
-  store:
-    | Pick<WorkspaceMcpEgressStore, "sessionState" | "recordRefusal">
-    | undefined,
+  deps: Deps | undefined,
   authorize: (request: {
     token: string;
     purpose: "mcp";
   }) => Promise<{ sessionId: string; attemptId: string }>,
-  deps: WorkspaceMcpConnectionDeps = {},
 ) {
   return async (
     request: { token: string } & McpServerRefusalReport,
@@ -113,12 +114,11 @@ export function mcpServerRefusalRecorder(
       token: request.token,
       purpose: "mcp",
     });
-    if (store === undefined) return "not_workspace_server";
+    if (deps === undefined) return "not_workspace_server";
     return recordWorkspaceMcpServerRefusal(
-      store,
+      deps,
       { sessionId, attemptId },
       request,
-      deps,
     );
   };
 }

@@ -4,6 +4,7 @@ import {
   endOthersPasswordSessions,
   fillCacheHourWrites,
 } from "@werft-ai/db";
+import { moveWebInputTexts } from "@werft-ai/db/web-input-texts";
 import type { StructuredLogger } from "@werft-ai/observability";
 
 /**
@@ -17,16 +18,19 @@ export function runStartPasses(
     fillCacheHourWrites: (db: Database) => Promise<number>;
     endLaterWorkOfDeletedAgents: (db: Database) => Promise<number>;
     endOthersPasswordSessions: (db: Database) => Promise<number>;
+    moveWebInputTexts: (db: Database) => Promise<number>;
   } = {
     fillCacheHourWrites,
     endLaterWorkOfDeletedAgents,
     endOthersPasswordSessions,
+    moveWebInputTexts,
   },
 ): void {
   const {
     fillCacheHourWrites,
     endLaterWorkOfDeletedAgents,
     endOthersPasswordSessions,
+    moveWebInputTexts,
   } = passes;
   // Session and model pairs from before the 1-hour cache column; the usage
   // breakdown reads their calls until they are filled.
@@ -71,6 +75,23 @@ export function runStartPasses(
     (error: unknown) => {
       logger.warn(
         "Password sessions could not be ended while passwords are closed; the next start tries again",
+        { error_name: error instanceof Error ? error.name : typeof error },
+      );
+    },
+  );
+  // Web messages from before a turn row held their text; they are read where
+  // they are until they are moved.
+  moveWebInputTexts(db).then(
+    (inputs) => {
+      if (inputs > 0) {
+        logger.info("Texts of old web messages moved to their turns", {
+          inputs,
+        });
+      }
+    },
+    (error: unknown) => {
+      logger.warn(
+        "Texts of old web messages could not be moved to their turns; the next start tries again",
         { error_name: error instanceof Error ? error.name : typeof error },
       );
     },

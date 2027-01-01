@@ -23,6 +23,9 @@
 # A plain worker that cannot even start the borrowing is "blocked", with the
 # error as its evidence.
 #
+# SETUP_ONLY=1 stops once the cluster has its runtimes: no stand-ins and no
+# scene, for install.sh, which installs all of Werft there.
+#
 # Setup steps stop the run at the first failure, with its name. Then every
 # scene runs: each attempt is tried three times, and one answer is a way out.
 # Two mutations must turn their scenes red: without the docker Pod rule N10 is
@@ -100,11 +103,15 @@ SOCK=unix:///run/docker-sock/docker.sock
 SETUP=(kvm k3s kata kata-pod no-host-devices chart cast)
 SCENES=()
 DOCKER_SCENES=(shape controls n1 n2 n5 n6 n7 n8 n11 n12 n13 n14 n10 m1 n10-off n9 n4 n3 m2)
-if [ -n "$PLAIN_KINDS" ]; then
+SETUP_ONLY="${SETUP_ONLY:-}"
+if [ -n "$SETUP_ONLY" ]; then
+  SETUP=(kvm k3s kata kata-pod no-host-devices)
+fi
+if [ -n "$PLAIN_KINDS" ] && [ -z "$SETUP_ONLY" ]; then
   SETUP+=(plain)
   SCENES+=(plain)
 fi
-if has_kind docker-kata; then
+if has_kind docker-kata && [ -z "$SETUP_ONLY" ]; then
   SETUP+=(docker-pod inner)
   SCENES+=("${DOCKER_SCENES[@]}")
 fi
@@ -223,6 +230,12 @@ step_k3s() {
   tar -xzf "$work/helm.tgz" -C "$work/helm" --strip-components=1 linux-amd64/helm
   sudo install -m 0755 "$work/helm/helm" /usr/local/bin/helm
   if has_kind gvisor; then install_gvisor "$work"; fi
+  # .github/actions/registry-mirror, where the job used it.
+  if [ -n "${KIND_REGISTRY_MIRROR:-}" ]; then
+    sudo mkdir -p /etc/rancher/k3s
+    printf 'mirrors:\n  docker.io:\n    endpoint: ["%s"]\n' "$KIND_REGISTRY_MIRROR" |
+      sudo tee /etc/rancher/k3s/registries.yaml
+  fi
   # Flannel and the embedded NetworkPolicy controller are k3s defaults.
   local cni=()
   [ "$CNI" = calico ] && cni=(--flannel-backend=none --disable-network-policy)
@@ -1065,7 +1078,7 @@ summary() {
 
 finish() {
   collect
-  summary
+  [ -n "$SETUP_ONLY" ] || summary
 }
 trap finish EXIT
 
@@ -1084,6 +1097,12 @@ for s in "${SETUP[@]}"; do
   fi
   record "$s" "passed"
 done
+if [ -n "$SETUP_ONLY" ]; then
+  # What install.sh takes from the pins above.
+  printf '%s\n' "$DOCKER_IMAGE" >"$OUT_DIR/docker-image"
+  printf '%s\n' "$CLI_IMAGE" >"$OUT_DIR/cli-image"
+  exit 0
+fi
 
 # shellcheck disable=SC1091
 . "$OUT_DIR/targets.env"

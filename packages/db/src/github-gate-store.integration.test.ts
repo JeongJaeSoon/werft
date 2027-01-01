@@ -558,8 +558,8 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
       [elsewhere, stranger.workspaceId, "2026-10-03T00:00:00Z"],
     ] as const) {
       await pool.query(
-        `INSERT INTO pull_requests (session_id, url, owner_id, repository_id, number, created_at)
-         VALUES ($1, $2, $3, 'sample-app', 7, $4)`,
+        `INSERT INTO session_outcomes (id, type, state, state_changed_at, session_id, url, owner_id, repository_id, external_id, created_at)
+         VALUES (gen_random_uuid(), 'github_pull_request', 'open', now(), $1, $2, $3, 'sample-app', '7', $4)`,
         [
           sessionId,
           `https://github.com/acme/app/pull/7#${sessionId}`,
@@ -573,7 +573,7 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
       { sessionId: latest, agentId },
     );
     await pool.query(
-      "UPDATE pull_requests SET created_at = now() WHERE session_id = $1",
+      "UPDATE session_outcomes SET created_at = now() WHERE session_id = $1",
       [first],
     );
     expect(await store.pullRequestOpener(workspaceId, "sample-app", 7)).toEqual(

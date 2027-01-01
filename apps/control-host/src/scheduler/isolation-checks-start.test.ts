@@ -30,6 +30,7 @@ const NODE_ADDRESS = "10.0.1.23";
 const NODE_BOOT = crypto.randomUUID();
 const JOB = "ap-werft-isolation-check";
 const ENVIRONMENT = {
+  DATABASE_URL: "postgres://127.0.0.7:6543/werft",
   EXECUTION_K8S_DOCKER_NAMESPACE: "agents-docker",
   EXECUTION_K8S_ISOLATION_CHECK_JOB: JOB,
   WERFT_VERSION: "v0.7.0",
@@ -39,6 +40,7 @@ const config = {
   docker: {
     cpus: 1,
     diskBytes: 1024 ** 3,
+    gateTargets: [],
     image: `docker@sha256:${"d".repeat(64)}`,
     memoryBytes: 1024 ** 3,
     namespace: "agents-docker",
@@ -61,8 +63,11 @@ class Cluster extends FakeKubernetes {
   }
 
   override async create(...args: Parameters<FakeKubernetes["create"]>) {
-    if (args[0] === "agents-docker" && args[2].metadata.name !== "session") {
-      this.dockerChecks += 1;
+    if (args[2].metadata.name.startsWith("ap-docker-check-")) {
+      if (args[0] === "agents-docker") {
+        this.dockerChecks += 1;
+        this.dockerAsked = JSON.stringify(args[2]);
+      }
       throw new KubernetesApiError(
         500,
         "POST",
@@ -74,6 +79,8 @@ class Cluster extends FakeKubernetes {
   }
 
   dockerChecks = 0;
+  /** The last Docker check's Pod, as it was asked for. */
+  dockerAsked = "";
 }
 
 let pg: PGlite;
@@ -147,39 +154,40 @@ const databaseClock = (ahead: string) =>
     SET search_path = clock, pg_catalog, public;
   `);
 
-test("a pass for these very settings stands; for any others it closes the gate and they are checked", async () => {
+test("a pass from before a start, for these settings or others, closes the gate and they are checked", async () => {
   await passed();
-  await look();
-  expect(cluster.dockerChecks).toBe(0);
   expect((await told()).docker_gate?.state).toBe("open");
+  await run(async () => (await rows()).length === 3);
+  expect((await told()).docker_gate?.state).toBe("closed");
 
+  await passed();
   const other = { ...config, vmRuntimeClassName: "kata-clh" };
-  await run(async () => (await rows()).length === 3, other);
+  await run(async () => (await rows()).length === 6, other);
   expect(
-    (await rows()).map(({ fingerprint, reasonCodes, verdict }) => [
+    (await rows()).map(({ details, fingerprint, reasonCodes, verdict }) => [
       fingerprint,
       verdict,
+      details.restarted === true,
       reasonCodes.includes("settings_changed"),
     ]),
   ).toEqual([
-    [dockerFingerprintOf(config), "passed", false],
-    [dockerFingerprintOf(other), "unproven", true],
-    [dockerFingerprintOf(other), "unproven", false],
+    [dockerFingerprintOf(config), "passed", false, false],
+    [dockerFingerprintOf(config), "unproven", true, false],
+    [dockerFingerprintOf(config), "unproven", false, false],
+    [dockerFingerprintOf(config), "passed", false, false],
+    [dockerFingerprintOf(other), "unproven", false, true],
+    [dockerFingerprintOf(other), "unproven", false, false],
   ]);
   expect((await told()).docker_gate?.state).toBe("closed");
 });
 
-test("a result is a day old, and a pass a week old, by the database's clock", async () => {
+test("a pass is a week old by the database's clock", async () => {
   await passed();
-  await look();
-  expect(cluster.dockerChecks).toBe(0);
   await databaseClock("8 days");
   expect((await told()).docker_gate).toMatchObject({
     reason_codes: ["check_expired"],
     state: "closed",
   });
-  await run(async () => (await rows()).length === 2);
-  expect(cluster.dockerChecks).toBe(1);
 });
 
 test("this version checks Docker once a day, across starts", async () => {
@@ -190,6 +198,11 @@ test("this version checks Docker once a day, across starts", async () => {
   await databaseClock("24 hours");
   await run(async () => (await rows()).length === 2);
   expect(cluster.dockerChecks).toBe(2);
+});
+
+test("the check tries the database this scheduler is on", async () => {
+  await run(async () => (await rows()).length === 1);
+  expect(cluster.dockerAsked).toContain("database tcp 127.0.0.7 6543");
 });
 
 test("a session's new Pod under a doomed one's name stays, and no node name or address leaves the database", async () => {

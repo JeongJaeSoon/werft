@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createMcpConnectionChoice } from "../../access-control/index.ts";
 import type {
   WorkspaceMcpEgressStore,
   WorkspaceMcpServerRefusalRecord,
@@ -28,7 +29,8 @@ const state: WorkspaceMcpSessionState = {
   authKind: "oauth",
   agentConnection: null,
   personConnection: null,
-  audience: null,
+  place: null,
+  askedBy: "user",
   tools: ["mcp__linear__create_issue"],
   toolBlocks: {},
   turnId: "3",
@@ -57,7 +59,8 @@ function storeOf(over: Partial<WorkspaceMcpSessionState> | null = {}) {
         return record.id;
       },
     };
-  return { store, recorded, asked };
+  const connections = { chosen: createMcpConnectionChoice({}) };
+  return { deps: { store, connections }, recorded, asked };
 }
 
 const refusal = (
@@ -87,9 +90,9 @@ describe("recordWorkspaceMcpServerRefusal", () => {
         "The MCP server refused the call for the account its credential stands for (HTTP 403)",
       ],
     ] as const) {
-      const { store, recorded, asked } = storeOf();
+      const { deps, recorded, asked } = storeOf();
       const outcome = await recordWorkspaceMcpServerRefusal(
-        store,
+        deps,
         { sessionId: SESSION, attemptId: ATTEMPT },
         refusal({ status }),
       );
@@ -138,8 +141,8 @@ describe("recordWorkspaceMcpServerRefusal", () => {
 
   test("a report that carries a token keeps no word of it in the receipt", async () => {
     const token = crypto.randomUUID();
-    const { store, recorded } = storeOf();
-    await mcpServerRefusalRecorder(store, async () => ({
+    const { deps, recorded } = storeOf();
+    await mcpServerRefusalRecorder(deps, async () => ({
       sessionId: SESSION,
       attemptId: ATTEMPT,
     }))({ ...refusal(), token });
@@ -161,10 +164,10 @@ describe("recordWorkspaceMcpServerRefusal", () => {
   });
 
   test("a server none of the session's workspace servers keeps nothing", async () => {
-    const { store, recorded } = storeOf(null);
+    const { deps, recorded } = storeOf(null);
     expect(
       await recordWorkspaceMcpServerRefusal(
-        store,
+        deps,
         { sessionId: SESSION, attemptId: ATTEMPT },
         refusal(),
       ),
@@ -177,9 +180,9 @@ describe("recordWorkspaceMcpServerRefusal", () => {
       routine_id: crypto.randomUUID(),
       routine_run_id: crypto.randomUUID(),
     };
-    const { store, recorded } = storeOf({ routine });
+    const { deps, recorded } = storeOf({ routine });
     await recordWorkspaceMcpServerRefusal(
-      store,
+      deps,
       { sessionId: SESSION, attemptId: ATTEMPT },
       refusal(),
     );
@@ -187,9 +190,9 @@ describe("recordWorkspaceMcpServerRefusal", () => {
   });
 
   test("a server whose row is gone is still kept, with no generation", async () => {
-    const { store, recorded } = storeOf({ connection: null });
+    const { deps, recorded } = storeOf({ connection: null });
     await recordWorkspaceMcpServerRefusal(
-      store,
+      deps,
       { sessionId: SESSION, attemptId: ATTEMPT },
       refusal({ method: "tools/list", tool: null }),
     );
@@ -206,9 +209,9 @@ describe("recordWorkspaceMcpServerRefusal", () => {
       over: Partial<WorkspaceMcpSessionState> = {},
       attemptId = ATTEMPT,
     ) => {
-      const { store, recorded } = storeOf(over);
+      const { deps, recorded } = storeOf(over);
       await recordWorkspaceMcpServerRefusal(
-        store,
+        deps,
         { sessionId: SESSION, attemptId },
         report,
       );

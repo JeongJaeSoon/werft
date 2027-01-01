@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { SurfaceInboundClaim } from "@werft-ai/platform";
+import type { SurfaceMembership } from "@werft-ai/contracts";
+import type {
+  SurfaceBindingRecord,
+  SurfaceInboundClaim,
+} from "@werft-ai/platform";
 import {
   createSlackChannelLifecycleHandler,
   lifecycleChannelOf,
@@ -33,7 +37,10 @@ const claim = (event: Record<string, unknown>, eventTime: Date | null = null) =>
     payload: { event },
   }) as unknown as SurfaceInboundClaim;
 
-function handler(agents = resolved) {
+function handler(
+  agents = resolved,
+  membership: SurfaceMembership | null = null,
+) {
   const calls: unknown[][] = [];
   const passed: string[] = [];
   const handle = createSlackChannelLifecycleHandler({
@@ -43,6 +50,22 @@ function handler(agents = resolved) {
         calls.push(["binding gone", installation, channelId, at]);
         return true;
       },
+      findLiveSlackChannel: async (installationId, channelId) =>
+        ({
+          id: "b1",
+          workspaceId: WORKSPACE,
+          agentId: AGENT,
+          installationId,
+          channelId,
+          mode: "on",
+          membership,
+        }) as SurfaceBindingRecord,
+      setMembership: async (id, now) => {
+        calls.push(["membership", id, now.state]);
+      },
+      botRemovedFrom: async () => false,
+      lastLeaveNoted: async () => null,
+      channelNotFound: async () => "unchanged" as const,
     },
     conversations: {
       recordChannelState: async (key, state, at) => {
@@ -54,6 +77,17 @@ function handler(agents = resolved) {
         return true;
       },
     },
+    slack: {
+      channelMembership: async () => ({
+        kind: "public_channel" as const,
+        isMember: false,
+        isArchived: false,
+      }),
+      joinChannel: async (_, channelId) => {
+        calls.push(["joined", channelId]);
+      },
+    },
+    botToken: async () => "bot-credential",
     next: async (claim) => {
       passed.push(claim.eventType);
     },
@@ -79,6 +113,17 @@ describe("channel lifecycle handler", () => {
       expect(h.passed).toEqual([]);
     },
   );
+
+  test("a channel the bot could not join while it was archived is joined once it is not", async () => {
+    const h = handler(resolved, { state: "join_failed", error: "is_archived" });
+    await h.handle(claim({ type: "channel_archive", channel: "C1" }));
+    expect(h.calls.map(([what]) => what)).toEqual(["state"]);
+    await h.handle(claim({ type: "channel_unarchive", channel: "C1" }));
+    expect(h.calls.slice(2)).toEqual([
+      ["joined", "C1"],
+      ["membership", "b1", "joined"],
+    ]);
+  });
 
   test.each([
     ["channel_deleted", "C1"],

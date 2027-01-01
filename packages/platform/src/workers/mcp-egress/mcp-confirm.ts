@@ -8,7 +8,11 @@ import {
   type McpConfirmReply,
   mcpCallSha256,
 } from "@werft-ai/system/mcp-confirm";
-import type { AuthorizationPolicy } from "../../access-control/index.ts";
+import {
+  type AuthorizationPolicy,
+  type McpConnections,
+  usedConnectionMark,
+} from "../../access-control/index.ts";
 import { judgeGiverSafely } from "../../action/index.ts";
 import {
   mcpChoiceMismatch,
@@ -18,12 +22,8 @@ import {
 import type {
   McpConfirmStore,
   WorkspaceMcpEgressStore,
+  WorkspaceMcpSessionState,
 } from "../ports/workspace-mcp-egress.ts";
-import {
-  usedConnectionMark,
-  usedMcpConnection,
-  type WorkspaceMcpConnectionDeps,
-} from "./mcp-connection.ts";
 
 /** An allow of a confirmation that no call has used, as the store reads it. */
 export type GivenMcpConfirm = {
@@ -70,8 +70,9 @@ const showsFile = (input: unknown, at: string): boolean => {
  * call has no connection to go out on.
  */
 export async function mcpConfirmToStore(
-  deps: WorkspaceMcpConnectionDeps & {
+  deps: {
     store: Pick<WorkspaceMcpEgressStore, "sessionState">;
+    connections: Pick<McpConnections<WorkspaceMcpSessionState>, "chosen">;
   },
   attempt: { sessionId: string; attemptId: string },
   request: { tool: string; input: unknown; confirm: McpConfirmRequest },
@@ -87,7 +88,7 @@ export async function mcpConfirmToStore(
   if (state === null || !state.available || state.url === null) return null;
   // A file is shown by its path, and the assistant's person reads all of it.
   if (state.ofAssistant === true && confirm.contents.length > 0) return null;
-  const used = await usedMcpConnection(state, deps);
+  const used = await deps.connections.chosen(state);
   if (used === null) return null;
   return {
     ...confirm,

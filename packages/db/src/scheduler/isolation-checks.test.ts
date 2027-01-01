@@ -67,6 +67,36 @@ test("a failure is found under every later result, and only a Docker one", async
   expect(await checks.lastDockerFailureAt()).toEqual(failed as Date);
 });
 
+test("a pass is not stored once a failure, or a session's own check, was stored after its check began", async () => {
+  const session: NewIsolationCheck = {
+    ...PASSED,
+    verdict: "unproven",
+    reasonCodes: ["probe_unreadable"],
+    details: { session: true },
+  };
+  const unproven: NewIsolationCheck = { ...session, details: {} };
+  for (const [between, stored] of [
+    [FAILED, false],
+    [session, false],
+    [unproven, true],
+    [{ ...FAILED, kind: "worker", reasonCodes: ["network_reached"] }, true],
+  ] as const) {
+    await Bun.sleep(2);
+    const began = await checks.now();
+    await checks.record(between);
+    expect(await checks.record(PASSED, began)).toBe(stored);
+    expect((await checks.last("docker"))?.verdict === "passed").toBe(stored);
+  }
+  // From before the check began, it is what the check was for.
+  await checks.record(FAILED);
+  await Bun.sleep(2);
+  expect(await checks.record(PASSED, await checks.now())).toBe(true);
+  // What a check saw broken is stored whatever came before it.
+  const began = await checks.now();
+  await checks.record(FAILED);
+  expect(await checks.record(FAILED, began)).toBe(true);
+});
+
 test("the nodes checked last come newest first, once each", async () => {
   for (const node of ["node-a", "node-b", null, "node-b", "node-c"]) {
     await checks.record({ ...PASSED, node });

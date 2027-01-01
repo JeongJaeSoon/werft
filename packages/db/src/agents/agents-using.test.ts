@@ -12,10 +12,10 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agentGitHubSettings,
+  agentMcpServerSettings,
   agentReleases,
   agents,
   agentUsage,
-  agentWorkspaceMcpServersOff,
   extensionAttachments,
   memberships,
   sessions,
@@ -170,11 +170,18 @@ test("names the agents that use each skill", async () => {
 
 test("names the agents that use each MCP server", async () => {
   expect((await serversFor(manager)).get(server)).toEqual([ALPHA, BETA]);
-  await db
-    .insert(agentWorkspaceMcpServersOff)
-    .values({ agentId: ids.alpha, workspaceId, serverId: server });
+  const turned = (agentId: string, state: "on" | "off") =>
+    db.insert(agentMcpServerSettings).values({
+      agentId,
+      workspaceId,
+      serverId: server,
+      state,
+      stateAt: new Date(),
+    });
+  await turned(ids.beta, "on");
+  await turned(ids.alpha, "off");
   expect((await serversFor(manager)).get(server)).toEqual([BETA]);
-  await db.delete(agentWorkspaceMcpServersOff);
+  await db.delete(agentMcpServerSettings);
 });
 
 test("gives each repository its agents and last use", async () => {

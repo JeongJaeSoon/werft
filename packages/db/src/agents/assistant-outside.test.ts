@@ -365,7 +365,11 @@ describe("with the company's accounts", () => {
     });
     const turnOf = (ownOn: string[]) => ({
       holderId: userId,
-      placeOf: async () => ({ kind: "personal" as const, insideAgent: true }),
+      situationOf: async () => ({
+        place: { kind: "personal" as const, insideAgent: true },
+        askedBy: "user",
+        guests: "unknown" as const,
+      }),
       ownAccountOn: async () => ownOn,
     });
     expect(await listed(assistant, turnOf([servers.signed]))).toEqual([
