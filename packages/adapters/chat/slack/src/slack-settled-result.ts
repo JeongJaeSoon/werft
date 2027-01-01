@@ -6,6 +6,7 @@ const UNDECIDED = [
   "waitEnded",
   "besideDenied",
   "closed",
+  "paused",
   "stopped",
   "workspaceStopped",
 ] as const;
@@ -28,6 +29,7 @@ export const SLACK_SETTLED_TELLS = {
   waitEnded: "request.over",
   besideDenied: "request.over",
   closed: "request.over",
+  paused: "request.over",
   stopped: "request.over",
   workspaceStopped: "request.over",
 } as const satisfies Record<SlackPromptResult, SlackNoticeName>;
@@ -54,6 +56,7 @@ export function slackSettledResult(
     return "workspaceStopped";
   }
   if (display.closedReason === "expired") return "expired";
+  if (display.closedReason === "session_paused") return "paused";
   if (display.closedReason === "wait_ended") return "waitEnded";
   if (display.closedReason === "beside_denied") return "besideDenied";
   if (display.state === "closed") return "closed";

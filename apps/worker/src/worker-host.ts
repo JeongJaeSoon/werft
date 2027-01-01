@@ -191,6 +191,8 @@ export class WorkerHost {
    * release that commits the pause ends the loop.
    */
   private pauseControl: string | undefined;
+  /** The control the last answered poll carried, if any. */
+  private polledControl: string | undefined;
   /** Said before the next input after a harvest that left lines unmerged. */
   private unmergedLine: string | undefined;
   /** Set when `earlierDropped` is no longer the gateway's to hand out again. */
@@ -481,6 +483,7 @@ export class WorkerHost {
       onOwnershipLost: (error) => this.lose(describe(error), error),
       onControl: (control, poll) => this.onControl(control, poll),
       onPolled: (control) => {
+        this.polledControl = control?.control_id;
         const turn = this.turn;
         if (turn === undefined) return;
         turn.boundaryStop = askAfterPoll(
@@ -1130,6 +1133,50 @@ export class WorkerHost {
       control_id: control.control_id,
       turn_id: this.turn?.closed === false ? this.turn.turnId : null,
     });
+    void this.parkForPause(control.control_id);
+  }
+
+  /**
+   * A pause does not wait for a person: a turn that waits only on one, now or
+   * later while the pause is open, is cut there and parked, and the release
+   * commits the pause. An answer given before the cut is applied first, and a
+   * turn that works on, or could leave no checkpoint, is waited for as before.
+   */
+  private async parkForPause(controlId: string): Promise<void> {
+    const open = () =>
+      this.stopping === undefined &&
+      !this.abandonedNow &&
+      this.pauseControl === controlId;
+    let unavailable: string | undefined;
+    while (open()) {
+      const { engine: run, turn, pending } = this;
+      if (run !== undefined && turn !== undefined && pending?.outstanding) {
+        await pending.refresh(this.options.timeouts.requestTimeoutMs);
+        const blocked =
+          (await this.parkBlocker(run, turn)) ?? this.parkBlockedNow(run, turn);
+        // A resume took the pause back: the turn goes on waiting.
+        if (!open() || this.turn !== turn) continue;
+        if (blocked === undefined && this.polledControl === controlId) {
+          this.cutForPark(run, turn, controlId);
+          return;
+        }
+        if (
+          blocked?.lasting &&
+          blocked.reason !== NOTHING_WAITING &&
+          blocked.reason !== unavailable
+        ) {
+          unavailable = blocked.reason;
+          this.logger.warn("worker.park.unavailable", {
+            control_id: controlId,
+            turn_id: turn.turnId,
+            reason: blocked.reason,
+          });
+        }
+      }
+      await this.untilAbandoned(
+        this.sleep(this.options.timeouts.answerPollIntervalMs),
+      );
+    }
   }
 
   /**

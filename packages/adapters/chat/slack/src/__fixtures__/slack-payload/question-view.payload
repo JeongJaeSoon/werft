@@ -247,6 +247,29 @@
           },
           "type": "modal"
         },
+        "paused": {
+          "blocks": [
+            {
+              "text": {
+                "emoji": false,
+                "text": "This request's session is stopped. Resume the session to answer",
+                "type": "plain_text"
+              },
+              "type": "section"
+            }
+          ],
+          "close": {
+            "emoji": false,
+            "text": "Cancel",
+            "type": "plain_text"
+          },
+          "title": {
+            "emoji": false,
+            "text": "Answer the question",
+            "type": "plain_text"
+          },
+          "type": "modal"
+        },
         "stopped": {
           "blocks": [
             {
@@ -527,6 +550,29 @@
           },
           "type": "modal"
         },
+        "paused": {
+          "blocks": [
+            {
+              "text": {
+                "emoji": false,
+                "text": "停止中のセッションのリクエストです。セッションを再開すると回答できます",
+                "type": "plain_text"
+              },
+              "type": "section"
+            }
+          ],
+          "close": {
+            "emoji": false,
+            "text": "キャンセル",
+            "type": "plain_text"
+          },
+          "title": {
+            "emoji": false,
+            "text": "質問に回答",
+            "type": "plain_text"
+          },
+          "type": "modal"
+        },
         "stopped": {
           "blocks": [
             {
@@ -790,6 +836,29 @@
               "text": {
                 "emoji": false,
                 "text": "만료된 요청이에요",
+                "type": "plain_text"
+              },
+              "type": "section"
+            }
+          ],
+          "close": {
+            "emoji": false,
+            "text": "취소",
+            "type": "plain_text"
+          },
+          "title": {
+            "emoji": false,
+            "text": "질문에 답하기",
+            "type": "plain_text"
+          },
+          "type": "modal"
+        },
+        "paused": {
+          "blocks": [
+            {
+              "text": {
+                "emoji": false,
+                "text": "멈춘 세션의 요청이에요. 세션을 다시 시작하면 답할 수 있어요",
                 "type": "plain_text"
               },
               "type": "section"

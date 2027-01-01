@@ -146,7 +146,8 @@ export function createPendingRequestService(deps: {
             actor,
             sessionId,
             request,
-            await mayAnswer(request.request_id),
+            request.answerable !== false &&
+              (await mayAnswer(request.request_id)),
           ),
         ),
       );
@@ -377,6 +378,11 @@ export function createPendingRequestService(deps: {
             decided === null ? null : { reason_code: decided },
           );
         }
+        case "session_paused":
+          throw new SessionServiceError(
+            "SESSION_PAUSED",
+            "The session is paused; resume it, then answer",
+          );
         case "stale":
           throw new SessionServiceError(
             "REQUEST_STALE",

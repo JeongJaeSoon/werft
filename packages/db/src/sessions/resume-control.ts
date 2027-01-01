@@ -298,7 +298,10 @@ async function resumePaused(
     { by: "resume", at: await dbNow(tx) },
     sources,
   );
-  if (parked.outcome === "pending_requests_open") return parked;
+  if (parked.outcome === "pending_requests_open") {
+    if (session.pauseReason === "awaiting_input") return parked;
+    return handBackToPark(tx, session, context);
+  }
 
   await moveToResuming(tx, session, {
     now,
@@ -322,6 +325,54 @@ async function resumePaused(
         : { refused: callerLimitedRefusal(parked.refused) }),
     },
   };
+}
+
+/**
+ * A resume of a pause that holds requests nobody answered: the session is
+ * paused for them alone again, as the platform's park holds it. They take
+ * answers from here, and the answers launch the worker; none is launched to
+ * wait beside them.
+ */
+async function handBackToPark(
+  tx: Database,
+  session: SessionRow,
+  context: ResumeContext,
+): Promise<ResumeSessionResult> {
+  const { now } = context;
+  await tx
+    .update(sessions)
+    .set({
+      revision: sql`${sessions.revision} + 1`,
+      pauseReason: "awaiting_input",
+      updatedAt: now,
+    })
+    .where(eq(sessions.id, session.id));
+  await recordStatus(tx, {
+    sessionId: session.id,
+    phase: publicStatus(
+      session.status,
+      await awaitingInputAt(tx, session.id, await dbNow(tx)),
+    ),
+    extra: {
+      admission_state: "paused",
+      pause_reason: "awaiting_input",
+      actor: { owner_id: context.ownerId },
+    },
+    turnRowId: null,
+    now,
+  });
+  const response = await writeResumeReceipt(tx, {
+    scope: context.scope,
+    payloadHash: context.payloadHash,
+    status: "succeeded",
+    result: {
+      ...(await resumeReceiptResult(tx, session)),
+      resulting_admission_state: "paused",
+    },
+    error: null,
+    now,
+  });
+  return { outcome: "accepted", response };
 }
 
 /**

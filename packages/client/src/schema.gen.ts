@@ -3455,7 +3455,7 @@ export interface paths {
          *
          *     Any other answer is stored and the request closes at once: the pending list drops it and a `status` event ends the wait. The worker then hands the answer to the engine, and the receipt settles when it reports: `succeeded` once delivered, `failed` if the request expired (`REQUEST_EXPIRED`) or was cancelled (`REQUEST_STALE`, with why in its message: an interrupt, a park, a shutdown, the worker refusing the answer, or the engine having closed the request already) first, `unknown` if the execution ended before it reported or the engine no longer knew the request, so it may or may not have acted on the answer.
          *
-         *     A parked request (`state: parked`) is answered the same way, whichever worker asked. The answer is kept until every request of its `group` is answered or expired; the one that closes the group resumes the session (`resumed: true`), and the receipt settles once the turn that resumes it has the answer. `waiting_for` counts the group's requests still open. A parked request that expired unanswered while its session stays paused on it (`expired: true` in the list) still takes an answer: a denial leaves the session at rest as above, any other carries the turn on with the session's other expired requests declined; once the session is resumed, written to or paused by a person instead, it answers `REQUEST_EXPIRED`. A session paused by a person rather than by its park keeps the answer and stays paused. A request an emergency stop of its agent cancelled takes no answer, the agent turned on again or not: 409 `REQUEST_EXPIRED` with `reason_code: agent_emergency_stopped`, and nothing changes; one an emergency stop of its workspace cancelled answers the same with `reason_code: workspace_emergency_stopped`, and one a change of its agent's managing team cancelled with `reason_code: managing_team_changed`.
+         *     A parked request (`state: parked`) is answered the same way, whichever worker asked. The answer is kept until every request of its `group` is answered or expired; the one that closes the group resumes the session (`resumed: true`), and the receipt settles once the turn that resumes it has the answer. `waiting_for` counts the group's requests still open. A parked request that expired unanswered while its session stays paused on it (`expired: true` in the list) still takes an answer: a denial leaves the session at rest as above, any other carries the turn on with the session's other expired requests declined; once the session is resumed, written to or paused by a person instead, it answers `REQUEST_EXPIRED`. While a person's pause, or any other but its park, holds the session, a request takes no answer: 409 `SESSION_PAUSED`, and nothing changes; it stays listed with `answerable: false` and takes one again once the session is resumed. A request an emergency stop of its agent cancelled takes no answer, the agent turned on again or not: 409 `REQUEST_EXPIRED` with `reason_code: agent_emergency_stopped`, and nothing changes; one an emergency stop of its workspace cancelled answers the same with `reason_code: workspace_emergency_stopped`, and one a change of its agent's managing team cancelled with `reason_code: managing_team_changed`.
          *
          *     Seeing a session is not answering for it. Who answers depends on where the request's turn was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. An agent's manager answers even where the session is not shared with them. Only a signed-in person answers: an API key gets 403 (`reason_code: web_session_required`) before the body is read, and the request stays open for a person who may answer it. Anyone else the session is visible to gets 403 (`reason_code: role`) and the request stays open; anyone it is not visible to, 404.
          *
@@ -4093,7 +4093,7 @@ export interface paths {
          * @description Brings a `stopped` or `paused` session back to `active`, or cancels a pause that is still draining. The receipt result is `{resulting_admission_state, checkpoint_revision, queued_turn_count}`.
          *
          *     - **From `stopped`:** the session is `active` at once, the next worker restores the last committed checkpoint, queued input is dispatched, and the receipt is `succeeded` in the response.
-         *     - **From `paused`:** the session goes `resuming` and a new worker restores the pause's checkpoint. The receipt stays `accepted` until that worker reports ready; then the session is `active` and the receipt `succeeded`. If the restore keeps failing, the receipt fails and the session goes `recovery_required`.
+         *     - **From `paused`:** the session goes `resuming` and a new worker restores the pause's checkpoint. The receipt stays `accepted` until that worker reports ready; then the session is `active` and the receipt `succeeded`. If the restore keeps failing, the receipt fails and the session goes `recovery_required`. A session paused over requests nobody answered starts no worker yet: it stays `paused` with `pause_reason` `awaiting_input`, the receipt is `succeeded` in the response with `resulting_admission_state` `paused`, and the requests take their answers, the last of which resumes it.
          *     - **From `pausing`, before the stop is committed:** the pause is cancelled (its receipt fails), the session is `active` again, and this receipt is `succeeded`. Once the stop is committed the answer is `409 PAUSE_COMMITTING`.
          *
          *     Each change is a `status` event with `admission_state` on the stream.
@@ -15942,7 +15942,7 @@ export interface components {
                  * @constant
                  */
                 expired?: true;
-                /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
+                /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may, and nobody while a pause other than `awaiting_input` holds the session: the request takes an answer again once it is resumed. A hint; the answer is judged again. */
                 answerable?: boolean;
                 /**
                  * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, the hiding of its conversation or a change of its managing team. It takes no answer again, turned on again or not.
@@ -16045,7 +16045,7 @@ export interface components {
                  * @constant
                  */
                 expired?: true;
-                /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
+                /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may, and nobody while a pause other than `awaiting_input` holds the session: the request takes an answer again once it is resumed. A hint; the answer is judged again. */
                 answerable?: boolean;
                 /**
                  * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, the hiding of its conversation or a change of its managing team. It takes no answer again, turned on again or not.
@@ -16095,7 +16095,7 @@ export interface components {
                  * @constant
                  */
                 expired?: true;
-                /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
+                /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may, and nobody while a pause other than `awaiting_input` holds the session: the request takes an answer again once it is resumed. A hint; the answer is judged again. */
                 answerable?: boolean;
                 /**
                  * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, the hiding of its conversation or a change of its managing team. It takes no answer again, turned on again or not.
@@ -16198,7 +16198,7 @@ export interface components {
                  * @constant
                  */
                 expired?: true;
-                /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
+                /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may, and nobody while a pause other than `awaiting_input` holds the session: the request takes an answer again once it is resumed. A hint; the answer is judged again. */
                 answerable?: boolean;
                 /**
                  * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, the hiding of its conversation or a change of its managing team. It takes no answer again, turned on again or not.
@@ -16247,7 +16247,7 @@ export interface components {
                      * @constant
                      */
                     expired?: true;
-                    /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
+                    /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may, and nobody while a pause other than `awaiting_input` holds the session: the request takes an answer again once it is resumed. A hint; the answer is judged again. */
                     answerable?: boolean;
                     /**
                      * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, the hiding of its conversation or a change of its managing team. It takes no answer again, turned on again or not.
@@ -16350,7 +16350,7 @@ export interface components {
                      * @constant
                      */
                     expired?: true;
-                    /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
+                    /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may, and nobody while a pause other than `awaiting_input` holds the session: the request takes an answer again once it is resumed. A hint; the answer is judged again. */
                     answerable?: boolean;
                     /**
                      * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, the hiding of its conversation or a change of its managing team. It takes no answer again, turned on again or not.
@@ -16439,7 +16439,7 @@ export interface components {
                      * @constant
                      */
                     expired?: true;
-                    /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
+                    /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may, and nobody while a pause other than `awaiting_input` holds the session: the request takes an answer again once it is resumed. A hint; the answer is judged again. */
                     answerable?: boolean;
                     /**
                      * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, the hiding of its conversation or a change of its managing team. It takes no answer again, turned on again or not.
@@ -16542,7 +16542,7 @@ export interface components {
                      * @constant
                      */
                     expired?: true;
-                    /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
+                    /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may, and nobody while a pause other than `awaiting_input` holds the session: the request takes an answer again once it is resumed. A hint; the answer is judged again. */
                     answerable?: boolean;
                     /**
                      * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, the hiding of its conversation or a change of its managing team. It takes no answer again, turned on again or not.
@@ -57184,6 +57184,7 @@ export interface operations {
              * @description - `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.
              *     - `REQUEST_EXPIRED`: The pending request was already answered, expired or closed.
              *     - `REQUEST_STALE`: The request was made against state that has since moved on. The attempt that asked is no longer the session's live attempt: it ended, lost its lease, or the turn moved on. A parked request can be answered whatever happened to the attempt that asked.
+             *     - `SESSION_PAUSED`: The session is pausing or paused; resume it first.
              *     - `RECOVERY_REQUIRED`: The session needs a recovery decision first (`POST /v1/sessions/{id}/recovery-decisions`). A parked request whose session has a turn with an unknown outcome: the answer is not kept, since the turn could not resume.
              *     - `CHECKPOINT_UNAVAILABLE`: The session has no committed checkpoint that can serve this request. A parked request whose session has no checkpoint to resume from: the answer is not kept.
              *     - `SOURCE_DELETED`: A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left. A Slack message among the sources of one of the session's turns was deleted and its last turn has ended: the answer is not kept. While the turn still runs, its own question takes the answer.
@@ -57197,7 +57198,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "IDEMPOTENCY_CONFLICT" | "REQUEST_EXPIRED" | "REQUEST_STALE" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "SOURCE_DELETED";
+                            code?: "IDEMPOTENCY_CONFLICT" | "REQUEST_EXPIRED" | "REQUEST_STALE" | "SESSION_PAUSED" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "SOURCE_DELETED";
                         };
                     };
                 };
@@ -61441,7 +61442,7 @@ export interface operations {
              *     - `RECOVERY_REQUIRED`: The session needs a recovery decision first (`POST /v1/sessions/{id}/recovery-decisions`). The session is stopping or needs recovery, or a turn's outcome is unknown.
              *     - `CHECKPOINT_UNAVAILABLE`: The session has no committed checkpoint that can serve this request. The stopped or paused session has no restore point it can resume from.
              *     - `PAUSE_COMMITTING`: The pause has already committed its stop and can no longer be cancelled; wait for it, then resume.
-             *     - `PENDING_REQUESTS_OPEN`: A request the parked turn waits on is neither answered nor expired yet. The session's parked turn still has a request that is neither answered nor expired: answer it, or wait for its `expires_at`. Its answer then resumes the session.
+             *     - `PENDING_REQUESTS_OPEN`: A request the parked turn waits on is neither answered nor expired yet. The session is paused for a request alone (`pause_reason` `awaiting_input`) that is neither answered nor expired: answer it, or wait for its `expires_at`. Its answer then resumes the session.
              *     - `SOURCE_DELETED`: A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left. A Slack message among the sources of one of the session's turns was deleted. The session cannot resume; close it.
              *     - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `settings_unapproved` (the settings named never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace owner sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`without_manager`) is not refused for that. Here `details.reason_code` is `agent_budget_zero`: the agent's monthly budget is 0. The session stays as it is; resume it once a workspace owner sets a budget.
              */

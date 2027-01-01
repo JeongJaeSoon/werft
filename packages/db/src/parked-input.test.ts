@@ -50,6 +50,7 @@ import { SLACK_WAKE_CHANNEL } from "./slack-wake.ts";
 import { rowsOf } from "./statement-rows.ts";
 import { redrawParkedCards } from "./surface/parked-card-redraws.ts";
 import { createPostgresSlackSourceMarkStore } from "./surface/slack-source-marks.ts";
+import { standingReadsOf } from "./surface/standing-rows.ts";
 import { failResumeOf, retryRestoreOf } from "./testing/failed-resume.ts";
 import {
   type TestWorker,
@@ -207,6 +208,24 @@ async function parking(call?: AskedCall) {
   await parkDueRequests(db, PASS);
   return turn;
 }
+
+/** What the worker reports of a turn it cut for its park. */
+const parkedTerminal = (turn: Awaited<ReturnType<typeof asking>>) => ({
+  ...turn.scope,
+  finalize_key: `${turn.scope.attempt_id}:${turn.scope.turn_id}`,
+  final_source_sequence: 0,
+  terminal: {
+    status: "interrupted" as const,
+    reason: "input_wait_parked",
+    result: null,
+    usage: null,
+  },
+  checkpoint: {
+    revision: 0,
+    manifest_ref: `sessions/${turn.sessionId}/checkpoints/0000000000/${turn.scope.attempt_id}/${crypto.randomUUID().replaceAll("-", "")}/manifest.json`,
+    manifest_sha256: "d".repeat(64),
+  },
+});
 
 /** The park settled: the worker gone, the session paused for the answer. */
 async function parked(call?: AskedCall) {
@@ -626,6 +645,176 @@ describe("input sent to a session a park holds for a person's answer", () => {
   });
 });
 
+describe("requests a person's pause holds", () => {
+  const WHICH = {
+    kind: "question",
+    questions: [
+      {
+        question_id: "q0",
+        prompt: "Which environment?",
+        options: [
+          { option_id: "q0o0", label: "staging" },
+          { option_id: "q0o1", label: "production" },
+        ],
+        multi_select: false,
+        allow_free_text: false,
+      },
+    ],
+  } satisfies AskedCall["question"];
+  const service = () =>
+    createPendingRequestService({
+      authorization: databasePolicy(db),
+      store: createPostgresPendingRequests(db),
+    });
+  const KINDS = [
+    {
+      name: "an approval",
+      call: {},
+      body: { kind: "permission", decision: "allow" },
+      carried: "Bash call: allowed.",
+    },
+    {
+      name: "a question",
+      call: { question: WHICH },
+      body: {
+        kind: "question",
+        answers: [{ question_id: "q0", selected_option_ids: ["q0o1"] }],
+      },
+      carried: "production",
+    },
+  ] as const;
+  const answer = (
+    of: { sessionId: string; requestId: string },
+    { body }: (typeof KINDS)[number],
+  ) =>
+    service()
+      .answer(owner.admin, of.sessionId, {
+        idempotencyKey: crypto.randomUUID(),
+        body: { request_id: of.requestId, ...structuredClone(body) } as never,
+      })
+      .then(
+        () => "accepted",
+        (error: { code?: string }) => error.code ?? "thrown",
+      );
+  async function pause(sessionId: string) {
+    const [at] = await db
+      .select({ revision: sessions.revision })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    const taken = await createPostgresSessionControl(db).pauseAtomic({
+      principal: owner,
+      sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      expectedRevision: at?.revision ?? -1,
+      reason: "stop here",
+      now: new Date(),
+    });
+    if (taken.outcome !== "accepted") throw new Error(taken.outcome);
+    return taken.response.receipt_id;
+  }
+  const granted = (sessionId: string) =>
+    db
+      .select({ requestId: permissionGrants.requestId })
+      .from(permissionGrants)
+      .where(eq(permissionGrants.sessionId, sessionId));
+  const listed = async (of: { sessionId: string }) =>
+    (
+      await createPostgresPendingRequests(db).listOpen(
+        owner.ownerId,
+        of.sessionId,
+      )
+    )?.map(({ request_id, answerable }) => [request_id, answerable !== false]);
+
+  test.each(KINDS)(
+    "$name answered after the pause is refused and runs nothing; the resume asks it again and the answer then goes on",
+    async (kind) => {
+      const turn = await parked(kind.call);
+      const parkedTurn = await parkedTurnOf(turn.requestId);
+      expect(await listed(turn)).toEqual([[turn.requestId, true]]);
+      await pause(turn.sessionId);
+
+      expect(await listed(turn)).toEqual([[turn.requestId, false]]);
+      expect(await answer(turn, kind)).toBe("SESSION_PAUSED");
+      expect(await carriedOn(parkedTurn)).toEqual([]);
+      expect(await granted(turn.sessionId)).toEqual([]);
+
+      expect((await resume(turn.sessionId)).outcome).toBe("accepted");
+      expect(await admission(turn.sessionId)).toEqual({
+        admission: "paused",
+        pauseReason: "awaiting_input",
+      });
+      expect(await listed(turn)).toEqual([[turn.requestId, true]]);
+      expect(await carriedOn(parkedTurn)).toEqual([]);
+
+      expect(await answer(turn, kind)).toBe("accepted");
+      expect((await admission(turn.sessionId))?.admission).toBe("resuming");
+      expect(await carriedOn(parkedTurn)).toEqual([
+        expect.stringContaining(kind.carried),
+      ]);
+    },
+  );
+
+  test("its card, the thread's and a person's own, is held while the pause stands and up again after the resume", async () => {
+    const turn = await parked();
+    const marks = async () => {
+      const cards = await db
+        .select({ id: schema.slackOutbox.id })
+        .from(schema.slackOutbox)
+        .where(eq(schema.slackOutbox.sessionId, turn.sessionId));
+      const read = standingReadsOf(db);
+      return Promise.all(
+        cards.map(async ({ id }) => {
+          const { standing, forNow } = await read.standing({ id } as never);
+          return [standing, forNow === true];
+        }),
+      );
+    };
+    for (const prefix of ["prompt", "owner_prompt", "dm:owner_prompt"]) {
+      await postedCard(turn.sessionId, turn.requestId, null, {
+        dedupeKey: `${prefix}:${crypto.randomUUID()}:${turn.requestId}`,
+        ...(prefix === "prompt" ? {} : { kind: "notice", slackUserId: "U0ME" }),
+      });
+    }
+    const up = Array(3).fill(["up", false]);
+    expect(await marks()).toEqual(up);
+    await pause(turn.sessionId);
+    expect(await marks()).toEqual(Array(3).fill(["held", true]));
+    await resume(turn.sessionId);
+    expect(await marks()).toEqual(up);
+  });
+
+  test.each(KINDS)(
+    "$name answered before the pause is kept, and the resume goes on with it",
+    async (kind) => {
+      const turn = await parking(kind.call);
+      const parkedTurn = await parkedTurnOf(turn.requestId);
+      expect(await answer(turn, kind)).toBe("accepted");
+      const control = await pause(turn.sessionId);
+      await gateway().finalize(turn.principal, parkedTerminal(turn));
+      await gateway().release(turn.principal, {
+        ...turn.scope,
+        turn_id: null,
+        reason: "pause",
+        pause_control_id: control,
+      });
+      await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+        executionId: turn.executionId,
+        now: new Date(),
+      });
+      expect((await admission(turn.sessionId))?.admission).toBe("paused");
+      expect(await carriedOn(parkedTurn)).toEqual([]);
+
+      expect((await resume(turn.sessionId)).outcome).toBe("accepted");
+
+      expect((await admission(turn.sessionId))?.admission).toBe("resuming");
+      expect(await carriedOn(parkedTurn)).toEqual([
+        expect.stringContaining(kind.carried),
+      ]);
+    },
+  );
+});
+
 describe("a drain park, whose session stays active", () => {
   test("keeps its order: input sent meanwhile takes the next place and runs before the turn that carries the answer", async () => {
     const turn = await asking();
@@ -713,7 +902,12 @@ async function postedCard(
   sessionId: string,
   requestId: string,
   settleState: "abandoned" | null = null,
-  row: { dedupeKey?: string; settleClaimToken?: string } = {},
+  row: {
+    dedupeKey?: string;
+    settleClaimToken?: string;
+    kind?: "notice";
+    slackUserId?: string;
+  } = {},
 ) {
   const id = crypto.randomUUID();
   await client.exec("SET session_replication_role = replica");
@@ -770,22 +964,7 @@ describe("a posted card, when a park moves its request's expiry", () => {
     const turn = await asking();
     const card = await postedCard(turn.sessionId, turn.requestId);
     const gone = await postedCard(turn.sessionId, turn.requestId, "abandoned");
-    await gateway().finalize(turn.principal, {
-      ...turn.scope,
-      finalize_key: `${turn.scope.attempt_id}:${turn.scope.turn_id}`,
-      final_source_sequence: 0,
-      terminal: {
-        status: "interrupted",
-        reason: "input_wait_parked",
-        result: null,
-        usage: null,
-      },
-      checkpoint: {
-        revision: 0,
-        manifest_ref: `sessions/${turn.sessionId}/checkpoints/0000000000/${turn.scope.attempt_id}/${crypto.randomUUID().replaceAll("-", "")}/manifest.json`,
-        manifest_sha256: "d".repeat(64),
-      },
-    });
+    await gateway().finalize(turn.principal, parkedTerminal(turn));
     expect(await card()).toEqual(owed);
     expect(await gone()).toEqual({ state: "abandoned", rendered: "open" });
   });

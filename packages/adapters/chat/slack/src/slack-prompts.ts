@@ -11,6 +11,7 @@ import {
   SLACK_NOTICE_MESSAGES,
   SLACK_QUESTION_VIEW_CALLBACK,
   type SlackInteractionValue,
+  type SlackNoticeName,
   type SlackQuestionViewMetadata,
   type SlackSaid,
   slackCutOffWords,
@@ -192,6 +193,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       waitEnded: "함께 기다리던 요청이 만료되어 취소됨",
       besideDenied: "함께 기다리던 요청이 거절되어 취소됨",
       closed: "더 이상 답할 수 없어요",
+      paused: "세션이 멈춰 있어요. 다시 시작하면 답할 수 있어요",
       stopped: "에이전트가 긴급 정지되어 취소됨",
       workspaceStopped: "워크스페이스가 긴급 정지되어 취소됨",
     },
@@ -213,6 +215,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       waitEnded: "함께 기다리던 요청이 만료되어 취소된 요청이에요",
       besideDenied: "함께 기다리던 요청이 거절되어 취소된 요청이에요",
       closed: "만료됐거나 더 이상 답할 수 없는 요청이에요",
+      paused: "멈춘 세션의 요청이에요. 세션을 다시 시작하면 답할 수 있어요",
       stopped: "에이전트가 긴급 정지되어 취소된 요청이에요",
       workspaceStopped: "워크스페이스가 긴급 정지되어 취소된 요청이에요",
     },
@@ -265,6 +268,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       waitEnded: "同時に待っていたリクエストが期限切れになったため取り消し",
       besideDenied: "同時に待っていたリクエストが拒否されたため取り消し",
       closed: "もう回答できません",
+      paused: "セッションは停止中です。再開すると回答できます",
       stopped: "エージェントが緊急停止されたため取り消し",
       workspaceStopped: "ワークスペースが緊急停止されたため取り消し",
     },
@@ -288,6 +292,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       besideDenied:
         "同時に待っていたリクエストが拒否されたため取り消されたリクエストです",
       closed: "期限切れか、もう回答できないリクエストです",
+      paused:
+        "停止中のセッションのリクエストです。セッションを再開すると回答できます",
       stopped: "エージェントが緊急停止されたため取り消されたリクエストです",
       workspaceStopped:
         "ワークスペースが緊急停止されたため取り消されたリクエストです",
@@ -340,6 +346,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       waitEnded: "Cancelled: another request waiting with it expired",
       besideDenied: "Cancelled: another request waiting with it was denied",
       closed: "Can no longer be answered",
+      paused: "The session is stopped. Resume it to answer",
       stopped: "Cancelled: the agent was emergency-stopped",
       workspaceStopped: "Cancelled: the workspace was emergency-stopped",
     },
@@ -363,6 +370,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       besideDenied:
         "This request was cancelled because another one waiting with it was denied",
       closed: "This request expired or can no longer be answered",
+      paused: "This request's session is stopped. Resume the session to answer",
       stopped: "This request was cancelled by the agent's emergency stop",
       workspaceStopped:
         "This request was cancelled by the workspace's emergency stop",
@@ -1087,24 +1095,45 @@ function settledCard(
 }
 
 /** A turn's notice from before the cards, once its turn waits no more. */
-export function slackDoneCard(
+export const slackDoneCard = (
   locale: UserLocale,
   linkUrl: string | null,
+): SlackCard =>
+  lineCard(
+    locale,
+    "request.granted",
+    SLACK_PROMPT_MESSAGES[locale].done,
+    linkUrl,
+  );
+
+/** A request's card while its session is paused, its buttons down until then. */
+export const slackPausedCard = (
+  locale: UserLocale,
+  linkUrl: string | null,
+): SlackCard =>
+  lineCard(
+    locale,
+    SLACK_SETTLED_TELLS.paused,
+    SLACK_PROMPT_MESSAGES[locale].settled.paused,
+    linkUrl,
+  );
+
+function lineCard(
+  locale: UserLocale,
+  tells: SlackNoticeName,
+  words: string,
+  linkUrl: string | null,
 ): SlackCard {
-  const copy = SLACK_PROMPT_MESSAGES[locale];
   const link = linkOf(linkUrl);
   return {
-    text: slackCardText({ locale, title: copy.done, linkUrl: link }),
+    text: slackCardText({ locale, title: words, linkUrl: link }),
     blocks: [
       {
         type: "context",
         elements: [
           {
             type: "mrkdwn",
-            text: slackSigned(
-              "request.granted",
-              `*${escapeMrkdwn(copy.done)}*`,
-            ),
+            text: slackSigned(tells, `*${escapeMrkdwn(words)}*`),
           },
           ...linkElements(link, locale),
         ],

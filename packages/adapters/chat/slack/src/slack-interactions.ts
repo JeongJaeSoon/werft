@@ -243,6 +243,7 @@ const CLEAR: SlackInteractionResponse = { response_action: "clear" };
 const REQUEST_GONE_CODES = new Set([
   "REQUEST_EXPIRED",
   "REQUEST_STALE",
+  "SESSION_PAUSED",
   "NOT_FOUND",
   "IDEMPOTENCY_CONFLICT",
 ]);
