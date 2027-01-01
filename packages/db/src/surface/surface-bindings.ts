@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { DEFAULT_SURFACE_CEILING } from "@werft-ai/contracts";
+import {
+  DEFAULT_SURFACE_CEILING,
+  type SurfaceMembership,
+} from "@werft-ai/contracts";
 import type {
   ChannelKindChanged,
   ChannelKindInside,
@@ -715,9 +718,19 @@ export function createPostgresSurfaceBindingStore(
     ...externalSharingRecords(db),
 
     async setMembership(bindingId, membership, expected, leaveNoted) {
-      if (!UUID.test(bindingId)) return;
+      if (!UUID.test(bindingId)) return null;
       const id = bindingId.toLowerCase();
-      await db.transaction(async (tx) => {
+      return db.transaction(async (tx) => {
+        const stored = async (): Promise<SurfaceMembership | null> => {
+          const [row] = await tx
+            .select({
+              state: surfaceBindings.membership,
+              error: surfaceBindings.membershipError,
+            })
+            .from(surfaceBindings)
+            .where(eq(surfaceBindings.id, id));
+          return row?.state ? { state: row.state, error: row.error } : null;
+        };
         if (leaveNoted !== undefined) {
           const [channel] = await tx
             .select({
@@ -741,7 +754,7 @@ export function createPostgresSurfaceBindingStore(
               )
             )?.leave ?? null) !== leaveNoted
           ) {
-            return;
+            return stored();
           }
         }
         await tx
@@ -767,6 +780,7 @@ export function createPostgresSurfaceBindingStore(
                   ),
             ),
           );
+        return stored();
       });
     },
   };

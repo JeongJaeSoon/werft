@@ -164,10 +164,13 @@ describe("joining a bound channel", () => {
     const recorded: [string, SurfaceMembership][] = [];
     const fake = slackWith({ isMember: true });
     let token: string | null = "bot-credential";
+    let meanwhile: SurfaceMembership | null = null;
     const joiner = createSlackChannelJoiner({
       bindings: {
         setMembership: async (id, membership) => {
+          if (meanwhile !== null) return meanwhile;
           recorded.push([id, membership]);
+          return membership;
         },
         botRemovedFrom: async () => false,
         lastLeaveNoted: async () => null,
@@ -188,12 +191,15 @@ describe("joining a bound channel", () => {
     expect(
       await joiner({ ...base, membership: { state: "joined", error: null } }),
     ).toEqual({ state: "joined", error: null });
+    // What was recorded while Slack was asked stands, and is the answer.
+    meanwhile = { state: "awaiting_invite", error: null };
+    expect(await joiner(base)).toEqual(meanwhile);
     expect(await joiner({ ...base, channelId: null })).toBeNull();
     expect(await joiner({ ...base, mode: "off" })).toBeNull();
     token = null;
     expect(await joiner(base)).toBeNull();
     expect(recorded).toEqual([["b1", { state: "joined", error: null }]]);
-    expect(fake.calls).toEqual(["info:C1", "info:C1"]);
+    expect(fake.calls).toEqual(["info:C1", "info:C1", "info:C1"]);
   });
 
   test("Slack not finding the channel tells the store; a channel it changed takes no membership, and other errors tell it nothing", async () => {
@@ -206,6 +212,7 @@ describe("joining a bound channel", () => {
         bindings: {
           setMembership: async (id, membership) => {
             recorded.push([id, membership]);
+            return membership;
           },
           botRemovedFrom: async () => false,
           lastLeaveNoted: async () => null,
@@ -290,6 +297,7 @@ test("a public channel the bot was removed from is asked about but not joined ag
     bindings: {
       setMembership: async (id, membership) => {
         recorded.push([id, membership]);
+        return membership;
       },
       botRemovedFrom: async () => false,
       lastLeaveNoted: async () => null,
@@ -340,6 +348,7 @@ describe("a removal the membership no longer shows", () => {
         setMembership: async (_id, membership, _expected, leaveNoted) => {
           recorded.push(membership);
           guards.push(leaveNoted);
+          return membership;
         },
         botRemovedFrom: async (installationId, channelId) => {
           calls.push(`removed?:${installationId}:${channelId}`);

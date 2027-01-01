@@ -1829,6 +1829,12 @@ export function createSlackSessionHandler(
         found.openedByTs === event.ts ? {} : await replyJudgment(),
       );
     }
+    // The post that bound work begun elsewhere to this thread: the turn that
+    // took it handed its words on, so a retry has nothing left to start.
+    if (sessionId !== null && found?.openedByTs === event.ts) {
+      deps.logger.info("Slack post handed on to its thread's work; ended", ids);
+      return;
+    }
     if (event.answered && (await threadMuted(deps, here, route))) {
       deps.logger.info("Slack answer in a muted thread; ended", ids);
       return;
@@ -2012,9 +2018,13 @@ export function createSlackSessionHandler(
         throw error;
       });
     // Slack still lists a deactivated account: nothing starts from what it
-    // posts, a task it left among them, and nobody is there to be told.
-    if (user.deleted === true || (fromBot && user.is_bot !== true)) {
-      deps.logger.info("Slack account is gone or no bot; post ignored", ids);
+    // posts, a task it left among them, and nobody is there to be told. A bot
+    // that posts as a user does, with no bot_id, is no person either.
+    if (user.deleted === true || fromBot !== (user.is_bot === true)) {
+      deps.logger.info(
+        "Slack account is gone or not as it posts; ignored",
+        ids,
+      );
       return;
     }
     const dayLine = (
