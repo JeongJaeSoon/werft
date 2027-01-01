@@ -17,7 +17,6 @@ import {
   allowCoversFolder,
   CONVERSATION_TOOL_SERVER,
   dependsOnFolder,
-  THREAD_POST_REQUEST_TOOL,
   WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
 import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
@@ -28,7 +27,7 @@ import type {
   ToolDecisionObserver,
 } from "@werft-ai/runtime-core";
 import { liveAutoMode, type PLATFORM_AUTO_MODE } from "./auto-mode.ts";
-import { backgroundNote } from "./background-note.ts";
+import { backgroundNote, TOLD_TOO_EARLY } from "./background-note.ts";
 import {
   ALLOWED_ELSEWHERE,
   allowedNote,
@@ -390,7 +389,10 @@ export class ClaudeSdkRuntime {
           ),
         { allowRules, privateRepositories },
         (told) => sdkQuery.applyFlagSettings({ autoMode: told }),
-        hooks.allowRulesLeftOut,
+        {
+          allowRules: hooks.allowRulesLeftOut,
+          privateRepositories: hooks.privateRepositoriesLeftOut,
+        },
       );
       options.hooks = {
         ...options.hooks,
@@ -594,8 +596,6 @@ export function buildSdkOptions(
       cwd: config.cwd,
       permissionMode: config.permissionMode,
       trusted: trustedTools.size > 0,
-      // Only a session attached to a thread has the tool that posts there.
-      attached: config.tools.includes(THREAD_POST_REQUEST_TOOL),
       allowedTools: ruleAllowed,
       ...(werftResources.length === 0
         ? {}
@@ -667,6 +667,12 @@ export function buildSdkOptions(
     const under = [
       note === undefined ? undefined : approverNote(note),
       preflight,
+      input.hook_event_name === "PostToolUse" &&
+      input.tool_name === PROGRESS_TOOL &&
+      recordOf(input.tool_input).tell_now === true &&
+      ledger.pendingUuids().length > 0
+        ? TOLD_TOO_EARLY
+        : undefined,
       input.tool_name === "Bash"
         ? await hooks.commandEnded?.(endedCommand(input)).catch(() => undefined)
         : input.hook_event_name === "PostToolUse"

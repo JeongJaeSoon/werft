@@ -63,6 +63,7 @@ export {
 export { auditSlackTextHidden } from "./audit-reads.ts";
 export {
   afterTurnTelling,
+  type BackgroundLost,
   backgroundEndMark,
   backgroundMark,
   heldWith,
@@ -149,6 +150,7 @@ export {
   type EndingMessages,
   type EndingNoticeOf,
   sessionOfEnding,
+  turnOfEnding,
 } from "./ending-rows.ts";
 export { enqueueWithin } from "./enqueue.ts";
 export { eventWithNeutralFields } from "./event-payload.ts";

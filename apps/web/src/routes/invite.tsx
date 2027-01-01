@@ -27,7 +27,7 @@ import {
   Stepper,
   Text,
 } from "@werft-ai/ui";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { loginMethodsQuery, viewerQuery } from "../api/queries.ts";
 import {
   DISPLAY_NAME_MAX,
@@ -45,9 +45,9 @@ import { useLeave } from "../services.tsx";
 import { POST_LOGIN_PATH_KEY } from "./login.tsx";
 
 /**
- * Redeeming an invite link. Whoever opens it may or may not be signed in,
- * and there is no way to ask the server whether the address already has an
- * account without spending the token, so the form takes a password either
+ * Redeeming an invite link. What it is for is asked before anything is shown,
+ * signed in or not; whether the address already has an account is not said,
+ * so the form takes a password either
  * way: an existing account proves itself with it, a new one is created with
  * it. Only the server's answer says which happened.
  */
@@ -72,21 +72,48 @@ export function InviteScreen() {
     },
   });
 
+  // The server calls a link cut short or made up an invalid request, so its
+  // length is checked here.
+  const wellFormed =
+    token.length >= INVITE_TOKEN_LENGTH.min &&
+    token.length <= INVITE_TOKEN_LENGTH.max;
+  // The link's value stays out of the variables and the query keys.
+  const check = useMutation<Invited, ApiError>({
+    meta: { public: true },
+    mutationFn: () =>
+      unwrap(client.POST("/v1/invites/check", { body: { token } })),
+  });
+  const { mutate } = check;
+  useEffect(() => {
+    if (token && wellFormed) mutate();
+  }, [token, wellFormed, mutate]);
+
+  if (!wellFormed || check.error?.status === 410) return <InviteUnusable />;
+
   let body: ReactNode;
-  if (viewer.isPending) body = <StatusScreen kind="loading" />;
-  else if (viewer.error) {
+  if (check.error) {
+    body = (
+      <StatusScreen
+        kind="error"
+        detail={errorKey(check.error.code)}
+        onRetry={() => mutate()}
+      />
+    );
+  } else if (!check.data || viewer.isPending) {
+    body = <StatusScreen kind="loading" />;
+  } else if (viewer.error) {
     body = (
       <LoadFailure error={viewer.error} onRetry={() => void viewer.refetch()} />
     );
   } else if (viewer.data) {
-    // One workspace per installation: anyone signed in is already a member.
+    // One workspace per installation, and an invite is never a member's own.
     return (
       <AuthPage
         status="invite-member"
         title={t("invite.member.title")}
         description={t("invite.member.body", {
-          workspace: viewer.data.workspace?.name ?? "",
           email: viewer.data.user?.email ?? "",
+          invited: check.data.email_hint,
         })}
       >
         <AuthActions>
@@ -110,34 +137,25 @@ export function InviteScreen() {
         ) : null}
       </AuthPage>
     );
-  } else if (
-    // A link cut short or made up has a token the server can only call an
-    // invalid request, so its length is checked here.
-    token.length < INVITE_TOKEN_LENGTH.min ||
-    token.length > INVITE_TOKEN_LENGTH.max
-  ) {
-    return <InviteUnusable why="invalid" />;
-  } else return <AcceptFlow key={token} token={token} />;
+  } else return <AcceptFlow key={token} token={token} invited={check.data} />;
 
   return <AuthPage title={t("invite.title")}>{body}</AuthPage>;
 }
 
-const UNUSABLE = {
-  invalid: ["invite.invalid.title", "invite.invalid.body"],
-  expired: ["invite.expired.title", "invite.expired.body"],
-  used: ["invite.used.title", "invite.used.body"],
-} as const;
+type Invited = {
+  readonly workspace_name: string;
+  readonly email_hint: string;
+};
 
-/** An invite that cannot be accepted, and the way on for whoever has an account. */
-function InviteUnusable({ why }: { readonly why: keyof typeof UNUSABLE }) {
+/** One page for every invite that cannot be accepted, whatever the cause. */
+function InviteUnusable() {
   const { t } = useI18n();
-  const [title, body] = UNUSABLE[why];
   return (
     <AuthPage
-      status={`invite-${why}`}
+      status="invite-unusable"
       alert
-      title={t(title)}
-      description={t(body)}
+      title={t("invite.unusable.title")}
+      description={t("invite.unusable.body")}
     >
       <AuthActions>
         <Link className={buttonVariants()} to="/login">
@@ -162,6 +180,9 @@ const hasAccount = (data: unknown): data is AcceptSteps["password"] =>
   ((data as { account?: unknown }).account === "existing" ||
     (data as { account?: unknown }).account === "new");
 
+const inviteGone = (error: unknown) =>
+  isApiError(error, "INVITE_EXPIRED") || isApiError(error, "INVITE_USED");
+
 /** The refusal of an invite's password while passwords are closed. */
 const passwordClosed = (error: unknown) =>
   isApiError(error, "FORBIDDEN") &&
@@ -173,7 +194,13 @@ const passwordClosed = (error: unknown) =>
  * into the flow's stored input, so a reload on the second step asks for it
  * again.
  */
-function AcceptFlow({ token }: { readonly token: string }) {
+function AcceptFlow({
+  token,
+  invited,
+}: {
+  readonly token: string;
+  readonly invited: Invited;
+}) {
   const { t } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
@@ -202,9 +229,7 @@ function AcceptFlow({ token }: { readonly token: string }) {
   const [retried, setRetried] = useState(false);
   const closedId = useId();
   // Kept apart from the mutation, which is reset so the password goes too.
-  const [ended, setEnded] = useState<
-    "INVITE_EXPIRED" | "INVITE_USED" | undefined
-  >();
+  const [ended, setEnded] = useState(false);
 
   const accept = useMutation<
     unknown,
@@ -234,8 +259,7 @@ function AcceptFlow({ token }: { readonly token: string }) {
     } catch (error) {
       // Detach the observer so gcTime 0 drops the failed attempt.
       accept.reset();
-      if (isApiError(error, "INVITE_EXPIRED")) setEnded("INVITE_EXPIRED");
-      else if (isApiError(error, "INVITE_USED")) setEnded("INVITE_USED");
+      if (inviteGone(error)) setEnded(true);
       // Passwords were closed and this page had not heard: ask again, so the
       // steps give way to the providers.
       else if (passwordClosed(error)) void methods.refetch();
@@ -243,15 +267,18 @@ function AcceptFlow({ token }: { readonly token: string }) {
     }
   };
 
-  const signUp = useProviderStart(token, setEnded);
+  const signUp = useProviderStart(token, () => setEnded(true));
 
-  if (ended === "INVITE_EXPIRED") return <InviteUnusable why="expired" />;
-  if (ended === "INVITE_USED") return <InviteUnusable why="used" />;
+  if (ended) return <InviteUnusable />;
+  const title = t("invite.invited.title", {
+    workspace: invited.workspace_name,
+  });
+  const forWhom = t("invite.invited.email", { email: invited.email_hint });
   // While passwords are closed an invite sets none, whoever it is for: the
   // providers are the only way in, at whichever step the answer arrived.
   if (methods.data?.password === "emergency_only") {
     return (
-      <AuthPage title={t("invite.title")}>
+      <AuthPage title={title} description={forWhom}>
         {/* Taking the place of steps someone was in, it takes the keyboard
             their field gave up and is read with its reason. */}
         <StepHeading
@@ -297,8 +324,15 @@ function AcceptFlow({ token }: { readonly token: string }) {
 
   return (
     <AuthPage
-      title={t("invite.title")}
-      description={funnel.step === "account" ? t("invite.intro") : undefined}
+      title={title}
+      description={
+        <>
+          {forWhom}
+          {funnel.step === "account" ? (
+            <span className="mt-2 block">{t("invite.intro")}</span>
+          ) : null}
+        </>
+      }
     >
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the handler only watches focus from the controls inside */}
       <div className="contents" onFocus={() => setTouched(true)}>
@@ -374,10 +408,7 @@ export const INVITE_FLOW_KEY = "ap.inviteFlow";
  * the account, with the invite's address and role. The flow calls it, above
  * its steps, so the account choices are held with the provider buttons.
  */
-function useProviderStart(
-  token: string,
-  onEnded: (code: "INVITE_EXPIRED" | "INVITE_USED") => void,
-) {
+function useProviderStart(token: string, onEnded: () => void) {
   const { client } = useWerft();
   const [held, leaveFor] = useLeave();
 
@@ -409,8 +440,7 @@ function useProviderStart(
         return authorization_url;
       }),
     onError: (error) => {
-      if (isApiError(error, "INVITE_EXPIRED")) onEnded("INVITE_EXPIRED");
-      else if (isApiError(error, "INVITE_USED")) onEnded("INVITE_USED");
+      if (inviteGone(error)) onEnded();
     },
   });
 

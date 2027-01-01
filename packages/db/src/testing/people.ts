@@ -15,7 +15,7 @@ import {
 import { sql } from "drizzle-orm";
 import { createPostgresTeamStore } from "../access-control/member-teams.ts";
 import type { Database } from "../queries.ts";
-import { users, workspaces } from "../schema.ts";
+import { workspaces } from "../schema.ts";
 import { joinFixtureTeam } from "./fixture-team.ts";
 import { fixtureRelease } from "./spec-pins.ts";
 
@@ -26,14 +26,13 @@ export async function person(
   role: WorkspaceRole,
   userId: string = randomUUID(),
 ): Promise<Caller> {
-  await db.insert(users).values({
-    id: userId,
-    email: `${userId}@example.invalid`,
-    passwordHash: "argon2id$placeholder",
-    displayName: role,
-  });
   // Named columns, as in fixtureTeam: a database migrated only part way has
   // not got the newest ones.
+  await db.execute(
+    sql`INSERT INTO users (id, email, password_hash, display_name)
+        VALUES (${userId}, ${`${userId}@example.invalid`},
+          'argon2id$placeholder', ${role})`,
+  );
   await db.execute(
     sql`INSERT INTO memberships (workspace_id, user_id, role)
         VALUES (${workspaceId}, ${userId}, ${role})`,

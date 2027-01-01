@@ -44,8 +44,8 @@ export type UsageCardProps = UsageCardViews & {
   readonly className?: string | undefined;
 };
 
-// A usage card's table, its column heads and rows answer to the mockup's
-// slot names, the ones scripts/verify/design-compare.mjs reads.
+// A usage card's table, its column heads and rows answer to the slot
+// names of the ui package's Table.
 export const TABLE_SLOT = { "data-slot": "table" } as const;
 export const HEAD_SLOT = { "data-slot": "table-head" } as const;
 export const ROW_SLOT = { "data-slot": "table-row" } as const;

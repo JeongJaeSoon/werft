@@ -82,8 +82,7 @@ API=http://127.0.0.1:3000
 (umask 077 && set -C && jq -j '.accept_path | sub("^/bootstrap#setup="; "")' admin-link.json >admin-setup-token)
 ```
 
-3. Make the content to send. `<admin-email>` is the address you gave the command. `<workspace-slug>` is up to 64 lowercase letters, digits, and `-`.
-
+3. Make the content to send. `<admin-email>` is the address you gave the command.
 ```bash
 (umask 077 && set -C && jq -n \
   --rawfile token admin-setup-token \
@@ -91,10 +90,9 @@ API=http://127.0.0.1:3000
   --arg email '<admin-email>' \
   --arg name '<admin-name>' \
   --arg workspace '<workspace-name>' \
-  --arg slug '<workspace-slug>' \
   '{setup_token: [REDACTED] | rtrimstr("\n")), email: $email,
     password: [REDACTED] | rtrimstr("\n")), display_name: $name,
-    workspace_name: $workspace, workspace_slug: $slug}' >admin-bootstrap.json)
+    workspace_name: $workspace}' >admin-bootstrap.json)
 ```
 
 It makes no file if one of the same name exists. If a command failed and left an empty file, delete it and try again.

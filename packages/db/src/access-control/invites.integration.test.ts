@@ -285,6 +285,7 @@ integration("invite store on PostgreSQL", () => {
     if (issued.outcome !== "created") throw new Error(issued.outcome);
     expect(await store.peekInvite(hashOf(token))).toEqual({
       outcome: "pending",
+      workspaceId: ws,
       email: "fresh@example.invalid",
       existingUser: null,
     });
@@ -337,6 +338,7 @@ integration("invite store on PostgreSQL", () => {
     const { token } = await issue(acting(ws, owner), existing.email);
     expect(await store.peekInvite(hashOf(token))).toEqual({
       outcome: "pending",
+      workspaceId: ws,
       email: existing.email,
       existingUser: {
         id: existing.userId,

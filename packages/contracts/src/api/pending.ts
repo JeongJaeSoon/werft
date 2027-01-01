@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { apiName } from "../domain/api-name.ts";
+import { lateWorkSchema } from "../domain/late-work.ts";
 import {
   ENDING_ASKED_AS_VALUES,
   ENDING_CAUSE_VALUES,
@@ -289,6 +290,9 @@ export const endingNoticeItemSchema = z.object({
   ended_at: timestampSchema,
   // For an owner who cannot see the session; else empty.
   work_kinds: z.array(z.enum(UNCONFIRMED_WORK_KIND_VALUES)),
+  // What was confirmed since; absent before any was, and for an owner who
+  // cannot see the session.
+  late_work: lateWorkSchema.optional(),
   // Of `saves_failing` in a session the caller sees: whether a push to GitHub
   // can keep the work. Absent from an older server.
   pushable: z.boolean().optional(),

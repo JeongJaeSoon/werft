@@ -485,6 +485,23 @@ describe("the operator's commands, when nobody gets in", () => {
     ]);
   });
 
+  test("open, a primary owner who made their password with a link closes password sign-in themselves", async () => {
+    await dropPassword(owner);
+    expect(await close()).toEqual({ outcome: "no_password" });
+    const { outcome, tokenHash } = await issue(owner);
+    expect(outcome).toBe("issued");
+    expect(await close()).toEqual({ outcome: "no_password" });
+    expect(await useLink(tokenHash)).toMatchObject({ outcome: "reset" });
+    expect(await stands()).toMatchObject({ passwordLogin: "on", ready: true });
+    expect(await close()).toMatchObject({ outcome: "changed" });
+    expect(await stands()).toMatchObject({
+      passwordLogin: "emergency_only",
+      userId: owner,
+      ready: true,
+    });
+    expect([await signsIn(owner), await signsIn(other)]).toEqual([true, false]);
+  });
+
   test("a link used by someone who is the primary owner no more does not bring the sign-in back to them", async () => {
     await close();
     const { tokenHash } = await issue(owner);

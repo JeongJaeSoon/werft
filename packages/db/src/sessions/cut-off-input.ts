@@ -872,7 +872,8 @@ async function stoppedBackground(
     .limit(1);
   if (before === undefined || before.attemptId === null) return null;
   // By the attempt that ran the turn, whose events the index holds apart:
-  // what later turns wrote is neither read nor in the way.
+  // what later turns wrote is neither read nor in the way. One the server wrote
+  // for a worker that was gone has no source_sequence, and so comes first.
   const recent = tx
     .select({
       type: events.type,
@@ -885,7 +886,6 @@ async function stoppedBackground(
       and(
         eq(events.sessionId, turn.sessionId),
         eq(events.attemptId, before.attemptId),
-        isNotNull(events.sourceSequence),
       ),
     )
     .orderBy(desc(events.sourceSequence))

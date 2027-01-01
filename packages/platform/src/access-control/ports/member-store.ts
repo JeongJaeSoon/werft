@@ -1,4 +1,8 @@
-import type { AdmissionState, SessionStatus } from "@werft-ai/contracts";
+import type {
+  AdmissionState,
+  MemberReplaced,
+  SessionStatus,
+} from "@werft-ai/contracts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import { refusals, type UnrecordedAllow } from "./decision-log.ts";
 import type { ActingManager, MemberRecord } from "./identity-store.ts";
@@ -42,6 +46,8 @@ export type SetAccessResult =
   | { outcome: "elsewhere" }
   /** Enabling: a sign-in provider says their account with it is off. */
   | { outcome: "company_account_off" }
+  /** Enabling: a new account has their email or a sign-in of theirs. */
+  | { outcome: MemberReplaced }
   // What `memberVerdict` refuses.
   | { outcome: "self_protected" | "account_disabled" }
   | { outcome: "actor_inactive" };
@@ -77,8 +83,11 @@ export type SeenAccount = { slackUserId: string; deactivated: boolean };
 export type MemberAccessNotice =
   /** `agents`: the names of those left with no active manager. */
   | { how: "disabled"; invites: number; agents: string[] }
-  /** Only their sign-ins ended: the workspace cannot do without them. */
-  | { how: "blocked" }
+  /**
+   * Only their sign-ins ended: the workspace cannot do without them.
+   * `primary_owner`: only as they are that, another owner can sign in.
+   */
+  | { how: "blocked"; primary_owner?: true }
   /** Nothing ended: another Slack account of theirs is not deactivated. */
   | { how: "still_in" };
 

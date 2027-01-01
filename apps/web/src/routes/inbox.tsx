@@ -1131,6 +1131,7 @@ function EndingDetail({ ending }: { readonly ending: EndingNoticeItem }) {
           sessionId: ending.session_id,
           endedAt: new Date(ending.ended_at).toLocaleString(locale),
           kinds: ending.work_kinds,
+          late: ending.late_work,
           pushable: ending.pushable,
         })}
       </p>

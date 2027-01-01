@@ -135,6 +135,7 @@ export type RuntimeHooks = {
   allowRules?: () => Promise<readonly string[]>;
   allowRulesLeftOut?: (count: number) => void;
   privateRepositories?: () => Promise<readonly string[]>;
+  privateRepositoriesLeftOut?: (count: number) => void;
   /** True as a tool call ends: the turn ends there (`RuntimeHostDeps`). */
   endsTurn?: () => boolean;
   /** What goes under a shell command's result (`RuntimeHostDeps`). */

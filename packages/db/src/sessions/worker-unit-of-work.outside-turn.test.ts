@@ -1011,6 +1011,29 @@ describe("the next turn's input after an idle worker stopped background work", (
     },
   );
 
+  test("starts with the line where the worker went with the work and said nothing", async () => {
+    const sessionId = await sessionWith(A);
+    await turn(sessionId, 1, "completed", A);
+    const { attemptId } = fenceOf(sessionId, A);
+    await db
+      .update(sessions)
+      .set({
+        executionId: `exec-${attemptId}`,
+        checkpointPendingReason: "background_writer",
+        checkpointPendingAttemptId: attemptId,
+      })
+      .where(eq(sessions.id, sessionId));
+    await append(fenceOf(sessionId, A), [engineEvent(1, "still at it")]);
+    await work().confirmExecutionGoneAtomic({
+      executionId: `exec-${attemptId}`,
+      now: AT,
+    });
+
+    expect(await delivered(sessionId, 2, B)).toBe(
+      `${NEW_WORKER_LINE}\n\n${stoppedBackgroundLine([], true)}\n\nturn 2`,
+    );
+  });
+
   test("is the turn's own input when nothing was stopped, or when a turn has run since", async () => {
     const plain = await sessionWith(A);
     await turn(plain, 1, "completed", A);

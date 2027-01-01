@@ -6,6 +6,7 @@ import {
   SLACK_CHANNEL_THREAD_TS,
   WERFT_PROGRESS_TOOL,
 } from "@werft-ai/contracts";
+import { createPostgresWorkerUnitOfWork } from "@werft-ai/db";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   AGENT,
@@ -18,7 +19,8 @@ import {
   type Work,
 } from "../testing/after-turn-threads.ts";
 
-const { query, work, turn, write, passes } = afterTurnThreads(migratedPGlite);
+const { query, work, turn, write, passes, db } =
+  afterTurnThreads(migratedPGlite);
 // Several passes each, over every thread there is.
 setDefaultTimeout(60_000);
 
@@ -648,6 +650,32 @@ describe("work that ends with no word of its end", () => {
     },
   );
 
+  test("a turn that ended well stands done, though work of an earlier asker was stopped while it ran", async () => {
+    const at = await work();
+    await leavesWork(at);
+    await nextTurn(at, "completed");
+    await write(
+      at,
+      2,
+      [
+        [
+          "system",
+          {
+            type: "system",
+            subtype: "background_tasks_stopped",
+            commands: ["npm test"],
+            reason: "asker_gone",
+          },
+        ],
+      ],
+      null,
+    );
+    await answers(at, said("Here it is."));
+    await saved(at);
+    await passes();
+    expect(await progress(at)).toBe(DONE);
+  });
+
   test("what its worker stopped once it had said that none was left is told as left on", async () => {
     const at = await work();
     await leavesWork(at);
@@ -694,5 +722,112 @@ describe("work that ends with no word of its end", () => {
     await session(at, "admission_state = 'recovery_required'");
     await passes();
     expect(await progress(at)).not.toContain(GOING as string);
+  });
+});
+
+describe("a worker that went with the work and said nothing of it", () => {
+  /** The execution is seen gone, in a session with a save to go on from. */
+  async function lost(at: Work) {
+    await query(
+      `INSERT INTO checkpoints (session_id, revision, manifest_ref,
+         manifest_sha256) VALUES ($1, 0, 'ref', 'sha')`,
+      [at.session],
+    );
+    await session(
+      at,
+      `checkpoint_revision = 0, runtime_spec = '{}', spec_source = '{}',
+       spec_source_digest = 'sha', spec_digest = 'sha'`,
+    );
+    await query(
+      "UPDATE turns SET delivery_started_at = created_at WHERE session_id = $1",
+      [at.session],
+    );
+    await createPostgresWorkerUnitOfWork(db()).confirmExecutionGoneAtomic({
+      executionId: "exe-1",
+      now: new Date(),
+    });
+    const { rows } = await query<{ pending: string | null }>(
+      "SELECT checkpoint_pending_reason AS pending FROM sessions WHERE id = $1",
+      [at.session],
+    );
+    expect(rows).toEqual([{ pending: null }]);
+  }
+  const notices = async (at: Work) =>
+    (
+      await query<{ text: string }>(
+        `SELECT body ->> 'text' AS text FROM slack_outbox
+         WHERE session_link_id = $1 AND kind = 'model_notice'`,
+        [at.link],
+      )
+    ).rows.map(({ text }) => text);
+
+  test("is told to whoever asked, and the message says that it stopped", async () => {
+    await query(
+      `INSERT INTO linked_accounts (id, workspace_id, user_id, provider,
+         external_tenant, external_user_id, status, verified_via, verified_at)
+       VALUES (gen_random_uuid(), $1, $2, 'slack', 'T0AFTER', 'U0ASKER',
+         'active', 'slack_oidc', now())`,
+      [WORKSPACE, PERSON],
+    );
+    const at = await work();
+    await leavesWork(at);
+    await lost(at);
+    expect(await passes()).toEqual([]);
+    expect(await progress(at)).toBe(HALTED);
+    expect(await notices(at)).toEqual([
+      "<@U0ASKER> 배경 작업이 끝나기 전에 멈췄습니다. 다시 필요하면 띄워 달라고 요청해 주세요.",
+    ]);
+  });
+
+  test("is told with the words held until then, where there are any", async () => {
+    const at = await work();
+    await leavesWork(at);
+    await says(at, { running: true }, said("Shard 1 passed."));
+    await passes();
+    await lost(at);
+    expect(await passes()).toEqual(inThread(at, "Shard 1 passed."));
+    expect(await lastReply(at)).toBe(`${CUT}\n\nShard 1 passed.`);
+    expect(await progress(at)).toBe(HALTED);
+    expect(await notices(at)).toEqual([]);
+  });
+
+  test("is told where what was said before had gone out at once", async () => {
+    const at = await work();
+    await leavesWork(at);
+    await says(at, { running: true }, tellsPart, said("Which one?"));
+    await passes();
+    await lost(at);
+    expect(await passes()).toEqual([]);
+    expect(await progress(at)).toBe(HALTED);
+    expect(await notices(at)).toHaveLength(1);
+  });
+
+  test.each<[string, Said[], { running?: boolean }, string]>([
+    ["all of it had ended", [], {}, DONE],
+    ["only what was left on ran", [tells], { running: true }, LEFT_ON],
+  ])("is not told where %s", async (_what, events, background, stands) => {
+    const at = await work();
+    await leavesWork(at);
+    await says(at, background, ...events, said("All of it passed."));
+    await passes();
+    await lost(at);
+    expect(await passes()).toEqual([]);
+    expect(await progress(at)).toBe(stands);
+    expect(await notices(at)).toEqual([]);
+  });
+
+  test("is not told again where its worker had said that it stopped the work", async () => {
+    const at = await work();
+    await leavesWork(at);
+    await stoppedFor("seat_handover")(at);
+    await session(
+      at,
+      `checkpoint_pending_reason = 'background_writer',
+       checkpoint_pending_attempt_id = '${attemptOf(at, 1)}'`,
+    );
+    await lost(at);
+    await passes();
+    expect(await progress(at)).toBe(HALTED);
+    expect(await notices(at)).toEqual([]);
   });
 });

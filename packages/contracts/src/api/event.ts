@@ -129,8 +129,10 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   // before an idle exit, by command name (stoppedBackgroundCommands), with
   // `reason: "seat_handover"` when it was stopped early for a waiting person,
   // `"worker_change"` when it was so that a new worker takes the next turn,
-  // `"turn_interrupted"` when it went with a turn that was interrupted. The
-  // control plane stores STOPPED_BY_PERSON_FIELD beside a wrong reason.
+  // `"turn_interrupted"` when it went with a turn that was interrupted,
+  // `"asker_gone"` when whoever asked for it may not ask any more. The
+  // control plane stores STOPPED_BY_PERSON_FIELD beside a wrong reason, and
+  // writes the event itself, `"worker_gone"`, for a worker that did not.
   "background_tasks_stopped",
   // Paths a restored checkpoint left out (unrestoredPathsOf).
   "workspace_paths_not_restored",

@@ -137,6 +137,30 @@ API は `S3_BUCKET` と `AWS_REGION`（AWS でなければ `AWS_ENDPOINT_URL` �
 
 **まだ整理していない checkpoint がある間は bucket を変えません。** DB に checkpoint があるのに bucket が空だと、API は起動しません。LocalStack を使う試験設置（`INSTALLATION_PROFILE=test`）でだけ、`CHECKPOINT_OBJECTS_LOST=forget` で失った checkpoint をあきらめて起動できます。終わっていないセッションは `recovery_required` になります。
 
+運用の設置では、まず `S3_BUCKET` が正しいかを確かめ、バックアップがあれば[復元します](/run-server/self-hosting/backup-and-restore)。bucket の中身を本当に失い、戻す方法がないときだけ、次のようにあきらめて起動します。
+
+<Callout type="warn" title="あきらめた checkpoint は元に戻せません">
+  終わっていないセッションは、保存した作業ファイルと会話の文脈を失います。
+</Callout>
+
+Kubernetes では API を止め、object store の設定が同じ reconciler でコマンドを実行します。
+
+```bash
+kubectl -n werft get deploy werft-api   # note READY before scaling down
+kubectl -n werft scale deploy/werft-api --replicas=0
+kubectl -n werft get pods -l app.kubernetes.io/component=api   # expect no pods
+kubectl -n werft exec deploy/werft-reconciler -- bun run apps/control-host/src/cli/forget-lost-checkpoints.ts
+kubectl -n werft scale deploy/werft-api --replicas=<api-replicas>
+```
+
+| 出力 | すること |
+| --- | --- |
+| `recovery_required <セッション ID>` | [復旧の決定](/sessions/lifecycle#recovery-decision)で `start_fresh` か `close` を送ります。もう一度開くことはできません |
+| `unchanged <セッション ID>` | ありません |
+| `still holds object versions` | bucket に object が残っているため、何も変えていません。失われていないので、設定と権限を確かめます |
+
+role を分けた設置では、このコマンドを実行する間だけ reconciler に `s3:ListBucketVersions` を付けます。
+
 ## 確認 [#확인]
 
 ### XFS の確認 [#켜졌는지-확인하기]

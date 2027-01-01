@@ -202,6 +202,8 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
   stallAfterSec: number | undefined;
   /** The repositories' `start` lines, told with every poll. */
   startCommands: string[] = [];
+  /** The ended turns every beat says to stop the work of. */
+  stopWorkOf: string[] | undefined;
   /** Set to answer every poll, and record each finalize, the way the gateway does for a session past its cost limit. */
   overBudget = false;
   private draining = false;
@@ -662,6 +664,9 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
       lease_remaining_ms: this.options.leaseTtlMs,
       auth_revision: this.authRevision,
       control_pending: this.control !== null || this.attachOrders.length > 0,
+      ...(this.stopWorkOf === undefined
+        ? {}
+        : { stop_work_of: this.stopWorkOf }),
     };
   }
 
