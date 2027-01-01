@@ -7,7 +7,11 @@ import {
   scopesForRole,
   TURN_EMERGENCY_STOPPED_REASON,
 } from "@werft-ai/contracts";
-import { callerFor, createPendingRequestService } from "@werft-ai/platform";
+import {
+  callerFor,
+  createPendingRequestService,
+  type SurfaceOutboxBody,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -48,6 +52,7 @@ import {
 } from "./schema.ts";
 import { cleanupKeepOf } from "./sessions/cleanup-keep.ts";
 import { closeWithoutSurface } from "./sessions/close-participation.ts";
+import { withNoticeNow } from "./surface/person-notices.ts";
 import { slackPeopleKinds } from "./surface/schema-slack-people.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
@@ -401,6 +406,50 @@ describe("a console session's parked turn", () => {
     expect(said("last", w.requester)).toBe(CALL_DM);
     const channels = new Set((await w.rows()).map((row) => row.channelId));
     expect([...channels].sort()).toEqual(["U0ADM", "U0REQ"]);
+  });
+
+  test("[보안] the DM names the work to who is sure to open it as it goes out or is edited, and says the same without it to the others", async () => {
+    const w = await world({ channel: "web", thread: false });
+    await db
+      .update(sessions)
+      .set({ title: "Roll back the release", titleSource: "user" })
+      .where(eq(sessions.id, w.sessionId));
+    await w.parkedAgo(5 * HOUR);
+    await remindParkedGroups(db, ON);
+    const row = (await w.rows()).find(
+      ({ dedupeKey }) => dedupeKey === w.keyOf("first", w.admin),
+    );
+    const { installationId, workspaceId } = row ?? {};
+    if (!row || !installationId || !workspaceId) throw new Error("no DM");
+    const body = row.body as SurfaceOutboxBody;
+    const plain = CALL_DM.replace("An agent", "agent");
+    const named = plain.replace("\n", "\nSession: Roll back the release\n");
+    const said = async () => {
+      const out = { installationId, workspaceId, body };
+      const sent = { ...out, sessionId: w.sessionId };
+      const edited = { ...out, sessionId: null };
+      return [
+        undated((await withNoticeNow(db, sent, true)).body.text),
+        undated((await withNoticeNow(db, edited, false)).body.text),
+      ];
+    };
+    // Slack has not said yet whether they are a member.
+    expect(JSON.stringify(row.body)).not.toContain("Roll back");
+    expect(await said()).toEqual([plain, plain]);
+    await db.insert(slackPeopleKinds).values({
+      installationId,
+      slackUserId: "U0ADM",
+      kind: "member",
+      seenAt: new Date(),
+    });
+    expect(await said()).toEqual([named, named]);
+    await db.insert(sessionShares).values({
+      sessionId: w.sessionId,
+      ownerId: w.workspaceId,
+      workspaceId: w.workspaceId,
+      scope: "private",
+    });
+    expect(await said()).toEqual([plain, plain]);
   });
 
   test("a pass after an outage sends the stage it finds and the park's line, not the stages it missed", async () => {
