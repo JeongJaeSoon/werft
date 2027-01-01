@@ -447,7 +447,13 @@ export class WorkerStartup {
       Promise.all([
         ...(repository === null || own === null
           ? []
-          : [guides.take({ ...repository, own: true }, own, signal)]),
+          : [
+              guides.take(
+                { id: repository.id ?? "own", url: repository.url, own: true },
+                own,
+                signal,
+              ),
+            ]),
         ...others.flatMap(({ id, url, commit: pinned }) => {
           const at = this.fetched.has(id) && (pinned ?? this.fetched.get(id));
           return at
