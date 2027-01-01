@@ -688,6 +688,10 @@ export const memberRowSchema = memberViewSchema
           description:
             "What the member can do about an account that is not taken for theirs by its email, once they are enabled: `connect` it after signing in another way, sign in at most by what they have and connect nothing (`earlier`), or `none`: they have no way to sign in. Null when they have none to connect, unless they are disabled and have no way to sign in.",
         }),
+        has_password: z.boolean().nullable().exactOptional().meta({
+          description:
+            "Where `way_in` is `none`, whether the member has a password, which would let them in to connect an account while password sign-in is open. Null otherwise. Absent from a server older than the field.",
+        }),
       })
       .strict()
       .exactOptional()

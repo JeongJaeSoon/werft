@@ -20,7 +20,6 @@ import {
   memberships,
   users,
 } from "../schema.ts";
-import { insertSystemReceipt } from "../sessions/index.ts";
 import { deletedBy, notDeleted } from "../soft-delete.ts";
 import {
   idsOf,
@@ -161,10 +160,11 @@ export const isSucceeded = async (
  */
 export async function reopen(
   tx: Database,
-  userId: string,
-  { workspaceId, role }: { workspaceId: string; role: string },
+  person: { workspaceId: string; userId: string },
+  role: string,
+  insertSystemReceipt: Parameters<typeof letBackIn>[2],
 ): Promise<{ sessions_released: number } | null> {
-  const person = { workspaceId, userId };
+  const { workspaceId, userId } = person;
   if ((await letBackIn(tx, person, insertSystemReceipt)) === "off") return null;
   await tx
     .insert(memberships)
@@ -179,6 +179,37 @@ export async function reopen(
     .where(eq(users.id, userId));
   const { sessionsReleased } = await releaseSessionsOf(tx, userId, workspaceId);
   return { sessions_released: sessionsReleased };
+}
+
+/** The sign-in a person has now, made where they were only listed under it. */
+export async function signedInBy(
+  tx: Database,
+  input: SaidAccount & {
+    vouchedEmail: string | null;
+    newLoginMethodId: string;
+  },
+  userId: string,
+  returning: boolean,
+): Promise<string> {
+  const { issuer, subject, accountId, vouchedEmail } = input;
+  const [theirs] = await tx
+    .update(loginMethods)
+    .set({ lastLoginAt: DB_NOW, ...(accountId && { accountId }) })
+    .where(and(waysIn(userId, issuer), eq(loginMethods.subject, subject)))
+    .returning({ id: loginMethods.id });
+  if (theirs) return theirs.id;
+  await tx.insert(loginMethods).values({
+    id: input.newLoginMethodId,
+    userId,
+    kind: "oidc",
+    issuer,
+    subject,
+    accountId,
+    emailAtLink: vouchedEmail,
+    lastLoginAt: DB_NOW,
+    ...(returning && { confirmed: false }),
+  });
+  return input.newLoginMethodId;
 }
 
 /** Lets the address go, ahead of the new account that is to have it. */

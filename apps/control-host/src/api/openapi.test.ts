@@ -892,6 +892,7 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/managing-team/review",
         "/v1/invites",
         "/v1/invites/accept",
+        "/v1/invites/check",
         "/v1/invites/{id}",
         "/v1/members",
         "/v1/members/{user_id}",

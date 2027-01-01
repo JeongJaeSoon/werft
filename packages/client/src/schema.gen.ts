@@ -4156,7 +4156,7 @@ export interface paths {
         put?: never;
         /**
          * Invite a person to the workspace
-         * @description The token is returned once and expires in seven days; only its sha256 is stored. Addresses are compared trimmed and lower-cased. Inviting an address that already has a live invite revokes that invite. An address whose membership in the workspace is on, even while its account is suspended, answers 409 ALREADY_EXISTS; a member whose membership is disabled may be invited again, and accepting turns the membership back on. Every invite writes an `invite_member` receipt.
+         * @description The token is returned once and expires in seven days; only its sha256 is stored. Addresses are compared trimmed and lower-cased. Inviting an address that already has a live invite revokes that invite. An address whose membership in the workspace is on, even while its account is suspended, answers 409 ALREADY_EXISTS; the address of a member whose membership is disabled may be invited. Accepting makes a new account with the invite's role, which takes the address, and the disabled one stays as it was; only who signs in by the same provider account with the same address has the disabled one back, with the invite's role. Every invite writes an `invite_member` receipt.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -4189,6 +4189,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/invites/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What an invite link is for, while it can be used
+         * @description The console asks this before it offers to accept. Does not spend the invite. Names the workspace and enough of the invited email for its owner to know it, and nothing else of whom it is for.
+         *
+         *     **Auth:** public; no credential. **Idempotency-Key:** ignored.
+         */
+        post: operations["checkInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/invites/accept": {
         parameters: {
             query?: never;
@@ -4200,7 +4222,7 @@ export interface paths {
         put?: never;
         /**
          * Redeem an invite; sets the session cookie
-         * @description An address with no account gets one with this password. An existing account joins with its current password, which is never changed. The token is spent once; a revoked, replaced or expired token answers 410, and so does one whose sender is not an active owner of the workspace when it is redeemed; an accepted one answers 409. A disabled member who redeems one is enabled again, and their frozen sessions open. Writes an `accept_invite` receipt.
+         * @description Whoever accepts gets a new account with this password, unless the address is that of an account in use: that one joins with its current password, which is never changed. The token is spent once; a revoked, replaced or expired token answers 410, and so does one whose sender is not an active owner of the workspace when it is redeemed; an accepted one answers 409. Writes an `accept_invite` receipt.
          *
          *     **Auth:** public; no credential. **Idempotency-Key:** ignored.
          */
@@ -4354,7 +4376,7 @@ export interface paths {
         put?: never;
         /**
          * Enable a disabled member again
-         * @description Revoked web sessions, personal keys, linked accounts and MCP connections stay revoked: the person signs in and connects them again. Frozen sessions no manager took over open again; stopped turns do not run again. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written), a followed sign-in provider that says their account is off (409 REVISION_CONFLICT, `details.reason_code: company_account_off`). A company account with their address that is not known to be theirs is not linked: they connect it themselves, where they can sign in another way (`company_account.way_in` of the member list). Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).
+         * @description Revoked web sessions, personal keys, linked accounts and MCP connections stay revoked: the person signs in and connects them again. Frozen sessions no manager took over open again; stopped turns do not run again. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written), a member whose email or sign-in an invite took to a new account (409 REVISION_CONFLICT, `details.reason_code: replaced`: that account is the one in use), a followed sign-in provider that says their account is off (409 REVISION_CONFLICT, `details.reason_code: company_account_off`). A company account with their address that is not known to be theirs is not linked: they connect it themselves, where they can sign in another way (`company_account.way_in` of the member list). Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -12634,7 +12656,8 @@ export interface components {
             password: string;
             display_name: string;
             workspace_name: string;
-            workspace_slug: string;
+            /** @description Made from `workspace_name` when left out. */
+            workspace_slug?: string;
         };
         SetupLinkCheckRequest: {
             setup_token: string;
@@ -12660,6 +12683,9 @@ export interface components {
             email: string;
             /** @enum {string} */
             role: "owner" | "member";
+        };
+        CheckInviteRequest: {
+            token: string;
         };
         AcceptInviteRequest: {
             token: string;
@@ -17353,6 +17379,11 @@ export interface components {
                 created_at: string;
             }[];
         };
+        CheckInviteResponse: {
+            workspace_name: string;
+            /** @description The invited email with all but the first letter of the part before the `@` left out, such as `k***@example.com`. */
+            email_hint: string;
+        };
         AcceptInviteResponse: {
             /** Format: uuid */
             user_id: string;
@@ -17457,7 +17488,7 @@ export interface components {
                             /** @constant */
                             allowed: false;
                             /** @enum {string} */
-                            reason: "self_protected" | "primary_owner" | "last_owner" | "member_disabled" | "account_disabled" | "company_account_off" | "unchanged";
+                            reason: "self_protected" | "primary_owner" | "last_owner" | "member_disabled" | "account_disabled" | "company_account_off" | "replaced" | "unchanged";
                         };
                         member: {
                             /** @constant */
@@ -17466,7 +17497,7 @@ export interface components {
                             /** @constant */
                             allowed: false;
                             /** @enum {string} */
-                            reason: "self_protected" | "primary_owner" | "last_owner" | "member_disabled" | "account_disabled" | "company_account_off" | "unchanged";
+                            reason: "self_protected" | "primary_owner" | "last_owner" | "member_disabled" | "account_disabled" | "company_account_off" | "replaced" | "unchanged";
                         };
                     };
                     disable: {
@@ -17476,7 +17507,7 @@ export interface components {
                         /** @constant */
                         allowed: false;
                         /** @enum {string} */
-                        reason: "self_protected" | "primary_owner" | "last_owner" | "member_disabled" | "account_disabled" | "company_account_off" | "unchanged";
+                        reason: "self_protected" | "primary_owner" | "last_owner" | "member_disabled" | "account_disabled" | "company_account_off" | "replaced" | "unchanged";
                     };
                     enable: {
                         /** @constant */
@@ -17485,7 +17516,7 @@ export interface components {
                         /** @constant */
                         allowed: false;
                         /** @enum {string} */
-                        reason: "self_protected" | "primary_owner" | "last_owner" | "member_disabled" | "account_disabled" | "company_account_off" | "unchanged";
+                        reason: "self_protected" | "primary_owner" | "last_owner" | "member_disabled" | "account_disabled" | "company_account_off" | "replaced" | "unchanged";
                     };
                     unblock?: {
                         /** @constant */
@@ -17494,11 +17525,20 @@ export interface components {
                         /** @constant */
                         allowed: false;
                         /** @enum {string} */
-                        reason: "self_protected" | "primary_owner" | "last_owner" | "member_disabled" | "account_disabled" | "company_account_off" | "unchanged";
+                        reason: "self_protected" | "primary_owner" | "last_owner" | "member_disabled" | "account_disabled" | "company_account_off" | "replaced" | "unchanged";
                     };
                 };
                 /** @description Since when the member cannot sign in or make a personal API key, though they keep their role: their Slack account or their account with a sign-in provider was deactivated and the workspace cannot do without them. Null when they can. Absent from a server older than the field. */
                 blocked_at?: string | null;
+                /** @description What disabled the member; `disabled_at` says when. Null while they are not disabled. Absent from a server older than the field. */
+                departure?: {
+                    /** @description `manager` when an owner disabled them, `slack` when Slack said their account was deactivated, `login_provider` when a sign-in provider said so of their account with it (`company_account.ended_by` names it). Null for one disabled before Werft kept it. */
+                    ended_by: ("manager" | "slack" | "login_provider") | null;
+                    /** @description The owner who disabled them, by name. Null where nobody pressed it or Werft did not keep it. */
+                    by_name: string | null;
+                    /** @description Whether Slack says the Slack account they had linked is deactivated now: once enabled, they can use the console but not Slack. */
+                    slack_deactivated: boolean;
+                } | null;
                 /** @description What the sign-in providers the workspace follows have to do with the member's access. Absent from a server older than the field. */
                 company_account?: {
                     /** @description The sign-in provider, by name, whose word disabled or blocked the member. Null when something else did. */
@@ -17513,6 +17553,8 @@ export interface components {
                     to_connect: boolean;
                     /** @description What the member can do about an account that is not taken for theirs by its email, once they are enabled: `connect` it after signing in another way, sign in at most by what they have and connect nothing (`earlier`), or `none`: they have no way to sign in. Null when they have none to connect, unless they are disabled and have no way to sign in. */
                     way_in: ("connect" | "earlier" | "none") | null;
+                    /** @description Where `way_in` is `none`, whether the member has a password, which would let them in to connect an account while password sign-in is open. Null otherwise. Absent from a server older than the field. */
+                    has_password?: boolean | null;
                 };
                 /** @description Of a disabled member: the tokens of their own connections that are not known to be revoked at the service. Absent from a server older than the field. */
                 token_revocations?: {
@@ -33269,8 +33311,7 @@ export interface operations {
                  *       "email": "owner@example.com",
                  *       "password": "correct horse battery staple",
                  *       "display_name": "Ada Owner",
-                 *       "workspace_name": "Acme",
-                 *       "workspace_slug": "acme"
+                 *       "workspace_name": "Acme"
                  *     }
                  */
                 "application/json": components["schemas"]["BootstrapRequest"];
@@ -61859,7 +61900,7 @@ export interface operations {
             };
             /**
              * @description - `ALREADY_EXISTS`: A resource with the same identity already exists; the operation names which field must be unique. The address belongs to a member of the workspace; `details` is `{ field: "email", reason_code: "already_member" }`.
-             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. A sign-in provider that is followed keeps whoever has the address out: `details.reason_code` is `company_account_off` when their account there is off, or `address_stays` when the address stays with an account here and the provider gives it to another account now, with whose it is in `details.member_name`.
+             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. A sign-in provider that is followed keeps whoever has the address out: `details.reason_code` is `company_account_off`.
              */
             409: {
                 headers: {
@@ -62003,6 +62044,135 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "INVITE_USED";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    checkInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "token": "the-part-of-the-link-after-token"
+                 *     }
+                 */
+                "application/json": components["schemas"]["CheckInviteRequest"];
+            };
+        };
+        responses: {
+            /** @description The invite can still be accepted. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "workspace_name": "Acme",
+                     *       "email_hint": "a***@example.com"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["CheckInviteResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `INVITE_EXPIRED`: The invite was revoked, replaced by a newer one, or has expired. Ask for a new invite. The invite is unknown, expired, revoked, replaced or already accepted; which of them is not said. */
+            410: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "INVITE_EXPIRED";
+                        };
+                    };
+                };
+            };
+            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            /** @description - `RATE_LIMITED`: Too many requests; wait for `Retry-After` and retry. More than 30 of these requests from one client network (an IPv4 address or an IPv6 /64) within a minute, whatever they answered (`Retry-After` is the time left). */
+            429: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "RATE_LIMITED";
                         };
                     };
                 };

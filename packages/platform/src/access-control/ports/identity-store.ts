@@ -497,6 +497,7 @@ export type MemberRowRecord = MemberRecord & {
   toConnect: boolean;
   /** What they can do about such an account once they are on. */
   wayBackIn: WayBackIn | null;
+  hasPassword: boolean;
   /** What `token_revocations` of the list says, for a disabled member. */
   tokenRevocations: MemberTokenRevocation[];
   assignedAgents: { id: string; name: string; via: "user" | "team" }[];
@@ -564,8 +565,9 @@ export const roleRefusal = refusals<ChangeRoleResult["outcome"]>({
 export type InvitePeek =
   | {
       outcome: "pending";
+      workspaceId: string;
       email: string;
-      /** Null when no account has this email. */
+      /** Null when nobody who is in has this email. */
       existingUser: { id: string; passwordHash: string } | null;
     }
   | { outcome: "expired" | "used" | "unknown" };

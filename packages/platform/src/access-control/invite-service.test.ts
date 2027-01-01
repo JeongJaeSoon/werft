@@ -283,6 +283,7 @@ describe("invite service", () => {
             ? [
                 {
                   ...MEMBER_ROW,
+                  departure: null,
                   membershipDisabled: false,
                   accountDisabled: false,
                   primaryOwner: true,
@@ -293,6 +294,7 @@ describe("invite service", () => {
                   unlinkedFromProvider: "Hanbit SSO",
                   toConnect: true,
                   wayBackIn: "none",
+                  hasPassword: true,
                   tokenRevocations: [REVOCATION],
                   assignedAgents: [],
                   teams: [],
@@ -331,6 +333,7 @@ describe("invite service", () => {
             unlinked_from: "Hanbit SSO",
             to_connect: true,
             way_in: "none",
+            has_password: true,
           },
         }),
       ],

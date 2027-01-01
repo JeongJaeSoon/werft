@@ -64,7 +64,6 @@ import {
   listedAsMember,
   listedAsOneIn,
   listedOff,
-  waysIn,
   workspaceToJoin,
 } from "./company-accounts.ts";
 import { webSessionExpiry } from "./login-sessions.ts";
@@ -100,6 +99,7 @@ import {
   ownerOfSignIn,
   passSignIn,
   reopen,
+  signedInBy,
   signInOfOneOff,
   succeed,
 } from "./successions.ts";
@@ -1053,18 +1053,9 @@ const inviteExpiredWhileWaiting = new TxSignal("invite_expired_while_waiting");
  */
 async function takeInvite(
   tx: Database,
-  input: Pick<
-    InviteSignUpInput,
-    | "issuer"
-    | "subject"
-    | "accountId"
-    | "vouchedEmail"
-    | "newUserId"
-    | "newLoginMethodId"
-    | "receiptId"
-    | "requestId"
-    | "session"
-  > & { displayName: string },
+  input: Omit<InviteSignUpInput, "inviteId" | "name" | "provider"> & {
+    displayName: string;
+  },
   invite: {
     id: string;
     email: string;
@@ -1087,7 +1078,10 @@ async function takeInvite(
     signIn === formers.address &&
     input.vouchedEmail === invite.email;
   const userId = returning ? signIn : input.newUserId;
-  const back = returning ? await reopen(tx, userId, { workspaceId, role }) : {};
+  const person = { workspaceId, userId };
+  const back = returning
+    ? await reopen(tx, person, role, receiptWrites.insertSystemReceipt)
+    : {};
   if (back === null) return "gone";
   if (!returning) {
     if (formers.address !== null) await giveAddress(tx, formers.address);
@@ -1152,34 +1146,6 @@ async function takeInvite(
     role,
     expiresAt,
   };
-}
-
-/** The sign-in a person has now, made where they were only listed under it. */
-async function signedInBy(
-  tx: Database,
-  input: Parameters<typeof takeInvite>[1],
-  userId: string,
-  returning: boolean,
-): Promise<string> {
-  const { issuer, subject, accountId, vouchedEmail } = input;
-  const [theirs] = await tx
-    .update(loginMethods)
-    .set({ lastLoginAt: DB_NOW, ...(accountId && { accountId }) })
-    .where(and(waysIn(userId, issuer), eq(loginMethods.subject, subject)))
-    .returning({ id: loginMethods.id });
-  if (theirs) return theirs.id;
-  await tx.insert(loginMethods).values({
-    id: input.newLoginMethodId,
-    userId,
-    kind: "oidc",
-    issuer,
-    subject,
-    accountId,
-    emailAtLink: vouchedEmail,
-    lastLoginAt: DB_NOW,
-    ...(returning && { confirmed: false }),
-  });
-  return input.newLoginMethodId;
 }
 
 /** The live invite for the address a provider vouches for, held; the oldest. */

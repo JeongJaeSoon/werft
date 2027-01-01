@@ -283,6 +283,7 @@ async function peekInvite(
   }
   return {
     outcome: "pending",
+    workspaceId: row.invite.workspaceId,
     email: row.invite.email,
     existingUser:
       row.userId === null ||
@@ -713,6 +714,7 @@ export function createPostgresInviteStore(db: Database): InviteStore {
           membershipDisabledAt: memberships.disabledAt,
           userDisabledAt: users.disabledAt,
           blockedAt: memberships.blockedAt,
+          hasPassword: sql<boolean>`${users.passwordHash} IS NOT NULL`,
           endedByProvider: sql<string | null>`(
             SELECT p.display_name FROM login_providers p
             WHERE p.id = ${memberships.endedByProviderId}
@@ -809,6 +811,7 @@ export function createPostgresInviteStore(db: Database): InviteStore {
             primaryOwner,
             blockedAt,
             endedByProvider,
+            hasPassword: row.hasPassword,
             offAtProvider: off.get(row.userId) ?? null,
             newCompanyAccount: anew.has(row.userId),
             unlinkedFromProvider: apart.get(row.userId) ?? null,
