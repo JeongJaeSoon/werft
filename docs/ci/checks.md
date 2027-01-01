@@ -272,7 +272,7 @@ gh run list --workflow ci.yml --event pull_request --status success --limit 100 
 | `shard_test_minutes` | 7 분 | integration shard의 시험 단계(junit 총 시간). 가장 느린 shard가 5분 30초쯤이 되게 나누고(`--target 330`), 같은 job이 run마다 1분 안팎 흔들려 1분 30초를 더 둔다 |
 | `run_test_minutes` | 240 분 | 모든 시험 파일의 시간을 더한 값. 12-24에서 12-27 사이에 시험은 48% 늘었지만 새 파일이 새 shard로 나뉘어, 파일 하나나 shard 하나를 보는 줄에는 드러나지 않았다. 2026-12-27에 약 200분이었다(run 52129760689). 같은 시험도 run마다 10%쯤 흔들리므로 20%를 더 둔다. 넘으면 늘어난 파일을 먼저 줄이고, 그래도 넘으면 이 값과 shard를 함께 다시 정한다 |
 | `integration_file_seconds` | 330 초 | shard의 목표 시간과 같다. 이보다 긴 파일은 shard를 늘려도 짧아지지 않으므로 나눈다 |
-| `unit_file_seconds` | 120 초 | DB, bucket, Docker, server, process를 띄우지 않는 파일(아래 분류). 가장 긴 것은 저장소의 모듈을 모두 불러 보는 `module-load`의 조각(60~100초)이다 |
+| `unit_file_seconds` | 120 초 | DB, bucket, Docker, server, process를 띄우지 않는 파일(아래 분류). 가장 긴 것은 저장소의 모듈을 모두 불러 보는 `module-load`의 조각 여섯(하나에 45~80초)이다 |
 | `unit_part_minutes` | 10 분 | dispatch(`only=check`)와 web만 바꾼 PR의 단위 part. run 50998782480에서 part 다섯이 3.9~9.5분(가장 긴 것이 `unit: slow tests`)이었다. 가장 긴 part가 지금보다 길어지면 넘는다 |
 | `e2e_shard_minutes` | 10 분 | e2e는 PR에서 돌지 않지만 main과 dispatch의 길이를 붙잡는다 |
 | `kind_job_minutes` | 20 분 | `k8s-smoke`. kind cluster와 image 빌드가 대부분이다. 2026-12-22 PR run 12번에서 13.2~16.2분이었다 |
