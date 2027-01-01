@@ -32,7 +32,7 @@ import {
   mentionsOnItem,
   moveMention,
   settleMention,
-  writingOrder,
+  writtenBefore,
 } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { githubMentions, sessions, turns } from "../schema.ts";
@@ -95,6 +95,7 @@ async function worksOf(
     session_id: string;
     agent_id: string;
     owner_id: string;
+    has_it: boolean;
     stands: Exclude<MentionHolder["stands"], "hidden">;
   }>(
     await db.execute(sql`
@@ -109,10 +110,11 @@ async function worksOf(
       ORDER BY has_it DESC, started_at DESC`),
   );
   return await Promise.all(
-    rows.map(async ({ session_id: sessionId, agent_id, owner_id, stands }) => ({
+    rows.map(async ({ session_id: sessionId, stands, ...row }) => ({
       sessionId,
-      agentId: agent_id,
-      stands: (await sessionOutOfSight(db, owner_id, sessionId))
+      agentId: row.agent_id,
+      hasPart: row.has_it,
+      stands: (await sessionOutOfSight(db, row.owner_id, sessionId))
         ? "hidden"
         : stands,
     })),
@@ -227,9 +229,7 @@ export function createMentionStoreWith(
             mentionsOnItem(mention),
             eq(githubMentions.workspaceId, mention.workspaceId),
             inArray(githubMentions.state, ["waiting", "working"]),
-            sql`${writingOrder(sql.raw('"github_mentions"'))}
-              < (SELECT me.called_at, me.comment_id, me.id
-                FROM ${githubMentions} me WHERE me.id = ${mention.id}::uuid)`,
+            writtenBefore(mention),
           ),
         );
       const seen = await Promise.all(
@@ -273,6 +273,7 @@ export function createMentionStoreWith(
         .limit(limit);
       return due.map(({ row, ...turn }) => ({
         ...turn,
+        heard: row.heard,
         mention: mentionOf(row),
       }));
     },

@@ -16,6 +16,7 @@ import {
   createPostgresGitHubGateStore,
   createPostgresPullRequests,
   createPostgresSessionAttributionStore,
+  createPostgresSessionPushes,
   createPostgresSessionStops,
   createPostgresTurnInterrupts,
   type Database,
@@ -45,7 +46,7 @@ import {
   type MentionJudged,
   type SessionServiceError,
 } from "@werft-ai/platform";
-import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { wireMentionAnswer, wireMentions } from "../wiring/github-mentions.ts";
 import { wireGitHubWork } from "../wiring/github-work.ts";
 import { testCatalog } from "./catalog.ts";
@@ -64,6 +65,9 @@ export const GITHUB_REPOSITORY = 77;
 const APP = { id: 1, login: `${SLUG}[bot]`, isBot: true };
 /** What the check for secrets finds in a text here. */
 export const HELD_TEXT = "(held by the check)";
+/** The branch of each pull request, and the commit `main` is on. */
+const HEAD = "fix/login";
+export const MAIN = "b".repeat(40);
 
 export type Person = { id: number; login: string; isBot: boolean };
 type Permission = Awaited<ReturnType<GitHubMentionApi["permissionOfAccount"]>>;
@@ -86,6 +90,13 @@ export function fakeGitHub() {
     if (failing.has(what)) throw new GitHubCallError(what, 502, null);
   };
   const pull = { headSha: "a".repeat(40) };
+  /** What each commit that `main` has not was built on. */
+  const builtOn = new Map<string, readonly string[]>([[pull.headSha, [MAIN]]]);
+  const commits = (...on: string[]) => {
+    const sha = randomBytes(20).toString("hex");
+    builtOn.set(sha, on);
+    return sha;
+  };
   /** The commits merges were asked of GitHub for. */
   const merges: string[] = [];
 
@@ -165,7 +176,7 @@ export function fakeGitHub() {
         number,
         state: "open",
         mergedAt: null,
-        head: "fix/login",
+        head: HEAD,
         headSha: pull.headSha,
         base: "main",
         title: "Fix login timeout",
@@ -175,6 +186,18 @@ export function fakeGitHub() {
       },
     }),
     findPullRequestForBranch: async () => null,
+    getBranchHead: async () => ({ commitSha: MAIN, treeSha: MAIN }),
+    async parentsSince(_: string, head: string) {
+      const found = new Map<string, readonly string[]>();
+      const take = (sha: string) => {
+        const on = builtOn.get(sha);
+        if (on === undefined || found.has(sha)) return;
+        found.set(sha, on);
+        on.forEach(take);
+      };
+      take(head);
+      return found;
+    },
     // GitHub merges the commit the request names, or nothing.
     async mergePullRequest({ sha }: { sha: string }) {
       merges.push(sha);
@@ -253,9 +276,12 @@ export function fakeGitHub() {
     permissions,
     failing,
     head: () => pull.headSha,
-    /** A commit is pushed to each pull request's branch. */
-    pushes() {
-      pull.headSha = randomBytes(20).toString("hex");
+    /** A commit on those, which no branch has yet. */
+    commits,
+    /** `sha`, or else one more commit, is each pull request's head now. */
+    pushes(sha = commits(pull.headSha)) {
+      pull.headSha = sha;
+      return sha;
     },
     /** All that is written there becomes older by `ms`. */
     ages(ms: number) {
@@ -612,6 +638,46 @@ export async function mentionWorld(db: Database) {
         body,
       );
     },
+    /**
+     * The session's agent pushes a commit to the pull requests' branch in its
+     * last turn, or `sha`. Unless `known`, what GitHub made of it is not.
+     */
+    async pushes(sessionId: string, sha?: string, known = true) {
+      const previous = github.head();
+      const commit = github.pushes(sha);
+      const [last] = await db
+        .select({ sequence: turns.sequence })
+        .from(turns)
+        .where(eq(turns.sessionId, sessionId))
+        .orderBy(desc(turns.sequence))
+        .limit(1);
+      const push = {
+        ownerId: workspaceId,
+        sessionId,
+        turnId: String(last?.sequence),
+        requestId: randomUUID(),
+        actor: {} as never,
+        repositoryId: REPOSITORY,
+        policyApproval: null,
+        policyFields: null,
+        command: { ref: `refs/heads/${HEAD}`, previous, commit },
+      };
+      const records = createPostgresSessionPushes(db);
+      const id = await records.begin(push);
+      await records.end({
+        ...push,
+        id,
+        outcome: {
+          state: "pushed",
+          remoteUrl: "https://github.com/acme/api",
+          remoteRef: push.command.ref,
+          previousCommit: previous,
+        },
+        unknown: !known,
+        reason: null,
+      });
+      return commit;
+    },
     /** Merging is on, for the agent and in the workspace. */
     async mayMerge() {
       const features = { ...GITHUB_FEATURES_NONE, merge: true };
@@ -717,7 +783,7 @@ export const savePullRequest = (
     number,
     url: `https://github.com/acme/api/pull/${number}`,
     title: "Fix login timeout",
-    head: "fix/login",
+    head: HEAD,
     base: "main",
     created: true,
     githubRepositoryId: GITHUB_REPOSITORY,

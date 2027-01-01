@@ -28,7 +28,7 @@ import type {
   MentionDecision,
   MentionJudged,
 } from "./mention-decision.ts";
-import { createMentionLater } from "./mention-later.ts";
+import { createMentionLater, heardOf } from "./mention-later.ts";
 import {
   mentionMaterial,
   type WritersThere,
@@ -65,8 +65,6 @@ const FAILED_AGAIN_MS = 15_000;
 const FAILURES_TOLD = 8;
 /** What asks for work is not begun later than this after it was written. */
 const CALL_KEPT_MS = 24 * 60 * 60_000;
-/** Past this a merge is done only on what it was asked for on. */
-const MERGE_FRESH_MS = 60 * 60_000;
 /** About a day of tries at the longest wait between two. */
 const TRIES_OF_A_DAY = CALL_KEPT_MS / (FAILED_AGAIN_MS * 2 ** 5);
 const TURNS_CONFIRMED = 100;
@@ -144,8 +142,9 @@ type Chosen =
   | { is: "unknown" }
   | { is: "unclear"; rest: string };
 
-const atWork = ({ stands }: MentionHolder) =>
-  stands === "open" || stands === "busy";
+/** Whether its work there may be stopped: what it does elsewhere is not. */
+const atWork = ({ stands, hasPart }: MentionHolder) =>
+  hasPart && (stands === "open" || stands === "busy");
 
 /** Whether what failed is GitHub's, and may well pass. */
 const passes = (error: unknown): boolean =>
@@ -168,9 +167,8 @@ export function createMentionPass(deps: MentionPassDeps) {
   const { saidAfter, callsOff } = createMentionLater({ store });
   const now = deps.now ?? (() => new Date());
   const soon = (ms: number) => new Date(now().getTime() + ms);
-  const calledFor = ({ calledAt }: GitHubMention) =>
-    now().getTime() - +calledAt;
-  const tooLate = (mention: GitHubMention) => calledFor(mention) > CALL_KEPT_MS;
+  const tooLate = ({ calledAt }: GitHubMention) =>
+    now().getTime() - +calledAt > CALL_KEPT_MS;
   /**
    * What a model decided of a comment, by all people wrote of it: one whose
    * answer could not be posted is not decided on again.
@@ -351,23 +349,6 @@ export function createMentionPass(deps: MentionPassDeps) {
     });
 
   /**
-   * A merge asked for a while ago is done only where nothing was pushed since:
-   * kept with the head as it is now, or with none where that may be another.
-   */
-  async function markLate(
-    { mention, api }: MentionWork,
-    { onPullRequest }: GitHubWords,
-  ): Promise<void> {
-    if (calledFor(mention) <= MERGE_FRESH_MS) return;
-    const { id, number, headSha } = mention;
-    const head =
-      onPullRequest && headSha !== null
-        ? (await api.getPullRequest(number)).pullRequest.headSha
-        : null;
-    await store.late(id, head === headSha ? head : null);
-  }
-
-  /**
    * Asked anew just before a turn is queued: a model was asked in between.
    * False where that settled it, or has it looked at once more.
    */
@@ -381,13 +362,12 @@ export function createMentionPass(deps: MentionPassDeps) {
       await store.settle(mention, "not_writer");
       return false;
     }
-    const said = await saidAfter(read, words, writersOf(api));
-    if (said.at(-1)?.nodeId !== later.at(-1)?.nodeId) {
+    const heard = heardOf(await saidAfter(read, words, writersOf(api)));
+    if (heard !== heardOf(later)) {
       await store.again(mention.id, soon(0));
       return false;
     }
-    await markLate(read, words);
-    await store.writerSeen(mention.id);
+    await store.willBegin(mention.id, heard);
     return true;
   }
 
@@ -696,8 +676,8 @@ export function createMentionPass(deps: MentionPassDeps) {
 
   /**
    * Stops what was asked for there before it, of the agent it means or, where
-   * it means none, of each; and what the sessions `there` are doing on it,
-   * wherever that was asked for.
+   * it means none, of each, one it did not wait for among them; and what the
+   * sessions `there` are doing on it, wherever that was asked for.
    */
   async function stop(
     read: Omit<Read, "later">,
@@ -708,6 +688,12 @@ export function createMentionPass(deps: MentionPassDeps) {
     const { mention } = read;
     let done = false;
     let kept = false;
+    if (only !== null) {
+      for (const one of await store.passedBy(mention, only)) {
+        await store.settle(one, "stopped", { agentId: only });
+        done = true;
+      }
+    }
     const meant = async () =>
       (await store.before(mention)).filter(
         ({ agentId }) => only === null || agentId === only,
@@ -737,17 +723,17 @@ export function createMentionPass(deps: MentionPassDeps) {
       }
     }
     const by = agent?.id ?? null;
+    const { onPullRequest } = read.words;
     if (done || (await store.calledOff(mention, only))) {
       if (kept) return tell(read, "some_stopped", "stopped");
       if (only !== null) return tell(read, "stopped", "stopped", by);
       // Of no one agent, so none signs it.
-      const { onPullRequest } = read.words;
       const all = onPullRequest ? "all_stopped" : "all_stopped_issue";
       return tell(read, all, "stopped");
     }
-    return kept
-      ? tell(read, "not_stopped", "failed", by)
-      : tell(read, "nothing_to_stop", "answered", by);
+    if (kept) return tell(read, "not_stopped", "failed", by);
+    const none = onPullRequest ? "nothing_to_stop" : "nothing_to_stop_issue";
+    return tell(read, none, "answered", by);
   }
 
   /**
@@ -897,7 +883,7 @@ export function createMentionPass(deps: MentionPassDeps) {
    * begun. Until GitHub said so the turn is held (`writerUnseen`).
    */
   async function confirm(turn: MentionTurnInLine): Promise<void> {
-    const { mention, sessionId, first, queuedAt } = turn;
+    const { mention, sessionId, first, heard } = turn;
     const work = await workOf(mention);
     if (work === null) {
       return void (await store.withdraw(turn, "repository_off"));
@@ -920,14 +906,11 @@ export function createMentionPass(deps: MentionPassDeps) {
       return void (await store.withdraw(turn, "not_writer"));
     }
     if (words !== null) {
+      // By which ones there are: one may come as the turn's text is made.
       const said = await saidAfter(work, words, writersOf(api));
-      if (
-        tooLate(mention) ||
-        said.some(({ createdAt }) => createdAt > queuedAt)
-      ) {
+      if (tooLate(mention) || heardOf(said) !== heard) {
         return void (await store.withdraw(turn, "again"));
       }
-      await markLate(work, words);
     }
     await store.writerSeen(mention.id, sessionId);
   }

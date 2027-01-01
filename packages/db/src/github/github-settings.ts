@@ -429,7 +429,11 @@ export function createPostgresGitHubGateStore(
           : {
               mention: (row.agentId === null
                 ? null
-                : await mentionWriterOf(db, mentionId, row.agentId)) ?? {
+                : await mentionWriterOf(db, {
+                    sessionId,
+                    mentionId,
+                    agentId: row.agentId,
+                  })) ?? {
                 authorId: 0,
                 permitted: false,
               },

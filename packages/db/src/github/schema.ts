@@ -556,11 +556,8 @@ export const githubMentions = pgTable(
       .defaultNow(),
     /** The pull request's head as it was written; null where not known. */
     headSha: text("head_sha"),
-    /**
-     * Begun long after it was written. A merge is then done for it only on
-     * its own pull request, with `head_sha` kept while that is still its head.
-     */
-    late: boolean().notNull().default(false),
+    /** A hash of which comments after it its turn was made with. */
+    heard: text(),
     /** When GitHub last said that its writer may write to the repository. */
     writerSeenAt: timestamp("writer_seen_at", { withTimezone: true }),
     /** The attempt whose worker was told of it at its claim. */

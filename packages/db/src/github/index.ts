@@ -9,7 +9,7 @@ export {
   mentionsOnItem,
   moveMention,
   settleMention,
-  writingOrder,
+  writtenBefore,
 } from "./github-mentions.ts";
 export {
   agentGitHubSettingsOf,

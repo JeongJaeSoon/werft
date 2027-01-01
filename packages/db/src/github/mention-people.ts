@@ -6,6 +6,7 @@ import {
 import type { GitHubSessionContext, LinkedWriter } from "@werft-ai/platform";
 import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import { turnSubmitter } from "../access-control/index.ts";
+import { pushesForMention } from "../action/index.ts";
 import type { Database } from "../queries.ts";
 import { githubMentions, linkedAccounts, turns } from "../schema.ts";
 import { mentionIdOf } from "../sessions/index.ts";
@@ -65,17 +66,24 @@ export async function mayUseAgent(
   return usage.allowed;
 }
 
-/** Who wrote the mention, and whether a merge or a close may be done for it now. */
+/**
+ * Who wrote the mention the session works for, and whether a merge or a close
+ * may be done for it now. Past an hour a merge is held to what it was asked
+ * for on, whichever turn of it merges and whenever that began.
+ */
 export async function mentionWriterOf(
   db: Database,
-  mentionId: string,
-  agentId: string,
+  {
+    sessionId,
+    mentionId,
+    agentId,
+  }: { sessionId: string; mentionId: string; agentId: string },
 ): Promise<NonNullable<GitHubSessionContext["mention"]> | null> {
   const [mention] = await db
     .select({
       workspaceId: githubMentions.workspaceId,
       authorId: githubMentions.authorId,
-      late: githubMentions.late,
+      late: sql<boolean>`${githubMentions.calledAt} <= now() - interval '1 hour'`,
       headSha: githubMentions.headSha,
       repositoryId: githubMentions.repositoryId,
       number: githubMentions.number,
@@ -93,8 +101,12 @@ export async function mentionWriterOf(
     ...(mention.late
       ? {
           late: {
-            unchanged:
-              headSha === null ? null : { repositoryId, number, headSha },
+            read: headSha === null ? null : { repositoryId, number, headSha },
+            pushes: await pushesForMention(db, {
+              sessionId,
+              mentionId,
+              repositoryId,
+            }),
           },
         }
       : {}),

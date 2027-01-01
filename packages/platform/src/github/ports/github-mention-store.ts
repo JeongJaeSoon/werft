@@ -94,6 +94,8 @@ export type MentionTurnInLine = {
   turnId: number;
   /** What the comment asked for has not begun. */
   first: boolean;
+  /** As `willBegin` was told. */
+  heard: string | null;
   queuedAt: Date;
 };
 
@@ -125,6 +127,8 @@ export type LinkedWriter = {
 export type MentionHolder = {
   sessionId: string;
   agentId: string;
+  /** Its part there is not over: it works on it, or follows it. */
+  hasPart: boolean;
   /** `busy`: a turn is to end first. `stopped`: a person has to act first. */
   stands: "open" | "busy" | "stopped" | "hidden" | "ended";
 };
@@ -220,7 +224,8 @@ export interface GitHubMentionStore {
   due(limit: number): Promise<GitHubMention[]>;
   /**
    * Notes what one not decided on asks for, and says whether it may be decided
-   * on now: a stop that names an agent waits for no call for another one.
+   * on now: a stop that names an agent waits for no call for another one, nor
+   * for any that waits for such a call itself.
    * `named`: the agent it names; `agentId`: the one it would go to now.
    */
   itsTurn(
@@ -233,17 +238,25 @@ export interface GitHubMentionStore {
    */
   before(mention: GitHubMention): Promise<GitHubMention[]>;
   /**
+   * Those written earlier there that name the agent, and that nothing was
+   * decided of: a stop that names it did not wait for them.
+   */
+  passedBy(mention: GitHubMention, agentId: string): Promise<GitHubMention[]>;
+  /**
    * Whether an earlier one there, for `agentId` or with null for any agent,
    * was let go with no word since this one was written.
    */
   calledOff(mention: GitHubMention, agentId: string | null): Promise<boolean>;
-  /** Begun late: with `headSha` when nothing was pushed there since. */
-  late(id: string, headSha: string | null): Promise<void>;
+  /**
+   * A turn is about to be made for it, with the comments after it that
+   * `heard` stands for, as its writer may write to the repository.
+   */
+  willBegin(id: string, heard: string): Promise<void>;
   /**
    * GitHub said just now that its writer may write to the repository, for
    * which a turn in line of `sessionId` was held.
    */
-  writerSeen(id: string, sessionId?: string): Promise<void>;
+  writerSeen(id: string, sessionId: string): Promise<void>;
   /** The turns in line for a mention whose writer was last seen a while ago. */
   turnsDue(limit: number): Promise<MentionTurnInLine[]>;
   /**

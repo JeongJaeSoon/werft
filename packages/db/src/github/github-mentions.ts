@@ -76,7 +76,7 @@ export const mentionOf = (
   const {
     outcome: _outcome,
     answers: _answers,
-    late: _late,
+    heard: _heard,
     writerSeenAt: _writerSeenAt,
     toldAttemptId: _toldAttemptId,
     nextTryAt: _nextTryAt,
@@ -211,25 +211,39 @@ export async function settleMention(
 }
 
 /** In the order they were written: GitHub's times are whole seconds. */
-export const writingOrder = (m: SQL) =>
+const writingOrder = (m: SQL) =>
   sql`(${m}.called_at, ${m}.comment_id, ${m}.id)`;
+
+/** Of the mentions on one issue or pull request, those before this one. */
+export const writtenBefore = ({ id }: Pick<GitHubMention, "id">) =>
+  sql`${writingOrder(sql.raw('"github_mentions"'))}
+    < (SELECT me.called_at, me.comment_id, me.id
+      FROM ${githubMentions} me WHERE me.id = ${id}::uuid)`;
+
+/** `e` is on the issue or pull request of `github_mentions`, and not over. */
+const onItsItem = (e: SQL) => sql`
+  ${e}.github_repository_id = ${githubMentions.githubRepositoryId}
+    AND ${e}.number = ${githubMentions.number}
+    AND ${e}.workspace_id = ${githubMentions.workspaceId}
+    AND ${e}.next_try_at IS NOT NULL`;
 
 /**
  * Whether `github_mentions` waits for an earlier one on its issue or pull
  * request: one nothing was decided of yet, or for one that waits for a
  * session itself, any that does. What a session has is not waited for, so a
  * stop reaches it; nor does a stop that names an agent wait for a call for
- * another one.
+ * another one, or for what was written after such a call and waits for it.
  */
 const afterAnother = sql`EXISTS (
   SELECT 1 FROM ${githubMentions} e
-  WHERE e.github_repository_id = ${githubMentions.githubRepositoryId}
-    AND e.number = ${githubMentions.number}
-    AND e.workspace_id = ${githubMentions.workspaceId}
-    AND e.next_try_at IS NOT NULL
+  WHERE ${onItsItem(sql.raw("e"))}
     AND ((e.state = 'received'
-        AND NOT coalesce(${githubMentions.asksStop}
-          AND ${githubMentions.meantAgentId} <> e.meant_agent_id, false))
+        AND NOT (coalesce(${githubMentions.asksStop}, false)
+          AND ${githubMentions.meantAgentId} IS NOT NULL
+          AND EXISTS (SELECT 1 FROM ${githubMentions} o
+            WHERE ${onItsItem(sql.raw("o"))} AND o.state = 'received'
+              AND o.meant_agent_id <> ${githubMentions.meantAgentId}
+              AND ${writingOrder(sql.raw("o"))} <= ${writingOrder(sql.raw("e"))})))
       OR (e.state = 'waiting' AND ${githubMentions.state} = 'waiting'))
     AND ${writingOrder(sql.raw("e"))} < ${writingOrder(sql.raw('"github_mentions"'))})`;
 
@@ -518,10 +532,27 @@ export function createMentionRows(
       return one !== undefined;
     },
 
-    async late(id, headSha) {
+    async passedBy(mention, agentId) {
+      const rows = await db
+        .select()
+        .from(githubMentions)
+        .where(
+          and(
+            mentionsOnItem(mention),
+            eq(githubMentions.workspaceId, mention.workspaceId),
+            eq(githubMentions.state, "received"),
+            eq(githubMentions.meantAgentId, agentId),
+            eq(githubMentions.asksStop, false),
+            writtenBefore(mention),
+          ),
+        );
+      return rows.map(mentionOf);
+    },
+
+    async willBegin(id, heard) {
       await db
         .update(githubMentions)
-        .set({ late: true, headSha })
+        .set({ heard, writerSeenAt: DB_NOW })
         .where(eq(githubMentions.id, id));
     },
 
@@ -531,9 +562,7 @@ export function createMentionRows(
         .set({ writerSeenAt: DB_NOW })
         .where(eq(githubMentions.id, id));
       // Its worker asks for the turn it was held from.
-      if (sessionId !== undefined) {
-        await notifyAfterCommit(db, "session_events", sessionId);
-      }
+      await notifyAfterCommit(db, "session_events", sessionId);
     },
 
     async writtenThrough(workspaceId, { id, clientId }) {

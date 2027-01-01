@@ -227,6 +227,38 @@ export function mentionCallsOf(deps: {
         throw failed("commits read", error);
       }
     },
+    async parentsSince(base, head, atMost) {
+      const found = new Map<string, string[]>();
+      try {
+        for (let page = 1; ; page += 1) {
+          const { data } = await ask(
+            "GET /repos/{owner}/{repo}/compare/{basehead}",
+            {
+              ...target,
+              basehead: `${base}...${head}`,
+              per_page: GITHUB_PAGE_ITEMS,
+              page,
+              headers,
+            },
+          );
+          const { total_commits: total, commits } = data as {
+            total_commits: number;
+            commits: { sha: string; parents: { sha: string }[] }[];
+          };
+          if (total > atMost) return null;
+          for (const { sha, parents } of commits) {
+            found.set(
+              sha,
+              parents.map((parent) => parent.sha),
+            );
+          }
+          if (found.size >= total) return found;
+          if (page * GITHUB_PAGE_ITEMS >= total) return null;
+        }
+      } catch (error) {
+        throw failed("commit comparison", error);
+      }
+    },
     async permissionOfAccount(accountId) {
       try {
         // By number: a login given up can be another person's by now.

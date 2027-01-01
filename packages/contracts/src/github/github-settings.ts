@@ -143,8 +143,8 @@ export const GITHUB_REFUSAL_VALUES = [
   // A comment on GitHub asked for the turn, and its writer may not do this:
   // no write access to the repository, no linked account or no such agent.
   "mention_not_permitted",
-  // A comment on GitHub asked for the merge over an hour before its turn
-  // began, and the pull request is not as it was then, or may not be.
+  // A comment on GitHub asked for the merge over an hour ago, and the pull
+  // request has new commits that were not pushed for it, or may have.
   "mention_late",
   // A comment on GitHub asked for the turn, and `answer_comment` alone
   // comments in it.

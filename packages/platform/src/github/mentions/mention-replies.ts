@@ -14,6 +14,7 @@ export type MentionReply =
   | "all_stopped_issue"
   | "some_stopped"
   | "nothing_to_stop"
+  | "nothing_to_stop_issue"
   | "not_stopped"
   | "no_answer"
   | "cannot_work"
@@ -36,7 +37,8 @@ const WORDS: Record<UserLocale, Record<MentionReply, string>> = {
     all_stopped_issue: "이 이슈에서 하던 일을 모두 멈췄습니다.",
     some_stopped:
       "일부만 멈췄습니다. 여기서 멈추지 못한 일은 Werft의 세션에서 멈춰 주세요.",
-    nothing_to_stop: "지금 이곳에서 하고 있는 일이 없습니다.",
+    nothing_to_stop: "지금 이 PR에서 하고 있는 일이 없습니다.",
+    nothing_to_stop_issue: "지금 이 이슈에서 하고 있는 일이 없습니다.",
     not_stopped:
       "여기서는 이 일을 멈추지 못했습니다. Werft의 세션에서 멈춰 주세요.",
     no_answer:
@@ -62,7 +64,8 @@ const WORDS: Record<UserLocale, Record<MentionReply, string>> = {
     all_stopped_issue: "All work on this issue has been stopped.",
     some_stopped:
       "Only some of the work here has been stopped. Stop the rest in its session in Werft.",
-    nothing_to_stop: "No work is going on here right now.",
+    nothing_to_stop: "No work is going on for this pull request right now.",
+    nothing_to_stop_issue: "No work is going on for this issue right now.",
     not_stopped:
       "This work could not be stopped from here. Stop it in its session in Werft.",
     no_answer:
@@ -88,7 +91,8 @@ const WORDS: Record<UserLocale, Record<MentionReply, string>> = {
     all_stopped_issue: "この issue で進めていた作業をすべて止めました。",
     some_stopped:
       "一部の作業だけを止めました。ここから止められなかった作業は Werft のセッションで止めてください。",
-    nothing_to_stop: "今ここで進めている作業はありません。",
+    nothing_to_stop: "今このプルリクエストで進めている作業はありません。",
+    nothing_to_stop_issue: "今この issue で進めている作業はありません。",
     not_stopped:
       "ここからはこの作業を止められませんでした。Werft のセッションで止めてください。",
     no_answer:

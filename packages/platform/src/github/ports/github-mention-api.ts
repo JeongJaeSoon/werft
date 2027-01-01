@@ -81,6 +81,15 @@ export interface GitHubMentionReads {
     number: number,
   ): Promise<{ commits: { sha: string; title: string }[]; more: boolean }>;
   /**
+   * The commits `head` has and `base` has not, each with what it was built
+   * on, in git's order. Null for more than `atMost`, or where some are missing.
+   */
+  parentsSince(
+    base: string,
+    head: string,
+    atMost: number,
+  ): Promise<ReadonlyMap<string, readonly string[]> | null>;
+  /**
    * What the account with GitHub's number `accountId` may do in the
    * repository now, whatever it is called by now.
    */

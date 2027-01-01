@@ -79,6 +79,7 @@ const METHODS: Record<
   listNewestWords: "read",
   listReviewWords: "read",
   listCommitTitles: "read",
+  parentsSince: "read",
   permissionOfAccount: "read",
   markSeen: [
     (api) => api.markSeen("item", { number: 7, id: 0 }),

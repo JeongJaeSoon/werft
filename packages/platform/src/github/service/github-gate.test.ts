@@ -1870,14 +1870,14 @@ describe("merge", () => {
       },
     );
 
-    describe("asked for long before its turn began", () => {
+    describe("asked for over an hour ago", () => {
       const here = { repositoryId: "app", number: 7, headSha: MERGE.sha };
-      const late = (unchanged: typeof here | null) => {
+      const late = (read: typeof here | null) => {
         const world = asked();
         world.state.mention = {
           authorId: WRITER,
           permitted: true,
-          late: { unchanged },
+          late: { read, pushes: [] },
         };
         return world;
       };
@@ -1896,13 +1896,13 @@ describe("merge", () => {
 
       test("a merge is done only on the pull request it was written on, unchanged since", async () => {
         await merges(late(here), 7);
-        for (const [unchanged, number] of [
+        for (const [read, number] of [
           [here, 8],
           [{ ...here, repositoryId: "docs-site" }, 7],
           [{ ...here, headSha: "d".repeat(40) }, 7],
           [null, 7],
         ] as const) {
-          expect((await refused(merges(late(unchanged), number))).reason).toBe(
+          expect((await refused(merges(late(read), number))).reason).toBe(
             "mention_late",
           );
         }
@@ -1935,7 +1935,7 @@ describe("merge", () => {
         world.state.mention = {
           authorId: WRITER,
           permitted: true,
-          late: { unchanged: null },
+          late: { read: null, pushes: [] },
         };
         expect(
           (await refused(api?.mergePullRequest(MERGE) ?? Promise.resolve()))

@@ -70,6 +70,7 @@ import {
   createGitHubConnectionResolver,
   type GitHubConnectionResolver,
 } from "./github-connection-resolver.ts";
+import { mergeAsked, onlyItsOwn } from "./late-merge.ts";
 import { privateRepositoriesOf } from "./private-repositories.ts";
 
 /**
@@ -137,25 +138,6 @@ const mentionAsks = ({
 }: GitHubWork): boolean =>
   adminClose !== true &&
   (purpose === "merge" || pullRequestUrl !== undefined || closesOther === true);
-
-/**
- * Whether a merge was asked for too long ago for what it would merge. GitHub
- * merges the commit named to it or nothing, so a later push is not merged.
- */
-const mergesLate = (
-  mention: GitHubSessionContext["mention"],
-  { purpose, merges }: GitHubWork,
-  repositoryId: string | null,
-): boolean => {
-  if (purpose !== "merge" || mention?.late === undefined) return false;
-  const { unchanged } = mention.late;
-  return (
-    unchanged === null ||
-    unchanged.number !== merges?.number ||
-    unchanged.headSha !== merges.sha ||
-    unchanged.repositoryId !== repositoryId
-  );
-};
 
 /**
  * The one place a GitHub credential is issued: a session's work, a new
@@ -455,7 +437,10 @@ export function createGitHubGate(deps: {
       if (context.mention?.permitted === false && mentionAsks(work)) {
         return await refuse("mention_not_permitted");
       }
-      if (mergesLate(context.mention, work, repositoryId)) {
+      if (
+        work.purpose === "merge" &&
+        mergeAsked(context.mention?.late, work, repositoryId) === "refused"
+      ) {
         return await refuse("mention_late");
       }
       if (named === null) return await refuse("repository_not_allowed");
@@ -808,12 +793,27 @@ export function createGitHubGate(deps: {
           "mint_github_token",
         );
       }
+      const asks = connection.mentionApi?.(async () => {}, repo, gitCredential);
       // By GitHub's number of the account, asked just before the write.
       const writesThere = async (accountId: number): Promise<boolean> => {
-        const permission = await connection
-          .mentionApi?.(async () => {}, repo, gitCredential)
-          .permissionOfAccount(accountId);
+        const permission = await asks?.permissionOfAccount(accountId);
         return permission === "admin" || permission === "write";
+      };
+      // GitHub merges the commit named to it or nothing, so nothing pushed
+      // after this is merged.
+      const mergesLate = async ({
+        mention,
+      }: GitHubSessionContext): Promise<boolean> => {
+        const late = mention?.late;
+        const { purpose, merges } = work;
+        if (purpose !== "merge" || late === undefined) return false;
+        const stands = mergeAsked(late, work, repositoryId);
+        if (stands !== "if_its_own") return stands === "refused";
+        return (
+          asks === undefined ||
+          merges === undefined ||
+          !(await onlyItsOwn(late, merges.sha, asks))
+        );
       };
       const api = writes
         ? connection.writeApi(
@@ -827,7 +827,7 @@ export function createGitHubGate(deps: {
               if (!permitted || !(await writesThere(authorId))) {
                 await refuse("mention_not_permitted", {}, now);
               }
-              if (mergesLate(now.mention, work, repositoryId)) {
+              if (await mergesLate(now)) {
                 await refuse("mention_late", {}, now);
               }
             },

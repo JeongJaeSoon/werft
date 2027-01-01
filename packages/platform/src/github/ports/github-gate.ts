@@ -205,7 +205,7 @@ const REFUSAL_MESSAGES: Partial<Record<GitHubRefusal, string>> = {
   mention_not_permitted:
     "Whoever wrote the comment on GitHub may not have this done: it takes write access to the repository, a GitHub account linked in Werft and the use of this agent. Say so in your answer, and do not try again",
   mention_late:
-    "The comment on GitHub that asks for this was written over an hour before its turn began, and the pull request may have changed since. Nothing was merged. Say so in your answer, and that they can call you again if it is still to be merged; do not try again",
+    "The comment on GitHub that asks for this was written over an hour ago, and the pull request has commits since then that you did not push for it, or may have. Nothing was merged. Say in your answer that it was not merged because of new commits, and that they can call you again if it is still to be merged; do not try again",
   answers_comment_only:
     "A comment on GitHub asked for this turn, and `answer_comment` is the only tool that comments on GitHub in it",
 };
@@ -332,19 +332,17 @@ export type GitHubSessionContext = {
    * The turn it runs goes on for a comment on GitHub: GitHub's number of who
    * wrote it, and whether they are linked and may use the agent now. A merge
    * or a close is theirs, whoever first asked for the session's work. `late`:
-   * its turn began long after it was written, and it merges at most the pull
-   * request it is on, at the head it was written on. Null: not known, or
-   * moved on before the turn began.
+   * it was written over an hour ago, and merges at most the pull request it is
+   * on, as that was when it was read (null: not known) or with no more than
+   * its own turns pushed since.
    */
   mention?: {
     authorId: number;
     permitted: boolean;
     late?: {
-      unchanged: {
-        repositoryId: string;
-        number: number;
-        headSha: string;
-      } | null;
+      read: { repositoryId: string; number: number; headSha: string } | null;
+      /** What its turns pushed in the repository, and GitHub took. */
+      pushes: readonly { ref: string; from: string; to: string }[];
     };
   };
   ownerId: string;

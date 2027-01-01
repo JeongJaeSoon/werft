@@ -1697,7 +1697,7 @@ describe("a turn a comment on GitHub asked for", () => {
     test("its writer is asked of where nobody was for half a minute", async () => {
       const { store, mention, turnId } = await inLine();
       expect(await turnsToAsk()).toEqual([turnId]);
-      await store.writerSeen(mention.id);
+      await store.writerSeen(mention.id, first);
       expect(await turnsToAsk()).toEqual([]);
       await db
         .update(githubMentions)

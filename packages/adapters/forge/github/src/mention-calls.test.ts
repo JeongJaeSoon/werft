@@ -133,6 +133,43 @@ describe("what people wrote", () => {
   });
 });
 
+describe("what a commit has that another has not", () => {
+  /** GitHub that has `listed` of `total` commits, each built on the last. */
+  const world = (total: number, listed = total) =>
+    apiWith(({ searchParams }) => {
+      const from = (Number(searchParams.get("page")) - 1) * 100;
+      const commits = Array.from(
+        { length: Math.max(0, Math.min(100, listed - from)) },
+        (_, i) => ({
+          sha: `c${from + i}`,
+          parents: [{ sha: `c${from + i - 1}` }, { sha: "side" }],
+        }),
+      );
+      return Response.json({ total_commits: total, commits });
+    });
+
+  test("is read to the last page, each with what it was built on in git's order", async () => {
+    const { api, asked } = world(101);
+    const parents = await api.parentsSince("a", "b", 500);
+    expect(parents?.size).toBe(101);
+    expect(parents?.get("c100")).toEqual(["c99", "side"]);
+    expect(asked).toEqual([
+      "GET /repos/acme/app/compare/a...b?per_page=100&page=1",
+      "GET /repos/acme/app/compare/a...b?per_page=100&page=2",
+    ]);
+  });
+
+  test("is not known where it is too much, or some are missing", async () => {
+    expect(await world(501).api.parentsSince("a", "b", 500)).toBeNull();
+    expect(await world(101, 90).api.parentsSince("a", "b", 500)).toBeNull();
+  });
+
+  test("a read that failed is no answer", async () => {
+    const down = apiWith(() => new Response(null, { status: 500 }));
+    await expect(down.api.parentsSince("a", "b", 500)).rejects.toThrow();
+  });
+});
+
 describe("what an account may do", () => {
   const world = (login: string, permission: object) =>
     apiWith(({ pathname }) =>

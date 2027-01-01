@@ -495,7 +495,80 @@ describe("stopping", () => {
     await held();
     world.github.comments(PULL, await world.writer(), `${CALL} stop`);
     expect(await world.look()).toMatchObject({ outcome: "answered" });
-    expect(posted()).toEqual([expect.stringContaining("No work is going on")]);
+    world.github.comments(ISSUE, await world.writer(), `${CALL} 멈춰`);
+    await world.look();
+    expect(posted()).toEqual([
+      expect.stringContaining("No work is going on for this pull request"),
+      expect.stringContaining("이 이슈에서 하고 있는 일이 없습니다"),
+    ]);
+  });
+
+  test.each(["멈춰", "/reviewer 멈춰"])(
+    "'%s' leaves what a session whose part there is over does elsewhere, and does not tell of it",
+    async (words) => {
+      const sessionId = await world.opened(teammate.caller, PULL);
+      await db
+        .update(githubWork)
+        .set({ endedAt: new Date(), endReason: "merged", armAt: null })
+        .where(eq(githubWork.sessionId, sessionId));
+      world.github.comments(
+        PULL,
+        await world.writer({ linked: false }),
+        `${CALL} ${words}`,
+      );
+      await world.look();
+      expect((await lastTurn(sessionId)).status).toBe("queued");
+      expect(await world.mentionsOf()).toMatchObject([{ outcome: "answered" }]);
+      expect(posted()).toEqual([
+        expect.stringContaining("이 PR에서 하고 있는 일이 없습니다"),
+      ]);
+    },
+  );
+
+  test("what was asked for there is stopped though that part is over", async () => {
+    const sessionId = await held();
+    await db
+      .update(githubWork)
+      .set({ endedAt: new Date(), endReason: "merged", armAt: null })
+      .where(eq(githubWork.sessionId, sessionId));
+    world.judges(routes());
+    world.github.comments(PULL, teammate, `${CALL} add a test`);
+    await world.look();
+    expect((await lastTurn(sessionId)).status).toBe("queued");
+    world.github.comments(PULL, teammate, `${CALL} 멈춰`);
+    await world.look();
+    expect((await lastTurn(sessionId)).status).toBe("cancelled");
+    expect(posted()).toEqual([expect.stringContaining("모두 멈췄습니다")]);
+  });
+
+  test("a session that only waits for what comes there is stopped too", async () => {
+    const sessionId = await held();
+    await armedWait(db, {
+      workspaceId: world.workspaceId,
+      agentId: world.agentId,
+      sessionId,
+      asker: teammate.caller,
+    } as never);
+    const place = {
+      workspaceId: world.workspaceId,
+      repositoryId: "app",
+      githubRepositoryId: GITHUB_REPOSITORY,
+      number: PULL,
+    };
+    expect((await world.store.holder(place))?.stands).toBe("open");
+    world.github.comments(PULL, teammate, `${CALL} 멈춰`);
+    await world.look();
+    expect((await world.store.holder(place))?.stands).toBe("stopped");
+    expect(posted()).toEqual([expect.stringContaining("모두 멈췄습니다")]);
+  });
+
+  test("where the one that has it is out of sight, the others' work is stopped", async () => {
+    const { first, runs } = await bothWork();
+    await hides(first);
+    expect((await runs())[1]).toBe(true);
+    world.github.comments(PULL, teammate, `${CALL} 멈춰`);
+    expect(await world.look()).toMatchObject({ outcome: "stopped" });
+    expect((await runs())[1]).toBe(false);
   });
 
   /** Reviewer has the pull request and Guest works on it too, both running. */
@@ -585,6 +658,74 @@ describe("stopping", () => {
       (await world.mentionsOf()).map(({ state, outcome }) => outcome ?? state),
     ).toEqual(["stopped", "received", "stopped"]);
     expect((await lastTurn(sessionId ?? "")).status).toBe("cancelled");
+  });
+
+  test.each([
+    ["/reviewer add a test too", "stopped"],
+    ["add a test too", "received"],
+  ] as const)(
+    "nor behind '%s', which waits for that call and is not begun later",
+    async (words, then) => {
+      const guest = await world.agent("Guest");
+      let stuck = true;
+      world.judges(({ agentId }) =>
+        agentId === guest && stuck ? { outcome: "later" } : spawns(),
+      );
+      world.github.comments(PULL, teammate, `${CALL} /reviewer fix this`);
+      const { sessionId } = (await world.look()) ?? {};
+      await runLastTurn(db, sessionId as SessionId);
+      world.github.comments(PULL, teammate, `${CALL} /guest look at it`);
+      await world.look();
+      world.github.comments(PULL, teammate, `${CALL} ${words}`);
+      await world.look();
+      world.github.comments(PULL, teammate, `${CALL} /reviewer stop`);
+      await world.look();
+      const outcomes = async () =>
+        (await world.mentionsOf()).map(
+          ({ state, outcome }) => outcome ?? state,
+        );
+      expect(await outcomes()).toEqual([
+        "stopped",
+        "received",
+        then,
+        "stopped",
+      ]);
+      expect(posted()).toEqual([expect.stringContaining("has been stopped")]);
+      stuck = false;
+      world.github.comments(PULL, teammate, `${CALL} /guest stop`);
+      for (let n = 0; n < 3; n += 1) await world.look();
+      expect((await outcomes())[2]).toBe("stopped");
+      expect(await allSessions()).toHaveLength(1);
+      expect(await world.turnsOf(sessionId ?? "")).toHaveLength(1);
+    },
+  );
+
+  test("naming one where only such a call was asked for, it says that is stopped", async () => {
+    const guest = await world.agent("Guest");
+    world.judges(({ agentId }) =>
+      agentId === guest ? { outcome: "later" } : spawns(),
+    );
+    world.github.comments(PULL, teammate, `${CALL} /guest look at it`);
+    world.github.comments(PULL, teammate, `${CALL} /reviewer fix this`);
+    await world.look();
+    world.github.comments(PULL, teammate, `${CALL} /reviewer stop`);
+    await world.look();
+    expect(posted()).toEqual([expect.stringContaining("has been stopped")]);
+    expect(await allSessions()).toEqual([]);
+  });
+
+  test("a stop for another agent goes by a call that names nobody, which goes on", async () => {
+    await world.agent("Guest");
+    await held();
+    world.judges({ outcome: "later" });
+    world.github.comments(PULL, teammate, `${CALL} look at it`);
+    await world.look();
+    world.github.comments(PULL, teammate, `${CALL} /guest stop`);
+    await world.look();
+    expect(await world.mentionsOf()).toMatchObject([
+      { state: "received", meantAgentId: world.agentId },
+      { outcome: "answered" },
+    ]);
   });
 
   test("the turn it stops is still one a comment asked for while it ends", async () => {
@@ -915,100 +1056,32 @@ describe("a call that is worked on late", () => {
     ]);
   });
 
-  const kept = async () => {
-    const [row] = await world.mentionsOf();
-    return { late: row?.late, headSha: row?.headSha };
-  };
-
-  test("a merge within the hour is judged as it was asked for", async () => {
-    await held();
+  test("so is one that comes as the turn's own text is made", async () => {
     world.judges(routes());
+    const sessionId = await held();
     world.github.comments(PULL, teammate, `${CALL} merge it`);
+    // The pull request's text is read last, for the turn to be told of.
+    const { readWords } = world.github.api;
+    let reads = 0;
+    world.github.api.readWords = async (source, at) => {
+      if (source === "item" && ++reads === 2) {
+        world.github.comments(PULL, teammate, "Never mind, do not merge.");
+      }
+      return await readWords(source, at);
+    };
     await world.look();
-    expect(await kept()).toMatchObject({ late: false });
-  });
-
-  test("past the hour a merge is only for the head it was asked for on", async () => {
-    await held();
-    world.judges(routes());
-    world.github.comments(PULL, teammate, `${CALL} merge it`);
-    await world.read();
-    const { headSha } = await kept();
-    expect(headSha).toEqual(expect.any(String));
-    await world.ages(2 * HOUR);
+    expect(reads).toBe(2);
+    const { sequence, message } = await lastTurn(sessionId);
+    expect(message).not.toContain("Never mind");
+    world.judges({ outcome: "decided", decision: { tool: "no_reply" } });
+    await world.confirm();
+    expect(await lastTurn(sessionId)).toMatchObject({
+      sequence,
+      status: "cancelled",
+    });
     await world.work();
-    expect(await kept()).toEqual({ late: true, headSha });
-  });
-
-  test.each(["before", "after"] as const)(
-    "a commit pushed since, %s it is in line, leaves it none",
-    async (when) => {
-      await held();
-      world.judges(routes());
-      world.github.comments(PULL, teammate, `${CALL} merge it`);
-      await world.read();
-      if (when === "after") await world.work();
-      await world.ages(2 * HOUR);
-      world.github.pushes();
-      if (when === "after") await world.confirm();
-      else await world.work();
-      expect(await kept()).toEqual({ late: true, headSha: null });
-    },
-  );
-
-  describe("once its turn runs, a merge past the hour", () => {
-    /** The turn of one asked for two hours ago runs; the head it names. */
-    async function runs() {
-      await world.mayMerge();
-      const sessionId = await held();
-      world.judges(routes());
-      world.github.comments(PULL, teammate, `${CALL} merge it`);
-      await world.read();
-      const asked = world.github.head();
-      await world.ages(2 * HOUR);
-      await world.work();
-      await world.confirm();
-      await runLastTurn(db, sessionId);
-      const merges = (sha: string, meanwhile?: () => void) =>
-        world.merges(teammate, sessionId, PULL, sha, meanwhile);
-      return { asked, merges };
-    }
-
-    test("is done on the commit it was asked for on, which the request names", async () => {
-      const { asked, merges } = await runs();
-      expect(await merges(asked)).toBe("merged");
-      expect(world.github.merges).toEqual([asked]);
-    });
-
-    test("is not done on a commit pushed by then, and GitHub is not asked", async () => {
-      const { asked, merges } = await runs();
-      world.github.pushes();
-      expect(await merges(world.github.head())).toBe("mention_late");
-      expect(await merges(asked)).toBe("head_moved");
-      expect(world.github.merges).toEqual([]);
-    });
-
-    test("is not done on one pushed just as GitHub is asked", async () => {
-      const { asked, merges } = await runs();
-      const merged = await merges(asked, () => world.github.pushes());
-      expect(merged).toBe("head_moved");
-      // The request named the commit it was for, which GitHub holds it to.
-      expect(world.github.merges).toEqual([asked]);
-    });
-  });
-
-  test("one first read long after it was written has no head to merge", async () => {
-    await held();
-    world.judges(routes());
-    await db.update(githubMentionReads).set({
-      startedAt: new Date(Date.now() - 3 * HOUR),
-      commentsSince: new Date(Date.now() - 3 * HOUR),
-    });
-    world.github.comments(PULL, teammate, `${CALL} merge it`, {
-      createdAt: new Date(Date.now() - 2 * HOUR),
-    });
-    await world.look();
-    expect(await kept()).toEqual({ late: true, headSha: null });
+    expect(String(world.asked.at(-1)?.material)).toContain("Never mind");
+    expect(await world.mentionsOf()).toMatchObject([{ outcome: "no_reply" }]);
   });
 });
 

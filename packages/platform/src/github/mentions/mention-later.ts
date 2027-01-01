@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { GitHubWords } from "../ports/github-mention-api.ts";
 import type {
   GitHubMention,
@@ -13,6 +14,15 @@ const isAfter = (one: GitHubWords, { calledAt, commentId }: GitHubMention) =>
   one.createdAt > calledAt ||
   // GitHub's times are whole seconds.
   (+one.createdAt === +calledAt && one.id > commentId);
+
+/**
+ * Which comments these are, as one short text. By their ids: GitHub's times
+ * are whole seconds, and its clock is not ours.
+ */
+export const heardOf = (said: readonly GitHubWords[]): string =>
+  createHash("sha256")
+    .update(said.map(({ nodeId }) => nodeId).join("\n"))
+    .digest("hex");
 
 /** What was written on an issue or pull request after a comment called there. */
 export function createMentionLater({
