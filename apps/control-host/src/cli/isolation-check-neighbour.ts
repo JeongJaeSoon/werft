@@ -1,5 +1,7 @@
 import { dlopen, FFIType } from "bun:ffi";
 import { isIPv6 } from "node:net";
+import { printError, startProcess } from "@werft-ai/observability";
+import { LOG_SERVICES } from "../role-start.ts";
 import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
 
 /**
@@ -182,8 +184,9 @@ export function isolationCheckNeighbourMain(
 // Without runIoCommand, which loads the database's modules: the check runs this
 // under a time limit, on a Pod that may have little CPU.
 if (import.meta.main) {
+  startProcess({ service: LOG_SERVICES.cli });
   process.exitCode = isolationCheckNeighbourMain(Bun.argv.slice(2), {
-    err: console.error,
+    err: printError,
     kernel: linuxKernel,
     out: console.log,
   });
