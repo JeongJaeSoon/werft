@@ -714,21 +714,31 @@ describe("an agent's memory refusals over the real policy and store", () => {
          body_sha256, scan_status, author_user_id)
        VALUES ($1, 6, 'mine.md', $2::text,
          encode(sha256(convert_to($2::text, 'UTF8')), 'hex'), 'clean', $3)`,
-      [mine, `- use ${token}\n`, ids.member],
+      [mine, `- use ${token}\n${password}\n- end\n`, ids.member],
     );
     await pool.query(
       "UPDATE memory_documents SET current_revision = 6 WHERE id = $1",
       [mine],
     );
-    expect(await write(6, `${head}- three\n`)).toMatchObject({ revision: 7 });
-    for (const [revision, held] of [
-      [6, false],
-      [7, true],
-    ] as const) {
+    /** One of the three texts holds both, and shows neither: all else stays. */
+    const masks = async (
+      revision: number,
+      which: "before" | "after" | "current",
+    ) => {
       const texts = await change(revision);
-      expect(texts.before_has_secret).toBe(held);
-      expect(JSON.stringify(texts).includes(token)).toBe(false);
-    }
+      const shown = texts[which] ?? "";
+      expect([shown.includes(token), shown.includes(setting)]).toEqual([
+        false,
+        false,
+      ]);
+      expect(shown.startsWith("- use ")).toBe(true);
+      expect(shown.endsWith("\n- end\n")).toBe(true);
+      expect(texts.before_has_secret).toBe(which === "before");
+    };
+    await masks(5, "current");
+    await masks(6, "after");
+    expect(await write(6, `${head}- three\n`)).toMatchObject({ revision: 7 });
+    await masks(7, "before");
     const kept = await said(revert(7, 7));
     expect(kept).toMatchObject({ details: { reason_code: "secret" } });
     expect(Bun.inspect(kept).includes(token)).toBe(false);

@@ -116,12 +116,12 @@ async function scene() {
       };
     },
   });
-  const scan = () =>
+  const scan = (linesOf: (body: string) => number[] = memorySecretLines) =>
     scanMemorySecrets(db, {
       rules: RULES,
       budgetMs: 60_000,
       pageSize: 100,
-      linesOf: memorySecretLines,
+      linesOf,
     });
   /** What everybody is sent now, by their name. */
   const sent = async () => {
@@ -341,6 +341,49 @@ test("a name that may be the secret is not said, and past twenty files the rest 
   await s.scan();
   const { owner = [] } = await s.sent();
   expect([owner.length, owner[0]]).toEqual([21, "+2"]);
+  await s.tomorrow();
+  expect(await s.sent()).toEqual({});
+});
+
+test("a notice says no name that looks like a secret, whichever of the lines it is of", async () => {
+  const s = await scene();
+  await s.someone("owner", "owner");
+  const named = (name: string, description = "d") =>
+    `---\nname: ${name}\ndescription: ${description}\n---\n\n- ${token(1)}\n`;
+  const lookAgain = (linesOf?: (body: string) => number[]) =>
+    db
+      .update(memorySecretScans)
+      .set({ rules: "rules-0" })
+      .then(() => s.scan(linesOf));
+  const only = (at: number) => (body: string) =>
+    memorySecretLines(body).filter((line) => line === at);
+
+  // One line is told of, then the other.
+  await s.put({ kind: "everyone" }, "a.md", { body: named("a", token()) });
+  await s.scan(only(3));
+  expect(await s.sent()).toEqual({ owner: ["null 3"] });
+  await lookAgain();
+  expect(await s.sent()).toEqual({ owner: ["null 6"] });
+
+  // Rules that do not find it in the text find it in the name or the path.
+  await s.put({ kind: "everyone" }, "b.md", { body: named(token()) });
+  await s.put({ kind: "everyone" }, `${token()}.md`, { body: named("plain") });
+  await s.put({ kind: "everyone" }, "c.md", { body: named("plain") });
+  await s.scan(only(6));
+  expect(await s.sent()).toEqual({ owner: ["null 6", "null 6", "plain 6"] });
+});
+
+test("lines in no folder that came from a person's own 1:1 alone are told to that person", async () => {
+  const s = await scene();
+  await s.someone("owner", "owner");
+  await s.someone("lead", "member", { inTeam: true });
+  await s.someone("other", "member");
+  const plain = idOf(await s.someone("plain", "member"));
+  const dm = await s.conversation({ personUserId: plain });
+  const by = await s.session({ under: dm, by: plain });
+  await s.put(null, "own.md", { by, body: `- ${token()}\n` });
+  await s.scan();
+  expect(await s.sent()).toEqual({ plain: ["own.md 1"] });
   await s.tomorrow();
   expect(await s.sent()).toEqual({});
 });

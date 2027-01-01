@@ -154,6 +154,13 @@ export type HidingRefused =
   | { outcome: "wrong_state"; state: HiddenConversationState };
 
 export type HideResult = { outcome: "hidden"; hiddenId: string };
+/** It is out of sight already, until its booked deletion, and stays as it is. */
+type HideBooked = {
+  outcome: "booked";
+  hiddenId: string;
+  deleteAfter: Date;
+};
+export type HideOutcome = HideResult | HideBooked | HidingRefused;
 export type HiddenChange = { outcome: "done" } | HidingRefused;
 
 export interface ConversationHidingStore {
@@ -162,9 +169,7 @@ export interface ConversationHidingStore {
    * Hides the conversation with every session opened from it and the copies
    * that go with it (`copyGoesWith`), and stops what runs in them.
    */
-  hide(
-    input: HidingAct & { ref: HidingRef },
-  ): Promise<HideResult | HidingRefused>;
+  hide(input: HidingAct & { ref: HidingRef }): Promise<HideOutcome>;
   /**
    * Brings the conversation back. A copy hidden with it that others bring
    * back stays hidden, as a conversation of its own.

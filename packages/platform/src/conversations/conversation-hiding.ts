@@ -359,6 +359,22 @@ export function createConversationHidingService(deps: {
     ): Promise<HiddenConversationView> {
       const by = await act(caller, "conversation.hide", justification);
       const hidden = await store.hide({ ...by, ref: refOf(conversation) });
+      if (hidden.outcome === "booked") {
+        const row = await store.find({ ...by, hiddenId: hidden.hiddenId });
+        const [view] = row ? await rowViewsOf(caller, [row]) : [];
+        if (view) return view;
+        // It goes with a conversation they may know nothing of.
+        throw new SessionServiceError(
+          "REQUEST_STALE",
+          "This conversation is booked for deletion",
+          undefined,
+          {
+            reason_code: "already_hidden",
+            state: "delete_scheduled",
+            delete_after: hidden.deleteAfter.toISOString(),
+          },
+        );
+      }
       if (hidden.outcome !== "hidden") refuse(hidden, "already_hidden");
       return get(caller, by, hidden.hiddenId);
     },

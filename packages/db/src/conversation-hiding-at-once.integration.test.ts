@@ -127,7 +127,7 @@ integration.each(["a 1:1", "a Slack thread"])("two at once on %s", (kind) => {
     const hidden = await scene();
     const [first, second] = await atOnce(hidden.hide, hidden.book);
     expect(first.outcome).toBe("hidden");
-    expect(second).toEqual(first);
+    expect(second).toEqual(first as typeof second);
     const hiddenId = (await hidden.hiddenId()) as string;
     expect(await stateOf(hiddenId)).toBe("delete_scheduled");
     // It was hidden as the deletion was booked, so that is what it returns to.
@@ -137,8 +137,9 @@ integration.each(["a 1:1", "a Slack thread"])("two at once on %s", (kind) => {
     const booked = await scene();
     const [, late] = await atOnce(booked.book, booked.hide);
     expect(late).toEqual({
-      outcome: "wrong_state",
-      state: "delete_scheduled",
+      outcome: "booked",
+      hiddenId: (await booked.hiddenId()) as string,
+      deleteAfter: expect.any(Date),
     });
   }, 30_000);
 

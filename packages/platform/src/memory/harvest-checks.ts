@@ -3,7 +3,14 @@ import {
   type MemoryHarvestRefusalReason,
   memoryPathSchema,
 } from "@werft-ai/contracts";
-import { type FindSecretsOptions, findSecrets, HIDDEN } from "@werft-ai/system";
+import {
+  checkedAside,
+  type FindSecretsOptions,
+  findSecrets,
+  HIDDEN,
+  REDACTED,
+  replaceSecrets,
+} from "@werft-ai/system";
 import { INSTRUCTION_PATTERNS, nfkc } from "../text-checks.ts";
 
 export type MemoryFileVerdict =
@@ -74,6 +81,16 @@ export function memorySecretLines(
   }
   return [...lines].sort((a, b) => a - b);
 }
+
+/** The texts of memory files with every secret `checkMemoryFile` refuses hidden. */
+export const maskMemorySecrets = (
+  bodies: readonly string[],
+): Promise<string[]> =>
+  checkedAside(() =>
+    bodies.map((body) =>
+      replaceSecrets(body, findSecrets(body, "file"), () => REDACTED),
+    ),
+  );
 
 function instructionFindings(body: string): string[] {
   const found = new Set<string>();

@@ -114,6 +114,25 @@ describe("세션 머리의 [⋯] 메뉴", () => {
     ]);
   });
 
+  test("그 사이 삭제가 예약되었으면 숨겼다고 하지 않고, 삭제 예정인 대화와 삭제하는 때를 보여 준다", async () => {
+    const id = crypto.randomUUID();
+    const row = {
+      ...hiddenRow(id),
+      state: "delete_scheduled",
+      delete_after: "2026-12-20T03:00:00.000Z",
+    };
+    const { history } = at({
+      [HIDING]: told({ may_hide: true }),
+      [`POST ${LIST}`]: () => json(201, row),
+      [`GET ${LIST}/${id}`]: () => json(200, row),
+    });
+    const user = await setupUser();
+    await user.click(await sessionCommand("대화 숨기기"));
+    await screen.findByText(/12월 20일.*삭제/);
+    expect(history.location.pathname).toBe(`/sessions/hidden/${id}`);
+    expect(screen.queryByText(/^대화를 숨겼습니다/)).toBeNull();
+  });
+
   test("숨기지 못하면 그 자리에서 까닭을 말한다", async () => {
     const { history } = at({
       [HIDING]: told({ may_hide: true }),

@@ -61,7 +61,8 @@ const hidingQuery = (client: ApiClient, conversationId: string) =>
 
 /**
  * Hides a conversation and goes where it is brought back: it is out of sight
- * at once, so nothing is asked first.
+ * at once, so nothing is asked first. One whose deletion was booked meanwhile
+ * is shown as that.
  */
 export function useHide(onError: (error: ApiError) => void) {
   const { client } = useWerft();
@@ -76,14 +77,16 @@ export function useHide(onError: (error: ApiError) => void) {
       (await unwrap(
         client.POST("/v1/workspace/hidden-conversations", { body }),
       )) as HiddenConversationView,
-    onSuccess: async ({ id }) => {
-      await navigate({
-        to: "/sessions/hidden",
-        state: (previous) => ({
-          ...previous,
-          hiddenConversations: { hid: id },
-        }),
-      });
+    onSuccess: async ({ id, state }) => {
+      await (state === "delete_scheduled"
+        ? navigate({ to: "/sessions/hidden/$id", params: { id } })
+        : navigate({
+            to: "/sessions/hidden",
+            state: (previous) => ({
+              ...previous,
+              hiddenConversations: { hid: id },
+            }),
+          }));
       void reread();
     },
     onError,

@@ -49,6 +49,9 @@ const standing = (db: Database, of: { workspaceId: string; agentId: string }) =>
   sql`${hasAgentRelation(db, of.workspaceId, sql`m.user_id`, of.agentId, "manager")} AS manager,
     ${workspaceAdmin(db, of.workspaceId, sql`m.user_id`)} AS owner`;
 
+/** A file with those of its lines that are being told of. */
+type FileToTell = { row: FileRow; lines: number[] };
+
 /** Those of the files that the person may change now, as they stand. */
 async function theirFiles(
   db: Database,
@@ -56,7 +59,7 @@ async function theirFiles(
   of: { workspaceId: string; agentId: string; userId: string },
   manages: boolean,
   files: readonly FoundSecretLines[],
-): Promise<FileRow[]> {
+): Promise<FileToTell[]> {
   const viewer = await viewerOf(of.workspaceId, of.userId);
   if (viewer === null || !(manages || viewer.agentIds.includes(of.agentId))) {
     return [];
@@ -82,7 +85,7 @@ async function theirFiles(
     const file = queued.get(row.id);
     const lines = row.secret_lines.filter((line) => file?.lines.includes(line));
     return file?.revision === row.revision && lines.length > 0
-      ? [{ ...row, secret_lines: lines }]
+      ? [{ row, lines }]
       : [];
   });
 }
@@ -91,7 +94,8 @@ async function theirFiles(
  * Queues what `MemberNoticeStore.collectMemorySecrets` says. Of a private
  * channel's folder the agent's managers and the owners who are in the channel
  * now are told, of a person's the person alone, and of any other the agent's
- * managers, or the owners where no manager can be told.
+ * managers, or where none of them can be told, whoever else may change it:
+ * the owners, or the person whose one-to-one conversation alone it is from.
  */
 export async function queueMemorySecretNotices(
   db: Database,
@@ -141,7 +145,16 @@ export async function queueMemorySecretNotices(
           WHERE p.manager OR p.owner OR ${uuidIn(
             sql`p.user_id`,
             files.flatMap(({ user_id }) => user_id ?? []),
-          )}`),
+          )} OR p.user_id IN (SELECT c.person_user_id FROM memory_revisions v
+            JOIN sessions s ON s.id = v.author_session_id
+            JOIN conversations c ON c.id = s.parent_conversation_id
+              AND c.kind = 'dm'
+            WHERE ${uuidIn(
+              sql`v.document_id`,
+              files.flatMap(({ kind, document_id }) =>
+                kind === null ? document_id : [],
+              ),
+            )})`),
       );
       const readers = [];
       for (const { user_id: userId, manager, owner } of people) {
@@ -151,7 +164,7 @@ export async function queueMemorySecretNotices(
         readers.push({
           userId,
           manager,
-          files: new Set(theirs.map(({ id }) => id as string)),
+          files: new Set(theirs.map(({ row }) => row.id as string)),
         });
       }
       for (const file of files) {
@@ -233,16 +246,16 @@ export async function memorySecretsToTell(
         await db.execute(sql`SELECT ${FOLDER_COLUMNS} FROM memory_folders f
           WHERE ${uuidIn(
             sql`f.id`,
-            rows.flatMap(({ folder_id }) => folder_id ?? []),
+            rows.flatMap(({ row }) => row.folder_id ?? []),
           )}`),
       ).map((folder) => [folder.id, folder]),
     );
-    for (const row of rows) {
+    for (const { row, lines } of rows) {
       const folder = folders.get(row.folder_id ?? "");
       kept.push({
         document_id: row.id,
         revision: row.revision,
-        lines: row.secret_lines,
+        lines,
       });
       named.push({
         agent_id: agent.id,
@@ -256,7 +269,7 @@ export async function memorySecretsToTell(
               ? null
               : (teamOf(folder)?.name ?? channelOf(folder)?.name ?? null),
         },
-        lines: row.secret_lines,
+        lines,
       });
     }
   }
@@ -270,14 +283,20 @@ export async function memorySecretsToTell(
   };
 }
 
-/** The file's name; null where it, or what stands by it, may be the secret. */
+/**
+ * The file's name; null where it, or what stands by it, may be the secret,
+ * told of before or not.
+ */
 function nameToTell(row: FileRow): string | null {
   const head = frontMatterLines(row.body);
   if (row.secret_lines.some((line) => line <= head)) return null;
   try {
-    return memorySecretLines(row.path).length > 0
+    const { name } = summaryOf(row);
+    return [name ?? "", row.path].some(
+      (said) => memorySecretLines(said).length > 0,
+    )
       ? null
-      : (summaryOf(row).name ?? row.path);
+      : (name ?? row.path);
   } catch {
     return null;
   }

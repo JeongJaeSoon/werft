@@ -39,9 +39,8 @@ import {
   wouldAllow,
 } from "../access-control/index.ts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
-import { maskFileSecrets } from "../text-checks.ts";
 import { hasFrontMatter } from "./delete-lines.ts";
-import { checkMemoryFile } from "./harvest-checks.ts";
+import { checkMemoryFile, maskMemorySecrets } from "./harvest-checks.ts";
 import type { MemoryHeldReader } from "./memory-refusal-list.ts";
 import type { MemoryReaders } from "./ports/memory-readers.ts";
 
@@ -355,7 +354,7 @@ export function createMemoryFileService(deps: {
       const reader = await readerOf(caller, agentId);
       const made = await store.change(reader, documentId, revision);
       if (made === null) throw NOT_FOUND();
-      const [before, after, current] = await maskFileSecrets([
+      const [before, after, current] = await maskMemorySecrets([
         made.before,
         made.after,
         made.current ?? "",

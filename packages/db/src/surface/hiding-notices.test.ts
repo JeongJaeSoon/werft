@@ -7,7 +7,14 @@ import { type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { linkedAccounts, sessionShares, slackApps } from "../schema.ts";
+import {
+  linkedAccounts,
+  receipts,
+  sessionShares,
+  slackApps,
+  slackMemberNotices,
+} from "../schema.ts";
+import { sessionHidingOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   allowCodeChannels,
@@ -326,6 +333,38 @@ test.each([
     expect(Object.keys(await told()).sort()).toEqual(["Asker", "Owner"]);
   },
 );
+
+test("a person who tries to hide their 1:1 while its deletion is booked is told when it is, changes nothing, and is told once it is called off", async () => {
+  const dm = await hidingDm(db, world);
+  const hiddenId = await book(dm.sessionId);
+  await sendAll();
+  const mine = { ...actIn(world, world.member), hiddenId };
+  const booked = await store.find(mine);
+  const counts = async () => [
+    await db.$count(receipts),
+    await db.$count(slackMemberNotices),
+  ];
+  const before = await counts();
+  expect(
+    await store.hide({
+      ...actIn(world, world.member),
+      ref: { by: "id", id: dm.sessionId },
+    }),
+  ).toEqual({
+    outcome: "booked",
+    hiddenId,
+    deleteAfter: booked?.deleteAfter as Date,
+  });
+  expect(await store.find(mine)).toEqual(booked);
+  expect(await counts()).toEqual(before);
+  await cancel(hiddenId);
+  await db.execute(sql`DELETE FROM slack_member_notices WHERE facts = '{}'`);
+  expect(await told()).toMatchObject({
+    Asker: [["conversation_deletion_cancelled", { returned: true }]],
+  });
+  // As before the booking: in sight, whatever they tried since.
+  expect(await sessionHidingOf(db, dm.sessionId)).toBeNull();
+});
 
 test("the deletion of a session no owner sees is told to who spoke in it and the primary owner, and not to who only reads it", async () => {
   const id = await openedSession(db, world, world.member, null);

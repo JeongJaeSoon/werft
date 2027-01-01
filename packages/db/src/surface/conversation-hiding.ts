@@ -23,6 +23,7 @@ import {
   type DeletionRecords,
   type HiddenChange,
   type HiddenConversationRow,
+  type HideOutcome,
   type HideResult,
   type HidingAct,
   type HidingReader,
@@ -823,7 +824,7 @@ export function createPostgresConversationHiding(
     async hide({ ref, ...act }) {
       const place = await placeOf(act, ref);
       if (place === null) return NOT_THERE.result;
-      return acted<HideResult | HidingRefused>(async (tx, attempt) => {
+      return acted<HideOutcome>(async (tx, attempt) => {
         await lockPlace(tx, place);
         const { row, found } = await lookAt(tx, act, place);
         if (found === null) return NOT_THERE;
@@ -834,6 +835,13 @@ export function createPostgresConversationHiding(
         );
         if (rights.hide !== null) {
           return refused({ outcome: "refused", refusal: rights.hide });
+        }
+        if (row?.state === "delete_scheduled" && row.delete_after !== null) {
+          const deleteAfter = new Date(row.delete_after);
+          return {
+            result: { outcome: "booked", hiddenId: row.id, deleteAfter },
+            records: [],
+          };
         }
         if (row !== null) {
           return refused({ outcome: "wrong_state", state: row.state });
