@@ -74,6 +74,7 @@ import { sessionCarryKo } from "./session-carry.ts";
 import { sessionEmergencyStopKo } from "./session-emergency-stop.ts";
 import { sessionListKo } from "./session-list.ts";
 import { sessionTaskKo } from "./session-task.ts";
+import { settingRowsKo } from "./setting-rows.ts";
 import { settingsKo } from "./settings.ts";
 import { settingsTransferKo } from "./settings-transfer.ts";
 import { sharedChannelsKo } from "./shared-channels.ts";
@@ -276,7 +277,6 @@ export const slackKo = {
   "slack.report.per_step": "단계마다 새 글",
   "slack.report.default": "기본",
   "slack.report.defaultNow": "지금: {mode}",
-  "slack.reportOf": "{channel} 보고 방식",
   "slack.reportSaved":
     "보고 방식을 저장했습니다. 따로 고르지 않은 진행 중인 작업에도 바로 쓰입니다.",
   "slack.reportFailed": "{channel}의 보고 방식을 저장하지 못했습니다. {reason}",
@@ -294,7 +294,6 @@ export const slackKo = {
   "slack.agentAccount.guestUnknown":
     "Slack에서 이 채널에 게스트나 다른 조직 사람이 있는지 확인하지 못해 켜지 않았습니다. 잠시 뒤 다시 시도하세요.",
   "slack.agentAccount.pausedShort": "멈춤",
-  "slack.agentAccount.pausedOf": "멈춤: {channel}에서 멈춘 까닭 보기",
   "slack.agentAccount.paused": "멈춤: 게스트나 다른 조직 사람이 들어왔습니다",
   "slack.agentAccount.pausedAt":
     "{at}부터 멈춤. 게스트와 다른 조직 사람이 모두 나가면 다시 켤 수 있습니다",
@@ -391,8 +390,8 @@ export const slackKo = {
   "slack.botId": "봇 ID",
   "slack.public": "공개",
   "slack.private": "비공개",
-  "slack.off": "꺼짐",
-  "slack.on": "켜짐",
+  "slack.off": "끔",
+  "slack.on": "켬",
   "slack.inUseOf": "{channel}에서 사용",
   "slack.bots": "허용한 봇",
   "slack.botsHint": "선택한 봇이 이 에이전트를 직접 @멘션하면 답합니다.",
@@ -417,7 +416,6 @@ export const slackKo = {
   "slack.botIdInvalid": "U 또는 W로 시작하는 Slack 사용자 ID를 넣으세요.",
   "slack.search": "채널 찾기",
   "slack.privateInvite": "/invite 필요",
-  "slack.joinTroubleOf": "{state}: {channel}의 까닭 보기",
   "slack.joinFailed": "참여 실패",
   "slack.joinFailedWhy":
     "보관된 채널이거나 워크스페이스 정책이 봇의 참여를 막았습니다.",
@@ -536,6 +534,7 @@ export const ko = {
   ...loginDirectoryKo,
   ...loginProvidersKo,
   ...executionLimitsKo,
+  ...settingRowsKo,
   ...budgetZeroKo,
   ...slackApprovalsKo,
   ...auditExportKo,

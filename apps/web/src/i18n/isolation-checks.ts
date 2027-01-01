@@ -16,7 +16,7 @@ export const ko = {
   "isolationChecks.state.recheck": "다시 확인 필요",
   "isolationChecks.checkedAt": "마지막 확인: {time}",
   "isolationChecks.warning": "경고",
-  "isolationChecks.guide": "자세히",
+  "isolationChecks.guide": "문서 보기",
   "isolationChecks.worker.title": "세션의 네트워크",
   "isolationChecks.worker.passed": "막아 둔 곳에 닿지 않았습니다.",
   "isolationChecks.worker.failed":
@@ -79,7 +79,7 @@ export const en: Record<keyof typeof ko, string> = {
   "isolationChecks.state.recheck": "Needs a new check",
   "isolationChecks.checkedAt": "Last checked: {time}",
   "isolationChecks.warning": "Warning",
-  "isolationChecks.guide": "Learn more",
+  "isolationChecks.guide": "Open the docs",
   "isolationChecks.worker.title": "Session network",
   "isolationChecks.worker.passed": "Nothing closed to sessions was reached.",
   "isolationChecks.worker.failed":
@@ -143,7 +143,7 @@ export const ja: Record<keyof typeof ko, string> = {
   "isolationChecks.state.recheck": "再確認が必要",
   "isolationChecks.checkedAt": "最後の確認: {time}",
   "isolationChecks.warning": "警告",
-  "isolationChecks.guide": "詳しく",
+  "isolationChecks.guide": "ドキュメントを開く",
   "isolationChecks.worker.title": "セッションのネットワーク",
   "isolationChecks.worker.passed": "閉じてある場所には届きませんでした。",
   "isolationChecks.worker.failed":

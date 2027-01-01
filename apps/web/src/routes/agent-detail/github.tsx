@@ -663,11 +663,6 @@ function GitHubSettings({
     </Link>
   ) : null;
   const next = settingsLink ?? t("agentGitHub.askAdmin");
-  const onOff = (on: boolean) => (
-    <Text as="span" variant="sub">
-      {t(on ? "agentGitHub.on" : "agentGitHub.off")}
-    </Text>
-  );
   // Turning on fails under the header; turning off, in the danger zone.
   const enableError =
     enabled.update.error && !enabled.confirming && !data.enabled ? (
@@ -788,11 +783,7 @@ function GitHubSettings({
                       ) : undefined
                     }
                     description={t("agentGitHub.baseHint")}
-                    actions={
-                      <Text as="div" variant="meta">
-                        {t("agentGitHub.baseState")}
-                      </Text>
-                    }
+                    status={t("agentGitHub.baseState")}
                   />
                   {FEATURES.map((feature) => {
                     // A server from before a switch answers no option for it.
@@ -815,6 +806,26 @@ function GitHubSettings({
                                 repository.repository ?? repository.url,
                             )
                         : [];
+                    const why = option.reason ? (
+                      <span>
+                        {t(`agentGitHub.featureReason.${option.reason}`)}{" "}
+                        {admin && option.reason === "app_permission_missing"
+                          ? `${t("agentGitHub.appPermissionNext")} `
+                          : null}
+                        {option.reason === "github_host_unsupported"
+                          ? null
+                          : next}
+                      </span>
+                    ) : uninstalled.length > 0 ? (
+                      <span>
+                        {t("agentGitHub.reviewerNotInstalled", {
+                          repositories: uninstalled.join(", "),
+                        })}{" "}
+                        {next}
+                      </span>
+                    ) : undefined;
+                    // One that no longer works can still be turned off.
+                    const shut = !option.available && !on;
                     return (
                       <SettingRow
                         key={feature}
@@ -824,40 +835,26 @@ function GitHubSettings({
                             <Badge variant="amber">
                               {t("agentGitHub.appNotInstalled")}
                             </Badge>
+                          ) : option.reason && on ? (
+                            <Badge variant="amber">
+                              {t("isolationChecks.warning")}
+                            </Badge>
                           ) : undefined
                         }
-                        // A locked feature shows why in place of its hint, so
-                        // every row keeps one detail line.
-                        description={
-                          option.reason ? (
-                            <>
-                              {t(`agentGitHub.featureReason.${option.reason}`)}{" "}
-                              {admin &&
-                              option.reason === "app_permission_missing"
-                                ? `${t("agentGitHub.appPermissionNext")} `
-                                : null}
-                              {option.reason === "github_host_unsupported"
-                                ? null
-                                : next}
-                            </>
-                          ) : uninstalled.length > 0 ? (
-                            <>
-                              {t("agentGitHub.reviewerNotInstalled", {
-                                repositories: uninstalled.join(", "),
-                              })}{" "}
-                              {next}
-                            </>
-                          ) : (
-                            t(`agentGitHub.feature.${feature}Hint`)
-                          )
+                        description={t(`agentGitHub.feature.${feature}Hint`)}
+                        details={shut ? undefined : why}
+                        locked={
+                          shut && why
+                            ? why
+                            : manages
+                              ? undefined
+                              : t("guard.only.agentManager")
                         }
-                        meta={refusalAt(feature)}
-                        status={onOff(on)}
+                        result={refusalAt(feature) ?? undefined}
                         control={
                           <Switch
-                            aria-label={t(`agentGitHub.feature.${feature}`)}
                             checked={on}
-                            disabled={!editable || (!option.available && !on)}
+                            disabled={!editable || shut}
                             aria-disabled={save.isPending || undefined}
                             onCheckedChange={(checked) => {
                               if (

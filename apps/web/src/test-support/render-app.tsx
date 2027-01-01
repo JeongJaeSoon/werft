@@ -59,9 +59,8 @@ export async function appHarness() {
   const { createMemoryHistory } = await import("@tanstack/react-router");
   const { App } = await import("../app.tsx");
   const { createServices } = await import("../services.tsx");
-  const { fakeApi, json, SLACK_APPROVALS, slackApprovals } = await import(
-    "./fake-api.ts"
-  );
+  const { fakeApi, installationConfig, json, SLACK_APPROVALS, slackApprovals } =
+    await import("./fake-api.ts");
   const nothingWaiting: Routes = {
     [WAITING_SESSIONS]: () => json(200, { items: [], next_cursor: null }),
     "GET /v1/pending-requests": () =>
@@ -70,6 +69,8 @@ export async function appHarness() {
     [`GET ${SLACK_APPROVALS}`]: () => json(200, slackApprovals([])),
     "GET /v1/task-proposals": () => json(200, { items: [], next_cursor: null }),
     "GET /v1/assistant": () => json(200, { assistant: null }),
+    // Its rows stand on several of the workspace's screens.
+    "GET /v1/installation-config": () => json(200, installationConfig()),
   };
 
   // `null` leaves the language to the app: stored choice, then the browser.

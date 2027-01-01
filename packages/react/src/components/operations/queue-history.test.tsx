@@ -106,7 +106,7 @@ describe("QueueHistoryChart", () => {
     expect(lines(view.container)).toEqual([2, 2]);
     expect(
       view.getByRole("slider", {
-        name: "지난 24시간의 실행 자리. 지금 쓰는 자리 3, 줄 선 세션 6, 가장 길었던 줄 6.",
+        name: "지난 24시간의 실행 자리. 지금 사용 중인 자리 3, 대기 중인 세션 6, 최대 대기 수 6.",
       }),
     ).toBeTruthy();
     expect(view.container.querySelectorAll("tbody tr")).toHaveLength(24);
@@ -158,10 +158,10 @@ describe("QueueHistoryChart", () => {
       return seats.getAttribute("aria-valuetext");
     };
     expect(press("End")).toBe(
-      `${clock("2026-12-06T23:59:00.000Z")}, 쓰는 자리 3, 줄 선 세션 6, 전체 자리 4`,
+      `${clock("2026-12-06T23:59:00.000Z")}, 사용 중인 자리 3, 대기 중인 세션 6, 전체 자리 4`,
     );
     expect(press("ArrowLeft")).toBe(
-      `${clock("2026-12-06T23:58:00.000Z")}, 쓰는 자리 기록 없음, 줄 선 세션 기록 없음, 전체 자리 기록 없음`,
+      `${clock("2026-12-06T23:58:00.000Z")}, 사용 중인 자리 기록 없음, 대기 중인 세션 기록 없음, 전체 자리 기록 없음`,
     );
     expect(press("Home")).toStartWith(clock("2026-12-06T23:00:00.000Z"));
     view.unmount();
@@ -185,12 +185,12 @@ describe("QueueHistoryChart", () => {
       return text;
     };
     expect(longest({ history: early })).toBe(
-      `가장 길었던 줄 3개 · ${clock("2026-12-06T23:58:00.000Z")}`,
+      `최대 대기 수 3개 · ${clock("2026-12-06T23:58:00.000Z")}`,
     );
     expect(longest({ history: early, span: "day" })).toBe(
-      `가장 길었던 줄 7개 · ${clock("2026-12-06T02:00:00.000Z")}`,
+      `최대 대기 수 7개 · ${clock("2026-12-06T02:00:00.000Z")}`,
     );
-    expect(longest({ history: day([0], 0) })).toBe("가장 길었던 줄 0개");
+    expect(longest({ history: day([0], 0) })).toBe("최대 대기 수 0개");
   });
 
   test("says nothing is recorded yet rather than drawing an empty plot", () => {

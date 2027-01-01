@@ -3,7 +3,6 @@ export const agentSlackKo = {
   "agentSlack.listen.free": "모든 글",
   "agentSlack.listen.mention": "멘션만",
   "agentSlack.listen.off": "듣지 않음",
-  "agentSlack.listen.of": "{channel} 듣기",
   "agentSlack.listen.saved": "듣기를 저장했습니다.",
   "agentSlack.listen.failed":
     "{channel}의 듣기를 저장하지 못했습니다. {reason}",
@@ -52,7 +51,6 @@ export const agentSlackEn: Record<keyof typeof agentSlackKo, string> = {
   "agentSlack.listen.free": "Every message",
   "agentSlack.listen.mention": "Mentions only",
   "agentSlack.listen.off": "Nothing",
-  "agentSlack.listen.of": "What it listens to in {channel}",
   "agentSlack.listen.saved": "Saved what it listens to.",
   "agentSlack.listen.failed":
     "Could not save what it listens to in {channel}. {reason}",
@@ -101,7 +99,6 @@ export const agentSlackJa: Record<keyof typeof agentSlackKo, string> = {
   "agentSlack.listen.free": "すべての投稿",
   "agentSlack.listen.mention": "メンションのみ",
   "agentSlack.listen.off": "聞かない",
-  "agentSlack.listen.of": "{channel} の聞く範囲",
   "agentSlack.listen.saved": "聞く範囲を保存しました。",
   "agentSlack.listen.failed":
     "{channel} の聞く範囲を保存できませんでした。{reason}",

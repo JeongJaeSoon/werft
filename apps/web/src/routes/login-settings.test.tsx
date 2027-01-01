@@ -58,7 +58,7 @@ const routes = (answer: LoginSettingsResponse) => ({
 
 /** What an owner who is not the primary owner reads at the top of the page. */
 const LOCKED_PAGE =
-  "초대받은 사람만 들어오게 하기, 로그인 서비스, 비밀번호 로그인은 프라이머리 오너만 바꿀 수 있습니다";
+  "초대받은 사람만, 로그인 서비스, 비밀번호 로그인은 프라이머리 오너만 바꿀 수 있습니다.";
 /** Why a button is withheld: null when it can be pressed. */
 const withheld = (button: HTMLElement): string | null => {
   if (!(button as HTMLButtonElement).disabled) return null;
@@ -122,7 +122,7 @@ describe("비밀번호 로그인 설정", () => {
     const zone = await dangerZone();
     const password = zone.parentElement;
     const lifetime = (
-      await screen.findByRole("heading", { name: "로그인·API 키 유효 기간" })
+      await screen.findByRole("heading", { name: "유효 기간" })
     ).closest("section")?.parentElement;
     const list = password?.parentElement;
     expect(lifetime?.parentElement).toBe(list);
@@ -439,11 +439,11 @@ describe("비밀번호 로그인 설정", () => {
 
 describe("로그인·API 키 유효 기간", () => {
   const lifetimeRow = async (kind: keyof CredentialLifetimes) => {
-    await screen.findByRole("heading", { name: "로그인·API 키 유효 기간" });
-    return document.querySelector(`[data-lifetime=${kind}]`) as HTMLElement;
+    await screen.findByRole("heading", { name: "유효 기간" });
+    return document.getElementById(kind) as HTMLElement;
   };
   const applyButton = () =>
-    screen.findByRole("button", { name: "만료일 없는 키에 적용" });
+    screen.findByRole("button", { name: "만료일 없는 키 적용" });
   const nonGets = <T extends { method: string }>(calls: T[]) =>
     calls.filter((call) => call.method !== "GET");
   const waiting: CredentialLifetimeApplyPreview = {
@@ -479,14 +479,13 @@ describe("로그인·API 키 유효 기간", () => {
       "개인 API 키365일변경",
       "에이전트 키제한 없음변경",
     ]);
-    expect(document.querySelectorAll("[data-lifetime]")).toHaveLength(3);
     const pill = (await lifetimeRow("agent_key_max_days")).querySelector(
       "[data-no-maximum]",
     );
     expect(pill?.textContent).toBe("제한 없음");
     // The danger zone still ends the page.
     const apply = await screen.findByRole("heading", {
-      name: "이미 있는 키에도 적용",
+      name: "기존 키에 적용",
     });
     expect(
       apply.compareDocumentPosition(await dangerZone()) &
@@ -512,7 +511,7 @@ describe("로그인·API 키 유효 기간", () => {
     );
     let dialog = await screen.findByRole("dialog");
     const days = within(dialog).getByRole("spinbutton", {
-      name: "가장 긴 유효 기간(일)",
+      name: "최대 유효 기간(일)",
     });
     expect((days as HTMLInputElement).value).toBe("365");
     await user.clear(days);
@@ -538,7 +537,7 @@ describe("로그인·API 키 유효 기간", () => {
     );
     expect(dialog.textContent).toContain("따로 끝이 없습니다");
     // No day count stands beside "no maximum".
-    expect(within(dialog).queryByRole("spinbutton")).toBe(null);
+    expect(within(dialog).queryByRole("spinbutton") === null).toBe(true);
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     await screen.findByText("로그인 유효 기간을 저장했습니다.");
     expect(nonGets(api.calls).map((call) => call.body)).toEqual([
@@ -563,12 +562,12 @@ describe("로그인·API 키 유효 기간", () => {
       },
     });
     const area = (
-      await screen.findByRole("heading", { name: "이미 있는 키에도 적용" })
+      await screen.findByRole("heading", { name: "기존 키에 적용" })
     ).closest("section") as HTMLElement;
     await waitFor(() =>
-      expect(area.textContent).toContain("만료일 없는 키 2개"),
+      expect(area.textContent).toContain("개인 API 키2개 · 마지막 사용"),
     );
-    expect(area.textContent).toContain("만료일 없는 키 1개 · 쓴 기록 없음");
+    expect(area.textContent).toContain("에이전트 키1개 · 사용 기록 없음");
     expect(area.textContent).not.toContain("운영자");
     expect(area.textContent).toContain("30일 뒤에 만료");
     const user = await setupUser();
@@ -618,7 +617,7 @@ describe("로그인·API 키 유효 기간", () => {
     const button = await applyButton();
     expect(withheld(button)).toBe("만료일 없는 키가 없습니다.");
     const area = button.closest("section") as HTMLElement;
-    expect(area.textContent).toContain("만료일 없는 키 없음");
+    expect(area.textContent).toContain("개인 API 키없음");
     expect(area.textContent).toContain("제한 없음이라 적용하지 않습니다");
     expect(nonGets(api.calls)).toHaveLength(0);
   });

@@ -5,7 +5,6 @@ import {
   SettingRow,
   SettingsSection,
   StatusText,
-  Text,
   Link as TextLink,
 } from "@werft-ai/ui";
 import type { ReactNode } from "react";
@@ -135,13 +134,13 @@ function WorkerRow({ check }: { readonly check: WorkerCheck }) {
       state={check.state}
       checkedAt={check.checked_at}
       warns={check.node_ports.length > 0}
+      says={t(WORKER_WORDS[check.state], {
+        names: namesOf(t, check.reached),
+      })}
     >
-      <Line>
-        {t(WORKER_WORDS[check.state], {
-          names: namesOf(t, check.reached),
-        })}{" "}
-        {check.state === "passed" ? null : guide("isolation-verdict")}
-      </Line>
+      {check.state === "passed" ? null : (
+        <Line>{guide("isolation-verdict")}</Line>
+      )}
       {check.node_ports.length > 0 ? (
         <Line>
           {t("isolationChecks.worker.nodePorts", {
@@ -156,27 +155,26 @@ function WorkerRow({ check }: { readonly check: WorkerCheck }) {
 
 function DockerRow({ gate }: { readonly gate: DockerGate }) {
   const { t } = useI18n();
+  const reasons =
+    gate.state === "open"
+      ? []
+      : gate.reason_codes
+          // One a newer API gives has no words here.
+          .filter((reason) => Object.hasOwn(GATE_REASONS, reason))
+          .map((reason) =>
+            t(GATE_REASONS[reason][1], { names: namesOf(t, gate.reached) }),
+          );
   return (
     <CheckRow
       title={t("isolationChecks.docker.title")}
       state={gateState(gate)}
       checkedAt={gate.checked_at}
+      // What a pass does not cover comes before that it passed.
+      says={[...reasons, t("isolationChecks.docker.notYet")].join(" ")}
     >
       {gate.state === "open" ? (
         <Line>{t("isolationChecks.docker.passed")}</Line>
-      ) : (
-        gate.reason_codes
-          // One a newer API gives has no words here.
-          .filter((reason) => Object.hasOwn(GATE_REASONS, reason))
-          .map((reason) => (
-            <Line key={reason}>
-              {t(GATE_REASONS[reason][1], {
-                names: namesOf(t, gate.reached),
-              })}
-            </Line>
-          ))
-      )}
-      <Line>{t("isolationChecks.docker.notYet")}</Line>
+      ) : null}
       <Line>
         {t("isolationChecks.docker.credentials")} <DockerGuide />
       </Line>
@@ -185,9 +183,7 @@ function DockerRow({ gate }: { readonly gate: DockerGate }) {
 }
 
 const Line = ({ children }: { readonly children: ReactNode }) => (
-  <Text as="span" variant="sub">
-    {children}
-  </Text>
+  <p className="m-0">{children}</p>
 );
 
 function CheckRow({
@@ -195,37 +191,37 @@ function CheckRow({
   state,
   checkedAt,
   warns = false,
+  says,
   children,
 }: {
   readonly title: string;
   readonly state: State;
   readonly checkedAt: string | null;
   readonly warns?: boolean;
+  readonly says: string;
   readonly children: ReactNode;
 }) {
   const { t, locale } = useI18n();
   return (
     <SettingRow
-      className="gap-x-0"
       title={title}
-      // The state ends the title's own line, so the text below has the card's
-      // whole width.
+      description={says}
       badge={
-        <>
-          {warns ? (
-            <Badge variant="amber">{t("isolationChecks.warning")}</Badge>
-          ) : null}
-          <StatusText status={DOT[state]} className="ml-auto">
-            {t(
-              // One that no longer counts says when it ran; no check says none.
-              state === "not_checked" && checkedAt !== null
-                ? "isolationChecks.state.recheck"
-                : STATE_WORDS[state],
-            )}
-          </StatusText>
-        </>
+        warns ? (
+          <Badge variant="amber">{t("isolationChecks.warning")}</Badge>
+        ) : undefined
       }
-      meta={
+      status={
+        <StatusText status={DOT[state]}>
+          {t(
+            // One that no longer counts says when it ran; no check says none.
+            state === "not_checked" && checkedAt !== null
+              ? "isolationChecks.state.recheck"
+              : STATE_WORDS[state],
+          )}
+        </StatusText>
+      }
+      details={
         <>
           {children}
           {checkedAt === null ? null : (

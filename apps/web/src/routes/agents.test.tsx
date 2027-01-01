@@ -2,9 +2,16 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { focusManager } from "@tanstack/react-query";
 import type { ApiError } from "@werft-ai/client";
 import type { AgentCard, AgentDetail } from "@werft-ai/contracts";
-import { letPass, refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  letPass,
+  reasonOf,
+  refusalNote,
+  rowDetails,
+  setupUser,
+} from "@werft-ai/ui/test-support/dom";
 import { permissionReason } from "../auth/guard.tsx";
 import type { Locale } from "../i18n/i18n.tsx";
+import * as isolationChecks from "../i18n/isolation-checks.ts";
 import { assignedAgents } from "../test-support/agent-admins.ts";
 import { agentMenu } from "../test-support/agent-menu.ts";
 import {
@@ -3215,7 +3222,7 @@ describe("게시 전 에이전트", () => {
     ).toBeDefined();
   });
 
-  test("에이전트를 관리하지 않는 멤버는 기본 구역의 값만 읽고, 쓰지 못한 설정에도 누를 단추가 없다", async () => {
+  test("에이전트를 관리하지 않는 멤버는 기본 구역의 값과 잠긴 까닭을 읽고, 쓰지 못한 설정에도 누를 단추가 없다", async () => {
     const server = agentServer({ actions: [] });
     await saveSettings(server);
     await saveOnly(server, { ...CARD, language: "en" });
@@ -3231,8 +3238,11 @@ describe("게시 전 에이전트", () => {
       within(basics).getByText(`${CONNECTION} · ${CARD.model}`),
     ).toBeDefined();
     expect(within(basics).getByText("위의 모델과 같게")).toBeDefined();
-    expect(within(basics).queryAllByRole("combobox")).toHaveLength(0);
-    expect(within(basics).queryAllByRole("switch")).toHaveLength(0);
+    for (const role of ["combobox", "switch"])
+      for (const locked of within(basics).queryAllByRole(role)) {
+        expect(locked.hasAttribute("disabled")).toBe(true);
+        expect(reasonOf(locked)).toContain("에이전트 관리자와 오너만");
+      }
     const held = basics.querySelector("[data-status=held]") as HTMLElement;
     expect(within(held).queryAllByRole("button")).toHaveLength(0);
   });
@@ -5274,7 +5284,7 @@ describe("편집 중 다른 곳의 저장", () => {
         : screen.findByText(/^모델 목록을 불러오지 못해/));
       expect(judge.value).toBe(judgment_model);
       expect(
-        screen.queryAllByText(/^이 판단 모델은 이 연결에서 쓸 수 없어/),
+        within(judge.closest("li") as HTMLElement).queryAllByText("경고"),
       ).toHaveLength(warned);
     });
   }
@@ -5351,9 +5361,17 @@ describe("편집 중 다른 곳의 저장", () => {
       });
       await saveSettings(server);
       renderAt(CARD_TAB, { ...meOk, ...server.routes }, locale);
-      for (const sentence of [model, judgment]) {
-        const row = (await screen.findByText(sentence)).closest("li");
-        expect(row?.textContent).toContain(option);
+      const user = await setupUser();
+      const warning = isolationChecks[locale]["isolationChecks.warning"];
+      const rows = (await screen.findAllByText(warning)).map(
+        (badge) => badge.closest("li") as HTMLElement,
+      );
+      expect(rows.length).toBe(2);
+      for (const [index, sentence] of [model, judgment].entries()) {
+        const row = rows[index] as HTMLElement;
+        expect(row.textContent).toContain(option);
+        expect((await rowDetails(user, row)).textContent).toContain(sentence);
+        await user.keyboard("{Escape}");
       }
     },
   );

@@ -11,15 +11,11 @@ import { useWerft } from "@werft-ai/react";
 import {
   Button,
   CodeBlock,
+  FormActions,
   MoreLink,
-  Section,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableHeader,
-  TableRow,
+  RowAction,
+  SettingRow,
+  SettingsSection,
   Text,
 } from "@werft-ai/ui";
 import { type FormEvent, useState } from "react";
@@ -43,7 +39,6 @@ import {
 import { published } from "../../components/agent-state.tsx";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { RevisionDiff } from "../../components/revision-diff.tsx";
-import { SECTION_BODY } from "../../components/section-body.ts";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { savedOutcome } from "./held-settings.tsx";
 import { TakesFocus } from "./placement.tsx";
@@ -127,6 +122,8 @@ export function AgentInstructions({
   const current = shown?.card.agents_md ?? "";
   const changed = current === "" ? undefined : changedIn(detail, shown);
   const draft = draftVersion(detail);
+  const drafted =
+    draft !== undefined && (draft.card.agents_md ?? "") !== current;
   // Null while not editing. The agent may be read again meanwhile; the edit
   // stays over the one it began on.
   const [edit, setEdit] = useState<Edit | null>(null);
@@ -206,142 +203,11 @@ export function AgentInstructions({
   };
 
   return (
-    <Section
+    <SettingsSection
       title={t("agent.instructions.title")}
       description={t("agent.instructions.intro")}
       actions={
-        manages && base && edit === null ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setResult(null);
-              setEdit({
-                text: base.agents_md ?? "",
-                seen: detail,
-                reloaded: false,
-              });
-            }}
-          >
-            {t("agent.instructions.edit")}
-          </Button>
-        ) : null
-      }
-    >
-      <div className={SECTION_BODY}>
-        {edit === null ? (
-          <>
-            {changed ? (
-              <TableContainer label={t("agent.instructions.title")} framed>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead scope="col">
-                        {t("agent.instructions.source")}
-                      </TableHead>
-                      <TableHead scope="col">
-                        {t("agent.instructions.from")}
-                      </TableHead>
-                      <TableHead scope="col">
-                        {t("agent.instructions.changed")}
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    <TableRow>
-                      <TableCell>{t("agent.instructions.console")}</TableCell>
-                      <TableCell>{t("agent.instructions.here")}</TableCell>
-                      <TableCell>
-                        {new Intl.DateTimeFormat(locale, {
-                          month: "short",
-                          day: "numeric",
-                        }).format(new Date(changed.created_at))}
-                      </TableCell>
-                    </TableRow>
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            ) : null}
-            {current === "" ? (
-              <Text variant="sub">{t("agent.instructions.empty")}</Text>
-            ) : (
-              <CodeBlock>{current}</CodeBlock>
-            )}
-            {draft && (draft.card.agents_md ?? "") !== current ? (
-              <RevisionDiff
-                before={current}
-                after={draft.card.agents_md ?? ""}
-                beforeLabel={t("agent.instructions.current")}
-                afterLabel={t("agent.instructions.draft")}
-              />
-            ) : null}
-          </>
-        ) : (
-          <form className="flex flex-col gap-4" onSubmit={submit}>
-            <AgentInstructionsField
-              label={t("agent.instructions.field")}
-              rows={12}
-              value={edit.text}
-              max={max}
-              onChange={(typed) => setEdit({ ...edit, text: typed })}
-            />
-            <TakesFocus on={conflict}>
-              <AgentSettingsConflict
-                agentId={detail.agent.id}
-                onReloaded={(latest) => {
-                  setEdit(
-                    (typed) =>
-                      typed && { ...typed, seen: latest, reloaded: true },
-                  );
-                  setConflict(false);
-                }}
-              />
-            </TakesFocus>
-            {edit.reloaded && !conflict ? (
-              <RevisionDiff
-                before={base?.agents_md ?? ""}
-                after={edit.text}
-                beforeLabel={t("agent.instructions.current")}
-                afterLabel={t("agent.instructions.draft")}
-              />
-            ) : null}
-            <Text variant="sub">{t("agent.instructions.reflect")}</Text>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="submit"
-                disabled={
-                  instructionsTooBig(edit.text, max) ||
-                  save.isPending ||
-                  conflict
-                }
-                busy={save.isPending && t("agent.card.saving")}
-              >
-                {t("agent.card.save")}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={save.isPending}
-                onClick={() => {
-                  setResult(null);
-                  close();
-                }}
-              >
-                {t("common.cancel")}
-              </Button>
-            </div>
-          </form>
-        )}
-        <TakesFocus on={result}>
-          {result ? (
-            <div className="flex flex-col gap-2">
-              <OutcomeLine outcome={result.outcome} />
-              <InstructionWarnings lines={result.warnings} />
-            </div>
-          ) : null}
-        </TakesFocus>
-        <MoreLink asChild size="control" className="self-start">
+        <MoreLink asChild size="control">
           <Link
             to="/agents/$id"
             params={{ id: detail.agent.id }}
@@ -350,7 +216,126 @@ export function AgentInstructions({
             {t("agent.instructions.history")}
           </Link>
         </MoreLink>
-      </div>
-    </Section>
+      }
+      box
+      rows={
+        edit === null ? (
+          <SettingRow
+            title={t("agent.instructions.row")}
+            description={
+              changed
+                ? t("agent.instructions.changed", {
+                    date: new Intl.DateTimeFormat(locale, {
+                      month: "short",
+                      day: "numeric",
+                    }).format(new Date(changed.created_at)),
+                  })
+                : undefined
+            }
+            status={current === "" ? t("agent.instructions.empty") : undefined}
+            locked={manages ? undefined : t("guard.only.agentManager")}
+            opensAll
+            actions={
+              manages && base ? (
+                <RowAction
+                  onClick={() => {
+                    setResult(null);
+                    setEdit({
+                      text: base.agents_md ?? "",
+                      seen: detail,
+                      reloaded: false,
+                    });
+                  }}
+                >
+                  {t("agent.instructions.edit")}
+                </RowAction>
+              ) : undefined
+            }
+            // The whole text is read on the page, under its row.
+            result={
+              current === "" && !drafted ? null : (
+                <div className="flex min-w-0 flex-col gap-3">
+                  {current === "" ? null : <CodeBlock>{current}</CodeBlock>}
+                  {drafted ? (
+                    <RevisionDiff
+                      before={current}
+                      after={draft?.card.agents_md ?? ""}
+                      beforeLabel={t("agent.instructions.current")}
+                      afterLabel={t("agent.instructions.draft")}
+                    />
+                  ) : null}
+                </div>
+              )
+            }
+          />
+        ) : undefined
+      }
+      result={
+        <TakesFocus on={result}>
+          {result ? (
+            <div className="flex flex-col gap-2">
+              <OutcomeLine outcome={result.outcome} />
+              <InstructionWarnings lines={result.warnings} />
+            </div>
+          ) : null}
+        </TakesFocus>
+      }
+    >
+      {edit === null ? null : (
+        <form className="flex flex-col gap-4" onSubmit={submit}>
+          <AgentInstructionsField
+            label={t("agent.instructions.field")}
+            rows={12}
+            autoFocus
+            value={edit.text}
+            max={max}
+            onChange={(typed) => setEdit({ ...edit, text: typed })}
+          />
+          <TakesFocus on={conflict}>
+            <AgentSettingsConflict
+              agentId={detail.agent.id}
+              onReloaded={(latest) => {
+                setEdit(
+                  (typed) =>
+                    typed && { ...typed, seen: latest, reloaded: true },
+                );
+                setConflict(false);
+              }}
+            />
+          </TakesFocus>
+          {edit.reloaded && !conflict ? (
+            <RevisionDiff
+              before={base?.agents_md ?? ""}
+              after={edit.text}
+              beforeLabel={t("agent.instructions.current")}
+              afterLabel={t("agent.instructions.draft")}
+            />
+          ) : null}
+          <Text variant="sub">{t("agent.instructions.reflect")}</Text>
+          <FormActions>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={save.isPending}
+              onClick={() => {
+                setResult(null);
+                close();
+              }}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="submit"
+              disabled={
+                instructionsTooBig(edit.text, max) || save.isPending || conflict
+              }
+              busy={save.isPending && t("agent.card.saving")}
+            >
+              {t("agent.card.save")}
+            </Button>
+          </FormActions>
+        </form>
+      )}
+    </SettingsSection>
   );
 }

@@ -7,7 +7,7 @@ import {
   INSTALLATION_CONFIG,
   INSTALLATION_CONFIG_KEYS,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { rowDetails, setupUser } from "@werft-ai/ui/test-support/dom";
 import { auditLogEn, auditLogJa, auditLogKo } from "../i18n/audit-log.ts";
 import { agentServer } from "../test-support/fake-agents.ts";
 import {
@@ -424,7 +424,7 @@ describe("설정 › 감사 기록", () => {
     await user.click(await change());
     expect(history.location.pathname).toBe(PAGE);
     const days = await screen.findByRole("spinbutton", {
-      name: "표시 기간(일)",
+      name: "표시 기간",
     });
     await user.clear(days);
     await user.type(days, "180");
@@ -467,9 +467,10 @@ describe("설정 › 감사 기록", () => {
     await screen.findByText(
       "화면에는 90일까지 보입니다. 그보다 오래된 기록도 지워지지 않고, 파일 저장소(S3)에도 사본이 있습니다.",
     );
-    expect(
-      screen.getByText(/사본을 만들고 있습니다.*사본이 없는 기록은 없습니다/),
-    ).toBeTruthy();
+    const more = await rowDetails(await setupUser(), await copyRow());
+    expect(more.textContent).toMatch(
+      /사본을 만들고 있습니다.*사본이 없는 기록은 없습니다/,
+    );
   });
 
   test.each([
@@ -483,7 +484,10 @@ describe("설정 › 감사 기록", () => {
     ],
   ])("%s에는 오래된 기록의 사본이 있다고 말하지 않는다", async (_, over) => {
     renderAt(PAGE, withExport(auditExport("running", over)));
-    await screen.findByText(/사본을 만들고 있습니다/);
+    const row = await copyRow();
+    await within(row).findByRole("switch");
+    const more = await rowDetails(await setupUser(), row);
+    expect(more.textContent).toContain("사본을 만들고 있습니다");
     expect(screen.getByText(/최근 90일의 기록이 보입니다/)).toBeTruthy();
     expect(screen.queryByText(/에도 사본이 있습니다/)).toBeNull();
   });
@@ -509,7 +513,10 @@ describe("설정 › 감사 기록", () => {
           : read["GET /v1/installation-config"](),
     });
     const retry = async () =>
-      within(await copyRow()).findByRole("button", { name: "다시 시도" });
+      within((await copyRow()).nextElementSibling as HTMLElement).findByRole(
+        "button",
+        { name: "다시 시도" },
+      );
     const button = await retry();
     failing = false;
     await (await setupUser()).click(button);

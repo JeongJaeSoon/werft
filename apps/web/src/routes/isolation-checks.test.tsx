@@ -7,6 +7,7 @@ import {
   ISOLATION_CHECK_UNPROVEN_REASON_VALUES,
 } from "@werft-ai/contracts";
 import { formatTimestamp } from "@werft-ai/ui";
+import { rowDetails, setupUser } from "@werft-ai/ui/test-support/dom";
 import * as words from "../i18n/isolation-checks.ts";
 import { json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
@@ -69,6 +70,8 @@ const rows = async (locale: "ko" | "en" | "ja" = "ko") => {
       ?.querySelectorAll<HTMLElement>("[data-slot=setting-row]") ?? []),
   ];
 };
+const moreOf = async (row: HTMLElement | undefined) =>
+  rowDetails(await setupUser(), row as HTMLElement);
 const stateOf = (row: HTMLElement | undefined) =>
   row?.querySelector("[data-slot=status-text]")?.textContent;
 
@@ -101,14 +104,15 @@ describe("the isolation checks", () => {
       const [row] = await rows(locale);
       expect(stateOf(row)).toBe(said["isolationChecks.state.passed"]);
       expect(row?.textContent).toContain(said["isolationChecks.warning"]);
-      expect(row?.textContent).toContain(
+      const more = await moreOf(row);
+      expect(more.textContent).toContain(
         said["isolationChecks.worker.nodePorts"].replace(
           "{ports}",
           "10250, 22",
         ),
       );
-      expect(row?.textContent).toContain(formatTimestamp(AT, locale));
-      expect(row?.querySelector("a")?.getAttribute("href")).toEndWith(
+      expect(more.textContent).toContain(formatTimestamp(AT, locale));
+      expect(more.querySelector("a")?.getAttribute("href")).toEndWith(
         `/${locale}/run-server/self-hosting/kubernetes/#node-ports`,
       );
     });
@@ -150,8 +154,11 @@ describe("the isolation checks", () => {
       "확인하지 않음",
     ]);
     // The other version's check still says when it ran.
-    expect(first?.textContent).toContain(formatTimestamp(AT, "ko"));
-    expect(second?.textContent).not.toContain("마지막 확인:");
+    expect((await moreOf(first)).textContent).toContain(
+      formatTimestamp(AT, "ko"),
+    );
+    await (await setupUser()).keyboard("{Escape}");
+    expect((await moreOf(second)).textContent).not.toContain("마지막 확인:");
   });
 
   for (const [reason_codes, state] of [
@@ -186,7 +193,7 @@ describe("the isolation checks", () => {
       const said = words[locale];
       expect(stateOf(row)).toBe(said["isolationChecks.state.passed"]);
       expect(row?.textContent).toContain(said["isolationChecks.docker.notYet"]);
-      expect(row?.textContent).toContain(
+      expect((await moreOf(row)).textContent).toContain(
         said["isolationChecks.docker.credentials"],
       );
     });

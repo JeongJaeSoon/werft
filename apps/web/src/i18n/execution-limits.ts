@@ -1,34 +1,26 @@
 /**
- * The session rules of the workspace's settings. The words of each row are in
- * execution-limits-rows.ts and those of the isolation checks in
- * isolation-checks.ts, spread here so the page reads as one set.
+ * The session rules, and what the rows of the installation's settings say on
+ * every screen they stand on. The words of each setting are in setting-rows.ts
+ * and those of the isolation checks in isolation-checks.ts.
  */
-import * as rows from "./execution-limits-rows.ts";
 import * as checks from "./isolation-checks.ts";
 
 export const executionLimitsKo = {
   "limits.description": "이 서버의 모든 워크스페이스에 적용됩니다.",
   "limits.sections": "목차",
-  "limits.section.time": "기다리는 시간과 일하는 시간",
-  "limits.section.cost": "비용",
-  "limits.section.share": "먼저 내주는 기준",
-  "limits.section.share.description":
-    "자리가 모두 찼을 때 누가 먼저 양보할지 정합니다.",
+  "limits.section.cost": "시간과 비용",
+  "limits.section.keep": "보관과 삭제",
   "limits.isolation.title": "최소 격리 수준",
   "limits.isolation.hint": "설치 설정에서만 바꿉니다.",
-  "limits.section.keep": "작업 공간과 저장본",
-  "limits.section.keep.description":
-    "작업 공간을 비워도 저장본에서 되살립니다.",
-  "limits.section.history": "오래된 기록 옮기기",
-  "limits.section.clean": "세션 정리",
-  "limits.section.advanced": "고급",
-  "limits.section.advanced.description": "서버 운영자가 점검할 때만 바꿉니다.",
-  "limits.section.server": "서버 점검과 연결",
-  "limits.section.trace": "동작 기록(트레이스)",
-  "limits.section.trace.description":
-    "문제를 살필 때 쓰는 수집기로 보내는 기록입니다.",
-  "limits.running": "지금 도는 것",
-  "limits.packages.title": "세션에서 쓸 수 있는 도구",
+  "limits.group.retry": "대기와 재시도",
+  "limits.group.slots": "실행 자리",
+  "limits.group.slots.description":
+    "세션 하나가 일하는 동안 자리 하나를 씁니다.",
+  "limits.group.workspaces": "작업 공간",
+  "limits.group.records": "기록",
+  "limits.group.server": "서버 운영",
+  "limits.group.checks": "대기와 확인",
+  "limits.running": "실행 현황",
   "limits.change": "변경",
   "limits.changeOf": "{name} 변경",
   "limits.save": "저장",
@@ -43,6 +35,7 @@ export const executionLimitsKo = {
   "limits.rangeOrZero":
     "0({zero}) 또는 {min}부터 {max}까지 적으세요. {step} 단위까지 적을 수 있습니다.",
   "limits.rangeAbove": "{min}보다 크고 {max}보다 크지 않은 값을 적으세요.",
+  "limits.rangeFrom": "{min} 이상을 적으세요.",
   "limits.none": "없음",
   "limits.unusable": "쓸 수 없는 값",
   "limits.unusableRows":
@@ -64,9 +57,13 @@ export const executionLimitsKo = {
   "limits.unit.usd": "{value} USD",
   "limits.unit.token": "{value} 토큰",
   "limits.unit.seat": "{value}개",
+  "limits.unit.turn": "{value}턴",
+  "limits.unit.post": "{value}개",
+  "limits.unit.item": "{value}개",
+  "limits.unit.perMinute": "1분에 {value}개",
   "limits.unit.hosts": "주소 {value}개",
-  "limits.switch.on": "켜짐",
-  "limits.switch.off": "꺼짐",
+  "limits.switch.on": "켬",
+  "limits.switch.off": "끔",
   "limits.noDiskQuota":
     "작업 공간의 용량이 강제로 막히지 않습니다. 세션 하나가 정한 용량을 잠깐 넘어 디스크를 채울 수 있습니다. 서버 운영자가 디스크를 준비하면 이 안내가 사라집니다.",
   "limits.noDiskQuota.test":
@@ -81,7 +78,7 @@ export const executionLimitsKo = {
   "limits.cleanup.offPlain":
     "이미 숨긴 세션은 다시 보이게 하지 않으면 정해진 날에 삭제됩니다.",
   "limits.cleanup.offLink": "숨긴 세션 보기",
-  "limits.cleanup.confirmTitle": "안 쓰는 세션 정리를 켤까요?",
+  "limits.cleanup.confirmTitle": "미사용 세션 삭제를 켤까요?",
   "limits.cleanup.confirmDelete":
     "{days}일 동안 쓰지 않은 세션을 숨깁니다. 숨기기 7일 전에 Slack 스레드와 숨긴 대화 목록으로 알립니다.",
   "limits.cleanup.confirmRestore":
@@ -91,7 +88,14 @@ export const executionLimitsKo = {
   "limits.cleanup.confirmSpared":
     "알린 뒤 말을 걸었거나, 답을 기다리거나, 지금 일하는 세션은 숨기지 않습니다.",
   "limits.cleanup.confirm": "켜기",
-  ...rows.ko,
+  "limits.conversationTurns.title": "동시 대화 수",
+  "limits.conversationTurns.hint": "응답 서버가 메모리에 맞춰 정합니다.",
+  "limits.conversationTurns.value": "{turns}개",
+  "limits.conversationTurns.runtimes":
+    "응답 서버 {runtimes}개가 함께 돌리는 수를 모두 더했습니다.",
+  "limits.conversationTurns.unknown":
+    "아직 모릅니다. 응답 서버가 일을 받아 가기 시작하면 보입니다.",
+  "limits.conversationTurns.reportedAt": "{at}에 마지막으로 알린 값입니다.",
   ...checks.ko,
 };
 
@@ -99,28 +103,19 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
   {
     "limits.description": "Applies to every workspace on this server.",
     "limits.sections": "On this page",
-    "limits.section.time": "Waiting and working time",
-    "limits.section.cost": "Cost",
-    "limits.section.share": "Who gives way first",
-    "limits.section.share.description":
-      "Decides who gives way when every seat is taken.",
+    "limits.section.cost": "Time and cost",
+    "limits.section.keep": "Retention and deletion",
     "limits.isolation.title": "Minimum isolation level",
     "limits.isolation.hint":
       "Only the installation's deployment setting changes it.",
-    "limits.section.keep": "Workspaces and saved copies",
-    "limits.section.keep.description":
-      "A cleared workspace is restored from its saved copy.",
-    "limits.section.history": "Moving old history",
-    "limits.section.clean": "Session cleanup",
-    "limits.section.advanced": "Advanced",
-    "limits.section.advanced.description":
-      "Change these only while operating the server.",
-    "limits.section.server": "Maintenance and connections",
-    "limits.section.trace": "Traces",
-    "limits.section.trace.description":
-      "Records sent to the collector used for troubleshooting.",
+    "limits.group.retry": "Waiting and retries",
+    "limits.group.slots": "Execution slots",
+    "limits.group.slots.description": "A session uses one slot while it works.",
+    "limits.group.workspaces": "Session workspaces",
+    "limits.group.records": "Records",
+    "limits.group.server": "Server operation",
+    "limits.group.checks": "Waiting and checks",
     "limits.running": "Running now",
-    "limits.packages.title": "Tools sessions can use",
     "limits.change": "Change",
     "limits.changeOf": "Change: {name}",
     "limits.save": "Save",
@@ -136,8 +131,9 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.rangeOrZero":
       "Enter 0 ({zero}) or a value from {min} to {max}. The smallest step is {step}.",
     "limits.rangeAbove": "Enter a value above {min} and no greater than {max}.",
+    "limits.rangeFrom": "Enter {min} or more.",
     "limits.none": "None",
-    "limits.unusable": "Unusable value",
+    "limits.unusable": "Unusable",
     "limits.unusableRows":
       "Some saved values cannot be used: {names}. Save a new value in each of those rows.",
     "limits.blocked":
@@ -157,6 +153,10 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.unit.usd": "{value} USD",
     "limits.unit.token": "{value} tokens",
     "limits.unit.seat": "{value}",
+    "limits.unit.turn": "{value} turns",
+    "limits.unit.post": "{value} posts",
+    "limits.unit.item": "{value}",
+    "limits.unit.perMinute": "{value} per min",
     "limits.unit.hosts": "Addresses: {value}",
     "limits.switch.on": "On",
     "limits.switch.off": "Off",
@@ -174,7 +174,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.cleanup.offPlain":
       "Sessions already hidden are still deleted on their set dates unless shown again.",
     "limits.cleanup.offLink": "See hidden sessions",
-    "limits.cleanup.confirmTitle": "Turn on cleanup of unused sessions?",
+    "limits.cleanup.confirmTitle": "Turn on deletion of unused sessions?",
     "limits.cleanup.confirmDelete":
       "Sessions unused for {days} days are hidden. The Slack thread and the list of hidden conversations say so 7 days before.",
     "limits.cleanup.confirmRestore":
@@ -184,7 +184,15 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.cleanup.confirmSpared":
       "Sessions replied to after the notice, waiting for an answer, or working now are not hidden.",
     "limits.cleanup.confirm": "Turn on",
-    ...rows.en,
+    "limits.conversationTurns.title": "Concurrent conversations",
+    "limits.conversationTurns.hint":
+      "The response server sets this from its memory.",
+    "limits.conversationTurns.value": "{turns}",
+    "limits.conversationTurns.runtimes":
+      "The sum over {runtimes} response servers.",
+    "limits.conversationTurns.unknown":
+      "Not known yet. It shows once a response server starts taking work.",
+    "limits.conversationTurns.reportedAt": "Last reported {at}.",
     ...checks.en,
   };
 
@@ -193,27 +201,19 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.description":
       "このサーバーのすべてのワークスペースに適用されます。",
     "limits.sections": "目次",
-    "limits.section.time": "待ち時間と作業時間",
-    "limits.section.cost": "コスト",
-    "limits.section.share": "先に譲る基準",
-    "limits.section.share.description":
-      "枠がすべて埋まったときに誰が先に譲るかを決めます。",
+    "limits.section.cost": "時間とコスト",
+    "limits.section.keep": "保管と削除",
     "limits.isolation.title": "最低の分離レベル",
     "limits.isolation.hint": "インストールの設定でのみ変更できます。",
-    "limits.section.keep": "作業領域と保存データ",
-    "limits.section.keep.description":
-      "作業領域を消しても、保存データから復元します。",
-    "limits.section.history": "古い記録の移動",
-    "limits.section.clean": "セッションの整理",
-    "limits.section.advanced": "詳細設定",
-    "limits.section.advanced.description":
-      "サーバーを運用するときだけ変更します。",
-    "limits.section.server": "保守と接続",
-    "limits.section.trace": "トレース",
-    "limits.section.trace.description":
-      "問題の調査に使う収集先へ送る記録です。",
-    "limits.running": "現在の稼働",
-    "limits.packages.title": "セッションで使えるツール",
+    "limits.group.retry": "待機と再試行",
+    "limits.group.slots": "実行枠",
+    "limits.group.slots.description":
+      "セッションは動いているあいだ枠を1つ使います。",
+    "limits.group.workspaces": "作業スペース",
+    "limits.group.records": "記録",
+    "limits.group.server": "サーバーの運用",
+    "limits.group.checks": "待機と確認",
+    "limits.running": "稼働状況",
     "limits.change": "変更",
     "limits.changeOf": "{name}を変更",
     "limits.save": "保存",
@@ -230,8 +230,9 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
       "0 ({zero}) か、{min} から {max} までを入力してください。{step}単位まで入力できます。",
     "limits.rangeAbove":
       "{min} より大きく {max} を超えない値を入力してください。",
+    "limits.rangeFrom": "{min} 以上を入力してください。",
     "limits.none": "なし",
-    "limits.unusable": "使えない値",
+    "limits.unusable": "使用不可",
     "limits.unusableRows":
       "保存された値が使えない項目があります: {names}。その行で値を保存し直してください。",
     "limits.blocked":
@@ -251,13 +252,17 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.unit.usd": "{value} USD",
     "limits.unit.token": "{value} トークン",
     "limits.unit.seat": "{value}個",
+    "limits.unit.turn": "{value}ターン",
+    "limits.unit.post": "{value}件",
+    "limits.unit.item": "{value}件",
+    "limits.unit.perMinute": "1分あたり{value}件",
     "limits.unit.hosts": "アドレス {value}件",
     "limits.switch.on": "オン",
     "limits.switch.off": "オフ",
     "limits.noDiskQuota":
-      "作業領域の容量が強制されていません。セッションが一時的に容量を超え、ディスクを埋めることがあります。サーバーの運用者がディスクを準備すると、この案内は消えます。",
+      "作業スペースの容量が強制されていません。セッションが一時的に容量を超え、ディスクを埋めることがあります。サーバーの運用者がディスクを準備すると、この案内は消えます。",
     "limits.noDiskQuota.test":
-      "試験用のインストールのため、作業領域の容量が強制されていません。運用には使わないでください。",
+      "試験用のインストールのため、作業スペースの容量が強制されていません。運用には使わないでください。",
     "limits.noDiskQuota.guide": "準備の方法",
     "limits.archive.unavailable.object_store_disabled":
       "ファイル保存先がオフ (CHECKPOINT_OBJECT_STORE=disabled) のため、今は記録を移しません。値は保存しておけ、移せるようになったあとの実行から使います。",
@@ -268,17 +273,23 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.cleanup.offPlain":
       "すでに非表示のセッションは、再表示しなければ決められた日に削除されます。",
     "limits.cleanup.offLink": "非表示のセッションを見る",
-    "limits.cleanup.confirmTitle":
-      "使っていないセッションの整理をオンにしますか？",
+    "limits.cleanup.confirmTitle": "未使用セッションの削除をオンにしますか？",
     "limits.cleanup.confirmDelete":
       "{days}日間使われていないセッションを非表示にします。7日前に Slack スレッドと非表示の会話の一覧でお知らせします。",
     "limits.cleanup.confirmRestore":
-      "非表示のセッションは7日間ワークスペースオーナーが再表示できます。その後は会話の記録、保存データ、作業領域のファイルを完全に削除します。",
+      "非表示のセッションは7日間ワークスペースオーナーが再表示できます。その後は会話の記録、保存データ、作業スペースのファイルを完全に削除します。",
     "limits.cleanup.confirmKeep":
       "コストの記録、監査記録、PR の一覧、外に残した結果 (PR・コミット・Slack の投稿) は残ります。",
     "limits.cleanup.confirmSpared":
       "お知らせの後に話しかけられたもの、返答を待つもの、いま作業しているものは非表示にしません。",
     "limits.cleanup.confirm": "オンにする",
-    ...rows.ja,
+    "limits.conversationTurns.title": "同時会話数",
+    "limits.conversationTurns.hint": "応答サーバーがメモリに応じて決めます。",
+    "limits.conversationTurns.value": "{turns}件",
+    "limits.conversationTurns.runtimes":
+      "応答サーバー {runtimes} 台が同時に動かす数の合計です。",
+    "limits.conversationTurns.unknown":
+      "まだわかりません。応答サーバーが仕事を受け取り始めると表示されます。",
+    "limits.conversationTurns.reportedAt": "{at} に最後に報告された値です。",
     ...checks.ja,
   };

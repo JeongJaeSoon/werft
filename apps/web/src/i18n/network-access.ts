@@ -88,7 +88,6 @@ export const networkAccessKo = {
   "publicWebRead.title": "공개 웹 읽기",
   "publicWebRead.note": "허용 주소는 이 스위치와 상관없이 열립니다.",
   "publicWebRead.ipNote": "IP로 적은 주소는 열리지 않습니다.",
-  "publicWebRead.workspace.label": "워크스페이스 전체의 공개 웹 읽기",
   "publicWebRead.workspace.savedOn":
     "워크스페이스의 모든 세션에서 공개 웹 읽기를 켰습니다.",
   "publicWebRead.workspace.savedOff":
@@ -108,7 +107,6 @@ export const networkAccessKo = {
     "WebFetch뿐 아니라 세션 안의 curl 같은 프로그램에도 같이 열립니다.",
   "publicWebRead.confirm.submit": "켜기",
   "newAgentPackages.description": "허용 주소와 따로, 에이전트마다 켜고 끕니다.",
-  "newAgentPackages.label": "새 에이전트가 공개 레지스트리에서 받기",
   "newAgentPackages.note":
     "앞으로 만드는 에이전트의 기본값입니다. 이미 있는 에이전트는 그대로이고, 에이전트의 {menu.network}에서 바꿉니다.",
   "newAgentPackages.savedOn":
@@ -463,7 +461,6 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "publicWebRead.title": "Public web reading",
   "publicWebRead.note": "Allowed addresses open whatever this switch says.",
   "publicWebRead.ipNote": "An address written as an IP does not open.",
-  "publicWebRead.workspace.label": "Public web reading for the whole workspace",
   "publicWebRead.workspace.savedOn":
     "Public web reading is on for every session in the workspace.",
   "publicWebRead.workspace.savedOff":
@@ -485,7 +482,6 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "publicWebRead.confirm.submit": "Turn on",
   "newAgentPackages.description":
     "Turned on and off per agent, apart from the allowed addresses.",
-  "newAgentPackages.label": "New agents fetch from public registries",
   "newAgentPackages.note":
     "The default for agents made from now on. Existing agents stay as they are; change them under each agent's {menu.network}.",
   "newAgentPackages.savedOn":
@@ -842,7 +838,6 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "publicWebRead.title": "公開 Web の読み取り",
   "publicWebRead.note": "許可アドレスはこのスイッチに関係なく開きます。",
   "publicWebRead.ipNote": "IP で指定したアドレスは開きません。",
-  "publicWebRead.workspace.label": "ワークスペース全体の公開 Web の読み取り",
   "publicWebRead.workspace.savedOn":
     "ワークスペースのすべてのセッションで公開 Web の読み取りをオンにしました。",
   "publicWebRead.workspace.savedOff":
@@ -866,7 +861,6 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "publicWebRead.confirm.submit": "オンにする",
   "newAgentPackages.description":
     "許可アドレスとは別に、エージェントごとにオン・オフします。",
-  "newAgentPackages.label": "新しいエージェントが公開レジストリから取得",
   "newAgentPackages.note":
     "これから作るエージェントの既定値です。既存のエージェントは変わらず、各エージェントの「{menu.network}」で変更します。",
   "newAgentPackages.savedOn":

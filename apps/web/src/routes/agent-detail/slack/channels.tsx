@@ -21,11 +21,6 @@ import {
   formatTableDateTime,
   Input,
   Link,
-  NativeSelect,
-  NativeSelectOption,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
   RefusalNote,
   RowAction,
   RowList,
@@ -77,7 +72,7 @@ import {
   EmergencyStopLine,
   type EmergencyStopTarget,
 } from "./emergency-stop.tsx";
-import { JoinTrouble, joinTroubleOf } from "./join-trouble.tsx";
+import { joinTrouble } from "./join-trouble.tsx";
 import {
   slackKey,
   useSlackBindings,
@@ -173,10 +168,6 @@ const REPORT_LABEL = {
 const REPORT_MODES = Object.keys(REPORT_LABEL) as ReportMode[];
 // The select's value for a channel that picks none (stored null).
 const REPORT_DEFAULT = "default";
-// A flex item and the select's wrapper both default to min-width:auto, so a
-// long option label would push the dialog wider; let the wrapper shrink instead.
-const SELECT_LINE =
-  "mt-1 flex items-center gap-2 [&>[data-slot=native-select-wrapper]]:min-w-0 [&>[data-slot=native-select-wrapper]]:flex-1";
 
 /**
  * A channel that picks none reports as its agent's default, which is the
@@ -231,13 +222,11 @@ const CHANGED = {
  */
 function ListenRow({
   row,
-  name,
   busy,
   refusalId,
   onChange,
 }: {
   readonly row: Binding;
-  readonly name: string;
   readonly busy: boolean;
   /** The refusal of this row's last pick, when there is one. */
   readonly refusalId: string | undefined;
@@ -249,47 +238,31 @@ function ListenRow({
     <SettingRow
       title={t("agentSlack.listen.column")}
       meta={
-        <>
-          <span className={SELECT_LINE}>
-            <NativeSelect
-              aria-label={t("agentSlack.listen.of", { channel: name })}
-              value={row.listen}
-              aria-disabled={busy}
-              aria-invalid={refusalId !== undefined}
-              aria-describedby={refusalId}
-              onChange={(event) => onChange(event.target.value as Listen)}
-            >
-              <NativeSelectOption value="free">
-                {t(LISTEN_LABEL.free)}
-              </NativeSelectOption>
-              <NativeSelectOption value="mention">
-                {t(LISTEN_LABEL.mention)}
-              </NativeSelectOption>
-              {/* The switch beside it turns a channel off; one saved so reads so. */}
-              {row.listen === "off" ? (
-                <NativeSelectOption value="off">
-                  {t(LISTEN_LABEL.off)}
-                </NativeSelectOption>
-              ) : null}
-            </NativeSelect>
-          </span>
-          {changed ? (
-            <Text as="span" variant="sub">
-              {t(
-                CHANGED[changed.via][changed.by_name === null ? "anon" : "by"],
-                { name: changed.by_name ?? "" },
-              )}
-              {" · "}
-              {new Intl.DateTimeFormat(
-                locale,
-                Date.now() - Date.parse(changed.at) < WEEK_MS
-                  ? { weekday: "long" }
-                  : { month: "short", day: "numeric" },
-              ).format(new Date(changed.at))}
-            </Text>
-          ) : null}
-        </>
+        changed ? (
+          <>
+            {t(CHANGED[changed.via][changed.by_name === null ? "anon" : "by"], {
+              name: changed.by_name ?? "",
+            })}
+            {" · "}
+            {new Intl.DateTimeFormat(
+              locale,
+              Date.now() - Date.parse(changed.at) < WEEK_MS
+                ? { weekday: "long" }
+                : { month: "short", day: "numeric" },
+            ).format(new Date(changed.at))}
+          </>
+        ) : undefined
       }
+      choice={{
+        value: row.listen,
+        busy,
+        refusedBy: refusalId,
+        // The channel's own switch turns it off; one saved so reads so.
+        options: (["free", "mention", "off"] as const)
+          .filter((value) => value !== "off" || row.listen === "off")
+          .map((value) => ({ value, label: t(LISTEN_LABEL[value]) })),
+        onChange: (listen) => onChange(listen as Listen),
+      }}
     />
   );
 }
@@ -297,14 +270,12 @@ function ListenRow({
 /** How a channel's tasks report, and what the default stands for now. */
 function ReportRow({
   row,
-  name,
   defaultNow,
   busy,
   refusalId,
   onChange,
 }: {
   readonly row: Binding;
-  readonly name: string;
   /** Null until it is known how the agent answers. */
   readonly defaultNow: string | null;
   readonly busy: boolean;
@@ -313,45 +284,24 @@ function ReportRow({
   readonly onChange: (mode: ReportMode | null) => void;
 }) {
   const { t } = useI18n();
-  const nowId = useId();
-  const now = row.report_mode ? null : defaultNow;
   return (
     <SettingRow
       title={t("slack.reportColumn")}
-      meta={
-        <>
-          <span className={SELECT_LINE}>
-            <NativeSelect
-              aria-label={t("slack.reportOf", { channel: name })}
-              value={row.report_mode ?? REPORT_DEFAULT}
-              aria-disabled={busy}
-              aria-invalid={refusalId !== undefined}
-              aria-describedby={refusalId ?? (now ? nowId : undefined)}
-              onChange={(event) =>
-                onChange(
-                  event.target.value === REPORT_DEFAULT
-                    ? null
-                    : (event.target.value as ReportMode),
-                )
-              }
-            >
-              <NativeSelectOption value={REPORT_DEFAULT}>
-                {t("slack.report.default")}
-              </NativeSelectOption>
-              {REPORT_MODES.map((value) => (
-                <NativeSelectOption key={value} value={value}>
-                  {t(REPORT_LABEL[value])}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </span>
-          {now ? (
-            <Text as="span" id={nowId} variant="sub">
-              {now}
-            </Text>
-          ) : null}
-        </>
-      }
+      description={row.report_mode ? undefined : defaultNow}
+      choice={{
+        value: row.report_mode ?? REPORT_DEFAULT,
+        busy,
+        refusedBy: refusalId,
+        options: [
+          { value: REPORT_DEFAULT, label: t("slack.report.default") },
+          ...REPORT_MODES.map((value) => ({
+            value,
+            label: t(REPORT_LABEL[value]),
+          })),
+        ],
+        onChange: (next) =>
+          onChange(next === REPORT_DEFAULT ? null : (next as ReportMode)),
+      }}
     />
   );
 }
@@ -401,36 +351,18 @@ function guestPausedAt(row: Binding): string | null {
     : null;
 }
 
-/** The pause in one word; why, since when and what ends it, on a press. */
-function GuestPause({
-  at,
-  name,
-}: {
-  readonly at: string;
-  readonly name: string;
-}) {
+/** Why the channel's agent account is paused, since when and what ends it. */
+function GuestPause({ at }: { readonly at: string }) {
   const { t, locale } = useI18n();
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Badge asChild variant="amber">
-          <button
-            type="button"
-            aria-label={t("slack.agentAccount.pausedOf", { channel: name })}
-          >
-            {t("slack.agentAccount.pausedShort")}
-          </button>
-        </Badge>
-      </PopoverTrigger>
-      <PopoverContent>
-        <p className="m-0">{t("slack.agentAccount.paused")}</p>
-        <p className="m-0">
-          {t("slack.agentAccount.pausedAt", {
-            at: formatTableDateTime(at, locale),
-          })}
-        </p>
-      </PopoverContent>
-    </Popover>
+    <>
+      <p className="m-0">{t("slack.agentAccount.paused")}</p>
+      <p className="m-0">
+        {t("slack.agentAccount.pausedAt", {
+          at: formatTableDateTime(at, locale),
+        })}
+      </p>
+    </>
   );
 }
 
@@ -458,26 +390,26 @@ function AgentAccountRow({
   return (
     <SettingRow
       title={t("slack.agentAccount.column")}
+      control={
+        <Switch
+          aria-label={t("slack.agentAccount.of", { channel: name })}
+          checked={row.agent_account === true}
+          aria-disabled={busy || undefined}
+          aria-invalid={refusalId !== undefined || undefined}
+          aria-describedby={refusalId}
+          onCheckedChange={onChange}
+        />
+      }
       actions={
-        <>
-          {guestPausedAt(row) ? (
-            <RowAction
-              aria-label={t("slack.agentAccount.resumeOf", { channel: name })}
-              disabled={busy}
-              onClick={() => onChange(true)}
-            >
-              {t("slack.agentAccount.resume")}
-            </RowAction>
-          ) : null}
-          <Switch
-            aria-label={t("slack.agentAccount.of", { channel: name })}
-            checked={row.agent_account === true}
-            aria-disabled={busy}
-            aria-invalid={refusalId !== undefined}
-            aria-describedby={refusalId}
-            onCheckedChange={onChange}
-          />
-        </>
+        guestPausedAt(row) ? (
+          <RowAction
+            aria-label={t("slack.agentAccount.resumeOf", { channel: name })}
+            disabled={busy}
+            onClick={() => onChange(true)}
+          >
+            {t("slack.agentAccount.resume")}
+          </RowAction>
+        ) : undefined
       }
     />
   );
@@ -776,41 +708,29 @@ export function SlackChannels({
       : t("slack.channelId", { id: row.external_surface_id ?? "" });
   };
   /** The row's second line: what stops the channel, and what mends it. */
-  const whyOf = (row: Binding, name: string): ReactNode => {
+  const whyOf = (row: Binding): ReactNode => {
     if (row.status === "gone") return t("agentSlack.goneHint");
-    if (row.status === "left")
-      return (
-        <span className="flex flex-wrap items-center gap-1">
-          {t("agentSlack.leftHint")}
-          <InviteCopy command={invite} notify={notify} />
-        </span>
-      );
+    if (row.status === "left") return t("agentSlack.leftHint");
     if (row.emergency_stop) return <EmergencyStopLine row={row} />;
     if (homeArchived(row)) return t("slack.homeArchivedWhy");
-    const trouble = joinTroubleOf(row);
-    if (trouble)
-      return (
-        <span className="flex">
-          <JoinTrouble
-            kind={trouble}
-            error={row.membership?.error}
-            name={name}
-          />
-        </span>
-      );
-    if (awaitsInvite(row, names[row.external_surface_id ?? ""]))
-      return (
-        <span className="flex flex-wrap items-center gap-1">
-          <Badge variant="gray">{t("slack.privateInvite")}</Badge>
-          <InviteCopy command={invite} notify={notify} />
-        </span>
-      );
     return row.external_shared && inUse(row)
       ? t(sharedChannelLine(row, sharedAllowed))
-      : null;
+      : undefined;
   };
-  const badgesOf = (row: Binding, name: string) => {
+  const invited = (row: Binding) =>
+    awaitsInvite(row, names[row.external_surface_id ?? ""]);
+  /** Trouble and a guest's pause, whole. */
+  const detailsOf = (row: Binding) => {
     const pausedAt = guestPausedAt(row);
+    const trouble = joinTrouble(t, row);
+    return trouble || pausedAt ? (
+      <>
+        {trouble?.details}
+        {pausedAt ? <GuestPause at={pausedAt} /> : null}
+      </>
+    ) : undefined;
+  };
+  const badgesOf = (row: Binding) => {
     return (
       <>
         {row.surface_kind === "private_channel" ? (
@@ -823,7 +743,9 @@ export function SlackChannels({
         {row.code_channel ? (
           <Badge variant="gray">{t("slack.codeChannel")}</Badge>
         ) : null}
-        {pausedAt ? <GuestPause at={pausedAt} name={name} /> : null}
+        {guestPausedAt(row) ? (
+          <Badge variant="amber">{t("slack.agentAccount.pausedShort")}</Badge>
+        ) : null}
         {row.status === "left" ? (
           <StatusText status="wait" className="text-control">
             {t("agentSlack.left")}
@@ -842,26 +764,25 @@ export function SlackChannels({
   };
   // A left or gone binding takes no input and sends nothing, so a switch that
   // reads "on" would be a lie.
-  const actionsOf = (row: Binding, name: string) =>
-    manages && row.status === "gone" ? (
-      <RemoveChannel
-        agentId={agentId}
-        bindingId={row.id}
-        name={name}
-        onDone={notify}
-      />
-    ) : !isLive(row) || !manages ? (
-      <Text as="span" variant="sub">
-        {t(
-          !isLive(row)
-            ? "slack.inactive"
-            : inUse(row)
-              ? "slack.on"
-              : "slack.off",
-        )}
-      </Text>
-    ) : (
+  const switched = (row: Binding) => manages && isLive(row);
+  const actionsOf = (row: Binding, name: string) => {
+    if (manages && row.status === "gone")
+      return (
+        <RemoveChannel
+          agentId={agentId}
+          bindingId={row.id}
+          name={name}
+          onDone={notify}
+        />
+      );
+    const copy =
+      row.status === "left" || (isLive(row) && invited(row)) ? (
+        <InviteCopy command={invite} notify={notify} />
+      ) : null;
+    if (!switched(row)) return copy;
+    return (
       <>
+        {copy}
         <RowMenu
           label={t("slack.channelMenu", { channel: name })}
           disabled={update.isPending}
@@ -898,16 +819,9 @@ export function SlackChannels({
             </>
           )}
         </RowMenu>
-        <Switch
-          aria-label={t("slack.inUseOf", { channel: name })}
-          checked={inUse(row)}
-          aria-disabled={update.isPending}
-          onCheckedChange={(checked) =>
-            change(row, checked ? "on" : "off", name)
-          }
-        />
       </>
     );
+  };
   const waiting = rows.filter((row) => row.status === "pending_approval");
   const settled = rows.filter((row) => row.status !== "pending_approval");
   const openRow = locked
@@ -1053,7 +967,7 @@ export function SlackChannels({
                               {t("slack.pendingApproval")}
                             </StatusText>
                             <ChannelName>{name}</ChannelName>
-                            {badgesOf(row, name)}
+                            {badgesOf(row)}
                             <Text as="span" variant="sub">
                               {t("slack.pendingApprovalHint")}
                             </Text>
@@ -1095,11 +1009,45 @@ export function SlackChannels({
                       return (
                         <SettingRow
                           key={row.id}
-                          // As tall with one line as with two.
-                          className="min-h-[var(--werft-row-lines-min-height)]"
-                          title={<ChannelName>{name}</ChannelName>}
-                          badge={badgesOf(row, name)}
-                          description={whyOf(row, name)}
+                          title={name}
+                          badge={
+                            <>
+                              {joinTrouble(t, row)?.badge ??
+                                (invited(row) ? (
+                                  <Badge variant="gray">
+                                    {t("slack.privateInvite")}
+                                  </Badge>
+                                ) : null)}
+                              {badgesOf(row)}
+                            </>
+                          }
+                          description={whyOf(row)}
+                          details={detailsOf(row)}
+                          status={
+                            switched(row)
+                              ? undefined
+                              : t(
+                                  !isLive(row)
+                                    ? "slack.inactive"
+                                    : inUse(row)
+                                      ? "slack.on"
+                                      : "slack.off",
+                                )
+                          }
+                          control={
+                            switched(row) ? (
+                              <Switch
+                                aria-label={t("slack.inUseOf", {
+                                  channel: name,
+                                })}
+                                checked={inUse(row)}
+                                aria-disabled={update.isPending || undefined}
+                                onCheckedChange={(checked) =>
+                                  change(row, checked ? "on" : "off", name)
+                                }
+                              />
+                            ) : undefined
+                          }
                           actions={actionsOf(row, name)}
                         />
                       );
@@ -1139,7 +1087,6 @@ export function SlackChannels({
               {openRow.external_shared ? null : (
                 <ListenRow
                   row={openRow}
-                  name={openName}
                   busy={update.isPending}
                   refusalId={refused(openRow, "listen") ? refusalId : undefined}
                   onChange={(listen) => changeListen(openRow, openName, listen)}
@@ -1147,7 +1094,6 @@ export function SlackChannels({
               )}
               <ReportRow
                 row={openRow}
-                name={openName}
                 defaultNow={defaultReportNow}
                 busy={update.isPending}
                 refusalId={refused(openRow, "report") ? refusalId : undefined}
@@ -1255,33 +1201,34 @@ export function SlackChannels({
                   const bound = rows.find(
                     (row) => row.external_surface_id === channel.id,
                   );
-                  const trouble = joinTroubleOf(bound);
+                  const trouble = joinTrouble(t, bound);
+                  const waits =
+                    !trouble &&
+                    awaitsInvite(bound, {
+                      private: channel.is_private,
+                      member: channel.is_member,
+                    });
                   return (
                     <SettingRow
                       key={channel.id}
-                      title={<ChannelName>{`#${channel.name}`}</ChannelName>}
-                      description={
-                        trouble ? (
-                          <JoinTrouble
-                            kind={trouble}
-                            error={bound?.membership?.error}
-                            name={`#${channel.name}`}
-                          />
-                        ) : awaitsInvite(bound, {
-                            private: channel.is_private,
-                            member: channel.is_member,
-                          }) ? (
-                          <span className="flex flex-wrap items-center gap-1">
+                      title={`#${channel.name}`}
+                      badge={
+                        <>
+                          <VisibilityBadge isPrivate={channel.is_private} />
+                          {trouble?.badge}
+                          {waits ? (
                             <Badge variant="gray">
                               {t("slack.privateInvite")}
                             </Badge>
-                            <InviteCopy command={invite} notify={notify} />
-                          </span>
-                        ) : undefined
+                          ) : null}
+                        </>
                       }
+                      details={trouble?.details}
                       actions={
-                        <span className="flex items-center gap-2">
-                          <VisibilityBadge isPrivate={channel.is_private} />
+                        <>
+                          {waits ? (
+                            <InviteCopy command={invite} notify={notify} />
+                          ) : null}
                           <RowAction
                             aria-label={t(
                               pickHome
@@ -1315,7 +1262,7 @@ export function SlackChannels({
                           >
                             {t(pickHome ? "slack.setHome" : "slack.add")}
                           </RowAction>
-                        </span>
+                        </>
                       }
                     />
                   );
@@ -1363,24 +1310,21 @@ function InviteRow({
     <SettingRow
       title={t("slack.inviteTitle")}
       description={t("slack.inviteHint")}
-      stackOnPhone
+      // On a refused copy the reader selects this line by hand.
+      meta={<Code>{command}</Code>}
       actions={
-        <>
-          {/* On a refused copy the reader selects this line by hand. */}
-          <Code>{command}</Code>
-          <CopyButton
-            value={command}
-            variant="outline"
-            size="sm"
-            aria-label={t("slack.copyInvite")}
-            label={t("slack.copy")}
-            icon="copy"
-            iconClassName="stroke-[1.5]"
-            onResult={(ok) =>
-              notify(t(ok ? "slack.copied" : "slack.copyInviteFailed"))
-            }
-          />
-        </>
+        <CopyButton
+          value={command}
+          variant="outline"
+          size="sm"
+          aria-label={t("slack.copyInvite")}
+          label={t("slack.copy")}
+          icon="copy"
+          iconClassName="stroke-[1.5]"
+          onResult={(ok) =>
+            notify(t(ok ? "slack.copied" : "slack.copyInviteFailed"))
+          }
+        />
       }
     />
   );

@@ -4,24 +4,23 @@ import { type ApiError, unwrap } from "@werft-ai/client";
 import { queryKeysOf } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
+  Badge,
   MoreLink,
   RefusalNote,
   SettingRow,
   Skeleton,
   Switch,
-  Text,
 } from "@werft-ai/ui";
-import { useId } from "react";
 import {
   refusalText,
-  useHasPermission,
   useRole,
+  useWithheldReason,
 } from "../../../auth/guard.tsx";
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import type { Notify } from "../../../components/toast.tsx";
 import { useI18n } from "../../../i18n/i18n.tsx";
 import { slackKey } from "./queries.ts";
-import { SECTION, SECTION_TARGET } from "./shared.ts";
+import { SECTION } from "./shared.ts";
 
 /**
  * Whether this agent may search the public channels it is not in, for whoever
@@ -42,8 +41,7 @@ export function SlackSearchRow({
   const { client } = useWerft();
   const role = useRole();
   const cache = useQueryClient();
-  const admin = useHasPermission("workspace.manage");
-  const whyId = useId();
+  const withheld = useWithheldReason("workspace.manage");
   const key = [...slackKey(client, agentId), "channel-search"];
   const read = useQuery({
     queryKey: key,
@@ -74,17 +72,13 @@ export function SlackSearchRow({
   });
   const workspaceOn = read.data?.workspace_channel_search === true;
   const on = workspaceOn && !read.data?.channel_search_off;
-  const why = [
-    workspaceOn ? null : t("agentChannelSearch.workspaceOff"),
-    on && unapproved ? t("agentChannelSearch.unapproved") : null,
-    workspaceOn && !on ? t("agentChannelSearch.approvalAfter") : null,
-  ].filter((line) => line !== null);
+  const waits = on && unapproved;
   const title = t("agentChannelSearch.label");
   if (read.data === undefined)
     return (
       <SettingRow
         title={title}
-        meta={
+        result={
           read.error ? (
             <LoadFailure
               error={read.error}
@@ -100,51 +94,54 @@ export function SlackSearchRow({
   return (
     <SettingRow
       id={SECTION.search}
-      className={SECTION_TARGET}
       title={title}
       description={t("agentChannelSearch.hint")}
-      status={
-        <Text as="span" variant="sub">
-          {t(on ? "workspace.switchOn" : "workspace.switchOff")}
-        </Text>
+      badge={
+        waits ? (
+          <Badge variant="amber">{t("isolationChecks.warning")}</Badge>
+        ) : undefined
       }
-      meta={
-        <>
-          {why.length > 0 ? (
-            <div id={whyId} className="flex flex-col gap-1">
-              {why.map((line) => (
-                <Text key={line} variant="meta">
-                  {line}
-                </Text>
-              ))}
-            </div>
-          ) : null}
-          {admin && !workspaceOn ? (
-            <MoreLink asChild>
-              <Link
-                to="/settings/workspace/integrations/slack"
-                hash="slack-search"
-              >
-                {t("agentChannelSearch.settings")}
-              </Link>
-            </MoreLink>
-          ) : null}
-          {save.error ? (
-            <RefusalNote>
-              {refusalText(t, save.error, "workspace.manage", role)}
-            </RefusalNote>
-          ) : null}
-        </>
+      details={
+        waits
+          ? t("agentChannelSearch.unapproved")
+          : workspaceOn && !on
+            ? t("agentChannelSearch.approvalAfter")
+            : undefined
+      }
+      locked={
+        workspaceOn ? (
+          withheld
+        ) : (
+          <>
+            {t("agentChannelSearch.workspaceOff")}{" "}
+            {withheld ? null : (
+              <MoreLink asChild>
+                <Link
+                  to="/settings/workspace/integrations/slack"
+                  hash="channel_search"
+                >
+                  {t("agentChannelSearch.settings")}
+                </Link>
+              </MoreLink>
+            )}
+          </>
+        )
       }
       control={
         <Switch
           checked={on}
-          aria-label={title}
-          aria-describedby={why.length > 0 ? whyId : undefined}
           aria-disabled={save.isPending || undefined}
-          disabled={!admin || !workspaceOn}
-          onCheckedChange={(next) => save.mutate(!next)}
+          onCheckedChange={(next) => {
+            if (!save.isPending) save.mutate(!next);
+          }}
         />
+      }
+      result={
+        save.error ? (
+          <RefusalNote>
+            {refusalText(t, save.error, "workspace.manage", role)}
+          </RefusalNote>
+        ) : undefined
       }
     />
   );

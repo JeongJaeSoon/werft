@@ -14,6 +14,17 @@ export {
   WORK_MENU,
   WORKSPACE_MENU,
 } from "@werft-ai/contracts/console-menu";
+export {
+  isHostPort,
+  type NumberValue,
+  REMOVED_ENV,
+  type SettingId,
+  type SettingValue,
+  takesNumber,
+  UNITS,
+  type Unit,
+  VALUES,
+} from "@werft-ai/contracts/setting-value";
 export { type QueryScope, queryScopeOf } from "@werft-ai/core";
 export { useAttachments } from "./attachments.ts";
 export {

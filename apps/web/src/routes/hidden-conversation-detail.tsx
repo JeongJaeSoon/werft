@@ -283,6 +283,7 @@ function Detail({ row }: { readonly row: HiddenConversationView }) {
             <RowList variant="joined">
               {opened.length > 0 ? (
                 <SettingRow
+                  danger
                   title={counted(
                     t,
                     "hiddenConversations.opened",
@@ -300,6 +301,7 @@ function Detail({ row }: { readonly row: HiddenConversationView }) {
               {copies.map((copy) => (
                 <SettingRow
                   key={copy.id}
+                  danger
                   title={t("hiddenConversations.fork")}
                   badge={
                     <Text as="span" variant="sub">

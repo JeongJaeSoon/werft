@@ -16,6 +16,10 @@ import {
   DialogClose,
   DialogContent,
   DialogTitle,
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldLabel,
   RadioGroup,
   RadioGroupItem,
   RefusalNote,
@@ -340,12 +344,17 @@ function Destinations({
       >
         <RowList variant="joined">
           {rows.map(({ key, name, line }) => (
-            <SettingRow
-              key={key}
-              title={name}
-              description={line}
-              control={<RadioGroupItem value={key} />}
-            />
+            <RowListItem key={key}>
+              <Field orientation="horizontal">
+                <FieldContent>
+                  <FieldLabel className="wrap-anywhere">{name}</FieldLabel>
+                  <FieldDescription className="wrap-anywhere">
+                    {line}
+                  </FieldDescription>
+                </FieldContent>
+                <RadioGroupItem value={key} />
+              </Field>
+            </RowListItem>
           ))}
         </RowList>
       </RadioGroup>
@@ -447,6 +456,7 @@ function Hearers({
         {groups.map(({ folder, count }) => (
           <SettingRow
             key={folder?.id ?? ""}
+            danger
             title={
               <>
                 {folder === null
@@ -458,8 +468,8 @@ function Hearers({
               </>
             }
             {...(groups.length === 1 ? { description: difference } : {})}
-            actions={
-              <span className="flex items-center gap-1 whitespace-nowrap text-control text-muted-foreground tabular-nums">
+            status={
+              <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums">
                 {folder !== null && folder.people_count === null ? null : (
                   <>
                     {t("agent.memory.files.people", {

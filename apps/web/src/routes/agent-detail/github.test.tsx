@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { ApiError, type components } from "@werft-ai/client";
 import { putAgentGitHubSettingsRequestSchema } from "@werft-ai/contracts";
-import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  refusalNote,
+  rowDetails,
+  setupUser,
+} from "@werft-ai/ui/test-support/dom";
 import { agentAdminReads } from "../../test-support/agent-admins.ts";
 import {
   AGENT_ID,
@@ -200,6 +204,19 @@ const describedBy = (element: HTMLElement) =>
     .split(" ")
     .map((id) => document.getElementById(id)?.textContent ?? "")
     .join(" ");
+/** Where a locked feature's window sends its reader to lift the lock. */
+async function settingsLinkOf(
+  user: Awaited<ReturnType<typeof setupUser>>,
+  name: string,
+) {
+  const more = await rowDetails(user, rowNamed(name));
+  const href = within(more)
+    .getByRole("link", { name: "워크스페이스의 GitHub 설정" })
+    .getAttribute("href");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+  return href;
+}
 const ACCESS = `PUT ${PATH}/github/repository-access`;
 const accessed = (revision = 4) =>
   json(200, {
@@ -644,16 +661,13 @@ describe("에이전트 GitHub 쪽", () => {
     expect(screen.queryByRole("switch", { name: "검사 결과 쓰기" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "이슈 쓰기" })).toBeNull();
     // A ceiling reason links to where it is lifted; the host one does not.
-    expect(
-      within(rowOf(WORKFLOWS))
-        .getByRole("link", { name: "워크스페이스의 GitHub 설정" })
-        .getAttribute("href"),
-    ).toBe("/settings/workspace/integrations/github");
-    expect(
-      within(rowOf(ACTIONS)).queryByRole("link", {
-        name: "워크스페이스의 GitHub 설정",
-      }) === null,
-    ).toBe(true);
+    const user = await setupUser();
+    expect(await settingsLinkOf(user, WORKFLOWS)).toBe(
+      "/settings/workspace/integrations/github",
+    );
+    expect(rowOf(ACTIONS).querySelector("a") === null).toBe(true);
+    const more = await rowDetails(user, rowOf(ACTIONS));
+    expect(more.querySelector("a") === null).toBe(true);
   });
 
   test("막힌 까닭 뒤에 오너에게는 설정 화면 링크가, 오너가 아닌 에이전트 관리자에게는 요청하라는 말이 온다", async () => {
@@ -770,8 +784,12 @@ describe("에이전트 GitHub 쪽", () => {
       "설치를 다시 승인하세요. 워크스페이스의 GitHub 설정",
     );
     expect(document.body.textContent).not.toContain("오너에게 요청하세요");
-    // The three locked features and the note under them.
-    expect(links()).toBe(4);
+    // The note under the features; each locked one has its own in its window.
+    expect(links()).toBe(1);
+    for (const name of [WORKFLOWS, "PR 리뷰 승인"])
+      expect(await settingsLinkOf(user, name)).toBe(
+        "/settings/workspace/integrations/github",
+      );
     expect(await activity()).toContain("저장소 관리에서");
   });
 
@@ -803,16 +821,16 @@ describe("에이전트 GitHub 쪽", () => {
     ).toBeNull();
     const review = rowOf("PR 리뷰 승인");
     expect(within(review).getByText("App 미설치")).toBeTruthy();
+    const more = await rowDetails(await setupUser(), review);
+    expect(more.textContent).toContain(
+      "리뷰용 App이 설치되지 않은 저장소: acme/werft-sandbox.",
+    );
     expect(
-      within(review).getByText(
-        /리뷰용 App이 설치되지 않은 저장소: acme\/werft-sandbox\./,
-      ),
-    ).toBeTruthy();
-    expect(
-      within(review)
+      within(more)
         .getByRole("link", { name: "워크스페이스의 GitHub 설정" })
         .getAttribute("href"),
     ).toBe("/settings/workspace/integrations/github");
+    await (await setupUser()).keyboard("{Escape}");
     // A warning, not a lock: GitHub decides per repository.
     expect(switchNamed("PR 리뷰 승인").disabled).toBe(false);
   });
@@ -1217,11 +1235,9 @@ describe("에이전트 GitHub 쪽", () => {
         expect(describedBy(locked)).toContain(
           "워크스페이스에서 꺼 두었습니다.",
         );
-        expect(
-          within(rowNamed(name))
-            .getByRole("link", { name: "워크스페이스의 GitHub 설정" })
-            .getAttribute("href"),
-        ).toBe("/settings/workspace/integrations/github");
+        expect(await settingsLinkOf(user, name)).toBe(
+          "/settings/workspace/integrations/github",
+        );
         await user.click(locked);
         expect(isOn(name)).toBe(false);
       }

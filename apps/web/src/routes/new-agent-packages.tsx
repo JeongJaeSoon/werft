@@ -1,8 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
-import { SettingRow, Switch, Text } from "@werft-ai/ui";
-import { useId } from "react";
+import { SettingRow, Switch } from "@werft-ai/ui";
 import { queryKeys } from "../api/queries.ts";
 import { refusalText, useMe, useRole } from "../auth/guard.tsx";
 import type { Outcome } from "../components/outcome.tsx";
@@ -23,7 +22,6 @@ export function NewAgentPackages({
   const workspace = useMe()?.workspace;
   const role = useRole();
   const on = workspace?.settings.new_agent_packages ?? false;
-  const noteId = useId();
   const save = useMutation<unknown, ApiError, boolean>({
     mutationFn: (next) =>
       unwrap(
@@ -48,25 +46,14 @@ export function NewAgentPackages({
         text: refusalText(t, error, "workspace.manage", role),
       }),
   });
-  const label = t("newAgentPackages.label");
   return (
     <SettingRow
-      title={label}
-      meta={
-        <Text as="p" variant="meta" className="m-0" id={noteId}>
-          {t("newAgentPackages.note")}
-        </Text>
-      }
-      status={
-        <Text as="span" variant="sub" aria-hidden="true">
-          {t(on ? "workspace.switchOn" : "workspace.switchOff")}
-        </Text>
-      }
+      id="new_agent_packages"
+      title={t("setting.new_agent_packages.name")}
+      description={t("newAgentPackages.note")}
       control={
         <Switch
           checked={on}
-          aria-label={label}
-          aria-describedby={noteId}
           aria-disabled={save.isPending || undefined}
           disabled={workspace === undefined}
           onCheckedChange={(next) => {

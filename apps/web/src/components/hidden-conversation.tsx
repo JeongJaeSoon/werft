@@ -415,6 +415,7 @@ export function staysRows(
     place.thread_url ? (
       <SettingRow
         key="slack"
+        danger
         title={t("hiddenConversations.slack")}
         description={t("hiddenConversations.slackHint")}
         actions={<SlackThreadButton url={place.thread_url} />}
@@ -423,6 +424,7 @@ export function staysRows(
     pulls.length > 0 ? (
       <SettingRow
         key="pulls"
+        danger
         title={counted(t, "hiddenConversations.pulls", pulls.length)}
         description={`${pulls.map(pullName).join(", ")} · ${t("hiddenConversations.pullsHint")}`}
       />
@@ -430,6 +432,7 @@ export function staysRows(
     ...conversation.routines.map(({ id, agent_id, name }) => (
       <SettingRow
         key={id}
+        danger
         title={t("hiddenConversations.made", { name })}
         description={t("hiddenConversations.madeHint")}
         actions={
@@ -447,6 +450,7 @@ export function staysRows(
     unseen > 0 ? (
       <SettingRow
         key="made"
+        danger
         title={counted(t, "hiddenConversations.madeUnseen", unseen)}
         description={t("hiddenConversations.madeHint")}
       />
@@ -454,6 +458,7 @@ export function staysRows(
     place.kind === "routine" ? (
       <SettingRow
         key="routine"
+        danger
         title={t("hiddenConversations.routine")}
         description={t("hiddenConversations.routineHint")}
       />
