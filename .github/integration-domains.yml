@@ -630,6 +630,7 @@ domains:
       - tests/pages-workflow.
       - tests/prepare-xfs.
       - tests/property-daily.
+      - tests/memory-limit.
       - tests/verify-browser-path.
       - tests/verify-design-compare-cleanup.
       - tests/verify-design-compare.
