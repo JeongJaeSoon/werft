@@ -71,7 +71,7 @@ const REFUSALS = {
       { field: "email", reason_code: INVITE_ALREADY_MEMBER },
     ),
   company_account_off: COMPANY_ACCOUNT,
-  replaced: REPLACED,
+  ...REPLACED,
   accepted: () =>
     new SessionServiceError("INVITE_USED", "The invite was already accepted"),
   last_owner: () =>
@@ -203,7 +203,6 @@ export function createInviteService(deps: {
             ...row,
             blocked: row.blockedAt !== null,
             companyAccountOff: row.offAtProvider !== null,
-            replaced: row.departure?.replaced ?? false,
           }),
           departure: row.departure && {
             ended_by: row.departure.via,

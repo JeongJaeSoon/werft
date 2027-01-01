@@ -284,6 +284,7 @@ describe("invite service", () => {
                 {
                   ...MEMBER_ROW,
                   departure: null,
+                  replaced: null,
                   membershipDisabled: false,
                   accountDisabled: false,
                   primaryOwner: true,

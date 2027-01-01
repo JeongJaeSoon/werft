@@ -67,7 +67,7 @@ import {
 } from "./company-accounts.ts";
 import { createWebSession } from "./identity.ts";
 import { emergencyLoginOf, lockLoginSettings } from "./login-settings.ts";
-import { signInBlocked } from "./member-blocks.ts";
+import { REPLACED_IN, signInBlocked } from "./member-blocks.ts";
 import { departuresOf } from "./member-departures.ts";
 import { newAdminResult } from "./new-admins.ts";
 import {
@@ -80,7 +80,7 @@ import {
 import { notifyPermissionChange } from "./permission-store.ts";
 import { hasAgentRelation } from "./relations.ts";
 import { toConnectThemselves, waysBackIn } from "./sign-in-ways.ts";
-import { giveAddress, isOff, succeed } from "./successions.ts";
+import { isOff, startAccount, succeed } from "./successions.ts";
 import { unlinkedFrom } from "./unlinked-members.ts";
 import { shownEmail } from "./user-names.ts";
 import { lockManager } from "./workspace-settings.ts";
@@ -370,20 +370,15 @@ async function acceptInviteOnce(
       verifiedPasswordHash = account.passwordHash;
     } else {
       if (account && former === null) return { outcome: "account_changed" };
-      if (former !== null) await giveAddress(tx, former);
       // No row to lock yet: another path creating this address at the same
       // time (a second workspace's invite, an external sign-in) wins here.
-      const created = await tx
-        .insert(users)
-        .values({
-          id: expected.userId,
-          email: invite.email,
-          passwordHash: expected.passwordHash,
-          displayName: expected.displayName,
-        })
-        .onConflictDoNothing({ target: users.email })
-        .returning({ id: users.id });
-      if (created.length === 0) return { outcome: "account_changed" };
+      const created = await startAccount(tx, former, {
+        id: expected.userId,
+        email: invite.email,
+        passwordHash: expected.passwordHash,
+        displayName: expected.displayName,
+      });
+      if (!created) return { outcome: "account_changed" };
       const formers = { address: former, signIn: null };
       await succeed(tx, formers, expected.userId, null);
       await tx.insert(loginMethods).values({
@@ -714,6 +709,7 @@ export function createPostgresInviteStore(db: Database): InviteStore {
           membershipDisabledAt: memberships.disabledAt,
           userDisabledAt: users.disabledAt,
           blockedAt: memberships.blockedAt,
+          replaced: REPLACED_IN,
           hasPassword: sql<boolean>`${users.passwordHash} IS NOT NULL`,
           endedByProvider: sql<string | null>`(
             SELECT p.display_name FROM login_providers p
@@ -757,38 +753,44 @@ export function createPostgresInviteStore(db: Database): InviteStore {
       const disabled = page.flatMap((row) =>
         (row.membershipDisabledAt ?? row.userDisabledAt) ? [row.userId] : [],
       );
-      const departures = await departuresOf(db, workspaceId, disabled);
       // There is nothing more to do for one whose place a new account took.
-      const settled = (userId: string) =>
-        departures.get(userId)?.replaced === true;
-      const [administered, teams, activity, off, anew, apart, [counted]] =
-        await Promise.all([
-          assignedAgents(db, workspaceId, userIds),
-          teamsOf(db, workspaceId, userIds),
-          lastActivity(db, userIds),
-          companyAccountsOff(db, userIds),
-          newAccountsOf(db, disabled),
-          unlinkedFrom(db, userIds),
-          db
-            .select({ total: count() })
-            .from(memberships)
-            .innerJoin(users, eq(users.id, memberships.userId))
-            .where(matching),
-        ]);
+      const unsettled = page.filter((row) => row.replaced === null);
+      const [
+        departures,
+        administered,
+        teams,
+        activity,
+        off,
+        anew,
+        apart,
+        [counted],
+      ] = await Promise.all([
+        departuresOf(db, workspaceId, disabled),
+        assignedAgents(db, workspaceId, userIds),
+        teamsOf(db, workspaceId, userIds),
+        lastActivity(db, userIds),
+        companyAccountsOff(db, userIds),
+        newAccountsOf(db, disabled),
+        unlinkedFrom(db, userIds),
+        db
+          .select({ total: count() })
+          .from(memberships)
+          .innerJoin(users, eq(users.id, memberships.userId))
+          .where(matching),
+      ]);
       const isOffNow = (row: (typeof page)[number]) =>
         Boolean(
           row.membershipDisabledAt ?? row.userDisabledAt ?? row.blockedAt,
         );
       const toConnect = await toConnectThemselves(
         db,
-        page.flatMap((row) => (isOffNow(row) ? [] : [row.userId])),
+        unsettled.flatMap((row) => (isOffNow(row) ? [] : [row.userId])),
       );
       const backIn = await waysBackIn(
         db,
-        page.flatMap((row) => {
+        unsettled.flatMap((row) => {
           const { userId } = row;
           const off = isOffNow(row);
-          if (settled(userId)) return [];
           return off || apart.has(userId) || toConnect.has(userId)
             ? [{ userId, off }]
             : [];
@@ -808,6 +810,7 @@ export function createPostgresInviteStore(db: Database): InviteStore {
           }) => ({
             ...memberRecord(row),
             departure: departures.get(row.userId) ?? null,
+            replaced: row.replaced,
             primaryOwner,
             blockedAt,
             endedByProvider,

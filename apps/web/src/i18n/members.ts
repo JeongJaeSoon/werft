@@ -22,6 +22,7 @@ export const membersKo = {
   "members.departure.by": "{name} 님이 비활성화함",
   "members.departure.slack": "Slack에서 비활성화됨",
   "members.departure.replaced": "이 이메일은 새 계정이 씁니다",
+  "members.departure.signInReplaced": "이 회사 계정은 새 계정이 씁니다",
   "members.menuFor": "{name} 관리",
   "members.roleChanged":
     "{name}의 역할을 바꿨습니다. 지금 역할은 {role}입니다.",
@@ -239,6 +240,7 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.departure.by": "Disabled by {name}",
   "members.departure.slack": "Deactivated in Slack",
   "members.departure.replaced": "A new account uses this email",
+  "members.departure.signInReplaced": "A new account uses this company account",
   "members.menuFor": "Manage {name}",
   "members.roleChanged": "{name} is now {role}.",
   "members.promote": "Make owner",
@@ -455,6 +457,8 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.departure.by": "{name} さんが無効化",
   "members.departure.slack": "Slack で無効",
   "members.departure.replaced": "このメールアドレスは新しいアカウントが使用中",
+  "members.departure.signInReplaced":
+    "この会社アカウントは新しいアカウントが使用中",
   "members.menuFor": "{name}の管理",
   "members.roleChanged": "{name}のロールを{role}に変更しました。",
   "members.promote": "オーナーにする",

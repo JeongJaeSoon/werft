@@ -796,44 +796,89 @@ describe("멤버 화면", () => {
       expect((await goneText()).state).toStartWith("비활성2025년 10월 5일");
     });
 
-    test("이메일을 새 계정이 쓰는 줄은 그렇게 말하고, 다시 활성화가 없다", async () => {
-      show({
-        ...departed(by("manager", "Kim")),
-        actions: {
-          ...openActions(gone),
-          enable: { allowed: false, reason: "replaced" },
-        },
-      });
-      const { state, phone } = await goneText();
-      expect(state).toContain("이 이메일은 새 계정이 씁니다");
-      expect(phone).toContain("이 이메일은 새 계정이 씁니다");
-      const user = await setupUser();
-      expect(await itemsOf(user, "Gone")).toEqual([CHANGE_TO.admin]);
-      expect(await itemRule(user, "Gone", CHANGE_TO.admin)).toEqual({
-        refused: true,
-        reason: "이 이메일은 새 계정이 씁니다",
-      });
+    const TAKEN = [
+      ["replaced", "이 이메일은 새 계정이 씁니다"],
+      ["sign_in_replaced", "이 회사 계정은 새 계정이 씁니다"],
+    ] as const;
+    const taken = (reason: (typeof TAKEN)[number][0]) => ({
+      ...openActions(gone),
+      enable: { allowed: false, reason } as const,
     });
 
-    test("그 사이 이메일이 새 계정으로 간 사람을 켜면 거절된 까닭을 말한다", async () => {
-      renderAt("/members", {
-        "GET /v1/auth/me": () => json(200, me()),
-        "GET /v1/members": () =>
-          json(200, memberPage({ items: [owner, gone], next_cursor: null })),
-        ...noInvites,
-        [`POST /v1/members/${GONE_ID}/enable`]: () =>
-          apiError(409, "REVISION_CONFLICT", "taken", false, {
-            reason_code: "replaced",
-          }),
-      });
+    test.each(TAKEN)(
+      "새 계정이 쓰는 것이 무엇인지(%s) 말하고, 다시 활성화가 없다",
+      async (reason, says) => {
+        show({ ...departed(by("manager", "Kim")), actions: taken(reason) });
+        const { state, phone } = await goneText();
+        expect(state).toContain(says);
+        expect(phone).toContain(says);
+        const user = await setupUser();
+        expect(await itemsOf(user, "Gone")).toEqual([CHANGE_TO.admin]);
+        expect(await itemRule(user, "Gone", CHANGE_TO.admin)).toEqual({
+          refused: true,
+          reason: says,
+        });
+      },
+    );
+
+    test("새 계정이 이메일을 쓰는 예전 계정이 활성이면 그렇게 말하고, 비활성화가 있다", async () => {
+      show({ ...gone, disabled_at: null, actions: taken("replaced") });
+      const { state } = await goneText();
+      expect(state).toBe("활성이 이메일은 새 계정이 씁니다");
       const user = await setupUser();
-      await choose(user, "Gone", "다시 활성화");
-      const dialog = await screen.findByRole("dialog");
-      await user.click(
-        within(dialog).getByRole("button", { name: "다시 활성화" }),
-      );
-      expect(await toastAlert()).toContain("이 이메일은 새 계정이 씁니다");
+      expect(await itemsOf(user, "Gone")).toContain("비활성화");
     });
+
+    test("휴대폰에서는 줄에 다 들어가지 않는 것을 메뉴의 자세히로 본다", async () => {
+      const all = window.matchMedia;
+      window.matchMedia = ((query: string) =>
+        query === "(width < 48rem)"
+          ? { matches: true, addEventListener() {}, removeEventListener() {} }
+          : all.call(window, query)) as typeof window.matchMedia;
+      try {
+        show({
+          ...departed(by("manager", "Kim")),
+          actions: taken("replaced"),
+          teams: [{ id: GONE_ID, name: "디자인" }],
+        });
+        const user = await setupUser();
+        await choose(user, "Gone", "자세히");
+        const dialog = await screen.findByRole("dialog", { name: "Gone" });
+        for (const said of [
+          "비활성",
+          "Kim 님이 비활성화함 · 2025년 10월 5일",
+          "이 이메일은 새 계정이 씁니다",
+          gone.email,
+          "디자인",
+        ])
+          expect(dialog.textContent).toContain(said);
+      } finally {
+        window.matchMedia = all;
+      }
+    });
+
+    test.each(TAKEN)(
+      "그 사이 새 계정이 대신한 사람을 켜면 거절된 까닭(%s)을 말한다",
+      async (reason_code, says) => {
+        renderAt("/members", {
+          "GET /v1/auth/me": () => json(200, me()),
+          "GET /v1/members": () =>
+            json(200, memberPage({ items: [owner, gone], next_cursor: null })),
+          ...noInvites,
+          [`POST /v1/members/${GONE_ID}/enable`]: () =>
+            apiError(409, "REVISION_CONFLICT", "taken", false, {
+              reason_code,
+            }),
+        });
+        const user = await setupUser();
+        await choose(user, "Gone", "다시 활성화");
+        const dialog = await screen.findByRole("dialog");
+        await user.click(
+          within(dialog).getByRole("button", { name: "다시 활성화" }),
+        );
+        expect(await toastAlert()).toContain(says);
+      },
+    );
 
     test.each([true, false])(
       "다시 활성화하는 창은 Slack 계정이 아직 꺼져 있으면(%p) 그것을 말하고, 막지 않는다",

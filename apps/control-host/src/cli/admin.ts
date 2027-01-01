@@ -21,6 +21,7 @@ import { open, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
   emailSchema,
+  newEmailSchema,
   normalizeEmail,
   PASSWORD_RESET_TTL_MINUTES,
 } from "@werft-ai/contracts";
@@ -77,7 +78,7 @@ export function parseBootstrapOwnerArgs(argv: string[]): BootstrapOwnerArgs {
     throw new Error(ADMIN_USAGE);
   }
   const { email, out } = parsed.values;
-  if (!email || !emailSchema.safeParse(email.trim()).success) {
+  if (!email || !newEmailSchema.safeParse(email.trim()).success) {
     throw new Error(`--email must be an email address\n${ADMIN_USAGE}`);
   }
   if (!out) throw new Error(`--out is required\n${ADMIN_USAGE}`);

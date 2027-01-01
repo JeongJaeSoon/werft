@@ -6,7 +6,7 @@ import { rowsOf } from "../statement-rows.ts";
 
 /**
  * Of those of the members who are off, by user id: what turned them off, and
- * what stands in the way of turning them on. What nobody kept is null. For an
+ * whether their Slack account is off too. What nobody kept is null. For an
  * owner only.
  */
 export async function departuresOf(
@@ -21,7 +21,6 @@ export async function departuresOf(
     via: AccessEndedBy | null;
     by_name: string | null;
     slack_off: boolean;
-    replaced: boolean;
   }>(
     await db.execute(sql`
       SELECT m.user_id,
@@ -37,12 +36,13 @@ export async function departuresOf(
           WHERE la.workspace_id = m.workspace_id AND la.user_id = m.user_id
             AND la.provider = 'slack'
             AND (la.status <> 'revoked' OR la.revoked_reason = 'offboarded')
-        ), false) AS slack_off,
-        u.succeeded_by IS NOT NULL AS replaced
+        ), false) AS slack_off
       FROM memberships m
       JOIN users u ON u.id = m.user_id
-      LEFT JOIN users presser ON presser.id =
-        CASE WHEN m.disabled_at IS NULL THEN u.disabled_by ELSE m.disabled_by END
+      LEFT JOIN users presser ON presser.id = CASE
+        WHEN m.disabled_at IS NOT NULL THEN
+          CASE WHEN m.disabled_by_at = m.disabled_at THEN m.disabled_by END
+        WHEN u.disabled_by_at = u.disabled_at THEN u.disabled_by END
       WHERE m.workspace_id = ${workspaceId}::uuid
         AND m.user_id = ANY(${sql.param(userIds)}::uuid[])
         AND (m.disabled_at IS NOT NULL OR u.disabled_at IS NOT NULL)`),
@@ -54,7 +54,6 @@ export async function departuresOf(
         via: row.via,
         byName: row.by_name,
         slackOff: row.slack_off,
-        replaced: row.replaced,
       },
     ]),
   );

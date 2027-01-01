@@ -703,7 +703,7 @@ describe("the account of before, once its address has a new one", () => {
     expect(items.map((row) => row.email)).toEqual([address, address]);
     const row = await memberRow(w.userId);
     expect(row.displayName).toBe("owner");
-    expect(row.departure?.replaced).toBe(true);
+    expect(row.replaced).toBe("replaced");
     expect(row.wayBackIn).toBe(null);
     expect((await memberRow(userId)).departure).toBe(null);
   });
@@ -757,7 +757,7 @@ describe("the account of before, once its address has a new one", () => {
     await invite();
     const third = (await company.enters("1003")).userId;
     expect([w.userId, userId]).not.toContain(third ?? "");
-    expect((await memberRow(userId)).departure?.replaced).toBe(true);
+    expect((await memberRow(userId)).replaced).toBe("replaced");
     expect((await memberRow(userId)).email).toBe(address);
     expect((await memberRow(w.userId)).email).toBe(address);
   });

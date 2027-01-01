@@ -1,6 +1,7 @@
 import type {
   AccessEndedBy,
   ListMembersQuery,
+  MemberReplaced,
   MemberTokenRevocation,
   NewSessionShareScope,
   UserLocale,
@@ -472,14 +473,14 @@ export type MemberDeparture = {
   byName: string | null;
   /** Slack says every account of theirs there is deactivated. */
   slackOff: boolean;
-  /** Their email or a sign-in of theirs is a new account's now. */
-  replaced: boolean;
 };
 
 /** A listed member, with the two ways they can be off kept apart. */
 export type MemberRowRecord = MemberRecord & {
   /** Null while they are not off. */
   departure: MemberDeparture | null;
+  /** What of theirs is a new account's now: their email, or a sign-in alone. */
+  replaced: MemberReplaced | null;
   membershipDisabled: boolean;
   accountDisabled: boolean;
   primaryOwner: boolean;
@@ -542,7 +543,7 @@ export type ChangeRoleResult =
         | "member_disabled"
         | "account_disabled"
         | "company_account_off"
-        | "replaced";
+        | MemberReplaced;
     };
 
 export const inviteRefusal = refusals<CreateInviteResult["outcome"]>({

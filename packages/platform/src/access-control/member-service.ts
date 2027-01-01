@@ -32,7 +32,7 @@ const REFUSALS = {
   emergency_login: EMERGENCY_LOGIN,
   primary_owner: PRIMARY_OWNER,
   company_account_off: COMPANY_ACCOUNT,
-  replaced: REPLACED,
+  ...REPLACED,
   elsewhere: () =>
     new SessionServiceError(
       "FORBIDDEN",

@@ -208,6 +208,76 @@ function Returning({ member }: { readonly member: MemberRow }) {
   );
 }
 
+/** What a phone's two lines of a member have no room for, each in full. */
+export function MemberDetailsDialog({
+  member,
+  standing,
+  open,
+  onClose,
+  returnFocus,
+}: {
+  readonly member: MemberRow | undefined;
+  readonly standing:
+    | {
+        readonly state: ReactNode;
+        readonly notes: readonly ReactNode[];
+        readonly lastSeen: ReactNode;
+        readonly teams: string | undefined;
+      }
+    | undefined;
+  readonly open: boolean;
+  readonly onClose: () => void;
+  readonly returnFocus: () => void;
+}) {
+  const { t } = useI18n();
+  const facts: [MessageKey, ReactNode][] = [
+    [
+      "members.column.status",
+      [standing?.state, ...(standing?.notes ?? [])].map((line, at) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a member's notes keep their order
+        <Line key={at}>{line}</Line>
+      )),
+    ],
+    ["members.column.email", member?.email],
+    // An older server names no teams: that is not "none".
+    [
+      "members.column.teams",
+      standing?.teams === "" ? t("members.noTeams") : standing?.teams,
+    ],
+    ["members.column.lastSeen", standing?.lastSeen],
+  ];
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <DialogContent
+        aria-describedby={undefined}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          returnFocus();
+        }}
+      >
+        <DialogTitle>{member?.display_name}</DialogTitle>
+        <dl className="flex flex-col gap-3">
+          {facts.map(([name, value]) =>
+            value ? (
+              <div key={name}>
+                <dt className="text-description text-muted-foreground">
+                  {t(name)}
+                </dt>
+                <dd className="[overflow-wrap:anywhere]">{value}</dd>
+              </div>
+            ) : null,
+          )}
+        </dl>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /** The services that may still take a token of a member who left, and where. */
 export function UnconfirmedTokensDialog({
   member,

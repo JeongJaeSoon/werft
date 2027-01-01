@@ -59,6 +59,16 @@ export const workspaceSlugSchema = z
   .max(64)
   .regex(/^[a-z0-9][a-z0-9-]*$/, "must be lowercase kebab-case");
 export const emailSchema = z.email().max(254);
+/** Where the address is of an account whose own went to a newer one. */
+export const FORMER_EMAIL_DOMAIN = "former.invalid";
+/** Whether it is such an address, which nobody has and nobody can be given. */
+export const isFormerEmail = (email: string): boolean =>
+  email.trim().toLowerCase().endsWith(`@${FORMER_EMAIL_DOMAIN}`);
+/** An address an account is to be made or opened with. */
+export const newEmailSchema = emailSchema.refine(
+  (email) => !isFormerEmail(email),
+  `must not be at ${FORMER_EMAIL_DOMAIN}`,
+);
 export const DISPLAY_NAME_MAX = 64;
 /** What a stored name reads as; a name written before the trim rule stays readable. */
 export const displayNameSchema = z.string().min(1).max(DISPLAY_NAME_MAX);
@@ -529,9 +539,13 @@ export const COMPANY_ACCOUNT_OFF = "company_account_off";
 
 /**
  * `details.reason_code` where a member stays disabled: an invite took their
- * email, or a sign-in of theirs, to a new account.
+ * email to a new account, or a company account of theirs alone.
  */
 export const MEMBER_REPLACED = "replaced";
+export const MEMBER_SIGN_IN_REPLACED = "sign_in_replaced";
+export type MemberReplaced =
+  | typeof MEMBER_REPLACED
+  | typeof MEMBER_SIGN_IN_REPLACED;
 
 /**
  * What a member can do about a company account that is not known to be theirs,
@@ -556,8 +570,9 @@ export const memberViewSchema = z
 
 /**
  * Why the caller may not do something to a member: the lower-cased error code
- * the write answers with, `primary_owner`, `company_account_off` or `replaced`
- * (reasons of the write's `REVISION_CONFLICT`), or `unchanged` when it would answer 200 and
+ * the write answers with, `primary_owner`, `company_account_off`, `replaced`
+ * or `sign_in_replaced` (reasons of the write's `REVISION_CONFLICT`), or
+ * `unchanged` when it would answer 200 and
  * change nothing. A list never says `last_owner`: only two owners demoting or
  * disabling each other at once reach it, or a caller whose own sign-in is
  * blocked, and the write's row locks decide.
@@ -570,6 +585,7 @@ export const MEMBER_REFUSAL_VALUES = [
   "account_disabled",
   COMPANY_ACCOUNT_OFF,
   MEMBER_REPLACED,
+  MEMBER_SIGN_IN_REPLACED,
   "unchanged",
 ] as const;
 export const memberRefusalSchema = z.enum(MEMBER_REFUSAL_VALUES);
@@ -779,7 +795,7 @@ export const inviteSchema = z
   });
 
 export const createInviteRequestSchema = z
-  .object({ email: emailSchema, role: workspaceRoleSchema })
+  .object({ email: newEmailSchema, role: workspaceRoleSchema })
   .strict();
 
 /**

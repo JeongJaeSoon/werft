@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { FORMER_EMAIL_DOMAIN } from "@werft-ai/contracts";
 import {
   and,
   asc,
@@ -21,13 +22,15 @@ import {
   users,
 } from "../schema.ts";
 import { deletedBy, notDeleted } from "../soft-delete.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { TxSignal } from "../tx-abort.ts";
 import {
   idsOf,
   letBackIn,
   type SaidAccount,
   waysIn,
 } from "./company-accounts.ts";
-import { MEMBERSHIP_ON } from "./member-blocks.ts";
+import { ACCOUNT_ON, MEMBERSHIP_ON } from "./member-blocks.ts";
 import { releaseSessionsOf } from "./members.ts";
 
 // What an invite does about people who are off. Whoever signs in by the id of
@@ -89,70 +92,57 @@ export async function ownerOfSignIn(
 
 /**
  * Whether the person is in no workspace any more, as far as an owner of this
- * one may say: an account suspended in another is not theirs to settle. Ask
- * with the person's rows locked.
+ * one may say: an account suspended in another is not theirs to settle, and
+ * one that never was in any is not off. Ask with the person's rows locked.
  */
 export async function isOff(
   db: Database,
   userId: string,
   workspaceId: string,
 ): Promise<boolean> {
+  const theirs = eq(memberships.userId, userId);
+  const stillIn = and(
+    theirs,
+    isNull(memberships.disabledAt),
+    or(
+      ne(memberships.workspaceId, workspaceId),
+      sql`NOT EXISTS (SELECT 1 FROM users u
+        WHERE u.id = ${memberships.userId} AND u.disabled_at IS NOT NULL)`,
+    ),
+  );
   return (
-    (await db.$count(
-      memberships,
-      and(
-        eq(memberships.userId, userId),
-        isNull(memberships.disabledAt),
-        or(
-          ne(memberships.workspaceId, workspaceId),
-          sql`NOT EXISTS (SELECT 1 FROM users u
-            WHERE u.id = ${memberships.userId} AND u.disabled_at IS NOT NULL)`,
-        ),
-      ),
-    )) === 0
+    (await db.$count(memberships, stillIn)) === 0 &&
+    (await db.$count(memberships, theirs)) > 0
   );
 }
 
+/** The people `from` selects, and whoever took the place of each since. */
+const lineOf = (from: SQL) => sql`WITH RECURSIVE line(id) AS (
+    ${from}
+    UNION
+    SELECT u.succeeded_by FROM users u JOIN line l ON u.id = l.id
+    WHERE u.succeeded_by IS NOT NULL)`;
+
 /**
- * Whether the sign-in is or was somebody's who is off now, and went to no new
- * account: with no invite it makes none.
+ * Whether the sign-in is or was somebody's who is off now, or is off of those
+ * who took their place: with no invite it makes no account.
  */
 export async function signInOfOneOff(
   db: Database,
   account: SaidAccount,
 ): Promise<boolean> {
-  const ids = idsOf(account);
-  return (
-    (await db.$count(
-      loginMethods,
-      and(
-        eq(loginMethods.kind, "oidc"),
-        eq(loginMethods.issuer, account.issuer),
-        or(
-          inArray(loginMethods.subject, ids),
-          inArray(loginMethods.accountId, ids),
-        ),
-        or(
-          isNull(loginMethods.deletedBy),
-          eq(loginMethods.deletedBy, loginMethods.userId),
-        ),
-        sql`NOT EXISTS (SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id
-          WHERE m.user_id = ${loginMethods.userId}
-            AND m.disabled_at IS NULL AND u.disabled_at IS NULL)`,
-      ),
-    )) > 0
-  );
+  const ids = sql`${sql.param(idsOf(account))}::text[]`;
+  const off = await db.execute(sql`
+    ${lineOf(sql`SELECT lm.user_id FROM login_methods lm
+      WHERE lm.kind = 'oidc' AND lm.issuer = ${account.issuer}
+        AND (lm.subject = ANY(${ids}) OR lm.account_id = ANY(${ids}))`)}
+    SELECT 1 FROM line l
+    WHERE NOT EXISTS (
+      SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id
+      WHERE m.user_id = l.id AND m.disabled_at IS NULL AND u.disabled_at IS NULL)
+    LIMIT 1`);
+  return rowsOf(off).length > 0;
 }
-
-/** Whether a new account took the person's address or a sign-in of theirs. */
-export const isSucceeded = async (
-  db: Database,
-  userId: string,
-): Promise<boolean> =>
-  (await db.$count(
-    users,
-    and(eq(users.id, userId), isNotNull(users.succeededBy)),
-  )) > 0;
 
 /**
  * Turns the person on again as the invite says, to what was theirs; null where
@@ -175,7 +165,7 @@ export async function reopen(
     });
   await tx
     .update(users)
-    .set({ disabledAt: null, disabledBy: null, succeededBy: null })
+    .set({ ...ACCOUNT_ON, succeededBy: null })
     .where(eq(users.id, userId));
   const { sessionsReleased } = await releaseSessionsOf(tx, userId, workspaceId);
   return { sessions_released: sessionsReleased };
@@ -212,15 +202,41 @@ export async function signedInBy(
   return input.newLoginMethodId;
 }
 
-/** Lets the address go, ahead of the new account that is to have it. */
-export const giveAddress = (tx: Database, userId: string) =>
-  tx
-    .update(users)
-    .set({
-      formerEmail: sql`${users.email}`,
-      email: sql`${users.id} || '@former.invalid'`,
+const addressTaken = new TxSignal("address_taken");
+
+/**
+ * Makes the account that is to have the address, which `former` lets go; false
+ * where another has it, and then nothing is written.
+ */
+export async function startAccount(
+  tx: Database,
+  former: string | null,
+  account: typeof users.$inferInsert,
+): Promise<boolean> {
+  return tx
+    .transaction(async (step) => {
+      if (former !== null) {
+        await step
+          .update(users)
+          .set({
+            formerEmail: sql`coalesce(${users.formerEmail}, ${users.email})`,
+            email: sql`${users.id} || ${`@${FORMER_EMAIL_DOMAIN}`}`,
+          })
+          .where(eq(users.id, former));
+      }
+      const made = await step
+        .insert(users)
+        .values(account)
+        .onConflictDoNothing({ target: users.email })
+        .returning({ id: users.id });
+      if (made.length === 0) throw addressTaken.abort();
+      return true;
     })
-    .where(eq(users.id, userId));
+    .catch((error: unknown) => {
+      if (addressTaken.caught(error)) return false;
+      throw error;
+    });
+}
 
 /** Lets the sign-in go to the new account, and keeps whose it was. */
 async function giveSignIn(
@@ -232,18 +248,26 @@ async function giveSignIn(
   const gone = deletedBy(newUserId);
   const { issuer, subject, accountId } = account;
   const ids = idsOf(account);
+  const thisOne = or(
+    inArray(loginMethods.subject, ids),
+    inArray(loginMethods.accountId, ids),
+  );
+  // What went to them from others before goes on with it.
+  await tx
+    .update(loginMethods)
+    .set({ deletedBy: newUserId })
+    .where(
+      and(
+        eq(loginMethods.issuer, issuer),
+        thisOne,
+        ne(loginMethods.userId, from),
+        eq(loginMethods.deletedBy, from),
+      ),
+    );
   const closed = await tx
     .update(loginMethods)
     .set(gone)
-    .where(
-      and(
-        waysIn(from, issuer),
-        or(
-          inArray(loginMethods.subject, ids),
-          inArray(loginMethods.accountId, ids),
-        ),
-      ),
-    )
+    .where(and(waysIn(from, issuer), thisOne))
     .returning({ id: loginMethods.id });
   if (closed.length > 0) return;
   // Known by the list alone, which goes on to the new account.
@@ -332,24 +356,55 @@ async function giveListed(tx: Database, from: string, newUserId: string) {
 }
 
 /**
- * Lets the sign-in of somebody whose place the person took go to them too;
- * whether it did. Ask with the lock on the sign-in held, once it has shown to
- * be the person's.
+ * Whose the sign-in is that the person may have as the last to take their
+ * place; null where it is nobody's, or not one of those.
+ */
+export async function signInLeftBy(
+  db: Database,
+  account: SaidAccount,
+  userId: string,
+): Promise<string | null> {
+  const owner = await ownerOfSignIn(db, account);
+  if (owner === null || owner === userId) return null;
+  const last = await db.execute(sql`
+    ${lineOf(sql`SELECT ${owner}::uuid`)}
+    SELECT 1 FROM line l JOIN users u ON u.id = l.id
+    WHERE u.id = ${userId}::uuid AND u.succeeded_by IS NULL`);
+  return rowsOf(last).length > 0 ? owner : null;
+}
+
+/**
+ * Lets the sign-in that `signInLeftBy` found go to the person. Ask with the
+ * lock on the sign-in held, and once nothing else may refuse it.
  */
 export async function passSignIn(
   tx: Database,
+  from: string,
   account: SaidAccount,
   userId: string,
-): Promise<boolean> {
-  const owner = await ownerOfSignIn(tx, account);
-  const theirs =
-    owner !== null &&
-    (await tx.$count(
-      users,
-      and(eq(users.id, owner), eq(users.succeededBy, userId)),
-    )) > 0;
-  if (!theirs) return false;
-  await giveSignIn(tx, owner, account, userId);
+): Promise<void> {
+  await giveSignIn(tx, from, account, userId);
   await lookAgain(tx, listedAt(account));
-  return true;
+}
+
+/** `passSignIn`, kept only where `enters` then signs them in. */
+export async function signInPassed<T extends { outcome: string }>(
+  tx: Database,
+  from: string,
+  account: SaidAccount,
+  userId: string,
+  enters: (tx: Database) => Promise<T>,
+): Promise<T> {
+  const refused = new TxSignal<T>("sign_in_refused");
+  return tx
+    .transaction(async (step) => {
+      await passSignIn(step, from, account, userId);
+      const entered = await enters(step);
+      if (entered.outcome !== "signed_in") throw refused.abort(entered);
+      return entered;
+    })
+    .catch((error: unknown) => {
+      if (refused.caught(error)) return error.value;
+      throw error;
+    });
 }

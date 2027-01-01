@@ -138,6 +138,7 @@ const MEMBER: MemberRecord = {
 const MEMBER_ROW: MemberRowRecord = {
   ...MEMBER,
   departure: null,
+  replaced: null,
   hasPassword: false,
   membershipDisabled: false,
   accountDisabled: false,

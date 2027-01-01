@@ -29,6 +29,7 @@ import {
   emailSchema,
   inviteTokenSchema,
   isPlainDisplayName,
+  newEmailSchema,
   workspaceNameInputSchema,
   workspaceSchema,
   workspaceSlugSchema,
@@ -114,7 +115,7 @@ export const setupLinkCheckRequestSchema = z
 export const bootstrapRequestSchema = z
   .object({
     setup_token: setupTokenSchema,
-    email: emailSchema,
+    email: newEmailSchema,
     password: passwordSchema,
     display_name: displayNameInputSchema,
     workspace_name: workspaceNameInputSchema,

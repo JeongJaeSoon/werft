@@ -1,5 +1,6 @@
 import {
   clampDisplayName,
+  isFormerEmail,
   parseRequestId,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -76,6 +77,7 @@ import {
   passwordOpenTo,
 } from "./login-settings.ts";
 import {
+  ACCOUNT_ON,
   landingOf,
   MEMBERSHIP_ON,
   revokePasswordLinks,
@@ -94,13 +96,14 @@ import {
   namePrimaryOwner,
 } from "./people-locks.ts";
 import {
-  giveAddress,
   isOff,
   ownerOfSignIn,
-  passSignIn,
   reopen,
   signedInBy,
+  signInLeftBy,
   signInOfOneOff,
+  signInPassed,
+  startAccount,
   succeed,
 } from "./successions.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
@@ -233,8 +236,8 @@ export async function bootstrapAdmin(
           .update(users)
           .set({
             passwordHash: input.passwordHash,
-            disabledAt: null,
-            disabledBy: null,
+            ...ACCOUNT_ON,
+            succeededBy: null,
           })
           .where(eq(users.email, input.email))
           .returning()
@@ -1084,18 +1087,9 @@ async function takeInvite(
     : {};
   if (back === null) return "gone";
   if (!returning) {
-    if (formers.address !== null) await giveAddress(tx, formers.address);
-    const created = await tx
-      .insert(users)
-      .values({
-        id: userId,
-        email: invite.email,
-        passwordHash: null,
-        displayName: input.displayName,
-      })
-      .onConflictDoNothing({ target: users.email })
-      .returning({ id: users.id });
-    if (created.length === 0) return "in";
+    const { displayName } = input;
+    const account = { id: userId, email: invite.email, displayName };
+    if (!(await startAccount(tx, formers.address, account))) return "in";
     await succeed(tx, formers, userId, input);
     await tx.insert(memberships).values({ workspaceId, userId, role });
   }
@@ -1267,7 +1261,7 @@ async function signInOnce(
   }
   // Past this point everything is decided by the address.
   const email = input.email;
-  if (email === null) {
+  if (email === null || isFormerEmail(email)) {
     return { outcome: "rejected" };
   }
   // Two subjects may claim one address; the second must see the first's
@@ -1281,8 +1275,8 @@ async function signInOnce(
     .where(eq(users.email, email));
   // Only someone the provider says owns the address now may join it or
   // learn it has one, and never with a sign-in that is somebody's.
-  const joins = async (): Promise<ExternalSignInResult> => {
-    const joined = await linkByVerifiedEmail(tx, {
+  const joins = async (on = tx): Promise<ExternalSignInResult> => {
+    const joined = await linkByVerifiedEmail(on, {
       ...input,
       vouchedEmail: email,
       providerId: input.provider.id,
@@ -1296,8 +1290,10 @@ async function signInOnce(
     return { ...joined, via: "verified_email" };
   };
   if (existing && input.ownsEmail && (await entersNow(existing))) {
-    const passed = await passSignIn(tx, input, existing.userId);
-    if (passed || !linked) return joins();
+    const { userId } = existing;
+    const from = await signInLeftBy(tx, input, userId);
+    if (from !== null) return signInPassed(tx, from, input, userId, joins);
+    if (!linked) return joins();
   }
   const invite = input.ownsEmail ? await inviteAt(tx, email) : undefined;
   const taken =

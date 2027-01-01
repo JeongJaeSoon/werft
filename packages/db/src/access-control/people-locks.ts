@@ -1,4 +1,4 @@
-import type { WorkspaceRole } from "@werft-ai/contracts";
+import { isFormerEmail, type WorkspaceRole } from "@werft-ai/contracts";
 import {
   managesMembers,
   type Principal,
@@ -180,6 +180,7 @@ export async function lockInviteParties(
     account,
     membership,
     live:
+      !isFormerEmail(invite.email) &&
       sender?.disabledAt === null &&
       managesMembers(sender.role) &&
       accounts.some(
@@ -206,6 +207,7 @@ export async function inviteStands(
 ): Promise<boolean> {
   const { role } = await readRole(db, invite.workspaceId, invite.invitedBy);
   return (
+    !isFormerEmail(invite.email) &&
     role !== null &&
     managesMembers(role) &&
     !(await inviteeOff(db, { address: invite.email }))

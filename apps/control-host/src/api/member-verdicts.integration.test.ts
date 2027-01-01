@@ -301,6 +301,7 @@ integration("the member list offers what the writes accept", () => {
             last_owner: 409,
             company_account_off: 409,
             replaced: 409,
+            sign_in_replaced: 409,
           } as const;
           expect(answer, label).toEqual({
             status: statuses[verdict.reason],

@@ -81,6 +81,8 @@ export const users = pgTable(
     // different thing.
     disabledAt: timestamp("disabled_at", { withTimezone: true }),
     disabledBy: uuid("disabled_by").references((): AnyPgColumn => users.id),
+    /** The `disabled_at` that `disabled_by` is of; of another it says nothing. */
+    disabledByAt: timestamp("disabled_by_at", { withTimezone: true }),
     // Null until the console saves one; Slack then tells them in English.
     locale: text().$type<UserLocale>(),
     /**
@@ -125,8 +127,10 @@ export const memberships = pgTable(
     // What disabled them; null while they are not, and for one disabled
     // before it was kept. No check: a new way in needs no migration.
     disabledVia: text("disabled_via").$type<AccessEndedBy>(),
-    // Who did, where a manager is what disabled them.
+    // Who did, where a manager is what disabled them, and which `disabled_at`
+    // that is of: of another it says nothing.
     disabledBy: uuid("disabled_by").references(() => users.id),
+    disabledByAt: timestamp("disabled_by_at", { withTimezone: true }),
     // When what was theirs last ended with their access, here or in the whole
     // account. Older than the disable, or null: a build that ended less did it.
     cutOffAt: timestamp("cut_off_at", { withTimezone: true }),

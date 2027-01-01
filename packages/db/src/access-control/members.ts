@@ -69,14 +69,19 @@ import {
   lockLoginSettings,
 } from "./login-settings.ts";
 import { agentsEmptiedByDisable } from "./managing-team-keep-one.ts";
-import { BLOCK_OFF, DEPARTED_AT, MEMBERSHIP_ON } from "./member-blocks.ts";
+import {
+  ACCOUNT_ON,
+  BLOCK_OFF,
+  DEPARTED_AT,
+  MEMBERSHIP_ON,
+  replacedIn,
+} from "./member-blocks.ts";
 import {
   isPrimaryOwner,
   leftWithoutAdmin,
   suspendedAmong,
 } from "./people-locks.ts";
 import { sessionVisibleTo } from "./session-shares.ts";
-import { isSucceeded } from "./successions.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 type SetAccessInput = Parameters<MemberStore["setAccess"]>[0];
@@ -402,6 +407,7 @@ async function setAccess(
     if (!actorRole) return { outcome: "actor_inactive" };
     if (!target) return { outcome: "not_found" };
 
+    const replaced = disabled ? null : await replacedIn(tx, userId);
     let current: Date | null;
     if (scope === "membership") {
       const verdict = memberVerdict(
@@ -414,6 +420,7 @@ async function setAccess(
           accountDisabled:
             (accounts.find((row) => row.id === userId)?.disabledAt ?? null) !==
             null,
+          replaced,
         },
         { kind: disabled ? "disable" : "enable" },
       );
@@ -424,6 +431,8 @@ async function setAccess(
           case "self_protected":
           case "account_disabled":
           case "last_owner":
+          case "replaced":
+          case "sign_in_replaced":
             return { outcome: verdict.reason };
           default:
             throw new Error(`no ${verdict.reason} for a membership's access`);
@@ -497,9 +506,7 @@ async function setAccess(
     if (disabled && emergencyLoginOf(settings) === userId) {
       return { outcome: "emergency_login" };
     }
-    if (!disabled && (await isSucceeded(tx, userId))) {
-      return { outcome: "replaced" };
-    }
+    if (replaced !== null) return { outcome: replaced };
     // Last of what may refuse, as it writes which accounts stay theirs.
     if (
       !disabled &&
@@ -509,31 +516,42 @@ async function setAccess(
       return { outcome: "company_account_off" };
     }
     if (scope === "membership") {
+      const theirs = and(
+        eq(memberships.workspaceId, workspaceId),
+        eq(memberships.userId, userId),
+      );
       await tx
         .update(memberships)
         .set(
           disabled
-            ? {
-                ...offVia({ via: "manager", providerId: null }),
-                disabledBy: actor.userId,
-              }
+            ? offVia({ via: "manager", providerId: null })
             : MEMBERSHIP_ON,
         )
-        .where(
-          and(
-            eq(memberships.workspaceId, workspaceId),
-            eq(memberships.userId, userId),
-          ),
-        );
+        .where(theirs);
+      if (disabled) {
+        await tx
+          .update(memberships)
+          .set({
+            disabledBy: actor.userId,
+            disabledByAt: sql`${memberships.disabledAt}`,
+          })
+          .where(theirs);
+      }
     } else {
+      const theirs = eq(users.id, userId);
       await tx
         .update(users)
-        .set(
-          disabled
-            ? { disabledAt: DB_NOW, disabledBy: actor.userId }
-            : { disabledAt: null, disabledBy: null },
-        )
-        .where(eq(users.id, userId));
+        .set(disabled ? { disabledAt: DB_NOW } : ACCOUNT_ON)
+        .where(theirs);
+      if (disabled) {
+        await tx
+          .update(users)
+          .set({
+            disabledBy: actor.userId,
+            disabledByAt: sql`${users.disabledAt}`,
+          })
+          .where(theirs);
+      }
     }
     // A disable is never refused for the agents it leaves with no manager; it
     // names them instead, those of this workspace.
