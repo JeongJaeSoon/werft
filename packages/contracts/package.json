@@ -32,7 +32,9 @@
     "./conversation-waits": "./src/domain/conversation-waits.ts",
     "./errors": "./src/shared/error-definitions.ts",
     "./agent-error": "./src/shared/agent-error.ts",
-    "./builtin-mcp": "./src/agents/builtin-mcp.ts"
+    "./builtin-mcp": "./src/agents/builtin-mcp.ts",
+    "./notices": "./src/notices/index.ts",
+    "./notice-samples": "./src/notices/samples.ts"
   },
   "dependencies": {
     "@werft-ai/system": "workspace:*",
