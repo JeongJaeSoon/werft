@@ -22,7 +22,7 @@ import {
 import {
   connectionFor,
   heldServer,
-  RECONNECTED,
+  reconnected,
   signsInWith,
   subjectOfReceipt,
   writeReceipt,
@@ -146,8 +146,7 @@ export const serviceAccountWrites = <Keys>({
       await tx
         .update(workspaceMcpConnections)
         .set({
-          ...RECONNECTED,
-          generation,
+          ...reconnected(connection),
           connectedByUserId: input.actorUserId,
           connectedAt: DB_NOW,
           accessExpiresAt: tokens.expiresAt,

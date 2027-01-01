@@ -17,33 +17,34 @@ import { useCurrentSection } from "../foundations/use-current-section.ts";
 import { useMediaQuery } from "../foundations/use-media-query.ts";
 import { Button } from "../primitives/button.tsx";
 import { Sheet, SheetContent, SheetTrigger } from "../primitives/sheet.tsx";
+import { TOC_SIDE } from "./settings-fit.ts";
 
 /*
- * A list of the pages or sections inside one screen, on its right, so every
- * page's own words start on one edge: the sections of a long setting. Use it
+ * A list of the pages or sections inside one screen, on its left, between the
+ * app's menu and the page: the sections of a long setting. Use it
  * when there are four or more siblings and people stay a while; two or three
- * are LinkTabs, panels switched in place are Tabs. From 1024px the list stands
+ * are LinkTabs, panels switched in place are Tabs. From 1280px the list stands
  * beside the page, 200px wide. Below that it folds behind one line above the
  * page that names where you are, and the line opens the list as a bottom
  * sheet. It lays out a page, not a dialog.
  */
 
-// Tailwind's lg. The markup never depends on the width (CSS lays it out); only
+// Tailwind's xl. The markup never depends on the width (CSS lays it out); only
 // a sheet left open past this width closes.
-const WIDE_QUERY = "(min-width: 64rem)";
+const WIDE_QUERY = "(min-width: 80rem)";
 const WIDE = {
-  nav: "lg:top-4 lg:z-auto lg:mx-0 lg:w-[var(--werft-layout-toc-width)] lg:flex-none lg:self-start lg:border-0 lg:bg-transparent lg:px-0",
+  // Its words start on the page title's left edge; a row's fill reaches past it.
+  nav: "xl:top-4 xl:z-auto xl:mr-0 xl:-ml-2 xl:w-[calc(var(--werft-layout-toc-width)+0.5rem)] xl:flex-none xl:self-start xl:border-0 xl:bg-transparent xl:px-0",
   // The list scrolls, which cuts off a focus ring outside the rows (2px wide,
   // 2px off): 4px of padding on every side holds it. The app's own
   // `a:focus-visible` offset beats a utility, so the rows cannot draw it inside.
-  list: "max-lg:hidden lg:-m-1 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:p-1",
+  list: "max-xl:hidden xl:-m-1 xl:max-h-[calc(100dvh-2rem)] xl:overflow-y-auto xl:p-1",
 } as const;
-// Where this part still differs from the prototype: it sticks the line under
-// a 48px phone header (FOLDED_BAR_TOP).
-const FOLDED_BAR_TOP = "top-0";
+// Under the phone's header line, which lies over the page.
+const FOLDED_BAR_TOP = "top-0 max-md:top-(--werft-layout-mobile-header-height)";
 // A jump lands a section below the 45px bar (plus 15), whatever scroll margin
 // the section sets itself on a wide screen.
-const FOLDED_BAR_CLEARANCE = "max-lg:[&_[id][tabindex='-1']]:scroll-mt-15";
+const FOLDED_BAR_CLEARANCE = "max-xl:[&_[id][tabindex='-1']]:scroll-mt-15";
 // PageFrame's padding, so the folded line runs to the frame's edges.
 const FOLDED_BAR_BLEED =
   "-mx-4 px-4 md:-mx-[var(--werft-gutter)] md:px-[var(--werft-gutter)]";
@@ -64,7 +65,9 @@ export function SideNavLayout({
     <div
       data-slot="side-nav-layout"
       className={cn(
-        "flex w-full flex-col gap-4 lg:flex-row-reverse lg:gap-8",
+        "flex w-full flex-col gap-4",
+        TOC_SIDE,
+        "xl:gap-8",
         className,
       )}
       {...props}
@@ -128,7 +131,7 @@ export function SideNav({
     // biome-ignore lint/a11y/useKeyWithClickEvents: a link's Enter key reaches it as a click
     <div
       data-slot="side-nav-list"
-      className={cn("flex flex-col gap-0.5", className)}
+      className={cn("flex flex-col gap-1", className)}
       onClick={picked}
     >
       {children}
@@ -152,7 +155,7 @@ export function SideNav({
           <button
             ref={toggle}
             type="button"
-            className="flex h-11 w-full items-center gap-2 text-left text-control focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus-ring lg:hidden"
+            className="flex h-11 w-full items-center gap-2 text-left text-control focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus-ring xl:hidden"
           >
             <span className="flex-none text-caption leading-5 text-subtle-foreground">
               {label}
@@ -205,13 +208,13 @@ export function SideNavGroup({
     <div
       role="group"
       aria-labelledby={label ? headingId : undefined}
-      className={cn("flex flex-col gap-0.5", className)}
+      className={cn("flex flex-col gap-1", className)}
       {...props}
     >
       {label ? (
         <p
           id={headingId}
-          className="m-0 px-2.5 pt-3 pb-1 text-caption leading-4 text-subtle-foreground"
+          className="m-0 px-2 pt-3 pb-1 text-caption leading-4 text-subtle-foreground"
         >
           {label}
         </p>
@@ -246,7 +249,7 @@ export function SideNavLink({
       variant="ghost"
       className={cn(
         // A name longer than the list is wide goes on to a second line.
-        "h-auto min-h-[var(--werft-control-height)] w-full justify-start whitespace-normal border-0 px-2.5 py-1.5 text-left font-normal leading-5",
+        "h-auto min-h-[var(--werft-control-height)] w-full justify-start whitespace-normal border-0 px-2 py-1.5 text-left font-normal leading-5",
         current &&
           "bg-sidebar-selected font-medium text-sidebar-selected-text hover:bg-sidebar-selected hover:text-sidebar-selected-text",
         className,
@@ -300,26 +303,28 @@ export function SideNavSections({
 }: SideNavSectionsProps): JSX.Element {
   const items = groups.flatMap((group) => group.items);
   const [current, pick] = useCurrentSection(items.map((item) => item.id));
-  const jumped = useRef<string>(undefined);
+  const jumped = useRef("");
+  const land = (behavior: ScrollBehavior) => {
+    const target = document.getElementById(jumped.current);
+    target?.scrollIntoView({ block: "start", behavior });
+    target?.focus({ preventScroll: true });
+  };
   const link = (item: SideNavSectionGroup["items"][number]) => (
     <SideNavLink
       key={item.id}
       href={`#${item.id}`}
       current={current === item.id ? "location" : undefined}
       // By its words alone: the filled row is the sidebar's, for the page.
-      className={current === item.id ? "lg:bg-transparent" : undefined}
+      className={current === item.id ? "xl:bg-transparent" : undefined}
       onClick={(event) => {
         // Stay off the URL hash: the router owns the location.
         event.preventDefault();
-        const target = document.getElementById(item.id);
-        target?.scrollIntoView({
-          block: "start",
-          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+        jumped.current = item.id;
+        land(
+          matchMedia("(prefers-reduced-motion: reduce)").matches
             ? "auto"
             : "smooth",
-        });
-        target?.focus({ preventScroll: true });
-        jumped.current = item.id;
+        );
         pick(item.id);
       }}
     >
@@ -344,12 +349,17 @@ export function SideNavSections({
             closeLabel={closeLabel}
             current={items.find((item) => item.id === current)?.label}
             // Closing the sheet sends focus to its button; take it back to the
-            // section the link jumped to.
-            onPick={() =>
-              document
-                .getElementById(jumped.current ?? "")
-                ?.focus({ preventScroll: true })
-            }
+            // section the link jumped to. On a phone the closed sheet then
+            // leaves its step of the history, and the browser puts the page
+            // back where it stood when the sheet opened: land once more.
+            onPick={() => {
+              land("auto");
+              window.addEventListener(
+                "popstate",
+                () => requestAnimationFrame(() => land("auto")),
+                { once: true, signal: AbortSignal.timeout(1000) },
+              );
+            }}
           >
             {groups
               .filter((group) => group.items.length > 0)

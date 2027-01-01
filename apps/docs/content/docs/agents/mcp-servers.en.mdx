@@ -42,6 +42,8 @@ MCP tools and skills are not available in short Slack replies or in [personal co
 
 A block takes effect from the next call, in running sessions too. An allow takes effect from the next turn.
 
+When an account is disconnected or its connection expires, its tools stay in the list as **Not usable now** and are left out of the tool count. Connecting it again reads the tools again.
+
 <Callout type="warn" title="Whether a tool only reads is taken from the server's word">
   A server that reports a writing tool as read-only is not caught. For a server you do not trust, block its tools one by one or turn it off.
 </Callout>
@@ -60,12 +62,12 @@ When a server gains a tool, or a reading tool starts to write, that tool starts 
 
 For the order in each place, see [What the agent uses and who sees it](/agents/access-by-place#places). If the first account is not connected, the next one is used.
 
-Connected tools are not used for work a guest or someone from another organization asked for or joined, or where Slack could not confirm who is there. In a [channel shared with another organization](/integrations/slack#shared-channels), they work only when an owner turned them on, and only with the workspace's account.
+Connected tools are not used for work a guest or someone from another organization asked for or joined, or where Slack could not confirm who is there. In a [shared channel](/integrations/slack#shared-channels), they work only when an owner turned them on, and only with the workspace's account.
 
 ### The agent's account [#workspace-mcp-agent-account]
 
 1. On the agent's **MCP servers** page, enter a token on the server's row or sign in. Work is recorded under the name of whoever signs in, so a token of an account made for the agent is better.
-2. On the agent's **Slack** page, turn it on for each channel. To use it in every public channel, turn on **All public channels** on the **MCP servers** page. It cannot be turned on in a channel that is shared with another organization or has guests.
+2. On the agent's **Slack** page, turn it on for each channel. To use it in every public channel, turn on **Use in all public channels** on the **MCP servers** page. It cannot be turned on in a channel that is shared with another organization or has guests.
 
 When a guest joins, it stops in that channel and the managers get a DM. After they all leave, a manager must click **Turn back on**. When the Slack app is removed and installed again, everything starts off.
 
@@ -109,9 +111,9 @@ Nothing is asked for work from guests, people of other organizations, API keys o
 | Too many servers are on | Turn off servers you do not use on the agent's **MCP servers** page. A session loads up to 2 MiB of tool lists |
 | The tool list could not be read | Check that the server responds, then click **Read tools again**. If the page names a faulty tool, tell the server's provider |
 
-## Change sign-in methods and connection levels [#workspace-mcp-accepted-auth-kinds]
+## Change supported methods and connection levels [#workspace-mcp-accepted-auth-kinds]
 
-Owners set two things under **How it connects** on the server's page. Sign-in methods are whether it takes a token, an OAuth sign-in, or both. Connection levels are whose connections it takes: the workspace's, agents' or personal ones. All levels are accepted at first.
+Owners set two things under **How it connects** on the server's page. Supported methods are whether it takes a token, an OAuth sign-in, or both. Connection levels are whose connections it takes: the workspace's, agents' or personal ones. All levels are accepted at first.
 
 <Callout type="warn" title="Taking one away disconnects it and deletes its saved secrets">
   Other people's personal connections are cut too. Check the number the page shows, then click **Disconnect and save**. To use it again, everyone has to reconnect.

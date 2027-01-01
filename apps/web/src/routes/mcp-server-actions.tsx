@@ -29,7 +29,7 @@ import {
   workspaceMcpRefusal,
   workspaceMcpServersKey,
 } from "./workspace-mcp-servers.tsx";
-import { WorkspaceMcpTools } from "./workspace-mcp-tools.tsx";
+import { usableTools, WorkspaceMcpTools } from "./workspace-mcp-tools.tsx";
 
 const LIST = "/settings/workspace/mcp-servers";
 
@@ -79,7 +79,7 @@ export function useMcpServerActions(server: ListedMcpServer) {
             answer.tool_changes,
             t("workspaceMcp.refreshed", {
               name,
-              count: String(answer.tools.length),
+              count: String(usableTools(answer.tools).length),
             }),
           ),
         ),
@@ -335,8 +335,10 @@ export function ServerToolRules({
       each={each}
       turnedOn={actions.turnedOn}
       actions={
-        // Elsewhere it is by the connection, over what it finds changed.
-        each ? <ReadToolsAgain server={server} actions={actions} /> : null
+        // The notice above asks for it once the tools changed.
+        server.tools_unread ? null : (
+          <ReadToolsAgain server={server} actions={actions} />
+        )
       }
       outcome={<OutcomeLine outcome={actions.rulesOutcome} live />}
       onSave={actions.saveRules}

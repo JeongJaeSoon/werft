@@ -123,6 +123,8 @@ test("[보안] the assistant's tab lists and pauses a person's own routines, and
         },
       },
       receiptId: randomUUID(),
+      idempotencyKey: randomUUID(),
+      payloadHash: randomUUID(),
     },
   );
   if ("refused" in made) throw new Error(made.refused);

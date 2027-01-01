@@ -17,8 +17,6 @@ import {
   Code,
   ConfirmDialog,
   CopyButton,
-  cn,
-  DangerZone,
   DangerZoneRow,
   DisabledReason,
   ErrorState,
@@ -58,17 +56,24 @@ import {
   useMe,
   useRole,
 } from "../auth/guard.tsx";
+import { AddressWords } from "../components/address-code.tsx";
 import { SlackMark } from "../components/brand-marks.tsx";
+import {
+  ConnectionPage,
+  ConnectionParts,
+} from "../components/connection-page.tsx";
 import { focusLeftBehind } from "../components/focus.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { SlackOverduePurges } from "../components/slack-overdue-purges.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import { SECTION_TARGET } from "./agent-detail/slack/shared.ts";
-import { IntegrationSections, sectionTarget } from "./integration-sections.tsx";
-import { ChannelReading, ChannelSearch } from "./workspace-channel-reading.tsx";
-import { type OnOutcome, SECTIONS } from "./workspace-settings.tsx";
+import { sectionTarget } from "./section-target.ts";
+import {
+  ChannelReadingRow,
+  ChannelSearch,
+} from "./workspace-channel-reading.tsx";
+import type { OnOutcome } from "./workspace-settings.tsx";
 import { SharedChannels } from "./workspace-shared-channels.tsx";
 import {
   agentSlackApps,
@@ -78,13 +83,16 @@ import {
 import { SlackEventsSetting } from "./workspace-slack-events.tsx";
 import {
   SlackSystemDisconnect,
-  SlackSystemSections,
+  SlackSystemNotices,
+  SlackSystemSection,
   systemMissing,
   useSlackSystemApp,
 } from "./workspace-slack-system.tsx";
 
 const SLACK_APPS_URL = "https://api.slack.com/apps";
 const SLACK_APPS_LABEL = "api.slack.com/apps";
+
+const FOLD = "slack-advanced";
 
 const tokenKey = (client: ApiClient, workspaceId: string) =>
   scopedKey(client, "workspace", workspaceId, "slack-config-token");
@@ -107,10 +115,9 @@ function useConfigToken() {
 }
 
 /**
- * The workspace's Slack, laid out like its GitHub: one Slack
- * card, the app-making token and then the apps it made, and the channel reading
- * settings. Until a token works and no app exists, nothing else can take
- * effect, so only the card's start is shown.
+ * The workspace's Slack. Until a token works and no app exists, nothing else can
+ * take effect, so only the way to start is shown. What connecting takes (the
+ * token and the addresses) is in the way until it works, and folded after.
  */
 function WorkspaceSlackScreen() {
   const { t } = useI18n();
@@ -129,6 +136,7 @@ function WorkspaceSlackScreen() {
       state: ({ slackSystemInstalled: _, ...rest }) => rest,
     });
   }, [justInstalled, navigate, t]);
+  const role = useRole();
   const system = useSlackSystemApp();
   const canManage = useHasPermission("workspace.manage");
   const canSetEvents = useHasPermission("installation.settings.manage");
@@ -143,61 +151,152 @@ function WorkspaceSlackScreen() {
     unready && apps.status === "success" && apps.data.items.length === 0;
   const start = tokenOnly && token.data?.state === "unset";
   const ready = !tokenOnly && !deciding;
-  const settingKeys = [
-    "slack-reading",
-    "slack-search",
-    "slack-shared",
-  ] as const;
-  const settings = (
-    <>
-      <ChannelReading onOutcome={setOutcome} />
-      <ChannelSearch onOutcome={setOutcome} />
-      <SharedChannels onOutcome={setOutcome} />
-    </>
-  );
+  const connected = token.data?.state === "active";
+  const appToken = useAppToken({ start, deciding, onOutcome: setOutcome });
+  // Its place follows from the token's state, so it waits for it.
+  const setup =
+    canManage && !token.isPending ? (
+      <>
+        {appToken.section}
+        {token.data && !start ? (
+          <SlackAddresses urls={token.data.urls} onOutcome={setOutcome} />
+        ) : null}
+        {canSetEvents ? (
+          <SlackEventsSetting
+            onOutcome={setOutcome}
+            onSaved={appToken.refresh}
+          />
+        ) : null}
+      </>
+    ) : null;
   return (
-    <>
-      <OutcomeLine outcome={outcome} />
-      <SlackOverduePurges />
-      <IntegrationSections
-        sections={
-          canManage
-            ? [
-                "slack-token",
-                ...(token.data && !start ? (["slack-addresses"] as const) : []),
-                ...(canSetEvents ? (["slack-events"] as const) : []),
-                ...(ready
-                  ? ([
-                      ...(systemMissing(system.error)
-                        ? []
-                        : (["slack-system"] as const)),
-                      ...(system.data
-                        ? (["slack-system-notices"] as const)
-                        : []),
-                      "slack-apps",
-                      ...settingKeys,
-                    ] as const)
-                  : []),
-              ]
-            : settingKeys
+    <ConnectionPage
+      status={
+        <>
+          <IntegrationHeader
+            icon={SlackMark}
+            title="Slack"
+            status={
+              connected ? (
+                <StatusText status="done">
+                  {t("slackSystem.connected")}
+                </StatusText>
+              ) : undefined
+            }
+            summary={
+              !canManage
+                ? permissionReason(t, "workspace.manage", role)
+                : start
+                  ? t("workspace.slackNone")
+                  : apps.isSuccess
+                    ? t("workspace.slackCount", {
+                        count: agentSlackApps(apps.data.items).length,
+                      })
+                    : " "
+            }
+          />
+          <OutcomeLine outcome={outcome} />
+          <SlackOverduePurges />
+        </>
+      }
+      target={
+        ready && {
+          id: "slack-channels",
+          body: (
+            <ConnectionParts>
+              <SettingsSection
+                {...sectionTarget("slack-reading")}
+                titleAs="h3"
+                title={t("workspace.channelReading")}
+                description={t("workspace.channelReadingHint")}
+                rows={
+                  <ChannelReadingRow
+                    name="channel_history_days"
+                    onOutcome={setOutcome}
+                  />
+                }
+              />
+              <SharedChannels onOutcome={setOutcome} />
+            </ConnectionParts>
+          ),
         }
-        danger={
-          token.data?.configured || system.data?.state === "connected"
-            ? "slack-danger"
-            : null
+      }
+      features={
+        ready && {
+          id: "slack-features",
+          body: (
+            <ConnectionParts>
+              <ChannelSearch onOutcome={setOutcome} />
+              {system.data ? <SlackSystemNotices /> : null}
+            </ConnectionParts>
+          ),
         }
-      >
-        {/* Members can only read these settings; they lead for them. */}
-        {canManage ? null : settings}
-        <SlackCard
-          start={start}
-          deciding={deciding}
-          withApps={ready}
-          after={canManage && ready ? settings : null}
-          onOutcome={setOutcome}
-        />
-      </IntegrationSections>
-    </>
+      }
+      app={
+        canManage && {
+          id: "slack-app",
+          body: (
+            <ConnectionParts>
+              {connected ? null : setup}
+              {ready ? <SlackApps /> : null}
+              {ready && !systemMissing(system.error) ? (
+                <SlackSystemSection
+                  app={system}
+                  issuerTeam={token.data?.issuer?.team_id ?? null}
+                />
+              ) : null}
+            </ConnectionParts>
+          ),
+        }
+      }
+      advanced={
+        ready && {
+          id: FOLD,
+          parts: [
+            t("workspace.channelReadingPosts"),
+            ...(connected
+              ? [
+                  t("workspace.tokenSection"),
+                  t("workspace.addressesTitle"),
+                  ...(canSetEvents ? [t("workspace.eventsTitle")] : []),
+                ]
+              : []),
+          ],
+          ids: connected
+            ? ["slack-token", "slack-addresses", "slack-events"]
+            : [],
+          body: (
+            <>
+              <SettingsSection
+                titleAs="h3"
+                title={t("workspace.channelReading")}
+                rows={
+                  <ChannelReadingRow
+                    name="channel_history_posts"
+                    onOutcome={setOutcome}
+                  />
+                }
+              />
+              {connected ? setup : null}
+            </>
+          ),
+        }
+      }
+      danger={
+        canManage &&
+        (token.data?.configured || system.data?.state === "connected") && {
+          id: "slack-danger",
+          body: (
+            <>
+              {system.data?.state === "connected" ? (
+                <SlackSystemDisconnect onOutcome={setOutcome} />
+              ) : null}
+              {token.data?.configured ? appToken.removal : null}
+            </>
+          ),
+        }
+      }
+    />
   );
 }
 
@@ -205,9 +304,7 @@ export function WorkspaceSlackRoute() {
   const { t } = useI18n();
   return (
     <Page title={t("menu.slack")}>
-      <div className={SECTIONS}>
-        <WorkspaceSlackScreen />
-      </div>
+      <WorkspaceSlackScreen />
     </Page>
   );
 }
@@ -223,24 +320,19 @@ const focusFirst = (...refs: RefObject<HTMLElement | null>[]) =>
     ?.focus();
 
 /**
- * The token only reads as a state and who saved it when; the value never
- * comes back. Replacing it is the same PUT as setting it the first time.
+ * The token that makes the apps, and the row that deletes it. It only reads as
+ * a state and who saved it when; the value never comes back. Replacing it is
+ * the same PUT as setting it the first time.
  */
-function SlackCard({
+function useAppToken({
   start,
   deciding,
-  withApps,
-  after,
   onOutcome,
 }: {
-  /** No token and no app yet: the card holds only the way to start. */
+  /** No token and no app yet: only the way to start. */
   readonly start: boolean;
   /** Whether `start` applies is not known yet. */
   readonly deciding: boolean;
-  /** The apps the token made, under the token. */
-  readonly withApps: boolean;
-  /** The sections between the card and the danger zone, which ends the page. */
-  readonly after?: ReactNode;
   readonly onOutcome: OnOutcome;
 }) {
   const { t, locale } = useI18n();
@@ -248,11 +340,6 @@ function SlackCard({
   const queryClient = useQueryClient();
   const role = useRole();
   const workspaceId = useMe()?.workspace?.id ?? "";
-  const canManage = useHasPermission("workspace.manage");
-  const canSetEvents = useHasPermission("installation.settings.manage");
-  const apps = useWorkspaceSlackApps();
-  const system = useSlackSystemApp();
-  const notifies = system.data?.state === "connected";
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -270,6 +357,7 @@ function SlackCard({
     if (
       !editing &&
       wasEditing.current &&
+      focusOnState.current === null &&
       document.activeElement === document.body
     )
       focusFirst(actionRef, tokenHeadingRef);
@@ -281,8 +369,11 @@ function SlackCard({
       focusOnState.current = null;
       // Only when the focus went with what was swapped out (or sits in the
       // closing delete dialog), not when the user moved elsewhere.
-      if (focusLeftBehind(after === "delete"))
-        focusFirst(actionRef, tokenHeadingRef);
+      if (focusLeftBehind(after === "delete")) {
+        // A token that works is folded away, so the fold opens on it.
+        if (after === "save") document.getElementById(FOLD)?.focus();
+        else focusFirst(actionRef, tokenHeadingRef);
+      }
     }
   }, [summary?.state]);
 
@@ -388,144 +479,77 @@ function SlackCard({
     />
   ) : null;
 
-  const status = !canManage
-    ? permissionReason(t, "workspace.manage", role)
-    : start
-      ? t("workspace.slackNone")
-      : apps.isSuccess
-        ? t("workspace.slackCount", {
-            count: agentSlackApps(apps.data.items).length,
-          })
-        : " ";
-
-  // Apart from the token: it decides where events enter, token or not.
-  const events = canSetEvents ? (
-    <SlackEventsSetting onOutcome={onOutcome} onSaved={refresh} />
-  ) : null;
-  const body = !canManage ? null : (
-    <>
-      {start ? (
-        // No list yet: the call to action lives in the section's empty box.
-        <SettingsSection
-          {...sectionTarget("slack-token")}
-          titleAs="h3"
-          titleRef={tokenHeadingRef}
-          title={t("workspace.tokenSection")}
-          box
-        >
-          <div className="flex flex-col items-start gap-3">
-            <Text weight="medium">{t("workspace.slackEmpty")}</Text>
-            <Text variant="sub">{t("workspace.slackEmptyHint")}</Text>
-            {form ?? (
-              <Button
-                ref={actionRef}
-                type="button"
-                onClick={() => setEditing(true)}
-              >
-                {t("workspace.tokenAdd")}
-              </Button>
-            )}
-          </div>
-        </SettingsSection>
-      ) : (
-        <>
-          <SettingsSection
-            {...sectionTarget("slack-token")}
-            titleAs="h3"
-            titleRef={tokenHeadingRef}
-            title={t("workspace.tokenSection")}
-            rows={
-              token.isPending || deciding ? (
-                <RowListItem>
-                  <Skeleton width="50%" label={t("status.loading.title")} />
-                </RowListItem>
-              ) : token.isError ? (
-                <>
-                  <RowListItem>
-                    {storeOff(token.error) ? (
-                      <ErrorState
-                        title={t("status.loadFailed")}
-                        message={t("workspace.tokenStoreUnavailable")}
-                      />
-                    ) : (
-                      <LoadFailure
-                        error={token.error}
-                        onRetry={() => void token.refetch()}
-                      />
-                    )}
-                  </RowListItem>
-                  {/* A token read before the failure can still be deleted,
-                  from the danger zone. */}
-                </>
-              ) : (
-                <TokenRow
-                  summary={summary}
-                  editing={editing}
-                  actionRef={actionRef}
-                  onEdit={() => setEditing(true)}
-                  form={form}
-                  locale={locale}
-                />
-              )
-            }
-          />
-          {summary ? (
-            <SlackAddresses urls={summary.urls} onOutcome={onOutcome} />
-          ) : null}
-        </>
-      )}
-      {/* One place in every state, so a half-typed address survives. */}
-      {events}
-      {withApps && !systemMissing(system.error) ? (
-        <SlackSystemSections
-          app={system}
-          issuerTeam={summary?.issuer?.team_id ?? null}
-        />
-      ) : null}
-      {withApps ? <SlackApps /> : null}
-    </>
-  );
-
-  const card = (
-    <section
-      {...sectionTarget("slack")}
-      aria-label="Slack"
-      className={cn(SECTION_TARGET, SECTIONS, "empty:hidden")}
+  const section = start ? (
+    // No list yet: the call to action lives in the section's empty box.
+    <SettingsSection
+      {...sectionTarget("slack-token")}
+      titleAs="h3"
+      titleRef={tokenHeadingRef}
+      title={t("workspace.tokenSection")}
+      box
     >
-      <IntegrationHeader
-        icon={SlackMark}
-        title="Slack"
-        status={
-          summary?.state === "active" ? (
-            <StatusText status="done">{t("slackSystem.connected")}</StatusText>
-          ) : undefined
-        }
-        summary={status}
-      />
-      {body}
-    </section>
+      <div className="flex flex-col items-start gap-3">
+        <Text weight="medium">{t("workspace.slackEmpty")}</Text>
+        <Text variant="sub">{t("workspace.slackEmptyHint")}</Text>
+        {form ?? (
+          <Button
+            ref={actionRef}
+            type="button"
+            onClick={() => setEditing(true)}
+          >
+            {t("workspace.tokenAdd")}
+          </Button>
+        )}
+      </div>
+    </SettingsSection>
+  ) : (
+    <SettingsSection
+      {...sectionTarget("slack-token")}
+      titleAs="h3"
+      titleRef={tokenHeadingRef}
+      title={t("workspace.tokenSection")}
+      rows={
+        token.isPending || deciding ? (
+          <RowListItem>
+            <Skeleton width="50%" label={t("status.loading.title")} />
+          </RowListItem>
+        ) : token.isError ? (
+          // A token read before the failure can still be deleted, from the danger zone.
+          <RowListItem>
+            {storeOff(token.error) ? (
+              <ErrorState
+                title={t("status.loadFailed")}
+                message={t("workspace.tokenStoreUnavailable")}
+              />
+            ) : (
+              <LoadFailure
+                error={token.error}
+                onRetry={() => void token.refetch()}
+              />
+            )}
+          </RowListItem>
+        ) : (
+          <TokenRow
+            summary={summary}
+            editing={editing}
+            actionRef={actionRef}
+            onEdit={() => setEditing(true)}
+            form={form}
+            locale={locale}
+          />
+        )
+      }
+    />
   );
-  return (
+  const removal = (
     <>
-      {card}
-      {after}
-      {canManage && (summary?.configured || notifies) ? (
-        <DangerZone
-          {...sectionTarget("slack-danger")}
-          title={t("workspace.danger")}
-        >
-          {notifies ? <SlackSystemDisconnect onOutcome={onOutcome} /> : null}
-          {summary?.configured ? (
-            <DangerZoneRow
-              title={t("workspace.tokenDelete")}
-              description={t("workspace.tokenDeleteHint")}
-              actionLabel={t("workspace.delete")}
-              disabled={remove.isPending}
-              onAction={() => setDeleting(true)}
-            />
-          ) : null}
-        </DangerZone>
-      ) : null}
+      <DangerZoneRow
+        title={t("workspace.tokenDelete")}
+        description={t("workspace.tokenDeleteHint")}
+        actionLabel={t("workspace.delete")}
+        disabled={remove.isPending}
+        onAction={() => setDeleting(true)}
+      />
       <ConfirmDialog
         open={deleting}
         onOpenChange={setDeleting}
@@ -542,6 +566,7 @@ function SlackCard({
       />
     </>
   );
+  return { section, removal, refresh };
 }
 
 function SlackAddresses({
@@ -616,7 +641,7 @@ function AddressRow({
               getSelection()?.selectAllChildren(event.currentTarget)
             }
           >
-            {value}
+            <AddressWords address={value} />
           </Code>
           <Text as="span" variant="meta">
             {hint}

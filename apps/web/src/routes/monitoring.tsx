@@ -50,7 +50,6 @@ import { docsSiteUrl } from "../docs-site.ts";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { LandOnHash } from "./agent-detail/placement.tsx";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
-import { sectionTarget } from "./integration-sections.tsx";
 import {
   accountOf,
   type ConnectBody,
@@ -73,6 +72,7 @@ import {
   type Source,
   withConnection,
 } from "./monitoring-data.ts";
+import { sectionTarget } from "./section-target.ts";
 
 const PERMISSION = "installation.settings.manage";
 

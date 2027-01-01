@@ -304,7 +304,16 @@ describe("with no warm seats, a pass asks what it asked before there were any", 
         statements: 14,
       });
       await sessionInLine();
-      expect((await askedBy(over)).asked).toEqual({
+      const { ofStore, ...asked } = (await askedBy(over)).asked;
+      // Beside the start, the pass looks twice for who joined the line: as the
+      // start goes out and once it answered. Nobody did, so one statement each.
+      const looks = (name: string, at: number) =>
+        name === "sessionsToPlan" && at > 0;
+      expect(ofStore.filter(looks)).toHaveLength(2);
+      expect({
+        ...asked,
+        ofStore: ofStore.filter((name, at) => !looks(name, at)),
+      }).toEqual({
         ofStore: [
           "sessionsToPlan",
           "recordLaunchPlan",
@@ -324,7 +333,7 @@ describe("with no warm seats, a pass asks what it asked before there were any", 
           "recordPass",
         ],
         ofProvider: ["listManaged", "resolveImage", "ensureExecution"],
-        statements: 33,
+        statements: 33 + 2,
       });
     });
   }

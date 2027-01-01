@@ -290,6 +290,7 @@ export {
   emptyFailuresOf,
   insertAcceptance,
   insertAgentActReceipt,
+  insertIdempotencyKey,
   insertPrincipalReceipt,
   insertReceipt,
   insertRequestReceipt,

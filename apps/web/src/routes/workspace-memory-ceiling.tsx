@@ -28,7 +28,7 @@ import {
   memoryAccessLabel,
 } from "../components/memory-access.ts";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
-import { sectionTarget } from "./integration-sections.tsx";
+import { sectionTarget } from "./section-target.ts";
 
 const DOES = {
   off: "memoryAccess.ceiling.does.off",

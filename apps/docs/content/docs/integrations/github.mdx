@@ -11,16 +11,16 @@ description: "GitHub App을 연결하고, 에이전트가 쓸 기능과 저장�
 
 1. **GitHub App 만들기**로 새 App을 만들거나, 있는 App을 App ID와 private key(PEM)로 연결한다. 새로 만들려면 서버에 `CONSOLE_ORIGIN`이 있어야 한다([단일 서버 설치](/run-server/self-hosting/single-server)).
 2. **조직 추가**로 조직이나 개인 계정에 App을 설치한다. 있던 App이면 GitHub의 App 설정에서 **Setup URL**을 `<CONSOLE_ORIGIN>/settings/workspace/integrations/github`로 맞춘다.
-3. **에이전트가 쓸 수 있는 기능**에서 워크스페이스의 상한을 정한다. App 권한이 모자라면 그 줄의 **GitHub에서 권한 추가**를 누른다.
+3. **기능**에서 에이전트가 쓸 수 있는 기능을 워크스페이스 전체에 정한다. App 권한이 모자라면 그 줄의 **GitHub에서 권한 추가**를 누른다.
 
 GitHub가 passkey 확인을 요구해 빈 화면이 나오면, 확인을 마치고 콘솔에서 **GitHub에서 만들기**를 다시 누른다.
 
 | 스위치 | 기본값 | 필요한 App 권한 |
 | --- | --- | --- |
 | 기본 저장소 접근 (clone·push·PR) | 항상 필요 | `contents: write`, `pull_requests: write` (issue를 읽으려면 `issues: read`도) |
-| **workflow 파일 수정과 CI 결과 보기** | 켬 | `workflows: write`, `actions: read`, `checks: read` |
-| **workflow 직접 실행 (실행·재실행·취소)** | 끔 | `actions: write` |
-| **리뷰 승인** | 끔 | 리뷰 승인용 App: `contents: read`, `pull_requests: write` |
+| **workflow 수정·CI 조회** | 켬 | `workflows: write`, `actions: read`, `checks: read` |
+| **workflow 실행** | 끔 | `actions: write` |
+| **PR 리뷰 승인** | 끔 | 리뷰 승인용 App: `contents: read`, `pull_requests: write` |
 | **PR 병합** | 끔 | 작성용 App: `contents: write`, `pull_requests: read` |
 
 기능은 워크스페이스와 에이전트 두 곳에서 모두 켜야 쓴다. 에이전트마다는 에이전트 관리자나 오너가 에이전트의 **GitHub** 화면에서 켠다. 끄면 다음 호출부터 거절된다.
@@ -40,7 +40,7 @@ GitHub가 passkey 확인을 요구해 빈 화면이 나오면, 확인을 마치�
 3. 태그를 지키려면 **New tag ruleset**에서 같은 규칙을 켠다.
 4. **Bypass list**에 Werft GitHub App을 넣지 않는다.
 
-배포를 지키려면 GitHub의 environment 규칙도 켠다. push로 저절로 시작하는 workflow는 **workflow 직접 실행** 스위치와 상관없이 GitHub가 돌린다.
+배포를 지키려면 GitHub의 environment 규칙도 켠다. push로 저절로 시작하는 workflow는 **workflow 실행** 스위치와 상관없이 GitHub가 돌린다.
 
 ## 에이전트에 저장소 켜기 [#agent-repositories]
 
@@ -50,9 +50,9 @@ GitHub가 passkey 확인을 요구해 빈 화면이 나오면, 확인을 마치�
   사내 채널에서 먼저 제안할 때, 비공개 저장소의 파일, PR, CI 결과를 읽기 전용으로 본다. env 파일, 키, 인증서로 보이는 경로는 읽지 않는다. 서버에는 읽은 위치만 남고, 에이전트의 **대화 기록**에서 볼 수 있다. 막으려면 저장소의 스위치를 끈다.
 </Callout>
 
-## 멤버 GitHub 계정 연결 [#member-accounts]
+## 멤버 계정 연결 [#member-accounts]
 
-멤버가 자기 commit에 공동 작성자로 남게 하려면, 오너가 **워크스페이스 설정 > 연결 > GitHub**의 **멤버 GitHub 계정 연결**에서 작성용 App을 고르고 Callback URL과 client secret을 등록한다. 멤버가 연결하는 법은 [내 계정과 연결](/my-account#github)에 있다.
+멤버가 자기 commit에 공동 작성자로 남게 하려면, 오너가 **워크스페이스 설정 > 연결 > GitHub**의 **멤버 계정 연결**에서 작성용 App을 고르고 Callback URL과 client secret을 등록한다. 멤버가 연결하는 법은 [내 계정과 연결](/my-account#github)에 있다.
 
 ## 스킬 저장소
 
@@ -67,7 +67,7 @@ GitHub가 passkey 확인을 요구해 빈 화면이 나오면, 확인을 마치�
 
 켜지 않아도 에이전트가 연 PR의 [리뷰와 CI 실패](/autonomy/waiting-and-handoffs#opened-reviews)는 1분쯤마다, 스킬 저장소는 하루에 한 번쯤 확인한다. 켜면 몇 초 안에 안다. **GitHub App 만들기**로 만든 App에는 권한과 이벤트가 이미 들어 있다.
 
-1. 오너가 **워크스페이스 설정 > 연결 > GitHub**의 **GitHub 알림을 받는 주소**에 GitHub가 닿는 API의 `https` 주소를 저장한다.
+1. 오너가 **워크스페이스 설정 > 연결 > GitHub**의 **고급**에 있는 **수신 주소**에 GitHub가 닿는 API의 `https` 주소를 저장한다.
 2. App 줄에 **GitHub에서 더하기**가 보이면 GitHub의 App 설정에서 **Permissions & events**를 연다. **Issues**와 **Checks**를 **Read and write**로 바꾸고, **Pull request**, **Pull request review**, **Pull request review comment**, **Issue comment**, **Issues**, **Check suite**, **Push**를 켠다.
 3. App을 설치한 조직이나 계정의 주인이 GitHub에서 권한 요청을 받아들인다.
 
@@ -75,7 +75,7 @@ App ID와 키로 연결한 App은 GitHub의 Webhook 설정에서 URL(`<저장한
 
 ### 알림이 오는지 확인하기 [#webhook-deliveries]
 
-**GitHub 알림을 받는 주소** 아래에는 App마다 알림이 잘 오는지가 나온다.
+**수신 주소** 아래에는 App마다 알림이 잘 오는지가 나온다.
 
 | 상태 | 뜻 |
 | --- | --- |

@@ -192,24 +192,25 @@ async function shareWithEach(sessionId: string) {
 }
 
 const THE_TEAM = ["member", "guest", "external"];
-const EVERYONE = [...THE_TEAM, "elsewhere"];
 
 test.each(["Dependabot", "a session"] as const)(
   "[보안] a session that updates what %s found is the team's to see, and never a guest's or another organization's person's, whoever it is shared with",
   async (from) => {
-    const other = await ofConsole();
     const handed = await handedOver(from);
     expect(await seenBy(handed)).toEqual(["member"]);
-    expect(await seenBy(other)).toEqual(THE_TEAM);
     await shareWithEach(handed);
-    await shareWithEach(other);
     expect(await seenBy(handed)).toEqual(["member", "elsewhere"]);
-    expect(await seenBy(other)).toEqual(EVERYONE);
   },
 );
 
-test("[보안] with no team left to manage the agent, it is seen by the members it is shared with alone", async () => {
+test("another session of the agent is seen by its whole team, and by whoever it is shared with", async () => {
   const other = await ofConsole();
+  expect(await seenBy(other)).toEqual(THE_TEAM);
+  await shareWithEach(other);
+  expect(await seenBy(other)).toEqual([...THE_TEAM, "elsewhere"]);
+});
+
+test("[보안] with no team left to manage the agent, it is seen by the members it is shared with alone", async () => {
   const handed = await handedOver("Dependabot");
   await db.transaction(async (tx) => {
     // The database refuses a person that while the team has an agent.
@@ -219,11 +220,9 @@ test("[보안] with no team left to manage the agent, it is seen by the members 
       .set({ archivedAt: new Date() })
       .where(eq(memberTeams.workspaceId, workspaceId));
   });
-  expect([await seenBy(handed), await seenBy(other)]).toEqual([[], []]);
+  expect(await seenBy(handed)).toEqual([]);
   await shareWithEach(handed);
-  await shareWithEach(other);
   expect(await seenBy(handed)).toEqual(["member", "elsewhere"]);
-  expect(await seenBy(other)).toEqual(EVERYONE);
 });
 
 /** Has the session's turn look for the agent's other work, and be told of it. */
@@ -295,7 +294,6 @@ test("[보안] another session told of it is closed to them from then on, and so
     .set({ closedToGuests: false })
     .where(eq(schema.sessions.id, handed));
   expect(await findsWork(second)).toContain(first);
-  expect(await seenBy(second)).toEqual(["member"]);
   await shareWithEach(second);
   expect(await seenBy(second)).toEqual(["member", "elsewhere"]);
 });

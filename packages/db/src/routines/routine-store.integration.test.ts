@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import type { ConversationTurnId } from "@werft-ai/contracts";
 import type {
   ClaimedRoutine,
@@ -12,6 +13,8 @@ import { Pool } from "pg";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { dmTalkWorld } from "../testing/dm-talk.ts";
+import { personRoutines, ROUTINE_WORDS } from "../testing/person-routines.ts";
 import {
   type RoutineWorld,
   RUN_READER,
@@ -91,6 +94,25 @@ integration("routine claims racing on PostgreSQL", () => {
         FROM routines WHERE id = ${routine.id}::uuid`),
     );
     expect(next?.next).toBe(String(dueOf(routine) + DAY));
+  });
+
+  test("requests with one Idempotency-Key at once make one routine of a person and answer alike", async () => {
+    const talk = await dmTalkWorld(db, { kind: "assistant" });
+    const person = await talk.person({ linked: false });
+    const { store, personOf, auditOf } = personRoutines(db, talk);
+    const words = { ...ROUTINE_WORDS, id: randomUUID(), nextRunAt: null };
+    const audit = auditOf(person);
+    const answers = await Promise.all(
+      Array.from({ length: PASSES }, () =>
+        store.create(personOf(person), words, {
+          ...audit,
+          receiptId: randomUUID(),
+        }),
+      ),
+    );
+    expect(answers[0]).toMatchObject({ receiptId: expect.any(String) });
+    expect(answers).toEqual(answers.map(() => answers[0] as never));
+    expect(await store.ofPerson(personOf(person))).toHaveLength(1);
   });
 
   test("a pass skips a routine another pass holds, and finds nothing when it holds the only due one", async () => {

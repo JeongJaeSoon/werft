@@ -1,9 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  type SlackAppKind,
-  scopesForRole,
-  type WorkspaceRole,
-} from "@werft-ai/contracts";
+import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
 import {
   type AgentAuthority,
   type Caller,
@@ -26,7 +22,6 @@ const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const OTHER_WORKSPACE = "019a0000-0000-7000-8000-0000000000f2";
 const OWNER = "019a0000-0000-7000-8000-0000000000a1";
 const KEY = "019a0000-0000-7000-8000-0000000000e1";
-const APP = "019a0000-0000-7000-8000-00000000a991";
 const UNREAD = async (): Promise<string> => {
   throw new Error("the body was read for a refused caller");
 };
@@ -67,15 +62,12 @@ const key = callerFor(
   { creatorId: OWNER },
 );
 
-function serviceWith(
-  options: { off?: boolean; appKind?: SlackAppKind | null } = {},
-) {
+function serviceWith(options: { off?: boolean } = {}) {
   const secrets = createMemorySecretStore();
   const tokenStore = createMemoryConfigTokenStore(secrets);
   const slack = createFakeSlackConfigApi();
   const service = createSlackSecretService({
     authorization: createAuthorizationPolicy({ agents }),
-    store: options.off ? null : secrets.store,
     tokens: options.off
       ? null
       : createSlackConfigTokens({ store: tokenStore.store, api: slack.api }),
@@ -84,7 +76,6 @@ function serviceWith(
         "https://console.example.test",
         "https://events.example.test/prefix",
       ),
-    appKind: async () => options.appKind ?? null,
   });
   return { service, secrets, slack, tokenStore };
 }
@@ -244,53 +235,5 @@ describe("Slack secret service", () => {
     expect(
       (await refusal(service.deleteConfigToken(user("owner"), WORKSPACE))).code,
     ).toBe("NOT_FOUND");
-  });
-
-  test.each(["agent", "link"] as const)(
-    "a person cannot write the secrets of an app the platform created (%s)",
-    async (kind) => {
-      const { service, secrets } = serviceWith({ appKind: kind });
-      expect(
-        await refusal(
-          service.setAppSecret(
-            user("owner"),
-            WORKSPACE,
-            APP,
-            "slack_signing_secret",
-            UNREAD,
-          ),
-        ),
-      ).toEqual({
-        code: "FORBIDDEN",
-        details: { reason_code: "server_managed_secret" },
-      });
-      expect(secrets.values.size).toBe(0);
-    },
-  );
-
-  test("a manual app's secret is set on that app alone", async () => {
-    const { service, secrets, slack } = serviceWith({ appKind: "manual" });
-    await service.setAppSecret(
-      user("owner"),
-      WORKSPACE,
-      APP,
-      "slack_signing_secret",
-      async () => slack.issueRefresh(),
-    );
-    expect([...secrets.values.keys()]).toEqual([
-      `${WORKSPACE}|slack_app:${APP}|slack_signing_secret`,
-    ]);
-  });
-
-  test("an unknown app is not found", async () => {
-    const { service } = serviceWith({ appKind: null });
-    const attempt = service.setAppSecret(
-      user("owner"),
-      WORKSPACE,
-      APP,
-      "slack_bot_token",
-      UNREAD,
-    );
-    expect((await refusal(attempt)).code).toBe("NOT_FOUND");
   });
 });

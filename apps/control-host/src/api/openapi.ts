@@ -518,7 +518,6 @@ import {
   putSlackBindingResponseSchema,
   putSlackConfigTokenResponseSchema,
   putSlackSecretRequestSchema,
-  putSlackSecretResponseSchema,
   putWorkspaceMcpAcceptedAuthKindsRequestSchema,
   putWorkspaceMcpAcceptedAuthKindsResponseSchema,
   putWorkspaceMcpBearerTokenRequestSchema,
@@ -658,7 +657,6 @@ import {
   skillVersionFilesSchema,
   skillVersionParamsSchema,
   slackAppParamsSchema,
-  slackAppSecretParamsSchema,
   slackAppSettingsSchema,
   slackBindingParamsSchema,
   slackConfigTokenSummarySchema,
@@ -847,6 +845,10 @@ const requestComponents = {
   ListSessionsQuery: listSessionsQuerySchema,
   ListAgentsQuery: listAgentsQuerySchema,
   ListRoutineCardsQuery: listRoutineCardsQuerySchema,
+  GetRoutineQuery: getRoutineQuerySchema,
+  ListSlackAppApprovalsQuery: listSlackAppApprovalsQuerySchema,
+  ImportSettingsQuery: importSettingsQuerySchema,
+  ListMemoryFilesQuery: listMemoryFilesQuerySchema,
   ListUsableAgentsQuery: listUsableAgentsQuerySchema,
   ListApiKeysQuery: listApiKeysQuerySchema,
   ListTeamsQuery: listTeamsQuerySchema,
@@ -1210,7 +1212,6 @@ const responseComponents = {
   ReenableWorkspaceResponse: reenableWorkspaceResponseSchema,
   RenameWorkspaceResponse: renameWorkspaceResponseSchema,
   SlackSecretSummary: slackSecretSummarySchema,
-  PutSlackSecretResponse: putSlackSecretResponseSchema,
   DeleteSlackSecretResponse: deleteSlackSecretResponseSchema,
   SlackConfigTokenSummary: slackConfigTokenSummarySchema,
   SlackOverduePurges: slackOverduePurgesSchema,
@@ -1264,7 +1265,6 @@ const responseComponents = {
   CreateSlackAppResponse: createSlackAppResponseSchema,
   DeleteSlackAppResponse: deleteSlackAppResponseSchema,
   ListWorkspaceSlackAppsResponse: listWorkspaceSlackAppsResponseSchema,
-  ListSlackAppApprovalsQuery: listSlackAppApprovalsQuerySchema,
   ListSlackAppApprovalsResponse: listSlackAppApprovalsResponseSchema,
   StartSlackAppApprovalRequest: startSlackAppApprovalRequestSchema,
   StartSlackInstallResponse: startSlackInstallResponseSchema,
@@ -1318,7 +1318,6 @@ const responseComponents = {
   SettingsTodo: settingsTodoSchema,
   SettingsExportCounts: settingsExportCountsSchema,
   ExportSettingsResponse: exportSettingsResponseSchema,
-  ImportSettingsQuery: importSettingsQuerySchema,
   ImportSettingsResponse: importSettingsResponseSchema,
   ListSettingsConnectionsResponse: listSettingsConnectionsResponseSchema,
   ListSettingsModelPricesResponse: listSettingsModelPricesResponseSchema,
@@ -1507,7 +1506,6 @@ const responseComponents = {
   ListMemoryHeldRevisionsResponse: listMemoryHeldRevisionsResponseSchema,
   MemoryHeldRevisionResponse: memoryHeldRevisionResponseSchema,
   MemoryIndexResponse: memoryIndexResponseSchema,
-  ListMemoryFilesQuery: listMemoryFilesQuerySchema,
   ListMemoryFilesResponse: listMemoryFilesResponseSchema,
   MemoryFileResponse: memoryFileResponseSchema,
   MemoryFileChangeResponse: memoryFileChangeResponseSchema,
@@ -1545,7 +1543,6 @@ const responseComponents = {
   SaveRoutineInstructionsRequest: saveRoutineInstructionsRequestSchema,
   EditRoutineRequest: editRoutineRequestSchema,
   RunRoutineResponse: runRoutineResponseSchema,
-  GetRoutineQuery: getRoutineQuerySchema,
   RoutineDetail: routineDetailSchema,
   AgentRoutineDigest: agentRoutineDigestSchema,
   AgentRoutineDigestRequest: agentRoutineDigestRequestSchema,
@@ -1747,7 +1744,8 @@ export type RouteDeclaration = {
   // A public route that sets the session cookie needs the CSRF header from
   // every caller (login CSRF), not only from cookie principals.
   csrf?: "always";
-  query?: ComponentName;
+  // A schema written as an answer would require the values with a default.
+  query?: keyof typeof requestComponents;
   body?: ComponentName;
   form?: true;
   // The body is one file's bytes, its name in `UPLOAD_NAME_HEADER`.
@@ -4295,6 +4293,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [400, 401, 403, 404, 409, 503],
     errorCodes: { 409: ["GITHUB_APP_CONFLICT"] },
+    idempotent: false,
   },
   {
     method: "delete",
@@ -5139,37 +5138,6 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [401, 403, 404, 503],
-    idempotent: false,
-  },
-  {
-    method: "put",
-    path: "/v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}",
-    operationId: "putSlackAppSecret",
-    screenPending: true,
-    tag: "Workspace settings",
-    summary: "Set a secret of a Slack app made by hand (owner)",
-    description:
-      "`purpose` is `slack_signing_secret`, `slack_client_secret` or `slack_bot_token`. Only an app of kind `manual` takes values from a person: the platform writes the secrets of the apps it created (403 `server_managed_secret`), since whoever knew an app's signing secret could sign events as Slack. The value is stored encrypted under the app; the response and the `set_slack_secret` receipt carry its last four characters only. API keys are refused.",
-    auth: "session",
-    body: "PutSlackSecretRequest",
-    requestExample: { value: "<value-from-api.slack.com>" },
-    success: {
-      status: 200,
-      schema: "PutSlackSecretResponse",
-      description: "Stored; its summary and the receipt.",
-      example: {
-        configured: true,
-        last4: "a9f3",
-        updated_at: "2026-10-23T09:00:00Z",
-        updated_by: { user_id: EXAMPLE_USER_ID, display_name: "Jae" },
-        receipt_id: EXAMPLE_RECEIPT_ID,
-      },
-    },
-    errors: [400, 401, 403, 404, 413, 503],
-    errorNotes: {
-      BAD_REQUEST:
-        "Also when `app_id` is not a UUID or `purpose` is not one of the three, `slack_config_token` included.",
-    },
     idempotent: false,
   },
   {
@@ -10069,7 +10037,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Make a routine with the assistant",
     description:
-      "Turned on at once. `id` is the caller's own choice, and the same `id` sent again answers the routine as it is and makes nothing. A run asks nobody to allow anything: what would need an allow is not sent, and the result says so. A schedule with no run left is 400 `no_run_left`. Whoever may not use the assistant is 403. Signed in; API keys are refused. Writes a `create_routine` receipt that holds none of its words.",
+      "Turned on at once. Sent again with the same `Idempotency-Key` and body, it makes nothing and answers the routine as it is now, with the receipt of the first request. `id` is the caller's own choice: the same `id` under another key makes nothing either and answers `receipt_id: null`. A run asks nobody to allow anything: what would need an allow is not sent, and the result says so. A schedule with no run left is 400 `no_run_left`. Whoever may not use the assistant is 403. Signed in; API keys are refused. Writes a `create_routine` receipt that holds none of its words.",
     auth: "session",
     body: "CreatePersonRoutineRequest",
     requestExample: {
@@ -10083,13 +10051,14 @@ export const API_ROUTE_DECLARATIONS = [
       status: 200,
       schema: "PersonRoutineResponse",
       description:
-        "The routine; the receipt, or null when the id had been sent before.",
+        "The routine; the receipt that records it, or null when the `id` had been sent under another key.",
       example: {
         routine: EXAMPLE_PERSON_ROUTINE,
         receipt_id: EXAMPLE_RECEIPT_ID,
       },
     },
-    errors: [400, 401, 403, 404, 413, 503],
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["IDEMPOTENCY_CONFLICT"] },
   },
   {
     method: "put",
@@ -10174,6 +10143,7 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [400, 401, 403, 404, 503],
+    idempotent: false,
   },
   {
     method: "delete",
@@ -14321,6 +14291,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [400, 401, 403, 404, 409, 413, 503],
     errorCodes: { 409: ["REVISION_CONFLICT"] },
+    idempotent: false,
   },
   {
     method: "get",
@@ -14632,6 +14603,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [400, 401, 403, 404, 409, 413, 503],
     errorCodes: { 409: ["REVISION_CONFLICT"] },
+    idempotent: false,
   },
   {
     method: "put",
@@ -15133,6 +15105,7 @@ export const API_ROUTE_DECLARATIONS = [
       example: { mention_only: true },
     },
     errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
   },
   {
     method: "get",
@@ -15270,6 +15243,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [400, 401, 403, 404, 409, 413, 503],
     errorCodes: { 409: ["SLACK_NOT_INSTALLED", "REVISION_CONFLICT"] },
+    idempotent: false,
   },
   {
     method: "get",
@@ -15461,7 +15435,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Which of the workspace's MCP servers the agent may call",
     description:
-      "Every workspace MCP server by name, with `on` when the agent has it turned on. `state` is the server's connection (`none` until an owner connects it, `needs_reauth` after its sign-in lapsed): a server that is on but not connected shows the agent no tools until it is. `connected_by` is the console user whose external account the remote service records the agent's calls under. `tool_count` counts the tools last read from the server, and `tools` names them, each with `read_only` (the server marked it `readOnlyHint: true`), `workspace_allowed` (the workspace's rules let agents call it) and `agent_blocked` (an agent manager blocked it for this agent); `tool_default` is what a tool no owner chose for gets. `agent_connection` is the agent's own connection to the server, apart from the workspace's: `accepted_auth_kinds` names the ways in the server takes, `auth_kind` the one used, and `allowed` is false when an owner turned agents' own connections off for the server. " +
+      "Every workspace MCP server by name, with `on` when the agent has it turned on. `state` is the server's connection (`none` until an owner connects it, `needs_reauth` after its sign-in lapsed): a server that is on but not connected shows the agent no tools until it is. `connected_by` is the console user whose external account the remote service records the agent's calls under. `tool_count` counts the tools last read from the server, and `tools` names them, each with `read_only` (the server marked it `readOnlyHint: true`), `workspace_allowed` (the workspace's rules let agents call it) and `agent_blocked` (an agent manager blocked it for this agent), and with `unavailable` while the account the agent's calls use is not connected or is not listed it; `tool_default` is what a tool no owner chose for gets. `agent_connection` is the agent's own connection to the server, apart from the workspace's: `accepted_auth_kinds` names the ways in the server takes, `auth_kind` the one used, and `allowed` is false when an owner turned agents' own connections off for the server. " +
       AGENT_MCP_CONNECTION_USE +
       " No address or token is returned. A session takes the servers that are on, with their tools, when it starts. Whoever manages the agent reads it, and so do the active people in its managing team and additional teams.",
     auth: "session",
@@ -16523,6 +16497,7 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
   },
   {
     method: "delete",
@@ -19034,8 +19009,6 @@ function paramsSchemaFor(path: string): z.ZodObject {
     return achievementRuleFamilyParamsSchema;
   if (path.startsWith("/v1/workspaces/{id}/members/{userId}"))
     return memberParamsSchema;
-  if (path.includes("{app_id}/secrets/{purpose}"))
-    return slackAppSecretParamsSchema;
   if (path.includes("{app_id}")) return slackAppParamsSchema;
   if (path === "/v1/invites/{id}") return inviteIdParamsSchema;
   if (path === "/v1/api-keys/{id}") return apiKeyIdParamsSchema;

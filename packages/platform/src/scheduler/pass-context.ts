@@ -90,6 +90,11 @@ export class PassStarts {
     while (this.out.size >= LAUNCH_STARTS_AT_ONCE) await Promise.race(this.out);
   }
 
+  /** The first answer of those out now, null when none is. */
+  nextAnswer(): Promise<void> | null {
+    return this.out.size === 0 ? null : Promise.race(this.out);
+  }
+
   /** The sender reports what its start did; this only keeps count. */
   send(start: Promise<unknown>): void {
     const tracked: Promise<void> = start

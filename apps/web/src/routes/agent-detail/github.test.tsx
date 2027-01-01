@@ -188,9 +188,9 @@ const rowNamed = (name: string) =>
   switchNamed(name).closest('[data-slot="setting-row"]') as HTMLElement;
 
 // Off in SETTINGS: a click on it is the simplest change to the settings.
-const WORKFLOWS = "workflow 파일 고치고 CI 결과 보기";
+const WORKFLOWS = "workflow 수정·CI 조회";
 const ACTIONS = "workflow 실행";
-const ALLOWLIST = "실행할 수 있는 workflow";
+const ALLOWLIST = "실행 가능한 workflow";
 const BLOCKED = "이 에이전트의 push는 모든 저장소에서 막혀 있습니다.";
 const switchNamed = (name: string) =>
   screen.getByRole("switch", { name }) as HTMLButtonElement;
@@ -234,6 +234,18 @@ async function addWorkflow(
 }
 
 describe("에이전트 GitHub 쪽", () => {
+  test("구역은 다른 연결 화면과 같은 차례로 선다", async () => {
+    const { server } = await activeAgent();
+    renderAt(DETAIL, routesFor(server, TAB));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("main"))
+          .getAllByRole("heading", { level: 2 })
+          .map((title) => title.textContent),
+      ).toEqual(["저장소", "기능", "최근 기록", "위험 구역"]),
+    );
+  });
+
   test("받은 설정이 있는 중 다시 읽기가 실패하면 설정을 남기고 위에 알린다", async () => {
     const { server } = await activeAgent();
     const base: Record<
@@ -623,7 +635,7 @@ describe("에이전트 GitHub 쪽", () => {
     );
     expectLocked(WORKFLOWS, /워크스페이스에서 꺼 두었습니다/);
     expectLocked(ACTIONS, /GitHub Enterprise에 있어/);
-    expectLocked("리뷰 승인", /리뷰용 App이 없습니다/);
+    expectLocked("PR 리뷰 승인", /리뷰용 App이 없습니다/);
     // No repository is pinned by the settings any more: those with no reason
     // may change, the one in use included.
     expect(repoSwitch("werft-sandbox").disabled).toBe(false);
@@ -745,7 +757,9 @@ describe("에이전트 GitHub 쪽", () => {
     expect(rowNamed(WORKFLOWS).textContent).toContain(
       "App에 이 권한이 없습니다. 오너에게 요청하세요.",
     );
-    expect(rowNamed("리뷰 승인").textContent).toContain("오너에게 요청하세요.");
+    expect(rowNamed("PR 리뷰 승인").textContent).toContain(
+      "오너에게 요청하세요.",
+    );
     expect(links()).toBe(0);
     expect(await activity()).toContain("App 선택 필요 · 오너에게 요청하세요.");
     cleanup();
@@ -787,7 +801,7 @@ describe("에이전트 GitHub 쪽", () => {
     expect(
       within(rowOf("acme/werft-sandbox 사용")).queryByText("App 미설치"),
     ).toBeNull();
-    const review = rowOf("리뷰 승인");
+    const review = rowOf("PR 리뷰 승인");
     expect(within(review).getByText("App 미설치")).toBeTruthy();
     expect(
       within(review).getByText(
@@ -800,7 +814,7 @@ describe("에이전트 GitHub 쪽", () => {
         .getAttribute("href"),
     ).toBe("/settings/workspace/integrations/github");
     // A warning, not a lock: GitHub decides per repository.
-    expect(switchNamed("리뷰 승인").disabled).toBe(false);
+    expect(switchNamed("PR 리뷰 승인").disabled).toBe(false);
   });
 
   test("구역 목차의 링크는 같은 id의 구역으로 포커스를 옮기고, 구역 이름은 제목이다", async () => {
@@ -816,7 +830,7 @@ describe("에이전트 GitHub 쪽", () => {
     // danger zone sits under "manage" with the receipts.
     const sections = [
       ["저장소", "github-repositories"],
-      ["쓸 수 있는 기능", "github-features"],
+      ["기능", "github-features"],
       ["최근 기록", "github-activity"],
       ["위험 구역", "github-danger"],
     ] as const;
@@ -840,7 +854,6 @@ describe("에이전트 GitHub 쪽", () => {
     renderAt(DETAIL, routesFor(server, TAB));
     await screen.findByRole("heading", { name: "저장소" });
     const ids = [
-      "github-overview",
       "github-repositories",
       "github-features",
       "github-allowlist",
@@ -859,8 +872,6 @@ describe("에이전트 GitHub 쪽", () => {
     }
     // Nothing is folded away any more.
     expect(nodes.map((node) => node.tagName)).not.toContain("DETAILS");
-    // The repositories sit under GitHub, as on the workspace screen.
-    expect(nodes[0]?.contains(nodes[1] as Node)).toBe(true);
     // Lists are tables. The 사용 switch is the last column, at the end with
     // its header, so the two end at one x; the repository starts.
     const repositories = screen.getByRole("table", {
@@ -887,7 +898,7 @@ describe("에이전트 GitHub 쪽", () => {
       .closest("section") as HTMLElement;
     expectStackGap(danger, "var(--werft-space-section)");
     expect(
-      within(danger).getByRole("button", { name: "GitHub 사용 끄기" }),
+      within(danger).getByRole("button", { name: "연결 해제" }),
     ).toBeTruthy();
     expect(screen.queryByText("다음 세션부터")).toBeNull();
   });
@@ -989,7 +1000,7 @@ describe("에이전트 GitHub 쪽", () => {
       );
       const user = await setupUser();
       await screen.findByRole("heading", {
-        name: "쓸 수 있는 기능",
+        name: "기능",
       });
       return { ...rendered, ...settings, user };
     }
@@ -1043,7 +1054,7 @@ describe("에이전트 GitHub 쪽", () => {
       await user.click(switchNamed(WORKFLOWS));
       await screen.findByText(/다른 곳에서 먼저 바꿨습니다/);
       expect(isOn(WORKFLOWS)).toBe(false);
-      expect(isOn("리뷰 승인")).toBe(true);
+      expect(isOn("PR 리뷰 승인")).toBe(true);
       await user.click(switchNamed(WORKFLOWS));
       await waitFor(() => expect(sent).toHaveLength(2));
       expect(sent[1]).toMatchObject({
@@ -1074,7 +1085,7 @@ describe("에이전트 GitHub 쪽", () => {
       expect(remove.getAttribute("aria-disabled")).toBe("true");
       await user.click(remove);
       await user.click(switchNamed(WORKFLOWS));
-      await user.click(switchNamed("리뷰 승인"));
+      await user.click(switchNamed("PR 리뷰 승인"));
       expect(screen.queryAllByRole("dialog")).toHaveLength(0);
       history.push(`/agents/${AGENT_ID}?tab=settings`);
       await waitFor(() =>
@@ -1147,7 +1158,7 @@ describe("에이전트 GitHub 쪽", () => {
     });
 
     test.each([
-      ["리뷰 승인", "review", /사람 대신 PR을 승인합니다/],
+      ["PR 리뷰 승인", "review", /사람 대신 PR을 승인합니다/],
       ["PR 병합", "merge", /누가 연 PR이든 됩니다.*기다리지 않고 병합합니다/],
     ] as const)(
       "%s starts off and is turned on only once confirmed, and off at once",
@@ -1200,7 +1211,7 @@ describe("에이전트 GitHub 쪽", () => {
           },
         },
       });
-      for (const name of ["리뷰 승인", "PR 병합", ACTIONS]) {
+      for (const name of ["PR 리뷰 승인", "PR 병합", ACTIONS]) {
         const locked = switchNamed(name);
         expect(locked.disabled).toBe(true);
         expect(describedBy(locked)).toContain(
@@ -1861,7 +1872,7 @@ describe("에이전트 GitHub 쪽", () => {
     const merge = switchNamed("PR 병합");
     expect(merge.getAttribute("aria-checked")).toBe("false");
     expect(merge.hasAttribute("disabled")).toBe(true);
-    expect(switchNamed("리뷰 승인").hasAttribute("disabled")).toBe(false);
+    expect(switchNamed("PR 리뷰 승인").hasAttribute("disabled")).toBe(false);
   });
 
   test("GitHub 사용을 끄려면 확인을 거치고, 꺼지면 설정은 읽기만 한다", async () => {
@@ -1885,29 +1896,27 @@ describe("에이전트 GitHub 쪽", () => {
     const danger = screen
       .getByRole("heading", { name: "위험 구역" })
       .closest("section") as HTMLElement;
-    await user.click(
-      within(danger).getByRole("button", { name: "GitHub 사용 끄기" }),
-    );
+    await user.click(within(danger).getByRole("button", { name: "연결 해제" }));
     const dialog = await screen.findByRole("dialog");
     expect(
       within(dialog).getByText(/끝나지 않은 세션도 다음 GitHub 요청부터/),
     ).toBeTruthy();
     expect(puts).toEqual([]);
-    await user.click(within(dialog).getByRole("button", { name: "끄기" }));
+    await user.click(within(dialog).getByRole("button", { name: "연결 해제" }));
     await screen.findByText(
-      "GitHub 사용이 꺼져 있어 아래 설정은 읽기만 할 수 있습니다.",
+      "GitHub 연결이 해제되어 아래 설정은 읽기만 할 수 있습니다.",
     );
     expect(puts).toEqual([{ enabled: false }]);
     expect(repoSwitch("docs-site").disabled).toBe(true);
     expect(switchNamed(WORKFLOWS).disabled).toBe(true);
     // Off, there is nothing dangerous left; turning on is in the header.
     expect(screen.queryByRole("heading", { name: "위험 구역" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "GitHub 켜기" }));
+    await user.click(screen.getByRole("button", { name: "GitHub 연결" }));
     await waitFor(() =>
       expect(puts).toEqual([{ enabled: false }, { enabled: true }]),
     );
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "GitHub 켜기" })).toBeNull(),
+      expect(screen.queryByRole("button", { name: "GitHub 연결" })).toBeNull(),
     );
   });
 
@@ -2004,7 +2013,7 @@ describe("에이전트 GitHub 쪽", () => {
             }),
         }),
       );
-      await screen.findByRole("region", { name: "GitHub" });
+      await screen.findByRole("heading", { name: "저장소" });
       const head = screen
         .getByRole("heading", { level: 1 })
         .closest("[data-slot=page-header]") as HTMLElement;

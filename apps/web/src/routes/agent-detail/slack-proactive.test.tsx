@@ -152,7 +152,7 @@ function routes({ view, items, extra }: Setup = {}) {
 
 /** The row, once it is read: until then another row holds its place. */
 const line = async () => {
-  const section = await screen.findByRole("region", { name: "대화" });
+  const section = await screen.findByRole("region", { name: "기능" });
   return waitFor(() => {
     const row = within(section)
       .getByText("먼저 제안하기")
@@ -213,9 +213,9 @@ describe("Slack first-suggestion line", () => {
     test(`is one switch for an agent ${row.name}`, async () => {
       renderAt(DETAIL, routes({ view: () => json(200, proactive(row.view)) }));
       const box = await line();
-      const section = screen.getByRole("region", { name: "대화" });
-      expect(within(section).getAllByRole("switch")).toHaveLength(1);
-      const toggle = within(section).getByRole("switch", {
+      const section = screen.getByRole("region", { name: "기능" });
+      expect(within(box).getAllByRole("switch")).toHaveLength(1);
+      const toggle = within(box).getByRole("switch", {
         name: "먼저 제안하기",
       });
       expect(sentence(box)).toBe(row.text);
@@ -526,7 +526,7 @@ describe("Slack first-suggestion line", () => {
       }),
     );
     const user = await setupUser();
-    const section = await screen.findByRole("region", { name: "대화" });
+    const section = await screen.findByRole("region", { name: "기능" });
     const retries = () =>
       within(section).queryAllByRole("button", { name: "다시 시도" });
     expect(retries()).toHaveLength(0);
@@ -786,8 +786,8 @@ describe("A channel shared with another organization", () => {
       agent_account: false,
       ...over,
     });
-  const TOOLS = { name: "연결한 도구 쓰기" };
-  const FILES = { name: "파일 올리기" };
+  const TOOLS = { name: "연결 도구 사용" };
+  const FILES = { name: "파일 업로드" };
   const LOCKED =
     "워크스페이스 설정에서 꺼져 있습니다. 오너만 바꿀 수 있습니다.";
 
@@ -795,23 +795,23 @@ describe("A channel shared with another organization", () => {
     [
       [true, true, true],
       { shared_tools: false, shared_files: false },
-      "멘션에 답합니다. 연결한 도구와 파일 올리기 꺼짐",
+      "멘션에 답합니다. 연결 도구와 파일 업로드 꺼짐",
     ],
     [
       [true, true, true],
       { shared_tools: true, shared_files: false },
-      "멘션에 답합니다. 연결한 도구 켜짐",
+      "멘션에 답합니다. 연결 도구 켜짐",
     ],
     [
       [true, true, true],
       { shared_tools: true, shared_files: true },
-      "멘션에 답합니다. 연결한 도구와 파일 올리기 켜짐",
+      "멘션에 답합니다. 연결 도구와 파일 업로드 켜짐",
     ],
     // What the workspace turned off since is off in the channel.
     [
       [true, false, true],
       { shared_tools: true, shared_files: true },
-      "멘션에 답합니다. 파일 올리기 켜짐",
+      "멘션에 답합니다. 파일 업로드 켜짐",
     ],
     [
       [false, true, true],

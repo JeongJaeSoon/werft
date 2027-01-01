@@ -56,8 +56,10 @@ export function AgentNames({
 export function UsingAgentsSection({
   agents,
   all = false,
+  titleAs,
 }: {
   readonly agents: readonly UsingAgent[] | undefined;
+  readonly titleAs?: "h3";
   /** Every agent uses it, whatever `agents` names. */
   readonly all?: boolean;
 }) {
@@ -66,6 +68,7 @@ export function UsingAgentsSection({
   if (named === undefined) return null;
   return (
     <SettingsSection
+      titleAs={titleAs}
       title={t("usingAgents.title")}
       rows={
         named.length === 0 ? (

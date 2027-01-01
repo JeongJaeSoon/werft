@@ -50,27 +50,15 @@ export const isLive = (row: Binding) =>
 
 export const SECTION = {
   slack: "slack-overview",
-  mode: "slack-mode",
+  features: "slack-mode",
   channels: "slack-channels",
   search: "slack-search",
   judgments: "slack-judgments",
-  token: "slack-token",
   app: "slack-app",
   danger: "slack-danger",
   /** The new-agent flow's one section. */
   advanced: "slack-advanced",
 } as const;
-/** The page's sections, in the side list's words. */
-export const SECTION_LABEL = {
-  mode: "agentSlack.conversation",
-  channels: "slack.channels",
-  search: "agentChannelSearch.title",
-  judgments: "slack.judgments",
-  token: "slack.creation",
-  app: "slack.app",
-  danger: "workspace.danger",
-} as const satisfies Record<string, MessageKey>;
-export type SectionKey = keyof typeof SECTION_LABEL;
 export const SLACK_WARNING_KEY = {
   config_token_issuer_changed: {
     title: "slack.issuerChanged.title",

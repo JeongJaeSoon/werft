@@ -656,7 +656,6 @@ export function createMemorySlackAppStore(input: {
         .filter(
           (row) =>
             row.workspaceId === workspaceId &&
-            row.kind !== "manual" &&
             row.state !== "deleting" &&
             LIVE.has(row.state),
         )
@@ -804,7 +803,7 @@ export function createMemorySlackAppStore(input: {
     };
   }
 
-  /** A row as a test needs it, e.g. a manual app. */
+  /** A row as a test needs it. */
   function seed(row: Omit<SurfaceAppRecord, "secrets">) {
     rows.set(row.id, row);
   }

@@ -3,9 +3,7 @@ import { Link, useParams } from "@tanstack/react-router";
 import { unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
 import {
-  Badge,
   Code,
-  DangerZone,
   DangerZoneRow,
   EmptyState,
   formatTimestamp,
@@ -13,14 +11,21 @@ import {
   Page,
   PageBreadcrumb,
   PageBreadcrumbLink,
+  PageHeadPart,
   RowAction,
   SettingRow,
   SettingsSection,
   Skeleton,
+  StatusText,
   Text,
 } from "@werft-ai/ui";
 import { type MouseEvent, type ReactNode, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
+import { AddressWords } from "../components/address-code.tsx";
+import {
+  ConnectionPage,
+  ConnectionParts,
+} from "../components/connection-page.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import {
   isGoogleDrive,
@@ -32,7 +37,6 @@ import { UsingAgentsSection } from "../components/using-agents.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { GoogleDriveServer } from "./google-drive-server.tsx";
 import {
-  ReadToolsAgain,
   RemovalDialogs,
   ServerAlert,
   ServerToolChanges,
@@ -47,12 +51,13 @@ import {
   LayerBoxes,
   type ListedMcpServer,
   layersText,
-  MCP_STATE_BADGE,
+  MCP_STATE_DOT,
   ReplaceToken,
   SetClient,
   TakenBoxes,
   workspaceMcpServersQuery,
 } from "./workspace-mcp-servers.tsx";
+import { toolsCountText } from "./workspace-mcp-tools.tsx";
 
 const LIST = "/settings/workspace/mcp-servers";
 
@@ -190,27 +195,26 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
       : "workspaceMcp.disconnectTokenConsequence",
   );
 
-  return (
+  // What was filled in to connect it, out of the way once it is connected.
+  const settled =
+    supported &&
+    !unchecked &&
+    !needsClient &&
+    (!workspaceOn || connection.state === "active");
+  const setup = (
     <>
-      <OutcomeLine outcome={outcome} live />
       <SettingsSection
+        titleAs="h3"
         title={t("workspaceMcp.connection")}
-        badge={
-          <Badge
-            variant={unchecked ? "amber" : MCP_STATE_BADGE[connection.state]}
-          >
-            {t(
-              unchecked
-                ? uncheckedState(server)
-                : `workspaceMcp.state.${connection.state}`,
-            )}
-          </Badge>
-        }
         rows={
           <>
             <SettingRow
               title={t("workspaceMcp.register.url")}
-              description={<Code className="wrap-anywhere">{server.url}</Code>}
+              description={
+                <Code className="wrap-anywhere">
+                  <AddressWords address={server.url} />
+                </Code>
+              }
             />
             <SettingRow
               title={t("workspaceMcp.column.auth")}
@@ -275,20 +279,12 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
             <SettingRow
               title={t("workspaceMcp.toolNames")}
               description={<Code>{`mcp__${name}__*`}</Code>}
-              actions={
-                // The notice above asks for it once the tools changed.
-                supported && !server.tools_unread ? (
-                  <ReadToolsAgain server={server} actions={actions} />
-                ) : null
-              }
               meta={
                 <Text as="span" variant="meta" className="wrap-anywhere">
                   {[
                     unchecked
                       ? t("workspaceMcp.unchecked.toolsUnread")
-                      : t("workspaceMcp.tools", {
-                          count: String(server.tools.length),
-                        }),
+                      : toolsCountText(t, server.tools),
                     server.tools_skipped > 0
                       ? t("workspaceMcp.toolsSkipped", {
                           count: String(server.tools_skipped),
@@ -307,96 +303,10 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
             />
           </>
         }
-      >
-        {unchecked ? (
-          <Text variant="sub">{t("workspaceMcp.unchecked.notice")}</Text>
-        ) : (
-          <>
-            <StoppedNotices server={server} manualClient={manualClient} />
-            {supported ? null : (
-              <ServerAlert tone="amber">
-                {t("workspaceMcp.auth.unsupportedNotice", {
-                  kind: server.auth_kind,
-                })}
-              </ServerAlert>
-            )}
-            {workspaceOn ? null : (
-              <Text variant="sub">{t("workspaceMcp.error.layer_off")}</Text>
-            )}
-            {needsClient ? (
-              <ServerAlert tone="blue">
-                {t("workspaceMcp.register.foundManual")}
-              </ServerAlert>
-            ) : null}
-            {workspaceOn && oauth && connection.state === "none" ? (
-              <ServerAlert tone="blue">
-                {t("workspaceMcp.identityNotice")}
-              </ServerAlert>
-            ) : null}
-            {supported ? (
-              <ServerToolChanges server={server} actions={actions} />
-            ) : null}
-          </>
-        )}
-      </SettingsSection>
-      {supported && connected ? (
-        <SettingsSection
-          title={t(
-            noCredential
-              ? "workspaceMcp.actingAs.noneTitle"
-              : "workspaceMcp.actingAs.title",
-          )}
-          description={t(
-            oauth
-              ? "workspaceMcp.actingAs.oauth"
-              : noCredential
-                ? "workspaceMcp.actingAs.none"
-                : "workspaceMcp.actingAs.bearer",
-            { name: person },
-          )}
-          box
-        >
-          <KeyValueList
-            variant="grid"
-            stack="sm"
-            items={[
-              ...(noCredential
-                ? []
-                : [{ label: t("workspaceMcp.connectedBy"), value: person }]),
-              ...(connection.connected_at
-                ? [
-                    {
-                      label: t("workspaceMcp.connectedAt"),
-                      value: formatTimestamp(connection.connected_at, locale),
-                    },
-                  ]
-                : []),
-              ...(noCredential
-                ? []
-                : [
-                    oauth
-                      ? {
-                          label: t("workspaceMcp.grantedScope"),
-                          value: connection.granted_scope ? (
-                            <Code className="wrap-anywhere">
-                              {connection.granted_scope}
-                            </Code>
-                          ) : (
-                            t("workspaceMcp.grantedScopeNone")
-                          ),
-                        }
-                      : {
-                          label: t("workspaceMcp.lastFour"),
-                          value: <Code>{server.bearer?.last4 ?? "—"}</Code>,
-                        },
-                  ]),
-            ]}
-          />
-        </SettingsSection>
-      ) : null}
-      <UsingAgentsSection agents={server.agents} />
+      />
       {supported && !noCredential && (!unchecked || setsClient) ? (
         <SettingsSection
+          titleAs="h3"
           title={t("workspaceMcp.how")}
           rows={
             <>
@@ -457,29 +367,184 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
           }
         />
       ) : null}
-      {supported && !unchecked ? (
-        <ServerToolRules server={server} actions={actions} />
-      ) : null}
-      <DangerZone title={t("workspace.danger")}>
-        {supported && connected && !noCredential ? (
-          <DangerZoneRow
-            title={t("workspaceMcp.disconnectTitle", { name })}
-            actionName={t("workspaceMcp.disconnectFor", { name })}
-            description={disconnects}
-            actionLabel={t("workspaceMcp.disconnect")}
-            disabled={busy}
-            onAction={() => actions.setRemoving("disconnect")}
-          />
-        ) : null}
-        <DangerZoneRow
-          title={t("workspaceMcp.deleteTitle", { name })}
-          actionName={t("workspaceMcp.deleteFor", { name })}
-          description={t("workspaceMcp.deleteConsequence")}
-          actionLabel={t("workspaceMcp.delete")}
-          disabled={busy}
-          onAction={() => actions.setRemoving("delete")}
-        />
-      </DangerZone>
+    </>
+  );
+
+  return (
+    <>
+      <PageHeadPart at="aside">
+        <StatusText
+          status={unchecked ? "wait" : MCP_STATE_DOT[connection.state]}
+        >
+          {t(
+            unchecked
+              ? uncheckedState(server)
+              : `workspaceMcp.state.${connection.state}`,
+          )}
+        </StatusText>
+      </PageHeadPart>
+      <ConnectionPage
+        status={
+          <div className="flex flex-col gap-3 empty:hidden">
+            <OutcomeLine outcome={outcome} live />
+            {unchecked ? (
+              <Text variant="sub">{t("workspaceMcp.unchecked.notice")}</Text>
+            ) : (
+              <>
+                <StoppedNotices server={server} manualClient={manualClient} />
+                {supported ? null : (
+                  <ServerAlert tone="amber">
+                    {t("workspaceMcp.auth.unsupportedNotice", {
+                      kind: server.auth_kind,
+                    })}
+                  </ServerAlert>
+                )}
+                {workspaceOn ? null : (
+                  <Text variant="sub">{t("workspaceMcp.error.layer_off")}</Text>
+                )}
+                {needsClient ? (
+                  <ServerAlert tone="blue">
+                    {t("workspaceMcp.register.foundManual")}
+                  </ServerAlert>
+                ) : null}
+                {workspaceOn && oauth && connection.state === "none" ? (
+                  <ServerAlert tone="blue">
+                    {t("workspaceMcp.identityNotice")}
+                  </ServerAlert>
+                ) : null}
+                {supported ? (
+                  <ServerToolChanges server={server} actions={actions} />
+                ) : null}
+              </>
+            )}
+          </div>
+        }
+        target={
+          supported &&
+          !unchecked && {
+            id: "mcp-tools",
+            title: "workspaceMcp.toolRules.title",
+            body: (
+              <ConnectionParts>
+                <ServerToolRules server={server} actions={actions} />
+              </ConnectionParts>
+            ),
+          }
+        }
+        app={{
+          id: "mcp-connection",
+          title: "workspaceMcp.connection",
+          body: (
+            <ConnectionParts>
+              {settled ? null : setup}
+              {supported && connected ? (
+                <SettingsSection
+                  titleAs="h3"
+                  title={t(
+                    noCredential
+                      ? "workspaceMcp.actingAs.noneTitle"
+                      : "workspaceMcp.actingAs.title",
+                  )}
+                  description={t(
+                    oauth
+                      ? "workspaceMcp.actingAs.oauth"
+                      : noCredential
+                        ? "workspaceMcp.actingAs.none"
+                        : "workspaceMcp.actingAs.bearer",
+                    { name: person },
+                  )}
+                  box
+                >
+                  <KeyValueList
+                    variant="grid"
+                    stack="sm"
+                    items={[
+                      ...(noCredential
+                        ? []
+                        : [
+                            {
+                              label: t("workspaceMcp.connectedBy"),
+                              value: person,
+                            },
+                          ]),
+                      ...(connection.connected_at
+                        ? [
+                            {
+                              label: t("workspaceMcp.connectedAt"),
+                              value: formatTimestamp(
+                                connection.connected_at,
+                                locale,
+                              ),
+                            },
+                          ]
+                        : []),
+                      ...(noCredential
+                        ? []
+                        : [
+                            oauth
+                              ? {
+                                  label: t("workspaceMcp.grantedScope"),
+                                  value: connection.granted_scope ? (
+                                    <Code className="wrap-anywhere">
+                                      {connection.granted_scope}
+                                    </Code>
+                                  ) : (
+                                    t("workspaceMcp.grantedScopeNone")
+                                  ),
+                                }
+                              : {
+                                  label: t("workspaceMcp.lastFour"),
+                                  value: (
+                                    <Code>{server.bearer?.last4 ?? "—"}</Code>
+                                  ),
+                                },
+                          ]),
+                    ]}
+                  />
+                </SettingsSection>
+              ) : null}
+              <UsingAgentsSection agents={server.agents} titleAs="h3" />
+            </ConnectionParts>
+          ),
+        }}
+        advanced={
+          settled && {
+            id: "mcp-advanced",
+            parts: [
+              t("workspaceMcp.register.url"),
+              t("workspaceMcp.column.auth"),
+              ...(noCredential ? [] : [t("workspaceMcp.how")]),
+            ],
+            ids: [],
+            body: setup,
+          }
+        }
+        danger={{
+          id: "mcp-danger",
+          body: (
+            <>
+              {supported && connected && !noCredential ? (
+                <DangerZoneRow
+                  title={t("workspaceMcp.disconnectTitle", { name })}
+                  actionName={t("workspaceMcp.disconnectFor", { name })}
+                  description={disconnects}
+                  actionLabel={t("workspaceMcp.disconnect")}
+                  disabled={busy}
+                  onAction={() => actions.setRemoving("disconnect")}
+                />
+              ) : null}
+              <DangerZoneRow
+                title={t("workspaceMcp.deleteTitle", { name })}
+                actionName={t("workspaceMcp.deleteFor", { name })}
+                description={t("workspaceMcp.deleteConsequence")}
+                actionLabel={t("workspaceMcp.delete")}
+                disabled={busy}
+                onAction={() => actions.setRemoving("delete")}
+              />
+            </>
+          ),
+        }}
+      />
       <RemovalDialogs
         server={server}
         actions={actions}

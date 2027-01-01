@@ -2,7 +2,7 @@ import { DEPARTED_MEMORY_KEPT_DAYS } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { rowsOf } from "../statement-rows.ts";
+import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { DEPARTED_AT } from "./member-blocks.ts";
 
 /**
@@ -20,9 +20,11 @@ export async function departedPastKeeping(
   own: SQL,
 ): Promise<{ workspaceId: string; userId: string }[]> {
   return rowsOf<{ workspace_id: string; user_id: string }>(
-    await db.execute(sql`
-      SELECT workspace_id, user_id FROM memberships
-      WHERE ${PAST_KEEPING} AND ${own} ORDER BY user_id, workspace_id`),
+    await withoutJit(db, (tx) =>
+      tx.execute(sql`
+        SELECT workspace_id, user_id FROM memberships
+        WHERE ${PAST_KEEPING} AND ${own} ORDER BY user_id, workspace_id`),
+    ),
   ).map((row) => ({ workspaceId: row.workspace_id, userId: row.user_id }));
 }
 

@@ -1,16 +1,20 @@
 import { useSearch } from "@tanstack/react-router";
 import type { AgentDetail } from "@werft-ai/contracts";
-import { EmptyState, SettingsSection } from "@werft-ai/ui";
+import { EmptyState } from "@werft-ai/ui";
 import { useEffect, useRef, useState } from "react";
 import { useManagesAgent } from "../../components/agent-access.tsx";
+import {
+  ConnectionPage,
+  ConnectionParts,
+  ConnectionSection,
+} from "../../components/connection-page.tsx";
 import { useToast } from "../../components/toast.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
-import { SectionNavLayout } from "./section-nav.tsx";
 import { useInstalledNotice, useSlackApp } from "./slack/actions.ts";
 import {
   eventUrl,
   SlackAppSection,
-  SlackDangerSection,
+  SlackDangerBody,
   SlackTokenSection,
 } from "./slack/app.tsx";
 import { SlackAllowedBots } from "./slack/bots.tsx";
@@ -20,23 +24,15 @@ import { SlackDayResult } from "./slack/day-result.tsx";
 import { SlackAllJudgments, SlackJudgments } from "./slack/judgments.tsx";
 import { SlackFirstDay, SlackProactive } from "./slack/proactive.tsx";
 import { unverifiedApp, useSlackBindings } from "./slack/queries.ts";
-import { SlackSearchSection } from "./slack/search.tsx";
-import {
-  isLive,
-  SECTION,
-  SECTION_LABEL,
-  SECTION_TARGET,
-  type SectionKey,
-} from "./slack/shared.ts";
+import { SlackSearchRow } from "./slack/search.tsx";
+import { isLive, SECTION } from "./slack/shared.ts";
 import { SlackHeader } from "./slack/status.tsx";
 
 export { SlackConnect } from "./slack/connect.tsx";
 
 /**
- * An agent's Slack tab, in the GitHub tab's frame: the Slack card, then what
- * this agent does in Slack (how it converses, its channels, its latest
- * judgments), then for its managers the token and the agent's one app, and last
- * the danger zone. `?judge=all` opens every judgment in place of the tab.
+ * An agent's Slack tab. Its managers also see the agent's one app, and may take
+ * it away. `?judge=all` opens every judgment in place of the tab.
  */
 export default function SlackTab({
   agentId,
@@ -110,91 +106,102 @@ export default function SlackTab({
       );
     if (app.isPending || identities.isPending) return <SlackSkeleton />;
   }
-  const searchShown = connected && manages;
-  // What this agent does in Slack, then the danger zone, which exists only
-  // while there is an app to revoke or delete. Before the first install there
-  // are no channels yet.
-  const keys: readonly SectionKey[] = [
-    ...(connected ? (["mode", "channels"] as const) : []),
-    ...(searchShown ? (["search"] as const) : []),
-    ...(connected && !homeStep ? (["judgments"] as const) : []),
-    ...(manages ? (["token", "app"] as const) : []),
-    ...(manages && slack.removable ? (["danger"] as const) : []),
-  ];
-  const item = (key: SectionKey) => ({
-    id: SECTION[key],
-    label: t(SECTION_LABEL[key]),
-  });
+  // Before the first install there are no channels yet.
   return (
     <>
-      <SectionNavLayout
-        label={t("integrations.sectionNav")}
-        groups={[{ items: keys.map(item) }]}
-      >
-        <SlackDayResult agentId={agentId} notify={notify} />
-        <SlackHeader
-          agentId={agentId}
-          slack={slack}
-          manages={manages}
-          connected={connected}
-          dmEnabled={dmEnabled}
-        />
-        {connected ? (
-          <SettingsSection
-            id={SECTION.mode}
-            tabIndex={-1}
-            className={SECTION_TARGET}
-            titleAs="h3"
-            title={t("agentSlack.conversation")}
-            rows={
-              <>
-                <SlackProactive agentId={agentId} notify={notify} />
-                {installed && !homeStep ? (
-                  <SlackAllowedBots agentId={agentId} notify={notify} />
-                ) : null}
-              </>
-            }
-          >
-            <SlackFirstDay agentId={agentId} />
-          </SettingsSection>
-        ) : null}
-        {connected ? (
-          <SlackChannels
-            agentId={agentId}
-            invite={`/invite @${slug}`}
-            notify={notify}
-            homeStep={homeStep}
-            slack={slack}
-            // A managing-team member reads the app too and gets the notice.
-            lockedApp={unverified}
-            // Slack sends the check to an installed app only.
-            canRecheck={manages && installed && eventUrl(slack) !== null}
-            installed={installed}
-          />
-        ) : null}
-        {searchShown ? (
-          <SlackSearchSection
-            agentId={agentId}
-            unapproved={
-              app.data?.reauthorization?.missing_scopes.includes(
-                "search:read.public",
-              ) ?? false
-            }
-            notify={notify}
-          />
-        ) : null}
-        {connected && !homeStep ? (
-          <SlackJudgments agentId={agentId} manages={manages} />
-        ) : null}
-        {/* What the workspace screen also has, then the danger zone. */}
-        {manages ? (
+      <ConnectionPage
+        status={
           <>
-            <SlackTokenSection slack={slack} />
-            <SlackAppSection slack={slack} name={name} active={active} />
-            <SlackDangerSection slack={slack} />
+            <SlackHeader
+              agentId={agentId}
+              slack={slack}
+              manages={manages}
+              connected={connected}
+              dmEnabled={dmEnabled}
+            />
+            <SlackDayResult agentId={agentId} notify={notify} />
           </>
-        ) : null}
-      </SectionNavLayout>
+        }
+        target={
+          connected && {
+            id: SECTION.channels,
+            // A step of its own while there is nothing else to list.
+            ...(homeStep && bindings.data?.items.length === 0
+              ? { title: "slack.homeStep" }
+              : {}),
+            body: (
+              <SlackChannels
+                agentId={agentId}
+                invite={`/invite @${slug}`}
+                notify={notify}
+                homeStep={homeStep}
+                slack={slack}
+                // A managing-team member reads the app too and gets the notice.
+                lockedApp={unverified}
+                // Slack sends the check to an installed app only.
+                canRecheck={manages && installed && eventUrl(slack) !== null}
+                installed={installed}
+              />
+            ),
+          }
+        }
+        features={
+          connected && {
+            id: SECTION.features,
+            body: (
+              <ConnectionSection
+                rows={
+                  <>
+                    <SlackProactive agentId={agentId} notify={notify} />
+                    {installed && !homeStep ? (
+                      <SlackAllowedBots agentId={agentId} notify={notify} />
+                    ) : null}
+                    {manages ? (
+                      <SlackSearchRow
+                        agentId={agentId}
+                        unapproved={
+                          app.data?.reauthorization?.missing_scopes.includes(
+                            "search:read.public",
+                          ) ?? false
+                        }
+                        notify={notify}
+                      />
+                    ) : null}
+                  </>
+                }
+              >
+                <SlackFirstDay agentId={agentId} />
+              </ConnectionSection>
+            ),
+          }
+        }
+        app={
+          manages && {
+            id: SECTION.app,
+            title: "connection.app",
+            body: (
+              <ConnectionParts>
+                <SlackAppSection slack={slack} name={name} active={active} />
+                <SlackTokenSection slack={slack} />
+              </ConnectionParts>
+            ),
+          }
+        }
+        recent={
+          connected &&
+          !homeStep && {
+            id: SECTION.judgments,
+            body: <SlackJudgments agentId={agentId} manages={manages} />,
+          }
+        }
+        danger={
+          manages &&
+          slack.removable && {
+            id: SECTION.danger,
+            body: <SlackDangerBody slack={slack} />,
+          }
+        }
+      />
       {toast}
     </>
   );

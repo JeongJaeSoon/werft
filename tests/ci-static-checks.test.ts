@@ -757,10 +757,11 @@ test("required check only accepts verified product or documentation results", ()
   expect(workflow.jobs["docs-checks"]?.if).toBe(
     "(needs.changes.outputs.docs_only == 'true' || needs.changes.outputs.docs_pages == 'true') && contains(fromJSON('[\"all\",\"check\"]'), github.event.inputs.only || 'all')",
   );
-  expect(workflow.jobs["docs-checks"]?.steps.at(-1)?.env?.DOCS_ONLY).toBe(
-    `\${{ needs.changes.outputs.docs_only }}`,
+  const pages = workflow.jobs["docs-checks"]?.steps.find(
+    ({ name }) => name === "Repository policy and documentation tests",
   );
-  expect(workflow.jobs["docs-checks"]?.steps.at(-1)?.run).toBe(
+  expect(pages?.env?.DOCS_ONLY).toBe(`\${{ needs.changes.outputs.docs_only }}`);
+  expect(pages?.run).toBe(
     [
       'args=(--slice "$SLICE")',
       '[ "$DOCS_ONLY" = true ] || args=(--pages)',

@@ -5,7 +5,6 @@ import {
   createSlackAppService,
   createSlackConfigTokens,
   createSlackInstallService,
-  createSlackSecretService,
 } from "@werft-ai/chat-slack";
 import {
   createFakeSlackConfigApi,
@@ -128,13 +127,6 @@ beforeAll(async () => {
       refuseUnseenAgents(router, authorization, schema.agentDoorOf(db));
       registerSlackAppRoutes(router, {
         apps: service,
-        secrets: createSlackSecretService({
-          authorization,
-          store: secrets,
-          tokens,
-          urls: async () => ({ redirect_url: null, events_url_template: null }),
-          appKind: async () => null,
-        }),
       });
       registerSlackInstallRoutes(router, {
         service: createSlackInstallService({

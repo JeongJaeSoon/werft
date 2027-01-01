@@ -284,7 +284,7 @@ DB의 표와 열 이름은 역할의 이름이 바뀌기 전의 것이 남아 �
 
 ### 다른 조직과 함께 쓰는 채널
 
-채널 때문에 막히는지는 `shared-channel-use.ts`의 `sharedChannelRefusal` 하나가 정한다. 할 일의 종류, 채널의 공유 여부, 워크스페이스 설정과 채널 설정을 받는다. 공유 여부를 모르면 함께 쓰는 채널로 본다. 사람과 에이전트의 권한은 이와 따로 판정하므로 둘 다 통과해야 한다. 스위치와 처음 값은 사용자 문서의 [다른 조직과 함께 쓰는 채널](../../apps/docs/content/docs/integrations/slack.mdx#shared-channels)에 있다.
+채널 때문에 막히는지는 `shared-channel-use.ts`의 `sharedChannelRefusal` 하나가 정한다. 할 일의 종류, 채널의 공유 여부, 워크스페이스 설정과 채널 설정을 받는다. 공유 여부를 모르면 함께 쓰는 채널로 본다. 사람과 에이전트의 권한은 이와 따로 판정하므로 둘 다 통과해야 한다. 스위치와 처음 값은 사용자 문서의 [외부 공유 채널](../../apps/docs/content/docs/integrations/slack.mdx#shared-channels)에 있다.
 
 - 세션이 연결한 도구를 쓰는 길(MCP 서버, API 연결의 키, GitHub 도구, push, clone과 fetch, pull request 기다리기)은 모두 `SessionToolsGate`에 묻는다. 맡은 세션은 맡긴 세션의 채널로 판정한다.
 - 채널에 다른 조직이 새로 들어온 때는 `surface_bindings.shared_since`다. 그 전에 시작한 스레드는 `linkDetached`로 채널에서 떨어지고 웹에서 이어 간다. 도구는 떨어진 뒤에도 그 채널로 판정한다.

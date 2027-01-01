@@ -80,7 +80,7 @@ function open(
     ...routes,
   });
 }
-const section = () => screen.findByRole("region", { name: "Slack 앱" });
+const section = () => screen.findByRole("region", { name: "앱" });
 
 describe("만들다가 끊긴 에이전트의 Slack 앱", () => {
   test("오너는 Slack에서 확인할 앱 이름과 버튼 둘을 보고, 다시 만들면 설치로 이어진다", async () => {
