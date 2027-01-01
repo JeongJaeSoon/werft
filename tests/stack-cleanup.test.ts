@@ -16,8 +16,10 @@ import {
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
   ARMED_FILE,
+  arm,
   cleanUp,
   type DockerCall,
+  KEEP_DIR,
   refusal,
   stackStart,
   type Target,
@@ -215,6 +217,122 @@ describe("stack-cleanup start guard", () => {
     expect(volumeNamespaceOf(undefined)).toBe("werft");
     expect(volumeNamespaceOf("")).toBe("werft");
     expect(volumeNamespaceOf(" acme ")).toBe("acme");
+  });
+});
+
+describe("stack-cleanup and this machine's keep list", () => {
+  // The service as compose runs it in the stack's project, from its start to
+  // its stop: a new stack's, or the cleanup overlay laid on one already up.
+  async function serve(list: string | null) {
+    const dir = mkdtempSync(join(tmpdir(), "stack-cleanup-keep-"));
+    const write = (text: string) => writeFileSync(join(dir, "keep"), text);
+    if (list !== null) write(list);
+    const { docker, calls } = fakeDocker(stack);
+    const lines: string[] = [];
+    const start = (keepDir = dir) =>
+      arm({
+        environment: {
+          STACK_PROJECT: PROJECT,
+          EXECUTION_INSTALLATION_ID: PROJECT,
+        },
+        keepDir,
+        docker,
+        log: (line) => lines.push(line),
+      });
+    return { dir, write, calls, lines, start };
+  }
+
+  test.each([
+    ["by its project", PROJECT],
+    ["by a part of it", "123456789"],
+    ["after a comment, with no last newline", `# kept\n\n  ${PROJECT}`],
+  ])("a stack listed %s never starts it", async (_, list) => {
+    const { dir, calls, lines, start } = await serve(list);
+    try {
+      expect(await start()).toBeNull();
+      expect(calls).toEqual([]);
+      expect(lines.join("\n")).toContain("is on this machine's keep list");
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+
+  test("a stack listed after its start loses nothing at the stop", async () => {
+    const { dir, write, calls, lines, start } = await serve("another-stack\n");
+    try {
+      const stop = await start();
+      write(`another-stack\n${PROJECT}\n`);
+      expect(await stop?.()).toBe(1);
+      expect(calls).toEqual([]);
+      expect(lines.join("\n")).toContain("nothing removed");
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+
+  test("a folder that is not mounted or a list that cannot be read refuses every stack", async () => {
+    const { dir, calls, start } = await serve(null);
+    try {
+      expect(await start(join(dir, "gone"))).toBeNull();
+      mkdirSync(join(dir, "keep"));
+      expect(await start()).toBeNull();
+      expect(calls).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+
+  test("a stack no list names is cleaned, and a missing list is said", async () => {
+    for (const list of [null, "another-stack\n"]) {
+      const { dir, calls, lines, start } = await serve(list);
+      try {
+        const stop = await start();
+        expect(await stop?.()).toBe(0);
+        expect(changesOf(calls)).toContain("DELETE /volumes/werft-ws-1");
+        expect(lines.join("\n").includes("no keep list")).toBe(list === null);
+      } finally {
+        rmSync(dir, { recursive: true });
+      }
+    }
+  });
+
+  test("compose mounts the list's folder read-only and never makes it", () => {
+    const { services } = Bun.YAML.parse(
+      read("scripts/stack-cleanup/compose.yml"),
+    ) as { services: Record<string, { volumes: unknown[] }> };
+    expect(services["stack-cleanup"]?.volumes).toContainEqual({
+      type: "bind",
+      source: "${HOME}/.config/werft-verify",
+      target: KEEP_DIR,
+      read_only: true,
+      bind: { create_host_path: false },
+    });
+    // No overlay that adds the service gives it another mount or entrypoint.
+    for (const path of [
+      "scripts/d2-gate/compose.yml",
+      "scripts/verify/compose.cleanup.yml",
+      "tests/e2e/compose.cleanup.yml",
+    ]) {
+      const overlay = Bun.YAML.parse(read(path)) as {
+        services: Record<string, object>;
+      };
+      expect(Object.keys(overlay.services["stack-cleanup"] ?? {})).toEqual([
+        "extends",
+        "depends_on",
+      ]);
+    }
+  });
+
+  test("each script that starts a stack with the service makes the folder first", () => {
+    for (const path of [
+      "scripts/verify/up.sh",
+      "scripts/d2-gate/run.sh",
+      "tests/e2e/run.sh",
+      "tests/compat/run.sh",
+    ])
+      expect(read(path)).toMatch(
+        /^mkdir -p (~|"\$HOME)\/\.config\/werft-verify"?$/m,
+      );
   });
 });
 

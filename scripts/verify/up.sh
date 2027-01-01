@@ -63,6 +63,8 @@ run="$root/$run_id"
 project="verify-ap-$(echo "$run_id" | tr -cd 'a-z0-9-')"
 mkdir -p "$run/evidence"
 chmod 700 "$run"
+# stack-cleanup mounts it for the keep list (protected.sh).
+mkdir -p ~/.config/werft-verify
 
 # The same overrides as tests/e2e/compose.yml: ephemeral loopback ports, so
 # this stack never fights another one (this machine's 3000 may be taken);

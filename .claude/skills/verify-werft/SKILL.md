@@ -19,7 +19,7 @@ description: Drive the Werft stack the way a user does — launch it locally wit
 ## 원칙
 
 - **자기 스택만.** `up.sh`가 새 compose project(`verify-ap-<run id>`)와 installation id를 만들고, 모든 단계가 그 project에만 compose를 건다. 기본 project `werft`이나 다른 사람의 스택은 몰지도 내리지도 않는다.
-- **보호 대상.** 이 컴퓨터의 보호 목록 `~/.config/werft-verify/keep`에 적힌 것은 verify 스크립트가 모두 거절한다. 한 줄에 이름 하나(run id, compose project, Docker context나 host)를 적고, 그 글이 들어 있는 이름이면 거절한다. `#`로 시작하는 줄은 읽지 않는다. 오래 두는 스택은 띄우자마자 여기에 적는다. 파일이 없으면 보호하는 것이 없고(`down.sh`와 `rm-volumes.sh`가 `this machine has no keep list`라고 한 줄로 알린다), 있는데 읽지 못하면 모두 거절한다. 이 파일은 지우거나 줄이지 않는다. 직접 친 `docker compose`는 아무도 거절하지 않으므로 치기 전에 이 목록을 본다.
+- **보호 대상.** 이 컴퓨터의 보호 목록 `~/.config/werft-verify/keep`에 적힌 것은 verify 스크립트가 모두 거절하고, `stack-cleanup`도 시작하지 않는다(떠 있는 스택에 그 overlay를 붙여도 같고, 띄운 뒤에 적으면 멈출 때 아무것도 지우지 않는다). 한 줄에 이름 하나(run id, compose project, Docker context나 host)를 적고, 그 글이 들어 있는 이름이면 거절한다. `#`로 시작하는 줄은 읽지 않는다. 오래 두는 스택은 띄우자마자 여기에 적는다. 파일이 없으면 보호하는 것이 없고(`down.sh`와 `rm-volumes.sh`가 `this machine has no keep list`라고 한 줄로 알린다), 있는데 읽지 못하면 모두 거절한다. 이 파일은 지우거나 줄이지 않는다. 직접 친 `docker compose`는 아무도 거절하지 않으므로 치기 전에 이 목록을 본다.
 - **실제 모델 없이.** 항상 `--fake-model`이다. 세션은 프롬프트에 적은 GATE-SPEC 대본대로 돈다(`docs/quickstart.md` § 스크립트된 프롬프트). 실제 Claude(`local.sh up` 옵션 없음)는 유료라 이 스킬은 쓰지 않는다.
 - **비밀값을 출력하지 않는다.** API key는 변수에만 담고 길이만 보인다. 첫 owner 설정 링크의 token은 이 run의 빈 스택이 낸 일회용 값이고 `state.env`(700 디렉터리)에만 있다.
 - **자격 값을 명령에 쓰지 않는다.** 명령 텍스트에 비밀번호 JSON 리터럴이 있으면 agent-guard PreToolUse hook이 "secret-like value detected in shell command"로 그 호출을 거부한다. bootstrap·login·초대 수락·웹 key 발급은 `web-user.mjs`가 run 디렉터리의 값으로 보내고, 화면 로그인·수락은 `browser.mjs`가 같은 값을 칸에 넣는다.
