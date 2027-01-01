@@ -49,14 +49,14 @@ ap_web GET "/v1/workspaces/$WS/github-apps/author" | tee "$EVIDENCE/gh-app-get.t
 ```sh
 # 3. 상한(Actions)과 에이전트 설정
 REV=$(ap_web GET "/v1/workspaces/$WS/github-settings" | head -1 | jq -r .revision)   # 모두 false. 새 설치도 revision이 0이 아니다
-ap_web PUT "/v1/workspaces/$WS/github-settings" "$(jq -nc --argjson r "$REV" '{ceiling:{workflows:false,actions:true,checks:false,issues:false,review:false},revision:$r}')"
-CARD='{"role":"sandbox","instructions":"Follow the script.","language":"ko","model":"claude-sonnet-5","capabilities":{"tools":["Read","Bash"],"mcp":null,"forbidden":[]},"rules":[]}'
+ap_web PUT "/v1/workspaces/$WS/github-settings" "$(jq -nc --argjson r "$REV" '{ceiling:{workflows:false,actions:true,checks:false,review:false},revision:$r}')"
+CARD='{"role":"sandbox","instructions":"Follow the script.","language":"ko","model":"claude-sonnet-5","capabilities":{"tools":["Read","Bash"],"mcp":null,"forbidden":[]}}'
 TEAM=$(ap_web POST /v1/teams '{"name":"sandbox"}' | head -1 | jq -r .team.id)
 ME=$(ap_web GET /v1/auth/me | head -1 | jq -r .user.id)
 ap_web POST "/v1/teams/$TEAM/members" "$(jq -nc --arg u "$ME" '{user_id:$u}')"
 A=$(ap_web POST /v1/agents "{\"slug\":\"sandbox\",\"name\":\"sandbox\",\"managing_team_id\":\"$TEAM\",\"monthly_budget_usd\":1000,\"card\":$CARD}" | head -1)
 AID=$(echo "$A" | jq -r .agent.id); VID=$(echo "$A" | jq -r '.versions[0].id')
-GH='{"repositories":["sandbox"],"features":{"workflows":false,"actions":true,"checks":false,"issues":false,"review":false},"actions_allow":[{"workflow":"sandbox-dispatch.yml"}]}'
+GH='{"repositories":["sandbox"],"features":{"workflows":false,"actions":true,"checks":false,"review":false},"actions_allow":[{"workflow":"sandbox-dispatch.yml"}]}'
 SETTINGS=$(ap_web POST "/v1/agents/$AID/settings" "$(jq -nc --arg v "$VID" --argjson g "$GH" '{version_id:$v, connection_id:"fake-messages", repository_id:"sandbox", github:$g}')" | head -1 | jq -r .settings.id)
 ap_web POST "/v1/agents/$AID/activate" "$(jq -nc --arg s "$SETTINGS" '{settings_id:$s, expected_revision:-1}')"
 ap_web GET "/v1/agents/$AID/github" | tee "$EVIDENCE/gh-agent.txt"
