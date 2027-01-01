@@ -1543,7 +1543,7 @@ describe("a turn a comment on GitHub asked for", () => {
       expect(await store.calledOff(stop, randomUUID())).toBe(false);
       for (const change of [
         { answerId: 9 },
-        { outcome: "answered" },
+        { outcome: "answered" as const },
         { settledAt: new Date(+stop.calledAt - MINUTE) },
         { calledAt: new Date(+stop.calledAt + MINUTE) },
       ]) {
