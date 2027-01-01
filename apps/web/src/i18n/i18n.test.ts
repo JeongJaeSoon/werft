@@ -106,6 +106,7 @@ import {
   agentSpokeFirstKo,
 } from "./agent-spoke-first.ts";
 import { agentUsageEn, agentUsageJa, agentUsageKo } from "./agent-usage.ts";
+import { allowRulesEn, allowRulesJa, allowRulesKo } from "./allow-rules.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
 import { assistantEn, assistantJa, assistantKo } from "./assistant.ts";
 import { auditExportEn, auditExportJa, auditExportKo } from "./audit-export.ts";
@@ -976,6 +977,7 @@ describe("i18n", () => {
         agentEmergencyStopKo,
         unusedSessionsKo,
         runtimePackagesKo,
+        allowRulesKo,
         apiKeysKo,
         workspaceKo,
         workspaceSlackSystemKo,
@@ -1077,6 +1079,7 @@ describe("i18n", () => {
         agentEmergencyStopJa,
         unusedSessionsJa,
         runtimePackagesJa,
+        allowRulesJa,
         apiKeysJa,
         workspaceJa,
         workspaceSlackSystemJa,
@@ -1178,6 +1181,7 @@ describe("i18n", () => {
         agentEmergencyStopEn,
         unusedSessionsEn,
         runtimePackagesEn,
+        allowRulesEn,
         apiKeysEn,
         workspaceEn,
         workspaceSlackSystemEn,

@@ -292,6 +292,12 @@ export const RECEIPT_READERS: Record<ReceiptOperation, Readers> = {
     "cancel_wait",
   ),
   ...read(
+    { ...onAgent, ...ofWorkspace },
+    "add_auto_mode_allow_rule",
+    "edit_auto_mode_allow_rule",
+    "delete_auto_mode_allow_rule",
+  ),
+  ...read(
     { surface_binding: byHolder({ agent: "agent.settings_read" }) },
     "set_surface_binding",
     "request_surface_binding",
