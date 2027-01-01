@@ -7,7 +7,7 @@ import { appHarness } from "../../test-support/render-app.tsx";
 const { renderAt, screen, waitFor } = await appHarness();
 const PATH = `/v1/agents/${AGENT_ID}`;
 const PAGE = `/agents/${AGENT_ID}?tab=mcp`;
-const LABEL = "모든 공개 채널에서 에이전트 계정 사용";
+const LABEL = "모든 공개 채널에서 사용";
 
 function routes(
   start: boolean | undefined,
@@ -47,7 +47,7 @@ test("someone who manages the agent turns every public channel on and off, and e
   const toggle = await screen.findByRole("switch", { name: LABEL });
   expect(toggle.getAttribute("aria-checked")).toBe("false");
   await user.click(toggle);
-  await screen.findByText("에이전트 계정을 쓰는 채널을 저장했습니다.");
+  await screen.findByText("에이전트 계정 사용 채널을 저장했습니다.");
   await waitFor(() =>
     expect(
       screen.getByRole("switch", { name: LABEL }).getAttribute("aria-checked"),
@@ -85,6 +85,6 @@ test("someone who does not manage the agent reads the setting without a switch",
 
 test("a server without the setting shows nothing of it", async () => {
   renderAt(PAGE, routes(undefined).api);
-  await screen.findByRole("heading", { level: 2, name: "MCP 서버" });
+  await screen.findByRole("heading", { level: 2, name: "서버" });
   expect(screen.queryByText(LABEL)).toBeNull();
 });

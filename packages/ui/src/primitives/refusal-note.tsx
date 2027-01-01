@@ -368,7 +368,7 @@ function Beside({
         side="top"
         // Out of sight with what it is beside, but not for want of a layout.
         hideWhenDetached={drawn}
-        className="flex max-h-[40dvh] gap-1.5 overflow-y-auto"
+        className="flex max-h-[40dvh] gap-2 overflow-y-auto"
         // A window under it holds what scrolls outside of it still.
         onWheel={(event) => event.stopPropagation()}
         onTouchMove={(event) => event.stopPropagation()}

@@ -7171,6 +7171,98 @@ describe("starts out at the provider at once", () => {
     expect(summary.failedLaunches).toEqual([]);
   });
 
+  describe("a session that joins the line while the pass launches", () => {
+    test("is launched by that pass, no more at once than before", async () => {
+      const h = harness(10);
+      h.store.addUnassigned(AT_ONCE);
+      const starts = holdStarts(h.backend);
+      const pass = h.run();
+      await settle();
+
+      const joined = h.store.addUnassigned(2);
+      await settle();
+      expect(h.backend.ensureCalls).toHaveLength(AT_ONCE);
+
+      starts.release(h.backend.ensureCalls[0]?.sessionId ?? "");
+      await settle();
+      expect(h.backend.ensureCalls.map((i) => i.sessionId)).toEqual([
+        ...h.backend.ensureCalls.slice(0, AT_ONCE).map((i) => i.sessionId),
+        firstOf(joined),
+      ]);
+
+      starts.releaseAll();
+      const summary = await pass;
+      expect(launchedSessions(h, summary.launched).slice(AT_ONCE)).toEqual(
+        joined,
+      );
+      expect(summary.launchPlansWritten).toHaveLength(AT_ONCE + 2);
+    });
+
+    test("takes no slot past the limit", async () => {
+      const h = harness(3);
+      h.store.addUnassigned(2);
+      const starts = holdStarts(h.backend);
+      const pass = h.run();
+      await settle();
+      h.store.addUnassigned(4);
+      starts.releaseAll();
+
+      expect((await pass).launched).toHaveLength(3);
+      expect(h.store.executions.size).toBe(3);
+    });
+
+    test("is held when the installation lacks the runtime its agent needs", async () => {
+      const h = harness(10, {
+        installedIsolation: { standard: false, highest: false },
+      });
+      h.store.addUnassigned(1);
+      const starts = holdStarts(h.backend);
+      const pass = h.run();
+      await settle();
+      const [held, behind] = h.store.addUnassigned(2) as [string, string];
+      h.store.agentLevels.set(held, "highest");
+      starts.releaseAll();
+      const summary = await pass;
+
+      expect(summary.launchPlansHeld).toEqual([held]);
+      expect(launchedSessions(h, summary.launched).slice(1)).toEqual([behind]);
+    });
+
+    test("does not keep the pass from its end: with one more for each start it still stops at its time", async () => {
+      let at = Date.parse("2026-12-12T03:00:00.000Z");
+      const h = harness(100, {
+        now: () => new Date(at),
+        passIntervalMs: 5_000,
+      });
+      h.store.addUnassigned(1);
+      h.backend.duringEnsure = () => {
+        at += 3_000;
+        h.store.addUnassigned(1);
+      };
+
+      const summary = await h.run();
+
+      // Reserved at 0, 3, 6 and 9 seconds, as from a line that stood there.
+      expect(summary.launched).toHaveLength(4);
+      expect(summary.moreToLaunch).toBe(true);
+    });
+
+    test("fails the pass when its plan cannot be written, and the others launch", async () => {
+      const h = harness(10);
+      h.store.addUnassigned(1);
+      const starts = holdStarts(h.backend);
+      const pass = h.run();
+      await settle();
+      const [unplanned, behind] = h.store.addUnassigned(2) as [string, string];
+      h.store.planWriteFails.add(unplanned);
+      starts.releaseAll();
+      const summary = await pass;
+
+      expect(summary.planFailed).toBe(true);
+      expect(launchedSessions(h, summary.launched).slice(1)).toEqual([behind]);
+    });
+  });
+
   test("with as many starts out as go at once, the next in line is reserved only once one answers", async () => {
     const h = harness(10);
     const line = h.store.addUnassigned(10);

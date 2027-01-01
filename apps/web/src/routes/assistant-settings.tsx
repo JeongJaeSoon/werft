@@ -19,6 +19,7 @@ import {
   AlertDescription,
   Button,
   Checkbox,
+  DangerZone,
   Field,
   FieldDescription,
   FieldError,
@@ -78,10 +79,8 @@ import {
   useInstalledNotice,
   useSlackApp,
 } from "./agent-detail/slack/actions.ts";
-import {
-  SlackAppSection,
-  SlackDangerSection,
-} from "./agent-detail/slack/app.tsx";
+import { SlackAppSection, SlackDangerBody } from "./agent-detail/slack/app.tsx";
+import { SECTION } from "./agent-detail/slack/shared.ts";
 import { UsableByRows, useAgentUsage } from "./agent-detail/usable-by.tsx";
 
 /** What a link to the budget points at. */
@@ -445,7 +444,17 @@ function Settings({ assistant }: { readonly assistant: Assistant }) {
             onRetry={() => void slack.refresh()}
           />
         ) : null}
-        <SlackDangerSection slack={slack} />
+        {slack.removable ? (
+          <DangerZone
+            id={SECTION.danger}
+            tabIndex={-1}
+            className="scroll-mt-4 outline-none"
+            title={t("workspace.danger")}
+            titleAs="h3"
+          >
+            <SlackDangerBody slack={slack} />
+          </DangerZone>
+        ) : null}
       </div>
       <Spent assistant={assistant} />
       {workspaceId === undefined ? null : (

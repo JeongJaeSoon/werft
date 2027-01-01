@@ -177,6 +177,7 @@ export async function readRecords(
     tools: server.tools.map(({ name, description }) => ({ name, description })),
     agentTools: agentTools.get(server.id)?.tools ?? [],
     agentToolsWhole: agentTools.get(server.id)?.whole ?? false,
+    agentToolsNow: agentTools.get(server.id)?.now ?? new Set(),
     toolsUnlistable: server.toolsUnlistable,
     toolsSkipped: server.toolsSkipped,
     toolsIncomplete: server.toolsIncomplete,

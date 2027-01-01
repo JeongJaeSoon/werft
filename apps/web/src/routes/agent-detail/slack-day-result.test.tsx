@@ -101,7 +101,7 @@ describe("first day result", () => {
     );
     expect(
       within(card)
-        .getByRole("link", { name: "판단 기록 보기" })
+        .getByRole("link", { name: "최근 기록 보기" })
         .getAttribute("href"),
     ).toBe(`/agents/${one.agent_id}?tab=slack#slack-judgments`);
     expect(card.textContent).toContain(

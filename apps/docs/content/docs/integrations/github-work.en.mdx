@@ -68,7 +68,7 @@ If an approved call is refused with `approval_missing` or `approval_changed`, so
 
 ## `gh` and `git push` inside a session [#session-github]
 
-Whichever way is used, GitHub sees the App's name, and the real token never enters the session. A session of a [channel shared with another organization](/integrations/slack#shared-channels) uses GitHub only while **Use connected tools** is on.
+Whichever way is used, GitHub sees the App's name, and the real token never enters the session. A session of a [shared channel](/integrations/slack#shared-channels) uses GitHub only while **Use connected tools** is on.
 
 | What | What works | What stops it |
 | --- | --- | --- |
@@ -76,7 +76,7 @@ Whichever way is used, GitHub sees the App's name, and the real token never ente
 | `git push` | Pushing branches and tags | [The checks below](#git-push) |
 | `gh api`, `gh pr view` and so on | Reading repositories, pull requests, issues and CI | Writing. Pull requests are opened and changed with the built-in tools |
 
-Reading issues needs `issues: read` on the App, and reading CI results needs **Edit workflow files and see CI results**. A token pasted into the conversation is not sent to `api.github.com`. No token is attached for an agent whose monthly budget is `0` or spent.
+Reading issues needs `issues: read` on the App, and reading CI results needs **Edit workflows and read CI results**. A token pasted into the conversation is not sent to `api.github.com`. No token is attached for an agent whose monthly budget is `0` or spent.
 
 If the [allowed addresses](/agents/network-access) have a row for `api.github.com:443`, only that row's methods and paths are open, and a block row closes it. If the record of a request cannot be written, no token is attached.
 
@@ -84,7 +84,7 @@ If the [allowed addresses](/agents/network-access) have a row for `api.github.co
 
 The server takes the push first, checks it and sends only the commits that pass to GitHub. The output of `git push` shows why one was refused. Pushing to the default branch, force-pushing and deleting branches all work, so turn on [GitHub's rules](/integrations/github#default-branch-protection) to stop them.
 
-- A push that changes workflow files goes out only when **Edit workflow files and see CI results** is on.
+- A push that changes workflow files goes out only when **Edit workflows and read CI results** is on.
 - No agent can run a workflow on a branch an agent has pushed to or merged a PR into (`pushed_ref_refused`), except the default branch. A person runs it on GitHub when needed.
 - Git LFS files cannot be uploaded. A push goes out only while a turn runs.
 - When the connection breaks off and the result is unknown, the session's outputs say so. If it is not settled after a few minutes, look at GitHub and press **Pushed** or **Not pushed**.

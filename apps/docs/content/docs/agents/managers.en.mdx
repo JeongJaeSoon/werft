@@ -24,7 +24,7 @@ What each relation lets you do is in the table under [Roles and permissions](/ro
 - **Everyone in the workspace** (the default) or **Selected teams only** (choose at least one team). The responsible team, the agent's managers and workspace owners can always use the agent.
 - A workspace owner can choose any team. An agent manager who is a `member` can add only teams they are in, and can remove any team.
 - Whoever can use the agent can call it from Slack channels, DMs and the web, and sees the sessions started in public channels, past ones included. It does not let them manage the agent or see its settings ([members outside the responsible team](#outside-members)).
-- With selected teams only, people outside those teams cannot call the agent, see its public channel sessions, or send new input to existing sessions. It applies from the next request.
+- With selected teams only, people outside those teams cannot call the agent, see its public channel sessions, or send new input to existing sessions. Work they asked for stops, even while it is running, and work asked for by anyone else goes on. While this is on, a note above the channels on the **Slack** page says only the selected teams can use the agent.
 
 <Callout type="warn" title="The default is everyone in the workspace">
   Left as it is, every member can call this agent and see the sessions started in public channels, past ones included. To narrow it, choose **Selected teams only**.

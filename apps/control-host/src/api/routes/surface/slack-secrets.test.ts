@@ -83,7 +83,6 @@ function appWith(enabled: boolean) {
         router,
         createSlackSecretService({
           authorization: createAuthorizationPolicy({}),
-          store: enabled ? secrets.store : null,
           tokens: enabled
             ? createSlackConfigTokens({
                 store: tokenStore.store,
@@ -92,7 +91,6 @@ function appWith(enabled: boolean) {
             : null,
           urls: async () =>
             slackPublicUrlsOf("https://console.example.test", null),
-          appKind: async () => null,
         }),
       ),
   });

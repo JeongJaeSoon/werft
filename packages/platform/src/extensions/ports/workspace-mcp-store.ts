@@ -239,6 +239,12 @@ export type WorkspaceMcpHeldToolList = Omit<
    * they already were when another account was first listed them, or changed.
    */
   on?: readonly string[];
+  /**
+   * The connection's generation up to which the list is of those who have it
+   * now, past a disconnect or another credential. It stays behind where the
+   * agent went to another managing team, whose own the account never was.
+   */
+  kept?: number;
   generation: number;
   /** ISO 8601. */
   readAt: string;
@@ -318,6 +324,8 @@ export type WorkspaceMcpServerRecord = {
    * the workspace; empty on a record read for an agent or a person.
    */
   agentTools: ListedWorkspaceMcpTool[];
+  /** The tools an agent's own connection is listed now, `agentTools` or not. */
+  agentToolsNow: ReadonlySet<string>;
   /**
    * Whether every agent's own connection stands and was read whole: without
    * it a tool in neither list may be unread, and not gone.
@@ -503,7 +511,8 @@ export interface WorkspaceMcpServerStore {
    * read by itself: for an agent's connection only.
    *
    * `changes` is how it differs from the list before, with a receipt when it
-   * does; null on a first read. What the change turns off is
+   * does; null on a first read. A list before of the team an agent had then is
+   * not named: everything is `added`. What the change turns off is
    * `mcpToolsOffAfter`'s to say. One not read to its end leaves a whole one
    * before it as it was (`unfinished`).
    */

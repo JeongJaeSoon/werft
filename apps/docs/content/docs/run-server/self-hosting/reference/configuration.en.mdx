@@ -43,7 +43,7 @@ A variable you leave unset takes its default. With an invalid value or an empty 
 
 - **Set `CLIENT_IP_HEADER` when a proxy stands in front**: when the socket peer is a private or loopback address, the per-network login limit is skipped. If the header holds several values, only the last one is trusted.
 - **GitHub Packages addresses**: a `GITHUB_PACKAGES_API_URL` you set yourself may be a private address or `http`. Metadata addresses, link-local addresses, and redirects are refused.
-- **Address that receives GitHub events**: an owner sets it in the console under **Workspace settings > Connections > GitHub**. The old `GITHUB_WEBHOOK_BASE_URL` is carried over only once, at the first start. Delete it from your env after that.
+- **Receiving address**: an owner sets it in the console under **Workspace settings > Connections > GitHub**. The old `GITHUB_WEBHOOK_BASE_URL` is carried over only once, at the first start. Delete it from your env after that.
 - **Database address**: the scheduler and the reconciler use `QUEUE_DATABASE_URL` when `DATABASE_URL` is empty.
 - **Object store address**: `AWS_ENDPOINT_URL_S3` is used when `AWS_ENDPOINT_URL` is empty.
 - **Local web development**: `VITE_API_TARGET` (default `http://127.0.0.1:3000`) is the API address.

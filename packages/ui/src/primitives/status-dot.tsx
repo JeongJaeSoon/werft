@@ -33,7 +33,7 @@ export function StatusText({
       data-slot="status-text"
       data-status={status}
       className={cn(
-        "inline-flex items-center gap-1.5 whitespace-nowrap",
+        "inline-flex items-center gap-2 whitespace-nowrap",
         className,
       )}
       {...props}

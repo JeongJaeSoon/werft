@@ -3,8 +3,6 @@ export const githubKo = {
   "github.copied": "복사했습니다",
   "github.card.counts": "App {apps}개 · 계정 {accounts}곳",
   "github.card.none": "연결 없음",
-  "github.card.hint":
-    "에이전트가 작업할 조직과 개인 계정에 GitHub App을 설치합니다. 어느 저장소까지 열지는 설치할 때 GitHub에서 정합니다.",
   "github.card.addAccount": "조직 추가",
   "github.card.install": "{name} 설치",
   "github.empty.title": "아직 연결된 GitHub App이 없습니다",
@@ -78,7 +76,7 @@ export const githubKo = {
   "github.add.existing": "이미 있는 App 연결",
   "github.add.existingHint":
     "App ID와 개인 키 파일로 연결합니다. GitHub는 키의 공개 부분만 보관해서 예전에 받은 .pem을 다시 내려받을 수 없습니다. 파일이 없으면 App 설정 > Private keys에서 새로 만드세요.",
-  "github.add.role": "이 App으로 할 일",
+  "github.add.role": "App 용도",
   "github.add.riskTitle": "같은 에이전트의 작성과 승인",
   "github.add.risk":
     "같은 에이전트가 작성용 App으로 연 PR을 이 App으로 승인할 수 있고, 플랫폼은 이를 막지 않습니다. 승인은 PR에 보이지만, 권장 권한(Contents 읽기)인 App의 승인은 GitHub가 필수 리뷰로 세지 않습니다. 그래서 브랜치 규칙이 리뷰를 요구하면 병합에는 GitHub가 인정하는 다른 승인(보통 쓰기 권한이 있는 사람의 승인)이 필요합니다. 그런 규칙이 없는 저장소는 승인 없이도 병합할 수 있으니, 사람 리뷰가 꼭 필요하면 GitHub에서 필수 리뷰를 요구하세요.",
@@ -116,7 +114,7 @@ export const githubKo = {
   "github.newApp": "새 App 만들기",
   "github.newAppHint":
     "GitHub에서 Create를 한 번 누르면 콘솔이 App ID·개인 키·client secret을 받아 저장합니다. pem 파일을 다루지 않습니다.",
-  "github.newApp.owner": "App을 소유할 곳",
+  "github.newApp.owner": "App 소유자",
   "github.newApp.org": "조직",
   "github.newApp.orgHint": "조직 소유자만 만들 수 있습니다.",
   "github.newApp.orgLogin": "조직 이름",
@@ -125,13 +123,13 @@ export const githubKo = {
   "github.newApp.user": "내 개인 계정",
   "github.newApp.userHint":
     "계정 주인이 떠나도 App은 그 개인 계정에 남습니다. 시험용에만 권합니다.",
-  "github.newApp.scope": "설치할 범위",
+  "github.newApp.scope": "설치 범위",
   "github.newApp.private": "이 계정에서만 (비공개 App)",
   "github.newApp.privateHint": "App을 소유한 계정에만 설치할 수 있습니다.",
   "github.newApp.public": "여러 조직에서 (공개 App)",
   "github.newApp.publicHint":
     "다른 조직도 설치할 수 있게 됩니다. 콘솔은 에이전트가 고른 저장소에만 토큰을 받습니다.",
-  "github.newApp.actions": "workflow 직접 실행 권한도 받기",
+  "github.newApp.actions": "workflow 실행 권한 포함",
   "github.newApp.actionsHint":
     "workflow 파일 수정(workflows 쓰기)과 CI 결과 보기(actions·checks 읽기)는 늘 받습니다. 체크하면 에이전트가 workflow를 직접 실행할 수 있게 actions 쓰기를 받습니다. 나중에 더해도 다시 설치할 필요는 없습니다.",
   "github.newApp.next":
@@ -164,10 +162,10 @@ export const githubKo = {
     "설치는 GitHub에 있지만, 시작한 지 1시간이 지났거나 이미 쓰인 링크라 연결한 사람을 기록하지 않았습니다.",
   "github.install.notRecorded":
     "설치는 GitHub에 있지만 연결한 사람을 기록하지 못했습니다.",
-  "github.table.title": "설치",
+  "github.table.title": "설치된 계정",
   "github.table.label": "GitHub App을 설치한 조직과 개인 계정",
   "github.table.hint":
-    "연결한 App을 설치한 조직과 개인 계정입니다. 계정을 더하면 그 계정의 저장소를 에이전트가 쓸 수 있습니다.",
+    "App을 설치한 조직과 개인 계정입니다. 어느 저장소까지 열지는 설치할 때 GitHub에서 정합니다.",
   "github.table.name": "이름",
   "github.table.type": "유형",
   "github.table.repositories": "저장소",
@@ -194,7 +192,7 @@ export const githubKo = {
   "github.table.approve": "GitHub에서 승인",
   "github.table.empty": "아직 GitHub App을 설치한 계정이 없습니다.",
   "github.table.readAt": "GitHub에서 읽음",
-  "github.repos.title": "에이전트가 쓰는 저장소",
+  "github.repos.title": "저장소",
   "github.repos.hint":
     "설치마다 GitHub가 허용한 저장소와, 브랜치와 저장소를 맡을 App을 정합니다.",
   "github.repos.empty": "에이전트가 고른 저장소가 없습니다.",
@@ -221,7 +219,7 @@ export const githubKo = {
   "github.sheet.pinsSaved": "{name} 저장소를 맡을 App을 바꿨습니다.",
   "github.sheet.unpinned": "고정 안 함",
   "github.sheet.notReaching": "{name} (이 저장소에 설치 안 됨)",
-  "github.sheet.outside": "설치 밖 저장소",
+  "github.sheet.outside": "접근할 수 없는 저장소",
   "github.sheet.outsideHint":
     "에이전트가 골랐지만 지금 어느 설치도 닿지 않는 저장소입니다. 설치가 사라져도 여기 남습니다.",
   "github.sheet.outsideBadge": "설치 밖",
@@ -237,7 +235,7 @@ export const githubKo = {
     "App이 아직 어디에도 설치되지 않았습니다. GitHub에서 App을 설치하세요.",
   "github.repo.installationReviewer": "{account} (리뷰 승인용 App)",
   "github.repo.installationChoose": "설치를 고르세요",
-  "github.repo.installation": "설치",
+  "github.repo.installation": "설치된 계정",
   "github.repo.private": "비공개",
   "github.repo.branch": "기본 브랜치",
   "github.repo.branchHint":
@@ -249,27 +247,26 @@ export const githubKo = {
   "github.repo.conflict":
     "다른 곳에서 이 저장소를 먼저 바꿨습니다. 새로 읽은 값을 확인하고 다시 저장하세요.",
   "github.feature.base": "PR 작성·수정",
-  "github.feature.baseHint":
-    "clone, push, PR 열기·코멘트. GitHub를 쓰는 에이전트는 늘 씁니다.",
-  "github.feature.actions": "workflow 직접 실행 (실행·재실행·취소)",
+  "github.feature.baseHint": "clone, push, PR 열기와 코멘트",
+  "github.feature.actions": "workflow 실행",
   "github.feature.actionsHint":
-    "에이전트 허용 목록의 workflow를 실행하거나 다시 실행합니다. 기본은 꺼짐입니다.",
+    "에이전트의 허용 목록에 있는 workflow를 실행, 다시 실행, 취소합니다. push와 PR로 도는 CI는 이 스위치와 상관없습니다.",
   "github.feature.actionsHelp":
     "켜면 에이전트가 스스로 workflow를 실행하고, 다시 돌리고, 취소합니다. push와 PR로 도는 CI는 이 스위치와 상관없이 GitHub가 돌립니다.",
-  "github.feature.workflows": "workflow 파일 수정과 CI 결과 보기",
+  "github.feature.workflows": "workflow 수정·CI 조회",
   "github.feature.workflowsHelp":
     "켜면 에이전트가 스스로 workflow 파일을 고쳐 push하고, PR의 CI 결과를 읽습니다.",
   "github.feature.workflowsHint":
-    ".github/workflows 아래 파일을 바꾼 commit도 push하고, 세션 저장소의 CI 결과를 읽습니다. 기본은 켜짐입니다.",
+    ".github/workflows 아래 파일을 바꾼 commit도 push하고, 세션 저장소의 CI 결과를 읽습니다.",
   "github.feature.review": "PR 리뷰 승인",
   "github.feature.reviewHint":
     "PR에 코멘트·변경 요청·승인 리뷰를 남깁니다. 리뷰 승인용 App이 있어야 켤 수 있습니다.",
   "github.feature.merge": "PR 병합",
   "github.feature.mergeHint":
-    "사람이 부탁한 PR을 병합합니다. 누가 연 PR이든 됩니다. 필요한 검사와 리뷰는 저장소의 규칙이 정합니다. 기본은 꺼짐이고, 에이전트의 GitHub 화면에서도 켜야 합니다.",
-  "github.ceiling.title": "에이전트가 쓸 수 있는 기능",
+    "사람이 부탁하면 누가 연 PR이든 병합합니다. 필요한 검사와 리뷰는 저장소의 규칙이 정합니다. 에이전트의 GitHub 화면에서도 켜야 합니다.",
+  "github.ceiling.title": "기능",
   "github.ceiling.hint":
-    "워크스페이스 전체의 상한입니다. 에이전트마다 켜는 것은 에이전트의 GitHub 화면에서 합니다. 스위치를 바꾸면 바로 저장되고, 앞 설정으로 도는 세션도 다음 GitHub 요청부터 따릅니다.",
+    "에이전트마다 켜는 것은 에이전트의 GitHub 화면에서 합니다. 여기서 끄면 하던 세션도 다음 GitHub 요청부터 따릅니다.",
   "github.ceiling.always": "항상 켜짐",
   "github.ceiling.agentsUsing": "지금 설정에서 켠 에이전트 {count}개",
   "github.ceiling.viaApp": "{name} App으로 · {using}",
@@ -298,11 +295,11 @@ export const githubKo = {
   "github.permissions.name.workflows": "Workflows",
   "github.permissions.name.administration": "Administration",
   "github.permissions.name.vulnerability_alerts": "Dependabot alerts",
-  "github.webhook.title": "GitHub 알림을 받는 주소",
+  "github.webhook.title": "수신 주소",
   "github.webhook.hint":
     "저장소에 새 변경이 올라오면 GitHub가 이 주소(웹훅)로 알립니다. 비우면 스킬 저장소의 새 버전을 하루 한 번만 확인합니다.",
   "github.webhook.label": "https 주소",
-  "github.webhook.scope": "이 설치의 모든 워크스페이스에 적용됩니다.",
+  "github.webhook.scope": "이 서버의 모든 워크스페이스에 적용됩니다.",
   "github.webhook.invalid":
     "https 주소여야 하고 ?·#·계정 정보는 넣을 수 없습니다. 경로(/werft 등)는 넣을 수 있습니다.",
   "github.webhook.preview": "GitHub App의 webhook URL",
@@ -346,8 +343,6 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.copied": "Copied",
   "github.card.counts": "{apps} Apps · {accounts} accounts",
   "github.card.none": "Not connected",
-  "github.card.hint":
-    "Install a GitHub App on the organizations and personal accounts agents work in. Which repositories it reaches is chosen on GitHub when installing.",
   "github.card.addAccount": "Add organization",
   "github.card.install": "Install {name}",
   "github.empty.title": "No GitHub App connected yet",
@@ -421,7 +416,7 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.add.existing": "Connect an existing App",
   "github.add.existingHint":
     "Connect with the App ID and a private key file. GitHub keeps only the public part of a key, so a .pem downloaded before cannot be downloaded again. Without the file, generate a new one under the App's settings > Private keys.",
-  "github.add.role": "What this App does",
+  "github.add.role": "App purpose",
   "github.add.riskTitle": "One agent opening and approving",
   "github.add.risk":
     "An agent can approve, with this App, a pull request it opened with the author App; the platform does not stop it. The approval shows on the pull request, but GitHub does not count an approval from an App with the recommended permission (Contents read) toward required reviews. So where a branch rule requires a review, merging still needs another approval GitHub counts, usually from a person with write access. A repository with no such rule can merge without any approval; if a person's review must be required, require reviews on GitHub.",
@@ -459,7 +454,7 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.newApp": "Create a new App",
   "github.newAppHint":
     "Click Create once on GitHub and the console receives and stores the App ID, private key and client secret. No .pem file to handle.",
-  "github.newApp.owner": "Who owns the App",
+  "github.newApp.owner": "App owner",
   "github.newApp.org": "An organization",
   "github.newApp.orgHint": "Only organization owners can create it.",
   "github.newApp.orgLogin": "Organization name",
@@ -468,14 +463,14 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.newApp.user": "My personal account",
   "github.newApp.userHint":
     "The App stays tied to the account if its owner leaves. Use it for trials only.",
-  "github.newApp.scope": "Where it can be installed",
+  "github.newApp.scope": "Installation scope",
   "github.newApp.private": "This account only (private App)",
   "github.newApp.privateHint":
     "It can be installed only on the account that owns it.",
   "github.newApp.public": "Several organizations (public App)",
   "github.newApp.publicHint":
     "Other organizations can install it too. The console gets tokens only for the repositories agents pick.",
-  "github.newApp.actions": "Also ask to run workflows directly",
+  "github.newApp.actions": "Include permission to run workflows",
   "github.newApp.actionsHint":
     "Editing workflow files (workflows write) and seeing CI results (actions and checks read) are always asked for. Checking this asks for actions write, so agents can run workflows directly. Adding it later needs no reinstall.",
   "github.newApp.next":
@@ -509,11 +504,11 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
     "The installation is on GitHub, but the link was over an hour old or already used, so who connected it was not recorded.",
   "github.install.notRecorded":
     "The installation is on GitHub, but who connected it could not be recorded.",
-  "github.table.title": "Installations",
+  "github.table.title": "Installed accounts",
   "github.table.label":
     "Organizations and personal accounts the GitHub Apps are installed on",
   "github.table.hint":
-    "The organizations and personal accounts the connected Apps are installed on. Adding an account lets agents use its repositories.",
+    "Organizations and personal accounts the App is installed on. Which repositories open is set in GitHub when installing.",
   "github.table.name": "Name",
   "github.table.type": "Type",
   "github.table.repositories": "Repositories",
@@ -540,7 +535,7 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.table.approve": "Approve on GitHub",
   "github.table.empty": "No account has installed a GitHub App yet.",
   "github.table.readAt": "Read from GitHub",
-  "github.repos.title": "Repositories agents use",
+  "github.repos.title": "Repositories",
   "github.repos.hint":
     "The repositories GitHub allows on each installation, and which App handles their branches.",
   "github.repos.empty": "No agent has picked a repository.",
@@ -567,7 +562,7 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.sheet.pinsSaved": "Changed the App that handles {name}.",
   "github.sheet.unpinned": "Not pinned",
   "github.sheet.notReaching": "{name} (not installed on this repository)",
-  "github.sheet.outside": "Outside installations",
+  "github.sheet.outside": "Repositories without access",
   "github.sheet.outsideHint":
     "Repositories agents picked that no installation reaches now. They stay here when an installation goes away.",
   "github.sheet.outsideBadge": "Outside",
@@ -583,7 +578,7 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
     "The App is not installed anywhere yet. Install it on GitHub.",
   "github.repo.installationReviewer": "{account} (reviewer App)",
   "github.repo.installationChoose": "Choose an installation",
-  "github.repo.installation": "Installation",
+  "github.repo.installation": "Installed account",
   "github.repo.private": "Private",
   "github.repo.branch": "Default branch",
   "github.repo.branchHint":
@@ -594,28 +589,27 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.repo.saved": "{name} now starts from {branch}.",
   "github.repo.conflict":
     "Someone changed this repository first. Check the values just read and save again.",
-  "github.feature.base": "Write pull requests",
-  "github.feature.baseHint":
-    "Clone, push, open and comment on pull requests. Every agent with GitHub does this.",
-  "github.feature.actions": "Run workflows directly (run, rerun, cancel)",
+  "github.feature.base": "Create and update PRs",
+  "github.feature.baseHint": "Clone, push, open PRs and comment",
+  "github.feature.actions": "Run workflows",
   "github.feature.actionsHint":
-    "Run or rerun the workflows on the agent's allow-list. Off by default.",
+    "Runs, reruns and cancels workflows on the agent's allow-list. CI on pushes and PRs is not affected.",
   "github.feature.actionsHelp":
     "When on, the agent runs, reruns and cancels workflows on its own. CI that runs on push and pull requests is run by GitHub whatever this switch says.",
-  "github.feature.workflows": "Edit workflow files and see CI results",
+  "github.feature.workflows": "Edit workflows and read CI results",
   "github.feature.workflowsHelp":
     "When on, the agent edits and pushes workflow files and reads CI results on its own.",
   "github.feature.workflowsHint":
-    "Also push commits that change files under .github/workflows, and read CI results of the session's repository. On by default.",
-  "github.feature.review": "Approve pull requests",
+    "Also pushes commits that change files under .github/workflows, and reads CI results of the session's repository.",
+  "github.feature.review": "Approve PRs",
   "github.feature.reviewHint":
     "Leave comments, change requests and approvals on pull requests. Needs a reviewer App.",
   "github.feature.merge": "Merge PRs",
   "github.feature.mergeHint":
-    "Merges a PR when a person asks for it, whoever opened it. The repository's rules decide on required checks and reviews. Off by default, and the agent's GitHub page must have it on as well.",
-  "github.ceiling.title": "Features agents may use",
+    "Merges any PR when a person asks. The repository's rules decide on checks and reviews. The agent's GitHub page must have it on too.",
+  "github.ceiling.title": "Features",
   "github.ceiling.hint":
-    "The workspace's ceiling. Each agent turns features on on its own GitHub page. A switch saves at once, and sessions still on earlier settings follow it from their next GitHub request.",
+    "Each agent turns features on in its own GitHub page. When turned off here, running sessions follow from their next GitHub request.",
   "github.ceiling.always": "Always on",
   "github.ceiling.agentsUsing":
     "{count} agents turn it on in their current settings",
@@ -646,11 +640,11 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.permissions.name.workflows": "Workflows",
   "github.permissions.name.administration": "Administration",
   "github.permissions.name.vulnerability_alerts": "Dependabot alerts",
-  "github.webhook.title": "Address that receives GitHub events",
+  "github.webhook.title": "Receiving address",
   "github.webhook.hint":
     "GitHub tells this address (a webhook) when a repository gets a new change. Left empty, skill repositories are checked for new versions once a day.",
   "github.webhook.label": "https address",
-  "github.webhook.scope": "It applies to every workspace of this installation.",
+  "github.webhook.scope": "Applies to every workspace on this server.",
   "github.webhook.invalid":
     "It must be an https address without ?, # or account details. A path (such as /werft) is allowed.",
   "github.webhook.preview": "GitHub Apps' webhook URL",
@@ -694,8 +688,6 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.copied": "コピーしました",
   "github.card.counts": "App {apps} 件 · アカウント {accounts} 件",
   "github.card.none": "未接続",
-  "github.card.hint":
-    "エージェントが作業する組織と個人アカウントに GitHub App をインストールします。どのリポジトリまで開くかは、インストール時に GitHub で決めます。",
   "github.card.addAccount": "組織を追加",
   "github.card.install": "{name} をインストール",
   "github.empty.title": "接続された GitHub App はまだありません",
@@ -769,7 +761,7 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.add.existing": "既存の App を接続",
   "github.add.existingHint":
     "App ID と秘密鍵ファイルで接続します。GitHub は鍵の公開部分しか保管しないため、以前取得した .pem を再ダウンロードすることはできません。ファイルがなければ App 設定 > Private keys で新しく作成してください。",
-  "github.add.role": "この App の役割",
+  "github.add.role": "App の用途",
   "github.add.riskTitle": "同じエージェントによる作成と承認",
   "github.add.risk":
     "同じエージェントが作成用 App で開いた PR を、この App で承認できます。プラットフォームはこれを止めません。承認は PR に表示されますが、推奨する権限(Contents 読み取り)の App による承認を GitHub は必須レビューに数えません。そのため、ブランチのルールがレビューを求める場合、マージには GitHub が数える別の承認(通常は書き込み権限を持つ人の承認)が必要です。そのようなルールがないリポジトリは承認なしでもマージできるため、人のレビューが必ず必要なら GitHub で必須レビューを求めてください。",
@@ -807,7 +799,7 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.newApp": "新しい App を作成",
   "github.newAppHint":
     "GitHub で Create を一度押すと、コンソールが App ID・秘密鍵・client secret を受け取って保存します。pem ファイルを扱う必要はありません。",
-  "github.newApp.owner": "App を所有する場所",
+  "github.newApp.owner": "App の所有者",
   "github.newApp.org": "組織",
   "github.newApp.orgHint": "組織のオーナーだけが作成できます。",
   "github.newApp.orgLogin": "組織名",
@@ -816,14 +808,14 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.newApp.user": "自分の個人アカウント",
   "github.newApp.userHint":
     "アカウントの持ち主が離れても App はそのアカウントに残ります。試用にだけおすすめします。",
-  "github.newApp.scope": "インストールできる範囲",
+  "github.newApp.scope": "インストール範囲",
   "github.newApp.private": "このアカウントだけ (非公開 App)",
   "github.newApp.privateHint":
     "App を所有するアカウントにだけインストールできます。",
   "github.newApp.public": "複数の組織 (公開 App)",
   "github.newApp.publicHint":
     "ほかの組織もインストールできるようになります。コンソールはエージェントが選んだリポジトリにだけトークンを取得します。",
-  "github.newApp.actions": "ワークフローの直接実行の権限も取得する",
+  "github.newApp.actions": "ワークフローの実行権限を含める",
   "github.newApp.actionsHint":
     "ワークフローファイルの変更 (workflows の書き込み) と CI 結果の確認 (actions・checks の読み取り) は常に取得します。チェックすると、エージェントがワークフローを直接実行できるよう actions の書き込みを取得します。あとで追加しても再インストールは不要です。",
   "github.newApp.next":
@@ -856,10 +848,10 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
     "インストールは GitHub にありますが、開始から 1 時間が過ぎたか使用済みのリンクのため、接続した人を記録しませんでした。",
   "github.install.notRecorded":
     "インストールは GitHub にありますが、接続した人を記録できませんでした。",
-  "github.table.title": "インストール",
+  "github.table.title": "インストール先アカウント",
   "github.table.label": "GitHub App をインストールした組織と個人アカウント",
   "github.table.hint":
-    "接続した App をインストールした組織と個人アカウントです。アカウントを追加すると、そのアカウントのリポジトリをエージェントが使えます。",
+    "App をインストールした組織と個人アカウントです。どのリポジトリまで開くかは、インストール時に GitHub で決めます。",
   "github.table.name": "名前",
   "github.table.type": "種類",
   "github.table.repositories": "リポジトリ",
@@ -887,7 +879,7 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.table.empty":
     "GitHub App をインストールしたアカウントはまだありません。",
   "github.table.readAt": "GitHub から読み取り",
-  "github.repos.title": "エージェントが使うリポジトリ",
+  "github.repos.title": "リポジトリ",
   "github.repos.hint":
     "インストールごとに GitHub が許可したリポジトリと、ブランチとリポジトリを担当する App を決めます。",
   "github.repos.empty": "エージェントが選んだリポジトリはありません。",
@@ -914,7 +906,7 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.sheet.pinsSaved": "{name} を担当する App を変更しました。",
   "github.sheet.unpinned": "固定しない",
   "github.sheet.notReaching": "{name} (このリポジトリに未インストール)",
-  "github.sheet.outside": "インストール外のリポジトリ",
+  "github.sheet.outside": "アクセスできないリポジトリ",
   "github.sheet.outsideHint":
     "エージェントが選んだものの、いまどのインストールも届かないリポジトリです。インストールがなくなってもここに残ります。",
   "github.sheet.outsideBadge": "インストール外",
@@ -931,7 +923,7 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
     "App はまだどこにもインストールされていません。GitHub で App をインストールしてください。",
   "github.repo.installationReviewer": "{account}(レビュー承認用 App)",
   "github.repo.installationChoose": "インストール先を選んでください",
-  "github.repo.installation": "インストール先",
+  "github.repo.installation": "インストール先アカウント",
   "github.repo.private": "非公開",
   "github.repo.branch": "デフォルトブランチ",
   "github.repo.branchHint":
@@ -942,29 +934,28 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.repo.saved": "{name} のデフォルトブランチを {branch} に変えました。",
   "github.repo.conflict":
     "ほかの場所で先にこのリポジトリが変更されました。読み直した値を確かめて、もう一度保存してください。",
-  "github.feature.base": "PR の作成・修正",
-  "github.feature.baseHint":
-    "clone、push、PR の作成・コメント。GitHub を使うエージェントは常に使います。",
-  "github.feature.actions": "ワークフローの直接実行 (実行・再実行・キャンセル)",
+  "github.feature.base": "PR の作成・更新",
+  "github.feature.baseHint": "clone、push、PR の作成とコメント",
+  "github.feature.actions": "ワークフローの実行",
   "github.feature.actionsHint":
-    "エージェントの許可リストにあるワークフローを実行・再実行します。既定はオフです。",
+    "エージェントの許可リストにあるワークフローを実行・再実行・キャンセルします。push と PR で動く CI には影響しません。",
   "github.feature.actionsHelp":
     "オンにすると、エージェントが自分でワークフローを実行・再実行・キャンセルします。push と PR で動く CI は、このスイッチに関係なく GitHub が実行します。",
-  "github.feature.workflows": "ワークフローファイルの変更と CI 結果の確認",
+  "github.feature.workflows": "ワークフローの編集と CI 結果の確認",
   "github.feature.workflowsHelp":
     "オンにすると、エージェントが自分でワークフローファイルを変更して push し、PR の CI 結果を読みます。",
   "github.feature.workflowsHint":
-    ".github/workflows 以下のファイルを変えた commit も push し、セッションのリポジトリの CI 結果を読みます。既定はオンです。",
+    ".github/workflows 以下のファイルを変えた commit も push し、セッションのリポジトリの CI 結果を読みます。",
   "github.feature.review": "PR のレビュー承認",
   "github.feature.reviewHint":
     "PR にコメント・変更依頼・承認のレビューを残します。レビュー承認用 App があると有効にできます。",
   "github.feature.merge": "PR のマージ",
   "github.feature.mergeHint":
-    "人が依頼した PR をマージします。だれが開いた PR でも対象です。必須チェックとレビューはリポジトリのルールが決めます。既定はオフで、エージェントの GitHub 画面でもオンにする必要があります。",
-  "github.ceiling.title": "エージェントが使える機能",
+    "人に頼まれると、だれが開いた PR でもマージします。必須チェックとレビューはリポジトリのルールが決めます。エージェントの GitHub 画面でもオンにする必要があります。",
+  "github.ceiling.title": "機能",
   "github.ceiling.hint":
-    "ワークスペース全体の上限です。エージェントごとに有効にするのは、エージェントの GitHub 画面で行います。スイッチを変えるとすぐに保存され、以前の設定で動くセッションも次の GitHub リクエストから従います。",
-  "github.ceiling.always": "常に有効",
+    "エージェントごとのオンは、エージェントの GitHub 画面で行います。ここでオフにすると、実行中のセッションも次の GitHub リクエストから従います。",
+  "github.ceiling.always": "常にオン",
   "github.ceiling.agentsUsing": "現在の設定で有効にしたエージェント {count} 件",
   "github.ceiling.viaApp": "{name} で · {using}",
   "github.ceiling.appShort": "App の権限が必要",
@@ -993,12 +984,12 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.permissions.name.workflows": "Workflows",
   "github.permissions.name.administration": "Administration",
   "github.permissions.name.vulnerability_alerts": "Dependabot alerts",
-  "github.webhook.title": "GitHub の通知を受け取るアドレス",
+  "github.webhook.title": "受信アドレス",
   "github.webhook.hint":
     "リポジトリに新しい変更が入ると、GitHub がこのアドレス(Webhook)に知らせます。空にすると、スキルリポジトリの新しいバージョンは 1 日 1 回だけ確認します。",
   "github.webhook.label": "https アドレス",
   "github.webhook.scope":
-    "このインストールのすべてのワークスペースに適用されます。",
+    "このサーバーのすべてのワークスペースに適用されます。",
   "github.webhook.invalid":
     "https アドレスで、?・#・アカウント情報は入れられません。パス(/werft など)は入れられます。",
   "github.webhook.preview": "GitHub App の webhook URL",

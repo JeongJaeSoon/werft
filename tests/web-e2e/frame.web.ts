@@ -40,6 +40,26 @@ const AGENT_PAGES = rows(AGENT_MENU).map((row) => pageOf(AGENT, row));
 const UNDER = (UNDER_MENU as readonly ConsoleRow[])
   .filter(({ hash }) => !hash)
   .map(({ to }) => to);
+// Everything about the workspace, an agent, a team or the person that is set.
+const ROLES = "/settings/workspace/permissions";
+const SETTINGS = [
+  ...WORKSPACE.filter((path) => path !== "/audit-log" && path !== ROLES),
+  ...UNDER.filter((path) => /^\/(settings|account)/.test(path)),
+  ASSISTANT,
+  TEAM,
+  ...AGENT_PAGES.filter(
+    (path) => !/^[^?]*$|=(conversations|memory)$/.test(path),
+  ),
+];
+// What stands over the first section here is still to go to the title's lines.
+const STARTS_LOWER = ["/settings/workspace/login", ASSISTANT];
+// The gaps inside these screens' own parts are still to go to the scale.
+const OWN_GAPS = [
+  "/settings/workspace/monitoring",
+  "/settings/workspace/transfer",
+  TEAM,
+  ...["permissions", "runtime", "secrets"].map((tab) => `${AGENT}?tab=${tab}`),
+];
 const EVERY = [
   ...new Set<string>([
     ...[...WORK_MENU, ...ADMIN_MENU, ACCOUNT_ROW].map(({ to }) => to),
@@ -50,9 +70,89 @@ const EVERY = [
   ]),
 ];
 
+/** The demo with the workspace's Slack connected: its record has no such answers. */
+function withSlackConnected() {
+  const slack = "/v1/workspaces/00000000-0000-4000-8000-000000000002/slack";
+  const at = "2026-12-15T00:12:00.000Z";
+  const console = "https://console.example.test";
+  const issuer = { team_id: "T0DEMO", user_id: "U0DEMO" };
+  const secret = {
+    configured: true,
+    last4: null,
+    updated_at: at,
+    updated_by: null,
+  };
+  const app = (key: string, index: number, name: string, slug: string) => ({
+    slack_app: {
+      id: `00000000-0000-4000-8000-00190000000${index}`,
+      kind: "agent",
+      agent_id: `00000000-0000-4000-8000-00020000000${index}`,
+      state: "created",
+      app_id: `A0${key}`,
+      client_id: `2000.${index}`,
+      redirect_url: `${console}/callback`,
+      created_by_token_user: issuer.user_id,
+      created_at: at,
+      updated_at: at,
+      secrets: {
+        slack_signing_secret: secret,
+        slack_client_secret: secret,
+        slack_bot_token: secret,
+      },
+    },
+    agent: {
+      id: `00000000-0000-4000-8000-00020000000${index}`,
+      name,
+      slug,
+      installed: true,
+    },
+  });
+  const answers = {
+    [`${slack}/config-token`]: {
+      ...secret,
+      urls: {
+        redirect_url: `${console}/v1/slack/apps/oauth/callback`,
+        events_url_template: `${console}/v1/slack/events/{agent_id}`,
+      },
+      state: "active",
+      expires_at: null,
+      issuer,
+    },
+    [`${slack}/apps`]: {
+      items: [
+        app("REVIEW", 1, "리뷰 도우미", "review-helper"),
+        app("DEPLOY", 2, "배포 지기", "deploy-keeper"),
+      ],
+    },
+    [`${slack}/system-app`]: {
+      state: "connected",
+      install: {
+        team_id: issuer.team_id,
+        team_name: "hanbit",
+        installed_at: at,
+        installed_by: "정서윤",
+        disconnected_at: null,
+      },
+      recipients: { active: 6, reachable: 5 },
+      last_notice: { at, status: "sent" },
+      reaches_you: true,
+      config_token: "active",
+    },
+    "/v1/slack-settings": {
+      events_public_url: null,
+      computed_events_base: console,
+      events_url_template: `${console}/v1/slack/events/{agent_id}`,
+    },
+  };
+  const responses = { ...DEMO_FIXTURES.responses };
+  for (const [path, json] of Object.entries(answers))
+    responses[path] = { status: 200, json };
+  return { ...DEMO_FIXTURES, responses };
+}
+
 let site: Console;
 beforeAll(async () => {
-  site = await startConsole({ now: () => NOW });
+  site = await startConsole({ fixtures: withSlackConnected(), now: () => NOW });
 });
 afterAll(async () => {
   await site?.close();
@@ -247,6 +347,123 @@ function broken(width: number): string[] {
   return bad;
 }
 
+/**
+ * What of a settings page is not on its one column's edges, in words. From
+ * 1280px a contents list stands to the left of the column, which is then
+ * `beside` wide.
+ */
+function offColumn([alone, beside]: readonly [number, number]): string[] {
+  const bad: string[] = [];
+  const at = (part: Element) => part.getBoundingClientRect();
+  const head = document.querySelector("main [data-slot=page-header]");
+  const body = document.querySelector("main [data-slot=page-body]");
+  if (!head || !body) return ["no page"];
+  let column = alone;
+  let { left } = at(body);
+  const list = body.querySelector("[data-slot=side-nav]");
+  if (list && innerWidth >= 1280) {
+    column = beside;
+    const text = document.createRange();
+    text.selectNodeContents(
+      list.querySelector("[data-slot=side-nav-link]") as Element,
+    );
+    const from = text.getBoundingClientRect().left;
+    const title = at(
+      head.querySelector("[data-slot=page-icon], h1") as Element,
+    );
+    if (Math.abs(from - title.left) > 1)
+      bad.push(`its contents list's words at ${from}`);
+    left = at(list).right + 32;
+    const words = list.nextElementSibling as Element;
+    if (Math.abs(at(words).left - left) > 1)
+      bad.push(`its words at ${at(words).left}`);
+    if (at(list).top > at(words).top + 1) bad.push("its list under its words");
+  }
+  // On a phone the header line says the title and the head is not drawn.
+  const wide = left === at(body).left ? column : column + 232;
+  for (const part of [head, body])
+    if (at(part).width > 2 && Math.abs(at(part).width - wide) > 1)
+      bad.push(`${(part as HTMLElement).dataset.slot} of ${at(part).width}`);
+  const buttons = head.querySelectorAll(
+    "[data-slot=page-actions] :is(a, button)",
+  );
+  const last = buttons[buttons.length - 1];
+  if (last && innerWidth >= 768 && Math.abs(at(last).right - left - column) > 1)
+    bad.push(`the head's button ends at ${at(last).right}`);
+  const cards = [...body.querySelectorAll("section, .shadow-card")].filter(
+    (part) =>
+      at(part).width > 2 &&
+      !part.parentElement?.closest("section .shadow-card, .grid"),
+  );
+  // The rows of a page's own list reach past its edges on both sides:
+  // by 4px on a phone, by 12px on a wider screen.
+  for (const card of cards)
+    if (
+      ![0, 4, 12].some(
+        (past) =>
+          Math.abs(left - at(card).left - past) <= 1 &&
+          Math.abs(at(card).width - column - 2 * past) <= 1,
+      )
+    )
+      bad.push(
+        `${card.tagName} of ${at(card).width}: ${(card as HTMLElement).innerText.slice(0, 20).replace(/\s+/g, " ")}`,
+      );
+  // Under tabs it stands by the tabs.
+  if (
+    column > 700 &&
+    !body.querySelector("[data-slot=link-tabs], [data-slot=tabs-list]")
+  ) {
+    const first = [
+      ...body.querySelectorAll("h2, h3, .shadow-card, table"),
+    ].find((part) => at(part).height > 2);
+    if (first) {
+      const top = Math.round(at(first).top);
+      const named = first.matches("h2, h3");
+      if (named ? top !== 116 : top < 112 || top > 124)
+        bad.push(`${named ? "a name" : "a card"} at ${top}`);
+    }
+  }
+  return bad;
+}
+
+/** What of a settings page is not in the sizes of type or the gaps, in words. */
+function offScale(): string[] {
+  const bad = new Set<string>();
+  const phone = innerWidth < 768;
+  const said = (part: Element) =>
+    (part.textContent ?? "").trim().slice(0, 20).replace(/\s+/g, " ");
+  const shown = (part: Element) =>
+    part.checkVisibility({ visibilityProperty: true }) &&
+    part.getBoundingClientRect().width > 1;
+  const main = document.querySelector("main") as HTMLElement;
+  const words = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+  for (let node = words.nextNode(); node; node = words.nextNode()) {
+    const part = node.parentElement;
+    if (!node.textContent?.trim() || !part || !shown(part)) continue;
+    // Letters in a face, and a count on an icon's corner.
+    if (
+      part.closest(
+        "[data-slot^=avatar], [data-slot=service-mark], [data-slot=item-count]",
+      )
+    )
+      continue;
+    const size = Number.parseFloat(getComputedStyle(part).fontSize);
+    if (!(phone ? [14, 16, 24, 32] : [12, 14, 16, 24, 32]).includes(size))
+      bad.add(`${size}px words: ${said(part)}`);
+  }
+  for (const part of main.querySelectorAll("*")) {
+    const style = getComputedStyle(part);
+    if (!/flex|grid/.test(style.display) || !shown(part)) continue;
+    // The groove its choices sit in.
+    if (part.matches("[data-slot=segmented-control]")) continue;
+    if ([...part.children].filter(shown).length < 2) continue;
+    for (const gap of [style.rowGap, style.columnGap])
+      if ((Number.parseFloat(gap) || 0) % 4 !== 0)
+        bad.add(`a gap of ${gap}: ${said(part)}`);
+  }
+  return [...bad];
+}
+
 const ALL_SCREENS_MS = 120_000;
 
 describe("one frame on every screen of the menus", () => {
@@ -268,6 +485,123 @@ describe("one frame on every screen of the menus", () => {
       expect(found.sort()).toEqual([]);
     },
     ALL_SCREENS_MS,
+  );
+
+  test.each([
+    [1440, 896, 896],
+    [1280, 896, 749],
+    [390, 358, 358],
+  ])(
+    "at %d px every settings page is one column of %d px, %d px beside its contents list",
+    async (width, alone, beside) => {
+      const found: string[] = [];
+      let lists = 0;
+      await spread(
+        SETTINGS,
+        4,
+        async (page, path) => {
+          await page.goto(`${site.url}${path}`);
+          await settle(page);
+          const held = await page.locator("[data-slot=side-nav]").count();
+          lists += held;
+          for (const what of await page.evaluate(offColumn, [
+            alone,
+            beside,
+          ] as const))
+            if (!(STARTS_LOWER.includes(path) && what.startsWith("a name at")))
+              found.push(`${path}: ${what}`);
+          for (const what of await page.evaluate(offScale))
+            if (!(OWN_GAPS.includes(path) && what.startsWith("a gap")))
+              found.push(`${path}: ${what}`);
+        },
+        () => newPage(width),
+      );
+      expect(found.sort()).toEqual([]);
+      expect(lists).toBeGreaterThan(5);
+    },
+    ALL_SCREENS_MS,
+  );
+
+  // A picked role stands beside its list where both fit, and else over it.
+  test.each([
+    [1440, true],
+    [1280, false],
+    [390, false],
+  ])(
+    "at %d px every tab of the roles screen fills the frame, a role beside its list: %p",
+    async (width, column) => {
+      const page = await newPage(width);
+      await page.goto(`${site.url}${ROLES}`);
+      await settle(page);
+      await page.getByRole("tab", { name: "역할", exact: true }).click();
+      await page.getByRole("button", { name: "새 역할", exact: true }).click();
+      const name = page.getByRole("textbox", { name: "이름", exact: true });
+      await name.waitFor();
+      expect(await page.getByRole("dialog").count()).toBe(column ? 0 : 1);
+      expect(
+        await page.locator("[data-slot=detail-panel]").first().isVisible(),
+      ).toBe(column);
+      if (!column) await page.keyboard.press("Escape");
+      for (const tab of ["권한표", "역할", "역할 지정", "멤버별 권한"]) {
+        await page.getByRole("tab", { name: tab, exact: true }).click();
+        await settle(page);
+        const off = await page.evaluate(() => {
+          const frame = document.querySelector("[data-slot=page-frame-body]");
+          const full = frame?.getBoundingClientRect();
+          return [
+            "[data-slot=page-header]",
+            "[role=tablist]",
+            '[role=tabpanel][data-state="active"]',
+            'section[aria-label="저장하지 않은 변경이 있습니다."]',
+          ].filter((part) => {
+            const box = document
+              .querySelector(`main ${part}`)
+              ?.getBoundingClientRect();
+            // A phone's tabs scroll under both edges of the screen.
+            const over =
+              part === "[role=tablist]" && innerWidth < 768 && full
+                ? full.left
+                : 0;
+            return !(
+              box &&
+              full &&
+              Math.abs(box.left + over - full.left) < 1 &&
+              Math.abs(box.right - over - full.right) < 1
+            );
+          });
+        });
+        const sizes = await page.evaluate(offScale);
+        // The gaps inside its own parts are still to go to the scale.
+        off.push(...sizes.filter((what) => !what.startsWith("a gap")));
+        expect([tab, off]).toEqual([tab, []]);
+      }
+      await page.context().close();
+    },
+  );
+
+  // No page of the demo has both, so the button is put there.
+  test.each([
+    [1440, 896],
+    [1280, 749],
+  ])(
+    "at %d px a button on the head of a page with a contents list ends where its cards do",
+    async (width, beside) => {
+      const page = await newPage(width);
+      await page.goto(`${site.url}/settings/workspace/integrations/github`);
+      await settle(page);
+      await page.evaluate(() =>
+        document
+          .querySelector("[data-slot=page-actions] > span")
+          ?.append(document.createElement("button")),
+      );
+      expect(
+        await page.locator("[data-slot=page-actions] button").count(),
+      ).toBe(1);
+      expect(await page.evaluate(offColumn, [896, beside] as const)).toEqual(
+        [],
+      );
+      await page.context().close();
+    },
   );
 
   // Its parts are saved one by one, so a save stands in each and none above.
@@ -418,6 +752,59 @@ describe("in every language", () => {
       expect(await foot()).toBe("shaded");
       await list.evaluate((part) => part.scrollTo(0, part.scrollHeight));
       expect(await foot()).toBe("plain");
+      await page.context().close();
+    },
+    30_000,
+  );
+});
+
+/** Where the section with this id stands under the folded list's line. */
+function standing(id: string): string {
+  const line = document.querySelector('[data-slot="side-nav"]') as HTMLElement;
+  const title = document
+    .getElementById(id)
+    ?.querySelector("h2, h3") as HTMLElement;
+  for (const [name, part] of Object.entries({ line, title })) {
+    const { left, top, height } = part.getBoundingClientRect();
+    const seen = document.elementFromPoint(left + 20, top + height / 2);
+    if (!part.contains(seen)) return `its ${name} is out of sight`;
+  }
+  const page = document.scrollingElement as Element;
+  const under =
+    title.getBoundingClientRect().top - line.getBoundingClientRect().bottom;
+  // The last ones stop where the page ends.
+  const atEnd =
+    page.scrollTop + page.clientHeight >= page.scrollHeight - 1 ||
+    page.scrollTop === 0;
+  return under <= 24 || atEnd ? "under the line" : `${under}px under the line`;
+}
+
+describe("the folded contents list of a phone", () => {
+  test.each(["/account", "/settings/workspace/integrations/github"])(
+    "of %s puts the picked section's title right under its line",
+    async (path) => {
+      const page = await newPage(390);
+      await page.goto(`${site.url}${path}`);
+      await settle(page);
+      const line = page.locator("[data-slot=side-nav] > button");
+      const links = page.locator("[role=dialog] [data-slot=side-nav-link]");
+      await line.click();
+      const ids = await links.evaluateAll((all) =>
+        all.map((link) => link.getAttribute("href")?.slice(1) ?? ""),
+      );
+      await page.keyboard.press("Escape");
+      const landed: string[] = [];
+      // Down the page and up again.
+      const picks = [...ids.slice(1), ...ids.slice(0, -1).reverse()];
+      for (const id of picks) {
+        await line.click();
+        await page.locator(`[role=dialog] a[href="#${id}"]`).click();
+        await links.first().waitFor({ state: "detached" });
+        // The window's step leaves the history a moment later.
+        await page.waitForTimeout(300);
+        landed.push(`${id}: ${await page.evaluate(standing, id)}`);
+      }
+      expect(landed).toEqual(picks.map((id) => `${id}: under the line`));
       await page.context().close();
     },
     30_000,

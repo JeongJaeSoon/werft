@@ -44,7 +44,7 @@ outcome: "입력 형식과 범위와 반영 시점을 찾는다"
 
 - **앞단 proxy가 있으면 `CLIENT_IP_HEADER`를 정한다**: 소켓의 상대가 사설 주소나 loopback이면 네트워크별 로그인 제한을 건너뛴다. 헤더에 값이 여럿이면 마지막 항목만 믿는다.
 - **GitHub Packages 주소**: `GITHUB_PACKAGES_API_URL`을 직접 정하면 사설 주소와 `http`도 쓸 수 있다. 메타데이터 주소, link-local 주소, redirect는 거절한다.
-- **GitHub 알림을 받는 주소**: 오너가 콘솔의 **워크스페이스 설정 > 연결 > GitHub**에서 정한다. 옛 `GITHUB_WEBHOOK_BASE_URL`은 처음 뜰 때 한 번만 옮긴다. 옮긴 뒤 env에서 지운다.
+- **수신 주소**: 오너가 콘솔의 **워크스페이스 설정 > 연결 > GitHub**에서 정한다. 옛 `GITHUB_WEBHOOK_BASE_URL`은 처음 뜰 때 한 번만 옮긴다. 옮긴 뒤 env에서 지운다.
 - **DB 주소**: scheduler와 reconciler는 `DATABASE_URL`이 비면 `QUEUE_DATABASE_URL`을 쓴다.
 - **object store 주소**: `AWS_ENDPOINT_URL`이 비면 `AWS_ENDPOINT_URL_S3`를 쓴다.
 - **로컬 웹 개발**: `VITE_API_TARGET`(기본 `http://127.0.0.1:3000`)이 API 주소다.

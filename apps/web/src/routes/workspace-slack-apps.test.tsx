@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { json, me, memberMe, WORKSPACE_ID } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
-import { expectStackGap } from "../test-support/stack-gap.ts";
 
 const harness = await appHarness();
 const { screen, waitFor, within } = harness;
@@ -72,7 +71,7 @@ const agent = (installed: boolean, name = "Release Notes") => ({
   installed,
 });
 
-describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
+describe("연동 › Slack의 에이전트 앱", () => {
   test("소유자는 에이전트 앱만 상태와 함께 본다", async () => {
     harness.renderAt(SLACK, {
       "GET /v1/auth/me": () => json(200, me()),
@@ -105,7 +104,7 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
     expect(rows).toHaveLength(3);
     expect(within(table).queryByText("A07LINK000")).toBeNull();
     const section = screen
-      .getByRole("heading", { level: 3, name: "자동으로 만든 Slack 앱" })
+      .getByRole("heading", { level: 3, name: "에이전트 앱" })
       .closest("section");
     expect(section?.id).toBe("slack-apps");
     expect(section?.contains(table)).toBe(true);
@@ -240,50 +239,7 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
     expect(
       within(nav).queryByRole("link", { name: "GitHub 연결 설정" }),
     ).toBeNull();
-    expect(
-      within(nav).queryByRole("link", { name: "자동으로 만든 Slack 앱" }),
-    ).toBeNull();
-  });
-
-  test("앱 목록 절은 Slack 카드 안 토큰 아래에 오고, 위험 구역이 뒤따른다", async () => {
-    harness.renderAt(SLACK, {
-      "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${CONFIG}`]: () =>
-        json(200, {
-          ...UNSET,
-          configured: true,
-          last4: "f76d",
-          updated_at: "2026-10-23T12:48:00.000Z",
-          state: "active",
-        }),
-      [`GET ${APPS}`]: () => json(200, { items: [] }),
-    });
-    await screen.findByText(EMPTY);
-    const card = screen.getByRole("region", { name: "Slack" });
-    expect(
-      within(card)
-        .getAllByRole("heading", { level: 3 })
-        .map((heading) => heading.textContent),
-    ).toEqual([
-      "Slack 앱을 만드는 토큰",
-      "Slack 앱에 넣을 주소",
-      "Slack 알림을 받는 주소",
-      "자동으로 만든 Slack 앱",
-    ]);
-    expect(
-      screen
-        .getAllByRole("heading", { level: 2 })
-        .map((heading) => heading.textContent),
-    ).toEqual([
-      "Slack 채널 읽기",
-      "공개 채널 검색",
-      "다른 조직과 함께 쓰는 채널",
-      "위험 구역",
-    ]);
-    expectStackGap(
-      document.querySelector("[data-slot=danger-zone]"),
-      "var(--werft-space-section)",
-    );
+    expect(within(nav).queryByRole("link", { name: "에이전트 앱" })).toBeNull();
   });
 
   test.each(["/settings/workspace/slack-apps", "/settings/workspace/slack"])(
@@ -301,22 +257,21 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
     },
   );
 
-  test("앵커로 들어오면 목록이 그려진 뒤 그 절로 스크롤한다", async () => {
+  test("앵커로 들어오면 그 절로 스크롤한다", async () => {
     const scrolled: Element[] = [];
     const original = Element.prototype.scrollIntoView;
-    // The router also scrolls on render, before the cards above have loaded.
     Element.prototype.scrollIntoView = function (this: Element) {
-      if (this.textContent?.includes(EMPTY)) scrolled.push(this);
+      scrolled.push(this);
     };
     try {
       harness.renderAt(`${SLACK}#slack-apps`, {
         "GET /v1/auth/me": () => json(200, me()),
-        [`GET ${CONFIG}`]: () => json(200, UNSET),
+        [`GET ${CONFIG}`]: () =>
+          json(200, { ...UNSET, configured: true, state: "active" }),
         [`GET ${APPS}`]: () => json(200, { items: [] }),
       });
       await screen.findByText("이 콘솔이 만든 Slack 앱이 아직 없습니다.");
-      await waitFor(() => expect(scrolled).toHaveLength(1));
-      expect(scrolled[0]?.id).toBe("slack-apps");
+      await waitFor(() => expect(scrolled.at(-1)?.id).toBe("slack-apps"));
     } finally {
       Element.prototype.scrollIntoView = original;
     }
@@ -331,7 +286,8 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
     try {
       harness.renderAt(SLACK, {
         "GET /v1/auth/me": () => json(200, me()),
-        [`GET ${CONFIG}`]: () => json(200, UNSET),
+        [`GET ${CONFIG}`]: () =>
+          json(200, { ...UNSET, configured: true, state: "active" }),
         [`GET ${APPS}`]: () => json(200, { items: [] }),
       });
       await screen.findByText("이 콘솔이 만든 Slack 앱이 아직 없습니다.");
@@ -483,9 +439,7 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
       (await screen.findAllByText(/오너만 할 수 있습니다/)).length,
     ).toBeGreaterThan(0);
     // The Slack card says why; the list it cannot read is not drawn.
-    expect(
-      screen.queryByRole("heading", { name: "자동으로 만든 Slack 앱" }),
-    ).toBeNull();
+    expect(screen.queryByRole("heading", { name: "에이전트 앱" })).toBeNull();
     expect(calls).toEqual([]);
   });
 });

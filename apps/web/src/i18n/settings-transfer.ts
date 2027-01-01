@@ -39,7 +39,7 @@ export const settingsTransferKo = {
   "settingsTransfer.pick.hint":
     "확인하기 전에는 아무것도 바뀌지 않고, 이미 있는 설정은 덮어쓰지 않습니다.",
   "settingsTransfer.pick": "파일 선택",
-  "settingsTransfer.pick.other": "다른 파일 고르기",
+  "settingsTransfer.pick.other": "다른 파일 선택",
   "settingsTransfer.checking":
     "파일을 살펴보는 중입니다. 아직 아무것도 바뀌지 않았습니다.",
   "settingsTransfer.result.all": "충돌이 없습니다. {count}개를 더합니다.",
