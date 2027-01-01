@@ -3,7 +3,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -46,7 +45,7 @@ type Job = {
     id?: string;
     name?: string;
     run?: string;
-    with?: Record<string, string>;
+    with?: Record<string, string | number | boolean>;
     env?: Record<string, string>;
   }[];
 };
@@ -409,14 +408,17 @@ describe("the release jobs of a main run", () => {
   test("the published release dispatches the docs site at its tag, since its GITHUB_TOKEN tag starts no pages.yml run", () => {
     const job = jobs["pages-release"];
     expect(needsOf("pages-release")).toContain("release-publish");
-    expect(job?.permissions).toEqual({ actions: "write" });
+    expect(job?.permissions).toEqual({ actions: "write", contents: "read" });
     const steps = job?.steps ?? [];
     expect(steps.map((step) => step.run)).toEqual([
-      'gh workflow run pages.yml --ref "$TAG"',
+      undefined,
+      '.github/scripts/release-pages.sh "$TAG"',
     ]);
-    expect(steps[0]?.env?.TAG).toBe(
+    expect(steps[1]?.env?.TAG).toBe(
       "$" + "{{ needs.release-detect.outputs.tag }}",
     );
+    // No release is Latest before its docs site is up.
+    expect(needsOf("latest-release")).toContain("pages-release");
     // pages.yml deploys a dispatch only from a v* tag or main.
     const pages = Bun.YAML.parse(
       readFileSync(join(root, ".github/workflows/pages.yml"), "utf8"),
@@ -576,7 +578,7 @@ describe("the release jobs of a main run", () => {
         if (!(step as { uses?: string }).uses?.includes("upload-artifact")) {
           continue;
         }
-        const resolved = uploaded
+        const resolved = String(uploaded)
           .replace("${{ env.ARTIFACT_SUFFIX }}", suffix(name))
           .replace("${{ github.job }}", name);
         expect(names.get(resolved)).toBeUndefined();
@@ -653,7 +655,7 @@ esac
     cwd?: string,
   ) => {
     const run = Bun.spawnSync(["bash", ...args], {
-      cwd,
+      ...(cwd === undefined ? {} : { cwd }),
       env: {
         PATH: `${join(directory, "bin")}:${process.env.PATH ?? ""}`,
         HOME: directory,
@@ -2396,7 +2398,8 @@ jq -r "$q" "${directory}/$f"
     };
     // Each job a suite's pass needs, with its test step, as ci.yml names them.
     const quickstartGuides =
-      ci.jobs.quickstart?.strategy?.matrix.include?.map((m) => m.guide) ?? [];
+      ci.jobs.quickstart?.strategy?.matrix.include?.map((m) => m.guide ?? "") ??
+      [];
     const want: Record<string, [string, string][]> = {
       e2e: (ci.jobs.e2e?.strategy?.matrix.shard ?? []).map((n) => [
         `e2e (scenario ${n}/3)`,

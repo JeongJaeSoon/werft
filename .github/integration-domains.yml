@@ -714,6 +714,7 @@ domains:
       - tests/verify-slack-event-args.
       - tests/release-asserts.
       - tests/release-auto.
+      - tests/release-pages.
       - tests/release-pr.
       - tests/release-tags.
       - tests/release-versions.
