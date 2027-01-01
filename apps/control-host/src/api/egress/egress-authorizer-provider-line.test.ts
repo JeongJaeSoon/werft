@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresWorkerUnitOfWork,
   createProviderLine,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { createLogger, type LogRecord } from "@werft-ai/observability";
 import {
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,

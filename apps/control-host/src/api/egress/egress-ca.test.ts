@@ -8,7 +8,7 @@ import {
   scopesForRole,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
+import type * as schema from "@werft-ai/db";
 import {
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
@@ -18,6 +18,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import {
   type AuthorizationPolicy,
   type Caller,
@@ -110,7 +111,7 @@ const askLeaf = (body: unknown) =>
 
 beforeEach(async () => {
   pool = await migratedPGlite();
-  db = drizzle(pool, { schema }) as unknown as schema.Database;
+  db = drizzle(pool, { schema: tables }) as unknown as schema.Database;
   key = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
   ws = crypto.randomUUID();
   people.owner = crypto.randomUUID();

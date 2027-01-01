@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "@werft-ai/db";
+import * as dbTables from "@werft-ai/db/schema";
 import { decodeAuditBundle } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -22,7 +23,7 @@ let keyFile: string;
 
 beforeEach(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as schema.Database;
+  db = drizzle(client, { schema: dbTables }) as unknown as schema.Database;
   folder = mkdtempSync(join(tmpdir(), "audit-export-"));
   keyFile = join(folder, "key");
   writeFileSync(keyFile, KEY);

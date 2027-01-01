@@ -6,7 +6,6 @@ import {
   sseEventSchema,
   UNREADABLE_EVENT_CODE,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   apiKeys,
   createDatabaseIdentityReader,
@@ -26,6 +25,7 @@ import {
   turns,
   unassignedSessions,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   createLogger,
   type LogRecord,

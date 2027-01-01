@@ -5,7 +5,7 @@ import {
   listAgentsQuerySchema,
   scopesForRole,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
+import type * as schema from "@werft-ai/db";
 import {
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
@@ -18,6 +18,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import {
   type AgentStore,
   type Caller,
@@ -45,7 +46,7 @@ let store: AgentStore;
 
 beforeEach(async () => {
   client = await migratedPGlite({ agentBudgets: false });
-  db = drizzle(client, { schema }) as unknown as schema.Database;
+  db = drizzle(client, { schema: tables }) as unknown as schema.Database;
   store = createPostgresAgentStore(db);
   await db.insert(workspaces).values({ id: WORKSPACE, slug: "ws", name: "ws" });
   await db

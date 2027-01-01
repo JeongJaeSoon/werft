@@ -59,7 +59,7 @@ import {
   type SecretStore,
   type SessionService,
   SessionServiceError,
-  slackViewSeals,
+  viewNoteSeals,
 } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import {
@@ -577,7 +577,7 @@ export function wiredProposalPresses(
         };
       },
     } as unknown as SlackInteractionsStageDeps["botApi"],
-    viewSeals: slackViewSeals(testBox),
+    viewSeals: viewNoteSeals(testBox),
     answerPress: async () => {},
     authorization: {
       authorize: async (

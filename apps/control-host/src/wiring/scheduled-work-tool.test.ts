@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { settledNotices } from "@werft-ai/db/testing/settle-notices";
 import { setWaitBudget } from "@werft-ai/db/testing/waits";
 import { StructuredLogger } from "@werft-ai/observability";
@@ -368,7 +369,7 @@ const lines = async () =>
 
 beforeAll(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as Database;
+  db = drizzle(client, { schema: tables }) as unknown as Database;
   stage = await proposalPressStage(db);
   people = {
     maker: await stage.member(),

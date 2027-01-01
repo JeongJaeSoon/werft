@@ -35,7 +35,7 @@ import {
   type SurfacePostedCardKey,
   type SurfaceProgressLink,
   type SurfacePromptCard,
-  slackViewSeals,
+  viewNoteSeals,
 } from "@werft-ai/platform";
 import type { AddressAsker } from "./slack-address-ask.ts";
 import type { DockerBlocker } from "./slack-docker-block.ts";
@@ -94,7 +94,7 @@ const question: PendingQuestion = {
 
 type Call = { method: string; args: unknown[] };
 
-const viewSeals = slackViewSeals(
+const viewSeals = viewNoteSeals(
   SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
 );
 

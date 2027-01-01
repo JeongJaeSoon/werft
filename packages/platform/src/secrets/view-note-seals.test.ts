@@ -1,12 +1,10 @@
 import { expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { SecretKey } from "./secret-cipher.ts";
-import { slackViewSeals } from "./slack-view-seals.ts";
+import { viewNoteSeals } from "./view-note-seals.ts";
 
 const seals = () =>
-  slackViewSeals(
-    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
-  );
+  viewNoteSeals(SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"));
 
 test("[보안] a window's note is read as it was signed, in that window alone", async () => {
   const { seal, open } = seals();

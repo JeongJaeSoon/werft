@@ -36,13 +36,13 @@ import type {
   LinkedAccountStore,
   PendingRequestService,
   RoutineProposalStartResult,
-  SlackViewSeals,
   SurfaceBindingLookup,
   SurfaceOutboxCards,
   SurfaceOutboxWriter,
   SurfacePostedCardKey,
   SurfaceProgressLink,
   ThreadPersonalSessionStore,
+  ViewNoteSeals,
 } from "@werft-ai/platform";
 import {
   type AuthorizationPolicy,
@@ -66,7 +66,6 @@ import { createCloseCard } from "./slack-close-card.ts";
 import { pressInCodeChannel } from "./slack-code-channel-events.ts";
 import type { SlackBotApi, SlackBotSender } from "./slack-config-api.ts";
 import {
-  agentForSlackEvent,
   approvalRefusedFor,
   authorizeSlackInput,
   continueRefusedFor,
@@ -102,6 +101,7 @@ import {
   permissionAnswerOf,
   type SlackPermissionAnswer,
 } from "./slack-permission-press.ts";
+import { createChannelLeftFor, within } from "./slack-press-checks.ts";
 import {
   cardGuard,
   type OpenWindow,
@@ -246,7 +246,7 @@ export type SlackInteractionDeps = WorkPressDeps & {
    */
   defer?: (work: () => Promise<void>) => void;
   /** Signs what a window notes; a window noted by anyone else is not read. */
-  viewSeals: SlackViewSeals;
+  viewSeals: ViewNoteSeals;
   /**
    * How long a submitted form waits on its checks before asking again, and a
    * press on those before its window opens.
@@ -285,6 +285,7 @@ export function createSlackInteractionService(given: SlackInteractionDeps) {
   const submitDeadlineMs = deps.submitDeadlineMs ?? 2500;
   /** When each press reached us, by the app it is handed on with. */
   const received = new WeakMap<PressApp, number>();
+  const channelLeftFor = createChannelLeftFor(deps);
   const defer =
     deps.defer ??
     ((work: () => Promise<void>) => {
@@ -434,29 +435,6 @@ export function createSlackInteractionService(given: SlackInteractionDeps) {
     }
   }
 
-  /**
-   * Whether the pressed card's channel is one the bot was removed from, or
-   * one Slack deleted.
-   */
-  async function channelLeftFor(
-    agentId: string,
-    app: { appId: string },
-    input: { teamId: string; channelId: string },
-  ): Promise<boolean> {
-    if (input.channelId.startsWith("D")) return false;
-    const agent = await agentForSlackEvent(deps.agents, {
-      appId: app.appId,
-      teamId: input.teamId,
-      agentId,
-    });
-    if (agent.status === "dropped") return false;
-    const live = await deps.bindings.findLiveSlackChannel(
-      agent.installationId,
-      input.channelId,
-    );
-    return live?.status === "left" || live?.status === "gone";
-  }
-
   /** What a window becomes once its note is not one Werft signed for it. */
   async function unreadableView(
     agentId: string,
@@ -466,17 +444,6 @@ export function createSlackInteractionService(given: SlackInteractionDeps) {
     const at = { teamId: by.team.id, userId: by.user.id };
     const locale = await localeOf(agentId, app, at);
     return slackNoticeView(SLACK_VIEW_UNREADABLE[locale], locale);
-  }
-
-  /** What `work` came to; "late" once `ms` have passed, whatever it comes to. */
-  async function within<T>(ms: number, work: Promise<T>): Promise<T | "late"> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    return Promise.race([
-      work,
-      new Promise<"late">((done) => {
-        timer = setTimeout(() => done("late"), ms);
-      }),
-    ]).finally(() => clearTimeout(timer));
   }
 
   /**

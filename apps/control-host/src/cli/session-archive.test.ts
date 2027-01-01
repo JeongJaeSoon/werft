@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "@werft-ai/db";
 import { createPostgresInstallationConfigStore } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { memoryBucket } from "@werft-ai/db/testing/archive-bucket";
 import { createLogger } from "@werft-ai/observability";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -57,11 +58,11 @@ beforeEach(async () => {
 
 const saved = (key: string, value: unknown) =>
   createPostgresInstallationConfigStore(
-    drizzle(client, { schema }),
+    drizzle(client, { schema: tables }),
   ).importValue(key, value);
 
 async function deletionsCarriedOut() {
-  const db = drizzle(client, { schema }) as unknown as schema.Database;
+  const db = drizzle(client, { schema: tables }) as unknown as schema.Database;
   await schema.markDeletionsReplayed(db, await schema.servedBy(db));
 }
 
@@ -70,7 +71,7 @@ function stores() {
   return {
     calls,
     connect: async () => ({
-      db: drizzle(client, { schema }),
+      db: drizzle(client, { schema: tables }),
       objects: {
         get: async () => undefined,
         hold: async () => {
@@ -175,7 +176,7 @@ test("archives with the saved days and dry run, never the env's", async () => {
 
 test("moves old model calls by the same two settings, once every server reads them", async () => {
   await saved("session_archive_after_days", 30);
-  const db = drizzle(client, { schema });
+  const db = drizzle(client, { schema: tables });
   const workspaceId = randomUUID();
   await db
     .insert(schema.workspaces)

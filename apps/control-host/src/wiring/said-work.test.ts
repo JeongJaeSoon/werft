@@ -12,6 +12,7 @@ import {
 import { randomUUID } from "node:crypto";
 import type { ConversationId, SessionId } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import {
   FOLLOW_UP_CHANNEL,
   followUpHeld,
@@ -101,7 +102,7 @@ describe("stop_work in a session", () => {
   beforeAll(async () => {
     const client = await migratedPGlite();
     close = () => client.close();
-    db = drizzle(client, { schema }) as unknown as schema.Database;
+    db = drizzle(client, { schema: tables }) as unknown as schema.Database;
     world = await handoffWorld(db);
     attemptId = await runs(db, world.giverSessionId);
   }, 60_000);

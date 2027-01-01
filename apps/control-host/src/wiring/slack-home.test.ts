@@ -9,6 +9,7 @@ import {
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { settleSession } from "@werft-ai/db/testing/sessions";
 import { sessionPinColumns } from "@werft-ai/db/testing/spec-pins";
 import { testBox } from "@werft-ai/db/testing/web-address-key";
@@ -17,7 +18,7 @@ import {
   createInterruptService,
   createSessionStop,
   SecretKey,
-  slackViewSeals,
+  viewNoteSeals,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
@@ -317,7 +318,7 @@ const stateOf = async (table: string, id: string) =>
 
 beforeAll(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as Database;
+  db = drizzle(client, { schema: tables }) as unknown as Database;
   stage = await proposalPressStage(db);
   me = await stage.member();
   other = await stage.member();
@@ -737,7 +738,7 @@ function pressesOver(services: Services) {
     { db, secretKey: testBox },
     authorization,
   ).pendingRequests;
-  const viewSeals = slackViewSeals(secretKey);
+  const viewSeals = viewNoteSeals(secretKey);
   const service = wireSlackInteractions({
     db,
     secrets: () => ({ get: async () => "for tests" }),

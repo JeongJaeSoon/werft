@@ -7,8 +7,8 @@ import type {
   ConversationTurnLeaseId,
 } from "@werft-ai/contracts";
 import type { Database, OpenMonitoringRecord } from "@werft-ai/db";
-import * as schema from "@werft-ai/db";
 import { createPostgresConversationStore } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   type FollowUpWorld,
   followUpPlace,

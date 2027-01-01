@@ -1,9 +1,9 @@
 // How the slack role, the scheduler and the reconciler hand their logs and
 // spans to the api, which alone sends them to a monitoring tool.
 import { randomUUID } from "node:crypto";
-import * as schema from "@werft-ai/db";
 import { issueTelemetrySenderToken, type TelemetrySender } from "@werft-ai/db";
 import { createEnforcedPool } from "@werft-ai/db/pool";
+import * as schema from "@werft-ai/db/schema";
 import {
   consoleLogSink,
   createLogger,

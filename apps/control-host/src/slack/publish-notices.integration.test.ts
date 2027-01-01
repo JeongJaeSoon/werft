@@ -16,6 +16,7 @@ import {
   slackInstallations,
   workspaces,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import {
   releaseSpecColumns,
@@ -172,7 +173,7 @@ describe("the publish notices' step", () => {
 
   async function open() {
     const client = await migratedPGlite();
-    db = drizzle(client, { schema }) as unknown as Database;
+    db = drizzle(client, { schema: tables }) as unknown as Database;
     close = () => client.close();
   }
 
@@ -312,7 +313,9 @@ describe.skipIf(testDatabaseUrl() === undefined)(
       const database = await createTempDatabase({ prefix: "slack_publish" });
       const pool = new Pool({ connectionString: database.url, max: 4 });
       try {
-        const db = drizzlePostgres(pool, { schema }) as unknown as Database;
+        const db = drizzlePostgres(pool, {
+          schema: tables,
+        }) as unknown as Database;
         const [hidden] = slack.seedChannels([
           { name: "managers", isPrivate: true },
         ]);
@@ -353,7 +356,9 @@ describe.skipIf(testDatabaseUrl() === undefined)(
         MOCK_SLACK_API_URL: slack.url,
       };
       try {
-        const db = drizzlePostgres(pool, { schema }) as unknown as Database;
+        const db = drizzlePostgres(pool, {
+          schema: tables,
+        }) as unknown as Database;
         await schema.markDeletionsReplayed(db, await schema.servedBy(db));
         const [one, two, three] = slack.seedChannels([
           { name: "served-one", isPrivate: true },

@@ -4,7 +4,6 @@ import {
   installationLimitsResponseSchema,
   sessionUsageResponseSchema,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresSessionUnitOfWork,
   createPostgresUsageReader,
@@ -13,6 +12,7 @@ import {
   turns,
   workerLaunches,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import {
   type Caller,

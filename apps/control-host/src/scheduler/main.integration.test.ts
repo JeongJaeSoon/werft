@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresInstallationConfigStore,
   executions,
@@ -15,6 +14,7 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   containerNameFor,
   DockerClient,

@@ -47,7 +47,8 @@ import {
 } from "@werft-ai/platform";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { settingsCatalog } from "../testing/settings.ts";
-import { slackCatalog, slackConversationTasks } from "./main.ts";
+import { slackCatalog } from "./catalog.ts";
+import { slackConversationTasks } from "./conversation-tasks.ts";
 import {
   boundTo,
   closeLinks,

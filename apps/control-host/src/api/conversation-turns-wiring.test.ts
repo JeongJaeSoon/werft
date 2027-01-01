@@ -1,16 +1,16 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   type ConversationRuntimeTurn,
   conversationTurnIdSchema,
 } from "@werft-ai/contracts";
 import ts from "typescript";
+import { assembledSource } from "../testing/assembled-source.ts";
 import { turnHandOut } from "./gateway-wiring.ts";
 
-const path = new URL("./server.ts", import.meta.url);
 const source = ts.createSourceFile(
   "server.ts",
-  readFileSync(path, "utf8"),
+  assembledSource(join(import.meta.dir, "server.ts")),
   ts.ScriptTarget.Latest,
   true,
 );

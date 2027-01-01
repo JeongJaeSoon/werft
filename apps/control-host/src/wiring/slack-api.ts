@@ -67,7 +67,6 @@ import {
   SessionServiceError,
   type SessionStartChannels,
   type SessionToolsGate,
-  type SlackViewSeals,
   type SurfaceAppApprovalStore,
   type SurfaceAppStore,
   type SurfaceBindingReads,
@@ -76,6 +75,7 @@ import {
   type SurfaceInstallStore,
   type SurfaceMemberCheckStore,
   type ThreadFileReader,
+  type ViewNoteSeals,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "../api/app.ts";
 import {
@@ -855,7 +855,7 @@ export interface SlackInteractionsStageDeps {
   gate: Param<typeof createSlackInteractionService>["gate"];
   botApi: SlackBotStage["api"];
   /** Signs what a window notes, and reads only what it signed. */
-  viewSeals: SlackViewSeals;
+  viewSeals: ViewNoteSeals;
   /** Answers whoever pressed on something, seen by them alone. */
   answerPress: ReturnType<typeof createSlackPressAnswer>;
   authorization: Param<typeof createSlackInteractionService>["authorization"];

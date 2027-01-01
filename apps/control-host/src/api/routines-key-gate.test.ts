@@ -8,7 +8,7 @@ import {
   SESSION_SCOPE_VALUES,
   scopesForRole,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
+import type * as schema from "@werft-ai/db";
 import {
   createApiKey,
   createDatabaseAgentAuthority,
@@ -26,6 +26,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
@@ -90,7 +91,7 @@ describe("routines, with the real stores and policy", () => {
 
   beforeAll(async () => {
     pool = await migratedPGlite();
-    db = drizzle(pool, { schema }) as unknown as schema.Database;
+    db = drizzle(pool, { schema: tables }) as unknown as schema.Database;
     await db
       .insert(workspaces)
       .values({ id: workspaceId, slug: "routines", name: "Routines" });

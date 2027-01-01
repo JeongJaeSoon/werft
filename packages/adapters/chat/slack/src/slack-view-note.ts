@@ -1,5 +1,5 @@
 import type { UserLocale } from "@werft-ai/contracts";
-import type { SlackViewSeals } from "@werft-ai/platform";
+import type { ViewNoteSeals } from "@werft-ai/platform";
 import type { SlackBotApi } from "./slack-config-api.ts";
 
 type Views = Required<Pick<SlackBotApi, "updateView">>;
@@ -19,7 +19,7 @@ const asText = (value: unknown) => (typeof value === "string" ? value : "");
  */
 export function slackWithSignedNotes<S extends Views>(
   slack: S,
-  seals: SlackViewSeals,
+  seals: ViewNoteSeals,
 ): S {
   return {
     ...slack,
@@ -42,7 +42,7 @@ export function slackWithSignedNotes<S extends Views>(
 /** A view as Slack sent it, with its note as it was signed; null for no such note. */
 export async function withReadNote<
   V extends { id: string; callback_id: string; private_metadata: string },
->(view: V, seals: SlackViewSeals): Promise<V | null> {
+>(view: V, seals: ViewNoteSeals): Promise<V | null> {
   if (view.private_metadata === "") return view;
   const note = await seals.open(
     { viewId: view.id, callbackId: view.callback_id },

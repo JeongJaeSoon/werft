@@ -174,7 +174,7 @@ test("no words of Werft's put an address in them as it is, but for one beside th
 test("each call that writes in Slack is one of these", () => {
   expect(uses(DIRECT_SLACK_WRITE)).toEqual({
     // Alone to the person who wrote or pressed.
-    [`${host}/slack/main.ts`]: 1,
+    [`${host}/slack/conversation-tasks.ts`]: 1,
     [`${host}/wiring/slack-account-asks.ts`]: 1,
     [`${slack}/slack-app-home.ts`]: 1,
     // Windows over the Home tab, to a presser confirmed at the press.
