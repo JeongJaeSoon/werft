@@ -27,6 +27,11 @@ export type TurnGiven = {
   textAuthors: TextAuthor[];
   /** The talk before the message a session starts with, told with it. */
   talkBefore?: TalkGiven | undefined;
+  /**
+   * It is given what the agent wrote after hearing of work one not known to be
+   * a member called for.
+   */
+  callerUnknown?: boolean;
   /** As the column; none where the whole message is its person's. */
   ownMessageLength?: number | null | undefined;
 };

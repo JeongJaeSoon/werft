@@ -119,7 +119,7 @@ describe("the banner for the new primary owner", () => {
     const user = await setupUser();
     const first = released(2, "2026-12-24T03:00:00.000Z");
     await screen.findByText(
-      /^예약한 대화 삭제 2개가 12월 24일.*에 풀렸습니다\. 대화는 삭제되지 않았고 숨긴 채로 있습니다\./,
+      /^예약한 대화 삭제 2개가 12월 24일.*에 풀렸습니다\. 대화는 삭제되지 않았고 예약하기 전으로 돌아갔습니다\./,
     );
     expect(
       screen.getByRole("link", { name: "숨긴 대화 열기" }).getAttribute("href"),

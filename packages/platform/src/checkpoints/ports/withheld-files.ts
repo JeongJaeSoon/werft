@@ -2,7 +2,8 @@ import type { FilesWithheld } from "@werft-ai/contracts";
 
 /**
  * What of one session's files nobody is given, for a request that was deleted
- * in Slack. The one judgment of it: whatever lists, opens, names or sends a
+ * in Slack, or from an earlier thread that is hidden or deleted. The one
+ * judgment of it: whatever lists, opens, names or sends a
  * session's file asks here.
  */
 export interface WithheldFiles {
@@ -11,8 +12,11 @@ export interface WithheldFiles {
    * checkpoints name are left out; empty when none is.
    */
   readonly unnamed: readonly FilesWithheld[];
-  /** Why the files that came with the turn's message are; null when not. */
-  message(sequence: number): FilesWithheld | null;
+  /**
+   * Why the files that came with the turn's message are, or the one of them;
+   * null when not.
+   */
+  message(sequence: number, fileId?: string): FilesWithheld | null;
   /**
    * Why the files the turn handed over are, and what its tools were called
    * with; null when they are not.

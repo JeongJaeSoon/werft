@@ -705,6 +705,31 @@ describe("[보안] the words of what read only what every owner may open leave W
     expect(await session(carried)).toBe(false);
   });
 
+  test.each(["result", "file"])(
+    "of a session given the %s of an earlier thread, while that one is open",
+    async (given) => {
+      const earlier = await openedSession(db, world, world.member, null);
+      const later = await openedSession(db, world, world.member, null);
+      await db.execute(
+        given === "result"
+          ? sql`UPDATE turns SET talk_before = jsonb_build_object('text', '',
+                'direct', '[]'::jsonb, 'earlier', jsonb_build_array(
+                  jsonb_build_object('session_id', ${earlier}::text, 'text', 'a')))
+              WHERE session_id = ${later}::uuid AND sequence = 1`
+          : sql`INSERT INTO message_files (id, workspace_id, user_id, name,
+                bytes, sha256, session_id, turn_sequence, position,
+                from_session_ids)
+              VALUES (${randomUUID().replaceAll("-", "")},
+                ${world.workspaceId}::uuid, ${idOf(world.member)}::uuid, 'a.md',
+                1, repeat('a', 64), ${later}::uuid, 1, 1,
+                ARRAY[${earlier}::uuid])`,
+      );
+      expect(await session(later)).toBe(true);
+      await share(earlier, "private");
+      expect(await session(later)).toBe(false);
+    },
+  );
+
   test("of a session in no conversation, and not once it is a thread of a team's talk", async () => {
     const id = await openedSession(db, world, world.member, null);
     expect(await session(id)).toBe(true);
@@ -1027,6 +1052,7 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
         "agent_handoffs.receiver_session_id",
         "conversation_follow_ups.told_turn_id",
         "conversation_turns.routed_session_id",
+        "message_files.from_session_ids",
         "session_carried_turns.from_session_id",
         "sessions.forked_from_session_id",
         "sessions.handed_from_session_id",

@@ -59,6 +59,8 @@ export type LookBack = {
   madeBy: string | null;
   /** Null where it may not be told: its turn read another channel. */
   note: string | null;
+  /** The turn that wrote the note. */
+  armedTurnId: string;
   dueAt: Date;
   askedBy: FollowUpAskedBy;
 };
@@ -262,9 +264,12 @@ export function createScheduledWorkTool(deps: {
       return { outcome: "not_holder" };
     }
     const routineIds = items.filter(toldToMembersAlone).map(({ id }) => id);
+    const turnIds = items.flatMap((work) =>
+      work.kind === "follow_up" && work.note !== null ? [work.armedTurnId] : [],
+    );
     if (
-      routineIds.length > 0 &&
-      !(await deps.store.keepUpdatesTold(turn.turnId, { routineIds }))
+      routineIds.length + turnIds.length > 0 &&
+      !(await deps.store.keepUpdatesTold(turn.turnId, { routineIds, turnIds }))
     ) {
       return { outcome: "not_holder" };
     }

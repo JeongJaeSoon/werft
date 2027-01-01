@@ -4,7 +4,8 @@ import { agentListItem } from "../test-support/fake-agents.ts";
 import { apiError, json, memberMe } from "../test-support/fake-api.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
-const { fireEvent, renderAt, screen, waitFor, within } = await appHarness();
+const { cleanup, fireEvent, renderAt, screen, waitFor, within } =
+  await appHarness();
 
 const AGENT = agentListItem({ name: "리뷰 도우미", dm_enabled: true });
 const AT = `/dm/${AGENT.id}`;
@@ -18,6 +19,7 @@ const file = (path: string, name: string, over: object = {}) => ({
   revision: 3,
   name,
   description: null,
+  secret_lines: [] as number[],
   ...over,
 });
 type File = ReturnType<typeof file>;
@@ -144,6 +146,25 @@ describe("one's own memory beside the conversation", () => {
     await waitFor(() =>
       expect(saved).toEqual({ revision: 3, body: "- 결제\n" }),
     );
+  });
+
+  test("an address opens the panel at a file of one's own, its lines that look like a secret marked, and at the list once it is gone", async () => {
+    const found = { ...OWNED, secret_lines: [2] };
+    const routes = world({
+      [`GET ${MEMORY}/files`]: () =>
+        json(200, { folders: [folder("person", [found])], places: [] }),
+      [`GET ${MEMORY}/files/${OWNED.document_id}`]: () =>
+        json(200, { ...found, body: "- 결제\n- 정산\n", changes: [] }),
+    });
+    renderAt(`${AT}?panel=1&file=${OWNED.document_id}`, routes, "ko", "warn");
+    await screen.findByText("비밀 값처럼 보이는 줄이 1개 있습니다");
+    expect(
+      document.querySelector("[data-lines]")?.parentElement?.textContent,
+    ).toContain("정산");
+    cleanup();
+    renderAt(`${AT}?panel=1&file=${crypto.randomUUID()}`, routes, "ko", "warn");
+    const row = await screen.findByRole("button", { name: /맡은 서비스/ });
+    expect(row.textContent).toContain("비밀 값처럼 보이는 줄이 있음");
   });
 
   test("a member sees the old files of their own conversation and moves one to their folder", async () => {

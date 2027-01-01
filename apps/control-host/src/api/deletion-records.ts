@@ -171,7 +171,7 @@ async function replayDeletions(
   const released = await releaseBookedDeletions(db, keys);
   if (released > 0) {
     logger.warn(
-      "Booked deletions of hidden conversations were let go, as this database may have been restored from an older backup; the conversations stay hidden, and their workspaces' primary owners are told",
+      "Booked deletions of hidden conversations were let go, as this database may have been restored from an older backup; the conversations are as they were before, and their workspaces' primary owners are told",
       { conversations: released },
     );
   }

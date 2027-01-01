@@ -10,6 +10,7 @@ import {
   sessionHoldsSource,
   titleDeletedAt,
 } from "./deleted-sources.ts";
+import { directSourceHidden } from "./hidden-conversations.ts";
 import { inputTexts } from "./input-texts.ts";
 import { followUpsToldWith } from "./stopped-follow-ups.ts";
 import { newTurnSources } from "./turn-sources.ts";
@@ -21,6 +22,7 @@ import { newTurnSources } from "./turn-sources.ts";
 export const conversationSessionSourceParticipation: SessionSourceParticipation =
   {
     directSourceDeletedAt,
+    directSourceHidden,
     firstTurnDeletedAt,
     titleDeletedAt,
     servedTitle,

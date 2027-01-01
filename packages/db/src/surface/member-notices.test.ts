@@ -637,7 +637,10 @@ describe("[보안] each kind goes only to who may have it at that moment", () =>
     if (needed === "owner" && now === "a member") return "not_an_admin";
     // These stand for something as well, and here there is none.
     if (kind === "slack_apps_to_approve") return "nothing_to_approve";
-    if (kind.startsWith("conversation_deletion_scheduled")) {
+    if (
+      kind === "memory_secrets_found" ||
+      kind.startsWith("conversation_deletion_scheduled")
+    ) {
       return "already_settled";
     }
     return null;
