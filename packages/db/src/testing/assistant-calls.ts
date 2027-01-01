@@ -1,7 +1,7 @@
 // Test fixtures only: a worker on a person's session with the assistant, or
 // with an agent, and the calls it makes to a connected server.
 import { randomUUID } from "node:crypto";
-import type { WorkerGateway } from "@werft-ai/platform";
+import { createMcpConnections, type WorkerGateway } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
 import {
   createPostgresMcpConfirmStore,
@@ -23,13 +23,17 @@ import { claimLaunch } from "./sessions.ts";
 import { testSessionCatalog } from "./spec-pins.ts";
 
 /** A gateway that judges calls to connected and built-in servers. */
-export const callGateway = (db: Database) =>
-  testWorkerGateway(db, testSessionCatalog(), {
+export const callGateway = (db: Database) => {
+  const store = createPostgresWorkspaceMcpEgressStore(db);
+  return testWorkerGateway(db, testSessionCatalog(), {
     pending: createPostgresWorkerPendingStore(db),
     workspaceMcp: {
-      store: createPostgresWorkspaceMcpEgressStore(db),
-      credentialFor: async () => ({ kind: "none" }),
-      tools: async () => ({ refused: null, shared: false }),
+      store,
+      connections: createMcpConnections({
+        facts: store,
+        credentialFor: async () => ({ kind: "none" }),
+        tools: async () => ({ refused: null, shared: false }),
+      }),
       confirms: {
         store: createPostgresMcpConfirmStore(db),
         authorization: databasePolicy(db),
@@ -40,6 +44,7 @@ export const callGateway = (db: Database) =>
       tools: ["get_status"],
     },
   });
+};
 
 /**
  * A worker on a person's session, with one connected server, `notes`: its

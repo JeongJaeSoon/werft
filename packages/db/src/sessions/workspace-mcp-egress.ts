@@ -17,6 +17,7 @@ import {
   type McpCallRefusalRecord,
   type McpRefusalCap,
   type McpRefusedResult,
+  mcpConnectionServes,
   mcpToolKind,
   type SessionMcpServersReader,
   type SessionPlaceOf,
@@ -32,6 +33,7 @@ import {
   type WorkspaceMcpServerRefusalRecord,
   type WorkspaceMcpSessionState,
   type WorkspaceMcpToolBlocker,
+  workspaceAccountServes,
   workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
 import { and, eq, inArray } from "drizzle-orm";
@@ -77,7 +79,7 @@ import { mentionIdOf } from "./request-places.ts";
 import {
   allowedBeforeConnecting,
   ownAccountHolder,
-  sessionMcpAudience,
+  sessionMcpPlace,
   userSubjectOf,
 } from "./session-mcp-audience.ts";
 import { serversAllowedInThread } from "./thread-attachment.ts";
@@ -682,12 +684,12 @@ export function createPostgresWorkspaceMcpEgressStore(
         holderId === null
           ? null
           : await ownConnectionOf(db, started.id, userSubjectOf(holderId));
-      const audience =
+      const askedBy = cause?.kind ?? null;
+      const place =
         agentConnection === null && holderConnection === null
           ? null
-          : await sessionMcpAudience(db, answered, {
+          : await sessionMcpPlace(db, answered, {
               ...where,
-              routine: cause?.kind === "routine",
               cause,
               askedInside: () =>
                 attemptAskedInside(
@@ -699,12 +701,12 @@ export function createPostgresWorkspaceMcpEgressStore(
             });
       const holdsOwn =
         holderId !== null &&
-        audience?.kind === "personal" &&
+        mcpConnectionServes("user", { place, askedBy, guests: "unknown" }) &&
         (await ownAccountHolder(db, workspaceId, input.sessionId, ran)) ===
           holderId &&
         ((await serversAllowedInThread(db, input.sessionId))?.has(started.id) ??
           true);
-      // One to be signed in to again is as none (`usedMcpConnection`).
+      // One to be signed in to again is as none (`McpConnectionFacts`).
       const persons =
         holdsOwn &&
         holderConnection?.state === "active" &&
@@ -760,12 +762,12 @@ export function createPostgresWorkspaceMcpEgressStore(
           row === undefined
             ? null
             : {
-                // The assistant calls with its person's own account or none:
-                // only a server that takes no account is there without one.
-                state:
-                  session.ofAssistant && row.authKind !== "none"
-                    ? "none"
-                    : (row.state ?? "none"),
+                state: workspaceAccountServes({
+                  assistant: session.ofAssistant,
+                  authKind: row.authKind,
+                })
+                  ? (row.state ?? "none")
+                  : "none",
                 generation: row.generation ?? 0,
               },
         authKind: row?.authKind ?? "none",
@@ -788,7 +790,8 @@ export function createPostgresWorkspaceMcpEgressStore(
                 ...callableOn(persons),
               },
         ownAccountUnused,
-        audience,
+        place,
+        askedBy,
         ...callableTools(started, row, by),
         turnId,
         requesterSlackKind,

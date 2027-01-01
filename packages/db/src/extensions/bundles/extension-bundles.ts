@@ -648,38 +648,13 @@ async function registerRepositoryVersion(
     await tx.insert(skillGitSources).values({
       workspaceId,
       name,
-      connectionId: repository.connectionId,
-      installationId: repository.installationId,
-      access: repository.access,
-      repositoryId: repository.repositoryId,
-      repository: repository.repository,
       path: skill.path,
-      ref: git.location.ref,
       // Never true for a repository's skill: the daily pass and the
       // auto-approve of a host from before repositories read this column.
       syncEnabled: false,
       repositorySourceId: repository.id,
       createdBy: by,
     });
-  } else {
-    // A restored repository may read through another connection, and a ref
-    // change moves every skill of it.
-    await tx
-      .update(skillGitSources)
-      .set({
-        connectionId: repository.connectionId,
-        installationId: repository.installationId,
-        access: repository.access,
-        repository: repository.repository,
-        ref: git.location.ref,
-        updatedAt: DB_NOW,
-      })
-      .where(
-        and(
-          eq(skillGitSources.workspaceId, workspaceId),
-          eq(skillGitSources.name, name),
-        ),
-      );
   }
   const [inserted] = await tx
     .insert(extensionBundles)

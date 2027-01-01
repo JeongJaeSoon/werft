@@ -5,6 +5,10 @@ import {
   type WorkerCapabilities,
 } from "@werft-ai/contracts";
 import {
+  createMcpConnections,
+  usedConnectionMark,
+} from "../access-control/index.ts";
+import {
   type SessionWorkspaceMcp,
   workspaceMcpBinding,
 } from "../catalog/bindings.ts";
@@ -12,7 +16,6 @@ import type { WorkerPendingStore } from "../sessions/ports/pending-requests.ts";
 import { testBinding, testCatalog } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
 import { openTools } from "../testing/session-tools.ts";
-import { usedConnectionMark } from "./mcp-egress/mcp-connection.ts";
 import type {
   McpCallRefusalRecord,
   McpEgressStore,
@@ -458,7 +461,8 @@ describe("the MCP egress route of a workspace server", () => {
     authKind: "bearer",
     agentConnection: null,
     personConnection: null,
-    audience: null,
+    place: null,
+    askedBy: null,
     tools: ["mcp__docs__search"],
     toolBlocks: {},
     turnId: null,
@@ -511,10 +515,13 @@ describe("the MCP egress route of a workspace server", () => {
         ...(privateUpstream === undefined ? {} : { privateUpstream }),
         workspaceMcp: {
           store: workspaceStore,
-          tools: openTools,
-          credentialFor: async () => ({
-            kind: "bearer",
-            token: "example-workspace-value",
+          connections: createMcpConnections({
+            facts: workspaceStore,
+            tools: openTools,
+            credentialFor: async () => ({
+              kind: "bearer",
+              token: "example-workspace-value",
+            }),
           }),
         },
       },
@@ -645,7 +652,8 @@ describe("a workspace server's own refusal, reported by the egress proxy", () =>
     authKind: "bearer",
     agentConnection: null,
     personConnection: null,
-    audience: null,
+    place: null,
+    askedBy: null,
     tools: ["mcp__docs__search"],
     toolBlocks: {},
     turnId: "7",
@@ -686,8 +694,11 @@ describe("a workspace server's own refusal, reported by the egress proxy", () =>
       {
         workspaceMcp: {
           store: workspaceStore,
-          tools: openTools,
-          credentialFor: async () => null,
+          connections: createMcpConnections({
+            facts: workspaceStore,
+            tools: openTools,
+            credentialFor: async () => null,
+          }),
         },
       },
     );

@@ -11,7 +11,9 @@ import {
 import { releaseIn } from "../apps/control-host/src/testing/releases.ts";
 import {
   type AccessCase,
+  type AskedBy,
   CASES,
+  CONNECTIONS_BY_ASKER,
   type Connection,
   type Folder,
   OUTGOING,
@@ -26,6 +28,7 @@ import {
   scopesForRole,
 } from "../packages/contracts/src/index.ts";
 import { createPostgresSessionShareStore } from "../packages/db/src/access-control/session-shares.ts";
+import { accountsUsedIn } from "../packages/db/src/extensions/mcp/agent-workspace-mcp.ts";
 import { createHandoffConfirmationStore } from "../packages/db/src/handoffs/handoff-confirmations.ts";
 import {
   createPostgresEgressForwardRead,
@@ -40,6 +43,7 @@ import {
   placedBundle,
 } from "../packages/db/src/sessions/egress-destinations.ts";
 import { memoryNow } from "../packages/db/src/sessions/memory-turns.ts";
+import { runningMcpTurn } from "../packages/db/src/sessions/session-mcp-audience.ts";
 import { slackSessionPlaceParticipation } from "../packages/db/src/surface/session-slack-place.ts";
 import { createPostgresThreadPostStore } from "../packages/db/src/surface/thread-posts.ts";
 import { managedAllAlong } from "../packages/db/src/testing/fixture-team.ts";
@@ -50,6 +54,7 @@ import {
   releaseAgent,
   sessionPinColumns,
 } from "../packages/db/src/testing/spec-pins.ts";
+import { createMcpConnections } from "../packages/platform/src/access-control/index.ts";
 import { createAgentPublicWebReadService } from "../packages/platform/src/agents/agent-public-web-read.ts";
 import { workspaceMcpToolBlocker } from "../packages/platform/src/catalog/mcp-tool-decision.ts";
 import { createApiConnectionService } from "../packages/platform/src/extensions/api-connections/service.ts";
@@ -84,6 +89,7 @@ const startServers = {
 
 let client: PGlite;
 let db: Database;
+let statements = 0;
 let releaseId: string;
 let agentId: string;
 let giver: { releaseId: string; agentId: string };
@@ -99,7 +105,14 @@ let chosenTeam: string;
 
 beforeAll(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as Database;
+  db = drizzle(client, {
+    schema,
+    logger: {
+      logQuery: () => {
+        statements += 1;
+      },
+    },
+  }) as unknown as Database;
   releaseId = await releaseIn(db, WORKSPACE);
   agentId = (await releaseAgent(db, releaseId)).agentId;
   const member = async (role: "member" | "owner" = "member") =>
@@ -364,15 +377,19 @@ async function chosen(scope: "people" | "team") {
   return made;
 }
 
+const dms = new Map<string, string>();
 async function dm(starter: string) {
-  const conversationId = randomUUID();
-  await db.insert(schema.conversations).values({
-    id: conversationId,
-    workspaceId: WORKSPACE,
-    agentId,
-    kind: "dm",
-    personUserId: starter,
-  });
+  const conversationId = dms.get(starter) ?? randomUUID();
+  if (!dms.has(starter)) {
+    dms.set(starter, conversationId);
+    await db.insert(schema.conversations).values({
+      id: conversationId,
+      workspaceId: WORKSPACE,
+      agentId,
+      kind: "dm",
+      personUserId: starter,
+    });
+  }
   return session({
     scope: "private",
     starter,
@@ -668,15 +685,8 @@ async function goesOutOn({ id, attemptId }: Session) {
   let used = null as Connection | null;
   const refusals: string[] = [];
   const store = createPostgresWorkspaceMcpEgressStore(db);
-  const decision = await createWorkspaceMcpEgress({
-    store: {
-      ...store,
-      recordRefusal: async (record) => {
-        refusals.push(String(record.result.reason));
-        return record.id;
-      },
-      recordCall: async () => "recorded",
-    },
+  const connections = createMcpConnections({
+    facts: store,
     tools,
     agentAccount: {
       guestsIn: async (_workspace, _agent, channelId) =>
@@ -692,6 +702,17 @@ async function goesOutOn({ id, attemptId }: Session) {
       used = subject.kind === "user" ? "mine" : subject.kind;
       return { kind: "none" };
     },
+  });
+  const decision = await createWorkspaceMcpEgress({
+    store: {
+      ...store,
+      recordRefusal: async (record) => {
+        refusals.push(String(record.result.reason));
+        return record.id;
+      },
+      recordCall: async () => "recorded",
+    },
+    connections,
   })({ sessionId: id, attemptId }, {
     server: SERVER.name,
     registeredUpstream: true,
@@ -874,6 +895,172 @@ test.each(everyCase)(
   30_000,
 );
 
+/** The sessions of `CONNECTIONS_BY_ASKER`, each asked for by its starter. */
+const ASKED_PLACES: Record<string, () => Promise<Session>> = {
+  "mine.inside": () => web("private", people.inside),
+  "mine.outside": () => web("private", people.outside),
+  "dm.inside": () => dm(people.inside),
+  "team.inside": () => web("workspace", people.inside),
+  "team.outside": () => web("workspace", people.outside),
+  "chosen.people": () => chosen("people"),
+  "public_channel.account_on": () => inPublic({ agentAccount: true }),
+  "public_channel.account_off": () => inPublic({ agentAccount: false }),
+  "public_channel.account_paused": () =>
+    inPublic({ agentAccount: true, agentAccountGuestPausedAt: new Date() }),
+  "public_channel.guest": () => inPublic({ agentAccount: true }, true),
+  "private_channel.account_on": () => inPrivate(true),
+  "shared_channel.tools_on": () =>
+    inPublic({ externalShared: true, sharedTools: true, agentAccount: true }),
+  "shared_channel.tools_off": () =>
+    inPublic({ externalShared: true, agentAccount: true }),
+};
+
+async function keyOf(maker: string) {
+  const id = randomUUID();
+  await db.insert(schema.apiKeys).values({
+    id,
+    keyHash: Buffer.from(id),
+    ownerId: WORKSPACE,
+    workspaceId: WORKSPACE,
+    kind: "personal",
+    createdByUserId: maker,
+  });
+  return { requesterKind: "api_key", requesterId: id, requesterAuth: null };
+}
+
+const writtenBy = (id: string) => ({
+  textAuthors: [{ kind: "user", id }] as never,
+});
+
+/** What the running turn holds of whose request it is, or the turn after it. */
+const ASKED: Record<AskedBy, (of: Session) => Promise<Session>> = (() => {
+  const as =
+    (
+      turn: (
+        of: Session,
+      ) =>
+        | Partial<typeof schema.turns.$inferInsert>
+        | Promise<Partial<typeof schema.turns.$inferInsert>>,
+    ) =>
+    async (of: Session) => {
+      await db
+        .update(schema.turns)
+        .set(await turn(of))
+        .where(eq(schema.turns.sessionId, of.id));
+      return of;
+    };
+  return {
+    starter: async (of) => of,
+    inside: as(() => byPerson(people.added)),
+    outside: as(() => byPerson(people.other)),
+    words_inside: as(() => writtenBy(people.added)),
+    words_outside: as(() => writtenBy(people.other)),
+    guest: as(() => ({
+      ...byMember(people.other),
+      requesterAuth: {
+        ...byMember(people.other).requesterAuth,
+        slack_user_kind: "guest",
+      },
+    })),
+    key_inside: as(() => keyOf(people.inside)),
+    key_outside: as(() => keyOf(people.other)),
+    routine: as(() => ({
+      requesterKind: "routine",
+      requesterId: randomUUID(),
+      requesterAuth: null,
+    })),
+    github_comment: as(({ starter }) => ({
+      requesterKind: "agent",
+      requesterId: agentId,
+      requesterAuth: {
+        method: "github_mention",
+        mention_id: randomUUID(),
+        root: {
+          requester_kind: "user",
+          requester_id: starter,
+          requester_auth: byPerson(starter ?? "").requesterAuth,
+          via: [],
+        },
+      },
+    })),
+    agent_itself: (of) =>
+      nextTurn(
+        of,
+        2,
+        { requesterKind: "agent", requesterId: agentId, requesterAuth: null },
+        of.attemptId,
+      ),
+  };
+})();
+
+/** Whose accounts the running turn's tools are listed by, in order. */
+async function listedFor({ id, attemptId }: Session): Promise<Connection[]> {
+  const [row] = await db
+    .select()
+    .from(schema.sessions)
+    .where(eq(schema.sessions.id, id));
+  if (row === undefined) throw new Error("no session");
+  const used = await accountsUsedIn(
+    db,
+    releaseId,
+    null,
+    runningMcpTurn(db, slackSessionPlaceParticipation, row, attemptId),
+  );
+  return (used.get(SERVER.id) ?? []).map((account) =>
+    account === "own" ? "mine" : account,
+  );
+}
+
+test.each(
+  Object.entries(CONNECTIONS_BY_ASKER).flatMap(([place, askers]) =>
+    (Object.entries(askers) as [AskedBy, readonly Connection[]][]).map(
+      ([asker, expected]) => [place, asker, expected] as const,
+    ),
+  ),
+)(
+  "%s, asked by %s",
+  async (place, asker, expected) => {
+    const made = await ASKED_PLACES[place]?.();
+    if (made === undefined) throw new Error("no such place");
+    const asked = await ASKED[asker](made);
+    expect(await connectionsOf(asked)).toEqual([...expected]);
+    // The tools a turn is listed are those of the same accounts. It asks Slack
+    // nothing, and lists them where the call itself is then refused.
+    if (expected.length > 0 && place !== "public_channel.guest") {
+      expect(await listedFor(asked)).toEqual([...expected]);
+    }
+  },
+  30_000,
+);
+
+/** The statements one call takes, until its credential is asked for. */
+const STATEMENTS: Record<string, number> = {
+  "mine.inside": 34,
+  "mine.outside": 34,
+  "dm.inside": 36,
+  "team.inside": 29,
+  "team.outside": 29,
+  "chosen.people": 25,
+  "public_channel.account_on": 30,
+  "public_channel.account_off": 28,
+  "public_channel.account_paused": 28,
+  "public_channel.guest": 30,
+  "private_channel.account_on": 30,
+  "shared_channel.tools_on": 28,
+  "shared_channel.tools_off": 28,
+};
+
+test("a call reads the database as often as written down, which only goes down", async () => {
+  const counted: Record<string, number> = {};
+  for (const [place, made] of Object.entries(ASKED_PLACES)) {
+    const of = await made();
+    statements = 0;
+    await goesOutOn(of);
+    counted[place] = statements;
+  }
+  expect(counted).toEqual(STATEMENTS);
+}, 30_000);
+
 test("the agent's account is not used once someone outside spoke, though someone inside started it", async () => {
   for (const scope of ["private", "workspace"] as const) {
     const made = await web(scope, people.inside);
@@ -891,6 +1078,79 @@ test("the agent's account is not used once someone outside spoke, though someone
       "workspace",
     ]);
   }
+});
+
+test("what changes while a turn runs holds from its next call on: a guest who joins, an allow taken back, a person who left, a server turned off", async () => {
+  const at = await channel("public_channel", { agentAccount: true });
+  const inChannel = await inThread(at, "workspace");
+  expect((await goesOutOn(inChannel)).used).toBe("agent");
+  await db
+    .update(schema.slackChannelMemberCache)
+    .set({ memberIds: ["U1", "U2"] })
+    .where(eq(schema.slackChannelMemberCache.channelId, at.channelId));
+  expect((await goesOutOn(inChannel)).used).toBe("workspace");
+
+  // Opened from the channel's thread, for its person alone.
+  const own = await web("private", people.added);
+  const threadTs = "200.1";
+  await db.insert(schema.threadPersonalSessions).values({
+    sessionId: own.id,
+    workspaceId: WORKSPACE,
+    agentId,
+    installationId,
+    channelId: at.channelId,
+    threadTs,
+    requesterUserId: people.added,
+    postMode: "allow",
+  });
+  const choose = (chosen: "allow" | "decline", turnSequence: number) =>
+    db.insert(schema.mcpAccountAsks).values({
+      id: randomUUID(),
+      workspaceId: WORKSPACE,
+      agentId,
+      serverId: SERVER.id,
+      sessionId: inChannel.id,
+      turnSequence,
+      requesterUserId: people.added,
+      requesterSlackUserId: "UADDED",
+      slackTeamId: TEAM,
+      slackChannelId: at.channelId,
+      slackThreadTs: threadTs,
+      offered: ["allow", "decline"],
+      state: "chosen",
+      chosen,
+      remember: false,
+      openedAt: new Date(),
+      expiresAt: new Date(Date.now() + 60_000),
+      chosenAt: new Date(Date.now() + turnSequence * 1_000),
+    });
+  expect((await goesOutOn(own)).used).toBe("agent");
+  await choose("allow", 1);
+  expect((await goesOutOn(own)).used).toBe("mine");
+  await choose("decline", 2);
+  expect((await goesOutOn(own)).used).toBe("agent");
+
+  const mine = await web("private", people.added);
+  expect((await goesOutOn(mine)).used).toBe("mine");
+  const left = (disabledAt: Date | null) =>
+    db
+      .update(schema.memberships)
+      .set({ disabledAt })
+      .where(eq(schema.memberships.userId, people.added));
+  await left(new Date());
+  expect((await goesOutOn(mine)).used).toBe("workspace");
+  await left(null);
+  expect((await goesOutOn(mine)).used).toBe("mine");
+
+  await db
+    .insert(schema.agentWorkspaceMcpServersOff)
+    .values({ agentId, workspaceId: WORKSPACE, serverId: SERVER.id });
+  expect(await goesOutOn(mine)).toEqual({
+    used: null,
+    refused: "workspace_server_unavailable",
+  });
+  await db.delete(schema.agentWorkspaceMcpServersOff);
+  expect((await goesOutOn(mine)).used).toBe("mine");
 });
 
 test("no guest and no one of another organization calls an agent in Slack, even where the workspace let guests before", async () => {

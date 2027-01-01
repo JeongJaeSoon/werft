@@ -3,8 +3,8 @@ import { and, asc, eq, notExists, sql } from "drizzle-orm";
 import { agentsByUse, agentsNamedTo, usingAgent } from "../../agents/index.ts";
 import type { Database } from "../../queries.ts";
 import {
+  agentMcpServerSettings,
   agents,
-  agentWorkspaceMcpServersOff,
   workspaceMcpServers,
 } from "../../schema.ts";
 import { notDeleted } from "../../soft-delete.ts";
@@ -35,14 +35,12 @@ export async function agentsUsingWorkspaceMcp(
           notExists(
             db
               .select({ one: sql`1` })
-              .from(agentWorkspaceMcpServersOff)
+              .from(agentMcpServerSettings)
               .where(
                 and(
-                  eq(agentWorkspaceMcpServersOff.agentId, agents.id),
-                  eq(
-                    agentWorkspaceMcpServersOff.serverId,
-                    workspaceMcpServers.id,
-                  ),
+                  eq(agentMcpServerSettings.agentId, agents.id),
+                  eq(agentMcpServerSettings.serverId, workspaceMcpServers.id),
+                  eq(agentMcpServerSettings.state, "off"),
                 ),
               ),
           ),

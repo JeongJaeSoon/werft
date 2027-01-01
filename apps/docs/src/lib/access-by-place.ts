@@ -215,6 +215,86 @@ export const CASES = Object.entries(PLACES).flatMap(([place, cases]) =>
   })),
 );
 
+/** Whose request a turn runs, or whose words it was given besides. */
+export type AskedBy =
+  | "starter"
+  | "inside"
+  | "outside"
+  | "words_inside"
+  | "words_outside"
+  | "guest"
+  | "key_inside"
+  | "key_outside"
+  | "routine"
+  | "github_comment"
+  | "agent_itself";
+
+const NONE = [] as const;
+const SHARED = ["workspace"] as const;
+const AGENT = ["agent", "workspace"] as const;
+const OWN = ["mine", "agent", "workspace"] as const;
+const OWN_NOT_AGENT = ["mine", "workspace"] as const;
+
+const ASKED_IN_MINE = {
+  starter: OWN,
+  inside: AGENT,
+  outside: SHARED,
+  words_inside: AGENT,
+  words_outside: SHARED,
+  guest: NONE,
+  key_inside: AGENT,
+  key_outside: SHARED,
+  routine: AGENT,
+  github_comment: AGENT,
+  agent_itself: OWN,
+} as const;
+const ASKED_IN_TEAM = {
+  ...ASKED_IN_MINE,
+  starter: AGENT,
+  agent_itself: AGENT,
+} as const;
+const everyone = (connections: readonly Connection[]) =>
+  ({
+    starter: connections,
+    inside: connections,
+    outside: connections,
+    words_inside: connections,
+    words_outside: connections,
+    guest: NONE,
+    key_inside: connections,
+    key_outside: connections,
+    routine: connections,
+    github_comment: connections,
+    agent_itself: connections,
+  }) as const;
+
+/**
+ * The connections of a call, by where its session answers and whose request
+ * the turn is: finer than the page prints, and written by hand as the rest.
+ */
+export const CONNECTIONS_BY_ASKER: Record<
+  string,
+  Readonly<Record<AskedBy, readonly Connection[]>>
+> = {
+  "mine.inside": ASKED_IN_MINE,
+  "mine.outside": {
+    ...everyone(SHARED),
+    starter: OWN_NOT_AGENT,
+    agent_itself: OWN_NOT_AGENT,
+  },
+  "dm.inside": ASKED_IN_MINE,
+  "team.inside": ASKED_IN_TEAM,
+  "team.outside": everyone(SHARED),
+  "chosen.people": everyone(SHARED),
+  "public_channel.account_on": everyone(AGENT),
+  "public_channel.account_off": everyone(SHARED),
+  "public_channel.account_paused": everyone(SHARED),
+  "public_channel.guest": everyone(SHARED),
+  "private_channel.account_on": everyone(AGENT),
+  "shared_channel.tools_on": everyone(SHARED),
+  "shared_channel.tools_off": everyone(NONE),
+};
+
 /** What happens to something on its way out, and who may change that. */
 export const OUTGOING = {
   reply: { happens: "goes", changedBy: null },

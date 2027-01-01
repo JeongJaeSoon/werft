@@ -20,7 +20,7 @@ import {
   testKeyStore,
   withTestPeople,
 } from "./test-support/bearer.ts";
-import { stringLiteralsIn } from "./test-support/string-literals.ts";
+import { servedIn, stringLiteralsIn } from "./test-support/string-literals.ts";
 
 // Each route belongs to the test file named after the file that registers
 // its handler: a handler file x.ts that names an operationId owns that route
@@ -102,17 +102,14 @@ const ROUTE_OF_OPERATION = new Map<string, string>(
   ]),
 );
 
-const OPENAPI_DECLARATIONS = join(import.meta.dir, "openapi.ts");
-
 const EXCEPTED = new Set(Object.values(ROUTE_ERROR_EXCEPTIONS).flat());
 
 function routesNamedByHandler(testFile: string): string[] {
   const path = join(import.meta.dir, testFile.replace(/\.test\.ts$/, ".ts"));
-  // openapi.ts names every operationId and registers none.
-  if (path === OPENAPI_DECLARATIONS || !existsSync(path)) return [];
+  if (!existsSync(path)) return [];
   const routes = new Set<string>();
   // A name in a type registers nothing, so only value literals count.
-  for (const text of stringLiteralsIn(path)) {
+  for (const text of [...stringLiteralsIn(path), ...servedIn(path)]) {
     const route = ROUTE_OF_OPERATION.get(text);
     if (route && !EXCEPTED.has(route)) routes.add(route);
   }
@@ -154,26 +151,29 @@ type Operation = {
   authenticated: boolean;
 };
 
-const OPERATIONS: Operation[] = Object.entries(
-  buildOpenApiDocument().paths,
-).flatMap(([path, operations]) =>
-  Object.entries(operations).map(([method, operation]) => {
-    const { responses, security } = operation as {
-      responses: object;
-      security?: unknown[];
-    };
-    return {
-      route: `${method.toUpperCase()} ${path}`,
-      pattern: new RegExp(
-        `^${method.toUpperCase()} ${path.replace(/\{\w+\}/g, "[^/]+")}$`,
-      ),
-      errors: Object.keys(responses)
-        .map(Number)
-        .filter((status) => status >= 400),
-      authenticated: (security?.length ?? 0) > 0,
-    };
-  }),
-);
+const OPERATIONS: Operation[] = Object.entries(buildOpenApiDocument().paths)
+  .flatMap(
+    ([path, operations]) =>
+      Object.entries(operations).map(([method, operation]) => {
+        const { responses, security } = operation as {
+          responses: object;
+          security?: unknown[];
+        };
+        return {
+          route: `${method.toUpperCase()} ${path}`,
+          pattern: new RegExp(
+            `^${method.toUpperCase()} ${path.replace(/\{\w+\}/g, "[^/]+")}$`,
+          ),
+          errors: Object.keys(responses)
+            .map(Number)
+            .filter((status) => status >= 400),
+          authenticated: (security?.length ?? 0) > 0,
+        };
+      }),
+    // `/teams/mine` also matches `/teams/{id}`: the path with fewer parameters is
+    // the one that answers.
+  )
+  .sort((a, b) => a.route.split("{").length - b.route.split("{").length);
 
 // What the app answers around a handler: the error hook everywhere, the
 // auth middleware on authenticated routes, the body deadline and the cookie

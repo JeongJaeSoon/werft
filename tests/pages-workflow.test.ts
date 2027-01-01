@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
-  existsSync,
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -114,13 +115,48 @@ describe("pages.yml", () => {
   test("assembles the site with the script ci.yml uses", () => {
     const runs = (jobs: typeof pages.jobs, name: string) =>
       (jobs[name]?.steps ?? []).map((step) => step.run ?? "").join("\n");
-    expect(runs(pages.jobs, "deploy")).toContain(
-      "scripts/pages-site.sh docs-out _site",
-    );
-    expect(runs(ci.jobs, "docs")).toContain(
-      "scripts/pages-site.sh apps/docs/out _site",
-    );
-    expect(existsSync(join(root, "scripts/pages-site.sh"))).toBe(true);
+    for (const { jobs } of [pages, ci])
+      expect(runs(jobs, "docs")).toMatch(
+        /bun(-install\.sh| install) --frozen-lockfile[\s\S]*scripts\/pages-site\.sh apps\/docs\/out _site/,
+      );
+  });
+
+  test("deploys the site the docs job assembled", () => {
+    const artifact = (job: string, action: string) =>
+      pages.jobs[job]?.steps?.find((s) => s.uses?.startsWith(action))?.with;
+    const up = artifact("docs", "actions/upload-artifact@");
+    expect(up).toMatchObject({ path: "_site", "if-no-files-found": "error" });
+    expect(artifact("deploy", "actions/download-artifact@")).toEqual({
+      name: up?.name ?? "",
+      path: "_site",
+    });
+    expect(artifact("deploy", "actions/upload-pages-artifact@")).toEqual({
+      path: "_site",
+    });
+  });
+
+  test.each([
+    ["missing", undefined],
+    ["empty", ""],
+    ["without an API", '{"openapi":"3.1.0","paths":{}}'],
+  ])("no site is assembled from a specification that is %s", (_, spec) => {
+    const work = mkdtempSync(join(tmpdir(), "pages-site-"));
+    try {
+      cpSync(join(root, "docs/api"), join(work, "docs/api"), {
+        recursive: true,
+      });
+      mkdirSync(join(work, "docs-out"));
+      if (spec !== undefined)
+        writeFileSync(join(work, "docs/openapi.json"), spec);
+      const run = Bun.spawnSync(
+        ["bash", join(root, "scripts/pages-site.sh"), "docs-out", "_site"],
+        { cwd: work },
+      );
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr.toString()).toContain("::error::docs/openapi.json");
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
   });
 
   test("the assembled site holds the specification the API reference reads", () => {

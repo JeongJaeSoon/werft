@@ -5,6 +5,7 @@ linker = "hoisted"
 preload = [
   "./tests/support/memory-limit.ts",
   "./tests/support/temp-root.ts",
+  "./tests/support/generate-api.ts",
   "./tests/support/run-end.ts",
   "./tests/support/allow-unguarded-test-engine.ts",
   "./packages/db/src/testing/pglite-release.ts",
