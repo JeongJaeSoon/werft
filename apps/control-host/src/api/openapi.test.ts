@@ -799,6 +799,7 @@ describe("OpenAPI document", () => {
         "/v1/routines/{id}/channels",
         "/v1/routines/{id}/instructions",
         "/v1/routines/{id}/run",
+        "/v1/agents/{id}/dm",
         "/v1/agents/{id}/dm/messages",
         "/v1/agents/{id}/dm/messages/{message_id}/mirror",
         "/v1/agents/{id}/dm/messages/{message_id}/move",

@@ -114,6 +114,262 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
     expect(page.items.some((row) => "renamed" in row)).toBe(false);
   });
 
+  test("a revoked token's receipt says its server and end, and only what no one asked for is automatic", async () => {
+    const ownerId = await workspace();
+    const written = (
+      operation: string,
+      result: Record<string, unknown>,
+      actor: (typeof receipts.$inferInsert)["actor"] = null,
+    ) =>
+      receipt(ownerId, {
+        operation,
+        targetRef: { resource: { kind: "workspace", id: ownerId } },
+        result,
+        actor,
+      });
+    const person = { ...byAgent(randomUUID()), agent_id: null };
+    const ended = { server_id: randomUUID(), subject: "workspace" };
+    const ids = [
+      await written("revoke_mcp_token", {
+        ...ended,
+        name: "linear",
+        outcome: "gave_up",
+      }),
+      // The server's row was gone.
+      await written("revoke_mcp_token", {
+        ...ended,
+        name: "",
+        outcome: "revoked",
+      }),
+      await written("register_extension", { by: "env_import" }),
+      await written("register_extension", { by: "env_import" }, person),
+      // Such as an operator's command: who did it is not on record.
+      await written("revoke_execution", { outcome: "stopped" }),
+    ];
+    const { items } = await createPostgresAuditLogReader(db).page(
+      ownerId,
+      {},
+      undefined,
+      10,
+    );
+    const rows = new Map(items.map((row) => [row.id, row]));
+    for (const row of items) auditEventSchema.parse(row);
+    expect(ids.map((id) => rows.get(id)?.token_revocation)).toEqual([
+      { server: "linear", outcome: "gave_up" },
+      { server: null, outcome: "revoked" },
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(ids.map((id) => rows.get(id)?.automatic)).toEqual([
+      true,
+      true,
+      true,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  const own = (operation: string, result: Record<string, unknown> = {}) =>
+    [operation, result] as const;
+  const from = (kind: string, user: string | null = null) => ({
+    kind,
+    user_id: user,
+  });
+  const synced = (kind: string, user: string | null = null) => ({
+    by: "sync",
+    git: { trigger: from(kind, user) },
+  });
+
+  test("what a check someone asked for wrote is that person's, in the list, its count and its filter", async () => {
+    const ownerId = await workspace();
+    const person = randomUUID();
+    const other = randomUUID();
+    const write = (
+      [operation, result]: ReturnType<typeof own>,
+      actor: (typeof receipts.$inferInsert)["actor"] = null,
+    ) =>
+      receipt(ownerId, {
+        operation,
+        targetRef: { resource: { kind: "workspace", id: ownerId } },
+        result,
+        actor,
+      });
+    const theirs = [
+      await write(own("register_extension", synced("manual", person))),
+      // Whatever the kind says: someone asked.
+      await write(own("register_extension", synced("daily", person))),
+      await write(
+        own("approve_extension", {
+          by: "sync",
+          trigger: from("manual", person),
+        }),
+      ),
+      await write(
+        own("set_skill_repository_switch", {
+          by: "sync",
+          trigger: from("ref", person),
+        }),
+      ),
+    ];
+    const signedIn = {
+      ...byAgent(randomUUID()),
+      agent_id: null,
+      actor_user_id: other,
+    };
+    const notTheirs = [
+      await write(own("register_extension", synced("webhook"))),
+      // Who acted is on record, and is not who asked for a check.
+      await write(own("approve_extension", synced("manual", person)), signedIn),
+      await write(own("approve_extension", synced("manual", person)), {
+        ...signedIn,
+        actor_user_id: null,
+      }),
+      // Not a check's receipt.
+      await write(own("update_agent", { trigger: from("manual", person) })),
+    ];
+    const reader = createPostgresAuditLogReader(db);
+    const { items } = await reader.page(ownerId, {}, undefined, 20);
+    for (const row of items) auditEventSchema.parse(row);
+    const rows = new Map(items.map((row) => [row.id, row]));
+    expect(
+      [...theirs, ...notTheirs].map((id) => [
+        rows.get(id)?.actor.user_id,
+        rows.get(id)?.automatic,
+      ]),
+    ).toEqual([
+      ...theirs.map(() => [person, undefined]),
+      [null, true],
+      [other, undefined],
+      [null, undefined],
+      [null, undefined],
+    ]);
+    const filter = { actor_user_id: person };
+    const kept = await reader.page(ownerId, filter, undefined, 20);
+    expect(kept.items.map((row) => row.id).sort()).toEqual([...theirs].sort());
+    expect(await reader.count(ownerId, filter, 100)).toEqual({
+      decision: 0,
+      receipt: theirs.length,
+    });
+  });
+
+  describe("who a receipt without an actor is from", () => {
+    const marked = async (
+      [operation, result]: ReturnType<typeof own>,
+      actor: (typeof receipts.$inferInsert)["actor"] = null,
+    ) => {
+      const ownerId = await workspace();
+      await receipt(ownerId, {
+        operation,
+        targetRef: { resource: { kind: "workspace", id: ownerId } },
+        result,
+        actor,
+      });
+      const { items } = await createPostgresAuditLogReader(db).page(
+        ownerId,
+        {},
+        undefined,
+        10,
+      );
+      return items[0]?.automatic;
+    };
+    const named = (cases: readonly ReturnType<typeof own>[]) =>
+      cases.map((one) => [`${one[0]} ${JSON.stringify(one[1])}`, one] as const);
+
+    // A booked deletion still says who booked it, and that is not who ran it.
+    const booked = { scheduled_by: randomUUID() };
+    test.each(
+      named([
+        own("adjust_unknown_budget"),
+        own("archive_deleted_code_channel"),
+        own("create_egress_ca"),
+        own("defer_inactive_session"),
+        own("delete_conversation", booked),
+        own("delete_departed_memory"),
+        own("delete_inactive_session"),
+        own("delete_memory_again"),
+        own("enroll_conversation_runtime_token"),
+        own("expire_conversation_runtime_token"),
+        own("finish_disable_member"),
+        own("lock_login"),
+        own("note_slack_deactivation"),
+        own("purge_inactive_session"),
+        own("read_workspace_mcp_tools"),
+        own("refuse_egress"),
+        own("release_conversation_deletions"),
+        own("revoke_egress_token"),
+        own("revoke_mcp_token"),
+        own("rotate_egress_ca"),
+        own("register_extension", synced("webhook")),
+        own("register_extension", synced("daily")),
+        own("approve_extension", { by: "sync", trigger: from("webhook") }),
+        own("set_skill_repository_switch", {
+          by: "sync",
+          trigger: from("push"),
+        }),
+        own("set_skill_repository_switch", {
+          by: "sync",
+          trigger: from("daily"),
+        }),
+        own("register_extension", { by: "env_import" }),
+        own("resolve_unknown_budget", { by: "reconciler" }),
+        own("set_conversation_rollout", { by: "shadow_day" }),
+        own("set_conversation_rollout", { by: "answers_when_called" }),
+        own("share_session", { by: "scheduled_check" }),
+        own("share_session", { by: "slack_answer" }),
+        own("share_session", { by: "slack_event" }),
+        own("block_member", { via: "slack" }),
+        own("disable_member", { via: "slack" }),
+        own("disconnect_slack_system_app", { via: "slack" }),
+        own("unblock_member", { via: "slack" }),
+        own("set_primary_owner", { via: "upgrade" }),
+        own("add_team_member", { reason_code: "team_without_manager" }),
+        own("set_team_member_role", { reason_code: "team_without_manager" }),
+        own("set_repository_github_app", { pinned_by: "claim" }),
+        own("connect_monitoring", { from_environment: true }),
+      ]),
+    )("%s is the platform's, unless it names someone", async (_, one) => {
+      expect(await marked(one)).toBe(true);
+      const person = { ...byAgent(randomUUID()), agent_id: null };
+      expect(await marked(one, person)).toBeUndefined();
+    });
+
+    test.each(
+      named([
+        own("append_message"),
+        own("block_member", { via: "login_provider" }),
+        own("close"),
+        own("connect_monitoring", { from_environment: false }),
+        own("delete_slack_app"),
+        own("disable_member", { via: "login_provider" }),
+        own("disconnect_slack_system_app"),
+        own("enable_member", { via: "login_provider" }),
+        own("interject_look_around"),
+        own("interrupt"),
+        own("issue_password_reset", { by: "operator_cli" }),
+        own("pause"),
+        own("register_extension"),
+        own("register_extension", { by: "sync" }),
+        own("register_extension", synced("manual")),
+        own("register_extension", { ...synced("daily"), by: "someone" }),
+        own("approve_extension", { by: "sync" }),
+        own("set_skill_repository_switch", { by: "sync" }),
+        own("resolve_unknown_budget", { by: "operator_cli" }),
+        own("revoke_execution"),
+        own("set_password_login", { by: "operator_cli" }),
+        own("set_primary_owner", { via: "operator_cli" }),
+        own("set_repository_github_app", { pinned_by: "operator" }),
+        own("stop_archived_code_channel"),
+        own("unblock_member", { via: "password_reset" }),
+        own("unlink_company_account", { via: "login_provider" }),
+        // A mark of another operation tells nothing here.
+        own("update_agent", { via: "slack" }),
+      ]),
+    )("%s does not say", async (_, one) => {
+      expect(await marked(one)).toBeUndefined();
+    });
+  });
+
   const byAgent = (agentId: string) => ({
     principal: { kind: "user" as const, id: randomUUID() },
     actor_user_id: null,

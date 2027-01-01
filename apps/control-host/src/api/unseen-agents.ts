@@ -15,6 +15,7 @@ import { refuseDeletedAgents } from "./routes/agents/agents.ts";
  * for an agent that is not there.
  */
 export const JUDGED_BY_ITSELF: ReadonlySet<ApiOperationId> = new Set([
+  "readDmAgent",
   "listDmTopics",
   "readDmTopic",
   "listDmMessages",
@@ -35,6 +36,7 @@ export const JUDGED_BY_ITSELF: ReadonlySet<ApiOperationId> = new Set([
  * agent's.
  */
 export const ASSISTANT_OPERATIONS: ReadonlySet<ApiOperationId> = new Set([
+  "readDmAgent",
   "listDmTopics",
   "readDmTopic",
   "listDmMessages",

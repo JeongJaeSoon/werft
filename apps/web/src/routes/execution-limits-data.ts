@@ -233,7 +233,6 @@ export const SECTION_ROWS = {
     "storage",
   ],
   history: ["archive", "archiveMode"],
-  audit: ["auditExport"],
   clean: ["cleanup", "closeLinks"],
   programs: ["packageAge"],
   server: [

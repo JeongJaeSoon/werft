@@ -22,16 +22,17 @@ type Stop = NonNullable<Agent["emergency_stop"]>;
 type Kind = "stop" | "resume";
 type Stoppable = Pick<Agent, "id" | "name" | "status" | "emergency_stop">;
 
-/** Who stopped the agent, when and why. */
+/** Who stopped the agent, when and why; only when, where the stop says no more. */
 export function emergencyStopLine(
   t: ReturnType<typeof useI18n>["t"],
   locale: ReturnType<typeof useI18n>["locale"],
-  stop: Stop,
+  stop: Stop | Pick<Stop, "stopped_at">,
 ): ReactNode {
   const at = formatTableDateTime(stop.stopped_at, locale, {
     now: Date.now(),
     inSentence: true,
   });
+  if (!("reason" in stop)) return t("agent.estop.sessionLineAt", { at });
   return stop.stopped_by
     ? isolatedLine(t("agent.estop.by", { at }), {
         who: stop.stopped_by.name,

@@ -1,11 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { unwrap } from "@werft-ai/client";
-import type {
-  AgentListItem,
-  ListSessionsResponse,
-  SessionSummary,
-} from "@werft-ai/contracts";
+import type { ListSessionsResponse, SessionSummary } from "@werft-ai/contracts";
 import { ENDED_ADMISSION_STATES } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { shortSessionId } from "@werft-ai/react/components";
@@ -27,6 +23,7 @@ import { PanelRight, SquarePen } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { queryKeysOf } from "../api/queries.ts";
 import { useScopeReason } from "../auth/guard.tsx";
+import type { UsedAgent } from "../components/agent-state.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { NewConversation, startable } from "../components/new-conversation.tsx";
 import { SessionStateText } from "../components/session-state.tsx";
@@ -49,7 +46,7 @@ const sessionEnded = (session: SessionSummary) =>
  * the agent and what it remembers of them. `opener` is that button, and
  * `phoneOpener` the one for a phone's header line.
  */
-export function useDmPanel(agent: AgentListItem): {
+export function useDmPanel(agent: UsedAgent): {
   readonly opener: ReactNode;
   readonly phoneOpener: ReactNode;
   readonly panel: ReactNode;
@@ -116,7 +113,7 @@ function DmPanel({
   onUnsaved,
   leave,
 }: {
-  readonly agent: AgentListItem;
+  readonly agent: UsedAgent;
   readonly tab: DmPanelTab;
   readonly onTabChange: (tab: DmPanelTab) => void;
   /** Whether a file of the memory holds words that are not saved. */
@@ -211,7 +208,7 @@ function AgentSessions({
   agent,
   sessions,
 }: {
-  readonly agent: AgentListItem;
+  readonly agent: UsedAgent;
   readonly sessions: ReturnType<typeof useStartedSessions>;
 }) {
   const { t } = useI18n();

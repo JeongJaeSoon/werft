@@ -28,6 +28,7 @@ import {
   FieldError,
   FieldLabel,
   Input,
+  ModelMark,
   NativeSelect,
   NativeSelectOption,
   RefusalNote,
@@ -296,17 +297,20 @@ export function AgentModel({ detail, manages }: SettingsProps) {
     setting: TextSetting,
     label: string,
     value: string,
-    options: readonly { value: string; label: string }[],
-  ) =>
-    manages ? (
+    options: readonly { value: string; label: string; model?: string }[],
+  ) => {
+    if (!manages) return null;
+    const shown =
+      save.isPending && save.variables.setting === setting
+        ? save.variables.value
+        : value;
+    const model = options.find((option) => option.value === shown)?.model;
+    return (
       <NativeSelect
         aria-label={label}
+        mark={model && <ModelMark model={model} />}
         className="max-w-full sm:max-w-sm"
-        value={
-          save.isPending && save.variables.setting === setting
-            ? save.variables.value
-            : value
-        }
+        value={shown}
         aria-disabled={save.isPending || undefined}
         onChange={(event) => {
           if (!save.isPending)
@@ -319,7 +323,8 @@ export function AgentModel({ detail, manages }: SettingsProps) {
           </NativeSelectOption>
         ))}
       </NativeSelect>
-    ) : null;
+    );
+  };
   const models = card
     ? modelChoices(catalog.data?.items, connection, card.model)
     : [];
@@ -345,7 +350,12 @@ export function AgentModel({ detail, manages }: SettingsProps) {
               title={t("agentCard.model")}
               meta={
                 <>
-                  {manages ? null : current?.label}
+                  {manages ? null : (
+                    <span className="inline-flex min-w-0 items-center gap-2">
+                      <ModelMark model={card.model} />
+                      <span className="min-w-0">{current?.label}</span>
+                    </span>
+                  )}
                   {catalog.error ? (
                     <FieldError>
                       {t("agentCard.modelsFailed", {
@@ -367,8 +377,9 @@ export function AgentModel({ detail, manages }: SettingsProps) {
                 "model",
                 t("agentCard.model"),
                 modelKey(connection, card.model),
-                models.map(({ value, label, offered }) => ({
+                models.map(({ value, label, model, offered }) => ({
                   value,
+                  model,
                   label: offered ? label : uncataloged(label),
                 })),
               )}
@@ -378,7 +389,14 @@ export function AgentModel({ detail, manages }: SettingsProps) {
               description={t("agent.basic.judgmentHint")}
               meta={
                 <>
-                  {manages ? null : judging || t("agent.basic.judgmentSame")}
+                  {manages ? null : judging ? (
+                    <span className="inline-flex min-w-0 items-center gap-2">
+                      <ModelMark model={judging} />
+                      <span className="min-w-0">{judging}</span>
+                    </span>
+                  ) : (
+                    t("agent.basic.judgmentSame")
+                  )}
                   {unlisted(judges.find(({ model }) => model === judging)) ? (
                     <Warning>
                       {t("agentCard.judgmentModelUncatalogedWarning")}
@@ -396,6 +414,7 @@ export function AgentModel({ detail, manages }: SettingsProps) {
                   { value: "", label: t("agent.basic.judgmentSame") },
                   ...judges.map(({ model, offered }) => ({
                     value: model,
+                    model,
                     label: offered ? model : uncataloged(model),
                   })),
                 ],
@@ -484,6 +503,7 @@ function modelChoices(
     item.models.map((offered) => ({
       value: modelKey(item.id, offered),
       label: `${item.id} · ${offered}`,
+      model: offered,
       offered: true,
       current: modelKey(item.id, offered) === saved,
     })),
@@ -495,6 +515,7 @@ function modelChoices(
         {
           value: saved,
           label: connection ? `${connection} · ${model}` : model,
+          model,
           offered: false,
           current: true,
         },

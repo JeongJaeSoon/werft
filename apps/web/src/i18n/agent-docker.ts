@@ -3,7 +3,10 @@ import { DOCKER_ON_NOT_YET } from "@werft-ai/react/components";
 export const agentDockerKo = {
   "agent.docker.title": "Docker",
   "agent.docker.description":
-    "저장소의 설정 파일이 Docker를 켜면 허용할지 정합니다.",
+    "저장소의 .werft/config.yaml이 Docker를 켜면, 그 저장소만 위의 기본값 대신 전용 VM · Kata에서 실행합니다.",
+  "agent.docker.use": "Docker 사용",
+  "agent.docker.column.level": "격리 수준",
+  "agent.docker.waits": "시작하지 않고 기다림",
   "agent.docker.description.more":
     "켠 세션은 전용 VM에서 뜨고, 그 세션의 도구는 세션 자격을 읽을 수 있습니다. 진짜 키와 비밀 값은 세션 밖에 있습니다. 막으면 파일과 관계없이 쓰지 않습니다.",
   "agent.docker.repository": "저장소 설정을 따름",
@@ -39,7 +42,10 @@ export const agentDockerKo = {
 export const agentDockerEn: Record<keyof typeof agentDockerKo, string> = {
   "agent.docker.title": "Docker",
   "agent.docker.description":
-    "Whether to allow Docker when a repository's settings file turns it on.",
+    "When a repository's .werft/config.yaml turns Docker on, only that repository runs in a Dedicated VM · Kata instead of the default above.",
+  "agent.docker.use": "Use Docker",
+  "agent.docker.column.level": "Isolation level",
+  "agent.docker.waits": "Waits without starting",
   "agent.docker.description.more":
     "A session with Docker on starts in a VM of its own, and its tools can read its session credentials. Real keys and secret values stay outside the session. Blocked, Docker is not used whatever the file says.",
   "agent.docker.repository": "Follow repository settings",
@@ -76,7 +82,10 @@ export const agentDockerEn: Record<keyof typeof agentDockerKo, string> = {
 export const agentDockerJa: Record<keyof typeof agentDockerKo, string> = {
   "agent.docker.title": "Docker",
   "agent.docker.description":
-    "リポジトリの設定ファイルが Docker をオンにしたとき、許可するかどうかを決めます。",
+    "リポジトリの .werft/config.yaml が Docker を有効にすると、そのリポジトリだけ上の既定ではなく専用VM · Kata で実行します。",
+  "agent.docker.use": "Docker の使用",
+  "agent.docker.column.level": "分離レベル",
+  "agent.docker.waits": "開始せずに待機",
   "agent.docker.description.more":
     "Docker をオンにしたセッションは専用 VM で起動し、そのセッションのツールはセッションの認証情報を読めます。本物のキーと秘密の値はセッションの外にあります。禁止すると、ファイルに関係なく使いません。",
   "agent.docker.repository": "リポジトリの設定に従う",

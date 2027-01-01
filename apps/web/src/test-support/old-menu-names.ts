@@ -13,7 +13,7 @@
 // a card on an agent's settings tab. The former names a menu search still
 // accepts are in menu/screens.ts.
 // "Security level" read as what an agent is allowed to do; the setting is the
-// execution isolation level. tests/old-menu-names.test.ts also reads these in
+// isolation level. tests/old-menu-names.test.ts also reads these in
 // the docs site and the session messages. "Pod Security level" is Kubernetes'.
 // i18n.test.ts holds the catalogs to these; tests/old-menu-names.test.ts holds
 // every other tracked source.

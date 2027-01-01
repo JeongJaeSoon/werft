@@ -5,6 +5,7 @@ import {
   TURN_FILE_NOT_READ_VALUES,
   turnFileIdSchema,
 } from "../domain/turn-file-unread.ts";
+import { sha256HexSchema } from "../shared/ids.ts";
 import { workerScopeSchema } from "./worker-scope.ts";
 
 // Files a person attached to a message a turn takes. The turn names them; the
@@ -70,11 +71,26 @@ export const SENT_FILE_FOUND_VALUES = [
 export type SentFileFound = (typeof SENT_FILE_FOUND_VALUES)[number];
 
 /**
- * A completed turn's worker asks which files its agent picked, and once more
- * with `found`, what it made of each.
+ * A completed turn's worker asks which files its agent picked. It asks again
+ * with `saved` once it stored those the answer had as `unsaved`, and with
+ * `found` once it checked them.
  */
 export const sentFilesRequestSchema = workerScopeSchema
   .extend({
+    saved: z
+      .array(
+        z.union([
+          z.object({ id: z.uuid(), sha256: sha256HexSchema }).strict(),
+          z
+            .object({
+              id: z.uuid(),
+              left_out: z.enum(["missing", "too_large"]),
+            })
+            .strict(),
+        ]),
+      )
+      .max(SENT_FILES_MAX)
+      .optional(),
     found: z
       .array(
         z
@@ -88,8 +104,10 @@ export const sentFilesRequestSchema = workerScopeSchema
 export type SentFilesRequest = z.infer<typeof sentFilesRequestSchema>;
 
 /**
- * The files left to check, each as the turn's checkpoint stored it: the bytes
- * of `sha256` are the ones that go out.
+ * `files`: those left to check, each as it is stored: the bytes of `sha256` are
+ * the ones that go out. `unsaved`: those of a turn that ended without a
+ * checkpoint, as work in the background keeps one from being taken. The worker
+ * stores each under `key` itself. An older worker passes over them.
  */
 export const sentFilesResponseSchema = z.object({
   files: z.array(
@@ -100,6 +118,15 @@ export const sentFilesResponseSchema = z.object({
       sha256: z.string().min(1),
     }),
   ),
+  unsaved: z
+    .array(
+      z.object({
+        id: z.uuid(),
+        path: z.string().min(1),
+        key: z.string().min(1),
+      }),
+    )
+    .optional(),
 });
 export type SentFilesResponse = z.infer<typeof sentFilesResponseSchema>;
 

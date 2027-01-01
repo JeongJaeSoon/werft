@@ -3,8 +3,8 @@ export const workspaceKo = {
   "workspace.id": "워크스페이스 ID",
   "workspace.idHint": "API와 CLI에서 씁니다.",
   "workspace.idCopied": "워크스페이스 ID를 복사했습니다.",
-  "workspace.retention": "감사 기록 보존 기간",
-  "workspace.retentionDays": "보여 줄 기간(일)",
+  "workspace.retention": "표시 기간",
+  "workspace.retentionDays": "표시 기간(일)",
   "workspace.retentionHint":
     "감사 기록 화면에 허용·거절한 요청을 이 기간만큼 보여 줍니다. 기록은 지우지 않습니다.",
   "workspace.retentionFoot":
@@ -14,7 +14,7 @@ export const workspaceKo = {
   "workspace.retentionCeiling":
     "감사 기록 화면에는 최대 {max}일까지 보여 줄 수 있습니다. {max}일 이하로 정하세요.",
   "workspace.retentionWhole":
-    "보여 줄 기간은 소수 없이 일 단위의 정수로 정하세요.",
+    "표시 기간은 소수 없이 일 단위의 정수로 정하세요.",
   "workspace.retentionSaved": "감사 기록 화면에 {days}일치를 보여 줍니다.",
   "workspace.save": "저장",
   "workspace.channelReading": "채널 읽기 범위",
@@ -221,8 +221,8 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.id": "Workspace ID",
   "workspace.idHint": "Used in the API and CLI.",
   "workspace.idCopied": "Copied the workspace ID.",
-  "workspace.retention": "Audit log retention",
-  "workspace.retentionDays": "Show for (days)",
+  "workspace.retention": "Shown period",
+  "workspace.retentionDays": "Days shown",
   "workspace.retentionHint":
     "The audit log shows allowed and denied requests for this long. Records are never deleted.",
   "workspace.retentionFoot":
@@ -442,8 +442,8 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.id": "ワークスペース ID",
   "workspace.idHint": "API と CLI で使います。",
   "workspace.idCopied": "ワークスペース ID をコピーしました。",
-  "workspace.retention": "監査ログの保存期間",
-  "workspace.retentionDays": "表示日数",
+  "workspace.retention": "表示期間",
+  "workspace.retentionDays": "表示期間（日）",
   "workspace.retentionHint":
     "監査ログの画面に、許可・拒否されたリクエストをこの期間だけ表示します。記録は削除しません。",
   "workspace.retentionFoot":

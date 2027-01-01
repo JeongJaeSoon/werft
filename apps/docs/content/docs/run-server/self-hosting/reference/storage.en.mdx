@@ -91,7 +91,7 @@ Most data is never deleted by itself. Content is deleted in two ways: you turn o
 | How each worker was decided to run, what set an agent moving, and removals of a Slack app | PostgreSQL | Indefinite | None | None |
 | Installed versions of public packages (`package_versions`, `session_package_versions`) | PostgreSQL | Indefinite. When each version was first and last installed, and the versions each session installed. A version fetched without waiting also says why | The per-session rows go when unused sessions are cleaned up or a conversation is deleted. The version rows stay (they name no session) | None |
 | Package security state (`package_allowances`, `package_alerts`, `package_update_sessions`, `session_package_notices`, and each repository's lockfile, vulnerabilities, and Dependabot alerts) | PostgreSQL | Allowed versions, versions later found malicious, and updates a session took on, indefinitely. A repository's state only as last read | Only the versions an agent was told of, at unused session cleanup and conversation deletion | None |
-| [Copy of the audit log](#감사-기록의-사본) | Checkpoint bucket `audit-log/` | Only where it is turned on; indefinite | None. An operator deletes from the bucket | Session rule "Keep a copy of the audit log in file storage" |
+| [Copy of the audit log](#감사-기록의-사본) | Checkpoint bucket `audit-log/` | Only where it is turned on; indefinite | None. An operator deletes from the bucket | Audit log > Record keeping > Audit log copy |
 | Login sessions | PostgreSQL | `14`d (latest `10` per user) | Re-login or reconciler `30`d past expiry | None |
 | Slack event inbox raw `payload` | PostgreSQL | Until processed (`7`d if failed) | Slack role immediately; reconciler (`7`d) | None |
 | Judgment buffer (`conversation_inputs` buffered rows) | PostgreSQL | Until judged/caught up (`3`m/`10`m, or when the disk fills) | Reconciler | `JUDGMENT_BUFFER_DISK_MB` ([Configuration](/run-server/self-hosting/reference/configuration)) |
@@ -170,11 +170,11 @@ The same job also moves old model calls (`model_calls`) to `model-call-archive/`
 
 ## Copy of the audit log [#감사-기록의-사본]
 
-With the session rule **Keep a copy of the audit log in file storage** on (off by default), the audit rows of every workspace are copied to `audit-log/` in the checkpoint bucket. Your SIEM reads these files. Werft does not send to a SIEM.
+When an owner turns on **Audit log > Record keeping > Audit log copy** in the console (off by default), the audit rows of every workspace are copied to `audit-log/` in the checkpoint bucket. Your SIEM reads these files. Werft does not send to a SIEM.
 
 - Rows from before you turned it on are copied too. They hold no conversation content, and secret values are hidden. The rows stay in the database.
 - In the `locked` protection mode the copies get a legal hold as well. To delete one, an operator releases the hold first.
-- When it stops, the session rules and audit log screens show why. If they say the export key is missing or differs, run the upgrade command once more with the same version.
+- When it stops, that row of the audit log screen shows why. If it says the export key is missing or differs, run the upgrade command once more with the same version.
 - With LocalStack the copy is on the same server and is lost with it.
 
 <Callout type="warn" title="Let the SIEM read only audit-log/">

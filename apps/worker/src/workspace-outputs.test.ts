@@ -32,7 +32,7 @@ function sha256(bytes: Uint8Array | string): string {
 }
 
 /** Stores by digest, as the publish does, and records what it was handed. */
-function recording(limits?: OutputLimits) {
+function recording(limits?: OutputLimits, only?: ReadonlySet<string>) {
   const stored: string[] = [];
   return {
     stored,
@@ -40,6 +40,7 @@ function recording(limits?: OutputLimits) {
       indexOutputs({
         workspaceRoot: workspace,
         ...(limits === undefined ? {} : { limits }),
+        ...(only === undefined ? {} : { only }),
         store: async ({ bytes, path }): Promise<StoredOutput> => {
           stored.push(path);
           const digest = sha256(bytes);
@@ -214,6 +215,32 @@ describe.skipIf(!procfs)("indexOutputs", () => {
       "out/b",
     ]);
     expect(result.dropped).toBe(1);
+  });
+
+  test("asked for some, finds them as it does among all, limits and links too", async () => {
+    await mkdir(join(workspace, "out"));
+    for (const [name, text] of [
+      ["a", "1234"],
+      ["b", "123456789"],
+      ["c", "12345"],
+      ["d", "12"],
+      ["e", "1"],
+      ["f", "1"],
+    ] as const) {
+      await writeFile(join(workspace, "out", name), text);
+    }
+    await symlink("a", join(workspace, "out", "aa"));
+    const limits = { maxFileBytes: 8, maxTotalBytes: 8, maxFiles: 5 };
+    const all = await recording(limits).index();
+    for (const name of ["a", "aa", "b", "c", "d", "e", "f", "none"]) {
+      const path = `out/${name}`;
+      const { index, stored } = recording(limits, new Set([path]));
+      const { outputs } = await index();
+      expect(outputs).toEqual(
+        all.outputs.filter((output) => output.path === path),
+      );
+      expect(stored.filter((one) => one !== path)).toEqual([]);
+    }
   });
 
   test("without a descriptor directory, reads nothing and says why", async () => {

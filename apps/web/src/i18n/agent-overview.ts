@@ -33,7 +33,7 @@ export const agentOverviewKo = {
   "agent.newSession.share.privateHint":
     "나만 봅니다. 내가 연결한 MCP 서버는 내 계정으로 부릅니다. 나중에 팀과 이어가려면 새 팀 세션을 엽니다.",
   "agent.newSession.share.teamHint":
-    "이 에이전트의 담당 팀과 관리자가 봅니다. 말을 보탠 사람이 모두 담당 팀이나 관리자이면 MCP 서버를 에이전트 계정으로 부릅니다.",
+    "이 에이전트의 담당 팀과 추가된 팀의 사람들이 봅니다. 이 에이전트의 관리자와 오너도 봅니다. 말을 보탠 사람이 모두 여기에 들면 MCP 서버를 에이전트 계정으로 부릅니다.",
   "agent.newSession.share.teamsHint":
     "이 팀의 사람들이 봅니다: {teams}. 이 에이전트의 관리자와 오너도 봅니다. 말을 보탠 사람이 모두 여기에 들면 MCP 서버를 에이전트 계정으로 부릅니다.",
   "agent.newSession.share.kept": "다음 새 세션도 이렇게 시작합니다.",
@@ -120,7 +120,7 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.newSession.share.privateHint":
     "Only you can see it. MCP servers you connected are called with your own account. To carry on with your team later, open a new team session.",
   "agent.newSession.share.teamHint":
-    "This agent's responsible team and managers can see it. MCP servers are called with the agent's account while everyone who had a say is on that team or a manager.",
+    "The people of this agent's responsible team and of the teams added to it can see it. So can the agent's managers and the owners. MCP servers are called with the agent's account while everyone who had a say is one of them.",
   "agent.newSession.share.teamsHint":
     "The people of these teams can see it: {teams}. So can the agent's managers and the owners. MCP servers are called with the agent's account while everyone who had a say is one of them.",
   "agent.newSession.share.kept": "New sessions start this way next time.",
@@ -187,7 +187,7 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.newSession.share.privateHint":
     "自分だけが見られます。自分で接続した MCP サーバーは自分のアカウントで呼び出します。後でチームと続けるには、新しいチームのセッションを開きます。",
   "agent.newSession.share.teamHint":
-    "このエージェントの担当チームと管理者が見られます。発言した人が全員担当チームの人か管理者なら、MCP サーバーをエージェントのアカウントで呼び出します。",
+    "このエージェントの担当チームと追加されたチームの人が見られます。このエージェントの管理者とオーナーも見られます。発言した人が全員その中にいれば、MCP サーバーをエージェントのアカウントで呼び出します。",
   "agent.newSession.share.teamsHint":
     "次のチームの人が見られます: {teams}。このエージェントの管理者とオーナーも見られます。発言した人が全員その中にいれば、MCP サーバーをエージェントのアカウントで呼び出します。",
   "agent.newSession.share.kept": "次の新しいセッションもこの設定で始まります。",

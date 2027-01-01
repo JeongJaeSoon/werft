@@ -14,6 +14,7 @@ import type {
   ParkReadiness,
   RepositoryEnvironment,
   SavedCost,
+  ToolRan,
 } from "@werft-ai/runtime-core";
 import type { McpAsk, McpAskAnswer } from "./mcp-ask.ts";
 
@@ -133,6 +134,8 @@ export type RuntimeHooks = {
   endsTurn?: () => boolean;
   /** What goes under a shell command's result (`RuntimeHostDeps`). */
   commandEnded?: CommandEnded;
+  /** And under another tool's (`RuntimeHostDeps`). */
+  toolRan?: ToolRan;
 };
 
 export type DriverMode =

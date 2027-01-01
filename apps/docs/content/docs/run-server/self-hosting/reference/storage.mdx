@@ -95,7 +95,7 @@ checkpoint 하나에 담는 대화 기록은 합쳐서 `512` MiB, 파일 하나�
 | worker 실행 결정·에이전트를 움직인 일·Slack 앱을 지운 기록 | PostgreSQL | 무기한 | 없음 | 없음 |
 | 설치한 공개 패키지의 버전(`package_versions`·`session_package_versions`) | PostgreSQL | 무기한. 어느 버전이 처음과 마지막으로 언제 설치되었는지와, 세션마다 설치한 버전. 새 버전을 기다리지 않고 받았으면 그 까닭도 적는다 | 세션마다의 줄은 안 쓰는 세션 정리와 대화 삭제 때. 버전의 줄은 남는다(세션을 적지 않는다) | 없음 |
 | 패키지 보안의 상태(`package_allowances`·`package_alerts`·`package_update_sessions`·`session_package_notices`와 저장소의 lockfile·취약점·Dependabot 알림) | PostgreSQL | 허용한 버전, 뒤늦게 악성으로 확인된 버전, 세션이 맡은 업데이트는 무기한. 저장소의 상태는 마지막으로 읽은 것만 | 에이전트에게 알린 버전만 안 쓰는 세션 정리와 대화 삭제 때 | 없음 |
-| [감사 기록의 사본](#감사-기록의-사본) | checkpoint bucket `audit-log/` | 켠 설치에만 있고, 무기한 | 없음. 지우려면 운영자가 bucket에서 지운다 | 세션 규칙 "감사 기록의 사본을 파일 저장소에 두기" |
+| [감사 기록의 사본](#감사-기록의-사본) | checkpoint bucket `audit-log/` | 켠 설치에만 있고, 무기한 | 없음. 지우려면 운영자가 bucket에서 지운다 | 감사 기록 > 기록 보관 > 감사 기록 사본 |
 | 로그인 세션 | PostgreSQL | `14`일(사용자당 최근 `10`개) | 재로그인 또는 만료 `30`일 뒤 reconciler | 없음 |
 | Slack 이벤트 inbox 원문(`payload`) | PostgreSQL | 처리 완료까지(실패 시 `7`일) | slack 역할 즉시·reconciler(`7`일) | 없음 |
 | 판단 버퍼(`conversation_inputs` 버퍼 행) | PostgreSQL | 판단·따라잡기 완료까지(`3`분/`10`분, 또는 디스크 용량이 찰 때) | reconciler | `JUDGMENT_BUFFER_DISK_MB`([설정](/run-server/self-hosting/reference/configuration)) |
@@ -175,11 +175,11 @@ bucket을 DB와 함께 [백업](/run-server/self-hosting/backup-and-restore#kube
 
 ## 감사 기록의 사본
 
-세션 규칙 **감사 기록의 사본을 파일 저장소에 두기**(기본 꺼짐)를 켜면, 모든 워크스페이스의 감사 행을 checkpoint bucket의 `audit-log/`에 복사한다. 회사의 SIEM이 이 파일을 읽는다. Werft가 SIEM으로 보내지는 않는다.
+오너가 콘솔의 **감사 기록 > 기록 보관 > 감사 기록 사본**(기본 꺼짐)을 켜면, 모든 워크스페이스의 감사 행을 checkpoint bucket의 `audit-log/`에 복사한다. 회사의 SIEM이 이 파일을 읽는다. Werft가 SIEM으로 보내지는 않는다.
 
 - 켜기 전의 행도 복사한다. 대화 내용은 없고 비밀 값은 가린다. DB의 행은 그대로 남는다.
 - 보호 모드가 `locked`면 사본에도 legal hold가 걸린다. 지우려면 운영자가 hold를 먼저 푼다.
-- 멈추면 세션 규칙 화면과 감사 기록 화면에 까닭이 보인다. "내보내기 키"가 없거나 다르다고 나오면 같은 버전으로 업그레이드 명령을 한 번 더 실행한다.
+- 멈추면 감사 기록 화면의 그 줄에 까닭이 보인다. "내보내기 키"가 없거나 다르다고 나오면 같은 버전으로 업그레이드 명령을 한 번 더 실행한다.
 - LocalStack을 쓰면 사본도 같은 서버에 있어, 서버를 잃으면 함께 잃는다.
 
 <Callout type="warn" title="SIEM에는 audit-log/만 읽게 한다">

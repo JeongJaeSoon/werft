@@ -42,7 +42,7 @@ export const rosterEn: Record<keyof typeof rosterKo, string> = {
   "roster.column.about": "Description",
   "roster.column.status": "Status",
   "roster.column.active": "Open sessions",
-  "roster.column.team": "Managing team",
+  "roster.column.team": "Responsible team",
   "roster.table": "Agents",
   "roster.dmOff": "Chat off",
   "roster.empty": "There are no agents you can talk to.",
@@ -54,7 +54,7 @@ export const rosterEn: Record<keyof typeof rosterKo, string> = {
   "roster.openChatOff": "This agent does not take one-to-one conversations.",
   "roster.openDetail": "View details",
   "roster.model": "Model",
-  "roster.team": "Managing team",
+  "roster.team": "Responsible team",
   "roster.settings": "Last changed",
   "roster.connections": "Connections",
   "roster.connectionsValue":

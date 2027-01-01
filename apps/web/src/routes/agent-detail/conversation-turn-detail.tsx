@@ -23,6 +23,7 @@ import {
   DialogTitle,
   Heading,
   Link,
+  ModelMark,
   Skeleton,
   StatusText,
   TableTime,
@@ -524,6 +525,13 @@ function TurnBody({
       ) : null}
       <Part title={t("agent.conversations.detail.usage")}>
         <Text variant="sub">
+          {turn.models.map((model) => (
+            <ModelMark
+              key={model}
+              model={model}
+              className="mr-2 align-text-bottom"
+            />
+          ))}
           {[
             turn.models.join(", ") || t("agent.conversations.noModel"),
             t("agent.conversations.tokensIn", {
