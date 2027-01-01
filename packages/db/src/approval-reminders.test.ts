@@ -416,16 +416,15 @@ describe("a console session's parked turn", () => {
       .where(eq(sessions.id, w.sessionId));
     await w.parkedAgo(5 * HOUR);
     await remindParkedGroups(db, ON);
-    const row = (await w.rows()).find(
-      ({ dedupeKey }) => dedupeKey === w.keyOf("first", w.admin),
-    );
-    const { installationId, workspaceId } = row ?? {};
-    if (!row || !installationId || !workspaceId) throw new Error("no DM");
-    const body = row.body as SurfaceOutboxBody;
+    const rows = await w.rows();
+    const installationId = rows[0]?.installationId;
+    if (!installationId) throw new Error("no DM");
     const plain = CALL_DM.replace("An agent", "agent");
     const named = plain.replace("\n", "\nSession: Roll back the release\n");
-    const said = async () => {
-      const out = { installationId, workspaceId, body };
+    const said = async (key = w.keyOf("first", w.admin)) => {
+      const row = rows.find(({ dedupeKey }) => dedupeKey === key);
+      const body = row?.body as SurfaceOutboxBody;
+      const out = { installationId, workspaceId: w.workspaceId, body };
       const sent = { ...out, sessionId: w.sessionId };
       const edited = { ...out, sessionId: null };
       return [
@@ -434,15 +433,22 @@ describe("a console session's parked turn", () => {
       ];
     };
     // Slack has not said yet whether they are a member.
-    expect(JSON.stringify(row.body)).not.toContain("Roll back");
+    expect(JSON.stringify(rows)).not.toContain("Roll back");
     expect(await said()).toEqual([plain, plain]);
-    await db.insert(slackPeopleKinds).values({
-      installationId,
-      slackUserId: "U0ADM",
-      kind: "member",
-      seenAt: new Date(),
-    });
+    for (const slackUserId of ["U0ADM", "U0REQ"]) {
+      await db.insert(slackPeopleKinds).values({
+        installationId,
+        slackUserId,
+        kind: "member",
+        seenAt: new Date(),
+      });
+    }
     expect(await said()).toEqual([named, named]);
+    // Whoever asked for it no longer has the agent.
+    expect(await said(w.keyOf("parked", w.requester))).toEqual([
+      CALL_DM,
+      CALL_DM,
+    ]);
     await db.insert(sessionShares).values({
       sessionId: w.sessionId,
       ownerId: w.workspaceId,
@@ -1088,6 +1094,34 @@ describe("a private channel session's parked turn, its owner's DM", () => {
       user_id: w.admin,
       channels: [{ agent_id: w.agentId, channel_id: "C0CHAN" }],
     });
+  });
+
+  test("[보안] it names the work only where Slack is asked who is in the channel: as it goes out, not as it is edited", async () => {
+    const w = await world({
+      channel: "slack",
+      conversation: "private",
+      thread: false,
+    });
+    await db
+      .update(sessions)
+      .set({ title: "Roll back the release", titleSource: "user" })
+      .where(eq(sessions.id, w.sessionId));
+    const row = await adminRow(w);
+    if (!row?.installationId) throw new Error("no DM");
+    const { installationId, sessionId, workspaceId } = row;
+    const body = row.body as SurfaceOutboxBody;
+    await db.insert(slackPeopleKinds).values({
+      installationId,
+      slackUserId: "U0ADM",
+      kind: "member",
+      seenAt: new Date(),
+    });
+    const said = async (asks: boolean) => {
+      const going = { installationId, sessionId, workspaceId, body };
+      return (await withNoticeNow(db, going, asks)).body.text;
+    };
+    expect(await said(true)).toContain("Roll back the release");
+    expect(await said(false)).not.toContain("Roll back the release");
   });
 
   test("a warm list without the owner writes no DM for them", async () => {

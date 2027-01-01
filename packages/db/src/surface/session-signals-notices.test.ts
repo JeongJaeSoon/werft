@@ -22,6 +22,7 @@ import {
 import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
+import { noticesNow } from "./notices-now.ts";
 import { withoutClosedSession } from "./session-signals-notices.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { surelyOpensSession } from "./surely-opens-session.ts";
@@ -285,6 +286,37 @@ describe("whether the message names the session", () => {
       locale: "en",
       person_notice: noticeTo(other),
     });
+  });
+
+  test("[보안] its title is filled in for the two notices that may say it alone, for a reader who opens it too", async () => {
+    await db
+      .update(sessions)
+      .set({ title: "Roll back the release", titleSource: "user" })
+      .where(eq(sessions.id, world.sessionId));
+    const facts = {
+      agent: { agent: world.agentId },
+      session: { session: world.sessionId },
+    };
+    const since = new Date().toISOString();
+    const counts = { connections: 1, tools: 0, masked: 0 };
+    const reader = {
+      workspaceId: world.workspaceId,
+      userId: await member("U0ADMIN"),
+    };
+    const waiting = { state: "waiting", channel: null, at: since } as const;
+    const now = await noticesNow(
+      db,
+      reader,
+      [
+        { kind: "approval_waiting", facts: { ...facts, ...waiting } },
+        { kind: "session_signals", facts: { ...facts, ...counts, since } },
+      ],
+      async () => true,
+    );
+    expect(now.map((one) => one.facts)).toMatchObject([
+      { session: { opens: true, title: "Roll back the release" } },
+      { session: { opens: true, title: null } },
+    ]);
   });
 
   test("one of another workspace is not opened by an owner of this one", async () => {
