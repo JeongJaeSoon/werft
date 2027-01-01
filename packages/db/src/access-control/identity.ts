@@ -1174,7 +1174,7 @@ async function inviteAt(tx: Database, email: string) {
  * (linkByVerifiedEmail); otherwise a live invite for that address admits
  * (takeInvite); and last JIT, unless the address or the login is or was
  * somebody's who is off, or the provider's list has the account as a member's
- * (listedAsMember). Concurrent first logins of one external account are
+ * (listedAsMember) or off (listedOff). Concurrent first logins of one external account are
  * serialised by the advisory lock, so the second one finds the link the first
  * made.
  *
@@ -1308,7 +1308,11 @@ async function signInOnce(
   if (await listedAsMember(tx, input)) return { outcome: "listed_as_member" };
   // An address the provider does not vouch for joins nothing by itself.
   const role = input.ownsEmail ? input.jitRole : null;
-  if (role === null || (await signInOfOneOff(tx, input))) {
+  if (
+    role === null ||
+    (await signInOfOneOff(tx, input)) ||
+    (await listedOff(tx, input))
+  ) {
     return { outcome: "rejected" };
   }
   const workspaceId = await workspaceToJoin(tx, email);

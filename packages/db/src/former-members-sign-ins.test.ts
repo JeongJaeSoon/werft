@@ -157,14 +157,27 @@ async function service(kind: Kind) {
   const by = { id: provider.id, configRevision: provider.configRevision };
   const listed = new Map<string, string>();
   return {
-    /** Anybody the service vouches for may join by themselves, or nobody. */
+    /** Who is in by it; where `answers` says how they got in, or why not. */
     async enters(
       id: string,
       email: string = address,
       accountId: string | null = null,
+    ) {
+      const entered = await this.signsIn(id, email, accountId);
+      return entered.outcome === "signed_in" ? entered.userId : undefined;
+    },
+    async answers(id: string, email: string, jitRole?: null) {
+      const entered = await this.signsIn(id, email, null, jitRole);
+      return entered.outcome === "signed_in" ? entered.via : entered.outcome;
+    },
+    /** Anybody the service vouches for may join by themselves, or nobody. */
+    signsIn(
+      id: string,
+      email: string,
+      accountId: string | null,
       jitRole: "member" | null = "member",
     ) {
-      const entered = await signInWithExternalIdentity(db, {
+      return signInWithExternalIdentity(db, {
         provider: by,
         kind: "oidc",
         issuer: provider.issuer,
@@ -180,7 +193,6 @@ async function service(kind: Kind) {
         requestId: randomUUID(),
         session: session(),
       });
-      return entered.outcome === "signed_in" ? entered.userId : undefined;
     },
     async accepts(id: string, inviteId: string, vouchedEmail: string | null) {
       const taken = await signUpWithInvite(db, {
@@ -301,9 +313,56 @@ describe("a company account known by its id in the directory", () => {
     const { id, outcome } = await invite(MOVED);
     expect(outcome).toBe("created");
     expect(await company.accepts(NEW, id, MOVED)).toBe("invite_gone");
-    expect(await company.enters(NEW, MOVED, null, null)).toBe(undefined);
+    expect(await company.enters(NEW, MOVED)).toBe(undefined);
   });
 });
+
+describe.each(["SCIM", "Google list"] as const)(
+  "by %s, where anybody of the company may join by themselves",
+  (kind) => {
+    const LEFT = "left@example.invalid";
+    /** Its list has `NEW`, with the address of somebody who was never a member. */
+    const withOne = async (active: boolean) => {
+      const company = await service(kind);
+      // Of Google's list only the accounts with an address known here are kept.
+      await db
+        .insert(users)
+        .values({ id: randomUUID(), email: LEFT, displayName: "Lee" });
+      await company.has(NEW, LEFT, active);
+      expect(
+        await db.$count(
+          schema.loginDirectoryPeople,
+          eq(schema.loginDirectoryPeople.externalId, NEW),
+        ),
+      ).toBe(1);
+      return company;
+    };
+
+    test("an account the list has off does not join, under its address there or another", async () => {
+      const company = await withOne(false);
+      const people = await db.$count(users);
+      // The answer is the one an account that may not join gets anywhere.
+      expect(await company.answers(NEW, MOVED)).toBe("rejected");
+      expect(await company.answers(NEW, LEFT)).toBe("rejected");
+      expect(await company.answers("1003", MOVED, null)).toBe("rejected");
+      expect(await db.$count(users)).toBe(people);
+    });
+
+    test("an account the list has on joins, under its address there or another", async () => {
+      const company = await withOne(true);
+      expect(await company.answers(NEW, MOVED)).toBe("jit");
+      await company.has("1003", "there@example.invalid");
+      expect(await company.answers("1003", "there@example.invalid")).toBe(
+        "jit",
+      );
+    });
+
+    test("an account the list does not have joins", async () => {
+      const company = await withOne(false);
+      expect(await company.answers("1003", MOVED)).toBe("jit");
+    });
+  },
+);
 
 describe("a sign-in or a connection that is refused", () => {
   /** The one who came after signs in there by another account. */
