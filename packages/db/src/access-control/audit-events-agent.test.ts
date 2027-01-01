@@ -170,6 +170,111 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
     ]);
   });
 
+  const own = (operation: string, result: Record<string, unknown> = {}) =>
+    [operation, result] as const;
+
+  describe("who a receipt without an actor is from", () => {
+    const marked = async (
+      [operation, result]: ReturnType<typeof own>,
+      actor: (typeof receipts.$inferInsert)["actor"] = null,
+    ) => {
+      const ownerId = await workspace();
+      await receipt(ownerId, {
+        operation,
+        targetRef: { resource: { kind: "workspace", id: ownerId } },
+        result,
+        actor,
+      });
+      const { items } = await createPostgresAuditLogReader(db).page(
+        ownerId,
+        {},
+        undefined,
+        10,
+      );
+      return items[0]?.automatic;
+    };
+    const named = (cases: readonly ReturnType<typeof own>[]) =>
+      cases.map((one) => [`${one[0]} ${JSON.stringify(one[1])}`, one] as const);
+
+    // A booked deletion still says who booked it, and that is not who ran it.
+    const booked = { scheduled_by: randomUUID() };
+    test.each(
+      named([
+        own("adjust_unknown_budget"),
+        own("archive_deleted_code_channel"),
+        own("create_egress_ca"),
+        own("defer_inactive_session"),
+        own("delete_conversation", booked),
+        own("delete_departed_memory"),
+        own("delete_inactive_session"),
+        own("delete_memory_again"),
+        own("enroll_conversation_runtime_token"),
+        own("expire_conversation_runtime_token"),
+        own("finish_disable_member"),
+        own("lock_login"),
+        own("note_slack_deactivation"),
+        own("purge_inactive_session"),
+        own("read_workspace_mcp_tools"),
+        own("refuse_egress"),
+        own("release_conversation_deletions"),
+        own("revoke_egress_token"),
+        own("revoke_mcp_token"),
+        own("rotate_egress_ca"),
+        own("register_extension", { by: "sync" }),
+        own("register_extension", { by: "env_import" }),
+        own("resolve_unknown_budget", { by: "reconciler" }),
+        own("set_conversation_rollout", { by: "shadow_day" }),
+        own("set_conversation_rollout", { by: "answers_when_called" }),
+        own("share_session", { by: "scheduled_check" }),
+        own("share_session", { by: "slack_answer" }),
+        own("share_session", { by: "slack_event" }),
+        own("block_member", { via: "slack" }),
+        own("disable_member", { via: "slack" }),
+        own("disconnect_slack_system_app", { via: "slack" }),
+        own("unblock_member", { via: "slack" }),
+        own("set_primary_owner", { via: "upgrade" }),
+        own("add_team_member", { reason_code: "team_without_manager" }),
+        own("set_team_member_role", { reason_code: "team_without_manager" }),
+        own("set_repository_github_app", { pinned_by: "claim" }),
+        own("connect_monitoring", { from_environment: true }),
+      ]),
+    )("%s is the platform's, unless it names someone", async (_, one) => {
+      expect(await marked(one)).toBe(true);
+      const person = { ...byAgent(randomUUID()), agent_id: null };
+      expect(await marked(one, person)).toBeUndefined();
+    });
+
+    test.each(
+      named([
+        own("append_message"),
+        own("block_member", { via: "login_provider" }),
+        own("close"),
+        own("connect_monitoring", { from_environment: false }),
+        own("delete_slack_app"),
+        own("disable_member", { via: "login_provider" }),
+        own("disconnect_slack_system_app"),
+        own("enable_member", { via: "login_provider" }),
+        own("interject_look_around"),
+        own("interrupt"),
+        own("issue_password_reset", { by: "operator_cli" }),
+        own("pause"),
+        own("register_extension"),
+        own("resolve_unknown_budget", { by: "operator_cli" }),
+        own("revoke_execution"),
+        own("set_password_login", { by: "operator_cli" }),
+        own("set_primary_owner", { via: "operator_cli" }),
+        own("set_repository_github_app", { pinned_by: "operator" }),
+        own("stop_archived_code_channel"),
+        own("unblock_member", { via: "password_reset" }),
+        own("unlink_company_account", { via: "login_provider" }),
+        // A mark of another operation tells nothing here.
+        own("update_agent", { via: "slack" }),
+      ]),
+    )("%s does not say", async (_, one) => {
+      expect(await marked(one)).toBeUndefined();
+    });
+  });
+
   const byAgent = (agentId: string) => ({
     principal: { kind: "user" as const, id: randomUUID() },
     actor_user_id: null,
