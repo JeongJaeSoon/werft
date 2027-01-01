@@ -280,8 +280,10 @@ function broken(width: number): string[] {
           (part) =>
             !tabs.contains(part) &&
             !part.contains(tabs) &&
-            // A phone's tabs stand over the frame, not in it.
+            // A phone's tabs stand over the frame, not in it, and what a
+            // finger presses of a field reaches past the line it is drawn on.
             !part.querySelector("[data-slot=page-frame-body]") &&
+            !part.matches(".werft-line-field") &&
             box(part).top >= bottom - 1 &&
             !["absolute", "fixed"].includes(getComputedStyle(part).position),
         )
@@ -578,7 +580,7 @@ describe("one frame on every screen of the menus", () => {
     async (width, side, read) => {
       const found: string[] = [];
       const stands = [
-        [`${TALK}?threads=true`, "[data-slot=talk-threads]", side],
+        [TALK, "[data-slot=talk-layout] > section > *", side],
         [SESSION, "[data-slot=detail-panel]", side],
         [
           `/my-sessions?session=${SESSION.slice("/sessions/".length)}`,
@@ -589,8 +591,9 @@ describe("one frame on every screen of the menus", () => {
         ["/inbox", "[data-slot=detail-panel]", read],
         [`${AGENT}?tab=memory`, "[data-slot=page-body] nav", 0],
         [`${AGENT}?tab=memory`, "[data-slot=page-body] nav + *", 232],
-        ["/operations/model-calls", "main aside", 0],
-        ["/operations/model-calls", "main aside + *", 232],
+        // In a card, whose own room is 16px.
+        ["/operations/model-calls", "main aside", 16],
+        ["/operations/model-calls", "main aside + *", 16 + 232],
       ] as const;
       await spread(
         stands,
@@ -647,7 +650,8 @@ describe("one frame on every screen of the menus", () => {
           const frame = document.querySelector("[data-slot=page-frame-body]");
           const full = frame?.getBoundingClientRect();
           return [
-            "[data-slot=page-header]",
+            // A phone's line on top has the head's words.
+            ...(innerWidth < 768 ? [] : ["[data-slot=page-header]"]),
             "[role=tablist]",
             '[role=tabpanel][data-state="active"]',
             'section[aria-label="저장하지 않은 변경이 있습니다."]',

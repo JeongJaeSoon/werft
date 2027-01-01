@@ -34,6 +34,7 @@ const PERSON = "00000000-0000-4000-8000-000100000003";
 const EVENT = "00000000-0000-4000-8000-00a000000001";
 const DOCUMENT = "00000000-0000-4000-8000-00a000000002";
 const ROLE = "00000000-0000-4000-8000-00a000000003";
+const ROUTINE = "00000000-0000-4000-8000-001300000001";
 const APP = "A0EXAMPLE01";
 const AT = "2026-12-02T00:00:00.000Z";
 const PAGES_AT_ONCE = 8;
@@ -69,6 +70,22 @@ function withOneOfEach(): typeof DEMO_FIXTURES {
     last_started: null,
     last_approved: null,
   };
+  const { items } = (
+    DEMO_FIXTURES.responses[`${agentAt}/routines`] as {
+      json: { items: readonly { readonly id: string }[] };
+    }
+  ).json;
+  const ran = {
+    scheduled_at: AT,
+    state: "ended",
+    reason: null,
+    missed_count: 0,
+    session_id: SESSION.slice("/sessions/".length),
+    tokens_used: 48_210,
+    cost_usd: "0.42",
+    ended_at: AT,
+    github_write_blocked_at: null,
+  };
   return {
     ...DEMO_FIXTURES,
     responses: {
@@ -102,6 +119,15 @@ function withOneOfEach(): typeof DEMO_FIXTURES {
             deactivated_at: AT,
           },
         ],
+      }),
+      [`/v1/routines/${ROUTINE}`]: answer({
+        routine: items.find(({ id }) => id === ROUTINE),
+        people: [],
+        runs: [
+          { ...ran, id: "ran" },
+          { ...ran, id: "failed", state: "failed", reason: "budget_exceeded" },
+        ],
+        next_cursor: null,
       }),
       [`${agentAt}/memory/held`]: answer({ items: [held], next_cursor: null }),
       [`${agentAt}/memory/held/${DOCUMENT}/2`]: answer({
@@ -239,6 +265,7 @@ const SCREENS = [
   "/agents/new",
   "/agents/ownerless",
   "/agents/slack-approvals",
+  `/agents/${AGENT}/routines/${ROUTINE}`,
   "/sessions/cleanups",
   "/sessions/hidden",
   "/sessions/hidden/new",
@@ -465,6 +492,46 @@ describe("on a phone", () => {
       });
       expect(wrong).toEqual([]);
     }, 300_000);
+
+  test.each(["ko-KR", "en-US", "ja-JP"])(
+    "a routine's facts are each named on one line, and its runs stand 16px inside their card: %s",
+    async (locale) => {
+      const page = await phonePage(locale, 360);
+      await go(page, `/agents/${AGENT}/routines/${ROUTINE}`);
+      const at = await page.locator("main").evaluate((main) => {
+        const words = (part: Element) => {
+          const range = document.createRange();
+          range.selectNodeContents(part);
+          return range;
+        };
+        return {
+          lines: [
+            ...main.querySelectorAll("[data-slot=key-value-list] dt"),
+          ].map(
+            (name) =>
+              new Set(
+                [...words(name).getClientRects()].map(({ top }) =>
+                  Math.round(top),
+                ),
+              ).size,
+          ),
+          runs: [...main.querySelectorAll("tbody tr")].map((row) => {
+            const card = row
+              .closest("[data-framed]")
+              ?.getBoundingClientRect() as DOMRect;
+            const time = row.querySelector("time") as Element;
+            return Math.round(
+              words(time).getBoundingClientRect().left - card.left,
+            );
+          }),
+        };
+      });
+      expect(at.lines.length).toBeGreaterThan(4);
+      expect(at.lines.filter((lines) => lines !== 1)).toEqual([]);
+      expect(at.runs).toEqual([16, 16]);
+      await page.context().close();
+    },
+  );
 
   test("what shows one thing covers the screen, opens by its address and leaves on Back", async () => {
     const wrong: string[] = [];
