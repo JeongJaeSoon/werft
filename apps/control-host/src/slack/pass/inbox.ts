@@ -31,8 +31,6 @@ export function slackInbox(
 
 const audienceCache = createSlackAudienceCache();
 
-export type PassInbox = Awaited<ReturnType<typeof drainInbox>>;
-
 /** The events Slack sent, up to half of the pass's time. */
 export async function drainInbox(parts: SlackRole & PassStart) {
   const {
