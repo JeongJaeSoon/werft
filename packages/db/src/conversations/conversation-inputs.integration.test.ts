@@ -419,8 +419,20 @@ integration("web inputs in conversation_inputs (0319)", () => {
   });
 
   test("a delete that waits for an input being given its turn row deletes that row too", async () => {
-    const conversationId = await dm(member);
-    const taken = await inputs.takeWebInput(request({ conversationId }));
+    // Someone of its own: the numbers of `member`'s talk are the other tests'.
+    const person = randomUUID();
+    await pool.query(
+      "INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'u')",
+      [person, `${person}@example.invalid`],
+    );
+    await pool.query(
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+      [workspaceId, person],
+    );
+    const conversationId = await dm(person);
+    const taken = await inputs.takeWebInput(
+      request({ requesterUserId: person, conversationId }),
+    );
     if (taken.outcome !== "taken") throw new Error(taken.outcome);
     const text = randomUUID();
     const id = randomUUID();
@@ -428,7 +440,7 @@ integration("web inputs in conversation_inputs (0319)", () => {
       `INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
          seq, requester_kind, requester_id, client_message_id, body, slack_mirror)
        VALUES ($1, $2, $3, $4, 2, 'user', $5, $6, $7, 'not_target')`,
-      [id, workspaceId, agentId, taken.receipt.topicId, member, key(), text],
+      [id, workspaceId, agentId, taken.receipt.topicId, person, key(), text],
     );
     const client = await pool.connect();
     try {
