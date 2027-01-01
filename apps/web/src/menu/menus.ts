@@ -148,6 +148,7 @@ const WHOLE_FRAME: ReadonlySet<string | undefined> = new Set([
   "members",
   "teams",
   "packageSecurity",
+  "roles",
   // An agent's.
   "overview",
   "conversations",

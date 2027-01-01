@@ -177,8 +177,8 @@ export function Composer({
   // shell draws the field's focus ring: the textarea's own would be a second
   // one inside it, on other corners.
   const shell = cn(
-    "flex min-w-0 items-end gap-2 rounded-card border bg-card p-1.75 transition-colors motion-reduce:transition-none max-md:p-1.25 has-[textarea:focus-visible]:border-subtle-foreground has-[textarea:disabled]:bg-surface-sunken",
-    attaching === undefined && "pl-3 max-md:pl-3",
+    "flex min-w-0 items-end gap-2 rounded-card border bg-card p-1.75 transition-colors motion-reduce:transition-none max-md:py-1.25 has-[textarea:focus-visible]:border-subtle-foreground has-[textarea:disabled]:bg-surface-sunken",
+    attaching === undefined && "pl-3",
     joined && "rounded-t-none",
   );
   const field = (

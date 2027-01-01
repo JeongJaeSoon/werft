@@ -579,6 +579,7 @@ describe("app shell", () => {
     ["/settings/workspace/integrations/slack", "Slack", "settings"],
     ["/settings/workspace/integrations/github", "GitHub", "settings"],
     ["/settings/workspace/api-keys", "API 키", "settings"],
+    ["/settings/workspace/permissions", "역할과 권한", undefined],
     ["/account/api-keys/new", "새 개인 키", undefined],
     ["/agents/new", "새 에이전트", undefined],
   ] as const) {

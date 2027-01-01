@@ -40,9 +40,18 @@ const AGENT_PAGES = rows(AGENT_MENU).map((row) => pageOf(AGENT, row));
 const UNDER = (UNDER_MENU as readonly ConsoleRow[])
   .filter(({ hash }) => !hash)
   .map(({ to }) => to);
+const ROLES = "/settings/workspace/permissions";
+// A table or two panes are these pages' whole work.
+const WHOLE_FRAME = [
+  "/audit-log",
+  "/members",
+  "/teams",
+  "/package-security",
+  ROLES,
+];
 // Everything about the workspace, an agent, a team or the person that is set.
 const SETTINGS = [
-  ...WORKSPACE.filter((path) => path !== "/audit-log"),
+  ...WORKSPACE.filter((path) => !WHOLE_FRAME.includes(path)),
   ...UNDER.filter((path) => /^\/(settings|account)/.test(path)),
   ASSISTANT,
   TEAM,
@@ -53,7 +62,7 @@ const SETTINGS = [
 // What stands over the first section here is still to go to the title's lines.
 const STARTS_LOWER = ["/settings/workspace/login", ASSISTANT];
 // The gaps inside these screens' own parts are still to go to the scale.
-const OWN_GAPS = ["/settings/workspace/permissions"];
+const OWN_GAPS = [ROLES, "/sessions/hidden"];
 const TALK = `/dm/${AGENT.slice("/agents/".length)}`;
 const SESSION = "/sessions/3bb67940-0000-4000-8000-000000000000";
 const EVERY = [
@@ -271,6 +280,8 @@ function broken(width: number): string[] {
           (part) =>
             !tabs.contains(part) &&
             !part.contains(tabs) &&
+            // A phone's tabs stand over the frame, not in it.
+            !part.querySelector("[data-slot=page-frame-body]") &&
             box(part).top >= bottom - 1 &&
             !["absolute", "fixed"].includes(getComputedStyle(part).position),
         )
@@ -567,7 +578,7 @@ describe("one frame on every screen of the menus", () => {
     async (width, side, read) => {
       const found: string[] = [];
       const stands = [
-        [TALK, "[data-slot=talk-threads]", side],
+        [`${TALK}?threads=true`, "[data-slot=talk-threads]", side],
         [SESSION, "[data-slot=detail-panel]", side],
         [
           `/my-sessions?session=${SESSION.slice("/sessions/".length)}`,
@@ -607,6 +618,63 @@ describe("one frame on every screen of the menus", () => {
       expect(found.sort()).toEqual([]);
     },
     ALL_SCREENS_MS,
+  );
+
+  // A picked role stands beside its list where both fit, and else over it.
+  test.each([
+    [1440, true],
+    [1280, false],
+    [390, false],
+  ])(
+    "at %d px every tab of the roles screen fills the frame, a role beside its list: %p",
+    async (width, column) => {
+      const page = await newPage(width);
+      await page.goto(`${site.url}${ROLES}`);
+      await settle(page);
+      await page.getByRole("tab", { name: "역할", exact: true }).click();
+      await page.getByRole("button", { name: "새 역할", exact: true }).click();
+      const name = page.getByRole("textbox", { name: "이름", exact: true });
+      await name.waitFor();
+      expect(await page.getByRole("dialog").count()).toBe(column ? 0 : 1);
+      expect(
+        await page.locator("[data-slot=detail-panel]").first().isVisible(),
+      ).toBe(column);
+      if (!column) await page.keyboard.press("Escape");
+      for (const tab of ["권한표", "역할", "역할 지정", "멤버별 권한"]) {
+        await page.getByRole("tab", { name: tab, exact: true }).click();
+        await settle(page);
+        const off = await page.evaluate(() => {
+          const frame = document.querySelector("[data-slot=page-frame-body]");
+          const full = frame?.getBoundingClientRect();
+          return [
+            "[data-slot=page-header]",
+            "[role=tablist]",
+            '[role=tabpanel][data-state="active"]',
+            'section[aria-label="저장하지 않은 변경이 있습니다."]',
+          ].filter((part) => {
+            const box = document
+              .querySelector(`main ${part}`)
+              ?.getBoundingClientRect();
+            // A phone's tabs scroll under both edges of the screen.
+            const over =
+              part === "[role=tablist]" && innerWidth < 768 && full
+                ? full.left
+                : 0;
+            return !(
+              box &&
+              full &&
+              Math.abs(box.left + over - full.left) < 1 &&
+              Math.abs(box.right - over - full.right) < 1
+            );
+          });
+        });
+        const sizes = await page.evaluate(offScale);
+        // The gaps inside its own parts are still to go to the scale.
+        off.push(...sizes.filter((what) => !what.startsWith("a gap")));
+        expect([tab, off]).toEqual([tab, []]);
+      }
+      await page.context().close();
+    },
   );
 
   // No page of the demo has both, so the button is put there.
@@ -960,16 +1028,19 @@ describe("from screen to screen without a reload", () => {
 });
 
 /** Opens each window with a field that files go with. */
-const WRITES: Record<string, (page: Page) => Promise<void>> = {
+const WRITES: Record<string, (page: Page, width: number) => Promise<void>> = {
   "new conversation": async (page) => {
     await page.goto(`${site.url}/my-sessions`);
     await settle(page);
     await page.getByRole("button", { name: "새 대화", exact: true }).click();
   },
-  "new session with an agent": async (page) => {
+  "new session with an agent": async (page, width) => {
     await page.goto(`${site.url}${AGENT}`);
     await settle(page);
-    await page.locator("[data-slot=new-session] button").click();
+    if (width >= 768)
+      return page.locator("[data-slot=new-session] button").click();
+    await page.getByRole("button", { name: "더 보기", exact: true }).click();
+    await page.getByRole("menuitem", { name: "이 에이전트로 새 세션" }).click();
   },
 };
 
@@ -984,7 +1055,7 @@ describe.each(Object.keys(WRITES))("the text of a %s", (name) => {
           json: { id: "file-1", name: "매출.csv", bytes: 12 },
         }),
       );
-      await WRITES[name]?.(page);
+      await WRITES[name]?.(page, width);
       const field = page.locator("[role=dialog] [data-slot=attach-box]");
       const text = field.locator("textarea");
       await text.waitFor();
