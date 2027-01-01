@@ -124,22 +124,18 @@ export async function deleteInputs(tx: Database, inputs: SQL): Promise<void> {
 
 /**
  * Empties turns that stay after their message is deleted: what each decided,
- * read, proposed and waits for goes; its places stay.
+ * read, proposed and looks at again goes; its places stay. The rows other
+ * folders keep of a turn are theirs to delete.
  */
 export async function emptyTurns(tx: Database, turns: SQL): Promise<void> {
-  for (const [table, turn] of [
-    ["conversation_turn_repository_reads", "turn_id"],
-    ["web_task_drafts", "turn_id"],
-    ["task_proposals", "turn_id"],
-    ["routine_proposals", "turn_id"],
-    ["routine_cards", "turn_id"],
-    ["conversation_follow_ups", "armed_turn_id"],
-    ["agent_waits", "armed_turn_id"],
-  ] as const) {
-    await tx.execute(sql`
-      DELETE FROM ${sql.identifier(table)}
-      WHERE ${sql.identifier(turn)} IN (${turns})`);
-  }
+  await tx.execute(sql`
+    DELETE FROM conversation_turn_repository_reads WHERE turn_id IN (${turns})`);
+  await tx.execute(sql`
+    DELETE FROM web_task_drafts WHERE turn_id IN (${turns})`);
+  await tx.execute(sql`
+    DELETE FROM task_proposals WHERE turn_id IN (${turns})`);
+  await tx.execute(sql`
+    DELETE FROM conversation_follow_ups WHERE armed_turn_id IN (${turns})`);
   // As it was handed to its run, sealed.
   await tx.execute(sql`
     UPDATE conversation_turn_queue SET turn_nonce = NULL,
