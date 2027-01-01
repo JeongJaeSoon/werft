@@ -1279,7 +1279,7 @@ describe("sessions list", () => {
       // The phone's row: the agent's face, the title, and under it status ·
       // agent · requester · start, the dots parts of their own.
       expect.stringMatching(
-        /^RH배포 점검진행 중·Release helper·하나김하나·10월 11일 17:14/,
+        /^RH배포 점검진행 중·Release helper·김하나·10월 11일 17:14/,
       ),
       "RHRelease helper",
       "상태: 진행 중",

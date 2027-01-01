@@ -352,9 +352,9 @@ function Row({
                 <span aria-hidden="true">·</span>
                 <span
                   data-slot="row-requester"
-                  className="flex min-w-5 shrink-[1e12]!"
+                  className="min-w-5 shrink-[1e12]! truncate"
                 >
-                  <SessionRequester session={session} />
+                  {requester}
                 </span>
               </>
             ) : null}

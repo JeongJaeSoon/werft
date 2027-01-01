@@ -469,7 +469,7 @@ describe("the owner sessions table's status", () => {
       // The agent's face leads the row, not its name.
       [AGENT, null],
       ["·", "true"],
-      ["하나김하나", null],
+      ["김하나", null],
       ["·", "true"],
     ]);
   });
