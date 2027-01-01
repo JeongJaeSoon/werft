@@ -6,6 +6,7 @@ import {
   REQUEST_DONE_WHEN,
   type SourceKey,
   sourceSetOf,
+  type UntoldWork,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
@@ -96,10 +97,12 @@ export function createPostgresEarlierWork(db: Database): EarlierWorkStore {
         THREADS_TOLD,
         RESULT_CHARS,
       );
-      const works: EarlierWork[] = [];
-      for (const { sessionId, title, result, at, staysPrivate } of threads) {
-        const made = result === null ? null : await madeOf(sessionId);
-        if (result === null || made === null) continue;
+      const works: (EarlierWork | UntoldWork)[] = [];
+      for (const thread of threads) {
+        const { sessionId, title, result, untold, at, staysPrivate } = thread;
+        if (result === null && untold === undefined) continue;
+        const made = await madeOf(sessionId);
+        if (made === null) continue;
         const sets = made.sources.map(sourceSetOf);
         const places = placesIn(await requestsOf(db, sessionId));
         const asked = places.map((place): SourceKey => {
@@ -111,7 +114,10 @@ export function createPostgresEarlierWork(db: Database): EarlierWorkStore {
           asked,
         ]);
         // Past its list, a deleted source would not be seen.
-        if (overflow || sets.some((set) => set.overflow)) continue;
+        if (result === null || overflow || sets.some((set) => set.overflow)) {
+          works.push({ result: null, sources: keys });
+          continue;
+        }
         const withheld = await withheldOf(db, sessionId);
         works.push({
           sessionId,

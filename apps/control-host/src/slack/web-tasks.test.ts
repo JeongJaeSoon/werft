@@ -601,6 +601,8 @@ test("what a person goes on to say of a thread's result starts a thread that kno
 });
 
 const MISSING = "some of those answers could not be given to you";
+const WORK_MISSING =
+  "the result of some of that work, with its files, could not be given to you";
 
 const memoryIs = (access: "off" | "read_write") =>
   w.client.query("UPDATE agents SET memory_access = $2 WHERE id = $1", [
@@ -628,6 +630,31 @@ test("a thread knows what was answered in the talk itself, of an agent with no m
   } finally {
     await memoryIs("read_write");
   }
+});
+
+test("[보안] where the thread that made a file had memory and a new one has none, it is told to say so and ask for the file again", async () => {
+  const { everyone } = await memoryFolders();
+  await someone();
+  const made = await thread("회의록 서식을 만들어 줘", [everyone]);
+  await workDone(made.id, "발표일에 맞춰 만들었습니다.", {
+    file: "minutes.md",
+    folders: [everyone],
+  });
+  await memoryIs("off");
+  try {
+    const next = await thread("참석자는 두 명이야. 채워 줘.");
+    expect(next.message).toBe("참석자는 두 명이야. 채워 줘.");
+    expect(next.talk).toContain("person: 회의록 서식을 만들어 줘");
+    expect(next.talk).toContain(WORK_MISSING);
+    expect(next.talk).toContain("ask them to upload the file here again");
+    expect(JSON.stringify(next)).not.toMatch(/발표일|minutes\.md/);
+    expect(next.files ?? []).toEqual([]);
+  } finally {
+    await memoryIs("read_write");
+  }
+  const knows = await thread("제목도 넣어 줘");
+  expect(knows.talk).toContain("Result: 발표일에 맞춰 만들었습니다.");
+  expect(knows.talk).not.toContain(WORK_MISSING);
 });
 
 test("[보안] of a DM whose threads had memory a new one does not read, it is told what the person wrote and the work made of none", async () => {

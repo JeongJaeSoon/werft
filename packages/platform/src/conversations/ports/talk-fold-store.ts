@@ -55,6 +55,8 @@ export type TalkThread = {
   status: string;
   /** The start of what its work last came to. */
   result: string | null;
+  /** What a result came from that is there, and may not be told. */
+  untold?: SourceKey[];
   at: Date;
   /** What both came from. */
   sources: SourceKey[];

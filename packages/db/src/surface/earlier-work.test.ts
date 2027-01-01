@@ -382,6 +382,99 @@ test("[보안] no file of a thread that goes on from one whose content is gone, 
   expect(next.files).toBeNull();
 });
 
+const WORK_MISSING =
+  "the result of some of that work, with its files, could not be given to you";
+
+test.each([
+  ["that ran with memory no record names", "memory_folder_ids = NULL"],
+  [
+    "that came from too much to name",
+    `sources = '{"direct": [], "inherited": [], "overflow": true}'`,
+  ],
+  [
+    "made of memory a new one does not read",
+    "memory_folder_ids = ARRAY[gen_random_uuid()]",
+  ],
+] as const)(
+  "[보안] a new thread is told that the result of one %s is missing, and nothing of it, nor of one hidden or deleted",
+  async (_which, change) => {
+    const dm = await world.person({ linked: false });
+    const first = await asksOnWeb(dm, "make the minutes form");
+    await came(first, "the launch is in ten days", "minutes.md");
+    await client.query(
+      `UPDATE turns SET memory_access = 'read_write', ${change}
+     WHERE session_id = $1`,
+      [first],
+    );
+    const next = await asksOnWeb(dm, "fill it in");
+    const { talk, files } = await startOf(next);
+    expect(talk).toContain("person: make the minutes form");
+    expect(talk).toContain(WORK_MISSING);
+    expect(talk).not.toContain("the launch is in ten days");
+    expect(files).toBeNull();
+
+    const { caller } = work.effects(dm);
+    await hiddenBy(db, world, caller, next);
+    await hiddenBy(db, world, caller, first);
+    expect((await startOf(await asksOnWeb(dm, "and now?"))).talk).toBeNull();
+  },
+);
+
+test("[보안] a new thread is told nothing of one whose content is gone, nor that it is missing", async () => {
+  const dm = await world.person({ linked: false });
+  const first = await asksOnWeb(dm, "make the minutes form");
+  await came(first, "the launch is in ten days", "minutes.md");
+  await client.query(
+    "UPDATE turns SET memory_access = 'read_write', memory_folder_ids = NULL WHERE session_id = $1",
+    [first],
+  );
+  await seedSessionCleanup(db, {
+    sessionId: first,
+    workspaceId: world.workspaceId,
+    state: "purged",
+  });
+  const { talk } = await startOf(await asksOnWeb(dm, "fill it in"));
+  expect(talk).not.toContain(WORK_MISSING);
+});
+
+test("[보안] nor of one made of a message that was deleted", async () => {
+  const dm = await world.person();
+  const first = await asksInSlack(dm, "make the minutes form");
+  await came(first, "the launch is in ten days", "minutes.md");
+  await client.query(
+    "UPDATE turns SET memory_access = 'read_write', memory_folder_ids = NULL WHERE session_id = $1",
+    [first],
+  );
+  const missing = async () =>
+    (await startOf(await asksOnWeb(dm, "fill it in"))).talk?.includes(
+      WORK_MISSING,
+    ) ?? false;
+  expect(await missing()).toBe(true);
+  const [ts = ""] = [...inSlack.keys()].slice(-1);
+  await createPostgresSlackSourceMarkStore(db).markDeleted({
+    workspaceId: world.workspaceId,
+    ...dm.place,
+    ts,
+    at: new Date(),
+  });
+  expect(await missing()).toBe(false);
+});
+
+test("[보안] a thread told only that earlier work is missing hands its own result on", async () => {
+  const dm = await world.person({ linked: false });
+  const first = await asksOnWeb(dm, "make the minutes form");
+  await came(first, "the launch is in ten days");
+  await client.query(
+    "UPDATE turns SET memory_access = 'read_write', memory_folder_ids = NULL WHERE session_id = $1",
+    [first],
+  );
+  const next = await asksOnWeb(dm, "fill it in");
+  await came(next, "asked for the file");
+  const { talk } = await startOf(await asksOnWeb(dm, "here it is"));
+  expect(talk).toContain("Result: asked for the file");
+  expect(talk).toContain(WORK_MISSING);
+});
+
 test("[보안] another person's threads are not told of", async () => {
   const other = await asksOnWeb(await world.person(), "my own affairs");
   await came(other, "kept them", "mine.md");

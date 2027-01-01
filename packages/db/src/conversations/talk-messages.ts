@@ -283,6 +283,7 @@ export async function talkThreads(
     updated_at: Date | string;
     turn_id: string | null;
     turn_sources: unknown;
+    unknown_memory: boolean | null;
     stays_private: boolean;
   }>(
     await tx.execute(sql`
@@ -291,7 +292,7 @@ export async function talkThreads(
         CASE WHEN ${s}.title_source IN ('derived', 'generated') THEN (
           ${firstTurnSources("sessions")}) END AS title_sources,
         ${s}.status, ${s}.updated_at, ${s}.stays_private,
-        done.id AS turn_id, done.sources AS turn_sources
+        done.id AS turn_id, done.sources AS turn_sources, done.unknown_memory
       ${fromSessions("sessions")}
       JOIN (
         SELECT tp.id AS topic_id, COALESCE(tp.session_id,
@@ -301,8 +302,9 @@ export async function talkThreads(
           AND NOT ${topicHidden("tp")}
         OFFSET 0) work ON work.session_id = ${s}.id
       LEFT JOIN LATERAL (
-        SELECT t.id, t.sources FROM turns t WHERE t.session_id = ${s}.id AND t.status = 'completed'
-          AND NOT ${handedUnknownMemory(sql`t.session_id`)}
+        SELECT t.id, t.sources,
+          ${handedUnknownMemory(sql`t.session_id`)} AS unknown_memory
+        FROM turns t WHERE t.session_id = ${s}.id AND t.status = 'completed'
         ORDER BY t.sequence DESC LIMIT 1) done ON true
       WHERE ${sessionVisibleTo(tx, viewer)}
         AND NOT ${sessionCleanedUp(sql`${s}.id`)}
@@ -318,9 +320,8 @@ export async function talkThreads(
     const [answer] = turnOf(row).map((id) => answers.get(id));
     // Past its list, a deleted source would not be seen.
     const title = titled.overflow ? null : row.title;
-    const result = came.overflow
-      ? null
-      : (answer?.slice(0, resultChars) ?? null);
+    const tellable = !came.overflow && row.unknown_memory !== true;
+    const result = tellable ? (answer?.slice(0, resultChars) ?? null) : null;
     const sources: SourceKey[] = [
       ...(title === null ? [] : [...titled.direct, ...titled.inherited]),
       ...(result === null ? [] : [...came.direct, ...came.inherited]),
@@ -331,6 +332,10 @@ export async function talkThreads(
       title,
       status: row.status,
       result,
+      ...(!tellable &&
+        answer !== undefined && {
+          untold: [...came.direct, ...came.inherited],
+        }),
       at: new Date(row.updated_at),
       sources,
       // As `titleDeletedAt` judges a title.

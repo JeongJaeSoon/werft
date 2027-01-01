@@ -42,9 +42,17 @@ export type EarlierWork = {
   })[];
 };
 
+/** Work that came to something, of which no more may be told. */
+export type UntoldWork = { result: null; sources: SourceKey[] };
+
 export interface EarlierWorkStore {
-  /** That of the DM's threads its person sees, the latest worked on first. */
-  earlierWork(ask: Omit<TalkAsk, "sources">): Promise<EarlierWork[]>;
+  /**
+   * That of the DM's threads its person sees, the latest worked on first. One
+   * hidden or deleted, or made of a deleted message, is not among them.
+   */
+  earlierWork(
+    ask: Omit<TalkAsk, "sources">,
+  ): Promise<(EarlierWork | UntoldWork)[]>;
   /** Whether a session the turn opens reads all these folders itself. */
   readsFolders(
     ask: Omit<TalkAsk, "sources">,
@@ -60,6 +68,8 @@ export interface EarlierWorkStore {
 type ToldWork = {
   /** What each came to, for `earlierWorkText`. */
   earlier: ToldThread[];
+  /** Whether there was more, which it may not be told of. */
+  leftOut: boolean;
   asked: SourceKey[];
   /** The folders of memory it is made of. */
   folders: string[];
@@ -82,12 +92,17 @@ export async function toldEarlierWork(
 ): Promise<ToldWork> {
   const { reads } = ask;
   const told: EarlierWork[] = [];
+  let leftOut = false;
   let { sources } = ask;
   for (const work of await deps.earlier.earlierWork(ask)) {
     if (
-      !reads.open &&
-      (!work.noOtherMemory || work.staysPrivate || work.closedToGuests !== null)
+      work.result === null ||
+      (!reads.open &&
+        (!work.noOtherMemory ||
+          work.staysPrivate ||
+          work.closedToGuests !== null))
     ) {
+      leftOut = true;
       continue;
     }
     const with_ = restingOn(sources, work.sources);
@@ -100,6 +115,7 @@ export async function toldEarlierWork(
         work.folders,
       ))
     ) {
+      leftOut = true;
       continue;
     }
     sources = with_;
@@ -152,6 +168,7 @@ export async function toldEarlierWork(
   );
   return {
     earlier,
+    leftOut,
     asked: told.flatMap(({ asked }) => asked),
     folders: [...new Set(told.flatMap(({ folders }) => folders))],
     sources,

@@ -38,8 +38,15 @@ const told = (
   {
     team = false,
     open = true,
+    reads = true,
     talk = { text: "what was said", sources: [], posts: [], said: [] },
-  }: { team?: boolean; open?: boolean; talk?: TalkedBefore } = {},
+  }: {
+    team?: boolean;
+    open?: boolean;
+    /** Whether it reads the memory the work is made of. */
+    reads?: boolean;
+    talk?: TalkedBefore;
+  } = {},
 ) => {
   const said = async () => talk;
   return toldTalkBefore(
@@ -48,7 +55,7 @@ const told = (
       ownWordsBefore: said,
       earlier: {
         earlierWork: async () => [{ ...WORK, ...over }],
-        readsFolders: async () => true,
+        readsFolders: async () => reads,
         addFile: async () => {},
       },
       carriedAuthors: async () => [],
@@ -89,6 +96,41 @@ test("[보안] work that came from more than a thread starts with is not told", 
 });
 
 const MISSING = "some of those answers could not be given to you";
+const WORK_MISSING =
+  "the result of some of that work, with its files, could not be given to you";
+
+test("[보안] a thread is told that the result of earlier work is missing, what to say of it and to ask for the file, and nothing of the work", async () => {
+  expect((await told({})).talkBefore?.text).not.toContain(WORK_MISSING);
+  const mine = { title: "the launch", result: "in ten days", folders: ["f"] };
+  for (const untold of [
+    await told({ ...mine, noOtherMemory: false }, { open: false }),
+    await told({ ...mine, staysPrivate: true }, { open: false }),
+    await told(
+      { ...mine, closedToGuests: { channels: null } },
+      { open: false },
+    ),
+    await told(mine, { reads: false }),
+    await told({ ...mine, sources: posts(THREAD_SOURCES + 1) }),
+    await told({ result: null } as never),
+  ]) {
+    const { talkBefore } = untold;
+    expect(talkBefore?.text).toContain("what was said");
+    expect(talkBefore?.text).toContain(WORK_MISSING);
+    expect(talkBefore?.text).toContain("do not guess what it was");
+    expect(talkBefore?.text).toContain(
+      "ask them to upload the file here again",
+    );
+    expect(talkBefore?.text).toContain("say that you do not know");
+    expect(JSON.stringify(talkBefore)).not.toMatch(/the launch|in ten days/);
+    expect(untold.fileIds).toEqual([]);
+    expect(untold.staysPrivate).toBe(false);
+  }
+});
+
+test("[보안] a team's thread is told of no one's earlier work, missing or not", async () => {
+  const { talkBefore } = await told({ result: null } as never, { team: true });
+  expect(talkBefore?.text).toBe("what was said");
+});
 
 const message = (
   over: Partial<TalkMessage>,
@@ -173,7 +215,13 @@ test("[보안] of a talk that came from more than a thread starts with, a thread
   expect(missing?.text).toContain(MISSING);
   expect(missing?.text).not.toContain("what was said");
   expect(missing?.direct).toEqual([]);
-  expect(await before(false)).toBeUndefined();
+  // With no answer among it, the work of its threads alone is.
+  const alone = await before(false);
+  expect(alone?.text).toStartWith("You had also worked for the person");
+  expect(alone?.text).not.toMatch(/what was said|made it/);
+  expect(alone?.text).not.toContain(MISSING);
+  // It is known to hold nothing of any memory.
+  expect(alone).toMatchObject({ direct: [], folders: [] });
   const own = talkedBefore([message({}, TABLE)], "dm", true)?.text;
   expect((await before(false, own))?.text).toStartWith("You had answered");
 });
