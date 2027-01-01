@@ -101,7 +101,7 @@ case "$*" in
     export SESSION_COST_LIMIT_USD="${SESSION_COST_LIMIT_USD:-8}" ;;
   --real-model) real_model=1; model_overlay=infra/compose.real-model.yml
     export SESSION_COST_LIMIT_USD="${SESSION_COST_LIMIT_USD:-3}" ;;
-  *) echo "usage: tests/e2e/run.sh [--shard 1|2|3 | --compose-scenes | --otel-ingest | --real-model |--conformance <runtime_kind>]" >&2; exit 2 ;;
+  *) echo "usage: tests/e2e/run.sh [--shard 1|2|3 | --compose-scenes | --otel-ingest | --real-model | --conformance <runtime_kind>]" >&2; exit 2 ;;
 esac
 # The shared worker network is for load runs: its workers reach each other,
 # so no suite that relies on network isolation between sessions runs there.
@@ -282,8 +282,6 @@ sdk_version="$(sed -n 's/.*"@anthropic-ai\/claude-agent-sdk": "\([^"]*\)".*/\1/p
   if [ -n "$real_model" ]; then
     echo "model: $(settings_models tests/fixtures/settings/real-model.json)"
     echo "provider_endpoint: $(settings_values endpoint tests/fixtures/settings/real-model.json)"
-  fi
-  if [ -n "$real_model" ]; then
     echo "session_cost_limit_usd: ${SESSION_COST_LIMIT_USD}"
   fi
 } | tee "$out/record.txt" >&2
