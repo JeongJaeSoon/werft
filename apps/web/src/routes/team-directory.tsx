@@ -521,25 +521,19 @@ function factsOf({
 }
 
 /**
- * The agents a team manages, as this page shows them, archived ones left out as
- * the server does when it decides whether a team may be deleted: null for a
- * team that is not mine unless I manage teams. The list may hold another team's
- * agent the reader administers on its own; the page still keeps that team's
- * agents to its people and the owners.
+ * The agents a team manages, archived ones left out as the server does when it
+ * decides whether a team may be deleted. Every count of a team's agents is of
+ * these.
  */
-export function teamAgents<
+export const agentsOfTeam = <
   A extends Pick<AgentListItem, "managing_team_id" | "status">,
 >(
-  team: DirectoryTeam,
+  teamId: string,
   agents: readonly A[],
-  managesTeams: boolean,
-): readonly A[] | null {
-  if (team.myRole === null && !managesTeams) return null;
-  return agents.filter(
-    (agent) =>
-      agent.managing_team_id === team.id && agent.status !== "archived",
+): readonly A[] =>
+  agents.filter(
+    (agent) => agent.managing_team_id === teamId && agent.status !== "archived",
   );
-}
 
 /** My teams the account menu names, and how many more the page has. */
 export function menuTeams(mine: readonly MyTeam[]): {
@@ -606,11 +600,15 @@ function useTeamDirectory(q: string | undefined, openId: string | undefined) {
       myRole: roles.get(id) ?? null,
       managers: read.get(id)?.managers,
     };
-    const shown = teamAgents(row, agentItems ?? [], managesTeams);
     return {
       ...row,
-      // undefined while the agent list is not read: not the same as none.
-      agents: shown && !agentItems ? undefined : shown,
+      // Null for a team that is not mine unless I manage teams: the list may
+      // hold an agent of its the reader administers alone. Undefined while the
+      // list is not read, which is not the same as none.
+      agents:
+        row.myRole === null && !managesTeams
+          ? null
+          : agentItems && agentsOfTeam(id, agentItems),
     };
   };
   // Held until my teams are read: before that every team would look like

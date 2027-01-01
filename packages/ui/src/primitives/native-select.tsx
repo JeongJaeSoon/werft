@@ -1,5 +1,5 @@
 import { ChevronDown } from "lucide-react";
-import type { ComponentProps, JSX } from "react";
+import type { ComponentProps, JSX, ReactNode } from "react";
 
 import { cn } from "../foundations/cn.ts";
 import { useFieldControl } from "./field.tsx";
@@ -15,8 +15,11 @@ import { FIELD_CLASS } from "./input.tsx";
 export function NativeSelect({
   className,
   size = "default",
+  mark,
   ...props
 }: Omit<ComponentProps<"select">, "size"> & {
+  /** Before the picked option's words; the open list is the system's own. */
+  readonly mark?: ReactNode;
   readonly size?: "sm" | "default" | undefined;
 }): JSX.Element {
   return (
@@ -30,10 +33,16 @@ export function NativeSelect({
         className={cn(
           FIELD_CLASS,
           "werft-line-field h-[var(--werft-control-height)] w-full min-w-0 appearance-none truncate px-3 py-0 pr-10 text-button transition-[color,border-color] disabled:pointer-events-none disabled:cursor-not-allowed data-[size=sm]:h-[var(--werft-control-height-sm)] md:data-[size=sm]:text-description motion-reduce:transition-none",
+          mark && "pl-9",
           className,
         )}
         {...useFieldControl(props)}
       />
+      {mark ? (
+        <span className="pointer-events-none absolute top-1/2 left-3 grid -translate-y-1/2">
+          {mark}
+        </span>
+      ) : null}
       <ChevronDown
         data-slot="native-select-icon"
         className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 select-none text-subtle-foreground"

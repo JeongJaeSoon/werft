@@ -638,7 +638,14 @@ export function buildSdkOptions(
       preflight,
       input.tool_name === "Bash"
         ? await hooks.commandEnded?.(endedCommand(input)).catch(() => undefined)
-        : undefined,
+        : input.hook_event_name === "PostToolUse"
+          ? await hooks
+              .toolRan?.(
+                input.tool_name,
+                input.tool_input as Record<string, unknown>,
+              )
+              .catch(() => undefined)
+          : undefined,
       ...(hooks.takeNotes?.() ?? []),
     ].filter((text) => text !== undefined);
     if (under.length === 0) return {};

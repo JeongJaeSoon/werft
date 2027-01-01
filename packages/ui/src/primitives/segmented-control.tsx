@@ -193,6 +193,27 @@ export type SegmentedControlItemProps = Omit<
   readonly countTone?: ItemCountTone | undefined;
 };
 
+/**
+ * The label of a button that turns medium once pressed: as wide as the wider
+ * of its two weights, pressed or not, so a press moves none of its neighbours.
+ * Either can be the wider one: where letters are set on whole pixels, the
+ * lighter may round up.
+ */
+export function PressedLabel({
+  children,
+}: {
+  readonly children: string;
+}): JSX.Element {
+  return (
+    <span
+      data-label={children}
+      className="inline-grid justify-items-center before:invisible before:h-0 before:font-medium before:content-[attr(data-label)] after:invisible after:h-0 after:font-normal after:content-[attr(data-label)]"
+    >
+      {children}
+    </span>
+  );
+}
+
 export function SegmentedControlItem({
   className,
   value,
@@ -236,15 +257,7 @@ export function SegmentedControlItem({
       {...props}
     >
       {typeof children === "string" ? (
-        // As wide as the wider of its two weights, picked or not, so a pick
-        // moves none of its neighbours. Either can be the wider one: where
-        // letters are set on whole pixels, the lighter may round up.
-        <span
-          data-label={children}
-          className="inline-grid justify-items-center before:invisible before:h-0 before:font-medium before:content-[attr(data-label)] after:invisible after:h-0 after:font-normal after:content-[attr(data-label)]"
-        >
-          {children}
-        </span>
+        <PressedLabel>{children}</PressedLabel>
       ) : (
         children
       )}

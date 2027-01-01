@@ -16,6 +16,7 @@ import {
   findSecrets,
   INLINE_LIMIT_MS,
   inOneLimit,
+  prepareAllRules,
   replaceSecrets,
   rulePathOf,
   SecretFilterError,
@@ -572,7 +573,7 @@ describe("the values that follow a secret name", () => {
   test("take time in proportion to the text, one long value included", () => {
     const hex = fakeBytes("long value", 60_000).toString("hex");
     const text = `Password for the new server, see below: here it is ${hex}==`;
-    findSecrets("a", "answer");
+    prepareAllRules();
     const before = process.threadCpuUsage();
     findSecrets(text, "answer", { timeLimitMs: 60_000 });
     const { user, system } = process.threadCpuUsage(before);
@@ -791,8 +792,7 @@ describe("the time of a direct search", () => {
   });
 
   test("ends once the thread has worked that long, over all in one limit", async () => {
-    // The rules are loaded once, by a search of their own.
-    findSecrets("a", "answer");
+    prepareAllRules();
     let searches = 0;
     const work = () => {
       searches += 1;
@@ -811,7 +811,7 @@ describe("the time of a direct search", () => {
 
   /** Searches `texts` in one limit while each takes `ms` of the thread's clock. */
   async function eachTaking(ms: number, texts: readonly string[]) {
-    findSecrets("a", "answer");
+    prepareAllRules();
     const { find } = Filter.prototype;
     let clock = 0;
     const reading = spyOn(process, "threadCpuUsage").mockImplementation(() => ({
@@ -871,6 +871,211 @@ describe("the time of a direct search", () => {
       "TIME_LIMIT",
       "TIME_LIMIT",
     ]);
+  });
+});
+
+describe("the start of a process", () => {
+  const samples: [string, string, { path?: string }][] = [
+    ...PACKAGE_RULES.map(({ name, text, path }): (typeof samples)[number] => [
+      name,
+      text,
+      path === undefined ? {} : { path },
+    ]),
+    ...Object.entries(OURS).map(([id, text]): (typeof samples)[number] => [
+      id,
+      text,
+      {},
+    ]),
+  ];
+  const everyRule = new Filter(WERFT_RULES);
+  everyRule.find(WERFT_RULES);
+
+  // A rule not prepared in time would leave its value in a log line.
+  test.each(samples)(
+    "a filter that has read nothing yet finds what one with every rule prepared does: %s",
+    (_, text, where) => {
+      const [first] = everyRule.find(text, where);
+      if (first === undefined) throw new Error("the sample holds nothing");
+      const { start, end } = first;
+      const cut = text.slice(0, start) + text.slice(start, end).slice(0, 3);
+      const filledTo = (length: number) =>
+        `${"word\n".repeat(length / 5)}`.slice(0, length - text.length - 1) +
+        `\n${text}`;
+      for (const read of [
+        text,
+        cut + text.slice(end),
+        filledTo(4 * 1024),
+        filledTo(4 * 1024 + 1),
+      ]) {
+        expect(new Filter(WERFT_RULES).find(read, where)).toEqual(
+          everyRule.find(read, where),
+        );
+      }
+    },
+  );
+
+  // Preparing all the rules takes a worker as long as the rest of its start.
+  test("prepares them all for its first long text, and not for its log lines", () => {
+    // In a process of its own: the tests share one, where they are prepared.
+    const { stdout } = Bun.spawnSync(
+      [
+        process.execPath,
+        "-e",
+        `const { Filter } = await import("@94soon/secret-filter");
+        const { WERFT_RULES } = await import("./secret-rules.ts");
+        const { logRecord } = await import("./log-record.ts");
+        const { findSecrets } = await import("./secret-filter.ts");
+        const { find } = Filter.prototype;
+        const searched = [];
+        Filter.prototype.find = function (text, options) {
+          searched.push(text === WERFT_RULES ? "rules" : text.length > 4096 ? "long" : "short");
+          return find.call(this, text, options);
+        };
+        logRecord({ at: new Date(), level: "info", message: "worker.claimed" });
+        findSecrets("word ".repeat(2000), "answer");
+        findSecrets("word ".repeat(2000), "answer");
+        console.log(JSON.stringify(searched));`,
+      ],
+      { cwd: import.meta.dir },
+    );
+    expect(JSON.parse(stdout.toString())).toEqual([
+      // Once for the rules it needs, and once for its answer.
+      "short",
+      "short",
+      "rules",
+      "long",
+      "long",
+    ]);
+  });
+
+  describe("on a slow CPU", () => {
+    const RULES = 30;
+    const PREPARING_MS = 50;
+    const heavy = { "takes-600": 600, "takes-ever": 600_000 };
+
+    /**
+     * Runs `run` with the filter of a process that has read nothing. Only its
+     * searches move the clock: `PREPARING_MS` for each rule whose word, `rule7.`,
+     * comes up first, and what `heavy` says. The wall runs `wall` times as fast,
+     * and the first `stops` searches are held up until their limit.
+     */
+    async function inNewProcess<T>(
+      run: (filter: typeof import("./secret-filter.ts")) => T,
+      { wall = 1, stops = 0 } = {},
+    ): Promise<{ value: T; workedMs: number }> {
+      const filter = await import(
+        `./secret-filter.ts?process=${crypto.randomUUID()}`
+      );
+      const unprepared = new Set(
+        Array.from({ length: RULES }, (_, at) => `rule${at}.`),
+      );
+      let clock = 0;
+      let held = 0;
+      const reading = spyOn(process, "threadCpuUsage").mockImplementation(
+        () => ({ user: clock * 1_000, system: 0 }),
+      );
+      const late = () => new SecretFilterError("TIME_LIMIT", "out of time");
+      try {
+        const value = await whileFinding(
+          (text, { timeLimitMs = Number.POSITIVE_INFINITY } = {}) => {
+            if (timeLimitMs < Number.POSITIVE_INFINITY && held++ < stops) {
+              throw late();
+            }
+            const end = clock + timeLimitMs / wall;
+            const work = (ms: number) => {
+              clock = Math.min(clock + ms, end);
+              if (clock === end) throw late();
+            };
+            for (const rule of unprepared) {
+              if (text !== WERFT_RULES && !text.includes(rule)) continue;
+              work(PREPARING_MS);
+              unprepared.delete(rule);
+            }
+            for (const [name, ms] of Object.entries(heavy)) {
+              if (text.includes(name)) work(ms);
+            }
+            return [];
+          },
+          () => run(filter),
+        );
+        return { value, workedMs: clock };
+      } finally {
+        reading.mockRestore();
+      }
+    }
+
+    type Searches = Pick<
+      typeof import("./secret-filter.ts"),
+      "findSecrets" | "inOneLimit"
+    >;
+    const each = ({ findSecrets }: Searches, texts: readonly string[]) =>
+      texts.map((text) => {
+        try {
+          return findSecrets(text, "answer").length;
+        } catch (error) {
+          return (error as SecretFilterError).code;
+        }
+      });
+    const together = (filter: Searches, texts: readonly string[]) =>
+      filter.inOneLimit(() => each(filter, texts));
+
+    const lines = Array.from({ length: RULES }, (_, at) => `see rule${at}.`);
+    const ALL_RULES_MS = RULES * PREPARING_MS;
+    const scenes: [string, typeof each, string[]][] = [
+      ["a short text", each, [lines.join("\n")]],
+      ["a long text", each, [lines.join("\n").padEnd(5_000, " word")]],
+      ["short texts in one limit", together, lines],
+      [
+        "texts in one limit that turn long",
+        together,
+        lines.map((line) => line.padEnd(200, " word")),
+      ],
+      [
+        "a long text behind a short one in one limit",
+        together,
+        ["see rule1.", "word ".repeat(1_000)],
+      ],
+    ];
+    test.each(scenes)(
+      "the time its rules take is not the time of %s",
+      async (_, search, texts) => {
+        for (const machine of [{}, { wall: 20 }, { stops: 1 }, { stops: 2 }]) {
+          const { value } = await inNewProcess(
+            (filter) => [search(filter, texts), search(filter, texts)],
+            machine,
+          );
+          const nothing = texts.map(() => 0);
+          expect(value, JSON.stringify(machine)).toEqual([nothing, nothing]);
+        }
+      },
+    );
+
+    test("a text without end still ends at its limit", async () => {
+      const short = "takes-ever, see rule1.";
+      const alone = await inNewProcess((filter) => each(filter, [short]));
+      expect(alone.value).toEqual(["TIME_LIMIT"]);
+      // Once to prepare its rules, and once for its answer.
+      expect(alone.workedMs).toBe(1_000 + ALL_RULES_MS - PREPARING_MS + 1_000);
+
+      const long = short.padEnd(5_000, " word");
+      const one = await inNewProcess((filter) => each(filter, [long]));
+      expect(one.value).toEqual(["TIME_LIMIT"]);
+      expect(one.workedMs).toBe(ALL_RULES_MS + INLINE_LIMIT_MS);
+
+      const first = await inNewProcess((filter) =>
+        together(filter, [short, "see rule2.", long]),
+      );
+      expect(first.value).toEqual(Array(3).fill("TIME_LIMIT"));
+      expect(first.workedMs).toBe(alone.workedMs);
+    });
+
+    test("short texts past the limit they share are not searched at all", async () => {
+      const { value, workedMs } = await inNewProcess((filter) =>
+        together(filter, Array(4).fill("takes-600")),
+      );
+      expect(value).toEqual([0, ...Array(3).fill("TIME_LIMIT")]);
+      expect(workedMs).toBe(600 + 600 + 600 + 400);
+    });
   });
 });
 

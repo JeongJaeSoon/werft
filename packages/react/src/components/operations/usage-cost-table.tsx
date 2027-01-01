@@ -5,6 +5,7 @@ import type {
 import {
   Button,
   cn,
+  ModelMark,
   Table,
   TableBody,
   TableCell,
@@ -232,7 +233,14 @@ export function UsageCostTable({
                     summary={line(cost, row.session_count, row.token_count)}
                     className={cn(by === "model" && row.label && "font-mono")}
                   >
-                    {name}
+                    {by === "model" && row.key ? (
+                      <span className="flex min-w-0 items-center gap-2">
+                        <ModelMark model={row.key} />
+                        <span className="min-w-0 truncate">{name}</span>
+                      </span>
+                    ) : (
+                      name
+                    )}
                   </TableCell>
                   <TableCell variant="numeric">
                     {format.count(row.session_count)}

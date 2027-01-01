@@ -455,7 +455,13 @@ describe("the team page", () => {
         every[`GET /v1/teams?q=${encodeURIComponent(q)}`] = listed;
       for (const one of EVERY)
         every[`GET /v1/teams/${one.id}`] = () =>
-          json(200, { ...one, members: [] });
+          json(200, {
+            ...one,
+            members: [],
+            actions: who.permissions.includes("team.manage")
+              ? ["team.channel.manage"]
+              : [],
+          });
       return renderAt("/teams", every);
     };
     const names = () =>
@@ -529,6 +535,32 @@ describe("the team page", () => {
         expect(await agentsOf("나 01 팀")).toBe("1");
         expect(await agentsOf("나 02 팀")).toBe("0");
       });
+    });
+
+    test("the list, the panel beside it and the team's settings count the same agents", async () => {
+      openMany(me());
+      await waitFor(async () => expect(await agentsOf("하 팀")).toBe("1"));
+      const user = await setupUser();
+      await user.click(await rowOf("하 팀"));
+      await waitFor(() =>
+        expect(
+          screen
+            .getAllByRole("heading", { name: /^담당 에이전트/ })
+            .map((heading) => heading.textContent),
+        ).toEqual(["담당 에이전트 1"]),
+      );
+      await user.click(screen.getByRole("link", { name: "팀 설정" }));
+      const held = await screen.findByRole("table", { name: "담당 에이전트" });
+      within(held).getByRole("link", { name: "일하는 에이전트" });
+      const settings = screen
+        .getByRole("heading", { name: /^담당 에이전트/ })
+        .closest("section") as HTMLElement;
+      expect(within(settings).queryByText("보관한 에이전트") === null).toBe(
+        true,
+      );
+      expect(
+        settings.querySelector("[data-slot=item-count]")?.textContent,
+      ).toBe("1");
     });
   });
 

@@ -16,6 +16,7 @@ import {
   AlertTitle,
   Badge,
   Button,
+  ModelMark,
   Page,
   PageHeadWhile,
   PageSaysContext,
@@ -348,6 +349,7 @@ function AgentView({
                 <AgentStateText agent={agent} />
                 {card ? (
                   <Badge variant="gray" className="font-mono max-md:hidden">
+                    <ModelMark model={card.model} />
                     {card.model}
                   </Badge>
                 ) : null}

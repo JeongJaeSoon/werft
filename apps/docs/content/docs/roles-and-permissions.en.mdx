@@ -34,7 +34,7 @@ The primary owner is one of the owners, and only they can do the following. Othe
 
 | Action | Primary owner | Other owners |
 | --- | --- | --- |
-| Audit retention | Yes | — |
+| Audit log shown period | Yes | — |
 | Audit view of sessions outside sharing | Yes | — |
 | Find what Audit view can open | Yes | — |
 | Hide Slack text in Audit view | Yes | — |
@@ -74,11 +74,11 @@ Only owners add or remove people in a team that has any role or exception. Team 
 
 Owners change permissions in **Workspace settings > Manage > Roles and permissions**. Members do not see this screen, and API keys cannot change permissions.
 
-1. In **Matrix**, check each action's default access and whether it is assignable.
-2. In **Roles**, create a role and allow or deny each action.
-3. In **Assign roles**, choose a member or team and set roles and individual actions. Roles assigned to inactive members and teams stay, and you can find and remove them with **Show only inactive**.
+1. In the **Roles** tab, press **See all permissions** to check each action's default access and whether it is assignable.
+2. In the **Roles** tab, create a role and allow or deny each action.
+3. In the **Members** or **Teams** tab, choose a member or team and set roles and exceptions. Roles assigned to inactive members and to teams that are gone stay, and you can find and remove them with **Show only inactive**.
 4. In **Review changes**, check what is added, edited and removed, then save.
-5. In **Access by member**, choose a member to see the result and where it comes from. A denial that reaches the primary owner is marked **Not applied**.
+5. In the **Members** tab, choose a member and press **See effective permissions** to see the result and where it comes from. It is worked out from the saved permissions. A denial that reaches the primary owner is marked **Not applied**.
 
 ## When a change takes effect [#timing]
 
@@ -157,7 +157,7 @@ In a session with work another agent handed over, only the person who first aske
 
 ## All actions [#all-actions]
 
-Action names match the console's **Matrix**. Each column shows what that position alone allows. The agent manager and team member columns apply only to the agents they manage or their team has. **Conditional** means the condition in the notes is checked as well.
+Action names match **See all permissions** in the console. Each column shows what that position alone allows. The agent manager and team member columns apply only to the agents they manage or their team has. **Conditional** means the condition in the notes is checked as well.
 
 ### Workspace
 
@@ -167,7 +167,7 @@ Action names match the console's **Matrix**. Each column shows what that positio
 | Workspace settings | Yes | — | — | — | — | |
 | Stop workspace activity | Yes | — | — | — | — | |
 | List and export audit records | Yes | — | — | — | Yes | |
-| Audit retention | Primary owner only | — | — | — | — | |
+| Audit log shown period | Primary owner only | — | — | — | — | |
 | Find what Audit view can open | Primary owner only | — | — | — | — | |
 | Hide Slack text in Audit view | Primary owner only | — | — | — | — | |
 | Session cleanup | Primary owner only | — | — | — | — | |

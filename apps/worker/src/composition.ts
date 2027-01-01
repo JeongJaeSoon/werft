@@ -22,6 +22,7 @@ import {
   type RuntimeProfileInput,
   type RuntimeStart,
   type ToolPrecheck,
+  type ToolRan,
 } from "@werft-ai/runtime-core";
 import { installedRuntimes } from "@werft-ai/runtime-registry";
 import type { LogForwarder } from "@werft-ai/system/log-forward";
@@ -72,7 +73,12 @@ import {
 } from "./package-managers.ts";
 import { writeRepositoryRoutes } from "./repository-routes.ts";
 import { scrubbingLogger } from "./secret-scrubber.ts";
-import { pathRefusal, sentFileCheck } from "./sent-files.ts";
+import {
+  lookAtPicked,
+  pathRefusal,
+  type ReadOutputs,
+  sentFileCheck,
+} from "./sent-files.ts";
 import { SessionCheckpoints } from "./session-checkpoints.ts";
 import { EngineTelemetryRelay } from "./telemetry/engine-relay.ts";
 import {
@@ -94,6 +100,7 @@ import {
 } from "./worker-host.ts";
 import { GitWorkspace, type WorkspacePreparer } from "./workspace.ts";
 import type { WorkspaceObserver } from "./workspace-observer.ts";
+import { indexOutputs } from "./workspace-outputs.ts";
 import type { WorkspaceQuotaLimits } from "./workspace-quota.ts";
 
 export type WorkerComposition = {
@@ -187,6 +194,8 @@ export function createWorkerHost(
       (message, fields) => checkpointLogger.warn(message, fields),
       () => objectToken.prefix(),
     );
+  const outputs: ReadOutputs = (input) =>
+    indexOutputs({ ...input, workspaceRoot: config.runtime.cwd });
   const eventCodecFor = (kind: string) =>
     kind === runtime.descriptor.kind ? runtime.eventCodec : undefined;
   const turnFiles = sessionTurnFiles({
@@ -283,7 +292,7 @@ export function createWorkerHost(
       }),
     memory: sessionMemoryFolder(config.runtime.home, gateway),
     turnFiles,
-    sentFiles: sentFileCheck({ gateway, objects, warn }),
+    sentFiles: sentFileCheck({ gateway, objects, outputs, warn }),
     placeInstructions: (claim, signal) =>
       placeInstructionFiles({
         root: config.runtime.cwd,
@@ -344,6 +353,8 @@ export function createWorkerHost(
               host && gateway.toldErrors?.({ ...host.scope, since_ms }),
             command,
           ),
+        (tool, input) =>
+          lookAtPicked(tool, input, { outputs, scrubber: host?.secrets }),
       ),
     eventCodecFor,
     telemetry:
@@ -390,6 +401,7 @@ export function workerRuntimeRegistry(
   engines: EngineProcesses,
   precheckFiles?: ToolPrecheck,
   commandEnded?: CommandEnded,
+  toolRan?: ToolRan,
 ): RuntimeRegistry {
   const installed = new InstalledRuntimes([imageRuntime()]);
   return {
@@ -402,6 +414,7 @@ export function workerRuntimeRegistry(
         providerMaxRetries: config.runtime.providerMaxRetries,
         ...(precheckFiles && { precheckTool: precheckFiles }),
         ...(commandEnded && { commandEnded }),
+        ...(toolRan && { toolRan }),
         ...(config.timeouts?.toolUseFrameWaitMs === undefined
           ? {}
           : { toolCallWaitMs: config.timeouts.toolUseFrameWaitMs }),

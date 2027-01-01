@@ -30,10 +30,11 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  Text,
   useMediaQuery,
 } from "@werft-ai/ui";
 import { ChevronDown, ChevronRight, ShieldCheck } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { memberPermissionsQuery } from "../../api/queries.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { RoleBadge } from "../../components/role-badge.tsx";
@@ -131,6 +132,16 @@ interface ActionRow {
   /** The cells after the action, in the headings' order. */
   readonly cells: readonly ReactNode[];
 }
+
+/** A code that goes to its next line between its words, not inside one. */
+const breakable = (code: string) =>
+  code.split(/(?<=[._])/).map((part, at) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: a code's parts keep their order
+    <Fragment key={at}>
+      {at > 0 ? <wbr /> : null}
+      {part}
+    </Fragment>
+  ));
 
 /** Every action by area, found by name or narrowed; the areas fold. */
 function ActionTable({
@@ -257,7 +268,7 @@ function ActionTable({
                         type="button"
                         aria-expanded={open}
                         disabled={narrowed}
-                        className="inline-flex cursor-pointer items-center gap-1.5 font-medium disabled:cursor-default max-lg:min-h-11 max-lg:w-full"
+                        className="inline-flex cursor-pointer items-center gap-2 font-medium disabled:cursor-default max-lg:min-h-11 max-lg:w-full"
                         onClick={() =>
                           setFolds({ ...folds, [group.id]: !open })
                         }
@@ -274,32 +285,39 @@ function ActionTable({
                       </button>
                     </TableCell>
                   </TableRow>
-                  {open &&
-                    group.rows.map((row) => (
-                      <TableRow key={row.action}>
-                        <TableCell summary={row.summary}>
-                          <span className="flex flex-wrap items-baseline gap-x-2 whitespace-normal py-1 wrap-anywhere">
-                            <span className="font-medium">
-                              {actionName(t, row.action)}
-                            </span>
-                            {/* The name an exported file uses. */}
-                            <span className="font-mono text-caption text-subtle-foreground">
-                              {[row.action, row.scope]
-                                .filter(Boolean)
-                                .join(" · ")}
-                            </span>
+                  {/* Folded, a row still counts for how wide the columns are:
+                      the rows above keep their lines, and the button its place. */}
+                  {group.rows.map((row) => (
+                    <TableRow
+                      key={row.action}
+                      aria-hidden={!open || undefined}
+                      className={open ? undefined : "collapse as-rows:hidden"}
+                    >
+                      <TableCell summary={row.summary}>
+                        <span className="flex flex-wrap items-baseline gap-x-2 whitespace-normal py-1 wrap-anywhere">
+                          <span className="font-medium">
+                            {actionName(t, row.action)}
                           </span>
+                          {/* The name an exported file uses. */}
+                          <span className="font-mono text-caption text-subtle-foreground">
+                            {breakable(
+                              [row.action, row.scope]
+                                .filter(Boolean)
+                                .join(" · "),
+                            )}
+                          </span>
+                        </span>
+                      </TableCell>
+                      {row.cells.map((cell, index) => (
+                        <TableCell
+                          key={heads[index]}
+                          keepOnPhone={index === kept}
+                        >
+                          {cell}
                         </TableCell>
-                        {row.cells.map((cell, index) => (
-                          <TableCell
-                            key={heads[index]}
-                            keepOnPhone={index === kept}
-                          >
-                            {cell}
-                          </TableCell>
-                        ))}
-                      </TableRow>
-                    ))}
+                      ))}
+                    </TableRow>
+                  ))}
                 </TableBody>
               );
             })}
@@ -320,7 +338,7 @@ export function PermissionMatrix({ matrix }: { readonly matrix: Matrix }) {
   const { t } = useI18n();
   const heads = [
     ...MATRIX_ROLES.map(([, name]) => t(name)),
-    t("permissions.assign"),
+    t("permissions.holdersShort"),
   ];
   return (
     <SettingsSection
@@ -331,7 +349,7 @@ export function PermissionMatrix({ matrix }: { readonly matrix: Matrix }) {
         label={t("permissions.base")}
         heads={heads}
         kept={MATRIX_ROLES.length}
-        filterLabel={t("permissions.assign")}
+        filterLabel={t("permissions.byRole")}
         filters={[
           ["", t("permissions.actions.all")],
           ["assignable", t("permissions.actions.assignable")],
@@ -403,12 +421,18 @@ function trail(
 /** What the saved policy lets one person do, and why. */
 export function MemberAccess({
   data,
+  personId,
+  unsaved,
 }: {
   readonly data: WorkspacePermissions;
+  /** Whom to show first. */
+  readonly personId: string;
+  /** The screen holds changes that what is shown here leaves out. */
+  readonly unsaved: boolean;
 }) {
   const { client } = useWerft();
   const { t } = useI18n();
-  const [selected, select] = useState(data.users[0]?.id ?? "");
+  const [selected, select] = useState(personId);
   const person = data.users.find(({ id }) => id === selected) ?? data.users[0];
   const read = useQuery({
     ...memberPermissionsQuery(client, data.revision, person?.id ?? ""),
@@ -419,6 +443,7 @@ export function MemberAccess({
       title={t("permissions.savedAccess")}
       description={t("permissions.savedAccessHint")}
     >
+      {unsaved ? <Text>{t("permissions.savedAccessOnly")}</Text> : null}
       <div className="flex flex-wrap items-center gap-2">
         <NativeSelect
           aria-label={t("role.member")}

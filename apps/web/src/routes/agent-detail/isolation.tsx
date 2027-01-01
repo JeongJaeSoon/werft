@@ -57,6 +57,25 @@ const refusalOf = (detail: AgentDetail, level: SecurityLevel) =>
   detail.unavailable_security_levels?.find((refused) => refused.level === level)
     ?.reason;
 
+/**
+ * The level the agent's next worker really runs at on this installation, as
+ * the scheduler chooses it (`chooseWorkerIsolation`); null where it waits.
+ */
+export function runsAt(detail: AgentDetail): SecurityLevel | null {
+  const lowest = LEVELS.findIndex(
+    (level) => refusalOf(detail, level) !== "isolation_level_below_lowest",
+  );
+  const asked = Math.max(LEVELS.indexOf(detail.agent.security_level), lowest);
+  const gvisor = detail.standard_runtime_available !== false;
+  const vm = refusalOf(detail, "highest") !== "isolation_level_unavailable";
+  let level = LEVELS[asked];
+  if (level === "highest" && !vm) {
+    if (!gvisor) return null;
+    level = "standard";
+  } else if (level === "standard" && !gvisor) level = "reduced";
+  return level && LEVELS.indexOf(level) >= lowest ? level : null;
+}
+
 /** The line under a level: what it does on this installation. */
 function hintOf(detail: AgentDetail, level: SecurityLevel) {
   if (detail.standard_runtime_available !== false || level === "highest")

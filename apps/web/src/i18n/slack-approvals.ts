@@ -153,7 +153,7 @@ export const slackApprovalsEn: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.column.app": "App",
   "slackApprovals.column.status": "Status",
   "slackApprovals.column.off": "Off for now",
-  "slackApprovals.column.team": "Managing team",
+  "slackApprovals.column.team": "Responsible team",
   "slackApprovals.column.last": "Last approval",
   "slackApprovals.state.needs_approval": "Needs approval",
   "slackApprovals.state.unfinished": "Not finished in Slack",

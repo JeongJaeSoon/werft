@@ -54,7 +54,7 @@ The card is saved only from a session signed in to the console. API keys are ref
 | --- | --- | --- |
 | `model` | Yes | Model name on the chosen connection's model list |
 | `capabilities.mcp` | Yes | Must be `null` (naming a server is refused) |
-| `capabilities.tool_policy` | | `allow`, `ask`, or `deny` per MCP tool under `per_tool` |
+| `capabilities.tool_policy` | | Under `per_tool`, list the MCP tools this agent must block as `deny` |
 | `language` | | Reply language: `follow-user` (default), `ko`, `en`, or `ja` |
 | `agents_md` | | Agent instructions (Markdown). Work sessions and conversation turns read them |
 

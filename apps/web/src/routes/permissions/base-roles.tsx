@@ -16,7 +16,7 @@ import { EntryTable, EntryTitle, type Pick } from "./entry.tsx";
 const PLACES = {
   general: {
     to: "/settings/workspace",
-    name: "menu.general",
+    name: "permissions.place.general",
     where: "permissions.where.general",
   },
   people: {
@@ -31,7 +31,7 @@ const PLACES = {
   },
   agent: {
     to: "/agents",
-    name: "menu.agents",
+    name: "permissions.place.agent",
     where: "permissions.where.agent",
   },
 } as const;
@@ -92,9 +92,11 @@ export function baseRoleOf(id: string | undefined): BaseRoleId | undefined {
 export function BaseRoleList({
   picked,
   onPick,
+  onWhole,
 }: {
   readonly picked: Pick;
   readonly onPick: (next: Pick) => void;
+  readonly onWhole: () => void;
 }) {
   const { t } = useI18n();
   const ids = Object.keys(BASE_ROLES) as BaseRoleId[];
@@ -103,12 +105,18 @@ export function BaseRoleList({
       title={t("permissions.builtIns")}
       badge={<ItemCount count={ids.length} countLabel={undefined} />}
       description={t("permissions.builtInsHint")}
+      actions={
+        <Button type="button" variant="outline" onClick={onWhole}>
+          {t("permissions.wholeTable")}
+        </Button>
+      }
     >
       <EntryTable
+        wrap
         label={t("permissions.builtIns")}
         heads={[
           { name: t("permissions.name"), ratio: 1 },
-          { name: t("permissions.can"), ratio: 2 },
+          { name: t("permissions.can"), ratio: 3 },
           { name: t("permissions.where"), ratio: 1 },
         ]}
         rows={ids.map((id) => {

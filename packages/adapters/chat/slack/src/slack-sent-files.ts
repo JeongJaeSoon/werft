@@ -64,6 +64,53 @@ export const SLACK_SENT_FILES_MESSAGES: Record<
   },
 };
 
+/** The same, over a line for each that names it. */
+const NAMED: Record<UserLocale, (n: number) => string> = {
+  ko: (n) => `파일 ${n}개는 Slack에 올리지 못했어요`,
+  ja: (n) => `ファイル${n}件はSlackに投稿できませんでした`,
+  en: (n) => `${count(n, "file")} could not be posted to Slack`,
+};
+
+/** Why a file stayed out, next to its name. */
+const REASONS: Record<UserLocale, Partial<Record<SentFileKept, string>>> = {
+  ko: {
+    secret: "이름이나 내용에 비밀 값으로 보이는 것이 있어요",
+    unchecked:
+      "비밀 값이 있는지 끝까지 확인하지 못했어요. 암호가 걸린 파일은 확인할 수 없어요",
+    too_large: "세션에 보관할 수 있는 크기보다 커요",
+    missing: "작업이 끝났을 때 파일이 없었어요",
+    no_permission: "에이전트의 Slack 앱에 파일을 올릴 권한이 없어요",
+    refused: "이번에는 올리지 못했어요",
+  },
+  ja: {
+    secret: "名前か内容に、シークレットと思われる値が含まれています",
+    unchecked:
+      "シークレットの値がないか、最後まで確認できませんでした。パスワード付きのファイルは確認できません",
+    too_large: "セッションに保管できるサイズを超えています",
+    missing: "作業が終わったときにファイルがありませんでした",
+    no_permission:
+      "エージェントのSlackアプリにファイルを投稿する権限がありません",
+    refused: "今回は投稿できませんでした",
+  },
+  en: {
+    secret: "its name or contents have what looks like a secret value",
+    unchecked:
+      "it could not be fully checked for secret values. A file with a password cannot be checked",
+    too_large: "it is too large to keep in the session",
+    missing: "it was not there when the work ended",
+    no_permission: "the agent's Slack app has no permission to post files",
+    refused: "it could not be posted this time",
+  },
+};
+
+/** A file's name as code, so that nothing in it reads as Slack's markup. */
+const nameAsCode = (path: string) =>
+  `\`${basename(path)
+    .replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ")
+    .replaceAll("`", "'")
+    .slice(0, 100)
+    .replace(/[\uD800-\uDBFF]$/, "")}\``;
+
 /** The button to files whose channel does not take them. */
 const GET_FILES: Record<UserLocale, string> = {
   ko: "Werft에서 파일 받기",
@@ -128,8 +175,8 @@ export type SlackSentFilesDeps = SlackMayTellDeps & {
  * goes first; once Slack has it, whoever may read it is judged again as the
  * answer was, the bytes go to Slack where nobody sees them, and one outbox row
  * shows them all, judged once more as it goes. What stays out is told of under
- * the answer by number alone, with the session's link: its page says which and
- * why, to who may read it.
+ * the answer, each by name with why it did, where the answer may be read still;
+ * else by number alone, and the session's page says the rest to who may read it.
  */
 export async function postSlackSentFiles(
   deps: SlackSentFilesDeps,
@@ -210,11 +257,28 @@ export async function postSlackSentFiles(
         by.unsent + by.unsure + by.shared > 0
       ) {
         const locale = answer.body.locale ?? DEFAULT_USER_LOCALE;
-        const says = SLACK_SENT_FILES_MESSAGES[locale];
+        // A name is the session's word: it is told where the files could have
+        // gone, and as the answer is.
+        const named =
+          by.unsent > 0 &&
+          by.shared === 0 &&
+          answer.stands &&
+          files.every(({ kept }) => kept !== "withheld") &&
+          (await heldAt(answer)) === null;
+        const says = {
+          ...SLACK_SENT_FILES_MESSAGES[locale],
+          ...(named && { unsent: NAMED[locale] }),
+        };
         const link_url = sessionUrl(deps.consoleOrigin, due.sessionId);
-        const text = (["shared", "unsent", "unsure"] as const)
-          .flatMap((as) => (by[as] === 0 ? [] : [says[as](by[as])]))
-          .join("\n");
+        const text = [
+          ...(["shared", "unsent", "unsure"] as const).flatMap((as) =>
+            by[as] === 0 ? [] : [says[as](by[as])],
+          ),
+          ...(named ? files : []).flatMap(({ path, kept }) => {
+            const why = kept === null ? undefined : REASONS[locale][kept];
+            return why === undefined ? [] : [`• ${nameAsCode(path)}: ${why}`];
+          }),
+        ].join("\n");
         const tells =
           by.unsent + by.unsure > 0
             ? "answer.files_left_out"
@@ -222,8 +286,14 @@ export async function postSlackSentFiles(
         await deps.outbox.enqueue({
           ...place(answer),
           kind: "failure_notice",
-          // Not the session's words, so it is not held as they are.
-          sessionId: null,
+          // A number alone is not the session's word, so it is not held as one.
+          ...(named
+            ? {
+                sessionId: due.sessionId,
+                sources: answer.sources ?? null,
+                sourcesTurn: due.turn,
+              }
+            : { sessionId: null }),
           body: {
             tells,
             text,
@@ -280,6 +350,11 @@ export async function postSlackSentFiles(
       if (endedForMs < SENT_FILES_CHECK_WAIT_MS) {
         return store.putOff(due, waitsOf(endedForMs), false);
       }
+      deps.logger.warn("A worker never told what it made of a turn's files", {
+        session_id: due.sessionId,
+        turn_id: due.turn,
+        files: at("picked").length,
+      });
       await keep(at("picked"), "unchecked");
     }
     if (answer === null || ["pending", "sending"].includes(answer.status)) {

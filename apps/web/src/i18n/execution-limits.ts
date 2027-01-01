@@ -14,7 +14,7 @@ export const executionLimitsKo = {
   "limits.section.share": "먼저 내주는 기준",
   "limits.section.share.description":
     "자리가 모두 찼을 때 누가 먼저 양보할지 정합니다.",
-  "limits.isolation.title": "이 설치의 최소 수준",
+  "limits.isolation.title": "최소 격리 수준",
   "limits.isolation.hint": "설치 설정에서만 바꿉니다.",
   "limits.section.keep": "작업 공간과 저장본",
   "limits.section.keep.description":
@@ -104,7 +104,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.section.share": "Who gives way first",
     "limits.section.share.description":
       "Decides who gives way when every seat is taken.",
-    "limits.isolation.title": "Lowest level on this installation",
+    "limits.isolation.title": "Minimum isolation level",
     "limits.isolation.hint":
       "Only the installation's deployment setting changes it.",
     "limits.section.keep": "Workspaces and saved copies",
@@ -198,7 +198,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.section.share": "先に譲る基準",
     "limits.section.share.description":
       "枠がすべて埋まったときに誰が先に譲るかを決めます。",
-    "limits.isolation.title": "このインストールの最低レベル",
+    "limits.isolation.title": "最低の分離レベル",
     "limits.isolation.hint": "インストールの設定でのみ変更できます。",
     "limits.section.keep": "作業領域と保存データ",
     "limits.section.keep.description":

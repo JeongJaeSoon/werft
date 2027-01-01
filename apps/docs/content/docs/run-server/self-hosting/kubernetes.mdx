@@ -295,7 +295,7 @@ curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/r
 
 ## 6. 더 강한 격리(gVisor·Kata, 선택) [#6-더-강한-격리gvisor-선택]
 
-에이전트가 고르는 [실행 격리 수준](/run-server/self-hosting/explanation/isolation)마다 클러스터에 준비할 것이 다르다. 새 에이전트의 기본은 표준이므로 gVisor를 준비하는 것을 권한다.
+에이전트가 고르는 [격리 수준](/run-server/self-hosting/explanation/isolation)마다 클러스터에 준비할 것이 다르다. 새 에이전트의 기본은 표준이므로 gVisor를 준비하는 것을 권한다.
 
 | 수준 | runtime | 준비할 것 | 값 | 비워 두면 |
 | --- | --- | --- | --- | --- |

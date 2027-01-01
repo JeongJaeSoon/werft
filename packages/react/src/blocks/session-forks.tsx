@@ -394,7 +394,8 @@ export function SessionRename({
   return (
     <span
       data-slot="session-rename"
-      className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
+      // A long title beside it gives way, not the button.
+      className="flex max-w-full shrink-0 flex-wrap items-center gap-x-3 gap-y-1"
     >
       <Button
         ref={opener}

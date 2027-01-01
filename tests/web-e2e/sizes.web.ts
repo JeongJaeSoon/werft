@@ -667,6 +667,103 @@ describe("room", () => {
     }
   });
 
+  describe("a session with a title of more than two lines", () => {
+    const id = "3bb67940-0000-4000-8000-000000000000";
+    const title =
+      "결제 웹훅이 실패하면 다시 보내고 밀린 환불 자료를 새 표로 옮기는 차례를 정한 뒤 담당 팀에 알리기 ".repeat(
+        2,
+      );
+    let on: Console;
+    beforeAll(async () => {
+      const fixtures = JSON.parse(
+        JSON.stringify(DEMO_FIXTURES).replaceAll(
+          "결제 웹훅 재시도 고치기",
+          title.trim(),
+        ),
+      );
+      const session = `/v1/sessions/${id}`;
+      fixtures.responses[session].json.carried_from = {
+        session_id: "3cf2e832-0000-4000-8000-000000000000",
+        title,
+        readable: true,
+      };
+      fixtures.responses[`${session}/carried-turns`] = {
+        status: 200,
+        json: {
+          items: [
+            {
+              asked: "환불 사유 칸을 더해 주세요.",
+              asked_by: "정서윤",
+              answered: "더했습니다. ".repeat(60),
+              said_at: "2026-12-16T03:02:00.000Z",
+              withheld: false,
+            },
+          ],
+        },
+      };
+      on = await startConsole({ fixtures, now: () => NOW });
+    });
+    afterAll(() => on?.close());
+
+    test("its rename button is whole inside the panel", async () => {
+      const page = await open(`/my-sessions?session=${id}`, 1440, { on });
+      const panel = page.locator('[data-slot="my-session-panel"]');
+      const heading = await box(panel.getByRole("heading").first());
+      expect(heading.height).toBeGreaterThan(48);
+      const button = panel.getByRole("button", { name: "이름 바꾸기" });
+      const [inside, at] = [await box(panel), await box(button)];
+      expect(at.x).toBeGreaterThanOrEqual(heading.x + heading.width);
+      expect(at.x + at.width).toBeLessThanOrEqual(inside.x + inside.width);
+      expect(
+        await button.evaluate((it) => it.scrollWidth <= it.clientWidth),
+      ).toBe(true);
+      await page.context().close();
+    });
+
+    test("on a phone the line of a carried conversation still says it was carried", async () => {
+      for (const [locale, words] of [
+        ["ko-KR", "’에서 이어받은 대화"],
+        ["en-US", "Carried over from “"],
+        ["ja-JP", "」から引き継いだ会話"],
+      ] as const) {
+        const page = await open(`/sessions/${id}`, 390, { on, locale });
+        const line = page.locator('[data-slot="session-carried"] summary');
+        const said = line.getByText(words, { exact: true });
+        const [all, at] = [await box(line), await box(said)];
+        const name = await box(line.getByText(title.trim(), { exact: true }));
+        expect([locale, all.height]).toEqual([locale, 44]);
+        expect([
+          locale,
+          at.x >= all.x && at.x + at.width <= all.x + all.width,
+          await said.evaluate((it) => it.scrollWidth <= it.clientWidth),
+          name.width > 48,
+        ]).toEqual([locale, true, true, true]);
+        await page.context().close();
+      }
+    });
+
+    test("an answer's lines end before the room a scrollbar over them takes", async () => {
+      const page = await open(`/sessions/${id}`, 1440, { on });
+      // Not the carried words, which are folded.
+      await page.locator('[data-slot="chat-list"]:visible').first().waitFor();
+      const [scroller, words] = await page.evaluate(() => {
+        const lists = [
+          ...document.querySelectorAll('[data-slot="chat-list"]'),
+        ].filter((list) => list.checkVisibility());
+        let place = lists[0]?.parentElement;
+        while (place && getComputedStyle(place).overflowY !== "auto")
+          place = place.parentElement;
+        const right = (part?: Element | null) =>
+          part?.getBoundingClientRect().right ?? 0;
+        return [right(place), Math.max(...lists.map(right))];
+      });
+      expect(words).toBeGreaterThan(0);
+      expect(scroller - words).toBeGreaterThanOrEqual(16);
+      expect(await sideways(page)).toEqual([]);
+      await page.context().close();
+    });
+  });
+
   test("a carried conversation is one line, and its first message is in view once opened", async () => {
     const session = "/v1/sessions/3bb67940-0000-4000-8000-000000000000";
     const source = "3cf2e832-0000-4000-8000-000000000000";
@@ -867,6 +964,24 @@ describe("room", () => {
         const page = await open("/settings/workspace/permissions", width, {
           on,
         });
+        if (width === 390) {
+          // The menu stands in the title's line, not in one of its own over
+          // the tabs.
+          const head = page.getByRole("banner");
+          const middle = async (part: Locator) => {
+            const at = await box(part);
+            return at.y + at.height / 2;
+          };
+          expect(
+            Math.abs(
+              (await middle(head)) -
+                (await middle(
+                  head.getByRole("button", { name: "내보내기와 가져오기" }),
+                )),
+            ),
+          ).toBeLessThanOrEqual(2);
+        }
+        await page.getByRole("button", { name: "권한 전체 보기" }).click();
         const words = page.getByText(code);
         if (width === 390)
           await page.getByRole("button", { name: /^에이전트/ }).click();
@@ -1012,6 +1127,82 @@ describe("room", () => {
           ],
         ]);
       }
+      await page.context().close();
+    },
+  );
+});
+
+describe("what a row of a table opened", () => {
+  const PLACES = [
+    ["an agent's MCP servers", `/agents/${AGENT}?tab=mcp`],
+    ["an agent's access log", `/agents/${AGENT}?tab=network#con-log`],
+  ] as const;
+  /** The ground of the part's cell once it has come. */
+  const ground = (part: Locator) =>
+    part.evaluate(async (element) => {
+      await new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      );
+      await Promise.all(element.getAnimations().map((a) => a.finished));
+      return getComputedStyle(element).backgroundColor;
+    });
+  const ring = (part: Locator) =>
+    part.evaluate((element) => [
+      document.activeElement === element,
+      getComputedStyle(element).outlineStyle,
+    ]);
+
+  test.each(PLACES)(
+    "in %s it takes no ground from the mouse, and a press beside its controls focuses nothing",
+    async (_, path) => {
+      const page = await open(path, 1440);
+      const opener = page.locator("main tr button[aria-expanded]").first();
+      await opener.waitFor();
+      if ((await opener.getAttribute("aria-expanded")) === "false")
+        await opener.click();
+      const row = page.locator("main tr:has(button[aria-expanded]) td").first();
+      const content = page.locator("main td[colspan]:only-child").first();
+      const table = page
+        .locator("[data-slot=table-container]")
+        .filter({ has: page.locator("td[colspan]:only-child") })
+        .first();
+      await page.mouse.move(0, 0);
+      const plain = await ground(content);
+      await row.hover();
+      expect(await ground(row)).not.toBe(plain);
+      await content.hover({ position: { x: 3, y: 3 } });
+      expect(await ground(content)).toBe(plain);
+      // The keyboard was used last: the browser may then show where focus is.
+      await page.keyboard.press("Shift");
+      await page.mouse.down();
+      expect(await ground(content)).toBe(plain);
+      expect(await ring(table)).toEqual([false, "none"]);
+      await page.mouse.up();
+      await page.keyboard.press("ArrowDown");
+      expect(await ring(table)).toEqual([false, "none"]);
+      await page.context().close();
+    },
+  );
+
+  test.each(PLACES)(
+    "in %s the keyboard still stops at the table and shows it, after a press too",
+    async (_, path) => {
+      const page = await open(path, 1440);
+      const opener = page.locator("main tr button[aria-expanded]").first();
+      const table = page
+        .locator("[data-slot=table-container]")
+        .filter({ has: page.locator("tr button[aria-expanded]") })
+        .first();
+      await opener.click();
+      await page
+        .locator('[data-slot=table-container][tabindex="0"]')
+        .filter({ has: page.locator("tr button[aria-expanded]") })
+        .first()
+        .waitFor();
+      await opener.focus();
+      // The heads hold no stop of their own, so the one before is the table.
+      await page.keyboard.press("Shift+Tab");
+      expect(await ring(table)).toEqual([true, "solid"]);
       await page.context().close();
     },
   );

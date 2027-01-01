@@ -4,9 +4,8 @@ export const permissionsKo = {
   "permissions.builtIn": "기본 역할",
   "permissions.builtInsHint":
     "바꾸거나 삭제할 수 없습니다. 누구에게 줄지는 멤버, 팀, 에이전트 화면에서 정합니다.",
-  "permissions.builtInsElsewhere":
-    "기본 역할은 멤버, 팀, 에이전트 화면에서 정합니다.",
-  "permissions.can": "할 수 있는 일",
+  "permissions.wholeTable": "권한 전체 보기",
+  "permissions.can": "권한",
   "permissions.can.primaryOwner":
     "오너가 할 수 있는 모든 일\n감사 보기\n로그인 방법과 비상 로그인 정하기",
   "permissions.can.owner":
@@ -21,7 +20,7 @@ export const permissionsKo = {
     "그 에이전트의 설정 바꾸기\n쓸 사람과 관리자 정하기\n긴급 정지와 풀기",
   "permissions.can.agentMember":
     "그 에이전트를 부르고 일 맡기기\n내가 시킨 일의 요청에 답하기",
-  "permissions.where": "정하는 곳",
+  "permissions.where": "지정 위치",
   "permissions.where.general":
     "워크스페이스에 한 명입니다. 일반 설정에서 다른 오너에게 넘깁니다.",
   "permissions.where.people": "멤버 화면에서 사람마다 정합니다.",
@@ -29,9 +28,11 @@ export const permissionsKo = {
     "팀 화면에서 정합니다. 같은 사람도 팀마다 다를 수 있습니다.",
   "permissions.where.agent":
     "에이전트의 권한에서 정합니다. 같은 사람도 에이전트마다 다를 수 있습니다.",
+  "permissions.place.general": "일반 설정",
+  "permissions.place.agent": "에이전트",
   "permissions.openPlace": "{place} 열기",
-  "permissions.holders": "이 역할을 받은 팀과 사람",
-  "permissions.holdersShort": "받은 팀과 사람",
+  "permissions.holders": "이 역할의 멤버와 팀",
+  "permissions.holdersShort": "멤버와 팀",
   "permissions.noHolder":
     "아직 받은 팀이나 사람이 없습니다. 팀에 주면 그 팀에 있는 동안 모두에게 적용됩니다.",
   "permissions.moreHolders": "{names} 외 {count}",
@@ -48,10 +49,8 @@ export const permissionsKo = {
     "지금 이 팀에는 아무도 없습니다. 들어오는 사람부터 이 권한을 받습니다.",
   "permissions.teamOwnersOnly":
     "역할이나 예외를 주면 이 팀의 사람은 오너만 넣고 뺄 수 있습니다. 팀 관리자는 넣거나 뺄 수 없습니다.",
-  "permissions.matrix": "권한표",
   "permissions.edit": "역할",
-  "permissions.assign": "역할 지정",
-  "permissions.effective": "멤버별 권한",
+  "permissions.byRole": "역할로 변경",
   "permissions.base": "기본 권한",
   "permissions.hint":
     "'고정' 동작은 역할로 바꿀 수 없습니다. 여기서 허용해도 세션 공유 범위와 에이전트 관리자인지는 할 때마다 확인하고, 게스트는 멤버의 작업을 승인할 수 없습니다.",
@@ -67,7 +66,7 @@ export const permissionsKo = {
   "permissions.area.channel": "채널 연결",
   "permissions.area.session": "세션",
   "permissions.area.conversation": "대화",
-  "permissions.area.egress": "외부 접속",
+  "permissions.area.egress": "외부 사이트 접속",
   "permissions.actions.all": "모든 동작",
   "permissions.actions.assignable": "바꿀 수 있는 동작",
   "permissions.actions.locked": "고정된 동작",
@@ -79,9 +78,9 @@ export const permissionsKo = {
   "permissions.allow": "허용",
   "permissions.deny": "거부",
   "permissions.noAccess": "권한 없음",
-  "permissions.unset": "안 정함",
+  "permissions.unset": "미지정",
   "permissions.scope": "공유된 것만",
-  "permissions.conditional": "그때 확인",
+  "permissions.conditional": "조건부",
   "permissions.reason": "프라이머리 오너 · 사유 필요",
   "permissions.roles": "역할",
   "permissions.createRole": "새 역할",
@@ -90,31 +89,33 @@ export const permissionsKo = {
   "permissions.rules": "개별 권한",
   "permissions.exceptions": "예외 설정",
   "permissions.conflict":
-    "안 정한 것은 다른 역할에서 정한 대로 됩니다. 허용과 거부가 겹치면 거부가 우선합니다.",
+    "미지정은 다른 역할에서 정한 대로 됩니다. 허용과 거부가 겹치면 거부가 우선합니다.",
   "permissions.noRoles":
     "만든 역할이 없습니다. 기본 역할로 모자랄 때 만드세요.",
   "permissions.delete": "삭제",
-  "permissions.target": "멤버·팀",
+  "permissions.target": "멤버와 팀",
   "permissions.team": "팀",
-  "permissions.assignments": "역할을 지정한 멤버와 팀",
-  "permissions.noAssignments":
-    "역할을 지정한 멤버나 팀이 없습니다. 모두 기본 권한을 따릅니다.",
-  "permissions.addTarget": "멤버·팀 추가",
+  "permissions.assignments": "멤버와 팀",
+  "permissions.addTarget": "멤버나 팀 추가",
   "permissions.addTargetHint":
     "더한 뒤 역할과 권한을 정합니다. 변경을 검토하고 저장해야 적용됩니다.",
   "permissions.findTarget": "이름이나 이메일로 찾기",
   "permissions.noTarget": "맞는 멤버나 팀이 없습니다.",
-  "permissions.targets.all": "멤버와 팀 모두",
+  "permissions.noPerson": "맞는 멤버가 없습니다.",
+  "permissions.all.user": "모든 멤버",
+  "permissions.all.team": "모든 팀",
   "permissions.targets.user": "멤버",
   "permissions.targets.team": "팀",
-  "permissions.targets.inactive": "비활성 멤버·팀",
+  "permissions.targets.inactive": "비활성만",
   "permissions.addSubmit": "추가",
   "permissions.state": "상태",
   "permissions.state.active": "활성",
   "permissions.state.inactive": "비활성",
   "permissions.inactiveTarget": "비활성 멤버나 팀",
-  "permissions.inactiveCount":
-    "비활성 멤버나 팀이 {count}개 있습니다. 지정한 역할은 남아 있고, 다시 활성이 되면 그대로 적용됩니다.",
+  "permissions.inactive.user":
+    "비활성 멤버가 {count}명 있습니다. 지정한 역할은 남아 있고, 다시 활성이 되면 그대로 적용됩니다.",
+  "permissions.inactive.team":
+    "없어진 팀이 {count}개 있습니다. 지정한 역할이 남아 있습니다.",
   "permissions.showInactive": "비활성만 보기",
   "permissions.inactiveNote":
     "지금은 비활성입니다. 다시 활성이 되면 아래 역할과 거부가 그대로 적용됩니다.",
@@ -125,9 +126,12 @@ export const permissionsKo = {
   "permissions.unassignTitle": "{name}에 지정한 역할을 삭제할까요?",
   "permissions.unassignBody":
     "역할 {roles}개, 예외 {exceptions}개가 함께 삭제됩니다. 다시 활성이 되어도 이 거부는 돌아오지 않습니다. 변경을 검토하고 저장해야 적용됩니다.",
-  "permissions.savedAccess": "실제로 할 수 있는 일",
+  "permissions.finalAccess": "최종 권한 보기",
+  "permissions.savedAccess": "최종 권한",
   "permissions.savedAccessHint":
     "기본 역할, 지정한 역할, 예외 설정을 모두 합친 결과입니다. 허용과 거부가 겹치면 거부가 우선합니다.",
+  "permissions.savedAccessOnly":
+    "저장된 권한입니다. 저장하지 않은 변경은 들어 있지 않습니다.",
   "permissions.direct": "직접 지정",
   "permissions.source": "기본 역할",
   "permissions.notApplied": "적용 안 됨",
@@ -136,12 +140,13 @@ export const permissionsKo = {
   "permissions.owner.body":
     "거부가 우선한다는 규칙의 유일한 예외입니다. 저장된 거부는 남아 있고, 프라이머리 오너를 넘기면 다시 적용됩니다. 긴급 정지, 비공개 세션의 경계, 감사 보기의 사유 입력은 그대로 지켜야 합니다.",
   "permissions.owner.kept": "지금 적용되지 않는 거부: {list}",
+  "permissions.files": "내보내기와 가져오기",
   "permissions.import": "가져오기",
   "permissions.importOff": "변경을 저장하거나 취소하면 가져올 수 있습니다.",
   "permissions.document": "이 워크스페이스의 JSON 또는 YAML 문서",
   "permissions.replace":
     "파일에 없는 역할과 지정은 삭제됩니다. 저장하기 전에 변경을 확인하세요.",
-  "permissions.file": "파일 고르기",
+  "permissions.file": "파일 선택",
   "permissions.export": "내보내기",
   "permissions.exportHint": "저장된 권한을 파일로 내려받습니다.",
   "permissions.format": "형식",
@@ -235,9 +240,8 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
   "permissions.builtIn": "Built-in",
   "permissions.builtInsHint":
     "These cannot be changed or deleted. They are given on the member, team and agent screens.",
-  "permissions.builtInsElsewhere":
-    "Built-in roles are given on the member, team and agent screens.",
-  "permissions.can": "What it can do",
+  "permissions.wholeTable": "See all permissions",
+  "permissions.can": "Permissions",
   "permissions.can.primaryOwner":
     "Everything an owner can do\nAudit view\nSet sign-in methods and emergency login",
   "permissions.can.owner":
@@ -252,7 +256,7 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
     "Change that agent's settings\nChoose who uses and manages it\nEmergency stop and lift",
   "permissions.can.agentMember":
     "Call that agent and give it work\nAnswer requests from work they gave",
-  "permissions.where": "Given on",
+  "permissions.where": "Assigned in",
   "permissions.where.general":
     "There is one in a workspace. It is handed to another owner in General settings.",
   "permissions.where.people": "Set for each person on the members screen.",
@@ -260,9 +264,11 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
     "Set on the team's screen. The same person can differ by team.",
   "permissions.where.agent":
     "Set in the agent's permissions. The same person can differ by agent.",
+  "permissions.place.general": "General settings",
+  "permissions.place.agent": "Agents",
   "permissions.openPlace": "Open {place}",
-  "permissions.holders": "Teams and people with this role",
-  "permissions.holdersShort": "Given to",
+  "permissions.holders": "Members and teams with this role",
+  "permissions.holdersShort": "Members and teams",
   "permissions.noHolder":
     "No team or person has this role yet. Given to a team, it applies to everyone while they are in the team.",
   "permissions.moreHolders": "{names} and {count} more",
@@ -281,10 +287,8 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
     "No one is in this team now. Whoever joins gets these permissions.",
   "permissions.teamOwnersOnly":
     "Once a team has a role or an exception, only owners add and remove its people. Its team managers cannot.",
-  "permissions.matrix": "Matrix",
   "permissions.edit": "Roles",
-  "permissions.assign": "Assign roles",
-  "permissions.effective": "Access by member",
+  "permissions.byRole": "Change by role",
   "permissions.base": "Default access",
   "permissions.hint":
     "Fixed actions cannot be changed by a role. Even when allowed here, session sharing and whether a person is the agent's manager are checked each time, and a guest can't approve a member's work.",
@@ -300,7 +304,7 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
   "permissions.area.channel": "Channel bindings",
   "permissions.area.session": "Sessions",
   "permissions.area.conversation": "Conversations",
-  "permissions.area.egress": "Outbound access",
+  "permissions.area.egress": "Website access",
   "permissions.actions.all": "All actions",
   "permissions.actions.assignable": "Actions you can change",
   "permissions.actions.locked": "Fixed actions",
@@ -314,7 +318,7 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
   "permissions.noAccess": "No access",
   "permissions.unset": "Not set",
   "permissions.scope": "Shared ones only",
-  "permissions.conditional": "Checked each time",
+  "permissions.conditional": "Conditional",
   "permissions.reason": "Primary owner · reason required",
   "permissions.roles": "Roles",
   "permissions.createRole": "New role",
@@ -327,27 +331,29 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
   "permissions.noRoles":
     "No custom roles yet. Make one when the built-in roles are not enough.",
   "permissions.delete": "Delete",
-  "permissions.target": "Member or team",
+  "permissions.target": "Members and teams",
   "permissions.team": "Team",
-  "permissions.assignments": "Members and teams with roles",
-  "permissions.noAssignments":
-    "No assignments. Everyone has the default access.",
+  "permissions.assignments": "Members and teams",
   "permissions.addTarget": "Add member or team",
   "permissions.addTargetHint":
     "Add one, then set its roles and permissions. It takes effect after you review and save.",
   "permissions.findTarget": "Search by name or email",
   "permissions.noTarget": "No matching members or teams.",
-  "permissions.targets.all": "Members and teams",
+  "permissions.noPerson": "No member matches.",
+  "permissions.all.user": "All members",
+  "permissions.all.team": "All teams",
   "permissions.targets.user": "Members",
   "permissions.targets.team": "Teams",
-  "permissions.targets.inactive": "Inactive members and teams",
+  "permissions.targets.inactive": "Inactive only",
   "permissions.addSubmit": "Add",
   "permissions.state": "Status",
   "permissions.state.active": "Active",
   "permissions.state.inactive": "Inactive",
   "permissions.inactiveTarget": "Inactive member or team",
-  "permissions.inactiveCount":
-    "Inactive members and teams: {count}. Their roles are kept and apply again once they are active.",
+  "permissions.inactive.user":
+    "Inactive members: {count}. Their roles are kept and apply again once they are active.",
+  "permissions.inactive.team":
+    "Teams no longer there: {count}. Their roles are still kept.",
   "permissions.showInactive": "Show only inactive",
   "permissions.inactiveNote":
     "Inactive now. The roles and denials below apply again once this member or team is active.",
@@ -359,9 +365,12 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
   "permissions.unassignTitle": "Remove the roles given to {name}?",
   "permissions.unassignBody":
     "Roles removed: {roles}. Exceptions removed: {exceptions}. The denial does not come back when this member or team is active again. It takes effect after you review and save.",
-  "permissions.savedAccess": "What this member can do",
+  "permissions.finalAccess": "See effective permissions",
+  "permissions.savedAccess": "Effective permissions",
   "permissions.savedAccessHint":
     "The result of the base role, the roles given, and the exceptions together. Where allow and deny meet, deny wins.",
+  "permissions.savedAccessOnly":
+    "These are the saved permissions. Your unsaved changes are not included.",
   "permissions.direct": "Direct",
   "permissions.source": "Base role",
   "permissions.notApplied": "Not applied",
@@ -370,6 +379,7 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
   "permissions.owner.body":
     "This is the only exception to deny winning. Stored denials are kept and apply again if the role is transferred. Emergency stops, private session boundaries and the reason for an audit view still apply.",
   "permissions.owner.kept": "Denials not applied now: {list}",
+  "permissions.files": "Export and import",
   "permissions.import": "Import",
   "permissions.importOff": "Save or discard your changes to import.",
   "permissions.document": "JSON or YAML document for this workspace",
@@ -469,9 +479,8 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
   "permissions.builtIn": "基本ロール",
   "permissions.builtInsHint":
     "変更や削除はできません。だれに割り当てるかは、メンバー、チーム、エージェントの画面で決めます。",
-  "permissions.builtInsElsewhere":
-    "基本ロールは、メンバー、チーム、エージェントの画面で決めます。",
-  "permissions.can": "できること",
+  "permissions.wholeTable": "すべての権限を見る",
+  "permissions.can": "権限",
   "permissions.can.primaryOwner":
     "オーナーにできることすべて\n監査ビュー\nログイン方法と緊急ログインの設定",
   "permissions.can.owner":
@@ -486,7 +495,7 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
     "そのエージェントの設定変更\n使う人と管理者を決める\n緊急停止と解除",
   "permissions.can.agentMember":
     "そのエージェントを呼んで仕事を頼む\n自分が頼んだ仕事のリクエストに答える",
-  "permissions.where": "決める場所",
+  "permissions.where": "指定場所",
   "permissions.where.general":
     "ワークスペースに一人です。一般設定で別のオーナーに引き継ぎます。",
   "permissions.where.people": "メンバー画面で人ごとに決めます。",
@@ -494,9 +503,11 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
     "チーム画面で決めます。同じ人でもチームごとに異なる場合があります。",
   "permissions.where.agent":
     "エージェントの権限で決めます。同じ人でもエージェントごとに異なる場合があります。",
+  "permissions.place.general": "一般設定",
+  "permissions.place.agent": "エージェント",
   "permissions.openPlace": "{place}を開く",
-  "permissions.holders": "このロールを割り当てたチームと人",
-  "permissions.holdersShort": "割り当て先",
+  "permissions.holders": "このロールのメンバーとチーム",
+  "permissions.holdersShort": "メンバーとチーム",
   "permissions.noHolder":
     "まだだれにも割り当てていません。チームに割り当てると、そのチームにいる間、全員に適用されます。",
   "permissions.moreHolders": "{names} ほか{count}",
@@ -514,10 +525,8 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
     "現在このチームにはだれもいません。入った人からこの権限を受け取ります。",
   "permissions.teamOwnersOnly":
     "ロールや例外を割り当てたチームの人は、オーナーだけが追加と削除をできます。チーム管理者はできません。",
-  "permissions.matrix": "権限表",
   "permissions.edit": "ロール",
-  "permissions.assign": "ロールの割り当て",
-  "permissions.effective": "メンバー別の権限",
+  "permissions.byRole": "ロールでの変更",
   "permissions.base": "基本権限",
   "permissions.hint":
     "「固定」の操作はロールでは変更できません。ここで許可しても、セッションの共有範囲とエージェント管理者かどうかは毎回確認し、ゲストはメンバーの作業を承認できません。",
@@ -533,7 +542,7 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
   "permissions.area.channel": "チャンネル接続",
   "permissions.area.session": "セッション",
   "permissions.area.conversation": "会話",
-  "permissions.area.egress": "外部接続",
+  "permissions.area.egress": "外部サイトへのアクセス",
   "permissions.actions.all": "すべての操作",
   "permissions.actions.assignable": "変更できる操作",
   "permissions.actions.locked": "固定の操作",
@@ -547,7 +556,7 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
   "permissions.noAccess": "権限なし",
   "permissions.unset": "未設定",
   "permissions.scope": "共有されたもののみ",
-  "permissions.conditional": "都度確認",
+  "permissions.conditional": "条件付き",
   "permissions.reason": "プライマリーオーナー・理由が必要",
   "permissions.roles": "ロール",
   "permissions.createRole": "新規ロール",
@@ -560,27 +569,29 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
   "permissions.noRoles":
     "作成したロールはありません。基本ロールで足りないときに作成してください。",
   "permissions.delete": "削除",
-  "permissions.target": "メンバー・チーム",
+  "permissions.target": "メンバーとチーム",
   "permissions.team": "チーム",
-  "permissions.assignments": "ロールを割り当てたメンバーとチーム",
-  "permissions.noAssignments":
-    "割り当てはありません。全員に基本権限が適用されます。",
+  "permissions.assignments": "メンバーとチーム",
   "permissions.addTarget": "メンバー・チームを追加",
   "permissions.addTargetHint":
     "追加したあと、ロールと権限を設定します。変更を確認して保存すると反映されます。",
   "permissions.findTarget": "名前またはメールで検索",
   "permissions.noTarget": "一致するメンバーやチームがありません。",
-  "permissions.targets.all": "メンバーとチームすべて",
+  "permissions.noPerson": "一致するメンバーがいません。",
+  "permissions.all.user": "すべてのメンバー",
+  "permissions.all.team": "すべてのチーム",
   "permissions.targets.user": "メンバー",
   "permissions.targets.team": "チーム",
-  "permissions.targets.inactive": "無効なメンバー・チーム",
+  "permissions.targets.inactive": "無効のみ",
   "permissions.addSubmit": "追加",
   "permissions.state": "状態",
   "permissions.state.active": "有効",
   "permissions.state.inactive": "無効",
   "permissions.inactiveTarget": "無効なメンバーまたはチーム",
-  "permissions.inactiveCount":
-    "無効なメンバーやチームが{count}件あります。割り当てたロールは残っており、再び有効になるとそのまま適用されます。",
+  "permissions.inactive.user":
+    "無効なメンバーが{count}人います。割り当てたロールは残っており、再び有効になるとそのまま適用されます。",
+  "permissions.inactive.team":
+    "なくなったチームが{count}件あります。割り当てたロールは残っています。",
   "permissions.showInactive": "無効なもののみ表示",
   "permissions.inactiveNote":
     "現在は無効です。再び有効になると、下のロールと拒否がそのまま適用されます。",
@@ -592,9 +603,12 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
   "permissions.unassignTitle": "{name} の割り当てを削除しますか？",
   "permissions.unassignBody":
     "ロール{roles}件、例外{exceptions}件も削除されます。再び有効になっても、この拒否は戻りません。変更を確認して保存すると反映されます。",
-  "permissions.savedAccess": "実際にできること",
+  "permissions.finalAccess": "最終的な権限を見る",
+  "permissions.savedAccess": "最終的な権限",
   "permissions.savedAccessHint":
     "基本ロール、割り当てたロール、例外設定をすべて合わせた結果です。許可と拒否が重なると拒否が優先します。",
+  "permissions.savedAccessOnly":
+    "保存済みの権限です。保存していない変更は含まれていません。",
   "permissions.direct": "直接割り当て",
   "permissions.source": "基本ロール",
   "permissions.notApplied": "適用外",
@@ -603,6 +617,7 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
   "permissions.owner.body":
     "拒否が優先するルールの唯一の例外です。保存済みの拒否は残り、プライマリーオーナーを譲渡すると再び適用されます。緊急停止、非公開セッションの境界、監査閲覧の理由入力は変わらず適用されます。",
   "permissions.owner.kept": "現在適用されていない拒否: {list}",
+  "permissions.files": "エクスポートとインポート",
   "permissions.import": "インポート",
   "permissions.importOff": "変更を保存または破棄するとインポートできます。",
   "permissions.document": "このワークスペースの JSON または YAML 文書",

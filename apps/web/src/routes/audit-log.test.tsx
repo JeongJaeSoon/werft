@@ -203,13 +203,13 @@ describe("설정 › 감사 기록", () => {
           ),
         ]),
     ).toEqual([
-      ["기간", "보존 기간 전체", "지난 24시간", "지난 7일", "지난 30일"],
-      ["종류", "모든 종류", "허용·거절 기록", "실행한 명령"],
+      ["기간", "표시 기간 전체", "지난 24시간", "지난 7일", "지난 30일"],
+      ["종류", "모든 종류", "허용·거절", "실행한 작업"],
       ["사람", "모든 사람", "Owner", "Mina"],
       ["에이전트", "모든 에이전트", "배포 지기", "리뷰어"],
       [
         "사유 종류",
-        "모든 사유 종류",
+        "모든 사유",
         "보안 사고",
         "법무 요청",
         "당사자 요청",
@@ -226,7 +226,7 @@ describe("설정 › 감사 기록", () => {
     const user = await setupUser();
     await waitFor(() => expect(filter("에이전트").options).toHaveLength(3));
     await user.selectOptions(filter("기간"), "지난 7일");
-    await user.selectOptions(filter("종류"), "허용·거절 기록");
+    await user.selectOptions(filter("종류"), "허용·거절");
     await user.selectOptions(filter("사람"), "Mina");
     await user.selectOptions(filter("에이전트"), "배포 지기");
     await user.selectOptions(filter("사유 종류"), "법무 요청");
@@ -352,9 +352,10 @@ describe("설정 › 감사 기록", () => {
     ...self,
     permissions: self.permissions.filter((each) => each !== "audit_log.read"),
   });
-  const change = () =>
-    screen.findByRole("button", { name: "감사 기록 보존 기간 변경" });
-  /** The retention line is locked, and says why next to the button. */
+  const change = () => screen.findByRole("button", { name: "표시 기간 변경" });
+  const copyRow = async () =>
+    (await screen.findByText("감사 기록 사본")).closest("li") as HTMLElement;
+  /** The retention row is locked, and says why. */
   const locked = async () => {
     const button = await change();
     expect(button).toHaveProperty("disabled", true);
@@ -366,7 +367,7 @@ describe("설정 › 감사 기록", () => {
 
   test("[보안] 감사 기록 읽기를 받은 멤버에게는 워크스페이스 설정에 감사 기록 하나만 있고, 보존 기간은 읽기만 한다", async () => {
     const self = memberMe();
-    const { history } = renderAt("/agents", {
+    const { api, history } = renderAt("/agents", {
       ...routes(() => page([row({})])),
       "GET /v1/auth/me": () =>
         json(200, {
@@ -384,6 +385,18 @@ describe("설정 › 감사 기록", () => {
     expect(history.location.pathname).toBe(PAGE);
     expect(await settingsRows()).toEqual(["감사 기록"]);
     await locked();
+    // The copy too, without its value, which only its managers may read.
+    const copy = await copyRow();
+    expect(copy.textContent).toContain("오너만 할 수 있습니다");
+    expect(within(copy).queryAllByRole("switch").length).toBe(0);
+    expect(
+      api.calls.filter((c) => c.path === "/v1/installation-config"),
+    ).toEqual([]);
+    // Both are under the records.
+    expect(
+      (await table()).compareDocumentPosition(copy) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   test("[보안] 권한이 없는 멤버에게는 메뉴 줄이 없고 주소도 없는 화면이다", async () => {
@@ -411,7 +424,7 @@ describe("설정 › 감사 기록", () => {
     await user.click(await change());
     expect(history.location.pathname).toBe(PAGE);
     const days = await screen.findByRole("spinbutton", {
-      name: "보여 줄 기간(일)",
+      name: "표시 기간(일)",
     });
     await user.clear(days);
     await user.type(days, "180");
@@ -476,18 +489,34 @@ describe("설정 › 감사 기록", () => {
   });
 
   test.each(["off", "unavailable"] as const)(
-    "사본이 %s이면 그 말을 하지 않는다",
+    "사본이 %s이면 사본이 있다고 말하지 않는다",
     async (state) => {
-      const { api } = renderAt(PAGE, withExport(auditExport(state)));
-      await table();
-      await waitFor(() =>
-        expect(
-          api.calls.filter((c) => c.path === "/v1/installation-config").length,
-        ).toBe(1),
-      );
-      expect(screen.queryByText(/사본/)).toBeNull();
+      renderAt(PAGE, withExport(auditExport(state)));
+      await copyRow();
+      expect(screen.queryByText(/에도 사본이 있습니다/)).toBeNull();
+      expect(screen.queryByText(/사본을 만들고 있습니다/)).toBeNull();
     },
   );
+
+  test("사본 설정을 읽지 못하면 그 줄이 그렇게 말하고, 다시 시도하면 설정이 나온다", async () => {
+    const read = withExport(auditExport("off"));
+    let failing = true;
+    renderAt(PAGE, {
+      ...read,
+      "GET /v1/installation-config": () =>
+        failing
+          ? apiError(503, "DEPENDENCY_UNAVAILABLE", "down", true)
+          : read["GET /v1/installation-config"](),
+    });
+    const retry = async () =>
+      within(await copyRow()).findByRole("button", { name: "다시 시도" });
+    const button = await retry();
+    failing = false;
+    await (await setupUser()).click(button);
+    await waitFor(async () =>
+      expect(within(await copyRow()).queryAllByRole("switch").length).toBe(1),
+    );
+  });
 
   test("[보안] 읽기가 거부된 다른 오너는 보존 기간을 읽기만 하고, 기록은 보지 못한다", async () => {
     const { api } = renderAt(PAGE, {

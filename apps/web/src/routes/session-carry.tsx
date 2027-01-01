@@ -32,6 +32,7 @@ import {
   CHAT_FRAME,
   CHAT_LAYOUT,
   CHAT_PANEL,
+  CHAT_SCROLL,
   Composer,
 } from "@werft-ai/react/components";
 import {
@@ -537,6 +538,7 @@ function NewCarried({
           "relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-y-auto pb-2 max-md:-mt-4 max-md:pt-4 md:pt-6",
           under &&
             "[mask-image:linear-gradient(transparent,black_var(--werft-space-4))]",
+          CHAT_SCROLL,
         )}
       >
         {phone ? head : null}

@@ -299,7 +299,13 @@ function useFitTable() {
     let frame = 0;
     const content = new MutationObserver(() => soon());
     const fit = () => {
+      // Measured, its rows are lower: the page would be too short for a moment
+      // for where it is scrolled to, and be moved up.
+      const place = table.parentElement;
+      const held = place?.style.minHeight ?? "";
+      if (place) place.style.minHeight = `${place.offsetHeight}px`;
       fitTable(table);
+      if (place) place.style.minHeight = held;
       markCutCells(table, table.hasAttribute("data-narrow"));
       // Our own colgroup and marks are not a content change.
       content.takeRecords();
@@ -355,6 +361,7 @@ export function TableContainer({
   label,
   framed = false,
   className,
+  onMouseDown,
   ...props
 }: TableContainerProps): JSX.Element {
   return (
@@ -366,6 +373,16 @@ export function TableContainer({
       // otherwise widen the page instead of the scroller.
       // biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll container must be focusable to scroll by keyboard
       tabIndex={0}
+      // The stop is the keyboard's: a press beside the controls would focus the
+      // whole table. Stopping the press itself would stop selecting text too.
+      onMouseDown={(event) => {
+        onMouseDown?.(event);
+        const place = event.currentTarget;
+        place.removeAttribute("tabindex");
+        setTimeout(() => {
+          place.tabIndex = 0;
+        });
+      }}
       className={cn(
         "group/frame relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2",
         framed
@@ -512,7 +529,9 @@ export function TableBody({
       data-slot="table-body"
       className={cn(
         // The motion token is 0ms under reduced motion.
-        "as-rows:block md:group-not-data-[narrow]/table:[&>tr:hover>td]:bg-surface-sunken [&>tr>td]:transition-colors [&>tr>td]:duration-[var(--werft-motion-normal)]",
+        // A cell as wide as the table holds what a row opened, which is no row
+        // to press. `:where` keeps a picked row's ground the stronger one.
+        "as-rows:block md:group-not-data-[narrow]/table:[&>tr:hover>td:not(:where([colspan]:only-child))]:bg-surface-sunken [&>tr>td]:transition-colors [&>tr>td]:duration-[var(--werft-motion-normal)]",
         className,
       )}
       {...props}

@@ -1,5 +1,5 @@
 import type { UseInfiniteQueryResult } from "@tanstack/react-query";
-import { useFollowEnd } from "@werft-ai/react/components";
+import { CHAT_SCROLL, useFollowEnd } from "@werft-ai/react/components";
 import { Button, cn } from "@werft-ai/ui";
 import {
   type ReactNode,
@@ -110,6 +110,7 @@ export function DmScroll({
         className={cn(
           "relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-x-hidden overflow-y-auto pb-2 [overflow-anchor:none] data-scrolled:[mask-image:linear-gradient(transparent,black_var(--werft-space-4))] md:pt-4",
           head && "max-md:-mt-4 max-md:pt-4",
+          CHAT_SCROLL,
         )}
       >
         {head}

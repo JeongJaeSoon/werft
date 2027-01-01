@@ -13,6 +13,7 @@ import {
   type SessionDetailProps,
 } from "@werft-ai/react/blocks";
 import { Fragment, type ReactNode, useMemo } from "react";
+import { useDmAgent } from "../api/dm-agent.ts";
 import { useMe } from "../auth/guard.tsx";
 import {
   budgetZeroRefusal,
@@ -177,8 +178,8 @@ export function useSessionChatProps(id: string): {
 
 /**
  * A session at its own address. The work of the reader's own conversation with
- * an agent opens there, as its thread; an address that names a tab asks for the
- * session's details.
+ * an agent opens there, as its thread, while that conversation opens; an address
+ * that names a tab asks for the session's details.
  */
 export function SessionDetailScreen() {
   const { id } = useParams({ from: "/authed/sessions/$id" });
@@ -189,9 +190,10 @@ export function SessionDetailScreen() {
       ? (session.agent?.id ?? null)
       : null;
   const thread = useDmThread(agentId, { sessionId: id });
-  if (agentId !== null && thread.isPending)
+  const talk = useDmAgent(agentId ?? "", Boolean(thread.data));
+  if (agentId !== null && (thread.isPending || talk.pending))
     return <StatusScreen kind="loading" />;
-  if (agentId !== null && thread.data)
+  if (agentId !== null && thread.data && (talk.agent || talk.assistant))
     return (
       <Navigate
         to="/dm/$agentId"

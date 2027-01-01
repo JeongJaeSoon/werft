@@ -1,4 +1,8 @@
-import type { Agent, AgentListItem } from "@werft-ai/contracts";
+import type {
+  Agent,
+  AgentListItem,
+  ReadDmAgentResponse,
+} from "@werft-ai/contracts";
 import { StatusDot, type StatusDotStatus, StatusText } from "@werft-ai/ui";
 import type { ReactNode } from "react";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
@@ -12,8 +16,18 @@ type AgentSummary = Pick<
   Agent,
   "status" | "active_settings_id" | "emergency_stop" | "awaiting_budget"
 >;
+/**
+ * An agent as the people who use it see it: the list's row for who may read
+ * it; for anyone else there is no summary, and a stop says only when it was.
+ */
+export type UsedAgent = Omit<ReadDmAgentResponse, "emergency_stop"> &
+  Pick<AgentListItem, "summary"> & {
+    readonly emergency_stop?:
+      | ReadDmAgentResponse["emergency_stop"]
+      | AgentListItem["emergency_stop"];
+  };
 type ListedAgent = Pick<
-  AgentListItem,
+  UsedAgent,
   "status" | "activation" | "emergency_stop" | "awaiting_budget"
 >;
 
@@ -126,7 +140,7 @@ export type RosterState =
   | "stop";
 
 /** An emergency stop, then a budget of 0, holds the agent whatever else it does; then a request waiting on a person, then work in flight. */
-export function rosterState(agent: AgentListItem): RosterState {
+export function rosterState(agent: UsedAgent): RosterState {
   const listed = listedAgentState(agent);
   if (listed === "emergencyStopped") return "stop";
   if (listed === "awaitingBudget") return "budget";
@@ -187,7 +201,7 @@ export function RosterStateDot({
   agent,
   said = false,
 }: {
-  readonly agent: AgentListItem;
+  readonly agent: UsedAgent;
   /** The words beside it already name the state. */
   readonly said?: boolean;
 }) {

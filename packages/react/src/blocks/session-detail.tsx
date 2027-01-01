@@ -51,6 +51,7 @@ import {
   CHAT_FRAME,
   CHAT_LAYOUT,
   CHAT_PANEL,
+  CHAT_SCROLL,
   useFollowEnd,
 } from "../components/session/follow-end.ts";
 import { useMinute } from "../components/session/use-minute.ts";
@@ -756,6 +757,7 @@ export function SessionDetail({
             thread ? "pt-3" : "max-md:-mt-4 max-md:pt-4 md:pt-6",
             under &&
               "[mask-image:linear-gradient(transparent,black_var(--werft-space-4))]",
+            CHAT_SCROLL,
           )}
           onScroll={(event) => setUnder(event.currentTarget.scrollTop > 0)}
         >

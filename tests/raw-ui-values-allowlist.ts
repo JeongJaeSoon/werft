@@ -29,7 +29,6 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   "apps/web/src/routes/decision-model.tsx": { "raw-length": 1 },
   "apps/web/src/routes/home.tsx": { "raw-length": 3 },
   "apps/web/src/routes/model-billing.tsx": { "raw-length": 1 },
-  "apps/web/src/routes/permissions/access.tsx": { "half-step": 1 },
   "apps/web/src/routes/session-share-change.tsx": { "raw-length": 1 },
   "apps/web/src/routes/settings-entries.tsx": { "raw-length": 1 },
   "apps/web/src/routes/workspace-github-app-dialogs.tsx": { "raw-length": 3 },

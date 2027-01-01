@@ -27,6 +27,7 @@ import {
   type RosterState,
   RosterStateText,
   rosterState,
+  type UsedAgent,
 } from "../components/agent-state.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import {
@@ -62,7 +63,7 @@ function tabOf(agent: AgentListItem): AgentsTab {
 }
 
 /** What an agent is for: its card's role, else its description. */
-export const aboutOf = (agent: AgentListItem) =>
+export const aboutOf = (agent: Pick<UsedAgent, "summary" | "description">) =>
   agent.summary?.version.role ?? agent.description ?? null;
 
 /** The phone's list: whom to talk to and how each stands, waiting ones first. */

@@ -201,7 +201,11 @@
     [data-slot="table-container"]:not([data-framed])
       > [data-slot="table"]:not([data-narrow])
       > tbody
-      > :is(tr:hover, tr:has(+ tr:hover), tr:last-child)
+      > :is(
+        tr:hover:not(:has(> [colspan]:only-child)),
+        tr:has(+ tr:hover:not(:has(> [colspan]:only-child))),
+        tr:last-child
+      )
       > td {
       background-image: none;
     }
