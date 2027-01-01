@@ -265,6 +265,7 @@ export async function talkThreads(
   tx: Database,
   conversation: { id: string; personUserId: string },
   limit: number,
+  resultChars = THREAD_RESULT_CHARS,
 ): Promise<TalkThread[]> {
   const s = sessionAlias("sessions");
   const viewer = {
@@ -318,7 +319,7 @@ export async function talkThreads(
     const title = titled.overflow ? null : row.title;
     const result = came.overflow
       ? null
-      : (answer?.slice(0, THREAD_RESULT_CHARS) ?? null);
+      : (answer?.slice(0, resultChars) ?? null);
     const sources: SourceKey[] = [
       ...(title === null ? [] : [...titled.direct, ...titled.inherited]),
       ...(result === null ? [] : [...came.direct, ...came.inherited]),

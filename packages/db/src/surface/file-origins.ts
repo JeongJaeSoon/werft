@@ -391,7 +391,7 @@ export async function requestsOf(
 }
 
 /** Every message the session, or one it goes on from, was asked by. */
-function placesIn(session: SessionRequests | null): Place[] {
+export function placesIn(session: SessionRequests | null): Place[] {
   if (session === null) return [];
   const { turns, origins, handed, copied } = session;
   return [

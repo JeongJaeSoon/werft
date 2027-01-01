@@ -228,6 +228,7 @@ export * from "./conversations/open-question.ts";
 export * from "./conversations/summary-folds.ts";
 export * from "./conversations/ports/talk-fold-store.ts";
 export * from "./conversations/ports/talk-record-store.ts";
+export * from "./conversations/earlier-work.ts";
 export * from "./conversations/talk-before.ts";
 export * from "./conversations/talk-memory.ts";
 export * from "./conversations/talk-record.ts";

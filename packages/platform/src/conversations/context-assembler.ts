@@ -712,6 +712,26 @@ export function topicTurnContexts(
       : sharingNow({ ...heard, ...conversation }, "recall");
   }
 
+  const talkBefore =
+    (ownWords: boolean) =>
+    async (topic: TopicRef, turnId: ConversationTurnId) => {
+      const conversation = await source.conversationOf(topic);
+      if (conversation === null) return null;
+      const { fragments } = await readContext(
+        source,
+        conversation,
+        topic.topicId,
+        turnId,
+      );
+      return talkedBefore(
+        (await withPosts(topic, fragments)).flatMap((fragment) =>
+          fragment.kind === "talk_message" ? [fragment.message] : [],
+        ),
+        conversation.kind,
+        ownWords,
+      );
+    };
+
   return {
     /**
      * Whether another organization shares the conversation's channel now; null
@@ -795,22 +815,9 @@ export function topicTurnContexts(
     },
 
     /** What a talk held before the message `turnId` answers. */
-    async talkBefore(topic: TopicRef, turnId: ConversationTurnId) {
-      const conversation = await source.conversationOf(topic);
-      if (conversation === null) return null;
-      const { fragments } = await readContext(
-        source,
-        conversation,
-        topic.topicId,
-        turnId,
-      );
-      return talkedBefore(
-        (await withPosts(topic, fragments)).flatMap((fragment) =>
-          fragment.kind === "talk_message" ? [fragment.message] : [],
-        ),
-        conversation.kind,
-      );
-    },
+    talkBefore: talkBefore(false),
+    /** The same of what the person wrote alone. */
+    ownWordsBefore: talkBefore(true),
 
     /**
      * The conversation's channel summary lines a read tool shows, in the

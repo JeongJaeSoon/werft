@@ -747,7 +747,7 @@ export function createPostgresTalkRecordStore(db: Database): TalkRecordStore {
  * whether any is deleted at all; only then is each fragment judged, under locks
  * this transaction already holds.
  */
-async function withoutDeletedSources<T extends { sources: SourceKey[] }>(
+export async function withoutDeletedSources<T extends { sources: SourceKey[] }>(
   tx: Database,
   workspaceId: string,
   fragments: T[],

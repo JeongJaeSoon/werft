@@ -522,6 +522,145 @@ test("[보안] a session is told how its request was read only where it reads fo
   }
 });
 
+/**
+ * The work did its first turn, handed those `folders` of memory, answered
+ * `said` and handed `file` over.
+ */
+async function workDone(
+  sessionId: string,
+  said: string,
+  { file, folders = [] }: { file?: string; folders?: string[] } = {},
+) {
+  await w.client.query(
+    `UPDATE turns SET status = 'completed', started_at = now(),
+       ended_at = now(), memory_access = 'read_write', memory_folder_ids = $3,
+       attempt_id = $2,
+       result_json = '{"result": {"subtype": "success", "is_error": false}}'
+     WHERE session_id = $1`,
+    [sessionId, `att-${sessionId}`, folders],
+  );
+  if (file !== undefined) {
+    await w.client.query(
+      `INSERT INTO session_sent_files (id, session_id, turn_sequence,
+         attempt_id, position, path, sha256, bytes, object_key, object_version)
+       VALUES (gen_random_uuid(), $1, 1, $2, 1, $3, $4, 10, $5, 'v1')`,
+      [
+        sessionId,
+        `att-${sessionId}`,
+        `out/${file}`,
+        "b".repeat(64),
+        `kept/${sessionId}/${file}`,
+      ],
+    );
+  }
+  await w.client.query(
+    `INSERT INTO events (session_id, type, payload, neutral, turn_id,
+       attempt_id, source_sequence)
+     SELECT session_id, 'assistant', '{}', jsonb_build_object('text', $2::text),
+       id, attempt_id, 1 FROM turns WHERE session_id = $1`,
+    [sessionId, said],
+  );
+  await w.client.query("UPDATE sessions SET status = 'idle' WHERE id = $1", [
+    sessionId,
+  ]);
+}
+
+/** A message whose work a thread of its own does: its session. */
+async function thread(body: string, folderIds: string[] = []) {
+  await post(body);
+  await w.runNext(SPAWN, ({ turnId }) => handed(turnId, folderIds));
+  await w.endings();
+  const id = (await newest())?.session_ids[0] ?? "";
+  return { id, ...(await sessionOf(id)) };
+}
+
+test("what a person goes on to say of a thread's result starts a thread that knows both and has its file", async () => {
+  await someone();
+  const made = await thread("회의록 서식을 만들어 줘");
+  await workDone(made.id, "minutes.md를 만들었습니다.", { file: "minutes.md" });
+  const next = await thread("참석자는 두 명이야. 채워 줘.");
+  expect(next.talk).toContain("person: 회의록 서식을 만들어 줘");
+  expect(next.talk).toContain("Result: minutes.md를 만들었습니다.");
+  expect(next.talk).toContain("Files: minutes.md");
+  expect(next.files).toEqual(["minutes.md"]);
+  const { rows } = await w.client.query(
+    "SELECT from_key, from_version, stored_at FROM message_files WHERE session_id = $1",
+    [next.id],
+  );
+  expect(rows).toEqual([
+    {
+      from_key: `kept/${made.id}/minutes.md`,
+      from_version: "v1",
+      stored_at: null,
+    },
+  ]);
+});
+
+const memoryIs = (access: "off" | "read_write") =>
+  w.client.query("UPDATE agents SET memory_access = $2 WHERE id = $1", [
+    w.world.agentId,
+    access,
+  ]);
+
+test("[보안] of a DM whose threads had memory a new one does not read, it is told what the person wrote and the work made of none", async () => {
+  const { everyone } = await memoryFolders();
+  await someone();
+  await post("기억해 둔 발표일이 언제야?");
+  await w.runNext(
+    { tool: "reply", body: "발표일은 열흘 뒤", reason: "it was asked" },
+    ({ turnId }) => handed(turnId, [everyone]),
+  );
+  await w.endings();
+  const remembers = await thread("발표 계획을 적어 줘", [everyone]);
+  await workDone(remembers.id, "발표일에 맞춰 적었습니다.", {
+    file: "plan.md",
+    folders: [everyone],
+  });
+  // Handed no folder itself, it started from what the two above say.
+  const relays = await thread("짧게 줄여 줘");
+  expect(relays.talk).toContain("발표일은 열흘 뒤");
+  await workDone(relays.id, "열흘 뒤 발표로 줄였습니다.", { file: "short.md" });
+
+  await memoryIs("off");
+  try {
+    const made = await thread("회의록 서식을 만들어 줘");
+    await workDone(made.id, "minutes.md를 만들었습니다.", {
+      file: "minutes.md",
+    });
+    const next = await thread("참석자는 두 명이야. 채워 줘.");
+    expect(next.message).toBe("참석자는 두 명이야. 채워 줘.");
+    for (const said of [
+      "person: 기억해 둔 발표일이 언제야?",
+      "person: 짧게 줄여 줘",
+      "person: 회의록 서식을 만들어 줘",
+      "Result: minutes.md를 만들었습니다.",
+    ]) {
+      expect(next.talk).toContain(said);
+    }
+    for (const kept of [
+      "발표일은 열흘 뒤",
+      "발표일에 맞춰",
+      "열흘 뒤 발표로",
+      "plan.md",
+      "short.md",
+      // How the turns read and answered what they were asked.
+      "fix the red check",
+      "you:",
+    ]) {
+      expect(JSON.stringify(next)).not.toContain(kept);
+    }
+    expect(next.files).toEqual(["minutes.md"]);
+    // A third goes on from the second, which was told of no memory.
+    await workDone(next.id, "참석자를 채웠습니다.", { file: "minutes.md" });
+    const third = await thread("날짜도 넣어 줘");
+    expect(third.talk).toContain("Result: 참석자를 채웠습니다.");
+    expect(third.files).toEqual(["minutes.md"]);
+    expect(third.talk).not.toContain("발표일은 열흘 뒤");
+  } finally {
+    await memoryIs("read_write");
+  }
+});
+
 test("[보안] a message whose topic was hidden before its task opened opens none", async () => {
   await someone();
   const { topic_id } = await post("이 파일을 읽어 줘", [

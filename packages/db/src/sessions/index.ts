@@ -215,6 +215,7 @@ export {
 } from "./memory-turns.ts";
 export {
   attachMessageFiles,
+  createPostgresMessageFiles,
   filesOfInputs,
   forgetFilesOfInputs,
   lockMessageFiles,

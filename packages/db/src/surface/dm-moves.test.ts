@@ -19,7 +19,6 @@ import {
 import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresTopicTurnContexts } from "../conversations/context-fragments.ts";
 import { createPostgresDmTalkReadStore } from "../conversations/dm-talk-reads.ts";
 import { stoppedHandoffsLine } from "../handoffs/index.ts";
 import {
@@ -32,9 +31,10 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { asks, QUESTION } from "../testing/asking-session.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
-import { dmWork, NOTHING_READ } from "../testing/dm-work.ts";
+import { dmWork, NOTHING_READ, talkReadsOf } from "../testing/dm-work.ts";
 import { hiddenBy } from "../testing/hiding.ts";
 import { createPostgresDmMoveStore } from "./dm-moves.ts";
+import { createPostgresEarlierWork } from "./earlier-work.ts";
 import { judgedTurnsOf } from "./withheld-files.ts";
 
 let client: PGlite;
@@ -110,8 +110,8 @@ function moves(
       authorization,
       store: createPostgresTurnInterrupts(db),
     }),
-    talkBefore: createPostgresTopicTurnContexts(db, async () => null)
-      .talkBefore,
+    ...talkReadsOf(db),
+    earlier: createPostgresEarlierWork(db),
     talk: createPostgresTalkToldStore(db),
     channelReads: NOTHING_READ,
     carriedAuthors: async () => [],
@@ -264,6 +264,37 @@ describe("moving a message of the talk", () => {
         parent_conversation_id: dm.conversationId,
         told: true,
       },
+    ]);
+  });
+
+  test("to a new thread, which is given its file and those an earlier one handed over", async () => {
+    const dm = await world.person({ linked: false });
+    const made = await work.askedFor(dm, "make the form");
+    await work.ended(made.sessionId, 1, "made it");
+    await client.query(
+      `INSERT INTO session_sent_files (id, session_id, turn_sequence,
+         attempt_id, position, path, sha256, bytes, object_key)
+       VALUES (gen_random_uuid(), $1, 1, 'a', 0, 'out/form.md', $2, 3, 'k')`,
+      [made.sessionId, "a".repeat(64)],
+    );
+    const text = new Uint8Array([1]);
+    const file = await work.uploaded(dm, "names.txt", text);
+    await uploads.putImmutable(`uploads/${world.workspaceId}/${file}`, text);
+    const report = await work.askedFor(dm, "check the invoice", [file]);
+    const { topic_id } = await move(dm, report.messageId, report.topicId, {
+      kind: "new_thread",
+    });
+    const { rows } = await client.query(
+      `SELECT f.name, t.talk_before->>'text' LIKE '%Result: made it%' AS told
+       FROM conversation_topics th
+       JOIN message_files f ON f.session_id = th.session_id
+       JOIN turns t ON t.session_id = th.session_id AND t.sequence = 1
+       WHERE th.id = $1 ORDER BY f.position`,
+      [topic_id],
+    );
+    expect(rows).toEqual([
+      { name: "names.txt", told: true },
+      { name: "form.md", told: true },
     ]);
   });
 

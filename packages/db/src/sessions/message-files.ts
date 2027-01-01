@@ -223,13 +223,19 @@ const storedFileOf = (
   name: row.name,
   bytes: row.bytes,
   sha256: row.sha256,
+  from:
+    row.fromKey === null
+      ? null
+      : { key: row.fromKey, version: row.fromVersion },
   stored: row.storedAt !== null,
 });
 
 export function createPostgresMessageFiles(db: Database): MessageFileStore {
   return {
-    async add(file) {
-      await db.insert(f).values(file);
+    async add({ from, ...file }) {
+      await db
+        .insert(f)
+        .values({ ...file, fromKey: from?.key, fromVersion: from?.version });
     },
 
     async namesOf({ workspaceId, userId }, ids) {

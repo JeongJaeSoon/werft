@@ -98,15 +98,22 @@ export const toldTalkSchema = z
     text: z.string().min(1),
     // Read by isStoredSourceSet.
     direct: z.array(z.unknown()),
+    folders: z.array(z.uuid()).optional(),
   })
   .strict();
 
 /**
- * What was said in a DM's talk before a message, word for word, and `direct`,
- * the messages and answers those words are of: kept beside the turn's own
- * message, and told and shown no more once one of them is deleted.
+ * What was said in a DM's talk before a message, word for word, and what its
+ * earlier threads came to; `direct`, the messages and answers those words are
+ * of: kept beside the turn's own message, and told and shown no more once one
+ * of them is deleted. `folders`: the thread was given no more than this and
+ * its person's words, and these are the folders of memory it is made of.
  */
-export type ToldTalk = { text: string; direct: StoredSourceSet["direct"] };
+export type ToldTalk = {
+  text: string;
+  direct: StoredSourceSet["direct"];
+  folders?: string[];
+};
 
 /** An author Slack is asked about, and the channels their posts are in. */
 export type AskedAuthor = Omit<AuthorStanding, "standing"> & {

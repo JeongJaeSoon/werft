@@ -22,6 +22,7 @@ export {
   stopTopicConversationTurns,
   stopWorkspaceConversationTurns,
 } from "./channel-turn-stops.ts";
+export { withoutDeletedSources } from "./context-fragments.ts";
 export {
   insertTurnPermitIn,
   shareAgentRow,
@@ -236,6 +237,7 @@ export {
   endFollowUpsOfClosed,
   holdFollowUpsOfStop,
 } from "./stopped-follow-ups.ts";
+export { talkThreads } from "./talk-messages.ts";
 export { tellTalksOfSource, tellTalksOfTopics } from "./talk-notices.ts";
 export {
   createPostgresTaskProposalStore,
@@ -291,6 +293,7 @@ export {
 export { keptTurnWords } from "./turn-words.ts";
 export {
   draftMemoryRead,
+  readsFolders,
   recordTaskDraft,
   webTaskDrafted,
 } from "./web-task-drafts.ts";
