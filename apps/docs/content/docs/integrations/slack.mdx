@@ -10,7 +10,7 @@ Slack 앱은 에이전트마다 하나씩 만든다. 오너가 토큰을 한 번
 1. 오너가 **워크스페이스 설정 > 연결 > Slack**에 Slack App Configuration Token을 저장한다. Slack의 알림을 콘솔과 다른 주소로 받으면 **고급**의 **수신 주소**도 저장한다.
 2. 에이전트의 **Slack** 화면에서 **Slack 앱 만들고 설치**를 누르고, Slack 화면에서 허용한다.
 3. **홈 채널 고르기**에서 홈 채널을 정한다. 나중에 **채널** 구역의 **홈 지정**과 **홈 해제**로 바꾼다.
-4. **채널 추가**로 채널을 연결한다. 공개 채널에는 앱이 스스로 들어간다.
+4. **채널 추가**로 채널을 연결한다. 공개 채널에는 앱이 스스로 들어간다. 다른 봇이 멘션해도 답하게 하려면 [허용한 봇](#channel-settings)에서 고른다.
 5. 비공개 채널에서는 `/invite @<에이전트 slug>`로 초대한 뒤, 에이전트 관리자가 채널 줄의 **승인**을 누른다. 그 전에는 답하지 않는다. 오너라도 그 에이전트의 관리자가 아니면 승인하지 못한다.
 
 로그인한 사람은 API로도 할 수 있다. API 키로는 할 수 없다. [`createSlackApp`](/reference/http-api/agents/createSlackApp)으로 앱을 만들고 [`startSlackInstall`](/reference/http-api/agents/startSlackInstall)로 설치를 시작한 뒤, [`putSlackBinding`](/reference/http-api/agents/putSlackBinding)에 `channel_id`를 보내 채널을 연결한다. [`listSlackBindings`](/reference/http-api/agents/listSlackBindings)의 `external_surface_id`가 연결된 채널의 Slack 채널 ID다.

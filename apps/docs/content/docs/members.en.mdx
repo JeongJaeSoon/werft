@@ -50,7 +50,8 @@ On an installation with company sign-in, use the button under **Join without a p
 | Could not join | `401` | `email_verified: false`, missing verified email, invalid provider response, invite revoked/expired, or an account the provider's list has as a member's already |
 | Joining was not completed | — | Sign-in was cancelled on the provider screen |
 | The password does not match | `401` | Differs from the password of the account already in use with the invited email |
-| Too many attempts | `429 RATE_LIMITED` | Too many wrong passwords or requests (try again shortly) |
+| Too many requests at once | `429 RATE_LIMITED` | Too many wrong passwords or requests (try again shortly) |
+| The server is unavailable | `503 BACKEND_UNAVAILABLE` | The server cannot reach its storage (try again shortly) |
 | Password login is turned off on this installation, so you can't join with a password | `403` (`password_login_closed`) | The installation has closed password login. The invite still works: open the link again and join with company sign-in |
 
 ## Change a role [#change-role]
