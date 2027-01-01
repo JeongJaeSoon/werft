@@ -160,6 +160,7 @@ export const GROWING_TABLES: readonly string[] = [
   "slack_post_authors",
   "slack_request_marks",
   "slack_thread_status",
+  "system_notices",
   "task_proposal_skips",
   "task_proposal_sources",
   "task_proposals",

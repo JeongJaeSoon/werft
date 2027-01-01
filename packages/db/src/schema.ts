@@ -82,6 +82,7 @@ export * from "./surface/schema-slack-member-checks.ts";
 export * from "./surface/schema-slack-people.ts";
 export * from "./surface/schema-slack-post-authors.ts";
 export * from "./surface/schema-slack-rate-blocks.ts";
+export * from "./surface/schema-system-notices.ts";
 export * from "./surface/schema-task-thread-mirrors.ts";
 export * from "./surface/schema-thread-personal-sessions.ts";
 export * from "./surface/schema-uninstall-purges.ts";

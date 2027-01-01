@@ -197,6 +197,7 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
     listen_changed_by: "record",
     created_by: "record",
   },
+  system_notices: { user_id: "asked" },
   task_proposal_skips: { user_id: "asked" },
   task_proposals: { started_by_user_id: "record" },
   thread_personal_sessions: { requester_user_id: "asked" },
