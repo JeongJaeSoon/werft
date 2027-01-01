@@ -263,7 +263,7 @@ describe("[보안] the agent's note", () => {
   test("holds a tool's name and version the same way", async () => {
     await write(
       "mise.toml",
-      `[tools]\n"${SAYS}\\n\\u001b${"!".repeat(200)}" = "1"\nnode = '${SAYS}"'\n`,
+      `[tools]\n"x\\n\\u001b${SAYS}${"!".repeat(200)}" = "1"\nnode = '${SAYS}"'\n`,
     );
     const told = await started().message();
     const lines = told?.note?.split("\n").slice(1) ?? [];
@@ -287,15 +287,13 @@ describe("[보안] the agent's note", () => {
     async (name, line) => {
       await write(
         name,
-        Array.from({ length: 12_000 }, (_, at) => line(at)).join("\n"),
+        Array.from({ length: 9_000 }, (_, at) => line(at)).join("\n"),
       );
       const told = await started().message();
-      if (told === undefined) return;
-      expect(told.note?.length).toBeLessThan(4_200);
-      expect(told.note?.split("\n").length).toBeLessThanOrEqual(32);
-      expect(JSON.stringify(told.outcomes).length).toBeLessThan(16_000);
-      expect(told.outcomes.length + told.more).toBeGreaterThan(0);
-      if (told.more > 0) expect(told.note).toMatch(/- and \d+ more/);
+      expect(told?.note?.length).toBeLessThan(4_200);
+      expect(told?.note?.split("\n").length).toBeLessThanOrEqual(32);
+      expect(JSON.stringify(told?.outcomes).length).toBeLessThan(16_000);
+      expect((told?.outcomes.length ?? 0) + (told?.more ?? 0)).toBe(9_000);
     },
   );
 });

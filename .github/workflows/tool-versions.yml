@@ -41,6 +41,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/bun-setup
+      # Here, as no test job looks into .github.
+      - run: bun test ./.github/scripts/tool-versions.test.ts
       # The first run has no list before it.
       - id: last
         name: The list published last

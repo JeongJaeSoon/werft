@@ -529,8 +529,8 @@ describe("the list published last", () => {
   }
   const published = (gh: string, curl?: string) =>
     run([join(scripts, "tool-versions-published.sh"), "last.gz"], { gh, curl });
-  // `-o <out>` is the sixth of curl's words.
-  const gives = 'echo list > "$6"';
+  // The seventh of curl's words is where to put it.
+  const gives = 'echo list > "$7"';
 
   test("is the one of the branch's commit", async () => {
     const ran = await published(there, gives);
