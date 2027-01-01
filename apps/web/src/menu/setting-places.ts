@@ -118,6 +118,7 @@ const PLACES = {
           "pending_request_ttl_sec",
           "session_cost_limit_usd",
           "session_token_limit",
+          "session_title_by_model",
         ]),
         section("keep", "limits.section.keep", ["session_cleanup_after_days"]),
       ],

@@ -100,6 +100,7 @@
 | `storage_limit_bytes` | 숫자 | 1 byte ~ 한도 없음 | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `session_cost_limit_usd` | 숫자 | 0 usd 초과 ~ 1000000 usd | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `session_token_limit` | 숫자 | 1 token ~ 한도 없음, 0 | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
+| `session_title_by_model` | 켜고 끄기 |  | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `workspace_enforce` | 하나 고르기 | `warn`, `fail`, `off` | `installation_config` | `installation.settings.manage` | `next_turn` | `update_installation_config` | ○ |
 | `provider_max_retries` | 숫자 | 0 times ~ 10 times | `installation_config` | `installation.settings.manage` | `next_run` | `update_installation_config` | ○ |
 | `worker_idle_sec` | 숫자 | 1 min ~ 2 hour | `installation_config` | `installation.settings.manage` | `next_run` | `update_installation_config` | ○ |

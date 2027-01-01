@@ -312,9 +312,9 @@ The headers of `TRACE_TENANT_*` are added only while the connection's address is
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `SESSION_TITLE_EGRESS_URL` | Compose `http://egress-proxy:3129` | Egress proxy credential route URL (empty disables feature) |
+| `SESSION_TITLE_EGRESS_URL` | Compose `http://egress-proxy:3129` | Egress proxy credential route URL. Empty, the setting below defaults to `false` and no achievement is judged |
 
-A session with no title uses the first `80` characters of the first message, and the model writes a new one once after the first turn. A title a person set or edited is never overwritten.
+A session with no title uses the first `80` characters of the first message. While **Let a model name sessions** (`session_title_by_model`) is on under **Workspace settings > Runtime > Session rules**, the model is called once more after the first turn to write a title, and the cost is added to the session. A title a person set or edited is never overwritten.
 
 ## Response server [#대화-런타임]
 

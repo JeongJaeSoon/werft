@@ -92,6 +92,13 @@ export const settingRowsKo = {
   "setting.session_token_limit.zero": "제한 없음",
   "setting.session_token_limit.refused":
     "새 세션과 메시지를 받지 않고, 세션을 띄우지 않으며, 실행 중인 세션의 다음 모델 호출을 막습니다.",
+  "setting.session_title_by_model.name": "모델이 세션 제목 짓기",
+  "setting.session_title_by_model.hint":
+    "모델을 한 번 더 부릅니다. 끄면 첫 글이 제목이 됩니다.",
+  "setting.session_title_by_model.detail":
+    "저장하면 10초 안에 적용됩니다. 이미 있는 제목은 바뀌지 않습니다.",
+  "setting.session_title_by_model.refused":
+    "모델이 제목을 짓지 않고, 첫 글이 제목으로 남습니다.",
   "setting.budget_time_zone.name": "예산 시간대",
   "setting.budget_time_zone.hint":
     "예산의 한 달이 시작하는 매월 1일 0시의 기준입니다. 바꾸면 다음 달부터 적용됩니다.",
@@ -340,6 +347,13 @@ export const settingRowsEn: Record<keyof typeof settingRowsKo, string> = {
   "setting.session_token_limit.zero": "No limit",
   "setting.session_token_limit.refused":
     "no session or message is taken, no session launches, and a running session's next model call is stopped.",
+  "setting.session_title_by_model.name": "Let a model name sessions",
+  "setting.session_title_by_model.hint":
+    "One more model call per session. Off, the first message is the title.",
+  "setting.session_title_by_model.detail":
+    "A save applies within 10 seconds. Titles sessions already have stay.",
+  "setting.session_title_by_model.refused":
+    "no model names a session; the first message stays its title.",
   "setting.budget_time_zone.name": "Budget time zone",
   "setting.budget_time_zone.hint":
     "Sets when the 1st, and a budget's month, begins. A change applies from next month.",
@@ -587,6 +601,13 @@ export const settingRowsJa: Record<keyof typeof settingRowsKo, string> = {
   "setting.session_token_limit.zero": "制限なし",
   "setting.session_token_limit.refused":
     "新しいセッションとメッセージを受け付けず、セッションを起動せず、実行中のセッションの次のモデル呼び出しを止めます。",
+  "setting.session_title_by_model.name": "セッションのタイトルをモデルが付ける",
+  "setting.session_title_by_model.hint":
+    "セッションごとにモデルをもう 1 回呼び出します。オフにすると最初のメッセージがタイトルになります。",
+  "setting.session_title_by_model.detail":
+    "保存すると 10 秒以内に適用されます。すでにあるタイトルは変わりません。",
+  "setting.session_title_by_model.refused":
+    "モデルはタイトルを付けず、最初のメッセージがタイトルのまま残ります。",
   "setting.budget_time_zone.name": "予算のタイムゾーン",
   "setting.budget_time_zone.hint":
     "予算の月が始まる毎月1日0時の基準です。変更は翌月から適用されます。",

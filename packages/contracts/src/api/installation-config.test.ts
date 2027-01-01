@@ -54,6 +54,7 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
   queue_owner_share_percent: [0, 1.5, 101, "10"],
   warm_seats: [-1, 1.5, 101, "2", null],
   turn_yield_enabled: ["true", 1, 0, null],
+  session_title_by_model: ["true", 1, 0, null],
   task_proposal_open_sec: [59, 1.5, 30 * 24 * 60 * 60 + 1, "86400"],
   task_proposals_closed_per_pass: [0, 1.5, 10_001, "50"],
   // The proxy's own parser refused each: no port, a port past 65535, a
@@ -117,6 +118,7 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
   queue_owner_share_percent: [1, 50, 100],
   warm_seats: [0, 2, 100],
   turn_yield_enabled: [true, false],
+  session_title_by_model: [true, false],
   task_proposal_open_sec: [60, 86_400, 30 * 24 * 60 * 60],
   task_proposals_closed_per_pass: [1, 50, 10_000],
   packages_redirect_hosts: [

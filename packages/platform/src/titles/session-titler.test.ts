@@ -36,6 +36,7 @@ function harness(options: {
   issue?: TitleRequestIssue;
   answer?: () => OutboundResponse;
   catalog?: SessionCatalog;
+  enabled?: () => Promise<boolean>;
 }) {
   const settled: Array<{ tokenHash: Uint8Array; title: string | null }> = [];
   const issuedHashes: Uint8Array[] = [];
@@ -66,6 +67,7 @@ function harness(options: {
         })
       );
     },
+    enabled: options.enabled ?? (async () => true),
     onError: (error) => errors.push(error),
   });
   return { titler, settled, issuedHashes, calls, errors };
@@ -92,6 +94,21 @@ describe("createSessionTitler", () => {
     expect(settled).toEqual([
       { tokenHash: issuedHashes[0] as Uint8Array, title: "Checkout fix" },
     ]);
+  });
+
+  test("turned off, or not known to be on, no token is issued and no model called", async () => {
+    const unread = new Error("settings could not be read");
+    for (const [enabled, reported] of [
+      [async () => false, []],
+      [() => Promise.reject(unread), [unread]],
+    ] as const) {
+      const { titler, settled, issuedHashes, calls, errors } = harness({
+        enabled,
+      });
+      expect(await titler.afterFirstTurn(session)).toBe("skipped");
+      expect([settled, issuedHashes, calls]).toEqual([[], [], []]);
+      expect(errors).toEqual([...reported]);
+    }
   });
 
   test("a refused call settles with no title and reports why", async () => {

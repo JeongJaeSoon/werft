@@ -315,9 +315,9 @@ usage가 없거나 끊긴 응답은 넉넉하게 어림해 `estimated=true`로 �
 
 | 변수 | 기본값 | 설명 |
 | --- | --- | --- |
-| `SESSION_TITLE_EGRESS_URL` | Compose `http://egress-proxy:3129` | egress proxy credential route 주소(비우면 비활성) |
+| `SESSION_TITLE_EGRESS_URL` | Compose `http://egress-proxy:3129` | egress proxy credential route 주소. 비우면 아래 설정의 기본값이 `false`가 되고 성과를 판정하지 않는다 |
 
-제목을 정하지 않은 세션은 첫 메시지의 앞 `80`자를 제목으로 쓰고, 첫 턴이 끝나면 모델이 한 번 다시 짓는다. 사람이 정하거나 고친 제목은 덮어쓰지 않는다.
+제목을 정하지 않은 세션은 첫 메시지의 앞 `80`자를 제목으로 쓴다. **워크스페이스 설정 > 실행 환경 > 세션 규칙**의 **모델이 세션 제목 짓기**(`session_title_by_model`)가 켜져 있으면 첫 턴이 끝난 뒤 모델을 한 번 더 불러 제목을 짓고, 그 비용은 세션에 더해진다. 사람이 정하거나 고친 제목은 덮어쓰지 않는다.
 
 ## 응답 서버 [#대화-런타임]
 

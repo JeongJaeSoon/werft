@@ -43,6 +43,7 @@ const CONFIG: InstallationConfig = {
     blocked: true,
   },
   session_token_limit: unsaved(0),
+  session_title_by_model: unsaved(true),
   workspace_enforce: unsaved("warn" as const),
   provider_max_retries: unsaved(2),
   worker_idle_sec: unsaved(INSTALLATION_CONFIG.worker_idle_sec.default),

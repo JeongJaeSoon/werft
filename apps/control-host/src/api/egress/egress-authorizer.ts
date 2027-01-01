@@ -283,8 +283,9 @@ const authorizeRequestSchema = z.union([
 
 /**
  * The egress proxy's credential listener, where the API sends a session's
- * title call so the proxy meters it like the engine's own. Unset, every
- * session keeps the title cut from its first message.
+ * title call so the proxy meters it like the engine's own. Unset, no
+ * achievement is judged, and no model names a session until an owner turns
+ * that on.
  */
 export function sessionTitleEgressUrlFromEnv(
   env: Record<string, string | undefined>,
@@ -296,6 +297,26 @@ export function sessionTitleEgressUrlFromEnv(
     throw new Error(`SESSION_TITLE_EGRESS_URL ${value} is not an http(s) URL`);
   }
   return url.href;
+}
+
+/**
+ * What applies while no owner saved whether a model names sessions: an
+ * installation that left the address out had none, and still has none.
+ */
+export const sessionTitleDefaults = (
+  env: Record<string, string | undefined>,
+) => ({ session_title_by_model: sessionTitleEgressUrlFromEnv(env) !== null });
+
+/**
+ * Where a title call goes once an owner turned it on. Both name the same
+ * listener, and the chart sets only where the proxies tell their addresses.
+ */
+export function sessionTitleUrl(
+  egressUrl: string | null,
+  proxyAddresses: { host: string; port: number } | null,
+): string | null {
+  if (egressUrl !== null || proxyAddresses === null) return egressUrl;
+  return `http://${proxyAddresses.host}:${proxyAddresses.port}/`;
 }
 
 export function createEgressAuthorizer(
