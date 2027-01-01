@@ -9,7 +9,7 @@ outcome: "Choose the isolation level that fits an agent and know what it does no
 
 A worker does the work an agent is given. Each session has a worker of its own, which runs isolated from the other programs on the server. A harmful command therefore has little effect on other sessions and on the server.
 
-**Standard is right for most work.** It is the default for new agents, and you change it under **Isolation and Docker → Default isolation level** on the agent.
+**Standard is right for most work.** It is the default for new agents, and you change it under **Tools and isolation → Default isolation level** on the agent.
 
 <IsolationLevels />
 
@@ -27,7 +27,7 @@ A worker does the work an agent is given. Each session has a worker of its own, 
 | **Standard** | Most work | gVisor |
 | Dedicated VM | Running code you have not seen before or received from outside | Nodes that can use KVM, and Kata Containers |
 
-1. Open **Isolation and Docker → Default isolation level** on the agent.
+1. Open **Tools and isolation → Default isolation level** on the agent.
 2. Choose a level and save. A level this installation cannot offer is grayed out, with the reason.
 
 The new level applies from the next worker that starts. A worker already at work keeps its level until it ends. An API key cannot change it.

@@ -90,6 +90,7 @@ import { skillRepositoryWaitEn } from "./skill-repository-wait.ts";
 import { skillReviewEn } from "./skill-review.ts";
 import { slackApprovalsEn } from "./slack-approvals.ts";
 import { teamsEn } from "./teams.ts";
+import { toolPermissionsEn } from "./tool-permissions.ts";
 import { unusedSessionsEn } from "./unused-sessions.ts";
 import { usageEn } from "./usage.ts";
 import { usingAgentsEn } from "./using-agents.ts";
@@ -530,6 +531,7 @@ export const en: Record<MessageKey, string> = {
   ...linkedEn,
   ...personalMcpEn,
   ...mcpToolChangesEn,
+  ...toolPermissionsEn,
   ...loginMethodsEn,
   ...loginDirectoryEn,
   ...loginProvidersEn,

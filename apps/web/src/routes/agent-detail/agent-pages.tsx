@@ -1,4 +1,4 @@
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import type { Agent, AgentDetail } from "@werft-ai/contracts";
 import {
   EmptyState,
@@ -17,8 +17,10 @@ import { AccessLog } from "../access-log.tsx";
 import { SecretRequests } from "../secret-requests.tsx";
 import { useAgentSecrets } from "../secrets-data.ts";
 import { AgentAccountChannels } from "./agent-account-channels.tsx";
+import { AgentMcpServerPage } from "./agent-mcp-server.tsx";
 import { AgentWeb } from "./agent-web.tsx";
 import { AgentBasics, AgentModel } from "./basics.tsx";
+import { AgentBuiltinToolsSection } from "./builtin-tools.tsx";
 import { AgentDangerZone } from "./delete-agent.tsx";
 import { AgentDocker } from "./docker.tsx";
 import { AllowedAddresses } from "./egress.tsx";
@@ -75,6 +77,9 @@ export function InstructionsPage({ detail, manages }: PageProps) {
 export function RuntimePage({ detail }: { readonly detail: AgentDetail }) {
   return (
     <>
+      <TabSection anchor="set-tools">
+        <AgentBuiltinToolsSection agentId={detail.agent.id} />
+      </TabSection>
       <TabSection anchor="set-isolation">
         <AgentIsolation detail={detail} />
       </TabSection>
@@ -92,6 +97,9 @@ export function McpPage({
   readonly agent: Agent;
   readonly manages: boolean;
 }) {
+  const { server } = useSearch({ strict: false });
+  if (server !== undefined)
+    return <AgentMcpServerPage agent={agent} name={server} />;
   return (
     <>
       <AgentWorkspaceMcp agentId={agent.id} />

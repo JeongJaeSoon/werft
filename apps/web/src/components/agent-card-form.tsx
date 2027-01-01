@@ -55,9 +55,17 @@ export const EMPTY_DRAFT: CardDraft = {
 
 type ApiCard = components["schemas"]["CreateAgentRequest"]["card"];
 
-// The contract types an optional key as `T | undefined`, which the generated
-// request type refuses under exactOptionalPropertyTypes; JSON drops it.
-export const toApiCard = (card: AgentCard): ApiCard => card as ApiCard;
+/**
+ * A card as it is sent. The tools' permissions are left out, which leaves them
+ * as they are: they are saved on their own screens, and the ones read with
+ * this card may have changed since.
+ */
+export function toApiCard(card: AgentCard): ApiCard {
+  const { tool_policy: _asRead, ...capabilities } = card.capabilities;
+  // The contract types an optional key as `T | undefined`, which the generated
+  // request type refuses under exactOptionalPropertyTypes; JSON drops it.
+  return { ...card, capabilities } as ApiCard;
+}
 
 export function draftFromCard(card: AgentCard): CardDraft {
   return {
@@ -90,8 +98,8 @@ export function cardDraftOf(value: unknown): CardDraft | null {
 
 /**
  * The card to send. An edit starts from `base` and overwrites only what the
- * form has a field for, so fields without an editor (rules, tool_policy, an
- * earlier role and instructions) survive the save.
+ * form has a field for, so fields without an editor (rules, an earlier
+ * role and instructions) survive the save.
  */
 export function cardFromDraft(draft: CardDraft, base?: AgentCard): ApiCard {
   const { judgment_model: _kept, ...rest } = base ?? { rules: [] };

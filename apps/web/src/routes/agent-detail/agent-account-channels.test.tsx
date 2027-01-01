@@ -7,7 +7,7 @@ import { appHarness } from "../../test-support/render-app.tsx";
 const { renderAt, screen, waitFor } = await appHarness();
 const PATH = `/v1/agents/${AGENT_ID}`;
 const PAGE = `/agents/${AGENT_ID}?tab=mcp`;
-const LABEL = "모든 공개 채널에서 사용";
+const LABEL = "모든 공개 채널에서 에이전트 계정 사용";
 
 function routes(
   start: boolean | undefined,

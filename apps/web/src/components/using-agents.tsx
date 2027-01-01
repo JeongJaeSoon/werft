@@ -56,30 +56,40 @@ export function AgentNames({
 export function UsingAgentsSection({
   agents,
   all = false,
-  titleAs,
 }: {
   readonly agents: readonly UsingAgent[] | undefined;
-  readonly titleAs?: "h3";
   /** Every agent uses it, whatever `agents` names. */
   readonly all?: boolean;
 }) {
   const { t } = useI18n();
-  const named = all ? [] : agents;
-  if (named === undefined) return null;
+  if (!all && agents === undefined) return null;
   return (
     <SettingsSection
-      titleAs={titleAs}
       title={t("usingAgents.title")}
       rows={
-        named.length === 0 ? (
-          <SettingRow title={t(all ? "usingAgents.all" : "usingAgents.none")} />
+        all || agents === undefined ? (
+          <SettingRow title={t("usingAgents.all")} />
         ) : (
-          named.map((agent) => (
-            <SettingRow key={agent.id} title={<AgentLink agent={agent} />} />
-          ))
+          <UsingAgentRows agents={agents} />
         )
       }
     />
+  );
+}
+
+/** Its rows, for a page with sections of its own kind. */
+export function UsingAgentRows({
+  agents,
+}: {
+  readonly agents: readonly UsingAgent[];
+}) {
+  const { t } = useI18n();
+  return agents.length === 0 ? (
+    <SettingRow title={t("usingAgents.none")} />
+  ) : (
+    agents.map((agent) => (
+      <SettingRow key={agent.id} title={<AgentLink agent={agent} />} />
+    ))
   );
 }
 

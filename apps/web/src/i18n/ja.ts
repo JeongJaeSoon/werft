@@ -90,6 +90,7 @@ import { skillRepositoryWaitJa } from "./skill-repository-wait.ts";
 import { skillReviewJa } from "./skill-review.ts";
 import { slackApprovalsJa } from "./slack-approvals.ts";
 import { teamsJa } from "./teams.ts";
+import { toolPermissionsJa } from "./tool-permissions.ts";
 import { unusedSessionsJa } from "./unused-sessions.ts";
 import { usageJa } from "./usage.ts";
 import { usingAgentsJa } from "./using-agents.ts";
@@ -531,6 +532,7 @@ export const ja: Record<MessageKey, string> = {
   ...linkedJa,
   ...personalMcpJa,
   ...mcpToolChangesJa,
+  ...toolPermissionsJa,
   ...loginMethodsJa,
   ...loginDirectoryJa,
   ...loginProvidersJa,

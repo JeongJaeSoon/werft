@@ -52,6 +52,7 @@ export function AgentAccountChannels({
   return (
     <SettingsSection
       title={t("agentAccountChannels.title")}
+      description={t("agentAccountChannels.about")}
       rows={
         <SettingRow
           title={label}

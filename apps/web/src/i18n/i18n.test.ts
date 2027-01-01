@@ -284,6 +284,11 @@ import {
 } from "./slack-approvals.ts";
 import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
 import {
+  toolPermissionsEn,
+  toolPermissionsJa,
+  toolPermissionsKo,
+} from "./tool-permissions.ts";
+import {
   unusedSessionsEn,
   unusedSessionsJa,
   unusedSessionsKo,
@@ -946,6 +951,7 @@ describe("i18n", () => {
         linkedKo,
         personalMcpKo,
         mcpToolChangesKo,
+        toolPermissionsKo,
         loginMethodsKo,
         loginDirectoryKo,
         loginProvidersKo,
@@ -1050,6 +1056,7 @@ describe("i18n", () => {
         linkedJa,
         personalMcpJa,
         mcpToolChangesJa,
+        toolPermissionsJa,
         loginMethodsJa,
         loginDirectoryJa,
         loginProvidersJa,
@@ -1154,6 +1161,7 @@ describe("i18n", () => {
         linkedEn,
         personalMcpEn,
         mcpToolChangesEn,
+        toolPermissionsEn,
         loginMethodsEn,
         loginDirectoryEn,
         loginProvidersEn,

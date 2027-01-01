@@ -527,7 +527,6 @@ describe("루틴 한 줄의 쪽", () => {
               state: "active",
               connected_by: null,
               tool_count: 0,
-              tool_default: "read_only",
               tools: [],
             },
           ],

@@ -26,7 +26,7 @@ import {
   SettingRow,
   Text,
 } from "@werft-ai/ui";
-import { type ReactNode, useId, useState } from "react";
+import { useId, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { useRole } from "../auth/guard.tsx";
 import { ChoiceWindow } from "../components/choice-window.tsx";
@@ -119,44 +119,11 @@ function readersText(t: Translate, readers: McpFolder["readers"]): string {
   return t("drive.folder.readers", { who: who.join(", ") });
 }
 
-/** A row of the workspace's page, or a line under an agent's account. */
-function DriveLine({
-  kind,
-  title,
-  description,
-  actions,
-}: {
-  readonly kind: DriveSubject["kind"];
-  readonly title: string;
-  readonly description: ReactNode;
-  readonly actions: ReactNode;
-}) {
-  return kind === "workspace" ? (
-    <SettingRow title={title} description={description} actions={actions} />
-  ) : (
-    <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t pt-3">
-      <div className="flex min-w-0 flex-1 basis-72 flex-col gap-1">
-        <Text as="span" weight="medium">
-          {title}
-        </Text>
-        <Text as="span" variant="meta">
-          {description}
-        </Text>
-      </div>
-      <div className="flex flex-wrap gap-1">{actions}</div>
-    </div>
-  );
-}
-
 /** Says which APIs slides still need, where none of their tools were read. */
 export function DriveSlidesOff({
-  kind,
   tools,
-  readAgain,
 }: {
-  readonly kind: DriveSubject["kind"];
   readonly tools: readonly { readonly name: string }[];
-  readonly readAgain?: ReactNode;
 }) {
   const { t } = useI18n();
   if (
@@ -165,17 +132,13 @@ export function DriveSlidesOff({
   )
     return null;
   return (
-    <DriveLine
-      kind={kind}
+    <SettingRow
       title={t("drive.slides")}
       description={t("drive.slides.body")}
       actions={
-        <>
-          <OutsideLink href={GOOGLE_CLOUD.slides}>
-            {t("drive.apis.open")}
-          </OutsideLink>
-          {readAgain}
-        </>
+        <OutsideLink href={GOOGLE_CLOUD.slides}>
+          {t("drive.apis.open")}
+        </OutsideLink>
       }
     />
   );
@@ -254,12 +217,7 @@ export function DriveFolder({
   );
   return (
     <>
-      <DriveLine
-        kind={subject.kind}
-        title={title}
-        description={description}
-        actions={action}
-      />
+      <SettingRow title={title} description={description} actions={action} />
       {open && folder !== undefined ? (
         <FolderWindow
           serverId={serverId}

@@ -25,6 +25,8 @@ interface Slot {
 export interface ConnectionPageProps {
   /** What stops the connection; its state stands on the page's head. */
   readonly status?: ReactNode;
+  /** For an MCP server, whose list of tools may be long: the account leads. */
+  readonly appFirst?: boolean;
   /** What agents reach through it: channels, repositories, tools. */
   readonly target?: Slot | false | null;
   readonly features?: Slot | false | null;
@@ -126,6 +128,7 @@ export function ConnectionParts({
  */
 export function ConnectionPage({
   status,
+  appFirst = false,
   target,
   advanced,
   danger,
@@ -133,7 +136,10 @@ export function ConnectionPage({
 }: ConnectionPageProps) {
   const { t } = useI18n();
   const all = { target, advanced, danger, ...slots };
-  const shown = ORDER.flatMap((name) => {
+  const order = appFirst
+    ? (["app", ...ORDER.filter((name) => name !== "app")] as const)
+    : ORDER;
+  const shown = order.flatMap((name) => {
     const slot = all[name];
     if (!slot) return [];
     const title = t(slot.title ?? TITLE[name]);

@@ -89,6 +89,7 @@ import { skillRepositoryWaitKo } from "./skill-repository-wait.ts";
 import { skillReviewKo } from "./skill-review.ts";
 import { slackApprovalsKo } from "./slack-approvals.ts";
 import { teamsKo } from "./teams.ts";
+import { toolPermissionsKo } from "./tool-permissions.ts";
 import { unusedSessionsKo } from "./unused-sessions.ts";
 import { usageKo } from "./usage.ts";
 import { usingAgentsKo } from "./using-agents.ts";
@@ -527,6 +528,7 @@ export const ko = {
   ...linkedKo,
   ...personalMcpKo,
   ...mcpToolChangesKo,
+  ...toolPermissionsKo,
   ...loginSessionsKo,
   ...dmKo,
   ...dmTalkKo,
