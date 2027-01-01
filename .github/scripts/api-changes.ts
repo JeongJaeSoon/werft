@@ -197,7 +197,8 @@ export function report(changes: readonly ApiChange[]) {
   if (first.length > shown.length)
     shown.push(`and ${first.length - shown.length} more in the run's summary`);
   return {
-    annotation: `::${breaking.length > 0 ? "warning" : "notice"} title=${head}::${escaped([counts, ...shown].join("\n"))}`,
+    // A comma would end the title.
+    annotation: `::${breaking.length > 0 ? "warning" : "notice"} title=${head.replace(",", "%2C")}::${escaped([counts, ...shown].join("\n"))}`,
     summary: [
       `### ${head}`,
       "",

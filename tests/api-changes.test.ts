@@ -43,7 +43,7 @@ describe("what a pull request changes in the API", () => {
       { api: "GET /v1/new", kind: "added", breaking: [] },
     ]);
     expect(report(changes).annotation).toBe(
-      "::notice title=API changes, none breaking::1 added, 0 changed, 0 removed%0Aadded GET /v1/new",
+      "::notice title=API changes%2C none breaking::1 added, 0 changed, 0 removed%0Aadded GET /v1/new",
     );
   });
 
