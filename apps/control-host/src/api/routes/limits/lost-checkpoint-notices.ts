@@ -1,31 +1,15 @@
-import {
-  closeLostCheckpointNoticesRequestSchema,
-  lostCheckpointNoticesSchema,
-} from "@werft-ai/contracts";
-import {
-  type ApiRouter,
-  apiRoute,
-  jsonWithSchema,
-  parseJsonBody,
-} from "../../app.ts";
+import type { ApiRouter } from "../../app.ts";
+import { lostCheckpointNoticesApi } from "../../definitions/limits/lost-checkpoint-notices.ts";
 import type { LostCheckpointNoticesAdmin } from "../../lost-checkpoint-notices.ts";
+import { serve } from "../../serve.ts";
 
 /** The console's banner for checkpoints a test installation gave up at start. */
 export function registerLostCheckpointNoticeRoutes(
   router: ApiRouter,
   admin: LostCheckpointNoticesAdmin,
 ) {
-  apiRoute(router, "listLostCheckpointNotices", async (context) => {
-    const read = await admin.read(context.get("caller"));
-    return jsonWithSchema(context, lostCheckpointNoticesSchema, read);
-  });
-
-  apiRoute(router, "closeLostCheckpointNotices", async (context) => {
-    const body = await parseJsonBody(
-      context,
-      closeLostCheckpointNoticesRequestSchema,
-    );
-    const left = await admin.close(context.get("caller"), body);
-    return jsonWithSchema(context, lostCheckpointNoticesSchema, left);
+  serve(router, lostCheckpointNoticesApi, {
+    listLostCheckpointNotices: ({ caller }) => admin.read(caller),
+    closeLostCheckpointNotices: ({ caller, body }) => admin.close(caller, body),
   });
 }

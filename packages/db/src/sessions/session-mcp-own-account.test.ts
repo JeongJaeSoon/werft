@@ -18,8 +18,8 @@ import {
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  agentMcpServerSettings,
   agentWorkReads,
-  agentWorkspaceMcpServerTools,
   attempts,
   linkedAccounts,
   mcpAccountAsks,
@@ -338,11 +338,12 @@ test.each(["person", "agent"] as const)(
     await setServer({ toolChoices: { mine: "allow" } });
     expect((await own())?.tools).toEqual([MINE]);
 
-    await db.insert(schema.agentWorkspaceMcpServerTools).values({
+    await db.insert(agentMcpServerSettings).values({
       agentId: slackWorld.agentId,
       workspaceId: slackWorld.workspaceId,
       serverId,
-      blocked: ["mine"],
+      blockedTools: ["mine"],
+      blockedAt: new Date(),
     });
     expect((await own())?.tools).toEqual([]);
   },
@@ -378,7 +379,7 @@ describe("the account of whoever holds a session only they see", () => {
         authKind: "bearer",
         tools: ["mcp__tracker__mine"],
       },
-      audience: { kind: "personal" },
+      place: { kind: "personal" },
     });
 
     sessionId = await privateSession(other);
@@ -438,11 +439,12 @@ describe("the account of whoever holds a session only they see", () => {
     await rule({ toolChoices: { [TOOLS.owner]: "block" } });
     await listed(["look"]);
     await rule({ toolChoices: {} });
-    await db.insert(agentWorkspaceMcpServerTools).values({
+    await db.insert(agentMcpServerSettings).values({
       agentId: slackWorld.agentId,
       workspaceId: slackWorld.workspaceId,
       serverId,
-      blocked: [TOOLS.owner],
+      blockedTools: [TOOLS.owner],
+      blockedAt: new Date(),
     });
     await listed(["look"]);
   });
@@ -495,7 +497,7 @@ describe("the account of whoever holds a session only they see", () => {
       .update(sessionShares)
       .set({ scope: "private_channel" })
       .where(eq(sessionShares.sessionId, sessionId));
-    expect((await state()).audience?.kind).toBe("channels");
+    expect((await state()).place?.kind).toBe("channels");
     expect(await whose()).toBeNull();
     expect(await nextListed(asked(owner))).toEqual(["mcp__tracker__create"]);
   });

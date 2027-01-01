@@ -24,7 +24,7 @@
 | `auth_attempt_windows` | `access-control` | Musterrolle |
 | `authz_decision_repeats` | `access-control` | Musterrolle. 한 시간 창에 되풀이된 읽기 허용의 횟수와 마지막 시각. 판정 줄(`authz_decisions`)은 고칠 수 없어 그 옆에 둔다 |
 | `authz_decisions` | `access-control` | Musterrolle |
-| `credential_bindings` | `access-control` | Musterrolle |
+| `credential_bindings` | `access-control` | Musterrolle. 앞 판만 읽고 쓴다. 봇 토큰의 이름은 `agent_identities`에 있고, 거기서 잇거나 끊은 것을 trigger가 여기에도 적는다 |
 | `held_address_notices` | `access-control` | Musterrolle. 회사의 다른 계정이 쓰는 이메일이 이 멤버에게 남아 있다고 오너들에게 알린 것. 알림을 보냈는지와 상관없이, 멤버가 다시 활성화될 때까지 한 번만 알리려고 둔다 |
 | `invites` | `access-control` | Musterrolle |
 | `linked_accounts` | `access-control` | Musterrolle |
@@ -47,7 +47,7 @@
 | `web_sessions` | `access-control` | Musterrolle |
 | `workspace_permission_policies` | `access-control` | Musterrolle |
 | `workspaces` | `access-control` | Musterrolle |
-| `pull_requests` | `action` | Kiel |
+| `pull_requests` | `action` | Kiel. 앞 판만 읽고 쓴다. 세션이 연 PR은 `session_outcomes`에 있고, 거기에 적은 것을 trigger가 여기에도 적는다. 지금 판은 세션을 삭제할 때 `push_request_id`만 비운다 |
 | `push_follow_ups` | `action` | Kiel. 없앤 push 승인의 표. 읽는 곳이 없고, 세션을 삭제할 때 행만 지운다 |
 | `push_intents` | `action` | Kiel. 없앤 push 승인의 표. 읽는 곳이 없고, 세션을 삭제할 때 행만 지운다 |
 | `push_requests` | `action` | Kiel. 없앤 push 승인의 표. 읽는 곳이 없고, 세션을 삭제할 때 행만 지운다 |
@@ -96,9 +96,10 @@
 | `task_proposal_sources` | `conversations` | Wache. 작업 제안이 나온 Slack 글의 자리(팀, 채널, ts)만 적고 본문은 없다. 글이 지워지면 이 표로 그 글을 출처로 가진 열린 제안을 찾는다 |
 | `task_proposals` | `conversations` | Wache. 에이전트가 스레드에 스스로 낸 작업 제안. 그 스레드의 첫 사람 답은 시각(`first_reply_at`)만 적고 본문은 없다. 제안한 turn이 지워지면 같이 지워진다 |
 | `agent_api_connections` | `extensions` | Takelage |
-| `agent_workspace_mcp_server_tools` | `extensions` | Takelage |
-| `agent_workspace_mcp_servers` | `extensions` | Takelage |
-| `agent_workspace_mcp_servers_off` | `extensions` | Takelage |
+| `agent_mcp_server_settings` | `extensions` | Takelage. 에이전트마다 켜거나 끈 MCP 서버와 막은 도구. 정하지 않은 짝은 줄이 없다 |
+| `agent_workspace_mcp_server_tools` | `extensions` | Takelage. 앞 판만 읽고 쓴다. `agent_mcp_server_settings`와 trigger로 맞는다 |
+| `agent_workspace_mcp_servers` | `extensions` | Takelage. 앞 판만 읽고 쓴다. `agent_mcp_server_settings`와 trigger로 맞는다 |
+| `agent_workspace_mcp_servers_off` | `extensions` | Takelage. 앞 판만 읽고 쓴다. `agent_mcp_server_settings`와 trigger로 맞는다 |
 | `api_connection_fields` | `extensions` | Takelage |
 | `api_connection_hosts` | `extensions` | Takelage |
 | `api_connection_keys` | `extensions` | Takelage. 키 값은 없고 단계(주인)와 판 번호만 적는다. 값은 `secret_values`에 봉해 둔다 |

@@ -157,6 +157,7 @@ import {
   tellWaitEnded,
 } from "./sessions/session-endings.ts";
 import { createPostgresSessionFleet as createSessionFleetWith } from "./sessions/session-fleet.ts";
+import { createPostgresSessionOutcomes as createSessionOutcomesWith } from "./sessions/session-outcomes.ts";
 import type { SignalTelling } from "./sessions/signal-windows.ts";
 import { sessionStatusReads as sessionStatusReadsWith } from "./sessions/status-reads.ts";
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
@@ -193,6 +194,7 @@ import { askedLanguageLine } from "./surface/asked-language.ts";
 import { slackAskerKind } from "./surface/asker-kind.ts";
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
 import { linkedOutsidePublicChannel } from "./surface/closed-slack-place.ts";
+import { markPullRequestTold } from "./surface/code-channel-stops.ts";
 import { endDepartedAsks } from "./surface/departed-asks.ts";
 import { detachingShareStore } from "./surface/detached-threads.ts";
 import {
@@ -1199,7 +1201,9 @@ export {
   type WaitWakesApplied,
 } from "./waits/index.ts";
 
-/** The task closes, on the activity and hand-off of a task's threads. */
+/** The outcomes, and the task closes, on the activity and hand-off of a task's threads. */
+export const createPostgresSessionOutcomes = (db: Database) =>
+  createSessionOutcomesWith(db, markPullRequestTold);
 export const createPostgresTaskCloses = (db: Database) =>
   createTaskClosesWith(db, slackSessionCloseParticipation);
 
@@ -1376,7 +1380,6 @@ export {
 } from "./sessions/session-event-archives.ts";
 export * from "./sessions/session-events.ts";
 export { createPostgresSessionForks } from "./sessions/session-forks.ts";
-export * from "./sessions/session-outcomes.ts";
 export { sessionStatesOf } from "./sessions/session-state-sql.ts";
 export * from "./sessions/session-titles.ts";
 export {

@@ -13,6 +13,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { githubApps, users, workspaces } from "../../schema.ts";
+import { retireColumns } from "../../schema-shared.ts";
 
 // A skill registered from GitHub: its source
 // is fixed by the first registration, and its later versions come only from
@@ -24,20 +25,15 @@ export const skillGitSources = pgTable(
       .notNull()
       .references(() => workspaces.id),
     name: text().notNull(),
-    // The author App connection that reads it; a removed connection leaves
-    // its row soft-deleted, so the id stays and the check reports it gone.
-    connectionId: uuid("connection_id")
-      .notNull()
-      .references(() => githubApps.id),
-    installationId: bigint("installation_id", { mode: "number" }).notNull(),
-    // `installation`: that installation covers the repository. `public`: the
-    // App is not installed there, and the installation is another of its own
-    // whose token reads the public repository.
-    access: text().notNull().default("installation"),
-    repositoryId: bigint("repository_id", { mode: "number" }).notNull(),
-    repository: text().notNull(),
+    // Copies of what the repository's row says, which a release from before
+    // still reads: a trigger fills them (retired below).
+    connectionId: uuid("connection_id").references(() => githubApps.id),
+    installationId: bigint("installation_id", { mode: "number" }),
+    access: text().default("installation"),
+    repositoryId: bigint("repository_id", { mode: "number" }),
+    repository: text(),
     path: text().notNull(),
-    ref: text().notNull(),
+    ref: text(),
     syncEnabled: boolean("sync_enabled").notNull().default(true),
     lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
     lastCheck: jsonb("last_check"),
@@ -64,8 +60,9 @@ export const skillGitSources = pgTable(
     // checks alone. A host from before writes the grant and not this, so
     // what it turned on, or paused and resumed, reads as off.
     autoApproveChecksGrantId: uuid("auto_approve_checks_grant_id"),
-    // The skill repository this skill was switched on in. A skill registered on
-    // its own by path is gone: a host from before that writes one fails here.
+    // The skill repository this skill was switched on in: which repository, at
+    // which ref and who reads it are its row's alone. A skill registered on its
+    // own by path is gone: a host from before that writes one fails here.
     repositorySourceId: uuid("repository_source_id")
       .notNull()
       .references(() => skillRepositories.id),
@@ -112,6 +109,15 @@ export const skillGitSources = pgTable(
       sql`${table.autoApprove} IN ('off', 'requested', 'on') AND (${table.autoApprove} = 'off') = (${table.autoApproveRequestedBy} IS NULL) AND (${table.autoApprove} = 'on') = (${table.autoApproveConsentedBy} IS NOT NULL) AND (${table.autoApprove} = 'on') = (${table.autoApproveGrantId} IS NOT NULL)`,
     ),
   ],
+);
+retireColumns(
+  skillGitSources,
+  "connectionId",
+  "installationId",
+  "access",
+  "repositoryId",
+  "repository",
+  "ref",
 );
 
 // A public GitHub repository a workspace registered for its skills.

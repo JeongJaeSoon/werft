@@ -29,6 +29,7 @@ import {
   sessionPushes,
   sessions,
 } from "../schema.ts";
+import { isPullRequestRow } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 
@@ -383,10 +384,12 @@ export const endWorkOf = (
  * pull request, as a subquery: another session may have opened that one.
  */
 export const commitsPushedFor = (k: SQL) => sql`(
-  SELECT p.commit FROM pull_requests r JOIN session_pushes p
-    ON p.repository_id = r.repository_id AND p.ref = 'refs/heads/' || r.head
-  WHERE r.repository_id = ${k}.repository_id
-    AND r.number = ${k}.pull_request_number
+  SELECT p.commit FROM session_outcomes r JOIN session_pushes p
+    ON p.repository_id = r.repository_id
+      AND p.ref = 'refs/heads/' || (r.metadata ->> 'head')
+  WHERE ${isPullRequestRow(sql`r.type`)}
+    AND r.repository_id = ${k}.repository_id
+    AND r.external_id = ${k}.pull_request_number::text
     AND p.session_id = ${k}.session_id AND p.commit IS NOT NULL)`;
 
 /** Whether the session first pushed the commit after the last counted failure. */

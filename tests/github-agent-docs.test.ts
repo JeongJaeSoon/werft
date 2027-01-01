@@ -31,16 +31,16 @@ describe("the code work page", () => {
 
   // Its own tool, its own approval, and what the card shows of it.
   test.each([
-    ["ko", "이 세션이 열지 않은 PR 닫기", "이 세션 동안 허용"],
+    ["ko", "이 세션이 열지 않은 PR 닫기", "이 세션 동안 모두 허용"],
     [
       "en",
       "Close a pull request the session did not open",
-      "Allow for session",
+      "Always allow in this session",
     ],
     [
       "ja",
       "このセッションが開いていない PR のクローズ",
-      "このセッション中は許可",
+      "このセッション中はすべて許可",
     ],
   ] as const)(
     "says how a pull request the session did not open is closed (%s)",

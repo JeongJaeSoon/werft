@@ -106,8 +106,15 @@ async function seat(listen: "free" | "mention", shared = false) {
   await client.query(
     `INSERT INTO agent_identities
        (id, workspace_id, agent_id, provider, installation_id, external_principal_id, credential_ref)
-     VALUES ($1, $2, $3, 'slack_bot', $4, $5, 'slack/listen-bot')`,
-    [randomUUID(), workspaceId, agentId, installationId, BOT],
+     VALUES ($1, $2, $3, 'slack_bot', $4, $5, $6)`,
+    [
+      randomUUID(),
+      workspaceId,
+      agentId,
+      installationId,
+      BOT,
+      `slack/${installationId}`,
+    ],
   );
   bindingId = randomUUID();
   await client.query(

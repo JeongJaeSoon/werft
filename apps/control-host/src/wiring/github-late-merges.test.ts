@@ -15,7 +15,7 @@ import {
   githubMentionReads,
   githubMentions,
   githubWork,
-  pullRequests,
+  sessionOutcomes,
   sessionPushes,
   turns,
 } from "@werft-ai/db";
@@ -188,7 +188,9 @@ describe.each([
 ])("into the branch it was to go into as it was read, %s", (_, ms) => {
   /** As one that someone else opened, whose branch is on no record here. */
   const notOfIts = () =>
-    db.delete(pullRequests).where(eq(pullRequests.ownerId, world.workspaceId));
+    db
+      .delete(sessionOutcomes)
+      .where(eq(sessionOutcomes.ownerId, world.workspaceId));
   const comes = async () => {
     await world.ages(ms);
     await runs();

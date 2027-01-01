@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { GOOGLE_DRIVE_MCP } from "@werft-ai/contracts";
 import { agentError } from "@werft-ai/contracts/agent-error";
-import type { SharedToolsRefusal } from "../../access-control/index.ts";
+import {
+  createMcpConnections,
+  type SharedToolsRefusal,
+} from "../../access-control/index.ts";
 import {
   MCP_TOOL_METHODS,
   WorkspaceMcpRemoteError,
 } from "../../extensions/index.ts";
+import type { WorkspaceMcpCredential } from "../../extensions/ports/workspace-mcp-store.ts";
 import { openTools } from "../../testing/session-tools.ts";
 import type { McpRefusalCap } from "../ports/mcp-egress.ts";
 import type {
@@ -18,10 +22,7 @@ import type {
   PrivateUpstreamGate,
   PublicUpstreamGate,
 } from "../private-upstream.ts";
-import {
-  createWorkspaceMcpEgress,
-  type WorkspaceMcpCallCredential,
-} from "./workspace-mcp-egress.ts";
+import { createWorkspaceMcpEgress } from "./workspace-mcp-egress.ts";
 
 const SERVER_ID = "6f9a2d4e-1b3c-4d5e-8f70-123456789abc";
 const state: WorkspaceMcpSessionState = {
@@ -36,7 +37,8 @@ const state: WorkspaceMcpSessionState = {
   authKind: "bearer",
   agentConnection: null,
   personConnection: null,
-  audience: null,
+  place: null,
+  askedBy: null,
   network: null,
   tools: ["mcp__docs__search"],
   toolBlocks: {},
@@ -58,7 +60,7 @@ const call = (tool: string | null, method: string | null = "tools/call") => ({
 function egress(
   current: Partial<WorkspaceMcpSessionState> | null = {},
   options: {
-    credential?: WorkspaceMcpCallCredential | null;
+    credential?: WorkspaceMcpCredential | null;
     failRecord?: boolean;
     // The connection moved before the call's receipt was written.
     moved?: boolean;
@@ -105,8 +107,12 @@ function egress(
     },
   };
   const errors: unknown[] = [];
-  const decide = createWorkspaceMcpEgress({
-    store,
+  const connections = createMcpConnections({
+    facts: store,
+    tools:
+      options.toolsRefused === undefined
+        ? openTools
+        : async () => ({ refused: options.toolsRefused as SharedToolsRefusal }),
     credentialFor: async (workspaceId, serverId) => {
       credentialCalls.push([workspaceId, serverId]);
       if (options.credentialError !== undefined) throw options.credentialError;
@@ -114,14 +120,14 @@ function egress(
         ? { kind: "bearer", token: "example-static-value" }
         : options.credential;
     },
+  });
+  const decide = createWorkspaceMcpEgress({
+    store,
+    connections,
     ...(options.gate === undefined ? {} : { privateUpstream: options.gate }),
     ...(options.publicGate === undefined
       ? {}
       : { publicUpstream: options.publicGate }),
-    tools:
-      options.toolsRefused === undefined
-        ? openTools
-        : async () => ({ refused: options.toolsRefused as SharedToolsRefusal }),
     onReceiptError: (error) => errors.push(error),
   });
   return {
@@ -348,7 +354,14 @@ describe("createWorkspaceMcpEgress", () => {
   test("an OAuth connection sends its access token", async () => {
     const { decide } = egress(
       {},
-      { credential: { kind: "oauth", accessToken: "example-access-value" } },
+      {
+        credential: {
+          kind: "oauth",
+          expiresAt: null,
+          hasRefreshToken: false,
+          accessToken: "example-access-value",
+        },
+      },
     );
     const decision = await decide(fenced, call("search"));
     expect(decision?.kind === "granted" && decision.upstream.headers).toEqual([

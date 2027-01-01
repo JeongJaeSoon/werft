@@ -2,8 +2,8 @@ import { and, eq, exists, not, sql } from "drizzle-orm";
 import { agentUsable } from "../../access-control/index.ts";
 import type { Database } from "../../queries.ts";
 import {
+  agentMcpServerSettings,
   agents,
-  agentWorkspaceMcpServersOff,
   workspaceMcpServers,
 } from "../../schema.ts";
 import { notDeleted } from "../../soft-delete.ts";
@@ -16,11 +16,12 @@ export async function serversOnForPerson(
 ): Promise<ReadonlySet<string>> {
   const off = db
     .select({ one: sql`1` })
-    .from(agentWorkspaceMcpServersOff)
+    .from(agentMcpServerSettings)
     .where(
       and(
-        eq(agentWorkspaceMcpServersOff.agentId, agents.id),
-        eq(agentWorkspaceMcpServersOff.serverId, workspaceMcpServers.id),
+        eq(agentMcpServerSettings.agentId, agents.id),
+        eq(agentMcpServerSettings.serverId, workspaceMcpServers.id),
+        eq(agentMcpServerSettings.state, "off"),
       ),
     );
   const agent = db

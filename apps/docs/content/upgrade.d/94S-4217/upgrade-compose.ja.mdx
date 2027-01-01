@@ -1,0 +1,34 @@
+#### 同じ事実を 1 か所にだけ書くリリース [#같은-사실을-한-곳에만-적는-릴리스]
+
+2 か所や 3 か所に書いていた 5 つの事実を、それぞれ 1 か所にまとめます。セッションが開いた PR、スキルの出所、Web で書いた言葉、Slack ボットトークンの名前、エージェントの MCP サーバーの設定です。古い値は migrate が移し、Web で書いたとても古い言葉は API が起動した後に裏で移します。画面と API は変わりません。
+
+移している途中で migrate が止まったら、migrate をもう一度実行してください。すでに移したものはそのまま残し、続きから進みます。
+
+`vPREVIOUS` に戻せます。古い場所はそのまま残り、この版で変わった値も古い場所に一緒に書かれます。この変更のために戻すときにすることはありません。
+
+**2 つのエージェントが 1 つのボットトークンを一緒に使っていると、migrate が止まります。** この版から、ボットトークンは 1 つのエージェントだけのものです。コンソールと API では 2 つをつなげなかったため、DB を直接変更したことがなければ、することはありません。確認するには、上げる前に次を `shared-slack.sql` として保存して実行してください。トークンの名前と値は出ません。
+
+```sql
+SELECT w.name AS workspace, a.name AS agent, a.id AS agent_id, i.id AS identity_id,
+  dense_rank() OVER (ORDER BY i.workspace_id, i.credential_ref) AS shared
+FROM agent_identities i
+JOIN agents a ON a.id = i.agent_id
+JOIN workspaces w ON w.id = i.workspace_id
+WHERE i.status = 'active' AND EXISTS (
+  SELECT 1 FROM agent_identities other
+  WHERE other.workspace_id = i.workspace_id AND other.credential_ref = i.credential_ref
+    AND other.status = 'active' AND other.id <> i.id)
+ORDER BY shared, i.created_at, i.id;
+```
+
+```bash
+docker exec -i '<postgres-container>' \
+  sh -c 'psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < shared-slack.sql
+```
+
+行が出なければ、することはありません。行が出たら、`shared` の番号が同じエージェントどうしが 1 つのトークンを一緒に使っています。
+
+- `vPREVIOUS` で、1 つだけ残して接続を解除します。コンソールのエージェントの画面で **Slack** の **接続を解除** を押すか、`DELETE /v1/agents/<agent_id>/identities/<identity_id>` を呼びます。
+- 残したエージェントは Slack でそのまま答えます。接続を解除してもトークンは削除されません。Slack アプリは削除しないでください。アプリを削除すると、そのアプリのトークンも削除されます。
+- 解除したエージェントは Slack チャンネルとのつながりがなくなります。上げた後に自分の Slack アプリで接続し直し、チャンネルを選び直してください。
+- 確認せずに上げても、migrate は何も変える前に `Refusing to migrate, nothing was changed` で止まり、どのワークスペースのどのエージェントかを知らせます。`vPREVIOUS` を起動し直して接続を解除し、もう一度上げてください。

@@ -1,16 +1,18 @@
 import type {
   AgentAccountOff,
   ReceiptActor,
-  SlackUserKind,
   UserId,
 } from "@werft-ai/contracts";
-import type { SharedToolsRefusal } from "../../access-control/index.ts";
-import type { WorkspaceMcpToolBlocker } from "../../catalog/index.ts";
-import type { McpSeenTools } from "../../extensions/index.ts";
 import type {
   AttemptRequesterRefusal,
-  AttemptRequesters,
-} from "../attempt-requesters.ts";
+  SharedToolsRefusal,
+} from "../../access-control/index.ts";
+import type {
+  McpConnectionFacts,
+  McpConnectionOwner,
+} from "../../access-control/ports/mcp-connection-facts.ts";
+import type { WorkspaceMcpToolBlocker } from "../../catalog/index.ts";
+import type { McpSeenTools } from "../../extensions/index.ts";
 import type { GivenMcpConfirm } from "../mcp-egress/mcp-confirm.ts";
 import type {
   McpCallRefusalRecord,
@@ -43,39 +45,6 @@ export type WorkspaceMcpRefusalReason =
   // A channel the session answers in.
   | SharedToolsRefusal;
 
-/** Whose connection a call went out on: the workspace's, or the agent's or the person's own. */
-export type WorkspaceMcpConnectionOwner = "workspace" | "agent" | "user";
-
-/**
- * A channel a session's answers land in, and the switch its agent's managers
- * have there: `paused` is on, and stopped since a guest was seen in it.
- */
-export type WorkspaceMcpAudienceChannel = {
-  installationId: string | null;
-  channelId: string | null;
-  agentAccount: "on" | "off" | "paused";
-};
-
-/** What would have the agent's own account used, where that is known. */
-type AgentAccountTodo = { todo?: AgentAccountOff["todo"] };
-
-/**
- * Who sees what a session's calls bring back, as far as it decides whose
- * connection they use: the channels it answers in now, else, for a direct
- * message or a web session, who may open it and whose words its turns
- * act on (`McpAccountPlace`).
- */
-export type WorkspaceMcpAudience =
-  | ({ kind: "personal"; insideAgent: boolean } & AgentAccountTodo)
-  | { kind: "team_web" }
-  | ({ kind: "wide_web" } & AgentAccountTodo)
-  | {
-      kind: "channels";
-      /** The running turn is a routine's. */
-      routine: boolean;
-      channels: readonly WorkspaceMcpAudienceChannel[];
-    };
-
 /** The tools one connection to the server may call for the session. */
 export type WorkspaceMcpCallableTools = {
   /**
@@ -95,92 +64,40 @@ export type WorkspaceMcpCallableTools = {
 };
 
 /**
- * What a workspace server's route is judged on, read fresh per exchange. Its
- * own tools are the workspace's connection's.
+ * What a workspace server's route is judged on, read fresh per exchange: whose
+ * connection it uses, and what each may call. Its own tools are the
+ * workspace's connection's.
  */
 export type WorkspaceMcpSessionState = WorkspaceMcpCallableTools & {
-  ownerId: string;
-  workspaceId: string;
-  agentId: string;
-  releaseId: string;
-  /** The session is a person's with the assistant. */
-  ofAssistant?: boolean;
-  /** The snapshot's server by the route's name. */
-  serverId: string;
-  /**
-   * The row with the snapshot's id is in the session's workspace under the
-   * snapshot's name and URL, and the agent has it on.
-   */
-  available: boolean;
-  /** The row's URL; null when the row is gone. */
-  url: string | null;
-  /**
-   * What the URL was registered as; null when the row is gone or from
-   * before, which the egress proxy's own lists go on deciding.
-   */
-  network: "public" | "private" | null;
-  /** The workspace's own connection; null when the row is gone. */
-  connection: {
-    state: "none" | "active" | "needs_reauth";
-    generation: number;
-  } | null;
-  /** How the workspace's own connection signs in. */
-  authKind: "none" | "oauth" | "bearer";
-  /** The agent's own connection; null when it has none. */
-  agentConnection:
-    | ({
-        state: "active" | "needs_reauth";
-        generation: number;
-        authKind: "oauth" | "bearer";
-      } & WorkspaceMcpCallableTools)
-    | null;
-  /**
-   * The own connection of the person who holds the session, once the running
-   * attempt's calls may use it; null otherwise, whatever they connected.
-   */
-  personConnection:
-    | ({
-        userId: UserId;
-        generation: number;
-        authKind: "oauth" | "bearer";
-      } & WorkspaceMcpCallableTools)
-    | null;
-  /**
-   * Why that person's own account is not there, where it would have come
-   * first: they are to sign in to it again, or connected none, with the tools
-   * (bare names) that write as the agent's own account is listed them.
-   */
-  ownAccountUnused?:
-    | { reason: "sign_in_again" }
-    | { reason: "not_connected"; writes: readonly string[] }
-    | null;
-  /** Null when neither has a connection of their own: nothing to choose. */
-  audience: WorkspaceMcpAudience | null;
-  /** The turn the attempt is running, by its public id; null between turns. */
-  turnId: string | null;
-  /**
-   * Who the running turn's Slack requester is to the workspace; `unknown`
-   * for a turn that did not keep it, null when no turn runs or its requester
-   * is no Slack person.
-   */
-  requesterSlackKind: SlackUserKind | "unknown" | null;
-  /** Who asked for the turns the attempt has run, all together. */
-  attemptRequesters: AttemptRequesters;
-  /** Who the running turn's calls act as, for receipts only. */
-  actor: ReceiptActor | null;
-  /** The routine whose work the running turn is, for receipts only. */
-  routine: McpRoutine | null;
-  /**
-   * Where the running turn's answer goes, for receipts only: the kind of each
-   * Slack channel, `unknown` for one not kept, or `web` or `api` for none.
-   */
-  answersIn: readonly string[];
-  /**
-   * Who had the running turn run again after it ended unknown, null when that
-   * was not kept; absent when nobody had.
-   */
-  recoveredBy?: ReceiptActor | null | undefined;
-};
+  agentConnection: WorkspaceMcpCallableTools | null;
+  personConnection: WorkspaceMcpCallableTools | null;
+} & McpConnectionFacts & {
+    ownerId: string;
+    releaseId: string;
+    /** The session is a person's with the assistant. */
+    ofAssistant?: boolean;
+    /**
+     * What the URL was registered as; null when the row is gone or from
+     * before, which the egress proxy's own lists go on deciding.
+     */
+    network: "public" | "private" | null;
+    /** The turn the attempt is running, by its public id; null between turns. */
+    turnId: string | null;
+    /** Who the running turn's calls act as, for receipts only. */
+    actor: ReceiptActor | null;
+    /** The routine whose work the running turn is, for receipts only. */
+    routine: McpRoutine | null;
+    /**
+     * Where the running turn's answer goes, for receipts only: the kind of each
+     * Slack channel, `unknown` for one not kept, or `web` or `api` for none.
+     */
+    answersIn: readonly string[];
+    /**
+     * Who had the running turn run again after it ended unknown, null when that
+     * was not kept; absent when nobody had.
+     */
+    recoveredBy?: ReceiptActor | null | undefined;
+  };
 
 export type WorkspaceMcpRefusalRecord = RoutineRefusalRecord<{
   attempt_id: string;
@@ -191,7 +108,7 @@ export type WorkspaceMcpRefusalRecord = RoutineRefusalRecord<{
   /** The connection's generation when refused; null when the row is gone. */
   connection_generation: number | null;
   /** Absent when refused before the call's connection was chosen. */
-  connection_owner?: WorkspaceMcpConnectionOwner;
+  connection_owner?: McpConnectionOwner;
   connection_auth_kind?: "none" | "oauth" | "bearer";
   /** Absent for any method but tools/call. */
   tool?: string;
@@ -215,7 +132,7 @@ export type WorkspaceMcpServerRefusalRecord = RoutineRefusalRecord<{
   /** The connection's generation when reported; null when the row is gone. */
   connection_generation: number | null;
   /** As a call made when reported would choose; absent when none is there. */
-  connection_owner?: WorkspaceMcpConnectionOwner;
+  connection_owner?: McpConnectionOwner;
   connection_auth_kind?: "none" | "oauth" | "bearer";
   /** Null for a GET or DELETE. */
   method: string | null;
@@ -254,7 +171,7 @@ export type WorkspaceMcpCallRecord = {
     server_id: string;
     workspace_server_id: string;
     connection_generation: number;
-    connection_owner: WorkspaceMcpConnectionOwner;
+    connection_owner: McpConnectionOwner;
     /** Whose, of a person's own. */
     connection_user_id?: UserId;
     connection_auth_kind: "none" | "oauth" | "bearer";

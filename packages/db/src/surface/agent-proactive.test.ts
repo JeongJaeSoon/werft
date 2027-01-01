@@ -90,8 +90,14 @@ beforeEach(async () => {
   await client.query(
     `INSERT INTO agent_identities
        (id, workspace_id, agent_id, provider, installation_id, external_principal_id, credential_ref)
-     VALUES ($1, $2, $3, 'slack_bot', $4, 'U0PROACTIVE', 'slack/proactive-bot')`,
-    [randomUUID(), workspaceId, agentId, installationId],
+     VALUES ($1, $2, $3, 'slack_bot', $4, 'U0PROACTIVE', $5)`,
+    [
+      randomUUID(),
+      workspaceId,
+      agentId,
+      installationId,
+      `slack/${installationId}`,
+    ],
   );
   await client.query(
     `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,

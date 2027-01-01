@@ -68,8 +68,7 @@ export type Baseline = {
    * file not listed here may not pass 1,500 lines. A file that shrinks has
    * its count lowered here (or its entry deleted at 1,500 or fewer). Product
    * files are the `src` of every workspace package except tests, `*.gen.ts`,
-   * `testing/` helpers, the testkit package, and `openapi.ts`, which grows
-   * with every route it documents.
+   * `testing/` helpers and the testkit package.
    */
   lineCap: Readonly<Record<string, number>>;
   /**
@@ -101,7 +100,6 @@ export const baseline: Baseline = {
     "apps/control-host/src/api/routes/access-control/session-shares.ts -> packages/contracts/src/api/control.ts",
     "apps/control-host/src/api/routes/access-control/session-shares.ts -> packages/platform/src/sessions/session-service.ts",
     "apps/control-host/src/api/routes/access-control/session-shares.ts -> packages/platform/src/sessions/session-share-service.ts",
-    "apps/control-host/src/api/routes/access-control/teams.ts -> packages/contracts/src/surface/slack/slack-channels.ts",
     "apps/control-host/src/api/routes/agents/dm-settings.ts -> packages/contracts/src/api/dm-settings.ts",
     "apps/control-host/src/api/routes/agents/routines.ts -> packages/contracts/src/api/routines.ts",
     "apps/control-host/src/api/routes/agents/routines.ts -> packages/platform/src/routines/routine-service.ts",
@@ -116,7 +114,6 @@ export const baseline: Baseline = {
     "apps/control-host/src/api/routes/extensions/skills/skill-repositories.ts -> packages/contracts/src/api/skill-repositories.ts",
     "apps/control-host/src/api/routes/extensions/skills/skills.ts -> packages/contracts/src/api/skills.ts",
     "apps/control-host/src/api/routes/memory/memory-access.ts -> packages/contracts/src/api/memory-access.ts",
-    "apps/control-host/src/api/routes/memory/memory-refusals.ts -> packages/contracts/src/api/memory-refusals.ts",
     "packages/contracts/src/access-control/linked-accounts.ts -> packages/contracts/src/api/receipt.ts",
     "packages/contracts/src/access-control/session-share-requests.ts -> packages/contracts/src/api/direct-message-writes.ts",
     "packages/contracts/src/access-control/session-shares.ts -> packages/contracts/src/api/event.ts",
@@ -401,8 +398,6 @@ export const baseline: Baseline = {
     "packages/platform/src/agents/werft-config/read.ts -> packages/platform/src/action/ports/github-api.ts",
     "packages/platform/src/extensions/api-connections/request-service.ts -> packages/platform/src/secrets/index.ts",
     "packages/platform/src/extensions/api-connections/request-service.ts -> packages/platform/src/secrets/secret-cipher.ts",
-    "packages/platform/src/extensions/api-connections/request-service.ts -> packages/platform/src/workers/attempt-requesters.ts",
-    "packages/platform/src/extensions/api-connections/request-service.ts -> packages/platform/src/workers/index.ts",
     "packages/platform/src/extensions/api-connections/request-service.ts -> packages/platform/src/workers/ports/egress-forward.ts",
     "packages/platform/src/extensions/api-connections/request-service.ts -> packages/platform/src/workers/ports/workspace-mcp-egress.ts",
     "packages/platform/src/extensions/api-connections/service.ts -> packages/contracts/src/api/api-connections.ts",
@@ -627,6 +622,7 @@ export const dbRootFiles: readonly string[] = [
  */
 export const pathFixed: readonly string[] = [
   // package.json `exports` subpaths of the packages the moves touch
+  "packages/db/src/conversations/web-input-texts.ts",
   "packages/contracts/src/access-control/departed-memory.ts",
   "packages/contracts/src/access-control/queue-keys.ts",
   "packages/contracts/src/agents/builtin-mcp.ts",

@@ -103,10 +103,11 @@ async function pullRequestReason(
  * Whether pull request `o` of session `s` settled as its task's: any of a
  * task opened as one (it has an interpretation); of a standalone session
  * handed to from a DM, one merged or closed on GitHub at or
- * after the hand-off; never handed off, any. An open
- * one still holds a cancel back, whenever it was opened.
+ * after the hand-off; never handed off, any. Never one that had settled before
+ * its first read. An open one still holds a cancel back, whenever it was opened.
  */
 const settledAsTask = (close: SessionCloseParticipation) => sql`(
+  o.metadata ->> 'settled_before_read' IS NULL AND (
   s.task_interpretation IS NOT NULL
   OR ${close.notHandedOff("s")}
   OR CASE o.state
@@ -114,7 +115,7 @@ const settledAsTask = (close: SessionCloseParticipation) => sql`(
       -- No close time on a closed one: a reopen not refreshed yet.
       WHEN 'closed' THEN o.closed_at
       ELSE o.state_changed_at
-    END >= ${close.handedOffAt("s")})`;
+    END >= ${close.handedOffAt("s")}))`;
 
 /** Whether task `s`'s turns, or the time they ran (`a`), reached its limits. */
 const LIMITS_REACHED = sql`(

@@ -1,0 +1,257 @@
+import {
+  adminTerminateSessionRequestSchema,
+  auditReadRequestSchema,
+  auditReadResponseSchema,
+  auditTargetsQuerySchema,
+  auditToolCallsRequestSchema,
+  auditToolCallsResponseSchema,
+  listAdminSessionsResponseSchema,
+  listAuditTargetsResponseSchema,
+  recoveryDecisionRequestSchema,
+  recoveryDecisionResponseSchema,
+  sessionIdParamsSchema,
+  sessionShareAccessQuerySchema,
+  sessionShareAccessSchema,
+  sessionShareSchema,
+  setSessionShareRequestSchema,
+  setSessionShareResponseSchema,
+  terminateSessionRequestSchema,
+  terminateSessionResponseSchema,
+  turnIdParamsSchema,
+} from "@werft-ai/contracts";
+import { defineApi, named } from "../define.ts";
+import {
+  ACCEPTED_RECEIPT,
+  CONFLICTS,
+  EXAMPLE_AGENT_ID,
+  EXAMPLE_SESSION_ID,
+  RESERVED_HERE,
+} from "../shared.ts";
+
+export const sessionSharesApi = defineApi({
+  getSessionShare: {
+    method: "get",
+    path: "/v1/sessions/{id}/share",
+    params: sessionIdParamsSchema,
+    tag: "Sessions",
+    summary: "Who sees the session",
+    description:
+      "Readable by whoever sees the session. A session never re-shared reads `workspace` at revision 0. `audience_limited` is true when `workspace` does not reach every member just by being one: the session is an agent's, so those inside the agent see it, and for a public channel's session also whoever may use the agent. `audience` names which. The team is the one that managed the agent when the session was last shared with it: once the agent has moved to another team, that team's people and the workspace's owners see the session, and the new team's do not.",
+    scope: "read",
+    auth: "session",
+    success: { status: 200, schema: sessionShareSchema },
+    errors: [401, 403, 404, 503],
+  },
+  setSessionShare: {
+    method: "post",
+    path: "/v1/sessions/{id}/share",
+    params: sessionIdParamsSchema,
+    tag: "Sessions",
+    summary: "Change who sees the session",
+    description:
+      "`private` is the creator alone; `people` and `team` add the people named, or whoever is in the teams named now; `workspace` is every member, or, while `audience_limited` holds, those inside the agent and for a public channel's session whoever may use it (GET /v1/sessions/{id}/share). A person's session is changed only by its creator; a session an API key made, by owners and the managers of its agent. Anyone else the session is visible to gets 403; anyone it is not visible to, 404. A session that is `private` now stays so: any other scope is 409 `REVISION_CONFLICT` with `reason_code` `private_session`, whoever asks, and the team goes on in a new session. Narrowing a shared session to `private` is allowed and is then kept, save that a session no person started (an agent key's, a routine's) is 409 with `session_without_starter`. A preview is 409 with `preview_session`, a private channel's session with `private_channel_session`, save that one shared with `people` or `team` can change to other people or teams or to `private` while the channel is private: whoever is named, only those in the channel now see it, and `workspace` is refused until the channel is public. Its `people` or `team` scope stays as the channel turns private or public. Open event streams that may no longer see the session end. Writes a `share_session` receipt unless the share was already as asked (`receipt_id` null). A session moved because its Slack channel changed kind gets one too, whose `reason` is `slack_channel_converted` (Slack's message of the change), `slack_message_channel_kind` (a message showed the channel's kind had changed) or `operator_private_channel_migration` (a server command an earlier release had).",
+    auth: "session",
+    body: setSessionShareRequestSchema,
+    success: { status: 200, schema: setSessionShareResponseSchema },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    idempotent: false,
+  },
+  getSessionShareAccess: {
+    method: "get",
+    path: "/v1/sessions/{id}/share/access",
+    params: sessionIdParamsSchema,
+    tag: "Sessions",
+    summary: "What the people and teams it could be shared with may do",
+    description:
+      "For whoever may change who sees the session (POST /v1/sessions/{id}/share), before they do. Name people in `user_ids` and teams in `team_ids`, comma-separated. `continue` is that they could send the session more work once it is shared with them; `view` that they could only read it, because the session has read memory they cannot read or they may not use its agent. A team is `continue` when all its current members are. A person or team the session cannot be shared with is left out of the answer. `memory_team_ids` names the teams whose memory the session has read. The answer is of now: each message is judged again when it is sent.",
+    auth: "session",
+    query: sessionShareAccessQuerySchema,
+    success: {
+      status: 200,
+      schema: sessionShareAccessSchema,
+      description: "What each may do.",
+      example: {
+        users: [
+          { user_id: "019a0000-0000-7000-8000-0000000000c2", access: "view" },
+        ],
+        teams: [
+          {
+            team_id: "019a0000-0000-7000-8000-00000000b0a1",
+            access: "continue",
+          },
+        ],
+        memory_team_ids: ["019a0000-0000-7000-8000-00000000b0a1"],
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  auditReadSession: {
+    method: "post",
+    path: "/v1/sessions/{id}/audit-read",
+    params: sessionIdParamsSchema,
+    tag: "Owner",
+    summary: "Read a session outside its share, with a reason",
+    description:
+      "The workspace's primary owner only; other owners get `403`. Returns the session detail and a page of its turns, whatever the share. Nothing on the session changes and no other action is opened by it. A turn whose instruction was deleted in Slack keeps its `message` and `terminal_reason` here, with `source_deleted_at` set; every other read leaves them out. `author_kind` says who sent the instruction in Slack, as the turn kept it: `member`, `guest`, `external`, or `unconfirmed` when it kept none; null when no person sent it there. A turn that goes on with people's answers is marked with who answered, or `unconfirmed` when more than one person did. While the workspace's `audit_slack_text_hidden` setting is on, a turn written in Slack has an empty `message` and `message_hidden: true`, and a title made from a Slack message is null (`title_hidden: true` for the session's own).\n\nSend `justification_category`, `justification` and `justification_reference` with every request, next pages included. A request whose note or reference is missing or only whitespace, or whose category is missing, reads nothing and answers 403 with `reason_code` `justification_required`. A category outside the five values, an empty or whitespace-only string included, answers 400. Allowed and refused reads are recorded with what was sent.",
+    auth: "session",
+    body: auditReadRequestSchema,
+    success: { status: 200, schema: auditReadResponseSchema },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  auditReadSessionToolCalls: {
+    method: "post",
+    path: "/v1/sessions/{id}/turns/{turn_id}/audit-tool-calls",
+    params: turnIdParamsSchema,
+    tag: "Owner",
+    summary: "Read one turn's tool calls outside the share, with a reason",
+    description:
+      "The workspace's primary owner only, as `POST /v1/sessions/{id}/audit-read`; other owners, members and API keys get `403`. Returns the tool calls of one turn, oldest first, with each call's input and result as the session screen is sent them, subagents' calls included. Calls of a turn whose instruction was deleted in Slack carry their names alone. The `audit_slack_text_hidden` setting does not change tool inputs or results. Values are masked when they are stored; this read masks nothing further. There is no search and no download.\n\nSend `justification_category`, `justification` and `justification_reference` as for the session's audit read. Each allowed or refused request is recorded with the turn's number. A read that cannot be recorded returns nothing.",
+    auth: "session",
+    body: auditToolCallsRequestSchema,
+    success: { status: 200, schema: auditToolCallsResponseSchema },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  listAdminSessions: {
+    method: "get",
+    path: "/v1/workspace/sessions",
+    screenPending: true,
+    tag: "Owner",
+    summary: "Every session of the workspace, metadata only",
+    description:
+      "Owners. Who made each session, its agent settings id, state and share scope, newest first; no content, title or summary.",
+    auth: "session",
+    success: { status: 200, schema: listAdminSessionsResponseSchema },
+    errors: [401, 403, 503],
+  },
+  listAuditTargets: {
+    method: "get",
+    path: "/v1/workspace/audit-targets",
+    tag: "Owner",
+    summary: "What Audit view can open for one person, metadata only",
+    description:
+      "The primary owner, signed in. Lists the topics of the DMs of the person named by `user_id`, the private channel threads they asked something in, and the sessions they started that are frozen, that are hidden, or that your own sharing does not reach. Newest activity first. A conversation has one row per thread or topic, `topic_id`, and one with a null `topic_id` for what was written in none. Each row holds ids, the kind, the agent, the last activity, `hidden_at` once it is hidden, and either the turn count or the session's status and share scope. It holds no text, title or summary, and nothing can be searched by content. Sessions hidden by the unused-session cleanup, and conversations deleted since, are left out. A person of another workspace lists nothing. Opening a row is a separate audit read with a reason.",
+    auth: "session",
+    query: auditTargetsQuerySchema,
+    success: {
+      status: 200,
+      schema: listAuditTargetsResponseSchema,
+      description: "One page of targets, newest activity first.",
+      example: {
+        items: [
+          {
+            kind: "conversation",
+            id: EXAMPLE_SESSION_ID,
+            topic_id: "019a0000-0000-7000-8000-0000000000f2",
+            conversation_kind: "dm",
+            agent_id: EXAMPLE_AGENT_ID,
+            last_activity_at: "2026-11-02T09:00:00Z",
+            hidden_at: null,
+            turn_count: 4,
+          },
+        ],
+        next_cursor: null,
+      },
+    },
+    errors: [400, 401, 403, 503],
+  },
+  adminTerminateSession: {
+    method: "post",
+    path: "/v1/workspace/sessions/{id}/terminate",
+    params: sessionIdParamsSchema,
+    tag: "Owner",
+    summary: "End any session of the workspace, with a reason",
+    description:
+      "Owners, whatever the session's share; a private channel's session outside their reach is stopped this way only while frozen. The `justification` is recorded with the decision and becomes the stop reason. The session's `termination` then says when and why (not who), and its requester can no longer resume it or start it fresh (403 FORBIDDEN, `details.reason_code` `terminated`), only start a new session; this holds for a session already stopped too. Otherwise as `POST /v1/sessions/{id}/terminate`.",
+    auth: "session",
+    body: adminTerminateSessionRequestSchema,
+    success: { status: 202, schema: terminateSessionResponseSchema },
+    errors: [...CONFLICTS, 403, 413, 422, 503],
+    errorCodes: {
+      409: [
+        "IDEMPOTENCY_CONFLICT",
+        "REVISION_CONFLICT",
+        "SESSION_PAUSED",
+        "SESSION_RESUMING",
+        "SESSION_STOPPED",
+        "RECOVERY_REQUIRED",
+        "SESSION_CLOSED",
+      ],
+    },
+  },
+  adminDecideSessionRecovery: {
+    method: "post",
+    path: "/v1/workspace/sessions/{id}/recovery-decisions",
+    params: sessionIdParamsSchema,
+    screenPending: true,
+    tag: "Owner",
+    summary: "Decide recovery for any session of the workspace",
+    description:
+      "Owners only, whatever the session's share. The decision's `reason` is the justification, recorded with the decision. Otherwise as `POST /v1/sessions/{id}/recovery-decisions`.",
+    auth: "session",
+    body: recoveryDecisionRequestSchema,
+    success: {
+      status: 202,
+      schema: named("RecoveryDecisionResponse", recoveryDecisionResponseSchema),
+    },
+    errors: [...CONFLICTS, 403, 413, 422, 503],
+    errorCodes: {
+      409: [
+        "IDEMPOTENCY_CONFLICT",
+        "REVISION_CONFLICT",
+        "REQUEST_STALE",
+        "SESSION_PAUSED",
+        "SESSION_RESUMING",
+        "SESSION_STOPPED",
+        "RECOVERY_REQUIRED",
+        "SESSION_CLOSED",
+        "CHECKPOINT_UNAVAILABLE",
+        "SOURCE_DELETED",
+      ],
+    },
+  },
+  terminateSession: {
+    method: "post",
+    path: "/v1/sessions/{id}/terminate",
+    params: sessionIdParamsSchema,
+    tag: "Session control",
+    summary: "End the session for good and force the execution down",
+    description:
+      "Ends the session by force and for good, in any admission state but `closed`: it is `closed` in this request, and nothing reopens it. To go on with the session later, pause it instead (`POST /v1/sessions/{id}/pause`). Queued input is cancelled (each input's receipt fails with `SESSION_CLOSED`), open requests close, a running execution is killed, and the stream carries a `session_closed` event whose `closed_by` is `terminate`. With nothing to kill the receipt is `succeeded` in the response. Otherwise it stays `accepted`, and `ending` on `GET /v1/sessions/{id}` is true, until the execution is observed gone; one that is never observed gone settles the receipt `unknown`. A session an earlier release left `stopped` can still be resumed, until it is terminated again. Send `expected_admission_state` with the admission the decision rests on: not every move into `recovery_required` moves the revision, so a new request that gets past the checks before it and finds the session in another admission is refused with 409 `REVISION_CONFLICT` (the message names the current admission) and the session is left as it is. The checks go in this order: an Idempotency-Key already used replays its receipt, with the receipt's current status, when the body is the same, and is `IDEMPOTENCY_CONFLICT` when the body differs; then a `closed` session answers the receipt of the terminate or close that ended it while that is still `accepted`, and `SESSION_CLOSED` after; then a stale `expected_revision` is `REVISION_CONFLICT` about the revision; then a differing `expected_admission_state` is `REVISION_CONFLICT` about the admission. A turn the kill cut short may end `outcome_unknown`; it is not run again and no recovery decision waits on it. The kill reverts nothing the execution already did outside (commits, pushes, API calls): the response and the receipt say `external_effects_reverted: false`, and `unconfirmed_work` on `GET /v1/sessions/{id}` lists what nobody could confirm. The receipt result is `{execution_gone, checkpoint_revision, unconfirmed_turn_id, external_effects_reverted}`. Files no checkpoint covers stay on the workspace volume for 14 days. A pause or close still draining is overtaken: its receipt fails with `CONTROL_SUPERSEDED`. To end a session whose work is done, close it instead (`POST /v1/sessions/{id}/close`).",
+    scope: "control",
+    body: terminateSessionRequestSchema,
+    requestExample: { expected_revision: 7, reason: "Runaway tool loop" },
+    success: {
+      status: 202,
+      schema: terminateSessionResponseSchema,
+      description:
+        "The session is `closed`: `accepted` while its execution is still going down, `succeeded` when there was nothing to kill.",
+      example: { ...ACCEPTED_RECEIPT, external_effects_reverted: false },
+    },
+    // 422: a legacy pod binding has no kill path.
+    errors: [...CONFLICTS, 413, 422, 503],
+    errorCodes: {
+      409: [
+        "IDEMPOTENCY_CONFLICT",
+        "REVISION_CONFLICT",
+        "SESSION_PAUSED",
+        "SESSION_RESUMING",
+        "SESSION_STOPPED",
+        "RECOVERY_REQUIRED",
+        "SESSION_CLOSED",
+      ],
+    },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "Here it is also the answer when the revision matches but `expected_admission_state` is not the session's admission (the message names the current one): rereading for a new revision is not enough, decide again on the admission the session is in now. When both differ, the message is about the revision.",
+      SESSION_PAUSED: RESERVED_HERE,
+      SESSION_RESUMING: RESERVED_HERE,
+      SESSION_STOPPED: RESERVED_HERE,
+      RECOVERY_REQUIRED: RESERVED_HERE,
+      UNSUPPORTED_CAPABILITY:
+        "The session runs on a legacy pod binding with no kill path.",
+    },
+  },
+});

@@ -2,14 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import ts from "typescript";
-import {
-  API_ROUTE_DECLARATIONS,
-  OPENAPI_COMPONENT_SCHEMAS,
-  type RouteDeclaration,
-} from "./openapi.ts";
+import { type ApiSchema, componentOf, schemaOf } from "./definitions/define.ts";
+import { API_ROUTE_DECLARATIONS, type RouteDeclaration } from "./openapi.ts";
 
-// The document names a component per route; the handler hands its own schema
-// object to these helpers. Nothing else ties the two together.
+// A handler registered with `apiRoute` hands its own schema object to these
+// helpers, and nothing else ties it to its definition; `serve` reads the
+// definition itself.
 const SCHEMA_ARGUMENT = {
   jsonWithSchema: "response",
   requireQuery: "query",
@@ -159,37 +157,33 @@ function scanRoutes(path: string, source: string) {
   return { uses, skips, routes };
 }
 
-const declarations = new Map(
-  (API_ROUTE_DECLARATIONS as readonly RouteDeclaration[]).map((route) => [
-    route.operationId,
-    route,
-  ]),
+const declarations = new Map<string, RouteDeclaration>(
+  API_ROUTE_DECLARATIONS.map((route) => [route.operationId, route]),
 );
 
-function declaredNames(route: RouteDeclaration, kind: Kind): string[] {
+function declaredSchemas(route: RouteDeclaration, kind: Kind): ApiSchema[] {
   if (kind === "query") return route.query ? [route.query] : [];
   if (kind === "body") return route.body ? [route.body] : [];
   const success = route.success;
   return [
     "schema" in success ? success.schema : undefined,
     "ndjson" in success ? success.ndjson : undefined,
-  ].filter((name) => name !== undefined);
+  ].filter((schema) => schema !== undefined);
 }
 
 /** `<operationId> <kind> <schema> != <declared>` for every use whose object is not declared. */
 async function mismatches(uses: readonly Use[]): Promise<string[]> {
-  const components = OPENAPI_COMPONENT_SCHEMAS as Record<string, unknown>;
   const found = new Set<string>();
   for (const use of uses) {
     const route = declarations.get(use.operationId);
     const actual = (await import(use.module))[use.name];
-    const declared = route ? declaredNames(route, use.kind) : [];
+    const declared = route ? declaredSchemas(route, use.kind) : [];
     if (
       actual === undefined ||
-      !declared.some((name) => components[name] === actual)
+      !declared.some((schema) => schemaOf(schema) === actual)
     ) {
       found.add(
-        `${use.operationId} ${use.kind} ${use.schema} != ${declared.join("|") || "nothing"}`,
+        `${use.operationId} ${use.kind} ${use.schema} != ${declared.map(componentOf).join("|") || "nothing"}`,
       );
     }
   }
