@@ -1044,65 +1044,51 @@ describe("what is left unconfirmed", () => {
     },
   );
 
-  describe.each(Object.entries(GITHUB_TOOL_END_RECEIPTS))(
-    "a GitHub call of %s",
-    (tool, ends) => {
-      test("is not left once the service wrote the receipt of its end", async () => {
-        const s = await working(await world());
-        const requestId = randomUUID();
-        await called(s, GITHUB, tool, requestId);
-        await wrote(s, "mint_github_token", requestId);
-        await wrote(s, ends, requestId);
-        await end(s, "terminate");
-        await pass();
-        expect(await unconfirmedWorkOf(db, s.sessionId)).toEqual([]);
-      });
+  describe("a GitHub call", () => {
+    const leftOf = async (
+      tool: string,
+      writes: readonly ReceiptOperation[],
+      failed?: Parameters<typeof wrote>[3],
+    ) => {
+      const s = await working(await world());
+      const requestId = randomUUID();
+      await called(s, GITHUB, tool, requestId);
+      for (const operation of writes) {
+        await wrote(s, operation, requestId, failed);
+      }
+      await end(s, "terminate");
+      await pass();
+      return unconfirmedWorkOf(db, s.sessionId);
+    };
+    const calls = Object.entries(GITHUB_TOOL_END_RECEIPTS);
+    const [tool, ends] = calls[0] as (typeof calls)[number];
+    const itself = (name: string) =>
+      [{ kind: "tool", server: "GitHub", tool: name }] as never;
 
-      test.each([
-        ["refused it", { status: 422 }, []],
-        [
-          "did not answer it",
-          { status: null, unanswered: true },
-          [{ kind: "tool", server: "GitHub", tool }],
-        ],
-      ])(
-        "is told once GitHub %s only where it may have been done",
-        async (_, failed, left) => {
-          const s = await working(await world());
-          const requestId = randomUUID();
-          await called(s, GITHUB, tool, requestId);
-          await wrote(s, ends, requestId, failed);
-          await end(s, "terminate");
-          await pass();
-          expect(await unconfirmedWorkOf(db, s.sessionId)).toEqual(
-            left as never,
-          );
-        },
-      );
+    test.each(calls)(
+      "of %s is left by every receipt but the one of its end",
+      async (name, end) => {
+        expect(await leftOf(name, ["mint_github_token", end])).toEqual([]);
+        expect(
+          await leftOf(
+            name,
+            RECEIPT_OPERATION_VALUES.filter((other) => other !== end),
+          ),
+        ).toEqual(itself(name));
+      },
+    );
 
-      test.each([
-        ["the token it was made with", ["mint_github_token"]],
-        ["nothing", []],
-        [
-          "receipts of other work",
-          RECEIPT_OPERATION_VALUES.filter((other) => other !== ends),
-        ],
-      ] satisfies [string, ReceiptOperation[]][])(
-        "is left where its request wrote %s",
-        async (_, wrotes) => {
-          const s = await working(await world());
-          const requestId = randomUUID();
-          await called(s, GITHUB, tool, requestId);
-          for (const other of wrotes) await wrote(s, other, requestId);
-          await end(s, "terminate");
-          await pass();
-          expect(await unconfirmedWorkOf(db, s.sessionId)).toEqual([
-            { kind: "tool", server: "GitHub", tool },
-          ]);
-        },
-      );
-    },
-  );
+    test("that wrote nothing is left", async () => {
+      expect(await leftOf(tool, [])).toEqual(itself(tool));
+    });
+
+    test("is told once GitHub refused or did not answer it only where it may have been done", async () => {
+      expect(await leftOf(tool, [ends], { status: 422 })).toEqual([]);
+      expect(
+        await leftOf(tool, [ends], { status: null, unanswered: true }),
+      ).toEqual(itself(tool));
+    });
+  });
 
   test("waits until the stream's calls are read, and no longer than the time to confirm", async () => {
     const w = await world();

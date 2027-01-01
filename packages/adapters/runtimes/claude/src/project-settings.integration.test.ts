@@ -117,6 +117,7 @@ describe("a checkout's own Claude project settings", () => {
         env: {
           ANTHROPIC_API_KEY: "placeholder-local",
           ANTHROPIC_BASE_URL: fake.url,
+          CLAUDE_CODE_TMPDIR: home,
           CLAUDE_CONFIG_DIR: home,
           HOME: home,
           PATH: process.env.PATH,

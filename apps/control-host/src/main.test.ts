@@ -49,7 +49,13 @@ async function runUntil(
       ...args,
     ],
     {
-      env: { PATH: process.env.PATH ?? "", ...env },
+      env: {
+        PATH: process.env.PATH ?? "",
+        // Theirs by default is a fixed path in /tmp.
+        RECONCILER_STATUS_FILE: join(tmpdir(), "reconciler-status.json"),
+        SLACK_ROLE_STATUS_FILE: join(tmpdir(), "slack-status.json"),
+        ...env,
+      },
       stdout: "pipe",
       stderr: "pipe",
     },

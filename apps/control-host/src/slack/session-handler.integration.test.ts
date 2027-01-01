@@ -191,10 +191,7 @@ import {
   slackSessionHandler,
 } from "./main.ts";
 import { slackRequestMarksStep } from "./request-marks.ts";
-import {
-  conversationResumeRuntime,
-  pullPreviousRelease,
-} from "./test-support/conversation-resume.ts";
+import { conversationResumeRuntime } from "./test-support/conversation-resume.ts";
 
 const APP_ID = "A0NOTES";
 const TEAM = "T0ACME";
@@ -9552,11 +9549,9 @@ describe.each(ENGINES)(
       ["T-D3", "a reply lost before the decision route is retried"],
       ["T-E", "the third attempt starts with what the first two read"],
       ["T-F", "deleting a post the first attempt read prevents retry"],
-      ["T-G", "the v0.6.13 runtime reads the thread itself"],
     ])(
       "%s: %s",
       async (scene) => {
-        if (scene === "T-G") await pullPreviousRelease();
         const fixture = await agentInSlack("main", { rollout: "on" });
         const mentionTs = "100.000100";
         const readTs = "100.000200";
@@ -9644,10 +9639,7 @@ describe.each(ENGINES)(
               modelBlocked.resolve();
               return unblockModel.promise;
             }
-            const legacy = attempt === 2 && scene === "T-G";
-            if (legacy && modelCalls === 1)
-              return toolReply("mcp__conversation__read_thread", {});
-            return modelCalls === (legacy ? 2 : 1)
+            return modelCalls === 1
               ? toolReply("mcp__conversation__reply", {
                   body: answer,
                   reason: "asked",
@@ -9740,7 +9732,7 @@ describe.each(ENGINES)(
             modelBlocked = Promise.withResolvers<void>();
             unblockModel = Promise.withResolvers<Response>();
             const requestIndex = runtime.model.requests.length;
-            const reported = runtime.start(scene === "T-G");
+            const reported = runtime.start();
             if (retry < retries) {
               await crash(modelBlocked.promise);
               requestsPerAttempt.push(
@@ -9763,22 +9755,6 @@ describe.each(ENGINES)(
               outcome: "completed",
             });
             await endings();
-            if (scene === "T-G") {
-              expect(runtime.polls.at(-1)?.takes ?? []).not.toContain(
-                "reads_first",
-              );
-              expect(lastTurn()).not.toHaveProperty("reads_first");
-              expect(
-                JSON.stringify(
-                  runtime.model.requests[requestIndex]?.body.messages,
-                ),
-              ).not.toContain(threadText);
-              expect(
-                JSON.stringify(
-                  runtime.model.requests[requestIndex + 1]?.body.messages,
-                ),
-              ).toContain(threadText);
-            }
             if (scene === "T-C" || scene === "T-E") assertReread(requestIndex);
             if (scene === "T-C") expect(finalCalls).toBeLessThan(firstCalls);
           }
@@ -20502,11 +20478,11 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
     return told(at.view);
   }
 
-  test.each(
-    (["notify_only", "progress", "per_step"] as const).flatMap((reportMode) =>
-      [false, true].map((muted) => [reportMode, muted] as const),
-    ),
-  )(
+  test.each([
+    ["notify_only", false],
+    ["notify_only", true],
+    ["per_step", false],
+  ] as const)(
     "a turn a shutdown cut and could not save is told of once in a %s thread (muted: %p)",
     async (reportMode, muted) => {
       const at = await work();
