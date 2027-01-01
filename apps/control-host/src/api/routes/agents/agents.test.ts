@@ -175,6 +175,7 @@ function store(overrides: Partial<AgentStore> = {}): AgentStore {
       draft: 0,
       inactive: 0,
       without_manager: 0,
+      slack_installed: 0,
     }),
     summaries: async () => new Map(),
     get: async () => detail,
@@ -535,6 +536,7 @@ describe("GET /v1/agents/counts", () => {
             draft: 80,
             inactive: 9,
             without_manager: 2,
+            slack_installed: 300,
           };
         },
       }),
@@ -549,6 +551,7 @@ describe("GET /v1/agents/counts", () => {
         draft: 80,
         inactive: 9,
         without_manager: 2,
+        slack_installed: 300,
       },
     });
     expect(asked[0]).toBe("owner-a");
