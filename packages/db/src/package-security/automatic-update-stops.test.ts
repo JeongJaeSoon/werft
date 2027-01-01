@@ -107,7 +107,8 @@ async function updating(): Promise<Running> {
   return run;
 }
 
-const underWay = () => store.updateUnderWay(owner.ownerId, repositoryId);
+const underWay = async () =>
+  (await store.updateUnderWay(owner.ownerId, repositoryId)) !== null;
 
 const neverMerges = async ({ sessionId }: Running) =>
   (await createPostgresGitHubGateStore(db).context(sessionId))?.neverMerges;

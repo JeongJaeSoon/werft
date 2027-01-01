@@ -171,6 +171,9 @@ function RepositoryFacts({
           ],
         ]}
       />
+      {on && pullRequest ? (
+        <Text variant="sub">{t("packageSecurity.automatic.waits")}</Text>
+      ) : null}
       {on && automatic.left_out > 0 ? (
         <Text variant="sub">
           {t("packageSecurity.leftOut", { count: automatic.left_out })}

@@ -841,6 +841,30 @@ describe("a routine that updates a repository's packages", () => {
       expect(await run()).toBe("ok");
     },
   );
+
+  test("none opens beside an update open already, which is told without its pull request", async () => {
+    const made = routine({ updatesRepositoryId: REPO });
+    const { service, judged } = world(
+      [readAgent(MANAGER), resumeAgent(MANAGER)],
+      [made],
+    );
+    judged.updates = {
+      block: "unchanged",
+      underWay: {
+        by: "pull_request",
+        sessionId: crypto.randomUUID(),
+        pullRequest: { number: 7, url: "https://example.invalid/pull/7" },
+      },
+    };
+    const refused = await service.runNow(person(MANAGER), made.id).then(
+      () => null,
+      (error: { details?: unknown }) => error.details,
+    );
+    expect(refused).toEqual({
+      reason_code: "unchanged",
+      update_under_way: "pull_request",
+    });
+  });
 });
 
 describe("making a routine", () => {
@@ -2962,6 +2986,7 @@ describe("a routine's runs", () => {
     },
     channels: [],
     placeReads: null,
+    underWay: null,
     endedAt: NOW,
     ...over,
   });

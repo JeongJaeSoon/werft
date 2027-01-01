@@ -358,18 +358,34 @@ export async function updateUnderWay(
   db: Database,
   workspaceId: string,
   repositoryId: string,
-): Promise<boolean> {
-  const [row] = rowsOf<{ under_way: boolean }>(
+): ReturnType<PackageSecurityStore["updateUnderWay"]> {
+  const [row] = rowsOf<{
+    session_id: string;
+    pull_request: { number: number; url: string } | null;
+  }>(
     await db.execute(sql`
-      SELECT ${workingAt(workspaceId, sql`${repositoryId}`)} OR EXISTS (
-        SELECT 1 FROM ${packageUpdateSessions} u
-        JOIN ${sessions} ON ${sessions.id} = u.session_id
-        WHERE u.repository_id = ${repositoryId}
-          AND ${sessions.ownerId} = ${workspaceId}
-          AND EXISTS (${openPullRequest()})) AS under_way`),
+      SELECT u.session_id, ${pullRequestOf} AS pull_request
+      FROM ${packageUpdateSessions} u
+      JOIN ${sessions} ON ${sessions.id} = u.session_id
+      LEFT JOIN LATERAL (${openPullRequest()}) o ON true
+      WHERE u.repository_id = ${repositoryId}
+        AND ${sessions.ownerId} = ${workspaceId}
+        AND (o.url IS NOT NULL OR ${sessions.status} IN ('queued', 'running'))
+      ORDER BY (o.url IS NOT NULL) DESC, u.started_at DESC, u.session_id
+      LIMIT 1`),
   );
-  return row?.under_way === true;
+  return row === undefined
+    ? null
+    : {
+        by: row.pull_request === null ? "session" : "pull_request",
+        sessionId: row.session_id,
+        pullRequest: row.pull_request,
+      };
 }
+
+/** The pull request `o` of `openPullRequest`, where there is one. */
+const pullRequestOf = sql`CASE WHEN o.url IS NOT NULL THEN
+  jsonb_build_object('number', o.external_id::bigint, 'url', o.url) END`;
 
 export async function recordUpdateSession(
   db: Database,
@@ -436,8 +452,7 @@ const updateSession = (
     'title', ${servedTitle("sessions", { db, viewer })},
     'agent_id', ${agentIdOfRelease(sessions.agentReleaseId)},
     'status', ${sessions.status}, 'checks', u.checks,
-    'pull_request', CASE WHEN o.url IS NOT NULL THEN
-      jsonb_build_object('number', o.external_id::bigint, 'url', o.url) END)
+    'pull_request', ${pullRequestOf})
   FROM ${packageUpdateSessions} u
   JOIN ${sessions} ON ${sessions.id} = u.session_id
   LEFT JOIN LATERAL (${openPullRequest()}) o ON true

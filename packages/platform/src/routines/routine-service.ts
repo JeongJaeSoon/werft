@@ -44,6 +44,7 @@ import type { AgentWorkspaceMcpStore } from "../extensions/ports/agent-workspace
 import type { AgentGitHubStore } from "../github/ports/agent-github-store.ts";
 import { agentWorkBudget } from "../limits/index.ts";
 import { LIST_CHANGED, listChangeOf } from "../list-change.ts";
+import type { UpdateUnderWay } from "../package-security/index.ts";
 import { payloadHash } from "../payload-hash.ts";
 import { viewerFor } from "../sessions/index.ts";
 import type { ChannelSharingNow, WatchedChannel } from "../surface/index.ts";
@@ -929,11 +930,13 @@ export function createRoutineService(deps: {
    */
   const runWay = async (
     routine: RoutineRecord,
-  ): Promise<Parameters<RoutineStore["runNowAudited"]>[2]> => {
+  ): Promise<
+    Parameters<RoutineStore["runNowAudited"]>[2] & { underWay?: UpdateUnderWay }
+  > => {
     const { block } = await deps.runs.placeOf(routine);
     if (block !== null) return { block };
     const updates = await packagesToUpdate(deps.runs.packageUpdates, routine);
-    if (updates.block !== null) return { block: updates.block };
+    if (updates.block !== null) return updates;
     const { threadTs } = routine;
     if (
       threadTs !== null &&
@@ -1164,6 +1167,10 @@ export function createRoutineService(deps: {
           paused_for_input: run.pausedForInput,
           refused_unanswered: run.unansweredCalls,
           ended_at: run.endedAt === null ? null : iso(run.endedAt),
+          update_under_way: run.underWay && {
+            by: run.underWay.by,
+            pull_request: run.underWay.pullRequest,
+          },
           proposals: lookAround ? run.proposals : null,
           ...(view.guest ? {} : { channels: runChannels(run, view.told) }),
           ...(run.placeReads === null
@@ -1377,10 +1384,11 @@ export function createRoutineService(deps: {
         routineId,
       );
       const receipt = audit(caller, right);
+      const way = await runWay(routine);
       const opened = await store.runNowAudited(
         caller.ownerId,
         routine.id,
-        await runWay(routine),
+        way,
         { ...receipt, teamChangedAt },
       );
       if (opened === null) throw NOT_FOUND();
@@ -1390,7 +1398,11 @@ export function createRoutineService(deps: {
           "AGENT_NOT_RUNNABLE",
           "No run of the routine opens now",
           undefined,
-          { reason_code: apiName(opened.block) },
+          {
+            reason_code: apiName(opened.block),
+            ...(opened.block === "unchanged" &&
+              way.underWay && { update_under_way: way.underWay.by }),
+          },
         );
       }
       return { run_id: opened.runId, receipt_id: receipt.receiptId };

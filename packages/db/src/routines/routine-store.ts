@@ -34,6 +34,7 @@ import {
   type RoutineToldUpdate,
   RoutineTransitionRefusedError,
   receiptActorOf,
+  type UpdateUnderWay,
   watchedChannels,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
@@ -156,6 +157,7 @@ type RunRow = {
   session_tokens_at_end: Big | null;
   ended_at: Instant | null;
   marks: LookAroundRunMark[] | null;
+  update_under_way: UpdateUnderWay | null;
 };
 
 // The receipt each console move writes.
@@ -170,6 +172,8 @@ const ms = (at: Instant) => new Date(at).getTime();
 const msOrNull = (at: Instant | null) => (at === null ? null : ms(at));
 const numberOrNull = (value: Big | null) =>
   value === null ? null : Number(value);
+const jsonOrNull = (value: object | undefined) =>
+  value === undefined ? null : JSON.stringify(value);
 const instant = (at: number | null) =>
   at === null ? null : new Date(at).toISOString();
 
@@ -582,16 +586,14 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                   ${skipped === null ? null : storedSkip(skipped.reason)},
                   ${skipped?.reason === "server_down" ? skipped.count : 0},
                   now(), ${behindInput}`;
-          const marks =
-            decision.marks === undefined
-              ? null
-              : JSON.stringify(decision.marks);
           const [inserted] = rowsOf<RunRow>(
             await tx.execute(sql`
               INSERT INTO routine_runs (id, routine_id, scheduled_at, state,
-                reason, missed_count, ended_at, awaiting_input, marks)
+                reason, missed_count, ended_at, awaiting_input, marks,
+                update_under_way)
               VALUES (gen_random_uuid(), ${routine.id}::uuid, ${values},
-                ${marks}::jsonb)
+                ${jsonOrNull(decision.marks)}::jsonb,
+                ${jsonOrNull(decision.underWay)}::jsonb)
               ON CONFLICT (routine_id, scheduled_at) DO NOTHING
               RETURNING *`),
           );
@@ -836,11 +838,12 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       return row?.refused === true;
     },
 
-    skipRun: (runId, reason) =>
+    skipRun: (runId, reason, underWay) =>
       db.transaction(async (tx) => {
         const [row] = rowsOf<RunRow>(
           await tx.execute(sql`
             UPDATE routine_runs SET state = 'skipped', reason = ${storedSkip(reason)},
+              update_under_way = ${jsonOrNull(underWay)}::jsonb,
               missed_count = ${reason === "server_down" ? 1 : 0},
               ended_at = now()
             WHERE id = ${runId}::uuid
@@ -892,6 +895,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           told_reason: RunRow["reason"];
           source_deleted: boolean;
           session_visible: boolean;
+          update_visible: boolean;
           session_tokens_now: Big | null;
           cost_usd: string | null;
           paused_for_tokens: boolean;
@@ -919,6 +923,11 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                 WHERE ${sessions.id} = u.session_id
                   AND ${sessionVisibleTo(db, page.viewer)}
                   AND NOT ${sessionCleanedUp(sessions.id)}) AS session_visible,
+              u.update_under_way ->> 'sessionId' IS NULL OR EXISTS (
+                SELECT 1 FROM ${sessions}
+                WHERE ${sessions.id} = (u.update_under_way ->> 'sessionId')::uuid
+                  AND ${sessionVisibleTo(db, page.viewer)}
+                  AND NOT ${sessionCleanedUp(sessions.id)}) AS update_visible,
               CASE WHEN u.state = 'open'
                 THEN ${sessionProviderTokens(sql`u.session_id`)}
               END AS session_tokens_now,
@@ -1017,6 +1026,12 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             proposals: row.proposals,
             channels: row.channels,
             placeReads: row.place_reads,
+            underWay: row.update_under_way && {
+              by: row.update_under_way.by,
+              pullRequest: row.update_visible
+                ? row.update_under_way.pullRequest
+                : null,
+            },
           }),
         ),
         total: rows[0]?.total ?? 0,
@@ -1344,7 +1359,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           INSERT INTO routine_runs (id, routine_id, scheduled_at, state,
             manual, marks)
           VALUES (${runId}::uuid, ${routineId}::uuid, now(), 'open', true,
-            ${way.marks === undefined ? null : JSON.stringify(way.marks)}::jsonb)`);
+            ${jsonOrNull(way.marks)}::jsonb)`);
         await writeSucceededReceipt(tx, audit.principal, {
           ...receipt,
           result: { run_id: runId, ...askedOf(audit) },

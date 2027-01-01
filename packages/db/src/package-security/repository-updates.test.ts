@@ -12,6 +12,7 @@ import type {
   DependabotPackage,
   PackageFindingsStore,
   PackageSecurityStore,
+  UpdateUnderWay,
   VulnerablePackage,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -23,6 +24,7 @@ import {
   createPostgresPackageSecurityStore,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
+import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import {
   agentGitHubSettings,
@@ -41,6 +43,7 @@ import {
   sessionShareTargets,
   sessions,
   slackApps,
+  slackInstallations,
   slackMemberNotices,
 } from "../schema.ts";
 import { deletedBy } from "../soft-delete.ts";
@@ -55,6 +58,7 @@ import {
   packagesWorld,
 } from "../testing/package-sessions.ts";
 import { idOf, person } from "../testing/people.ts";
+import { routineInput } from "../testing/routines.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { recordPackageInstalls } from "./package-installs.ts";
 
@@ -483,15 +487,112 @@ describe("the repositories with updates", () => {
     const underWay = (workspaceId = world.workspaceId) =>
       store.updateUnderWay(workspaceId, repositoryId);
     const hidden = await session(false);
-    expect(await underWay()).toBe(false);
-    await store.startedUpdate(hidden.sessionId, repositoryId);
-    expect(await underWay()).toBe(true);
-    expect(await underWay(randomUUID())).toBe(false);
+    const { sessionId } = hidden;
+    expect(await underWay()).toBeNull();
+    await store.startedUpdate(sessionId, repositoryId);
+    expect(await underWay()).toEqual({
+      by: "session",
+      sessionId,
+      pullRequest: null,
+    });
+    expect(await underWay(randomUUID())).toBeNull();
     await setStatus(hidden, "idle");
-    expect(await underWay()).toBe(false);
+    expect(await underWay()).toBeNull();
     await pullRequest(hidden, 12);
-    expect(await underWay()).toBe(true);
-    expect(await underWay(randomUUID())).toBe(false);
+    expect(await underWay()).toEqual({
+      by: "pull_request",
+      sessionId,
+      pullRequest: { number: 12, url: "https://github.com/acme/app/pull/12" },
+    });
+    expect(await underWay(randomUUID())).toBeNull();
+  });
+
+  test("kept a routine's run from opening: each reader is told so, and of the pull request where they see its session", async () => {
+    const routines = createPostgresRoutineStore(db);
+    const installationId = randomUUID();
+    await db.insert(slackInstallations).values({
+      id: installationId,
+      workspaceId: world.workspaceId,
+      appId: `A${installationId.slice(0, 8).toUpperCase()}`,
+      teamId: "T0UPDATES",
+    });
+    const routine = await routines.create(
+      routineInput(
+        { ...world, installationId, sessionId: "" },
+        { updatesRepositoryId: repositoryId },
+      ),
+    );
+    const pullRequestAt = (number: number) => ({
+      number,
+      url: `https://github.com/acme/app/pull/${number}`,
+    });
+    const skippedFor = async (underWay?: UpdateUnderWay) => {
+      await client.query(
+        "UPDATE routines SET next_run_at = now() - interval '1 second' WHERE id = $1",
+        [routine.id],
+      );
+      const claim = await routines.claim(
+        ({ routine: { nextRunAt } }) => ({
+          start: null,
+          skipped: { at: nextRunAt ?? 0, reason: "unchanged", count: 1 },
+          nextRunAt: Date.now() + 86_400_000,
+          underWay,
+        }),
+        { routineId: routine.id },
+      );
+      return claim?.run?.id as string;
+    };
+    const seen = (await session(true)).sessionId;
+    const hidden = (await session(false)).sessionId;
+    const gone = (await session(true)).sessionId;
+    await seedSessionCleanup(db, {
+      sessionId: gone,
+      workspaceId: world.workspaceId,
+      state: "deleted",
+    });
+    const by = "pull_request" as const;
+    const runs = {
+      nothing: await skippedFor(),
+      seen: await skippedFor({
+        by,
+        sessionId: seen,
+        pullRequest: pullRequestAt(1),
+      }),
+      hidden: await skippedFor({
+        by,
+        sessionId: hidden,
+        pullRequest: pullRequestAt(2),
+      }),
+      gone: await skippedFor({
+        by,
+        sessionId: gone,
+        pullRequest: pullRequestAt(3),
+      }),
+      dependabot: await skippedFor({
+        by,
+        sessionId: null,
+        pullRequest: pullRequestAt(4),
+      }),
+    };
+    const page = await routines.runPage(routine.id, {
+      viewer: world.viewer,
+      size: 10,
+    });
+    const told = (id: string) =>
+      page.runs.find((run) => run.id === id)?.underWay;
+    expect({
+      nothing: told(runs.nothing),
+      seen: told(runs.seen),
+      hidden: told(runs.hidden),
+      gone: told(runs.gone),
+      dependabot: told(runs.dependabot),
+    }).toEqual({
+      nothing: null,
+      seen: { by, pullRequest: pullRequestAt(1) },
+      hidden: { by, pullRequest: null },
+      gone: { by, pullRequest: null },
+      dependabot: { by, pullRequest: pullRequestAt(4) },
+    });
   });
 
   test("are held by one start at a time, until it lets go or two minutes are over", async () => {
