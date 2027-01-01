@@ -1,14 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   appendFile,
+  chmod,
   mkdir,
   mkdtemp,
   readdir,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 // @ts-expect-error plain .mjs in scripts/verify
 import { parseRunState } from "../scripts/verify/run-state.mjs";
 
@@ -638,33 +640,103 @@ echo "$*" >> "${dir}/docker-calls"
     expect((await guard(demoId)).exitCode).toBe(1);
   });
 
-  test("a keep list that cannot be read protects every run, and no list protects none", async () => {
-    const own = `verify-ap-${otherId}`;
-    const run = await runNaming(otherId, own, own);
+  // Whether the shell scripts and the .mjs helpers each let a run through.
+  const passes = async (id: string) => {
+    const shells = ["bash", ...(Bun.which("zsh") ? ["zsh"] : [])];
     const commands = [
-      ["bash", join(scripts, "down.sh"), run],
-      ["node", join(scripts, "web-user.mjs"), run, "bootstrap", "owner"],
-    ];
-    const guard = () =>
-      exec([
-        "bash",
+      ...shells.map((shell) => [
+        shell,
         "-c",
-        '. "$1/teardown-lib.sh" && teardown_guard "$2" "verify-ap-$2" "verify-ap-$2"',
-        "bash",
+        '. "$1/protected.sh" && ! verify_protected "$2"',
+        shell,
         scripts,
-        demoId,
-      ]);
-    await rm(keepList);
-    expect((await guard()).exitCode).toBe(0);
+        id,
+      ]),
+      [
+        "node",
+        "--input-type=module",
+        "-e",
+        "const [dir, id] = process.argv.slice(1); (await import(dir + '/run-state.mjs')).refuseProtected({ COMPOSE_PROJECT_NAME: id })",
+        scripts,
+        id,
+      ],
+    ];
+    const answers = await Promise.all(
+      commands.map(async (command) => (await exec(command)).exitCode === 0),
+    );
+    // They read one list and must agree.
+    expect(new Set(answers).size).toBe(1);
+    return answers[0];
+  };
+  const folder = () => dirname(keepList);
 
-    // A directory in the file's place: unreadable even to root.
-    await mkdir(keepList);
-    expect((await guard()).exitCode).toBe(1);
-    for (const command of commands) {
-      const { exitCode, calls } = await exec(command);
-      expect(exitCode).not.toBe(0);
-      expect(calls).toEqual([]);
-    }
+  test.each([
+    ["no list", () => rm(keepList)],
+    ["no folder", () => rm(folder(), { recursive: true })],
+  ])("with %s nothing is protected", async (_, remove) => {
+    expect(await passes(otherId)).toBe(true);
+    expect(await passes(demoId)).toBe(false);
+    await remove();
+    expect(await passes(demoId)).toBe(true);
+  });
+
+  test.each([
+    [
+      "a folder in the list's place",
+      async () => {
+        await rm(keepList);
+        await mkdir(keepList);
+      },
+    ],
+    [
+      "a list linked to nothing",
+      async () => {
+        await rm(keepList);
+        await symlink(join(dir, "gone"), keepList);
+      },
+    ],
+    [
+      "a folder linked to nothing",
+      async () => {
+        await rm(folder(), { recursive: true });
+        await symlink(join(dir, "gone"), folder());
+      },
+    ],
+    [
+      "a file in the folder's place",
+      async () => {
+        await rm(folder(), { recursive: true });
+        await writeFile(folder(), "");
+      },
+    ],
+  ])("%s protects every run", async (_, breakIt) => {
+    await breakIt();
+    expect(await passes(otherId)).toBe(false);
+  });
+
+  // Root enters and reads anything.
+  test.skipIf(process.getuid?.() === 0)(
+    "a folder that cannot be entered, or a list that cannot be read, protects every run",
+    async () => {
+      for (const path of [keepList, folder(), dirname(folder())]) {
+        await chmod(path, 0o000);
+        try {
+          expect(await passes(otherId)).toBe(false);
+        } finally {
+          await chmod(path, 0o700);
+        }
+      }
+    },
+  );
+
+  test("a list with CRLF line ends names the same stacks", async () => {
+    await writeFile(
+      keepList,
+      `# kept stacks\r\n\r\n${demoId} \r\nkept-machine`,
+    );
+    expect(await passes(demo)).toBe(false);
+    expect(await passes("kept-machine")).toBe(false);
+    expect(await passes(otherId)).toBe(true);
   });
 
   test.each(["down.sh", "rm-volumes.sh"])(

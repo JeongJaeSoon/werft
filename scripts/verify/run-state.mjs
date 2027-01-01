@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 // The run's state file as the .mjs helpers read it. lib.sh and down.sh source
 // the same file in a shell; a line both readers agree on is `NAME=value` or
@@ -25,11 +25,17 @@ export function parseRunState(text) {
 // This machine's keep list, as protected.sh reads it. A list that is there but
 // cannot be read throws, so nothing runs.
 function keepList() {
+  const folder = join(homedir(), ".config/werft-verify");
+  const list = join(folder, "keep");
   let text;
   try {
-    text = readFileSync(join(homedir(), ".config/werft-verify/keep"), "utf8");
+    text = readFileSync(list, "utf8");
   } catch (error) {
-    if (error.code === "ENOENT") return [];
+    // Something there and still not found is a link whose target is gone.
+    const broken = [dirname(folder), folder, list].some(
+      (path) => !existsSync(path) && lstatSync(path, { throwIfNoEntry: false }),
+    );
+    if (error.code === "ENOENT" && !broken) return [];
     throw error;
   }
   return text
