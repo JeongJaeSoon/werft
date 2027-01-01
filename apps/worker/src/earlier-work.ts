@@ -9,7 +9,10 @@ import type { EngineExitWatch } from "./engine-processes.ts";
 import type { EventPublisher } from "./event-publisher.ts";
 import { messageOf } from "./message-of.ts";
 import { settledWithin } from "./waits.ts";
-import { CHECKPOINT_PROCESS_POLL_MS } from "./worker-host-types.ts";
+import {
+  CHECKPOINT_PROCESS_POLL_MS,
+  OUTSIDE_TURN_CHECKPOINT,
+} from "./worker-host-types.ts";
 
 export type EarlierWorkDeps = {
   readonly attemptId: string;
@@ -17,7 +20,7 @@ export type EarlierWorkDeps = {
   readonly logger: WorkerLogger;
   readonly publisher: EventPublisher | undefined;
   /** How long each of the engine's stop, SIGTERM and SIGKILL is waited out. */
-  readonly stopWaitMs: number;
+  readonly stopWaitMs: number | undefined;
   /** The turn that may still be written to, if one is. */
   openTurn(): string | null;
   sleep(ms: number): Promise<void>;
@@ -74,7 +77,8 @@ export class EarlierWork {
   }
 
   private async stopOnce(run: AgentRun, of: Set<string>): Promise<void> {
-    const { engines, stopWaitMs } = this.deps;
+    const { engines, stopWaitMs = OUTSIDE_TURN_CHECKPOINT.stopSignalWaitMs } =
+      this.deps;
     const live = run.backgroundTasks?.() ?? [];
     const tasks = live.filter(({ id }) => of.has(this.tasks.get(id) ?? ""));
     const ids = tasks.map(({ id }) => id);

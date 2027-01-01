@@ -363,6 +363,27 @@ export function logFinalized(
   });
 }
 
+/** Logs how far the interrupt of `turn` has come, and how long it took. */
+export function logInterruptStage(
+  logger: WorkerLogger,
+  sessionId: string,
+  turn: Turn,
+  stage: string,
+  fields: Record<string, unknown>,
+): void {
+  logger.info("worker.turn.interrupt.stage", {
+    ...fields,
+    session_id: sessionId,
+    turn_id: turn.turnId,
+    control_id: turn.controlId ?? null,
+    stage,
+    elapsed_ms:
+      turn.interruptStartedAt === undefined
+        ? null
+        : Math.round(performance.now() - turn.interruptStartedAt),
+  });
+}
+
 /** What a heartbeat tells of the transcript mirror, when the port keeps one. */
 export function transcriptReportOf(
   checkpoints: WorkerCheckpointPort,

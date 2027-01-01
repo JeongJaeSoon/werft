@@ -50,7 +50,7 @@ import { messageOf as describe } from "./message-of.ts";
 import {
   NOTHING_WAITING,
   parkBlockedNow,
-  parkReadinessOf,
+  parkBlocker,
 } from "./park-readiness.ts";
 import { PendingRequestRegistry } from "./pending-requests.ts";
 import { permissionPolicyDigest } from "./permission-policy.ts";
@@ -91,8 +91,8 @@ import {
   inputUuid,
   limitTerminal,
   logFinalized,
+  logInterruptStage,
   MEMORY_HARVEST_BUDGET_MS,
-  OUTSIDE_TURN_CHECKPOINT,
   PARK_NOT_NOW_MAX,
   RELEASE_RESERVE_MS,
   type RuntimeWarning,
@@ -515,9 +515,7 @@ export class WorkerHost {
       engines: this.options.engines,
       logger: this.logger,
       publisher,
-      stopWaitMs:
-        this.options.outsideTurnCheckpoint?.stopSignalWaitMs ??
-        OUTSIDE_TURN_CHECKPOINT.stopSignalWaitMs,
+      stopWaitMs: this.options.outsideTurnCheckpoint?.stopSignalWaitMs,
       openTurn: () =>
         this.turn?.closed === false && !this.turn.cut ? this.turn.turnId : null,
       sleep: (ms) => this.sleep(ms),
@@ -2468,25 +2466,9 @@ export class WorkerHost {
     return parkBlockedNow({ run, turn, pending, mirrorError });
   }
 
-  /** parkBlockedNow, then what the checkpoint port knows about the transcript. */
-  private async parkBlocker(
-    run: AgentRun,
-    turn: Turn,
-  ): Promise<{ lasting: boolean; reason: string } | undefined> {
-    const now = this.parkBlockedNow(run, turn);
-    if (now !== undefined) return now;
-    const readiness = parkReadinessOf(run);
-    if (!readiness.ok) return undefined;
-    // A parked finalize needs its checkpoint, which this run would not take.
-    const { effective } = await run.ready();
-    if (!effective.checkpoint) {
-      return { lasting: true, reason: "The run takes no checkpoints" };
-    }
-    const reason = await this.checkpoints.parkBlocked?.(readiness.resume);
-    // The turn may have ended while this looked.
-    return reason === undefined
-      ? this.parkBlockedNow(run, turn)
-      : { lasting: true, reason };
+  private parkBlocker(run: AgentRun, turn: Turn) {
+    const now = () => this.parkBlockedNow(run, turn);
+    return parkBlocker(run, this.checkpoints, now);
   }
 
   /**
@@ -2632,17 +2614,8 @@ export class WorkerHost {
     stage: string,
     fields: Record<string, unknown> = {},
   ): void {
-    this.logger.info("worker.turn.interrupt.stage", {
-      ...fields,
-      session_id: this.scope.session_id,
-      turn_id: turn.turnId,
-      control_id: turn.controlId ?? null,
-      stage,
-      elapsed_ms:
-        turn.interruptStartedAt === undefined
-          ? null
-          : Math.round(performance.now() - turn.interruptStartedAt),
-    });
+    const { session_id } = this.scope;
+    logInterruptStage(this.logger, session_id, turn, stage, fields);
   }
 
   /**

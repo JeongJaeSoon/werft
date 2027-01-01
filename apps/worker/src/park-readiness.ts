@@ -1,4 +1,5 @@
 import type { AgentRun, ParkReadiness } from "@werft-ai/runtime-core";
+import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import type { PendingRequestRegistry } from "./pending-requests.ts";
 
 /**
@@ -84,4 +85,24 @@ export function parkBlockedNow(input: {
     };
   }
   return undefined;
+}
+
+/** `blockedNow`, then what the checkpoint port knows about the transcript. */
+export async function parkBlocker(
+  run: AgentRun,
+  checkpoints: WorkerCheckpointPort,
+  blockedNow: () => ReturnType<typeof parkBlockedNow>,
+): Promise<ReturnType<typeof parkBlockedNow>> {
+  const now = blockedNow();
+  if (now !== undefined) return now;
+  const readiness = parkReadinessOf(run);
+  if (!readiness.ok) return undefined;
+  // A parked finalize needs its checkpoint, which this run would not take.
+  const { effective } = await run.ready();
+  if (!effective.checkpoint) {
+    return { lasting: true, reason: "The run takes no checkpoints" };
+  }
+  const reason = await checkpoints.parkBlocked?.(readiness.resume);
+  // The turn may have ended while this looked.
+  return reason === undefined ? blockedNow() : { lasting: true, reason };
 }
