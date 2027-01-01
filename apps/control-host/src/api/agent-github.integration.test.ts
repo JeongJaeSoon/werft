@@ -12,6 +12,7 @@ import {
   putAgentGitHubEnabledResponseSchema,
   putAgentGitHubSettingsResponseSchema,
   repositoryRefOf,
+  storedGitHubFeatures,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -92,7 +93,6 @@ const GITHUB_READ_FROM_PIN = {
     workflows: true,
     actions: false,
     checks: true,
-    issues: false,
     review: false,
   },
   actions_allow: [],
@@ -104,12 +104,15 @@ const GITHUB: AgentGitHub = {
     workflows: false,
     actions: true,
     checks: false,
-    issues: false,
     review: false,
   },
   actions_allow: [{ workflow: "ci.yml", ref: "release/*" }],
 };
-const PIN_STORED = { ...GITHUB, push_approval: false };
+const PIN_STORED = {
+  ...GITHUB,
+  push_approval: false,
+  features: storedGitHubFeatures(GITHUB.features),
+};
 
 // The agent's GitHub tab reads
 // its switch, settings and activity; activity is found by target and keeps

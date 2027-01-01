@@ -1047,7 +1047,6 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
           workflows: false,
           actions: false,
           checks: false,
-          issues: false,
           review: false,
         },
         actionsAllow: [],

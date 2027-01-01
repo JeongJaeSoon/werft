@@ -92,7 +92,6 @@ const FEATURES = {
   workflows: false,
   actions: true,
   checks: false,
-  issues: false,
   review: true,
 };
 const SETTINGS = {

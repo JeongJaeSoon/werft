@@ -1102,7 +1102,7 @@ describe("에이전트 상세 탭", () => {
           repository_ceiling_unset: false,
           repositories: [],
           features: Object.fromEntries(
-            ["workflows", "actions", "checks", "issues", "review", "merge"].map(
+            ["workflows", "actions", "checks", "review", "merge"].map(
               (feature) => [feature, { available: true, reason: null }],
             ),
           ),

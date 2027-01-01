@@ -232,7 +232,6 @@ describe("deriveReleaseId", () => {
       workflows: false,
       actions: false,
       checks: false,
-      issues: false,
       review: true,
     };
     const github = {

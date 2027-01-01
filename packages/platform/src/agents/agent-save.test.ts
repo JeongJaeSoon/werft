@@ -8,6 +8,7 @@ import {
   REPOSITORY_INSTRUCTIONS_MAX_BYTES,
   REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
   saveAgentResponseSchema,
+  storedGitHubFeatures,
   type UpdateAgentRequest,
 } from "@werft-ai/contracts";
 import { fakeSecrets } from "@werft-ai/testkit/secret-shapes";
@@ -68,7 +69,6 @@ const GITHUB: AgentGitHub = {
     workflows: false,
     actions: false,
     checks: false,
-    issues: false,
     review: false,
   },
   actions_allow: [],
@@ -397,6 +397,7 @@ describe("a card save asks releaseAgent for what the request changes", () => {
     expect(insert?.release.policy_pins.github).toEqual({
       ...GITHUB,
       push_approval: false,
+      features: storedGitHubFeatures(GITHUB.features),
     });
     expect(insert?.release.repository_id).toBe("app");
     // The lock re-checks a first settings row saved since the read.
@@ -422,6 +423,7 @@ describe("a card save asks releaseAgent for what the request changes", () => {
     expect(insert?.release.policy_pins.github).toEqual({
       ...GITHUB,
       push_approval: false,
+      features: storedGitHubFeatures(GITHUB.features),
     });
   });
 

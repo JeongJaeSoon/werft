@@ -37,7 +37,6 @@ const SETTINGS: Settings = {
     workflows: false,
     actions: true,
     checks: false,
-    issues: false,
     review: false,
   },
   actions_allow: [{ workflow: "ci.yml", ref: "release/*" }],
@@ -85,7 +84,6 @@ const TAB: Tab = {
       workflows: open,
       actions: open,
       checks: open,
-      issues: open,
       review: open,
       merge: open,
     },
@@ -610,7 +608,6 @@ describe("에이전트 GitHub 쪽", () => {
             actions: reason("github_host_unsupported" as const),
             // Not offered on the tab; the contract still carries them.
             checks: reason("app_permission_missing" as const),
-            issues: open,
             review: reason("no_reviewer_app" as const),
             merge: reason("over_workspace_ceiling" as const),
           },

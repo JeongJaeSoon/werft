@@ -476,7 +476,6 @@ export function githubSettings(
       workflows: false,
       actions: false,
       checks: false,
-      issues: false,
       review: false,
       merge: false,
     },
@@ -485,7 +484,6 @@ export function githubSettings(
       workflows: 0,
       actions: 0,
       checks: 0,
-      issues: 0,
       review: 0,
     },
     oauth: {

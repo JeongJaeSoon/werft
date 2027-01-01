@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { agentCardRequestSchema, scopesForRole } from "@werft-ai/contracts";
+import {
+  agentCardRequestSchema,
+  scopesForRole,
+  storedGitHubFeatures,
+} from "@werft-ai/contracts";
 import {
   type AgentService,
   type Caller,
@@ -563,7 +567,6 @@ integration("a card save releases on PostgreSQL", () => {
         workflows: false,
         actions: false,
         checks: false,
-        issues: false,
         review: false,
       },
       actions_allow: [],
@@ -583,7 +586,10 @@ integration("a card save releases on PostgreSQL", () => {
     });
     expect(saved.settings_save.status).toBe("applied");
     expect(saved.active_settings?.id).not.toBe(pinned.settings.id);
-    expect(saved.active_settings?.policy_pins.github).toEqual(github);
+    expect(saved.active_settings?.policy_pins.github).toEqual({
+      ...github,
+      features: storedGitHubFeatures(github.features),
+    });
     expect(saved.active_settings?.repository_id).toBe("app");
 
     await db.insert(agentGitHubSettings).values({
@@ -637,7 +643,6 @@ integration("a card save releases on PostgreSQL", () => {
         workflows: true,
         actions: false,
         checks: true,
-        issues: false,
         review: false,
       },
       actions_allow: [],
@@ -715,7 +720,6 @@ integration("a card save releases on PostgreSQL", () => {
           workflows: false,
           actions: false,
           checks: false,
-          issues: false,
           review: false,
         },
         actions_allow: [],

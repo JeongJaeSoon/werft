@@ -653,7 +653,6 @@ describe("GitHub work routes", () => {
           workflows: false,
           checks: false,
           actions: true,
-          issues: false,
           review: false,
         },
       }),

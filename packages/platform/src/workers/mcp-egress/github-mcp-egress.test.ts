@@ -17,7 +17,6 @@ const settings: AgentGitHub = {
     workflows: false,
     actions: false,
     checks: false,
-    issues: false,
     review: true,
   },
   actions_allow: [],

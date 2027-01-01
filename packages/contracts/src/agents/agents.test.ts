@@ -742,7 +742,6 @@ describe("agent, version and release", () => {
         workflows: false,
         actions: true,
         checks: false,
-        issues: false,
         review: false,
       },
       actions_allow,

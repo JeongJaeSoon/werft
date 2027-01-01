@@ -87,7 +87,6 @@ export async function pushAgent(
           workflows: false,
           actions: false,
           checks: false,
-          issues: false,
           review: false,
         },
       },

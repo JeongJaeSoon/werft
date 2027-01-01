@@ -16,7 +16,6 @@ const OFF = {
   workflows: false,
   actions: false,
   checks: false,
-  issues: false,
   review: false,
   merge: false,
 };

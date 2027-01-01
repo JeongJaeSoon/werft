@@ -10,7 +10,6 @@ const FEATURES = {
   workflows: false,
   actions: false,
   checks: false,
-  issues: false,
   review: true,
 };
 

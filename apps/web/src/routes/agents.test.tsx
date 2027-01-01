@@ -4509,7 +4509,6 @@ describe("에이전트 상세", () => {
         workflows: false,
         actions: false,
         checks: false,
-        issues: false,
         review: true,
       },
       actions_allow: [],
