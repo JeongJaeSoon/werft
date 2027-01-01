@@ -594,6 +594,12 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
       { kind: "service", agent_id: agentIds.owners, scopes: ["sessions:read"] },
       { kind: "personal", name: " ", scopes: ["sessions:read"] },
       { kind: "personal", name: "x".repeat(65), scopes: ["sessions:read"] },
+      // A key is its issuer's own: no body names another user.
+      {
+        kind: "personal",
+        scopes: ["sessions:read"],
+        user_id: crypto.randomUUID(),
+      },
     ]) {
       const refused = await issue(asCookie(cookies.owner), body);
       expect(refused.status).toBe(400);
