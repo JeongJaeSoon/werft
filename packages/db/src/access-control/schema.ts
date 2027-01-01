@@ -1050,8 +1050,8 @@ export const agentUsage = pgTable(
 
 // What a caller may do through an agent, one row per caller target: the
 // workspace, a team, a Slack channel, or (stored, not taken by the v1 API) a
-// person. `tools_deny` lists what is refused; `repositories` and `mcp_servers`
-// list all that is allowed, NULL meaning no limit and an empty array none.
+// person. `tools_deny` lists what is refused; `repositories` lists all that is
+// allowed, NULL meaning no limit and an empty array none.
 // Names are not checked against anything, and a repository id the catalog later
 // drops stays here. A team's archive deletes its rows. The agent's
 // `agent_usage.limits_revision` versions the whole set.
@@ -1069,6 +1069,7 @@ export const agentCallerLimits = pgTable(
     userId: uuid("user_id"),
     toolsDeny: text("tools_deny").array().notNull().default(sql`'{}'`),
     repositories: text().array(),
+    /** Held empty: a server is turned off by agent, and nothing reads this. */
     mcpServers: text("mcp_servers").array(),
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -1076,6 +1077,10 @@ export const agentCallerLimits = pgTable(
       .defaultNow(),
   },
   (table) => [
+    check(
+      "agent_caller_limits_mcp_servers_check",
+      sql`${table.mcpServers} IS NULL`,
+    ),
     // Exactly the column of the kind is set (none for the workspace).
     check(
       "agent_caller_limits_target_check",
