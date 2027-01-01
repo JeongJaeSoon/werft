@@ -596,6 +596,16 @@ describe("called more than once on one issue or pull request", () => {
     ]);
   });
 
+  test("so does one read together with that work's own call", async () => {
+    await world.agent("Guest");
+    inTurn();
+    world.github.comments(ISSUE, teammate, `${CALL} /reviewer fix this`);
+    world.github.comments(ISSUE, teammate, `${CALL} /guest stop`);
+    await world.look();
+    expect(await outcomes()).toEqual(["working", "answered"]);
+    expect(await allSessions()).toHaveLength(1);
+  });
+
   test("'stop' for one agent leaves the other's work alone", async () => {
     await world.agent("Guest");
     inTurn();
@@ -635,6 +645,25 @@ describe("a call that is worked on late", () => {
     await world.ages(23 * HOUR);
     await world.work();
     expect(await world.mentionsOf()).toMatchObject([{ state: "working" }]);
+  });
+
+  test("past a day what had begun goes on, though that was never noted", async () => {
+    world.judges(spawns());
+    world.github.comments(PULL, teammate, `${CALL} look`);
+    const { sessionId } = (await world.look()) ?? {};
+    await db.update(githubMentions).set({
+      state: "received",
+      agentId: null,
+      sessionId: null,
+      turnSequence: null,
+      nextTryAt: new Date(0),
+    });
+    await world.ages(25 * HOUR);
+    await world.work();
+    expect(await world.mentionsOf()).toMatchObject([
+      { state: "working", sessionId },
+    ]);
+    expect(posted()).toEqual([]);
   });
 
   test("a stop written since wins, and nothing of it begins", async () => {
