@@ -799,10 +799,11 @@ describe("an owner who deletes what they do not see", () => {
     const found = (await (await send(other, "GET", link)).json()) as object;
     expect(found).toEqual({ state: "hidden", hidden_id: second });
     expect(await answerOf(await cancel(other, second))).toBe("ok");
-    // Hidden still, for its person to bring back.
-    const restore = (who: Record<string, string>) =>
-      send(who, "POST", `${HIDDEN}/${first}/restore`, {});
-    expect(await answerOf(await restore(owner))).not.toBe("ok");
-    expect(await answerOf(await restore(headersOf["the person"]))).toBe("ok");
+    // In sight again, as they were: there is nothing to bring back.
+    for (const who of [owner, other, headersOf["the person"]]) {
+      expect(await listed(who)).toEqual([]);
+    }
+    const again = (await (await send(other, "GET", link)).json()) as object;
+    expect(again).toMatchObject({ state: "shown", conversation: null });
   });
 });

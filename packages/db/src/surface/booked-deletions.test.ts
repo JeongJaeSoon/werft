@@ -21,12 +21,16 @@ import {
 } from "../memory/deletion-replay.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { sessionHidingOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { deletionBucket } from "../testing/deletion-bucket.ts";
 import {
   actIn,
+  copyOf,
   deletedBy,
   type HidingWorld,
+  hiddenBy,
+  hidingDm,
   hidingTeamTalk,
   hidingThread,
   hidingWorld,
@@ -70,8 +74,11 @@ const act = (hiddenId: string) => ({
 const book = (sessionId: string, records: Records) =>
   deletedBy(db, world, world.primaryOwner, sessionId, records);
 
-async function booked(records: Records) {
+async function booked(records: Records, hiddenBefore = false) {
   const topic = await hidingThread(db, world, thread());
+  if (hiddenBefore) {
+    await hiddenBy(db, world, world.primaryOwner, topic.sessionId, records);
+  }
   return { ...topic, id: await book(topic.sessionId, records) };
 }
 
@@ -100,26 +107,21 @@ const bookingsIn = async (of: Database) =>
 
 describe("a deletion called off after the backup", () => {
   test.each([
-    ["called off", true, "hidden"],
-    ["called off and brought back", true, undefined],
-    ["called off", false, "hidden"],
-    ["called off and brought back", false, "hidden"],
+    ["in sight", true, undefined],
+    ["hidden", true, "hidden"],
+    ["in sight", false, undefined],
+    ["hidden", false, "hidden"],
   ] as const)(
-    "%s, with an object store: %p, is not carried out in the restored database",
+    "of what was %s before, with an object store: %p, is not carried out in the restored database",
     async (how, stored, state) => {
       const bucket = deletionBucket();
       const records = stored ? bucket.store : "disabled";
-      const mine = await booked(records);
+      const mine = await booked(records, how === "hidden");
       const beside = await booked(records);
       const backup = await client.dumpDataDir("none");
       expect(await storeOf(records).cancelDeletion(act(mine.id))).toEqual({
         outcome: "done",
       });
-      if (how !== "called off") {
-        expect(await storeOf(records).restore(act(mine.id))).toEqual({
-          outcome: "done",
-        });
-      }
 
       const older = await PGlite.create({ loadDataDir: backup });
       try {
@@ -129,7 +131,7 @@ describe("a deletion called off after the backup", () => {
         const bookings = await bookingsIn(back);
         expect(bookings[mine.id]).toBe(state as string);
         expect(bookings[beside.id]).toBe(
-          stored ? "delete_scheduled" : "hidden",
+          stored ? "delete_scheduled" : (undefined as unknown as string),
         );
         await back.execute(sql`
           UPDATE hidden_conversations SET delete_after = now()
@@ -177,9 +179,56 @@ describe("a deletion called off after the backup", () => {
     }
   }, 60_000);
 
+  test.each([
+    ["in sight", "let go at the start", false, true],
+    ["hidden", "let go at the start", true, true],
+    ["in sight", "called off after it", false, false],
+    ["hidden", "called off after it", true, false],
+  ] as const)(
+    "is as it was in a database restored from before its booking: %s, %s",
+    async (_what, _how, before, loaded) => {
+      const { store } = deletionBucket();
+      const dm = await hidingDm(db, world);
+      const theirs = await copyOf(db, world, dm.sessionId, world.admin);
+      const backup = await client.dumpDataDir("none");
+      if (before) {
+        await hiddenBy(db, world, world.member, dm.sessionId, store);
+      }
+      const id = await book(dm.sessionId, store);
+
+      const older = await PGlite.create({ loadDataDir: backup });
+      try {
+        const back = drizzle(older, { schema }) as unknown as Database;
+        const there = createPostgresConversationHiding(back, store);
+        if (loaded) await back.execute(markedBy({ loaded }));
+        expect(await start(back, store)).toBe(loaded ? 1 : 0);
+        if (!loaded) {
+          // Like a restart: the bucket says the booking stands.
+          expect(await bookingsIn(back)).toEqual({ [id]: "delete_scheduled" });
+          expect(await there.cancelDeletion(act(id))).toEqual({
+            outcome: "done",
+          });
+        }
+        expect(await bookingsIn(back)).toEqual(
+          before ? { [id]: "hidden" } : {},
+        );
+        expect(await sessionHidingOf(back, theirs)).toBeNull();
+        expect((await sessionHidingOf(back, dm.sessionId)) !== null).toBe(
+          before,
+        );
+        const at = new Date(Date.now() - HOUR);
+        const released = await releasedDeletions(back, world.workspaceId, at);
+        expect(released?.count).toBe(loaded ? 1 : undefined);
+      } finally {
+        await older.close();
+      }
+    },
+    60_000,
+  );
+
   test("is recorded once the object store is back", async () => {
     const bucket = deletionBucket();
-    const { id } = await booked(bucket.store);
+    const { id } = await booked(bucket.store, true);
     bucket.state.down = true;
     expect(await storeOf(bucket.store).cancelDeletion(act(id))).toEqual({
       outcome: "done",
@@ -223,16 +272,17 @@ describe("a booked deletion when the database server is another", () => {
   ] as const)("%s", async (_name, how, stored, count) => {
     const bucket = deletionBucket();
     const records = stored === false ? "disabled" : bucket.store;
-    const mine = await booked(records);
-    const ids = [mine.id, (await booked(records)).id];
+    const shown = (await booked(records)).id;
+    const before = (await booked(records, true)).id;
+    const ids = [shown, before];
     if (stored === "lost") bucket.objects.clear();
     await db.execute(markedBy(how));
     expect(await start(db, records)).toBe(count);
     expect(await start(db, records)).toBe(0);
     expect(await bookingsIn(db)).toEqual(
-      Object.fromEntries(
-        ids.map((id) => [id, count === 0 ? "delete_scheduled" : "hidden"]),
-      ),
+      count === 0
+        ? { [shown]: "delete_scheduled", [before]: "delete_scheduled" }
+        : { [before]: "hidden" },
     );
     const receipts = rowsOf<{ result: unknown }>(
       await db.execute(sql`
@@ -258,10 +308,8 @@ describe("a booked deletion when the database server is another", () => {
     expect(released?.count).toBe(count);
     const other = await hidingWorld(db);
     expect(await releasedDeletions(db, other.workspaceId, at)).toBeNull();
-
-    // Booked again, it is no longer among those let go.
-    expect(await book(mine.sessionId, records)).toBe(mine.id);
-    expect((await releasedDeletions(db, world.workspaceId, at))?.count).toBe(1);
+    const later = new Date(Date.now() + HOUR);
+    expect(await releasedDeletions(db, world.workspaceId, later)).toBeNull();
   });
 
   test("does not begin until the recorded deletions are applied there", async () => {

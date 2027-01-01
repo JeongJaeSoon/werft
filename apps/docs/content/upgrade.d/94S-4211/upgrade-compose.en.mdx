@@ -4,4 +4,5 @@ From this release, you can [see a memory change and restore it](/agents/memory#r
 
 - If you serve the console (web) separately, upgrade the api before the web. The new console cannot open memory files against an earlier api.
 - After the upgrade, Werft first looks through all the memory you already have. When it is done, people who can edit that memory may get a DM from the Werft Notifications app.
-- You can go back to `vPREVIOUS`. The new tables and columns can stay. Restored text stays too. While rolled back, lines that look like a secret are not marked or told.
+- Cancelling a conversation deletion scheduled before the upgrade puts the conversation back to how it was before. When Werft cannot tell how it was, it stays hidden, and you restore it under **Hidden conversations**.
+- You can go back to `vPREVIOUS`. While rolled back, cancelling a conversation deletion leaves the conversation hidden. The new tables and columns can stay. Restored text stays too. While rolled back, lines that look like a secret are not marked or told.

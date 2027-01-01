@@ -20,7 +20,11 @@ import { deletionKey, enqueueMemberNotice } from "./member-notices.ts";
 // Whom the workspace's Slack app tells of a hiding and of a deletion. Nothing
 // said in the conversation goes into a notice, nor who spoke there.
 
-type Held = readonly { id: string; relation: HiddenSessionRelation }[];
+type Held = readonly {
+  id: string;
+  relation: HiddenSessionRelation;
+  by_deletion?: boolean;
+}[];
 
 const uuids = (ids: readonly string[]) => sql`${`{${ids.join(",")}}`}::uuid[]`;
 
@@ -243,6 +247,13 @@ export async function tellOfCancelling(
     if (user_id === cancelled.cancellerId) continue;
     const talk = spoke ? talks.get(user_id) : undefined;
     if (spoke && talk === undefined) continue;
+    // What the booking took along of one hidden before is back as well.
+    const returned =
+      returns ||
+      (talk !== undefined &&
+        cancelled.held.some(
+          ({ id, by_deletion }) => by_deletion && id.startsWith(talk.short_id),
+        ));
     await enqueueMemberNotice(tx, {
       workspaceId,
       userId: user_id,
@@ -252,7 +263,7 @@ export async function tellOfCancelling(
         hidden_id: spoke || returns ? null : hiddenId,
         short_id:
           talk?.short_id ?? (booked?.name_id ?? cancelled.nameId).slice(0, 8),
-        ...(returns ? { returned: true } : {}),
+        ...(returned ? { returned: true } : {}),
       },
     });
   }

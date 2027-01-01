@@ -195,7 +195,7 @@ describe("what is hidden with a conversation", () => {
   );
 
   test.each(EACH)(
-    "deleting %s takes every session %s from it, hidden before or not; called off, each is brought back by whom it is for",
+    "deleting %s takes every session %s from it, hidden before or not; called off, each is as it was before",
     async (kind, _, open) => {
       for (const hiddenFirst of [true, false]) {
         const { sessionId, hider, with_, apart, beyond } = await copiedOn(
@@ -211,18 +211,12 @@ describe("what is hidden with a conversation", () => {
         expect(await store.cancelDeletion({ ...admin, hiddenId })).toEqual({
           outcome: "done",
         });
-        expect(await all()).toEqual([true, true, true, true]);
-        // Whose the other is need not wait for the conversation's.
-        const other = kind === "a 1:1" ? world.admin : world.member;
-        const { items } = await store.list({
-          ...actIn(world, other),
-          cursor: undefined,
-          limit: 10,
-        });
-        const left = items.find((item) => item.nameId === apart)?.id ?? "";
-        expect(await restore(other, left)).toBe("done");
-        expect(await all()).toEqual([true, true, false, true]);
-        expect(await restore(hider, hiddenId)).toBe("done");
+        expect(await all()).toEqual(
+          hiddenFirst
+            ? [true, true, false, true]
+            : [false, false, false, false],
+        );
+        if (hiddenFirst) expect(await restore(hider, hiddenId)).toBe("done");
         expect(await all()).toEqual([false, false, false, false]);
       }
     },

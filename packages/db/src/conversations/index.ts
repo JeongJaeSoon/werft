@@ -141,9 +141,11 @@ export {
   advanceHiddenDeletion,
   clearHiddenDeletion,
   deleteHiddenConversation,
+  hiddenByBooking,
   hiddenInSlack,
   insertHiddenConversation,
-  releaseHiddenDeletions,
+  keepHiddenApart,
+  putOffHiddenDeletions,
   setHiddenDeletion,
   topicInSlack,
 } from "./hidden-conversation-rows.ts";

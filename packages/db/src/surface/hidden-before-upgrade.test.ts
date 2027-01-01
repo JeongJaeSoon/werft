@@ -17,6 +17,7 @@ import { rowsOf } from "../statement-rows.ts";
 import {
   actIn,
   copyOf,
+  deletedBy,
   type HidingTopic,
   type HidingWorld,
   hiddenBy,
@@ -142,6 +143,62 @@ test("a deletion booked before keeps its day, and is called off by an owner who 
     true,
   ]);
 });
+
+/** As the release before left a booking: nothing in its rows says what it hid. */
+const bookedThen = async (hiddenId: string) => {
+  await db.execute(sql`
+    UPDATE hidden_conversations SET deletion_hid = NULL
+    WHERE id = ${hiddenId}::uuid`);
+  await db.execute(sql`UPDATE hidden_sessions SET by_deletion = false`);
+};
+const off = async (by: Caller, hiddenId: string) =>
+  (await store.cancelDeletion(act(by, hiddenId))).outcome;
+
+test("a deletion booked before of what was in sight is called off to that, as its receipt says", async () => {
+  const dm = await hidingDm(db, world);
+  const apart = await copyOf(db, world, dm.sessionId, world.admin);
+  const booked = await deletedBy(db, world, world.admin, dm.sessionId);
+  await bookedThen(booked);
+  expect(await store.find(act(world.admin, booked))).toMatchObject({
+    returnsWhenCalledOff: true,
+  });
+  expect(await off(world.admin, booked)).toBe("done");
+  expect(await hidden(dm.sessionId, apart)).toEqual([false, false]);
+});
+
+test.each(["hidden before", "no receipt"] as const)(
+  "a deletion booked before stays hidden once called off where it was hidden, or nothing says: %s",
+  async (how) => {
+    const dm = await hidingDm(db, world);
+    const apart = await copyOf(db, world, dm.sessionId, world.admin);
+    if (how === "hidden before") {
+      await hiddenBy(db, world, world.member, dm.sessionId);
+    }
+    const booked = await deletedBy(db, world, world.admin, dm.sessionId);
+    await bookedThen(booked);
+    if (how === "no receipt") {
+      await db.execute(sql`
+        UPDATE receipts SET result = result - 'scheduled_at'
+        WHERE owner_id = ${world.workspaceId}
+          AND operation = 'schedule_conversation_deletion'`);
+    }
+    const mine = () => store.find(act(world.member, booked));
+    expect(await mine()).toMatchObject({ returnsWhenCalledOff: false });
+    expect(await off(world.admin, booked)).toBe("done");
+    expect(await hidden(dm.sessionId, apart)).toEqual([true, true]);
+    // Each is in the list of whoever may bring it back.
+    expect(await mine()).toMatchObject({
+      state: "hidden",
+      rights: { hide: null },
+    });
+    const { items } = await store.list({
+      ...actIn(world, world.admin),
+      cursor: undefined,
+      limit: 10,
+    });
+    expect(items).toMatchObject([{ nameId: apart, rights: { hide: null } }]);
+  },
+);
 
 test("a request to hide that was still waiting hides nothing, and its conversation can be hidden", async () => {
   const dm = await hidingDm(db, world);

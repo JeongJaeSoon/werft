@@ -157,7 +157,7 @@ export const hiddenConversationsKo = {
   "hiddenConversations.unsettledUnseen":
     "볼 수 없는 대화라 결과를 확인하지 못한 일이 있는지 알려 드릴 수 없습니다.",
   "hiddenConversations.when":
-    "누르면 바로 보이지 않게 되고, 대화의 글은 {at}에, 세션의 내용과 파일은 그 뒤 하루 안에 삭제합니다. 그때까지는 오너가 취소할 수 있고, 삭제한 뒤에는 되돌릴 수 없습니다.",
+    "누르면 바로 보이지 않게 되고, 대화의 글은 {at}에, 세션의 내용과 파일은 그 뒤 하루 안에 삭제합니다. 그때까지는 오너가 취소할 수 있고, 취소하면 누르기 전으로 돌아갑니다. 삭제한 뒤에는 되돌릴 수 없습니다.",
   "hiddenConversations.whoTold":
     "이 대화를 하던 사람들과 프라이머리 오너에게 알립니다.",
   "hiddenConversations.backupDeletes": "백업을 복원해도 다시 삭제됩니다.",
@@ -182,9 +182,9 @@ export const hiddenConversationsKo = {
     "대화는 삭제되지 않았고 숨긴 채로 있습니다. 삭제가 필요하면 다시 예약하세요.",
   "hiddenConversations.booked": "{at}에 대화의 글을 삭제합니다",
   "hiddenConversations.bookedHint":
-    "세션의 내용과 파일은 그 뒤 하루 안에 삭제합니다. {at}까지 취소할 수 있고, 취소하면 숨긴 채로 남습니다.",
+    "세션의 내용과 파일은 그 뒤 하루 안에 삭제합니다. {at}까지 취소할 수 있고, 취소하면 숨긴 채로 남습니다. 그 뒤에는 1:1 대화는 본인이, 그 밖의 대화는 볼 수 있는 오너가 숨긴 대화에서 되살립니다.",
   "hiddenConversations.bookedOwner":
-    "그 전에는 오너가 취소할 수 있습니다. 취소하면 숨긴 채로 남습니다.",
+    "그 전에는 오너가 취소할 수 있습니다. 취소하면 숨긴 채로 남습니다. 그 뒤에는 1:1 대화는 본인이, 그 밖의 대화는 볼 수 있는 오너가 숨긴 대화에서 되살립니다.",
   "hiddenConversations.bookedBy": "삭제를 예약한 사람",
   "hiddenConversations.bookedWhy": "삭제하는 이유",
   "hiddenConversations.deleting": "삭제하는 중",
@@ -395,7 +395,7 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.unsettledUnseen":
     "You can't see this conversation, so we can't tell you whether it has work whose result nobody confirmed.",
   "hiddenConversations.when":
-    "It goes out of sight at once. The words are deleted on {at}, and what its sessions hold, with their files, within a day after that. Until then an owner can cancel. After that it cannot be undone.",
+    "It goes out of sight at once. The words are deleted on {at}, and what its sessions hold, with their files, within a day after that. Until then an owner can cancel, and it goes back to how it is now. After that it cannot be undone.",
   "hiddenConversations.whoTold":
     "The people in this conversation and the primary owner are notified.",
   "hiddenConversations.backupDeletes":
@@ -422,9 +422,9 @@ export const hiddenConversationsEn: Record<
     "The conversation was not deleted and stays hidden. Schedule the deletion again if you still want it deleted.",
   "hiddenConversations.booked": "The words will be deleted on {at}",
   "hiddenConversations.bookedHint":
-    "What the sessions hold, with their files, is deleted within a day after that. You can cancel until {at}; if you do, it stays hidden.",
+    "What the sessions hold, with their files, is deleted within a day after that. You can cancel until {at}; if you do, it stays hidden. From then on, whose 1:1 it is, or for any other conversation an owner who can see it, restores it under Hidden conversations.",
   "hiddenConversations.bookedOwner":
-    "An owner can cancel before then. If they do, it stays hidden.",
+    "An owner can cancel before then. If they do, it stays hidden. From then on, whose 1:1 it is, or for any other conversation an owner who can see it, restores it under Hidden conversations.",
   "hiddenConversations.bookedBy": "Deletion scheduled by",
   "hiddenConversations.bookedWhy": "Reason for deletion",
   "hiddenConversations.deleting": "Deleting",
@@ -633,7 +633,7 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.unsettledUnseen":
     "閲覧できない会話のため、結果を確認できていない作業があるかどうかはお知らせできません。",
   "hiddenConversations.when":
-    "押すとすぐに表示されなくなり、会話のメッセージは {at} に、セッションの内容とファイルはその後 1 日以内に削除します。それまではオーナーが取り消せます。削除後は元に戻せません。",
+    "押すとすぐに表示されなくなり、会話のメッセージは {at} に、セッションの内容とファイルはその後 1 日以内に削除します。それまではオーナーが取り消せ、取り消すと押す前の状態に戻ります。削除後は元に戻せません。",
   "hiddenConversations.whoTold":
     "この会話をしていた人とプライマリーオーナーに通知します。",
   "hiddenConversations.backupDeletes":
@@ -659,9 +659,9 @@ export const hiddenConversationsJa: Record<
     "会話は削除されず、非表示のままです。削除が必要なら、もう一度予約してください。",
   "hiddenConversations.booked": "{at} に会話のメッセージを削除します",
   "hiddenConversations.bookedHint":
-    "セッションの内容とファイルはその後 1 日以内に削除します。{at} まで取り消せます。取り消すと非表示のまま残ります。",
+    "セッションの内容とファイルはその後 1 日以内に削除します。{at} まで取り消せます。取り消すと非表示のまま残ります。その後は、1対1の会話は本人が、ほかの会話は見られるオーナーが「非表示の会話」で元に戻します。",
   "hiddenConversations.bookedOwner":
-    "それまではオーナーが取り消せます。取り消すと非表示のまま残ります。",
+    "それまではオーナーが取り消せます。取り消すと非表示のまま残ります。その後は、1対1の会話は本人が、ほかの会話は見られるオーナーが「非表示の会話」で元に戻します。",
   "hiddenConversations.bookedBy": "削除を予約した人",
   "hiddenConversations.bookedWhy": "削除の理由",
   "hiddenConversations.deleting": "削除中",

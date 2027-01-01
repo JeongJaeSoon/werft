@@ -575,8 +575,8 @@ export const hiddenByText = (
     : names.person(row.hidden_by_user_id);
 
 /**
- * Calls a booked deletion off. The conversation stays hidden, but for one the
- * booking alone had hidden: `onReturned` says so in place of the button.
+ * Calls a booked deletion off. Of a conversation that is hidden no more then,
+ * `onReturned` says so in place of the button.
  */
 export function UndoDeletionButton({
   row,

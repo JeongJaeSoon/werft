@@ -182,9 +182,8 @@ export interface ConversationHidingStore {
     },
   ): Promise<HideResult | HidingRefused>;
   /**
-   * Calls off a booked deletion whose days are not over; everything it was to
-   * take stays hidden, each to be brought back by whom it is for. A team's
-   * closed talk that the booking put out of sight is as it was before.
+   * Calls off a booked deletion whose days are not over: everything it was to
+   * take is as it was before, in sight or hidden.
    */
   cancelDeletion(
     input: Omit<HidingAct, "reasonWritten"> & { hiddenId: string },

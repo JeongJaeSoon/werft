@@ -41,10 +41,7 @@ import {
   hiddenWith,
   lockedHidden,
   placeOfHidden,
-  type WithdrawalUnkept,
-  withdrawAgain,
   withdrawalOf,
-  withdrawalUnkept,
 } from "./conversation-hiding.ts";
 import { keepFileOrigins } from "./file-origins.ts";
 import {
@@ -54,6 +51,11 @@ import {
   topicsAt,
   topicsWithCodeChannelsAt,
 } from "./hiding-places.ts";
+import {
+  type WithdrawalUnkept,
+  withdrawAgain,
+  withdrawalUnkept,
+} from "./hiding-replay.ts";
 import { deleteLookAroundProposals } from "./look-around-posts.ts";
 import { bookPostRemovals } from "./post-removals.ts";
 

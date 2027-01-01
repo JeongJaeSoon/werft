@@ -240,53 +240,71 @@ test("a hiding is told once to everyone else who spoke in what it took, each by 
   });
 });
 
-test("a deletion is told once to everyone who spoke in any of it and to the primary owner, and calling it off to the same", async () => {
-  const { mine, beside, theirs, copy, kept } = await busyThread();
-  const hiddenId = await book(mine.sessionId);
-  const delete_after = expect.any(String);
-  const yours = async (...of: Parameters<typeof at>) => [
-    [
-      "conversation_deletion_scheduled_yours",
-      { ...(await at(...of)), delete_after },
-    ],
-  ];
-  expect(await told()).toEqual({
-    Owner: [
+test.each([
+  ["in sight", false],
+  ["hidden", true],
+] as const)(
+  "a deletion is told once to everyone who spoke in any of it and to the primary owner, and calling it off to the same, as it was before: %s",
+  async (_how, before) => {
+    const { mine, beside, theirs, copy, kept } = await busyThread();
+    if (before) {
+      await hide(mine.sessionId);
+      await db.execute(sql`DELETE FROM slack_member_notices`);
+    }
+    const hiddenId = await book(mine.sessionId);
+    const delete_after = expect.any(String);
+    const yours = async (...of: Parameters<typeof at>) => [
       [
-        "conversation_deletion_scheduled",
-        {
-          ...toOwner(await at(world, "thread", mine.sessionId)),
-          hidden_id: hiddenId,
-          booker_name: "Admin",
-          requester_name: null,
-          reason: "personal_data",
-          reason_written: false,
-          delete_after,
-        },
+        "conversation_deletion_scheduled_yours",
+        { ...(await at(...of)), delete_after },
       ],
-    ],
-    Asker: await yours(world, "thread", mine.sessionId),
-    Other: await yours(beside, "thread", theirs.sessionId),
-    Copier: await yours(world, "web", copy),
-    // Of theirs alone: nothing names what it came from.
-    Alone: await yours(world, "web", kept),
-  });
-  await sendAll();
-  await cancel(hiddenId, world.primaryOwner);
-  const off = (short: string, hidden_id: string | null = null) => [
-    "conversation_deletion_cancelled",
-    { hidden_id, short_id: short.slice(0, 8) },
-  ];
-  // What was sent says nothing more once it is.
-  await db.execute(sql`DELETE FROM slack_member_notices WHERE facts = '{}'`);
-  expect(await told()).toEqual({
-    Admin: [off(mine.sessionId, hiddenId)],
-    Asker: [off(mine.sessionId)],
-    Other: [off(theirs.sessionId)],
-    Copier: [off(copy)],
-    Alone: [off(kept)],
-  });
-});
+    ];
+    expect(await told()).toEqual({
+      Owner: [
+        [
+          "conversation_deletion_scheduled",
+          {
+            ...toOwner(await at(world, "thread", mine.sessionId)),
+            hidden_id: hiddenId,
+            booker_name: "Admin",
+            requester_name: null,
+            reason: "personal_data",
+            reason_written: false,
+            delete_after,
+          },
+        ],
+      ],
+      Asker: await yours(world, "thread", mine.sessionId),
+      Other: await yours(beside, "thread", theirs.sessionId),
+      Copier: await yours(world, "web", copy),
+      // Of theirs alone: nothing names what it came from.
+      Alone: await yours(world, "web", kept),
+    });
+    await sendAll();
+    await cancel(hiddenId, world.primaryOwner);
+    const off = (short: string, returned = !before) => ({
+      hidden_id: null,
+      short_id: short.slice(0, 8),
+      ...(returned ? { returned } : {}),
+    });
+    const cancelled = (facts: object) => [
+      ["conversation_deletion_cancelled", facts],
+    ];
+    // What was sent says nothing more once it is.
+    await db.execute(sql`DELETE FROM slack_member_notices WHERE facts = '{}'`);
+    expect(await told()).toEqual({
+      Admin: cancelled({
+        ...off(mine.sessionId),
+        hidden_id: before ? hiddenId : null,
+      }),
+      Asker: cancelled(off(mine.sessionId)),
+      Other: cancelled(off(theirs.sessionId)),
+      Copier: cancelled(off(copy)),
+      // Whoever hid the thread had left theirs out.
+      Alone: cancelled(off(kept, true)),
+    });
+  },
+);
 
 test.each([
   ["on the web alone", false],

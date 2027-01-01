@@ -337,12 +337,16 @@ describe("a talk whose team no longer manages the agent", () => {
     expect(talkLines(read)).toContain("hello all");
   });
 
-  test("booked while it was open, stays hidden when that is called off", async () => {
+  test("booked while it was open, is as it was before when that is called off, and seen by nobody while it is closed", async () => {
     const s = await closedTalk();
     const hiddenId = await s.book(s.said.topicId, s.owner);
     await s.close();
     expect(await s.cancel(hiddenId, s.owner)).toBe("done");
-    expect(await s.hidden()).toEqual(["beside"]);
+    expect(await s.hidden()).toEqual([]);
+    expect(await s.preview(s.said.topicId, s.owner)).toEqual(UNSEEN);
+    expect(await s.preview(s.said.topicId, s.mina)).toEqual({
+      outcome: "not_found",
+    });
   });
 
   test("has threads an owner who sees their work hides, and one who does not only deletes", async () => {

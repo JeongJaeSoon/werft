@@ -1,22 +1,23 @@
 import { randomUUID } from "node:crypto";
 import { hidingRecordPrefix } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
-import { releaseHiddenDeletions } from "../conversations/index.ts";
+import { putOffHiddenDeletions } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import { databaseSinceReplay } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import { insertSystemReceipt } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { endBooking, lockedHidden } from "./conversation-hiding.ts";
 import { enqueueMemberNotice } from "./member-notices.ts";
 
 /**
  * Lets go of the booked deletions that may have been called off since, once
- * the recorded deletions are applied and before the database is marked: the
- * conversations stay hidden, and each workspace's primary owner is told once.
- * That is every one in a restored database, and with a server started again
- * those whose hiding has no record in the bucket, whose calling off would have
- * none either. `keys` are the bucket's, none where no store is kept. Answers
- * how many it let go.
+ * the recorded deletions are applied and before the database is marked: each
+ * conversation is as it was before its booking, and each workspace's primary
+ * owner is told once. That is every one in a restored database, and with a
+ * server started again those whose hiding has no record in the bucket, whose
+ * calling off would have none either. `keys` are the bucket's, none where no
+ * store is kept. Answers how many it let go.
  */
 export function releaseBookedDeletions(
   db: Database,
@@ -25,26 +26,34 @@ export function releaseBookedDeletions(
   return db.transaction(async (tx) => {
     const since = await databaseSinceReplay(tx);
     if (since === "same") return 0;
-    const booked = rowsOf<{ id: string; hidden_at: Date | string }>(
+    const booked = rowsOf<{
+      id: string;
+      workspace_id: string;
+      hidden_at: Date | string;
+    }>(
       await tx.execute(sql`
-        SELECT id::text AS id, hidden_at FROM hidden_conversations
-        WHERE state = 'delete_scheduled' ORDER BY id FOR UPDATE`),
+        SELECT id::text AS id, workspace_id::text AS workspace_id, hidden_at
+        FROM hidden_conversations
+        WHERE state = 'delete_scheduled' ORDER BY id`),
     );
     if (booked.length === 0) return 0;
-    const kept =
-      since === "restored"
-        ? []
-        : booked.filter(({ hidden_at }) => {
-            const prefix = hidingRecordPrefix(new Date(hidden_at));
-            return keys.some((key) => key.startsWith(prefix));
-          });
     const at = await dbNow(tx);
-    const released = await releaseHiddenDeletions(
-      tx,
-      kept.map(({ id }) => id),
-      at,
-    );
-    for (const { workspaceId, ids } of released) {
+    const kept: string[] = [];
+    const released = new Map<string, string[]>();
+    for (const { id, workspace_id, hidden_at } of booked) {
+      const prefix = hidingRecordPrefix(new Date(hidden_at));
+      if (since !== "restored" && keys.some((key) => key.startsWith(prefix))) {
+        kept.push(id);
+        continue;
+      }
+      // Another API that starts as well may have let it go meanwhile.
+      const row = await lockedHidden(tx, workspace_id, id);
+      if (row?.state !== "delete_scheduled") continue;
+      await endBooking(tx, workspace_id, row, at);
+      released.set(workspace_id, [...(released.get(workspace_id) ?? []), id]);
+    }
+    await putOffHiddenDeletions(tx, kept, at);
+    for (const [workspaceId, ids] of released) {
       const receiptId = randomUUID();
       await insertSystemReceipt(tx, {
         id: receiptId,
@@ -64,8 +73,10 @@ export function releaseBookedDeletions(
       });
       const [owner] = rowsOf<{ id: string | null }>(
         await tx.execute(sql`
-          SELECT primary_owner_user_id::text AS id FROM workspaces
-          WHERE id = ${workspaceId}::uuid`),
+          UPDATE workspaces SET deletions_released = ${ids.length},
+            deletions_released_at = ${at.toISOString()}::timestamptz
+          WHERE id = ${workspaceId}::uuid
+          RETURNING primary_owner_user_id::text AS id`),
       );
       if (owner?.id) {
         await enqueueMemberNotice(tx, {
@@ -77,6 +88,6 @@ export function releaseBookedDeletions(
         });
       }
     }
-    return released.reduce((sum, { ids }) => sum + ids.length, 0);
+    return [...released.values()].flat().length;
   });
 }

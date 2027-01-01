@@ -346,23 +346,19 @@ export async function lockedThreadHiding(
   return threadHidingOf(tx, at);
 }
 
-/**
- * The conversations of the workspace whose booked deletion was let go since
- * `since` and not booked again, and when the last one was.
- */
+/** How many booked deletions of the workspace were last let go, if since `since`. */
 export async function releasedDeletions(
   db: Database,
   workspaceId: string,
   since: Date,
 ): Promise<{ count: number; at: Date } | null> {
-  const [row] = rowsOf<{ count: number; at: string | null }>(
+  const [row] = rowsOf<{ count: number; at: string }>(
     await db.execute(sql`
-      SELECT count(*)::int AS count, max(deletion_released_at) AS at
-      FROM hidden_conversations
-      WHERE workspace_id = ${workspaceId}::uuid
-        AND deletion_released_at > ${since.toISOString()}::timestamptz`),
+      SELECT deletions_released AS count, deletions_released_at AS at
+      FROM workspaces WHERE id = ${workspaceId}::uuid
+        AND deletions_released_at > ${since.toISOString()}::timestamptz`),
   );
-  return row?.at ? { count: row.count, at: new Date(row.at) } : null;
+  return row ? { count: row.count, at: new Date(row.at) } : null;
 }
 
 /** The deletions of the workspace that are booked, and when the first begins. */
