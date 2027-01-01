@@ -3,7 +3,6 @@ linker = "hoisted"
 
 [test]
 preload = [
-  "./tests/support/memory-limit.ts",
   "./tests/support/temp-root.ts",
   "./tests/support/run-end.ts",
   "./tests/support/allow-unguarded-test-engine.ts",

@@ -195,7 +195,7 @@ function check(
 }
 
 // Without the setup each of these walks the window and the React tree: hundreds
-// of megabytes, or a run ended by the memory limit.
+// of megabytes, or a run that never ends.
 const failing: [string, (at: Screen) => void][] = [
   ["toBeNull", ({ one }) => expect(one).toBeNull()],
   ["toBe", ({ one, other }) => expect(one).toBe(other)],

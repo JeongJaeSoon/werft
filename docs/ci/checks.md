@@ -400,14 +400,10 @@ main push는 `ci.yml`에서 한 group(`CI-push-main`)을 같이 쓴다. 더 새 
 - 한도는 hook에도 적용된다. `(unnamed)`라는 시험이 `a beforeEach/afterEach hook timed out`으로 실패하면 그 파일의 `beforeAll`이 한도를 넘긴 것이다. migration을 돌리는 `beforeAll`이 바쁜 runner에서 그렇게 잘린다.
 - DB 시험이 시간 초과로 끝나면 `Cannot use a pool after calling end on the pool`이 뒤따라 나와 첫 원인을 가린다. bun은 시간이 지난 시험의 본문을 멈추지 않고, 그동안 `afterAll`이 pool을 닫는다. 로그에서 `timed out`을 먼저 찾는다.
 
-### 메모리 한도
+### 시험을 돌리는 폴더와 화면 요소
 
-- 저장소 루트에서 돌린 `bun test`에만 한도가 있다. bun은 명령을 실행한 폴더의 `bunfig.toml`만 읽으므로, `apps/web` 같은 하위 폴더에서 돌리면 한도가 없다. 시험은 루트에서 경로를 주어 돌린다.
-- `bun test` 프로세스 하나가 24GB(24576MB)보다 메모리를 많이 쓰면 바로 끝나고(종료 코드 137), 그때 돌던 시험 파일의 이름이 출력에 남는다. 따로 도는 스레드가 보므로(`tests/support/memory-limit.ts`) 동기 코드가 끝없이 돌아 bun의 시간 제한이 듣지 않을 때도 멈춘다.
-- 시험이 끝나면 `peak memory: … MB of 24576 MB`가 나온다(`--parallel`이면 값이 4분의 1 넘게 늘 때마다). 파일 수백 개를 한 프로세스에서 이어 돌리면 쌓여서 12GB를 넘는 묶음이 있다.
-- 한도는 사람이 쓰는 컴퓨터를 지키는 값이다. CI runner의 메모리(16GB)보다 커서, CI에서는 한도보다 runner의 메모리가 먼저 모자란다.
-- 한 번만 다른 한도로 돌리려면 `TEST_MEMORY_LIMIT_MB`를 준다. 시험이 띄운 다른 프로세스의 메모리는 세지 않는다.
-- 화면 요소의 목록을 배열과 견주지 않는다(`toEqual([])`). 실패하면 bun이 요소를 통째로 출력하려다 끝나지 않는다. 개수나 글로 견준다.
+- 시험은 저장소 루트에서 경로를 주어 돌린다. bun은 명령을 실행한 폴더의 `bunfig.toml`만 읽으므로, `apps/web` 같은 하위 폴더에서 돌리면 시험 준비(`preload`)가 빠진다.
+- 실패한 시험은 화면 요소를 태그와 이름만으로 짧게 찍는다(`packages/ui/src/test-support/brief-nodes.ts`). 이 준비가 없으면 bun이 요소를 통째로 출력하려다 끝나지 않는다. 그래도 화면 요소의 목록은 배열(`toEqual([])`)과 견주지 않고 개수나 글로 견준다.
 
 ### 흔들리는 시험
 
