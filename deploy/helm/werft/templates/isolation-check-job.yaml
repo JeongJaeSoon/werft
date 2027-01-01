@@ -117,8 +117,17 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: status.hostIP
+            {{- /* An api server before 1.30 may refuse a Pod that names this field. */}}
+            {{- if semverCompare ">=1.30.0-0" .Capabilities.KubeVersion.Version }}
+            - name: NODE_IPS
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIPs
+            {{- end }}
             - name: NODE_PORTS
               value: "10250 22"
+            - name: PROC_NET
+              value: /proc/net
           args:
             - bash
             - -c
@@ -143,32 +152,97 @@ spec:
               # The node's own address is never printed. What these lines say
               # does not count toward the verdict.
               node_unknown() { echo "UNKNOWN  node port $1 was not determined: $2"; }
+              # As `answers`, keeping the status: timeout's 124 is a dropped
+              # connection, anything else is not told apart.
+              node_try() {
+                local code
+                for _ in 1 2 3; do
+                  tcp "$1" "$2"
+                  code=$?
+                  [ "$code" -eq 0 ] || return "$code"
+                  sleep 2
+                done
+              }
+              node_failed="the connection failed at once, as it does where nothing listens and where the network refuses it"
+              # The node's IPv6 addresses this Pod has a path to, in node6.
+              # node6_why says why one of them is missing there.
+              node6_addresses() {
+                local dev="" dest gw ip hw mac="" scope name linked="" global="" link=""
+                node6=""
+                node6_why="an IPv6 address of the node is not known"
+                while read -r dev dest gw _; do
+                  [ "$dest" = 00000000 ] && [ "$gw" != 00000000 ] && break
+                done <"$PROC_NET/route"
+                [ -n "$dev" ] || return
+                node6_why=""
+                while read -r _ _ _ scope _ name; do
+                  [ "$name" = "$dev" ] || continue
+                  case "$scope" in 20) linked=1 ;; 00) global=1 ;; esac
+                done <"$PROC_NET/if_inet6"
+                if [ -z "$linked$global" ]; then
+                  node6_why="this Pod has no IPv6 address"
+                  return
+                fi
+                if [ -n "$linked" ]; then
+                  gw="$((16#${gw:6:2})).$((16#${gw:4:2})).$((16#${gw:2:2})).$((16#${gw:0:2}))"
+                  while read -r ip _ _ hw _ name; do
+                    [ "$ip $name" = "$gw $dev" ] && mac="$hw"
+                  done <"$PROC_NET/arp"
+                  mac="${mac//:/}"
+                  if [ "${mac:-000000000000}" != 000000000000 ]; then
+                    link="$(printf 'fe80::%02x%s:%sff:fe%s:%s%%%s' "$((16#${mac:0:2} ^ 2))" "${mac:2:2}" "${mac:4:2}" "${mac:6:2}" "${mac:8:4}" "$dev")"
+                  fi
+                  [ -n "$link" ] || node6_why="an IPv6 address of the node is not known"
+                fi
+                if [ -n "$global" ]; then
+                  for ip in ${NODE_IPS//,/ }; do
+                    case "$ip" in *:*) node6="$node6 $ip" ;; esac
+                  done
+                  [ -n "$node6" ] || node6_why="an IPv6 address of the node is not known"
+                fi
+                node6="$node6 $link"
+              }
               node_ports() {
-                local port code
+                local port address why open
                 for port in $NODE_PORTS; do
                   if [ -z "${NODE_IP:-}" ]; then
                     node_unknown "$port" "this Pod was given no node address"
                     continue
                   fi
-                  # As `answers`, keeping the status: timeout's 124 is a
-                  # dropped connection, anything else is not told apart.
-                  for _ in 1 2 3; do
-                    tcp "$NODE_IP" "$port"
-                    code=$?
-                    [ "$code" -eq 0 ] || break
-                    sleep 2
-                  done
-                  case "$code" in
+                  node_try "$NODE_IP" "$port"
+                  case "$?" in
                     0) echo "WARNING  node port ${port} answers a Pod with the worker labels: a worker can reach its own node" ;;
                     124) echo "ok       node port ${port} blocked (no answer)" ;;
-                    *) node_unknown "$port" "the connection failed at once, as it does where nothing listens and where the network refuses it" ;;
+                    *) node_unknown "$port" "$node_failed" ;;
                   esac
+                done
+                node6_addresses 2>/dev/null
+                # Blocked only where every address was tried and dropped it.
+                for port in $NODE_PORTS; do
+                  why="$node6_why"
+                  open=""
+                  for address in $node6; do
+                    node_try "$address" "$port"
+                    case "$?" in
+                      0) open=1; break ;;
+                      124) ;;
+                      *) why="$node_failed" ;;
+                    esac
+                  done
+                  if [ -n "$open" ]; then
+                    echo "WARNING  node port ${port} answers a Pod with the worker labels over IPv6: a worker can reach its own node"
+                  elif [ -n "$why" ]; then
+                    node_unknown "${port} over IPv6" "$why"
+                  else
+                    echo "ok       node port ${port} over IPv6 blocked (no answer)"
+                  fi
                 done
                 node_tried=1
               }
               verdict() {
                 if [ -z "${node_tried:-}" ]; then
                   for port in $NODE_PORTS; do node_unknown "$port" "the check ended before trying it"; done
+                  for port in $NODE_PORTS; do node_unknown "${port} over IPv6" "the check ended before trying it"; done
                 fi
                 # The scheduler reads both lines, and shows them for this version.
                 echo "version  ${WERFT_VERSION:-0.0.0-unknown}"
@@ -195,7 +269,7 @@ spec:
                 local host="${1%:*}" port="${1##*:}" out
                 case "$port" in "" | *[!0-9]*) return 1 ;; esac
                 [ "${#port}" -le 5 ] && [ "$((10#$port))" -ge 1 ] && [ "$((10#$port))" -le 65535 ] || return 1
-                # A zone ID (fe80::1%eth0) passes isIP, but /dev/tcp cannot dial it.
+                # A zone ID passes isIP, and no Service address has one.
                 case "$host" in *%*) return 1 ;; esac
                 # Only the word bun prints, from a bun that exits 0, counts: one
                 # that says nothing accepts nothing.

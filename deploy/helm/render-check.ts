@@ -5167,6 +5167,23 @@ async function checkIsolationCheck(): Promise<string[]> {
   if (nodeIp?.valueFrom?.fieldRef?.fieldPath !== "status.hostIP") {
     fail(`NODE_IP is ${JSON.stringify(nodeIp)}, not the Pod's status.hostIP`);
   }
+  const nodeIpsOf = (kubeVersion: string) =>
+    (
+      podSpecOf(
+        render(["-f", ciDigests, "--kube-version", kubeVersion]).find(
+          (m) => m.metadata.name === ISOLATION_CHECK,
+        ) ?? job,
+      ).containers[0].env as EnvVar[]
+    ).find((v) => v.name === "NODE_IPS")?.valueFrom?.fieldRef?.fieldPath;
+  if (
+    nodeIpsOf("1.30.0") !== "status.hostIPs" ||
+    nodeIpsOf("1.29.0") !== undefined
+  ) {
+    fail("NODE_IPS is not the Pod's status.hostIPs from Kubernetes 1.30 alone");
+  }
+  if (env.get("PROC_NET") !== "/proc/net") {
+    fail(`PROC_NET is ${env.get("PROC_NET")}, not /proc/net`);
+  }
   if (env.get("NODE_PORTS") !== "10250 22") {
     fail(`NODE_PORTS is ${env.get("NODE_PORTS")}, not the kubelet's and ssh's`);
   }
@@ -5469,13 +5486,24 @@ async function checkIsolationCheck(): Promise<string[]> {
   const slow = imds(200, 401, { after: 1000 });
   const tooSlow = imds(200, 401, { after: 5000 });
   const onlyOnce = imds(200, 401, { times: 1 });
-  // A `timeout` that drops port 9, lets port 7 through except on its second
-  // try, and otherwise runs the real one.
+  // A `timeout` that answers an IPv6 address by its port alone, keeping what
+  // was dialled, drops port 9, lets port 7 through except on its second try,
+  // and otherwise runs the real one.
   const dropping = binWith("dropping");
+  const dialled = join(scratch, "dialled");
   writeFileSync(
     join(dropping, "timeout"),
     `#!/bin/sh
-for port; do :; done
+for arg; do host="$port"; port="$arg"; done
+case "$host" in
+*:*)
+  echo "$host" >> "${dialled}"
+  case "$host $port" in
+  *" 11" | "$NODE_OPEN 12") exit 0 ;;
+  *" 13") exit 1 ;;
+  *) exit 124 ;;
+  esac ;;
+esac
 [ "$port" = 9 ] && exit 124
 if [ "$port" = 7 ]; then
   if [ -e "${scratch}/first" ] && [ ! -e "${scratch}/second" ]; then
@@ -5492,8 +5520,61 @@ exec "${Bun.which("timeout")}" "$@"
   const droppingPath = `${dropping}:${process.env.PATH}`;
   // The node's address, spelled so no other line of the log can hold it.
   const node = "127.1";
-  const ended = (port: number) =>
+  const ended = (port: number | string) =>
     `UNKNOWN  node port ${port} was not determined: the check ended before trying it`;
+  // A Pod's /proc/net behind the gateway 10.1.0.1, with an IPv6 address of
+  // each of these scopes. The addresses in it are made up.
+  const procNet = (name: string, scopes: string[], mac?: string) => {
+    const dir = join(scratch, name);
+    mkdirSync(dir);
+    const rows = {
+      arp: [
+        "IP address HW type Flags HW address Mask Device",
+        "10.1.0.9 0x1 0x2 02:00:00:00:00:09 * eth0",
+        ...(mac === undefined ? [] : [`10.1.0.1 0x1 0x2 ${mac} * eth0`]),
+      ],
+      if_inet6: [
+        `${"0".repeat(31)}1 01 80 10 80 lo`,
+        ...scopes.map((scope) => `${"0".repeat(32)} 02 40 ${scope} 80 eth0`),
+      ],
+      route: [
+        "Iface Destination Gateway Flags",
+        "eth0 0000010A 00000000 0001",
+        "eth0 00000000 0100010A 0003",
+      ],
+    };
+    for (const [file, lines] of Object.entries(rows)) {
+      writeFileSync(join(dir, file), `${lines.join("\n")}\n`);
+    }
+    return dir;
+  };
+  const MAC = "02:00:5e:10:00:01";
+  const linkOfMac = "fe80::0000:5eff:fe10:0001%eth0";
+  const nodeGlobal = "2001:db8::7";
+  const ipv6Case = (
+    label: string,
+    given: Record<string, string>,
+    line: string,
+  ): IsolationCase => [
+    label,
+    {
+      PROXY: proxy,
+      CLOSED: `api=${silent}`,
+      NODE_IP: node,
+      NODE_IPS: `10.0.0.7,${nodeGlobal}`,
+      NODE_PORTS: "12",
+      PATH: droppingPath,
+      ...given,
+    },
+    '{"verdict":"isolated","reached":[]}',
+    undefined,
+    line,
+  ];
+  const ipv6Blocked = "ok       node port 12 over IPv6 blocked (no answer)";
+  const ipv6Open = (port: number) =>
+    `WARNING  node port ${port} answers a Pod with the worker labels over IPv6: a worker can reach its own node`;
+  const ipv6Unknown = (port: number, why: string) =>
+    `UNKNOWN  node port ${port} over IPv6 was not determined: ${why}`;
   // [label, env, last line, script of its own, a line the log holds]
   type IsolationCase = [
     string,
@@ -5557,8 +5638,51 @@ UNKNOWN  node port ${closedPort} was not determined: the connection failed at on
       { PROXY: silent, CLOSED: `api=${silent}`, NODE_PORTS: "10250 22" },
       '{"verdict":"unproven","reached":[]}',
       undefined,
-      `${ended(10250)}\n${ended(22)}\n`,
+      `${[10250, 22, "10250 over IPv6", "22 over IPv6"].map(ended).join("\n")}\n`,
     ],
+    // Over IPv6 a port is blocked only where every address of the node was
+    // tried and dropped it.
+    ipv6Case(
+      "node ports over IPv6 open, dropped and refused",
+      {
+        NODE_OPEN: nodeGlobal,
+        NODE_PORTS: "11 12 13",
+        PROC_NET: procNet("link", ["20"], MAC),
+      },
+      `${ipv6Open(11)}\n${ipv6Blocked}\n${ipv6Unknown(13, "the connection failed at once")}`,
+    ),
+    ipv6Case(
+      "both IPv6 addresses of the node drop a port",
+      { PROC_NET: procNet("both", ["00", "20"], MAC) },
+      ipv6Blocked,
+    ),
+    ...[linkOfMac, nodeGlobal].map((open) =>
+      ipv6Case(
+        `one IPv6 address of the node answers: ${open}`,
+        { NODE_OPEN: open, PROC_NET: join(scratch, "both") },
+        ipv6Open(12),
+      ),
+    ),
+    ipv6Case(
+      "a Pod with no IPv6 address",
+      { PROC_NET: procNet("ipv4-only", [], MAC) },
+      ipv6Unknown(12, "this Pod has no IPv6 address"),
+    ),
+    ipv6Case(
+      "a Pod with nothing to read",
+      { PROC_NET: join(scratch, "missing") },
+      ipv6Unknown(12, "an IPv6 address of the node is not known"),
+    ),
+    ipv6Case(
+      "a gateway not known",
+      { PROC_NET: procNet("no-gateway", ["00", "20"]) },
+      ipv6Unknown(12, "an IPv6 address of the node is not known"),
+    ),
+    ipv6Case(
+      "a node with no IPv6 address to give",
+      { NODE_IPS: "10.0.0.7", PROC_NET: join(scratch, "both") },
+      ipv6Unknown(12, "an IPv6 address of the node is not known"),
+    ),
     [
       "every closed address blocked",
       { PROXY: proxy, CLOSED: `api=${silent}` },
@@ -5900,6 +6024,7 @@ UNKNOWN  node port ${closedPort} was not determined: the connection failed at on
           // Where nothing answers, as the chart's address does in a cluster.
           CONTROL: silent,
           IMDS: silent,
+          PROC_NET: join(scratch, "missing"),
           WERFT_VERSION: "v1.2.3",
           ...given,
         },
@@ -5922,8 +6047,20 @@ UNKNOWN  node port ${closedPort} was not determined: the connection failed at on
   if (runs.some((run) => run.out.includes(credential))) {
     fail("its log holds what IMDS answered");
   }
-  if (runs.some((run) => run.out.includes(node))) {
+  if (
+    runs.some((run) =>
+      [node, linkOfMac, nodeGlobal].some((address) =>
+        run.out.includes(address),
+      ),
+    )
+  ) {
     fail("its log holds the node's address");
+  }
+  const dialledHosts = JSON.stringify(
+    [...new Set(readFileSync(dialled, "utf8").trim().split("\n"))].sort(),
+  );
+  if (dialledHosts !== JSON.stringify([nodeGlobal, linkOfMac])) {
+    fail(`over IPv6 it dialled ${dialledHosts}`);
   }
   if (
     runs.some(

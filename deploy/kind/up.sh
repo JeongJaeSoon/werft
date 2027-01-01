@@ -230,6 +230,8 @@ if [ "$(grep -c . <<<"$kind_nodes")" != $((KIND_WORKERS + 1)) ]; then
 fi
 # Pods pull localhost:<port>/... from the registry container by its name.
 for node in $kind_nodes; do
+  # This kind uses IPv4 only.
+  docker exec "$node" sysctl -q -w net.ipv6.conf.default.disable_ipv6=1
   dir="/etc/containerd/certs.d/localhost:${REGISTRY_PORT}"
   docker exec "$node" mkdir -p "$dir"
   printf '[host."http://%s:5000"]\n' "$REGISTRY_NAME" | docker exec -i "$node" cp /dev/stdin "$dir/hosts.toml"
