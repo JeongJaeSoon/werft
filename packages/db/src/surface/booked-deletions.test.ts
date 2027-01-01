@@ -37,7 +37,11 @@ import {
   hidingWorld,
 } from "../testing/hiding.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
-import { releaseBookedDeletions } from "./booked-deletions.ts";
+import {
+  daysCounted,
+  releaseBookedDeletions,
+  startDaysOver,
+} from "./booked-deletions.ts";
 import { createPostgresConversationDeletion } from "./conversation-deletion.ts";
 import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 import { slackSessionCloseParticipation } from "./session-close-participation.ts";
@@ -443,4 +447,67 @@ describe("the days the unused session cleanup counts", () => {
     expect(claimed.some((claim) => claim.sessionId === sessionId)).toBe(!anew);
     expect(await states()).toEqual(anew ? [] : ["notified", "purging"]);
   });
+});
+
+describe("a copy of the disk put back", () => {
+  test.each([
+    ["whose operator says so", true],
+    ["taken for a restart", false],
+  ] as const)(
+    "%s: what the days of the cleanup and of booked deletions do",
+    async (_what, said) => {
+      // A server of its own, so that what it counts is all there is.
+      const { store } = deletionBucket();
+      const { workspaceId } = world;
+      await db.execute(sql`DELETE FROM session_cleanups`);
+      const sessionId = async () =>
+        (await hidingThread(db, world, thread())).sessionId;
+      const told = { sessionId: await sessionId(), workspaceId };
+      const hidden = { sessionId: await sessionId(), workspaceId };
+      await seedSessionCleanup(db, { ...told, state: "notified" });
+      await seedSessionCleanup(db, { ...hidden, state: "deleted" });
+      const inSight = await booked(store);
+      const before = await booked(store, true);
+      const later = await sessionId();
+      const backup = await client.dumpDataDir("none");
+      const since = { sessionId: later, id: await book(later, store) };
+
+      const older = await PGlite.create({ loadDataDir: backup });
+      try {
+        const back = drizzle(older, { schema }) as unknown as Database;
+        const counted = {
+          sessions_told: 1,
+          sessions_hidden: 1,
+          booked_deletions: 2,
+        };
+        const nothing = {
+          sessions_told: 0,
+          sessions_hidden: 0,
+          booked_deletions: 0,
+        };
+        expect(await daysCounted(back)).toEqual(counted);
+        if (said) {
+          // Before the API starts, as no service runs.
+          expect(await startDaysOver(back)).toEqual(counted);
+          expect(await bookingsIn(back)).toEqual({ [before.id]: "hidden" });
+          expect(await startDaysOver(back)).toEqual(nothing);
+        }
+        // What was booked since the backup is brought back by its record.
+        expect(await start(back, store)).toBe(said ? 1 : 0);
+        expect(await daysCounted(back)).toEqual(
+          said ? nothing : { ...counted, booked_deletions: 3 },
+        );
+        expect(await sessionHidingOf(back, inSight.sessionId)).toEqual(
+          said ? null : inSight.id,
+        );
+        expect(await sessionHidingOf(back, since.sessionId)).toEqual(
+          said ? null : since.id,
+        );
+        expect(await start(back, store)).toBe(0);
+      } finally {
+        await older.close();
+      }
+    },
+    60_000,
+  );
 });

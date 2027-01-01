@@ -551,7 +551,7 @@ export {
   timedParkTerms,
 } from "./sessions/timed-park.ts";
 export * from "./slack-wake.ts";
-export { releaseBookedDeletions } from "./surface/booked-deletions.ts";
+export * from "./surface/booked-deletions.ts";
 
 /**
  * Slack's part of an approval wait's lines: who a person is in the agent's

@@ -8,6 +8,7 @@
 admin.ts
 login-recovery.ts
 master-key-rewrap.ts
+restart-cleanup-days.ts
 settings.ts
 
 # Run by the install: migrate, maintenance and chart jobs, scripts/local.sh

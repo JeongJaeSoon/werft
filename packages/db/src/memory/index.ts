@@ -5,7 +5,11 @@ export {
 } from "./agent-purge.ts";
 export { memoryCeilingOf } from "./ceiling.ts";
 export { deleteMemoryAgain } from "./delete-again.ts";
-export { databaseSinceReplay, deletionsReplayed } from "./deletion-replay.ts";
+export {
+  databaseSinceReplay,
+  deletionsReplayed,
+  markRestored,
+} from "./deletion-replay.ts";
 export {
   purgeDepartedMemory,
   purgeMemoryFolderAgain,

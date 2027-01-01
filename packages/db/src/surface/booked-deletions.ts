@@ -3,7 +3,7 @@ import { hidingRecordPrefix } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { putOffHiddenDeletions } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
-import { databaseSinceReplay } from "../memory/index.ts";
+import { databaseSinceReplay, markRestored } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import { insertSystemReceipt, startCleanupOver } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -91,5 +91,45 @@ export function releaseBookedDeletions(
       }
     }
     return [...released.values()].flat().length;
+  });
+}
+
+/** What counts days in a database, each from a time before its backup. */
+export type DaysCounted = {
+  /** Unused sessions told that they will be hidden. */
+  sessions_told: number;
+  /** Unused sessions hidden, to be deleted once their restore days are over. */
+  sessions_hidden: number;
+  /** Conversations an owner booked the deletion of. */
+  booked_deletions: number;
+};
+
+/** What `startDaysOver` would start over. */
+export async function daysCounted(db: Database): Promise<DaysCounted> {
+  const [counted] = rowsOf<DaysCounted>(
+    await db.execute(sql`
+      SELECT
+        (SELECT count(*)::int FROM session_cleanups
+          WHERE state = 'notified') AS sessions_told,
+        (SELECT count(*)::int FROM session_cleanups
+          WHERE state = 'deleted') AS sessions_hidden,
+        (SELECT count(*)::int FROM hidden_conversations
+          WHERE state = 'delete_scheduled') AS booked_deletions`),
+  );
+  return counted as DaysCounted;
+}
+
+/**
+ * What a database loaded from a dump does by itself as the API starts, for one
+ * an operator says is restored: the cleanup of unused sessions starts over and
+ * every booked deletion is let go. The API then does so too with what the
+ * records bring back. Answers what was started over.
+ */
+export function startDaysOver(db: Database): Promise<DaysCounted> {
+  return db.transaction(async (tx) => {
+    await markRestored(tx);
+    const counted = await daysCounted(tx);
+    await releaseBookedDeletions(tx, []);
+    return counted;
   });
 }
