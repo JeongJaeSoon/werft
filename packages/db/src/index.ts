@@ -545,7 +545,7 @@ export {
 } from "./sessions/repository-inputs.ts";
 export { lockedNotRunnable } from "./sessions/runnable-gates.ts";
 export * from "./sessions/scheduler-wake.ts";
-export { sessionAutoModeAllowRules } from "./sessions/session-allow-rules.ts";
+export * from "./sessions/session-allow-rules.ts";
 export {
   parkDueRequests,
   timedParkDecision,

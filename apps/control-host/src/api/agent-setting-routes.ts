@@ -1,4 +1,5 @@
 import {
+  agentAutoModeAllowRuleChanges,
   createPostgresAgentBudgetAlertStore,
   createPostgresAgentBudgetStore,
   createPostgresAgentChannelSearchStore,
@@ -158,6 +159,8 @@ export function agentSettingRoutes(deps: {
   const allowRules = createAutoModeAllowRuleService({
     authorization,
     store: createPostgresAutoModeAllowRuleStore(db),
+    changes: (workspaceId, agentId) =>
+      agentAutoModeAllowRuleChanges(db, workspaceId, agentId),
   });
   const routineDigest = createAgentRoutineDigestService({
     authorization,

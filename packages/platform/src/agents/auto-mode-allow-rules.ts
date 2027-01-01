@@ -61,6 +61,11 @@ function savedOf(result: SaveAutoModeAllowRuleResult): SavedAutoModeAllowRule {
 export function createAutoModeAllowRuleService(deps: {
   authorization: AuthorizationPolicy;
   store: AutoModeAllowRuleStore;
+  /** The latest changes to an agent's own rules, newest first. */
+  changes: (
+    workspaceId: string,
+    agentId: string,
+  ) => Promise<AutoModeAllowRuleChanges["items"]>;
 }) {
   const { authorization, store } = deps;
 
@@ -69,6 +74,7 @@ export function createAutoModeAllowRuleService(deps: {
       kind: "workspace",
       id: place.workspaceId,
     });
+    if (place.workspaceId !== caller.ownerId) throw NOT_FOUND();
     const actorUserId = caller.actor?.userId;
     if (caller.subject.principal?.kind !== "user" || !actorUserId) {
       throw new SessionServiceError(
@@ -90,6 +96,7 @@ export function createAutoModeAllowRuleService(deps: {
         kind: "workspace",
         id: workspaceId,
       });
+      if (workspaceId !== caller.ownerId) throw NOT_FOUND();
       const rules = await store.list({ workspaceId, agentId: null });
       if (rules === null) throw NOT_FOUND();
       return {
@@ -132,7 +139,7 @@ export function createAutoModeAllowRuleService(deps: {
         kind: "agent",
         id: agentId,
       });
-      const items = await store.changes(caller.ownerId, agentId);
+      const items = await deps.changes(caller.ownerId, agentId);
       const people = await store.people(
         caller.ownerId,
         items.map((item) => item.changed_by),

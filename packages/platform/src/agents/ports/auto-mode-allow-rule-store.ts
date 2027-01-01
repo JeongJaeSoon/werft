@@ -1,6 +1,5 @@
 import type {
   AutoModeAllowRule,
-  AutoModeAllowRuleChanges,
   AutoModeAllowRuleRefusal,
   NamedPerson,
 } from "@werft-ai/contracts";
@@ -39,11 +38,6 @@ export interface AutoModeAllowRuleStore {
   ): Promise<readonly AutoModeAllowRule[] | null>;
   /** As `in_auto_mode` of the agent's list. */
   inAutoMode(agentId: string): Promise<boolean | null>;
-  /** The latest changes to the agent's own rules, newest first. */
-  changes(
-    workspaceId: string,
-    agentId: string,
-  ): Promise<AutoModeAllowRuleChanges["items"]>;
   people(
     workspaceId: string,
     userIds: readonly string[],

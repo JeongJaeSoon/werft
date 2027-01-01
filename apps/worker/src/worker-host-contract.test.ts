@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  type AllowRulesRequest,
   type AttachedEnvironmentRequest,
   type ClaimEngineTelemetry,
   type McpConfirmRequest,
@@ -592,7 +593,7 @@ describe("WorkerHost over a run that implements the contract itself", () => {
     ]);
   });
 
-  test("the engine asks for an attached repository's values, and for the private repositories, under the turn it runs", async () => {
+  test("the engine asks for an attached repository's values, the private repositories and the owners' allow rules under the turn it runs", async () => {
     const run = new ScriptedRun();
     const gateway = new FakeWorkerGateway();
     const asked: unknown[] = [];
@@ -602,6 +603,7 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       answer = [
         await launched?.repositoryEnvironments?.(),
         await launched?.privateRepositories?.(),
+        await launched?.allowRules?.(),
       ];
       finish(run, sent);
     };
@@ -618,6 +620,10 @@ describe("WorkerHost over a run that implements the contract itself", () => {
         privateRepositories: async (request: PrivateRepositoriesRequest) => {
           asked.push(request);
           return { repositories: ["github.com/acme/api"] };
+        },
+        allowRules: async (request: AllowRulesRequest) => {
+          asked.push(request);
+          return { rules: [" Deploys to staging are allowed. "] };
         },
       }),
       runtimes: {
@@ -636,9 +642,10 @@ describe("WorkerHost over a run that implements the contract itself", () => {
     expect(answer).toEqual([
       [{ repositoryId: "api", values: { STAGE: "test" } }],
       ["github.com/acme/api"],
+      [" Deploys to staging are allowed. "],
     ]);
     const underTurn = expect.objectContaining({ turn_id: turnId });
-    expect(asked).toEqual([underTurn, underTurn]);
+    expect(asked).toEqual([underTurn, underTurn, underTurn]);
   });
 
   test("hands the engine routes to the claim's repositories and their Go modules before the run starts; a failed or empty route write is only logged and names no Go module", async () => {
