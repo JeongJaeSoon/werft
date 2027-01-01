@@ -17,6 +17,7 @@ import {
   ItemCount,
   Meter,
   Skeleton,
+  TABLE_LINES_QUERY,
   Table,
   TableBody,
   TableCell,
@@ -27,6 +28,7 @@ import {
   TableRow,
   Text,
   useMediaQuery,
+  WIDE_TABLE_LINES_QUERY,
 } from "@werft-ai/ui";
 import { useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
@@ -48,10 +50,6 @@ import { INSTALLATION_READ } from "./execution-now.tsx";
 
 /** The rows shown before every agent is asked for. */
 const SHOWN = 20;
-/** Wider than a phone, but too narrow beside the menu for every column. */
-const SUMMARY_QUERY = "(48rem <= width < 90rem)";
-/** The same with billed and converted cost in columns of their own. */
-const SUMMARY_SPLIT_QUERY = "(48rem <= width < 96rem)";
 /** Coloured only where an agent has stopped spending the team's budget. */
 const STATE_BADGE = { stop: "red", zero: "amber" } as const;
 
@@ -273,7 +271,7 @@ function BudgetTable({
   // The columns would cut names and badges here, so each agent keeps the lines
   // a phone gives it.
   const summarized = useMediaQuery(
-    split ? SUMMARY_SPLIT_QUERY : SUMMARY_QUERY,
+    split ? WIDE_TABLE_LINES_QUERY : TABLE_LINES_QUERY,
     false,
   );
   const rows = agents && byUrgency(agents);

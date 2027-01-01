@@ -23,6 +23,8 @@ export {
 export {
   PHONE_QUERY,
   type PhoneWindow,
+  TABLE_LINES_QUERY,
+  WIDE_TABLE_LINES_QUERY,
   type WindowHistory,
   WindowHistoryContext,
 } from "./phone-window.ts";

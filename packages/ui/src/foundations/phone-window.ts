@@ -22,6 +22,10 @@ import { useMediaQuery } from "./use-media-query.ts";
 export type PhoneWindow = "page" | "sheet";
 
 export const PHONE_QUERY = "(width < 48rem)";
+/** Wider than a phone, but too narrow beside the menu for a table of seven columns. */
+export const TABLE_LINES_QUERY = "(48rem <= width < 90rem)";
+/** The same for a table of nine. */
+export const WIDE_TABLE_LINES_QUERY = "(48rem <= width < 96rem)";
 
 /** What a window that cannot be undone holds: its red button. */
 const IRREVERSIBLE = "[data-variant=destructive]";
