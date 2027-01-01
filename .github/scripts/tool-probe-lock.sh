@@ -29,21 +29,14 @@ gitleaks|8.30.1|github|gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30
 hugo|0.174.0|github|gohugoio/hugo/releases/download/v0.174.0/hugo_0.174.0_linux-amd64.tar.gz|strip_components = 0
 E
 echo '[tools]' > "$out/mise.toml"
-: > "$out/mise.lock"
 while IFS='|' read -r name version from path options; do
   origin=https://github.com; [ "$from" = node ] && origin=https://nodejs.org/dist
-  curl -sSfL -o "$out/dl/$name" "$origin/$path"
-  sum="$(sha256sum "$out/dl/$name" | cut -d' ' -f1)"
-  url="$route/$from/_token/on/$path"
-  echo "\"http:$name\" = { version = \"$version\", url = \"$url\"${options:+, $options} }" >> "$out/mise.toml"
-  cat >> "$out/mise.lock" <<E
-[[tools."http:$name"]]
-version = "$version"
-backend = "http:$name"
-[tools."http:$name"."platforms.linux-x64"]
-checksum = "sha256:$sum"
-url = "$url"
-E
+  echo "\"http:$name\" = { version = \"$version\", url = \"$origin/$path\"${options:+, $options} }" >> "$out/mise.toml"
 done < "$out/tools"
+: > "$out/mise.lock"
+(cd "$out" && time env MISE_LOCKFILE=1 MISE_YES=1 MISE_TRUSTED_CONFIG_PATHS="$out" \
+  "$RUNNER_TEMP/mise/$MISE" lock --platform linux-x64 2>&1 | tail -3)
+sed -i -e "s#https://github.com/#$route/github/_token/on/#" -e "s#https://nodejs.org/dist/#$route/node/_token/on/#" "$out/mise.toml" "$out/mise.lock"
 rm -r "$out/dl"
+cat "$out/mise.lock" | head -40
 chmod -R a+rX "$out"

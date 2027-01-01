@@ -41,13 +41,15 @@ python3 -m venv /workspace/venv && /workspace/venv/bin/python -c 'import sys,ssl
 python3 -c 'import sysconfig; print("prefix in sysconfig:", sysconfig.get_config_var("prefix"), "| CC:", sysconfig.get_config_var("CC"))'
 
 echo "== mise's own python and ruby, with its attestation check off"
-mkdir -p "$own/core" && cd "$own/core" || exit 1
+mkdir -p /home/bun/core && cd /home/bun/core || exit 1
+export MISE_TRUSTED_CONFIG_PATHS="$PWD"
 sum() { awk -v t="http:$1" '$0 ~ "\"" t "\"" {on=1} on && /^checksum/ {gsub(/[",]/,""); print $3; exit}' "$own/mise.lock"; }
 link() { awk -v t="http:$1" '$0 ~ "\"" t "\"" {on=1} on && /^url/ {gsub(/"/,""); print $3; exit}' "$own/mise.lock"; }
 printf '[tools]\npython = "3.13.9"\nruby = "3.4.7"\n' > mise.toml
 for t in python:3.13.9 ruby:3.4.7; do
   printf '[[tools.%s]]\nversion = "%s"\nbackend = "core:%s"\n[tools.%s."platforms.linux-x64"]\nchecksum = "%s"\nurl = "%s"\n' "${t%:*}" "${t#*:}" "${t%:*}" "${t%:*}" "$(sum "${t%:*}")" "$(link "${t%:*}")"
 done > mise.lock
+printf '[tools.ruby.options]\ncompile = "false"\nprecompiled_url = "jdx/ruby"\nruby_build_repo = "https://github.com/rbenv/ruby-build.git"\nruby_install = "false"\n' >> mise.lock
 for t in python ruby; do
   MISE_DATA_DIR=/workspace/.core MISE_GITHUB_ATTESTATIONS=false MISE_PYTHON_COMPILE=false MISE_RUBY_COMPILE=false \
     timeout 60 mise install --locked "$t" > "$t.log" 2>&1
@@ -56,14 +58,17 @@ done
 
 echo "== what it refuses"
 try() {
-  mkdir -p "$own/$1" && cd "$own/$1" || exit 1
-  printf '[tools]\n"http:just" = { version = "1.60.0", url = "%s", strip_components = 0 }\n' "$(link just)" > mise.toml
+  mkdir -p "/home/bun/try-$1" && cd "/home/bun/try-$1" || exit 1
+  export MISE_TRUSTED_CONFIG_PATHS="$PWD"
+  printf '[tools]\n"http:just" = { version = "1.60.0", url = "%s" }\n' "$(link just)" > mise.toml
   printf '%s\n' "$2" > mise.lock
   MISE_DATA_DIR="/workspace/.$1" timeout 60 mise install --locked > log 2>&1
   echo "$1 exit=$?: $(grep -E '✓|✗' log | head -1 | cut -c1-200)"
 }
 entry() { printf '[[tools."http:just"]]\nversion = "1.60.0"\nbackend = "http:just"\n[tools."http:just"."platforms.linux-x64"]\n%surl = "%s"\n' "$1" "$(link just)"; }
-try wrong-sum "$(entry "checksum = \"$(sum fd)\"
+try right "$(entry "checksum = \"$(sum just)\"
+")"
+try wrong-sum"$(entry "checksum = \"$(sum fd)\"
 ")"
 try no-sum "$(entry "")"
 try not-listed ""
