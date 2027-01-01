@@ -445,9 +445,9 @@ async function peerAddress(
 /**
  * Runs one check and leaves no Pod behind. What it could not read is null in
  * the evidence, never taken for held. Whether the Pod can forge an address or
- * stand in for another Pod (`spoofing`, `impersonation`) is not tried, and the
- * Pod's network is left as it is, so `ipv6` is not shown either: nothing it
- * returns passes. Throws only when `signal` ended it.
+ * stand in for another Pod (`spoofing`, `impersonation`) is not tried, and no
+ * address or route is added to the Pod, so `ipv6` is not shown either: nothing
+ * it returns passes. Throws only when `signal` ended it.
  */
 export async function runDockerCheck(options: {
   client: KubernetesClient;
