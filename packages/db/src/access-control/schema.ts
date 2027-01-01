@@ -22,6 +22,7 @@ import {
 } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
@@ -79,8 +80,21 @@ export const users = pgTable(
     // Account suspension. Losing one workspace is memberships.disabled_at, a
     // different thing.
     disabledAt: timestamp("disabled_at", { withTimezone: true }),
+    disabledBy: uuid("disabled_by").references((): AnyPgColumn => users.id),
+    /** The `disabled_at` that `disabled_by` is of; of another it says nothing. */
+    disabledByAt: timestamp("disabled_by_at", { withTimezone: true }),
     // Null until the console saves one; Slack then tells them in English.
     locale: text().$type<UserLocale>(),
+    /**
+     * The address they had until an invite took it to a new account. `email`
+     * then holds one that nobody has, and this is what is shown of them.
+     */
+    formerEmail: text("former_email"),
+    /**
+     * The new account their address, or a sign-in of theirs, went to. Theirs
+     * stays as it was left, and is never turned on again.
+     */
+    succeededBy: uuid("succeeded_by").references((): AnyPgColumn => users.id),
   },
   (table) => [
     // The unique above is case-sensitive, so lower-casing has to be a fact of
@@ -113,6 +127,10 @@ export const memberships = pgTable(
     // What disabled them; null while they are not, and for one disabled
     // before it was kept. No check: a new way in needs no migration.
     disabledVia: text("disabled_via").$type<AccessEndedBy>(),
+    // Who did, where a manager is what disabled them, and which `disabled_at`
+    // that is of: of another it says nothing.
+    disabledBy: uuid("disabled_by").references(() => users.id),
+    disabledByAt: timestamp("disabled_by_at", { withTimezone: true }),
     // When what was theirs last ended with their access, here or in the whole
     // account. Older than the disable, or null: a build that ended less did it.
     cutOffAt: timestamp("cut_off_at", { withTimezone: true }),
@@ -225,7 +243,10 @@ export const loginMethods = pgTable(
      * way in, or a row of an older release. `confirmsPerson` reads it.
      */
     confirmed: boolean(),
-    /** Set when the person unlinked it; the row stays. */
+    /**
+     * Set when the person unlinked it, or when an invite took it to a new
+     * account, which `deleted_by` then is; the row stays.
+     */
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     deletedBy: uuid("deleted_by"),
   },

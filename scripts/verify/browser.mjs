@@ -443,7 +443,11 @@ switch (cmd) {
     );
     await fill("input[name=password]", c.password);
     await fill("input[name=workspace_name]", "Verify");
-    await fill("input[name=workspace_slug]", "verify");
+    // Asked for by consoles up to v0.9.
+    if (
+      await evaluate("!!document.querySelector('input[name=workspace_slug]')")
+    )
+      await fill("input[name=workspace_slug]", "verify");
     await submit();
     console.log(
       `bootstrap ${args[0]} -> ${await here()} | ${await evaluate(
