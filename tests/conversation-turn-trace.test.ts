@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +8,12 @@ import {
   conversationRuntimeTurnSchema,
   type TraceContentMode,
 } from "@werft-ai/contracts";
-import { conversationTurnTraceId, SPAN_NAMES } from "@werft-ai/observability";
+import {
+  conversationTurnTraceId,
+  formatTraceparent,
+  SPAN_NAMES,
+  type SpanContext,
+} from "@werft-ai/observability";
 import type {
   AgentRun,
   RuntimeEvent,
@@ -110,18 +116,26 @@ function scripted(events: RuntimeEvent[]): RuntimeModule {
 }
 
 /** Runs one turn whose model names a tool with both of the turn's bearers. */
-async function traced(contentMode: TraceContentMode) {
+async function traced(contentMode: TraceContentMode | "off") {
   const runtimeBearer = `runtime-${crypto.randomUUID()}`;
   const providerBearer = `provider-${crypto.randomUUID()}`;
   const lease = newLease();
   const table = new TurnTable();
-  const row = table.add(lease);
-  const telemetry: ClaimTelemetry = {
-    enabled: true,
-    ingest_url: "http://ingest.test",
-    content_mode: contentMode,
-    content_max_bytes: 4_096,
+  const event: SpanContext = {
+    traceId: randomBytes(16).toString("hex"),
+    spanId: randomBytes(8).toString("hex"),
+    sampled: true,
   };
+  const row = table.add(lease, { traceContext: formatTraceparent(event) });
+  const telemetry: ClaimTelemetry =
+    contentMode === "off"
+      ? { enabled: false }
+      : {
+          enabled: true,
+          ingest_url: "http://ingest.test",
+          content_mode: contentMode,
+          content_max_bytes: 4_096,
+        };
   const turn = conversationRuntimeTurnSchema.parse({
     turn_id: lease.turnId,
     lease_id: lease.leaseId,
@@ -192,6 +206,7 @@ async function traced(contentMode: TraceContentMode) {
   await Bun.sleep(10);
   return {
     lease,
+    event,
     result,
     posted,
     forwarded: sink.sent,
@@ -201,7 +216,8 @@ async function traced(contentMode: TraceContentMode) {
 }
 
 test("a turn's spans reach the listener under its lease and are forwarded as one trace", async () => {
-  const { lease, result, posted, forwarded, drops } = await traced("metadata");
+  const { lease, event, result, posted, forwarded, drops } =
+    await traced("metadata");
   expect(result).toMatchObject({ outcome: "completed", text: ANSWER });
   expect(posted.map(({ status }) => status)).not.toEqual([]);
   expect(new Set(posted.map(({ status }) => status))).toEqual(new Set([200]));
@@ -221,7 +237,20 @@ test("a turn's spans reach the listener under its lease and are forwarded as one
   for (const span of forwarded) {
     expect(span.attributes["werft.conversation_turn_id"]).toBe(lease.turnId);
     if (span !== rootSpan) expect(span.parentSpanId).toBe(rootSpan?.spanId);
+    // The answer, and none of its parts, follows from the Slack event.
+    expect(span.links).toEqual(
+      span === rootSpan
+        ? [{ traceId: event.traceId, spanId: event.spanId, attributes: {} }]
+        : [],
+    );
   }
+});
+
+test("with monitoring off a turn answers the same and sends nothing", async () => {
+  const { result, posted, forwarded } = await traced("off");
+  expect(result).toMatchObject({ outcome: "completed", text: ANSWER });
+  expect(posted).toEqual([]);
+  expect(forwarded).toEqual([]);
 });
 
 test("[보안] what was asked and answered goes no further than the listener, though the worker sends it", async () => {

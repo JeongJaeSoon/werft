@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   type IngestSizes,
   type LogRecord,
@@ -925,6 +925,38 @@ describe("conversation runtime lane", () => {
       traceId: TURN_TRACE,
       spanId: "00000000000000ff",
     });
+  });
+
+  test("the turn's own span is linked to the Slack event its row names, its children and a turn of none are not", async () => {
+    const event = {
+      traceId: randomBytes(16).toString("hex"),
+      spanId: "a1".repeat(8),
+    };
+    const asked = lane({
+      traceContext: `00-${event.traceId}-${event.spanId}-01`,
+    });
+    await asked.send(
+      batch(
+        { traceId: asked.trace },
+        { traceId: asked.trace, parentSpanId: "00000000000000aa" },
+      ),
+    );
+    await asked.flush();
+    const sent = { traceId: TURN_TRACE, spanId: "00000000000000ff" };
+    expect(asked.sink.sent.map(({ links }) => links)).toEqual([
+      [
+        { ...sent, attributes: {} },
+        { ...event, attributes: {} },
+      ],
+      [{ ...sent, attributes: {} }],
+    ]);
+
+    for (const traceContext of [null, "not a traceparent"]) {
+      const other = lane({ traceContext });
+      await other.send(batch({ traceId: other.trace }));
+      await other.flush();
+      expect(other.sink.sent.map(({ links }) => links.length)).toEqual([1]);
+    }
   });
 
   test("A19 child spans of the turn's trace are taken with no content", async () => {

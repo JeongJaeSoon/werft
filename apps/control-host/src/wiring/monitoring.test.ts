@@ -76,6 +76,7 @@ async function placeOf(
         held: true,
         lostForMs: 0,
         leaseExpired: false,
+        traceContext: null,
       }),
     },
     graceMs: 0,

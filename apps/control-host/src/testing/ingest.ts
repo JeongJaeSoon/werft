@@ -154,6 +154,7 @@ export interface TurnRow {
   readonly workspaceId: string;
   readonly agentId: string;
   readonly conversationId: ConversationId;
+  readonly traceContext: string | null;
 }
 
 /**
@@ -177,6 +178,7 @@ export class TurnTable implements ConversationTurnHolders {
       workspaceId: randomUUID(),
       agentId: randomUUID(),
       conversationId: randomUUID() as ConversationId,
+      traceContext: null,
       ...row,
     };
     this.rows.set(lease.turnId.toLowerCase(), added);
@@ -207,6 +209,7 @@ export class TurnTable implements ConversationTurnHolders {
       workspaceId: row.workspaceId,
       agentId: row.agentId,
       conversationId: row.conversationId,
+      traceContext: row.traceContext,
     };
   }
 }
