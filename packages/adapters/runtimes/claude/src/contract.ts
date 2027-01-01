@@ -410,6 +410,7 @@ export class ClaudeAgentRuntime implements AgentRuntime {
     const { precheckTool, endsTurn, commandEnded, toolRan } = this.deps;
     const {
       allowRules,
+      allowRulesLeftOut,
       privateRepositories,
       repositoryEnvironments,
       takeNotes,
@@ -424,6 +425,7 @@ export class ClaudeAgentRuntime implements AgentRuntime {
             : { repositoryEnvironments }),
           ...(takeNotes === undefined ? {} : { takeNotes }),
           ...(allowRules === undefined ? {} : { allowRules }),
+          ...(allowRulesLeftOut === undefined ? {} : { allowRulesLeftOut }),
           ...(privateRepositories === undefined ? {} : { privateRepositories }),
           ...(endsTurn === undefined ? {} : { endsTurn }),
           ...(commandEnded === undefined ? {} : { commandEnded }),

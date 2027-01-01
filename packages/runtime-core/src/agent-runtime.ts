@@ -383,6 +383,8 @@ export type RuntimeStart = {
    * nothing is.
    */
   allowRules?: () => Promise<readonly string[]>;
+  /** How many of those had no room and were not handed over, when that changes. */
+  allowRulesLeftOut?: (count: number) => void;
   /**
    * Asked as each input starts and after the agent attached a repository: the
    * repositories (`<host>/<owner>/<name>`) GitHub now says are private. What

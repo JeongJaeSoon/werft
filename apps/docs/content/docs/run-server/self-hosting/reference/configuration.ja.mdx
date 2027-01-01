@@ -112,7 +112,7 @@ scheduler が worker コンテナを作るときに読みます。user、パス�
 | `WORKER_PIDS_LIMIT` | `512` | worker 一つが起動できる PID の数。worker ログの `worker.git.short_of_resources` で `processes_refused` が 1 以上なら、この値に達しているので上げる |
 | `EXECUTION_DOCKER_USER` | `1000:1000` | 数値 `uid[:gid]`（`0` 禁止、`/workspace` 所有者と一致） |
 | `EXECUTION_DOCKER_HOME_DIR` | `/home/worker` | tmpfs HOME の絶対パス |
-| `EXECUTION_DOCKER_WORKSPACE_DIR` | `/workspace` | セッション volume マウント先（worker へは `WORKER_WORKSPACE_DIR`） |
+| `EXECUTION_DOCKER_WORKSPACE_DIR` | `/workspace` | セッション volume マウント先（worker へは `WORKER_WORKSPACE_DIR`）。このパスや HOME が長いと、上限まで書いた[オートモードの許可ルール](/agents/permissions#allow-rules)が入りきらないことがある。worker ログの `worker.allow_rules.left_out` の `left_out` が、適用されなかったルールの数 |
 | `EXECUTION_DOCKER_TMPFS_SIZE_MB` | `256` | HOME と `/tmp` 各 tmpfs のサイズ（MiB） |
 | `EXECUTION_NETWORK_LIMIT` | なし | Docker daemon 一つに同時に置く worker ネットワークの数 |
 | `EXECUTION_DOCKER_COMMAND` | なし | テスト用の entrypoint 上書きコマンド |

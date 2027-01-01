@@ -182,7 +182,10 @@ export class WorkerStartup {
     > &
       Pick<
         RuntimeStart,
-        "allowRules" | "privateRepositories" | "repositoryEnvironments"
+        | "allowRules"
+        | "allowRulesLeftOut"
+        | "privateRepositories"
+        | "repositoryEnvironments"
       >
   > {
     const { gateway, engineTelemetry } = this.deps.options;
@@ -220,6 +223,14 @@ export class WorkerStartup {
         : {
             allowRules: async () =>
               (await written({ ...this.deps.scope })).rules,
+            // Their number alone: the rules are the owners' own words.
+            allowRulesLeftOut: (count: number) => {
+              if (count > 0)
+                this.deps.logger.warn("worker.allow_rules.left_out", {
+                  left_out: count,
+                  reason: "no_room",
+                });
+            },
           }),
       ...(known === undefined
         ? {}

@@ -371,6 +371,7 @@ export class ClaudeSdkRuntime {
           ),
         { allowRules, privateRepositories },
         (told) => sdkQuery.applyFlagSettings({ autoMode: told }),
+        hooks.allowRulesLeftOut,
       );
       options.hooks = {
         ...options.hooks,

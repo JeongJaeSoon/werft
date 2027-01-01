@@ -76,10 +76,16 @@ async function session(options: {
   /** With the platform's longer rules. */
   judgesEveryTool?: true;
   onCall?: (turn: number, call: Call) => void;
+  allowRulesLeftOut?: (count: number) => void;
+  /** Begins the name of the folder all the others are in. */
+  prefix?: string;
 }) {
-  const { turns, prepare, privateRepositories } = options;
-  // A long path here would take the room a session's `/workspace` leaves.
-  isolated = await createIsolatedWorkspace({ parent: "/tmp", prefix: "w" });
+  const { turns, prepare, privateRepositories, allowRulesLeftOut } = options;
+  // A long path here would take the room a session's own leaves.
+  isolated = await createIsolatedWorkspace({
+    parent: "/tmp",
+    prefix: options.prefix ?? "w",
+  });
   const { home, workspace } = isolated;
   const attachments = join(isolated.root, ATTACHMENTS);
   await mkdir(attachments);
@@ -172,6 +178,7 @@ async function session(options: {
         return { behavior: "deny", message: "A person said no" };
       },
       allowRules: () => options.allowRules(turn),
+      ...(allowRulesLeftOut === undefined ? {} : { allowRulesLeftOut }),
       ...(privateRepositories === undefined ? {} : { privateRepositories }),
     },
   );
@@ -384,10 +391,11 @@ const MANY_TOOLS = Array.from(
   (_, i) => `mcp__werft__tool_of_a_name_${i + 10}`,
 );
 
+// The longer folders of the two backends, which the same test takes from them.
 const SESSION = {
-  cwd: "/workspace",
-  claudeConfigDir: "/home/bun/.claude",
-  readableDirectories: [`/home/bun/${ATTACHMENTS}`],
+  cwd: "/workspace/repo",
+  claudeConfigDir: "/home/worker/.claude",
+  readableDirectories: [`/home/worker/${ATTACHMENTS}`],
 };
 type Folders = typeof SESSION;
 const sizeAt = (folders: Folders, autoMode = {}) =>
@@ -507,3 +515,33 @@ describe("both places full, every tool allowed by name", () => {
     }, 60_000);
   }
 });
+
+test("[보안] in folders with long paths it is the owners' rules that have no room, told by their number, and every rule that refuses or asks is sent", async () => {
+  const written = bothFull("가", 50);
+  const left: number[] = [];
+  const { contexts, results, workspace } = await session({
+    turns: [[bash("hostname")], [bash("hostname")], [bash("hostname")]],
+    allowRules: async (turn) => (turn === 0 ? [] : written),
+    allowRulesLeftOut: (count) => left.push(count),
+    prefix: `w${"x".repeat(40)}`,
+    servedTools: MANY_TOOLS,
+    judgesEveryTool: true,
+  });
+  const own = workspaceRules(workspace, { auto: true });
+  const without = contexts[0]?.context?.rules;
+  expect(without?.ask).toHaveLength(own.ask.length);
+  expect(without?.deny.length).toBeGreaterThanOrEqual(own.deny.length);
+  expect(contexts).toHaveLength(6);
+  for (const { context, turn } of contexts) {
+    expect(context?.rules).toEqual(without as Context["rules"]);
+    if (turn === 0) continue;
+    const told = ownersIn(context) ?? [];
+    expect(told.length).toBeGreaterThan(0);
+    expect(told.length).toBeLessThan(written.length);
+    expect(told).toEqual(written.filter((rule) => told.includes(rule)));
+    // Once, though two turns began without them.
+    expect(left).toEqual([written.length - told.length]);
+  }
+  expect(results.size).toBe(3);
+  for (const result of results.values()) expect(result).not.toMatch(/denied/);
+}, 60_000);

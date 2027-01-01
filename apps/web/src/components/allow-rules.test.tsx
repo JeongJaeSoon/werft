@@ -173,19 +173,19 @@ describe.each([
     );
   });
 
-  test("모두 더해 1,300자까지 저장하고, 넘으면 막고 몇 자를 줄일지 말한다", async () => {
+  test("모두 더해 1,200자까지 저장하고, 넘으면 막고 몇 자를 줄일지 말한다", async () => {
     const { state, routes } = rulesServer(["가".repeat(1_000)]);
     renderAt(place.page, routes);
     const { user, dialog, field, submit } = await openForm(await section());
-    fireEvent.change(field, { target: { value: "나".repeat(312) } });
+    fireEvent.change(field, { target: { value: "나".repeat(212) } });
     within(dialog).getByText(
-      "규칙을 모두 더해 1,300자까지라서 여기에는 300자까지 적을 수 있습니다. 12자를 줄이세요.",
+      "규칙을 모두 더해 1,200자까지라서 여기에는 200자까지 적을 수 있습니다. 12자를 줄이세요.",
     );
     expect(submit.hasAttribute("aria-disabled")).toBe(true);
-    fireEvent.change(field, { target: { value: "나".repeat(300) } });
+    fireEvent.change(field, { target: { value: "나".repeat(200) } });
     await user.click(submit);
     await waitFor(() =>
-      expect(state.writes).toEqual([["POST", "나".repeat(300)]]),
+      expect(state.writes).toEqual([["POST", "나".repeat(200)]]),
     );
   });
 

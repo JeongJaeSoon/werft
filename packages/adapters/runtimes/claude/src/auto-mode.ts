@@ -100,11 +100,14 @@ export function liveAutoMode(
   room: number,
   read: { allowRules: Read; privateRepositories: Read },
   apply: (autoMode: typeof PLATFORM_AUTO_MODE) => Promise<void>,
+  /** Called as the number of allow rules with no room changes. */
+  leftOut: (count: number) => void = () => {},
 ) {
   const asked = async (source: Read) =>
     (await source?.().catch(() => undefined)) ?? [];
   let written: readonly string[] = [];
   let told = "[[],[]]";
+  let without = 0;
   const tell = async () => {
     let left = room;
     const allow = written.filter((rule) => {
@@ -113,6 +116,10 @@ export function liveAutoMode(
       left -= size;
       return true;
     });
+    if (written.length - allow.length !== without) {
+      without = written.length - allow.length;
+      leftOut(without);
+    }
     left -= sentSize(privateRepositories("")) + 1;
     const listed = (await asked(read.privateRepositories))
       .map((name) => `\`${name}\``)

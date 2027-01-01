@@ -122,6 +122,7 @@ export type RuntimeLaunch = RuntimeResumePlan & {
   repositoryEnvironments?: RuntimeStart["repositoryEnvironments"];
   takeNotes?: RuntimeStart["takeNotes"];
   allowRules?: RuntimeStart["allowRules"];
+  allowRulesLeftOut?: RuntimeStart["allowRulesLeftOut"];
   privateRepositories?: RuntimeStart["privateRepositories"];
   /** The claim's; absent is a session with a repository. */
   workspace?: WorkspaceDescriptor;

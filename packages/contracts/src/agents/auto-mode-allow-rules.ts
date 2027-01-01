@@ -10,12 +10,12 @@ import {
 /**
  * What the rules of one place, a workspace or an agent, may take. Both places
  * full have to fit beside the engine's other rules (`RULES_SIZE` in the Claude
- * runtime, held by `judged-groups.integration.test.ts`). `total` is the one to
+ * runtime, held by `tests/allow-rules-size.test.ts`). `total` is the one to
  * change when there is room for more.
  */
 export const AUTO_MODE_ALLOW_RULE_LIMITS = {
   rule: 1_024,
-  total: 1_300,
+  total: 1_200,
   count: 50,
 } as const;
 

@@ -648,6 +648,51 @@ describe("WorkerHost over a run that implements the contract itself", () => {
     expect(asked).toEqual([underTurn, underTurn, underTurn]);
   });
 
+  test("the owners' allow rules that had no room are one line of the log, which has their number and none of their words", async () => {
+    const run = new ScriptedRun();
+    const gateway = new FakeWorkerGateway();
+    const rules = ["Deploys to staging are allowed.", "Previews may go."];
+    const lines: string[] = [];
+    let launched: RuntimeLaunch | undefined;
+    run.onSend = async (sent) => {
+      await launched?.allowRules?.();
+      launched?.allowRulesLeftOut?.(2);
+      // They have room again.
+      launched?.allowRulesLeftOut?.(0);
+      finish(run, sent);
+    };
+    const worker = new WorkerHost({
+      checkpoints: unwiredCheckpoints,
+      execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
+      gateway: Object.assign(gateway, { allowRules: async () => ({ rules }) }),
+      logger: createConsoleLogger({
+        format: "json",
+        write: (line) => lines.push(line),
+      }),
+      runtimes: {
+        launcherFor: () => ({
+          start: (launch) => {
+            launched = launch;
+            return run;
+          },
+        }),
+      },
+      timeouts,
+      workspace: noWorkspace,
+    });
+    gateway.enqueue("hello");
+    await worker.runLoop();
+    const told = lines.filter((line) => line.includes("allow_rules"));
+    expect(told.map((line) => JSON.parse(line))).toEqual([
+      expect.objectContaining({
+        level: "warn",
+        event: "worker.allow_rules.left_out",
+        fields: { left_out: 2, reason: "no_room" },
+      }),
+    ]);
+    for (const rule of rules) expect(lines.join()).not.toContain(rule);
+  });
+
   test("hands the engine routes to the claim's repositories and their Go modules before the run starts; a failed or empty route write is only logged and names no Go module", async () => {
     const access = { kind: "egress_token" as const, token: "wek_routes" };
     const workspace = {

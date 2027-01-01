@@ -524,6 +524,9 @@ export function runtimeStart(
     ...(launch.allowRules === undefined
       ? {}
       : { allowRules: launch.allowRules }),
+    ...(launch.allowRulesLeftOut === undefined
+      ? {}
+      : { allowRulesLeftOut: launch.allowRulesLeftOut }),
     ...(launch.privateRepositories === undefined
       ? {}
       : { privateRepositories: launch.privateRepositories }),
