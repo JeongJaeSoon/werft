@@ -20,10 +20,13 @@ import {
   NativeSelect,
   NativeSelectOption,
   Page,
+  SettingRow,
+  SettingsSection,
+  Text,
 } from "@werft-ai/ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { agentsQuery, scopedKey } from "../api/queries.ts";
-import { useHasPermission } from "../auth/guard.tsx";
+import { useHasPermission, useMe, useWithheldReason } from "../auth/guard.tsx";
 import {
   CursorListFailure,
   LIST_READ,
@@ -31,18 +34,18 @@ import {
   useCursorPage,
   useListFrom,
 } from "../components/list-pages.tsx";
-import { LoadFailure } from "../components/load-failure.tsx";
+import { failedRead, LoadFailure } from "../components/load-failure.tsx";
+import { LockedNote } from "../components/locked-note.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { useSentPress } from "../components/sent-press.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
+import { ToastProvider } from "../components/toast.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
-import {
-  AuditExportLine,
-  installationConfigQuery,
-} from "./audit-export-status.tsx";
+import { installationConfigQuery } from "./audit-export-status.tsx";
 import { AuditTable } from "./audit-log-table.tsx";
 import { AuditRetention } from "./audit-retention.tsx";
 import { AuditTabs, CATEGORY } from "./audit-view.tsx";
+import { LimitRow } from "./execution-limits.tsx";
 
 // The contract's; the web takes contracts as types only, so a test pins it.
 export const AUDIT_EXPORT_MEDIA_TYPE = "application/x-ndjson";
@@ -267,11 +270,15 @@ export function AuditLogScreen() {
   const reads = useHasPermission("audit_log.read");
   const manages = useHasPermission("workspace.manage");
   const { client } = useWerft();
-  // Failed or not answered yet, the page only says nothing of the copy.
-  const exporting = useQuery({
+  const days = useMe()?.workspace?.settings.audit_retention_days;
+  const copyId = useId();
+  const withheld = useWithheldReason("installation.settings.manage");
+  const settings = useQuery({
     ...installationConfigQuery(client),
-    enabled: useHasPermission("installation.settings.manage"),
-  }).data?.audit_export;
+    enabled: withheld === undefined,
+  });
+  const config = settings.data;
+  const exporting = config?.audit_export;
   if (!reads && !manages) return <StatusScreen kind="not-found" />;
   return (
     <Page
@@ -280,24 +287,54 @@ export function AuditLogScreen() {
     >
       <AuditTabs view={false} />
       <div className="flex flex-col gap-3">
-        <AuditRetention
-          copied={
-            exporting?.state === "running" &&
-            exporting.last_uploaded_at !== null &&
-            !exporting.reading_earlier_rows
-          }
-          onOutcome={setOutcome}
-        />
-        {/* Off or not to be had, it is the settings page's to say. */}
-        {exporting && exporting.state !== "unavailable" ? (
-          <AuditExportLine status={exporting} />
-        ) : null}
-        <OutcomeLine outcome={outcome} />
+        {days === undefined ? null : (
+          <Text variant="meta">
+            {t("auditLog.retention", { days: String(days) })}
+          </Text>
+        )}
         {/* Another link opens the list afresh with its own filters. */}
         {reads ? (
           <AuditLog key={JSON.stringify(search)} search={search} />
         ) : null}
       </div>
+      <ToastProvider dismissLabel={t("common.dismiss")}>
+        <SettingsSection
+          title={t("auditLog.keeping")}
+          rows={
+            <>
+              <AuditRetention
+                copied={
+                  exporting?.state === "running" &&
+                  exporting.last_uploaded_at !== null &&
+                  !exporting.reading_earlier_rows
+                }
+                onOutcome={setOutcome}
+              />
+              {withheld ? (
+                // Its value is only for who may change it.
+                <SettingRow
+                  title={t("limits.auditExport.title")}
+                  description={t("limits.auditExport.hint")}
+                  meta={<LockedNote id={copyId} reason={withheld} />}
+                />
+              ) : config && exporting ? (
+                <LimitRow name="auditExport" config={config} />
+              ) : failedRead(settings) ? (
+                <SettingRow
+                  title={t("limits.auditExport.title")}
+                  meta={
+                    <LoadFailure
+                      error={settings.error}
+                      onRetry={() => void settings.refetch()}
+                    />
+                  }
+                />
+              ) : null}
+            </>
+          }
+          result={<OutcomeLine outcome={outcome} />}
+        />
+      </ToastProvider>
     </Page>
   );
 }
@@ -445,9 +482,13 @@ function AuditLog({ search }: { search: AuditLogSearch }) {
             rows={listed.items}
             people={personOf}
             agents={agentNameOf}
+            foot={
+              <>
+                <CursorListFailure list={pages} />
+                <ListPagination list={listed} />
+              </>
+            }
           />
-          <CursorListFailure list={pages} />
-          <ListPagination list={listed} />
         </div>
       )}
     </div>

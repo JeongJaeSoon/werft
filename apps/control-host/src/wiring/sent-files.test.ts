@@ -16,6 +16,7 @@ import {
   type SentFileFound,
   type SessionId,
   scopesForRole,
+  TURN_FILE_MAX_BYTES,
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
@@ -376,6 +377,7 @@ async function send(at: Work, paths: string[]) {
     { readOutputs: () => Promise.reject(new Error("not read here")) },
     {
       stream: async () => undefined,
+      head: async () => undefined,
       putImmutable: () => Promise.reject(new Error("not kept here")),
     },
   ).tool;
@@ -405,22 +407,29 @@ async function answered(
     check = true,
     revision,
     asked,
+    checkpoint = true,
+    locale = "ko",
   }: {
     sequence?: number;
     check?: boolean;
     revision?: number;
+    /** False for a turn that left work in the background. */
+    checkpoint?: boolean;
+    locale?: string;
     /** The message the answer came of. */
     asked?: { team_id: string; channel_id: string; ts: string };
   } = {},
 ) {
   expect(await files().pick(at, Object.keys(found))).toBe("picked");
-  await client.query(
-    `INSERT INTO checkpoints (session_id, revision, manifest_ref,
-       manifest_sha256, turn_id)
-     SELECT session_id, $2, 'manifest', 'made-up', id FROM turns
-     WHERE session_id = $1 AND sequence = $2`,
-    [at.sessionId, sequence],
-  );
+  if (checkpoint) {
+    await client.query(
+      `INSERT INTO checkpoints (session_id, revision, manifest_ref,
+         manifest_sha256, turn_id)
+       SELECT session_id, $2, 'manifest', 'made-up', id FROM turns
+       WHERE session_id = $1 AND sequence = $2`,
+      [at.sessionId, sequence],
+    );
+  }
   await client.query(
     `UPDATE turns SET status = 'completed', ended_at = now()
      WHERE session_id = $1 AND sequence = $2`,
@@ -439,7 +448,7 @@ async function answered(
       INSTALL,
       at.channel,
       at.thread,
-      JSON.stringify({ text: "Here is the report.", locale: "ko" }),
+      JSON.stringify({ text: "Here is the report.", locale }),
       `reply:${at.link}:${sequence}`,
       at.sessionId,
       at.link,
@@ -455,12 +464,14 @@ async function checked(
   sequence = 1,
   revision = sequence,
 ) {
+  const made = new Map<string, Uint8Array>();
   const outputs = Object.entries(found).flatMap(([path, what]): object[] => {
     if (what === "missing") return [];
     if (what === "too_large") return [{ path, bytes: 1, omitted: "too_large" }];
     const bytes = new TextEncoder().encode(`${path} of turn ${sequence}`);
     const key = `${at.sessionId}/${sequence}/${path}`;
     objects.set(key, bytes);
+    made.set(path, bytes);
     return [
       {
         path,
@@ -481,6 +492,10 @@ async function checked(
         const bytes = objects.get(key);
         return bytes && new Blob([Buffer.from(bytes)]).stream();
       },
+      head: async (key) => {
+        const bytes = objects.get(key);
+        return bytes && { bytes: bytes.byteLength, version: "v1" };
+      },
       putImmutable: async (key, body) => {
         if (objects.has(key)) return { outcome: "duplicate" };
         if (body instanceof Uint8Array) throw new Error("a whole body");
@@ -492,7 +507,17 @@ async function checked(
     },
   });
   const ran = { ...at, turn: sequence };
-  const toCheck = await gateway.toCheck(ran);
+  const { files: kept, unsaved } = await gateway.toCheck(ran);
+  // As the worker does for a turn without a checkpoint.
+  const saved = unsaved?.map(({ id, path, key }) => {
+    const bytes = made.get(path);
+    if (bytes === undefined) {
+      return { id, left_out: found[path] as "missing" | "too_large" };
+    }
+    objects.set(key, bytes);
+    return { id, sha256: createHash("sha256").update(bytes).digest("hex") };
+  });
+  const toCheck = saved === undefined ? kept : await gateway.saved(ran, saved);
   await gateway.checked(
     ran,
     toCheck.map(({ id, path }) => ({
@@ -568,6 +593,13 @@ async function settle(rounds = 4) {
   }
 }
 
+/** The words of the rows that wait to go. */
+const waiting = async () =>
+  (
+    await client.query<{ text: string }>(
+      "SELECT body->>'text' AS text FROM slack_outbox WHERE status = 'pending'",
+    )
+  ).rows.map(({ text }) => text);
 const methods = () => seen.map(({ method }) => method);
 const posts = () =>
   seen
@@ -647,7 +679,182 @@ describe("files an agent picked for its answer", () => {
     expect(methods()).toEqual(["chat.postMessage"]);
   }, 20_000);
 
-  test("[보안] that hold a value or could not be checked stay out, told by number alone", async () => {
+  test("go as well when the turn left work in the background", async () => {
+    const at = await work();
+    await answered(
+      at,
+      {
+        "out/api.yaml": "clear",
+        "out/locked.zip": "unchecked",
+        "out/keys.env": "secret",
+        "out/gone.csv": "missing",
+      },
+      { checkpoint: false },
+    );
+    await settle();
+    expect(shown().map(({ files: posted }) => posted)).toEqual([
+      [{ id: "F0", title: "api.yaml" }],
+    ]);
+    expect(await kept(at)).toEqual([
+      { path: "out/locked.zip", reason: "unchecked" },
+      { path: "out/keys.env", reason: "secret" },
+      { path: "out/gone.csv", reason: "missing" },
+    ]);
+  });
+
+  test("[보안] whose stored bytes are others, or too many, are not given to check", async () => {
+    const at = await work();
+    await answered(
+      at,
+      { "out/a.csv": "clear", "out/b.csv": "clear", "out/c.csv": "clear" },
+      { checkpoint: false, check: false },
+    );
+    const sha256 = createHash("sha256").update("a").digest("hex");
+    const gateway = createWorkerSentFiles({
+      store: files(),
+      outputs: { readOutputs: () => Promise.reject(new Error("not read")) },
+      objects: {
+        stream: async () => undefined,
+        putImmutable: () => Promise.reject(new Error("the worker stores it")),
+        head: async (key) =>
+          key === unsaved?.[0]?.key
+            ? { bytes: 1, sha256: sha256.replace(/^./, "x") }
+            : key === unsaved?.[1]?.key
+              ? { bytes: TURN_FILE_MAX_BYTES + 1, sha256 }
+              : undefined,
+      },
+    });
+    const ran = { ...at, turn: 1 };
+    const { files: now, unsaved } = await gateway.toCheck(ran);
+    expect(now).toEqual([]);
+    expect(unsaved?.map(({ key }) => key)).toEqual(
+      unsaved?.map(
+        ({ id }) => `sessions/${at.sessionId}/handed-files/${id}`,
+      ) as string[],
+    );
+    expect(
+      await gateway.saved(
+        ran,
+        (unsaved ?? []).map(({ id }) => ({ id, sha256 })),
+      ),
+    ).toEqual([]);
+    await settle();
+    expect(shown()).toEqual([]);
+    expect((await kept(at)).map(({ reason }) => reason)).toEqual([
+      "unchecked",
+      "too_large",
+      "unchecked",
+    ]);
+  });
+
+  for (const [locale, head, ...why] of [
+    [
+      "ko",
+      "파일 2개는 Slack에 올리지 못했어요",
+      "`plan.csv`: 이름이나 내용에 비밀 값으로 보이는 것이 있어요",
+      "`locked.zip`: 비밀 값이 있는지 끝까지 확인하지 못했어요",
+    ],
+    [
+      "en",
+      "2 files could not be posted to Slack",
+      "`plan.csv`: its name or contents have what looks like a secret value",
+      "`locked.zip`: it could not be fully checked for secret values",
+    ],
+    [
+      "ja",
+      "ファイル2件はSlackに投稿できませんでした",
+      "`plan.csv`: 名前か内容に、シークレットと思われる値が含まれています",
+      "`locked.zip`: シークレットの値がないか、最後まで確認できませんでした",
+    ],
+  ] as const) {
+    test(`that stay out are named with why, in ${locale}`, async () => {
+      const at = await work();
+      await answered(
+        at,
+        { "out/plan.csv": "secret", "out/locked.zip": "unchecked" },
+        { locale },
+      );
+      await settle();
+      const [, line = "", ...more] = posts();
+      expect(more).toEqual([]);
+      for (const words of [head, ...why]) expect(line).toContain(words);
+    });
+  }
+
+  test("[보안] a name in the line is no markup", async () => {
+    const at = await work();
+    await answered(at, { "out/`<!channel> *b*.csv": "secret" });
+    await settle();
+    expect(posts()[1]).toContain("`'&lt;!channel&gt; *b*.csv`");
+  });
+
+  test("[보안] a name in the line stays on its line, and reads in its own order", async () => {
+    const at = await work();
+    await answered(at, { "out/plan\n\u202Evsc.exe": "secret" });
+    await settle();
+    expect(posts()[1]).toContain("`plan vsc.exe`");
+  });
+
+  test("[보안] are told by number alone once not all there may read the answer", async () => {
+    const at = await work(["C0PUB"]);
+    await answered(at, { "out/payroll-plan.csv": "secret" });
+    await pass();
+    slack.people.push("U0GUEST");
+    await createPostgresChannelMemberStore(db).forget(INSTALL, HERE);
+    await settle();
+    expect(posts()).toHaveLength(2);
+    expect(posts()[1]).toContain("파일 1개는 Slack에 올리지 못했어요");
+    expect(JSON.stringify(seen)).not.toContain("payroll");
+  });
+
+  test("[보안] are not named to who came after the line was queued", async () => {
+    const at = await work(["C0PUB"]);
+    await answered(at, { "out/payroll-plan.csv": "secret" });
+    await pass();
+    await step();
+    expect(await waiting()).toEqual([expect.stringContaining("payroll")]);
+    slack.people.push("U0GUEST");
+    await createPostgresChannelMemberStore(db).forget(INSTALL, HERE);
+    await settle();
+    expect(JSON.stringify(seen)).not.toContain("payroll");
+  });
+
+  test("[보안] are told by number alone in a thread that takes no more of the work's words", async () => {
+    const at = await work();
+    await answered(at, { "out/payroll-plan.csv": "secret" });
+    await pass();
+    await client.exec("UPDATE session_links SET muted = true");
+    await settle();
+    expect(posts()).toHaveLength(2);
+    expect(posts()[1]).toContain("파일 1개는 Slack에 올리지 못했어요");
+    expect(JSON.stringify(seen)).not.toContain("payroll");
+  });
+
+  test("[보안] are told by number alone when some were withheld, though all there may read the answer again", async () => {
+    const at = await work(["C0PUB"]);
+    const members = createPostgresChannelMemberStore(db);
+    await answered(at, {
+      "out/a.csv": "clear",
+      "out/payroll-plan.csv": "secret",
+    });
+    await pass();
+    await step();
+    slack.people.push("U0GUEST");
+    await members.forget(INSTALL, HERE);
+    await pass();
+    slack.people.pop();
+    await members.forget(INSTALL, HERE);
+    await settle();
+    expect(await kept(at)).toEqual([
+      { path: "out/a.csv", reason: "withheld" },
+      { path: "out/payroll-plan.csv", reason: "secret" },
+    ]);
+    expect(posts()).toHaveLength(2);
+    expect(posts()[1]).toContain("파일 2개는 Slack에 올리지 못했어요");
+    expect(JSON.stringify(seen)).not.toContain("payroll");
+  });
+
+  test("[보안] that hold a value or could not be checked stay out, and no log names them", async () => {
     const at = await work();
     await answered(at, {
       "out/ok.csv": "clear",
@@ -664,7 +871,6 @@ describe("files an agent picked for its answer", () => {
     expect(more).toEqual([]);
     expect(line).toContain("파일 4개는 Slack에 올리지 못했어요");
     expect(line).toContain(`https://werft.example/sessions/${at.sessionId}`);
-    expect(JSON.stringify(seen)).not.toMatch(/payroll|locked|huge|never-made/);
     expect(logged).not.toMatch(/payroll|locked|huge|never-made/);
     expect(await kept(at)).toEqual([
       { path: "out/payroll-plan.csv", reason: "secret" },
@@ -1170,6 +1376,16 @@ describe("a session no thread is told of", () => {
     expect(seen).toEqual([]);
   });
 
+  test("has them as well when the turn left work in the background", async () => {
+    const at = await alone();
+    await answered(at, found, { checkpoint: false });
+    expect(await under(at)).toEqual([
+      ["out/a.csv", "ready"],
+      ["out/big.zip", "too_large"],
+      ["out/gone.csv", "missing"],
+    ]);
+  });
+
   test("no longer waits for a file its worker never told of", async () => {
     const at = await alone();
     await answered(at, { "out/a.csv": "clear" }, { check: false });
@@ -1324,7 +1540,10 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
   };
 
   for (const [whose, { stop, reenable }] of Object.entries(stops)) {
+    // The workspace's stop is read and marked where the agent's is.
+    const again = whose === "workspace";
     for (const [when, bring] of Object.entries(TIMES)) {
+      if (again && when !== "while the post waited to go") continue;
       test(`an emergency stop of the ${whose} ${when}, and none goes once it ends`, async () => {
         const at = await work();
         await answered(at, FOUND);
@@ -1367,6 +1586,8 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
       });
     }
 
+    if (again) continue;
+
     test(`an emergency stop of the ${whose} between two files keeps the bytes of the second`, async () => {
       const at = await work();
       await answered(at, { "out/a.csv": "clear", "out/b.csv": "clear" });
@@ -1400,12 +1621,16 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
       ]);
     });
 
-    test.each([
-      ["neither", false, true, null],
-      ["the stop", true, true, "emergency_stopped"],
-      ["calls turned off", false, false, "channel_shared"],
-      ["both", true, false, "emergency_stopped"],
-    ] as const)(
+    test.each(
+      (
+        [
+          ["neither", false, true, null],
+          ["the stop", true, true, "emergency_stopped"],
+          ["calls turned off", false, false, "channel_shared"],
+          ["both", true, false, "emergency_stopped"],
+        ] as const
+      ).filter(([, stopped]) => stopped || whose === "agent"),
+    )(
       `in a shared channel, with %s of an emergency stop of the ${whose} and calls turned off there, an answer and its files go only with neither`,
       async (_name, stopped, on, code) => {
         await sharedBefore(true);
@@ -1559,23 +1784,46 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
     ]);
   });
 
+  const deleted = (asked: {
+    team_id: string;
+    channel_id: string;
+    ts: string;
+  }) =>
+    client.query(
+      `INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts,
+         deleted_at) VALUES ($1, $2, $3, $4, now())`,
+      [WORKSPACE, asked.team_id, asked.channel_id, asked.ts],
+    );
+
   for (const [when, bring] of Object.entries(TIMES)) {
     test(`the message that asked for them deleted ${when}`, async () => {
       const at = await work();
       const asked = { team_id: "T0SENT", channel_id: HERE, ts: at.thread };
-      await answered(at, { "out/a.csv": "clear" }, { asked });
-      await bring(() =>
-        client.query(
-          `INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts,
-             deleted_at) VALUES ($1, $2, $3, $4, now())`,
-          [WORKSPACE, asked.team_id, asked.channel_id, asked.ts],
-        ),
+      await answered(
+        at,
+        { "out/a.csv": "clear", "out/payroll.csv": "secret" },
+        { asked },
       );
+      await bring(() => deleted(asked));
       await settle();
       expect(shown()).toEqual([]);
       expect(posts()).toHaveLength(1);
+      expect(JSON.stringify(seen)).not.toContain("payroll");
     });
   }
+
+  test("the message that asked for them deleted while the line that names them waited to go", async () => {
+    const at = await work();
+    const asked = { team_id: "T0SENT", channel_id: HERE, ts: at.thread };
+    await answered(at, { "out/payroll.csv": "secret" }, { asked });
+    await pass();
+    await step();
+    expect(await waiting()).toEqual([expect.stringContaining("payroll")]);
+    await deleted(asked);
+    await settle();
+    expect(posts()).toHaveLength(1);
+    expect(JSON.stringify(seen)).not.toContain("payroll");
+  });
 });
 
 describe("files whose steps were cut short", () => {

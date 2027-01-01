@@ -149,7 +149,7 @@ describe("the Werft app in the Slack settings", () => {
 
   test("the app is not among the agents' apps, nor counted with them", async () => {
     open(NOT_INSTALLED);
-    const apps = await section("자동으로 만든 Slack 앱");
+    const apps = await section("에이전트 앱");
     expect(
       await apps.findByText("이 콘솔이 만든 Slack 앱이 아직 없습니다."),
     ).toBeTruthy();
@@ -350,7 +350,7 @@ describe("the Werft app in the Slack settings", () => {
 
   test("the notices it sends, whom to, and where the console says the same", async () => {
     open(CONNECTED);
-    const table = await screen.findByRole("table", { name: "보내는 알림" });
+    const table = await screen.findByRole("table", { name: "알림 종류" });
     expect(
       within(table)
         .getAllByRole("row")
@@ -434,9 +434,9 @@ describe("the Werft app in the Slack settings", () => {
     const { api } = open(CONNECTED, {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
-    await screen.findByRole("region", { name: "Slack" });
-    for (const name of ["Werft 알림", "보내는 알림"]) {
-      expect(screen.queryByRole("heading", { name })).toBeNull();
+    await screen.findByRole("heading", { level: 2, name: "채널" });
+    for (const name of ["Werft 알림", "알림 종류"]) {
+      expect(screen.queryByText(name)).toBeNull();
     }
     expect(screen.queryByRole("button", { name: "알림 연결 해제" })).toBeNull();
     expect(api.calls.filter((call) => call.path === APP)).toEqual([]);

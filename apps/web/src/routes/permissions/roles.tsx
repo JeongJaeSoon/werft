@@ -112,10 +112,12 @@ export function Roles({
   update,
   picked,
   onPick,
+  onWhole,
   attempt,
 }: EditProps & {
   readonly picked: Pick;
   readonly onPick: (next: Pick) => void;
+  readonly onWhole: () => void;
   /** How often a review was refused for a missing name; 0 for never. */
   readonly attempt: number;
 }) {
@@ -202,7 +204,7 @@ export function Roles({
               />
             )}
           </SettingsSection>
-          <BaseRoleList picked={shown} onPick={onPick} />
+          <BaseRoleList picked={shown} onPick={onPick} onWhole={onWhole} />
         </>
       }
       picked={shown}

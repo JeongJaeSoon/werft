@@ -8,21 +8,14 @@ import {
   getSlackAppResponseSchema,
   listWorkspaceSlackAppsResponseSchema,
   putSlackAppBotsRequestSchema,
-  putSlackSecretRequestSchema,
-  putSlackSecretResponseSchema,
   recheckSlackAppEventsResponseSchema,
   slackAppParamsSchema,
-  slackAppSecretParamsSchema,
   slackAppSettingsSchema,
   workspaceParamsSchema,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
-import { SessionServiceError } from "@werft-ai/platform";
 import { stringify } from "yaml";
-import type {
-  SlackAppService,
-  SlackSecretService,
-} from "../../../wiring/chat-slack.ts";
+import type { SlackAppService } from "../../../wiring/chat-slack.ts";
 import {
   type ApiRouter,
   apiRoute,
@@ -35,11 +28,10 @@ export function registerSlackAppRoutes(
   router: ApiRouter,
   deps: {
     apps: SlackAppService;
-    secrets: SlackSecretService;
     logger?: StructuredLogger;
   },
 ) {
-  const { apps, secrets, logger } = deps;
+  const { apps, logger } = deps;
 
   apiRoute(router, "getSlackAppManifest", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
@@ -161,25 +153,5 @@ export function registerSlackAppRoutes(
         params.app_id.toLowerCase(),
       ),
     );
-  });
-
-  apiRoute(router, "putSlackAppSecret", async (context) => {
-    const parsed = slackAppSecretParamsSchema.safeParse(context.req.param());
-    if (!parsed.success) {
-      throw new SessionServiceError(
-        "BAD_REQUEST",
-        "The app id must be a UUID and the purpose one of slack_signing_secret, slack_client_secret, slack_bot_token",
-      );
-    }
-    const params = parsed.data;
-    const set = await secrets.setAppSecret(
-      context.get("caller"),
-      params.id.toLowerCase(),
-      params.app_id.toLowerCase(),
-      params.purpose,
-      async () =>
-        (await parseJsonBody(context, putSlackSecretRequestSchema)).value,
-    );
-    return jsonWithSchema(context, putSlackSecretResponseSchema, set);
   });
 }

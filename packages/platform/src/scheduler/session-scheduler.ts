@@ -5,7 +5,7 @@ import {
 } from "../limits/index.ts";
 import { fillSlots } from "./launch.ts";
 import { launchForPerson } from "./launch-order.ts";
-import { writeLaunchPlans } from "./launch-plans.ts";
+import { type Planning, planLine } from "./launch-plans.ts";
 import {
   DEFAULT_DRAIN_DEADLINE_MS,
   DEFAULT_LAUNCH_FAILURE_LIMIT,
@@ -113,7 +113,7 @@ export async function runScheduler(
   }
   // Before the lock: a plan is written under its session's row lock, not the
   // pass's, and a pass that finds the lock held still plans for the next.
-  const planning = await planBeforePass(options);
+  const planning = await planLine(options);
   const summary = await underPassLock(
     options,
     () => options.slotLimit,
@@ -127,36 +127,6 @@ export async function runScheduler(
       ),
   );
   return summary.skipped ? { ...summary, ...planning } : summary;
-}
-
-type Planning = Pick<
-  SchedulerRunSummary,
-  "launchPlansHeld" | "launchPlansWritten" | "planFailed"
->;
-
-/**
- * Writes the launch plans of the sessions waiting for a worker. A failure
- * does not stop the pass: it launches the sessions that already have a plan,
- * and says so in its summary.
- */
-async function planBeforePass(options: SchedulerOptions): Promise<Planning> {
-  try {
-    const planned = await writeLaunchPlans({
-      store: options.store,
-      installed: options.installedIsolation,
-      logger: options.logger,
-    });
-    return {
-      launchPlansHeld: planned.held,
-      launchPlansWritten: planned.written,
-      planFailed: planned.failed.length > 0,
-    };
-  } catch (error) {
-    options.logger.error("Launch plans not written", {
-      error,
-    });
-    return { launchPlansHeld: [], launchPlansWritten: [], planFailed: true };
-  }
 }
 
 /**

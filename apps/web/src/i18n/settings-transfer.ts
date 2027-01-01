@@ -39,7 +39,7 @@ export const settingsTransferKo = {
   "settingsTransfer.pick.hint":
     "확인하기 전에는 아무것도 바뀌지 않고, 이미 있는 설정은 덮어쓰지 않습니다.",
   "settingsTransfer.pick": "파일 선택",
-  "settingsTransfer.pick.other": "다른 파일 고르기",
+  "settingsTransfer.pick.other": "다른 파일 선택",
   "settingsTransfer.checking":
     "파일을 살펴보는 중입니다. 아직 아무것도 바뀌지 않았습니다.",
   "settingsTransfer.result.all": "충돌이 없습니다. {count}개를 더합니다.",
@@ -169,7 +169,7 @@ export const settingsTransferKo = {
     "키를 저장하지 못했습니다. 알맞은 키인지 확인하세요.",
   "settingsTransfer.key.save": "저장",
   "settingsTransfer.key.saving": "저장하는 중…",
-  "settingsTransfer.name.audit_retention_days": "감사 기록 보관 기간",
+  "settingsTransfer.name.audit_retention_days": "감사 기록 표시 기간",
   "settingsTransfer.name.audit_slack_text_hidden":
     "감사 보기에서 Slack 원문 숨기기",
   "settingsTransfer.name.github_repository_ceiling":
@@ -380,7 +380,7 @@ export const settingsTransferEn: Record<
     "The key was not saved. Check that it is the right key.",
   "settingsTransfer.key.save": "Save",
   "settingsTransfer.key.saving": "Saving…",
-  "settingsTransfer.name.audit_retention_days": "Audit log retention",
+  "settingsTransfer.name.audit_retention_days": "Audit log shown period",
   "settingsTransfer.name.audit_slack_text_hidden":
     "Hide Slack text in the audit view",
   "settingsTransfer.name.github_repository_ceiling":
@@ -588,7 +588,7 @@ export const settingsTransferJa: Record<
     "キーを保存できませんでした。正しいキーか確認してください。",
   "settingsTransfer.key.save": "保存",
   "settingsTransfer.key.saving": "保存しています…",
-  "settingsTransfer.name.audit_retention_days": "監査ログの保管期間",
+  "settingsTransfer.name.audit_retention_days": "監査ログの表示期間",
   "settingsTransfer.name.audit_slack_text_hidden":
     "監査ビューで Slack の原文を隠す",
   "settingsTransfer.name.github_repository_ceiling":

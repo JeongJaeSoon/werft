@@ -57,7 +57,7 @@ import {
   heldServer,
   listedColumns,
   lockedConnection,
-  RECONNECTED,
+  reconnected,
   signsInWith,
   subjectOfReceipt,
   takenOut,
@@ -191,8 +191,9 @@ export async function dropWorkspaceMcpConnectionsOf(
   // All of them first: none is a use of its account that goes on.
   for (const { server, connection } of held) {
     const row = connectionOf(server.id, ref);
+    const unlisted = takenOut(connection, false);
     await (agentStays
-      ? tx.update(workspaceMcpConnections).set(takenOut(connection)).where(row)
+      ? tx.update(workspaceMcpConnections).set(unlisted).where(row)
       : tx.delete(workspaceMcpConnections).where(row));
   }
   for (const { server, connection } of held) {
@@ -489,10 +490,9 @@ export function createPostgresWorkspaceMcpStore(
         await tx
           .update(workspaceMcpConnections)
           .set({
-            ...RECONNECTED,
+            ...reconnected(connection),
             connectedByUserId: input.actorUserId,
             connectedAt: DB_NOW,
-            generation: sql`${workspaceMcpConnections.generation} + 1`,
           })
           .where(connectionOf(server.id, ref));
         await writeReceipt(
@@ -567,7 +567,7 @@ export function createPostgresWorkspaceMcpStore(
           if (own || (row.authKind ?? server.authKind) !== "oauth") continue;
           await tx
             .update(workspaceMcpConnections)
-            .set(takenOut(row))
+            .set(takenOut(row, true))
             .where(connectionOf(server.id, row.subject));
         }
         await writeReceipt(
@@ -823,8 +823,7 @@ export function createPostgresWorkspaceMcpStore(
         await tx
           .update(workspaceMcpConnections)
           .set({
-            ...RECONNECTED,
-            generation,
+            ...reconnected(connection),
             connectedByUserId: input.actorUserId,
             connectedAt: DB_NOW,
             accessExpiresAt: tokens.expiresAt,
@@ -890,7 +889,7 @@ export function createPostgresWorkspaceMcpStore(
             revocationId: null,
           };
         }
-        const out = takenOut(connection);
+        const out = takenOut(connection, true);
         const { generation } = out;
         await tx
           .update(workspaceMcpConnections)
@@ -1160,11 +1159,10 @@ export function createPostgresWorkspaceMcpStore(
           await tx
             .update(workspaceMcpConnections)
             .set({
-              ...RECONNECTED,
+              ...reconnected(connection),
               connectedByUserId:
                 bearerToken === null ? null : input.actorUserId,
               connectedAt: DB_NOW,
-              generation: connection.generation + 1,
             })
             .where(connectionOf(server.id, SUBJECT));
         }
@@ -1425,7 +1423,7 @@ export function createPostgresWorkspaceMcpStore(
             ? tx.delete(workspaceMcpConnections).where(where)
             : tx
                 .update(workspaceMcpConnections)
-                .set(takenOut(row))
+                .set(takenOut(row, true))
                 .where(where));
         }
         let receiptId: string | null = null;

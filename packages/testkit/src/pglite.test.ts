@@ -194,12 +194,24 @@ describe("migrated data directory cache", () => {
   );
 
   test(
-    "a temp directory that cannot be written migrates without the cache",
+    "a folder that cannot be written migrates without the cache",
     async () => {
       const file = join(scratch(), "a-file");
       writeFileSync(file, "");
       const data = await migratedDataDir(join(file, "tmp"), KEY);
       expect(await isMigrated(data)).toBe(true);
+    },
+    MIGRATE_MS,
+  );
+
+  test(
+    "what other migrations made goes when the cache is written",
+    async () => {
+      const dir = scratch();
+      for (const name of ["werft-pglite-old.tar", "werft-pglite-old.tar.done"])
+        writeFileSync(join(dir, name), "old");
+      expect(await isMigrated(await migratedDataDir(dir, KEY))).toBe(true);
+      expect(readdirSync(dir).sort()).toEqual([TAR, `${TAR}.done`]);
     },
     MIGRATE_MS,
   );

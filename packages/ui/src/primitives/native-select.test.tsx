@@ -8,7 +8,7 @@ const { NativeSelect, NativeSelectOption } = await import(
 );
 
 describe("Input·NativeSelect v4 여백", () => {
-  test("select는 오른쪽 40px(글자→화살표 12px), sm은 28px 높이에 13px 글자, 화살표는 text-3이다", () => {
+  test("select는 오른쪽 40px(글자→화살표 12px), sm은 28px 높이에 14px 글자, 화살표는 text-3이다", () => {
     const { getByRole } = render(
       <>
         <NativeSelect aria-label="관계">

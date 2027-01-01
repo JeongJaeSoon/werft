@@ -27,6 +27,7 @@ import {
   FieldSet,
   Input,
   KeyValueList,
+  ModelMark,
   NativeSelect,
   NativeSelectOption,
   Page,
@@ -55,13 +56,13 @@ import { INACTIVE_ROW_CLASS } from "../components/inactive-member.tsx";
 import { KeyServiceNotice } from "../components/installation-notices.tsx";
 import { useListDraft } from "../components/list-draft.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { ModelId } from "../components/model-id.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { useOpened } from "../components/window-steps.tsx";
 import { withNodes } from "../components/with-nodes.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
-import { sectionTarget } from "./integration-sections.tsx";
 import {
   ModelBillingDialog,
   unlisted,
@@ -73,6 +74,7 @@ import {
   UnpricedModels,
   unpricedModels,
 } from "./model-unpriced.tsx";
+import { sectionTarget } from "./section-target.ts";
 import {
   credentialText,
   entryActions,
@@ -547,7 +549,7 @@ function ModelCosts({ item }: { readonly item: SettingsConnection }) {
             ? item.models.map((model) => (
                 <TableRow key={model}>
                   <TableCell className="whitespace-normal">
-                    <Code className="wrap-anywhere">{model}</Code>
+                    <ModelId model={model} />
                   </TableCell>
                 </TableRow>
               ))
@@ -557,7 +559,7 @@ function ModelCosts({ item }: { readonly item: SettingsConnection }) {
                     className="whitespace-normal"
                     summary={t(modelCostText(entry))}
                   >
-                    <Code className="wrap-anywhere">{entry.model}</Code>
+                    <ModelId model={entry.model} />
                   </TableCell>
                   <TableCell>
                     <Text as="span" variant="meta">
@@ -951,6 +953,7 @@ function ModelChoice({
       />
       <FieldContent>
         <FieldLabel className="flex flex-wrap items-center gap-2">
+          <ModelMark model={id} />
           {name === null || name === id ? null : name}
           <Code className="wrap-anywhere">{id}</Code>
           {notListed ? (

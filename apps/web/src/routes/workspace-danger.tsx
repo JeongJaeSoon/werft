@@ -48,12 +48,12 @@ import { SEARCH_MAX, SEARCH_SETTLE_MS } from "../components/search-term.ts";
 import { useNotify } from "../components/toast.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
-import { sectionTarget } from "./integration-sections.tsx";
 import {
   PASSWORD_FIRST,
   TRANSFER_FLOW_KEY,
   transferRefusalKey,
 } from "./owner-transfer.ts";
+import { sectionTarget } from "./section-target.ts";
 import { FormDialog } from "./settings-entries.tsx";
 
 /** What an owner can do to the whole workspace at once. */

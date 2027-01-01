@@ -6855,7 +6855,7 @@ describe("세션 상세 레이아웃", () => {
         "요청자",
         "시작 경로",
         "첫 메시지",
-        "실행 격리 수준",
+        "격리 수준",
         "토큰",
       ]),
     );
@@ -7765,7 +7765,7 @@ describe("세션 상세 레이아웃", () => {
       name: "다시 시도",
     });
     await user.click(retry);
-    expect(await within(section).findByText("GitHub 사용 꺼짐")).toBeTruthy();
+    expect(await within(section).findByText("GitHub 연결 안 됨")).toBeTruthy();
     expect(
       within(section).queryByRole("button", { name: "다시 시도" }) === null,
     ).toBe(true);

@@ -17,11 +17,11 @@ export function isolationLoweredDmKey(
 
 const COPY: Record<UserLocale, (agent: string) => string> = {
   ko: (agent) =>
-    `에이전트 ${agent}의 실행 격리 수준은 '전용 VM · Kata'인데 전용 VM을 쓸 수 없어 표준으로 띄웠습니다. 서버 운영자에게 확인을 요청하거나 에이전트 설정에서 수준을 바꿔 주세요.`,
+    `에이전트 ${agent}의 격리 수준은 '전용 VM · Kata'인데 전용 VM을 쓸 수 없어 표준으로 띄웠습니다. 서버 운영자에게 확인을 요청하거나 에이전트 설정에서 수준을 바꿔 주세요.`,
   ja: (agent) =>
-    `エージェント ${agent} の実行の分離レベルは「専用VM · Kata」ですが、専用VMを使えないため、標準で起動しました。サーバーの運用者に確認を依頼するか、エージェントの設定でレベルを変更してください。`,
+    `エージェント ${agent} の分離レベルは「専用VM · Kata」ですが、専用VMを使えないため、標準で起動しました。サーバーの運用者に確認を依頼するか、エージェントの設定でレベルを変更してください。`,
   en: (agent) =>
-    `Agent ${agent} has its execution isolation level set to Dedicated VM · Kata, but a dedicated VM was not available, so its session started at Standard. Ask the server's operator to check, or change the level in the agent's settings.`,
+    `Agent ${agent} has its isolation level set to Dedicated VM · Kata, but a dedicated VM was not available, so its session started at Standard. Ask the server's operator to check, or change the level in the agent's settings.`,
 };
 
 /** The session link goes in the row's `link_url`; the outbox escapes the name. */

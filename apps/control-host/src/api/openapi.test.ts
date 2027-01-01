@@ -96,7 +96,6 @@ const SCREEN_PENDING_OPERATIONS = [
   "put /v1/workspace/mcp-servers/{id}/default-install",
   "put /v1/workspace/skills/{name}/default-install",
   "put /v1/workspaces/{id}/github-apps/{role}/webhook-secret",
-  "put /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}",
 ];
 
 type Operation = {
@@ -655,7 +654,6 @@ describe("OpenAPI document", () => {
         "/v1/workspaces/{id}/slack/system-app/test-notice",
         "/v1/workspaces/{id}/slack/apps/{app_id}",
         "/v1/workspaces/{id}/slack/apps/{app_id}/cleanup",
-        "/v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}",
         "/v1/workspaces/{id}/members/{userId}/password-reset",
         "/v1/workspaces/{id}/primary-owner",
         "/v1/agents/{id}/departed-requester-sessions",
@@ -799,6 +797,7 @@ describe("OpenAPI document", () => {
         "/v1/routines/{id}/channels",
         "/v1/routines/{id}/instructions",
         "/v1/routines/{id}/run",
+        "/v1/agents/{id}/dm",
         "/v1/agents/{id}/dm/messages",
         "/v1/agents/{id}/dm/messages/{message_id}/mirror",
         "/v1/agents/{id}/dm/messages/{message_id}/move",

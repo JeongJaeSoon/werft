@@ -21,6 +21,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { useId, useState } from "react";
+import { resendHeaders } from "../../../api/retry.ts";
 import { useManagesAgent } from "../../../components/agent-access.tsx";
 import { useListDraft } from "../../../components/list-draft.ts";
 import { LoadFailure } from "../../../components/load-failure.tsx";
@@ -53,10 +54,8 @@ export function SlackAllowedBots({
   const put = (body: components["schemas"]["PutSlackAppBotsRequest"]) =>
     unwrap(
       client.PUT("/v1/agents/{id}/slack/app/bots", {
-        params: {
-          path: { id: agentId },
-          header: { "Idempotency-Key": crypto.randomUUID() },
-        },
+        params: { path: { id: agentId } },
+        headers: resendHeaders(),
         body,
       }),
     );

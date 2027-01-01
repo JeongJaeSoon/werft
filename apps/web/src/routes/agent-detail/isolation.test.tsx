@@ -71,9 +71,9 @@ function routes({
 }
 
 const NAMES = {
-  ko: "실행 격리 수준",
-  en: "Execution isolation level",
-  ja: "実行の分離レベル",
+  ko: "기본 격리 수준",
+  en: "Default isolation level",
+  ja: "既定の分離レベル",
 } as const;
 
 const group = async (name: string = NAMES.ko) =>

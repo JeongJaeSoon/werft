@@ -99,6 +99,30 @@ export function heldToolListOf(
     : null;
 }
 
+/**
+ * The list last read for the connection, with this credential or an earlier
+ * one, while every account since was of those who have it now: an agent's goes
+ * with its managing team. What another's list names is compared with and never
+ * told, so whatever is said of a list before goes by this.
+ */
+export function ownToolListOf({
+  state,
+  generation,
+  toolList,
+}: Parameters<typeof heldToolListOf>[0]): WorkspaceMcpHeldToolList | null {
+  if (toolList === null) return null;
+  // An earlier release marks nothing: its one write since put a credential
+  // in the place of another.
+  const replaced = state !== "none" && toolList.generation >= generation - 1;
+  return toolList.kept === generation || replaced ? toolList : null;
+}
+
+/** The list of a disconnected account that still shows; null for none. */
+export const keptToolListOf = (
+  connection: Parameters<typeof heldToolListOf>[0],
+): WorkspaceMcpHeldToolList | null =>
+  connection.state === "none" ? ownToolListOf(connection) : null;
+
 type ListColumns = RuleColumns &
   Pick<typeof workspaceMcpServers.$inferSelect, "tools" | "toolsIncomplete">;
 
@@ -173,7 +197,9 @@ export function listedTo<Row extends ListColumns>(
  * alone when given) and not to the workspace's, by server id. One is marked
  * read-only when every connection it is listed to marks it. `whole` when each
  * of those connections stands and its list was read to the end. `on` is what
- * is on for `agentSubject` though off for others.
+ * is on for `agentSubject` though off for others. `now` is every tool a
+ * connection that is active is listed, none while its list is still to be
+ * read; `inUse` is false where there is none but one that was disconnected.
  */
 export async function agentOnlyToolsOf(
   db: Database,
@@ -186,6 +212,8 @@ export async function agentOnlyToolsOf(
       tools: WorkspaceMcpHeldToolList["tools"];
       whole: boolean;
       on: readonly string[];
+      now: ReadonlySet<string>;
+      inUse: boolean;
     }
   >
 > {
@@ -215,13 +243,22 @@ export async function agentOnlyToolsOf(
       const own = new Map<string, WorkspaceMcpHeldToolList["tools"][number]>();
       let whole = true;
       let on: readonly string[] = [];
+      const now = new Set<string>();
+      let inUse = false;
       for (const connection of connections) {
         if (connection.serverId !== server.id) continue;
-        if (connection.state === "none") continue;
-        const list = heldToolListOf(connection);
-        if (agentSubject !== undefined) on = list?.on ?? [];
-        whole &&= connection.state === "active" && list?.incomplete === null;
+        const active = connection.state === "active";
+        const gone = connection.state === "none";
+        const list = gone
+          ? keptToolListOf(connection)
+          : heldToolListOf(connection);
+        if (!gone) {
+          inUse = true;
+          if (agentSubject !== undefined) on = list?.on ?? [];
+          whole &&= active && list?.incomplete === null;
+        }
         for (const tool of list?.tools ?? []) {
+          if (active) now.add(tool.name);
           if (shared.has(tool.name)) continue;
           const seen = own.get(tool.name) ?? tool;
           own.set(tool.name, {
@@ -230,7 +267,8 @@ export async function agentOnlyToolsOf(
           });
         }
       }
-      return [server.id, { tools: [...own.values()], whole, on }];
+      const tools = [...own.values()];
+      return [server.id, { tools, whole, on, now, inUse }];
     }),
   );
 }

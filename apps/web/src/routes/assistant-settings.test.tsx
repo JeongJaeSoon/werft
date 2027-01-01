@@ -253,6 +253,25 @@ describe("비서 설정", () => {
     ).toHaveLength(0);
   });
 
+  test("선택한 팀으로 좁힐 때의 확인 창은 오너만 계속 쓸 수 있다고 한다", async () => {
+    renderAt(AT, admin(ON));
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "선택한 팀만" }),
+    );
+    const team = await screen.findByRole("checkbox", { name: TEAM.name });
+    await user.click(team);
+    const row = team.closest("fieldset")?.parentElement as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "저장" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "에이전트 멤버를 바꿀까요?",
+    });
+    expect(dialog.textContent).toContain(
+      assistantKo["assistant.settings.whoNote"],
+    );
+    expect(dialog.textContent).not.toContain("담당 팀");
+  });
+
   test("Slack을 읽지 못하면 만드는 버튼 대신 읽지 못했다고 한다", async () => {
     renderAt(
       AT,

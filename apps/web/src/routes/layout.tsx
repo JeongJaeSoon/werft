@@ -47,6 +47,7 @@ import {
   useState,
 } from "react";
 import { assistantQuery } from "../api/assistant.ts";
+import { dmAgentQuery } from "../api/dm-agent.ts";
 import { agentQuery, agentsQuery } from "../api/queries.ts";
 import { useCan, useMe, useScopeReason } from "../auth/guard.tsx";
 import { ReasonButton } from "../auth/reason-button.tsx";
@@ -82,6 +83,7 @@ import {
 import { useSavedLocale } from "../i18n/saved-locale.ts";
 import {
   isSettingsPath,
+  keepsSettingsColumn,
   listedScreenAt,
   type NavGroup,
   type NavItem,
@@ -464,6 +466,11 @@ function usePhoneHead(
   const agents = useQuery({ ...agentsQuery(client), enabled: false });
   const assistant = useQuery({ ...assistantQuery(client), enabled: false }).data
     ?.assistant;
+  const talkId = DM_AGENT_PATH.exec(pathname)?.[1];
+  const talked = useQuery({
+    ...dmAgentQuery(client, talkId ?? ""),
+    enabled: false,
+  }).data;
   const managedId = AGENT_PATH.exec(pathname)?.[1];
   const managed = useQuery({
     ...agentQuery(client, managedId === "new" ? "" : (managedId ?? "")),
@@ -542,13 +549,13 @@ function usePhoneHead(
   if (/^\/my-sessions\/?$/.test(pathname)) {
     return { title: t("menu.mySessions"), own: true };
   }
-  if (DM_AGENT_PATH.test(pathname)) {
+  if (talkId !== undefined) {
     // Read from the cache the screen fills, as a session's title is.
-    const agentId = DM_AGENT_PATH.exec(pathname)?.[1];
     const name =
-      assistant?.id === agentId
+      assistant?.id === talkId
         ? t("assistant.mine")
-        : agents.data?.items.find((item) => item.id === agentId)?.name;
+        : (agents.data?.items.find((item) => item.id === talkId) ?? talked)
+            ?.name;
     return { title: name ?? t("dm.title"), own: true, back: "/dm" };
   }
   if (HIDDEN_CONVERSATION_PATH.test(pathname)) {
@@ -883,6 +890,10 @@ function ShellMain({
   const flush = [SESSION_PATH, CARRY_PATH, DM_AGENT_PATH].some((path) =>
     path.test(pathname),
   );
+  const agentPage = useRouterState({
+    select: (state) =>
+      agentPageOf(state.resolvedLocation ?? state.location)?.tab,
+  });
   return (
     <Main
       phoneTitled={titled}
@@ -907,7 +918,14 @@ function ShellMain({
           {children}
         </div>
       ) : (
-        <PageFrame className="flex-1">{children}</PageFrame>
+        <PageFrame
+          className="flex-1"
+          fit={
+            keepsSettingsColumn(pathname, agentPage) ? "settings" : undefined
+          }
+        >
+          {children}
+        </PageFrame>
       )}
     </Main>
   );

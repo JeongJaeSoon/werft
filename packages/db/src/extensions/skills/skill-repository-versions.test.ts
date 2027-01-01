@@ -1557,6 +1557,7 @@ describe("what changed between the gate's answer and the write", () => {
       result: {
         action: "off",
         by: "sync",
+        trigger: { kind: expect.any(String) },
         reason: "name_conflict",
         skill_id: ws.skillId,
         name: "skills:pdf",

@@ -297,7 +297,13 @@ function useFitTable() {
     let frame = 0;
     const content = new MutationObserver(() => soon());
     const fit = () => {
+      // Measured, its rows are lower: the page would be too short for a moment
+      // for where it is scrolled to, and be moved up.
+      const place = table.parentElement;
+      const held = place?.style.minHeight ?? "";
+      if (place) place.style.minHeight = `${place.offsetHeight}px`;
       fitTable(table);
+      if (place) place.style.minHeight = held;
       markCutCells(table, table.hasAttribute("data-narrow"));
       // Our own colgroup and marks are not a content change.
       content.takeRecords();
@@ -741,7 +747,7 @@ export function TableCell({
       ) : (
         <div className="flex min-w-0 items-center gap-2 as-rows:items-start as-rows:gap-3">
           {/* The middle of two lines, and the top of more. */}
-          <span className="flex flex-none as-rows:mt-1.5 as-rows:*:size-8 as-rows:*:text-caption">
+          <span className="flex flex-none as-rows:mt-2 as-rows:*:size-8 as-rows:*:text-caption">
             {lead}
           </span>
           <div className="min-w-0 flex-1 truncate overflow-x-clip overflow-y-visible">

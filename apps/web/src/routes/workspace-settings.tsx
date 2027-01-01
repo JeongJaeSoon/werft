@@ -27,7 +27,7 @@ import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
-import { sectionTarget } from "./integration-sections.tsx";
+import { sectionTarget } from "./section-target.ts";
 import { WorkspaceDanger } from "./workspace-danger.tsx";
 import {
   ceilingAbsent,

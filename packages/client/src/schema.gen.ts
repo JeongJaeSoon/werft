@@ -407,7 +407,7 @@ export interface paths {
         };
         /**
          * List or export the workspace's audit log
-         * @description Lists the caller's workspace's access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. An attempt to open or change an agent the caller may not see is kept as a refused `agent.read`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace's retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt's `result` and `error` are not listed, except the server and tool of an MCP call (`mcp`), the names before and after a workspace's rename (`renamed`) and, for an owner's revoke of a member's personal key, the key's name and the reason (`key_revocation`): read the rest with GET /v1/receipts/{id}. A name is given only to a reader who may see what it names: a routine's to those who see its agent, a key's, and the reason of its revoke, to its owner and to those who manage members; to anyone else it is null. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.
+         * @description Lists the caller's workspace's access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. An attempt to open or change an agent the caller may not see is kept as a refused `agent.read`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace's retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt's `result` and `error` are not listed, except the server and tool of an MCP call (`mcp`), the names before and after a workspace's rename (`renamed`), the MCP server and the end of a revoked token (`token_revocation`) and, for an owner's revoke of a member's personal key, the key's name and the reason (`key_revocation`): read the rest with GET /v1/receipts/{id}. A name is given only to a reader who may see what it names: a routine's to those who see its agent, a key's, and the reason of its revoke, to its owner and to those who manage members; to anyone else it is null. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.
          *
          *     With `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{"kind":"end","rows":N}`; a stream without it was cut short (the reader signed out or lost access, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{"kind":"waiting","ahead":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.
          *
@@ -912,7 +912,7 @@ export interface paths {
          * Store the push webhook secret of one of the workspace's GitHub Apps (owner)
          * @description For an App added with its key, or made before this server had a public address: the manager sets the App's webhook on GitHub to the URL the App's `webhook.url` shows, turns on the push event, and enters the same secret here. An App made from the console's manifest while a webhook address is saved (PUT /v1/github-webhook-settings) already has both. `role` is a role or a connection id, as for PUT …/github-apps/{role}. The secret is sealed like the App's key and is in no response, receipt, log or error; a push delivery is read only when a stored secret of its App verifies `X-Hub-Signature-256`. Writes a `set_github_app` receipt with `purpose: webhook_secret`. API keys are refused.
          *
-         *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the owner right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** required.
+         *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the owner right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         put: operations["putWorkspaceGitHubAppWebhookSecret"];
         post?: never;
@@ -1358,28 +1358,6 @@ export interface paths {
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         post: operations["recheckDeletedSlackApp"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Set a secret of a Slack app made by hand (owner)
-         * @description `purpose` is `slack_signing_secret`, `slack_client_secret` or `slack_bot_token`. Only an app of kind `manual` takes values from a person: the platform writes the secrets of the apps it created (403 `server_managed_secret`), since whoever knew an app's signing secret could sign events as Slack. The value is stored encrypted under the app; the response and the `set_slack_secret` receipt carry its last four characters only. API keys are refused.
-         *
-         *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the owner right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
-         */
-        put: operations["putSlackAppSecret"];
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4796,7 +4774,7 @@ export interface paths {
         put?: never;
         /**
          * Make a routine with the assistant
-         * @description Turned on at once. `id` is the caller's own choice, and the same `id` sent again answers the routine as it is and makes nothing. A run asks nobody to allow anything: what would need an allow is not sent, and the result says so. A schedule with no run left is 400 `no_run_left`. Whoever may not use the assistant is 403. Signed in; API keys are refused. Writes a `create_routine` receipt that holds none of its words.
+         * @description Turned on at once. Sent again with the same `Idempotency-Key` and body, it makes nothing and answers the routine as it is now, with the receipt of the first request. `id` is the caller's own choice: the same `id` under another key makes nothing either and answers `receipt_id: null`. A run asks nobody to allow anything: what would need an allow is not sent, and the result says so. A schedule with no run left is 400 `no_run_left`. Whoever may not use the assistant is 403. Signed in; API keys are refused. Writes a `create_routine` receipt that holds none of its words.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
          */
@@ -4870,7 +4848,7 @@ export interface paths {
          * Stop your routine with the assistant
          * @description No run opens until the caller starts it again; a run already open goes on. A draft or an ended routine is 400. Signed in; API keys are refused. Writes a `pause_routine` receipt; one already paused writes none.
          *
-         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         post: operations["pauseMyRoutine"];
         delete?: never;
@@ -6963,6 +6941,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agents/{id}/dm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The agent the caller's own DM is with
+         * @description Who the agent is and whether it can answer now, for the signed-in person's own DM with it. Whoever may use the agent reads it, in its managing team or not, with a DM begun or not. `status`, `activation`, `active_settings_id` and `awaiting_budget` are as in GET /v1/agents; `emergency_stop` says only when the agent was stopped, null while it is not. `managing_team_name` is null for the workspace's assistant, which no team manages. An agent the caller may not use answers 404 as one never there, from the first read after they no longer may. Nothing of its settings is here: GET /v1/agents/{id} gives those, to the people it is open to. A signed-in person only; API keys are refused. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["readDmAgent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/agents/{id}/dm/topics": {
         parameters: {
             query?: never;
@@ -6972,7 +6972,7 @@ export interface paths {
         };
         /**
          * The caller's own DM topics with the agent, newest first
-         * @description The topics of the signed-in person's own DM with the agent, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. Whoever calls, a workspace's owners included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, the page is empty; nothing is created. Each item says when the topic started, its `last_activity_at` (the latest of its start, a web message taken, a turn started or ended), its `first_message`: `source` `web` (written in the console) or `slack`, and for a web one its `preview`, the first line with text cut to 200 characters; a Slack message's text is never read here, so its `preview` is null and its `body_state` `not_loaded`; a web message whose kept text is gone has a null `preview` and `body_state` `unavailable`. `open` is true while a turn of the topic waits or runs: read again until it is false. `last_turn` is the newest turn's `state` (`waiting`, `running` or `ended`), `decision` and `end_reason`, as GET /v1/agents/{id}/dm/topics/{topic_id} gives them; null before any turn. `slack_thread` links the Slack thread once the topic has one. A topic started in Slack that no conversation turn took (an agent whose conversations were not on handed it to a task) has that Slack message as its `first_message`, and `task_session_id` names the task session its thread opened; it is null otherwise. `dm_enabled` is the agent's one-to-one conversation setting as it is now: false while it is off, when a new message would be refused and past topics are still read, and false for an agent deleted, never there, or one the caller may not see, so that such an agent answers as one never there. Only Werft's own rows are read; Slack is not called. A signed-in person only; API keys are refused. It changes nothing.
+         * @description The topics of the signed-in person's own DM with the agent, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. Whoever calls, a workspace's owners included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, the page is empty; nothing is created. Each item says when the topic started, its `last_activity_at` (the latest of its start, a web message taken, a turn started or ended), its `first_message`: `source` `web` (written in the console) or `slack`, and for a web one its `preview`, the first line with text cut to 200 characters; a Slack message's text is never read here, so its `preview` is null and its `body_state` `not_loaded`; a web message whose kept text is gone has a null `preview` and `body_state` `unavailable`. `open` is true while a turn of the topic waits or runs: read again until it is false. `last_turn` is the newest turn's `state` (`waiting`, `running` or `ended`), `decision` and `end_reason`, as GET /v1/agents/{id}/dm/topics/{topic_id} gives them; null before any turn. `slack_thread` links the Slack thread once the topic has one. A topic started in Slack that no conversation turn took (an agent whose conversations were not on handed it to a task) has that Slack message as its `first_message`, and `task_session_id` names the task session its thread opened; it is null otherwise. `dm_enabled` is the agent's one-to-one conversation setting as it is now: false while it is off, when a new message would be refused and past topics are still read, and, with no DM yet, false for an agent deleted, never there, or one the caller may not use, so that such an agent answers as one never there. Only Werft's own rows are read; Slack is not called. A signed-in person only; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -7016,7 +7016,7 @@ export interface paths {
         };
         /**
          * The caller's own DM with the agent as one talk
-         * @description What stands in the signed-in person's own DM with the agent itself, the newest `limit` items (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. An item's `kind` is `message`, `answer` or `request`. A `message` has the fields GET /v1/agents/{id}/dm/topics/{topic_id} gives it, with its `topic_id` and `threads`: the threads it went to, the first first, each with who put it there (`placed_by`: `agent` or `person`; null where the message itself began the thread), empty for one answered in the DM. A message written inside a thread is not here; a conversation from before the DM was one talk is here as its first message, whose thread it is. An `answer` is what a thread's work answered a message of the DM with, and a `request` a permission or a question it asked for one, `open` while it can still be answered; both name the thread's `topic_id`, the `session_id` and the `turn_id` in it, and what was asked inside the thread is only there. What the work says on its own after that turn ended, as of a job left in the background, is an `answer` of the same turn with an `id` of its own. An answer's `text` is null when it has none or when what it answers was deleted in Slack. The work of a session the caller may not read is left out. `topic_id` is the talk that new messages go on, null until the first one: POST /v1/agents/{id}/dm/messages with `topic_id` null writes there. `in_slack` links the DM in Slack once it is known there. `hidden_topics`, `open`, `dm_enabled` and `rollout_on` are as in GET /v1/agents/{id}/dm/messages. Whoever calls, a workspace's owners included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, or for an agent the caller may not see, the page is empty and nothing is created. A signed-in person only; API keys are refused. It changes nothing.
+         * @description What stands in the signed-in person's own DM with the agent itself, the newest `limit` items (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. An item's `kind` is `message`, `answer` or `request`. A `message` has the fields GET /v1/agents/{id}/dm/topics/{topic_id} gives it, with its `topic_id` and `threads`: the threads it went to, the first first, each with who put it there (`placed_by`: `agent` or `person`; null where the message itself began the thread), empty for one answered in the DM. A message written inside a thread is not here; a conversation from before the DM was one talk is here as its first message, whose thread it is. An `answer` is what a thread's work answered a message of the DM with, and a `request` a permission or a question it asked for one, `open` while it can still be answered; both name the thread's `topic_id`, the `session_id` and the `turn_id` in it, and what was asked inside the thread is only there. What the work says on its own after that turn ended, as of a job left in the background, is an `answer` of the same turn with an `id` of its own. An answer's `text` is null when it has none or when what it answers was deleted in Slack. The work of a session the caller may not read is left out. `topic_id` is the talk that new messages go on, null until the first one: POST /v1/agents/{id}/dm/messages with `topic_id` null writes there. `in_slack` links the DM in Slack once it is known there. `hidden_topics`, `open`, `dm_enabled` and `rollout_on` are as in GET /v1/agents/{id}/dm/messages. Whoever calls, a workspace's owners included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, or for an agent the caller may not use, the page is empty and nothing is created. A signed-in person only; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -7038,7 +7038,7 @@ export interface paths {
         };
         /**
          * The threads of the caller's own DM with the agent
-         * @description The threads of the signed-in person's own DM with the agent, `limit` per page (default 50, at most 100): first those whose `group` is `waiting` (the work waits for the person's answer), then `working`, then `resting`, each the latest `last_activity_at` first. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode answers 400. With `topic_id`, or with `session_id` for the session its work is in, the page has that one thread, or nothing when the DM has none such. `started_at`, `first_message`, `open` and `slack_thread` are as in GET /v1/agents/{id}/dm/topics; the first message of a thread begun from the DM is the one that went to it. `session` is the thread's work with its title and what a session's summary says of its state (`awaiting` names the kinds of request a `needs_input` one waits on), null for a thread with none or one the caller may not read. `from_talk` lists the turns of that work that came from messages of the DM, `moved` for one since taken out of the thread. A hidden thread is left out. Whoever calls, a workspace's owners included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, or for an agent the caller may not see, the page is empty and nothing is created. Slack is not called. A signed-in person only; API keys are refused. It changes nothing.
+         * @description The threads of the signed-in person's own DM with the agent, `limit` per page (default 50, at most 100): first those whose `group` is `waiting` (the work waits for the person's answer), then `working`, then `resting`, each the latest `last_activity_at` first. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode answers 400. With `topic_id`, or with `session_id` for the session its work is in, the page has that one thread, or nothing when the DM has none such. `started_at`, `first_message`, `open` and `slack_thread` are as in GET /v1/agents/{id}/dm/topics; the first message of a thread begun from the DM is the one that went to it. `session` is the thread's work with its title and what a session's summary says of its state (`awaiting` names the kinds of request a `needs_input` one waits on), null for a thread with none or one the caller may not read. `from_talk` lists the turns of that work that came from messages of the DM, `moved` for one since taken out of the thread. A hidden thread is left out. Whoever calls, a workspace's owners included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, or for an agent the caller may not use, the page is empty and nothing is created. Slack is not called. A signed-in person only; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -7060,7 +7060,7 @@ export interface paths {
         };
         /**
          * The caller's own DM with the agent, across its topics
-         * @description The signed-in person's own DM with the agent as one conversation: the newest `limit` messages of all its topics (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. Each message has the fields GET /v1/agents/{id}/dm/topics/{topic_id} gives it, with its `topic_id` and `session_ids`: the sessions the message opened, in the order they opened. A session the caller may not read, or one the cleanup of unused sessions hid, is left out. A Slack message's text is read from its topic's Slack thread, as in the topic's read. `hidden_topics` lists, on every page, the hidden topics, with when each began and was hidden, with whether its content is being deleted or was and whether its messages are in Slack; nothing of them is among the messages. `open` is true while a turn of any topic waits or runs: read again until it is false. `dm_enabled` and `rollout_on` are as in the topic list. Whoever calls, a workspace's owners included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, or for an agent the caller may not see, the page is empty and nothing is created. A signed-in person only; API keys are refused. It changes nothing.
+         * @description The signed-in person's own DM with the agent as one conversation: the newest `limit` messages of all its topics (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. Each message has the fields GET /v1/agents/{id}/dm/topics/{topic_id} gives it, with its `topic_id` and `session_ids`: the sessions the message opened, in the order they opened. A session the caller may not read, or one the cleanup of unused sessions hid, is left out. A Slack message's text is read from its topic's Slack thread, as in the topic's read. `hidden_topics` lists, on every page, the hidden topics, with when each began and was hidden, with whether its content is being deleted or was and whether its messages are in Slack; nothing of them is among the messages. `open` is true while a turn of any topic waits or runs: read again until it is false. `dm_enabled` and `rollout_on` are as in the topic list. Whoever calls, a workspace's owners included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, or for an agent the caller may not use, the page is empty and nothing is created. A signed-in person only; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -7775,7 +7775,7 @@ export interface paths {
          * Set an agent's monthly budget
          * @description Owners (`agent.budget.manage`); the agent's managers and anyone else are 403. An id that is no live agent of this workspace is 404. `cost_usd` is the new budget in USD, kept to six decimals (an amount below 0.0000005 is kept as 0). There is no unlimited budget. At 0 the agent stops for everyone: it starts nothing new, and its open sessions stop at their next model call. The budget holds from the next model call on, against what the agent has spent and holds this month, so raising it lets the agent run at once. It is no part of the saved settings. Writes a `set_agent_budget_limit` receipt with the budget before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision` (`null` when it was `null`): a budget changed since (another tab, another owner) is 409 REVISION_CONFLICT and nothing is written. Left out, the budget is replaced whatever it is now.
          *
-         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         put: operations["putAgentBudgetLimit"];
         post?: never;
@@ -8007,7 +8007,7 @@ export interface paths {
          * Set the public channels a look-around routine reads
          * @description Adds `add_channel_ids` to the channels each run of a `look_around` routine reads beside its other places, and takes `remove_channel_ids` out. Both apply to the list as it is when saved, so what someone else saved meanwhile stays. `channel_ids`, the whole list, is still taken and answers 409 REVISION_CONFLICT with `details.reason_code` `list_changed` when it is not the saved list. For those with `routine.manage` on the agent, and for its maker while they have `routine.pause` on it and may read the agent; for a routine in a private channel, only one in it now, as `resume` judges it, its 403 `not_channel_member` and `agent_deleted` and its 503 included. Each new channel is judged as Slack has it now: a private one, one another organization shares, or one the agent is turned off in is not taken. The agent joins a new one it is not in, and answers there only when mentioned until the channel is set otherwise; where it could not join, the channel is not taken and no setting for it is left. `refused` names each channel not taken with its `reason` (`private_channel`, `external_shared`, `sharing_unconfirmed`, `channel_off` or `not_in_channel`); the others are saved. A channel the routine reads already is not judged again: a run skips it, and says why, when it may no longer be read. A `task` routine is 400 `sources_not_look_around`. Writes a `set_routine_channels` receipt with the channel ids before and after, and a `set_surface_binding` receipt for each channel joined; the same channels again write none and `receipt_id` is null. Signed in; API keys are refused.
          *
-         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         put: operations["setRoutineChannels"];
         post?: never;
@@ -8349,7 +8349,7 @@ export interface paths {
          * Save whether the agent answers only when mentioned in Slack
          * @description Saves `mention_only` for every channel of the agent that is in use, the ones already connected included; the next message reads it. DMs do not follow it. Agent managers with a web session only.
          *
-         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         put: operations["putSlackAppSettings"];
         post?: never;
@@ -8449,7 +8449,7 @@ export interface paths {
          * Save which Slack bots the agent answers
          * @description Adds `add_user_ids` to the agent's allowed bots and takes `remove_user_ids` out (Slack user ids, none twice in a list; the request body limit is the only bound on how many). Both apply to the list as it is when saved, so what someone else saved meanwhile stays; an id already there, or already gone, changes nothing. `allowed_user_ids`, the whole list, is still taken and answers 409 REVISION_CONFLICT with `details.reason_code` `list_changed` when it is not the saved list. A bot added must be a live bot of the installed Slack workspace that belongs to no agent of this Werft install; otherwise 400 with `details.reason_code` `slack_bot_own` (the agent's own bot), `slack_bot_werft_agent` (another agent's bot of this install), `slack_bot_other_team` (a bot of another team, Slack Connect's included) or `slack_bot_unknown` (no live bot), and `details.user_ids` naming the ids refused for that reason. A bot already allowed may stay after Slack lost it. The next event reads the list. A turn an allowed bot starts acts as the agent with no person behind it, so it uses no one's personal connection, and counts toward the session's cost limit. Only the ids not allowed yet are checked with Slack (`users.info` one by one past the read pages); when Slack limits that check, 503 with `Retry-After` and nothing is saved. A save that adds no bot is written before Slack is read, so Slack not answering never holds it up: when Slack then does not answer, the saved bots come back as `unverified` with `truncated: true`. Answers the list as GET does. Agent managers with a web session only.
          *
-         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         put: operations["putSlackAppBots"];
         post?: never;
@@ -8562,7 +8562,7 @@ export interface paths {
         };
         /**
          * Which of the workspace's MCP servers the agent may call
-         * @description Every workspace MCP server by name, with `on` when the agent has it turned on. `state` is the server's connection (`none` until an owner connects it, `needs_reauth` after its sign-in lapsed): a server that is on but not connected shows the agent no tools until it is. `connected_by` is the console user whose external account the remote service records the agent's calls under. `tool_count` counts the tools last read from the server, and `tools` names them, each with `read_only` (the server marked it `readOnlyHint: true`), `workspace_allowed` (the workspace's rules let agents call it) and `agent_blocked` (an agent manager blocked it for this agent); `tool_default` is what a tool no owner chose for gets. `agent_connection` is the agent's own connection to the server, apart from the workspace's: `accepted_auth_kinds` names the ways in the server takes, `auth_kind` the one used, and `allowed` is false when an owner turned agents' own connections off for the server. The agent's calls use it in Slack channels whose agent account is on with no guest or person of another organization in them, and, while everyone who had a say is on the agent's managing team or an additional team, a manager of the agent or a workspace owner, in direct messages and in web sessions only its owner or those same people see; elsewhere they use the workspace's. No address or token is returned. A session takes the servers that are on, with their tools, when it starts. Whoever manages the agent reads it, and so do the active people in its managing team and additional teams.
+         * @description Every workspace MCP server by name, with `on` when the agent has it turned on. `state` is the server's connection (`none` until an owner connects it, `needs_reauth` after its sign-in lapsed): a server that is on but not connected shows the agent no tools until it is. `connected_by` is the console user whose external account the remote service records the agent's calls under. `tool_count` counts the tools last read from the server, and `tools` names them, each with `read_only` (the server marked it `readOnlyHint: true`), `workspace_allowed` (the workspace's rules let agents call it) and `agent_blocked` (an agent manager blocked it for this agent), and with `unavailable` while the account the agent's calls use is not connected or is not listed it; `tool_default` is what a tool no owner chose for gets. `agent_connection` is the agent's own connection to the server, apart from the workspace's: `accepted_auth_kinds` names the ways in the server takes, `auth_kind` the one used, and `allowed` is false when an owner turned agents' own connections off for the server. The agent's calls use it in Slack channels whose agent account is on with no guest or person of another organization in them, and, while everyone who had a say is on the agent's managing team or an additional team, a manager of the agent or a workspace owner, in direct messages and in web sessions only its owner or those same people see; elsewhere they use the workspace's. No address or token is returned. A session takes the servers that are on, with their tools, when it starts. Whoever manages the agent reads it, and so do the active people in its managing team and additional teams.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -9317,7 +9317,7 @@ export interface paths {
          * Name the Slack channel a team's agents announce themselves in
          * @description The announcement of an agent the team manages goes to this channel when the agent is published (a Slack channel id, `C…` or `G…`, never a direct message); `channel_id` null takes it off. A workspace owner or anyone active in the team may set it. Writes a `set_team_managing_channel` receipt unless the channel is unchanged (`receipt_id` null).
          *
-         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         put: operations["setTeamManagingChannel"];
         post?: never;
@@ -11478,6 +11478,30 @@ export interface components {
             session_id?: string;
             /** Format: uuid */
             topic_id?: string;
+        };
+        GetRoutineQuery: {
+            cursor?: string;
+            /** @default 50 */
+            limit: number;
+        };
+        ListSlackAppApprovalsQuery: {
+            q?: string;
+            /** @enum {string} */
+            state?: "left" | "needs_approval" | "unfinished" | "approved";
+            /** @enum {string} */
+            feature?: "base" | "reactions" | "direct_messages" | "files" | "send_files" | "quick_asks" | "code_channels" | "channel_search";
+            /** @default 1 */
+            page: number;
+        };
+        ImportSettingsQuery: {
+            /** @enum {string} */
+            dry_run?: "true" | "false";
+            /** @enum {string} */
+            skip_conflicts?: "true" | "false";
+            digest?: string;
+        };
+        ListMemoryFilesQuery: {
+            q?: string;
         };
         ListUsableAgentsQuery: {
             cursor?: string;
@@ -15095,7 +15119,7 @@ export interface components {
                 /** @description Where the agent made it, from the session's workspace. */
                 path: string;
                 /**
-                 * @description `secret`: its name or contents have a value given to the session as a secret. `unchecked`: it could not be opened to be checked. `too_large`: over what the session keeps. `missing`: not there once the turn ended. `shared`: the channel is shared with another organization, or Slack did not say. `no_answer`: the answer it goes under is not in Slack, or its thread takes no more. `withheld`: someone in the channel may not read what the session read. `no_permission`: the agent's Slack app may post no files. `refused`: Slack did not take it. `unsure`: Slack did not confirm it. `stopped`: an emergency stop came first.
+                 * @description `secret`: its name or contents have a value given to the session as a secret. `unchecked`: it could not be checked to the end, as with a password on it. `too_large`: over what the session keeps. `missing`: not there once the turn ended. `shared`: the channel is shared with another organization, or Slack did not say. `no_answer`: the answer it goes under is not in Slack, or its thread takes no more. `withheld`: someone in the channel may not read what the session read. `no_permission`: the agent's Slack app may post no files. `refused`: Slack did not take it. `unsure`: Slack did not confirm it. `stopped`: an emergency stop came first.
                  * @enum {string}
                  */
                 reason: "secret" | "unchecked" | "too_large" | "missing" | "shared" | "no_answer" | "withheld" | "no_permission" | "refused" | "unsure" | "stopped";
@@ -15109,7 +15133,7 @@ export interface components {
                 path: string;
                 bytes: number | null;
                 /**
-                 * @description `ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: not yet. `too_large`: over what the session keeps. `missing`: gone when the turn ended.
+                 * @description `ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: not yet. `too_large`: over what the session keeps. `missing`: gone when the turn ended, or it could not be kept.
                  * @enum {string}
                  */
                 state: "ready" | "preparing" | "too_large" | "missing";
@@ -15346,7 +15370,7 @@ export interface components {
                 /** @description Where the agent made it, from the session's workspace. */
                 path: string;
                 /**
-                 * @description `secret`: its name or contents have a value given to the session as a secret. `unchecked`: it could not be opened to be checked. `too_large`: over what the session keeps. `missing`: not there once the turn ended. `shared`: the channel is shared with another organization, or Slack did not say. `no_answer`: the answer it goes under is not in Slack, or its thread takes no more. `withheld`: someone in the channel may not read what the session read. `no_permission`: the agent's Slack app may post no files. `refused`: Slack did not take it. `unsure`: Slack did not confirm it. `stopped`: an emergency stop came first.
+                 * @description `secret`: its name or contents have a value given to the session as a secret. `unchecked`: it could not be checked to the end, as with a password on it. `too_large`: over what the session keeps. `missing`: not there once the turn ended. `shared`: the channel is shared with another organization, or Slack did not say. `no_answer`: the answer it goes under is not in Slack, or its thread takes no more. `withheld`: someone in the channel may not read what the session read. `no_permission`: the agent's Slack app may post no files. `refused`: Slack did not take it. `unsure`: Slack did not confirm it. `stopped`: an emergency stop came first.
                  * @enum {string}
                  */
                 reason: "secret" | "unchecked" | "too_large" | "missing" | "shared" | "no_answer" | "withheld" | "no_permission" | "refused" | "unsure" | "stopped";
@@ -15360,7 +15384,7 @@ export interface components {
                 path: string;
                 bytes: number | null;
                 /**
-                 * @description `ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: not yet. `too_large`: over what the session keeps. `missing`: gone when the turn ended.
+                 * @description `ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: not yet. `too_large`: over what the session keeps. `missing`: gone when the turn ended, or it could not be kept.
                  * @enum {string}
                  */
                 state: "ready" | "preparing" | "too_large" | "missing";
@@ -16788,7 +16812,7 @@ export interface components {
                         /** @description Where the agent made it, from the session's workspace. */
                         path: string;
                         /**
-                         * @description `secret`: its name or contents have a value given to the session as a secret. `unchecked`: it could not be opened to be checked. `too_large`: over what the session keeps. `missing`: not there once the turn ended. `shared`: the channel is shared with another organization, or Slack did not say. `no_answer`: the answer it goes under is not in Slack, or its thread takes no more. `withheld`: someone in the channel may not read what the session read. `no_permission`: the agent's Slack app may post no files. `refused`: Slack did not take it. `unsure`: Slack did not confirm it. `stopped`: an emergency stop came first.
+                         * @description `secret`: its name or contents have a value given to the session as a secret. `unchecked`: it could not be checked to the end, as with a password on it. `too_large`: over what the session keeps. `missing`: not there once the turn ended. `shared`: the channel is shared with another organization, or Slack did not say. `no_answer`: the answer it goes under is not in Slack, or its thread takes no more. `withheld`: someone in the channel may not read what the session read. `no_permission`: the agent's Slack app may post no files. `refused`: Slack did not take it. `unsure`: Slack did not confirm it. `stopped`: an emergency stop came first.
                          * @enum {string}
                          */
                         reason: "secret" | "unchecked" | "too_large" | "missing" | "shared" | "no_answer" | "withheld" | "no_permission" | "refused" | "unsure" | "stopped";
@@ -16802,7 +16826,7 @@ export interface components {
                         path: string;
                         bytes: number | null;
                         /**
-                         * @description `ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: not yet. `too_large`: over what the session keeps. `missing`: gone when the turn ended.
+                         * @description `ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: not yet. `too_large`: over what the session keeps. `missing`: gone when the turn ended, or it could not be kept.
                          * @enum {string}
                          */
                         state: "ready" | "preparing" | "too_large" | "missing";
@@ -19398,6 +19422,16 @@ export interface components {
                     before: string;
                     after: string;
                 };
+                /** @description Only on a `revoke_mcp_token` receipt: the MCP server's name when the token was given up, and what became of the token. `revoked`: the service took it back. `same_account`: the service was not told, since another connection uses the same account. `no_way`: the service offers no way to revoke. `refused`: the service refused. `gave_up`: the service did not answer. Absent from a server older than the field. */
+                token_revocation?: {
+                    server: string | null;
+                    outcome: string;
+                };
+                /**
+                 * @description Only on a receipt of what the platform did by itself, with no one asking, such as revoking a token or reading a skill repository after a push or once a day. `actor` holds nothing then. Absent from a server older than the field, and from a row that does not tell who asked. What a check of a skill repository wrote because a person asked for the check has that person as `actor.user_id`, with no principal.
+                 * @constant
+                 */
+                automatic?: true;
                 /** @description Only on an ordinary allow of a read: the row stands for every such read by the same principal of the same target within one hour (UTC). `count` is how many there were, `at` the first and `last_at` the last; `request_id` is the first one's. */
                 counted?: {
                     count: number;
@@ -19508,6 +19542,16 @@ export interface components {
                 before: string;
                 after: string;
             };
+            /** @description Only on a `revoke_mcp_token` receipt: the MCP server's name when the token was given up, and what became of the token. `revoked`: the service took it back. `same_account`: the service was not told, since another connection uses the same account. `no_way`: the service offers no way to revoke. `refused`: the service refused. `gave_up`: the service did not answer. Absent from a server older than the field. */
+            token_revocation?: {
+                server: string | null;
+                outcome: string;
+            };
+            /**
+             * @description Only on a receipt of what the platform did by itself, with no one asking, such as revoking a token or reading a skill repository after a push or once a day. `actor` holds nothing then. Absent from a server older than the field, and from a row that does not tell who asked. What a check of a skill repository wrote because a person asked for the check has that person as `actor.user_id`, with no principal.
+             * @constant
+             */
+            automatic?: true;
             /** @description Only on an ordinary allow of a read: the row stands for every such read by the same principal of the same target within one hour (UTC). `count` is how many there were, `at` the first and `last_at` the last; `request_id` is the first one's. */
             counted?: {
                 count: number;
@@ -19570,20 +19614,6 @@ export interface components {
                 /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
                 photo_url?: string;
             } | null;
-        };
-        PutSlackSecretResponse: {
-            configured: boolean;
-            last4: string | null;
-            updated_at: string | null;
-            updated_by: {
-                /** Format: uuid */
-                user_id: string;
-                display_name: string;
-                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
-                photo_url?: string;
-            } | null;
-            /** Format: uuid */
-            receipt_id: string;
         };
         DeleteSlackSecretResponse: {
             /** Format: uuid */
@@ -21128,7 +21158,7 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 /** @enum {string} */
-                kind: "agent" | "link" | "manual";
+                kind: "agent" | "link";
                 agent_id: string | null;
                 /** @enum {string} */
                 state: "creating" | "created" | "failed" | "abandoned" | "deleting" | "deleted";
@@ -21196,7 +21226,7 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 /** @enum {string} */
-                kind: "agent" | "link" | "manual";
+                kind: "agent" | "link";
                 agent_id: string | null;
                 /** @enum {string} */
                 state: "creating" | "created" | "failed" | "abandoned" | "deleting" | "deleted";
@@ -21331,7 +21361,7 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 /** @enum {string} */
-                kind: "agent" | "link" | "manual";
+                kind: "agent" | "link";
                 agent_id: string | null;
                 /** @enum {string} */
                 state: "creating" | "created" | "failed" | "abandoned" | "deleting" | "deleted";
@@ -21375,7 +21405,7 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 /** @enum {string} */
-                kind: "agent" | "link" | "manual";
+                kind: "agent" | "link";
                 agent_id: string | null;
                 /** @enum {string} */
                 state: "creating" | "created" | "failed" | "abandoned" | "deleting" | "deleted";
@@ -21410,7 +21440,7 @@ export interface components {
                     /** Format: uuid */
                     id: string;
                     /** @enum {string} */
-                    kind: "agent" | "link" | "manual";
+                    kind: "agent" | "link";
                     agent_id: string | null;
                     /** @enum {string} */
                     state: "creating" | "created" | "failed" | "abandoned" | "deleting" | "deleted";
@@ -21444,7 +21474,7 @@ export interface components {
                     /** Format: uuid */
                     id: string;
                     /** @enum {string} */
-                    kind: "agent" | "link" | "manual";
+                    kind: "agent" | "link";
                     agent_id: string | null;
                     /** @enum {string} */
                     state: "creating" | "created" | "failed" | "abandoned" | "deleting" | "deleted";
@@ -21473,15 +21503,6 @@ export interface components {
                     deleted?: boolean;
                 } | null;
             }[];
-        };
-        ListSlackAppApprovalsQuery: {
-            q?: string;
-            /** @enum {string} */
-            state?: "left" | "needs_approval" | "unfinished" | "approved";
-            /** @enum {string} */
-            feature?: "base" | "reactions" | "direct_messages" | "files" | "send_files" | "quick_asks" | "code_channels" | "channel_search";
-            /** @default 1 */
-            page: number;
         };
         ListSlackAppApprovalsResponse: {
             items: {
@@ -21603,7 +21624,7 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 /** @enum {string} */
-                kind: "agent" | "link" | "manual";
+                kind: "agent" | "link";
                 agent_id: string | null;
                 /** @enum {string} */
                 state: "creating" | "created" | "failed" | "abandoned" | "deleting" | "deleted";
@@ -23722,13 +23743,6 @@ export interface components {
             document: components["schemas"]["SettingsDocument"];
             digest: string;
         };
-        ImportSettingsQuery: {
-            /** @enum {string} */
-            dry_run?: "true" | "false";
-            /** @enum {string} */
-            skip_conflicts?: "true" | "false";
-            digest?: string;
-        };
         ImportSettingsResponse: {
             /** @enum {string} */
             outcome: "applied" | "dry_run";
@@ -25830,6 +25844,8 @@ export interface components {
                 read_only: boolean;
                 choice: ("allow" | "block") | null;
                 allowed: boolean;
+                /** @constant */
+                unavailable?: true;
                 /** @enum {string} */
                 off?: "new" | "now_writes" | "now_reads";
                 /** @constant */
@@ -26008,6 +26024,8 @@ export interface components {
                     read_only: boolean;
                     choice: ("allow" | "block") | null;
                     allowed: boolean;
+                    /** @constant */
+                    unavailable?: true;
                     /** @enum {string} */
                     off?: "new" | "now_writes" | "now_reads";
                     /** @constant */
@@ -26383,6 +26401,8 @@ export interface components {
                     /** @enum {string} */
                     off?: "new" | "now_writes" | "now_reads";
                     agent_blocked: boolean;
+                    /** @constant */
+                    unavailable?: true;
                     /** @constant */
                     agent_account_only?: true;
                 }[];
@@ -29977,6 +29997,36 @@ export interface components {
             dm_enabled: boolean;
             rollout_on?: boolean;
         };
+        ReadDmAgentResponse: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string | null;
+            /** @description The drawing shown beside the agent's name. Every agent has one, chosen or given when it was made. Absent from a server older than the field. */
+            character?: {
+                /** @enum {string} */
+                kind: "boat" | "whale" | "octopus" | "crab" | "lighthouse" | "submarine" | "gull" | "buoy" | "anchor" | "turtle" | "jellyfish" | "starfish" | "penguin" | "walrus" | "container" | "helmet" | "seahorse" | "seal" | "crane" | "lifebuoy";
+                /** @enum {string} */
+                color: "red" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink" | "orange" | "slate" | "brown" | "mint" | "navy" | "sky" | "coral" | "amber";
+            };
+            /** @description The names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent from a server older than the field. */
+            audience_teams?: string[];
+            /** @enum {string} */
+            status: "active" | "paused" | "archived";
+            active_settings_id: string | null;
+            /** @description Set while the agent's monthly budget is 0: up to two workspace owners to ask, and how many more there are. */
+            awaiting_budget?: {
+                owners: string[];
+                more_owners: number;
+            } | null;
+            managing_team_name: string | null;
+            /** @enum {string} */
+            activation: "draft" | "active" | "inactive";
+            emergency_stop: {
+                /** Format: date-time */
+                stopped_at: string;
+            } | null;
+        };
         ListDmTopicsResponse: {
             items: {
                 /** Format: uuid */
@@ -30203,7 +30253,7 @@ export interface components {
                     path: string;
                     bytes: number | null;
                     /**
-                     * @description `ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: not yet. `too_large`: over what the session keeps. `missing`: gone when the turn ended.
+                     * @description `ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: not yet. `too_large`: over what the session keeps. `missing`: gone when the turn ended, or it could not be kept.
                      * @enum {string}
                      */
                     state: "ready" | "preparing" | "too_large" | "missing";
@@ -30495,7 +30545,7 @@ export interface components {
                     path: string;
                     bytes: number | null;
                     /**
-                     * @description `ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: not yet. `too_large`: over what the session keeps. `missing`: gone when the turn ended.
+                     * @description `ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: not yet. `too_large`: over what the session keeps. `missing`: gone when the turn ended, or it could not be kept.
                      * @enum {string}
                      */
                     state: "ready" | "preparing" | "too_large" | "missing";
@@ -30671,9 +30721,6 @@ export interface components {
                 lines: number;
                 over: boolean;
             } | null;
-        };
-        ListMemoryFilesQuery: {
-            q?: string;
         };
         ListMemoryFilesResponse: {
             folders: {
@@ -32096,11 +32143,6 @@ export interface components {
             run_id: string;
             /** Format: uuid */
             receipt_id: string;
-        };
-        GetRoutineQuery: {
-            cursor?: string;
-            /** @default 50 */
-            limit: number;
         };
         RoutineDetail: {
             routine: {
@@ -38914,9 +38956,7 @@ export interface operations {
     putWorkspaceGitHubAppWebhookSecret: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Required, 1–255 characters; a UUID per user intent works. A retry with the same key and the same body returns the original response and runs the command once; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. A missing or invalid key answers `400 BAD_REQUEST`, after the body is read. */
-                "Idempotency-Key": string;
+            header?: {
                 /** @description Required with a cookie session: the literal `werft-web`. */
                 "X-Requested-With"?: "werft-web";
             };
@@ -38955,7 +38995,7 @@ export interface operations {
                     "application/json": components["schemas"]["PutGitHubAppWebhookSecretResponse"];
                 };
             };
-            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
             400: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -40362,12 +40402,12 @@ export interface operations {
     };
     listSlackAppApprovals: {
         parameters: {
-            query: {
+            query?: {
                 q?: string;
                 state?: "left" | "needs_approval" | "unfinished" | "approved";
                 feature?: "base" | "reactions" | "direct_messages" | "files" | "send_files" | "quick_asks" | "code_channels" | "channel_search";
                 /** @description The page of GitHub's listing, from 1. */
-                page: number;
+                page?: number;
             };
             header?: never;
             path: {
@@ -42561,165 +42601,6 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
-                        };
-                    };
-                };
-            };
-            500: components["responses"]["InternalError"];
-            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
-            503: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    "Retry-After": components["headers"]["RetryAfter"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "BACKEND_UNAVAILABLE";
-                        };
-                    };
-                };
-            };
-        };
-    };
-    putSlackAppSecret: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Required with a cookie session: the literal `werft-web`. */
-                "X-Requested-With"?: "werft-web";
-            };
-            path: {
-                /** @description The workspace's id. */
-                id: string;
-                /** @description The Slack app's id. */
-                app_id: string;
-                /** @description Which of the Slack app's secrets. */
-                purpose: "slack_signing_secret" | "slack_client_secret" | "slack_bot_token";
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "value": "<value-from-api.slack.com>"
-                 *     }
-                 */
-                "application/json": components["schemas"]["PutSlackSecretRequest"];
-            };
-        };
-        responses: {
-            /** @description Stored; its summary and the receipt. */
-            200: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "configured": true,
-                     *       "last4": "a9f3",
-                     *       "updated_at": "2026-10-23T09:00:00Z",
-                     *       "updated_by": {
-                     *         "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
-                     *         "display_name": "Jae"
-                     *       },
-                     *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["PutSlackSecretResponse"];
-                };
-            };
-            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. Also when `app_id` is not a UUID or `purpose` is not one of the three, `slack_config_token` included. */
-            400: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "BAD_REQUEST";
-                        };
-                    };
-                };
-            };
-            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
-            401: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "UNAUTHORIZED";
-                        };
-                    };
-                };
-            };
-            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
-            403: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "FORBIDDEN";
-                        };
-                    };
-                };
-            };
-            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
-            404: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "NOT_FOUND";
-                        };
-                    };
-                };
-            };
-            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
-            408: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "REQUEST_TIMEOUT";
-                        };
-                    };
-                };
-            };
-            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
-            413: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "PAYLOAD_TOO_LARGE";
                         };
                     };
                 };
@@ -65763,7 +65644,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The routine; the receipt, or null when the id had been sent before. */
+            /** @description The routine; the receipt that records it, or null when the `id` had been sent under another key. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -65866,6 +65747,21 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "IDEMPOTENCY_CONFLICT";
                         };
                     };
                 };
@@ -66380,9 +66276,7 @@ export interface operations {
     pauseMyRoutine: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Required, 1–255 characters; a UUID per user intent works. A retry with the same key and the same body returns the original response and runs the command once; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. A missing or invalid key answers `400 BAD_REQUEST`, after the body is read. */
-                "Idempotency-Key": string;
+            header?: {
                 /** @description Required with a cookie session: the literal `werft-web`. */
                 "X-Requested-With"?: "werft-web";
             };
@@ -66425,7 +66319,7 @@ export interface operations {
                     "application/json": components["schemas"]["PersonRoutineResponse"];
                 };
             };
-            /** @description - `BAD_REQUEST`: The request is malformed: the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */
+            /** @description - `BAD_REQUEST`: The request is malformed: . Fix the request before retrying. */
             400: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -82113,6 +82007,105 @@ export interface operations {
             };
         };
     };
+    readDmAgent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The agent's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The agent, as whoever may use it sees it. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *       "name": "Finance analyst",
+                     *       "description": "Reads the quarterly reports and flags outliers.",
+                     *       "managing_team_name": "Finance",
+                     *       "status": "active",
+                     *       "active_settings_id": "rel_example",
+                     *       "awaiting_budget": null,
+                     *       "activation": "active",
+                     *       "emergency_stop": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ReadDmAgentResponse"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
     listDmTopics: {
         parameters: {
             query?: {
@@ -87795,9 +87788,7 @@ export interface operations {
     putAgentBudgetLimit: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Required, 1–255 characters; a UUID per user intent works. A retry with the same key and the same body returns the original response and runs the command once; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. A missing or invalid key answers `400 BAD_REQUEST`, after the body is read. */
-                "Idempotency-Key": string;
+            header?: {
                 /** @description Required with a cookie session: the literal `werft-web`. */
                 "X-Requested-With"?: "werft-web";
             };
@@ -87839,7 +87830,7 @@ export interface operations {
                     "application/json": components["schemas"]["PutAgentBudgetLimitResponse"];
                 };
             };
-            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
             400: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -88889,11 +88880,11 @@ export interface operations {
     };
     getRoutine: {
         parameters: {
-            query: {
+            query?: {
                 /** @description The `next_cursor` of the page before; omit it for the first page. */
                 cursor?: string;
                 /** @description How many items a page holds at most. */
-                limit: number;
+                limit?: number;
             };
             header?: never;
             path: {
@@ -89636,9 +89627,7 @@ export interface operations {
     setRoutineChannels: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Required, 1–255 characters; a UUID per user intent works. A retry with the same key and the same body returns the original response and runs the command once; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. A missing or invalid key answers `400 BAD_REQUEST`, after the body is read. */
-                "Idempotency-Key": string;
+            header?: {
                 /** @description Required with a cookie session: the literal `werft-web`. */
                 "X-Requested-With"?: "werft-web";
             };
@@ -89712,7 +89701,7 @@ export interface operations {
                     "application/json": components["schemas"]["SetRoutineChannelsResponse"];
                 };
             };
-            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
             400: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -92073,9 +92062,7 @@ export interface operations {
     putSlackAppSettings: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Required, 1–255 characters; a UUID per user intent works. A retry with the same key and the same body returns the original response and runs the command once; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. A missing or invalid key answers `400 BAD_REQUEST`, after the body is read. */
-                "Idempotency-Key": string;
+            header?: {
                 /** @description Required with a cookie session: the literal `werft-web`. */
                 "X-Requested-With"?: "werft-web";
             };
@@ -92111,7 +92098,7 @@ export interface operations {
                     "application/json": components["schemas"]["SlackAppSettings"];
                 };
             };
-            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
             400: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -92840,9 +92827,7 @@ export interface operations {
     putSlackAppBots: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Required, 1–255 characters; a UUID per user intent works. A retry with the same key and the same body returns the original response and runs the command once; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. A missing or invalid key answers `400 BAD_REQUEST`, after the body is read. */
-                "Idempotency-Key": string;
+            header?: {
                 /** @description Required with a cookie session: the literal `werft-web`. */
                 "X-Requested-With"?: "werft-web";
             };
@@ -92888,7 +92873,7 @@ export interface operations {
                     "application/json": components["schemas"]["GetSlackAppBotsResponse"];
                 };
             };
-            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
             400: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -99702,9 +99687,7 @@ export interface operations {
     setTeamManagingChannel: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Required, 1–255 characters; a UUID per user intent works. A retry with the same key and the same body returns the original response and runs the command once; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. A missing or invalid key answers `400 BAD_REQUEST`, after the body is read. */
-                "Idempotency-Key": string;
+            header?: {
                 /** @description Required with a cookie session: the literal `werft-web`. */
                 "X-Requested-With"?: "werft-web";
             };
@@ -99754,7 +99737,7 @@ export interface operations {
                     "application/json": components["schemas"]["TeamChangeResponse"];
                 };
             };
-            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
             400: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

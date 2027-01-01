@@ -127,8 +127,7 @@ const routes = (
   ...extra,
 });
 
-const usedTable = () =>
-  screen.findByRole("table", { name: "에이전트가 쓰는 저장소" });
+const usedTable = () => screen.findByRole("table", { name: "저장소" });
 
 async function openSheet() {
   const user = await setupUser();
@@ -137,7 +136,7 @@ async function openSheet() {
   return { user, sheet };
 }
 
-describe("GitHub 연결 › 에이전트가 쓰는 저장소", () => {
+describe("GitHub 연결 › 저장소", () => {
   const withCatalog = (catalog: object[]) =>
     routes({
       [`GET ${LIST}`]: () => json(200, { ...page(77, 1), catalog }),
@@ -206,8 +205,10 @@ describe("GitHub 연결 › 에이전트가 쓰는 저장소", () => {
     let answer = () => apiError(409, "INSTALLATION_SUSPENDED", "suspended");
     renderAt(PATH, routes({ [`GET ${LIST}`]: () => answer() }));
     const user = await setupUser();
-    const area = await screen.findByRole("region", {
-      name: "에이전트가 쓰는 저장소",
+    const area = await waitFor(() => {
+      const part = document.getElementById("github-repositories");
+      if (!part) throw new Error("not drawn yet");
+      return part;
     });
     const retry = await within(area).findByRole("button", {
       name: "다시 시도",
@@ -242,7 +243,7 @@ describe("GitHub 연결 › 저장소 시트", () => {
     expect(await within(sheet).findByText("acme/last")).toBeDefined();
 
     await user.selectOptions(
-      within(sheet).getByLabelText("설치"),
+      within(sheet).getByLabelText("설치된 계정"),
       "beta · werft-agent (1개)",
     );
     expect(await within(sheet).findByText("beta/site")).toBeDefined();
@@ -259,7 +260,7 @@ describe("GitHub 연결 › 저장소 시트", () => {
       name: "acme · werft-agent 설치의 저장소",
     });
     const outside = within(sheet).getByRole("table", {
-      name: "설치 밖 저장소",
+      name: "접근할 수 없는 저장소",
     });
     const moved = (each: HTMLElement) =>
       each.querySelector("[data-slot=table-summary]")?.textContent;
@@ -416,12 +417,12 @@ describe("GitHub 연결 › 저장소 시트", () => {
     );
   });
 
-  test("설치 밖 저장소는 따로 모여 남는다", async () => {
+  test("접근할 수 없는 저장소는 따로 모여 남는다", async () => {
     renderAt(PATH, routes());
     await usedTable();
     const { sheet } = await openSheet();
     const outside = await within(sheet).findByRole("table", {
-      name: "설치 밖 저장소",
+      name: "접근할 수 없는 저장소",
     });
     const rows = within(outside).getAllByRole("row");
     expect(rows).toHaveLength(2);

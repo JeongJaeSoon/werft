@@ -48,6 +48,7 @@ import {
   lockedSource,
   lockSkillName,
   recordCheckInTx,
+  triggerJson,
 } from "../skills/skill-git-sources.ts";
 import {
   approvalRefusal,
@@ -514,6 +515,7 @@ async function registerRepositoryVersion(
       result: {
         action: "off",
         by: "sync",
+        trigger: triggerJson(git.trigger),
         reason: "name_conflict",
         skill_repository_id: repository.id,
         repository_id: repository.repositoryId,
@@ -574,6 +576,7 @@ async function registerRepositoryVersion(
         from: "approved",
         review: "approved",
         by: "sync",
+        trigger: triggerJson(git.trigger),
         basis: "repository",
         skill_repository_id: repository.id,
         repository_id: repository.repositoryId,

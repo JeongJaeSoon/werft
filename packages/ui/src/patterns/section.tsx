@@ -1,7 +1,10 @@
 import { type ComponentProps, type JSX, type ReactNode, useId } from "react";
 
 import { cn } from "../foundations/cn.ts";
-import { usePageSays } from "./page-says.ts";
+import { useSaidSection } from "./page-header.tsx";
+
+/** The words that name a part of a page. */
+export const PART_TITLE = "m-0 font-semibold text-part tracking-[-0.01em]";
 
 export type SectionProps = Omit<ComponentProps<"section">, "title"> & {
   readonly title: ReactNode;
@@ -27,15 +30,19 @@ export function Section({
   title,
   titleAs: Heading = "h2",
   badge,
-  description,
-  actions,
+  description: words,
+  actions: buttons,
   titleProps,
   className,
   children,
   ...props
 }: SectionProps): JSX.Element {
   const titleId = useId();
-  const said = usePageSays(title);
+  const { said, description, actions, onHead } = useSaidSection(
+    title,
+    words,
+    buttons,
+  );
   return (
     <section
       data-slot="section"
@@ -43,10 +50,10 @@ export function Section({
       className={className}
       {...props}
     >
+      {onHead}
       <div
         className={cn(
           "mb-3 flex justify-between gap-3",
-          !said && "min-h-8",
           said && !badge && !description && !actions && "sr-only",
           // Beside a description the actions stay on the title's line.
           description ? "items-start" : "items-center",
@@ -56,6 +63,7 @@ export function Section({
           <div
             className={cn(
               "flex flex-wrap items-center gap-x-2",
+              !said && "min-h-8",
               said && !badge && "sr-only",
             )}
           >
@@ -63,7 +71,7 @@ export function Section({
               {...titleProps}
               id={titleId}
               className={cn(
-                "m-0 font-semibold text-part tracking-[-0.01em]",
+                PART_TITLE,
                 said && "sr-only",
                 titleProps?.className,
               )}

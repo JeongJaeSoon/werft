@@ -11,6 +11,7 @@ import {
   ONE_PLACE,
   sharedCredentialRefs,
 } from "./access-control/shared-credential-refs.ts";
+import { findPgError } from "./control-shared.ts";
 import { APPLIED_MIGRATIONS_SQL } from "./migration-head.ts";
 import {
   type AppliedMigration,
@@ -66,8 +67,19 @@ const MIGRATION_POOL_TIMEOUTS: PoolTimeouts = {
 
 const MIGRATION_LOCK_KEY = "db:migrate";
 
-export interface MigrateDatabaseOptions {
+// The servers of the release before keep working during an upgrade, and one of
+// their transactions can hold a table this run wants while it waits for one
+// this run has. PostgreSQL ends either of the two after a second (40P01).
+// Nothing is locked during these waits, so the servers catch up in them.
+const DEADLOCK_WAITS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000];
+
+interface DeadlockOptions {
   readonly logger?: StructuredLogger;
+  /** The wait before each new try; a deadlock after the last one fails. */
+  readonly deadlockWaitsMs?: readonly number[];
+}
+
+export interface MigrateDatabaseOptions extends DeadlockOptions {
   readonly timeouts?: PoolTimeouts;
   readonly migrationsFolder?: string;
 }
@@ -110,6 +122,7 @@ export async function migrateDatabase(
       run = await applyPendingMigrations(
         client,
         readMigrations(migrationsFolder),
+        { ...options, logger },
       );
     } finally {
       client.off("notice", notice);
@@ -166,6 +179,7 @@ export async function migrate(
 export async function applyMigrations(
   database: object,
   migrations: readonly Migration[],
+  options: DeadlockOptions = {},
 ): Promise<void> {
   const db = database as { readonly $client?: SqlConnection | Pool };
   if (db.$client === undefined) {
@@ -183,12 +197,13 @@ export async function applyMigrations(
           statement.replaceAll(/\bINDEX CONCURRENTLY\b/g, "INDEX"),
         ),
       })),
+      options,
     );
     return;
   }
   const client = await db.$client.connect();
   try {
-    await applyPendingMigrations(client, migrations);
+    await applyPendingMigrations(client, migrations, options);
   } finally {
     client.release();
   }
@@ -206,6 +221,7 @@ interface MigrationRun extends MigrationSummary {
 async function applyPendingMigrations(
   client: SqlConnection,
   migrations: readonly Migration[],
+  options: DeadlockOptions,
 ): Promise<MigrationRun> {
   const applied = await readApplied(client);
   const replaced = migrations.find(({ replaces }) => replaces)?.replaces;
@@ -228,14 +244,16 @@ async function applyPendingMigrations(
       batch.push(migration);
       continue;
     }
-    await applyInTransaction(client, batch);
+    await retryDeadlocks(() => applyInTransaction(client, batch), options);
     batch = [];
-    for (const statement of migration.sql) {
-      await client.query(statement);
-    }
-    await recordAppliedMigrations(client, [migration]);
+    await retryDeadlocks(async () => {
+      for (const statement of migration.sql) {
+        await client.query(statement);
+      }
+      await recordAppliedMigrations(client, [migration]);
+    }, options);
   }
-  await applyInTransaction(client, batch);
+  await retryDeadlocks(() => applyInTransaction(client, batch), options);
   const known = new Set(
     [...migrations, ...(replaced?.migrations ?? [])].map(({ when }) => when),
   );
@@ -288,6 +306,41 @@ async function applyInTransaction(
     // is the one to report.
     await client.query("ROLLBACK").catch(() => {});
     throw error;
+  }
+}
+
+/**
+ * Runs `apply` again when PostgreSQL ended it to break a deadlock. `apply` is
+ * a whole transaction, which was rolled back, or a whole no-transaction
+ * migration, whose every statement may run again.
+ */
+async function retryDeadlocks(
+  apply: () => Promise<void>,
+  {
+    logger = createLogger(),
+    deadlockWaitsMs = DEADLOCK_WAITS_MS,
+  }: DeadlockOptions,
+): Promise<void> {
+  for (let tries = 1; ; tries++) {
+    const started = performance.now();
+    try {
+      return await apply();
+    } catch (error) {
+      if (!findPgError(error, "40P01")) throw error;
+      const waitMs = deadlockWaitsMs[tries - 1];
+      if (waitMs === undefined) {
+        throw new Error(
+          `The migration met a deadlock ${tries} times in a row: it and another program using this database, such as a running server or a backup, each held what the other waited for. No data was lost. The migrations that finished stay applied, and the next run does the rest. Run the same command again. If it stops here again, run it once the backup or other long work on this database has ended, or when fewer sessions are running. Do not change the database by hand`,
+          { cause: error },
+        );
+      }
+      logger.warn("db.migrate.deadlock", {
+        tries,
+        ran_ms: Math.round(performance.now() - started),
+        retry_in_ms: waitMs,
+      });
+      await Bun.sleep(waitMs);
+    }
   }
 }
 

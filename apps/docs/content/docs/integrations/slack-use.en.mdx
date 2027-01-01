@@ -61,9 +61,9 @@ A file it could not read is named in the answer with the reason. It does not ope
 
 Ask for a document, and the file is posted right under the answer: up to 10 files an answer and 64 MB a file.
 
-It can post Excel, Word and PowerPoint files, PDF, text and CSV, archives, images, video and sound. A file that is locked, or that could not be opened to be checked, is not posted. Get such files in the session, from the link under the answer.
+It can post Excel, Word and PowerPoint files, PDF, text and CSV, archives, images, video and sound. A file that is locked, or that could not be opened to be checked, is not posted. A line under the answer names each file that was not posted and says why, with a link to get what the session has of them. While someone in the channel may not read the answer, the line gives only how many.
 
-In a [channel shared with another organization](/integrations/slack#shared-channels), it posts files only while a manager has **Upload files** on.
+In a [shared channel](/integrations/slack#shared-channels), it posts files only while a manager has **File uploads** on.
 
 <Callout type="warn" title="The secret check cannot find everything, and posted files stay in Slack">
   Before posting, files are searched for the session's secret values and for anything that looks like a key or a password. Words inside images, video and sound, and values of a form the rules do not know, are not found. Hiding or deleting the session leaves posted files, so delete them in Slack.

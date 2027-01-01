@@ -329,7 +329,7 @@ export function McpAccountWindow({
           params,
         }),
       ),
-    onSuccess: ({ tool_changes }) => {
+    onSuccess: ({ tool_changes, tool_count }) => {
       const name = mcpServerTitle(server);
       setOutcome(
         mcpToolsReadOutcome(
@@ -337,6 +337,7 @@ export function McpAccountWindow({
           name,
           tool_changes,
           t("personalMcp.refreshed", { name }),
+          tool_count !== null,
         ),
       );
     },

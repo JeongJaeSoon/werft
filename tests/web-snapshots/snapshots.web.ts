@@ -242,7 +242,7 @@ const FIRST_CHANGES: Record<string, (page: Page) => Promise<unknown>> = {
   },
   "assigned-rule": async (page) => {
     await page
-      .getByRole("tab", { name: en["permissions.assign"], exact: true })
+      .getByRole("tab", { name: en["permissions.targets.user"], exact: true })
       .click();
     const allow = page.getByRole("button", {
       name: en["permissions.allow"],
@@ -355,7 +355,7 @@ test(
         // The section the tab opens on either way, past its loading.
         await page
           .getByRole("heading", {
-            name: home ? en["slack.channels"] : en["slack.homeStep"],
+            name: home ? en["connection.channels"] : en["slack.homeStep"],
             exact: true,
           })
           .waitFor();

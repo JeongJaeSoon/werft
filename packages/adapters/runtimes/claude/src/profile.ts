@@ -225,6 +225,10 @@ export function runtimeEnvironment(
       .join(":"),
     TMPDIR: config.tmpDir ?? host.TMPDIR ?? tmpdir(),
   };
+  // Where the engine keeps files of its own; it does not read TMPDIR for it.
+  if (host.CLAUDE_CODE_TMPDIR !== undefined) {
+    environment.CLAUDE_CODE_TMPDIR = host.CLAUDE_CODE_TMPDIR;
+  }
   for (const name of HOST_PROXY_VARIABLES) {
     const value = host[name];
     if (value === undefined) continue;

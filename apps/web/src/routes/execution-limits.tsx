@@ -75,8 +75,8 @@ import {
   unitsOf,
 } from "./execution-limits-data.ts";
 import { INSTALLATION_READ } from "./execution-now.tsx";
-import { sectionTarget } from "./integration-sections.tsx";
 import { hasIsolationChecks, IsolationChecks } from "./isolation-checks.tsx";
+import { sectionTarget } from "./section-target.ts";
 import { FormDialog } from "./settings-entries.tsx";
 
 const PERMISSION = "installation.settings.manage";
@@ -244,13 +244,6 @@ function SessionRules() {
             </Alert>
           )}
         </SettingsSection>
-        {config.audit_export ? (
-          <SettingsSection
-            titleAs="h3"
-            title={t("auditExport.title")}
-            rows={rows(SECTION_ROWS.audit)}
-          />
-        ) : null}
       </SettingsSection>
       <SettingsSection
         {...sectionTarget("clean")}
@@ -420,7 +413,8 @@ const SAID: Partial<Record<LimitName, MessageKey>> = {
   ingestMinuteBytes: "limits.ingestMinuteBytes.hint",
 };
 
-function LimitRow({
+/** One setting of the installation; the audit log's copy is on its own page. */
+export function LimitRow({
   name,
   config,
 }: {

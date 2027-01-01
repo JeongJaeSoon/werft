@@ -24,18 +24,20 @@ import {
   NativeSelect,
   NativeSelectOption,
   RefusalNote,
+  RowList,
   RowMenu,
   RowMenuItem,
-  SettingsSection,
+  SettingRow,
   StatusText,
   Text,
 } from "@werft-ai/ui";
 import { type FormEvent, useId, useState } from "react";
 import { refusalText, useMe, useRole } from "../auth/guard.tsx";
 import { SECRET_VALUE_LENGTH, SECRET_VALUE_PATTERN } from "../auth/limits.ts";
+import { AddressWords } from "../components/address-code.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { namedConnections } from "./github-permission-table.ts";
-import { sectionTarget } from "./integration-sections.tsx";
+import { sectionTarget } from "./section-target.ts";
 import { githubSettingsKey } from "./workspace-github-access.tsx";
 import type { OnOutcome } from "./workspace-settings.tsx";
 import { storeOff } from "./workspace-slack.tsx";
@@ -174,20 +176,27 @@ export function GitHubUserLinkRow({
   );
 
   return (
-    <SettingsSection
-      {...sectionTarget("github-user-link")}
-      title={t("githubUserLink.title")}
-      description={
-        chosen
-          ? t("githubUserLink.via", { name: chosen.name })
-          : t(
-              authors.length > 1
-                ? "githubUserLink.choose"
-                : "githubUserLink.noApp",
-            )
-      }
-      actions={controls}
-    >
+    <>
+      <RowList
+        {...sectionTarget("github-user-link")}
+        variant="joined"
+        aria-label={t("githubUserLink.title")}
+      >
+        <SettingRow
+          title={t("githubUserLink.title")}
+          description={
+            chosen
+              ? t("githubUserLink.via", { name: chosen.name })
+              : t(
+                  authors.length > 1
+                    ? "githubUserLink.choose"
+                    : "githubUserLink.noApp",
+                )
+          }
+          stackOnPhone
+          actions={controls}
+        />
+      </RowList>
       <SecretDialog
         open={dialog === "secret"}
         clientId={oauth.client_id}
@@ -215,7 +224,9 @@ export function GitHubUserLinkRow({
               mono
               className="min-w-0 flex-1 [overflow-wrap:anywhere]"
             >
-              {oauth.callback_url}
+              {oauth.callback_url ? (
+                <AddressWords address={oauth.callback_url} />
+              ) : null}
             </Text>
             {oauth.callback_url ? (
               <CopyButton
@@ -253,7 +264,7 @@ export function GitHubUserLinkRow({
           if (switching && !choose.isPending) choose.mutate(switching);
         }}
       />
-    </SettingsSection>
+    </>
   );
 }
 

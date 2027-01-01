@@ -260,6 +260,29 @@ describe("a scan that did not end is a failure, never `scanned`", () => {
   });
 });
 
+test("the time a new process takes to prepare the rules is not the time of its first scan", () => {
+  // In a process of its own: this one has them prepared.
+  const { stdout } = Bun.spawnSync(
+    [
+      process.execPath,
+      "-e",
+      `const { whileFinding } = await import("@werft-ai/testkit/secret-shapes");
+      const { scanFiles } = await import("./secret-scan-files.ts");
+      let clock = 0;
+      performance.now = () => clock;
+      const files = ["a", "b"].map((path) => ({ path, bytes: new Uint8Array(1) }));
+      // Only what prepares the rules is asked without a limit.
+      const scanned = await whileFinding((text, options) => {
+        if (options === undefined) clock += 500;
+        return [];
+      }, () => scanFiles(files, 30));
+      console.log(JSON.stringify({ scanned, clock }));`,
+    ],
+    { cwd: import.meta.dir },
+  );
+  expect(JSON.parse(stdout.toString())).toEqual({ scanned: clean, clock: 500 });
+});
+
 test("the thread gets none of this process's environment", async () => {
   process.env.WERFT_SECRET_SCAN_TEST_INHERITED = "1";
   const thread =

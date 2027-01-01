@@ -17,6 +17,7 @@ import { type Locale, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useAgentAdmin } from "./agent-access.tsx";
 
 type NamedAdmins = NonNullable<Agent["awaiting_budget"]>;
+type BudgetedAgent = Pick<Agent, "id" | "status" | "awaiting_budget">;
 // Stands in for an agent not read yet; nothing is asked about it.
 const NO_AGENT = { id: "" };
 
@@ -52,7 +53,7 @@ export const budgetZeroRefusal = (t: Translate) =>
  * anyone else's, which hold for the agent's manager too.
  */
 export function useBudgetZeroReason(
-  agent: Agent | null | undefined,
+  agent: BudgetedAgent | null | undefined,
 ): string | null {
   const { t, locale } = useI18n();
   const sets = useHasPermission("agent.budget.manage");
@@ -141,7 +142,7 @@ export function BudgetZeroBanner({
   agent,
   here = false,
 }: {
-  readonly agent: Agent | null | undefined;
+  readonly agent: BudgetedAgent | null | undefined;
   readonly here?: boolean;
 }) {
   const { t } = useI18n();

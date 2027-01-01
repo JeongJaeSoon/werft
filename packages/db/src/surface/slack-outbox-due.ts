@@ -23,6 +23,26 @@ export const outboxRowDue = (row: SQL) =>
     AND ${row}.held_for_input_id IS NULL`;
 
 /**
+ * Whether row `row` is one `closeUnaddressed` closes once nothing takes it. A
+ * held row has no thread to check yet; its hold ends it. A model notice an
+ * earlier release wrote to a person is never sent; it is left pending rather
+ * than closed.
+ */
+export const closable = (row: SQL) => sql`${row}.status = 'pending'
+  AND ${row}.held_for_input_id IS NULL
+  AND NOT (${row}.kind = 'model_notice' AND ${row}.channel_id ~ '^[UW]')`;
+
+/**
+ * Whether a row `o` meets `where`, the part of a large statement's condition
+ * that reads the row alone. Asked before it, as most passes find none: the
+ * statement takes some 300 ms to plan, whatever it finds.
+ */
+export const someRow = async (db: Database, where: SQL): Promise<boolean> =>
+  rowsOf(
+    await db.execute(sql`SELECT 1 FROM slack_outbox o WHERE ${where} LIMIT 1`),
+  ).length > 0;
+
+/**
  * The rate limits Slack's 429s set (slack_outbox_rate_blocks) that still
  * cover row `row`: its channel's posts (a reaction: the install's
  * reactions.add) and, for a progress update, which may edit, the install's

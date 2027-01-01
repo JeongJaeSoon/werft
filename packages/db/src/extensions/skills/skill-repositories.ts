@@ -569,6 +569,7 @@ async function switchOffRenamed(
         result: {
           action: "off",
           by: "sync",
+          trigger: triggerJson(sync.trigger),
           reason: "name_changed",
           skill_repository_id: repository.id,
           repository_id: repository.repositoryId,

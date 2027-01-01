@@ -72,9 +72,8 @@ export const slackApprovalsKo = {
   "slackApprovals.none": "지금 필요한 새 권한이 없습니다.",
 
   "slackApprovals.token.needs_reentry":
-    "Slack 앱을 만드는 토큰이 끊겨 승인할 수 없습니다.",
-  "slackApprovals.token.unset":
-    "Slack 앱을 만드는 토큰이 없어 승인할 수 없습니다.",
+    "앱 생성 토큰이 끊겨 승인할 수 없습니다.",
+  "slackApprovals.token.unset": "앱 생성 토큰이 없어 승인할 수 없습니다.",
   "slackApprovals.token.fix": "워크스페이스의 {menu.slack} 설정에서 토큰 넣기",
   "slackApprovals.token.askAdmin":
     "워크스페이스 오너에게 워크스페이스의 {menu.slack} 설정에서 토큰을 넣어 달라고 부탁하세요.",
@@ -153,7 +152,7 @@ export const slackApprovalsEn: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.column.app": "App",
   "slackApprovals.column.status": "Status",
   "slackApprovals.column.off": "Off for now",
-  "slackApprovals.column.team": "Managing team",
+  "slackApprovals.column.team": "Responsible team",
   "slackApprovals.column.last": "Last approval",
   "slackApprovals.state.needs_approval": "Needs approval",
   "slackApprovals.state.unfinished": "Not finished in Slack",
@@ -182,9 +181,9 @@ export const slackApprovalsEn: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.none": "No new permissions are needed right now.",
 
   "slackApprovals.token.needs_reentry":
-    "Apps can't be approved because the token that makes Slack apps stopped working.",
+    "Apps can't be approved because the app creation token stopped working.",
   "slackApprovals.token.unset":
-    "Apps can't be approved because there is no token that makes Slack apps.",
+    "Apps can't be approved because there is no app creation token.",
   "slackApprovals.token.fix":
     "Enter the token in the workspace's {menu.slack} settings",
   "slackApprovals.token.askAdmin":
@@ -283,9 +282,8 @@ export const slackApprovalsJa: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.none": "いま新しく必要な権限はありません。",
 
   "slackApprovals.token.needs_reentry":
-    "Slack アプリを作るトークンが無効になり、承認できません。",
-  "slackApprovals.token.unset":
-    "Slack アプリを作るトークンがなく、承認できません。",
+    "アプリ作成トークンが無効になり、承認できません。",
+  "slackApprovals.token.unset": "アプリ作成トークンがなく、承認できません。",
   "slackApprovals.token.fix":
     "ワークスペースの {menu.slack} 設定でトークンを入力",
   "slackApprovals.token.askAdmin":

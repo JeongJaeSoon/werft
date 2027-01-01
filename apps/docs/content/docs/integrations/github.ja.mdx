@@ -11,16 +11,16 @@ description: "GitHub App を接続し、エージェントが使う機能とリ�
 
 1. **GitHub App を作成**で新しい App を作るか、既存の App を App ID と秘密鍵（PEM）で接続します。新しく作るには、サーバーに `CONSOLE_ORIGIN` が必要です（[単一サーバー設置](/run-server/self-hosting/single-server)）。
 2. **組織を追加**で、組織か個人アカウントに App をインストールします。既存の App なら、GitHub の App 設定で **Setup URL** を `<CONSOLE_ORIGIN>/settings/workspace/integrations/github` に合わせます。
-3. **エージェントが使える機能**でワークスペースの上限を決めます。App の権限が足りなければ、その行の**GitHub で権限を追加**を押します。
+3. **機能**で、エージェントが使える機能をワークスペース全体について決めます。App の権限が足りなければ、その行の**GitHub で権限を追加**を押します。
 
 GitHub が passkey の確認を求めて空のフォームになったら、確認を終えてコンソールで**GitHub で作成**をもう一度押します。
 
 | スイッチ | 既定値 | 必要な App 権限 |
 | --- | --- | --- |
 | 基本リポジトリ操作（clone・push・PR） | 常に必要 | `contents: write`、`pull_requests: write`（issue を読むには `issues: read` も） |
-| **ワークフローファイルの変更と CI 結果の確認** | オン | `workflows: write`、`actions: read`、`checks: read` |
-| **ワークフローの直接実行 (実行・再実行・キャンセル)** | オフ | `actions: write` |
-| **レビュー承認** | オフ | レビュー承認用 App: `contents: read`、`pull_requests: write` |
+| **ワークフローの編集と CI 結果の確認** | オン | `workflows: write`、`actions: read`、`checks: read` |
+| **ワークフローの実行** | オフ | `actions: write` |
+| **PR のレビュー承認** | オフ | レビュー承認用 App: `contents: read`、`pull_requests: write` |
 | **PR のマージ** | オフ | 作成用 App: `contents: write`、`pull_requests: read` |
 
 機能は、ワークスペースとエージェントの両方でオンにしたときだけ使えます。エージェントごとには、エージェント管理者かオーナーがエージェントの**GitHub**画面でオンにします。オフにすると、次の呼び出しから拒否されます。
@@ -40,7 +40,7 @@ GitHub が passkey の確認を求めて空のフォームになったら、確�
 3. タグを守るには **New tag ruleset** で同じルールをオンにします。
 4. **Bypass list** に Werft の GitHub App を入れません。
 
-デプロイを守るには、GitHub の environment のルールもオンにします。push で自動的に始まる workflow は、**ワークフローの直接実行**スイッチに関係なく GitHub が動かします。
+デプロイを守るには、GitHub の environment のルールもオンにします。push で自動的に始まる workflow は、**ワークフローの実行**スイッチに関係なく GitHub が動かします。
 
 ## エージェントでリポジトリをオンにする [#agent-repositories]
 
@@ -50,9 +50,9 @@ GitHub が passkey の確認を求めて空のフォームになったら、確�
   社内チャンネルで先に提案するとき、非公開リポジトリのファイル、PR、CI の結果を読み取り専用で見ます。env ファイル、鍵、証明書に見えるパスは読みません。サーバーには読んだ場所だけが残り、エージェントの**会話ログ**で見られます。止めるには、リポジトリのスイッチをオフにします。
 </Callout>
 
-## メンバーの GitHub アカウント連携 [#member-accounts]
+## メンバーのアカウント連携 [#member-accounts]
 
-メンバーが自分の commit に共同作成者として残るようにするには、オーナーが**ワークスペース設定 > 接続 > GitHub**の**メンバーの GitHub アカウント連携**で作成用 App を選び、Callback URL と client secret を登録します。メンバーが連携する方法は[自分のアカウントと連携](/my-account#github)にあります。
+メンバーが自分の commit に共同作成者として残るようにするには、オーナーが**ワークスペース設定 > 接続 > GitHub**の**メンバーのアカウント連携**で作成用 App を選び、Callback URL と client secret を登録します。メンバーが連携する方法は[自分のアカウントと連携](/my-account#github)にあります。
 
 ## スキルリポジトリ
 
@@ -67,7 +67,7 @@ GitHub が passkey の確認を求めて空のフォームになったら、確�
 
 オンにしなくても、エージェントが開いた PR の[レビューと CI の失敗](/autonomy/waiting-and-handoffs#opened-reviews)は約 1 分ごとに、スキルリポジトリは 1 日に 1 回ほど確認します。オンにすると数秒以内に分かります。**GitHub App を作成**で作った App には、権限とイベントがすでに入っています。
 
-1. オーナーが**ワークスペース設定 > 接続 > GitHub**の**GitHub の通知を受け取るアドレス**に、GitHub から届く API の `https` アドレスを保存します。
+1. オーナーが**ワークスペース設定 > 接続 > GitHub**の**詳細設定**にある**受信アドレス**に、GitHub から届く API の `https` アドレスを保存します。
 2. App の行に**GitHub で追加**が表示されたら、GitHub の App 設定で **Permissions & events** を開きます。**Issues** と **Checks** を **Read and write** に変え、**Pull request**、**Pull request review**、**Pull request review comment**、**Issue comment**、**Issues**、**Check suite**、**Push** をオンにします。
 3. App をインストールした組織やアカウントの所有者が、GitHub で権限の依頼を承認します。
 
@@ -75,7 +75,7 @@ App ID と鍵で接続した App は、GitHub の Webhook 設定に URL（`<保�
 
 ### 通知が届いているか確認する [#webhook-deliveries]
 
-**GitHub の通知を受け取るアドレス** の下に、App ごとに通知が届いているかが表示されます。
+**受信アドレス** の下に、App ごとに通知が届いているかが表示されます。
 
 | 状態 | 意味 |
 | --- | --- |

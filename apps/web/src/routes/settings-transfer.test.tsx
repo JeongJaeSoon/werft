@@ -412,7 +412,7 @@ describe("[보안] importing a settings file", () => {
     within(line(left, "docs")).getByText(
       /GitHub API 주소: https:\/\/api\.example\.org$/,
     );
-    const retention = line(left, "감사 기록 보관 기간");
+    const retention = line(left, "감사 기록 표시 기간");
     within(retention).getByText("프라이머리 오너만 바꿀 수 있음");
     within(retention).getByText("파일: 365일 · 지금: 90일");
     screen.getByRole("button", { name: "7개만 가져오기" });
@@ -602,7 +602,7 @@ describe("[보안] importing a settings file", () => {
       within(alert).getByText(title);
       within(alert).getByText(/바뀐 것은 없습니다/);
       if (field !== null) within(alert).getByText(field);
-      screen.getByRole("button", { name: "다른 파일 고르기" });
+      screen.getByRole("button", { name: "다른 파일 선택" });
       expect(screen.queryByRole("button", { name: "다시 확인" })).toBeNull();
     });
   }

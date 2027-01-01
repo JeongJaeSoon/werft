@@ -141,7 +141,7 @@ api:
     CONSOLE_ORIGIN: https://werft.example.com
 ```
 
-この値がないと、Slack アプリの作成、Slack・GitHub アカウントの連携、GitHub App の作成、[SSO ログイン](/run-server/self-hosting/sso)、MCP OAuth 接続を始められません。Slack のイベントを別の公開アドレスで受ける場合は、オーナーが **ワークスペース設定 > 接続 > Slack** の「Slack の通知を受け取るアドレス」にその https アドレスを保存します。設置後に変えるには、同じ `VERSION` で手順 4 のコマンドをもう一度実行します。
+この値がないと、Slack アプリの作成、Slack・GitHub アカウントの連携、GitHub App の作成、[SSO ログイン](/run-server/self-hosting/sso)、MCP OAuth 接続を始められません。Slack のイベントを別の公開アドレスで受ける場合は、オーナーが **ワークスペース設定 > 接続 > Slack** の「受信アドレス」にその https アドレスを保存します。設置後に変えるには、同じ `VERSION` で手順 4 のコマンドをもう一度実行します。
 
 ### 可用性の設定（任意） [#가용성-설정선택]
 
@@ -295,7 +295,7 @@ curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/r
 
 ## 6. より強い隔離（gVisor・Kata、任意） [#6-더-강한-격리gvisor-선택]
 
-エージェントが選ぶ[実行の分離レベル](/run-server/self-hosting/explanation/isolation)ごとに、クラスターで準備するものが違います。新しいエージェントの既定は標準なので、gVisor の準備を勧めます。
+エージェントが選ぶ[分離レベル](/run-server/self-hosting/explanation/isolation)ごとに、クラスターで準備するものが違います。新しいエージェントの既定は標準なので、gVisor の準備を勧めます。
 
 | レベル | runtime | 準備するもの | 値 | 空にした場合 |
 | --- | --- | --- | --- | --- |

@@ -289,6 +289,7 @@ export {
   emptyFailuresOf,
   insertAcceptance,
   insertAgentActReceipt,
+  insertIdempotencyKey,
   insertPrincipalReceipt,
   insertReceipt,
   insertRequestReceipt,
@@ -539,6 +540,7 @@ export {
   markAwaitingTakeover,
   releaseAwaitingTakeover,
 } from "./takeover-marks.ts";
+export { emptyTalkTold } from "./talk-told.ts";
 export { readTaskFields } from "./task-fields.ts";
 export { threadAttachedOf } from "./thread-attachment.ts";
 export type { ModelCut, SessionThreadNotices } from "./thread-notices.ts";

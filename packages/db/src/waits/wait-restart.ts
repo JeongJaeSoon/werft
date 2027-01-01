@@ -5,7 +5,7 @@ import type {
   SessionId,
   WaitId,
 } from "@werft-ai/contracts";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { endedByRestartOf, threadWorkOver } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -171,4 +171,13 @@ export async function forgetNotesOf(
     UPDATE agent_waits SET note = NULL
     WHERE session_id = ANY(${`{${sessionIds.join(",")}}`}::uuid[])
       AND state = 'ended' AND note IS NOT NULL`);
+}
+
+/** Deletes the waits the turns `turns` names armed. */
+export async function deleteWaitsArmedBy(
+  tx: Database,
+  turns: SQL,
+): Promise<void> {
+  await tx.execute(sql`
+    DELETE FROM agent_waits WHERE armed_turn_id IN (${turns})`);
 }

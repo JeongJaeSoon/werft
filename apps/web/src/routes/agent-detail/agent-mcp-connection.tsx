@@ -9,9 +9,9 @@ import type {
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
-  Badge,
   ConfirmDialog,
   RowAction,
+  StatusText,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
@@ -34,7 +34,7 @@ import { DriveConnect, type DriveStep } from "../google-drive-connect.tsx";
 import { DriveFolder, DriveSlidesOff } from "../google-drive-folder.tsx";
 import { markMcpSignIn } from "../mcp-sign-in-mark.ts";
 import { FormDialog } from "../settings-entries.tsx";
-import { MCP_STATE_BADGE, TokenInput } from "../workspace-mcp-servers.tsx";
+import { MCP_STATE_DOT, TokenInput } from "../workspace-mcp-servers.tsx";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -211,16 +211,17 @@ export function AgentConnection({
         mcpToolsReadOutcome(
           t,
           name,
-          changesIn(servers),
+          connectionIn(servers)?.tool_changes,
           t("personalMcp.refreshed", { name }),
+          connectionIn(servers)?.tool_count !== null,
         ),
       );
     },
     onError: refused,
   });
-  const changesIn = (servers: AgentWorkspaceMcpServerList | undefined) =>
+  const connectionIn = (servers: AgentWorkspaceMcpServerList | undefined) =>
     servers?.items.find((one) => one.server_id === server.server_id)
-      ?.agent_connection?.tool_changes;
+      ?.agent_connection;
   // `held`: another start is on its way out; a second would replace its flow.
   const busy =
     held ||
@@ -237,7 +238,7 @@ export function AgentConnection({
   const changed = (
     <McpToolChangesNotice
       unread={connection.tools_unread}
-      changes={changesIn(refresh.data)}
+      changes={connectionIn(refresh.data)?.tool_changes}
       off={off}
       busy={busy}
       onRead={read}
@@ -367,9 +368,9 @@ export function AgentConnection({
             <Text as="span" variant="meta">
               {t("agentMcpConnection.title")}
             </Text>
-            <Badge variant={MCP_STATE_BADGE[state]}>
+            <StatusText status={MCP_STATE_DOT[state]}>
               {t(`workspaceMcp.state.${state}`)}
-            </Badge>
+            </StatusText>
             {details.length > 0 ? (
               <Text as="span" variant="meta" className="wrap-anywhere">
                 {details.join(" · ")}

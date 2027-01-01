@@ -60,10 +60,12 @@ export type OutputIndex = {
  * upload the worker's own credentials to a place a person downloads from.
  *
  * `store` receives one file at a time and returns its ref, so at most one
- * file is held in memory.
+ * file is held in memory. With `only`, none but those paths is read or listed;
+ * the limits count the others all the same, so they fall where they would.
  */
 export async function indexOutputs(input: {
   limits?: OutputLimits;
+  only?: ReadonlySet<string>;
   store: (file: { bytes: Uint8Array; path: string }) => Promise<StoredOutput>;
   workspaceRoot: string;
   fdDirectory?: string;
@@ -72,6 +74,7 @@ export async function indexOutputs(input: {
   const fdDirectory = input.fdDirectory ?? "/proc/self/fd";
   const outputs: CheckpointOutput[] = [];
   let dropped = 0;
+  let passedOver = 0;
   let left = limits.maxTotalBytes;
 
   const root = await openDirectory(input.workspaceRoot);
@@ -104,11 +107,17 @@ export async function indexOutputs(input: {
       try {
         const info = await file.stat();
         if (!info.isFile()) return;
-        if (outputs.length >= limits.maxFiles) {
+        if (outputs.length + passedOver >= limits.maxFiles) {
           dropped += 1;
           return;
         }
-        if (info.size > limits.maxFileBytes || info.size > left) {
+        const tooLarge = info.size > limits.maxFileBytes || info.size > left;
+        if (input.only?.has(path) === false) {
+          passedOver += 1;
+          if (!tooLarge) left -= info.size;
+          return;
+        }
+        if (tooLarge) {
           outputs.push({ bytes: info.size, omitted: "too_large", path });
           return;
         }

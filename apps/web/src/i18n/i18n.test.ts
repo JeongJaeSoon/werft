@@ -322,7 +322,6 @@ describe("i18n", () => {
       ["agent.delete", "workspace.delete"],
       ["workspace.tokenDelete", "workspace.delete"],
       ["github.apps.removeRow", "github.apps.remove"],
-      ["agentGitHub.disableRow", "agentGitHub.disableConfirm"],
       ["slack.deleteTitle", "workspace.delete"],
       ["slack.revokeTitle", "slack.revoke"],
       ["loginProviders.disableRow", "loginProviders.disable"],

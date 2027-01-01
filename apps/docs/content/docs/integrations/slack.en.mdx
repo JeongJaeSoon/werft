@@ -7,7 +7,7 @@ Each agent has its own Slack app. An owner saves a token once, and agent manager
 
 ## Connect a Slack workspace and install the agent app
 
-1. An owner saves a Slack App Configuration Token under **Workspace settings > Connections > Slack**. If Slack's events arrive at a different host than the console, also save the **Address for Slack notifications**.
+1. An owner saves a Slack App Configuration Token under **Workspace settings > Connections > Slack**. If Slack's events arrive at a different host than the console, also save the **Receiving address** under **Advanced**.
 2. On the agent's **Slack** page, click **Create and install Slack app** and allow it in Slack.
 3. Choose a channel in **Choose home channel**. Change it later with **Set home** and **Remove home** under **Channels**.
 4. Connect channels with **Add channel**. The app joins public channels by itself.
@@ -17,11 +17,11 @@ When a channel's row has a tag, fix it like this.
 
 | Tag | What to do |
 | --- | --- |
-| **/invite needed** | Run `/invite @<agent-slug>` in that channel |
+| **/invite required** | Run `/invite @<agent-slug>` in that channel |
 | **Join failed** | Unarchive the channel or lift the Slack policy, then turn the channel's switch off and on |
 | **Check channel settings** | Slack refused the token or the permissions. Reinstall the app |
 
-If no events arrive, check the state under **Addresses for a Slack app** and click **Recheck**.
+If no events arrive, check the state in **Addresses to register** under **Advanced** and click **Recheck**.
 
 ## Set how far it listens and answers [#channel-settings]
 
@@ -31,9 +31,9 @@ Pick in the menu (⋯) of the channel's row > **Channel settings**. Each choice 
 - **Reports**: how the progress of work is posted ([Task reports](#task-reports)).
 - **The agent's account**: the [agent's own account](/agents/access-by-place) used in the channel.
 
-The agent does not answer other bots. To let one through, pick it under **Bots to answer** on the **Slack** page. Even then it gets an answer only when it mentions the agent in a channel or a thread.
+The agent does not answer other bots. To let one through, pick it under **Allowed bots** on the **Slack** page. Even then it gets an answer only when it mentions the agent in a channel or a thread.
 
-To see why it answered or stayed quiet, open **Judgments** on the **Slack** page. It keeps links to Slack, not the text of the messages.
+To see why it answered or stayed quiet, open **Recent activity** on the **Slack** page. It keeps links to Slack, not the text of the messages.
 
 ## Turning off and emergency stop [#turn-on-off]
 
@@ -55,9 +55,9 @@ Once the response server is removed, agents that answered when called cannot ans
 
 When the response server is back, agents return to it by themselves. Propose first stays off, so turn it on if you need it.
 
-## Channels shared with another organization [#shared-channels]
+## Shared channels [#shared-channels]
 
-These are channels shared through Slack Connect. People in the other organization also see what an agent answers or posts there. Only your own members can call an agent.
+These are channels shared with another organization through Slack Connect. People in the other organization also see what an agent answers or posts there. Only your own members can call an agent.
 
 Three switches decide what the agent can do here. Tools and files work only when both an owner and an agent manager have turned them on: the owner under **Workspace settings > Connections > Slack**, the manager in **Channel settings**.
 
@@ -65,7 +65,7 @@ Three switches decide what the agent can do here. Tools and files work only when
 | --- | --- | --- | --- |
 | **Call agents** | Turn on or off | None | On |
 | **Use connected tools** | Allow | Turn on channel by channel | Off in both |
-| **Upload files** | Allow | Turn on channel by channel | Off in both |
+| **File uploads** | Allow | Turn on channel by channel | Off in both |
 
 <Callout type="warn" title="Tools and files turn off again when another organization comes in">
   Each time an organization joins or is invited, the channel's tools and files turn off, and routines that post there are paused. Work already started posts nothing more there and continues on the web. Check who shares the channel, then turn them on again.
@@ -86,7 +86,7 @@ Slack guests and people from other organizations cannot use agents. A guest cann
 
 ## Channel reading [#channel-reading]
 
-In a short chat, an agent can read [messages in other channels](/integrations/slack-use#other-channels) it is in. An owner sets how many days back it first reads and how many messages at a time in **Slack channel reading** under **Workspace settings > Connections > Slack**. The defaults are 7 days and 50 messages, the most 90 days and 100 messages. To search public channels the agent is not in, turn on **Public channel search**.
+In a short chat, an agent can read [messages in other channels](/integrations/slack-use#other-channels) it is in. An owner sets how many days back it first reads and how many messages at a time in **Reading range** under **Workspace settings > Connections > Slack**. The defaults are 7 days and 50 messages, the most 90 days and 100 messages. To search public channels the agent is not in, turn on **Public channel search**.
 
 ## Task reports
 

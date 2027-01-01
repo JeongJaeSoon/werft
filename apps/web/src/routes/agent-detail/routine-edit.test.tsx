@@ -1,4 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { agentServer } from "../../test-support/fake-agents.ts";
 import { apiError, json } from "../../test-support/fake-api.ts";
@@ -34,6 +41,10 @@ const changed = () =>
   });
 
 describe("루틴 고치기", () => {
+  // One schedule below runs once on 2027-01-05, which has to be ahead.
+  beforeEach(() => setSystemTime(new Date("2026-12-20T09:00:00.000Z")));
+  afterEach(() => setSystemTime());
+
   test.each([
     ["task", { kind: "task" }],
     ["look_around", { kind: "look_around", sources: [] }],

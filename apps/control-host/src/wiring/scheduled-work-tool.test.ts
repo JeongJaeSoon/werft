@@ -330,7 +330,7 @@ async function lookBack(note = "See how the release went") {
        conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id,
        source_ts, due_at, note, state)
      VALUES ($1, $2, $3, $4, $5, $6, 'user', $7, '1792800000.000200',
-       '2027-01-05T10:00:00Z', $8, 'pending')`,
+       '2099-01-05T10:00:00Z', $8, 'pending')`,
     [
       id,
       stage.workspaceId,
@@ -858,7 +858,7 @@ describe("a look back", () => {
     expect(more).toEqual([]);
     const text = String(line?.body.text);
     expect(text).toContain("See how the release went");
-    expect(text).toContain(String(Date.UTC(2027, 0, 5, 10) / 1000));
+    expect(text).toContain(String(Date.UTC(2099, 0, 5, 10) / 1000));
     expect(text).toContain(`<@${people.maker.slackUserId}>`);
     expect(line?.body).not.toHaveProperty("stop_follow_up_id");
   }, 30_000);

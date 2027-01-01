@@ -54,7 +54,7 @@ description: エージェントが誰で何を受け持つかを、指示文と�
 | --- | --- | --- |
 | `model` | はい | 選んだ接続のモデル一覧にあるモデル名 |
 | `capabilities.mcp` | はい | `null` 固定（サーバーを指定すると拒否） |
-| `capabilities.tool_policy` | | `per_tool` に MCP ツール別の `allow`・`ask`・`deny` |
+| `capabilities.tool_policy` | | `per_tool` に、このエージェントでブロックする MCP ツールを `deny` で書く |
 | `language` | | 回答言語: `follow-user`（既定）、`ko`、`en`、`ja` |
 | `agents_md` | | エージェントへの指示（Markdown）。作業セッションと会話のターンが読む |
 

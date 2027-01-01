@@ -159,6 +159,10 @@ export {
   LinkTabs,
   type LinkTabsProps,
 } from "./link-tabs.tsx";
+export { AnthropicModelMark } from "./model-makers/anthropic.tsx";
+export { GoogleModelMark } from "./model-makers/google.tsx";
+export { OpenaiModelMark } from "./model-makers/openai.tsx";
+export { ModelMark, modelMakerOf } from "./model-mark.tsx";
 export { MoreLink, type MoreLinkProps } from "./more-link.tsx";
 export { ChoiceList, OpenRow, type OpenRowProps } from "./open-row.tsx";
 export {
@@ -176,6 +180,7 @@ export {
 export {
   PageBreadcrumbProvider,
   type PageBreadcrumbProviderProps,
+  PageHeadContext,
   PageHeader,
   type PageHeaderProps,
   PageHeadPart,
@@ -231,7 +236,7 @@ export {
   SecretField,
   type SecretFieldProps,
 } from "./secret-field.tsx";
-export { Section, type SectionProps } from "./section.tsx";
+export { PART_TITLE, Section, type SectionProps } from "./section.tsx";
 export {
   initialsOf,
   type ServiceBrand,

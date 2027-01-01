@@ -2,6 +2,7 @@ import type { AuditEvent, ListAuditActorsResponse } from "@werft-ai/contracts";
 import { RECEIPT_OPERATION_LABELS } from "@werft-ai/react/components";
 import {
   Code,
+  cn,
   DetailLayout,
   DetailPanel,
   DetailPanelRoot,
@@ -21,7 +22,8 @@ import {
   Text,
   useDetailPanelColumn,
 } from "@werft-ai/ui";
-import { Fragment, type ReactNode } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { Fragment, type ReactNode, useState } from "react";
 import { MemberPhoto } from "../components/agent-avatar.tsx";
 import { useOpened } from "../components/window-steps.tsx";
 import {
@@ -69,9 +71,22 @@ const NAMED_KINDS: ReadonlySet<string> = new Set([
   "extension_bundle",
 ]);
 
+/** What became of a revoked MCP token; one not here was left unrevoked. */
+const TOKEN_ENDED: Readonly<Record<string, [StatusDotStatus, MessageKey]>> = {
+  revoked: ["done", "auditLog.token.revoked"],
+  same_account: ["idle", "auditLog.token.notTold"],
+};
+
 /** An outcome with its dot; one this build has no words for reads as sent. */
-function OutcomeText({ outcome }: { readonly outcome: string }) {
+function OutcomeText({ row }: { readonly row: AuditEvent }) {
   const { t } = useI18n();
+  const { outcome, token_revocation: token } = row;
+  if (token) {
+    const [status, label] = Object.hasOwn(TOKEN_ENDED, token.outcome)
+      ? (TOKEN_ENDED[token.outcome] as [StatusDotStatus, MessageKey])
+      : (["failed", "auditLog.token.failed"] as const);
+    return <StatusText status={status}>{t(label)}</StatusText>;
+  }
   const known = Object.hasOwn(OUTCOME_LABEL, outcome);
   return (
     <StatusText
@@ -113,7 +128,8 @@ function actorLabel(
   if (actor.principal_kind === "api_key" && actor.principal_id) {
     return t("auditLog.actor.apiKey", { id: short(actor.principal_id) });
   }
-  return agent ?? t("auditLog.actor.unknown");
+  if (agent !== null) return agent;
+  return row.automatic ? "Werft" : t("auditLog.actor.unknown");
 }
 
 /** Who did it, a person with their photo. */
@@ -129,7 +145,7 @@ function Actor({
   const { t } = useI18n();
   const person = row.routine ? undefined : people.get(row.actor.user_id ?? "");
   return (
-    <span className="flex min-w-0 items-center gap-1.5">
+    <span className="flex min-w-0 items-center gap-2">
       {person ? (
         <MemberPhoto name={person.display_name} photo={person.photo_url} />
       ) : null}
@@ -188,15 +204,99 @@ export function continuesRequest(
   return index > 0 && id != null && rows[index - 1]?.request_id === id;
 }
 
+/** An allowed look at something, which changed nothing. */
+const isLook = (row: AuditEvent) =>
+  row.kind === "decision" &&
+  row.outcome === "allow" &&
+  /[._](read|list|view)$/.test(row.action);
+
+interface Run {
+  readonly rows: readonly AuditEvent[];
+  /** Every row says the same but its time. */
+  readonly same: boolean;
+}
+
+/**
+ * The actor by kind and ids: a name may be another's too. Null where the row
+ * does not tell one actor from the next.
+ */
+function actorKey({ actor, routine, automatic }: AuditEvent): string | null {
+  const told = routine
+    ? routine.id !== null
+    : automatic || actor.principal_id || actor.user_id || actor.agent_id;
+  return told ? JSON.stringify([actor, routine?.id, automatic]) : null;
+}
+
+/** All a row holds but when it was and its own ids; null without a target. */
+function sayingOf(row: AuditEvent): string | null {
+  const { id: _, at: _at, request_id: _request, counted: _n, ...said } = row;
+  return row.target.id === null ? null : JSON.stringify(said);
+}
+
+/** A refusal, a failure, and a row with a reason someone gave. */
+const standsAlone = (row: AuditEvent) =>
+  row.outcome === "deny" ||
+  row.outcome === "failed" ||
+  Boolean(row.justification_category || row.justification);
+
+/** Rows next to each other that say the same, or are one actor's looks. */
+function runsOf(rows: readonly AuditEvent[]): Run[] {
+  const runs: { rows: AuditEvent[]; same: boolean }[] = [];
+  for (const row of rows) {
+    const run = runs.at(-1);
+    const first = run?.rows[0];
+    const actor = actorKey(row);
+    if (
+      run &&
+      first &&
+      actor !== null &&
+      actor === actorKey(first) &&
+      !standsAlone(first) &&
+      !standsAlone(row)
+    ) {
+      const saying = sayingOf(row);
+      const same = saying !== null && saying === sayingOf(first);
+      if ((same && run.same) || (run.rows.every(isLook) && isLook(row))) {
+        run.rows.push(row);
+        run.same &&= same;
+        continue;
+      }
+    }
+    runs.push({ rows: [row], same: true });
+  }
+  return runs;
+}
+
+/** From the first to the last of the rows, newest first as they are listed. */
+function spanOf(
+  rows: readonly AuditEvent[],
+  timeOf: (at: string) => string,
+): string {
+  const last = rows
+    .map((row) => row.counted?.last_at ?? row.at)
+    .reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+  const from = timeOf((rows.at(-1) as AuditEvent).at);
+  const to = timeOf(last);
+  if (from === to) return to;
+  // The clock ends every locale's time; a day both share is said once.
+  const clock = to.lastIndexOf(" ");
+  return from.startsWith(to.slice(0, clock + 1))
+    ? `${from}–${to.slice(clock + 1)}`
+    : `${from} – ${to}`;
+}
+
 /** The rows, and beside them everything the picked one holds. */
 export function AuditTable({
   rows,
   people,
   agents,
+  foot,
 }: {
   readonly rows: readonly AuditEvent[];
   readonly people: People;
   readonly agents: Names;
+  /** Ends the list, not the panel beside it. */
+  readonly foot?: ReactNode;
 }) {
   const { t } = useI18n();
   const opened = useOpened("event");
@@ -211,13 +311,16 @@ export function AuditTable({
       onOpenChange={opened.setOpen}
     >
       <DetailLayout>
-        <Rows
-          rows={rows}
-          people={people}
-          agents={agents}
-          picked={row}
-          onPick={(next) => opened.show(keyOf(next))}
-        />
+        <div className="flex min-w-0 flex-col gap-4">
+          <Rows
+            rows={rows}
+            people={people}
+            agents={agents}
+            picked={row}
+            onPick={(next) => opened.show(keyOf(next))}
+          />
+          {foot}
+        </div>
         <DetailPanel
           label={t("auditLog.detail")}
           closeLabel={t("common.close")}
@@ -250,6 +353,102 @@ function Rows({
   // The pick is marked only where the column shows what it holds.
   const column = useDetailPanelColumn();
   const now = Date.now();
+  const [openRuns, setOpenRuns] = useState<ReadonlySet<string>>(new Set());
+  const runs = runsOf(rows);
+  const timeOf = (at: string) => formatTableDateTime(at, locale, { now });
+  const line = (
+    row: AuditEvent,
+    said: {
+      at: string;
+      action: string;
+      target: string | null;
+      /** Whether the run this line stands for is open; none for one row. */
+      open?: boolean;
+      /** A row of an open run. */
+      inside?: boolean;
+      onPress: () => void;
+    },
+  ) => {
+    const { at, action, target, open, inside = false, onPress } = said;
+    const actor = <Actor row={row} people={people} agents={agents} />;
+    const run = open !== undefined;
+    const Icon = open ? ChevronDown : ChevronRight;
+    const chosen = !run && row === picked;
+    return (
+      <TableRow
+        key={run ? `run:${keyOf(row)}` : keyOf(row)}
+        aria-current={column && chosen ? "true" : undefined}
+        selected={chosen}
+        className="cursor-pointer"
+        onClick={(event) => {
+          onPress();
+          // The sheet hands the keyboard back to what held it.
+          event.currentTarget.querySelector("button")?.focus();
+        }}
+      >
+        <TableCell
+          summary={
+            <TableFacts
+              facts={[
+                at,
+                <Fragment key="actor">{actor}</Fragment>,
+                ...(target === null ? [] : [target]),
+              ]}
+            />
+          }
+        >
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={`${at}, ${action}`}
+            className={cn(
+              "inline-flex max-w-full cursor-pointer items-center gap-1 text-left",
+              inside && "pl-4",
+            )}
+          >
+            <time
+              dateTime={row.at}
+              // The table keeps a folded line's times whole: two days stand on
+              // two lines.
+              data-gives={run ? "" : undefined}
+              className={cn("max-md:hidden", run ? "min-w-max" : "truncate")}
+            >
+              {run
+                ? at.split(/(?<=– )/).map((part) => (
+                    <span key={part} className="block">
+                      {part}
+                    </span>
+                  ))
+                : at}
+            </time>
+            <span data-slot="phone-title" className="truncate md:hidden">
+              {action}
+            </span>
+            {run ? (
+              <Icon
+                aria-hidden="true"
+                className="size-4 flex-none text-subtle-foreground"
+              />
+            ) : null}
+          </button>
+        </TableCell>
+        <TableCell>{actor}</TableCell>
+        <TableCell>{action}</TableCell>
+        <TableCell>{target ?? "—"}</TableCell>
+        <TableCell keepOnPhone>
+          <OutcomeText row={row} />
+        </TableCell>
+      </TableRow>
+    );
+  };
+  const one = (row: AuditEvent, inside: boolean) =>
+    line(row, {
+      at: timeOf(row.at),
+      action: actionLabel(t, locale, row),
+      target: targetLabel(t, row),
+      inside,
+      onPress: () => onPick(row),
+    });
   return (
     <TableContainer label={t("menu.auditLog")}>
       <Table aria-label={t("menu.auditLog")} stackOnPhone>
@@ -273,49 +472,33 @@ function Rows({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.map((row) => {
-            const actor = <Actor row={row} people={people} agents={agents} />;
-            const action = actionLabel(t, locale, row);
-            const target = targetLabel(t, row);
-            const at = formatTableDateTime(row.at, locale, { now });
+          {runs.map(({ rows: held, same }) => {
+            const first = held[0] as AuditEvent;
+            if (held.length === 1) return one(first, false);
+            const key = keyOf(first);
+            const open = openRuns.has(key);
+            // A counted row stands for that many reads.
+            const count = new Intl.NumberFormat(locale).format(
+              held.reduce((sum, row) => sum + (row.counted?.count ?? 1), 0),
+            );
             return (
-              <TableRow
-                key={keyOf(row)}
-                aria-current={column && row === picked ? "true" : undefined}
-                selected={row === picked}
-                className="cursor-pointer"
-                onClick={(event) => {
-                  onPick(row);
-                  // The sheet hands the keyboard back to what held it.
-                  event.currentTarget.querySelector("button")?.focus();
-                }}
-              >
-                <TableCell
-                  summary={
-                    <TableFacts
-                      facts={[
-                        <Fragment key="actor">{actor}</Fragment>,
-                        action,
-                        target,
-                      ]}
-                    />
-                  }
-                >
-                  <button
-                    type="button"
-                    aria-label={`${at}, ${action}`}
-                    className="max-w-full cursor-pointer truncate text-left"
-                  >
-                    <time dateTime={row.at}>{at}</time>
-                  </button>
-                </TableCell>
-                <TableCell>{actor}</TableCell>
-                <TableCell>{action}</TableCell>
-                <TableCell>{target}</TableCell>
-                <TableCell keepOnPhone>
-                  <OutcomeText outcome={row.outcome} />
-                </TableCell>
-              </TableRow>
+              <Fragment key={key}>
+                {line(first, {
+                  at: spanOf(held, timeOf),
+                  action: same
+                    ? `${actionLabel(t, locale, first)} · ${t("auditLog.times", { count })}`
+                    : t("auditLog.looks", { count }),
+                  target: same ? targetLabel(t, first) : null,
+                  open,
+                  onPress: () =>
+                    setOpenRuns((current) => {
+                      const next = new Set(current);
+                      if (!next.delete(key)) next.add(key);
+                      return next;
+                    }),
+                })}
+                {open ? held.map((row) => one(row, true)) : null}
+              </Fragment>
             );
           })}
         </TableBody>
@@ -350,6 +533,7 @@ function Detail({
     value ? [{ id: label, label: t(label), value }] : [];
   const category = row.justification_category;
   const refused = row.package;
+  const token = row.token_revocation;
   // Of a push that person did not make, and no refusal.
   const saidByPerson = row.reason_code === "said_by_person";
   return (
@@ -394,7 +578,7 @@ function Detail({
           ...item(
             "auditLog.column.outcome",
             <>
-              <OutcomeText outcome={row.outcome} />
+              <OutcomeText row={row} />
               {saidByPerson ? (
                 <Text as="span" variant="meta">
                   {t("session.github.reason.saidByPerson")}
@@ -426,7 +610,11 @@ function Detail({
                   : `${refused.name}@${refused.version}`,
               ),
           ),
-          ...item("auditLog.server", row.mcp?.server),
+          ...item(
+            "auditLog.token.why",
+            token && knownCodeLabel(t, "auditLog.tokenEnd", token.outcome),
+          ),
+          ...item("auditLog.server", row.mcp?.server ?? token?.server),
           ...item("auditLog.tool", row.mcp?.tool && code(row.mcp.tool)),
           ...item(
             "auditLog.surface",
