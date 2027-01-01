@@ -37,6 +37,11 @@ beforeAll(async () => {
     sent: 20,
     waiting: 20,
   });
+  // A card still up, without which the cards' large statement is not sent.
+  await client.exec(
+    `UPDATE slack_outbox SET body = body || '{"wait_id":"${randomUUID()}"}'
+     WHERE dedupe_key = 'many:1'`,
+  );
   const watch =
     <On extends Pick<PGlite, "query">>(on: On): On["query"] =>
     async (text, params, options) => {

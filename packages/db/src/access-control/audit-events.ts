@@ -6,7 +6,17 @@ import {
   type ReceiptOperation,
 } from "@werft-ai/contracts";
 import type { AuditLogFilter, AuditLogReader } from "@werft-ai/platform";
-import { and, asc, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import {
   type AuditCursor,
@@ -167,6 +177,109 @@ const routineIdOf = sql<string | null>`CASE
     AND ${receipts.result} ->> 'routine_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
   THEN ${receipts.result} ->> 'routine_id' END`;
 
+const noActor = sql`coalesce(jsonb_typeof(${receipts.actor}), 'null') = 'null'`;
+
+// What started the check of a skill repository that wrote a receipt by itself
+// (`by: sync`), which has no actor: whoever asked for the check, if anyone did.
+// A receipt from before the trigger was kept says nothing here.
+const syncTrigger = (field: "kind" | "user_id") => sql<string | null>`CASE
+  WHEN ${receipts.result} ->> 'by' = 'sync' AND ${noActor}
+  THEN coalesce(
+    ${receipts.result} -> 'trigger',
+    ${receipts.result} #> '{git,trigger}'
+  ) ->> ${field}::text END`;
+
+// The checks no one asks for: GitHub's word of a push, and the daily pass.
+const AUTOMATIC_SYNCS = ["daily", "push", "webhook"];
+
+const receiptUserId = sql<string | null>`coalesce(
+  ${receipts.actor} ->> 'actor_user_id',
+  ${syncTrigger("user_id")}
+)`;
+
+// Written by the platform alone, or with the person who asked on record. A
+// command of a person or an operator that can leave one of these without an
+// actor takes its name out of the list.
+const AUTOMATIC_OPERATIONS = [
+  "adjust_unknown_budget",
+  "archive_deleted_code_channel",
+  "create_egress_ca",
+  "defer_inactive_session",
+  "delete_conversation",
+  "delete_departed_memory",
+  "delete_inactive_session",
+  "delete_memory_again",
+  "enroll_conversation_runtime_token",
+  "expire_conversation_runtime_token",
+  "finish_disable_member",
+  "lock_login",
+  "note_slack_deactivation",
+  "purge_inactive_session",
+  "read_workspace_mcp_tools",
+  "refuse_egress",
+  "release_conversation_deletions",
+  "revoke_egress_token",
+  "revoke_mcp_token",
+  "rotate_egress_ca",
+] as const satisfies readonly ReceiptOperation[];
+
+// What a result says wrote it, whatever the operation.
+const AUTOMATIC_BY = [
+  "answers_when_called",
+  "env_import",
+  "reconciler",
+  "scheduled_check",
+  "shadow_day",
+  "slack_answer",
+  "slack_event",
+] as const;
+
+// Operations people and operators do too: what in the result tells it apart.
+const AUTOMATIC_MARKS = [
+  [
+    "via",
+    "slack",
+    [
+      "block_member",
+      "disable_member",
+      "disconnect_slack_system_app",
+      "unblock_member",
+    ],
+  ],
+  ["via", "upgrade", ["set_primary_owner"]],
+  [
+    "reason_code",
+    "team_without_manager",
+    ["add_team_member", "set_team_member_role"],
+  ],
+  ["pinned_by", "claim", ["set_repository_github_app"]],
+  ["from_environment", "true", ["connect_monitoring"]],
+] as const satisfies readonly (readonly [
+  field: string,
+  value: string,
+  operations: readonly ReceiptOperation[],
+])[];
+
+// What the platform did by itself. An actor alone does not tell: a receipt of a
+// person no account is linked to, or of an operator's command, has none either.
+const automatic = sql<boolean>`coalesce(${and(
+  noActor,
+  or(
+    inArray(receipts.operation, [...AUTOMATIC_OPERATIONS]),
+    inArray(sql`${receipts.result} ->> 'by'`, [...AUTOMATIC_BY]),
+    and(
+      inArray(syncTrigger("kind"), AUTOMATIC_SYNCS),
+      isNull(syncTrigger("user_id")),
+    ),
+    ...AUTOMATIC_MARKS.map(([field, value, operations]) =>
+      and(
+        inArray(receipts.operation, [...operations]),
+        sql`${receipts.result} ->> ${field}::text = ${value}`,
+      ),
+    ),
+  ),
+)}, false)`;
+
 // What a filter keeps of each table, so a count reads the rows a page lists.
 function matching(ownerId: string, filter: AuditLogFilter, start: string) {
   const userId = filter.actor_user_id?.toLowerCase();
@@ -210,9 +323,7 @@ function matching(ownerId: string, filter: AuditLogFilter, start: string) {
         : and(
             eq(receipts.ownerId, ownerId),
             window(receipts.createdAt),
-            userId
-              ? sql`${receipts.actor} ->> 'actor_user_id' = ${userId}`
-              : undefined,
+            userId ? sql`${receiptUserId} = ${userId}` : undefined,
             agentId ? sql`${receiptAgentId} = ${agentId}` : undefined,
             filter.action ? eq(receipts.operation, filter.action) : undefined,
             // Text, so an outcome that is no receipt status matches nothing
@@ -322,6 +433,7 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                 at: atText(receipts.createdAt),
                 requestId: receipts.requestId,
                 actor: receipts.actor,
+                userId: receiptUserId,
                 agentId: receiptAgentId,
                 mcpServer: sql<string | null>`CASE
                   WHEN ${receipts.operation} = 'call_mcp'
@@ -365,6 +477,17 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                   THEN jsonb_build_object(
                     'before', ${receipts.result} ->> 'name_before',
                     'after', ${receipts.result} ->> 'name_after') END`,
+                // A person's connection is theirs alone: no server for one, nor
+                // for one that does not say whose it was.
+                tokenRevocation: sql<AuditEvent["token_revocation"] | null>`CASE
+                  WHEN ${receipts.operation} = 'revoke_mcp_token'
+                    AND ${receipts.result} ->> 'outcome' IS NOT NULL
+                  THEN jsonb_build_object(
+                    'server', CASE
+                      WHEN ${receipts.result} ->> 'subject' ~ '^(workspace|agent:.+)$'
+                      THEN nullif(${receipts.result} ->> 'name', '') END,
+                    'outcome', ${receipts.result} ->> 'outcome') END`,
+                automatic,
               })
               .from(receipts)
               .where(
@@ -416,7 +539,7 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
             actor: {
               principal_kind: actor?.principal?.kind ?? null,
               principal_id: actor?.principal?.id ?? null,
-              user_id: actor?.actor_user_id ?? null,
+              user_id: row.userId,
               agent_id: row.agentId,
             },
             action: row.operation,
@@ -440,6 +563,10 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
             ...(row.egressBlock && { egress_block: true as const }),
             ...(row.package && { package: row.package }),
             ...(row.renamed && { renamed: row.renamed }),
+            ...(row.tokenRevocation && {
+              token_revocation: row.tokenRevocation,
+            }),
+            ...(row.automatic && { automatic: true as const }),
           };
         }),
       ].sort(newerFirst);

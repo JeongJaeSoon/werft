@@ -12,6 +12,7 @@ import {
   byStart,
   type Found,
   findSecrets,
+  prepareAllRules,
   rulePathOf,
   SecretFilterError,
 } from "@werft-ai/system";
@@ -35,9 +36,10 @@ export async function scanFiles(
   files: readonly PushScanFile[],
   timeLimitMs: number,
 ): Promise<PushScanResult> {
-  const end = performance.now() + timeLimitMs;
   const findings = new Map<string, PushScanFinding>();
   try {
+    prepareAllRules();
+    const end = performance.now() + timeLimitMs;
     for (const [at, file] of files.entries()) {
       for await (const { text, above } of piecesOf(file)) {
         const left = end - performance.now();

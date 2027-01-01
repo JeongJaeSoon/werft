@@ -72,7 +72,7 @@ export const sessionsKo = {
 
   ...sessionStatesKo,
   "sessions.isolationWait":
-    "이 설치가 필요한 실행 격리 수준을 갖추지 못해 기다리는 중",
+    "이 설치가 필요한 격리 수준을 갖추지 못해 기다리는 중",
   "sessions.waitPlace": "줄 {place}번째",
   "sessions.waitPlacePast": "줄 {counted}번째 뒤",
 
@@ -91,7 +91,7 @@ export const sessionsKo = {
     "이 세션을 찾을 수 없습니다. 삭제되었거나 볼 권한이 없는 세션입니다.",
   "session.cleanedUp": "이 세션은 {at}에 정리되었습니다.",
   "session.queuedTurns": "대기 중인 작업",
-  "session.isolation.title": "실행 격리 수준",
+  "session.isolation.title": "격리 수준",
   "session.isolation.level.reduced": "가벼움",
   "session.isolation.level.standard": "표준",
   "session.isolation.level.highest": "전용 VM",
@@ -535,7 +535,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "This session cannot be found. It was removed, or you may not see it.",
   "session.cleanedUp": "This session was cleaned up on {at}.",
   "session.queuedTurns": "Queued turns",
-  "session.isolation.title": "Execution isolation level",
+  "session.isolation.title": "Isolation level",
   "session.isolation.level.reduced": "Light",
   "session.isolation.level.standard": "Standard",
   "session.isolation.level.highest": "Dedicated VM",
@@ -995,7 +995,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "このセッションは見つかりません。削除されたか、閲覧権限がありません。",
   "session.cleanedUp": "このセッションは{at}に整理されました。",
   "session.queuedTurns": "待機中の作業",
-  "session.isolation.title": "実行の分離レベル",
+  "session.isolation.title": "分離レベル",
   "session.isolation.level.reduced": "軽量",
   "session.isolation.level.standard": "標準",
   "session.isolation.level.highest": "専用VM",

@@ -8,7 +8,6 @@ import {
 } from "@tanstack/react-query";
 import { type ApiClient, unwrap } from "@werft-ai/client";
 import type {
-  AgentListItem,
   DmTalkItem,
   ListDmThreadsResponse,
   MoveDmMessageResponse,
@@ -19,7 +18,11 @@ import { CONSOLE_COVER_MS, type TalkFrame, useWerft } from "@werft-ai/react";
 import type { MoveTo } from "@werft-ai/react/blocks";
 import { useEffect, useRef } from "react";
 import { agentsQuery, scopedKey } from "../api/queries.ts";
-import { type RosterState, rosterState } from "../components/agent-state.tsx";
+import {
+  type RosterState,
+  rosterState,
+  type UsedAgent,
+} from "../components/agent-state.tsx";
 import {
   DM_REFETCH_MS,
   mirrorPending,
@@ -31,7 +34,7 @@ import {
 
 /** What the talk's screens show of whom the person talks with: an agent, or their assistant. */
 export type TalkAgent = Pick<
-  AgentListItem,
+  UsedAgent,
   "id" | "name" | "character" | "awaiting_budget" | "emergency_stop"
 >;
 
@@ -311,7 +314,7 @@ export function useDmThread(
  * What the agent is at beside its name. The threads here are read more often
  * than the agent is, and by someone who is not told of its other sessions.
  */
-export function useTalkStanding(agent: AgentListItem): RosterState {
+export function useTalkStanding(agent: UsedAgent): RosterState {
   const threads = useDmThreads(agent.id).data?.pages ?? [];
   const at = rosterState(agent);
   if (at !== "idle") return at;

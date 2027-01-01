@@ -190,6 +190,7 @@ function app(
         auditToolCalls: async () => new Map(),
         auditMcpAccounts: async () => ({ tools: [], beforeOrIn: false }),
         auditAnsweredInSlack: async () => new Map(),
+        routineAgent: async () => null,
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),
           releaseIds: new Set<string>(),
@@ -1681,6 +1682,7 @@ describe("POST /v1/sessions/{id}/recovery-decisions validation", () => {
         auditToolCalls: async () => new Map(),
         auditMcpAccounts: async () => ({ tools: [], beforeOrIn: false }),
         auditAnsweredInSlack: async () => new Map(),
+        routineAgent: async () => null,
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),
           releaseIds: new Set<string>(),

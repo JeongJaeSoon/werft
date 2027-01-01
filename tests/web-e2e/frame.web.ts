@@ -58,7 +58,7 @@ const OWN_GAPS = [
   "/settings/workspace/monitoring",
   "/settings/workspace/transfer",
   TEAM,
-  ...["permissions", "runtime", "secrets"].map((tab) => `${AGENT}?tab=${tab}`),
+  ...["permissions", "secrets"].map((tab) => `${AGENT}?tab=${tab}`),
 ];
 const EVERY = [
   ...new Set<string>([
@@ -542,14 +542,15 @@ describe("one frame on every screen of the menus", () => {
         await page.locator("[data-slot=detail-panel]").first().isVisible(),
       ).toBe(column);
       if (!column) await page.keyboard.press("Escape");
-      for (const tab of ["권한표", "역할", "역할 지정", "멤버별 권한"]) {
+      for (const tab of ["역할", "멤버", "팀"]) {
         await page.getByRole("tab", { name: tab, exact: true }).click();
         await settle(page);
         const off = await page.evaluate(() => {
           const frame = document.querySelector("[data-slot=page-frame-body]");
           const full = frame?.getBoundingClientRect();
           return [
-            "[data-slot=page-header]",
+            // A phone says the title in its own bar, and the head is empty.
+            ...(innerWidth < 768 ? [] : ["[data-slot=page-header]"]),
             "[role=tablist]",
             '[role=tabpanel][data-state="active"]',
             'section[aria-label="저장하지 않은 변경이 있습니다."]',
@@ -570,9 +571,21 @@ describe("one frame on every screen of the menus", () => {
             );
           });
         });
-        const sizes = await page.evaluate(offScale);
-        // The gaps inside its own parts are still to go to the scale.
-        off.push(...sizes.filter((what) => !what.startsWith("a gap")));
+        off.push(...(await page.evaluate(offScale)));
+        // The line after the last shows through padding under it.
+        off.push(
+          ...(await page.evaluate(() =>
+            [...document.querySelectorAll<HTMLElement>("main *")]
+              .filter((part) => {
+                const style = getComputedStyle(part);
+                return (
+                  style.webkitLineClamp !== "none" &&
+                  Number.parseFloat(style.paddingBottom) > 0
+                );
+              })
+              .map((part) => `a cut line shows: ${part.textContent}`),
+          )),
+        );
         expect([tab, off]).toEqual([tab, []]);
       }
       await page.context().close();
@@ -695,7 +708,115 @@ function uneven(): string[] {
 
 const LANGUAGES = [["ko-KR"], ["en-US"], ["ja-JP"]] as const;
 
+const AGENT_ID = AGENT.slice("/agents/".length);
+/** An owner's changes of one day, and their looks over two, newest first. */
+const FOLDED = ["20T06:51", "20T06:20", "18T23:55", "17T10:05"].map(
+  (time, at) => ({
+    kind: at < 2 ? "receipt" : "decision",
+    id: `00000000-0000-4000-8000-00130000000${at}`,
+    at: `2026-11-${time}:00.000Z`,
+    request_id: null,
+    actor: {
+      principal_kind: "user",
+      principal_id: AGENT_ID,
+      user_id: AGENT_ID,
+      agent_id: null,
+    },
+    action: at < 2 ? "set_workspace_permissions" : "agent.read",
+    target: { kind: "workspace", id: AGENT_ID, name: "한빛랩" },
+    outcome: at < 2 ? "succeeded" : "allow",
+    reason_code: null,
+    surface: null,
+    mcp: null,
+  }),
+);
+
+/** The folded lines' times a reader can't see whole, and how many lines. */
+function cutTimes(): string[] {
+  const lines = [
+    ...document.querySelectorAll<HTMLElement>("main tr [aria-expanded]"),
+  ];
+  const cut = lines.flatMap((button) => {
+    const cell = button.closest("td") as HTMLElement;
+    // A phone says it in the line under the name.
+    const time = [
+      ...cell.querySelectorAll<HTMLElement>(
+        "time, [data-slot=table-summary] > span > span > span:first-child",
+      ),
+    ].find((part) => part.offsetWidth > 0);
+    if (!time?.textContent?.includes("–")) return ["no time"];
+    const range = new Range();
+    range.selectNodeContents(time);
+    const drawn = range.getBoundingClientRect();
+    const arrow = button.querySelector("svg") as SVGElement;
+    const end = Math.max(drawn.right, arrow.getBoundingClientRect().right);
+    const days = time.textContent.includes(" – ") ? 2 : 1;
+    return time.scrollWidth > time.clientWidth ||
+      end > cell.getBoundingClientRect().right
+      ? [`cut: ${time.textContent}`]
+      : drawn.height > days * 24
+        ? [`over ${days} lines: ${time.textContent}`]
+        : [];
+  });
+  return [...cut, `${lines.length} folded`];
+}
+
+/** The permission codes a line ends inside a word of. */
+function brokenCodes(): string[] {
+  const codes = [
+    ...document.querySelectorAll<HTMLElement>("main tbody .font-mono"),
+  ].filter((code) => code.offsetWidth > 0);
+  const broken = codes.filter((code) =>
+    [...code.childNodes].some((part) => {
+      const range = new Range();
+      range.selectNodeContents(part);
+      const words = part.textContent?.includes(" ") ? [] : [part];
+      return (
+        words.length > 0 &&
+        new Set([...range.getClientRects()].map(({ top }) => top)).size > 1
+      );
+    }),
+  );
+  return [
+    ...broken.map((code) => code.textContent ?? ""),
+    codes.length > 20 ? "many" : `${codes.length} codes`,
+  ];
+}
+
 describe("in every language", () => {
+  test.each(LANGUAGES)(
+    "in %s a folded line shows its first and last time whole, and a permission's code breaks between its words",
+    async (locale) => {
+      for (const width of [1440, 390]) {
+        const page = await newPage(width, locale);
+        await page.route("**/v1/audit/events?*", (route) =>
+          route.fulfill({
+            json: {
+              items: FOLDED,
+              next_cursor: null,
+              retention_start: "2026-08-22T00:00:00.000Z",
+            },
+          }),
+        );
+        await page.goto(`${site.url}/audit-log`);
+        await settle(page);
+        expect(await page.evaluate(cutTimes)).toEqual(["2 folded"]);
+        if (width === 1440) {
+          await page.goto(`${site.url}${ROLES}`);
+          await settle(page);
+          await page
+            .getByRole("button", {
+              name: /^(권한 전체 보기|See all permissions|すべての権限を見る)$/,
+            })
+            .click();
+          expect(await page.evaluate(brokenCodes)).toEqual(["many"]);
+        }
+        await page.context().close();
+      }
+    },
+    30_000,
+  );
+
   test.each(LANGUAGES)(
     "on a phone in %s a row has as much room under it as over it, and a section's title is one line",
     async (locale) => {

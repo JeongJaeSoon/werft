@@ -712,6 +712,23 @@ describe("에이전트 목록", () => {
       expect(rows()).toBe(1);
       expect(wholeList()).toBe("전체 1");
     });
+
+    test("비서의 모델에도 만든 회사의 로고가 붙는다", async () => {
+      const settings = {
+        connection_id: "anthropic-main",
+        model: "claude-sonnet-5",
+        failure: null,
+      };
+      renderAt("/agents", routes(fakeAssistant({ settings }), []));
+      await waitFor(() =>
+        expect(cellsOf("비서")[5]).toContain("claude-sonnet-5"),
+      );
+      expect(
+        document.querySelectorAll(
+          "[data-slot=assistant-row] [data-maker=anthropic]",
+        ).length,
+      ).toBe(1);
+    });
   });
 
   test("the agents list keeps search and team on the left", async () => {
@@ -906,8 +923,8 @@ describe("에이전트 목록", () => {
   test.each([
     [
       "en",
-      ["Agent", "Description", "Status", "Activity", "Managing team"],
-      ["On", "In progress 2 · Waiting for an answer 1", "Dec 2"],
+      ["Agent", "Description", "Status", "Activity", "Responsible team"],
+      ["On", "In progress 2 · To answer 1", "Dec 2"],
       "Total cost",
     ],
     [

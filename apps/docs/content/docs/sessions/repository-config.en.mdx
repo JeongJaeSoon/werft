@@ -43,7 +43,7 @@ start:
 | --- | --- | --- |
 | `version` | Version of the file format. It is `1` for now and is required | The file is treated as invalid |
 | `tools` | Tool names and versions. Not applied yet: the session starts on the default worker image | None |
-| `docker` | `true` or `false`. For now the session starts without docker even with `true` | `false` |
+| `docker` | `true` or `false`. When on, only that repository runs in a **Dedicated VM · Kata** instead of the agent's **Default isolation level**. It does not work yet: even with `true` the session starts without docker, at the agent's isolation level | `false` |
 | `env` | Non-secret environment variables read by programs inside the session | None |
 | `setup` | A list of commands that finish. They run in the order written | None |
 | `start` | A list of commands that keep running. Same format as `setup` | None |

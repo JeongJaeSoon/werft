@@ -1,6 +1,5 @@
 /** How the copy of the audit log in file storage stands. */
 export const auditExportKo = {
-  "auditExport.title": "감사 기록 사본",
   "auditExport.unavailable":
     "파일 저장소가 꺼져 있어(CHECKPOINT_OBJECT_STORE=disabled) 켤 수 없습니다.",
   "auditExport.waiting":
@@ -31,7 +30,6 @@ export const auditExportKo = {
 };
 
 export const auditExportEn: Record<keyof typeof auditExportKo, string> = {
-  "auditExport.title": "Audit log copy",
   "auditExport.unavailable":
     "File storage is off (CHECKPOINT_OBJECT_STORE=disabled), so this cannot be turned on.",
   "auditExport.waiting":
@@ -62,7 +60,6 @@ export const auditExportEn: Record<keyof typeof auditExportKo, string> = {
 };
 
 export const auditExportJa: Record<keyof typeof auditExportKo, string> = {
-  "auditExport.title": "監査記録のコピー",
   "auditExport.unavailable":
     "ファイル保存先がオフ (CHECKPOINT_OBJECT_STORE=disabled) のため、オンにできません。",
   "auditExport.waiting":

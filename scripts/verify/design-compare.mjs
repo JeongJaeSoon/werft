@@ -3,7 +3,7 @@
 // route under the same width, language and theme, measure design-values.mjs
 // VALUES on both by data-slot name, and judge them. Needs a running
 // `vite --mode demo` (see page-shot.mjs); the browser is --browser-path, else
-// ego lite (browser-path.mjs).
+// Playwright's headless shell.
 //
 //   design-compare.mjs --proto <site>/usage.html --demo http://127.0.0.1:6108 \
 //     --route '/#/operations/usage' --screen usage --out <dir> \
@@ -19,7 +19,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright-core";
-import { egoServerName, pickBrowserPath } from "./browser-path.mjs";
+import { egoServerName } from "./browser-path.mjs";
 import {
   combos,
   count,
@@ -178,7 +178,7 @@ const png = (file) =>
 const unpng = (url) => Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
 
 const browser = await chromium.launch({
-  executablePath: pickBrowserPath(opt["browser-path"]),
+  executablePath: opt["browser-path"],
   args: [egoServerName()],
 });
 const shots = [];

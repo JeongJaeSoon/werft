@@ -152,7 +152,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   end_package_allowance: "패키지 허용 취소",
   resolve_package_alert: "악성 패키지 조치 완료",
   set_memory_ceiling: "워크스페이스 기억 상한 변경",
-  set_audit_retention: "감사 기록 보존 기간 변경",
+  set_audit_retention: "감사 기록 표시 기간 변경",
   set_audit_slack_text: "감사 보기의 Slack 원문 가림 변경",
   rejudge_session: "성과 다시 판정",
   review_achievement: "성과 확인·거절",

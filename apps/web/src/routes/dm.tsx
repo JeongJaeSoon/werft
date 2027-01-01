@@ -1,11 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
 import {
   Link as RouterLink,
   useParams,
   useSearch,
 } from "@tanstack/react-router";
-import type { AgentListItem } from "@werft-ai/contracts";
-import { useWerft } from "@werft-ai/react";
 import { AgentFigure, CHAT_FRAME } from "@werft-ai/react/components";
 import {
   Button,
@@ -18,9 +15,8 @@ import {
 } from "@werft-ai/ui";
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { assistantQuery } from "../api/assistant.ts";
-import { agentsQuery } from "../api/queries.ts";
-import { RosterStateText } from "../components/agent-state.tsx";
+import { useDmAgent } from "../api/dm-agent.ts";
+import { RosterStateText, type UsedAgent } from "../components/agent-state.tsx";
 import { BudgetZeroBanner } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
@@ -62,17 +58,10 @@ export function dmSearch(search: Record<string, unknown>): DmSearch {
 /** The person's own talk with one agent, its threads beside it. */
 export function DmAgentScreen() {
   const { t } = useI18n();
-  const { client } = useWerft();
   const { agentId } = useParams({ from: "/authed/dm/$agentId" });
   const search = useSearch({ from: "/authed/dm/$agentId" });
-  const agents = useQuery(agentsQuery(client));
-  const agent = agents.data?.items.find((item) => item.id === agentId);
-  const others = useQuery({
-    ...assistantQuery(client),
-    enabled: agents.data !== undefined && agent === undefined,
-  });
-  const assistant = others.data?.assistant;
-  if (assistant?.id === agentId && assistant.usable && assistant.ready)
+  const { agent, assistant, pending, failed } = useDmAgent(agentId);
+  if (assistant)
     return (
       <ToastProvider key={agentId} dismissLabel={t("common.dismiss")}>
         <AssistantTalk
@@ -86,20 +75,15 @@ export function DmAgentScreen() {
   if (agent === undefined) {
     return (
       <PageFrame>
-        {agents.isPending || others.isLoading ? (
+        {pending ? (
           <Skeleton lines={4} label={t("status.loading.title")} />
-        ) : agents.data === undefined ? (
+        ) : failed ? (
           <LoadFailure
-            error={agents.error}
-            onRetry={() => void agents.refetch()}
-          />
-        ) : others.error ? (
-          <LoadFailure
-            error={others.error}
-            onRetry={() => void others.refetch()}
+            error={failed.error}
+            onRetry={() => void failed.refetch()}
           />
         ) : (
-          // Not among the agents the caller sees: deleted, or never theirs.
+          // Deleted, never there, or not one the caller may use.
           <div data-status="not-found" className="flex flex-col gap-1">
             <Text weight="medium">{t("dm.notFound.agentTitle")}</Text>
             <Text variant="sub">{t("dm.notFound.agentBody")}</Text>
@@ -124,7 +108,7 @@ function AgentTalk({
   openThread,
   listOpen,
 }: {
-  readonly agent: AgentListItem;
+  readonly agent: UsedAgent;
   readonly openThread: string | null;
   readonly listOpen: boolean;
 }) {

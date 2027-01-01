@@ -154,22 +154,57 @@ let held: Filter | undefined;
 let literalFilter: Filter | undefined;
 
 function filterOfWerft(): Filter {
-  if (held === undefined) {
-    held = new Filter(WERFT_RULES);
-    // A rule is prepared when a text first holds one of its words. The list of
-    // them has most, so that no text pays for it out of its own time.
-    held.find(WERFT_RULES);
-  }
+  held ??= new Filter(WERFT_RULES);
   return held;
+}
+
+let allPrepared = false;
+
+/**
+ * Prepares every rule, before a clock starts that must not count it. Each is
+ * otherwise prepared when a text first holds one of its words. All of them take
+ * some 150 ms of CPU.
+ */
+export function prepareAllRules(): Filter {
+  const by = filterOfWerft();
+  if (!allPrepared) {
+    // The list of the rules holds the words of most.
+    by.find(WERFT_RULES);
+    allPrepared = true;
+  }
+  return by;
+}
+
+/**
+ * The filter with the rules prepared that a search of `text` needs. A short
+ * text is searched once for that, which prepares those whose words it holds: a
+ * process that so far wrote only log lines, as a worker does until its first
+ * turn, goes without the others.
+ */
+function filterReadyFor(
+  text: string,
+  long: boolean,
+  options: FindOptions,
+): Filter {
+  const by = filterOfWerft();
+  if (allPrepared || (!long && isTimeSpent())) return by;
+  if (!long) {
+    try {
+      search(by, text, { ...options, timeLimitMs: SHORT_TEXT_LIMIT_MS });
+      return by;
+    } catch (error) {
+      // It may have ended before the last of its rules was prepared.
+      if (!ranOutOfTime(error)) throw error;
+    }
+  }
+  return prepareAllRules();
 }
 
 /**
  * What `inOneLimit` holds: where `threadWorkMs` stands when its limit is
  * reached, and where once its texts, `length` so far, are no longer short.
  */
-let shared:
-  | { end: number; readonly longEnd: number; length: number }
-  | undefined;
+let shared: { end: number; longEnd: number; length: number } | undefined;
 
 /**
  * Runs `run` with one limit for all the searches it makes that name none of
@@ -179,7 +214,7 @@ let shared:
  */
 export function inOneLimit<T>(run: () => T, limitMs = INLINE_LIMIT_MS): T {
   if (shared !== undefined) return run();
-  // Loading the rules, once, is no work of the texts.
+  // Nor is loading the filter.
   filterOfWerft();
   const start = threadWorkMs();
   const longEnd = start + limitMs;
@@ -203,10 +238,15 @@ function searchInline(text: string, options: FindOptions): Found[] {
   if (text.length > MOST_LENGTH) {
     throw new SecretFilterError("INPUT_TOO_LARGE", "the text is too long");
   }
-  const by = filterOfWerft();
+  if (shared !== undefined) shared.length += text.length;
+  const long = (shared?.length ?? text.length) > SHORT_TEXT;
+  const asked = threadWorkMs();
+  const by = filterReadyFor(text, long, options);
   if (shared !== undefined) {
-    shared.length += text.length;
-    if (shared.length > SHORT_TEXT) shared.end = shared.longEnd;
+    // Preparing the rules is no work of the texts.
+    const preparing = threadWorkMs() - asked;
+    shared.longEnd += preparing;
+    shared.end = long ? shared.longEnd : shared.end + preparing;
   }
   const end = shared?.end ?? threadWorkMs() + INLINE_LIMIT_MS;
   const ownLimit =
@@ -308,7 +348,7 @@ export function findSecrets(
     const found = (
       timeLimitMs === undefined
         ? searchInline(read, where)
-        : search(filterOfWerft(), read, { ...where, timeLimitMs })
+        : search(prepareAllRules(), read, { ...where, timeLimitMs })
     ).map(asOfGitleaks);
     const tokens = byStart(found.filter(({ rule }) => NARROWER[rule]));
     return found.filter((item) => USES[use](item) && !echoes(item, tokens));

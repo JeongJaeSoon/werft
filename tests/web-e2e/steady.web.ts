@@ -330,12 +330,15 @@ describe("a write held, then refused, moves nothing and says why beside its butt
 describe("a choice pressed stays where it was, while it is read and after", () => {
   const CEILING = "**/v1/workspaces/*/memory-ceiling";
   const TEAM = "/teams/00000000-0000-4000-8000-000300000001";
+  const PERMISSIONS = "/settings/workspace/permissions";
   for (const [name, path, press] of [
     ["the language", "/account", /^English$/],
     ["memory off", "/settings/workspace", /^끄기$/],
     ["memory read only", "/settings/workspace", /^읽기 전용$/],
     ["the calls' period", "/operations/model-calls", /^7일$/],
     ["the calls' result", "/operations/model-calls", /^성공/],
+    ["the slow calls", "/operations/model-calls", /^10초 넘게 걸림/],
+    ["an area of the permissions", PERMISSIONS, /^세션/],
     ["a team's person", TEAM, /님 고르기$/],
   ] as const)
     for (const width of [1440, 390])
@@ -350,6 +353,8 @@ describe("a choice pressed stays where it was, while it is read and after", () =
             }),
           );
           await page.reload();
+          if (path === PERMISSIONS)
+            await page.getByRole("button", { name: "권한 전체 보기" }).click();
           // Itself, not what else has its name once it is pressed.
           const choice = await page
             .locator("main")

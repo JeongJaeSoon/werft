@@ -297,7 +297,13 @@ function useFitTable() {
     let frame = 0;
     const content = new MutationObserver(() => soon());
     const fit = () => {
+      // Measured, its rows are lower: the page would be too short for a moment
+      // for where it is scrolled to, and be moved up.
+      const place = table.parentElement;
+      const held = place?.style.minHeight ?? "";
+      if (place) place.style.minHeight = `${place.offsetHeight}px`;
       fitTable(table);
+      if (place) place.style.minHeight = held;
       markCutCells(table, table.hasAttribute("data-narrow"));
       // Our own colgroup and marks are not a content change.
       content.takeRecords();

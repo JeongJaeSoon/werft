@@ -14,7 +14,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { ChevronRight, MessageSquare } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { AgentFace, Markdown, shortSessionId } from "../components/index.ts";
 import { type RenderLink, useWerft } from "../provider.tsx";
 import { useSessionRestarts } from "../sessions.ts";
@@ -172,12 +172,13 @@ export function CarriedConversation({
   const { t } = useBlockText();
   const { renderLink } = useWerft();
   const [open, setOpen] = useState(defaultOpen);
-  const titleId = useId();
   const name = sourceName(from);
   const title =
     name === null
       ? t("session.carry.fromHidden")
       : t("session.carry.from", { title: name });
+  // Apart, so that a long name is cut and the words around it are not.
+  const [before, after] = t("session.carry.from", { title: "\n" }).split("\n");
   const said = items && saidIn(items, t("session.carry.person"));
   const original =
     name !== null && from.session_id !== null
@@ -190,7 +191,7 @@ export function CarriedConversation({
       : null;
   return (
     <section
-      aria-labelledby={titleId}
+      aria-label={title}
       data-slot="session-carried"
       className="mb-6 flex min-w-0 flex-col gap-2"
     >
@@ -210,8 +211,16 @@ export function CarriedConversation({
             aria-hidden="true"
           />
           <span className="flex min-w-0 gap-1">
-            <span id={titleId} title={title} className="truncate">
-              {title}
+            <span title={title} className="flex min-w-0 whitespace-pre">
+              {name === null ? (
+                <span className="truncate">{title}</span>
+              ) : (
+                <>
+                  <span className="shrink-0">{before}</span>
+                  <span className="truncate">{name}</span>
+                  <span className="shrink-0">{after}</span>
+                </>
+              )}
             </span>{" "}
             {said ? (
               <span className="shrink-0">

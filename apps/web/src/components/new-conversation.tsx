@@ -3,7 +3,6 @@ import { useNavigate } from "@tanstack/react-router";
 import type { ApiError } from "@werft-ai/client";
 import { unwrap } from "@werft-ai/client";
 import type {
-  AgentListItem,
   CreateSessionResponse,
   NewSessionShareScope,
 } from "@werft-ai/contracts";
@@ -59,11 +58,12 @@ import {
   listedAgentState,
   published,
   RosterStateDot,
+  type UsedAgent,
 } from "./agent-state.tsx";
 import { reasonCode } from "./refusal.ts";
 import { audienceLine } from "./session-audience.ts";
 
-const emergencyStopped = (agent: AgentListItem) =>
+const emergencyStopped = (agent: UsedAgent) =>
   listedAgentState(agent) === "emergencyStopped";
 
 const utf8 = new TextEncoder();
@@ -93,7 +93,7 @@ type CreateBody = {
 type Attempt = { readonly key: string; readonly body: CreateBody };
 
 /** An agent a session can be asked of here: switched on, not stopped, with a budget. */
-export function startable(agent: AgentListItem): boolean {
+export function startable(agent: UsedAgent): boolean {
   return (
     agent.activation === "active" &&
     !emergencyStopped(agent) &&
@@ -113,7 +113,7 @@ export function NewConversation({
   trigger,
   onStarted,
 }: {
-  readonly agents: readonly AgentListItem[];
+  readonly agents: readonly UsedAgent[];
   /** The dialog's title and its button's words, for a start elsewhere. */
   readonly title?: string;
   /** The button that opens it, in place of the sidebar's row. */

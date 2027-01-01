@@ -37,7 +37,11 @@ export {
   endWaitsOfSource,
 } from "./wait-ends.ts";
 export { createPostgresWaitListStore } from "./wait-list.ts";
-export { forgetNotesOf, forgetWaitNotes } from "./wait-restart.ts";
+export {
+  deleteWaitsArmedBy,
+  forgetNotesOf,
+  forgetWaitNotes,
+} from "./wait-restart.ts";
 export {
   armWait,
   cancelSessionWaits,

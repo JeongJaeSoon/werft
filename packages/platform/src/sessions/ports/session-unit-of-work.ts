@@ -661,6 +661,8 @@ export interface SessionReader {
   ): Promise<TurnRecord<TurnDetail> | null>;
   // null when the receipt does not exist or belongs to another owner.
   getReceipt(ownerId: string, receiptId: string): Promise<ReceiptRead | null>;
+  /** The agent a routine is of, deleted or not; null for no such routine. */
+  routineAgent(ownerId: string, routineId: string): Promise<string | null>;
   /**
    * Which of these agents and releases `viewer` is not told of: the ids
    * given that name such an agent or a release of one, and, when `sessionId`
