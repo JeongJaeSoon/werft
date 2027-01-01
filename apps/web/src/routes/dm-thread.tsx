@@ -193,6 +193,7 @@ function ThreadWork({
             if (message !== undefined) onSee(message);
           },
         },
+        character: agent.character,
         lead: <TopicLead agent={agent} topicId={thread.id} />,
         foot: standing ? (
           <ThreadComposer

@@ -46,6 +46,7 @@ import {
   type RosterState,
   RosterStateText,
   rosterState,
+  type UsedAgent,
   workingSessions,
 } from "../components/agent-state.tsx";
 import { useAgentsAllowing } from "../components/assigned-agents.ts";
@@ -111,7 +112,7 @@ const activeSessions = (agent: AgentListItem) =>
   (agent.summary?.needs_input_count ?? 0) + workingSessions(agent);
 
 /** The intro the console already shows: the card's role, else the description. */
-export const aboutOf = (agent: AgentListItem) =>
+export const aboutOf = (agent: Pick<UsedAgent, "summary" | "description">) =>
   agent.summary?.version.role ?? agent.description ?? null;
 
 export function RosterScreen() {

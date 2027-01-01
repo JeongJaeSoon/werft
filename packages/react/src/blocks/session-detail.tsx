@@ -1,5 +1,6 @@
 import { isApiError } from "@werft-ai/client";
 import type {
+  AgentCharacter,
   SessionDetail as SessionDetailData,
   SessionShareView,
   SessionUsageResponse,
@@ -261,6 +262,8 @@ export interface SessionDetailProps extends SessionActionProps {
   readonly thread?:
     | {
         readonly talk: ThreadTalk;
+        /** The agent's face, as the talk has it. */
+        readonly character?: AgentCharacter | undefined;
         /** Scrolls with the chat, first in it. */
         readonly lead?: ReactNode;
         /** Takes the reader's words once the session has ended. */
@@ -806,6 +809,7 @@ export function SessionDetail({
             )}
             agentName={detail.agent?.name}
             agentId={detail.agent?.id}
+            agentCharacter={thread?.character}
             viewerUserId={viewerUserId}
             routine={
               detail.routine_source
