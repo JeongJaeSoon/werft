@@ -27,7 +27,8 @@ export const sessionFilesKo = {
   "attach.notReady": "{name} 파일을 붙이지 못했습니다. {reason}",
   "attach.preparing": "준비하는 중",
   "attach.keptTooLarge": "세션에 보관할 수 있는 크기보다 큽니다",
-  "attach.missing": "작업이 끝났을 때 파일이 없었습니다",
+  "attach.missing":
+    "작업이 끝났을 때 파일이 없었거나 세션에 저장하지 못했습니다",
   "session.slack.channelUntold": "#이름을 볼 수 없는 채널",
   "session.slack.nameUntold": "@이름을 알 수 없는 사람",
   "session.withheldFiles":
@@ -54,7 +55,7 @@ export const sessionFilesKo = {
   "session.unsentFile.secret":
     "이름이나 내용에 비밀 값으로 보이는 것이 있습니다. 자리표시라면 에이전트에게 <your-token>처럼 적어 달라고 하세요",
   "session.unsentFile.unchecked":
-    "안을 열어 볼 수 없어 비밀 값이 있는지 확인하지 못했습니다",
+    "비밀 값이 있는지 끝까지 확인하지 못했습니다. 암호가 걸린 파일은 확인할 수 없습니다",
   "session.unsentFile.too_large": "세션에 보관할 수 있는 크기보다 큽니다",
   "session.unsentFile.missing": "작업이 끝났을 때 파일이 없었습니다",
   "session.unsentFile.shared":
@@ -95,7 +96,8 @@ export const sessionFilesEn: Record<keyof typeof sessionFilesKo, string> = {
   "attach.notReady": "Could not attach {name}. {reason}",
   "attach.preparing": "Getting ready",
   "attach.keptTooLarge": "too large to keep in the session",
-  "attach.missing": "not there when the work ended",
+  "attach.missing":
+    "not there when the work ended, or could not be kept in the session",
   "session.slack.channelUntold": "#a channel you can’t see the name of",
   "session.slack.nameUntold": "@someone whose name is unknown",
   "session.withheldFiles":
@@ -123,7 +125,7 @@ export const sessionFilesEn: Record<keyof typeof sessionFilesKo, string> = {
   "session.unsentFile.secret":
     "its name or contents include what looks like a secret. If it is only a placeholder, ask the agent to write it as <your-token>",
   "session.unsentFile.unchecked":
-    "could not be opened to check for secret values",
+    "could not be fully checked for secret values. A file with a password cannot be checked",
   "session.unsentFile.too_large": "too large to keep in the session",
   "session.unsentFile.missing": "not there when the work ended",
   "session.unsentFile.shared":
@@ -165,7 +167,8 @@ export const sessionFilesJa: Record<keyof typeof sessionFilesKo, string> = {
   "attach.notReady": "{name} を添付できませんでした。{reason}",
   "attach.preparing": "準備中",
   "attach.keptTooLarge": "セッションに保管できるサイズを超えています",
-  "attach.missing": "作業が終わったときにファイルがありませんでした",
+  "attach.missing":
+    "作業が終わったときにファイルがなかったか、セッションに保存できませんでした",
   "session.slack.channelUntold": "#名前を表示できないチャンネル",
   "session.slack.nameUntold": "@名前がわからない人",
   "session.withheldFiles":
@@ -192,7 +195,7 @@ export const sessionFilesJa: Record<keyof typeof sessionFilesKo, string> = {
   "session.unsentFile.secret":
     "名前か内容に、シークレットと思われる値が含まれています。見本の値なら、エージェントに <your-token> のように書くよう依頼してください",
   "session.unsentFile.unchecked":
-    "中を開けず、シークレットの値がないか確認できませんでした",
+    "シークレットの値がないか、最後まで確認できませんでした。パスワード付きのファイルは確認できません",
   "session.unsentFile.too_large": "セッションに保管できるサイズを超えています",
   "session.unsentFile.missing":
     "作業が終わったときにファイルがありませんでした",
