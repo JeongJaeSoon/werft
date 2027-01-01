@@ -43,6 +43,8 @@ const { rule, total, count } = AUTO_MODE_ALLOW_RULE_LIMITS;
 const LIMITS = `One rule holds up to ${rule} characters (UTF-16 code units), and the workspace, like each agent, up to ${count} rules of ${total} characters together. Past a limit it is 400 and nothing is saved: \`details.reason_code\` is \`allow_rule_too_long\`, \`too_many_allow_rules\` or \`allow_rules_too_long\`, \`details.max\` the limit and \`details.over\` how many characters, or rules, have to go.`;
 const OWNERS =
   "Owners of the workspace, signed in; an agent's managers, members and API keys are 403, refused before the body is read.";
+const AGENT_READERS =
+  "Whoever reads the agent's settings (`agent.settings_read`), signed in: the agent is not found for anyone else, and an API key is 403.";
 const WHAT =
   "Auto mode takes what a rule describes for allowed when it judges a call, as the rule is written: nothing is added to it or changed. A rule opens no call that is refused or asked about before auto mode, and no address, secret or budget. A session follows a change from its next request.";
 
@@ -53,7 +55,7 @@ export const AUTO_MODE_ALLOW_RULE_ROUTE_DECLARATIONS = [
     operationId: "listWorkspaceAutoModeAllowRules",
     tag: "Workspace settings",
     summary: "List the workspace's allow rules for auto mode",
-    description: `${WHAT} These apply to every agent in the workspace. Oldest first.`,
+    description: `${WHAT} These apply to every agent in the workspace. Oldest first. Every signed-in member of the workspace; an API key is 403.`,
     auth: "session",
     success: {
       status: 200,
@@ -124,7 +126,7 @@ export const AUTO_MODE_ALLOW_RULE_ROUTE_DECLARATIONS = [
     operationId: "listAgentAutoModeAllowRules",
     tag: "Agents",
     summary: "List the allow rules auto mode has for the agent",
-    description: `${WHAT} \`rules\` are the agent's own and \`workspace_rules\` its workspace's, which apply to it too, each oldest first. They reach the agent's sessions only while they run in auto mode, which their model and its connection decide: \`in_auto_mode\` says it for the settings in use, and is null while there are none. The rules are kept either way. Whoever reads the agent's settings (\`agent.settings_read\`); anyone else is 403.`,
+    description: `${WHAT} \`rules\` are the agent's own and \`workspace_rules\` its workspace's, which apply to it too, each oldest first. They reach the agent's sessions only while they run in auto mode, which their model and its connection decide: \`in_auto_mode\` says it for the settings in use, and is null while there are none. The rules are kept either way. ${AGENT_READERS}`,
     auth: "session",
     success: {
       status: 200,
@@ -145,7 +147,7 @@ export const AUTO_MODE_ALLOW_RULE_ROUTE_DECLARATIONS = [
     operationId: "listAgentAutoModeAllowRuleChanges",
     tag: "Agents",
     summary: "List the latest changes to an agent's allow rules",
-    description: `Up to ${AUTO_MODE_ALLOW_RULE_CHANGES_MAX}, newest first: who added, edited or deleted which of the agent's own rules, with its text before and after. A change to a workspace rule is in the audit log alone. Whoever reads the agent's settings (\`agent.settings_read\`); anyone else is 403.`,
+    description: `Up to ${AUTO_MODE_ALLOW_RULE_CHANGES_MAX}, newest first: who added, edited or deleted which of the agent's own rules, with its text before and after. A change to a workspace rule is in the audit log alone. ${AGENT_READERS}`,
     auth: "session",
     success: {
       status: 200,
