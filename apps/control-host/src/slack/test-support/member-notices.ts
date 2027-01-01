@@ -21,6 +21,7 @@ import {
   webSessions,
   workspaces,
 } from "@werft-ai/db";
+import { databasePolicy } from "@werft-ai/db/testing/policy";
 import { callerFor, SecretKey, type UnrecordedAllow } from "@werft-ai/platform";
 import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { eq } from "drizzle-orm";
@@ -42,6 +43,7 @@ export function memberNoticeWorld() {
     slackMemberNoticeStep(
       {
         db,
+        authorization: databasePolicy(db),
         slack: createSlackBotApi({
           apiUrl: slack.url,
           ...(send === undefined ? {} : { fetch: send as typeof fetch }),

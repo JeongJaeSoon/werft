@@ -95263,6 +95263,14 @@
                           "null"
                         ]
                       },
+                      "secret_lines": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        }
+                      },
                       "first_written_at": {
                         "type": "string",
                         "format": "date-time",
@@ -95280,6 +95288,7 @@
                       "revision",
                       "name",
                       "description",
+                      "secret_lines",
                       "first_written_at",
                       "written_at"
                     ],
@@ -95424,6 +95433,14 @@
               "string",
               "null"
             ]
+          },
+          "secret_lines": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
           },
           "first_written_at": {
             "type": "string",
@@ -95654,6 +95671,7 @@
           "revision",
           "name",
           "description",
+          "secret_lines",
           "first_written_at",
           "written_at",
           "folder_id",
@@ -95783,6 +95801,14 @@
                     "null"
                   ]
                 },
+                "secret_lines": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                },
                 "first_written_at": {
                   "type": "string",
                   "format": "date-time",
@@ -95830,6 +95856,7 @@
                 "revision",
                 "name",
                 "description",
+                "secret_lines",
                 "first_written_at",
                 "written_at",
                 "agent",
@@ -95884,6 +95911,14 @@
                     "null"
                   ]
                 },
+                "secret_lines": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                },
                 "movable": {
                   "type": "boolean"
                 }
@@ -95894,6 +95929,7 @@
                 "revision",
                 "name",
                 "description",
+                "secret_lines",
                 "movable"
               ],
               "additionalProperties": false
@@ -95935,6 +95971,14 @@
               "null"
             ]
           },
+          "secret_lines": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
           "movable": {
             "type": "boolean"
           },
@@ -95948,6 +95992,7 @@
           "revision",
           "name",
           "description",
+          "secret_lines",
           "movable",
           "body"
         ],

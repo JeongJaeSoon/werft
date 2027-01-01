@@ -3,7 +3,7 @@ import {
   type MemoryHarvestRefusalReason,
   memoryPathSchema,
 } from "@werft-ai/contracts";
-import { type Found, findSecrets, HIDDEN } from "@werft-ai/system";
+import { type FindSecretsOptions, findSecrets, HIDDEN } from "@werft-ai/system";
 import { INSTRUCTION_PATTERNS, nfkc } from "../text-checks.ts";
 
 export type MemoryFileVerdict =
@@ -48,11 +48,8 @@ export function checkMemoryFile(input: {
     if (bytes === 0 || bytes > MEMORY_BODY_MAX_BYTES) {
       return { kind: "refused", reason: "size" };
     }
-    const secrets = findSecrets(input.body, "file");
-    if (secrets.length > 0) {
-      const lines = linesOf(input.body, secrets);
-      return { kind: "refused", reason: "secret", lines };
-    }
+    const lines = memorySecretLines(input.body);
+    if (lines.length > 0) return { kind: "refused", reason: "secret", lines };
     const findings = instructionFindings(input.body);
     return findings.length > 0
       ? { kind: "quarantined", findings }
@@ -62,10 +59,16 @@ export function checkMemoryFile(input: {
   }
 }
 
-/** The 1-based numbers of every line that holds a part of `secrets`. */
-function linesOf(body: string, secrets: readonly Found[]): number[] {
+/**
+ * The 1-based numbers of every line of a memory file that holds a part of a
+ * secret. Throws for a text that could not be checked.
+ */
+export function memorySecretLines(
+  body: string,
+  options?: FindSecretsOptions,
+): number[] {
   const lines = new Set<number>();
-  for (const { line, start, end } of secrets) {
+  for (const { line, start, end } of findSecrets(body, "file", options)) {
     const parts = body.slice(start, end).trimEnd().split("\n");
     for (const at of parts.keys()) lines.add(line + at);
   }

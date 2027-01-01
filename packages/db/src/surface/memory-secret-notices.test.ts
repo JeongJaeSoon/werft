@@ -1,0 +1,276 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  type Caller,
+  type MemoryFolderKey,
+  memorySecretLines,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { memoryFoldersOf } from "../memory/index.ts";
+import { scanMemorySecrets } from "../memory/secret-scans.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import {
+  linkedAccounts,
+  memoryDocuments,
+  memorySecretScans,
+  slackApps,
+  slackMemberNotices,
+} from "../schema.ts";
+import { joinFixtureTeam } from "../testing/fixture-team.ts";
+import { type OldRevision, oldMemoryScene } from "../testing/old-memory.ts";
+import { idOf, person } from "../testing/people.ts";
+import { createPostgresMemberNoticeStore } from "./member-notices.ts";
+import {
+  registerSlackInstallation,
+  verifySlackInstallation,
+} from "./slack-installations.ts";
+
+const APP = { appId: "A0OWN", teamId: "T1" };
+const RULES = "rules-1";
+
+let client: PGlite;
+let db: Database;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+});
+afterEach(() => client.close());
+
+const token = (another = 0) => fakeSecret("github-pat", another);
+
+async function scene() {
+  const s = await oldMemoryScene(client, db);
+  await db.insert(slackApps).values({
+    id: randomUUID(),
+    workspaceId: s.workspaceId,
+    kind: "link",
+    state: "created",
+    appId: APP.appId,
+    clientId: "1.own",
+    redirectUrl: "https://console.example.invalid/callback",
+  });
+  await registerSlackInstallation(db, { ...APP, workspaceId: s.workspaceId });
+  await verifySlackInstallation(db, { ...APP, botUserId: "B0OWN" });
+
+  const names = new Map<string, string>();
+  /** The private channels each person is in now, as the console reads them. */
+  const channelsOf = new Map<string, string[]>();
+  const someone = async (
+    name: string,
+    role: "owner" | "member",
+    { linked = true, inTeam = false } = {},
+  ): Promise<Caller> => {
+    const caller = await person(db, s.workspaceId, role);
+    const userId = idOf(caller);
+    names.set(userId, name);
+    if (inTeam) await joinFixtureTeam(db, s.workspaceId, userId);
+    if (linked) {
+      await db.insert(linkedAccounts).values({
+        id: randomUUID(),
+        workspaceId: s.workspaceId,
+        userId,
+        provider: "slack",
+        externalTenant: APP.teamId,
+        externalUserId: `U0${name.toUpperCase()}`,
+        verifiedVia: "slack_oidc",
+        verifiedAt: new Date(),
+      });
+    }
+    return caller;
+  };
+  const put = async (
+    key: MemoryFolderKey | null,
+    path: string,
+    ...revisions: OldRevision[]
+  ) => {
+    const id = await s.file(path, ...revisions);
+    if (key === null) return id;
+    const [folder] = await memoryFoldersOf(db, s, [key]);
+    if (folder === undefined) throw new Error("no folder");
+    await db
+      .update(memoryDocuments)
+      .set({ scope: "folder", folderId: folder.id })
+      .where(eq(memoryDocuments.id, id));
+    return id;
+  };
+  const store = createPostgresMemberNoticeStore(db, undefined, {
+    rules: RULES,
+    viewerOf: async (_workspaceId, userId) => ({
+      userId,
+      apiKeyId: null,
+      agentIds: [s.agentId],
+      privateChannels: channelsOf.get(userId) ?? [],
+    }),
+  });
+  const scan = () =>
+    scanMemorySecrets(db, {
+      rules: RULES,
+      budgetMs: 60_000,
+      pageSize: 100,
+      linesOf: memorySecretLines,
+    });
+  /** What everybody is sent now, by their name. */
+  const sent = async () => {
+    await store.collectMemorySecrets();
+    const all: Record<string, string[]> = {};
+    for (;;) {
+      const claim = await store.claim();
+      if (claim === null) return all;
+      if (claim.kind !== "memory_secrets_found") throw new Error(claim.kind);
+      const [row] = await db
+        .select({ userId: slackMemberNotices.userId })
+        .from(slackMemberNotices)
+        .where(eq(slackMemberNotices.id, claim.id));
+      const { files, more } = claim.facts;
+      all[names.get(row?.userId ?? "") ?? "?"] = [
+        ...files.map(({ name, lines }) => `${name} ${lines.join(",")}`),
+        ...(more > 0 ? [`+${more}`] : []),
+      ].sort();
+      await store.settle(claim, { status: "sent", slackTs: "1.1" });
+    }
+  };
+  const tomorrow = () =>
+    db.update(memorySecretScans).set({ tellAfter: new Date(0) });
+  return { ...s, store, someone, put, scan, sent, tomorrow, channelsOf };
+}
+
+test("each folder's lines are told to those who may change its files, one notice a person", async () => {
+  const s = await scene();
+  const owner = await s.someone("owner", "owner");
+  const lead = await s.someone("lead", "member", { inTeam: true });
+  const plain = await s.someone("plain", "member");
+  await s.someone("apart", "owner", { linked: false });
+  const room = await s.channel("C0ROOM", {
+    kind: "channel",
+    slackTeamId: "T1",
+    channelId: "C0ROOM",
+  });
+  const shared = await s.channel("C0OUT", {
+    kind: "shared_channel",
+    slackTeamId: "T1",
+    channelId: "C0OUT",
+  });
+  s.channelsOf.set(idOf(owner), [room]);
+  s.channelsOf.set(idOf(lead), [shared]);
+  const slack = { slackTeamId: "T1" };
+  const body = `- one\n- ${token()}\n`;
+  await s.put({ kind: "everyone" }, "all.md", { body });
+  await s.put({ kind: "team", teamId: s.team }, "team.md", { body });
+  await s.put(null, "unplaced.md", { body });
+  await s.put({ kind: "channel", ...slack, channelId: "C0ROOM" }, "room.md", {
+    body,
+  });
+  await s.put(
+    { kind: "shared_channel", ...slack, channelId: "C0OUT" },
+    "out.md",
+    { body },
+  );
+  await s.put({ kind: "person", userId: idOf(plain) }, "own.md", { body });
+  await s.scan();
+  const told = await s.sent();
+  expect(told).toEqual({
+    lead: ["all.md 2", "out.md 2", "team.md 2", "unplaced.md 2"],
+    owner: ["room.md 2"],
+    plain: ["own.md 2"],
+  });
+  // No value, in what is kept of the notices either.
+  expect(
+    JSON.stringify(await db.select().from(slackMemberNotices)),
+  ).not.toContain(token());
+
+  await s.tomorrow();
+  expect(await s.sent()).toEqual({});
+});
+
+test("the owners are told where no manager of the agent can be, and nobody of a channel none of them is in", async () => {
+  const s = await scene();
+  await s.someone("owner", "owner");
+  await s.someone("lead", "member", { inTeam: true, linked: false });
+  await s.channel("C0ROOM", {
+    kind: "channel",
+    slackTeamId: "T1",
+    channelId: "C0ROOM",
+  });
+  const body = `- ${token()}\n`;
+  await s.put({ kind: "team", teamId: s.team }, "team.md", { body });
+  await s.put(
+    { kind: "channel", slackTeamId: "T1", channelId: "C0ROOM" },
+    "room.md",
+    { body },
+  );
+  await s.scan();
+  expect(await s.sent()).toEqual({ owner: ["team.md 1"] });
+});
+
+test("nobody is told before every file is looked through, then of a line once, wherever it moves to", async () => {
+  const s = await scene();
+  await s.someone("owner", "owner");
+  const id = await s.put({ kind: "everyone" }, "a.md", {
+    body: `- one\n- ${token()}\n`,
+  });
+  await s.scan();
+  const late = await s.put({ kind: "everyone" }, "b.md", { body: "- b\n" });
+  expect(await s.sent()).toEqual({});
+  await s.scan();
+  expect(await s.sent()).toEqual({ owner: ["a.md 2"] });
+
+  await s.revise(id, 2, { body: `- zero\n- one\n- ${token()}\n` });
+  await s.revise(late, 2, { body: `- ${token(1)}\n` });
+  await s.scan();
+  expect(await s.sent()).toEqual({ owner: ["b.md 1"] });
+});
+
+test("who may see the file, and which lines are in it, is asked again as the notice goes out", async () => {
+  const s = await scene();
+  const owner = await s.someone("owner", "owner");
+  const room = await s.channel("C0ROOM", {
+    kind: "channel",
+    slackTeamId: "T1",
+    channelId: "C0ROOM",
+  });
+  s.channelsOf.set(idOf(owner), [room]);
+  const body = `- ${token()}\n`;
+  await s.put(
+    { kind: "channel", slackTeamId: "T1", channelId: "C0ROOM" },
+    "room.md",
+    { body },
+  );
+  const edited = await s.put({ kind: "everyone" }, "a.md", { body });
+  await s.put({ kind: "everyone" }, "b.md", { body });
+  await s.scan();
+  await s.store.collectMemorySecrets();
+  s.channelsOf.clear();
+  await s.revise(edited, 2, { body: "- said otherwise\n" });
+  await s.scan();
+  expect(await s.sent()).toEqual({ owner: ["b.md 1"] });
+
+  // The one it could not be told of is no secret kept: back in, they are told.
+  s.channelsOf.set(idOf(owner), [room]);
+  await s.tomorrow();
+  expect(await s.sent()).toEqual({ owner: ["room.md 1"] });
+});
+
+test("a name that may be the secret is not said, and past twenty files the rest are counted", async () => {
+  const s = await scene();
+  await s.someone("owner", "owner");
+  await s.put({ kind: "everyone" }, "named.md", {
+    body: `---\nname: a\ndescription: ${token()}\n---\n\n- one\n`,
+  });
+  await s.scan();
+  expect(await s.sent()).toEqual({ owner: ["null 3"] });
+
+  for (let at = 0; at < 22; at++) {
+    await s.put({ kind: "everyone" }, `${at}.md`, { body: `- ${token()}\n` });
+  }
+  await s.scan();
+  const { owner = [] } = await s.sent();
+  expect([owner.length, owner[0]]).toEqual([21, "+2"]);
+  await s.tomorrow();
+  expect(await s.sent()).toEqual({});
+});

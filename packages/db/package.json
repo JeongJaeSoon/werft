@@ -10,6 +10,7 @@
     "./component-addresses": "./src/sessions/component-addresses.ts",
     "./earlier-work": "./src/surface/earlier-work.ts",
     "./github-work": "./src/surface/github-work.ts",
+    "./memory-secrets": "./src/memory/secret-scans.ts",
     "./migrate": "./src/migrate.ts",
     "./migration-journal": "./src/migration-journal.ts",
     "./package-security": "./src/package-security/index.ts",

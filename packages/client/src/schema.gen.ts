@@ -30760,6 +30760,7 @@ export interface components {
                     revision: number;
                     name: string | null;
                     description: string | null;
+                    secret_lines: number[];
                     /** Format: date-time */
                     first_written_at: string;
                     /** Format: date-time */
@@ -30785,6 +30786,7 @@ export interface components {
             revision: number;
             name: string | null;
             description: string | null;
+            secret_lines: number[];
             /** Format: date-time */
             first_written_at: string;
             /** Format: date-time */
@@ -30855,6 +30857,7 @@ export interface components {
                 revision: number;
                 name: string | null;
                 description: string | null;
+                secret_lines: number[];
                 /** Format: date-time */
                 first_written_at: string;
                 /** Format: date-time */
@@ -30877,6 +30880,7 @@ export interface components {
                 revision: number;
                 name: string | null;
                 description: string | null;
+                secret_lines: number[];
                 movable: boolean;
             }[];
         };
@@ -30887,6 +30891,7 @@ export interface components {
             revision: number;
             name: string | null;
             description: string | null;
+            secret_lines: number[];
             movable: boolean;
             body: string;
         };

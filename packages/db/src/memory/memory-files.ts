@@ -62,6 +62,7 @@ import {
 import { createMemoryMoves, managingTeam } from "./memory-moves.ts";
 import { receiptTarget } from "./memory-store.ts";
 import type { MemoryChannels } from "./readers.ts";
+import { carrySecretLines } from "./secret-scans.ts";
 
 /** The folders of the agent that the reader reads. */
 const foldersReadBy = async (db: Database, reader: MemoryFileReader) =>
@@ -132,10 +133,9 @@ const changesToRead = (documentId: string) => sql`
     AND s.before >= coalesce(s.came_with, 1)`;
 
 const unplacedOf = (row: FileRow): MemoryUnplacedFile => {
-  const { document_id, path, revision, name, description } = summaryOf(row);
+  const { first_written_at, written_at, ...file } = summaryOf(row);
   // The index an agent wrote names files of every place, so it goes to none.
-  const movable = path !== MEMORY_INDEX_FILE;
-  return { document_id, path, revision, name, description, movable };
+  return { ...file, movable: file.path !== MEMORY_INDEX_FILE };
 };
 
 export function createMemoryFileStoreWith(
@@ -392,8 +392,8 @@ export function createMemoryFileStoreWith(
         filesReadBy(db, reader, {
           where:
             needle === undefined
-              ? inFolder
-              : sql`${inFolder} AND (strpos(lower(d.path), ${needle}) > 0
+              ? inFolder()
+              : sql`${inFolder()} AND (strpos(lower(d.path), ${needle}) > 0
                   OR strpos(lower(v.body), ${needle}) > 0)`,
         }),
         reader.manages ? placesOf(reader) : [],
@@ -439,7 +439,7 @@ export function createMemoryFileStoreWith(
 
     async read(reader, documentId) {
       const [row] = await filesReadBy(db, reader, {
-        where: sql`${inFolder} ${isFile(documentId)}`,
+        where: sql`${inFolder()} ${isFile(documentId)}`,
         body: sql`v.body`,
       });
       return row === undefined
@@ -454,7 +454,7 @@ export function createMemoryFileStoreWith(
 
     async change(reader, documentId, revision) {
       const [row] = await filesReadBy(db, reader, {
-        where: sql`${inFolder} ${isFile(documentId)}`,
+        where: sql`${inFolder()} ${isFile(documentId)}`,
         body: sql`v.body`,
       });
       const made = row && (await textsOf(db, row.id, revision));
@@ -469,11 +469,11 @@ export function createMemoryFileStoreWith(
     },
 
     unplaced: async (reader) =>
-      (await filesReadBy(db, reader, { where: inNoFolder })).map(unplacedOf),
+      (await filesReadBy(db, reader, { where: inNoFolder() })).map(unplacedOf),
 
     async readUnplaced(reader, documentId) {
       const [row] = await filesReadBy(db, reader, {
-        where: sql`${inNoFolder} ${isFile(documentId)}`,
+        where: sql`${inNoFolder()} ${isFile(documentId)}`,
         body: sql`v.body`,
       });
       return row === undefined ? null : { ...unplacedOf(row), body: row.body };
@@ -604,6 +604,10 @@ export function createMemoryFileStoreWith(
         const written = await write(tx, reader, row, left.body, {
           parts: left.parts,
           lines: [...gone],
+        });
+        await carrySecretLines(tx, row.id, row, {
+          revision: written,
+          body: left.body,
         });
         await tx
           .update(memoryRevisions)

@@ -1,0 +1,287 @@
+import { randomUUID } from "node:crypto";
+import {
+  frontMatterLines,
+  type MemberNotice,
+  type MemorySecretFile,
+  memorySecretLines,
+  type SessionViewer,
+} from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import {
+  hasAgentRelation,
+  liveMember,
+  uuidIn,
+  workspaceAdmin,
+} from "../access-control/index.ts";
+import {
+  channelOf,
+  type FileRow,
+  FOLDER_COLUMNS,
+  type FolderOf,
+  type FoundSecretLines,
+  filesReadBy,
+  putOffSecretFiles,
+  summaryOf,
+  teamOf,
+  untoldSecretFiles,
+} from "../memory/index.ts";
+import type { Database } from "../queries.ts";
+import { rowsOf } from "../statement-rows.ts";
+
+/** How long until files whose people could not be told are looked at again. */
+const NEXT_DAY_MS = 24 * 60 * 60_000;
+/** The same where who is in the channel is being asked of Slack. */
+const CHANNEL_READ_MS = 10 * 60_000;
+/** Files named in one notice; the rest are counted. */
+const NAMED = 20;
+
+export type MemorySecretNoticeDeps = {
+  /** `secretRulesVersion`: what the files are to be looked through by. */
+  rules: string;
+  /** What the person sees now, as in the console; null for no live member. */
+  viewerOf(workspaceId: string, userId: string): Promise<SessionViewer | null>;
+};
+
+/** What a queued notice keeps until it is sent: no name and no text. */
+export type QueuedSecretFiles = { files: FoundSecretLines[] };
+
+/** What a person is to the agent, which says what of its memory they read. */
+const standing = (db: Database, of: { workspaceId: string; agentId: string }) =>
+  sql`${hasAgentRelation(db, of.workspaceId, sql`m.user_id`, of.agentId, "manager")} AS manager,
+    ${workspaceAdmin(db, of.workspaceId, sql`m.user_id`)} AS owner`;
+
+/** Those of the files that the person may change now, as they stand. */
+async function theirFiles(
+  db: Database,
+  { viewerOf }: MemorySecretNoticeDeps,
+  of: { workspaceId: string; agentId: string; userId: string },
+  manages: boolean,
+  files: readonly FoundSecretLines[],
+): Promise<FileRow[]> {
+  const viewer = await viewerOf(of.workspaceId, of.userId);
+  if (viewer === null || !(manages || viewer.agentIds.includes(of.agentId))) {
+    return [];
+  }
+  const rows = await filesReadBy(
+    db,
+    {
+      ...of,
+      agentId: of.agentId as never,
+      workspaceId: of.workspaceId as never,
+      viewer,
+      manages,
+    },
+    {
+      where: sql`AND ${uuidIn(
+        sql`d.id`,
+        files.map(({ document_id }) => document_id),
+      )}`,
+    },
+  );
+  const queued = new Map(files.map((file) => [file.document_id, file]));
+  return rows.flatMap((row) => {
+    const file = queued.get(row.id);
+    const lines = row.secret_lines.filter((line) => file?.lines.includes(line));
+    return file?.revision === row.revision && lines.length > 0
+      ? [{ ...row, secret_lines: lines }]
+      : [];
+  });
+}
+
+/**
+ * Queues what `MemberNoticeStore.collectMemorySecrets` says. Of a private
+ * channel's folder the agent's managers and the owners who are in the channel
+ * now are told, of a person's the person alone, and of any other the agent's
+ * managers, or the owners where no manager can be told.
+ */
+export async function queueMemorySecretNotices(
+  db: Database,
+  deps: MemorySecretNoticeDeps,
+  {
+    reaches,
+    queue,
+  }: {
+    reaches(workspaceId: string, userId: string): Promise<boolean>;
+    queue(
+      tx: Database,
+      notice: {
+        workspaceId: string;
+        userId: string;
+        sourceKey: string;
+        facts: QueuedSecretFiles;
+      },
+    ): Promise<unknown>;
+  },
+): Promise<void> {
+  const untold = await untoldSecretFiles(
+    db,
+    deps.rules,
+    sql`SELECT sa.workspace_id FROM slack_apps sa
+      JOIN slack_installations si ON si.app_id = sa.app_id
+        AND si.workspace_id = sa.workspace_id
+      WHERE sa.kind = 'link' AND sa.state = 'created'
+        AND si.status = 'verified' AND si.connected_at IS NOT NULL`,
+  );
+  for (const workspaceId of new Set(untold.map((file) => file.workspace_id))) {
+    const ofWorkspace = untold.filter(
+      (file) => file.workspace_id === workspaceId,
+    );
+    const told = new Map<string, FoundSecretLines[]>();
+    const waiting = new Set<string>();
+    for (const agentId of new Set(ofWorkspace.map((file) => file.agent_id))) {
+      const files = ofWorkspace.filter((file) => file.agent_id === agentId);
+      const people = rowsOf<{
+        user_id: string;
+        manager: boolean;
+        owner: boolean;
+      }>(
+        await db.execute(sql`
+          SELECT * FROM (
+            SELECT m.user_id, ${standing(db, { workspaceId, agentId })}
+            FROM memberships m WHERE m.workspace_id = ${workspaceId}::uuid
+              AND ${liveMember(db, workspaceId, sql`m.user_id`)}) p
+          WHERE p.manager OR p.owner OR ${uuidIn(
+            sql`p.user_id`,
+            files.flatMap(({ user_id }) => user_id ?? []),
+          )}`),
+      );
+      const readers = [];
+      for (const { user_id: userId, manager, owner } of people) {
+        if (!(await reaches(workspaceId, userId))) continue;
+        const of = { workspaceId, agentId, userId };
+        const theirs = await theirFiles(db, deps, of, manager || owner, files);
+        readers.push({
+          userId,
+          manager,
+          files: new Set(theirs.map(({ id }) => id as string)),
+        });
+      }
+      for (const file of files) {
+        const reading = readers.filter((one) =>
+          one.files.has(file.document_id),
+        );
+        const managers = reading.filter(({ manager }) => manager);
+        const everyone =
+          file.kind === "person" ||
+          file.kind === "channel" ||
+          file.kind === "shared_channel" ||
+          managers.length === 0;
+        if (reading.length === 0 && !file.known) waiting.add(file.document_id);
+        for (const { userId } of everyone ? reading : managers) {
+          const { document_id, revision, lines } = file;
+          const theirs = told.get(userId) ?? [];
+          told.set(userId, [...theirs, { document_id, revision, lines }]);
+        }
+      }
+    }
+    await db.transaction(async (tx) => {
+      const ids = ofWorkspace.map(({ document_id }) => document_id);
+      await putOffSecretFiles(tx, [...waiting], CHANNEL_READ_MS);
+      const settled = ids.filter((id) => !waiting.has(id));
+      const mine = await putOffSecretFiles(tx, settled, NEXT_DAY_MS);
+      // Once for each time the files were put off, in the same transaction.
+      const sourceKey = `memory_secrets:${randomUUID()}`;
+      for (const [userId, theirs] of told) {
+        const files = theirs.filter((file) => mine.has(file.document_id));
+        if (files.length === 0) continue;
+        await queue(tx, { workspaceId, userId, sourceKey, facts: { files } });
+      }
+    });
+  }
+}
+
+/**
+ * What the queued notice says to its person now, and the files that are in it;
+ * null when none of it holds any more.
+ */
+export async function memorySecretsToTell(
+  db: Database,
+  deps: MemorySecretNoticeDeps,
+  to: { workspaceId: string; userId: string },
+  { files }: QueuedSecretFiles,
+): Promise<{
+  facts: Extract<MemberNotice, { kind: "memory_secrets_found" }>["facts"];
+  kept: QueuedSecretFiles;
+} | null> {
+  const agents = rowsOf<{
+    id: string;
+    name: string;
+    manager: boolean;
+    owner: boolean;
+  }>(
+    await db.execute(sql`
+      SELECT a.id, a.name, p.* FROM agents a CROSS JOIN LATERAL (
+        SELECT ${hasAgentRelation(db, to.workspaceId, to.userId, sql`a.id`, "manager")} AS manager,
+          ${workspaceAdmin(db, to.workspaceId, to.userId)} AS owner) p
+      WHERE a.deleted_at IS NULL AND a.workspace_id = ${to.workspaceId}::uuid
+        AND EXISTS (SELECT 1 FROM memory_documents d WHERE d.agent_id = a.id
+          AND ${uuidIn(
+            sql`d.id`,
+            files.map(({ document_id }) => document_id),
+          )})
+      ORDER BY a.name, a.id`),
+  );
+  const named: MemorySecretFile[] = [];
+  const kept: FoundSecretLines[] = [];
+  for (const agent of agents) {
+    const rows = await theirFiles(
+      db,
+      deps,
+      { ...to, agentId: agent.id },
+      agent.manager || agent.owner,
+      files,
+    );
+    const folders = new Map(
+      rowsOf<FolderOf>(
+        await db.execute(sql`SELECT ${FOLDER_COLUMNS} FROM memory_folders f
+          WHERE ${uuidIn(
+            sql`f.id`,
+            rows.flatMap(({ folder_id }) => folder_id ?? []),
+          )}`),
+      ).map((folder) => [folder.id, folder]),
+    );
+    for (const row of rows) {
+      const folder = folders.get(row.folder_id ?? "");
+      kept.push({
+        document_id: row.id,
+        revision: row.revision,
+        lines: row.secret_lines,
+      });
+      named.push({
+        agent_id: agent.id,
+        agent_name: agent.name,
+        document_id: row.id,
+        name: nameToTell(row),
+        folder: {
+          kind: folder?.kind ?? null,
+          name:
+            folder === undefined
+              ? null
+              : (teamOf(folder)?.name ?? channelOf(folder)?.name ?? null),
+        },
+        lines: row.secret_lines,
+      });
+    }
+  }
+  if (named.length === 0) return null;
+  return {
+    facts: {
+      files: named.slice(0, NAMED),
+      more: Math.max(0, named.length - NAMED),
+    },
+    kept: { files: kept },
+  };
+}
+
+/** The file's name; null where it, or what stands by it, may be the secret. */
+function nameToTell(row: FileRow): string | null {
+  const head = frontMatterLines(row.body);
+  if (row.secret_lines.some((line) => line <= head)) return null;
+  try {
+    return memorySecretLines(row.path).length > 0
+      ? null
+      : (summaryOf(row).name ?? row.path);
+  } catch {
+    return null;
+  }
+}

@@ -34,6 +34,8 @@ export const memoryFileSchema = z
     /** The `name` and `description` of its front matter; null for none. */
     name: z.string().nullable(),
     description: z.string().nullable(),
+    /** The numbers, from 1, of the lines of its text that look like a secret. */
+    secret_lines: z.array(z.number().int().min(1)),
     first_written_at: timestampSchema,
     written_at: timestampSchema,
   })

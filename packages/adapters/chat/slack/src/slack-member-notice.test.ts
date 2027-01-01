@@ -673,6 +673,72 @@ describe("what a notice says", () => {
     }
   });
 
+  test("of memory with lines that look like a secret it says which file and lines, each with its page", () => {
+    const file = { agent_id: "a1", agent_name: "Docs", document_id: "d1" };
+    const notice: MemberNotice = {
+      kind: "memory_secrets_found",
+      facts: {
+        files: [
+          {
+            ...file,
+            name: "deploy.md",
+            folder: { kind: "team", name: "Platform" },
+            lines: [3],
+          },
+          {
+            ...file,
+            document_id: "d2",
+            name: null,
+            folder: { kind: "channel", name: "ops" },
+            lines: [1, 2, 3, 4, 5, 6],
+          },
+          {
+            ...file,
+            document_id: "d3",
+            name: "me.md",
+            folder: { kind: "person", name: null },
+            lines: [7],
+          },
+          {
+            ...file,
+            document_id: "d4",
+            name: "old.md",
+            folder: { kind: null, name: null },
+            lines: [8],
+          },
+        ],
+        more: 2,
+      },
+    };
+    const about = (locale: "ko" | "en" | "ja") =>
+      message(notice, locale).text.split("\n").slice(2);
+    expect(about("ko")).toEqual([
+      "deploy.md · Docs · Platform · 3번째 줄",
+      "이름이나 설명에 있는 파일 · Docs · #ops · 1번째 줄, 2번째 줄, 3번째 줄, 4번째 줄, 5번째 줄 …",
+      "me.md · Docs · 나와의 개인 대화 · 7번째 줄",
+      "old.md · Docs · 미분류 기억 · 8번째 줄",
+      "그 밖에 2개 파일도 각 에이전트의 기억 화면에 표시되어 있어요.",
+    ]);
+    expect(about("en")).toEqual([
+      "deploy.md · Docs · Platform · Line 3",
+      "A file with it in its name or description · Docs · #ops · Lines 1, 2, 3, 4, 5 …",
+      "me.md · Docs · Our direct messages · Line 7",
+      "old.md · Docs · Unsorted memory · Line 8",
+      "2 more files are marked on their agents’ memory pages.",
+    ]);
+    expect(about("ja")[1]).toBe(
+      "名前か説明に含まれるファイル · Docs · #ops · 1行目、2行目、3行目、4行目、5行目 …",
+    );
+    expect(JSON.stringify(message(notice)).match(/"url":"[^"]*"/g)).toEqual(
+      [
+        "/agents/a1?tab=memory&file=d1",
+        "/agents/a1?tab=memory&file=d2",
+        "/dm/a1?panel=1&file=d3",
+        "/agents/a1?tab=memory&file=d4",
+      ].map((path) => `"url":"${CONSOLE}${path}"`),
+    );
+  });
+
   test("links to where the person sees it in the console", () => {
     const trial: MemberNotice = { kind: "test", facts: {} };
     const approve: MemberNotice = {
@@ -965,6 +1031,7 @@ describe("a pass", () => {
       store: {
         collect: () => Promise.resolve(0),
         collectScopeAsks: () => Promise.reject(new Error("no such table")),
+        collectMemorySecrets: () => Promise.reject(new Error("no such table")),
         claim: () => Promise.resolve(claims.shift() ?? null),
         settle: (claim, result) => {
           settled.push([claim.id, result]);
