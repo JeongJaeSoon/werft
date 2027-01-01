@@ -563,8 +563,10 @@ export async function mentionWorld(db: Database) {
     /** All that was written and asked for is older by `ms`. */
     async ages(ms: number) {
       github.ages(ms);
+      const by = sql`${ms} * interval '1 millisecond'`;
       await db.update(githubMentions).set({
-        calledAt: sql`${githubMentions.calledAt} - ${ms} * interval '1 millisecond'`,
+        calledAt: sql`${githubMentions.calledAt} - ${by}`,
+        writerSeenAt: sql`${githubMentions.writerSeenAt} - ${by}`,
       });
     },
     /** Stops the session's work, as its person does in Slack or on the web. */
