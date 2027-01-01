@@ -35,7 +35,7 @@ export type ModelCut = {
 /**
  * The lines the session runtime has a session's thread told, in the caller's
  * transaction so each commits with what it tells. The surface that holds the
- * thread writes them (packages/db/src/index.ts puts them in); each enqueue
+ * thread writes them (packages/db/src/entry/ puts them in); each enqueue
  * returns the rows it wrote, 0 or 1, and a session with no thread gets none.
  */
 export type SessionThreadNotices = {
