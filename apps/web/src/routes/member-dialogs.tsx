@@ -255,6 +255,7 @@ export function MemberDetailsDialog({
     >
       <DialogContent
         aria-describedby={undefined}
+        closeLabel={t("common.close")}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           returnFocus();

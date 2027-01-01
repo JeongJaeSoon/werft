@@ -829,13 +829,21 @@ describe("멤버 화면", () => {
       expect(await itemsOf(user, "Gone")).toContain("비활성화");
     });
 
-    test("휴대폰에서는 줄에 다 들어가지 않는 것을 메뉴의 자세히로 본다", async () => {
+    const onPhone = async (run: () => Promise<void>) => {
       const all = window.matchMedia;
       window.matchMedia = ((query: string) =>
         query === "(width < 48rem)"
           ? { matches: true, addEventListener() {}, removeEventListener() {} }
           : all.call(window, query)) as typeof window.matchMedia;
       try {
+        await run();
+      } finally {
+        window.matchMedia = all;
+      }
+    };
+
+    test("휴대폰에서는 줄에 다 들어가지 않는 것을 메뉴의 자세히로 본다", () =>
+      onPhone(async () => {
         show({
           ...departed(by("manager", "Kim")),
           actions: taken("replaced"),
@@ -852,10 +860,30 @@ describe("멤버 화면", () => {
           "디자인",
         ])
           expect(dialog.textContent).toContain(said);
-      } finally {
-        window.matchMedia = all;
-      }
-    });
+      }));
+
+    test.each([
+      ["ko", "Gone 관리", "자세히", "닫기"],
+      ["en", "Manage Gone", "Details", "Close"],
+      ["ja", "Goneの管理", "詳細", "閉じる"],
+    ] as const)(
+      "휴대폰의 자세히 창에는 닫는 단추가 하나 있고, 누르면 닫힌다 (%s)",
+      (locale, manage, details, close) =>
+        onPhone(async () => {
+          show(departed(by("manager", "Kim")), locale);
+          const user = await setupUser();
+          await user.click(await screen.findByRole("button", { name: manage }));
+          await user.click(
+            await screen.findByRole("menuitem", { name: details }),
+          );
+          const dialog = await screen.findByRole("dialog", { name: "Gone" });
+          const [button, ...others] = within(dialog).getAllByRole("button");
+          expect(others).toEqual([]);
+          expect(button?.getAttribute("aria-label")).toBe(close);
+          if (button) await user.click(button);
+          await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        }),
+    );
 
     test.each(TAKEN)(
       "그 사이 새 계정이 대신한 사람을 켜면 거절된 까닭(%s)을 말한다",
