@@ -30,7 +30,7 @@ import {
   type PLATFORM_AUTO_MODE,
   privateRepositoriesHook,
 } from "./auto-mode.ts";
-import { backgroundNote } from "./background-note.ts";
+import { backgroundNote, TOLD_TOO_EARLY } from "./background-note.ts";
 import {
   ALLOWED_ELSEWHERE,
   allowedNote,
@@ -636,6 +636,12 @@ export function buildSdkOptions(
     const under = [
       note === undefined ? undefined : approverNote(note),
       preflight,
+      input.hook_event_name === "PostToolUse" &&
+      input.tool_name === PROGRESS_TOOL &&
+      recordOf(input.tool_input).tell_now === true &&
+      ledger.pendingUuids().length > 0
+        ? TOLD_TOO_EARLY
+        : undefined,
       input.tool_name === "Bash"
         ? await hooks.commandEnded?.(endedCommand(input)).catch(() => undefined)
         : input.hook_event_name === "PostToolUse"
