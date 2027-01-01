@@ -68,7 +68,8 @@ test("the stored guest setting is read in one place, whose answer the closed lit
       DB,
       `${ROUTES}/auth.ts`,
       `${ROUTES}/workspaces.ts`,
-      "apps/control-host/src/api/openapi.ts",
+      "apps/control-host/src/api/definitions/access-control/workspaces.ts",
+      "apps/control-host/src/api/definitions/shared.ts",
       "packages/client/src/schema.gen.ts",
       // Defines the setting; it reads no stored value.
       "packages/contracts/src/access-control/settings.ts",

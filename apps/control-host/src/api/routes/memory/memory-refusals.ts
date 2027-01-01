@@ -1,18 +1,7 @@
-import {
-  agentIdParamsSchema,
-  eraseMemoryRevisionParamsSchema,
-  eraseMemoryRevisionResponseSchema,
-  listMemoryHarvestRefusalsQuerySchema,
-  listMemoryHarvestRefusalsResponseSchema,
-  listMemoryHeldRevisionsQuerySchema,
-  listMemoryHeldRevisionsResponseSchema,
-  memoryHeldRevisionParamsSchema,
-  memoryHeldRevisionResponseSchema,
-  memoryIndexResponseSchema,
-} from "@werft-ai/contracts";
 import type { MemoryRefusalListService } from "@werft-ai/platform";
-import { type ApiRouter, apiRoute, jsonWithSchema } from "../../app.ts";
-import { requireParams, requireQuery } from "../errors.ts";
+import type { ApiRouter } from "../../app.ts";
+import { memoryRefusalsApi } from "../../definitions/memory/memory-refusals.ts";
+import { serve } from "../../serve.ts";
 
 export function registerMemoryRefusalRoutes(
   router: ApiRouter,
@@ -25,60 +14,26 @@ export function registerMemoryRefusalRoutes(
     | "eraseMemoryRevision"
   >,
 ) {
-  apiRoute(router, "listMemoryHarvestRefusals", async (context) => {
-    const params = requireParams(context, agentIdParamsSchema);
-    const query = requireQuery(context, listMemoryHarvestRefusalsQuerySchema);
-    const page = await service.listMemoryHarvestRefusals(
-      context.get("caller"),
-      params.id,
-      query,
-    );
-    return jsonWithSchema(
-      context,
-      listMemoryHarvestRefusalsResponseSchema,
-      page,
-    );
-  });
-
-  apiRoute(router, "listMemoryHeldRevisions", async (context) => {
-    const params = requireParams(context, agentIdParamsSchema);
-    const query = requireQuery(context, listMemoryHeldRevisionsQuerySchema);
-    const page = await service.listMemoryHeldRevisions(
-      context.get("caller"),
-      params.id,
-      query,
-    );
-    return jsonWithSchema(context, listMemoryHeldRevisionsResponseSchema, page);
-  });
-
-  apiRoute(router, "getMemoryHeldRevision", async (context) => {
-    const params = requireParams(context, memoryHeldRevisionParamsSchema);
-    const held = await service.getMemoryHeldRevision(
-      context.get("caller"),
-      params.id,
-      params.document_id,
-      params.revision,
-    );
-    return jsonWithSchema(context, memoryHeldRevisionResponseSchema, held);
-  });
-
-  apiRoute(router, "getMemoryIndex", async (context) => {
-    const params = requireParams(context, agentIdParamsSchema);
-    const index = await service.getMemoryIndex(
-      context.get("caller"),
-      params.id,
-    );
-    return jsonWithSchema(context, memoryIndexResponseSchema, index);
-  });
-
-  apiRoute(router, "eraseMemoryRevision", async (context) => {
-    const params = requireParams(context, eraseMemoryRevisionParamsSchema);
-    const erased = await service.eraseMemoryRevision(
-      context.get("caller"),
-      params.id,
-      params.document_id,
-      params.revision,
-    );
-    return jsonWithSchema(context, eraseMemoryRevisionResponseSchema, erased);
+  serve(router, memoryRefusalsApi, {
+    listMemoryHarvestRefusals: ({ caller, params, query }) =>
+      service.listMemoryHarvestRefusals(caller, params.id, query),
+    listMemoryHeldRevisions: ({ caller, params, query }) =>
+      service.listMemoryHeldRevisions(caller, params.id, query),
+    getMemoryHeldRevision: ({ caller, params }) =>
+      service.getMemoryHeldRevision(
+        caller,
+        params.id,
+        params.document_id,
+        params.revision,
+      ),
+    getMemoryIndex: ({ caller, params }) =>
+      service.getMemoryIndex(caller, params.id),
+    eraseMemoryRevision: ({ caller, params }) =>
+      service.eraseMemoryRevision(
+        caller,
+        params.id,
+        params.document_id,
+        params.revision,
+      ),
   });
 }

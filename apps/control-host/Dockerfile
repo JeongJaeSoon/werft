@@ -18,19 +18,6 @@ RUN --mount=type=bind,source=apps,target=/src/apps \
     --mount=type=bind,source=packages,target=/src/packages \
   cd /src && find apps packages -name package.json -exec cp --parents '{}' /app/ \;
 
-FROM ${BUN_IMAGE} AS web
-WORKDIR /app
-COPY --from=manifests /app/ ./
-RUN --mount=type=bind,source=scripts/bun-install.sh,target=/tmp/bun-install.sh \
-  sh /tmp/bun-install.sh --frozen-lockfile --filter ./apps/web
-COPY apps/web ./apps/web
-COPY packages ./packages
-COPY assets/branding/favicon ./assets/branding/favicon
-RUN bun run --cwd apps/web build \
-  && test -f apps/web/dist/index.html \
-  && test -f apps/web/dist/werft-face-32.png \
-  && ls apps/web/dist/assets/*.js.gz apps/web/dist/assets/*.css.gz
-
 FROM ${BUN_IMAGE} AS deps
 WORKDIR /app
 COPY --from=manifests /app/ ./
@@ -46,6 +33,24 @@ COPY docs/api/index.html docs/api/scalar.js ./docs/api/
 # The API sends these to Slack: the icons of the workspace's own app and of the
 # assistant's.
 COPY assets/branding/werft-face-512.png assets/branding/assistant-512.png ./assets/branding/
+
+# What the console checks answers with, made from the API's definitions.
+FROM deps AS api-schemas
+RUN bun apps/control-host/scripts/generate-openapi.ts
+
+FROM ${BUN_IMAGE} AS web
+WORKDIR /app
+COPY --from=manifests /app/ ./
+RUN --mount=type=bind,source=scripts/bun-install.sh,target=/tmp/bun-install.sh \
+  sh /tmp/bun-install.sh --frozen-lockfile --filter ./apps/web
+COPY apps/web ./apps/web
+COPY packages ./packages
+COPY --from=api-schemas /app/packages/core/src/schemas/responses.gen.ts ./packages/core/src/schemas/
+COPY assets/branding/favicon ./assets/branding/favicon
+RUN bun run --cwd apps/web build \
+  && test -f apps/web/dist/index.html \
+  && test -f apps/web/dist/werft-face-32.png \
+  && ls apps/web/dist/assets/*.js.gz apps/web/dist/assets/*.css.gz
 
 # What is published: deps without test sources, testkit, the demo tools, the
 # other apps' source and packages nothing loads (scripts/image-prune.sh).

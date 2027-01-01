@@ -7,6 +7,8 @@ import {
   listPackageInstallsResponseSchema,
   listRepositoryUpdatesQuerySchema,
   listRepositoryUpdatesResponseSchema,
+  packageAlertParamsSchema,
+  packageAllowanceParamsSchema,
   packageAllowanceSchema,
   packageBlockQuerySchema,
   packageBlockResponseSchema,
@@ -17,30 +19,7 @@ import {
   startRepositoryUpdateRequestSchema,
   startRepositoryUpdateResponseSchema,
 } from "@werft-ai/contracts/package-security";
-import type { RouteDeclaration } from "./openapi.ts";
-
-export const PACKAGE_SECURITY_REQUEST_COMPONENTS = {
-  ListPackageBlocksQuery: listPackageBlocksQuerySchema,
-  PackageBlockQuery: packageBlockQuerySchema,
-  ListPackageInstallsQuery: listPackageInstallsQuerySchema,
-  PackageInstallQuery: packageInstallQuerySchema,
-  AllowPackageRequest: allowPackageRequestSchema,
-  ListRepositoryUpdatesQuery: listRepositoryUpdatesQuerySchema,
-  RepositoryUpdateQuery: repositoryUpdateQuerySchema,
-  StartRepositoryUpdateRequest: startRepositoryUpdateRequestSchema,
-};
-
-export const PACKAGE_SECURITY_RESPONSE_COMPONENTS = {
-  ListPackageBlocksResponse: listPackageBlocksResponseSchema,
-  PackageBlockResponse: packageBlockResponseSchema,
-  ListPackageInstallsResponse: listPackageInstallsResponseSchema,
-  PackageInstallResponse: packageInstallResponseSchema,
-  PackageAllowance: packageAllowanceSchema,
-  ListRepositoryUpdatesResponse: listRepositoryUpdatesResponseSchema,
-  RepositoryUpdateResponse: repositoryUpdateResponseSchema,
-  StartRepositoryUpdateResponse: startRepositoryUpdateResponseSchema,
-  ListPackageAlertsResponse: listPackageAlertsResponseSchema,
-};
+import { defineApi } from "../define.ts";
 
 const BLOCK = {
   registry: "npm",
@@ -52,6 +31,7 @@ const BLOCK = {
   blocked_at: "2026-12-24T03:02:00.000Z",
   allowance: null,
 } as const;
+
 const INSTALL = {
   registry: "npm",
   name: "example-lib",
@@ -60,6 +40,7 @@ const INSTALL = {
   session_count: 1,
   advisory_id: null,
 } as const;
+
 const SESSIONS = {
   sessions: [
     {
@@ -73,6 +54,7 @@ const SESSIONS = {
 } as const;
 
 const UPDATE_AGENT = "019a0000-0000-7000-8000-0000000000c1";
+
 const UPDATE = {
   repository_id: "example-app",
   name: "example/app",
@@ -95,24 +77,25 @@ const UPDATE = {
   automatic: null,
 } as const;
 
-const WHOSE =
+const WHOSE__2 =
   "`sessions` lists the latest hundred of those the caller may read, `session_count` counts them all, and `hidden_session_count` is how many more there are that the caller may not read: nothing else is told of those. A deleted or hidden session is in none of them.";
-const COMMON = { tag: "Owner", auth: "session" } as const;
+
+const COMMON__2 = { tag: "Owner", auth: "session" } as const;
+
 const READ_ERRORS = [400, 401, 403, 503];
 
-export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
-  {
-    ...COMMON,
+export const packageSecurityApi = defineApi({
+  listRepositoryUpdates: {
+    ...COMMON__2,
     method: "get",
     path: "/v1/workspace/package-security/updates",
-    operationId: "listRepositoryUpdates",
     summary: "The repositories whose packages have security updates",
     description:
       "Owners. One row for each repository whose lockfiles Werft reads and that a session the caller may read took packages in, and for each one whose Dependabot alerts Werft reads and that an agent or such a session uses. `packages` are the versions with a critical or high vulnerability that such a session took and the default branch's lockfiles still hold, together with those a Dependabot alert names, each once, with the version that fixes it, the critical ones first. A package leaves the list once the lockfiles no longer hold it and its alert is closed. Its `version` is the range a manifest asks for where Dependabot names no exact version, and its `pull_request` is the one Dependabot has open for it: no session is asked to update that package too. What only other sessions took is not in the list. `state` says how the updates stand, and the list has them in this order: `failed` (the session that was to update them failed), `needed`, `checks_failing` (its pull request is open and a check failed), `in_progress`, `in_review` (its pull request is open, or Dependabot has one open for every package), `unknown` (`packages` is empty, but a lockfile was not read whole or not checked yet, or the alerts could not be read, so there may be updates), `none`. `last_checked_at` is set where the alerts could not be read the last time and were read before: what `packages` has of them is from then, and `automatic` starts nothing from it. `lockfiles_unread` is true where a lockfile could not be read, whatever the `state`: the repository may have more than `packages`. `session` and the row's own `pull_request` are of a session the caller may read; `in_progress` with a null `session` is one the caller may not read, while it works. `automatic` is the routine that updates the repository on its own: it is told what sessions everyone in its channel may open took, and `left_out` is how many of `packages` it is not told of. `leaves_out_dependabot` is true until an owner saves the routine with `includes_dependabot_alerts`. `pending_count` counts every repository that has updates, whatever the filter, and `hidden_session_count` the sessions the caller may not read that took a version some repository has to update, whichever. `dependabot` says how reading the alerts went: `not_permitted_count` repositories have a GitHub App without read access to Dependabot alerts, or one an account has not approved it for, GitHub gave no answer for `failed_count` others, and the alerts of `unread_count` were not read yet. The first page asks for alerts older than ten minutes to be read again, and `reading` is true until they are. Werft only reads alerts and never closes or changes one.",
-    query: "ListRepositoryUpdatesQuery",
+    query: listRepositoryUpdatesQuerySchema,
     success: {
       status: 200,
-      schema: "ListRepositoryUpdatesResponse",
+      schema: listRepositoryUpdatesResponseSchema,
       description: "One page, by state, then the most critical first.",
       example: {
         items: [UPDATE],
@@ -129,18 +112,17 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
     },
     errors: READ_ERRORS,
   },
-  {
-    ...COMMON,
+  getRepositoryUpdate: {
+    ...COMMON__2,
     method: "get",
     path: "/v1/workspace/package-security/update",
-    operationId: "getRepositoryUpdate",
     summary: "One repository's security updates and who can make them",
     description:
       "Owners. The row `GET /v1/workspace/package-security/updates` lists; 404 for one it would not list. `agents` are those the caller may use whose settings name the repository, the one that last worked in it first.",
-    query: "RepositoryUpdateQuery",
+    query: repositoryUpdateQuerySchema,
     success: {
       status: 200,
-      schema: "RepositoryUpdateResponse",
+      schema: repositoryUpdateResponseSchema,
       description: "The repository, and the agents that can update it.",
       example: {
         ...UPDATE,
@@ -149,15 +131,14 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
     },
     errors: [400, 401, 403, 404, 503],
   },
-  {
-    ...COMMON,
+  startRepositoryUpdate: {
+    ...COMMON__2,
     method: "post",
     path: "/v1/workspace/package-security/update-sessions",
-    operationId: "startRepositoryUpdate",
     summary: "Have an agent update a repository's vulnerable packages",
     description:
       "Owners, signed in. Starts a session of the caller's with `agent_id` that updates every package `GET /v1/workspace/package-security/update` lists, but for those Dependabot has a pull request open for, and opens one pull request; a person merges it. Where a session the caller may read is at it already, or its pull request is open, nothing starts: `started` is false and the answer names that one. Where one the caller may not read works at it now, or another owner is just starting one, nothing starts either and `session_id` is null. The same goes for a repository where Dependabot has a pull request open for every package. 404 for a repository with nothing to update, and for an agent that is not among its `agents`.",
-    body: "StartRepositoryUpdateRequest",
+    body: startRepositoryUpdateRequestSchema,
     requestExample: {
       repository_id: "1101245001",
       agent_id: SESSIONS.sessions[0].agent_id,
@@ -165,7 +146,7 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
     },
     success: {
       status: 200,
-      schema: "StartRepositoryUpdateResponse",
+      schema: startRepositoryUpdateResponseSchema,
       description: "The session that updates them.",
       example: {
         started: true,
@@ -185,16 +166,15 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
       413: ["PAYLOAD_TOO_LARGE", "STORAGE_LIMIT_EXCEEDED"],
     },
   },
-  {
-    ...COMMON,
+  listPackageAlerts: {
+    ...COMMON__2,
     method: "get",
     path: "/v1/workspace/package-security/alerts",
-    operationId: "listPackageAlerts",
     summary: "Packages taken that are now known to be malicious",
-    description: `Owners. Every version a session of the workspace took that was found to be malicious afterwards, the latest found first, until an owner resolves it. Whoever's session took it, its name, version and times are told: \`created_at\` is when it was found to be. ${WHOSE} It changes nothing.`,
+    description: `Owners. Every version a session of the workspace took that was found to be malicious afterwards, the latest found first, until an owner resolves it. Whoever's session took it, its name, version and times are told: \`created_at\` is when it was found to be. ${WHOSE__2} It changes nothing.`,
     success: {
       status: 200,
-      schema: "ListPackageAlertsResponse",
+      schema: listPackageAlertsResponseSchema,
       description: "Those nobody resolved.",
       example: {
         items: [
@@ -214,11 +194,11 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
     },
     errors: [401, 403, 503],
   },
-  {
-    ...COMMON,
+  resolvePackageAlert: {
+    ...COMMON__2,
     method: "post",
     path: "/v1/workspace/package-security/alerts/{id}/resolution",
-    operationId: "resolvePackageAlert",
+    params: packageAlertParamsSchema,
     summary: "Resolve an alert about a malicious package",
     description:
       "Owners, signed in. The alert leaves `GET /v1/workspace/package-security/alerts` for every owner and is not raised again for that version. Writes a `resolve_package_alert` receipt. 404 for one that is not there or was resolved.",
@@ -226,81 +206,76 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
     errors: [401, 403, 404, 503],
     idempotent: false,
   },
-  {
-    ...COMMON,
+  listPackageBlocks: {
+    ...COMMON__2,
     method: "get",
     path: "/v1/workspace/package-security/blocks",
-    operationId: "listPackageBlocks",
     summary: "The package versions sessions were refused",
     description:
       "Owners. One row for each version refused, the latest refusal first. A `known_malware` one is listed whoever's session asked for it, with its name, version and time and nothing of the session; `advisory_id` names what says so, and `version` is `*` where every version of the package is refused. A `release_too_new` one is listed by the sessions the caller may read alone, until `available_at`, when it can be taken; that is null where the registry does not say when the version was published. `allowance` is set while an owner lets the version in. `filter` keeps one reason, or with `allowed` those let in now. It changes nothing.",
-    query: "ListPackageBlocksQuery",
+    query: listPackageBlocksQuerySchema,
     success: {
       status: 200,
-      schema: "ListPackageBlocksResponse",
+      schema: listPackageBlocksResponseSchema,
       description: "One page, the latest refusal first.",
       example: { items: [BLOCK], next_cursor: null },
     },
     errors: READ_ERRORS,
   },
-  {
-    ...COMMON,
+  getPackageBlock: {
+    ...COMMON__2,
     method: "get",
     path: "/v1/workspace/package-security/block",
-    operationId: "getPackageBlock",
     summary: "One refused package version and the sessions refused it",
-    description: `Owners. The row \`GET /v1/workspace/package-security/blocks\` lists, with its sessions; 404 for one it would not list. ${WHOSE}`,
-    query: "PackageBlockQuery",
+    description: `Owners. The row \`GET /v1/workspace/package-security/blocks\` lists, with its sessions; 404 for one it would not list. ${WHOSE__2}`,
+    query: packageBlockQuerySchema,
     success: {
       status: 200,
-      schema: "PackageBlockResponse",
+      schema: packageBlockResponseSchema,
       description: "The version, and its sessions.",
       example: { ...BLOCK, ...SESSIONS, session_count: 1 },
     },
     errors: [400, 401, 403, 404, 503],
   },
-  {
-    ...COMMON,
+  listPackageInstalls: {
+    ...COMMON__2,
     method: "get",
     path: "/v1/workspace/package-security/installs",
-    operationId: "listPackageInstalls",
     summary: "The package versions sessions took",
     description:
       "Owners. One row for each version the sessions the caller may read took from the public package registries, the latest first; `session_count` and `installed_at` are of those sessions alone. A version only other sessions took is not listed. `advisory_id` names what says a version is malicious where that was found after it was taken, resolved or not. `q` is looked for in the package's name, whatever the case. It changes nothing.",
-    query: "ListPackageInstallsQuery",
+    query: listPackageInstallsQuerySchema,
     success: {
       status: 200,
-      schema: "ListPackageInstallsResponse",
+      schema: listPackageInstallsResponseSchema,
       description: "One page, the latest taken first.",
       example: { items: [INSTALL], next_cursor: null },
     },
     errors: READ_ERRORS,
   },
-  {
-    ...COMMON,
+  getPackageInstall: {
+    ...COMMON__2,
     method: "get",
     path: "/v1/workspace/package-security/install",
-    operationId: "getPackageInstall",
     summary: "One package version taken and the sessions that took it",
-    description: `Owners. The row \`GET /v1/workspace/package-security/installs\` lists, with its sessions; 404 for one it would not list. ${WHOSE}`,
-    query: "PackageInstallQuery",
+    description: `Owners. The row \`GET /v1/workspace/package-security/installs\` lists, with its sessions; 404 for one it would not list. ${WHOSE__2}`,
+    query: packageInstallQuerySchema,
     success: {
       status: 200,
-      schema: "PackageInstallResponse",
+      schema: packageInstallResponseSchema,
       description: "The version, and its sessions.",
       example: { ...INSTALL, ...SESSIONS },
     },
     errors: [400, 401, 403, 404, 503],
   },
-  {
-    ...COMMON,
+  allowPackage: {
+    ...COMMON__2,
     method: "post",
     path: "/v1/workspace/package-security/allowances",
-    operationId: "allowPackage",
     summary: "Let a refused package version in",
     description:
       "Owners, signed in. From now on the workspace's sessions can take a version `GET /v1/workspace/package-security/blocks` lists: a `known_malware` one for 7 days, a `release_too_new` one until its `available_at`, or for 7 days without one. Letting one in for its age lets in no version known to be malicious. A version let in already answers with what lets it in, unchanged. Writes an `allow_package` receipt. 404 for a version the caller sees no refusal of.",
-    body: "AllowPackageRequest",
+    body: allowPackageRequestSchema,
     requestExample: {
       registry: "npm",
       name: "example-lib",
@@ -309,7 +284,7 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
     },
     success: {
       status: 200,
-      schema: "PackageAllowance",
+      schema: packageAllowanceSchema,
       description: "What lets the version in, and until when.",
       example: {
         id: "7d0c5a1e-2f4b-4c9a-8e6d-1b3f5a7c9e02",
@@ -321,11 +296,11 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
     errors: [400, 401, 403, 404, 413, 503],
     idempotent: false,
   },
-  {
-    ...COMMON,
+  endPackageAllowance: {
+    ...COMMON__2,
     method: "delete",
     path: "/v1/workspace/package-security/allowances/{id}",
-    operationId: "endPackageAllowance",
+    params: packageAllowanceParamsSchema,
     summary: "Refuse a package version again",
     description:
       "Owners, signed in. The version is refused again from its next download on; what sessions took by then stays. Writes an `end_package_allowance` receipt. 404 for one that ran out or was taken back.",
@@ -333,4 +308,4 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
     errors: [401, 403, 404, 503],
     idempotent: false,
   },
-] as const satisfies readonly RouteDeclaration[];
+});
