@@ -525,6 +525,16 @@ describe("stopping", () => {
     expect(posted().join()).not.toMatch(/Reviewer|Guest/);
   });
 
+  test("as it does a guest's whose call is over while its turn goes on", async () => {
+    const { runs } = await bothWork();
+    for (const call of await db.select().from(githubMentions)) {
+      await world.store.settle(call, "answered");
+    }
+    world.github.comments(PULL, teammate, `${CALL} 멈춰`);
+    await world.look();
+    expect(await runs()).toEqual([false, false]);
+  });
+
   test("it says the same of one, and of an issue", async () => {
     world.judges(spawns());
     world.github.comments(ISSUE, teammate, `${CALL} look at it`);

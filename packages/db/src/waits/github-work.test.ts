@@ -1384,8 +1384,10 @@ describe("a turn a comment on GitHub asked for", () => {
     await save(second, 8);
     await ends(second);
     expect((await clearMentions(db)).sessionsAtWork).toEqual([]);
-    await db.execute(sql`UPDATE github_work SET arm_at = now() - interval '1 second'
-      WHERE arm_at IS NOT NULL`);
+    // Of all: a pass that had read the first before then sets its time again.
+    await db.execute(
+      sql`UPDATE github_work SET arm_at = now() - interval '1 second'`,
+    );
     await reads().armLeftOver();
     expect(await waitOf(first)).toBeUndefined();
     expect(await waitOf(second)).toMatchObject({ followsReviews: true });
