@@ -572,6 +572,20 @@ describe("one frame on every screen of the menus", () => {
           });
         });
         off.push(...(await page.evaluate(offScale)));
+        // The line after the last shows through padding under it.
+        off.push(
+          ...(await page.evaluate(() =>
+            [...document.querySelectorAll<HTMLElement>("main *")]
+              .filter((part) => {
+                const style = getComputedStyle(part);
+                return (
+                  style.webkitLineClamp !== "none" &&
+                  Number.parseFloat(style.paddingBottom) > 0
+                );
+              })
+              .map((part) => `a cut line shows: ${part.textContent}`),
+          )),
+        );
         expect([tab, off]).toEqual([tab, []]);
       }
       await page.context().close();

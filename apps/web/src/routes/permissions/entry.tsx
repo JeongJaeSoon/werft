@@ -164,7 +164,8 @@ export function EntryTable({
               {row.cells.map((cell, index) => (
                 <TableCell key={heads[index + 1]?.name}>
                   {wrap && index === 0 ? (
-                    <span className="line-clamp-2 whitespace-normal py-2">
+                    // Not padding: the line cut off would show through it.
+                    <span className="my-2 line-clamp-2 whitespace-normal">
                       {cell}
                     </span>
                   ) : (
