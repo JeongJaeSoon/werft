@@ -545,7 +545,6 @@ export const baseline: Baseline = {
     "packages/db/src/testing/pglite-release.ts -> @electric-sql/pglite",
   ],
   lineCap: {
-    "apps/control-host/src/api/server.ts": 2635,
     "apps/egress-proxy/src/credential.ts": 2028,
     "apps/web/src/routes/achievement-rules.tsx": 1785,
     "apps/web/src/routes/settings-skill-repository.tsx": 2557,
@@ -656,6 +655,7 @@ export const pathFixed: readonly string[] = [
   "packages/db/src/migration-journal.ts",
   "packages/db/src/package-security/index.ts",
   "packages/db/src/pool.ts",
+  "packages/db/src/schema.ts",
   "packages/db/src/sessions/component-addresses.ts",
   "packages/db/src/sessions/scheduler-wake.ts",
   "packages/db/src/slack-wake.ts",

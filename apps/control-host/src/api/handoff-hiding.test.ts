@@ -9,8 +9,8 @@ import {
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { HandoffId, SessionId } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import { type Database, sessionShares, sessions, turns } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { person } from "@werft-ai/db/testing/people";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";

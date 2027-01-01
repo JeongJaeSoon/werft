@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { scopesForRole, webSessionIdSchema } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
-import * as schema from "@werft-ai/db";
 import {
   checkpoints,
   createPostgresSessionControl,
@@ -14,6 +13,7 @@ import {
   turns,
   users,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   type AuthorizationPolicy,
   callerFor,

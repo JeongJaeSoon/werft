@@ -71,7 +71,7 @@ test("[보안] only the signed-in routes take what changes the allow rules, and 
     "apps/control-host/src/api/agent-setting-routes.ts",
     "apps/control-host/src/api/routes/agents/auto-mode-allow-rules.ts",
     "packages/db/src/agents/auto-mode-allow-rules.ts",
-    "packages/db/src/agents/exports.ts",
+    "packages/db/src/entry/agents.ts",
     "packages/platform/src/agents/auto-mode-allow-rules.ts",
   ]);
 });

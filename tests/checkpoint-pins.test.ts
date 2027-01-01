@@ -23,13 +23,13 @@ import {
   type RuntimeConfig,
   TASK_CLOSING_DEFAULT,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresCheckpointStore,
   forgetLostCheckpoints,
   LOST_VERSION,
   SESSION_DEFER_REASON_SQL,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   SESSION_PIN_SQL_COLUMNS,
   sessionPinSqlValues,

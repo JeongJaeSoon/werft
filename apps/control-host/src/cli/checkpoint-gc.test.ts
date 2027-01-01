@@ -5,6 +5,7 @@ import {
   createPostgresInstallationConfigStore,
   type Database,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { idOf, newWorkspaceAdmin } from "@werft-ai/db/testing/people";
 import { queuedSession } from "@werft-ai/db/testing/sessions";
 import { fixtureRelease } from "@werft-ai/db/testing/spec-pins";
@@ -208,7 +209,7 @@ test("a blocked setting deletes nothing and exits 1", async () => {
 test("a run reads its dry run from the console's checkpoint_gc_dry_run row, and a refused one blocks it", async () => {
   const client = await migratedPGlite();
   try {
-    const db = drizzle(client, { schema }) as unknown as Database;
+    const db = drizzle(client, { schema: tables }) as unknown as Database;
     const saved = createPostgresInstallationConfigStore(db);
     // The archive's switch says the opposite, so reading it would show.
     await saved.importValue("session_archive_dry_run", false);
@@ -230,7 +231,7 @@ test("a run reads its dry run from the console's checkpoint_gc_dry_run row, and 
 test("a pass keeps a file an agent handed over, and lets an upload go that no message took in a day", async () => {
   const client = await migratedPGlite();
   try {
-    const db = drizzle(client, { schema }) as unknown as Database;
+    const db = drizzle(client, { schema: tables }) as unknown as Database;
     const me = await newWorkspaceAdmin(db);
     const sessionId = await queuedSession(db, {
       principal: me,

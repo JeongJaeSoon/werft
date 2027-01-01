@@ -892,6 +892,7 @@ domains:
       - tests/limits-gateway-neutral.
       - tests/loaded-tools.golden.
       - tests/log-shape.
+      - tests/merged-tables.
       - tests/message-keys.
       - tests/module-load.
       - tests/module-map.

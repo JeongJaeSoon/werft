@@ -5,12 +5,12 @@ import {
   createSlackBotApi,
   drainSlackOutbox,
 } from "@werft-ai/chat-slack";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresSlackOutboxStore,
   type Database,
   slackOutbox,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { manyThreads } from "@werft-ai/db/testing/many-threads";
 import { createLogger } from "@werft-ai/observability";
 import { SecretKey } from "@werft-ai/platform";

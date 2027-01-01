@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { REQUEST_BODY_MAX_BYTES, scopesForRole } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
+import type * as schema from "@werft-ai/db";
 import {
   agentAdmins,
   authzDecisions,
@@ -13,6 +13,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
@@ -163,7 +164,9 @@ describe("the workspace's stop and turn-on over the real policy and stores", () 
   test("an owner's are done with a receipt and a decision row each; a member's and another workspace's owner's are refused, on record, and change nothing", async () => {
     const pool = await migratedPGlite();
     try {
-      const db = drizzle(pool, { schema }) as unknown as schema.Database;
+      const db = drizzle(pool, {
+        schema: tables,
+      }) as unknown as schema.Database;
       const elsewhere = crypto.randomUUID();
       await db.insert(workspaces).values([
         { id: WORKSPACE, slug: "workspace-stop", name: "Workspace stop" },
@@ -318,7 +321,9 @@ describe("the workspace's stop and turn-on over the real policy and stores", () 
   test("an agent's manager, a disabled user, a disabled member and a service caller stop nothing and turn nothing on, and leave no receipt", async () => {
     const pool = await migratedPGlite();
     try {
-      const db = drizzle(pool, { schema }) as unknown as schema.Database;
+      const db = drizzle(pool, {
+        schema: tables,
+      }) as unknown as schema.Database;
       await db
         .insert(workspaces)
         .values({ id: WORKSPACE, slug: "workspace-stop", name: "Stop" });

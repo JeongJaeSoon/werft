@@ -13,6 +13,7 @@ import {
   memberships,
   users,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import {
   makeFixtureRelease,
   SESSION_PIN_SQL_COLUMNS,
@@ -42,7 +43,7 @@ const workspaceId = crypto.randomUUID();
 
 beforeEach(async () => {
   pool = await migratedPGlite();
-  const db = drizzle(pool, { schema }) as unknown as schema.Database;
+  const db = drizzle(pool, { schema: tables }) as unknown as schema.Database;
   const releaseId = await makeFixtureRelease(db, { workspaceId });
   const memberId = crypto.randomUUID();
   await db.insert(users).values({
@@ -108,7 +109,7 @@ test("serves the runtime package lists to a member", async () => {
 });
 
 test("the skill gate reads the modules of the image that started last, one rolled back to as well, and none when its list names none or is not kept", async () => {
-  const db = drizzle(pool, { schema }) as unknown as schema.Database;
+  const db = drizzle(pool, { schema: tables }) as unknown as schema.Database;
   const modules = skillGateModules(db);
   const image = async (python_modules?: string[]) => {
     const digest = createHash("sha256")

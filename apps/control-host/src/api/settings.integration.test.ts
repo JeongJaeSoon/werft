@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import * as schema from "@werft-ai/db";
 import { createPostgresSettingsDocumentStore } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { parseSettingsDocument } from "@werft-ai/platform";
 import {
   createTempDatabase,

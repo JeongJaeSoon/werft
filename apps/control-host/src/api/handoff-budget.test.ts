@@ -2,7 +2,6 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { AgentId } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   attempts,
   budgetAccounts,
@@ -16,6 +15,7 @@ import {
   sessions,
   turns,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { type ProviderUsage, reservationCostUsd } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, inArray } from "drizzle-orm";

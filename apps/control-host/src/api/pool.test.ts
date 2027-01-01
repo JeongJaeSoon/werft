@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
+import { join } from "node:path";
 import {
   WORKER_HEARTBEAT_INTERVAL_MS,
   WORKER_LEASE_SAFETY_MARGIN_MS,
@@ -21,6 +21,7 @@ import { DEFAULT_LEASE_TTL_MS } from "@werft-ai/platform";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { PoolClient } from "pg";
 import ts from "typescript";
+import { assembledSource } from "../testing/assembled-source.ts";
 import { withinRequest } from "./deadline.ts";
 import {
   API_POOL_TIMEOUTS,
@@ -68,7 +69,7 @@ test("given the server's tracer, the api pool draws a span for a failed statemen
 test("server.ts hands the api pool the process tracer", () => {
   const source = ts.createSourceFile(
     "server.ts",
-    readFileSync(new URL("./server.ts", import.meta.url), "utf8"),
+    assembledSource(join(import.meta.dir, "server.ts")),
     ts.ScriptTarget.Latest,
     true,
   );

@@ -1,10 +1,10 @@
-import * as schema from "@werft-ai/db";
 import {
   CommitNoticeSender,
   deletionsReplayed,
   sendNoticesAfterCommit,
 } from "@werft-ai/db";
 import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
+import * as schema from "@werft-ai/db/schema";
 import type { StructuredLogger } from "@werft-ai/observability";
 import { AppError } from "@werft-ai/platform";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";

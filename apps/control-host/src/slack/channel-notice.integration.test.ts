@@ -8,7 +8,6 @@ import {
   type SlackNoticeVersionEntry,
   slackNoticeVersionSchema,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   agentIdentities,
   agents,
@@ -28,6 +27,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { idOf, person } from "@werft-ai/db/testing/people";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";

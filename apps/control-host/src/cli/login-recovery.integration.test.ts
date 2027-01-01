@@ -7,7 +7,6 @@ import {
   test,
 } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
-import * as schema from "@werft-ai/db";
 import {
   consumePasswordReset,
   loginMethods,
@@ -20,6 +19,7 @@ import {
   webSessions,
   workspaces,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { seedLoginProvider } from "@werft-ai/db/testing/login-provider";
 import type { MembershipRole } from "@werft-ai/platform";
 import {

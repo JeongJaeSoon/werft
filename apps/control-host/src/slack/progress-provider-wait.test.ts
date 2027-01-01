@@ -4,6 +4,7 @@ import { enqueueSlackProgress } from "@werft-ai/chat-slack";
 import { DEFAULT_USER_LOCALE, slackWerftWord } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import { createPostgresSlackOutboxStore } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 
@@ -16,14 +17,14 @@ const word = (name: Parameters<typeof slackWerftWord>[1]) =>
   slackWerftWord(DEFAULT_USER_LOCALE, name);
 
 let client: PGlite;
-let db: PgliteDatabase<typeof schema>;
+let db: PgliteDatabase<typeof tables>;
 let session: string;
 
 beforeEach(async () => {
   client = await migratedPGlite();
   // The rows a row names are not what is under test; skip their foreign keys.
   await client.exec("SET session_replication_role = replica");
-  db = drizzle(client, { schema });
+  db = drizzle(client, { schema: tables });
   const workspace = crypto.randomUUID();
   const installation = crypto.randomUUID();
   session = crypto.randomUUID();
