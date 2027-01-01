@@ -261,6 +261,23 @@ describe("checkpoint history", () => {
     ).toBeNull();
   });
 
+  test("a session that started without a repository has one once it attached one", async () => {
+    const own = { repositoryId: null, repoUrl: null, branch: null };
+    const set = (values: Partial<typeof sessions.$inferInsert>) =>
+      db.update(sessions).set(values).where(eq(sessions.id, sessionId));
+    await set({ ...own, repositoryMode: "none" });
+    const basis = (repository: boolean) => ({
+      parentRevision: null,
+      repository,
+      attachedOnly: true,
+    });
+    expect(await basisOf(fence)).toEqual(basis(false));
+    await set({ attachedRepositoryIds: [] });
+    expect(await basisOf(fence)).toEqual(basis(false));
+    await set({ attachedRepositoryIds: ["app"] });
+    expect(await basisOf(fence)).toEqual(basis(true));
+  });
+
   test("a session that is gone lists nothing; a cursor it did not issue throws", async () => {
     expect(
       await createCheckpointHistorySource(db).listCheckpoints(

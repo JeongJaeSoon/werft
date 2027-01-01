@@ -17,11 +17,13 @@ import { join } from "node:path";
 import type { WorkspaceDescriptor } from "@werft-ai/contracts";
 
 import { RESTORED_CHECKPOINT_DIRECTORY } from "./checkpoint-restore.ts";
+import { pastShortage } from "./git-shortage.ts";
 import {
   AttachLimitError,
   type AttachLimits,
   COMMITTED_INSTRUCTIONS_MAX_BYTES,
   DEFAULT_ATTACH_LIMITS,
+  type GitResult,
   GitWorkspace,
   runGit,
 } from "./workspace.ts";
@@ -694,6 +696,75 @@ describe("GitWorkspace", () => {
     expect(failure).toBeInstanceOf(Error);
     expect((failure as Error).message).toContain("git clone failed");
     expect((failure as Error).message).not.toContain("hunter2");
+  });
+
+  describe("a clone that fails", () => {
+    const path = process.env.PATH;
+    afterEach(() => {
+      process.env.PATH = path;
+    });
+    /** The first clone leaves half of itself behind and says `said`. */
+    const failingOnce = async (said: string) => {
+      const runs = join(scratch, "runs");
+      const bin = join(scratch, "bin");
+      await mkdir(bin);
+      await writeFile(
+        join(bin, "git"),
+        `#!/bin/sh
+if [ "$1" = clone ]; then
+  echo run >> ${runs}
+  for into; do :; done
+  [ $(wc -l < ${runs}) -eq 1 ] && {
+    mkdir -p "$into/objects" && echo half > "$into/half.txt"
+    echo "${said}" >&2; exit 128
+  }
+fi
+exec ${Bun.which("git")} "$@"
+`,
+        { mode: 0o755 },
+      );
+      process.env.PATH = `${bin}:${path}`;
+      return async () => (await Bun.file(runs).text()).split("\n").length - 1;
+    };
+    const short =
+      "fatal: unable to create thread: Resource temporarily unavailable";
+
+    test("for want of a thread is made again, with nothing of its first half", async () => {
+      const clones = await failingOnce(short);
+      expect(await prepare(descriptor())).toBe("clone");
+      expect(await clones()).toBe(2);
+      expect((await readdir(root)).sort()).toEqual([".git", "README.md"]);
+    });
+
+    test("for want of a thread is made again for a reuse's mirror too", async () => {
+      await prepare(descriptor());
+      const clones = await failingOnce(short);
+      expect(await prepare(descriptor())).toBe("reuse");
+      expect(await clones()).toBe(2);
+    });
+
+    test.each([
+      "fatal: repository 'https://git.example.test/a' not found",
+      "fatal: unable to access 'https://git.example.test/a': The requested URL returned error: 403",
+      `remote: ${short}`,
+    ])("for another reason fails at once: %s", async (said) => {
+      const clones = await failingOnce(said);
+      await expect(prepare(descriptor())).rejects.toThrow("git clone failed");
+      expect(await clones()).toBe(1);
+    });
+  });
+
+  test("a git that could not even be started is started again", async () => {
+    const answers = [
+      Promise.reject(Object.assign(new Error("spawn"), { code: "EAGAIN" })),
+      Promise.resolve({ code: 0, stdout: "", stderr: "" }),
+    ];
+    const ended = await pastShortage(
+      ["status"],
+      () => answers.shift() as Promise<GitResult>,
+      new AbortController().signal,
+    );
+    expect(ended.code).toBe(0);
   });
 
   test("stops at once when the worker is told to stop", async () => {

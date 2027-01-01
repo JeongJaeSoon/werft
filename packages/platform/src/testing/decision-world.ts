@@ -66,13 +66,7 @@ export type World = {
   ownerScope?: string;
 };
 
-/** The reason a request gets from the policy; `ok` is an allow. */
-export async function reason(
-  column: Column,
-  action: AuthorizationAction,
-  resource: Target,
-  world: World = {},
-) {
+export function callerOf(column: Column, world: World = {}) {
   const role = roleOf(column);
   const key = column === "agent_key" || column === "personal_key";
   const principal: Principal = key
@@ -90,9 +84,20 @@ export async function reason(
         role,
         scopes: [...scopesForRole(role)],
       };
-  const caller = callerFor(principal, { kind: key ? "api" : "web" }, id(), {
+  return callerFor(principal, { kind: key ? "api" : "web" }, id(), {
     creatorId: column === "personal_key" ? PEOPLE.primary : null,
   });
+}
+
+/** The reason a request gets from the policy; `ok` is an allow. */
+export async function reason(
+  column: Column,
+  action: AuthorizationAction,
+  resource: Target,
+  world: World = {},
+) {
+  const role = roleOf(column);
+  const caller = callerOf(column, world);
   const policy = createAuthorizationPolicy({
     identity: {
       reread: async (subject) => ({

@@ -139,6 +139,18 @@ describe("an MCP server's address in a receipt", () => {
   });
 });
 
+test.each([
+  { provider_id: "sso", kind: "google", members_unlinked: 2 },
+  { provider_id: "sso", kind: "scim" },
+])("a person's mail address is in neither: $kind", async (result) => {
+  const address = `${crypto.randomUUID()}@example.invalid`;
+  const kept = { ...result, account_email: address };
+  for (const written of [result, kept]) {
+    const read = await shown("connect_login_directory", written);
+    expect(read).toEqual({ stored: written, api: result, exported: result });
+  }
+});
+
 test("a receipt is written as it is shown, whichever store writes it", async () => {
   const id = crypto.randomUUID();
   await insertSystemReceipt(db as unknown as Database, {

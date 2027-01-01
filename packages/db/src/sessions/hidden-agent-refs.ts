@@ -8,10 +8,29 @@ import { isUuid } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions } from "../schema.ts";
 
-/** `SessionReader.hiddenAgentRefs` over Postgres. */
-export function hiddenAgentRefsOn(
-  db: Database,
-): SessionReader["hiddenAgentRefs"] {
+/** What `SessionReader` tells of the agents a receipt names, over Postgres. */
+export const receiptAgentsOn = (db: Database) => ({
+  routineAgent: routineAgentOn(db),
+  hiddenAgentRefs: hiddenAgentRefsOn(db),
+});
+
+const routineAgentOn =
+  (db: Database): SessionReader["routineAgent"] =>
+  async (ownerId, routineId) => {
+    if (!isUuid(ownerId) || !isUuid(routineId)) return null;
+    const [agent] = await db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(
+        and(
+          eq(agents.workspaceId, ownerId),
+          inArray(agents.id, agentOfRoutine(db, routineId)),
+        ),
+      );
+    return agent?.id ?? null;
+  };
+
+function hiddenAgentRefsOn(db: Database): SessionReader["hiddenAgentRefs"] {
   return async (ownerId, viewer, refs) => {
     const agentIds = new Set<string>();
     const releaseIds = new Set<string>();

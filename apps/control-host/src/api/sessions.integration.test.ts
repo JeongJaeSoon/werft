@@ -12,6 +12,7 @@ import {
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
+  apiKeys,
   checkpointOutputs,
   checkpoints,
   createPostgresSessionControl,
@@ -377,26 +378,56 @@ integration("sessions API on PostgreSQL", () => {
     expect(unknown.status).toBe(404);
   }, 60_000);
 
-  test("serves a receipt whose operation this build does not know, as stored", async () => {
-    const id = crypto.randomUUID();
-    await db.insert(receipts).values({
+  test("a receipt whose operation this build does not know is as one that is not there, and who did it reads how it ended", async () => {
+    const answerTo = async (id: string) => {
+      const answer = await app.request(`/v1/receipts/${id}`, {
+        headers: { Authorization: bearerFor(owner) },
+      });
+      const requestId = answer.headers.get("x-request-id") ?? "";
+      return {
+        status: answer.status,
+        body: (await answer.text()).replaceAll(requestId, ""),
+      };
+    };
+    const stored = async (keyId: string) => {
+      const id = crypto.randomUUID();
+      await db.insert(receipts).values({
+        id,
+        ownerId: owner,
+        operation: "operation_from_a_newer_replica",
+        targetRef: {
+          session_id: crypto.randomUUID(),
+          turn_id: null,
+          request_id: null,
+        },
+        actor: {
+          principal: { kind: "api_key", id: keyId },
+          actor_user_id: null,
+          agent_id: null,
+        },
+        status: "succeeded",
+        result: { of: "a newer replica" },
+      });
+      return id;
+    };
+    const missing = await answerTo(crypto.randomUUID());
+    expect(missing.status).toBe(404);
+    expect(await answerTo(await stored(crypto.randomUUID()))).toEqual(missing);
+
+    // The request above wrote the key's row.
+    const [key] = await db
+      .select({ id: apiKeys.id })
+      .from(apiKeys)
+      .where(eq(apiKeys.ownerId, owner));
+    const id = await stored(key?.id ?? "");
+    const own = await answerTo(id);
+    expect(own.status).toBe(200);
+    expect(getReceiptResponseSchema.parse(JSON.parse(own.body))).toMatchObject({
       id,
-      ownerId: owner,
       operation: "operation_from_a_newer_replica",
-      targetRef: {
-        session_id: crypto.randomUUID(),
-        turn_id: null,
-        request_id: null,
-      },
       status: "succeeded",
+      result: null,
     });
-    const response = await app.request(`/v1/receipts/${id}`, {
-      headers: { Authorization: bearerFor(owner) },
-    });
-    expect(response.status).toBe(200);
-    expect(getReceiptResponseSchema.parse(await response.json())).toMatchObject(
-      { id, operation: "operation_from_a_newer_replica" },
-    );
   }, 60_000);
 
   test("readiness passes against the migrated database without touching any backend", async () => {

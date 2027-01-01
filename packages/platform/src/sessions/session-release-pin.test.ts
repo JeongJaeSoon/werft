@@ -320,6 +320,7 @@ function setup(
       getTurn: async (_ownerId, _sessionId, turnId) =>
         options.turns?.find((turn) => turn.turn_id === turnId) ?? null,
       getReceipt: unreached,
+      routineAgent: unreached,
       hiddenAgentRefs: unreached,
       memoryFileShown: unreached,
       auditHiddenTitles: unreached,

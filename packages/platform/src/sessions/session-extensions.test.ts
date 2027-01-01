@@ -202,6 +202,7 @@ function setup(options: {
       carriedTurns: unreached,
       getTurn: unreached,
       getReceipt: unreached,
+      routineAgent: unreached,
       hiddenAgentRefs: unreached,
       memoryFileShown: unreached,
       auditHiddenTitles: unreached,
