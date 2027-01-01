@@ -980,9 +980,6 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
       blocked
     );
   };
-  // A session passed over (its image refused, held before launch, raced)
-  // leaves its slot to the next in line, so the line is read on past what
-  // was planned, with what this pass reserved counted again.
   /**
    * Who joined the line since it was read, while a start of this step is out:
    * left to the next pass they would wait for all of this one's starts. They
@@ -993,20 +990,30 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
       await ctx.starts.room();
       if (ctx.starts.stopped) return null;
       lock.throwIfAborted();
+      // Taken before the look: whoever joins during it is seen by the next.
+      const answer = ctx.starts.nextAnswer();
       const planned = await planLine(options);
       summary.launchPlansHeld.push(...planned.launchPlansHeld);
       summary.launchPlansWritten.push(...planned.launchPlansWritten);
       summary.planFailed ||= planned.planFailed;
-      const page = await store.inspectDemand({
-        limit: free,
-        excluding: seen,
-        longWork,
-      });
-      if (page.waiting.length > 0) return page;
-      if (!(await ctx.starts.answered())) return null;
+      // Whoever joined had no plan yet. With none to launch, the line is not
+      // read again, which takes five statements.
+      if (planned.launchPlansWritten.length > planned.launchPlansHeld.length) {
+        const page = await store.inspectDemand({
+          limit: free,
+          excluding: seen,
+          longWork,
+        });
+        if (page.waiting.length > 0) return page;
+      }
+      if (answer === null) return null;
+      await answer;
     }
     return null;
   };
+  // A session passed over (its image refused, held before launch, raced)
+  // leaves its slot to the next in line, so the line is read on past what
+  // was planned, with what this pass reserved counted again.
   const eligible = async function* (): AsyncGenerator<PlannedLaunch> {
     const seen: string[] = [];
     let page = demand;
