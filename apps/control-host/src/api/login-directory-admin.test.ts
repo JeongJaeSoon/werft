@@ -386,6 +386,12 @@ describe("a Google administrator's consent", () => {
       heard_at: null,
     });
     expect(connected.scim_url).toBeNull();
+    const receipts = await db.select().from(schema.receipts);
+    expect(receipts.map(({ result }) => result)).toContainEqual({
+      provider_id: googleId,
+      kind: "google",
+    });
+    expect(JSON.stringify(receipts)).not.toContain(ADMIN_EMAIL);
   });
 
   test("is taken only from the session that asked for it, in time and once", async () => {
@@ -450,6 +456,9 @@ describe("a Google administrator's consent", () => {
       set();
       expect(await reasonOf(connect())).toBe(reason);
       expect(await db.select().from(schema.loginDirectories)).toEqual([]);
+      expect(
+        JSON.stringify(await db.select().from(schema.receipts)),
+      ).not.toContain(ADMIN_EMAIL);
     });
   }
 
