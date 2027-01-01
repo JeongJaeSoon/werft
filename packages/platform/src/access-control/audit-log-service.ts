@@ -108,7 +108,6 @@ export function createAuditLogService(deps: {
           names[at]?.hidden && {
             key_revocation: { name: null, reason: null },
           }),
-        // Every member is listed the workspace's MCP servers by name.
         ...(item.token_revocation && {
           token_revocation: {
             ...item.token_revocation,
