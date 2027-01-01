@@ -455,7 +455,7 @@ export function createPostgresConversationDeletion(
       const since = rowsOf(
         await tx.execute(sql`
           SELECT 1 FROM conversation_inputs i
-          WHERE i.topic_id IN (${topics}) AND i.created_at
+          WHERE i.topic_id IN (${topics}) AND i.received_at
             > ${new Date(row.deleted_at ?? 0).toISOString()}::timestamptz
           LIMIT 1`),
       );

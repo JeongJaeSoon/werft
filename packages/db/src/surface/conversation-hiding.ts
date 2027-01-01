@@ -46,8 +46,6 @@ import {
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import {
   cancelFollowUpsOfTopics,
-  clearHiddenDeletion,
-  deleteHiddenConversation,
   dropTopicSummariesOfTopics,
   dropUnusedDeletions,
   endFloorsOf,
@@ -56,7 +54,6 @@ import {
   insertHiddenConversation,
   keepHiddenApart,
   lockThreadHiding,
-  resumeClosedTalk,
   setHiddenDeletion,
   stopTopicConversationTurns,
   tellTalksOfTopics,
@@ -73,7 +70,6 @@ import { giveUpWakesOfTurns, stopHiddenHandoffs } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import {
-  bringBack,
   cancelWaitingRequests,
   failForksOf,
   insertPrincipalReceipt,
@@ -87,6 +83,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { cancelWaitsOf } from "../waits/index.ts";
 import type { ChannelOwnersOf } from "./channel-owners.ts";
 import { agentSessionStopParts, cancelPostsOf } from "./channel-stop.ts";
+import { leaveHidden, unhide } from "./hidden-back.ts";
 import { postOfHidden } from "./hidden-threads.ts";
 import {
   tellOfBooking,
@@ -1462,16 +1459,6 @@ export async function lockedHidden(
   return hiddenById(tx, workspaceId, hiddenId);
 }
 
-export async function unhide(tx: Database, hiddenId: string): Promise<void> {
-  await resumeClosedTalk(
-    tx,
-    sql`SELECT hc.topic_id FROM hidden_conversations hc
-      WHERE hc.id = ${hiddenId}::uuid`,
-  );
-  await deleteHiddenConversation(tx, hiddenId);
-  await bringBack(tx, { cause: "person_hid", hiddenId });
-}
-
 async function showHidden(
   tx: Database,
   workspaceId: string,
@@ -1484,26 +1471,10 @@ async function showHidden(
   );
 }
 
-/** Hidden before its deletion was booked: only what that took along returns. */
-export async function leaveHidden(
-  tx: Database,
-  hiddenId: string,
-  releasedAt: Date | null = null,
-): Promise<void> {
-  await bringBack(tx, { cause: "person_hid", hiddenId, byDeletion: true });
-  await clearHiddenDeletion(tx, hiddenId, releasedAt);
-}
-
-/**
- * Puts the conversation back to how it was before its deletion was booked:
- * in sight, or hidden, with `releasedAt` as let go by Werft itself.
- */
-export const endBooking = (
+/** Puts the conversation back to how it was before its deletion was booked. */
+const endBooking = (
   tx: Database,
   workspaceId: string,
   row: HiddenRow,
-  releasedAt?: Date,
 ): Promise<void> =>
-  row.returns
-    ? showHidden(tx, workspaceId, row)
-    : leaveHidden(tx, row.id, releasedAt);
+  row.returns ? showHidden(tx, workspaceId, row) : leaveHidden(tx, row.id);

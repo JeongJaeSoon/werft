@@ -17,7 +17,6 @@ import {
   type HiddenRow,
   hiddenById,
   hideAlso,
-  leaveHidden,
   lockedHidden,
   lockPlace,
   ofPlace,
@@ -25,9 +24,9 @@ import {
   readHidden,
   sameKind,
   splitCopies,
-  unhide,
   withdraw,
 } from "./conversation-hiding.ts";
+import { leaveHidden, unhide } from "./hidden-back.ts";
 import type { HidingPlace } from "./hiding-places.ts";
 
 // What the records of hidden conversations do again in a restored database.

@@ -106,19 +106,18 @@ export const hiddenByBooking = sql`(hc.state = 'delete_scheduled'
           AND (later.result ->> 'scheduled_at')::timestamptz > hc.hidden_at))))`;
 
 /**
- * Leaves it hidden alone: with `releasedAt` by Werft itself, at that time.
+ * Leaves it hidden alone.
  * What its booking hid is forgotten by the database as it does, so that the
  * next booking is not told by this one (hidden_conversations_end_booking).
  */
 export async function clearHiddenDeletion(
   tx: Database,
   hiddenId: string,
-  releasedAt: Date | null,
 ): Promise<void> {
   await tx.execute(sql`
     UPDATE hidden_conversations SET state = 'hidden', delete_reason = NULL,
       delete_by_user_id = NULL, delete_after = NULL,
-      deletion_released_at = ${releasedAt?.toISOString() ?? null}::timestamptz
+      deletion_released_at = NULL
     WHERE id = ${hiddenId}::uuid AND state = 'delete_scheduled'`);
 }
 

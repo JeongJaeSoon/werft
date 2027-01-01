@@ -16,7 +16,7 @@ import { purgeSessionPushes } from "../action/index.ts";
 import { purgeSessionCheckpoints } from "../checkpoints/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import { deletionRecordNotWritten } from "../deletion-records.ts";
-import { forgetMountsOf } from "../memory/index.ts";
+import { forgetDroppedPaths, forgetMountsOf } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -451,9 +451,16 @@ export function createPostgresSessionPurge(
     },
 
     async cleared(sessionId) {
-      await db.execute(sql`
-        UPDATE session_cleanups c SET cleared_at = now()
-        WHERE session_id = ${sessionId}::uuid AND ${PURGED_BEFORE}`);
+      await db.transaction(async (tx) => {
+        // Gone as a session closes, by a release that knows of them.
+        await forgetDroppedPaths(tx, sessionId);
+        await tx.execute(sql`
+          UPDATE ${sessions} SET ${emptiedColumns(SESSION_SKELETON)}
+          WHERE id = ${sessionId}::uuid`);
+        await tx.execute(sql`
+          UPDATE session_cleanups c SET cleared_at = now()
+          WHERE session_id = ${sessionId}::uuid AND ${PURGED_BEFORE}`);
+      });
     },
   };
 }
