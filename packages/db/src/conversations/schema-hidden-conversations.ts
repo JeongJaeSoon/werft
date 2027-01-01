@@ -43,6 +43,11 @@ const deletionBegun = (table: { id: AnyPgColumn; state: AnyPgColumn }) =>
  * hidden, one made later too. topic_id is the topic it was hidden from, and
  * the only name of a topic kept on the web alone. session_id is the session
  * that stands for it.
+ *
+ * only_session_id is instead of all of these on a row of one session alone,
+ * which nobody used for long: its record and files go, and what was said in
+ * the conversation stays. Its day is on the session's row in session_cleanups,
+ * and it is out of sight by that row.
  */
 export const hiddenConversations = pgTable(
   "hidden_conversations",
@@ -50,6 +55,7 @@ export const hiddenConversations = pgTable(
     id: uuid().primaryKey(),
     workspaceId: uuid("workspace_id").notNull(),
     sessionId: uuid("session_id").$type<SessionId>(),
+    onlySessionId: uuid("only_session_id").$type<SessionId>(),
     topicId: uuid("topic_id").$type<ConversationTopicId>(),
     slackTeamId: text("slack_team_id"),
     slackChannelId: text("slack_channel_id"),
@@ -73,6 +79,11 @@ export const hiddenConversations = pgTable(
     deleteByUserId: uuid("delete_by_user_id"),
     deleteAfter: timestamp("delete_after", { withTimezone: true }),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    /**
+     * When all of it was deleted as this release knows it. Null on one an
+     * earlier release deleted, which the daily purge goes over once.
+     */
+    clearedAt: timestamp("cleared_at", { withTimezone: true }),
     /**
      * Whether its booked deletion put it out of sight, so that calling that
      * off shows it again. Null on one an earlier release booked.
@@ -104,6 +115,9 @@ export const hiddenConversations = pgTable(
     uniqueIndex("hidden_conversations_session_uniq")
       .on(table.sessionId)
       .where(sql`${table.topicId} IS NULL AND ${table.slackThreadTs} IS NULL`),
+    uniqueIndex("hidden_conversations_only_session_uniq")
+      .on(table.onlySessionId)
+      .where(sql`${table.onlySessionId} IS NOT NULL`),
     index("hidden_conversations_workspace_idx").on(
       table.workspaceId,
       table.hiddenAt,
@@ -122,16 +136,20 @@ export const hiddenConversations = pgTable(
     ),
     check(
       "hidden_conversations_names_check",
-      sql`num_nonnulls(${table.sessionId}, ${table.topicId}) > 0
-        AND num_nonnulls(${table.slackTeamId}, ${table.slackChannelId}, ${table.slackThreadTs}) IN (0, 3)`,
+      sql`CASE WHEN ${table.onlySessionId} IS NULL
+          THEN num_nonnulls(${table.sessionId}, ${table.topicId}) > 0
+            AND num_nonnulls(${table.slackTeamId}, ${table.slackChannelId}, ${table.slackThreadTs}) IN (0, 3)
+          ELSE num_nonnulls(${table.sessionId}, ${table.topicId}, ${table.slackTeamId}, ${table.slackChannelId}, ${table.slackThreadTs}) = 0 END`,
     ),
     check(
       "hidden_conversations_state_check",
       sql`num_nonnulls(${table.deleteReason}, ${table.deleteAfter})
-          = CASE WHEN ${table.state} = 'hidden' THEN 0 ELSE 2 END
+          = CASE WHEN ${table.state} = 'hidden' OR ${table.onlySessionId} IS NOT NULL THEN 0 ELSE 2 END
+        AND (${table.onlySessionId} IS NULL OR ${table.state} <> 'hidden')
         AND (${table.state} <> 'hidden' OR ${table.deleteByUserId} IS NULL)
         AND (${table.state} = 'deleted') = (${table.deletedAt} IS NOT NULL)
-        AND (${table.state} = 'hidden' OR ${table.deletionReleasedAt} IS NULL)`,
+        AND (${table.state} = 'hidden' OR ${table.deletionReleasedAt} IS NULL)
+        AND (${table.state} = 'deleted' OR ${table.clearedAt} IS NULL)`,
     ),
   ],
 );
