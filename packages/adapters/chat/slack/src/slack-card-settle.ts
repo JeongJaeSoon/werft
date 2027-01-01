@@ -407,6 +407,13 @@ export async function settleSlackCards(deps: {
    * now. Without it such a card is left to the next pass.
    */
   mayTell?: (told: SurfaceToldPlace) => Promise<"yes" | "no" | "unknown">;
+  /**
+   * Whether the reader of a direct message on work of private channels is in
+   * each now (`member_of`). Without it such a message is left to the next pass.
+   */
+  mayRead?: (
+    claim: Pick<SurfaceCardClaim, "workspaceId" | "body">,
+  ) => Promise<"yes" | "no" | "unknown">;
   /** As `mayTell`, of work moved to a code channel: null for any other row's. */
   codeChannels?:
     | {
@@ -495,6 +502,31 @@ export async function settleSlackCards(deps: {
             error: null,
           });
           pass.deferred += 1;
+          continue;
+        }
+        // A direct message changes only for a reader who may still be told.
+        const reads = claim.body.member_of
+          ? await deps.mayRead?.(claim)
+          : "yes";
+        if (
+          reads === "no" ||
+          (claim.kind === "approval_dm" && claim.detached === true)
+        ) {
+          await store.abandon(claim, "reader_gone");
+          pass.abandoned += 1;
+          continue;
+        }
+        if (reads === undefined) {
+          await store.defer(claim, {
+            retryInMs: 1_000,
+            failed: false,
+            error: null,
+          });
+          pass.deferred += 1;
+          continue;
+        }
+        if (reads === "unknown") {
+          await failed(claim, "member_unconfirmed");
           continue;
         }
         const told = claim.told ? await deps.mayTell?.(claim.told) : "yes";

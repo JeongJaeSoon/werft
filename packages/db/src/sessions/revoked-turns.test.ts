@@ -622,6 +622,31 @@ describe("a worker whose asker may not ask any more", () => {
     },
   );
 
+  test.each(["routine", "agent", "slack_bot"])(
+    "is told to leave what a turn of a %s left running, whoever could not ask",
+    async (requesterKind) => {
+      const sessionId = await running(member);
+      for (const turn of [2, 3]) {
+        await ends.get(sessionId)?.(null, turn - 1);
+        await followUp(sessionId, admin);
+        expect((await poll(sessionId)).input?.turn_id).toBe(String(turn));
+      }
+      await db
+        .update(turns)
+        .set({
+          requesterKind,
+          requesterId: randomUUID(),
+          actorId: null,
+          requesterAuth: null,
+        })
+        .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 2)));
+
+      await use("private");
+      expect(await interruptRevokedTurns(db, workspaceId)).toBe(0);
+      expect(await stops(sessionId)).toEqual(["1"]);
+    },
+  );
+
   test("is told to stop nothing by a beat once no turn is open: its poll says it", async () => {
     const sessionId = await running(member);
     await ends.get(sessionId)?.(null);

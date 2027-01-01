@@ -3,8 +3,9 @@ import type {
   UnsureAnswerFound,
   UnsureAnswerStore,
 } from "@werft-ai/platform";
-import { slackPostAgain } from "./outbox-delivery.ts";
+import { slackSaysAnswer } from "./slack-answer-words.ts";
 import {
+  type SlackBotUserApi,
   SlackRateLimitedError,
   type SlackThreadApi,
   type SlackThreadMessage,
@@ -17,46 +18,50 @@ const LOOK_AGAIN_MS = 30_000;
 /** Slack's clock may be behind the one a row is queued by. */
 const CLOCK_SLACK_MS = 5_000;
 const PAGE = 100;
-/** How much of an answer's start tells its post: the foot under it may vary. */
-const START = 500;
 
-/** A post's words alone: Slack rewrites emoji, links and marks as it likes. */
-const wordsOf = (text: string) =>
-  text.replace(/:[a-z0-9_+-]+:/g, "").replace(/[^\p{L}\p{N}]/gu, "");
-
-/** The post of `posts` that says what the session's answer does. */
+/**
+ * The one post of `posts` that says what the session's answer does, by the
+ * agent's own bot; none when another answer's words are the same.
+ */
 async function postOf(
   answer: UnsureAnswer,
   reply: NonNullable<UnsureAnswer["reply"]>,
   posts: readonly SlackThreadMessage[],
+  isOurs: (botId: string) => Promise<boolean>,
 ): Promise<string | undefined> {
-  const { text } = await slackPostAgain(
-    {
-      kind: "reply",
-      channelId: answer.channelId,
-      body: reply.body,
-      conversationScope: reply.conversationScope ?? null,
-    },
-    null,
-    undefined,
-  );
-  const words = wordsOf(text).slice(0, START);
-  return words === ""
-    ? undefined
-    : posts.find((post) => wordsOf(post.text).includes(words))?.ts;
+  const at = {
+    channelId: answer.channelId,
+    conversationScope: reply.conversationScope ?? null,
+  };
+  const says = await slackSaysAnswer(reply.body, at);
+  const same: SlackThreadMessage[] = [];
+  for (const post of posts) {
+    if (!says(post.text)) continue;
+    const { user, botId } = post;
+    // Slack names no user of a post that went out under the agent's name.
+    if (user !== undefined || (botId !== undefined && (await isOurs(botId)))) {
+      same.push(post);
+    }
+  }
+  const [post] = same;
+  if (post === undefined || same.length > 1) return undefined;
+  for (const other of reply.others) {
+    if ((await slackSaysAnswer(other, at))(post.text)) return undefined;
+  }
+  return post.ts;
 }
 
 /**
  * Asks Slack for the thread of each answer whose send ended without its word.
  * It is sent again only when the thread has no post since that may be the
  * answer: any of the agent's own, or of a bot Slack names no user of. A
- * session's answer went when a post no other row is says the same. Whatever
- * cannot be told is never sent again, and the thread of a session's answer is
- * told so.
+ * session's answer went when one post alone, the agent's own and no other
+ * row's, says all of it and nothing else. Whatever cannot be told is never
+ * sent again, and the thread of a session's answer is told so.
  */
 export async function settleUnsureAnswers(deps: {
   store: UnsureAnswerStore;
-  slack: SlackThreadApi;
+  slack: SlackThreadApi & SlackBotUserApi;
   botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
   logger: Pick<SlackInboxLogger, "info" | "warn">;
   limit: number;
@@ -86,7 +91,15 @@ export async function settleUnsureAnswers(deps: {
             (post.botId !== undefined && post.user === undefined)),
       );
       const ts =
-        reply === undefined ? undefined : await postOf(answer, reply, maybeIt);
+        reply === undefined || nextCursor !== null
+          ? undefined
+          : await postOf(
+              answer,
+              reply,
+              maybeIt,
+              async (botId) =>
+                (await deps.slack.botUserOf(token, botId)) === botUserId,
+            );
       if (ts !== undefined) return { ts };
       return maybeIt.length > 0 ||
         nextCursor !== null ||

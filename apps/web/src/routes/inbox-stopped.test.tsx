@@ -280,7 +280,7 @@ test("what was confirmed since is said by its name, and what is left as unconfir
   );
 });
 
-test("work cut off by a request that expired says so first,and never that the session was closed", async () => {
+test("work cut off by a request that expired says so first, and never that the session was closed", async () => {
   endingAt({ cause: "wait_expired" });
   const text = (await detail()).textContent ?? "";
   expect(text).toContain(

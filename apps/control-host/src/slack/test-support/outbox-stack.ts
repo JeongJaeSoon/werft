@@ -490,7 +490,11 @@ async function answersLookedUp(
   const secrets = createPostgresSecretStore(db, key);
   await settleUnsureAnswers({
     store: createPostgresUnsureAnswerStore(db),
-    slack: createSlackBotApi({ apiUrl: slack.url }),
+    slack: {
+      ...createSlackBotApi({ apiUrl: slack.url }),
+      botUserOf: async (_token, botId) =>
+        botId === someBotsPost().botId ? null : BOT_USER,
+    },
     botToken: (workspaceId, slackAppId) =>
       slackBotToken(secrets, workspaceId, slackAppId),
     logger,

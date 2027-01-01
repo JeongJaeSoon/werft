@@ -45,6 +45,8 @@ async function lookedUp(
         if (thread instanceof Error) throw thread;
         return { messages: thread, nextCursor: next };
       },
+      botUserOf: async (_token, botId) =>
+        ({ B1: "UBOT", B2: "UOTHER" })[botId] ?? null,
     },
     botToken: async () => "bot",
     logger: { info: () => {}, warn: () => {} },
@@ -60,12 +62,75 @@ describe("a session's answer Slack never confirmed", () => {
     "**끝났어요** ✅ 바뀐 파일은 `a < b`와 [PR](https://x.test/1)이에요.";
   /** As Slack gives it back: marks, links and emoji its own, a foot under it. */
   const posted =
-    "*끝났어요* :white_check_mark: 바뀐 파일은 `a &lt; b`와 PR (<https://x.test/1>)이에요.\n_AI가 쓴 글_";
-  const reply = (known: string[] = [], text = said) => ({
-    reply: { body: { text, locale: "ko" as const }, known },
+    "*끝났어요* :white_check_mark: 바뀐 파일은 `a &lt; b`와 PR (<https://x.test/1>)이에요.\n\nAI 에이전트 · Werft · <https://w.test|웹에서 열기>";
+  const reply = (known: string[] = [], text = said, ...others: string[]) => ({
+    reply: {
+      body: { text, locale: "ko" as const },
+      known,
+      others: others.map((other) => ({ text: other, locale: "ko" as const })),
+    },
+  });
+  /** What a look makes of `text`, `posts` being in its thread since. */
+  const found = async (
+    text: string,
+    posts: (string | { botId: string; text: string })[],
+    { others = [] as string[], next = null as string | null } = {},
+  ) => {
+    const thread = posts.map((post, index) => ({
+      ts: tsAfter(10 + index),
+      ...(typeof post === "string" ? { user: "UBOT", text: post } : post),
+    }));
+    const over = reply([], text, ...others);
+    const [did] = (await lookedUp([asker, ...thread], over, next)).did;
+    return thread.findIndex(
+      ({ ts }) => ts === (did as { ts?: string } | undefined)?.ts,
+    );
+  };
+  const NONE = -1;
+
+  test("went where the agent's own bot says all of it, and nothing else", async () => {
+    const foot = "\n\nAI 에이전트 · Werft";
+    for (const post of [
+      "확인했습니다.",
+      `확인했습니다.${foot}`,
+      `확인했습니다.${foot} · <https://w.test|웹에서 열기>`,
+      "확인했습니다.\n\nWerft · <https://w.test|웹에서 열기>",
+      `&gt; 배포됐어요?\n\n확인했습니다.${foot} · 기다림`,
+      `확인했습니다.\n\n읽은 곳: <#C2>(지난 3일)${foot.slice(1)}`,
+    ]) {
+      expect(await found("확인했습니다.", ["다른 말", post])).toBe(1);
+    }
+    for (const post of [
+      "확인했습니다. 배포는 3시에 시작합니다.",
+      "먼저 확인했습니다.",
+      "확인했습니다!",
+      "확인했습니다.\n\n그리고 더 있어요.",
+      { botId: "B2", text: "확인했습니다." },
+      { botId: "B9", text: "확인했습니다." },
+    ]) {
+      expect(await found("확인했습니다.", [post])).toBe(NONE);
+    }
   });
 
-  test("went when its thread has a post that says it, whoever Slack names", async () => {
+  test("is told from another by its end and by its marks, however long both are", async () => {
+    const start = "가나다 ".repeat(200);
+    expect(await found(`${start}하나`, [`${start}둘`])).toBe(NONE);
+    expect(await found(`${start}하나`, [`${start}둘`, `${start}하나`])).toBe(1);
+    expect(await found("속도 -5%", ["속도 +5%"])).toBe(NONE);
+    expect(await found("속도 -5%", ["속도 +5%", "속도 -5%"])).toBe(1);
+  });
+
+  test("is no one's to say of when two posts say it, another answer may have, or there is more to read", async () => {
+    expect(await found("네.", ["네.", "네."])).toBe(NONE);
+    expect(await found("네.", ["네."], { others: ["네."] })).toBe(NONE);
+    expect(await found("네.", ["네."], { others: ["아니요."] })).toBe(0);
+    expect(await found("네.", ["네."], { next: "more" })).toBe(NONE);
+    // Slack gives an emoji back in its own way, so which it was is not known.
+    const thread = ["배포 :x:"];
+    expect(await found("배포 ✅", thread, { others: ["배포 ❌"] })).toBe(NONE);
+  });
+
+  test("went when its thread has a post that says it, whichever way Slack names its bot", async () => {
     for (const by of [{ user: "UBOT" }, { botId: "B1" }]) {
       const post = { ts: tsAfter(40), text: posted, ...by };
       expect((await lookedUp([asker, post], reply())).did).toEqual([

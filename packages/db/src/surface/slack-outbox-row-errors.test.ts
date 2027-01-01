@@ -17,9 +17,18 @@ import {
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { setWorkspaceStopped } from "../access-control/workspace-stop.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
+import {
+  cancelAgentPosts,
+  cancelChannelPosts,
+  cancelWorkspacePosts,
+  endAgentStopPosts,
+  endChannelStop,
+  endWorkspaceStopPosts,
+} from "./channel-stop.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { readSlackOutboxState } from "./slack-outbox-due.ts";
 import { createPostgresUnsureAnswerStore } from "./unsure-answers.ts";
@@ -210,6 +219,17 @@ describe("a row that threw", () => {
 
     /** Sent in its thread, Slack's word on it lost, and due a look. */
     async function unconfirmed(name = "answer") {
+      await answers(name);
+      await sends(name);
+      await due(name);
+      const [answer, ...others] = await unsure().due(10);
+      if (answer === undefined || others.length > 0) {
+        throw new Error("not the one answer to look up");
+      }
+      return answer;
+    }
+    /** A session's answer, still to go. */
+    async function answers(name: string) {
       const sessionId = crypto.randomUUID();
       const sessionLinkId = crypto.randomUUID();
       await client.query(
@@ -227,13 +247,6 @@ describe("a row that threw", () => {
         ],
       );
       await enqueue(name, { sessionId, sessionLinkId });
-      await sends(name);
-      await due(name);
-      const [answer, ...others] = await unsure().due(10);
-      if (answer === undefined || others.length > 0) {
-        throw new Error("not the one answer to look up");
-      }
-      return answer;
     }
     async function sends(name: string) {
       const row = (await claim()).find(({ dedupeKey }) => dedupeKey === name);
@@ -268,6 +281,161 @@ describe("a row that threw", () => {
       await sends("answer");
       await unsure().settle(answer, "not_sent");
       expect(names(await claim())).toEqual([]);
+    });
+
+    test("is looked up with the thread's other answers that may be up too", async () => {
+      const others = [
+        ["given up", "uncertain", "unconfirmed", null],
+        ["sent with no word of where", "failed", "missing_ts", null],
+        ["found", "sent", null, "1.2"],
+        ["refused", "failed", "channel_not_found", null],
+      ] as const;
+      for (const [name, ...is] of others) {
+        await enqueue(name);
+        await client.query(
+          "UPDATE slack_outbox SET status = $2, error_code = $3, slack_ts = $4 WHERE dedupe_key = $1",
+          [name, ...is],
+        );
+      }
+      await enqueue("elsewhere", { threadTs: "1700000000.000900" });
+      await enqueue("under way");
+      for (const row of await claim()) {
+        expect(await outbox().beginSend(row)).not.toBe(false);
+      }
+      const { reply } = await unconfirmed();
+      expect(reply?.others.map(({ text }) => text).sort()).toEqual([
+        "given up",
+        "sent with no word of where",
+        "under way",
+      ]);
+    });
+
+    describe("is not sent again once an emergency stop came over it", () => {
+      const place = {
+        agentId: AGENT,
+        installationId: INSTALL,
+        channelId: "C0ROOM",
+      };
+      const BINDING = crypto.randomUUID();
+      const inTx = (run: (tx: Database) => Promise<unknown>) =>
+        db.transaction((tx) => run(tx as unknown as Database));
+      const holds = (table: string, id: string, on: boolean, rest: string) =>
+        client.query(
+          `UPDATE ${table} SET ${rest}, emergency_stopped_at = ${on ? "now()" : "NULL"},
+             emergency_stopped_by = ${on ? "gen_random_uuid()" : "NULL"},
+             emergency_stop_reason = ${on ? "'stop'" : "NULL"} WHERE id = $1`,
+          [id],
+        );
+      const stops = {
+        agent: {
+          begin: () => inTx((tx) => cancelAgentPosts(tx, AGENT)),
+          mark: (on: boolean) =>
+            holds(
+              "agents",
+              AGENT,
+              on,
+              `status = '${on ? "paused" : "active"}'`,
+            ),
+          end: () => inTx((tx) => endAgentStopPosts(tx, AGENT)),
+        },
+        workspace: {
+          begin: () => inTx((tx) => cancelWorkspacePosts(tx, WORKSPACE)),
+          mark: (on: boolean) => setWorkspaceStopped(db, WORKSPACE, on),
+          end: () => inTx((tx) => endWorkspaceStopPosts(tx, WORKSPACE)),
+        },
+        channel: {
+          begin: () =>
+            inTx((tx) =>
+              cancelChannelPosts(tx, { ...place, installationIds: [INSTALL] }),
+            ),
+          mark: (on: boolean) =>
+            holds(
+              "surface_bindings",
+              BINDING,
+              on,
+              `mode = '${on ? "off" : "on"}'`,
+            ),
+          end: () =>
+            inTx((tx) =>
+              endChannelStop(tx, place, {
+                installationIds: [INSTALL],
+                bindings: [],
+              }),
+            ),
+        },
+      };
+      beforeAll(async () => {
+        await client.query(
+          "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'acme', 'Acme')",
+          [WORKSPACE],
+        );
+        await client.query(
+          `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface, installation_id, external_surface_id, surface_kind, mode, ceiling_actions, ceiling_disclosure)
+           VALUES ($1, $2, $3, 'slack', $4, 'C0ROOM', 'public_channel', 'on', '{}', 'summary')`,
+          [BINDING, WORKSPACE, AGENT, INSTALL],
+        );
+      });
+
+      test.each(
+        (["agent", "workspace", "channel"] as const).flatMap((scope) =>
+          (["while it holds", "once it is over"] as const).map(
+            (looked) => [scope, looked] as const,
+          ),
+        ),
+      )("the %s's, looked up %s", async (scope, looked) => {
+        const { begin, mark, end } = stops[scope];
+        const answer = await unconfirmed();
+        await mark(true);
+        await begin();
+        const over = async () => {
+          await mark(false);
+          await end();
+        };
+        if (looked === "once it is over") await over();
+        expect(await unsure().due(10)).toHaveLength(1);
+        await unsure().settle(answer, "not_sent");
+        if (looked === "while it holds") await over();
+        expect((await rowOf("answer"))?.status).toBe("failed");
+        expect(names(await claim())).toEqual([]);
+      });
+
+      test.each(["Slack's word is lost", "its pass dies"])(
+        "one under way as the stop came, and %s",
+        async (how) => {
+          const { begin, mark, end } = stops.agent;
+          await answers("answer");
+          const [row] = await claim();
+          if (row === undefined) throw new Error("not claimed");
+          expect(await outbox().beginSend(row)).not.toBe(false);
+          await mark(true);
+          await begin();
+          await mark(false);
+          await end();
+          if (how === "its pass dies") {
+            await client.query(
+              "UPDATE slack_outbox SET lease_expires_at = now()",
+            );
+            await outbox().expireSending();
+          } else {
+            await outbox().settle(row, {
+              status: "uncertain",
+              errorCode: "timeout",
+            });
+          }
+          await due("answer");
+          const [answer] = await unsure().due(10);
+          if (answer === undefined) throw new Error("not looked up");
+          await unsure().settle(answer, "not_sent");
+          expect((await rowOf("answer"))?.status).toBe("failed");
+        },
+      );
+
+      test("though it is found where Slack took it", async () => {
+        const answer = await unconfirmed();
+        await stops.agent.begin();
+        await unsure().settle(answer, { ts: "1700000000.000300" });
+        expect((await rowOf("answer"))?.status).toBe("sent");
+      });
     });
 
     test("has its thread told once nobody can say, and is never sent again", async () => {

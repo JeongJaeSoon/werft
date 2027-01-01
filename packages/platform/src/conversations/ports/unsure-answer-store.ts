@@ -22,6 +22,8 @@ export type UnsureAnswer = {
   reply?: Pick<SurfaceOutboxClaim, "body" | "conversationScope"> & {
     /** The thread's posts that other rows are known to be. */
     known: string[];
+    /** The thread's other answers that may be up too, no post known of them. */
+    others: SurfaceOutboxClaim["body"][];
   };
 };
 

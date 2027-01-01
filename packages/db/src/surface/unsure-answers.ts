@@ -1,13 +1,13 @@
+import { TURN_EMERGENCY_STOPPED_REASON } from "@werft-ai/contracts";
 import type { UnsureAnswer, UnsureAnswerStore } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { answerTooLateAt } from "./answer-resumes.ts";
+import { stopEndsRetry } from "./emergency-stop-hold.ts";
 import { conversationScopeOf } from "./slack-owner-prompts.ts";
 import { touchSlackThreadStatus } from "./slack-thread-status.ts";
-
-/** An answer's row once Slack could not say whether it holds it. */
-export const SLACK_OUTBOX_UNCONFIRMED = "unconfirmed";
+import { SLACK_OUTBOX_UNCONFIRMED } from "./unsure-answer-marks.ts";
 
 /** Whether the agent is in use in the channel of the outbox row (alias `o`). */
 const channelInUse = sql`EXISTS (
@@ -70,7 +70,13 @@ export function createPostgresUnsureAnswerStore(
             'conversationScope', ${conversationScopeOf(sql`o.session_id`, sql`o.installation_id`)},
             'known', ARRAY(SELECT k.slack_ts FROM slack_outbox k
               WHERE k.channel_id = o.channel_id AND k.thread_ts = o.thread_ts
-                AND k.slack_ts IS NOT NULL)) AS reply
+                AND k.slack_ts IS NOT NULL),
+            'others', coalesce((SELECT json_agg(m.body) FROM slack_outbox m
+              WHERE m.channel_id = o.channel_id AND m.thread_ts = o.thread_ts
+                AND m.id <> o.id AND m.slack_ts IS NULL
+                AND m.kind IN ('reply', 'conversation_reply')
+                AND (m.status IN ('sending', 'uncertain')
+                  OR m.error_code = 'missing_ts')), '[]'::json)) AS reply
         FROM slack_outbox o
         JOIN slack_installations i ON i.id = o.installation_id
         WHERE ${DUE} AND ${replyUntold(sql.raw("o"))}
@@ -81,6 +87,8 @@ export function createPostgresUnsureAnswerStore(
     async settle(answer, found) {
       await db.transaction(async (tx) => {
         if (answer.reply !== undefined) {
+          const ends =
+            found === "not_sent" && (await stopEndsRetry(tx, answer.outboxId));
           const [settled] = rowsOf<{ session_id: string }>(
             await tx.execute(
               typeof found === "object"
@@ -93,8 +101,8 @@ export function createPostgresUnsureAnswerStore(
                   RETURNING o.session_id`
                 : sql`
                   UPDATE slack_outbox o SET
-                    status = ${found === "not_sent" ? "pending" : "uncertain"},
-                    error_code = ${found === "not_sent" ? "not_in_slack" : SLACK_OUTBOX_UNCONFIRMED},
+                    status = ${ends ? "failed" : found === "not_sent" ? "pending" : "uncertain"},
+                    error_code = ${ends ? TURN_EMERGENCY_STOPPED_REASON : found === "not_sent" ? "not_in_slack" : SLACK_OUTBOX_UNCONFIRMED},
                     next_attempt_at = NULL
                   WHERE ${still(answer)}
                   RETURNING o.session_id`,

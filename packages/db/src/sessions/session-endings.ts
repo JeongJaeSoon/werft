@@ -44,7 +44,7 @@ import {
   endedPushesOf,
   pushIdsOfTurn,
 } from "../action/index.ts";
-import { agentNameOfRelease } from "../agents/index.ts";
+import { agentIdOfRelease, agentNameOfRelease } from "../agents/index.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
 import { listedTo, toolRulesOf } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
@@ -147,6 +147,10 @@ export type SessionEndingParts = OutsideStopParticipation &
       endingId: string,
       /** `tools`: the same, of the outside tools alone. */
       late: { all: LateWork; tools: LateWork },
+      /** As `EndingNotice` has it; null for who cannot see the session now. */
+      reader: (
+        userId: string,
+      ) => Promise<Pick<EndingNotice, "memberOf"> | null>,
     ): Promise<void>;
   };
 
@@ -297,7 +301,7 @@ async function settle(
   const known =
     ending.toldAt === null
       ? settled
-      : await withReceipts(tx, parts, ending.receiptId, session.id, settled);
+      : await withReceipts(tx, parts, ending.receiptId, session, settled);
   await save({
     goneAt,
     work: known,
@@ -358,7 +362,7 @@ async function settleAtSave(
       tx,
       parts,
       ending.receiptId,
-      session.id,
+      session,
       ending.work ?? [],
     );
     await save({
@@ -451,7 +455,7 @@ async function withReceipts(
   tx: Database,
   parts: SessionEndingParts,
   endingId: string,
-  sessionId: string,
+  session: SessionRow,
   work: readonly EndingWork[],
 ): Promise<EndingWork[]> {
   const calls = work.flatMap((item) =>
@@ -473,7 +477,7 @@ async function withReceipts(
           AS c(server_id text, tool text, request_id text)
         JOIN receipts s ON s.request_id = c.request_id
           AND s.status IN ('succeeded', 'failed')
-          AND s.target_ref->>'session_id' = ${sessionId}
+          AND s.target_ref->>'session_id' = ${session.id}
           AND ${tellsGitHubCallEnd}`),
     ).map(({ request_id, outcome }) => [request_id, outcome]),
   );
@@ -491,8 +495,38 @@ async function withReceipts(
   });
   const all = lateWorkOf(known);
   const tools = lateWorkOf(known.filter(({ kind }) => kind === "tool"));
-  if (all && tools) await parts.cameOut(tx, endingId, { all, tools });
+  if (all && tools) {
+    await parts.cameOut(tx, endingId, { all, tools }, (userId) =>
+      readerNow(tx, parts, session, userId),
+    );
+  }
   return known;
+}
+
+async function readerNow(
+  tx: Database,
+  parts: SessionEndingParts,
+  session: SessionRow,
+  userId: string,
+): Promise<Pick<EndingNotice, "memberOf"> | null> {
+  const { workspaceId } = session;
+  if (workspaceId === null) return null;
+  const [release] = await tx
+    .select({
+      agentId: sql<
+        string | null
+      >`${agentIdOfRelease(sql`${sessions}.agent_release_id`)}`,
+    })
+    .from(sessions)
+    .where(eq(sessions.id, session.id));
+  const { sees, memberOf } = await seesSession(tx, parts.people(tx).members, {
+    session,
+    workspaceId,
+    agentId: release?.agentId ?? null,
+    userId,
+  });
+  if (!sees) return null;
+  return memberOf === undefined ? {} : { memberOf };
 }
 
 async function hidden(tx: Database, sessionId: string): Promise<boolean> {

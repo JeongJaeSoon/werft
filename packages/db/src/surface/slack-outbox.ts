@@ -262,7 +262,8 @@ import {
   standsOtherwise,
 } from "./standing-rows.ts";
 import { toldInTalkToo } from "./talk-threads.ts";
-import { replyUntold, SLACK_OUTBOX_UNCONFIRMED } from "./unsure-answers.ts";
+import { SLACK_OUTBOX_UNCONFIRMED, unsureCode } from "./unsure-answer-marks.ts";
+import { replyUntold } from "./unsure-answers.ts";
 
 const t = slackOutbox;
 
@@ -1878,7 +1879,11 @@ export function createPostgresSlackOutboxStore(
           );
         const lost = await tx
           .update(t)
-          .set({ status: "uncertain", errorCode: "lease_expired", ...released })
+          .set({
+            status: "uncertain",
+            errorCode: unsureCode("lease_expired"),
+            ...released,
+          })
           .where(expired)
           .returning({ id: t.id, ...entry });
         await markMirrorUnconfirmed(
@@ -2433,7 +2438,10 @@ export function createPostgresSlackOutboxStore(
               }
             : {
                 status: outcome.status,
-                errorCode: outcome.errorCode,
+                errorCode:
+                  outcome.status === "uncertain"
+                    ? unsureCode(outcome.errorCode)
+                    : outcome.errorCode,
                 // A call that ended a progress row still spaces the next, by
                 // the Retry-After it was given up on too.
                 nextAttemptAt: sql`CASE WHEN ${t.progressKey} IS NOT NULL THEN now() + greatest(${ms(outcome.status === "failed" ? (outcome.retryInMs ?? 0) : 0)}, ${ms(progressIntervalMs)}) WHEN ${t.kind} IN ('reply', 'conversation_reply') THEN ${ANSWER_LANDS_BY} ELSE ${t.nextAttemptAt} END`,

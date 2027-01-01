@@ -35,6 +35,8 @@ export class EarlierWork {
   private processes = new Map<number, string>();
   private stopping = false;
   private notices = 0;
+  /** Said to be stopped already, and still there. */
+  private told = new Set<number>();
 
   constructor(private readonly deps: EarlierWorkDeps) {}
 
@@ -98,6 +100,7 @@ export class EarlierWork {
     };
     let left = await theirs();
     if (ids.length === 0 && left.length === 0) return;
+    const anew = ids.length > 0 || left.some((pid) => !this.told.has(pid));
     const commands = (await engines?.commands?.(left)) ?? [];
     if (tasks.some(({ command }) => command === null)) {
       commands.push(STOPPED_SUBAGENT);
@@ -121,6 +124,8 @@ export class EarlierWork {
     for (const pid of roots) {
       if (!left.includes(pid)) this.processes.delete(pid);
     }
+    this.told = new Set(left);
+    if (!anew) return;
     this.deps.logger.warn("worker.earlier_work.stopped", {
       commands,
       turns: [...of],

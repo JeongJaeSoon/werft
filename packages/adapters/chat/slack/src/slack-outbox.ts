@@ -979,6 +979,7 @@ export async function drainSlackOutbox(
         ...(deps.cardToken === undefined ? {} : { cardToken: deps.cardToken }),
         logger: deps.logger,
         mayTell,
+        mayRead: approvalCalls.mayRead,
         codeChannels: deps.codeChannels,
         forReaders: async (claim) => {
           if (claim.install === undefined) return claim;

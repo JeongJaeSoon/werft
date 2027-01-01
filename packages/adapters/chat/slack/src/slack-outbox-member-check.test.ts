@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type {
   ChannelMemberStore,
+  SurfaceCardClaim,
   SurfaceOutboxClaim,
   SurfaceOutboxEntry,
   SurfaceOutboxSettle,
@@ -11,6 +12,7 @@ import {
   createRowDelivery,
   SLACK_RETRY_AFTER_MAX_MS,
 } from "./outbox-delivery.ts";
+import { SLACK_CARD_SETTLE_TIMING } from "./slack-card-settle.ts";
 import { createSlackChannelMembers } from "./slack-channel-members.ts";
 import { createSlackBotApi } from "./slack-config-api.ts";
 import { slackInboundBackoffMs } from "./slack-inbox.ts";
@@ -146,13 +148,15 @@ async function drain(
   row: SurfaceOutboxClaim,
   withMembers = true,
   sharing: "internal" | "external" | null = null,
+  cards?: SurfaceOutboxStore["cards"],
 ) {
   const settlements: SurfaceOutboxSettle[] = [];
   const begun: string[] = [];
   const asked: string[] = [];
   const enqueued: SurfaceOutboxEntry[] = [];
-  const batches = [[row], []];
+  const batches = cards === undefined ? [[row], []] : [];
   const outbox: SurfaceOutboxStore = {
+    ...(cards && { cards }),
     enqueue: async (written) => {
       enqueued.push(written);
       return "enqueued";
@@ -220,6 +224,76 @@ async function drain(
     ).length,
   };
 }
+
+describe("a direct message that is up, its words written again", () => {
+  /** What one pass does to it, and how it leaves it. */
+  async function redrawn(
+    t: ReturnType<typeof setup>,
+    { channelOf, ...over }: Partial<SurfaceCardClaim> & { channelOf?: string },
+    withMembers = true,
+  ) {
+    const row = dm(channelOf === undefined ? {} : { channelOf });
+    const claims: SurfaceCardClaim[] = [
+      {
+        ...row,
+        messageTs: "1700000000.000400",
+        rendered: "said:ending.cut_off",
+        uncertainRev: 0,
+        uncertain: false,
+        inherited: false,
+        attempts: 0,
+        ...over,
+        body: { ...row.body, tells: "ending.cut_off", text: "It was merged." },
+      },
+    ];
+    const did: string[] = [];
+    await drain(t, row, withMembers, null, {
+      expireInflight: async () => 0,
+      markDue: async () => 0,
+      claim: async () => claims.splice(0),
+      standing: async () => ({ standing: "over" }),
+      beginSend: async () => new Date(0),
+      finish: async () => did.push("finish"),
+      abandon: async (_claim: unknown, why: string) => did.push(why),
+      defer: async (_claim: unknown, { error }: { error: string | null }) =>
+        did.push(`later: ${error}`),
+    } as unknown as SurfaceOutboxStore["cards"]);
+    return { did, edits: t.slack.updates.map(({ channelId }) => channelId) };
+  }
+
+  test("changes for a reader who is in its private channel, as Slack says then", async () => {
+    const t = setup();
+    expect(await redrawn(t, { channelOf: t.inside.id })).toEqual({
+      did: ["finish"],
+      edits: ["D0ADMIN"],
+    });
+    expect((await redrawn(setup(), {})).did).toEqual(["finish"]);
+  });
+
+  test("stays as it is for one who is not, or may not be told of it", async () => {
+    const t = setup();
+    const left = { did: ["reader_gone"], edits: [] };
+    expect(await redrawn(t, { channelOf: t.outside.id })).toEqual(left);
+    expect(
+      await redrawn(t, { channelOf: t.inside.id, detached: true }),
+    ).toEqual(left);
+    expect(await redrawn(t, { detached: true })).toEqual(left);
+  });
+
+  test("waits while Slack does not say, and is given up as it is", async () => {
+    const t = setup({ rateLimit: { retryAfter: "2" } });
+    const channelOf = t.inside.id;
+    expect(await redrawn(t, { channelOf })).toEqual({
+      did: ["later: member_unconfirmed"],
+      edits: [],
+    });
+    const attempts = SLACK_CARD_SETTLE_TIMING.maxAttempts - 1;
+    expect(await redrawn(t, { channelOf, attempts })).toEqual({
+      did: ["member_unconfirmed"],
+      edits: [],
+    });
+  });
+});
 
 describe("an approval wait's DM that carries its private channel", () => {
   test("a cold list is read from Slack before the send, and a member is sent the DM", async () => {

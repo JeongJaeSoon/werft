@@ -2535,6 +2535,7 @@ describe("WorkerHost the scheduler asks to stop while it owes the last turn a ch
 });
 
 describe("WorkerHost with a repository's start servers running", () => {
+  const UNKILLABLE = "no signal ends it";
   /**
    * Background shells by command, one process each. The engine's stop ends a
    * shell and its process; a signal ends any process.
@@ -2568,7 +2569,9 @@ describe("WorkerHost with a repository's start servers running", () => {
       signal: (pids) => {
         signals.push(...pids);
         live = live.filter((s) => !pids.includes(s.pid));
-        others = others.filter((s) => !pids.includes(s.pid));
+        others = others.filter(
+          (s) => !pids.includes(s.pid) || s.command === UNKILLABLE,
+        );
       },
       exited: async () => true,
       running: [],
@@ -2716,6 +2719,45 @@ describe("WorkerHost with a repository's start servers running", () => {
     expect(gateway.finalized[1]?.terminal.status).toBe("completed");
     // Told again with every beat, it stops nothing twice.
     expect(notices(gateway)).toHaveLength(1);
+    host.drain("the test is over");
+    await loop;
+  });
+
+  test("what no signal ends is signalled again with the next beats, and said to be stopped once", async () => {
+    const work = shells();
+    work.orphan(UNKILLABLE);
+    const gateway = new FakeWorkerGateway();
+    const { host, runtime } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "await-input" },
+        { type: "await-input" },
+      ],
+      {
+        gateway,
+        engines: work.engines,
+        wrapRun: work.wrapRun,
+        timeouts: { heartbeatIntervalMs: 10, idleTimeoutMs: 60_000 },
+        outsideTurnCheckpoint: {
+          idleBackgroundGraceMs: 60_000,
+          stopSignalWaitMs: 30,
+        },
+      },
+    );
+    gateway.enqueue("run it in the background");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+    gateway.enqueue("and something else");
+    await eventually(() => runtime.inputs.length === 2);
+
+    gateway.stopWorkOf = ["1"];
+    // SIGTERM and SIGKILL, three times over.
+    await eventually(() => work.signals.length >= 6);
+    expect(notices(gateway)).toMatchObject([
+      { commands: [UNKILLABLE], reason: "asker_gone" },
+    ]);
+    gateway.stopWorkOf = undefined;
     host.drain("the test is over");
     await loop;
   });

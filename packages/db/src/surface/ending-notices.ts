@@ -3,6 +3,7 @@ import {
   CHECK_ON_GITHUB,
   DEFAULT_USER_LOCALE,
   endingNoticeWithLateWork,
+  SLACK_CHANNEL_THREAD_TS,
 } from "@werft-ai/contracts";
 import {
   APPROVAL_WAIT_DEDUPE_PREFIX,
@@ -17,10 +18,12 @@ import type { Database } from "../queries.ts";
 import { slackApps, slackInstallations, slackOutbox } from "../schema.ts";
 import {
   type AtSaveNotice,
+  askedPost,
   type EndingMessages,
   type EndingNotice,
   type EndingNoticeOf,
   fromToldSession,
+  fromTurns,
   type SessionEndingParts,
   sessionOfEnding,
 } from "../sessions/index.ts";
@@ -37,6 +40,23 @@ export const SESSION_ENDING_KEY_PREFIX = "session_ending:";
 
 const dedupeKeyOf = (receiptId: string, userId: string) =>
   `${SESSION_ENDING_KEY_PREFIX}${receiptId}:told:${userId}`;
+
+/** The private channels Slack is asked of as the message goes or is drawn. */
+const memberOfBody = (
+  userId: string,
+  { memberOf }: Pick<EndingNotice, "memberOf">,
+) =>
+  memberOf === undefined
+    ? {}
+    : {
+        member_of: {
+          user_id: userId,
+          channels: memberOf.map((channel) => ({
+            agent_id: channel.agentId,
+            channel_id: channel.channelId,
+          })),
+        },
+      };
 
 /**
  * The direct message to one person that work of a session they had asked for
@@ -75,17 +95,7 @@ async function enqueueEndingDm(
           ...(notice.urls.length > 0 && { own_links: notice.urls }),
           locale,
           approver_as: notice.as,
-          ...(notice.memberOf === undefined
-            ? {}
-            : {
-                member_of: {
-                  user_id: notice.userId,
-                  channels: notice.memberOf.map((channel) => ({
-                    agent_id: channel.agentId,
-                    channel_id: channel.channelId,
-                  })),
-                },
-              }),
+          ...memberOfBody(notice.userId, notice),
         },
       }),
       channelId: notice.subject.slackUserId,
@@ -176,19 +186,49 @@ async function tellAtSave(
 }
 
 /**
+ * Whether the thread of link `linkId` may be told what kind of work it was:
+ * its members alone read it, or the work was asked for there.
+ */
+async function kindToldIn(
+  tx: Database,
+  endingId: string,
+  linkId: string,
+): Promise<boolean> {
+  if ((await threadTakes(tx, linkId)).inside) return true;
+  const asked = rowsOf(
+    await tx.execute(sql`
+      SELECT 1 ${fromTurns("t")}
+      JOIN session_endings e ON e.turn_id = t.id
+      JOIN session_links l ON l.session_id = t.session_id
+      CROSS JOIN LATERAL (SELECT ${askedPost(sql`t`)} AS ref) post
+      WHERE e.receipt_id = ${endingId}::uuid AND l.id = ${linkId}::uuid
+        AND post.ref->>'channel_id' = l.channel_id
+        AND l.thread_id IN (${SLACK_CHANNEL_THREAD_TS}::text,
+          coalesce(post.ref->>'thread_ts', post.ref->>'ts'))`),
+  );
+  return asked.length > 0;
+}
+
+/**
  * Its thread's line and its direct messages keep their words but for what
  * nobody could confirm; a post Slack has is drawn again from its row. Who
- * could not see the session was told nothing of what the work was, and hears
- * nothing of it now.
+ * cannot see the session, as it was told or now, hears nothing of it.
  */
 const cameOut: SessionEndingParts["cameOut"] = async (
   tx,
   endingId,
   { tools, all },
+  reader,
 ) => {
   const o = slackOutbox;
   const rows = await tx
-    .select({ id: o.id, body: o.body, kind: o.kind })
+    .select({
+      id: o.id,
+      body: o.body,
+      kind: o.kind,
+      dedupeKey: o.dedupeKey,
+      linkId: o.sessionLinkId,
+    })
     .from(o)
     .where(
       and(
@@ -205,17 +245,26 @@ const cameOut: SessionEndingParts["cameOut"] = async (
       ),
     )
     .for("update");
-  for (const { id, body, kind } of rows) {
+  for (const { id, body, kind, dedupeKey, linkId } of rows) {
     const locale = body.locale ?? DEFAULT_USER_LOCALE;
-    const text =
-      kind === "approval_dm"
-        ? endingNoticeWithLateWork(locale, body.text, all)
-        : waitsAtSaveWithLateWork(locale, body.text, tools);
+    const dm = kind === "approval_dm";
+    const text = dm
+      ? endingNoticeWithLateWork(locale, body.text, all)
+      : waitsAtSaveWithLateWork(locale, body.text, tools);
     if (text === body.text) continue;
+    const userId = dm ? (dedupeKey.split(":")[3] ?? "") : null;
+    const reads = userId === null ? {} : await reader(userId);
+    if (reads === null) continue;
+    if (
+      userId === null &&
+      (linkId === null || !(await kindToldIn(tx, endingId, linkId)))
+    ) {
+      continue;
+    }
     await tx
       .update(o)
       .set({
-        body: { ...body, text },
+        body: { ...body, text, ...memberOfBody(userId ?? "", reads) },
         // No notice's own mark (`saidMark`): its post shows other words.
         settleRendered: sql`CASE WHEN ${o.status} = 'pending' AND ${o.claimToken} IS NULL THEN ${o.settleRendered} ELSE 'said:' END`,
         settleState: sql`nullif(${o.settleState}, 'settled')`,

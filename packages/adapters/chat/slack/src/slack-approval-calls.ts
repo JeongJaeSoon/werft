@@ -8,6 +8,7 @@ import {
   type ChannelMembership,
   type DeliveryOutcome,
   type SurfaceApprovalCalls,
+  type SurfaceOutboxBody,
   type SurfaceOutboxWriter,
 } from "@werft-ai/platform";
 import { publicChannelsOf } from "./channel-read-audience.ts";
@@ -33,6 +34,45 @@ export function createSlackApprovalCalls(deps: {
   slack: Pick<SlackBotApi, "channelPlace">;
   botToken: (workspaceId: string, slackAppId: string) => Promise<string | null>;
 }) {
+  const answersOf = (
+    workspaceId: string,
+    asked: readonly InChannel[],
+    onWait: (seconds: number) => void = () => {},
+  ): Promise<ChannelMembership[]> =>
+    Promise.all(
+      asked.map(
+        async (question) =>
+          (await deps.members?.membership(
+            { workspaceId, ...question },
+            onWait,
+          )) ?? "unconfirmed",
+      ),
+    );
+
+  const channelsOf = ({
+    channels,
+    user_id,
+  }: NonNullable<SurfaceOutboxBody["member_of"]>): InChannel[] =>
+    channels.map(({ agent_id, channel_id }) => ({
+      agentId: agent_id,
+      channelId: channel_id,
+      userId: user_id,
+    }));
+
+  /** As `notMember`, of a message that is up and about to change. */
+  const mayRead = async ({
+    workspaceId,
+    body: { member_of },
+  }: {
+    workspaceId: string;
+    body: SurfaceOutboxBody;
+  }): Promise<"yes" | "no" | "unknown"> => {
+    if (member_of === undefined) return "yes";
+    const answers = await answersOf(workspaceId, channelsOf(member_of));
+    if (answers.includes("not_member")) return "no";
+    return answers.includes("unconfirmed") ? "unknown" : "yes";
+  };
+
   // Each person's place in a channel as Slack says now, and the try to make
   // later while it does not; null once none is left.
   const membership = async (
@@ -43,14 +83,8 @@ export function createSlackApprovalCalls(deps: {
     later: DeliveryOutcome | null;
   }> => {
     const waits: number[] = [];
-    const answers = await Promise.all(
-      asked.map(
-        async (question) =>
-          (await deps.members?.membership(
-            { workspaceId: row.workspaceId, ...question },
-            (seconds) => waits.push(seconds),
-          )) ?? "unconfirmed",
-      ),
+    const answers = await answersOf(row.workspaceId, asked, (seconds) =>
+      waits.push(seconds),
     );
     return {
       answers,
@@ -80,14 +114,7 @@ export function createSlackApprovalCalls(deps: {
   ): Promise<DeliveryOutcome | null> => {
     const asked = input.row.body.member_of;
     if (asked === undefined) return null;
-    const { answers, later } = await membership(
-      input,
-      asked.channels.map((channel) => ({
-        agentId: channel.agent_id,
-        channelId: channel.channel_id,
-        userId: asked.user_id,
-      })),
-    );
+    const { answers, later } = await membership(input, channelsOf(asked));
     if (answers.includes("not_member")) {
       return { kind: "failed", code: "not_member" };
     }
@@ -208,5 +235,5 @@ export function createSlackApprovalCalls(deps: {
     return outcome;
   };
 
-  return { notMember, namingChannel, call };
+  return { notMember, mayRead, namingChannel, call };
 }
