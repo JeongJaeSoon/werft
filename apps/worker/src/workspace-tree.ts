@@ -1,4 +1,5 @@
 import { chmod, lstat, readdir, rm } from "node:fs/promises";
+import { join } from "node:path";
 
 const SLASH = Buffer.of(0x2f);
 
@@ -21,6 +22,19 @@ export async function entriesIn(
     raw,
     path: childOf(directory, raw),
   }));
+}
+
+export async function bytesUnder(path: string): Promise<number> {
+  let total = 0;
+  const entries = await readdir(path, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    const child = join(path, entry.name);
+    if (entry.isDirectory()) total += await bytesUnder(child);
+    else if (entry.isFile()) {
+      total += (await lstat(child).catch(() => null))?.size ?? 0;
+    }
+  }
+  return total;
 }
 
 /** Removes `path` and everything under it, whatever modes were left on it. */

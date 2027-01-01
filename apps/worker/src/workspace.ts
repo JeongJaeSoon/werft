@@ -50,8 +50,10 @@ import {
   writeLocalExcludes,
 } from "./local-workspace.ts";
 import { messageOf } from "./message-of.ts";
+import { unmarkNewFiles } from "./new-files.ts";
 import { askOriginForMissing, mayLackContents } from "./promisor-remotes.ts";
 import {
+  bytesUnder,
   childOf,
   entriesIn,
   isDiskFull,
@@ -143,19 +145,6 @@ export class AttachLimitError extends Error {
   }
 }
 
-async function bytesUnder(path: string): Promise<number> {
-  let total = 0;
-  const entries = await readdir(path, { withFileTypes: true }).catch(() => []);
-  for (const entry of entries) {
-    const child = join(path, entry.name);
-    if (entry.isDirectory()) total += await bytesUnder(child);
-    else if (entry.isFile()) {
-      total += (await lstat(child).catch(() => null))?.size ?? 0;
-    }
-  }
-  return total;
-}
-
 export {
   COMMITTED_INSTRUCTIONS_MAX_BYTES,
   type CommittedInstructions,
@@ -229,6 +218,11 @@ export type Git = (
 export class GitWorkspace implements WorkspacePreparer {
   private instructions: PinnedInstructions = NOTHING_PINNED;
   private cloned: string | null = null;
+  /**
+   * Whether the index may hold the marks a checkpoint without a repository
+   * leaves. Once they are gone, a `git add -N` is the session's own.
+   */
+  private marked = false;
 
   constructor(
     private readonly root: string,
@@ -418,6 +412,8 @@ export class GitWorkspace implements WorkspacePreparer {
     const attached: string[] = [];
     const failed: string[] = [];
     const commits = new Map<string, string>();
+    // Again after a restore, which brings the marks back.
+    this.marked = input.descriptor.repository === null;
     for (const repository of input.descriptor.additional_repositories ?? []) {
       try {
         commits.set(
@@ -576,10 +572,11 @@ export class GitWorkspace implements WorkspacePreparer {
     { id, url, branch }: AdditionalWorkspaceRepository,
     signal: AbortSignal,
   ): Promise<string> {
-    const git: Git = (args) =>
+    const git = (args: string[], input?: string) =>
       runPreparingGit(args, {
         cwd: this.root,
         egressTraceId: this.egressTraceId(),
+        input,
         network: null,
         overrides: [],
         redact: redactor(url, splitSecret(url).secret),
@@ -598,6 +595,8 @@ export class GitWorkspace implements WorkspacePreparer {
       `refs/remotes/${id}/${branch}^{commit}`,
     ]);
     await check(Promise.resolve(head), "rev-parse");
+    // The attach stands without it, and the next one or worker tries again.
+    if (this.marked) this.marked = !(await unmarkNewFiles(git));
     return head.stdout.trim();
   }
 
@@ -623,6 +622,7 @@ export class GitWorkspace implements WorkspacePreparer {
     signal: AbortSignal;
   }): Promise<WorkspacePlan["action"]> {
     this.instructions = NOTHING_PINNED;
+    this.marked = true;
     if (input.restore !== null) return this.restored();
     const neutralized: Array<[string, string]> = [];
     const git = this.offlineGit(neutralized, input.signal);
@@ -1278,7 +1278,7 @@ function gitEnvironment(
 export type GitRunOptions = {
   cwd: string;
   /** Written to git's stdin; unset, git reads nothing. */
-  input?: string;
+  input?: string | undefined;
   /** For tests; otherwise set by whether git may reach the network. */
   deadlineMs?: number;
   /**

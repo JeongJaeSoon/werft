@@ -6,7 +6,15 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readlink,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -38,7 +46,10 @@ import { SessionCheckpoints } from "./session-checkpoints.ts";
 import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
 import { releaseReason } from "./worker-host-types.ts";
 import { AttachLimitError, GitWorkspace } from "./workspace.ts";
-import { DEFAULT_WORKSPACE_CAPTURE_LIMITS } from "./workspace-capture.ts";
+import {
+  captureWorkspace,
+  DEFAULT_WORKSPACE_CAPTURE_LIMITS,
+} from "./workspace-capture.ts";
 
 // Each test starts dozens of git processes, slow on a busy machine.
 setDefaultTimeout(60_000);
@@ -144,6 +155,8 @@ type Saved = {
 type Settings = {
   /** Whether the server asks for light checkpoints. */
   light?: boolean;
+  /** Saves as the release before did, its marks in the workspace's index. */
+  marking?: boolean;
   maxBundleBytes?: number;
 };
 
@@ -158,7 +171,7 @@ class Worker {
 
   constructor(
     descriptor: WorkspaceDescriptor,
-    { light = true, maxBundleBytes }: Settings,
+    { light = true, marking = false, maxBundleBytes }: Settings,
     private readonly from?: Saved,
   ) {
     this.#objects = from?.objects ?? createMemoryCheckpointObjectStore();
@@ -206,6 +219,10 @@ class Worker {
       objects: this.#objects,
       workspaceRoot: workspace,
       instructionFiles: [],
+      ...(marking && {
+        captureWorkspace: (input) =>
+          captureWorkspace({ ...input, markNewFiles: true }),
+      }),
       ...(maxBundleBytes !== undefined && {
         limits: { ...DEFAULT_WORKSPACE_CAPTURE_LIMITS, maxBundleBytes },
       }),
@@ -329,6 +346,7 @@ class Worker {
 async function acceptedByServer(
   { workspace: saved }: CheckpointManifest,
   objects: MemoryCheckpointObjectStore,
+  count = {},
 ) {
   const at = await mkdtemp(join(scratch, "verify-"));
   const links = await Promise.all(
@@ -347,8 +365,10 @@ async function acceptedByServer(
     commit: saved.gitCommit,
     ...(saved.remoteBase && { needs: saved.remoteBase.needs }),
     ...(saved.sources && { sources: saved.sources }),
+    ...count,
   });
   expect(verdict).toMatchObject({ status: "restorable" });
+  return verdict;
 }
 
 async function session(
@@ -977,4 +997,166 @@ describe("a session that attached repositories while it ran", () => {
       expect((await later.save()).manifest.workspace.remoteBase).toBeDefined();
     },
   );
+});
+
+describe("the new files of a session that attached a repository", () => {
+  const status = () =>
+    inWorkspace("status", "--porcelain", "--untracked-files=all");
+  const NEW = {
+    "before.txt": "made before the repository came\n",
+    "empty.txt": "",
+    "deep/er/new.txt": "in a folder of its own\n",
+    "app/beside.txt": "beside the repository's files\n",
+    "이름 둘.txt": "a name with a space\n",
+  };
+  const contents = async () =>
+    Object.fromEntries(
+      await Promise.all(
+        Object.keys(NEW).map(async (path) => [path, await read(path)]),
+      ),
+    );
+  /** New files of every kind, one saved before `app` was attached. */
+  const unfinished = async (worker: Worker) => {
+    await writeFile(join(workspace, "before.txt"), NEW["before.txt"]);
+    await worker.save();
+    await worker.attach("app");
+    await inWorkspace("switch", "--quiet", "--create", "work", "app/main");
+    for (const [path, text] of Object.entries(NEW)) {
+      await mkdir(join(workspace, path, ".."), { recursive: true });
+      await writeFile(join(workspace, path), text);
+    }
+    await symlink("before.txt", join(workspace, "link"));
+    await writeFile(join(workspace, "added.txt"), "added\n");
+    await inWorkspace("add", "added.txt");
+    await writeFile(join(workspace, "app/small.txt"), "staged\n");
+    await inWorkspace("add", "app/small.txt");
+    await writeFile(join(workspace, "app/small.txt"), "edited since\n");
+    await rm(join(workspace, "app/large.txt"));
+  };
+  const UNFINISHED = [
+    " D app/large.txt",
+    "MM app/small.txt",
+    "A  added.txt",
+    "?? app/beside.txt",
+    "?? before.txt",
+    "?? deep/er/new.txt",
+    "?? empty.txt",
+    "?? link",
+    '?? "\\354\\235\\264\\353\\246\\204 \\353\\221\\230.txt"',
+  ];
+  const expectUnfinished = async () => {
+    const lines = (await status()).split("\n").filter((line) => line !== "");
+    expect(lines.sort()).toEqual([...UNFINISHED].sort());
+    expect(await contents()).toEqual(NEW);
+    expect(await readlink(join(workspace, "link"))).toBe("before.txt");
+    expect(await read("app/small.txt")).toBe("edited since\n");
+    expect(await inWorkspace("show", ":app/small.txt")).toBe("staged\n");
+  };
+
+  test("are as they were after each save and each restore", async () => {
+    let saved = await session(async (worker) => {
+      await unfinished(worker);
+      await expectUnfinished();
+    });
+    await expectUnfinished();
+    const before = await all();
+    for (let round = 0; round < 2; round += 1) {
+      const { worker } = await next(saved);
+      await expectUnfinished();
+      saved = await worker.save();
+      await expectUnfinished();
+      expect(await all()).toEqual(before);
+    }
+  });
+
+  test("are counted with the other changes, and the repository's own files are not", async () => {
+    const { manifest, objects } = await session(unfinished);
+    const verdict = await acceptedByServer(manifest, objects, {
+      diffFrom: { upstream: true },
+    });
+    expect(verdict).toMatchObject({
+      diff: { filesChanged: UNFINISHED.length },
+    });
+  });
+
+  test.each([
+    ["this release", false],
+    ["the release before", true],
+  ])(
+    "are put aside, taken back and left out of a commit after %s saved them",
+    async (_, marking) => {
+      const saved = await session(unfinished, { marking });
+      const { worker } = await next(saved);
+      await expectUnfinished();
+
+      await inWorkspace("stash", "push", "--quiet", "--include-untracked");
+      expect(await status()).toBe("");
+      await next(await worker.save());
+      await inWorkspace("stash", "pop", "--quiet", "--index");
+      await expectUnfinished();
+
+      await inWorkspace("commit", "--quiet", "--all", "-m", "all of it");
+      const committed = await inWorkspace(
+        ...["show", "--format=", "--name-only", "HEAD"],
+      );
+      expect(committed.trim().split("\n").sort()).toEqual([
+        "added.txt",
+        "app/large.txt",
+        "app/small.txt",
+      ]);
+      expect(await contents()).toEqual(NEW);
+    },
+  );
+
+  test("keep the mark the session gave them while its worker lives", async () => {
+    await session(async (worker) => {
+      await worker.attach("app");
+      await writeFile(join(workspace, "meant.txt"), "mine\n");
+      await inWorkspace("add", "--intent-to-add", "meant.txt");
+      await worker.attach("docs");
+      expect(await status()).toBe(" A meant.txt\n");
+      await worker.save();
+      expect(await status()).toBe(" A meant.txt\n");
+    });
+  });
+
+  test("come back where an ignore rule or a repository inside would leave them out", async () => {
+    const saved = await session(async (worker) => {
+      await writeFile(join(workspace, "run.log"), "wanted\n");
+      await worker.save();
+      await writeFile(join(workspace, ".gitignore"), "*.log\n");
+      await worker.attach("app");
+      await writeFile(join(workspace, "other.log"), "left out\n");
+    });
+    await next(saved);
+    expect(await read("run.log")).toBe("wanted\n");
+    expect(await status()).toBe(" A run.log\n?? .gitignore\n");
+
+    await session(async (worker) => {
+      const inside = join(workspace, "inside");
+      await mkdir(inside);
+      await git(inside, "init", "--quiet");
+      await commit(inside, { "a.txt": "a\n" });
+      await inWorkspace("add", "--intent-to-add", "inside");
+      await worker.attach("app");
+      expect(await status()).toBe(" A inside\n");
+      await rm(inside, { force: true, recursive: true });
+      await inWorkspace("rm", "--quiet", "--cached", "inside");
+    });
+  });
+
+  test("a repository is attached while the index is held, and the next attach unmarks them", async () => {
+    await session(async (worker) => {
+      await writeFile(join(workspace, "before.txt"), "one\n");
+      await worker.save();
+      const held = join(workspace, ".git", "index.lock");
+      await writeFile(held, "");
+      await worker.attach("app");
+      await rm(held);
+      expect(await status()).toBe(" A before.txt\n");
+      await worker.attach("docs");
+      expect(await status()).toBe("?? before.txt\n");
+      expect(await read("before.txt")).toBe("one\n");
+    });
+  });
 });

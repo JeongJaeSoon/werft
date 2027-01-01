@@ -217,7 +217,7 @@ export async function resumeSealedVolume(
         ...(current?.pins.pin === undefined
           ? {}
           : { instructions: current.pins.pin }),
-        ...(access ? { origin: access } : { markNewFiles: true }),
+        ...(access ? { origin: access } : { markNewFiles: "apart" }),
         keepBranches: true,
         instructionFiles,
         writeIndex: light,

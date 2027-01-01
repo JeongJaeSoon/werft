@@ -23,6 +23,7 @@ import {
   readGitBundleHeader,
 } from "@werft-ai/runtime-core";
 import { isolatedGit } from "@werft-ai/testkit/git";
+import { LARGE_NEW_FILE_BYTES } from "./new-files.ts";
 import {
   GitOutputLimitError,
   GitResourceLimitError,
@@ -36,7 +37,6 @@ import {
   CHECKPOINT_WORKTREE_REF,
   captureWorkspace,
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
-  LARGE_NEW_FILE_BYTES,
   type WorkspaceCapture,
   workspaceFingerprint,
   workspaceRefusal,

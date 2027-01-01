@@ -173,7 +173,7 @@ When the worker goes away or storage does not answer, the turn ends as `failed` 
   Files in the home folder and `/tmp`, running programs, and changes made after the last checkpoint do not come back. Keep files in the working folder, and push important work.
 </Callout>
 
-- **What comes back**: commits and branches the session made, uncommitted changes, stashes and untracked files. Files that `.gitignore` leaves out and untracked symbolic links do not.
+- **What comes back**: commits and branches the session made, uncommitted changes, stashes and untracked files. Files that `.gitignore` leaves out and untracked symbolic links do not. In a session that attached a repository midway, a file only marked with `git add -N` comes back untracked, with its contents unchanged.
 - **The repositories must be readable.** History is not saved but downloaded again, so when the agent cannot read even one of them, the session stops and says so. The saved work stays.
 - **When a force push removed commits from the remote**, the session's commits are moved onto the current branch. Their IDs change and signatures are lost. After a conflict, commits on other branches and stashes may not come back.
 - **Work inside a submodule** is saved only once it is pushed as a branch or tag in that submodule too. Uncommitted changes, commits missing from its remote, a newly added submodule, or a repository cloned separately in the working folder stop the save, and the session screen and thread say which.
