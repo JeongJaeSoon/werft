@@ -2,6 +2,7 @@ import {
   CUT_OFF_TURN_REASONS,
   checkpointBlockReasonSchema,
   type EndingCause,
+  type LateWork,
   parseSessionId,
   type UnconfirmedWork,
 } from "@werft-ai/contracts";
@@ -49,6 +50,7 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
+import { LATE_WORK_OF_TOOL } from "./github-call-ends.ts";
 import { sessionAlias } from "./session-fragments.ts";
 import { silentSince } from "./silent-worker.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
@@ -103,6 +105,11 @@ export async function recordEnding(
 /** The session the ending `receiptId` ended. */
 export const sessionOfEnding = (receiptId: SQL) =>
   sql`(SELECT se.session_id FROM session_endings se WHERE se.receipt_id = ${receiptId})`;
+
+/** The place in its session of the turn the ending `receiptId` is of. */
+export const turnOfEnding = (receiptId: SQL) =>
+  sql`(SELECT gt.sequence FROM session_endings se
+    JOIN turns gt ON gt.id = se.turn_id WHERE se.receipt_id = ${receiptId})`;
 
 /** The endings whose pushes GitHub is asked about, and what it said. */
 export function createPostgresSessionEndingReadStore(
@@ -211,6 +218,23 @@ const isUnconfirmed = (item: EndingWork) =>
 /** Of an ending's work, what is left unconfirmed. */
 export const unconfirmedOf = (work: readonly EndingWork[] | null) =>
   (work ?? []).filter(isUnconfirmed);
+
+/** What of the work was confirmed once its people were told it was not, if any. */
+export function lateWorkOf(
+  work: readonly EndingWork[] | null,
+): LateWork | undefined {
+  const came_out = (work ?? []).flatMap((item): LateWork["came_out"] => {
+    if (item.kind !== "tool" || item.requestIds === undefined) return [];
+    const name = LATE_WORK_OF_TOOL[item.tool];
+    return name !== undefined &&
+      (item.outcome === "done" || item.outcome === "not_done")
+      ? [{ work: name, result: item.outcome }]
+      : [];
+  });
+  return came_out.length === 0
+    ? undefined
+    : { came_out, left: unconfirmedOf(work).length > 0 };
+}
 
 /** And what was confirmed as done. */
 export const confirmedOf = (work: readonly EndingWork[] | null) =>
@@ -526,7 +550,16 @@ export function createPostgresEndingNoticeStore(
             agentName:
               ofAgent !== null && named.has(ofAgent) ? row.agentName : null,
             session: sees ? { title } : null,
-            workKinds: unseen ? kindsOf(unconfirmedOf(work)) : [],
+            workKinds: unseen
+              ? kindsOf(
+                  (work ?? []).filter(
+                    (item) =>
+                      isUnconfirmed(item) ||
+                      (item.kind === "tool" && item.requestIds !== undefined),
+                  ),
+                )
+              : [],
+            late: sees ? lateWorkOf(work) : undefined,
           };
         },
       );

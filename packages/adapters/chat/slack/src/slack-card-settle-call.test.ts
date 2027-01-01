@@ -31,9 +31,14 @@ const claimOf = (channelId: string): SurfaceCardClaim => ({
 });
 
 /** What one pass over the call does to its message, and how it leaves it. */
-async function settleWith(channelId: string, waits: boolean) {
+async function settleWith(
+  channelId: string,
+  waits: boolean,
+  more: Partial<SurfaceCardClaim["body"]> = {},
+) {
   const calls: unknown[][] = [];
-  const batches = [[claimOf(channelId)], []];
+  const claim = claimOf(channelId);
+  const batches = [[{ ...claim, body: { ...claim.body, ...more } }], []];
   const did = async (name: string, input?: unknown) => {
     calls.push([name, input]);
     return true;
@@ -73,6 +78,16 @@ test("a call is left as it is while its request waits", async () => {
   for (const channelId of ["C0ROOM1", "U0ADMIN"]) {
     expect(await settleWith(channelId, true)).toEqual([["skip", undefined]]);
   }
+});
+
+test("a DM on a private channel's work is left to a pass that can ask who is in it", async () => {
+  const member_of = {
+    user_id: crypto.randomUUID(),
+    channels: [{ agent_id: crypto.randomUUID(), channel_id: "C0ROOM1" }],
+  };
+  expect(await settleWith("U0ADMIN", false, { member_of })).toEqual([
+    ["defer", undefined],
+  ]);
 });
 
 test("once the request waits no more the thread's call is taken down, and a DM says no answer is needed, with no button", async () => {

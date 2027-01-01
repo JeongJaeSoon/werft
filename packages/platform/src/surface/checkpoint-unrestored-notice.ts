@@ -61,7 +61,7 @@ const COPY: Record<UserLocale, (list: string) => string> = {
     `The workspace was brought back from its checkpoint without the paths .gitignore leaves out or symbolic links git does not track. Make them again if they are needed: ${list}. The agent was told the same.`,
 };
 
-/** One post per attempt that stopped background work to hand its slot on. */
+/** One post per attempt whose background work stopped before it ended. */
 export function seatStopDedupeKey(
   workspaceId: string,
   sessionId: string,
@@ -82,6 +82,19 @@ export function seatStopNoticeText(
   locale: UserLocale | null | undefined,
 ): string {
   return SEAT_STOP[locale ?? DEFAULT_USER_LOCALE];
+}
+
+// As the web says it (`session.event.backgroundTasksStopped.workerGone`).
+const BACKGROUND_LOST: Record<UserLocale, string> = {
+  ko: "배경 작업이 끝나기 전에 멈췄습니다. 다시 필요하면 띄워 달라고 요청해 주세요.",
+  ja: "バックグラウンド作業は終わる前に止まりました。まだ必要な場合は、もう一度起動するよう依頼してください。",
+  en: "The background work stopped before it finished. Ask the agent to start it again if you still need it.",
+};
+
+export function backgroundLostNoticeText(
+  locale: UserLocale | null | undefined,
+): string {
+  return BACKGROUND_LOST[locale ?? DEFAULT_USER_LOCALE];
 }
 
 export function checkpointUnrestoredNoticeText(

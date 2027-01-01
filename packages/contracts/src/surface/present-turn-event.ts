@@ -21,6 +21,7 @@ import {
   replacedBaseOf,
   stashLeftOutOf,
   stoppedBackgroundCommands,
+  stoppedEarly,
   stoppedForSeatHandover,
   stoppedForWorkerChange,
   stoppedWithTurn,
@@ -153,6 +154,7 @@ export type TurnEventMessageKey =
   | "session.event.backgroundTasksStopped.seatHandover"
   | "session.event.backgroundTasksStopped.turnInterrupt"
   | "session.event.backgroundTasksStopped.workerChange"
+  | "session.event.backgroundTasksStopped.workerGone"
   | "session.event.catalogMcpSkipped"
   | "session.event.lookAroundInterjected"
   | "session.event.noApprover"
@@ -893,6 +895,12 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
       return {
         label,
         summary: [message("session.event.continuedFromSave", { savedAt })],
+      };
+    }
+    if (stoppedEarly(data)) {
+      return {
+        label,
+        summary: [message("session.event.backgroundTasksStopped.workerGone")],
       };
     }
     const stopped = stoppedBackgroundCommands(data);

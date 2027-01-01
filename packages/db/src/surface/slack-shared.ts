@@ -1,4 +1,6 @@
+import { SURFACE_CARD_SETTLE_WINDOW_MS } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { slackOutbox } from "../schema.ts";
 
 export type Raw = Record<string, unknown>;
 
@@ -10,6 +12,27 @@ export const released = { claimToken: null, leaseExpiresAt: null } as const;
 /** What is kept of a post still up whose row was written again: what it shows. */
 export const saidMark = (row: SQL) =>
   sql`('said:' || coalesce(${row}.body ->> 'tells', ''))`;
+
+/**
+ * For a write that changes what a post says: a draw under way may have read
+ * the row before it, so its edit is taken as uncertain and the post is drawn
+ * again a window later. Without `settleNextAt` it is claimed again at once,
+ * over and over, until the window has passed.
+ */
+export const outdatesDraw = () => {
+  const o = slackOutbox;
+  const drawing = sql`${o.settleClaimToken} IS NOT NULL`;
+  return {
+    settleUncertainRev: sql`${o.settleUncertainRev} + CASE WHEN ${drawing} THEN 1 ELSE 0 END`,
+    settleUncertainLatestAt: sql`CASE WHEN ${drawing}
+      THEN greatest(${o.settleUncertainLatestAt}, now())
+      ELSE ${o.settleUncertainLatestAt} END`,
+    settleNextAt: sql`CASE WHEN ${drawing}
+      THEN greatest(${o.settleNextAt},
+        greatest(${o.settleUncertainLatestAt}, now()) + ${ms(SURFACE_CARD_SETTLE_WINDOW_MS)})
+      ELSE ${o.settleNextAt} END`,
+  };
+};
 
 /**
  * A row that names what it tells (`body.tells`) in a post of its own: one its
