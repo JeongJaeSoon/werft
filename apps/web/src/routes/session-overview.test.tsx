@@ -440,7 +440,7 @@ describe("the owner sessions table's status", () => {
     expect(classes(extra)).toEqual(["text-subtle-foreground"]);
   });
 
-  test("the phone's line: its parts 8px apart, the dots their own parts and hidden from screen readers", async () => {
+  test("the phone's line: its parts 4px apart, the dots their own parts and hidden from screen readers", async () => {
     const session = summary({
       title: "요청자 있음",
       status: "failed",
@@ -452,7 +452,7 @@ describe("the owner sessions table's status", () => {
     show([session]);
     const line = phoneLine(await rowOf(session));
     const parts = line?.firstElementChild as HTMLElement;
-    expect(classes(parts)).toContain("gap-2");
+    expect(classes(parts)).toContain("gap-1");
     // One line, with the start as its last part.
     expect(line?.children).toHaveLength(1);
     expect(parts.querySelector("time")?.getAttribute("datetime")).toBe(
