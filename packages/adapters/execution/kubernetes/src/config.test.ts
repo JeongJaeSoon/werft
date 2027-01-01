@@ -421,6 +421,8 @@ describe("docker sessions", () => {
   const IMAGE = `registry.example/werft-docker@sha256:${"a".repeat(64)}`;
   const DOCKER = {
     ...BASE,
+    EXECUTION_K8S_DOCKER_GATE_TARGETS:
+      "api=werft-api:3000 internal=werft-api-internal:3200",
     EXECUTION_K8S_DOCKER_IMAGE: IMAGE,
     EXECUTION_K8S_DOCKER_NAMESPACE: "agents-docker",
     EXECUTION_K8S_DOCKER_POLICY_DIGEST: "digest-1",
@@ -443,6 +445,10 @@ describe("docker sessions", () => {
     expect(read(DOCKER).docker).toEqual({
       cpus: 1,
       diskBytes: 8192 * 1024 * 1024,
+      gateTargets: [
+        { host: "werft-api", name: "api", port: 3000 },
+        { host: "werft-api-internal", name: "internal", port: 3200 },
+      ],
       image: IMAGE,
       memoryBytes: 2048 * 1024 * 1024,
       namespace: "agents-docker",
@@ -481,6 +487,16 @@ describe("docker sessions", () => {
       "no policy digest",
       { EXECUTION_K8S_DOCKER_POLICY_DIGEST: undefined },
       "EXECUTION_K8S_DOCKER_POLICY_DIGEST is required",
+    ],
+    [
+      "no Services for the check to try",
+      { EXECUTION_K8S_DOCKER_GATE_TARGETS: undefined },
+      "EXECUTION_K8S_DOCKER_GATE_TARGETS is required",
+    ],
+    [
+      "a Service for the check without a port",
+      { EXECUTION_K8S_DOCKER_GATE_TARGETS: "api=werft-api:3000 db=postgres" },
+      "EXECUTION_K8S_DOCKER_GATE_TARGETS db=postgres is not <name>=<Service>:<port>",
     ],
     [
       "no start script ConfigMap",

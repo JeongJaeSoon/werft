@@ -103,9 +103,12 @@ function world(
     inPrivate?: readonly string[];
     /** Flags Slack's list answer sets on a channel, by its name. */
     flags?: Record<string, object>;
+    /** Connected public channels, by id, that Slack no longer finds. */
+    deleted?: readonly string[];
   } = {},
 ) {
   let clock = NOW.getTime();
+  const notFound: string[] = [];
   const slack = createFakeSlackWebApi();
   const botToken = fakeSlackValue("xoxb");
   slack.apps.set(APP_ID, {
@@ -202,6 +205,10 @@ function world(
     },
     connected: async () =>
       new Set(["general", "dev-private"].map((name) => idOf(name))),
+    notFound: async (_workspace, _agent, channelId) => {
+      notFound.push(channelId);
+      return options.deleted?.includes(channelId) ?? false;
+    },
     cache,
     ...(options.tokenRevoked ? { tokenRevoked: options.tokenRevoked } : {}),
   });
@@ -220,6 +227,7 @@ function world(
     lookup: (ids: string[], caller: Caller = admin) =>
       service.lookupSlackChannels(caller, AGENT, { ids }),
     cache,
+    notFound,
     listCalls,
     search: (q: string, more: Partial<SearchSlackChannelsQuery> = {}) =>
       service.searchSlackChannels(admin, AGENT, query(q, more)),
@@ -920,6 +928,28 @@ describe("searching an agent's Slack channels", () => {
         { id: ids[1], name: "unknown", state: "unknown" },
       ] as never);
     });
+
+    test("a connected channel Slack no longer finds is said to be deleted; another id it does not find is only unknown", async () => {
+      const w = world({
+        slackError: "channel_not_found",
+        deleted: ["C0DELETED"],
+      });
+      const unknown = { name: "unknown", state: "unknown" } as const;
+      expect((await w.lookup(["C0DELETED", "C0NEVER"])).items).toEqual([
+        { id: "C0DELETED", ...unknown, deleted: true },
+        { id: "C0NEVER", ...unknown },
+      ]);
+    });
+
+    test.each(["internal_error", "missing_scope"])(
+      "a channel Slack answers %s for is neither deleted nor archived",
+      async (code) => {
+        const w = world({ slackError: code, deleted: ["C0DELETED"] });
+        const said = await w.lookup(["C0DELETED"]).catch((error) => error);
+        expect(JSON.stringify(said)).not.toMatch(/"deleted"|"archived"/);
+        expect(w.notFound).toHaveLength(0);
+      },
+    );
 
     test("a channel Slack sends without is_private is named as a private one is", async () => {
       const w = world({ unflagged: ["general"] });

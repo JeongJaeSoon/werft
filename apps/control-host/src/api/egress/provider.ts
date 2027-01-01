@@ -6,17 +6,16 @@ import {
   WorkerGatewayError,
 } from "@werft-ai/platform";
 import { isWireValue } from "@werft-ai/system";
-import { z } from "zod";
 import type { EgressAuthorizerDeps, ProviderLineAsker } from "./deps.ts";
 import {
   countOf,
   EGRESS_ASK_AGAIN_HEADER,
   EGRESS_BUDGET_WAIT_HEADER,
-  EGRESS_EXCHANGE_ID_HEADER,
   EGRESS_LINE_CALLER_WAITS,
   EGRESS_LINE_CALLER_WAITS_HEADER,
   EGRESS_PROVIDER_LINE_HEADER,
   EGRESS_UNCACHED_REQUEST_BYTES_HEADER,
+  exchangeIdOf,
   proxyKeepsTo,
   REGISTERED_UPSTREAM_ROUTES,
 } from "./headers.ts";
@@ -53,13 +52,10 @@ export async function authorizeProvider(
   },
   request: Request,
 ) {
-  const exchangeId = z
-    .uuid()
-    .safeParse(request.headers.get(EGRESS_EXCHANGE_ID_HEADER));
+  const exchangeId = exchangeIdOf(request);
   const lineOf =
-    exchangeId.success &&
     request.headers.get(EGRESS_PROVIDER_LINE_HEADER) !== null
-      ? exchangeId.data
+      ? exchangeId
       : undefined;
   // The grade the call stands in, on its grant: a proxy that reads it
   // keeps the provider's 429 from the engine and asks the call again.
@@ -100,7 +96,7 @@ export async function authorizeProvider(
   }
   const called = await deps.gateway.authorizeMeteredCallEgress({
     token: body.token,
-    exchange_id: exchangeId.success ? exchangeId.data : undefined,
+    exchange_id: exchangeId,
     registeredPrivateUpstream: proxyKeepsTo(
       request,
       "registered-private-upstream",

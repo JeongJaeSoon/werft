@@ -459,24 +459,26 @@ describe("an API connection's requests on the authorizer's listener (PGlite)", (
     const { sessionId } = await forwarding();
     const { standIn } = await connected(sessionId, secretKey);
     const serve = listener(recordingLogger().logger, secretKey);
-    const asked = async () => {
-      const answered = await serve(
-        post("/connection-request", {
-          token: WORKER_TOKEN,
-          host: "keys.example.com",
-          port: 443,
-          client: "10.0.3.2",
-          methods: ["GET"],
-          path: "/v1/things",
-          raw_path: "/v1/things",
-          recorded_path: "/v1/things",
-          headers: { authorization: `Bearer ${standIn}` },
-        }),
-      );
+    const asked = async (exchangeId?: string) => {
+      const question = post("/connection-request", {
+        token: WORKER_TOKEN,
+        host: "keys.example.com",
+        port: 443,
+        client: "10.0.3.2",
+        methods: ["GET"],
+        path: "/v1/things",
+        raw_path: "/v1/things",
+        recorded_path: "/v1/things",
+        headers: { authorization: `Bearer ${standIn}` },
+      });
+      if (exchangeId) question.headers.set("x-werft-exchange-id", exchangeId);
+      const answered = await serve(question);
       return ((await answered.json()) as { request_id: string }).request_id;
     };
-    const first = await asked();
-    const second = await asked();
+    // The second is the first asked about again; the third's proxy sends no id.
+    const exchangeId = crypto.randomUUID();
+    const first = await asked(exchangeId);
+    const second = await asked(exchangeId);
     const third = await asked();
     const told = async (requestId: string) => {
       const answered = await serve(
@@ -520,6 +522,9 @@ describe("an API connection's requests on the authorizer's listener (PGlite)", (
     expect(after.get(second)).toMatchObject({ status: 201, endReason: "done" });
     expect(after.get(first)).toMatchObject(open);
     expect(after.get(third)).toMatchObject(open);
+    expect(
+      [first, second, third].map((id) => after.get(id)?.exchangeId),
+    ).toEqual([exchangeId, exchangeId, null]);
   });
 
   test("entries for the address still decide it: an allow keeps its network, a block keeps it closed", async () => {
@@ -776,20 +781,21 @@ describe("a session's own requests to GitHub's API on the authorizer's listener 
       connection: { headers: ["authorization"] },
     });
     const named: string[] = [];
+    const exchangeId = crypto.randomUUID();
     const read = async (authorization: string) => {
-      const response = await serve(
-        post("/connection-request", {
-          token: WORKER_TOKEN,
-          host: "api.github.com",
-          port: 443,
-          client: "10.0.3.2",
-          methods: ["GET"],
-          path: "/repos/acme/app",
-          raw_path: "/repos/acme/app",
-          recorded_path: "/repos/acme/app",
-          headers: { authorization },
-        }),
-      );
+      const question = post("/connection-request", {
+        token: WORKER_TOKEN,
+        host: "api.github.com",
+        port: 443,
+        client: "10.0.3.2",
+        methods: ["GET"],
+        path: "/repos/acme/app",
+        raw_path: "/repos/acme/app",
+        recorded_path: "/repos/acme/app",
+        headers: { authorization },
+      });
+      question.headers.set("x-werft-exchange-id", exchangeId);
+      const response = await serve(question);
       const { request_id, ...answer } = (await response.json()) as {
         request_id?: string;
       };
@@ -817,6 +823,8 @@ describe("a session's own requests to GitHub's API on the authorizer's listener 
     const kept = JSON.stringify([rows, records]);
     expect(kept).not.toContain(appToken);
     expect(kept).not.toContain(pasted);
+
+    expect(rows.map((row) => row.exchangeId)).toEqual([exchangeId, exchangeId]);
 
     // The proxy tells how each ended under the id its answer named.
     expect(named).toEqual(rows.map((row) => row.id));

@@ -14914,9 +14914,9 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/agents/{id}/slack-bindings/{binding_id}",
     operationId: "removeSlackBinding",
     tag: "Agents",
-    summary: "Take a deleted Slack channel off the agent's list",
+    summary: "Take a deleted or archived Slack channel off the agent's list",
     description:
-      "Only for a binding that is `gone`: Slack deleted its channel, or no longer finds it. The binding is revoked and leaves `GET /v1/agents/{id}/slack-bindings`; what the agent answered there and the channel's sessions are kept, read by the same people as before, and posts still waiting to be sent there are cancelled. Any other binding answers 409 REVISION_CONFLICT with `details.reason_code` `not_gone`: set it `off` instead. Taking it off again answers the same id with a null `receipt_id`. If the bot joins the channel after all, the channel is bound anew. Owners and the agent's managers; API keys are refused. Writes a `set_surface_binding` receipt with the reason `removed_from_list`.",
+      "For a binding that is `gone` (Slack deleted its channel, or no longer finds it), and for one whose channel Slack, asked at once, says is archived. The binding is revoked and leaves `GET /v1/agents/{id}/slack-bindings`; what the agent answered there and the channel's sessions are kept, read by the same people as before, and posts still waiting to be sent there are cancelled. Any other binding answers 409 REVISION_CONFLICT with `details.reason_code` `not_gone`: set it `off` instead. When Slack cannot be asked about a binding that is not `gone`, the answer is 503 with `details.reason_code` `slack_unavailable` and nothing changes. Taking it off again answers the same id with a null `receipt_id`. If the bot joins the channel after all, the channel is bound anew. Owners and the agent's managers; API keys are refused. Writes a `set_surface_binding` receipt with the reason `removed_from_list`.",
     auth: "session",
     success: {
       status: 200,
@@ -14964,7 +14964,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Resolve up to 50 Slack channel IDs by name",
     description:
-      "Accepts comma-separated IDs only, with no cursor or full scan. Reads conversations.info concurrently and caches each app and channel for 60 seconds, coalescing concurrent reads. IDs Slack reports as missing or inaccessible return state and name unknown, and so does a private channel the caller is not in now or cannot be confirmed to be in. Transport failures and upstream errors answer 503 without caching; a revoked or invalid bot token answers 409 SLACK_NOT_INSTALLED. Slack rate limits answer 503 with Retry-After. Owners and the agent's managers; the people in its managing team and additional teams too, for the channels the agent is connected to (any other ID is unknown to them).",
+      "Accepts comma-separated IDs only, with no cursor or full scan. Reads conversations.info concurrently and caches each app and channel for 60 seconds, coalescing concurrent reads. `archived` marks a channel Slack says is archived. IDs Slack reports as missing or inaccessible return state and name unknown; `deleted` marks one that is a connected public channel, whose binding becomes `gone`. A name is unknown too for a private channel the caller is not in now or cannot be confirmed to be in. Transport failures and upstream errors answer 503 without caching; a revoked or invalid bot token answers 409 SLACK_NOT_INSTALLED. Slack rate limits answer 503 with Retry-After. Owners and the agent's managers; the people in its managing team and additional teams too, for the channels the agent is connected to (any other ID is unknown to them).",
     auth: "session",
     query: "LookupSlackChannelsQuery",
     success: {
