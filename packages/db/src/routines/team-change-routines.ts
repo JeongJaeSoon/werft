@@ -30,7 +30,7 @@ export const countRoutinesOn = (
 ) => count(db, sql`${onOf(agentId)} ${seenBy(guest)}`);
 
 /** Those a change stopped that no one turned on again, or deleted. */
-export const countRoutinesStoppedByTeam = (
+const countRoutinesStoppedByTeam = (
   db: Database,
   agentId: string,
   guest: boolean,
@@ -46,10 +46,7 @@ export const countRoutinesStoppedByTeam = (
  * The agent's routines that are on, held before its sessions and its row, as
  * a routine's run takes them.
  */
-export async function lockRoutinesOn(
-  tx: Database,
-  agentId: string,
-): Promise<void> {
+async function lockRoutinesOn(tx: Database, agentId: string): Promise<void> {
   await tx.execute(sql`SELECT id ${onOf(agentId)} ORDER BY id FOR UPDATE`);
 }
 
@@ -57,7 +54,7 @@ export async function lockRoutinesOn(
  * Stops the agent's routines, under its row: one being made waits for that row
  * (`insertRoutine`), so none is missed. Answers which.
  */
-export async function stopRoutinesOfTeam(
+async function stopRoutinesOfTeam(
   tx: Database,
   agentId: string,
 ): Promise<string[]> {
@@ -68,6 +65,14 @@ export async function stopRoutinesOfTeam(
       RETURNING id`),
   ).map((row) => row.id);
 }
+
+/** What a change of managing team does with the agent's routines. */
+export const teamChangeRoutines = {
+  countOn: countRoutinesOn,
+  countStopped: countRoutinesStoppedByTeam,
+  lock: lockRoutinesOn,
+  stop: stopRoutinesOfTeam,
+};
 
 /** `RoutineStore.teamChangedAt`. */
 export async function teamChangedAtOf(

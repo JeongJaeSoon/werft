@@ -630,6 +630,19 @@ describe("세션의 주소", () => {
     expect(history.location.href).toBe(address);
   });
 
+  test("에이전트를 읽지 못해도 한 번 그린 세션은 그대로 있다", async () => {
+    renderAt(`/sessions/${ONE}`, {
+      ...routes(conversationOf({}, null)),
+      "GET /v1/agents": () => apiError(403, "FORBIDDEN", "closed"),
+    });
+    const title = await screen.findByRole("heading", {
+      level: 1,
+      name: /결제 테스트 고치기/,
+    });
+    await act(() => Bun.sleep(300));
+    expect(title.isConnected).toBe(true);
+  });
+
   const back = () =>
     waitFor(() => {
       const link = document.querySelector(

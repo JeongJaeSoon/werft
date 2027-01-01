@@ -9558,7 +9558,7 @@ export interface paths {
         };
         /**
          * What changing an agent's managing team would do
-         * @description What `PUT /v1/agents/{id}/managing-team` to the team `team_id` would cut, stop and open now, for whoever may make that change; refused as the change is. Writes nothing and holds nothing: send its `revision` with the change, which is refused when the lists are others by then. `admins` leaves out the new team and its managers, who manage the agent through it. A secret is named with its addresses, never its value. A team that manages the agent already is 409 REVISION_CONFLICT.
+         * @description What `PUT /v1/agents/{id}/managing-team` to the team `team_id` would cut, stop and open now, for whoever may make that change; refused as the change is. Writes nothing and holds nothing: send its `revision` with the change, which is refused when the lists are others by then. `admins` leaves out the new team and its managers, who manage the agent through it. A secret is named with its addresses, never its value. `team_talks` tells whether each team has talked with the agent: a team reads its own conversation alone, and finds it again when it manages the agent again. A team that manages the agent already is 409 REVISION_CONFLICT.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -25521,6 +25521,11 @@ export interface components {
             }[];
             from_team_may_use: boolean;
             memory_file_count: number;
+            /** @description Whether each team has a conversation with the agent that holds a message. Absent for someone who may not read the team's conversation, whatever it holds, and from a server older than the field. */
+            team_talks?: {
+                from: boolean;
+                to: boolean;
+            };
         };
         GetManagingTeamReviewResponse: {
             review: {
@@ -101655,7 +101660,11 @@ export interface operations {
                      *       "additional_teams": [],
                      *       "api_keys": [],
                      *       "from_team_may_use": true,
-                     *       "memory_file_count": 5
+                     *       "memory_file_count": 5,
+                     *       "team_talks": {
+                     *         "from": true,
+                     *         "to": false
+                     *       }
                      *     }
                      */
                     "application/json": components["schemas"]["ManagingTeamChangePreview"];

@@ -165,6 +165,52 @@ describe("담당 팀을 바꾸는 확인 창", () => {
     expect(api.calls.filter((call) => call.method !== "GET")).toEqual([]);
   });
 
+  const EMPTY = "팀 대화는 빈 방에서 시작합니다";
+  const REOPENS = "결제 팀의 지난 팀 대화가 다시 열립니다";
+  const HINT =
+    "재무의 글은 결제 팀에 보이지 않습니다. 담당 팀을 재무로 되돌리면 그 대화가 다시 열립니다.";
+  test.each<
+    [string, ManagingTeamChangePreview["team_talks"], readonly string[]]
+  >([
+    ["새 팀과 나눈 글이 없으면", { from: true, to: false }, [EMPTY, HINT]],
+    ["새 팀과 나눈 글이 있으면", { from: true, to: true }, [REOPENS, HINT]],
+    ["둘 다 글이 없으면", { from: false, to: false }, [EMPTY]],
+    ["새 팀만 글이 있으면", { from: false, to: true }, [REOPENS]],
+    ["서버가 말하지 않으면", undefined, [EMPTY, HINT]],
+  ])("팀 대화: %s 그에 맞는 글만 나온다", async (_when, team_talks, said) => {
+    renderAt(
+      `${DETAIL}?tab=permissions`,
+      world({
+        [`GET ${PATH}/managing-team/change`]: () =>
+          json(200, { ...PREVIEW, ...(team_talks && { team_talks }) }),
+      }),
+    );
+    const { dialog } = await choosing();
+    expect(
+      [EMPTY, REOPENS, HINT].filter(
+        (line) => within(dialog).queryByText(line) !== null,
+      ),
+    ).toEqual([...said]);
+  });
+
+  test.each([
+    ["결제 팀", "결제 팀으로"],
+    ["서울", "서울로"],
+    ["Finance", "Finance로"],
+  ])("되돌릴 팀 %s의 조사를 맞춘다", async (name, back) => {
+    renderAt(
+      `${DETAIL}?tab=permissions`,
+      world({
+        [`GET ${PATH}/managing-team/change`]: () =>
+          json(200, { ...PREVIEW, from: { ...PREVIEW.from, name } }),
+      }),
+    );
+    const { dialog } = await choosing();
+    expect(
+      within(dialog).queryByText(new RegExp(`담당 팀을 ${back} 되돌리면`)),
+    ).not.toBeNull();
+  });
+
   test("고른 것만 함께 보내고, 남은 수를 고친다", async () => {
     const { api } = renderAt(`${DETAIL}?tab=permissions`, world());
     const { user, dialog } = await choosing();

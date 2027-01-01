@@ -193,10 +193,14 @@ export function SessionDetailScreen() {
   const before = useListBefore();
   // Held as the session was opened: once the address moves on, that list is no
   // longer the page before.
-  const [opened, setOpened] = useState({ id, listBefore: before });
-  if (opened.id !== id) setOpened({ id, listBefore: before });
+  const [opened, setOpened] = useState({
+    id,
+    listBefore: before,
+    drawn: false,
+  });
+  if (opened.id !== id) setOpened({ id, listBefore: before, drawn: false });
   const { listBefore } = opened;
-  const session = useSession(id).data;
+  const { data: session, isPending: reading } = useSession(id);
   const agentId = tab === undefined ? (session?.agent?.id ?? null) : null;
   const ownId = session?.parent_conversation_id ? agentId : null;
   const thread = useDmThread(ownId, { sessionId: id });
@@ -214,13 +218,15 @@ export function SessionDetailScreen() {
     place.agent_id === agentId;
   // Closed to the reader, the talk would send them back here.
   const team = useTeamTalk(agentId ?? "", teams);
-  if (
+  const finding =
     agentId !== null &&
     (talk.pending ||
       (ownId !== null && thread.isPending) ||
       (mayBeTeams && around.isPending) ||
-      (teams && team.isPending))
-  )
+      (teams && team.isPending));
+  // Once drawn here the session stays: a read that failed is pending again
+  // when what is drawn asks for it.
+  if (finding && !(opened.id === id && opened.drawn))
     return <StatusScreen kind="loading" />;
   const inTeams = teams && Boolean(team.data?.pages[0]);
   if (agentId !== null && (own || inTeams))
@@ -238,6 +244,8 @@ export function SessionDetailScreen() {
         replace
       />
     );
+  if (!reading && opened.id === id && !opened.drawn)
+    setOpened({ ...opened, drawn: true });
   return <SessionScreen id={id} />;
 }
 

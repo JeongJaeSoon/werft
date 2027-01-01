@@ -131,7 +131,14 @@ async function open(
   await page.emulateMedia({
     reducedMotion: still ? "reduce" : "no-preference",
   });
+  // A session is drawn once it is known that it opens in no conversation.
+  const placed = /^\/sessions\/[^?]+$/.test(path)
+    ? page.waitForResponse((answer) =>
+        new URL(answer.url()).pathname.endsWith(`${path}/conversation`),
+      )
+    : null;
   await page.goto(`${on.url}${path}`);
+  await placed;
   // On a phone a thread covers the talk, title and all.
   await page.locator("h1").first().waitFor({ state: "attached" });
   for (const [screen, parts] of COMES_LATE)
@@ -457,14 +464,14 @@ describe("room", () => {
     async (locale) => {
       const page = await open(`/agents/${AGENT}`, 390, { locale });
       const line = page.locator('[data-slot="phone-header"]');
-      const buttons = line.locator("[data-werft-button]");
-      // The stop, and the ⋯ with the rest.
+      const buttons = line.locator('[data-werft-button], a[href^="/dm/"]');
+      // The stop, and the way to the conversation, which has no words.
       expect(await buttons.count()).toBe(2);
-      const [stop, more] = await Promise.all([
+      const [stop, talk] = await Promise.all([
         box(buttons.first()),
         box(buttons.last()),
       ]);
-      expect(stop.y + stop.height / 2).toBe(more.y + more.height / 2);
+      expect(stop.y + stop.height / 2).toBe(talk.y + talk.height / 2);
       const spare = await buttons.first().evaluate((element) => {
         const words = document.createRange();
         words.selectNodeContents(element);

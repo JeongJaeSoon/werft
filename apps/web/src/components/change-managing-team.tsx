@@ -598,6 +598,25 @@ function Consequences({
           title={t("teamChange.sessionsShut", { from: from.name })}
           hint={t("teamChange.sessionsShutHint")}
         />
+        {/* Where the answer leaves `team_talks` out, this says no more than
+            that the two teams' conversations are apart. */}
+        <Line
+          icon={MessageSquare}
+          title={
+            preview.team_talks?.to
+              ? t("teamChange.talkReopens", { to: to.name })
+              : t("teamChange.talkEmpty")
+          }
+          hint={
+            preview.team_talks?.from === false
+              ? undefined
+              : t("teamChange.talkHint", {
+                  from: from.name,
+                  to: to.name,
+                  back: locale === "ko" ? towards(from.name) : from.name,
+                })
+          }
+        />
       </Part>
       <details className="group flex flex-col">
         <summary className="flex w-fit cursor-pointer list-none items-center gap-2 rounded-sm text-caption text-muted-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-lg:min-h-11 [&::-webkit-details-marker]:hidden">
@@ -627,6 +646,13 @@ function Consequences({
       ) : null}
     </>
   );
+}
+
+/** "결제 팀으로", "재무로", "서울로": the last sound decides, and ㄹ is as none. */
+function towards(name: string) {
+  const last = name.charCodeAt(name.length - 1) - 0xac00;
+  const closing = last >= 0 && last < 11_172 ? last % 28 : 0;
+  return `${name}${closing === 0 || closing === 8 ? "로" : "으로"}`;
 }
 
 function Part({

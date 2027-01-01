@@ -45,6 +45,7 @@ import {
 } from "./conversations/overview-replies.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
 import { sortMemory } from "./conversations/sort-memory.ts";
+import { teamsTalkedWith } from "./conversations/team-talk-reads.ts";
 import {
   conversationIsDm,
   timelineReplies,
@@ -93,12 +94,7 @@ import { routineCutTurnRequester } from "./routines/cut-turn-requester.ts";
 import { readStartingRoutines, withPersonRoutine } from "./routines/index.ts";
 import { routineRunTokens } from "./routines/run-token-pause.ts";
 import { stoppedRoutines } from "./routines/stopped-routines.ts";
-import {
-  countRoutinesOn,
-  countRoutinesStoppedByTeam,
-  lockRoutinesOn,
-  stopRoutinesOfTeam,
-} from "./routines/team-change-routines.ts";
+import { teamChangeRoutines } from "./routines/team-change-routines.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
 import { confirmTokenRevoked } from "./secrets/token-revocations.ts";
 import {
@@ -947,12 +943,8 @@ export const createPostgresManagingTeamStore = (db: Database) =>
     connections: { own: agentOwnConnections, cut: cutAgentOwnConnections },
     addresses: { own: agentOwnAddresses, cut: cutAgentAddresses },
     repositories: { own: agentOwnRepositories, cut: cutAgentRepositories },
-    routines: {
-      countOn: countRoutinesOn,
-      countStopped: countRoutinesStoppedByTeam,
-      lock: lockRoutinesOn,
-      stop: stopRoutinesOfTeam,
-    },
+    routines: teamChangeRoutines,
+    talks: { heldWith: teamsTalkedWith },
     requests: {
       count: countWaitingRequests,
       lock: lockWaitingSessions,

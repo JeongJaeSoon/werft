@@ -11,6 +11,7 @@ import { type Caller, callerFor, InvalidCursorError } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresManagingTeamStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -24,8 +25,10 @@ import {
 import { asks, PERMISSION } from "../testing/asking-session.ts";
 import { moveToChannel } from "../testing/channel-session.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
+import { hiddenBy } from "../testing/hiding.ts";
 import { leavesWork } from "../testing/left-work.ts";
-import { idOf, person } from "../testing/people.ts";
+import { acting, idOf, person } from "../testing/people.ts";
+import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
 import {
   threadIds as idsOf,
   talkLines as lines,
@@ -247,6 +250,72 @@ describe("an agent's talk with its team", () => {
     await s.manage(await fixtureTeam(db, s.workspaceId));
     expect(lines(await s.readAs(mina))).toEqual(["ours alone"]);
     expect(await refusedAs(s.readAs(others.lead))).toBe("NOT_FOUND");
+  });
+
+  test("is told of before the team changes to those who may read it, and to a guest the same whatever it holds", async () => {
+    const s = await scene();
+    const mina = await s.teammate("manager");
+    const owner = await person(db, s.workspaceId, "owner");
+    const first = await fixtureTeam(db, s.workspaceId);
+    const others = await s.anotherTeam();
+    const member = { agentIds: [], privateChannels: [] };
+    const guest = { ...member, guest: { publicIn: [], dms: true } };
+    const told = async (
+      teamId: string,
+      sees: typeof member | typeof guest | null = member,
+      agentId: string = s.agentId,
+    ) => {
+      const seen = await createPostgresManagingTeamStore(db).preview({
+        actor: acting(owner),
+        agentId,
+        teamId,
+        ...(sees && { sees }),
+      });
+      if (seen.outcome !== "preview") throw new Error(seen.outcome);
+      return seen.preview;
+    };
+    const toGuest = await told(others.teamId, guest);
+    expect("team_talks" in toGuest).toBe(false);
+    expect((await told(others.teamId)).team_talks).toEqual({
+      from: false,
+      to: false,
+    });
+
+    const { receipt } = await (await s.write(mina)).writeOnWeb("ours");
+    expect((await told(others.teamId)).team_talks).toEqual({
+      from: true,
+      to: false,
+    });
+    await s.manage(others.teamId);
+    expect((await told(first)).team_talks).toEqual({ from: false, to: true });
+    const theirs = await s.work.askedFor(
+      await s.write(others.lead),
+      "a new start",
+    );
+    expect((await told(first)).team_talks).toEqual({ from: true, to: true });
+    const beside = await releaseAgent(
+      db,
+      await makeFixtureRelease(db, { workspaceId: s.workspaceId }),
+    );
+    expect(
+      (await told(others.teamId, member, beside.agentId)).team_talks,
+    ).toEqual({ from: false, to: false });
+
+    await s.manage(first);
+    for (const unread of [guest, null]) {
+      expect(await told(others.teamId, unread)).toStrictEqual(toGuest);
+    }
+    await hiddenBy(db, s, owner, receipt.topicId);
+    expect((await told(others.teamId)).team_talks).toEqual({
+      from: false,
+      to: true,
+    });
+    // Its one message went to a thread that is hidden since.
+    await hiddenBy(db, s, owner, theirs.topicId);
+    expect((await told(others.teamId)).team_talks).toEqual({
+      from: false,
+      to: false,
+    });
   });
 
   test("tells nothing of a thread the reader may no longer see", async () => {

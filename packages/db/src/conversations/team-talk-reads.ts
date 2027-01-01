@@ -32,13 +32,19 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { servedTitle } from "./deleted-sources.ts";
-import { iso, microsOf, shownTopic } from "./direct-message-reads.ts";
+import {
+  iso,
+  microsOf,
+  shownTopic,
+  shownWebMessage,
+} from "./direct-message-reads.ts";
 import {
   createPostgresDmTalkReadStore,
   type ThreadWork,
   threadSession,
   workStands,
 } from "./dm-talk-reads.ts";
+import { topicHidden } from "./hidden-conversations.ts";
 
 type ThreadsInput = Parameters<TeamTalkReadStore["threads"]>[0];
 
@@ -94,6 +100,25 @@ const candidates = (db: Database, input: ThreadsInput) => {
           AND c.kind = 'channel' AND ${seen}
       ) place (session_id, topic_id, channel_id) ON place.session_id = ${s}.id)`;
 };
+
+/** Of these teams, those whose talk with the agent shows a message. */
+export async function teamsTalkedWith(
+  db: Database,
+  agentId: string,
+  teamIds: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const rows = rowsOf<{ team_id: string }>(
+    await db.execute(sql`
+      SELECT c.managing_team_id AS team_id FROM conversations c
+      WHERE c.agent_id = ${agentId}::uuid AND c.kind = 'team'
+        AND c.managing_team_id = ANY(${uuids(teamIds)})
+        AND EXISTS (SELECT 1 FROM conversation_topics tp
+          JOIN conversation_inputs i ON i.topic_id = tp.id
+          WHERE tp.conversation_id = c.id AND NOT ${topicHidden("tp")}
+            AND i.client_message_id IS NOT NULL AND ${shownWebMessage})`),
+  );
+  return new Set(rows.map((row) => row.team_id));
+}
 
 export function createPostgresTeamTalkReadStore(
   db: Database,

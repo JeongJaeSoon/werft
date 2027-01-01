@@ -141,6 +141,14 @@ export type ManagingTeamParts = {
       by: AgentRef & { userId: string; changeId: string },
     ): Promise<{ id: string; host: string; port: number }[]>;
   };
+  talks: {
+    /** Of these teams, those whose talk with the agent shows a message. */
+    heldWith(
+      db: Database,
+      agentId: string,
+      teamIds: readonly string[],
+    ): Promise<ReadonlySet<string>>;
+  };
 };
 
 type SetInput = Parameters<ManagingTeamStore["set"]>[0];
@@ -412,6 +420,11 @@ async function previewMove(
       ),
     ),
   );
+  // A guest reads no team's talk, and is not told that there is one to read.
+  const talks =
+    input.sees && !input.sees.guest
+      ? await parts.talks.heldWith(tx, input.agentId, [move.from, move.to])
+      : null;
   const { member_count: _, ...from } = team(move.from);
   return {
     outcome: "preview",
@@ -436,6 +449,9 @@ async function previewMove(
       from_team_may_use:
         usage === undefined || usage.scope === "workspace" || usage.listed,
       memory_file_count: memory,
+      ...(talks && {
+        team_talks: { from: talks.has(move.from), to: talks.has(move.to) },
+      }),
     },
   };
 }
