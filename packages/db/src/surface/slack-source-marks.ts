@@ -294,14 +294,18 @@ export function createPostgresSlackSourceMarkStore(
         )
         ON CONFLICT (workspace_id, team_id, channel_id, ts) DO UPDATE
           SET edited_at = GREATEST(edited_sources.edited_at, EXCLUDED.edited_at),
-              marked_at = now(), ${kept("edited_nonce")}, ${kept("edited_ciphertext")}
-        RETURNING ts, edited_at,
+              marked_at = CASE WHEN EXCLUDED.edited_at > edited_sources.edited_at
+                THEN now() ELSE edited_sources.marked_at END,
+              ${kept("edited_nonce")}, ${kept("edited_ciphertext")}
+        RETURNING ts, edited_at, marked_at = now() AS changed,
           edited_at = ${mark.at.toISOString()}::timestamptz AS latest`);
         // A line made from the text before the edit goes, as a deleted
         // source's does; one made from the edited text stays.
-        const [stored] = rowsOf<{ edited_at: Date | string; latest: boolean }>(
-          written,
-        );
+        const [stored] = rowsOf<{
+          edited_at: Date | string;
+          changed: boolean;
+          latest: boolean;
+        }>(written);
         const editedAt =
           stored === undefined ? undefined : new Date(stored.edited_at);
         await dropChannelSummaryLinesOf(tx, mark, editedAt);
@@ -309,14 +313,18 @@ export function createPostgresSlackSourceMarkStore(
         // A buffered message is judged by its latest text, its own row's; an
         // edit Slack gave with no text leaves none to judge.
         if (stored !== undefined) {
+          let { changed } = stored;
           if (body !== undefined) {
-            await editBufferedMessage(tx, { ...mark, body });
+            const rows = await editBufferedMessage(tx, { ...mark, body });
+            changed ||= rows > 0;
           } else if (stored.latest) {
             // Only when it is the latest edit: an older one arriving late
             // leaves the newer text held.
             await dropBufferedMessage(tx, mark);
           }
-          await tx.execute(stampedLast("edited_sources", mark));
+          // The same edit told again changed no text, so a judgment that read
+          // the text it left is not void.
+          if (changed) await tx.execute(stampedLast("edited_sources", mark));
         }
         return rowsOf(written).length > 0;
       });

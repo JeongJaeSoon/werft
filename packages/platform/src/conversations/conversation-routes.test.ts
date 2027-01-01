@@ -523,33 +523,38 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     expect(h.settled).toEqual([["refused", "codeChannelInputHeld", null]]);
   });
 
-  test("the input it hands on carries its sources and what their authors are now, asked before anything is bound", async () => {
+  test("the input it hands on carries what it was asked by, not what the turn read, and what the authors are now, asked before anything is bound", async () => {
     const handed: unknown[][] = [];
-    const sources = {
-      direct: [{ team_id: "T", channel_id: "C", ts: "1792800000.000100" }],
-      inherited: [],
-    };
+    const at = (ts: string) => ({ team_id: "T", channel_id: "C", ts });
+    const asked = at("1792800000.000100");
+    const read = at("1792800000.000200");
+    const earlier = at("1792800000.000300");
+    const sources = { direct: [asked], inherited: [] };
     const standings: AuthorStanding[] = [
       { kind: "slack_user", teamId: "T", id: "U0GUEST", standing: "guest" },
     ];
-    const route = { ...DM_ROUTE, sources };
+    // A key the turn only read is stored in both lists.
+    const route = {
+      ...DM_ROUTE,
+      sources: { direct: [asked, read], inherited: [earlier, read] },
+    };
     const h = standalone({
       found: { kind: "standalone" },
       append: async (...input) => {
         handed.push(input);
       },
-      carriedAuthors: async (agent, asked) => {
+      carriedAuthors: async (agent, of) => {
         expect(h.steps).toEqual([]);
         expect(agent).toMatchObject({ workspaceId: "w", agentId: "a" });
-        expect(asked).toBe(sources);
+        expect(of).toEqual(sources);
         return standings;
       },
       route,
     });
     expect(await h.run()).toBe("routed");
-    expect(handed[0]?.[2]).toMatchObject({
-      origin: { intake: { sources, standings } },
-    });
+    const input = handed[0]?.[2] as { origin: SessionInputOrigin };
+    expect(input.origin.intake).toHaveProperty("sources", sources);
+    expect(input.origin.intake).toHaveProperty("standings", standings);
   });
 
   test("the input it hands on carries its mention turn's trace context", async () => {

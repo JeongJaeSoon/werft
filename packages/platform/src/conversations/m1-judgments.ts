@@ -92,8 +92,11 @@ export type ClaimedReplyJudgment = {
   unread?: M1Record;
 };
 
-/** A post a judgment read, with the text it read. */
-export type M1ReadPost = Pick<M1Post, "inputId" | "ts" | "body" | "editMark">;
+/** A post a judgment read, with the text it read and that text's edit time. */
+export type M1ReadPost = Pick<
+  M1Post,
+  "inputId" | "ts" | "body" | "editedAt" | "editMark"
+>;
 
 /**
  * What a batch's write found. `voided`: a post the model read was deleted or
@@ -547,9 +550,9 @@ export function createM1BatchJudge(deps: {
   // The posts a voided write found still there, with their text now.
   const readAgain = (posts: readonly M1Post[], now: readonly M1ReadPost[]) => {
     const byInput = new Map(posts.map((post) => [post.inputId, post]));
-    return now.flatMap(({ inputId, body, editMark }) => {
-      const read = byInput.get(inputId);
-      return read === undefined ? [] : [{ ...read, body, editMark }];
+    return now.flatMap((post) => {
+      const read = byInput.get(post.inputId);
+      return read === undefined ? [] : [{ ...read, ...post }];
     });
   };
   /**

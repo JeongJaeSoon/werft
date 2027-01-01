@@ -26,7 +26,11 @@ import {
   RETRYABLE_SESSION_CODES,
 } from "./conversation-tasks.ts";
 import { messageOrigin } from "./message-origin.ts";
-import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
+import {
+  askedSources,
+  isStoredSourceSet,
+  type StoredSourceSet,
+} from "./source-sets.ts";
 import { type TalkToldStore, talkReading } from "./talk-told.ts";
 import type { CarriedAuthors } from "./text-authors.ts";
 
@@ -351,7 +355,10 @@ export async function routeConversationTurn(
   if (known?.reads.open === false) {
     return told("failed", "routeFailed", "reading_closed");
   }
-  const sources = known === null ? route.sources : known.sources;
+  const sources =
+    route.wokenBy === null
+      ? askedSources(route.sources)
+      : (known?.sources ?? route.sources);
   const staysPrivate =
     known !== null &&
     (known.staysPrivate || known.reads.elsewhere || known.reads.found !== null);

@@ -360,7 +360,8 @@ export function dropBufferedMessage(
 /**
  * Gives every agent's buffered row of an edited message its new text. The
  * caller holds the message's mark lock and has just written the edit mark;
- * an edit older than the one already marked changes nothing.
+ * an edit older than the one already marked changes nothing, nor does one the
+ * rows already hold. Returns how many rows it changed.
  */
 export async function editBufferedMessage(
   tx: Database,
@@ -376,6 +377,8 @@ export async function editBufferedMessage(
         AND slack_team_id = ${message.teamId}
         AND slack_channel_id = ${message.channelId}
         AND slack_ts = ${message.ts}
+        AND (body IS DISTINCT FROM ${message.body}
+          OR body_edited_at IS DISTINCT FROM ${message.at.toISOString()}::timestamptz)
         AND EXISTS (
           SELECT 1 FROM edited_sources m
           WHERE (m.workspace_id, m.team_id, m.channel_id, m.ts) =
