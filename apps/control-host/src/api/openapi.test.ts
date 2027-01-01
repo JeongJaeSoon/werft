@@ -734,6 +734,8 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/memory/files/move-back",
         "/v1/agents/{id}/memory/files/preview",
         "/v1/agents/{id}/memory/files/{document_id}",
+        "/v1/agents/{id}/memory/files/{document_id}/changes/{revision}",
+        "/v1/agents/{id}/memory/files/{document_id}/changes/{revision}/revert",
         "/v1/agents/{id}/memory/files/{document_id}/delete-lines",
         "/v1/agents/{id}/memory/unplaced",
         "/v1/agents/{id}/memory/unplaced/{document_id}",

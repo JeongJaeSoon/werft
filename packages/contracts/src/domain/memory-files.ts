@@ -125,6 +125,23 @@ export const memoryChangeSchema = z
      * folder, and for a folder the caller is not among the readers of.
      */
     folder: whichFolderSchema.nullable(),
+    /** Whether what it changed can be read, as `revision` names it. */
+    readable: z.boolean(),
+  })
+  .strict();
+
+/** What one change of a file made of its text. */
+export const memoryFileChangeResponseSchema = z
+  .object({
+    document_id: memoryDocumentIdSchema,
+    /** The file's revision now: a revert names it. */
+    revision: z.number().int().min(1),
+    before: z.string(),
+    after: z.string(),
+    /** The file's text now; null when that is `after`. */
+    current: z.string().nullable(),
+    /** True when `before` holds a secret: it cannot be brought back. */
+    before_has_secret: z.boolean(),
   })
   .strict();
 
@@ -311,6 +328,9 @@ export type ListMemoryFilesResponse = z.infer<
   typeof listMemoryFilesResponseSchema
 >;
 export type MemoryFileResponse = z.infer<typeof memoryFileResponseSchema>;
+export type MemoryFileChangeResponse = z.infer<
+  typeof memoryFileChangeResponseSchema
+>;
 export type EditMemoryFileResponse = z.infer<
   typeof editMemoryFileResponseSchema
 >;

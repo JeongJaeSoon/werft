@@ -208,6 +208,23 @@ export const agentMemoryFilesKo = {
   "agent.memory.files.changes.all": "모두 보기 {count}",
   "agent.memory.files.changes.fewer": "줄이기",
 
+  // What a change made of the text
+  "agent.memory.change.title": "바뀐 내용",
+  "agent.memory.change.loading": "바뀐 내용을 불러오는 중",
+  "agent.memory.change.name": "이름",
+  "agent.memory.change.about": "설명",
+  "agent.memory.change.then": "이때 바뀐 것",
+  "agent.memory.change.now": "되돌리면 바뀌는 것",
+  "agent.memory.change.leftOut": "그대로인 {count}줄",
+  "agent.memory.change.back": "바뀌기 전으로 되돌리기",
+  "agent.memory.change.same": "지금 글이 바뀌기 전과 같습니다.",
+  "agent.memory.change.secret":
+    "비밀 값처럼 보이는 글이 있어 이 내용으로는 되돌릴 수 없습니다.",
+  "agent.memory.change.changed":
+    "창을 연 사이에 이 파일이 바뀌어 되돌리지 않았습니다. 바뀐 글로 다시 보여 드립니다.",
+  "agent.memory.change.done":
+    "“{name}” 파일을 바뀌기 전 내용으로 되돌렸습니다. 새 세션부터 읽습니다.",
+
   // Moving
   "agent.memory.files.moveOne": "{name} 옮기기",
   "agent.memory.files.moveMany": "{count}개 옮기기",
@@ -496,6 +513,22 @@ export const agentMemoryFilesEn: Record<
   "agent.memory.files.changes.all": "See all {count}",
   "agent.memory.files.changes.fewer": "Show less",
 
+  "agent.memory.change.title": "What changed",
+  "agent.memory.change.loading": "Loading what changed",
+  "agent.memory.change.name": "Name",
+  "agent.memory.change.about": "Description",
+  "agent.memory.change.then": "What changed then",
+  "agent.memory.change.now": "What restoring changes now",
+  "agent.memory.change.leftOut": "Unchanged lines: {count}",
+  "agent.memory.change.back": "Restore the text before this",
+  "agent.memory.change.same": "The text now is the same as before this change.",
+  "agent.memory.change.secret":
+    "This text cannot be restored: some of it looks like a secret.",
+  "agent.memory.change.changed":
+    "Not restored: this file changed after you opened this. Here is the text as it is now.",
+  "agent.memory.change.done":
+    "“{name}” is back to the text before the change. New sessions read it.",
+
   "agent.memory.files.moveOne": "Move {name}",
   "agent.memory.files.moveMany": "Move {count} files",
   "agent.memory.files.whereTo": "Destination folder",
@@ -782,6 +815,22 @@ export const agentMemoryFilesJa: Record<
   "agent.memory.files.changes.untitled": "タイトルのないセッション",
   "agent.memory.files.changes.all": "すべて見る {count}",
   "agent.memory.files.changes.fewer": "減らす",
+
+  "agent.memory.change.title": "変更内容",
+  "agent.memory.change.loading": "変更内容を読み込み中",
+  "agent.memory.change.name": "名前",
+  "agent.memory.change.about": "説明",
+  "agent.memory.change.then": "このときの変更",
+  "agent.memory.change.now": "戻すと変わる内容",
+  "agent.memory.change.leftOut": "変わっていない{count}行",
+  "agent.memory.change.back": "変更前に戻す",
+  "agent.memory.change.same": "今の内容は変更前と同じです。",
+  "agent.memory.change.secret":
+    "シークレットのような文があるため、この内容には戻せません。",
+  "agent.memory.change.changed":
+    "開いている間にこのファイルが変わったため、戻しませんでした。今の内容で表示し直しています。",
+  "agent.memory.change.done":
+    "「{name}」を変更前の内容に戻しました。新しいセッションから読みます。",
 
   "agent.memory.files.moveOne": "{name}を移す",
   "agent.memory.files.moveMany": "{count}件を移す",

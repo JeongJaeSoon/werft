@@ -249,7 +249,8 @@ export const memoryRevisions = pgTable(
     // Of a revision a person made by deleting lines: how many places, and the
     // hash (`removedLineKey`) of every line an earlier revision had and this
     // one has not, so that a session handed one of those cannot write it back.
-    removed: jsonb().$type<{ parts: number; lines: string[] }>(),
+    // Of a revert, the hashes of the lines it took out, with no `parts`.
+    removed: jsonb().$type<{ parts?: number; lines: string[] }>(),
     erasedAt: timestamp("erased_at", { withTimezone: true }),
     // Null too for an erasure carried out again from its deletion record.
     erasedBy: uuid("erased_by").references(() => users.id),

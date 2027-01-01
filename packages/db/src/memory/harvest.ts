@@ -668,18 +668,25 @@ async function harvestBody(
       ? null
       : await removedSince(db, doc.id, file.baseRevision);
   if (doc !== undefined && removed !== null) {
-    body = withoutRemovedLines({
-      mine: body,
-      current:
-        state === "active" && doc.currentRevision !== null
-          ? ((await revisionBody(db, doc.id, doc.currentRevision)) ?? "")
-          : "",
-      isRemoved: (text) => removed.has(removedLineKey(doc.id, text)),
-    });
+    const current =
+      state === "active" && doc.currentRevision !== null
+        ? ((await revisionBody(db, doc.id, doc.currentRevision)) ?? "")
+        : "";
+    const left = (mine: string) =>
+      withoutRemovedLines({
+        mine,
+        current,
+        isRemoved: (text) => removed.has(removedLineKey(doc.id, text)),
+      });
+    body = left(body);
     if (memoryLineTexts(body).size === 0)
       return refuseFile(db, turn, file.path, file.body, "source_deleted");
     verdict = checkMemoryFile({ path, body });
-    base = { body: "", erased: false };
+    // After a revert the text the session was handed is still there.
+    base = {
+      body: base === null || base.erased ? "" : left(base.body),
+      erased: false,
+    };
   }
   let unmerged: string[] = [];
   let merged = false;

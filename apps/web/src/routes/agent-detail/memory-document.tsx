@@ -46,6 +46,7 @@ import { LoadFailure } from "../../components/load-failure.tsx";
 import { reasonCode, reasonRefusal } from "../../components/refusal.ts";
 import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
 import { MemoryAside } from "./memory-aside.tsx";
+import { MemoryChangeWindow, type OpenedChange } from "./memory-change.tsx";
 import {
   type Folder,
   type MemoryFile,
@@ -195,6 +196,7 @@ export function MemoryDocument({
   const phone = !useMediaQuery(APP_NAV_BESIDE, true);
   const read = useQuery(memoryTextQuery(client, agentId, file));
   const [view, setView] = useState<View>({ as: "read" });
+  const [change, setChange] = useState<OpenedChange | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const aside = useRef<HTMLElement>(null);
   const titleId = useId();
@@ -433,6 +435,16 @@ export function MemoryDocument({
           folders={folders}
           teamId={teamId}
           changes={read.data?.changes ?? null}
+          onOpen={setChange}
+        />
+      )}
+      {change === null ? null : (
+        <MemoryChangeWindow
+          agentId={agentId}
+          file={file}
+          change={change}
+          onClose={() => setChange(null)}
+          onDone={onDone}
         />
       )}
     </>

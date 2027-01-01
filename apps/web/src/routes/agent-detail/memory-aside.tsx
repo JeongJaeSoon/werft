@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, type Ref, useState } from "react";
 import { type Translate, useI18n } from "../../i18n/i18n.tsx";
+import type { OpenedChange } from "./memory-change.tsx";
 import type { Folder, MemoryFile, MemoryText } from "./memory-files-data.ts";
 import {
   folderText,
@@ -38,6 +39,7 @@ export function MemoryAside({
   folders,
   teamId,
   changes,
+  onOpen,
   ref,
 }: {
   readonly file: MemoryFile;
@@ -45,6 +47,8 @@ export function MemoryAside({
   readonly teamId: string | null;
   /** Null until they are read, and for a file with no folder. */
   readonly changes: MemoryText["changes"];
+  /** Shows what a change made of the text. */
+  readonly onOpen: (change: OpenedChange) => void;
   readonly ref?: Ref<HTMLElement>;
 }) {
   const { t } = useI18n();
@@ -97,7 +101,7 @@ export function MemoryAside({
       )}
       {changes === null || changes.length === 0 ? null : (
         <Part title={t("agent.memory.files.changes")}>
-          <Changes changes={changes} folders={folders} />
+          <Changes changes={changes} folders={folders} onOpen={onOpen} />
         </Part>
       )}
     </aside>
@@ -227,9 +231,11 @@ function Hearers({
 function Changes({
   changes,
   folders,
+  onOpen,
 }: {
   readonly changes: readonly MemoryChange[];
   readonly folders: readonly Folder[];
+  readonly onOpen: (change: OpenedChange) => void;
 }) {
   const { t, locale } = useI18n();
   const [all, setAll] = useState(false);
@@ -253,9 +259,11 @@ function Changes({
               )}
             </span>
             <span className="flex min-w-0 flex-col text-control leading-5">
-              <span className="wrap-anywhere">
-                {changeText(t, change, change === first, folders)}
-              </span>
+              <ChangeLine
+                change={change}
+                text={changeText(t, change, change === first, folders)}
+                onOpen={onOpen}
+              />
               <Text as="span" variant="meta" className="wrap-anywhere">
                 <RelativeTime value={change.at} locale={locale} />
                 {change.session === null ? null : (
@@ -295,6 +303,31 @@ function Changes({
         </Button>
       ) : null}
     </>
+  );
+}
+
+/** What was done; where its text can be read, a button that shows it. */
+function ChangeLine({
+  change: { revision, at, readable },
+  text,
+  onOpen,
+}: {
+  readonly change: MemoryChange;
+  readonly text: string;
+  readonly onOpen: (change: OpenedChange) => void;
+}) {
+  return readable && revision !== null ? (
+    <Button
+      type="button"
+      variant="link"
+      className="h-auto min-h-0 w-fit justify-start whitespace-normal px-0 text-left font-normal leading-5 wrap-anywhere"
+      aria-haspopup="dialog"
+      onClick={() => onOpen({ revision, at, text })}
+    >
+      {text}
+    </Button>
+  ) : (
+    <span className="wrap-anywhere">{text}</span>
   );
 }
 

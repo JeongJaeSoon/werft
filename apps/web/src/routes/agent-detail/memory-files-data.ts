@@ -8,6 +8,7 @@ import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
   ListMemoryFilesResponse,
   ListMemoryUnplacedFilesResponse,
+  MemoryFileChangeResponse,
   MemoryFileResponse,
   MemoryUnplacedFileResponse,
   PreviewMemoryFilesResponse,
@@ -184,6 +185,36 @@ export const memoryTextQuery = (
       return { body, revision, changes };
     },
     retry: false,
+  });
+
+/** What a change made of the file, asked again with every opening. */
+export const memoryChangeQuery = (
+  client: ApiClient,
+  agentId: string,
+  file: MemoryFile,
+  revision: number,
+) =>
+  queryOptions<MemoryFileChangeResponse, ApiError>({
+    queryKey: [
+      ...textKey(client, agentId, file.document_id),
+      "change",
+      revision,
+      file.revision,
+    ],
+    queryFn: () =>
+      unwrap(
+        client.GET(
+          "/v1/agents/{id}/memory/files/{document_id}/changes/{revision}",
+          {
+            params: {
+              path: { id: agentId, document_id: file.document_id, revision },
+            },
+          },
+        ),
+      ) as Promise<MemoryFileChangeResponse>,
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
   });
 
 /** Who hears each folder and what runs now: asked again with every opening. */

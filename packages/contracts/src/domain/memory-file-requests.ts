@@ -24,6 +24,13 @@ export const memoryFileParamsSchema = z
   .object({ id: z.uuid(), document_id: memoryDocumentIdSchema })
   .strict();
 
+export const revertMemoryFileRequestSchema = z
+  .object({
+    /** The file's revision as it was shown. */
+    revision: z.number().int().min(1),
+  })
+  .strict();
+
 export const editMemoryFileRequestSchema = z
   .object({
     /** The revision the text was made from. */
@@ -85,6 +92,9 @@ export const deleteMemoryFilesRequestSchema = z
 
 export type ListMemoryFilesQuery = z.infer<typeof listMemoryFilesQuerySchema>;
 export type EditMemoryFileRequest = z.infer<typeof editMemoryFileRequestSchema>;
+export type RevertMemoryFileRequest = z.infer<
+  typeof revertMemoryFileRequestSchema
+>;
 export type DeleteMemoryFileLinesRequest = z.infer<
   typeof deleteMemoryFileLinesRequestSchema
 >;

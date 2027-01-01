@@ -77,6 +77,7 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "GET /v1/agents/{id}/memory-access": "404",
   "GET /v1/agents/{id}/memory/files": "404",
   "GET /v1/agents/{id}/memory/files/{document_id}": "404",
+  "GET /v1/agents/{id}/memory/files/{document_id}/changes/{revision}": "404",
   "GET /v1/agents/{id}/memory/held": "404",
   "GET /v1/agents/{id}/memory/held/{document_id}/{revision}": "404",
   "GET /v1/agents/{id}/memory/index": "404",
@@ -128,6 +129,8 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "POST /v1/agents/{id}/memory/files/move": "404",
   "POST /v1/agents/{id}/memory/files/move-back": "404",
   "POST /v1/agents/{id}/memory/files/preview": "404",
+  "POST /v1/agents/{id}/memory/files/{document_id}/changes/{revision}/revert":
+    "404",
   "POST /v1/agents/{id}/memory/files/{document_id}/delete-lines": "404",
   "POST /v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase": "404",
   "POST /v1/agents/{id}/reenable": "404",
@@ -354,8 +357,10 @@ describe("an agent the caller may not see", () => {
       "deleteMemoryFiles",
       "editMemoryFile",
       "getMemoryFile",
+      "getMemoryFileChange",
       "listMemoryFiles",
       "previewMemoryFiles",
+      "revertMemoryFile",
     ]);
   });
 

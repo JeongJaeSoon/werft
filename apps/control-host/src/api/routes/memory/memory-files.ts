@@ -11,8 +11,11 @@ import {
   listMemoryFilesQuerySchema,
   listMemoryFilesResponseSchema,
   listMemoryUnplacedFilesResponseSchema,
+  type MemoryDocumentId,
+  memoryFileChangeResponseSchema,
   memoryFileParamsSchema,
   memoryFileResponseSchema,
+  memoryHeldRevisionParamsSchema,
   memoryUnplacedFileResponseSchema,
   moveMemoryFilesBackRequestSchema,
   moveMemoryFilesBackResponseSchema,
@@ -20,6 +23,7 @@ import {
   moveMemoryFilesResponseSchema,
   previewMemoryFilesRequestSchema,
   previewMemoryFilesResponseSchema,
+  revertMemoryFileRequestSchema,
 } from "@werft-ai/contracts";
 import type { MemoryFileService } from "@werft-ai/platform";
 import {
@@ -80,6 +84,35 @@ export function registerMemoryFileRoutes(
         params.id,
         params.document_id,
         () => parseJsonBody(context, editMemoryFileRequestSchema),
+      ),
+    );
+  });
+
+  apiRoute(router, "getMemoryFileChange", async (context) => {
+    const params = requireParams(context, memoryHeldRevisionParamsSchema);
+    return jsonWithSchema(
+      context,
+      memoryFileChangeResponseSchema,
+      await service.getMemoryFileChange(
+        context.get("caller"),
+        params.id,
+        params.document_id as MemoryDocumentId,
+        params.revision,
+      ),
+    );
+  });
+
+  apiRoute(router, "revertMemoryFile", async (context) => {
+    const params = requireParams(context, memoryHeldRevisionParamsSchema);
+    return jsonWithSchema(
+      context,
+      editMemoryFileResponseSchema,
+      await service.revertMemoryFile(
+        context.get("caller"),
+        params.id,
+        params.document_id as MemoryDocumentId,
+        params.revision,
+        () => parseJsonBody(context, revertMemoryFileRequestSchema),
       ),
     );
   });

@@ -52,6 +52,8 @@ function app(service: Partial<MemoryFileService>) {
         listMemoryFiles: unused,
         getMemoryFile: unused,
         editMemoryFile: unused,
+        getMemoryFileChange: unused,
+        revertMemoryFile: unused,
         deleteMemoryFileLines: unused,
         listMemoryUnplacedFiles: unused,
         listConversationMemory: unused,
@@ -156,6 +158,15 @@ const WRITES = [
     bad: [{}, { body: "- short\n" }, { revision: 2, body: "" }],
   },
   {
+    call: "revertMemoryFile",
+    method: "POST",
+    path: `${base}/${DOCUMENT}/changes/2/revert`,
+    of: [AGENT, DOCUMENT, 2],
+    body: { revision: 3 },
+    answer: { document_id: DOCUMENT, revision: 4 },
+    bad: [{}, { revision: 0 }, { revision: 3, body: "- short\n" }],
+  },
+  {
     call: "deleteMemoryFileLines",
     method: "POST",
     path: `${base}/${DOCUMENT}/delete-lines`,
@@ -211,8 +222,22 @@ const READS = [
           session: null,
           parts: 1,
           folder: null,
+          readable: false,
         },
       ],
+    },
+  },
+  {
+    call: "getMemoryFileChange",
+    path: `${base}/${DOCUMENT}/changes/2`,
+    asked: [AGENT, DOCUMENT, 2],
+    answer: {
+      document_id: DOCUMENT,
+      revision: 3,
+      before: "- long\n",
+      after: "- short\n",
+      current: "- shorter\n",
+      before_has_secret: false,
     },
   },
   {
@@ -293,6 +318,7 @@ describe("the files of an agent's memory", () => {
   test.each([
     ["moveMemoryFiles", "team_changed"],
     ["editMemoryFile", "file_changed"],
+    ["revertMemoryFile", "file_changed"],
     ["deleteMemoryFileLines", "file_changed"],
   ] as const)("%s keeps a 409 with why: %s", async (call, reason_code) => {
     const write = WRITES.find((one) => one.call === call);
@@ -337,7 +363,7 @@ describe("the files of an agent's memory", () => {
       }
     }
     for (const { method, path, of, body } of WRITES) {
-      for (const id of of) {
+      for (const id of of.map(String).filter((one) => one.length > 1)) {
         const response = await app({}).request(
           bad(path, id),
           sending(method, body),

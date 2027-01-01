@@ -16,6 +16,7 @@ import {
   type MemoryChannel,
   type MemoryDocumentId,
   type MemoryEditRefusal,
+  type MemoryFileChangeResponse,
   type MemoryFileResponse,
   type MemoryUnplacedFileResponse,
   type MoveMemoryFilesBackRequest,
@@ -24,6 +25,7 @@ import {
   type MoveMemoryFilesResponse,
   type PreviewMemoryFilesRequest,
   type PreviewMemoryFilesResponse,
+  type RevertMemoryFileRequest,
   type UserId,
   type WorkspaceId,
 } from "@werft-ai/contracts";
@@ -37,6 +39,7 @@ import {
   wouldAllow,
 } from "../access-control/index.ts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
+import { maskFileSecrets } from "../text-checks.ts";
 import { hasFrontMatter } from "./delete-lines.ts";
 import { checkMemoryFile } from "./harvest-checks.ts";
 import type { MemoryHeldReader } from "./memory-refusal-list.ts";
@@ -76,6 +79,19 @@ export interface MemoryFileStore {
     reader: MemoryFileReader,
     documentId: MemoryDocumentId,
   ): Promise<MemoryFileResponse | null>;
+  /**
+   * What the change that made `revision` made of the text. Null where a text
+   * on either side was erased or is from before the file came to its folder:
+   * it is then as one that never was.
+   */
+  change(
+    reader: MemoryFileReader,
+    documentId: MemoryDocumentId,
+    revision: number,
+  ): Promise<Omit<
+    MemoryFileChangeResponse,
+    "document_id" | "before_has_secret"
+  > | null>;
   /** The files in no folder. */
   unplaced(
     reader: MemoryFileReader,
@@ -102,6 +118,17 @@ export interface MemoryFileStore {
     reader: MemoryFileReader,
     documentId: MemoryDocumentId,
     input: EditMemoryFileRequest,
+  ): Promise<MemoryFileEdit>;
+  /**
+   * Writes the text from before the change that made the revision `change`, as
+   * the file's next. A session that has the file does not write back what it
+   * took out. One `change` answers null for is not found.
+   */
+  revert(
+    reader: MemoryFileReader,
+    documentId: MemoryDocumentId,
+    change: number,
+    input: RevertMemoryFileRequest,
   ): Promise<MemoryFileEdit>;
   /**
    * Writes the file without the lines and erases every other revision's text,
@@ -169,6 +196,22 @@ const REFUSED = (reason: MemoryEditRefusal, lines?: readonly number[]) =>
     undefined,
     { reason_code: reason, ...(lines !== undefined && { lines }) },
   );
+
+/**
+ * Why a text a person writes is not saved. What reads as an instruction is
+ * held back when a session wrote it; a person who writes it has read it.
+ */
+function refusalOf(
+  body: string,
+): { reason: MemoryEditRefusal; lines?: readonly number[] } | null {
+  const verdict = checkMemoryFile({ path: "file.md", body });
+  if (verdict.kind !== "refused") return null;
+  const { reason, lines } = verdict;
+  return {
+    reason: reason === "secret" || reason === "size" ? reason : "check_failed",
+    ...(lines !== undefined && { lines }),
+  };
+}
 
 const written = <R extends { outcome: string }>(
   result: R,
@@ -302,6 +345,51 @@ export function createMemoryFileService(deps: {
       return named(reader, file);
     },
 
+    /** The texts as they stand, but for the secrets in them. */
+    async getMemoryFileChange(
+      caller: Caller,
+      agentId: string,
+      documentId: MemoryDocumentId,
+      revision: number,
+    ): Promise<MemoryFileChangeResponse> {
+      const reader = await readerOf(caller, agentId);
+      const made = await store.change(reader, documentId, revision);
+      if (made === null) throw NOT_FOUND();
+      const [before, after, current] = await maskFileSecrets([
+        made.before,
+        made.after,
+        made.current ?? "",
+      ]);
+      return {
+        document_id: documentId,
+        revision: made.revision,
+        before: before as string,
+        after: after as string,
+        current: made.current === null ? null : (current as string),
+        before_has_secret: refusalOf(made.before)?.reason === "secret",
+      };
+    },
+
+    async revertMemoryFile(
+      caller: Caller,
+      agentId: string,
+      documentId: MemoryDocumentId,
+      change: number,
+      body: () => Promise<RevertMemoryFileRequest>,
+    ): Promise<EditMemoryFileResponse> {
+      const reader = await readerOf(caller, agentId);
+      const input = await body();
+      const made = await store.change(reader, documentId, change);
+      if (made === null) throw NOT_FOUND();
+      // What counts as a secret may have grown since it was written.
+      const refused = refusalOf(made.before);
+      if (refused !== null) throw REFUSED(refused.reason);
+      const { revision } = written(
+        await store.revert(reader, documentId, change, input),
+      );
+      return { document_id: documentId, revision };
+    },
+
     async listMemoryUnplacedFiles(
       caller: Caller,
       agentId: string,
@@ -359,17 +447,8 @@ export function createMemoryFileService(deps: {
     ): Promise<EditMemoryFileResponse> {
       const reader = await readerOf(caller, agentId);
       const input = await body();
-      // What reads as an instruction is held back when a session wrote it; a
-      // person who writes it has read it.
-      const verdict = checkMemoryFile({ path: "file.md", body: input.body });
-      if (verdict.kind === "refused") {
-        throw REFUSED(
-          verdict.reason === "secret" || verdict.reason === "size"
-            ? verdict.reason
-            : "check_failed",
-          verdict.lines,
-        );
-      }
+      const refused = refusalOf(input.body);
+      if (refused !== null) throw REFUSED(refused.reason, refused.lines);
       if (!hasFrontMatter(input.body)) {
         const held = await store.read(reader, documentId);
         // One written since is told as that, by `edit`.
