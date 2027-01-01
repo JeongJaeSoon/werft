@@ -71,6 +71,10 @@ const END_DETAIL_LABEL: Record<string, MessageKey> = {
   provider_refused: "agent.conversations.detail.providerRefused",
   requester_not_allowed: "agent.conversations.detail.requesterNotAllowed",
   requester_unconfirmed: "agent.conversations.detail.requesterUnconfirmed",
+  agent_inactive: "agent.conversations.detail.agentInactive",
+  channel_stopped: "agent.conversations.detail.channelStopped",
+  rollout_off: "agent.conversations.detail.rolloutOff",
+  turn_unread: "agent.conversations.detail.turnUnread",
 };
 
 const TOOL_LABEL: Record<string, MessageKey> = {

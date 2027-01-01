@@ -109,9 +109,17 @@ export const agentConversationsKo = {
   "agent.conversations.detail.providerRefused":
     "모델 연결에 문제가 있어 모델을 부르지 못함",
   "agent.conversations.detail.requesterNotAllowed":
-    "다시 시도하기 전에 확인했을 때 시킨 사람이 이 에이전트를 쓸 수 없어 답하지 않음",
+    "답하기 전에 확인했을 때 시킨 사람이 이 에이전트를 쓸 수 없어 답하지 않음",
   "agent.conversations.detail.requesterUnconfirmed":
-    "다시 시도하기 전에 시킨 사람을 확인하지 못해 답하지 않음",
+    "답하기 전에 시킨 사람을 확인하지 못해 답하지 않음",
+  "agent.conversations.detail.agentInactive":
+    "답하기 전에 확인했을 때 에이전트가 일시 정지되어 있어 답하지 않음",
+  "agent.conversations.detail.channelStopped":
+    "답하기 전에 확인했을 때 에이전트를 쓸 수 없는 채널이어서 답하지 않음",
+  "agent.conversations.detail.rolloutOff":
+    "답하기 전에 확인했을 때 에이전트의 대화가 꺼져 있어 답하지 않음",
+  "agent.conversations.detail.turnUnread":
+    "이 메시지를 읽을 수 있는 새 버전의 서버가 없어 답하지 못함",
   "agent.conversations.detail.tools": "읽은 내용",
   "agent.conversations.detail.noTools": "읽은 것이 없습니다",
   "agent.conversations.detail.toolsUnknown":
@@ -322,9 +330,17 @@ export const agentConversationsEn: Record<
   "agent.conversations.detail.providerRefused":
     "Could not call the model because of a problem with the model connection",
   "agent.conversations.detail.requesterNotAllowed":
-    "Not answered: checked before trying again, the person who asked could not use this agent",
+    "Not answered: checked before answering, the person who asked could not use this agent",
   "agent.conversations.detail.requesterUnconfirmed":
-    "Not answered: the person who asked could not be checked before trying again",
+    "Not answered: the person who asked could not be checked before answering",
+  "agent.conversations.detail.agentInactive":
+    "Not answered: checked before answering, the agent was paused",
+  "agent.conversations.detail.channelStopped":
+    "Not answered: checked before answering, the agent could not be used in this channel",
+  "agent.conversations.detail.rolloutOff":
+    "Not answered: checked before answering, the agent's conversations were off",
+  "agent.conversations.detail.turnUnread":
+    "Could not answer: no server new enough to read this message was running",
   "agent.conversations.detail.tools": "Content read",
   "agent.conversations.detail.noTools": "Nothing was read",
   "agent.conversations.detail.toolsUnknown":
@@ -537,9 +553,17 @@ export const agentConversationsJa: Record<
   "agent.conversations.detail.providerRefused":
     "モデル接続に問題があるため、モデルを呼び出せませんでした",
   "agent.conversations.detail.requesterNotAllowed":
-    "再試行の前に確認したところ、依頼した人がこのエージェントを使えなかったため、返信しませんでした",
+    "返信の前に確認したところ、依頼した人がこのエージェントを使えなかったため、返信しませんでした",
   "agent.conversations.detail.requesterUnconfirmed":
-    "再試行の前に依頼した人を確認できなかったため、返信しませんでした",
+    "返信の前に依頼した人を確認できなかったため、返信しませんでした",
+  "agent.conversations.detail.agentInactive":
+    "返信の前に確認したところ、エージェントが一時停止中だったため、返信しませんでした",
+  "agent.conversations.detail.channelStopped":
+    "返信の前に確認したところ、エージェントを使えないチャンネルだったため、返信しませんでした",
+  "agent.conversations.detail.rolloutOff":
+    "返信の前に確認したところ、エージェントの会話がオフだったため、返信しませんでした",
+  "agent.conversations.detail.turnUnread":
+    "このメッセージを読める新しいバージョンのサーバーがなかったため、返信できませんでした",
   "agent.conversations.detail.tools": "読んだ内容",
   "agent.conversations.detail.noTools": "読んだものはありません",
   "agent.conversations.detail.toolsUnknown":

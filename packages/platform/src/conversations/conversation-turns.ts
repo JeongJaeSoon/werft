@@ -49,6 +49,7 @@ import {
 import type { ConversationRuntimeToken } from "./ports/runtime-token-store.ts";
 import type { WrittenPost } from "./text-authors.ts";
 import type { TopicSessionChecks } from "./topic-session-checks.ts";
+import { endedAtPickUp, type TurnPickUpCheck } from "./turn-pick-up.ts";
 import { withEveryTurnTools } from "./turn-work.ts";
 import { letGoUnansweredInputs } from "./unanswered-inputs.ts";
 import {
@@ -1119,6 +1120,8 @@ export function createConversationRuntimeTurns(deps: {
    * runtime that takes them to read again first. Absent, no turn carries any.
    */
   earlierReads?: (turnId: ConversationTurnId) => Promise<readonly string[]>;
+  /** Asked of each turn as it is leased. Absent, each one leased may run. */
+  pickUpCheck?: TurnPickUpCheck;
   /** As `withEveryTurnTools` has them; absent, none. */
   everyTurnTools?: readonly ConversationHandoffTool[];
   now?: () => Date;
@@ -1191,11 +1194,14 @@ export function createConversationRuntimeTurns(deps: {
     takes?: readonly string[];
   };
 
-  /** The turn leased, with all the server adds to it before it is answered. */
+  /**
+   * The turn leased, with all the server adds to it before it is answered;
+   * null once it ended here, as it may not run now.
+   */
   const readied = async (
     leased: ConversationRuntimeTurn,
     input: Asked,
-  ): Promise<ConversationRuntimeTurn> => {
+  ): Promise<ConversationRuntimeTurn | null> => {
     const takes = (what: ConversationTurnTake) =>
       input.takes?.includes(what) === true;
     const takesReadsFirst = takes("reads_first");
@@ -1211,9 +1217,13 @@ export function createConversationRuntimeTurns(deps: {
     // Folders that cannot be read are left out: the turn is leased
     // already, and runs without them rather than not at all. Read first:
     // the topic's session is checked against what the turn carries.
-    const memory = takes("memory_folders")
-      ? await deps.memory?.(leased.turn_id, leased.scope).catch(() => null)
-      : null;
+    const [memory, ended] = await Promise.all([
+      takes("memory_folders")
+        ? deps.memory?.(leased.turn_id, leased.scope).catch(() => null)
+        : null,
+      endedAtPickUp(deps, leased, { ...input, now }),
+    ]);
+    if (ended) return null;
     const turn: ConversationRuntimeTurn = {
       ...withEveryTurnTools(leased, deps.everyTurnTools),
       ...(memory == null
@@ -1310,7 +1320,7 @@ export function createConversationRuntimeTurns(deps: {
   const readiedHeld = async (
     leased: ConversationRuntimeTurn,
     input: Asked,
-  ): Promise<ConversationRuntimeTurn> => {
+  ): ReturnType<typeof readied> => {
     // One that fails is made up for by the next, or by the runtime's own.
     const beat = () =>
       (deps.beats ?? deps.queue)
@@ -1330,14 +1340,14 @@ export function createConversationRuntimeTurns(deps: {
         await beat();
       }
     })();
-    let turn: ConversationRuntimeTurn;
+    let turn: ConversationRuntimeTurn | null;
     try {
       turn = await readied(leased, input);
     } finally {
       ready.abort();
       await beating;
     }
-    await beat();
+    if (turn !== null) await beat();
     return turn;
   };
 
@@ -1410,7 +1420,10 @@ export function createConversationRuntimeTurns(deps: {
             ...tokenOf(input),
           });
           if (leased !== null) {
-            return await (beatsAtOnce ? readiedHeld : readied)(leased, input);
+            const ready = beatsAtOnce ? readiedHeld : readied;
+            const turn = await ready(leased, input);
+            if (turn !== null) return turn;
+            continue;
           }
           if (deadline - now().getTime() <= 0) return null;
           await change.wait(deadline);

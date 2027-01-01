@@ -280,6 +280,10 @@ export * from "./conversations/task-proposal-start.ts";
 export * from "./conversations/conversation-authority.ts";
 export * from "./conversations/conversation-hiding.ts";
 export * from "./conversations/ports/conversation-hiding-store.ts";
+export type {
+  TurnPickUpCheck,
+  TurnPickUpRefusal,
+} from "./conversations/turn-pick-up.ts";
 export * from "./conversations/turn-words.ts";
 export * from "./conversations/ports/follow-up-store.ts";
 export * from "./conversations/ports/runtime-token-store.ts";

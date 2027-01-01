@@ -191,6 +191,7 @@ import { wireLinkedAccounts } from "../wiring/slack-home-tabs.ts";
 import { startSlackSystemApp } from "../wiring/slack-system-app.ts";
 import { startStarterQuestions } from "../wiring/starter-questions.ts";
 import { wireTalkFolding } from "../wiring/talk-folding.ts";
+import { turnPickUpCheck } from "../wiring/turn-pick-up-check.ts";
 import { startDueReads, waitWorkerHold, wireInbox } from "../wiring/waits.ts";
 import { wireWebReads } from "../wiring/web-read.ts";
 import { startConfigReads } from "../wiring/werft-config-pass.ts";
@@ -1659,6 +1660,7 @@ const conversationTurns = createConversationRuntimeTurns({
   beats: turnQueueOn(heartbeatDb),
   memory: agentMemory.conversationFolders,
   earlierReads: conversationReadToolStore.earlierReads,
+  pickUpCheck: turnPickUpCheck({ ...slackDeps, authorization }),
   wakeup: conversationTurnNotifier,
   ...turnHandOut(conversationCallStore, fold),
   everyTurnTools: conversationReads.everyTurnTools,

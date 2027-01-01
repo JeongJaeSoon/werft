@@ -84,6 +84,8 @@ Owners change permissions in **Workspace settings > Manage > Roles and permissio
 
 A change applies from the next request. A turn requested by someone who lost the permission stops within seconds, and their waiting input is cancelled. Background work they asked for stops right away too. Turns other people asked for continue.
 
+For a mention or a direct message to an agent, the person who asked, the agent and the channel are checked again right before it is answered. If they can no longer be used by then, it ends without calling the model, and the reason is kept under **Reason** of the conversation turn. If the check cannot be made, the message is not answered yet and is checked again shortly after.
+
 When someone only leaves a private channel, background work they already asked for runs to its end, and its result is posted in that channel only. They cannot ask for new work there.
 
 Slack messages, MCP calls and GitHub pushes sent before the turn stops are not undone.
