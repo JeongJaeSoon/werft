@@ -489,7 +489,7 @@ test("a rule counts only when it refuses by name", async () => {
   ).toEqual(both(false));
 });
 
-/** As a 1.34 API server words it, with the namespace's enforced level. */
+/** As the kind smoke's API server words it (`pod_security_words`). */
 const podSecurity = (level: string, rest = "") =>
   new KubernetesApiError(
     403,
