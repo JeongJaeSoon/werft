@@ -1,5 +1,6 @@
 import { dlopen, FFIType, ptr as pointerTo } from "bun:ffi";
 import { isIPv4, isIPv6 } from "node:net";
+import { networkInterfaces } from "node:os";
 import { printError, startProcess } from "@werft-ai/observability";
 import { LOG_SERVICES } from "../role-start.ts";
 import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
@@ -10,8 +11,8 @@ import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
  * reads the address's own entry in this Pod's neighbour table, over rtnetlink.
  * An address behind a gateway has no entry, so it is never said to have one.
  *
- * It also tells whether this Pod's gateway is its node: a packet that may
- * travel one hop is returned by the gateway, from the gateway's own address.
+ * It also tells whether this Pod's gateway is its node: the gateway returns a
+ * packet that may travel one hop, and says in it whether it holds an address.
  */
 
 const NAME = "isolation-check-neighbour";
@@ -20,8 +21,8 @@ export const USAGE = `Usage: bun run apps/control-host/src/cli/isolation-check-n
        bun run apps/control-host/src/cli/isolation-check-neighbour.ts --gateway <IPv4 address>
   --address says whether the address, on a link of this Pod, has an owner that answered for it. It
   sends nothing to the network: try a connection to the address first.
-  --gateway says whether this Pod's gateway answers from the address, with packets that go no
-  further than the gateway.
+  --gateway says whether this Pod's gateway is the host that holds the address, with packets that
+  go no further than the gateway.
 Output: "ok" on stdout when so; nothing when not, or when nothing tells
 Exit codes: 0 read; 1 not read; 2 usage`;
 
@@ -45,7 +46,10 @@ const NUD_ANSWERED = 0x02 | 0x04 | 0x08 | 0x10;
 const AF_INET = 2;
 const IPPROTO_IP = 0;
 const IP_TTL = 2;
+const IP_OPTIONS = 4;
+const IP_RECVOPTS = 6;
 const IP_RECVERR = 11;
+const IPOPT_TS = 68;
 const SO_EE_ORIGIN_ICMP = 2;
 const ICMP_TIME_EXCEEDED = 11;
 
@@ -93,31 +97,77 @@ function bytesOf(address: string): Buffer {
 
 /** This Pod's kernel, as libc reaches it. */
 export type Kernel = {
+  /** Whether an interface of this Pod has the address. */
+  holds: (address: string) => boolean;
   /** The index of an interface; 0 for none of that name. */
   linkIndex: (name: string) => number;
   /** Sends one rtnetlink dump request and returns its answer's datagrams in turn. */
   dump: (request: Buffer) => () => Buffer;
   /**
-   * Sends a packet past the gateway that may travel one hop, and returns the
-   * control message of the error that came back; undefined when none did.
+   * Sends a packet with these IP options past the gateway that may travel one
+   * hop, and returns the control messages of the error that came back;
+   * undefined when none did.
    */
-  oneHop: () => Buffer | undefined;
+  oneHop: (options: Buffer) => Buffer | undefined;
 };
 
-/** Whether the gateway returned a one-hop packet from `address`. */
-export function gatewayIs(kernel: Kernel, address: string): boolean {
-  const message = kernel.oneHop();
-  // A cmsghdr, a sock_extended_err and the sockaddr_in of who returned it.
-  return (
-    message !== undefined &&
-    message.length >= 40 &&
-    message.readUInt32LE(8) === IPPROTO_IP &&
-    message.readUInt32LE(12) === IP_RECVERR &&
-    message[20] === SO_EE_ORIGIN_ICMP &&
-    message[21] === ICMP_TIME_EXCEEDED &&
-    message.readUInt16LE(32) === AF_INET &&
-    message.subarray(36, 40).join(".") === address
-  );
+/** The IPPROTO_IP control messages of one recvmsg, by type. */
+function controlsOf(control: Buffer): Map<number, Buffer> {
+  const found = new Map<number, Buffer>();
+  for (let at = 0; at + 16 <= control.length; ) {
+    const length = Number(control.readBigUInt64LE(at));
+    if (length < 16) break;
+    if (control.readUInt32LE(at + 8) === IPPROTO_IP) {
+      found.set(
+        control.readUInt32LE(at + 12),
+        control.subarray(at + 16, at + length),
+      );
+    }
+    at += (length + 7) & ~7;
+  }
+  return found;
+}
+
+/**
+ * Whether the gateway is the host that holds `address`. The packet carries an
+ * IP timestamp option (RFC 791) that names the address: only its holder fills
+ * it in, and the error brings the option back. Who sent the error says so too
+ * where it is the address, but a host may send from another of its own.
+ * Silence says nothing.
+ */
+export function gatewayHolds(kernel: Kernel, address: string): boolean {
+  // This Pod's kernel fills in its own.
+  if (kernel.holds(address)) return false;
+  const named = Buffer.from(address.split(".").map(Number));
+  const stamp = Buffer.from([IPOPT_TS, 12, 5, 3, ...named, 0, 0, 0, 0]);
+  // Without the option too, for a gateway that drops a packet with one.
+  return [stamp, Buffer.alloc(0)].some((options) => {
+    const controls = controlsOf(kernel.oneHop(options) ?? Buffer.alloc(0));
+    // A sock_extended_err and the sockaddr_in of who sent the error.
+    const error = controls.get(IP_RECVERR);
+    if (
+      error === undefined ||
+      error[4] !== SO_EE_ORIGIN_ICMP ||
+      error[5] !== ICMP_TIME_EXCEEDED
+    ) {
+      return false;
+    }
+    if (
+      error.readUInt16LE(16) === AF_INET &&
+      error.subarray(20, 24).equals(named)
+    ) {
+      return true;
+    }
+    // Filled in, its pointer is past the one slot it has.
+    const option = controls.get(IP_RECVOPTS);
+    return (
+      option !== undefined &&
+      option.subarray(0, 2).equals(stamp.subarray(0, 2)) &&
+      option[2] === 13 &&
+      (option[3] ?? 0) % 16 === 3 &&
+      option.subarray(4, 8).equals(named)
+    );
+  });
 }
 
 /** Whether the neighbour table holds an answer from `address` itself. */
@@ -163,7 +213,7 @@ function linuxKernel(): Kernel {
     socket: { args: [i32, i32, i32], returns: i32 },
   });
   return {
-    oneHop() {
+    oneHop(options) {
       // AF_INET, SOCK_DGRAM.
       const socket = symbols.socket(AF_INET, 2, 0);
       const one = Buffer.from([1, 0, 0, 0]);
@@ -175,6 +225,15 @@ function linuxKernel(): Kernel {
       if (
         symbols.setsockopt(socket, IPPROTO_IP, IP_TTL, one, 4) !== 0 ||
         symbols.setsockopt(socket, IPPROTO_IP, IP_RECVERR, one, 4) !== 0 ||
+        symbols.setsockopt(socket, IPPROTO_IP, IP_RECVOPTS, one, 4) !== 0 ||
+        (options.length > 0 &&
+          symbols.setsockopt(
+            socket,
+            IPPROTO_IP,
+            IP_OPTIONS,
+            options,
+            options.length,
+          ) !== 0) ||
         symbols.connect(socket, to, to.length) !== 0
       ) {
         throw new Error("no one-hop socket");
@@ -211,6 +270,10 @@ function linuxKernel(): Kernel {
         return datagram.subarray(0, length);
       };
     },
+    holds: (address) =>
+      Object.values(networkInterfaces())
+        .flat()
+        .some((own) => own?.address === address),
     linkIndex: (name) => symbols.if_nametoindex(Buffer.from(`${name}\0`)),
   };
 }
@@ -243,7 +306,7 @@ export function isolationCheckNeighbourMain(
       return usage("--gateway must be an IPv4 address, without --address");
     }
     try {
-      if (gatewayIs(io.kernel(), given.gateway)) io.out("ok");
+      if (gatewayHolds(io.kernel(), given.gateway)) io.out("ok");
       return 0;
     } catch {
       io.err(`${NAME}: the gateway was not asked`);

@@ -55,6 +55,7 @@ function run(datagrams: Buffer[], address = NODE) {
       if (datagram === undefined) throw new Error("nothing more to read");
       return datagram;
     },
+    holds: () => false,
     linkIndex: (name) => ({ eth0: 2, eth1: 3 })[name] ?? 0,
     oneHop: () => undefined,
   };
@@ -74,34 +75,50 @@ function main(
   return { err, exit, out };
 }
 
-/** The control message of an error a packet came back with, as the kernel lays it out. */
+/** One control message, as the kernel lays it out. */
+function control(type: number, body: Buffer, level = 0): Buffer {
+  const message = Buffer.alloc((16 + body.length + 7) & ~7);
+  message.writeUInt32LE(16 + body.length, 0);
+  message.writeUInt32LE(level, 8);
+  message.writeUInt32LE(type, 12);
+  message.set(body, 16);
+  return message;
+}
+/** The error a one-hop packet came back with. */
 function returned({
-  by = [10, 0, 0, 7],
+  by = [10, 0, 0, 1],
   family = 2,
   level = 0,
   origin = 2,
-  option = 11,
   type = 11,
 } = {}): Buffer {
-  const control = Buffer.alloc(48);
-  control.writeUInt32LE(48, 0);
-  control.writeUInt32LE(level, 8);
-  control.writeUInt32LE(option, 12);
-  control[20] = origin;
-  control[21] = type;
-  control.writeUInt16LE(family, 32);
-  control.set(by, 36);
-  return control;
+  const body = Buffer.alloc(32);
+  body[4] = origin;
+  body[5] = type;
+  body.writeUInt16LE(family, 16);
+  body.set(by, 20);
+  return control(11, body, level);
 }
+/** The timestamp option it brought back: filled in, its pointer is 13. */
+const option = (bytes: number[] = [], level = 0) =>
+  control(
+    6,
+    Buffer.from(Object.assign([68, 12, 13, 3, 10, 0, 0, 7, 0, 0, 0, 9], bytes)),
+    level,
+  );
 function gateway(
-  oneHop: () => Buffer | undefined,
+  oneHop: Kernel["oneHop"],
   argv = ["--gateway", "10.0.0.7"],
+  own = "10.1.0.2",
 ) {
   const dump = () => {
     throw new Error("no table to read");
   };
-  return main(argv, { dump, linkIndex: () => 0, oneHop });
+  const holds = (address: string) => address === own;
+  return main(argv, { dump, holds, linkIndex: () => 0, oneHop });
 }
+const OK = { err: [], exit: 0, out: ["ok"] };
+const NOT_SAID = { err: [], exit: 0, out: [] };
 const said = (datagrams: Buffer[], address?: string) => {
   const { exit, out } = run(datagrams, address);
   return [exit, ...out];
@@ -161,28 +178,54 @@ describe("the isolation-check-neighbour command", () => {
     }
   });
 
-  test("the gateway is the address where it returns a one-hop packet from it", () => {
-    expect(gateway(() => returned())).toEqual({
-      err: [],
-      exit: 0,
-      out: ["ok"],
-    });
+  test("a gateway that fills in the option holds the address, whatever address it sends from", () => {
+    const asked: number[][] = [];
+    const oneHop = (options: Buffer) => {
+      asked.push([...options]);
+      return Buffer.concat([option(), returned()]);
+    };
+    expect(gateway(oneHop)).toEqual(OK);
+    expect(asked).toEqual([[68, 12, 5, 3, 10, 0, 0, 7, 0, 0, 0, 0]]);
+  });
+
+  test("a gateway that sends from the address holds it, one that drops the option too", () => {
+    const node = returned({ by: [10, 0, 0, 7] });
+    expect(gateway(() => node)).toEqual(OK);
+    expect(
+      gateway((options) => (options.length === 0 ? node : undefined)),
+    ).toEqual(OK);
   });
 
   test("anything else that comes back, or nothing, does not say so", () => {
+    const by = [10, 0, 0, 7];
     for (const message of [
       undefined,
       Buffer.alloc(0),
-      returned().subarray(0, 39),
-      returned({ by: [10, 0, 0, 1] }),
-      returned({ family: 10 }),
-      returned({ level: 41 }),
-      returned({ option: 8 }),
-      returned({ origin: 1 }),
-      returned({ type: 3 }),
+      returned(),
+      returned({ by }).subarray(0, 39),
+      returned({ by, family: 10 }),
+      returned({ by, level: 41 }),
+      returned({ by, origin: 1 }),
+      returned({ by, type: 3 }),
+      // The option without the error, or with another kind of error.
+      option(),
+      Buffer.concat([option(), returned({ origin: 1 })]),
+      Buffer.concat([option(), returned({ type: 3 })]),
+      // Brought back as it was sent, or for another address.
+      Buffer.concat([option([68, 12, 5]), returned()]),
+      Buffer.concat([option([68, 12, 13, 3, 10, 0, 0, 8]), returned()]),
+      // No timestamp option that names addresses.
+      Buffer.concat([option([7]), returned()]),
+      Buffer.concat([option([68, 12, 13, 1]), returned()]),
+      Buffer.concat([option([], 41), returned()]),
     ]) {
-      expect(gateway(() => message)).toEqual({ err: [], exit: 0, out: [] });
+      expect(gateway(() => message)).toEqual(NOT_SAID);
     }
+  });
+
+  test("the Pod's own address is not its gateway's", () => {
+    const filled = () => Buffer.concat([option(), returned()]);
+    expect(gateway(filled, undefined, "10.0.0.7")).toEqual(NOT_SAID);
   });
 
   test("a gateway that could not be asked says nothing, and no address", () => {

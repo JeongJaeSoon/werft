@@ -481,6 +481,8 @@ worker NetworkPolicy가 노드의 IPv6 주소에도 적용되도록 쓰는 네�
 
 여기에 없는 플러그인은 재지 않았다. 그 플러그인의 문서에서 NetworkPolicy가 IPv6에도 적용되는지 확인한다.
 
+설정을 바꾼 뒤 답이 없는 포트는, 시험한 주소가 노드의 것으로 확인되면 `over IPv6` 줄에 `blocked`로 나오고 아니면 `UNKNOWN`으로 나온다. `UNKNOWN`이면 이 표의 설정이 들어갔는지 직접 확인한다.
+
 ## 자주 막히는 곳
 
 - **Pod나 Job이 실패한다**: 로그에서 Secret 키 누락, 잘못된 `installationId`, S3 보호 설정 오류, image pull 실패를 구분한다.

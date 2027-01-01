@@ -481,6 +481,8 @@ Check the setting of your network plugin so that the worker NetworkPolicy also a
 
 Plugins not listed here have not been measured. Check in the plugin's documentation whether NetworkPolicy also applies to IPv6.
 
+After you change the setting, the `over IPv6` line of a port that does not answer says `blocked` if the address it tried was confirmed to be the node's, and `UNKNOWN` otherwise. If it says `UNKNOWN`, check yourself that the setting in this table is in place.
+
 ## Troubleshooting [#자주-막히는-곳]
 
 - **A Pod or Job fails**: in the logs, tell apart a missing Secret key, a wrong `installationId`, an S3 protection setting error, and a failed image pull.
