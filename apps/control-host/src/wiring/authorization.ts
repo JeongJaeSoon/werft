@@ -151,7 +151,10 @@ export function wireAuthorization(deps: {
     };
   return {
     authorization,
-    managingChannels,
+    sessionChannels: (startChannels: SessionStartChannels) => ({
+      slackChannels: startChannels,
+      managingChannels: managingChannels(startChannels),
+    }),
     channelMembers,
     guestPauses,
     channelGuests: wireSettledChannelGuests({

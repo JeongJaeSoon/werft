@@ -5,12 +5,12 @@ import type {
   SpecSource,
 } from "@werft-ai/contracts";
 import type {
+  ManagingChannels,
   ReadingPolicy,
   SessionPlaceOf,
   SessionToolsGate,
 } from "../access-control/index.ts";
 import type { CallerLimitGate } from "../access-control/ports/agent-caller-limits-store.ts";
-import type { ManagingChannels } from "../access-control/team-service.ts";
 import type { SessionCatalogView } from "../catalog/index.ts";
 import type { SessionExtensionsDeps } from "../extensions/index.ts";
 import type { SessionLimits, Setting } from "../limits/index.ts";

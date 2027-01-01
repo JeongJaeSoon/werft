@@ -40,7 +40,7 @@ test("the document names every kind once", () => {
   const named = written.flatMap(([kinds]) =>
     [...(kinds ?? "").matchAll(/`([a-z_]+)`/g)].map(([, kind]) => kind),
   );
-  expect(named.toSorted()).toEqual([...RECEIPT_OPERATION_VALUES].sort());
+  expect(named.sort()).toEqual([...RECEIPT_OPERATION_VALUES].sort());
 });
 
 const onWorkspace = (over: Partial<ReceiptRead>): ReceiptRead => ({
