@@ -28,7 +28,7 @@ import {
   check,
   type Git,
   readCommittedInstructions,
-  runGit,
+  runPreparingGit,
 } from "./workspace.ts";
 import {
   CHECKPOINT_GIT_CONFIG,
@@ -567,7 +567,7 @@ export function localGit(
     args: string[],
     options: NonNullable<Parameters<Git>[1]> & { input?: string } = {},
   ) =>
-    runGit(args, {
+    runPreparingGit(args, {
       cwd: options.cwd ?? cwd,
       ...(options.input !== undefined && { input: options.input }),
       extra: { config: CHECKPOINT_GIT_CONFIG, env },

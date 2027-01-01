@@ -39,6 +39,7 @@ import {
   CHECKPOINT_OBJECTS_LOST_REASON,
   hasRestorePoint,
   holdForLostCheckpoints,
+  mayHaveRepositories,
   parentRevisionOf,
   readCheckpointPointer,
 } from "../sessions/index.ts";
@@ -488,12 +489,14 @@ export function createPostgresCheckpointStore(
           checkpointRevision: sessions.checkpointRevision,
           contextResetCheckpointRevision:
             sessions.contextResetCheckpointRevision,
+          hasRepository: mayHaveRepositories,
           repositoryMode: sessions.repositoryMode,
         })
         .from(sessions)
         .where(eq(sessions.id, fence.sessionId))
         .limit(1);
       if (session === undefined) return null;
+      const own = session.repositoryMode === "repository";
       const parent = parentRevisionOf(session, fence.attemptId);
       // Only a light checkpoint can be restored onto a replaced base, so the
       // session's events are read for nothing else.
@@ -527,7 +530,8 @@ export function createPostgresCheckpointStore(
               .limit(1);
       return {
         parentRevision: parent,
-        repository: session.repositoryMode === "repository",
+        repository: own || session.hasRepository,
+        ...(own ? {} : { attachedOnly: true }),
         ...(replaced === undefined ? {} : { replacedBase: true }),
       };
     },

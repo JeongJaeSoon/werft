@@ -22,6 +22,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { sessionRepositoriesOf } from "../components/session/session-repositories.tsx";
 import { useSessionCheckpoints } from "../sessions.ts";
 import { type BlockText, useBlockText } from "./text.ts";
 
@@ -128,9 +129,10 @@ export function CheckpointTimeline({
   const numbers = new Map(
     (turns ?? []).map((turn, index) => [turn.turn_id, index + 1]),
   );
+  const repository = sessionRepositoriesOf(session).length > 0;
   // A session with no repository reports no counts on any line it has.
   const noRepository =
-    session.repository === null &&
+    !repository &&
     items.length > 0 &&
     items.every((item) => item.changes === null);
   // No heading over nothing: it comes with the first checkpoint.
@@ -189,7 +191,7 @@ export function CheckpointTimeline({
                         ? undefined
                         : numbers.get(item.turn_id)
                     }
-                    repository={session.repository !== null}
+                    repository={repository}
                     now={now}
                     cards={cards}
                   />

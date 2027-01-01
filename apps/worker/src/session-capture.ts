@@ -36,21 +36,24 @@ export const sessionCapture =
       light: boolean;
     },
   ) =>
-  (extra: Partial<CaptureInput>): Promise<WorkspaceCaptureResult> =>
-    (options.captureWorkspace ?? captureWorkspace)({
+  (extra: Partial<CaptureInput>): Promise<WorkspaceCaptureResult> => {
+    const { repository, additional_repositories: attached = [] } =
+      bound.claim.workspace;
+    return (options.captureWorkspace ?? captureWorkspace)({
       root: options.workspaceRoot,
       bundlePath: input.bundlePath,
       signal: new AbortController().signal,
       limits: input.limits,
       instructions: bound.instructions.pin,
       ...input.grounds,
-      markNewFiles: bound.claim.workspace.repository === null,
+      markNewFiles: repository === null && (attached.length === 0 || "apart"),
       keepBranches: true,
       instructionFiles: options.instructionFiles,
       // The server asks for all of the light checkpoint or none of it.
       ...(input.light && { writeIndex: true, writeStash: true }),
       ...extra,
     });
+  };
 
 /** The capture a save of the session keeps, onto the checkpoint `previous`. */
 export async function captureSession(
