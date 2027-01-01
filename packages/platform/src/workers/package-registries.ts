@@ -1,4 +1,5 @@
 import type { GitHubPackagesRegistry } from "@werft-ai/contracts";
+import { TOOL_ORIGINS } from "@werft-ai/system/tools";
 import type { ProxyAsks } from "./private-upstream.ts";
 
 /**
@@ -68,8 +69,18 @@ export const GITHUB_PACKAGE_REGISTRIES = {
   "github-rubygems": "rubygems",
 } as const satisfies Record<string, GitHubPackagesRegistry>;
 
+/**
+ * What the packages route answers with no credential, by the same switch. The
+ * tools' origins are not in `PUBLIC_PACKAGE_REGISTRIES`, whose hosts a
+ * session may never be let to directly: an owner may allow github.com.
+ */
+export const PUBLIC_ROUTE_ORIGINS = {
+  ...PUBLIC_PACKAGE_REGISTRIES,
+  ...TOOL_ORIGINS,
+};
+
 export type PackageRegistry =
-  | keyof typeof PUBLIC_PACKAGE_REGISTRIES
+  | keyof typeof PUBLIC_ROUTE_ORIGINS
   | keyof typeof GITHUB_PACKAGE_REGISTRIES;
 
 /** A proxy asking about one package fetch, the first time or again. */
@@ -81,10 +92,12 @@ export type PackageFetchAsked = ProxyAsks & {
   regrant?: boolean | undefined;
   /** The proxy's id for the fetch, the same while it asks again. */
   exchangeId?: string | undefined;
+  /** Whether the proxy asks the tools' origins for listed files alone. */
+  toolFiles?: boolean | undefined;
 };
 
 export const PACKAGE_REGISTRY_NAMES = [
-  ...Object.keys(PUBLIC_PACKAGE_REGISTRIES),
+  ...Object.keys(PUBLIC_ROUTE_ORIGINS),
   ...Object.keys(GITHUB_PACKAGE_REGISTRIES),
 ] as [PackageRegistry, ...PackageRegistry[]];
 

@@ -5,51 +5,104 @@ import {
   PACKAGE_ADVISORIES_FILE,
   unpackAdvisoryList,
 } from "@werft-ai/system/package-advisories";
+import {
+  changedVersion,
+  MAX_TOOL_VERSIONS_BYTES,
+  TOOL_VERSIONS_FILE,
+  type ToolVersionList,
+  unpackToolVersions,
+} from "@werft-ai/system/tools";
 import { readAtMost } from "../credential-bodies.ts";
 import type { ProxyLogger } from "../logger.ts";
 import { later } from "../unawaited.ts";
 
 export const PACKAGE_ADVISORIES_PATH = "/package-advisories";
+export const TOOL_VERSIONS_PATH = "/tool-versions";
 
-/** The list the image came with, beside its `src`. */
-export const BUNDLED_ADVISORIES = join(
-  import.meta.dir,
-  "../..",
-  PACKAGE_ADVISORIES_FILE,
-);
+/** A list the image came with, beside its `src`. */
+const bundled = (file: string) => join(import.meta.dir, "../..", file);
+export const BUNDLED_ADVISORIES = bundled(PACKAGE_ADVISORIES_FILE);
+export const BUNDLED_TOOL_VERSIONS = bundled(TOOL_VERSIONS_FILE);
 
 const ASK_MS = 10 * 60_000;
 const UNANSWERED_MS = 30_000;
 const TIMEOUT_MS = 30_000;
 
-/**
- * The advisory list in use: the one the image came with, then the newest the
- * server has. A list that cannot be had leaves the one before it, and no
- * install waits on either.
- */
-export async function startAdvisorySource(options: {
+type Kind<List> = {
+  what: string;
+  path: string;
+  bundled: string;
+  maxBytes: number;
+  unpack(packed: Uint8Array): List | null;
+  madeAt(list: List): string;
+  /** Why `next` is not taken over the one in use; null when it is. */
+  refuses?(held: List, next: List): string | null;
+};
+
+type SourceOptions = {
   authorizerUrl: string;
   token: string;
   logger: ProxyLogger;
   bundled?: string;
   askMs?: number;
   unansweredMs?: number;
-}): Promise<{ current: () => AdvisoryList | null; stop: () => void }> {
+};
+
+export const startAdvisorySource = (options: SourceOptions) =>
+  startListSource<AdvisoryList>(
+    {
+      what: "package advisory list",
+      path: PACKAGE_ADVISORIES_PATH,
+      bundled: BUNDLED_ADVISORIES,
+      maxBytes: MAX_PACKAGE_ADVISORIES_BYTES,
+      unpack: unpackAdvisoryList,
+      madeAt: (list) => list.header.generated_at,
+    },
+    options,
+  );
+
+export const startToolVersionSource = (options: SourceOptions) =>
+  startListSource<ToolVersionList>(
+    {
+      what: "tool version list",
+      path: TOOL_VERSIONS_PATH,
+      bundled: BUNDLED_TOOL_VERSIONS,
+      maxBytes: MAX_TOOL_VERSIONS_BYTES,
+      unpack: unpackToolVersions,
+      madeAt: (list) => list.generated_at,
+      refuses(held, next) {
+        const changed = changedVersion(held, next);
+        return changed && `it says something else of ${changed}`;
+      },
+    },
+    options,
+  );
+
+/**
+ * A list in use: the one the image came with, then the newest the server
+ * has. A list that cannot be had leaves the one before it, and no install
+ * waits on either.
+ */
+async function startListSource<List>(
+  kind: Kind<List>,
+  options: SourceOptions,
+): Promise<{ current: () => List | null; stop: () => void }> {
   const { logger, unansweredMs = UNANSWERED_MS } = options;
-  const url = new URL(PACKAGE_ADVISORIES_PATH, options.authorizerUrl);
-  let current: AdvisoryList | null = null;
+  const What = `${kind.what[0]?.toUpperCase()}${kind.what.slice(1)}`;
+  const url = new URL(kind.path, options.authorizerUrl);
+  let current: List | null = null;
   let etag: string | null = null;
   let failing = false;
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   try {
-    current = unpackAdvisoryList(
-      await Bun.file(options.bundled ?? BUNDLED_ADVISORIES).bytes(),
+    current = kind.unpack(
+      await Bun.file(options.bundled ?? kind.bundled).bytes(),
     );
   } catch {}
   if (current === null) {
-    logger.warn("No package advisory list came with this image", {});
+    logger.warn(`No ${kind.what} came with this image`, {});
   }
 
   async function ask(): Promise<void> {
@@ -67,16 +120,18 @@ export async function startAdvisorySource(options: {
       if (answer.status === 304 || answer.status === 204) return;
       throw new Error(`answered ${answer.status}`);
     }
-    const body = await readAtMost(answer, MAX_PACKAGE_ADVISORIES_BYTES);
-    const next = body === null ? null : unpackAdvisoryList(body);
+    const body = await readAtMost(answer, kind.maxBytes);
+    const next = body === null ? null : kind.unpack(body);
     if (next === null) throw new Error("answered no list");
+    const age = (list: List) => Date.parse(kind.madeAt(list));
+    if (current !== null) {
+      const refused = kind.refuses?.(current, next) ?? null;
+      if (refused !== null) throw new Error(refused);
+    }
     etag = answer.headers.get("etag");
-    const age = (list: AdvisoryList) => Date.parse(list.header.generated_at);
     if (current !== null && age(next) <= age(current)) return;
     current = next;
-    logger.info("Package advisory list taken", {
-      generated_at: next.header.generated_at,
-    });
+    logger.info(`${What} taken`, { generated_at: kind.madeAt(next) });
   }
 
   async function poll(): Promise<void> {
@@ -86,9 +141,7 @@ export async function startAdvisorySource(options: {
     } catch (error) {
       answered = false;
       if (!failing) {
-        logger.warn("Package advisory list not told; the one in use stays", {
-          error,
-        });
+        logger.warn(`${What} not told; the one in use stays`, { error });
       }
     }
     failing = !answered;
@@ -97,13 +150,7 @@ export async function startAdvisorySource(options: {
 
   function pollIn(ms: number): void {
     if (stopped) return;
-    timer = later(
-      logger,
-      "package advisory list",
-      ms,
-      () => pollIn(unansweredMs),
-      poll,
-    );
+    timer = later(logger, kind.what, ms, () => pollIn(unansweredMs), poll);
     timer.unref?.();
   }
   pollIn(0);

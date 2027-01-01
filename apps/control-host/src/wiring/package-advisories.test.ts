@@ -1,15 +1,20 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
-import { readPackageAdvisoryListAt } from "@werft-ai/db/package-security";
+import {
+  readPackageAdvisoryListAt,
+  toolVersions,
+} from "@werft-ai/db/package-security";
 import {
   packAdvisoryList,
   writeAdvisoryList,
 } from "@werft-ai/system/package-advisories";
+import { packToolVersions } from "@werft-ai/system/tools";
 import { startFakeEndlessFile } from "@werft-ai/testkit/fakes/endless-file";
 import { startFakeSilentServer } from "@werft-ai/testkit/fakes/silent-server";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -19,6 +24,8 @@ import { recordingLogger } from "../testing/listener-refusal.ts";
 import {
   packageAdvisoriesUrlFromEnv,
   startPackageAdvisories,
+  startToolVersions,
+  toolVersionsUrlOf,
 } from "./package-advisories.ts";
 
 let client: PGlite;
@@ -201,6 +208,72 @@ test("an image that came with no list takes the published one", async () => {
   expect(await pass({ published: () => listOf(1, 1) })).toMatchObject({
     at: DAY(1),
     warnings: 0,
+  });
+});
+
+describe("the tool version list", () => {
+  const line = (version: string, of = version) => ({
+    at: DAY(1),
+    tag: version,
+    files: {
+      "linux-x64": {
+        file: `just-${version}.tar.gz`,
+        sha256: createHash("sha256").update(of).digest("hex"),
+      },
+    },
+  });
+  const tools = (at: number, just: Record<string, ReturnType<typeof line>>) =>
+    packToolVersions({ generated_at: DAY(at), tools: { just } });
+  const held = tools(2, { "1.0.0": line("1.0.0") });
+
+  /** The list in use once `published` was looked at. */
+  async function after(published: () => Uint8Array) {
+    const { logger, records } = recordingLogger();
+    const bundled = join(folder, "tools.gz");
+    await Bun.write(bundled, held);
+    const polling = startToolVersions({
+      db,
+      logger,
+      url: "https://lists.example.invalid/tools.gz",
+      bundled,
+      fetchList: async () => published(),
+    });
+    await polling.stop();
+    return {
+      at: (await toolVersions.readAt(db))?.toISOString(),
+      warnings: records.filter(({ level }) => level === "warn").length,
+    };
+  }
+
+  test("is the published one once it is newer, apart from the advisory list", async () => {
+    const next = { "1.0.0": line("1.0.0"), "1.1.0": line("1.1.0") };
+    expect(await after(() => tools(3, next))).toEqual({
+      at: DAY(3),
+      warnings: 0,
+    });
+    expect(await readPackageAdvisoryListAt(db)).toBeNull();
+  });
+
+  test.each([
+    ["cannot be had", unreachable],
+    [
+      "[보안] gives a version it holds another hash",
+      () => tools(3, { "1.0.0": line("1.0.0", "other") }),
+    ],
+  ])(
+    "stays the image's when the published one %s, with one warning",
+    async (_, published) => {
+      expect(await after(published)).toEqual({ at: DAY(2), warnings: 1 });
+    },
+  );
+
+  test("is looked for beside the advisory list, wherever an installation has that one", () => {
+    expect(toolVersionsUrlOf(packageAdvisoriesUrlFromEnv({}))).toBe(
+      "https://raw.githubusercontent.com/JeongJaeSoon/werft/tool-version-data/tool-versions-v1.gz",
+    );
+    expect(toolVersionsUrlOf("https://mirror.example.com/a/list.gz")).toBe(
+      "https://mirror.example.com/a/tool-versions-v1.gz",
+    );
   });
 });
 

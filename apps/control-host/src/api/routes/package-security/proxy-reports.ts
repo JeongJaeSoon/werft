@@ -24,6 +24,8 @@ export const PACKAGE_SECURITY_PATHS = {
   installs: "/package-installs",
   /** The list of known-malicious packages it judges by. */
   advisories: "/package-advisories",
+  /** The list of the tool versions it hands out files of. */
+  toolVersions: "/tool-versions",
   /** The versions the session's default branches already hold. */
   defaultBranch: "/default-branch-versions",
   /** The refused versions an owner of the session's workspace let in. */
@@ -73,6 +75,10 @@ const installsSchema = z
   .strict();
 const tokenSchema = z.object({ token }).strict();
 
+type PublishedListReader = (
+  held: string | null,
+) => Promise<PackedAdvisoryList | "unchanged" | null>;
+
 export type PackageSecurityDeps = {
   recordHold(report: PackageHoldReport): Promise<{ outcome: string }>;
   recordInstalls(report: {
@@ -80,9 +86,8 @@ export type PackageSecurityDeps = {
     packages: PackageInstall[];
   }): Promise<{ outcome: string }>;
   /** `held` is the sha256 of the list the proxy has. */
-  advisories(
-    held: string | null,
-  ): Promise<PackedAdvisoryList | "unchanged" | null>;
+  advisories: PublishedListReader;
+  toolVersions: PublishedListReader;
   /** Null when they cannot be told: the proxy then asks again. */
   defaultBranchVersions(
     tokenHash: Uint8Array,
@@ -173,18 +178,20 @@ export function routePackageSecurity(
     return new Response(null, { status: 204 });
   }
 
-  async function advisories(request: Request): Promise<Response> {
-    const held = request.headers.get("if-none-match")?.replaceAll('"', "");
-    const list = await deps.advisories(held ?? null);
-    if (list === null) return new Response(null, { status: 204 });
-    if (list === "unchanged") return new Response(null, { status: 304 });
-    return new Response(new Uint8Array(list.content), {
-      headers: {
-        "content-type": "application/octet-stream",
-        etag: `"${list.sha256}"`,
-      },
-    });
-  }
+  const publishedList =
+    (read: PublishedListReader) =>
+    async (request: Request): Promise<Response> => {
+      const held = request.headers.get("if-none-match")?.replaceAll('"', "");
+      const list = await read(held ?? null);
+      if (list === null) return new Response(null, { status: 204 });
+      if (list === "unchanged") return new Response(null, { status: 304 });
+      return new Response(new Uint8Array(list.content), {
+        headers: {
+          "content-type": "application/octet-stream",
+          etag: `"${list.sha256}"`,
+        },
+      });
+    };
 
   async function defaultBranch(request: Request): Promise<Response> {
     const read = await bodyOf(request, tokenSchema, 4096);
@@ -219,7 +226,14 @@ export function routePackageSecurity(
   >([
     [PACKAGE_SECURITY_PATHS.holds, { method: "POST", answer: holds }],
     [PACKAGE_SECURITY_PATHS.installs, { method: "POST", answer: installs }],
-    [PACKAGE_SECURITY_PATHS.advisories, { method: "GET", answer: advisories }],
+    [
+      PACKAGE_SECURITY_PATHS.advisories,
+      { method: "GET", answer: publishedList(deps.advisories) },
+    ],
+    [
+      PACKAGE_SECURITY_PATHS.toolVersions,
+      { method: "GET", answer: publishedList(deps.toolVersions) },
+    ],
     [
       PACKAGE_SECURITY_PATHS.defaultBranch,
       { method: "POST", answer: defaultBranch },

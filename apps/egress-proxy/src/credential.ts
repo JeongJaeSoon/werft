@@ -1,4 +1,5 @@
 import type { AdvisoryList } from "@werft-ai/system/package-advisories";
+import type { ToolVersionList } from "@werft-ai/system/tools";
 import {
   failedBeforeRequest,
   type UpstreamBody,
@@ -336,6 +337,8 @@ export type CredentialProxyOptions = McpReports & {
   reportPackageInstall?: (install: PackageInstall) => void;
   /** The packages known to be malicious, as they are now; none when absent. */
   packageAdvisories?: () => AdvisoryList | null;
+  /** The versions of tools a session may be given; none when absent. */
+  toolVersions?: () => ToolVersionList | null;
   /** What the lockfiles on a session's default branches hold. */
   defaultBranchVersions?: DefaultBranchReader;
   /** The refused versions an owner of the token's workspace let in. */
@@ -534,6 +537,9 @@ export function startCredentialProxy(
       ...(options.packageAdvisories === undefined
         ? {}
         : { advisories: options.packageAdvisories }),
+      ...(options.toolVersions === undefined
+        ? {}
+        : { toolVersions: options.toolVersions }),
     },
   );
 
@@ -673,7 +679,9 @@ export function startCredentialProxy(
       route.lfs === undefined || trimmed.endsWith(".git")
         ? trimmed
         : `${trimmed}.git`;
-    const target = grant.target ?? `${base}${route.path}${route.search}`;
+    const target =
+      grant.target ??
+      `${base}${packages?.file ?? `${route.path}${route.search}`}`;
     const objectStore = route.purpose === "object_store";
     const webRead = route.purpose === "web_read";
     if ((objectStore || webRead) && grant.target === null) {
@@ -905,6 +913,7 @@ export function startCredentialProxy(
         grant,
         fields,
         signal,
+        route.registry,
       );
       if ("refused" in followed) return followed.refused;
       response = followed.response;

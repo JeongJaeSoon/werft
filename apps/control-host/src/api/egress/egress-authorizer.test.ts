@@ -2066,7 +2066,14 @@ describe("egress authorizer: where a redirect or an LFS object is followed", () 
     });
     const exchangeId = crypto.randomUUID();
     await ask(PACKAGES, { headers: { "x-werft-exchange-id": exchangeId } });
-    expect(asked).toMatchObject([{ registry: "npm", exchangeId }]);
+    await ask(
+      { ...PACKAGES, registry: "tools-github" },
+      { headers: { [EGRESS_FEATURES_HEADER]: "tool-files" } },
+    );
+    expect(asked).toMatchObject([
+      { registry: "npm", exchangeId, toolFiles: false },
+      { registry: "tools-github", toolFiles: true },
+    ]);
   });
 
   test("a packages grant and a repository grant name the saved hosts to a proxy that follows only those", async () => {
