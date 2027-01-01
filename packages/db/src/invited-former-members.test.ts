@@ -8,7 +8,10 @@ import { type Caller, SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { signInWithExternalIdentity } from "./access-control/identity.ts";
+import {
+  signInWithExternalIdentity,
+  signUpWithInvite,
+} from "./access-control/identity.ts";
 import { memoryFolderReadBy } from "./access-control/memory-folder-readers.ts";
 import { hasAgentRelation } from "./access-control/relations.ts";
 import { sessionShownToPerson } from "./access-control/session-shown-to-person.ts";
@@ -100,17 +103,18 @@ async function invite(
   role: "member" | "owner" = "member",
 ) {
   const tokenHash = randomBytes(32);
+  const id = randomUUID();
   const made = await createPostgresInviteStore(db).createInvite({
     decision: allowFor(acting(admin)),
     actor: acting(admin),
-    id: randomUUID(),
+    id,
     email,
     role,
     tokenHash,
     ttlMs: HOUR,
     receiptId: randomUUID(),
   });
-  return { outcome: made.outcome, tokenHash };
+  return { id, outcome: made.outcome, tokenHash };
 }
 const byPassword = async (tokenHash: Uint8Array) => {
   const taken = await createPostgresInviteStore(db).acceptInvite({
@@ -148,6 +152,12 @@ type Service = {
   ) => Promise<{ outcome: string; userId?: string }>;
   /** What the company does to an account, where a list tells of it. */
   has: (id: string, email: string, active?: boolean) => Promise<unknown>;
+  /** By the invite's link, with the address the service vouches for, if any. */
+  accepts: (
+    id: string,
+    inviteId: string,
+    vouchedEmail: string | null,
+  ) => Promise<string | undefined>;
   deletes: (id: string, email: string) => Promise<unknown>;
   connects: (id: string, userId: string) => Promise<string>;
 };
@@ -187,6 +197,23 @@ async function service(kind: Kind): Promise<Service> {
       return entered.outcome === "signed_in"
         ? { outcome: entered.via, userId: entered.userId }
         : { outcome: entered.outcome };
+    },
+    async accepts(id, inviteId, vouchedEmail) {
+      const taken = await signUpWithInvite(db, {
+        provider: by,
+        issuer: provider.issuer,
+        subject: id,
+        accountId: null,
+        inviteId,
+        name: "Kim",
+        vouchedEmail,
+        newUserId: randomUUID(),
+        newLoginMethodId: randomUUID(),
+        receiptId: randomUUID(),
+        requestId: randomUUID(),
+        session: session(),
+      });
+      return taken.outcome === "signed_in" ? taken.userId : undefined;
     },
     async has(id, email, active = true) {
       if (!followed) return;
@@ -298,6 +325,15 @@ describe.each(KINDS)("by %s, a member who was turned off", (kind) => {
     expect(after).toEqual(before);
     // From then on they sign in as anybody.
     expect((await company.enters(OLD)).outcome).toBe("linked");
+  });
+
+  test("by the invite's link, has their account back only where the service vouches for the address", async () => {
+    const company = await left(kind);
+    const { id } = await invite();
+    expect(await company.accepts(OLD, id, address)).toBe(w.userId);
+    await press(true);
+    const again = await invite();
+    await expectSomebodyNew(await company.accepts(OLD, again.id, null));
   });
 
   test("does not come in with no invite, by the same account, one made anew or one of another name", async () => {
