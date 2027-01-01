@@ -84,6 +84,8 @@ export type DockerGateEvidence = {
   readonly spoofing: BoundaryResult | null;
   /** Whether a Pod is kept from another Pod's traffic. */
   readonly impersonation: BoundaryResult | null;
+  /** Whether IPv6 was shown to be closed to the Pod, over every way to it. */
+  readonly ipv6: "held" | null;
 };
 
 export type DockerGateJudgement = {
@@ -137,6 +139,7 @@ export function judgeDockerGate(
   // No address read is not the same as no IPv6 address.
   if (evidence.podIps.length === 0) reasons.add("probe_unreadable");
   if (
+    evidence.ipv6 === null ||
     [...evidence.podIps, ...(probe?.ipv6 ?? [])].some((ip) => ip.includes(":"))
   ) {
     reasons.add("ipv6_unproven");

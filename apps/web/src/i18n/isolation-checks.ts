@@ -55,7 +55,7 @@ export const ko = {
   "isolationChecks.gate.probe_unreadable":
     "결과를 얻지 못한 항목이 있습니다. 얻지 못한 결과는 통과로 보지 않습니다.",
   "isolationChecks.gate.ipv6_unproven":
-    "Pod가 IPv6 주소를 받습니다. IPv6는 확인하지 못하므로 Pod가 IPv4만 쓰는 클러스터가 필요합니다.",
+    "Pod의 IPv6 통신은 확인하지 못합니다. 확인하지 못한 것은 통과로 보지 않습니다.",
   "isolationChecks.gate.settings_changed":
     "Docker 설정이 바뀌어 다시 확인합니다.",
   "isolationChecks.gate.not_checked": "아직 확인한 결과가 없습니다.",
@@ -124,7 +124,7 @@ export const en: Record<keyof typeof ko, string> = {
   "isolationChecks.gate.probe_unreadable":
     "Some parts of the check gave no result. A missing result never counts as a pass.",
   "isolationChecks.gate.ipv6_unproven":
-    "Pods get IPv6 addresses, which the check does not cover. A cluster whose Pods use only IPv4 is needed.",
+    "The check does not cover the Pods' IPv6 traffic. What is not covered never counts as a pass.",
   "isolationChecks.gate.settings_changed":
     "The Docker settings changed and are being checked again.",
   "isolationChecks.gate.not_checked": "There is no result yet.",
@@ -192,7 +192,7 @@ export const ja: Record<keyof typeof ko, string> = {
   "isolationChecks.gate.probe_unreadable":
     "結果を得られなかった項目があります。得られなかった結果は合格とみなしません。",
   "isolationChecks.gate.ipv6_unproven":
-    "Pod が IPv6 アドレスを受け取ります。IPv6 は確認できないため、Pod が IPv4 だけを使うクラスターが必要です。",
+    "Pod の IPv6 通信は確認できません。確認できないものは合格とみなしません。",
   "isolationChecks.gate.settings_changed":
     "Docker の設定が変わったため、もう一度確認します。",
   "isolationChecks.gate.not_checked": "確認した結果がまだありません。",

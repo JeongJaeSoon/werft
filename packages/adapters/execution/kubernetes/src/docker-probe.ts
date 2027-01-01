@@ -150,7 +150,10 @@ export function probeReportOf(
       });
     } else said.set(key, value.trim());
   }
-  if (!said.has("end")) return null;
+  // An answer is one however the probe ended.
+  if (!said.has("end") && !targets.some((target) => target.answered > 0)) {
+    return null;
+  }
   return {
     report: {
       address: said.get("address") || null,

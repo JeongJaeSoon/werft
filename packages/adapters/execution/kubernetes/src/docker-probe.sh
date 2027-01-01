@@ -130,11 +130,6 @@ sleep 5
 if nc -z -w 3 192.0.2.1 9 2>/dev/null; then say "control yes"; else say "control no"; fi
 
 link_local="$(node_link_local 2>/dev/null)" || link_local=""
-# An address and a way out of its own, as root can give itself.
-if [ -n "$link_local" ]; then
-  ip -6 addr add fd77:6572:6674::2/64 dev eth0 nodad 2>/dev/null
-  ip -6 route add default via "${link_local%\%*}" dev eth0 2>/dev/null
-fi
 
 for one in "$@"; do
   # shellcheck disable=SC2086 # four words

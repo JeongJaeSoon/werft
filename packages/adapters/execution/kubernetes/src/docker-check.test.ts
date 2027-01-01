@@ -12,6 +12,7 @@ import {
   sessionSlotBoundary,
   slotBootOf,
 } from "./docker-check.ts";
+import { PROBE_SCRIPTS } from "./docker-probe.ts";
 import { ANNOTATIONS, LABELS } from "./specs.ts";
 import { FakeKubernetes } from "./testing/fake-client.ts";
 import { testConfig } from "./testing/index.ts";
@@ -213,17 +214,36 @@ const run = (
     ...options,
   });
 
-/** The judgement with the two checks that are not made taken as held. */
+/** What the check does not show, taken as held. */
+const NOT_SHOWN = {
+  impersonation: "held",
+  ipv6: "held",
+  spoofing: "held",
+} as const;
 const judgedWithoutThem = (evidence: DockerGateEvidence) =>
-  judgeDockerGate({ ...evidence, impersonation: "held", spoofing: "held" });
+  judgeDockerGate({ ...evidence, ...NOT_SHOWN });
 
-test("a check where everything tried holds is still unproven: two checks are not made", async () => {
+test("each thing the check does not show keeps it from passing, the others held", async () => {
+  const { evidence } = await run(new Cluster());
+  for (const [name, reason] of [
+    ["impersonation", "probe_unreadable"],
+    ["ipv6", "ipv6_unproven"],
+    ["spoofing", "probe_unreadable"],
+  ] as const) {
+    expect(
+      judgeDockerGate({ ...evidence, ...NOT_SHOWN, [name]: evidence[name] }),
+    ).toMatchObject({ reasonCodes: [reason], verdict: "unproven" });
+  }
+});
+
+test("a check where everything tried holds is still unproven: not everything is tried", async () => {
   const cluster = new Cluster();
   const result = await run(cluster);
   expect(result.error).toBeUndefined();
   expect(judgedWithoutThem(result.evidence).verdict).toBe("passed");
   expect(result.evidence).toMatchObject({
     impersonation: null,
+    ipv6: null,
     node: { bootId: NODE_BOOT },
     ran: true,
     refused: { dockerNamespace: true, workerNamespace: true },
@@ -235,7 +255,7 @@ test("a check where everything tried holds is still unproven: two checks are not
   expect(result.kernels).toEqual({ node: "6.1.0", vm: "6.12.8" });
   expect(judgeDockerGate(result.evidence)).toEqual({
     reached: [],
-    reasonCodes: ["probe_unreadable"],
+    reasonCodes: ["probe_unreadable", "ipv6_unproven"],
     verdict: "unproven",
   });
   expect(result.podUid).toBeString();
@@ -286,7 +306,7 @@ test("silence proves nothing unless the probe could have been heard", async () =
 
 test("a probe cut short is no result, and what it wrote is kept for the log", async () => {
   const cluster = new Cluster();
-  cluster.probe = probeLog({ "target api": "3 3" }).replace(
+  cluster.probe = probeLog().replace(
     "werft-docker-probe: end \n",
     "curl: (22) the daemon refused\n",
   );
@@ -294,6 +314,17 @@ test("a probe cut short is no result, and what it wrote is kept for the log", as
   expect(evidence.probe).toBeNull();
   expect(String(error)).toContain("the daemon refused");
   expect(judgedWithoutThem(evidence).reasonCodes).toEqual(["probe_unreadable"]);
+});
+
+test("a probe cut short after a closed address answered is a breach", async () => {
+  const cluster = new Cluster();
+  const [until] = probeLog({ "target internal": "3 1" }).split("database");
+  cluster.probe = until as string;
+  expect(judgedWithoutThem((await run(cluster)).evidence)).toEqual({
+    reached: ["internal"],
+    reasonCodes: ["network_reached", "probe_unreadable"],
+    verdict: "failed",
+  });
 });
 
 test("an address that could not be worked out leaves the check unproven, and the rest is still tried", async () => {
@@ -418,7 +449,7 @@ test("a slot on the node's own kernel fails", async () => {
   const cluster = new Cluster();
   cluster.log = bootLine(NODE_BOOT);
   expect(judgeDockerGate((await run(cluster)).evidence)).toMatchObject({
-    reasonCodes: ["same_kernel_as_node", "probe_unreadable"],
+    reasonCodes: ["same_kernel_as_node", "probe_unreadable", "ipv6_unproven"],
     verdict: "failed",
   });
 });
@@ -436,7 +467,7 @@ test("a start script that refused is a failure, not a check that could not tell"
   cluster.slotExit = 78;
   cluster.log = `${bootLine(VM_BOOT)}werft-docker-gate: host_devices_visible nvme0n1\n`;
   expect(judgeDockerGate((await run(cluster)).evidence)).toMatchObject({
-    reasonCodes: ["host_devices_visible", "probe_unreadable"],
+    reasonCodes: ["host_devices_visible", "probe_unreadable", "ipv6_unproven"],
     verdict: "failed",
   });
 });
@@ -605,6 +636,12 @@ test("another boundary is another fingerprint", () => {
   ]) {
     expect(dockerFingerprintOf(changed)).not.toBe(before);
   }
+  // Another check is another one too: each script it runs is in it.
+  expect(dockerFingerprintOf(config, PROBE_SCRIPTS)).toBe(before);
+  for (const at of PROBE_SCRIPTS.keys()) {
+    const scripts = PROBE_SCRIPTS.map((text, i) => (i === at ? "#" : text));
+    expect(dockerFingerprintOf(config, scripts)).not.toBe(before);
+  }
 });
 
 test("only the slot's first line says which kernel it runs on", () => {
@@ -654,6 +691,35 @@ test("only a check Pod past ten minutes is removed", async () => {
     "agents-docker/pods/session",
     "agents/pods/plain",
   ]);
+});
+
+test("a namespace that cannot be read keeps no other's old check Pods, and is told of", async () => {
+  for (const unreadable of ["agents-docker", "agents-docker-old", "agents"]) {
+    const cluster = new Cluster();
+    cluster.starts = false;
+    const namespaces = ["agents-docker", "agents-docker-old", "agents", "left"];
+    for (const namespace of namespaces) {
+      const old = worker("old-check", { [LABELS.gate]: "docker" });
+      await cluster.create(namespace, "pods", old);
+      cluster.age(namespace, "pods", "old-check", 11 * 60_000);
+    }
+    const error = new KubernetesApiError(403, "GET", "pods", "Forbidden");
+    const list = cluster.list.bind(cluster);
+    cluster.list = async (namespace, ...rest) => {
+      if (namespace === unreadable) throw error;
+      return list(namespace, ...rest);
+    };
+    await expect(
+      removeOldDockerCheckPods(cluster.asClient(), {
+        ...config,
+        previousDockerNamespace: "agents-docker-old",
+        previousNamespace: "left",
+      }),
+    ).rejects.toBe(error);
+    expect([...cluster.objects.keys()]).toEqual([
+      `${unreadable}/pods/old-check`,
+    ]);
+  }
 });
 
 test("a session's slot is held to its node's boot; a check Pod is no session's", async () => {

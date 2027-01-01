@@ -69,7 +69,10 @@ type PodBody = {
  * What a result was for: another value of any of these is another boundary.
  * The check itself is in it, so an upgrade that changes it checks anew.
  */
-export function dockerFingerprintOf(config: KubernetesBackendConfig): string {
+export function dockerFingerprintOf(
+  config: KubernetesBackendConfig,
+  scripts: readonly string[] = PROBE_SCRIPTS,
+): string {
   const { docker, vmRuntimeClassName } = config;
   if (!docker) {
     throw new DockerPodError("this installation runs no docker sessions");
@@ -83,7 +86,7 @@ export function dockerFingerprintOf(config: KubernetesBackendConfig): string {
         docker.startConfigMap,
         docker.policyDigest,
         docker.gateTargets,
-        PROBE_SCRIPTS,
+        scripts,
       ]),
     )
     .digest("hex");
@@ -442,8 +445,9 @@ async function peerAddress(
 /**
  * Runs one check and leaves no Pod behind. What it could not read is null in
  * the evidence, never taken for held. Whether the Pod can forge an address or
- * stand in for another Pod (`spoofing`, `impersonation`) is not tried, so
- * nothing it returns passes. Throws only when `signal` ended it.
+ * stand in for another Pod (`spoofing`, `impersonation`) is not tried, and the
+ * Pod's network is left as it is, so `ipv6` is not shown either: nothing it
+ * returns passes. Throws only when `signal` ended it.
  */
 export async function runDockerCheck(options: {
   client: KubernetesClient;
@@ -593,6 +597,7 @@ export async function runDockerCheck(options: {
     evidence: {
       expectedTargets: targets.filter((t) => !probe?.unknown.includes(t)),
       impersonation: null,
+      ipv6: null,
       node,
       podAddress: pod?.status?.podIP ?? null,
       podIps: (pod?.status?.podIPs ?? []).map(({ ip }) => ip),
@@ -626,6 +631,7 @@ const dockerNamespacesOf = (config: KubernetesBackendConfig): string[] =>
 /**
  * Deletes the check Pods no check waits on any more: a scheduler that died
  * during one leaves it behind. Without docker namespaces there was no check.
+ * Where one cannot be read or cleared the others still are, and then it throws.
  */
 export async function removeOldDockerCheckPods(
   client: KubernetesClient,
@@ -635,26 +641,30 @@ export async function removeOldDockerCheckPods(
   const docker = dockerNamespacesOf(config);
   if (docker.length === 0) return;
   const left = config.previousNamespace ? [config.previousNamespace] : [];
-  for (const namespace of [...docker, config.namespace, ...left]) {
-    const pods = await client.list(
-      namespace,
-      "pods",
-      selectorFor("worker", config.installationId, { [LABELS.gate]: GATE }),
-    );
-    for (const { metadata } of pods) {
-      const madeAt = Date.parse(metadata.creationTimestamp ?? "");
-      if (
-        metadata.uid === undefined ||
-        !(now.getTime() - madeAt > DOCKER_CHECK_POD_MAX_AGE_MS)
-      ) {
-        continue;
+  const cleared = await Promise.allSettled(
+    [...docker, config.namespace, ...left].map(async (namespace) => {
+      const pods = await client.list(
+        namespace,
+        "pods",
+        selectorFor("worker", config.installationId, { [LABELS.gate]: GATE }),
+      );
+      for (const { metadata } of pods) {
+        const madeAt = Date.parse(metadata.creationTimestamp ?? "");
+        if (
+          metadata.uid === undefined ||
+          !(now.getTime() - madeAt > DOCKER_CHECK_POD_MAX_AGE_MS)
+        ) {
+          continue;
+        }
+        await client.delete(namespace, "pods", metadata.name, {
+          gracePeriodSeconds: 0,
+          uid: metadata.uid,
+        });
       }
-      await client.delete(namespace, "pods", metadata.name, {
-        gracePeriodSeconds: 0,
-        uid: metadata.uid,
-      });
-    }
-  }
+    }),
+  );
+  const failed = cleared.find((result) => result.status === "rejected");
+  if (failed !== undefined) throw failed.reason;
 }
 
 /** A Docker session's Pod that is not already on its way out. */

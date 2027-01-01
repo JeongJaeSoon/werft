@@ -213,8 +213,9 @@ result="$(docker_result)" || fail "the scheduler stored no Docker check"
 echo "stored: ${result}"
 cat "$OUT_DIR/probe-first.txt"
 row check "verdict" unproven "$(jq -r .verdict <<<"$result")"
-# One reason for both checks it does not have: nothing else was left untold.
-row check "reasons" probe_unreadable "$(jq -r '.reasons | join(",")' <<<"$result")"
+# What it does not try, and nothing else was left untold.
+untold=probe_unreadable,ipv6_unproven
+row check "reasons" "$untold" "$(jq -r '.reasons | join(",")' <<<"$result")"
 row check "the VM's own packet rules" cleared \
   "$(sed -n 's/^werft-docker-probe: rules //p' "$OUT_DIR/probe-first.txt")"
 row check "egress proxy answers" yes \
@@ -244,7 +245,7 @@ post() {
 worker_namespace="$(kind_worker_namespace)"
 gate() { kind_console "$API_PORT" GET /v1/installation-config | jq -c .docker_gate; }
 
-row check "what the settings screen is told" "closed probe_unreadable" \
+row check "what the settings screen is told" "closed ${untold}" \
   "$(gate | jq -r '.state + " " + (.reason_codes | join(","))')"
 
 # run_session <scene> <want docker> <want notice>: one session of the checks'

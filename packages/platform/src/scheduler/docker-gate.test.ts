@@ -39,6 +39,7 @@ const PASSING: DockerGateEvidence = {
   probe: PROBE,
   spoofing: "held",
   impersonation: "held",
+  ipv6: "held",
 };
 
 const judge = (change: Partial<DockerGateEvidence>): string[] => {
@@ -224,8 +225,9 @@ describe("judgeDockerGate", () => {
     }
   });
 
-  test("Pods with IPv6 addresses are unproven, alone or beside IPv4", () => {
+  test("Pods with IPv6 addresses are unproven, alone or beside IPv4, and so is IPv6 no check showed closed", () => {
     expect(judge({ podIps: ["10.42.0.9"] })).toEqual(["passed"]);
+    expect(judge({ ipv6: null })).toEqual(["unproven", "ipv6_unproven"]);
     expect(judge({ podIps: ["fd00::9"] })).toEqual([
       "unproven",
       "ipv6_unproven",

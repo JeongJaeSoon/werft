@@ -56,6 +56,7 @@ function memoryChecks() {
 const HELD: DockerGateEvidence = {
   expectedTargets: ["api"],
   impersonation: "held",
+  ipv6: "held",
   node: { bootId: "node" },
   podAddress: "10.42.0.9",
   podIps: ["10.42.0.9"],

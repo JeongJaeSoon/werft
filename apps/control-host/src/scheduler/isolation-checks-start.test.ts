@@ -30,6 +30,7 @@ const NODE_ADDRESS = "10.0.1.23";
 const NODE_BOOT = crypto.randomUUID();
 const JOB = "ap-werft-isolation-check";
 const ENVIRONMENT = {
+  DATABASE_URL: "postgres://127.0.0.7:6543/werft",
   EXECUTION_K8S_DOCKER_NAMESPACE: "agents-docker",
   EXECUTION_K8S_ISOLATION_CHECK_JOB: JOB,
   WERFT_VERSION: "v0.7.0",
@@ -63,7 +64,10 @@ class Cluster extends FakeKubernetes {
 
   override async create(...args: Parameters<FakeKubernetes["create"]>) {
     if (args[2].metadata.name.startsWith("ap-docker-check-")) {
-      if (args[0] === "agents-docker") this.dockerChecks += 1;
+      if (args[0] === "agents-docker") {
+        this.dockerChecks += 1;
+        this.dockerAsked = JSON.stringify(args[2]);
+      }
       throw new KubernetesApiError(
         500,
         "POST",
@@ -75,6 +79,8 @@ class Cluster extends FakeKubernetes {
   }
 
   dockerChecks = 0;
+  /** The last Docker check's Pod, as it was asked for. */
+  dockerAsked = "";
 }
 
 let pg: PGlite;
@@ -192,6 +198,11 @@ test("this version checks Docker once a day, across starts", async () => {
   await databaseClock("24 hours");
   await run(async () => (await rows()).length === 2);
   expect(cluster.dockerChecks).toBe(2);
+});
+
+test("the check tries the database this scheduler is on", async () => {
+  await run(async () => (await rows()).length === 1);
+  expect(cluster.dockerAsked).toContain("database tcp 127.0.0.7 6543");
 });
 
 test("a session's new Pod under a doomed one's name stays, and no node name or address leaves the database", async () => {
