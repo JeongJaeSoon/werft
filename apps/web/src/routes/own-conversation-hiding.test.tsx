@@ -90,47 +90,72 @@ describe("세션 머리의 [⋯] 메뉴", () => {
     },
   );
 
-  test("[대화 숨기기]는 묻지 않고 바로 숨기고, 되살리는 곳으로 간다", async () => {
+  test("[대화 숨기기]는 묻지 않고 바로 숨기고 그 앞의 목록으로 가며, [되돌리기]가 그 화면을 다시 연다", async () => {
     const id = crypto.randomUUID();
     const { api, history } = at({
       [HIDING]: told({ may_hide: true }),
       [`POST ${LIST}`]: () => json(201, hiddenRow(id)),
-      [`GET ${LIST}`]: () =>
-        json(200, { items: [hiddenRow(id)], next_cursor: null }),
+      [`POST ${LIST}/${id}/restore`]: () => new Response(null, { status: 204 }),
+      "GET /v1/sessions": () => json(200, { items: [], next_cursor: null }),
     });
     const user = await setupUser();
     await user.click(await sessionCommand("대화 숨기기"));
-    const said = await screen.findByText(
-      /^대화를 숨겼습니다\. 언제든 여기서 되살릴 수 있습니다\./,
+    const said = (await screen.findByText("대화를 숨겼습니다.")).closest(
+      "output",
+    ) as HTMLElement;
+    within(said).getByText(
+      "언제든 숨긴 대화에서 다시 보이게 할 수 있습니다. 함께 대화하던 사람이 있으면 알립니다.",
     );
+    expect(history.location.pathname).toBe("/my-sessions");
+    await user.click(within(said).getByRole("button", { name: "되돌리기" }));
     await waitFor(() =>
-      expect(document.activeElement === said.closest('[role="status"]')).toBe(
-        true,
-      ),
+      expect(history.location.pathname).toBe(`/sessions/${session.id}`),
     );
-    expect(history.location.pathname).toBe("/sessions/hidden");
     expect(written(api.calls)).toEqual([
       ["POST", LIST, { conversation: session.id }],
+      ["POST", `${LIST}/${id}/restore`, {}],
     ]);
   });
 
-  test("그 사이 삭제가 예약되었으면 숨겼다고 하지 않고, 삭제 예정인 대화와 삭제하는 때를 보여 준다", async () => {
+  test("그 사이 삭제가 예약되었으면 숨겼다고 하지 않고, 삭제하는 때와 그 대화로 가는 길을 말한다", async () => {
     const id = crypto.randomUUID();
     const row = {
       ...hiddenRow(id),
       state: "delete_scheduled",
       delete_after: "2026-12-20T03:00:00.000Z",
     };
-    const { history } = at({
+    at({
       [HIDING]: told({ may_hide: true }),
       [`POST ${LIST}`]: () => json(201, row),
-      [`GET ${LIST}/${id}`]: () => json(200, row),
+      "GET /v1/sessions": () => json(200, { items: [], next_cursor: null }),
     });
     const user = await setupUser();
     await user.click(await sessionCommand("대화 숨기기"));
-    await screen.findByText(/12월 20일.*삭제/);
-    expect(history.location.pathname).toBe(`/sessions/hidden/${id}`);
+    const said = (await screen.findByText(/12월 20일.*삭제/)).closest(
+      "output",
+    ) as HTMLElement;
+    expect(
+      within(said)
+        .getByRole("link", { name: "숨긴 대화에서 보기" })
+        .getAttribute("href"),
+    ).toBe(`/sessions/hidden/${id}`);
     expect(screen.queryByText(/^대화를 숨겼습니다/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "되돌리기" })).toBeNull();
+  });
+
+  test("되돌릴 수 없는 사람에게는 [되돌리기]가 없다", async () => {
+    at({
+      [HIDING]: told({ may_hide: true }),
+      [`POST ${LIST}`]: () =>
+        json(201, { ...hiddenRow(crypto.randomUUID()), restorable: false }),
+      "GET /v1/sessions": () => json(200, { items: [], next_cursor: null }),
+    });
+    const user = await setupUser();
+    await user.click(await sessionCommand("대화 숨기기"));
+    await screen.findByText("대화를 숨겼습니다.");
+    expect(screen.queryByRole("button", { name: "되돌리기" }) === null).toBe(
+      true,
+    );
   });
 
   test("숨기지 못하면 그 자리에서 까닭을 말한다", async () => {
@@ -147,15 +172,15 @@ describe("세션 머리의 [⋯] 메뉴", () => {
     expect(history.location.pathname).toBe(`/sessions/${session.id}`);
   });
 
-  test("[대화 삭제]는 삭제하기 전 안내로 간다", async () => {
+  test("[대화 삭제]는 화면을 옮기지 않고 창을 연다", async () => {
     const { api, history } = at({ [HIDING]: told({ may_delete: true }) }, me());
     const user = await setupUser();
     await user.click(await sessionCommand("대화 삭제"));
-    await waitFor(() =>
-      expect(history.location.href).toBe(
-        `/sessions/hidden/new?conversation=${session.id}`,
-      ),
-    );
+    await screen.findByRole("alertdialog", { name: "대화 삭제" });
+    expect(history.location.pathname).toBe(`/sessions/${session.id}`);
+    expect(
+      api.calls.find(({ path }) => /conversation-hiding-preview/.test(path)),
+    ).toBeDefined();
     expect(written(api.calls)).toEqual([]);
   });
 });
@@ -203,7 +228,7 @@ describe("숨긴 세션의 옛 링크", () => {
   });
 
   test.each([
-    ["person", "이 대화를 하던 사람이 되살릴 수 있습니다."],
+    ["person", "이 대화를 하던 사람이 다시 보이게 할 수 있습니다."],
     ["owner", "다시 보아야 하면 오너에게 이 세션 ID를 알려 주세요."],
     [
       "primary_owner",
@@ -312,12 +337,17 @@ describe("나와 에이전트의 대화", () => {
       locale,
     );
 
+  const MENU = {
+    ko: "대화 메뉴",
+    en: "Conversation menu",
+    ja: "会話のメニュー",
+  };
   test.each([
     ["ko", "링크 복사"],
     ["en", "Copy link"],
     ["ja", "リンクをコピー"],
   ] as const)(
-    "보이는 대화와 숨긴 대화의 링크를 복사하고, 삭제된 것에는 없다(%s)",
+    "보이는 대화는 메뉴에서, 숨긴 대화는 그 줄에서 링크를 복사하고, 삭제된 것에는 없다(%s)",
     async (locale, name) => {
       const hidden = (deletion: ConversationDeletion | null) => ({
         topic_id: crypto.randomUUID(),
@@ -329,29 +359,56 @@ describe("나와 에이전트의 대화", () => {
       const kept = hidden(null);
       at([kept, hidden("deleted")], { [HIDING]: told() }, locale);
       const user = await setupUser();
-      const copied: string[] = [];
-      for (const link of await screen.findAllByRole("button", { name })) {
-        await user.click(link);
-        copied.push(await navigator.clipboard.readText());
-      }
-      const at_ = `${window.location.origin}/dm/${agent.id}?topic=`;
-      expect(copied.sort()).toEqual(
-        [`${at_}${shown}`, `${at_}${kept.topic_id}`].sort(),
+      const linkOf = (topic: string) =>
+        `${window.location.origin}/dm/${agent.id}?topic=${topic}`;
+      // One button: the line of what is deleted has none.
+      await user.click(await screen.findByRole("button", { name }));
+      expect(await navigator.clipboard.readText()).toBe(linkOf(kept.topic_id));
+      await user.click(
+        await screen.findByRole("button", { name: MENU[locale] }),
+      );
+      // Nobody let this reader hide or delete it: the link alone is there.
+      const items = await screen.findAllByRole("menuitem");
+      expect(items.map((item) => item.textContent)).toEqual([name]);
+      await user.click(items[0] as HTMLElement);
+      await waitFor(async () =>
+        expect(await navigator.clipboard.readText()).toBe(linkOf(shown)),
       );
     },
   );
 
-  test("링크를 복사하지 못하면 누른 자리에서 말한다", async () => {
-    at([], { [HIDING]: told() });
+  test("링크를 복사했다고 말하고, 복사하지 못하면 못했다고 말한다", async () => {
+    at(
+      [
+        {
+          topic_id: crypto.randomUUID(),
+          started_at: "2026-12-08T05:00:00.000Z",
+          hidden_at: LATER,
+          deletion: null,
+          in_slack: false,
+        },
+      ],
+      { [HIDING]: told() },
+    );
     const user = await setupUser();
+    const copyByMenu = async () => {
+      await user.click(
+        await screen.findByRole("button", { name: "대화 메뉴" }),
+      );
+      await user.click(
+        await screen.findByRole("menuitem", { name: "링크 복사" }),
+      );
+    };
+    await copyByMenu();
+    await screen.findByText("링크를 복사했습니다.");
     const copy = spyOn(navigator.clipboard, "writeText").mockRejectedValue(
       new Error("no"),
     );
     try {
+      await copyByMenu();
+      await screen.findByText(/^링크를 복사하지 못했습니다/);
       await user.click(
-        (
-          await screen.findAllByRole("button", { name: "링크 복사" })
-        )[0] as HTMLElement,
+        await screen.findByRole("button", { name: "링크 복사" }),
       );
       expect((await refusalNote()).textContent).toContain(
         "복사하지 못했습니다",
@@ -369,7 +426,7 @@ describe("나와 에이전트의 대화", () => {
     expect(written(api.calls)).toEqual([]);
   });
 
-  test("대화의 처음에서 숨기고, 스레드가 남으면 그렇다고 말한다", async () => {
+  test("제목 줄의 메뉴에서 숨기고, 스레드가 남으면 그렇다고 말한다", async () => {
     const id = crypto.randomUUID();
     const row = {
       ...hiddenRow(id),
@@ -396,8 +453,9 @@ describe("나와 에이전트의 대화", () => {
       [`GET ${LIST}`]: () => json(200, { items: [row], next_cursor: null }),
     });
     const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "대화 메뉴" }));
     await user.click(
-      await screen.findByRole("button", { name: "대화 숨기기" }),
+      await screen.findByRole("menuitem", { name: "대화 숨기기" }),
     );
     await screen.findByText(
       "스레드는 남습니다. 스레드는 따로 숨기거나 삭제하세요.",

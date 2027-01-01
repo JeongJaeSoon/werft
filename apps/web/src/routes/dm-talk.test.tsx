@@ -1321,7 +1321,11 @@ describe("휴대폰의 머리글", () => {
     expect(details.getAttribute("href")).toBe(
       `/sessions/${work.session?.id}?tab=activity`,
     );
-    expect(within(await line()).queryAllByRole("button")).toHaveLength(0);
+    expect(
+      within(await line())
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["대화 메뉴"]);
 
     const back = async () =>
       fireEvent.click(within(await line()).getByRole("link", { name: "뒤로" }));

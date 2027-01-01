@@ -637,8 +637,10 @@ export function OperationsModelCallsScreen() {
         />
         <div
           className={cn(
-            "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-x-6",
-            roomy && !folded && "grid-cols-[--spacing(52)_minmax(0,1fr)]",
+            "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-x-(--werft-column-gap)",
+            roomy &&
+              !folded &&
+              "grid-cols-[var(--werft-layout-toc-width)_minmax(0,1fr)]",
           )}
         >
           {roomy ? (
@@ -699,7 +701,7 @@ export function OperationsModelCallsScreen() {
           </div>
         </div>
       </section>
-      <p className="m-0 flex items-center gap-1.5 text-caption text-subtle-foreground">
+      <p className="m-0 flex items-center gap-2 text-caption text-subtle-foreground">
         <Lock aria-hidden="true" className="size-3.5 flex-none" />
         {m.foot}
       </p>

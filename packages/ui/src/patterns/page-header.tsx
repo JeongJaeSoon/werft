@@ -9,6 +9,11 @@ import {
 import { createPortal } from "react-dom";
 
 import { cn } from "../foundations/cn.ts";
+import {
+  type PhonePlaces,
+  PhonePlacesProvider,
+  usePhonePlaces,
+} from "../foundations/phone-places.tsx";
 import { usePageSays } from "./page-says.ts";
 
 const PageIconContext = createContext<ReactNode>(null);
@@ -85,9 +90,16 @@ const NO_PLACES: PageHeadPlaces = {
   actions: null,
 };
 
+const NO_PHONE_PLACES: PhonePlaces = {
+  title: null,
+  under: null,
+  actions: null,
+  tabs: null,
+};
+
 /**
- * Around a page kept mounted out of sight: its `PageHeadPart`s are on the head
- * only while the page shows.
+ * Around a page kept mounted out of sight: its `PageHeadPart`s are on the head,
+ * and its tabs, title and actions on a phone's line on top, only while it shows.
  */
 export function PageHeadWhile({
   shown,
@@ -97,9 +109,12 @@ export function PageHeadWhile({
   readonly children: ReactNode;
 }): JSX.Element {
   const places = useContext(PageHeadContext);
+  const phone = usePhonePlaces();
   return (
     <PageHeadContext.Provider value={shown ? places : NO_PLACES}>
-      {children}
+      <PhonePlacesProvider value={shown ? phone : phone && NO_PHONE_PLACES}>
+        {children}
+      </PhonePlacesProvider>
     </PageHeadContext.Provider>
   );
 }
@@ -158,6 +173,12 @@ export interface PageHeaderProps {
    * row (a view switch, then the primary button).
    */
   readonly actions?: ReactNode | undefined;
+  /**
+   * What stands for `actions` at the end of a phone's line on top, where a page
+   * has several: the main one, and a `RowMenu` with the rest. Left out, that
+   * line takes `actions`; `null` leaves it empty.
+   */
+  readonly phoneActions?: ReactNode | undefined;
   /**
    * A `PageBreadcrumb` on the line above the title: the way up from this
    * page, such as a detail screen's way back to its list. Left out, the head
@@ -223,6 +244,7 @@ export function PageHeader({
   placeRef,
   description,
   actions,
+  phoneActions = actions,
   breadcrumb,
   titleRef,
   stackBelow = "md",
@@ -233,6 +255,10 @@ export function PageHeader({
   const logo = useContext(PageIconContext);
   const hasDescription =
     description !== undefined && description !== null && description !== "";
+  const phone = usePhonePlaces();
+  const lateActions = placeRef ? (
+    <span ref={placeRef("actions")} data-head-part="" className="contents" />
+  ) : null;
   const heading = (
     <h1
       ref={titleRef}
@@ -305,7 +331,17 @@ export function PageHeader({
           </p>
         ) : null}
       </div>
-      {actions || placeRef ? (
+      {phone?.title ? createPortal(title, phone.title) : null}
+      {phone?.actions
+        ? createPortal(
+            <>
+              {phoneActions}
+              {lateActions}
+            </>,
+            phone.actions,
+          )
+        : null}
+      {phone === null && (actions || placeRef) ? (
         <div
           data-slot="page-actions"
           data-head-has={actions ? "" : undefined}
@@ -315,13 +351,7 @@ export function PageHeader({
           )}
         >
           {actions}
-          {placeRef ? (
-            <span
-              ref={placeRef("actions")}
-              data-head-part=""
-              className="contents"
-            />
-          ) : null}
+          {lateActions}
         </div>
       ) : null}
     </header>

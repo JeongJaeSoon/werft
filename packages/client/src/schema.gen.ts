@@ -6160,7 +6160,7 @@ export interface paths {
         put?: never;
         /**
          * Upload a skill as its next version
-         * @description Owners signed in to the console as a person. `files` is one skill directory: `SKILL.md` at its root and the files beside it, each as base64, up to 255 files (the stored tree adds a manifest of its own and holds at most 256). The body is at most 128 KiB for a console session of an owner and the usual 64 KiB for anyone else; past 128 KiB the server refuses it with 413 before any check. A stored tree may hold up to 8 MiB; larger trees will arrive through an upload path of their own. The platform keeps only what its checker allows, rebuilt into a tree of its own, and that tree's digest names the version. Refused with 400 `reason_code` `skill_invalid` and `details.issues` (each with the uploaded `path` and a `code`): a second `SKILL.md` (`multiple_skills`), an engine manifest such as `.claude-plugin/plugin.json` (`engine_manifest`), a frontmatter `name` other than the request's `name` (`bad_frontmatter`), `allowed-tools` or any key outside `name`, `description`, `license`, `compatibility`, `metadata`, `disable-model-invocation` and `user-invocable`, or both `disable-model-invocation: true` and `user-invocable: false`, which leave a skill no one can call (`bad_frontmatter`). `metadata` is a one-level map of one-line strings, up to 32 keys. Before anything is stored, the upload passes the automatic check a registered repository's version passes, the same rules and secret scan: a file of a type it refuses (`file_type`), a hidden direction override (`hidden_override`) or a value shaped like a secret (`secret`) is the same 400 `skill_invalid`, each issue with the message `The automatic check refused this file.`; while other checks run, this one waits its turn inside the request, ahead of the daily repository check; a check that gives no answer (it ran out of time or failed) is 503 `BACKEND_UNAVAILABLE` `gate_unavailable`. Either way nothing is stored. Content the workspace already has under this name answers 200 with `already_registered` and that version, archived or not; the same content under another name, a skill from GitHub of this name, or the name the engine calls a repository skill `<name>:<name>` by is 409 `ALREADY_EXISTS` `source_mismatch`; the name of a GitHub skill registered by path, which was removed with its versions kept archived, is 409 `ALREADY_EXISTS` `name_retired`; a name an older multi-skill bundle holds is 409 `ALREADY_EXISTS`. A new version is `pending` until another manager reviews it, and writes a `register_extension` receipt.
+         * @description Owners signed in to the console as a person. `files` is one skill directory: `SKILL.md` at its root and the files beside it, each as base64, up to 255 files (the stored tree adds a manifest of its own and holds at most 256). The body is at most 128 KiB for a console session of an owner and the usual 64 KiB for anyone else; past 128 KiB the server refuses it with 413 before any check. A stored tree may hold up to 8 MiB; larger trees will arrive through an upload path of their own. The platform keeps only what its checker allows, rebuilt into a tree of its own, and that tree's digest names the version. Refused with 400 `reason_code` `skill_invalid` and `details.issues` (each with the uploaded `path` and a `code`): a second `SKILL.md` (`multiple_skills`), an engine manifest such as `.claude-plugin/plugin.json` (`engine_manifest`), a frontmatter `name` other than the request's `name` (`bad_frontmatter`), `allowed-tools` or any key outside `name`, `description`, `license`, `compatibility`, `metadata`, `disable-model-invocation` and `user-invocable`, or both `disable-model-invocation: true` and `user-invocable: false`, which leave a skill no one can call (`bad_frontmatter`). `metadata` is a one-level map of one-line strings, up to 32 keys. Before anything is stored, the upload passes the security scan a registered repository's version passes, the same rules and secret scan: a file of a type it refuses (`file_type`), a hidden direction override (`hidden_override`) or a value shaped like a secret (`secret`) is the same 400 `skill_invalid`, each issue with the message `The automatic check refused this file.`; while other checks run, this one waits its turn inside the request, ahead of the daily repository check; a check that gives no answer (it ran out of time or failed) is 503 `BACKEND_UNAVAILABLE` `gate_unavailable`. Either way nothing is stored. Content the workspace already has under this name answers 200 with `already_registered` and that version, archived or not; the same content under another name, a skill from GitHub of this name, or the name the engine calls a repository skill `<name>:<name>` by is 409 `ALREADY_EXISTS` `source_mismatch`; the name of a GitHub skill registered by path, which was removed with its versions kept archived, is 409 `ALREADY_EXISTS` `name_retired`; a name an older multi-skill bundle holds is 409 `ALREADY_EXISTS`. A new version is `pending` until another manager reviews it, and writes a `register_extension` receipt.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -18016,7 +18016,7 @@ export interface components {
                 /** @enum {string} */
                 purpose: "clone" | "push" | "pull_request" | "actions_read" | "dispatch" | "rerun" | "review" | "outcome_refresh" | "merge" | "pull_request_read" | "session";
                 /** @enum {string} */
-                reason_code: "session_stopped" | "github_disabled" | "repository_not_allowed" | "feature_off" | "over_workspace_ceiling" | "app_permission_missing" | "no_reviewer_app" | "app_required" | "workflow_not_allowed" | "agent_ref_refused" | "pushed_ref_refused" | "run_ref_unprovable" | "actions_off" | "github_settings_unsupported" | "github_host_unsupported" | "repository_none" | "workflow_review_need_session_repository" | "ambiguous_app" | "pinned_app_removed" | "merge_off" | "review_off" | "not_own_pull_request" | "agent_deleted";
+                reason_code: "session_stopped" | "github_disabled" | "repository_not_allowed" | "feature_off" | "over_workspace_ceiling" | "app_permission_missing" | "no_reviewer_app" | "app_required" | "workflow_not_allowed" | "agent_ref_refused" | "pushed_ref_refused" | "run_ref_unprovable" | "actions_off" | "github_settings_unsupported" | "github_host_unsupported" | "repository_none" | "workflow_review_need_session_repository" | "ambiguous_app" | "pinned_app_removed" | "merge_off" | "review_off" | "not_own_pull_request" | "agent_deleted" | "mention_not_permitted" | "mention_late" | "mention_base_changed" | "answers_comment_only";
                 /** Format: date-time */
                 created_at: string;
             }[];
@@ -18615,7 +18615,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_owner" | "bootstrap_owner" | "recover_admin" | "bootstrap_admin" | "set_primary_owner" | "transfer_primary_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "block_member" | "unblock_member" | "finish_disable_member" | "note_slack_deactivation" | "unlink_company_account" | "delete_departed_memory" | "revoke_mcp_token" | "confirm_mcp_token_revoked" | "create_agent" | "update_agent" | "save_agent_settings" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "set_team_managing_channel" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "keep_agent_api_keys" | "set_team_budget_limit" | "set_agent_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_manager" | "remove_agent_manager" | "add_additional_team" | "remove_additional_team" | "assign_agent_manager" | "add_agent_admin" | "remove_agent_admin" | "assign_ownerless_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "recheck_slack_app_delete" | "recreate_slack_app" | "install_slack_system_app" | "disconnect_slack_system_app" | "start_slack_app_approval" | "approve_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "set_connection_model_billing" | "disable_connection" | "enable_connection" | "retry_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_agent_workspace_mcp_tools" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "fetch_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "set_web_search" | "set_agent_web_search" | "set_public_web_read" | "set_agent_public_web_read" | "set_agent_routine_digest" | "set_new_agent_packages" | "set_github_setup_skipped" | "set_channel_reading" | "set_shared_channels" | "set_agent_channel_search" | "set_personal_mcp_review_all" | "rename_workspace" | "set_workspace_permissions" | "set_agent_memory_access" | "set_memory_ceiling" | "set_agent_dm_enabled" | "set_audit_retention" | "set_audit_slack_text" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "update_skill_repository_access" | "set_skill_repository_switch" | "acknowledge_skill_repository_notice" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "connect_login_directory" | "confirm_login_directory" | "disconnect_login_directory" | "link_login_method" | "unlink_login_method" | "rename_self" | "set_password_login" | "set_emergency_admin" | "set_credential_lifetimes" | "apply_credential_lifetimes" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "connect_monitoring" | "disconnect_monitoring" | "revoke_conversation_runtime_token" | "delete_conversation_runtime_token" | "enroll_conversation_runtime_token" | "expire_conversation_runtime_token" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "create_api_connection" | "update_api_connection" | "set_api_connection_key" | "set_agent_api_connection" | "delete_api_connection" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "set_workspace_mcp_tools" | "read_workspace_mcp_tools" | "set_workspace_mcp_default_install" | "set_skill_default_install" | "set_workspace_mcp_accepted_auth_kinds" | "set_workspace_mcp_connection_layers" | "set_mcp_default_folder" | "allow_egress_destination" | "remove_egress_destination" | "request_egress_destination" | "decide_egress_request" | "revoke_egress_token" | "create_egress_ca" | "rotate_egress_ca" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "adjust_unknown_budget" | "set_conversation_rollout" | "set_agent_proactive" | "emergency_stop_surface_binding" | "emergency_stop_agent" | "reenable_agent" | "emergency_stop_workspace" | "reenable_workspace" | "refuse_egress" | "revert_memory_file" | "purge_memory_file" | "release_memory_file" | "move_memory_file" | "move_memory_file_back" | "edit_memory_file" | "delete_memory_file_lines" | "erase_memory_revision" | "delete_memory_again" | "delete_inactive_session" | "restore_inactive_session" | "purge_inactive_session" | "defer_inactive_session" | "hide_conversation" | "restore_conversation" | "refuse_hide_request" | "schedule_conversation_deletion" | "cancel_conversation_deletion" | "release_conversation_deletions" | "delete_conversation" | "create_routine" | "pause_routine" | "resume_routine" | "save_routine_instructions" | "edit_routine" | "run_routine" | "delete_routine" | "set_routine_channels" | "cancel_follow_up" | "arm_wait" | "hand_off_work" | "cancel_wait" | "rearm_wait" | "interject_look_around" | "stop_archived_code_channel" | "archive_deleted_code_channel" | "allow_package" | "end_package_allowance" | "resolve_package_alert";
+            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_owner" | "bootstrap_owner" | "recover_admin" | "bootstrap_admin" | "set_primary_owner" | "transfer_primary_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "block_member" | "unblock_member" | "finish_disable_member" | "note_slack_deactivation" | "unlink_company_account" | "delete_departed_memory" | "revoke_mcp_token" | "confirm_mcp_token_revoked" | "create_agent" | "update_agent" | "save_agent_settings" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "set_team_managing_channel" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "keep_agent_api_keys" | "set_team_budget_limit" | "set_agent_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_manager" | "remove_agent_manager" | "add_additional_team" | "remove_additional_team" | "assign_agent_manager" | "add_agent_admin" | "remove_agent_admin" | "assign_ownerless_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "recheck_slack_app_delete" | "recreate_slack_app" | "install_slack_system_app" | "disconnect_slack_system_app" | "start_slack_app_approval" | "approve_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "set_connection_model_billing" | "disable_connection" | "enable_connection" | "retry_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_agent_workspace_mcp_tools" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "github_mention" | "answer_comment" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "fetch_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "set_web_search" | "set_agent_web_search" | "set_public_web_read" | "set_agent_public_web_read" | "set_agent_routine_digest" | "set_new_agent_packages" | "set_github_setup_skipped" | "set_channel_reading" | "set_shared_channels" | "set_agent_channel_search" | "set_personal_mcp_review_all" | "rename_workspace" | "set_workspace_permissions" | "set_agent_memory_access" | "set_memory_ceiling" | "set_agent_dm_enabled" | "set_audit_retention" | "set_audit_slack_text" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "update_skill_repository_access" | "set_skill_repository_switch" | "acknowledge_skill_repository_notice" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "connect_login_directory" | "confirm_login_directory" | "disconnect_login_directory" | "link_login_method" | "unlink_login_method" | "rename_self" | "set_password_login" | "set_emergency_admin" | "set_credential_lifetimes" | "apply_credential_lifetimes" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "connect_monitoring" | "disconnect_monitoring" | "revoke_conversation_runtime_token" | "delete_conversation_runtime_token" | "enroll_conversation_runtime_token" | "expire_conversation_runtime_token" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "create_api_connection" | "update_api_connection" | "set_api_connection_key" | "set_agent_api_connection" | "delete_api_connection" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "set_workspace_mcp_tools" | "read_workspace_mcp_tools" | "set_workspace_mcp_default_install" | "set_skill_default_install" | "set_workspace_mcp_accepted_auth_kinds" | "set_workspace_mcp_connection_layers" | "set_mcp_default_folder" | "allow_egress_destination" | "remove_egress_destination" | "request_egress_destination" | "decide_egress_request" | "revoke_egress_token" | "create_egress_ca" | "rotate_egress_ca" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "adjust_unknown_budget" | "set_conversation_rollout" | "set_agent_proactive" | "emergency_stop_surface_binding" | "emergency_stop_agent" | "reenable_agent" | "emergency_stop_workspace" | "reenable_workspace" | "refuse_egress" | "revert_memory_file" | "purge_memory_file" | "release_memory_file" | "move_memory_file" | "move_memory_file_back" | "edit_memory_file" | "delete_memory_file_lines" | "erase_memory_revision" | "delete_memory_again" | "delete_inactive_session" | "restore_inactive_session" | "purge_inactive_session" | "defer_inactive_session" | "hide_conversation" | "restore_conversation" | "refuse_hide_request" | "schedule_conversation_deletion" | "cancel_conversation_deletion" | "release_conversation_deletions" | "delete_conversation" | "create_routine" | "pause_routine" | "resume_routine" | "save_routine_instructions" | "edit_routine" | "run_routine" | "delete_routine" | "set_routine_channels" | "cancel_follow_up" | "arm_wait" | "hand_off_work" | "cancel_wait" | "rearm_wait" | "interject_look_around" | "stop_archived_code_channel" | "archive_deleted_code_channel" | "allow_package" | "end_package_allowance" | "resolve_package_alert";
             target_ref: {
                 /** Format: uuid */
                 session_id: string;
@@ -27001,14 +27001,14 @@ export interface components {
                     acknowledged_at: string | null;
                     acknowledged_by: string | null;
                 } | null;
-                /** @description The one version of the skill waiting for a manager's approval, as its automatic check passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version. */
+                /** @description The one version of the skill waiting for a manager's approval, as its security scan passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version. */
                 pending_version: {
                     /** Format: uuid */
                     version_id: string;
                     version: number;
                     /** @description The commit the version was read at. */
                     commit: string | null;
-                    /** @description The approved version its automatic check measured it from; null for a first version. */
+                    /** @description The approved version its security scan measured it from; null for a first version. */
                     baseline: {
                         /** Format: uuid */
                         version_id: string;
@@ -27026,9 +27026,9 @@ export interface components {
                     } | null;
                     /** @description GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same. */
                     compare_url: string | null;
-                    /** @description When the automatic check passed it. */
+                    /** @description When the security scan passed it. */
                     checked_at: string | null;
-                    /** @description What the automatic check found and let through, in what changed since the baseline. */
+                    /** @description What the security scan found and let through, in what changed since the baseline. */
                     warnings: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
@@ -27328,14 +27328,14 @@ export interface components {
                     acknowledged_at: string | null;
                     acknowledged_by: string | null;
                 } | null;
-                /** @description The one version of the skill waiting for a manager's approval, as its automatic check passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version. */
+                /** @description The one version of the skill waiting for a manager's approval, as its security scan passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version. */
                 pending_version: {
                     /** Format: uuid */
                     version_id: string;
                     version: number;
                     /** @description The commit the version was read at. */
                     commit: string | null;
-                    /** @description The approved version its automatic check measured it from; null for a first version. */
+                    /** @description The approved version its security scan measured it from; null for a first version. */
                     baseline: {
                         /** Format: uuid */
                         version_id: string;
@@ -27353,9 +27353,9 @@ export interface components {
                     } | null;
                     /** @description GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same. */
                     compare_url: string | null;
-                    /** @description When the automatic check passed it. */
+                    /** @description When the security scan passed it. */
                     checked_at: string | null;
-                    /** @description What the automatic check found and let through, in what changed since the baseline. */
+                    /** @description What the security scan found and let through, in what changed since the baseline. */
                     warnings: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
@@ -27650,14 +27650,14 @@ export interface components {
                     acknowledged_at: string | null;
                     acknowledged_by: string | null;
                 } | null;
-                /** @description The one version of the skill waiting for a manager's approval, as its automatic check passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version. */
+                /** @description The one version of the skill waiting for a manager's approval, as its security scan passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version. */
                 pending_version: {
                     /** Format: uuid */
                     version_id: string;
                     version: number;
                     /** @description The commit the version was read at. */
                     commit: string | null;
-                    /** @description The approved version its automatic check measured it from; null for a first version. */
+                    /** @description The approved version its security scan measured it from; null for a first version. */
                     baseline: {
                         /** Format: uuid */
                         version_id: string;
@@ -27675,9 +27675,9 @@ export interface components {
                     } | null;
                     /** @description GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same. */
                     compare_url: string | null;
-                    /** @description When the automatic check passed it. */
+                    /** @description When the security scan passed it. */
                     checked_at: string | null;
-                    /** @description What the automatic check found and let through, in what changed since the baseline. */
+                    /** @description What the security scan found and let through, in what changed since the baseline. */
                     warnings: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
@@ -27902,14 +27902,14 @@ export interface components {
                     acknowledged_at: string | null;
                     acknowledged_by: string | null;
                 } | null;
-                /** @description The one version of the skill waiting for a manager's approval, as its automatic check passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version. */
+                /** @description The one version of the skill waiting for a manager's approval, as its security scan passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version. */
                 pending_version: {
                     /** Format: uuid */
                     version_id: string;
                     version: number;
                     /** @description The commit the version was read at. */
                     commit: string | null;
-                    /** @description The approved version its automatic check measured it from; null for a first version. */
+                    /** @description The approved version its security scan measured it from; null for a first version. */
                     baseline: {
                         /** Format: uuid */
                         version_id: string;
@@ -27927,9 +27927,9 @@ export interface components {
                     } | null;
                     /** @description GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same. */
                     compare_url: string | null;
-                    /** @description When the automatic check passed it. */
+                    /** @description When the security scan passed it. */
                     checked_at: string | null;
-                    /** @description What the automatic check found and let through, in what changed since the baseline. */
+                    /** @description What the security scan found and let through, in what changed since the baseline. */
                     warnings: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
@@ -28157,14 +28157,14 @@ export interface components {
                     acknowledged_at: string | null;
                     acknowledged_by: string | null;
                 } | null;
-                /** @description The one version of the skill waiting for a manager's approval, as its automatic check passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version. */
+                /** @description The one version of the skill waiting for a manager's approval, as its security scan passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version. */
                 pending_version: {
                     /** Format: uuid */
                     version_id: string;
                     version: number;
                     /** @description The commit the version was read at. */
                     commit: string | null;
-                    /** @description The approved version its automatic check measured it from; null for a first version. */
+                    /** @description The approved version its security scan measured it from; null for a first version. */
                     baseline: {
                         /** Format: uuid */
                         version_id: string;
@@ -28182,9 +28182,9 @@ export interface components {
                     } | null;
                     /** @description GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same. */
                     compare_url: string | null;
-                    /** @description When the automatic check passed it. */
+                    /** @description When the security scan passed it. */
                     checked_at: string | null;
-                    /** @description What the automatic check found and let through, in what changed since the baseline. */
+                    /** @description What the security scan found and let through, in what changed since the baseline. */
                     warnings: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
@@ -28408,14 +28408,14 @@ export interface components {
                     acknowledged_at: string | null;
                     acknowledged_by: string | null;
                 } | null;
-                /** @description The one version of the skill waiting for a manager's approval, as its automatic check passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version. */
+                /** @description The one version of the skill waiting for a manager's approval, as its security scan passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version. */
                 pending_version: {
                     /** Format: uuid */
                     version_id: string;
                     version: number;
                     /** @description The commit the version was read at. */
                     commit: string | null;
-                    /** @description The approved version its automatic check measured it from; null for a first version. */
+                    /** @description The approved version its security scan measured it from; null for a first version. */
                     baseline: {
                         /** Format: uuid */
                         version_id: string;
@@ -28433,9 +28433,9 @@ export interface components {
                     } | null;
                     /** @description GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same. */
                     compare_url: string | null;
-                    /** @description When the automatic check passed it. */
+                    /** @description When the security scan passed it. */
                     checked_at: string | null;
-                    /** @description What the automatic check found and let through, in what changed since the baseline. */
+                    /** @description What the security scan found and let through, in what changed since the baseline. */
                     warnings: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;

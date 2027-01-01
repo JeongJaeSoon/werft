@@ -147,7 +147,7 @@ export function ChangeManagingTeam({
               type="button"
               variant="ghost"
               size="icon-sm"
-              className="-mr-1.5"
+              className="-mr-2"
               aria-label={t("common.close")}
             >
               <X aria-hidden="true" />
@@ -600,7 +600,7 @@ function Consequences({
         />
       </Part>
       <details className="group flex flex-col">
-        <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-sm text-caption text-muted-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-lg:min-h-11 [&::-webkit-details-marker]:hidden">
+        <summary className="flex w-fit cursor-pointer list-none items-center gap-2 rounded-sm text-caption text-muted-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-lg:min-h-11 [&::-webkit-details-marker]:hidden">
           <ChevronRight
             aria-hidden="true"
             className="size-3 transition-transform group-open:rotate-90 motion-reduce:transition-none"
@@ -608,7 +608,7 @@ function Consequences({
           />
           {t("teamChange.same")}
         </summary>
-        <ul className="m-0 flex list-none flex-col gap-1 p-0 pt-2 pl-4.5">
+        <ul className="m-0 flex list-none flex-col gap-1 p-0 pt-2 pl-5">
           {(
             [
               "teamChange.sameSessions",
@@ -735,7 +735,7 @@ function Choices({
               <Field
                 key={item.id}
                 orientation="horizontal"
-                className="min-h-8 items-center gap-2.5 max-lg:min-h-11"
+                className="min-h-8 items-center gap-3 max-lg:min-h-11"
               >
                 <Checkbox
                   checked={chosen[group.kind].has(item.id)}

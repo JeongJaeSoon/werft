@@ -34,7 +34,7 @@ export function LineMark({ lines }: { readonly lines: readonly number[] }) {
     <span
       data-lines={lines.join(" ")}
       tabIndex={-1}
-      className="float-right ml-3 inline-flex select-none items-center gap-1.5 whitespace-nowrap font-normal font-sans text-(color:--werft-tone-caution-fg) text-caption leading-5 outline-none focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-focus-ring"
+      className="float-right ml-3 inline-flex select-none items-center gap-1 whitespace-nowrap font-normal font-sans text-(color:--werft-tone-caution-fg) text-caption leading-5 outline-none focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-focus-ring"
     >
       {t("agent.memory.found.line", { line: lineRuns(lines) })}
       <TriangleAlert

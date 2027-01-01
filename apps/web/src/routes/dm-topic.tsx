@@ -38,10 +38,7 @@ import { AgentBudgetLink } from "../components/budget-zero.tsx";
 import { channelText } from "../components/channel-text.ts";
 import { useFoundChannels } from "../components/found-channels.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
-import {
-  MissingTopic,
-  TopicActs,
-} from "../components/own-conversation-hiding.tsx";
+import { MissingTopic } from "../components/own-conversation-hiding.tsx";
 import { useSentPress } from "../components/sent-press.ts";
 import {
   errorKey,
@@ -122,21 +119,6 @@ export function MissingThread({
   );
 }
 
-/** The thread's link, and hiding or deleting it, first in its scroll. */
-function HideLine({
-  agentId,
-  topicId,
-}: {
-  readonly agentId: string;
-  readonly topicId: string;
-}) {
-  return (
-    <div className="flex flex-none justify-center text-caption text-muted-foreground">
-      <TopicActs agentId={agentId} topicId={topicId} />
-    </div>
-  );
-}
-
 /** A thread that has no work: what was asked in it and answered there. */
 export function DmConversation({
   agent,
@@ -163,7 +145,6 @@ export function DmConversation({
       scope={topicId}
       latest={`${last?.id ?? last?.sent_at ?? ""}/${last?.turns.length ?? 0}/${last?.turns.at(-1)?.state ?? ""}`}
       read={read}
-      head={<HideLine agentId={agent.id} topicId={topicId} />}
       foot={
         <ThreadComposer
           agent={agent}
@@ -222,8 +203,7 @@ export function TopicLead({
   const read = useTopic(agent.id, topicId);
   const messages = inOrder(read).filter(answeredHere);
   return (
-    <div className="flex flex-col gap-4 pb-6">
-      <HideLine agentId={agent.id} topicId={topicId} />
+    <div className="flex flex-col gap-4 empty:hidden has-[>:not(:empty)]:pb-6">
       {read.isError ? (
         <LoadFailure
           error={read.error}

@@ -240,19 +240,24 @@ const FIRST_CHANGES: Record<string, (page: Page) => Promise<unknown>> = {
         .click();
     await name.fill("Audit");
   },
-  "assigned-rule": async (page) => {
-    await page
-      .getByRole("tab", { name: en["permissions.targets.user"], exact: true })
-      .click();
-    const allow = page.getByRole("button", {
-      name: en["permissions.allow"],
-      exact: true,
-    });
-    if (!(await allow.first().isVisible()))
-      await page.locator("main table").getByRole("button").first().click();
-    await allow.first().click();
-  },
+  "assigned-rule": (page) => allowFirst(page, "permissions.targets.user"),
+  "assigned-team": (page) => allowFirst(page, "permissions.targets.team"),
 };
+
+/** Allows the first listed member or team the first permission. */
+async function allowFirst(
+  page: Page,
+  tab: "permissions.targets.user" | "permissions.targets.team",
+) {
+  await page.getByRole("tab", { name: en[tab], exact: true }).click();
+  const allow = page.getByRole("button", {
+    name: en["permissions.allow"],
+    exact: true,
+  });
+  if (!(await allow.first().isVisible()))
+    await page.locator("main table").getByRole("button").first().click();
+  await allow.first().click();
+}
 
 for (const width of [1440, 390] as const) {
   test(

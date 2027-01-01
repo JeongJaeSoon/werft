@@ -108,7 +108,7 @@ checkpoint 하나에 담는 대화 기록은 합쳐서 `512` MiB, 파일 하나�
 | Werft가 막은 것을 세션의 에이전트에게 말한 글(`told_errors`) | PostgreSQL | 무기한 | 안 쓰는 세션 정리 purge 시 | 없음 |
 | Slack 발송 줄(`slack_outbox`) | PostgreSQL | 무기한 | 안 쓰는 세션 정리 purge 시, 대화 삭제 시 본문만 | 없음 |
 | 비운 세션의 안내 가운데 Slack에서 지우거나 고칠 글의 위치와 대신 넣을 정해진 문구(`slack_post_removals`, 세션의 내용 없음) | PostgreSQL | 지우거나 고칠 때까지, 최대 `30`일 | slack 역할 | 없음 |
-| 숨긴 대화(`hidden_conversations`·`hidden_sessions`)와 앞선 릴리스에서 받은 숨기기 부탁(`conversation_hide_requests`), 내용 없음 | PostgreSQL | 무기한(되살리면 숨긴 줄은 삭제) | 되살리기 | 없음 |
+| 숨긴 대화(`hidden_conversations`·`hidden_sessions`)와 앞선 릴리스에서 받은 숨기기 부탁(`conversation_hide_requests`), 내용 없음 | PostgreSQL | 무기한(다시 보이게 하면 숨긴 줄은 삭제) | 다시 보이기 | 없음 |
 | 삭제·수정 표식(`deleted_sources`·`edited_sources`) | PostgreSQL | `70`분(참조가 있으면 유지). 처리하기 전에 고쳐진 글은 고친 본문을 암호화해 최대 `15`분 둔다 | reconciler | 없음 |
 | API key·사용자·초대·연동·암호화 비밀값 | PostgreSQL | 무기한 | 비밀값은 연결·App 삭제 시 | 없음 |
 | transcript·checkpoint 객체 | bucket `sessions/<id>/` | 포인터 + 부모 `3`개 | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)·purge job | `checkpointGc.*`, 세션 규칙 |
@@ -126,13 +126,13 @@ checkpoint 하나에 담는 대화 기록은 합쳐서 `512` MiB, 파일 하나�
 ## 안 쓰는 세션 정리
 
 <Callout type="warn" title="켜면 오래 쉰 세션의 본문이 영구히 삭제된다">
-되살릴 수 있는 기간은 숨긴 뒤 `7`일뿐이다. 켜기 전에 모든 구성요소를 이 설정이 있는 릴리스로 올린다.
+다시 보이게 할 수 있는 기간은 숨긴 뒤 `7`일뿐이다. 켜기 전에 모든 구성요소를 이 설정이 있는 릴리스로 올린다.
 </Callout>
 
 프라이머리 오너가 `session_cleanup_after_days`를 정한다. 기본은 `0`(꺼짐)이고 `30`–`3650`일 가운데 고른다.
 
 1. 만료 `7`일 전에 스레드와 콘솔에 알린다.
-2. 만료되면 숨긴다. `7`일 동안 되살릴 수 있다.
+2. 만료되면 숨긴다. `7`일 동안 다시 보이게 할 수 있다.
 3. 그 뒤 세션을 닫고, 매일 도는 작업이 내용을 삭제한다.
 
 알린 뒤 스레드에 활동이 있거나, 대기 중이거나 실행 중인 세션은 빠진다. 에이전트가 기다리는 일이나 [리마인드](/autonomy/waiting-and-handoffs#follow-ups)가 남은 세션은 알리지도 숨기지도 않는다.

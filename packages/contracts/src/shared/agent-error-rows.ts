@@ -433,6 +433,18 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     next: ["check_first", "fix_call"],
     actor: "werft",
   }),
+  ANSWERS_COMMENT_ONLY: fixable(
+    "werft_rule",
+    "Nothing was posted: a comment on GitHub asked for this turn, and `answer_comment` is the only tool that comments on GitHub in it.",
+  ),
+  COMMENT_ANSWERED: final(
+    "werft_rule",
+    "Nothing was posted: the comment on GitHub has this turn's answer already, and it stays as it was written.",
+  ),
+  NO_COMMENT_TO_ANSWER: final(
+    "invalid_request",
+    "Nothing was posted: this turn is for no comment on GitHub that still waits for an answer. Answer here, in the session.",
+  ),
   CI_LOG_GONE: told("not_found", {
     type: "cause_unknown",
     message:
@@ -454,6 +466,18 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     who: "merger",
     actor: "werft",
   }),
+  MENTION_LATE: final(
+    "werft_rule",
+    "Nothing was merged: as the merge was about to be made, the comment on GitHub that asks for it was over an hour old, and the pull request has new commits that were not pushed for it, or that could not be ruled out. Say so in your answer, and that they can call you again in a comment on that pull request if it is still to be merged.",
+  ),
+  MENTION_BASE_CHANGED: final(
+    "werft_rule",
+    "Nothing was merged: the pull request goes into another branch than when the comment on GitHub that asks for the merge was read, or which one it was then is not known, as of a pull request the comment is not on. Say so in your answer, and that they can call you again in a comment on that pull request if it is still to be merged.",
+  ),
+  MENTION_NOT_PERMITTED: final(
+    "no_permission",
+    "Nothing was done: whoever wrote the comment on GitHub that asked for this may not have it done. It takes write access to the repository, a GitHub account linked in Werft and the use of this agent. Say so in your answer.",
+  ),
   MERGE_OFF: inGitHubSettings(
     "Merging is turned off in this agent's settings in Werft, so GitHub was not asked.",
   ),

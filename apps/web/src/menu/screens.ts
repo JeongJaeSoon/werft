@@ -62,16 +62,21 @@ export const SCREENS: Readonly<Record<ConsoleScreen, Screen>> = {
   },
 
   home: { icon: LayoutDashboard, note: "shell.more.note.home" },
-  agents: { icon: Bot, note: "shell.more.note.agents" },
-  sessions: { icon: ListIcon, note: "shell.more.note.sessions" },
+  agents: {
+    icon: Bot,
+    former: "에이전트 관리 / Manage agents / エージェント管理",
+  },
+  sessions: {
+    icon: ListIcon,
+    former: "세션 관리 / Sessions / セッション管理",
+  },
   usage: { icon: Gauge, note: "shell.more.note.operations" },
   achievements: { icon: Trophy, note: "shell.more.note.achievements" },
   members: {
     icon: UserRound,
     former: "멤버·팀 / Members & teams / メンバー・チーム",
-    note: "shell.more.note.members",
   },
-  packageSecurity: { icon: Box, note: "shell.more.note.packageSecurity" },
+  packageSecurity: { icon: Box },
   workspaceSettings: {
     icon: SettingsIcon,
     note: "shell.more.note.workspaceSettings",

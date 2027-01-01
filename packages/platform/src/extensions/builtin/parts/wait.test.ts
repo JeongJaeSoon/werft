@@ -255,7 +255,7 @@ describe("wait_for", () => {
       "feature_off",
       {
         code: "workflows_off",
-        where: expect.stringContaining("Manage agents > this agent > GitHub"),
+        where: expect.stringContaining("English: Agents > this agent > GitHub"),
       },
     ],
     [

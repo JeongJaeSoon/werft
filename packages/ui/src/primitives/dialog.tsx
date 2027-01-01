@@ -12,6 +12,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { cn } from "../foundations/cn.ts";
+import { OwnPlaces } from "../foundations/phone-places.tsx";
 import { useMergedRef, usePhoneWindow } from "../foundations/phone-window.ts";
 import { Button, holdRepeats } from "./button.tsx";
 
@@ -62,10 +63,15 @@ export function DialogTrigger(
   return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />;
 }
 
-export function DialogPortal(
-  props: ComponentProps<typeof DialogPrimitive.Portal>,
-): JSX.Element {
-  return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />;
+export function DialogPortal({
+  children,
+  ...props
+}: ComponentProps<typeof DialogPrimitive.Portal>): JSX.Element {
+  return (
+    <DialogPrimitive.Portal data-slot="dialog-portal" {...props}>
+      <OwnPlaces>{children}</OwnPlaces>
+    </DialogPrimitive.Portal>
+  );
 }
 
 export function DialogClose(

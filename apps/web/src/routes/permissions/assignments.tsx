@@ -32,6 +32,7 @@ import {
   DraftMark,
   entryNames,
   type Target,
+  TargetFace,
   type TargetFacts,
   TargetName,
   targetFacts,
@@ -271,8 +272,9 @@ export function Assignments({
               rows={shown.map(({ key, given, saved, entry, facts }) => ({
                 key,
                 name: facts.name,
+                lead: <TargetFace name={facts.name} />,
                 face: (
-                  <TargetName facts={facts}>
+                  <TargetName facts={facts} face={false}>
                     {given || saved ? (
                       <DraftMark
                         saved={data.policy}

@@ -14,12 +14,12 @@ const INPUTS = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
 
 /**
  * A chat screen's `PageFrame`: it takes the screen under the shell's notice,
- * and below md under the shell's menu line, so only the chat scrolls and the
- * composer stays in view. min-content lets a screen too short for that fall
- * back to the page scroll.
+ * and below md between the shell's lines on top and its bar at the foot, so
+ * only the chat scrolls and the composer stays in view. min-content lets a
+ * screen too short for that fall back to the page scroll.
  */
 export const CHAT_FRAME =
-  "h-[calc(100dvh-var(--werft-layout-mobile-header-height)-var(--werft-shell-notice-h))] min-h-min pb-0 md:h-[calc(100dvh-var(--werft-shell-notice-h))] md:pb-0 [&>[data-slot=page-frame-body]]:min-h-0";
+  "h-[calc(100dvh-var(--werft-layout-mobile-header-height)-var(--werft-shell-notice-h)-var(--werft-shell-tabs-h)-var(--werft-shell-foot))] min-h-min pb-0 md:h-[calc(100dvh-var(--werft-shell-notice-h))] md:pb-0 [&>[data-slot=page-frame-body]]:min-h-0";
 
 /**
  * The `DetailLayout` in that frame: the conversation takes the height left

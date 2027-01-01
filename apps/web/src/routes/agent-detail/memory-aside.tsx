@@ -246,7 +246,7 @@ function Changes({
         {(all ? changes : changes.slice(0, CHANGES)).map((change) => (
           <li
             key={`${change.at}/${change.change}/${change.revision}`}
-            className="flex min-w-0 items-start gap-2.5"
+            className="flex min-w-0 items-start gap-3"
           >
             <span
               aria-hidden="true"

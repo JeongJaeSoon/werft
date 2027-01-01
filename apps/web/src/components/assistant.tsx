@@ -1,30 +1,50 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import type { Assistant } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { AgentFace } from "@werft-ai/react/components";
 import {
   AppNavItem,
-  cn,
+  buttonVariants,
+  PhoneHeaderButton,
   StatusText,
-  TableCell,
-  TableRow,
-  Text,
 } from "@werft-ai/ui";
-import { ChevronRight, CircleUser, Lock } from "lucide-react";
+import { LifeBuoy, Lock, Settings } from "lucide-react";
 import type { ReactNode } from "react";
 import { assistantQuery } from "../api/assistant.ts";
 import { useHasPermission } from "../auth/guard.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import { Dash, ModelBadge } from "./agent-columns.tsx";
-import { TABLE_ROW_LINK } from "./row-link.ts";
+
+const talkable = (assistant: Assistant | null | undefined) =>
+  assistant?.usable && assistant.ready ? assistant : null;
 
 /** The assistant as the signed-in person has it: null while there is none they may use. */
 export function useMyAssistant(): Assistant | null {
   const { client } = useWerft();
-  const assistant = useQuery(assistantQuery(client)).data?.assistant;
-  return assistant?.usable && assistant.ready ? assistant : null;
+  return talkable(useQuery(assistantQuery(client)).data?.assistant);
 }
+
+/**
+ * Where "My assistant" leads: the person's talk with it, or, while it cannot
+ * be talked to, its settings for whoever may set it. Null for anyone else.
+ */
+export function useAssistantLink() {
+  const { client } = useWerft();
+  const sets = useHasPermission("workspace.manage");
+  const read = useQuery(assistantQuery(client)).data;
+  const mine = talkable(read?.assistant);
+  if (mine)
+    return { to: "/dm/$agentId", params: { agentId: mine.id } } as const;
+  return sets && read ? ({ to: "/agents/assistant" } as const) : null;
+}
+
+/** The pages of the person's assistant: their talk with it and its settings. */
+export const isAssistantPath = (
+  pathname: string,
+  assistantId: string | undefined,
+): boolean =>
+  /^\/agents\/assistant\/?$/.test(pathname) ||
+  (assistantId !== undefined &&
+    pathname.replace(/\/$/, "") === `/dm/${assistantId}`);
 
 /** The person's own assistant, right under their inbox. */
 export function AssistantNavItem({
@@ -33,11 +53,15 @@ export function AssistantNavItem({
   readonly onNavigate: () => void;
 }): ReactNode {
   const { t } = useI18n();
-  const assistant = useMyAssistant();
-  if (assistant === null) return null;
+  const link = useAssistantLink();
+  const mine = useMyAssistant();
+  const here = useRouterState({
+    select: (state) => isAssistantPath(state.location.pathname, mine?.id),
+  });
+  if (link === null) return null;
   return (
     <AppNavItem
-      icon={<CircleUser aria-hidden="true" />}
+      icon={<LifeBuoy aria-hidden="true" />}
       end={
         <Lock
           aria-hidden="true"
@@ -48,9 +72,9 @@ export function AssistantNavItem({
       asChild={true}
     >
       <Link
-        to="/dm/$agentId"
-        params={{ agentId: assistant.id }}
+        {...link}
         activeOptions={{ includeSearch: false }}
+        aria-current={here ? "page" : undefined}
         onClick={onNavigate}
       >
         {t("assistant.mine")}
@@ -59,100 +83,29 @@ export function AssistantNavItem({
   );
 }
 
-/** On a phone, which has no sidebar: the way to it, over the agents. */
-export function AssistantPhoneRow(): ReactNode {
-  const { t } = useI18n();
-  const assistant = useMyAssistant();
-  if (assistant === null) return null;
-  return (
-    <Link
-      to="/dm/$agentId"
-      params={{ agentId: assistant.id }}
-      data-slot="assistant-row"
-      className="flex min-h-14 min-w-0 items-center gap-3 rounded-card bg-card px-3 py-2.5 text-foreground no-underline shadow-card hover:bg-hover md:hidden"
-    >
-      <AgentFace agent={assistant} size="lg" />
-      <span className="flex min-w-0 grow flex-col">
-        <Text as="span" weight="medium">
-          {t("assistant.mine")}
-        </Text>
-        <Text as="span" variant="sub">
-          {t("assistant.aboutPhone")}
-        </Text>
-      </span>
-      <ChevronRight
-        aria-hidden="true"
-        strokeWidth={1.5}
-        className="size-4 flex-none text-subtle-foreground"
-      />
-    </Link>
-  );
-}
-
-/**
- * The assistant as an owner's list of every agent shows it: null while it is
- * not turned on, undefined where the list has no row for it.
- */
-export function useListedAssistant(): Assistant | null | undefined {
-  const { client } = useWerft();
-  const manages = useHasPermission("workspace.manage");
-  const read = useQuery({ ...assistantQuery(client), enabled: manages });
-  return manages ? read.data?.assistant : undefined;
-}
-
-/**
- * The assistant over the agents an owner lists, on or not: the API lists it
- * among none of them. It leads to where it is turned on and set.
- */
-export function AssistantTableRow({
-  assistant,
-  cost,
+/** From the talk to the settings, for whoever may set it. */
+export function AssistantGear({
+  phone = false,
 }: {
-  readonly assistant: Assistant | null;
-  readonly cost: ReactNode;
+  /** On a phone's header line. */
+  readonly phone?: boolean;
 }): ReactNode {
   const { t } = useI18n();
-  const state = <AssistantState assistant={assistant} />;
-  return (
-    <TableRow data-slot="assistant-row" className="relative cursor-pointer">
-      <TableCell
-        lead={assistant ? <AgentFace agent={assistant} /> : undefined}
-        summary={state}
-      >
-        <Link
-          to="/agents/assistant"
-          className={cn(
-            "font-medium text-foreground underline-offset-2 hover:underline",
-            TABLE_ROW_LINK,
-          )}
-        >
-          {t("assistant.name")}
-        </Link>
-      </TableCell>
-      <TableCell className="text-subtle-foreground">
-        {t("assistant.listed")}
-      </TableCell>
-      <TableCell variant="nowrap">{state}</TableCell>
-      <TableCell variant="nowrap">
-        <Dash />
-      </TableCell>
-      <TableCell>
-        <Dash />
-      </TableCell>
-      <TableCell variant="nowrap">
-        {assistant?.settings ? (
-          <ModelBadge model={assistant.settings.model} />
-        ) : (
-          <Dash />
-        )}
-      </TableCell>
-      <TableCell variant="nowrap">
-        <Dash />
-      </TableCell>
-      <TableCell variant="numeric" keepOnTablet>
-        {cost}
-      </TableCell>
-    </TableRow>
+  if (!useHasPermission("workspace.manage")) return null;
+  const link = (className?: string) => (
+    <Link
+      to="/agents/assistant"
+      aria-label={t("assistant.settings")}
+      title={t("assistant.settings")}
+      className={className}
+    >
+      <Settings aria-hidden="true" strokeWidth={1.5} />
+    </Link>
+  );
+  return phone ? (
+    <PhoneHeaderButton asChild={true}>{link()}</PhoneHeaderButton>
+  ) : (
+    link(buttonVariants({ variant: "ghost", size: "icon-sm" }))
   );
 }
 

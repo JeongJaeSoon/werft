@@ -15,6 +15,7 @@ import { createPullRequestService } from "../packages/platform/src/action/change
 import { createSessionPushPolicy } from "../packages/platform/src/action/change-request/push-policy.ts";
 import { createGitHubWorkService } from "../packages/platform/src/action/github/github-work-service.ts";
 import type { GitHubApi } from "../packages/platform/src/action/ports/github-api.ts";
+import { createMentionAnswer } from "../packages/platform/src/github/mentions/mention-answer.ts";
 
 // Everything a caller writes to GitHub passes one judgement,
 // requireGitHubWrite. A new way to write has to be named here, and is red
@@ -66,6 +67,15 @@ function services(authorization: AuthorizationPolicy) {
         catalog: past,
       }),
     },
+    mentions: createMentionAnswer({
+      authorization,
+      store: past,
+      gate: past,
+      receipts: past,
+      checkText: past,
+      redact: (line) => line,
+      lineOf: past,
+    }),
   };
 }
 type Services = ReturnType<typeof services>;
@@ -77,8 +87,10 @@ type Call = (services: Services, actor: Actor) => Promise<unknown>;
  */
 type Method = { write: Call } | { read: Call } | { admin: Call };
 
+// `asked` says of the server's own turn what it is: no one's call, and judged
+// as none.
 const METHODS: {
-  [S in keyof Services]: Record<keyof Services[S], Method>;
+  [S in keyof Services]: Record<Exclude<keyof Services[S], "asked">, Method>;
 } = {
   pullRequests: {
     open: {
@@ -153,6 +165,16 @@ const METHODS: {
   pushes: {
     judge: {
       write: ({ pushes }, actor) => pushes.judge(actor, SESSION, "app"),
+    },
+  },
+  mentions: {
+    answer: {
+      write: ({ mentions }, actor) =>
+        mentions.answer(
+          actor,
+          { sessionId: SESSION, attemptId: "attempt-1" },
+          "Done",
+        ),
     },
   },
 };
@@ -344,8 +366,9 @@ describe("what a caller writes to GitHub", () => {
   test("every method of the services that hold a grant is told a read or a write", () => {
     const made = judge().services;
     for (const service of Object.keys(METHODS) as (keyof Services)[]) {
+      const unjudged = service === "mentions" ? ["asked"] : [];
       expect(Object.keys(made[service]).sort()).toEqual(
-        Object.keys(METHODS[service]).sort(),
+        [...Object.keys(METHODS[service]), ...unjudged].sort(),
       );
     }
   });
@@ -496,6 +519,11 @@ describe("what a caller writes to GitHub", () => {
         "rerunWorkflow",
         "submitReview",
       ],
+      // The answer to a comment that called an agent, where it was written.
+      "packages/platform/src/github/mentions/mention-posts.ts": [
+        "replyToReviewComment",
+        "upsertComment",
+      ],
     });
     expect(granted.sort()).toEqual([
       `${ACTION}/change-request/ci-stop-notes.ts`,
@@ -505,6 +533,8 @@ describe("what a caller writes to GitHub", () => {
       // Pushes what a session's own git push holds, judged before it is sent.
       `${ACTION}/change-request/push-sender.ts`,
       `${ACTION}/github/github-work-service.ts`,
+      // Answers a comment there, as any comment of its session is allowed.
+      "packages/platform/src/github/mentions/mention-posts.ts",
       // Reads whether the repositories a session has are private.
       "packages/platform/src/github/service/github-gate.ts",
       // Reads what became of the work a session's end cut, and of the pushes

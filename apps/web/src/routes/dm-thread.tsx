@@ -1,5 +1,5 @@
 import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { Link as RouterLink } from "@tanstack/react-router";
+import { Link as RouterLink, useNavigate } from "@tanstack/react-router";
 import type {
   DmThread,
   SessionDetail as SessionDetailData,
@@ -27,6 +27,7 @@ import {
 import { Lock, PanelRight } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { createPortal } from "react-dom";
+import { ConversationMenu } from "../components/conversation-menu.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
@@ -69,6 +70,7 @@ export function OpenThread({
   const agentId = agent.id;
   const { thread, alone } = useOpenThread(agentId, topicId);
   const phoneHeaderSlot = usePhoneHeaderSlot();
+  const navigate = useNavigate();
   const back: RenderTalkLink = (link) => (
     <RouterLink
       to="/dm/$agentId"
@@ -104,33 +106,61 @@ export function OpenThread({
         search: { tab: "activity" },
       } as const)
     : null;
+  const menu = (
+    <ConversationMenu
+      agentId={agentId}
+      conversation={topicId}
+      leave={() =>
+        navigate({
+          to: "/dm/$agentId",
+          params: { agentId },
+          search: fromList ? { threads: true } : {},
+        })
+      }
+    />
+  );
   return (
     <>
       <ThreadsHead
         thread={{
           title: threadTitle(t, thread),
           line: <ThreadPlace thread={thread} />,
-          actions:
-            details && !phoneHeaderSlot ? (
-              <Button asChild variant="outline" size="sm">
-                <RouterLink {...details}>{t("dm.talk.session")}</RouterLink>
-              </Button>
-            ) : null,
+          actions: phoneHeaderSlot ? null : (
+            <>
+              {details ? (
+                <Button asChild variant="outline" size="sm">
+                  <RouterLink
+                    {...details}
+                    aria-label={t("dm.talk.session")}
+                    title={t("dm.talk.session")}
+                  >
+                    {t("dm.talk.details")}
+                  </RouterLink>
+                </Button>
+              ) : null}
+              {menu}
+            </>
+          ),
           fromList,
         }}
         renderBack={back}
       />
-      {details && phoneHeaderSlot
+      {phoneHeaderSlot
         ? createPortal(
-            <PhoneHeaderButton
-              asChild
-              aria-label={t("dm.talk.session")}
-              title={t("dm.talk.session")}
-            >
-              <RouterLink {...details}>
-                <PanelRight aria-hidden="true" />
-              </RouterLink>
-            </PhoneHeaderButton>,
+            <>
+              {details ? (
+                <PhoneHeaderButton
+                  asChild
+                  aria-label={t("dm.talk.session")}
+                  title={t("dm.talk.session")}
+                >
+                  <RouterLink {...details}>
+                    <PanelRight aria-hidden="true" />
+                  </RouterLink>
+                </PhoneHeaderButton>
+              ) : null}
+              {menu}
+            </>,
             phoneHeaderSlot,
           )
         : null}
@@ -214,7 +244,7 @@ function ThreadWork({
 function ThreadPlace({ thread }: { readonly thread: DmThread }) {
   const { t } = useI18n();
   return (
-    <span className="inline-flex flex-wrap items-center gap-x-1.5">
+    <span className="inline-flex flex-wrap items-center gap-x-1">
       <Lock aria-hidden="true" strokeWidth={1.5} className="size-3.5" />
       {t("dm.talk.mine")}
       {thread.slack_thread ? (

@@ -204,9 +204,57 @@ describe("the cut-turn-retry-since command", () => {
     expect(at).toEqual(expect.any(String));
     const authors = await written("post_authors_since");
     expect(authors).toEqual(expect.any(String));
+    const calls = await written("github_mentions_since");
+    expect(calls).toEqual(expect.any(String));
     expect(ran.out).toEqual([
-      JSON.stringify({ cut_turn_retry_since: at, post_authors_since: authors }),
+      JSON.stringify({
+        cut_turn_retry_since: at,
+        post_authors_since: authors,
+        github_mentions_since: calls,
+      }),
     ]);
+  });
+
+  test("ahead of an older release calls begin no more, once any being begun have their turn; run again it waits for none", async () => {
+    await run([], async () => DONE);
+    const at = await written();
+    const ran = await run(["--before-older-release"], async () => DONE);
+    expect(ran.exit).toBe(0);
+    expect(await written("github_mentions_since")).toBeNull();
+    expect(await written()).toBe(at);
+    expect(ran.slept).toEqual([30_000]);
+    expect(ran.out).toEqual([
+      JSON.stringify({
+        github_mentions_since: null,
+        turns_withdrawn: 0,
+        waits_ended: 0,
+        sessions_at_work: [],
+      }),
+    ]);
+    const again = await run(["--before-older-release"], async () => DONE);
+    expect(again.slept).toEqual([]);
+    expect(again.out).toEqual(ran.out);
+  });
+
+  test("--before-older-release with another option is refused", async () => {
+    const ran = await run(
+      ["--before-older-release", "--after-older-release"],
+      async () => DONE,
+    );
+    expect(ran.exit).toBe(2);
+    expect(ran.err[0]).toStartWith(
+      "cut-turn-retry-since: --before-older-release takes no other option\n",
+    );
+  });
+
+  test("on a database migrate found empty calls begin at once, and on another's not", async () => {
+    await noteFreshDatabase(db, false);
+    expect(await written("github_mentions_since")).toBeNull();
+    await noteFreshDatabase(db, true);
+    const at = await written("github_mentions_since");
+    expect(at).toEqual(expect.any(String));
+    await run([], async () => DONE);
+    expect(await written("github_mentions_since")).toBe(at);
   });
 
   test("run again, it moves the first time and leaves the second as first written, unless told an older release ran since", async () => {
@@ -263,10 +311,12 @@ describe("the cut-turn-retry-since command", () => {
     expect(ran.opened).toBe(0);
     expect(await written()).toBeNull();
     expect(await written("post_authors_since")).toBeNull();
+    expect(await written("github_mentions_since")).toBeNull();
     expect(ran.out).toEqual([
       JSON.stringify({
         cut_turn_retry_since: null,
         post_authors_since: null,
+        github_mentions_since: null,
         pending: ["werft-api"],
       }),
     ]);

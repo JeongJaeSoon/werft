@@ -64,7 +64,7 @@ export function MemoryWindow({
               type="button"
               variant="ghost"
               size="icon-sm"
-              className="-my-1.5 -mr-1.5"
+              className="-my-2 -mr-2"
               aria-label={t("common.close")}
             >
               <X aria-hidden="true" />

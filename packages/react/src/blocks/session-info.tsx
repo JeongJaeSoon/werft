@@ -384,7 +384,7 @@ export function SessionInfo({
       value: routine ? (
         routine.from
       ) : channel ? (
-        <span className="inline-flex min-w-0 items-center gap-1.5">
+        <span className="inline-flex min-w-0 items-center gap-2">
           {ChannelIcon ? <ChannelIcon className="size-3.5 shrink-0" /> : null}
           {channel === "slack"
             ? slackChannelWords(t, session.slack_channel)
@@ -625,7 +625,7 @@ export function SessionShare({
       <Text
         as="span"
         variant="meta"
-        className="inline-flex flex-wrap items-center gap-x-1.5 text-muted-foreground"
+        className="inline-flex flex-wrap items-center gap-x-1 text-muted-foreground"
       >
         <Text
           as="span"
@@ -667,7 +667,7 @@ export function SessionShare({
       className={
         labelled
           ? undefined
-          : "inline-flex min-w-0 items-center gap-1.5 text-muted-foreground"
+          : "inline-flex min-w-0 items-center gap-2 text-muted-foreground"
       }
     >
       {labelled ? null : (

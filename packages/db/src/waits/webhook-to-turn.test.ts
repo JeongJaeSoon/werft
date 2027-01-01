@@ -105,6 +105,7 @@ const deliveries = createGitHubWebhookDeliveries({
   pullRequestSignalled: async (signal) => {
     if ((await signalWork(db, signal)) > 0) pass.wake();
   },
+  wordsWritten: async () => {},
   log: { received: async () => {}, mismatched: async () => {} },
   logFailed: () => {},
 });

@@ -16,20 +16,21 @@ import { useMe, useOwnRoleLabel } from "../auth/guard.tsx";
 import { MyAvatar } from "../components/agent-avatar.tsx";
 import { openMenuSearch } from "../components/menu-search.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
-import { type NavItem, useNavGroups } from "../menu/menus.ts";
+import { type NavItem, useNavScreens } from "../menu/menus.ts";
 import { todoCount, useHomeTodos } from "./home-todos.tsx";
 import { useShellLogout } from "./layout.tsx";
 
 /**
- * The phone's fourth tab: the owner side's rows, the same the sidebar gives
- * this person, then their account. From md the sidebar holds all of it; the
+ * The phone's last tab: what the sidebar has for this person and the other
+ * tabs do not, then their account. From md the sidebar holds all of it; the
  * page still opens there by address.
  */
 export function MoreScreen() {
   const { t } = useI18n();
-  const [work, admin] = useNavGroups();
-  // Whoever has no row of the teams on the owner side finds them here.
-  const teams = work.items.find(({ id }) => id === "teams");
+  const { work, rest } = useNavScreens();
+  // Whoever has no row of the teams in the settings finds them here.
+  const teams = work.find(({ id }) => id === "teams");
+  const rows = rest.filter(({ id }) => id !== "agents" && id !== "sessions");
   return (
     <>
       {/* The phone's header line says the title; the head stays for screen
@@ -47,9 +48,9 @@ export function MoreScreen() {
           <Search aria-hidden="true" />
           {t("shell.search.placeholder")}
         </Button>
-        <Section title={t("shell.side.admin")}>
-          <PhoneMenu>
-            {admin.items.map((item) => (
+        {rows.length === 0 ? null : (
+          <PhoneMenu aria-label={t("shell.tab.more")}>
+            {rows.map((item) => (
               <li key={item.id}>
                 <MenuLink
                   end={item.id === "home" ? <TodoCount /> : undefined}
@@ -63,7 +64,7 @@ export function MoreScreen() {
               </li>
             ))}
           </PhoneMenu>
-        </Section>
+        )}
         <Section title={t("menu.account")}>
           <PhoneMenu>
             <li>
@@ -125,7 +126,6 @@ export function MenuLink({
 
 /** Who is signed in: name, address and role, leading to their account. */
 function Person() {
-  const { t } = useI18n();
   const me = useMe();
   const label = useOwnRoleLabel();
   const name = me?.user?.display_name ?? me?.workspace?.name ?? "";
@@ -135,12 +135,7 @@ function Person() {
       chevron={true}
       lead={<MyAvatar />}
       title={name}
-      description={
-        <>
-          {me?.user?.email}
-          <span className="block">{t("shell.more.note.account")}</span>
-        </>
-      }
+      description={me?.user?.email}
       end={label ? <Badge variant="gray">{label}</Badge> : undefined}
     >
       <Link to="/account">{name}</Link>

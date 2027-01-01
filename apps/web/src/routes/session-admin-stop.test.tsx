@@ -8,6 +8,7 @@ import { setupUser, whyNot } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { rowMenuOf } from "../test-support/session-parts.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -49,6 +50,8 @@ function listRoutes(who: AuthMeResponse, items: readonly SessionSummary[]) {
     routes: {
       "GET /v1/auth/me": () => json(200, who),
       "GET /v1/sessions": () => json(200, { items, next_cursor: null }),
+      "GET /v1/conversation-hiding": () =>
+        json(200, { may_hide: false, may_delete: false, hidden: null }),
       ...Object.fromEntries(
         items.map((item) => [
           `POST /v1/workspace/sessions/${item.id}/terminate`,
@@ -69,8 +72,15 @@ function listRoutes(who: AuthMeResponse, items: readonly SessionSummary[]) {
   };
 }
 
-describe("세션 목록: 오너 종료 단추", () => {
-  test("열린 줄 끝에 제목, 제목이 없으면 세션 ID로 이름 붙은 단추를 둔다", async () => {
+/** "오너 종료" in the menu of that row; null where the menu leaves it out. */
+async function stopIn(name: string): Promise<HTMLElement | null> {
+  const menu = await rowMenuOf(name);
+  return within(menu).queryByRole("menuitem", { name: "오너 종료" });
+}
+
+describe("세션 목록: 줄 메뉴의 오너 종료", () => {
+  test("열린 줄의 메뉴에 두고, 메뉴는 제목, 제목이 없으면 세션 ID로 이름 붙인다", async () => {
+    const user = await setupUser();
     const titled = summary({ title: "배포 점검" });
     const untitled = summary({ title: null });
     const closed = summary({
@@ -87,27 +97,45 @@ describe("세션 목록: 오너 종료 단추", () => {
       "/sessions",
       listRoutes(adminMe(), [titled, untitled, closed, stopped]).routes,
     );
-    expect(
-      await screen.findByRole("button", { name: "오너 종료: 배포 점검" }),
-    ).toBeDefined();
-    expect(
-      screen.getByRole("button", { name: `오너 종료: ${untitled.id}` }),
-    ).toBeDefined();
-    expect(
-      screen.queryByRole("button", { name: "오너 종료: 닫힌 세션" }),
-    ).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: "오너 종료: 요청자가 멈춘 세션" }),
-    ).toBeNull();
+    for (const [name, offered] of [
+      ["배포 점검", true],
+      [untitled.id, true],
+      ["닫힌 세션", false],
+      ["요청자가 멈춘 세션", false],
+    ] as const) {
+      expect([name, (await stopIn(name)) !== null]).toEqual([name, offered]);
+      await user.keyboard("{Escape}");
+    }
   });
 
-  test("세션을 다 볼 수 없는 member에게는 단추가 없다", async () => {
+  test("세션을 다 볼 수 없는 member에게는 없다", async () => {
     const titled = summary({ title: "배포 점검" });
     renderAt("/sessions", listRoutes(memberMe(), [titled]).routes);
-    await screen.findByRole("link", { name: "세션 열기: 배포 점검" });
-    expect(
-      screen.queryByRole("button", { name: "오너 종료: 배포 점검" }),
-    ).toBeNull();
+    expect((await stopIn("배포 점검")) === null).toBe(true);
+    screen.getByText("이 세션을 숨기거나 삭제할 권한이 없습니다.");
+  });
+
+  test("그 사이 숨긴 세션의 메뉴는 오너에게도 이미 숨겼다고 말한다", async () => {
+    const titled = summary({ title: "배포 점검" });
+    renderAt("/sessions", {
+      ...listRoutes(adminMe(), [titled]).routes,
+      "GET /v1/conversation-hiding": () =>
+        json(200, {
+          may_hide: false,
+          may_delete: false,
+          hidden: {
+            id: null,
+            hidden_at: AT,
+            restored_by: "owner",
+            delete_after: null,
+            deletion: null,
+            in_slack: false,
+          },
+        }),
+    });
+    const menu = await rowMenuOf("배포 점검");
+    within(menu).getByRole("menuitem", { name: "오너 종료" });
+    within(menu).getByText("이미 숨긴 대화입니다.");
   });
 
   test("까닭 없이는 보내지 않고, 까닭을 적으면 그 까닭과 revision으로 멈춘다", async () => {
@@ -115,9 +143,7 @@ describe("세션 목록: 오너 종료 단추", () => {
     const titled = summary({ title: "배포 점검" });
     const { routes, bodies } = listRoutes(adminMe(), [titled]);
     renderAt("/sessions", routes);
-    await user.click(
-      await screen.findByRole("button", { name: "오너 종료: 배포 점검" }),
-    );
+    await user.click((await stopIn("배포 점검")) as HTMLElement);
     const dialog = await screen.findByRole("alertdialog", {
       name: "오너 종료: 배포 점검",
     });
@@ -145,9 +171,7 @@ describe("세션 목록: 오너 종료 단추", () => {
     const user = await setupUser();
     const titled = summary({ title: "배포 점검" });
     renderAt("/sessions", listRoutes(adminMe(), [titled]).routes);
-    await user.click(
-      await screen.findByRole("button", { name: "오너 종료: 배포 점검" }),
-    );
+    await user.click((await stopIn("배포 점검")) as HTMLElement);
     const dialog = await screen.findByRole("alertdialog");
     const preview = () =>
       dialog.querySelector("[data-slot=admin-stop-preview]")?.textContent;
@@ -164,7 +188,7 @@ describe("세션 목록: 오너 종료 단추", () => {
     expect(lines[2]?.textContent).toBe("워크스페이스 오너만 할 수 있습니다.");
   });
 
-  test("세션을 다 볼 수 있어도 세션을 제어할 권한이 없으면 단추가 없다", async () => {
+  test("세션을 다 볼 수 있어도 세션을 제어할 권한이 없으면 없다", async () => {
     const titled = summary({ title: "배포 점검" });
     const who = adminMe();
     renderAt(
@@ -174,8 +198,7 @@ describe("세션 목록: 오너 종료 단추", () => {
         [titled],
       ).routes,
     );
-    await screen.findByRole("link", { name: "세션 열기: 배포 점검" });
-    expect(screen.queryAllByRole("button", { name: /^오너 종료/ })).toEqual([]);
+    expect((await stopIn("배포 점검")) === null).toBe(true);
   });
 
   test("이유가 1,000자를 넘으면 문구가 뜨고 보내지 않으며, 1,000자까지는 보낸다", async () => {
@@ -183,9 +206,7 @@ describe("세션 목록: 오너 종료 단추", () => {
     const titled = summary({ title: "배포 점검" });
     const { routes, bodies } = listRoutes(adminMe(), [titled]);
     renderAt("/sessions", routes);
-    await user.click(
-      await screen.findByRole("button", { name: "오너 종료: 배포 점검" }),
-    );
+    await user.click((await stopIn("배포 점검")) as HTMLElement);
     const dialog = await screen.findByRole("alertdialog", {
       name: "오너 종료: 배포 점검",
     });
@@ -208,7 +229,7 @@ describe("세션 목록: 오너 종료 단추", () => {
     });
   });
 
-  test("오너가 멈춘 줄은 상태 칸에 '멈춤'만 적고 단추를 다시 두지 않는다", async () => {
+  test("오너가 멈춘 줄은 상태 칸에 '멈춤'만 적고 메뉴에 다시 두지 않는다", async () => {
     const stopped = summary({
       title: "멈춘 세션",
       admission_state: "stopped",
@@ -223,7 +244,7 @@ describe("세션 목록: 오너 종료 단추", () => {
     // The status cell and the phone's line under the title.
     expect(within(row).getAllByText("멈춤")).toHaveLength(2);
     expect(within(row).queryByText("오너 종료") === null).toBe(true);
-    expect(within(row).queryByRole("button")).toBeNull();
+    expect((await stopIn("멈춘 세션")) === null).toBe(true);
   });
 });
 

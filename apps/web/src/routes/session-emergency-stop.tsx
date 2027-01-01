@@ -185,7 +185,6 @@ function StopDialog({
       }}
     >
       <div className="flex flex-col gap-1">
-        <Text weight="medium">{t("hiddenConversations.reason")}</Text>
         <ReasonChoice
           choices={(stops ? STOP_REASONS : LIFT_REASONS).map(
             (one) => [one, t(REASON_TEXT[one])] as const,

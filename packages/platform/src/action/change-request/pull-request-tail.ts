@@ -49,6 +49,8 @@ export function pullRequestTail(input: {
    * `Requested by` line is written.
    */
   requester?: TailRequester | null;
+  /** The name the App is called by, where calls on GitHub are read. */
+  calledAs?: string | null;
 }): string {
   const { record } = input;
   const requester = input.requester ?? null;
@@ -74,6 +76,11 @@ export function pullRequestTail(input: {
     "---",
     PULL_REQUEST_TAIL_MARKER,
     `Opened in a Werft session${link} · commit \`${input.commit.slice(0, 7)}\``,
+    ...(input.calledAs == null
+      ? []
+      : [
+          `To ask for a change or an answer here, call \`@${input.calledAs}\` in a comment.`,
+        ]),
     "",
     "<details><summary>Details</summary>",
     "",
@@ -116,6 +123,10 @@ const TAIL_SHAPES: readonly TailShape[] = [
       },
       {
         line: /^Opened in a Werft session(?: · \[session\]\(<\S+>\))? · commit `[0-9a-f]{7}`$/,
+      },
+      {
+        line: /^To ask for a change or an answer here, call `@[A-Za-z0-9-]+` in a comment\.$/,
+        optional: true,
       },
       { line: /^$/ },
       { line: /^<details><summary>Details<\/summary>$/ },

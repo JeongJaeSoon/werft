@@ -120,7 +120,7 @@ export function Stepper({
             </>
           );
           const stepClass = cn(
-            "inline-flex min-w-0 items-baseline gap-1.5",
+            "inline-flex min-w-0 items-baseline gap-2",
             state === "current"
               ? "font-medium text-foreground"
               : "text-muted-foreground",

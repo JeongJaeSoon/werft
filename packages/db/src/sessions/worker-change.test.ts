@@ -4,13 +4,26 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, gt } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createPostgresGitHubMcpStore } from "../github/mcp-egress.ts";
 import { createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork } from "../index.ts";
 import * as schema from "../schema.ts";
-import { agents, attempts, routines, sessions, turns } from "../schema.ts";
-import { type TestWorker, testWorkerGateway } from "../testing/gateway.ts";
+import {
+  agents,
+  attempts,
+  githubMentions,
+  pendingRequests,
+  permissionGrants,
+  routines,
+  sessions,
+  turns,
+} from "../schema.ts";
+import {
+  finishTurn,
+  type TestWorker,
+  testWorkerGateway,
+} from "../testing/gateway.ts";
 import { confirmExecutionGone } from "../testing/launches.ts";
 import { linkedPerson, type ToldOfPerson } from "../testing/linked-person.ts";
 import { linkSlackAccount } from "../testing/linked-slack.ts";
@@ -20,7 +33,9 @@ import { claimedSession, claimLaunch } from "../testing/sessions.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,
   releaseSpecSqlValues,
+  sessionPinColumns,
   testSessionCatalog,
+  testSpecSource,
 } from "../testing/spec-pins.ts";
 import { attemptRequestersOf } from "./attempt-requesters.ts";
 import { cancelQueuedInput } from "./control-unit-of-work.ts";
@@ -39,7 +54,7 @@ const CATALOG: SessionCatalog = testSessionCatalog({
       ref: { stored: "connection:test-connection" },
     },
   },
-  models: ["claude-sonnet-5"],
+  models: ["claude-sonnet-5", "another-model"],
   repositories: {
     "sample-app": {
       url: "https://example.invalid/app.git",
@@ -400,6 +415,222 @@ test.each(["guest", "member"] as const)(
     expect(answer.stop_background).toBeUndefined();
   },
 );
+
+describe("a turn a comment on GitHub asked for", () => {
+  const queued = { status: "queued", attemptId: null };
+  const ofSession = () => eq(turns.sessionId, worker.sessionId);
+  const line = () =>
+    db
+      .select({ status: turns.status, attemptId: turns.attemptId })
+      .from(turns)
+      .where(and(ofSession(), gt(turns.sequence, 1)))
+      .orderBy(asc(turns.sequence));
+  const writerSeen = (writerSeenAt: Date | null) =>
+    db.update(githubMentions).set({ writerSeenAt });
+
+  /** Queues it, its writer just seen; or one woken by a wait of such a turn. */
+  async function comment({
+    woken: byWait = false,
+    unasked = false,
+    commentId = 1,
+  } = {}) {
+    await queue("a member's wait");
+    const [mention] = await db
+      .select()
+      .from(githubMentions)
+      .where(eq(githubMentions.commentId, commentId));
+    const mention_id = mention?.id ?? randomUUID();
+    await db
+      .insert(githubMentions)
+      .values({
+        id: mention_id,
+        workspaceId: world.workspaceId,
+        githubRepositoryId: 77,
+        repositoryId: "sample-app",
+        number: 7,
+        source: "comment",
+        commentId,
+        authorId: 41,
+        authorLogin: "mina",
+        state: "working",
+        agentId: world.agentId,
+        sessionId: worker.sessionId,
+        turnSequence: sequence,
+      })
+      .onConflictDoNothing();
+    await writerSeen(new Date());
+    const { requesterAuth } = woken(slack("member"));
+    await db
+      .update(turns)
+      .set({
+        requesterAuth: {
+          ...requesterAuth,
+          ...(byWait ? {} : { method: "github_mention", mention_id }),
+          ...(unasked ? { unasked: true } : {}),
+          root: { ...requesterAuth.root, mention_id },
+        },
+      } as never)
+      .where(and(ofSession(), eq(turns.sequence, sequence)));
+  }
+  /** The worker goes, and one is started for what is in line. */
+  async function nextWorker() {
+    await gateway.release(worker.principal, {
+      ...worker.scope,
+      turn_id: null,
+      reason: "drained",
+    });
+    await confirmExecutionGone(db, worker.executionId);
+    const claimed = await claimLaunch(db, gateway, worker.sessionId);
+    worker = { ...claimed.worker, sessionId: worker.sessionId };
+  }
+
+  test("goes to a worker claimed for it: what is in line keeps its order, and each turn runs once", async () => {
+    await ran("member");
+    await comment();
+    await queue("member");
+    expect(await poll()).toMatchObject({ input: null, draining: true });
+    expect(await line()).toEqual([queued, queued]);
+
+    await nextWorker();
+    const given = await poll();
+    expect(given.draining).toBeUndefined();
+    expect(given.input?.turn_id).toBe("2");
+    // Asked for again before it is over, it is the same turn.
+    expect((await poll()).input?.turn_id).toBe("2");
+    const { attempt_id } = worker.scope;
+    expect(await line()).toEqual([
+      { status: "running", attemptId: attempt_id },
+      queued,
+    ]);
+
+    await finishTurn(gateway, worker, "2");
+    const last = await poll();
+    expect(last.draining).toBeUndefined();
+    expect(last.input?.turn_id).toBe("3");
+    await finishTurn(gateway, worker, "3");
+    expect(await line()).toEqual([
+      { status: "completed", attemptId: attempt_id },
+      { status: "completed", attemptId: attempt_id },
+    ]);
+  });
+
+  test("the next one, and what one waited for, stay with that worker", async () => {
+    await ran("member");
+    await comment();
+    expect((await poll()).draining).toBe(true);
+    await nextWorker();
+    expect((await poll()).input?.turn_id).toBe("2");
+    await finishTurn(gateway, worker, "2");
+    await comment({ woken: true });
+    const answer = await poll();
+    expect(answer.draining).toBeUndefined();
+    expect(answer.input?.turn_id).toBe("3");
+  });
+
+  test("so does another comment's turn", async () => {
+    await ran("member");
+    await comment();
+    await nextWorker();
+    expect((await poll()).input?.turn_id).toBe("2");
+    await finishTurn(gateway, worker, "2");
+    await comment({ commentId: 2 });
+    const answer = await poll();
+    expect(answer.draining).toBeUndefined();
+    expect(answer.input?.turn_id).toBe("3");
+  });
+
+  test("is held, its worker with it, until its writer was asked of", async () => {
+    await ran("member");
+    await comment();
+    await writerSeen(null);
+    const answer = await poll();
+    expect(answer.input).toBeNull();
+    expect(answer.draining).toBeUndefined();
+    expect(await line()).toEqual([queued]);
+    await writerSeen(new Date(Date.now() - 2 * 60_000));
+    expect((await poll()).draining).toBeUndefined();
+    await writerSeen(new Date());
+    expect((await poll()).draining).toBe(true);
+  });
+
+  test.each([null, "background_writer"] as const)(
+    "with %s keeping the work unsaved, its worker is told what one is told for an allowed call",
+    async (checkpointPendingReason) => {
+      const unsaved = () =>
+        db
+          .update(sessions)
+          .set({ checkpointPendingReason })
+          .where(eq(sessions.id, worker.sessionId));
+      await ran("member");
+      await comment();
+      await unsaved();
+      const asked = await poll();
+
+      // The same turn, a person's with a grant another attempt was given.
+      const requestId = `req_${randomUUID()}`;
+      await db
+        .update(turns)
+        .set(REQUESTERS.member())
+        .where(and(ofSession(), eq(turns.sequence, sequence)));
+      const [turn] = await db
+        .select({ id: turns.id })
+        .from(turns)
+        .where(and(ofSession(), eq(turns.sequence, sequence)));
+      if (turn === undefined) throw new Error("no turn");
+      await db.insert(pendingRequests).values({
+        requestId,
+        sessionId: worker.sessionId,
+        turnId: turn.id,
+        attemptId: "att_before",
+        kind: "permission",
+        payload: { kind: "permission", tool: "Bash", input: {} },
+        inputHash: "hash",
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+      await db.insert(permissionGrants).values({
+        requestId,
+        sessionId: worker.sessionId,
+        turnId: turn.id,
+      });
+      await unsaved();
+      expect(asked).toMatchObject({ input: null, draining: true });
+      expect(await poll()).toEqual(asked);
+    },
+  );
+
+  test("one no person asked for, and a person's own, stay with the worker there is", async () => {
+    await ran("member");
+    await comment({ woken: true, unasked: true });
+    await nextWorker();
+    expect((await poll()).input?.turn_id).toBe("2");
+    await finishTurn(gateway, worker, "2");
+    await queue("member");
+    const answer = await poll();
+    expect(answer.draining).toBeUndefined();
+    expect(answer.input?.turn_id).toBe("3");
+    expect(
+      await db
+        .select({ told: githubMentions.toldAttemptId })
+        .from(githubMentions),
+    ).toEqual([{ told: null }]);
+  });
+
+  test("outside auto mode it stays with the worker there is", async () => {
+    await ran("member");
+    await db
+      .update(sessions)
+      .set(
+        sessionPinColumns("another-model", {
+          connection: { ...testSpecSource().connection, kind: "litellm" },
+        }),
+      )
+      .where(eq(sessions.id, worker.sessionId));
+    await comment();
+    const answer = await poll();
+    expect(answer.draining).toBeUndefined();
+    expect(answer.input?.turn_id).toBe("2");
+  });
+});
 
 // The model: an attempt has the limits of every turn it ran, a new one none. A
 // worker is asked once, before a turn that lacks one of them; staying it runs

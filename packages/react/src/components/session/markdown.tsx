@@ -259,7 +259,7 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
       return (
         <blockquote
           key={key}
-          className="m-0 flex flex-col gap-3 rounded-row bg-current/7 px-3.5 py-2.5"
+          className="m-0 flex flex-col gap-3 rounded-row bg-current/7 px-4 py-3"
         >
           {inline(node, ctx)}
         </blockquote>
@@ -271,7 +271,7 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
           key={key}
           start={node.ordered && node.start != null ? node.start : undefined}
           className={cn(
-            "m-0 flex flex-col gap-1 pl-5.5",
+            "m-0 flex flex-col gap-1 pl-6",
             node.ordered ? "list-decimal" : "list-disc",
           )}
         >
@@ -288,7 +288,7 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
         <li
           key={key}
           className={cn(
-            "pl-0.5 [&>*+*]:mt-1",
+            "pl-1 [&>*+*]:mt-1",
             typeof node.checked === "boolean" && "[&>p:first-of-type]:inline",
             side?.className,
           )}

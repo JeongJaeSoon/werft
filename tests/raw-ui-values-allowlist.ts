@@ -64,4 +64,10 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   },
   "packages/react/src/components/session/session-row.tsx": { "raw-length": 2 },
   "packages/react/src/components/session/timeline.tsx": { "raw-length": 3 },
+  // Bars share the chart's width by the number of days.
+  "packages/ui/src/patterns/bar-chart.tsx": { "half-step": 1 },
+  // A count on an icon's corner.
+  "packages/ui/src/primitives/item-count.tsx": { "half-step": 1 },
+  // The groove its choices sit in: 28px in a height of 32px.
+  "packages/ui/src/primitives/segmented-control.tsx": { "half-step": 1 },
 };

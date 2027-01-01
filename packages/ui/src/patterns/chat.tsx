@@ -126,14 +126,16 @@ export function ChatMessage({
         </span>
         {time ? <span className="flex-none tabular-nums">{time}</span> : null}
         {headed && place ? (
-          <span className="flex min-w-0 self-center">{place}</span>
+          <span className="flex min-w-0 self-center max-md:basis-full">
+            {place}
+          </span>
         ) : null}
         {headed && source ? <span className={SHOWN}>{source}</span> : null}
       </header>
       {files && !filesAlone ? (
         <div
           className={cn(
-            "mb-1.5 flex min-w-0 max-w-full",
+            "mb-2 flex min-w-0 max-w-full",
             self && "justify-end max-md:max-w-[88%]",
           )}
         >
@@ -184,7 +186,7 @@ export function ChatMessage({
             data-slot="chat-when"
             className={cn(
               SHOWN,
-              "flex flex-none items-center gap-1.5 whitespace-nowrap text-caption text-subtle-foreground tabular-nums md:absolute md:-top-2 md:right-0 md:bg-background md:pl-2",
+              "flex flex-none items-center gap-2 whitespace-nowrap text-caption text-subtle-foreground tabular-nums md:absolute md:-top-2 md:right-0 md:bg-background md:pl-2",
             )}
           >
             {source}
@@ -232,7 +234,7 @@ export function ChatToolGroup({
           TOUCH_CLASS,
           // The answer stands close under it: the thumb's room is above.
           "max-md:after:top-[30%]",
-          "flex min-h-5 w-fit max-w-full cursor-pointer list-none items-center gap-1.5 rounded-control text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden",
+          "flex min-h-5 w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-control text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden",
         )}
       >
         <span className="truncate tabular-nums">{summary}</span>
@@ -345,7 +347,7 @@ export function ChatNotice({
     >
       <p className="m-0 has-[a]:text-control has-[a]:text-foreground">
         {mark ? (
-          <span className="me-1.5 inline-flex align-middle">{mark}</span>
+          <span className="me-2 inline-flex align-middle">{mark}</span>
         ) : null}
         <span className="whitespace-pre-wrap">{children}</span>
         {time ? (
@@ -368,7 +370,7 @@ export function ChatDay({
     <p
       data-slot="chat-day"
       className={cn(
-        "m-0 flex items-center gap-4 text-caption text-subtle-foreground before:flex-1 before:border-t after:flex-1 after:border-t",
+        "m-0 text-center text-caption text-subtle-foreground",
         className,
       )}
       {...props}

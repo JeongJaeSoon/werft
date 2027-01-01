@@ -26,7 +26,7 @@ export function TeamManagers({ managers }: { readonly managers: Managers }) {
     return (
       <span key={manager.user_id}>
         {at === 0 ? null : ", "}
-        <span className="mr-1.5 inline-flex align-middle *:size-5">
+        <span className="mr-2 inline-flex align-middle *:size-5">
           <MemberPhoto name={name} photo={manager.photo_url} />
         </span>
         {name}

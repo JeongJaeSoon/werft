@@ -123,6 +123,8 @@
 | `github_installation_links` | `github` | 걸침 |
 | `github_installation_snapshots` | `github` | 걸침 |
 | `github_installation_states` | `github` | 걸침 |
+| `github_mention_reads` | `github` | 걸침. 앱을 부른 글을 찾아 읽는 저장소와 어디까지 읽었는지. 쓰는 에이전트가 없어진 저장소의 줄은 지우고, 다시 쓰면 그때부터 읽는다 |
+| `github_mentions` | `github` | 걸침. GitHub에서 앱을 부른 글 하나에 한 줄. 글의 내용은 적지 않고 번호와 쓴 사람의 GitHub 번호, 결과만 적는다. 같은 글이 다시 와도 같은 줄이라 일은 하나이며, 지우지 않는다. 같은 PR이나 issue의 줄은 글이 적힌 차례대로 다룬다. `waits/`가 세션에 턴으로 넣으며 함께 고친다 |
 | `github_packages_settings` | `github` | 걸침 |
 | `github_webhook_deliveries` | `github` | 걸침. 서명이 맞은 전달. 정리 회차가 7일과 워크스페이스마다 1,000줄로 줄인다 |
 | `github_webhook_mismatches` | `github` | 걸침. 서명이 틀린 요청의 수. 연결마다 한 줄 |

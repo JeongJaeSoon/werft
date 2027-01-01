@@ -103,8 +103,13 @@ export function queueKeysOf(input: {
     case "slack_bot":
       return { owner: agentsOr(null), source: CHAT };
     case "agent": {
-      // A push follow-up is the work of the turn that asked for the push.
-      if (credential?.method === "push_decision" && credential.root) {
+      // A push follow-up is the work of the turn that asked for the push, and
+      // what a comment on GitHub asked for a person waits on.
+      if (
+        (credential?.method === "push_decision" ||
+          credential?.method === "github_mention") &&
+        credential.root
+      ) {
         return queueKeysOf({
           requesterKind: credential.root.requester_kind,
           requesterId: credential.root.requester_id,

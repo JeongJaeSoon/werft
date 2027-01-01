@@ -217,6 +217,11 @@ export {
   wroteOther,
 } from "./memory-turns.ts";
 export {
+  dropMentionsSince,
+  markMentionsSince,
+  mentionsBegin,
+} from "./mentions-since.ts";
+export {
   attachMessageFiles,
   createPostgresMessageFiles,
   filesOfInputs,
@@ -329,6 +334,7 @@ export {
 export {
   approvalPlaceOf,
   kindOfRequest,
+  mentionIdOf,
   placeRead,
   privateChannelOf,
   publicChannelOf,
@@ -383,7 +389,7 @@ export type {
   ArchiveChunkRow,
   ArchivedEventCache,
 } from "./session-event-archives.ts";
-export { recordEvent, recordStatus } from "./session-events.ts";
+export { recordEvent, recordStatus, settleStatus } from "./session-events.ts";
 export { failForksOf } from "./session-forks.ts";
 export {
   type Columns,
@@ -655,6 +661,7 @@ export {
   confirmTextAuthors,
   unconfirmedAuthors,
 } from "./unconfirmed-authors.ts";
+export { queueUnsentTurn } from "./unsent-turns.ts";
 export {
   goesOnFromUpdate,
   holdsUpdateWords,

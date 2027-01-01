@@ -19,7 +19,7 @@ export const LONG_CELL = "block truncate group-data-[measuring]/table:max-w-60";
 /** Between the parts of a stacked row's line. */
 export function SummaryDot(): JSX.Element {
   return (
-    <span aria-hidden="true" className="mx-1.5">
+    <span aria-hidden="true" className="mx-1">
       ·
     </span>
   );

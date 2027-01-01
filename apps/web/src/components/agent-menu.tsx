@@ -155,7 +155,7 @@ export function AgentNavList({
         ) : (
           <div
             key={group.id}
-            className="not-first:mt-2 flex flex-none flex-col gap-0.5"
+            className="not-first:mt-2 flex flex-none flex-col"
           >
             {group.items.map(row)}
           </div>
@@ -177,7 +177,7 @@ export function AgentPhoneMenu({ agent }: { readonly agent: Agent }) {
       {menu.map((group) => (
         <div key={group.id}>
           {group.label ? (
-            <h2 className="m-0 mb-1.5 font-medium text-caption text-muted-foreground leading-4">
+            <h2 className="m-0 mb-2 font-medium text-caption text-muted-foreground leading-4">
               {t(group.label)}
             </h2>
           ) : null}

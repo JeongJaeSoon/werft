@@ -658,7 +658,7 @@ export function HomeTodos({ list }: { readonly list: HomeTodoList }) {
                 todo.link,
                 {
                   className:
-                    "grid min-h-(--werft-row-min-height) grid-cols-[minmax(0,1fr)_--spacing(4)] items-center gap-x-3 gap-y-0.5 py-3 text-inherit no-underline hover:bg-muted focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2 md:grid-cols-[minmax(0,32fr)_minmax(0,68fr)_--spacing(4)] md:gap-x-6 md:py-2",
+                    "grid min-h-(--werft-row-min-height) grid-cols-[minmax(0,1fr)_--spacing(4)] items-center gap-x-3 gap-y-1 py-3 text-inherit no-underline hover:bg-muted focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2 md:grid-cols-[minmax(0,32fr)_minmax(0,68fr)_--spacing(4)] md:gap-x-6 md:py-2",
                 },
                 <span
                   key="title"

@@ -54,7 +54,7 @@ export function SummaryQuestion({
         className="flex min-h-[var(--werft-row-min-height)] flex-wrap items-center justify-end gap-x-4 gap-y-2 px-[var(--werft-row-padding-x)] py-[var(--werft-row-padding-y)]"
         {...within}
       >
-        <div className="flex min-w-0 flex-1 basis-60 flex-col gap-0.5">
+        <div className="flex min-w-0 flex-1 basis-60 flex-col gap-1">
           <p className="m-0 flex min-w-0 items-center gap-2 font-medium text-control leading-5">
             <span className="min-w-0 truncate">{heading}</span>
             {/* One short word: the name gives way, never the badge. */}

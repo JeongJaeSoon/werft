@@ -82,7 +82,11 @@ describe("what may be merged", () => {
     });
     // One grant, for the merge: no token was asked for to read a check.
     expect(world.works).toMatchObject([
-      { purpose: "merge", repositoryId: "app" },
+      {
+        purpose: "merge",
+        repositoryId: "app",
+        merges: { number: 7, sha: PUSHED },
+      },
     ]);
     expect(world.receipts).toMatchObject([
       {
