@@ -33,16 +33,11 @@ export type FoundSecretLines = {
 
 /**
  * The files with lines nobody was told of that it is time to tell of, with
- * the folder each is in. None of a workspace (`workspaces` holds the ids of
- * those asked about) whose files are still being looked through: what is found
- * in them is told at once. `known` is false while who is in the channel of its
- * folder cannot be told.
+ * the folder each is in. None of a workspace whose files are still being
+ * looked through: what is found in them is told at once. `known` is false
+ * while who is in the channel of its folder cannot be told.
  */
-export const untoldSecretFiles = async (
-  db: Database,
-  rules: string,
-  workspaces: SQL,
-) =>
+export const untoldSecretFiles = async (db: Database, rules: string) =>
   rowsOf<
     FoundSecretLines & {
       workspace_id: string;
@@ -62,7 +57,6 @@ export const untoldSecretFiles = async (
       JOIN agents a ON a.id = d.agent_id AND a.deleted_at IS NULL
       LEFT JOIN memory_folders f ON f.id = ${folderOfFile(sql`d`)}
       WHERE NOT (s.found <@ s.told) AND s.tell_after <= now()
-        AND d.workspace_id IN (${workspaces})
         AND NOT EXISTS (SELECT 1 FROM (
           SELECT d.workspace_id FROM ${toLookThrough(rules)}) left_over
           WHERE left_over.workspace_id = d.workspace_id)

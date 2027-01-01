@@ -350,8 +350,9 @@ export type MemberNoticeStore = {
   collectScopeAsks(): Promise<void>;
   /**
    * Queues, one for each person, a notice of the lines of memory files that
-   * look like a secret and nobody was told of. Files whose people cannot be
-   * reached are looked at again a day later.
+   * look like a secret and nobody was told of, and lists it in the console for
+   * those Slack does not reach. Files nobody can be sent a notice of are looked
+   * at again a day later.
    */
   collectMemorySecrets(): Promise<void>;
   /**

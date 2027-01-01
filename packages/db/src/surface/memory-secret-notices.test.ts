@@ -147,6 +147,28 @@ async function scene() {
       await store.settle(claim, { status: "sent", slackTs: "1.1" });
     }
   };
+  /** What the person's notices in the console say, a list of files for each. */
+  const inConsole = async (who: Caller) => {
+    const userId = idOf(who);
+    const all = await createPostgresSystemNoticeStore(db).list(
+      { workspaceId: s.workspaceId, userId },
+      {
+        userId,
+        apiKeyId: null,
+        agentIds: [s.agentId],
+        privateChannels: channelsOf.get(userId) ?? [],
+      },
+    );
+    return all.flatMap(({ notice }) =>
+      notice.kind === "memory_secrets_found"
+        ? [
+            notice.facts.files
+              .map(({ name, lines }) => `${name} ${lines}`)
+              .sort(),
+          ]
+        : [],
+    );
+  };
   const tomorrow = () =>
     db.update(memorySecretScans).set({ tellAfter: new Date(0) });
   const notices = () => db.$count(slackMemberNotices);
@@ -157,6 +179,7 @@ async function scene() {
     put,
     scan,
     sent,
+    inConsole,
     tomorrow,
     notices,
     channelsOf,
@@ -285,7 +308,10 @@ test("the console lists what was told by ids and lines alone, of the files the p
   expect((await listed(lead)).sort()).toEqual(["all.md 2", "more.md 2"]);
   expect(await listed(owner)).toEqual([]);
 
-  const kept = await db.select().from(systemNotices);
+  const kept = await db
+    .select()
+    .from(systemNotices)
+    .where(eq(systemNotices.userId, idOf(lead)));
   expect(kept.map(({ facts }) => facts)).toEqual([
     {
       files: [
@@ -414,6 +440,87 @@ test("a notice says no name that looks like a secret, whichever of the lines it 
   await s.put({ kind: "everyone" }, "c.md", { body: named("plain") });
   await s.scan(only(6));
   expect(await s.sent()).toEqual({ owner: ["null 6", "null 6", "plain 6"] });
+});
+
+test("a manager with no linked account has it in the console, once, and the owner's message goes out all the same", async () => {
+  const s = await scene();
+  const owner = await s.someone("owner", "owner");
+  const lead = await s.someone("lead", "member", {
+    inTeam: true,
+    linked: false,
+  });
+  const apart = await s.someone("apart", "owner", { linked: false });
+  await s.channel("C0ROOM", {
+    kind: "channel",
+    slackTeamId: "T1",
+    channelId: "C0ROOM",
+  });
+  const body = `- ${token()}\n`;
+  await s.put({ kind: "everyone" }, "a.md", { body });
+  await s.put(
+    { kind: "channel", slackTeamId: "T1", channelId: "C0ROOM" },
+    "room.md",
+    { body },
+  );
+  await s.scan();
+  await s.store.collectMemorySecrets();
+  // The message did not go out yet; the console has it at once.
+  expect(await s.inConsole(lead)).toEqual([["a.md 1"]]);
+  expect(await s.inConsole(owner)).toEqual([]);
+  await s.tomorrow();
+  await s.store.collectMemorySecrets();
+  expect(await s.inConsole(lead)).toEqual([["a.md 1"]]);
+
+  const claim = await s.store.claim();
+  if (claim === null) throw new Error("no notice");
+  await s.store.settle(claim, { status: "sent", slackTs: "1.1" });
+  expect(await s.inConsole(owner)).toEqual([["a.md 1"]]);
+  // A manager is told, so the other owner is not; and nobody of the channel,
+  // as nobody is known to be in it.
+  expect(await s.inConsole(apart)).toEqual([]);
+});
+
+test("with no app to send by, the console tells those who may change the file, and the app once connected sends it still", async () => {
+  const s = await scene();
+  const lead = await s.someone("lead", "member", { inTeam: true });
+  const plain = await s.someone("plain", "member");
+  await db.update(slackApps).set({ state: "deleted" });
+  const body = `- ${token()}\n`;
+  const file = await s.put({ kind: "everyone" }, "a.md", { body });
+  await s.put({ kind: "person", userId: idOf(plain) }, "own.md", { body });
+  // Known to be in the channel now, as the console knows it.
+  const room = await s.channel("C0ROOM", {
+    kind: "channel",
+    slackTeamId: "T1",
+    channelId: "C0ROOM",
+  });
+  s.channelsOf.set(idOf(lead), [room]);
+  await s.put(
+    { kind: "channel", slackTeamId: "T1", channelId: "C0ROOM" },
+    "room.md",
+    { body },
+  );
+  await s.scan();
+  expect(await s.sent()).toEqual({});
+  expect(await s.inConsole(lead)).toEqual([["a.md 1", "room.md 1"]]);
+  expect(await s.inConsole(plain)).toEqual([["own.md 1"]]);
+
+  // Another line of the same file is a notice of its own.
+  await s.revise(file, 2, { body: `${body}- ${token(1)}\n` });
+  await s.scan();
+  expect(await s.sent()).toEqual({});
+  expect(await s.inConsole(lead)).toEqual([["a.md 1,2"], ["room.md 1"]]);
+
+  await db.update(slackApps).set({ state: "created" });
+  await s.tomorrow();
+  expect(await s.sent()).toEqual({
+    lead: ["a.md 1,2", "room.md 1"],
+    plain: ["own.md 1"],
+  });
+  // What it lists already it does not list again.
+  expect(await s.inConsole(lead)).toEqual([["a.md 1,2"], ["room.md 1"]]);
+  await s.tomorrow();
+  expect(await s.sent()).toEqual({});
 });
 
 test("lines in no folder that came from a person's own 1:1 alone are told to that person", async () => {
