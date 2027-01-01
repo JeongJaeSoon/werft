@@ -16883,7 +16883,7 @@ export const API_ROUTE_DECLARATIONS = [
         rules: [
           {
             target: { kind: "team", id: EXAMPLE_TEAM_ID },
-            tools_deny: ["shell"],
+            tools_deny: ["Bash"],
             repositories: ["platform"],
             mcp_servers: null,
           },
@@ -16908,7 +16908,7 @@ export const API_ROUTE_DECLARATIONS = [
       rules: [
         {
           target: { kind: "team", id: EXAMPLE_TEAM_ID },
-          tools_deny: ["shell"],
+          tools_deny: ["Bash"],
           repositories: ["platform"],
           mcp_servers: null,
         },
@@ -16923,7 +16923,7 @@ export const API_ROUTE_DECLARATIONS = [
           rules: [
             {
               target: { kind: "team", id: EXAMPLE_TEAM_ID },
-              tools_deny: ["shell"],
+              tools_deny: ["Bash"],
               repositories: ["platform"],
               mcp_servers: null,
             },

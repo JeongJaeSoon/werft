@@ -102382,7 +102382,7 @@ export interface operations {
                      *             "id": "019a0000-0000-7000-8000-00000000b0a1"
                      *           },
                      *           "tools_deny": [
-                     *             "shell"
+                     *             "Bash"
                      *           ],
                      *           "repositories": [
                      *             "platform"
@@ -102486,7 +102486,7 @@ export interface operations {
                  *             "id": "019a0000-0000-7000-8000-00000000b0a1"
                  *           },
                  *           "tools_deny": [
-                 *             "shell"
+                 *             "Bash"
                  *           ],
                  *           "repositories": [
                  *             "platform"
@@ -102517,7 +102517,7 @@ export interface operations {
                      *               "id": "019a0000-0000-7000-8000-00000000b0a1"
                      *             },
                      *             "tools_deny": [
-                     *               "shell"
+                     *               "Bash"
                      *             ],
                      *             "repositories": [
                      *               "platform"
