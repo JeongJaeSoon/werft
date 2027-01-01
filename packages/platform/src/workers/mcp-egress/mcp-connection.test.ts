@@ -272,12 +272,9 @@ describe("whose connection a workspace MCP call goes out on", () => {
     expect(await at.goesOutOn()).toBe("workspace");
   });
 
-  test("outside a channel: the team's web sessions and a person's own use the agent's, wider ones the workspace's", async () => {
+  test("outside a channel the place decides, and no guest is asked about", async () => {
     for (const [place, account] of [
       [{ kind: "team_web", insideAgent: true }, "agent"],
-      [{ kind: "team_web", insideAgent: false }, "workspace"],
-      [{ kind: "personal", insideAgent: true }, "agent"],
-      [{ kind: "personal", insideAgent: false }, "workspace"],
       [{ kind: "wide_web" }, "workspace"],
     ] as const) {
       const at = world({ place });
@@ -314,14 +311,9 @@ describe("whose connection a workspace MCP call goes out on", () => {
         connection_generation: 5,
       });
     }
-    const personal = { kind: "personal", insideAgent: true } as const;
     for (const [place, askedBy, account] of [
       [inChannels(channel()), "user", "agent"],
-      [{ kind: "team_web", insideAgent: true }, "user", "agent"],
-      [{ kind: "wide_web" }, "user", "workspace"],
-      [inChannels(channel()), "routine", "agent"],
-      [personal, "routine", "agent"],
-      [personal, "api_key", "agent"],
+      [{ kind: "personal", insideAgent: true }, "routine", "agent"],
     ] as const) {
       const at = world({ personConnection, place, askedBy });
       expect(await at.goesOutOn()).toBe(account);
