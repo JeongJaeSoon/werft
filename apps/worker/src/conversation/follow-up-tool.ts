@@ -44,7 +44,7 @@ export function followUpToolAnswer(
         text: `Set: ${answer.now_local === undefined ? "" : `it is now ${answer.now_local}, and `}you look at this thread again at ${answer.due_local ?? answer.due_at}. If that is not when they meant, set it again. Say in your reply when, ${
           answer.due_local === undefined
             ? "in the person's own time."
-            : "as written here: it is on the clock of the person who asked. Where the zone is UTC, theirs may not be known, so name the zone too."
+            : 'in one line, the day and the time of day as people say them, such as "tomorrow at 9 AM": it is on the clock of the person who asked. Where the zone is UTC, theirs may not be known, so name the zone too.'
         }${
           answer.replaced_note === null
             ? ""

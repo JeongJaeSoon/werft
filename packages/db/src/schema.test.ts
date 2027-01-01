@@ -133,6 +133,7 @@ describe("database schema", () => {
       "auth_attempt_windows",
       "authz_decision_repeats",
       "authz_decisions",
+      "auto_mode_allow_rules",
       "budget_accounts",
       "budget_adjustments",
       "budget_limits",

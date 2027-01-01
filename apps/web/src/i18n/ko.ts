@@ -27,6 +27,7 @@ import { agentSkillsKo } from "./agent-skills.ts";
 import { agentSlackKo } from "./agent-slack.ts";
 import { agentSpokeFirstKo } from "./agent-spoke-first.ts";
 import { agentUsageKo } from "./agent-usage.ts";
+import { allowRulesKo } from "./allow-rules.ts";
 import { apiKeysKo } from "./api-keys.ts";
 import { assistantKo } from "./assistant.ts";
 import { auditExportKo } from "./audit-export.ts";
@@ -549,6 +550,7 @@ export const ko = {
   ...unusedSessionsKo,
   ...hiddenConversationsKo,
   ...runtimePackagesKo,
+  ...allowRulesKo,
   ...apiKeysKo,
   ...workspaceKo,
   ...workspaceGeneralKo,

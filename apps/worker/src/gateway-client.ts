@@ -1,11 +1,14 @@
 import {
   type AllowCheckRequest,
   type AllowCheckResponse,
+  type AllowRulesRequest,
+  type AllowRulesResponse,
   type AppendEventsRequest,
   type AppendEventsResponse,
   type AttachedEnvironmentRequest,
   type AttachedEnvironmentResponse,
   allowCheckResponseSchema,
+  allowRulesResponseSchema,
   apiErrorResponseReadSchema,
   appendEventsResponseSchema,
   attachedEnvironmentResponseSchema,
@@ -357,6 +360,10 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
       request,
       attachedEnvironmentResponseSchema,
     );
+  }
+
+  allowRules(request: AllowRulesRequest): Promise<AllowRulesResponse> {
+    return this.post("/allow-rules", request, allowRulesResponseSchema);
   }
 
   privateRepositories(

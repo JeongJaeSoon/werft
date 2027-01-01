@@ -10,6 +10,7 @@ import {
 import { refusesInput } from "./park-order.ts";
 import { pauseBlocker } from "./pause-control.ts";
 import { pausedResumeRefusal } from "./pause-policy.ts";
+import { pausedForGood } from "./pending-status.ts";
 import {
   resumableFromStopped,
   retryRestoreRefusal,
@@ -112,7 +113,9 @@ export async function availableActions(
         pausedResumeRefusal(session, unknown) === null &&
         session.workspaceReclaimId === null &&
         !pinRefusesLive(session) &&
-        pendingCount === 0
+        // A person's pause gives its open requests back; the park's own wait
+        // goes on with their answers alone.
+        (pendingCount === 0 || pausedForGood(session))
       );
     },
     // A resume brings back what a restart leaves; before one, or on its way

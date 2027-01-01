@@ -112,6 +112,10 @@ const MOVED = "what it was about has changed, and its row goes with the button";
 
 /** Errors a screen says over the page's foot, away from any button. */
 const aside: Record<string, { count: number; why: string }> = {
+  "apps/web/src/components/allow-rules.tsx": {
+    count: 1,
+    why: "a menu's item and a notice's button, which go as they are pressed",
+  },
   "apps/web/src/components/conversation-memory.tsx": {
     count: 1,
     why: CONFIRMED,

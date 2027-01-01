@@ -129,6 +129,7 @@ async function readThread(
       toolTurn: unused,
       askersOf: unused,
       beganHere: unused,
+      goesOnHere: unused,
       askedToStop: unused,
       keepStopAsked: unused,
       threadHoldsTask: unused,

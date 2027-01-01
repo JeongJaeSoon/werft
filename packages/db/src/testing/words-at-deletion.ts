@@ -255,6 +255,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   agent_activation_events: "release_id previous_release_id actor",
   agent_caller_limits:
     "target_kind channel_id tools_deny repositories mcp_servers",
+  auto_mode_allow_rules: "text",
   agent_github_settings:
     "repositories features actions_allow start_repository_id push_attached",
   agent_identities: "external_principal_id credential_ref",

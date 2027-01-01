@@ -705,11 +705,17 @@ function parseSkillFile(
   }
 
   const body = lines.slice(end + 1);
-  if (body.some((line) => line.includes("!`") || line.startsWith("```!"))) {
+  // The engine reads ```! as a command wherever it stands in a line. Asked of
+  // what is registered alone: a stored version is read whatever it holds, and
+  // no session runs the commands in it.
+  const slot = body.findIndex(
+    (line) => line.includes("!`") || line.includes("```!"),
+  );
+  if (upload && slot !== -1) {
     report(
       path,
       "dynamic_context",
-      "Dynamic context (!`cmd` or a ```! block) is not accepted.",
+      `Line ${end + slot + 2} holds a command slot (!\`cmd\` or a \`\`\`! block). Commands in a skill's body are not run, so it is not accepted.`,
     );
     ok = false;
   }

@@ -31,6 +31,7 @@ import {
   type NamedChannel,
   SessionServiceError,
   type SessionStartChannels,
+  type SurfaceAppLookup,
   type SurfaceBindingReads,
   type SurfaceBindingStore,
   wouldAllow,
@@ -128,6 +129,14 @@ export const hasAssistantIn =
   (db: Database) => async (workspaceId: string, userId: string) =>
     (await createPostgresAssistantStore(db).find(workspaceId, userId))
       ?.usable === true;
+
+/** Whether the agent's own Slack app is installed, so its DM has a Tasks tab. */
+export const hasSlackAppIn =
+  (apps: Pick<SurfaceAppLookup, "findForAgent">) =>
+  async (workspaceId: string, agentId: string) => {
+    const app = await apps.findForAgent(workspaceId, agentId);
+    return app?.state === "created" && app.secrets.slack_bot_token !== null;
+  };
 
 /**
  * An agent's routines and look backs as the console gives them to a confirmed

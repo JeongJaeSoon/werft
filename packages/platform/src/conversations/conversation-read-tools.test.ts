@@ -177,6 +177,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       return state.askers;
     },
     beganHere: () => Promise.reject(new Error("not asked here")),
+    goesOnHere: () => Promise.reject(new Error("not asked here")),
     askedToStop: () => Promise.reject(new Error("not asked here")),
     keepStopAsked: () => Promise.reject(new Error("not asked here")),
     async threadHoldsTask() {

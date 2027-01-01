@@ -19,6 +19,7 @@ export {
   releaseOfAssistant,
 } from "./assistant.ts";
 export { createPostgresAssistantStore } from "./assistant-store.ts";
+export { autoModeAllowRulesFor } from "./auto-mode-allow-rules.ts";
 export { awaitingBudget } from "./awaiting-budget.ts";
 export { agentsWithChannelSearch } from "./channel-search.ts";
 export {

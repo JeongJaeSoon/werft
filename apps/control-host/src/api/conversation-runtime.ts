@@ -106,9 +106,6 @@ const tasksReadFiles = (app: SlackAppGrant | null) =>
 
 /** No team manages the assistant. */
 const isAssistant = ({ agent }: AgentRecord) => agent.managing_team_id === null;
-/** Its tasks set reminders and draft routines. */
-const tasksKeepTimes = (agent: AgentRecord) =>
-  isAssistant(agent) ? { tasks_keep_times: true as const } : {};
 
 /** Whether the folder Compose mounts for the enrolment socket is there. */
 export function enrollmentSocketMounted(
@@ -345,7 +342,7 @@ export function createMentionConversationTurns(deps: {
             ),
             ...(issued.place === "dm" ? [talkRecordToolDefinition()] : []),
           ],
-          ...(issued.place === "dm" ? tasksKeepTimes(agent) : {}),
+          ...(issued.place === "dm" && { tasks_keep_times: true as const }),
           channel_read_tools: givenChannelReadTools(app),
           ...tasksReadFiles(app),
         },
@@ -577,7 +574,7 @@ export function createWebInputConversationTurns(deps: {
             talkRecordToolDefinition(),
             ...personTurnToolDefinitions(agent !== null && !isAssistant(agent)),
           ],
-          ...(agent === null ? {} : tasksKeepTimes(agent)),
+          tasks_keep_times: true as const,
         }),
       },
       {

@@ -2,6 +2,7 @@ export * from "./agent-budget.ts";
 export * from "./agent-budget-alerts.ts";
 export * from "./agent-emergency-stop.ts";
 export * from "./agents.ts";
+export * from "./auto-mode-allow-rules.ts";
 export * from "./builtin-mcp.ts";
 export * from "./docker-not-yet.ts";
 export * from "./env-variables.ts";

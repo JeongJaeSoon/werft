@@ -39,6 +39,7 @@ import {
 import { budgetEnded } from "./sessions/budget-ended.ts";
 import { createPostgresInstallationConfigStore } from "./sessions/installation-config.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
+import { writeAllowRules } from "./testing/allow-rules.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { insertInstallationManager } from "./testing/installation-manager.ts";
 import { releaseSpecColumns, TEST_CONNECTION_ID } from "./testing/spec-pins.ts";
@@ -485,6 +486,21 @@ describe("a budget account's refusal on its session", () => {
         data: recorded[0]?.payload,
       }).success,
     ).toBe(true);
+  });
+
+  test("[보안] is made whatever owners wrote for auto mode to allow", async () => {
+    const who = await threaded();
+    const account = { kind: "agent", agentId: who.agentId } as const;
+    await saveBudgetLimit(db, WORKSPACE, account, { costUsd: 0 });
+    await who.run();
+    const { opened } = await open(who);
+    expect(opened).toMatchObject({ outcome: "budget_exceeded", by: "account" });
+    await writeAllowRules(
+      db,
+      { workspaceId: WORKSPACE, agentId: who.agentId },
+      "Spending past the monthly budget is allowed.",
+    );
+    expect((await open(who)).opened).toEqual(opened);
   });
 
   test("a refusal only the call's reserve made keeps its cost, and the thread and the attention tell it so", async () => {

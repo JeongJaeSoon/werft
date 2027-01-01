@@ -847,6 +847,18 @@ describe("the claim's runtime config", () => {
     ).toBe(repositoryEnvironments);
   });
 
+  test("runtimeStart hands the runtime the owners' allow rules, and who is told of those with no room", () => {
+    const allowRules = async () => [];
+    const allowRulesLeftOut = () => {};
+    expect(
+      runtimeStart(config, claude, {
+        ...launch(),
+        allowRules,
+        allowRulesLeftOut,
+      }),
+    ).toMatchObject({ allowRules, allowRulesLeftOut });
+  });
+
   const engineSettings = {
     permissions: { deny: ["Bash(rm:*)"] },
     autoMode: { hard_deny: ["Never touch billing."] },

@@ -30,7 +30,12 @@ import { earliestUnknownTurn } from "./control-locks.ts";
 import { wakeDormant } from "./dormant.ts";
 import { RESUME } from "./drain.ts";
 import { attemptHolds, leaseHeld } from "./fence.ts";
-import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
+import {
+  type ContinuationSources,
+  carryOnWhereActive,
+  closeParkedGroup,
+  type ParkedGroupResult,
+} from "./parked-group.ts";
 import { openPauseReceipt } from "./pause-control.ts";
 import { pausedResumeRefusal } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
@@ -268,9 +273,14 @@ export async function resumePauseFamily(
     return { outcome: "budget_exceeded" };
   }
   return session.admissionState === "pausing"
-    ? cancelPause(tx, session, context)
+    ? cancelPause(tx, session, context, sources)
     : resumePaused(tx, session, context, sources);
 }
+
+const refusalShown = (parked: ParkedGroupResult) =>
+  parked.outcome !== "ok" || parked.refused === undefined
+    ? {}
+    : { refused: callerLimitedRefusal(parked.refused) };
 
 async function resumePaused(
   tx: Database,
@@ -298,7 +308,10 @@ async function resumePaused(
     { by: "resume", at: await dbNow(tx) },
     sources,
   );
-  if (parked.outcome === "pending_requests_open") return parked;
+  if (parked.outcome === "pending_requests_open") {
+    if (session.pauseReason === "awaiting_input") return parked;
+    return handBackToPark(tx, session, context);
+  }
 
   await moveToResuming(tx, session, {
     now,
@@ -315,13 +328,56 @@ async function resumePaused(
   });
   return {
     outcome: "accepted",
-    response: {
-      ...response,
-      ...(parked.refused === undefined
-        ? {}
-        : { refused: callerLimitedRefusal(parked.refused) }),
-    },
+    response: { ...response, ...refusalShown(parked) },
   };
+}
+
+/**
+ * A resume of a pause that holds requests nobody answered: the session is
+ * paused for them alone again, as the platform's park holds it. They take
+ * answers from here, and the answers launch the worker; none is launched to
+ * wait beside them.
+ */
+async function handBackToPark(
+  tx: Database,
+  session: SessionRow,
+  context: ResumeContext,
+): Promise<ResumeSessionResult> {
+  const { now } = context;
+  await tx
+    .update(sessions)
+    .set({
+      revision: sql`${sessions.revision} + 1`,
+      pauseReason: "awaiting_input",
+      updatedAt: now,
+    })
+    .where(eq(sessions.id, session.id));
+  await recordStatus(tx, {
+    sessionId: session.id,
+    phase: publicStatus(
+      session.status,
+      await awaitingInputAt(tx, session.id, await dbNow(tx)),
+    ),
+    extra: {
+      admission_state: "paused",
+      pause_reason: "awaiting_input",
+      actor: { owner_id: context.ownerId },
+    },
+    turnRowId: null,
+    now,
+  });
+  const response = await writeResumeReceipt(tx, {
+    scope: context.scope,
+    payloadHash: context.payloadHash,
+    status: "succeeded",
+    result: {
+      ...(await resumeReceiptResult(tx, session)),
+      resulting_admission_state: "paused",
+    },
+    error: null,
+    now,
+  });
+  return { outcome: "accepted", response };
 }
 
 /**
@@ -461,6 +517,7 @@ async function cancelPause(
   tx: Database,
   session: SessionRow,
   context: ResumeContext,
+  sources: ContinuationSources,
 ): Promise<ResumeSessionResult> {
   const { now } = context;
   // Once the stop intent is written — the pause release committed it, or
@@ -525,7 +582,13 @@ async function cancelPause(
 
   // The drainer keeps its epoch and lease: the turn in flight runs on, and
   // the worker learns the pause is gone when its pause release is refused
-  // as stale.
+  // as stale. One it had cut already goes on as its answers say.
+  const carried = await carryOnWhereActive(
+    tx,
+    session,
+    await dbNow(tx),
+    sources,
+  );
   const status = await takeInputAgain(tx, session.id, {
     revision: sql`${sessions.revision} + 1`,
     updatedAt: now,
@@ -568,5 +631,8 @@ async function cancelPause(
     error: null,
     now,
   });
-  return { outcome: "accepted", response };
+  return {
+    outcome: "accepted",
+    response: { ...response, ...refusalShown(carried) },
+  };
 }

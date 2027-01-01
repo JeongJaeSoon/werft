@@ -23,6 +23,7 @@ import {
   channelNamedIn,
   consoleScheduledWork,
   hasAssistantIn,
+  hasSlackAppIn,
   type ScheduledWorkDeps,
 } from "./scheduled-work.ts";
 import type { SecretStoreSource } from "./slack-api.ts";
@@ -205,6 +206,7 @@ export function wireScheduledWorkTool(
       channelNamed: (turn, caller, name) =>
         channelNamed(turn, caller.actor?.userId ?? null, name),
       hasAssistant: hasAssistantIn(db),
+      hasSlackApp: hasSlackAppIn(deps.appStore),
       workOf: async ({ workspaceId, agentId }) => [
         ...(await stored.routines(workspaceId, agentId)),
         ...(console.lookBacksOn

@@ -98,7 +98,10 @@ import {
   closedWithWait,
   groupCarriedOn,
   heldAfterExpiry,
+  pausedForGood,
   ranOutBeside,
+  requestHeldByPause,
+  sourceStands,
   takesAnswers,
 } from "./pending-status.ts";
 import { readableRequests, type WithheldTurns } from "./readable-requests.ts";
@@ -678,6 +681,12 @@ async function listedRequest(
             onlyToWrite: row.onlyToWrite,
           }),
           ...(row.held ? { expired: true as const } : {}),
+          ...(pausedForGood({
+            admissionState: row.admission,
+            pauseReason: row.pauseReason,
+          })
+            ? { answerable: false }
+            : {}),
         };
   if (item.kind !== "permission") return item;
   const context = await toolSummaryContext(db, row.sessionId, {
@@ -748,6 +757,11 @@ export function createPostgresPendingRequests(
           waitEnded: closedWithWait(db),
           settledReason: pendingRequests.settledReason,
           open: openNow(db, sessionId, requestId),
+          paused: sql<boolean>`EXISTS (${requestHeldByPause(
+            db,
+            sql`${requestId}`,
+            sql`${sessionId}::uuid`,
+          )})`,
         })
         .from(pendingRequests)
         .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
@@ -756,6 +770,7 @@ export function createPostgresPendingRequests(
       if (!row) return null;
       const kind = row.kind === "permission" ? "permission" : "question";
       if (row.open) return { state: "open", kind };
+      if (row.paused && row.answer === null) return { state: "paused", kind };
       if (row.answer === null || row.waitEnded || besideDenied(row)) {
         return { state: "closed", kind };
       }
@@ -788,6 +803,7 @@ export function createPostgresPendingRequests(
           waitEnded: closedWithWait(db),
           settledReason: pendingRequests.settledReason,
           admissionState: sessions.admissionState,
+          pauseReason: sessions.pauseReason,
           open: openNow(db, sessionId, requestId),
           turn: turns.sequence,
         })
@@ -906,7 +922,7 @@ export function createPostgresPendingRequests(
         and(
           eq(pendingRequests.sessionId, sessionId),
           answerable(DB_NOW),
-          takesAnswers(),
+          sourceStands(),
         ),
       );
       const one = oneRead(db);
@@ -1178,6 +1194,8 @@ export function createPostgresPendingRequests(
         if (lapsed && !held) {
           return { outcome: "expired" };
         }
+        // Kept open for after the resume: nothing acts on an answer now.
+        if (pausedForGood(session)) return { outcome: "session_paused" };
         // One beside it ran out first: its turn ends there, and takes no
         // more answers from then on.
         if (pending.parkedAt === null) {
