@@ -11,8 +11,9 @@
 # 2. Stops the writers, takes scripts/backup.sh, and removes the source
 #    project and every container, network and volume its scheduler made, so
 #    nothing but the backup carries the session over.
-# 3. scripts/restore.sh into a new project, scripts/verify-restore.sh, then
-#    starts the same apps on it (restore override on top, same images) and
+# 3. scripts/restore.sh into a new project, scripts/verify-restore.sh, the
+#    restore docs' command that starts the cleanup days over, then starts the
+#    same apps on it (restore override on top, same images) and
 #    resumes the session through the public API as the source's first owner,
 #    whose account is in the restored database too. The moved model calls must
 #    read as they did on the source.
@@ -82,6 +83,9 @@ dst() { docker compose -p "$restored" "${dst_files[@]}" --profile apps "$@"; }
 note() { printf '%s\n' "$*" | tee -a "$record" >&2; }
 fail() { note "FAIL $*"; exit 1; }
 pass() { note "PASS $*"; }
+same() { # <label> <a> <b>
+  if [ "$2" = "$3" ]; then pass "$1: $2"; else fail "$1: $2 != $3"; fi
+}
 
 # Every resource this run's scheduler made carries the installation label.
 remove_installation() {
@@ -317,6 +321,21 @@ session_row "$restored" "$session" >"$out/session-restored.txt"
 checkpoint_rows "$restored" "$session" >"$out/checkpoints-restored.txt"
 manifest "$restored" "$session" "$revision" >"$out/manifest-restored.json"
 
+# A day counted before the backup, as a snapshot brings it back, and the
+# command as the docs give it: the base file alone, before any service starts.
+psql_in "$restored" -c "INSERT INTO session_cleanups (session_id, workspace_id,
+    state, notice_id, period_days, last_used_at, notified_at, slack_notice)
+  SELECT id, workspace_id, 'notified', gen_random_uuid(), 30, now(), now(), 'no_thread'
+  FROM sessions WHERE id = '${session}'" </dev/null >/dev/null
+restart_days() {
+  docker compose -p "$restored" -f infra/compose.yml run --rm -T --no-deps maintenance \
+    bun run apps/control-host/src/cli/restart-cleanup-days.ts "$@" </dev/null 2>>"$out/restart-days.log" \
+    || { cat "$out/restart-days.log" >&2; fail "restart-cleanup-days $*"; }
+}
+same "days to start over" '["would_start_over",1,0,0]' "$(restart_days --dry-run | jq -c '[.[]]')"
+same "days started over" '["started_over",1,0,0]' "$(restart_days | jq -c '[.[]]')"
+same "days left to start over" '["would_start_over",0,0,0]' "$(restart_days --dry-run | jq -c '[.[]]')"
+
 echo restored >"$out/phase"
 store_before="$(dst ps -q localstack)"
 dst up -d --no-build >"$out/up-restored.log" 2>&1 || { tail -50 "$out/up-restored.log" >&2; exit 1; }
@@ -356,9 +375,6 @@ m_src="$out/manifest-source.json"
 m_rst="$out/manifest-restored.json"
 m_new="$out/manifest-resumed.json"
 field() { jq -c "$1" "$2"; }
-same() { # <label> <a> <b>
-  if [ "$2" = "$3" ]; then pass "$1: $2"; else fail "$1: $2 != $3"; fi
-}
 
 [ "$next" -gt "$revision" ] || fail "no new checkpoint after the resumed turn (r${next})"
 # The engine's own session id lives in the manifest (`resume`), not in a

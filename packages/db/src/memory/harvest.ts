@@ -26,6 +26,7 @@ import {
   memoryHarvestDeletion,
   memoryHarvestRefusal,
   memoryHarvestWrite,
+  memoryLinesIn,
   memoryLineTexts,
   type mergeMemoryLines,
   newIndexLines,
@@ -440,22 +441,6 @@ type FileOutcome = {
   lines?: number[];
 };
 
-/**
- * The lines of `written` that say what the `found` lines of `checked` do:
- * what is checked may be merged with another session's, or have lost lines.
- */
-function linesAsWritten(
-  written: string,
-  checked: string,
-  found: readonly number[],
-): number[] {
-  const texts = checked.split("\n");
-  const held = new Set(found.map((line) => texts[line - 1]));
-  return written
-    .split("\n")
-    .flatMap((text, at) => (held.has(text) ? [at + 1] : []));
-}
-
 async function refuseFile(
   db: Database,
   turn: HarvestTurn,
@@ -752,7 +737,8 @@ async function harvestBody(
         verdict.reason,
         merged ? "merged" : undefined,
       )),
-      lines: linesAsWritten(file.body, body, verdict.lines ?? []),
+      // What was checked may be merged, or have lost lines.
+      lines: memoryLinesIn(file.body, body, verdict.lines ?? []),
     };
   }
   const bodySha256 = sha256(body);
