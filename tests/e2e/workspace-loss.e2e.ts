@@ -269,12 +269,21 @@ describe("a worker killed while its turn waits for an approval", () => {
       ).toEqual([requestId]);
 
       await api.allow(sessionId, requestId);
-      const turn = await api.settledTurn(sessionId, "1", 300_000);
-      expect(turn.status).toBe("completed");
-      const results = (
-        await api.events(sessionId, (event) => event.event === "result")
-      ).filter((event) => event.event === "tool_result");
-      expect(results).toHaveLength(1);
+      // The turn that waited is parked, and a turn of its own takes the answer.
+      const events = await api.events(
+        sessionId,
+        (event) => event.event === "result" && event.data.turn_id !== "1",
+        300_000,
+      );
+      const resumed = events.at(-1)?.data.turn_id ?? "";
+      expect((await api.settledTurn(sessionId, "1")).status).toBe(
+        "interrupted",
+      );
+      expect((await api.settledTurn(sessionId, resumed)).status).toBe(
+        "completed",
+      );
+      const ran = events.filter((event) => event.event === "tool_result");
+      expect(ran.map((event) => event.data.turn_id)).toEqual([resumed]);
     },
     TIMEOUT,
   );
