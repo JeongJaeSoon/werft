@@ -42,6 +42,7 @@ export * from "../conversations/mention-turn-retry-store.ts";
 export * from "../conversations/message-origin.ts";
 export * from "../conversations/named-in-post.ts";
 export * from "../conversations/open-question.ts";
+export * from "../conversations/person-clock.ts";
 export * from "../conversations/person-turn-tools.ts";
 export * from "../conversations/ports/channel-post-reader.ts";
 export * from "../conversations/ports/channel-read-store.ts";

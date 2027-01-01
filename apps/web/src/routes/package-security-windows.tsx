@@ -82,7 +82,8 @@ export function PackageWindow({
         ref={content}
         tabIndex={-1}
         aria-describedby={undefined}
-        className="max-h-[85vh] overflow-y-auto p-6 outline-none sm:max-w-140"
+        // A line cut short counts at its whole width in an `auto` column.
+        className="max-h-[85vh] grid-cols-[minmax(0,1fr)] overflow-y-auto p-6 outline-none sm:max-w-140"
         onCloseAutoFocus={focusBack(opener)}
       >
         {children}
@@ -122,7 +123,9 @@ export function Facts({ items }: { readonly items: readonly Fact[] }) {
           className="grid min-h-11 grid-cols-[--spacing(26)_minmax(0,1fr)] items-center gap-3 border-b py-1"
         >
           <dt className="text-subtle-foreground">{name}</dt>
-          <dd className="m-0 min-w-0 [overflow-wrap:anywhere]">{value}</dd>
+          <dd className="m-0 min-w-0 [overflow-wrap:anywhere] max-lg:[&_a]:-my-1 max-lg:[&_a]:inline-flex max-lg:[&_a]:min-h-11 max-lg:[&_a]:items-center">
+            {value}
+          </dd>
         </div>
       ))}
     </dl>
@@ -149,7 +152,7 @@ export function Lines({
           {items.map(({ key, what, more }) => (
             <li
               key={key}
-              className="flex min-h-11 items-center justify-between gap-3 border-b py-1 max-md:py-3"
+              className="flex min-h-11 items-center justify-between gap-3 border-b py-1 max-lg:[&_a]:inline-flex max-lg:[&_a]:min-h-11 max-lg:[&_a]:items-center"
             >
               <span className="flex min-w-0 flex-wrap items-center gap-x-2 [overflow-wrap:anywhere]">
                 {what}
@@ -184,7 +187,7 @@ export function OutsideLink({
       title={title}
       target="_blank"
       underline="hover"
-      className="font-normal"
+      className="max-w-full font-normal"
       newTabLabel={` (${t("packageSecurity.newTab")})`}
     >
       {children}

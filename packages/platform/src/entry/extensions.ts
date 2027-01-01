@@ -8,7 +8,6 @@ export * from "../extensions/bundles/bundle-validator.ts";
 export * from "../extensions/bundles/resolve.ts";
 export * from "../extensions/bundles/secret-scan.ts";
 export * from "../extensions/bundles/session-extensions.ts";
-export * from "../extensions/mcp/account-choice.ts";
 export * from "../extensions/mcp/agent-workspace-mcp-service.ts";
 export {
   sameIssuer,

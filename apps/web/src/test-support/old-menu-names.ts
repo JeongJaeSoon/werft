@@ -13,11 +13,9 @@
 // a card on an agent's settings tab. The former names a menu search still
 // accepts are in menu/screens.ts.
 // "Security level" read as what an agent is allowed to do; the setting is the
-// isolation level. tests/old-menu-names.test.ts also reads these in
-// the docs site and the session messages. "Pod Security level" is Kubernetes'.
-// i18n.test.ts holds the catalogs to these; tests/old-menu-names.test.ts holds
-// every other tracked source.
-export const OLD_ISOLATION_NAMES = {
+// isolation level. "Pod Security level" is Kubernetes'.
+// i18n.test.ts holds the catalogs to these.
+const OLD_ISOLATION_NAMES = {
   ko: /보안 수준/,
   en: /(?<!Pod )\bsecurity levels?\b/i,
   ja: /セキュリティレベル/,
@@ -34,7 +32,7 @@ export const OLD_MENU_NAMES = {
     /설정의 모델 연결에서/,
     /설정의 연동/,
     /설정의 허용 주소/,
-    /실행 환경 > 패키지/,
+    /실행 환경 > 패키지(?! 보안)/,
     /모델 연결 화면/,
     /워크스페이스 [>›→] /,
     /연결·도구/,
@@ -71,7 +69,7 @@ export const OLD_MENU_NAMES = {
     /設定のモデル接続で/,
     /「連携」/,
     /設定の「許可するアドレス」/,
-    /実行環境 > パッケージ/,
+    /実行環境 > パッケージ(?!セキュリティ)/,
     /モデル接続(の)?画面/,
     /ワークスペース [>›→] /,
     /[接連][続携]・ツール/,

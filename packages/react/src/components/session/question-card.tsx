@@ -288,7 +288,7 @@ function ChoiceRow({
                 size="sm"
                 variant={index === 0 ? "default" : "outline"}
                 className={cn(
-                  "px-2.5",
+                  "px-3",
                   index === 0
                     ? "border border-primary"
                     : "border-border-strong",
@@ -311,7 +311,7 @@ function ChoiceRow({
                 type="button"
                 size="sm"
                 variant="outline"
-                className="border-border-strong px-2.5"
+                className="border-border-strong px-3"
                 aria-expanded={typing}
                 disabled={blocked && !pending}
                 onClick={() => setTyping((open) => !open)}
@@ -343,7 +343,7 @@ function ChoiceRow({
               <Button
                 type="submit"
                 size="sm"
-                className="self-start border border-primary px-2.5"
+                className="self-start border border-primary px-3"
                 disabled={blocked && !pending}
                 aria-disabled={pending || undefined}
                 busy={pending && picked === null && messages.submit}

@@ -378,11 +378,21 @@ export type RuntimeStart = {
    */
   takeNotes?: () => readonly string[];
   /**
+   * Asked as each input starts: what owners wrote that auto mode may allow,
+   * to be handed to it word for word. Absent, or while it cannot be read,
+   * nothing is.
+   */
+  allowRules?: () => Promise<readonly string[]>;
+  /** How many of those had no room and were not handed over, when that changes. */
+  allowRulesLeftOut?: (count: number) => void;
+  /**
    * Asked as each input starts and after the agent attached a repository: the
    * repositories (`<host>/<owner>/<name>`) GitHub now says are private. What
    * judges a call takes any other for public. Absent, all are.
    */
   privateRepositories?: () => Promise<readonly string[]>;
+  /** How many of those had no room and were not named, when that changes. */
+  privateRepositoriesLeftOut?: (count: number) => void;
 };
 
 export type RepositoryEnvironment = {

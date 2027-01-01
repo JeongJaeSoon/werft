@@ -252,10 +252,6 @@ Kubernetes에서 할 일만 적는다. 새 판이 위에 있다. 표의 링크�
 
 <NextRelease />
 
-### 대화를 숨기고 삭제하는 사람이 바뀌는 릴리스
-
-**올리기 전에 기다리는 숨기기 부탁을 처리한다.** 오너가 **세션 관리 > 숨긴 대화**의 **숨기기 부탁**을 열어 숨기거나 **숨기지 않음**을 누른다. 남은 부탁은 저절로 숨겨지지 않는다. 바뀌는 것, 없어지는 API, 되돌리기는 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#대화를-숨기고-삭제하는-사람이-바뀌는-릴리스)을 본다.
-
 ### 재개하다 실패해 멈춘 세션을 이어 가는 릴리스
 
 다시 시작하다 되살리지 못해 "복구 필요"로 멈춘 세션이 있는 설치만 할 일이 있다. `v0.9.0`까지는 이런 세션에 **다시 열기**가 나오지 않고, 이 판부터 나온다. 올리기 전에는 **새로 시작**을 누르지 말고 그대로 두고, 올린 뒤에 까닭을 고치고 **다시 열기**를 누른다. `v0.9.0`로 되돌릴 수 있다. 자세한 것은 [단일 서버 업그레이드의 해당 절](/run-server/self-hosting/upgrade-compose#재개하다-실패해-멈춘-세션을-이어-가는-릴리스)을 본다.
@@ -270,15 +266,7 @@ kubectl -n werft get deploy -o wide
 kubectl -n werft get deploy werft-scheduler -o jsonpath='{range .spec.template.spec.containers[?(@.name=="scheduler")].env[*]}{.name}={.value}{"\n"}{end}' | grep -E '^WORKER_IMAGES?='
 ```
 
-`IMAGES` 열의 서버 이미지가 올린 판의 이미지여야 하고, `WORKER_IMAGE`나 `WORKER_IMAGES`에 올린 판의 worker 이미지가 있어야 한다. 게시 이미지의 digest는 [릴리스 manifest](/run-server/self-hosting/reference/packages#릴리스-manifest-읽기)에서 읽는다. 확인하기 전에 이미 눌렀으면, 확인한 뒤 그 세션에 메시지를 다시 보내면 이어진다.
-
-### 바꾼 설정만 저장하는 릴리스
-
-콘솔은 바꾼 설정만 저장하고, 화면을 연 뒤 다른 사람이 바꿨으면 저장하지 않고 알려 준다. `api`를 `web`보다 먼저 올린다. 올린 뒤에는 열어 둔 콘솔 탭을 새로 고친다. 까닭과 되돌리기는 [단일 서버 업그레이드의 같은 절](/run-server/self-hosting/upgrade-compose#바꾼-설정만-저장하는-릴리스)에 있다.
-
-### 세션의 상태를 낱말 하나로 보이는 릴리스
-
-올릴 때 꼭 할 일은 없다. 더하는 칸과 되돌리기는 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#세션의-상태를-낱말-하나로-보이는-릴리스)을 본다.
+`IMAGES` 열의 서버 이미지가 올린 판의 이미지여야 하고, `WORKER_IMAGE`나 `WORKER_IMAGES`에 올린 판의 worker 이미지가 있어야 한다. 게시 이미지의 digest는 [릴리스 manifest](/run-server/self-hosting/reference/packages#릴리스-manifest-읽기)에서 읽는다. 확인하기 전에 이미 눌렀으면, 기다리던 답이 실패로 끝난 것을 본 뒤에 메시지를 다시 보낸다. 그 전에 보낸 메시지도 함께 실패할 수 있다. 새 판을 확인한 뒤에도 몇 분 걸릴 수 있다.
 
 ### 쓰지 않는 표와 열을 DB에서 지우는 릴리스
 
@@ -306,22 +294,6 @@ psql "<DATABASE_URL>" -X -q -At -v ON_ERROR_STOP=1 -f take-out.sql > old-values.
 psql "<DATABASE_URL>" -X -q -At -v ON_ERROR_STOP=1 -f find-own.sql
 ```
 
-### Google 슬라이드와 기본 저장 폴더를 더하는 릴리스
-
-에이전트가 표와 발표 자료를 Google 스프레드시트와 슬라이드로 만들고 고친다. 올릴 때 꼭 할 일은 없고 차트 값도 바꾸지 않는다. 발표 자료를 쓰려면 Google Cloud에서 API 두 개를 더 켠다([슬라이드 켜기](/integrations/google-drive#slides)). 바깥으로 나가는 주소를 좁혀 두었으면 `slidesmcp.googleapis.com`을 연다. 되돌릴 때 달라지는 것은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#google-슬라이드와-기본-저장-폴더를-더하는-릴리스)을 본다.
-
-### Slack 대화 스위치의 옛 주소와 쓰지 않는 응답 필드를 지우는 릴리스
-
-Werft API를 직접 부르는 프로그램이 있으면 올리기 전에 [단일 서버 업그레이드의 해당 절](/run-server/self-hosting/upgrade-compose#slack-대화-스위치의-옛-주소와-쓰지-않는-응답-필드를-지우는-릴리스)의 표를 보고 고친다. 콘솔과 Slack만 쓰면 할 일이 없다. 열어 둔 콘솔은 올린 뒤 새로 고친다. `v0.8.0`까지 되돌릴 수 있다.
-
-### 볼 곳을 나중에 고르는 둘러보기 릴리스
-
-Slack에서 채널만 말해 만든 둘러보기 루틴은 볼 곳이 없는 채로 켜진다. 올릴 때 할 일은 없다. 되돌리기 전에 할 일은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#볼-곳을-나중에-고르는-둘러보기-릴리스)을 본다.
-
-### 작업 세션이 정한 때에 다시 보는 릴리스
-
-작업 세션이 부탁받은 때에 같은 세션을 이어 다시 본다. 올릴 때 할 일은 없다. 더해지는 칸과 되돌리기는 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#작업-세션이-정한-때에-다시-보는-릴리스)을 본다.
-
 ### Werft 비서를 켤 수 있는 릴리스
 
 이 릴리스부터 워크스페이스에 비서를 하나 켤 수 있다. 켜지 않으면 달라지는 것이 없고, 비서의 Slack 앱도 생기지 않는다.
@@ -339,21 +311,30 @@ Slack에서 채널만 말해 만든 둘러보기 루틴은 볼 곳이 없는 채
 - App Configuration Token을 쓸 수 없으면 전의 이름으로 남고 알림은 계속 간다. 콘솔의 **워크스페이스 설정 > 연결 > Slack**에 까닭이 보이고, 토큰을 다시 등록하면 이름이 바뀐다.
 - `v0.9.0`로 되돌릴 수 있다. 바뀐 앱 이름은 Slack에 그대로 남고 알림도 그대로 간다.
 
-### 팀과 에이전트의 대화를 서버에 더하는 릴리스
+<a id="대화를-숨기고-삭제하는-사람이-바뀌는-릴리스" />
+<a id="바꾼-설정만-저장하는-릴리스" />
+<a id="세션의-상태를-낱말-하나로-보이는-릴리스" />
+<a id="google-슬라이드와-기본-저장-폴더를-더하는-릴리스" />
+<a id="slack-대화-스위치의-옛-주소와-쓰지-않는-응답-필드를-지우는-릴리스" />
+<a id="볼-곳을-나중에-고르는-둘러보기-릴리스" />
+<a id="작업-세션이-정한-때에-다시-보는-릴리스" />
+<a id="팀과-에이전트의-대화를-서버에-더하는-릴리스" />
+<a id="연-pr의-리뷰와-ci를-이어서-고치는-릴리스" />
+<a id="dependabot-알림을-읽는-릴리스" />
+<a id="회사-로그인-서비스에서-비활성화된-사람을-werft에서도-비활성화하는-릴리스" />
 
-올릴 때 할 일은 없고 차트 값도 바꾸지 않는다. 화면과 Slack에서 달라지는 것도 없다. `v0.9.0`로 되돌릴 수 있다. 되돌릴 때 달라지는 것은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#팀과-에이전트의-대화를-서버에-더하는-릴리스)을 본다.
+### `v0.9.0` 다음 판의 그 밖의 변경
 
-### 연 PR의 리뷰와 CI를 이어서 고치는 릴리스
-
-에이전트가 연 PR에 리뷰가 달리거나 CI가 실패하면 그 PR을 맡은 세션이 스스로 이어서 고친다. 올릴 때 꼭 할 일은 없다. 비용과 끄는 법, 더해지는 표와 되돌리기는 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#연-pr의-리뷰와-ci를-이어서-고치는-릴리스)을 본다.
-
-### Dependabot 알림을 읽는 릴리스
-
-이 릴리스부터 패키지 보안 화면이 Dependabot이 찾은 취약점도 함께 보인다. 올릴 때 꼭 할 일은 없다. 쓰려면 할 일과 이미 켜 둔 자동 업데이트는 [단일 서버 문서의 같은 릴리스](/run-server/self-hosting/upgrade-compose#dependabot-알림을-읽는-릴리스)에 있다.
-
-### 회사 로그인 서비스에서 비활성화된 사람을 Werft에서도 비활성화하는 릴리스
-
-로그인 서비스마다 **자동 비활성화**를 켤 수 있다. 처음에는 꺼져 있고 올릴 때 꼭 할 일은 없다. OneLogin, Okta, Microsoft Entra ID를 연결하려면 콘솔 주소의 `/v1/scim/v2/` 아래가 인터넷에서 HTTPS로 열려 있어야 한다. 콘솔의 Ingress가 이미 `/v1`을 API로 보내므로 차트 값은 바꾸지 않는다. Slack만 받도록 따로 연 주소로는 들어오지 않는다. 되돌릴 때 달라지는 것은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#회사-로그인-서비스에서-비활성화된-사람을-werft에서도-비활성화하는-릴리스)을 본다.
+| 해당하는 설치 | 알아 둘 것과 할 일 |
+| --- | --- |
+| 숨기기 부탁이 기다리고 있다 | **올리기 전에** 오너가 **세션 관리 > 숨긴 대화**의 **숨기기 부탁**을 모두 처리한다. 남은 부탁은 저절로 숨겨지지 않는다. [바뀌는 것, 없어지는 API, 되돌리기](/run-server/self-hosting/upgrade-compose#대화를-숨기고-삭제하는-사람이-바뀌는-릴리스) |
+| API를 직접 부르는 프로그램이 있다 | **올리기 전에** [없어진 주소와 필드의 표](/run-server/self-hosting/upgrade-compose#slack-대화-스위치의-옛-주소와-쓰지-않는-응답-필드를-지우는-릴리스)를 보고 고친다. |
+| 콘솔을 열어 두었다 | `api`를 `web`보다 먼저 올리고, 올린 뒤 콘솔 탭을 새로 고친다. 새로 고치지 않으면 [일부 설정이 저장되지 않는다](/run-server/self-hosting/upgrade-compose#바꾼-설정만-저장하는-릴리스). |
+| 열린 에이전트 PR이 있다 | 리뷰와 CI 실패에 세션이 스스로 이어서 고치고 그 비용이 든다. [끄는 법과 되돌리기](/run-server/self-hosting/upgrade-compose#연-pr의-리뷰와-ci를-이어서-고치는-릴리스) |
+| Google Drive로 발표 자료를 만들 것이다 | [API 두 개를 더 켠다](/integrations/google-drive#slides). 바깥으로 나가는 주소를 좁혔으면 `slidesmcp.googleapis.com`을 연다. [되돌릴 때](/run-server/self-hosting/upgrade-compose#google-슬라이드와-기본-저장-폴더를-더하는-릴리스) |
+| Dependabot 알림을 쓸 것이다 | [App에 권한을 더한다](/run-server/self-hosting/upgrade-compose#dependabot-알림을-읽는-릴리스). |
+| OneLogin, Okta, Microsoft Entra ID로 **자동 비활성화**를 켤 것이다 | 콘솔 주소의 `/v1/scim/v2/` 아래를 인터넷에서 HTTPS로 연다. 콘솔의 Ingress가 이미 `/v1`을 API로 보내므로 차트 값은 바꾸지 않는다. Slack만 받도록 따로 연 주소로는 들어오지 않는다. [되돌릴 때](/run-server/self-hosting/upgrade-compose#회사-로그인-서비스에서-비활성화된-사람을-werft에서도-비활성화하는-릴리스) |
+| `v0.9.0`로 되돌린다 | 볼 곳을 고르지 않은 둘러보기 루틴을 [먼저 멈추거나 채널을 고른다](/run-server/self-hosting/upgrade-compose#볼-곳을-나중에-고르는-둘러보기-릴리스). [작업 세션이 걸어 둔 다시 보기](/run-server/self-hosting/upgrade-compose#작업-세션이-정한-때에-다시-보는-릴리스)와 [새 API로 만든 팀 대화](/run-server/self-hosting/upgrade-compose#팀과-에이전트의-대화를-서버에-더하는-릴리스)는 되돌린 동안 움직이거나 보이지 않는다. 그 밖에 더한 칸은 [그대로 남는다](/run-server/self-hosting/upgrade-compose#세션의-상태를-낱말-하나로-보이는-릴리스). |
 
 ### `v0.8.0`로 되돌릴 때
 
@@ -670,7 +651,7 @@ for d in api egress-proxy reconciler scheduler; do
 done
 ```
 
-2. `/readyz`와 `/docs` 응답을 확인한다.
+2. `/readyz`와 `/docs` 응답을 확인한다. 전에 띄워 둔 `port-forward`는 `api` Pod가 바뀌면 끊기므로 다시 띄운다.
 
 ```bash
 kubectl -n werft port-forward svc/werft-api 13000:3000 &

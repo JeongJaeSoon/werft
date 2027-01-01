@@ -16,6 +16,7 @@ import {
   executions,
   memberTeams,
   memoryDocuments,
+  skillGitSources,
 } from "./schema.ts";
 
 let client: PGlite;
@@ -62,6 +63,18 @@ test.each([
     ],
   ],
   [executions, { id: executions.id }, ["expires_at"]],
+  [
+    skillGitSources,
+    { name: skillGitSources.name },
+    [
+      "connection_id",
+      "installation_id",
+      "access",
+      "repository_id",
+      "repository",
+      "ref",
+    ],
+  ],
 ] as const)(
   "%# writes and reads run with the retired columns gone, as a later release leaves the table",
   async (table, columns, retired) => {

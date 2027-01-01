@@ -39,7 +39,7 @@ export function wireAccess(parts: Environment & Databases & CheckpointStorage) {
   const surfaceBindingStore = createPostgresSurfaceBindingStore(db);
   const {
     api: slackBotApi,
-    join: slackJoin,
+    channelCalls: slackChannelCalls,
     welcome: slackWelcome,
     ...slackLookups
   } = wireSlackBot({
@@ -68,7 +68,7 @@ export function wireAccess(parts: Environment & Databases & CheckpointStorage) {
     agentStore,
     surfaceBindingStore,
     slackBotApi,
-    slackJoin,
+    slackChannelCalls,
     slackWelcome,
     slackLookups,
     sessionPlace,

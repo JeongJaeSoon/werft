@@ -4,8 +4,7 @@
 # execution backend and the worker NetworkPolicy hold on a real cluster.
 #
 #   deploy/kind/smoke.sh        run all of it; delete the cluster and registry
-#                               at the end if this run created them (with
-#                               CLUSTER_PROVIDER=orbstack, the namespace)
+#                               at the end if this run created them
 #   deploy/kind/smoke.sh down   delete them (up.sh down)
 #
 # Each step prints `== k8s-smoke: <step>` and ends in `PASS <step>`; any
@@ -53,18 +52,13 @@ case "$part" in
   all | core | levels) ;;
   *) echo "SMOKE_PART must be all, core or levels, not '${part}'" >&2; exit 1 ;;
 esac
-# As up.sh checks it: it is in a path below, and the namespace the teardown
-# may delete.
+# As up.sh checks it.
 if ! [[ "$NAMESPACE" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]]; then
   echo "NAMESPACE must be a Kubernetes namespace name, not '${NAMESPACE}'" >&2
   exit 1
 fi
 # up.sh's default.
-if [ "${CLUSTER_PROVIDER:-kind}" = orbstack ]; then
-  export STATE_DIR="${STATE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/werft/orbstack/${NAMESPACE}}"
-else
-  export STATE_DIR="${STATE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/werft/kind/${CLUSTER_NAME}}"
-fi
+export STATE_DIR="${STATE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/werft/kind/${CLUSTER_NAME}}"
 export KUBECONFIG="${STATE_DIR}/kubeconfig"
 PROBE_IMAGE="${PROBE_IMAGE:-busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662}"
 API_PORT="${SMOKE_API_PORT:-13080}"
@@ -86,17 +80,8 @@ fullname="$(kind_fullname)"
 # A kind or docker error must not read as "no cluster": the teardown below
 # would then delete a cluster this run did not create.
 created=""
-if [ "${CLUSTER_PROVIDER:-kind}" = orbstack ]; then
-  # The namespace is this run's to delete; the cluster is OrbStack's.
-  if ! ns="$(env -u KUBECONFIG kubectl --context orbstack get namespace "$NAMESPACE" -o name --ignore-not-found)"; then
-    echo "kubectl cannot reach the orbstack context (orb start k8s)" >&2
-    exit 1
-  fi
-  [ -n "$ns" ] || created=1
-else
-  clusters="$(kind get clusters)"
-  grep -qx "$CLUSTER_NAME" <<<"$clusters" || created=1
-fi
+clusters="$(kind get clusters)"
+grep -qx "$CLUSTER_NAME" <<<"$clusters" || created=1
 forward=""
 auth="$STATE_DIR/smoke-auth-header"
 # A cluster this run creates stays when its creation fails, for the node logs
@@ -119,7 +104,7 @@ finish() {
   local status=$?
   [ -z "$forward" ] || kill "$forward" 2>/dev/null || true
   rm -f "$auth" "$auth.approve"
-  [ "$status" = 0 ] || [ "${CLUSTER_PROVIDER:-kind}" = orbstack ] || node_logs
+  [ "$status" = 0 ] || node_logs
   if [ "$status" != 0 ] && [ -f "$KUBECONFIG" ]; then
     echo "== k8s-smoke: state after the failure (step ${current:-none}, exit ${status})" >&2
     k get deploy,pods,pvc,networkpolicy -o wide >&2 || true
@@ -202,6 +187,9 @@ isolation_verdict isolated
 for port in 10250 22; do
   grep -E "^(WARNING  |ok       )node port ${port} |^UNKNOWN  node port ${port} was not determined: the connection failed" <<<"$isolation_log" ||
     fail "the isolation check did not try the node's port ${port}"
+  # up.sh's kind uses IPv4 only.
+  grep "^UNKNOWN  node port ${port} over IPv6 was not determined: " <<<"$isolation_log" ||
+    fail "the isolation check did not say the node's port ${port} is unknown over IPv6"
 done
 handoff_matches
 pass
@@ -636,9 +624,11 @@ start="$(jq -r '.items[] | select(.kind == "ConfigMap") | "-n \(.metadata.namesp
 # shellcheck disable=SC2086 # two words and a name, all from the shape
 kubectl get $start -o name || fail "the chart drew no start script ConfigMap the scheduler names (${start})"
 docker_rules "$(jq -c '.items[] | select(.kind == "Pod")' <<<"$shape")" "${fullname}-docker-pods-"
-# The check gives up after 240 seconds; the loop before it takes up to 30.
+pod_security_words
+# The check gives up after 240 seconds, and on its other Pod after 90 before
+# that; the loop before it takes up to 30.
 found=""
-for _ in $(seq 1 300); do
+for _ in $(seq 1 390); do
   found="$(k exec deploy/postgres -- psql -U postgres -d sessions -Atc \
     "SELECT verdict, reason_codes, details FROM isolation_checks WHERE kind = 'docker' ORDER BY checked_at DESC LIMIT 1")"
   [ -z "$found" ] || break

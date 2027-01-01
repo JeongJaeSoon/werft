@@ -15,6 +15,7 @@ export {
   awaitingInputAt,
   awaitingOfSession,
   publicStatusOfSessionIs,
+  requestHeldByPause,
   sessionNeedsInput,
   sessionStanding,
   takesAnswers,

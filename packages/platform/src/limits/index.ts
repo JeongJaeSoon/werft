@@ -5,6 +5,7 @@ export {
   agentWorkBudget,
   type BudgetChoice,
   type BudgetRoot,
+  budgetLinePercent,
   budgetTakesAgentWork,
   budgetTakesAskedWork,
   microsOf,

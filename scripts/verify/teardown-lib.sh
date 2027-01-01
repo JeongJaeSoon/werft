@@ -1,4 +1,4 @@
-# Sourced by down.sh, up.sh's failure path and janitor.sh. Names the Docker
+# Sourced by down.sh and up.sh's failure path. Names the Docker
 # resources of ONE verify run, by exact label value or exact tag, never by
 # prefix or glob: a long-lived stack's project name also starts with
 # verify-ap-, so a prefix match would delete it.
@@ -66,7 +66,7 @@ teardown_volumes() {
 teardown_images() {
   local tag found
   for tag in "werft-control-host:$1" "werft-worker:$1" "werft-egress-proxy:$1" \
-    "werft-worker-deps:$1" "$1-migrate:latest" "$1-fake-git:latest" "$1-fake-mcp:latest" \
+    "$1-migrate:latest" "$1-fake-git:latest" "$1-fake-mcp:latest" \
     "$1-gitea:latest"; do
     found=$(docker image ls -q "$tag") || return 1
     [ -z "$found" ] || echo "$tag"

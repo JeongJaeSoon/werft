@@ -523,6 +523,11 @@ export function SessionDetail({
   // answer, unless a request says otherwise; a lapsed request takes none,
   // nor does one a newer session read no longer counts.
   const outdated = !listCurrent && detail.pending_request_count === 0;
+  // A person's pause keeps its requests and takes no answer until the resume;
+  // one Werft made to wait for them is the wait itself.
+  const pausedForGood =
+    detail.admission_state === "paused" &&
+    detail.pause_reason !== "awaiting_input";
   // A credential without sessions:approve answers nothing, whoever holds it.
   const canAnswer = unavailable?.answer === undefined;
   const mine = (outdated || !canAnswer ? [] : requests).filter(
@@ -609,7 +614,12 @@ export function SessionDetail({
       status={detail.status}
       continueIn={detail.channel === "slack" ? "thread" : "session"}
       showEmpty={false}
-      unavailable={unavailable}
+      held={pausedForGood}
+      unavailable={
+        pausedForGood
+          ? { answer: t("session.answer.paused"), ...unavailable }
+          : unavailable
+      }
       refusal={refusal}
       title={{ id: WAITING_ID, text: t("session.pending") }}
     />
@@ -655,7 +665,7 @@ export function SessionDetail({
       }
       title={title}
       state={
-        <span className="flex items-center gap-1.5 text-description">
+        <span className="flex items-center gap-2 text-description">
           {standing}
         </span>
       }
@@ -749,8 +759,14 @@ export function SessionDetail({
           // Scroll anchoring would move a list resized at its end away from
           // it, and the scroll that causes reads as the reader's. What is wide
           // scrolls in a place of its own, never the conversation sideways.
+          // What has gone up fades before the line over it.
           className={cn(
-            "relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-2 [overflow-anchor:none] md:pt-6",
+            "relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-2 [overflow-anchor:none]",
+            // It begins at a phone's line on top: a thumb needs that room to
+            // press the head's first line.
+            thread ? "pt-3" : "max-md:-mt-4 max-md:pt-4 md:pt-6",
+            under &&
+              "[mask-image:linear-gradient(transparent,black_var(--werft-space-4))]",
             CHAT_SCROLL,
           )}
           onScroll={(event) => setUnder(event.currentTarget.scrollTop > 0)}

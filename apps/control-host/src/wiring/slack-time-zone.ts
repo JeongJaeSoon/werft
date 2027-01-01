@@ -1,14 +1,11 @@
-import { type Database, slackAskerOf, slackIdOfWaitAsker } from "@werft-ai/db";
+import { type Database, slackIdOfWaitAsker } from "@werft-ai/db";
 import {
   clockOfConversationTurn,
   clockOfSessionTurn,
+  lastTurnOfAttempt,
   type TurnClockRead,
 } from "@werft-ai/db/turn-clock";
-import {
-  type ConversationToolTurn,
-  clockNote,
-  type WaitAskerTimeZone,
-} from "@werft-ai/platform";
+import { clockNote, type WaitAskerTimeZone } from "@werft-ai/platform";
 import { agentSlackBotToken, type SlackTimeZoneApi } from "./chat-slack.ts";
 import type { SecretStoreSource } from "./slack-api.ts";
 
@@ -47,19 +44,7 @@ async function profileTimeZone(
   }
 }
 
-/**
- * The time zone in the Slack profile of whoever a turn answers; null for a
- * turn no Slack message asked for, and when Slack does not say.
- */
-export const slackTimeZoneOf =
-  (deps: SlackTimeZoneDeps) =>
-  (turn: ConversationToolTurn): Promise<string | null> =>
-    profileTimeZone(deps, turn, () => slackAskerOf(deps.db, turn.turnId), {
-      message: "Slack time zone not read for a routine",
-      fields: { turn_id: turn.turnId },
-    });
-
-/** The same of the person a wait or a follow-up is for, by their linked Slack account. */
+/** The time zone in the Slack profile of whoever a wait, a follow-up or a turn is for. */
 export const waitAskerTimeZoneOf =
   (deps: SlackTimeZoneDeps): WaitAskerTimeZone =>
   (asker) =>
@@ -111,19 +96,26 @@ export function turnClockNotes(
     clearTimeout(timer);
     return known;
   };
+  const zoneOfSession = (sessionId: string, turnId: string) =>
+    zoneOn(clockOfSessionTurn(deps.db, { sessionId, turnId }), {
+      session_id: sessionId,
+      turn_id: turnId,
+    });
   const noteIn = (zone: string | null) =>
     clockNote(deps.now?.() ?? new Date(), zone);
   const zoneOfConversation = (turnId: string) =>
     zoneOn(clockOfConversationTurn(deps.db, turnId), { turn_id: turnId });
   return {
     zoneOfConversation,
+    /** Of the turn a session's tool call belongs to: its attempt's last. */
+    async zoneOfSessionCall(call: { sessionId: string; attemptId: string }) {
+      const sequence = await lastTurnOfAttempt(deps.db, call);
+      return sequence === null
+        ? null
+        : zoneOfSession(call.sessionId, String(sequence));
+    },
     ofSession: async (sessionId: string, turnId: string) =>
-      noteIn(
-        await zoneOn(clockOfSessionTurn(deps.db, { sessionId, turnId }), {
-          session_id: sessionId,
-          turn_id: turnId,
-        }),
-      ),
+      noteIn(await zoneOfSession(sessionId, turnId)),
     ofConversation: async (turnId: string) =>
       noteIn(await zoneOfConversation(turnId)),
   };

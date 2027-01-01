@@ -85,6 +85,7 @@ export type Pod = {
     }>;
     containerStatuses?: Array<{
       name?: string;
+      ready?: boolean;
       state?: {
         terminated?: { exitCode: number; reason?: string };
         waiting?: { reason?: string; message?: string };

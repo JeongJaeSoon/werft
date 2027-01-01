@@ -480,16 +480,12 @@ describe("sessions screen without the approval inbox", () => {
       expect.arrayContaining([
         "w-auto",
         "justify-start",
-        "gap-4.5",
+        "gap-5",
         "border-b",
         "max-md:-mx-4",
         "max-md:px-4",
         "md:w-full",
       ]),
-    );
-    const line = "group-data-[variant=line]/tabs-list:";
-    expect(classes(within(tabs).getAllByRole("tab")[0])).toContain(
-      `${line}h-9.25`,
     );
   });
 });
@@ -1109,7 +1105,7 @@ describe("sessions list", () => {
     );
   });
 
-  test("in ja the sidebar row and the page title both say セッション管理", async () => {
+  test("in ja the title says すべてのセッション and the way beside it 自分のセッション", async () => {
     renderAt(
       "/sessions",
       {
@@ -1118,10 +1114,15 @@ describe("sessions list", () => {
       },
       "ja",
     );
-    await screen.findByRole("heading", { level: 1, name: "セッション管理" });
+    await screen.findByRole("heading", {
+      level: 1,
+      name: "すべてのセッション",
+    });
     expect(
-      screen.getAllByRole("link", { name: /^セッション管理/ }).length,
-    ).toBeGreaterThan(0);
+      within(screen.getByRole("main"))
+        .getByRole("link", { name: "自分のセッション" })
+        .getAttribute("href"),
+    ).toBe("/my-sessions");
   });
 
   test("in ja a running row says 進行中 for the status and the duration", async () => {
@@ -1170,10 +1171,10 @@ describe("sessions list", () => {
       "Started",
       "Duration",
       "Cost",
-      "Owner stop",
+      "Conversation menu",
     ]);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-      "Sessions",
+      "All sessions",
     );
     // The start reads without its year; hovering it says how long ago.
     const time = row.querySelector("time") as HTMLElement;
@@ -1254,7 +1255,7 @@ describe("sessions list", () => {
     });
     expect(link.getAttribute("href")).toBe(`/sessions/${SESSION_ID}`);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-      "세션 관리",
+      "모든 세션",
     );
     const table = screen.getByRole("table", { name: "세션 표" });
     expect(
@@ -1270,15 +1271,15 @@ describe("sessions list", () => {
       "시작",
       "소요 시간",
       "비용",
-      "오너 종료",
+      "대화 메뉴",
     ]);
     const row = link.closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");
     expect(cells.map((cell) => cell.textContent)).toEqual([
-      // The phone's line under the title: status · agent · requester · start,
-      // the dots parts of their own, each name after its face.
+      // The phone's row: the agent's face, the title, and under it status ·
+      // agent · requester · start, the dots parts of their own.
       expect.stringMatching(
-        /^배포 점검진행 중·RHRelease helper·하나김하나·10월 11일 17:14/,
+        /^RH배포 점검진행 중·Release helper·김하나·10월 11일 17:14/,
       ),
       "RHRelease helper",
       "상태: 진행 중",
@@ -1377,7 +1378,7 @@ describe("sessions list", () => {
     ).closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");
     expect(cells[0]?.textContent).toMatch(
-      /^미리 본 세션미리보기확인 필요 마지막 일이 실패함·RHRelease helper·\d+월 .+/,
+      /^RH미리 본 세션미리보기확인 필요 마지막 일이 실패함·Release helper·\d+월 .+/,
     );
     expect(cells[1]?.textContent).toBe("RHRelease helper보관됨");
     expect(cells[2]?.textContent).toBe("상태: 확인 필요 마지막 일이 실패함");
@@ -2356,9 +2357,9 @@ describe("sessions list", () => {
     expect(withSessionsFilter(paged, {})).toEqual({ status: "idle" });
   });
 
-  test("the menu links to it", async () => {
+  test("a member reaches it from beside the title of their own sessions", async () => {
     renderAt(
-      "/",
+      "/my-sessions",
       {
         "GET /v1/auth/me": () => json(200, memberMe()),
         "GET /v1/assigned-agents": () =>
@@ -2366,14 +2367,10 @@ describe("sessions list", () => {
       },
       "en",
     );
-    const nav = await screen.findByRole("navigation", { name: "Main menu" });
-    const link = await waitFor(() => {
-      const found = Array.from(nav.querySelectorAll("a")).find(
-        (anchor) => anchor.textContent === "Sessions",
-      );
-      if (!found) throw new Error("no Sessions link");
-      return found;
-    });
+    const link = await within(await screen.findByRole("main")).findByRole(
+      "link",
+      { name: "All sessions" },
+    );
     expect(link.getAttribute("href")).toBe("/sessions");
   });
 });
@@ -2785,6 +2782,19 @@ describe("session detail", () => {
         memberMe(),
         AMOUNTS,
         "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않았습니다. 워크스페이스 오너에게 월 예산을 올려 달라고 하세요.",
+        "예산 보기",
+      ],
+      // What it was left of, as the server tells it.
+      [
+        me(),
+        { ...AMOUNTS, budget_line_percent: 80 },
+        "에이전트가 스스로 하는 일은 월 예산의 80%까지만 씁니다. 거기에서 쓴 금액과 진행 중인 호출이 잡아 둔 금액을 빼면 $0.99 남았습니다. 이번 호출의 최대 예상 비용($2.87)이 그보다 커서 모델을 부르지 않았습니다. 이 에이전트의 월 예산을 올리면 이어서 쓸 수 있습니다.",
+        "예산 바꾸기",
+      ],
+      [
+        memberMe(),
+        { ...AMOUNTS, budget_line_percent: 100 },
+        "이번 달 예산에서 쓴 금액과 진행 중인 호출이 잡아 둔 금액을 빼면 $0.99 남았습니다. 이번 호출의 최대 예상 비용($2.87)이 그보다 커서 모델을 부르지 않았습니다. 워크스페이스 오너에게 월 예산을 올려 달라고 하세요.",
         "예산 보기",
       ],
       [memberMe(), { budget_short: true }, memberWords(), null],
@@ -7164,9 +7174,10 @@ describe("세션 상세 레이아웃", () => {
       const heading = await screen.findByRole("heading", { level: 1 });
       const frame = heading.closest('[data-slot="page-frame"]') as HTMLElement;
       const classes = frame.className.split(" ");
-      // Below md the phone's header line is still above the chat.
+      // Below md the phone's header line is still above the chat, with the tabs
+      // and the bar at the foot where the shell has them.
       const narrow =
-        "h-[calc(100dvh-var(--werft-layout-mobile-header-height)-var(--werft-shell-notice-h))]";
+        "h-[calc(100dvh-var(--werft-layout-mobile-header-height)-var(--werft-shell-notice-h)-var(--werft-shell-tabs-h)-var(--werft-shell-foot))]";
       // From md the frame is the screen under the shell's notice and no
       // more: only the chat scrolls, never the page.
       const wide = "md:h-[calc(100dvh-var(--werft-shell-notice-h))]";
@@ -8305,16 +8316,6 @@ describe("세션의 릴리스", () => {
     },
   );
 
-  test("저장 시각 딱지가 없는 옛 서버의 세션은 버전 번호를 대신 보이지 않고 릴리스 자리를 비운다", async () => {
-    renderAt(
-      `/sessions/${SESSION_ID}?tab=info`,
-      withSession({ agent: { ...AGENT, settings_label: null } }),
-    );
-    const { piece } = await agentPiece();
-    expect(piece.textContent).toBe("Release helper");
-    expect(settings()).toBeNull();
-  });
-
   // Why the active settings were not applied stands in for "not active".
   test.each([
     ["engine_changed", "엔진이 다름"],
@@ -8478,7 +8479,7 @@ describe("세션의 릴리스", () => {
     },
   );
 
-  test("라벨이 없으면 릴리스를 그리지 않는다", async () => {
+  test("라벨이 없는 옛 서버의 세션은 릴리스를 그리지 않는다", async () => {
     renderAt(
       `/sessions/${SESSION_ID}?tab=info`,
       withSession({ agent: { ...AGENT, settings_label: null } }),

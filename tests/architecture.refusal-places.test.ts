@@ -49,7 +49,7 @@ const allowed: Record<string, { count: number; why: string }> = {
     count: 1,
     why: IN_PLACE,
   },
-  "apps/web/src/routes/delete-conversation.tsx": {
+  "apps/web/src/components/delete-conversation.tsx": {
     count: 2,
     why: `${IN_PLACE}; ${STATE}`,
   },
@@ -108,17 +108,21 @@ const MOVED = "what it was about has changed, and its row goes with the button";
 
 /** Errors a screen says over the page's foot, away from any button. */
 const aside: Record<string, { count: number; why: string }> = {
+  "apps/web/src/components/allow-rules.tsx": {
+    count: 1,
+    why: "a menu's item and a notice's button, which go as they are pressed",
+  },
   "apps/web/src/components/conversation-memory.tsx": {
     count: 1,
     why: CONFIRMED,
   },
-  "apps/web/src/components/hidden-conversation.tsx": {
-    count: 2,
-    why: `${CONFIRMED}; ${MOVED}`,
-  },
-  "apps/web/src/components/own-conversation-hiding.tsx": {
+  "apps/web/src/components/conversation-menu.tsx": {
     count: 1,
     why: "a menu's item, which goes as the menu closes",
+  },
+  "apps/web/src/components/hidden-conversation.tsx": {
+    count: 3,
+    why: `${CONFIRMED}; ${MOVED}; a notice's button, which goes with the notice`,
   },
   "apps/web/src/components/toast.tsx": {
     count: 1,

@@ -16,6 +16,7 @@ import {
 } from "@werft-ai/ui";
 import { ChevronRight } from "lucide-react";
 import { Fragment, type ReactNode, useId, useRef, useState } from "react";
+import { assistantQuery } from "../api/assistant.ts";
 import { agentsQuery } from "../api/queries.ts";
 import { HiddenAgentTile } from "../components/agent-avatar.tsx";
 import { EndedFold } from "../components/ended-fold.tsx";
@@ -35,6 +36,7 @@ import {
   useTurnOff,
   useWatchPages,
   WatchPages,
+  type WatchScope,
   WatchThread,
   watchState,
   watchTitle,
@@ -51,7 +53,10 @@ type AllWatches = Awaited<
  */
 export function MyWatches({
   open,
+  scope,
 }: {
+  /** What `open` was read for. */
+  readonly scope: WatchScope;
   readonly open: UseQueryResult<AllWatches>;
 }) {
   const { t } = useI18n();
@@ -90,7 +95,7 @@ export function MyWatches({
         )}
         {data && data.ended_count > 0 ? (
           <EndedFold count={data.ended_count}>
-            <EndedItems />
+            <EndedItems scope={scope} />
           </EndedFold>
         ) : null}
       </div>
@@ -111,11 +116,11 @@ function NothingWatched() {
   );
 }
 
-function EndedItems() {
+function EndedItems({ scope }: { readonly scope: WatchScope }) {
   const { t } = useI18n();
   return (
     <WatchPages
-      pages={useWatchPages({}, "ended", true)}
+      pages={useWatchPages(scope, "ended", true)}
       loading={<Skeleton lines={2} label={t("agent.followUps.loading")} />}
       empty={<NothingWatched />}
     >
@@ -136,6 +141,8 @@ function WatchItems({
   const { client } = useWerft();
   const names = useAskerNames(rows);
   const agents = useQuery(agentsQuery(client)).data?.items;
+  // No list of agents holds the reader's assistant.
+  const assistant = useQuery(assistantQuery(client)).data?.assistant;
   return (
     <ul className="m-0 flex list-none flex-col border-t p-0">
       {rows.map((watch) => {
@@ -143,7 +150,9 @@ function WatchItems({
         const { dot, label } = watchState(t, watch);
         const agentId =
           watch.type === "wait" ? watch.wait.agent_id : watch.agent_id;
-        const agent = agents?.find((one) => one.id === agentId)?.name;
+        const agent =
+          agents?.find((one) => one.id === agentId)?.name ??
+          (assistant?.id === agentId ? assistant.name : undefined);
         const asker = askerText(t, names, watch);
         const meta: { readonly key: string; readonly node: ReactNode }[] = [
           {
@@ -170,7 +179,7 @@ function WatchItems({
                 {
                   key: "agent",
                   node: (
-                    <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex items-center gap-2">
                       {agent ? (
                         <AgentFace agent={{ id: agentId, name: agent }} />
                       ) : (
@@ -214,7 +223,7 @@ function WatchItems({
             <Text
               as="div"
               variant="meta"
-              className="mt-1 flex flex-wrap items-center gap-x-1.5"
+              className="mt-1 flex flex-wrap items-center gap-x-1"
             >
               <StatusText status={dot} className="whitespace-normal">
                 {label}
@@ -287,7 +296,7 @@ function WatchActions({
             to="/sessions/$id"
             params={{ id: sessionId }}
             aria-label={`${t("agent.followUps.openSession")}: ${title}`}
-            className={`${LINK_TOUCH_CLASS} inline-flex items-center gap-0.5 text-control text-link no-underline hover:underline`}
+            className={`${LINK_TOUCH_CLASS} inline-flex items-center gap-1 text-control text-link no-underline hover:underline`}
           >
             {t("agent.followUps.openSession")}
             <ChevronRight

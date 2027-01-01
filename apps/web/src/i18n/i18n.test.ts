@@ -106,6 +106,7 @@ import {
   agentSpokeFirstKo,
 } from "./agent-spoke-first.ts";
 import { agentUsageEn, agentUsageJa, agentUsageKo } from "./agent-usage.ts";
+import { allowRulesEn, allowRulesJa, allowRulesKo } from "./allow-rules.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
 import { assistantEn, assistantJa, assistantKo } from "./assistant.ts";
 import { auditExportEn, auditExportJa, auditExportKo } from "./audit-export.ts";
@@ -777,9 +778,6 @@ describe("i18n", () => {
 
   test("English calls a one-to-one conversation by that name alone", () => {
     const personal = /\bpersonal (conversation|chat)s?\b/i;
-    expect(catalogs.en["roster.openChatOff"]).toBe(
-      "This agent does not take one-to-one conversations.",
-    );
     expect(
       Object.values(catalogs.en).filter((text) => personal.test(String(text))),
     ).toEqual([]);
@@ -979,6 +977,7 @@ describe("i18n", () => {
         agentEmergencyStopKo,
         unusedSessionsKo,
         runtimePackagesKo,
+        allowRulesKo,
         apiKeysKo,
         workspaceKo,
         workspaceSlackSystemKo,
@@ -1080,6 +1079,7 @@ describe("i18n", () => {
         agentEmergencyStopJa,
         unusedSessionsJa,
         runtimePackagesJa,
+        allowRulesJa,
         apiKeysJa,
         workspaceJa,
         workspaceSlackSystemJa,
@@ -1181,6 +1181,7 @@ describe("i18n", () => {
         agentEmergencyStopEn,
         unusedSessionsEn,
         runtimePackagesEn,
+        allowRulesEn,
         apiKeysEn,
         workspaceEn,
         workspaceSlackSystemEn,

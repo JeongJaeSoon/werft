@@ -105,7 +105,7 @@ import {
   skillsStillOn,
 } from "../extensions/index.ts";
 import { captureGitHubPolicyStart } from "../github/index.ts";
-import { readWorkspaceLimitMode } from "../limits/index.ts";
+import { readWorkspaceLimitMode, withBudgetLines } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -1846,7 +1846,7 @@ export function createPostgresSessionReader(
         );
       }
       return {
-        items,
+        items: await withBudgetLines(db, sessionId, items),
         // Cut by the row limit, or by the byte bound below the row limit.
         more: cut || fetched === query.limit || rows.length < fetched,
       };

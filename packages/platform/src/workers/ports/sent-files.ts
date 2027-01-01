@@ -1,6 +1,5 @@
 import {
   type AttemptId,
-  type SentFileFound,
   type SentFileKept,
   type SentFilesRequest,
   type SentFilesResponse,
@@ -41,7 +40,7 @@ export interface WorkerSentFiles {
   /** What the worker made of each. A file's first answer stands. */
   checked(
     turn: SentFilesTurn,
-    found: readonly { id: string; found: SentFileFound }[],
+    found: NonNullable<SentFilesRequest["found"]>,
   ): Promise<void>;
 }
 
@@ -116,12 +115,13 @@ export function createWorkerSentFiles(deps: {
     async toCheck(turn) {
       const { files, revision } = await deps.store.unchecked(turn);
       if (files.length === 0) return { files: [] };
+      const takes_why = true as const;
       if (revision === null) {
         const unsaved = files.map((file) => ({
           ...file,
           key: keyOf(turn, file.id),
         }));
-        return { files: [], unsaved };
+        return { files: [], unsaved, takes_why };
       }
       const listed = await deps.outputs.readOutputs(turn.sessionId);
       // Another turn's `out/`, or none that can be read, tells nothing of
@@ -143,7 +143,7 @@ export function createWorkerSentFiles(deps: {
                 : await kept(turn, id, output);
         all.push({ id, path, at });
       }
-      return { files: await located(turn, all) };
+      return { files: await located(turn, all), takes_why };
     },
 
     async saved(turn, saved) {

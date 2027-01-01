@@ -517,13 +517,15 @@ export type SessionDetailRecord = Omit<
   // completed turn; null when none did. The service makes it `attention`
   // only below the session's own limit, which outranks it. `reserveCostUsd`:
   // only the call's reserve took the account over its line, at that cost, with
-  // `budgetLeftUsd` left; none left for a refusal an older image kept.
+  // `budgetLeftUsd` left up to `budgetLinePercent` of the budget; neither for
+  // a refusal an older image kept.
   // `timeZone`: the one its month lifts in; none for a refusal an older
   // image kept, which lifts in UTC. `liftsOn`: the day there.
   budget_account_refused: {
     owner: BudgetOwnerKind;
     reserveCostUsd: number | null;
     budgetLeftUsd?: number | null;
+    budgetLinePercent?: number;
     timeZone?: string | null;
     liftsOn?: string | null;
     /** Other calls held what the call needed until its wait ended. */

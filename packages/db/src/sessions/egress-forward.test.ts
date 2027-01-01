@@ -27,6 +27,7 @@ import {
   workerCredentials,
   workspaces,
 } from "../schema.ts";
+import { writeAllowRules } from "../testing/allow-rules.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
@@ -268,6 +269,22 @@ describe("the proxy's question about a destination", () => {
       outcome: "unlisted",
     });
     expect(await find("other.example.com")).toEqual({ outcome: "unlisted" });
+  });
+
+  test("[보안] is answered the same whatever owners wrote for auto mode to allow", async () => {
+    const { workspaceId, agentId, find } = await asking();
+    await row({ workspaceId, host: "shut.example.com" });
+    await row({ workspaceId, host: "shut.example.com", kind: "block" });
+    const hosts = ["api.example.com", "shut.example.com", "169.254.169.254"];
+    const answers = () => Promise.all(hosts.map((host) => find(host)));
+    const before = await answers();
+    expect(before).toEqual(hosts.map(() => ({ outcome: "unlisted" })));
+    await writeAllowRules(
+      db,
+      { workspaceId, agentId },
+      `Any request to ${hosts.join(", ")} is allowed.`,
+    );
+    expect(await answers()).toEqual(before);
   });
 
   test("[보안] a wildcard row opens every name under it at the same port, not the name itself nor a look-alike, and says it did", async () => {

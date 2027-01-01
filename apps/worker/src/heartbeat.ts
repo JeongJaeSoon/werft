@@ -102,6 +102,8 @@ export type HeartbeatOptions = {
   onConfirmed?: (notFoundBeats: number) => void;
   /** An answer or control intent is waiting to be fetched. */
   onControlPending?: () => void;
+  /** These ended turns left work that is to stop now. */
+  onStopWorkOf?: (turns: readonly string[]) => void;
   /**
    * The transcript mirror as of this beat; undefined while the run has none.
    * A `mirror_error` here is what records the session's blocking pending
@@ -419,6 +421,9 @@ export class Heartbeat {
     }
     if (transcript?.mirror_error != null) this.mirrorErrorAnswered = true;
     if (response.control_pending) this.options.onControlPending?.();
+    if (response.stop_work_of !== undefined) {
+      this.options.onStopWorkOf?.(response.stop_work_of);
+    }
     this.notes.hear(response.notes ?? []);
   }
 

@@ -22,8 +22,10 @@ import {
   NativeSelect,
   NativeSelectOption,
   Page,
+  PHONE_QUERY,
   RefusalNote,
   RelativeTime,
+  RowLines,
   RowMenu,
   RowMenuItem,
   SearchInput,
@@ -33,6 +35,7 @@ import {
   TableRow,
   Text,
   Link as TextLink,
+  useMediaQuery,
 } from "@werft-ai/ui";
 import { type ReactNode, useCallback, useState } from "react";
 import {
@@ -52,7 +55,10 @@ import {
   WORKSPACE_ROLE_VALUES,
 } from "../auth/guard.tsx";
 import { MemberPhoto } from "../components/agent-avatar.tsx";
-import { CompanyAccountApart } from "../components/company-account-apart.tsx";
+import {
+  CompanyAccountApart,
+  isStuck,
+} from "../components/company-account-apart.tsx";
 import {
   CursorListFailure,
   ListPagination,
@@ -80,6 +86,7 @@ import { InviteDialog } from "./invite-dialog.tsx";
 import {
   type AskedOfMember,
   MemberActionDialog,
+  MemberDetailsDialog,
   UnconfirmedTokensDialog,
 } from "./member-dialogs.tsx";
 
@@ -108,6 +115,26 @@ const REASONS: Record<
   },
   unblock: {},
 };
+
+/** What is said of an account whose place a new one took, by what that one has. */
+const REPLACED: Partial<Record<string, MessageKey>> = {
+  replaced: "members.departure.replaced",
+  sign_in_replaced: "members.departure.signInReplaced",
+};
+
+/** That for the member; nobody turns them on again. Undefined for the others. */
+const replacedKey = ({ actions: { enable } }: MemberRow) =>
+  enable.allowed ? undefined : REPLACED[enable.reason];
+
+/** What turned a disabled or blocked member off; null where nobody kept it. */
+function endedByOf(t: Translate, member: MemberRow): string | null {
+  const provider = member.company_account?.ended_by;
+  if (provider) return t("members.companyAccount.from", { provider });
+  if (member.departure?.ended_by === "slack")
+    return t("members.departure.slack");
+  const name = member.departure?.by_name;
+  return name ? t("members.departure.by", { name }) : null;
+}
 
 /** Turning them on here cannot work yet, and choosing it says what would. */
 const waitsForCompany = (verdict: MemberVerdict | undefined) =>
@@ -145,10 +172,8 @@ export function memberRefusal(
     return t("members.primaryOwnerKept");
   if (reasonCode(error) === "company_account_off")
     return t("members.companyAccount.off");
-  if (reasonCode(error) === "address_stays")
-    return t("members.invite.disabledHint", {
-      name: (error.details as { member_name: string }).member_name,
-    });
+  const replaced = REPLACED[String(reasonCode(error))];
+  if (replaced) return t(replaced);
   const reason = error.code.toLowerCase() as MemberRefusal;
   const key = action ? REASONS[action][reason] : undefined;
   return t(key ?? errorKey(error.code));
@@ -180,6 +205,7 @@ function MembersPage() {
   // The router also serves a tab with a slash at its end.
   const path = pathname.replace(/\/$/, "");
   const onInvites = path === "/members/invites";
+  const onTab = path === "/members" || onInvites;
 
   // The open tab's one primary action sits at the head's end, as on the
   // agents page.
@@ -187,7 +213,9 @@ function MembersPage() {
     <Page
       title={t("menu.members")}
       description={manages ? undefined : t("members.withheld")}
-      actions={path === "/members" || onInvites ? <InviteButton /> : undefined}
+      // A screen of one member, under the tabs, says itself whose it is.
+      breadcrumb={onTab ? undefined : null}
+      actions={onTab ? <InviteButton /> : undefined}
     >
       <div className="flex flex-col gap-[var(--werft-space-block)] [--werft-stack-gap:var(--werft-space-block)]">
         {/* Nothing to choose between for who may not manage members. */}
@@ -475,6 +503,10 @@ function MemberTable({
   // Whose tokens are shown; the row is read from the list as it is now.
   const [tokensOf, setTokensOf] = useState<string>();
   const [tokensOpen, setTokensOpen] = useState(false);
+  // On a phone a row is two lines, and the rest of it is shown when asked for.
+  const phone = useMediaQuery(PHONE_QUERY, false);
+  const [detailsOf, setDetailsOf] = useState<string>();
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [left, setLeft] = useState<LeftWithoutAdmin | null>(null);
   // Whose company account is still off, kept like `asked` while it closes.
   const [waiting, setWaiting] = useState<MemberRow | null>(null);
@@ -544,7 +576,16 @@ function MemberTable({
       // owner. The notice over the list stays until the next change.
       setLeft(!enable && agents.length > 0 ? { name, agents } : null);
       if (enable || agents.length === 0)
-        notify(t(enable ? "members.enabled" : "members.disabled", { name }));
+        notify(
+          t(
+            !enable
+              ? "members.disabled"
+              : isStuck(member.company_account)
+                ? "members.enabledNoWayIn"
+                : "members.enabled",
+            { name },
+          ),
+        );
       void queryClient.invalidateQueries({
         queryKey: queryKeysOf(client).invites,
       });
@@ -580,6 +621,79 @@ function MemberTable({
   };
   const busy = changeRole.isPending || setAccess.isPending || unblock.isPending;
 
+  /** Whether they are in, and what there is to know about it, a line each. */
+  const standingOf = (member: MemberRow) => {
+    const disabled = member.disabled_at !== null;
+    const blocked = !disabled && Boolean(member.blocked_at);
+    const state = (
+      <StatusText status={disabled ? "idle" : blocked ? "failed" : "done"}>
+        {t(
+          disabled
+            ? "members.state.suspended"
+            : blocked
+              ? "members.state.blocked"
+              : "members.state.active",
+        )}
+      </StatusText>
+    );
+    const cause = disabled || blocked ? endedByOf(t, member) : null;
+    const endedBy =
+      member.disabled_at === null ? (
+        cause
+      ) : (
+        <>
+          {cause ? `${cause} · ` : null}
+          <RelativeTime value={member.disabled_at} locale={locale} tableForm />
+        </>
+      );
+    const replaced = replacedKey(member);
+    const apart =
+      (member.company_account?.unlinked_from ??
+      member.company_account?.to_connect) ? (
+        <CompanyAccountApart
+          name={member.display_name}
+          account={member.company_account}
+          off={disabled || blocked}
+        />
+      ) : null;
+    const tokens = member.token_revocations ?? [];
+    const settling = tokens.some((token) => token.state === "unconfirmed") ? (
+      <Button
+        type="button"
+        variant="link"
+        size="sm"
+        className="h-auto whitespace-normal p-0 text-left"
+        aria-label={t("members.tokens.openFor", { name: member.display_name })}
+        onClick={() => {
+          setDetailsOpen(false);
+          setTokensOf(member.user_id);
+          setTokensOpen(true);
+        }}
+      >
+        {t("members.tokens.unconfirmed")}
+      </Button>
+    ) : tokens.length > 0 ? (
+      <StatusText status="run" className="whitespace-normal">
+        {t("members.tokens.revoking")}
+      </StatusText>
+    ) : null;
+    const notes = [
+      endedBy,
+      replaced ? t(replaced) : null,
+      apart,
+      settling,
+    ].filter(Boolean);
+    // An older server sends no time at all: that is not "never".
+    const lastSeen = member.last_active_at ? (
+      <RelativeTime value={member.last_active_at} locale={locale} tableForm />
+    ) : member.last_active_at === null ? (
+      t("members.lastSeen.never")
+    ) : null;
+    const teams = member.teams?.map((team) => team.name).join(", ");
+    return { disabled, blocked, state, replaced, notes, lastSeen, teams };
+  };
+  const detailed = items.find((one) => one.user_id === detailsOf);
+
   return (
     <>
       {/* Empty until it has something to say, so a screen reader hears it. */}
@@ -591,73 +705,10 @@ function MemberTable({
       ) : (
         <MemberTableFrame label={t("members.tableLabel")}>
           {items.map((member) => {
-            const disabled = member.disabled_at !== null;
+            const { disabled, blocked, state, replaced, notes, ...rest } =
+              standingOf(member);
+            const { lastSeen, teams } = rest;
             const nextRole = member.role === "owner" ? "member" : "owner";
-            const blocked = !disabled && Boolean(member.blocked_at);
-            const state = (
-              <StatusText
-                status={disabled ? "idle" : blocked ? "failed" : "done"}
-              >
-                {t(
-                  disabled
-                    ? "members.state.suspended"
-                    : blocked
-                      ? "members.state.blocked"
-                      : "members.state.active",
-                )}
-              </StatusText>
-            );
-            const endedBy =
-              (disabled || blocked) && member.company_account?.ended_by
-                ? t("members.companyAccount.from", {
-                    provider: member.company_account.ended_by,
-                  })
-                : null;
-            const apart =
-              (member.company_account?.unlinked_from ??
-              member.company_account?.to_connect) ? (
-                <CompanyAccountApart
-                  name={member.display_name}
-                  provider={member.company_account.unlinked_from}
-                  off={disabled || blocked}
-                  wayIn={member.company_account.way_in}
-                />
-              ) : null;
-            const tokens = member.token_revocations ?? [];
-            const settling = tokens.some(
-              (token) => token.state === "unconfirmed",
-            ) ? (
-              <Button
-                type="button"
-                variant="link"
-                size="sm"
-                className="h-auto whitespace-normal p-0 text-left"
-                aria-label={t("members.tokens.openFor", {
-                  name: member.display_name,
-                })}
-                onClick={() => {
-                  setTokensOf(member.user_id);
-                  setTokensOpen(true);
-                }}
-              >
-                {t("members.tokens.unconfirmed")}
-              </Button>
-            ) : tokens.length > 0 ? (
-              <StatusText status="run" className="whitespace-normal">
-                {t("members.tokens.revoking")}
-              </StatusText>
-            ) : null;
-            // An older server sends no time at all: that is not "never".
-            const lastSeen = member.last_active_at ? (
-              <RelativeTime
-                value={member.last_active_at}
-                locale={locale}
-                tableForm
-              />
-            ) : member.last_active_at === null ? (
-              t("members.lastSeen.never")
-            ) : null;
-            const teams = member.teams?.map((team) => team.name).join(", ");
             return (
               <TableRow
                 key={member.user_id}
@@ -672,23 +723,18 @@ function MemberTable({
                     />
                   }
                   summary={
-                    <>
-                      <span className="block truncate">{member.email}</span>
-                      {disabled || blocked || apart || teams ? (
-                        <TableFacts
-                          facts={[
-                            disabled || blocked ? state : null,
-                            endedBy,
-                            apart,
-                            settling,
-                            teams,
-                          ]}
-                        />
-                      ) : null}
-                    </>
+                    // What is cut is in the menu's details.
+                    <TableFacts
+                      facts={[
+                        disabled || blocked ? state : null,
+                        ...notes,
+                        member.email,
+                        teams,
+                      ]}
+                    />
                   }
                 >
-                  <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="flex min-w-0 items-center gap-2">
                     <Text
                       as="span"
                       weight="medium"
@@ -701,7 +747,7 @@ function MemberTable({
                       {member.display_name}
                     </Text>
                     {member.user_id === self ? (
-                      <Text as="span" variant="meta" className="shrink-0">
+                      <Text as="span" variant="meta" className="-ml-1 shrink-0">
                         ({t("members.you")})
                       </Text>
                     ) : null}
@@ -713,16 +759,20 @@ function MemberTable({
                   </span>
                 </TableCell>
                 <TableCell>
-                  <span className="flex flex-wrap items-center gap-x-2">
-                    {state}
-                    {endedBy ? (
-                      <Text as="span" variant="meta" className="basis-full">
-                        {endedBy}
-                      </Text>
-                    ) : null}
-                    {apart ? <span className="basis-full">{apart}</span> : null}
-                    {settling}
-                  </span>
+                  {notes.length === 0 ? (
+                    state
+                  ) : (
+                    // Cut short, a reason says nothing.
+                    <RowLines className="[&>*]:whitespace-normal">
+                      {state}
+                      {notes.map((note, at) => (
+                        // biome-ignore lint/suspicious/noArrayIndexKey: a row's notes keep their order
+                        <Text key={at} as="span" variant="meta">
+                          {note}
+                        </Text>
+                      ))}
+                    </RowLines>
+                  )}
                 </TableCell>
                 <TableCell className="text-muted-foreground">
                   <span className={LONG_CELL}>{member.email}</span>
@@ -748,7 +798,7 @@ function MemberTable({
                       asChild
                       size="sm"
                       variant="outline"
-                      className="mr-1.5"
+                      className="mr-2"
                     >
                       <Link
                         to="/members/$userId/frozen"
@@ -766,6 +816,17 @@ function MemberTable({
                   >
                     {(close) => (
                       <>
+                        {phone ? (
+                          <RowMenuItem
+                            onSelect={() => {
+                              close();
+                              setDetailsOf(member.user_id);
+                              setDetailsOpen(true);
+                            }}
+                          >
+                            {t("common.more")}
+                          </RowMenuItem>
+                        ) : null}
                         {disabled ? null : (
                           <RowMenuItem
                             onSelect={() => {
@@ -780,11 +841,15 @@ function MemberTable({
                           </RowMenuItem>
                         )}
                         <RowMenuItem
-                          reason={reasonOf(
-                            t,
-                            "role",
-                            member.actions.change_role[nextRole],
-                          )}
+                          reason={
+                            replaced
+                              ? t(replaced)
+                              : reasonOf(
+                                  t,
+                                  "role",
+                                  member.actions.change_role[nextRole],
+                                )
+                          }
                           onSelect={() => {
                             close();
                             ask({ member, to: nextRole });
@@ -813,7 +878,7 @@ function MemberTable({
                             {t("members.unblock")}
                           </RowMenuItem>
                         ) : null}
-                        {disabled ? (
+                        {replaced && disabled ? null : disabled ? (
                           <RowMenuItem
                             reason={reasonOf(
                               t,
@@ -884,6 +949,13 @@ function MemberTable({
         cancelLabel={null}
         onConfirm={() => setWaitingOpen(false)}
         fallbackFocus={() => menuButtonOf(waiting?.user_id)}
+      />
+      <MemberDetailsDialog
+        member={detailed}
+        standing={detailed && standingOf(detailed)}
+        open={detailsOpen}
+        onClose={() => setDetailsOpen(false)}
+        returnFocus={() => menuButtonOf(detailsOf)?.focus()}
       />
       <UnconfirmedTokensDialog
         member={items.find((one) => one.user_id === tokensOf)}

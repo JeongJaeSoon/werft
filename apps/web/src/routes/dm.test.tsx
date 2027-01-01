@@ -270,6 +270,27 @@ describe("웹 DM 화면", () => {
     );
   });
 
+  test("the talk stands without tabs, and that the reader alone sees it is said once, under the name", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const open = async (width: number) => {
+      setViewport({ width, height: 900 });
+      renderAt(`/dm/${reviewer.id}`, dmServer({ agents: [reviewer] }));
+      await talkPane();
+      return waitFor(() => screen.getByText(dmTalkKo["dm.talk.mine"]));
+    };
+    try {
+      const wide = await open(1440);
+      absent(wide.closest("[data-slot=phone-header]"));
+      absent(document.querySelector("main [role=tablist]"));
+      cleanup();
+      const narrow = await open(390);
+      expect(narrow.closest("[data-slot=phone-header]") !== null).toBe(true);
+      absent(document.querySelector("main [role=tablist]"));
+    } finally {
+      setViewport({ width: 1440, height: 900 });
+    }
+  });
+
   test("a message's files stand with it, and work not opened says why", async () => {
     const reviewer = agent("리뷰 도우미", true);
     const files = [{ id: "f1", name: "매출.csv", bytes: 2048 }];
@@ -554,6 +575,20 @@ describe("웹 DM 화면", () => {
           ],
         }),
         "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않았습니다. 워크스페이스 오너에게 월 예산을 올려 달라고 하세요. 예산 보기",
+        true,
+      ],
+      [
+        message({
+          turns: [
+            ended("budget", {
+              budget_short: true,
+              refusal_reserve_cost_usd: "2.871234",
+              budget_left_usd: "0.990000",
+              budget_line_percent: 100,
+            }),
+          ],
+        }),
+        "이번 달 예산에서 쓴 금액과 진행 중인 호출이 잡아 둔 금액을 빼면 $0.99 남았습니다. 이번 호출의 최대 예상 비용($2.87)이 그보다 커서 모델을 부르지 않았습니다. 워크스페이스 오너에게 월 예산을 올려 달라고 하세요. 예산 보기",
         true,
       ],
       [

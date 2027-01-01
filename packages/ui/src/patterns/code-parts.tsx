@@ -177,7 +177,7 @@ function CommandText({
           className={cn(
             // What wraps hangs under the line it belongs to.
             "block pl-[calc(1rem*(1+var(--werft-code-depth,0)))] -indent-4",
-            line.next && "mt-1.75",
+            line.next && "mt-2",
           )}
           style={
             line.depth > 0
@@ -283,7 +283,7 @@ export function CommandPart({
 const DIFF: Readonly<
   Record<NonNullable<Extract<OutputLine, { kind: "text" }>["diff"]>, string>
 > = {
-  file: "font-semibold not-first:mt-2.5",
+  file: "font-semibold not-first:mt-3",
   meta: "text-code-quiet",
   place: "text-code-option",
   added: "-mx-3 bg-code-added px-3",
@@ -376,7 +376,7 @@ export function OutputPart({
         <p
           className={cn(
             "m-0 font-semibold text-description text-destructive",
-            lines.length > 0 && "mb-1.5",
+            lines.length > 0 && "mb-2",
           )}
         >
           {exitCode === null ? labels.failed : labels.exitCode(exitCode)}
@@ -444,6 +444,9 @@ export type CodeBoxProps = {
   readonly className?: string | undefined;
 };
 
+// A drawing or a table in columns falls apart where its lines are folded.
+const KEEPS_LINES = /[\u2500-\u259f]|\S {3}|\t/;
+
 /** A block of code in an answer: its language, its colours, a button to copy it. */
 export function CodeBox({
   text,
@@ -463,6 +466,7 @@ export function CodeBox({
         : codeRuns(text, language),
     [text, language],
   );
+  const prose = language === null && !KEEPS_LINES.test(text);
   const name: ReactNode =
     language === null
       ? written?.trim() || labels.code
@@ -493,10 +497,11 @@ export function CodeBox({
           translate="no"
           className={cn(
             TEXT,
-            "overflow-x-auto whitespace-pre px-3 pt-2.5 pb-3 [overflow-wrap:normal]",
+            "px-3 pt-2.5 pb-3",
+            !prose && "overflow-x-auto whitespace-pre [overflow-wrap:normal]",
           )}
           // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region.
-          tabIndex={0}
+          tabIndex={prose ? undefined : 0}
         >
           <code className="font-mono">
             <Runs runs={runs} />

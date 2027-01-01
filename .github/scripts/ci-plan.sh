@@ -27,10 +27,6 @@ selected=
 # The test files a pull request runs in place of whole domains (select-observe.ts
 # narrowedFiles); empty runs each planned domain whole.
 files=
-# A pull request that runs everything for a CI file or a root config: the
-# domains select-observe.ts select gives the rest of its changes. Shown only
-# (the step summary and a step name); no plan value reads it.
-observed=
 count=0
 
 # A changelog fragment or an upgrade note, which a release pull request moves
@@ -122,6 +118,19 @@ is_ci_core_path() {
   esac
 }
 
+# What the files git does not hold are made from (scripts/generate-api.ts
+# INPUTS): a change to one counts as a change to them. bun.lock is not here: it
+# plans everything.
+is_api_source_path() {
+  case "$1" in
+    *.test.ts) return 1 ;;
+    scripts/generate-api.ts | apps/control-host/scripts/generate-openapi.ts | \
+      packages/client/scripts/generate-api.ts | apps/control-host/src/api/openapi.ts | \
+      apps/control-host/src/api/openapi-docs.ts | apps/control-host/src/api/definitions/* | \
+      packages/contracts/src/* | packages/system/src/canonical-json.ts) return 0 ;;
+    *) return 1 ;;
+  esac
+}
 # What each conditional job builds, imports or reads. tests/ci-plan.test.ts
 # follows the imports and relative path strings of each job's own files and
 # fails on any it reaches that its list here does not name.
@@ -201,7 +210,7 @@ is_web_path() {
   case "$1" in
     apps/web/* | packages/ui/* | packages/react/* | tests/web-e2e/* | \
       tests/web-snapshots/* | scripts/verify/browser-path.mjs | assets/branding/favicon/* | \
-      tests/support/run-end.ts | .github/scripts/temp-left.ts) return 0 ;;
+      tests/support/run-end.ts) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -318,6 +327,13 @@ if [ -n "$base" ]; then
     [ "$event" != workflow_dispatch ] || event=pull_request
     paths="${RUNNER_TEMP:?}/ci-paths"
     git diff --name-only --no-renames -z "$base" HEAD >"$paths"
+    while IFS= read -r -d '' path; do
+      if is_api_source_path "$path"; then
+        printf '%s\0' docs/openapi.json packages/client/src/schema.gen.ts \
+          packages/core/src/schemas/responses.gen.ts >>"$paths"
+        break
+      fi
+    done <"$paths"
     # The same list without prose: what selects the integration domains.
     code_paths="${RUNNER_TEMP}/ci-code-paths"
     : >"$code_paths"
@@ -465,35 +481,6 @@ if [ -n "$base" ]; then
             false) quickstart=$guide ;;
             *) echo "::error::the domain selection gave no product value" >&2; exit 1 ;;
           esac
-          observe_paths="${RUNNER_TEMP}/ci-observe-paths"
-          : >"$observe_paths"
-          ci_changed=false
-          while IFS= read -r -d '' path; do
-            if [[ "$path" == .github/* ]] || is_ci_core_path "$path"; then
-              ci_changed=true
-            else
-              printf '%s\0' "$path" >>"$observe_paths"
-            fi
-          done <"$code_paths"
-          if [ "$ci_changed" = true ]; then
-            if [ ! -s "$observe_paths" ]; then
-              observed='[]'
-            elif observation=$(bun "$scripts/select-observe.ts" select "$observe_paths" 2>/dev/null); then
-              observed=$(sed -n 's/^domains=//p' <<<"$observation")
-            fi
-            [ -n "$observed" ] || observed=unknown
-            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-              printf '%s\n' \
-                '### Integration domains' \
-                '' \
-                'This pull request changes CI files or root configuration, so it runs every domain.' \
-                '' \
-                '| | Domains |' \
-                '|---|---|' \
-                "| Planned | \`$domains\` |" \
-                "| Without the CI and root files (select-observe.ts select) | \`$observed\` |" >>"$GITHUB_STEP_SUMMARY" || true
-            fi
-          fi
         else
           selected=$(sed -n 's/^domains=//p' <<<"$selection")
           # No domain to narrow to: reuse judges every domain.
@@ -629,7 +616,6 @@ printf '%s\n' \
   "base=$diff_base" \
   "dropped=$dropped" \
   "selected=$selected" \
-  "observed=$observed" \
   "planned_as=$event" >>"${GITHUB_OUTPUT:?}"
 [ -z "$files" ] || echo "files=$files" >>"$GITHUB_OUTPUT"
-echo "CI plan: planned_as=$event files=$count docs_only=$docs_only docs_pages=$docs_pages tests=$tests product=$product ui_pack=$ui_pack compose_scenes=$compose_scenes web_e2e=$web_e2e test_ops=$test_ops otel=$otel site=$site quickstart=$quickstart helm=$helm k8s=$k8s k8s_levels=$k8s_levels domains=$domains selected=${selected:--} observed=${observed:--}"
+echo "CI plan: planned_as=$event files=$count docs_only=$docs_only docs_pages=$docs_pages tests=$tests product=$product ui_pack=$ui_pack compose_scenes=$compose_scenes web_e2e=$web_e2e test_ops=$test_ops otel=$otel site=$site quickstart=$quickstart helm=$helm k8s=$k8s k8s_levels=$k8s_levels domains=$domains selected=${selected:--}"

@@ -246,6 +246,11 @@ const AUTOMATIC_MARKS = [
       "unblock_member",
     ],
   ],
+  [
+    "via",
+    "login_provider",
+    ["block_member", "disable_member", "enable_member", "unblock_member"],
+  ],
   ["via", "upgrade", ["set_primary_owner"]],
   [
     "reason_code",
@@ -279,6 +284,19 @@ const automatic = sql<boolean>`coalesce(${and(
     ),
   ),
 )}, false)`;
+
+// The first receipt of the request a receipt was written again for; null on
+// that one. The proxy holds a request for 75 seconds at most, so the minutes
+// only keep the read to a few rows of the session. In plain text, since a
+// select of one table drops the table from the columns given to it.
+const firstAsked = sql<string | null>`(
+  SELECT first.id FROM receipts AS first
+  WHERE first.owner_id = receipts.owner_id
+    AND first.target_ref ->> 'session_id' = receipts.target_ref ->> 'session_id'
+    AND first.result ->> 'exchange_id' = receipts.result ->> 'exchange_id'
+    AND first.created_at > receipts.created_at - interval '5 minutes'
+    AND (first.created_at, first.id) < (receipts.created_at, receipts.id)
+  ORDER BY first.created_at, first.id LIMIT 1)`;
 
 // What a filter keeps of each table, so a count reads the rows a page lists.
 function matching(ownerId: string, filter: AuditLogFilter, start: string) {
@@ -488,6 +506,13 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                       THEN nullif(${receipts.result} ->> 'name', '') END,
                     'outcome', ${receipts.result} ->> 'outcome') END`,
                 automatic,
+                cause: sql<AuditEvent["cause"] | null>`CASE
+                  WHEN ${automatic}
+                    AND ${receipts.result} ->> 'via' IN ('slack', 'login_provider')
+                  THEN jsonb_build_object(
+                    'kind', ${receipts.result} ->> 'via',
+                    'name', ${receipts.result} ->> 'provider_name') END`,
+                recheckOf: firstAsked,
               })
               .from(receipts)
               .where(
@@ -567,6 +592,8 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
               token_revocation: row.tokenRevocation,
             }),
             ...(row.automatic && { automatic: true as const }),
+            ...(row.cause && { cause: row.cause }),
+            ...(row.recheckOf !== null && { recheck_of: row.recheckOf }),
           };
         }),
       ].sort(newerFirst);

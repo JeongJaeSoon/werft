@@ -28,6 +28,10 @@ export const lookupSlackChannelsResponseSchema = z
               description:
                 "True for a channel Slack says is archived, so nothing can be posted there. Left out otherwise, and for a channel whose name is not told.",
             }),
+            deleted: z.boolean().optional().meta({
+              description:
+                "True for a connected public channel Slack no longer finds: it was deleted, and its binding is `gone` from now on. Left out otherwise, and whenever Slack could not be asked.",
+            }),
           })
           .strict(),
       )

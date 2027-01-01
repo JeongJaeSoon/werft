@@ -10,6 +10,7 @@ import {
 } from "@werft-ai/ui";
 import type { ReactNode } from "react";
 import { useAgentAction } from "../../components/agent-access.tsx";
+import { AllowRules } from "../../components/allow-rules.tsx";
 import { TAB_ROW, useActiveTabInView } from "../../components/tab-row.ts";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { AccessLog } from "../access-log.tsx";
@@ -57,6 +58,15 @@ export function InstructionsPage({ detail, manages }: PageProps) {
       </TabSection>
       <TabSection anchor="set-instr">
         <AgentInstructions detail={detail} />
+      </TabSection>
+      <TabSection anchor="set-allow-rules">
+        <AllowRules
+          place={{
+            kind: "agent",
+            id: detail.agent.id,
+            settingsId: detail.agent.active_settings_id,
+          }}
+        />
       </TabSection>
     </>
   );

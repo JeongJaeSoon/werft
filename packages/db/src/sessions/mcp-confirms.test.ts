@@ -2,10 +2,12 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { GOOGLE_DRIVE_MCP, type McpConfirmRequest } from "@werft-ai/contracts";
-import type {
-  Caller,
-  WorkerGateway,
-  WorkspaceMcpSessionState,
+import {
+  type Caller,
+  createMcpConnections,
+  type WorkerGateway,
+  type WorkspaceMcpEgressStore,
+  type WorkspaceMcpSessionState,
 } from "@werft-ai/platform";
 import { openTools } from "@werft-ai/platform/testing/session-tools";
 import { REDACTED, REPLACEMENT } from "@werft-ai/system";
@@ -82,6 +84,13 @@ beforeEach(async () => {
   member = await toldPerson(db, world, "member", "member");
   admin = await toldPerson(db, world, "member", "owner");
   connected = {};
+  const store: WorkspaceMcpEgressStore = {
+    sessionState: async ({ server }) =>
+      server !== SERVER ? null : { ...STATE_OF_SERVER, ...connected },
+    recordRefusal: async (record) => record.id,
+    noteTools: async () => {},
+    recordCall: async () => "recorded",
+  };
   gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]), {
     work: {
       ...createPostgresWorkerUnitOfWork(db),
@@ -95,15 +104,12 @@ beforeEach(async () => {
         store: createPostgresMcpConfirmStore(db),
         authorization: databasePolicy(db),
       },
-      store: {
-        sessionState: async ({ server }) =>
-          server !== SERVER ? null : { ...STATE_OF_SERVER, ...connected },
-        recordRefusal: async (record) => record.id,
-        noteTools: async () => {},
-        recordCall: async () => "recorded",
-      },
-      tools: openTools,
-      credentialFor: async () => ({ kind: "none" }) as never,
+      store,
+      connections: createMcpConnections({
+        facts: store,
+        tools: openTools,
+        credentialFor: async () => ({ kind: "none" }),
+      }),
     },
   });
 }, 60_000);
@@ -127,7 +133,8 @@ const STATE_OF_SERVER: WorkspaceMcpSessionState = {
   authKind: "none",
   agentConnection: null,
   personConnection: null,
-  audience: null,
+  place: null,
+  askedBy: null,
   tools: [`mcp__${SERVER}__${TOOL}`],
   toolBlocks: {},
   turnId: null,

@@ -52,6 +52,25 @@ describe(WERFT_PROGRESS_TOOL, () => {
     ] as never);
   });
 
+  test("the answer says when the step under way is to be written as done", async () => {
+    const { write } = world();
+    const answered = async (...states: string[]) => {
+      const { content } = await write({
+        steps: states.map((state) => ({ title: "a step", state })),
+      });
+      return (content as { text: string }[])[0]?.text;
+    };
+    const between = await answered("done", "now", "left");
+    expect(between).toContain("step 2 of 3");
+    expect(between).toContain("beside the first call of the next step");
+    const last = await answered("done", "done", "now");
+    expect(last).toContain("step 3 of 3");
+    expect(last).toContain("before you write your answer");
+    for (const states of [["done", "done"], ["now"]]) {
+      expect(await answered(...states)).toBe("The note is updated.");
+    }
+  });
+
   test("asked to tell the person now, it keeps the note alike", async () => {
     const { write, written } = world();
     await write({ steps: step("load test") });

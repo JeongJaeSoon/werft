@@ -274,6 +274,39 @@ docker_rules() {
   docker_refused "the workspace in the init container" "${i}.volumeMounts += [{\"name\": \"workspace\", \"mountPath\": \"/workspace\"}]"
   docker_refused "a second init env" "${i}.env += [{\"name\": \"HTTPS_PROXY\", \"value\": \"http://proxy:3128\"}]"
   docker_refused "an init sidecar" "${i}.restartPolicy = \"Always\""
+  docker_refused "a third container" ".spec.containers += [${i} | .name = \"extra\"]"
+  docker_refused "no docker container" "del(${d})"
+  # Without one of its own, the Pod's profile must not stand in for it.
+  docker_refused "no seccomp profile on the docker container" "del(${d}.securityContext.seccompProfile)"
+  docker_refused "another seccomp profile on the docker container" "${d}.securityContext.seccompProfile.type = \"RuntimeDefault\""
+  docker_refused "no seccomp profile on the worker container" "del(${w}.securityContext.seccompProfile)"
+  docker_refused "an unconfined worker container" "${w}.securityContext.seccompProfile.type = \"Unconfined\""
+}
+
+# pod_security_words: how this API server refuses a privileged worker Pod in a
+# namespace Pod Security enforces a level on, which the scheduler's Docker
+# check reads (docker-check.ts); and that one it only warns in takes the Pod.
+pod_security_words() {
+  local level said pod
+  pod='{"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "x"}, "spec": {"containers": [{"name": "worker", "image": "worker", "securityContext": {"privileged": true}}]}}'
+  for level in baseline restricted warn-only; do
+    kubectl create namespace "words-${level}"
+    if [ "$level" = warn-only ]; then
+      kubectl label namespace "words-${level}" pod-security.kubernetes.io/{warn,audit}=restricted
+      kubectl -n "words-${level}" create --dry-run=server -o name -f - <<<"$pod" ||
+        fail "a namespace that only warns refuses the privileged Pod"
+      continue
+    fi
+    kubectl label namespace "words-${level}" "pod-security.kubernetes.io/enforce=${level}"
+    if said="$(kubectl -n "words-${level}" create --dry-run=server -o name -f - <<<"$pod" 2>&1)"; then
+      fail "a namespace enforcing ${level} admits a privileged Pod"
+    fi
+    echo "${level}: ${said}"
+    if ! grep -qF 'violates PodSecurity' <<<"$said" ||
+      ! grep -qF 'must not set securityContext.privileged=true' <<<"$said"; then
+      fail "Pod Security refuses in other words than the Docker check reads"
+    fi
+  done
 }
 
 # docker_refused <what> <jq filter>, inside docker_rules: the filter's copy of

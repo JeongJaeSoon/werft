@@ -198,34 +198,18 @@ async function connects(
   ).outcome;
 }
 
-const byInvite = async () => (await invited())();
-/** Makes an invite for them; how they take it. */
-async function invited() {
-  const tokenHash = randomBytes(32);
-  const invites = createPostgresInviteStore(db);
-  await invites.createInvite({
+/** An invite for their address, which the next sign-in with it takes. */
+const invited = () =>
+  createPostgresInviteStore(db).createInvite({
     decision: allowFor(acting(admin)),
     actor: acting(admin),
     id: randomUUID(),
     email: address,
     role: "member",
-    tokenHash,
+    tokenHash: randomBytes(32),
     ttlMs: HOUR,
     receiptId: randomUUID(),
   });
-  return async () =>
-    invites.acceptInvite({
-      tokenHash,
-      account: {
-        kind: "existing",
-        userId: w.userId,
-        verifiedPasswordHash: (await person()).passwordHash ?? "",
-      },
-      session: session(),
-      receiptId: randomUUID(),
-      requestId: randomUUID(),
-    });
-}
 
 async function byOperatorLink() {
   const tokenHash = randomBytes(32);
@@ -269,7 +253,8 @@ async function byRecovery() {
     .update(memberships)
     .set({ disabledAt: null })
     .where(eq(memberships.userId, idOf(admin)));
-  keeper = w.member;
+  // The providers were connected by the one before, who goes on with them.
+  await primaryIs(keeper);
 }
 
 const rowOf = async (who: Caller = w.member) => {
@@ -459,7 +444,6 @@ const APART: Record<string, (at: At) => Promise<unknown>> = {
 };
 const BACK: Record<string, () => Promise<unknown>> = {
   "an owner turns them on": turnsOn,
-  "they take an invite": byInvite,
   "they use the server operator's link": byOperatorLink,
   "the server's operator recovers them as an owner": byRecovery,
 };
@@ -501,7 +485,7 @@ const STARTS: Record<string, (at: At) => Promise<unknown>> = {
 /** What may happen from then on, to accounts `e-1` to `e-3` at either. */
 type Step =
   | { do: "says" | "removes" | "connects" | "enters"; at: 0 | 1; id: string }
-  | { do: "off"; at: 0 | 1; id: string }
+  | { do: "off" | "invited"; at: 0 | 1; id: string }
   | { do: "renumbers"; at: 0 | 1; id: string; to: string }
   | {
       do:
@@ -539,6 +523,11 @@ const step: fc.Arbitrary<Step> = fc.oneof(
     }),
   },
   fc.record({ do: fc.constant("renumbers" as const), at, id, to: id }),
+  fc.record({
+    do: fc.constant("invited" as const),
+    at,
+    id: fc.constantFrom("e-0", "e-1"),
+  }),
   {
     weight: 4,
     arbitrary: fc.record({
@@ -652,7 +641,8 @@ describe("whoever came back apart from their company account", () => {
                       own.add(name(one.id));
                       reached.connected += 1;
                     }
-                  } else if (one.do === "enters") {
+                  } else if (one.do === "enters" || one.do === "invited") {
+                    if (one.do === "invited") await invited();
                     const said = service.as(one.id);
                     const came = await enters(service.issuer, said);
                     if (!own.has(name(one.id))) expect(came).not.toBe("in");
@@ -680,7 +670,9 @@ describe("whoever came back apart from their company account", () => {
             }
           },
         ),
-        { runs: RUNS, share: { nth, of: PARTS } },
+        // One case takes about a quarter of a second, and an order that goes
+        // wrong may come up once in a hundred: the daily job's 8 s runs 30.
+        { runs: RUNS, share: { nth, of: PARTS }, dailyTimeLimitMs: 60_000 },
       );
       expect(reached.connected).toBeGreaterThan(0);
       expect(reached.refused).toBeGreaterThan(0);
@@ -752,18 +744,19 @@ describe("whoever comes back apart from their company account", () => {
     expect(await accessOf(db, w.member)).toBe("disabled:login_provider");
   });
 
-  test("whoever has an account there that is on and has their address is taken by it as before", async () => {
+  test("whoever has an account there that is on signs in by its id as before, and by their address nowhere else", async () => {
     const [first, other] = [await serviceOf(BY_ID), await serviceOf(BY_ID)];
     await first.says("e-0");
     await press(true);
     expect(await press(false)).toBe("changed");
+    expect(await enters(other.issuer, other.as("e-1"))).toBe("address_held");
+    expect((await rowOf())?.toConnect).toBe(true);
+    expect(await enters(first.issuer, first.as("e-0"))).toBe("in");
     expect((await rowOf())?.toConnect).toBe(false);
-    expect(await enters(other.issuer, other.as("e-1"))).toBe("in");
   });
 
   test.each([
     ["an owner turns them on", () => press(true), turnsOn],
-    ["they take an invite", () => press(true), byInvite],
     [
       "they use the server operator's link",
       () =>
@@ -823,9 +816,8 @@ describe("whoever comes back apart from their company account", () => {
   test("an account found by their address while they were off is let go within a round of the news", async () => {
     const first = await serviceOf(BY_ID);
     await press(true);
-    const takes = await invited();
     await first.says("e-1");
-    await takes();
+    await byRecovery();
     expect(await accessOf(db, w.member)).toBe("in");
     await first.acts();
     await first.says("e-1", { active: false });
@@ -947,7 +939,9 @@ describe("whoever is in as what their provider said is forgotten", () => {
             : Reflect.get(target, name),
       });
       const who = { address, userId: w.userId };
-      expect(await addressGivenAway(between, who)).toBe(first.d.providerId);
+      expect(await addressGivenAway(between, who)).toEqual({
+        providerId: first.d.providerId,
+      });
       await first.deletes();
     }
     expect(reads).toBeGreaterThan(1);

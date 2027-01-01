@@ -1013,7 +1013,9 @@ describe("모델 호출 탭", () => {
       const none = [/호출이 없습니다/, /부른 일이 없습니다/, /^0(\.0)?%$/];
       if (late === "/summary") none.push(/^0$/);
       for (const words of none) {
-        expect(screen.queryAllByText(words).length).toBe(0);
+        expect(
+          within(screen.getByRole("main")).queryAllByText(words).length,
+        ).toBe(0);
         expect(figureTexts().filter((text) => words.test(text))).toEqual([]);
       }
     },

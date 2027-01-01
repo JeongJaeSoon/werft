@@ -114,13 +114,21 @@ beforeAll(async () => {
     `INSERT INTO sessions (id, owner_id, workspace_id, agent_release_id, repository_mode, created_by_user_id, ${SESSION_PIN_SQL_COLUMNS}) VALUES ($1, $2::text, $2::uuid, $3, 'none', $4, ${sessionPinSqlValues()})`,
     [sessionId, workspaceId, releaseId, starter],
   );
-  for (const payload of [
+  // A turn of the agent's own work, which the last refusal is on.
+  const { rows: turns } = await client.query<{ id: string }>(
+    `INSERT INTO turns (session_id, sequence, message, status, requester_kind, requester_id)
+     VALUES ($1, 2, 'look', 'failed', 'routine', $2) RETURNING id`,
+    [sessionId, randomUUID()],
+  );
+  for (const { turn, ...payload } of [
     // As an image before this one wrote it: the amount in the words too.
     {
       message: `This call's highest expected cost ($2.74) goes past what is left of the budget, so the model was not called`,
       reserve_cost_usd: COST,
     },
+    { message: "short", budget_line_percent: "80" },
     {
+      turn: turns[0]?.id,
       message: "short",
       budget_short: "true",
       reserve_cost_usd: COST,
@@ -128,9 +136,10 @@ beforeAll(async () => {
     },
   ]) {
     await client.query(
-      "INSERT INTO events (session_id, type, payload) VALUES ($1, 'error', $2::jsonb)",
+      "INSERT INTO events (session_id, turn_id, type, payload) VALUES ($1, $2, 'error', $3::jsonb)",
       [
         sessionId,
+        turn ?? null,
         JSON.stringify({
           code: "BUDGET_EXCEEDED",
           budget_owner: "agent",
@@ -216,11 +225,11 @@ const read = async (who: string, path: string) => {
 const errorOf = async (response: Response) =>
   response.status === 200 ? "" : response.clone().text();
 
-/** The stream's text up to the event `last` is in; its second error unless told. */
+/** The stream's text up to the event `last` is in; its third error unless told. */
 async function streamed(
   who: string,
   last = "event: error",
-  parts = 3,
+  parts = 4,
 ): Promise<string> {
   const response = await read(who, `/v1/sessions/${sessionId}/events`);
   const reader = response.body?.getReader();
@@ -251,7 +260,13 @@ test.each(readers)(
       reason: expect.any(String),
       budget_owner: "agent",
       budget_short: true,
-      ...(sees ? { budget_reserve_cost_usd: COST, budget_left_usd: LEFT } : {}),
+      ...(sees
+        ? {
+            budget_reserve_cost_usd: COST,
+            budget_left_usd: LEFT,
+            budget_line_percent: 80,
+          }
+        : {}),
     });
   },
 );
@@ -260,14 +275,15 @@ test.each(readers)(
   "%s reads its event stream, an event an older image wrote among them: amounts told is %p",
   async (who, sees) => {
     const text = await streamed(who);
-    expect(text.split("BUDGET_EXCEEDED")).toHaveLength(3);
+    expect(text.split("BUDGET_EXCEEDED")).toHaveLength(4);
     expect({
       cost: text.includes(COST),
       left: text.includes(LEFT),
       words: text.includes("$2.74"),
-    }).toEqual({ cost: sees, left: sees, words: sees });
+      shares: text.split("budget_line_percent").length - 1,
+    }).toEqual({ cost: sees, left: sees, words: sees, shares: sees ? 2 : 0 });
     // Said without them, a reader still tells it from a limit reached.
-    expect(text.split('"budget_short":"true"')).toHaveLength(sees ? 2 : 3);
+    expect(text.split('"budget_short":"true"')).toHaveLength(sees ? 2 : 4);
   },
 );
 
@@ -455,7 +471,9 @@ describe("the state of a person's own account", () => {
     return {
       turns: [
         await json(`/v1/sessions/${sessionId}/turns/1`),
-        (await json(`/v1/sessions/${sessionId}/turns`)).items[0],
+        (await json(`/v1/sessions/${sessionId}/turns`)).items.find(
+          ({ turn_id }: { turn_id: string }) => turn_id === "1",
+        ),
       ],
       unused: await json(`/v1/receipts/${unused}`),
       refused: await json(`/v1/receipts/${refused}`),

@@ -289,8 +289,9 @@ describe("에이전트 루틴 쪽", () => {
       await within(first).findByText(said);
       expect(second.querySelector("[data-slot=badge]")).toBeNull();
       expect(
+        // The sidebar's own read, for its count, names no agent.
         api.calls
-          .filter((call) => call.path === "/v1/task-proposals")
+          .filter((call) => call.path === "/v1/task-proposals" && call.search)
           .map((call) => call.search),
       ).toEqual([
         `?agent_id=${AGENT_ID}&limit=50`,
@@ -299,7 +300,7 @@ describe("에이전트 루틴 쪽", () => {
     });
   }
 
-  test("a reader sees every routine and where it reports by channel id, and no way to make one", async () => {
+  test("a reader sees every routine, and one whose channel the server does not name to them as in a Slack channel, with no id, and no way to make one", async () => {
     const mine = routine({ name: "내 것", created_by_user_id: USER_ID });
     const theirs = routine({ name: "남의 것" });
     renderAt(TAB, {
@@ -309,8 +310,21 @@ describe("에이전트 루틴 쪽", () => {
     });
     const [first] = (await bodyRows(await table(), 2)) as [HTMLElement];
     expect(screen.queryByRole("button", { name: "새 루틴" })).toBeNull();
-    // Channel names are the managers' to read: the id stands in.
-    expect(first.textContent).toContain("C0DEPLOY, 회차마다 새 스레드");
+    expect(first.textContent).toContain("Slack 채널, 회차마다 새 스레드");
+    expect(document.body.textContent).not.toContain("C0DEPLOY");
+  });
+
+  test("a reader the server names the channel to sees the name", async () => {
+    renderAt(TAB, {
+      ...agentServer({ actions: [] }).routes,
+      ...managerRoutes,
+      ...memberRoutes,
+      [`GET ${LIST}`]: () => listed([routine({ name: "남의 것" })]),
+    });
+    const [first] = (await bodyRows(await table(), 1)) as [HTMLElement];
+    await waitFor(() =>
+      expect(first.textContent).toContain("#deploys, 회차마다 새 스레드"),
+    );
   });
 
   test.each([

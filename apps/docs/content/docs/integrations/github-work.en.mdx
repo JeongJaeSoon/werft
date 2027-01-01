@@ -108,10 +108,10 @@ A pull request opens only from a branch the session pushed. If another commit ar
 Merging a PR, closing one the session did not open, approving a review and running a workflow are decided by the session's [permission mode](/agents/permissions).
 
 <Callout type="warn" title="In `auto`, a merge or close you asked for can run without asking again">
-  In `auto`, on Claude models, the engine's classifier decides by whether a person asked in the conversation. For a repository where a person must look first, turn **Merge PRs** off or require a review with a GitHub ruleset.
+  In `auto`, on Claude models, the engine's classifier decides by its [default rules](/agents/permissions#auto-blocks). For a repository where a person must look first, turn **Merge PRs** off or require a review with a GitHub ruleset.
 </Callout>
 
-In `default` (other models) a person has to approve on a card. The card for merging a pull request or closing one shows the repository, its number and title, and who opened it. The approval is for that one call, and **Allow for session** is not offered. The [receipts](/integrations/github-work#receipts) keep who asked and who approved.
+In `default` (other models) a person has to approve on a card. The card for merging a pull request or closing one shows the repository, its number and title, and who opened it. The approval is for that one call, and **Always allow in this session** is not offered. The [receipts](/integrations/github-work#receipts) keep who asked and who approved.
 
 If an approved call is refused with `approval_missing` or `approval_changed`, someone who can approve now approves it again. With `approval_unconfirmed`, a person does it on GitHub. A call whose repository, number or similar value would be masked on the card is refused without a card, and a person does that on GitHub too.
 

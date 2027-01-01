@@ -15,7 +15,11 @@ import {
 } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions, turns } from "../schema.ts";
-import { cancelTurnsOfWait, personWaitsOnTurn } from "../sessions/index.ts";
+import {
+  cancelTurnsOfWait,
+  isPullRequestRow,
+  personWaitsOnTurn,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { armingWith, type WaitArmParts } from "./wait-arm.ts";
 import { isSessionWait, recordOf, type WaitRow } from "./wait-store.ts";
@@ -69,10 +73,12 @@ async function wasWorkHere(
 ): Promise<boolean> {
   const [row] = rowsOf<{ had: boolean }>(
     await tx.execute(sql`
-      SELECT EXISTS (SELECT 1 FROM pull_requests p
+      SELECT EXISTS (SELECT 1 FROM session_outcomes p
         JOIN sessions s ON s.id = p.session_id
         JOIN receipts r ON r.id = p.receipt_id
-        WHERE p.repository_id = ${repositoryId} AND p.number = ${number}
+        WHERE ${isPullRequestRow(sql`p.type`)}
+          AND p.repository_id = ${repositoryId}
+          AND p.external_id = ${String(number)}
           AND s.workspace_id = ${workspaceId}::uuid
           AND r.operation = 'open_pull_request'
           AND r.result ->> 'created' = 'true')

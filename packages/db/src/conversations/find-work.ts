@@ -208,6 +208,15 @@ const failedCallsOf = (s: SessionAlias, stands: (turn: SQL) => SQL) =>
         AND (ct.id IS NULL OR ${stands(sql`ct`)})
       GROUP BY 1) failed)`;
 
+const unfinished = (s: SessionAlias) =>
+  sql`${s}.status IN (${sqlLiterals([...IN_FLIGHT_STATUSES, "queued"])})`;
+const atWork = (s: SessionAlias) => sql`(${unfinished(s)}
+  AND ${s}.admission_state NOT IN ('recovery_required', 'paused'))`;
+
+/** Whether the session `sessions` runs, waits to, or waits for a person. */
+export const taskGoesOn = (db: Database) =>
+  sql`(${waitsForPerson(db)} OR ${atWork(sessionAlias("sessions"))})`;
+
 /** The task sessions of the agent the place may be told of, as `WorkRow`s. */
 function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
   const s = sessionAlias("sessions");
@@ -253,14 +262,11 @@ function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
         CASE WHEN ${notPosted} THEN ended.id ELSE done.id END)`;
   const failed = sql`(${s}.admission_state = 'recovery_required'
     OR ${s}.status = 'failed' OR ended.status IN ('failed', 'outcome_unknown'))`;
-  const unfinished = sql`${s}.status IN (${sqlLiterals([...IN_FLIGHT_STATUSES, "queued"])})`;
   // An answer given stays given, whatever held the session after it.
   const state = sql`CASE
     WHEN ${waitsForPerson(db)} THEN 'waits_for_a_person'
-    WHEN ${unfinished}
-      AND ${s}.admission_state NOT IN ('recovery_required', 'paused')
-      THEN 'in_progress'
-    WHEN NOT ${unfinished} AND (ended.status = 'completed' OR ${notPosted})
+    WHEN ${atWork(s)} THEN 'in_progress'
+    WHEN NOT ${unfinished(s)} AND (ended.status = 'completed' OR ${notPosted})
       THEN 'finished'
     WHEN ${failed} THEN 'failed'
     ELSE 'stopped' END`;

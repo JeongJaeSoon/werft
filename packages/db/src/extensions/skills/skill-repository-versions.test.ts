@@ -723,11 +723,9 @@ describe("the switch", () => {
   test("an upload of skills is refused while the repository's skills:skills holds the engine's name", async () => {
     const ws = await registered([entry("skills/skills")]);
     await client.query(
-      `INSERT INTO skill_git_sources (workspace_id, name, connection_id, installation_id,
-         access, repository_id, repository, path, ref, sync_enabled, repository_source_id, created_by)
-       VALUES ($1, 'skills:skills', $2, 40, 'public', 7, 'anthropics/skills', 'skills/skills',
-         'main', false, $3, $4)`,
-      [ws.workspaceId, ws.connectionId, ws.id, ws.owner.userId],
+      `INSERT INTO skill_git_sources (workspace_id, name, path, sync_enabled, repository_source_id, created_by)
+       VALUES ($1, 'skills:skills', 'skills/skills', false, $2, $3)`,
+      [ws.workspaceId, ws.id, ws.owner.userId],
     );
     const uploads = createExtensionBundleService({
       store: createPostgresExtensionBundleStore(db),
@@ -778,13 +776,7 @@ describe("a version a check writes", () => {
     ).toMatchObject([
       {
         name: "skills:pdf",
-        connectionId: ws.connectionId,
-        installationId: 40,
-        access: "public",
-        repositoryId: 7,
-        repository: "anthropics/skills",
         path: "skills/pdf",
-        ref: "main",
         syncEnabled: false,
         autoApprove: "off",
         repositorySourceId: ws.id,

@@ -37,10 +37,13 @@ import {
   createTurnPeople,
   docsSearchTool,
   type FOLLOW_UP_WAKING,
+  onPersonsClock,
   readSkillTool,
   type ThreadPostTexts,
   turnChannelSharingNow,
   turnToolOf,
+  type WerftMcpTool,
+  workRunningInTurn,
   workToldInTurn,
 } from "@werft-ai/platform";
 import { installedWerftDocs } from "../api/werft-docs.ts";
@@ -50,7 +53,6 @@ import { wireConversationHandoffs } from "./handoffs.ts";
 import { wireScheduledWorkTool } from "./scheduled-work-tool.ts";
 import {
   type SlackTimeZoneDeps,
-  slackTimeZoneOf,
   turnClockNotes,
   waitAskerTimeZoneOf,
 } from "./slack-time-zone.ts";
@@ -158,8 +160,9 @@ export function wireConversationReads(
   const workspaceMcp = createPostgresAgentWorkspaceMcpStore(deps.db);
   const sharingOf = turnChannelSharingNow(asks);
   const budgets = createPostgresAgentBudgetStore(deps.db);
-  const timeZoneOf = slackTimeZoneOf(deps);
   const clock = turnClockNotes(deps);
+  const timeZoneOf = ({ turnId }: ConversationToolTurn) =>
+    clock.zoneOfConversation(turnId);
   const people = createTurnPeople(deps);
   const readTools = createConversationReadTools({
     store,
@@ -177,9 +180,13 @@ export function wireConversationReads(
     sharingOf,
   });
   type Call = { turn: ConversationToolTurn; requestId: string };
+  const onTheirClock = (tool: WerftMcpTool<Call>) =>
+    onPersonsClock(tool, ({ turn }) => clock.zoneOfConversation(turn.turnId));
   const everyTurn = [
-    conversationWorkTool({ ...deps.work, turns: store, people }),
-    conversationStatusTool({ ...deps.status, turns: store, people }),
+    onTheirClock(conversationWorkTool({ ...deps.work, turns: store, people })),
+    onTheirClock(
+      conversationStatusTool({ ...deps.status, turns: store, people }),
+    ),
     docsSearchTool(
       { version: deps.status.version },
       installedWerftDocs(),
@@ -202,13 +209,14 @@ export function wireConversationReads(
     turns: store,
     people,
     told: workToldInTurn({ ...deps.work, turns: store, people }),
+    goesOn: workRunningInTurn({ ...deps.work, turns: store, people }),
     askerOf: scheduledWork.personOf,
   });
   const handoffs = wireConversationHandoffs({
     turns: store,
     agents: deps.agents,
     // Only a turn a person's message asked for carries the last two.
-    others: [...everyTurn, scheduledWork.tool, stopWork],
+    others: [...everyTurn, scheduledWork.tool, onTheirClock(stopWork)],
     channelReads: deps.channels,
     sharingOf,
     slack: deps,

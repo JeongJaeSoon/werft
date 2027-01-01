@@ -112,7 +112,7 @@ scheduler が worker コンテナを作るときに読みます。user、パス�
 | `WORKER_PIDS_LIMIT` | `512` | worker 一つが起動できる PID の数。worker ログの `worker.git.short_of_resources` で `processes_refused` が 1 以上なら、この値に達しているので上げる |
 | `EXECUTION_DOCKER_USER` | `1000:1000` | 数値 `uid[:gid]`（`0` 禁止、`/workspace` 所有者と一致） |
 | `EXECUTION_DOCKER_HOME_DIR` | `/home/worker` | tmpfs HOME の絶対パス |
-| `EXECUTION_DOCKER_WORKSPACE_DIR` | `/workspace` | セッション volume マウント先（worker へは `WORKER_WORKSPACE_DIR`） |
+| `EXECUTION_DOCKER_WORKSPACE_DIR` | `/workspace` | セッション volume マウント先（worker へは `WORKER_WORKSPACE_DIR`）。このパスや HOME が長いと、上限まで書いた[オートモードの許可ルール](/agents/permissions#allow-rules)が入りきらないことがある。worker ログの `worker.allow_rules.left_out` の `left_out` が、適用されなかったルールの数。ルールより先に非公開リポジトリの名前が外れ、外れたリポジトリをオートモードは公開リポジトリとみなす。その数は `worker.private_repositories.left_out` に残る |
 | `EXECUTION_DOCKER_TMPFS_SIZE_MB` | `256` | HOME と `/tmp` 各 tmpfs のサイズ（MiB） |
 | `EXECUTION_NETWORK_LIMIT` | なし | Docker daemon 一つに同時に置く worker ネットワークの数 |
 | `EXECUTION_DOCKER_COMMAND` | なし | テスト用の entrypoint 上書きコマンド |
@@ -194,6 +194,7 @@ Werft が自分で遮断するのは、自身の構成要素のアドレスだ�
 | `EXECUTION_K8S_DOCKER_IMAGE` | なし | docker 枠のイメージ、`<image>@sha256:<digest>`（values `worker.vm.docker.image`） |
 | `EXECUTION_K8S_DOCKER_START_CONFIGMAP` | なし | docker 枠の起動スクリプトの ConfigMap 名。chart が内容の hash を入れて名付ける。変わると動いている docker Pod を置き換える |
 | `EXECUTION_K8S_DOCKER_POLICY_DIGEST` | なし | chart が描いた docker の拒否規則の hash。変わると動いている docker Pod を置き換える |
+| `EXECUTION_K8S_DOCKER_GATE_TARGETS` | なし | [Docker の確認](/run-server/self-hosting/kubernetes#docker-gate)が、届いてはならないと試すこのインストールの Service（`<名前>=<Service>:<ポート>`、空白区切り）。chart だけが入れる |
 | `EXECUTION_K8S_DOCKER_DISK_MB` | `8192` | docker ディスクの大きさ（MiB、values `worker.vm.docker.diskMb`） |
 | `EXECUTION_K8S_DOCKER_STORAGE_CLASS` | クラスタの既定 | docker ディスクの StorageClass |
 | `EXECUTION_K8S_DOCKER_MEMORY_MB` | `2048` | docker 枠の memory requests・limits（MiB） |
@@ -341,7 +342,7 @@ usage がない応答や途中で切れた応答は、多めに見積もって `
 | `CONVERSATION_TOPICS_DIR` | 応答サーバー | `/conversation` | トピック別一時ディレクトリ tmpfs パス（必須） |
 | `CONVERSATION_STATUS_FILE` | 応答サーバー | `/tmp/conversation-runtime-status.json` | healthcheck 状態ファイル（`200` 秒超で unhealthy） |
 
-様子のおかしい応答サーバーは、オーナーがコンソールの応答サーバー画面（`/conversation-runtimes`）で接続を切ります。処理中のターンは中断し、まだ返信していないメンションと DM はもう一度試します。
+様子のおかしい応答サーバーは、オーナーがコンソールの応答サーバー画面（`/settings/workspace/conversation-runtimes`）で接続を切ります。処理中のターンは中断し、まだ返信していないメンションと DM はもう一度試します。
 
 1. 行の状態が「応答なし」かどうか、最後に要求した日時がいつかを確認します。
 2. その行で **接続を解除** を押します。誰が切ったかは監査記録に残ります。

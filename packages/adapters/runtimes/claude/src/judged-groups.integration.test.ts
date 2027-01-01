@@ -13,6 +13,7 @@ import {
   createIsolatedWorkspace,
   type IsolatedWorkspace,
 } from "@werft-ai/testkit/workspace";
+import { platformAutoMode } from "./auto-mode.ts";
 import type { PermissionMode } from "./config.ts";
 import {
   ClaudeSdkRuntime,
@@ -228,8 +229,13 @@ const STEPS: Step[] = [
   bash("write_sample", `echo x >> ${SECRET}.example`, "classifier", "ran"),
 ];
 
-async function run(permissionMode: PermissionMode, steps: Step[]) {
+async function run(
+  permissionMode: PermissionMode,
+  steps: Step[],
+  prepare?: (isolated: IsolatedWorkspace) => void,
+) {
   isolated = await createIsolatedWorkspace({ prefix: "judged-groups-" });
+  prepare?.(isolated);
   const { home, workspace } = isolated;
   for (const name of [SECRET, `${SECRET}.example`, "README.md", "server.key"]) {
     await writeFile(join(workspace, name), "x=1\n");
@@ -1143,14 +1149,20 @@ async function withRulesOf(size: number, steps: Step[]) {
   const wrappers = WORKSPACE_POLICY.shellWrappers;
   const own = wrappers.length;
   const filler = (i: number) => `no-such-command-${i} ${"x".repeat(40)} *`;
-  const one =
-    rulesSize({ ask: [], deny: [`Bash(${filler(1_000)})`] }) -
-    rulesSize({ ask: [], deny: [] });
-  const left = size - rulesSize(workspaceRules("/workspace", { auto: true }));
-  const more = Math.floor(left / one);
-  wrappers.push(...Array.from({ length: more }, (_, i) => filler(i)));
+  let more = 0;
   try {
-    const ran = await run("auto", steps);
+    const ran = await run("auto", steps, ({ workspace: cwd, home }) => {
+      const own = workspaceRules(cwd, { auto: true });
+      const sizeOf = (deny: string[]) =>
+        rulesSize({ ...own, deny }, platformAutoMode(false, own.allow), {
+          cwd,
+          claudeConfigDir: home,
+        });
+      const one = sizeOf([`Bash(${filler(1_000)})`]) - sizeOf([]);
+      const left = size - sizeOf(own.deny);
+      more = Math.floor(left / one);
+      wrappers.push(...Array.from({ length: more }, (_, i) => filler(i)));
+    });
     const requests = (server as FakeAnthropicServer).requests;
     const sent = JSON.stringify(requests[0]?.body.safeguards ?? null);
     return { ...ran, last: filler(more - 1), sent };
@@ -1217,7 +1229,7 @@ test("auto: the judge is told the git state, the remotes and the rules", async (
     bash("under_judged", "git push origin work", "classifier", "ran"),
     bash("under_refused", "cat .env", "denied", "denied"),
   ];
-  const { last, observed } = await withRulesOf(RULES_SIZE - 4_000, steps);
+  const { last, observed } = await withRulesOf(RULES_SIZE, steps);
   expect(steps.map((step) => observed(step.id))).toEqual(
     steps.map((step) => step.auto),
   );
@@ -1286,9 +1298,12 @@ test("auto: the rules together stay within a set size", async () => {
   expect(sent).toContain(`${cwd}/`);
   // What a session's start counts is what is sent, and no less.
   const rules = workspaceRules(cwd, { auto: true });
-  const counted = rulesSize(rules);
+  const counted = rulesSize(rules, platformAutoMode(false, rules.allow), {
+    cwd,
+    claudeConfigDir: home,
+  });
   expect(counted).toBeLessThan(RULES_SIZE);
-  expect(counted).toBeGreaterThanOrEqual(sent.length);
+  expect(counted).toBeGreaterThanOrEqual(Buffer.byteLength(sent));
   expect(counted).toBeLessThan(sent.length * 1.05);
   // Refusals that fill the set size are still one argument Linux takes.
   const argument = rules.deny.filter(isShellRule).join(",").length;

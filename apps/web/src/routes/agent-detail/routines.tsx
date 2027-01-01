@@ -33,7 +33,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { Plus } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { shownOnly } from "../../api/conversation-lists.ts";
 import { scopedKey } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
@@ -247,7 +247,6 @@ export function RoutinesTab({
   const rows = list.data?.items ?? [];
   const channelOf = useChannelNames(
     agentId,
-    manages,
     rows.map((row) => row.channel_id),
   );
   const openOf = useOpenProposals(
@@ -362,33 +361,29 @@ function useOpenProposals(agentId: string, enabled: boolean) {
   return (routineId: string) => open.data?.get(routineId) ?? 0;
 }
 
-/** The channel as the reader is told it; its id until then, null withheld. */
+/**
+ * The channel as the server tells this reader of it, null being one withheld.
+ * Never its id: that says nothing to a person.
+ */
 export function useChannelNames(
   agentId: string,
-  manages: boolean,
   ids: readonly (string | null)[],
 ) {
   const { t } = useI18n();
   const channels = useSlackChannelNames(
     agentId,
     ids.filter((id) => id !== null),
-    manages,
   );
   return (id: string | null) =>
     id === null
       ? t("slack.privateChannel")
-      : (lookedUpText(t, channels.data?.items, id) ?? id);
+      : (lookedUpText(t, channels.data?.items, id) ??
+        t("agent.conversations.place.channel"));
 }
 
 export function placeText(t: Translate, channel: string, row: Routine) {
   if (row.kind === "look_around") {
-    return t("agent.routines.place.lookAround", {
-      // Its own id is all there is for a reader not told the channel's name.
-      channel:
-        channel === row.channel_id
-          ? t("agent.conversations.place.channel")
-          : channel,
-    });
+    return t("agent.routines.place.lookAround", { channel });
   }
   return row.thread_ts === null
     ? t("agent.routines.place.channel", { channel })
@@ -505,21 +500,19 @@ function RoutineTable({
               >
                 <TableCell
                   summary={
-                    <>
-                      <TableFacts
-                        facts={[
-                          <StateText key="state" row={row} />,
-                          kindText(t, row.kind),
-                          schedule,
-                          place,
-                        ]}
-                      />
-                      {next ? (
-                        <>
-                          {column.next} {next}
-                        </>
-                      ) : null}
-                    </>
+                    <TableFacts
+                      facts={[
+                        <StateText key="state" row={row} />,
+                        next ? (
+                          <Fragment key="next">
+                            {column.next} {next}
+                          </Fragment>
+                        ) : null,
+                        schedule,
+                        kindText(t, row.kind),
+                        place,
+                      ]}
+                    />
                   }
                 >
                   <span className="flex min-w-0 items-center gap-2">

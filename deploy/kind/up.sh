@@ -7,8 +7,6 @@
 #   deploy/kind/up.sh        create (or reuse) the cluster and registry, build,
 #                            push, install, check
 #   deploy/kind/up.sh down   delete the cluster and the registry container
-#                            (with CLUSTER_PROVIDER=orbstack, NAMESPACE and
-#                            its default worker namespace alone)
 #
 # Images go through a registry container connected to the kind network (the
 # kind + registry:2 pattern), so they have the digests the chart requires.
@@ -28,14 +26,10 @@
 # placeholder or the ANTHROPIC_API_KEY, and the fake GitHub App's key. They
 # travel on stdin alone: never printed, never in an argument.
 #
-# CLUSTER_PROVIDER=orbstack uses OrbStack's built-in cluster (`orb start k8s`)
-# instead of kind: it shares the Docker engine, so the images are built
-# locally and referenced by their local digest, with no registry container.
-# `down` then deletes only NAMESPACE and NAMESPACE-workers; the cluster stays
-# as OrbStack keeps it.
-# STATE_DIR defaults to ~/.cache/werft/orbstack/<namespace>.
-# The images are tagged IMAGE_TAG (default kind-dev), apart from the tags
-# the compose stacks give the same repositories.
+# CLUSTER_PROVIDER=k3s uses the k3s already running on this machine
+# (deploy/kata-check/install.sh), read from K3S_KUBECONFIG. The images go
+# through the same registry container, which k3s's containerd reads at
+# localhost over plain HTTP. `down` removes the registry container alone.
 #
 # EXTRA_VALUES names one more values file, laid over all the others (for example
 # fewer replicas on a laptop).
@@ -82,44 +76,28 @@ CLUSTER_PROVIDER="${CLUSTER_PROVIDER:-kind}"
 REGISTRY_IMAGE="${REGISTRY_IMAGE:-registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373}"
 
 case "$CLUSTER_PROVIDER" in
-  kind | orbstack) ;;
-  *) echo "CLUSTER_PROVIDER must be kind or orbstack, not '${CLUSTER_PROVIDER}'" >&2; exit 1 ;;
+  kind | k3s) ;;
+  *) echo "CLUSTER_PROVIDER must be kind or k3s, not '${CLUSTER_PROVIDER}'" >&2; exit 1 ;;
 esac
-# It names the one namespace `down` deletes, and a path below.
 if ! [[ "$NAMESPACE" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]]; then
   echo "NAMESPACE must be a Kubernetes namespace name, not '${NAMESPACE}'" >&2
   exit 1
 fi
-# Per user, not a shared /tmp path another user could create first. The
-# OrbStack cluster is shared, so there it is per namespace, and never the
-# kind cluster's: its kubeconfig would point a later kind run at OrbStack.
-if [ "$CLUSTER_PROVIDER" = orbstack ]; then
-  STATE_DIR="${STATE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/werft/orbstack/${NAMESPACE}}"
-else
-  STATE_DIR="${STATE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/werft/kind/${CLUSTER_NAME}}"
-fi
+# Per user, not a shared /tmp path another user could create first.
+STATE_DIR="${STATE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/werft/kind/${CLUSTER_NAME}}"
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 export KUBECONFIG="${STATE_DIR}/kubeconfig"
 mkdir -p "$STATE_DIR"
 chmod 700 "$STATE_DIR"
 
-if [ "$CLUSTER_PROVIDER" = orbstack ]; then
-  # OrbStack writes its context to the default kubeconfig.
-  env -u KUBECONFIG kubectl config view --raw --minify --context orbstack >"$KUBECONFIG"
-  chmod 600 "$KUBECONFIG"
-  if [ "${1:-}" = down ]; then
-    kubectl delete namespace "$NAMESPACE" --ignore-not-found --wait
-    # The chart's default worker namespace, kept by helm on uninstall.
-    workers="${NAMESPACE}-workers"
-    workers="${workers:0:63}"
-    kubectl delete namespace "${workers%-}" --ignore-not-found --wait
-    exit 0
-  fi
+if [ "$CLUSTER_PROVIDER" = k3s ] && [ "${1:-}" != down ]; then
+  (umask 077 && cp "${K3S_KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}" "$KUBECONFIG")
 fi
 
 if [ "${1:-}" = down ]; then
-  kind delete cluster --name "$CLUSTER_NAME" --kubeconfig "$KUBECONFIG"
+  [ "$CLUSTER_PROVIDER" != kind ] ||
+    kind delete cluster --name "$CLUSTER_NAME" --kubeconfig "$KUBECONFIG"
   docker rm -f "$REGISTRY_NAME" >/dev/null 2>&1 || true
   exit 0
 fi
@@ -133,8 +111,8 @@ if ! [[ "$KIND_WORKERS" =~ ^([0-9]|1[0-9]|20)$ ]]; then
   echo "KIND_WORKERS must be a whole number from 0 to 20, not '${KIND_WORKERS}'" >&2
   exit 1
 fi
-if [ "$CLUSTER_PROVIDER" = orbstack ] && [ "$KIND_WORKERS" != 0 ]; then
-  echo "KIND_WORKERS needs CLUSTER_PROVIDER=kind: OrbStack's cluster has one node" >&2
+if [ "$CLUSTER_PROVIDER" != kind ] && [ "$KIND_WORKERS" != 0 ]; then
+  echo "KIND_WORKERS needs CLUSTER_PROVIDER=kind: the nodes of another cluster are not up.sh's" >&2
   exit 1
 fi
 # The api's and the scheduler's parser takes the same range.
@@ -142,22 +120,16 @@ if [ -n "${KIND_SLOTS:-}" ] && ! [[ "$KIND_SLOTS" =~ ^(0|[1-9][0-9]{0,3}|10000)$
   echo "KIND_SLOTS must be a whole number from 0 to 10000, not '${KIND_SLOTS}'" >&2
   exit 1
 fi
-if [ "$CLUSTER_PROVIDER" = kind ]; then
 if [ -z "$(docker ps -q --filter "name=^${REGISTRY_NAME}$")" ]; then
   docker run -d --restart=always -p "127.0.0.1:${REGISTRY_PORT}:5000" \
     --network bridge --name "$REGISTRY_NAME" "$REGISTRY_IMAGE" >/dev/null
 fi
-fi
 
 image_repo="localhost:${REGISTRY_PORT}/werft"
-[ "$CLUSTER_PROVIDER" = kind ] || image_repo="werft"
 # Builds one app image and prints the digest the chart pins it by: the
-# registry's after a push on kind; on OrbStack, whose cluster pulls from the
-# Docker engine's own store, the manifest digest the containerd image store
-# gives a local build.
+# registry's after a push.
 publish() {
   local ref="${image_repo}-$1:dev"
-  [ "$CLUSTER_PROVIDER" = kind ] || ref="${image_repo}-$1:${IMAGE_TAG:-kind-dev}"
   # The control host's fake-git runs testkit from this image, so a stack takes
   # its `local` target.
   local target=()
@@ -171,17 +143,6 @@ publish() {
     ${APT_UPGRADE_KEY:+--build-arg "APT_UPGRADE_KEY=$APT_UPGRADE_KEY"} \
     ${IMAGE_CACHE_ARCH:+--cache-from "type=gha,scope=images-$1-${IMAGE_CACHE_ARCH}"} \
     "$root" >/dev/null || return
-  if [ "$CLUSTER_PROVIDER" = orbstack ]; then
-    local digest
-    digest="$(docker images --digests --format '{{.Digest}}' "$ref")"
-    # The classic image store has no digest for an image never pushed.
-    if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-      echo "no manifest digest for ${ref} ('${digest}'): the Docker engine must use the containerd image store" >&2
-      return 1
-    fi
-    echo "$digest"
-    return
-  fi
   docker push -q "$ref" >/dev/null || return
   docker inspect --format '{{index .RepoDigests 0}}' "$ref" | sed 's/.*@//'
 }
@@ -230,6 +191,8 @@ if [ "$(grep -c . <<<"$kind_nodes")" != $((KIND_WORKERS + 1)) ]; then
 fi
 # Pods pull localhost:<port>/... from the registry container by its name.
 for node in $kind_nodes; do
+  # This kind uses IPv4 only.
+  docker exec "$node" sysctl -q -w net.ipv6.conf.default.disable_ipv6=1
   dir="/etc/containerd/certs.d/localhost:${REGISTRY_PORT}"
   docker exec "$node" mkdir -p "$dir"
   printf '[host."http://%s:5000"]\n' "$REGISTRY_NAME" | docker exec -i "$node" cp /dev/stdin "$dir/hosts.toml"

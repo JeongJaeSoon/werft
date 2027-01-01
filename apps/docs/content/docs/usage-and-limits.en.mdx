@@ -7,7 +7,7 @@ A new agent runs only after an owner sets its **monthly budget**. To keep one se
 
 | What to check | Console path | Who can view |
 | --- | --- | --- |
-| Agent monthly budget | **Manage agents** › agent name › **Budget** (`/agents/<agent id>?tab=budget`) | Owners set it; owners and the agent's managers and team members can view it |
+| Agent monthly budget | **Agents** › the gear at the end of the agent's row › **Budget** (`/agents/<agent id>?tab=budget`) | Owners set it; owners and the agent's managers and team members can view it |
 | Session rules | **Workspace settings** › **Runtime** › **Session rules** (`/settings/workspace/limits`) | Owners only |
 | Cost | **Usage** › **Cost** (`/operations/usage`) | Members see their own; owners see the whole workspace too |
 | Each call to a model | **Usage** › **Model calls** (`/operations/model-calls`) | Members see their own; an agent's managers and team members also see the agents they are responsible for; owners see the whole workspace too. Nobody is shown the calls of a session or channel they cannot open |
@@ -33,7 +33,7 @@ It applies from the next model call. API keys cannot read or change it. Moving t
 | 80% | Work the agent starts itself: routines, tracked work, first introductions in a channel, and judging messages that do not mention it |
 | 100% | Everything, until the 1st of next month or until an owner raises the budget |
 
-When what is left is too little for one call, the agent stops before 100% too. When other work holds the budget, work a person is waiting on waits up to 4 minutes, and other work and answers in conversations up to 2 minutes, and then go on. If that is not enough, the answer is "Other work this agent is doing is holding what is left of its budget for this month, so the model could not be called. Try again once that work ends."
+When what is left is too little for one call, the agent stops before 100% too. People who can see the budget are told the amount left: up to 80% of the monthly budget for the agent's own work, and up to the whole budget for work a person asked for. What is spent and what running calls hold are already taken off. When other work holds the budget, work a person is waiting on waits up to 4 minutes, and other work and answers in conversations up to 2 minutes, and then go on. If that is not enough, the answer is "Other work this agent is doing is holding what is left of its budget for this month, so the model could not be called. Try again once that work ends."
 
 ### What counts against the budget
 
@@ -93,7 +93,7 @@ See how many sessions are running, waiting for an answer or idle, and click a nu
 
 ### Cost
 
-Pick a period and split the cost by agent, model, person or team. Owners can choose **Whole workspace**, and only owners see who spent how much. An agent's managers and team members see that agent's cost under **Manage agents**. When the responsible team changes, the old team keeps seeing what came before and the new team sees what comes after.
+Pick a period and split the cost by agent, model, person or team. Owners can choose **Whole workspace**, and only owners see who spent how much. An agent's managers and team members see that agent's cost under **Agents**. When the responsible team changes, the old team keeps seeing what came before and the new team sees what comes after.
 
 **Cost unknown** means there were only calls to models without a known price. Hatching marks a period not fully reported yet. The cost per merged pull request is under [Achievements](/achievements#cost-per-merged-pull-request).
 

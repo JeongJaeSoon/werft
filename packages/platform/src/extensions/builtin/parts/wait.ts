@@ -29,6 +29,7 @@ import type {
 } from "../../../waits/ports/wait-arm-store.ts";
 import {
   errorResult,
+  type WerftMcpCall,
   type WerftMcpPart,
   type WerftMcpToolResult,
   werftTool,
@@ -156,7 +157,7 @@ const timeInput = z
       .max(TASK_INTERPRETATION_TEXT_MAX)
       .optional()
       .describe(
-        "What to look at then and what to do about it, in your own words. You read it again then. Required unless `cancel` is true.",
+        "What the person asked you to do then, in your own words, and no more than they asked. You read it again then. Required unless `cancel` is true.",
       ),
     cancel: z
       .boolean()
@@ -181,8 +182,8 @@ const timeInput = z
 
 const TIME_DESCRIPTION = [
   "Has this session look at something again once, at a later time a person asked for. Werft keeps the time and starts a new turn here then, though this session's workspace has shut down meanwhile. A `sleep` or a background command does not last until then: never promise a later time on one.",
-  "Use it whenever the person asks you to come back later: in some hours, this evening, tomorrow, next week. For something that ends within this turn, such as a build or a test run of some minutes, wait in the turn as usual. For CI, a review or a merge use `wait_for`. For work that repeats, such as every morning, do not set this, not even for the first time: say that a routine in Werft does that. Where you have `draft_routine`, draft it with that. Where you do not, you cannot draft one in this session; asked in a new message in a Slack channel you are in, you draft it there and a person starts it, and a person can also make one in the console, on the agent's Routines tab.",
-  "After it answers that it is set, give the person the time it answered, in their time zone, exactly as it says, and finish the turn.",
+  "Use it whenever the person asks you to come back later: in some hours, this evening, tomorrow, next week. For something that ends within this turn, such as a build or a test run of some minutes, wait in the turn as usual. For CI, a review or a merge use `wait_for`. For work that repeats, such as every morning, do not set this, not even for the first time: say that a routine in Werft does that. Where you have `draft_routine` or `propose_routine`, use that. Where you have neither, you cannot draft one in this session; asked in a new message in a Slack channel you are in, you draft it there and a person starts it, and a person can also make one in the console, on the agent's Routines tab.",
+  'After it answers that it is set, tell the person in one line, in the language of their message, the day and the time of day as people say them, such as "I\'ll tell you tomorrow at 9 AM", and finish the turn. In that line, no time in UTC, no time zone, no count of minutes from now, and nothing of how or why the minute came out as it did. Where they named no time, pick one: the line tells them which, and they can have it changed.',
   "A session has one at a time: setting another takes the place of the one before, and the answer names the time that was dropped. Tell the person so. When a person asks for two times at once, set the first and tell them that only one can be set here.",
   "With `cancel` it cancels the one that is set: do that when the person says you need not look any more.",
   'For example: "look at this again in three hours", "remind me tomorrow morning", "you can stop watching that".',
@@ -225,6 +226,8 @@ const said = (text: string): WerftMcpToolResult => ({
 function timeTool(deps: {
   store: Pick<WaitArmStore, "armTime" | "takeBackTime">;
   timeZoneOf: WaitAskerTimeZone;
+  /** Of whoever the call's turn answers, as their browser may have sent it. */
+  timeZoneOfCall(call: WerftMcpCall): Promise<string | null>;
   timeTextOf: WaitTimeText;
   consoleOrigin: string | null;
 }) {
@@ -258,7 +261,8 @@ function timeTool(deps: {
               : { afterMinutes: args.after_minutes },
           note: args.note ?? "",
         },
-        deps.timeZoneOf,
+        async (asker) =>
+          (await deps.timeZoneOfCall(call)) ?? deps.timeZoneOf(asker),
       );
       if (outcome.outcome === "refused") {
         const { consoleOrigin } = deps;
@@ -270,15 +274,15 @@ function timeTool(deps: {
           `Set for ${deps.timeTextOf(dueAt, timeZone)}.`,
           ...(timeZone === null
             ? [
-                "The person's time zone is not known, so that is in UTC: say so.",
+                "The person's time zone is not known, so that is in UTC. Tell them when as they put it, such as in three hours, and no time of day.",
               ]
             : []),
           ...(replaced === null
             ? []
             : [
-                `It took the place of the one set for ${deps.timeTextOf(replaced, timeZone)}, which will not come: tell the person.`,
+                `It took the place of the one set for ${deps.timeTextOf(replaced, timeZone)}, which will not come: tell the person, unless moving it is what they asked for.`,
               ]),
-          "Tell them the time and finish this turn: a new one starts here then.",
+          "Tell them that day and time in one line, as people say it, and finish this turn: a new one starts here then.",
         ].join(" "),
       );
     },
@@ -294,6 +298,7 @@ export function waitPart(deps: {
   reader: Pick<WaitGitHubReader, "readToArm">;
   endTextOf: WaitEndText;
   timeZoneOf: WaitAskerTimeZone;
+  timeZoneOfCall(call: WerftMcpCall): Promise<string | null>;
   timeTextOf: WaitTimeText;
   /** What a failed read is told as; null for a fault of the server's own. */
   readErrorOf: (error: unknown) => AgentError | null;

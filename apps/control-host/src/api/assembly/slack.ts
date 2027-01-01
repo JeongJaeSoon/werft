@@ -62,7 +62,7 @@ export function wireSlack(
     logger,
     authorization,
     access,
-    slackJoin,
+    slackChannelCalls,
     slackWelcome,
     outbound,
     secretKey,
@@ -87,7 +87,7 @@ export function wireSlack(
     store: surfaceBindingStore,
     channels: slackChannelKinds,
     access,
-    join: slackJoin,
+    ...slackChannelCalls,
     welcome: slackWelcome,
   });
   const slackIssuer = slackIssuerFrom(process.env);

@@ -146,8 +146,8 @@ integration("auth API on PostgreSQL", () => {
     email: "Owner@Example.com",
     password: PASSWORD,
     display_name: "Owner",
+    // The slug is made of it: the view below has "acme".
     workspace_name: "Acme",
-    workspace_slug: "acme",
   };
   const login = (password = PASSWORD) =>
     json(

@@ -4,6 +4,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import ts from "typescript";
+import { GENERATED } from "../../scripts/generate-api.ts";
 
 /**
  * How far an import reaches. "package": an import of a workspace package
@@ -42,7 +43,12 @@ const kind = (path: string) => {
     }
     kinds.set(
       path,
-      stat?.isFile() ? "file" : stat?.isDirectory() ? "dir" : stat && "other",
+      // The plan job installs nothing, so the generated files are not there.
+      stat?.isFile() || path in GENERATED
+        ? "file"
+        : stat?.isDirectory()
+          ? "dir"
+          : stat && "other",
     );
   }
   return kinds.get(path);
@@ -420,6 +426,8 @@ function readEdges(
 ) {
   const edges: Edges = { reached: [], follow: [] };
   const { reached, follow } = edges;
+  // ci-plan.sh counts it as changed with any file it is made from.
+  if (file in GENERATED) return edges;
   // A compose file a test names starts containers whose commands run files.
   const leaf = (path: string) => {
     if (rootStrings && /\.ya?ml$/.test(path)) follow.push(path);

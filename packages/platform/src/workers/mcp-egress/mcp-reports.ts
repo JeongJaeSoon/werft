@@ -7,10 +7,6 @@ export const mcpReportRecorders = (
   deps: WorkspaceMcpEgressDeps | undefined,
   authorize: Parameters<typeof mcpToolListRecorder>[1],
 ) => ({
-  recordMcpServerRefusal: mcpServerRefusalRecorder(
-    deps?.store,
-    authorize,
-    deps,
-  ),
+  recordMcpServerRefusal: mcpServerRefusalRecorder(deps, authorize),
   recordMcpToolList: mcpToolListRecorder(deps?.store, authorize),
 });

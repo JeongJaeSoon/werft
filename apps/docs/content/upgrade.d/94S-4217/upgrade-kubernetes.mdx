@@ -1,0 +1,13 @@
+### 같은 사실을 한 곳에만 적는 릴리스
+
+두 곳이나 세 곳에 적던 사실 다섯을 한 곳으로 모은다. 옛 값은 migrate Job이 옮긴다. `vPREVIOUS`로 되돌릴 수 있고, 이 변경 때문에 되돌릴 때 할 일은 없다.
+
+옮기는 도중에 migrate Job이 멈추면 Job을 다시 돌린다. 이미 옮긴 것은 그대로 두고 이어 간다.
+
+**두 에이전트가 봇 토큰 하나를 함께 쓰면 migrate Job이 멈춘다.** 콘솔과 API로는 둘을 이을 수 없었으므로, DB를 직접 고친 적이 없으면 할 일이 없다. 확인하려면 올리기 전에 [단일 서버 업그레이드의 해당 절](/run-server/self-hosting/upgrade-compose#같은-사실을-한-곳에만-적는-릴리스)에 있는 `shared-slack.sql`을 돌린다.
+
+```bash
+psql "<DATABASE_URL>" -X -q -v ON_ERROR_STOP=1 -f shared-slack.sql
+```
+
+나온 줄이 없으면 할 일이 없다. 줄이 있으면 같은 절을 따라 `vPREVIOUS`에서 하나만 남기고 연결을 끊은 뒤 올린다. 멈춘 migrate Job은 아무것도 바꾸지 않았고, 그 로그가 어느 워크스페이스의 어느 에이전트인지 말한다.

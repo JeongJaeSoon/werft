@@ -19,6 +19,7 @@ export {
   type EndingMessages,
   type EndingNoticeOf,
   sessionOfEnding,
+  turnOfEnding,
 } from "../ending-rows.ts";
 export { turnError } from "../last-turn-error.ts";
 export {

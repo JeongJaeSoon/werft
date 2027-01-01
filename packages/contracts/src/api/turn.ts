@@ -8,7 +8,10 @@ import {
   HANDED_FILE_STATE_VALUES,
   messageFileSchema,
 } from "../domain/message-files.ts";
-import { SENT_FILE_KEPT_VALUES } from "../domain/sent-file.ts";
+import {
+  SENT_FILE_KEPT_VALUES,
+  UNCHECKED_WHY_VALUES,
+} from "../domain/sent-file.ts";
 import {
   TURN_FILE_UNREAD_VALUES,
   turnFileIdSchema,
@@ -141,7 +144,11 @@ export const turnUnsentFileSchema = z.object({
   }),
   reason: z.enum(SENT_FILE_KEPT_VALUES).meta({
     description:
-      "`secret`: its name or contents have a value given to the session as a secret. `unchecked`: it could not be checked to the end, as with a password on it. `too_large`: over what the session keeps. `missing`: not there once the turn ended. `shared`: the channel is shared with another organization, or Slack did not say. `no_answer`: the answer it goes under is not in Slack, or its thread takes no more. `withheld`: someone in the channel may not read what the session read. `no_permission`: the agent's Slack app may post no files. `refused`: Slack did not take it. `unsure`: Slack did not confirm it. `stopped`: an emergency stop came first.",
+      "`secret`: its name or contents have a value given to the session as a secret. `unchecked`: it could not be checked to the end, as `unchecked_why` says. `too_large`: over what the session keeps. `missing`: not there once the turn ended. `shared`: the channel is shared with another organization, or Slack did not say. `no_answer`: the answer it goes under is not in Slack, or its thread takes no more. `withheld`: someone in the channel may not read what the session read. `no_permission`: the agent's Slack app may post no files. `refused`: Slack did not take it. `unsure`: Slack did not confirm it. `stopped`: an emergency stop came first.",
+  }),
+  unchecked_why: z.enum(UNCHECKED_WHY_VALUES).optional().meta({
+    description:
+      "Of `unchecked`, what kept it from being checked. `locked`: a password on it. `too_large`: its size. `form`: it is broken, or of a form that cannot be opened. Left out where that is not known.",
   }),
 });
 export type TurnUnsentFile = z.infer<typeof turnUnsentFileSchema>;

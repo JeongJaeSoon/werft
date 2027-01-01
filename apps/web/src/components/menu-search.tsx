@@ -10,8 +10,8 @@ import { useEffect, useRef, useState } from "react";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import {
   ACCOUNT_ITEM,
-  type NavGroup,
   type NavItem,
+  type NavScreens,
   useUnlistedScreens,
   useWorkspaceSettingsNavGroups,
 } from "../menu/menus.ts";
@@ -47,15 +47,15 @@ export const openMenuSearch = () =>
 
 /**
  * The sidebar's search row and the dialog it opens, also with ⌘K (Ctrl K):
- * it finds the menu rows of both sides, the settings pages and the screens
- * that open from another one, by their words now and before a rename. Only
- * the screens the reader may open are found.
+ * it finds the menu's screens, the settings pages and the screens that open
+ * from another one, by their words now and before a rename. Only the screens
+ * the reader may open are found.
  */
 export function MenuSearch({
-  groups,
+  screens,
   onNavigate,
 }: {
-  readonly groups: readonly [work: NavGroup, admin: NavGroup];
+  readonly screens: NavScreens;
   readonly onNavigate: () => void;
 }) {
   const { t } = useI18n();
@@ -103,24 +103,24 @@ export function MenuSearch({
     };
   }, []);
 
-  const screens = t("shell.search.screens");
+  const group = t("shell.search.screens");
   const rows = new Map<string, NavItem>();
   const listed: CommandSearchItem[] = [];
   const add = (item: NavItem, under?: MessageKey) => {
     rows.set(item.id, item);
     listed.push({
       id: item.id,
-      group: screens,
+      group,
       label: t(item.label),
       sub: under && t(under),
       keywords: SCREENS[item.id].former,
       icon: <item.icon aria-hidden="true" />,
     });
   };
-  for (const item of groups.flatMap(({ items }) => items)) add(item);
+  for (const item of [...screens.work, ...screens.rest]) add(item);
   // A settings page says which settings it is in, as the settings list does.
-  for (const group of settings) {
-    for (const item of group.items) add(item, group.label);
+  for (const { items: pages, label } of settings) {
+    for (const item of pages) add(item, label);
   }
   add(ACCOUNT_ITEM);
   for (const screen of unlisted) add(screen, screen.under);

@@ -278,7 +278,7 @@ describe("에이전트 상세의 대화 목록", () => {
           const cells = within(row as HTMLElement).getAllByRole("cell");
           const place = cells[3]?.textContent ?? "";
           // The phone's line under the message says it too.
-          expect(cells[0]?.textContent).toContain(` · ${place} · `);
+          expect(cells[0]?.textContent).toContain(` · ${place}`);
           return place;
         });
       });
@@ -452,6 +452,17 @@ describe("에이전트 상세의 대화 목록", () => {
               budget_held: true,
               models: [],
             }),
+            ...([100, 80] as const).map((budget_line_percent, index) =>
+              turn(6 + index, {
+                state: "no_decision",
+                decision: null,
+                refusal: "budget",
+                refusal_reserve_cost_usd: "2.867200",
+                budget_left_usd: "0.994000",
+                budget_line_percent,
+                models: [],
+              }),
+            ),
           ],
           next_cursor: null,
         }),
@@ -459,9 +470,15 @@ describe("에이전트 상세의 대화 목록", () => {
     const list = await table();
     const rows = await waitFor(() => {
       const found = turnRows(list);
-      expect(found.length).toBe(5);
+      expect(found.length).toBe(7);
       return found;
     });
+    expect(rows[5]?.textContent).toContain(
+      "이번 달 예산에서 쓴 금액과 진행 중인 호출이 잡아 둔 금액을 빼면 $0.99 남았는데",
+    );
+    expect(rows[6]?.textContent).toContain(
+      "에이전트가 스스로 하는 일에 쓰는 월 예산의 80%에서",
+    );
     const [reserve, costOnly, spent, older, held] = rows as [
       HTMLElement,
       HTMLElement,
@@ -570,8 +587,7 @@ describe("에이전트 상세의 대화 목록", () => {
     await table();
     for (let page = 2; page <= 6; page++)
       await user.click(screen.getByRole("button", { name: "다음" }));
-    // Its cell, and the phone's line.
-    expect(await screen.findAllByText("답하지 않음")).toHaveLength(2);
+    expect(await screen.findByText("답하지 않음")).toBeDefined();
     expect(history.location.search).toContain("from=51");
     expect(
       reads(api).map((c) => new URLSearchParams(c.search).get("cursor")),
@@ -630,11 +646,10 @@ describe("에이전트 상세의 대화 목록", () => {
     await table();
     for (let page = 2; page <= 6; page++)
       await user.click(screen.getByRole("button", { name: "다음" }));
-    // Its cell, and the phone's line.
-    expect(await screen.findAllByText("답하지 않음")).toHaveLength(2);
+    expect(await screen.findByText("답하지 않음")).toBeDefined();
     await user.click(screen.getByRole("button", { name: /^전체/ }));
     await user.click(await screen.findByRole("button", { name: "사람" }));
-    expect(await screen.findAllByText("새 작업 세션 시작")).toHaveLength(2);
+    expect(await screen.findByText("새 작업 세션 시작")).toBeDefined();
     const last = new URLSearchParams(reads(api).at(-1)?.search);
     expect([last.get("initiator"), last.get("cursor")]).toEqual([
       "person",

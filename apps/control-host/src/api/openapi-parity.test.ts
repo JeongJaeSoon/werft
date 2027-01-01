@@ -32,6 +32,7 @@ import type {
   AssistantService,
   AuditLogService,
   AuthorizationPolicy,
+  AutoModeAllowRuleService,
   ConsoleTaskProposalStart,
   ConversationFollowUpService,
   ConversationHidingService,
@@ -148,6 +149,7 @@ import { registerAgentBudgetAlertRoutes } from "./routes/agents/agent-budget-ale
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerAssistantRoutes } from "./routes/agents/assistant.ts";
+import { registerAutoModeAllowRuleRoutes } from "./routes/agents/auto-mode-allow-rules.ts";
 import { registerAgentChannelSearchRoutes } from "./routes/agents/channel-search.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerAgentPublicWebReadRoutes } from "./routes/agents/public-web-read.ts";
@@ -362,6 +364,7 @@ function apiApp() {
       registerAgentWebSearchRoutes(router, {} as AgentWebSearchService);
       registerAgentChannelSearchRoutes(router, {} as AgentChannelSearchService);
       registerAgentPublicWebReadRoutes(router, {} as AgentPublicWebReadService);
+      registerAutoModeAllowRuleRoutes(router, {} as AutoModeAllowRuleService);
       registerAssistantRoutes(router, {} as AssistantService);
       registerPersonRoutineRoutes(router, {} as PersonRoutineService);
       registerAgentProactiveRoutes(router, {} as AgentProactiveService);

@@ -7,7 +7,10 @@ import type {
 import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { SessionServiceError } from "../access-control/index.ts";
-import type { ChannelGuestsReadable } from "./ports/channel-kind-readable.ts";
+import type {
+  ChannelArchivedReadable,
+  ChannelGuestsReadable,
+} from "./ports/channel-kind-readable.ts";
 import type {
   SurfaceBindingRecord,
   SurfaceBindingStore,
@@ -61,6 +64,7 @@ function service(
   overrides: Partial<SurfaceBindingStore> = {},
   sharing: SlackChannelSharing | null = "internal",
   guests: Guests = "absent",
+  archived?: ChannelArchivedReadable,
 ) {
   const asked: string[] = [];
   const sharingAsked: string[] = [];
@@ -159,6 +163,7 @@ function service(
       },
     },
     guests: { guestsIn: async () => guests },
+    ...(archived === undefined ? {} : { archived }),
   });
   return { bindings, asked, sharingAsked, stored, actions, reportModes };
 }
@@ -224,6 +229,74 @@ describe("a refused binding names why in details.reason_code", () => {
       code: "REVISION_CONFLICT",
       details: { reason_code: "not_pending" },
     });
+  });
+});
+
+describe("taking a channel that is not deleted off the list", () => {
+  const removing = (
+    archived: ChannelArchivedReadable,
+    channelId: string | null = "C0OLD",
+  ) => {
+    const removals: (boolean | undefined)[] = [];
+    const { bindings } = service(
+      async () => "public_channel",
+      {
+        removeGone: async (input) => {
+          removals.push(input.archived);
+          return input.archived
+            ? { outcome: "removed", bindingId: "binding-1", receiptId: "r" }
+            : { outcome: "conflict", channelId };
+        },
+      },
+      "internal",
+      "absent",
+      archived,
+    );
+    return {
+      removals,
+      answer: () => bindings.removeSlackBinding(caller, AGENT, "binding-1"),
+    };
+  };
+
+  test("goes on once Slack says the channel is archived", async () => {
+    const asked: string[] = [];
+    const { answer, removals } = removing(async (_workspace, _agent, id) => {
+      asked.push(id);
+      return true;
+    });
+    expect(await answer()).toEqual({
+      surface_binding_id: "binding-1",
+      receipt_id: "r",
+    });
+    expect(asked).toEqual(["C0OLD"]);
+    expect(removals).toEqual([undefined, true]);
+  });
+
+  test("is refused, and Slack not asked, for one that names no channel", async () => {
+    const { answer, removals } = removing(async () => true, null);
+    expect(await answer().catch((error) => error)).toMatchObject({
+      code: "REVISION_CONFLICT",
+    });
+    expect(removals).toEqual([undefined]);
+  });
+
+  test.each<[string, ChannelArchivedReadable, string, string]>([
+    ["says it is not", async () => false, "REVISION_CONFLICT", "not_gone"],
+    [
+      "does not answer",
+      async () => {
+        throw new Error("no answer");
+      },
+      "BACKEND_UNAVAILABLE",
+      "slack_unavailable",
+    ],
+  ])("is refused when Slack %s", async (_name, archived, code, reason_code) => {
+    const { answer, removals } = removing(archived);
+    expect(await answer().catch((error) => error)).toMatchObject({
+      code,
+      details: { reason_code },
+    });
+    expect(removals).toEqual([undefined]);
   });
 });
 
@@ -1271,7 +1344,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "conflict" },
       error(
         "REVISION_CONFLICT",
-        "Slack에서 없어진 채널만 목록에서 뺄 수 있어요. 목록을 새로 읽고 다시 시도하세요",
+        "Slack에서 삭제하거나 보관한 채널만 목록에서 뺄 수 있어요. 목록을 새로 읽고 다시 시도하세요",
         409,
         { reason_code: "not_gone" },
       ),

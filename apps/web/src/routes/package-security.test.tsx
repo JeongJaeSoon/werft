@@ -394,6 +394,86 @@ describe("Package security", () => {
       ).toBe(0);
     });
 
+    test.each([
+      [
+        "ko",
+        "이 PR이 병합되거나 닫힐 때까지 자동 업데이트는 새 PR을 열지 않습니다.",
+      ],
+      [
+        "en",
+        "Automatic updates open no new pull request until this one is merged or closed.",
+      ],
+      [
+        "ja",
+        "この PR がマージされるか閉じられるまで、自動更新は新しい PR を開きません。",
+      ],
+    ] as const)(
+      "%s: while its pull request is open the window says automatic updates wait for it, where they are on",
+      async (locale, words) => {
+        const waiting = (id: string, on: boolean) =>
+          repository({
+            repository_id: id,
+            name: `hanbit/${id}`,
+            state: "in_review",
+            pull_request: { number: 77, url: "https://example.com/pull/77" },
+            automatic: {
+              routine_id: crypto.randomUUID(),
+              agent_id: AGENT_ID as never,
+              schedule: { kind: "weekly", days: [1], time: "10:00" },
+              time_zone: browserZone(),
+              channel_id: "C0DEPLOY",
+              on,
+              left_out: 0,
+              leaves_out_dependabot: false,
+            },
+          });
+        renderAt(
+          PAGE,
+          server({ updates: [waiting("auto", true), waiting("off", false)] })
+            .routes,
+          locale,
+        );
+        const on = await open(/hanbit\/auto/);
+        expect(on.dialog.queryAllByText(words).length).toBe(1);
+        await on.user.keyboard("{Escape}");
+        const off = await open(/hanbit\/off/);
+        expect(off.dialog.queryAllByText(words).length).toBe(0);
+      },
+    );
+
+    test.each(["ko", "en", "ja"] as const)(
+      "%s: an advisory's long title does not widen the window past what it is given",
+      async (locale) => {
+        const [first] = repository().packages;
+        renderAt(
+          PAGE,
+          server({
+            updates: [
+              repository({
+                packages: [
+                  {
+                    ...(first as RepositoryUpdate["packages"][number]),
+                    advisories: [
+                      {
+                        id: "GHSA-0000-0000-0000",
+                        summary: "길다 ".repeat(90),
+                      },
+                    ],
+                  },
+                ],
+              }),
+            ],
+          }).routes,
+          locale,
+        );
+        await open(/hanbit\/payments/);
+        // Nothing is laid out here: the one column may be narrower than its words.
+        expect(screen.getByRole("dialog").className).toContain(
+          "grid-cols-[minmax(0,1fr)]",
+        );
+      },
+    );
+
     describe("why what Dependabot found may be missing", () => {
       const lacking = { not_permitted_count: 1 };
       const asking = { vulnerability_alerts: "read" } as const;
@@ -1157,8 +1237,8 @@ describe("Package security", () => {
     });
   });
 
-  test("an owner's own row leads to it", async () => {
-    renderAt("/agents", {
+  test("an owner's own row in the settings leads to it", async () => {
+    renderAt("/settings/workspace", {
       ...server().routes,
       "GET /v1/auth/me": () => json(200, me()),
     });

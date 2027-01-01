@@ -1,4 +1,3 @@
-export * from "../workers/attempt-requesters.ts";
 export type { ClaimTelemetrySource } from "../workers/claim-telemetry.ts";
 export * from "../workers/egress-allow-requests-service.ts";
 export * from "../workers/egress-ca-service.ts";
@@ -16,7 +15,6 @@ export * from "../workers/legacy-runtime-configs.ts";
 export { createDocumentPlaces } from "../workers/mcp-egress/document-places.ts";
 export * from "../workers/mcp-egress/github-mcp-egress.ts";
 export type { GivenMcpConfirm } from "../workers/mcp-egress/mcp-confirm.ts";
-export { mcpAccountPlaceOf } from "../workers/mcp-egress/mcp-connection.ts";
 export { uuidV5 } from "../workers/mcp-egress/mcp-egress.ts";
 export * from "../workers/mcp-egress/refusal-told.ts";
 export * from "../workers/mcp-egress/werft-mcp-egress.ts";

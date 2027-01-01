@@ -1,4 +1,5 @@
 import {
+  type BudgetRootKind,
   type ConversationAuditReadResponse,
   type ConversationInputId,
   type ConversationKind,
@@ -7,6 +8,7 @@ import {
   slackMessageUrl,
 } from "@werft-ai/contracts";
 import {
+  budgetLinePercent,
   type ConversationTurnListStore,
   type StoredConversationTurn,
   type StoredConversationTurnAsked,
@@ -97,6 +99,7 @@ type PageRow = {
   refusal: ConversationTurnItem["refusal"];
   refusal_reserve_cost_usd: string | null;
   budget_left_usd: string | null;
+  budget_root_kind: BudgetRootKind | null;
   budget_held: boolean | null;
   end_reason: ConversationTurnItem["end_reason"];
   end_detail: string | null;
@@ -160,6 +163,8 @@ const turnRows = (where: SQL, tail: SQL) => sql`
     (SELECT p.refused_budget_left_usd::text
       FROM conversation_turn_permits p
       WHERE p.turn_id = ct.id) AS budget_left_usd,
+    (SELECT p.root_kind FROM conversation_turn_permits p
+      WHERE p.turn_id = ct.id) AS budget_root_kind,
     (SELECT p.refused_budget_held
       FROM conversation_turn_permits p
       WHERE p.turn_id = ct.id) AS budget_held,
@@ -231,6 +236,11 @@ function storedOf(row: PageRow): StoredConversationTurn {
       refusal_reserve_cost_usd: row.refusal_reserve_cost_usd,
       budget_left_usd:
         row.refusal_reserve_cost_usd === null ? null : row.budget_left_usd,
+      ...(row.refusal_reserve_cost_usd !== null &&
+      row.budget_left_usd !== null &&
+      row.budget_root_kind !== null
+        ? { budget_line_percent: budgetLinePercent(row.budget_root_kind) }
+        : {}),
       ...(row.refusal_reserve_cost_usd !== null && row.budget_held === true
         ? { budget_held: true }
         : {}),

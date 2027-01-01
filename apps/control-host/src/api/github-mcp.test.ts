@@ -224,6 +224,7 @@ beforeEach(async () => {
       },
       waitEndTextOf: async () => "",
       waitTimeZoneOf: async () => null,
+      timeZoneOfCall: async () => null,
       waitTimeTextOf: () => "",
       waitReadErrorOf: () => null,
       consoleOrigin: null,

@@ -20,6 +20,7 @@ import type {
 } from "@werft-ai/platform";
 import type { CheckpointSizeRefusal } from "@werft-ai/runtime-core";
 import type { Database } from "../queries.ts";
+import type { BackgroundLost } from "./background-news.ts";
 
 /** What stopped, for the event and the notice. */
 export type ModelCut = {
@@ -164,6 +165,11 @@ export type SessionThreadNotices = {
   enqueueSeatStopNotices(
     tx: Database,
     input: { sessionId: string; attemptId: string },
+  ): Promise<number>;
+  /** Calls who asked, unless the thread's own posts say that it stopped. */
+  enqueueBackgroundLostNotice(
+    tx: Database,
+    input: BackgroundLost & { sessionId: string },
   ): Promise<number>;
   enqueueCheckpointStashNotices(
     tx: Database,

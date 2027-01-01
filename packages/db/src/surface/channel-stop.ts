@@ -61,6 +61,7 @@ import { markUnpostedTold } from "./silent-attached-turns.ts";
 import { forgetEndedFinishTells } from "./slack-finish-tells.ts";
 import { receiptsOfRow, settleUnsent } from "./slack-input-holds.ts";
 import { touchSlackThreadStatus } from "./slack-thread-status.ts";
+import { markUnsureAnswers } from "./unsure-answer-marks.ts";
 
 const EMERGENCY_STOPPED = TURN_EMERGENCY_STOPPED_REASON;
 
@@ -489,11 +490,9 @@ async function cancelStoppedPosts(
     const theirs = (at: string) =>
       sql`${sql.raw(at)}.${sql.raw(of.column)} = ${of.id}::uuid`;
     await stopSentFiles(tx, theirs("session_links"));
-    const cancelled = await cancelPostsOf(
-      tx,
-      sql`${theirs("slack_outbox")} AND (${endsUnder("beyond", row)} OR ${only})`,
-      EMERGENCY_STOPPED,
-    );
+    const ended = sql`${theirs("slack_outbox")} AND (${endsUnder("beyond", row)} OR ${only})`;
+    const cancelled = await cancelPostsOf(tx, ended, EMERGENCY_STOPPED);
+    await markUnsureAnswers(tx, ended);
     await markUntoldTold(tx, theirs, theirs("w"));
     return cancelled;
   }
@@ -511,11 +510,9 @@ async function cancelStoppedPosts(
     sql`(${sql.raw(at)}.agent_id = ${place.agentId}
       AND ${sessionWorksIn(sql.raw(`${at}.session_id`), place)})`;
   await stopSentFiles(tx, worksThere("session_links"));
-  const cancelled = await cancelPostsOf(
-    tx,
-    endsUnderChannel(row, place, only),
-    EMERGENCY_STOPPED,
-  );
+  const ended = endsUnderChannel(row, place, only);
+  const cancelled = await cancelPostsOf(tx, ended, EMERGENCY_STOPPED);
+  await markUnsureAnswers(tx, ended);
   await markUntoldTold(
     tx,
     worksThere,

@@ -15,11 +15,12 @@ export type EngineExitWatch = {
   descendants?(): Promise<number[]>;
   /**
    * Which of `pids` neither write the output of one of the engine's background
-   * tasks nor descend from a process that does.
+   * tasks nor descend from a process that does, or from one of `roots`.
    */
   outsideTasks?(
     pids: readonly number[],
     tasks: readonly string[],
+    roots?: readonly number[],
   ): Promise<number[]>;
   /**
    * The command name of each of `pids` still there, once each: the kernel's
@@ -121,11 +122,12 @@ export class EngineProcesses
   async outsideTasks(
     pids: readonly number[],
     tasks: readonly string[],
+    roots: readonly number[] = [],
   ): Promise<number[]> {
     // The engine gives a background shell its task's output file as stdout
     // and stderr, which its children inherit.
     const outputs = tasks.map((task) => `/tasks/${task}.output`);
-    const writers: number[] = [];
+    const writers = [...roots];
     for (const pid of pids) {
       for (const fd of ["1", "2"]) {
         const target = await readlink(

@@ -2,7 +2,7 @@ import {
   packageHashes,
   packageVersionKey,
 } from "@werft-ai/system/package-advisories";
-import { readAtMost } from "../credential-bodies.ts";
+import { readWhole } from "../credential-bodies.ts";
 import type { Release } from "./judge.ts";
 import {
   etagOf,
@@ -172,8 +172,8 @@ export function withoutMaliciousLinks(
 
 /**
  * A PyPI answer read whole, `filter`ed and rewritten, its validator the
- * rewritten body's own; null for one too large, not a whole answer, or one
- * `filter` cannot read.
+ * rewritten body's own, or why it cannot be: `unreadable` for a part of an
+ * answer, and for one `filter` cannot read.
  */
 export async function pypiAnswerForWorker(
   response: Response,
@@ -181,11 +181,11 @@ export async function pypiAnswerForWorker(
   request: Request,
   filter: (text: string) => Promise<string | null> | string | null = (text) =>
     text,
-): Promise<Response | null> {
+): Promise<Response | "too_large" | "cut_off" | "unreadable"> {
   // A part of an answer may split an address; it cannot be rewritten.
   if (response.status !== 200) {
     await response.body?.cancel();
-    return null;
+    return "unreadable";
   }
   headers.delete("last-modified");
   if (request.method === "HEAD") {
@@ -193,10 +193,10 @@ export async function pypiAnswerForWorker(
     headers.delete("etag");
     return new Response(null, { status: 200, headers });
   }
-  const body = await readAtMost(response, MAX_PACKUMENT_BYTES);
-  const kept =
-    body === null ? null : await filter(new TextDecoder().decode(body));
-  if (kept === null) return null;
+  const body = await readWhole(response, MAX_PACKUMENT_BYTES);
+  if (typeof body === "string") return body;
+  const kept = await filter(new TextDecoder().decode(body));
+  if (kept === null) return "unreadable";
   const out = new TextEncoder().encode(filesThroughRoute(kept));
   const etag = etagOf(out);
   headers.set("etag", etag);

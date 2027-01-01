@@ -164,7 +164,7 @@ worker가 사라지거나 저장소가 답하지 않으면 턴은 `failed`로 �
 
 - **밖에 한 일이 없으면** Werft가 같은 요청을 처음까지 합쳐 세 번까지 다시 돌린다.
 - **밖에 닿았을 수 있으면** 저절로 다시 하지 않는다(`may_have_reached_outside`). 이미 된 일을 확인하고 콘솔이나 Slack의 **이어서 하기**(이어 갈 수 없으면 콘솔에 까닭이 보이고, API에서는 `continue_refused`에 온다) 또는 [`POST …/turns/{turn_id}/continue`](/reference/http-api/messages-and-turns/continueSessionTurn)로 이어 간다.
-- **push나 도구 호출의 결과를 모르면** 최대 15분 동안 GitHub에서 읽어 확인하고, 그래도 모르면 사람의 다음 말을 기다린다. 그동안 `status`는 `idle`, `admission_state`는 `recovery_required`이고, 확인하지 못한 일은 `continues_from_save.unconfirmed_work`에 있다. 에이전트 키의 메시지로는 이어지지 않으므로 [복구 결정](#recovery-decision)을 보낸다.
+- **push나 도구 호출의 결과를 모르면** 최대 15분 동안 GitHub에서 읽어 확인하고, 그래도 모르면 사람의 다음 말을 기다린다. 그동안 `status`는 `idle`, `admission_state`는 `recovery_required`이고, 확인하지 못한 일은 `continues_from_save.unconfirmed_work`에 있다. 에이전트 키의 메시지로는 이어지지 않으므로 [복구 결정](#recovery-decision)을 보낸다. 확인하지 못했다고 알린 뒤 15분 안에 GitHub 댓글, PR 병합, 워크플로 실행의 결과가 확인되면 이미 보낸 글이 그 결과로 바뀐다. 지금 그 세션을 볼 수 없는 사람에게 보낸 1:1 글은 바뀌지 않는다. 워크플로는 시작됐는지만 알린다.
 - **30분 동안 아무 출력이 없으면**(서버 설정 `turn_stall_after_sec`) 턴을 `failed`(`terminal_reason: turn_stalled`)로 끝낸다. 도구가 실제로 일하고 있으면 기다린다.
 
 ### 이어 갈 때 남는 것 [#what-survives]
@@ -223,7 +223,18 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{status, 
 
 `paused` 상태의 메시지는 `409 SESSION_PAUSED`다(`awaiting_input`과 [`heavy_token_use`](#heavy-token-use) 제외). drain이 60초를 넘기면 `attention`이 `PAUSE_BLOCKED`가 되므로 열린 요청에 답하거나 `interrupt`한다.
 
+질문이나 승인을 기다리는 턴은 답을 기다리지 않고 바로 저장하고 멈춘다. 멈춘 동안 그 요청에 답하면 `409 SESSION_PAUSED`다. `resume`하면 세션은 `pause_reason: awaiting_input`으로 같은 요청의 답을 다시 기다리고, 답하면 이어서 일한다. 멈추기 전에 한 답은 남아 있다가 `resume`한 뒤 쓰인다. 그때 하던 일을 저장할 수 없는 턴은 바로 멈추지 않는다. 전처럼 답이 오거나 요청의 기한이 지날 때까지 기다린 뒤 멈춘다.
+
 레퍼런스: [`POST /v1/sessions/{id}/pause`](/reference/http-api/session-control/pauseSession), [`POST /v1/sessions/{id}/resume`](/reference/http-api/session-control/resumeSession)
+
+### 답이 늦을 때 [#parked-requests]
+
+권한 요청이나 질문에 `park_at`까지 답이 없으면 턴을 저장하고 세션을 일시 정지한다(`pause_reason: awaiting_input`). 기다리는 시간은 [실행 설정](/run-server/self-hosting/reference/configuration)의 `pending_request_park_after_sec`로 정한다.
+
+- [`GET /v1/sessions/{id}/pending-requests`](/reference/http-api/pending-requests/listPendingRequests)에서 그 요청의 `state`가 `waiting`에서 `parked`로 바뀐다.
+- 같은 턴의 요청은 `group`이 같다. 하나라도 답했고 나머지도 답하거나 만료되면 세션이 저절로 이어진다.
+- 아무도 답하지 않은 채 `expires_at`이 지나면 `on_expiry`를 따른다. `hold`면 멈춘 채로 남고, 그 뒤에도 답하거나 메시지를 보내거나 `resume`하면 이어진다. `carry_on`이면 거절한 것으로 보고 이어진다.
+- 만료되지 않은 요청이 남아 있으면 `resume`은 `409 PENDING_REQUESTS_OPEN`이다. 그 요청에 답한다.
 
 ### 새로 시작 (`restart`) [#restart]
 

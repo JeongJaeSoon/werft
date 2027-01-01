@@ -82,7 +82,9 @@ Owners change permissions in **Workspace settings > Manage > Roles and permissio
 
 ## When a change takes effect [#timing]
 
-A change applies from the next request. A turn requested by someone who lost the permission stops within seconds, and their waiting input is cancelled. Turns other people asked for continue.
+A change applies from the next request. A turn requested by someone who lost the permission stops within seconds, and their waiting input is cancelled. Background work they asked for stops right away too. Turns other people asked for continue.
+
+When someone only leaves a private channel, background work they already asked for runs to its end, and its result is posted in that channel only. They cannot ask for new work there.
 
 Slack messages, MCP calls and GitHub pushes sent before the turn stops are not undone.
 
@@ -229,8 +231,8 @@ The team manager and team member columns apply only to the teams they are on.
 | Rename sessions | Conditional | Conditional | Conditional | Conditional | — | It must be a [session you can see](#session-acts), and anyone who is not an agent manager, team member or owner renames only the ones they started. |
 | Audit view of sessions outside sharing | Primary owner only | — | — | — | — | Needs a reason, a category and a reference. |
 | List sessions for administration | Yes | — | — | — | — | Titles and messages are not shown. |
-| Restore a cleaned-up session | Yes | — | — | — | — | |
-| Hide and restore conversations | Conditional | Conditional | Conditional | Conditional | — | A one-to-one conversation is only for its person to hide. One the team sees is for [an owner who can see it](/hidden-conversations#who), and that of someone who left for the primary owner, with a written reason. |
+| Show a cleaned-up session again | Yes | — | — | — | — | |
+| Hide conversations and show them again | Conditional | Conditional | Conditional | Conditional | — | A one-to-one conversation is only for its person to hide. One the team sees is for [an owner who can see it](/hidden-conversations#who), and that of someone who left for the primary owner, with a written reason. |
 | Delete conversations | Conditional | — | — | — | — | Conversations they can see, and another person's one-to-one conversation, a former team's closed conversation or a session shared with no owner whose link they were given. A private channel's is for an owner in it, or for an owner given the link when it has none. That of [someone who left](/hidden-conversations#who) is for the primary owner only. |
 | Stop a session from running | Yes | — | — | — | — | |
 | Closing a frozen session's pull requests | Conditional | — | — | — | — | Only for a session frozen because its requester was disabled. |
@@ -251,7 +253,7 @@ The team manager and team member columns apply only to the teams they are on.
 | View outbound connections | Yes | Yes | Yes | — | — | After the responsible team changes, agent managers and team members see only what came after. Turns and sessions are only of the sessions you can view. |
 | View launch records | Yes | Yes | Yes | — | — | |
 
-## Read next
+## Read next [#다음에-읽을-곳]
 
 - [Members and teams](/members): invites, role changes and teams
 - [Tool permissions and approval](/agents/permissions): an agent's tool permissions and approvals

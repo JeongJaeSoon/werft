@@ -1,7 +1,6 @@
 import {
   addEventText,
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
-  backgroundTasksStoppedKey,
   continuesText,
   EGRESS_TURN_STOPPED_REASON,
   eventText,
@@ -14,7 +13,6 @@ import {
   pullRequestFoundOf,
   type SessionDetail,
   type SettledRequest,
-  stoppedBackgroundCommands,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   type TurnSummary,
@@ -69,6 +67,7 @@ import { type AddressAsk, addressAskOf } from "./session-address-ask.ts";
 import {
   groupTools,
   isSaidInChat,
+  stoppedCommandsSummary,
   stoppedTurnKey,
   withRestarts,
 } from "./session-chat-lines.ts";
@@ -404,7 +403,7 @@ export function chatItems(
         : [],
     ),
   );
-  const modelFailed = modelFailures(turns ?? [], formatMessage);
+  const modelFailed = modelFailures(turns ?? [], events, formatMessage);
   // The turns whose stop had reached the worker by the frame being read.
   const stopping = new Set<string | null>();
   const tools = new Map<string, number>();
@@ -530,21 +529,8 @@ export function chatItems(
       continue;
     }
     if (payload.event === "system") {
-      const stopped = stoppedBackgroundCommands(payload.data);
-      // Only the checked names go in: an engine_event beside them would
-      // otherwise steer presentTurnEvent to its own summary.
-      const text =
-        stopped !== null && stopped.length > 0
-          ? turnSummaryText(
-              [
-                {
-                  key: backgroundTasksStoppedKey(payload.data),
-                  params: { commands: stopped.join(", ") },
-                },
-              ],
-              formatMessage,
-            )
-          : "";
+      const stopped = stoppedCommandsSummary(payload.data);
+      const text = stopped && turnSummaryText(stopped, formatMessage);
       if (text) {
         items.push({
           kind: "notice",
@@ -946,7 +932,7 @@ export function StreamRestMark({
         as="span"
         variant="meta"
         role="status"
-        className="inline-flex items-center gap-1.5"
+        className="inline-flex items-center gap-2"
       >
         {dot}
         {t("session.events.resuming")}
@@ -963,7 +949,7 @@ export function StreamRestMark({
             role="status"
             // Keyboard users reach the note only through focus.
             tabIndex={0}
-            className="inline-flex items-center gap-1.5 rounded-sm focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2"
+            className="inline-flex items-center gap-2 rounded-sm focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2"
           >
             {dot}
             {t("session.events.resting")}

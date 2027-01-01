@@ -407,7 +407,7 @@ describe("Composer", () => {
     ];
     expect(classes(field.parentElement)).toEqual(
       expect.arrayContaining(
-        "items-end gap-2 rounded-card border bg-card p-1.75 pl-3.25 has-[textarea:focus-visible]:border-subtle-foreground has-[textarea:disabled]:bg-surface-sunken".split(
+        "items-end gap-2 rounded-card border bg-card p-1.75 pl-3 has-[textarea:focus-visible]:border-subtle-foreground has-[textarea:disabled]:bg-surface-sunken".split(
           " ",
         ),
       ),

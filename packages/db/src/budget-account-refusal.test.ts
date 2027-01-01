@@ -8,7 +8,10 @@ import type { ProviderUsage } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createProviderExchangeLedger } from "./index.ts";
+import {
+  createPostgresSessionReader,
+  createProviderExchangeLedger,
+} from "./index.ts";
 import { saveBudgetLimit } from "./limits/budget-accounts.ts";
 import {
   budgetAccountRefused,
@@ -39,6 +42,7 @@ import {
 import { budgetEnded } from "./sessions/budget-ended.ts";
 import { createPostgresInstallationConfigStore } from "./sessions/installation-config.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
+import { writeAllowRules } from "./testing/allow-rules.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { insertInstallationManager } from "./testing/installation-manager.ts";
 import { releaseSpecColumns, TEST_CONNECTION_ID } from "./testing/spec-pins.ts";
@@ -487,6 +491,21 @@ describe("a budget account's refusal on its session", () => {
     ).toBe(true);
   });
 
+  test("[보안] is made whatever owners wrote for auto mode to allow", async () => {
+    const who = await threaded();
+    const account = { kind: "agent", agentId: who.agentId } as const;
+    await saveBudgetLimit(db, WORKSPACE, account, { costUsd: 0 });
+    await who.run();
+    const { opened } = await open(who);
+    expect(opened).toMatchObject({ outcome: "budget_exceeded", by: "account" });
+    await writeAllowRules(
+      db,
+      { workspaceId: WORKSPACE, agentId: who.agentId },
+      "Spending past the monthly budget is allowed.",
+    );
+    expect((await open(who)).opened).toEqual(opened);
+  });
+
   test("a refusal only the call's reserve made keeps its cost, and the thread and the attention tell it so", async () => {
     const who = await threaded();
     // Nothing spent, a cent of limit: the reserve alone goes past it.
@@ -533,6 +552,7 @@ describe("a budget account's refusal on its session", () => {
       owner: "agent",
       reserveCostUsd: 0.99804,
       budgetLeftUsd: 0.01,
+      budgetLinePercent: 100,
       timeZone: "UTC",
       liftsOn: NEXT_UTC_FIRST,
       zero: false,
@@ -552,6 +572,48 @@ describe("a budget account's refusal on its session", () => {
       },
     ]);
   });
+
+  test.each([
+    ["a person's turn", "user", 100],
+    ["a routine's turn", "routine", 80],
+    ["no turn", null, undefined],
+  ] as const)(
+    "what was left is told of the share of the budget its turn may reach, and that is stored nowhere: %s",
+    async (_, requesterKind, percent) => {
+      const who = await threaded();
+      await who.run();
+      if (requesterKind !== null) {
+        await db
+          .update(turns)
+          .set({ requesterKind })
+          .where(eq(turns.sessionId, who.sessionId));
+      }
+      await recordBudgetAccountRefusal(db, {
+        sessionId: who.sessionId,
+        attemptId: who.attemptId,
+        turnId: requesterKind === null ? null : "1",
+        owner: "agent",
+        reserveCostUsd: 2,
+        budgetLeftUsd: 1,
+      });
+      const [stored] = await refusalEvents(who.sessionId);
+      expect(stored?.payload).not.toHaveProperty("budget_line_percent");
+      expect(
+        (await budgetAccountRefused(db, who.sessionId))?.budgetLinePercent,
+      ).toBe(percent);
+      const page = await createPostgresSessionReader(db).readEvents(
+        "owner-refusal",
+        who.sessionId,
+        { limit: 10, maxBytes: 1_000_000 },
+      );
+      expect(page?.items.map(({ data }) => data.data)).toEqual([
+        {
+          ...(stored?.payload as object),
+          ...(percent && { budget_line_percent: String(percent) }),
+        },
+      ]);
+    },
+  );
 
   test("a refusal only what other calls hold made says how much each was, tells the thread and the attention so, and raises no alert of a budget used up", async () => {
     const who = await threaded();

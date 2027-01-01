@@ -112,7 +112,7 @@ The scheduler reads these when it creates worker containers. Changing the user, 
 | `WORKER_PIDS_LIMIT` | `512` | Number of PIDs one worker may start. Raise it when `processes_refused` is 1 or more in a `worker.git.short_of_resources` line of the worker log, which means this number was reached |
 | `EXECUTION_DOCKER_USER` | `1000:1000` | Numeric `uid[:gid]` (`0` rejected; must match `/workspace` owner) |
 | `EXECUTION_DOCKER_HOME_DIR` | `/home/worker` | tmpfs HOME absolute path |
-| `EXECUTION_DOCKER_WORKSPACE_DIR` | `/workspace` | Session volume mount path (passed as `WORKER_WORKSPACE_DIR`) |
+| `EXECUTION_DOCKER_WORKSPACE_DIR` | `/workspace` | Session volume mount path (passed as `WORKER_WORKSPACE_DIR`). With a long path here or for HOME, [auto mode allow rules](/agents/permissions#allow-rules) written up to their limit may not all fit. `left_out` in a `worker.allow_rules.left_out` line of the worker log is how many were not applied. The names of private repositories are left out before any rule, and auto mode takes a repository left out for a public one. Their number is in `worker.private_repositories.left_out` |
 | `EXECUTION_DOCKER_TMPFS_SIZE_MB` | `256` | Size of each HOME and `/tmp` tmpfs (MiB) |
 | `EXECUTION_NETWORK_LIMIT` | None | How many worker networks one Docker daemon holds at once |
 | `EXECUTION_DOCKER_COMMAND` | None | Test-only entrypoint override |
@@ -194,6 +194,7 @@ A value in a list variable replaces the whole default; it is not added to it. Ma
 | `EXECUTION_K8S_DOCKER_IMAGE` | None | Docker slot image, `<image>@sha256:<digest>` (values `worker.vm.docker.image`) |
 | `EXECUTION_K8S_DOCKER_START_CONFIGMAP` | None | Name of the docker slot's start script ConfigMap, which the chart names with a hash of its content. A change replaces running docker Pods |
 | `EXECUTION_K8S_DOCKER_POLICY_DIGEST` | None | Hash of the docker admission rules the chart drew; a change replaces running docker Pods |
+| `EXECUTION_K8S_DOCKER_GATE_TARGETS` | None | This installation's Services the [Docker check](/run-server/self-hosting/kubernetes#docker-gate) tries and must not reach (`<name>=<Service>:<port>`, separated by spaces). Only the chart sets it |
 | `EXECUTION_K8S_DOCKER_DISK_MB` | `8192` | Docker disk size (MiB, values `worker.vm.docker.diskMb`) |
 | `EXECUTION_K8S_DOCKER_STORAGE_CLASS` | Cluster default | Docker disk StorageClass |
 | `EXECUTION_K8S_DOCKER_MEMORY_MB` | `2048` | Docker slot memory requests and limits (MiB) |
@@ -341,7 +342,7 @@ The response server answers Slack mentions and DMs for agents that [answer when 
 | `CONVERSATION_TOPICS_DIR` | response server | `/conversation` | tmpfs path for per-topic temp dirs (required) |
 | `CONVERSATION_STATUS_FILE` | response server | `/tmp/conversation-runtime-status.json` | Healthcheck status file (unhealthy past `200`s) |
 
-An owner disconnects a misbehaving response server on the console's Response servers page (`/conversation-runtimes`). Its turns under way stop, and mentions and DMs not yet answered are tried again.
+An owner disconnects a misbehaving response server on the console's Response servers page (`/settings/workspace/conversation-runtimes`). Its turns under way stop, and mentions and DMs not yet answered are tried again.
 
 1. Check whether the row says "Not responding" and when it last asked.
 2. Press **Disconnect** on that row. The audit log records who did it.

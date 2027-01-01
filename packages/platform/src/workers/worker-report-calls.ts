@@ -1,4 +1,6 @@
 import type {
+  AllowRulesRequest,
+  AllowRulesResponse,
   AttachedEnvironmentRequest,
   AttachedEnvironmentResponse,
   ImagePackagesRequest,
@@ -26,6 +28,8 @@ export type WorkspaceSeal = {
 };
 
 export type WorkerReportDeps = {
+  // Auto mode's allow rules for the fence's session. Absent, there are none.
+  allowRules?: (fence: WorkerFence) => Promise<readonly string[]>;
   // The values of the repositories attached under the fence's attempt.
   // Absent, there are none.
   attachedEnvironment?: (
@@ -54,9 +58,23 @@ export function workerReportCalls<Principal>(
     fence: WorkerFence,
     request: ImagePackagesRequest,
   ) => Promise<ImagePackagesResponse>,
-  { attachedEnvironment, github, startups, workspaceStamps }: WorkerReportDeps,
+  {
+    allowRules,
+    attachedEnvironment,
+    github,
+    startups,
+    workspaceStamps,
+  }: WorkerReportDeps,
 ) {
   return {
+    allowRules: async (
+      principal: Principal,
+      request: AllowRulesRequest,
+    ): Promise<AllowRulesResponse> => {
+      const fence = requireScope(principal, request);
+      return { rules: [...((await allowRules?.(fence)) ?? [])] };
+    },
+
     attachedEnvironment: async (
       principal: Principal,
       request: AttachedEnvironmentRequest,

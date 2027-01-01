@@ -37,6 +37,7 @@ const WORKER_ROUTE_RANKS: Record<WorkerProtocolRoute, LineRank> = {
   "/startup": "other",
   "/attached-environment": "other",
   "/private-repositories": "other",
+  "/allow-rules": "other",
 };
 
 const CONVERSATION_RUNTIME_ROUTE_RANKS: Record<string, LineRank> = {

@@ -550,6 +550,7 @@ function dockerRules(admit: "the Pod" | "every Pod", refusedBy: string) {
       docker: {
         cpus: 1,
         diskBytes: 8 * 1024 ** 3,
+        gateTargets: [],
         image: `docker@sha256:${"d".repeat(64)}`,
         memoryBytes: 2 * 1024 ** 3,
         namespace: "agents-docker",
@@ -624,6 +625,12 @@ test("docker_rules passes when the docker session Pod is admitted and each copy 
       "the workspace in the init container",
       "a second init env",
       "an init sidecar",
+      "a third container",
+      "no docker container",
+      "no seccomp profile on the docker container",
+      "another seccomp profile on the docker container",
+      "no seccomp profile on the worker container",
+      "an unconfined worker container",
     ].map((what) => `refused: ${what}`),
   );
 });
@@ -639,36 +646,6 @@ test("docker_rules fails when a copy that breaks a rule is admitted, or refused 
     "FAIL docker-rules: a docker Pod with another ConfigMap is refused, but not by werft-docker-pods-",
   );
   expect(elsewhere.code).toBe(1);
-});
-
-test("runtimes.sh compares each gVisor bundle with a pinned sha512 and stops before it unpacks a bundle that differs", () => {
-  // The script needs a cluster: its pin is read as text.
-  const script = readFileSync(join(kindDir, "runtimes.sh"), "utf8");
-
-  for (const [arch, name] of [
-    ["x86_64", "X86_64"],
-    ["aarch64", "AARCH64"],
-  ] as const) {
-    expect(script).toMatch(
-      new RegExp(`^GVISOR_SHA512_${name}="[0-9a-f]{128}"$`, "m"),
-    );
-    // Each architecture is compared with its own bundle's sha512.
-    expect(script).toContain(`${arch}) want="$GVISOR_SHA512_${name}" ;;`);
-  }
-
-  const compare = script.match(
-    /if \[ "\$got" != "\$want" \]; then\n([\s\S]*?)\n\s*fi\n/,
-  );
-  // A mismatch is an error and ends the script: a message alone installs it.
-  expect(compare?.[1]).toContain(">&2");
-  expect(compare?.[1]).toMatch(/^\s*exit 1$/m);
-
-  const hashed = script.indexOf("shasum -a 512");
-  const compared = script.indexOf('if [ "$got" != "$want" ]');
-  const unpacked = script.indexOf("tar --zstd -xf");
-  expect(hashed).toBeGreaterThan(-1);
-  expect(compared).toBeGreaterThan(hashed);
-  expect(unpacked).toBeGreaterThan(compared);
 });
 
 test("the fake model's ConfigMap and the kind jobs' paths hold every testkit file its server loads", () => {

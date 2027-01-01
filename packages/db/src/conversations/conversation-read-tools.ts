@@ -39,6 +39,7 @@ import {
   firstTurnSources,
   fromSessions,
   privateSession,
+  type SessionAlias,
   sessionAlias,
   sessionCleanedUp,
   shareScopeOf,
@@ -63,6 +64,7 @@ import {
   toldTitle,
 } from "./deleted-sources.ts";
 import { turnAskedTs } from "./engagements.ts";
+import { taskGoesOn } from "./find-work.ts";
 import { inHiddenThreads, topicIdHidden } from "./hidden-conversations.ts";
 import {
   ANSWER_DELETED,
@@ -183,6 +185,32 @@ const threadSessionOf = async (
         channelId: thread.channelId,
         threadTs: thread.ts,
       });
+
+/** Whether the turn's own thread began the session `s`, or works on it. */
+const ofThread = async (
+  db: Database,
+  s: SessionAlias,
+  turn: ConversationToolTurn,
+) => sql`(${s}.id = ${await threadSessionOf(db, turn)}::uuid
+  OR EXISTS (SELECT 1 FROM conversation_topics tp
+    WHERE tp.id = ${turn.topicId}::uuid AND tp.session_id = ${s}.id)
+  OR EXISTS (SELECT 1 FROM conversation_turn_sessions ts
+    JOIN conversation_turns ot ON ot.id = ts.turn_id
+    WHERE ts.session_id = ${s}.id
+      AND ot.topic_id = ${turn.topicId}::uuid))`;
+
+/** Whether `s` began in the turn's conversation and each of them sees it. */
+const begunHere = (
+  db: Database,
+  s: SessionAlias,
+  turn: ConversationToolTurn,
+  viewer: SessionViewer | null,
+  askers: readonly SessionViewer[] | undefined,
+) => sql`(${s}.workspace_id = ${turn.workspaceId}::uuid
+  AND ${s}.parent_conversation_id = ${turn.conversationId}::uuid
+  AND ${turn.place.kind === "dm" ? privateSession(s) : sql`NOT ${leftItsThread(s)}`}
+  AND ${seenByAll(db, s, viewer, askers)}
+  AND NOT ${sessionCleanedUp(sql`${s}.id`)})`;
 
 /**
  * A task's title as a turn may say it on in the channel: none of one told of
@@ -762,29 +790,35 @@ export function createPostgresConversationReadToolStore(
 
     async beganHere({ turn, sessionId, viewer, askers }) {
       const s = sessionAlias("sessions");
-      const threadSession = await threadSessionOf(db, turn);
       const [row] = rowsOf<{ same_thread: boolean; ended: boolean }>(
         await db.execute(sql`
           SELECT ${s}.admission_state IN (${sqlLiterals(ENDED_ADMISSION_STATES)}) AS ended,
-            (${s}.id = ${threadSession}::uuid
-              OR EXISTS (SELECT 1 FROM conversation_topics tp
-                WHERE tp.id = ${turn.topicId}::uuid AND tp.session_id = ${s}.id)
-              OR EXISTS (SELECT 1 FROM conversation_turn_sessions ts
-                JOIN conversation_turns ot ON ot.id = ts.turn_id
-                WHERE ts.session_id = ${s}.id
-                  AND ot.topic_id = ${turn.topicId}::uuid)) IS TRUE
-              AS same_thread
+            ${await ofThread(db, s, turn)} IS TRUE AS same_thread
           ${fromSessions("sessions")}
           WHERE ${s}.id = ${sessionId}::uuid
-            AND ${s}.workspace_id = ${turn.workspaceId}::uuid
-            AND ${s}.parent_conversation_id = ${turn.conversationId}::uuid
-            AND ${turn.place.kind === "dm" ? privateSession(s) : sql`NOT ${leftItsThread(s)}`}
-            AND ${seenByAll(db, s, viewer, askers)}
-            AND NOT ${sessionCleanedUp(sql`${s}.id`)}`),
+            AND ${begunHere(db, s, turn, viewer, askers)}`),
       );
       return row === undefined
         ? null
         : { sameThread: row.same_thread, ended: row.ended };
+    },
+
+    async goesOnHere({ turn, viewer, askers }) {
+      const s = sessionAlias("sessions");
+      const rows = rowsOf<{ id: string; created_at: Date | string }>(
+        await db.execute(sql`
+          SELECT ${s}.id, ${s}.created_at
+          ${fromSessions("sessions")}
+          WHERE ${begunHere(db, s, turn, viewer, askers)}
+            AND ${await ofThread(db, s, turn)}
+            AND ${s}.admission_state NOT IN (${sqlLiterals(ENDED_ADMISSION_STATES)})
+            AND ${taskGoesOn(db)}
+          ORDER BY ${s}.created_at DESC, ${s}.id DESC`),
+      );
+      return rows.map((row) => ({
+        id: row.id,
+        startedAt: new Date(row.created_at),
+      }));
     },
 
     async askedToStop({ turnId }, sessionId) {

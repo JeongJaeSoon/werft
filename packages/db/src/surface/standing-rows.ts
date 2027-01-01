@@ -39,6 +39,7 @@ import {
   goneOnFrom,
   laterTurnAt,
   laterTurnBegan,
+  requestHeldByPause,
   routineTurnStatuses,
   sessionCleanedUp,
   sessionOver,
@@ -49,6 +50,7 @@ import {
   sessionWrapsUp,
   stillToStart,
   turnAnswered,
+  turnOfEnding,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -86,6 +88,9 @@ const promptRequestId = (row: SQL, prefix: `${string}:`) => {
   return sql`substr(${row}.dedupe_key, ${sql.raw(String(from))} + position(':' in substr(${row}.dedupe_key, ${sql.raw(String(from))})))`;
 };
 
+/** What the key of a request's card starts with. */
+const CARD_PREFIXES = ["prompt:", "owner_prompt:", "dm:owner_prompt:"] as const;
+
 // A capturing group would make `substring` give the group back.
 const UUID_AT_END = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$";
 /** The uuid the row's key ends in; null for a key that ends in none. */
@@ -110,10 +115,18 @@ const turnToStart = (row: Expression) =>
     THEN substring(split_part(${row}.dedupe_key, ':', 4) FROM '^[0-9]{1,9}$')::int
     ELSE ${numberOf(row)} END`);
 
+/** The ending a line about its session's last save is keyed by. */
+const endingOf = (row: Expression) =>
+  expression(
+    sql`substring(split_part(${row}.dedupe_key, ':', 2) FROM ${`^${UUID_AT_END}`}::text)::uuid`,
+  );
+
 // A row that names no turn in a column names it in its key, or none.
 const turnOf = (row: Expression) =>
-  expression(sql`coalesce(${row}.sources_turn, CASE WHEN ${row}.dedupe_key LIKE 'failure:%'
-    THEN ${numberOf(row)} END)`);
+  expression(sql`coalesce(${row}.sources_turn, CASE
+    WHEN ${row}.dedupe_key LIKE 'failure:%' THEN ${numberOf(row)}
+    WHEN ${row}.dedupe_key LIKE 'checkpoint-waits:%'
+      THEN ${turnOfEnding(endingOf(row))} END)`);
 
 /** The routine a routine's row is about: its own, or its run's. */
 const routineOf = (row: SQL) => sql`coalesce(
@@ -336,8 +349,17 @@ const BY_RULE = [
  */
 const standingOfRow = (db: Database, row: Expression) => {
   const up: StandingMark = "up";
+  const held: StandingMark = "now:held";
   const facts = factsOf(db, row);
   return sql`CASE ${sql.join(
+    CARD_PREFIXES.map(
+      (prefix) =>
+        sql`WHEN ${row}.dedupe_key LIKE ${sql.raw(`'${prefix.replace("_", "\\_")}%'`)}
+        AND EXISTS (${requestHeldByPause(db, promptRequestId(row, prefix), sql`${row}.session_id`)})
+        THEN ${sqlLiterals([held])}`,
+    ),
+    sql` `,
+  )} ${sql.join(
     BY_RULE.map((names) => {
       const [first] = names as [SlackStandingName, ...SlackStandingName[]];
       return sql`WHEN ${row}.body ->> 'tells' IN (${sqlLiterals(names)}) THEN

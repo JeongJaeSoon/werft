@@ -70,7 +70,8 @@ const admin = { "GET /v1/auth/me": () => json(200, me(undefined, "owner")) };
 describe("스킬 업데이트 표시", () => {
   test("the workspace settings row adds up what waits on the pages behind it", async () => {
     renderAt("/agents", { ...admin, ...skills(2), ...repositories(1, 2) });
-    const link = await within(await mainNav()).findByRole("link", {
+    const foot = await screen.findByRole("navigation", { name: "더보기" });
+    const link = await within(foot).findByRole("link", {
       name: "워크스페이스 설정 승인 대기 2개 스킬 업데이트 알림 3개",
     });
     expect(badge(link)).toEqual([["5", "attention"]]);
@@ -160,7 +161,7 @@ describe("스킬 업데이트 표시", () => {
       ...repositories(4),
     });
     const rail = await screen.findByRole("navigation", { name: "주요 메뉴" });
-    await within(rail).findByRole("link", { name: "에이전트 관리" });
+    await within(rail).findByRole("link", { name: /^수신함/ });
     expect(screen.queryByText(/스킬 업데이트 알림/)).toBe(null);
     expect(
       api.calls.some(

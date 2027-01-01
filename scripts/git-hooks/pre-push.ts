@@ -1,7 +1,7 @@
-// The pre-push hook: typechecks the packages a push changes and runs the tests
-// `bun run test:changed` picks for its files. A failure stops the push. CI
-// checks the same again and the rest: the packages that depend on the changed
-// ones, and every other test (docs/ci/checks.md).
+// The pre-push hook: typechecks the packages a push changes and runs the quick
+// rules over the whole repository. A failure stops the push. CI checks the same
+// again and the rest: the packages that depend on the changed ones, and every
+// other test (docs/ci/checks.md).
 //
 // The checks read the files in the checkout, so a ref that is not checked out
 // is pushed without them, and an uncommitted change can affect the result.
@@ -11,8 +11,9 @@
 // machine. If it fails, the push stops. It does not run when there is nothing
 // to check. Like every git setting it is the user's own: no file in the
 // repository can set it.
-import { join } from "node:path";
-import { git, planFor, pushTargets, testRun } from "../changed.ts";
+import { join, resolve } from "node:path";
+import { git, pushTargets, testRun } from "../changed.ts";
+import { generateApi } from "../generate-api.ts";
 import {
   type Result,
   run,
@@ -84,6 +85,38 @@ function rerun({ name, cwd, command }: Target) {
   return cwd === root ? line : `(cd ${name} && ${line})`;
 }
 
+/**
+ * Tests that read the whole repository, each of which failed more than one pull
+ * request in the days it was chosen from, and that take 11 s together.
+ */
+export const RULES = [
+  "architecture.raw-ui-values",
+  "architecture.refusal-places",
+  "architecture.roles",
+  "env-names",
+  "github-merge-words",
+  "module-map",
+  "no-former-role-names",
+  "secret-places",
+  "worker-protocol-compat",
+].map((name) => `./tests/${name}.test.ts`);
+// Of the slow architecture tests, the one on how long a file may be.
+export const LINE_CAPS = "./tests/architecture.test.ts";
+
+function ruleTargets(): Target[] {
+  const rules = testRun(RULES, process.env);
+  const caps = testRun([LINE_CAPS], process.env);
+  return [
+    { name: "rules", cwd: root, command: rules.argv, env: rules.env },
+    {
+      name: "line caps",
+      cwd: root,
+      command: [...caps.argv, "-t", "1,500"],
+      env: caps.env,
+    },
+  ];
+}
+
 async function main() {
   const lines = (await Bun.stdin.text()).split("\n").filter(Boolean);
   let pushed: ReturnType<typeof pushedFiles>;
@@ -97,19 +130,35 @@ async function main() {
   }
   for (const ref of pushed.unchecked)
     console.log(`pre-push: ${ref} is not checked out here, check it in CI`);
-
-  const types = pushTargets(pushed.files, workspaces(), typecheckTargets());
-  const plan = planFor("test", pushed.files);
-  if (plan.run === "defer") console.log(`pre-push: tests ${plan.message}`);
-  const tests = (plan.run === "test" ? plan.files : []).map((file): Target => {
-    const { argv, env } = testRun([`./${file}`], process.env);
-    return { name: file, cwd: root, command: argv, env };
-  });
-  const checks = [...types, ...tests];
-  if (checks.length === 0) {
+  if (pushed.files.length === 0) {
     console.log("pre-push: nothing to check");
     return 0;
   }
+
+  const types = pushTargets(pushed.files, workspaces(), typecheckTargets());
+  const rules = ruleTargets();
+  const checks = [...types, ...rules];
+  // The commit and checks that passed last, for a push that is made again.
+  const [record = ""] = git("rev-parse", "--git-path", "werft-pre-push");
+  const last = Bun.file(resolve(root, record));
+  const passed = [
+    ...git("rev-parse", "HEAD"),
+    ...checks.map(({ name }) => name),
+  ].join("\n");
+  if ((await last.exists()) && (await last.text()) === passed) {
+    console.log("pre-push: this commit passed already");
+    return 0;
+  }
+
+  // Only said: a label on the pull request may let a baseline grow.
+  const ratchet = Bun.spawnSync(
+    ["bun", ".github/scripts/baseline-ratchet.ts"],
+    { cwd: root },
+  );
+  if (ratchet.exitCode !== 0)
+    console.error(
+      `pre-push: baseline-ratchet will fail in CI\n${ratchet.stdout}${ratchet.stderr}`,
+    );
 
   const setting = Bun.spawnSync([
     "git",
@@ -133,15 +182,19 @@ async function main() {
 
   console.log("pre-push: checking what this push changes, CI checks the rest");
   const started = performance.now();
-  // One tsc at a time, since each takes gigabytes, with the tests beside it.
+  generateApi();
+  // One tsc at a time, since each takes gigabytes, with the rules beside it.
   const failed = (
     await Promise.all([
       runGroup(`types: ${types.map(({ name }) => name).join(" ")}`, types),
-      runGroup(`tests: ${tests.length} files`, tests),
+      runGroup("rules over the repository", rules),
     ])
   ).flat();
   const seconds = ((performance.now() - started) / 1000).toFixed(0);
   if (failed.length === 0) {
+    // What an uncommitted change let pass says nothing of the commit.
+    if (git("status", "--porcelain").length === 0)
+      await Bun.write(last, passed);
     console.log(`pre-push: passed in ${seconds}s`);
     return 0;
   }

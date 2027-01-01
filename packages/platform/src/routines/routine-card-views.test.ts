@@ -58,7 +58,6 @@ const rig = (
       find: async (workspace, id) =>
         workspace === workspaceId && id === card.id ? card : null,
       listOf: async () => [card],
-      turnsOf: async () => new Map([[card.id, "turn-1"]]),
     },
     press: async (_caller, id) => {
       pressed.push(id);

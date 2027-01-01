@@ -253,7 +253,7 @@ function Seats() {
                 key={token.id}
                 className="flex min-h-[var(--werft-row-lines-min-height)] flex-col items-start gap-2 px-[var(--werft-row-padding-x)] py-[var(--werft-list-row-padding-y)] sm:flex-row sm:items-center sm:gap-3"
               >
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <div className="flex flex-wrap items-center gap-2">
                     {/* A seat is a Pod name or a hostname the runtime chose. */}
                     <Text

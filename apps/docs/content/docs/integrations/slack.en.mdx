@@ -10,8 +10,10 @@ Each agent has its own Slack app. An owner saves a token once, and agent manager
 1. An owner saves a Slack App Configuration Token under **Workspace settings > Connections > Slack**. If Slack's events arrive at a different host than the console, also save the **Receiving address** under **Advanced**.
 2. On the agent's **Slack** page, click **Create and install Slack app** and allow it in Slack.
 3. Choose a channel in **Choose home channel**. Change it later with **Set home** and **Remove home** under **Channels**.
-4. Connect channels with **Add channel**. The app joins public channels by itself.
+4. Connect channels with **Add channel**. The app joins public channels by itself. To let another bot get answers when it mentions the agent, pick it under [Allowed bots](#channel-settings).
 5. In a private channel, run `/invite @<agent-slug>`, and then an agent manager clicks **Approve** on the channel's row. Until then the agent does not answer. An owner who does not manage the agent cannot approve it.
+
+A signed-in person can do this through the API too; an API key cannot. Create the app with [`createSlackApp`](/reference/http-api/agents/createSlackApp), start the install with [`startSlackInstall`](/reference/http-api/agents/startSlackInstall), then connect a channel by sending its `channel_id` to [`putSlackBinding`](/reference/http-api/agents/putSlackBinding). In [`listSlackBindings`](/reference/http-api/agents/listSlackBindings), `external_surface_id` is the Slack channel ID of a connected channel.
 
 When a channel's row has a tag, fix it like this.
 
@@ -20,6 +22,7 @@ When a channel's row has a tag, fix it like this.
 | **/invite required** | Run `/invite @<agent-slug>` in that channel |
 | **Join failed** | Unarchive the channel or lift the Slack policy, then turn the channel's switch off and on |
 | **Check channel settings** | Slack refused the token or the permissions. Reinstall the app |
+| **Deleted** | The channel was deleted or archived in Slack, so the agent does not answer there. **Remove** takes it off the list and keeps its replies and sessions. An archived channel looks ordinary again once you unarchive it |
 
 If no events arrive, check the state in **Addresses to register** under **Advanced** and click **Recheck**.
 
@@ -118,7 +121,7 @@ With a monthly budget of $0, or in a channel where the agent does not propose fi
 
 When a new feature needs more Slack permissions after an upgrade, approve each app once more. Until then only that feature is off. Owners can approve every app, agent managers the apps of their agents.
 
-1. Open **Manage agents > Slack app approvals**.
+1. Open **Agents > Slack app approvals**.
 2. Click **Approve in Slack** on the app and allow it in Slack.
 3. Click **Next: app name** to go on with the apps left.
 
@@ -148,7 +151,7 @@ It tells people about revoked API keys, changes to sign-in methods, new owners a
 | [To be deleted in 7 days](/hidden-conversations#once-deleted) | Those who spoke in it and the primary owner |
 | Its deletion cancelled | Those told of the deletion and the owner who scheduled it |
 
-Those who spoke are the people who wrote to the agent. Those who only read are not told. Someone who spoke only in a session carried on from it is pointed to their own session alone. Nobody is told when a conversation is restored, or when its content is deleted 7 days later.
+Those who spoke are the people who wrote to the agent. Those who only read are not told. Someone who spoke only in a session carried on from it is pointed to their own session alone. Nobody is told when a conversation is shown again, or when its content is deleted 7 days later.
 
 The app does not read channel messages, DMs, email addresses or the member list. If its state is **Disconnected**, click **Reinstall**. To stop using it, click **Disconnect notices** in the **Danger zone**. Members' linked Slack accounts stay.
 

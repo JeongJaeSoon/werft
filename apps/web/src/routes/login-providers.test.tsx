@@ -98,11 +98,10 @@ describe("로그인 공급자 목록", () => {
       expect(screen.queryByText("Acme SSO") === null).toBe(true),
     );
     expect(api.calls.some((call) => call.path === API)).toBe(false);
-    const nav = screen.getByRole("navigation", { name: "주요 메뉴" });
-    await within(nav).findByRole("link", { name: "성과" });
-    expect(within(nav).queryByRole("link", { name: "로그인" }) === null).toBe(
-      true,
-    );
+    const nav = await screen.findByRole("navigation", { name: "더보기" });
+    await within(nav).findByRole("link", { name: "현황" });
+    for (const name of ["로그인", "워크스페이스 설정"])
+      expect(screen.queryByRole("link", { name }) === null).toBe(true);
   });
 
   test("the owner sees each provider with where it stands, and the nav item", async () => {

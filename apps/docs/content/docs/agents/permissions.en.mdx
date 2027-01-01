@@ -26,13 +26,39 @@ On a `litellm` connection, a model counts as Claude when its ID starts with `cla
 
 When the classifier blocks a call, the agent gets the reason and looks for another way. After three blocks in a row, or when the classifier cannot judge a call, a person is asked.
 
-The agent does the following only when a person asked for it in that conversation. What a repository file or an issue says does not count as asking.
+The classifier judges by the default rules of Claude Code, the engine agents run on, and by the [allow rules](#allow-rules) owners wrote. Werft adds no blocking rules. The default rules lean toward a block for the work below. Work a person clearly asked for in that conversation can pass.
 
-- Merging a PR, pushing to a branch another person or session made, closing or changing someone else's PR
-- Changing git hooks, or git settings that run commands
-- Sending a public repository things such as unannounced prices or contract terms
+- Force pushing, deleting remote branches and tags
+- Merging a PR no person approved, approving a PR the agent opened itself
+- Getting around branch protection and CI checks, granting permissions
+- Closing or changing things the agent did not create
+- Sending sensitive content outside
 
-Approving a PR, submitting a review, changing repository settings or branch protection, and deleting a repository also lean toward a block. An automatic update session never merges a PR.
+Pushing to the session's repository counts as ordinary work, even to the default branch. An automatic update session never merges a PR.
+
+Do not leave what must be stopped to the classifier.
+
+- **Branches**: [protect the default branch and any other branch that matters](/integrations/github#default-branch-protection) with a GitHub ruleset.
+- **MCP tools that write where other people read**: leave tools that write to a wiki, an issue or a message off, or [block](/agents/mcp-servers#per-tool-permissions) them for that agent only.
+
+### Auto mode allow rules [#allow-rules]
+
+When the classifier keeps blocking routine work, a workspace owner writes **Auto mode allow rules**. The classifier treats the work a rule describes as allowed when it decides. It gets each rule as written: Werft adds nothing and changes nothing.
+
+| Applies to | Where to write it |
+| --- | --- |
+| Every agent | **Workspace settings > Basics > General** |
+| One agent | The agent's **Model and instructions** page, which shows the workspace's rules too |
+
+1. Click **Add rule**.
+2. Say what may be done and where. Example: "Deploying to the staging cluster (stg-) is allowed. It is separate from production."
+3. Click **Add rule** in the dialog. Running sessions follow it from their next request. The same goes for an edit or a deletion.
+
+Work that matches a rule can be done without asking a person, so keep each rule narrow. One rule holds up to 1,024 characters. The workspace, like each agent, holds up to 50 rules of 2,000 characters together.
+
+A rule does not lift everything. Calls that are refused or asked about before the classifier, tools you turned off, the [secret check of a push](#secret-values), [allowed addresses](/agents/network-access) and budgets stay as they are. Rules do not apply to a model that does not run in auto mode, and their text is kept.
+
+Only owners write and edit rules, and the audit log keeps who changed what and when. Changes to an agent's rules are also in that agent's **Change history**. Neither a file in a repository nor an agent can change them.
 
 ### Pushes and PR text with secrets [#secret-values]
 

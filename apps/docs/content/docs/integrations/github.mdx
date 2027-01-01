@@ -25,7 +25,7 @@ GitHub가 passkey 확인을 요구해 빈 화면이 나오면, 확인을 마치�
 
 기능은 워크스페이스와 에이전트 두 곳에서 모두 켜야 쓴다. 에이전트마다는 에이전트 관리자나 오너가 에이전트의 **GitHub** 화면에서 켠다. 끄면 다음 호출부터 거절된다.
 
-**PR 병합**을 켜면 에이전트는 사람이 그 대화나 [GitHub에서 부른 글](/integrations/github-work#call-on-github)로 부탁한 PR만 병합한다. 다른 사람이 연 PR도 병합한다. GitHub의 ruleset은 우회하지 않고, [비밀 값 검사](/integrations/github-work#secret-check)의 설정 파일을 바꾸는 PR은 병합하지 않는다.
+**PR 병합**을 켜면 에이전트는 사람이 그 대화나 [GitHub에서 부른 글](/integrations/github-work#call-on-github)로 부탁한 PR을 병합한다. 다른 사람이 연 PR도 병합한다. GitHub의 ruleset은 우회하지 않고, [비밀 값 검사](/integrations/github-work#secret-check)의 설정 파일을 바꾸는 PR은 병합하지 않는다.
 
 **PR 병합**이 꺼진 에이전트는 열린 PR의 commit을 그 PR이 병합될 브랜치에 push하지도 못한다. 내용만 옮겨 새 commit으로 올리는 것까지 막으려면 그 브랜치를 [GitHub의 규칙](#default-branch-protection)으로 지킨다.
 
@@ -59,7 +59,7 @@ GitHub가 passkey 확인을 요구해 빈 화면이 나오면, 확인을 마치�
 오너가 `github.com` 저장소의 스킬을 들여온다. 비공개 저장소에는 작성용 App을 설치해야 한다. 승인하고 에이전트에 붙이는 법은 [스킬](/agents/skills)에 있다.
 
 1. **워크스페이스 설정 > 기본 > 스킬 > 저장소**에서 **저장소 추가**를 누르고 `owner/name`과 브랜치나 태그를 넣는다. 비우면 기본 브랜치를 읽는다.
-2. 쓸 스킬의 스위치를 켠다. 검사를 거쳐 승인을 기다린다.
+2. 쓸 스킬의 스위치를 켠다. 스킬 및 플러그인 보안 스캔을 통과하면 승인을 기다린다.
 
 하루에 한 번쯤 새 버전을 확인하고, **지금 확인**을 누르면 바로 확인한다. 저장소가 App에서 빠지면(`access_lost`) 이미 승인한 버전만 계속 쓰인다. 공개로 추가한 저장소에 나중에 App이 설치되면(`access_changed`) **App 설치로 읽기**를 누른다.
 

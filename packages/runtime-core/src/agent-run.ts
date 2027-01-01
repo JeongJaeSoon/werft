@@ -67,6 +67,8 @@ export interface AgentRun {
   stopShellTasks?(only?: (command: string) => boolean): Promise<void>;
   /** Stops the subagents, which no process shows; answers how many were told. */
   stopSubagents?(): Promise<number>;
+  /** Has the engine stop these of its background tasks, of either kind. */
+  stopTasks?(ids: readonly string[]): Promise<void>;
   /** The live background tasks; `command` is its shell's, or null for none. */
   backgroundTasks?(): readonly { id: string; command: string | null }[];
   /**

@@ -119,11 +119,12 @@ describe("app Dockerfiles", () => {
     // Every FROM goes through the ARG; a literal tag would silently float.
     const froms = source.match(/^FROM .*$/gm) ?? [];
     expect(froms.length).toBeGreaterThan(0);
-    // The stages derived from one of ours (pruned, local, release, gh, go)
+    // The stages derived from one of ours (pruned, api-schemas, local, release, gh,
+    // go)
     // inherit its base.
     for (const line of froms)
       expect(line).toMatch(
-        /^FROM ((--platform=\$BUILDPLATFORM )?\$\{BUN_IMAGE\}|(deps|runtime) AS (pruned|local|release)$|git-lfs AS (gh|go)$)/,
+        /^FROM ((--platform=\$BUILDPLATFORM )?\$\{BUN_IMAGE\}|(deps|runtime) AS (pruned|local|release)$|deps AS api-schemas$|git-lfs AS (gh|go)$)/,
       );
   });
 
@@ -1013,7 +1014,6 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     const documents: Record<string, string> = {
       "tests/fixtures/settings/real-model.json": "sample-app",
       "tests/fixtures/settings/fake-model.json": "sample-app",
-      "tests/fixtures/settings/local-model.json": "sample-app",
       "scripts/verify/github-sandbox/settings.json": "sample-app",
       "scripts/d2-gate/settings.json": "gate-app",
     };

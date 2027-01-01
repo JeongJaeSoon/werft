@@ -54,6 +54,140 @@ describe("what goes under a command's result", () => {
     expect(await after([version], "npm i left-pad@1.2.0")).toBeUndefined();
   });
 
+  describe("for a range no listed version is in, as its package manager says it", () => {
+    const pip = (range: string) =>
+      `ERROR: Could not find a version that satisfies the requirement demo_pkg${range} (from versions: 1.0)\nERROR: No matching distribution found for demo_pkg${range}`;
+    const npm = (range: string) =>
+      `npm error code ETARGET\nnpm error notarget No matching version found for demo-pkg@${range}.\nnpm error notarget In most cases you or one of your dependencies are requesting a package version that doesn't exist.`;
+    const bundler = (range: string) =>
+      `Could not find gem 'demo-pkg (${range})' in rubygems repository\nhttp://127.0.0.1:1/ or installed locally.\n\nThe source contains the following gems matching 'demo-pkg':\n  * demo-pkg-1.0.0`;
+    const through = (range: string) =>
+      `Because every version of bar depends on demo-pkg ${range}\nand demo-pkg ${range} could not be found in rubygems\nrepository http://127.0.0.1:1/ or installed locally,\n  bar cannot be used.`;
+    const waiting = (version: string, from: string): ToldError => ({
+      error: agentError("RELEASE_TOO_NEW", {
+        fill: {
+          package: "demo-pkg",
+          version,
+          date: "d",
+          days: 7,
+          from,
+          note: "",
+        },
+        retryAfter: from,
+      }),
+      names: ["demo-pkg", version],
+    });
+    const first = waiting("2.0.1", "2027-01-05T00:00:00.000Z");
+    const errors = [waiting("2.1.0", "2027-01-07T00:00:00.000Z"), first];
+
+    test.each([
+      pip("<3,>=2"),
+      pip("~=2.0"),
+      pip("[extra]==2.*"),
+      npm("^2.0.0"),
+      npm(">=2 <3"),
+      npm("2"),
+      bundler("~> 2.0, >= 2.0.1"),
+      through(">= 2, < 3"),
+    ])("is the version left out that can be had first: %s", async (output) => {
+      expect(await after(errors, "make install", output)).toBe(under(first));
+    });
+
+    describe.each([
+      ["pip", pip(">=2")],
+      ["npm", npm(">=2 <3")],
+      ["Bundler", bundler("~> 2.0")],
+    ])("%s", (_, output) => {
+      const about = { package: "demo-pkg@2.0.0" };
+      test.each<[string, ToldError["error"]]>([
+        [
+          "known to be malicious",
+          agentError("PACKAGE_MALICIOUS", {
+            fill: { ...about, advisory: "MAL-1", other: "" },
+          }),
+        ],
+        [
+          "with no time it can be had",
+          agentError("PACKAGE_NOT_CHECKED", { fill: { ...about, why: "w" } }),
+        ],
+        [
+          "to ask for again in a while",
+          agentError("PACKAGE_NOT_CHECKED", {
+            fill: { ...about, why: "w" },
+            retryAfter: 60,
+          }),
+        ],
+      ])(
+        "is the first that has such a time beside one %s",
+        async (_, error) => {
+          const other = { error, names: ["demo-pkg", "2.0.0"] };
+          for (const all of [
+            [other, ...errors],
+            [...errors, other],
+          ]) {
+            expect(await after(all, "make install", output)).toBe(under(first));
+          }
+          // Nothing else would do: what is said of it is said.
+          expect(await after([other], "make install", output)).toBe(
+            under(other),
+          );
+        },
+      );
+
+      test("is among the ten lines kept, whatever else the command named", async () => {
+        const later = Array.from({ length: 12 }, (_, at) =>
+          told(`h${at}.example.com`, `h${at}.example.com`),
+        );
+        const command = `curl ${later.map(({ names }) => names[0]).join(" ")}`;
+        expect(await after([first, ...later], command, output)).toBe(
+          under(first, ...later.slice(-9)),
+        );
+      });
+    });
+
+    test("is read in little time under a very long line", async () => {
+      const started = performance.now();
+      for (const long of [
+        "a".repeat(300_000),
+        "satisfies the requirement a>1 ".repeat(20_000),
+      ]) {
+        expect(
+          await after(errors, "make install", `${long}\n${npm("^2.0.0")}`),
+        ).toBe(under(first));
+      }
+      expect(
+        await after(errors, "make", `demo-pkg@^2.0.0${"1".repeat(300_000)}`),
+      ).toBeUndefined();
+      expect(performance.now() - started).toBeLessThan(2_000);
+    });
+
+    test.each([
+      pip("==9.9.9"),
+      pip("~=2.5"),
+      pip("!=2.*,>=2"),
+      npm("^9.0.0"),
+      npm("2.0.2"),
+      bundler("~> 3.0"),
+      bundler("= 2.0.2"),
+      through("> 2.1"),
+    ])("is nothing when none left out is in it: %s", async (output) => {
+      expect(await after(errors, "make install", output)).toBeUndefined();
+    });
+
+    test("is nothing of a prerelease, another package, or an install that went well", async () => {
+      const early = waiting("2.0.0rc1", "2027-01-05T00:00:00.000Z");
+      expect(await after([early], "make", pip(">=2"))).toBeUndefined();
+      expect(await after([early], "make", pip(">=2.0.0rc1"))).toBe(
+        under(early),
+      );
+      const other = { ...first, names: ["demo", "2.0.1"] };
+      expect(await after([other], "make", pip(">=2"))).toBeUndefined();
+      expect(
+        await after(errors, "pip install 'demo-pkg>=1'", "Collecting demo-pkg"),
+      ).toBeUndefined();
+    });
+  });
+
   test("is there under an output that shows the same error too", async () => {
     const command = "curl https://api.example.com";
     for (const shown of [agentErrorJson(host.error), host.error.message]) {

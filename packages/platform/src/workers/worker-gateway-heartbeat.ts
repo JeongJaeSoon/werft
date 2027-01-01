@@ -279,6 +279,7 @@ export function heartbeatCall(deps: {
       ...(result.packageNotices === undefined
         ? {}
         : { notes: result.packageNotices.map(packageNote) }),
+      ...(result.stopWorkOf?.length ? { stop_work_of: result.stopWorkOf } : {}),
     };
   };
 }

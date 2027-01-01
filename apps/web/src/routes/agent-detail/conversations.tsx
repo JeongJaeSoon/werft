@@ -11,7 +11,7 @@ import type {
 } from "@werft-ai/contracts";
 import { readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
-import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
+import { budgetLineOf, OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
   Button,
   EmptyState,
@@ -336,24 +336,16 @@ function TurnTable({
                       <>
                         <TableFacts
                           facts={[
-                            <span
-                              key="requester"
-                              className="flex min-w-0 items-center gap-1.5"
-                            >
-                              <Requester
-                                row={row}
-                                people={people}
-                                nameOf={nameOf}
-                              />
-                            </span>,
+                            requesterLabel(t, row, nameOf),
                             <TableTime
                               key="started"
                               value={row.started_at}
                               locale={locale}
                               clockAlone
                             />,
-                            placeText(t, row),
+                            // Before the place: a narrow line ends in an ellipsis.
                             outcomeText(t, row),
+                            placeText(t, row),
                           ]}
                         />
                         {notesOf(row).map((note) => (
@@ -370,7 +362,7 @@ function TurnTable({
                     <Asked turn={row} />
                   </TableCell>
                   <TableCell>
-                    <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="flex min-w-0 items-center gap-2">
                       <Requester row={row} people={people} nameOf={nameOf} />
                     </span>
                   </TableCell>
@@ -521,6 +513,12 @@ function Asked({ turn }: { readonly turn: Turn }) {
 const outcomeText = (t: Translate, row: Turn) =>
   t(row.decision ? DECISION_LABEL[row.decision] : STATE_LABEL[row.state]);
 
+const BUDGET_RESERVE_LABEL = {
+  asked: "agent.conversations.refusal.budgetReserveAsked",
+  ownWork: "agent.conversations.refusal.budgetReserveOwnWork",
+  unknown: "agent.conversations.refusal.budgetReserve",
+} as const;
+
 /** What more there is to say of how it ended, a line each. */
 function outcomeNotes(
   t: Translate,
@@ -545,9 +543,10 @@ function outcomeNotes(
           ? t("agent.conversations.refusal.budgetHeld")
           : row.budget_left_usd == null
             ? t("agent.conversations.refusal.budgetShort")
-            : t("agent.conversations.refusal.budgetReserve", {
+            : t(BUDGET_RESERVE_LABEL[budgetLineOf(row.budget_line_percent)], {
                 cost: usd(row.refusal_reserve_cost_usd),
                 left: usd(row.budget_left_usd),
+                percent: row.budget_line_percent ?? "",
               }),
     );
   }

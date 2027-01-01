@@ -41,7 +41,7 @@ import {
   liveMember,
   withoutManager,
 } from "./relations.ts";
-import { shownName } from "./user-names.ts";
+import { shownEmail, shownName } from "./user-names.ts";
 
 /**
  * Whether `teamId` may become an agent's managing team for this actor: any live
@@ -107,7 +107,7 @@ async function listAdmins(
   const people = await db
     .select({
       userId: agentAdmins.userId,
-      email: users.email,
+      email: shownEmail(users),
       displayName: shownName(users),
       createdBy: agentAdmins.createdBy,
       createdAt: agentAdmins.createdAt,

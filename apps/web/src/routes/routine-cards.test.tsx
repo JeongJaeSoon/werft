@@ -29,7 +29,7 @@ const card = (over: Partial<RoutineCardView> = {}): RoutineCardView =>
     channel_id: "C0DEPLOYS",
     channel_name: "deploys",
     in_thread: false,
-    turn_id: "1",
+    turn_id: "2",
     decided_by_user_id: null,
     decided_at: null,
     ...over,
@@ -77,6 +77,23 @@ function shown(
   press: () => Response = () => json(500, {}),
 ) {
   const [first] = cards.now;
+  const turn = (turnId: string, message: string) => {
+    const at = `2026-12-02T0${turnId}:00:00.000Z`;
+    return {
+      turn_id: turnId,
+      session_id: SESSION_ID,
+      message,
+      status: "completed",
+      channel: "web",
+      created_by: null,
+      slack_permalink: null,
+      terminal_reason: null,
+      checkpoint_revision: null,
+      created_at: at,
+      started_at: at,
+      ended_at: at,
+    };
+  };
   return renderAt(`/sessions/${SESSION_ID}`, {
     ...agentServer().routes,
     "GET /v1/auth/me": () => json(200, me(undefined, "member")),
@@ -86,20 +103,9 @@ function shown(
     [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
       json(200, {
         items: [
-          {
-            turn_id: "1",
-            session_id: SESSION_ID,
-            message: "아침 요약을 10시로 옮겨 줘",
-            status: "completed",
-            channel: "web",
-            created_by: null,
-            slack_permalink: null,
-            terminal_reason: null,
-            checkpoint_revision: null,
-            created_at: AT,
-            started_at: AT,
-            ended_at: AT,
-          },
+          turn("1", "어제 올라온 글을 정리해 줘"),
+          turn("2", "아침 요약을 10시로 옮겨 줘"),
+          turn("3", "고마워"),
         ],
         next_cursor: null,
       }),
@@ -132,6 +138,28 @@ describe("세션 화면: 루틴 카드", () => {
     }
     expect(api.calls.filter(({ method }) => method === "POST")).toEqual([]);
   });
+
+  test.each(["open", "done"] as const)(
+    "새로 연 화면에서도 부탁한 턴의 아래, 다음 말의 위에 있다 (%s)",
+    async (state) => {
+      shown({
+        now: [card({ state, decided_at: state === "done" ? AT : null })],
+      });
+      await drawn();
+      const text = document.body.textContent ?? "";
+      const at = [
+        "어제 올라온 글을 정리해 줘",
+        "아침 요약을 10시로 옮겨 줘",
+        state === "done" ? "루틴을 바꿨습니다" : "누르기 전에는",
+        "고마워",
+      ].map((part) => text.indexOf(part));
+      expect(at).not.toContain(-1);
+      expect(at).toEqual([...at].sort((a, b) => a - b));
+      expect(
+        document.querySelectorAll('[data-slot="routine-card"]').length,
+      ).toBe(1);
+    },
+  );
 
   test("누르면 보인 그대로 한 번 처리하고, 바뀐 루틴으로 가는 링크를 보인다", async () => {
     const one = card();

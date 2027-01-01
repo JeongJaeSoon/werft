@@ -192,7 +192,10 @@ function WorkspaceSlackScreen() {
                     ? t("workspace.slackCount", {
                         count: agentSlackApps(apps.data.items).length,
                       })
-                    : " "
+                    : // The line is kept for the count still being read.
+                      apps.isPending
+                      ? "\u00a0"
+                      : undefined
             }
           />
           <OutcomeLine outcome={outcome} />

@@ -9,6 +9,7 @@ import type {
 import { useWerft } from "@werft-ai/react";
 import {
   AgentFace,
+  budgetLineOf,
   Markdown,
   MessageFileCards,
   OPERATIONS_MESSAGES,
@@ -39,10 +40,7 @@ import { AgentBudgetLink } from "../components/budget-zero.tsx";
 import { channelText } from "../components/channel-text.ts";
 import { useFoundChannels } from "../components/found-channels.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
-import {
-  MissingTopic,
-  TopicActs,
-} from "../components/own-conversation-hiding.tsx";
+import { MissingTopic } from "../components/own-conversation-hiding.tsx";
 import { useSentPress } from "../components/sent-press.ts";
 import {
   errorKey,
@@ -116,15 +114,6 @@ export function MissingThread({ topicId }: { readonly topicId: string }) {
   );
 }
 
-/** Hides or deletes the thread, first in its scroll. */
-function HideLine({ topicId }: { readonly topicId: string }) {
-  return (
-    <div className="flex flex-none justify-center text-caption text-muted-foreground empty:hidden">
-      <TopicActs topicId={topicId} />
-    </div>
-  );
-}
-
 /** A thread that has no work: what was asked in it and answered there. */
 export function DmConversation({
   agent,
@@ -151,7 +140,6 @@ export function DmConversation({
       scope={topicId}
       latest={`${last?.id ?? last?.sent_at ?? ""}/${last?.turns.length ?? 0}/${last?.turns.at(-1)?.state ?? ""}`}
       read={read}
-      head={<HideLine topicId={topicId} />}
       foot={
         <ThreadComposer
           agent={agent}
@@ -210,8 +198,7 @@ export function TopicLead({
   const read = useTopic(agent.id, topicId);
   const messages = inOrder(read).filter(answeredHere);
   return (
-    <div className="flex flex-col gap-4 empty:hidden not-empty:pb-6">
-      <HideLine topicId={topicId} />
+    <div className="flex flex-col gap-4 empty:hidden has-[>:not(:empty)]:pb-6">
       {read.isError ? (
         <LoadFailure
           error={read.error}
@@ -470,6 +457,17 @@ export const messageWords = (
   };
 };
 
+const RESERVE_WORDS = {
+  asked: "dm.ended.budgetReserveAsked",
+  ownWork: "dm.ended.budgetReserveOwnWork",
+  unknown: "dm.ended.budgetReserve",
+} as const;
+const RESERVE_ASK_WORDS = {
+  asked: "dm.ended.budgetReserveAskedAsk",
+  ownWork: "dm.ended.budgetReserveOwnWorkAsk",
+  unknown: "dm.ended.budgetReserveAsk",
+} as const;
+
 export function OutcomeNote({
   agentId,
   outcome,
@@ -525,10 +523,14 @@ export function OutcomeNote({
         ? t(key)
         : short.cost !== null && short.left !== null
           ? t(
-              setsBudget
-                ? "dm.ended.budgetReserve"
-                : "dm.ended.budgetReserveAsk",
-              { cost: usd(short.cost), left: usd(short.left) },
+              (setsBudget ? RESERVE_WORDS : RESERVE_ASK_WORDS)[
+                budgetLineOf(short.percent)
+              ],
+              {
+                cost: usd(short.cost),
+                left: usd(short.left),
+                percent: short.percent ?? "",
+              },
             )
           : t("dm.ended.budgetShort")}
       {/* Only who may read the budget is told the cost. */}

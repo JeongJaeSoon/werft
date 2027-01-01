@@ -377,6 +377,8 @@ DB의 표와 열 이름은 역할의 이름이 바뀌기 전의 것이 남아 �
 | `arm_wait`, `hand_off_work` | 세션 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 |
 | ┗ 위와 같음 | 대화 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | — | — |
 | `create_agent`, `update_agent`, `save_agent_settings`, `create_agent_release`, `activate_agent`, `delete_agent`, `set_agent_managing_team`, `keep_agent_api_keys`, `set_agent_budget_limit`, `set_agent_usage`, `set_agent_caller_limits`, `add_agent_manager`, `remove_agent_manager`, `add_additional_team`, `remove_additional_team`, `assign_agent_manager`, `link_agent_identity`, `revoke_agent_identity`, `start_slack_app_approval`, `approve_slack_app`, `set_agent_github`, `set_agent_mcp`, `set_agent_workspace_mcp`, `set_agent_workspace_mcp_tools`, `set_agent_web_search`, `set_agent_public_web_read`, `set_agent_routine_digest`, `set_agent_channel_search`, `set_agent_memory_access`, `set_agent_dm_enabled`, `set_slack_allowed_bots`, `set_conversation_rollout`, `set_agent_proactive`, `emergency_stop_agent`, `reenable_agent`, `revert_memory_file`, `purge_memory_file`, `release_memory_file`, `move_memory_file`, `move_memory_file_back`, `edit_memory_file`, `delete_memory_file_lines`, `erase_memory_revision`, `delete_memory_again`, `cancel_follow_up`, `cancel_wait` | 에이전트 | 예 | 예 | 예 | 예 | — | 결과만 | — | — |
+| `add_auto_mode_allow_rule`, `edit_auto_mode_allow_rule`, `delete_auto_mode_allow_rule` | 에이전트 | 예 | 예 | 예 | 예 | — | 결과만 | — | — |
+| ┗ 위와 같음 | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
 | `set_surface_binding`, `request_surface_binding`, `resolve_surface_binding`, `emergency_stop_surface_binding` | 채널 연결 | 예 | 예 | 예 | 예 | — | 결과만 | — | — |
 | `delete_slack_app`, `recheck_slack_app_delete`, `recreate_slack_app` | 에이전트 | 예 | 예 | 예 | 예 | — | 결과만 | — | — |
 | ┗ 위와 같음 | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
@@ -450,8 +452,10 @@ DB의 표와 열 이름은 역할의 이름이 바뀌기 전의 것이 남아 �
 
 | 무엇 | 정하는 코드 |
 | --- | --- |
-| MCP 연결의 차례 | `account-choice.ts`. 누가 보는지는 `session-mcp-audience.ts`, 다시 로그인할 때는 `mcp-egress/mcp-connection.ts` |
-| 연결을 쓰지 않는 자리와 부탁한 사람 | `session-tools-gate.ts`, `attempt-requesters.ts` |
+| MCP 연결의 차례와 자리·시킨 길마다 빼는 연결 | `access-control/use/mcp-connection-rules.ts`의 표. 누가 보는지는 `session-mcp-audience.ts`가 읽는다 |
+| MCP 연결 하나를 고르고 열고 기록하는 일 | `access-control/use/mcp-connection.ts`. 로그인 값을 받는 곳은 여기뿐이다 |
+| 채널에서 본인에게 묻기 | `access-control/use/own-account-ask.ts` |
+| 연결을 쓰지 않는 자리와 부탁한 사람 | `session-tools-gate.ts`, `access-control/attempt-requesters.ts` |
 | 도구의 허용과 차단 | `mcp-tool-decision.ts` |
 | 읽고 적는 기억 | `memory-folders.ts`, 자리는 `memory-audience.ts`([기억의 폴더](#기억의-폴더)) |
 | Werft에서 보는 사람 | `session-shares.ts`([대화와 세션을 누가 보나](view-permissions.md)) |

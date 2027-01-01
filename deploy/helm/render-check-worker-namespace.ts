@@ -289,7 +289,9 @@ function isolationCheckInRelease(fullname = "ap-werft") {
       RESOLV_CONF: "/etc/resolv.conf",
       // Taken from a field, so it has no value here.
       NODE_IP: undefined,
+      NODE_IPS: undefined,
       NODE_PORTS: "10250 22",
+      PROC_NET: "/proc/net",
     };
     const script: string =
       job?.spec.template.spec.containers[0].args?.[2] ?? "";
@@ -352,7 +354,12 @@ function isolationCheckHandedOver(namespace: string, fullname = "ap-werft") {
         name: "NODE_IP",
         valueFrom: { fieldRef: { fieldPath: "status.hostIP" } },
       },
+      {
+        name: "NODE_IPS",
+        valueFrom: { fieldRef: { fieldPath: "status.hostIPs" } },
+      },
       { name: "NODE_PORTS", value: "10250 22" },
+      { name: "PROC_NET", value: "/proc/net" },
     ];
     // R1, R2
     if ((check?.metadata.namespace ?? RELEASE) !== namespace || !check) {

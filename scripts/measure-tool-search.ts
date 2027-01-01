@@ -112,6 +112,7 @@ function werftServer() {
       consoleOrigin: null,
       endTextOf: async (_, at) => at.toISOString(),
       timeZoneOf: async () => null,
+      timeZoneOfCall: async () => null,
       timeTextOf: (at) => at.toISOString(),
     }),
   ];
@@ -197,7 +198,6 @@ async function play(
           cwd,
           permissionMode: "auto",
           trusted: true,
-          attached: false,
           allowedTools: [
             ...werft.trusted.map((name) => `${MCP_TOOL_PREFIX}werft__${name}`),
             ...GITHUB_MCP_FIXED_TOOLS.map(

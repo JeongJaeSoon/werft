@@ -25,6 +25,7 @@ import { assembledSource } from "../testing/assembled-source.ts";
 import { fakeWebSessions } from "../testing/web-session.ts";
 import { apiRoute, createApiApp } from "./app.ts";
 import { REQUEST_DEADLINE_MS } from "./deadline.ts";
+import type { HandWrittenRouteId } from "./old-routes.ts";
 import { type ApiOperationId, buildOpenApiDocument } from "./openapi.ts";
 import {
   PHOTO_READ_MS,
@@ -46,6 +47,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "owners_added.by_name",
     "api_keys.created_by_name",
     "awaiting_budget.owners",
+    "departure.by_name",
     "listen_changed.by_name",
     "additional_teams.manager_names",
     "managing_team.manager_names",
@@ -101,6 +103,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
   ],
   "a team, a workspace or a permission group": [
     "additional_teams.name",
+    "checkInvite.workspace_name",
     "getTeam.name",
     "listMyTeams.name",
     "listTeams.name",
@@ -220,6 +223,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "secrets.name",
   ],
   "a way to sign in": [
+    "cause.name",
     "linkable.display_name",
     "provider.display_name",
     "provider_display_name",
@@ -369,7 +373,7 @@ describe("each answer that names a person", () => {
       }),
       photoVersions,
       registerRoutes: (router) =>
-        apiRoute(router, operationId, (context) =>
+        apiRoute(router, operationId as HandWrittenRouteId, (context) =>
           context.json(body as object, status as 200),
         ),
     });

@@ -21,6 +21,7 @@ import {
   replacedBaseOf,
   stashLeftOutOf,
   stoppedBackgroundCommands,
+  stoppedEarly,
   stoppedForSeatHandover,
   stoppedForWorkerChange,
   stoppedWithTurn,
@@ -30,7 +31,11 @@ import {
   WORKSPACE_STARTED_OVER_SUBTYPE,
 } from "../api/neutral-event.ts";
 import type { SessionStatus } from "../api/session.ts";
-import type { BudgetOwnerKind } from "../domain/budget.ts";
+import {
+  type BudgetOwnerKind,
+  budgetLineOf,
+  budgetLinePercentSchema,
+} from "../domain/budget.ts";
 import { costUsdSchema, noticeUsd } from "../domain/cost.ts";
 import type { SessionState } from "../domain/session-state.ts";
 import { TURN_WORKER_GONE_REASON } from "../worker-protocol/turn-reasons.ts";
@@ -75,6 +80,8 @@ export type TurnEventMessageKey =
   | "session.event.error.budgetAccountAgentDated"
   | "session.event.error.agentBudgetZero"
   | "session.event.error.budgetReserve"
+  | "session.event.error.budgetReserveAsked"
+  | "session.event.error.budgetReserveOwnWork"
   | "session.event.error.budgetShort"
   | "session.event.error.budgetShortZoned"
   | "session.event.error.budgetShortDated"
@@ -147,6 +154,7 @@ export type TurnEventMessageKey =
   | "session.event.backgroundTasksStopped.seatHandover"
   | "session.event.backgroundTasksStopped.turnInterrupt"
   | "session.event.backgroundTasksStopped.workerChange"
+  | "session.event.backgroundTasksStopped.workerGone"
   | "session.event.catalogMcpSkipped"
   | "session.event.lookAroundInterjected"
   | "session.event.noApprover"
@@ -267,6 +275,12 @@ export const BUDGET_ACCOUNT_EVENT_MESSAGES: Readonly<
     dated: "session.event.error.budgetAccountAgentDated",
   },
 };
+
+const BUDGET_RESERVE_EVENT_MESSAGES = {
+  asked: "session.event.error.budgetReserveAsked",
+  ownWork: "session.event.error.budgetReserveOwnWork",
+  unknown: "session.event.error.budgetReserve",
+} as const;
 
 /** And of a call that costs more than is left, to who may not see amounts. */
 export const BUDGET_SHORT_EVENT_MESSAGES: Readonly<BudgetLiftMessages> = {
@@ -883,6 +897,12 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
         summary: [message("session.event.continuedFromSave", { savedAt })],
       };
     }
+    if (stoppedEarly(data)) {
+      return {
+        label,
+        summary: [message("session.event.backgroundTasksStopped.workerGone")],
+      };
+    }
     const stopped = stoppedBackgroundCommands(data);
     if (stopped !== null && stopped.length > 0) {
       return {
@@ -1176,12 +1196,16 @@ function present(
         const reserve = costUsdSchema.safeParse(data.reserve_cost_usd);
         const left = costUsdSchema.safeParse(data.budget_left_usd);
         if (reserve.success && left.success) {
+          const line = budgetLinePercentSchema.safeParse(
+            Number(data.budget_line_percent),
+          ).data;
           return {
             label: message("session.event.kind.error"),
             summary: [
-              message("session.event.error.budgetReserve", {
+              message(BUDGET_RESERVE_EVENT_MESSAGES[budgetLineOf(line)], {
                 cost: noticeUsd(Number(reserve.data)),
                 left: noticeUsd(Number(left.data)),
+                ...(line !== undefined && { percent: String(line) }),
               }),
             ],
             error: true,

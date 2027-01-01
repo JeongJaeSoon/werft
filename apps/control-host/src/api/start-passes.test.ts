@@ -9,15 +9,18 @@ function logger() {
 }
 
 describe("runStartPasses", () => {
-  test("every start runs the 1-hour cache write fill and the ending of deleted agents' later work and of others' password sessions on the database", () => {
+  test("every start runs the 1-hour cache write fill, the ending of deleted agents' later work and of others' password sessions, and the move of old web texts on the database", () => {
     const fillCacheHourWrites = mock(async (_db: Database) => 0);
     const endLaterWorkOfDeletedAgents = mock(async (_db: Database) => 0);
     const endOthersPasswordSessions = mock(async (_db: Database) => 0);
+    const moveWebInputTexts = mock(async (_db: Database) => 0);
     runStartPasses(db, logger(), {
       fillCacheHourWrites,
       endLaterWorkOfDeletedAgents,
       endOthersPasswordSessions,
+      moveWebInputTexts,
     });
+    expect(moveWebInputTexts).toHaveBeenCalledWith(db);
     expect(fillCacheHourWrites).toHaveBeenCalledWith(db);
     expect(endLaterWorkOfDeletedAgents).toHaveBeenCalledWith(db);
     expect(endOthersPasswordSessions).toHaveBeenCalledWith(db);
@@ -31,6 +34,7 @@ describe("runStartPasses", () => {
       },
       endLaterWorkOfDeletedAgents: async () => 2,
       endOthersPasswordSessions: async () => 3,
+      moveWebInputTexts: async () => 4,
     });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(log.info).toHaveBeenCalledWith(
@@ -40,6 +44,10 @@ describe("runStartPasses", () => {
     expect(log.info).toHaveBeenCalledWith(
       "Password sessions ended while passwords are closed",
       { sessions: 3 },
+    );
+    expect(log.info).toHaveBeenCalledWith(
+      "Texts of old web messages moved to their turns",
+      { inputs: 4 },
     );
     expect(log.warn).toHaveBeenCalledTimes(1);
   });

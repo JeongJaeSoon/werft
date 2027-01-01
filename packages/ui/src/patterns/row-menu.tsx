@@ -2,6 +2,7 @@ import { ArrowUpRight, Ellipsis } from "lucide-react";
 import {
   type KeyboardEvent,
   type ReactNode,
+  useEffect,
   useId,
   useRef,
   useState,
@@ -30,6 +31,13 @@ export const focusBack =
 
 const itemsOf = (menu: HTMLElement) =>
   Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+
+const focusFirst = (menu: HTMLElement) => {
+  const items = itemsOf(menu);
+  (
+    items.find((item) => !item.hasAttribute("aria-disabled")) ?? items[0]
+  )?.focus();
+};
 
 // Arrow keys, Home and End move between items, disabled ones included so a
 // keyboard hears why they are disabled; Tab leaves the menu, which closes it
@@ -63,8 +71,14 @@ export function RowMenu({
   trigger,
   row = false,
   disabled,
+  onOpen,
+  loading = false,
   children,
 }: {
+  /** Opened: the time to read what the menu may hold. */
+  readonly onOpen?: (() => void) | undefined;
+  /** Its items are still to come; the focus goes to the first once they are. */
+  readonly loading?: boolean | undefined;
   /** Names the menu, and the ⋯ button: "acme · werft-agent 메뉴". */
   readonly label: string;
   /**
@@ -90,11 +104,21 @@ export function RowMenu({
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const menu = menuRef.current;
+    if (loading || !menu) return;
+    const on = document.activeElement;
+    // Only where it has nothing yet: on the menu itself, or still on its button.
+    if (on === menu || on === triggerRef.current) focusFirst(menu);
+  }, [loading]);
   return (
     <Popover
       open={open}
       onOpenChange={(next) => {
-        if (!(next && disabled)) setOpen(next);
+        if (next && disabled) return;
+        setOpen(next);
+        if (next) onOpen?.();
       }}
     >
       <PopoverTrigger asChild>
@@ -128,20 +152,17 @@ export function RowMenu({
         )}
       </PopoverTrigger>
       <PopoverContent
+        ref={menuRef}
         id={menuId}
         role="menu"
         aria-label={label}
+        aria-busy={loading || undefined}
         align="end"
         className="flex min-w-44 flex-col gap-1 rounded-menu p-1"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           const menu = event.currentTarget;
-          if (!(menu instanceof HTMLElement)) return;
-          const items = itemsOf(menu);
-          (
-            items.find((item) => !item.hasAttribute("aria-disabled")) ??
-            items[0]
-          )?.focus();
+          if (menu instanceof HTMLElement) focusFirst(menu);
         }}
         onKeyDown={moveFocus}
       >

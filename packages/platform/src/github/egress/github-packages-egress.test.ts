@@ -157,6 +157,21 @@ describe("GitHub Packages egress", () => {
     });
   });
 
+  test("a fetch asked about again is recorded again under the same exchange, allowed or not", async () => {
+    const { decide, recorded } = harness({});
+    const exchangeId = crypto.randomUUID();
+    for (const path of ["/@acme%2fui", "/@acme%2fui", "/-/whoami"]) {
+      await decide({ ...ask, exchangeId, registry: "npm", path });
+    }
+    expect(
+      recorded.map(({ status, result }) => [status, result.exchange_id]),
+    ).toEqual([
+      ["succeeded", exchangeId],
+      ["succeeded", exchangeId],
+      ["failed", exchangeId],
+    ]);
+  });
+
   test("a regrant is judged again but not recorded again", async () => {
     const { decide, recorded } = harness({});
     const decision = await decide({

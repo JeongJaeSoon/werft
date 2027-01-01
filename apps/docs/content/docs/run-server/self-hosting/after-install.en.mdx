@@ -15,15 +15,15 @@ Finish the console settings in order, then go through the checklist before you p
 | --- | --- | --- | --- |
 | 1 | First owner sign-in | `/login` | [Create the first owner](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기) |
 | 2 | Model connection and default model | `/settings/workspace/model-connections` | [Console connections and models](/run-server/self-hosting/model-connections#1-콘솔-연결과-모델-목록) |
-| 3 | Teams, member invites, and roles | `/members/teams`, `/members` | [Members](/members), [Agent managers](/agents/managers) |
+| 3 | Teams, member invites, and roles | `/teams`, `/members` | [Members](/members), [Agent managers](/agents/managers) |
 | 4 | Agent creation, card edits, and publish | `/agents/new`, `/agents/<agent-id>?tab=general` | [Create an agent](/agents/create), [Instructions and roles](/agents/instructions-and-roles) |
 | 5 | Slack connection and home channel | `/settings/workspace/integrations/slack`, `/agents/<agent-id>?tab=slack` | [Slack](/integrations/slack), [First install](/run-server/self-hosting/first-install) |
-| 6 | GitHub App, repositories, and linked account | `/settings/workspace/integrations/github`, `/settings/linked-accounts/github` | [GitHub](/integrations/github) |
+| 6 | GitHub App, repositories, and linked account | `/settings/workspace/integrations/github`, `/account#linked-accounts` | [GitHub](/integrations/github) |
 | 7 | Workspace MCP servers and skills | `/settings/workspace/mcp-servers`, `/settings/workspace/skills`, `/agents/<agent-id>?tab=mcp` | [Workspace MCP servers](/agents/mcp-servers#common-mcp-servers), [Skills](/agents/skills) |
 | 8 | Agent monthly budgets and execution limits | `/agents/<agent-id>?tab=budget`, `/settings/workspace/limits` | [Budgets and usage](/usage-and-limits) |
 | 9 | Memory (level chosen here too, default `off`), usage, and audit log | `/agents/<agent-id>?tab=memory`, `/operations/usage`, `/audit-log` | [Memory](/agents/memory), [Audit log](/audit#audit-log) |
 
-After connecting Slack, link your account at `/settings/linked-accounts/slack` and test both thread approval cards and channel emergency stop ([Use agents in Slack](/integrations/slack-use)).
+After connecting Slack, link your account at `/account#linked-accounts` and test both thread approval cards and channel emergency stop ([Use agents in Slack](/integrations/slack-use)).
 
 Learn how to stop every agent before something goes wrong. A workspace owner presses **Emergency-stop every agent** under **Workspace settings > Basics > General**, and lifts it with **Lift stop** in the same place. **During an upgrade, an api of the old version can still take work, so check again that the stop holds once it is done.**
 
@@ -51,9 +51,9 @@ This checklist is for an installation that uses only an in-house LiteLLM and kee
 | Allowed addresses have no LLM service and no `api.github.com` | **Workspace settings > Runtime > Website access** and each agent's [allowed addresses](/agents/network-access) | Neither these addresses nor any `*.` row covering them |
 | Public web reading is off | **Web search & reading** on the same screen | Off for the workspace and every agent |
 | The WebFetch domain check is off | **Check the domain with Anthropic before WebFetch** on the same tab | Off |
-| Pushes and PRs go out in the GitHub App's name | In a test repository, have an agent push and open a PR, then look at the author on GitHub and **Commands run** in the **Audit log** | The author is `<App slug>[bot]`, and there are **push** and **Open a PR** rows |
+| Pushes and PRs go out in the GitHub App's name | In a test repository, have an agent push and open a PR, then look at the author on GitHub and **Completed actions** in the **Audit log** | The author is `<App slug>[bot]`, and there are **push** and **Open a PR** rows |
 | People see results from their personal account first | Ask for work that needs an MCP server on your personal account, and ask to post it in a channel | [Nothing is in the channel](#personal-mcp-accounts) until you press post |
-| Workers are isolated | `kubectl -n werft-workers logs job/werft-isolation-check`. With dedicated VMs, also `job/werft-isolation-check-vm` | The last line is `isolated`, and [`node port` lines](/run-server/self-hosting/kubernetes#node-ports) have no `WARNING` or `UNKNOWN` |
+| Workers are isolated | `kubectl -n werft-workers logs job/werft-isolation-check`. With dedicated VMs, also `job/werft-isolation-check-vm` | The last line is `isolated`, and [`node port` lines](/run-server/self-hosting/kubernetes#node-ports) have no `WARNING`. For an `UNKNOWN`, see what to do in that table |
 | Worker nodes are safe | [Worker node check](#node-check) | All five items are right |
 
 <Callout type="warn" title="The settings file has the last four characters of keys">

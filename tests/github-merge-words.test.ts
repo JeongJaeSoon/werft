@@ -10,8 +10,8 @@ import {
 } from "../apps/web/src/i18n/agent-github.ts";
 import { githubEn, githubJa, githubKo } from "../apps/web/src/i18n/github.ts";
 
-// Merging is told in five places: the tool, the engine's rules, the system
-// text, the console and the documentation. They say the same.
+// Merging is told in four places: the tool, the system text, the console and
+// the documentation. They say the same.
 
 const read = (path: string) =>
   readFileSync(join(import.meta.dir, "..", path), "utf8");
@@ -21,13 +21,15 @@ const pageOf = (name: string, locale: "ko" | "en" | "ja") =>
     `apps/docs/content/docs/${name}${locale === "ko" ? "" : `.${locale}`}.mdx`,
   );
 
-const RULES = read("packages/adapters/runtimes/claude/src/settings/auto.json");
+const AUTO_MODE = read(
+  "packages/adapters/runtimes/claude/src/settings/auto.json",
+);
 const SYSTEM_TEXT = read(
   "packages/adapters/runtimes/claude/src/repository-instructions.ts",
 );
 
 describe("a comment on GitHub that called an agent", () => {
-  const rulesOnComments = RULES.split("\n").filter((line) =>
+  const toldOfComments = AUTO_MODE.split("\n").filter((line) =>
     line.includes("**GitHub comments**"),
   );
   const turn = (confirmed: boolean) =>
@@ -42,19 +44,19 @@ describe("a comment on GitHub that called an agent", () => {
       material: "",
     });
 
-  test("both sets of rules say the same of it", () => {
-    expect(rulesOnComments).toHaveLength(2);
-    expect(new Set(rulesOnComments).size).toBe(1);
+  test("auto mode is told the same of it in every session", () => {
+    expect(toldOfComments).toHaveLength(2);
+    expect(new Set(toldOfComments).size).toBe(1);
   });
 
-  test("the rules know the turn by the words it opens with", () => {
+  test("auto mode knows the turn by the words it opens with", () => {
     const [opening, block, confirmation] = [
       "A comment on GitHub called you",
       "<<<COMMENT",
       "Werft confirmed the writer:",
     ];
     for (const words of [opening, block, confirmation]) {
-      expect(rulesOnComments[0]).toContain(words);
+      expect(toldOfComments[0]).toContain(words);
     }
     const confirmed = turn(true).split("\n");
     expect(confirmed[0]).toStartWith(opening);
@@ -68,7 +70,6 @@ describe("a comment on GitHub that called an agent", () => {
 describe("merging a pull request", () => {
   test.each([
     ["the tool", GITHUB_MCP_TOOLS.merge_pull_request.description],
-    ["the engine's rules", RULES],
     ["the system text", SYSTEM_TEXT],
   ])("%s: whoever opened it, when a person asked for that one", (_, words) => {
     expect(words).toContain("whoever opened it");
@@ -76,14 +77,20 @@ describe("merging a pull request", () => {
   });
 
   test.each([
-    ["ko", agentGitHubKo, githubKo, "누가 연 PR이든", "이 세션 동안 허용"],
-    ["en", agentGitHubEn, githubEn, "whoever opened it", "Allow for session"],
+    ["ko", agentGitHubKo, githubKo, "누가 연 PR이든", "이 세션 동안 모두 허용"],
+    [
+      "en",
+      agentGitHubEn,
+      githubEn,
+      "whoever opened it",
+      "Always allow in this session",
+    ],
     [
       "ja",
       agentGitHubJa,
       githubJa,
       "誰が開いた PR でも",
-      "このセッション中は許可",
+      "このセッション中はすべて許可",
     ],
   ] as const)(
     "the GitHub page names the switch as both screens do, and says what it does (%s)",

@@ -139,6 +139,52 @@ export async function attemptAskersStand(
 }
 
 /**
+ * The ended turns of the attempt, by sequence, whose person or key could not
+ * ask for them now, while another of its turns is open: what they left running
+ * stops without that one. None once no turn is open, as the worker then hears
+ * it on its poll (`worker-change.ts`).
+ */
+export async function workOfGoneAskers(
+  db: Database,
+  { sessionId, attemptId }: { sessionId: string; attemptId: string },
+): Promise<string[]> {
+  const ran = await db
+    .select({
+      sequence: turns.sequence,
+      status: turns.status,
+      bySubmitter: sql<boolean | null>`${askedBySubmitter}`,
+      actorId: turns.actorId,
+      requesterKind: turns.requesterKind,
+      requesterId: turns.requesterId,
+      requesterAuth: turns.requesterAuth,
+      workspaceId: sessions.workspaceId,
+      agentId: agentReleases.agentId,
+    })
+    .from(turns)
+    .innerJoin(sessions, eq(sessions.id, turns.sessionId))
+    .leftJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+    .where(and(eq(turns.sessionId, sessionId), eq(turns.attemptId, attemptId)));
+  const open = (turn: { status: string }) =>
+    OPEN_TURN_STATUSES.includes(turn.status);
+  if (!ran.some(open)) return [];
+  const askers = new Map<string, (typeof ran)[number][]>();
+  for (const turn of ran) {
+    if (open(turn) || turn.bySubmitter !== true) continue;
+    const key = submitterKey(turn.workspaceId, turn);
+    askers.set(key, [...(askers.get(key) ?? []), turn]);
+  }
+  const gone: string[] = [];
+  for (const asked of askers.values()) {
+    const [turn] = asked;
+    if (!turn) continue;
+    const session = { id: sessionId, workspaceId: turn.workspaceId };
+    if (await submitterStands(db, session, turn.agentId, turn)) continue;
+    gone.push(...asked.map(({ sequence }) => String(sequence)));
+  }
+  return gone;
+}
+
+/**
  * Interrupts the running turns whose person or key could not ask for them
  * now, by what keeps a queued turn from being handed out. A turn an agent,
  * a routine or a bot asked for is not judged here, but one that carries a

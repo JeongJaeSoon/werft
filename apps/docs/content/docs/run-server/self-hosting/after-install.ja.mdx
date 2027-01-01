@@ -15,15 +15,15 @@ outcome: "設置を使い始めてよいか判定できます"
 | --- | --- | --- | --- |
 | 1 | 最初のオーナーログイン | `/login` | [最初のオーナー作成](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기) |
 | 2 | モデル接続と既定モデル | `/settings/workspace/model-connections` | [コンソール接続とモデル一覧](/run-server/self-hosting/model-connections#1-콘솔-연결과-모델-목록) |
-| 3 | チーム作成とメンバー招待・ロール | `/members/teams`、`/members` | [メンバー](/members)、[エージェント管理者](/agents/managers) |
+| 3 | チーム作成とメンバー招待・ロール | `/teams`、`/members` | [メンバー](/members)、[エージェント管理者](/agents/managers) |
 | 4 | エージェント作成・カード編集・公開 | `/agents/new`、`/agents/<agent-id>?tab=general` | [エージェント作成](/agents/create)、[指示と役割](/agents/instructions-and-roles) |
 | 5 | Slack 接続・ホームチャンネル | `/settings/workspace/integrations/slack`、`/agents/<agent-id>?tab=slack` | [Slack](/integrations/slack)、[初回設置](/run-server/self-hosting/first-install) |
-| 6 | GitHub App・リポジトリ・アカウント連携 | `/settings/workspace/integrations/github`、`/settings/linked-accounts/github` | [GitHub](/integrations/github) |
+| 6 | GitHub App・リポジトリ・アカウント連携 | `/settings/workspace/integrations/github`、`/account#linked-accounts` | [GitHub](/integrations/github) |
 | 7 | ワークスペース MCP サーバーとスキル | `/settings/workspace/mcp-servers`、`/settings/workspace/skills`、`/agents/<agent-id>?tab=mcp` | [ワークスペース MCP サーバー](/agents/mcp-servers#common-mcp-servers)、[スキル](/agents/skills) |
 | 8 | エージェントの月間予算と実行上限 | `/agents/<agent-id>?tab=budget`、`/settings/workspace/limits` | [予算と使用量](/usage-and-limits) |
 | 9 | 記憶（段階の選択を含む、既定は `off`）・使用量・監査ログ | `/agents/<agent-id>?tab=memory`、`/operations/usage`、`/audit-log` | [記憶](/agents/memory)、[監査ログ](/audit#audit-log) |
 
-Slack 接続後は `/settings/linked-accounts/slack` で自分のアカウントを連携し、スレッド承認カードとチャンネル緊急停止の動作も確認します（[Slack での利用](/integrations/slack-use)）。
+Slack 接続後は `/account#linked-accounts` で自分のアカウントを連携し、スレッド承認カードとチャンネル緊急停止の動作も確認します（[Slack での利用](/integrations/slack-use)）。
 
 問題が起きたときにすべてのエージェントを止める方法を、先に知っておきます。ワークスペースオーナーが**ワークスペース設定 > 基本 > 一般**で**すべてのエージェントを緊急停止**を押し、同じ場所の**解除**で解きます。**アップグレードの途中では古いバージョンの api が仕事を受けることがあるので、終わった後に停止が効いているかもう一度確認します。**
 
@@ -51,9 +51,9 @@ Slack 接続後は `/settings/linked-accounts/slack` で自分のアカウント
 | 許可するアドレスに LLM サービスと `api.github.com` がない | **ワークスペース設定 > 実行環境 > 外部サイトへのアクセス**と、各エージェントの[許可するアドレス](/agents/network-access) | これらのアドレスも、それを含む `*.` の行もない |
 | 公開 Web の読み取りがオフ | 同じ画面の **Web 検索・Web 閲覧** | ワークスペースとエージェントのどちらもオフ |
 | WebFetch のドメイン確認がオフ | 同じタブの **WebFetch の前に Anthropic でドメインを確認** | オフ |
-| push と PR が GitHub App の名前で出る | 試験用のリポジトリでエージェントに push と PR をさせ、GitHub の作成者と**監査ログ**の**実行したコマンド**を見ます | 作成者が `<App slug>[bot]` で、**push** と **PR作成**の行がある |
+| push と PR が GitHub App の名前で出る | 試験用のリポジトリでエージェントに push と PR をさせ、GitHub の作成者と**監査ログ**の**実行した操作**を見ます | 作成者が `<App slug>[bot]` で、**push** と **PR作成**の行がある |
 | 個人アカウントで得た結果を本人が先に見る | 個人アカウントの MCP サーバーが必要な仕事を頼み、チャンネルに投稿するよう頼みます | 本人が投稿を押すまで[チャンネルに何もない](#personal-mcp-accounts) |
-| worker が隔離されている | `kubectl -n werft-workers logs job/werft-isolation-check`。専用 VM を使うなら `job/werft-isolation-check-vm` も見ます | 最後の行が `isolated` で、[`node port` の行](/run-server/self-hosting/kubernetes#node-ports)に `WARNING` と `UNKNOWN` がない |
+| worker が隔離されている | `kubectl -n werft-workers logs job/werft-isolation-check`。専用 VM を使うなら `job/werft-isolation-check-vm` も見ます | 最後の行が `isolated` で、[`node port` の行](/run-server/self-hosting/kubernetes#node-ports)に `WARNING` がない。`UNKNOWN` があれば、その表で対処を確認します |
 | worker ノードが安全 | [worker ノードの点検](#node-check) | 五つの項目がすべて正しい |
 
 <Callout type="warn" title="設定ファイルにはキーの末尾 4 文字が入っています">
@@ -70,7 +70,7 @@ LLM サービスを許可するアドレスに入れても、Werft は止めま�
 
 成果の判定に使う `openai_decisions` の接続は **AI モデル**画面になく、アドレスを決めないと `https://api.openai.com` に出ます。[成果のルール](/achievements)の**判定モデルを設定**で、次のどちらかにします。
 
-- **オフにする**: 接続を作らないか、**無効化**します。
+- **オフにする**: 接続を作らないか、**使用停止**します。
 - **社内の LiteLLM に送る**: [設定文書](/run-server/self-hosting/model-connections)で `endpoint` を社内のアドレスにします。LiteLLM が `/v1/decisions` を処理するかは確認できていません。
 
 ### auto mode の判定確認 [#auto-mode-check]

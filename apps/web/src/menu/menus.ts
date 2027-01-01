@@ -81,29 +81,28 @@ function useSees(): (row: ConsoleRow) => boolean {
   return sees;
 }
 
-/**
- * The sidebar's two sides, each a list of rows: the work side, then the owner
- * side. The switch shows one of them, the one the address belongs to. The work
- * side draws its own rows (work-nav.tsx); these are what the search finds.
- */
-export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
+/** The screens the reader's one menu leads to, but for the settings' pages. */
+export interface NavScreens {
+  /** What everyone has. The teams are left out where the settings list them. */
+  readonly work: readonly NavItem[];
+  readonly rest: readonly NavItem[];
+}
+
+export function useNavScreens(): NavScreens {
   const sees = useSees();
-  const settings = WORKSPACE_ROWS.find(sees);
-  const admin = ADMIN_MENU.filter(sees).map((row) => {
-    const item = itemOf(row);
-    // It stands for every settings page and opens the reader's first.
-    return row.id === "workspaceSettings" && settings
-      ? { ...item, match: row.to, to: settings.to }
-      : item;
-  });
-  const listed = new Set(admin.map(({ id }) => id));
-  return [
-    {
-      label: "shell.side.work",
-      items: WORK_MENU.filter(({ id }) => !listed.has(id)).map(itemOf),
-    },
-    { label: "shell.side.admin", items: admin },
-  ];
+  const settings = WORKSPACE_ROWS.filter(sees);
+  const [first] = settings;
+  const listed = new Set<ConsoleScreen>(settings.map(({ id }) => id));
+  return {
+    work: WORK_MENU.filter(({ id }) => !listed.has(id)).map(itemOf),
+    rest: ADMIN_MENU.filter(sees).map((row) => {
+      const item = itemOf(row);
+      // It stands for every settings page and opens the reader's first.
+      return row.id === "workspaceSettings" && first
+        ? { ...item, match: row.to, to: first.to }
+        : item;
+    }),
+  };
 }
 
 /** The settings pages the reader's sidebar lists. */
@@ -146,6 +145,9 @@ export const isSettingsPath = (pathname: string): boolean =>
 // A table, a talk or two panes are these pages' whole work.
 const WHOLE_FRAME: ReadonlySet<string | undefined> = new Set([
   "auditLog",
+  "members",
+  "teams",
+  "packageSecurity",
   "roles",
   // An agent's.
   "overview",
@@ -158,12 +160,11 @@ export const keepsSettingsColumn = (
   pathname: string,
   agentPage: string | undefined,
 ): boolean =>
-  !WHOLE_FRAME.has(agentPage ?? listedScreenAt(pathname)) &&
-  (agentPage !== undefined ||
-    isSettingsPath(pathname) ||
-    /^\/(?:account|more\/settings|agents\/assistant|teams\/[^/]+)\/?$/.test(
-      pathname,
-    ));
+  /^\/(?:account|more\/settings|agents\/assistant|teams\/[^/]+)\/?$/.test(
+    pathname,
+  ) ||
+  ((agentPage !== undefined || isSettingsPath(pathname)) &&
+    !WHOLE_FRAME.has(agentPage ?? listedScreenAt(pathname)));
 
 /** The row an address is under, the deepest where one is under another. */
 export function rowAt<Row extends Pick<ConsoleRow, "exact" | "match" | "to">>(
@@ -186,18 +187,6 @@ export function rowAt<Row extends Pick<ConsoleRow, "exact" | "match" | "to">>(
     }
   }
   return found?.row;
-}
-
-export function navItemFor(
-  groups: readonly NavGroup[],
-  pathname: string,
-): { group: NavGroup; item: NavItem } | undefined {
-  const item = rowAt(
-    groups.flatMap(({ items }) => items),
-    pathname,
-  );
-  const group = groups.find(({ items }) => item && items.includes(item));
-  return item && group && { group, item };
 }
 
 // The settings' first page shares the address of the row they sit behind.

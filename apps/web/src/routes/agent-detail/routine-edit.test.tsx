@@ -309,9 +309,15 @@ describe("지금 실행", () => {
       "channel_shared",
       "회차를 열지 않았습니다: 다른 조직에 공유했거나 초대 중인 채널이었습니다",
     ],
+    ["unchanged", "회차를 열지 않았습니다: 바뀐 게 없어 열지 않음"],
+    [
+      "unchanged pull_request",
+      "회차를 열지 않았습니다: 먼저 연 업데이트 PR이 아직 열려 있어 새로 열지 않음",
+    ],
   ])(
     "a run that does not open says why, until the edit window opens: %s",
-    async (reason_code, words) => {
+    async (refused, words) => {
+      const [reason_code, update_under_way] = refused.split(" ");
       const user = await setupUser();
       const line = routine();
       renderAt(detailAt(line.id), {
@@ -319,6 +325,7 @@ describe("지금 실행", () => {
         [`POST ${routinePath(line.id)}/run`]: () =>
           apiError(409, "AGENT_NOT_RUNNABLE", "blocked", false, {
             reason_code,
+            update_under_way,
           }),
       });
       await user.click(

@@ -41,6 +41,7 @@ import {
 } from "../testing/settings.ts";
 import {
   agentInSlack,
+  answersLookedUp,
   BOT_CREDENTIAL,
   CHANNEL,
   CONSOLE,
@@ -56,6 +57,7 @@ import {
   STRANGER,
   sessionOf,
   slack,
+  someBotsPost,
   TEAM,
   THREAD,
   TRANSACTION,
@@ -1302,14 +1304,12 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       }),
     };
     expect(await outboxPass({ slack: garbled })).toMatchObject({
-      uncertain: 2,
+      uncertain: 1,
     });
+    expect(await outboxPass()).toMatchObject({ claimed: 0 });
     expect(
       (await rows()).map((row) => [row.kind, row.status, row.errorCode]),
-    ).toEqual([
-      ["reply", "uncertain", "unreadable_answer"],
-      ["failure_notice", "uncertain", "unreadable_answer"],
-    ]);
+    ).toEqual([["reply", "uncertain", "unreadable_answer"]]);
   });
 
   test("a reply, and the notice that its send went uncertain, carry the sources of the turn they answer", async () => {
@@ -1336,6 +1336,8 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         }),
       },
     });
+    await answersLookedUp([someBotsPost()]);
+    await outboxPass();
     expect((await rows()).map((row) => [row.kind, row.sources])).toEqual([
       ["reply", (turn?.sources ?? null) as StoredSourceSet | null],
       ["failure_notice", (turn?.sources ?? null) as StoredSourceSet | null],
@@ -1491,15 +1493,12 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     });
     const slackApi = { ...live, postMessage: broken.postMessage };
     expect(await outboxPass({ slack: slackApi })).toMatchObject({
-      uncertain: 2,
+      uncertain: 1,
       retried: 0,
     });
     expect(
       (await rows()).map((row) => [row.kind, row.status, row.errorCode]),
-    ).toEqual([
-      ["reply", "uncertain", "unreadable_answer"],
-      ["failure_notice", "uncertain", "unreadable_answer"],
-    ]);
+    ).toEqual([["reply", "uncertain", "unreadable_answer"]]);
   });
 
   const TABLE_REPLY = [
@@ -1567,7 +1566,8 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     });
   });
 
-  test("a send that outlived its lease is uncertain, never resent, and the thread hears so", async () => {
+  /** A turn's answer whose pass died mid-send. */
+  async function diedMidSend() {
     const fixture = await agentInSlack();
     await mention(fixture, THREAD);
     const sessionId = await sessionOf(fixture);
@@ -1579,12 +1579,35 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     expect(await outbox.beginSend(claim)).toMatchObject({
       agentName: "Notes",
     });
-    // The pass died mid-send.
     await db
       .update(slackOutbox)
       .set({ leaseExpiresAt: sql`now() - interval '1 second'` });
+    expect(await outboxPass()).toMatchObject({ uncertain: 1, sent: 0 });
+    return { sessionId, outbox, claim };
+  }
 
-    expect(await outboxPass()).toMatchObject({ uncertain: 1, sent: 1 });
+  test("an answer whose send outlived its lease goes once: again when its thread lacks it, not when it is there", async () => {
+    await diedMidSend();
+    await answersLookedUp();
+    expect(await outboxPass()).toMatchObject({ sent: 1 });
+    expect(posted().map((message) => message.text)).toEqual([
+      expect.stringContaining("hi"),
+    ]);
+    // Slack took that one too, and its word was lost.
+    await db
+      .update(slackOutbox)
+      .set({ status: "uncertain", slackTs: null, errorCode: "timeout" });
+    await answersLookedUp();
+    expect(await outboxPass()).toMatchObject({ claimed: 0 });
+    expect((await rows()).map((row) => [row.status, row.slackTs])).toEqual([
+      ["sent", posted()[0]?.ts ?? "none"],
+    ]);
+  });
+
+  test("a send that outlived its lease and may be in its thread is never resent, and the thread hears so", async () => {
+    const { sessionId, outbox, claim } = await diedMidSend();
+    await answersLookedUp([someBotsPost()]);
+    expect(await outboxPass()).toMatchObject({ sent: 1 });
     expect(posted().map((message) => message.text)).toEqual([
       `${SLACK_OUTBOX_MESSAGES.ko.uncertain}\n\n<${CONSOLE}/sessions/${sessionId}|${SLACK_OUTBOX_MESSAGES.ko.link}>`,
     ]);
@@ -1602,10 +1625,10 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     await mention(fixture, THREAD);
     await endTurn(await sessionOf(fixture), 1, "completed", [[text("hi")]]);
     await outboxPass({ botToken: null });
-    // As expireSending leaves it, with no notice enqueued after.
+    // As the look that could not tell leaves it, with no notice enqueued after.
     await db
       .update(slackOutbox)
-      .set({ status: "uncertain", errorCode: "lease_expired" });
+      .set({ status: "uncertain", errorCode: "unconfirmed" });
 
     expect(await outboxPass()).toMatchObject({ sent: 1 });
     expect(await outboxPass()).toMatchObject({ claimed: 0 });
@@ -1716,20 +1739,17 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     await mention(fixture, THREAD);
     await endTurn(await sessionOf(fixture), 1, "completed", [[text("hi")]]);
     const down = createSlackBotApi({ apiUrl: "http://127.0.0.1:1/api" });
-    expect(await outboxPass({ slack: down })).toMatchObject({ uncertain: 2 });
+    expect(await outboxPass({ slack: down })).toMatchObject({ uncertain: 1 });
     expect(
       (await rows()).map((row) => [row.kind, row.status, row.errorCode]),
-    ).toEqual([
-      ["reply", "uncertain", "unreachable"],
-      ["failure_notice", "uncertain", "unreachable"],
-    ]);
+    ).toEqual([["reply", "uncertain", "unreachable"]]);
     await outboxPass();
     expect(posted()).toEqual([]);
     expect(JSON.stringify(logged)).not.toContain(BOT_CREDENTIAL);
     expect(JSON.stringify(await rows())).not.toContain(BOT_CREDENTIAL);
   });
 
-  test("a reply whose send got no answer is never resent, and the thread hears so once", async () => {
+  test("a reply whose send got no answer and that may be in its thread is never resent, and the thread hears so once", async () => {
     const fixture = await agentInSlack();
     await mention(fixture, THREAD);
     const sessionId = await sessionOf(fixture);
@@ -1748,8 +1768,10 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     };
     expect(await outboxPass({ slack: flaky })).toMatchObject({
       uncertain: 1,
-      sent: 1,
+      sent: 0,
     });
+    await answersLookedUp([someBotsPost()]);
+    await outboxPass();
     await outboxPass();
     expect(posted().map((message) => message.text)).toEqual([
       `${SLACK_OUTBOX_MESSAGES.ko.uncertain}\n\n<${CONSOLE}/sessions/${sessionId}|${SLACK_OUTBOX_MESSAGES.ko.link}>`,
@@ -1757,7 +1779,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     expect(
       (await rows()).map((row) => [row.kind, row.status, row.errorCode]),
     ).toEqual([
-      ["reply", "uncertain", "timeout"],
+      ["reply", "uncertain", "unconfirmed"],
       ["failure_notice", "sent", null],
     ]);
     expect(JSON.stringify(logged)).not.toContain(BOT_CREDENTIAL);

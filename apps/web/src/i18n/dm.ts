@@ -82,6 +82,14 @@ export const dmKo = {
     "이 에이전트가 하고 있는 다른 일이 이번 달 남은 예산을 잡아 두고 있어 모델을 부르지 못했습니다. 그 일이 끝난 뒤 다시 시도하세요.",
   "dm.ended.budgetReserveAsk":
     "이번 호출의 최대 예상 비용({cost})이 남은 예산({left})보다 커서 모델을 부르지 않았습니다. 워크스페이스 오너에게 월 예산을 올려 달라고 하세요.",
+  "dm.ended.budgetReserveAsked":
+    "이번 달 예산에서 쓴 금액과 진행 중인 호출이 잡아 둔 금액을 빼면 {left} 남았습니다. 이번 호출의 최대 예상 비용({cost})이 그보다 커서 모델을 부르지 않았습니다. 이 에이전트의 월 예산을 올리면 이어서 쓸 수 있습니다.",
+  "dm.ended.budgetReserveAskedAsk":
+    "이번 달 예산에서 쓴 금액과 진행 중인 호출이 잡아 둔 금액을 빼면 {left} 남았습니다. 이번 호출의 최대 예상 비용({cost})이 그보다 커서 모델을 부르지 않았습니다. 워크스페이스 오너에게 월 예산을 올려 달라고 하세요.",
+  "dm.ended.budgetReserveOwnWork":
+    "에이전트가 스스로 하는 일은 월 예산의 {percent}%까지만 씁니다. 거기에서 쓴 금액과 진행 중인 호출이 잡아 둔 금액을 빼면 {left} 남았습니다. 이번 호출의 최대 예상 비용({cost})이 그보다 커서 모델을 부르지 않았습니다. 이 에이전트의 월 예산을 올리면 이어서 쓸 수 있습니다.",
+  "dm.ended.budgetReserveOwnWorkAsk":
+    "에이전트가 스스로 하는 일은 월 예산의 {percent}%까지만 씁니다. 거기에서 쓴 금액과 진행 중인 호출이 잡아 둔 금액을 빼면 {left} 남았습니다. 이번 호출의 최대 예상 비용({cost})이 그보다 커서 모델을 부르지 않았습니다. 워크스페이스 오너에게 월 예산을 올려 달라고 하세요.",
   "dm.ended.unknownPrice":
     "모델 가격을 알 수 없어 답하지 못했습니다. 오너에게 알려 주십시오.",
   "dm.ended.modelCalls": "모델을 너무 여러 번 불러 답을 멈췄습니다.",
@@ -205,6 +213,14 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
     "Not answered: other work this agent is doing is holding what is left of its budget for this month, so the model could not be called. Try again once that work ends.",
   "dm.ended.budgetReserveAsk":
     "Not answered: this call's highest expected cost ({cost}) is more than what is left of the budget ({left}), so the model was not called. Ask a workspace owner to raise its monthly budget.",
+  "dm.ended.budgetReserveAsked":
+    "Not answered: after what is spent and what running calls hold, {left} of this month's budget is left. This call's highest expected cost ({cost}) is more than that, so the model was not called. Once this agent's monthly budget is raised, you can keep using it.",
+  "dm.ended.budgetReserveAskedAsk":
+    "Not answered: after what is spent and what running calls hold, {left} of this month's budget is left. This call's highest expected cost ({cost}) is more than that, so the model was not called. Ask a workspace owner to raise its monthly budget.",
+  "dm.ended.budgetReserveOwnWork":
+    "Not answered: the agent's own work uses up to {percent}% of its monthly budget. After what is spent and what running calls hold, {left} of that is left. This call's highest expected cost ({cost}) is more than that, so the model was not called. Once this agent's monthly budget is raised, you can keep using it.",
+  "dm.ended.budgetReserveOwnWorkAsk":
+    "Not answered: the agent's own work uses up to {percent}% of its monthly budget. After what is spent and what running calls hold, {left} of that is left. This call's highest expected cost ({cost}) is more than that, so the model was not called. Ask a workspace owner to raise its monthly budget.",
   "dm.ended.unknownPrice":
     "Not answered: the model's price is unknown. Tell an owner.",
   "dm.ended.modelCalls": "Stopped: it called the model too many times.",
@@ -330,6 +346,14 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
     "このエージェントが進めているほかの作業が今月の残りの予算を確保しているため、モデルを呼び出せませんでした。その作業が終わってから、もう一度お試しください。",
   "dm.ended.budgetReserveAsk":
     "この呼び出しの最大見込み費用（{cost}）が予算の残り（{left}）より大きいため、モデルを呼び出しませんでした。ワークスペースオーナーに月間予算を上げてもらってください。",
+  "dm.ended.budgetReserveAsked":
+    "今月の予算から、使った金額と実行中の呼び出しが確保した金額を引くと、残りは{left}です。この呼び出しの最大見込み費用（{cost}）のほうが大きいため、モデルを呼び出しませんでした。このエージェントの月間予算を上げると、続けて使えます。",
+  "dm.ended.budgetReserveAskedAsk":
+    "今月の予算から、使った金額と実行中の呼び出しが確保した金額を引くと、残りは{left}です。この呼び出しの最大見込み費用（{cost}）のほうが大きいため、モデルを呼び出しませんでした。ワークスペースオーナーに月間予算を上げてもらってください。",
+  "dm.ended.budgetReserveOwnWork":
+    "エージェントの自発的な作業は、月間予算の{percent}%までしか使いません。そこから使った金額と実行中の呼び出しが確保した金額を引くと、残りは{left}です。この呼び出しの最大見込み費用（{cost}）のほうが大きいため、モデルを呼び出しませんでした。このエージェントの月間予算を上げると、続けて使えます。",
+  "dm.ended.budgetReserveOwnWorkAsk":
+    "エージェントの自発的な作業は、月間予算の{percent}%までしか使いません。そこから使った金額と実行中の呼び出しが確保した金額を引くと、残りは{left}です。この呼び出しの最大見込み費用（{cost}）のほうが大きいため、モデルを呼び出しませんでした。ワークスペースオーナーに月間予算を上げてもらってください。",
   "dm.ended.unknownPrice":
     "モデルの価格が分からないため、返答できませんでした。オーナーに知らせてください。",
   "dm.ended.modelCalls": "モデルを呼び出しすぎたため、返答を止めました。",

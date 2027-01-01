@@ -89,6 +89,7 @@ import {
   ruleChanged,
   typeWithheld,
 } from "./achievement-rule-checks.ts";
+import { PhoneRuleActions, RuleActions } from "./achievement-rules-actions.tsx";
 import { rulesQuery, useCatalog, useUsage } from "./achievement-rules-data.ts";
 import { AchievementTabs } from "./achievements.tsx";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
@@ -198,29 +199,14 @@ export function AchievementRulesScreen() {
     setOutcome(null);
     setEditing(target);
   };
+  const actions = { setup, reason: writeReason, onAdd: () => open("new") };
 
   return (
     <Page
       title={t("menu.achievements")}
       description={t("achievementRules.description")}
-      actions={
-        <>
-          <ReasonButton
-            className={buttonVariants({ variant: "outline" })}
-            reason={setup.reason}
-            onClick={(event) => setup.open(event.currentTarget)}
-          >
-            {t("decisionModel.setup")}
-          </ReasonButton>
-          <ReasonButton
-            className={buttonVariants()}
-            reason={writeReason}
-            onClick={() => open("new")}
-          >
-            {t("achievementRules.addRule")}
-          </ReasonButton>
-        </>
-      }
+      actions={<RuleActions {...actions} />}
+      phoneActions={<PhoneRuleActions {...actions} />}
     >
       <AchievementTabs current="/achievements/rules" />
       <div className="flex min-w-0 flex-col gap-[var(--werft-space-section)]">
@@ -1706,7 +1692,7 @@ function RuleEditor({
               ))}
             </RadioGroup>
           </FieldSet>
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-2">
             <Text as="div" weight="medium">
               {t("achievementRules.edit.agents")}
             </Text>

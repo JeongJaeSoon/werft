@@ -481,6 +481,8 @@ const ADDED: Readonly<Record<string, string>> = {
   CURL_CA_BUNDLE: TOOL_TRUST,
   EXECUTION_K8S_DOCKER_CPUS: DOCKER_SESSIONS,
   EXECUTION_K8S_DOCKER_DISK_MB: DOCKER_SESSIONS,
+  EXECUTION_K8S_DOCKER_GATE_TARGETS:
+    "a fact of the deployment, not a behavior switch: the release's own Services and ports that workers must not reach, which the chart also gives its isolation check Job. The scheduler's Docker check tries each, and only the chart knows their names. No operator sets it",
   EXECUTION_K8S_DOCKER_IMAGE: DOCKER_SESSIONS,
   EXECUTION_K8S_DOCKER_MEMORY_MB: DOCKER_SESSIONS,
   EXECUTION_K8S_DOCKER_NAMESPACE: DOCKER_SESSIONS,

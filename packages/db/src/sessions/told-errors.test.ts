@@ -94,6 +94,9 @@ test("only what came since is read, the newest when there is more than fits", as
   const read = await told.ofAttempt(own.attemptId, 90_000);
   expect(read).toHaveLength(TOLD_ERRORS_MAX);
   expect(read.flatMap(({ names }) => names)).not.toContain("old.example.com");
+  expect(
+    await told.ofAttempt(own.attemptId, 90_000, TOLD_ERRORS_MAX + 1),
+  ).toHaveLength(TOLD_ERRORS_MAX + 1);
 });
 
 test("what an address was not reached for goes once it is reached, of its own attempt and address alone", async () => {

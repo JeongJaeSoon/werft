@@ -5,6 +5,7 @@ import fixtures from "../../apps/web/src/demo/fixtures.json" with {
   type: "json",
 };
 import { agentOverviewEn } from "../../apps/web/src/i18n/agent-overview.ts";
+import { agentSkillsEn } from "../../apps/web/src/i18n/agent-skills.ts";
 import { authEn } from "../../apps/web/src/i18n/auth.ts";
 import { commonEn } from "../../apps/web/src/i18n/common.ts";
 import { errorsEn } from "../../apps/web/src/i18n/errors.ts";
@@ -377,9 +378,16 @@ const MESSAGE_BOXES: Record<string, (page: Page) => Promise<Locator>> = {
   },
   async "a new session"(page) {
     await page.goto(`${site.url}/agents/${reviewer.id}`);
-    await page
-      .getByRole("button", { name: agentOverviewEn["agent.newSession"] })
-      .click();
+    const name = agentOverviewEn["agent.newSession"];
+    if ((page.viewportSize()?.width ?? 0) < 768) {
+      await page
+        .getByRole("button", {
+          name: agentSkillsEn["agentSkills.actions"],
+          exact: true,
+        })
+        .click();
+      await page.getByRole("menuitem", { name }).click();
+    } else await page.getByRole("button", { name }).click();
     return page.getByRole("dialog");
   },
 };
@@ -558,21 +566,24 @@ const PROVIDER = {
 };
 const viewer = (
   fixtures.responses["/v1/auth/me"] as {
-    json: { user: { id: string }; workspace: unknown };
+    json: { user: { id: string }; workspace: { name: string } };
   }
 ).json;
 
+const CHECK = "/v1/invites/check";
+
 /**
  * A signed-out page on an invite link. `asked` holds the address and the
- * Referer of each request it makes, `sent` the body of each POST; accepting,
- * by either way in, signs it in.
+ * Referer of each request it makes, `sent` the body of each POST but the
+ * check's; accepting, by either way in, signs it in.
  */
 async function invitePage(page: Page) {
   const asked: string[] = [];
   const sent: string[] = [];
   page.on("request", (request) => {
     asked.push(`${request.url()} ${request.headers().referer ?? ""}`);
-    if (request.method() === "POST") sent.push(request.postData() ?? "");
+    if (request.method() === "POST" && !request.url().endsWith(CHECK))
+      sent.push(request.postData() ?? "");
   });
   let joined = false;
   const answer = (route: Route, body: unknown) =>
@@ -586,6 +597,12 @@ async function invitePage(page: Page) {
   );
   await page.route("**/v1/auth/login-methods", (route) =>
     answer(route, { password: "on", providers: [PROVIDER] }),
+  );
+  await page.route(`**${CHECK}`, (route) =>
+    answer(route, {
+      workspace_name: viewer.workspace.name,
+      email_hint: "k***@example.invalid",
+    }),
   );
   await page.route(
     `**/v1/auth/providers/${PROVIDER.id}/invite/start`,
@@ -660,7 +677,7 @@ scene(
     const page = await open();
     const { asked } = await invitePage(page);
     await page.goto(`${site.url}/invite/${token}`);
-    await page.getByText(authEn["invite.invalid.title"]).waitFor();
+    await page.getByText(authEn["invite.unusable.title"]).waitFor();
     expect(new URL(page.url()).pathname).toBe("/invite");
     const urls = asked.map((line) => line.split(" ")[0] ?? "");
     expect(urls.length).toBeGreaterThan(1);

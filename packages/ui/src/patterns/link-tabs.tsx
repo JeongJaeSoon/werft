@@ -9,6 +9,7 @@ import {
 } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { PageTabs } from "../foundations/phone-places.tsx";
 import { scrollSideways } from "../foundations/scroll-sideways.ts";
 import { ItemCount, type ItemCountTone } from "../primitives/item-count.tsx";
 import { Link } from "../primitives/link.tsx";
@@ -56,30 +57,32 @@ export function LinkTabs({
     scrollSideways(box, current, 16);
   });
   return (
-    <nav
-      ref={nav}
-      data-slot="link-tabs"
-      data-orientation="horizontal"
-      className={cn(
-        "group/tabs -my-1 -ml-1 overflow-x-auto py-1 pl-1 [scrollbar-width:none]",
-        variant === "line" &&
-          "mb-[calc(var(--werft-space-tab-gap)-var(--werft-stack-gap,1rem)-0.25rem)] max-md:-mx-4 max-md:scroll-px-4 max-md:pl-0",
-        className,
-      )}
-      {...props}
-    >
-      <ul
-        data-variant={variant}
+    <PageTabs own={variant !== "line"}>
+      <nav
+        ref={nav}
+        data-slot="link-tabs"
+        data-orientation="horizontal"
         className={cn(
-          "group/tabs-list m-0 list-none",
-          variant === "segment"
-            ? segmentTrackClassName
-            : "flex w-max min-w-full gap-5 border-border border-b py-0 pr-1 pl-0 max-md:px-4",
+          "group/tabs -my-1 -ml-1 overflow-x-auto py-1 pl-1 [scrollbar-width:none]",
+          variant === "line" &&
+            "mb-[calc(var(--werft-space-tab-gap)-var(--werft-stack-gap,1rem)-0.25rem)] max-md:-mx-4 max-md:scroll-px-4 max-md:pl-0",
+          className,
         )}
+        {...props}
       >
-        {children}
-      </ul>
-    </nav>
+        <ul
+          data-variant={variant}
+          className={cn(
+            "group/tabs-list m-0 list-none",
+            variant === "segment"
+              ? segmentTrackClassName
+              : "flex w-max min-w-full gap-5 border-border border-b py-0 pr-1 pl-0 max-md:px-4",
+          )}
+        >
+          {children}
+        </ul>
+      </nav>
+    </PageTabs>
   );
 }
 
@@ -142,16 +145,17 @@ export function LinkTab({
   return (
     <li className="flex">
       {/* Link brings asChild and the focus outline; its colour, weight and
-          underline give way to the tab's. */}
+          underline give way to the tab's. On a phone a short word is pressed
+          past its ends, into the gaps beside it. */}
       <Link
         data-slot="link-tab"
         aria-current={current ? "page" : undefined}
         asChild={child !== null}
         className={cn(
-          "relative flex items-center gap-2 max-md:min-w-11 max-md:justify-center whitespace-nowrap font-normal text-control text-muted-foreground no-underline!",
+          "relative flex items-center gap-2 whitespace-nowrap font-normal text-control text-muted-foreground no-underline!",
           "hover:text-foreground aria-[current=page]:font-medium group-data-[variant=line]/tabs-list:aria-[current=page]:text-sidebar-selected-text group-data-[variant=line]/tabs-list:aria-[current=page]:after:opacity-100",
           underlineTabClassName,
-          "group-data-[variant=segment]/tabs-list:h-[calc(var(--werft-control-height)-4px)] group-data-[variant=segment]/tabs-list:gap-1.5 group-data-[variant=segment]/tabs-list:rounded-[var(--werft-radius-sm)] group-data-[variant=segment]/tabs-list:px-3 group-data-[variant=segment]/tabs-list:text-description",
+          "group-data-[variant=segment]/tabs-list:h-[calc(var(--werft-control-height)-4px)] group-data-[variant=segment]/tabs-list:gap-2 group-data-[variant=segment]/tabs-list:rounded-[var(--werft-radius-sm)] group-data-[variant=segment]/tabs-list:px-3 group-data-[variant=segment]/tabs-list:text-description",
           "group-data-[variant=segment]/tabs-list:aria-[current=page]:bg-segment-thumb group-data-[variant=segment]/tabs-list:aria-[current=page]:text-foreground group-data-[variant=segment]/tabs-list:aria-[current=page]:shadow-segment-thumb",
           className,
         )}

@@ -31,6 +31,48 @@ const acceptCalls = (api: {
 }) => api.calls.filter((c) => c.path === "/v1/invites/accept");
 
 describe("초대 수락", () => {
+  test.each([
+    [
+      "ko",
+      "Acme에 초대받았습니다",
+      "초대받은 이메일: k***@example.com",
+      "네, 계정이 있습니다",
+    ],
+    [
+      "en",
+      "You are invited to Acme",
+      "Invited email: k***@example.com",
+      "Yes, I have an account",
+    ],
+    [
+      "ja",
+      "Acme に招待されました",
+      "招待されたメールアドレス: k***@example.com",
+      "はい、アカウントがあります",
+    ],
+  ] as const)(
+    "수락하기 전에 어느 워크스페이스의 누구 앞 초대인지 보이고, 아무것도 쓰지 않는다 (%s)",
+    async (locale, title, forWhom, yes) => {
+      const { api } = renderAt(
+        `/invite#token=${TOKEN}`,
+        { "GET /v1/auth/me": signedOut },
+        locale,
+      );
+      expect(
+        await screen.findByRole("heading", { level: 1, name: title }),
+      ).toBeDefined();
+      expect(document.body.textContent).toContain(forWhom);
+      expect(acceptCalls(api)).toHaveLength(0);
+      // The step that accepts says it too.
+      const user = await setupUser();
+      await user.click(screen.getByRole("button", { name: yes }));
+      await waitFor(() =>
+        expect(document.querySelector("input[type=password]")).not.toBeNull(),
+      );
+      expect(document.body.textContent).toContain(forWhom);
+    },
+  );
+
   test("처음이면 비밀번호와 이름을 넣어 수락하고, 수락하면 워크스페이스로 들어간다", async () => {
     let accepted = false;
     const { api, history } = renderAt(`/invite#token=${TOKEN}`, {
@@ -71,7 +113,7 @@ describe("초대 수락", () => {
     expect(screen.queryByLabelText("이름")).toBeNull();
     await user.type(screen.getByLabelText("비밀번호"), SECRET);
     await user.click(screen.getByRole("button", { name: "초대 수락" }));
-    await screen.findByText("쓸 수 없는 초대입니다");
+    await screen.findByText("쓸 수 없는 초대 링크입니다");
     expect(acceptCalls(api)[0]?.body).toEqual({
       token: TOKEN,
       password: SECRET,
@@ -84,7 +126,7 @@ describe("초대 수락", () => {
       "POST /v1/invites/accept": () => apiError(410, "INVITE_EXPIRED", "gone"),
     });
     await accept("처음", SECRET, "   ");
-    await screen.findByText("쓸 수 없는 초대입니다");
+    await screen.findByText("쓸 수 없는 초대 링크입니다");
     expect(acceptCalls(api)[0]?.body).toEqual({
       token: TOKEN,
       password: SECRET,
@@ -175,7 +217,10 @@ describe("입력 검증(W24 규약)", () => {
     await accept("있음", "wrong password!!");
     const alerts = await screen.findAllByRole("alert");
     expect(alerts).toHaveLength(1);
-    expect(alerts[0]?.textContent).toContain("SSO로만 로그인해 온 계정은");
+    expect(alerts[0]?.textContent).toContain(
+      "로그인 화면에서 그 방법으로 로그인하세요",
+    );
+    expect(alerts[0]?.textContent).not.toContain("활성화");
     expect(history.location.pathname).toBe("/invite");
     expect(history.location.hash).toBe(`#token=${TOKEN}`);
     expect(screen.getByRole("button", { name: "초대 수락" })).toBeDefined();
@@ -194,48 +239,77 @@ describe("입력 검증(W24 규약)", () => {
 });
 
 describe("쓸 수 없는 초대", () => {
-  test("만료·회수된 초대(410)는 폼 대신 새 링크를 요청하라고 하고, 로그인 화면으로 가는 길을 둔다", async () => {
-    const { history } = renderAt(`/invite#token=${TOKEN}`, {
-      "GET /v1/auth/me": signedOut,
-      "POST /v1/invites/accept": () =>
-        apiError(410, "INVITE_EXPIRED", "This invite was revoked"),
+  const gone = () =>
+    apiError(410, "INVITE_EXPIRED", "This invite cannot be used");
+  const ENDED =
+    "만료되었거나, 거두었거나, 이미 쓴 링크일 수 있습니다. 이미 가입했다면 로그인하고, 아니면 초대한 사람에게 새 링크를 요청하세요.";
+
+  for (const [who, viewer] of [
+    ["로그인하지 않은", signedOut],
+    ["로그인한", () => json(200, me())],
+  ] as const)
+    test(`${who} 사람이 쓸 수 없는 링크를 열면 처음부터 한 가지 안내와 로그인 화면으로 가는 길만 보인다`, async () => {
+      const { api } = renderAt(`/invite#token=${TOKEN}`, {
+        "GET /v1/auth/me": viewer,
+        "POST /v1/invites/check": gone,
+      });
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toBe(
+        `쓸 수 없는 초대 링크입니다${ENDED}로그인 화면으로`,
+      );
+      expect(screen.queryAllByRole("button")).toHaveLength(0);
+      expect(
+        screen
+          .getByRole("link", { name: "로그인 화면으로" })
+          .getAttribute("href"),
+      ).toBe("/login");
+      expect(acceptCalls(api)).toHaveLength(0);
     });
-    const user = await accept();
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("만료됐거나 거둔 초대입니다");
-    expect(alert.textContent).toContain("새 링크를 요청하세요");
-    expect(screen.queryByRole("button", { name: "초대 수락" })).toBeNull();
-    await user.click(screen.getByRole("link", { name: "로그인 화면으로" }));
-    await waitFor(() => expect(history.location.pathname).toBe("/login"));
+
+  for (const [status, code] of [
+    [410, "INVITE_EXPIRED"],
+    [409, "INVITE_USED"],
+  ] as const)
+    test(`수락하는 사이에 쓸 수 없게 된 초대(${code})도 같은 안내를 본다`, async () => {
+      const { history } = renderAt(`/invite#token=${TOKEN}`, {
+        "GET /v1/auth/me": signedOut,
+        "POST /v1/invites/accept": () => apiError(status, code, "not live"),
+      });
+      const user = await accept();
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain(ENDED);
+      expect(screen.queryByRole("button", { name: "초대 수락" })).toBeNull();
+      await user.click(screen.getByRole("link", { name: "로그인 화면으로" }));
+      await waitFor(() => expect(history.location.pathname).toBe("/login"));
+    });
+
+  test("잘리거나 지어낸 링크는 서버에 묻지 않고 같은 안내를 본다", async () => {
+    const { api } = renderAt(`/invite#token=${"t".repeat(10)}`, {
+      "GET /v1/auth/me": signedOut,
+    });
+    expect((await screen.findByRole("alert")).textContent).toContain(ENDED);
+    expect(api.calls.some((c) => c.path.startsWith("/v1/invites/"))).toBe(
+      false,
+    );
   });
 
-  test("이미 쓴 초대(409)는 로그인으로 안내한다", async () => {
+  test("확인하지 못하면 쓸 수 없다고 하지 않고, 다시 물을 수 있다", async () => {
+    let down = true;
     renderAt(`/invite#token=${TOKEN}`, {
       "GET /v1/auth/me": signedOut,
-      "POST /v1/invites/accept": () =>
-        apiError(409, "INVITE_USED", "This invite was already used"),
+      "POST /v1/invites/check": () =>
+        down
+          ? apiError(503, "BACKEND_UNAVAILABLE", "storage down")
+          : json(200, { workspace_name: "Acme", email_hint: "k***@a.test" }),
     });
-    await accept();
-    expect(await screen.findByText("이미 수락한 초대입니다")).toBeDefined();
-    expect(
-      screen
-        .getByRole("link", { name: "로그인 화면으로" })
-        .getAttribute("href"),
-    ).toBe("/login");
-  });
-
-  test("잘리거나 지어낸 링크는 서버에 묻지 않고 링크 전체를 다시 열라고 하고, 로그인 화면으로 가는 길을 둔다", async () => {
-    const { api, history } = renderAt(`/invite#token=${"t".repeat(10)}`, {
-      "GET /v1/auth/me": signedOut,
-    });
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("초대 링크가 올바르지 않습니다");
-    expect(alert.textContent).toContain("받은 링크 전체를");
-    expect(screen.queryByRole("button", { name: "초대 수락" })).toBeNull();
-    expect(acceptCalls(api)).toHaveLength(0);
     const user = await setupUser();
-    await user.click(screen.getByRole("link", { name: "로그인 화면으로" }));
-    await waitFor(() => expect(history.location.pathname).toBe("/login"));
+    const retry = await screen.findByRole("button", { name: "다시 시도" });
+    expect(screen.queryByText("쓸 수 없는 초대 링크입니다")).toBeNull();
+    down = false;
+    await user.click(retry);
+    expect(
+      await screen.findByText("초대받은 이메일: k***@a.test"),
+    ).toBeDefined();
   });
 
   test("다른 초대 링크로 옮기면 앞 초대의 결과를 들고 가지 않는다", async () => {
@@ -254,11 +328,11 @@ describe("쓸 수 없는 초대", () => {
   });
 
   test.each([
-    ["ko", "초대한 사람에게 새 초대를 요청하세요."],
-    ["en", "ask whoever invited you for a new invite."],
-    ["ja", "招待した人に新しい招待を依頼してください。"],
+    ["ko", "초대한 사람에게 새 링크를 요청하세요."],
+    ["en", "ask whoever invited you for a new link."],
+    ["ja", "招待した人に新しいリンクを依頼してください。"],
   ] as const)(
-    "옛 모양의 링크는 새 초대를 받으라고 하고, 그 값은 어디에도 남지 않는다 (%s)",
+    "옛 모양의 링크는 새 링크를 받으라고 하고, 그 값은 어디에도 남지 않는다 (%s)",
     async (locale, guidance) => {
       const old = ["", "invite", TOKEN].join("/");
       const { api, history } = renderAt(
@@ -275,11 +349,9 @@ describe("쓸 수 없는 초대", () => {
     },
   );
 
-  test("토큰이 없는 주소는 링크가 올바르지 않다고 한다", async () => {
+  test("토큰이 없는 주소도 같은 안내를 본다", async () => {
     renderAt("/invite", { "GET /v1/auth/me": signedOut });
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "초대 링크가 올바르지 않습니다",
-    );
+    expect((await screen.findByRole("alert")).textContent).toContain(ENDED);
   });
 });
 
@@ -319,7 +391,7 @@ describe("invite token", () => {
 });
 
 describe("이미 로그인한 사람", () => {
-  test("수락할 필요가 없다고 하고, 로그아웃하면 첫 단계를 보인다", async () => {
+  test("누구 앞으로 온 초대인지 알리고, 로그아웃하면 수락할 수 있다", async () => {
     let signedIn = true;
     const { api } = renderAt(`/invite#token=${TOKEN}`, {
       "GET /v1/auth/me": () => (signedIn ? json(200, me()) : signedOut()),
@@ -329,9 +401,13 @@ describe("이미 로그인한 사람", () => {
       },
     });
     expect(
-      await screen.findByText("이미 이 워크스페이스의 멤버입니다"),
+      await screen.findByText("다른 사람의 초대일 수 있습니다"),
     ).toBeDefined();
-    expect(screen.getByText(/owner@example.com 계정으로 Acme에/)).toBeDefined();
+    expect(
+      screen.getByText(
+        "지금 owner@example.com 계정으로 로그인되어 있습니다. 이 초대는 k***@example.com 앞으로 온 것입니다. 본인의 이메일이 맞으면 로그아웃하고 수락하세요.",
+      ),
+    ).toBeDefined();
     expect(screen.queryByLabelText("비밀번호")).toBeNull();
     // What was typed by whoever leaves does not wait for who comes next.
     sessionStorage.setItem("werft.draft/of-who-leaves", "쓰던 글");
@@ -344,18 +420,6 @@ describe("이미 로그인한 사람", () => {
     ).toBeDefined();
     expect(sessionStorage.getItem("werft.draft/of-who-leaves")).toBeNull();
     expect(api.calls.some((c) => c.path === "/v1/invites/accept")).toBe(false);
-  });
-
-  test("다섯 경우의 문구가 서로 다르다", async () => {
-    const { ko } = await import("../i18n/ko.ts");
-    const titles = [
-      ko["invite.account.question"],
-      ko["invite.member.title"],
-      ko["invite.expired.title"],
-      ko["invite.used.title"],
-      ko["invite.invalid.title"],
-    ];
-    expect(new Set(titles).size).toBe(5);
   });
 });
 
@@ -414,7 +478,7 @@ describe("비밀번호 보존 범위", () => {
         apiError(410, "INVITE_EXPIRED", "This invite was revoked"),
     });
     await accept();
-    await screen.findByText("쓸 수 없는 초대입니다");
+    await screen.findByText("쓸 수 없는 초대 링크입니다");
     await waitFor(() => expect(cachedPassword(services)).toBe(false));
   });
 });
@@ -585,9 +649,9 @@ describe("공급자 계정으로 가입", () => {
     });
   }
 
-  for (const [status, code, title] of [
-    [410, "INVITE_EXPIRED", "쓸 수 없는 초대입니다"],
-    [409, "INVITE_USED", "이미 수락한 초대입니다"],
+  for (const [status, code] of [
+    [410, "INVITE_EXPIRED"],
+    [409, "INVITE_USED"],
   ] as const) {
     test(`살아 있지 않은 초대(${code})는 비밀번호 수락과 같은 안내를 보여 주고 어디로도 가지 않는다`, async () => {
       const { left } = renderAt(`/invite#token=${TOKEN}`, {
@@ -595,7 +659,7 @@ describe("공급자 계정으로 가입", () => {
         [`POST ${START}`]: () => apiError(status, code, "not live"),
       });
       await join();
-      await screen.findByText(title);
+      await screen.findByText("쓸 수 없는 초대 링크입니다");
       expect(shown()).toBe(0);
       expect(left).toEqual([]);
       expect(
@@ -1010,7 +1074,7 @@ describe("공급자 가입의 콜백", () => {
     sessionStorage.setItem("ap.inviteFlow", "given-up");
     renderAt(`${CALLBACK}?code=c1&state=s1`, notAccepted);
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "이 계정으로 로그인하지 못했습니다 — 초대받은 이메일 주소의 계정인지 확인하고 다시 시도하세요. 이미 Werft를 쓰고 있으면 지금 쓰는 방법으로 로그인해 내 계정 > 로그인 방법에서 이 계정을 연결하세요.",
+      "이 계정으로 로그인하지 못했습니다 — 초대받은 이메일 주소의 계정인지 확인하고 다시 시도하세요. 이미 Werft를 쓰고 있으면 지금 쓰는 방법으로 로그인해 내 계정 > 로그인 방법에서 이 계정을 연결하세요. 로그인할 다른 방법이 없으면 워크스페이스 오너에게 요청하세요.",
     );
     expect(sessionStorage.getItem("ap.inviteFlow")).toBeNull();
   });

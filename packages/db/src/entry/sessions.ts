@@ -24,9 +24,11 @@ import {
   createPostgresSessionReader as createSessionReaderWith,
   createPostgresSessionUnitOfWork as createSessionUnitOfWorkWith,
 } from "../sessions/postgres-unit-of-work.ts";
+import { createPostgresSessionOutcomes as createSessionOutcomesWith } from "../sessions/session-outcomes.ts";
 import { createPostgresTaskCloses as createTaskClosesWith } from "../sessions/task-close.ts";
 import { withStartingRoutines } from "../sessions/usage-record.ts";
 import { withoutWithheldPlace } from "../sessions/withheld-from-viewer.ts";
+import { markPullRequestTold } from "../surface/code-channel-stops.ts";
 import {
   emergencyStopBindingOf,
   emergencyStopHolds,
@@ -61,9 +63,9 @@ export {
   POST_AUTHORS_SINCE_KEY,
 } from "../sessions/post-authors-since.ts";
 export * from "../sessions/postgres-unit-of-work.ts";
+export * from "../sessions/session-allow-rules.ts";
 export * from "../sessions/session-events.ts";
 export { createPostgresSessionForks } from "../sessions/session-forks.ts";
-export * from "../sessions/session-outcomes.ts";
 export { sessionStatesOf } from "../sessions/session-state-sql.ts";
 export * from "../sessions/session-titles.ts";
 export * from "../sessions/task-close.ts";
@@ -220,6 +222,8 @@ export const createPostgresSessionControl = (
     options,
   );
 
-/** The task closes, on the activity and hand-off of a task's threads. */
+/** The outcomes, and the task closes, on the activity and hand-off of a task's threads. */
+export const createPostgresSessionOutcomes = (db: Database) =>
+  createSessionOutcomesWith(db, markPullRequestTold);
 export const createPostgresTaskCloses = (db: Database) =>
   createTaskClosesWith(db, slackSessionCloseParticipation);

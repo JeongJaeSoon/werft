@@ -368,13 +368,15 @@ async function requested(
     identity?: "github_app";
     keySubject: string | null;
     requester: string;
+    exchangeId?: string;
   },
 ) {
+  const id = crypto.randomUUID();
   await pool.query(
-    `INSERT INTO egress_requests (id, workspace_id, agent_id, session_id, attempt_id, requester_kind, requester_id, connection_id, key_subject, key_version, method, host, port, path, allowed_at, identity)
-     SELECT $1, $2, $3, $4, id, 'user', $5, $6, $7, $8, 'GET', 'api.example.com', 443, '/v1?q=***', $9, $10 FROM attempts WHERE session_id = $4`,
+    `INSERT INTO egress_requests (id, workspace_id, agent_id, session_id, attempt_id, requester_kind, requester_id, connection_id, key_subject, key_version, method, host, port, path, allowed_at, identity, exchange_id)
+     SELECT $1, $2, $3, $4, id, 'user', $5, $6, $7, $8, 'GET', 'api.example.com', 443, '/v1?q=***', $9, $10, $11 FROM attempts WHERE session_id = $4`,
     [
-      crypto.randomUUID(),
+      id,
       workspaceId,
       agentId,
       sessionId,
@@ -384,8 +386,10 @@ async function requested(
       of.keySubject === null ? null : 1,
       at(of.minute),
       of.identity ?? null,
+      of.exchangeId ?? null,
     ],
   );
+  return id;
 }
 
 describe("the requests to API connections' addresses", () => {
@@ -776,6 +780,55 @@ describe("the requests to API connections' addresses", () => {
       (await accesses.listWorkspaceEgressRequests(admin(), { limit: 50 }))
         .unseen,
     ).toEqual([{ ...total, requests: 7, unknown_end: 2 }]);
+  });
+
+  test("a request asked about again is a line each time that names its first, one to a total, and equal requests stay apart", async () => {
+    const [asked, equal] = [crypto.randomUUID(), crypto.randomUUID()];
+    const ids: string[] = [];
+    for (const [second, exchangeId] of [
+      [0, asked],
+      [20, asked],
+      [40, asked],
+      [50, equal],
+    ] as const) {
+      const id = await requested(sessionsOf.a1First, ws.a, agentsOf.a1, {
+        minute: 10,
+        connectionId: connection,
+        keySubject: "workspace",
+        requester: "person-1",
+        exchangeId,
+      });
+      await pool.query(
+        "UPDATE egress_requests SET allowed_at = allowed_at + $1 * interval '1 second' WHERE id = $2",
+        [second, id],
+      );
+      ids.push(id);
+    }
+    await pool.query(
+      "UPDATE egress_requests SET ended_at = now(), status = 500, end_reason = 'done' WHERE id = ANY($1)",
+      [ids.slice(2)],
+    );
+    const read = () =>
+      accesses.listAgentEgressRequests(agentAdmin(), agentsOf.a1, {
+        limit: 50,
+      });
+    const lines = new Map(
+      (await read()).items.map((line) => [line.id, line.recheck_of]),
+    );
+    expect(ids.map((id) => lines.get(id))).toEqual([
+      undefined,
+      ids[0],
+      ids[0],
+      undefined,
+    ]);
+    // With the two from before exchanges were kept, which say nothing.
+    expect(lines.size).toBe(6);
+    expect([...lines.values()].filter(Boolean)).toHaveLength(2);
+
+    await sharedAs(sessionsOf.a1First, "private");
+    expect((await read()).unseen).toMatchObject([
+      { requests: 3, failed: 2, unknown_end: 1 },
+    ]);
   });
 
   const exported = async (

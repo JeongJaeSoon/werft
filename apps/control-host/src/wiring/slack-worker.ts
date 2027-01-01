@@ -259,6 +259,8 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
       agents: deps.identities,
       bindings: deps.bindings,
       conversations: deps.conversations,
+      slack: slackApi,
+      botToken,
       next: createSlackMemberLeftHandler({
         agents: deps.identities,
         bindings: deps.bindings,

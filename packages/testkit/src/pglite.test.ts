@@ -561,6 +561,46 @@ describe("a migrated database used again", () => {
     }
   });
 
+  test("one shut down leaves no memory with the test file that still holds it", async () => {
+    const leases: PGlite[] = [];
+    const memories: WeakRef<ArrayBufferLike>[] = [];
+    for (let at = 0; at < 3; at += 1) {
+      const client = await migratedPGlite();
+      // Its module was reached into, so it is shut down, not kept for another.
+      memories.push(new WeakRef(client.Module.HEAPU8.buffer));
+      await client.close();
+      leases.push(client);
+    }
+    await Bun.sleep(0);
+    Bun.gc(true);
+    // The last may still be on the stack, which the collector reads too.
+    expect(
+      memories.filter((memory) => memory.deref()).length,
+    ).toBeLessThanOrEqual(1);
+    expect(leases.every((client) => client.closed)).toBe(true);
+  });
+
+  test("answers a long statement asked again as it is now, in this database and the next", async () => {
+    // Long enough for pglite-plans.ts to name it.
+    const long = `SELECT $1::text || (SELECT count(*) FROM long_plan) AS answer -- ${"x".repeat(20_000)}`;
+    const ask = async (client: PGlite, word: string) =>
+      (await client.query<{ answer: string }>(long, [word])).rows[0]?.answer;
+    for (const word of ["first", "next"]) {
+      const client = await migratedPGlite();
+      expect(ask(client, word)).rejects.toThrow("long_plan");
+      await client.exec("CREATE TABLE long_plan (id int)");
+      expect(await ask(client, word)).toBe(`${word}0`);
+      await client.exec("INSERT INTO long_plan VALUES (1)");
+      expect(
+        await client.transaction((tx) => ask(tx as unknown as PGlite, "tx")),
+      ).toBe("tx1");
+      expect(
+        (await client.query("SELECT name FROM pg_prepared_statements")).rows,
+      ).toHaveLength(1);
+      await client.close();
+    }
+  });
+
   test("keeps the two kinds of agent budget apart", async () => {
     const budget = "SELECT to_regproc('testkit_agent_budget')::text AS answer";
     for (const [agentBudgets, expected] of [

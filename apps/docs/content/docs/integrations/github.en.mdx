@@ -25,7 +25,7 @@ If GitHub asks for a passkey and you land on an empty form, finish the check and
 
 A feature works only when it is on for both the workspace and the agent. An agent manager or an owner turns it on for the agent on its **GitHub** page. Turning one off refuses it from the next call.
 
-With **Merge PRs** on, the agent merges only pull requests a person asked for in writing in that conversation or in [a comment that calls it on GitHub](/integrations/github-work#call-on-github), including ones someone else opened. It never bypasses GitHub's rulesets, and does not merge a pull request that changes the settings files of the [secret check](/integrations/github-work#secret-check).
+With **Merge PRs** on, the agent merges pull requests a person asked for in writing in that conversation or in [a comment that calls it on GitHub](/integrations/github-work#call-on-github), including ones someone else opened. It never bypasses GitHub's rulesets, and does not merge a pull request that changes the settings files of the [secret check](/integrations/github-work#secret-check).
 
 An agent with **Merge PRs** off cannot push the commits of an open pull request into the branch that pull request merges into either. To also stop the same content from going there as a new commit, protect that branch with [GitHub's rules](#default-branch-protection).
 
@@ -59,7 +59,7 @@ To have members named as co-authors of commits they asked for, an owner selects 
 An owner imports skills from `github.com` repositories. A private repository needs the authoring App installed on it. How to approve skills and give them to agents is in [Skills](/agents/skills).
 
 1. Under **Workspace settings > Basics > Skills > Repositories**, click **Add repository** and enter `owner/name` and a branch or tag. Left empty, the default branch is read.
-2. Turn on the skills to use. They are checked and wait for approval.
+2. Turn on the skills to use. Once they pass skill and plugin security scanning, they wait for approval.
 
 New versions are checked about once a day, or at once with **Check now**. When a repository leaves the App (`access_lost`), only versions already approved stay in use. When an App is later installed on a repository added as public (`access_changed`), click **Read with the App installation**.
 
@@ -144,7 +144,7 @@ When a skill repository cannot be added, look at the error code.
 | `listing_refused` | Fix `marketplace.json`. The details are in `details.issues` |
 | `repository_already_registered`, `source_name_taken` | The repository or the name is already in use. Use the existing one or change the name |
 
-## Read next
+## Read next [#다음에-읽을-곳]
 
 - [Hand over code work and push](/integrations/github-work): give code work and fix refused pushes
 - [Skills](/agents/skills): approve imported skills and give them to agents

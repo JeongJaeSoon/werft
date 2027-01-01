@@ -44,7 +44,8 @@ const USAGE = `Usage: bun run apps/control-host/src/cli/login-recovery.ts status
        bun run apps/control-host/src/cli/login-recovery.ts disable-provider (--id <provider_id> | --all)
        bun run apps/control-host/src/cli/login-recovery.ts reset-password --email <owner's address>
   status           the providers, whether passwords are open to everyone, and who signs in with one
-                   while they are closed
+                   while they are closed. ready: whether the primary owner signs in with a password
+                   now; login_blocked: whether their login is blocked
   enable-password  opens password sign-in to everyone again
   disable-provider turns the provider(s) off and ends the sessions made through them; if passwords
                    were closed and no provider is left on, opens them in the same transaction
@@ -136,8 +137,9 @@ async function run(
           password_login: settings.passwordLogin,
           emergency_login: {
             email: settings.emergencyLogin.email,
-            // False: the primary owner has no password to sign in with.
+            // False: the primary owner does not sign in with a password now.
             ready: settings.emergencyLogin.ready,
+            login_blocked: settings.emergencyLogin.blocked,
           },
           providers,
         },

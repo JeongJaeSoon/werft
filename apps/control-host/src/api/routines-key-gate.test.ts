@@ -21,6 +21,7 @@ import {
   createPostgresRoutineStore,
   createPostgresSurfaceBindingStore,
   memberships,
+  memberTeamMembers,
   routines,
   users,
   workspaces,
@@ -31,6 +32,7 @@ import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   callerFor,
+  channelNameGate,
   createAuthorizationPolicy,
   createRoutineService,
   type RoutineRunBlock,
@@ -57,6 +59,7 @@ describe("routines, with the real stores and policy", () => {
   const adminId = crypto.randomUUID();
   const agentAdminId = crypto.randomUUID();
   const memberId = crypto.randomUUID();
+  const teammateId = crypto.randomUUID();
   const privateBindingId = crypto.randomUUID();
   /** Why no run may open now, as the place is read. */
   let block: RoutineRunBlock | null = null;
@@ -96,18 +99,26 @@ describe("routines, with the real stores and policy", () => {
       ["admin", adminId, "owner"],
       ["agentadmin", agentAdminId, "member"],
       ["member", memberId, "member"],
+      ["teammate", teammateId, "member"],
     ] as const) {
       await db
         .insert(users)
         .values({ id, email: `${who}@example.com`, displayName: who });
       await db.insert(memberships).values({ workspaceId, userId: id, role });
     }
+    const teamId = await fixtureTeam(db, workspaceId);
+    await db.insert(memberTeamMembers).values({
+      id: crypto.randomUUID(),
+      workspaceId,
+      teamId,
+      userId: teammateId,
+    });
     await fixtureAgent(
       db,
       {
         id: agentId,
         workspaceId,
-        managingTeamId: await fixtureTeam(db, workspaceId),
+        managingTeamId: teamId,
         slug: "reporter",
         name: "Reporter",
       },
@@ -157,7 +168,18 @@ describe("routines, with the real stores and policy", () => {
       workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
       threads: { find: async () => "found" },
       budgets: createPostgresAgentBudgetStore(db),
-      channelNames: async () => new Set(),
+      // As Slack tells of a channel: only the agent's manager is in the private one.
+      channelNames: channelNameGate({
+        named: async ({ channelId, viewerUserId }) => {
+          const isPrivate = channelId === "C0PRIVATE";
+          return {
+            name:
+              isPrivate && viewerUserId !== agentAdminId ? null : "packages",
+            is_private: isPrivate,
+          };
+        },
+        botName: async () => null,
+      }),
       sharingOf: async () => "internal",
       guestsIn: async () => "absent",
       watchChannel: async () => null,
@@ -360,6 +382,59 @@ describe("routines, with the real stores and policy", () => {
         detail.routine.state,
         detail.runs.map((run) => [run.manual, run.state]),
       ]).toEqual(["paused", [[true, "ended"]]]);
+    });
+
+    test("[보안] a pull request of Dependabot's that kept a run from opening is told to an owner and to who may see the routine's channel; anyone else reads only that one was open", async () => {
+      const url = "https://github.com/acme/hidden-app/pull/41";
+      const told: Record<string, unknown> = {};
+      for (const [place, routine] of [
+        ["public", await madeIn()],
+        ["private", await madeIn(privateBindingId)],
+      ] as const) {
+        await pool.query(
+          `INSERT INTO routine_runs (id, routine_id, scheduled_at, state, reason,
+             missed_count, ended_at, update_under_way)
+           VALUES (gen_random_uuid(), $1, now(), 'skipped', 'unchanged', 0, now(), $2::jsonb)`,
+          [
+            routine.id,
+            JSON.stringify({
+              by: "pull_request",
+              sessionId: null,
+              pullRequest: { number: 41, url },
+            }),
+          ],
+        );
+        for (const [name, who] of [
+          ["owner out of it", signedIn("owner", adminId)],
+          ["in it", signedIn("member", agentAdminId)],
+          ["out of it", signedIn("member", teammateId)],
+        ] as const) {
+          const response = await app.request(`/v1/routines/${routine.id}`, {
+            headers: who,
+          });
+          const text = await response.text();
+          const { runs } = JSON.parse(text) as RoutineDetail;
+          told[`${place}, ${name}`] = [
+            runs[0]?.update_under_way,
+            /hidden-app|41/.test(
+              JSON.stringify(runs.map(({ id: _, ...run }) => run)).replaceAll(
+                /\d{4}-\d\d-\d\dT[\d:.]+Z/g,
+                "",
+              ),
+            ),
+          ];
+        }
+      }
+      const by = "pull_request";
+      const whole = [{ by, pull_request: { number: 41, url } }, true];
+      expect(told).toEqual({
+        "public, owner out of it": whole,
+        "public, in it": whole,
+        "public, out of it": whole,
+        "private, owner out of it": whole,
+        "private, in it": whole,
+        "private, out of it": [{ by, pull_request: null }, false],
+      });
     });
 
     // Last: it deletes the agent the tests above use.

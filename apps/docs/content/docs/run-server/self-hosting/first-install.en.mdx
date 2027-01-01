@@ -70,7 +70,7 @@ The server immediately exchanges it with Slack for a new token, so the pasted va
 
 Every agent needs a managing team and a fresh installation has none, so create a team first.
 
-1. Open **Teams** and choose **Create team** (if no team exists yet, the **Go to Teams** button on the new agent screen opens the same page).
+1. Open **Workspace settings > Manage > Teams** and choose **Create team** (if no team exists yet, the **Go to Teams** button on the new agent screen opens the same page).
 2. Open **Agents**, choose **New agent**, and set a name and managing team.
 3. In the **What it does** step, pick the connection and model from step 4, enter what the agent may spend in a month in **Monthly budget (USD)**, and choose **Save and test**. At $0 the agent does not run ([Monthly budget](/usage-and-limits)). This saves the agent and its first settings without enabling them yet.
 4. In the **Test** step, send a message with **Send** to verify the model responds with the key from step 4.
@@ -89,14 +89,14 @@ Use a public channel for the first check, because the server adds the bot to it 
 
 An agent answers mentions only from Slack users linked to a Werft account. Anyone else gets a notice and a link to connect their account instead of a reply.
 
-1. Sign in to the console as the person who will mention the agent, open **Linked accounts** from the user menu, click **Connect account**, pick **Slack**, and approve in Slack.
+1. Sign in to the console as the person who will mention the agent, open **My account > Linked accounts**, click **Connect account**, pick **Slack**, and approve in Slack.
 2. Use the owner account for the first check. For other teammates, invite them under [Members](/members) first and add them to the agent's managing team.
 
 Continue once Slack is in the **Linked accounts** list.
 
 ## 9. Mention the agent in Slack [#9-slack에서-멘션]
 
-Post a message containing `@<agent slug>` in the home channel. The agent replies in that message's thread, and later replies in the thread continue the same session without another mention. To let the agent answer another bot, add that bot to the list as described under "Mentions from another bot" in [Slack](/integrations/slack).
+Post a message containing `@<agent slug>` in the home channel. The agent replies in that message's thread, and later replies in the thread continue the same session without another mention. To let the agent answer another bot, pick that bot under [Allowed bots](/integrations/slack#channel-settings) on the **Slack** page.
 
 ## Verify [#확인]
 

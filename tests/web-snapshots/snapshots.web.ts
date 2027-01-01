@@ -18,14 +18,13 @@ import slackNoHome from "./slack-no-home.json" with { type: "json" };
  * the images in baseline/, plus what a picture would not say: no screen
  * scrolls sideways, every settings screen starts its breadcrumb at the same
  * x, and an agent with no Slack home channel shows no channel table and no
- * emergency stop. WEB_SNAPSHOTS_UPDATE=1 writes the taken images under
- * WEB_SNAPSHOTS_OUT/baseline instead of comparing; a reviewer other than the
- * worker who made them checks them before they are committed.
+ * emergency stop. Each image that differs is kept under
+ * WEB_SNAPSHOTS_OUT/actual: the new baseline, once a reviewer other than the
+ * worker who changed the screen has checked it.
  */
 
 const BASELINE = join(import.meta.dir, "baseline");
 const OUT = process.env.WEB_SNAPSHOTS_OUT;
-const UPDATE = process.env.WEB_SNAPSHOTS_UPDATE === "1";
 const AT = Date.parse(DEMO_FIXTURES.recorded_at);
 const AGENT = "00000000-0000-4000-8000-000200000001";
 const TIMEOUT = 300_000;
@@ -130,10 +129,6 @@ async function compared(
   file: string,
   taken: Buffer,
 ): Promise<string[]> {
-  if (UPDATE) {
-    if (OUT) await write(join(OUT, "baseline", file), taken);
-    return [];
-  }
   const expected = Bun.file(join(BASELINE, file));
   if (!(await expected.exists())) {
     if (OUT) await write(join(OUT, "actual", file), taken);
@@ -240,19 +235,24 @@ const FIRST_CHANGES: Record<string, (page: Page) => Promise<unknown>> = {
         .click();
     await name.fill("Audit");
   },
-  "assigned-rule": async (page) => {
-    await page
-      .getByRole("tab", { name: en["permissions.targets.user"], exact: true })
-      .click();
-    const allow = page.getByRole("button", {
-      name: en["permissions.allow"],
-      exact: true,
-    });
-    if (!(await allow.first().isVisible()))
-      await page.locator("main table").getByRole("button").first().click();
-    await allow.first().click();
-  },
+  "assigned-rule": (page) => allowFirst(page, "permissions.targets.user"),
+  "assigned-team": (page) => allowFirst(page, "permissions.targets.team"),
 };
+
+/** Allows the first listed member or team the first permission. */
+async function allowFirst(
+  page: Page,
+  tab: "permissions.targets.user" | "permissions.targets.team",
+) {
+  await page.getByRole("tab", { name: en[tab], exact: true }).click();
+  const allow = page.getByRole("button", {
+    name: en["permissions.allow"],
+    exact: true,
+  });
+  if (!(await allow.first().isVisible()))
+    await page.locator("main table").getByRole("button").first().click();
+  await allow.first().click();
+}
 
 for (const width of [1440, 390] as const) {
   test(

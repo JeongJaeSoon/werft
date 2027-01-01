@@ -16,10 +16,8 @@ test("each launch names an ego lite service of its own", async () => {
   for (const file of [
     "scripts/ui-pack-smoke.ts",
     "scripts/verify/browser.mjs",
-    "scripts/verify/design-compare.mjs",
     "scripts/verify/page-shot.mjs",
     "tests/test-ops-runtime/first-owner.scene.ts",
-    "tests/verify-design-compare.test.ts",
     "tests/web-e2e/harness.ts",
   ]) {
     const text = await Bun.file(join(import.meta.dir, "..", file)).text();

@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type ConversationId,
+  type ConversationInputId,
   type ConversationTopicId,
   clientMessageIdSchema,
 } from "@werft-ai/contracts";
@@ -28,6 +29,7 @@ import {
 import { inputTexts } from "./input-texts.ts";
 import { dropBufferedInputs } from "./judgment-buffer.ts";
 import { recordTurnRepositoryRead } from "./turn-repository-reads.ts";
+import { moveWebInputTexts } from "./web-input-texts.ts";
 
 const TEAM = "T0TURNS";
 const CHANNEL = "C0TURNS";
@@ -471,7 +473,7 @@ describe("conversation turns (0345)", () => {
           [inputId],
         )
       ).rows;
-      expect(input?.body).toBe("hello there");
+      expect(input?.body).toBeNull();
       expect(
         Buffer.from(input?.body_sha256 ?? []).equals(
           webInputBodyHash("hello there"),
@@ -504,16 +506,18 @@ describe("conversation turns (0345)", () => {
       );
     });
 
-    test("a web input taken before 0345, with no turn row, replays by its key", async () => {
+    test("a web input taken before 0345 gets a turn row at the API's start, and replays by its key", async () => {
       const first = await take("key-2", "opens the topic");
       if (first.outcome !== "taken") throw new Error(first.outcome);
-      const oldId = randomUUID();
+      const oldId = randomUUID() as string as ConversationInputId;
       await client.query(
         `INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id, seq,
            requester_kind, requester_id, client_message_id, body, slack_mirror)
          VALUES ($1, $2, $3, $4, 2, 'user', $5, 'key-old', 'written before', 'not_target')`,
         [oldId, workspaceId, agentId, first.receipt.topicId, personId],
       );
+      expect(await moveWebInputTexts(db)).toBe(1);
+      expect((await inputTexts(db, [oldId])).get(oldId)).toBe("written before");
       expect(
         await take("key-old", "written before", first.receipt.topicId),
       ).toMatchObject({

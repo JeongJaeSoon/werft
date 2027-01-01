@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { UserLocale } from "../access-control/auth.ts";
 import type { ApiName } from "./api-name.ts";
+import { type LateWork, lateWorkSaid, withLateWork } from "./late-work.ts";
 import type { SlackNoticeName } from "./slack-notice-kinds.ts";
 
 /**
@@ -74,6 +75,8 @@ export const ENDING_TELLS = {
 
 type EndingNotice = {
   cause: EndingCause;
+  /** What of the work was confirmed since, for who sees the session. */
+  late?: LateWork | undefined;
   as: EndingAskedAs | ApiName<EndingAskedAs>;
   agentName: string;
   /** Null when its reader cannot see the session now; its title may be none. */
@@ -338,6 +341,14 @@ const COPY: Record<
   },
 };
 
+/** An `endingNoticeText` sent before, with what was confirmed since. */
+export const endingNoticeWithLateWork = (
+  locale: UserLocale,
+  text: string,
+  late: LateWork,
+): string =>
+  withLateWork(locale, "person", text, late, COPY[locale].unconfirmed);
+
 /**
  * What the person whose work was cut off is told, the same in Slack and in
  * the console's inbox: what cut it off, then that nobody knows how it ended.
@@ -349,6 +360,7 @@ export function endingNoticeText(
   locale: UserLocale,
   {
     cause,
+    late,
     as,
     agentName,
     session,
@@ -373,7 +385,9 @@ export function endingNoticeText(
       ? SAVES_NEVER_MADE[locale]
       : cause === "handed_unconfirmed"
         ? copy.stillAsked
-        : copy.unconfirmed;
+        : late === undefined
+          ? copy.unconfirmed
+          : lateWorkSaid(locale, "person", late, copy.unconfirmed);
   const said = (line: string) =>
     line
       .replace("{agent}", () => agentName)

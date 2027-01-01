@@ -977,6 +977,8 @@ describe("끝난 한 번짜리", () => {
 });
 
 const PROPOSALS = "/v1/task-proposals";
+/** The page's own questions: the sidebar asks for every routine's, to count. */
+const ofRoutine = (search: string) => search.includes("routine_id=");
 const made = (over: Partial<NonNullable<Run["proposals"]>> = {}) => ({
   open: 0,
   started: 0,
@@ -989,6 +991,68 @@ const made = (over: Partial<NonNullable<Run["proposals"]>> = {}) => ({
 });
 const watching = (over: Partial<Routine> = {}) =>
   routine({ kind: "look_around", sources: [], ...over });
+
+test.each([
+  [
+    "ko",
+    "먼저 연 업데이트 PR이 아직 열려 있어 새로 열지 않음",
+    "다른 세션이 업데이트하는 중이라 새로 열지 않음",
+    "바뀐 게 없어 열지 않음",
+  ],
+  [
+    "en",
+    "An earlier update pull request is still open, not started",
+    "Another session was already updating, not started",
+    "Nothing changed, not started",
+  ],
+  [
+    "ja",
+    "先に開いた更新の PR がまだ開いているため実行せず",
+    "別のセッションが更新中のため実行せず",
+    "変更がないため実行せず",
+  ],
+] as const)(
+  "%s: a run skipped for an update open already says so, with its pull request where the reader may see it; nothing to update is said apart",
+  async (locale, pullRequest, session, nothing) => {
+    const line = routine();
+    const skipped = (update_under_way?: Run["update_under_way"]) =>
+      run({
+        state: "skipped",
+        reason: "unchanged",
+        ...(update_under_way !== undefined && { update_under_way }),
+      });
+    const url = "https://example.com/pull/77";
+    renderAt(
+      detailAt(line.id),
+      page(line, [
+        skipped({ by: "pull_request", pull_request: { number: 77, url } }),
+        skipped({ by: "pull_request", pull_request: null }),
+        skipped({ by: "session", pull_request: null }),
+        skipped(null),
+        // From a server older than the field.
+        skipped(),
+      ]),
+      locale,
+    );
+    const rows = await bodyRows(await screen.findByRole("table"), 5);
+    expect(rows.map((row) => stateOf(row).text)).toEqual([
+      pullRequest,
+      pullRequest,
+      session,
+      nothing,
+      nothing,
+    ]);
+    expect(
+      rows.map((row) =>
+        row.querySelector("[data-slot=row-lines] a")?.getAttribute("href"),
+      ),
+    ).toEqual([url, undefined, undefined, undefined, undefined]);
+    // Withheld, neither its number nor its repository is on the screen.
+    expect(
+      rows.map((row) => /77|example\.com/.test(row.textContent ?? "")),
+    ).toEqual([true, false, false, false, false]);
+  },
+);
 
 describe("둘러보기 회차의 결과와 이번 달", () => {
   test("a run says what its proposals came to, and those that never went up only when there are some; from a server without the counts it says it ended", async () => {
@@ -1502,7 +1566,7 @@ describe("둘러보기가 보는 채널", () => {
     await user.click(await box(/#product/));
     expect(dialog.textContent).toContain(joins);
     expect(dialog.textContent).toContain(
-      "다른 채널을 고르면 제안은 홈 채널 C0DEPLOY에 올라갑니다.",
+      "다른 채널을 고르면 제안은 홈 채널 Slack 채널에 올라갑니다.",
     );
     expect(dialog.textContent).not.toContain("이전 검색 결과");
     expect(api.calls.some((call) => call.path === PUT)).toBe(false);
@@ -1936,7 +2000,7 @@ describe("둘러보기의 열린 제안", () => {
     ]);
     expect(
       api.calls
-        .filter((call) => call.path === PROPOSALS)
+        .filter((call) => call.path === PROPOSALS && ofRoutine(call.search))
         .map((call) => call.search),
     ).toEqual([
       `?routine_id=${line.id}`,
@@ -2041,7 +2105,11 @@ describe("둘러보기의 열린 제안", () => {
       });
       expect(await screen.findByText("아직 회차가 없습니다")).toBeDefined();
       await waitFor(() =>
-        expect(api.calls.some((call) => call.path === PROPOSALS)).toBe(asks),
+        expect(
+          api.calls.some(
+            (call) => call.path === PROPOSALS && ofRoutine(call.search),
+          ),
+        ).toBe(asks),
       );
       expect(
         screen.queryByRole("region", { name: "대기 중인 제안" }),
@@ -2054,7 +2122,8 @@ describe("둘러보기의 열린 제안", () => {
     let reads = 0;
     renderAt(detailAt(line.id), {
       ...page(line),
-      [`GET ${PROPOSALS}`]: () => {
+      [`GET ${PROPOSALS}`]: (request: Request) => {
+        if (!ofRoutine(request.url)) return listing([]);
         reads += 1;
         return reads === 1
           ? apiError(500, "INTERNAL", "boom", true)

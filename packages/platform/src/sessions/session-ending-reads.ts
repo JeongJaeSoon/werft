@@ -201,6 +201,7 @@ export function createEndingNoticeService({
         cause: row.cause,
         ended_at: row.endedAt.toISOString(),
         work_kinds: row.workKinds,
+        ...(row.late === undefined ? {} : { late_work: row.late }),
         ...(row.cause === "saves_failing" && row.session !== null
           ? { pushable: row.pushable }
           : {}),
