@@ -5,10 +5,10 @@ import { z } from "zod";
 // A header, not the body: the open's body is strict, and an API before it
 // ignores a header it does not know.
 export const EGRESS_EXCHANGE_CALL_HEADER = "x-werft-exchange-call";
-// On an authorize and a connection request, the proxy's id for the exchange
-// asking, the same while it asks again: a conversation call's token is bound
-// to it, and the audit rows of one exchange share it. A header for the reason
-// above.
+// On a provider, MCP or packages authorize and a connection request, the
+// proxy's id for the exchange asking, the same while it asks again: a
+// conversation call's token is bound to it, and the audit rows of one exchange
+// share it. A header for the reason above.
 export const EGRESS_EXCHANGE_ID_HEADER = "x-werft-exchange-id";
 // On an authorize, what the proxy keeps to, comma separated:
 // `registered-upstream`, a grant's `upstream.allow` mark,

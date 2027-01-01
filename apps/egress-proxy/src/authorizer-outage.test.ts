@@ -185,7 +185,7 @@ test("a request whose caller hangs up while it waits is not asked about again, n
   expect(up.hits).toEqual([]);
 });
 
-test.each(Object.keys(ROUTES))(
+test.each(Object.keys(ROUTES).filter((route) => route !== "git"))(
   "a request on the %s route whose grant was made and its answer lost is asked for under the same exchange, and sent once",
   async (route) => {
     const up = upstream();

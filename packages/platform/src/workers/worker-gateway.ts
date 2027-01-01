@@ -225,7 +225,7 @@ import { readAgainIn, tellsToGo } from "./next-input-wire.ts";
 import {
   GITHUB_PACKAGE_REGISTRIES,
   PACKAGES_BINDING,
-  type PackageRegistry,
+  type PackageFetchAsked,
   PUBLIC_PACKAGE_REGISTRIES,
 } from "./package-registries.ts";
 import {
@@ -1931,14 +1931,7 @@ export function createWorkerGateway(
     // A GitHub Packages registry also needs the workspace's bot token, which
     // only the allowlist hands out.
     async authorizePackagesEgress(
-      request: {
-        token: string;
-        registry: PackageRegistry;
-        /** Path and query below the registry; required for GitHub's. */
-        path?: string | undefined;
-        regrant?: boolean | undefined;
-        exchangeId?: string | undefined;
-      } & ProxyAsks,
+      request: PackageFetchAsked,
     ): Promise<EgressGrant> {
       const result = await authorizedEgress({
         token: request.token,

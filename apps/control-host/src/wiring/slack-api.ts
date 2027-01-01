@@ -177,8 +177,11 @@ export interface SlackBotStageDeps {
 
 export interface SlackBotStage {
   api: ReturnType<typeof createSlackBotApi>;
-  join: ReturnType<typeof createSlackChannelJoiner>;
-  archived: ReturnType<typeof createSlackArchivedCheck>;
+  /** What the bindings ask Slack of a channel. */
+  channelCalls: {
+    join: ReturnType<typeof createSlackChannelJoiner>;
+    archived: ReturnType<typeof createSlackArchivedCheck>;
+  };
   welcome: ReturnType<typeof createSlackWelcome>;
   /** The channel a session or turn started in, named for who is looking. */
   startChannels: ReturnType<typeof slackStartChannels>;
@@ -220,8 +223,10 @@ export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
   };
   return {
     api,
-    join,
-    archived: createSlackArchivedCheck({ slack: api, botToken }),
+    channelCalls: {
+      join,
+      archived: createSlackArchivedCheck({ slack: api, botToken }),
+    },
     welcome,
     startChannels: slackStartChannels({ ...deps, api }),
     threads,
