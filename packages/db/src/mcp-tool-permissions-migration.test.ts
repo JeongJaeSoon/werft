@@ -480,6 +480,56 @@ describe("the move to one value for each tool", () => {
     ]);
   });
 
+  test("is read by the two releases before as blocked wherever a tool is not allowed, whatever word keeps it", async () => {
+    await client.query(
+      `UPDATE workspace_mcp_servers SET tool_choices = tool_choices || '{"search": "ask"}' WHERE id = $1`,
+      [servers.open],
+    );
+    // The rule those releases judged every call by; v0.8.0 knew no `off`.
+    const earlier = (
+      rules: ReturnType<typeof toolRulesOf>,
+      tool: string,
+      blocked: readonly string[],
+      knowsOff: boolean,
+    ) => {
+      if (blocked.includes(tool)) return false;
+      if (knowsOff && rules.off.includes(tool)) return false;
+      const choice = rules.choices[tool];
+      if (choice !== undefined) return choice === "allow";
+      return rules.toolDefault === "allow_all" || rules.readOnly.includes(tool);
+    };
+    const now = await answers(false);
+    expect(now["bo workspace open/search"]).toBe("ask");
+    const rows = await db.select().from(schema.workspaceMcpServers);
+    const settings = await db.select().from(schema.agentMcpServerSettings);
+    let kept = 0;
+    for (const server of rows) {
+      const rules = toolRulesOf(server);
+      for (const { name } of server.tools) {
+        for (const agentId of [ada, bo]) {
+          const own = settings.find(
+            (row) => row.agentId === agentId && row.serverId === server.id,
+          );
+          const key = `${agentId === ada ? "ada" : "bo"} workspace ${server.name}/${name}`;
+          if (own?.state === "off" || now[key] === "allow") continue;
+          const blocked = own?.blockedTools ?? [];
+          expect([key, earlier(rules, name, blocked, true)]).toEqual([
+            key,
+            false,
+          ]);
+          if (!rules.off.includes(name)) {
+            expect([key, earlier(rules, name, blocked, false)]).toEqual([
+              key,
+              false,
+            ]);
+          }
+          kept++;
+        }
+      }
+    }
+    expect(kept).toBeGreaterThan(8);
+  });
+
   test("leaves no limit that names an MCP server", async () => {
     await expect(
       client.query("UPDATE agent_caller_limits SET mcp_servers = '{open}'"),
