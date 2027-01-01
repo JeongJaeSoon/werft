@@ -308,6 +308,16 @@ export const CONNECTIONS_BY_ASKER: Record<
   "shared_channel.tools_off": everyone(NONE),
 };
 
+/**
+ * The connections of the workspace's assistant, which works in a person's own
+ * direct message alone, a routine of theirs too: by whether the server takes
+ * an account.
+ */
+export const ASSISTANT_CONNECTIONS = {
+  takes_account: ["mine"],
+  takes_none: ["mine", "workspace"],
+} as const satisfies Record<string, readonly Connection[]>;
+
 /** What happens to something on its way out, and who may change that. */
 export const OUTGOING = {
   reply: { happens: "goes", changedBy: null },

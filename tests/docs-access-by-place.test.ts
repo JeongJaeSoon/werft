@@ -11,6 +11,7 @@ import {
 import { releaseIn } from "../apps/control-host/src/testing/releases.ts";
 import {
   type AccessCase,
+  ASSISTANT_CONNECTIONS,
   type AskedBy,
   CASES,
   CONNECTIONS_BY_ASKER,
@@ -52,6 +53,7 @@ import { idOf, person, teamPerson } from "../packages/db/src/testing/people.ts";
 import { databasePolicy } from "../packages/db/src/testing/policy.ts";
 import { routineInput } from "../packages/db/src/testing/routines.ts";
 import {
+  makeFixtureRelease,
   releaseAgent,
   sessionPinColumns,
 } from "../packages/db/src/testing/spec-pins.ts";
@@ -717,6 +719,7 @@ async function goesOutOn({ id, attemptId }: Session) {
   })({ sessionId: id, attemptId }, {
     server: SERVER.name,
     registeredUpstream: true,
+    toolInput: true,
     rpc: { method: "tools/call", tool: TOOL.split("__")[2] ?? "" },
   } as never);
   if (decision?.kind === "granted") return { used, refused: null };
@@ -1335,6 +1338,54 @@ test("a connection to be signed in to again: the next is used in place of a pers
     mine: OVERLAPS.own_needs_sign_in,
     agent: OVERLAPS.agent_needs_sign_in,
     workspace: OVERLAPS.workspace_needs_sign_in,
+  });
+});
+
+test("the assistant uses its person's own account, and the company's only where a server takes none", async () => {
+  const release = await makeFixtureRelease(db, {
+    workspaceId: WORKSPACE,
+    assistant: true,
+  });
+  const { requesterKind, requesterId, requesterAuth } = byPerson(people.inside);
+  const root = {
+    requester_kind: requesterKind,
+    requester_id: requesterId,
+    requester_auth: requesterAuth,
+    via: [],
+  };
+  const asked = {
+    "in person": byPerson(people.inside),
+    "by a routine of theirs": {
+      requesterKind: "agent",
+      requesterId: null,
+      requesterAuth: {
+        method: "person_routine",
+        routine_id: randomUUID(),
+        root,
+      },
+    },
+  };
+  const setAuthKind = (authKind: "oauth" | "none") =>
+    db
+      .update(schema.workspaceMcpServers)
+      .set({ authKind, acceptedAuthKinds: null })
+      .where(eq(schema.workspaceMcpServers.id, SERVER.id));
+  const used: Record<string, unknown> = {};
+  for (const [how, by] of Object.entries(asked)) {
+    const made = await session({
+      scope: "private",
+      starter: people.inside,
+      asked: by as never,
+      row: { agentReleaseId: release },
+    });
+    const takes_account = await connectionsOf(made);
+    await setAuthKind("none");
+    used[how] = { takes_account, takes_none: await connectionsOf(made) };
+    await setAuthKind("oauth");
+  }
+  expect(used).toEqual({
+    "in person": ASSISTANT_CONNECTIONS,
+    "by a routine of theirs": ASSISTANT_CONNECTIONS,
   });
 });
 
