@@ -6,8 +6,6 @@
 #
 #   HYPERVISOR=qemu|clh OUT_DIR=<dir> deploy/kata-check/install.sh
 #
-# Always on Calico: docker stays closed on k3s's flannel (docs/ci/checks.md).
-#
 # What it holds:
 #   seccomp    what Seccomp a container runs under in Kata's VM, plain and
 #              privileged, with disable_guest_seccomp on and off
@@ -98,7 +96,6 @@ metadata:
   name: gvisor
 handler: runsc
 EOF
-# The Docker check tries the node over IPv6 too: Calico applies policy there.
 kubectl -n kube-system set env daemonset/calico-node FELIX_IPV6SUPPORT=true
 kubectl -n kube-system rollout status daemonset/calico-node --timeout=300s
 

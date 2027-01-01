@@ -77,8 +77,7 @@ jobs:
           retention-days: 14
 
   # The installed product rather than one Pod: the chart with its images built
-  # here, on the same k3s with gVisor and Kata (always under Calico), and
-  # sessions on the fake model.
+  # here, on the same k3s with gVisor and Kata, and sessions on the fake model.
   install:
     if: inputs.install
     runs-on: ubuntu-24.04
