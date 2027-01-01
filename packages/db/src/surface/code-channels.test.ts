@@ -22,6 +22,7 @@ import { createPostgresConversationStore } from "../conversations/conversation-s
 import {
   createPostgresAgentEmergencyStopStore,
   createPostgresSessionControl,
+  createPostgresSessionOutcomes,
   createPostgresSessionShareStore,
   createPostgresSessionStops,
   createPostgresSurfaceBindingStore,
@@ -1496,6 +1497,60 @@ describe("the end", () => {
     await pullRequest(8);
     expect(await shown()).toEqual([8]);
   });
+
+  test.each([
+    ["merged", []],
+    ["open", [3]],
+  ] as const)(
+    "a pull request of the first versions, first read as %s, is not told; what becomes of it then is",
+    async (first, later) => {
+      const id = await moved();
+      await store().told(id);
+      const told = async () =>
+        (await store().pullRequestsToShow(10)).map(({ number }) => number);
+      await run(
+        `INSERT INTO session_outcomes (id, owner_id, session_id, type, url,
+           repository_id, external_id, state, state_changed_at, created_at)
+         VALUES (gen_random_uuid(), $1, $2, 'github_pull_request_unread',
+           'https://github.com/acme/api/pull/3', 'api', '3', 'open', now(), now())`,
+        [WORKSPACE, work.session],
+      );
+      expect(await told()).toEqual([]);
+      const outcomes = createPostgresSessionOutcomes(db);
+      const read = async (state: "open" | "merged") => {
+        await run(
+          "UPDATE session_outcomes SET state_checked_at = NULL WHERE session_id = $1",
+          [work.session],
+        );
+        for (const claimed of await outcomes.claim({
+          quotaKey: "q",
+          repositoryIds: ["api"],
+          max: 10,
+          leaseMs: 60_000,
+        })) {
+          await outcomes.finish(claimed, {
+            kind: "state",
+            state,
+            mergedAt: state === "merged" ? new Date() : null,
+            closedAt: state === "merged" ? new Date() : null,
+            metadata: {
+              title: "t",
+              merge_commit_sha: null,
+              additions: null,
+              deletions: null,
+              changed_files: null,
+              commits: null,
+            },
+            fileChanges: null,
+          });
+        }
+      };
+      await read(first);
+      expect(await told()).toEqual([]);
+      await read("merged");
+      expect(await told()).toEqual([...later]);
+    },
+  );
 
   test("[보안] an emergency stop of another agent leaves a move to be made, and the work's end to be told", async () => {
     const stopAnother = () => inTx((tx) => cancelAgentPosts(tx, randomUUID()));

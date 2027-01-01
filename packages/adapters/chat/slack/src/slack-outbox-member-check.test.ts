@@ -150,6 +150,7 @@ async function drain(
   withMembers = true,
   sharing: "internal" | "external" | null = null,
   cards?: SurfaceOutboxStore["cards"],
+  at = 0,
 ) {
   const settlements: SurfaceOutboxSettle[] = [];
   const begun: string[] = [];
@@ -210,8 +211,8 @@ async function drain(
     consoleOrigin: "https://console.example",
     batchSize: 10,
     leaseMs: 30_000,
-    deadline: 1_000,
-    now: () => 0,
+    deadline: at + 1_000,
+    now: () => at,
   });
   return {
     settlements,
@@ -227,17 +228,24 @@ async function drain(
 }
 
 describe("a direct message that is up, its words written again", () => {
+  const POSTED = 1_700_000_000_000;
   /** What one pass does to it, and how it leaves it. */
   async function redrawn(
     t: ReturnType<typeof setup>,
     {
       channels = [],
       asks,
+      rows = 1,
+      days = 0,
       ...over
     }: Partial<SurfaceCardClaim> & {
       channels?: { id: string }[];
       /** It calls its reader to a request, which waits or takes no answer. */
       asks?: "waits" | "over";
+      /** How many such messages one pass takes up. */
+      rows?: number;
+      /** How long ago they were posted. */
+      days?: number;
     },
     withMembers = true,
   ) {
@@ -246,13 +254,14 @@ describe("a direct message that is up, its words written again", () => {
       user_id: ADMIN,
       channels: channels.map(({ id }) => ({ agent_id: AGENT, channel_id: id })),
     };
-    const claims: SurfaceCardClaim[] = [
-      {
+    const claims: SurfaceCardClaim[] = Array.from(
+      { length: rows },
+      (): SurfaceCardClaim => ({
         ...row,
         ...(asks === undefined && {
           dedupeKey: `session_ending:7:told:${ADMIN}`,
         }),
-        messageTs: "1700000000.000400",
+        messageTs: `${POSTED / 1000}.000400`,
         rendered: asks === undefined ? "said:ending.cut_off" : null,
         uncertainRev: 0,
         uncertain: false,
@@ -266,10 +275,10 @@ describe("a direct message that is up, its words written again", () => {
             ? { tells: "ending.cut_off", text: "It was merged." }
             : { called: true }),
         },
-      },
-    ];
+      }),
+    );
     const did: string[] = [];
-    await drain(t, row, withMembers, null, {
+    const cards = {
       expireInflight: async () => 0,
       markDue: async () => 0,
       claim: async () => claims.splice(0),
@@ -283,9 +292,12 @@ describe("a direct message that is up, its words written again", () => {
         _claim: unknown,
         { error, failed }: { error: string | null; failed: boolean },
       ) => did.push(`${failed ? "later" : "kept"}: ${error}`),
-    } as unknown as SurfaceOutboxStore["cards"]);
+    } as unknown as SurfaceOutboxStore["cards"];
+    const at = POSTED + days * 24 * 60 * 60_000;
+    const { memberReads } = await drain(t, row, withMembers, null, cards, at);
     return {
       did,
+      memberReads,
       edits: t.slack.updates.map(({ channelId }) => channelId),
       said: t.slack.updates.map(({ text }) => text),
     };
@@ -355,6 +367,20 @@ describe("a direct message that is up, its words written again", () => {
     expect(
       (await redrawn(t, { asks: "waits", channels: [t.inside] })).did,
     ).toEqual(["skip"]);
+  });
+
+  test("calls to requests kept for one reader ask Slack once a channel, until a month after they were posted", async () => {
+    const t = setup();
+    const out = { asks: "over", rows: 20 } as const;
+    const channels = [t.outside];
+    expect(await redrawn(t, { ...out, channels, days: 29 })).toMatchObject({
+      did: Array(20).fill("kept: reader_gone"),
+      memberReads: 1,
+    });
+    expect(await redrawn(t, { ...out, channels, days: 31 })).toMatchObject({
+      did: Array(20).fill("reader_gone"),
+      edits: [],
+    });
   });
 
   test("waits while Slack does not say, and is given up as it is", async () => {

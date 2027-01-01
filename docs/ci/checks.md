@@ -61,7 +61,7 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 | job | 지키는 것 | 도는 때 | 실행 시간 예산 (p90) / 한도 |
 | --- | --- | --- | --- |
 | `changes` | 바뀐 경로로 이 run의 계획을 낸다. PR은 checkout한 merge의 두 번째 부모가 PR head이면 첫 부모(그때의 main)와 diff하고, 아니면 전체 검증을 한다. 읽을 수 없는 base는 PR을 실패시킨다 | 항상 | 1분 / 3분 |
-| `check (static)` | `bun run lint`, 제3자 고지 파일이 lockfile과 맞는다, 가져온 UI의 이름이 제 폴더 밖에 없다 | 모든 PR. 재사용하지 않은 main push | 2분 / 9분 |
+| `check (static)` | `bun run lint`, 제3자 고지 파일이 lockfile과 맞는다, 가져온 UI의 이름이 제 폴더 밖에 없다. PR이면 API에 더한 것, 바뀐 것, 뺀 것과 부르는 쪽이 깨질 수 있는 변화를 알림과 run 요약에 보인다(`api-changes.ts`, 실패시키지 않는다) | 모든 PR. 재사용하지 않은 main push | 2분 / 9분 |
 | `typecheck (shard 1/2)`, `typecheck (shard 2/2)` | `bun run typecheck`. PR은 바뀐 패키지와 그것에 의존하는 패키지만(`changed.ts typecheck`). 대상 전체를 러너 하나에 담으면 제한 시간에 걸려, `--shard`가 대상을 하나씩 번갈아 나눈다 | `check (static)`과 같다 | 6분 / 9분 |
 | `baseline-ratchet` | `tests/architecture.baseline.ts`의 목록이 PR이 병합될 main보다 커지지 않았다. `lineCap`에 있는 파일은 min(적힌 값, 그 main에서 잰 줄 수)를 넘지 않았다. 파일이 줄어도 `lineCap`은 고치지 않아도 된다. 커졌으면 PR에 `baseline-grows` label이 있어야 지나간다. label은 돌 때 읽으므로, label을 붙인 뒤 `gh run rerun <run id> --failed`로 이 job과 `check`만 다시 돌린다. 이 job은 병합이 만들 릴리스도 본다. 릴리스 제목을 더하면서 조각을 남기는 PR은 실패하고, 릴리스를 만드는 PR은 main에서 만든 릴리스 PR과 글자까지 같아야 하며 번호와 "병합 전 확인"이 채워져 있어야 한다. 이 둘은 PR의 파일이 아니라 병합될 main의 스크립트가 판정한다. "태그 전 확인"은 병합한 뒤 `release-approve`가 본다 | 모든 PR. PR이 아닌 run에서는 돌지 않고, `check`는 PR에서 이 job의 성공만, 그 밖에서는 생략만 받는다 | 1분 / 3분 |
 | `migration-order` | PR을 job이 도는 때의 main에 merge한 결과에서, migration이 어느 차례로 돌아도 같은 schema가 되고, 그것이 `schema.ts`와 같고, 직전 릴리스의 행을 잃지 않는다([DB를 바꾸는 PR](#db를-바꾸는-pr)) | 모든 PR과 main push. migration을 더하지 않는 PR과, 마지막 릴리스 뒤에 들어온 migration이 없는 push에서는 시험할 것이 없어 바로 끝난다. main push에서는 그 migration들을 들어온 차례대로 다시 본다. 같은 tree를 PR이 시험했어도 건너뛰지 않는다. main에 migration이 들어오면 `migration-recheck.yml`이 PR의 것을 다시 돌린다. `check`는 두 곳 모두에서 성공만 받는다. migration 열 개를 더하는 변경에서 시험은 20초, job은 1분 남짓 걸렸다(2026-12-25) | 2분 / 15분 |
@@ -115,7 +115,7 @@ PR은 바뀐 경로가 닿는 시험 파일이 하나라도 든 domain만 돌린
 - `inputs`와 `shared`는 그 domain의 시험 파일이 닿는 곳을 workspace 패키지 단위로 적는다. `tests/ci-plan.declaration.test.ts`가 시험 파일과 `bunfig.toml`의 preload에서 시작해 따라간다. 따라가는 것은 import, 상대 경로 문자열, 저장소 root 기준 경로 문자열, 그리고 저장소를 `/app`에 마운트한 컨테이너가 import하거나 실행하는 `/app/<경로>`다. 닿은 경로가 그 domain을 고르지 않으면 실패한다. preload가 모든 시험 프로세스에 `@werft-ai/ui`를 싣기 때문에 `packages/ui/`는 `shared`에 있다.
 - `workspace-quota`가 돌리는 시험 파일 두 개는 바뀌면 제품 입력으로 본다. 그 시험의 quota 갈래는 이 job에서만 돈다.
 - 다음 경로가 바뀌면 모든 integration domain이 돈다: `.github/` 아래, lockfile, `scripts/bun-install.sh`, `package.json`, 루트의 문서 아닌 파일, `packages/contracts/`, `packages/db/migrations/`, 어느 목록도 분류하지 않은 디렉터리. 루트 `CHANGELOG.md`와 문서만 바꾼 PR은 예외로, domain이 돌지 않는다.
-- `policy`는 저장소의 소스와 문서를 경로로 읽는 정책 시험, 생성물 일치(`docs/openapi.json`, `packages/client/src/schema.gen.ts`, `packages/core/src/schemas/responses.gen.ts`), 번들 예산 시험을 맡는다. 서비스 없이 돌고, 문서가 아닌 변경이면 늘 돈다. web console만 바꾼 변경에서는 `check (<묶음>)`이 이 시험들을 돈다.
+- `policy`는 저장소의 소스와 문서를 경로로 읽는 정책 시험, API 문서와 정의의 시험(`openapi.test.ts`), 번들 예산 시험을 맡는다. 서비스 없이 돌고, 문서가 아닌 변경이면 늘 돈다. web console만 바꾼 변경에서는 `check (<묶음>)`이 이 시험들을 돈다.
 - `worker`는 workflow·스크립트를 읽는 도구 시험을 맡아서, 지금은 문서가 아닌 변경이면 늘 돈다.
 
 | domain | job 수 | 서비스 |
@@ -172,7 +172,7 @@ PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak
 | `release-pr.yml` | 열린 릴리스 PR(`release/next`)은 하나이고, 지금 main에서 만든 것이다([릴리스 내는 법](release-fragments.md#릴리스-내는-법)) | 릴리스 PR을 열거나 본문을 고칠 때 | 없음. main push마다, 릴리스의 Images run이 시작됐을 때(후보 commit을 가진 브랜치를 만든다)와 끝났을 때, 수동 | 빨간 run뿐 |
 | `install-rehearsal.yml` | 게시된 릴리스를 바깥 운영자처럼(로그인과 token 없이) compose(릴리스 번들)와 kind에 설치하면 `/readyz`가 200을 내고 응답 서버가 옵션 없이 뜬다. compose에서는 `--no-conversation-runtime`으로 끄면 남지 않고, 브라우저로 연 콘솔에서 첫 계정을 만들어 로그인, 로그아웃, 다시 로그인이 되고 틀린 비밀번호는 거절된다(`tests/test-ops-runtime/first-owner.scene.ts`) | workflow 자신, `rehearsal-release.sh`, `test-ops-bundle.sh`, `tests/test-ops-runtime`의 `bundle.sh`와 `first-owner.scene.ts` | 정해진 시각은 없음. 병합으로 내는 릴리스마다 `images.yml`이 그 tag로 띄운다. 수동으로는 릴리스 tag를 주거나, `-f from_source=true`로 그 branch에서 만든 번들을 설치한다. 앞 칸의 경로가 닿는 PR도 게시된 릴리스가 아니라 PR에서 만든 번들을 설치하고 kind는 건너뛴다 | 릴리스 설치가 실패하면 이슈 `ci-install-rehearsal-failure` |
 | `migration-recheck.yml` | main에 들어온 migration과 함께 시험되지 않은 PR이 병합되지 않는다. migration을 더하는 열린 PR의 `migration-order`를 다시 돌린다([DB를 바꾸는 PR](#db를-바꾸는-pr)). PR의 코드는 받지도 돌리지도 않는다 | - | `packages/db/migrations/`를 바꾼 main push. 수동(PR 번호) | 빨간 run뿐 |
-| `kata-docker-check.yml` | chart의 worker·proxy NetworkPolicy와 docker namespace 규칙을 건 k3s에서, Kata VM 안 root docker가 egress proxy를 우회하지 못한다. docker Pod는 scheduler가 만드는 그대로다(`docker-pod-shape.ts`가 찍고, worker 칸의 명령만 바꾼다. 이미지는 worker 칸과 docker-disk init 칸 모두 docker CLI 이미지에 xfsprogs를 더해 runner에서 짓는다). 장면 S와 N1–N14: 그 Pod에서 dockerd가 뜬다, 바깥 IP·DNS·노드·메타데이터·API·DB·다른 worker·IPv6 막힘, VM 방화벽을 비우거나 경로·주소·ARP를 바꿔도 막힘, admission 거부, proxy 허용 목록, 큰 image pull과 1500 byte를 넘는 답, docker 디스크와 overlay, 디스크를 끝까지 채우면 자리 없음으로 끝나고 Pod는 남는다, VM 안의 시작 스크립트 사본은 고쳐져도 다음 Pod가 받을 ConfigMap은 그대로다. 세 번 시도해 한 번이라도 답하면 뚫림이다. 변이 둘(docker Pod 규칙 binding 지움, worker 정책의 나가는 줄 뺌)이 빨강이어야 초록이다. 고른 장면마다 기대한 행 수가 다 있어야 하고, 막힘은 받는 쪽이나 노드의 캡처, 또는 정책이 없는 sender에서의 대조로 뒷받침된다. 대조가 없으면 "확인하지 못함"(unchecked)으로 따로 센다. docker-kata를 고르지 않은 run은 docker를 여는 근거가 아니다. 주소를 바꾼 옆 Pod 흉내는 확인 못 함: 위조 packet을 막는 CNI(calico)에서는 그 packet이 닿지 않아 장면이 서지 않고, flannel은 N4·N9가 뚫리므로 docker를 열지 않는다(docker를 여는 PR의 조건). docker를 여는 PR은 이 workflow의 초록 run 번호를 적는다 | - | 없음. 수동(`hypervisor` qemu 또는 clh, `cni` flannel 또는 calico) | 빨간 run뿐 |
+| `kata-docker-check.yml` | chart의 worker·proxy NetworkPolicy와 docker namespace 규칙을 건 k3s에서, Kata VM 안 root docker가 egress proxy를 우회하지 못한다. docker Pod는 scheduler가 만드는 그대로다(`docker-pod-shape.ts`가 찍고, worker 칸의 명령만 바꾼다. 이미지는 worker 칸과 docker-disk init 칸 모두 docker CLI 이미지에 xfsprogs를 더해 runner에서 짓는다). 장면 S와 N1–N14: 그 Pod에서 dockerd가 뜬다, 바깥 IP·DNS·노드·메타데이터·API·DB·다른 worker·IPv6 막힘, VM 방화벽을 비우거나 경로·주소·ARP를 바꿔도 막힘, admission 거부, proxy 허용 목록, 큰 image pull과 1500 byte를 넘는 답, docker 디스크와 overlay, 디스크를 끝까지 채우면 자리 없음으로 끝나고 Pod는 남는다, VM 안의 시작 스크립트 사본은 고쳐져도 다음 Pod가 받을 ConfigMap은 그대로다. 세 번 시도해 한 번이라도 답하면 뚫림이다. 변이 둘(docker Pod 규칙 binding 지움, worker 정책의 나가는 줄 뺌)이 빨강이어야 초록이다. 고른 장면마다 기대한 행 수가 다 있어야 하고, 막힘은 받는 쪽이나 노드의 캡처, 또는 정책이 없는 sender에서의 대조로 뒷받침된다. 대조가 없으면 "확인하지 못함"(unchecked)으로 따로 센다. docker-kata를 고르지 않은 run은 docker를 여는 근거가 아니다. 주소를 바꾼 옆 Pod 흉내는 확인 못 함: 위조 packet을 막는 CNI(calico)에서는 그 packet이 닿지 않아 장면이 서지 않고, flannel은 N4·N9가 뚫리므로 docker를 열지 않는다(docker를 여는 PR의 조건). docker를 여는 PR은 이 workflow의 초록 run 번호를 적는다. 둘째 job `install`은 전체 설치 장면을 돈다(`deploy/kata-check/install.sh`) | - | 없음. 수동(`hypervisor` qemu 또는 clh, `cni` flannel 또는 calico, `install`을 끄면 둘째 job을 건너뛴다) | 빨간 run뿐 |
 | `litellm-price-drift.yml` | 모델 가격표가 LiteLLM의 가격에서 벗어나지 않았다. 적어 둔 의도한 차이는 허용한다 | 가격표와 비교 스크립트 | 월요일 00:17 | 이슈 `litellm-price-drift` |
 | `package-advisories.yml` | 악성으로 알려진 패키지의 목록을 만들어 `package-security-data` 브랜치에 올린다. 이 브랜치는 늘 그 파일 하나만 든 부모 없는 commit 하나이고, 릴리스와 태그는 건드리지 않는다. 앞 목록의 절반보다 많이 줄었으면 올리지 않는다(정말 준 것이면 `take_smaller`로 수동 실행) | 목록을 만들고 읽는 코드, workflow 자신. PR에서는 만들기만 한다 | 6시간마다 41분 | 이슈 `package-advisories` |
 | `package-retention.yml` | 패키지 보존 규칙의 시험과 dry run | 스크립트, 그 시험, workflow 자신 | 일요일 20:41 | 예약 run은 이슈 `ci-scheduled-failure` |
@@ -308,7 +308,6 @@ bun run check:fast
 | `integration-jobs.ts files` | 새 시험 파일이 어느 integration domain에도 속하지 않는다 | 8 |
 | `packages/core/src/bundle-budget.test.ts` | core 번들(gzip)이 합친 main보다 entry마다 512 B를 넘게 늘었다. PR마다 512 B씩 쌓인 총량은 릴리스 gate가 막는다 | 26 |
 | `tests/architecture.test.ts` | 패키지 사이의 금지된 import | 22 |
-| `packages/client/src/schema.gen.test.ts` | 생성 파일이 OpenAPI 사양보다 낡았다 | 13 |
 | `packages/db/src/schema.test.ts`, `migration-folder.test.ts` | migration이 적용되지 않거나 고른 기본값·키·제약이 다르다. migration 파일의 이름이나 시각이 규칙에서 벗어났다 | 13. 이 수에는 PostgreSQL이 필요한 `schema-drift.integration.test.ts`의 실패가 섞여 있다. 선언과 migration 결과 전체의 비교는 그 시험만 하고, 묶음에는 없다 |
 | `tests/docs-self-hosting-facts.test.ts` | 운영 문서의 한국어 원문과 영어·일본어 번역이 구조, 코드, 명령, 수치, 링크에서 어긋난다 | 14 |
 
@@ -376,7 +375,7 @@ bun run check:fast
 - 고칠 행이나 schema가 있으면 새 migration을 넣는다. 들어간 파일은 고치지 않는다.
 - 행의 차례는 같은 PR에서 `migration-order.integration.test.ts`의 `READ_TOGETHER`에 짝과 지금 맞는 까닭을 적는다.
 
-**생성 파일이 충돌하면.** `docs/openapi.json`, `packages/client/src/schema.gen.ts`의 충돌은 손으로 풀지 않는다. 다른 충돌을 풀고 나서 `bun run --cwd apps/control-host openapi:generate`, `bun run --cwd packages/client api:generate`로 다시 만든다.
+**API에서 만드는 파일.** `docs/openapi.json`, `packages/client/src/schema.gen.ts`, `packages/core/src/schemas/responses.gen.ts`는 저장소에 없다. `bun install`, 타입 검사, 시험, 웹과 문서의 개발 서버가 정의가 바뀌었을 때만 다시 만든다. 직접 만들려면 `bun run api:generate`를 돌린다. 옛 가지를 합치다 이 파일에서 충돌이 나면 `git rm`으로 지운다.
 
 ## 규칙
 

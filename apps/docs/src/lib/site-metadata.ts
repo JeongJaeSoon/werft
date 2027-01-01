@@ -16,7 +16,7 @@ export const siteMetadata = {
     images: [
       {
         // In `public`, so that its address stays the same: the API reference
-        // (apps/control-host/scripts/generate-openapi.ts) names it too.
+        // (apps/control-host/scripts/generate-api-reference.ts) names it too.
         url: withBasePath("/werft-banner-1200x400.jpg"),
         width: 1200,
         height: 400,

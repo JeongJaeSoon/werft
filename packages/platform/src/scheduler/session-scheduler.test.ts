@@ -40,6 +40,7 @@ import type {
   ManagedExecution,
   ManagedWorkspace,
   NetworkReconcileResult,
+  ResourceRef,
   TerminateExecutionResult,
   TerminateOptions,
   WorkerLimits,
@@ -295,6 +296,7 @@ class MemoryStore implements SchedulerStore {
       backend: "local_docker",
       claimed: false,
       desiredState: "running",
+      docker: false,
       executionId: `exec-${++this.sequence}`,
       generation: 1,
       // A launch reserved before the spec was stored, unless a test says so.
@@ -1429,9 +1431,15 @@ class FakeBackend implements ExecutionBackend {
 
   /** Every inspect asked for, by name, in order. */
   readonly inspectCalls: string[] = [];
+  /** What each inspect and terminate said of Docker, by name. */
+  readonly dockerSaid: [string, boolean | undefined][] = [];
 
-  async inspect(ref: ExecutionRef): Promise<ExecutionObservation> {
+  async inspect({
+    docker,
+    ...ref
+  }: ResourceRef): Promise<ExecutionObservation> {
     this.inspectCalls.push(nameOf(ref));
+    this.dockerSaid.push([nameOf(ref), docker]);
     // The one place a pass is demonstrably out on the network, and so the
     // place a test can make the rows move underneath it.
     this.duringInspect?.(ref);
@@ -1517,10 +1525,11 @@ class FakeBackend implements ExecutionBackend {
   }
 
   async terminate(
-    ref: ExecutionRef,
+    { docker, ...ref }: ResourceRef,
     options: TerminateOptions = {},
   ): Promise<TerminateExecutionResult> {
     this.terminateCalls.push(ref);
+    this.dockerSaid.push([nameOf(ref), docker]);
     this.terminateOptions.push(options);
     if (this.failTerminateFor.has(nameOf(ref))) {
       throw new Error("docker stop failed");
@@ -4959,6 +4968,27 @@ describe("runScheduler", () => {
       records.some((r) => r.level === "warn" && r.message.includes("vanished")),
     ).toBe(true);
   });
+
+  test.each([false, true])(
+    "the provider is asked for a launch with what its row says of Docker: %p",
+    async (docker) => {
+      const { backend, run, store } = harness();
+      for (const row of [
+        { claimed: true, executionId: "vanished", observedState: "running" },
+        { desiredState: "terminated", executionId: "killed" },
+      ] as const) {
+        store.seedActive({ ...row, docker });
+      }
+      await run();
+      expect([...store.confirmedGone].sort()).toEqual(["killed", "vanished"]);
+      expect(new Map(backend.dockerSaid)).toEqual(
+        new Map([
+          ["vanished#1", docker],
+          ["killed#1", docker],
+        ]),
+      );
+    },
+  );
 
   test("an exited resource's reclaim does not take a replacement another pass built", async () => {
     // Between the inspect that saw the exit and the terminate, a pass that

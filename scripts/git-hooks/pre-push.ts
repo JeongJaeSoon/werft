@@ -13,6 +13,7 @@
 // repository can set it.
 import { join } from "node:path";
 import { git, planFor, pushTargets, testRun } from "../changed.ts";
+import { generateApi } from "../generate-api.ts";
 import {
   type Result,
   run,
@@ -133,6 +134,7 @@ async function main() {
 
   console.log("pre-push: checking what this push changes, CI checks the rest");
   const started = performance.now();
+  generateApi();
   // One tsc at a time, since each takes gigabytes, with the tests beside it.
   const failed = (
     await Promise.all([

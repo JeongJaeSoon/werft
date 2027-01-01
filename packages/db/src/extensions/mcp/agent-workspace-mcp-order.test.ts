@@ -7,10 +7,10 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
 import {
+  agentMcpServerSettings,
   agentReleases,
   agents,
   agentVersions,
-  agentWorkspaceMcpServers,
   receipts,
   workspaceMcpServers,
   workspaces,
@@ -149,10 +149,12 @@ describe("the order servers ride in, as the database reads it", () => {
     const small = await server(workspaceId, "small", day(1), {
       tools: [{ name: "search", description: null }],
     });
-    await db.insert(agentWorkspaceMcpServers).values({
+    await db.insert(agentMcpServerSettings).values({
       agentId,
       workspaceId,
       serverId: own,
+      state: "on",
+      stateAt: new Date(),
     });
     await called(workspaceId, agentId, recent, day(2));
     await called(workspaceId, agentId, earlier, day(5));

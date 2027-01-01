@@ -1143,7 +1143,7 @@ async function bindingOf(
       restore === undefined ? await restoreRef(tx, session) : restore,
     )),
     ...(await workspaceRestoreOf(tx, session)),
-    ...(await volumeOf(tx, session)),
+    ...(await volumeOf(tx, session, attempt.executionId)),
     costUsd: session.costUsd,
     providerTokens: session.providerTokens,
     ...(await claimedMcpFieldsOf(tx, session)),
@@ -1185,16 +1185,16 @@ function keepsRenamedPlugin(
  * What the session holds that this worker did not announce it can carry, as
  * the claim's answer; null when it can carry all of it. A new claim and a
  * retry of one are judged alike. Each of these needs an announcement of its
- * own: its workspace servers, and more of them than
- * an older worker's claim schema takes; a repository skill's
- * `<source>:<name>`, which that schema refuses; and two pinned sources whose
- * plugin names the engine would show alike, which an older worker hands over
- * unrenamed.
+ * own: its workspace servers, and more of them than an older worker's claim
+ * schema takes; a repository skill's `<source>:<name>`, which that schema
+ * refuses; and two pinned sources whose plugin names the engine would show
+ * alike, which an older worker hands over unrenamed.
  */
 async function workerCannotCarry(
   tx: Database,
   input: Pick<
     ClaimInput,
+    | "executionId"
     | "workspaceMcp"
     | "workspaceMcpWide"
     | "workspaceMcpOrdered"

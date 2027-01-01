@@ -291,7 +291,10 @@ describe("the shared worker network", () => {
       const { backend } = await schedulerBackendFor(
         schedulerConfigFromEnv(environment).execution,
         environment,
-        { debug: (message, fields) => logged.push([message, fields]) },
+        {
+          debug: (message, fields) => logged.push([message, fields]),
+          warn: () => {},
+        },
       );
 
       await (backend as LocalDockerBackend).reconcileNetworks();

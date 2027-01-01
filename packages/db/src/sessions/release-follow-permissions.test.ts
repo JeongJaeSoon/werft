@@ -304,10 +304,12 @@ describe("a workspace server turned off for the agent while the session's worker
     const first = await claim(scene.sessionId);
     expect(serverNames(first.claimed.runtime_config)).toEqual(["wiki"]);
     const turn = await poll(first.worker);
-    await db.insert(schema.agentWorkspaceMcpServersOff).values({
+    await db.insert(schema.agentMcpServerSettings).values({
       agentId: scene.agentId,
       workspaceId: scene.workspaceId,
       serverId,
+      state: "off",
+      stateAt: new Date(),
     });
 
     expect((await egressOf(scene, first.claimed.attempt_id))?.available).toBe(

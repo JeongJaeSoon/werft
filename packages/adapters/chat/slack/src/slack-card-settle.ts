@@ -79,6 +79,8 @@ export const SLACK_CARD_SETTLE_TIMING = {
   retryMs: 30_000,
   /** Between looks for a reader who is out of the work's private channel. */
   readerBackMs: 60 * 60_000,
+  /** From when it was posted, how long a message is looked at for them. */
+  readerAwaitedMs: 30 * 24 * 60 * 60_000,
   backoffMs: [30_000, 2 * 60_000, 10 * 60_000, 30 * 60_000],
   /** Failures, rate limits not counted, before a card is given up. */
   maxAttempts: 5,
@@ -515,10 +517,11 @@ export async function settleSlackCards(deps: {
           : "yes";
         // One that asks for an answer ends in words that say nothing of the
         // work, to whoever may not give it any more; while its reader is out
-        // of the channel it stays, and is looked at again for their return.
+        // of the channel it stays, and is looked at for a while for their return.
         const asks = claim.dedupeKey.startsWith(APPROVAL_WAIT_DEDUPE_PREFIX);
         if (
           asks &&
+          now() - Number(claim.messageTs) * 1000 < timing.readerAwaitedMs &&
           (reads === "no" ||
             (reads === "unknown" && claim.attempts + 1 >= timing.maxAttempts))
         ) {
