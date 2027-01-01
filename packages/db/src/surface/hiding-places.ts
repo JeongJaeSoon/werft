@@ -861,10 +861,15 @@ export async function readPlace(
   db: Database,
   place: HidingPlace,
   viewer: SessionViewer,
-  among?: readonly HeldSession[],
+  /** What a hiding of the place keeps of it. */
+  kept?: { sessions: readonly HeldSession[]; inSlack: boolean },
 ): Promise<SeenPlace | null> {
   const topics = await topicsOfPlace(db, place, viewer);
-  const held = await seenBy(db, among ?? (await heldAt(db, place)), viewer);
+  const held = await seenBy(
+    db,
+    kept?.sessions ?? (await heldAt(db, place)),
+    viewer,
+  );
   const own = held.filter((session) => session.relation === "own");
   const began = topics.find((t) => !t.moved);
   const seen =
@@ -918,7 +923,9 @@ export async function readPlace(
         kind: topic?.kind ?? (await threadKind(db, place)) ?? at?.kind ?? "web",
         channelId: place.thread?.channelId ?? null,
         threadTs: place.thread?.threadTs ?? null,
-        inSlack: place.thread !== null || (await talkInSlack(db, place)),
+        inSlack:
+          kept?.inSlack ??
+          (place.thread !== null || (await talkInSlack(db, place))),
       },
       title: told?.visible ? (at?.title ?? null) : null,
       agentId: at?.agent_id ?? topic?.agent_id ?? null,

@@ -213,8 +213,8 @@ test("a conversation is placed by its thread, and its channel named only to who 
   };
   const thread_url = `https://slack.com/archives/${HIDING_CHANNEL}/p${1700010000 + threads}0`;
   expect([await place(world.admin), await place(world.primaryOwner)]).toEqual([
-    { kind: "channel", channel_name: "support", thread_url },
-    { kind: "channel", channel_name: null, thread_url },
+    { kind: "channel", channel_name: "support", thread_url, in_slack: true },
+    { kind: "channel", channel_name: null, thread_url, in_slack: true },
   ]);
 });
 

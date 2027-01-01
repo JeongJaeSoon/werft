@@ -1503,6 +1503,7 @@ test("is_compose_scenes_path leaves out of the proxy and the workspace's saving 
     "system secret-mask-aside.ts",
     "system secret-mask-thread.ts",
     "system secret-mask.ts",
+    "system secret-rules-version.ts",
     "system secret-rules.ts",
     "system secret-scrubber.ts",
     "system storable-json.ts",

@@ -3,12 +3,13 @@ import { readFileSync } from "node:fs";
 
 // The package is pinned in the manifest. Werft's own rules and what is asked
 // of both are in these files.
+const PACKAGE = new URL("../", import.meta.url);
 const DECIDED_IN = [
-  "../package.json",
-  "./secret-filter.ts",
-  "./secret-rules.ts",
-  "./values-after-names.ts",
-  "./wire-values.ts",
+  "package.json",
+  "src/secret-filter.ts",
+  "src/secret-rules.ts",
+  "src/values-after-names.ts",
+  "src/wire-values.ts",
 ];
 
 let version: string | undefined;
@@ -21,7 +22,7 @@ export function secretRulesVersion(): string {
   if (version === undefined) {
     const digest = createHash("sha256");
     for (const file of DECIDED_IN) {
-      digest.update(readFileSync(new URL(file, import.meta.url)));
+      digest.update(readFileSync(new URL(file, PACKAGE)));
     }
     version = digest.digest("hex").slice(0, 16);
   }

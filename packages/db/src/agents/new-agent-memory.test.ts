@@ -21,7 +21,6 @@ import {
   memoryFolders,
   memoryWorkspaceSettings,
   receipts,
-  workspaces,
 } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { joinTeam, newTeam, person } from "../testing/people.ts";
@@ -47,11 +46,10 @@ const over = (held: PGlite) => {
 
 async function peopleOf(db: Database) {
   const workspaceId = randomUUID();
-  await db.insert(workspaces).values({
-    id: workspaceId,
-    slug: "ws",
-    name: "ws",
-  });
+  // In words of its own: the schema's names columns an older release lacks.
+  await db.execute(
+    sql`INSERT INTO workspaces (id, slug, name) VALUES (${workspaceId}::uuid, 'ws', 'ws')`,
+  );
   const owner = await person(db, workspaceId, "owner");
   const team = await newTeam(db, owner);
   await joinTeam(db, owner, team, owner);

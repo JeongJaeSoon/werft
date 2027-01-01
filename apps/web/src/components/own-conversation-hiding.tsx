@@ -18,11 +18,12 @@ import {
   Page,
   PageBreadcrumb,
   PageBreadcrumbLink,
+  RefusalNote,
   RowMenuItem,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { useI18n } from "../i18n/i18n.tsx";
 import {
   hiddenConversationsKey,
@@ -155,21 +156,23 @@ export function CopyTopicLink({
   readonly className?: string;
 }) {
   const { t } = useI18n();
-  const notify = useNotify();
+  const [failed, setFailed] = useState(false);
   return (
-    <CopyButton
-      variant="link"
-      size="sm"
-      className={cn("h-auto p-0", className)}
-      icon="none"
-      label={t("hiddenConversations.copyLink")}
-      copiedLabel={t("agent.card.copied")}
-      value={`${window.location.origin}/dm/${agentId}?topic=${topicId}`}
-      onResult={(copied) => {
-        if (!copied)
-          notify(t("hiddenConversations.copyLinkFailed"), { tone: "error" });
-      }}
-    />
+    <>
+      <CopyButton
+        variant="link"
+        size="sm"
+        className={cn("h-auto p-0", className)}
+        icon="none"
+        label={t("hiddenConversations.copyLink")}
+        copiedLabel={t("agent.card.copied")}
+        value={`${window.location.origin}/dm/${agentId}?topic=${topicId}`}
+        onResult={(copied) => setFailed(!copied)}
+      />
+      {failed ? (
+        <RefusalNote>{t("hiddenConversations.copyLinkFailed")}</RefusalNote>
+      ) : null}
+    </>
   );
 }
 

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { hidingRecordPrefix } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
+import { noteDeletionsReleased } from "../access-control/index.ts";
 import { putOffHiddenDeletions } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import { databaseSinceReplay, markRestored } from "../memory/index.ts";
@@ -73,17 +74,16 @@ export function releaseBookedDeletions(
         },
         requestId: null,
       });
-      const [owner] = rowsOf<{ id: string | null }>(
-        await tx.execute(sql`
-          UPDATE workspaces SET deletions_released = ${ids.length},
-            deletions_released_at = ${at.toISOString()}::timestamptz
-          WHERE id = ${workspaceId}::uuid
-          RETURNING primary_owner_user_id::text AS id`),
+      const owner = await noteDeletionsReleased(
+        tx,
+        workspaceId,
+        ids.length,
+        at,
       );
-      if (owner?.id) {
+      if (owner !== null) {
         await enqueueMemberNotice(tx, {
           workspaceId,
-          userId: owner.id,
+          userId: owner,
           sourceKey: `receipt:${receiptId}`,
           kind: "conversation_deletions_released",
           facts: { count: ids.length },

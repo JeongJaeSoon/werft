@@ -1,10 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
   type ConversationDeletion,
   type ConversationHidingResponse,
   readDmTalkResponseSchema,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { agentListItem } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -321,6 +321,26 @@ describe("나와 에이전트의 대화", () => {
       );
     },
   );
+
+  test("링크를 복사하지 못하면 누른 자리에서 말한다", async () => {
+    at([], { [HIDING]: told() });
+    const user = await setupUser();
+    const copy = spyOn(navigator.clipboard, "writeText").mockRejectedValue(
+      new Error("no"),
+    );
+    try {
+      await user.click(
+        (
+          await screen.findAllByRole("button", { name: "링크 복사" })
+        )[0] as HTMLElement,
+      );
+      expect((await refusalNote()).textContent).toContain(
+        "복사하지 못했습니다",
+      );
+    } finally {
+      copy.mockRestore();
+    }
+  });
 
   test("대화 자체의 링크는 그 대화를 열고, 스레드로 찾지 않는다", async () => {
     const { api } = at([], { [HIDING]: told() }, "ko", `?topic=${shown}`);

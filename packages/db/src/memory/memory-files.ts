@@ -37,7 +37,7 @@ import {
 import { recordDeletion } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import { agents, memoryDocuments, memoryRevisions } from "../schema.ts";
-import { rowsOf } from "../statement-rows.ts";
+import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import {
   channelOf,
@@ -389,13 +389,15 @@ export function createMemoryFileStoreWith(
       const needle = q?.toLowerCase();
       const [folders, files, places] = await Promise.all([
         foldersReadBy(db, reader),
-        filesReadBy(db, reader, {
-          where:
-            needle === undefined
-              ? inFolder()
-              : sql`${inFolder()} AND (strpos(lower(d.path), ${needle}) > 0
+        withoutJit(db, (tx) =>
+          filesReadBy(tx, reader, {
+            where:
+              needle === undefined
+                ? inFolder()
+                : sql`${inFolder()} AND (strpos(lower(d.path), ${needle}) > 0
                   OR strpos(lower(v.body), ${needle}) > 0)`,
-        }),
+          }),
+        ),
         reader.manages ? placesOf(reader) : [],
       ]);
       const shown = folders.filter(
@@ -469,7 +471,11 @@ export function createMemoryFileStoreWith(
     },
 
     unplaced: async (reader) =>
-      (await filesReadBy(db, reader, { where: inNoFolder() })).map(unplacedOf),
+      (
+        await withoutJit(db, (tx) =>
+          filesReadBy(tx, reader, { where: inNoFolder() }),
+        )
+      ).map(unplacedOf),
 
     async readUnplaced(reader, documentId) {
       const [row] = await filesReadBy(db, reader, {

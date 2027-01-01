@@ -37,6 +37,10 @@ const allowed: Record<string, { count: number; why: string }> = {
     count: 1,
     why: STATE,
   },
+  "apps/web/src/routes/agent-detail/memory-change.tsx": {
+    count: 1,
+    why: IN_PLACE,
+  },
   "apps/web/src/routes/agent-detail/memory-document.tsx": {
     count: 1,
     why: IN_PLACE,

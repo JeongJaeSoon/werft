@@ -773,8 +773,9 @@ describe("an owner who deletes what they do not see", () => {
     const cancel = (who: Record<string, string>, id: string) =>
       send(who, "DELETE", `${HIDDEN}/${id}/deletion`);
     const [first, second] = [await book(), await book(theirs)];
-    const listed = async (who: Record<string, string>) => {
-      const page = await send(who, "GET", `${HIDDEN}?limit=100`);
+    // The newest first, so a few hold both wherever they are listed.
+    const listed = async (who: Record<string, string>, limit = 4) => {
+      const page = await send(who, "GET", `${HIDDEN}?limit=${limit}`);
       const { items } = (await page.json()) as { items: { id: string }[] };
       return items
         .map(({ id }) => id)
@@ -784,7 +785,7 @@ describe("an owner who deletes what they do not see", () => {
     expect((await listed(headersOf["the primary owner"])).sort()).toEqual(
       [first, second].sort(),
     );
-    expect(await listed(other)).toEqual([]);
+    expect(await listed(other, 100)).toEqual([]);
     const reasonFor = async (who: Record<string, string>) =>
       hiddenConversationSchema.parse(
         await (await send(who, "GET", `${HIDDEN}/${first}`)).json(),
@@ -799,9 +800,15 @@ describe("an owner who deletes what they do not see", () => {
     const found = (await (await send(other, "GET", link)).json()) as object;
     expect(found).toEqual({ state: "hidden", hidden_id: second });
     expect(await answerOf(await cancel(other, second))).toBe("ok");
+    const reads = async (who: Record<string, string>) =>
+      Promise.all(
+        [first, second].map(
+          async (id) => (await send(who, "GET", `${HIDDEN}/${id}`)).status,
+        ),
+      );
     // In sight again, as they were: there is nothing to bring back.
     for (const who of [owner, other, headersOf["the person"]]) {
-      expect(await listed(who)).toEqual([]);
+      expect(await reads(who)).toEqual([404, 404]);
     }
     const again = (await (await send(other, "GET", link)).json()) as object;
     expect(again).toMatchObject({ state: "shown", conversation: null });

@@ -123,6 +123,10 @@ async function filled(agent: Agent) {
     "INSERT INTO memory_index_lines (document_id, line_sha256, sources) VALUES ($1, $2, '{}')",
     [first, SHA],
   );
+  await h.query(
+    "INSERT INTO memory_secret_scans (document_id, revision, rules, found) VALUES ($1, 1, 'rules', '{1}')",
+    [first],
+  );
   const session = await agent.session();
   // Its mount, its answer, a file taken and one refused.
   await h.memory.harvest(await session.turn(), [

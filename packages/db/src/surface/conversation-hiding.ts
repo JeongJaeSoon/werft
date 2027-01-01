@@ -140,10 +140,12 @@ export type HiddenRow = {
   deletion_hid: boolean | null;
   /** Calling its deletion off shows it again (hiddenByBooking). */
   returns: boolean;
+  /** hiddenInSlack */
+  stands_in_slack: boolean;
 };
 
 const HIDDEN_ROW = sql`SELECT hc.*, hc.hidden_at::text AS hidden_at_text,
-    ${hiddenByBooking} AS returns
+    ${hiddenByBooking} AS returns, ${hiddenInSlack} AS stands_in_slack
   FROM hidden_conversations hc`;
 
 export const begun = ({ state }: Pick<HiddenRow, "state">) =>
@@ -209,13 +211,11 @@ export const ofPlace = ({
 async function hidingAt(
   db: Database,
   place: HidingPlace,
-): Promise<(HiddenRow & { far: boolean; stands_in_slack: boolean }) | null> {
+): Promise<(HiddenRow & { far: boolean }) | null> {
   const at = ofPlace(place);
   const holds = sql`hc.id = ANY(ARRAY(SELECT hs.hidden_id
     FROM hidden_sessions hs WHERE hs.session_id = ${place.sessionId}::uuid))`;
-  const [row] = rowsOf<
-    HiddenRow & { ended: boolean; far: boolean; stands_in_slack: boolean }
-  >(
+  const [row] = rowsOf<HiddenRow & { ended: boolean; far: boolean }>(
     await db.execute(sql`
       SELECT * FROM (
         SELECT hc.*, hc.hidden_at::text AS hidden_at_text,
@@ -258,12 +258,10 @@ export const readHidden = async (
   { workspaceId, viewer }: Pick<HidingReader, "workspaceId" | "viewer">,
   row: HiddenRow,
 ): Promise<SeenPlace | null> =>
-  readPlace(
-    db,
-    placeOfHidden(workspaceId, row),
-    viewer,
-    await hiddenWith(db, row.id),
-  );
+  readPlace(db, placeOfHidden(workspaceId, row), viewer, {
+    sessions: await hiddenWith(db, row.id),
+    inSlack: row.stands_in_slack,
+  });
 
 /**
  * What is at the place, hidden or not. One hidden with another conversation is
