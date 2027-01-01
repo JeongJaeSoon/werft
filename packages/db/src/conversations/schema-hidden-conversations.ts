@@ -54,6 +54,11 @@ export const hiddenConversations = pgTable(
     slackTeamId: text("slack_team_id"),
     slackChannelId: text("slack_channel_id"),
     slackThreadTs: text("slack_thread_ts"),
+    /**
+     * Something written in it stood in Slack as it was hidden; what tells so
+     * goes with its deletion. Null on one an earlier release hid.
+     */
+    inSlack: boolean("in_slack"),
     state: text().$type<HiddenConversationState>().notNull(),
     reason: text().$type<HiddenConversationReason>().notNull(),
     /** Null once hidden again after a restore, whose record names no one. */
@@ -68,6 +73,11 @@ export const hiddenConversations = pgTable(
     deleteByUserId: uuid("delete_by_user_id"),
     deleteAfter: timestamp("delete_after", { withTimezone: true }),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    /**
+     * Whether its booked deletion put it out of sight, so that calling that
+     * off shows it again. Null on one an earlier release booked.
+     */
+    deletionHid: boolean("deletion_hid"),
     /**
      * When Werft itself let its booked deletion go (releaseBookedDeletions),
      * until it is booked again.

@@ -146,7 +146,7 @@ checkpoint 하나에 담는 대화 기록은 합쳐서 `512` MiB, 파일 하나�
 
 - Helm은 `sessionPurge.schedule`(기본 `0 6 * * *`), Compose는 `maintenance`가 하루 한 번 돌린다. [백업](/run-server/self-hosting/backup-and-restore#kubernetes-설치)과 겹치지 않게 한다.
 - 삭제하기 전에 [지운 기록](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)을 bucket에 쓴다. object store가 멈추면 삭제도 미뤄진다.
-- 정리가 하루 넘게 돌지 않았으면 알림부터 다시 시작한다. 설정을 읽지 못하면 아무것도 삭제하지 않는다.
+- 정리가 하루 넘게 돌지 않았거나 백업을 복원했으면 알림부터 다시 시작한다. 설정을 읽지 못하면 아무것도 삭제하지 않는다.
 
 바로 돌리려면 다음을 실행한다.
 

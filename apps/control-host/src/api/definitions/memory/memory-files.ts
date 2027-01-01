@@ -11,6 +11,8 @@ import {
   listMemoryFilesQuerySchema,
   listMemoryFilesResponseSchema,
   listMemoryUnplacedFilesResponseSchema,
+  memoryFileChangeParamsSchema,
+  memoryFileChangeResponseSchema,
   memoryFileParamsSchema,
   memoryFileResponseSchema,
   memoryUnplacedFileResponseSchema,
@@ -20,9 +22,12 @@ import {
   moveMemoryFilesResponseSchema,
   previewMemoryFilesRequestSchema,
   previewMemoryFilesResponseSchema,
+  revertMemoryFileRequestSchema,
 } from "@werft-ai/contracts";
 import { defineApi } from "../define.ts";
 import { EXAMPLE_AGENT_ID } from "../shared.ts";
+
+const CHANGES_REVISION_PARAMETER = "The revision the change made.";
 
 export const memoryFilesApi = defineApi({
   listMemoryFiles: {
@@ -63,6 +68,7 @@ export const memoryFilesApi = defineApi({
                 description: "Short, never an apology first",
                 first_written_at: "2026-12-01T00:00:00.000Z",
                 written_at: "2026-12-05T00:00:00.000Z",
+                secret_lines: [],
               },
             ],
           },
@@ -86,7 +92,7 @@ export const memoryFilesApi = defineApi({
     tag: "Agents",
     summary: "One file of an agent's memory, with its body and its changes",
     description:
-      "A file `GET /v1/agents/{id}/memory/files` lists, with its `body` as it stands, front matter included, and what was done to it, newest first. `by` is the person who made a change, null for one a session made. `session` is the session that wrote a revision, null when the caller may not open it. A move's `folder` is where the file went, null when it went back to no folder and when the caller is not among the readers of that folder. 404 when the file is gone, is in no folder, or is not the caller's to see. API keys are refused. It changes nothing.",
+      "A file `GET /v1/agents/{id}/memory/files` lists, with its `body` as it stands, front matter included, and what was done to it, newest first. `by` is the person who made a change, null for one a session made. `session` is the session that wrote a revision, null when the caller may not open it. A move's `folder` is where the file went, null when it went back to no folder and when the caller is not among the readers of that folder. `readable` is true when `GET /v1/agents/{id}/memory/files/{document_id}/changes/{revision}` answers what the change made of the text. 404 when the file is gone, is in no folder, or is not the caller's to see. API keys are refused. It changes nothing.",
     auth: "session",
     success: {
       status: 200,
@@ -101,6 +107,7 @@ export const memoryFilesApi = defineApi({
         description: "Short, never an apology first",
         first_written_at: "2026-12-01T00:00:00.000Z",
         written_at: "2026-12-05T00:00:00.000Z",
+        secret_lines: [],
         body: "---\nname: How notices are written\ndescription: Short, never an apology first\n---\n- One thing in each sentence\n",
         changes: [
           {
@@ -114,11 +121,67 @@ export const memoryFilesApi = defineApi({
             session: null,
             parts: null,
             folder: null,
+            readable: true,
           },
         ],
       },
     },
     errors: [401, 403, 404, 503],
+  },
+  getMemoryFileChange: {
+    method: "get",
+    path: "/v1/agents/{id}/memory/files/{document_id}/changes/{revision}",
+    params: memoryFileChangeParamsSchema,
+    parameters: { revision: CHANGES_REVISION_PARAMETER },
+    tag: "Agents",
+    summary: "What one change made of an agent's memory file",
+    description:
+      "The file's text `before` and `after` the change that made `revision`, front matter included, for one whose `readable` is true in `GET /v1/agents/{id}/memory/files/{document_id}`. `current` is the text now, null when that is `after`, and the `revision` answered is the file's now: a revert names it. A secret in any of them is masked, and `before_has_secret` is true when `before` holds one, which cannot be brought back. 404 for any other revision, and when the file is gone, is in no folder, or is not the caller's to see. API keys are refused. It changes nothing.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: memoryFileChangeResponseSchema,
+      description: "The texts on either side of the change.",
+      example: {
+        document_id: "019a0000-0000-7000-8000-0000000000d1",
+        revision: 3,
+        before: "- Deploy on Tuesdays\n",
+        after: "- Deploy on Wednesdays\n",
+        current: null,
+        before_has_secret: false,
+      },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  revertMemoryFile: {
+    method: "post",
+    path: "/v1/agents/{id}/memory/files/{document_id}/changes/{revision}/revert",
+    params: memoryFileChangeParamsSchema,
+    parameters: { revision: CHANGES_REVISION_PARAMETER },
+    tag: "Agents",
+    summary: "Put an agent's memory file back to before a change",
+    description:
+      "Writes the text from before the change that made `revision` as the file's next revision, which sessions that start from then on are handed. Later changes go with it, and the revert is a change of its own that can be reverted. The body's `revision` is the one the file was shown at: a file written since is 409 `REVISION_CONFLICT` with `details.reason_code` `file_changed`, and nothing is written. A text with a secret in it, or one the folder has no room for, is 400 with `details.reason_code` `secret` or `folder_size`, and `size` or `check_failed` as for `PUT /v1/agents/{id}/memory/files/{document_id}`. When the file has that text already nothing is written and the answer is the revision there is. A session running now that was handed the file does not write back the lines this took out. A `revert_memory_file` receipt records it, with the file's id, revisions and body hash, never its text or path. For whoever may read the file; API keys are refused.",
+    auth: "session",
+    idempotent: false,
+    body: revertMemoryFileRequestSchema,
+    bodyAfterAccess: true,
+    requestExample: { revision: 3 },
+    success: {
+      status: 200,
+      schema: editMemoryFileResponseSchema,
+      description: "The file's revision now.",
+      example: {
+        document_id: "019a0000-0000-7000-8000-0000000000d1",
+        revision: 4,
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "Here the file was written since it was read (`details.reason_code: file_changed`).",
+    },
   },
   editMemoryFile: {
     method: "put",
@@ -202,6 +265,7 @@ export const memoryFilesApi = defineApi({
             description: "Short, never an apology first",
             first_written_at: "2026-10-01T09:00:00.000Z",
             written_at: "2026-10-02T09:00:00.000Z",
+            secret_lines: [],
             agent: { id: EXAMPLE_AGENT_ID, name: "Notices" },
             folder_id: "019a0000-0000-7000-8000-0000000000f1",
           },
@@ -232,6 +296,7 @@ export const memoryFilesApi = defineApi({
             revision: 3,
             name: "How notices are written",
             description: "Short, never an apology first",
+            secret_lines: [],
             movable: true,
           },
         ],
@@ -258,6 +323,7 @@ export const memoryFilesApi = defineApi({
         revision: 3,
         name: "How notices are written",
         description: "Short, never an apology first",
+        secret_lines: [],
         movable: true,
         body: "---\nname: How notices are written\ndescription: Short, never an apology first\n---\n- One thing in each sentence\n",
       },

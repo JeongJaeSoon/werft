@@ -329,6 +329,7 @@ export const sceneStatusPart = (
         handed: false,
       }),
       openTo: async () => true,
+      keepHeard: async () => true,
     },
     readers: { settle: async () => {} },
     store: {

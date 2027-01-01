@@ -367,12 +367,19 @@ describe("conversationStatusTool", () => {
       open?: boolean;
       /** The note of the one thing it waits for; absent, it waits for none. */
       note?: string | null;
+      /** The turn of the thread that wrote the note; absent, its task did. */
+      notedBy?: string;
+      /** What its task asked of a person. */
+      asks?: "question" | "permission";
       about?: string;
+      /** False for a turn that can hear no more. */
+      hears?: boolean;
       /** False for a turn that can read no more. */
       keeps?: boolean;
     } = {},
   ) {
     const kept: SourceKey[] = [];
+    const heard: unknown[] = [];
     const notesRead: string[] = [];
     const asked: StatusAsk[] = [];
     const places: unknown[] = [];
@@ -392,7 +399,20 @@ describe("conversationStatusTool", () => {
           asked.push(ask);
           return over.note === undefined
             ? []
-            : [{ for: "time", note: over.note, since: AT, until: AT }];
+            : [
+                {
+                  for: "time",
+                  note: over.note && {
+                    text: over.note,
+                    by:
+                      over.notedBy === undefined
+                        ? { sessionId: "task-1" }
+                        : { turnId: over.notedBy },
+                  },
+                  since: AT,
+                  until: AT,
+                },
+              ];
         },
         stopped: async () => [
           {
@@ -406,7 +426,10 @@ describe("conversationStatusTool", () => {
         ],
         addressesTold: async () =>
           new Map([["told.example:443", work.sources[0]]]),
-        approvals: async () => [],
+        approvals: async () =>
+          over.asks === undefined
+            ? []
+            : [{ what: "Shall I go on?", kind: over.asks, since: AT, who: [] }],
         session: async () => ({
           status: "idle",
           admission: "active",
@@ -419,6 +442,10 @@ describe("conversationStatusTool", () => {
         async addDirectSources(_turnId, keys) {
           kept.push(...keys);
           return over.keeps ?? true;
+        },
+        async keepUpdatesTold(_turnId, from) {
+          heard.push(from);
+          return over.hears ?? true;
         },
         threadTask: async () =>
           over.task === null ? null : ({ sessionId: "task-1" } as never),
@@ -447,6 +474,7 @@ describe("conversationStatusTool", () => {
     );
     return {
       kept,
+      heard,
       ask: asked[0],
       notesRead,
       places,
@@ -549,6 +577,46 @@ describe("conversationStatusTool", () => {
     const shut = await askedIn(turnOf(), { about, open: false });
     expect(shut.kept).toEqual([]);
     expect(JSON.stringify(shut.told)).not.toContain("told.example");
+  });
+
+  const OF_TASK = { sessionIds: ["task-1"], turnIds: [] };
+
+  test("[보안] what a wait was noted with is told once the turn is kept as having heard who wrote it, and else nothing is", async () => {
+    const note = "ask about May again";
+    for (const [by, from] of [
+      [{}, OF_TASK],
+      [{ notedBy: "turn-1" }, { sessionIds: [], turnIds: ["turn-1"] }],
+    ] as const) {
+      const { heard, told } = await askedIn(turnOf(), { note, ...by });
+      expect(heard).toEqual([from]);
+      expect(JSON.stringify(told)).toContain(note);
+      const late = await askedIn(turnOf(), { note, ...by, hears: false });
+      expect([late.isError, late.told]).toEqual([true, undefined]);
+    }
+    // How it stands alone has no words in it.
+    for (const over of [{ note: null }, { note, open: false }]) {
+      const bare = await askedIn(turnOf(), { ...over, hears: false });
+      expect([bare.heard, bare.isError]).toEqual([[], undefined]);
+      expect(JSON.stringify(bare.told)).not.toContain(note);
+    }
+  });
+
+  test("[보안] a question its task asks is told once the turn is kept as having heard the task, and else nothing is", async () => {
+    const asking = { about: "approvals", asks: "question" as const };
+    const { heard, told } = await askedIn(turnOf(), asking);
+    expect(heard).toEqual([OF_TASK]);
+    expect(JSON.stringify(told)).toContain("Shall I go on?");
+    const late = await askedIn(turnOf(), { ...asking, hears: false });
+    expect([late.isError, late.told]).toEqual([true, undefined]);
+    // A tool's name is no one's words, and that it waits is none.
+    for (const over of [
+      { about: "approvals", asks: "permission" as const },
+      { about: "session", asks: "question" as const },
+      { ...asking, open: false },
+    ]) {
+      const bare = await askedIn(turnOf(), { ...over, hears: false });
+      expect([bare.heard, bare.isError]).toEqual([[], undefined]);
+    }
   });
 
   test("[보안] a DM's turn told what a wait was noted with is taken to know the notes", async () => {

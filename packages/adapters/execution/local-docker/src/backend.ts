@@ -110,9 +110,7 @@ export const LABELS = {
  * install whose volumes were made under another prefix names it instead of
  * losing sight of them. Only the configured prefix is ever read.
  */
-export function volumeLabelsOf(config: {
-  volumeLabelNamespace: string;
-}): VolumeLabelKeys {
+export function volumeLabelsOf(config: { volumeLabelNamespace: string }) {
   const ns = config.volumeLabelNamespace;
   return {
     /**
@@ -150,16 +148,7 @@ export function volumeLabelsOf(config: {
   };
 }
 
-export type VolumeLabelKeys = {
-  gcAge: string;
-  installation: string;
-  managed: string;
-  migratedFrom: string;
-  migrationSourceCreatedAt: string;
-  quotaProbe: string;
-  sessionId: string;
-  workspaceQuota: string;
-};
+export type VolumeLabelKeys = ReturnType<typeof volumeLabelsOf>;
 
 export { ENV, NO_PROXY_VALUE } from "@werft-ai/contracts/execution";
 

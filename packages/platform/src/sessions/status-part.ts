@@ -23,8 +23,11 @@ export function assistantThere(
 
 /** `get_status` in a session, of the session itself. */
 export function sessionStatusPart(
-  deps: Omit<StatusToolDeps<WerftMcpCall>, "askOf" | "keepRead"> & {
-    reads: Pick<WorkReadStore, "callingTurn" | "openTo">;
+  deps: Omit<
+    StatusToolDeps<WerftMcpCall>,
+    "askOf" | "keepRead" | "keepHeard"
+  > & {
+    reads: Pick<WorkReadStore, "callingTurn" | "openTo" | "keepHeard">;
     readers: SessionPlaceReaders;
   },
 ): WerftMcpPart {
@@ -60,6 +63,21 @@ export function sessionStatusPart(
     tools: [
       statusTool<WerftMcpCall>({
         ...deps,
+        async keepHeard(call, from) {
+          // A turn of its thread's talk may have set a wait it is told of.
+          const turnIds = from.flatMap((by) =>
+            "turnId" in by ? [by.turnId] : [],
+          );
+          const sessionIds = from.flatMap((by) =>
+            "sessionId" in by && by.sessionId !== call.sessionId
+              ? [by.sessionId]
+              : [],
+          );
+          return (
+            turnIds.length + sessionIds.length === 0 ||
+            deps.reads.keepHeard(call, { turnIds, sessionIds })
+          );
+        },
         async askOf(call) {
           await deps.readers.settle({ sessionId: call.sessionId });
           const turn = await deps.reads.callingTurn(call);

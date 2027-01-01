@@ -1,6 +1,7 @@
 import {
   type ConversationInputId,
   type ConversationTopicId,
+  type ConversationTurnId,
   SLACK_USER_KIND_VALUES,
   slackScopeSegmentSchema,
   slackTsSchema,
@@ -8,6 +9,7 @@ import {
   turnFileIdSchema,
 } from "@werft-ai/contracts";
 import { z } from "zod";
+import type { ToldThread } from "../sessions/index.ts";
 import type { StoredSourceSet } from "./source-sets.ts";
 
 const id = z.string().min(1);
@@ -91,22 +93,56 @@ export type ReadBefore = {
   asked?: { inputId: ConversationInputId; topicId: ConversationTopicId };
   /** The talk before the message, which its turn is told with it. */
   talkBefore?: ToldTalk;
+  /** The turn whose own words it says; absent for its person's alone. */
+  wordsOf?: ConversationTurnId;
 };
 
 export const toldTalkSchema = z
   .object({
-    text: z.string().min(1),
+    // Empty for one of earlier threads alone.
+    text: z.string(),
     // Read by isStoredSourceSet.
     direct: z.array(z.unknown()),
+    folders: z.array(z.uuid()).optional(),
+    earlier: z
+      .array(
+        z
+          .object({
+            session_id: z.uuid(),
+            text: z.string().min(1),
+            files: z
+              .array(
+                z
+                  .object({
+                    name: z.string().min(1),
+                    from_session_ids: z.array(z.uuid()).min(1),
+                  })
+                  .strict(),
+              )
+              .min(1)
+              .optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .optional(),
   })
-  .strict();
+  .strict()
+  .refine(({ text, earlier }) => text !== "" || earlier !== undefined);
 
 /**
- * What was said in a DM's talk before a message, word for word, and `direct`,
- * the messages and answers those words are of: kept beside the turn's own
- * message, and told and shown no more once one of them is deleted.
+ * What was said in a DM's talk before a message, word for word, and in
+ * `earlier` what each of its earlier threads came to, apart so that it goes
+ * with that thread; `direct`, the messages and answers those words are of: kept beside the turn's own message, and told and shown no more once one
+ * of them is deleted. `folders`: the thread was given no more than this and
+ * its person's words, and these are the folders of memory it is made of.
  */
-export type ToldTalk = { text: string; direct: StoredSourceSet["direct"] };
+export type ToldTalk = {
+  text: string;
+  direct: StoredSourceSet["direct"];
+  folders?: string[];
+  earlier?: ToldThread[];
+};
 
 /** An author Slack is asked about, and the channels their posts are in. */
 export type AskedAuthor = Omit<AuthorStanding, "standing"> & {

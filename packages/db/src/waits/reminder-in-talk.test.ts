@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type {
   AgentId,
@@ -7,25 +6,16 @@ import type {
   WaitId,
   WorkspaceId,
 } from "@werft-ai/contracts";
-import { WAIT_TIME_GRACE_MS } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresDmTalkReadStore } from "../conversations/dm-talk-reads.ts";
-import {
-  createPostgresWaitArmStore,
-  createPostgresWaitReadStore,
-  runWaitWakes,
-} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
-import {
-  setWaitBudget,
-  turnsOf,
-  WAIT_SESSION_BUDGET,
-} from "../testing/waits.ts";
+import { reminderComes, setsReminder } from "../testing/reminders.ts";
+import { setWaitBudget } from "../testing/waits.ts";
 
 /**
  * A reminder asked for in a talk is told in the talk, where the person is,
@@ -74,44 +64,13 @@ async function member() {
 
 /** Turn `turn` of the work sets a time two days away, and ends. */
 async function sets(sessionId: SessionId, turn: number) {
-  const attemptId = randomUUID();
-  await db.execute(sql`
-    UPDATE turns SET status = 'running', attempt_id = ${attemptId}
-    WHERE session_id = ${sessionId}::uuid AND sequence = ${turn}`);
-  const id = randomUUID() as WaitId;
-  const armed = await createPostgresWaitArmStore(db).armTime(
-    { sessionId, attemptId },
-    { id, at: { afterMinutes: DAYS_AWAY }, note: "say to send the report" },
-    async () => "Asia/Seoul",
-  );
-  if (armed.outcome !== "armed") throw new Error(armed.reason);
+  const id = await setsReminder(db, sessionId, turn, DAYS_AWAY);
   await work.ended(sessionId, turn, `set by turn ${turn}`);
   return id;
 }
 
-/** The time of wait `id` comes, their sign-in over by then: the turn it woke. */
-async function comes(sessionId: SessionId, id: WaitId) {
-  const grace = `${WAIT_TIME_GRACE_MS} milliseconds`;
-  await db.execute(sql`
-    UPDATE agent_waits SET created_at = created_at - interval '30 days',
-      due_at = now() - interval '1 second',
-      due_check_at = now() - interval '1 second',
-      expires_at = now() - interval '1 second' + ${grace}::interval,
-      next_check_at = now() - interval '1 second' + ${grace}::interval
-    WHERE id = ${id}::uuid`);
-  await db.execute(sql`
-    UPDATE web_sessions SET expires_at = now() - interval '1 second'`);
-  const reads = createPostgresWaitReadStore(db);
-  for (const wait of await reads.claimDue({ limit: 10, leaseMs: 120_000 })) {
-    if (wait.look.at === "github") throw new Error("read from GitHub");
-    await reads.record(wait, wait.look.reading);
-  }
-  const { woken } = await runWaitWakes(db, WAIT_SESSION_BUDGET, (_, error) => {
-    throw error;
-  });
-  expect(woken).toBe(1);
-  return (await turnsOf(db, sessionId)).at(-1)?.sequence as number;
-}
+const comes = (sessionId: SessionId, id: WaitId) =>
+  reminderComes(db, sessionId, id);
 
 const talk = async (dm: Dm) =>
   (

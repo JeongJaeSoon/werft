@@ -37,7 +37,7 @@ import {
 import { recordDeletion } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import { agents, memoryDocuments, memoryRevisions } from "../schema.ts";
-import { rowsOf } from "../statement-rows.ts";
+import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import {
   channelOf,
@@ -62,6 +62,7 @@ import {
 import { createMemoryMoves, managingTeam } from "./memory-moves.ts";
 import { receiptTarget } from "./memory-store.ts";
 import type { MemoryChannels } from "./readers.ts";
+import { carrySecretLines } from "./secret-scans.ts";
 
 /** The folders of the agent that the reader reads. */
 const foldersReadBy = async (db: Database, reader: MemoryFileReader) =>
@@ -109,11 +110,32 @@ async function hearersOf(db: Database, folderIds: readonly string[]) {
   return heard;
 }
 
+/**
+ * The changes of a file whose text before and after can both be read, with
+ * the revision before each: neither text is erased, and both are the file's
+ * since it came to the folder it is in. Who reads that folder is not told of
+ * a text it had in another. A move that was undone took it nowhere.
+ */
+const changesToRead = (documentId: string) => sql`
+  SELECT s.revision, s.before FROM (
+    SELECT v.revision, v.erased_at,
+      lag(v.revision) OVER w AS before, lag(v.erased_at) OVER w AS before_erased,
+      max(v.revision) FILTER (WHERE v.revision <= (
+        SELECT h.revision FROM memory_moves h
+        WHERE h.document_id = v.document_id AND h.undoes IS NULL
+          AND NOT EXISTS (SELECT 1 FROM memory_moves back WHERE back.undoes = h.id)
+        ORDER BY h.created_at DESC, h.id DESC LIMIT 1)) OVER () AS came_with
+    FROM memory_revisions v
+    WHERE v.document_id = ${documentId}::uuid AND v.scan_status = 'clean'
+    WINDOW w AS (ORDER BY v.revision)
+  ) s
+  WHERE s.erased_at IS NULL AND s.before_erased IS NULL
+    AND s.before >= coalesce(s.came_with, 1)`;
+
 const unplacedOf = (row: FileRow): MemoryUnplacedFile => {
-  const { document_id, path, revision, name, description } = summaryOf(row);
+  const { first_written_at, written_at, ...file } = summaryOf(row);
   // The index an agent wrote names files of every place, so it goes to none.
-  const movable = path !== MEMORY_INDEX_FILE;
-  return { document_id, path, revision, name, description, movable };
+  return { ...file, movable: file.path !== MEMORY_INDEX_FILE };
 };
 
 export function createMemoryFileStoreWith(
@@ -215,13 +237,14 @@ export function createMemoryFileStoreWith(
         session_id: string | null;
         session_title: string | null;
         parts: number | null;
+        readable: boolean;
       } & Omit<FolderOf, "id" | "kind"> & {
           id: string | null;
           kind: MemoryFolderKind | null;
         }
     >(
       await db.execute(sql`
-        SELECT c.change, c.revision, c.parts,
+        SELECT c.change, c.revision, c.parts, c.readable,
           to_char(c.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
           c.person AS by_id,
           (SELECT u.display_name FROM users u WHERE u.id = c.person) AS by_name,
@@ -229,17 +252,19 @@ export function createMemoryFileStoreWith(
           ${FOLDER_COLUMNS}
         FROM (
           SELECT CASE WHEN r.author_user_id IS NULL THEN 'written'
-              WHEN r.removed IS NOT NULL THEN 'lines_deleted'
               WHEN r.reverted_to IS NOT NULL THEN 'reverted'
+              WHEN r.removed IS NOT NULL THEN 'lines_deleted'
               ELSE 'edited' END AS change,
             r.created_at AS at, r.revision, (r.removed->>'parts')::int AS parts,
             r.author_user_id AS person, r.author_session_id AS session,
-            NULL::uuid AS folder
+            NULL::uuid AS folder,
+            r.revision IN (SELECT made.revision
+              FROM (${changesToRead(documentId)}) made) AS readable
           FROM memory_revisions r
           WHERE r.document_id = ${documentId}::uuid AND r.scan_status = 'clean'
           UNION ALL
           SELECT CASE WHEN h.undoes IS NULL THEN 'moved' ELSE 'moved_back' END,
-            h.created_at, NULL, NULL, h.moved_by, NULL, h.to_folder_id
+            h.created_at, NULL, NULL, h.moved_by, NULL, h.to_folder_id, false
           FROM memory_moves h WHERE h.document_id = ${documentId}::uuid
         ) c
         LEFT JOIN sessions ON sessions.id = c.session
@@ -267,29 +292,50 @@ export function createMemoryFileStoreWith(
               team: teamOf(row as FolderOf),
               channel: channelOf(row as FolderOf),
             },
+      readable: row.readable,
     }));
+  }
+
+  /** The texts before and after a change of the file; null when it is not to be read. */
+  async function textsOf(tx: Database, documentId: string, revision: number) {
+    const [made] = rowsOf<{ from: number; before: string; after: string }>(
+      await tx.execute(sql`
+        SELECT made.before AS from, b.body AS before, a.body AS after
+        FROM (${changesToRead(documentId)}) made
+        JOIN memory_revisions b ON b.document_id = ${documentId}::uuid
+          AND b.revision = made.before
+        JOIN memory_revisions a ON a.document_id = ${documentId}::uuid
+          AND a.revision = made.revision
+        WHERE made.revision = ${revision}::int`),
+    );
+    return made === undefined ? null : { ...made, from: Number(made.from) };
   }
 
   /**
    * Writes a person's text as the file's next revision. It keeps what the text
-   * it was made from is recorded to be from.
+   * it was made from is recorded to be from: the one it stands at, or the one
+   * it goes back to.
    */
   async function write(
     tx: Database,
     reader: MemoryFileReader,
     row: FileRow,
     body: string,
-    removed: { parts: number; lines: string[] } | null,
+    removed: { parts?: number; lines: string[] } | null,
+    revertedTo: number | null = null,
   ): Promise<number> {
     const revision = row.last_revision + 1;
     await tx.execute(sql`
       INSERT INTO memory_revisions (document_id, revision, title, body,
-        body_sha256, scan_status, author_user_id, sources, removed, adopted_at)
+        body_sha256, scan_status, author_user_id, sources, removed,
+        reverted_to, adopted_at)
       SELECT v.document_id, ${revision}::int, v.title, ${body}, ${sha256(body)},
         'clean', ${reader.userId}::uuid, v.sources,
-        ${removed === null ? null : JSON.stringify(removed)}::jsonb, now()
+        ${removed === null ? null : JSON.stringify(removed)}::jsonb,
+        ${revertedTo}::int, now()
       FROM memory_revisions v
-      WHERE v.document_id = ${row.id}::uuid AND v.revision = ${row.revision}::int`);
+      WHERE v.document_id = ${row.id}::uuid
+        AND v.revision = ${revertedTo ?? row.revision}::int`);
     await tx
       .update(memoryDocuments)
       .set({
@@ -299,16 +345,41 @@ export function createMemoryFileStoreWith(
       .where(eq(memoryDocuments.id, row.id));
     await writeSucceededReceipt(tx, reader.principal, {
       operation:
-        removed === null ? "edit_memory_file" : "delete_memory_file_lines",
+        revertedTo !== null
+          ? "revert_memory_file"
+          : removed === null
+            ? "edit_memory_file"
+            : "delete_memory_file_lines",
       ...receiptTarget(reader),
       result: {
         document_id: row.id,
         revision,
         body_sha256: sha256(body),
-        ...(removed === null ? {} : { parts: removed.parts }),
+        ...(revertedTo !== null
+          ? { reverted_to: revertedTo }
+          : removed === null
+            ? {}
+            : { parts: removed.parts }),
       },
     });
     return revision;
+  }
+
+  /** Whether the file's folder has no room for the file with `body`. */
+  async function noRoomFor(
+    tx: Database,
+    reader: MemoryFileReader,
+    row: FileRow,
+    body: string,
+  ): Promise<boolean> {
+    const folder = await folderRows(
+      tx,
+      reader.workspaceId,
+      reader.agentId,
+      eq(memoryDocuments.folderId, row.folder_id as string),
+    );
+    const file = folder.find(({ id }) => id === row.id);
+    return memoryFolderFull(folder, file, bodyBytes(body)) !== null;
   }
 
   const moves = createMemoryMoves(db, channels, deletions);
@@ -318,13 +389,15 @@ export function createMemoryFileStoreWith(
       const needle = q?.toLowerCase();
       const [folders, files, places] = await Promise.all([
         foldersReadBy(db, reader),
-        filesReadBy(db, reader, {
-          where:
-            needle === undefined
-              ? inFolder
-              : sql`${inFolder} AND (strpos(lower(d.path), ${needle}) > 0
+        withoutJit(db, (tx) =>
+          filesReadBy(tx, reader, {
+            where:
+              needle === undefined
+                ? inFolder()
+                : sql`${inFolder()} AND (strpos(lower(d.path), ${needle}) > 0
                   OR strpos(lower(v.body), ${needle}) > 0)`,
-        }),
+          }),
+        ),
         reader.manages ? placesOf(reader) : [],
       ]);
       const shown = folders.filter(
@@ -368,7 +441,7 @@ export function createMemoryFileStoreWith(
 
     async read(reader, documentId) {
       const [row] = await filesReadBy(db, reader, {
-        where: sql`${inFolder} ${isFile(documentId)}`,
+        where: sql`${inFolder()} ${isFile(documentId)}`,
         body: sql`v.body`,
       });
       return row === undefined
@@ -381,12 +454,32 @@ export function createMemoryFileStoreWith(
           };
     },
 
+    async change(reader, documentId, revision) {
+      const [row] = await filesReadBy(db, reader, {
+        where: sql`${inFolder()} ${isFile(documentId)}`,
+        body: sql`v.body`,
+      });
+      const made = row && (await textsOf(db, row.id, revision));
+      return made == null || row === undefined
+        ? null
+        : {
+            revision: row.revision,
+            before: made.before,
+            after: made.after,
+            current: row.revision === revision ? null : row.body,
+          };
+    },
+
     unplaced: async (reader) =>
-      (await filesReadBy(db, reader, { where: inNoFolder })).map(unplacedOf),
+      (
+        await withoutJit(db, (tx) =>
+          filesReadBy(tx, reader, { where: inNoFolder() }),
+        )
+      ).map(unplacedOf),
 
     async readUnplaced(reader, documentId) {
       const [row] = await filesReadBy(db, reader, {
-        where: sql`${inNoFolder} ${isFile(documentId)}`,
+        where: sql`${inNoFolder()} ${isFile(documentId)}`,
         body: sql`v.body`,
       });
       return row === undefined ? null : { ...unplacedOf(row), body: row.body };
@@ -438,21 +531,41 @@ export function createMemoryFileStoreWith(
         if (row.body_sha256 === sha256(body)) {
           return { outcome: "written", revision };
         }
-        const folder = await folderRows(
-          tx,
-          reader.workspaceId,
-          reader.agentId,
-          eq(memoryDocuments.folderId, row.folder_id),
-        );
-        const full = memoryFolderFull(
-          folder,
-          folder.find(({ id }) => id === row.id),
-          bodyBytes(body),
-        );
-        if (full !== null) return { outcome: "refused", reason: "folder_size" };
+        if (await noRoomFor(tx, reader, row, body)) {
+          return { outcome: "refused", reason: "folder_size" };
+        }
         return {
           outcome: "written",
           revision: await write(tx, reader, row, body, null),
+        };
+      }),
+
+    revert: (reader, documentId, change, { revision }) =>
+      db.transaction(async (tx) => {
+        await lockFolder(tx, reader.agentId);
+        const file = { document_id: documentId, revision };
+        const row = await fileShown(tx, reader, file, sql`v.body`);
+        if (row === "changed") return { outcome: "changed" };
+        if (row === "not_found" || row.folder_id === null) {
+          return { outcome: "not_found" };
+        }
+        const made = await textsOf(tx, row.id, change);
+        if (made === null) return { outcome: "not_found" };
+        const { before, from } = made;
+        if (row.body_sha256 === sha256(before)) {
+          return { outcome: "written", revision };
+        }
+        if (await noRoomFor(tx, reader, row, before)) {
+          return { outcome: "refused", reason: "folder_size" };
+        }
+        // A session that was handed them does not write them back.
+        const kept = memoryLineTexts(before);
+        const lines = [...memoryLineTexts(row.body)]
+          .filter((said) => !kept.has(said))
+          .map((said) => removedLineKey(row.id, said));
+        return {
+          outcome: "written",
+          revision: await write(tx, reader, row, before, { lines }, from),
         };
       }),
 
@@ -497,6 +610,10 @@ export function createMemoryFileStoreWith(
         const written = await write(tx, reader, row, left.body, {
           parts: left.parts,
           lines: [...gone],
+        });
+        await carrySecretLines(tx, row.id, row, {
+          revision: written,
+          body: left.body,
         });
         await tx
           .update(memoryRevisions)

@@ -5,7 +5,7 @@ import {
 } from "@werft-ai/contracts";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { memoryDroppedPaths } from "../schema.ts";
+import { memoryDroppedPaths, memoryUnsavedFiles } from "../schema.ts";
 import { lockSessionUnlessClosed } from "../sessions/index.ts";
 import { lockFolderOfSession } from "./folder.ts";
 
@@ -132,7 +132,7 @@ export async function clearToldDroppedPaths(
     );
 }
 
-/** A closed session has no next attempt to tell. */
+/** A closed session has no later turn to tell, of these or of `keepUnsavedFiles`. */
 export async function forgetDroppedPaths(
   tx: Database,
   sessionId: string,
@@ -140,4 +140,7 @@ export async function forgetDroppedPaths(
   await tx
     .delete(memoryDroppedPaths)
     .where(eq(memoryDroppedPaths.sessionId, sessionId));
+  await tx
+    .delete(memoryUnsavedFiles)
+    .where(eq(memoryUnsavedFiles.sessionId, sessionId));
 }

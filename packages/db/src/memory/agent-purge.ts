@@ -50,6 +50,9 @@ async function deleteAll(
       sql`DELETE FROM memory_dropped_paths WHERE session_id IN ${sessions} ${made} RETURNING 1`,
     )) +
     (await count(
+      sql`DELETE FROM memory_unsaved_files WHERE session_id IN ${sessions} ${made} RETURNING 1`,
+    )) +
+    (await count(
       sql`DELETE FROM memory_mounts WHERE attempt_id IN (SELECT a.id FROM attempts a WHERE a.session_id IN ${sessions}) ${made} RETURNING 1`,
     ));
   return {
@@ -150,6 +153,8 @@ export async function purgeMemoryOfDeletedAgents(
           JOIN memory_harvest_answers a ON a.session_id = t.id
         UNION SELECT t.agent_id FROM theirs t
           JOIN memory_dropped_paths p ON p.session_id = t.id
+        UNION SELECT t.agent_id FROM theirs t
+          JOIN memory_unsaved_files u ON u.session_id = t.id
         UNION SELECT t.agent_id FROM theirs t
           JOIN attempts a ON a.session_id = t.id
           JOIN memory_mounts m ON m.attempt_id = a.id)

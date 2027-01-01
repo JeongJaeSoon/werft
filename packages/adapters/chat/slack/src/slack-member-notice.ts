@@ -16,6 +16,7 @@ import {
 } from "./slack-config-api.ts";
 import { DELETION_OVER, HIDING_WORDS } from "./slack-hiding-notice.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
+import { memoryWords } from "./slack-memory-notice.ts";
 import { PACKAGE_WORDS } from "./slack-package-notice.ts";
 import { slackDate } from "./slack-prompt-expiry.ts";
 import { escapeMrkdwn, plain } from "./slack-prompts.ts";
@@ -35,8 +36,13 @@ export type NoticeWords = {
   body: string;
   /** A time right after `body`, in the reader's own zone, and what follows it. */
   until?: { at: string; after: string };
-  link: string;
-  path: string;
+  /** What it is about one by one, each with a page of its own. */
+  items?: { name: string; about: string; link: string; path: string }[];
+  /** What follows those. */
+  last?: string;
+  /** The one page to open; none where each of `items` has its own. */
+  link?: string;
+  path?: string;
 };
 
 type Copy = {
@@ -175,6 +181,8 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
         case "malicious_package_found":
         case "malicious_package_taken":
           return PACKAGE_WORDS.ko(notice);
+        case "memory_secrets_found":
+          return memoryWords("ko", notice);
         default:
           return HIDING_WORDS.ko(notice);
       }
@@ -285,6 +293,8 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
         case "malicious_package_found":
         case "malicious_package_taken":
           return PACKAGE_WORDS.en(notice);
+        case "memory_secrets_found":
+          return memoryWords("en", notice);
         default:
           return HIDING_WORDS.en(notice);
       }
@@ -390,6 +400,8 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
         case "malicious_package_found":
         case "malicious_package_taken":
           return PACKAGE_WORDS.ja(notice);
+        case "memory_secrets_found":
+          return memoryWords("ja", notice);
         default:
           return HIDING_WORDS.ja(notice);
       }
@@ -421,16 +433,29 @@ function messageOf(
     workspaceName,
     locale,
   }: Pick<MemberNoticeClaim, "workspaceName" | "locale">,
-  words: Pick<NoticeWords, "title" | "body"> & Partial<NoticeWords>,
+  words: NoticeWords,
   consoleOrigin: string | null,
 ): { text: string; blocks: unknown[] } {
-  const { title, body, until, link, path } = words;
+  const { title, body, until, items = [], last, link, path } = words;
   const part = (...elements: unknown[]) => ({
     type: "rich_text_section",
     elements,
   });
+  const opens = (text?: string, to?: string) =>
+    consoleOrigin === null || to === undefined
+      ? []
+      : [
+          { type: "text", text: "\n" },
+          { type: "link", url: new URL(to, consoleOrigin).toString(), text },
+        ];
+  const said = [
+    title,
+    body,
+    ...items.map(({ name, about }) => `${name} · ${about}`),
+    ...(last === undefined ? [] : [last]),
+  ];
   return {
-    text: `${escapeMrkdwn(`${title}\n${body}`)}${until ? `${slackDate(until.at)}${until.after}` : ""}`,
+    text: `${escapeMrkdwn(said.join("\n"))}${until ? `${slackDate(until.at)}${until.after}` : ""}`,
     blocks: [
       {
         type: "rich_text",
@@ -450,18 +475,19 @@ function messageOf(
                 ]
               : []),
           ),
-          ...(consoleOrigin === null || path === undefined
+          ...items.map(({ name, about, link: text, path: to }) =>
+            part(
+              { type: "text", text: `\n${name}`, style: { bold: true } },
+              { type: "text", text: `\n${about}` },
+              ...opens(text, to),
+            ),
+          ),
+          ...(last === undefined
             ? []
-            : [
-                part(
-                  { type: "text", text: "\n" },
-                  {
-                    type: "link",
-                    url: new URL(path, consoleOrigin).toString(),
-                    text: link,
-                  },
-                ),
-              ]),
+            : [part({ type: "text", text: `\n${last}` })]),
+          ...[opens(link, path)]
+            .filter((to) => to.length > 0)
+            .map((to) => part(...to)),
         ],
       },
       {
@@ -688,6 +714,11 @@ export function createSlackMemberNotices(
       await deps.store.collectScopeAsks().catch((error: unknown) =>
         deps.logger.warn("Slack approval notices not queued", {
           error: error instanceof Error ? error.message : "error",
+        }),
+      );
+      await deps.store.collectMemorySecrets().catch((error: unknown) =>
+        deps.logger.warn("Slack memory notices not queued", {
+          error: error instanceof Error ? error.name : "error",
         }),
       );
       const swept = { sent: 0, unsent: 0 };

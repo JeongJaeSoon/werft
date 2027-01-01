@@ -1,10 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
   type ConversationDeletion,
   type ConversationHidingResponse,
   readDmTalkResponseSchema,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { agentListItem } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -115,6 +115,32 @@ describe("세션 머리의 [⋯] 메뉴", () => {
       ["POST", LIST, { conversation: session.id }],
       ["POST", `${LIST}/${id}/restore`, {}],
     ]);
+  });
+
+  test("그 사이 삭제가 예약되었으면 숨겼다고 하지 않고, 삭제하는 때와 그 대화로 가는 길을 말한다", async () => {
+    const id = crypto.randomUUID();
+    const row = {
+      ...hiddenRow(id),
+      state: "delete_scheduled",
+      delete_after: "2026-12-20T03:00:00.000Z",
+    };
+    at({
+      [HIDING]: told({ may_hide: true }),
+      [`POST ${LIST}`]: () => json(201, row),
+      "GET /v1/sessions": () => json(200, { items: [], next_cursor: null }),
+    });
+    const user = await setupUser();
+    await user.click(await sessionCommand("대화 숨기기"));
+    const said = (await screen.findByText(/12월 20일.*삭제/)).closest(
+      "output",
+    ) as HTMLElement;
+    expect(
+      within(said)
+        .getByRole("link", { name: "숨긴 대화에서 보기" })
+        .getAttribute("href"),
+    ).toBe(`/sessions/hidden/${id}`);
+    expect(screen.queryByText(/^대화를 숨겼습니다/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "되돌리기" })).toBeNull();
   });
 
   test("되돌릴 수 없는 사람에게는 [되돌리기]가 없다", async () => {
@@ -262,44 +288,165 @@ describe("숨긴 세션의 옛 링크", () => {
 describe("나와 에이전트의 대화", () => {
   const agent = agentListItem({ name: "배포 지기", dm_enabled: true });
   const shown = crypto.randomUUID();
-  const at = (hidden_topics: readonly object[], routes: Routes) =>
-    renderAt(`/dm/${agent.id}`, {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/agents": () => json(200, { items: [agent], next_cursor: null }),
-      "GET /v1/sessions": () => json(200, { items: [], next_cursor: null }),
-      [`GET /v1/agents/${agent.id}/dm/threads`]: () =>
-        json(200, { items: [], next_cursor: null }),
-      [`GET /v1/agents/${agent.id}/dm/talk`]: () =>
-        json(
-          200,
-          readDmTalkResponseSchema.parse({
-            items: [
-              {
-                kind: "message",
-                id: crypto.randomUUID(),
-                topic_id: shown,
-                source: "web",
-                sent_at: "2026-12-09T05:00:00.000Z",
-                body: "지금 뭐 하고 있어?",
-                body_state: null,
-                slack: null,
-                mirror: "not_target",
-                not_started: null,
-                threads: [],
-                turns: [],
-              },
-            ],
-            next_cursor: null,
-            topic_id: shown,
-            in_slack: null,
-            hidden_topics,
-            open: false,
-            dm_enabled: true,
-            rollout_on: true,
-          }),
-        ),
-      ...routes,
+  const at = (
+    hidden_topics: readonly object[],
+    routes: Routes,
+    locale: "ko" | "en" | "ja" = "ko",
+    search = "",
+  ) =>
+    renderAt(
+      `/dm/${agent.id}${search}`,
+      {
+        "GET /v1/auth/me": () => json(200, memberMe()),
+        "GET /v1/agents": () =>
+          json(200, { items: [agent], next_cursor: null }),
+        "GET /v1/sessions": () => json(200, { items: [], next_cursor: null }),
+        [`GET /v1/agents/${agent.id}/dm/threads`]: () =>
+          json(200, { items: [], next_cursor: null }),
+        [`GET /v1/agents/${agent.id}/dm/talk`]: () =>
+          json(
+            200,
+            readDmTalkResponseSchema.parse({
+              items: [
+                {
+                  kind: "message",
+                  id: crypto.randomUUID(),
+                  topic_id: shown,
+                  source: "web",
+                  sent_at: "2026-12-09T05:00:00.000Z",
+                  body: "지금 뭐 하고 있어?",
+                  body_state: null,
+                  slack: null,
+                  mirror: "not_target",
+                  not_started: null,
+                  threads: [],
+                  turns: [],
+                },
+              ],
+              next_cursor: null,
+              topic_id: shown,
+              in_slack: null,
+              hidden_topics,
+              open: false,
+              dm_enabled: true,
+              rollout_on: true,
+            }),
+          ),
+        ...routes,
+      },
+      locale,
+    );
+
+  const MENU = {
+    ko: "대화 메뉴",
+    en: "Conversation menu",
+    ja: "会話のメニュー",
+  };
+  test.each([
+    ["ko", "링크 복사"],
+    ["en", "Copy link"],
+    ["ja", "リンクをコピー"],
+  ] as const)(
+    "보이는 대화는 메뉴에서, 숨긴 대화는 그 줄에서 링크를 복사하고, 삭제된 것에는 없다(%s)",
+    async (locale, name) => {
+      const hidden = (deletion: ConversationDeletion | null) => ({
+        topic_id: crypto.randomUUID(),
+        started_at: "2026-12-08T05:00:00.000Z",
+        hidden_at: LATER,
+        deletion,
+        in_slack: false,
+      });
+      const kept = hidden(null);
+      at([kept, hidden("deleted")], { [HIDING]: told() }, locale);
+      const user = await setupUser();
+      const linkOf = (topic: string) =>
+        `${window.location.origin}/dm/${agent.id}?topic=${topic}`;
+      // One button: the line of what is deleted has none.
+      await user.click(await screen.findByRole("button", { name }));
+      expect(await navigator.clipboard.readText()).toBe(linkOf(kept.topic_id));
+      await user.click(
+        await screen.findByRole("button", { name: MENU[locale] }),
+      );
+      // Nobody let this reader hide or delete it: the link alone is there.
+      const items = await screen.findAllByRole("menuitem");
+      expect(items.map((item) => item.textContent)).toEqual([name]);
+      await user.click(items[0] as HTMLElement);
+      await waitFor(async () =>
+        expect(await navigator.clipboard.readText()).toBe(linkOf(shown)),
+      );
+    },
+  );
+
+  test("링크를 복사했다고 말하고, 복사하지 못하면 못했다고 말한다", async () => {
+    at(
+      [
+        {
+          topic_id: crypto.randomUUID(),
+          started_at: "2026-12-08T05:00:00.000Z",
+          hidden_at: LATER,
+          deletion: null,
+          in_slack: false,
+        },
+      ],
+      { [HIDING]: told() },
+    );
+    const user = await setupUser();
+    const copyByMenu = async () => {
+      await user.click(
+        await screen.findByRole("button", { name: "대화 메뉴" }),
+      );
+      await user.click(
+        await screen.findByRole("menuitem", { name: "링크 복사" }),
+      );
+    };
+    await copyByMenu();
+    await screen.findByText("링크를 복사했습니다.");
+    const copy = spyOn(navigator.clipboard, "writeText").mockRejectedValue(
+      new Error("no"),
+    );
+    try {
+      await copyByMenu();
+      await screen.findByText(/^링크를 복사하지 못했습니다/);
+      await user.click(
+        await screen.findByRole("button", { name: "링크 복사" }),
+      );
+      expect((await refusalNote()).textContent).toContain(
+        "복사하지 못했습니다",
+      );
+    } finally {
+      copy.mockRestore();
+    }
+  });
+
+  test("클립보드가 없는 주소에서 열어도 링크를 복사하지 못했다고 말한다", async () => {
+    at([], { [HIDING]: told() });
+    const user = await setupUser();
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: undefined,
     });
+    try {
+      await user.click(
+        await screen.findByRole("button", { name: "대화 메뉴" }),
+      );
+      await user.click(
+        await screen.findByRole("menuitem", { name: "링크 복사" }),
+      );
+      await screen.findByText(/^링크를 복사하지 못했습니다/);
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
+  test("대화 자체의 링크는 그 대화를 열고, 스레드로 찾지 않는다", async () => {
+    const { api } = at([], { [HIDING]: told() }, "ko", `?topic=${shown}`);
+    await screen.findByText("지금 뭐 하고 있어?");
+    await screen.findByRole("heading", { name: "스레드" });
+    expect(screen.queryByText("이 스레드를 찾을 수 없습니다")).toBeNull();
+    expect(written(api.calls)).toEqual([]);
+  });
 
   test("제목 줄의 메뉴에서 숨기고, 스레드가 남으면 그렇다고 말한다", async () => {
     const id = crypto.randomUUID();
@@ -363,7 +510,7 @@ describe("나와 에이전트의 대화", () => {
     const list = await screen.findByRole("list", { name: "글" });
     const lines = [...list.children].map((line) => line.textContent ?? "");
     expect(lines[0]).toBe(
-      "여기 있던 대화를 숨겼습니다. 에이전트도 더는 읽지 않습니다. 숨긴 대화에서 보기",
+      "여기 있던 대화를 숨겼습니다. 에이전트도 더는 읽지 않습니다. 숨긴 대화에서 보기 링크 복사",
     );
     expect(lines[1]).toBe("여기 있던 대화는 삭제되어 되살릴 수 없습니다.");
     expect(lines.some((line) => line.includes("지금 뭐 하고 있어?"))).toBe(

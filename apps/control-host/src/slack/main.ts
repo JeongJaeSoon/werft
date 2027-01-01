@@ -1147,6 +1147,13 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
       }),
       ...send,
     });
+    const { authorization } = wireAuthorization({
+      db,
+      ...calling,
+      appStore: createPostgresSlackAppStore(db, secretKey),
+      secrets: () => secrets,
+      logger,
+    });
     // Before the outbox: a turn that ended sets its thread back now.
     const mentions = await slackMentionTurnEndings({
       consoleOrigin,
@@ -1155,13 +1162,7 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
       catalog,
       slack: slackApi,
       botToken,
-      authorization: wireAuthorization({
-        db,
-        ...calling,
-        appStore: createPostgresSlackAppStore(db, secretKey),
-        secrets: () => secrets,
-        logger,
-      }).authorization,
+      authorization,
       logger,
       tasks: slackConversationTasks({
         db,
@@ -1330,7 +1331,7 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
       "DMs",
     );
     await slackMemberNoticeStep(
-      { db, slack: slackApi, botToken, consoleOrigin, logger },
+      { db, authorization, slack: slackApi, botToken, consoleOrigin, logger },
       { limit: settings.batchSize, deadline },
     );
     // After the publish notices, before the outbox: a welcome it enqueues

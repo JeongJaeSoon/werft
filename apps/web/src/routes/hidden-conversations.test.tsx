@@ -65,6 +65,11 @@ const OWNER = who(false);
 const PRIMARY = who(true);
 const MEMBER = { "GET /v1/auth/me": () => json(200, memberMe()) };
 
+const THREAD = {
+  kind: "channel",
+  channel_name: "support",
+  thread_url: "https://slack.com/archives/C0SUPPORT/p1700010000000100",
+} as const;
 const conversationOf = (
   fields: Partial<HidingConversationView> = {},
 ): HidingConversationView => {
@@ -72,11 +77,7 @@ const conversationOf = (
   return {
     session_id: id,
     topic_id: null,
-    place: {
-      kind: "channel",
-      channel_name: "support",
-      thread_url: "https://slack.com/archives/C0SUPPORT/p1700010000000100",
-    },
+    place: THREAD,
     title: null,
     agent_id: AGENT.id,
     requested_by_user_id: PEOPLE.junu.id as UserId,
@@ -232,7 +233,7 @@ describe("링크로 삭제", () => {
     const user = await setupUser();
     await user.click(await button("링크로 삭제"));
     const box = await screen.findByRole("textbox", {
-      name: "Slack 메시지 링크, 세션 주소, 세션 ID",
+      name: "대화 링크, Slack 메시지 링크, 세션 ID",
     });
     const find = await button("찾기");
     expect(await whyNot(user, find)).toBe("링크나 세션 ID를 넣으세요.");
@@ -240,7 +241,7 @@ describe("링크로 삭제", () => {
     await user.click(find);
     await waitFor(() =>
       expect(document.querySelector("[data-refusal-note]")?.textContent).toBe(
-        "맞는 대화를 찾지 못했습니다. 받은 링크 전체를 넣었는지 확인하세요.",
+        "맞는 대화를 찾지 못했습니다. 받은 링크 전체를 넣었는지 확인하세요. 그래도 찾지 못하면 대화한 사람에게 그 대화에서 [링크 복사]를 눌러 보내 달라고 하세요.",
       ),
     );
     expect(box.getAttribute("aria-invalid")).toBe("true");
@@ -254,6 +255,24 @@ describe("링크로 삭제", () => {
     await user.click(await button("취소"));
     await waitFor(() => expect(history.location.pathname).toBe(PAGE));
   });
+
+  test.each([
+    ["en", /ask the person to press \[Copy link\] in that conversation/],
+    ["ja", /会話した人に、その会話で［リンクをコピー］を押して送るよう/],
+  ] as const)(
+    "대화를 가리키지 않는 주소면 본인에게 링크를 받으라고 말한다(%s)",
+    async (locale, words) => {
+      renderAt(
+        deletionOf(`https://werft.example.invalid/dm/${AGENT.id}`),
+        {
+          ...server(OWNER),
+          [PREVIEW]: () => apiError(404, "NOT_FOUND", "none"),
+        },
+        locale,
+      );
+      await screen.findByText(words);
+    },
+  );
 });
 
 describe("숨긴 대화 목록", () => {
@@ -490,6 +509,9 @@ describe("삭제하는 창", () => {
       "Slack 스레드에서 열린 세션이라면 그 스레드 전체와 거기서 열린 세션이 모두 삭제됩니다.",
     );
     screen.getByText(/^볼 수 없는 대화라 결과를 확인하지 못한 일이 있는지/);
+    screen.getByText(
+      "있으면 그대로 남습니다. 부탁한 사람에게 Slack에서 직접 삭제해 달라고 하세요.",
+    );
     await button("기억 보기");
     await button("삭제");
     const said = screen.getByRole("alertdialog").textContent;
@@ -522,6 +544,35 @@ describe("삭제하는 창", () => {
       cleanup();
     }
   });
+
+  test.each([
+    ["ko", "삭제되는 것과 남는 것", "남는 항목", "Slack에 올라간 글"],
+    ["en", "What is deleted and what stays", "Kept", "Messages in Slack"],
+    [
+      "ja",
+      "削除されるものと残るもの",
+      "残る項目",
+      "Slack に投稿されたメッセージ",
+    ],
+  ] as const)(
+    "Slack에 글이 있는 1:1에서만 그 글이 남는다고 말한다(%s)",
+    async (locale, fold, stays, words) => {
+      for (const in_slack of [true, false]) {
+        const conversation = conversationOf({
+          place: { kind: "dm", channel_name: null, thread_url: null, in_slack },
+        });
+        renderAt(
+          deletionOf(conversation.session_id as string),
+          shownServer(OWNER, conversation),
+          locale,
+        );
+        await (await setupUser()).click(await screen.findByText(fold));
+        screen.getByText(stays);
+        expect(screen.queryByText(words) !== null).toBe(in_slack);
+        cleanup();
+      }
+    },
+  );
 
   test.each([
     ["channel", true],
@@ -723,6 +774,7 @@ describe("기억 보기", () => {
     revision: 2,
     name: "환불 규칙",
     description: null,
+    secret_lines: [],
     first_written_at: AT,
     written_at: AT,
     agent: { id: AGENT.id, name: AGENT.name },
@@ -836,6 +888,45 @@ describe("숨긴 한 대화", () => {
     await button("기억 보기");
     await button("대화 삭제");
   });
+
+  test.each([
+    ["ko", "링크 복사"],
+    ["en", "Copy link"],
+    ["ja", "リンクをコピー"],
+  ] as const)(
+    "자기 1:1이면 숨긴 뒤에도 그 링크를 복사한다(%s)",
+    async (locale, name) => {
+      const topic_id = crypto.randomUUID();
+      const conversation = conversationOf({
+        topic_id: topic_id as HidingConversationView["topic_id"],
+        place: { kind: "dm", channel_name: null, thread_url: null },
+      });
+      renderAt(
+        one,
+        oneServer(MEMBER, () => ({ ...row, conversation })),
+        locale,
+      );
+      const user = await setupUser();
+      await user.click(await button(name));
+      expect(await navigator.clipboard.readText()).toBe(
+        `${window.location.origin}/dm/${AGENT.id}?topic=${topic_id}`,
+      );
+      for (const other of [
+        // A channel's, and one that is being deleted.
+        { ...row, conversation: { ...conversation, place: THREAD } },
+        { ...row, conversation, state: "deleting" as const },
+      ]) {
+        cleanup();
+        renderAt(
+          one,
+          oneServer(MEMBER, () => other),
+          locale,
+        );
+        await screen.findAllByText(short(row.name_id));
+        expect(screen.queryByRole("button", { name })).toBeNull();
+      }
+    },
+  );
 
   test("멤버는 자기 대화를 다시 보이게 할 수만 있고, 예약된 삭제는 오너가 취소할 수 있다고 본다", async () => {
     renderAt(

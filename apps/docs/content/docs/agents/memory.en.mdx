@@ -27,7 +27,7 @@ The folders each place reads and writes are in the table of [What the agent uses
 - **When someone from outside the company joins a channel**, only a separate folder is used while they are there. It starts empty. Once they have all left, the folder used before is used again.
 - **When an answer goes to several places**, only folders that all of them may read are read, and memory is written only when they are all the same place.
 - A routine a guest created, or whose task a guest changed, writes nothing until a member checks and saves it.
-- A session a Slack guest spoke in, or that someone with no GitHub account connected in Werft [called on GitHub](/integrations/github-work#call-on-github), writes nothing from then on, other than to the folder of a channel with someone from outside the company. The same goes for a session that handed work to one called that way, from when the answer comes back. Asked to remember something, the agent says that it was not saved and to say it again in a new session.
+- A session a Slack guest spoke in, or that someone with no GitHub account connected in Werft [called on GitHub](/integrations/github-work#call-on-github), writes nothing from then on, other than to the folder of a channel with someone from outside the company. The same goes, from then on, for a session that is given what such work came to: one that handed the work on and got its answer, a new thread that took it over from a recent thread of the 1:1 conversation, a thread opened with what the agent wrote after looking the result up or a task started from what it then proposed, and a session continued from any of these, even after the earlier session is deleted. A new thread that took over nothing writes as usual, and so does a run of a routine that a member read and started. Asked to remember something, the agent says that it was not saved and, where a new session could save it, to say it again there.
 - **Sessions started with [Start update](/integrations/slack#guest-use)** write to no folder a guest may read: everyone's, the managing team's, or that of a channel with someone from outside the company.
 - **When the managing team changes**, the old team's folder is not shown to the new team or used in answers. Everyone's folder stays in use ([When the responsible team changes](/agents/managers#change-team)).
 
@@ -60,6 +60,33 @@ Another person's "me" folder, and the folder of a channel you are not in, are no
 
 [Deleting an agent](/agents/create#archive-an-agent) deletes its memory in every folder, at once and for good.
 
+### See what changed and restore it [#revert-change]
+
+Click a line in a file's **Changes** to see what changed then. When the file changed again after that, you also see, separately, what restoring would change now.
+
+**Restore the text before this** saves the text from before the change as a new revision. The record says who restored it, and a restore can be undone the same way.
+
+- Only people who can edit the file can restore it.
+- Lines taken out with **Delete a part** are not shown and do not come back.
+- A text with a line that looks like a secret, or one over the limits, cannot be restored.
+- If the file changes while you look, nothing is restored and you see the new text.
+
+### Find lines that look like a secret [#secret-lines]
+
+Werft looks through saved memory for lines that look like a secret. It looks again when the text or its rules change, and uses no model. Files and lines it finds are marked until you edit or delete the line. Werft never edits or deletes memory itself.
+
+- **If it is a real secret**, replace it where it is used first, then remove the line with **Delete a part**. With **Edit**, the value stays in the earlier revision.
+- **If it is an example value**, change it to a placeholder such as `<your-password>`.
+
+The [Werft Notifications app](/integrations/slack#werft-app) sends a DM with the file and the line numbers. It never includes the value, and it tells of a line once.
+
+| Where the file is | Who is told |
+| --- | --- |
+| Everyone, managing team, unsorted memory | Agent managers, or the owners when no manager can be reached |
+| Unsorted memory that came only from a 1:1 conversation | The person it was with |
+| Channel | Agent managers and owners who are in that channel now |
+| Me | That person |
+
 ### Move to another folder [#move-memory]
 
 Managers can move a file from the folder of everyone, the managing team or a channel to everyone or the managing team. A file in a "me" folder cannot be moved. Before the move you see who newly hears it and who no longer does. New sessions read it from the new folder; a session running now knows what it read before until it ends.
@@ -75,11 +102,13 @@ When a file learned in a private channel is moved out of it, or moved back, the 
 | Single file size | Max 32 KiB |
 | Each folder | Max 200 files, total 1 MiB |
 
-A file past a limit is not saved, and the agent is told on its next turn.
+A file past a limit is not saved.
 
 ## See what was not saved [#not-saved]
 
 What the agent tried to write but was not saved is in the table **Not saved** on the **Memory** page, with the reason: files holding a secret, files past a limit, files with text that looks like instructions or hidden characters, and what a failed or stopped turn wrote. Only owners and agent managers see this table.
+
+On its next turn the agent is also told which file was not saved and why, so that it says so when asked whether it remembers. Of a secret it is told only the line numbers.
 
 When two sessions change the same file, both changes are merged. A version that cannot be merged is kept in this table, not thrown away. Read it with **View text**.
 
