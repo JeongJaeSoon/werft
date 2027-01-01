@@ -214,10 +214,12 @@ import {
 import {
   blockRate,
   claimedForThrows,
+  closable,
   nothingHoldsBack,
   outboxRowDue,
   rateBlocks,
   rowsBehindInThread,
+  someRow,
   triesSettled,
   unshownByDm,
   waitsAfter,
@@ -411,6 +413,9 @@ const CARD_RELEASED = sql`
 const settledAs = (rendered: SQL) =>
   sql`CASE WHEN ${showsChoice(rendered)} THEN NULL ELSE 'settled' END`;
 
+const STANDING_CARD = sql`${SENT_CARD} AND o.settle_state IS NULL
+  AND ${SHOWS_CHOICE} AND NOT ${saysForGood}`;
+
 /** The `slack` role's redraws of posted cards (design slack-approval-ui §4). */
 function createPostgresSlackCardSettleStore(
   db: Database,
@@ -427,7 +432,7 @@ function createPostgresSlackCardSettleStore(
         await withoutJit(db, (tx) =>
           tx.execute(sql`
           UPDATE slack_outbox o SET settle_state = 'due'
-          WHERE ${SENT_CARD} AND ${where}
+          WHERE ${where}
           RETURNING o.id`),
         ),
       )
@@ -441,17 +446,16 @@ function createPostgresSlackCardSettleStore(
           SELECT o.id FROM slack_outbox o
           WHERE ${SENT_CARD} AND o.settle_state IS NULL AND ${saysForGood}
           LIMIT 1000)`);
-      const cards = await markDueWhere(
-        sql`o.settle_state IS NULL AND ${SHOWS_CHOICE} AND NOT ${saysForGood}
-          AND (${standsOtherwise(db)} OR ${stopUntold(db)} OR ${saysAnew})`,
-      );
-      return cards + (await markFeetDue(db));
+      const feet = await markFeetDue(db);
+      if (!(await someRow(db, STANDING_CARD))) return feet;
+      const moved = sql`${standsOtherwise(db)} OR ${stopUntold(db)} OR ${saysAnew}`;
+      return feet + (await markDueWhere(sql`${STANDING_CARD} AND (${moved})`));
     },
 
     async markDueAt(card) {
       return (
         (await markDueWhere(
-          sql`o.channel_id = ${card.channelId} AND o.slack_ts = ${card.messageTs}`,
+          sql`${SENT_CARD} AND o.channel_id = ${card.channelId} AND o.slack_ts = ${card.messageTs}`,
         )) > 0
       );
     },
@@ -1888,6 +1892,7 @@ export function createPostgresSlackOutboxStore(
       await detachLinks(db);
       return withoutJit(db, async (tx) => {
         await reopenClosedByOlderImage(tx);
+        if (!(await someRow(tx, closable(outboxRow("o"))))) return [];
         const row = outboxRow('"slack_outbox"');
         const late = lateAnswer(row, expression(sql`${row}.session_id`));
         const closed = await tx
@@ -1909,15 +1914,8 @@ export function createPostgresSlackOutboxStore(
             ...released,
           })
           .where(
-            and(
-              eq(t.status, "pending"),
-              // A held row has no thread to check yet; its hold ends it.
-              sql`${t.heldForInputId} IS NULL`,
-              // A model notice an earlier release wrote to a person is never
-              // sent; it is left pending rather than closed.
-              sql`NOT (${t.kind} = 'model_notice' AND ${t.channelId} ~ '^[UW]')`,
-              sql`NOT ${addressed(tx, '"slack_outbox"', noticeVersions)}`,
-            ),
+            sql`${closable(row)}
+              AND NOT ${addressed(tx, '"slack_outbox"', noticeVersions)}`,
           )
           .returning({
             id: t.id,
@@ -1990,6 +1988,7 @@ export function createPostgresSlackOutboxStore(
             )
           FOR UPDATE OF p SKIP LOCKED
         )`);
+      if (!(await someRow(db, outboxRowDue(sql.raw("o"))))) return [];
       const rows = await withoutJit(db, (tx) =>
         tx
           .update(t)
