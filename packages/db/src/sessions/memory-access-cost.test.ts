@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
@@ -7,6 +8,7 @@ import { createPostgresMemoryStore } from "../index.ts";
 import { memoryFoldersOf } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { createPostgresMentionStore } from "../surface/github-work.ts";
 import { slackSessionPlaceParticipation } from "../surface/session-slack-place.ts";
 import { sweepSlackPostAuthors } from "../surface/slack-post-author-sweep.ts";
 import {
@@ -359,3 +361,106 @@ for (const analyzed of [false, true]) {
     }
   }, 60_000);
 }
+
+// Last: what it adds to the tables stays.
+describe("with work handed on to many, and by one of them on and on, back to where it began", () => {
+  const MANY = 300;
+  const DEEP = 40;
+  /** The sessions: each of the many, then those the first of them goes to. */
+  const others = Array.from({ length: MANY + DEEP }, () => randomUUID());
+  const deepest = others.at(-1) ?? "";
+  const went = "2026-06-01T00:00:00.123456Z";
+
+  beforeAll(async () => {
+    const { workspaceId, agentId, sessionId } = world;
+    // All was written and told at one moment, so that no time ends the ring.
+    await db.execute(sql`
+      UPDATE turns SET created_at = CASE WHEN sequence = ${NEXT}::int
+        THEN ${went}::timestamptz + interval '1 hour'
+        ELSE ${went}::timestamptz END
+      WHERE session_id = ${sessionId}`);
+    const chain = [others[0] ?? "", ...others.slice(MANY), sessionId];
+    const handed = [
+      ...others.slice(0, MANY).map((to) => ({ from: sessionId, to })),
+      ...chain.slice(1).map((to, n) => ({ from: chain[n], to })),
+    ];
+    // None of the sessions but the first is there, and no agent of theirs.
+    await client.exec("SET session_replication_role = replica");
+    await db.execute(sql`
+      INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id,
+        receiver_agent_id, giver_session_id, giver_turn_sequence, send_key,
+        asked_by_user_id, person_wrote_at, state, receiver_session_id,
+        opened_at, ended_at, end_reason, end_told_at)
+      SELECT gen_random_uuid(), ${workspaceId}::uuid, ${agentId}::uuid,
+        gen_random_uuid(), h.giver, 1, h.receiver::text, gen_random_uuid(), t.at,
+        'ended', h.receiver, t.at, t.at, 'done', t.at
+      FROM unnest(${sql.param(handed.map(({ from }) => from))}::uuid[],
+        ${sql.param(handed.map(({ to }) => to))}::uuid[]) h (giver, receiver),
+        (SELECT ${went}::timestamptz AS at) t`);
+    await db.execute(sql`
+      INSERT INTO handoff_messages (handoff_id, sequence, kind, written_key,
+        created_at, delivered_at)
+      SELECT id, 1, 'question', 'q', ended_at, end_told_at FROM agent_handoffs`);
+    await db.execute(sql`
+      INSERT INTO turns (session_id, sequence, message, status, started_at,
+        requester_kind, requester_id)
+      SELECT s, n, 'hi', 'completed', ${went}::timestamptz,
+        'agent', ${agentId}
+      FROM unnest(${sql.param(others)}::uuid[]) s, generate_series(1, 20) n`);
+    await client.exec("SET session_replication_role = origin");
+  }, 60_000);
+
+  const reads = () => [
+    () =>
+      memorySince(db, world.sessionId, LONG, slackSessionPlaceParticipation),
+    () => memoryOfNext(db, world.sessionId, slackSessionPlaceParticipation),
+  ];
+
+  for (const analyzed of [false, true]) {
+    test(`it is read to the end, each statement under that cost, ${analyzed ? "tables analyzed" : "tables never analyzed"}`, async () => {
+      if (analyzed) await client.exec("ANALYZE");
+      else {
+        await client.exec(`DELETE FROM pg_statistic;
+          UPDATE pg_class SET reltuples = -1, relpages = 0 WHERE relkind = 'r'`);
+      }
+      for (const read of reads()) {
+        const { cost, query } = await costliest(read);
+        if (cost >= JIT_ABOVE_COST) console.error(query);
+        expect(cost).toBeLessThan(JIT_ABOVE_COST);
+      }
+    }, 60_000);
+  }
+
+  test("a call on the last of them, by one with no linked account, counts", async () => {
+    const { workspaceId, sessionId } = world;
+    const writes = async () =>
+      (await memorySince(db, sessionId, LONG, slackSessionPlaceParticipation))
+        .write !== null;
+    await createPostgresMentionStore(db).take(
+      {
+        workspaceId,
+        repositoryId: "acme/api",
+        githubRepositoryId: 77,
+        number: 7,
+        source: "comment",
+        commentId: 1,
+      },
+      { id: 31, login: "mina", isBot: false },
+      { at: new Date(), headSha: null },
+    );
+    const [call] = await db.select().from(schema.githubMentions);
+    expect(await writes()).toBe(true);
+    if (call === undefined) throw new Error("no call");
+    const calledAt = (at: string) =>
+      db.execute(sql`
+        UPDATE turns SET started_at = ${at}::timestamptz,
+          requester_auth = jsonb_build_object('method', 'github_mention',
+            'mention_id', ${call.id}::text,
+            'root', jsonb_build_object('mention_id', ${call.id}::text))
+        WHERE session_id = ${deepest}::uuid AND sequence = 20`);
+    await calledAt(went.replace("456Z", "457Z"));
+    expect(await writes()).toBe(true);
+    await calledAt(went);
+    expect(await writes()).toBe(false);
+  }, 60_000);
+});
