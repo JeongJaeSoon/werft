@@ -59,7 +59,7 @@ export function wireSlackFiles(
   objects:
     | Pick<
         ReturnType<typeof createCheckpointObjectStore>,
-        "get" | "list" | "putImmutable" | "stream"
+        "get" | "head" | "list" | "putImmutable" | "stream"
       >
     | undefined,
 ) {

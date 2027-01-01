@@ -1,4 +1,5 @@
 import { chmod, lstat, readdir, rm } from "node:fs/promises";
+import { join } from "node:path";
 
 const SLASH = Buffer.of(0x2f);
 
@@ -21,6 +22,19 @@ export async function entriesIn(
     raw,
     path: childOf(directory, raw),
   }));
+}
+
+export async function bytesUnder(path: string): Promise<number> {
+  let total = 0;
+  const entries = await readdir(path, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    const child = join(path, entry.name);
+    if (entry.isDirectory()) total += await bytesUnder(child);
+    else if (entry.isFile()) {
+      total += (await lstat(child).catch(() => null))?.size ?? 0;
+    }
+  }
+  return total;
 }
 
 /** Removes `path` and everything under it, whatever modes were left on it. */
@@ -48,6 +62,15 @@ export async function openDirectories(path: string | Buffer): Promise<void> {
         .filter((entry) => entry.isDirectory())
         .map(({ name }) => childOf(path, Buffer.from(name)));
   for (const directory of directories) await openDirectories(directory);
+}
+
+export function isMissing(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "ENOENT"
+  );
 }
 
 /** Whether `error` is the volume running out, from Node or from git's own words. */

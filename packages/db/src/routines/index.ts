@@ -35,6 +35,7 @@ export {
 } from "./routine-digest-writes.ts";
 export {
   createPostgresRoutineProposalStarts,
+  deleteRoutineProposalsOf,
   expireRoutineProposalOf,
   openRoutineProposal,
 } from "./routine-proposal-starts.ts";

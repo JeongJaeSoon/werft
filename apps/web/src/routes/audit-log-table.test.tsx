@@ -3,6 +3,7 @@ import {
   AUTHORIZATION_REASON_VALUES,
   type AuditEvent,
 } from "@werft-ai/contracts";
+import { formatTableDateTime } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { auditLogKo } from "../i18n/audit-log.ts";
 import { atWidth } from "../test-support/at-width.ts";
@@ -16,6 +17,9 @@ const { continuesRequest } = await import("./audit-log-table.tsx");
 const PAGE = "/audit-log";
 const MEMBER_ID = crypto.randomUUID();
 const AGENT_ID = crypto.randomUUID();
+/** Who has the name of the member, and of the agent, above. */
+const NAMESAKE_ID = crypto.randomUUID();
+const TWIN_ID = crypto.randomUUID();
 
 const row = (over: Partial<AuditEvent>): AuditEvent => ({
   kind: "decision",
@@ -66,17 +70,16 @@ async function show(
           items: [
             { user_id: USER_ID, display_name: "Owner" },
             { user_id: MEMBER_ID, display_name: "Mina" },
+            { user_id: NAMESAKE_ID, display_name: "Mina" },
           ],
         }),
       "GET /v1/agents": () =>
         json(200, {
-          items: [
-            {
-              ...agentServer().detail().agent,
-              id: AGENT_ID,
-              name: "배포 지기",
-            },
-          ],
+          items: [AGENT_ID, TWIN_ID].map((id) => ({
+            ...agentServer().detail().agent,
+            id,
+            name: "배포 지기",
+          })),
           next_cursor: null,
         }),
       "GET /v1/audit/events": () =>
@@ -103,7 +106,7 @@ const lines = (grid: HTMLElement): string[][] =>
           const copy = cell.cloneNode(true) as HTMLElement;
           // Nor a person's letters, which stand for their photo.
           for (const extra of copy.querySelectorAll(
-            "[data-slot=table-summary], [data-slot=avatar]",
+            "[data-slot=table-summary], [data-slot=phone-title], [data-slot=avatar]",
           ))
             extra.remove();
           return copy.textContent ?? "";
@@ -141,7 +144,7 @@ describe("감사 기록의 표", () => {
       within(grid)
         .getAllByRole("columnheader")
         .map((head) => head.textContent),
-    ).toEqual(["시각", "누가", "무엇을", "대상", "결과"]);
+    ).toEqual(["시각", "실행자", "동작", "대상", "결과"]);
     await waitFor(() => expect(lines(grid)[0]?.[1]).toBe("Owner"));
     const [read, call] = lines(grid);
     expect(read?.slice(1)).toEqual([
@@ -160,10 +163,13 @@ describe("감사 기록의 표", () => {
       "req-0123",
     ])
       expect(grid.textContent, hidden).not.toContain(hidden);
-    // A phone's one line stands for the hidden cells.
+    // On a phone the action titles the row, and one line has the hidden cells.
+    expect(grid.querySelector("[data-slot=phone-title]")?.textContent).toBe(
+      "공유 밖 세션의 감사 보기",
+    );
     expect(
       grid.querySelector("[data-slot=table-summary]")?.textContent,
-    ).toEndWith("Owner · 공유 밖 세션의 감사 보기 · 결제 웹훅 고치기");
+    ).toEndWith("Owner · 결제 웹훅 고치기");
   });
 
   test("사람에게만 얼굴이 있고, 루틴이 한 일에는 없다", async () => {
@@ -200,14 +206,13 @@ describe("감사 기록의 표", () => {
     async (locale, unnamed, key) => {
       const grid = await show(
         [
-          row({ target: { kind: "agent", id: AGENT_ID, name: null } }),
+          { kind: "agent", id: AGENT_ID, name: null },
           // An API older than the names.
-          row({ target: { kind: "agent", id: AGENT_ID } }),
-          row({
-            target: { kind: "api_key", id: crypto.randomUUID(), name: null },
-          }),
-          row({ target: { kind: "skill", id: "release-notes", name: null } }),
-        ],
+          { kind: "agent", id: AGENT_ID },
+          { kind: "api_key", id: crypto.randomUUID(), name: null },
+          { kind: "skill", id: "release-notes", name: null },
+          // Each another action, so that no two are one line.
+        ].map((target, at) => receipt({ action: `action_${at}`, target })),
         locale,
       );
       expect(lines(grid).map((cells) => cells[3])).toEqual([
@@ -249,7 +254,7 @@ describe("감사 기록의 표", () => {
     expect(allowed).not.toContain("_");
   });
 
-  test("누가 칸은 루틴의 일을 '루틴 이름, 에이전트 이름'으로, 나머지는 사람이나 에이전트로 보인다", async () => {
+  test("실행자 칸은 루틴의 일을 '루틴 이름, 에이전트 이름'으로, 나머지는 사람이나 에이전트로 보인다", async () => {
     const id = crypto.randomUUID();
     const person = { ...agentActor, user_id: MEMBER_ID };
     const nobody = { ...agentActor, agent_id: null };
@@ -286,8 +291,241 @@ describe("감사 기록의 표", () => {
   });
 });
 
+describe("이어진 같은 기록", () => {
+  const read = (over: Partial<AuditEvent> = {}) =>
+    row({
+      action: "agent.read",
+      target: { kind: "agent", id: AGENT_ID, name: "배포 지기" },
+      ...over,
+    });
+
+  test("같은 말의 줄은 한 줄로 접혀 몇 번인지 말하고, 펴면 하나씩 고를 수 있다", () =>
+    atWidth(1200, async () => {
+      const change = {
+        kind: "workspace",
+        id: crypto.randomUUID(),
+        name: "Acme",
+      };
+      const grid = await show([
+        receipt({ action: "update_agent", target: change, request_id: "a" }),
+        receipt({ action: "update_agent", target: change, request_id: "b" }),
+        receipt({ action: "update_agent", target: change, outcome: "failed" }),
+      ]);
+      const before = lines(grid);
+      expect(before).toHaveLength(2);
+      expect(before[0]?.[2]).toEndWith(" · 2번");
+      const user = await setupUser();
+      const run = within(grid).getAllByRole("button")[0] as HTMLElement;
+      expect(run.getAttribute("aria-expanded")).toBe("false");
+      await user.click(run);
+      expect(run.getAttribute("aria-expanded")).toBe("true");
+      expect(lines(grid)).toHaveLength(4);
+      await user.click(within(grid).getAllByRole("button")[2] as HTMLElement);
+      expect(facts(beside())["요청 ID"]).toBe("b");
+      await user.click(run);
+      expect(lines(grid)).toHaveLength(2);
+    }));
+
+  test("한 사람이 이어서 조회한 것은 대상이 달라도 한 줄이고, 한 시간 묶음의 수까지 더한다", async () => {
+    const grid = await show([
+      read(),
+      row({
+        action: "audit_log.read",
+        counted: { count: 4, last_at: "2026-11-20T07:00:00.000Z" },
+      }),
+    ]);
+    expect(lines(grid).map((line) => line.slice(2))).toEqual([
+      ["조회 5건", "—", "허용"],
+    ]);
+  });
+
+  test("거절, 다른 사람의 조회, 사유를 남긴 읽기는 접지 않는다", async () => {
+    const other = {
+      ...agentActor,
+      principal_kind: "user" as const,
+      user_id: MEMBER_ID,
+      agent_id: null,
+    };
+    const grid = await show([
+      read(),
+      read({ outcome: "deny", reason_code: "role" }),
+      read({ actor: other }),
+      read({ justification: "a", justification_category: "legal_request" }),
+      read({ justification: "b", justification_category: "legal_request" }),
+    ]);
+    expect(lines(grid)).toHaveLength(5);
+  });
+
+  const target = { kind: "workspace", id: crypto.randomUUID(), name: "Acme" };
+  const person = (id: string, kind = "user"): AuditEvent["actor"] => ({
+    principal_kind: kind as "user",
+    principal_id: id,
+    user_id: USER_ID,
+    agent_id: null,
+  });
+  const nobody = { ...agentActor, agent_id: null };
+  const made = (over: Partial<AuditEvent> = {}) =>
+    receipt({ action: "set_workspace_permissions", target, ...over });
+
+  test.each<[string, Partial<AuditEvent>, Partial<AuditEvent>]>([
+    [
+      "이름이 같은 두 사람",
+      { actor: { ...person(MEMBER_ID), user_id: MEMBER_ID } },
+      { actor: { ...person(NAMESAKE_ID), user_id: NAMESAKE_ID } },
+    ],
+    [
+      "이름이 같은 두 에이전트",
+      { actor: agentActor },
+      { actor: { ...agentActor, agent_id: TWIN_ID } },
+    ],
+    [
+      "웹과 API key로 한 한 사람",
+      {},
+      { actor: person(crypto.randomUUID(), "api_key") },
+    ],
+    ["누구인지 모르는 둘", { actor: nobody }, { actor: nobody }],
+    [
+      "이름 모르는 두 루틴",
+      { actor: nobody, routine: { id: null, name: null } },
+      { actor: nobody, routine: { id: null, name: null } },
+    ],
+  ])("%s의 기록은 조회도 변경도 접지 않는다", async (_, one, other) => {
+    expect(lines(await show([read(one), read(other)]))).toHaveLength(2);
+    cleanup();
+    expect(lines(await show([made(one), made(other)]))).toHaveLength(2);
+  });
+
+  const nameless = { kind: "workspace", id: null, name: "Acme" };
+  test.each<[string, Partial<AuditEvent>, Partial<AuditEvent>]>([
+    ["거절", { outcome: "deny" }, { outcome: "deny" }],
+    ["실패", { outcome: "failed" }, { outcome: "failed" }],
+    [
+      "사유를 남긴 일",
+      { justification: "a", justification_category: "legal_request" },
+      { justification: "a", justification_category: "legal_request" },
+    ],
+    ["번호 없는 대상", { target: nameless }, { target: nameless }],
+    ["접속 경로가 다른 것", { surface: "web" }, { surface: "slack" }],
+    ["이유가 다른 것", { reason_code: null }, { reason_code: "ok" }],
+    [
+      "MCP 도구가 다른 것",
+      { mcp: { server: "linear", tool: "read" } },
+      { mcp: { server: "linear", tool: "write" } },
+    ],
+    [
+      "폐기한 키의 이유가 다른 것",
+      { key_revocation: { name: "ci", reason: "a" } },
+      { key_revocation: { name: "ci", reason: "b" } },
+    ],
+  ])("한 사람이 이어서 했어도 %s은 접지 않는다", async (_, one, other) => {
+    expect(lines(await show([made(one), made(other)]))).toHaveLength(2);
+  });
+
+  const at = (time: string) => ({ at: `2026-11-${time}:00.000Z` });
+  const when = async (rows: AuditEvent[], locale?: "ko" | "en" | "ja") => {
+    const grid = await show(rows, locale);
+    const [first] = lines(grid);
+    // The button and a phone's line say the same span.
+    const button = within(grid).getAllByRole("button")[0] as HTMLElement;
+    expect(button.getAttribute("aria-label")).toStartWith(`${first?.[0]}, `);
+    expect(
+      grid.querySelector("[data-slot=table-summary]")?.textContent,
+    ).toStartWith(first?.[0] ?? "");
+    cleanup();
+    return first?.[0];
+  };
+  const clock = (time: string, locale: "ko" | "en" | "ja" = "ko") =>
+    formatTableDateTime(at(time).at, locale);
+
+  test("접은 줄은 처음과 마지막 때를 보이고, 같은 날이면 날짜는 한 번만 적는다", async () => {
+    for (const locale of ["ko", "en", "ja"] as const) {
+      const from = clock("20T06:20", locale);
+      const to = clock("20T06:51", locale);
+      expect(
+        await when([made(at("20T06:51")), made(at("20T06:20"))], locale),
+      ).toBe(`${from}–${to.slice(-5)}`);
+      // A run of reads, and one over more than a day.
+      expect(
+        await when([read(at("20T06:51")), read(at("17T06:20"))], locale),
+      ).toBe(`${clock("17T06:20", locale)} – ${to}`);
+    }
+  });
+
+  test("표에 보이는 때가 같으면 하나만 적고, 시간별 묶음은 마지막으로 읽은 때까지다", async () => {
+    expect(
+      await when([
+        made({ at: "2026-11-20T06:51:40.000Z" }),
+        made({ at: "2026-11-20T06:51:05.000Z" }),
+      ]),
+    ).toBe(clock("20T06:51"));
+    expect(
+      await when([
+        read(at("20T06:30")),
+        read({
+          ...at("20T06:20"),
+          counted: { count: 4, last_at: "2026-11-20T06:55:00.000Z" },
+        }),
+      ]),
+    ).toBe(`${clock("20T06:20")}–${clock("20T06:55").slice(-5)}`);
+  });
+});
+
+describe("Werft가 저절로 한 일", () => {
+  const nobody = { ...agentActor, agent_id: null };
+
+  test.each([
+    ["revoked", "폐기함", "서비스가 토큰을 폐기했습니다."],
+    ["same_account", "알리지 않음", "같은 계정을 다른 연결이 쓰고 있습니다."],
+    ["no_way", "하지 못함", "서비스에 토큰을 폐기하는 길이 없습니다."],
+    ["refused", "하지 못함", "서비스가 폐기를 거절했습니다."],
+    ["gave_up", "하지 못함", "서비스에서 답을 받지 못했습니다."],
+  ])(
+    "토큰 폐기의 %s은 '%s'이고, 상세에 서버와 까닭이 있다",
+    async (outcome, said, why) => {
+      const grid = await show([
+        receipt({
+          action: "revoke_mcp_token",
+          actor: nobody,
+          automatic: true,
+          token_revocation: { server: "linear", outcome },
+        }),
+      ]);
+      expect(lines(grid)[0]?.[1]).toBe("Werft");
+      expect(lines(grid)[0]?.[4]).toBe(said);
+      expect(facts(beside())).toMatchObject({
+        실행자: "Werft",
+        결과: said,
+        이유: why,
+        "MCP 서버": "linear",
+      });
+    },
+  );
+
+  test("서버 이름이 없는 토큰 폐기는 상세에 서버 칸이 없다", async () => {
+    await show([
+      receipt({
+        action: "revoke_mcp_token",
+        actor: nobody,
+        automatic: true,
+        token_revocation: { server: null, outcome: "revoked" },
+      }),
+    ]);
+    const shown = facts(beside());
+    expect(shown).toMatchObject({ 실행자: "Werft", 결과: "폐기함" });
+    expect(shown).not.toHaveProperty("MCP 서버");
+  });
+
+  test("Git 동기화는 Werft가 한 일이고, 누가 했는지 모르는 기록은 알 수 없음이다", async () => {
+    const grid = await show([
+      receipt({ action: "register_extension", actor: nobody, automatic: true }),
+      receipt({ action: "register_extension", actor: nobody }),
+    ]);
+    expect(lines(grid).map((line) => line[1])).toEqual(["Werft", "알 수 없음"]);
+  });
+});
+
 describe("감사 기록의 상세", () => {
-  test("거절한 줄은 까닭, 어디서, 기록의 원래 이름을 보이고, 허용한 줄에는 까닭이 없다", async () => {
+  test("거절한 줄은 까닭, 접속 경로, 이벤트 이름을 보이고, 허용한 줄에는 까닭이 없다", async () => {
     const target = crypto.randomUUID();
     await show([
       row({
@@ -303,8 +541,8 @@ describe("감사 기록의 상세", () => {
     expect(denied).toMatchObject({
       대상: "Acme",
       결과: "거절",
-      어디서: "Slack",
-      "기록의 원래 이름": "member.manage",
+      "접속 경로": "Slack",
+      "이벤트 이름": "member.manage",
       "대상 ID": `workspace ${target}`,
       "요청 ID": "req-1",
     });
@@ -313,7 +551,7 @@ describe("감사 기록의 상세", () => {
 
     await show([row({})]);
     const allowed = facts(beside());
-    expect(allowed).toMatchObject({ 결과: "허용", 어디서: "웹 콘솔" });
+    expect(allowed).toMatchObject({ 결과: "허용", "접속 경로": "웹 콘솔" });
     expect(Object.keys(allowed)).not.toContain("거절한 까닭");
   });
 
@@ -410,7 +648,7 @@ describe("감사 기록의 상세", () => {
     const user = await setupUser();
     const withheld = within(grid).getAllByRole("row")[2] as HTMLElement;
     await user.click(within(withheld).getByRole("button"));
-    expect(facts(beside())["기록의 원래 이름"]).toBe("revoke_api_key");
+    expect(facts(beside())["이벤트 이름"]).toBe("revoke_api_key");
     expect(Object.keys(facts(beside()))).not.toContain("키를 폐기한 까닭");
   });
 
@@ -477,12 +715,12 @@ describe("감사 기록의 상세", () => {
   test("옆 칸은 첫 줄을 보이다가, 고른 줄로 바뀐다", () =>
     atWidth(1200, async () => {
       const grid = await show(pair());
-      expect(facts(beside())["기록의 원래 이름"]).toBe("member.manage");
+      expect(facts(beside())["이벤트 이름"]).toBe("member.manage");
       expect(facts(beside())["요청 ID"]).toBe("req-1");
       const user = await setupUser();
       const second = within(grid).getAllByRole("row")[2] as HTMLElement;
       await user.click(within(second).getByRole("button"));
-      expect(facts(beside())["기록의 원래 이름"]).toBe("workspace.manage");
+      expect(facts(beside())["이벤트 이름"]).toBe("workspace.manage");
       expect(facts(beside())["요청 ID"]).toBe("req-1바로 위 기록과 같은 요청");
       expect(second.getAttribute("aria-current")).toBe("true");
       expect(second.getAttribute("data-selected")).toBe("true");
@@ -498,7 +736,7 @@ describe("감사 기록의 상세", () => {
       const second = within(grid).getAllByRole("row")[2] as HTMLElement;
       await user.click(within(second).getAllByRole("cell")[3] as HTMLElement);
       const sheet = await screen.findByRole("dialog", { name: "기록 상세" });
-      expect(facts(sheet)["기록의 원래 이름"]).toBe("workspace.manage");
+      expect(facts(sheet)["이벤트 이름"]).toBe("workspace.manage");
       await user.click(within(sheet).getByRole("button", { name: "닫기" }));
       await waitFor(() =>
         expect(screen.queryByRole("dialog") === null).toBe(true),

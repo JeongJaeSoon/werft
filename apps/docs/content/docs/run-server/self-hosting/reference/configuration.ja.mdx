@@ -73,7 +73,7 @@ outcome: "入力形式と範囲と反映タイミングを調べる"
 | 保存データの整理: 削除せず数えるだけ（`CHECKPOINT_GC_DRY_RUN`） | `false` | `true`・`false` | `true` は削除せず対象のみ集計（[checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)） |
 | 状態の修復: 直さず記録だけする（`RECONCILER_DRY_RUN`） | `false` | `true`・`false` | `true` は DB 更新せずログのみ（[セッション復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)） |
 | 終了したセッションの Slack スレッドの接続を切る（`SLACK_ROLE_CLOSE_LINKS`） | `true` | `true`・`false` | `true` は自然に終わったセッションのスレッドの接続を切る。人が終了したセッションの接続は、この設定に関係なく切れる |
-| 監査記録のコピーをファイル保存先に置く（`audit_export_enabled`） | `false` | `true`・`false` | `true` なら監査行を checkpoint bucket にコピー（[監査記録のコピー](/run-server/self-hosting/reference/storage#감사-기록의-사본)）。object store をオフにした設置ではオンにできません |
+| 監査ログのコピー（`audit_export_enabled`） | `false` | `true`・`false` | セッションルールではなく**監査ログ > 記録の保管**で決めます。`true` なら監査行を checkpoint bucket にコピー（[監査記録のコピー](/run-server/self-hosting/reference/storage#감사-기록의-사본)）。object store をオフにした設置ではオンにできません |
 | 使っていないセッションの削除（`session_cleanup_after_days`、変更はプライマリオーナーのみ） | `0`（オフ） | `0`（オフ）または `30`–`3650` 日 | `7` 日前通知 → 非表示 → `7` 日後 purge（[未使用セッション整理](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)） |
 | 停止したセッションの作業領域の保持（`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`） | `86400`（`1` 日） | `0`–`315360000` 秒 | 経過後に scheduler が workspace 回収（[ストレージ](/run-server/self-hosting/reference/storage)） |
 | 一時停止したセッションの作業領域の保持（`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`） | `86400`（`1` 日） | `0`–`315360000` 秒 | 復元可能な `paused` セッションの workspace 回収 |
@@ -109,7 +109,7 @@ scheduler が worker コンテナを作るときに読みます。user、パス�
 | --- | --- | --- |
 | `WORKER_CPUS` | `1` | worker あたりの CPU 割当（`0.01` 以上） |
 | `WORKER_MEMORY_MB` | `4608` | worker 一つのメモリ（MiB、`512` MiB transcript 復元基準） |
-| `WORKER_PIDS_LIMIT` | `512` | worker 一つが起動できる PID の数 |
+| `WORKER_PIDS_LIMIT` | `512` | worker 一つが起動できる PID の数。worker ログの `worker.git.short_of_resources` で `processes_refused` が 1 以上なら、この値に達しているので上げる |
 | `EXECUTION_DOCKER_USER` | `1000:1000` | 数値 `uid[:gid]`（`0` 禁止、`/workspace` 所有者と一致） |
 | `EXECUTION_DOCKER_HOME_DIR` | `/home/worker` | tmpfs HOME の絶対パス |
 | `EXECUTION_DOCKER_WORKSPACE_DIR` | `/workspace` | セッション volume マウント先（worker へは `WORKER_WORKSPACE_DIR`） |

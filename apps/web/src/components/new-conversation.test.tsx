@@ -13,7 +13,7 @@ import { startShareScope } from "./new-conversation.tsx";
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const TEAM_HINT =
-  "이 에이전트의 담당 팀과 관리자가 봅니다. 말을 보탠 사람이 모두 담당 팀이나 관리자이면 MCP 서버를 에이전트 계정으로 부릅니다.";
+  "이 에이전트의 담당 팀과 추가된 팀의 사람들이 봅니다. 이 에이전트의 관리자와 오너도 봅니다. 말을 보탠 사람이 모두 여기에 들면 MCP 서버를 에이전트 계정으로 부릅니다.";
 const PRIVATE_HINT =
   "나만 봅니다. 내가 연결한 MCP 서버는 내 계정으로 부릅니다. 나중에 팀과 이어가려면 새 팀 세션을 엽니다.";
 

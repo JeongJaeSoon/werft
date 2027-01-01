@@ -6,7 +6,7 @@ import { type SQL, sql } from "drizzle-orm";
  * repository's, all but the userinfo, the query and the fragment. It is
  * written that way (receipt-writes.ts), and read that way wherever a receipt
  * leaves the database: `receiptResultShown` for the API, `receiptRowShown`
- * for the audit export.
+ * for the audit export. Of a person's mail address it keeps nothing.
  */
 
 type Kept = {
@@ -86,6 +86,11 @@ const KEPT: readonly Kept[] = [
   { ...REPOSITORY, field: "remote_url", operations: ["push"] },
 ];
 
+const MAIL_ADDRESS = {
+  operation: "connect_login_directory",
+  field: "account_email",
+};
+
 /** An MCP server's address as its receipts are written with it. */
 export function mcpAddressInReceipt(url: string) {
   const at = new URL(url);
@@ -102,6 +107,10 @@ export function receiptResultShown(row: {
   readonly result?: unknown;
 }): unknown {
   const result = row.result as Record<string, unknown> | null | undefined;
+  if (row.operation === MAIL_ADDRESS.operation && result) {
+    const { [MAIL_ADDRESS.field]: _, ...rest } = result;
+    return rest;
+  }
   const kept = KEPT.find(({ operations }) =>
     operations.some((operation) => operation === row.operation),
   );
@@ -127,5 +136,8 @@ export function receiptRowShown(): SQL {
     THEN jsonb_set(to_jsonb(t), ARRAY['result', ${field}::text],
       coalesce(to_jsonb(${shownInSql(address)}), 'null'::jsonb))`;
   });
-  return sql`CASE ${sql.join(cases, sql` `)} ELSE to_jsonb(t) END`;
+  return sql`CASE ${sql.join(cases, sql` `)}
+    WHEN t.operation = ${MAIL_ADDRESS.operation}
+    THEN to_jsonb(t) #- ARRAY['result', ${MAIL_ADDRESS.field}::text]
+    ELSE to_jsonb(t) END`;
 }

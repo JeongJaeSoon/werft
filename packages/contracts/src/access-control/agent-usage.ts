@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import {
+  agentActivationSchema,
   agentDescriptionSchema,
   agentSchema,
   agentSlugSchema,
@@ -10,6 +11,7 @@ import {
   agentReleaseIdSchema,
   opaqueCursorSchema,
   receiptIdSchema,
+  timestampSchema,
 } from "../shared/index.ts";
 import { TEAM_LIST_LIMIT, teamIdSchema, teamNameSchema } from "./teams.ts";
 
@@ -106,6 +108,34 @@ export const listUsableAgentsResponseSchema = z
   })
   .strict();
 
+/**
+ * The agent as anyone who may use it sees it over their own DM: who it is and
+ * whether it can answer now, and nothing of its settings.
+ */
+export const readDmAgentResponseSchema = agentSchema
+  .pick({
+    id: true,
+    name: true,
+    description: true,
+    character: true,
+    audience_teams: true,
+    status: true,
+    active_settings_id: true,
+    awaiting_budget: true,
+  })
+  .extend({
+    /** Null for the workspace's assistant, which no team manages. */
+    managing_team_name: agentSchema.shape.managing_team_name.nullable(),
+    activation: agentActivationSchema,
+    /** When it was stopped; who and why are for those who read the agent. */
+    emergency_stop: z
+      .object({ stopped_at: timestampSchema })
+      .strict()
+      .nullable(),
+  })
+  .strict();
+
+export type ReadDmAgentResponse = z.infer<typeof readDmAgentResponseSchema>;
 export type ListUsableAgentsQuery = z.infer<typeof listUsableAgentsQuerySchema>;
 export type UsableAgent = z.infer<typeof usableAgentSchema>;
 export type ListUsableAgentsResponse = z.infer<

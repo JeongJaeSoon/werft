@@ -445,15 +445,26 @@ If the Job does not finish within 240 seconds, the install or upgrade can fail. 
 
 ### Read the node port lines [#node-ports]
 
-Depending on the network plugin, a worker can reach its own node's address even with the worker NetworkPolicy in place. The Job in step 3 also tries the node's kubelet port `10250` and ssh port `22`, and leaves the result before the verdict line. It does not test other ports, and it has not been measured on EKS yet. **Read these lines even when the verdict is `isolated`.**
+Depending on the network plugin, a worker can reach its own node's address even with the worker NetworkPolicy in place. The Job in step 3 also tries the kubelet port `10250` and ssh port `22` at the node's IPv4 address, and leaves the result before the verdict line. It does not test the node's IPv6 addresses or other ports, and it has not been measured on EKS yet. For IPv6, check the [network plugin settings](#node-ipv6) below. **Read these lines even when the verdict is `isolated`.**
 
 | Line | Meaning | What to do |
 | --- | --- | --- |
 | `WARNING  node port <port> answers …` | A Pod with the worker labels connected to that port of its own node | Block the path from Pods to that port with the network plugin's host policy (where it has one) or the node's firewall. If you cannot, check that the kubelet's anonymous authentication is off and its authorization mode is not `AlwaysAllow`, and turn off the ssh server on nodes that do not need it |
-| `ok       node port <port> blocked (no answer)` | No answer within 5 seconds | Nothing |
+| `ok       node port <port> blocked (no answer)` | No answer within 5 seconds at the node's IPv4 address | Check the [network plugin settings](#node-ipv6) |
 | `UNKNOWN  node port <port> was not determined: …` | Not determined. It does not mean blocked. | If the check ended early, fix the `unproven` row of the verdict table first. Otherwise check on the node whether anything listens on that port, and check your network policy |
 
 If you cannot read the log, run the step 4 command again with the same `VERSION`. The Job is created anew on every install and upgrade.
+
+#### IPv6 settings of the network plugin [#node-ipv6]
+
+Check the setting of your network plugin so that the worker NetworkPolicy also applies to the node's IPv6 addresses. Check it even if the cluster uses IPv4 only.
+
+| Network plugin | Setting | Before you change it |
+| --- | --- | --- |
+| Calico | However you installed it, first look at the environment variable `FELIX_IPV6SUPPORT` of the `calico-node` DaemonSet. If it has a value, [that value takes precedence over the other settings](https://docs.tigera.io/calico/latest/reference/felix/configuration). Only if it has none, check that `ipv6Support` in [FelixConfiguration](https://docs.tigera.io/calico/latest/reference/resources/felixconfig) is not `false`.<br />**If you installed it from the manifest**, set this environment variable to `true`.<br />**If you installed it with the operator**, the operator manages this environment variable. Setting `calicoNetwork.nodeAddressAutodetectionV6` in [`Installation`](https://docs.tigera.io/calico/latest/reference/installation/api) makes it `true`. Werft has not measured what else this field affects on a cluster that uses IPv4 only | Check whether the node gets its IPv6 routes from router advertisements. It does if a line of `ip -6 route show default` on the node has `proto ra`. Turning the setting on can make the node lose those routes, so check the effect first |
+| Amazon VPC CNI on EKS (IPv4 cluster) | Set `DISABLE_POD_V6`, described in [AWS's VPC CNI documentation](https://github.com/aws/amazon-vpc-cni-k8s#disable_pod_v6-v1150), to `true`. It is available from `v1.15.0`. **Werft has not measured the effect of this setting on EKS** | IPv6 is turned off in every new Pod of the cluster. Check whether any Pod uses IPv6 |
+
+Plugins not listed here have not been measured. Check in the plugin's documentation whether NetworkPolicy also applies to IPv6.
 
 ## Troubleshooting [#자주-막히는-곳]
 

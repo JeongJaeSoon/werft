@@ -125,6 +125,7 @@ export {
 } from "./row-list.tsx";
 export { SearchInput, type SearchInputProps } from "./search-input.tsx";
 export {
+  PressedLabel,
   SegmentedControl,
   SegmentedControlItem,
   type SegmentedControlItemProps,

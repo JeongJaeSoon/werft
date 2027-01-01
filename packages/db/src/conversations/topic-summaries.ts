@@ -311,3 +311,22 @@ export async function dropTopicSummariesOfTopics(
         ON src.message_id = mt.message_id
       WHERE mt.topic_id IN (${topics}))`);
 }
+
+/** Removes each stretch of the talks `topics` are of made of one of `messages`. */
+export async function dropTopicSummariesOfMessages(
+  tx: Database,
+  topics: SQL,
+  messages: SQL,
+): Promise<void> {
+  // For what `dropTopicSummariesOfTopics` waits for.
+  await tx.execute(sql`
+    SELECT tp.id FROM conversation_topics tp
+    WHERE tp.floor AND tp.conversation_id IN (
+      SELECT th.conversation_id FROM conversation_topics th
+      WHERE th.id IN (${topics}))
+    ORDER BY tp.id FOR UPDATE`);
+  await tx.execute(sql`
+    DELETE FROM conversation_topic_summaries ts WHERE ts.id IN (
+      SELECT src.summary_id FROM conversation_topic_summary_sources src
+      WHERE src.message_id IN (${messages}))`);
+}

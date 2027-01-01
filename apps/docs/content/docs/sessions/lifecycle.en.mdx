@@ -173,7 +173,8 @@ When the worker goes away or storage does not answer, the turn ends as `failed` 
   Files in the home folder and `/tmp`, running programs, and changes made after the last checkpoint do not come back. Keep files in the working folder, and push important work.
 </Callout>
 
-- **What comes back**: commits and branches the session made, uncommitted changes, stashes and untracked files. Files that `.gitignore` leaves out and untracked symbolic links do not.
+- **What comes back**: commits and branches the session made, uncommitted changes, stashes and untracked files. Files that `.gitignore` leaves out and untracked symbolic links do not. In a session that attached a repository midway, a file only marked with `git add -N` comes back untracked, with its contents unchanged.
+- **Ignore rules in a session that attached a repository midway**: a new file that an ignore rule such as `.gitignore` starts to match after the repository was attached is not saved, so it is missing when the session goes on. Moving to a branch that ignores it does the same. A file that was saved once before the attach and already matched an ignore rule when the repository was attached is still saved. Commit a file you need to keep, or give it a name that is not ignored.
 - **The repositories must be readable.** History is not saved but downloaded again, so when the agent cannot read even one of them, the session stops and says so. The saved work stays.
 - **When a force push removed commits from the remote**, the session's commits are moved onto the current branch. Their IDs change and signatures are lost. After a conflict, commits on other branches and stashes may not come back.
 - **Work inside a submodule** is saved only once it is pushed as a branch or tag in that submodule too. Uncommitted changes, commits missing from its remote, a newly added submodule, or a repository cloned separately in the working folder stop the save, and the session screen and thread say which.
@@ -335,7 +336,7 @@ Reference: [`GET /v1/usage/summary`](/reference/http-api/limits-and-receipts/get
 
 When an address that is not on the allow list is blocked, the session log records `Blocked destination: api.example.com:443 (not on the allow list)`. Read these with `GET /v1/sessions/{id}/egress-denials`. Owners, agent managers and team members can read them, and each read is recorded in the audit log.
 
-Only `host:port` is kept, not the path or the body. These records are not deleted when the audit retention period passes. [Check refused addresses](/agents/network-access#check-refused-addresses) explains the reasons.
+Only `host:port` is kept, not the path or the body. These records are not deleted when the audit log's shown period ends. [Check refused addresses](/agents/network-access#check-refused-addresses) explains the reasons.
 
 ## Read next
 

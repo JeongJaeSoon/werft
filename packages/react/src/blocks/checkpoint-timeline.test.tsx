@@ -67,6 +67,7 @@ function renderTimeline(
   pages: Record<string, ListSessionCheckpointsResponse>,
   options: {
     repository?: boolean;
+    attached?: string[];
     turns?: string[];
     /** Holds every request for a cursor until this promise settles. */
     hold?: Promise<void>;
@@ -92,6 +93,10 @@ function renderTimeline(
   const session = {
     id: sessionId,
     repository: options.repository === false ? null : { full_name: "o/r" },
+    attached_repositories: options.attached?.map((id) => ({
+      id,
+      full_name: `o/${id}`,
+    })),
   } as unknown as SessionDetail;
   const view = render(
     <QueryClientProvider
@@ -292,6 +297,35 @@ describe("저장소 없는 세션", () => {
       "저장소 없는 세션은 바뀐 파일을 세지 않습니다.",
     );
     expect(view.container.textContent).not.toContain("세지 못했습니다");
+  });
+
+  test("저장소를 붙인 세션은 안내 칸이 없고, 센 줄에는 수가, 못 센 줄에는 못 셌다고 나온다", async () => {
+    const { view, rows } = renderTimeline(
+      {
+        "": page([
+          checkpoint(2, { changes: changes([file("a.ts")]) }),
+          checkpoint(1),
+        ]),
+      },
+      { repository: false, attached: ["app"] },
+    );
+    await waitFor(() => expect(rows().length).toBe(2));
+    expect(view.container.textContent).not.toContain(
+      "저장소 없는 세션은 바뀐 파일을 세지 않습니다.",
+    );
+    expect(rows()[0]?.textContent).toContain("파일 1개");
+    expect(rows()[1]?.textContent).toContain("바뀐 파일을 세지 못했습니다");
+  });
+
+  test("붙인 저장소만 있고 아직 센 줄이 없어도 안내 칸이 없다", async () => {
+    const { view, rows } = renderTimeline(
+      { "": page([checkpoint(1)]) },
+      { repository: false, attached: ["app"] },
+    );
+    await waitFor(() => expect(rows().length).toBe(1));
+    expect(view.container.textContent).not.toContain(
+      "저장소 없는 세션은 바뀐 파일을 세지 않습니다.",
+    );
   });
 
   test("저장소가 있으면 안내 칸이 없다", async () => {

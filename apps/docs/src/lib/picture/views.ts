@@ -218,9 +218,9 @@ export const VIEWS = {
           ja: "worker を用意する",
         },
         text: {
-          ko: "스케줄러가 실행 격리 수준을 정하고 세션에 worker 하나를 띄운다.",
-          en: "The scheduler settles the execution isolation level and starts one worker for the session.",
-          ja: "スケジューラーが実行の分離レベルを決め、セッションに worker を1つ起動します。",
+          ko: "스케줄러가 격리 수준을 정하고 세션에 worker 하나를 띄운다.",
+          en: "The scheduler settles the isolation level and starts one worker for the session.",
+          ja: "スケジューラーが分離レベルを決め、セッションに worker を1つ起動します。",
         },
         wires: [8],
       },
@@ -371,9 +371,9 @@ export const VIEWS = {
       {
         title: { ko: "작업 공간", en: "Workspace", ja: "作業スペース" },
         text: {
-          ko: "세션마다 worker 하나가 뜬다. 실행 격리 수준은 가벼움, 표준(gVisor), 전용 VM(Kata) 가운데 고른다.",
-          en: "Each session gets one worker. The execution isolation level is Light, Standard (gVisor) or Dedicated VM (Kata).",
-          ja: "セッションごとに worker が1つ起動します。実行の分離レベルは軽量、標準（gVisor）、専用VM（Kata）から選びます。",
+          ko: "세션마다 worker 하나가 뜬다. 격리 수준은 가벼움, 표준(gVisor), 전용 VM(Kata) 가운데 고른다.",
+          en: "Each session gets one worker. The isolation level is Light, Standard (gVisor) or Dedicated VM (Kata).",
+          ja: "セッションごとに worker が1つ起動します。分離レベルは軽量、標準（gVisor）、専用VM（Kata）から選びます。",
         },
         wires: [8, 11, 12],
       },

@@ -5,6 +5,7 @@ import type {
   SpecSource,
 } from "@werft-ai/contracts";
 import type {
+  ManagingChannels,
   ReadingPolicy,
   SessionPlaceOf,
   SessionToolsGate,
@@ -70,6 +71,8 @@ export type SessionServiceDeps = {
   // Names the Slack channel a session or turn started in, for the caller;
   // absent, `slack_channel` stays null.
   slackChannels?: SessionStartChannels;
+  // The same for a team's channel; absent, its receipt says none.
+  managingChannels?: ManagingChannels;
   callerLimits?: CallerLimitGate;
   // Whether a worker image the scheduler would launch the session's spec on
   // is listed (`launchableImagesFor`); absent, every spec has one.

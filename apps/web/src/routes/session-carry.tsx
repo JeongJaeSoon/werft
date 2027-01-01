@@ -32,11 +32,13 @@ import {
   CHAT_FRAME,
   CHAT_LAYOUT,
   CHAT_PANEL,
+  CHAT_SCROLL,
   Composer,
 } from "@werft-ai/react/components";
 import {
   Button,
   ChatHead,
+  cn,
   DetailLayout,
   DetailPanel,
   DetailPanelRoot,
@@ -532,7 +534,10 @@ function NewCarried({
         onScroll={(event) => setUnder(event.currentTarget.scrollTop > 0)}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: a keyboard needs a stop to scroll it
         tabIndex={0}
-        className="relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-y-auto pb-2 md:pt-6"
+        className={cn(
+          "relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-y-auto pb-2 md:pt-6",
+          CHAT_SCROLL,
+        )}
       >
         {phone ? head : null}
         {carried.data === undefined && carried.error ? (

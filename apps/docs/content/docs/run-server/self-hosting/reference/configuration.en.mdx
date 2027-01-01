@@ -73,7 +73,7 @@ An owner sets these in the console under **Workspace settings > Runtime > Sessio
 | Saved copy cleanup: count without deleting (`CHECKPOINT_GC_DRY_RUN`) | `false` | `true`, `false` | `true` counts without deleting ([Checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)) |
 | State repair: log without fixing (`RECONCILER_DRY_RUN`) | `false` | `true`, `false` | `true` logs actions without DB writes ([Session recovery](/run-server/self-hosting/recover#1-멈춘-세션-복구)) |
 | Unlink Slack threads of closed sessions (`SLACK_ROLE_CLOSE_LINKS`) | `true` | `true`, `false` | `true` unlinks the threads of sessions that ended on their own. A session a person ended is unlinked whatever this is set to |
-| Keep a copy of the audit log in file storage (`audit_export_enabled`) | `false` | `true`, `false` | `true` copies audit rows to the checkpoint bucket ([Copy of the audit log](/run-server/self-hosting/reference/storage#감사-기록의-사본)). Cannot be turned on with the object store off |
+| Audit log copy (`audit_export_enabled`) | `false` | `true`, `false` | Set under **Audit log > Record keeping**, not in the session rules. `true` copies audit rows to the checkpoint bucket ([Copy of the audit log](/run-server/self-hosting/reference/storage#감사-기록의-사본)). Cannot be turned on with the object store off |
 | Delete unused sessions (`session_cleanup_after_days`, only the primary owner changes it) | `0` (off) | `0` (off) or `30`–`3650` days | Notifies `7`d early → hides → purges `7`d later ([Unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)) |
 | Keep a stopped session's workspace (`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`) | `86400` (`1`d) | `0`–`315360000`s | Scheduler reclaims workspace after expiry ([Storage](/run-server/self-hosting/reference/storage)) |
 | Keep a paused session's workspace (`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`) | `86400` (`1`d) | `0`–`315360000`s | Reclaims restorable `paused` session workspace |
@@ -109,7 +109,7 @@ The scheduler reads these when it creates worker containers. Changing the user, 
 | --- | --- | --- |
 | `WORKER_CPUS` | `1` | CPU share per worker (`>= 0.01`) |
 | `WORKER_MEMORY_MB` | `4608` | Memory of one worker (MiB, sized for `512` MiB transcript resume) |
-| `WORKER_PIDS_LIMIT` | `512` | Number of PIDs one worker may start |
+| `WORKER_PIDS_LIMIT` | `512` | Number of PIDs one worker may start. Raise it when `processes_refused` is 1 or more in a `worker.git.short_of_resources` line of the worker log, which means this number was reached |
 | `EXECUTION_DOCKER_USER` | `1000:1000` | Numeric `uid[:gid]` (`0` rejected; must match `/workspace` owner) |
 | `EXECUTION_DOCKER_HOME_DIR` | `/home/worker` | tmpfs HOME absolute path |
 | `EXECUTION_DOCKER_WORKSPACE_DIR` | `/workspace` | Session volume mount path (passed as `WORKER_WORKSPACE_DIR`) |

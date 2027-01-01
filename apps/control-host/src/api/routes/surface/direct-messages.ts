@@ -7,6 +7,7 @@ import {
   listDmThreadsResponseSchema,
   listDmTopicsQuerySchema,
   listDmTopicsResponseSchema,
+  readDmAgentResponseSchema,
   readDmTalkQuerySchema,
   readDmTalkResponseSchema,
   readDmTopicQuerySchema,
@@ -20,6 +21,12 @@ export function registerDirectMessageRoutes(
   router: ApiRouter,
   service: DirectMessageReadService,
 ) {
+  apiRoute(router, "readDmAgent", async (context) => {
+    const params = requireParams(context, agentIdParamsSchema);
+    const agent = await service.readAgent(context.get("caller"), params.id);
+    return jsonWithSchema(context, readDmAgentResponseSchema, agent);
+  });
+
   apiRoute(router, "readDmTalk", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
     const query = requireQuery(context, readDmTalkQuerySchema);

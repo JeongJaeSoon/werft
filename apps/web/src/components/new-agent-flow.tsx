@@ -41,6 +41,7 @@ import {
   FieldLabel,
   Input,
   KeyValueList,
+  ModelMark,
   NativeSelect,
   NativeSelectOption,
   RefusalNote,
@@ -1399,7 +1400,15 @@ function AgentSummary({
             </Text>
           ),
         },
-        { label: t("agentCard.model"), value: model },
+        {
+          label: t("agentCard.model"),
+          value: (
+            <span className="inline-flex min-w-0 items-center gap-2">
+              <ModelMark model={model} />
+              <span className="min-w-0 wrap-anywhere">{model}</span>
+            </span>
+          ),
+        },
         {
           label: t("agents.summary.state"),
           value: t(published ? "agents.state.published" : "agents.state.draft"),

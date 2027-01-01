@@ -64,9 +64,9 @@ const words = {
     ja: "worker がファイルを開いたり通信したりすると、OS の中核であるカーネルにリクエストが送られます。レベルを選んで違いを確認します。",
   },
   group: {
-    ko: "실행 격리 수준",
-    en: "Execution isolation level",
-    ja: "実行の分離レベル",
+    ko: "격리 수준",
+    en: "Isolation level",
+    ja: "分離レベル",
   },
   foot: {
     ko: "Kubernetes에 설치했을 때의 그림이다. 단일 서버 설치에서는 표준을 골라도 가벼움으로 실행한다.",

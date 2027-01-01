@@ -23,6 +23,7 @@ import {
   readGitBundleHeader,
 } from "@werft-ai/runtime-core";
 import { isolatedGit } from "@werft-ai/testkit/git";
+import { LARGE_NEW_FILE_BYTES } from "./new-files.ts";
 import {
   GitOutputLimitError,
   GitResourceLimitError,
@@ -30,12 +31,12 @@ import {
   runGitBytes,
 } from "./workspace.ts";
 import {
+  CHECKPOINT_GIT_CONFIG,
   CHECKPOINT_HEAD_REF,
   CHECKPOINT_INSTRUCTIONS_REF,
   CHECKPOINT_WORKTREE_REF,
   captureWorkspace,
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
-  LARGE_NEW_FILE_BYTES,
   type WorkspaceCapture,
   workspaceFingerprint,
   workspaceRefusal,
@@ -1809,6 +1810,37 @@ describe("runGitBytes", () => {
             options({ limits: { ...roomy, memoryBytes: 128 * 1024 * 1024 } }),
           ),
         ).rejects.toBeInstanceOf(GitResourceLimitError);
+      },
+      30_000,
+    );
+
+    test.skipIf(!linux)(
+      "a checkpoint's git gets through an index of 10,000 files where the threads for it would not fit",
+      async () => {
+        await commitFiles({ "a.txt": "a\n" });
+        const blob = (await git(root, "rev-parse", "HEAD:a.txt")).trim();
+        const run = async (args: string[], input = "") => {
+          const { code, stderr } = await runGitBytes(
+            args,
+            options({
+              extra: { config: CHECKPOINT_GIT_CONFIG },
+              input,
+              limits: { ...roomy, memoryBytes: 128 * 1024 * 1024 },
+            }),
+          );
+          expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
+        };
+        await run(
+          ["update-index", "--index-info"],
+          Array.from(
+            { length: 10_000 },
+            (_, at) => `100644 ${blob}\tmany/${at}.txt\n`,
+          ).join(""),
+        );
+        await git(root, "commit", "--quiet", "-m", "many");
+
+        await run(["read-tree", "--reset", "-u", "HEAD"]);
+        await run(["reset", "--quiet", "--mixed", "--intent-to-add", "HEAD"]);
       },
       30_000,
     );

@@ -15,16 +15,18 @@ import {
   Button,
   ConfirmDialog,
   Page,
+  PHONE_QUERY,
   RefusalNote,
+  RowMenu,
+  RowMenuItem,
   Skeleton,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
-  Text,
+  useMediaQuery,
 } from "@werft-ai/ui";
-import { ArrowDownToLine, ArrowUpFromLine } from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { meQuery, workspacePermissionsQuery } from "../../api/queries.ts";
 import { useHasPermission } from "../../auth/guard.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
@@ -40,7 +42,7 @@ import { useI18n } from "../../i18n/i18n.tsx";
 import { MemberAccess, PermissionMatrix } from "./access.tsx";
 import { Assignments } from "./assignments.tsx";
 import { ExportDialog, ImportDialog } from "./documents.tsx";
-import type { Pick } from "./entry.tsx";
+import { Back, type Pick } from "./entry.tsx";
 import { failureText } from "./names.tsx";
 import { Review } from "./review.tsx";
 import { Roles } from "./roles.tsx";
@@ -91,10 +93,9 @@ const shownTeams = (data: WorkspacePermissions, policy: PermissionPolicy) =>
   );
 
 const tabs = [
-  ["matrix", "permissions.matrix"],
   ["edit", "permissions.edit"],
-  ["assign", "permissions.assign"],
-  ["effective", "permissions.effective"],
+  ["user", "permissions.targets.user"],
+  ["team", "permissions.targets.team"],
 ] as const;
 
 function Editor({
@@ -106,16 +107,30 @@ function Editor({
   readonly failure: ReactNode;
 }) {
   const { t } = useI18n();
+  const phone = useMediaQuery(PHONE_QUERY, false);
   const { client } = useWerft();
   const cache = useQueryClient();
   const notify = useNotify();
-  const importOff = useId();
   // "roles:…", or the assigned "user:…" and "team:…".
   const opened = useOpened("entry");
   const [kind, id] = opened.id?.split(/:(.*)/s) ?? [];
   const [tab, setTab] = useState(
-    kind === undefined ? "matrix" : kind === "roles" ? "edit" : "assign",
+    kind === "user" || kind === "team" ? kind : "edit",
   );
+  /** Every role's permissions, open in the roles tab's place. */
+  const [whole, setWhole] = useState(false);
+  /** Whose effective permissions are open in the members tab's place. */
+  const [person, setPerson] = useState<string | null>(null);
+  function go(next: string) {
+    setTab(next);
+    setWhole(false);
+    setPerson(null);
+  }
+  function back() {
+    setWhole(false);
+    setPerson(null);
+    activeTabOf(tabList)?.focus();
+  }
   const definition: Pick = {
     id: kind === "roles" ? id : undefined,
     open: opened.open,
@@ -136,8 +151,7 @@ function Editor({
   } | null>(null);
   const [exporting, setExporting] = useState(false);
   const [resetting, setResetting] = useState(false);
-  const importButton = useRef<HTMLButtonElement>(null);
-  const exportButton = useRef<HTMLButtonElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const reviewTitle = useRef<HTMLHeadingElement>(null);
   const tabList = useActiveTabInView(tab);
   const problem = useRef<HTMLDivElement>(null);
@@ -220,47 +234,39 @@ function Editor({
     if (nameless) {
       setAttempt(attempt + 1);
       setDefinition({ id: nameless.id, open: true });
-      setTab("edit");
+      go("edit");
       return;
     }
     review.mutate({ revision: held, document: policy });
   }
   const props = { data, policy, update };
+  const files = (
+    <RowMenu label={t("permissions.files")}>
+      {(close) => (
+        <>
+          <RowMenuItem
+            onSelect={() => {
+              menuButton.current = close();
+              setExporting(true);
+            }}
+          >
+            {t("permissions.export")}
+          </RowMenuItem>
+          <RowMenuItem
+            reason={draft ? t("permissions.importOff") : undefined}
+            onSelect={() => {
+              menuButton.current = close();
+              setImported({ revision: data.revision, text: "" });
+            }}
+          >
+            {t("permissions.import")}
+          </RowMenuItem>
+        </>
+      )}
+    </RowMenu>
+  );
   return (
-    <Page
-      title={t("menu.roles")}
-      actions={
-        preview ? null : (
-          <>
-            {draft ? (
-              <Text as="span" id={importOff} variant="sub">
-                {t("permissions.importOff")}
-              </Text>
-            ) : null}
-            <Button
-              ref={exportButton}
-              type="button"
-              variant="outline"
-              onClick={() => setExporting(true)}
-            >
-              <ArrowDownToLine aria-hidden="true" />
-              {t("permissions.export")}
-            </Button>
-            <Button
-              ref={importButton}
-              type="button"
-              variant="outline"
-              disabled={!!draft}
-              aria-describedby={draft ? importOff : undefined}
-              onClick={() => setImported({ revision: data.revision, text: "" })}
-            >
-              <ArrowUpFromLine aria-hidden="true" />
-              {t("permissions.import")}
-            </Button>
-          </>
-        )
-      }
-    >
+    <Page title={t("menu.roles")} actions={preview || phone ? null : files}>
       <ConfirmDialog
         open={leaving.status === "blocked"}
         onOpenChange={(open) => {
@@ -285,7 +291,7 @@ function Editor({
           setResetting(false);
           reset();
         }}
-        fallbackFocus={() => importButton.current}
+        fallbackFocus={() => activeTabOf(tabList)}
       />
       <ImportDialog
         open={!!imported && !stale}
@@ -294,7 +300,7 @@ function Editor({
           setImported(null);
           review.reset();
         }}
-        opener={importButton.current}
+        opener={menuButton.current}
         text={imported?.text ?? ""}
         onText={(text) => {
           // A file may finish reading after the dialog closed.
@@ -310,7 +316,7 @@ function Editor({
       <ExportDialog
         open={exporting}
         onOpenChange={setExporting}
-        opener={exportButton.current}
+        opener={menuButton.current}
       />
       {failure}
       {stale ? (
@@ -345,32 +351,70 @@ function Editor({
           ) : (
             <Tabs
               value={tab}
-              onValueChange={setTab}
+              onValueChange={go}
               className="gap-(--werft-space-tab-gap)"
             >
-              <TabsList ref={tabList} variant="line" className={TAB_ROW}>
-                {tabs.map(([id, label]) => (
-                  <TabsTrigger key={id} value={id}>
-                    {t(label)}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-              <TabsContent value="matrix">
-                <PermissionMatrix matrix={data.matrix} />
-              </TabsContent>
+              {/* A phone's title is in the bar above, so the menu would stand
+                  alone in a line of its own over the tabs. */}
+              <div className="relative flex flex-col">
+                <TabsList ref={tabList} variant="line" className={TAB_ROW}>
+                  {tabs.map(([id, label]) => (
+                    // A tab of one letter would take a finger's room from the next.
+                    <TabsTrigger key={id} value={id} className="max-lg:min-w-6">
+                      {t(label)}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+                {phone ? (
+                  <div className="absolute inset-y-0 right-0 flex items-center">
+                    {files}
+                  </div>
+                ) : null}
+              </div>
               <TabsContent value="edit">
-                <Roles
+                {whole ? (
+                  <Back to={t("permissions.edit")} onBack={back}>
+                    <PermissionMatrix matrix={data.matrix} />
+                  </Back>
+                ) : (
+                  <Roles
+                    {...props}
+                    picked={definition}
+                    onPick={setDefinition}
+                    onWhole={() => setWhole(true)}
+                    attempt={attempt}
+                  />
+                )}
+              </TabsContent>
+              <TabsContent value="user">
+                {person ? (
+                  <Back to={t("permissions.targets.user")} onBack={back}>
+                    <MemberAccess
+                      data={data}
+                      personId={person}
+                      unsaved={draft !== null}
+                    />
+                  </Back>
+                ) : (
+                  <Assignments
+                    {...props}
+                    of="user"
+                    picked={opened}
+                    onPick={setAssigned}
+                    onAccess={(id) => {
+                      opened.setOpen(false);
+                      setPerson(id);
+                    }}
+                  />
+                )}
+              </TabsContent>
+              <TabsContent value="team">
+                <Assignments
                   {...props}
-                  picked={definition}
-                  onPick={setDefinition}
-                  attempt={attempt}
+                  of="team"
+                  picked={opened}
+                  onPick={setAssigned}
                 />
-              </TabsContent>
-              <TabsContent value="assign">
-                <Assignments {...props} picked={opened} onPick={setAssigned} />
-              </TabsContent>
-              <TabsContent value="effective">
-                <MemberAccess data={data} />
               </TabsContent>
             </Tabs>
           )}
