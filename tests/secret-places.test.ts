@@ -207,6 +207,10 @@ const PLACES: Readonly<Record<string, Place>> = {
     3,
     "the pass a channel search is made with",
   ),
+  "packages/platform/src/secrets/slack-view-seals.ts": at(
+    1,
+    "the signature on what a window in Slack notes",
+  ),
   "packages/platform/src/extensions/api-connections/stand-in.ts": at(
     1,
     "the stand-in a session has for an API connection's secret",

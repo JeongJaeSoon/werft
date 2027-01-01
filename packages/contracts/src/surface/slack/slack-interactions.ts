@@ -353,6 +353,7 @@ export const slackViewSubmissionPayloadSchema = z.looseObject({
   user: z.looseObject({ id: slackId }),
   trigger_id: z.string().max(256).default(""),
   view: z.looseObject({
+    id: z.string().min(1).max(64),
     callback_id: z.string().max(255),
     private_metadata: z.string().max(3000),
     state: z.looseObject({
@@ -380,11 +381,17 @@ export const slackInteractionsParamsSchema = z
 /**
  * `ok`: a button press, whose answer Slack ignores. `clear`: the modal was
  * taken and closes. `errors`: the modal stays open with these messages
- * under the named blocks.
+ * under the named blocks. `update`: the modal stays open as this one.
  */
 export const slackInteractionResponseSchema = z.union([
   z.object({ ok: z.literal(true) }).strict(),
   z.object({ response_action: z.literal("clear") }).strict(),
+  z
+    .object({
+      response_action: z.literal("update"),
+      view: z.record(z.string(), z.unknown()),
+    })
+    .strict(),
   z
     .object({
       response_action: z.literal("errors"),

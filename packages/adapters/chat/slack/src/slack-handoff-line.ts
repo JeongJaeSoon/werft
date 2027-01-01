@@ -22,7 +22,7 @@ import type { SlackBotApi } from "./slack-config-api.ts";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
 import { sessionUrl } from "./slack-outbox-render.ts";
 import { isSafeLink } from "./slack-presentation.ts";
-import type { PressApp, PressHost } from "./slack-press-host.ts";
+import type { OpenWindow, PressApp, PressHost } from "./slack-press-host.ts";
 import { button, escapeMrkdwn, plain } from "./slack-prompts.ts";
 
 /** The most tasks one plan block takes. */
@@ -302,13 +302,9 @@ export function createHandoffPress(
   host: PressHost,
   deps: {
     handoffs?: HandoffViewer;
-    slack: Required<Pick<SlackBotApi, "openView" | "updateView">>;
+    slack: Required<Pick<SlackBotApi, "updateView">>;
     connectUrl: string;
-    channelLeftFor(
-      agentId: string,
-      app: PressApp,
-      input: { teamId: string; channelId: string },
-    ): Promise<boolean>;
+    openWindow: OpenWindow;
   },
 ) {
   return async function pressHandoff(
@@ -329,18 +325,15 @@ export function createHandoffPress(
       channelId: payload.channel.id,
       threadTs: payload.message.thread_ts ?? payload.message.ts,
     };
-    if (await deps.channelLeftFor(agentId, app, input)) {
-      return host.ok("refused:channel_left");
-    }
-    const botToken = await host.botToken(app.workspaceId, app.slackAppId);
-    if (botToken === null) return host.ok("refused:no_bot_token");
     // The trigger lasts three seconds: no language is read before it opens.
-    const { viewId } = await deps.slack.openView(botToken, {
+    const opened = await deps.openWindow(agentId, app, input, {
       triggerId: payload.trigger_id,
       view: windowOf(DEFAULT_USER_LOCALE, [
         section(SLACK_HANDOFF_MESSAGES[DEFAULT_USER_LOCALE].loading),
       ]),
     });
+    if (typeof opened === "string") return host.ok(opened);
+    const { viewId, botToken } = opened;
     host.defer(async () => {
       const locale = await host.localeOf(agentId, app, input);
       const words = SLACK_HANDOFF_MESSAGES[locale];

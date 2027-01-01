@@ -48,6 +48,7 @@ import {
 } from "@werft-ai/db";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { makeFixtureRelease, TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
+import { testBox } from "@werft-ai/db/testing/web-address-key";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   type AgentRecord,
@@ -58,6 +59,7 @@ import {
   type SecretStore,
   type SessionService,
   SessionServiceError,
+  slackViewSeals,
 } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import {
@@ -575,6 +577,7 @@ export function wiredProposalPresses(
         };
       },
     } as unknown as SlackInteractionsStageDeps["botApi"],
+    viewSeals: slackViewSeals(testBox),
     answerPress: async () => {},
     authorization: {
       authorize: async (
@@ -686,7 +689,12 @@ export function wiredProposalPresses(
       api_app_id: stage.appId,
       team: { id: TEAM },
       user: { id: slackUserId },
-      view: { callback_id, private_metadata, state: { values: {} } },
+      view: {
+        id: "V0WINDOW",
+        callback_id,
+        private_metadata,
+        state: { values: {} },
+      },
     });
   }
 

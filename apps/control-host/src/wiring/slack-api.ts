@@ -67,6 +67,7 @@ import {
   SessionServiceError,
   type SessionStartChannels,
   type SessionToolsGate,
+  type SlackViewSeals,
   type SurfaceAppApprovalStore,
   type SurfaceAppStore,
   type SurfaceBindingReads,
@@ -853,6 +854,8 @@ export interface SlackInteractionsStageDeps {
   signingSecrets: SlackServicesStage["signingSecrets"];
   gate: Param<typeof createSlackInteractionService>["gate"];
   botApi: SlackBotStage["api"];
+  /** Signs what a window notes, and reads only what it signed. */
+  viewSeals: SlackViewSeals;
   /** Answers whoever pressed on something, seen by them alone. */
   answerPress: ReturnType<typeof createSlackPressAnswer>;
   authorization: Param<typeof createSlackInteractionService>["authorization"];
@@ -933,6 +936,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     },
     answerPress: deps.answerPress,
     threadSessions: createPostgresThreadPersonalSessionStore(deps.db),
+    viewSeals: deps.viewSeals,
     mcpAsks: {
       store: createPostgresMcpAccountAskStore(deps.db),
       carryOut: wireOwnAccountWork({ ...deps, links }),
