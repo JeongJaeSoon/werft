@@ -495,6 +495,8 @@ const ADDED: Readonly<Record<string, string>> = {
   EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE: DOCKER_SESSIONS,
   EXECUTION_K8S_WORKER_MEMORY_REQUEST_MB:
     "an installation setting, not a behavior switch: the chart's `worker.memoryRequestMb` value reaches the scheduler Pod through it, by the path WORKER_MEMORY_MB takes, because how much of a node a worker Pod reserves is the cluster operator's install-time sizing and is read before any setting is. Only the chart sets it",
+  EXECUTION_K8S_WORKER_NAMESPACES:
+    "a fact of the deployment, not a behavior switch: the namespaces the chart's worker Pods run in, which the api holds a worker's own token to before it can read a setting. No operator sets it",
   EXECUTION_K8S_WORKER_PRIORITY_CLASS_BACKGROUND:
     "an installation setting, not a behavior switch: the name of the PriorityClass the chart's `worker.priorityClasses` creates reaches the scheduler Pod through it, by the path EXECUTION_K8S_WORKER_RUNTIME_CLASS takes, because a cluster-scoped object is the cluster operator's install-time choice and is read before any setting is. Only the chart sets it",
   EXECUTION_K8S_WORKER_PRIORITY_CLASS_PERSON:
@@ -543,6 +545,7 @@ const INDEXES_BY_NAME: Readonly<Record<string, number>> = {
   "apps/egress-proxy/src/config.ts": 2,
   "apps/worker/src/conversation/config.ts": 1,
   "apps/worker/src/git-environment.ts": 5,
+  "apps/worker/src/launch-proof.ts": 1,
   "packages/adapters/execution/kubernetes/src/config.ts": 2,
   "packages/adapters/execution/local-docker/src/config.ts": 1,
   "packages/adapters/runtimes/claude/src/profile.ts": 2,
