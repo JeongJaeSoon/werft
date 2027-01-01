@@ -86,7 +86,7 @@ import {
   toldMeanwhile,
   triesOf,
   upIn,
-} from "../testing/slack-mention-turns.ts";
+} from "./test-support/slack-mention-turns.ts";
 import {
   adminless,
   agentInSlack,
@@ -111,7 +111,7 @@ import {
   useDatabase,
   usedByItsTeam,
   useSlack,
-} from "../testing/slack-thread-work.ts";
+} from "./test-support/slack-thread-work.ts";
 
 useSlack();
 

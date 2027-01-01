@@ -52,6 +52,9 @@ import {
 import { textReply, toolReply } from "@werft-ai/testkit/fake-anthropic";
 import { asc, eq, sql } from "drizzle-orm";
 import { conversationRuntimeTokenOf } from "../api/conversation-runtime.ts";
+import { wireAuthorization } from "../wiring/authorization.ts";
+import { slackRequestMarksStep } from "./request-marks.ts";
+import { conversationResumeRuntime } from "./test-support/conversation-resume.ts";
 import {
   boundTo,
   cameIn,
@@ -88,7 +91,7 @@ import {
   toldMeanwhile,
   triesOf,
   upIn,
-} from "../testing/slack-mention-turns.ts";
+} from "./test-support/slack-mention-turns.ts";
 import {
   APP_ID,
   agentInSlack,
@@ -112,10 +115,7 @@ import {
   TEAM,
   useDatabase,
   useSlack,
-} from "../testing/slack-thread-work.ts";
-import { wireAuthorization } from "../wiring/authorization.ts";
-import { slackRequestMarksStep } from "./request-marks.ts";
-import { conversationResumeRuntime } from "./test-support/conversation-resume.ts";
+} from "./test-support/slack-thread-work.ts";
 
 useSlack();
 

@@ -602,6 +602,8 @@ async function testingHelperImports(
         scriptFile.test(entry.name) &&
         !entry.name.includes(".test.") &&
         path[0] !== "testing" &&
+        // Test code, which no image has (testkit's rule below).
+        !path.includes("test-support") &&
         !path.includes("node_modules")
       );
     })

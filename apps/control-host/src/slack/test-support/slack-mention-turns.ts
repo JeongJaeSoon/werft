@@ -34,12 +34,12 @@ import {
   placeSource,
 } from "@werft-ai/platform";
 import { and, asc, eq, sql } from "drizzle-orm";
+import { wireAuthorization } from "../../wiring/authorization.ts";
 import {
   slackCatalog,
   slackConversationTasks,
   slackMentionTurnEndings,
-} from "../slack/main.ts";
-import { wireAuthorization } from "../wiring/authorization.ts";
+} from "../main.ts";
 import {
   BOT_USER,
   CHANNEL,

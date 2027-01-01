@@ -85,7 +85,7 @@ import {
   useConnection,
   useDatabase,
   useSlack,
-} from "../testing/slack-thread-work.ts";
+} from "./test-support/slack-thread-work.ts";
 
 useSlack();
 

@@ -47,6 +47,7 @@ import {
 } from "@werft-ai/platform";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { settingsCatalog } from "../testing/settings.ts";
+import { slackCatalog, slackConversationTasks } from "./main.ts";
 import {
   boundTo,
   closeLinks,
@@ -82,7 +83,7 @@ import {
   taskTurns,
   threadPosts,
   threadUrl,
-} from "../testing/slack-mention-turns.ts";
+} from "./test-support/slack-mention-turns.ts";
 import {
   APP_ID,
   agentInSlack,
@@ -110,8 +111,7 @@ import {
   turnsOf,
   useDatabase,
   useSlack,
-} from "../testing/slack-thread-work.ts";
-import { slackCatalog, slackConversationTasks } from "./main.ts";
+} from "./test-support/slack-thread-work.ts";
 
 useSlack();
 
