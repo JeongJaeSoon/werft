@@ -321,7 +321,7 @@ describe("dockerCheckDue", () => {
   const due = (last: StoredIsolationCheck | null, later = 0, complete = true) =>
     dockerCheckDue({ last, now: after(later), fingerprint: "now", complete });
 
-  test("checks at once without a result, for new settings, and after a session's failure", () => {
+  test("checks at once without a result, for new settings, after a session's failure and after a pass taken back at a start", () => {
     expect(due(null)).toBe(true);
     expect(due(stored({ fingerprint: "before" }))).toBe(true);
     // Stored under the new settings' name, but no check of them.
@@ -329,6 +329,15 @@ describe("dockerCheckDue", () => {
       due(stored({ verdict: "unproven", reasonCodes: ["settings_changed"] })),
     ).toBe(true);
     expect(due(stored(), -1)).toBe(true);
+    expect(
+      due(
+        stored({
+          verdict: "unproven",
+          reasonCodes: ["probe_unreadable"],
+          details: { restarted: true },
+        }),
+      ),
+    ).toBe(true);
     expect(
       due(
         stored({

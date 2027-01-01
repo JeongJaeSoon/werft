@@ -31,11 +31,22 @@ function memoryChecks() {
     lastDockerNodes: async () =>
       rows.flatMap((row) => (row.node ? [row.node] : [])),
     now: async () => clock.now,
-    record: async (check) => {
-      if (check.podUid && rows.some((row) => row.podUid === check.podUid)) {
-        return;
+    record: async (check, began) => {
+      if (
+        (check.podUid && rows.some((row) => row.podUid === check.podUid)) ||
+        (began !== undefined &&
+          check.verdict === "passed" &&
+          rows.some(
+            (row) =>
+              row.kind === check.kind &&
+              row.checkedAt >= began &&
+              (row.verdict === "failed" || row.details.session),
+          ))
+      ) {
+        return false;
       }
       rows.push({ ...check, checkedAt: clock.now });
+      return true;
     },
   };
   return { checks, clock, rows };
@@ -66,6 +77,12 @@ const HELD: DockerGateEvidence = {
 
 function keeper(change: Partial<DockerCluster> = {}) {
   const store = memoryChecks();
+  // Each at an instant of its own, as the database stamps them.
+  const now = store.checks.now;
+  store.checks.now = async () => {
+    store.clock.now = new Date(store.clock.now.getTime() + 1);
+    return now();
+  };
   const state = {
     avoided: [] as (readonly string[])[],
     boundary: "held" as "held" | "broken" | null,
@@ -170,7 +187,7 @@ test("what a check reached is stored with its result", async () => {
   ]);
 });
 
-test("other settings close the gate before the first check ends; the same ones leave it open", async () => {
+test("other settings, and a pass from before this start, close the gate before the first check ends", async () => {
   let finish: () => void = () => {};
   const under = new Promise<void>((resolve) => {
     finish = resolve;
@@ -188,9 +205,15 @@ test("other settings close the gate before the first check ends; the same ones l
     reasonCodes: [],
     verdict: "passed",
   });
-  const same = make();
-  await same.tick();
-  expect(rows).toHaveLength(1);
+  await make().tick();
+  expect(rows.slice(1)).toMatchObject([
+    {
+      details: { restarted: true },
+      fingerprint: "settings",
+      reasonCodes: ["probe_unreadable"],
+      verdict: "unproven",
+    },
+  ]);
   const changed = make("other settings");
   await changed.tick();
   expect(rows.at(-1)).toMatchObject({
@@ -292,6 +315,30 @@ test("a check that was under way when a session failed does not open the gate ag
   expect(ends).toHaveLength(2);
 });
 
+test("a check does not open the gate over a failure another scheduler stored since it began, and the gate is checked again", async () => {
+  const ends: ((run: DockerCheckRun) => void)[] = [];
+  const { checks, gate, lines, state, verdicts } = keeper({
+    check: () => new Promise((resolve) => ends.push(resolve)),
+  });
+  await gate.tick();
+  while (ends.length === 0) await Bun.sleep(1);
+  // The one it overlaps with, over the same store.
+  await checks.record({
+    details: { session: true },
+    fingerprint: "settings",
+    kind: "docker",
+    reasonCodes: ["same_kernel_as_node"],
+    verdict: "failed",
+  });
+  ends[0]?.({ evidence: HELD, node: "node-a" });
+  await gate.settled();
+  expect(verdicts()).toEqual(["failed"]);
+  expect(lines.map(({ message }) => message)).not.toContain("Docker gate open");
+  state.pods = [];
+  await gate.tick();
+  while (ends.length === 1) await Bun.sleep(1);
+});
+
 /** A check that ends when told to, and a store whose writes a test holds. */
 function held() {
   const ends: ((run: DockerCheckRun) => void)[] = [];
@@ -301,10 +348,11 @@ function held() {
   const { checks } = kept;
   const record = checks.record;
   const state = { refuse: false, wait: Promise.resolve() };
-  checks.record = async (check) => {
+  checks.record = async (check, began) => {
     if (state.refuse) throw new Error("no database");
-    await record(check);
+    const stored = await record(check, began);
     await state.wait;
+    return stored;
   };
   const end = () => ends.shift()?.({ evidence: HELD, node: "node-a" });
   return { ...kept, end, ends, store: state };
