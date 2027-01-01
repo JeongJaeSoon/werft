@@ -40,7 +40,6 @@ import { registerPermissionRoutes } from "../routes/access-control/permissions.t
 import { registerTeamRoutes } from "../routes/access-control/teams.ts";
 import { registerWorkspaceRoutesOn } from "../workspace-routes-wiring.ts";
 import type { Access } from "./access.ts";
-import type { Conversations } from "./conversations.ts";
 import type { Databases } from "./databases.ts";
 import type { Environment } from "./environment.ts";
 import type { GitHubApp } from "./github-app.ts";
@@ -48,19 +47,9 @@ import type { Slack } from "./slack.ts";
 
 export type People = Awaited<ReturnType<typeof wirePeople>>;
 
-export async function wirePeople(
-  parts: Environment & Databases & Access & Conversations,
-) {
-  const {
-    authorization,
-    db,
-    logger,
-    secretKey,
-    settings,
-    outbound,
-    conversationConsole,
-    access,
-  } = parts;
+export async function wirePeople(parts: Environment & Databases & Access) {
+  const { authorization, db, logger, secretKey, settings, outbound, access } =
+    parts;
   const members = createMemberService({
     authorization,
     store: createPostgresMemberStore(db),
@@ -99,7 +88,6 @@ export async function wirePeople(
     profiles,
     syncPhoto: createGooglePhotoSync({ profiles, logger, ...outbound.oidc }),
     identity,
-    ...conversationConsole.deletions,
     authorization,
     ...access.signedIn,
     providers: loginProviders.login,

@@ -10,6 +10,7 @@ import { insertSystemReceipt, startCleanupOver } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { endBooking, lockedHidden } from "./conversation-hiding.ts";
 import { enqueueMemberNotice } from "./member-notices.ts";
+import { settleDeletionNotices } from "./system-notices.ts";
 
 /**
  * Lets go of the booked deletions that may have been called off since, once
@@ -52,6 +53,11 @@ export function releaseBookedDeletions(
       // Another API that starts as well may have let it go meanwhile.
       const row = await lockedHidden(tx, workspace_id, id);
       if (row?.state !== "delete_scheduled") continue;
+      await settleDeletionNotices(
+        tx,
+        { workspaceId: workspace_id, hiddenId: id },
+        { state: "cancelled", byUserId: null, returned: row.returns },
+      );
       await endBooking(tx, workspace_id, row, at);
       released.set(workspace_id, [...(released.get(workspace_id) ?? []), id]);
     }

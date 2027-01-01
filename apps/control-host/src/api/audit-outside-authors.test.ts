@@ -290,6 +290,7 @@ beforeAll(async () => {
     identity: sessions.identity,
     registerRoutes: conversationConsoleRoutes({
       db: db as never,
+      logger,
       secretKey: SecretKey.fromHex(randomBytes(32).toString("hex"), "test"),
       authorization,
       agents: { get: async () => ({ id: agentId }) as never },

@@ -50,6 +50,7 @@ const READS: Record<string, readonly Call[] | string> = {
     [`${DB}/waits/wait-list.ts`, "sessionVisibleTo("],
     [`${DB}/conversations/follow-ups.ts`, "conversationSeenBy("],
   ],
+  "/v1/notices": [[`${DB}/surface/notices-now.ts`, "sessionShownTo("]],
   "/v1/agents": [[`${DB}/agents/agent-summaries.ts`, "sessionVisibleTo("]],
   "/v1/agents/{id}/departed-requester-sessions": [
     [`${DB}/access-control/members.ts`, "sessionVisibleTo("],

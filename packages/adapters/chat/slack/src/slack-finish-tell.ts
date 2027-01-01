@@ -1,9 +1,9 @@
 import {
   DEFAULT_USER_LOCALE,
-  SLACK_FINISHED_WORDS,
   slackMessageUrl,
   slackUserKindOf,
 } from "@werft-ai/contracts";
+import type { Notice } from "@werft-ai/contracts/notices";
 import type {
   SurfaceOutboxClaim,
   SurfaceOutboxWriter,
@@ -12,12 +12,13 @@ import type { SlackChannelMembers } from "./slack-channel-members.ts";
 import type { SlackBotApi } from "./slack-config-api.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { slackPermalinkOf } from "./slack-permalink.ts";
-import { slackWerftSaid } from "./slack-werft-said.ts";
+import { slackPersonNotice } from "./slack-person-notice.ts";
 
 /** Someone who asked, by an emoji, to be told of the end of a message's work. */
 export type SlackFinishTellDue = {
   workspaceId: string;
   agentId: string;
+  agentName: string;
   slackAppId: string;
   installationId: string;
   teamId: string;
@@ -83,11 +84,8 @@ export async function sweepSlackFinishTells<
               { agent_id: agentId, channel_id: channelId },
             )) ??
         slackMessageUrl(channelId, result.ts, result.threadTs ?? undefined);
-      const words = SLACK_FINISHED_WORDS[locale];
-      const said = slackWerftSaid(
-        "emoji.finished",
-        `${words.finished} <${url}|${words.link}>`,
-      );
+      const agent = { agent: agentId, name: tell.agentName };
+      const notice: Notice = { kind: "work_finished", facts: { agent, url } };
       const queued = await deps.outbox.enqueue({
         workspaceId,
         agentId,
@@ -100,14 +98,18 @@ export async function sweepSlackFinishTells<
         sessionId: null,
         sessionLinkId: null,
         body: {
-          text: words.finished,
+          ...slackPersonNotice(notice, {
+            locale,
+            workspaceName: null,
+            accounts: {},
+            consoleOrigin: null,
+          }),
           locale,
           finished: {
             channel_id: channelId,
             ...(tell.sessionId === null ? {} : { session_id: tell.sessionId }),
           },
           tells: "emoji.finished",
-          ...(said === null ? {} : { blocks: said }),
         },
         dedupeKey: finishDmKey(tell),
       });

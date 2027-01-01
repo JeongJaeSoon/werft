@@ -20,7 +20,6 @@ import {
   createPostgresSlackConfigTokenStore,
   createPostgresSlackInstallStore,
   createPostgresSlackSystemAppStore,
-  DatabaseIdentityStore,
   linkedAccounts,
   memberships,
   receipts,
@@ -32,6 +31,10 @@ import {
   workspaces,
 } from "@werft-ai/db";
 import * as schema from "@werft-ai/db/schema";
+import {
+  collectNoticesOfReceipts,
+  listSystemNotices,
+} from "@werft-ai/db/system-notices";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
@@ -572,16 +575,18 @@ describe("installing it", () => {
     await w.install();
     const appId = await w.removeInSlack();
     w.slack.apps.delete(appId);
-    const ended = () =>
-      new DatabaseIdentityStore(db).noticesEndedByOthers(
-        w.workspaceId,
-        owner.id,
-        new Date(0),
-      );
-    expect(await ended()).toBeNull();
+    const told = async () => {
+      await collectNoticesOfReceipts(db, 200);
+      const reader = { workspaceId: w.workspaceId, userId: owner.id };
+      const listed = await listSystemNotices(db, reader, async () => false);
+      return listed.map(({ notice }) => notice);
+    };
+    expect(await told()).toEqual([]);
     // Nobody looked in between: this is what finds it out.
     await w.install();
-    expect(await ended()).toMatchObject({ byName: null });
+    expect(await told()).toEqual([
+      { kind: "slack_app_disconnected", facts: { by: null } },
+    ]);
     expect(await w.receiptsOf("disconnect_slack_system_app")).toMatchObject([
       { actor: null, result: { app_id: appId, via: "slack" } },
     ]);
@@ -1056,7 +1061,7 @@ describe("the app's last notice", () => {
       await remove(w, how, w.admin);
       const said = texts(w, owner);
       expect(said).toHaveLength(1);
-      expect(said[0]).toContain("Werft 알림 앱을 Slack에서 해제했습니다");
+      expect(said[0]).toContain("Slack에서 Werft 앱 연결을 해제했습니다");
       expect(w.slack.messages).toHaveLength(1);
       const calls = w.slack.calls.map((call) => call.method);
       expect(calls.indexOf("chat.postMessage")).toBeLessThan(

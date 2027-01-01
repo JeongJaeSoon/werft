@@ -38,13 +38,10 @@ const ko = {
   approvalWaitCut:
     "답을 기다리던 요청이 만료되어 하던 일이 끊겼어요. 하던 일이 밖에 이미 반영됐을 수 있어요. 끝났는지는 확인하지 못했어요. 세션에서 이어 말하면 다시 이어 가요.",
   // Calling people to a request: what its line adds of those not in the
-  // channel, and the direct message, which says nothing of the work.
+  // channel.
   approvalCallAbsent: "{names} 님은 이 채널에 없어서 DM으로 알렸어요.",
   approvalCallInvite:
     "답할 수 있는 {names} 님이 이 채널에 없어요. 채널에 초대해 주세요.",
-  approvalCallDm:
-    "에이전트의 일이 답을 기다리고 있어요. 요청은 {time}에 만료돼요.",
-  approvalCallOver: "이 요청에는 이제 답하지 않아도 돼요.",
 } as const;
 
 export const SLACK_APPROVAL_NOTICES: Record<
@@ -81,9 +78,6 @@ export const SLACK_APPROVAL_NOTICES: Record<
       "{names}さんはこのチャンネルにいないため、DMで知らせました。",
     approvalCallInvite:
       "回答できる{names}さんがこのチャンネルにいません。チャンネルに招待してください。",
-    approvalCallDm:
-      "エージェントの作業が回答を待っています。リクエストは{time}に期限が切れます。",
-    approvalCallOver: "このリクエストには、もう回答しなくて大丈夫です。",
   },
   en: {
     pendingApproval:
@@ -114,8 +108,5 @@ export const SLACK_APPROVAL_NOTICES: Record<
       "Not in this channel, so told in a direct message: {names}.",
     approvalCallInvite:
       "Able to answer, but not in this channel: {names}. Please invite them.",
-    approvalCallDm:
-      "An agent's work is waiting for an answer. The request expires {time}.",
-    approvalCallOver: "You no longer need to answer this request.",
   },
 };

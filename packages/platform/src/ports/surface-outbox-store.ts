@@ -199,8 +199,6 @@ export type SurfaceOutboxBody = SharedBody &
   AgentAdminBody &
   FinishBody;
 
-export type { SurfaceApprovalCalls } from "./outbox-kinds/approvals.ts";
-
 /** A row as it is read; `SurfaceOutboxEntry` is one to write. */
 export type SurfaceOutboxRow = {
   workspaceId: string;

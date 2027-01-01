@@ -505,8 +505,7 @@ export const waitsAtSaveWithLateWork = (
   locale: UserLocale,
   text: string,
   late: LateWork,
-): string =>
-  withLateWork(locale, "thread", text, late, WAITS_COPY[locale].tool);
+): string => withLateWork(locale, text, late, WAITS_COPY[locale].tool);
 
 /**
  * What the thread hears of a session that waits at its last save over `work`

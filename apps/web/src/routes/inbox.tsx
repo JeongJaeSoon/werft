@@ -9,6 +9,7 @@ import type {
   AnswerablePendingRequest,
   EndingNoticeItem,
   StoppedWaitItem,
+  SystemNoticeItem,
 } from "@werft-ai/contracts";
 import {
   answerablePendingRequestsQuery,
@@ -16,7 +17,7 @@ import {
 } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
-  endingNoticeText,
+  drawEndedSession,
   InboxContext,
   InboxRequest,
   InboxRowAnswer,
@@ -47,6 +48,7 @@ import {
 } from "@werft-ai/ui";
 import {
   ArrowRight,
+  Bell,
   CircleHelp,
   CirclePause,
   Lightbulb,
@@ -78,6 +80,12 @@ import {
   StoppedWait,
   useSeen,
 } from "../components/stopped-wait.tsx";
+import {
+  NoticeIcon,
+  UnreadDot,
+  useNoticeText,
+  useSystemNotices,
+} from "../components/system-notices.tsx";
 import { TABS_ALONE } from "../components/tab-row.ts";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { isLate, LATE, useWaitText } from "../components/wait-time.ts";
@@ -92,6 +100,14 @@ import {
   type MessageKey,
   useI18n,
 } from "../i18n/i18n.tsx";
+import {
+  arranged,
+  NoticeBody,
+  NoticeDetail,
+  NoticeList,
+  NoticeMeta,
+  NoticeRef,
+} from "./inbox-notices.tsx";
 import { type InboxProposal, ProposalInboxDetail } from "./inbox-proposal.tsx";
 import { loadError, useUnavailable } from "./sessions.tsx";
 
@@ -103,7 +119,10 @@ const TABS = [
   "stopped",
   "suggestion",
   "setup",
+  "notice",
 ] as const;
+/** These have a tab with nothing in them too. */
+const ALWAYS: readonly InboxTab[] = ["all", "notice"];
 type InboxTab = (typeof TABS)[number];
 
 const TAB_LABEL = {
@@ -114,14 +133,16 @@ const TAB_LABEL = {
   stopped: "inbox.tab.stopped",
   suggestion: "inbox.tab.suggestion",
   setup: "inbox.tab.setup",
+  notice: "inbox.tab.notice",
 } as const satisfies Record<InboxTab, MessageKey>;
 
 type Kind = Exclude<InboxTab, "all">;
 
 /**
  * One line of the list: a request to answer, an account work of the reader's
- * waits for, work of theirs that stopped waiting, a proposal, or setup an
- * agent waits on.
+ * waits for, work of theirs that stopped waiting, a proposal, setup an agent
+ * waits on, or a notice: with all the others only while it leaves something
+ * to do.
  */
 interface Row {
   readonly id: string;
@@ -144,6 +165,7 @@ interface Row {
   readonly docker?: { readonly agentId: string; readonly repository: string };
   /** What the apps waiting for approval in Slack hold back, in words. */
   readonly approvals?: string;
+  readonly notice?: SystemNoticeItem;
 }
 
 const KIND_ICON = {
@@ -153,6 +175,7 @@ const KIND_ICON = {
   stopped: CirclePause,
   suggestion: Lightbulb,
   setup: Wrench,
+  notice: Bell,
 } as const satisfies Record<Kind, LucideIcon>;
 
 /** The kind as a neutral tag with its icon, as the design draws it. */
@@ -322,6 +345,16 @@ function Inbox() {
     since: null,
     proposal,
   }));
+  const textOf = useNoticeText();
+  const notices = useSystemNotices();
+  const noticeRows: Row[] = notices.items.map((notice) => ({
+    id: `notice:${notice.id}`,
+    kind: "notice",
+    title: textOf(notice.title, now),
+    agent: textOf(notice.who, now),
+    since: null,
+    notice,
+  }));
   // What waits on a person comes first, longest first; the rest waits on no one.
   const items = [
     ...requestRows,
@@ -332,6 +365,7 @@ function Inbox() {
     ...approvalRows,
     ...setupRows,
     ...dockerRows,
+    ...noticeRows.filter(({ notice }) => notice?.todo != null),
   ];
   // An answer counts at once, though its row stays until it is taken.
   const waiting = items.filter(
@@ -347,17 +381,22 @@ function Inbox() {
     stopped: count("stopped"),
     suggestion: count("suggestion"),
     setup: count("setup"),
+    // A dot says that some are unread; how many there are is no news.
+    notice: undefined,
   };
-  // A kind with no row has no tab; "all" always stays.
+  // A kind with no row has no tab, but for those that always stay.
   const present = new Set<InboxTab>(
     TABS.filter(
-      (tab) => tab === "all" || items.some((item) => item.kind === tab),
+      (tab) => ALWAYS.includes(tab) || items.some((item) => item.kind === tab),
     ),
   );
   // A name that is no kind, or has none waiting, shows "all".
   const named = askedTab(search);
   const tab = named !== undefined && present.has(named) ? named : "all";
-  const listed = items.filter((item) => tab === "all" || item.kind === tab);
+  const listed =
+    tab === "notice"
+      ? arranged(noticeRows, now).flatMap(({ rows }) => rows)
+      : items.filter((item) => tab === "all" || item.kind === tab);
 
   const opened = useOpened("request");
   const [ownPick, setPickedId] = useState(opened.id);
@@ -575,7 +614,11 @@ function Inbox() {
           if (!(event.target as HTMLElement).closest("button")) openRow(id);
         }}
       >
-        <RowAgentTile row={item} size="lg" />
+        {item.notice ? (
+          <NoticeIcon name={item.notice.icon} />
+        ) : (
+          <RowAgentTile row={item} size="lg" />
+        )}
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           {request ? (
             <Link
@@ -627,17 +670,28 @@ function Inbox() {
             <Link to={SLACK_APPROVALS_PATH} {...linkProps}>
               {item.title}
             </Link>
+          ) : item.notice ? (
+            <Link
+              to="/inbox"
+              search={{ tab: "notice" } as never}
+              {...linkProps}
+            >
+              {item.notice.short}
+            </Link>
           ) : null}
           <Facts>
             {/* On a phone an approval's row has room for who asks and how long. */}
             <span
               className={cn(
                 "flex-none",
-                item.kind === "approval" && "max-md:hidden",
+                (item.kind === "approval" || item.notice) && "max-md:hidden",
               )}
             >
               {kindWord(item.kind)}
             </span>
+            {item.notice ? (
+              <span className="min-w-0 truncate">{item.notice.todo}</span>
+            ) : null}
             {/* Whose it is stays whole beside a long session title. */}
             <span className="max-w-1/2 flex-none truncate">{item.agent}</span>
             {item.kind === "approval" ? (
@@ -661,10 +715,24 @@ function Inbox() {
   } else {
     body = (
       <>
-        {listed.length === 0 ? (
+        {listed.length === 0 && !notices.known ? (
+          notices.error ? (
+            loadError(notices.error, notices.retry)
+          ) : (
+            <Skeleton width="60%" label={t("status.loading.title")} />
+          )
+        ) : listed.length === 0 ? (
           <p ref={emptyRef} tabIndex={-1} className={EMPTY}>
-            {t("inbox.nothing")}
+            {t(tab === "notice" ? "inbox.notice.none" : "inbox.nothing")}
           </p>
+        ) : tab === "notice" ? (
+          <NoticeList
+            rows={noticeRows}
+            pickedId={effectiveId}
+            now={now}
+            pick={pick}
+            open={openRow}
+          />
         ) : (
           <ul
             data-slot="inbox-list"
@@ -684,22 +752,26 @@ function Inbox() {
             {t("inbox.proposal.more", { count: proposals.items.length })}
           </p>
         ) : null}
-        {proposals.error ? (
-          <div
-            role="alert"
-            className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground"
-          >
-            {t("inbox.proposal.loadFailed")}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={proposals.retry}
+        {[
+          { read: proposals, failed: "inbox.proposal.loadFailed" } as const,
+          // With no row at all, the list's own place says it.
+          ...(listed.length > 0
+            ? [{ read: notices, failed: "inbox.notice.loadFailed" } as const]
+            : []),
+        ].map(({ read: { error, retry }, failed }) =>
+          error ? (
+            <div
+              key={failed}
+              role="alert"
+              className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground"
             >
-              {t("inbox.proposal.retry")}
-            </Button>
-          </div>
-        ) : null}
+              {t(failed)}
+              <Button type="button" variant="outline" size="sm" onClick={retry}>
+                {t("inbox.proposal.retry")}
+              </Button>
+            </div>
+          ) : null,
+        )}
       </>
     );
   }
@@ -726,6 +798,10 @@ function Inbox() {
                 {TABS.filter((name) => present.has(name)).map((name) => (
                   <TabsTrigger key={name} value={name} count={counts[name]}>
                     {t(TAB_LABEL[name])}
+                    {name === "notice" &&
+                    notices.items.some(({ read }) => !read) ? (
+                      <UnreadDot />
+                    ) : null}
                   </TabsTrigger>
                 ))}
               </TabsList>
@@ -739,9 +815,14 @@ function Inbox() {
               label={t("inbox.panel")}
               closeLabel={t("inbox.panelClose")}
               className="p-5"
+              // The list's own place says that it loads or could not be read.
+              hidden={
+                picked === undefined && (tab === "notice" || !notices.known)
+              }
             >
               {picked === undefined ? (
-                read.data && <p className={EMPTY}>{t("inbox.nothing")}</p>
+                read.data &&
+                notices.known && <p className={EMPTY}>{t("inbox.nothing")}</p>
               ) : (
                 <div data-window-body className="flex min-w-0 flex-col gap-3">
                   <div className="flex min-w-0 flex-col gap-1">
@@ -762,11 +843,17 @@ function Inbox() {
                       </h2>
                     </div>
                     <p className="m-0 flex flex-wrap items-center gap-x-1 text-caption text-subtle-foreground">
-                      <span className="inline-flex items-center gap-2">
-                        <RowAgentTile row={picked} />
-                        {picked.agent}
-                      </span>
-                      <span aria-hidden="true">·</span>
+                      {picked.notice ? (
+                        <NoticeMeta notice={picked.notice} now={now} />
+                      ) : (
+                        <>
+                          <span className="inline-flex items-center gap-2">
+                            <RowAgentTile row={picked} />
+                            {picked.agent}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                        </>
+                      )}
                       {/* The title says what is asked, so which session asks is
                         said here: a phone's row has no room for it. */}
                       {picked.kind === "approval" ? (
@@ -789,7 +876,7 @@ function Inbox() {
                             </>
                           ) : null}
                         </>
-                      ) : picked.since === null ? (
+                      ) : picked.notice ? null : picked.since === null ? (
                         <span>{t("inbox.setup.role")}</span>
                       ) : (
                         <span className={cn(isLate(picked.since, now) && LATE)}>
@@ -819,7 +906,13 @@ function Inbox() {
                       ) : null}
                     </p>
                   </div>
-                  {picked.request ? (
+                  {picked.notice ? (
+                    <NoticeDetail
+                      key={picked.id}
+                      notice={picked.notice}
+                      opened={opened.open && picked.id === opened.id}
+                    />
+                  ) : picked.request ? (
                     <>
                       <InboxRequest
                         key={picked.id}
@@ -1115,26 +1208,41 @@ function AccountDetail({
  */
 function EndingDetail({ ending }: { readonly ending: EndingNoticeItem }) {
   const { t, locale } = useI18n();
+  const textOf = useNoticeText();
   const seen = useSeen((client) =>
     client.POST("/v1/session-endings/{id}/seen", {
       params: { path: { id: ending.id } },
     }),
   );
+  const { ref, ...drawn } = drawEndedSession(
+    {
+      cause: ending.cause,
+      as: ending.asked_as === "requester" ? "requester" : "agent_admin",
+      agent: { agent: "", name: ending.agent_name },
+      session: {
+        session: ending.session_id ?? "",
+        title: ending.session?.title ?? null,
+        opens: ending.session !== null,
+      },
+      work: ending.work_kinds,
+      urls: [],
+      at: ending.ended_at,
+      unpushable: ending.pushable === false,
+      ...(ending.late_work && { late: ending.late_work }),
+    },
+    locale,
+  );
   return (
     <>
-      <p className="m-0 whitespace-pre-line [overflow-wrap:anywhere]">
-        {endingNoticeText(locale, {
-          cause: ending.cause,
-          as: ending.asked_as,
-          agentName: ending.agent_name ?? t("session.agent.hidden"),
-          session: ending.session,
-          sessionId: ending.session_id,
-          endedAt: new Date(ending.ended_at).toLocaleString(locale),
-          kinds: ending.work_kinds,
-          late: ending.late_work,
-          pushable: ending.pushable,
-        })}
+      <p className="m-0 break-keep font-medium text-control wrap-anywhere">
+        {textOf(drawn.title)}
       </p>
+      <NoticeBody notice={drawn} />
+      {ending.session === null && ref !== null ? (
+        <p className="m-0 text-caption text-subtle-foreground">
+          <NoticeRef id={ref} />
+        </p>
+      ) : null}
       {ending.session === null || ending.session_id === null ? (
         <div data-window-answers>
           <Button type="button" size="sm" onClick={() => seen.mutate()}>

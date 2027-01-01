@@ -1,4 +1,4 @@
-import type { SlackNoticeName, UserLocale } from "@werft-ai/contracts";
+import type { SurfaceApprovalCalls } from "../../surface/ports/person-notice.ts";
 import type { SurfaceOutboxKindRows } from "./kind.ts";
 
 export const approvalKinds = {
@@ -56,17 +56,4 @@ export type ApprovalBody = {
    * while Slack says the channel is public.
    */
   called_in?: string;
-};
-
-export type SurfaceApprovalCalls = {
-  people: {
-    user_id: string;
-    slack_user_id: string;
-    name: string;
-    as: "requester" | "agent_admin";
-    /** The direct message that calls them where the thread does not. */
-    dm: { tells: SlackNoticeName; text: string; locale: UserLocale };
-  }[];
-  /** The private channels the work is kept to; empty for none. */
-  kept_to: { agent_id: string; channel_id: string }[];
 };

@@ -12,7 +12,6 @@ import {
   createSessionTitler,
   createWorkerGateway,
   publicUpstreamJudge,
-  requestJudges,
   werftMcpToolNames,
 } from "@werft-ai/platform";
 import { wireAppBotUsers } from "../../wiring/github-api.ts";
@@ -27,6 +26,7 @@ import {
 import {
   egressTrustSource,
   workerAnswerLogs,
+  workerRequestJudges,
   workerStores,
 } from "../gateway-wiring.ts";
 import { oneHostOutbound } from "../outbound-http.ts";
@@ -139,9 +139,9 @@ export function wireWorkerGateway(
     checkpoints: checkpoints.verifier,
     checkpointProtocol: checkpoints.protocol,
     pending: createPostgresWorkerPendingStore(db, logger),
-    ...requestJudges(
+    ...workerRequestJudges(
       githubMcpStore,
-      { sessions: sessionShares, channelMembers: slackChannelMembers },
+      { db, sessions: sessionShares, channelMembers: slackChannelMembers },
       consoleOrigin,
       webReads.notAsked,
     ),

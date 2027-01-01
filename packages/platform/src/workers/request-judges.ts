@@ -28,6 +28,7 @@ export type RequestJudges = {
     sessionId: string;
     attemptId: string;
     turnId: string;
+    kind: RegisterPendingRequest["request"]["kind"];
   }) => Promise<{ place: ApprovalPlace; unattended?: true } | null>;
   // Why a call of the tool would be refused though a person allowed it: its
   // switch is off. Absent, every request is put to a person.
@@ -135,7 +136,12 @@ export async function judgedRequest(
   // The worker gives the call up at once, as for a request no one may answer.
   if (confirm === null) throw noApproverRefusal();
   const noApprover =
-    (await judges.noApprover?.({ sessionId, attemptId, turnId })) ?? null;
+    (await judges.noApprover?.({
+      sessionId,
+      attemptId,
+      turnId,
+      kind: request.kind,
+    })) ?? null;
   const off =
     request.kind === "permission"
       ? ((await judges.switchedOff?.({

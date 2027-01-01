@@ -11,13 +11,15 @@ import type { Agents } from "./agents.ts";
 import type { Catalog } from "./catalog.ts";
 import type { CheckpointStorage } from "./checkpoint-storage.ts";
 import type { Databases } from "./databases.ts";
+import type { Environment } from "./environment.ts";
 import type { Sessions } from "./sessions.ts";
 import type { Slack } from "./slack.ts";
 
 export type Conversations = ReturnType<typeof wireConversations>;
 
 export function wireConversations(
-  parts: Databases &
+  parts: Environment &
+    Databases &
     Catalog &
     CheckpointStorage &
     Access &
@@ -27,6 +29,7 @@ export function wireConversations(
 ) {
   const {
     db,
+    logger,
     secretKey,
     authorization,
     agentStore,
@@ -47,6 +50,7 @@ export function wireConversations(
   } = parts;
   const conversationConsole = conversationConsoleRoutes({
     db,
+    logger,
     secretKey,
     authorization,
     agents: agentStore,

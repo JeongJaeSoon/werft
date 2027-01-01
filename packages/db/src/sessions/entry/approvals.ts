@@ -1,9 +1,14 @@
 export type {
+  ApprovalWaitDmWords,
   ApprovalWaitNotice,
   ApprovalWaitNotices,
 } from "../approval-reminders.ts";
 export { allowGiverOf, spendCallApproval } from "../approval-spends.ts";
-export { parkedGroupWaits, parkStanding } from "../parked-group-waits.ts";
+export {
+  groupApprovalBar,
+  parkedGroupWaits,
+  parkStanding,
+} from "../parked-group-waits.ts";
 export { createPostgresPendingRequests } from "../pending-requests.ts";
 export {
   actionableKindsBySession,

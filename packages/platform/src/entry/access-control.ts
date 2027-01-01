@@ -22,7 +22,12 @@ export {
   type StoredPermissionPolicy,
   storedPermissionPolicy,
 } from "../access-control/former-permission-policy.ts";
-export { type HeldKind, heldKindOf } from "../access-control/guest-standing.ts";
+export {
+  approvalForMembers,
+  type HeldKind,
+  heldKindOf,
+  type OutsiderReads,
+} from "../access-control/guest-standing.ts";
 export { guestUse } from "../access-control/guest-use.ts";
 export * from "../access-control/if-match.ts";
 export * from "../access-control/invite-service.ts";

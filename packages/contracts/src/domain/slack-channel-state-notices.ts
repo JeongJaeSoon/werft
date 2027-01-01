@@ -29,10 +29,6 @@ const ko = {
   // end the pause; an owner turning it on does.
   agentAccountGuestPaused:
     "이 채널에 게스트나 다른 조직 사람이 있어 에이전트 계정으로 도구를 쓰는 것을 멈췄어요. 에이전트 관리자나 오너가 다시 켤 때까지 멈춰 있어요",
-  agentAccountGuestPausedAdmin:
-    "채널에 게스트나 다른 조직 사람이 들어와 그 채널의 에이전트 계정 쓰기를 멈췄어요. 모두 나가도 저절로 다시 켜지지 않아요. 다시 켜려면 이 에이전트의 채널 설정에서 에이전트 계정을 켜세요",
-  agentAccountGuestsLeftAdmin:
-    "에이전트 계정 쓰기를 멈췄던 채널에서 게스트와 다른 조직 사람이 모두 나갔어요. 다시 켜려면 이 에이전트의 채널 설정에서 에이전트 계정을 켜세요",
 } as const;
 
 export const SLACK_CHANNEL_STATE_NOTICES: Record<
@@ -57,10 +53,6 @@ export const SLACK_CHANNEL_STATE_NOTICES: Record<
       "このチャンネルが公開になったため、このチャンネルのセッション{count}件をこのエージェントを使える人が Web コンソールで見られるようになりました。",
     agentAccountGuestPaused:
       "このチャンネルにゲストか他の組織の人がいるため、エージェントのアカウントでツールを使うのを停止しました。エージェント管理者かオーナーが再びオンにするまで停止したままです",
-    agentAccountGuestPausedAdmin:
-      "チャンネルにゲストか他の組織の人が参加したため、そのチャンネルでのエージェントのアカウント利用を停止しました。全員が退出しても自動ではオンに戻りません。再開するには、このエージェントのチャンネル設定でエージェントのアカウントをオンにしてください",
-    agentAccountGuestsLeftAdmin:
-      "エージェントのアカウント利用を停止していたチャンネルから、ゲストと他の組織の人が全員退出しました。再開するには、このエージェントのチャンネル設定でエージェントのアカウントをオンにしてください",
   },
   en: {
     channelOff: "This agent is turned off in this channel",
@@ -77,9 +69,5 @@ export const SLACK_CHANNEL_STATE_NOTICES: Record<
       "This channel is now public, so everyone who can use this agent can now see its {count} sessions from this channel in the web console.",
     agentAccountGuestPaused:
       "A guest or someone from another organization is in this channel, so tools here no longer use the agent's account. It stays paused until an agent manager or an owner turns it back on",
-    agentAccountGuestPausedAdmin:
-      "A guest or someone from another organization joined a channel, so the agent's account is paused there. It doesn't turn back on when they leave. To turn it back on, switch on the agent's account in this agent's channel settings",
-    agentAccountGuestsLeftAdmin:
-      "Every guest and everyone from another organization has left a channel where the agent's account was paused. To turn it back on, switch on the agent's account in this agent's channel settings",
   },
 };

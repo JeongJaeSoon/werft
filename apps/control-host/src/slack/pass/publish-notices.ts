@@ -8,7 +8,16 @@ import type { PassCalls } from "./calls.ts";
 import type { PassStart } from "./start.ts";
 
 export async function tellPublished(parts: SlackRole & PassStart & PassCalls) {
-  const { db, secretKey, members, calling, logger, settings, outbox } = parts;
+  const {
+    db,
+    secretKey,
+    members,
+    calling,
+    consoleOrigin,
+    logger,
+    settings,
+    outbox,
+  } = parts;
   await slackPublishNoticeStep(
     () =>
       slackPublishNotices({
@@ -24,7 +33,9 @@ export async function tellPublished(parts: SlackRole & PassStart & PassCalls) {
   // publisher's direct message its pass.
   await slackPublishNoticeStep(
     () =>
-      slackPublishDms({ db, outbox, logger })({ limit: settings.batchSize }),
+      slackPublishDms({ db, outbox, consoleOrigin, logger })({
+        limit: settings.batchSize,
+      }),
     logger,
     "DMs",
   );

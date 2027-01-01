@@ -50,7 +50,6 @@ export const approvalWaitDeps = (
 
 export const sessionEndingParts = {
   people: approvalWaitDeps,
-  servedTitle: sessionSources.servedTitle,
   ...slackOutsideStopNotices,
   ...slackEndingNotices,
 };

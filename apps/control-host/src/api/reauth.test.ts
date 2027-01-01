@@ -9,7 +9,6 @@ import {
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
-  authMeResponseSchema,
   bootstrapResponseSchema,
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
@@ -24,6 +23,10 @@ import {
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import * as tables from "@werft-ai/db/schema";
+import {
+  collectNoticesOfReceipts,
+  listSystemNotices,
+} from "@werft-ai/db/system-notices";
 import { seedLoginProvider } from "@werft-ai/db/testing/login-provider";
 import {
   createAuthorizationPolicy,
@@ -1104,23 +1107,22 @@ describe("connecting one more way to sign in", () => {
   });
 
   test("the person is told of each way in connected or removed, and nobody else is", async () => {
-    const told = async (session: string) =>
-      authMeResponseSchema
-        .parse(
-          await (
-            await request("GET", "/v1/auth/me", { cookies: [session] })
-          ).json(),
-        )
-        .user?.login_methods_changed?.map(({ change, method }) => [
-          change,
-          method,
-        ]);
+    const told = async (userId: string) => {
+      await collectNoticesOfReceipts(db, 200);
+      const reader = { workspaceId, userId };
+      const listed = await listSystemNotices(db, reader, async () => false);
+      return listed.flatMap(({ notice }) =>
+        notice.kind === "login_method_changed"
+          ? [[notice.facts.change, notice.facts.method]]
+          : [],
+      );
+    };
     const kai = await newcomer("kai");
     const other = await newcomer("jun");
-    expect(await told(kai.session)).toBeUndefined();
+    expect(await told(kai.id)).toEqual([]);
     // By its address alone, from the login page.
     await signIn(b, kai.elsewhere);
-    expect(await told(kai.session)).toEqual([["linked", "B"]]);
+    expect(await told(kai.id)).toEqual([["linked", "B"]]);
     const [joined] = await connected(kai.id);
     const goesOn = await confirmLink(kai.session, a, fresh(kai.at), c);
     await connect(kai.session, goesOn, c, kai.elsewhere);
@@ -1130,12 +1132,12 @@ describe("connecting one more way to sign in", () => {
       { cookies: [kai.session] },
     );
     expect(removed.status).toBe(200);
-    expect(await told(kai.session)).toEqual([
+    expect(await told(kai.id)).toEqual([
       ["unlinked", "B"],
       ["linked", "C"],
       ["linked", "B"],
     ]);
-    expect(await told(other.session)).toBeUndefined();
+    expect(await told(other.id)).toEqual([]);
   });
 
   test("one confirmation connects one way in", async () => {

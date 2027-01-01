@@ -125,6 +125,7 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `usage` | 걸침 | platform · db · route | 집계는 Kiel, 사람별 열람 권한과 보고서는 Musterrolle·Kollegium |
 | `entry` | 걸침 | platform · db | 패키지 진입점이 내보내는 이름을 기능마다 한 파일에 둔다. db에서는 도메인을 서로 끼우는 조립 함수도 그 기능의 파일에 있다. `index.ts`는 이 파일들을 내보내기만 하고, 도메인 폴더는 `entry`를 import하지 않는다 |
 | `domain` | 공용 | contracts | 소속을 정하지 않은 계약 |
+| `notices` | 공용 | contracts | 한 사람에게 가는 알림의 정의: 사실, 세 언어의 글, 할 일, 아이콘, 여는 곳. 세션이 끝났거나 승인을 기다린다는 사실은 Kiel이, 나머지는 다른 모듈이 채우므로 공용이다. 받을 사람을 정하고 보내는 코드와 표와 store, route는 `surface`에 있음. 자세한 것은 [slack-notices.md](slack-notices.md#한-사람에게-가는-알림) |
 | `ports` | 공용 | platform |  |
 | `shared` | 공용 | contracts |  |
 | `testing` | 공용 | platform · db |  |

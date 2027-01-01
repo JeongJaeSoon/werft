@@ -1,4 +1,5 @@
 import type { SlackNoticeName, UserLocale } from "@werft-ai/contracts";
+import type { SurfacePersonNotice } from "../../surface/ports/person-notice.ts";
 import type { SurfaceFootLine } from "../../surface/ports/surface-thread-line.ts";
 import type { SurfaceOutboxFact } from "../surface-outbox-said.ts";
 import type { SurfaceOutboxLook } from "./kind.ts";
@@ -45,6 +46,11 @@ export type SharedBody = {
   from?: "agent" | undefined;
   /** The notice a row of Werft's is; rows from before it have none. */
   tells?: SlackNoticeName | undefined;
+  /**
+   * The notice a direct message to one person is, which its post is drawn
+   * from. `text` is for a release that does not know it, and names no session.
+   */
+  person_notice?: SurfacePersonNotice;
   /** What a notice that stood says once over, where its row knows more of it. */
   over?: string;
   /**
