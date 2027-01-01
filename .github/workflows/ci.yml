@@ -53,9 +53,9 @@ concurrency:
   # "release" or "changelog" (contains() ignores case; every release commit so
   # far is titled chore(release) or docs(changelog)). The push payload of a
   # run carries no changed-file lists, so the message is what can tell.
-  # A release commit titled otherwise shares the group; if a newer push
-  # replaces its waiting run, release-auto.sh ci fails it, and a manual
-  # images.yml run on main releases the version from main's head.
+  # A release commit titled otherwise shares the group here and in images.yml;
+  # if a newer push replaces its waiting run, a manual images.yml run on main
+  # releases the version from main's head.
   # Manual runs are deduplicated by ref, SHA and job selection.
   group: >-
     ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && (github.event.inputs.allow_parallel == 'true' && github.run_id || format('{0}-{1}-{2}{3}', github.ref, github.sha, github.event.inputs.only, github.event.inputs.everything == 'true' && '-everything' || ''))) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.commits[1] && !contains(github.event.head_commit.message, 'release') && !contains(github.event.head_commit.message, 'changelog') && 'main') || github.sha }}
@@ -139,7 +139,7 @@ jobs:
           # A main push asks whether a release needs its commit, and plans the
           # jobs it selects by path for the changes since main's last passed
           # push run too (this workflow's main group cancels earlier runs).
-          PLAN_DROPPED: "true"
+          PLAN_DROPPED: ci.yml
           # A pull request runs only the integration domains its changes reach.
           PLAN_DOMAINS: "true"
           # A manual run of a branch runs what its pull request would. main and

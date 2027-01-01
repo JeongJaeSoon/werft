@@ -376,7 +376,7 @@ main_chain() {
       return 0
     fi
     [ "$run_status" != completed ] \
-      || fail "chart-publish-main of the ended Images run ${id} on ${sha} is ${status:-absent}, not completed"
+      || fail "chart-publish-main of the ended Images run ${id} on ${sha} is ${status:-absent}, not completed. A newer push of main may have replaced that run while it waited: start the Images workflow again on main's head (gh workflow run images.yml --ref main) once that head's push run has ended"
     [ "$SECONDS" -lt "$deadline" ] \
       || fail "chart-publish-main of Images run ${id} is still ${status:-absent} after ${MAIN_CHAIN_WAIT_SECONDS:-3600}s"
     sleep "${CI_POLL_SECONDS:-60}"

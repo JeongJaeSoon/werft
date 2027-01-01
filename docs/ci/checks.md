@@ -379,7 +379,9 @@ bun run check:fast
 
 main push는 `ci.yml`에서 한 group(`CI-push-main`)을 같이 쓴다. 더 새 push가 와도 돌던 run은 끝까지 돌아 결과를 남긴다. 기다리던 run만 가장 새 run으로 바뀌어 cancelled된다(job이 하나도 돌지 않았으므로 `main-failure.yml`은 알리지 않는다). 그래서 main에서는 한 번에 하나만 돌고, merge가 몰려도 그 사이 commit은 건너뛴다. 건너뛴 run의 변경은 다음 push run이 계획에 넣는다(`ci-plan.sh`의 `dropped`). 그 변경에 문서 아닌 경로가 있거나 어디까지가 취소분인지 읽지 못하면, 다음 push run은 시험을 모두 돌린다. 그 변경의 PR run이 경로에 따라 integration 묶음, e2e, quickstart를 건너뛰었을 수 있어서다. commit이 둘 이상인 push와, 맨 위 commit 메시지에 `release`나 `changelog`가 든 push는 자기 group을 가져 바뀌지 않는다. 그 낱말이 없는 릴리스 commit의 push run은 기다리는 동안 cancelled될 수 있다. PR run은 PR마다 group이 따로라 main push가 취소하지 않는다.
 
-- 알아보기: `release-auto.sh ci`가 `ci.yml on <sha> concluded cancelled: <run 주소>`로 실패한다.
+`images.yml`의 main push도 같은 규칙으로 한 group(`images-push-main`)을 쓴다. 건너뛴 commit은 자기 이미지(`main-<12>`)와 chart를 내지 않는다. 다음 run이 마지막으로 통과한 Images push run 뒤의 변경을 모두 계획에 넣으므로, 맨 위 commit이 문서만 바꿨어도 그 이미지를 만든다. 릴리스가 아직 나가지 않은 동안에는 문서만 바꾼 push도 이미지와 chart까지 낸다. 다시 여는 릴리스가 main head의 그 run을 읽기 때문이다. 릴리스는 자기 run이 만들어 검사한 digest를 그대로 내보낸다.
+
+- 알아보기: `release-auto.sh ci`가 `ci.yml on <sha> concluded cancelled: <run 주소>`로 실패한다. 그 낱말이 없는 릴리스 commit은 Images run도 cancelled될 수 있고, 그러면 승인을 기다리는 run이 생기지 않는다.
 - 다시 열기: main head의 push run이 통과한 뒤 `images.yml`을 `main`에서 손으로 실행한다(`gh workflow run images.yml --ref main`). 그 head에 conformance, `k8s-smoke`, `e2e`, `quickstart`, `workspace-quota`, `compose-scenes`, `otel-ingest`, `web-e2e`, `web-snapshots`, `test-ops` 근거가 없으면(push run이 계획하지 않았으면) 먼저 `gh workflow run ci.yml --ref main -f only=<그 이름>`으로 하나씩 통과시킨다.
 - 이 run이 내는 것은 cancelled된 commit이 아니라 그 시점의 main head다. 맨 위 `## vX.Y.Z` 제목의 태그와 GitHub Release가 둘 다 없을 때만 릴리스하고, 거치는 검사와 `release` 환경 승인은 merge로 연 릴리스와 같다.
 

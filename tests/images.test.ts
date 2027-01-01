@@ -2427,13 +2427,8 @@ esac
       ).toEqual(["staged-digests", "image-digests-published"]);
     });
 
-    test("a later merge neither drops nor interrupts a main commit", () => {
-      // A run's own group, or the next run replaces its pending one.
-      expect(concurrency.group).toBe(
-        `images-${expression("github.event_name")}-${expression(
-          "github.event.pull_request.number || github.run_id",
-        )}`,
-      );
+    test("a later merge interrupts no main run", () => {
+      // Which waiting runs a later merge replaces: tests/ci-concurrency.test.ts.
       // Only PR runs are cancellable; publish and release runs never are.
       expect(concurrency["cancel-in-progress"]).toBe(
         expression("github.event_name == 'pull_request'"),

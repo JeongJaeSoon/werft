@@ -26,10 +26,13 @@ permissions:
 
 # Only pull_request runs are cancelled by a newer push. Main, scheduled and
 # manual runs publish or promote images, so a later push must never stop them.
-# Each of those gets a group of its own: a group keeps one pending run, and a
-# newer run would silently replace it.
+# Pushes to main share one group by ci.yml's rule: the run going there ends, and
+# of those waiting behind it GitHub keeps the newest, whose plan takes in what
+# the dropped ones changed (PLAN_DROPPED). A push that may carry a release
+# commit, a scheduled and a manual run each get a group of their own, where no
+# newer run replaces them.
 concurrency:
-  group: images-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  group: images-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && !github.event.commits[1] && !contains(github.event.head_commit.message, 'release') && !contains(github.event.head_commit.message, 'changelog') && 'main') || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -64,6 +67,10 @@ jobs:
   plan:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 3
+    # actions: read finds the last passed push run.
+    permissions:
+      contents: read
+      actions: read
     outputs:
       images: ${{ steps.images.outputs.images }}
       # build or skip: the image plan, but a main push that changes no bundle
@@ -71,9 +78,8 @@ jobs:
       # Only a planner that succeeded and said skip leaves it out.
       ops_bundle: ${{ steps.bundle.outcome == 'success' && steps.bundle.outputs.ops_bundle == 'skip' && 'skip' || steps.images.outputs.images }}
       # 'false' leaves a main push's chart install and publish out: the push
-      # changes nothing they are made of and no release needs its commit
-      # (ci-plan.sh on this push's own range; ci.yml's k8s-smoke also takes in
-      # the changes since main's last passed CI push run).
+      # and those dropped since main's last passed Images push run change
+      # nothing they are made of, and no release needs its commit (ci-plan.sh).
       chart: ${{ steps.plan.outputs.k8s }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -86,7 +92,9 @@ jobs:
           # The head the checkout's merge must have as its second parent.
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BEFORE_SHA: ${{ github.event.before }}
-          # A main push asks whether a release needs its commit.
+          # A main push asks whether a release needs its commit, and which
+          # earlier pushes this workflow's main group dropped.
+          PLAN_DROPPED: images.yml
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/ci-plan.sh
@@ -104,6 +112,7 @@ jobs:
       - id: images
         env:
           DOCS_ONLY: ${{ steps.plan.outputs.docs_only }}
+          CHART: ${{ steps.plan.outputs.k8s }}
           EVENT: ${{ github.event_name }}
         run: |
           case "$DOCS_ONLY" in
@@ -111,6 +120,9 @@ jobs:
             false) images=build ;;
             *) echo "::error::ci-plan.sh gave no docs_only value" >&2; exit 1 ;;
           esac
+          # Prose plans the chart only while a release waits to be made: its
+          # retry takes main's head, and needs this push's whole chain.
+          [ "$EVENT:$CHART" != push:true ] || images=build
           # ci-plan.sh's list of changed paths, NUL-separated.
           paths="$RUNNER_TEMP/ci-paths"
           if [ "$images" = build ] && [ "$EVENT" = pull_request ] && [ -s "$paths" ]; then
@@ -142,8 +154,10 @@ jobs:
         # A planner that breaks builds the bundle; it must not fail the plan
         # every other job here needs.
         continue-on-error: true
+        # It compares one commit with its parent; after a dropped push there is
+        # more to compare, and no BEFORE_SHA builds.
         env:
-          BEFORE_SHA: ${{ github.event.before }}
+          BEFORE_SHA: ${{ steps.plan.outputs.dropped == '' && github.event.before || '' }}
         run: bash .github/scripts/test-ops-bundle-plan.sh >>"$GITHUB_OUTPUT"
 
   # The WERFT_VERSION the publish jobs build every image as, read once per run:
@@ -456,9 +470,12 @@ jobs:
         app: [control-host, worker, egress-proxy]
         arch: [amd64, arm64]
     steps:
+      # Every commit, for the ancestry below and the cache step, but the file
+      # contents of this one alone: nothing here reads an older file.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
       # `supply-chain` passes a main push whose scan got no answer; publishing
       # still needs the verdict, npm audit of the whole bun.lock included.
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1

@@ -59,6 +59,8 @@ const LATEST_WINS: Record<string, string> = {
     "every main run builds its own commit's image and pushes only an absent tag",
   "package-advisories-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && 'main') || github.run_id }}":
     "every main run makes the whole list anew",
+  "images-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && !github.event.commits[1] && !contains(github.event.head_commit.message, 'release') && !contains(github.event.head_commit.message, 'changelog') && 'main') || github.run_id }}":
+    "a main push's plan takes in what the dropped ones before it changed; release, scheduled and manual runs keep a group each (below)",
   "release-latest":
     "every run marks the highest stable of all published releases Latest",
   "pages-${{ (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main') && 'deploy' || github.run_id }}":
@@ -134,6 +136,34 @@ describe("release concurrency groups", () => {
 describe("images.yml release groups", () => {
   const images = workflows.find((w) => w.file === "images.yml");
   const jobs = images?.workflow.jobs ?? {};
+
+  test("only a main push that carries no release commit can be replaced while it waits", () => {
+    const run = (event_name: string, run_id: string, messages: string[]) =>
+      interpolate(images?.workflow.concurrency?.group ?? "", {
+        github: {
+          event_name,
+          run_id,
+          event: {
+            commits: messages.map((message) => ({ message })),
+            head_commit: { message: messages.at(-1) ?? null },
+          },
+        },
+      });
+    expect(run("push", "1", ["fix: a (#5)"])).toBe("images-push-main");
+    expect(run("push", "2", ["feat: b (#6)"])).toBe("images-push-main");
+    for (const messages of [
+      ["chore(release): v0.6.1 (#2427)"],
+      ["docs(changelog): v0.6.2 (#2459)"],
+      ["fix: a", "fix: b"],
+    ]) {
+      expect(run("push", "3", messages)).toBe("images-push-3");
+    }
+    expect(run("workflow_dispatch", "4", [])).toBe(
+      "images-workflow_dispatch-4",
+    );
+    expect(run("schedule", "5", [])).toBe("images-schedule-5");
+  });
+
   const inGroup = (name: string) =>
     Object.entries(jobs)
       .filter(([, job]) => job.concurrency?.group === name)

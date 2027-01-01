@@ -639,6 +639,7 @@ describe("images.yml supply-chain", () => {
     if (!command) throw new Error("no images plan step");
     expect(step?.env).toEqual({
       DOCS_ONLY: "${{ steps.plan.outputs.docs_only }}",
+      CHART: "${{ steps.plan.outputs.k8s }}",
       EVENT: "${{ github.event_name }}",
     });
     // paths: ci-plan.sh's list in RUNNER_TEMP; null when it wrote none.
@@ -646,6 +647,7 @@ describe("images.yml supply-chain", () => {
       event: string,
       paths: string[] | null,
       docsOnly = "false",
+      chart = "false",
     ) => {
       const dir = mkdtempSync(join(tmpdir(), "images-plan-"));
       try {
@@ -664,6 +666,7 @@ describe("images.yml supply-chain", () => {
             GITHUB_OUTPUT: output,
             EVENT: event,
             DOCS_ONLY: docsOnly,
+            CHART: chart,
           },
         });
         if (run.exitCode !== 0) return `exit ${run.exitCode}`;
@@ -744,6 +747,12 @@ describe("images.yml supply-chain", () => {
       expect(decide(event, source)).toBe("images=build");
     }
     expect(decide("push", ["README.md"], "true")).toBe("images=skip");
+    // A release waits to be made: its retry on this head reads this push's
+    // chain, so prose builds it too. A pull request never does.
+    expect(decide("push", ["README.md"], "true", "true")).toBe("images=build");
+    expect(decide("pull_request", ["README.md"], "true", "true")).toBe(
+      "images=skip",
+    );
     expect(decide("pull_request", source, "")).toBe("exit 1");
   });
 

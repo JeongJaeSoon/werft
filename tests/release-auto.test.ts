@@ -1590,6 +1590,8 @@ esac
       [retry, "completed skipped", "concluded skipped"],
       // Once the push run a retry reads has ended, what is not done never ran.
       [retry, "", "is absent, not completed"],
+      // Replaced while it waited: the way out is main's head.
+      [retry, "", "gh workflow run images.yml --ref main"],
       [retry, "in_progress none", "is in_progress, not completed"],
     ])(
       "%j with chart-publish-main %j stops the release",
