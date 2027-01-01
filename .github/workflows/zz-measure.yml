@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pair: ["B=7e714e4526 C=bc2dc0186c", "C=bc2dc0186c A=56eb888a52", "B=7e714e4526 A=56eb888a52"]
+        pair: ["A=56eb888a52 F=e5b65f7cde", "B=7e714e4526 F=e5b65f7cde"]
         runner: [1]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
