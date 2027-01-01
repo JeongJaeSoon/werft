@@ -44,6 +44,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "owners_added.by_name",
     "api_keys.created_by_name",
     "awaiting_budget.owners",
+    "departure.by_name",
     "listen_changed.by_name",
     "additional_teams.manager_names",
     "managing_team.manager_names",
@@ -99,6 +100,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
   ],
   "a team, a workspace or a permission group": [
     "additional_teams.name",
+    "checkInvite.workspace_name",
     "getTeam.name",
     "listMyTeams.name",
     "listTeams.name",
