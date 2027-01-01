@@ -1,4 +1,6 @@
+import type { ParkDeclinedRequest } from "@werft-ai/contracts";
 import type { AgentRun, ParkReadiness } from "@werft-ai/runtime-core";
+import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import type { PendingRequestRegistry } from "./pending-requests.ts";
 
 /**
@@ -10,6 +12,12 @@ export const NOTHING_WAITING =
   "The turn is no longer waiting on a person alone";
 const REFUSED_CALL_WAITING =
   "A call auto mode refused waits on a person, which a park cannot keep";
+
+// A park blocked by something that passes (a tool still running) is asked
+// again a minute later, this many times; then the turn waits live.
+const PARK_NOT_NOW_MAX = 5;
+
+type Blocked = { lasting: boolean; reason: string };
 
 /**
  * Whether the run can be cut where it stands and leave a checkpoint. A run
@@ -42,7 +50,7 @@ export function parkBlockedNow(input: {
   };
   pending: PendingRequestRegistry | undefined;
   mirrorError: string | undefined;
-}): { lasting: boolean; reason: string } | undefined {
+}): Blocked | undefined {
   const { pending, turn } = input;
   if (input.mirrorError !== undefined) {
     return { lasting: true, reason: input.mirrorError };
@@ -84,4 +92,91 @@ export function parkBlockedNow(input: {
     };
   }
   return undefined;
+}
+
+/** parkBlockedNow, then what the checkpoint port knows about the transcript. */
+export async function parkBlocker(
+  run: AgentRun,
+  blockedNow: () => Blocked | undefined,
+  checkpoints: Pick<WorkerCheckpointPort, "parkBlocked">,
+): Promise<Blocked | undefined> {
+  const now = blockedNow();
+  if (now !== undefined) return now;
+  const readiness = parkReadinessOf(run);
+  if (!readiness.ok) return undefined;
+  // A parked finalize needs its checkpoint, which this run would not take.
+  const { effective } = await run.ready();
+  if (!effective.checkpoint) {
+    return { lasting: true, reason: "The run takes no checkpoints" };
+  }
+  const reason = await checkpoints.parkBlocked?.(readiness.resume);
+  // The turn may have ended while this looked.
+  return reason === undefined ? blockedNow() : { lasting: true, reason };
+}
+
+export function parkDeclineReason(
+  blocked: Blocked,
+  turn: { parkNotNow?: number },
+  takesTimedPark: boolean | undefined,
+): ParkDeclinedRequest["reason"] {
+  if (blocked.reason === NOTHING_WAITING) return "answer_applied";
+  const asked = turn.parkNotNow ?? 0;
+  if (!blocked.lasting && takesTimedPark === true && asked < PARK_NOT_NOW_MAX) {
+    turn.parkNotNow = asked + 1;
+    return "not_now";
+  }
+  return "checkpoint_unavailable";
+}
+
+/**
+ * A pause does not wait for a person: a turn that waits only on one, now or
+ * later while the pause stands, is cut there and parked, and the release
+ * commits the pause. An answer given before the cut is applied first, and a
+ * turn that works on, or could leave no checkpoint, is waited for as before.
+ */
+export async function parkForPause<Turn extends { turnId: string }>(host: {
+  controlId: string;
+  stands(): boolean;
+  /** Whether the last answered poll still carried the pause. */
+  polled(): boolean;
+  at(): {
+    run: AgentRun | undefined;
+    turn: Turn | undefined;
+    pending: PendingRequestRegistry | undefined;
+  };
+  requestTimeoutMs: number;
+  blocker(run: AgentRun, turn: Turn): Promise<Blocked | undefined>;
+  blockedNow(run: AgentRun, turn: Turn): Blocked | undefined;
+  cut(run: AgentRun, turn: Turn): void;
+  rest(): Promise<unknown>;
+  logger: { warn(event: string, fields: Record<string, unknown>): void };
+}): Promise<void> {
+  let unavailable: string | undefined;
+  while (host.stands()) {
+    const { run, turn, pending } = host.at();
+    if (run !== undefined && turn !== undefined && pending?.outstanding) {
+      await pending.refresh(host.requestTimeoutMs);
+      const blocked =
+        (await host.blocker(run, turn)) ?? host.blockedNow(run, turn);
+      // A resume took the pause back: the turn goes on waiting.
+      if (!host.stands() || host.at().turn !== turn) continue;
+      if (blocked === undefined && host.polled()) {
+        host.cut(run, turn);
+        return;
+      }
+      if (
+        blocked?.lasting &&
+        blocked.reason !== NOTHING_WAITING &&
+        blocked.reason !== unavailable
+      ) {
+        unavailable = blocked.reason;
+        host.logger.warn("worker.park.unavailable", {
+          control_id: host.controlId,
+          turn_id: turn.turnId,
+          reason: blocked.reason,
+        });
+      }
+    }
+    await host.rest();
+  }
 }

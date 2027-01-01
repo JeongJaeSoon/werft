@@ -49,7 +49,9 @@ import { messageOf as describe } from "./message-of.ts";
 import {
   NOTHING_WAITING,
   parkBlockedNow,
-  parkReadinessOf,
+  parkBlocker,
+  parkDeclineReason,
+  parkForPause,
 } from "./park-readiness.ts";
 import { PendingRequestRegistry } from "./pending-requests.ts";
 import { permissionPolicyDigest } from "./permission-policy.ts";
@@ -91,7 +93,6 @@ import {
   limitTerminal,
   logFinalized,
   MEMORY_HARVEST_BUDGET_MS,
-  PARK_NOT_NOW_MAX,
   RELEASE_RESERVE_MS,
   type RuntimeWarning,
   releaseReason,
@@ -1133,50 +1134,24 @@ export class WorkerHost {
       control_id: control.control_id,
       turn_id: this.turn?.closed === false ? this.turn.turnId : null,
     });
-    void this.parkForPause(control.control_id);
-  }
-
-  /**
-   * A pause does not wait for a person: a turn that waits only on one, now or
-   * later while the pause is open, is cut there and parked, and the release
-   * commits the pause. An answer given before the cut is applied first, and a
-   * turn that works on, or could leave no checkpoint, is waited for as before.
-   */
-  private async parkForPause(controlId: string): Promise<void> {
-    const open = () =>
-      this.stopping === undefined &&
-      !this.abandonedNow &&
-      this.pauseControl === controlId;
-    let unavailable: string | undefined;
-    while (open()) {
-      const { engine: run, turn, pending } = this;
-      if (run !== undefined && turn !== undefined && pending?.outstanding) {
-        await pending.refresh(this.options.timeouts.requestTimeoutMs);
-        const blocked =
-          (await this.parkBlocker(run, turn)) ?? this.parkBlockedNow(run, turn);
-        // A resume took the pause back: the turn goes on waiting.
-        if (!open() || this.turn !== turn) continue;
-        if (blocked === undefined && this.polledControl === controlId) {
-          this.cutForPark(run, turn, controlId);
-          return;
-        }
-        if (
-          blocked?.lasting &&
-          blocked.reason !== NOTHING_WAITING &&
-          blocked.reason !== unavailable
-        ) {
-          unavailable = blocked.reason;
-          this.logger.warn("worker.park.unavailable", {
-            control_id: controlId,
-            turn_id: turn.turnId,
-            reason: blocked.reason,
-          });
-        }
-      }
-      await this.untilAbandoned(
-        this.sleep(this.options.timeouts.answerPollIntervalMs),
-      );
-    }
+    void parkForPause({
+      controlId: control.control_id,
+      stands: () =>
+        this.stopping === undefined &&
+        !this.abandonedNow &&
+        this.pauseControl === control.control_id,
+      polled: () => this.polledControl === control.control_id,
+      at: () => ({ run: this.engine, turn: this.turn, pending: this.pending }),
+      requestTimeoutMs: this.options.timeouts.requestTimeoutMs,
+      blocker: (run, turn) => this.parkBlocker(run, turn),
+      blockedNow: (run, turn) => this.parkBlockedNow(run, turn),
+      cut: (run, turn) => this.cutForPark(run, turn, control.control_id),
+      rest: () =>
+        this.untilAbandoned(
+          this.sleep(this.options.timeouts.answerPollIntervalMs),
+        ),
+      logger: this.logger,
+    });
   }
 
   /**
@@ -2385,28 +2360,11 @@ export class WorkerHost {
       });
       await this.declinePark(
         control.control_id,
-        this.parkDeclineReason(blocked, turn),
+        parkDeclineReason(blocked, turn, this.pending?.takesTimedPark),
       );
       return;
     }
     this.cutForPark(run, turn, control.control_id);
-  }
-
-  private parkDeclineReason(
-    blocked: { lasting: boolean; reason: string },
-    turn: Turn,
-  ): ParkDeclinedRequest["reason"] {
-    if (blocked.reason === NOTHING_WAITING) return "answer_applied";
-    const asked = turn.parkNotNow ?? 0;
-    if (
-      !blocked.lasting &&
-      this.pending?.takesTimedPark === true &&
-      asked < PARK_NOT_NOW_MAX
-    ) {
-      turn.parkNotNow = asked + 1;
-      return "not_now";
-    }
-    return "checkpoint_unavailable";
   }
 
   private async declinePark(
@@ -2489,25 +2447,9 @@ export class WorkerHost {
     return parkBlockedNow({ run, turn, pending, mirrorError });
   }
 
-  /** parkBlockedNow, then what the checkpoint port knows about the transcript. */
-  private async parkBlocker(
-    run: AgentRun,
-    turn: Turn,
-  ): Promise<{ lasting: boolean; reason: string } | undefined> {
-    const now = this.parkBlockedNow(run, turn);
-    if (now !== undefined) return now;
-    const readiness = parkReadinessOf(run);
-    if (!readiness.ok) return undefined;
-    // A parked finalize needs its checkpoint, which this run would not take.
-    const { effective } = await run.ready();
-    if (!effective.checkpoint) {
-      return { lasting: true, reason: "The run takes no checkpoints" };
-    }
-    const reason = await this.checkpoints.parkBlocked?.(readiness.resume);
-    // The turn may have ended while this looked.
-    return reason === undefined
-      ? this.parkBlockedNow(run, turn)
-      : { lasting: true, reason };
+  private parkBlocker(run: AgentRun, turn: Turn) {
+    const now = () => this.parkBlockedNow(run, turn);
+    return parkBlocker(run, now, this.checkpoints);
   }
 
   /**
