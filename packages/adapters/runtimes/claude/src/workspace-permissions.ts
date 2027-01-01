@@ -165,10 +165,10 @@ function secretFileRefusals(): string[] {
  * What the ask and deny rules, auto mode's own and what always goes beside
  * them may take, in bytes, of the request that carries them in auto. A session
  * whose rules take more runs no tool, so that none runs without them. The
- * engine sends 3,850 more, which are for what the git state and the calls
+ * engine sends 3,600 more, which are for what the git state and the calls
  * before grow by. Raising it is no way to fit another name.
  */
-export const RULES_SIZE = 252_150;
+export const RULES_SIZE = 252_400;
 
 /** What the engine writes around one rule there, rounded up. */
 const AROUND_A_RULE = 34;
