@@ -30,9 +30,18 @@ const SAID: readonly [RegExp, (version: string, range: string) => boolean][] = [
   [new RegExp(`no versions of (${NAME}) match (${SOME})`, "g"), takes],
 ];
 
+// The patterns take the square of a length to read. An install says this last,
+// pip before every version it did find; no name or range is as long as a word.
+const READ_MAX = 32_000;
+const WORD_MAX = 300;
+const LONG_WORD = new RegExp(String.raw`(\S{${WORD_MAX}})\S+`, "g");
+
 export function unsatisfiedRequirements(output: string): Requirement[] {
-  // Bundler wraps its lines.
-  const text = output.replace(/\s+/g, " ");
+  const text = output
+    .slice(-READ_MAX)
+    .replace(LONG_WORD, "$1")
+    // Bundler wraps its lines.
+    .replace(/\s+/g, " ");
   return SAID.flatMap(([said, satisfies]) =>
     [...text.matchAll(said)].map(([, name = "", range = ""]) => ({
       name,

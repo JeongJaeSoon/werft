@@ -93,6 +93,70 @@ describe("what goes under a command's result", () => {
       expect(await after(errors, "make install", output)).toBe(under(first));
     });
 
+    describe.each([
+      ["pip", pip(">=2")],
+      ["npm", npm(">=2 <3")],
+      ["Bundler", bundler("~> 2.0")],
+    ])("%s", (_, output) => {
+      const about = { package: "demo-pkg@2.0.0" };
+      test.each<[string, ToldError["error"]]>([
+        [
+          "known to be malicious",
+          agentError("PACKAGE_MALICIOUS", {
+            fill: { ...about, advisory: "MAL-1", other: "" },
+          }),
+        ],
+        [
+          "with no time it can be had",
+          agentError("PACKAGE_NOT_CHECKED", { fill: { ...about, why: "w" } }),
+        ],
+        [
+          "to ask for again in a while",
+          agentError("PACKAGE_NOT_CHECKED", {
+            fill: { ...about, why: "w" },
+            retryAfter: 60,
+          }),
+        ],
+      ])(
+        "is the first that has such a time beside one %s",
+        async (_, error) => {
+          const other = { error, names: ["demo-pkg", "2.0.0"] };
+          for (const all of [
+            [other, ...errors],
+            [...errors, other],
+          ]) {
+            expect(await after(all, "make install", output)).toBe(under(first));
+          }
+          // Nothing else would do: what is said of it is said.
+          expect(await after([other], "make install", output)).toBe(
+            under(other),
+          );
+        },
+      );
+
+      test("is among the ten lines kept, whatever else the command named", async () => {
+        const later = Array.from({ length: 12 }, (_, at) =>
+          told(`h${at}.example.com`, `h${at}.example.com`),
+        );
+        const command = `curl ${later.map(({ names }) => names[0]).join(" ")}`;
+        expect(await after([first, ...later], command, output)).toBe(
+          under(first, ...later.slice(-9)),
+        );
+      });
+    });
+
+    test("is read in little time under a very long line", async () => {
+      const long = "a".repeat(300_000);
+      const started = performance.now();
+      expect(
+        await after(errors, "make install", `${long}\n${npm("^2.0.0")}`),
+      ).toBe(under(first));
+      expect(
+        await after(errors, "make", `demo-pkg@^2.0.0${"1".repeat(300_000)}`),
+      ).toBeUndefined();
+      expect(performance.now() - started).toBeLessThan(2_000);
+    });
+
     test.each([
       pip("==9.9.9"),
       pip("~=2.5"),
