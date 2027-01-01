@@ -100,6 +100,8 @@ When there is no room for the worker, `wait_reason` and `waiting_since` are fill
 | `waiting_for_slot` | No execution slot is free in scheduler queue | Waiting for a work slot |
 | `waiting_after_slot_return` | Returned slot and rejoined the queue | Gave its slot to other work, waiting again |
 
+When a worker restoring the session takes more than 10 seconds to fetch the repository's history again, `wait_reason` is `fetching_history`. The console and the progress line in the Slack thread say "Fetching the repository's history again" at once, and drop it when the fetch is done or has failed.
+
 When `wait_position.place` in the session detail is `1`, the session gets the next free slot. Sessions of people using fewer slots go first, so this can differ from the order they arrived in.
 
 ## List and inspect sessions [#list]

@@ -26,7 +26,10 @@ import {
   finalizeResponseSchema,
   type HeartbeatRequest,
   type HeartbeatResponse,
+  type HistoryFetchRequest,
+  type HistoryFetchResponse,
   heartbeatResponseSchema,
+  historyFetchResponseSchema,
   type ImagePackagesDigest,
   type ImagePackagesRequest,
   type ImagePackagesResponse,
@@ -406,6 +409,10 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
 
   restorePlan(request: RestorePlanRequest): Promise<RestorePlanResponse> {
     return this.post("/restore-plan", request, restorePlanResponseSchema);
+  }
+
+  historyFetch(request: HistoryFetchRequest): Promise<HistoryFetchResponse> {
+    return this.post("/history-fetch", request, historyFetchResponseSchema);
   }
 
   ready(request: WorkerReadyRequest): Promise<WorkerReadyResponse> {

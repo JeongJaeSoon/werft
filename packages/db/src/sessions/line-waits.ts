@@ -25,6 +25,7 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { historyFetches } from "./history-fetch.ts";
 import { awaitingLaunch, lineEntries, readLineFacts } from "./line-facts.ts";
 
 /**
@@ -45,7 +46,8 @@ type SessionWait = { reason: SessionWaitReason; since: Date };
 /**
  * Why each of `ids` waits to run, if it does: a launch waiting for room on a
  * worker first, else a hold by the installation's lowest isolation level,
- * else its place in the scheduler's line.
+ * else its place in the scheduler's line; and for one whose worker is there,
+ * a restore long at fetching history.
  */
 export async function sessionWaits(
   db: Database,
@@ -77,6 +79,9 @@ export async function sessionWaits(
     if (sessionId !== null && since !== null) {
       waits.set(sessionId, { reason: "waiting_for_capacity", since });
     }
+  }
+  for (const [sessionId, since] of await historyFetches(db, ids)) {
+    waits.set(sessionId, { reason: "fetching_history", since });
   }
   return waits;
 }

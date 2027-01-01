@@ -115,6 +115,7 @@ export * from "./checkpoint-request.ts";
 export * from "./claim-git-identity.ts";
 export * from "./claim-session.ts";
 export * from "./egress-reasons.ts";
+export * from "./history-fetch.ts";
 export * from "./image-packages.ts";
 export * from "./image-runtime.ts";
 export * from "./memory-files.ts";

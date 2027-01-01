@@ -509,6 +509,7 @@ export {
   takeFreshDatabase,
 } from "./sessions/fresh-database.ts";
 export { heartbeatLane } from "./sessions/heartbeat-batch.ts";
+export { recordHistoryFetch } from "./sessions/history-fetch.ts";
 export * from "./sessions/installation-config.ts";
 export * from "./sessions/installation-settings.ts";
 export * from "./sessions/interrupt-control.ts";

@@ -8,6 +8,7 @@ import {
   createPostgresWorkerStartups,
   createPostgresWorkspaceMcpStore,
   type Database,
+  recordHistoryFetch,
   recordInstallationHostsHeld,
   sealWorkspaceStamp,
   sessionAutoModeAllowRules,
@@ -60,6 +61,7 @@ export function workerStores(
   | "allowRules"
   | "attachedEnvironment"
   | "connectedToolsRefusal"
+  | "historyFetches"
   | "onInstallationHostsHeld"
   | "imagePackages"
   | "startups"
@@ -69,6 +71,8 @@ export function workerStores(
     allowRules: (fence) => sessionAutoModeAllowRules(db, fence),
     attachedEnvironment: (fence) => attachedRepositoryEnvironment(db, fence),
     connectedToolsRefusal: attemptToolsRefusal(db, tools),
+    historyFetches: (fence, fetching) =>
+      recordHistoryFetch(db, fence, fetching),
     onInstallationHostsHeld: installationHostsHeldRecorder(db, logger),
     imagePackages: { store: createPostgresImagePackages(db), logger },
     startups: { store: createPostgresWorkerStartups(db), logger },

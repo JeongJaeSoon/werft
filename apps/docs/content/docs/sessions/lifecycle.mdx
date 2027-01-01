@@ -100,6 +100,8 @@ worker를 띄울 자리가 없으면 `wait_reason`과 `waiting_since`가 채워�
 | `waiting_for_slot` | 빈 실행 슬롯이 없어 scheduler 대기열 대기 | 작업 자리를 기다리는 중 |
 | `waiting_after_slot_return` | 슬롯을 양보하거나 반환한 뒤 다시 대기 | 자리를 넘겨주고 다시 기다리는 중 |
 
+worker가 세션을 되살리면서 저장소의 이력을 다시 받는 일이 10초를 넘기면 `wait_reason`은 `fetching_history`다. 콘솔과 Slack 스레드의 진행 줄에 "저장소에서 이력을 다시 받는 중"이 바로 보이고, 다 받거나 받지 못하면 없어진다.
+
 세션 상세의 `wait_position.place`가 `1`이면 다음 빈 자리를 받는다. 지금 적게 쓰는 사람의 세션이 먼저 받으므로 접수한 순서와 다를 수 있다.
 
 ## 목록과 상세 보기 [#list]

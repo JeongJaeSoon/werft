@@ -179,6 +179,7 @@ export {
   hiddenSession,
   sessionHidden,
 } from "./hidden-session.ts";
+export { fetchesHistory } from "./history-fetch.ts";
 export { INSTALLATION_STORAGE_SCOPE } from "./input-limits.ts";
 export type {
   SessionHoldParticipation,

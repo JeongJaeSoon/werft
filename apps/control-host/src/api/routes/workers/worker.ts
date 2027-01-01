@@ -242,6 +242,9 @@ export function registerWorkerRoutes(
   call("/private-repositories", (principal, body) =>
     gateway.privateRepositories(principal, body),
   );
+  call("/history-fetch", (principal, body) =>
+    gateway.historyFetch(principal, body),
+  );
   call("/image-packages", (principal, body) =>
     gateway.imagePackages(principal, body),
   );

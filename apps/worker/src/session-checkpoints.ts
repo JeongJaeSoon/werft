@@ -94,6 +94,7 @@ import {
   restoredRemote,
   type storedChain,
 } from "./light-checkpoint.ts";
+import { longHistoryFetch } from "./long-history-fetch.ts";
 import { messageOf as describe } from "./message-of.ts";
 import {
   isObjectStoreOutage,
@@ -181,7 +182,9 @@ const UNSETTLED =
 
 export type SessionCheckpointsOptions = {
   gateway: Pick<WorkerGatewayClient, "requestCheckpoint" | "restorePlan"> &
-    Partial<Pick<WorkerGatewayClient, "protectedCommits">>;
+    Partial<Pick<WorkerGatewayClient, "historyFetch" | "protectedCommits">>;
+  /** `HISTORY_FETCH_TOLD_MS`; less only in tests. */
+  historyFetchToldMs?: number;
   /**
    * The attribution repair tool and the HOME it reads the claim's files
    * under; absent outside the image, where no repair runs.
@@ -608,7 +611,15 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     // one that refuses or does not answer leaves the workspace as it is.
     const light = manifest.workspace.remoteBase;
     const remote = this.#options.remoteBase;
-    const asked = await basesToFetch(remote, claim, light, signal);
+    const fetchingHistory = longHistoryFetch({
+      gateway: this.#options.gateway,
+      claim,
+      logger: this.#options.logger,
+      afterMs: this.#options.historyFetchToldMs,
+    });
+    const asked = await fetchingHistory(() =>
+      basesToFetch(remote, claim, light, signal),
+    );
     const { gone, own, remotes } = asked;
     // A base commit its repository no longer has: that history cannot be
     // restored, so the session's work goes onto the branch as it is now.
@@ -651,7 +662,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     const fetched =
       remotes === undefined || replaced
         ? undefined
-        : await fetchBesideTree(remotes, inRoot(""), signal);
+        : await fetchingHistory(() =>
+            fetchBesideTree(remotes, inRoot(""), signal),
+          );
     const spooled = new Map<string, string>();
     const bases = manifest.workspace.baseBundles ?? [];
     const artifacts = [
@@ -678,9 +691,13 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     let onto: ReadonlyMap<string, string> = new Map();
     if (replaced && remote && light) {
       if (stale) await download(null);
-      await remote.clone(claim.workspace, signal).catch(notCloned);
-      onto = await attachMoved(remote, claim, light, gone, signal);
-      await fetchRemoteBases(asked.left(), join(workspaceRoot, ".git"), signal);
+      onto = await fetchingHistory(async () => {
+        await remote.clone(claim.workspace, signal).catch(notCloned);
+        const moved = await attachMoved(remote, claim, light, gone, signal);
+        const into = join(workspaceRoot, ".git");
+        await fetchRemoteBases(asked.left(), into, signal);
+        return moved;
+      });
     } else if (!stale) await clearWorkspace(workspaceRoot, signal, fetched);
     signal.throwIfAborted();
     let spool =
@@ -740,7 +757,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
               ...(remotes &&
                 fetched === undefined && {
                   prerequisites: (into: string) =>
-                    fetchRemoteBases(remotes, into, signal),
+                    fetchingHistory(() =>
+                      fetchRemoteBases(remotes, into, signal),
+                    ),
                 }),
             }),
           () => clearWorkspace(workspaceRoot, signal, spool),
