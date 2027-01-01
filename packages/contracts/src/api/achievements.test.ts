@@ -148,9 +148,7 @@ describe("achievement requests", () => {
         judge: "luna",
         ...extra,
       });
-    expect(rule().data?.agent_ids).toBeNull();
-    expect(rule({ agent_ids: null }).success).toBe(true);
-    expect(rule({ agent_ids: [ID] }).success).toBe(false);
+    expect(rule().success).toBe(true);
     expect(rule({ judge: "sonnet" }).success).toBe(false);
     expect(rule({ title: "a".repeat(81) }).success).toBe(false);
     expect(rule({ definition: "a".repeat(2_000) }).success).toBe(true);

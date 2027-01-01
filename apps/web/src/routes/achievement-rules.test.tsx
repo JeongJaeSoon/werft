@@ -82,7 +82,6 @@ function rule(
     type_id: typeId,
     definition: "사용자가 보고한 오류나 잘못된 동작을 고친 PR.",
     judge,
-    agent_ids: null,
     created_by: USER_ID,
     created_at: AT,
     superseded_by: null,
