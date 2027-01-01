@@ -92,6 +92,12 @@ import {
   createIngestTelemetry,
   type TelemetryFactory,
 } from "./telemetry/session.ts";
+import { imageInstaller } from "./tools/mise-installer.ts";
+import {
+  imageVersions,
+  sessionTools,
+  toolCommandsFile,
+} from "./tools/session-tools.ts";
 import {
   makeTurnFilesDirectory,
   sessionTurnFiles,
@@ -212,6 +218,19 @@ export function createWorkerHost(
     objects,
     warn: (message, fields) => logger.warn(message, fields),
   });
+  let packagesOrigin: string | undefined;
+  const tools = sessionTools({
+    root: config.runtime.cwd,
+    commandsFile: toolCommandsFile(config.runtime.home),
+    installer: () =>
+      imageInstaller(config.runtime.home, config.runtime.cwd, packagesOrigin),
+    imageVersion: imageVersions(process.env.PATH ?? "", [
+      config.runtime.home,
+      config.runtime.cwd,
+    ]),
+    uvRuns: async (version) => (await uv).runs(version),
+    warn,
+  });
   host = new WorkerHost({
     checkpoints:
       overrides.checkpoints ??
@@ -304,6 +323,7 @@ export function createWorkerHost(
       root: config.runtime.cwd,
       instructionFiles,
     }),
+    tools,
     turnFiles,
     sentFiles: sentFileCheck({ gateway, objects, outputs, warn }),
     placeInstructions: (claim, signal) =>
@@ -317,6 +337,7 @@ export function createWorkerHost(
       }),
     packageManagers: async (token, github, privateModules) => {
       const origin = credentialRelay.packagesOriginFor(token);
+      packagesOrigin = origin;
       await writePackageManagerConfig(
         config.runtime.home,
         origin,
@@ -357,9 +378,13 @@ export function createWorkerHost(
       workerRuntimeRegistry(
         config,
         engines,
-        async (tool, input) =>
-          pathRefusal(tool, input, host?.secrets) ??
-          turnFiles.beforeTool(tool, input),
+        async (tool, input) => {
+          const refusal =
+            pathRefusal(tool, input, host?.secrets) ??
+            (await turnFiles.beforeTool(tool, input));
+          if (refusal === null && tool === "Bash") await tools.beforeCommand();
+          return refusal;
+        },
         (command) =>
           commandErrors(
             async (since_ms) =>
@@ -517,6 +542,7 @@ export function runtimeStart(
       ...(launch.shellEnvironment === undefined
         ? {}
         : { shellEnvironment: launch.shellEnvironment }),
+      commandsFile: toolCommandsFile(config.runtime.home),
       ...(launch.egressTrust === undefined
         ? {}
         : { egressTrust: launch.egressTrust }),

@@ -64,6 +64,7 @@ import { RestoreRefused } from "./restore-plan-parts.ts";
 import type { EngineTelemetryRelay } from "./telemetry/engine-relay.ts";
 import type { TelemetryFactory } from "./telemetry/session.ts";
 import type { TurnSpans } from "./telemetry/turn-spans.ts";
+import type { SessionTools } from "./tools/session-tools.ts";
 import type { TurnLimit } from "./turn-limits.ts";
 import type { TurnPhases } from "./turn-phases.ts";
 import type { StallWatch } from "./turn-stall.ts";
@@ -231,6 +232,8 @@ export type WorkerHostOptions = {
   ) => Promise<unknown>;
   /** Absent, the engine is told of no repository's own skills. */
   guides?: RepositoryGuides;
+  /** Absent, every command runs with the image's own tools. */
+  tools?: SessionTools;
   /**
    * The agent's memory folder, on a claim that carries `agent_memory`.
    * `mount` lays it out before the engine starts and answers the directory

@@ -14,6 +14,7 @@ import {
   toolFilePath,
   toolRegistryOf,
   unpackToolVersions,
+  versionsNamed,
 } from "./tools.ts";
 
 const sha256 = (text: string) =>
@@ -129,6 +130,15 @@ describe("[보안] a newer list", () => {
     expect(lostVersions(held, listOf("1.0.0"))).toBe(true);
     expect(lostVersions(held, { ...held, tools: {} })).toBe(true);
   });
+});
+
+test("a version that names its first numbers is the releases of it, newest first", () => {
+  const all = ["22.9.0", "22.10.1", "22.10.0", "2.1.0", "22.11.0-rc.1", "23.0"];
+  expect(versionsNamed(all, "22")).toEqual(["22.10.1", "22.10.0", "22.9.0"]);
+  expect(versionsNamed(all, "22.10")).toEqual(["22.10.1", "22.10.0"]);
+  expect(versionsNamed(all, "22.10.0")).toEqual(["22.10.0"]);
+  expect(versionsNamed(all, "22.11.0-rc.1")).toEqual(["22.11.0-rc.1"]);
+  expect(versionsNamed(all, "22.11")).toEqual([]);
 });
 
 test("every tool has one place its files come from", () => {

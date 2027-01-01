@@ -117,6 +117,8 @@ export type ClaudeRuntimeConfig = DriverConfig & {
    * as it is.
    */
   shellEnvironment?: Readonly<Record<string, string>>;
+  /** A file each of those commands reads first, when it is there. */
+  commandsFile?: string;
   /** The userinfo of the engine's proxy variables (`proxyUrlWithTraceId`). */
   egressTraceId?: string;
   /** Not part of the checkpoint fingerprint. */

@@ -110,6 +110,11 @@ export type RuntimeStartConfig = RuntimeMode & {
    */
   shellEnvironment?: Readonly<Record<string, string>>;
   /**
+   * A shell file read before each of those commands, for as long as it is
+   * there: the worker rewrites it while the engine runs.
+   */
+  commandsFile?: string;
+  /**
    * The claim's egress trace ID, put into the engine's proxy variables as
    * their userinfo (`proxyUrlWithTraceId`). Read from the claim at every
    * start, so never part of a checkpoint's fingerprint.

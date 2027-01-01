@@ -330,6 +330,9 @@ export function claudeStartConfig(
     ...(config.shellEnvironment === undefined
       ? {}
       : { shellEnvironment: config.shellEnvironment }),
+    ...(config.commandsFile === undefined
+      ? {}
+      : { commandsFile: config.commandsFile }),
     // Same reason: a trace ID is the attempt's.
     ...(config.egressTraceId === undefined
       ? {}

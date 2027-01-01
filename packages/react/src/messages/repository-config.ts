@@ -10,6 +10,33 @@ export const repositoryConfigKo = {
     "설치 환경에서 Docker를 제공하지 않아 {repositories} 요청을 적용하지 않았습니다.",
   "session.event.configTools":
     "{repositories}에서 요청한 도구 이미지가 없어 기본 이미지로 시작했습니다.",
+  "session.event.toolUsed": "저장소의 {file}대로 {tool} {version} 사용",
+  "session.event.toolImageRuns": "지금은 기본 이미지의 {tool} {version} 사용",
+  "session.event.toolNone": "기본 이미지에는 {tool} 없음",
+  "session.event.toolKept.no_such_version":
+    "{file}의 {name}: Werft가 아는 버전이 아니라서 설치하지 못했습니다",
+  "session.event.toolKept.too_new":
+    "{file}의 {name}: 나온 지 얼마 되지 않은 버전이라 아직 설치하지 않습니다",
+  "session.event.toolKept.address_closed":
+    "{file}의 {name}: 이 에이전트는 패키지를 받을 수 없어 설치하지 못했습니다",
+  "session.event.toolKept.too_slow":
+    "{file}의 {name}: 1분 안에 받지 못해 설치하지 못했습니다",
+  "session.event.toolKept.no_checksum":
+    "{file}의 {name}: 만든 곳이 체크섬도 서명도 주지 않아 설치하지 않습니다",
+  "session.event.toolKept.refused":
+    "{file}의 {name}: 패키지 보안 검사를 지나지 못해 설치하지 않습니다",
+  "session.event.toolKept.failed":
+    "{file}의 {name}: 받거나 설치하다 실패했습니다",
+  "session.event.toolSkipped.unreadable":
+    "{file}: 형식이 맞지 않아 도구 버전을 읽지 못했습니다",
+  "session.event.toolSkipped.runs_code":
+    "{file}의 {name}: 명령을 돌려야 알 수 있는 버전이라 쓰지 않습니다",
+  "session.event.toolSkipped.not_a_version":
+    "{file}의 {name}: 22나 22.20.0처럼 적은 버전만 씁니다",
+  "session.event.toolSkipped.second_version":
+    "{file}의 {name}: 여러 버전 가운데 첫 번째만 씁니다",
+  "session.event.toolSkipped.not_listed":
+    "{file}의 {name}: Werft가 설치하는 도구가 아닙니다",
   "session.event.commandsGiven":
     "{repository} 설정 파일의 명령을 에이전트에게 건넸습니다.",
   "session.event.commandResult.succeeded": "{repository}의 명령이 끝났습니다.",
@@ -41,6 +68,34 @@ export const repositoryConfigEn: Record<
     "Docker is unavailable on this installation, so Werft skipped the request from {repositories}.",
   "session.event.configTools":
     "The tool image requested by {repositories} is unavailable. Werft started with the default image.",
+  "session.event.toolUsed": "Using {tool} {version}, as {file} asks",
+  "session.event.toolImageRuns":
+    "Using {tool} {version} from the default image for now",
+  "session.event.toolNone": "The default image has no {tool}",
+  "session.event.toolKept.no_such_version":
+    "{name} in {file} was not installed: Werft knows no such version",
+  "session.event.toolKept.too_new":
+    "{name} in {file} is not installed yet: it came out too recently",
+  "session.event.toolKept.address_closed":
+    "{name} in {file} was not installed: this agent may not download packages",
+  "session.event.toolKept.too_slow":
+    "{name} in {file} was not installed: it did not arrive within a minute",
+  "session.event.toolKept.no_checksum":
+    "{name} in {file} is not installed: its maker publishes no checksum or signature",
+  "session.event.toolKept.refused":
+    "{name} in {file} is not installed: it did not pass the package security check",
+  "session.event.toolKept.failed":
+    "{name} in {file} was not installed: the download or the installation failed",
+  "session.event.toolSkipped.unreadable":
+    "Werft could not read tool versions from {file}: its format is not valid",
+  "session.event.toolSkipped.runs_code":
+    "{name} in {file} is not used: its version is known only by running a command",
+  "session.event.toolSkipped.not_a_version":
+    "{name} in {file} is not used: write a version such as 22 or 22.20.0",
+  "session.event.toolSkipped.second_version":
+    "{name} in {file}: only the first of several versions is used",
+  "session.event.toolSkipped.not_listed":
+    "{name} in {file} is not a tool Werft installs",
   "session.event.commandsGiven":
     "Werft gave the agent the commands in the configuration of {repository}.",
   "session.event.commandResult.succeeded":
@@ -72,6 +127,34 @@ export const repositoryConfigJa: Record<
     "この環境では Docker を利用できないため、{repositories} の要求を適用しませんでした。",
   "session.event.configTools":
     "{repositories} が要求したツールのイメージがないため、既定のイメージで起動しました。",
+  "session.event.toolUsed":
+    "リポジトリの {file} に従って {tool} {version} を使用",
+  "session.event.toolImageRuns": "今は既定のイメージの {tool} {version} を使用",
+  "session.event.toolNone": "既定のイメージに {tool} はありません",
+  "session.event.toolKept.no_such_version":
+    "{file} の {name}: Werft が知るバージョンではないため、インストールできませんでした",
+  "session.event.toolKept.too_new":
+    "{file} の {name}: 公開されて間もないバージョンのため、まだインストールしません",
+  "session.event.toolKept.address_closed":
+    "{file} の {name}: このエージェントはパッケージを取得できないため、インストールできませんでした",
+  "session.event.toolKept.too_slow":
+    "{file} の {name}: 1分以内に取得できず、インストールできませんでした",
+  "session.event.toolKept.no_checksum":
+    "{file} の {name}: 提供元がチェックサムも署名も公開していないため、インストールしません",
+  "session.event.toolKept.refused":
+    "{file} の {name}: パッケージのセキュリティ検査を通らなかったため、インストールしません",
+  "session.event.toolKept.failed":
+    "{file} の {name}: 取得かインストールに失敗しました",
+  "session.event.toolSkipped.unreadable":
+    "{file}: 形式が正しくないため、ツールのバージョンを読み取れませんでした",
+  "session.event.toolSkipped.runs_code":
+    "{file} の {name}: コマンドを実行しないと分からないバージョンのため、使いません",
+  "session.event.toolSkipped.not_a_version":
+    "{file} の {name}: 22 や 22.20.0 のように書いたバージョンだけを使います",
+  "session.event.toolSkipped.second_version":
+    "{file} の {name}: 複数のバージョンのうち最初のものだけを使います",
+  "session.event.toolSkipped.not_listed":
+    "{file} の {name}: Werft がインストールするツールではありません",
   "session.event.commandsGiven":
     "{repository} の設定ファイルのコマンドをエージェントに渡しました。",
   "session.event.commandResult.succeeded":

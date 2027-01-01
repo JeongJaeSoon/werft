@@ -1,5 +1,6 @@
 import {
   isToolName,
+  type ListedVersion,
   listedVersion,
   TOOL_PLATFORMS,
   type ToolName,
@@ -8,6 +9,7 @@ import {
   type ToolVersionList,
   toolFilePath,
   toolRegistryOf,
+  versionsNamed,
 } from "@werft-ai/system/tools";
 import { packageUnchecked } from "../credential-told.ts";
 import { packageRefusal, tooNewError } from "./package-age.ts";
@@ -58,29 +60,58 @@ export function toolRequest(
     packageRefusal(packageUnchecked(why, "fix_call", name), registry);
   if (read === null) return refused("the path names no tool of this route");
   const { tool, version, platform } = read;
-  const name = `${tool}@${version}`;
-  const listed = list === null ? undefined : listedVersion(list, tool, version);
-  const found = listed?.files[platform];
-  const at = Date.parse(listed?.at ?? "");
-  const until = at + days * DAY_MS;
-  const waits = days > 0 && until > Date.now();
+  const waitsUntil = ({ at }: ListedVersion) =>
+    days > 0 ? Date.parse(at) + days * DAY_MS : 0;
   if (read.file === null) {
     return Response.json(
-      (list === null
+      list === null
         ? { because: "failed" }
-        : listed === undefined
-          ? { because: "no_such_version" }
-          : found === undefined
-            ? { because: "no_checksum" }
-            : waits
-              ? { because: "too_new", from: new Date(until).toISOString() }
-              : found) satisfies ToolVersionAnswer,
+        : answerOf(list, { ...read, asked: version }, waitsUntil),
     );
   }
+  const listed = list === null ? undefined : listedVersion(list, tool, version);
+  const found = listed?.files[platform];
   if (listed === undefined || found?.file !== read.file) {
-    return refused("Werft's list of tool versions does not hold it", name);
+    return refused(
+      "Werft's list of tool versions does not hold it",
+      `${tool}@${version}`,
+    );
   }
-  return waits
-    ? packageRefusal(tooNewError(tool, version, at, days), registry)
+  return waitsUntil(listed) > Date.now()
+    ? packageRefusal(
+        tooNewError(tool, version, Date.parse(listed.at), days),
+        registry,
+      )
     : { file: toolFilePath(tool, listed, found) };
+}
+
+/** The newest of the versions asked for that can be had now, or why none can. */
+function answerOf(
+  list: ToolVersionList,
+  { tool, asked, platform }: Omit<ToolRead, "version"> & { asked: string },
+  waitsUntil: (listed: ListedVersion) => number,
+): ToolVersionAnswer {
+  const named = versionsNamed(Object.keys(list.tools[tool] ?? {}), asked);
+  if (named.length === 0) return { because: "no_such_version" };
+  const waits: number[] = [];
+  let unvouched = false;
+  for (const version of named) {
+    const listed = listedVersion(list, tool, version);
+    const file = listed?.files[platform];
+    if (listed === undefined || file === undefined) {
+      // One with a file for another platform only was not made for this one.
+      unvouched ||= Object.keys(listed?.files ?? {}).length === 0;
+      continue;
+    }
+    const until = waitsUntil(listed);
+    if (until <= Date.now()) return { version, ...file };
+    waits.push(until);
+  }
+  if (waits.length > 0) {
+    return {
+      because: "too_new",
+      from: new Date(Math.min(...waits)).toISOString(),
+    };
+  }
+  return { because: unvouched ? "no_checksum" : "no_such_version" };
 }

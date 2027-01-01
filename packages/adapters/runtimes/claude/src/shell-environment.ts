@@ -85,7 +85,7 @@ esac
 export function startShellEnvironment(
   config: Pick<
     ClaudeRuntimeConfig,
-    "claudeConfigDir" | "cwd" | "shellEnvironment"
+    "claudeConfigDir" | "commandsFile" | "cwd" | "shellEnvironment"
   >,
   engine: Readonly<Record<string, string | undefined>>,
 ): {
@@ -104,7 +104,13 @@ export function startShellEnvironment(
   };
   mkdirSync(dirname(values), { recursive: true, mode: 0o700 });
   write(values, start);
-  write(loader, `if [ -r ${quoted(values)} ]; then . ${quoted(values)}; fi\n`);
+  const { commandsFile } = config;
+  write(
+    loader,
+    [...(commandsFile === undefined ? [] : [commandsFile]), values]
+      .map((file) => `if [ -r ${quoted(file)} ]; then . ${quoted(file)}; fi\n`)
+      .join(""),
+  );
   return {
     variables: { CLAUDE_ENV_FILE: loader },
     attach: (repositories) =>

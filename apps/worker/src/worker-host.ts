@@ -14,6 +14,7 @@ import {
   DEFAULT_WORKSPACE_ENFORCE,
   EGRESS_TURN_STOPPED_REASON,
   MAX_TURN_COST_USD,
+  TOOL_VERSIONS_SUBTYPE,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_STALLED_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
@@ -1406,6 +1407,20 @@ export class WorkerHost {
     this.logger.info("worker.turn.started", {
       turn_id: input.turn_id,
       input_id: input.input_id,
+    });
+    this.options.tools?.turnStarts(({ outcomes, note }) => {
+      if (note !== null) this.heartbeat?.notes.tell(note);
+      if (outcomes.length === 0) return;
+      this.publisher?.publish(
+        [
+          {
+            id: `tools:${input.turn_id}`,
+            event: "system",
+            data: { type: "system", subtype: TOOL_VERSIONS_SUBTYPE, outcomes },
+          },
+        ],
+        null,
+      );
     });
     // Watched from before the send: an interrupt that comes while the input
     // is still being checked ends the turn before anything goes out.
@@ -2905,6 +2920,7 @@ export class WorkerHost {
   // Recheck the stop after each wait. A heartbeat, poll or write may learn
   // that the lease is gone.
   private async shutdown(run: AgentRun | undefined): Promise<void> {
+    this.options.tools?.stop();
     this.options.closeCredentialRelay?.();
     this.wakeups.ended(run, this.stopping);
     this.pending?.cancelAll(

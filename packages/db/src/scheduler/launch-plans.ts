@@ -199,7 +199,6 @@ export async function useLaunchPlan(
       sessionId: launchPlans.sessionId,
       configs: launchPlans.repositoryConfigs,
       dockerDeviation: launchPlans.dockerDeviation,
-      toolDeviation: launchPlans.toolDeviation,
     });
   if (!used?.configs.length) return;
   const reasons = new Map<string, string[]>();
@@ -217,8 +216,6 @@ export async function useLaunchPlan(
     }
     if (source.docker && used.dockerDeviation)
       add(used.dockerDeviation, source.repositoryId);
-    if (source.tools && used.toolDeviation)
-      add(used.toolDeviation, source.repositoryId);
   }
   // The reservation holds the session lock, so concurrent launches cannot repeat a reason.
   for (const [reason, repositories] of reasons) {
@@ -401,7 +398,6 @@ export function launchPlanStore(
           docker: plan.environment?.docker ?? false,
           dockerDeviation: plan.environment?.dockerDeviation ?? null,
           tools: plan.environment?.tools ?? {},
-          toolDeviation: plan.environment?.toolDeviation ?? null,
           repositoryConfigs: plan.environment?.repositoryConfigs ?? [],
         });
         return "written";

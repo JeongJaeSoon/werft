@@ -107,12 +107,22 @@ describe("what a version is, asked before anything is downloaded", () => {
   test("its file and hash, or why it cannot be had", async () => {
     const { get, asked } = route();
     const answer = async (path: string) => (await get(path)).json();
-    expect(await answer("tools-node/node/22.20.0/linux-x64")).toEqual(
-      file("node-v22.20.0-linux-x64.tar.gz"),
-    );
-    expect(await answer("tools-github/just/1.1.0/linux-x64")).toEqual(
-      file("just-1.1.0.tar.gz"),
-    );
+    expect(await answer("tools-node/node/22.20.0/linux-x64")).toEqual({
+      version: "22.20.0",
+      ...file("node-v22.20.0-linux-x64.tar.gz"),
+    });
+    expect(await answer("tools-github/just/1.1.0/linux-x64")).toEqual({
+      version: "1.1.0",
+      ...file("just-1.1.0.tar.gz"),
+    });
+    // 1.2.0 still waits, and 1.0.0 has no file.
+    expect(await answer("tools-github/just/1/linux-x64")).toEqual({
+      version: "1.1.0",
+      ...file("just-1.1.0.tar.gz"),
+    });
+    expect(await answer("tools-node/node/2/linux-x64")).toEqual({
+      because: "no_such_version",
+    });
     expect(await answer("tools-github/just/9.9.9/linux-x64")).toEqual({
       because: "no_such_version",
     });
@@ -133,7 +143,10 @@ describe("what a version is, asked before anything is downloaded", () => {
   test("waits only as long as the installation has releases wait", async () => {
     const { get } = route(LIST, 0);
     const answer = await get("tools-github/just/1.2.0/linux-x64");
-    expect(await answer.json()).toEqual(file("just-1.2.0.tar.gz"));
+    expect(await answer.json()).toEqual({
+      version: "1.2.0",
+      ...file("just-1.2.0.tar.gz"),
+    });
   });
 
   test("is no answer of the version while there is no list", async () => {

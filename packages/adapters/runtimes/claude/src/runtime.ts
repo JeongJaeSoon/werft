@@ -161,10 +161,14 @@ export function devModsDenyRules(
  * followed.
  */
 export function writeEngineSettings(
-  config: Pick<ClaudeRuntimeConfig, "claudeConfigDir" | "home">,
+  config: Pick<
+    ClaudeRuntimeConfig,
+    "claudeConfigDir" | "commandsFile" | "home"
+  >,
   settings: Record<string, unknown>,
 ): string {
   const path = engineSettingsPath(config);
+  const { commandsFile } = config;
   const shell = shellEnvironmentPaths(config);
   const permissions = (settings.permissions ?? {}) as { deny?: string[] };
   const file = {
@@ -174,9 +178,12 @@ export function writeEngineSettings(
       ...permissions,
       deny: [
         ...(permissions.deny ?? []),
-        ...[path, shell.loader, shell.values].flatMap((file) =>
-          settingsFileDenyRules(file, config.home),
-        ),
+        ...[
+          path,
+          shell.loader,
+          shell.values,
+          ...(commandsFile === undefined ? [] : [commandsFile]),
+        ].flatMap((file) => settingsFileDenyRules(file, config.home)),
         ...devModsDenyRules(config),
       ],
     },
@@ -263,6 +270,9 @@ const CLASSIFIER_ALLOW_REASON =
 // The longest a request may wait (pending_request_ttl_sec, 7 days), with room
 // for its registration.
 const CLASSIFIER_HOOK_TIMEOUT_SEC = 7 * 24 * 60 * 60 + 10 * 60;
+
+// The engine's own is a minute, which a host's precheck may take by itself.
+const PRE_TOOL_HOOK_TIMEOUT_SEC = 3 * 60;
 
 // How long a refusal set aside for a park is held for the interrupt that
 // cuts its turn; past it the refusal goes to the model as the engine gave it.
@@ -963,6 +973,7 @@ export function buildSdkOptions(
     hooks: {
       PreToolUse: [
         {
+          timeout: PRE_TOOL_HOOK_TIMEOUT_SEC,
           hooks: [
             async (input) => {
               if (!("tool_use_id" in input)) return {};

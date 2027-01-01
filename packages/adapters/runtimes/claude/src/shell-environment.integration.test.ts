@@ -382,13 +382,78 @@ test("the shell environment runs no git, whatever folder a command runs in", asy
   for (const at of [tree, module, source]) expect(seen(at)).toBe("start");
 }, 60_000);
 
+test("a command finds what the worker put in front while the engine ran, and waits for it", async () => {
+  isolated = await createIsolatedWorkspace({ prefix: "tool-commands-" });
+  const { home, root, workspace } = isolated;
+  const commandsFile = join(root, "commands.sh");
+  const tools = join(root, "tools");
+  const found = join(root, "found.txt");
+  await mkdir(tools);
+  await writeFile(join(tools, "scene-tool"), "#!/bin/sh\necho 22\n", {
+    mode: 0o755,
+  });
+  const probe = `(scene-tool 2>/dev/null || echo none) >> '${found}'`;
+  server = startFakeAnthropicServer((_request, index) =>
+    index < 2
+      ? toolReply("Bash", { command: probe }, `toolu_probe_${index}`)
+      : textReply("done"),
+  );
+  let calls = 0;
+  const run = new ClaudeSdkRuntime({
+    endpoints: [server.url],
+    models: [MODEL],
+  }).start(
+    {
+      claudeConfigDir: home,
+      commandsFile,
+      correlationId: "commands",
+      cwd: workspace,
+      home,
+      maxTurns: 4,
+      mode: "new",
+      model: MODEL,
+      profile: {
+        kind: "anthropic",
+        endpoint: server.url,
+        auth: { kind: "api_key", value: "placeholder-local" },
+        principal: { ownerScope: "owner-a" },
+      },
+      tools: ["Bash"],
+    },
+    {
+      onPermission: async () => ({ behavior: "allow" }),
+      precheckTool: async () => {
+        calls += 1;
+        if (calls === 2) {
+          await Bun.sleep(300);
+          await writeFile(commandsFile, `export PATH='${tools}':"$PATH"\n`);
+        }
+        return null;
+      },
+    },
+  );
+  const consume = (async () => {
+    for await (const frame of run) {
+      if (frame.envelope.message.type === "result") run.finishInput();
+    }
+  })();
+  run.send({ message: "probe", uuid: crypto.randomUUID() });
+  await consume;
+  expect(await readFile(found, "utf8")).toBe("none\n22\n");
+}, 60_000);
+
 test("the engine's file tools may not rewrite the shell values", async () => {
   isolated = await createIsolatedWorkspace({ prefix: "94s-3659-" });
   const settings = writeEngineSettings(
-    { claudeConfigDir: isolated.home, home: isolated.home },
+    {
+      claudeConfigDir: isolated.home,
+      commandsFile: join(isolated.home, "commands.sh"),
+      home: isolated.home,
+    },
     {},
   );
   const { permissions } = JSON.parse(await readFile(settings, "utf8"));
+  expect(permissions.deny).toContain("Edit(~/commands.sh)");
   expect(permissions.deny).toContain("Edit(~/shell-environment.sh)");
   expect(permissions.deny).toContain("Edit(~/shell-environment-loader.sh)");
 });

@@ -138,9 +138,12 @@ export function toolRegistryOf(tool: ToolName): ToolRegistry | null {
 
 export type ListedFile = { file: string; sha256: string };
 
-/** What the egress proxy answers of one version: its file, or why not. */
+/**
+ * What the egress proxy answers of a version as a repository wrote it, such as
+ * `22`: the version that is and its file, or why not.
+ */
 export type ToolVersionAnswer =
-  | ListedFile
+  | (ListedFile & { version: string })
   | { because: "no_such_version" | "no_checksum" | "failed" }
   /** When the installation's wait on new releases ends for it. */
   | { because: "too_new"; from: string };
@@ -292,6 +295,32 @@ export function listedVersion(
   return versions !== undefined && Object.hasOwn(versions, version)
     ? versions[version]
     : undefined;
+}
+
+/**
+ * Whether `version` is what `asked` names: itself, or a release of it when it
+ * names only the first numbers. A pre-release has to be named whole.
+ */
+export const isVersionOf = (asked: string, version: string): boolean =>
+  version === asked ||
+  (version.startsWith(`${asked}.`) &&
+    !asked.includes("-") &&
+    !version.includes("-"));
+
+/** The versions of a tool a repository's words name, the newest first. */
+export function versionsNamed(
+  versions: readonly string[],
+  asked: string,
+): string[] {
+  return versions.includes(asked)
+    ? [asked]
+    : versions
+        .filter((version) => isVersionOf(asked, version))
+        .sort((a, b) => {
+          const [left, right] = [a, b].map((v) => v.split(".").map(Number));
+          const at = [0, 1, 2, 3].find((i) => left?.[i] !== right?.[i]) ?? 0;
+          return (right?.[at] ?? 0) - (left?.[at] ?? 0);
+        });
 }
 
 /**
