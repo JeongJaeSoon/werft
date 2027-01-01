@@ -1,5 +1,4 @@
 import { CONVERSATION_TOPIC_SESSION_IDLE_MS } from "@werft-ai/contracts";
-import type * as schema from "@werft-ai/db";
 import {
   addUpModelCallDays,
   announceLapsedInputWaits,
@@ -57,6 +56,7 @@ import {
 } from "@werft-ai/db";
 import { settleWork } from "@werft-ai/db/github-work";
 import { SEQUENTIAL_ROLE_POOL_MAX } from "@werft-ai/db/pool";
+import type * as schema from "@werft-ai/db/schema";
 import {
   collectNoticesOfReceipts,
   dropOldSystemNotices,

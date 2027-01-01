@@ -5,7 +5,6 @@ import {
   createSessionResponseSchema,
   type ToolDecisionReport,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresSessionControl,
   createPostgresSessionReader,
@@ -14,6 +13,7 @@ import {
   createPostgresWorkerUnitOfWork,
   unassignedSessions,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { launchSession } from "@werft-ai/db/testing/launches";
 import {
   createAuthorizationPolicy,

@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import ts from "typescript";
+import { assembledSource } from "../testing/assembled-source.ts";
 import {
   installedAgentDeps,
   installedRuntimeVersions,
@@ -34,10 +36,9 @@ describe("the security levels the agent service is told are prepared", () => {
   });
 
   test("server.ts hands the agent service the installation's own environment", () => {
-    const path = new URL("./server.ts", import.meta.url);
     const source = ts.createSourceFile(
       "server.ts",
-      readFileSync(path, "utf8"),
+      assembledSource(join(import.meta.dir, "server.ts")),
       ts.ScriptTarget.Latest,
       true,
     );

@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import * as schema from "@werft-ai/db";
 import {
   authzDecisions,
   createDatabaseIdentityReader,
@@ -8,6 +7,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { createAuthorizationPolicy } from "@werft-ai/platform";
 import {
   createTempDatabase,

@@ -50,6 +50,7 @@ import {
   verifySlackInstallation,
   workspaces,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { createLogger } from "@werft-ai/observability";
 import {
   type Caller,
@@ -78,7 +79,8 @@ import {
   settingsDocument,
 } from "../testing/settings.ts";
 import { wireSlackChannelMembers } from "../wiring/slack-api.ts";
-import { slackCatalog, slackSessionHandler } from "./main.ts";
+import { slackCatalog } from "./catalog.ts";
+import { slackSessionHandler } from "./session-handler.ts";
 import { slackWelcomeSweep } from "./welcome-sweep.ts";
 
 // The API side (activation, binding writes, install Finalize) and the
@@ -128,13 +130,13 @@ function useDatabase(engine: string) {
   beforeEach(async () => {
     if (engine === "PGlite") {
       const client = await migratedPGlite();
-      const pglite = drizzle(client, { schema });
+      const pglite = drizzle(client, { schema: tables });
       db = pglite as unknown as Database;
       close = () => client.close();
     } else {
       const database = await createTempDatabase({ prefix: "slack_welcome" });
       const pool = new Pool({ connectionString: database.url, max: 8 });
-      db = drizzlePostgres(pool, { schema });
+      db = drizzlePostgres(pool, { schema: tables });
       close = async () => {
         await pool.end();
         await database.drop();

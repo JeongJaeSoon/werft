@@ -2,16 +2,20 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as ts from "typescript";
+import { assembledSource } from "../apps/control-host/src/testing/assembled-source.ts";
 
 // A worker's heartbeat must never wait for a connection of the pool the rest
 // of the api uses: it runs on connections of its own (createBeatPool), in the
 // lane apiDatabases makes over them. Its database test sits in the db
 // package and hands the unit of work a lane itself, so it cannot see which
-// lane the entry point gives it. This reads the two files that decide that
-// and fails when the heartbeat is handed another lane, or a lane over the
-// main database or a pool that is not the beat pool.
+// lane the entry point gives it. This reads what decides that, databases.ts
+// and the features server.ts puts together, and fails when the heartbeat is
+// handed another lane, or a lane over the main database or a pool that is not
+// the beat pool.
 
 const API = join(import.meta.dir, "..", "apps", "control-host", "src", "api");
+
+const SERVER = join(API, "server.ts");
 
 const read = (file: string) => readFileSync(join(API, file), "utf8");
 
@@ -79,6 +83,29 @@ function declarations(node: ts.Node): { name: string; from: string }[] {
   return found;
 }
 
+/**
+ * What a part is made of, over all the features: each declaration of its name
+ * but those that take it as it is (`const { beats } = parts`), and each other
+ * value a feature gives on under the name, which would replace it for the
+ * features after.
+ */
+function madeFrom(source: ts.Node, name: string): string[] {
+  const made = declarations(source)
+    .filter((declaration) => declaration.name === name)
+    .map(({ from }) => from)
+    .filter((from) => from !== `parts.${name}`);
+  const given = all(source, ts.isFunctionDeclaration)
+    .flatMap((fn) => [...(fn.body?.statements ?? [])])
+    .filter(ts.isReturnStatement)
+    .flatMap(({ expression }) =>
+      expression && ts.isObjectLiteralExpression(expression)
+        ? [propertyText(expression, name)]
+        : [],
+    )
+    .filter((value) => value !== undefined && value !== name);
+  return [...made, ...given.map(String)];
+}
+
 /** What is wrong with how server.ts hands the heartbeat its lane. */
 function serverFailures(text: string): string[] {
   const server = parse(text);
@@ -93,14 +120,12 @@ function serverFailures(text: string): string[] {
   if (propertyText(options, "beats") !== "beats") {
     failures.push("unit of work not given beats");
   }
-  const named = declarations(server);
-  const beats = named.filter(({ name }) => name === "beats");
-  if (beats.length !== 1 || beats[0]?.from !== "databases.beats") {
+  const beats = madeFrom(server, "beats");
+  if (beats.length !== 1 || beats[0] !== "databases.beats") {
     failures.push("beats not the lane apiDatabases returns");
   }
-  const databases = named.filter(({ name }) => name === "databases");
-  const made = databases[0]?.from ?? "";
-  if (databases.length !== 1 || !made.startsWith("apiDatabases(")) {
+  const databases = madeFrom(server, "databases");
+  if (databases.length !== 1 || !databases[0]?.startsWith("apiDatabases(")) {
     failures.push("databases not from apiDatabases");
   }
   return failures;
@@ -186,12 +211,8 @@ function pressureSourceFailures(text: string): string[] {
 function pressureWiringFailures(text: string): string[] {
   const server = parse(text);
   const failures: string[] = [];
-  const named = declarations(server);
-  const pressure = named.filter(({ name }) => name === "storagePressure");
-  if (
-    pressure.length !== 1 ||
-    pressure[0]?.from !== "databases.storagePressure"
-  ) {
+  const pressure = madeFrom(server, "storagePressure");
+  if (pressure.length !== 1 || pressure[0] !== "databases.storagePressure") {
     failures.push("storagePressure not the one apiDatabases returns");
   }
   const handsOn = (arg: ts.Node | undefined, listener: boolean) =>
@@ -207,7 +228,7 @@ function pressureWiringFailures(text: string): string[] {
   const shared = all(server, ts.isVariableDeclaration).find(
     (declaration) => declaration.name.getText() === "listener",
   )?.initializer;
-  if (!handsOn(shared, false))
+  if (madeFrom(server, "listener").length !== 1 || !handsOn(shared, false))
     failures.push("listener without storagePressure");
   for (const name of ["createApiApp", "createInternalApiApp"]) {
     const calls = callsOf(server, name);
@@ -249,40 +270,34 @@ function turnBeatFailures(text: string): string[] {
   if (propertyText(options, "beats") !== "turnQueueOn(heartbeatDb)") {
     failures.push("turns not given a queue for beats on heartbeatDb");
   }
-  const named = declarations(server);
-  const bound = (name: string) =>
-    named.filter((declaration) => declaration.name === name);
-  const queue = bound("conversationTurnQueue");
-  if (queue.length !== 1 || queue[0]?.from !== "turnQueueOn(db)") {
+  const queue = madeFrom(server, "conversationTurnQueue");
+  if (queue.length !== 1 || queue[0] !== "turnQueueOn(db)") {
     failures.push("the api's queue not on db");
   }
-  const on = bound("turnQueueOn");
+  const on = madeFrom(server, "turnQueueOn");
   if (
     on.length !== 1 ||
-    on[0]?.from.replace(/\s+/g, " ") !==
+    on[0]?.replace(/\s+/g, " ") !==
       "(on: typeof db) => createPostgresConversationTurnQueue(on, secretKey)"
   ) {
     failures.push("turnQueueOn not a queue on the database it is given");
   }
-  const heartbeatDb = bound("heartbeatDb");
-  if (
-    heartbeatDb.length !== 1 ||
-    heartbeatDb[0]?.from !== "databases.heartbeatDb"
-  ) {
+  const heartbeatDb = madeFrom(server, "heartbeatDb");
+  if (heartbeatDb.length !== 1 || heartbeatDb[0] !== "databases.heartbeatDb") {
     failures.push("heartbeatDb not the one apiDatabases returns");
   }
   return failures;
 }
 
-/** The file with one piece of it swapped; fails if the piece is not there. */
+/** The text with one piece of it swapped; fails if it is not there once. */
 function swapped(text: string, from: string, to: string): string {
-  expect(text).toContain(from);
+  expect(text.split(from)).toHaveLength(2);
   return text.replace(from, to);
 }
 
 describe("the api's heartbeat connections", () => {
   test("the entry point hands the worker unit of work the lane apiDatabases makes", () => {
-    expect(serverFailures(read("server.ts"))).toEqual([]);
+    expect(serverFailures(assembledSource(SERVER))).toEqual([]);
   });
 
   test("apiDatabases makes the lane over the beat pool, apart from the api pool it is given", () => {
@@ -290,7 +305,7 @@ describe("the api's heartbeat connections", () => {
   });
 
   test("a lane the entry point makes itself is refused", () => {
-    const server = read("server.ts");
+    const server = assembledSource(SERVER);
     expect(
       serverFailures(
         swapped(
@@ -311,12 +326,35 @@ describe("the api's heartbeat connections", () => {
     ).toEqual(["beats not the lane apiDatabases returns"]);
   });
 
+  test("a feature that takes another part as the lane, or gives on another under its name, is refused", () => {
+    const server = assembledSource(SERVER);
+    const refused = ["beats not the lane apiDatabases returns"];
+    expect(
+      serverFailures(
+        swapped(
+          server,
+          "    databaseUrl,\n    beats,\n",
+          "    databaseUrl,\n    rollouts: beats,\n",
+        ),
+      ),
+    ).toEqual(refused);
+    expect(
+      serverFailures(
+        swapped(
+          server,
+          "  return {\n    conversationCallStore,\n",
+          "  return {\n    beats: heartbeatLane(db, {}),\n    conversationCallStore,\n",
+        ),
+      ),
+    ).toEqual(refused);
+  });
+
   test("the 503 line's counts come from the api pool and the heartbeat lane", () => {
     expect(pressureSourceFailures(read("databases.ts"))).toEqual([]);
   });
 
   test("the 503 line's counts reach the api, the internal api and the egress authorizer", () => {
-    expect(pressureWiringFailures(read("server.ts"))).toEqual([]);
+    expect(pressureWiringFailures(assembledSource(SERVER))).toEqual([]);
   });
 
   test("counts read from the wrong pool or lane are refused", () => {
@@ -349,7 +387,7 @@ describe("the api's heartbeat connections", () => {
   });
 
   test("a listener or egress authorizer without the counts is refused", () => {
-    const server = read("server.ts");
+    const server = assembledSource(SERVER);
     expect(
       pressureWiringFailures(
         swapped(
@@ -363,19 +401,31 @@ describe("the api's heartbeat connections", () => {
       pressureWiringFailures(
         swapped(
           server,
-          "                      logger,\n                      storagePressure,\n",
-          "                      logger,\n",
+          "                        logger,\n                        storagePressure,\n",
+          "                        logger,\n",
         ),
       ),
     ).toEqual(["createEgressAuthorizer not given storagePressure"]);
   });
 
   test("the entry point hands the conversation runtime's turns a queue for beats on the heartbeat database, and the api's queue for the rest", () => {
-    expect(turnBeatFailures(read("server.ts"))).toEqual([]);
+    expect(turnBeatFailures(assembledSource(SERVER))).toEqual([]);
+  });
+
+  test("turns whose feature takes the api's database as the heartbeat database are refused", () => {
+    expect(
+      turnBeatFailures(
+        swapped(
+          assembledSource(SERVER),
+          "    heartbeatDb,\n    conversationTurnNotifier,\n  } = parts;",
+          "    db: heartbeatDb,\n    conversationTurnNotifier,\n  } = parts;",
+        ),
+      ),
+    ).toEqual(["heartbeatDb not the one apiDatabases returns"]);
   });
 
   test("turns given no queue for beats, one on the api's database, or a queue that ignores the database it is given, are refused", () => {
-    const server = read("server.ts");
+    const server = assembledSource(SERVER);
     const beats = "  beats: turnQueueOn(heartbeatDb),\n";
     const refused = ["turns not given a queue for beats on heartbeatDb"];
     expect(turnBeatFailures(swapped(server, beats, ""))).toEqual(refused);

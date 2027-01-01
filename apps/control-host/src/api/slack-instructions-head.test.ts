@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
+import type * as schema from "@werft-ai/db";
 import {
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
@@ -10,6 +10,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
@@ -55,7 +56,7 @@ describe("the branch head read over the real policy", () => {
 
   beforeAll(async () => {
     pool = await migratedPGlite();
-    db = drizzle(pool, { schema }) as unknown as schema.Database;
+    db = drizzle(pool, { schema: tables }) as unknown as schema.Database;
     heads = createInstructionsHeadService({
       authorization: createAuthorizationPolicy({
         identity: createDatabaseIdentityReader(db),

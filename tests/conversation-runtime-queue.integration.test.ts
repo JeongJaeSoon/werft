@@ -10,8 +10,8 @@ import {
   conversationInputIdSchema,
   conversationRuntimeIdSchema,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import { createPostgresConversationTurnQueue } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { SecretKey } from "@werft-ai/platform";
 import {
   createTempDatabase,

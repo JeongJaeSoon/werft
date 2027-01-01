@@ -12,6 +12,7 @@ import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "@werft-ai/db";
 import { createPostgresInstallationConfigStore } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
@@ -62,7 +63,8 @@ describe("sessionCleanupStep", () => {
     );
   });
 
-  const db = () => drizzle(client, { schema }) as unknown as schema.Database;
+  const db = () =>
+    drizzle(client, { schema: tables }) as unknown as schema.Database;
 
   function logger() {
     const lines: Array<{ fields?: unknown; message: string }> = [];
@@ -265,7 +267,7 @@ describe("sessionCleanupStep", () => {
     const log = logger();
 
     const outcome = await reconcilerPass(
-      db() as unknown as NodePgDatabase<typeof schema>,
+      db() as unknown as NodePgDatabase<typeof tables>,
       {},
       log,
       false,
@@ -348,7 +350,7 @@ describe("sessionCleanupStep", () => {
     const log = logger();
 
     await reconcilerPass(
-      db() as unknown as NodePgDatabase<typeof schema>,
+      db() as unknown as NodePgDatabase<typeof tables>,
       {},
       log,
       false,
@@ -414,7 +416,7 @@ describe("sessionCleanupStep", () => {
     ids.push(`egress_denials:${refusal.rows[0]?.id}`);
 
     await reconcilerPass(
-      db() as unknown as NodePgDatabase<typeof schema>,
+      db() as unknown as NodePgDatabase<typeof tables>,
       {},
       logger(),
       false,
@@ -455,7 +457,7 @@ describe("sessionCleanupStep", () => {
     });
     const pass = (dryRun: boolean, purgeProcessed: typeof purge) =>
       reconcilerPass(
-        db() as unknown as NodePgDatabase<typeof schema>,
+        db() as unknown as NodePgDatabase<typeof tables>,
         {},
         log,
         dryRun,
@@ -476,7 +478,7 @@ describe("sessionCleanupStep", () => {
     await saved(30);
     await expect(
       reconcilerPass(
-        db() as unknown as NodePgDatabase<typeof schema>,
+        db() as unknown as NodePgDatabase<typeof tables>,
         {},
         logger(),
         false,
@@ -511,8 +513,8 @@ describe("sessionCleanupStep", () => {
     const log = logger();
     await expect(
       reconcilerPass(
-        drizzle(failing, { schema }) as unknown as NodePgDatabase<
-          typeof schema
+        drizzle(failing, { schema: tables }) as unknown as NodePgDatabase<
+          typeof tables
         >,
         {},
         log,

@@ -12,7 +12,6 @@ import {
   type StartPlace,
   SURFACE_OUTBOX_KIND_TABLE,
   SURFACE_OUTBOX_KIND_VALUES,
-  SURFACE_OUTBOX_UNDER_STOP,
   type SurfaceOutboxKind,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
@@ -148,9 +147,11 @@ const kindsWhere = (test: (kind: SurfaceOutboxKind) => boolean) =>
   sqlLiterals(SURFACE_OUTBOX_KIND_VALUES.filter(test));
 
 const STANDS = kindsWhere(
-  (kind) => SURFACE_OUTBOX_UNDER_STOP[kind] === "edits",
+  (kind) => SURFACE_OUTBOX_KIND_TABLE[kind].underStop === "edits",
 );
-const GOES = kindsWhere((kind) => SURFACE_OUTBOX_UNDER_STOP[kind] === "goes");
+const GOES = kindsWhere(
+  (kind) => SURFACE_OUTBOX_KIND_TABLE[kind].underStop === "goes",
+);
 const WERFT_LINES = kindsWhere(
   (kind) => SURFACE_OUTBOX_KIND_TABLE[kind].look === "notice",
 );
@@ -174,7 +175,7 @@ const letThrough = (row: SQL) => sql`(
 
 /**
  * Whether outbox row `row` ends under a stop that reaches it so, whether or
- * not one holds now: the one reading of SURFACE_OUTBOX_UNDER_STOP every
+ * not one holds now: the one reading of the kinds' `underStop` every
  * statement of a stop, a send and a turn-on shares.
  */
 export const endsUnder = (reach: StopReach, row: SQL) => sql`(

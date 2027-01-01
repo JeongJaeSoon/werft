@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import { type ConversationRuntimeTurns, hashToken } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -120,7 +121,7 @@ describe("the internal listener's runtime routes at start", () => {
   test("are none while the runtime is off, and once on have taken back an older API's env tokens", async () => {
     const client = await migratedPGlite();
     try {
-      const db = drizzle(client, { schema }) as unknown as Database;
+      const db = drizzle(client, { schema: tables }) as unknown as Database;
       await client.query(
         "INSERT INTO conversation_runtime_tokens (id, seat, token_hash, origin) VALUES ($1, 'default', $2, 'env')",
         [randomUUID(), hashToken(bearer())],
@@ -164,7 +165,7 @@ describe("a token taken back is refused by every API process at its next call", 
   test("B21 revoked through one API process, the other's next call is 403 with nothing cached", async () => {
     const client = await migratedPGlite();
     try {
-      const db = drizzle(client, { schema }) as unknown as Database;
+      const db = drizzle(client, { schema: tables }) as unknown as Database;
       const first = schema.createPostgresConversationRuntimeTokenStore(db);
       const second = schema.createPostgresConversationRuntimeTokenStore(db);
       const value = shaped("wrt_");

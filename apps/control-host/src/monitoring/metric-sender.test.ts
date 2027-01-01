@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { MonitoringTarget } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresMonitoringStore,
   type Database,
@@ -12,6 +11,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { decodeMetrics } from "@werft-ai/observability/testing";
 import { SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";

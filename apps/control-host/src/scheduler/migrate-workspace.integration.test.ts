@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as schema from "@werft-ai/db";
 import { sessions, unassignedSessions, workerLaunches } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import {
   DEFAULT_MIGRATION_HELPER_IMAGE,
   DockerClient,
@@ -44,7 +45,7 @@ integration(
   () => {
     let database: TempDatabase;
     let pool: Pool;
-    let db: NodePgDatabase<typeof schema>;
+    let db: NodePgDatabase<typeof tables>;
     const client = new DockerClient(dockerHost);
     const runLabel = `mig-${crypto.randomUUID().slice(0, 8)}`;
     const sessionId = crypto.randomUUID();
@@ -132,7 +133,7 @@ integration(
       });
       database = await createTempDatabase({ prefix: "migrate_ws_it" });
       pool = new Pool({ connectionString: database.url });
-      db = drizzle(pool, { schema });
+      db = drizzle(pool, { schema: tables });
       await schema.markDeletionsReplayed(db, await schema.servedBy(db));
       await db.insert(sessions).values({
         branch: `session/${sessionId}`,

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -13,7 +14,7 @@ let db: schema.Database;
 
 beforeAll(async () => {
   pool = await migratedPGlite();
-  db = drizzle(pool, { schema }) as unknown as schema.Database;
+  db = drizzle(pool, { schema: tables }) as unknown as schema.Database;
 });
 
 afterAll(async () => {

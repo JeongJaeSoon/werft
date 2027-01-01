@@ -65,7 +65,7 @@ MCP 서버의 계정이 없거나 풀려 일이 멈춘 안내는 부탁한 사�
 
 ## 새 안내를 더하는 법
 
-1. 문구를 ko, en, ja로 더한다(`slack-notices.ts`나 그 안내의 파일).
+1. 문구를 ko, en, ja로 더한다(`packages/contracts/src/domain/`의 `slack-<기능>-notices.ts`. `slack-notices.ts`는 그 파일들을 합치기만 한다).
 2. `SLACK_NOTICE_KINDS`에 한 줄을 더한다. 종류는 위 표의 위에서부터 처음 맞는 것이다. 문구만 있고 이 줄이 없으면 컴파일되지 않는다. 다른 글의 일부이면 `part`다.
 3. 올리는 행에 `tells`로 그 이름을 적는다. `slackNoticeSaid`가 문구와 이름을 함께 돌려준다. 이름이 없으면 `enqueue`가 컴파일되지 않는다.
 4. `enqueue`를 거치지 않고 `slack_outbox`에 직접 쓰는 문장은 `surfaceOutboxSaid`로 감싼다. 감싸지 않으면 `tests/slack-write-paths.test.ts`가 실패한다.

@@ -19,7 +19,6 @@ import {
   sessionShareSchema,
   TIME_ZONE_HEADER,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   agents,
   agentUsage,
@@ -40,6 +39,7 @@ import {
   sessions,
   turns,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { testWorkerGateway } from "@werft-ai/db/testing/gateway";
 import { deletedBy } from "@werft-ai/db/testing/hiding";
