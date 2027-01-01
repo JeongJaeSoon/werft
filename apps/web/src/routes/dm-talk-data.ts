@@ -59,16 +59,18 @@ export function openPace(open: boolean, error: unknown) {
   return pace === false && error === null ? CONSOLE_COVER_MS : pace;
 }
 
-/** A page of the talk, and the message it was first read from. */
-type TalkPage = ReadDmTalkResponse & {
-  readonly from?: Pick<DmTalkItem, "id" | "sent_at">;
-};
+interface PageOfTalk<Item> {
+  items: Item[];
+  next_cursor: string | null;
+}
+type SaidAt = Pick<DmTalkItem, "id" | "sent_at">;
+type PageQuery = { cursor?: string; limit?: number };
 
-const readTalk = async (
-  client: ApiClient,
-  agentId: string,
-  query: { cursor?: string; limit?: number },
-) =>
+/** A page of a talk, and the message it was first read from. */
+export type FromItsFirst<Page> = Page & { readonly from?: SaidAt };
+type TalkPage = FromItsFirst<ReadDmTalkResponse>;
+
+const readTalk = async (client: ApiClient, agentId: string, query: PageQuery) =>
   (await unwrap(
     client.GET("/v1/agents/{id}/dm/talk", {
       params: { path: { id: agentId }, query },
@@ -79,26 +81,24 @@ const readTalk = async (
  * The newest page again, still from the message it began with: what was said
  * since takes nothing the reader has in view back behind the earlier ones.
  */
-async function newestTalk(
-  client: ApiClient,
-  agentId: string,
-  shown: TalkPage | undefined,
-): Promise<TalkPage> {
+export async function newestOfTalk<
+  Item extends SaidAt,
+  Page extends PageOfTalk<Item>,
+>(
+  read: (query: PageQuery) => Promise<Page & PageOfTalk<Item>>,
+  shown: FromItsFirst<Page & PageOfTalk<Item>> | undefined,
+): Promise<FromItsFirst<Page>> {
   const first = shown?.from ?? shown?.items[0];
-  if (shown === undefined || first === undefined)
-    return readTalk(client, agentId, {});
+  if (shown === undefined || first === undefined) return read({});
   const limit = Math.min(Math.max(50, shown.items.length + 10), 100);
-  const newest = await readTalk(client, agentId, { limit });
+  const newest = await read({ limit });
   let { items, next_cursor } = newest;
   while (
     next_cursor !== null &&
     items.every(({ id }) => id !== first.id) &&
     (items[0]?.sent_at ?? "") >= first.sent_at
   ) {
-    const before = await readTalk(client, agentId, {
-      limit,
-      cursor: next_cursor,
-    });
+    const before = await read({ limit, cursor: next_cursor });
     items = [...before.items, ...items];
     next_cursor = before.next_cursor;
   }
@@ -128,9 +128,8 @@ export function useDmTalk(agentId: string) {
     queryKey,
     queryFn: ({ pageParam }) =>
       pageParam === null
-        ? newestTalk(
-            client,
-            agentId,
+        ? newestOfTalk<DmTalkItem, ReadDmTalkResponse>(
+            (query) => readTalk(client, agentId, query),
             queryClient.getQueryData<{ pages: TalkPage[] }>(queryKey)?.pages[0],
           )
         : readTalk(client, agentId, { cursor: pageParam }),
@@ -346,14 +345,22 @@ export function useOpenThread(
   return { thread: listed ?? alone.data, alone };
 }
 
-/** Reads the talk and its threads again. */
+const TALK_READS = [
+  "dm-messages",
+  "dm-topics",
+  "dm-topic",
+  "team-talk",
+  "team-threads",
+];
+
+/** Reads what is said with the agent again, alone and with its team, and the threads. */
 export const talkChanged = (
   queryClient: QueryClient,
   client: ApiClient,
   agentId: string,
 ) =>
   Promise.all(
-    ["dm-messages", "dm-topics", "dm-topic"].map((read) =>
+    TALK_READS.map((read) =>
       queryClient.invalidateQueries({
         queryKey: scopedKey(client, read, agentId),
       }),

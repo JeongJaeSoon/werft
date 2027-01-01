@@ -278,6 +278,12 @@ describe("the acceptance and the part a surface has in it", () => {
       async openThread() {
         calls.push("openThread");
       },
+      async holdThread() {
+        throw new Error("no thread goes on here");
+      },
+      async linkThread() {
+        throw new Error("no thread goes on here");
+      },
     };
     return {
       calls,

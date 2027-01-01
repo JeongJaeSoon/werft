@@ -1,4 +1,5 @@
 import {
+  createPostgresAccountNeedStore,
   createPostgresAgentWorkspaceMcpStore,
   createPostgresMcpConfirmStore,
   createPostgresWorkspaceMcpEgressStore,
@@ -48,6 +49,7 @@ export const wireDocumentPlaces = (
   createDocumentPlaces({
     store: createPostgresWorkspaceMcpEgressStore(db),
     tools,
+    absent: createPostgresAccountNeedStore(db),
     agentAccount: agentAccountOf(access),
     folderOf,
   });

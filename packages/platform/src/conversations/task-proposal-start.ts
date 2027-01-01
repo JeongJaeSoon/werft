@@ -896,6 +896,7 @@ export async function startTaskProposal(
   if (sessionId === null) {
     const told = `${message}\n\n${SESSION_READ_TOO_MUCH}`;
     const opening: ThreadOpening = {
+      goesOn: true,
       message:
         lookAround?.read?.overflow && fitsSessionMessage(told) ? told : message,
       titleFrom: proposal.offered,

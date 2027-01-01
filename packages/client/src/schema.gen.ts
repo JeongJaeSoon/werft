@@ -30624,6 +30624,14 @@ export interface components {
                 started_at: string;
                 /** Format: date-time */
                 last_activity_at: string;
+                /** @description Who started the work, by the name they go by now. Null when no person did, or it is not known; absent from a server older than the field. */
+                asked_by?: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string | null;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
+                } | null;
                 /** @description Where it was asked for: the talk, or a Slack channel, whose `name` is null while it is not known. */
                 place: {
                     /** @constant */

@@ -16,6 +16,7 @@ import {
   createPostgresTopicSessionLedger,
   createPostgresTopicTurnContexts,
   followUpChain,
+  teamTalkTurn,
 } from "@werft-ai/db";
 import {
   type AgentWorkspaceMcpStore,
@@ -258,6 +259,7 @@ export function wireConversationReads(
       allowRequestBytes: (turnId, bytes) =>
         allowTurnRequestBytes(deps.db, turnId, bytes),
       clockNote: clock.ofConversation,
+      teamTalk: (turnId) => teamTalkTurn(deps.db, turnId),
       keepTold: createPostgresTalkToldStore(deps.db).keepTold,
       logger: deps.logger,
     }),

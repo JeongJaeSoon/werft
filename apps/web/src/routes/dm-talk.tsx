@@ -5,18 +5,23 @@ import type {
   DmHiddenTopic,
   DmTalkItem,
   DmThread,
+  DmThreadGroup,
+  TeamTalkItem,
 } from "@werft-ai/contracts";
+import type { SessionState } from "@werft-ai/contracts/session-state";
 import {
   MoveMenu,
   ThreadLine,
   ThreadLines,
   ThreadList,
+  ThreadPlaced,
   WithheldFiles,
 } from "@werft-ai/react/blocks";
 import {
   AgentFace,
   HandedFileCards,
   Markdown,
+  sessionStateName,
   statusDot,
 } from "@werft-ai/react/components";
 import {
@@ -77,6 +82,13 @@ const MOVE_REFUSED: Readonly<Record<string, MessageKey>> = {
   no_active_settings: "dm.talk.move.noSettings",
 };
 
+/** The states that a group's own name says: any other stands on its row. */
+const SAID_BY_GROUP: Record<DmThreadGroup, ReadonlySet<SessionState>> = {
+  waiting: new Set(["needs_approval", "needs_input"]),
+  working: new Set(["running"]),
+  resting: new Set(["idle"]),
+};
+
 /** The threads of the reader's own talk with the agent, as its column lists them. */
 export function DmThreadList({
   agentId,
@@ -108,9 +120,12 @@ export function DmThreadList({
           group: thread.group,
           title: threadTitle(t, thread),
           at: thread.last_activity_at,
-          about: thread.session ? (
+          state: thread.session ? (
             <SessionStateText session={thread.session} />
           ) : null,
+          stateInGroup:
+            thread.session !== null &&
+            SAID_BY_GROUP[thread.group].has(sessionStateName(thread.session)),
         }))}
         renderLink={(topic, link) => (
           <RouterLink
@@ -143,12 +158,14 @@ export function DmThreadList({
 function TalkThreadLine({
   agentId,
   topicId,
+  side,
   listed,
   open,
   newest,
 }: {
   readonly agentId: string;
   readonly topicId: string;
+  readonly side: "self" | "other";
   readonly listed: DmThread | undefined;
   readonly open: boolean;
   readonly newest: boolean;
@@ -160,6 +177,7 @@ function TalkThreadLine({
   return (
     <ThreadLine
       title={threadTitle(t, thread)}
+      side={side}
       open={open}
       state={
         newest && thread.session ? (
@@ -192,7 +210,7 @@ const threadsIn = (item: DmTalkItem) =>
       : [item.topic_id];
 
 /** The work a line answers for did not come to its end: how it was left. */
-function UnfinishedLine({
+export function UnfinishedLine({
   status,
 }: {
   readonly status: Exclude<TalkAnswer["status"], "completed">;
@@ -212,7 +230,7 @@ function UnfinishedLine({
 }
 
 /** Said nothing, and nothing went wrong: the thread's own line has it all. */
-const silent = (item: DmTalkItem) =>
+export const silent = (item: DmTalkItem | TeamTalkItem) =>
   item.kind === "request" ||
   (item.kind === "answer" &&
     item.text === null &&
@@ -311,11 +329,16 @@ export function TalkFeed({
       </Fragment>
     );
   };
-  const threadLine = (topicId: string, item: DmTalkItem) => (
+  const threadLine = (
+    topicId: string,
+    item: DmTalkItem,
+    side: "self" | "other" = "other",
+  ) => (
     <TalkThreadLine
       key={topicId}
       agentId={agent.id}
       topicId={topicId}
+      side={side}
       listed={byId.get(topicId)}
       open={topicId === openThread}
       newest={newest.get(topicId) === item}
@@ -399,13 +422,12 @@ export function TalkFeed({
               {message.threads.length === 0 ? null : (
                 <ThreadLines side="self">
                   {message.threads.map(({ topic_id }) => (
-                    <span
+                    <ThreadPlaced
                       key={topic_id}
-                      className="flex min-w-0 max-w-full items-center gap-x-3"
-                    >
-                      {threadLine(topic_id, message)}
-                      {moveMenu(message, topic_id)}
-                    </span>
+                      side="self"
+                      line={threadLine(topic_id, message, "self")}
+                      menu={moveMenu(message, topic_id)}
+                    />
                   ))}
                 </ThreadLines>
               )}
@@ -494,7 +516,7 @@ export function TalkFeed({
           face={<AgentFace agent={agent} size="lg" />}
           time={<Time at={answer.sent_at} />}
           place={threadLine(answer.topic_id, answer)}
-          files={
+          made={
             answer.sent_files ? (
               <HandedFileCards
                 files={answer.sent_files}

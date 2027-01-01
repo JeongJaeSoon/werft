@@ -446,8 +446,15 @@ interface PhoneHead {
     | { readonly agent: string }
     /** An agent's routines. */
     | { readonly routinesOf: string }
-    /** The person's own talk with an agent, or the list of its threads. */
-    | { readonly talkWith: string; readonly threads: boolean };
+    /**
+     * The person's own talk with an agent, or the list of its threads; or the
+     * agent's talk with its team.
+     */
+    | {
+        readonly talkWith: string;
+        readonly threads: boolean;
+        readonly team?: true;
+      };
 }
 
 function phoneBackLink(back: NonNullable<PhoneHead["back"]>) {
@@ -458,7 +465,10 @@ function phoneBackLink(back: NonNullable<PhoneHead["back"]>) {
     return {
       to: "/dm/$agentId",
       params: { agentId: back.talkWith },
-      search: back.threads ? { threads: true } : {},
+      search: {
+        ...(back.team ? { tab: "team" as const } : {}),
+        ...(back.threads ? { threads: true as const } : {}),
+      },
     } as const;
   if ("agent" in back)
     return {
@@ -633,9 +643,23 @@ function usePhoneHead({ work, rest }: NavScreens, pathname: string): PhoneHead {
 function useThreadHead(pathname: string): PhoneHead | null {
   const { t } = useI18n();
   const agentId = DM_AGENT_PATH.exec(pathname)?.[1] ?? "";
-  const { topic, threads } = useSearch({ strict: false });
+  const { topic, threads, tab, session } = useSearch({ strict: false });
   const { thread } = useOpenThread(agentId, topic ?? null, false);
-  if (agentId === "" || (topic === undefined && threads !== true)) return null;
+  const { client } = useWerft();
+  const work = useQuery({
+    ...sessionQuery(client, session ?? ""),
+    enabled: false,
+  }).data;
+  if (agentId === "") return null;
+  if (tab === "team")
+    return session === undefined
+      ? null
+      : {
+          title: work?.title ?? t("dm.talk.threads"),
+          own: true,
+          back: { talkWith: agentId, threads: false, team: true },
+        };
+  if (topic === undefined && threads !== true) return null;
   return {
     title: thread ? threadTitle(t, thread) : t("dm.talk.threads"),
     own: true,

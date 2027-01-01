@@ -362,9 +362,25 @@ describe("the look at files as the agent picks them", () => {
       expect.stringMatching(/^- "out\/big\.zip": it is past the size/),
       expect.stringMatching(/^- "out\/gone\.txt": there is no such file/),
     ]);
-    expect(told).toContain("never say that it was");
+    expect(told).toContain("say that it is not attached and why");
+    expect(told).toContain("give no path in the workspace");
     expect(told).not.toContain("ok.yaml");
     expect(told).not.toContain(VALUE);
+  });
+
+  test("sends to the session's page only for a file that is kept there", async () => {
+    const PAGE = "downloaded from the session's page";
+    for (const [path, kept] of [
+      ["out/keys.csv", true],
+      ["out/locked.pdf", true],
+      ["out/big.zip", false],
+      ["out/gone.txt", false],
+    ] as const) {
+      expect([path, (await look([path]))?.includes(PAGE)]).toEqual([
+        path,
+        kept,
+      ]);
+    }
   });
 
   test("says nothing of files that are fine, of another tool, or when it could not tell", async () => {

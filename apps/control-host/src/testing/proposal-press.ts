@@ -482,6 +482,7 @@ export function wiredProposalPresses(
       >;
     },
     listSessions: async () => ({ items: [], next_cursor: null }),
+    endedInSlack: async () => null,
     appendMessage: async (_caller, sessionId, input) => {
       appended.push({ sessionId, message: input.body.message });
       return {} as Awaited<ReturnType<SessionService["appendMessage"]>>;

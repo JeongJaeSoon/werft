@@ -10,6 +10,7 @@ import {
   conversationInstructions,
   conversationInstructionsRoom,
 } from "@werft-ai/contracts";
+import { saidInTeamTalk, teamTalkInstructions } from "./agent-words.ts";
 import type { TopicRef, TopicTurnContexts } from "./context-assembler.ts";
 import { THREAD_ALONE, type TurnProgress } from "./conversation-read-tools.ts";
 import { createMemoryTopicSessionLedger } from "./memory-topic-session-ledger.ts";
@@ -143,6 +144,10 @@ export function createTopicSessionChecks(deps: {
   outsidersRead: (turnId: ConversationTurnId) => Promise<boolean>;
   /** What the turn is told of the time now. Absent, or unread, nothing. */
   clockNote?: (turnId: ConversationTurnId) => Promise<string>;
+  /** Who wrote what the turn answers, in a team's talk; null for any other turn. */
+  teamTalk?: (
+    turnId: ConversationTurnId,
+  ) => Promise<{ writer: string | null } | null>;
   /** Keeps what a DM's turn holds as it is handed out (`TalkToldStore.told`). */
   keepTold?: (turnId: ConversationTurnId, held: TalkHeld) => Promise<void>;
   now?: () => number;
@@ -303,8 +308,16 @@ export function createTopicSessionChecks(deps: {
       // Measured on the text read here, never on what the runtime says. A
       // permit that cannot be raised for them leaves them unread.
       let room = 0;
+      // Not known, the words go as they were written.
+      const inTeam =
+        (await deps.teamTalk?.(turn.turn_id).catch(() => null)) ?? null;
+      const said =
+        inTeam === null
+          ? turn.input.text
+          : saidInTeamTalk(inTeam.writer, turn.input.text);
       const instructions = await deps
         .instructions(turn)
+        .then((text) => (inTeam === null ? text : teamTalkInstructions(text)))
         .then(async (text) => {
           const adds = conversationInstructionsRoom(text);
           if (takesInstructionsBytes && deps.allowRequestBytes && adds > 0) {
@@ -324,10 +337,7 @@ export function createTopicSessionChecks(deps: {
       const clock = await deps.clockNote?.(turn.turn_id).catch(() => undefined);
       // Told in the turn's own words' place, which is bounded: words that
       // leave no room for it start a session anew, whose text has some.
-      const timed =
-        clock === undefined
-          ? turn.input.text
-          : `${clock}\n\n${turn.input.text}`;
+      const timed = clock === undefined ? said : `${clock}\n\n${said}`;
       const timedFits = timed.length <= CONVERSATION_TURN_TEXT_MAX;
       const input = timedFits ? { ...turn.input, text: timed } : turn.input;
       const assembled = await deps.contexts
@@ -339,7 +349,7 @@ export function createTopicSessionChecks(deps: {
           ...(clock === undefined ? {} : { clock }),
           current: {
             inputId: null,
-            body: turn.input.text,
+            body: said,
             sources: [],
             receivedAt: new Date(at),
           },

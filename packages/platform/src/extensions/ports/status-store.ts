@@ -71,10 +71,13 @@ export type StatusConnections = {
       listen: "free" | "mention";
     }[];
   };
-  /** `left_out`: on for the agent, and not in this session. */
+  /**
+   * `left_out`: on for the agent, and not in this session. `not_prepared`:
+   * nobody can sign in to it until a workspace owner finishes setting it up.
+   */
   mcpServers: readonly {
     name: string;
-    state: "connected" | "sign_in_needed" | "left_out";
+    state: "connected" | "sign_in_needed" | "not_prepared" | "left_out";
     /**
      * Its new or changed tools that stay off until a workspace owner turns
      * them on, by name alone: nothing else of a tool is the server's to say

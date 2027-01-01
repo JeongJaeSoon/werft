@@ -162,8 +162,11 @@ function AdminStopDialog({
  */
 export function AdminStopNotice({
   session,
+  goesOnHere = false,
 }: {
   readonly session: SessionSummary;
+  /** The message box under it takes the reader on: no button does. */
+  readonly goesOnHere?: boolean;
 }) {
   const { t, locale } = useI18n();
   const stop = session.termination;
@@ -176,7 +179,9 @@ export function AdminStopNotice({
         at: formatTableDateTime(stop.at, locale, { now: Date.now() }),
       })}
       action={
-        session.agent ? <NewSessionWith agentId={session.agent.id} /> : null
+        session.agent && !goesOnHere ? (
+          <NewSessionWith agentId={session.agent.id} />
+        ) : null
       }
     />
   );

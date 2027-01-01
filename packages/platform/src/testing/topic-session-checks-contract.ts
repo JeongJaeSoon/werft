@@ -11,6 +11,7 @@ import {
   conversationRuntimeTurnSchema,
   type SlackChannelSharing,
 } from "@werft-ai/contracts";
+import { TEAM_TALK_TEXT } from "../conversations/agent-words.ts";
 import {
   type TopicRef,
   type TopicTurnContext,
@@ -146,7 +147,11 @@ const agentTurn = (): ConversationRuntimeTurn => ({
 });
 
 function setup(
-  options: { repositoryReads?: false; clockNote?: () => Promise<string> } = {},
+  options: {
+    repositoryReads?: false;
+    clockNote?: () => Promise<string>;
+    teamTalk?: () => Promise<{ writer: string | null } | null>;
+  } = {},
 ) {
   let clock = 0;
   const c = contexts();
@@ -227,6 +232,7 @@ function setup(
     ...(options.clockNote === undefined
       ? {}
       : { clockNote: options.clockNote }),
+    ...(options.teamTalk === undefined ? {} : { teamTalk: options.teamTalk }),
   });
   const row = (turn: ConversationRuntimeTurn) =>
     rows.push({
@@ -1223,6 +1229,39 @@ export function topicSessionChecksContract(
         const out = await unread.serve();
         expect(out.input.text).toBe("hi");
         expect(unread.state.clocks).toEqual([undefined]);
+      });
+
+      test("a turn in a team's talk reads who wrote each message, and whom one is for beside its instructions", async () => {
+        let writer: string | null = "Emma";
+        const s = setup({
+          clockNote: async () => "It is now Sunday.",
+          teamTalk: async () => ({ writer }),
+        });
+        s.agent.instructions = "Keep it short.";
+        const first = await s.serve();
+        expect(first.fresh_input.text).toBe("assembled: Emma: hi");
+        expect(s.state.instructions).toEqual([
+          `Keep it short.\n\n${TEAM_TALK_TEXT}`,
+        ]);
+        writer = "Noah";
+        const next = await s.serve();
+        expect(next.topic_session).toBe("keep");
+        expect(next.input.text).toBe("It is now Sunday.\n\nNoah: hi");
+        expect(next.instructions_notice).toBeUndefined();
+      });
+
+      test("a turn of any other talk, or one that cannot be told, reads its message as it was written", async () => {
+        for (const teamTalk of [
+          async () => null,
+          () => Promise.reject(new Error("database down")),
+        ]) {
+          const s = setup({ teamTalk });
+          s.agent.instructions = "Keep it short.";
+          const out = await s.serve();
+          expect(out.input.text).toBe("hi");
+          expect(out.fresh_input.text).toBe("assembled: hi");
+          expect(s.state.instructions).toEqual(["Keep it short."]);
+        }
       });
 
       test("another topic's session is checked apart", async () => {

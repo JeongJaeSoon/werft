@@ -5,7 +5,7 @@ export interface SpokenLine {
   readonly id: string;
   /** Who speaks in it; null for a quiet line of the record, which is nobody's. */
   readonly speaker: string | null;
-  /** It is words of the speaker's, and not the calls made before them. */
+  /** It stands under the speaker's name: their words, or the calls they made. */
   readonly words?: boolean;
   /** The speaker is the reader, whose own words carry no name. */
   readonly own?: boolean;

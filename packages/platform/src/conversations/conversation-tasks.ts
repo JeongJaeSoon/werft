@@ -496,7 +496,7 @@ async function openPendingTask(
   const topicId = await deps.store.threadOf(task);
   const opened = await openThreadTask(deps, caller, link, {
     ...opening,
-    ...(task.wokenBy && { wokenBy: task.wokenBy }),
+    ...(task.wokenBy ? { wokenBy: task.wokenBy } : { goesOn: true as const }),
     shareScope: task.shareScope ?? undefined,
     ...(staysPrivate && { staysPrivate: true }),
     parent: { conversationId: task.conversationId },

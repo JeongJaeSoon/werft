@@ -1,8 +1,10 @@
 import { isGoogleDriveMcp } from "@werft-ai/contracts";
 import type { SessionToolsGate } from "../../access-control/index.ts";
 import {
+  type AbsentDriveReader,
   type DefaultFolderNow,
   type DocumentAccount,
+  type DocumentAsk,
   type DocumentPlaceReader,
   documentPlaceOf,
   type WorkspaceMcpSubject,
@@ -28,6 +30,7 @@ export function createDocumentPlaces(
     store: Pick<WorkspaceMcpEgressStore, "sessionState"> &
       SessionMcpServersReader;
     tools: SessionToolsGate;
+    absent: AbsentDriveReader;
     folderOf(
       workspaceId: string,
       serverId: string,
@@ -70,12 +73,35 @@ export function createDocumentPlaces(
     ];
   }
 
+  /** For a session that carries no Drive: a file, and what Drive lacks. */
+  async function absentPlace(
+    call: { sessionId: string; attemptId: string },
+    asked: DocumentAsk,
+  ) {
+    const found = await deps.absent.absentDrive(call);
+    if (found === null) return null;
+    const { refused } = await deps.tools(call);
+    return {
+      server: found.server,
+      named: false,
+      place: documentPlaceOf({
+        asked,
+        everyoneReads: false,
+        unattended: false,
+        uploads: !found.ofAssistant,
+        account: refused === null ? found.account : { state: "off_here" },
+        folder: null,
+      }),
+    };
+  }
+
   return {
     serverOf,
+    driveOn: deps.absent.driveOn,
 
     async placeOf({ sessionId, attemptId }, asked) {
       const server = await serverOf(sessionId);
-      if (server === null) return null;
+      if (server === null) return absentPlace({ sessionId, attemptId }, asked);
       const tools = await deps.tools({ sessionId });
       const read = await deps.store.sessionState({
         sessionId,

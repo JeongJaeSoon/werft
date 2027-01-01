@@ -9,6 +9,7 @@ import {
 } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  GOOGLE_DRIVE_MCP,
   type McpAskChoice,
   SLACK_CHANNEL_THREAD_TS,
   scopesForRole,
@@ -1364,25 +1365,6 @@ describe("work that stopped for want of an account", () => {
     expect(await toldAhead(inRoom)).toContain(`- calendar, linear: ${SHARED}`);
   });
 
-  test("what a turn in a channel is handed is the same whoever has connected", async () => {
-    const of = await threadSession();
-    await inLine(of);
-    const before = await toldAhead(of);
-    expect(before).toContain("- calendar, linear: used in this channel only");
-    expect(before).toContain("mcp__werft__needs_own_account");
-    await connect();
-    await connect(CALENDAR, "active", `user:${JUN}`);
-    expect(await toldAhead(of)).toBe(before);
-  });
-
-  test("in a direct message it is not told that another has connected", async () => {
-    const of = await directSession();
-    await inLine(of);
-    const before = await toldAhead(of);
-    await connect(LINEAR, "active", `user:${JUN}`);
-    expect(await toldAhead(of)).toBe(before);
-  });
-
   const READ_BY: [string, string, boolean][] = [
     ["only members", "SELECT 1", true],
     [
@@ -1407,6 +1389,137 @@ describe("work that stopped for want of an account", () => {
       false,
     ],
   ];
+
+  describe("a server nobody can sign in to until an owner sets it up", () => {
+    /** LINEAR as Google Drive, which signs in with a client of the owner's. */
+    const driveWith = (client: object | null) =>
+      run(
+        `UPDATE workspace_mcp_servers SET url = $2, auth_kind = 'oauth',
+           accepted_auth_kinds = '{oauth}', oauth = $3::jsonb WHERE id = $1`,
+        [
+          LINEAR,
+          GOOGLE_DRIVE_MCP.url,
+          JSON.stringify({ registrationEndpoint: null, client }),
+        ],
+      );
+    const CLIENT = { clientId: "client" };
+    afterEach(() =>
+      run(
+        `UPDATE workspace_mcp_servers SET url = 'https://mcp.example.com',
+           auth_kind = 'bearer', accepted_auth_kinds = NULL, oauth = NULL
+         WHERE id = $1`,
+        [LINEAR],
+      ),
+    );
+    const FIRST = "- linear: not ready in this workspace yet.";
+    const driveOf = async (of: Session) =>
+      (await needs().absentDrive(of))?.account;
+
+    test("is told apart ahead of a turn, and waits for no account", async () => {
+      for (const sessionOf of [directSession, threadSession]) {
+        await driveWith(null);
+        const of = await sessionOf();
+        expect(await unconnectedNames(of)).not.toContain("linear");
+        expect(await needs().servers(of)).not.toContain("linear");
+        expect(await needs().waitFor({ ...of, server: "linear" })).toBe(false);
+        expect(await needs().note({ ...of, server: "linear" })).toBe(false);
+        await inLine(of);
+        const line = await toldAhead(of);
+        expect(line).toContain(FIRST);
+        expect(line).toContain("ask no one to");
+        expect(line).toContain("- calendar: ");
+        await driveWith(CLIENT);
+        const after = await toldAhead(of);
+        expect(after).toContain("- calendar, linear: ");
+        expect(after).not.toContain("not ready");
+        await run("DELETE FROM session_links");
+      }
+    });
+
+    test("is what the session's Google Drive lacks, then the person's own account, then nothing", async () => {
+      await driveWith(null);
+      const of = await directSession();
+      expect(await needs().driveOn(of.sessionId)).toBe(true);
+      expect(await driveOf(of)).toEqual({ state: "not_prepared" });
+      await driveWith(CLIENT);
+      expect(await driveOf(of)).toEqual({
+        state: "not_connected",
+        owner: "person",
+      });
+      await connect(LINEAR, "needs_reauth");
+      expect(await driveOf(of)).toEqual({
+        state: "sign_in_again",
+        owner: "person",
+      });
+      await run("DELETE FROM workspace_mcp_connections");
+      await connect();
+      expect(await needs().absentDrive(of)).toBeNull();
+    });
+
+    test("in a channel, the asker's own is asked for apart, whether or not they have one, and the agent's is a manager's to connect", async () => {
+      await driveWith(CLIENT);
+      const of = await threadSession();
+      expect(await driveOf(of)).toEqual({ state: "asked_apart" });
+      await connect();
+      expect(await driveOf(of)).toEqual({ state: "asked_apart" });
+      await agentAccountIn();
+      await takes("{agent}");
+      expect(await driveOf(of)).toEqual({
+        state: "not_connected",
+        owner: "agent",
+      });
+    });
+
+    test.each(READ_BY)(
+      "[보안] in a channel read by %s, what Google Drive lacks is told only where all are known to be members",
+      async (_by, sql, told) => {
+        await driveWith(null);
+        const of = await threadSession();
+        await run(sql);
+        const account = await driveOf(of);
+        // A place shared with another organization has none of it at all.
+        expect(account?.state === "not_prepared").toBe(told);
+        if (!told) expect([undefined, "none"]).toContain(account?.state);
+        await inLine(of);
+        const line = await toldAhead(of);
+        if (told) expect(line).toContain(FIRST);
+        else expect(line).toBeNull();
+      },
+    );
+
+    test("a server turned off for the agent, or none of Google's, is no Drive of the session", async () => {
+      const of = await directSession();
+      expect(await needs().driveOn(of.sessionId)).toBe(false);
+      expect(await needs().absentDrive(of)).toBeNull();
+      await driveWith(null);
+      await run(
+        "INSERT INTO agent_workspace_mcp_servers_off (agent_id, server_id, workspace_id) VALUES ($1, $2, $3)",
+        [AGENT, LINEAR, WORKSPACE],
+      );
+      expect(await needs().driveOn(of.sessionId)).toBe(false);
+      expect(await needs().absentDrive(of)).toBeNull();
+    });
+  });
+
+  test("what a turn in a channel is handed is the same whoever has connected", async () => {
+    const of = await threadSession();
+    await inLine(of);
+    const before = await toldAhead(of);
+    expect(before).toContain("- calendar, linear: used in this channel only");
+    expect(before).toContain("mcp__werft__needs_own_account");
+    await connect();
+    await connect(CALENDAR, "active", `user:${JUN}`);
+    expect(await toldAhead(of)).toBe(before);
+  });
+
+  test("in a direct message it is not told that another has connected", async () => {
+    const of = await directSession();
+    await inLine(of);
+    const before = await toldAhead(of);
+    await connect(LINEAR, "active", `user:${JUN}`);
+    expect(await toldAhead(of)).toBe(before);
+  });
+
   test.each(
     READ_BY.flatMap(([by, sql, named]) =>
       ["{user}", "{agent}", "{workspace}"].map(

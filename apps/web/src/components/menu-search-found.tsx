@@ -10,6 +10,7 @@ import { AgentFace, shortSessionId } from "@werft-ai/react/components";
 import type { CommandSearchItem } from "@werft-ai/ui";
 import { useI18n } from "../i18n/i18n.tsx";
 import { dmOn } from "../routes/dm-state.ts";
+import { talkAddress } from "../routes/team-talk-data.ts";
 import { useAgentsAllowing } from "./assigned-agents.ts";
 import { useSearchTerm } from "./search-term.ts";
 import { SessionStateDot } from "./session-state.tsx";
@@ -18,7 +19,7 @@ import { SessionStateDot } from "./session-state.tsx";
 const GROUP_ROWS = 4;
 
 export type FoundTarget =
-  | { readonly to: "/dm/$agentId"; readonly params: { agentId: string } }
+  | ReturnType<typeof talkAddress>
   | { readonly to: "/agents/$id"; readonly params: { id: string } }
   | { readonly to: "/sessions/$id"; readonly params: { id: string } };
 
@@ -86,7 +87,7 @@ export function useFoundRows(
     targets.set(
       id,
       dmOn(agent) || !manages
-        ? { to: "/dm/$agentId", params: { agentId: agent.id } }
+        ? talkAddress(agent)
         : { to: "/agents/$id", params: { id: agent.id } },
     );
     items.push({

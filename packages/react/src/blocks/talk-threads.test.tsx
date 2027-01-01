@@ -11,7 +11,7 @@ const { render, within } = await setupDom();
 // After setupDom: these load @werft-ai/ui, whose Radix decides at import time
 // whether a DOM exists.
 const { WerftProvider } = await import("../provider.tsx");
-const { ThreadLine, ThreadList, ThreadsButton } = await import(
+const { ThreadLine, ThreadList, ThreadPlaced, ThreadsButton } = await import(
   "./talk-threads.tsx"
 );
 const { MoveMenu } = await import("./talk-move-menu.tsx");
@@ -82,6 +82,29 @@ describe("스레드 목록", () => {
     ).toEqual(["내 답을 기다림 1", "쉬는 중"]);
   });
 
+  test("묶음 이름이 말한 상태는 줄에서 되풀이하지 않고, 다른 상태는 누구의 일인지 뒤에 적는다", () => {
+    const rows: TalkThreadRow[] = [
+      { ...row("a", "working"), state: "진행 중", stateInGroup: true },
+      {
+        ...row("b", "resting", "박하린"),
+        state: "쉬는 중",
+        stateInGroup: true,
+      },
+      { ...row("c", "resting", "박하린"), state: "멈춤" },
+    ];
+    const about = (threads: readonly TalkThreadRow[]) => {
+      const view = draw(<ThreadList threads={threads} renderLink={to} />);
+      const words = view
+        .getAllByRole("link")
+        .map((link) => link.querySelector(".text-description")?.textContent);
+      view.unmount();
+      return words;
+    };
+    expect(about(rows)).toEqual([undefined, "박하린", "박하린 · 멈춤"]);
+    // The one group there is has no name in sight: the row says it.
+    expect(about(rows.slice(1))).toEqual(["박하린 · 쉬는 중", "박하린 · 멈춤"]);
+  });
+
   test("[스레드] 단추는 기다리는 수를 말로도 읽는다", () => {
     const view = draw(
       <ThreadsButton waiting={2} renderLink={(link) => to("list", link)} />,
@@ -102,6 +125,33 @@ test("스레드 줄은 무엇을 여는지 이름으로 말하고, 열린 스레
   const line = view.getByRole("link", { name: "스레드 열기: 릴리스 노트" });
   expect(line.getAttribute("aria-current")).toBe("true");
   expect(line.textContent).toBe("릴리스 노트진행 중");
+});
+
+test("내 말의 줄은 이름으로 끝나고 버튼이 앞에, 남의 말의 줄은 이름으로 시작하고 버튼이 뒤에 있다", () => {
+  const order = (side: "self" | "other", menu?: ReactNode) => {
+    const view = draw(
+      <ThreadPlaced
+        side={side}
+        line={
+          <ThreadLine
+            title="릴리스 노트"
+            state="진행 중"
+            side={side}
+            renderLink={(link) => to("a", link)}
+          />
+        }
+        menu={menu}
+      />,
+    );
+    const words = view.container.textContent;
+    view.unmount();
+    return words;
+  };
+  const menu = <button type="button">옮기기</button>;
+  expect(order("self", menu)).toBe("옮기기진행 중릴리스 노트");
+  expect(order("self")).toBe("진행 중릴리스 노트");
+  expect(order("other", menu)).toBe("릴리스 노트진행 중옮기기");
+  expect(order("other")).toBe("릴리스 노트진행 중");
 });
 
 describe("내 말을 옮기는 메뉴", () => {

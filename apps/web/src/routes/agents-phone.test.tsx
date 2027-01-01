@@ -68,10 +68,10 @@ describe("the agents on a phone", () => {
   test("those who wait for a person come first, and what nobody can talk to last; the tabs say how many stand how", async () => {
     renderAt("/agents", server(everyone));
     expect(await rows()).toEqual([
-      ["결제 담당", `/dm/${asking.id}`],
-      ["리뷰 도우미", `/dm/${working.id}`],
-      ["문서 정리", `/dm/${resting.id}`],
-      ["배포 지기", `/dm/${stopped.id}`],
+      ["결제 담당", `/dm/${asking.id}?tab=team`],
+      ["리뷰 도우미", `/dm/${working.id}?tab=team`],
+      ["문서 정리", `/dm/${resting.id}?tab=team`],
+      ["배포 지기", `/dm/${stopped.id}?tab=team`],
       ["정산 도우미", `/agents/${draft.id}`],
     ]);
     expect((await tabs()).map((tab) => tab.textContent)).toEqual([

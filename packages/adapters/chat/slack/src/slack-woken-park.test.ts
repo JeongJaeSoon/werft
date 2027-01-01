@@ -52,6 +52,8 @@ type Thread = {
   allowedBots?: string[];
   /** What each post delivered, in turn, says otherwise. */
   posts?: Record<string, unknown>[];
+  /** The thread's work ended in this session: the thread has no link now. */
+  endedIn?: string;
 };
 
 /** A linked person's mention in the bound thread of parked work. */
@@ -64,13 +66,37 @@ async function mention(
 ) {
   const memory = createMemorySlackNoticeSink();
   const sent: unknown[] = [];
+  /** What each session opened goes on from; null for nothing. */
+  const opened: (string | null)[] = [];
+  const { endedIn } = thread;
+  const found = endedIn === undefined ? link : null;
   const handler = createSlackSessionHandler({
     threadSessions: createThreadSessionRouter({
       links: {
-        find: async () => link,
+        find: async () => found,
         openedSession: async () => null,
+        reserve: async ({ openedByTs }: { openedByTs: string }) => ({
+          link: { ...link, sessionId: null, openedByTs },
+          reserved: true,
+        }),
+        attachSession: async (_link: string, sessionId: string) => ({
+          ...link,
+          sessionId,
+        }),
+        closedSessions: async () => (endedIn === undefined ? [] : [endedIn]),
       } as never,
       sessions: {
+        endedInSlack: async (_caller: unknown, sessionId: string) => ({
+          sessionId,
+          turns: [],
+        }),
+        createSession: async (
+          _caller: unknown,
+          { carry }: { carry?: { sessionId: string } },
+        ) => {
+          opened.push(carry?.sessionId ?? null);
+          return { session_id: "next" };
+        },
         appendMessage: async (
           _caller: unknown,
           _id: string,
@@ -118,8 +144,10 @@ async function mention(
         linkedAccount: { id: "la-1" },
       }),
     },
+    threadConversations: { setConversationMuted: async () => "unchanged" },
+    agentDetails: { get: async () => ({ active_settings: { id: "rel" } }) },
     sessionLinks: {
-      find: async () => link,
+      find: async () => found,
       closedSessions: async () => [],
       slackTurn: async () => null,
       setMuted: async () => false,
@@ -228,6 +256,7 @@ async function mention(
   }
   return {
     sent,
+    opened,
     kept: memory.notices.filter(
       (notice) => notice.notice.message === "workPausedInputHeld",
     ),
@@ -300,6 +329,28 @@ describe("a person's mention in the thread of work whose request is still up", (
       expect(sent).toHaveLength(1);
       expect(notices).toEqual([]);
     }));
+});
+
+describe("a post in the thread of work that ended", () => {
+  const opens = (thread: Thread) =>
+    mention({}, { ...thread, endedIn: "ended" }).then(({ opened }) => opened);
+
+  test("is work that goes on from it where a person mentions the agent", async () =>
+    expect(await opens({})).toEqual(["ended"]));
+
+  test("is work of its own where a bot does", async () =>
+    expect(
+      await opens({
+        allowedBots: ["U1"],
+        posts: [{ bot_id: "B1" }],
+        slack: {
+          userInfo: async () => ({ id: "U1", teamId: "T1", is_bot: true }),
+        },
+      }),
+    ).toEqual([null]));
+
+  test("is no work where it mentions nobody", async () =>
+    expect(await opens({ posts: [{ text: "thanks, all" }] })).toEqual([]));
 });
 
 describe("a person's mention that carries the replies a stop left unheard", () => {

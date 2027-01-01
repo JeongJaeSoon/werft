@@ -23,9 +23,15 @@ import { talkChanged } from "./dm-talk-data.ts";
 export function TaskDraft({
   agentId,
   outcome: { turnId, draft },
+  team = false,
+  mine = true,
 }: {
   readonly agentId: string;
   readonly outcome: Extract<Outcome, { kind: "draft" }>;
+  /** It stands in the agent's talk with its team. */
+  readonly team?: boolean;
+  /** The reader asked for it; anyone else reads it and starts nothing. */
+  readonly mine?: boolean;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -41,10 +47,15 @@ export function TaskDraft({
     setFailed(null);
     try {
       await unwrap(
-        client.POST("/v1/agents/{id}/dm/task-drafts/{turn_id}/start", {
-          params: { path: { id: agentId, turn_id: turnId } },
-          body: { draft: draft.text, text: edited ?? draft.text },
-        }),
+        client.POST(
+          team
+            ? "/v1/agents/{id}/team-talk/task-drafts/{turn_id}/start"
+            : "/v1/agents/{id}/dm/task-drafts/{turn_id}/start",
+          {
+            params: { path: { id: agentId, turn_id: turnId } },
+            body: { draft: draft.text, text: edited ?? draft.text },
+          },
+        ),
       );
     } catch (error) {
       const why = isApiError(error, "REVISION_CONFLICT")
@@ -91,7 +102,7 @@ export function TaskDraft({
         </Text>
       )}
       <RefusalNote>{failed ? t(failed) : null}</RefusalNote>
-      {open ? (
+      {open && !mine ? null : open ? (
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"

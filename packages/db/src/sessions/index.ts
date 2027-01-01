@@ -175,6 +175,7 @@ export {
 } from "./hidden-session.ts";
 export { INSTALLATION_STORAGE_SCOPE } from "./input-limits.ts";
 export type {
+  HeldThread,
   SessionHoldParticipation,
   SessionInputParticipation,
   TurnSources,

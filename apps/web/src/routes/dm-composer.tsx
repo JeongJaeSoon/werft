@@ -103,8 +103,18 @@ function updateDraft(key: string, update: (draft: Draft) => Draft) {
   for (const listener of listeners) listener();
 }
 
-const placeOf = (agentId: string, topicId: string | null): string =>
-  `dm:${agentId}:${topicId ?? "talk"}`;
+/** A thread of the caller's own talk, that talk itself, or the agent's team's. */
+type Place = { readonly topicId: string } | "talk" | "team";
+
+const placeOf = (agentId: string, place: Place): string =>
+  `dm:${agentId}:${typeof place === "string" ? place : place.topicId}`;
+
+const PLACEHOLDER = {
+  talk: "dm.composer.placeholder",
+  mine: "dm.talk.composer.mine",
+  team: "dm.talk.composer.team",
+  thread: "dm.talk.composer.thread",
+} as const satisfies Record<string, MessageKey>;
 
 /** Puts one of `examples` in the talk's box, where nothing of the caller's own stands. */
 export function fillTalk(
@@ -113,7 +123,7 @@ export function fillTalk(
   example: string,
   examples: readonly string[],
 ) {
-  updateDraft(draftKey(client, placeOf(agentId, null)), (current) =>
+  updateDraft(draftKey(client, placeOf(agentId, "talk")), (current) =>
     current.text.trim() === "" || examples.includes(current.text)
       ? { ...current, text: example }
       : current,
@@ -122,7 +132,8 @@ export function fillTalk(
 
 /**
  * Writes to the agent in the caller's own DM: into the thread `topicId`, or
- * the talk itself when it is null. While the agent takes no one-to-one conversations (`off`)
+ * the talk itself when it is null; or, as `team`, in the talk of its team.
+ * While the agent takes no one-to-one conversations (`off`)
  * a notice stands in its place; text written before it turned off stays
  * shown in the closed field. While its rollout is not on (`notOn`) the field
  * is closed under a line that says what sending would do, not the line a
@@ -133,6 +144,8 @@ export function fillTalk(
 export function DmComposer({
   agent,
   topicId,
+  team = false,
+  beside = false,
   over = null,
   joined = false,
   off,
@@ -142,6 +155,9 @@ export function DmComposer({
 }: {
   readonly agent: Pick<AgentListItem, "id" | "name">;
   readonly topicId: string | null;
+  readonly team?: boolean;
+  /** The team's talk is a tab away: the box says whose this one is. */
+  readonly beside?: boolean;
   /** Stands over the box; with `joined` the two are one card. */
   readonly over?: ReactNode;
   readonly joined?: boolean;
@@ -153,7 +169,10 @@ export function DmComposer({
   const { t, locale } = useI18n();
   const agentId = agent.id;
   const { client, messages } = useWerft();
-  const place = placeOf(agentId, topicId);
+  const place = placeOf(
+    agentId,
+    team ? "team" : topicId === null ? "talk" : { topicId },
+  );
   const attachments = useAttachments(place);
   const attaching = useAttaching(attachments);
   const queryClient = useQueryClient();
@@ -203,17 +222,26 @@ export function DmComposer({
       state: { kind: "sending" },
     }));
     try {
-      await unwrap(
-        client.POST("/v1/agents/{id}/dm/messages", {
-          params: { path: { id: agentId } },
-          body: {
-            topic_id: topicId,
-            client_message_id: id,
-            body,
-            ...(fileIds.length > 0 ? { file_ids: [...fileIds] } : {}),
-          },
-        }),
-      );
+      const params = { path: { id: agentId } };
+      const said = {
+        client_message_id: id,
+        body,
+        ...(fileIds.length > 0 ? { file_ids: [...fileIds] } : {}),
+      };
+      if (team)
+        await unwrap(
+          client.POST("/v1/agents/{id}/team-talk/messages", {
+            params,
+            body: said,
+          }),
+        );
+      else
+        await unwrap(
+          client.POST("/v1/agents/{id}/dm/messages", {
+            params,
+            body: { ...said, topic_id: topicId },
+          }),
+        );
       attachments.sent(fileIds);
       updateDraft(key, (current) => ({
         // What was typed on while it was sent stays.
@@ -274,7 +302,7 @@ export function DmComposer({
         >
           {t("dm.composer.notOn")}
         </Text>
-      ) : (
+      ) : team ? null : (
         <SlackUnlinked />
       )}
       <div className="flex min-w-0 flex-col">
@@ -289,11 +317,18 @@ export function DmComposer({
               : undefined
           }
           joined={joined}
-          placeholder={
-            topicId === null
-              ? t("dm.composer.placeholder", { name: agent.name })
-              : t("dm.talk.composer.thread")
-          }
+          placeholder={t(
+            PLACEHOLDER[
+              team
+                ? "team"
+                : topicId !== null
+                  ? "thread"
+                  : beside
+                    ? "mine"
+                    : "talk"
+            ],
+            { name: agent.name },
+          )}
           messages={{
             label: t("dm.composer.label"),
             send: t("dm.composer.send"),
@@ -346,7 +381,7 @@ export function DmComposer({
           {t("dm.composer.resend")}
         </Button>
       ) : null}
-      <output data-send={state.kind}>
+      <output data-send={state.kind} className="empty:absolute">
         {state.kind === "sending" || state.kind === "sent" ? (
           <Text as="span" variant="meta">
             {t(

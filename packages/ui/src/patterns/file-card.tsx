@@ -1,7 +1,8 @@
-import { File } from "lucide-react";
+import { Download, File } from "lucide-react";
 import type { ComponentProps, JSX, ReactNode } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { Link } from "../primitives/link.tsx";
 
 export interface FileCardProps extends Omit<ComponentProps<"li">, "children"> {
   readonly name: string;
@@ -13,7 +14,11 @@ export interface FileCardProps extends Omit<ComponentProps<"li">, "children"> {
   readonly image?: string | null;
   /** The part of it that is up, 0 to 100, while it goes up. */
   readonly percent?: number | undefined;
-  /** At its end, such as a download. */
+  /** Pressing the card anywhere downloads it; `label` names the file. */
+  readonly download?:
+    | { readonly href: string; readonly label: string }
+    | undefined;
+  /** At its end, pressed on their own, such as taking it out. */
   readonly actions?: ReactNode;
 }
 
@@ -31,6 +36,7 @@ export function FileCard({
   failed = false,
   image,
   percent,
+  download,
   actions,
   className,
   ...props
@@ -43,6 +49,9 @@ export function FileCard({
       data-failed={failed || undefined}
       className={cn(
         "relative flex w-59 max-w-full items-center gap-3 overflow-hidden rounded-xl border bg-card p-1.75 text-control text-foreground leading-5",
+        // The card is what is pressed, so the focus is drawn around it.
+        download &&
+          "has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-focus-ring has-[a:focus-visible]:outline-offset-2 hover:bg-hover",
         className,
       )}
       {...props}
@@ -71,6 +80,17 @@ export function FileCard({
           {detail}
         </span>
       </span>
+      {download ? (
+        <Link
+          href={download.href}
+          download={name}
+          aria-label={download.label}
+          title={download.label}
+          className="static! grid size-8 flex-none place-items-center text-foreground after:absolute after:inset-0 after:content-[''] focus-visible:outline-none! max-lg:before:content-none"
+        >
+          <Download className="size-4.5" strokeWidth={1.5} aria-hidden="true" />
+        </Link>
+      ) : null}
       {actions}
       {percent === undefined ? null : (
         <span

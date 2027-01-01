@@ -13,14 +13,17 @@ import {
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
   continueSessionResponseSchema,
+  INSTALLATION_SESSION_SCOPE_VALUES,
   parseSessionId,
   parseUserId,
   readSessionConversationResponseSchema,
   type SessionId,
+  SLACK_SURFACE_ACTION_VALUES,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   agents,
+  codeChannels,
   conversationTopics,
   createPostgresConversationAccess,
   createPostgresConversationStore,
@@ -29,12 +32,14 @@ import {
   createPostgresSessionShareStore,
   type Database,
   deletedSources,
+  linkedAccounts,
   memberTeamMembers,
   memberTeams,
   sessionContinuations,
   sessionLinks,
   sessionShares,
   sessions,
+  surfaceBindings,
   turns,
 } from "@werft-ai/db";
 import { moveToChannel } from "@werft-ai/db/testing/channel-session";
@@ -49,9 +54,10 @@ import {
   type Caller,
   createSessionShareService,
   createThreadSessionRouter,
+  messageOrigin,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { errorOf } from "../../../testing/api-error.ts";
 import {
@@ -97,6 +103,9 @@ let colleague: Caller;
 /** Outside the agent's team; anyone in the workspace may use the agent. */
 let outsider: Caller;
 let authorization: ReturnType<typeof databasePolicy>;
+/** Who linked their Slack account, and who is in the channel. */
+const linked = new Set<string>();
+const inChannel = new Set<string>();
 
 const appOver = (service: ReturnType<typeof handoffSessions>) =>
   createApiApp({
@@ -118,13 +127,27 @@ afterAll(async () => {
 beforeEach(async () => {
   world = await handoffWorld(db);
   web = fakeWebSessions(world.workspaceId);
+  linked.clear();
+  inChannel.clear();
   authorization = databasePolicy(db, {
     conversations: createPostgresConversationAccess(db, {
-      members: { subject: async () => null as never },
+      members: {
+        subject: async ({ userId }) =>
+          (linked.has(userId) ? {} : null) as never,
+      },
       channelMembers: {
-        isMember: async () => false,
+        isMember: async ({ userId }) => inChannel.has(userId),
       },
     }),
+    channelMembers: {
+      isMember: async ({ userId }) => inChannel.has(userId),
+      membership: async ({ userId }) =>
+        inChannel.has(userId) ? "member" : "not_member",
+      cachedMembership: async ({ userId }) =>
+        inChannel.has(userId) ? "member" : "not_member",
+      answerMembership: async ({ userId }) =>
+        inChannel.has(userId) ? "member" : "not_member",
+    },
   });
   app = appOver(handoffSessions(db, { authorization }));
   colleague = await person(db, world.workspaceId, "member");
@@ -551,10 +574,10 @@ describe("words that rest on a Slack message deleted since", () => {
   });
 });
 
-// Nothing calls these yet: a message in an ended Slack thread does what it did.
 describe("a Slack thread whose work ended", () => {
   /** An ended session of a public channel's thread, its link closed. */
   async function endedInChannel() {
+    linked.add(idOf(world.asker)).add(idOf(colleague));
     const id = await thread(world.asker, {});
     await fixtureSessionThread(db, id);
     const conversation = await createPostgresConversationStore(
@@ -603,19 +626,17 @@ describe("a Slack thread whose work ended", () => {
   }
 
   test("goes on in one new session of the same thread, however many write at once", async () => {
-    const { id, service, router, parent, reservation } = await endedInChannel();
+    const { id, router, parent, reservation } = await endedInChannel();
     const [mine, theirs] = await Promise.all([
       router.reserveLink(reservation("200.1")),
       router.reserveLink(reservation("200.2")),
     ]);
     expect(theirs.id).toBe(mine.id);
-    const goesOnFrom = await service.endedInSlack(world.asker, id);
-    if (goesOnFrom === null) throw new Error("nothing to go on from");
     const opening = {
       message: "Now the closed ones.",
       shareScope: undefined,
       parent,
-      goesOnFrom,
+      goesOn: true as const,
     };
     const opened = await Promise.all([
       router.open(world.asker, mine, opening),
@@ -658,6 +679,352 @@ describe("a Slack thread whose work ended", () => {
     await share(world.asker, id, { scope: "private" });
     expect(await goesOn(colleague)).toBe(false);
     expect(await goesOn()).toBe(true);
+  });
+
+  const postAt = (ts: string) => ({ team_id: "T1", channel_id: "C1", ts });
+  const placeAt = (ts: string) => ({
+    ...postAt(ts),
+    thread_ts: "100.1",
+    permalink: null,
+  });
+  const shareAs = (id: string, scope: "private" | "private_channel") =>
+    db
+      .insert(sessionShares)
+      .values({
+        sessionId: parseSessionId(id),
+        ownerId: world.workspaceId,
+        workspaceId: world.workspaceId,
+        scope,
+        revision: 1,
+      })
+      .onConflictDoUpdate({
+        target: sessionShares.sessionId,
+        set: { scope },
+      });
+  const binding = (values: Partial<typeof surfaceBindings.$inferInsert>) =>
+    db
+      .update(surfaceBindings)
+      .set(values)
+      .where(eq(surfaceBindings.workspaceId, world.workspaceId));
+
+  /** What a mention at `ts` in the thread opens, going on from its last work. */
+  async function mentioned(
+    ended: Awaited<ReturnType<typeof endedInChannel>>,
+    ts: string,
+    intake?: Parameters<typeof messageOrigin>[1],
+  ) {
+    const link = await ended.router.reserveLink(ended.reservation(ts));
+    const asker = await inSlack(world.asker, link.installationId);
+    return ended.router.open(asker, link, {
+      message: "Now the closed ones.",
+      shareScope: undefined,
+      parent: ended.parent,
+      origin: messageOrigin(placeAt(ts), intake),
+      goesOn: true,
+    });
+  }
+  /** `who`, as their message in the channel is judged. */
+  async function inSlack(who: Caller, id: string): Promise<Caller> {
+    const userId = idOf(who);
+    const account = { id: randomUUID(), revision: 1 };
+    await db.insert(linkedAccounts).values({
+      ...account,
+      workspaceId: world.workspaceId,
+      userId,
+      provider: "slack",
+      externalTenant: "T1",
+      externalUserId: `U${userId.slice(0, 8).toUpperCase()}`,
+      verifiedVia: "slack_oidc",
+      verifiedAt: new Date(),
+    });
+    return {
+      ownerId: world.workspaceId,
+      actor: {
+        principal: { kind: "installation", id },
+        userId,
+        workspaceId: world.workspaceId,
+        apiKeyId: null,
+        agentId: world.giver.agentId,
+        linkedAccount: account,
+        slackUserKind: "member",
+      },
+      subject: {
+        principal: {
+          kind: "installation",
+          id,
+          owner_id: world.workspaceId,
+          workspace_id: world.workspaceId,
+          scopes: [...INSTALLATION_SESSION_SCOPE_VALUES],
+        },
+        actor_user_id: userId,
+        linked_account: account,
+        surface: {
+          kind: "slack",
+          slack_user_kind: "member",
+          agent_id: world.giver.agentId,
+          channel_id: "C1",
+          ceiling: {
+            actions: [...SLACK_SURFACE_ACTION_VALUES],
+            disclosure: "full",
+          },
+        },
+      },
+      requestId: randomUUID(),
+    };
+  }
+
+  const openLink = async () =>
+    db
+      .select()
+      .from(sessionLinks)
+      .where(
+        and(
+          eq(sessionLinks.workspaceId, world.workspaceId),
+          isNull(sessionLinks.closedAt),
+        ),
+      );
+
+  /** The ended thread's first turn came from `post`, which it says. */
+  const saidFrom = (id: string, post: object) =>
+    db
+      .update(turns)
+      .set({ sources: { direct: [post], inherited: [] } as never })
+      .where(eq(turns.sessionId, id));
+
+  test("is asked on by a message whose first turn names it and the posts behind the words taken along", async () => {
+    const ended = await endedInChannel();
+    const before = postAt("100.000100");
+    await saidFrom(ended.id, before);
+    const [asked, read] = [postAt("200.000100"), postAt("199.000100")];
+    const next = await mentioned(ended, asked.ts, {
+      sources: { direct: [asked, read], inherited: [] },
+      standings: [],
+    });
+    expect(await carriedInto(next)).toEqual([SAID]);
+    const [first] = await db
+      .select({ sources: turns.sources })
+      .from(turns)
+      .where(eq(turns.sessionId, next));
+    expect(first?.sources).toEqual({
+      direct: [asked, read],
+      inherited: [expect.objectContaining(before)],
+    } as never);
+  });
+
+  test("starts anew, with nothing of it, where nothing may go on from it", async () => {
+    const ended = await endedInChannel();
+    await db
+      .update(sessions)
+      .set({ sourceDeletedAt: new Date() })
+      .where(eq(sessions.id, ended.id));
+    const next = await mentioned(ended, "200.1");
+    expect(next).not.toBe(ended.id);
+    expect(await carriedInto(next)).toEqual([]);
+    expect(
+      await db.$count(
+        sessionContinuations,
+        eq(sessionContinuations.sessionId, parseSessionId(next)),
+      ),
+    ).toBe(0);
+  });
+
+  test("goes on in the same Slack thread for a message on the web", async () => {
+    const { id } = await endedInChannel();
+    expect((await place(colleague, id)).going_on).toEqual({
+      refused: null,
+      giver_session_id: null,
+      not_carried: null,
+    });
+    const next = await wentOn(await goOn(colleague, id));
+    expect(next).toMatchObject({ created: true, not_carried: null });
+    expect(await carriedInto(next.session_id)).toEqual([SAID]);
+    expect(await place(world.asker, next.session_id)).toMatchObject({
+      conversation: { kind: "channel", channel: { id: "C1" } },
+      continues: { session_id: id, not_carried: null },
+    });
+    const links = await openLink();
+    expect(links).toMatchObject([
+      {
+        sessionId: next.session_id,
+        surfaceRef: "slack:T1:C1:100.1",
+        threadId: "100.1",
+        createdBy: idOf(colleague),
+      },
+    ]);
+    // Asked no earlier than the thread had it: the thread is shown the words.
+    const [asked] = await db
+      .select({ at: turns.createdAt })
+      .from(turns)
+      .where(eq(turns.sessionId, next.session_id));
+    expect(asked?.at.getTime()).toBeGreaterThanOrEqual(
+      links[0]?.createdAt.getTime() ?? Number.POSITIVE_INFINITY,
+    );
+  });
+
+  test("has one session, whether they write in Slack or on the web", async () => {
+    const ended = await endedInChannel();
+    const inSlack = await mentioned(ended, "200.1");
+    expect(await wentOn(await goOn(colleague, ended.id))).toMatchObject({
+      session_id: inSlack,
+      created: false,
+    });
+    expect(await openLink()).toHaveLength(1);
+  });
+
+  test("gives a message on the web to other work that has the thread now", async () => {
+    const { id, router, reservation, parent } = await endedInChannel();
+    const link = await router.reserveLink(reservation("200.1"));
+    const busy = await goOn(colleague, id);
+    expect((await errorOf(busy)).code).toBe("BACKEND_UNAVAILABLE");
+    const other = await router.open(world.asker, link, {
+      message: "Another matter.",
+      shareScope: undefined,
+      parent,
+    });
+    expect(await wentOn(await goOn(colleague, id))).toMatchObject({
+      session_id: other,
+      created: false,
+    });
+  });
+
+  test("says nothing of other work there that the speaker may not see", async () => {
+    const { id, router, reservation, parent } = await endedInChannel();
+    const link = await router.reserveLink(reservation("200.1"));
+    const other = await router.open(world.asker, link, {
+      message: "Another matter.",
+      shareScope: undefined,
+      parent,
+    });
+    await shareAs(other, "private");
+    const response = await goOn(colleague, id);
+    const text = await response.clone().text();
+    expect(text).not.toContain(other);
+    expect(await refusal(response)).toEqual([
+      403,
+      { reason_code: "slack_thread" },
+    ]);
+  });
+
+  test("takes none on the web from who has no Slack account here, or once the agent or the session left the thread", async () => {
+    const { id } = await endedInChannel();
+    const refused = async () => {
+      expect((await place(colleague, id)).going_on.refused).toBe(
+        "slack_thread",
+      );
+      expect(await refusal(await goOn(colleague, id))).toEqual([
+        403,
+        { reason_code: "slack_thread" },
+      ]);
+    };
+    linked.delete(idOf(colleague));
+    await refused();
+    linked.add(idOf(colleague));
+    await binding({ revokedAt: new Date(), status: "revoked" });
+    await refused();
+    await binding({ revokedAt: null, status: "ready" });
+    const link = (revokedAt: Date | null) =>
+      db
+        .update(sessionLinks)
+        .set({ revokedAt })
+        .where(eq(sessionLinks.sessionId, id));
+    await link(new Date());
+    await refused();
+    await link(null);
+    await wentOn(await goOn(colleague, id));
+  });
+
+  test("does not go on while an owner has the channel stopped", async () => {
+    const { id } = await endedInChannel();
+    await binding({
+      emergencyStoppedAt: new Date(),
+      emergencyStopReason: "wrong answers",
+      mode: "off",
+    });
+    expect((await place(colleague, id)).going_on.refused).toBeNull();
+    expect(await refusal(await goOn(colleague, id))).toEqual([
+      403,
+      { reason_code: "channel_stopped" },
+    ]);
+    expect(await openLink()).toEqual([]);
+  });
+
+  describe("leaves what was said behind", () => {
+    const leaves = async (
+      change: (
+        ended: Awaited<ReturnType<typeof endedInChannel>>,
+      ) => Promise<unknown>,
+    ) => {
+      const ended = await endedInChannel();
+      await change(ended);
+      const next = await mentioned(ended, "200.1");
+      expect(await carriedInto(next)).toEqual([]);
+      const [link] = await db
+        .select({ notCarried: sessionContinuations.notCarried })
+        .from(sessionContinuations)
+        .where(eq(sessionContinuations.sessionId, parseSessionId(next)));
+      expect(link).toEqual({ notCarried: "audience" });
+    };
+
+    test("where it was its person's from the start", () =>
+      leaves(({ id }) =>
+        db
+          .update(sessions)
+          .set({ staysPrivate: true })
+          .where(eq(sessions.id, id)),
+      ));
+
+    test("where the session had left the thread", () =>
+      leaves(({ id }) =>
+        db
+          .update(sessionLinks)
+          .set({ revokedAt: new Date() })
+          .where(eq(sessionLinks.sessionId, id)),
+      ));
+
+    test("where the work had gone to a code channel", () =>
+      leaves(async ({ id }) => {
+        const [link] = await db
+          .select()
+          .from(sessionLinks)
+          .where(eq(sessionLinks.sessionId, id));
+        if (link === undefined) throw new Error("no link");
+        await db.insert(codeChannels).values({
+          id: randomUUID(),
+          workspaceId: link.workspaceId,
+          agentId: link.agentId,
+          sessionId: id,
+          installationId: link.installationId,
+          originLinkId: link.id,
+          originChannelId: link.channelId,
+          originThreadTs: link.threadId,
+          originPrivate: false,
+          requestedSlackUserId: "U1",
+          locale: "en",
+        });
+      }));
+
+    test("where only the channel's members saw it, and more will see the next", () =>
+      leaves(async ({ id }) => {
+        inChannel.add(idOf(world.asker));
+        await shareAs(id, "private_channel");
+      }));
+  });
+
+  test("takes its words along in a private channel, to its members alone", async () => {
+    const ended = await endedInChannel();
+    inChannel.add(idOf(world.asker)).add(idOf(colleague));
+    await binding({ surfaceKind: "private_channel" });
+    await shareAs(ended.id, "private_channel");
+    linked.add(idOf(outsider));
+    expect((await goOn(outsider, ended.id)).status).toBe(404);
+    const next = await wentOn(await goOn(colleague, ended.id));
+    expect(next.not_carried).toBeNull();
+    expect(await carriedInto(next.session_id)).toEqual([SAID]);
+    const [shared] = await db
+      .select({ scope: sessionShares.scope })
+      .from(sessionShares)
+      .where(eq(sessionShares.sessionId, parseSessionId(next.session_id)));
+    expect(shared).toEqual({ scope: "private_channel" });
   });
 });
 

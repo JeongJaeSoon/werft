@@ -5,7 +5,11 @@ import type {
   SurfaceChannelKind,
 } from "@werft-ai/contracts";
 import type { Caller } from "../access-control/index.ts";
-import type { SessionService, ThreadGoneOn } from "../sessions/index.ts";
+import {
+  type SessionService,
+  ThreadContinued,
+  type ThreadGoneOn,
+} from "../sessions/index.ts";
 import type {
   ToldChannels,
   WokenBy,
@@ -71,11 +75,10 @@ export type ThreadOpening = {
   /** The terms of a session opened as a task. */
   task?: SessionTask;
   /**
-   * The thread's last session, whose work ended (`endedInSlack`): this one
-   * goes on from it. `open` throws `ThreadContinued` where another already
-   * does, as one of a DM may on the web.
+   * A person asked for it: it goes on from the thread's last session, where
+   * that one's work ended and they may see it.
    */
-  goesOnFrom?: ThreadGoneOn;
+  goesOn?: true;
   /** The traceparent its first turn links back to: the Slack event's. */
   traceContext?: string;
 };
@@ -128,6 +131,50 @@ export function threadRoutes(
   };
 }
 
+/** The start of the link's session, going on from `from`; null for anew. */
+const startOf = (
+  link: SessionLinkRecord,
+  opening: ThreadOpening,
+  from: ThreadGoneOn | null,
+): Parameters<SessionService["createSession"]>[1] => ({
+  idempotencyKey: link.id,
+  // A reservation given up on meanwhile gets no session.
+  threadLinkId: link.id,
+  body: {
+    agent_release_id: link.releaseId,
+    message: opening.message,
+    ...(opening.title === undefined ? {} : { title: opening.title }),
+    ...(opening.repositoryId === undefined
+      ? {}
+      : { repository_id: opening.repositoryId }),
+  },
+  ...(opening.titleFrom === undefined ? {} : { titleFrom: opening.titleFrom }),
+  ...(opening.shareScope === undefined
+    ? {}
+    : { shareScope: opening.shareScope }),
+  ...(opening.staysPrivate && { staysPrivate: true }),
+  ...(opening.closedToGuests && { closedToGuests: opening.closedToGuests }),
+  ...(opening.foundBySearch && { foundBySearch: opening.foundBySearch }),
+  ...(opening.parent && {
+    parentConversationId: opening.parent.conversationId,
+    ...(opening.parent.placeObserved && {
+      placeObserved: opening.parent.placeObserved,
+    }),
+  }),
+  ...(opening.origin && { origin: opening.origin }),
+  ...(opening.readBefore && { readBefore: opening.readBefore }),
+  ...(opening.wokenBy && { wokenBy: opening.wokenBy }),
+  ...(opening.task && { task: opening.task }),
+  ...(from && { carry: from }),
+  // The Slack thread has its topic already: the next one of a DM gets its own.
+  ...(from &&
+    opening.shareScope === "private" &&
+    opening.parent && { talkId: opening.parent.conversationId }),
+  ...(opening.traceContext === undefined
+    ? {}
+    : { traceContext: opening.traceContext }),
+});
+
 /**
  * Which session a chat thread's message goes to, and how: the thread's link
  * is reserved before its session exists, the session is made under the
@@ -142,8 +189,12 @@ export function createThreadSessionRouter(deps: {
     | "openedSession"
     | "openingHold"
     | "reopen"
+    | "closedSessions"
   >;
-  sessions: Pick<SessionService, "createSession" | "appendMessage">;
+  sessions: Pick<
+    SessionService,
+    "createSession" | "appendMessage" | "endedInSlack"
+  >;
   conversations: Pick<
     ConversationStore,
     | "findOrCreateConversation"
@@ -173,6 +224,49 @@ export function createThreadSessionRouter(deps: {
             channelId: place.channelId,
           },
     );
+  }
+
+  /** What the link's session goes on from, as its thread's history says. */
+  async function endedBefore(
+    caller: Caller,
+    link: SessionLinkRecord,
+  ): Promise<ThreadGoneOn | null> {
+    const [last] = await deps.links.closedSessions(
+      link.installationId,
+      link.surfaceRef,
+    );
+    return last === undefined
+      ? null
+      : await deps.sessions.endedInSlack(caller, last);
+  }
+
+  /**
+   * Makes the link's session. Where another goes on from the thread's last
+   * one already, as one of a DM may on the web, this goes on from that one,
+   * or starts anew while its work is open.
+   */
+  async function create(
+    caller: Caller,
+    link: SessionLinkRecord,
+    opening: ThreadOpening,
+  ) {
+    let from = opening.goesOn ? await endedBefore(caller, link) : null;
+    const askedOf = from?.sessionId;
+    for (;;) {
+      try {
+        return await deps.sessions.createSession(
+          caller,
+          startOf(link, opening, from),
+        );
+      } catch (error) {
+        if (!(error instanceof ThreadContinued)) throw error;
+        from = await deps.sessions.endedInSlack(
+          caller,
+          error.sessionId,
+          askedOf,
+        );
+      }
+    }
   }
 
   return {
@@ -282,48 +376,7 @@ export function createThreadSessionRouter(deps: {
       link: SessionLinkRecord,
       opening: ThreadOpening,
     ): Promise<string> {
-      const created = await deps.sessions.createSession(caller, {
-        idempotencyKey: link.id,
-        // A reservation given up on meanwhile gets no session.
-        threadLinkId: link.id,
-        body: {
-          agent_release_id: link.releaseId,
-          message: opening.message,
-          ...(opening.title === undefined ? {} : { title: opening.title }),
-          ...(opening.repositoryId === undefined
-            ? {}
-            : { repository_id: opening.repositoryId }),
-        },
-        ...(opening.titleFrom === undefined
-          ? {}
-          : { titleFrom: opening.titleFrom }),
-        ...(opening.shareScope === undefined
-          ? {}
-          : { shareScope: opening.shareScope }),
-        ...(opening.staysPrivate && { staysPrivate: true }),
-        ...(opening.closedToGuests && {
-          closedToGuests: opening.closedToGuests,
-        }),
-        ...(opening.foundBySearch && {
-          foundBySearch: opening.foundBySearch,
-        }),
-        ...(opening.parent === null
-          ? {}
-          : {
-              parentConversationId: opening.parent.conversationId,
-              ...(opening.parent.placeObserved === undefined
-                ? {}
-                : { placeObserved: opening.parent.placeObserved }),
-            }),
-        ...(opening.origin === undefined ? {} : { origin: opening.origin }),
-        ...(opening.readBefore && { readBefore: opening.readBefore }),
-        ...(opening.wokenBy && { wokenBy: opening.wokenBy }),
-        ...(opening.task === undefined ? {} : { task: opening.task }),
-        ...(opening.goesOnFrom && { carry: opening.goesOnFrom }),
-        ...(opening.traceContext === undefined
-          ? {}
-          : { traceContext: opening.traceContext }),
-      });
+      const created = await create(caller, link, opening);
       const attached = await deps.links.attachSession(
         link.id,
         created.session_id,

@@ -19,6 +19,7 @@ import { Bot, ChevronRight, Inbox } from "lucide-react";
 import { agentsQuery } from "../api/queries.ts";
 import { useCan } from "../auth/guard.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { talkAddress } from "../routes/team-talk-data.ts";
 import { useOwnerlessAttention } from "./agent-ownerless.tsx";
 import {
   listedAgentState,
@@ -338,8 +339,7 @@ export function WorkNavList({
             asChild={true}
           >
             <Link
-              to="/dm/$agentId"
-              params={{ agentId: agent.id }}
+              {...talkAddress(agent)}
               activeOptions={{ includeSearch: false }}
               onClick={onNavigate}
             >

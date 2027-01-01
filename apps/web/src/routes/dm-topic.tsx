@@ -140,11 +140,13 @@ export function DmConversation({
       latest={`${last?.id ?? last?.sent_at ?? ""}/${last?.turns.length ?? 0}/${last?.turns.at(-1)?.state ?? ""}`}
       read={read}
       foot={
-        <ThreadComposer
+        <DmComposer
           agent={agent}
           topicId={topicId}
           off={!dmOn(newest)}
           notOn={!rolloutOn(newest)}
+          budgetZero={Boolean(agent.awaiting_budget)}
+          stopped={Boolean(agent.emergency_stop)}
         />
       }
     >
@@ -154,30 +156,6 @@ export function DmConversation({
         <TopicMessages agent={agent} topicId={topicId} messages={messages} />
       )}
     </DmScroll>
-  );
-}
-
-/** Writes in the thread by the conversation, not by its session. */
-export function ThreadComposer({
-  agent,
-  topicId,
-  off,
-  notOn,
-}: {
-  readonly agent: TalkAgent;
-  readonly topicId: string;
-  readonly off: boolean;
-  readonly notOn: boolean;
-}) {
-  return (
-    <DmComposer
-      agent={agent}
-      topicId={topicId}
-      off={off}
-      notOn={notOn}
-      budgetZero={Boolean(agent.awaiting_budget)}
-      stopped={Boolean(agent.emergency_stop)}
-    />
   );
 }
 
@@ -437,16 +415,17 @@ function ChannelsReadLine({ read }: { readonly read: AnswerChannelsRead }) {
   );
 }
 
-/** A message of the person's own: its words, or why they are not here, and its files. */
+/** A person's message: its words, or why they are not here, and its files. */
 export const messageWords = (
   message: Pick<DmMessage, "body" | "body_state" | "files" | "source">,
   t: Translate,
+  own = true,
 ) => {
   const { body, files } = message;
   const said =
     body !== null && files !== undefined ? withoutFileNames(body) : body;
   return {
-    files: files ? <MessageFileCards files={files} own /> : null,
+    files: files ? <MessageFileCards files={files} own={own} /> : null,
     children:
       said === null ? (
         <span className="italic">{t(missingBody(message))}</span>

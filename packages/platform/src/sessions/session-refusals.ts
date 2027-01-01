@@ -380,5 +380,13 @@ export function sessionRefusals(
     accepted,
     sessionSourceDeleted,
     sourceDeleted,
+    /** Of a session not made yet, in a channel an owner stopped. */
+    channelStopped: () =>
+      new SessionServiceError(
+        "FORBIDDEN",
+        originWords("emergency_stopped"),
+        undefined,
+        { reason_code: "channel_stopped" },
+      ),
   };
 }

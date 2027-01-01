@@ -1,3 +1,5 @@
+import type { DocumentAccount } from "../mcp/document-place.ts";
+
 /** The call a need is told in: the session and attempt its grant names. */
 export type AccountNeedCall = { sessionId: string; attemptId: string };
 
@@ -44,6 +46,25 @@ export type AccountNeedStore = {
   waitFor(
     call: AccountNeedCall & { server: string },
   ): Promise<{ goesOn: boolean; connects: Connects } | false>;
+};
+
+/** Why a session has no Google Drive to work with, though its agent has it on. */
+export type AbsentDriveReader = {
+  /** Whether Google Drive is on for the session's agent, account or none. */
+  driveOn(sessionId: string): Promise<boolean>;
+  /**
+   * What its account lacks in the turn the attempt runs; null where one is
+   * there, or Drive is not on. Where someone from outside may read the answer
+   * it is `none`, whatever it lacks.
+   */
+  absentDrive(call: AccountNeedCall): Promise<AbsentDrive | null>;
+};
+
+export type AbsentDrive = {
+  /** The server's name. */
+  server: string;
+  ofAssistant: boolean;
+  account: DocumentAccount;
 };
 
 /** Whose account is missing, by who connects it: the asker theirs, or a manager the agent's. */

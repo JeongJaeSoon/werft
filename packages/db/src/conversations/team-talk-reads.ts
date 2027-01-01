@@ -18,6 +18,7 @@ import {
   conversationSeenBy,
   insideAgent,
   sessionVisibleTo,
+  shownName,
 } from "../access-control/index.ts";
 import { decodeRankedCursor, encodeRankedCursor } from "../cursors.ts";
 import type { Database } from "../queries.ts";
@@ -211,6 +212,8 @@ export function createPostgresTeamTalkReadStore(
             us: string;
             created_at: Date | string;
             updated_at: Date | string;
+            asked_by: string | null;
+            asked_by_name: string | null;
           } & ThreadWork
         >(
           await tx.execute(sql`
@@ -232,9 +235,12 @@ export function createPostgresTeamTalkReadStore(
             SELECT page.id, page.topic_id, page.channel_id, page.rank,
               page.us::text AS us, sessions.id AS session_id,
               sessions.status, sessions.created_at, sessions.updated_at,
+              asker.id AS asked_by,
+              ${shownName({ displayName: sql`asker.display_name`, email: sql`asker.email` })} AS asked_by_name,
               ${servedTitle("sessions", { db, viewer: input.viewer })} AS title,
               ${workStands(db)}
             ${fromSessions("sessions")} JOIN page ON page.id = sessions.id
+            LEFT JOIN users asker ON asker.id = sessions.created_by_user_id
             ORDER BY page.rank, page.us DESC, page.id DESC`),
         );
         const [counts] = rowsOf<{
@@ -272,6 +278,10 @@ export function createPostgresTeamTalkReadStore(
                 group: DM_THREAD_GROUP_VALUES[row.rank] ?? "resting",
                 started_at: iso(row.created_at),
                 last_activity_at: iso(row.updated_at),
+                asked_by:
+                  row.asked_by === null
+                    ? null
+                    : { id: row.asked_by, name: row.asked_by_name },
                 place,
               },
             ];

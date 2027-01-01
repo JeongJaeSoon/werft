@@ -12,11 +12,9 @@ import {
   FileCard,
   FileCards,
   formatBytes,
-  Link,
   Textarea,
-  TOUCH_CLASS,
 } from "@werft-ai/ui";
-import { Download, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import {
   type ClipboardEvent,
   type ComponentProps,
@@ -400,36 +398,6 @@ function AttachedCard({
 const fileHref = (sessionId: string, fileId: string) =>
   `/v1/sessions/${encodeURIComponent(sessionId)}/files/${encodeURIComponent(fileId)}`;
 
-function DownloadFile({
-  sessionId,
-  id,
-  name,
-}: {
-  readonly sessionId: string;
-  readonly id: string;
-  readonly name: string;
-}) {
-  const { t } = useBlockText();
-  const label = t("attach.download", { name });
-  return (
-    <Button
-      asChild
-      variant="ghost"
-      size="icon"
-      className={cn(TOUCH_CLASS, "flex-none")}
-    >
-      <Link
-        href={fileHref(sessionId, id)}
-        download={name}
-        aria-label={label}
-        title={label}
-      >
-        <Download className="size-4.5" strokeWidth={1.5} aria-hidden="true" />
-      </Link>
-    </Button>
-  );
-}
-
 /**
  * The files that went with a message, downloaded from the session that has
  * them; one still in a DM alone only shows them.
@@ -465,10 +433,13 @@ export function MessageFileCards({
           // told by its start as well as its end.
           className="max-md:w-80"
           detail={formatBytes(bytes, LOCALE_TAG[locale])}
-          actions={
-            sessionId === undefined ? null : (
-              <DownloadFile sessionId={sessionId} id={id} name={name} />
-            )
+          download={
+            sessionId === undefined
+              ? undefined
+              : {
+                  href: fileHref(sessionId, id),
+                  label: t("attach.download", { name }),
+                }
           }
         />
       ))}
@@ -518,10 +489,13 @@ export function HandedFileCards({
                   ? null
                   : formatBytes(bytes, LOCALE_TAG[locale])
             }
-            actions={
-              state === "ready" && sessionId !== undefined ? (
-                <DownloadFile sessionId={sessionId} id={id} name={name} />
-              ) : null
+            download={
+              state === "ready" && sessionId !== undefined
+                ? {
+                    href: fileHref(sessionId, id),
+                    label: t("attach.download", { name }),
+                  }
+                : undefined
             }
           />
         );

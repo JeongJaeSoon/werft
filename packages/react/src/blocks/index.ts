@@ -68,6 +68,7 @@ export {
   ThreadLine,
   ThreadLines,
   ThreadList,
+  ThreadPlaced,
   ThreadsButton,
   ThreadsHead,
   type ThreadTalk,

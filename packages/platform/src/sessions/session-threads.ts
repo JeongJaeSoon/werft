@@ -19,9 +19,13 @@ import type { SessionThreadPlace } from "./ports/session-threads.ts";
 import type { AcceptSessionInput } from "./ports/session-unit-of-work.ts";
 import { carriedReads, carriedWords } from "./session-carry.ts";
 import type { sessionReads } from "./session-reads.ts";
-import { agentDeletedError } from "./session-refusals.ts";
+import { agentDeletedError, type sessionRefusals } from "./session-refusals.ts";
 import type { SessionServiceDeps } from "./session-service-deps.ts";
-import { type sessionStart, ThreadContinued } from "./session-start.ts";
+import {
+  chatThreadRefused,
+  type sessionStart,
+  ThreadContinued,
+} from "./session-start.ts";
 import { viewerFor } from "./session-viewer.ts";
 import { sessionWorkClosed } from "./session-work.ts";
 
@@ -30,29 +34,37 @@ export type ThreadGoneOn = NonNullable<AcceptSessionInput["carry"]> & {
   thread: unknown;
 };
 
-type Refused = { reason: ThreadRefusal; giver?: SessionId };
+type Refused = {
+  reason: ThreadRefusal;
+  giver?: SessionId;
+  /** An owner stopped the channel: nobody says more there for now. */
+  stopped?: boolean;
+};
 
-const REFUSED_WORDS: Record<Exclude<ThreadRefusal, "handed_work">, string> = {
+const REFUSED_WORDS = {
   no_conversation:
     "This session is no thread of a conversation you may write in; start a new session, or carry it on",
-  slack_thread:
-    "This session is a thread of a Slack channel; say more in that thread",
   preview:
     "A preview session is not gone on with; start a session of the agent",
 };
 
-const threadRefused = ({ reason, giver }: Refused) =>
-  reason === "handed_work"
+function threadRefused({ reason, giver }: Refused): SessionServiceError {
+  if (reason === "slack_thread") return chatThreadRefused();
+  return reason === "handed_work"
     ? handedWorkError().withDetails(giver ? { giver_session_id: giver } : {})
     : new SessionServiceError("FORBIDDEN", REFUSED_WORDS[reason], undefined, {
         reason_code: reason,
       });
+}
 
 /** A session as a thread of its conversation, and the threads next to it. */
 export function sessionThreads(
   { reader, authorization, threads }: SessionServiceDeps,
   reads: ReturnType<typeof sessionReads>,
   { createSession }: ReturnType<typeof sessionStart>,
+  {
+    channelStopped,
+  }: Pick<ReturnType<typeof sessionRefusals>, "channelStopped">,
   appendMessage: (
     actor: Caller,
     sessionId: string,
@@ -97,14 +109,37 @@ export function sessionThreads(
       };
     }
     if (session.preview) return { reason: "preview" };
-    if (place?.kind === "channel") return { reason: "slack_thread" };
+    const slack =
+      place?.kind === "channel" && (await threads?.slackThreadOf(session.id));
+    if (slack && slack.stopped)
+      return { reason: "slack_thread", stopped: true };
     return place !== null &&
+      (place.kind !== "channel" || slack) &&
       (await wouldAllow(authorization, actor, "conversation.post", {
         kind: "conversation",
         id: place.conversationId,
       }))
       ? null
-      : { reason: "no_conversation" };
+      : {
+          reason:
+            place?.kind === "channel" ? "slack_thread" : "no_conversation",
+        };
+  }
+
+  /** How the session that goes on from `sessionId` there is made. */
+  async function nextIn(place: SessionThreadPlace, sessionId: string) {
+    const { kind, conversationId: id } = place;
+    // A team's talk is in no Slack.
+    const slack =
+      kind === "team"
+        ? null
+        : ((await threads?.slackThreadOf(sessionId)) ?? null);
+    return {
+      shareScope: kind === "dm" ? ("private" as const) : slack?.shareScope,
+      ...(kind !== "channel" && { talkId: id }),
+      ...(kind !== "team" && { parentConversationId: id }),
+      inChat: slack && { inChat: { channelId: slack.channelId } },
+    };
   }
 
   /**
@@ -124,7 +159,7 @@ export function sessionThreads(
     const place = await placeFor(actor, sessionId);
     const refused = await refusedOf(actor, session, place);
     if (refused !== null && (closed || refused.reason === "handed_work")) {
-      throw threadRefused(refused);
+      throw refused.stopped ? channelStopped() : threadRefused(refused);
     }
     if (!closed || place === null) throw error;
     if (session.agent === null) throw agentPrivateError();
@@ -145,27 +180,38 @@ export function sessionThreads(
 
   return {
     /**
-     * What the next session of a Slack thread starts with, as
-     * `ThreadOpening.goesOnFrom`: `sessionId` is the thread's last one. Null
-     * while its work is open, where nothing goes on from it, and for one the
-     * caller may not see: the thread then starts anew, with nothing of it.
+     * What the next session of a Slack thread starts with where `sessionId`,
+     * the thread's last one, ended. Null while its work is open, where nothing
+     * goes on from it, and for one the caller may not see: the thread then
+     * starts anew, with nothing of it. `askedOf` is the one the message first
+     * found there.
      */
     async endedInSlack(
       actor: Caller,
       sessionId: string,
+      askedOf = sessionId,
     ): Promise<ThreadGoneOn | null> {
       try {
         const session = await reads
           .listTurns(actor, sessionId, { limit: 1 })
           .then(() => read(actor, sessionId));
-        return !sessionWorkClosed(session.admission_state) ||
+        if (
+          !sessionWorkClosed(session.admission_state) ||
           session.preview ||
           (await threads?.handedOf(sessionId))
-          ? null
-          : await goingOn(actor, sessionId, sessionId);
-      } catch (error) {
-        if (error instanceof SessionServiceError && error.code === "NOT_FOUND")
+        ) {
           return null;
+        }
+        const { thread, ...words } = await goingOn(actor, sessionId, askedOf);
+        return { ...words, thread: { ...thread, orAnew: true } };
+      } catch (error) {
+        // Not theirs to see, or not from this channel.
+        if (
+          error instanceof SessionServiceError &&
+          (error.code === "NOT_FOUND" || error.code === "FORBIDDEN")
+        ) {
+          return null;
+        }
         throw error;
       }
     },
@@ -205,7 +251,9 @@ export function sessionThreads(
           };
         } catch (error) {
           const { agentId, place } = await goesOnFrom(actor, current, error);
-          const carry = await goingOn(actor, current, sessionId);
+          const { shareScope, inChat, ...there } = await nextIn(place, current);
+          const { thread, ...words } = await goingOn(actor, current, sessionId);
+          const carry = { ...words, thread: { ...thread, ...inChat } };
           try {
             const created = await createSession(actor, {
               ...input,
@@ -215,11 +263,8 @@ export function sessionThreads(
                 remember_share_scope: false,
               },
               carry,
-              talkId: place.conversationId,
-              ...(place.kind === "dm" && {
-                shareScope: "private" as const,
-                parentConversationId: place.conversationId,
-              }),
+              ...there,
+              ...(shareScope && { shareScope }),
             });
             const links = await threads?.linksOf(
               created.session_id,
@@ -257,9 +302,12 @@ export function sessionThreads(
         place === null ? null : await threads?.linksOf(sessionId, viewer);
       const refused = await refusedOf(actor, session, place);
       const stays =
-        refused !== null || place === null || place.kind === "channel"
+        refused !== null || place === null
           ? true
-          : await threads?.wordsStay(sessionId, place.kind);
+          : await threads?.wordsStay(
+              sessionId,
+              (await nextIn(place, sessionId)).shareScope,
+            );
       return {
         conversation: place && {
           id: place.conversationId,
@@ -277,7 +325,8 @@ export function sessionThreads(
           : null,
         continued_by: links?.next ?? null,
         going_on: {
-          refused: refused?.reason ?? null,
+          // Of a stopped channel, what is sent is answered with the stop.
+          refused: refused?.stopped ? null : (refused?.reason ?? null),
           giver_session_id: refused?.giver ?? null,
           not_carried: stays === false ? "audience" : null,
         },

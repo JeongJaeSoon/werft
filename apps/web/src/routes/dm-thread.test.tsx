@@ -5,11 +5,18 @@ import {
   listDmThreadsResponseSchema,
   readDmTalkResponseSchema,
   readDmTopicResponseSchema,
+  readSessionConversationResponseSchema,
 } from "@werft-ai/contracts";
 import { refusalNote } from "@werft-ai/ui/test-support/dom";
 import { dmTalkKo } from "../i18n/dm-talk.ts";
 import { agentListItem } from "../test-support/fake-agents.ts";
-import { apiError, json, memberMe, USER_ID } from "../test-support/fake-api.ts";
+import {
+  apiError,
+  json,
+  memberMe,
+  RECEIPT_ID,
+  USER_ID,
+} from "../test-support/fake-api.ts";
 import { wait, watchServer } from "../test-support/fake-watches.ts";
 import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
@@ -731,6 +738,70 @@ describe("여러 스레드가 함께 기다릴 때", () => {
       expect(document.activeElement?.tagName).toBe("TEXTAREA");
     });
     expect(foot.querySelector("[data-slot=request-pages]") === null).toBe(true);
+  });
+});
+
+describe("나만의 끝난 스레드", () => {
+  const around = (old: DmThread, over: object = {}) => ({
+    [`GET /v1/sessions/${sessionOf(old)}/conversation`]: () =>
+      json(
+        200,
+        readSessionConversationResponseSchema.parse({
+          conversation: {
+            id: crypto.randomUUID(),
+            kind: "dm",
+            agent_id: AGENT.id,
+            topic_id: old.id,
+            team: null,
+            channel: null,
+          },
+          continues: null,
+          continued_by: null,
+          going_on: {
+            refused: null,
+            giver_session_id: null,
+            not_carried: null,
+          },
+          ...over,
+        }),
+      ),
+  });
+  const closed = { status: "stopped", admission_state: "closed" };
+
+  test("쓰고 보내면 나만의 새 스레드가 열린다", async () => {
+    const old = thread("결제 테스트 고치기");
+    const next = thread("환불 테스트");
+    const { api, history } = renderAt(`/dm/${AGENT.id}?topic=${old.id}`, {
+      ...server([old, next]),
+      ...workOf(old, { turns: ["고쳐 주세요"], over: closed }),
+      ...around(old),
+      ...workOf(next, { turns: ["환불도요"] }),
+      ...around(next),
+      [`POST /v1/sessions/${sessionOf(old)}/continue`]: () =>
+        json(202, {
+          session_id: sessionOf(next),
+          turn_id: "1",
+          receipt_id: RECEIPT_ID,
+          created: true,
+          not_carried: null,
+        }),
+    });
+    const side = await besideTalk();
+    await within(side).findByText(dmTalkKo["dm.talk.ended.opens"]);
+    fireEvent.change(within(side).getByRole("textbox"), {
+      target: { value: "환불도요" },
+    });
+    fireEvent.click(within(side).getByRole("button", { name: "보내기" }));
+    await waitFor(() =>
+      expect(history.location.pathname + history.location.search).toBe(
+        `/dm/${AGENT.id}?topic=${next.id}`,
+      ),
+    );
+    expect(
+      api.calls
+        .filter(({ method }) => method === "POST")
+        .map(({ body }) => body),
+    ).toEqual([{ message: "환불도요" }]);
   });
 });
 

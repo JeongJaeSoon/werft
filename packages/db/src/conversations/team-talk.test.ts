@@ -17,7 +17,9 @@ import {
   agentAdmins,
   agentAdminTeams,
   conversations,
+  memberships,
   memberTeamMembers,
+  users,
 } from "../schema.ts";
 import { asks, PERMISSION } from "../testing/asking-session.ts";
 import { moveToChannel } from "../testing/channel-session.ts";
@@ -30,7 +32,7 @@ import {
   teamTalkScene,
 } from "../testing/team-talk.ts";
 import { createPostgresConversationInputStore } from "./conversation-inputs.ts";
-import { turnClosedToAsker } from "./turn-asker.ts";
+import { teamTalkTurn, turnClosedToAsker } from "./turn-asker.ts";
 
 let client: PGlite;
 let db: Database;
@@ -82,6 +84,7 @@ describe("an agent's talk with its team", () => {
       expect(idsOf(threads)).toEqual([asked.sessionId]);
       expect(threads.items[0]).toMatchObject({
         group: "resting",
+        asked_by: { id: idOf(mina) },
         place: { kind: "talk", topic_id: asked.topicId },
       });
       expect(threads.counts).toEqual({ ...NOTHING, resting: 1 });
@@ -366,25 +369,47 @@ describe("the threads of an agent's talk with its team", () => {
 describe("what was asked in a talk that closed to its writer since", () => {
   const closings: [
     string,
+    /** What they are told when they write again. */
+    string,
     (s: Awaited<ReturnType<typeof scene>>, who: Caller) => Promise<unknown>,
   ][] = [
     [
       "as another team has the agent",
+      "talk_closed",
       async (s) => s.manage((await s.anotherTeam()).teamId),
     ],
     [
       "as they left the team",
+      "talk_closed",
       (_, who) =>
         db
           .update(memberTeamMembers)
           .set({ removedAt: new Date() })
           .where(eq(memberTeamMembers.userId, idOf(who))),
     ],
+    [
+      "as their account was turned off",
+      "not_member",
+      (_, who) =>
+        db
+          .update(users)
+          .set({ disabledAt: new Date() })
+          .where(eq(users.id, idOf(who))),
+    ],
+    [
+      "as they lost the workspace",
+      "not_member",
+      (_, who) =>
+        db
+          .update(memberships)
+          .set({ disabledAt: new Date() })
+          .where(eq(memberships.userId, idOf(who))),
+    ],
   ];
 
   test.each(closings)(
     "%s, gets no turn, runs none that waits, and starts no work",
-    async (_, close) => {
+    async (_, told, close) => {
       const s = await scene();
       await s.teammate("manager");
       const mina = await s.teammate();
@@ -396,15 +421,35 @@ describe("what was asked in a talk that closed to its writer since", () => {
 
       await close(s, mina);
       expect(await turnClosedToAsker(db, waiting.turnId)).toBe(true);
-      expect(await talk.writeOnWeb("hello?").catch(String)).toContain(
-        "talk_closed",
-      );
+      expect(await talk.writeOnWeb("hello?").catch(String)).toContain(told);
       expect(
         await s.work.effects(talk).spawn(asking.turnId).catch(String),
-      ).toContain("talk_closed");
+      ).toContain(told === "talk_closed" ? told : "refused");
       expect(await s.work.threadsOf(talk)).toEqual([]);
     },
   );
+});
+
+describe("whose message a turn in the talk answers", () => {
+  test("is its writer by the name they go by now, and nobody's for a turn of a one-to-one talk", async () => {
+    const s = await scene();
+    const mina = await s.teammate();
+    const { turnId } = await (await s.write(mina)).writeOnWeb("hello");
+    const named = (displayName: string) =>
+      db
+        .update(users)
+        .set({ displayName })
+        .where(eq(users.id, idOf(mina)));
+    await named("Mina");
+    expect(await teamTalkTurn(db, turnId)).toEqual({ writer: "Mina" });
+    await named("Mina Kim");
+    expect(await teamTalkTurn(db, turnId)).toEqual({ writer: "Mina Kim" });
+
+    const dm = await s.person({ linked: false });
+    const alone = await dm.writeOnWeb("hello");
+    expect(await teamTalkTurn(db, alone.turnId)).toBeNull();
+    expect(await teamTalkTurn(db, randomUUID())).toBeNull();
+  });
 });
 
 describe("a message to an agent in its talk with its team", () => {

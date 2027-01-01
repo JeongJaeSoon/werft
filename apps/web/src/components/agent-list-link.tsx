@@ -3,6 +3,7 @@ import type { AgentListItem } from "@werft-ai/contracts";
 import { buttonVariants, cn } from "@werft-ai/ui";
 import { Settings } from "lucide-react";
 import { useI18n } from "../i18n/i18n.tsx";
+import { talkAddress } from "../routes/team-talk-data.ts";
 import { TABLE_ROW_LINK } from "./row-link.ts";
 import { workAgents } from "./work-nav.tsx";
 
@@ -15,7 +16,7 @@ export function AgentListLink({ agent }: { readonly agent: AgentListItem }) {
   return (
     <Link
       {...(talks
-        ? ({ to: "/dm/$agentId", params: { agentId: agent.id } } as const)
+        ? talkAddress(agent)
         : ({ to: "/agents/$id", params: { id: agent.id } } as const))}
       title={agent.name}
       className={cn(

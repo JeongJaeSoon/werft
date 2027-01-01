@@ -364,7 +364,7 @@ export { createPostgresTaskProposalStore } from "./conversations/task-proposals.
 export { createPostgresTeamTalkReadStore } from "./conversations/team-talk-reads.ts";
 export { createPostgresTopicSessionLedger } from "./conversations/topic-session-ledger.ts";
 export { createPostgresTalkFoldStore } from "./conversations/topic-summaries.ts";
-export { slackAskerOf } from "./conversations/turn-asker.ts";
+export { slackAskerOf, teamTalkTurn } from "./conversations/turn-asker.ts";
 export { slackIdOfWaitAsker };
 export { createPostgresChannelReadStore } from "./conversations/turn-channel-reads.ts";
 export { recordTurnRepositoryRead } from "./conversations/turn-repository-reads.ts";

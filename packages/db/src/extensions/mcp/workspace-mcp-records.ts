@@ -7,6 +7,7 @@ import {
   type SecretSlot,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
   secretOwnerRef,
+  signInReady,
   type WorkspaceMcpAccount,
   type WorkspaceMcpServerRecord,
   workspaceMcpAcceptedAuthKinds,
@@ -47,8 +48,19 @@ export const slotOf = (
 /** Excludes an imported server not yet connected here: nothing may use it. */
 export const checkedServer = sql`${workspaceMcpServers.network} IS DISTINCT FROM 'unchecked'`;
 /** The kinds a server row takes connections with. */
-export const acceptedOf = (server: typeof workspaceMcpServers.$inferSelect) =>
-  workspaceMcpAcceptedAuthKinds(server.authKind, server.acceptedAuthKinds);
+export const acceptedOf = (
+  server: Pick<
+    typeof workspaceMcpServers.$inferSelect,
+    "authKind" | "acceptedAuthKinds"
+  >,
+) => workspaceMcpAcceptedAuthKinds(server.authKind, server.acceptedAuthKinds);
+/** Whether anyone can connect an account of a server row as it stands. */
+export const takesSignIns = (
+  server: Parameters<typeof acceptedOf>[0] &
+    Pick<typeof workspaceMcpServers.$inferSelect, "oauth">,
+): boolean =>
+  server.authKind === "none" ||
+  signInReady({ acceptedAuthKinds: acceptedOf(server), oauth: server.oauth });
 /** `layers` once each, in the contract's order. */
 export const inLayerOrder = (layers: readonly string[]) =>
   WORKSPACE_MCP_CONNECTION_LAYERS.filter((layer) => layers.includes(layer));

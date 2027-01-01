@@ -2,7 +2,9 @@ import type { DmThreadGroup } from "@werft-ai/contracts";
 import {
   Button,
   CHAT_INDENT,
+  cn,
   ItemCount,
+  PHONE_QUERY,
   TALK_BESIDE_QUERY,
   TOUCH_CLASS,
   TOUCH_GAP,
@@ -68,26 +70,35 @@ export function TalkLayout({
 export function ThreadLine({
   title,
   state,
+  side = "other",
   open = false,
   renderLink,
 }: {
   readonly title: string;
   /** How the thread stands, on the newest line of a thread alone. */
   readonly state?: ReactNode;
+  /** `self`: it ends at the right edge with its title, the state before it. */
+  readonly side?: "self" | "other";
   /** The thread is open beside the conversation. */
   readonly open?: boolean;
   readonly renderLink: RenderTalkLink;
 }): ReactNode {
   const { t } = useBlockText();
+  const standing = state ? (
+    <span className="flex-none font-normal">{state}</span>
+  ) : null;
   return renderLink({
     "aria-label": t("talk.thread.open", { title }),
     "aria-current": open ? "true" : undefined,
     className: `${TOUCH_CLASS} inline-flex min-h-6 min-w-0 max-w-full items-center gap-2 rounded-sm font-medium text-caption text-muted-foreground hover:text-foreground aria-[current]:text-link max-md:min-h-8`,
     children: (
       <>
+        {side === "self" ? standing : null}
         <MessageSquare aria-hidden="true" className="size-3.5 flex-none" />
-        <span className="min-w-0 truncate">{title}</span>
-        {state ? <span className="flex-none font-normal">{state}</span> : null}
+        <span data-slot="thread-title" className="min-w-0 truncate">
+          {title}
+        </span>
+        {side === "self" ? null : standing}
       </>
     ),
   });
@@ -108,6 +119,29 @@ export function ThreadLines({
     >
       {children}
     </div>
+  );
+}
+
+/**
+ * One thread of those lines and the button that moves the message out of it.
+ * The title keeps the message's own edge, with the button or without: it is
+ * left of the title on the reader's side, and right of it on the other.
+ */
+export function ThreadPlaced({
+  side,
+  line,
+  menu,
+}: {
+  readonly side: "self" | "other";
+  readonly line: ReactNode;
+  readonly menu?: ReactNode;
+}): JSX.Element {
+  return (
+    <span className="flex min-w-0 max-w-full items-center gap-x-3">
+      {side === "self" ? menu : null}
+      {line}
+      {side === "self" ? null : menu}
+    </span>
   );
 }
 
@@ -185,8 +219,12 @@ export interface TalkThreadRow {
   readonly at: string;
   /** Who asked for it, or which agent it went to, where that is not plain. */
   readonly face?: ReactNode;
-  /** What it is at, or the last it said, after the name of who asked. */
+  /** Who asked for it and where, under the title. */
   readonly about?: ReactNode;
+  /** What it is at, after `about`. */
+  readonly state?: ReactNode;
+  /** The group's name says as much: the state is left out under it. */
+  readonly stateInGroup?: boolean;
   /** At the row's end, such as what was made. */
   readonly end?: ReactNode;
 }
@@ -213,6 +251,10 @@ export function ThreadList({
   const now = useMinute(true);
   const headed = useId();
   const cut = more ? threads.at(-1)?.group : undefined;
+  const oneGroup =
+    !more && threads.every(({ group }) => group === threads[0]?.group);
+  // The column's own name says it for the one group there is.
+  const groupsNamed = useMediaQuery(PHONE_QUERY, false) || !oneGroup;
   if (threads.length === 0)
     return (
       <p className="m-0 py-4 text-description text-muted-foreground">
@@ -220,15 +262,7 @@ export function ThreadList({
       </p>
     );
   return (
-    <div
-      data-slot="talk-threads"
-      data-one-group={
-        !more && threads.every(({ group }) => group === threads[0]?.group)
-          ? ""
-          : undefined
-      }
-      className="group/threads flex flex-col gap-4 pt-1 pb-4"
-    >
+    <div data-slot="talk-threads" className="flex flex-col gap-4 pt-1 pb-4">
       {GROUPS.map((group) => {
         const rows = threads.filter((thread) => thread.group === group);
         if (rows.length === 0) return null;
@@ -237,8 +271,11 @@ export function ThreadList({
             <h3
               id={`${headed}-${group}`}
               data-group={group}
-              // The column's own name says it for the one group there is.
-              className="m-0 mb-1 font-medium text-caption text-muted-foreground data-[group=waiting]:text-foreground md:group-data-one-group/threads:sr-only"
+              className={
+                groupsNamed
+                  ? "m-0 mb-1 font-medium text-caption text-muted-foreground data-[group=waiting]:text-foreground"
+                  : "sr-only"
+              }
             >
               {t(`talk.group.${group}`)}
               {group === cut ? null : (
@@ -246,40 +283,53 @@ export function ThreadList({
               )}
             </h3>
             <ul className="m-0 list-none p-0">
-              {rows.map((row) => (
-                <li key={row.id}>
-                  {renderLink(row.id, {
-                    className:
-                      "-mx-2 flex min-h-14 items-center gap-3 rounded-row px-2 py-1.5 text-foreground no-underline hover:bg-hover max-md:min-h-(--werft-phone-row-two)",
-                    children: (
-                      <>
-                        {row.face ? (
-                          <span className="flex flex-none">{row.face}</span>
-                        ) : null}
-                        <span className="min-w-0 flex-1">
-                          <span className="flex min-w-0 items-baseline gap-2">
-                            <span className="min-w-0 flex-1 truncate font-medium text-control">
-                              {row.title}
-                            </span>
-                            <time
-                              dateTime={row.at}
-                              className="flex-none text-caption text-subtle-foreground tabular-nums"
-                            >
-                              {format(row.at, locale, now)}
-                            </time>
-                          </span>
-                          {row.about ? (
-                            <span className="block truncate text-description text-muted-foreground">
-                              {row.about}
-                            </span>
+              {rows.map((row) => {
+                const state =
+                  groupsNamed && row.stateInGroup ? null : row.state;
+                const two = Boolean(row.about || state);
+                return (
+                  <li key={row.id}>
+                    {renderLink(row.id, {
+                      // The column cuts what stands past it, and the next row
+                      // begins where this one ends: the focus is drawn inside.
+                      className: cn(
+                        "-mx-2 flex items-center gap-3 rounded-row px-2 py-1 text-foreground no-underline hover:bg-hover focus-visible:-outline-offset-2",
+                        two
+                          ? "min-h-14 max-md:min-h-(--werft-phone-row-two)"
+                          : "min-h-12 max-md:min-h-(--werft-phone-row-one)",
+                      ),
+                      children: (
+                        <>
+                          {row.face ? (
+                            <span className="flex flex-none">{row.face}</span>
                           ) : null}
-                        </span>
-                        {row.end}
-                      </>
-                    ),
-                  })}
-                </li>
-              ))}
+                          <span className="min-w-0 flex-1">
+                            <span className="flex min-w-0 items-baseline gap-2">
+                              <span className="min-w-0 flex-1 truncate font-medium text-control">
+                                {row.title}
+                              </span>
+                              <time
+                                dateTime={row.at}
+                                className="flex-none text-caption text-subtle-foreground tabular-nums"
+                              >
+                                {format(row.at, locale, now)}
+                              </time>
+                            </span>
+                            {two ? (
+                              <span className="mt-(--werft-row-line-gap) block truncate text-description text-muted-foreground">
+                                {row.about}
+                                {row.about && state ? " · " : null}
+                                {state}
+                              </span>
+                            ) : null}
+                          </span>
+                          {row.end}
+                        </>
+                      ),
+                    })}
+                  </li>
+                );
+              })}
             </ul>
           </section>
         );
@@ -329,7 +379,7 @@ export function ThreadsHead({
     // A phone has the name and the way back on the shell's own line.
     <header
       data-lined={thread?.line ? "" : undefined}
-      className="flex flex-none items-start gap-1 pt-3 max-md:not-data-lined:sr-only max-md:pt-0 max-md:pb-2"
+      className="flex flex-none items-start gap-1 pt-4 max-md:not-data-lined:sr-only max-md:pt-0 max-md:pb-2"
     >
       {thread || !beside ? (
         <Button

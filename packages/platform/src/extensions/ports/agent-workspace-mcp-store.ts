@@ -12,6 +12,8 @@ export type AgentWorkspaceMcpServerRow = {
   on: boolean;
   /** Imported and not yet connected: no session gets it, whatever `on` says. */
   unchecked?: boolean;
+  /** Nobody can sign in to it until an owner finishes setting it up. */
+  unprepared?: boolean;
   state: "none" | "active" | "needs_reauth";
   connectedBy: { userId: string; displayName: string } | null;
   toolCount: number;

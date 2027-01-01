@@ -18,6 +18,9 @@ export type SessionThreadPlace = {
   channel: { id: string; name: string | null } | null;
 };
 
+/** As `AcceptSessionInput.shareScope`. */
+type ThreadShare = "private" | "private_channel" | undefined;
+
 /** The threads next to a session's own; null for none, or none one may see. */
 export type SessionThreadLinks = {
   /** The ended thread it goes on from, and why its words did not come along. */
@@ -42,8 +45,19 @@ export interface SessionThreadStore {
    */
   handedOf(sessionId: string): Promise<{ giver: SessionId | null } | null>;
   /**
-   * Whether all who will see a new session of the conversation, one's own DM
-   * or a team's talk, may read what was said in this one.
+   * The Slack thread the session worked in, which one that goes on from it
+   * may take, and how that one is shared; null for none to go on in.
    */
-  wordsStay(sessionId: string, kind: "dm" | "team"): Promise<boolean>;
+  slackThreadOf(sessionId: string): Promise<{
+    /** Null in a DM. */
+    channelId: string | null;
+    shareScope: ThreadShare;
+    /** An owner has the channel stopped. */
+    stopped: boolean;
+  } | null>;
+  /**
+   * Whether all who will see a new session of the conversation, shared as
+   * `scope`, may read what was said in this one.
+   */
+  wordsStay(sessionId: string, scope: ThreadShare): Promise<boolean>;
 }

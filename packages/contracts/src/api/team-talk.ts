@@ -20,20 +20,23 @@ import {
 // the agent reads and writes in it. Each piece of work asked for there is a
 // thread, a session of its own.
 
+const talkPersonSchema = z
+  .object({
+    id: z.uuid(),
+    name: z.string().nullable(),
+    photo_url: photoUrlSchema,
+  })
+  .strict();
+
 const teamTalkItemSchema = z.discriminatedUnion("kind", [
   dmMessageSchema
     .omit({ source: true, slack: true, mirror: true })
     .extend({
       kind: z.literal("message"),
       id: conversationInputIdSchema,
-      author: z
-        .object({
-          id: z.uuid(),
-          name: z.string().nullable(),
-          photo_url: photoUrlSchema,
-        })
-        .strict()
-        .meta({ description: "Who wrote it, by the name they go by now." }),
+      author: talkPersonSchema.meta({
+        description: "Who wrote it, by the name they go by now.",
+      }),
       threads: z
         .array(
           z
@@ -95,6 +98,10 @@ const teamThreadSchema = z
     group: z.enum(DM_THREAD_GROUP_VALUES),
     started_at: timestampSchema,
     last_activity_at: timestampSchema,
+    asked_by: talkPersonSchema.nullable().optional().meta({
+      description:
+        "Who started the work, by the name they go by now. Null when no person did, or it is not known; absent from a server older than the field.",
+    }),
     place: z
       .discriminatedUnion("kind", [
         z

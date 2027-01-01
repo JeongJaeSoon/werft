@@ -107,6 +107,27 @@ export async function turnClosedToAsker(
   );
 }
 
+/**
+ * Who wrote the message of a team's talk the turn answers, by the name they go
+ * by now: null for one no person wrote, or with no name. Null for the whole
+ * when the turn is of no team's talk.
+ */
+export async function teamTalkTurn(
+  db: Database,
+  turnId: string,
+): Promise<{ writer: string | null } | null> {
+  const [turn] = rowsOf<{ writer: string | null }>(
+    await db.execute(sql`
+      SELECT u.display_name AS writer
+      FROM conversation_turns t
+      JOIN conversations c ON c.id = t.conversation_id AND c.kind = 'team'
+      LEFT JOIN users u ON t.requester_kind = 'user'
+        AND u.id::text = t.requester_id
+      WHERE t.id = ${turnId}::uuid`),
+  );
+  return turn ?? null;
+}
+
 /** The Slack user whose message the turn answers; null for any other turn. */
 export async function slackAskerOf(
   db: Database,

@@ -73,7 +73,10 @@ export type SlackProposalStartDeps = {
   agents: AgentIdentityStore;
   links: InteractionDeps["links"];
   bindings: SurfaceBindingStore;
-  sessions: Pick<SessionService, "createSession" | "appendMessage">;
+  sessions: Pick<
+    SessionService,
+    "createSession" | "appendMessage" | "endedInSlack"
+  >;
   /** What a proposal's drafted repository is looked up in. */
   catalog: Pick<SessionCatalogView, "repositories">;
   outbox: InteractionDeps["outbox"];

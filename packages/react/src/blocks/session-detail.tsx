@@ -33,8 +33,10 @@ import {
 import { ArrowDown, Lock, PanelRight } from "lucide-react";
 import {
   type ComponentProps,
+  type Dispatch,
   Fragment,
   type ReactNode,
+  type SetStateAction,
   useCallback,
   useEffect,
   useMemo,
@@ -264,8 +266,14 @@ export interface SessionDetailProps extends SessionActionProps {
         readonly talk: ThreadTalk;
         /** Scrolls with the chat, first in it. */
         readonly lead?: ReactNode;
-        /** Takes the reader's words once the session has ended. */
-        readonly foot: ReactNode;
+        /**
+         * Takes the reader's words once the session has ended, those left in
+         * its own box first.
+         */
+        readonly foot: (
+          draft: string,
+          onDraftChange: Dispatch<SetStateAction<string>>,
+        ) => ReactNode;
       }
     | undefined;
 }
@@ -562,7 +570,7 @@ export function SessionDetail({
       ? "viewer"
       : stopped && !filled
         ? null
-        : detail.admission_state === "closed" && draft === ""
+        : detail.admission_state === "closed" && (thread || draft === "")
           ? "closed"
           : "composer";
   const [only] = mine;
@@ -754,7 +762,7 @@ export function SessionDetail({
             "relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-2 [overflow-anchor:none]",
             // It begins at a phone's line on top: a thumb needs that room to
             // press the head's first line.
-            thread ? "pt-3" : "max-md:-mt-4 max-md:pt-4 md:pt-6",
+            thread ? "pt-4" : "max-md:-mt-4 max-md:pt-4 md:pt-6",
             under &&
               "[mask-image:linear-gradient(transparent,black_var(--werft-space-4))]",
             CHAT_SCROLL,
@@ -977,7 +985,9 @@ export function SessionDetail({
           ) : foot === "viewer" ? (
             viewer?.(detail)
           ) : foot === "closed" ? (
-            (thread?.foot ?? <ClosedComposer session={detail} />)
+            (thread?.foot(draft, setDraft) ?? (
+              <ClosedComposer session={detail} />
+            ))
           ) : (
             <SessionComposer
               question={asked}

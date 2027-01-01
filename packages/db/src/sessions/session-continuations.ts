@@ -3,7 +3,11 @@ import {
   type SessionId,
   type ThreadNotCarried,
 } from "@werft-ai/contracts";
-import type { SessionThreadLinks, SessionViewer } from "@werft-ai/platform";
+import type {
+  AcceptSessionResult,
+  SessionThreadLinks,
+  SessionViewer,
+} from "@werft-ai/platform";
 import { and, desc, eq, not, sql } from "drizzle-orm";
 import {
   openedToPresentTeam,
@@ -14,6 +18,7 @@ import type { Database } from "../queries.ts";
 import { sessionContinuations, sessions } from "../schema.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import type { SessionRow } from "./fence.ts";
+import type { HeldThread } from "./input-participation.ts";
 
 // A thread whose work ended is gone on with in a new one. The ended session's
 // row is held (`lockCarried`) while a new one is looked for and written, so of
@@ -42,6 +47,39 @@ export async function continuedIn(
     .orderBy(desc(sessionContinuations.createdAt), desc(sessions.id))
     .limit(1);
   return next === undefined ? null : parseSessionId(next.id);
+}
+
+/**
+ * What keeps a start that goes on from `fromSessionId` out of the chat thread
+ * `held` for it: another session has the thread, or had it last, which takes
+ * the message where `viewer` sees it. Null where the thread is free for it.
+ */
+export async function threadHeldFrom(
+  db: Database,
+  held: HeldThread | null,
+  fromSessionId: string,
+  viewer: SessionViewer,
+): Promise<AcceptSessionResult | null> {
+  if (held === null) return { outcome: "chat_thread_gone" };
+  const { worksHere, open } = held;
+  if (worksHere !== null && worksHere !== fromSessionId) {
+    const [seen] = await db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(
+        and(
+          eq(sessions.id, worksHere),
+          sessionVisibleTo(db, viewer),
+          not(sessionCleanedUp(sessions.id)),
+        ),
+      );
+    if (seen !== undefined) {
+      return { outcome: "continued", sessionId: parseSessionId(seen.id) };
+    }
+    if (open) return { outcome: "chat_thread_gone" };
+  }
+  // Its session is being made, or its own last posts are still to go.
+  return open ? { outcome: "chat_thread_busy" } : null;
 }
 
 /**

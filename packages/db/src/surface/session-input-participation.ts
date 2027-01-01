@@ -4,7 +4,9 @@ import {
   readMessageOrigin,
   type StoredSourceSet,
   sourceSetOf,
+  storedSourceSet,
   type TextAuthor,
+  turnSources,
 } from "@werft-ai/platform";
 import {
   directSourceEditedSince,
@@ -28,6 +30,7 @@ import {
   lockChannelBindingsBeforeSession,
   sessionHeld,
 } from "./emergency-stop-hold.ts";
+import { holdEndedThread, linkEndedThread } from "./ended-threads.ts";
 import { m1GateOpenForWrite } from "./m1-judgments.ts";
 import { linkTaskEnded, reservationReleased } from "./session-link-openers.ts";
 import { createPostgresSessionLinkStore } from "./session-links.ts";
@@ -65,6 +68,29 @@ const carriesWhatWasRead = (sources: StoredSourceSet | null | undefined) =>
   sources !== undefined &&
   (sources === null || sources.inherited.length > 0 || !!sources.overflow);
 
+/** What the input's words rest on that the input does not carry itself. */
+const restedOn = (readBefore: unknown): StoredSourceSet | undefined =>
+  (readBefore as ReadBefore | undefined)?.restsOn;
+
+/**
+ * What a first turn is given to rest on: what its message carries, and behind
+ * it what was read before, as the words a thread goes on from.
+ */
+function startsFrom(
+  carried: StoredSourceSet | null,
+  before: StoredSourceSet | undefined,
+): StoredSourceSet | null {
+  if (carried === null || before === undefined)
+    return carried ?? before ?? null;
+  const own = sourceSetOf(carried);
+  return storedSourceSet(
+    turnSources({
+      direct: own.direct,
+      earlier: [{ ...own, direct: [] }, sourceSetOf(before)],
+    }),
+  );
+}
+
 /**
  * Slack's part in the acceptance of a session's input: the checks, locks and
  * rows the acceptance had for an input from Slack, each where it was.
@@ -84,7 +110,10 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
           };
     },
 
-    async startRefused(tx, { workspaceId, releaseId, task, from, readBefore }) {
+    async startRefused(
+      tx,
+      { workspaceId, releaseId, task, from, inThread, readBefore },
+    ) {
       const message = from?.place;
       const topicId =
         from?.part.topic?.topicId ??
@@ -93,11 +122,14 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
       if (topicId !== undefined && (await lockedTopicHidden(tx, topicId))) {
         return "emergency_stopped";
       }
-      const carried =
-        from?.part.sources ?? (readBefore as ReadBefore | undefined)?.restsOn;
+      // Each whole: one that lists too much for a turn is still looked for.
+      const carried = [from?.part.sources, restedOn(readBefore)].flatMap(
+        (set) => set ?? [],
+      );
+      const place = message ?? inThread;
       if (
-        message === undefined &&
-        carried == null &&
+        place === undefined &&
+        carried.length === 0 &&
         task.taskTurnId === undefined
       ) {
         return null;
@@ -121,9 +153,9 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
                       ts: message.ts,
                     },
                   ]),
-              ...(carried?.direct ?? []),
+              ...carried.flatMap(({ direct }) => direct),
             ],
-            inherited: carried?.inherited ?? [],
+            inherited: carried.flatMap(({ inherited }) => inherited),
           },
         })) !== null
       ) {
@@ -134,14 +166,14 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
           ? "conflict"
           : null;
       }
-      if (message === undefined) return null;
+      if (place === undefined) return null;
       // The binding's lock is the last this refusal waits for.
       if (
         releaseId !== undefined &&
         (await channelEmergencyStopped(tx, {
           releaseId,
-          teamId: message.team_id,
-          channelId: message.channel_id,
+          teamId: place.team_id,
+          channelId: place.channel_id,
         }))
       ) {
         return "emergency_stopped";
@@ -158,12 +190,11 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
       return {
         sources:
           from?.part.sources !== undefined
-            ? from.part.sources
+            ? startsFrom(from.part.sources, restedOn(readBefore))
             : await newTurnSources(tx, {
                 sessionId,
                 slackMessage: from?.place ?? null,
-                carried:
-                  (readBefore as ReadBefore | undefined)?.restsOn ?? null,
+                carried: restedOn(readBefore) ?? null,
               }),
         textAuthors: [
           ...(await textAuthorsOfIntake(tx, workspaceId, from?.part)),
@@ -194,6 +225,9 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
         throw new Error(`Slack thread ${linkId} already holds another session`);
       }
     },
+
+    holdThread: holdEndedThread,
+    linkThread: linkEndedThread,
 
     attachAsked: attachAskedSession,
 
@@ -241,10 +275,7 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
       const sources = await newTurnSources(tx, {
         sessionId,
         slackMessage: from?.origin?.place ?? null,
-        carried:
-          from?.origin?.part.sources ??
-          (readBefore as ReadBefore | undefined)?.restsOn ??
-          null,
+        carried: from?.origin?.part.sources ?? restedOn(readBefore) ?? null,
       });
       if (
         workspaceId !== null &&

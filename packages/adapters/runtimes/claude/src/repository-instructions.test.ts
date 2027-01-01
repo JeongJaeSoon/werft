@@ -8,6 +8,7 @@ import { claudeProfileConfig } from "./contract.ts";
 import {
   CHANGE_ENDS_IN_PULL_REQUEST,
   CHANGE_STAYS_HERE,
+  FILES_ARE_HANDED_OVER,
   GITHUB_TOOLS_NOT_GH,
   HIDING_IS_DONE_IN_THE_CONSOLE,
   instructionsChangedNotice,
@@ -152,7 +153,7 @@ describe("systemPromptAppend", () => {
         mcpServers: { github: {} },
       }),
     ).toBe(
-      `platform\n\n${EVERY_RUN}\n\n${SESSION_TOOLS}\n\n${GITHUB_TOOLS_NOT_GH}`,
+      `platform\n\n${EVERY_RUN}\n\n${SESSION_TOOLS}\n\n${FILES_ARE_HANDED_OVER}\n\n${GITHUB_TOOLS_NOT_GH}`,
     );
     expect(systemPromptAppend({ tools: ["Read"] })).toBe(EVERY_RUN);
   });

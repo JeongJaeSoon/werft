@@ -35,6 +35,7 @@ import {
 import {
   OpenThread,
   ThreadsInBackground,
+  useDmThreadsAtBox,
   useThreadRequests,
 } from "./dm-thread.tsx";
 
@@ -48,10 +49,13 @@ export function DmTalkScreen({
   listOpen,
   head,
   first,
+  beside: tabs = false,
 }: {
   readonly agent: TalkAgent;
   /** Stands in the talk until something is said in it. */
   readonly first?: ReactNode;
+  /** The team's talk is a tab away. */
+  readonly beside?: boolean;
   readonly openThread: string | null;
   /** The list covers the talk where there is no room for both. */
   readonly listOpen: boolean;
@@ -106,6 +110,7 @@ export function DmTalkScreen({
         sought={sideOpen && !beside ? null : sought}
         onSought={() => setSought(null)}
         first={first}
+        tabs={tabs}
       />
     </TalkLayout>
   );
@@ -125,7 +130,12 @@ function useThreadRows(agentId: string) {
  * Then the focus goes to the head of what opened, and on the way back to the
  * line that leads to the thread again.
  */
-function useFocusBetween(openThread: string | null, listOpen: boolean) {
+export function useFocusBetween(
+  openThread: string | null,
+  listOpen: boolean,
+  /** What the address names a thread by. */
+  by: "topic" | "session" = "topic",
+) {
   const before = useRef({ openThread, listOpen });
   useEffect(() => {
     const left = before.current;
@@ -141,7 +151,7 @@ function useFocusBetween(openThread: string | null, listOpen: boolean) {
     const line =
       openThread === null && left.openThread !== null
         ? seen(
-            `[data-slot=talk-layout] a[href*="topic=${CSS.escape(left.openThread)}"]`,
+            `[data-slot=talk-layout] a[href*="${by}=${CSS.escape(left.openThread)}"]`,
           ).at(-1)
         : undefined;
     (
@@ -149,7 +159,7 @@ function useFocusBetween(openThread: string | null, listOpen: boolean) {
       seen("[data-slot=talk-layout] > section h2")[0] ??
       seen("[data-slot=threads-button]")[0]
     )?.focus({ preventScroll: true });
-  }, [openThread, listOpen]);
+  }, [openThread, listOpen, by]);
 }
 
 const toTalk =
@@ -170,14 +180,21 @@ const toTalk =
 export function TalkPlace({
   agentId,
   about,
+  tabs = false,
+  team = false,
 }: {
   readonly agentId: string;
   readonly about: string;
+  /** The row of tabs says whose the talk is. */
+  readonly tabs?: boolean;
+  /** The talk shown is the team's. */
+  readonly team?: boolean;
 }) {
   const { t } = useI18n();
-  const slackUrl = useDmTalk(agentId).data?.pages[0]?.in_slack?.url;
+  const own = useDmTalk(agentId).data?.pages[0]?.in_slack?.url;
+  const slackUrl = team ? undefined : own;
   // On a phone the line on top says whose it is, and stays.
-  const mine = usePhonePlaces() === null;
+  const mine = usePhonePlaces() === null && !tabs;
   return (
     <span className="flex min-h-5 min-w-0 flex-wrap items-center gap-x-4 text-description text-muted-foreground">
       <span className="min-w-0 wrap-anywhere empty:hidden">{about}</span>
@@ -211,13 +228,20 @@ function OnlyMe() {
 }
 
 /** The same under the name on a phone's line on top, after how the agent stands. */
-export function UnderPhoneName({ children }: { readonly children: ReactNode }) {
+export function UnderPhoneName({
+  tabs = false,
+  children,
+}: {
+  /** The row of tabs says whose the talk is. */
+  readonly tabs?: boolean;
+  readonly children: ReactNode;
+}) {
   const place = usePhonePlaces()?.under;
   return place
     ? createPortal(
         <>
           {children}
-          <OnlyMe />
+          {tabs ? null : <OnlyMe />}
         </>,
         place,
       )
@@ -260,9 +284,11 @@ function Talk({
   sought,
   onSought,
   first,
+  tabs,
 }: {
   readonly agent: TalkAgent;
   readonly first: ReactNode;
+  readonly tabs: boolean;
   readonly openThread: string | null;
   readonly head: ReactNode;
   /** A message to bring into view. */
@@ -273,7 +299,8 @@ function Talk({
   const agentId = agent.id;
   const read = useDmTalk(agentId);
   useTalkInStep(agentId);
-  const requests = useThreadRequests(agentId, openThread);
+  const threads = useDmThreadsAtBox(agentId, openThread);
+  const requests = useThreadRequests(agentId, threads);
   // Pages come newest first; each page is oldest first.
   const items = [...(read.data?.pages ?? [])]
     .reverse()
@@ -311,9 +338,10 @@ function Talk({
         <DmComposer
           agent={agent}
           topicId={null}
+          beside={tabs}
           over={
             <>
-              <ThreadsInBackground agentId={agentId} openThread={openThread} />
+              <ThreadsInBackground agentId={agentId} threads={threads} />
               {requests.over}
             </>
           }

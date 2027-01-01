@@ -62,6 +62,7 @@ export {
 export {
   type DefaultFolderNow,
   type DocumentAccount,
+  type DocumentAsk,
   documentPlaceOf,
 } from "./mcp/document-place.ts";
 export { seenMcpTools, WorkspaceMcpRemoteError } from "./mcp/remote.ts";
@@ -77,6 +78,7 @@ export {
   sessionAttachments,
 } from "./mcp/session-attachments.ts";
 export type { McpSeenTools } from "./mcp/tool-changes.ts";
+export type { AbsentDriveReader } from "./ports/account-need-store.ts";
 export {
   type InstallationHostsCause,
   installationHostsRefusal,

@@ -35,11 +35,16 @@ export interface ChatMessageProps
   readonly tone?: "default" | "error";
   /** Under the words, such as a send receipt. */
   readonly footer?: ReactNode;
-  /** `FileCards` that came with the words, over them; alone when there are none. */
+  /** `FileCards` that were sent with the words, over them; alone when there are none. */
   readonly files?: ReactNode;
-  /** The words; plain text keeps its line breaks. */
+  /** `FileCards` of what the agent made, under its words. */
+  readonly made?: ReactNode;
+  /** The words; plain text keeps its line breaks. Without any, no room is left. */
   readonly children?: ReactNode;
 }
+
+/** Under files: as far as paragraphs stand from each other, as over them. */
+const OVER_NEXT = "[&+*]:mt-3";
 
 const ACTS = "a, button, summary, input, textarea, [role=button]";
 
@@ -70,6 +75,7 @@ export function ChatMessage({
   tone = "default",
   footer,
   files,
+  made,
   className,
   children,
   onClick,
@@ -77,7 +83,8 @@ export function ChatMessage({
 }: ChatMessageProps): JSX.Element {
   const self = side === "self";
   const headed = !self && (named || Boolean(place));
-  const filesAlone = Boolean(files) && (children ?? "") === "";
+  const wordless = (children ?? "") === "";
+  const filesAlone = Boolean(files) && wordless;
   const [told, setTold] = useState(false);
   const tell = (event: MouseEvent<HTMLElement>) => {
     onClick?.(event);
@@ -135,7 +142,8 @@ export function ChatMessage({
       {files && !filesAlone ? (
         <div
           className={cn(
-            "mb-2 flex min-w-0 max-w-full",
+            "mb-3 flex min-w-0 max-w-full",
+            headed && "mt-3",
             self && "justify-end max-md:max-w-[88%]",
           )}
         >
@@ -143,13 +151,14 @@ export function ChatMessage({
         </div>
       ) : null}
       <div
-        className={
+        className={cn(
           self
             ? // The time takes its own width and the bubble what is left, up to
               // four fifths, so neither pushes the other to a line more.
               "grid w-full min-w-0 grid-cols-[minmax(max-content,1fr)_fit-content(80%)] items-end gap-x-2"
-            : "flex w-full min-w-0 flex-col items-start gap-1"
-        }
+            : "flex w-full min-w-0 flex-col items-start gap-1 empty:hidden",
+          filesAlone && [OVER_NEXT, headed && "mt-3"],
+        )}
       >
         {self ? (
           <span
@@ -165,7 +174,7 @@ export function ChatMessage({
         ) : null}
         {filesAlone ? (
           files
-        ) : (
+        ) : wordless ? null : (
           <div
             data-slot="chat-bubble"
             className={cn(
@@ -194,6 +203,9 @@ export function ChatMessage({
           </span>
         ) : null}
       </div>
+      {made ? (
+        <div className={cn("mt-3 w-full min-w-0", OVER_NEXT)}>{made}</div>
+      ) : null}
       {footer}
     </article>
   );
@@ -380,7 +392,7 @@ export function ChatDay({
 
 /**
  * A chat's lines in order, 24px apart. A line that goes on from the one over
- * it says so with `data-gap="run"`, 8px.
+ * it says so with `data-gap="run"`, 8px, or 12px beside files.
  */
 export function ChatList({
   className,
@@ -390,7 +402,7 @@ export function ChatList({
     <ol
       data-slot="chat-list"
       className={cn(
-        "m-0 flex min-w-0 list-none flex-col p-0 [&>li:empty]:hidden [&>li]:mt-6 [&>li]:min-w-0 [&>li[data-gap=run]]:mt-2 [&>li:first-child]:mt-0",
+        "m-0 flex min-w-0 list-none flex-col p-0 [&>li:empty]:hidden [&>li]:mt-6 [&>li]:min-w-0 [&>li[data-gap=run]]:mt-2 [&>li:has([data-slot=file-cards])+li[data-gap=run]]:mt-3 [&>li[data-gap=run]:has(>[data-slot=file-cards])]:mt-3 [&>li:first-child]:mt-0",
         className,
       )}
       {...props}
