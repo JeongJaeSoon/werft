@@ -59,6 +59,32 @@ Another person's "me" folder, and the folder of a channel you are not in, are no
 
 [Deleting an agent](/agents/create#archive-an-agent) deletes its memory in every folder, at once and for good.
 
+### See what changed and restore it [#revert-change]
+
+Click a line in a file's **Changes** to see what changed then. When the file changed again after that, you also see, separately, what restoring would change now.
+
+**Restore the text before this** saves the text from before the change as a new revision. The record says who restored it, and a restore can be undone the same way.
+
+- Only people who can edit the file can restore it.
+- Lines taken out with **Delete a part** are not shown and do not come back.
+- A text with a line that looks like a secret, or one over the limits, cannot be restored.
+- If the file changes while you look, nothing is restored and you see the new text.
+
+### Find lines that look like a secret [#secret-lines]
+
+Werft looks through saved memory for lines that look like a secret. It looks again when the text or its rules change, and uses no model. Files and lines it finds are marked until you edit or delete the line. Werft never edits or deletes memory itself.
+
+- **If it is a real secret**, replace it where it is used first, then remove the line with **Delete a part**. With **Edit**, the value stays in the earlier revision.
+- **If it is an example value**, change it to a placeholder such as `<your-password>`.
+
+The [Werft Notifications app](/integrations/slack#werft-app) sends a DM with the file and the line numbers. It never includes the value, and it tells of a line once.
+
+| Where the file is | Who is told |
+| --- | --- |
+| Everyone, managing team, unsorted memory | Agent managers, or the owners when no manager can be reached |
+| Channel | Agent managers and owners who are in that channel now |
+| Me | That person |
+
 ### Move to another folder [#move-memory]
 
 Managers can move a file from the folder of everyone, the managing team or a channel to everyone or the managing team. A file in a "me" folder cannot be moved. Before the move you see who newly hears it and who no longer does. New sessions read it from the new folder; a session running now knows what it read before until it ends.
@@ -74,11 +100,13 @@ When a file learned in a private channel is moved out of it, or moved back, the 
 | Single file size | Max 32 KiB |
 | Each folder | Max 200 files, total 1 MiB |
 
-A file past a limit is not saved, and the agent is told on its next turn.
+A file past a limit is not saved.
 
 ## See what was not saved [#not-saved]
 
 What the agent tried to write but was not saved is in the table **Not saved** on the **Memory** page, with the reason: files holding a secret, files past a limit, files with text that looks like instructions or hidden characters, and what a failed or stopped turn wrote. Only owners and agent managers see this table.
+
+On its next turn the agent is also told which file was not saved and why, so that it says so when asked whether it remembers. Of a secret it is told only the line numbers.
 
 When two sessions change the same file, both changes are merged. A version that cannot be merged is kept in this table, not thrown away. Read it with **View text**.
 
