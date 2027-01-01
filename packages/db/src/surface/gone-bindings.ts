@@ -83,7 +83,7 @@ export async function removeGoneBinding(
     if (!found) return { outcome: "not_found" };
     if (found.status === "revoked") return { outcome: "replayed", bindingId };
     // A join that proved the channel is there after all may have come first.
-    if (found.status !== "gone" && !(input.archived && found.channelId)) {
+    if (found.status !== "gone" && !input.archived) {
       return { outcome: "conflict", channelId: found.channelId };
     }
     await tx

@@ -233,7 +233,10 @@ describe("a refused binding names why in details.reason_code", () => {
 });
 
 describe("taking a channel that is not deleted off the list", () => {
-  const removing = (archived: ChannelArchivedReadable) => {
+  const removing = (
+    archived: ChannelArchivedReadable,
+    channelId: string | null = "C0OLD",
+  ) => {
     const removals: (boolean | undefined)[] = [];
     const { bindings } = service(
       async () => "public_channel",
@@ -242,7 +245,7 @@ describe("taking a channel that is not deleted off the list", () => {
           removals.push(input.archived);
           return input.archived
             ? { outcome: "removed", bindingId: "binding-1", receiptId: "r" }
-            : { outcome: "conflict", channelId: "C0OLD" };
+            : { outcome: "conflict", channelId };
         },
       },
       "internal",
@@ -267,6 +270,14 @@ describe("taking a channel that is not deleted off the list", () => {
     });
     expect(asked).toEqual(["C0OLD"]);
     expect(removals).toEqual([undefined, true]);
+  });
+
+  test("is refused, and Slack not asked, for one that names no channel", async () => {
+    const { answer, removals } = removing(async () => true, null);
+    expect(await answer().catch((error) => error)).toMatchObject({
+      code: "REVISION_CONFLICT",
+    });
+    expect(removals).toEqual([undefined]);
   });
 
   test.each<[string, ChannelArchivedReadable, string, string]>([

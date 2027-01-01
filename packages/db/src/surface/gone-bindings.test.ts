@@ -127,6 +127,23 @@ async function post(key: string, status: "pending" | "sent") {
   }
 }
 
+/** A post of the channel the agent overheard and has not judged yet. */
+async function overheard() {
+  await client.query("SET session_replication_role = replica");
+  try {
+    await client.query(
+      `INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+         seq, slack_team_id, slack_channel_id, slack_ts, requester_kind,
+         requester_id, body, received_at, buffer_expires_at)
+       VALUES ($1, $2, $3, $4, 1, 'T0GONE', $5, '300.000001', 'slack_user',
+         'U0PERSON', 'waiting', now(), now() + interval '9 minutes')`,
+      [randomUUID(), workspaceId, agentId, randomUUID(), CHANNEL],
+    );
+  } finally {
+    await client.query("SET session_replication_role = DEFAULT");
+  }
+}
+
 const posts = async () =>
   (
     await client.query<{ key: string; status: string }>(
@@ -318,6 +335,7 @@ describe("taking a deleted channel off the agent's list", () => {
       [bindingId],
     );
     await post("waits", "pending");
+    await overheard();
     expect(
       await remove({ userId: member, role: "member", archived: true }),
     ).toEqual({ outcome: "outranked" });
@@ -332,6 +350,11 @@ describe("taking a deleted channel off the agent's list", () => {
       [bindingId],
     );
     expect(rows).toEqual([{ status: "revoked", home: false }]);
+    const buffered = await client.query(
+      "SELECT 1 FROM conversation_inputs WHERE agent_id = $1",
+      [agentId],
+    );
+    expect(buffered.rows).toHaveLength(0);
   });
 
   test("only who may set the agent's channels, and only by the agent it is bound to", async () => {
