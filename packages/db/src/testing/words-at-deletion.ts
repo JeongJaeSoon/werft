@@ -107,7 +107,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
     "repository_id commit_sha slack_thread_key baseline -note asked_by_kind asked_by_id failure_shapes held_reason end_reason +push_branch source_ts asker_root",
   agent_work_reads: "channel_ids",
   attempts:
-    "id execution_id state -end_reason model agent_release_id image_packages_digest egress_ca_fingerprints",
+    "id execution_id state -end_reason model agent_release_id builtin_tools image_packages_digest egress_ca_fingerprints",
   github_mention_reads: "repository_id app_slug",
   // `heard` is a digest of the ids GitHub gave the comments after it.
   github_mentions:
@@ -262,7 +262,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   agent_github_settings:
     "repositories features actions_allow start_repository_id push_attached",
   agent_identities: "external_principal_id credential_ref",
-  agent_mcp_server_settings: "state blocked_tools",
+  agent_mcp_server_settings: "state blocked_tools ask_tools",
   agent_releases:
     "id card_sha256 runtime_config_snapshot effective_tools policy_pins repository_id runtime_spec spec_source spec_source_digest spec_digest connection_id instructions_snapshot",
   agent_routine_digests: "starts_at ends_at time_zone",
@@ -271,7 +271,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   agent_versions: "card content_sha256",
   agent_workspace_mcp_server_tools: "blocked",
   agents:
-    "slug name active_release_id description draft_failure draft_connection_id slack_allowed_bot_user_ids emergency_stop_reason character_kind character_color",
+    "slug name active_release_id builtin_tools description draft_failure draft_connection_id slack_allowed_bot_user_ids emergency_stop_reason character_kind character_color",
   channel_contexts: "team_id channel_id",
   extension_attachments: "scope name",
   extension_bundles: "name digest label manifest git gate",

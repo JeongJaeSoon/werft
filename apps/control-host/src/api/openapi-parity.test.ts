@@ -15,6 +15,7 @@ import type {
   AgentAdminService,
   AgentBudgetAlertService,
   AgentBudgetService,
+  AgentBuiltinToolsService,
   AgentCallerLimitsService,
   AgentChannelSearchService,
   AgentEmergencyStopService,
@@ -152,6 +153,7 @@ import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergenc
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerAssistantRoutes } from "./routes/agents/assistant.ts";
 import { registerAutoModeAllowRuleRoutes } from "./routes/agents/auto-mode-allow-rules.ts";
+import { registerAgentBuiltinToolsRoutes } from "./routes/agents/builtin-tools.ts";
 import { registerAgentChannelSearchRoutes } from "./routes/agents/channel-search.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerAgentPublicWebReadRoutes } from "./routes/agents/public-web-read.ts";
@@ -367,6 +369,7 @@ function apiApp() {
       registerMemoryFileRoutes(router, {} as MemoryFileService);
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);
       registerDmSettingsRoutes(router, {} as DmSettingsService);
+      registerAgentBuiltinToolsRoutes(router, {} as AgentBuiltinToolsService);
       registerAgentWebSearchRoutes(router, {} as AgentWebSearchService);
       registerAgentChannelSearchRoutes(router, {} as AgentChannelSearchService);
       registerAgentPublicWebReadRoutes(router, {} as AgentPublicWebReadService);

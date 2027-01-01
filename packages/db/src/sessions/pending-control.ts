@@ -63,8 +63,14 @@ import {
   openBoundaryStopFor,
   openBoundaryStopQuery,
 } from "./boundary-stop.ts";
+import { asksAboutBuiltin } from "./builtin-tools.ts";
 import { drainOf, openDrainReceipt } from "./drain.ts";
-import { acquireFence, fenceRejection, leaseHeld } from "./fence.ts";
+import {
+  acquireFence,
+  type Fenced,
+  fenceRejection,
+  leaseHeld,
+} from "./fence.ts";
 import { mcpToolAsks } from "./mcp-asks.ts";
 import { noteNoApprover } from "./no-approver-notices.ts";
 import { lockDeliveredParked, settleParkedDeliveries } from "./parked-group.ts";
@@ -183,17 +189,16 @@ function questionEvent(
  */
 async function keptPayloadOf(
   tx: Database,
-  session: Parameters<typeof mcpToolAsks>[1],
+  { session, attempt }: Extract<Fenced, { outcome: "ok" }>,
   request: RegisterPendingInput["request"],
 ) {
   if (
     request.kind !== "permission" ||
-    mcpServerOf(request.tool) === null ||
     session.agentReleaseId === null ||
-    !(
-      (await isAssistantRelease(tx, session.agentReleaseId)) ||
-      (await mcpToolAsks(tx, session, request.tool))
-    )
+    !(mcpServerOf(request.tool) === null
+      ? asksAboutBuiltin(attempt, request.tool)
+      : (await isAssistantRelease(tx, session.agentReleaseId)) ||
+        (await mcpToolAsks(tx, session, request.tool)))
   ) {
     return request;
   }
@@ -504,7 +509,7 @@ export function createPostgresWorkerPendingStore(
           attemptId: fence.attemptId,
           kind: input.request.kind,
           payload: {
-            ...(await keptPayloadOf(tx, fenced.session, input.request)),
+            ...(await keptPayloadOf(tx, fenced, input.request)),
             ...(input.confirm === undefined ? {} : { confirm: input.confirm }),
           },
           inputHash: input.inputHash,

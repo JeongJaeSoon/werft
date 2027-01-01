@@ -505,6 +505,7 @@ describe("PendingRequestRegistry", () => {
           classifier_park: true,
           platform_tool_trust: true,
           permission_rules: true,
+          builtin_tool_values: true,
           response_language: true,
           follow_user_language: true,
           web_fetch_preflight: true,

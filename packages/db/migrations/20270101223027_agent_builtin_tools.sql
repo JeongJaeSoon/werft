@@ -1,0 +1,3 @@
+ALTER TABLE "agents" ADD COLUMN "builtin_tools" jsonb DEFAULT '{}'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "attempts" ADD COLUMN "builtin_tools" jsonb;--> statement-breakpoint
+ALTER TABLE "agents" ADD CONSTRAINT "agents_builtin_tools_check" CHECK (jsonb_typeof("agents"."builtin_tools") = 'object' AND "agents"."builtin_tools" - ARRAY['shell', 'file_edit', 'web'] = '{}'::jsonb AND coalesce("agents"."builtin_tools" ->> 'shell', 'ask') IN ('ask', 'block') AND coalesce("agents"."builtin_tools" ->> 'file_edit', 'ask') IN ('ask', 'block') AND coalesce("agents"."builtin_tools" ->> 'web', 'ask') IN ('ask', 'block'));

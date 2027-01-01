@@ -176,6 +176,9 @@ export type WorkerBinding = {
   webSearchOff?: boolean;
   // True for a session of the assistant, whose worker reaches no address.
   webFetchOff?: boolean;
+  // The engine's own tools its agent's settings ask a person about or block,
+  // as the attempt was claimed with. Absent when they do neither.
+  builtinTools?: { ask: string[]; block: string[] };
   // The session row's platform prompt as stored. Null, or absent, for a
   // revision 0 session.
   platformPrompt?: PlatformPrompt | null;

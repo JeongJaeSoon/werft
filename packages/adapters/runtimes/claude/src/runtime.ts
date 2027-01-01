@@ -27,6 +27,7 @@ import type {
 } from "@werft-ai/runtime-core";
 import { liveAutoMode, type PLATFORM_AUTO_MODE } from "./auto-mode.ts";
 import { backgroundNote, TOLD_TOO_EARLY } from "./background-note.ts";
+import { BuiltinToolValues, FILES_BLOCKED } from "./builtin-tools.ts";
 import {
   ALLOWED_ELSEWHERE,
   allowedNote,
@@ -256,6 +257,8 @@ const CODE_AND_NO_FILE =
 
 const CLASSIFIER_ALLOW_REASON =
   "A person allowed this call once after auto mode refused it";
+const ALWAYS_ASKED_REASON =
+  "This agent's settings ask a person about each call of this tool";
 
 // The longest a request may wait (pending_request_ttl_sec, 7 days), with room
 // for its registration.
@@ -360,14 +363,14 @@ export class ClaudeSdkRuntime {
     const { allowRules, privateRepositories } = hooks;
     if ((allowRules ?? privateRepositories) && autoMode !== undefined) {
       const { ask, deny } = workspaceRules(launched.cwd, { auto: true });
+      const without = [
+        ...(launched.disallowedTools ?? []),
+        ...new BuiltinToolValues(launched).gone,
+      ];
       const live = liveAutoMode(
         autoMode,
         RULES_SIZE -
-          rulesSize(
-            { ask, deny: [...deny, ...(launched.disallowedTools ?? [])] },
-            autoMode,
-            launched,
-          ),
+          rulesSize({ ask, deny: [...deny, ...without] }, autoMode, launched),
         { allowRules, privateRepositories },
         (told) => sdkQuery.applyFlagSettings({ autoMode: told }),
         {
@@ -594,9 +597,10 @@ export function buildSdkOptions(
     rulesSize(judgedRules, autoMode, config) > RULES_SIZE;
   // Rules of any length fit the settings, but not one argument on Linux.
   const asArgument = (rule: string) => !rulesNotLoaded && isShellRule(rule);
+  const builtin = new BuiltinToolValues(config);
   const disallowed = [
     ...(judgedRules?.deny.filter(asArgument) ?? []),
-    ...(config.disallowedTools ?? []),
+    ...new Set([...(config.disallowedTools ?? []), ...builtin.gone]),
   ];
   const notes = new Map<string, string>();
   // Where each call that has not settled was made. The ask itself does not
@@ -881,8 +885,9 @@ export function buildSdkOptions(
       try {
         // The engine says a rule would grant more than this ask's own verb.
         // An allow carried for a refused call is for that call alone.
+        const asked = builtin.asks(tool);
         const suggestedRules =
-          options.suppressAlwaysAllowRule || granted !== undefined
+          options.suppressAlwaysAllowRule || granted !== undefined || asked
             ? []
             : offerableRules(options.suggestions, permittedTools, {
                 tool,
@@ -907,7 +912,7 @@ export function buildSdkOptions(
             ...(suggestedRules.length === 0 ? {} : { suggestedRules }),
             ...(classifier === undefined ? {} : { classifier }),
             ...(limit === undefined ? {} : { classifierLimit: limit }),
-            ...(granted === ELSEWHERE || heldAsk(options)
+            ...(granted === ELSEWHERE || asked || heldAsk(options)
               ? { held: true as const }
               : {}),
             ...(granted === CARRIED ? { refusedBefore: true as const } : {}),
@@ -1009,6 +1014,8 @@ export function buildSdkOptions(
               ) {
                 return deny(MONITOR_SOURCE_REFUSED, "hook_deny");
               }
+              const value = await builtin.judge(toolName, toolInput);
+              if (value === "block") return deny(FILES_BLOCKED, "hook_deny");
               // The host's advice, before the call is admitted: a refusal
               // here is a call that never ran. A check that throws refuses
               // nothing.
@@ -1054,17 +1061,19 @@ export function buildSdkOptions(
               // asking sends it to canUseTool, which spends the allow, in
               // place of the check that refused it. Rules still come first.
               // Made in another folder, it is asked of a person there.
-              if (
+              const allowedOnce =
                 grantKey !== null &&
                 grants.reserve(grantKey, input.tool_use_id, (given) =>
                   allowCoversFolder(toolName, toolInput, given, folder),
-                )
-              ) {
+                );
+              if (allowedOnce || value === "ask") {
                 return {
                   hookSpecificOutput: {
                     hookEventName: "PreToolUse" as const,
                     permissionDecision: "ask" as const,
-                    permissionDecisionReason: CLASSIFIER_ALLOW_REASON,
+                    permissionDecisionReason: allowedOnce
+                      ? CLASSIFIER_ALLOW_REASON
+                      : ALWAYS_ASKED_REASON,
                   },
                 };
               }
@@ -1091,17 +1100,20 @@ export function buildSdkOptions(
           hooks: [
             async (input) => {
               if (input.hook_event_name !== "UserPromptSubmit") return {};
-              const additionalContext = backgroundNote(
-                ledger,
-                input.prompt,
-                servedTools.has(PROGRESS_TOOL),
-              );
-              return additionalContext === undefined
+              const told = [
+                builtin.note(),
+                backgroundNote(
+                  ledger,
+                  input.prompt,
+                  servedTools.has(PROGRESS_TOOL),
+                ),
+              ].filter((text) => text !== undefined);
+              return told.length === 0
                 ? {}
                 : {
                     hookSpecificOutput: {
                       hookEventName: "UserPromptSubmit",
-                      additionalContext,
+                      additionalContext: told.join("\n\n"),
                     },
                   };
             },

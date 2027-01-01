@@ -6,7 +6,11 @@ import {
 } from "../agents/builtin-mcp.ts";
 import { workspaceMcpLeftOutReasonSchema } from "../agents/session-extensions.ts";
 import { usingAgentSchema } from "../agents/using-agent.ts";
-import { toolPermissionSchema } from "../domain/tool-permission.ts";
+import {
+  LAST_READ,
+  toolPermissionSchema,
+  withPermissionsAsRead,
+} from "../domain/tool-permission.ts";
 import {
   mcpConnectionAccountSchema,
   mcpServerIconSchema,
@@ -603,32 +607,13 @@ export type DisconnectPersonalMcpConnectionResponse = z.infer<
   typeof disconnectPersonalMcpConnectionResponseSchema
 >;
 
-const LAST_READ = "as last read. Nothing changes when it is another by now.";
-
-/** By the server's own tool names. */
-const toolPermissionsSchema = z.record(toolNameSchema, toolPermissionSchema);
-
-/** What the named tools are to be from now on; the others stay as they are. */
-export const putMcpToolPermissionsRequestSchema = z
-  .object({
-    permissions: toolPermissionsSchema,
-    expected_permissions: toolPermissionsSchema.meta({
-      description: `The \`permission\` of each tool named in \`permissions\`, ${LAST_READ}`,
-    }),
-  })
-  .strict()
-  .refine(
-    ({ permissions, expected_permissions: expected }) =>
-      Object.keys(permissions).length > 0 &&
-      Object.keys({ ...permissions, ...expected }).every(
-        (name) =>
-          Object.hasOwn(permissions, name) && Object.hasOwn(expected, name),
-      ),
-    {
-      path: ["expected_permissions"],
-      message: "must name the tools `permissions` does, one at least",
-    },
-  );
+/**
+ * What the named tools are to be from now on, by the server's own names; the
+ * others stay as they are.
+ */
+export const putMcpToolPermissionsRequestSchema = withPermissionsAsRead(
+  z.record(toolNameSchema, toolPermissionSchema),
+);
 export type PutMcpToolPermissionsRequest = z.infer<
   typeof putMcpToolPermissionsRequestSchema
 >;

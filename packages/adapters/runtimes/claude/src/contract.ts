@@ -352,6 +352,9 @@ export function claudeStartConfig(
     ...(config.disallowedTools === undefined
       ? {}
       : { disallowedTools: config.disallowedTools }),
+    ...(config.builtinTools === undefined
+      ? {}
+      : { builtinTools: config.builtinTools }),
     ...(deps.providerMaxRetries === undefined
       ? {}
       : { providerMaxRetries: deps.providerMaxRetries }),

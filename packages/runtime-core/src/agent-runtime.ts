@@ -177,6 +177,14 @@ export type RuntimeStartConfig = RuntimeMode & {
    */
   disallowedTools?: readonly string[];
   /**
+   * What the agent's settings say of the engine's own tools, in every
+   * permission mode (`runtime_config.builtin_tools`): a person is asked about
+   * each call of an `ask` one, whatever they kept for the session, and a
+   * `block` one is not given. Writing `memoryDirectory` is neither asked about
+   * nor blocked. Never part of a checkpoint's fingerprint.
+   */
+  builtinTools?: { ask: readonly string[]; block: readonly string[] };
+  /**
    * The language the agent's release asks the engine to answer in
    * (`runtime_config.response_language`). An adapter passes it through the
    * engine's own language setting, never as prompt text. Absent for

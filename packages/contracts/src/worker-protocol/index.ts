@@ -406,6 +406,17 @@ export const runtimeConfigSchema = z
       .min(1)
       .max(PERMISSION_RULES_MAX)
       .optional(),
+    // The built-in tools the agent's settings ask a person about or block;
+    // absent for neither. Only sent to a worker that announced
+    // `builtin_tool_values`: another has both in `disallowed_tools`. Not part
+    // of any fingerprint.
+    builtin_tools: z
+      .object({
+        ask: z.array(z.string().min(1)),
+        block: z.array(z.string().min(1)),
+      })
+      .strict()
+      .optional(),
     // No longer sent (see `engineSettingsSchema`); a worker ignores it.
     engine_settings: engineSettingsSchema.optional(),
     ...answerLanguageFields,

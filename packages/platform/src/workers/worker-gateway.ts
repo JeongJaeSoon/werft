@@ -280,12 +280,12 @@ import {
   type EgressAccessWriter,
   type EgressGrant,
   egressAccessRecorder,
+  engineToolsConfigOf,
   type JudgmentEgressGrant,
   type MeteredCallEgressGrant,
   type PackagesSwitch,
   packagesOffCause,
   pushUpstream,
-  webToolsConfigOf,
   withWebSearch,
 } from "./worker-gateway-egress-record.ts";
 import {
@@ -1670,7 +1670,7 @@ export function createWorkerGateway(
                 request.capabilities?.agents_md === true
                   ? { agents_md: binding.agentsMd }
                   : {}),
-                ...webToolsConfigOf(binding, request.capabilities),
+                ...engineToolsConfigOf(binding, request.capabilities),
                 ...approvalConfigOf(request.capabilities),
               },
               neutralSettings,

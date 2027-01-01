@@ -4,6 +4,7 @@ import {
   AGENT_DESCRIPTION_MAX_LENGTH,
   AGENT_KIND_VALUES,
   AGENT_STATUS_VALUES,
+  type BuiltinToolPermissions,
   CONVERSATION_ROLLOUT_VALUES,
   DEFAULT_SECURITY_LEVEL,
   DOCKER_POLICY_VALUES,
@@ -165,6 +166,15 @@ export const agents = pgTable(
      */
     channelSearchOff: boolean("channel_search_off").notNull().default(false),
     /**
+     * The engine's own tools the agent's settings ask about or block
+     * (`builtinToolPermissionsOf`). Read at every claim, and a change sends
+     * its workers away before their next turn; no release holds it.
+     */
+    builtinTools: jsonb("builtin_tools")
+      .$type<Partial<BuiltinToolPermissions>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    /**
      * An owner lets this agent's sessions read unlisted public addresses.
      * Read at every question the egress proxy asks, so it needs no release;
      * the workspace can have it on for every agent instead.
@@ -284,6 +294,10 @@ export const agents = pgTable(
     check(
       "agents_docker_policy_check",
       sql`${table.dockerPolicy} IN (${sqlLiterals(DOCKER_POLICY_VALUES)})`,
+    ),
+    check(
+      "agents_builtin_tools_check",
+      sql`jsonb_typeof(${table.builtinTools}) = 'object' AND ${table.builtinTools} - ARRAY['shell', 'file_edit', 'web'] = '{}'::jsonb AND coalesce(${table.builtinTools} ->> 'shell', 'ask') IN ('ask', 'block') AND coalesce(${table.builtinTools} ->> 'file_edit', 'ask') IN ('ask', 'block') AND coalesce(${table.builtinTools} ->> 'web', 'ask') IN ('ask', 'block')`,
     ),
     check(
       "agents_character_check",

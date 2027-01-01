@@ -41,6 +41,7 @@ export * from "../agents/agent-budget.ts";
 export * from "../agents/agent-emergency-stop.ts";
 export * from "../agents/agents.ts";
 export { createPostgresAutoModeAllowRuleStore } from "../agents/auto-mode-allow-rules.ts";
+export * from "../agents/builtin-tools.ts";
 export * from "../agents/channel-search.ts";
 export * from "../agents/dm-enabled.ts";
 export * from "../agents/public-web-read.ts";

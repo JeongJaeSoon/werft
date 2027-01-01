@@ -36,6 +36,12 @@ export const workerCapabilitiesSchema = z
      */
     permission_rules: z.literal(true).optional(),
     /**
+     * `runtime_config` may carry `builtin_tools`: a person is asked about each
+     * call of an `ask` tool, and a `block` one is not given, but for the
+     * agent's memory.
+     */
+    builtin_tool_values: z.literal(true).optional(),
+    /**
      * `runtime_config` may carry `response_language`, the language the engine
      * is asked to answer in.
      */

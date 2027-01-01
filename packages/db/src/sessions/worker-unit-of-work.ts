@@ -153,6 +153,7 @@ import {
 } from "./background-stop.ts";
 import { carriedOnUnsaved, endTurnAtBoundary } from "./boundary-stop.ts";
 import { turnEnded } from "./budget-ended.ts";
+import { claimedBuiltinTools } from "./builtin-tools.ts";
 import {
   checkpointChangeColumns,
   insertCheckpointFileChanges,
@@ -299,7 +300,7 @@ import {
 import { grantMissedBy, unspentGrants } from "./unspent-grants.ts";
 import { recordProviderUsageIn } from "./usage-report.ts";
 import { deleteUnassignedWarm, sentAwayByRestart } from "./warm-launches.ts";
-import { builtinToolsOf } from "./web-search.ts";
+import { webToolSwitchesOf } from "./web-search.ts";
 import {
   leavesAtBoundary,
   leavesIdle,
@@ -1153,7 +1154,8 @@ async function bindingOf(
     }))
       ? { askedOnGitHub: true }
       : {}),
-    ...(await builtinToolsOf(tx, session)),
+    ...(await webToolSwitchesOf(tx, session)),
+    ...claimedBuiltinTools(attempt),
     platformPrompt: session.platformPrompt,
     agentsMd: await sessionAgentsMd(tx, session),
     ...(await claimedExtensionsOfSession(tx, session)),
@@ -1518,7 +1520,7 @@ export function createPostgresWorkerUnitOfWork(
             .set({
               authRevision: session.authRevision,
               leaseExpiresAt,
-              ...claimedColumns(session, input),
+              ...(await claimedColumns(tx, session, input)),
             })
             .where(eq(attempts.id, bound.attempt.id))
             .returning();
@@ -1681,7 +1683,7 @@ export function createPostgresWorkerUnitOfWork(
             state: "allocated",
             leaseExpiresAt,
             startedAt: input.now,
-            ...claimedColumns(session, input),
+            ...(await claimedColumns(tx, session, input)),
           })
           .returning();
         if (!attempt) throw new Error("Failed to insert attempt");
