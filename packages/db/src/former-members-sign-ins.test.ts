@@ -496,6 +496,16 @@ describe("while the earlier account and the new one are both on", () => {
     expect(await press(false)).toBe("replaced");
   });
 
+  test("the earlier one connects no company account that is the new one's to have", async () => {
+    const company = await left("no list");
+    const second = await anew();
+    await press(true, second);
+    const third = await anew();
+    await turnedOnByAnOlderRelease(second);
+    expect(await company.connects(OLD, second)).toBe("already_linked");
+    expect(await company.enters(OLD)).toBe(third);
+  });
+
   test.each(["SCIM", "Google list"] as const)(
     "by %s, the earlier one stays off once an owner turned it off, whatever the list says",
     async (kind) => {
