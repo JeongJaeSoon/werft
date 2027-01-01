@@ -19,7 +19,7 @@ const SAID: readonly [RegExp, (version: string, range: string) => boolean][] = [
   // pip: demo[extra]<3,>=2 (from versions: 1.0).
   [
     new RegExp(
-      String.raw`satisfies the requirement (${NAME})(?:\[[^\]]*\])?(\S+?);? .*?\(from`,
+      String.raw`satisfies the requirement (${NAME})(?:\[[^\]]*\])?(\S+?);? .*?\(from\b`,
       "g",
     ),
     takes,

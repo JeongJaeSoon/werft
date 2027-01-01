@@ -1,15 +1,15 @@
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { isApiError, unwrap } from "@werft-ai/client";
-import {
-  type AnswerChannelsRead,
-  budgetLineOf,
-  type DmMessage,
-  type DmTurn,
-  type ReadDmTopicResponse,
+import type {
+  AnswerChannelsRead,
+  DmMessage,
+  DmTurn,
+  ReadDmTopicResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
   AgentFace,
+  budgetLineOf,
   Markdown,
   MessageFileCards,
   OPERATIONS_MESSAGES,
