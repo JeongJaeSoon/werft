@@ -103,23 +103,6 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
     ).toEqual([]);
   });
 
-  test("an api without the route says the list is not there yet, not that the agent is gone", async () => {
-    renderAt(TAB, {
-      ...agentServer().routes,
-      "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${REFUSALS}`]: () =>
-        apiError(404, "NOT_FOUND", "Resource not found"),
-    });
-    await screen.findByText("아직 이 기록을 볼 수 없습니다");
-    expect(
-      screen.getByText(
-        "서버를 올리는 중이라 이 목록을 아직 보여 줄 수 없습니다. 올리기가 끝나면 볼 수 있습니다.",
-      ),
-    ).toBeTruthy();
-    expect(screen.queryByText("에이전트를 찾을 수 없습니다")).toBeNull();
-    expect(screen.queryByRole("table", { name: "저장 안 된 기억" })).toBeNull();
-  });
-
   test("a name of 200 code points ends in an ellipsis, one of fewer does not", async () => {
     const at = "2026-12-03T00:00:00.000Z";
     renderAt(TAB, {
@@ -740,30 +723,12 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
     );
   });
 
-  test("a control host older than length is said in its bytes", async () => {
-    // Off the contract by design: production only warns of it, as here.
-    renderAt(
-      TAB,
-      {
-        ...agentServer().routes,
-        "GET /v1/auth/me": () => json(200, me()),
-        [`GET ${REFUSALS}`]: () => json(200, { items: [], next_cursor: null }),
-        [`GET ${INDEX}`]: () =>
-          json(200, { index: { bytes: 25600, lines: 160, over: true } }),
-      },
-      "ko",
-      "warn",
-    );
-    await screen.findByText(
-      "MEMORY.md가 160줄, 25,600바이트입니다. 세션은 앞에서부터 200줄 또는 24,576바이트 중 먼저 닿는 곳까지만 읽습니다. 에이전트에게는 턴을 시작할 때 줄이라고 알립니다.",
-    );
-  });
-
   test("an index file within what a session loads is not said", async () => {
     const { services } = renderAt(TAB, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${REFUSALS}`]: () => json(200, { items: [], next_cursor: null }),
+      [`GET ${HELD}`]: () => json(200, { items: [], next_cursor: null }),
       [`GET ${INDEX}`]: () =>
         json(200, {
           index: { bytes: 72000, length: 24000, lines: 200, over: false },
@@ -812,35 +777,5 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
     await rowsOf(1);
     await screen.findByRole("button", { name: "다시 시도" });
     expect(held).toBe(1);
-  });
-
-  test("an api without the held list shows the refusals alone", async () => {
-    let held = 0;
-    renderAt(TAB, {
-      ...agentServer().routes,
-      "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${REFUSALS}`]: () =>
-        json(200, {
-          items: [
-            {
-              path: "a.md",
-              reason: "path",
-              cause: null,
-              first_at: "2026-12-03T00:00:00.000Z",
-              last_at: "2026-12-03T00:00:00.000Z",
-            },
-          ],
-          next_cursor: null,
-        }),
-      [`GET ${HELD}`]: () => {
-        held += 1;
-        return apiError(404, "NOT_FOUND", "Resource not found");
-      },
-    });
-    await rowsOf(1);
-    expect(held).toBe(1);
-    expect(screen.queryByRole("button", { name: "다시 시도" }) === null).toBe(
-      true,
-    );
   });
 });

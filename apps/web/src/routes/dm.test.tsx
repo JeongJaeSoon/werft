@@ -137,6 +137,7 @@ function topicRead(
     messages,
     next_cursor: null,
     dm_enabled: true,
+    rollout_on: true,
     ...over,
   });
 }
@@ -978,6 +979,7 @@ describe("웹 DM 화면", () => {
       ],
       next_cursor: null,
       dm_enabled: true,
+      rollout_on: true,
     };
     renderAt(
       `/dm/${reviewer.id}?topic=${id}`,

@@ -156,7 +156,7 @@ export const usageApi = defineApi({
     path: "/v1/execution-queue",
     tag: "Limits & receipts",
     summary: "How the execution queue moved over the last hour",
-    description: `Only the workspace's owners, signed in, read it, as \`GET /v1/limits\`: any other member gets 403. Every owner's turns count; the window is the ${EXECUTION_QUEUE_WINDOW_SEC} seconds before \`refreshed_at\`.\n\n\`ended_turns\` counts the turns that ended in the window after a worker took them; an input cancelled before any worker took it is not counted.\n\n\`claim_wait_p95_ms\` is the 95th percentile, over the turns a worker took in the window, of the time from when each turn joined the line to when a worker took it. A turn carried on from another (after a park or a stop) joins at the place of the input it runs ahead of. A turn still waiting is in neither figure: \`GET /v1/limits\` gives how many wait (\`usage.queued_input_count\`, \`usage.sessions_in_line\`).\n\nEach figure is null, not 0, when no turn is behind it.\n\n\`history\` is what the scheduler sampled once a minute, on the database's clock, over the last day: entry i of each series is the minute starting \`i * minute_sec\` seconds after \`from\`, the last entry the current minute. \`sessions_in_line\` counts as \`GET /v1/limits\` does, \`execution_slots_used\` is the slots held, and \`execution_slot_limit\` the limit that pass ran under. A minute no scheduling pass finished is null in every series and is never filled in. A server older than it leaves \`history\` out.\n\n\`agents\` lists every agent with a session running, waiting for an answer or idle, or with something waiting in a line now: the longest wait first, then the most sessions running or waiting for an answer. Its \`sessions\` counts every session, whoever may read it; a server older than it leaves \`sessions\` out and lists only the agents that wait.\n\n\`seat_sessions\` names the sessions holding a slot now, the slot held longest first, and only those the caller may read. It never says that others were left out. A server older than it leaves it out.`,
+    description: `Only the workspace's owners, signed in, read it, as \`GET /v1/limits\`: any other member gets 403. Every owner's turns count; the window is the ${EXECUTION_QUEUE_WINDOW_SEC} seconds before \`refreshed_at\`.\n\n\`ended_turns\` counts the turns that ended in the window after a worker took them; an input cancelled before any worker took it is not counted.\n\n\`claim_wait_p95_ms\` is the 95th percentile, over the turns a worker took in the window, of the time from when each turn joined the line to when a worker took it. A turn carried on from another (after a park or a stop) joins at the place of the input it runs ahead of. A turn still waiting is in neither figure: \`GET /v1/limits\` gives how many wait (\`usage.queued_input_count\`, \`usage.sessions_in_line\`).\n\nEach figure is null, not 0, when no turn is behind it.\n\n\`history\` is what the scheduler sampled once a minute, on the database's clock, over the last day: entry i of each series is the minute starting \`i * minute_sec\` seconds after \`from\`, the last entry the current minute. \`sessions_in_line\` counts as \`GET /v1/limits\` does, \`execution_slots_used\` is the slots held, and \`execution_slot_limit\` the limit that pass ran under. A minute no scheduling pass finished is null in every series and is never filled in.\n\n\`agents\` lists every agent with a session running, waiting for an answer or idle, or with something waiting in a line now: the longest wait first, then the most sessions running or waiting for an answer. Its \`sessions\` counts every session, whoever may read it.\n\n\`seat_sessions\` names the sessions holding a slot now, the slot held longest first, and only those the caller may read. It never says that others were left out.`,
     auth: "session",
     success: {
       status: 200,
@@ -167,6 +167,13 @@ export const usageApi = defineApi({
         refreshed_at: "2026-10-11T08:15:43.000Z",
         ended_turns: 42,
         claim_wait_p95_ms: 8150,
+        history: {
+          from: "2026-10-11T08:13:00.000Z",
+          minute_sec: 60,
+          sessions_in_line: [0, null, 2],
+          execution_slots_used: [7, null, 10],
+          execution_slot_limit: [10, null, 10],
+        },
         agents: [
           {
             agent: {

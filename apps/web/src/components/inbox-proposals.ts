@@ -1,7 +1,6 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { type ApiClient, unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
-import { shownOnly } from "../api/conversation-lists.ts";
 import { scopedKey } from "../api/queries.ts";
 import { useCan, useMe } from "../auth/guard.tsx";
 
@@ -49,7 +48,7 @@ export function useInboxProposals() {
   const read = useQuery({ ...inboxProposalsQuery(client), enabled });
   // A failed read again leaves what was read before.
   return {
-    items: read.data ? shownOnly(read.data).items : [],
+    items: read.data?.items ?? [],
     more: Boolean(read.data?.next_cursor),
     error: read.error,
     retry: () => void read.refetch(),

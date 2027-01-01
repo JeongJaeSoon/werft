@@ -1951,6 +1951,17 @@ describe("둘러보기의 열린 제안", () => {
   });
   const listing = (items: unknown[], next_cursor: string | null = null) =>
     json(200, { items, next_cursor });
+  /** What the server answers each of the two questions. */
+  const opens = (open: () => unknown[], unposted: unknown[] = []) => ({
+    [`GET ${PROPOSALS}`]: (request: Request) =>
+      listing(
+        new URL(request.url).searchParams.get("unposted") === "true"
+          ? unposted
+          : open(),
+      ),
+  });
+  const both = (open: unknown[], unposted: unknown[]) =>
+    opens(() => open, unposted);
   const section = async () =>
     (await screen.findByRole("region", {
       name: "대기 중인 제안",
@@ -1960,21 +1971,11 @@ describe("둘러보기의 열린 제안", () => {
       "li",
     ) as HTMLElement;
 
-  test("lists this routine's alone, oldest first, each with its words and times, without one an older server withholds, and reads once more soon", async () => {
+  test("lists this routine's alone, oldest first, each with its words and times, and reads once more soon", async () => {
     const line = watching();
     const { api, services } = renderAt(detailAt(line.id), {
       ...page(line),
-      [`GET ${PROPOSALS}`]: () =>
-        listing([
-          proposal(),
-          proposal({
-            opened_at: "2026-12-17T03:00:00.000Z",
-            title: null,
-            goal: null,
-            done_when: null,
-            withheld: true,
-          }),
-        ]),
+      ...opens(() => [proposal()]),
     });
     const list = await section();
     expect(list.querySelector("[data-slot=item-count]")?.textContent).toBe("1");
@@ -2006,21 +2007,11 @@ describe("둘러보기의 열린 제안", () => {
       `?routine_id=${line.id}`,
       `?routine_id=${line.id}&unposted=true`,
     ]);
-    // What a server that does not know the question lists is not taken for one.
     expect(
       screen.queryByRole("region", { name: "게시 실패한 제안" }) === null,
     ).toBe(true);
   });
 
-  /** What the server answers each of the two questions. */
-  const both = (open: unknown[], unposted: unknown[]) => ({
-    [`GET ${PROPOSALS}`]: (request: Request) =>
-      listing(
-        new URL(request.url).searchParams.get("unposted") === "true"
-          ? unposted
-          : open,
-      ),
-  });
   const LOOKED = [
     { channel_id: "C0SUPPORT", name: "support" },
     { channel_id: "C0GONE", name: null },
@@ -2187,7 +2178,7 @@ describe("둘러보기의 열린 제안", () => {
         detailOf(line, [
           run({ proposals: made(started ? { started: 1 } : { open: 1 }) }),
         ]),
-      [`GET ${PROPOSALS}`]: () => listing(started ? [] : [item]),
+      ...opens(() => (started ? [] : [item])),
       [`POST ${START}`]: () => {
         presses += 1;
         if (presses === 1) return apiError(500, "INTERNAL", "boom", true);
@@ -2228,7 +2219,7 @@ describe("둘러보기의 열린 제안", () => {
     const item = proposal();
     renderAt(detailAt(line.id), {
       ...page(line),
-      [`GET ${PROPOSALS}`]: () => listing([item]),
+      ...opens(() => [item]),
       [`POST /v1/agents/${AGENT_ID}/task-proposals/${item.id}/start`]: () =>
         apiError(403, "FORBIDDEN", "forbidden", false, {
           reason_code: "conversation_withheld",
@@ -2250,7 +2241,7 @@ describe("둘러보기의 열린 제안", () => {
     let skipped = false;
     renderAt(detailAt(line.id), {
       ...page(line),
-      [`GET ${PROPOSALS}`]: () => listing(skipped ? [kept] : [gone, kept]),
+      ...opens(() => (skipped ? [kept] : [gone, kept])),
       [`POST ${PROPOSALS}/${gone.id}/skip`]: async () => {
         await answer.promise;
         skipped = true;

@@ -7,12 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
-import {
-  type ApiClient,
-  type ApiError,
-  isApiError,
-  unwrap,
-} from "@werft-ai/client";
+import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
   ListMemoryHarvestRefusalsResponse,
   ListMemoryHeldRevisionsResponse,
@@ -228,20 +223,13 @@ function IndexNotice({
     ?.index;
   if (!index?.over) return null;
   const count = new Intl.NumberFormat(locale);
-  // A control host older than `length` judged `over` by UTF-8 bytes.
-  const length: number | undefined = index.length;
   return (
     <Alert variant="amber" data-status="index-over">
       <output>
-        {length === undefined
-          ? t("agent.memory.index.overBytes", {
-              lines: count.format(index.lines),
-              bytes: count.format(index.bytes),
-            })
-          : t("agent.memory.index.over", {
-              lines: count.format(index.lines),
-              length: count.format(length),
-            })}
+        {t("agent.memory.index.over", {
+          lines: count.format(index.lines),
+          length: count.format(index.length),
+        })}
       </output>
     </Alert>
   );
@@ -308,10 +296,7 @@ function NotWritten({
     .filter((row) => row.at >= back)
     .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
   const lists = [refusals, held];
-  // An api from before a list answers 404 for its path; the other says the rest.
-  const absent = (list: (typeof lists)[number]) =>
-    isApiError(list.error) && list.error.status === 404;
-  const failed = lists.find((list) => list.error !== null && !absent(list));
+  const failed = lists.find((list) => list.error !== null);
   const more = lists.filter((list) => list.hasNextPage);
   return (
     <SettingsSection
@@ -320,13 +305,6 @@ function NotWritten({
     >
       {lists.some((list) => list.isPending) ? (
         <Skeleton lines={3} label={t("agent.memory.loading")} />
-      ) : absent(refusals) ? (
-        <EmptyState
-          framed
-          size="sm"
-          title={t("agent.memory.unavailable.title")}
-          description={t("agent.memory.unavailable.body")}
-        />
       ) : (
         <>
           {rows.length > 0 ? (

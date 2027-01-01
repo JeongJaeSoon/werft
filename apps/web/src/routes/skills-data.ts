@@ -113,8 +113,7 @@ export function useSkillUpdateCount(): number {
     ...skillRepositoriesQuery(client, manages),
     select: (list) =>
       list.items.reduce(
-        // An api from before the count answers without it.
-        (sum, repository) => sum + (repository.attention_count ?? 0),
+        (sum, repository) => sum + repository.attention_count,
         0,
       ),
   });
@@ -151,9 +150,7 @@ export const attachable = (skill: Skill, mode: AttachMode) =>
       (item) =>
         item.archived_at === null &&
         (mode === "forbidden" ||
-          // An api from before the list answers without it.
-          (skill.attachable_version_ids?.includes(item.id) ??
-            item.review === "approved")),
+          skill.attachable_version_ids.includes(item.id)),
     )
     .reverse();
 

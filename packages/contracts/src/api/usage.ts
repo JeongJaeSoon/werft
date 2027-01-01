@@ -712,8 +712,7 @@ export const usageAchievementsResponseSchema = z
     judge_calls: countSchema,
     judge_cost_usd: costUsdSchema,
     // Judge calls whose usage never came back, counted from an estimate.
-    // Absent from an older server.
-    judge_estimated_call_count: countSchema.optional(),
+    judge_estimated_call_count: countSchema,
     cost_per_achievement_usd: costUsdSchema.nullable(),
     // The sessions' calls `cost_usd` holds no part of.
     unknown_price: unknownPriceFiguresSchema.optional(),

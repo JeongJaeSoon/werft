@@ -364,7 +364,7 @@ function RejudgeButton({
 
 /**
  * A line under a judging cost for its calls counted from an estimate, in the
- * session usage's own sentence; nothing with none, or from an older server.
+ * session usage's own sentence; nothing with none, or before the read.
  */
 export function EstimatedCalls({
   count = 0,

@@ -394,8 +394,8 @@ function usageToolCallsQuery(
       pick,
       sort,
     ),
-    queryFn: async () => {
-      const page = (await unwrap(
+    queryFn: () =>
+      unwrap(
         client.GET("/v1/usage/tools/{name}/calls", {
           params: {
             path: { name },
@@ -410,13 +410,7 @@ function usageToolCallsQuery(
             },
           },
         }),
-      )) as UsageToolCallsResponse;
-      // An older server lists nameless rows for the sessions it hides.
-      return {
-        ...page,
-        calls: page.calls.filter((call) => call.session_id !== null),
-      };
-    },
+      ) as Promise<UsageToolCallsResponse>,
     refetchInterval: readOnceMore(),
     retry: false,
   });
@@ -1025,7 +1019,7 @@ export function OperationsToolsScreen() {
         )}
         {tools.isError || rows?.length === 0 ? null : tools.data &&
           tools.data.per_day === undefined ? (
-          // An API from before per_day: its sentence over the listed tools.
+          // No per_day over a long period: a sentence over the listed tools.
           <ToolsSummary
             tools={loading ? undefined : rows}
             period={t("operations.recent", { days: filters.days })}

@@ -174,6 +174,7 @@ function scripted(script: Script) {
       draft: 0,
       inactive: 0,
       without_manager: 0,
+      slack_installed: 0,
     }),
     summaries: async () => new Map(),
     get: async () => script.record ?? record(),

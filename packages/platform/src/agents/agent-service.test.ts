@@ -147,6 +147,7 @@ function memoryStore(
       draft: 0,
       inactive: 0,
       without_manager: 0,
+      slack_installed: 0,
     }),
     summaries: async () => new Map(),
     get: async () => detail,
@@ -302,6 +303,7 @@ describe("agent service", () => {
           draft: 0,
           inactive: 0,
           without_manager: 0,
+          slack_installed: 0,
         };
       },
     });

@@ -114,12 +114,7 @@ function Secrets() {
             <EmptyState framed title={t("secrets.empty.workspace")} />
           ) : (
             <SecretsTable
-              // An older API does not tell it.
-              requests={
-                secrets.some(({ methods }) => methods !== undefined)
-                  ? (secret) => allowedText(t, secret)
-                  : undefined
-              }
+              requests={(secret) => allowedText(t, secret)}
               rows={secrets.map((secret) => ({
                 secret,
                 actions: (

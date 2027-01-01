@@ -623,6 +623,7 @@ describe("에이전트 목록", () => {
             draft: 0,
             inactive: 0,
             without_manager: 0,
+            slack_installed: 0,
             awaiting_budget: 1,
           },
         }),
@@ -1169,6 +1170,7 @@ describe("에이전트 목록", () => {
             draft: 7,
             inactive: 0,
             without_manager: 0,
+            slack_installed: 0,
           },
         }),
     });
@@ -1567,6 +1569,7 @@ describe("에이전트 목록 탭과 검색", () => {
             draft: 1,
             inactive: 0,
             without_manager: 0,
+            slack_installed: 0,
           },
         }),
     });
@@ -1615,6 +1618,7 @@ describe("에이전트 목록 페이지", () => {
           draft: all,
           inactive: 0,
           without_manager: withoutManager,
+          slack_installed: 0,
         },
       }),
   });

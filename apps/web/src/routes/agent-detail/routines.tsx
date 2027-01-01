@@ -34,7 +34,6 @@ import {
 } from "@werft-ai/ui";
 import { Plus } from "lucide-react";
 import { Fragment, useState } from "react";
-import { shownOnly } from "../../api/conversation-lists.ts";
 import { scopedKey } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
@@ -334,18 +333,16 @@ function useOpenProposals(agentId: string, enabled: boolean) {
       let cursor: string | null = null;
       do {
         const page: components["schemas"]["ListTaskProposalsResponse"] =
-          shownOnly(
-            await unwrap(
-              client.GET("/v1/task-proposals", {
-                params: {
-                  query: {
-                    agent_id: agentId,
-                    limit: LIST_READ,
-                    ...(cursor === null ? {} : { cursor }),
-                  },
+          await unwrap(
+            client.GET("/v1/task-proposals", {
+              params: {
+                query: {
+                  agent_id: agentId,
+                  limit: LIST_READ,
+                  ...(cursor === null ? {} : { cursor }),
                 },
-              }),
-            ),
+              },
+            }),
           );
         for (const { routine } of page.items) {
           if (routine !== null)

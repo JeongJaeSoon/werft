@@ -159,6 +159,7 @@ function usage(request: Request) {
     judgment_count: 3,
     judge_calls: 4,
     judge_cost_usd: cost,
+    judge_estimated_call_count: 0,
     cost_per_achievement_usd: null,
     by_category: [],
     by_type: [],
@@ -406,7 +407,7 @@ describe("성과 규칙", () => {
     );
   });
 
-  test("AI 판정 설정: 추정 수가 없는 옛 서버면 비용 줄에 '추정' 문장이 없다", async () => {
+  test("AI 판정 설정: 추정으로 센 호출이 없으면 비용 줄에 '추정' 문장이 없다", async () => {
     await opened();
     const card = section("AI 판정 설정");
     await waitFor(() =>

@@ -677,9 +677,9 @@ export const countAgentsResponseSchema = z.object({
         description:
           "How many of `all` have a monthly budget of 0. Absent from a server older than the field.",
       }),
-      slack_installed: agentCountSchema.optional().meta({
+      slack_installed: agentCountSchema.meta({
         description:
-          "How many of `all`, archived ones aside, have their Slack app installed now, a hand-made app included: those whose summary `channels` has `slack`. Absent from a server older than the field.",
+          "How many of `all`, archived ones aside, have their Slack app installed now, a hand-made app included: those whose summary `channels` has `slack`.",
       }),
     })
     .strict(),

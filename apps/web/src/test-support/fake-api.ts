@@ -603,8 +603,9 @@ export function openActions(view: MemberView): MemberActions {
  * A GET /v1/members page. A row without `actions` gets them: the signed-in
  * user's own is refused as `self_protected`, as the server always does, and
  * any other is open. Without `assignable_roles` an invite may carry any role,
- * as an owner's may. A row without `assigned_agents` or
- * `last_active_at` administers nothing and has never signed in.
+ * as an owner's may. A row without `assigned_agents`, `teams`
+ * or `last_active_at` administers nothing, is in no team and has never signed
+ * in.
  */
 export function memberPage(page: {
   items: readonly (MemberView & Partial<MemberRow>)[];
@@ -617,6 +618,7 @@ export function memberPage(page: {
     items: page.items.map(
       (item): MemberRow => ({
         assigned_agents: [],
+        teams: [],
         last_active_at: null,
         actions:
           item.user_id === USER_ID

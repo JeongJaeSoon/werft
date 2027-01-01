@@ -285,13 +285,7 @@ export function RoutineEditDialog({
       return unwrap(
         client.PUT("/v1/routines/{id}", {
           params: { path: { id: routine.id } },
-          body: {
-            name,
-            instructions,
-            schedule,
-            time_zone,
-            revision: revision ?? 0,
-          },
+          body: { name, instructions, schedule, time_zone, revision },
         }),
       );
     },

@@ -67,13 +67,12 @@ export function settingsConnection(detail: AgentDetail): string | undefined {
 
 /**
  * The settings the agent has run on. One saved but never the current
- * settings is left out; the active one stays even from an API from before
- * `activated_at`.
+ * settings is left out.
  */
 const everUsed = (detail: AgentDetail) =>
   detail.settings_history.filter(
     (settings) =>
-      settings.activated_at != null ||
+      settings.activated_at !== null ||
       settings.id === detail.agent.active_settings_id,
   );
 
@@ -86,9 +85,8 @@ type Receipt = components["schemas"]["Receipt"];
  */
 function InstructionsNote({ settings }: { readonly settings: SavedSettings }) {
   const { t, locale } = useI18n();
-  // `== null`: an API from before the snapshot omits it mid-rollout.
   const snapshot = settings.instructions_snapshot;
-  if (snapshot == null) return null;
+  if (snapshot === null) return null;
   // Null on settings made before the length was kept: no warning.
   const length = settings.instructions_length ?? null;
   const note =
@@ -205,7 +203,7 @@ export function SettingsHistory({
   const manages = useManagesAgent();
   const [confirming, setConfirming] = useState<SavedSettings | null>(null);
   const used = everUsed(detail);
-  const labels = used.flatMap((item) => (item.label ? [item.label] : []));
+  const labels = used.map((item) => item.label);
   const activity = useAgentGitHubActivity(detail.agent.id, shown);
   const allowRules = useAllowRuleChanges(detail.agent.id, shown);
   const known = [
@@ -264,8 +262,7 @@ export function SettingsHistory({
       description={t("agent.settingsHistory.auto")}
     >
       {result}
-      {/* `?? []`: an API from before the field omits it mid-rollout. */}
-      {(detail.unreadable_settings ?? []).map((item) => (
+      {detail.unreadable_settings.map((item) => (
         <Text
           key={item.id}
           as="p"
@@ -380,12 +377,7 @@ export function SettingsHistory({
                 }
                 const item = entry.item;
                 const active = item.id === detail.agent.active_settings_id;
-                // `??`: an API from before the label omits it mid-rollout.
-                const name = formatSettingLabel(
-                  item.label ?? item.created_at,
-                  locale,
-                  labels,
-                );
+                const name = formatSettingLabel(item.label, locale, labels);
                 const label = t("agent.settingsLabel", {
                   settings: name,
                   connection: item.connection_id,

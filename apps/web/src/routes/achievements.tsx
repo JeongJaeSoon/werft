@@ -145,8 +145,7 @@ export function AchievementsScreen() {
     retry: false,
   });
   const data = figures.data;
-  // An older server also lists rows for the sessions the reader cannot see.
-  const recent = data?.recent.filter((row) => !row.hidden) ?? [];
+  const recent = data?.recent ?? [];
   const none =
     data !== undefined &&
     data.achievement_count + data.needs_review_count + data.rejected_count ===

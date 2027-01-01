@@ -44,8 +44,6 @@ import {
   queryKeysOf,
 } from "../api/queries.ts";
 import {
-  offeredActions,
-  offeredInviteRoles,
   permissionReason,
   roleLabel,
   useHasPermission,
@@ -382,10 +380,6 @@ export function MembersScreen() {
       member.blocked_at &&
       member.company_account?.ended_by,
   );
-  const shown = listed.items.map((member) => ({
-    ...member,
-    actions: offeredActions(member),
-  }));
   const retry = () => {
     if (members.error) void members.refetch();
     if (probe.error) void probe.refetch();
@@ -421,7 +415,7 @@ export function MembersScreen() {
       ) : (
         <>
           <MemberTable
-            items={shown}
+            items={listed.items}
             empty={
               <NoPeople
                 title={t(q === undefined ? "members.empty" : "members.noMatch")}
@@ -464,7 +458,7 @@ function InviteButton() {
   return (
     <InviteDialog
       reason={reason}
-      assignableRoles={offeredInviteRoles(members.data)}
+      assignableRoles={members.data?.assignable_roles ?? WORKSPACE_ROLE_VALUES}
       refusal={(error, role) => memberRefusal(t, error, role)}
     />
   );
@@ -683,13 +677,12 @@ function MemberTable({
       apart,
       settling,
     ].filter(Boolean);
-    // An older server sends no time at all: that is not "never".
     const lastSeen = member.last_active_at ? (
       <RelativeTime value={member.last_active_at} locale={locale} tableForm />
-    ) : member.last_active_at === null ? (
+    ) : (
       t("members.lastSeen.never")
-    ) : null;
-    const teams = member.teams?.map((team) => team.name).join(", ");
+    );
+    const teams = member.teams.map((team) => team.name).join(", ");
     return { disabled, blocked, state, replaced, notes, lastSeen, teams };
   };
   const detailed = items.find((one) => one.user_id === detailsOf);
@@ -778,7 +771,6 @@ function MemberTable({
                   <span className={LONG_CELL}>{member.email}</span>
                 </TableCell>
                 <TableCell title={teams}>
-                  {/* An older server names no teams: that is not "none". */}
                   {teams === "" ? (
                     <>
                       <span aria-hidden="true">—</span>

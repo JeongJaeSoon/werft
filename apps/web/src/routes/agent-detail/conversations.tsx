@@ -37,7 +37,6 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { useRef, useState } from "react";
-import { shownOnly } from "../../api/conversation-lists.ts";
 import { scopedKey } from "../../api/queries.ts";
 import { MemberPhoto } from "../../components/agent-avatar.tsx";
 import {
@@ -137,21 +136,19 @@ function turnPagesQuery(client: ApiClient, agentId: string, show: Show) {
   const initiator = show === "all" ? undefined : show;
   return infiniteQueryOptions({
     queryKey: scopedKey(client, "agent-conversation-turns", agentId, show),
-    queryFn: async ({ pageParam }) =>
-      shownOnly(
-        (await unwrap(
-          client.GET("/v1/agents/{id}/conversation-turns", {
-            params: {
-              path: { id: agentId },
-              query: {
-                limit: LIST_READ,
-                ...(initiator ? { initiator } : {}),
-                ...(pageParam ? { cursor: pageParam } : {}),
-              },
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        client.GET("/v1/agents/{id}/conversation-turns", {
+          params: {
+            path: { id: agentId },
+            query: {
+              limit: LIST_READ,
+              ...(initiator ? { initiator } : {}),
+              ...(pageParam ? { cursor: pageParam } : {}),
             },
-          }),
-        )) as ListConversationTurnsResponse,
-      ),
+          },
+        }),
+      ) as Promise<ListConversationTurnsResponse>,
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
     refetchInterval: readOnceMore(),

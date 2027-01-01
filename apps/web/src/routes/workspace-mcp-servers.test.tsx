@@ -33,6 +33,8 @@ function oauthServer(
     name: "wiki",
     url: "https://mcp.example.com/mcp",
     auth_kind: "oauth",
+    accepted_auth_kinds: [over.auth_kind ?? "oauth"],
+    connection_layers: ["workspace", "agent", "user"],
     redirect_uri: `https://console.test${PAGE}/${WIKI}/callback`,
     oauth: {
       issuer: "https://auth.example.com",
@@ -861,7 +863,7 @@ describe("워크스페이스 MCP 서버", () => {
       "배포, 문의 외 1개",
       "워크스페이스 · 개인",
     ]);
-    expect((await cells("tracker")).slice(3)).toEqual(["0", "—", "—"]);
+    expect((await cells("tracker")).slice(3, 5)).toEqual(["0", "—"]);
     // An older API tells no agents: the cell stays empty, not "none".
     expect((await cells("deepwiki")).slice(4)).toEqual(["", "—"]);
   });
@@ -1102,19 +1104,15 @@ describe("서버가 받는 인증 방식", () => {
     expect(writes(api.calls)[0]?.body).toEqual({ token: secret });
   });
 
-  test("a row from an API before the field offers no other kind", async () => {
+  test("a server that takes one kind offers no other", async () => {
     renderAt(PAGE, routes([oauthServer(), bearerServer()]));
-    const names = async (row: string) =>
-      within(await pageOf(row))
+    for (const row of ["wiki", "tracker"]) {
+      const labels = within(await pageOf(row))
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label") ?? "");
-    for (const row of ["wiki", "tracker"]) {
-      const labels = await names(row);
       expect(labels.filter((label) => label.includes("로 바꾸기"))).toEqual([]);
       // What the server takes can still be set.
       expect(labels).toContain(`${row} 서버의 지원 방식 변경`);
-      // Nor the levels, which that API has no route for.
-      expect(labels).not.toContain(`${row}의 연결 단위 변경`);
     }
   });
 

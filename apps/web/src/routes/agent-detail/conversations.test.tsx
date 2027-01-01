@@ -260,11 +260,6 @@ describe("에이전트 상세의 대화 목록", () => {
                 turn(2, { slack_channel: { name: null, is_private: true } }),
                 turn(3, { slack_channel: null }),
                 turn(4, { place: "dm" }),
-                // What it says may not be shown: nor is where it was.
-                turn(5, {
-                  slack_channel: { name: "secret-ops", is_private: true },
-                  withheld: true,
-                }),
               ],
               next_cursor: null,
             }),
@@ -283,7 +278,6 @@ describe("에이전트 상세의 대화 목록", () => {
         });
       });
       expect(places).toEqual(["Slack #deploys", shut, unnamed, dm]);
-      expect(document.body.textContent).not.toContain("secret-ops");
     },
   );
 
@@ -758,18 +752,10 @@ describe("대화 턴의 판단 까닭과 상세", () => {
     },
   );
 
-  test("a turn an older server withholds is not listed, and the list is read once more soon", async () => {
-    const { services } = serve(
-      [turn(1), turn(2, { place: "dm", withheld: true })],
-      detail(1),
-    );
+  test("the list is read once more soon", async () => {
+    const { services } = serve([turn(1)], detail(1));
     const list = await table();
-    const rows = await waitFor(() => {
-      const found = turnRows(list);
-      expect(found.length).toBeGreaterThan(0);
-      return found;
-    });
-    expect(rows.length).toBe(1);
+    await waitFor(() => expect(turnRows(list).length).toBe(1));
     const pace = () =>
       pacesOf(services.queryClient, "agent-conversation-turns");
     expect(pace()).toEqual([READ_ONCE_MORE_MS]);

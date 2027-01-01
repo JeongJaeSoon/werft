@@ -27,6 +27,8 @@ function server(over: Partial<WorkspaceMcpServer> = {}): WorkspaceMcpServer {
     name: "wiki",
     url: "https://mcp.example.com/mcp",
     auth_kind: "none",
+    accepted_auth_kinds: ["none"],
+    connection_layers: ["workspace", "agent", "user"],
     redirect_uri: null,
     oauth: null,
     bearer: null,
