@@ -57,8 +57,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 export CLUSTER_NAME="${CLUSTER_NAME:-werft-upgrade}"
 export KIND_MODEL=fake
-# The teardown deletes what this run installed; on OrbStack's shared cluster
-# that is a namespace the run does not own.
+# The teardown deletes the cluster this run installed on.
 if [ "${CLUSTER_PROVIDER:-kind}" != kind ]; then
   echo "upgrade.sh runs on kind only, not CLUSTER_PROVIDER=${CLUSTER_PROVIDER}" >&2
   exit 1

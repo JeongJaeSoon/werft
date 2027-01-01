@@ -12,10 +12,6 @@
 #   VERIFY_CONSOLE_PORT=41234 up.sh  the API and console on that loopback port, not an ephemeral one
 #   VERIFY_STATE_VARS="A B" up.sh  keep these exported variables in the run's state: an overlay
 #                              that requires them needs them in every later compose call, down included
-#
-# Each worker takes a network, and so an address pool entry, of its own, so
-# the stack holds at most slots + 1 networks; up.sh stops before anything
-# exists when Docker's pools cannot fit that.
 set -euo pipefail
 
 # shellcheck disable=SC1091
@@ -60,14 +56,6 @@ for name in ${VERIFY_STATE_VARS:-}; do
     *[!A-Za-z0-9_.:/@%+=,-]*) echo "up.sh: VERIFY_STATE_VARS: the value of $name has a character the state file does not carry (letters, digits and _.:/@%+=,- only)" >&2; exit 1 ;;
   esac
 done
-"$(dirname "$0")/address-pool.sh" "$((slots + 1))" || {
-  if [ "$?" = 1 ]; then
-    echo "up.sh: nothing was started; down a stack you started, or start with a smaller VERIFY_SLOT_LIMIT" >&2
-  else
-    echo "up.sh: nothing was started; check that Docker answers, then run up.sh again" >&2
-  fi
-  exit 1
-}
 
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 root=${VERIFY_AP_ROOT:-$(t=${TMPDIR:-/tmp}; echo "${t%/}")/verify-werft}

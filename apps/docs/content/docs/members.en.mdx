@@ -31,7 +31,7 @@ When `CONSOLE_ORIGIN` is unset, append `accept_path` directly to the console's o
 
 ## Accepting an invite [#accepting-an-invite]
 
-1. Open the link you received.
+1. Open the link you received. It shows the workspace's name and the invited email address, partly hidden. Opening it does not use the link up.
 2. If you are new, choose **No, I am new here** and enter a password (12 or more characters) and your name. If you have an account, choose **Yes, I have an account** and enter its password.
 
 On an installation with company sign-in, use the button under **Join without a password**. The company account must have the invited email address ([Set up SSO](/run-server/self-hosting/sso)).
@@ -40,9 +40,8 @@ On an installation with company sign-in, use the button under **Join without a p
 
 | Screen message | Response code | Cause |
 | --- | --- | --- |
-| This invite cannot be used | `410 INVITE_EXPIRED` | Revoked, replaced by a newer invite, past 7 days, sender can no longer invite, or unknown token |
-| This invite was already accepted | `409 INVITE_USED` | Invite was already accepted (sign in on the login screen) |
-| You are already a member of this workspace | — | Signed-in account is already a member (log out to use another account) |
+| This invite link cannot be used | `410 INVITE_EXPIRED`, `409 INVITE_USED` | Expired, withdrawn, replaced by a newer invite, already used, sender can no longer invite, or an unknown link. The screen does not say which. If you have already joined, log in |
+| This invite may be for someone else | — | An invite link was opened while already signed in (if the invite is yours, log out and accept) |
 | This account cannot join here | — | Account is outside the provider's allowed domains |
 | You can't join with this sign-in provider right now | — | Provider was deleted or turned off |
 | Joining started at a different address than the one it came back to | — | Console canonical origin mismatch or flow stayed on provider over 10 minutes |
@@ -74,6 +73,22 @@ Open **Manage** on the member's row, click **Disable**, and confirm. You cannot 
 - Their "Only me" sessions are frozen, and nobody can take them over. Owners end them or close their open pull requests from [frozen sessions](/audit#outside-share-scope). For one hidden by the cleanup, show it again in [**Hidden conversations**](/hidden-conversations) first.
 - After 90 days, memory kept only for them, their view marks and their profile photo are deleted. Re-enable them before then and it all stays.
 - To undo it, click **Re-enable**. The role, teams and frozen sessions come back. The person signs in again and redoes personal keys and Slack, GitHub and personal MCP connections, and invites have to be made again.
+
+On the Members screen, the row of a disabled member shows the date and the reason (the owner who did it, Slack, or the company's sign-in service). Members disabled before the reason was kept show only the date.
+
+### When someone you disabled comes back [#return]
+
+| Way | When to choose it | Result |
+| --- | --- | --- |
+| **Re-enable** | They can sign in the way they did before | They come back to the earlier account |
+| [**Invite**](#creating-an-invite-link) the same email | They cannot sign in the way they did before | They start with a new account, in the role of the invite |
+
+- The new account does not show the earlier conversations or memory. Teams, agents they managed, personal connections and personal API keys do not come over either.
+- Once the new account is made, the email belongs to it. The earlier account keeps its name and records but cannot be re-enabled, and the Members screen says **A new account uses this email**.
+- When they accept an invite to another email with the company account they had before, only the company account goes to the new account. The earlier account keeps its email and cannot be re-enabled, and the Members screen says **A new account uses this company account**.
+- If it is the same company account as before, and the sign-in service proves the same email, accepting the invite with company sign-in makes no new account. The earlier account opens in the role of the invite.
+- Someone who was disabled and came back is not linked to a company account by the email alone. They sign in the way they did before and connect it under **My account > Sign-in methods**. A company account they had already connected signs them in as before.
+- While their Slack account is still off, re-enabling gives them the console but not Slack.
 
 ### See whether the tokens of personal MCP connections were revoked [#member-tokens]
 
