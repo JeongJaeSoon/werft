@@ -17,7 +17,7 @@ export type MessageFile = z.infer<typeof messageFileSchema>;
 /**
  * Where a file the agent handed over stands. `ready`: it downloads.
  * `preparing`: its worker has yet to say where it is. `too_large`: past what a
- * session keeps. `missing`: not there once the turn ended.
+ * session keeps. `missing`: not there once the turn ended, or not stored.
  */
 export const HANDED_FILE_STATE_VALUES = [
   "ready",
