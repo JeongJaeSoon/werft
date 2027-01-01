@@ -407,11 +407,11 @@ export function createPostgresLoginDirectoryStore(
       const there = await db.$count(
         loginProviders,
         and(
-          eq(loginProviders.id, by ?? provider.id),
+          eq(loginProviders.id, by?.providerId ?? provider.id),
           notDeleted(loginProviders),
         ),
       );
-      const providerId = by !== null && there > 0 ? by : provider.id;
+      const providerId = (there > 0 && by?.providerId) || provider.id;
       await db.transaction((tx) =>
         tellOfHeldAddress(
           tx,

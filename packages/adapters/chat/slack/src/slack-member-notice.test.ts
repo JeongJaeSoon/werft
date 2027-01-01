@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { UserLocale } from "@werft-ai/contracts";
 import type {
   MemberNotice,
   MemberNoticeClaim,
@@ -227,6 +228,37 @@ describe("what a notice says", () => {
       "ja",
       "会話の 1 つをオーナーが非表示にしました\n문서 との DMの 1 つをオーナーが非表示にしました（セッション ID 0a1b2c3d）。コンソールでは見られなくなり、エージェントも読みません。Slack に書いたメッセージは残っているので、必要なら自分で削除してください。再度見る必要がある場合は、オーナーにセッション ID を伝えてください。",
     ],
+    ...(
+      [
+        [
+          "ko",
+          "대화 하나를 오너가 삭제합니다\n문서 에이전트와 나눈 DM 하나의 삭제를 오너가 예약했습니다(세션 ID 0a1b2c3d). 이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다. 그대로 두어야 하면 오너에게 세션 ID를 알려 주세요. <!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>까지 오너가 취소할 수 있고, 그 뒤에는 되돌릴 수 없습니다.",
+        ],
+        [
+          "en",
+          "An owner is deleting one of your conversations\nAn owner scheduled the deletion of a DM with 문서 (session ID 0a1b2c3d). You can no longer see it in the console, and the agent no longer reads it. If it has to stay, give an owner the session ID. An owner can cancel it until <!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>; after that it cannot be undone.",
+        ],
+        [
+          "ja",
+          "会話の 1 つをオーナーが削除します\n문서 との DMの 1 つの削除をオーナーが予約しました（セッション ID 0a1b2c3d）。コンソールでは見られなくなり、エージェントも読みません。残す必要がある場合は、オーナーにセッション ID を伝えてください。<!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>まではオーナーが取り消せます。その後は元に戻せません。",
+        ],
+      ] as const
+    ).map(
+      ([locale, text]) =>
+        [
+          {
+            kind: "conversation_deletion_scheduled_yours",
+            facts: {
+              ...HAD,
+              place: "dm",
+              in_slack: false,
+              delete_after: SCHEDULED.facts.delete_after,
+            },
+          },
+          locale,
+          text,
+        ] as [MemberNotice, UserLocale, string],
+    ),
     [
       SCHEDULED,
       "ko",
@@ -309,12 +341,12 @@ describe("what a notice says", () => {
     [
       { kind: "conversation_deletions_released", facts: { count: 2 } },
       "ko",
-      "예약한 대화 삭제가 풀렸습니다\n예약한 대화 삭제 2개가 풀렸습니다. 대화는 삭제되지 않았고 숨긴 채로 있습니다. 삭제가 필요하면 다시 예약하세요.",
+      "예약한 대화 삭제가 풀렸습니다\n예약한 대화 삭제 2개가 풀렸습니다. 대화는 삭제되지 않았고 예약하기 전으로 돌아갔습니다. 삭제가 필요하면 다시 예약하세요.",
     ],
     [
       { kind: "conversation_deletions_released", facts: { count: 1 } },
       "en",
-      "Scheduled deletion called off\n1 scheduled conversation deletion was called off. The conversation was not deleted and stays hidden. Schedule it again if you still want it deleted.",
+      "Scheduled deletion called off\n1 scheduled conversation deletion was called off. The conversation was not deleted and is back to how it was before. Schedule it again if you still want it deleted.",
     ],
     [
       LINKED,
@@ -597,9 +629,9 @@ describe("what a notice says", () => {
       ja: /本人が|同じ人の場合は/,
     };
     const instead = {
-      ko: "다시 활성화해도 들어올 방법이 없습니다. 그때는 다른 이메일로 초대하세요. 새 멤버로 시작합니다.",
-      en: "does not let them in either. In that case, invite another email address of theirs; they start as a new member.",
-      ja: "再有効化しても参加する方法がありません。その場合は、別のメールアドレスを招待してください。新しいメンバーとして始まります。",
+      ko: "다시 활성화해도 들어올 방법이 없습니다. 그때는 비활성 상태에서 이 이메일로 초대하세요. 새 계정으로 시작하고 예전 대화는 보이지 않습니다.",
+      en: "does not let them in either. In that case, invite this email while they are disabled: they start with a new account and do not see their earlier conversations.",
+      ja: "再有効化しても参加する方法がありません。その場合は、無効な状態のまま、このメールアドレスを招待してください。新しいアカウントで始まり、以前の会話は表示されません。",
     };
     for (const locale of ["ko", "en", "ja"] as const) {
       for (const as of [
@@ -651,10 +683,91 @@ describe("what a notice says", () => {
     expect(of("held_off", "en")).toContain("if it is the same person");
     expect(of("held_off", "ja")).toContain("同じ人か確認できないため");
     expect(of("held", "ko")).toBe(
-      "다른 사람의 계정에 남아 있는 이메일입니다\nHanbit SSO에서 다른 계정이 쓰는 이메일이 앞서 쓰던 사람의 Werft 계정에 남아 있습니다: kim@example.invalid. 새 사람은 이 주소로 들어올 수 없습니다. 새 사람이면 회사에서 다른 주소를 받아 그 주소로 초대하세요. 같은 사람이면 비활성 상태일 때는 멤버 화면에서 다시 활성화하세요. 새 Hanbit SSO 계정은 본인이 전에 쓰던 방법으로 로그인해 내 계정의 로그인 수단에서 연결해야 합니다. 앞의 Hanbit SSO 연결이 있으면 먼저 해제해야 합니다.",
+      "다른 사람의 계정에 남아 있는 이메일입니다\nHanbit SSO에서 다른 계정이 쓰는 이메일이 앞서 쓰던 사람의 Werft 계정에 남아 있습니다: kim@example.invalid. 새 사람이면 이 이메일로 초대하세요. 새 계정으로 시작합니다. 앞서 쓰던 사람이 활성 상태면 먼저 멤버 화면에서 비활성화하세요. 같은 사람이면 비활성 상태일 때는 멤버 화면에서 다시 활성화하세요. 새 Hanbit SSO 계정은 본인이 전에 쓰던 방법으로 로그인해 내 계정의 로그인 수단에서 연결해야 합니다. 앞의 Hanbit SSO 연결이 있으면 먼저 해제해야 합니다.",
     );
-    expect(of("held", "en")).toContain("cannot join with this address");
-    expect(of("held", "ja")).toContain("このアドレスでは参加できません");
+  });
+
+  test("whoever is new is to be invited by the email itself, for a new account", () => {
+    const invite = {
+      ko: /이메일로 초대하세요\. 새 계정으로 시작합니다\./,
+      en: /invite (this email|the email .* has now): they start with a new account\./,
+      ja: /メールアドレスを招待してください。新しいアカウントで始まります。/,
+    };
+    for (const locale of ["ko", "en", "ja"] as const) {
+      for (const as of [
+        "held",
+        "unlinked_off",
+        "renamed",
+        "sign_in_changed",
+      ] as const) {
+        expect(toldOf([as], locale)).toMatch(invite[locale]);
+      }
+    }
+  });
+
+  test("an owner blocked only as the primary owner is told as that, by Slack's word and a provider's", () => {
+    const words = {
+      ko: {
+        as: "프라이머리 오너라서 비활성화하지 않고 로그인과 개인 API 키만 막았습니다. 오너 역할은 그대로입니다.",
+        alone: "이 사람이 없으면 워크스페이스를 관리할 수 없게 되어",
+        todo: "서버 운영자에게 다른 오너를 프라이머리 오너로 지정해 달라고 하세요. 로그인할 수 있는 다른 오너가 자리를 이어받으면 비활성화됩니다.",
+      },
+      en: {
+        as: "They are the primary owner, so they were not disabled: only their login and personal API keys are blocked. They are still an owner.",
+        alone: "The workspace could not be managed without them",
+        todo: "sk the server operator to name another owner as the primary owner. Once another owner who can log in takes their place, they are disabled.",
+      },
+      ja: {
+        as: "プライマリーオーナーのため、無効化はせず、ログインと個人の API キーだけを停止しました。オーナーのロールはそのままです。",
+        alone: "この人がいないとワークスペースを管理できなくなるため",
+        todo: "サーバーの運用者に、ほかのオーナーをプライマリーオーナーに指定するよう依頼してください。ログインできるほかのオーナーが引き継ぐと、この人は無効化されます。",
+      },
+    };
+    for (const locale of ["ko", "en", "ja"] as const) {
+      const { as, alone, todo } = words[locale];
+      const bySlack = (primary: boolean) =>
+        message(
+          {
+            kind: "member_access_ended",
+            facts: {
+              how: "blocked",
+              member_name: "Park",
+              ...(primary && { primary_owner: true }),
+            },
+          },
+          locale,
+        ).text;
+      const byCompany = (facts: Partial<typeof NO_ACCOUNTS>) =>
+        message(
+          {
+            kind: "company_accounts_off",
+            facts: { ...NO_ACCOUNTS, ...facts },
+          },
+          locale,
+        ).text;
+      for (const text of [
+        bySlack(true),
+        byCompany({ blocked: ["Park"], blocked_primary_owner: "Park" }),
+      ]) {
+        expect(text).toContain("Park");
+        expect(text).toContain(as);
+        expect(text).toContain(todo);
+        expect(text).not.toContain(alone);
+      }
+      for (const text of [bySlack(false), byCompany({ blocked: ["Park"] })]) {
+        expect(text).toContain(alone);
+        expect(text).toContain(todo);
+        expect(text).not.toContain(as);
+      }
+      // Two of one name: each is told once, as what they are.
+      const both = byCompany({
+        blocked: ["Park", "Park"],
+        blocked_primary_owner: "Park",
+      });
+      expect(both).toContain(as);
+      expect(both).toContain(alone);
+      expect(both.split("Park")).toHaveLength(3);
+    }
   });
 
   test("the owners are told a provider's accounts are not read, and since when", () => {
@@ -671,6 +784,75 @@ describe("what a notice says", () => {
       expect(text).toContain("<!date^1798535040^");
       expect(JSON.stringify(blocks)).toContain("/settings/workspace/login/p-1");
     }
+  });
+
+  test("of memory with lines that look like a secret it says which file and lines, each with its page", () => {
+    const file = { agent_id: "a1", agent_name: "Docs", document_id: "d1" };
+    const notice: MemberNotice = {
+      kind: "memory_secrets_found",
+      facts: {
+        files: [
+          {
+            ...file,
+            name: "deploy.md",
+            folder: { kind: "team", name: "Platform" },
+            lines: [3],
+          },
+          {
+            ...file,
+            document_id: "d2",
+            name: null,
+            folder: { kind: "channel", name: "ops" },
+            lines: [1, 2, 3, 4, 5, 6],
+          },
+          {
+            ...file,
+            document_id: "d3",
+            name: "me.md",
+            folder: { kind: "person", name: null },
+            lines: [7],
+          },
+          {
+            ...file,
+            document_id: "d4",
+            name: "old.md",
+            folder: { kind: null, name: null },
+            lines: [8],
+          },
+        ],
+        more: 2,
+      },
+    };
+    const about = (locale: "ko" | "en" | "ja") =>
+      message(notice, locale).text.split("\n").slice(2);
+    expect(about("ko")).toEqual([
+      "deploy.md · Docs · Platform · 3번째 줄",
+      "이름이나 설명에 있는 파일 · Docs · #ops · 1번째 줄, 2번째 줄, 3번째 줄, 4번째 줄, 5번째 줄 …",
+      "me.md · Docs · 나와의 개인 대화 · 7번째 줄",
+      "old.md · Docs · 미분류 기억 · 8번째 줄",
+      "그 밖에 2개 파일도 각 에이전트의 기억 화면에 표시되어 있어요.",
+    ]);
+    expect(about("en")).toEqual([
+      "deploy.md · Docs · Platform · Line 3",
+      "A file with it in its name or description · Docs · #ops · Lines 1, 2, 3, 4, 5 …",
+      "me.md · Docs · Our direct messages · Line 7",
+      "old.md · Docs · Unsorted memory · Line 8",
+      "2 more files are marked on their agents’ memory pages.",
+    ]);
+    expect(about("ja")[1]).toBe(
+      "名前か説明に含まれるファイル · Docs · #ops · 1行目、2行目、3行目、4行目、5行目 …",
+    );
+    const sent = JSON.stringify(message(notice));
+    expect(
+      [...sent.matchAll(/"url":"([^"]*)"/g)].map(([, url]) => url),
+    ).toEqual(
+      [
+        "/agents/a1?tab=memory&file=d1",
+        "/agents/a1?tab=memory&file=d2",
+        "/dm/a1?panel=1&file=d3",
+        "/agents/a1?tab=memory&file=d4",
+      ].map((path) => `${CONSOLE}${path}`),
+    );
   });
 
   test("links to where the person sees it in the console", () => {
@@ -965,6 +1147,7 @@ describe("a pass", () => {
       store: {
         collect: () => Promise.resolve(0),
         collectScopeAsks: () => Promise.reject(new Error("no such table")),
+        collectMemorySecrets: () => Promise.reject(new Error("no such table")),
         claim: () => Promise.resolve(claims.shift() ?? null),
         settle: (claim, result) => {
           settled.push([claim.id, result]);

@@ -1,7 +1,6 @@
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { isApiError, unwrap } from "@werft-ai/client";
 import type {
-  AnswerChannelsRead,
   DmMessage,
   DmTurn,
   ReadDmTopicResponse,
@@ -99,10 +98,17 @@ const inOrder = (read: ReturnType<typeof useTopic>) =>
   [...(read.data?.pages ?? [])].reverse().flatMap((page) => page.messages);
 
 /** In place of a thread that is not the reader's, was never one, or is hidden. */
-export function MissingThread({ topicId }: { readonly topicId: string }) {
+export function MissingThread({
+  agentId,
+  topicId,
+}: {
+  readonly agentId: string;
+  readonly topicId: string;
+}) {
   const { t } = useI18n();
   return (
     <MissingTopic
+      agentId={agentId}
       topicId={topicId}
       notFound={
         <div data-status="not-found" className="flex flex-col gap-1">
@@ -128,7 +134,7 @@ export function DmConversation({
   const last = messages.at(-1);
   const newest = read.data?.pages[0];
   if (isApiError(read.error, "NOT_FOUND"))
-    return <MissingThread topicId={topicId} />;
+    return <MissingThread agentId={agent.id} topicId={topicId} />;
   if (newest === undefined)
     return read.isPending ? (
       <Skeleton lines={4} label={t("status.loading.title")} />
@@ -406,7 +412,11 @@ export function SlackLateLine() {
  * The other channels the answer was made from, as the server kept them:
  * Slack shows the same line under the same answer.
  */
-function ChannelsReadLine({ read }: { readonly read: AnswerChannelsRead }) {
+function ChannelsReadLine({
+  read,
+}: {
+  readonly read: NonNullable<DmTurn["channels_read"]>;
+}) {
   const { t } = useI18n();
   const { list, found: foundIn } = useFoundChannels();
   const found = foundIn(read);

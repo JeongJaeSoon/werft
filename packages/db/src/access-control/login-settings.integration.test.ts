@@ -268,7 +268,12 @@ integration("who may sign in with a password", () => {
   test("a migrated database has the one row: passwords on, nobody named", async () => {
     expect(await store.read()).toEqual({
       passwordLogin: "on",
-      emergencyLogin: { userId: null, email: null, ready: false },
+      emergencyLogin: {
+        userId: null,
+        email: null,
+        ready: false,
+        blocked: false,
+      },
       enabledProviders: 0,
     });
     await expect(
@@ -303,6 +308,7 @@ integration("who may sign in with a password", () => {
         userId: first,
         email: "first@example.com",
         ready: true,
+        blocked: false,
       },
       enabledProviders: 0,
     });

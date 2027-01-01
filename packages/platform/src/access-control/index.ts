@@ -21,8 +21,8 @@ export {
 export {
   type ChannelNameGate,
   type ConversationChannels,
-  channelNamesFor,
   type SearchedChannels,
+  toldChannelsFor,
 } from "./channel-names.ts";
 export {
   consoleSessionRequired,

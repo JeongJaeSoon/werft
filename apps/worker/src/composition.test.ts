@@ -847,16 +847,16 @@ describe("the claim's runtime config", () => {
     ).toBe(repositoryEnvironments);
   });
 
-  test("runtimeStart hands the runtime the owners' allow rules, and who is told of those with no room", () => {
-    const allowRules = async () => [];
-    const allowRulesLeftOut = () => {};
+  test("runtimeStart hands the runtime the owners' allow rules, the private repositories, and who is told of those with no room", () => {
+    const told = {
+      allowRules: async () => [],
+      allowRulesLeftOut: () => {},
+      privateRepositories: async () => [],
+      privateRepositoriesLeftOut: () => {},
+    };
     expect(
-      runtimeStart(config, claude, {
-        ...launch(),
-        allowRules,
-        allowRulesLeftOut,
-      }),
-    ).toMatchObject({ allowRules, allowRulesLeftOut });
+      runtimeStart(config, claude, { ...launch(), ...told }),
+    ).toMatchObject(told);
   });
 
   const engineSettings = {

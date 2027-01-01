@@ -48,6 +48,9 @@ async function deleteFolderFiles(
         AND folder_id = ${folderId}::uuid ${madeBy("first_at", upTo)}
       RETURNING 1`),
   );
+  await tx.execute(sql`
+    DELETE FROM memory_unsaved_files
+    WHERE folder_id = ${folderId}::uuid ${madeBy("created_at", upTo)}`);
   return {
     // One the agent had deleted itself still had its text, and is not counted.
     files: files.filter(({ state }) => state !== "deleted").length,

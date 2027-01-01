@@ -137,6 +137,30 @@ The API does not start without `S3_BUCKET` and `AWS_REGION` (and `AWS_ENDPOINT_U
 
 **Do not change buckets while there are checkpoints not yet cleaned up.** The API does not start when the database has checkpoints but the bucket is empty. Only on a trial installation with LocalStack (`INSTALLATION_PROFILE=test`) can you start it by giving up the lost checkpoints with `CHECKPOINT_OBJECTS_LOST=forget`. Unfinished sessions become `recovery_required`.
 
+On a production installation, first check that `S3_BUCKET` is right, and [restore](/run-server/self-hosting/backup-and-restore) if you have a backup. Only when the bucket's contents are really lost and cannot be brought back, give them up as below and start the API.
+
+<Callout type="warn" title="Checkpoints you give up cannot be brought back">
+  Unfinished sessions lose their saved work files and conversation context.
+</Callout>
+
+On Kubernetes, take the API down and run the command in the reconciler, which has the same object store settings.
+
+```bash
+kubectl -n werft get deploy werft-api   # note READY before scaling down
+kubectl -n werft scale deploy/werft-api --replicas=0
+kubectl -n werft get pods -l app.kubernetes.io/component=api   # expect no pods
+kubectl -n werft exec deploy/werft-reconciler -- bun run apps/control-host/src/cli/forget-lost-checkpoints.ts
+kubectl -n werft scale deploy/werft-api --replicas=<api-replicas>
+```
+
+| Output | What to do |
+| --- | --- |
+| `recovery_required <session ID>` | Send `start_fresh` or `close` as the [recovery decision](/sessions/lifecycle#recovery-decision). The session cannot be opened again |
+| `unchanged <session ID>` | Nothing |
+| `still holds object versions` | The bucket still holds objects, so nothing was changed. It is not lost: check the settings and permissions |
+
+If you split the roles, give the reconciler `s3:ListBucketVersions` only while you run this command.
+
 ## Verify [#확인]
 
 ### Verify XFS [#켜졌는지-확인하기]

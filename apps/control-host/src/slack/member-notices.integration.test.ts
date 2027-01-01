@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import { seedLoginProvider } from "@werft-ai/db/testing/login-provider";
+import { databasePolicy } from "@werft-ai/db/testing/policy";
 import {
   createTempDatabase,
   testDatabaseUrl,
@@ -12,7 +13,7 @@ import { staleAgentApp } from "../testing/stale-agent-app.ts";
 import { main } from "./main.ts";
 import { memberNoticeWorld } from "./test-support/member-notices.ts";
 
-const { slack, keyHex, step, world } = memberNoticeWorld();
+const { slack, keyHex, step, world } = memberNoticeWorld(databasePolicy);
 
 afterAll(() => {
   slack.stop();

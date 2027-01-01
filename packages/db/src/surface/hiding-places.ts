@@ -24,7 +24,11 @@ import {
   workspaceAdmin,
 } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
-import { servedTitle, topicHidden } from "../conversations/index.ts";
+import {
+  servedTitle,
+  topicHidden,
+  topicInSlack,
+} from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import {
@@ -859,10 +863,15 @@ export async function readPlace(
   db: Database,
   place: HidingPlace,
   viewer: SessionViewer,
-  among?: readonly HeldSession[],
+  /** What a hiding of the place keeps of it. */
+  kept?: { sessions: readonly HeldSession[]; inSlack: boolean },
 ): Promise<SeenPlace | null> {
   const topics = await topicsOfPlace(db, place, viewer);
-  const held = await seenBy(db, among ?? (await heldAt(db, place)), viewer);
+  const held = await seenBy(
+    db,
+    kept?.sessions ?? (await heldAt(db, place)),
+    viewer,
+  );
   const own = held.filter((session) => session.relation === "own");
   const began = topics.find((t) => !t.moved);
   const seen =
@@ -916,6 +925,9 @@ export async function readPlace(
         kind: topic?.kind ?? (await threadKind(db, place)) ?? at?.kind ?? "web",
         channelId: place.thread?.channelId ?? null,
         threadTs: place.thread?.threadTs ?? null,
+        inSlack:
+          kept?.inSlack ??
+          (place.thread !== null || (await talkInSlack(db, place))),
       },
       title: told?.visible ? (at?.title ?? null) : null,
       agentId: at?.agent_id ?? topic?.agent_id ?? null,
@@ -946,6 +958,19 @@ export async function readPlace(
       )),
     },
   };
+}
+
+/** Whether something written outside every thread stands in Slack. */
+async function talkInSlack(
+  db: Database,
+  { topicId }: HidingPlace,
+): Promise<boolean> {
+  const [row] = rowsOf<{ stands: boolean }>(
+    await db.execute(
+      sql`SELECT ${topicInSlack(sql`${topicId}::uuid`)} AS stands`,
+    ),
+  );
+  return row?.stands === true;
 }
 
 /** The kind of a thread no topic is kept of; null outside Slack. */

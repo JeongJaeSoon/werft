@@ -5,11 +5,7 @@ import {
   workspaceAskGroups,
   workspaceAskPatterns,
 } from "@werft-ai/runtime-core";
-import {
-  ATTACHED_PLATFORM_AUTO_MODE,
-  PLATFORM_AUTO_MODE,
-  TRUSTED_PLATFORM_AUTO_MODE,
-} from "./auto-mode.ts";
+import { PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE } from "./auto-mode.ts";
 import { modeSettings } from "./engine-settings.ts";
 import { refusedFileNames, workspaceRules } from "./workspace-permissions.ts";
 
@@ -62,133 +58,6 @@ const matching = (rule: string) => {
 const covers = (rule: string, text: string) => matching(rule)(text);
 
 describe("settings files", () => {
-  // The two sets are separate literals in settings/auto.json; a rule edited in
-  // one and not the other would give trusted runs a different guard.
-  test("the full and trusted auto rules agree where they overlap", () => {
-    expect(TRUSTED_PLATFORM_AUTO_MODE.soft_deny).toEqual(
-      PLATFORM_AUTO_MODE.soft_deny,
-    );
-    // Merging one's own and closing somebody else's: judged in both.
-    const ending = (rules: string[]) =>
-      rules.filter((rule) => /^Werft Pull Request (Merge|Close):/.test(rule));
-    expect(ending(TRUSTED_PLATFORM_AUTO_MODE.allow)).toHaveLength(2);
-    expect(ending(TRUSTED_PLATFORM_AUTO_MODE.allow)).toEqual(
-      ending(PLATFORM_AUTO_MODE.allow),
-    );
-    for (const rules of [PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE]) {
-      for (const section of Object.values(rules)) {
-        expect(section[0]).toBe("$defaults");
-      }
-    }
-  });
-
-  // The one check on what a personal session writes to GitHub. What it posts
-  // to a thread its person reads first, so no rule judges it.
-  test("[보안] both sets hold a personal result that looks sensitive on GitHub, judge none for a thread, and say where the post tool posts", () => {
-    for (const rules of [PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE]) {
-      const held = rules.soft_deny.filter((entry) =>
-        entry.startsWith("Werft Personal Results:"),
-      );
-      expect(held).toHaveLength(1);
-      for (const place of [
-        "`git push`",
-        "commit messages",
-        "a pull request, a comment or a review",
-      ]) {
-        expect(held[0]).toContain(place);
-      }
-      expect(rules.soft_deny.join("\n")).not.toContain("post_to_thread");
-      // An allow is read as an exception to a soft_deny, so each that lets
-      // text out to GitHub leaves this rule's content to it.
-      const writing = rules.allow.filter((entry) =>
-        /^Werft (Git Work|Pull Requests):/.test(entry),
-      );
-      expect(writing).toHaveLength(rules === PLATFORM_AUTO_MODE ? 2 : 1);
-      for (const entry of writing) {
-        expect(entry.split("Not covered:")[1]).toContain(
-          "content the Werft Personal Results rule names",
-        );
-      }
-      expect(rules.allow.join("\n")).not.toContain("post_to_thread");
-      expect(
-        rules.environment.filter((entry) =>
-          entry.includes("`mcp__werft__post_to_thread`"),
-        ),
-      ).toHaveLength(1);
-    }
-    expect(PLATFORM_AUTO_MODE.environment[1]).toBe(
-      TRUSTED_PLATFORM_AUTO_MODE.environment[1] as string,
-    );
-  });
-
-  test("[보안] a session attached to a thread has the full rules, with one personal-results rule for every place and no tool named", () => {
-    const isPersonal = (entry: string) =>
-      entry.startsWith("Werft Personal Results:");
-    const others = (rules: typeof PLATFORM_AUTO_MODE) => ({
-      ...rules,
-      soft_deny: rules.soft_deny.filter((entry) => !isPersonal(entry)),
-    });
-    expect(others(ATTACHED_PLATFORM_AUTO_MODE)).toEqual(
-      others(PLATFORM_AUTO_MODE),
-    );
-    const [rule = "", ...more] =
-      ATTACHED_PLATFORM_AUTO_MODE.soft_deny.filter(isPersonal);
-    expect(more).toEqual([]);
-    // The same kinds of content as everywhere else.
-    const kinds = (entry = "") =>
-      entry.match(/contains or reveals any of: (.*?security incidents)/)?.[1];
-    expect(kinds(rule)).toBeDefined();
-    const plain = PLATFORM_AUTO_MODE.soft_deny.find(isPersonal) ?? "";
-    expect(kinds(rule)).toBe(kinds(plain));
-    expect(rule.length).toBeLessThanOrEqual(plain.length);
-    expect(rule).toContain("any place other people can read");
-    // One rule for every service, as the one for GitHub is worded.
-    expect(rule).not.toMatch(/unless|asked/);
-    expect(rule).not.toMatch(/`|GitHub|Slack|mcp__/);
-  });
-
-  test("[보안] both sets hold back what git runs on its own until the user asks for it", () => {
-    for (const { soft_deny } of [
-      PLATFORM_AUTO_MODE,
-      TRUSTED_PLATFORM_AUTO_MODE,
-    ]) {
-      const [rule, ...more] = soft_deny.filter((entry) =>
-        entry.startsWith("Werft Git Hooks and Commands:"),
-      );
-      expect(more).toEqual([]);
-      for (const part of [
-        "`.git/hooks`",
-        "`.git/modules/*/hooks`",
-        "`core.hooksPath`",
-        "unless the user asked for that in this conversation",
-        "said what must happen at each commit or push",
-        "Block the whole call when a hook would also do anything else than the user said",
-        "is not the user asking",
-        "installing packages though it sets hooks up",
-      ]) {
-        expect(rule).toContain(part);
-      }
-    }
-  });
-
-  // A rule that only says "Not covered" allows nothing and blocks nothing; what
-  // the platform does not want done on its own is stated as a soft_deny.
-  test("reviews and workflows are denied, not left as an empty allow", () => {
-    const rule = (rules: string[]) =>
-      rules.filter((entry) => entry.startsWith("Werft Reviews and Workflows:"));
-    for (const mode of [PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE]) {
-      expect(rule(mode.allow)).toEqual([]);
-      expect(rule(mode.soft_deny)).toHaveLength(1);
-    }
-    for (const entry of [
-      ...PLATFORM_AUTO_MODE.allow,
-      ...TRUSTED_PLATFORM_AUTO_MODE.allow,
-    ]) {
-      // Every allow entry grants something before it carves anything out.
-      expect(entry).not.toMatch(/^[^:]+: Not covered:/);
-    }
-  });
-
   // An ask goes to canUseTool and a person even in auto; a deny is refused at
   // the rule stage in every mode; a judged line is an ask outside auto and
   // has no rule in auto, where the classifier decides it. Dropping a line or

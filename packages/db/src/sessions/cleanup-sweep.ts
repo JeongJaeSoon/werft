@@ -91,6 +91,16 @@ const READ_PER_RUN = SESSION_CLEANUPS_PER_RUN * 5;
 export const cleanupLapsed = sql`EXISTS (SELECT 1 FROM session_cleanup_sweep w
   WHERE w.last_run_at < now() - interval '1 day')`;
 
+/**
+ * Lets go of every notice and shows what the cleanup has hidden, so that it
+ * tells anew and its days run from then; `when` holds, if given.
+ */
+export async function startCleanupOver(tx: Database, when = sql`true`) {
+  await tx.execute(sql`
+    DELETE FROM session_cleanups
+    WHERE state IN ('notified', 'deleted') AND ${when}`);
+}
+
 // A session that moves between the read and the close is read again.
 const REVISION_ATTEMPTS = 3;
 
@@ -429,9 +439,7 @@ export function createPostgresSessionCleanup(
       }
       // One replica takes the hour; the row is not held while it works.
       const taken = await db.transaction(async (tx) => {
-        await tx.execute(sql`
-          DELETE FROM session_cleanups
-          WHERE state IN ('notified', 'deleted') AND ${cleanupLapsed}`);
+        await startCleanupOver(tx, cleanupLapsed);
         return rowsOf(
           await tx.execute(sql`
             INSERT INTO session_cleanup_sweep AS w (id, last_run_at)
