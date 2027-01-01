@@ -204,13 +204,11 @@ function causeLabel(t: Translate, { action, cause }: AuditEvent) {
     : from;
 }
 
-/** The action as a line of the list has it: with whose word it was on. */
-const lineAction = (t: Translate, locale: Locale, row: AuditEvent): string =>
-  [
-    actionLabel(t, locale, row),
-    ...(row.cause ? [causeName(t, row.cause)] : []),
-    ...(row.recheck_of ? [t("auditLog.recheck")] : []),
-  ].join(" · ");
+/** What a line of the list says under the action. */
+const notesOf = (t: Translate, row: AuditEvent): string[] => [
+  ...(row.cause ? [causeName(t, row.cause)] : []),
+  ...(row.recheck_of ? [t("auditLog.recheck")] : []),
+];
 
 /**
  * The target's name. One without says the same whether it was deleted, was
@@ -407,6 +405,7 @@ function Rows({
   ) => {
     const { at, action, target, open, inside = false, onPress } = said;
     const actor = <Actor row={row} people={people} agents={agents} />;
+    const notes = notesOf(t, row);
     const run = open !== undefined;
     const Icon = open ? ChevronDown : ChevronRight;
     const chosen = !run && row === picked;
@@ -428,6 +427,7 @@ function Rows({
               facts={[
                 at,
                 <Fragment key="actor">{actor}</Fragment>,
+                ...notes,
                 ...(target === null ? [] : [target]),
               ]}
             />
@@ -436,7 +436,7 @@ function Rows({
           <button
             type="button"
             aria-expanded={open}
-            aria-label={`${at}, ${action}`}
+            aria-label={[at, action, ...notes].join(", ")}
             className={cn(
               "inline-flex max-w-full cursor-pointer items-center gap-1 text-left",
               inside && "pl-4",
@@ -469,7 +469,16 @@ function Rows({
           </button>
         </TableCell>
         <TableCell>{actor}</TableCell>
-        <TableCell>{action}</TableCell>
+        <TableCell
+          className={notes.length > 0 ? "py-2 whitespace-normal" : undefined}
+        >
+          {action}
+          {notes.map((note) => (
+            <Text key={note} as="span" variant="meta" className="block">
+              {note}
+            </Text>
+          ))}
+        </TableCell>
         <TableCell>{target ?? "—"}</TableCell>
         <TableCell keepOnPhone>
           <OutcomeText row={row} />
@@ -480,7 +489,7 @@ function Rows({
   const one = (row: AuditEvent, inside: boolean) =>
     line(row, {
       at: timeOf(row.at),
-      action: lineAction(t, locale, row),
+      action: actionLabel(t, locale, row),
       target: targetLabel(t, row),
       inside,
       onPress: () => onPick(row),
@@ -522,7 +531,7 @@ function Rows({
                 {line(first, {
                   at: spanOf(held, timeOf),
                   action: same
-                    ? `${lineAction(t, locale, first)} · ${t("auditLog.times", { count })}`
+                    ? `${actionLabel(t, locale, first)} · ${t("auditLog.times", { count })}`
                     : t("auditLog.looks", { count }),
                   target: same ? targetLabel(t, first) : null,
                   open,

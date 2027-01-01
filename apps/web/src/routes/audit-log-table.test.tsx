@@ -364,7 +364,7 @@ describe("감사 기록의 표", () => {
       );
       const actions = lines(grid).map((cells) => cells[2] ?? "");
       expect(actions).toHaveLength(3);
-      expect(actions[0]).toBe(`${actions[1]} · ${said}`);
+      expect(actions[0]).toBe(`${actions[1]}${said}`);
       expect(actions[2]).toBe(actions[1] as string);
       const panel = screen.getByRole("complementary");
       expect(facts(panel)[said]).toBeString();
@@ -602,30 +602,41 @@ describe("Werft가 저절로 한 일", () => {
   const OFF = "에서 계정이 비활성화되었습니다.";
   const ON = "에서 계정이 다시 활성화되었습니다.";
   test.each([
-    ["disable_member", slack, "멤버 비활성화 · Slack", `Slack${OFF}`],
-    ["disable_member", okta, "멤버 비활성화 · Okta", `Okta${OFF}`],
+    ["disable_member", slack, "멤버 비활성화", "Slack", `Slack${OFF}`],
+    ["disable_member", okta, "멤버 비활성화", "Okta", `Okta${OFF}`],
     [
       "disable_member",
       unnamed,
-      "멤버 비활성화 · 회사 로그인 서비스",
+      "멤버 비활성화",
+      "회사 로그인 서비스",
       `회사 로그인 서비스${OFF}`,
     ],
-    ["block_member", okta, "멤버 로그인 막기 · Okta", `Okta${OFF}`],
-    ["enable_member", okta, "멤버 재활성화 · Okta", `Okta${ON}`],
-    ["unblock_member", slack, "멤버 로그인 막은 것 풀기 · Slack", `Slack${ON}`],
+    ["block_member", okta, "멤버 로그인 막기", "Okta", `Okta${OFF}`],
+    ["enable_member", okta, "멤버 재활성화", "Okta", `Okta${ON}`],
+    [
+      "unblock_member",
+      slack,
+      "멤버 로그인 막은 것 풀기",
+      "Slack",
+      `Slack${ON}`,
+    ],
     [
       "disconnect_slack_system_app",
       slack,
-      "Werft 알림 앱의 Slack 연결 해제 · Slack",
+      "Werft 알림 앱의 Slack 연결 해제",
+      "Slack",
       "Slack",
     ],
   ] as const)(
     "%s의 줄과 상세는 Werft가 누구의 말로 했는지 보인다 (%j)",
-    async (action, cause, said, why) => {
+    async (action, cause, said, note, why) => {
       const grid = await show([
         receipt({ action, actor: nobody, automatic: true, cause }),
       ]);
-      expect(lines(grid)[0]?.slice(1, 3)).toEqual(["Werft", said]);
+      expect(lines(grid)[0]?.slice(1, 3)).toEqual(["Werft", said + note]);
+      expect(
+        grid.querySelector("[data-slot=table-summary]")?.textContent,
+      ).toContain(`Werft · ${note}`);
       expect(facts(beside())).toMatchObject({ 실행자: "Werft", 까닭: why });
     },
   );
