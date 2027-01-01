@@ -6,6 +6,8 @@
 # their scenes red.
 # deploy/kata-check/run.sh does the work. A green run is what lets docker
 # sessions open (94S-3297 cites it).
+# A second job installs all of Werft there (deploy/kata-check/install.sh) and
+# runs sessions, the repository asking for Docker and not.
 #
 # Manual only, no schedule. A failure is a red run, nothing else reports it.
 # Exception to the ghcr mirror (ci-image-mirror.yml): the images come from Docker
@@ -34,6 +36,10 @@ on:
         description: "Worker kinds to try, any of: docker-kata kata runc gvisor"
         type: string
         default: docker-kata kata runc gvisor
+      install:
+        description: Install all of Werft on a second runner and run sessions there
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -67,5 +73,37 @@ jobs:
         with:
           name: kata-check-${{ inputs.cni }}-${{ inputs.hypervisor }}
           path: ${{ runner.temp }}/kata-check
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # The installed product rather than one Pod: the chart with its images built
+  # here, on the same k3s with gVisor and Kata, and sessions on the fake model.
+  install:
+    if: inputs.install
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # up.sh and release-key.sh run the first owner's steps with bun.
+      - uses: ./.github/actions/bun-setup
+        with:
+          restore-cache: "false"
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - name: deploy/kata-check/install.sh
+        env:
+          HYPERVISOR: ${{ inputs.hypervisor }}
+          CNI: ${{ inputs.cni }}
+          OUT_DIR: ${{ runner.temp }}/kata-install
+        run: deploy/kata-check/install.sh
+      # The kubeconfig of the gone cluster stays behind.
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: kata-install-${{ inputs.cni }}-${{ inputs.hypervisor }}
+          path: |
+            ${{ runner.temp }}/kata-install
+            !${{ runner.temp }}/kata-install/state
           if-no-files-found: ignore
           retention-days: 14
