@@ -81,4 +81,27 @@ describe("test-files.ts", () => {
       );
     }
   });
+
+  test("a workflow runs every test file under .github, which the suite skips", async () => {
+    const files = (pattern: string) =>
+      Array.fromAsync(new Bun.Glob(pattern).scan({ cwd: repo, dot: true }));
+    const commands: string[] = [];
+    for (const path of await files(".github/workflows/*.yml")) {
+      const { jobs } = Bun.YAML.parse(
+        await Bun.file(join(repo, path)).text(),
+      ) as { jobs: Record<string, { steps?: { run?: string }[] }> };
+      for (const { steps } of Object.values(jobs))
+        commands.push(
+          ...(steps ?? []).flatMap(({ run }) => run?.split("\n") ?? []),
+        );
+    }
+
+    const tests = await files(".github/**/*.test.{ts,tsx}");
+    expect(tests).not.toEqual([]);
+    expect(
+      tests.filter(
+        (path) => !commands.some((run) => run.trim() === `bun test ./${path}`),
+      ),
+    ).toEqual([]);
+  });
 });
