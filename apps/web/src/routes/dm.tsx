@@ -27,6 +27,7 @@ import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
 import { ToastProvider } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { emergencyStopLine } from "./agent-detail/emergency-stop.tsx";
+import { useAskedFile } from "./agent-detail/memory-files-data.ts";
 import { AssistantTalk, type AssistantView } from "./dm-assistant.tsx";
 import { useDmPanel } from "./dm-panel.tsx";
 import { useTalkStanding } from "./dm-talk-data.ts";
@@ -65,6 +66,7 @@ export function DmAgentScreen() {
   const { client } = useWerft();
   const { agentId } = useParams({ from: "/authed/dm/$agentId" });
   const search = useSearch({ from: "/authed/dm/$agentId" });
+  const asked = useAskedFile();
   const agents = useQuery(agentsQuery(client));
   const agent = agents.data?.items.find((item) => item.id === agentId);
   const others = useQuery({
@@ -77,7 +79,7 @@ export function DmAgentScreen() {
       <ToastProvider key={agentId} dismissLabel={t("common.dismiss")}>
         <AssistantTalk
           assistant={assistant}
-          view={search.view ?? null}
+          view={search.view ?? (asked === null ? null : "memory")}
           openThread={search.topic ?? null}
           listOpen={search.threads === true}
         />

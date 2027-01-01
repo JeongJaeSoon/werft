@@ -33,6 +33,7 @@ import { SessionStateText } from "../components/session-state.tsx";
 import { useOpened } from "../components/window-steps.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { useUnsaved } from "./agent-detail/memory-actions.tsx";
+import { useAskedFile } from "./agent-detail/memory-files-data.ts";
 import { OwnMemory, useOwnMemory } from "./agent-detail/memory-own.tsx";
 
 type DmPanelTab = "sessions" | "memory";
@@ -55,7 +56,10 @@ export function useDmPanel(agent: AgentListItem): {
 } {
   const { t } = useI18n();
   const panel = useOpened("panel");
-  const [tab, setTab] = useState<DmPanelTab>("sessions");
+  const asked = useAskedFile();
+  const [tab, setTab] = useState<DmPanelTab>(
+    asked === null ? "sessions" : "memory",
+  );
   const { onUnsaved, leave, window: dropWindow } = useUnsaved("panel");
   const name = t("dm.talk.panel");
   const opens = {

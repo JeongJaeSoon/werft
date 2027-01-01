@@ -679,6 +679,7 @@ describe("기억 보기", () => {
     revision: 2,
     name: "환불 규칙",
     description: null,
+    secret_lines: [],
     first_written_at: AT,
     written_at: AT,
     agent: { id: AGENT.id, name: AGENT.name },

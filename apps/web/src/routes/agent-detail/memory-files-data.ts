@@ -4,6 +4,7 @@ import {
   queryOptions,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useSearch } from "@tanstack/react-router";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
   ListMemoryFilesResponse,
@@ -33,7 +34,20 @@ export type MemoryFile = {
   /** Null where it is not known: a file with no folder does not say. */
   readonly firstWrittenAt: string | null;
   readonly writtenAt: string | null;
+  /** The numbers of its lines that look like a secret. */
+  readonly secret_lines: readonly number[];
 };
+
+/** The file an address opens a list of memory at. */
+export const useAskedFile = (): string | null =>
+  useSearch({
+    strict: false,
+    // Not a param any route declares, so no route's types hold it.
+    select: (search) => {
+      const { file } = search as Record<string, unknown>;
+      return typeof file === "string" ? file : null;
+    },
+  });
 
 export const filesIn = (folders: readonly Folder[]): MemoryFile[] =>
   folders.flatMap((folder) =>
@@ -149,6 +163,7 @@ export type MemoryText = {
   readonly body: string;
   /** Of the text read, which may be newer than the list's. */
   readonly revision: number;
+  readonly secret_lines: readonly number[];
   readonly changes: MemoryFileResponse["changes"] | null;
 };
 
@@ -172,17 +187,17 @@ export const memoryTextQuery = (
         path: { id: agentId, document_id: file.document_id },
       };
       if (file.folder === null) {
-        const { body, revision } = (await unwrap(
+        const { body, revision, secret_lines } = (await unwrap(
           client.GET("/v1/agents/{id}/memory/unplaced/{document_id}", {
             params,
           }),
         )) as MemoryUnplacedFileResponse;
-        return { body, revision, changes: null };
+        return { body, revision, secret_lines, changes: null };
       }
-      const { body, revision, changes } = (await unwrap(
+      const { body, revision, secret_lines, changes } = (await unwrap(
         client.GET("/v1/agents/{id}/memory/files/{document_id}", { params }),
       )) as MemoryFileResponse;
-      return { body, revision, changes };
+      return { body, revision, secret_lines, changes };
     },
     retry: false,
   });

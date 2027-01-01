@@ -12,7 +12,13 @@ import {
   Text,
   useMediaQuery,
 } from "@werft-ai/ui";
-import { ArrowLeft, EyeOff, Folder as FolderIcon, Lock } from "lucide-react";
+import {
+  ArrowLeft,
+  EyeOff,
+  Folder as FolderIcon,
+  Lock,
+  TriangleAlert,
+} from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { useOpened } from "../../components/window-steps.tsx";
@@ -30,6 +36,7 @@ import {
   memorySearchQuery,
   nameOf,
   unplacedQuery,
+  useAskedFile,
 } from "./memory-files-data.ts";
 import {
   folderText,
@@ -37,6 +44,7 @@ import {
   placeKey,
   readIn,
 } from "./memory-folder-words.ts";
+import { withFound } from "./memory-found.tsx";
 import { useMemoryAccess } from "./memory-settings.tsx";
 import { shownPath } from "./memory-text.ts";
 import { MemoryTree, type Page, samePlace } from "./memory-tree.tsx";
@@ -74,6 +82,7 @@ export function MemoryCount({
   const files = [...unplaced, ...filesIn(folders)];
   if (list.data === undefined || files.length === 0) return null;
   const fresh = files.filter((file) => isNew(file)).length;
+  const found = withFound(files);
   return (
     <Text
       variant="sub"
@@ -106,6 +115,16 @@ export function MemoryCount({
           ) : null}
         </>
       )}
+      {found > 0 ? (
+        <span className="flex items-center gap-1.5">
+          <TriangleAlert
+            aria-hidden="true"
+            className="size-4 shrink-0 text-(color:--werft-tone-caution-fg)"
+            strokeWidth={1.5}
+          />
+          {t("agent.memory.found.files", { count: found })}
+        </span>
+      ) : null}
     </Text>
   );
 }
@@ -128,9 +147,10 @@ export function MemoryFiles({
   const access = useMemoryAccess(agentId, enabled);
   const { list, none, folders, unplaced } = useMemoryList(agentId, enabled);
   const phone = !useMediaQuery(APP_NAV_BESIDE, true);
-  const [openId, setOpenId] = useState<string | Page | null>(null);
+  const asked = useAskedFile();
+  const [openId, setOpenId] = useState<string | Page | null>(asked);
   /** On a phone: what is open stands in the list's place. */
-  const [reading, setReading] = useState(false);
+  const [reading, setReading] = useState(asked !== null);
   const [placeAt, setPlaceAt] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [typed, setTyped] = useState("");
@@ -224,7 +244,11 @@ export function MemoryFiles({
         document.getElementById(`${rowId}-${from}`)?.focus(),
       );
     });
-  const shown = !phone || reading;
+  // Of a file that an address names and that is gone, the list is left.
+  const gone =
+    asked !== null && openId === asked && file?.document_id !== asked;
+  const inPlace = reading && !gone;
+  const shown = !phone || inPlace;
   const beside = (children: ReactNode, title: string) => (
     <PageBeside title={title} onBack={back}>
       {children}
@@ -272,7 +296,7 @@ export function MemoryFiles({
           fresh={fresh}
           onFresh={setFresh}
           open={
-            phone && !reading ? openId : (page ?? file?.document_id ?? null)
+            phone && !inPlace ? openId : (page ?? file?.document_id ?? null)
           }
           onOpen={(next) => {
             if (shown && next === (page ?? file?.document_id)) return;
@@ -290,7 +314,7 @@ export function MemoryFiles({
           }}
           onMove={(of) => actions.ask("move", of)}
           onDelete={(of) => actions.ask("delete", of)}
-          className={cn("md:max-xl:row-span-2", reading && "max-md:hidden")}
+          className={cn("md:max-xl:row-span-2", inPlace && "max-md:hidden")}
         />
         {!shown ? null : page === "unwritten" ? (
           beside(unwritten, t("agent.memory.title"))

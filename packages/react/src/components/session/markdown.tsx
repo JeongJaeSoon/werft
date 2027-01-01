@@ -33,11 +33,18 @@ export interface MarkdownProps {
    * while it is pointed at or holds the focus, given its line of `text`.
    */
   readonly beside?: ((line: number) => ReactNode) | undefined;
+  /**
+   * Drawn at the end of a heading, paragraph, table row or block of code,
+   * given its first and last line of `text`, which then stands out; null for
+   * one that does not.
+   */
+  readonly mark?: ((from: number, to: number) => ReactNode) | undefined;
   readonly className?: string | undefined;
 }
 
 interface Context {
   readonly beside: MarkdownProps["beside"];
+  readonly mark: MarkdownProps["mark"];
   readonly definitions: ReadonlyMap<string, Definition>;
   readonly tableLabel: string | undefined;
   readonly newTabLabel: string | undefined;
@@ -109,9 +116,19 @@ function margin(node: Nodes, ctx: Context) {
   };
 }
 
+const MARKED = "bg-(color:--werft-tone-caution-bg)";
+const MARKED_BOX = `flow-root rounded-control border border-(color:--werft-tone-caution-border) ${MARKED}`;
+const MARKED_TEXT = `${MARKED_BOX} px-2 py-0.5`;
+
+const markOf = ({ position }: Nodes, ctx: Context): ReactNode =>
+  position === undefined
+    ? null
+    : (ctx.mark?.(position.start.line, position.end.line) ?? null);
+
 function cells(row: TableRow, tag: "th" | "td", ctx: Context, align: Align[]) {
   const Cell = tag;
   const side = tag === "td" ? margin(row, ctx) : null;
+  const mark = markOf(row, ctx);
   return row.children.map((cell, index) => (
     <Cell
       // biome-ignore lint/suspicious/noArrayIndexKey: a parsed tree is never reordered
@@ -123,9 +140,11 @@ function cells(row: TableRow, tag: "th" | "td", ctx: Context, align: Align[]) {
           ? "font-medium text-caption text-subtle-foreground"
           : "first:font-medium",
         index === 0 && side?.className,
+        mark !== null && MARKED,
       )}
     >
       {inline(cell, ctx)}
+      {index === row.children.length - 1 ? mark : null}
       {index === 0 ? side?.drawn : null}
     </Cell>
   ));
@@ -142,15 +161,21 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
       return htmlText(node.value);
     case "paragraph": {
       const side = margin(node, ctx);
+      const mark = markOf(node, ctx);
       return (
-        <p key={key} className={cn("m-0", side?.className)}>
+        <p
+          key={key}
+          className={cn("m-0", side?.className, mark !== null && MARKED_TEXT)}
+        >
           {inline(node, ctx)}
+          {mark}
           {side?.drawn}
         </p>
       );
     }
     case "heading": {
       const side = margin(node, ctx);
+      const mark = markOf(node, ctx);
       // Not a heading element: a reply's own "#" must not reshape the page's
       // outline.
       return (
@@ -161,9 +186,11 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
             "-mb-1.5 m-0 mt-2 font-semibold first:mt-0",
             node.depth <= 2 && "text-part",
             side?.className,
+            mark !== null && MARKED_TEXT,
           )}
         >
           {inline(node, ctx)}
+          {mark}
           {side?.drawn}
         </p>
       );
@@ -209,8 +236,25 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
     }
     case "footnoteReference":
       return `[${node.label ?? node.identifier}]`;
-    case "code":
-      return <CodeBox key={key} text={node.value} language={node.lang} />;
+    case "code": {
+      const mark = markOf(node, ctx);
+      const box = (
+        <CodeBox
+          key={key}
+          text={node.value}
+          language={node.lang}
+          className={cn(mark !== null && "bg-transparent")}
+        />
+      );
+      return mark === null ? (
+        box
+      ) : (
+        <div key={key} className={cn(MARKED_BOX, "pb-1.5 [&>span]:mr-3")}>
+          {box}
+          {mark}
+        </div>
+      );
+    }
     case "blockquote":
       return (
         <blockquote
@@ -318,6 +362,7 @@ export function Markdown({
   tableLabel,
   newTabLabel,
   beside,
+  mark,
   className,
 }: MarkdownProps): JSX.Element {
   const root: Root = useMemo(() => parseMarkdown(text), [text]);
@@ -339,7 +384,13 @@ export function Markdown({
     >
       <div id={bodyId} className="flex min-w-0 flex-col gap-3">
         <CodeWords>
-          {nodes(blocks, { beside, definitions, tableLabel, newTabLabel })}
+          {nodes(blocks, {
+            beside,
+            mark,
+            definitions,
+            tableLabel,
+            newTabLabel,
+          })}
         </CodeWords>
       </div>
       {fold && hidden > 0 ? (

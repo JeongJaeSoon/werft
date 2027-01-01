@@ -41,6 +41,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { useRole } from "../../auth/guard.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { reasonCode, reasonRefusal } from "../../components/refusal.ts";
@@ -63,7 +64,14 @@ import {
   placeName,
   readIn,
 } from "./memory-folder-words.ts";
-import { shownBody, shownPath, withoutFrontMatter } from "./memory-text.ts";
+import { FoundLines, goToLine, LineMark } from "./memory-found.tsx";
+import {
+  headLines,
+  lineRuns,
+  shownBody,
+  shownPath,
+  withoutFrontMatter,
+} from "./memory-text.ts";
 
 const REFUSED: Readonly<Record<string, MessageKey>> = {
   secret: "agent.memory.files.refused.secret",
@@ -79,21 +87,8 @@ const REFUSED: Readonly<Record<string, MessageKey>> = {
 /** The lines a refused save names, as `2, 5–30`; empty when it names none. */
 function secretLines({ details }: ApiError): string {
   const { lines = [] } = (details ?? {}) as { lines?: readonly number[] };
-  const runs: [first: number, last: number][] = [];
-  for (const line of lines) {
-    const run = runs.at(-1);
-    if (run && line === run[1] + 1) run[1] = line;
-    else runs.push([line, line]);
-  }
-  return runs
-    .map(([first, last]) => (first === last ? first : `${first}–${last}`))
-    .join(", ");
+  return lineRuns(lines);
 }
-
-/** Lines above the text itself: its name and description between two rules. */
-const headLines = (body: string) =>
-  body.slice(0, body.length - withoutFrontMatter(body).length).split("\n")
-    .length - 1;
 
 /** A file's text: drawn, or as it stands with its front matter. */
 export function MemoryBody({
@@ -119,10 +114,26 @@ export function MemoryBody({
     );
   }
   const body = shownBody(read.data.body);
+  const found = read.data.secret_lines;
   if (source) {
     return (
       <CodeBlock dir="ltr" translate="no">
-        {body}
+        {found.length === 0
+          ? body
+          : body.split("\n").map((line, at) =>
+              found.includes(at + 1) ? (
+                <span
+                  // biome-ignore lint/suspicious/noArrayIndexKey: a read text's lines are never reordered
+                  key={at}
+                  className="-mx-3 flow-root border-(color:--werft-tone-caution-border) border-y bg-(color:--werft-tone-caution-bg) px-3"
+                >
+                  {line}
+                  <LineMark lines={[at + 1]} />
+                </span>
+              ) : (
+                `${line}\n`
+              ),
+            )}
       </CodeBlock>
     );
   }
@@ -133,6 +144,12 @@ export function MemoryBody({
         text={withoutFrontMatter(body)}
         tableLabel={t("agent.memory.files.table")}
         newTabLabel={t("agent.memory.files.newTab")}
+        mark={(from, to) => {
+          const lines = found.filter(
+            (line) => above + from <= line && line <= above + to,
+          );
+          return lines.length === 0 ? null : <LineMark lines={lines} />;
+        }}
         beside={
           onLine &&
           ((line) => (
@@ -199,6 +216,7 @@ export function MemoryDocument({
   const [change, setChange] = useState<OpenedChange | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const aside = useRef<HTMLElement>(null);
+  const page = useRef<HTMLElement>(null);
   const titleId = useId();
   const { folder } = file;
   // Where the file takes the list's place, the keyboard goes with it.
@@ -210,10 +228,12 @@ export function MemoryDocument({
     title.current?.focus();
   };
   const changing = view.as === "edit" || view.as === "cut";
-  const edit = (line = 1) => setView({ as: "edit", line });
+  const found = read.data?.secret_lines ?? [];
+  const edit = (line = found[0] ?? 1) => setView({ as: "edit", line });
   return (
     <>
       <article
+        ref={page}
         aria-labelledby={titleId}
         className="flex min-w-0 flex-col gap-3"
       >
@@ -392,6 +412,22 @@ export function MemoryDocument({
               {t("agent.memory.files.deleteFile")}
             </Button>
           </div>
+        )}
+        {changing || found.length === 0 ? null : (
+          <FoundLines
+            lines={found}
+            whole={
+              folder === null ||
+              found.some((line) => line <= headLines(read.data?.body ?? ""))
+            }
+            placed={folder !== null}
+            onLine={(line) => {
+              if (goToLine(page.current, line)) return;
+              // The name and the description stand in the source alone.
+              flushSync(() => setView({ as: "source" }));
+              goToLine(page.current, line);
+            }}
+          />
         )}
         {view.as === "edit" ? (
           <EditText
@@ -681,7 +717,7 @@ function CutLines({
       <Skeleton lines={4} label={t("agent.memory.files.bodyLoading")} />
     );
   }
-  const { body, revision } = over;
+  const { body, revision, secret_lines: found } = over;
   const above = headLines(body);
   const pieces = markdownPieces(withoutFrontMatter(body));
   const lines = pieces.flatMap(({ from, to }, at) =>
@@ -706,35 +742,41 @@ function CutLines({
           dir="auto"
           className="flex min-w-0 flex-col divide-y rounded-card border"
         >
-          {pieces.map((piece, at) => (
-            // biome-ignore lint/a11y/noLabelWithoutControl: the checkbox in it is a button
-            <label
-              // biome-ignore lint/suspicious/noArrayIndexKey: a read text's pieces are never reordered
-              key={at}
-              className="flex min-h-10 min-w-0 cursor-pointer items-start gap-3 px-3 py-2.5 text-control leading-5 hover:bg-hover has-data-[state=checked]:bg-(--werft-tone-danger-bg) max-lg:min-h-11"
-            >
-              <Checkbox
-                className="mt-0.5"
-                checked={picked.has(at)}
-                disabled={cut.isPending}
-                onCheckedChange={(checked) => {
-                  const next = new Set(picked);
-                  if (checked === true) next.add(at);
-                  else next.delete(at);
-                  if (!changed) cut.reset();
-                  setPick(next.size === 0 ? null : { pieces: next, over });
-                }}
-              />
-              <span
-                className={cn(
-                  "min-w-0 wrap-anywhere",
-                  piece.kind === "heading" && "font-medium",
-                )}
+          {pieces.map((piece, at) => {
+            const marked = found.filter(
+              (line) => above + piece.from <= line && line <= above + piece.to,
+            );
+            return (
+              // biome-ignore lint/a11y/noLabelWithoutControl: the checkbox in it is a button
+              <label
+                // biome-ignore lint/suspicious/noArrayIndexKey: a read text's pieces are never reordered
+                key={at}
+                className="flex min-h-10 min-w-0 cursor-pointer items-start gap-3 px-3 py-2.5 text-control leading-5 hover:bg-hover has-data-[state=checked]:bg-(--werft-tone-danger-bg) max-lg:min-h-11"
               >
-                {shownPath(piece.text)}
-              </span>
-            </label>
-          ))}
+                <Checkbox
+                  className="mt-0.5"
+                  checked={picked.has(at)}
+                  disabled={cut.isPending}
+                  onCheckedChange={(checked) => {
+                    const next = new Set(picked);
+                    if (checked === true) next.add(at);
+                    else next.delete(at);
+                    if (!changed) cut.reset();
+                    setPick(next.size === 0 ? null : { pieces: next, over });
+                  }}
+                />
+                <span
+                  className={cn(
+                    "min-w-0 flex-1 wrap-anywhere",
+                    piece.kind === "heading" && "font-medium",
+                  )}
+                >
+                  {marked.length === 0 ? null : <LineMark lines={marked} />}
+                  {shownPath(piece.text)}
+                </span>
+              </label>
+            );
+          })}
         </div>
       )}
       {changed ? (

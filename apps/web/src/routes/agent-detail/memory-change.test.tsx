@@ -34,6 +34,7 @@ function server(texts: () => Texts, over: Record<string, () => Response> = {}) {
     description: "매주 수요일",
     first_written_at: "2026-11-05T00:00:00.000Z",
     written_at: "2026-12-16T00:00:00.000Z",
+    secret_lines: [],
   });
   const change = (revision: number, kind: string, over: object = {}) => ({
     change: kind,

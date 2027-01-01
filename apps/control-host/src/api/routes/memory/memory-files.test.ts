@@ -26,6 +26,7 @@ const UNPLACED = {
   revision: 2,
   name: "Tone",
   description: null,
+  secret_lines: [],
   movable: true,
 };
 const FILE = {
@@ -34,6 +35,7 @@ const FILE = {
   revision: 2,
   name: "Tone",
   description: null,
+  secret_lines: [3],
   first_written_at: "2026-12-01T00:00:00.000Z",
   written_at: "2026-12-02T00:00:00.000Z",
 };

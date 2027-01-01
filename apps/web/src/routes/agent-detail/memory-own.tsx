@@ -16,7 +16,9 @@ import {
   memoryFilesQuery,
   nameOf,
   unplacedQuery,
+  useAskedFile,
 } from "./memory-files-data.ts";
+import { FoundMark } from "./memory-found.tsx";
 import { shownPath } from "./memory-text.ts";
 
 /**
@@ -67,7 +69,7 @@ export function OwnMemory({
 }) {
   const { t } = useI18n();
   const { list, none, folders, files, unplaced } = memory;
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(useAskedFile());
   const rowId = useId();
   const actions = useMemoryActions({
     agentId: agent.id,
@@ -169,6 +171,7 @@ function Rows({
   readonly rowId: string;
   readonly onOpen: (id: string) => void;
 }) {
+  const { t } = useI18n();
   return (
     <ul className="m-0 flex list-none flex-col p-0">
       {files.map((file) => (
@@ -184,7 +187,7 @@ function Rows({
               className="mt-0.5 size-4 shrink-0 text-muted-foreground"
               strokeWidth={1.5}
             />
-            <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span
                 dir="auto"
                 className="font-medium text-control wrap-anywhere"
@@ -205,6 +208,9 @@ function Rows({
                 {shownPath(file.path)}
               </Text>
             </span>
+            {file.secret_lines.length > 0 ? (
+              <FoundMark title={t("agent.memory.found.file")} />
+            ) : null}
           </button>
         </li>
       ))}
