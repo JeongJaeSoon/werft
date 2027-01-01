@@ -141,15 +141,8 @@ export function apiSettingsProblems(
   }
 }
 
-/**
- * What /readyz requires beyond the database. /v1 takes API keys whatever
- * AUTH_MODE says, so an install still set to the removed `none` mode must
- * learn it here rather than from every call turning 401.
- */
-export const API_READINESS_REQUIRED_ENV = [
-  "DATABASE_URL",
-  { name: "AUTH_MODE", allowed: ["api-key"] },
-] as const;
+/** What /readyz requires to be set at all. */
+export const API_READINESS_REQUIRED_ENV = ["DATABASE_URL"] as const;
 
 /**
  * The same parsers the process started with: an env that changed under a

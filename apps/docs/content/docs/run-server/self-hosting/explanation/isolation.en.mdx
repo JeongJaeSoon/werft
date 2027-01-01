@@ -60,8 +60,6 @@ The level applies to workers only. The response server, which answers conversati
 | Cloud metadata addresses, the installation's own addresses | They do not open even when allowed. The egress proxy always blocks them. On Kubernetes a NetworkPolicy is needed too. |
 | Places whose permission could not be checked | Blocked. Open connections are checked again every 30 seconds too, and closed after more than 90 seconds without an answer. Allowed addresses, repository reads and public packages are also blocked when the connection record cannot be written. |
 
-On Kubernetes, turning on the installation value `networkPolicy.worker.allowDirectGateway` lets workers connect directly to `3200` of the API server. It is off by default.
-
 <Callout type="warn" title="What is sent to an allowed address is not inspected">
   The allow list looks only at where a request goes. Allow only places that may receive your company's data. With public web reading on, content can be put into an address and sent to any public site.
 </Callout>

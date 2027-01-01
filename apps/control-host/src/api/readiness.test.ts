@@ -36,8 +36,8 @@ afterAll(async () => {
   await Promise.all(databases.map((client) => client.close()));
 });
 
-const environment = { DATABASE_URL: "postgres://x", AUTH_MODE: "api-key" };
-const requiredEnv = ["DATABASE_URL", "AUTH_MODE"];
+const environment = { DATABASE_URL: "postgres://x", OTHER: "set" };
+const requiredEnv = ["DATABASE_URL", "OTHER"];
 
 describe("readiness probe", () => {
   test("the expected head is the newest migration file", () => {
@@ -301,42 +301,19 @@ describe("readiness probe", () => {
       await createReadinessProbe({
         db,
         requiredEnv,
-        environment: { DATABASE_URL: "postgres://x", AUTH_MODE: " " },
+        environment: { DATABASE_URL: "postgres://x", OTHER: " " },
       })(),
     ).toEqual({
       ready: false,
       check: "config",
-      reason: "configuration: missing AUTH_MODE",
-    });
-    // A value outside the allowed set is a misconfiguration too.
-    expect(
-      await createReadinessProbe({
-        db,
-        requiredEnv: [
-          "DATABASE_URL",
-          { name: "AUTH_MODE", allowed: ["api-key", "other"] },
-        ],
-        environment: { DATABASE_URL: "postgres://x", AUTH_MODE: "bogus" },
-      })(),
-    ).toEqual({
-      ready: false,
-      check: "config",
-      reason: "configuration: AUTH_MODE must be one of api-key|other",
+      reason: "configuration: missing OTHER",
     });
     expect(
       await createReadinessProbe({
         db,
         requiredEnv: API_READINESS_REQUIRED_ENV,
-        environment: { DATABASE_URL: "postgres://x", AUTH_MODE: "api-key" },
+        environment: {},
       })(),
-    ).toEqual({ ready: true });
-    // Surrounding whitespace is a typo to report, not a match.
-    expect(
-      await createReadinessProbe({
-        db,
-        requiredEnv: API_READINESS_REQUIRED_ENV,
-        environment: { DATABASE_URL: "postgres://x", AUTH_MODE: " api-key " },
-      })(),
-    ).toMatchObject({ ready: false, check: "config" });
+    ).toMatchObject({ reason: "configuration: missing DATABASE_URL" });
   }, 30_000);
 });

@@ -108,8 +108,6 @@ spec:
             # registered. Not a value.
             - name: INSTALLATION_PROXY_ADDRESSES_URL
               value: {{ include "ap.proxyAddressesUrl" . | quote }}
-            - name: AUTH_MODE
-              value: {{ .Values.config.authMode | quote }}
             {{- include "ap.limitsEnv" . | nindent 12 }}
             - name: JUDGMENT_BUFFER_DISK_MB
               value: {{ .Values.config.judgmentBufferDiskMb | quote }}

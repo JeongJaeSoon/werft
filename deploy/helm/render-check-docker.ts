@@ -216,11 +216,7 @@ export async function checkWorkerDocker(
   }
 
   // On.
-  const rendered = helm("template", [
-    ...on,
-    "--set",
-    "networkPolicy.worker.allowDirectGateway=true",
-  ]);
+  const rendered = helm("template", on);
   if (!rendered.ok) {
     return [`worker docker: on, render failed:\n${rendered.out}`];
   }
@@ -687,15 +683,13 @@ export async function checkWorkerDocker(
     ).flatMap((rule: { ports: { port: number }[] }) =>
       rule.ports.map((p) => p.port),
     );
-  if (JSON.stringify(ports(DOCKER)) !== JSON.stringify([3128, 3129])) {
-    fail(
-      `its worker NetworkPolicy lets out to ports ${JSON.stringify(ports(DOCKER))}, not the proxy's alone`,
-    );
-  }
-  if (!ports(WORKERS).includes(3200)) {
-    fail(
-      "allowDirectGateway no longer reaches the worker namespace (the check is broken)",
-    );
+  for (const namespace of [DOCKER, WORKERS]) {
+    const open = JSON.stringify(ports(namespace));
+    if (open !== JSON.stringify([3128, 3129])) {
+      fail(
+        `the worker NetworkPolicy of ${namespace} lets out to ports ${open}, not the proxy's alone`,
+      );
+    }
   }
   const peersOf = (name: string, port: number) =>
     JSON.stringify(
@@ -711,12 +705,13 @@ export async function checkWorkerDocker(
   ) {
     fail("the egress proxy takes no connection from the docker namespace");
   }
-  if (peersOf("ap-werft-api", 3200).includes(DOCKER)) {
-    fail("the api takes connections from the docker namespace directly");
+  for (const namespace of [DOCKER, WORKERS]) {
+    if (peersOf("ap-werft-api", 3200).includes(namespace)) {
+      fail(`the api takes connections from ${namespace} directly`);
+    }
   }
 
-  // What the Docker check tries: the Services as they are drawn, the internal
-  // one too though allowDirectGateway opens it to the other workers.
+  // What the Docker check tries: the Services as they are drawn.
   const targets = schedulerEnv(manifests).EXECUTION_K8S_DOCKER_GATE_TARGETS;
   const tried = (targets ?? "").split(" ").map((entry) => {
     const [, name = "", service = "", port] =
