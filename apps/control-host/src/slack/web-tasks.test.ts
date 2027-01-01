@@ -600,11 +600,35 @@ test("what a person goes on to say of a thread's result starts a thread that kno
   ]);
 });
 
+const MISSING = "some of those answers could not be given to you";
+
 const memoryIs = (access: "off" | "read_write") =>
   w.client.query("UPDATE agents SET memory_access = $2 WHERE id = $1", [
     w.world.agentId,
     access,
   ]);
+
+test("a thread knows what was answered in the talk itself, of an agent with no memory too", async () => {
+  await someone();
+  await memoryIs("off");
+  try {
+    for (const table of ["| 가 | 나 |", "| 다 | 라 |"]) {
+      await post("표로 정리해 줘");
+      await w.runNext(
+        { tool: "reply", body: table, reason: "it was asked" },
+        noMemory,
+      );
+      await w.endings();
+      const made = await thread("이거 엑셀 파일로 줘");
+      expect(made.talk).toContain(`you: ${table}`);
+      expect(made.talk).not.toContain(MISSING);
+      // The next of them comes after a thread that did work.
+      await workDone(made.id, "만들었습니다.", { file: "table.xlsx" });
+    }
+  } finally {
+    await memoryIs("read_write");
+  }
+});
 
 test("[보안] of a DM whose threads had memory a new one does not read, it is told what the person wrote and the work made of none", async () => {
   const { everyone } = await memoryFolders();
@@ -638,6 +662,7 @@ test("[보안] of a DM whose threads had memory a new one does not read, it is t
       "person: 짧게 줄여 줘",
       "person: 회의록 서식을 만들어 줘",
       "Result: minutes.md를 만들었습니다.",
+      MISSING,
     ]) {
       expect(next.talk).toContain(said);
     }

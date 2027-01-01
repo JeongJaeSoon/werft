@@ -42,6 +42,8 @@ export type TalkMessage = {
     elsewhere: boolean;
     held: AnswerHeld;
   } | null;
+  /** It was answered, by an answer whose sources are too many to be told. */
+  answerUntold?: boolean;
 };
 
 /** A thread of a talk's conversation, as the agent is told of it. */

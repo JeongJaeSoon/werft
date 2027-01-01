@@ -223,6 +223,7 @@ export async function talkMessages(
       threadTs: row.thread_ts,
       web: row.web,
       threads: row.threads,
+      ...(row.turn_id !== null && set.overflow && { answerUntold: true }),
       answer:
         answer === undefined
           ? null

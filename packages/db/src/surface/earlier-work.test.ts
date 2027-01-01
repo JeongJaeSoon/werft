@@ -276,6 +276,21 @@ test("[보안] what an earlier thread was told of other channels, and that it st
   });
 });
 
+test("[보안] a new thread is told that an answer that came from too much to name is missing, and nothing of it", async () => {
+  const dm = await world.person({ linked: false });
+  const { turnId } = await dm.writeOnWeb("make me a table");
+  await dm.decided(turnId, "the whole table");
+  await client.query(
+    `UPDATE conversation_turns
+     SET sources = '{"direct": [], "inherited": [], "overflow": true}'
+     WHERE id = $1`,
+    [turnId],
+  );
+  const { talk } = await startOf(await asksOnWeb(dm, "now as a file"));
+  expect(talk).toContain("some of those answers could not be given to you");
+  expect(talk).not.toContain("the whole table");
+});
+
 describe("[보안] where what the turn held may not be told", () => {
   /** A turn of the talk was handed memory no record names the folders of. */
   async function closed(dm: Dm) {
