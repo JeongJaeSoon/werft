@@ -58,7 +58,7 @@ describe("a destination off the lists", () => {
     const answer = await unlistedAsking(reason).ask("172.30.4.7");
     if (answer.kind !== "reply") throw new Error("it was opened");
     expect(answer).toMatchObject({ status: 403, error: { code } });
-    expect(answer.message.includes("allowed list")).toBe(
+    expect(answer.message.includes("do not allow a connection")).toBe(
       code !== "address_own_route",
     );
   });

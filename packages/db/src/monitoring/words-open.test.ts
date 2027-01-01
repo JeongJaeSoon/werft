@@ -28,20 +28,19 @@ import { createPostgresConversationReadToolStore } from "../conversations/conver
 import { deleteRuntimeTurns } from "../conversations/conversation-turns.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { createPostgresConversationHiding } from "../surface/conversation-hiding.ts";
 import {
   allowCodeChannels,
   begunWork,
   moveWork,
 } from "../testing/code-channel-hiding.ts";
 import {
-  actIn,
   besideAgent,
   copyOf,
   HIDING_CHANNEL,
   HIDING_TEAM,
   type HidingTopic,
   type HidingWorld,
+  hiddenBy,
   hidingDm,
   hidingThread,
   hidingWorld,
@@ -80,16 +79,7 @@ async function open(...turnIds: string[]) {
   return turnIds.map((id) => ids.has(id));
 }
 
-async function hide(id: string) {
-  const done = await createPostgresConversationHiding(db, "disabled").hide({
-    ...actIn(world, world.primaryOwner),
-    ref: { by: "id", id },
-    reason: "sensitive",
-    keep: [],
-  });
-  if (done.outcome !== "hidden") throw new Error(done.outcome);
-  return done.hiddenId;
-}
+const hide = (id: string) => hiddenBy(db, world, world.primaryOwner, id);
 
 describe("[보안] the words of a conversation's turn may leave Werft", () => {
   test("in a public channel, and not in a DM, a private channel or one not known", async () => {
@@ -990,7 +980,7 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
         ..."turn_id lease_id lease_expires_at scope model provider call".split(
           " ",
         ),
-        ..."topic_session telemetry engine_telemetry hide_ask".split(" "),
+        ..."topic_session telemetry engine_telemetry".split(" "),
         // Its message, its agent's instructions, and the pieces below.
         ..."input fresh_input instructions_notice instructions_bytes".split(
           " ",

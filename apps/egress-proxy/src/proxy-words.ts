@@ -35,12 +35,18 @@ export function describe(destination: { host: string; port: number }): string {
 
 /**
  * An answer that ends its connection: plain text, unless `head` names its
- * type. `head` lines end in CRLF.
+ * type. `head` lines end in CRLF. `phrase` stands in the status line, all
+ * that some clients show.
  */
-export function plainReply(status: number, message: string, head = ""): string {
+export function plainReply(
+  status: number,
+  message: string,
+  head = "",
+  phrase = reasonPhrase(status),
+): string {
   const body = `${message}\n`;
   return (
-    `HTTP/1.1 ${status} ${reasonPhrase(status)}\r\n` +
+    `HTTP/1.1 ${status} ${phrase}\r\n` +
     (/^content-type:/m.test(head)
       ? ""
       : "content-type: text/plain; charset=utf-8\r\n") +

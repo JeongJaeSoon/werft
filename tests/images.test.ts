@@ -306,7 +306,10 @@ describe("app Dockerfiles", () => {
       "COPY --from=deps /app/node_modules/@94soon/secret-filter ./node_modules/@94soon/secret-filter",
       "COPY apps/egress-proxy/src ./src",
       "COPY packages/contracts/package.json ./node_modules/@werft-ai/contracts/",
-      `COPY ${contracts.join(" ")} ./node_modules/@werft-ai/contracts/src/shared/`,
+      ...[...new Set(contracts.map((file) => dirname(file)))].map(
+        (directory) =>
+          `COPY ${contracts.filter((file) => dirname(file) === directory).join(" ")} ./node_modules/@werft-ai/${directory.slice("packages/".length)}/`,
+      ),
       "COPY packages/system/package.json ./node_modules/@werft-ai/system/",
       `COPY ${system.join(" ")} ./node_modules/@werft-ai/system/src/`,
     ]);

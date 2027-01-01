@@ -39,12 +39,12 @@ import { callGateway } from "../testing/assistant-calls.ts";
 import { deletionBucket } from "../testing/deletion-bucket.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
-import { idOf, person } from "../testing/people.ts";
+import { deletedBy } from "../testing/hiding.ts";
+import { person } from "../testing/people.ts";
 import { personRoutines } from "../testing/person-routines.ts";
 import { claimLaunch } from "../testing/sessions.ts";
 import { testBox } from "../testing/web-address-key.ts";
 import { createPostgresConversationDeletion } from "./conversation-deletion.ts";
-import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 import { requestsBehind } from "./file-origins.ts";
 import { mirrorPosted } from "./slack-input-holds.ts";
 import { createPostgresSlackSourceMarkStore } from "./slack-source-marks.ts";
@@ -744,7 +744,7 @@ describe("a conversation an owner deletes for good", () => {
     if (row === undefined) throw new Error("no message");
     return row.id;
   };
-  /** Hides the thread's conversation, and carries its deletion out. */
+  /** Deletes the thread's conversation, and carries it out. */
   async function deletedForGood(topicId: string, sessionId: string) {
     await db
       .update(turns)
@@ -755,24 +755,11 @@ describe("a conversation an owner deletes for good", () => {
       WHERE session_id = ${sessionId}::uuid`);
     const owner = await person(db, world.workspaceId, "owner");
     await markDeletionsReplayed(db, await servedBy(db));
-    const hidden = await createPostgresConversationHiding(db, "disabled").hide({
-      workspaceId: world.workspaceId,
-      userId: idOf(owner),
-      viewer: { userId: idOf(owner), apiKeyId: null, agentIds: [] },
-      all: true,
-      principal: owner,
-      receiptId: randomUUID(),
-      ref: { by: "id", id: topicId },
-      reason: "sensitive",
-      keep: [],
-    });
-    if (hidden.outcome !== "hidden") throw new Error(hidden.outcome);
+    const hiddenId = await deletedBy(db, world, owner, topicId);
     await db.execute(sql`
-      UPDATE hidden_conversations SET state = 'delete_scheduled',
-        delete_after = now() - interval '1 second',
-        delete_reason = 'personal_data',
-        delete_by_user_id = ${idOf(owner)}::uuid
-      WHERE id = ${hidden.hiddenId}::uuid`);
+      UPDATE hidden_conversations
+      SET delete_after = now() - interval '1 second'
+      WHERE id = ${hiddenId}::uuid`);
     const deletion = createPostgresConversationDeletion(db, "disabled");
     const purge = createPostgresSessionPurge(db, "disabled");
     const pass = () =>
@@ -790,7 +777,7 @@ describe("a conversation an owner deletes for good", () => {
     const [row] = rowsOf<{ state: string }>(
       await db.execute(sql`
         SELECT state FROM hidden_conversations
-        WHERE id = ${hidden.hiddenId}::uuid`),
+        WHERE id = ${hiddenId}::uuid`),
     );
     expect(row?.state).toBe("deleted");
   }

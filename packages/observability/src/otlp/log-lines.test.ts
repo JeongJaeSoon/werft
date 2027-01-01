@@ -46,6 +46,7 @@ describe("[보안] a worker's line on its way out", () => {
   test("what says what happened, and to what, goes", () => {
     const error = {
       code: "MODEL_REFUSED",
+      type: "service_refused",
       category: "upstream",
       retryable: false,
       kind: "TypeError",

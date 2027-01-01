@@ -15,7 +15,6 @@ import {
 import {
   Avatar,
   Badge,
-  Button,
   cn,
   formatClockTime,
   formatDuration,
@@ -33,9 +32,7 @@ import {
   TableTime,
   TOUCH_GAP,
 } from "@werft-ai/ui";
-import { EyeOff } from "lucide-react";
 import { Fragment } from "react";
-import { useHasPermission } from "../auth/guard.tsx";
 import { isLate, LATE, useWaitText } from "../components/wait-time.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 import { scheduleText } from "./agent-detail/routines.tsx";
@@ -289,8 +286,6 @@ function Row({
       ? t("session.sourceDeleted")
       : undefined;
   const name = session.title ?? withheld ?? session.id;
-  const hides = useHasPermission("conversation.hide");
-  const hideName = t("hiddenConversations.hideOf", { name });
   const agentName =
     session.agent?.name ??
     t(session.agent_hidden ? "session.agent.hidden" : "sessionList.agentNone");
@@ -440,23 +435,6 @@ function Row({
       <TableCell variant="actions" keepOnPhone={true}>
         <span className={cn("flex justify-end", TOUCH_GAP)}>
           <AdminStopButton session={session} />
-          {hides ? (
-            <Button
-              asChild
-              variant="ghost"
-              size="icon-sm"
-              className="max-md:hidden"
-            >
-              <Link
-                to="/sessions/hidden/new"
-                search={{ conversation: session.id }}
-                aria-label={hideName}
-                title={hideName}
-              >
-                <EyeOff strokeWidth={1.5} aria-hidden="true" />
-              </Link>
-            </Button>
-          ) : null}
         </span>
       </TableCell>
     </TableRow>

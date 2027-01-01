@@ -21,6 +21,7 @@
  * in request.ts.
  */
 
+import { WERFT_ERROR_HEADER } from "@werft-ai/contracts/agent-error";
 import { UPSTREAM_UNREACHED_HEADER } from "./credential-constants.ts";
 import { createEchoGuard } from "./echo-guard.ts";
 import {
@@ -33,13 +34,14 @@ import {
 
 /**
  * Hop-by-hop headers of the upstream's hop, none of which reach the client,
- * and the proxy's own mark, which no upstream may forge.
+ * and the proxy's own marks, which no upstream may forge.
  */
 const HOP_BY_HOP: ReadonlySet<string> = new Set([
   "connection",
   "keep-alive",
   "proxy-connection",
   UPSTREAM_UNREACHED_HEADER,
+  WERFT_ERROR_HEADER,
 ]);
 
 const CRLF = new Uint8Array([13, 10]);

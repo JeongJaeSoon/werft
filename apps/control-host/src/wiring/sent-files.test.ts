@@ -1512,17 +1512,15 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
     workspaceId: WORKSPACE,
     userId: PERSON,
     viewer: { userId: PERSON, apiKeyId: null, agentIds: [AGENT] },
-    all: true,
     principal,
     receiptId: randomUUID(),
+    reasonWritten: false,
   });
   /** An owner hides the conversation from the console. */
   const hideByAdmin = async (at: Work) => {
     const done = await hiding().hide({
       ...admin(),
       ref: { by: "id", id: at.sessionId },
-      reason: "sensitive",
-      keep: [],
     });
     if (done.outcome !== "hidden") throw new Error(done.outcome);
     return done.hiddenId;

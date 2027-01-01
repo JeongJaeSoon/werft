@@ -72,8 +72,6 @@ integration("a hide and what adds a session at once", () => {
         createPostgresConversationHiding(db, "disabled").hide({
           ...actIn(world, world.primaryOwner),
           ref: { by: "id", id: work.sessionId },
-          reason: "sensitive",
-          keep: [],
         }),
       attach: () =>
         createPostgresSessionLinkStore(db).attachSession(link, late),
@@ -170,8 +168,6 @@ integration("a hide and what adds a session at once", () => {
         createPostgresConversationHiding(on, "disabled").hide({
           ...actIn(world, world.primaryOwner),
           ref: { by: "id", id: source },
-          reason: "sensitive",
-          keep: [],
         }),
       held: (tx: Database) => lockCarried(tx, world.workspaceId, source),
       carry: (tx: Database) => carriedOn(tx, world, source, world.member),

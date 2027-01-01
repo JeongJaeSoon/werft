@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { AppError, OutsideError, UsageError } from "./app-error.ts";
+import { agentError } from "@werft-ai/contracts/agent-error";
+import { AppError, CodedError, OutsideError, UsageError } from "./app-error.ts";
 
 class StoreGoneError extends AppError {
   constructor(cause: unknown) {
@@ -34,6 +35,14 @@ test("an outside failure says where it came from and is of the outside kind", ()
   expect(error.source).toBe("git");
   expect(error.message).toBe("git fetch failed (exit 128)");
   expect(error.cause).toBe(cause);
+});
+
+test("a coded error has the type an agent is told with its code, and none where no agent meets it", () => {
+  expect(agentError("GITHUB_UNAVAILABLE").type).toBe("service_no_answer");
+  expect(new CodedError("GITHUB_UNAVAILABLE", "no answer").type).toBe(
+    "service_no_answer",
+  );
+  expect("type" in new CodedError("ACCOUNT_DISABLED", "disabled")).toBe(false);
 });
 
 test("a command line that does not read is a usage error of the invalid request kind", () => {

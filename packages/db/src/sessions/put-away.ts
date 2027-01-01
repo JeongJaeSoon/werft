@@ -5,7 +5,7 @@ import type {
   SessionRemovalCause,
 } from "@werft-ai/contracts";
 import { SESSION_CLEANUP_RESTORE_DAYS } from "@werft-ai/platform";
-import { type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { readScope } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { hiddenSessions } from "../schema.ts";
@@ -114,6 +114,32 @@ export async function putAway(
         WHERE c.state NOT IN ('purging', 'purged')`);
       return null;
   }
+}
+
+/**
+ * Moves sessions from one hiding to another they are the conversation of; none
+ * is seen meanwhile.
+ */
+export async function moveHidden(
+  tx: Database,
+  move: { from: string; to: string; sessionIds: readonly string[] },
+): Promise<void> {
+  await putAway(tx, {
+    cause: "person_hid",
+    hiddenId: move.to,
+    sessions: move.sessionIds.map((sessionId) => ({
+      sessionId,
+      relation: "own" as const,
+    })),
+  });
+  await tx
+    .delete(hiddenSessions)
+    .where(
+      and(
+        eq(hiddenSessions.hiddenId, move.from),
+        inArray(hiddenSessions.sessionId, [...move.sessionIds]),
+      ),
+    );
 }
 
 /**

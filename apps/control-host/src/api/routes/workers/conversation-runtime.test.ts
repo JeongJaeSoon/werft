@@ -16,6 +16,7 @@ import {
   conversationTurnIdSchema,
   WORKER_PROTOCOL_ROUTES,
 } from "@werft-ai/contracts";
+import { READS_ERROR_TYPE_HEADER } from "@werft-ai/contracts/agent-error";
 import {
   type ConversationHandoffTools,
   type ConversationReadTools,
@@ -162,11 +163,17 @@ function harness(
       registerWorkerRoutes(router, gateway);
     },
   });
-  const post = (path: string, token: string | null, body: unknown) =>
+  const post = (
+    path: string,
+    token: string | null,
+    body: unknown,
+    more: Record<string, string> = {},
+  ) =>
     app.request(`/internal${path}`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
+        ...more,
         ...(token === null ? {} : { authorization: `Bearer ${token}` }),
       },
       body: JSON.stringify(body),
@@ -1040,6 +1047,53 @@ describe("the conversation runtime's routes", () => {
     ] as const) {
       h.answerReads({ outcome });
       expect(await errorOf(await read(call))).toEqual({ status, code });
+    }
+  });
+
+  test("a refusal has a `type` only for a runtime that says it reads one, on every tool's route", async () => {
+    const h = harness({ settingTools: false });
+    const lease = {
+      runtime_id: runtimeId,
+      turn_id: crypto.randomUUID(),
+      lease_id: crypto.randomUUID(),
+    };
+    h.answerReads({ outcome: "refused", reason: "not_found" });
+    h.answerDecisions({ outcome: "refused", reason: "tool_not_allowed" });
+    const calls = {
+      "decision-tool": { decision: { tool: "no_reply", reason: "quiet" } },
+      "read-tool": { tool: "read_channel", args: { channel: "support" } },
+      "follow-up-tool": {
+        args: { action: "set", after_minutes: 90, note: "Check it." },
+      },
+      "wait-tool": {
+        args: {
+          action: "wait",
+          for: "pr_checks",
+          pull_request_number: 12,
+          note: "say how the checks went",
+        },
+      },
+      "scheduled-work-tool": { args: { action: "list" } },
+      "handoff-tool": { tool: "hand_off", args: {} },
+    };
+    for (const [route, call] of Object.entries(calls)) {
+      const said = async (more?: Record<string, string>) => {
+        const answer = await h.post(
+          `/conversation-runtime/${route}`,
+          CURRENT,
+          { ...lease, ...call },
+          more,
+        );
+        expect({ route, status: answer.status }).toEqual({
+          route,
+          status: 200,
+        });
+        return (await answer.json()) as { error: { type?: string } };
+      };
+      const { error } = await said({ [READS_ERROR_TYPE_HEADER]: "1" });
+      expect(error.type).toBeString();
+      const { type: _, ...untyped } = error;
+      expect((await said()).error).toEqual(untyped);
     }
   });
 

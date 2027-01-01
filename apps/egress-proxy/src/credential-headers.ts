@@ -1,3 +1,4 @@
+import { WERFT_ERROR_HEADER } from "@werft-ai/contracts/agent-error";
 import { UPSTREAM_UNREACHED_HEADER } from "./credential-constants.ts";
 import type { EgressGrant } from "./credential-grant.ts";
 
@@ -103,6 +104,7 @@ const DROPPED_RESPONSE_HEADERS = new Set([
   "transfer-encoding",
   "upgrade",
   UPSTREAM_UNREACHED_HEADER,
+  WERFT_ERROR_HEADER,
 ]);
 
 function nominated(headers: Headers): Set<string> {

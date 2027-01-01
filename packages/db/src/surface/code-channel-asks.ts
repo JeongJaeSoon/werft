@@ -71,13 +71,16 @@ export function createPostgresCodeChannelAsker(db: Database): CodeChannelAsker {
         locale: turn.locale ?? DEFAULT_USER_LOCALE,
       });
       if (asked.outcome === "refused") {
-        return { refused: said[CODE_CHANNEL_REFUSAL_NOTICE[asked.reason]] };
+        return {
+          refused: asked.reason,
+          why: said[CODE_CHANNEL_REFUSAL_NOTICE[asked.reason]],
+        };
       }
       switch (asked.outcome) {
         case "there":
-          return { refused: said.codeChannelThere };
+          return { refused: "there", why: said.codeChannelThere };
         case "nested":
-          return { refused: said.codeChannelNested };
+          return { refused: "nested", why: said.codeChannelNested };
         default:
           return { asked: true };
       }

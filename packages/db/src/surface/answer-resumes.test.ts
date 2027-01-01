@@ -48,6 +48,7 @@ import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import { memberTeams } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { actIn, hiddenBy } from "../testing/hiding.ts";
 import { idOf, person } from "../testing/people.ts";
 import { routineInput } from "../testing/routines.ts";
 import {
@@ -965,37 +966,17 @@ test.each(GIVEN_UP)(
       [workspaceId, idOf(owner)],
     );
     const hiding = createPostgresConversationHiding(db, "disabled");
-    const act = () => ({
-      workspaceId,
-      userId: idOf(owner),
-      viewer: {
-        userId: idOf(owner),
-        apiKeyId: null,
-        keyAgentId: null,
-        agentIds: [agentId],
-        privateChannels: [],
-      },
-      all: true,
-      principal: owner,
-      receiptId: randomUUID(),
-    });
+    const place = { workspaceId, agentId };
     let hiddenId = "";
     await staysGivenUp(
       {
         async stop() {
-          const done = await hiding.hide({
-            ...act(),
-            ref: { by: "id", id: topicId },
-            reason: "sensitive",
-            keep: [],
-          });
-          if (done.outcome !== "hidden") throw new Error(done.outcome);
-          hiddenId = done.hiddenId;
+          hiddenId = await hiddenBy(db, place, owner, topicId);
         },
         async end() {
-          expect(await hiding.restore({ hiddenId, ...act() })).toEqual({
-            outcome: "done",
-          });
+          expect(
+            await hiding.restore({ ...actIn(place, owner), hiddenId }),
+          ).toEqual({ outcome: "done" });
         },
       },
       answer,

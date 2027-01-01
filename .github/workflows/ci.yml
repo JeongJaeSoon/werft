@@ -428,11 +428,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/migration-merged.sh
+      - if: env.MIGRATION_ORDER_MAIN != ''
+        uses: ./.github/actions/registry-mirror
       # Set by either script when there is something to test.
       - if: env.MIGRATION_ORDER_MAIN != ''
         env:
           POSTGRES: "true"
-          POSTGRES_SERVICE_IMAGE: ghcr.io/jeongjaesoon/werft-ci/postgres@sha256:a3b7f434b2dc57ce85a67e171163eb8ab1a1ebcb39d27484661f26b1dfbe30d6
+          POSTGRES_SERVICE_IMAGE: postgres@sha256:a3b7f434b2dc57ce85a67e171163eb8ab1a1ebcb39d27484661f26b1dfbe30d6
         run: .github/scripts/ci-services.sh start
       - if: env.MIGRATION_ORDER_MAIN != ''
         uses: ./.github/actions/bun-setup
@@ -442,6 +444,9 @@ jobs:
         env:
           POSTGRES: "true"
         run: .github/scripts/ci-services.sh wait
+      - if: env.MIGRATION_ORDER_MAIN != '' && !cancelled()
+        name: Nothing pulled from Docker Hub
+        run: .github/scripts/assert-no-docker-hub-images.sh docker
       # An empty database, one that ran main's first, one of the last release
       # that then takes the rest, on that release's rows; and what schema.ts of
       # the merge declares.
@@ -701,19 +706,18 @@ jobs:
         # changed path reaches takes no runner. `changes` reads each entry from
         # .github/integration-domains.yml (integration-jobs.ts matrix).
         include: ${{ fromJSON(needs.changes.outputs.integration_matrix) }}
-    # Every third-party image in this workflow comes from ghcr.io, not Docker
-    # Hub, pinned by its upstream digest: ci-image-mirror.yml copies it there
-    # . These point the suites that pull their own images at it
-    # instead of their Docker Hub defaults; unused where no daemon runs.
+    # The images the suites pull on their own, pinned by digest. Each job that
+    # runs on a daemon gets Docker Hub names through mirror.gcr.io
+    # (.github/actions/registry-mirror); unused where no daemon runs.
     env:
-      BUN_TEST_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
-      DOCKER_BACKEND_TEST_HELPER_IMAGE: ghcr.io/jeongjaesoon/werft-ci/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
-      DOCKER_BACKEND_TEST_IMAGE: ghcr.io/jeongjaesoon/werft-ci/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
-      DOCKER_SLOT_TEST_IMAGE: ghcr.io/jeongjaesoon/werft-ci/docker@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c
-      EGRESS_CURL_TEST_IMAGE: ghcr.io/jeongjaesoon/werft-ci/curl@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
-      EGRESS_PROXY_TEST_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
-      EXECUTION_WORKSPACE_MIGRATION_IMAGE: ghcr.io/jeongjaesoon/werft-ci/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
-      LOCALSTACK_TEST_IMAGE: ghcr.io/jeongjaesoon/werft-ci/localstack@sha256:b279c01f4cfb8f985a482e4014cabc1e2697b9d7a6c8c8db2e40f4d9f93687c7
+      BUN_TEST_IMAGE: oven/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
+      DOCKER_BACKEND_TEST_HELPER_IMAGE: busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
+      DOCKER_BACKEND_TEST_IMAGE: busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
+      DOCKER_SLOT_TEST_IMAGE: docker@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c
+      EGRESS_CURL_TEST_IMAGE: curlimages/curl@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
+      EGRESS_PROXY_TEST_IMAGE: oven/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
+      EXECUTION_WORKSPACE_MIGRATION_IMAGE: busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
+      LOCALSTACK_TEST_IMAGE: localstack/localstack@sha256:b279c01f4cfb8f985a482e4014cabc1e2697b9d7a6c8c8db2e40f4d9f93687c7
       # What main had before this change. Whose migrations were tested with
       # whose is for the `migration-order` job.
       MIGRATION_ORDER_MAIN: HEAD^1
@@ -721,6 +725,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+      - uses: ./.github/actions/registry-mirror
       # Not `services:`, which the runner starts one by one before the first
       # step and polls on a 2·4·8s backoff (46s for api). From here the pulls
       # overlap each other and the install below; `wait` then probes every
@@ -729,8 +734,8 @@ jobs:
         env:
           POSTGRES: ${{ matrix.postgres }}
           LOCALSTACK: ${{ matrix.localstack }}
-          POSTGRES_SERVICE_IMAGE: ghcr.io/jeongjaesoon/werft-ci/postgres@sha256:a3b7f434b2dc57ce85a67e171163eb8ab1a1ebcb39d27484661f26b1dfbe30d6
-          LOCALSTACK_SERVICE_IMAGE: ghcr.io/jeongjaesoon/werft-ci/localstack@sha256:b279c01f4cfb8f985a482e4014cabc1e2697b9d7a6c8c8db2e40f4d9f93687c7
+          POSTGRES_SERVICE_IMAGE: postgres@sha256:a3b7f434b2dc57ce85a67e171163eb8ab1a1ebcb39d27484661f26b1dfbe30d6
+          LOCALSTACK_SERVICE_IMAGE: localstack/localstack@sha256:b279c01f4cfb8f985a482e4014cabc1e2697b9d7a6c8c8db2e40f4d9f93687c7
         run: .github/scripts/ci-services.sh start
       - uses: ./.github/actions/bun-setup
       - run: scripts/bun-install.sh --frozen-lockfile
@@ -1288,6 +1293,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/bun-setup
       - run: scripts/bun-install.sh --frozen-lockfile
+      - uses: ./.github/actions/registry-mirror
       - name: Project-quota filesystem
         run: |
           command -v mkfs.xfs >/dev/null || {
@@ -1306,8 +1312,10 @@ jobs:
             -e DOCKER_TLS_CERTDIR= \
             -v /mnt/xfs:/var/lib/docker \
             -v /tmp/apq:/sock \
-            ghcr.io/jeongjaesoon/werft-ci/docker@sha256:2a232a42256f70d78e3cc5d2b5d6b3276710a0de0596c145f627ecfae90282ac \
-            --host=unix:///sock/docker.sock
+            --add-host registry-1.docker.io:127.0.0.1 \
+            docker@sha256:2a232a42256f70d78e3cc5d2b5d6b3276710a0de0596c145f627ecfae90282ac \
+            --host=unix:///sock/docker.sock \
+            --registry-mirror=https://mirror.gcr.io
           for _ in $(seq 1 60); do
             docker exec apq docker version >/dev/null 2>&1 && break
             sleep 2
@@ -1319,14 +1327,14 @@ jobs:
           docker exec apq docker volume rm apq-probe
       # The scheduler runs the inode helper from the worker image.
       # Building all of that here would spend minutes on the SDK closure for
-      # one apt package, so this is the worker's own pinned base (from the
-      # mirror; tests/ci-images.test.ts holds it to the Dockerfile's digest)
+      # one apt package, so this is the worker's own pinned base
+      # (tests/ci-images.test.ts holds it to the Dockerfile's digest)
       # with the same xfsprogs and the same declared VOLUME; image-smoke.sh
       # checks the real worker image carries the tools.
       - name: Inode helper image on that daemon
         run: |
           printf '%s\n' \
-            "FROM ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18" \
+            "FROM oven/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18" \
             "RUN apt-get update && apt-get install -y --no-install-recommends xfsprogs && rm -rf /var/lib/apt/lists/*" \
             'VOLUME ["/workspace"]' \
             | docker exec -i apq docker build -q -t ap-inode-helper:ci -
@@ -1334,9 +1342,9 @@ jobs:
         env:
           DOCKER_BACKEND_TEST: "1"
           DOCKER_BACKEND_TEST_HELPER_IMAGE: ap-inode-helper:ci
-          DOCKER_BACKEND_TEST_IMAGE: ghcr.io/jeongjaesoon/werft-ci/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
+          DOCKER_BACKEND_TEST_IMAGE: busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
           DOCKER_HOST: unix:///tmp/apq/docker.sock
-          EXECUTION_WORKSPACE_MIGRATION_IMAGE: ghcr.io/jeongjaesoon/werft-ci/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
+          EXECUTION_WORKSPACE_MIGRATION_IMAGE: busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
         run: >-
           bun test
           packages/adapters/execution/local-docker/src/workspace.integration.test.ts
@@ -1347,7 +1355,8 @@ jobs:
         name: Nothing pulled from Docker Hub
         run: |
           .github/scripts/assert-no-docker-hub-images.sh docker
-          .github/scripts/assert-no-docker-hub-images.sh env DOCKER_HOST=unix:///tmp/apq/docker.sock docker
+          HUB_RESOLVE="docker exec apq getent hosts registry-1.docker.io" \
+            .github/scripts/assert-no-docker-hub-images.sh env DOCKER_HOST=unix:///tmp/apq/docker.sock docker
       # The daemon's own log is where a create that the suite could not
       # explain shows up. `|| true` because this step also runs when an
       # earlier one failed before the container existed.
@@ -1380,6 +1389,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/bun-setup
       - run: scripts/bun-install.sh --frozen-lockfile
+      - uses: ./.github/actions/registry-mirror
       - uses: ./.github/actions/image-cache
       - id: scenario
         name: Alpha path against the compose stack
@@ -1424,6 +1434,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/bun-setup
       - run: scripts/bun-install.sh --frozen-lockfile
+      - uses: ./.github/actions/registry-mirror
       - uses: ./.github/actions/image-cache
       - id: scenario
         name: Conformance suite against the compose stack
@@ -1480,6 +1491,7 @@ jobs:
           QUICKSTART: ${{ needs.changes.outputs.quickstart }}
         run: '[ "$PLAN" = success ] && [ "$QUICKSTART" = true ]'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/registry-mirror
       - uses: ./.github/actions/image-cache
       - id: guide
         name: ${{ matrix.guide }}
@@ -1635,6 +1647,7 @@ jobs:
           echo "${HELM_SHA256}  helm.tgz" | sha256sum -c -
           tar -xzf helm.tgz -C bin --strip-components=1 linux-amd64/helm
           echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+      - uses: ./.github/actions/registry-mirror
       - uses: ./.github/actions/image-cache
       - name: deploy/kind/smoke.sh
         env:
@@ -1643,16 +1656,15 @@ jobs:
           STATE_DIR: ${{ runner.temp }}/kind
           # crun as containerd's runtime: runc cannot make a user namespace
           # Pod's sandbox inside this runner's kind node.
-          KIND_NODE_IMAGE: ${{ inputs.runc_kind_node && 'ghcr.io/jeongjaesoon/werft-ci/kind-node@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5' || 'ghcr.io/jeongjaesoon/werft-ci/kind-node-crun@sha256:07ff41584c0ee5262ba908023202af860e8f23c21317a741e46af9f3f55947b3' }}
+          KIND_NODE_IMAGE: ${{ inputs.runc_kind_node && 'kindest/node@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5' || 'ghcr.io/jeongjaesoon/werft-ci/kind-node-crun@sha256:07ff41584c0ee5262ba908023202af860e8f23c21317a741e46af9f3f55947b3' }}
           SMOKE_USER_NAMESPACE: "1"
           SMOKE_PART: ${{ matrix.part }}
-          REGISTRY_IMAGE: ghcr.io/jeongjaesoon/werft-ci/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
-          BUN_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
-          BUILDKIT_SYNTAX: ghcr.io/jeongjaesoon/werft-ci/dockerfile@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
-          PROBE_IMAGE: ghcr.io/jeongjaesoon/werft-ci/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
-          K8S_BACKEND_TEST_IMAGE: ghcr.io/jeongjaesoon/werft-ci/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
-        # The stand-ins come from the same mirror as the bun base.
-        run: KIND_IMAGE_MIRROR="${BUN_IMAGE%/*}" deploy/kind/smoke.sh
+          REGISTRY_IMAGE: registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+          BUN_IMAGE: oven/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
+          BUILDKIT_SYNTAX: docker/dockerfile@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+          PROBE_IMAGE: busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
+          K8S_BACKEND_TEST_IMAGE: busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
+        run: deploy/kind/smoke.sh
       - if: '!cancelled()'
         name: Nothing pulled from Docker Hub
         run: .github/scripts/assert-no-docker-hub-images.sh docker
@@ -1675,6 +1687,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/bun-setup
       - run: scripts/bun-install.sh --frozen-lockfile
+      - uses: ./.github/actions/registry-mirror
       - uses: ./.github/actions/image-cache
       - name: Scenes against the compose stack
         env:
@@ -1712,6 +1725,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/bun-setup
       - run: scripts/bun-install.sh --frozen-lockfile
+      - uses: ./.github/actions/registry-mirror
       - uses: ./.github/actions/image-cache
       - name: Trace ingest against the compose stack
         env:
@@ -1857,9 +1871,10 @@ jobs:
       LOCALSTACK: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/registry-mirror
       - env:
-          POSTGRES_SERVICE_IMAGE: ghcr.io/jeongjaesoon/werft-ci/postgres@sha256:a3b7f434b2dc57ce85a67e171163eb8ab1a1ebcb39d27484661f26b1dfbe30d6
-          LOCALSTACK_SERVICE_IMAGE: ghcr.io/jeongjaesoon/werft-ci/localstack@sha256:b279c01f4cfb8f985a482e4014cabc1e2697b9d7a6c8c8db2e40f4d9f93687c7
+          POSTGRES_SERVICE_IMAGE: postgres@sha256:a3b7f434b2dc57ce85a67e171163eb8ab1a1ebcb39d27484661f26b1dfbe30d6
+          LOCALSTACK_SERVICE_IMAGE: localstack/localstack@sha256:b279c01f4cfb8f985a482e4014cabc1e2697b9d7a6c8c8db2e40f4d9f93687c7
         run: .github/scripts/ci-services.sh start
       - uses: ./.github/actions/bun-setup
       - run: scripts/bun-install.sh --frozen-lockfile

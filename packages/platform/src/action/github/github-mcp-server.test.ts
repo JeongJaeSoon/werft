@@ -16,6 +16,7 @@ import {
   type AgentError,
   agentError,
   agentErrorIdOf,
+  READS_ERROR_TYPE,
 } from "@werft-ai/contracts/agent-error";
 import { approvalInputHash } from "@werft-ai/runtime-core";
 import { REPLACEMENT } from "@werft-ai/system";
@@ -441,7 +442,11 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: { name, arguments: args },
+        params: {
+          name,
+          arguments: args,
+          _meta: { [READS_ERROR_TYPE]: true },
+        },
       },
       "req-1",
     );
@@ -712,7 +717,7 @@ describe("a session under the agent's settings", () => {
     });
     for (const h of [ceilingOff, under({ ceiling: GITHUB_CEILING_NONE })]) {
       expect(await errorOf(h)).toMatchObject({
-        code: "review_off",
+        code: "over_workspace_ceiling",
         who: expect.stringMatching(/^a workspace owner /),
         where: expect.stringContaining(
           "https://werft.example/settings/workspace/integrations/github (",
@@ -1044,7 +1049,11 @@ describe("tools/call", () => {
           jsonrpc: "2.0",
           id: 1,
           method: "tools/call",
-          params: { name: "list_repositories", arguments: {} },
+          params: {
+            name: "list_repositories",
+            arguments: {},
+            _meta: { [READS_ERROR_TYPE]: true },
+          },
         },
         "req-1",
       ),
@@ -1562,6 +1571,7 @@ describe("a session a routine opened", () => {
         payload(await h.call("merge_pull_request", { number: 7 })).body.error,
       ).toEqual({
         code: "merges_not_here",
+        type: "werft_rule",
         message: expect.stringMatching(
           /no setting changes that.*merge it on GitHub.*new session that does not go on from this one/,
         ),

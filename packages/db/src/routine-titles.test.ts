@@ -381,7 +381,6 @@ const READS: Record<string, (viewer: SessionViewer) => Promise<unknown>> = {
         workspaceId: ws,
         userId: viewer.userId as UserId,
         viewer,
-        all: false,
         ref: { by: "id", id },
       }),
     ),

@@ -15,9 +15,10 @@ const at = (days: number) =>
 const recorded = <T>(path: string) =>
   (DEMO_FIXTURES.responses[path] as { json: T }).json;
 
-const [seen, unseen] = recorded<ListHiddenConversationsResponse>(
+const [listed, unseen] = recorded<ListHiddenConversationsResponse>(
   `${LIST}?limit=100`,
 ).items as [HiddenConversationView, HiddenConversationView];
+const seen: HiddenConversationView = { ...listed, deletable: true };
 const me = recorded<AuthMeResponse>("/v1/auth/me");
 
 export const HIDDEN = seen.id;
@@ -35,28 +36,16 @@ const booked: HiddenConversationView = {
   restorable: false,
 };
 
-/** What an owner who proves it is them by a password reads. */
+const preview = (name: string) =>
+  `/v1/workspace/conversation-hiding-preview?conversation=${name}`;
+
 export const hiddenConversations = (): Record<string, unknown> => ({
   "/v1/auth/me": {
     ...me,
     permissions: [...me.permissions, "conversation.delete"],
   },
-  "/v1/auth/me/login-methods": {
-    methods: [
-      {
-        id: "00000000-0000-4000-8000-00c000000002",
-        kind: "password",
-        provider: null,
-        issuer: null,
-        email_at_link: null,
-        created_at: at(-90),
-        last_login_at: null,
-        usable: true,
-      },
-    ],
-    linkable: [],
-    can_change: true,
-  },
+  [preview(HIDDEN)]: { state: "hidden", hidden_id: HIDDEN },
+  [preview(UNSEEN)]: { state: "shown", conversation: null },
   [`${LIST}?limit=100`]: { items: [seen, unseen, booked], next_cursor: null },
   ...Object.fromEntries(
     [seen, unseen, booked].map((row) => [`${LIST}/${row.id}`, row]),

@@ -102,18 +102,48 @@ test("a request of no attempt's, and an API that is slow, still get their answer
   expect(kept).toEqual([]);
 });
 
-test("a site that is down or has no address is not told as something Werft stopped", () => {
+const fill = { host: "a.example" };
+
+test("an address not reached is kept, and what another service answered is not", () => {
   const { tell } = api();
   const say = (error: ReturnType<typeof agentError>) =>
     tell()(SESSION_TOKEN, [{ error, names: ["a.example"] }]);
-  const fill = { host: "a.example" };
-  expect(say(agentError("ADDRESS_NOT_RESOLVED", { fill }))).toBeUndefined();
-  expect(say(agentError("ADDRESS_NOT_CONNECTED", { fill }))).toBeUndefined();
-  expect(say(agentError("ADDRESS_UNREACHED", { fill }))).toBeUndefined();
-  // A code of a newer API's is one it made.
-  expect(
-    say({ code: "of_later", message: "No.", next: "stop" }),
-  ).toBeInstanceOf(Promise);
+  for (const error of [
+    agentError("ADDRESS_NOT_RESOLVED", { fill }),
+    agentError("ADDRESS_NOT_CONNECTED", { fill }),
+    agentError("ADDRESS_CERTIFICATE_UNVERIFIED", { fill }),
+    agentError("ADDRESS_UNREACHED", { fill }),
+    // A code of a newer API's is one it made.
+    { code: "of_later", message: "No.", next: "stop" } as const,
+  ]) {
+    expect(say(error)).toBeInstanceOf(Promise);
+  }
+  expect(say(agentError("MCP_ACCOUNT_REFUSED"))).toBeUndefined();
+});
+
+test("an address reached after all is reported once, after the report of not reaching it", async () => {
+  const { kept, tell } = api(20);
+  const say = tell(5_000);
+  const error = agentError("ADDRESS_NOT_CONNECTED", { fill });
+  expect(say.reached?.(SESSION_TOKEN, "a.example")).toBeUndefined();
+  void say(SESSION_TOKEN, [{ error, names: ["a.example"] }]);
+  expect(say.reached?.(SESSION_TOKEN, "b.example")).toBeUndefined();
+  expect(say.reached?.(mint("egressTraceId"), "a.example")).toBeUndefined();
+  await say.reached?.(SESSION_TOKEN, "a.example");
+  expect(kept as unknown[]).toEqual([
+    { token: SESSION_TOKEN, told: [{ error, names: ["a.example"] }] },
+    { token: SESSION_TOKEN, told: [], reached: ["a.example"] },
+  ]);
+  expect(say.reached?.(SESSION_TOKEN, "a.example")).toBeUndefined();
+});
+
+test("a blocked address stays kept when it is opened and reached", async () => {
+  const { kept, tell } = api();
+  const say = tell(5_000);
+  const error = agentError("ADDRESS_NOT_ALLOWED", { fill });
+  await say(SESSION_TOKEN, [{ error, names: ["a.example"] }]);
+  expect(say.reached?.(SESSION_TOKEN, "a.example")).toBeUndefined();
+  expect(kept).toHaveLength(1);
 });
 
 test("the same thing asked for many times over at once is one report", async () => {

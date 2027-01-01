@@ -177,12 +177,12 @@ describe("a server that asks before it runs a call", () => {
 
   test("a refusal declines, and the model is told whose word it was and to go on without it", async () => {
     const { call, fake } = await google(() => ({
-      refused: agentError("REQUEST_DENIED", { fill: { how: "" } }),
+      refused: agentError("REQUEST_DENIED"),
     }));
     const result = await call("create_file", { title: "a" });
     expect(result.isError).toBe(true);
     const text = JSON.stringify(result.content);
-    expect(text).toContain("The user denied this request.");
+    expect(text).toContain("A person was asked to approve this and said no");
     expect(text).toContain("Do not make this call again");
     expect(text).toContain("Go on with the rest of the task");
     expect(outcomes(fake)).toEqual(["refused", "asked", "declined"]);
@@ -211,7 +211,7 @@ describe("a server that asks before it runs a call", () => {
 
   test("a person's no stands with a server whose work can be a file", async () => {
     const { call } = await google(
-      () => ({ refused: agentError("REQUEST_DENIED", { fill: { how: "" } }) }),
+      () => ({ refused: agentError("REQUEST_DENIED") }),
       { fileInstead: true },
     );
     const { content } = await call("create_file", { title: "a" });

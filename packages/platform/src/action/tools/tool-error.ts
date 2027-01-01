@@ -52,13 +52,13 @@ export const switchOffError = (
   place: AgentPlace,
   id?: string,
 ): AgentError =>
-  agentError(SWITCH_OFF[feature], {
-    place,
-    id,
-    ...(offIn === "agent"
-      ? {}
-      : { who: "workspace_owner", where: "workspace_github" }),
-  });
+  agentError(
+    offIn === "agent" ? SWITCH_OFF[feature] : "OVER_WORKSPACE_CEILING",
+    {
+      place,
+      id,
+    },
+  );
 
 /** A call that read, by what the forge adapter names it: nothing was changed. */
 const READS = /\b(read|lookup|comparison)$/;

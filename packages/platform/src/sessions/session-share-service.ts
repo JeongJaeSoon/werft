@@ -111,7 +111,8 @@ export function createSessionShareService(deps: {
         kind: "session",
         id: sessionId,
       });
-      const share = await store.get(caller.ownerId, sessionId);
+      const { viewer } = await viewerFor(authorization, caller);
+      const share = await store.get(caller.ownerId, sessionId, viewer);
       if (!share) throw NOT_FOUND();
       const { audience_teams, ...view } = shareView(share);
       // A key reads no team's name: it is told the ids alone.
@@ -155,7 +156,9 @@ export function createSessionShareService(deps: {
         );
       }
       const receiptId = newId();
+      const { viewer } = await viewerFor(authorization, caller);
       const result = await store.set({
+        viewer,
         principal: caller,
         ownerId: caller.ownerId,
         workspaceId,

@@ -161,6 +161,7 @@ curl -sS -w '\n' "$API/readyz"
 | 칸 | 담는 것 |
 | --- | --- |
 | `code`, `category`, `retryable` | Werft가 정한 오류 코드, 그 분류, 그대로 다시 하면 될 수 있는지. 같은 코드가 API의 턴 `error_code`, 트레이스의 `error.type`, 메트릭 `werft_turns_failed_total`에 나온다 |
+| `type` | 까닭의 종류. 에이전트가 받는 오류의 `type`과 같다. 예: `werft_setting`, `network_error` |
 | `kind`, `message` | 오류의 종류와 원래 문장 |
 | `source`, `source_code` | 실패한 바깥 서비스와 그쪽이 붙인 이름. 예: `ECONNREFUSED`, `not_in_channel` |
 | `causes` | 앞의 원인. 가까운 것부터 다섯까지 |

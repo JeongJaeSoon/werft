@@ -4,8 +4,19 @@ import {
   type StatusAddress,
   type StatusApproval,
   type StatusSession,
+  UNREACHED_CODES,
 } from "@werft-ai/platform";
-import { and, asc, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  not,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { turnPlacesWithoutChannels } from "../access-control/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -26,7 +37,7 @@ import { answerable, takesAnswers } from "./pending-status.ts";
 
 // What a session's agent reads of the session's own standing.
 
-/** As many as one answer is made from. */
+/** As many of a kind as one answer is made from. */
 const LATEST = 20;
 
 async function toldWhere(db: Database, sessionId: string, which?: SQL) {
@@ -41,6 +52,21 @@ async function toldWhere(db: Database, sessionId: string, which?: SQL) {
     names,
     at,
   }));
+}
+
+/**
+ * The newest first. An address not reached is read apart from the rest, so
+ * many of one leave none of the other out.
+ */
+async function toldLately(db: Database, sessionId: string) {
+  const unreached = inArray(sql`${toldErrors.error} ->> 'code'`, [
+    ...UNREACHED_CODES,
+  ]);
+  const read = await Promise.all([
+    toldWhere(db, sessionId, not(unreached)),
+    toldWhere(db, sessionId, unreached),
+  ]);
+  return read.flat().sort((a, b) => b.at.getTime() - a.at.getTime());
 }
 
 /** The one of them the agent was given this `id` of. */
@@ -191,7 +217,7 @@ export const sessionStatusReads = (
   sources: Parameters<typeof sourceKept>[0],
 ) => ({
   /** The latest things stopped in the session, the newest first. */
-  told: (sessionId: string) => toldWhere(db, sessionId),
+  told: (sessionId: string) => toldLately(db, sessionId),
   toldById: (sessionId: string, id: string) => toldById(db, sessionId, id),
   deniedPorts: (sessionId: string, hosts: readonly string[]) =>
     deniedPorts(db, sessionId, hosts),

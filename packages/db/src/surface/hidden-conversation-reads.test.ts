@@ -39,6 +39,7 @@ import {
   HIDING_TEAM,
   type HidingTopic,
   type HidingWorld,
+  hiddenBy,
   hidingThread,
   hidingWorld,
   viewerIn,
@@ -49,7 +50,6 @@ import { armedWait } from "../testing/waits.ts";
 import { createPostgresUsageReader } from "../usage/usage-reader.ts";
 import { createPostgresWaitListStore } from "../waits/wait-list.ts";
 import { createPostgresBoundReplyStore } from "./bound-replies.ts";
-import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 import { createPostgresJudgmentReviewStore } from "./judgment-review.ts";
 import { createPostgresScheduledWork } from "./scheduled-work.ts";
 import { createPostgresShadowDayResultStore } from "./shadow-day-results.ts";
@@ -369,13 +369,7 @@ describe("a thread an owner hid", () => {
     for (const read of Object.keys(READS)) {
       before.set(read, await showing(marks, read));
     }
-    const done = await createPostgresConversationHiding(db, "disabled").hide({
-      ...actIn(world, world.admin),
-      ref: { by: "id", id: hidden.sessionId },
-      reason: "sensitive",
-      keep: [],
-    });
-    if (done.outcome !== "hidden") throw new Error(done.outcome);
+    await hiddenBy(db, world, world.admin, hidden.sessionId);
   }, 120_000);
   afterAll(() => client.close());
 

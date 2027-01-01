@@ -634,9 +634,8 @@ export type ToolAdmission =
 const leasedAdmission: ToolAdmission = {
   allowed: false,
   message: agentErrorJson(
-    agentError("CALL_NOT_RUN", {
+    agentError("CALL_NOT_STARTED", {
       fill: { why: "The session is being saved, and no tool starts meanwhile" },
-      next: "retry_later",
     }),
   ),
 };

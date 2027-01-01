@@ -12,13 +12,14 @@ import {
 import * as schema from "@werft-ai/db";
 import {
   actIn,
+  deletedBy,
   HIDING_CHANNEL,
   type HidingTopic,
   type HidingWorld,
+  hiddenBy,
   hidingThread,
   hidingWorld,
 } from "@werft-ai/db/testing/hiding";
-import { idOf } from "@werft-ai/db/testing/people";
 import { seedSessionCleanup } from "@werft-ai/db/testing/session-cleanups";
 import {
   SURFACE_POST_REMOVAL_KEPT_DAYS,
@@ -199,37 +200,12 @@ async function unused() {
   expect(await purgeSessions()).toBe("purged");
 }
 
-const hiding = () => schema.createPostgresConversationHiding(db, "disabled");
-
-async function hide() {
-  const done = await hiding().hide({
-    ...actIn(world, world.primaryOwner),
-    ref: { by: "id", id: topic.sessionId },
-    reason: "sensitive",
-    keep: [],
-  });
-  if (done.outcome !== "hidden") throw new Error(done.outcome);
-  return done.hiddenId;
-}
+const hide = () => hiddenBy(db, world, world.primaryOwner, topic.sessionId);
 
 /** The hidden conversation is deleted by the primary owner, its days over. */
 async function deletedForGood() {
-  const hiddenId = await hide();
-  const [user] = await run(
-    "SELECT password_hash FROM users WHERE id = $1",
-    idOf(world.primaryOwner),
-  );
-  const booked = await hiding().scheduleDeletion({
-    ...actIn(world, world.primaryOwner),
-    hiddenId,
-    reason: "personal_data",
-    sessionCount: 1,
-    proof: {
-      kind: "password",
-      passwordHash: String(user?.password_hash ?? ""),
-    },
-  });
-  expect(booked).toEqual({ outcome: "done" });
+  await hide();
+  await deletedBy(db, world, world.primaryOwner, topic.sessionId);
   await run(
     "UPDATE hidden_conversations SET delete_after = now() - interval '1 minute'",
   );
@@ -502,11 +478,11 @@ test("while the conversation is only hidden its notices stay, and so they do onc
   const hiddenId = await hide();
   expect(await pass()).toEqual([]);
   expect(
-    await hiding().restore({
+    await schema.createPostgresConversationHiding(db, "disabled").restore({
       ...actIn(world, world.primaryOwner),
       hiddenId,
     }),
-  ).toMatchObject({ outcome: "done" });
+  ).toEqual({ outcome: "done" });
   expect(await pass()).toEqual([]);
   expect(await rows()).toEqual(before);
   await unused();

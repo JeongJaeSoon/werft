@@ -1,4 +1,4 @@
-/** Why an owner hides a conversation, as one is chosen. */
+/** Why a conversation was hidden, on rows kept from when one was chosen. */
 export const CONVERSATION_HIDE_REASON_VALUES = [
   "sensitive",
   "mistake",

@@ -119,29 +119,34 @@ export function stoppedThreads(
   const rests = async (worker: Running, how: Rest) =>
     (await toRest(worker, how))(at().db);
 
+  const agentOf = async (sessionId: string) => {
+    const [found] = rowsOf<{ id: string }>(
+      await at().db.execute(sql`
+        SELECT r.agent_id AS id FROM sessions s
+        JOIN agent_releases r ON r.id = s.agent_release_id
+        WHERE s.id = ${sessionId}::uuid`),
+    );
+    if (found === undefined) throw new Error("no agent");
+    return found.id;
+  };
+
   /** A session at work in a thread of the agent's channel. */
   async function inThread() {
     const { db, owner } = at();
     const worker = await work.running();
-    const [found] = rowsOf<{ id: string }>(
-      await db.execute(sql`
-        SELECT r.agent_id AS id FROM sessions s
-        JOIN agent_releases r ON r.id = s.agent_release_id
-        WHERE s.id = ${worker.sessionId}::uuid`),
-    );
-    if (found === undefined) throw new Error("no agent");
+    const agentId = await agentOf(worker.sessionId);
     const { id: conversationId } = await createPostgresConversationStore(
       db,
     ).findOrCreateConversation({
       kind: "channel",
       workspaceId: owner.ownerId,
-      agentId: found.id,
+      agentId,
       teamId: FOLLOW_UP_TEAM,
       channelId: FOLLOW_UP_CHANNEL,
     });
     const world: FollowUpWorld = {
       workspaceId: owner.ownerId,
-      agentId: found.id,
+      agentId,
       conversationId,
     };
     const { installationId } = await followUpPlace(db, world, {
@@ -233,18 +238,25 @@ export function stoppedThreads(
     return { state, endReason, workStopped };
   };
 
-  /** The owner hides the session's conversation. */
-  const hides = async (sessionId: string) => {
+  /**
+   * The owner, who may use every agent and is in the private channels
+   * `presentIn`, hides the session's conversation.
+   */
+  const hides = async (
+    sessionId: string,
+    presentIn: readonly string[] = [],
+  ) => {
     const { db, owner } = at();
+    const agentId = await agentOf(sessionId);
+    const act = actIn({ workspaceId: owner.ownerId, agentId }, owner);
     const { outcome } = await createPostgresConversationHiding(
       db,
       "disabled",
     ).hide({
-      ...actIn({ workspaceId: owner.ownerId } as never, owner),
+      ...act,
+      viewer: { ...act.viewer, privateChannels: presentIn },
       ref: { by: "id", id: sessionId },
-      reason: "sensitive",
-      keep: [],
-    } as never);
+    });
     if (outcome !== "hidden") throw new Error(outcome);
   };
 

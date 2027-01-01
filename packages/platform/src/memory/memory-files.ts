@@ -1,11 +1,13 @@
 import {
   type AgentId,
+  type ConversationMemoryFile,
   type DeleteMemoryFileLinesRequest,
   type DeleteMemoryFileLinesResponse,
   type DeleteMemoryFilesRequest,
   type DeleteMemoryFilesResponse,
   type EditMemoryFileRequest,
   type EditMemoryFileResponse,
+  type ListConversationMemoryResponse,
   type ListMemoryFilesQuery,
   type ListMemoryFilesResponse,
   type ListMemoryUnplacedFilesResponse,
@@ -82,6 +84,19 @@ export interface MemoryFileStore {
     reader: MemoryFileReader,
     documentId: MemoryDocumentId,
   ): Promise<MemoryUnplacedFileResponse | null>;
+  /** The agents the sessions ran for. */
+  agentsOf(
+    workspaceId: string,
+    sessionIds: readonly string[],
+  ): Promise<string[]>;
+  /**
+   * The files one of the sessions wrote or changed, in a folder or none, but
+   * the index an agent wrote: every conversation did.
+   */
+  writtenIn(
+    reader: MemoryFileReader,
+    sessionIds: readonly string[],
+  ): Promise<ConversationMemoryFile[]>;
   /** The text of the revision shown is the file's no more once `edit` is done. */
   edit(
     reader: MemoryFileReader,
@@ -292,6 +307,35 @@ export function createMemoryFileService(deps: {
       agentId: string,
     ): Promise<ListMemoryUnplacedFilesResponse> {
       return { files: await store.unplaced(await readerOf(caller, agentId)) };
+    },
+
+    /**
+     * What the conversation's sessions wrote, of any agent. A conversation the
+     * caller may not see, and an agent they may not use, add nothing and say
+     * nothing.
+     */
+    async listConversationMemory(
+      caller: Caller,
+      conversation: string,
+    ): Promise<ListConversationMemoryResponse> {
+      const sessionIds = await deps.readers.sessionsSeen(caller, conversation);
+      const files: ConversationMemoryFile[] = [];
+      for (const agentId of await store.agentsOf(caller.ownerId, sessionIds)) {
+        const reader = await readerOf(caller, agentId).catch((error) => {
+          if (
+            error instanceof SessionServiceError &&
+            (error.code === "FORBIDDEN" || error.code === "NOT_FOUND")
+          ) {
+            return null;
+          }
+          throw error;
+        });
+        if (reader !== null) {
+          files.push(...(await store.writtenIn(reader, sessionIds)));
+        }
+      }
+      files.sort((a, b) => b.written_at.localeCompare(a.written_at));
+      return { files, may_be_incomplete: true };
     },
 
     async getMemoryUnplacedFile(
