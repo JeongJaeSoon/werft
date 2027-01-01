@@ -1340,7 +1340,6 @@ test("each job behind integration-domain sets its own condition, so a skipped do
     "check",
     "ci-budget",
     "integration",
-    "select-observe",
   ]);
   for (const [, job] of behind) {
     expect(job.if).toMatch(/^(always\(\)|!cancelled\(\))/);

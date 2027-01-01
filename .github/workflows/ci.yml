@@ -163,12 +163,6 @@ jobs:
       - if: steps.plan.outputs.files != ''
         name: Domains narrowed to the files the changes reach
         run: "true"
-      # A pull request that runs every domain for a CI file or a root config:
-      # what the reach selection gives the rest of its changes (ci-plan.sh
-      # `observed`), only shown.
-      - if: steps.plan.outputs.observed != ''
-        name: Observed domains ${{ steps.plan.outputs.observed }}
-        run: "true"
       # Conformance, e2e, quickstart and workspace-quota run before a release:
       # on the main push that adds a CHANGELOG `## vX.Y.Z` (images.yml and
       # release-auto.sh require these results on that commit). If release
@@ -813,8 +807,8 @@ jobs:
       - if: '!cancelled()'
         name: No temporary folder left by the tests
         run: bun .github/scripts/temp-left.ts after "$RUNNER_TEMP/temp-before.json"
-      # select-observe counts the files a job failed from this report; a
-      # failed job never reaches `verify`. The attempt is in the name, which
+      # ci-budget and shard-weights.ts read this report; a failed job never
+      # reaches `verify`. The attempt is in the name, which
       # must differ in a re-run of the same run. An upload that fails must not
       # change the required check this job feeds.
       - if: '!cancelled()'
@@ -972,69 +966,6 @@ jobs:
         run: |
           echo "::error::workflow was cancelled"
           exit 1
-
-  # Observation of choosing integration test files by what each reaches
-  # (select-observe.ts), not by whole domain. A pull request runs the domains
-  # that hold such a file, every file of each; this lists the files the new
-  # rule would run and counts the failed ones it would have left out, in the
-  # job summary and an artifact, and warns of a lost report and of jobs whose
-  # tests did not run. No gate waits for it and it never fails the run: a red
-  # run is one ci-reuse.sh cannot reuse on main.
-  select-observe:
-    needs: [changes, integration-domain, e2e]
-    if: >-
-      !cancelled()
-      && github.event_name == 'pull_request'
-      && needs.changes.outputs.tests == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
-      - uses: ./.github/actions/bun-setup
-      - run: scripts/bun-install.sh --frozen-lockfile
-      # The changed code paths, read as the plan read them.
-      - id: plan
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PLAN_DOMAINS: "true"
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-        run: bash .github/scripts/ci-plan.sh
-      - continue-on-error: true
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          pattern: junit-*
-          path: junit
-      - continue-on-error: true
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          pattern: e2e-record-*
-          path: e2e
-      - name: Count the failed files the new rule would have left out
-        if: '!cancelled()'
-        env:
-          DOMAINS: ${{ steps.plan.outputs.domains }}
-          PLAN_FILES: ${{ steps.plan.outputs.files }}
-          INTEGRATION: ${{ needs.integration-domain.result }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: >-
-          bun .github/scripts/select-observe.ts observe
-          --paths "$RUNNER_TEMP/ci-code-paths" --domains "$DOMAINS"
-          --junit junit --e2e e2e --out select-observe.json
-          --integration "$INTEGRATION"
-      - if: '!cancelled()'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: select-observe-${{ github.run_attempt }}
-          path: select-observe.json
-          if-no-files-found: ignore
-          retention-days: 30
 
   # The run against .github/ci-budgets.yml: a warning and a summary row for
   # each file, shard or job over its budget, and the pull request's time to
