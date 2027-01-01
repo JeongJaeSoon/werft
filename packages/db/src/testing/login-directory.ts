@@ -59,14 +59,19 @@ export async function directory(
   });
   let company = "C-1";
   /** An administrator of the company gives the consent, for Google. */
-  const connect = (companyId: string) => {
+  const connect = async (companyId: string) => {
     company = companyId;
+    // Whoever is the primary owner by now, which may no longer be `by`.
+    const [workspace] = await db
+      .select({ primary: workspaces.primaryOwnerUserId })
+      .from(workspaces)
+      .where(eq(workspaces.id, by.ownerId));
     return admin.connectGoogle({
       providerId,
       accountEmail: "admin@example.invalid",
       companyId,
       refreshToken: randomBytes(18).toString("base64url"),
-      audit: audit(),
+      audit: { ...audit(), userId: workspace?.primary ?? idOf(by) },
     });
   };
   if (kind === "scim") {
