@@ -430,7 +430,7 @@ function Held({
         aria-hidden="true"
         className="mt-0.5 size-4 shrink-0 text-muted-foreground"
       />
-      <div className="flex min-w-0 flex-col gap-0.5">
+      <div className="flex min-w-0 flex-col gap-1">
         <Text as="span" weight={strong ? "medium" : undefined}>
           {title}
         </Text>

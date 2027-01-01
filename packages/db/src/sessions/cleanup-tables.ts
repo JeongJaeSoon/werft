@@ -55,6 +55,9 @@ export const SESSION_TABLES_ON_PURGE = {
   conversation_topics: "keep",
   conversation_turn_sessions: "keep",
   executions: "purge",
+  // Which comments on GitHub called it: who wrote them and their numbers, no
+  // text. The row is what keeps one from being taken for a new call.
+  github_mentions: "keep",
   // Which pull requests were its work: numbers and times, like its links.
   github_work: "keep",
   github_workflow_dispatches: "keep",

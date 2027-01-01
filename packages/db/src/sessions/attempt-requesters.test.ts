@@ -128,6 +128,18 @@ const ranForPerson = (root: Root) => ({
     root: rootOf(root),
   },
 });
+/** A turn a comment on GitHub asked for, on the permission of `root`. */
+const mentioned = (root: Root) => {
+  const mention_id = randomUUID();
+  return {
+    ...agentsOwn(),
+    requesterAuth: {
+      method: "github_mention",
+      mention_id,
+      root: { ...rootOf(root), mention_id },
+    },
+  };
+};
 /** A turn a push's decision started, carrying on the request of `root`. */
 const pushDecided = (root?: Root) => ({
   ...agentsOwn(),
@@ -603,6 +615,7 @@ describe("a turn no person started, on a new attempt", () => {
     wait: () => woken(person("member")),
     follow_up: () => cameBack(person("member")),
     person_routine: () => ranForPerson(person("member")),
+    github_mention: () => mentioned(person("member")),
   };
 
   test("no method that carries a request on is left out here", () => {

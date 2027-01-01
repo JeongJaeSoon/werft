@@ -84,32 +84,6 @@ export function onAnothersKey(
   return userId === null || (owner ?? actor?.actor_user_id) !== userId;
 }
 
-/** Whether the receipt names an API connection of the whole workspace, no agent's. */
-export function namesWorkspaceConnection(receipt: ReceiptRead): boolean {
-  const { target_ref: target } = receipt;
-  const row = agentRefsRowOf(receipt);
-  const result = (receipt.result ?? {}) as Record<string, unknown>;
-  return (
-    row?.names !== undefined &&
-    "resource" in target &&
-    target.resource.kind === "workspace" &&
-    !row.agents?.some((field) => typeof valueAt(result, field) === "string")
-  );
-}
-
-/** The receipt without what its table row's `names` hold. */
-export function withoutNames(receipt: ReceiptRead): ReceiptRead {
-  const { result } = receipt;
-  if (typeof result !== "object" || result === null || Array.isArray(result)) {
-    return receipt;
-  }
-  const shown: Record<string, unknown> = { ...result };
-  for (const name of agentRefsRowOf(receipt)?.names ?? []) {
-    if (name in shown) shown[name] = null;
-  }
-  return { ...receipt, result: shown };
-}
-
 const ON_AGENT = { target: "agent" } as const;
 // What the GitHub gate writes on a session: the agent and the release it ran.
 const GATE = {
@@ -284,6 +258,10 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     rerun_workflow: GATE,
     review_pull_request: GATE,
     merge_pull_request: GATE,
+    // On the session a comment on GitHub went to; on the agent it called, or
+    // the workspace, where it went to none.
+    github_mention: { target: "agent", agents: ["agent_id"] },
+    answer_comment: { agents: ["agent_id"] },
     // On a session or a conversation.
     arm_wait: { agents: ["agent_id"] },
     hand_off_work: { agents: ["agent_id", "receiver_agent_id"] },

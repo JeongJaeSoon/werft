@@ -1,6 +1,7 @@
 /** A person's own assistant: the talk with it, its routines and what it remembers. */
 export const assistantKo = {
   "assistant.mine": "내 비서",
+  "assistant.short": "내 비서",
   "assistant.name": "비서",
   "assistant.about": "내 계정으로 내 일을 돕습니다",
   "assistant.tabs": "내 비서의 탭",
@@ -54,8 +55,6 @@ export const assistantKo = {
   "assistant.routines.pausedWhy.misses": "이어서 돌지 못해 스스로 멈췄습니다.",
   "assistant.routines.pausedWhy.unable":
     "정해진 시각에 비서를 쓸 수 없어 멈췄습니다.",
-  "assistant.aboutPhone": "내 계정으로 내 일을 돕습니다 · 나만 봅니다",
-  "assistant.listed": "사람마다 자기 일을 맡깁니다",
   "assistant.state.off": "켜지 않음",
   "assistant.state.notReady": "설정을 적용하지 못함",
   "assistant.settings": "비서 설정",
@@ -91,6 +90,7 @@ export const assistantKo = {
 
 export const assistantEn: Record<keyof typeof assistantKo, string> = {
   "assistant.mine": "My assistant",
+  "assistant.short": "Assistant",
   "assistant.name": "Assistant",
   "assistant.about": "Helps with your work, using your accounts",
   "assistant.tabs": "My assistant's tabs",
@@ -145,9 +145,6 @@ export const assistantEn: Record<keyof typeof assistantKo, string> = {
     "It stopped itself after it couldn't run several times in a row.",
   "assistant.routines.pausedWhy.unable":
     "Stopped because you couldn't use the assistant when its time came.",
-  "assistant.aboutPhone":
-    "Helps with your work, using your accounts · Only you see it",
-  "assistant.listed": "Each person gives it their own work",
   "assistant.state.off": "Not turned on",
   "assistant.state.notReady": "Settings not applied",
   "assistant.settings": "Assistant settings",
@@ -185,6 +182,7 @@ export const assistantEn: Record<keyof typeof assistantKo, string> = {
 
 export const assistantJa: Record<keyof typeof assistantKo, string> = {
   "assistant.mine": "マイアシスタント",
+  "assistant.short": "アシスタント",
   "assistant.name": "アシスタント",
   "assistant.about": "自分のアカウントで自分の仕事を手伝います",
   "assistant.tabs": "マイアシスタントのタブ",
@@ -239,9 +237,6 @@ export const assistantJa: Record<keyof typeof assistantKo, string> = {
     "続けて動けなかったため、自動で停止しました。",
   "assistant.routines.pausedWhy.unable":
     "決まった時刻にアシスタントを使えなかったため、停止しました。",
-  "assistant.aboutPhone":
-    "自分のアカウントで自分の仕事を手伝います · 自分だけに表示されます",
-  "assistant.listed": "一人ひとりが自分の仕事を任せます",
   "assistant.state.off": "オンにしていません",
   "assistant.state.notReady": "設定を適用できませんでした",
   "assistant.settings": "アシスタントの設定",

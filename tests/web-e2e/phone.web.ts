@@ -14,7 +14,11 @@ import {
   hiddenConversations,
   UNSEEN,
 } from "./hidden-fixture.ts";
-import { type PhoneFault, phoneFaults } from "./phone-measure.ts";
+import {
+  offPhoneFrame,
+  type PhoneFault,
+  phoneFaults,
+} from "./phone-measure.ts";
 
 /*
  * The console held in a hand: every screen measured at 390 and 360 wide in
@@ -30,6 +34,7 @@ const PERSON = "00000000-0000-4000-8000-000100000003";
 const EVENT = "00000000-0000-4000-8000-00a000000001";
 const DOCUMENT = "00000000-0000-4000-8000-00a000000002";
 const ROLE = "00000000-0000-4000-8000-00a000000003";
+const ROUTINE = "00000000-0000-4000-8000-001300000001";
 const APP = "A0EXAMPLE01";
 const AT = "2026-12-02T00:00:00.000Z";
 const PAGES_AT_ONCE = 8;
@@ -65,6 +70,22 @@ function withOneOfEach(): typeof DEMO_FIXTURES {
     last_started: null,
     last_approved: null,
   };
+  const { items } = (
+    DEMO_FIXTURES.responses[`${agentAt}/routines`] as {
+      json: { items: readonly { readonly id: string }[] };
+    }
+  ).json;
+  const ran = {
+    scheduled_at: AT,
+    state: "ended",
+    reason: null,
+    missed_count: 0,
+    session_id: SESSION.slice("/sessions/".length),
+    tokens_used: 48_210,
+    cost_usd: "0.42",
+    ended_at: AT,
+    github_write_blocked_at: null,
+  };
   return {
     ...DEMO_FIXTURES,
     responses: {
@@ -98,6 +119,15 @@ function withOneOfEach(): typeof DEMO_FIXTURES {
             deactivated_at: AT,
           },
         ],
+      }),
+      [`/v1/routines/${ROUTINE}`]: answer({
+        routine: items.find(({ id }) => id === ROUTINE),
+        people: [],
+        runs: [
+          { ...ran, id: "ran" },
+          { ...ran, id: "failed", state: "failed", reason: "budget_exceeded" },
+        ],
+        next_cursor: null,
       }),
       [`${agentAt}/memory/held`]: answer({ items: [held], next_cursor: null }),
       [`${agentAt}/memory/held/${DOCUMENT}/2`]: answer({
@@ -184,6 +214,11 @@ function withOneOfEach(): typeof DEMO_FIXTURES {
 }
 
 const agentTab = (tab: string) => `/agents/${AGENT}?tab=${tab}`;
+/** Lists whose rows say all of it: why an address needs care, and what was asked of one. */
+const TALL_ROWS = new Set([
+  agentTab("network"),
+  agentTab("secrets#con-secret-log"),
+]);
 const settings = (screen: string) => `/settings/workspace/${screen}`;
 const SESSION = "/sessions/3bb67940-0000-4000-8000-000000000000";
 
@@ -198,7 +233,6 @@ const SCREENS = [
   "/sessions/3cf2e832-0000-4000-8000-000000000000",
   SESSION,
   "/my-sessions",
-  "/dm",
   `/dm/${AGENT}`,
   `/dm/${AGENT}?threads=true`,
   "/more",
@@ -236,6 +270,7 @@ const SCREENS = [
   "/agents/new",
   "/agents/ownerless",
   "/agents/slack-approvals",
+  `/agents/${AGENT}/routines/${ROUTINE}`,
   "/sessions/cleanups",
   "/sessions/hidden",
   ...[
@@ -265,7 +300,6 @@ const PAGES: Readonly<Record<string, string>> = {
     "/inbox?request=3e2f5724-0000-4000-8000-000000000000%3Areq-4",
   "one of my sessions":
     "/my-sessions?session=3bb67940-0000-4000-8000-000000000000",
-  "an agent": `/dm?agent=${AGENT}`,
   "a team": `/teams?team=${TEAM}`,
   "an audit record": `/audit-log?event=decision:${EVENT}`,
   "a session's facts": `${SESSION}?panel=open`,
@@ -451,13 +485,98 @@ describe("on a phone", () => {
       await acrossPages(SCREENS, locale, async (page, path) => {
         await page.setViewportSize({ width: 390, height: 844 });
         await go(page, path);
-        wrong.push(...lines(`${path} 390`, await phoneFaults(page)));
-        await page.setViewportSize({ width: 360, height: 844 });
-        await settled(page);
-        wrong.push(...lines(`${path} 360`, await phoneFaults(page)));
+        for (const width of [390, 360]) {
+          if (width === 360) {
+            await page.setViewportSize({ width, height: 844 });
+            await settled(page);
+          }
+          wrong.push(
+            ...(await offPhoneFrame(page))
+              .filter(
+                (what) => !(TALL_ROWS.has(path) && what.startsWith("rows of")),
+              )
+              .map((what) => `${path} ${width}: ${what}`),
+            ...lines(`${path} ${width}`, await phoneFaults(page)),
+          );
+        }
       });
       expect(wrong).toEqual([]);
     }, 300_000);
+
+  test("a page of an agent opened from another says on top what it says opened alone", async () => {
+    const page = await phonePage("ko-KR");
+    const onTop = () =>
+      page.evaluate(() =>
+        [
+          ...document.querySelectorAll(
+            "[data-slot=phone-header] :is(button, a, h1, span), [data-slot=phone-tabs-place] :is([role=tablist], [role=tab], a)",
+          ),
+        ]
+          .filter((part) => part.checkVisibility())
+          .map((part) => part.getAttribute("aria-label") ?? part.textContent),
+      );
+    const pages = AGENT_TABS.filter((tab) => tab !== "overview");
+    const alone = new Map<string, unknown>();
+    for (const tab of pages) {
+      await go(page, agentTab(tab));
+      alone.set(tab, await onTop());
+    }
+    await go(page, `/agents/${AGENT}`);
+    const overview = await onTop();
+    const wrong: string[] = [];
+    for (const tab of pages) {
+      await page.locator(`main nav a[href$="?tab=${tab}"]:visible`).click();
+      await settled(page);
+      if (!Bun.deepEquals(await onTop(), alone.get(tab)))
+        wrong.push(`${tab}: ${JSON.stringify(await onTop())}`);
+      await page.goBack();
+      await settled(page);
+      if (!Bun.deepEquals(await onTop(), overview))
+        wrong.push(`back from ${tab}: ${JSON.stringify(await onTop())}`);
+    }
+    await page.context().close();
+    expect(wrong).toEqual([]);
+  }, 120_000);
+
+  test.each(["ko-KR", "en-US", "ja-JP"])(
+    "a routine's facts are each named on one line, and its runs stand 16px inside their card: %s",
+    async (locale) => {
+      const page = await phonePage(locale, 360);
+      await go(page, `/agents/${AGENT}/routines/${ROUTINE}`);
+      const at = await page.locator("main").evaluate((main) => {
+        const words = (part: Element) => {
+          const range = document.createRange();
+          range.selectNodeContents(part);
+          return range;
+        };
+        return {
+          lines: [
+            ...main.querySelectorAll("[data-slot=key-value-list] dt"),
+          ].map(
+            (name) =>
+              new Set(
+                [...words(name).getClientRects()].map(({ top }) =>
+                  Math.round(top),
+                ),
+              ).size,
+          ),
+          runs: [...main.querySelectorAll("tbody tr")].map((row) => {
+            const card = row
+              .closest("[data-framed]")
+              ?.getBoundingClientRect() as DOMRect;
+            const time = row.querySelector("time") as Element;
+            return Math.round(
+              words(time).getBoundingClientRect().left - card.left,
+            );
+          }),
+        };
+      });
+      expect(at.lines.length).toBeGreaterThan(4);
+      expect(at.lines.filter((lines) => lines !== 1)).toEqual([]);
+      expect(at.runs).toEqual([16, 16]);
+      await page.context().close();
+    },
+  );
 
   test("what shows one thing covers the screen, opens by its address and leaves on Back", async () => {
     const wrong: string[] = [];
@@ -728,8 +847,7 @@ test("on a phone a server's row is two lines, and names no more than one agent",
     expect({ locale, width, heights }).toEqual({
       locale,
       width,
-      // The line that parts two rows is not under the last.
-      heights: [...Array(4).fill(heights[0]), (heights[0] ?? 0) - 1],
+      heights: Array(5).fill(72),
     });
     if (locale === "ko-KR") expect(rows[0]?.text).toContain("문서 지기 외 3개");
     await page.context().close();

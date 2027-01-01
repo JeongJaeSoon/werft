@@ -11,7 +11,7 @@ import {
   type GitRunOptions,
   redactor,
   routed,
-  runGit,
+  runPreparingGit,
   splitSecret,
 } from "./workspace.ts";
 import { isDiskFull } from "./workspace-tree.ts";
@@ -91,7 +91,7 @@ export function repositoryGit(
     options: NonNullable<Parameters<Git>[1]> &
       Pick<GitRunOptions, "deadlineMs" | "input" | "limits"> = {},
   ) =>
-    runGit(args, {
+    runPreparingGit(args, {
       ...options,
       cwd: options.cwd ?? into,
       egressTraceId: access.egressTraceId,

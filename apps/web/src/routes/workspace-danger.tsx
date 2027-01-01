@@ -409,7 +409,7 @@ function TransferRow({
             />
           </Field>
         ) : byPassword === false ? (
-          <div className="grid gap-1.5">
+          <div className="grid gap-2">
             <Text weight="medium">{t("workspace.transfer.signIn")}</Text>
             <Text variant="meta">{t("workspace.transfer.signInHint")}</Text>
           </div>

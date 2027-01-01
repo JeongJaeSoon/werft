@@ -122,11 +122,11 @@ export function CallList({
           ))}
         </span>
         <span className={cn("flex flex-wrap gap-x-4", WIDE)}>
-          <span className="inline-flex items-center gap-1.5">
+          <span className="inline-flex items-center gap-2">
             <Swatch color={FIRST_COLOR} />
             {m.toFirst}
           </span>
-          <span className="inline-flex items-center gap-1.5">
+          <span className="inline-flex items-center gap-2">
             <Swatch color={ANSWER_COLOR} />
             {m.answerBar(scale)}
           </span>
@@ -272,13 +272,13 @@ function CallRow({
           <CallTime
             call={call}
             scaleMs={scaleMs}
-            className="mt-1.5 one-line:mt-0 one-line:w-14 one-line:flex-none"
+            className="mt-2 one-line:mt-0 one-line:w-14 one-line:flex-none"
           />
         </span>
       </td>
       <td className="hidden px-4 py-3 @max-xl/calls:block">
-        <div className="flex items-center justify-between gap-2.5">
-          <span className="inline-flex min-w-0 items-center gap-2.5">
+        <div className="flex items-center justify-between gap-3">
+          <span className="inline-flex min-w-0 items-center gap-3">
             {open}
             {/* The rest is of the call's own page; one that went well is plain. */}
             {call.result === "succeeded" ? null : (
@@ -287,9 +287,9 @@ function CallRow({
           </span>
           <TookText call={call} />
         </div>
-        <div className="mt-1 grid justify-items-start gap-0.5">
+        <div className="mt-1 grid justify-items-start gap-1">
           {place}
-          <span className="flex flex-wrap items-center gap-x-1.5 text-caption text-subtle-foreground leading-4">
+          <span className="flex flex-wrap items-center gap-x-1 text-caption text-subtle-foreground leading-4">
             <span>{agent}</span>
             <span aria-hidden="true">·</span>
             {model}
@@ -313,7 +313,7 @@ function TwoLines({
   return (
     <span
       className={cn(
-        "grid min-w-0 gap-0.5 one-line:flex one-line:items-center one-line:gap-2",
+        "grid min-w-0 gap-1 one-line:flex one-line:items-center one-line:gap-2",
         end ? "justify-items-end one-line:justify-end" : "justify-items-start",
       )}
     >

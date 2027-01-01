@@ -145,6 +145,7 @@ const AGENT_OPERATIONS = [
   "rerun_workflow",
   "review_pull_request",
   "merge_pull_request",
+  "answer_comment",
   "attach_repository",
 ] as const satisfies readonly ReceiptOperation[];
 
@@ -476,11 +477,15 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                   THEN jsonb_build_object(
                     'before', ${receipts.result} ->> 'name_before',
                     'after', ${receipts.result} ->> 'name_after') END`,
+                // A person's connection is theirs alone: no server for one, nor
+                // for one that does not say whose it was.
                 tokenRevocation: sql<AuditEvent["token_revocation"] | null>`CASE
                   WHEN ${receipts.operation} = 'revoke_mcp_token'
                     AND ${receipts.result} ->> 'outcome' IS NOT NULL
                   THEN jsonb_build_object(
-                    'server', nullif(${receipts.result} ->> 'name', ''),
+                    'server', CASE
+                      WHEN ${receipts.result} ->> 'subject' ~ '^(workspace|agent:.+)$'
+                      THEN nullif(${receipts.result} ->> 'name', '') END,
                     'outcome', ${receipts.result} ->> 'outcome') END`,
                 automatic,
               })

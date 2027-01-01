@@ -1,4 +1,5 @@
 import {
+  ANSWER_COMMENT_TOOL,
   GITHUB_MCP_FIXED_TOOLS,
   GITHUB_MCP_SERVER,
   githubMcpTools,
@@ -111,12 +112,17 @@ export function createGitHubMcpEgress(
 export function claimedGitHubMcp(
   github: SessionGitHubMcp,
   trust: boolean,
+  auto: boolean,
 ): ClaimedMcpServer {
+  // Auto mode reads every answer to a comment before it is posted.
+  const trusted = trustedGitHubTools(github.tools).filter(
+    (tool) => !auto || tool !== ANSWER_COMMENT_TOOL,
+  );
   return {
     name: GITHUB_MCP_SERVER,
     endpoint: GITHUB_MCP_ENDPOINT,
     binding: githubMcpBinding(github.releaseId),
     tools: github.tools,
-    ...(trust ? { trusted: trustedGitHubTools(github.tools) } : {}),
+    ...(trust ? { trusted } : {}),
   };
 }

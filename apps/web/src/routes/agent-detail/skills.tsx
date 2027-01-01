@@ -9,10 +9,17 @@ import type {
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
+  APP_NAV_BESIDE,
   Badge,
   Button,
   Code,
   ConfirmDialog,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   EmptyState,
   Field,
   FieldLabel,
@@ -28,10 +35,12 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
   Text,
+  useMediaQuery,
 } from "@werft-ai/ui";
 import { Plus } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
@@ -45,7 +54,6 @@ import { useManagesAgent } from "../../components/agent-access.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { SkillSourceIcon } from "../../components/skill-source.tsx";
-import { PHONE_LINE } from "../../components/stacked-cells.ts";
 import { StatusScreen } from "../../components/status-screen.tsx";
 import { type Translate, useI18n } from "../../i18n/i18n.tsx";
 import { FormDialog } from "../settings-entries.tsx";
@@ -324,6 +332,8 @@ function SkillRow({
     item.availability === "hidden" || item.availability === "withdrawn"
       ? AVAILABILITY[item.availability]
       : null;
+  const choosable = manages && !locked && on ? skill : undefined;
+  const pickVersion = (next: string) => onChange({ name, version: next });
   const what = version?.description ?? "—";
   const note = locked
     ? t("agentSkills.locked")
@@ -331,8 +341,17 @@ function SkillRow({
       ? t(unavailable.note)
       : null;
   return (
-    <TableRow className="as-rows:flex-wrap as-rows:gap-y-1">
-      <TableCell summary={version?.description || undefined}>
+    <TableRow>
+      <TableCell
+        summary={
+          <TableFacts
+            facts={[
+              version ? versionName(t, version) : t("agentSkills.noVersion"),
+              version?.description,
+            ]}
+          />
+        }
+      >
         <span className="flex min-w-0 items-center gap-2">
           {version ? <SkillSourceIcon source={version.source} /> : null}
           <Code size="inherit" className="truncate">
@@ -351,16 +370,12 @@ function SkillRow({
           </Text>
         ) : null}
       </TableCell>
-      <TableCell
-        keepOnPhone={true}
-        data-label={t("agentSkills.version")}
-        className={`${PHONE_LINE} as-rows:order-last as-rows:pl-[var(--werft-space-4)]`}
-      >
+      <TableCell keepOnTablet={true}>
         <VersionChoice
           item={item}
-          skill={manages && !locked && on ? skill : undefined}
+          skill={choosable}
           busy={busy}
-          onPick={(next) => onChange({ name, version: next })}
+          onPick={pickVersion}
         />
       </TableCell>
       <TableCell variant="text">{what}</TableCell>
@@ -376,7 +391,13 @@ function SkillRow({
       {manages ? (
         <TableCell variant="actions" keepOnPhone={true}>
           {item.scope === "agent" ? (
-            <RemoveSkill name={name} busy={busy} onRemove={onRemove} />
+            <SkillMenu
+              item={item}
+              skill={choosable}
+              busy={busy}
+              onPick={pickVersion}
+              onRemove={onRemove}
+            />
           ) : null}
         </TableCell>
       ) : null}
@@ -425,33 +446,80 @@ function VersionChoice({
   );
 }
 
-/** Taking a skill off is not switching it off, so the question says which is which. */
-function RemoveSkill({
-  name,
+/**
+ * What else can be done with a skill of this agent. A phone's row has no room
+ * for the version's list, so it is chosen from here.
+ */
+function SkillMenu({
+  item,
+  skill,
   busy,
+  onPick,
   onRemove,
 }: {
-  readonly name: string;
+  readonly item: AgentSkill;
+  /** Undefined where the version only reads. */
+  readonly skill: Skill | undefined;
   readonly busy: boolean;
+  readonly onPick: (version: string) => void;
   readonly onRemove: () => void;
 }) {
   const { t } = useI18n();
+  const { name } = item;
+  const onPhone = !useMediaQuery(APP_NAV_BESIDE, true);
   const [asking, setAsking] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   return (
     <>
       <RowMenu label={t("agentSkills.menu", { name })} disabled={busy}>
         {(close) => (
-          <RowMenuItem
-            tone="danger"
-            onSelect={() => {
-              close();
-              setAsking(true);
-            }}
-          >
-            {t("agentSkills.remove")}
-          </RowMenuItem>
+          <>
+            {onPhone && skill ? (
+              <RowMenuItem
+                onSelect={() => {
+                  close();
+                  setChoosing(true);
+                }}
+              >
+                {t("agentSkills.version")}
+              </RowMenuItem>
+            ) : null}
+            <RowMenuItem
+              tone="danger"
+              onSelect={() => {
+                close();
+                setAsking(true);
+              }}
+            >
+              {t("agentSkills.remove")}
+            </RowMenuItem>
+          </>
         )}
       </RowMenu>
+      <Dialog open={choosing} onOpenChange={setChoosing}>
+        <DialogContent aria-describedby={undefined}>
+          <DialogHeader>
+            <DialogTitle>{t("agentSkills.versionOf", { name })}</DialogTitle>
+          </DialogHeader>
+          <VersionChoice
+            item={item}
+            skill={skill}
+            busy={busy}
+            onPick={(next) => {
+              setChoosing(false);
+              onPick(next);
+            }}
+          />
+          <DialogFooter closeOnly>
+            <DialogClose asChild>
+              <Button type="button" variant="outline">
+                {t("common.close")}
+              </Button>
+            </DialogClose>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {/* Taking a skill off is not switching it off, so the question says which is which. */}
       <ConfirmDialog
         open={asking}
         onOpenChange={setAsking}

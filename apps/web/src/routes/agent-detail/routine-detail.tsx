@@ -547,6 +547,73 @@ function RoutineView({
           </>
         ) : undefined
       }
+      phoneActions={
+        toggle || editable || pickable ? (
+          <RowMenu
+            label={t("agent.routines.menu", { name: routine.name })}
+            disabled={act.isPending}
+          >
+            {(close) => {
+              const withheld = (off: object | undefined) =>
+                off && t("agent.routines.outsideChannel");
+              return (
+                <>
+                  {editable ? (
+                    <RowMenuItem
+                      reason={withheld(editOff)}
+                      onSelect={() => {
+                        close();
+                        clearSaid();
+                        setEditing(true);
+                      }}
+                    >
+                      {t("agent.routines.edit")}
+                    </RowMenuItem>
+                  ) : null}
+                  {pickable ? (
+                    <RowMenuItem
+                      reason={withheld(pickOff)}
+                      onSelect={() => {
+                        close();
+                        clearSaid();
+                        setPicking(true);
+                      }}
+                    >
+                      {t("agent.routines.pick.title")}
+                    </RowMenuItem>
+                  ) : null}
+                  {toggle ? (
+                    <RowMenuItem
+                      reason={withheld(toggleOff)}
+                      onSelect={() => {
+                        close();
+                        act.mutate(toggle);
+                      }}
+                    >
+                      {t(
+                        toggle === "pause"
+                          ? "agent.routines.pause"
+                          : "agent.routines.resume",
+                      )}
+                    </RowMenuItem>
+                  ) : null}
+                  {editable ? (
+                    <RowMenuItem
+                      reason={withheld(editOff) ?? (runOff && t(runOff))}
+                      onSelect={() => {
+                        close();
+                        act.mutate("run");
+                      }}
+                    >
+                      {t("agent.routines.runNow")}
+                    </RowMenuItem>
+                  ) : null}
+                </>
+              );
+            }}
+          </RowMenu>
+        ) : null
+      }
       stackBelow="wrap"
     >
       {outside.length > 0 ? (
@@ -590,10 +657,10 @@ function RoutineView({
       ) : null}
       <RoutineHeld routine={routine} />
       <section>
-        {/* The label column is as wide as its longest label, or on a phone its longest word, so that the values keep their room. */}
+        {/* The label column is as wide as its longest label, each on one line. */}
         <KeyValueList
           variant="grid"
-          className="grid-cols-[max-content_minmax(0,1fr)] gap-x-6 max-md:grid-cols-[min-content_minmax(0,1fr)] max-md:gap-x-4 max-md:[&>dt]:break-keep"
+          className="grid-cols-[max-content_minmax(0,1fr)] gap-x-6 max-md:gap-x-4"
           items={[
             {
               label: t("agent.routines.detail.instructions"),
@@ -1157,7 +1224,7 @@ const unpostedText = (
   ]);
 
 // On a phone the result, the cost and the session share the line under the time.
-const RUN_FACT = `${PHONE_LINE} as-rows:basis-auto as-rows:max-w-full as-rows:self-start`;
+const RUN_FACT = `${PHONE_LINE} as-rows:basis-auto as-rows:max-w-full as-rows:self-start as-rows:py-0.5`;
 
 function RunTable({
   runs,
@@ -1220,7 +1287,7 @@ function RunTable({
               <TableRow
                 key={run.id}
                 data-state={run.state}
-                className={`${PHONE_ROW} as-rows:px-0`}
+                className={PHONE_ROW}
               >
                 <TableCell className={PHONE_LINE}>
                   <TableTime value={run.scheduled_at} locale={locale} />
@@ -1316,7 +1383,8 @@ function RunTable({
                 </TableCell>
                 <TableCell
                   keepOnPhone
-                  className={`${RUN_FACT} as-rows:order-last`}
+                  // A cell cuts what reaches past it, a thumb's room too.
+                  className={`${RUN_FACT} as-rows:order-last as-rows:overflow-visible`}
                 >
                   {run.session_id ? (
                     <Link asChild variant="table">

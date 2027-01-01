@@ -34,7 +34,9 @@ const SITES: Record<string, "input" | "platform"> = {
   // A cut-off turn run again by itself queues again an input the limit already
   // admitted.
   "packages/db/src/sessions/cut-turn-retry.ts#retryCutTurn": "platform",
-  "packages/db/src/waits/wait-wakes.ts#queueWokenTurn": "platform",
+  // What a wait woke for, or a comment on GitHub, which stays there: a session
+  // that has the work hears of both alike.
+  "packages/db/src/sessions/unsent-turns.ts#queueUnsentTurn": "platform",
 };
 
 function sources(directory: string): string[] {

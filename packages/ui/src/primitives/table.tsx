@@ -205,11 +205,16 @@ function fitTable(table: HTMLTableElement): void {
   table.removeAttribute("data-fitted");
   table.removeAttribute("data-narrow");
   const stacks = table.hasAttribute("data-stack") && !isFrom("64rem");
+  // A phone's list is rows, however few its columns.
+  if (stacks && !isFrom("48rem")) {
+    table.setAttribute("data-narrow", "");
+    return;
+  }
   // A column a screen hides at this width has no place in the colgroup.
   const heads = Array.from(
     table.querySelectorAll<HTMLElement>(":scope > thead > tr:first-child > th"),
   ).filter((th) => getComputedStyle(th).display !== "none");
-  if ((!stacks && !isFrom("48rem")) || heads.length === 0) return;
+  if (!isFrom("48rem") || heads.length === 0) return;
   const ratios = heads.map((th, index) =>
     columnRatio({
       index,
@@ -249,12 +254,9 @@ function fitTable(table: HTMLTableElement): void {
     table.removeAttribute("data-fitted");
     return;
   }
-  // A finger has no hover to read a cut cell by: on a phone only the row's
-  // name may give way.
-  const give = isFrom("48rem")
-    ? ratios
-    : ratios.map((ratio, index) => (index === 0 ? ratio : 0));
-  const least = stacks ? leastColumnWidths(measured, give, headings) : headings;
+  const least = stacks
+    ? leastColumnWidths(measured, ratios, headings)
+    : headings;
   if (stacks && least.reduce((a, b) => a + b, 0) > room) {
     table.removeAttribute("data-fitted");
     table.setAttribute("data-narrow", "");
@@ -359,6 +361,7 @@ export function TableContainer({
   label,
   framed = false,
   className,
+  onMouseDown,
   ...props
 }: TableContainerProps): JSX.Element {
   return (
@@ -370,6 +373,16 @@ export function TableContainer({
       // otherwise widen the page instead of the scroller.
       // biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll container must be focusable to scroll by keyboard
       tabIndex={0}
+      // The stop is the keyboard's: a press beside the controls would focus the
+      // whole table. Stopping the press itself would stop selecting text too.
+      onMouseDown={(event) => {
+        onMouseDown?.(event);
+        const place = event.currentTarget;
+        place.removeAttribute("tabindex");
+        setTimeout(() => {
+          place.tabIndex = 0;
+        });
+      }}
       className={cn(
         "group/frame relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2",
         framed
@@ -485,7 +498,7 @@ export function Table({
           ref={tipRef}
           role="tooltip"
           data-slot="table-tip"
-          className="pointer-events-none fixed z-50 max-w-[min(35rem,calc(100vw-2rem))] break-words rounded-control bg-popover px-2.5 py-1.5 text-control text-popover-foreground leading-[var(--werft-leading-bubble)] shadow-pop"
+          className="pointer-events-none fixed z-50 max-w-[min(35rem,calc(100vw-2rem))] break-words rounded-control bg-popover px-3 py-1.5 text-control text-popover-foreground leading-[var(--werft-leading-bubble)] shadow-pop"
         >
           {tip.text}
         </div>
@@ -516,7 +529,9 @@ export function TableBody({
       data-slot="table-body"
       className={cn(
         // The motion token is 0ms under reduced motion.
-        "as-rows:block md:group-not-data-[narrow]/table:[&>tr:hover>td]:bg-surface-sunken [&>tr>td]:transition-colors [&>tr>td]:duration-[var(--werft-motion-normal)]",
+        // A cell as wide as the table holds what a row opened, which is no row
+        // to press. `:where` keeps a picked row's ground the stronger one.
+        "as-rows:block md:group-not-data-[narrow]/table:[&>tr:hover>td:not(:where([colspan]:only-child))]:bg-surface-sunken [&>tr>td]:transition-colors [&>tr>td]:duration-[var(--werft-motion-normal)]",
         className,
       )}
       {...props}
@@ -603,7 +618,7 @@ export function TableRow({
       data-inactive={inactive || undefined}
       data-selected={selected || undefined}
       className={cn(
-        "as-rows:flex as-rows:items-center as-rows:gap-3 as-rows:border-b as-rows:py-3 as-rows:[tbody:last-child>&:last-child]:border-b-0",
+        "as-rows:flex as-rows:min-h-(--werft-phone-row-one) as-rows:items-center as-rows:gap-3 as-rows:border-b as-rows:py-2 as-rows:has-[[data-slot=table-summary]]:min-h-(--werft-phone-row-two) as-rows:[tbody:last-child>&:last-child]:border-b-0",
         // The row's, not its last cell's: that one may be hidden there.
         "as-rows:group-data-[framed]/frame:pr-[var(--werft-space-4)]",
         // The second class keeps the ground under the pointer: without the
@@ -691,6 +706,8 @@ export type TableCellProps = ComponentProps<"td"> & {
    * the words and the summary in a stacked table drawn as rows.
    */
   readonly lead?: ReactNode;
+  /** The face is for the rows alone: the table has a column with it. */
+  readonly leadOnPhone?: boolean | undefined;
   /** In a stacked table drawn as rows, stays beside the first cell (a switch, a button, a sum). */
   readonly keepOnPhone?: boolean | undefined;
   /** The same on a tablet alone, whose rows have the room. */
@@ -701,6 +718,7 @@ export function TableCell({
   variant = "default",
   summary,
   lead,
+  leadOnPhone = false,
   keepOnPhone = false,
   keepOnTablet = false,
   className,
@@ -714,7 +732,7 @@ export function TableCell({
         <div
           data-slot="table-summary"
           // Cut sideways only: a small button's 44px reaches out up and down.
-          className="mt-1 hidden truncate overflow-x-clip overflow-y-visible font-normal text-description text-subtle-foreground leading-5 as-rows:block"
+          className="mt-0.5 hidden truncate overflow-x-clip overflow-y-visible font-normal text-description text-subtle-foreground leading-5 as-rows:block"
         >
           {summary}
         </div>
@@ -745,9 +763,18 @@ export function TableCell({
       {lead === undefined ? (
         words
       ) : (
-        <div className="flex min-w-0 items-center gap-2 as-rows:items-start as-rows:gap-3">
-          {/* The middle of two lines, and the top of more. */}
-          <span className="flex flex-none as-rows:mt-2 as-rows:*:size-8 as-rows:*:text-caption">
+        <div
+          className={cn(
+            "flex min-w-0 items-center gap-2 as-rows:gap-3",
+            leadOnPhone && "gap-0",
+          )}
+        >
+          <span
+            className={cn(
+              "flex flex-none as-rows:*:size-8 as-rows:*:text-caption",
+              leadOnPhone && "hidden as-rows:flex",
+            )}
+          >
             {lead}
           </span>
           <div className="min-w-0 flex-1 truncate overflow-x-clip overflow-y-visible">
@@ -760,13 +787,14 @@ export function TableCell({
 }
 
 /**
- * A stacked row's facts, a dot between two. One that does not fit starts a new
- * line and leaves its dot behind; empty ones are left out. `oneLine` keeps every
- * row of a list as tall as the next: what does not fit is cut from the end.
+ * A stacked row's facts on one line, a dot between two, so every row of a list
+ * is as tall as the next: what does not fit is cut from the end, so what must
+ * be read comes first. Empty ones are left out. `oneLine={false}` is for facts
+ * that stand alone, not in a list.
  */
 export function TableFacts({
   facts,
-  oneLine = false,
+  oneLine = true,
 }: {
   readonly facts: readonly ReactNode[];
   readonly oneLine?: boolean;

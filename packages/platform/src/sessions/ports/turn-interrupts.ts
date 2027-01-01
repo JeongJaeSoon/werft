@@ -13,6 +13,8 @@ export type InterruptTurnInput = {
   ofRestart?: true;
   /** The second half of taking one message out: the other work goes on. */
   ofMessage?: true;
+  /** The turn by itself: the session does not rest, and its other work goes on. */
+  alone?: true;
 };
 
 export type InterruptTurnResult =

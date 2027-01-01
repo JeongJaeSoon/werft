@@ -11,7 +11,7 @@ function pill(node: React.ReactNode): HTMLElement | null {
 }
 
 describe("ItemCount", () => {
-  test("attention 배지는 아이콘 없이 높이 18·최소 폭 18·좌우 5의 숫자이다", () => {
+  test("attention 배지는 아이콘 없이 높이 20·최소 폭 20·좌우 4의 숫자이다", () => {
     const badge = pill(
       <ItemCount tone="attention" count={3} countLabel="답할 요청 3개" />,
     );
@@ -19,9 +19,9 @@ describe("ItemCount", () => {
     expect(badge?.textContent).toBe("3");
     const classes = (badge?.className ?? "").split(" ");
     for (const name of [
-      "h-4.5",
-      "min-w-4.5",
-      "px-1.25",
+      "h-5",
+      "min-w-5",
+      "px-1",
       "text-caption",
       "font-medium",
       "leading-none",

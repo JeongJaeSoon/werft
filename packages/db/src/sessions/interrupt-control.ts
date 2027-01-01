@@ -347,6 +347,7 @@ export function createPostgresTurnInterrupts(
           !open &&
           !input.ofRestart &&
           !input.ofMessage &&
+          !input.alone &&
           (await backgroundWorkOf(tx, session))?.turn_id ===
             String(turn.sequence);
         const runs = open || leftWork;
@@ -361,12 +362,13 @@ export function createPostgresTurnInterrupts(
         // The stop this is the second half of; it parked in between, maybe.
         const held =
           input.ofRestart === true ||
+          input.alone === true ||
           (await stopHolds(tx, stop, input.idempotencyKey));
         const keepParked = turnOnly !== null && !held;
         await sources.handingSessionStopped(tx, {
           sessionId,
           askedBy: turnOnly,
-          ...(input.ofMessage && {
+          ...((input.ofMessage || input.alone) && {
             asked: turn.askedSequence ?? turn.sequence,
           }),
         });
@@ -419,7 +421,9 @@ export function createPostgresTurnInterrupts(
             await goesOnWithWaiting(tx, sessionId, by, sources);
           }
         }
-        if (stops) await sources.remindersStopped(tx, sessionId);
+        if (stops && !input.alone) {
+          await sources.remindersStopped(tx, sessionId);
+        }
         const response: ControlAcceptedResponse = {
           receipt_id: receiptId,
           receipt_status: runs ? "accepted" : "succeeded",

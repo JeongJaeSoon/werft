@@ -37,7 +37,7 @@ import {
   wakeVerdict,
   wokenTurnsFailed,
 } from "@werft-ai/platform";
-import { and, eq, gt, inArray, max, type SQL, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, type SQL, sql } from "drizzle-orm";
 import {
   createPostgresSessionShareStore,
   turnRowPlace,
@@ -62,11 +62,10 @@ import {
   askerNow,
   type CutTurnRequesterParticipation,
   carryingOnNeedsPerson,
-  enqueueWithin,
   heldWithTurn,
   leftUnknown,
-  newTurnQueue,
   personWaitsOnTurn,
+  queueUnsentTurn,
   requesterRootOf,
   requesterStands,
   sessionOutOfSight,
@@ -867,12 +866,6 @@ async function queueWokenTurn(
       : {}),
     carried_from: { turn: String(armedBy.sequence), reason: "wait" },
   };
-  // The agent's own turn: no person sent it.
-  const requester = {
-    requesterKind: "agent",
-    requesterId: wait.agentId,
-    requesterAuth,
-  };
   const [event] = events;
   if (event === undefined) throw new Error(`wait ${wait.id} has no event`);
   const repositoryId = pullRequestOf(wait.target)?.repositoryId ?? null;
@@ -880,29 +873,13 @@ async function queueWokenTurn(
     wait.followsReviews && repositoryId !== null
       ? followedTurnInput({ ...wait, repositoryId }, events)
       : waitTurnInput({ ...wait, repositoryId }, event);
-  const [last] = await tx
-    .select({ sequence: max(turns.sequence) })
-    .from(turns)
-    .where(eq(turns.sessionId, sessionId));
-  const sequence = (last?.sequence ?? 0) + 1;
-  const [turn] = await tx
-    .insert(turns)
-    .values({
-      sessionId,
-      sequence,
-      message,
-      status: "queued",
-      createdAt: sql`clock_timestamp()`,
-      actorId: null,
-      ...requester,
-      ...(await newTurnQueue(tx, { ...requester, sessionId })),
-      sources: await newTurnSources(tx, { sessionId, slackMessage: null }),
-      textAuthors: [],
-    })
-    .returning({ id: turns.id });
-  if (!turn) throw new Error("Failed to insert the woken turn");
-  await enqueueWithin(tx, { sessionId, turnId: turn.id, payload: { message } });
-  return sequence;
+  return queueUnsentTurn(tx, {
+    sessionId,
+    agentId: wait.agentId,
+    requesterAuth,
+    message,
+    sources: await newTurnSources(tx, { sessionId, slackMessage: null }),
+  });
 }
 
 type WokenTurn = {

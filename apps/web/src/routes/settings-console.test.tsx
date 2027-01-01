@@ -321,13 +321,13 @@ describe("모델 연결", () => {
     );
   });
 
-  test("a narrow table keeps every row's actions and puts the provider, address and state under the id", async () => {
+  test("a narrow table keeps every row's actions and puts the state, provider and address under the id", async () => {
     renderAt(CONNECTIONS_PAGE, routes());
     const table = await screen.findByRole("table", { name: "연결" });
     expectNarrowActions(table);
     const id = within(rowOf(table, "fresh")).getAllByRole("cell")[0];
     expect(id?.textContent).toBe(
-      "freshAnthropic · api.anthropic.com · 토큰당 비용 집계 · 값 필요",
+      "fresh값 필요 · Anthropic · api.anthropic.com · 토큰당 비용 집계",
     );
   });
 
@@ -1691,11 +1691,10 @@ describe("설정의 모델 연결", () => {
     test(`a ${role} gets no menu item, and a direct visit is refused without a request`, async () => {
       const { api } = renderAt(CONNECTIONS_PAGE, routes(me(undefined, role)));
       await screen.findByText("이 화면을 볼 권한이 없습니다");
-      const nav = screen.getByRole("navigation", { name: "주요 메뉴" });
-      await within(nav).findByRole("link", { name: "성과" });
-      expect(
-        within(nav).queryByRole("link", { name: "AI 모델" }) === null,
-      ).toBe(true);
+      const nav = await screen.findByRole("navigation", { name: "더보기" });
+      await within(nav).findByRole("link", { name: "현황" });
+      for (const name of ["AI 모델", "워크스페이스 설정"])
+        expect(screen.queryByRole("link", { name }) === null).toBe(true);
       expect(screen.queryByRole("button", { name: "연결 추가" }) === null).toBe(
         true,
       );

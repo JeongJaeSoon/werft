@@ -51,6 +51,7 @@ function pause(
       carriedTurns: notReached,
       getTurn: notReached,
       getReceipt: notReached,
+      routineAgent: notReached,
       hiddenAgentRefs: notReached,
       memoryFileShown: notReached,
       auditHiddenTitles: notReached,

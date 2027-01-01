@@ -30,13 +30,13 @@ import {
   TableRow,
   TableSum,
   TableTime,
-  TOUCH_GAP,
 } from "@werft-ai/ui";
 import { Fragment } from "react";
+import { SessionRowMenu } from "../components/conversation-menu.tsx";
 import { isLate, LATE, useWaitText } from "../components/wait-time.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 import { scheduleText } from "./agent-detail/routines.tsx";
-import { AdminStopButton } from "./session-admin-stop.tsx";
+import { useAdminStop } from "./session-admin-stop.tsx";
 
 const ASKING: readonly SessionState[] = SESSION_TAB_STATES.needs_input;
 
@@ -56,7 +56,7 @@ export function pageCost(sessions: readonly SessionSummary[]): number | null {
 
 /**
  * Every session the owner can see, one row each: cost is the last data
- * column, its sum under it, and the owner's stop after it.
+ * column, its sum under it, and the row's menu after it.
  */
 export function SessionsOverview({
   sessions,
@@ -102,7 +102,7 @@ export function SessionsOverview({
               {t("sessionList.admin.cost")}
             </TableHead>
             <TableHead scope="col" variant="actions">
-              <span className="sr-only">{t("sessionList.adminStop")}</span>
+              <span className="sr-only">{t("hiddenConversations.menu")}</span>
             </TableHead>
           </TableRow>
         </TableHeader>
@@ -228,7 +228,7 @@ export function SessionRequester({
       ? null
       : session.created_by;
   return (
-    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 align-middle">
+    <span className="inline-flex min-w-0 max-w-full items-center gap-2 align-middle">
       {person ? (
         <Avatar
           initials={personInitials(name)}
@@ -292,6 +292,7 @@ function Row({
   const requester = useSessionRequester()(session);
   const cost = session.cost_usd === undefined ? unknown : usd(session.cost_usd);
   const state = sessionStateName(session);
+  const stop = useAdminStop(session);
   const finishedTurns =
     session.turn_time_ms > 0
       ? formatDuration(session.turn_time_ms, locale)
@@ -319,13 +320,15 @@ function Row({
   return (
     <TableRow data-slot="session-admin-row" data-status={session.status}>
       <TableCell
+        lead={session.agent ? <AgentFace agent={session.agent} /> : <span />}
+        leadOnPhone
         summary={
-          // One line, its parts 6px apart, "·" a part of its own. Too narrow,
+          // One line, its parts 4px apart, "·" a part of its own. Too narrow,
           // the requester's name gives way before the agent's, and both before
           // the state; the time stays whole. How long it has waited says more
           // than when it started. Each step is 10,000 times the next, as a part
           // that gives a fraction of a pixel already ends in "…".
-          <span className="flex min-w-0 items-center gap-1.5 *:flex-none">
+          <span className="flex min-w-0 items-center gap-1 *:flex-none">
             <span className="min-w-0 shrink! truncate">
               <StatusText status={dot}>{status}</StatusText>
             </span>
@@ -340,21 +343,18 @@ function Row({
             <span aria-hidden="true">·</span>
             <span
               data-slot="row-agent"
-              className="flex min-w-5 shrink-[1e8]! items-center gap-1.5"
+              className="min-w-5 shrink-[1e8]! truncate"
             >
-              {session.agent ? (
-                <AgentFace agent={session.agent} className="size-5" />
-              ) : null}
-              <span className="min-w-0 truncate">{agentName}</span>
+              {agentName}
             </span>
             {requester ? (
               <>
                 <span aria-hidden="true">·</span>
                 <span
                   data-slot="row-requester"
-                  className="flex min-w-5 shrink-[1e12]!"
+                  className="min-w-5 shrink-[1e12]! truncate"
                 >
-                  <SessionRequester session={session} />
+                  {requester}
                 </span>
               </>
             ) : null}
@@ -433,8 +433,8 @@ function Row({
         {cost}
       </TableCell>
       <TableCell variant="actions" keepOnPhone={true}>
-        <span className={cn("flex justify-end", TOUCH_GAP)}>
-          <AdminStopButton session={session} />
+        <span className="flex justify-end">
+          <SessionRowMenu session={session} first={stop} />
         </span>
       </TableCell>
     </TableRow>

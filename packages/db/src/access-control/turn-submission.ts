@@ -141,8 +141,10 @@ export async function turnSubmitter(
       ? auth.slack_user_kind
       : await heldRequesterKind(db, workspaceId, { kind: "user", id: userId });
   if (await guestTurnClosed(db, workspaceId, held)) return null;
-  if (auth?.method === "slack_link") {
-    if (auth.slack_user_kind === "external") return null;
+  if (auth?.method === "slack_link" || auth?.method === "github_link") {
+    if (auth.method === "slack_link" && auth.slack_user_kind === "external") {
+      return null;
+    }
     const [link] = await db
       .select({ id: linkedAccounts.id })
       .from(linkedAccounts)

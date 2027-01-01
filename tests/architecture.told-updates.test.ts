@@ -68,6 +68,10 @@ const PLACES: Record<string, [number, "asks" | (string & {})]> = {
     2,
     "the caller's own words",
   ],
+  "apps/control-host/src/wiring/github-mentions.ts": [
+    1,
+    "words read on GitHub, and a goal written from those alone",
+  ],
   "apps/control-host/src/wiring/slack-run-continue.ts": [
     1,
     "the session goes on with its own work",

@@ -19,16 +19,10 @@ import {
 import { cn } from "../foundations/cn.ts";
 import { Button } from "../primitives/button.tsx";
 import { ItemCount, type ItemCountTone } from "../primitives/item-count.tsx";
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-  type SegmentedControlItemProps,
-  type SegmentedControlProps,
-} from "../primitives/segmented-control.tsx";
 
 /*
- * The app's sidebar: the workspace's head, a switch between its two sides, a
- * search row, the list of rows and a foot. It takes places and values only;
+ * The app's sidebar: the workspace's head, a search row, the list of rows and
+ * a foot. It takes places and values only;
  * which rows there are, where they lead and whether it is folded are the
  * caller's.
  *
@@ -189,73 +183,21 @@ export function AppNavHead({
   );
 }
 
-/** The switch between the sidebar's two sides; folded, two icons in a column. */
-export function AppNavSwitch({
-  className,
-  ...props
-}: SegmentedControlProps): JSX.Element {
-  return (
-    <SegmentedControl
-      className={cn(
-        "mb-2 flex h-[var(--werft-control-height)] w-full flex-none flex-nowrap transition-[height]",
-        MOVE,
-        // Two items and the track's three 2px gaps.
-        "group-data-[collapsed=true]/app-nav:h-[calc(2*var(--werft-control-height-sm)+3*var(--werft-space-0-5))] max-lg:group-data-[collapsed=true]/app-nav:h-auto group-data-[collapsed=true]/app-nav:flex-col group-data-[collapsed=true]/app-nav:items-stretch",
-        className,
-      )}
-      {...props}
-    />
-  );
-}
-
-export type AppNavSwitchItemProps = SegmentedControlItemProps & {
-  /** Shown in place of the words while folded: an `<svg>` itself. */
-  readonly icon: ReactNode;
-};
-
-export function AppNavSwitchItem({
-  icon,
-  title,
-  className,
-  children,
-  ...props
-}: AppNavSwitchItemProps): JSX.Element {
-  return (
-    <SegmentedControlItem
-      title={title ?? (typeof children === "string" ? children : undefined)}
-      className={cn(
-        // min-w-0: the two halves stay equal and inside the sidebar however
-        // long a language's words are; the words cut instead.
-        "min-w-0 flex-1 justify-center [&>svg]:hidden [&>svg]:stroke-[1.5]",
-        "group-data-[collapsed=true]/app-nav:flex-none group-data-[collapsed=true]/app-nav:justify-center group-data-[collapsed=true]/app-nav:px-0 group-data-[collapsed=true]/app-nav:[&>svg]:block",
-        className,
-      )}
-      {...props}
-    >
-      {icon}
-      <span className="min-w-0 truncate group-data-[collapsed=true]/app-nav:sr-only">
-        {children}
-      </span>
-    </SegmentedControlItem>
-  );
-}
-
-// A row that exists in one state only closes up in the other: no height, and
-// a negative margin that takes back the list's gap, so it is for rows of the
-// list, not the foot. `visibility` moves with the rest, so the row stays
-// seen while it fades and takes no focus after.
+// A row that exists in one state only closes up in the other: no height.
+// `visibility` moves with the rest, so the row stays seen while it fades and
+// takes no focus after.
 const ONLY = {
   open: cn(
     "overflow-hidden transition-[opacity,height,padding,margin,visibility]",
     MOVE,
     // `!`: a heading right under the title sets its own height and padding
     // with a selector just as strong.
-    "group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0",
+    "group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0",
   ),
   collapsed: cn(
     "transition-[opacity,height,margin,visibility]",
     MOVE,
-    "group-data-[collapsed=false]/app-nav:invisible group-data-[collapsed=false]/app-nav:-mt-0.5 group-data-[collapsed=false]/app-nav:h-0 group-data-[collapsed=false]/app-nav:opacity-0",
+    "group-data-[collapsed=false]/app-nav:invisible group-data-[collapsed=false]/app-nav:h-0 group-data-[collapsed=false]/app-nav:opacity-0",
     // Its count may reach past the row into the rail's free side.
     "group-data-[collapsed=true]/app-nav:overflow-visible",
   ),
@@ -328,6 +270,11 @@ export type AppNavItemProps = Omit<ComponentProps<"button">, "type"> & {
    */
   readonly asChild?: boolean | undefined;
   /**
+   * The row as a link to this address, for one that says itself whether it is
+   * `current`. A router link goes in with `asChild`.
+   */
+  readonly href?: string | undefined;
+  /**
    * The tooltip. Left out, it is the row's words and count; pass it when the
    * words are not plain text.
    */
@@ -354,6 +301,7 @@ export function AppNavItem({
   variant = "row",
   only,
   asChild = false,
+  href,
   title,
   className,
   children,
@@ -442,8 +390,11 @@ export function AppNavItem({
       )}
     </>
   );
-  return child ? (
-    cloneElement(child, shared, content)
+  if (child) return cloneElement(child, shared, content);
+  return href !== undefined ? (
+    <a {...(shared as ComponentProps<"a">)} href={href}>
+      {content}
+    </a>
   ) : (
     <button type="button" {...shared}>
       {content}
@@ -485,7 +436,7 @@ export function AppNavList({
       // The box that scrolls cuts what passes it: it reaches the sidebar's
       // edges, and pads itself, so a row's focus outline fits inside.
       className={cn(
-        "-mx-2 -mb-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pt-2 pb-1",
+        "-mx-2 -mb-1 flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pt-2 pb-1",
         className,
       )}
       {...props}
@@ -528,8 +479,7 @@ export function AppNavGroup({
 }: AppNavGroupProps): JSX.Element {
   const headingId = useId();
   return (
-    // `contents`: the heading and the rows sit in the list's own column, so
-    // one gap runs through all of it.
+    // `contents`: the heading and the rows sit in the list's own column.
     // biome-ignore lint/a11y/useSemanticElements: a fieldset groups form controls, these are links
     <div role="group" aria-labelledby={headingId} className="contents">
       <div

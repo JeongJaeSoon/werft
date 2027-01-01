@@ -19,6 +19,8 @@ import {
 import { createPortal } from "react-dom";
 
 const SHOWN_MS = 4000;
+/** One with a button to press takes longer to read and to reach. */
+const PRESS_MS = 10_000;
 // As long as --werft-motion-leave.
 const LEAVE_MS = 150;
 // Below md it stands over the phone's tab line, with the gap it keeps above
@@ -42,6 +44,11 @@ export type NotifyOptions = {
    * own, and stays until dismissed.
    */
   readonly at?: "top";
+  /**
+   * It holds a button: it shows longer, and does not go while the pointer or
+   * the keyboard is on it.
+   */
+  readonly press?: boolean;
 };
 
 /**
@@ -170,6 +177,7 @@ function Toast({
   const error = options.tone === "error";
   const top = options.at === "top";
   const persistent = top || error;
+  const press = options.press === true;
   const region = useRef<HTMLElement | null>(null);
   const setRegion = (node: HTMLElement | null) => {
     region.current = node;
@@ -224,14 +232,22 @@ function Toast({
   const [shown, setShown] = useState<ReactNode>("");
   useEffect(() => {
     const fill = setTimeout(() => setShown(text), 50);
-    const done = persistent
-      ? undefined
-      : setTimeout(() => setLeaving(true), SHOWN_MS);
+    let done: ReturnType<typeof setTimeout> | undefined;
+    const leave = () => {
+      const node = region.current;
+      const used =
+        press &&
+        (node?.contains(document.activeElement) ||
+          node?.querySelector("[data-toast-box]:hover"));
+      if (used) done = setTimeout(leave, SHOWN_MS);
+      else setLeaving(true);
+    };
+    if (!persistent) done = setTimeout(leave, press ? PRESS_MS : SHOWN_MS);
     return () => {
       clearTimeout(fill);
       clearTimeout(done);
     };
-  }, [text, persistent]);
+  }, [text, persistent, press]);
   const motion = {
     "data-toast-box": "",
     "data-leaving": leaving ? "" : undefined,

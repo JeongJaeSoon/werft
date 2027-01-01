@@ -95,7 +95,6 @@ import {
   createGitHubPackagesTokenVerifier,
   createGitHubRepositoryService,
   createGitHubSettingsService,
-  createGitHubWebhookDeliveries,
   createInstructionsHeadService,
   createInterruptService,
   createInviteService,
@@ -152,6 +151,8 @@ import {
   wireGitHubMcp,
   wireGitHubRegistry,
 } from "../wiring/github-api.ts";
+import { startMentions } from "../wiring/github-mentions.ts";
+import { wireGitHubWebhook } from "../wiring/github-webhook.ts";
 import { wireGitHubWork } from "../wiring/github-work.ts";
 import { wireHandoffs } from "../wiring/handoffs.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
@@ -329,7 +330,7 @@ import {
   packagesMinReleaseAgeDaysOf,
 } from "./packages-config.ts";
 import { createApiPool, createProbePool, sizeApiPool } from "./pool.ts";
-import { githubWebhookGateOf, slackEventsGateOf } from "./rate-limit.ts";
+import { slackEventsGateOf } from "./rate-limit.ts";
 import { createReadinessProbe } from "./readiness.ts";
 import { registerAgentCallerLimitsRoutes } from "./routes/access-control/agent-caller-limits.ts";
 import { registerAgentIdentityRoutes } from "./routes/access-control/agent-identities.ts";
@@ -738,7 +739,7 @@ const sessions = createSessionService({
   catalog,
   releases: { ...agents, ...newSessionGitHubReaders(db) },
   extensions: extensionDeps,
-  slackChannels: slackLookups.startChannels,
+  ...access.sessionChannels(slackLookups.startChannels),
   callerLimits: createPostgresCallerLimitGate(db, logger),
   launchable: (spec) => launchableKind(spec.runtime.kind),
   limits: installationConfig.sessionLimits,
@@ -1454,6 +1455,10 @@ const repositoryAttachments = wireRepositoryAttachments(repositoryConfigDeps, {
 const githubMcp = wireGitHubMcp({
   db,
   logger,
+  gate: github,
+  agents: agentStore,
+  checkText,
+  receipts: githubGateStore,
   store: githubMcpStore,
   tools,
   authorization,
@@ -1552,6 +1557,16 @@ startStarterQuestions({ ...judging, egressUrl: judgeEgressUrl, slackApps });
 const interrupts = createInterruptService({
   authorization,
   store: createPostgresTurnInterrupts(db, { logger }),
+});
+const mentions = startMentions({
+  ...judging,
+  gate: github,
+  sessions,
+  authorization,
+  interrupts,
+  checkText,
+  consoleOrigin,
+  egressUrl: judgeEgressUrl,
 });
 const shutdown = createShutdown({ logger });
 shutdown.stopWaiting.addEventListener("abort", () => carryStop.abort(), {
@@ -1975,30 +1990,14 @@ const app = createApiApp({
       logger,
     });
     registerGitHubWebhookRoutes(router, {
-      deliveries: createGitHubWebhookDeliveries({
+      deliveries: wireGitHubWebhook({
         webhookSecrets: (appId) => githubAppStore.webhookSecrets(appId),
-        gate: githubWebhookGateOf(),
         installationChanged: registeredGitHub.installationChanged,
-        pushed: async ({ deliveryId, connectionIds, ...push }) => {
-          if (skillRepositories === undefined) return;
-          const woken = await skillRepositories.pushed({
-            ...push,
-            connectionIds,
-          });
-          logger.info("A GitHub push woke skill repository checks", {
-            delivery_id: deliveryId,
-            installation_id: push.installationId,
-            repository_id: push.repositoryId,
-            ref: push.ref,
-            woken,
-          });
-        },
+        skillRepositories,
         pullRequestSignalled: dueReads.signalled,
+        wordsWritten: mentions.wordsWritten,
         log: githubWebhookDeliveries,
-        logFailed: (error) =>
-          logger.warn("A GitHub webhook delivery was not logged", {
-            error: String(error),
-          }),
+        logger,
       }),
       logger,
     });
@@ -2266,6 +2265,7 @@ onStopSignals(
         ...packageSecurity.loops,
         { name: "outcome-refresher", close: () => outcomeRefresher.stop() },
         ...dueReads.closing,
+        ...mentions.closing,
         ...slackFiles.loops,
         { name: "handoffs", close: () => handoffPass.stop() },
         { name: "achievement-judge", close: () => achievementJudge.stop() },

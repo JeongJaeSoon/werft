@@ -106,6 +106,14 @@ export type WokenBy =
   // A run of a person's own routine: it came in on no login, so its root is
   // that person with the credential they last set the routine's words on.
   | { method: "person_routine"; routine_id: string; asked_on: RequesterAuth }
+  // A comment on GitHub: its root is who wrote it, known by the account they
+  // linked.
+  | {
+      method: "github_mention";
+      mention_id: string;
+      asks_change?: true;
+      asked_on: RequesterAuth;
+    }
   | Pick<Extract<RequesterAuth, { method: "wait" }>, "method" | "wait_id">;
 
 /**
@@ -653,6 +661,8 @@ export interface SessionReader {
   ): Promise<TurnRecord<TurnDetail> | null>;
   // null when the receipt does not exist or belongs to another owner.
   getReceipt(ownerId: string, receiptId: string): Promise<ReceiptRead | null>;
+  /** The agent a routine is of, deleted or not; null for no such routine. */
+  routineAgent(ownerId: string, routineId: string): Promise<string | null>;
   /**
    * Which of these agents and releases `viewer` is not told of: the ids
    * given that name such an agent or a release of one, and, when `sessionId`

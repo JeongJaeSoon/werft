@@ -654,7 +654,7 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
   ),
   STARTED_BY_A_WAIT: asksRequester(
     "person_decision",
-    "Nothing was handed on: something that was waited for started this turn, not a person.",
+    "Nothing was handed on: something that was waited for, or a comment on GitHub, started this turn, not a person's message in Slack or Werft.",
   ),
   WEB_CONVERSATION: final(
     "werft_rule",

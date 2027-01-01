@@ -57,7 +57,6 @@ export const tableWritesBaseline = {
     "packages/db/src/sessions/restore-failures.ts -> checkpoints": 1,
     "packages/db/src/sessions/session-forks.ts -> checkpoints": 1,
     "packages/db/src/sessions/worker-unit-of-work.ts -> checkpoints": 1,
-    "packages/db/src/waits/wait-wakes.ts -> turns": 1,
 
     // The settings screens: one document or switch over several folders.
     "packages/db/src/github/github-settings.ts -> session_outcomes": 1,

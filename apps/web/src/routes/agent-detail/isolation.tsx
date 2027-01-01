@@ -174,7 +174,7 @@ export function AgentIsolation({ detail }: { readonly detail: AgentDetail }) {
               // The level the agent already has is never refused.
               const disabled = refused !== undefined && level !== current;
               return (
-                <RowListItem key={level}>
+                <RowListItem key={level} className="max-lg:pt-3">
                   <Field orientation="horizontal" data-disabled={disabled}>
                     <RadioGroupItem value={level} disabled={disabled} />
                     <FieldContent className="gap-1">

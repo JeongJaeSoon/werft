@@ -711,6 +711,8 @@ describe("whose words the turns act on", () => {
     });
     const key = { method: "personal_key", api_key_id: randomUUID() };
     const run = { method: "routine", slack_user_kind: "member" };
+    const mention_id = randomUUID();
+    const mentionRoot = { ...rootOf(asked(owner)), mention_id };
     const cases: [string, Partial<typeof turns.$inferInsert>, boolean][] = [
       ["in the console", asked(owner), true],
       ["in Slack", asked(owner, inSlack()), true],
@@ -765,6 +767,16 @@ describe("whose words the turns act on", () => {
           wait_id: randomUUID(),
           root: rootOf(asked(owner), via),
         }),
+        false,
+      ],
+      [
+        "a comment on GitHub, in work of theirs",
+        agentsOwn({ method: "github_mention", mention_id, root: mentionRoot }),
+        false,
+      ],
+      [
+        "what a wait of such a turn woke",
+        agentsOwn({ method: "wait", wait_id: randomUUID(), root: mentionRoot }),
         false,
       ],
       [

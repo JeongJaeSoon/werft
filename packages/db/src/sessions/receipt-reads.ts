@@ -5,7 +5,7 @@ import {
   receiptListItemSchema,
   receiptReadSchema,
 } from "@werft-ai/contracts";
-import { receiptResultShown } from "../extensions/index.ts";
+import { receiptResultRead } from "../extensions/index.ts";
 import type { receipts } from "../schema.ts";
 import { receiptErrorShown } from "./start-failures.ts";
 
@@ -27,7 +27,7 @@ function receiptFields(row: typeof receipts.$inferSelect) {
     target_ref: target,
     ...(row.actor === null ? {} : { actor: row.actor }),
     status: row.status,
-    result: receiptResultShown(row) ?? null,
+    result: receiptResultRead(row) ?? null,
     error: receiptErrorShown(row) ?? null,
     created_at: row.createdAt.toISOString(),
     updated_at: row.updatedAt.toISOString(),
@@ -48,5 +48,22 @@ export function receiptFromRow(
 export function receiptReadFromRow(
   row: typeof receipts.$inferSelect,
 ): ReceiptRead {
-  return receiptReadSchema.parse(receiptFields(row));
+  const fields = receiptFields(row);
+  return receiptReadSchema.parse(
+    "session_id" in fields.target_ref && !fields.target_ref.session_id
+      ? { ...fields, target_ref: hiddenConversationOf(row) }
+      : fields,
+  );
+}
+
+/** What hiding a conversation with no session is on, which its row names none of. */
+function hiddenConversationOf(row: typeof receipts.$inferSelect) {
+  const { hidden_id: id } = (row.result ?? {}) as { hidden_id?: unknown };
+  return {
+    resource: {
+      kind: "hidden_conversation",
+      id: typeof id === "string" ? id : row.id,
+    },
+    workspace_id: row.ownerId,
+  };
 }

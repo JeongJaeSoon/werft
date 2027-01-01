@@ -36,6 +36,7 @@ const groups = (nav: HTMLElement) =>
     ]);
 
 const mainNav = () => screen.findByRole("navigation", { name: "주요 메뉴" });
+const underNav = () => screen.findByRole("navigation", { name: "더보기" });
 
 const SETTINGS = "/settings/workspace";
 // The design's four groups and their rows, in its order.
@@ -43,20 +44,48 @@ const MENU = {
   ko: [
     ["기본", "일반", "AI 모델", "스킬"],
     ["연결", "Slack", "GitHub", "MCP 서버", "비밀 값", "모니터링"],
-    ["실행 환경", "외부 사이트 접속", "세션 규칙", "응답 서버"],
-    ["관리", "역할과 권한", "로그인", "API 키", "감사 기록"],
+    ["실행 환경", "외부 사이트 접속", "세션 규칙", "응답 서버", "패키지 보안"],
+    ["관리", "멤버", "팀", "역할과 권한", "로그인", "API 키", "감사 기록"],
   ],
   en: [
     ["Basics", "General", "AI models", "Skills"],
     ["Connections", "Slack", "GitHub", "MCP servers", "Secrets", "Monitoring"],
-    ["Runtime", "Website access", "Session rules", "Response servers"],
-    ["Manage", "Roles and permissions", "Sign-in", "API keys", "Audit log"],
+    [
+      "Runtime",
+      "Website access",
+      "Session rules",
+      "Response servers",
+      "Package security",
+    ],
+    [
+      "Manage",
+      "Members",
+      "Teams",
+      "Roles and permissions",
+      "Sign-in",
+      "API keys",
+      "Audit log",
+    ],
   ],
   ja: [
     ["基本", "一般", "AI モデル", "スキル"],
     ["接続", "Slack", "GitHub", "MCP サーバー", "シークレット", "モニタリング"],
-    ["実行環境", "外部サイトへのアクセス", "セッションルール", "応答サーバー"],
-    ["管理", "ロールと権限", "ログイン", "API キー", "監査ログ"],
+    [
+      "実行環境",
+      "外部サイトへのアクセス",
+      "セッションルール",
+      "応答サーバー",
+      "パッケージセキュリティ",
+    ],
+    [
+      "管理",
+      "メンバー",
+      "チーム",
+      "ロールと権限",
+      "ログイン",
+      "API キー",
+      "監査ログ",
+    ],
   ],
 } as const;
 const PATHS = [
@@ -72,8 +101,11 @@ const PATHS = [
     `${SETTINGS}/network-access`,
     `${SETTINGS}/limits`,
     `${SETTINGS}/conversation-runtimes`,
+    "/package-security",
   ],
   [
+    "/members",
+    "/teams",
     `${SETTINGS}/permissions`,
     `${SETTINGS}/login`,
     `${SETTINGS}/api-keys`,
@@ -119,21 +151,20 @@ describe("settings in the app sidebar", () => {
     });
   }
 
-  test("the settings take the manager rows' place, with the way back in the foot", async () => {
+  test("the settings take the menu's place, with the way back in the foot", async () => {
     renderAt(SETTINGS, { "GET /v1/auth/me": () => json(200, me()) });
     const nav = await mainNav();
     await within(nav).findByRole("link", { name: "MCP 서버" });
     expect(nav.querySelector("[data-slot=app-nav-title]")?.textContent).toBe(
       "워크스페이스 설정",
     );
-    expect(within(nav).queryByRole("link", { name: "성과" }) === null).toBe(
-      true,
-    );
+    for (const name of ["수신함", "현황", "성과"])
+      expect(screen.queryByRole("link", { name }) === null).toBe(true);
     // Right above the person.
     const foot = document.querySelector(
       "[data-slot=app-nav-foot]",
     ) as HTMLElement;
-    expect(links(foot)).toEqual([["관리로 돌아가기", "/"]]);
+    expect(links(foot)).toEqual([["메뉴로 돌아가기", "/inbox"]]);
     expect(foot.firstElementChild?.getAttribute("data-slot")).toBe(
       "app-nav-item",
     );
@@ -142,43 +173,43 @@ describe("settings in the app sidebar", () => {
     );
   });
 
-  test("the way back takes an owner to the owner side's first row", async () => {
+  test("the way back takes an owner to the menu's first row", async () => {
     const { history } = renderAt(`${SETTINGS}/login`, {
       "GET /v1/auth/me": () => json(200, me()),
     });
     const user = await setupUser();
     await user.click(
-      await screen.findByRole("link", { name: "관리로 돌아가기" }),
+      await screen.findByRole("link", { name: "메뉴로 돌아가기" }),
     );
-    await waitFor(() => expect(history.location.pathname).toBe("/"));
+    await waitFor(() => expect(history.location.pathname).toBe("/inbox"));
     const nav = await mainNav();
-    await within(nav).findByRole("link", { name: "에이전트 관리" });
+    await within(nav).findByRole("link", { name: /^수신함/ });
     expect(
-      screen.queryByRole("link", { name: "관리로 돌아가기" }) === null,
+      screen.queryByRole("link", { name: "메뉴로 돌아가기" }) === null,
     ).toBe(true);
     expect(nav.querySelector("[data-slot=app-nav-title]") === null).toBe(true);
   });
 
   // The package list still opens for a member by its address.
-  test("a member on a settings page keeps the owner side's rows, with no settings among them", async () => {
+  test("[보안] a member on a settings page keeps the menu's rows, with no settings among them", async () => {
     renderAt(`${SETTINGS}/runtime/packages`, {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
-    const nav = await mainNav();
-    await waitFor(() =>
-      expect(links(nav).map(([name]) => name)).toEqual([
-        "에이전트 관리",
-        "세션 관리",
-        "사용량",
-        "성과",
+    await waitFor(async () =>
+      expect([...links(await mainNav()), ...links(await underNav())]).toEqual([
+        ["수신함", "/inbox"],
+        ["전체", "/agents"],
+        ["에이전트 모두 보기 0", "/agents"],
+        ["세션", "/my-sessions"],
+        ["현황", "/operations/usage"],
       ]),
     );
     expect(
-      screen.queryByRole("link", { name: "관리로 돌아가기" }) === null,
+      screen.queryByRole("link", { name: "메뉴로 돌아가기" }) === null,
     ).toBe(true);
   });
 
-  test("the response servers row shows once its page is registered, last in its group", async () => {
+  test("the response servers row shows once its page is registered, after the session rules", async () => {
     const PAGE = `${SETTINGS}/conversation-runtimes`;
     const create = routerModule.createAppRouter;
     const registered = spyOn(
@@ -199,6 +230,7 @@ describe("settings in the app sidebar", () => {
         ["외부 사이트 접속", `${SETTINGS}/network-access`],
         ["세션 규칙", `${SETTINGS}/limits`],
         ["응답 서버", PAGE],
+        ["패키지 보안", "/package-security"],
       ]);
     } finally {
       registered.mockRestore();
@@ -253,33 +285,36 @@ describe("settings in the app sidebar", () => {
     });
   }
 
-  test("off the settings the owner side shows its rows and no way back", async () => {
+  test("off the settings the menu shows its rows and no way back", async () => {
     renderAt("/agents", { "GET /v1/auth/me": () => json(200, me()) });
-    const nav = await mainNav();
+    const nav = await underNav();
     await within(nav).findByRole("link", { name: "워크스페이스 설정" });
     expect(within(nav).queryByRole("link", { name: "일반" }) === null).toBe(
       true,
     );
     expect(
-      screen.queryByRole("link", { name: "관리로 돌아가기" }) === null,
+      screen.queryByRole("link", { name: "메뉴로 돌아가기" }) === null,
     ).toBe(true);
   });
 
-  test("the account menu opens my account, and its two shortcuts land on their sections", async () => {
+  test("the account menu opens my account, whose contents lead to the linked accounts and the personal keys", async () => {
     const { history } = renderAt("/", {
+      ...EMPTY_ACCOUNT,
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
     const user = await setupUser();
+    const region = await screen.findByRole("region", { name: "사용자 메뉴" });
+    await user.click(within(region).getByRole("button", { name: /Owner/ }));
+    await user.click(screen.getByRole("menuitem", { name: "내 계정" }));
+    await waitFor(() => expect(history.location.href).toBe("/account"));
+    const contents = await screen.findByRole("navigation", { name: "목차" });
     for (const [item, href] of [
-      ["내 계정", "/account"],
-      ["연동 계정", "/account#linked-accounts"],
-      ["개인 API 키", "/account#api-keys"],
-    ] as const) {
-      const region = await screen.findByRole("region", { name: "사용자 메뉴" });
-      await user.click(within(region).getByRole("button", { name: /Owner/ }));
-      await user.click(screen.getByRole("menuitem", { name: item }));
-      await waitFor(() => expect(history.location.href).toBe(href));
-    }
+      ["연동 계정", "#linked-accounts"],
+      ["개인 API 키", "#api-keys"],
+    ] as const)
+      expect(
+        within(contents).getByRole("link", { name: item }).getAttribute("href"),
+      ).toBe(href);
   });
 
   for (const [who, self, agentKeys] of [

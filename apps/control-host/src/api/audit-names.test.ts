@@ -7,6 +7,7 @@ import {
   auditExportRowSchema,
   getReceiptResponseSchema,
   listAuditEventsResponseSchema,
+  type ResourceKind,
   WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
@@ -15,6 +16,7 @@ import {
   createDatabaseIdentityReader,
   createPostgresDecisionLog,
   createPostgresSessionReader,
+  createPostgresSessionShareStore,
 } from "@werft-ai/db";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
@@ -103,7 +105,56 @@ const connectionReceipts = {
   set_api_connection_key: randomUUID(),
   delete_api_connection: randomUUID(),
 };
-const HOSTS = [{ host: "billing.example.invalid", port: 8443 }];
+const HOSTS = [{ host: "billing.example.invalid", port: 8443 }] as const;
+/** One each of what a receipt holds that not all its readers are told. */
+const told = {
+  /** A setting `outside` changed. */
+  ofOutside: randomUUID(),
+  directory: randomUUID(),
+  hiding: randomUUID(),
+  binding: randomUUID(),
+  channels: randomUUID(),
+  team: randomUUID(),
+  wait: randomUUID(),
+  toolRules: randomUUID(),
+  /** Of `inside`'s own connection. */
+  ownTools: randomUUID(),
+};
+/** Of `inside`'s accounts and connections, and beside them others' tokens. */
+const personal = {
+  /** By `admin`, on the account of `inside`. */
+  linked: randomUUID(),
+  unlinked: randomUUID(),
+  connected: randomUUID(),
+  disconnected: randomUUID(),
+  ended: randomUUID(),
+  /** It does not say whose it was. */
+  endedOfNobody: randomUUID(),
+  endedOfAgent: randomUUID(),
+  endedOfWorkspace: randomUUID(),
+};
+const ACCOUNT = {
+  provider: "github",
+  external_tenant: "tenant-of-inside",
+  external_user_id: "account-of-inside",
+  login: "login-of-inside",
+};
+const OWN_SERVER = "server-of-inside";
+const MAIL_DOMAIN = "directory.example.invalid";
+const by = (id: string) => ({
+  principal: { kind: "user" as const, id },
+  actor_user_id: id,
+  agent_id: null,
+});
+const on = (kind: ResourceKind, id: string = randomUUID()) => ({
+  resource: { kind, id },
+  workspace_id: WORKSPACE,
+});
+/** C2PRIVATE has `inside` in it alone; every other channel is public. */
+const channelTold = (channelId: string, userId: string | null) =>
+  channelId === "C2PRIVATE" && userId !== people.inside
+    ? { name: null, is_private: true }
+    : { name: "named", is_private: channelId === "C2PRIVATE" };
 
 let client: PGlite;
 let app: ReturnType<typeof createApiApp>;
@@ -139,12 +190,20 @@ beforeAll(async () => {
       expiresAt: new Date(Date.now() + 600_000),
     });
   }
+  const teamId = await fixtureTeam(db, WORKSPACE);
+  await db.insert(schema.memberTeamMembers).values({
+    id: randomUUID(),
+    teamId,
+    workspaceId: WORKSPACE,
+    userId: people.inside,
+    role: "manager",
+  });
   await fixtureAgent(
     db,
     {
       id: AGENT,
       workspaceId: WORKSPACE,
-      managingTeamId: await fixtureTeam(db, WORKSPACE),
+      managingTeamId: teamId,
       slug: "alpha",
       name: "Alpha",
     },
@@ -277,10 +336,133 @@ beforeAll(async () => {
         reason: "left on a shared machine",
       },
     },
+    {
+      ...onWorkspace,
+      id: told.ofOutside,
+      operation: "set_web_search",
+      actor: by(people.outside),
+      status: "failed",
+      result: { domain: "intranet.example.invalid" },
+      error: {
+        code: "BAD_REQUEST",
+        message: "intranet.example.invalid is ours",
+      },
+    },
+    {
+      ...onWorkspace,
+      id: told.directory,
+      operation: "connect_login_directory",
+      actor: by(people.admin),
+      result: {
+        provider_id: "sso",
+        kind: "google",
+        account_email: `it-admin@${MAIL_DOMAIN}`,
+      },
+    },
+    {
+      ...onWorkspace,
+      id: told.hiding,
+      operation: "hide_conversation",
+      actor: by(people.inside),
+      targetRef: { session_id: null, turn_id: null, request_id: null } as never,
+      result: { hidden_id: randomUUID(), topic_id: randomUUID() },
+    },
+    {
+      ...onWorkspace,
+      id: told.binding,
+      operation: "set_surface_binding",
+      targetRef: on("surface_binding"),
+      result: { agent_id: AGENT, channel_id: "C2PRIVATE" },
+    },
+    {
+      ...onWorkspace,
+      id: told.channels,
+      operation: "set_routine_channels",
+      targetRef: on("routine", ROUTINE),
+      result: {
+        channel_ids_before: ["C1"],
+        channel_ids_after: ["C1", "C2PRIVATE"],
+      },
+    },
+    {
+      ...onWorkspace,
+      id: told.team,
+      operation: "set_team_managing_channel",
+      targetRef: on("team", teamId),
+      result: { from: "C1", to: "C2PRIVATE" },
+    },
+    {
+      ...onWorkspace,
+      id: told.wait,
+      operation: "cancel_wait",
+      targetRef: on("agent", AGENT),
+      result: {
+        cancelled: 1,
+        session_id: randomUUID(),
+        conversation_id: randomUUID(),
+      },
+    },
+    {
+      ...onWorkspace,
+      id: told.toolRules,
+      operation: "set_workspace_mcp_tools",
+      actor: by(people.admin),
+      result: { server_id: "tracker", before: {}, after: {} },
+    },
+    {
+      ...onWorkspace,
+      id: told.ownTools,
+      operation: "set_workspace_mcp_tools",
+      actor: by(people.inside),
+      result: {
+        server_id: "tracker",
+        subject: `user:${people.inside}`,
+        turned_on: 1,
+      },
+    },
+    ...(
+      [
+        ["linked", "link_account", people.admin],
+        ["unlinked", "unlink_account", people.inside],
+      ] as const
+    ).map(([of, operation, actor]) => ({
+      ...onWorkspace,
+      id: personal[of],
+      operation,
+      actor: by(actor),
+      targetRef: { user_id: people.inside, workspace_id: WORKSPACE },
+      result: ACCOUNT,
+    })),
+    ...(
+      [
+        ["connected", "connect_workspace_mcp_server"],
+        ["disconnected", "disconnect_workspace_mcp_server"],
+      ] as const
+    ).map(([of, operation]) => ({
+      ...onWorkspace,
+      id: personal[of],
+      operation,
+      actor: by(people.inside),
+      result: { subject: `user:${people.inside}`, name: OWN_SERVER },
+    })),
+    ...(
+      [
+        ["ended", { subject: `user:${people.inside}`, name: OWN_SERVER }],
+        ["endedOfNobody", { name: OWN_SERVER }],
+        ["endedOfAgent", { subject: `agent:${AGENT}`, name: "agent's" }],
+        ["endedOfWorkspace", { subject: "workspace", name: "shared" }],
+      ] as const
+    ).map(([of, result]) => ({
+      ...onWorkspace,
+      id: personal[of],
+      operation: "revoke_mcp_token",
+      result: { ...result, outcome: "no_way" },
+    })),
   ]);
   const authorization = createAuthorizationPolicy({
     identity: createDatabaseIdentityReader(db),
     agents: createDatabaseAgentAuthority(db),
+    sessions: createPostgresSessionShareStore(db),
     decisions: createPostgresDecisionLog(db),
     permissions: {
       sources: async (_workspaceId, userId) => [
@@ -318,6 +500,13 @@ beforeAll(async () => {
           controls: unused,
           catalog: { connections: {}, repositories: {} },
           reader: createPostgresSessionReader(db),
+          slackChannels: {
+            named: async (asked) =>
+              channelTold(asked.channelId, asked.viewerUserId),
+            botName: async () => null,
+          },
+          managingChannels: async ({ actor }, ids) =>
+            ids.map((id) => channelTold(id, actor?.userId ?? null)),
         }),
       );
     },
@@ -430,14 +619,9 @@ test.each([
     const onRoutine = await read(who, `/v1/receipts/${receipt.routine}`);
     expect(onRoutine.status).toBe(told ? 200 : 404);
     expect((await onRoutine.text()).includes("alpha digest")).toBe(told);
-    const { result } = getReceiptResponseSchema.parse(
-      await (await read(who, `/v1/receipts/${receipt.connection}`)).json(),
-    );
-    expect(result).toMatchObject(
-      told
-        ? { agent_id: AGENT, name: "alpha billing", hosts: HOSTS }
-        : { agent_id: null, name: null, hosts: null },
-    );
+    const onConnection = await read(who, `/v1/receipts/${receipt.connection}`);
+    expect(onConnection.status).toBe(told ? 200 : 404);
+    expect((await onConnection.text()).includes("alpha billing")).toBe(told);
   },
 );
 
@@ -471,16 +655,224 @@ test.each(
     ),
   ),
 )(
-  "a %s receipt of the workspace says to %s what the connection is only if they manage them",
+  "a %s receipt of the workspace is there for %s only if they manage the connections",
   async (_operation, who, id) => {
     const answer = await read(who, `/v1/receipts/${id}`);
-    expect(answer.status).toBe(200);
-    expect(
-      getReceiptResponseSchema.parse(await answer.json()).result,
-    ).toMatchObject(
-      who === "admin"
-        ? { name: "shared billing", hosts: HOSTS }
-        : { name: null, hosts: null },
+    expect(answer.status).toBe(who === "admin" ? 200 : 404);
+    for (const said of ["shared billing", HOSTS[0].host]) {
+      expect((await answer.clone().text()).includes(said)).toBe(
+        who === "admin",
+      );
+    }
+  },
+);
+
+/** All of an answer but the id of the request it answers. */
+async function answerTo(who: Person, id: string) {
+  const answer = await read(who, `/v1/receipts/${id}`);
+  const requestId = answer.headers.get("x-request-id") ?? "";
+  return {
+    status: answer.status,
+    headers: Object.fromEntries(
+      [...answer.headers].filter(([name]) => name !== "x-request-id"),
+    ),
+    body: (await answer.text()).replaceAll(requestId, ""),
+  };
+}
+
+test("to who may list the audit log and no more, a receipt not theirs is as one that is not there, to the letter", async () => {
+  const missing = await answerTo("outside", randomUUID());
+  expect(missing.status).toBe(404);
+  const [, exported] = await logs("outside");
+  for (const id of Object.values(told)) expect(exported?.has(id)).toBe(true);
+  for (const id of exported?.keys() ?? []) {
+    if (id === told.ofOutside) continue;
+    expect([id, await answerTo("outside", id)]).toEqual([id, missing]);
+  }
+});
+
+test("who did it reads it whole while they may see it, and after that how it ended", async () => {
+  const roleOf = (role: string) =>
+    client.query(
+      "UPDATE memberships SET role = $1 WHERE user_id = $2 AND workspace_id = $3",
+      [role, people.outside, WORKSPACE],
+    );
+  const own = async () =>
+    getReceiptResponseSchema.parse(
+      await (await read("outside", `/v1/receipts/${told.ofOutside}`)).json(),
+    );
+  await roleOf("owner");
+  const whole = await own();
+  expect(whole).toMatchObject({
+    status: "failed",
+    result: { domain: "intranet.example.invalid" },
+    error: { code: "BAD_REQUEST", message: "intranet.example.invalid is ours" },
+  });
+  await roleOf("member");
+  const outcome = await own();
+  expect(outcome).toEqual({
+    ...whole,
+    result: null,
+    error: { code: "BAD_REQUEST", message: expect.any(String) },
+  });
+  expect(JSON.stringify(outcome)).not.toContain("intranet");
+});
+
+test("hiding a conversation that has no session is as one that is not there, and its hider reads how it ended", async () => {
+  const missing = await answerTo("admin", randomUUID());
+  expect(await answerTo("admin", told.hiding)).toEqual(missing);
+  expect(
+    getReceiptResponseSchema.parse(
+      JSON.parse((await answerTo("inside", told.hiding)).body),
+    ),
+  ).toMatchObject({ status: "succeeded", result: null });
+});
+
+test.each([
+  ["toolRules", "admin", "inside", { after: {} }],
+  ["ownTools", "inside", "admin", { turned_on: 1 }],
+] as const)(
+  "%s is read by %s, and to %s is as one that is not there",
+  async (of, reader, other, result) => {
+    const { body } = await answerTo(reader, told[of]);
+    expect(getReceiptResponseSchema.parse(JSON.parse(body))).toMatchObject({
+      result,
+    });
+    expect(await answerTo(other, told[of])).toEqual(
+      await answerTo(other, randomUUID()),
     );
   },
 );
+
+test("a linked account is read by whose it is, and by who linked it for them only how it ended", async () => {
+  const receiptFor = async (who: Person, id: string) =>
+    getReceiptResponseSchema.parse(JSON.parse((await answerTo(who, id)).body));
+  for (const id of [personal.linked, personal.unlinked]) {
+    expect((await receiptFor("inside", id)).result).toEqual(ACCOUNT);
+  }
+  expect(await answerTo("admin", personal.unlinked)).toEqual(
+    await answerTo("admin", randomUUID()),
+  );
+  expect(await receiptFor("admin", personal.linked)).toMatchObject({
+    status: "succeeded",
+    result: null,
+  });
+});
+
+const OWN_WORDS = [
+  OWN_SERVER,
+  ACCOUNT.login,
+  ACCOUNT.external_user_id,
+  ACCOUNT.external_tenant,
+];
+
+test.each(["admin", "inside", "outside"] as const)(
+  "the list and the export tell %s who linked or connected an account of their own and when, not which",
+  async (who) => {
+    for (const rows of await logs(who)) {
+      const said = JSON.stringify([...rows]);
+      for (const word of OWN_WORDS) expect(said).not.toContain(word);
+      for (const [of, action, actor] of [
+        ["linked", "link_account", people.admin],
+        ["unlinked", "unlink_account", people.inside],
+        ["connected", "connect_workspace_mcp_server", people.inside],
+        ["disconnected", "disconnect_workspace_mcp_server", people.inside],
+      ] as const) {
+        expect(rows.get(personal[of])).toMatchObject({
+          action,
+          actor: { user_id: actor },
+          outcome: "succeeded",
+          at: expect.any(String),
+        });
+      }
+      for (const [of, server] of [
+        ["ended", null],
+        ["endedOfNobody", null],
+        ["endedOfAgent", "agent's"],
+        ["endedOfWorkspace", "shared"],
+      ] as const) {
+        expect(rows.get(personal[of])).toMatchObject({
+          action: "revoke_mcp_token",
+          token_revocation: { server, outcome: "no_way" },
+        });
+      }
+    }
+  },
+);
+
+test.each(OWN_WORDS)(
+  "no filter of the log, its count or its people finds a row by %s",
+  async (word) => {
+    for (const filter of ["action", "outcome", "justification_category"]) {
+      const query = `${filter}=${encodeURIComponent(word)}`;
+      expect(
+        (await (await read("admin", `/v1/audit/events?${query}`)).json()).items,
+      ).toEqual([]);
+      expect(
+        (await (await read("admin", `/v1/audit/events/counts?${query}`)).json())
+          .total,
+      ).toEqual({ count: 0, more: false });
+    }
+    // Nothing else of a row can be asked for.
+    for (const path of ["events", "events/counts"]) {
+      for (const filter of ["q", "server", "target"]) {
+        expect(
+          (await read("admin", `/v1/audit/${path}?${filter}=${word}`)).status,
+        ).toBe(400);
+      }
+    }
+    expect(
+      await (await read("admin", "/v1/audit/actors")).text(),
+    ).not.toContain(word);
+  },
+);
+
+test("no answer about following a login directory says whose account it was connected with", async () => {
+  const one = getReceiptResponseSchema.parse(
+    await (await read("admin", `/v1/receipts/${told.directory}`)).json(),
+  );
+  expect(one.actor?.actor_user_id).toBe(people.admin);
+  expect(one.result).toEqual({ provider_id: "sso", kind: "google" });
+  const rows = await logs("admin");
+  for (const listed of rows) expect(listed.has(told.directory)).toBe(true);
+  expect(JSON.stringify([one, rows.map((row) => [...row])])).not.toContain(
+    MAIL_DOMAIN,
+  );
+});
+
+test.each([
+  ["inside", "C2PRIVATE", ["C1", "C2PRIVATE"]],
+  // An owner who is not in the channel, for all they manage the agent and the team.
+  ["admin", null, ["C1"]],
+] as const)(
+  "a private channel's id is told %s only if they are in it, and no list of the audit log says it",
+  async (who, channel, channels) => {
+    const resultOf = async (id: string) =>
+      getReceiptResponseSchema.parse(
+        await (await read(who, `/v1/receipts/${id}`)).json(),
+      ).result;
+    expect(await resultOf(told.binding)).toEqual({
+      agent_id: AGENT,
+      channel_id: channel,
+    });
+    expect(await resultOf(told.channels)).toEqual({
+      channel_ids_before: ["C1"],
+      channel_ids_after: channels,
+    });
+    expect(await resultOf(told.team)).toEqual({ from: "C1", to: channel });
+    expect(
+      JSON.stringify((await logs(who)).map((rows) => [...rows])),
+    ).not.toContain("C2PRIVATE");
+  },
+);
+
+test("a receipt on an agent names a session and a conversation only to who sees them", async () => {
+  const { result } = getReceiptResponseSchema.parse(
+    await (await read("admin", `/v1/receipts/${told.wait}`)).json(),
+  );
+  expect(result).toEqual({
+    cancelled: 1,
+    session_id: null,
+    conversation_id: null,
+  });
+});

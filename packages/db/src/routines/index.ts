@@ -5,6 +5,7 @@ import { isUuid } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { routines } from "./schema.ts";
 
+export { routineCutTurnRequester } from "./cut-turn-requester.ts";
 export {
   endRoutinesOfAgent,
   lockRoutinesOfAgent,

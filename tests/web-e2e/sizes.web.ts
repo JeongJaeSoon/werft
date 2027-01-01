@@ -141,6 +141,10 @@ async function open(
   await page.waitForFunction(
     () => !document.querySelector('[aria-busy="true"]'),
   );
+  // Until then another font's widths stand on the page.
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
   return page;
 }
 
@@ -160,11 +164,12 @@ describe("one set of sizes on every screen", () => {
         ),
       ]
         .filter((part) => part.checkVisibility() && part.offsetWidth > 1)
-        // Allow, deny and what stands beside them have a size of their own.
+        // Allow, deny and what stands beside them have a size of their own, and
+        // so has a phone's title line.
         .filter(
           (part) =>
             !part.closest(
-              '[data-slot="request-answers"], [data-window-buttons]',
+              '[data-slot="request-answers"], [data-window-buttons], [data-slot="phone-header"]',
             ),
         )
         .map((part) => {
@@ -447,34 +452,32 @@ describe("under a finger", () => {
 });
 
 describe("room", () => {
-  test.each([
-    ["ko-KR", true],
-    ["en-US", false],
-    ["ja-JP", false],
-  ])(
-    "a title's two buttons hold their words in %s, on one line: %p",
-    async (locale, oneLine) => {
+  test.each(["ko-KR", "en-US", "ja-JP"])(
+    "a phone's title line holds its button's words whole, beside the name: %s",
+    async (locale) => {
       const page = await open(`/agents/${AGENT}`, 390, { locale });
-      const buttons = page.locator(
-        '[data-slot="page-actions"] [data-werft-button]',
-      );
+      const line = page.locator('[data-slot="phone-header"]');
+      const buttons = line.locator("[data-werft-button]");
+      // The stop, and the ⋯ with the rest.
       expect(await buttons.count()).toBe(2);
-      const [first, second] = await Promise.all([
+      const [stop, more] = await Promise.all([
         box(buttons.first()),
         box(buttons.last()),
       ]);
-      expect(first.y === second.y).toBe(oneLine);
-      for (const button of await buttons.all()) {
-        const spare = await button.evaluate((element) => {
-          const words = document.createRange();
-          words.selectNodeContents(element);
-          return (
-            element.getBoundingClientRect().width -
-            words.getBoundingClientRect().width
-          );
-        });
-        expect(spare).toBeGreaterThan(20);
-      }
+      expect(stop.y + stop.height / 2).toBe(more.y + more.height / 2);
+      const spare = await buttons.first().evaluate((element) => {
+        const words = document.createRange();
+        words.selectNodeContents(element);
+        return (
+          element.getBoundingClientRect().width -
+          words.getBoundingClientRect().width
+        );
+      });
+      expect(spare).toBeGreaterThan(20);
+      const name = line.locator('[data-slot="phone-header-title"]');
+      expect(
+        await name.evaluate((title) => title.scrollWidth - title.clientWidth),
+      ).toBe(0);
       await page.context().close();
     },
   );
@@ -549,22 +552,19 @@ describe("room", () => {
                 .filter((head) => head.checkVisibility())
                 .map((head) => head.textContent),
             ),
-        ).toEqual(["제목", "에이전트", "상태", "시작", "비용", "오너 종료"]);
+        ).toEqual(["제목", "에이전트", "상태", "시작", "비용", "대화 메뉴"]);
       await page.context().close();
     },
   );
 
-  test.each([
-    ["ko-KR", false],
-    ["en-US", true],
-  ])(
-    "on a phone a time that would be cut takes a row, %s: %p",
-    async (locale, rows) => {
+  test.each(["ko-KR", "en-US"])(
+    "on a phone a table is rows even where its columns would fit: %s",
+    async (locale) => {
       const page = await open(`/agents/${AGENT}`, 390, { locale });
       const table = page.locator('[data-slot="table"]').first();
       await table.locator("tbody tr").first().waitFor({ state: "attached" });
       expect(await table.evaluate((t) => t.hasAttribute("data-narrow"))).toBe(
-        rows,
+        true,
       );
       expect(await table.locator("[data-cut]").count()).toBe(0);
       await page.context().close();
@@ -969,15 +969,19 @@ describe("room", () => {
           on,
         });
         if (width === 390) {
-          // The menu stands in the tabs' line, not in one of its own over them.
-          const middle = async (role: "tab" | "button", name: string) => {
-            const at = await page.getByRole(role, { name }).boundingBox();
-            return at ? at.y + at.height / 2 : Number.NaN;
+          // The menu stands in the title's line, not in one of its own over
+          // the tabs.
+          const head = page.getByRole("banner");
+          const middle = async (part: Locator) => {
+            const at = await box(part);
+            return at.y + at.height / 2;
           };
           expect(
             Math.abs(
-              (await middle("tab", "멤버")) -
-                (await middle("button", "내보내기와 가져오기")),
+              (await middle(head)) -
+                (await middle(
+                  head.getByRole("button", { name: "내보내기와 가져오기" }),
+                )),
             ),
           ).toBeLessThanOrEqual(2);
         }
@@ -1004,6 +1008,56 @@ describe("room", () => {
       await on.close();
     }
   });
+
+  test.each([
+    [1440, "ko-KR"],
+    [1440, "en-US"],
+    [1440, "ja-JP"],
+    [2560, "en-US"],
+  ] as const)(
+    "at %i in %s the words in the memory's list go on below, and a folder's count stays by its first line",
+    async (width, locale) => {
+      const page = await open(`/agents/${AGENT}?tab=memory`, width, {
+        locale,
+      });
+      const list = page.locator("main [data-slot=page-body] nav");
+      const folders = list.locator("li button[aria-expanded]");
+      await folders.first().waitFor();
+      expect(
+        await list.evaluate((nav) =>
+          [...nav.querySelectorAll("*")]
+            .filter(
+              (part) =>
+                part.textContent !== "" &&
+                getComputedStyle(part).textOverflow === "ellipsis" &&
+                part.scrollWidth > part.clientWidth,
+            )
+            .map((part) => part.textContent),
+        ),
+      ).toEqual([]);
+      const rows = await folders.evaluateAll((buttons) =>
+        buttons.map((button) => {
+          const words = button.querySelector(":scope > span");
+          const count = button.lastElementChild;
+          if (!words || !count) throw new Error("not a folder's row");
+          const middle = (part: Element) => {
+            const at = part.getBoundingClientRect();
+            return at.top + at.height / 2;
+          };
+          return {
+            tall: button.getBoundingClientRect().height,
+            off: Math.abs(
+              middle(words.firstElementChild as Element) - middle(count),
+            ),
+          };
+        }),
+      );
+      // One of them has more than a line of description.
+      expect(Math.max(...rows.map((row) => row.tall))).toBeGreaterThan(44);
+      expect(rows.filter((row) => row.off > 2)).toEqual([]);
+      await page.context().close();
+    },
+  );
 
   test("on a phone an agent's description stands in its row as its name does, however long", async () => {
     const path = `/v1/agents/${AGENT}`;
@@ -1132,6 +1186,82 @@ describe("room", () => {
   );
 });
 
+describe("what a row of a table opened", () => {
+  const PLACES = [
+    ["an agent's MCP servers", `/agents/${AGENT}?tab=mcp`],
+    ["an agent's access log", `/agents/${AGENT}?tab=network#con-log`],
+  ] as const;
+  /** The ground of the part's cell once it has come. */
+  const ground = (part: Locator) =>
+    part.evaluate(async (element) => {
+      await new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      );
+      await Promise.all(element.getAnimations().map((a) => a.finished));
+      return getComputedStyle(element).backgroundColor;
+    });
+  const ring = (part: Locator) =>
+    part.evaluate((element) => [
+      document.activeElement === element,
+      getComputedStyle(element).outlineStyle,
+    ]);
+
+  test.each(PLACES)(
+    "in %s it takes no ground from the mouse, and a press beside its controls focuses nothing",
+    async (_, path) => {
+      const page = await open(path, 1440);
+      const opener = page.locator("main tr button[aria-expanded]").first();
+      await opener.waitFor();
+      if ((await opener.getAttribute("aria-expanded")) === "false")
+        await opener.click();
+      const row = page.locator("main tr:has(button[aria-expanded]) td").first();
+      const content = page.locator("main td[colspan]:only-child").first();
+      const table = page
+        .locator("[data-slot=table-container]")
+        .filter({ has: page.locator("td[colspan]:only-child") })
+        .first();
+      await page.mouse.move(0, 0);
+      const plain = await ground(content);
+      await row.hover();
+      expect(await ground(row)).not.toBe(plain);
+      await content.hover({ position: { x: 3, y: 3 } });
+      expect(await ground(content)).toBe(plain);
+      // The keyboard was used last: the browser may then show where focus is.
+      await page.keyboard.press("Shift");
+      await page.mouse.down();
+      expect(await ground(content)).toBe(plain);
+      expect(await ring(table)).toEqual([false, "none"]);
+      await page.mouse.up();
+      await page.keyboard.press("ArrowDown");
+      expect(await ring(table)).toEqual([false, "none"]);
+      await page.context().close();
+    },
+  );
+
+  test.each(PLACES)(
+    "in %s the keyboard still stops at the table and shows it, after a press too",
+    async (_, path) => {
+      const page = await open(path, 1440);
+      const opener = page.locator("main tr button[aria-expanded]").first();
+      const table = page
+        .locator("[data-slot=table-container]")
+        .filter({ has: page.locator("tr button[aria-expanded]") })
+        .first();
+      await opener.click();
+      await page
+        .locator('[data-slot=table-container][tabindex="0"]')
+        .filter({ has: page.locator("tr button[aria-expanded]") })
+        .first()
+        .waitFor();
+      await opener.focus();
+      // The heads hold no stop of their own, so the one before is the table.
+      await page.keyboard.press("Shift+Tab");
+      expect(await ring(table)).toEqual([true, "solid"]);
+      await page.context().close();
+    },
+  );
+});
+
 describe("motion", () => {
   const scaleOf = (part: Locator) =>
     part.evaluate(async (element) => {
@@ -1167,7 +1297,14 @@ describe("motion", () => {
 
   const TITLE_BUTTON = '[data-slot="page-actions"] [data-werft-button]';
   test.each([
-    ["one of two that share a line", 390, "", TITLE_BUTTON, false, "0.98"],
+    [
+      "on a phone's title line",
+      390,
+      "",
+      '[data-slot="phone-header"] [data-werft-button]',
+      false,
+      "0.96",
+    ],
     [
       "words that press like a link",
       1440,

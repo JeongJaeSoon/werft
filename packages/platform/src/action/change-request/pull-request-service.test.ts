@@ -827,6 +827,27 @@ describe("commenting on a pull request", () => {
     ]);
   });
 
+  test("posts nothing in a turn that answers a comment, and says what does", async () => {
+    const world = opened();
+    const refused = await refusalOf(
+      world.service.comment(actor, SESSION, 7, {
+        readBody: async () => ({ body: "Done" }),
+        answersComment: true,
+      }),
+    );
+    expect(refused).toMatchObject({
+      code: "GITHUB_REFUSED",
+      details: { reason_code: "answers_comment_only" },
+    });
+    expect(world.comments).toEqual([]);
+    expect(world.receipts).toMatchObject([
+      {
+        operation: "comment_pull_request",
+        result: { verdict: "refuse", reason_code: "answers_comment_only" },
+      },
+    ]);
+  });
+
   test("answers a review's comment in its thread, with the text cleaned and a receipt as any other", async () => {
     const world = opened();
     const answered = await comment(world, {

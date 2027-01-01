@@ -295,6 +295,35 @@ describe("budgetRootOfTurn", () => {
       { kind: "none" },
     ],
     [
+      "a comment on GitHub, for the person its turn runs for",
+      {
+        requesterKind: "agent",
+        requesterId: AGENT,
+        requesterAuth: {
+          method: "github_mention",
+          mention_id: randomUUID(),
+          root: {
+            requester_kind: "user",
+            requester_id: PERSON,
+            requester_auth: WEB,
+          },
+        },
+      },
+      { kind: "user", userId: PERSON },
+    ],
+    [
+      "a comment on GitHub whose turn names nobody",
+      {
+        requesterKind: "agent",
+        requesterId: AGENT,
+        requesterAuth: {
+          method: "github_mention",
+          mention_id: randomUUID(),
+        },
+      },
+      null,
+    ],
+    [
       "no requester recorded",
       { requesterKind: null, requesterId: null, requesterAuth: null },
       null,
