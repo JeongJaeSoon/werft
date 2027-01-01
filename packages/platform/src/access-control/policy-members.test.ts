@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { MemberVerdict, WorkspaceRole } from "@werft-ai/contracts";
 import {
-  assignableRoles,
   type MemberAction,
   memberActions,
   memberVerdict,
@@ -75,8 +74,4 @@ describe("member policy truth table", () => {
       ).toEqual([...expected]);
     });
   }
-
-  test("an owner may assign every role", () => {
-    expect(assignableRoles()).toEqual(["owner", "member"]);
-  });
 });

@@ -327,7 +327,7 @@ a0_sql "select requester_kind, state, count(*) as turns, count(*) filter (where 
 CI의 `integration (surface …)`에서 PostgreSQL을 사용하는 Slack 멘션 시험을 실행한다. 같은 CI 환경에서 다섯 장면만 볼 때는 아래 명령을 쓴다.
 
 ```sh
-bun test apps/control-host/src/slack/session-handler.integration.test.ts --test-name-pattern 'T-(C|D2|D3|E|F):'
+bun test apps/control-host/src/slack/session-handler-mention-threads.integration.test.ts --test-name-pattern 'T-(C|D2|D3|E|F):'
 ```
 
 각 장면은 가짜 Slack의 멘션을 넣고 실제 런타임 프로세스를 시작한다. 대기 중인 모델 요청이나 결정 요청을 확인한 뒤 `SIGKILL`을 보내고, 끊긴 lease의 끝 시각을 앞당겨 큐의 만료 처리를 실행한다. 같은 입력의 시도 번호, 가짜 모델이 받은 요청, Slack 스레드에 전송된 줄을 확인한다.
