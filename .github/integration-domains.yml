@@ -710,7 +710,6 @@ domains:
       - tests/prepare-xfs.
       - tests/property-daily.
       - tests/verify-browser-path.
-      - tests/verify-werft-response-capture.
       - tests/verify-werft-keycloak.
       - tests/verify-slack-event-args.
       - tests/release-asserts.

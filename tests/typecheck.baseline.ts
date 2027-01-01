@@ -39,7 +39,6 @@ export const testTypeErrors: Readonly<Record<string, number>> = {
   "tests/unit-part.test.ts": 4,
   "tests/verify-browser-path.test.ts": 1,
   "tests/verify-stack.test.ts": 1,
-  "tests/verify-werft-response-capture.test.ts": 1,
   "tests/worker-checkpoint-publish.test.ts": 3,
   "tests/worker-protocol-compat.test.ts": 4,
 };
