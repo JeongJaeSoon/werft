@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import ts from "typescript";
+import { assembledSource } from "../testing/assembled-source.ts";
 import { slackAnsweringStep, slackShadowDayStep } from "./shadow-days.ts";
 
 function logger() {
@@ -17,7 +19,7 @@ describe("the Slack pass's wiring of the steps on agents' days", () => {
   test("main runs each once, at the pass's own time: the agents answer when called, then the days end, after the channel introductions and before the routines", async () => {
     const source = ts.createSourceFile(
       "main.ts",
-      await Bun.file(new URL("./main.ts", import.meta.url)).text(),
+      assembledSource(join(import.meta.dir, "main.ts"), import.meta.dir),
       ts.ScriptTarget.Latest,
       true,
     );

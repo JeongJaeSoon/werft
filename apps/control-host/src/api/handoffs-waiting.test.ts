@@ -9,7 +9,6 @@ import {
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { AgentId, HandoffId, SessionId } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   agentHandoffs,
   createPostgresSessionControl,
@@ -19,6 +18,7 @@ import {
   sessions,
   turns,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { idOf } from "@werft-ai/db/testing/people";
 import { seedSessionCleanup } from "@werft-ai/db/testing/session-cleanups";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";

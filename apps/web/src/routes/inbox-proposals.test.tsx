@@ -70,6 +70,7 @@ test("a proposal lists in the all and suggestion tabs with when it came", async 
   expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
     "전체 1",
     "제안 1",
+    "알림",
   ]);
   expect(
     screen.getByRole("tab", { name: /제안/ }).getAttribute("aria-selected"),
@@ -756,7 +757,7 @@ test("answering the only proposal of its tab moves to a row of the whole list", 
   );
   const user = await setupUser();
   await screen.findByRole("link", { name: /보안 경고/ });
-  await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(3));
+  await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(4));
   const detail = await panel();
   await user.click(
     await within(detail).findByRole("button", { name: "넘기기" }),

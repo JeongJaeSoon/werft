@@ -177,7 +177,6 @@ export const baseline: Baseline = {
     "packages/db/src/access-control/password-reset-verdict.ts -> packages/db/src/sessions/receipt-writes.ts",
     "packages/db/src/access-control/primary-owner.ts -> packages/db/src/sessions/index.ts",
     "packages/db/src/access-control/primary-owner.ts -> packages/db/src/sessions/receipt-writes.ts",
-    "packages/db/src/access-control/primary-owner.ts -> packages/db/src/sessions/schema.ts",
     "packages/db/src/access-control/requester-locks.ts -> packages/db/src/conversations/schema.ts",
     "packages/db/src/access-control/requester-locks.ts -> packages/db/src/routines/schema.ts",
     "packages/db/src/access-control/requester-locks.ts -> packages/db/src/sessions/schema.ts",
@@ -545,7 +544,6 @@ export const baseline: Baseline = {
     "packages/db/src/testing/pglite-release.ts -> @electric-sql/pglite",
   ],
   lineCap: {
-    "apps/control-host/src/api/server.ts": 2635,
     "apps/egress-proxy/src/credential.ts": 2028,
     "apps/web/src/routes/achievement-rules.tsx": 1785,
     "apps/web/src/routes/settings-skill-repository.tsx": 2557,

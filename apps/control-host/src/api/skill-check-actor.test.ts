@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { scopesForRole } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresAuditLogReader,
   createPostgresExtensionBundleStore,
@@ -13,6 +12,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   createGitHubAppDirectory,
   createGitHubSkillReader,

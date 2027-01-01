@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { slackOutboxChannelRefused } from "@werft-ai/contracts";
 import {
   type Caller,
-  SURFACE_OUTBOX_UNDER_STOP,
+  SURFACE_OUTBOX_KIND_TABLE,
   type SurfaceOutboxKind,
 } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
@@ -157,7 +157,7 @@ export async function stoppableThread(db: Database, of?: string) {
         },
         slackUserId: kind === "notice" ? "U0ASKER" : null,
         dedupeKey: `test:${id}`,
-        ...(SURFACE_OUTBOX_UNDER_STOP[kind] === "edits"
+        ...(SURFACE_OUTBOX_KIND_TABLE[kind].underStop === "edits"
           ? { progressKey: `test:${id}` }
           : {}),
         ...(claimed

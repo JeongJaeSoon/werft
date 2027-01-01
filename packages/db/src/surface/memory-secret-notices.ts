@@ -55,7 +55,7 @@ type FileToTell = { row: FileRow; lines: number[] };
 /** Those of the files that the person may change now, as they stand. */
 async function theirFiles(
   db: Database,
-  { viewerOf }: MemorySecretNoticeDeps,
+  { viewerOf }: Pick<MemorySecretNoticeDeps, "viewerOf">,
   of: { workspaceId: string; agentId: string; userId: string },
   manages: boolean,
   files: readonly FoundSecretLines[],
@@ -206,7 +206,7 @@ export async function queueMemorySecretNotices(
  */
 export async function memorySecretsToTell(
   db: Database,
-  deps: MemorySecretNoticeDeps,
+  deps: Pick<MemorySecretNoticeDeps, "viewerOf">,
   to: { workspaceId: string; userId: string },
   { files }: QueuedSecretFiles,
 ): Promise<{

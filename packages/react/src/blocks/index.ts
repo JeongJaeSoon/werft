@@ -1,4 +1,4 @@
-export { endingNoticeText } from "@werft-ai/contracts";
+export { drawEndedSession } from "@werft-ai/contracts/ended-session-notice";
 export {
   InboxContext,
   type InboxContextProps,

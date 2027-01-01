@@ -233,14 +233,41 @@ const PLACES: Readonly<Record<string, Place>> = {
   ),
   "apps/control-host/src/api/egress/git-push.ts": at(1, "signs push grants"),
   "apps/control-host/src/wiring/pushes.ts": at(0, "checks push grants"),
-  "apps/control-host/src/api/server.ts": at(1, "Slack's secrets"),
+  "apps/control-host/src/api/assembly/access.ts": at(1, "Slack's secrets"),
   "apps/control-host/src/wiring/sign-in.ts": at(
     3,
     "the keys of sign-in attempts and login cookies",
   ),
 
   // Slack's work, which opens an app's token or a queued turn.
-  "apps/control-host/src/slack/main.ts": at(8, "the Slack role's own passes"),
+  "apps/control-host/src/slack/role.ts": at(
+    0,
+    "opens the key the Slack role's passes read with",
+  ),
+  "apps/control-host/src/slack/pass/inbox.ts": at(
+    0,
+    "the text of an edited Slack message, sealed as the inbox keeps it",
+  ),
+  "apps/control-host/src/slack/pass/calls.ts": at(
+    2,
+    "what the steps of a pass call Slack with",
+  ),
+  "apps/control-host/src/slack/session-handler.ts": at(
+    1,
+    "what a Slack message is handled with",
+  ),
+  "apps/control-host/src/slack/conversation-tasks.ts": at(
+    2,
+    "starts the work a mention turn decided on",
+  ),
+  "apps/control-host/src/slack/mention-turn-endings.ts": at(
+    0,
+    "ends mention turns, and queues their text again",
+  ),
+  "apps/control-host/src/slack/routine-runs.ts": at(
+    3,
+    "runs routines and posts what came of them",
+  ),
   "apps/control-host/src/slack/account-asks.ts": at(
     1,
     "asks a requester about their own account",
@@ -338,8 +365,8 @@ const KNOWS_THE_WAY: Readonly<Record<string, readonly string[]>> = {
     "packages/db/src/secrets/key-custody.ts",
   ],
   openSecretBox: [
-    "apps/control-host/src/api/server.ts",
-    "apps/control-host/src/slack/main.ts",
+    "apps/control-host/src/api/assembly/databases.ts",
+    "apps/control-host/src/slack/role.ts",
     "apps/control-host/src/wiring/secret-box.ts",
   ],
   moveToKey: [
@@ -385,7 +412,7 @@ const isProduct = (path: string) =>
     path,
   );
 /** Files that only hand the names on. */
-const isIndex = (path: string) => /\/index\.ts$/.test(path);
+const isIndex = (path: string) => /\/(index|entry\/[^/]+)\.ts$/.test(path);
 
 async function product(): Promise<Map<string, Read>> {
   const listed = await $`git ls-files --cached --others --exclude-standard`

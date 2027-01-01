@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import * as schema from "@werft-ai/db";
 import {
   attempts,
   controlIntents,
@@ -12,6 +11,7 @@ import {
   sessions,
   unassignedSessions,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { launchSession } from "@werft-ai/db/testing/launches";
 import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";

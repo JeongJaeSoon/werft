@@ -7,7 +7,6 @@ import {
   listUsableAgentsQuerySchema,
   type SessionScope,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createDatabaseAgentAuthority,
   createPostgresAgentStore,
@@ -17,6 +16,7 @@ import {
   type Database,
   oneRead,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   type AuthorizationPolicy,
   type Caller,

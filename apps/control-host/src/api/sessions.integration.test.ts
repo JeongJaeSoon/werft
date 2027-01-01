@@ -10,7 +10,6 @@ import {
   postSessionMessageResponseSchema,
   readyResponseSchema,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   apiKeys,
   checkpointOutputs,
@@ -26,6 +25,7 @@ import {
   turns,
   unassignedSessions,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   sessionPinColumns,
   TEST_MODEL,

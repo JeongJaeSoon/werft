@@ -7,15 +7,17 @@ import {
   test,
 } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Database } from "@werft-ai/db";
-import * as schema from "@werft-ai/db";
 import { createPostgresInstallationConfigStore } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { makeFixtureRelease, TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import type { ChannelSessionPlace, SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import ts from "typescript";
+import { assembledSource } from "../testing/assembled-source.ts";
 import type { ChannelKindAnswer } from "../wiring/channel-kind-sweep.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import {
@@ -571,7 +573,7 @@ describe("the check's step in the slack pass", () => {
   test("main runs it once, before the routines and the outbox", async () => {
     const source = ts.createSourceFile(
       "main.ts",
-      await Bun.file(new URL("./main.ts", import.meta.url)).text(),
+      assembledSource(join(import.meta.dir, "main.ts"), import.meta.dir),
       ts.ScriptTarget.Latest,
       true,
     );

@@ -14,7 +14,6 @@ import {
   repositoryRefOf,
   storedGitHubFeatures,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
@@ -29,6 +28,7 @@ import {
   users,
   workspaceRepositoryCeiling,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { sessionPinValues } from "@werft-ai/db/testing/spec-pins";
 import { createGitHubAppDirectory } from "@werft-ai/forge-github";
 import {

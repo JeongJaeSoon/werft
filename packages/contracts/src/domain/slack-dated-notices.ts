@@ -61,21 +61,6 @@ export function approvalWaitSaid(
 }
 
 /**
- * The direct message calling one person to a request, with when the request
- * lapses and nothing of the work itself.
- */
-export const approvalCallDmSaid = (
-  locale: UserLocale,
-  expiresAt: Date,
-): SlackSaid => ({
-  tells: "approvalCallDm",
-  text: SLACK_NOTICE_MESSAGES[locale].approvalCallDm.replaceAll(
-    "{time}",
-    slackDateTime(expiresAt),
-  ),
-});
-
-/**
  * What the thread's line adds of the people it calls who are not in its
  * channel: told in a direct message (`dm`), or for its people to invite.
  */

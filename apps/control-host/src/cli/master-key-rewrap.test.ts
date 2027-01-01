@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
-import * as schema from "@werft-ai/db";
 import {
   type Database,
   type PassLockClient,
   secretValues,
   workspaces,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { SecretKey, sealSecret, UsageError } from "@werft-ai/platform";
 import {
   type FakeKeyWrapper,

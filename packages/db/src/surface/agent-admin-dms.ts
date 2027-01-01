@@ -1,3 +1,4 @@
+import type { Notice } from "@werft-ai/contracts/notices";
 import { and, eq, isNull } from "drizzle-orm";
 import { hasAgentRelation } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
@@ -8,6 +9,48 @@ import {
   slackInstallations,
   users,
 } from "../schema.ts";
+import { keepNotices } from "./system-notices.ts";
+
+/**
+ * Lists the notice in the console for each live manager of the agent, Slack or
+ * not. In the caller's transaction.
+ */
+export async function keepForManagers(
+  tx: Database,
+  agent: { id: string; workspaceId: string },
+  sourceKey: string,
+  notice: Notice,
+): Promise<void> {
+  const managers = await tx
+    .select({ userId: memberships.userId })
+    .from(memberships)
+    .innerJoin(
+      users,
+      and(eq(users.id, memberships.userId), isNull(users.disabledAt)),
+    )
+    .where(
+      and(
+        eq(memberships.workspaceId, agent.workspaceId),
+        isNull(memberships.disabledAt),
+        hasAgentRelation(
+          tx,
+          agent.workspaceId,
+          memberships.userId,
+          agent.id,
+          "manager",
+        ),
+      ),
+    );
+  await keepNotices(
+    tx,
+    managers.map(({ userId }) => ({
+      workspaceId: agent.workspaceId,
+      userId,
+      sourceKey,
+      notice,
+    })),
+  );
+}
 
 /**
  * Where each manager of the agent is written to directly: a live member of its

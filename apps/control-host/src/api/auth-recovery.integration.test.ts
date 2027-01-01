@@ -13,7 +13,6 @@ import {
   passwordResetResponseSchema,
   receiptSchema,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresSessionControl,
   createPostgresSessionReader,
@@ -26,6 +25,7 @@ import {
   users,
   webSessions,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   createAuthorizationPolicy,

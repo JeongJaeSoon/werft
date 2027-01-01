@@ -182,9 +182,8 @@ async function runOnce(
   if (role === "slack") {
     // No SIGTERM handler either: an event claimed by a pass that ends early
     // is claimed again once its lease runs out.
-    const { main, servedPass, slackRoleStartup } = await import(
-      "./slack/main.ts"
-    );
+    const { slackRoleStartup } = await import("./slack/role.ts");
+    const { main, servedPass } = await import("./slack/main.ts");
     // Every pass, the loop's or one run by hand, passes the startup gate.
     await slackRoleStartup(process.env);
     await (mode === "--serve" ? servedPass : main)(process.env, telemetry);
@@ -266,7 +265,7 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
             logger,
           });
   } else if (role === "slack") {
-    const { slackRoleStartup } = await import("./slack/main.ts");
+    const { slackRoleStartup } = await import("./slack/role.ts");
     await slackRoleStartup(process.env);
     wakeDatabaseUrl = queueDatabaseUrl(process.env);
   } else {

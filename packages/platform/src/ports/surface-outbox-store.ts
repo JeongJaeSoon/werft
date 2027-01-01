@@ -6,28 +6,22 @@ import type {
   ConversationInputId,
   ConversationKind,
   ConversationTurnId,
-  LookAroundPlaceNews,
-  ProgressNoteText,
   SessionRefusedLimit,
   SlackEmojiAsk,
   SlackMirrorCorrelationId,
   SlackNoticeName,
   SlackNoticeVersion,
-  TaskProposalId,
   TaskProposalState,
   UserLocale,
-  WaitId,
 } from "@werft-ai/contracts";
 import type { StoredSourceSet } from "../conversations/index.ts";
 import type { PendingRequestDisplay } from "../sessions/ports/pending-requests.ts";
 import type { StandingMark, SurfaceCardStanding } from "../standing-notices.ts";
-import type { SurfaceRoutineProposalCard } from "../surface/ports/routine-proposal-card.ts";
 import type {
   SurfaceOwnerPrompt,
   SurfacePendingPrompt,
 } from "../surface/ports/surface-pending-prompt.ts";
 import type {
-  SurfaceFootLine,
   SurfacePostFoot,
   SurfaceProgressDue,
 } from "../surface/ports/surface-thread-line.ts";
@@ -35,11 +29,33 @@ import type { SurfaceThreadStatusStore } from "../surface/ports/surface-thread-s
 import type { SurfaceTurnNotes } from "../surface/ports/surface-turn-notes.ts";
 import type { SurfaceToldPlace } from "../surface/ports/told-place.ts";
 import type { SurfaceCardWait } from "../waits/ports/wait-list-store.ts";
+import {
+  type AgentAdminBody,
+  agentAdminKinds,
+} from "./outbox-kinds/agent-admins.ts";
+import { type AnswerBody, answerKinds } from "./outbox-kinds/answers.ts";
+import { type ApprovalBody, approvalKinds } from "./outbox-kinds/approvals.ts";
+import { budgetKinds } from "./outbox-kinds/budgets.ts";
+import { type ChannelBody, channelKinds } from "./outbox-kinds/channels.ts";
+import { type FinishBody, finishKinds } from "./outbox-kinds/finishes.ts";
+import {
+  type IntroductionBody,
+  introductionKinds,
+} from "./outbox-kinds/introductions.ts";
 import type {
-  SurfaceOutboxEntry,
-  SurfaceOutboxFact,
-  SurfaceOutboxPresses,
-} from "./surface-outbox-said.ts";
+  SurfaceOutboxKindRow,
+  SurfaceOutboxLook,
+} from "./outbox-kinds/kind.ts";
+import {
+  type LookAroundBody,
+  lookAroundKinds,
+} from "./outbox-kinds/look-arounds.ts";
+import { type NoticeBody, noticeKinds } from "./outbox-kinds/notices.ts";
+import { type ProgressBody, progressKinds } from "./outbox-kinds/progress.ts";
+import { type ProposalBody, proposalKinds } from "./outbox-kinds/proposals.ts";
+import { type RoutineBody, routineKinds } from "./outbox-kinds/routines.ts";
+import type { SharedBody } from "./outbox-kinds/shared.ts";
+import type { SurfaceOutboxEntry } from "./surface-outbox-said.ts";
 
 /**
  * What a posted card is redrawn from: its row's language and link, the
@@ -64,131 +80,9 @@ export type SurfacePromptCard = {
 };
 
 /**
- * `reply`: a turn's answer in its thread. `failure_notice`: a server line in
- * a thread for everyone there: a turn the model could not finish, a reply
- * whose send nobody can vouch for, a bot's mention the thread's bot-turn
- * limit stopped (no session then when the agent has none there), or a stop's
- * answer. Nothing counts a failure by the kind, only by how its send went.
- * `input_notice`: a request the session waits on, with the buttons that
- * settle it. `notice`: a refusal, ephemeral to the
- * person who typed. `welcome`: a deployment's one message in the agent's home
- * channel, outside any thread (`threadTs` is ""). `instruction`: an input sent
- * from the web or the API, shown in the thread ahead of its answer.
- * `model_notice`: a session's model left the agent's allowed list or moved, or
- * its worker image was retracted, told in the session's thread with a link to
- * the session; no person is sent one directly, and a session with no thread is
- * told on the web only. `input_mirror`: a web input shown in Slack as an
- * `instruction` is, with no session; its post's ts becomes the input's Slack
- * alias, and its topic's when the topic had none (`threadTs` "" then).
- * `channel_notice`: the one line telling a channel the agent reads it, once per
- * agent, channel and notice version that asked for approval, outside any thread
- * (`threadTs` ""). `progress`: one update of a message edited in place (its
- * `progressKey`): the first goes as a new post, later ones edit it, at most one
- * every `SURFACE_PROGRESS_EDIT_INTERVAL_MS` and an install's edits one per
- * `SURFACE_PROGRESS_EDIT_SPACING_MS` on average, and an update a newer one
- * overtakes before it goes is dropped (`superseded`). A post Slack lost is put
- * up again once; after that the message stops (`progress_stopped`).
- * `reaction`: the one 👀 on the message `threadTs` names in `channelId` (not a
- * post: `body` is unused), keyed once per Slack team, channel and message.
- * Slack's `already_reacted` counts as sent; `slack_ts` is that message.
- * `conversation_reply`: a conversation turn's answer, the effect of its
- * "reply" decision, with no session: its turn (`conversationTurnId`)
- * names it, keyed once per turn. It goes in the turn's topic thread, never at
- * the top of a channel (`threadTs` is never ""), and ends with the AI line.
- * `emergency_stop_notice`: the one line telling a channel its agent was
- * stopped in an emergency, outside any thread (`threadTs` ""), with no
- * session, or in a mention's thread, that the task it asked for was cancelled
- * by a stop; the only rows the channel takes while it is stopped.
- * `approval_dm`: a parked turn's approval wait told to one approver in their
- * direct message with the agent (`channelId` is their Slack user id,
- * `threadTs` ""), with a link to the session. Sent only while the turn's
- * group is open, its session paused waiting on it, and that person may still
- * answer it.
- * `task_proposal`: a task the agent proposes on its own, the effect of its
- * turn's "propose_task" decision, with no session: its turn
- * (`conversationTurnId`) names it, keyed once per turn. It goes in the turn's
- * topic thread (`threadTs` is never ""), as the agent's words with the
- * proposal's [Start] under them (`body.proposal_id`), and ends with the AI
- * line.
- * `routine_notice`: Werft's own line about a routine, with no AI line. A
- * run's first line names the routine (`body.routine_id`) and carries its
- * [Pause]; an agent's digest is blocks (`body.blocks`) at a channel's top; the
- * others are grey lines, with no button but `continue_run_id`'s. One made in a
- * channel posts at its top (`threadTs` ""), one made in a thread in that thread
- * alone. Where a person asked in words to stop or turn back on a routine or a
- * look back, its line and button go in that thread.
- * `routine_proposal`: the draft of a routine a person asked for, the effect
- * of their turn's "propose_routine" decision, with no session: its turn
- * (`conversationTurnId`) names it, keyed once per turn. It goes in the
- * turn's topic thread (`threadTs` is never ""), as the agent's words over
- * the draft and its [Start] (`body.routine_proposal`), and ends with the AI
- * line.
- * `channel_introduction`: the agent's one introduction to a channel a person
- * invited it to, the effect of its turn's "introduce" decision, with no
- * session: its turn (`conversationTurnId`) names it, keyed once per turn. It
- * goes at the top of the channel (`threadTs` ""), and its post's ts becomes
- * its topic's thread. Ends with the AI line. `publish_notice`: the one card
- * telling the team that manages an agent, in the channel the team named for it,
- * that the agent is published: with no session, at the top of the channel
- * (`threadTs` ""), keyed once per agent (`publishNoticeKey`). Ends with the AI
- * line.
- * `channel_scope_notice`: the one line telling a channel that turned public
- * that who sees its sessions widened, with no session, at the top of the
- * channel (`threadTs` ""), keyed once per agent, channel and the event or
- * operator run that widened them; the one telling a channel that a guest
- * paused its agent account, keyed once per pause; and the one telling a
- * private channel that a person moved memory learned in it out of its folder
- * or back, keyed once per move and channel.
- * `listen_change`: Werft's own line, in the thread of a proposal, telling that
- * a person set its channel to "only when mentioned", with no session
- * (`body.binding_id` names the binding its [Undo] changes back). Keyed once
- * per change (`listenChangeKey`); it is edited, not replaced, when undone.
- * `agent_admin_dm`: Werft's own line to one manager of an agent in their direct
- * message with the agent (`channelId` is their Slack user id, `threadTs` ""),
- * with a link to the session it is about (`body.session_id`; the row has no
- * `sessionId`, see there). No request waits behind it, so it goes while that
- * person is still the agent's manager and nothing more. Keyed once per agent,
- * person and run of lowered launches (`isolationLoweredDmKey`), once per
- * person and guest pause of a channel's agent account, or once per person and
- * window of a session (`sessionSignalsDmKey`), which names the session only to
- * who is sure to be able to open it. The one telling a person that the
- * addresses they asked for were cancelled or decided goes to them as the asker,
- * an owner still or not (`addressRequestsCancelledDmKey`,
- * `addressRequestsDecidedDmKey`).
- * `look_around_post`: the one post at the top of a look-around routine's
- * channel (`threadTs` "") listing what its run proposed, when it proposed
- * more than one, with no session; keyed once per run. Each proposal's card
- * then goes in its thread. Ends with the AI line.
- * `look_around_proposal`: one proposal of a look-around run, its words over
- * its [Start] (`body.proposal_id`), with no session: in the run's post's
- * thread, or, when the run proposed it alone, at the top of the channel
- * (`threadTs` ""). Keyed once per proposal. Ends with the AI line.
- * `publish_dm`: the card telling the person who first published an agent that
- * it is published, in their direct message with the agent (`channelId` is
- * their Slack user id, `threadTs` ""), with no session. Keyed once per agent
- * (`publishDmKey`). Ends with the AI line.
- * `finish_dm`: Werft's own line, with a link and nothing of the work, telling a
- * person who put the bell on a message that asked for work that it is done, in
- * their direct message with the agent (`channelId` is their Slack user id,
- * `threadTs` ""), with no session. It goes only while they may read the
- * channel the message is in and the work has not left its thread there
- * (`body.finished`), once per message and person (`finishDmKey`).
- * `budget_notice`: Werft's own line that the agent reached a line of its
- * monthly budget, once per agent, month and line, at the top of its home
- * channel (`threadTs` ""), with no session. It goes only while the agent
- * still stands at that line and no other organization shares the channel.
- * `file_post`: the files a turn's agent picked, in one post with no text right
- * under the turn's answer (`body.files`), once per link and turn. Slack holds
- * their bytes already and nobody sees them until this send, so it is judged as
- * the answer was, again, and never sent a second time. An image from before the
- * kind leaves its rows pending.
- * `thread_post`: a result a personal session attached to a thread posts to
- * that thread with its post tool, as the agent's words over a line naming
- * whose accounts it was made with (`body.foot`). The session has no link: the
- * thread is its attachment's, checked again when the row is claimed.
- * `handoff_line`: a look of a thread's one line on handed-on work, with no
- * session, edited in place as `progress` is (`progressKey`). `body` holds no
- * words of the work: what they are is read as it is sent.
+ * Every kind, in the order the database's check lists them; `outbox-kinds/`
+ * says what each is. Two branches that each add one meet here on purpose: each
+ * one's migration writes the whole list again.
  */
 export const SURFACE_OUTBOX_KIND_VALUES = [
   "instruction",
@@ -225,62 +119,29 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
 ] as const;
 export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
 
-/**
- * What each kind is to a channel's sender, in one place. `send` picks the
- * port a row goes through: `notify` a Notifiable, `decision` an Approvable,
- * `direct` the sender's own path. `aiLabelled`: it goes out as the agent's
- * own words, and so ends with the AI line; an instruction and its mirror are
- * a person's words under their name, and a reaction is no post. `look`:
- * `notice`, Werft's own line, shown as one small grey line with no AI line;
- * `answer`, shown as the agent's message (a card keeps its own blocks either
- * way). A row's body can turn a single line of an `answer` kind to `notice`
- * (`asWerftNotice`). A new kind has to say all three.
- */
+/** What each kind is to a channel's sender, each from its feature's file. */
 export const SURFACE_OUTBOX_KIND_TABLE = {
-  instruction: { send: "direct", aiLabelled: false, look: "answer" },
-  reply: { send: "direct", aiLabelled: true, look: "answer" },
-  notice: { send: "notify", aiLabelled: true, look: "notice" },
-  failure_notice: { send: "notify", aiLabelled: true, look: "notice" },
-  input_notice: { send: "decision", aiLabelled: true, look: "answer" },
-  welcome: { send: "direct", aiLabelled: true, look: "answer" },
-  action_notice: { send: "notify", aiLabelled: true, look: "notice" },
-  model_notice: { send: "notify", aiLabelled: true, look: "notice" },
-  input_mirror: { send: "direct", aiLabelled: false, look: "answer" },
-  channel_notice: { send: "direct", aiLabelled: true, look: "notice" },
-  progress: { send: "direct", aiLabelled: true, look: "answer" },
-  reaction: { send: "direct", aiLabelled: false, look: "answer" },
-  conversation_reply: { send: "direct", aiLabelled: true, look: "answer" },
-  emergency_stop_notice: { send: "direct", aiLabelled: true, look: "notice" },
-  approval_dm: { send: "notify", aiLabelled: true, look: "notice" },
-  task_proposal: { send: "direct", aiLabelled: true, look: "answer" },
-  routine_notice: { send: "direct", aiLabelled: false, look: "notice" },
-  routine_proposal: { send: "direct", aiLabelled: true, look: "answer" },
-  channel_introduction: { send: "direct", aiLabelled: true, look: "answer" },
-  publish_notice: { send: "direct", aiLabelled: true, look: "answer" },
-  channel_scope_notice: { send: "direct", aiLabelled: true, look: "notice" },
-  agent_admin_dm: { send: "notify", aiLabelled: false, look: "notice" },
-  listen_change: { send: "direct", aiLabelled: false, look: "notice" },
-  publish_dm: { send: "direct", aiLabelled: true, look: "answer" },
-  look_around_post: { send: "direct", aiLabelled: true, look: "answer" },
-  look_around_proposal: { send: "direct", aiLabelled: true, look: "answer" },
-  budget_notice: { send: "direct", aiLabelled: false, look: "notice" },
-  finish_dm: { send: "direct", aiLabelled: false, look: "notice" },
-  thread_post: { send: "direct", aiLabelled: true, look: "answer" },
-  handoff_line: { send: "direct", aiLabelled: false, look: "notice" },
-  file_post: { send: "direct", aiLabelled: false, look: "answer" },
+  ...answerKinds,
+  ...progressKinds,
+  ...noticeKinds,
+  ...channelKinds,
+  ...proposalKinds,
+  ...introductionKinds,
+  ...lookAroundKinds,
+  ...routineKinds,
+  ...approvalKinds,
+  ...agentAdminKinds,
+  ...budgetKinds,
+  ...finishKinds,
 } as const satisfies SurfaceOutboxKindTable;
 
 /** Every kind's row of the table; a kind missing any column does not compile. */
 export type SurfaceOutboxKindTable = Record<
   SurfaceOutboxKind,
-  {
-    send: "notify" | "decision" | "direct";
-    aiLabelled: boolean;
-    look: SurfaceOutboxLook;
-  }
+  SurfaceOutboxKindRow
 >;
 
-export type SurfaceOutboxLook = "answer" | "notice";
+export type { SurfaceOutboxLook } from "./outbox-kinds/kind.ts";
 
 /** How a row is shown: its body's mark, else its kind's. */
 export function surfaceOutboxLook(row: {
@@ -311,54 +172,6 @@ export function surfaceOutboxKindsSentBy<S extends SurfaceOutboxSend>(
 }
 
 /**
- * What an emergency stop over a row makes of it, by kind. `ends`: it does not
- * go, then or once the stop is over. `edits`: the same while Slack holds no
- * post of its message; an edit of one it holds goes, and puts up no post in
- * its place. `goes`: the stop's own line. A line of Werft's own (`look`
- * `notice`) of an `ends` kind can be let through one by one (`under_stop`);
- * the agent's words never are. A new kind has to say which.
- */
-export const SURFACE_OUTBOX_UNDER_STOP = {
-  instruction: "ends",
-  reply: "ends",
-  notice: "ends",
-  failure_notice: "ends",
-  input_notice: "ends",
-  welcome: "ends",
-  action_notice: "ends",
-  model_notice: "ends",
-  input_mirror: "ends",
-  channel_notice: "ends",
-  progress: "edits",
-  reaction: "ends",
-  conversation_reply: "ends",
-  emergency_stop_notice: "goes",
-  approval_dm: "ends",
-  task_proposal: "ends",
-  routine_notice: "ends",
-  routine_proposal: "ends",
-  channel_introduction: "ends",
-  publish_notice: "ends",
-  channel_scope_notice: "ends",
-  agent_admin_dm: "ends",
-  listen_change: "ends",
-  publish_dm: "ends",
-  look_around_post: "ends",
-  look_around_proposal: "ends",
-  budget_notice: "ends",
-  finish_dm: "ends",
-  thread_post: "ends",
-  handoff_line: "edits",
-  file_post: "ends",
-} as const satisfies SurfaceOutboxUnderStopTable;
-
-/** Every kind's word; a kind without one does not compile. */
-export type SurfaceOutboxUnderStopTable = Record<
-  SurfaceOutboxKind,
-  "ends" | "edits" | "goes"
->;
-
-/**
  * `uncertain`: the send was under way when its lease ran out or its answer
  * never came, so Slack may hold the message; it is never sent again.
  * `voided_by_delete`: one of its sources was deleted in Slack before its
@@ -372,265 +185,19 @@ export type SurfaceOutboxStatus =
   | "uncertain"
   | "voided_by_delete";
 
-/**
- * What goes out, before Slack controls are escaped. `mention_user_ids`: the
- * only Slack users the text may notify (a reply's requester). `sender`: the
- * name an instruction is shown under, and the Slack account whose profile
- * image goes with it. `locale`: the language of the words the platform adds,
- * the link's label included; rows from before it have none and read English.
- */
-export type SurfaceOutboxBody = SurfaceOutboxPresses & {
-  text: string;
-  /**
-   * The last lines of `text`, Werft's own, kept whole where a long `text` is
-   * cut. `text` still holds them: a sender that reads no `tail` sends it all.
-   */
-  tail?: string;
-  /** What `tail` is made of, each drawn as a grey line under the post. */
-  facts?: readonly SurfaceOutboxFact[];
-  /**
-   * What `tail`, or all of `text` without one, says instead where, as the row
-   * is sent, everyone who reads the channel is known to be of the company: a
-   * name or an address no one else may read, which `text` itself never holds.
-   */
-  for_members?: string;
-  /** The receipts that count this line as told, set right if it is not sent. */
-  receipt_ids?: string[];
-  link_url?: string;
-  /**
-   * The addresses Werft itself links in `text`, shown by their labels. Any
-   * other link that has a label is written out with where it goes.
-   */
-  own_links?: readonly string[];
-  /**
-   * On the line to a person who can connect the server their work waits for:
-   * whose connection it is, for its button. `again`: one that had ended.
-   * `server` is its name; rows of an earlier release have none.
-   */
-  connects?: {
-    account: "own" | "agent" | "workspace";
-    again: boolean;
-    server?: string;
-  };
-  locale?: UserLocale;
-  mention_user_ids?: string[];
-  /** Block Kit, shown in place of `text`, which stays the notification. */
-  blocks?: unknown[];
-  /**
-   * A line of Werft's own in a kind that is otherwise the agent's words, or
-   * the agent's own in a kind that is otherwise Werft's.
-   */
-  look?: SurfaceOutboxLook | undefined;
-  /** The agent's own question, in a kind whose other cards are Werft's. */
-  from?: "agent" | undefined;
-  /** The notice a row of Werft's is; rows from before it have none. */
-  tells?: SlackNoticeName | undefined;
-  /** What a notice that stood says once over, where its row knows more of it. */
-  over?: string;
-  /**
-   * On a line of Werft's own (`surfaceOutboxLook` `notice`): an emergency stop
-   * of its agent or workspace does not end it. `goes`: the one answer to what
-   * a person just did in Slack, or word no other place has. `only`: it says
-   * the agent is stopped, so it ends unsent once the stop is over. A stop of
-   * its channel ends either.
-   */
-  under_stop?: "goes" | "only";
-  /**
-   * On a `reply` or `conversation_reply`, set by the store: no person asked
-   * for it (a routine's report, the agent speaking first), so a long one may
-   * be folded.
-   */
-  unasked?: true;
-  /** A `failure_notice` that only says work goes on: a muted thread gets none. */
-  progress_only?: true;
-  sender?: { username: string; slack_user_id?: string };
-  /**
-   * The person a `conversation_reply` or `routine_proposal` answers, by
-   * their Werft name, for its AI line; absent when no linked person asked.
-   */
-  requested_by?: string;
-  /** Beside `requested_by`: the emoji on a message they asked by. */
-  requested_with?: SlackEmojiAsk;
-  /** On a `conversation_reply`: the other channels its answer was made from. */
-  channels_read?: AnswerChannelsRead;
-  /**
-   * On the thread line of stopped work, written with the row and moved by
-   * `BoundReplyStore.holdFrom`: the earliest ts of the replies it was said
-   * for, and the session's last turn then. `held_kind` `hidden`: the line of
-   * a session the cleanup hides, whose mentions went unanswered too;
-   * `bot_talk` the line of a bot talk that waited for a person, whose allowed
-   * bots' mentions made no turn.
-   */
-  held_from_ts?: string;
-  held_turns?: number;
-  held_kind?: "hidden" | "bot_talk";
-  /** On a `notice`: in the thread when Slack will not show it to its person alone. */
-  thread_if_refused?: true;
-  /** On a `notice`: its ephemeral goes to the channel, not under the thread. */
-  alone_in_channel?: true;
-  /** Of a DM's own talk, at the top of the DM: every other row is refused there. */
-  in_talk?: true;
-  /** On a `notice`: posted in the app's DM with its person (`surfaceDmRow`). */
-  by_dm?: true;
-  /** The one grey Werft line under the post; `for_members` as above. */
-  foot?: SurfaceFootLine;
-  /**
-   * On a `progress` row: what its blocks are drawn from as it is sent. `stage`
-   * is the state's first word (`SurfaceProgressDue`); `stop` names the session
-   * and link its [Stop] acts on, absent where there is nothing to stop; `move`
-   * those of the button that moves the work to a code channel.
-   */
-  progress?: {
-    stage: string;
-    note: ProgressNoteText | null;
-    stop?: { s: string; r: string };
-    move?: { s: string; r: string };
-  };
-  /** On a `task_proposal` or `look_around_proposal`: the proposal its [Start] names. */
-  proposal_id?: TaskProposalId;
-  /**
-   * On the same: what its card says pressing [Start] opens. `changes` as the
-   * draft has it; `new_thread` when its task works under a post of its own.
-   */
-  starts?: { changes?: boolean | undefined; new_thread: boolean };
-  /** On a `look_around_proposal`: the channels its run read, for its last line. */
-  looked_at?: string[];
-  /**
-   * On either: what the line for members, which names no channel as stored,
-   * says of the places; the channels public as it is sent are named from it.
-   */
-  look_around_news?: LookAroundPlaceNews & { routine?: string };
-  /**
-   * On a `look_around_post` or `look_around_proposal` that tells of channels
-   * other than its own, and on a `routine_notice` of a routine no guest is to
-   * know of: it goes up only where nobody is a guest or an outsider, judged at
-   * each try. An earlier release's on a `thread_post` never goes up.
-   */
-  members_only?: true;
-  /**
-   * On a `routine_proposal`: the draft its card shows, as the server read it
-   * when the card was written, and the proposal its [Start] names.
-   */
-  routine_proposal?: SurfaceRoutineProposalCard;
-  /**
-   * On a `channel_introduction`: the tasks it offers, each with the proposal
-   * its [Start] names, in the order they were offered. The proposals are
-   * written once the post has its ts; `text` is the agent's words above them.
-   */
-  proposals?: { proposal_id: TaskProposalId; title: string; goal: string }[];
-  /**
-   * On a `taskLate` line: the asks it names, each with when it was written and
-   * the link to its post.
-   */
-  not_started?: { at: string; url: string }[];
-  /** On a `channel_introduction`: the line the card ends with, if it owes one. */
-  notice?: string;
-  /**
-   * On a `channel_introduction` that carries the agent's publish notice, in
-   * the channel its team named: what the card's publish part says, which the
-   * card draws above and below the agent's words and tasks.
-   */
-  publish?: {
-    agent_name: string;
-    agent_summary: string | null;
-    /** The agent's app hears an emoji put on a message. */
-    emoji?: true;
-    publisher_name: string | null;
-    team_name: string;
-  };
-  /** On a run's first `routine_notice` line: the routine its [Pause] names. */
-  routine_id?: string;
-  /** On a `listen_change`: the binding its [Undo] names. */
-  binding_id?: string;
-  /** On the `failure_notice` line of a wait just armed: the wait its [Turn off] names. */
-  wait_id?: WaitId;
-  /** The line ends in a link to its row's session. */
-  opens_session?: true;
-  /**
-   * On a line of a thread its row names no session of: the work it tells of,
-   * which goes on elsewhere. An emergency stop there ends the line.
-   */
-  work_session_id?: string;
-  /**
-   * On an `agent_admin_dm` about a channel's agent account: the agent whose
-   * channel settings its link opens.
-   */
-  channels_agent_id?: string;
-  /**
-   * On the `routine_notice` line of a look-around that paused itself for runs
-   * ignored, or of a routine asked about in words: what [Turn back on] names.
-   */
-  resume_routine_id?: string;
-  /** On the `routine_notice` line of a look back: the one its [Stop] names. */
-  stop_follow_up_id?: string;
-  /** On the line under a run that left work undone: the run its button names. */
-  continue_run_id?: string;
-  /** On a digest: every run it tells of or counts, checked before it goes. */
-  run_ids?: string[];
-  /**
-   * On a `finish_dm`: the channel its work was asked in, and the session it
-   * went on in, if any, whose thread there is checked again before it goes.
-   */
-  finished?: { channel_id: string; session_id?: string };
-  /** On a `file_post`: Slack's ids of the files it holds unseen, and their names. */
-  files?: { id: string; title: string }[];
-  /**
-   * On an `approval_dm`: whether its person was told as the requester or as
-   * one of the agent's managers, which is checked again before it goes.
-   */
-  approver_as?: "requester" | "agent_admin";
-  /**
-   * On an `agent_admin_dm`: the session it tells of, which its link opens. The
-   * row's own `sessionId` stays null so an image from before the kind, which
-   * closes a row with a session and no link in a thread, leaves it pending.
-   */
-  session_id?: string;
-  /**
-   * On an `agent_admin_dm` that tells someone what an owner answered about an
-   * address they asked for: the session they asked from, which they have to see
-   * as it goes. Absent for one who has to manage the agent instead.
-   */
-  asked_in_session_id?: string;
-  /**
-   * On an `approval_dm` or `agent_admin_dm` about work of private channels: the
-   * sender asks Slack before it goes and sends only to a member of every one.
-   * Without it, no such message about work of a private channel goes.
-   */
-  member_of?: {
-    user_id: string;
-    channels: { agent_id: string; channel_id: string }[];
-  };
-  /**
-   * On a thread's line or a direct message calling people to a request: once
-   * the request takes no answer any more, the line goes and the message says so.
-   */
-  called?: true;
-  /**
-   * On a thread's line about a request that never got to its thread: those it
-   * was for were turned to in direct messages.
-   */
-  moved_to_dm?: true;
-  /** On such a line: who it calls (`approvalCallReach`), read as it is sent. */
-  calls?: SurfaceApprovalCalls;
-  /**
-   * On such a direct message: the channel of the work, which it opens with
-   * while Slack says the channel is public.
-   */
-  called_in?: string;
-};
-
-export type SurfaceApprovalCalls = {
-  people: {
-    user_id: string;
-    slack_user_id: string;
-    name: string;
-    as: "requester" | "agent_admin";
-    /** The direct message that calls them where the thread does not. */
-    dm: { tells: SlackNoticeName; text: string; locale: UserLocale };
-  }[];
-  /** The private channels the work is kept to; empty for none. */
-  kept_to: { agent_id: string; channel_id: string }[];
-};
+/** What goes out, before Slack controls are escaped. */
+export type SurfaceOutboxBody = SharedBody &
+  AnswerBody &
+  ProgressBody &
+  NoticeBody &
+  ChannelBody &
+  ProposalBody &
+  IntroductionBody &
+  LookAroundBody &
+  RoutineBody &
+  ApprovalBody &
+  AgentAdminBody &
+  FinishBody;
 
 /** A row as it is read; `SurfaceOutboxEntry` is one to write. */
 export type SurfaceOutboxRow = {

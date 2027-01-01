@@ -17,6 +17,7 @@ import {
   sessions,
   workspaces,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { turnReported, turnTaken } from "@werft-ai/db/testing/topic-turn-rows";
@@ -50,12 +51,12 @@ const forChildren = (count: number) => count * CHILD_EXIT_MS + 10_000;
 integration("reconciler process on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
-  let db: NodePgDatabase<typeof schema>;
+  let db: NodePgDatabase<typeof tables>;
 
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "reconciler_it" });
     pool = new Pool({ connectionString: database.url });
-    db = drizzle(pool, { schema });
+    db = drizzle(pool, { schema: tables });
     // Ended long ago: what a pass that writes deletes and a dry run leaves.
     await db.insert(schema.authAttemptWindows).values({
       kind: "ip_failure",

@@ -8,7 +8,6 @@ import {
   heartbeatResponseSchema,
   type SessionScope,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   apiKeys,
   createPostgresInstallationSettingsStore,
@@ -18,6 +17,7 @@ import {
   revokeApiKey,
   revokeExecutionAtomic,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { launchSession } from "@werft-ai/db/testing/launches";
 import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import {

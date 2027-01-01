@@ -7,6 +7,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import type { AgentUsageScope } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { testWorkerGateway } from "@werft-ai/db/testing/gateway";
 import {
@@ -73,13 +74,13 @@ const SAVING = {
 const RIGHTS = /permission|access|allowed|authori[sz]|private|권한/i;
 
 let client: Awaited<ReturnType<typeof migratedPGlite>>;
-let db: PgliteDatabase<typeof schema>;
+let db: PgliteDatabase<typeof tables>;
 let gateway: WorkerGateway;
 let app: ReturnType<typeof createApiApp>;
 
 beforeAll(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema });
+  db = drizzle(client, { schema: tables });
   const noStore = () => Promise.reject(new Error("a refusal asks no store"));
   gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]), {
     checkpointProtocol: { requestCheckpoint: noStore, getRestorePlan: noStore },

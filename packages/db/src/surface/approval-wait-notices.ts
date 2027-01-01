@@ -7,6 +7,7 @@ import {
 import {
   approvalStageKeyPrefix,
   approvalWaitDedupeKey,
+  type SurfaceApprovalCalls,
   type SurfaceOutboxBody,
   surfaceOutboxSaid,
 } from "@werft-ai/platform";
@@ -15,6 +16,7 @@ import { approvalDmRecipientHolds } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { slackApps, slackInstallations, slackOutbox } from "../schema.ts";
 import {
+  type ApprovalWaitDmWords,
   type ApprovalWaitNotice,
   type ApprovalWaitNotices,
   answerableInParkedTurn,
@@ -27,6 +29,7 @@ import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { sessionNoticeThread } from "./action-notices.ts";
 import { linkDetached } from "./detached-threads.ts";
+import { personNoticeBody } from "./person-notices.ts";
 import { channelNotWaiting } from "./slack-channel-left.ts";
 
 // The parked turn an approval wait's row is about, from its key.
@@ -206,20 +209,40 @@ export const enqueueApprovalWaitLine: ApprovalWaitNotices["line"] = (
  * per group and stage. Who of them the channel has is read as it is sent. In
  * the caller's transaction.
  */
-export const enqueueApprovalCall: ApprovalWaitNotices["call"] = (tx, input) =>
-  enqueueLine(tx, input, {
+export const enqueueApprovalCall: ApprovalWaitNotices["call"] = async (
+  tx,
+  input,
+) => {
+  const people: SurfaceApprovalCalls["people"] = [];
+  for (const { userId, slackUserId, name, as, locale } of input.people) {
+    const to = { workspaceId: input.workspaceId, userId, locale };
+    people.push({
+      user_id: userId,
+      slack_user_id: slackUserId,
+      name,
+      as,
+      dm: { ...(await dmWords(tx, to, input.dm)), locale },
+    });
+  }
+  return enqueueLine(tx, input, {
     body: {
       ...calledAt(input.stage),
-      calls: {
-        people: input.people.map(({ userId, slackUserId, ...person }) => ({
-          user_id: userId,
-          slack_user_id: slackUserId,
-          ...person,
-        })),
-        kept_to: channelRefs(input.keptTo),
-      },
+      calls: { people, kept_to: channelRefs(input.keptTo) },
     },
   });
+};
+
+const dmWords = async (
+  tx: Database,
+  to: Parameters<typeof personNoticeBody>[1],
+  words: ApprovalWaitDmWords,
+): Promise<Omit<SurfaceApprovalCalls["people"][number]["dm"], "locale">> =>
+  typeof words === "function"
+    ? words(to.locale)
+    : {
+        tells: "approvalCallDm",
+        ...(await personNoticeBody(tx, to, words)),
+      };
 
 /**
  * The direct message to one approver that the turn waits on them, from the
@@ -238,6 +261,11 @@ export async function enqueueApprovalWaitDm(
     .limit(1);
   if (!app) return "no_app";
   const { locale } = input;
+  const to = {
+    workspaceId: input.workspaceId,
+    userId: input.recipient.userId,
+    locale,
+  };
   const [row] = await tx
     .insert(slackOutbox)
     .values({
@@ -249,7 +277,7 @@ export async function enqueueApprovalWaitDm(
       ...surfaceOutboxSaid({
         kind: "approval_dm",
         body: {
-          ...input.said(locale),
+          ...(await dmWords(tx, to, input.dm)),
           locale,
           approver_as: input.recipient.as,
           ...calledAt(input.stage),

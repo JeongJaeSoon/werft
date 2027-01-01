@@ -17,7 +17,6 @@ import type {
 import {
   SURFACE_OUTBOX_KIND_TABLE,
   SURFACE_OUTBOX_KIND_VALUES,
-  SURFACE_OUTBOX_UNDER_STOP,
   type SurfaceOutboxKind,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -143,7 +142,7 @@ const OF_THE_AGENT: readonly SurfaceOutboxKind[] = [
   "publish_dm",
 ];
 const goes = (kind: SurfaceOutboxKind, reach: StopReachName) =>
-  SURFACE_OUTBOX_UNDER_STOP[kind] === "goes" ||
+  SURFACE_OUTBOX_KIND_TABLE[kind].underStop === "goes" ||
   (reach === "channel" && OF_THE_AGENT.includes(kind));
 // Kinds whose send has a condition of its own this file's bare row fails:
 // a channel read whole, a person who may still approve.
@@ -341,7 +340,7 @@ describe.each(STOP_REACHES)("[보안] a stop of the %s", (reach) => {
         });
         const werfts =
           SURFACE_OUTBOX_KIND_TABLE[kind].look === "notice" &&
-          SURFACE_OUTBOX_UNDER_STOP[kind] === "ends";
+          SURFACE_OUTBOX_KIND_TABLE[kind].underStop === "ends";
         expect([kind, (await begin(row)) !== false]).toEqual([
           kind,
           (lets || elsewhere.includes(kind)) && werfts,

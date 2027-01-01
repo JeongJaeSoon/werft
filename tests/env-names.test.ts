@@ -265,7 +265,6 @@ const SEEN = [
   "EGRESS_CREDENTIAL_ALLOWLIST",
   "EGRESS_CREDENTIAL_PORT",
   "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST",
-  "EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
   "EGRESS_PRIVATE_DENY_HOSTS",
   "EGRESS_PROXY_HOST",
   "EGRESS_PROXY_PORT",
@@ -520,14 +519,14 @@ const NOT_NAMES_PASSED: Readonly<
   Record<string, Readonly<Record<string, number>>>
 > = {
   "apps/control-host/src/api/api-settings.ts": { installedDescriptors: 1 },
+  "apps/control-host/src/api/assembly/environment.ts": { tracingSettings: 1 },
+  "apps/control-host/src/api/assembly/installation.ts": {
+    componentHosts: 1,
+    reportingHosts: 1,
+  },
+  "apps/control-host/src/api/assembly/internal-api.ts": { counters: 1 },
   "apps/control-host/src/api/installation/installation-hosts.ts": {
     components: 1,
-  },
-  "apps/control-host/src/api/server.ts": {
-    componentHosts: 1,
-    counters: 1,
-    reportingHosts: 1,
-    tracingSettings: 1,
   },
   "apps/control-host/src/api/slack-config.ts": { set: 1 },
   "apps/control-host/src/cli/demo-data.ts": { await: 1 },
@@ -543,7 +542,9 @@ const NOT_NAMES_PASSED: Readonly<
     docker: 1,
     installedDescriptors: 1,
   },
-  "apps/control-host/src/slack/main.ts": { telemetry: 3 },
+  "apps/control-host/src/slack/main.ts": { telemetry: 2 },
+  "apps/control-host/src/slack/pass/start.ts": { telemetry: 1 },
+  "apps/control-host/src/slack/traced-calls.ts": { telemetry: 1 },
   "apps/control-host/src/wiring/role-telemetry.ts": { service: 1 },
   "apps/worker/src/config.ts": { egressCredentialUrl: 1, name: 1 },
   "apps/worker/src/conversation/config.ts": { name: 1 },

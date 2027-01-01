@@ -11,7 +11,6 @@ import {
   WEB_SESSION_COOKIE_NAME,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   achievementRules,
   createPostgresAchievementRuleStore,
@@ -21,6 +20,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   createAchievementRuleService,
   createAuthorizationPolicy,

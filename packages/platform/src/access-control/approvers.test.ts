@@ -616,31 +616,27 @@ describe("whether anyone may answer, before the turn waits", () => {
   });
 
   test("a turn the store cannot place, or one from before workspaces, is left to the registration", async () => {
-    const turn = { sessionId: "s", attemptId: "a", turnId: "1" };
-    const store = (at: RequestPlace | null, people: ApproverCandidate[]) => ({
-      turnPlace: async () => at,
-      approverCandidatePages: async function* () {
-        yield people;
-      },
-    });
-    expect(
-      await turnNoApprover({ sessions: store(null, []) }, turn),
-    ).toBeNull();
-    expect(
-      await turnNoApprover(
-        { sessions: store({ ...placeAt("console"), workspaceId: null }, []) },
-        turn,
-      ),
-    ).toBeNull();
+    const none = (at: RequestPlace | null, people: ApproverCandidate[]) =>
+      turnNoApprover(
+        {
+          sessions: {
+            turnPlace: async () => at,
+            approverCandidatePages: async function* () {
+              yield people;
+            },
+            guestsAlone: async () => false,
+          },
+          outsiders: {
+            setting: { enabled: async () => false },
+            linked: undefined,
+          },
+        },
+        { sessionId: "s", attemptId: "a", turnId: "1", kind: "permission" },
+      );
     const console = placeAt("console");
-    expect(
-      await turnNoApprover({ sessions: store(console, []) }, turn),
-    ).toEqual({ place: console.place });
-    expect(
-      await turnNoApprover(
-        { sessions: store(console, [candidate("requester")]) },
-        turn,
-      ),
-    ).toBeNull();
+    expect(await none(null, [])).toBeNull();
+    expect(await none({ ...console, workspaceId: null }, [])).toBeNull();
+    expect(await none(console, [])).toEqual({ place: console.place });
+    expect(await none(console, [candidate("requester")])).toBeNull();
   });
 });

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { INSTALLATION_CONFIG } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
+import type * as schema from "@werft-ai/db";
 import {
   createPostgresInstallationConfigStore,
   createPostgresSchedulerStore,
@@ -9,6 +9,7 @@ import {
   turns,
   unassignedSessions,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import {
   fixtureRelease,
   sessionPinColumns,
@@ -43,7 +44,7 @@ const quiet: SchedulerLogger = {
 
 beforeEach(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as schema.Database;
+  db = drizzle(client, { schema: tables }) as unknown as schema.Database;
 });
 
 afterEach(async () => {

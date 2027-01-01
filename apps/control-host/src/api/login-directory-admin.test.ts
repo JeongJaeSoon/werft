@@ -14,13 +14,13 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Principal } from "@werft-ai/contracts";
 import { LOGIN_FLOW_TTL_MINUTES, scopesForRole } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresLoginDirectoryAdminStore,
   createPostgresLoginDirectoryStore,
   createPostgresLoginProviderStore,
   type Database,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   accessOf,
   addressOf,

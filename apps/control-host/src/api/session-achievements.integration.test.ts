@@ -7,7 +7,6 @@ import {
   WEB_SESSION_COOKIE_NAME,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   achievementJudgments,
   checkpoints,
@@ -21,6 +20,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { insertDecisionModel } from "@werft-ai/db/testing/decision-model";
 import {
   callerFor,

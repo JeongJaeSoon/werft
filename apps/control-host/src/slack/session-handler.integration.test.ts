@@ -63,7 +63,7 @@ import {
   type SurfaceInboundClaim,
 } from "@werft-ai/platform";
 import { asc, eq, sql } from "drizzle-orm";
-import { slackInbox } from "./main.ts";
+import { slackInbox } from "./pass/inbox.ts";
 import {
   APP_ID,
   adminless,

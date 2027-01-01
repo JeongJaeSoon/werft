@@ -686,6 +686,19 @@ describe("Werft가 저절로 한 일", () => {
     expect(facts(beside())).not.toHaveProperty("까닭");
     expect(lines(grid)[1]?.[1]).toBe("Werft"); // No cause is known.
   });
+
+  test("Git 동기화는 Werft가, 서버 명령은 서버 운영자가 한 일이고, 누가 했는지 모르는 기록은 알 수 없음이다", async () => {
+    const grid = await show([
+      receipt({ action: "register_extension", actor: nobody, automatic: true }),
+      receipt({ action: "reset_password", actor: nobody, operator: true }),
+      receipt({ action: "register_extension", actor: nobody }),
+    ]);
+    expect(lines(grid).map((line) => line[1])).toEqual([
+      "Werft",
+      "서버 운영자",
+      "알 수 없음",
+    ]);
+  });
 });
 
 describe("감사 기록의 상세", () => {

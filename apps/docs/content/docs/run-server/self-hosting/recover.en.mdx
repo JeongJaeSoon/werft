@@ -162,6 +162,8 @@ While password sign-in is closed, only the primary owner signs in with that pass
 
 4. That owner opens the link and creates a new password of 12 characters or more. This signs them out on every device. If the console cannot be opened, call the API with the `token` from the output.
 
+When the password is created or changed, that owner is told [by Slack DM and in the console](/integrations/slack#notices). The audit log keeps whose password it was and when, with "Server operator" as who did it. It keeps neither the password nor the link.
+
 ```bash
 read -rs WERFT_RESET_TOKEN
 read -rs WERFT_NEW_PASSWORD

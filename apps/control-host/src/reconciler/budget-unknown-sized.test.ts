@@ -9,7 +9,6 @@ import {
   conversationIdSchema,
   modelRatesSchema,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   budgetAccounts,
   budgetAdjustments,
@@ -21,6 +20,7 @@ import {
   saveBudgetLimit,
   settleDeadUnknownBudget,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { withAdminTeam } from "@werft-ai/db/testing/fixture-agent";
 import {
   chargeSettledUsage,

@@ -1,11 +1,11 @@
 // Runs inside this verification project's API container; never returns credentials.
 import { createHmac } from "node:crypto";
 import { createSlackSigningSecrets } from "@werft-ai/chat-slack";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresSecretStore,
   createPostgresSlackAppStore,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {

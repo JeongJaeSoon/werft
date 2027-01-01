@@ -867,6 +867,7 @@ domains:
       - tests/docs-links.
       - tests/docs-menu.
       - tests/docs-not-found.
+      - tests/docs-notice-table.
       - tests/docs-permission-tables.
       - tests/docs-picture.
       - tests/docs-self-hosting-commands.
@@ -889,6 +890,7 @@ domains:
       - tests/limits-gateway-neutral.
       - tests/loaded-tools.golden.
       - tests/log-shape.
+      - tests/merged-tables.
       - tests/message-keys.
       - tests/module-load.
       - tests/module-map.

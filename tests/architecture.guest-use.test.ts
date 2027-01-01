@@ -36,7 +36,7 @@ test("guest use is closed by one literal, and product code only reads it, at the
   const files = await sources();
   const using = files.filter(({ text }) => /\bguestUse\b/.test(text));
   expect(using.map(({ path }) => path).sort()).toEqual(
-    [PLACE, "packages/platform/src/index.ts", DB, AUTH].sort(),
+    [PLACE, "packages/platform/src/entry/access-control.ts", DB, AUTH].sort(),
   );
   const place = using.find(({ path }) => path === PLACE)?.text ?? "";
   // No environment variable or setting opens it.

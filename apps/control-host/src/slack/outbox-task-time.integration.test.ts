@@ -44,7 +44,7 @@ import {
   settingsCatalog,
   settingsDocument,
 } from "../testing/settings.ts";
-import { slackSessionHandler } from "./main.ts";
+import { slackSessionHandler } from "./session-handler.ts";
 import {
   APP_ID,
   agentInSlack,

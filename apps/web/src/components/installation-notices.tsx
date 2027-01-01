@@ -23,6 +23,8 @@ import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import type { MessageKey } from "../i18n/ko.ts";
 import { refresh } from "../new-version.ts";
 import { useAppServices } from "../services.tsx";
+import { NoticeBand, useNoticeBand } from "./notice-band.tsx";
+import { useNoticesFollowActions } from "./system-notices.tsx";
 
 // Another owner may close it, and a restart may add to it.
 const NOTICES_REFETCH_MS = 60_000;
@@ -194,88 +196,6 @@ function PersonalNotice(props: {
   );
 }
 
-/** Every change is named, so that a later one does not cover an earlier one. */
-function LoginMethodChanges(props: {
-  changes: NonNullable<
-    NonNullable<AuthMeResponse["user"]>["login_methods_changed"]
-  >;
-  when: (at: string) => string;
-}) {
-  const { t, locale } = useI18n();
-  const nameOf = (method: string | null) =>
-    method ?? t("loginMethods.password");
-  const [latest, ...earlier] = props.changes;
-  if (latest === undefined) return null;
-  if (earlier.length === 0) {
-    return t(
-      latest.change === "linked"
-        ? "shell.loginMethods.linked"
-        : "shell.loginMethods.unlinked",
-      { when: props.when(latest.at), name: nameOf(latest.method) },
-    );
-  }
-  return t("shell.loginMethods.many", {
-    count: props.changes.length,
-    changes: new Intl.ListFormat(locale).format(
-      props.changes.map(({ change, method }) =>
-        t(
-          change === "linked"
-            ? "shell.loginMethods.many.linked"
-            : "shell.loginMethods.many.unlinked",
-          { name: nameOf(method) },
-        ),
-      ),
-    ),
-  });
-}
-
-/** An owner added: alone, and as one of several. */
-const ADDED_SAID = {
-  role_change: [
-    "shell.adminsAdded.role_change",
-    "shell.adminsAdded.many.role_change",
-  ],
-  invite: ["shell.adminsAdded.invite", "shell.adminsAdded.many.invite"],
-  own_invite: [
-    "shell.adminsAdded.own_invite",
-    "shell.adminsAdded.many.own_invite",
-  ],
-  operator: ["shell.adminsAdded.operator", "shell.adminsAdded.many.operator"],
-  you_by_role_change: [
-    "shell.adminsAdded.you_by_role_change",
-    "shell.adminsAdded.many.you_by_role_change",
-  ],
-  you_by_operator: [
-    "shell.adminsAdded.you_by_operator",
-    "shell.adminsAdded.many.you_by_operator",
-  ],
-} as const;
-
-/** The same of the owners added, each with who added them. */
-function AdminsAdded(props: {
-  added: NonNullable<NonNullable<AuthMeResponse["user"]>["owners_added"]>;
-  when: (at: string) => string;
-}) {
-  const { t, locale } = useI18n();
-  const [latest, ...earlier] = props.added;
-  if (latest === undefined) return null;
-  if (earlier.length === 0) {
-    return t(ADDED_SAID[latest.via][0], {
-      when: props.when(latest.at),
-      name: latest.owner_name,
-      by: latest.by_name ?? "",
-    });
-  }
-  return t("shell.adminsAdded.many", {
-    count: props.added.length,
-    admins: new Intl.ListFormat(locale).format(
-      props.added.map(({ via, owner_name, by_name }) =>
-        t(ADDED_SAID[via][1], { name: owner_name, by: by_name ?? "" }),
-      ),
-    ),
-  });
-}
-
 type SlackNotices = Pick<
   AuthMeResponse,
   "slack_account" | "slack_channel_members"
@@ -379,7 +299,7 @@ function SlackChannelMembersNotice({
  * all of them.
  */
 export function InstallationNotices() {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const manages = useHasPermission("workspace.manage");
@@ -418,46 +338,12 @@ export function InstallationNotices() {
   const notices = read.data?.notices ?? [];
   const lost = manages && notices.length > 0;
   const user = useMe()?.user;
-  const closeOwnerNotice = useDatedNotice(
-    "werft.primaryOwnerNoticeClosed",
-    user?.primary_owner_since,
-  );
   const closeTeamManagers = useDatedNotice(
     "werft.teamManagersNoticeClosed",
     user?.team_managers_made_at,
   );
-  const deletions = user?.booked_deletions;
-  const released = user?.deletions_released;
-  const closeReleased = useLoginNotice(
-    "werft.deletionsReleasedNoticeClosed",
-    released?.at,
-  );
-  const revokedKeys = user?.api_keys_revoked ?? [];
-  const closeKeysNotice = useDatedNotice(
-    "werft.keysRevokedNoticeClosed",
-    revokedKeys[0]?.revoked_at,
-  );
-  const given = user?.primary_owner_given;
-  const closeGiven = useLoginNotice(
-    "werft.primaryOwnerGivenNoticeClosed",
-    given?.at,
-  );
-  const slackEnded = user?.slack_notices_ended;
-  const closeSlackEnded = useLoginNotice(
-    "werft.slackNoticesEndedNoticeClosed",
-    slackEnded?.at,
-  );
-  const changes = user?.login_methods_changed ?? [];
-  const closeChanges = useLoginNotice(
-    "werft.loginMethodsNoticeClosed",
-    changes[0]?.at,
-  );
-  const added = user?.owners_added ?? [];
-  const closeAdded = useLoginNotice(
-    "werft.adminsAddedNoticeClosed",
-    added[0]?.at,
-  );
-  const when = (at: string) => dateAndTime(locale, at);
+  useNoticesFollowActions();
+  const band = useNoticeBand();
   const { slack_account: slackAccount, slack_channel_members: slackMembers } =
     useSlackNotices();
   const notLinked = slackMembers?.cause === "not_linked";
@@ -478,14 +364,8 @@ export function InstallationNotices() {
   const shown =
     newVersion ||
     lost ||
-    closeGiven !== undefined ||
-    closeSlackEnded !== undefined ||
-    closeReleased !== undefined ||
-    closeChanges !== undefined ||
-    closeAdded !== undefined ||
-    closeOwnerNotice !== undefined ||
+    band !== undefined ||
     closeTeamManagers !== undefined ||
-    closeKeysNotice !== undefined ||
     slackAccount !== undefined ||
     closeNotLinked !== undefined ||
     uncheckedMembers !== undefined;
@@ -516,34 +396,6 @@ export function InstallationNotices() {
   return (
     <div ref={box} data-slot="installation-notice">
       {newVersion ? <NewVersionNotice /> : null}
-      {given && closeGiven ? (
-        <PersonalNotice
-          slot="primary-owner-given"
-          close={closeGiven}
-          closeLabel={t("shell.ownerGiven.close")}
-        >
-          {t(
-            given.password
-              ? "shell.ownerGiven.password"
-              : "shell.ownerGiven.sso",
-            { when: when(given.at), name: given.to_name },
-          )}
-        </PersonalNotice>
-      ) : null}
-      {closeChanges ? (
-        <PersonalNotice
-          slot="login-methods-changed"
-          close={closeChanges}
-          closeLabel={t("shell.loginMethods.close")}
-        >
-          <LoginMethodChanges changes={changes} when={when} />{" "}
-          <Link asChild underline="always">
-            <RouterLink to="/account" hash="login-methods">
-              {t("shell.loginMethods.open")}
-            </RouterLink>
-          </Link>
-        </PersonalNotice>
-      ) : null}
       {closeTeamManagers ? (
         <PersonalNotice
           slot="team-managers-made"
@@ -554,56 +406,6 @@ export function InstallationNotices() {
           <Link asChild underline="always">
             <RouterLink to="/teams">
               {t("shell.teamManagersMade.open")}
-            </RouterLink>
-          </Link>
-        </PersonalNotice>
-      ) : null}
-      {closeAdded ? (
-        <PersonalNotice
-          slot="admins-added"
-          close={closeAdded}
-          closeLabel={t("shell.adminsAdded.close")}
-        >
-          <AdminsAdded added={added} when={when} />{" "}
-          <Link asChild underline="always">
-            <RouterLink to="/members">{t("shell.adminsAdded.open")}</RouterLink>
-          </Link>
-        </PersonalNotice>
-      ) : null}
-      {slackEnded && closeSlackEnded ? (
-        <PersonalNotice
-          slot="slack-notices-ended"
-          close={closeSlackEnded}
-          closeLabel={t("shell.slackEnded.close")}
-        >
-          {slackEnded.by_name === null
-            ? t("shell.slackEnded.slack", { when: when(slackEnded.at) })
-            : t("shell.slackEnded.person", {
-                when: when(slackEnded.at),
-                name: slackEnded.by_name,
-              })}{" "}
-          <Link asChild underline="always">
-            <RouterLink to="/settings/workspace/integrations/slack">
-              {t("shell.slackEnded.open")}
-            </RouterLink>
-          </Link>
-        </PersonalNotice>
-      ) : null}
-      {released && closeReleased ? (
-        <PersonalNotice
-          slot="deletions-released"
-          close={closeReleased}
-          closeLabel={t("shell.deletionsReleased.close")}
-        >
-          {t(
-            released.count === 1
-              ? "shell.deletionsReleased.one"
-              : "shell.deletionsReleased",
-            { count: released.count, when: when(released.at) },
-          )}{" "}
-          <Link asChild underline="always">
-            <RouterLink to="/sessions/hidden">
-              {t("shell.primaryOwner.deletionsOpen")}
             </RouterLink>
           </Link>
         </PersonalNotice>
@@ -645,76 +447,6 @@ export function InstallationNotices() {
           </Text>
         </Alert>
       ) : null}
-      {closeKeysNotice ? (
-        <Alert
-          variant="amber"
-          className="items-center rounded-none border-x-0 border-t-0 md:px-[var(--werft-gutter)]"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <Text className="text-foreground wrap-anywhere">
-              {revokedKeys.length === 1
-                ? t("shell.keysRevoked.one", {
-                    name: revokedKeys[0]?.name ?? t("apiKeys.unnamed"),
-                  })
-                : t("shell.keysRevoked.many", {
-                    count: revokedKeys.length,
-                  })}{" "}
-              <Link asChild underline="always">
-                <RouterLink to="/account" hash="api-keys">
-                  {t("shell.keysRevoked.open")}
-                </RouterLink>
-              </Link>
-            </Text>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={closeKeysNotice}
-            >
-              {t("shell.keysRevoked.close")}
-            </Button>
-          </div>
-        </Alert>
-      ) : null}
-      {closeOwnerNotice ? (
-        <Alert
-          variant="blue"
-          className="items-center rounded-none border-x-0 border-t-0 md:px-[var(--werft-gutter)]"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <Text className="text-foreground">
-              {t("shell.primaryOwner")}
-              {deletions ? (
-                <>
-                  {" "}
-                  {t(
-                    deletions.count === 1
-                      ? "shell.primaryOwner.deletion"
-                      : "shell.primaryOwner.deletions",
-                    {
-                      count: deletions.count,
-                      when: when(deletions.first_at),
-                    },
-                  )}{" "}
-                  <Link asChild underline="always">
-                    <RouterLink to="/sessions/hidden">
-                      {t("shell.primaryOwner.deletionsOpen")}
-                    </RouterLink>
-                  </Link>
-                </>
-              ) : null}
-            </Text>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={closeOwnerNotice}
-            >
-              {t("shell.primaryOwner.close")}
-            </Button>
-          </div>
-        </Alert>
-      ) : null}
       {lost ? (
         <Alert
           variant="amber"
@@ -745,6 +477,7 @@ export function InstallationNotices() {
           ) : null}
         </Alert>
       ) : null}
+      {band ? <NoticeBand {...band} /> : null}
     </div>
   );
 }
