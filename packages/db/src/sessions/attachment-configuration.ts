@@ -1,7 +1,6 @@
 import {
   type AttachmentConfiguration,
   environmentHash,
-  mergeWerftConfigs,
 } from "@werft-ai/platform";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
@@ -147,11 +146,7 @@ export function attachmentConfigurationDelivery(
         });
       if (good) {
         const [plan] = await tx
-          .select({
-            docker: launchPlans.docker,
-            tools: launchPlans.tools,
-            unavailable: launchPlans.toolDeviation,
-          })
+          .select({ docker: launchPlans.docker })
           .from(workerLaunches)
           .innerJoin(launchPlans, eq(workerLaunches.planId, launchPlans.id))
           .where(
@@ -161,27 +156,13 @@ export function attachmentConfigurationDelivery(
               isNull(workerLaunches.slotReleasedAt),
             ),
           );
-        const { tools, conflicts } = mergeWerftConfigs(
-          repositories.flatMap((item) =>
-            item.good
-              ? [{ repositoryId: item.repositoryId, config: item.good.config }]
-              : [],
-          ),
-          { connectionNames: new Set() },
-        );
-        for (const conflict of conflicts)
-          if (conflict.lost.repositoryId === repositoryId)
-            lines.push(
-              `Keeping ${JSON.stringify(conflict.tool)} from the earlier repository ${JSON.stringify(conflict.kept.repositoryId)}.`,
-            );
-        if (
-          (good.config.docker && !plan?.docker) ||
-          Object.keys(good.config.tools).some(
-            (tool) => plan?.unavailable || plan?.tools[tool] !== tools[tool],
-          )
-        )
+        if (good.config.docker && !plan?.docker)
           lines.push(
-            "This installation cannot provide the Docker or tool versions this repository asks for. Continue without them, and tell the person what you could not do.",
+            "This installation cannot provide the Docker this repository asks for. Continue without it, and tell the person what you could not do.",
+          );
+        if (Object.keys(good.config.tools).length > 0)
+          lines.push(
+            "The tool versions this repository asks for run from the next message after you check it out.",
           );
         const instructions = await repositoryTurnInstructions(
           tx,

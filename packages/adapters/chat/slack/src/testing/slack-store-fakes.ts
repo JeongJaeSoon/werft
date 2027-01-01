@@ -555,6 +555,7 @@ export function createMemorySlackAppStore(input: {
         appId: finish.created.appId,
         clientId: finish.created.clientId,
         createdByTokenUser: finish.tokenUserId,
+        createdInTeam: finish.tokenTeamId,
       });
       return record(row);
     },

@@ -7,7 +7,8 @@ import { eventsBaseOf } from "./workspace-slack-events.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
-const SLACK = "/settings/workspace/integrations/slack";
+// Folded in [고급], which the address opens.
+const SLACK = "/settings/workspace/integrations/slack#slack_events_address";
 const API = "/v1/slack-settings";
 const CONFIG = `/v1/workspaces/${WORKSPACE_ID}/slack/config-token`;
 const APPS = `/v1/workspaces/${WORKSPACE_ID}/slack/apps`;
@@ -48,12 +49,14 @@ const section = async () =>
   ) as HTMLElement;
 const field = (area: HTMLElement) =>
   within(area).getByRole("textbox", {
-    name: "https 주소",
+    name: TITLE,
   }) as HTMLInputElement;
 /** The section with its form open, in the place of the row's button. */
 const opened = async (user: Awaited<ReturnType<typeof setupUser>>) => {
   const area = await section();
-  await user.click(await within(area).findByRole("button", { name: "변경" }));
+  await user.click(
+    await within(area).findByRole("button", { name: `${TITLE} 변경` }),
+  );
   return area;
 };
 

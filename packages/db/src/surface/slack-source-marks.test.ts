@@ -150,6 +150,25 @@ describe("Slack source marks", () => {
     ]);
   });
 
+  test("the same edit told again, or an older one, leaves the mark's time; a later one moves it", async () => {
+    const where = await workspace();
+    const ts = "1792800000.000250";
+    const markedAt = async () =>
+      (await editedOf(where.workspaceId))[0]?.markedAt;
+    await marks.markEdited({ ...where, ts, at: AT }, "after");
+    await markedMinutesAgo(editedSources, where.workspaceId, ts, 1);
+    const first = await markedAt();
+    for (const at of [AT, new Date(AT.getTime() - MINUTE_MS)]) {
+      await marks.markEdited({ ...where, ts, at }, "after");
+      expect(await markedAt()).toEqual(first);
+    }
+    const later = new Date(AT.getTime() + MINUTE_MS);
+    await marks.markEdited({ ...where, ts, at: later }, "after again");
+    expect((await markedAt())?.getTime()).toBeGreaterThan(
+      first?.getTime() ?? Number.POSITIVE_INFINITY,
+    );
+  });
+
   test("a delete replaces the edit mark, and a later edit leaves none", async () => {
     const where = await workspace();
     const ts = "1792800000.000300";

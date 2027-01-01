@@ -7,7 +7,6 @@ import {
   SettingRow,
   Skeleton,
   Switch,
-  Text,
 } from "@werft-ai/ui";
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import type { Notify } from "../../../components/toast.tsx";
@@ -88,7 +87,7 @@ export function SlackProactive({
     return (
       <SettingRow
         title={title}
-        meta={
+        result={
           read.error ? (
             <LoadFailure
               error={read.error}
@@ -107,28 +106,24 @@ export function SlackProactive({
   return (
     <SettingRow
       title={title}
-      description={t(
-        locked ? "slack.proactive.unavailable" : "slack.proactive.hint",
-      )}
+      description={t("slack.proactive.hint")}
+      locked={
+        locked
+          ? t("slack.proactive.unavailable")
+          : data.can_manage
+            ? undefined
+            : t("guard.only.agentManager")
+      }
       control={
-        data.can_manage ? (
-          <Switch
-            checked={!off}
-            aria-disabled={toggle.isPending || locked}
-            onCheckedChange={(checked) => {
-              if (!locked) toggle.mutate(checked);
-            }}
-          />
-        ) : undefined
+        <Switch
+          checked={!off}
+          aria-disabled={toggle.isPending || undefined}
+          onCheckedChange={(checked) => {
+            if (!toggle.isPending) toggle.mutate(checked);
+          }}
+        />
       }
-      actions={
-        data.can_manage ? undefined : (
-          <Text as="span" variant="sub">
-            {t(off ? "slack.off" : "slack.on")}
-          </Text>
-        )
-      }
-      meta={
+      result={
         <>
           {off ? null : <UnansweredAgentsNotice agentId={agentId} />}
           {toggle.error ? (

@@ -76,6 +76,7 @@ import { sessionCarryJa } from "./session-carry.ts";
 import { sessionEmergencyStopJa } from "./session-emergency-stop.ts";
 import { sessionListJa } from "./session-list.ts";
 import { sessionTaskJa } from "./session-task.ts";
+import { settingRowsJa } from "./setting-rows.ts";
 import { settingsJa } from "./settings.ts";
 import { settingsTransferJa } from "./settings-transfer.ts";
 import { sharedChannelsJa } from "./shared-channels.ts";
@@ -109,7 +110,7 @@ export const slackJa = {
   "slack.error.consoleOrigin":
     "コンソールの公開アドレス(CONSOLE_ORIGIN)が未設定のため、Slack アプリを作成できません。オーナーに設定を依頼してください。",
   "slack.error.eventsUrl":
-    "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースオーナーが {menu.workspaceSettings} > {menu.group.connections} > {menu.slack} の「Slack の通知を受け取るアドレス」を入力してください。",
+    "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースオーナーが {menu.workspaceSettings} > {menu.group.connections} > {menu.slack} の「{setting.slack_events_address.name}」を入力してください。",
   "slack.error.creating":
     "アプリを作成中です。しばらくしてから更新すると結果が表示されます。",
   "slack.error.notInstalled":
@@ -183,6 +184,15 @@ export const slackJa = {
   "slack.issuerChanged.title": "別の Slack ユーザーが作成したアプリです",
   "slack.issuerChanged.body":
     "アプリを作成した Slack ユーザー（{previous}）と、現在の App Configuration Token のユーザー（{user}）が異なります。このトークンではアプリのインストールや変更ができない場合があります。インストールに失敗したら、{previous} のトークンを登録し直すか、{user} をアプリのコラボレーターに追加してください。Slack でアプリを削除済みの場合は、危険な操作でアプリを削除して、もう一度インストールしてください。",
+  "slack.teamChanged.title": "別の Slack ワークスペースで作成したアプリです",
+  "slack.teamChanged.installed":
+    "このアプリは今のまま動作します。ただし、アプリは Slack ワークスペース {from} で作成され、現在の App Configuration Token は {to} のものなので、アプリの再インストールや設定の変更はできません。変更が必要な場合は、ワークスペースのオーナーが {from} のトークンを登録し直してください。{to} に移すには、アプリを削除して作成し直してください。削除すると、新しいアプリをインストールするまでエージェントは Slack で応答できません。",
+  "slack.teamChanged.notInstalled":
+    "アプリは Slack ワークスペース {from} で作成されましたが、現在の App Configuration Token は {to} のものなので、インストールできません。ワークスペースのオーナーが {from} のトークンを登録し直すと、このアプリをインストールできます。{to} にインストールするには、アプリを削除して作成し直してください。",
+  "slack.teamChanged.delete":
+    "現在の App Configuration Token では、Slack ワークスペース {from} にあるこのアプリを削除できない場合があります。その場合、アプリはそのワークスペースに残るので、Slack のアプリ管理画面（api.slack.com/apps）で直接削除してください。",
+  "slack.error.teamChanged":
+    "アプリは Slack ワークスペース {from} で作成されましたが、現在の App Configuration Token は {to} のものなので、インストールを開始しませんでした。インストール済みのアプリはそのまま動作します。ワークスペースのオーナーが {from} のトークンを登録し直してからインストールするか、{to} にインストールする場合はアプリを削除して作成し直してください。",
   "slack.settingsUnavailable.title": "Slack からはセッションを開始できません",
   "slack.settingsUnavailable.body":
     "現在の設定（{settings}）のモデル接続が無効になったか、そのモデルが接続のモデル一覧から外れました。Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。「{menu.instructions}」で使える接続とモデルを選んで保存すると、新しい設定が作成されます。",
@@ -253,7 +263,7 @@ export const slackJa = {
   "slack.appMenu": "Slack アプリのメニュー",
   "slack.proactive": "先に提案する",
   "slack.proactive.hint":
-    "呼ばれなくてもチャンネルの投稿を聞き、できる作業を見つけて提案します。開始は人が押します。聞くのにもモデルの費用がかかります。",
+    "呼ばれなくても投稿を聞いて作業を提案します。開始は人が押します。聞くのにもモデルの費用がかかります。",
   "slack.proactive.firstDay.waiting":
     "呼ばれれば今すぐ答えます。先に提案するのは、チャンネルに初めて招待されてから1日後です。",
   "slack.proactive.firstDay.listening":
@@ -273,7 +283,6 @@ export const slackJa = {
   "slack.report.per_step": "ステップごとに投稿",
   "slack.report.default": "既定",
   "slack.report.defaultNow": "現在: {mode}",
-  "slack.reportOf": "{channel} の報告方式",
   "slack.reportSaved":
     "報告方式を保存しました。個別に設定していない進行中の作業にもすぐ反映されます。",
   "slack.reportFailed": "{channel} の報告方式を保存できませんでした。{reason}",
@@ -291,7 +300,6 @@ export const slackJa = {
   "slack.agentAccount.guestUnknown":
     "Slack でこのチャンネルにゲストや他の組織の人がいるか確認できなかったため、オンにしませんでした。しばらくしてからもう一度お試しください。",
   "slack.agentAccount.pausedShort": "停止中",
-  "slack.agentAccount.pausedOf": "停止中: {channel} で停止した理由を見る",
   "slack.agentAccount.paused": "停止中: ゲストか他の組織の人が参加しました",
   "slack.agentAccount.pausedAt":
     "{at} から停止中。ゲストと他の組織の人が全員いなくなると再びオンにできます",
@@ -419,7 +427,6 @@ export const slackJa = {
     "U または W で始まる Slack ユーザー ID を入力してください。",
   "slack.search": "チャンネルを検索",
   "slack.privateInvite": "/invite が必要",
-  "slack.joinTroubleOf": "{state}: {channel} の理由を見る",
   "slack.joinFailed": "参加失敗",
   "slack.joinFailedWhy":
     "アーカイブされたチャンネルか、ワークスペースのポリシーがボットの参加を止めました。",
@@ -541,6 +548,7 @@ export const ja: Record<MessageKey, string> = {
   ...assistantJa,
   ...rosterJa,
   ...executionLimitsJa,
+  ...settingRowsJa,
   ...budgetZeroJa,
   ...slackApprovalsJa,
   ...auditExportJa,

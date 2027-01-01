@@ -62,6 +62,7 @@ function handler(
         }) as SurfaceBindingRecord,
       setMembership: async (id, now) => {
         calls.push(["membership", id, now.state]);
+        return now;
       },
       botRemovedFrom: async () => false,
       lastLeaveNoted: async () => null,

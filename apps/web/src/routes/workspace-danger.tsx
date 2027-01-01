@@ -188,6 +188,8 @@ function EmergencyStopRow({
     <>
       {stopped ? (
         <SettingRow
+          danger
+          id="kill_switch"
           title={t("workspace.estop.stopped")}
           description={t("workspace.estop.stoppedHint")}
           actions={
@@ -198,7 +200,8 @@ function EmergencyStopRow({
         />
       ) : (
         <DangerZoneRow
-          title={t("workspace.estop.row")}
+          id="kill_switch"
+          title={t("setting.kill_switch.name")}
           description={t("workspace.estop.rowHint")}
           actionLabel={t("agent.estop.action")}
           disabled={workspace === undefined}
@@ -210,7 +213,9 @@ function EmergencyStopRow({
         landing={landing}
         onClose={() => setKind(null)}
         onDone={notify}
-        title={t(stop ? "workspace.estop.row" : "workspace.estop.resumeTitle")}
+        title={t(
+          stop ? "setting.kill_switch.name" : "workspace.estop.resumeTitle",
+        )}
         body={
           stop ? (
             <>

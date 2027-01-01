@@ -181,7 +181,11 @@ export function createInstallationConfigAdmin(deps: {
       caller: Caller,
       body: UpdateInstallationConfigRequest,
     ): Promise<UpdateInstallationConfigResponse> {
-      const { expected_packages_redirect_hosts: read, ...changes } = body;
+      const {
+        expected_packages_redirect_hosts: hostsRead,
+        expected_session_archiving: archivingRead,
+        ...changes
+      } = body;
       const values = Object.fromEntries(
         Object.entries(changes).filter(([, value]) => value !== undefined),
       );
@@ -205,7 +209,10 @@ export function createInstallationConfigAdmin(deps: {
       } = await deps.store.setValues({
         values,
         audit,
-        seenRedirectHosts: { read },
+        seen: {
+          packages_redirect_hosts: { read: hostsRead },
+          session_archiving: { read: archivingRead },
+        },
       });
       if (unknownTimeZone !== undefined) {
         const message = `The database does not know the time zone ${unknownTimeZone}; choose another IANA time zone name`;

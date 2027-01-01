@@ -372,7 +372,7 @@ describe("나눠 보기 카드", () => {
     expect(within(table).getAllByRole("columnheader")[0]?.textContent).toBe(
       "사람",
     );
-    expect(names(table)).toEqual(["Alice", "사람 없이 시작"]);
+    expect(names(table)).toEqual(["Alice", "사람 외 시작"]);
     ko.unmount();
     const ja = withPlatform(
       <UsageBreakdown

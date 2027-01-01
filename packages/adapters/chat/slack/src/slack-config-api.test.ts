@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { type AddressInfo, createServer } from "node:net";
 import { SLACK_CHANNEL_THREAD_TS } from "@werft-ai/contracts";
 import {
   createSlackBotApi,
@@ -281,6 +282,92 @@ describe("the bot token's scopes", () => {
 
   test("are not known when Slack sends no header", async () => {
     expect(await scopesOf({})).toBeNull();
+  });
+});
+
+describe("a post over a connection Slack closes", () => {
+  /** Answers `answers` posts on a connection, then closes it as the next comes. */
+  async function closing(answers: number) {
+    const received: string[] = [];
+    const server = createServer((socket) => {
+      let taken = "";
+      let served = 0;
+      socket.on("error", () => {});
+      socket.on("data", (bytes) => {
+        taken += bytes.toString();
+        const text = /"text":"([^"]*)"/.exec(taken)?.[1];
+        if (text === undefined) return;
+        taken = "";
+        if (served === answers) {
+          // Closed before the post was read, unless it was never answered.
+          if (answers === 0) received.push(text);
+          socket.destroy();
+          return;
+        }
+        served += 1;
+        received.push(text);
+        const body = JSON.stringify({ ok: true, ts: "1.1", view: { id: "V" } });
+        socket.write(
+          `HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body}`,
+        );
+      });
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const { port } = server.address() as AddressInfo;
+    const api = createSlackBotApi({ apiUrl: `http://127.0.0.1:${port}` });
+    const post = (text: string) =>
+      api.postMessage("", { channelId: "C0ROOM", threadTs: "", text });
+    return { api, received, post, server };
+  }
+
+  test("none is lost to one left idle, and none is sent twice", async () => {
+    const { received, post, server } = await closing(1);
+    try {
+      for (const text of ["one", "two", "three"]) {
+        expect((await post(text)).httpStatus).toBe(200);
+      }
+      expect(received).toEqual(["one", "two", "three"]);
+    } finally {
+      server.close();
+    }
+  });
+
+  test("a window opens and is filled, and a post is changed, each once", async () => {
+    const { api, received, server } = await closing(1);
+    const view = (text: string) => ({ view: { text } });
+    try {
+      for (const text of ["one", "two"]) {
+        await api.openView?.("", { triggerId: "t", ...view(`open ${text}`) });
+        await api.pushView?.("", { triggerId: "t", ...view(`push ${text}`) });
+        await api.updateView?.("", { viewId: "V", ...view(`fill ${text}`) });
+        await api.publishView?.("", { userId: "U", ...view(`home ${text}`) });
+        await api.updateMessage?.("", {
+          channelId: "C0ROOM",
+          ts: "1.1",
+          text: `change ${text}`,
+          blocks: [],
+        });
+      }
+      const each = ["open", "push", "fill", "home", "change"];
+      expect(received).toEqual([
+        ...each.map((what) => `${what} one`),
+        ...each.map((what) => `${what} two`),
+      ]);
+    } finally {
+      server.close();
+    }
+  });
+
+  test("one Slack took and did not answer is not sent again", async () => {
+    const { received, post, server } = await closing(0);
+    try {
+      const error = await post("one").catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(SlackApiError);
+      expect((error as SlackApiError).answered).toBe(false);
+      expect(received).toEqual(["one"]);
+    } finally {
+      server.close();
+    }
   });
 });
 

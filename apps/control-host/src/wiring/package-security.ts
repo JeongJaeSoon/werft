@@ -12,6 +12,7 @@ import {
   recordPackageHold,
   recordPackageInstalls,
   sessionOfPackagesToken,
+  toolVersions,
 } from "@werft-ai/db/package-security";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
@@ -34,6 +35,8 @@ import { routePackageSecurity } from "../api/routes/package-security/proxy-repor
 import {
   packageAdvisoriesUrlFromEnv,
   startPackageAdvisories,
+  startToolVersions,
+  toolVersionsUrlOf,
 } from "./package-advisories.ts";
 
 /** How often a replica looks for a repository, check or list that is due. */
@@ -102,11 +105,9 @@ export function wirePackageSecurity(
   },
 ) {
   const { db, logger } = deps;
-  const advisories = startPackageAdvisories({
-    db,
-    logger,
-    url: packageAdvisoriesUrlFromEnv(process.env),
-  });
+  const url = packageAdvisoriesUrlFromEnv(process.env);
+  const advisories = startPackageAdvisories({ db, logger, url });
+  const tools = startToolVersions({ db, logger, url: toolVersionsUrlOf(url) });
   const stopping = new AbortController();
   const findings = createPackageFindings({
     store: createPostgresPackageFindingsStore(db),
@@ -161,6 +162,7 @@ export function wirePackageSecurity(
             return recorded;
           },
           advisories: (held) => readPackageAdvisoryList(db, held),
+          toolVersions: (held) => toolVersions.read(db, held),
           defaultBranchVersions: (hash) =>
             defaultBranchVersionsOfToken(deps, hash),
           allowances: (hash) => allowancesOfPackagesToken(db, hash),
@@ -172,6 +174,7 @@ export function wirePackageSecurity(
       ),
     loops: [
       { name: "package-advisories", close: () => advisories.stop() },
+      { name: "tool-versions", close: () => tools.stop() },
       {
         name: "dependabot-alerts",
         close: () => {

@@ -17,31 +17,30 @@ export const achievementRulesKo = {
   "achievementRules.judge.title": "AI 판정 설정",
   "achievementRules.judge.description":
     "언제 판정하고 얼마까지 쓸지는 AI 판정 규칙에만 적용됩니다. 바로 인정 규칙은 비용이 없지만 판정 모델의 연결은 있어야 합니다.",
-  "achievementRules.judge.judge": "판정하는 AI",
+  "achievementRules.judge.judge": "판정 모델",
   "achievementRules.judge.judgeHint":
-    "Luna (gpt-6-luna). 예·아니오와 확률만 답합니다. PR 제목·저장소 이름과, 규칙에 따라 결과 파일 앞부분이 OpenAI로 갑니다. 대화는 아래에서 고른 만큼만 갑니다.",
-  "achievementRules.judge.noConnection":
-    "연결 없음 · AI 판정 규칙은 판정하지 않습니다",
+    "PR 제목, 저장소 이름, 결과 파일 앞부분이 OpenAI로 갑니다.",
+  "achievementRules.judge.judgeDetail":
+    "Luna (gpt-6-luna). 예·아니오와 확률만 답합니다. 결과 파일은 규칙에 따라 가고, 대화는 아래에서 고른 만큼만 갑니다.",
+  "achievementRules.judge.noConnection": "연결 없음",
+  "achievementRules.judge.notJudged": "AI 규칙은 판정 안 함",
   "achievementRules.judge.unavailable": "{id} · 쓸 수 없음",
-  "achievementRules.judge.onEvidence": "근거가 생기거나 바뀔 때 판정",
+  "achievementRules.judge.onEvidence": "근거 변경 시 판정",
   "achievementRules.judge.onEvidenceHint":
     "PR 열림·병합, 리뷰 제출, 결과 파일. 근거가 없는 세션은 판정하지 않습니다.",
-  "achievementRules.judge.turns": "주고받기 횟수",
-  "achievementRules.judge.everyTurns": "주고받기 몇 번마다 판정",
-  "achievementRules.judge.onIdle": "세션이 멈출 때 판정",
+  "achievementRules.judge.turns": "판정 주기(턴)",
+  "achievementRules.judge.everyTurns": "{count}턴마다",
+  "achievementRules.judge.onIdle": "세션 중단 시 판정",
   "achievementRules.judge.onIdleHint": "대기, 일시 정지, 종료",
-  "achievementRules.judge.transcript": "대화 보내기",
+  "achievementRules.judge.transcript": "대화 내용 전송",
   "achievementRules.judge.transcriptHint":
-    "근거 종류가 대화인 규칙을 판정할 때만 보냅니다.",
-  "achievementRules.judge.transcriptNone": "보내지 않음",
-  "achievementRules.judge.transcriptRecent":
-    "최근 20번 (최대 16,000토큰, 도구 결과 제외)",
-  "achievementRules.judge.dailyBudget": "하루에 쓸 판정 비용 (달러)",
+    "근거 종류가 대화인 규칙에만 보냅니다. 최대 16,000토큰이고 도구 결과는 뺍니다.",
+  "achievementRules.judge.transcript.none": "보내지 않음",
+  "achievementRules.judge.transcript.recent": "최근 20번",
+  "achievementRules.judge.dailyBudget": "하루 최대 판정 비용 (USD)",
   "achievementRules.judge.dailyBudgetHint":
     "판정 비용은 세션 비용과 따로 셉니다.",
   "achievementRules.judge.maxPerSession": "세션당 최대 판정 횟수",
-  "achievementRules.judge.outOfRange":
-    "주고받기 횟수는 5~100, 하루 판정 비용은 0 이상, 세션당 판정 횟수는 1 이상의 정수로 적으세요.",
   "achievementRules.judge.cost":
     "오늘 판정 비용 {today} / {budget} · 이번 달 {month} · 1회 약 $0.00025 (근거 요약만)",
   "achievementRules.judge.saved": "AI 판정 설정을 저장했습니다.",
@@ -148,31 +147,30 @@ export const achievementRulesEn: Record<
   "achievementRules.judge.title": "AI judging",
   "achievementRules.judge.description":
     "When to judge and how much to spend apply only to rules judged by AI. Rules that count at once cost nothing, but still need a decision model connection.",
-  "achievementRules.judge.judge": "AI that judges",
+  "achievementRules.judge.judge": "Judging model",
   "achievementRules.judge.judgeHint":
-    "Luna (gpt-6-luna). It answers only yes or no, with a probability. Pull request titles and repository names go to OpenAI, and, depending on the rules, the start of result files. The conversation goes only as far as you choose below.",
-  "achievementRules.judge.noConnection":
-    "No connection · AI rules are not judged",
+    "Pull request titles, repository names and the start of result files go to OpenAI.",
+  "achievementRules.judge.judgeDetail":
+    "Luna (gpt-6-luna). It answers only yes or no, with a probability. Result files go depending on the rules, and the conversation only as far as you choose below.",
+  "achievementRules.judge.noConnection": "No connection",
+  "achievementRules.judge.notJudged": "AI rules are not judged",
   "achievementRules.judge.unavailable": "{id} · unavailable",
-  "achievementRules.judge.onEvidence": "Judge when evidence appears or changes",
+  "achievementRules.judge.onEvidence": "Judge on new evidence",
   "achievementRules.judge.onEvidenceHint":
     "Pull request opened or merged, review submitted, result files. Sessions without evidence are not judged.",
-  "achievementRules.judge.turns": "Number of turns",
-  "achievementRules.judge.everyTurns": "Judge every few turns",
-  "achievementRules.judge.onIdle": "Judge when the session stops",
+  "achievementRules.judge.turns": "Judging interval (turns)",
+  "achievementRules.judge.everyTurns": "Every {count} turns",
+  "achievementRules.judge.onIdle": "Judge on stop",
   "achievementRules.judge.onIdleHint": "Waiting, paused, closed",
-  "achievementRules.judge.transcript": "Send the conversation",
+  "achievementRules.judge.transcript": "Send conversation content",
   "achievementRules.judge.transcriptHint":
-    "Sent only when judging a rule whose evidence is the conversation.",
-  "achievementRules.judge.transcriptNone": "Don't send",
-  "achievementRules.judge.transcriptRecent":
-    "Last 20 turns (up to 16,000 tokens, tool results left out)",
-  "achievementRules.judge.dailyBudget": "Judging cost per day (USD)",
+    "Only for rules whose evidence is the conversation. Up to 16,000 tokens, tool results left out.",
+  "achievementRules.judge.transcript.none": "Don't send",
+  "achievementRules.judge.transcript.recent": "Last 20 turns",
+  "achievementRules.judge.dailyBudget": "Max judging cost per day (USD)",
   "achievementRules.judge.dailyBudgetHint":
     "Judging cost is counted apart from session cost.",
-  "achievementRules.judge.maxPerSession": "Most judgments per session",
-  "achievementRules.judge.outOfRange":
-    "Turns go from 5 to 100, the cost per day from 0, and judgments per session from 1, in whole numbers.",
+  "achievementRules.judge.maxPerSession": "Max judgments per session",
   "achievementRules.judge.cost":
     "Judging cost today {today} / {budget} · this month {month} · about $0.00025 per judgment (evidence summary only)",
   "achievementRules.judge.saved": "AI judging settings saved.",
@@ -281,31 +279,30 @@ export const achievementRulesJa: Record<
   "achievementRules.judge.title": "AI 判定の設定",
   "achievementRules.judge.description":
     "いつ判定し、いくらまで使うかは AI 判定のルールにだけ適用されます。そのまま認定のルールは費用がかかりませんが、判定モデルの接続は必要です。",
-  "achievementRules.judge.judge": "判定する AI",
+  "achievementRules.judge.judge": "判定モデル",
   "achievementRules.judge.judgeHint":
-    "Luna（gpt-6-luna）。はい・いいえと確率だけを答えます。PR のタイトル・リポジトリ名と、ルールに応じて結果ファイルの冒頭が OpenAI に送られます。会話は下で選んだ分だけ送られます。",
-  "achievementRules.judge.noConnection":
-    "接続なし · AI 判定のルールは判定しません",
+    "PR のタイトル、リポジトリ名、結果ファイルの冒頭が OpenAI に送られます。",
+  "achievementRules.judge.judgeDetail":
+    "Luna（gpt-6-luna）。はい・いいえと確率だけを答えます。結果ファイルはルールに応じて、会話は下で選んだ分だけ送られます。",
+  "achievementRules.judge.noConnection": "接続なし",
+  "achievementRules.judge.notJudged": "AI のルールは判定しない",
   "achievementRules.judge.unavailable": "{id} · 使用不可",
-  "achievementRules.judge.onEvidence": "根拠ができたとき・変わったときに判定",
+  "achievementRules.judge.onEvidence": "根拠の変更時に判定",
   "achievementRules.judge.onEvidenceHint":
     "PR のオープン・マージ、レビューの提出、結果ファイル。根拠のないセッションは判定しません。",
-  "achievementRules.judge.turns": "やり取りの回数",
-  "achievementRules.judge.everyTurns": "やり取り何回ごとに判定",
-  "achievementRules.judge.onIdle": "セッションが止まったときに判定",
+  "achievementRules.judge.turns": "判定間隔（ターン）",
+  "achievementRules.judge.everyTurns": "{count}ターンごと",
+  "achievementRules.judge.onIdle": "セッション停止時に判定",
   "achievementRules.judge.onIdleHint": "待機、一時停止、終了",
-  "achievementRules.judge.transcript": "会話を送る",
+  "achievementRules.judge.transcript": "会話内容の送信",
   "achievementRules.judge.transcriptHint":
-    "根拠の種類が「会話」のルールを判定するときだけ送ります。",
-  "achievementRules.judge.transcriptNone": "送らない",
-  "achievementRules.judge.transcriptRecent":
-    "最近の 20 回（最大 16,000 トークン、ツール結果を除く）",
-  "achievementRules.judge.dailyBudget": "1 日に使う判定費用（ドル）",
+    "根拠の種類が「会話」のルールだけに送ります。最大 16,000 トークンで、ツール結果は除きます。",
+  "achievementRules.judge.transcript.none": "送らない",
+  "achievementRules.judge.transcript.recent": "最近の 20 回",
+  "achievementRules.judge.dailyBudget": "1日の最大判定費用（USD）",
   "achievementRules.judge.dailyBudgetHint":
     "判定費用はセッション費用とは別に数えます。",
-  "achievementRules.judge.maxPerSession": "セッションごとの最大判定回数",
-  "achievementRules.judge.outOfRange":
-    "やり取りの回数は 5〜100、1 日の判定費用は 0 以上、セッションごとの判定回数は 1 以上の整数で入力してください。",
+  "achievementRules.judge.maxPerSession": "セッションあたりの最大判定回数",
   "achievementRules.judge.cost":
     "今日の判定費用 {today} / {budget} · 今月 {month} · 判定 1 回あたり約 $0.00025（根拠の要約のみ）",
   "achievementRules.judge.saved": "AI 判定の設定を保存しました。",

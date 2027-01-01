@@ -14,7 +14,7 @@ import type { SlackBotApi } from "./slack-config-api.ts";
 import { homeLinkButton } from "./slack-home-view.ts";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
 import { isSafeLink } from "./slack-presentation.ts";
-import type { PressApp, PressHost } from "./slack-press-host.ts";
+import type { OpenWindow, PressApp, PressHost } from "./slack-press-host.ts";
 import { plain } from "./slack-prompts.ts";
 import type { ProposalPress } from "./slack-proposal-notice.ts";
 import {
@@ -129,12 +129,8 @@ export function createRoutineProposalViewPress(
     routineDrafts?: RoutineProposalViewer;
     /** The web page where a person links their accounts; empty with no console. */
     connectUrl: string;
-    slack: Required<Pick<SlackBotApi, "openView" | "updateView">>;
-    channelLeftFor(
-      agentId: string,
-      app: PressApp,
-      input: { teamId: string; channelId: string },
-    ): Promise<boolean>;
+    slack: Required<Pick<SlackBotApi, "updateView">>;
+    openWindow: OpenWindow;
   },
 ) {
   return async function pressRoutineProposalView(
@@ -155,19 +151,16 @@ export function createRoutineProposalViewPress(
       channelId: payload.channel.id,
       threadTs: payload.message.thread_ts ?? payload.message.ts,
     };
-    if (await deps.channelLeftFor(agentId, app, input)) {
-      return host.ok("refused:channel_left");
-    }
-    const botToken = await host.botToken(app.workspaceId, app.slackAppId);
-    if (botToken === null) return host.ok("refused:no_bot_token");
     // The trigger lasts three seconds: no language is read before it opens.
-    const { viewId } = await deps.slack.openView(botToken, {
+    const opened = await deps.openWindow(agentId, app, input, {
       triggerId: payload.trigger_id,
       view: only(
         DEFAULT_USER_LOCALE,
         SLACK_HANDOFF_MESSAGES[DEFAULT_USER_LOCALE].loading,
       ),
     });
+    if (typeof opened === "string") return host.ok(opened);
+    const { viewId, botToken } = opened;
     host.defer(async () => {
       const at = {
         p: proposalId,

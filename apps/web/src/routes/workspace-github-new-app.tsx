@@ -26,11 +26,11 @@ import {
   FieldLegend,
   FieldSet,
   Heading,
-  Input,
   Link,
   Page,
   RadioGroup,
   RadioGroupItem,
+  SettingInput,
   Text,
 } from "@werft-ai/ui";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
@@ -208,13 +208,12 @@ export function NewAppForm({
           <FieldLabel htmlFor={ids.login}>
             {t("github.newApp.orgLogin")}
           </FieldLabel>
-          <Input
+          <SettingInput
+            kind="text"
             ref={loginRef}
             id={ids.login}
-            className="max-w-80"
             name="login"
             autoComplete="off"
-            spellCheck={false}
             maxLength={39}
             placeholder="acme-corp"
             aria-invalid={loginMissing || undefined}

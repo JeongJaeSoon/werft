@@ -6,11 +6,10 @@ import {
 } from "./workspace-mcp-left-out.ts";
 
 test("a session whose old contents are downloaded on demand is told not to answer without them", () => {
-  const none = undefined;
-  expect(
-    firstInputLine("before", none, none, none, none, none, true),
-  ).toContain("do not answer from it");
-  expect(firstInputLine("before", none)).toBe("before");
+  expect(firstInputLine("before", undefined, true)).toContain(
+    "do not answer from it",
+  );
+  expect(firstInputLine("before")).toBe("before");
 });
 
 const lineOf = (

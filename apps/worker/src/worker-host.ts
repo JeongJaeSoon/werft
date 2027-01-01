@@ -44,8 +44,8 @@ import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
 import { EarlierWork } from "./earlier-work.ts";
 import { EventPublisher } from "./event-publisher.ts";
 import { Heartbeat } from "./heartbeat.ts";
-import { agentsMdPreface } from "./instruction-files.ts";
-import { droppedInputLine, harvestsTurn, unsaidOf } from "./memory-folder.ts";
+import { inputWords } from "./input-words.ts";
+import { harvestsTurn, unsaidOf } from "./memory-folder.ts";
 import { messageOf as describe } from "./message-of.ts";
 import {
   NOTHING_WAITING,
@@ -70,6 +70,7 @@ import {
   turnStart,
 } from "./telemetry/turn-spans.ts";
 import { ToolAuditCollector } from "./tool-audit.ts";
+import { startTools } from "./tools/session-tools.ts";
 import { logEngineAnswer, logInputWritten } from "./turn-input-log.ts";
 import { LIMIT_CUTS, type TurnLimit } from "./turn-limits.ts";
 import { TurnPhases } from "./turn-phases.ts";
@@ -1405,11 +1406,8 @@ export class WorkerHost {
     this.scope.turn_id = input.turn_id;
     // The same input must carry the same uuid on every delivery: that is what
     // lets the engine deduplicate a turn it already saw after a crash.
-    const uuid = inputUuid(
-      this.scope.session_id,
-      input.turn_id,
-      input.input_id,
-    );
+    const { session_id } = this.scope;
+    const uuid = inputUuid(session_id, input.turn_id, input.input_id);
     const turn = this.beginTurn(input.turn_id, uuid);
     turn.stallAfterSec = input.stall_after_sec;
     turn.refusedCalls = input.refused_calls;
@@ -1423,6 +1421,7 @@ export class WorkerHost {
       turn_id: input.turn_id,
       input_id: input.input_id,
     });
+    startTools(this.options, input.turn_id, this.heartbeat, this.publisher);
     // Watched from before the send: an interrupt that comes while the input
     // is still being checked ends the turn before anything goes out.
     this.pending?.watch(true);
@@ -1442,23 +1441,21 @@ export class WorkerHost {
         this.abandoned.then(() => undefined),
       ]);
       const unsaid = unsaidOf(this.startup.earlierDropped, this.turnDropped);
-      // A turn without memory is told nothing of its files, their names
-      // included: the lines wait for one that may read them.
-      const off = input.memory_access === "off";
-      const lines = [
-        this.startup.unrestoredLine,
-        off ? undefined : this.unmergedLine,
-        this.wakeups.droppedLine(),
-        this.owedCapture.restartLine(),
-        off ? undefined : droppedInputLine(unsaid.paths, unsaid.more),
-        this.startup.memoryDirectory === undefined
-          ? undefined
-          : this.options.memory?.folderNotice(),
-        agentsMdPreface(input.preface),
+      const words = inputWords(input, {
+        lines: [
+          this.startup.unrestoredLine,
+          this.wakeups.droppedLine(),
+          this.owedCapture.restartLine(),
+        ],
         files,
-      ].filter((line) => line !== undefined);
-      const message = [...lines, input.message].join("\n\n");
-      const words = { message, note: input.clock_note };
+        restored: this.startup.restoreNotices,
+        unmerged: this.unmergedLine,
+        unsaid,
+        folder:
+          this.startup.memoryDirectory === undefined
+            ? undefined
+            : this.options.memory?.folderNotice(),
+      });
       await this.untilAbandoned(
         this.earlierWork?.turnStarts(
           run,
@@ -1471,8 +1468,9 @@ export class WorkerHost {
         this.options.memory?.noticeSent();
         this.owedCapture.restartLineSent();
         this.startup.unrestoredLine = undefined;
+        this.startup.restoreNotices = [];
       }
-      const told = turn.sent && !off;
+      const told = turn.sent && input.memory_access !== "off";
       if (told) this.unmergedLine = undefined;
       // Unseen by the engine, and the finalize drops the server's copy: kept
       // for the next turn, or for the release when this attempt ends first.
@@ -1638,7 +1636,7 @@ export class WorkerHost {
   private async deliver(
     run: AgentRun,
     turn: Turn,
-    words: Pick<AgentInput, "message" | "note">,
+    words: Pick<AgentInput, "message" | "note" | "notices">,
     checking: Promise<boolean | undefined>,
   ) {
     const held = await checking;
@@ -2886,6 +2884,7 @@ export class WorkerHost {
   // Recheck the stop after each wait. A heartbeat, poll or write may learn
   // that the lease is gone.
   private async shutdown(run: AgentRun | undefined): Promise<void> {
+    this.options.tools?.stop();
     this.options.closeCredentialRelay?.();
     this.wakeups.ended(run, this.stopping);
     this.pending?.cancelAll(

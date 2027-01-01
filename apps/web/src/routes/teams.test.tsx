@@ -2235,7 +2235,7 @@ describe("팀 화면", () => {
       const { api } = renderAt(`/teams/${TEAM_ID}`, server.routes);
       const user = await setupUser();
       const input = await field();
-      expect(screen.getByText("아직 정하지 않았습니다")).toBeDefined();
+      expect(screen.getByText("정하지 않음")).toBeDefined();
       for (const wrong of ["general", "D0123ABCD", "C01"]) {
         await user.clear(input);
         await user.type(input, wrong);
@@ -2257,7 +2257,7 @@ describe("팀 화면", () => {
       await waitFor(() => expect(puts(api)).toHaveLength(1));
       expect(puts(api)[0]).toMatchObject({ body: { channel_id: "C0123ABCD" } });
       expect(
-        await screen.findByText("지정됨: 이름을 확인하지 못한 채널"),
+        await screen.findByText("이름을 확인하지 못한 채널"),
       ).toBeDefined();
       expect(
         await screen.findByText(
@@ -2270,7 +2270,7 @@ describe("팀 화면", () => {
       await user.click(saveButton(again));
       await waitFor(() => expect(puts(api)).toHaveLength(2));
       expect(puts(api)[1]).toMatchObject({ body: { channel_id: null } });
-      expect(await screen.findByText("아직 정하지 않았습니다")).toBeDefined();
+      expect(await screen.findByText("정하지 않음")).toBeDefined();
       expect(server.team?.managing_slack_channel_id).toBeNull();
     });
 
@@ -2300,7 +2300,7 @@ describe("팀 화면", () => {
       await user.click(saveButton(input));
       await waitFor(() => expect(puts(api)).toHaveLength(1));
       expect(puts(api)[0]).toMatchObject({ body: { channel_id: "C0PAY0002" } });
-      expect(await screen.findByText("지정됨: #payments-alerts")).toBeDefined();
+      expect(await screen.findByText("#payments-alerts")).toBeDefined();
       await closed();
       // Nothing matches: say so, and keep the paste as the way in.
       const again = await field();
@@ -2425,7 +2425,7 @@ describe("팀 화면", () => {
           json(200, { items: [agentRow({})], next_cursor: null }),
       });
       renderAt(`/teams/${TEAM_ID}`, routes(inside));
-      expect(await screen.findByText("지정됨: C0TEAM000")).toBeDefined();
+      expect(await screen.findByText("C0TEAM000")).toBeDefined();
       expect(
         await screen.findByRole("link", { name: "결제 봇" }),
       ).toBeDefined();
@@ -2469,7 +2469,7 @@ describe("팀 화면", () => {
             json(200, { ...server.team, ...told }),
         });
         const user = await setupUser();
-        expect(await screen.findByText(`지정됨: ${shown}`)).toBeDefined();
+        expect(await screen.findByText(`${shown}`)).toBeDefined();
         const input = await field();
         expect((input as HTMLInputElement).value).toBe(shown);
         expect(document.body.textContent).not.toContain("C0TEAM000");
@@ -2508,7 +2508,7 @@ describe("팀 화면", () => {
         "GET /v1/auth/me": () => json(200, memberMe()),
         [`GET /v1/teams/${TEAM_ID}`]: () => json(200, outside),
       });
-      expect(await screen.findByText("지정됨: C0TEAM000")).toBeDefined();
+      expect(await screen.findByText("C0TEAM000")).toBeDefined();
       expect(
         screen.queryByRole("button", { name: "관리 채널 바꾸기" }),
       ).toBeNull();
@@ -2528,7 +2528,7 @@ describe("팀 화면", () => {
         "오너만 할 수 있습니다",
       );
       expect((input as HTMLInputElement).value).toBe("C0123ABCD");
-      expect(screen.getByText("아직 정하지 않았습니다")).toBeDefined();
+      expect(screen.getByText("정하지 않음")).toBeDefined();
     });
   });
 });

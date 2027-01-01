@@ -74,6 +74,11 @@ export const ANNOTATIONS = {
    * Absent on a Pod from before it, which ran standard.
    */
   runtime: "werft.runtime",
+  /**
+   * `fixed` on a workspace PVC made since no installation sets how old one
+   * must be to be reclaimed.
+   */
+  gcAge: "werft.gc-age",
   /** On the workspace PVC: the size it was created with. */
   workspaceSize: "werft.workspace-size",
   /** `true` on a Pod launched with a docker slot; absent on any other. */
@@ -763,6 +768,7 @@ export function workspaceClaimFor(
     kind: "PersistentVolumeClaim",
     metadata: {
       annotations: {
+        [ANNOTATIONS.gcAge]: "fixed",
         [ANNOTATIONS.workspaceSize]: String(config.workspaceSizeBytes),
       },
       labels: {

@@ -28,6 +28,7 @@ import { DESTINATIONS } from "./monitoring-data.ts";
 const { renderAt, screen, waitFor, within } = await appHarness();
 const user = await setupUser();
 
+type Within = ReturnType<typeof within>;
 const PAGE = "/settings/workspace/monitoring";
 const API = "/v1/monitoring";
 const SENT = "2026-12-26T05:02:30.000Z";
@@ -117,8 +118,15 @@ const refused: MonitoringFailure = {
 };
 
 const button = (name: string) => screen.getByRole("button", { name });
-const press = async (name: string) =>
+const press = async (name: string | RegExp) =>
   user.click(await screen.findByRole("button", { name }));
+/** Chooses what stands in a connection's ⋯ menu. */
+const pick = async (name: string, where: typeof screen | Within = screen) => {
+  await user.click(
+    await where.findByRole("button", { name: /(메뉴|menu|メニュー)$/ }),
+  );
+  await user.click(await screen.findByRole("menuitem", { name }));
+};
 const type = async (label: string, text: string) => {
   const input = screen.getByLabelText(label);
   await user.clear(input);
@@ -165,9 +173,10 @@ describe("the card", () => {
     renderAt(PAGE, server(connectionOf()));
     expect(await screen.findByText("연결됨")).toBeDefined();
     expect(screen.getByText("Grafana Cloud · 1048213")).toBeDefined();
-    expect(screen.getByText("로그, 메트릭, 트레이스")).toBeDefined();
     expect(
-      screen.getByText(`마지막 전송 ${formatTimestamp(SENT, "ko")}`),
+      screen.getByText(
+        `로그, 메트릭, 트레이스 · 마지막 전송 ${formatTimestamp(SENT, "ko")}`,
+      ),
     ).toBeDefined();
   });
 
@@ -178,7 +187,9 @@ describe("the card", () => {
       `인증 실패(401) · ${KEY} 값과 트레이스 권한을 확인하세요`,
     );
     expect(
-      screen.getByText(`마지막 전송 ${formatTimestamp(SENT, "ko")}`),
+      screen.getByText(
+        `로그, 메트릭, 트레이스 · 마지막 전송 ${formatTimestamp(SENT, "ko")}`,
+      ),
     ).toBeDefined();
     expect(line.closest("li")?.textContent).toContain(
       `마지막 전송 ${formatTimestamp(EARLIER, "ko")}`,
@@ -196,7 +207,7 @@ describe("the card", () => {
     );
     expect(await screen.findByText("전송 실패")).toBeDefined();
     expect(screen.getAllByText(/^연결할 수 없음/)).toHaveLength(1);
-    expect(screen.getAllByText(/^마지막 전송/)).toHaveLength(1);
+    expect(screen.getAllByText(/마지막 전송/)).toHaveLength(1);
     first.container.remove();
 
     renderAt(
@@ -228,6 +239,7 @@ describe("the card", () => {
       PAGE,
       server(connectionOf(COLLECTOR, {}, { from_environment: true })),
     );
+    await press(/^자세히/);
     expect(await screen.findByText(ko["monitoring.carried"])).toBeDefined();
   });
 
@@ -246,7 +258,7 @@ describe("the card", () => {
           }),
       }),
     );
-    await press("테스트 전송");
+    await pick("테스트 전송");
     // Where the button's result goes, not over the page's foot.
     await within(screen.getByRole("main")).findByText(
       "메트릭 테스트 전송에 실패했습니다.",
@@ -264,7 +276,7 @@ describe("the card", () => {
     );
     const deleted = () =>
       api.calls.filter(({ method }) => method === "DELETE").length;
-    await press("연결 해제");
+    await pick("연결 해제");
     const dialog = within(
       await screen.findByRole("dialog", {
         name: "Werft 서버 연결을 해제할까요?",
@@ -276,7 +288,7 @@ describe("the card", () => {
     await user.click(dialog.getByRole("button", { name: "취소" }));
     expect(deleted()).toBe(0);
 
-    await press("연결 해제");
+    await pick("연결 해제");
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", {
         name: "연결 해제",
@@ -639,11 +651,11 @@ describe("the engine's card", () => {
     expect(connectEngineMonitoringRequestSchema.safeParse(body).success).toBe(
       true,
     );
-    expect(
-      (await card()).getByText("트레이스 (베타) · 대화와 코드 포함"),
-    ).toBeDefined();
+    // Said beside the state, where a phone shows it before a press.
+    expect((await card()).getByText(/\(대화와 코드 포함\)/)).toBeDefined();
+    expect((await card()).getByText(/^트레이스 \(베타\) · /)).toBeDefined();
     expect(screen.getByText("Grafana Cloud · 1048213")).toBeDefined();
-    expect(screen.getByText("로그, 메트릭, 트레이스")).toBeDefined();
+    expect(screen.getByText(/^로그, 메트릭, 트레이스 · /)).toBeDefined();
   });
 
   test("a change starts from what is saved; words left out are said nowhere", async () => {
@@ -662,8 +674,9 @@ describe("the engine's card", () => {
     await said("저장했습니다.");
     expect(puts(api)).toMatchObject([{ include_content: false }]);
     expect(
-      (await card()).getByText("로그, 메트릭, 트레이스 (베타)"),
+      (await card()).getByText(/^로그, 메트릭, 트레이스 \(베타\) · /),
     ).toBeDefined();
+    expect((await card()).queryByText(/대화와 코드 포함/)).toBeNull();
   });
 
   test("tests and disconnects its own connection alone", async () => {
@@ -677,11 +690,11 @@ describe("the engine's card", () => {
         }),
       [`DELETE ${ENGINE_API}`]: () => json(200, shown(connectionOf())),
     });
-    await press("테스트 전송");
+    await pick("테스트 전송", await card());
     await (await card()).findByText("테스트 전송에 실패했습니다.");
     expect((await card()).getByText("전송 실패")).toBeDefined();
     expect(screen.getAllByText("연결됨")).toHaveLength(1);
-    await press("연결 해제");
+    await pick("연결 해제", await card());
     await user.click(
       within(
         await screen.findByRole("dialog", {
@@ -771,7 +784,7 @@ describe("every reason is a whole sentence in each language", () => {
           ?.trim();
         // The key is asked for by its own name at a named destination.
         if (reason === "credential_required") continue;
-        await press(words["monitoring.test"]);
+        await pick(words["monitoring.test"]);
         await waitFor(() => {
           // The last: the result of the test itself stands above the reasons.
           const shown = [

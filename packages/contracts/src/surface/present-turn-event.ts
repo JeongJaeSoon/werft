@@ -2,6 +2,12 @@ import {
   type GitHubFailureWhy,
   githubFailureWhy,
 } from "../action/github-failures.ts";
+import {
+  type ToolOutcome,
+  type ToolSkipped,
+  type ToolUnavailable,
+  toolOutcomesOf,
+} from "../agents/tool-outcome.ts";
 import type { WerftConfigFailureReason } from "../agents/werft-config.ts";
 import type {
   ApprovalCheckpointFailure,
@@ -105,7 +111,14 @@ export type TurnEventMessageKey =
   | "session.event.configDefault"
   | "session.event.configBlocked"
   | "session.event.configUnavailable"
+  // Of sessions from before Werft installed the versions itself.
   | "session.event.configTools"
+  | "session.event.toolUsed"
+  | `session.event.toolKept.${ToolUnavailable}`
+  | "session.event.toolImageRuns"
+  | "session.event.toolNone"
+  | `session.event.toolSkipped.${ToolSkipped}`
+  | "session.event.toolMore"
   | "session.event.commandsGiven"
   | `session.event.commandResult.${WerftConfigFailureReason | "succeeded"}`
   | "session.event.commandResult.refused.reason"
@@ -404,6 +417,36 @@ function message(
   params?: Record<string, string | number>,
 ): TurnEventMessage {
   return params ? { key, params } : { key };
+}
+
+function toolOutcomeMessages(one: ToolOutcome): TurnEventMessage[] {
+  const tool = clip(one.tool);
+  const words = {
+    name: clip([one.tool, one.asked].filter((word) => word !== "").join(" ")),
+    file: clip(one.file),
+  };
+  switch (one.kind) {
+    case "used":
+      return [
+        message("session.event.toolUsed", {
+          tool,
+          version: clip(one.version),
+          file: words.file,
+        }),
+      ];
+    case "kept":
+      return [
+        message(`session.event.toolKept.${one.because}`, words),
+        one.version === null
+          ? message("session.event.toolNone", { tool })
+          : message("session.event.toolImageRuns", {
+              tool,
+              version: clip(one.version),
+            }),
+      ];
+    case "skipped":
+      return [message(`session.event.toolSkipped.${one.because}`, words)];
+  }
 }
 
 function lostBranchesMessage({
@@ -759,6 +802,17 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
           ],
         };
       }
+    }
+    const tools = toolOutcomesOf(data);
+    if (tools.length > 0) {
+      const more =
+        typeof data.more === "number" && data.more > 0
+          ? [message("session.event.toolMore", { count: String(data.more) })]
+          : [];
+      return {
+        label,
+        summary: [...tools.flatMap(toolOutcomeMessages), ...more],
+      };
     }
     if (
       data.subtype === "isolation_lowered" &&

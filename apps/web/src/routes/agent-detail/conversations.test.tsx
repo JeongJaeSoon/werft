@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ConversationTurnItem, NamedPerson } from "@werft-ai/contracts";
 import { READ_ONCE_MORE_MS } from "@werft-ai/core";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { reasonOf, setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   AGENT_ID,
   agentServer,
@@ -1525,7 +1525,7 @@ describe("일반 쪽의 개인 대화 설정", () => {
     expect(sent).toEqual([{ dm_enabled: false }, { dm_enabled: true }]);
   });
 
-  test("someone who does not manage the agent reads the setting but gets no switch", async () => {
+  test("someone who does not manage the agent reads the setting on a locked switch, and why it is locked", async () => {
     const { api } = renderAt(TAB, {
       ...agentServer({ actions: [] }).routes,
       "GET /v1/auth/me": () => json(200, me(undefined, "member")),
@@ -1534,15 +1534,12 @@ describe("일반 쪽의 개인 대화 설정", () => {
         json(200, { items: [turn(1)], next_cursor: null }),
     });
     const row = await setting();
-    const value = await within(row).findByText("켜짐");
-    // Below sm the status column is display:none; with no switch to read,
-    // the value must sit outside it.
-    expect(value.closest(".hidden") === null).toBe(true);
-    // Booleans, not elements: a failing match prints a DOM node in full.
-    expect(screen.queryAllByRole("switch", { name: "개인 대화" }).length).toBe(
-      0,
-    );
-    expect(row.querySelector("[role=switch]") === null).toBe(true);
+    const toggle = await within(row).findByRole("switch", {
+      name: "개인 대화",
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(toggle.hasAttribute("disabled")).toBe(true);
+    expect(reasonOf(toggle)).toContain("에이전트 관리자와 오너만");
     expect(api.calls.filter((c) => c.path === DM)).toEqual([]);
   });
 

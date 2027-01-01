@@ -2,7 +2,6 @@
 // piece below the Bun.serve call is injected, so a separate process can build
 // the same thing from the same ports.
 
-import { TRACE_INGEST_REQUEST_BYTES_MAX } from "@werft-ai/contracts";
 import type { TracingSettings } from "@werft-ai/observability";
 import type { AmbiguousPathGuard } from "../api/ambiguous-path.ts";
 import { ForwardQueue } from "./forward-queue.ts";
@@ -10,9 +9,10 @@ import { createIngestHandler, type IngestDeps } from "./listener.ts";
 import type { SpanSink } from "./ports.ts";
 
 // Requests read or checked at once. Each holds at most one request body, so
-// this bounds the listener's memory at maxConcurrent times the request size
-// the settings take.
+// this bounds the listener's memory at maxConcurrent times the request size.
 const MAX_CONCURRENT = 8;
+// Well past the request size, so the handler answers a larger body itself.
+const BODY_CUT_BYTES = 64 * 1024 * 1024;
 const QUEUE_CLOSE_MS = 3_000;
 
 export interface IngestListener {
@@ -46,9 +46,7 @@ export function startIngestListener(options: StartIngestDeps): IngestListener {
   });
   const server = Bun.serve({
     port: port ?? ingest.port,
-    // Bun cuts a body past the most any setting takes before the handler
-    // runs; the handler holds each request to the setting as it stands.
-    maxRequestBodySize: TRACE_INGEST_REQUEST_BYTES_MAX,
+    maxRequestBodySize: BODY_CUT_BYTES,
     fetch: guard.front("telemetry-ingest", handler),
   });
   return {

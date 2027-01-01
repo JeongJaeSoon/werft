@@ -44,7 +44,7 @@ const ko = {
   startFreshGoneOn: "이 작업은 이미 이어졌어요",
   startFreshEnded: "이 작업은 이미 끝났어요",
   storageLimit:
-    "이 설치의 저장 한도에 남은 자리가 모자라 이 요청을 받지 못했어요. 오너에게 ‘받은 메시지 보관 용량’을 늘려 달라고 요청하세요",
+    "이 설치의 저장 한도에 남은 자리가 모자라 이 요청을 받지 못했어요. 오너에게 ‘메시지 저장 용량’을 늘려 달라고 요청하세요",
 } as const;
 
 export const SLACK_CUT_TURN_NOTICES: Record<
@@ -84,7 +84,7 @@ export const SLACK_CUT_TURN_NOTICES: Record<
     startFreshGoneOn: "この作業はすでに続きが始まっています",
     startFreshEnded: "この作業はすでに終了しています",
     storageLimit:
-      "この環境の保存容量の上限に空きが足りず、このリクエストを受け付けられませんでした。オーナーに「受け取ったメッセージの保存容量」を増やすよう依頼してください",
+      "この環境の保存容量の上限に空きが足りず、このリクエストを受け付けられませんでした。オーナーに「メッセージの保存容量」を増やすよう依頼してください",
   },
   en: {
     continueEdited:
@@ -118,6 +118,6 @@ export const SLACK_CUT_TURN_NOTICES: Record<
     startFreshGoneOn: "This work has already gone on",
     startFreshEnded: "This work has already ended",
     storageLimit:
-      "This installation's storage limit has too little room left, so this request was not taken. Ask an owner to raise “Space for received messages”",
+      "This installation's storage limit has too little room left, so this request was not taken. Ask an owner to raise “Message storage”",
   },
 };

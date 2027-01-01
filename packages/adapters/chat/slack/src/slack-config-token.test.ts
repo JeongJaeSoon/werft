@@ -7,6 +7,7 @@ import {
   CONFIG_TOKEN_LEASE_MS,
   CONFIG_TOKEN_REFRESH_MARGIN_MS,
   createSlackConfigTokens,
+  tokenTeamOf,
 } from "./slack-config-token.ts";
 import {
   createFakeSlackConfigApi,
@@ -236,6 +237,23 @@ describe("Slack config token rotation", () => {
       code: "CONFIG_TOKEN_INVALID",
       details: { reason_code: "not_set" },
     });
+  });
+
+  test("the team an app was made in is not told by another person's token, nor by one that cannot be read", async () => {
+    const { tokens, slack } = setup();
+    await tokens.register(WORKSPACE, slack.issueRefresh(), audit());
+    const { issuer } = await tokens.describe(WORKSPACE);
+    expect(issuer?.teamId).toBeString();
+    expect(await tokenTeamOf(tokens, WORKSPACE, "U0ISSUER")).toBe(
+      issuer?.teamId ?? "",
+    );
+    expect(await tokenTeamOf(tokens, WORKSPACE, "U0OTHER")).toBeNull();
+    const unread = {
+      describe: async () => {
+        throw new Error("unreadable");
+      },
+    };
+    expect(await tokenTeamOf(unread, WORKSPACE, "U0ISSUER")).toBeNull();
   });
 
   test("the lease outlives the Slack call's timeout", () => {

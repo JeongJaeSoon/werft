@@ -17,7 +17,7 @@ version: 1
 # 必要なツールと版
 tools:
   node: "22"
-  postgres: "16"
+  python: "3.13"
 
 # docker が必要なら true(既定は false)
 docker: false
@@ -42,7 +42,7 @@ start:
 | 項目 | 書くもの | 書かないと |
 | --- | --- | --- |
 | `version` | ファイル形式の版。今は `1` で、必ず書く | 誤ったファイルとして扱う |
-| `tools` | ツールの名前とバージョン。まだ適用されず、既定の worker イメージで起動します | なし |
+| `tools` | ツールの名前とバージョン（[ツールのバージョン](#tool-versions)）。この項目は、いま checkout しているブランチのものを使う | なし |
 | `docker` | `true` または `false`。有効にすると、そのリポジトリだけエージェントの**既定の分離レベル**ではなく**専用VM · Kata** で実行します。まだ動作せず、今は `true` でも docker なしで、エージェントの分離レベルで起動します | `false` |
 | `env` | セッション内のプログラムが読む、秘密でない環境変数 | なし |
 | `setup` | 終了するコマンドの一覧。書いた順に実行する | なし |
@@ -50,6 +50,29 @@ start:
 | 行の `when` | `session_start`（新しいセッション）と `resume`（休止後の再開）の一覧か、`on_request` の一語。`on_request` は、依頼があるか作業に必要なときだけエージェントが実行する | `[session_start, resume]` |
 
 ファイルは 64 KiB、環境変数は 100 個、`setup` と `start` のコマンドはそれぞれ 50 個、値とコマンド 1 つは 4 KiB までです。
+
+## ツールのバージョン [#tool-versions]
+
+エージェントのコマンドは、リポジトリに書かれたバージョンのツールで動きます。すでに使っているバージョンファイルをそのまま読むので、`.werft/config.yaml` に書き直す必要はありません。いま checkout しているブランチの一番上のフォルダーを見て、ブランチを変えると次のメッセージから変わります。
+
+複数のファイルが同じツールを書いているときは、先に来るものを使います。
+
+1. `.werft/config.yaml` の `tools`
+2. `mise.toml`、`.mise.toml`。隣に lock ファイルがあれば、そこに書かれた正確なバージョン
+3. `.tool-versions`
+4. `.nvmrc`、`.node-version`、`.python-version`、`.ruby-version`、`.bun-version`、`.deno-version`、`.dvmrc`
+5. `package.json` の `packageManager`
+
+| | ツール |
+| --- | --- |
+| 合わせる | Node.js、Python、Ruby、Bun、Deno、pnpm、yarn、uv、ripgrep、fd、yq、actionlint、shfmt、hadolint、buf、just、task、golangci-lint、lefthook、gitleaks、hugo |
+| 合わせない | 作った側がチェックサムを公開していない shellcheck と protoc、そのほかのツール（Rust、Java、Terraform、kubectl など）、データベースのようなサーバー、`engines` や `requires-python` に書いた範囲 |
+
+- `22` や `3.13` のように短く書くと、その中で取得できるいちばん新しいバージョンを使います。イメージに入っているバージョンが合えば取得しません。
+- 取得するには、エージェントの[パッケージのダウンロード](/agents/web-reading#package-registries)がオンである必要があります。公開されたばかりのバージョンは、[待つ期間](/agents/web-reading#package-wait)が過ぎてから取得します。
+- 最初のコマンドがツールを待つ時間は、全部合わせて 1 分までです。その間に取得できないときや、取得できないバージョンのときは、イメージに入っているバージョンで動きます。理由は Web の会話に残り、エージェントにも伝わります。
+- 読むのはバージョンだけです。mise の hook、task、環境変数のようにファイルに書かれたコマンドは実行しません。
+- 1 つのリポジトリでは、ツールごとに 1 つのバージョンだけが動きます。下のフォルダーが別のバージョンを書いていれば、エージェントに知らせます。
 
 ## コマンドを書くとき [#commands]
 

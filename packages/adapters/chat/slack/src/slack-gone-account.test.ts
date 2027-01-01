@@ -101,12 +101,18 @@ async function receive(user: Record<string, unknown>) {
   return told;
 }
 
+test("a bot's post that names no bot starts nothing, and nobody is told to connect an account", async () => {
+  expect(await receive({ is_bot: true })).toEqual([]);
+});
+
 describe("a DM a Slack task sends as the person who made it", () => {
   test("[보안] starts nothing and tells nobody once their Slack account is deactivated", async () => {
     expect(await receive({ deleted: true })).toEqual([]);
   });
 
   test("is judged as any other while it is active", async () => {
-    await expect(receive({ deleted: false })).rejects.toThrow(WENT_ON);
+    for (const user of [{ deleted: false }, { is_bot: false }, {}]) {
+      await expect(receive(user)).rejects.toThrow(WENT_ON);
+    }
   });
 });

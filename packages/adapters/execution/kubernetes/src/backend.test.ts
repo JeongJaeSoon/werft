@@ -1111,6 +1111,7 @@ describe("workspaces", () => {
     await backend.ensureExecution(intent);
     const [workspace] = await backend.listWorkspaces();
     expect(workspace).toMatchObject({
+      ageFixed: true,
       id: workspaceClaimNameFor(intent.sessionId, CLAIM_NAMING),
       sessionId: intent.sessionId,
     });
@@ -1123,6 +1124,19 @@ describe("workspaces", () => {
     expect(await backend.removeWorkspace(id)).toEqual({ outcome: "removed" });
     expect(await backend.removeWorkspace(id)).toEqual({ outcome: "absent" });
     expect(await api.list(NS, "persistentvolumeclaims")).toEqual([]);
+  });
+
+  test("a claim without the annotation is not listed as made under the fixed age", async () => {
+    const { api, backend } = setup();
+    const claim = workspaceClaimFor(
+      testConfig(NS, INSTALLATION),
+      intentFor().intent.sessionId,
+    ) as { metadata: { annotations: Record<string, string> } };
+    delete claim.metadata.annotations[ANNOTATIONS.gcAge];
+    await api.asClient().create(NS, "persistentvolumeclaims", claim as never);
+    expect(
+      (await backend.listWorkspaces()).map(({ ageFixed }) => ageFixed),
+    ).toEqual([false]);
   });
 
   test("an existing claim is found by the configured prefix, and only by it", async () => {

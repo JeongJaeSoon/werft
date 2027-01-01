@@ -1,13 +1,12 @@
 import { z } from "zod";
 
 import { receiptIdSchema, timestampSchema } from "../shared/index.ts";
+import { settingSchema } from "../shared/setting-schema.ts";
 
 // How long a sign-in or an API key may live at most, for the whole
 // installation and by kind. Null is no maximum: that kind behaves as it did
 // before the setting existed.
 
-export const CREDENTIAL_LIFETIME_MIN_DAYS = 1;
-export const CREDENTIAL_LIFETIME_MAX_DAYS = 365;
 /** What an installation has until an owner changes it. */
 export const CREDENTIAL_LIFETIME_DEFAULT_DAYS = {
   web_session_max_days: 90,
@@ -17,17 +16,11 @@ export const CREDENTIAL_LIFETIME_DEFAULT_DAYS = {
 /** The expiry a key issued without one gets, when its kind's maximum allows. */
 export const API_KEY_BLANK_EXPIRY_DAYS = 90;
 
-const lifetimeDaysSchema = z
-  .number()
-  .int()
-  .min(CREDENTIAL_LIFETIME_MIN_DAYS)
-  .max(CREDENTIAL_LIFETIME_MAX_DAYS);
-
 const credentialLifetimeFields = {
   /** Counted from the sign-in, whatever the session's sliding expiry says. */
-  web_session_max_days: lifetimeDaysSchema.nullable(),
-  personal_key_max_days: lifetimeDaysSchema.nullable(),
-  agent_key_max_days: lifetimeDaysSchema.nullable(),
+  web_session_max_days: settingSchema("web_session_max_days"),
+  personal_key_max_days: settingSchema("personal_key_max_days"),
+  agent_key_max_days: settingSchema("agent_key_max_days"),
 };
 
 export const credentialLifetimesSchema = z

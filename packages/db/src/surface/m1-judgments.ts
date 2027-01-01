@@ -773,18 +773,15 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
             ...voided.changes.gone,
           ]);
           const edited = new Map(
-            voided.changes.edited.map((post) => [post.ts, post.body]),
+            voided.changes.edited.map((post) => [post.ts, post]),
           );
-          // A post edited with no new text held cannot be read again.
-          const remaining = judged
-            .filter(
-              (post) => !left.has(post.ts) && edited.get(post.ts) !== null,
-            )
-            .map((post) => ({
-              ...post,
-              body: edited.get(post.ts) ?? post.body,
-              editMark: voided.changes.editMarks[post.ts] ?? null,
-            }));
+          const remaining = judged.flatMap((post) => {
+            const { body, editedAt } = edited.get(post.ts) ?? post;
+            // A post edited with no new text held cannot be read again.
+            if (left.has(post.ts) || body === null) return [];
+            const editMark = voided.changes.editMarks[post.ts] ?? null;
+            return [{ ...post, body, editedAt: editedAt ?? null, editMark }];
+          });
           if (options.final !== true) {
             return {
               outcome: "voided",

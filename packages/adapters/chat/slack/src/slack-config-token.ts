@@ -89,6 +89,23 @@ export async function makersAppRead(
 }
 
 /**
+ * The Slack workspace of the token `userId` has just made an app with; null
+ * when another's took its place meanwhile, or it cannot be read: the app is
+ * made, so nothing may keep it from being recorded.
+ */
+export async function tokenTeamOf(
+  tokens: Pick<SlackConfigTokens, "describe">,
+  workspaceId: string,
+  userId: string,
+): Promise<string | null> {
+  const issuer = await tokens.describe(workspaceId).then(
+    (token) => token.issuer,
+    () => null,
+  );
+  return issuer?.userId === userId ? issuer.teamId : null;
+}
+
+/**
  * Hands out a valid access token for a workspace, rotating it through
  * Slack when it is close to expiry. The refresh token is single-use, so
  * rotations are serialized across processes by the store's lease; Slack is

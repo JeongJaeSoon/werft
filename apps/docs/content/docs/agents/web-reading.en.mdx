@@ -46,7 +46,7 @@ Werft [opens HTTPS](/agents/network-access#https-inspection) to check requests, 
 - An address WebFetch reads must be in the allowed addresses.
 - A name with `www` is a different name. Add `example.com` and `www.example.com` separately.
 - A **Read only** row is enough. `curl` in the session uses the same table.
-- The **WebFetch pre-check** makes WebFetch send the host name to `api.anthropic.com` before it reads an address. It is off by default and is turned on on the **Web search & reading** tab of **Workspace settings > Runtime > Website access**, "Check the domain with Anthropic before WebFetch". [Outbound traffic](/run-server/self-hosting/explanation/outbound-traffic#model) says when it fails once it is on.
+- The **WebFetch pre-check** makes WebFetch send the host name to `api.anthropic.com` before it reads an address. It is off by default and is turned on on the **Web search & reading** tab of **Workspace settings > Runtime > Website access**, "Domain check". [Outbound traffic](/run-server/self-hosting/explanation/outbound-traffic#model) says when it fails once it is on.
 
 ## Web search [#web-search]
 
@@ -54,7 +54,7 @@ A session uses web search only when the workspace has it on and the agent does n
 
 | Scope | Default | Where | Who changes it |
 | --- | --- | --- | --- |
-| Workspace | Off for a new workspace. A workspace that existed before this feature stays on after the upgrade | **Workspace settings › Runtime › Website access › Web search (WebSearch)** | Workspace owners |
+| Workspace | Off for a new workspace. A workspace that existed before this feature stays on after the upgrade | **Workspace settings › Runtime › Website access › Web search** | Workspace owners |
 | One agent | Follows the workspace | Agent detail **Website access** › **Web search & reading** | Workspace owners (agent managers only read it) |
 
 <Callout type="warn" title="Queries go to the model provider">
@@ -69,20 +69,20 @@ In the same section a workspace owner can pick an **Allow list** or a **Block li
 
 ## Public package registries [#package-registries]
 
-The sessions of an agent with this on fetch packages from the public npm, RubyGems, Go, PyPI, crates.io and Maven Central registries. It is apart from the allowed address table and opens no other address. Packages are only fetched; publishing is refused.
+The sessions of an agent with this on fetch packages from the public npm, RubyGems, Go, PyPI, crates.io and Maven Central registries. The [tool versions](/sessions/repository-config#tool-versions) a repository names are fetched under this setting too, and only the files on Werft's list of tool versions. It is apart from the allowed address table and opens no other address. Packages are only fetched; publishing is refused.
 
 A newly released version is fetched once the set period has passed ([versions that wait](#package-wait)). Files fetched from an address an owner opened directly do not go through these checks.
 
 | Scope | Where to change it | Who changes it |
 | --- | --- | --- |
 | One agent | **Package downloads** under **Website access › Allowed addresses** on the agent's page | Agent managers, workspace owners |
-| The default for new agents | **New agents fetch from public registries** under **Workspace settings > Runtime > Website access** | Workspace owners |
+| The default for new agents | **Public registries for new agents** under **Workspace settings > Runtime > Website access** | Workspace owners |
 
 - A new installation of Werft starts with the default on. In an installation upgraded from an earlier version it is off until an owner turns it on.
 
 ### Versions that wait and versions that do not [#package-wait]
 
-A new version is fetched once "Wait before using a new package version" in the [session rules](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) has passed (7 days by default; `0` turns it off). These two kinds of version do not wait.
+A new version is fetched once "New package version delay" under **Workspace settings > Runtime > Website access** has passed (7 days by default; `0` turns it off). These two kinds of version do not wait.
 
 - The exact version that a critical or high advisory reviewed by GitHub names as the fix.
 - A version in a lockfile on the default branch of a repository connected to the session, only when the hash written there matches the registry's file. The server reads the lockfile from GitHub itself and does not look at the file in the session. If an agent's commit changed that lockfile within the waiting period, it counts only when a person merged the change themselves. When it cannot be told who changed it, the version waits.

@@ -384,7 +384,7 @@ function copyRenamed(
   }
 }
 
-function discard(path: string): void {
+export function discard(path: string): void {
   // A symlink or file is removed as itself; chmod would follow the link.
   if (!lstatOrNull(path)?.isDirectory()) {
     rmSync(path, { force: true });

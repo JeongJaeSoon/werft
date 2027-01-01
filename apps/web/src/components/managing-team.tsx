@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link as RouterLink } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import type { Agent } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { RowAction, SettingRow, Text, Link as TextLink } from "@werft-ai/ui";
+import { RowAction, SettingRow } from "@werft-ai/ui";
 import { useRef, useState } from "react";
 import { myTeamsQuery, teamsQuery } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
@@ -42,62 +42,53 @@ export function ManagingTeamRow({
   readonly notify: Notify;
 }) {
   const { t } = useI18n();
-  return (
-    <SettingRow
-      title={t("managingTeam.title")}
-      description={t("managingTeam.intro")}
-      stackOnPhone={true}
-      actions={
-        <>
-          <TextLink
-            asChild
-            className="text-control text-muted-foreground [overflow-wrap:anywhere]"
-          >
-            <RouterLink
-              to="/teams/$teamId"
-              params={{ teamId: agent.managing_team_id }}
-            >
-              {agent.managing_team_name}
-            </RouterLink>
-          </TextLink>
-          {manages ? <ChangeTeam agent={agent} notify={notify} /> : null}
-        </>
-      }
-    />
-  );
-}
-
-/** Opens the dialog that says what the change does before it is made. */
-function ChangeTeam({
-  agent,
-  notify,
-}: {
-  readonly agent: Agent;
-  readonly notify: Notify;
-}) {
-  const { t } = useI18n();
   const { choices, error, refetch } = useTeamChoices();
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
-  const others = choices?.filter((team) => team.id !== agent.managing_team_id);
-
-  if (error) return <LoadFailure error={error} onRetry={refetch} />;
-  if (others === undefined) return null;
-  if (others.length === 0)
-    return <Text variant="meta">{t("managingTeam.noChoices")}</Text>;
+  const others = manages
+    ? choices?.filter((team) => team.id !== agent.managing_team_id)
+    : undefined;
   return (
     <>
-      <RowAction ref={button} onClick={() => setOpen(true)}>
-        {t("managingTeam.change")}
-      </RowAction>
-      <ChangeManagingTeam
-        agent={agent}
-        choices={others}
-        open={open}
-        opener={button}
-        onClose={() => setOpen(false)}
-        notify={notify}
+      <SettingRow
+        title={t("managingTeam.title")}
+        description={t("managingTeam.intro")}
+        meta={others?.length === 0 ? t("managingTeam.noChoices") : undefined}
+        status={agent.managing_team_name}
+        result={
+          manages && error ? (
+            <LoadFailure error={error} onRetry={refetch} />
+          ) : undefined
+        }
+        actions={
+          <>
+            <RowAction asChild once={false}>
+              <Link
+                to="/teams/$teamId"
+                params={{ teamId: agent.managing_team_id }}
+              >
+                {t("managingTeam.open")}
+              </Link>
+            </RowAction>
+            {others?.length ? (
+              <RowAction ref={button} onClick={() => setOpen(true)}>
+                {t("managingTeam.change")}
+              </RowAction>
+            ) : null}
+          </>
+        }
       />
+      {/* It says what the change does before it is made. */}
+      {others ? (
+        <ChangeManagingTeam
+          agent={agent}
+          choices={others}
+          open={open}
+          opener={button}
+          onClose={() => setOpen(false)}
+          notify={notify}
+        />
+      ) : null}
     </>
   );
 }

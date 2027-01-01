@@ -76,10 +76,10 @@ An owner can change these under **Workspace settings > Runtime > Session rules**
 
 | Setting | API name | What it decides |
 | --- | --- | --- |
-| **Share of seats per person or agent** | `queue_owner_share_percent` | Whoever uses more than this share of the slots (default 10%) gives way first |
-| **Counts as long work after** | `queue_long_turn_sec` | Work that has run longer than this (default 5 minutes) stands behind short work |
-| **Ask long work to give way** | `turn_yield_enabled` | When off, long work keeps its seat until it ends. On by default |
-| **Keep a seat for** | `queue_slot_hold_sec` | A seat is kept for this long after it is given (default 120 seconds). Whoever uses more than others can give way sooner |
+| **Slot share per person or agent** | `queue_owner_share_percent` | Whoever uses more than this share of the slots (default 10%) gives way first |
+| **Long work gives up its slot** | `turn_yield_enabled` | When off, long work keeps its slot until it ends. On by default |
+
+Two things cannot be changed. Work that has run longer than 5 minutes stands behind short work. A slot is kept for 120 seconds after it is given, though whoever uses more than others can give way sooner.
 
 <Callout type="warn" title="When a worker stops, files git ignores and running processes are gone">
   Only the conversation, the commits, and the files git does not ignore are saved. `node_modules` and build caches, files outside the work folder such as `/tmp`, and a development server running in the background may be missing when the session goes on.
@@ -91,18 +91,18 @@ An owner can change these under **Workspace settings > Runtime > Session rules**
 
 <a id="데운-자리선택" />
 
-### Warm seats (optional)
+### Standby slots (optional)
 
-With warm seats at 1 or more, that many worker Pods start ahead so a new session begins at once. The default is 0, and an owner changes it with **Warm seats** (`warm_seats`) under **Workspace settings > Runtime > Session rules**. Only Kubernetes installations use it.
+With standby slots at 1 or more, that many worker Pods start ahead so a new session begins at once. The default is 0, and an owner changes it with **Standby slots** (`warm_seats`) under **Workspace settings > Runtime > Session rules**. Only Kubernetes installations use it.
 
-Warm seats are counted apart from slots. With 20 slots and 2 warm seats, up to 22 worker Pods run, and they take that much more room on your nodes. When nodes run out of room, warm Pods go first.
+Standby slots are counted apart from the other slots. With 20 slots and 2 standby slots, up to 22 worker Pods run, and they take that much more room on your nodes. When nodes run out of room, standby Pods go first.
 
-<Callout type="warn" title="A new session in a warm seat loses its files if it dies before its first save">
+<Callout type="warn" title="A new session in a standby slot loses its files if it dies before its first save">
   The work folder goes with the Pod. If it dies after the first save, it carries on from the last save, and files changed since then are lost.
 </Callout>
 
-<Callout type="warn" title="Set warm seats to 0 before going back to an earlier version">
-  First save `warm_seats` as 0, then wait until every worker started in a warm seat is gone. The query below must return 0. The `werft_warm_seats` metric cannot tell you this. Otherwise a session may start from an old folder after you go back.
+<Callout type="warn" title="Set standby slots to 0 before going back to an earlier version">
+  First save `warm_seats` as 0, then wait until every worker started in a standby slot is gone. The query below must return 0. The `werft_warm_seats` metric cannot tell you this. Otherwise a session may start from an old folder after you go back.
 </Callout>
 
 ```sql
@@ -126,7 +126,7 @@ free allocatable memory = 5376 MiB + workers running at once × worker.memoryMb
 | 6 | 33024MiB | 17664MiB |
 | 10 (`EXECUTION_SLOT_LIMIT` default) | 51456MiB | 25856MiB |
 
-- Count workers waiting for input and warm seats among the workers running at once.
+- Count workers waiting for input and standby slots among the workers running at once.
 - A worker must fit whole on one node. It does not start on room left over several nodes, even if that adds up to 4608MiB.
 - Add the share of the cluster's system Pods and of a database or object store you run yourself. Keep about 1GiB more free for upgrades.
 - With `worker.memoryRequestMb` set, use it in place of `worker.memoryMb`.
@@ -239,7 +239,7 @@ There is no operator command that brings down only the worker at once and keeps 
 
 ### Idle worker time and capacity
 
-A worker that has finished stays up in case more input comes, and keeps its slot and memory all that time. An owner changes how long with **Free the seat when idle after** (`worker_idle_sec`, default 120 seconds, 60–7200 seconds) under **Workspace settings > Runtime > Session rules**. It applies from the next worker that starts.
+A worker that has finished stays up in case more input comes, and keeps its slot and memory all that time. An owner changes how long with **Idle timeout** (`worker_idle_sec`, default 120 seconds, 60–7200 seconds) under **Workspace settings > Runtime > Session rules**. It applies from the next worker that starts.
 
 | Change | What you gain | What it costs |
 |---|---|---|
@@ -253,7 +253,7 @@ Lowering this does not raise the most sessions a node can take. When room runs s
 On an install with the response server on (`conversationRuntime.enabled: true`), each response server Pod requests 2560Mi. On a single node, the workers' share shrinks by that much.
 
 - **Number of Pods** (`conversationRuntime.replicas`, default 1): with 1, nothing answers while an upgrade replaces the Pod. Use 2 or more to avoid the gap.
-- **Conversations answered at once**: (memory limit − 512MiB) ÷ 250MiB per Pod. That is 8 by default and 30 with 8Gi. To raise it, raise both the request and the limit in `conversationRuntime.resources`. On Compose, raise `mem_limit` of the `conversation-runtime` service. The current number is in the console under **Workspace settings > Runtime > Session rules**.
+- **Concurrent conversations**: (memory limit − 512MiB) ÷ 250MiB per Pod. That is 8 by default and 30 with 8Gi. To raise it, raise both the request and the limit in `conversationRuntime.resources`. On Compose, raise `mem_limit` of the `conversation-runtime` service. The current number is in the console under **Workspace settings > Runtime > Response servers**.
 
 <a id="지원되는-변경-선택" />
 

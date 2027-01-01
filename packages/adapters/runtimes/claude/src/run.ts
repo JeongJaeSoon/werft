@@ -18,6 +18,7 @@ import type {
 } from "@werft-ai/runtime-core";
 
 import type { AgentFrame, DriverRun, NativeSdkMessage } from "./driver.ts";
+import { InputNotices } from "./input-notices.ts";
 import { frameFromNativeMessage, isEngineInit } from "./mapper.ts";
 import type { MirrorProgress } from "./mirror-progress.ts";
 import {
@@ -85,11 +86,15 @@ export class InputStream implements AsyncIterable<SDKUserMessage> {
   private finished = false;
   private abandoned = false;
 
+  /** What goes with an input by a hook and not in its message. */
+  readonly notices = new InputNotices();
+
   /** `prelude` goes ahead of the first input, in the same message. */
   constructor(private prelude?: string) {}
 
   push(input: AgentInput): void {
     if (this.finished) throw new Error("Input stream is closed");
+    this.notices.set(input.notices);
     const ahead = [this.prelude, input.note].filter(
       (text) => text !== undefined,
     );

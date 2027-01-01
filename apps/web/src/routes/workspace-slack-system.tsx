@@ -17,6 +17,7 @@ import {
   Button,
   ConfirmDialog,
   DangerZoneRow,
+  FOLD_HEAD,
   formatTableDateTime,
   linkVariants,
   RowAction,
@@ -49,7 +50,11 @@ import {
 import { SlackAppCheck } from "../components/slack-app-check.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useAppServices } from "../services.tsx";
-import { slackFailure } from "./agent-detail/slack/shared.ts";
+import {
+  refusedTeams,
+  slackFailure,
+  teamsOf,
+} from "./agent-detail/slack/shared.ts";
 import { sectionTarget } from "./section-target.ts";
 import type { OnOutcome } from "./workspace-settings.tsx";
 import { reasonCodeOf } from "./workspace-slack.tsx";
@@ -140,6 +145,8 @@ const LAST_KEY: Readonly<Record<LastNotice["status"], MessageKey>> = {
 
 /** Why the system app could not be made, installed or used, in its words. */
 export function slackSystemFailure(error: unknown, t: Translate): string {
+  const teams = refusedTeams(error);
+  if (teams) return t("slackSystem.teamChanged", teams);
   const reason = reasonCodeOf(error);
   const key =
     (isApiError(error) ? ERROR_KEY[error.code] : undefined) ??
@@ -167,11 +174,11 @@ export function SlackSystemSection({
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [tested, setTested] = useState<Outcome | null>(null);
   const apps = useWorkspaceSlackApps();
-  const cutShort =
-    app.data?.state !== "connected" &&
-    (apps.data?.items ?? []).some(
-      ({ slack_app }) => slack_app.kind === "link" && slack_app.uncertain,
-    );
+  const made = apps.data?.items.find(
+    ({ slack_app }) => slack_app.kind === "link",
+  )?.slack_app;
+  const cutShort = app.data?.state !== "connected" && !!made?.uncertain;
+  const change = made?.token_team_changed;
   return (
     <SettingsSection
       {...sectionTarget("slack-system")}
@@ -184,7 +191,15 @@ export function SlackSystemSection({
             {cutShort ? null : (
               <Standing app={app.data} issuerTeam={issuerTeam} />
             )}
-            <NameKeptRow app={app.data} />
+            {change ? (
+              <SettingRow
+                title={t("slack.teamChanged.title")}
+                description={t("slackSystem.teamChanged", teamsOf(change))}
+              />
+            ) : (
+              // Without a token of its own Slack workspace it keeps its name.
+              <NameKeptRow app={app.data} />
+            )}
             {app.data.state === "connected" ? (
               <ConnectedRows app={app.data} onTested={setTested} />
             ) : cutShort ? (
@@ -221,18 +236,9 @@ function Standing({
   readonly app: SlackSystemApp;
   readonly issuerTeam: string | null;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const { install, state } = app;
   const team = install ? (install.team_name ?? install.team_id) : issuerTeam;
-  const at = install ? formatTableDateTime(install.installed_at, locale) : "";
-  const parts = [
-    team === null ? null : t("slackSystem.team", { team }),
-    state !== "connected" || !install
-      ? null
-      : install.installed_by === null
-        ? t("slackSystem.installedAt", { at })
-        : t("slackSystem.installedBy", { who: install.installed_by, at }),
-  ].filter((part) => part !== null);
   const standing =
     state === "connected" ? (
       <StatusText status="done">{t("slackSystem.connected")}</StatusText>
@@ -242,27 +248,25 @@ function Standing({
       <StatusText status="idle">{t("slackSystem.notInstalled")}</StatusText>
     );
   return (
-    <RowListItem className="flex-nowrap gap-3">
+    // A list's row among setting rows: as high as they are, and two lines on a
+    // phone.
+    <RowListItem className="min-h-(--werft-setting-row-height)! flex-nowrap py-(--werft-setting-row-padding-y)! max-md:min-h-(--werft-phone-row-two)!">
       <img
         src="/werft-face-180.png"
         alt=""
-        className="size-(--werft-size-tile-two-line) shrink-0 self-start rounded-control"
+        className="size-(--werft-size-tile-two-line) shrink-0 rounded-control max-md:size-8"
       />
-      {/* The state stands by the name on a phone, and ends the row elsewhere. */}
-      <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,max-content)_1fr] items-center gap-x-2 md:grid-cols-[minmax(0,1fr)_auto] md:gap-x-3">
-        <Text as="span" weight="medium" className="wrap-anywhere">
+      <div className="flex min-w-0 flex-1 flex-col gap-(--werft-row-line-gap)">
+        <Text as="span" weight="medium" className="truncate">
           {appNameOf(app, t)}
         </Text>
-        <div className="md:row-span-2">{standing}</div>
-        <div className="flex min-w-0 flex-col max-md:col-span-2">
-          {parts.length > 0 ? (
-            <Text variant="meta" className="wrap-anywhere">
-              {parts.join(" · ")}
-            </Text>
-          ) : null}
-          <Text variant="meta">{t("slackSystem.nameRule")}</Text>
-        </div>
+        <Text as="span" variant="meta" className="truncate">
+          {team === null
+            ? t("slackSystem.nameRule")
+            : t("slackSystem.team", { team })}
+        </Text>
       </div>
+      {standing}
     </RowListItem>
   );
 }
@@ -364,9 +368,9 @@ function InstallRow({
           : t("slackSystem.install.hint")
       }
       meta={
-        app.config_token === "active" ? undefined : (
-          <Text variant="meta">{t("slackSystem.install.noToken")}</Text>
-        )
+        app.config_token === "active"
+          ? undefined
+          : t("slackSystem.install.noToken")
       }
       actions={
         <Button
@@ -394,7 +398,8 @@ function ConnectedRows({
 }) {
   const { t, locale } = useI18n();
   const { client, id, refresh } = useWorkspace();
-  const last = app.last_notice;
+  const { install, last_notice: last } = app;
+  const at = install ? formatTableDateTime(install.installed_at, locale) : "";
   const test = useMutation<unknown, ApiError>({
     mutationFn: () =>
       unwrap(
@@ -414,19 +419,22 @@ function ConnectedRows({
     <>
       <SettingRow
         title={t("slackSystem.reach")}
-        stackOnPhone
         description={t("slackSystem.reach.hint")}
-        actions={
-          app.recipients ? (
-            <Text as="span" variant="sub" className="tabular-nums">
-              {t("slackSystem.reach.value", { ...app.recipients })}
-            </Text>
-          ) : undefined
+        meta={
+          !install
+            ? undefined
+            : install.installed_by === null
+              ? t("slackSystem.installedAt", { at })
+              : t("slackSystem.installedBy", { who: install.installed_by, at })
+        }
+        status={
+          app.recipients
+            ? t("slackSystem.reach.value", { ...app.recipients })
+            : undefined
         }
       />
       <SettingRow
         title={t("slackSystem.last")}
-        stackOnPhone
         description={
           last
             ? `${formatTableDateTime(last.at, locale, { now: Date.now() })} · ${t(LAST_KEY[last.status])}`
@@ -434,7 +442,7 @@ function ConnectedRows({
         }
         meta={
           app.reaches_you ? undefined : (
-            <Text variant="meta">
+            <>
               {t("slackSystem.test.unlinked")}{" "}
               <Link
                 to="/account"
@@ -443,7 +451,7 @@ function ConnectedRows({
               >
                 {t("slackSystem.test.link")}
               </Link>
-            </Text>
+            </>
           )
         }
         actions={
@@ -511,7 +519,10 @@ export function SlackSystemNotices() {
       {...sectionTarget("slack-system-notices")}
       className="group/notices scroll-mt-4 rounded-card bg-card shadow-card outline-none"
     >
-      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-card px-4 hover:bg-accent focus-visible:outline-2 focus-visible:outline-focus-ring [&::-webkit-details-marker]:hidden">
+      <summary
+        data-slot="fold-head"
+        className={`${FOLD_HEAD} list-none [&::-webkit-details-marker]:hidden`}
+      >
         <Text as="span" weight="medium">
           {t("slackSystem.notices")}
         </Text>

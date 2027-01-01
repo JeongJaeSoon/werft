@@ -62,6 +62,7 @@ import {
 import {
   currentInstructions,
   InstructionsPins,
+  instructionsPlan,
 } from "./branch-instructions.ts";
 import type { SessionHistory } from "./capture-history.ts";
 import type { Refusal } from "./capture-refusal.ts";
@@ -146,11 +147,7 @@ import {
   workspaceToRestore,
 } from "./stale-volume.ts";
 import { withinUploadBudget } from "./upload-budget.ts";
-import {
-  committedInstructionsOf,
-  storableRepositoryUrl,
-  workerScratch,
-} from "./workspace.ts";
+import { storableRepositoryUrl, workerScratch } from "./workspace.ts";
 import {
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
   type UntrackedCapture,
@@ -722,9 +719,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           signal,
         ));
       // Unset on a replaced base: the preparer read them from its clone.
-      const instructions = current && {
-        committedInstructions: () => committedInstructionsOf(current.file),
-      };
+      const instructions = current && instructionsPlan(current);
       const cloned = replaced
         ? this.#options.instructionsCommit?.()
         : undefined;

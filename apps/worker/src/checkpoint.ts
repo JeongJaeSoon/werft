@@ -13,6 +13,7 @@ import type {
   WorkerCheckpointState,
 } from "@werft-ai/runtime-core";
 import type { ReplacedWorkspace } from "./replaced-workspace.ts";
+import type { InstructionsPin } from "./workspace-capture.ts";
 
 /** The fenced identity a claim runs under, before any turn. */
 export function claimScope(claim: BootstrapClaimResponse): WorkerScope {
@@ -42,6 +43,8 @@ export type RuntimeResumePlan =
        * without its conversation: the preparer read none there either.
        */
       committedInstructions?: () => string | null;
+      /** As for a resume. */
+      instructionsPin?: InstructionsPin;
       replacedBase?: ReplacedWorkspace & { revision: number };
       /** As for a resume. */
       lostSubmodules?: { count: number; paths: string[] };
@@ -61,6 +64,8 @@ export type RuntimeResumePlan =
        * Absent, the preparer's answer stands.
        */
       committedInstructions?: () => string | null;
+      /** The commit that answer was read at, and where its objects are. */
+      instructionsPin?: InstructionsPin;
       /** The checkpoint's changes were merged onto a branch that moved on. */
       replacedBase?: ReplacedWorkspace & { revision: number };
       /**

@@ -26,6 +26,7 @@ import {
   RadioGroup,
   RadioGroupItem,
   RefusalNote,
+  SettingInput,
 } from "@werft-ai/ui";
 import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 import { refusalText, useMe, useRole } from "../auth/guard.tsx";
@@ -175,13 +176,12 @@ function KeyForm({
       {appId === undefined ? (
         <Field>
           <FieldLabel htmlFor={ids.appId}>{t("github.appId")}</FieldLabel>
-          <Input
+          <SettingInput
+            kind="text"
             id={ids.appId}
-            className="max-w-80"
             name="app_id"
             inputMode="numeric"
             autoComplete="off"
-            spellCheck={false}
             autoFocus
             aria-describedby={ids.appIdHint}
             aria-invalid={missing === "appIdRange" || undefined}

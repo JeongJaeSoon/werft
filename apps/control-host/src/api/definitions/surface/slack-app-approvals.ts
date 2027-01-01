@@ -79,11 +79,14 @@ export const slackAppApprovalsApi = defineApi({
       409: [
         "SLACK_APP_CREATING",
         "SLACK_APP_GONE",
+        "SLACK_INSTALL_REJECTED",
         "REVISION_CONFLICT",
         "CONFIG_TOKEN_INVALID",
       ],
     },
     errorNotes: {
+      SLACK_INSTALL_REJECTED:
+        "Here: the app was made in another Slack workspace than the config token is of.",
       REVISION_CONFLICT:
         "Here: the agent's app is being deleted, or was deleted while Slack was asked.",
       BACKEND_UNAVAILABLE:

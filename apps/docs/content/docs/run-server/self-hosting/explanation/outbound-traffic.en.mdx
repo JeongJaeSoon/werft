@@ -57,7 +57,7 @@ Werft [checks](/integrations/github-work#git-push) a `git push`, then sends it i
 | Traffic | Where to | Default | How to turn it off |
 | --- | --- | --- | --- |
 | Model calls, auto mode decisions | The address registered in the [model connection](/run-server/self-hosting/model-connections) | Off | Turn off or delete the connection. Auto mode decisions cannot be turned off alone |
-| Domain check before WebFetch | `api.anthropic.com` | Off | Turn off "Check the domain with Anthropic before WebFetch" on the **Web search & reading** tab of **Website access** |
+| Domain check before WebFetch | `api.anthropic.com` | Off | Turn off "Domain check" on the **Web search & reading** tab of **Website access** |
 | Outcome decisions | The decision connection's address (default `https://api.openai.com`) | Off | Turn off the decision connection. Depending on the settings, recent conversation may be sent |
 
 With the domain check on and `api.anthropic.com` not allowed, WebFetch fails. If a model connection uses that address, you cannot add it to allowed addresses, so turn the domain check off.
@@ -69,6 +69,7 @@ With the domain check on and `api.anthropic.com` not allowed, WebFetch fails. If
 | Traffic | Where to | Default | How to turn it off |
 | --- | --- | --- | --- |
 | Public packages | `registry.npmjs.org`, `rubygems.org`, `proxy.golang.org`, `sum.golang.org`, `pypi.org`, `files.pythonhosted.org`, `index.crates.io`, `static.crates.io`, `repo.maven.apache.org` | On for new installs, off for installs upgraded from an earlier version | Turn off "Package downloads" under the agent's **Website access** |
+| [Tool versions](/sessions/repository-config#tool-versions) a repository names | `nodejs.org`, `github.com` and `release-assets.githubusercontent.com` it redirects to, `storage.googleapis.com` that `proxy.golang.org` redirects to. Nothing else at these addresses can be fetched: only the files on Werft's list of tool versions, and the Go files its mirror redirects to | Same as public packages | Turned off together with public packages |
 | GitHub Packages | `npm.pkg.github.com`, `rubygems.pkg.github.com` | Off | Delete the token or the allow list |
 | Container images | `ghcr.io`; Docker Hub for PostgreSQL on Compose | On | Change to an internal mirror |
 
@@ -81,7 +82,7 @@ Nodes download images directly, so images do not go through the egress proxy. Ne
 
 ## Werft server traffic [#server]
 
-These are connections the servers start on their own, and requests that come in from outside. Apart from the database, the object store, and the list of malicious packages, they happen only once you set up that integration. When you narrow a firewall, open only the rows your installation uses.
+These are connections the servers start on their own, and requests that come in from outside. Apart from the database, the object store, and the lists of malicious packages and tool versions, they happen only once you set up that integration. When you narrow a firewall, open only the rows your installation uses.
 
 | Direction | From | To | Port | When |
 | --- | --- | --- | --- | --- |
@@ -91,7 +92,7 @@ These are connections the servers start on their own, and requests that come in 
 | Out | api | OIDC issuer of SSO (discovery, key, token) | Usually `443` | When SSO is set up |
 | Out | api | `admin.googleapis.com`, `oauth2.googleapis.com` (whether each person's account is deactivated; read only) | `443` | When [automatic deactivation](/run-server/self-hosting/sso#auto-deactivation) is connected for a Google login provider. Every hour |
 | Out | server | `github.com`, `api.github.com` (App token issue, account link, package token check, reading lockfiles and Dependabot alerts, GitHub tools and push) | `443` | When a GitHub App or GitHub token is registered |
-| Out | api | `raw.githubusercontent.com` (list of malicious packages, download only; change the address with [`PACKAGE_ADVISORIES_URL`](/run-server/self-hosting/reference/configuration)) | `443` | Every 6 hours. If you block it, the list built into the installation still applies |
+| Out | api | `raw.githubusercontent.com` (lists of malicious packages and of tool versions, download only; change the address with [`PACKAGE_ADVISORIES_URL`](/run-server/self-hosting/reference/configuration)) | `443` | Every 6 hours. If you block it, the lists built into the installation still apply |
 | Out | api, slack | `slack.com` | `443` | When the Slack app is installed |
 | Out | api | `files.slack.com` | `443` | When a task reads a file attached in Slack or posts one it made |
 | Out | api | `hooks.slack.com` | `443` | When the question of which agent to ask with an emoji is removed after the pick |

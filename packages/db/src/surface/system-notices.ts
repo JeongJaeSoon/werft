@@ -101,13 +101,40 @@ export async function keepNotices(
 }
 
 /**
- * Lists the memory files their person was told of, by id and by lines: what
+ * Lists the memory files their person is told of, by id and by lines: what
  * they are called is looked up as the list is read, as `memorySecretsNow` says.
+ * A file whose lines the person has in the list already is left out.
  */
 export async function keepMemorySecrets(
   tx: Database,
-  { files, ...to }: NoticeReader & QueuedSecretFiles & { sourceKey: string },
+  {
+    files: found,
+    ...to
+  }: NoticeReader & QueuedSecretFiles & { sourceKey: string },
 ): Promise<void> {
+  const listed = (
+    await tx
+      .select({ facts: systemNotices.facts })
+      .from(systemNotices)
+      .where(
+        and(
+          eq(systemNotices.workspaceId, to.workspaceId),
+          eq(systemNotices.userId, to.userId),
+          eq(systemNotices.kind, "memory_secrets_found"),
+        ),
+      )
+  ).flatMap(({ facts }) => (facts as QueuedSecretFiles).files);
+  const files = found.filter((file) =>
+    file.lines.some(
+      (line) =>
+        !listed.some(
+          (one) =>
+            one.document_id === file.document_id &&
+            one.revision === file.revision &&
+            one.lines.includes(line),
+        ),
+    ),
+  );
   if (files.length === 0) return;
   await tx
     .insert(systemNotices)

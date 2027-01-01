@@ -1,0 +1,7 @@
+#### Release that runs the tool versions a repository names [#저장소에-적힌-도구-버전을-쓰는-릴리스]
+
+Nothing has to be done unless you narrowed outbound addresses. You can roll back to `vPREVIOUS`. The one new table stays, and while rolled back, sessions run the versions in the image as before.
+
+- **If you narrowed where the egress proxy may connect, open `443` on `nodejs.org`, `github.com`, `release-assets.githubusercontent.com` and `storage.googleapis.com`.** The [tool versions](/sessions/repository-config#tool-versions) a repository names come from there. Of what is there, agents can fetch only the files on Werft's list of tool versions and Go's files. If they stay closed, sessions run the versions in the image and the conversation says why.
+- **If you set `PACKAGE_ADVISORIES_URL` to an internal address, put `tool-versions-v1.gz` in the same folder too.** It is on the `tool-version-data` branch of the Werft repository. Without it, the list shipped with the release is used.
+- The worker image is larger (about 90 MB compressed), so the first pull of the new image takes that much longer.

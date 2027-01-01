@@ -1,4 +1,5 @@
 import type { components } from "@werft-ai/client";
+import type { SlackApp } from "@werft-ai/contracts";
 import {
   errorKey,
   type MessageKey,
@@ -21,6 +22,18 @@ export const appDeletedKey = (
       : cleanup?.outcome === "failed"
         ? "slack.deletedCleanupFailed"
         : "slack.deleted";
+
+/** The two Slack workspaces a line on `token_team_changed` names. */
+export const teamsOf = (
+  change: NonNullable<SlackApp["token_team_changed"]>,
+) => ({ from: change.made_in_team_id, to: change.token_team_id });
+
+/** The same, from an install that was refused for it. */
+export function refusedTeams(error: unknown) {
+  if (reasonCodeOf(error) !== "token_team_changed") return null;
+  const { details } = error as { details: Parameters<typeof teamsOf>[0] };
+  return teamsOf(details);
+}
 
 export type Binding =
   components["schemas"]["ListSlackBindingsResponse"]["items"][number];
@@ -114,6 +127,8 @@ export function slackReason(error: unknown, t: Translate): string | undefined {
   if (code === "SLACK_NOT_INSTALLED") return t("slack.error.notInstalled");
   if (code === "SLACK_INSTALL_DENIED") return t("slack.error.denied");
   if (code === "SLACK_INSTALL_STATE_INVALID") return t("slack.error.expired");
+  const teams = refusedTeams(error);
+  if (teams) return t("slack.error.teamChanged", teams);
   if (code === "SLACK_INSTALL_REJECTED" || code === "SLACK_INSTALL_CONFLICT")
     return t("slack.error.rejected");
   if (code === "CURSOR_EXPIRED") return t("slack.error.cursor");

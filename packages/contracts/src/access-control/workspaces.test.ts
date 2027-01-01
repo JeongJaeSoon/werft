@@ -1,18 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  acceptInviteRequestSchema,
   authMeResponseSchema,
   bootstrapRequestSchema,
   bootstrapResponseSchema,
   CSRF_HEADER_VALUE,
   loginRequestSchema,
   loginResponseSchema,
-  PASSWORD_MIN_LENGTH,
   updateAuthMeRequestSchema,
   WEB_SESSION_COOKIE_NAME,
 } from "./auth.ts";
 import {
+  acceptInviteRequestSchema,
   achievementJudgeSettingsSchema,
   auditRetentionRequestSchema,
   clampDisplayName,
@@ -24,6 +23,7 @@ import {
   inviteSchema,
   memberViewSchema,
   normalizeEmail,
+  PASSWORD_MIN_LENGTH,
   storedWorkspaceSettingsSchema,
   updateMemberRequestSchema,
   workspaceSchema,

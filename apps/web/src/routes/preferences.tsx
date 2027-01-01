@@ -1,10 +1,4 @@
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-  SettingRow,
-  SettingsSection,
-} from "@werft-ai/ui";
-import { useId } from "react";
+import { SettingRow, SettingsSection } from "@werft-ai/ui";
 import { chooseTheme, THEMES, useTheme } from "../components/theme.ts";
 import {
   chooseTimeDisplay,
@@ -80,30 +74,20 @@ function ChoiceRow<T extends string>({
   readonly label: (value: T) => string;
   readonly lang?: (value: T) => string;
 }) {
-  const hintId = useId();
   return (
     <SettingRow
-      stackOnPhone
       title={title}
-      description={hint ? <span id={hintId}>{hint}</span> : null}
-      actions={
-        <SegmentedControl
-          aria-label={title}
-          aria-describedby={hint ? hintId : undefined}
-          value={value}
-          onValueChange={(next) => onChange(next as T)}
-        >
-          {options.map((option) => (
-            <SegmentedControlItem
-              key={option}
-              value={option}
-              lang={lang?.(option)}
-            >
-              {label(option)}
-            </SegmentedControlItem>
-          ))}
-        </SegmentedControl>
-      }
+      description={hint}
+      choice={{
+        value,
+        options: options.map((option) => ({
+          value: option,
+          label: label(option),
+          lang: lang?.(option),
+        })),
+        onChange: (next) => onChange(next as T),
+        side: true,
+      }}
     />
   );
 }

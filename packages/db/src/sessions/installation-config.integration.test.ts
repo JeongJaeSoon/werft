@@ -83,31 +83,31 @@ integration("the installation's config by key", () => {
     await withWorkspace();
     expect(
       await store.setValues({
-        values: { worker_idle_sec: 60, session_archive_dry_run: true },
+        values: { worker_idle_sec: 60, checkpoint_gc_dry_run: true },
         audit: audit(),
       }),
     ).toEqual({ changed: true });
     expect(
       await store.setValues({
-        values: { worker_idle_sec: 60, session_archive_dry_run: true },
+        values: { worker_idle_sec: 60, checkpoint_gc_dry_run: true },
         audit: audit(),
       }),
     ).toEqual({ changed: false });
     expect(
       await store.setValues({
-        values: { worker_idle_sec: 90, session_archive_dry_run: true },
+        values: { worker_idle_sec: 90, checkpoint_gc_dry_run: true },
         audit: audit(),
       }),
     ).toEqual({ changed: true });
     expect(await store.readAll()).toEqual({
       worker_idle_sec: 90,
-      session_archive_dry_run: true,
+      checkpoint_gc_dry_run: true,
     });
     const written = await configReceipts();
     expect(written.map((row) => row.result)).toEqual([
       {
-        values: { worker_idle_sec: 60, session_archive_dry_run: true },
-        previous: { worker_idle_sec: null, session_archive_dry_run: null },
+        values: { worker_idle_sec: 60, checkpoint_gc_dry_run: true },
+        previous: { worker_idle_sec: null, checkpoint_gc_dry_run: null },
       },
       { values: { worker_idle_sec: 90 }, previous: { worker_idle_sec: 60 } },
     ]);

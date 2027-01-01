@@ -17,7 +17,7 @@ version: 1
 # 필요한 도구와 판
 tools:
   node: "22"
-  postgres: "16"
+  python: "3.13"
 
 # docker가 필요하면 true (기본 false)
 docker: false
@@ -42,7 +42,7 @@ start:
 | 칸 | 적는 것 | 적지 않으면 |
 | --- | --- | --- |
 | `version` | 파일 형식의 판. 지금은 `1`이며 꼭 적는다 | 틀린 파일로 본다 |
-| `tools` | 도구 이름과 판. 아직 적용되지 않고 기본 worker 이미지로 뜬다 | 없음 |
+| `tools` | 도구 이름과 판([도구 버전](#tool-versions)). 이 칸은 지금 checkout한 브랜치의 것을 쓴다 | 없음 |
 | `docker` | `true` 또는 `false`. 켜면 그 저장소만 에이전트의 **기본 격리 수준** 대신 **전용 VM · Kata**에서 실행한다. 아직 동작하지 않아 `true`여도 docker 없이 에이전트의 격리 수준으로 뜬다 | `false` |
 | `env` | 세션 안 프로그램이 읽는, 비밀이 아닌 환경 변수 | 없음 |
 | `setup` | 끝나는 명령의 목록. 적힌 차례대로 돈다 | 없음 |
@@ -50,6 +50,29 @@ start:
 | 줄의 `when` | `session_start`(새 세션)와 `resume`(쉬었다 재개)의 목록이거나 `on_request` 한 낱말. `on_request`는 요청이 있거나 일에 필요할 때만 에이전트가 돌린다 | `[session_start, resume]` |
 
 파일은 64 KiB, 환경 변수는 100개, `setup`과 `start`의 명령은 각각 50개, 값과 명령 하나는 4 KiB까지다.
+
+## 도구 버전 [#tool-versions]
+
+에이전트의 명령은 저장소에 적힌 버전의 도구로 돈다. 이미 쓰는 버전 파일을 그대로 읽으므로 `.werft/config.yaml`에 다시 적지 않아도 된다. 지금 checkout한 브랜치의 맨 위 폴더를 보고, 브랜치를 바꾸면 다음 메시지부터 바뀐다.
+
+여러 파일이 같은 도구를 적었으면 먼저 오는 것을 쓴다.
+
+1. `.werft/config.yaml`의 `tools`
+2. `mise.toml`, `.mise.toml`. 옆에 lock 파일이 있으면 거기에 적힌 정확한 버전
+3. `.tool-versions`
+4. `.nvmrc`, `.node-version`, `.python-version`, `.ruby-version`, `.bun-version`, `.deno-version`, `.dvmrc`
+5. `package.json`의 `packageManager`
+
+| | 도구 |
+| --- | --- |
+| 맞춘다 | Node.js, Python, Ruby, Bun, Deno, pnpm, yarn, uv, ripgrep, fd, yq, actionlint, shfmt, hadolint, buf, just, task, golangci-lint, lefthook, gitleaks, hugo |
+| 맞추지 않는다 | 만든 쪽이 체크섬을 공개하지 않는 shellcheck와 protoc, 그 밖의 도구(Rust, Java, Terraform, kubectl 따위), 데이터베이스 같은 서버, `engines`나 `requires-python`에 적은 범위 |
+
+- `22`나 `3.13`처럼 짧게 적으면 그 안에서 받을 수 있는 가장 새 버전을 쓴다. 이미지에 든 버전이 맞으면 받지 않는다.
+- 받으려면 에이전트의 [패키지 다운로드](/agents/web-reading#package-registries)가 켜져 있어야 한다. 새로 나온 버전은 [기다리는 기간](/agents/web-reading#package-wait)이 지나야 받는다.
+- 첫 명령이 도구를 기다리는 시간은 모두 합쳐 1분까지다. 그 안에 받지 못하거나 받을 수 없는 버전이면 이미지에 든 버전으로 돈다. 까닭은 웹 대화에 남고 에이전트도 안다.
+- 버전만 읽는다. mise의 hook, task, 환경 변수처럼 파일에 적힌 명령은 돌리지 않는다.
+- 한 저장소에서는 도구마다 한 버전만 돈다. 아래 폴더가 다른 버전을 적었으면 에이전트에게 알린다.
 
 ## 명령을 적을 때 [#commands]
 

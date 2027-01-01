@@ -22,15 +22,18 @@ import {
   FieldLabel,
   FormActions,
   formatTimestamp,
-  Input,
-  NativeSelect,
   NativeSelectOption,
   Page,
   RadioGroup,
   RadioGroupItem,
   RefusalNote,
+  RowAction,
   RowList,
   RowListItem,
+  RowMenu,
+  RowMenuItem,
+  SettingInput,
+  SettingRow,
   SettingsSection,
   Skeleton,
   StatusText,
@@ -166,16 +169,24 @@ function Connection({
   const { t } = useI18n();
   const id = useId();
   const [editing, setEditing] = useState(false);
-  // A new object for each move, so the same place can be asked for twice.
-  const [focus, setFocus] = useState<{ readonly on: string } | null>(null);
+  const opener = `${id}-open`;
+  const row = `monitoring_${anchor}`;
+  // How many times the focus went back to the row.
+  const [returns, setReturns] = useState(0);
+  const back = () => setReturns((count) => count + 1);
   useEffect(() => {
     // After the page above has taken what changed, which may redraw the place.
-    if (focus) setTimeout(() => document.getElementById(focus.on)?.focus());
-  }, [focus]);
-  const opener = `${id}-open`;
+    if (returns > 0)
+      setTimeout(() =>
+        // On a phone the button stands in the row's window; the row takes it.
+        (
+          document.getElementById(opener) ?? document.getElementById(row)
+        )?.focus(),
+      );
+  }, [returns, opener, row]);
   const close = () => {
     setEditing(false);
-    setFocus({ on: opener });
+    back();
   };
 
   return (
@@ -184,6 +195,38 @@ function Connection({
       title={title}
       description={description}
       box
+      rows={
+        editing ? undefined : connection ? (
+          <ConnectionRow
+            id={row}
+            disconnectTitle={
+              source.engine
+                ? t("monitoring.disconnect.engineTitle", { name: title })
+                : t("monitoring.disconnect.title")
+            }
+            source={source}
+            connection={connection}
+            changeId={opener}
+            onChange={() => setEditing(true)}
+            onDisconnected={back}
+          />
+        ) : (
+          <SettingRow
+            id={row}
+            title={t("monitoring.destination.none")}
+            status={
+              <StatusText status="idle">
+                {t("monitoring.state.none")}
+              </StatusText>
+            }
+            actions={
+              <RowAction id={opener} onClick={() => setEditing(true)}>
+                {t("monitoring.connect")}
+              </RowAction>
+            }
+          />
+        )
+      }
     >
       {editing ? (
         <ConnectionForm
@@ -191,38 +234,7 @@ function Connection({
           connection={connection}
           onClose={close}
         />
-      ) : connection ? (
-        <ConnectionCard
-          disconnectTitle={
-            source.engine
-              ? t("monitoring.disconnect.engineTitle", { name: title })
-              : t("monitoring.disconnect.title")
-          }
-          source={source}
-          connection={connection}
-          changeId={opener}
-          onChange={() => setEditing(true)}
-          onDisconnected={() => setFocus({ on: opener })}
-        />
-      ) : (
-        <>
-          <div className="flex items-center justify-between gap-3">
-            <Text variant="sub">{t("monitoring.destination.none")}</Text>
-            <StatusText status="idle">{t("monitoring.state.none")}</StatusText>
-          </div>
-          <div>
-            <Button
-              id={opener}
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setEditing(true)}
-            >
-              {t("monitoring.connect")}
-            </Button>
-          </div>
-        </>
-      )}
+      ) : null}
     </SettingsSection>
   );
 }
@@ -294,7 +306,9 @@ const STATE_DOTS = {
   failing: "failed",
 } as const;
 
-function ConnectionCard({
+/** One connection: where to, what, how it goes, and below it what went wrong. */
+function ConnectionRow({
+  id,
   disconnectTitle,
   source,
   connection,
@@ -302,6 +316,7 @@ function ConnectionCard({
   onChange,
   onDisconnected,
 }: {
+  readonly id: string;
   readonly disconnectTitle: string;
   readonly source: Source;
   readonly connection: MonitoringConnection;
@@ -379,86 +394,103 @@ function ConnectionCard({
       .size === 1;
   const busy = test.isPending;
   const { error } = disconnect;
-  const action = {
-    type: "button",
-    variant: "outline",
-    size: "sm",
-    // Not `disabled`, which would drop the keyboard to the page.
-    "aria-disabled": busy || undefined,
-  } as const;
 
   return (
     <>
-      <div className="flex min-w-0 flex-col gap-2">
-        <div className="flex items-start justify-between gap-3">
-          <Text weight="medium" className="min-w-0 wrap-anywhere">
-            {name}
-          </Text>
+      <SettingRow
+        id={id}
+        title={name}
+        description={signals.map(({ signal }) => signalName(signal)).join(", ")}
+        meta={
+          connection.last_sent_at && (same || state !== "failing")
+            ? at(connection.last_sent_at)
+            : undefined
+        }
+        details={
+          connection.from_environment ? t("monitoring.carried") : undefined
+        }
+        status={
           <StatusText role="status" status={busy ? "run" : STATE_DOTS[state]}>
             {t(busy ? "monitoring.state.testing" : `monitoring.state.${state}`)}
           </StatusText>
-        </div>
-        <Text variant="sub">
-          {signals.map(({ signal }) => signalName(signal)).join(", ")}
-          {connection.include_content ? ` · ${t("monitoring.content")}` : null}
-        </Text>
-        {connection.from_environment ? (
-          <Text variant="sub">{t("monitoring.carried")}</Text>
-        ) : null}
-        {error ? (
-          <RefusalNote>{refusalText(t, error, PERMISSION, role)}</RefusalNote>
-        ) : null}
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <Button {...action} onClick={() => busy || test.mutate()}>
-          {t("monitoring.test")}
-        </Button>
-        <Button {...action} id={changeId} onClick={() => busy || onChange()}>
-          {t("monitoring.change")}
-        </Button>
-        <Button
-          {...action}
-          className="ml-auto"
-          onClick={() => busy || setConfirming(true)}
-        >
-          {t("monitoring.disconnect")}
-        </Button>
-      </div>
-      {/* Below the buttons: a test changes all of it. */}
-      <div className="flex min-w-0 flex-col gap-2 empty:hidden">
-        <ResultLine
-          outcome={tested}
-          pending={busy && t("monitoring.testing")}
-        />
-        {connection.last_sent_at && (same || state !== "failing") ? (
-          <Text variant="sub">{at(connection.last_sent_at)}</Text>
-        ) : null}
-        {same && failing[0] ? (
-          <FieldError>{failureText(failing[0].failure)}</FieldError>
-        ) : failing.length > 0 ? (
-          <ul className="m-0 grid list-none gap-x-3 gap-y-2 p-0 sm:grid-cols-[auto_minmax(0,1fr)]">
-            {failing.map(({ signal, failure, last_sent_at }) => (
-              <li
-                key={signal}
-                className="sm:col-span-2 sm:grid sm:grid-cols-subgrid"
-              >
-                <Text weight="medium">{signalName(signal)}</Text>
-                <div>
-                  <FieldError>
-                    {failureText(
-                      failure,
-                      state === "partly_failing" ? signal : undefined,
-                    )}
-                  </FieldError>
-                  {last_sent_at ? (
-                    <Text variant="sub">{at(last_sent_at)}</Text>
-                  ) : null}
-                </div>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </div>
+        }
+        warning={
+          connection.include_content ? t("monitoring.content") : undefined
+        }
+        actions={
+          <>
+            <RowAction
+              id={changeId}
+              // Not `disabled`, which would drop the keyboard to the page.
+              aria-disabled={busy || undefined}
+              onClick={() => busy || onChange()}
+            >
+              {t("monitoring.change")}
+            </RowAction>
+            <RowMenu label={t("monitoring.menu", { name })} disabled={busy}>
+              {(close) => (
+                <>
+                  <RowMenuItem
+                    onSelect={() => {
+                      close();
+                      test.mutate();
+                    }}
+                  >
+                    {t("monitoring.test")}
+                  </RowMenuItem>
+                  <RowMenuItem
+                    tone="danger"
+                    onSelect={() => {
+                      close();
+                      setConfirming(true);
+                    }}
+                  >
+                    {t("monitoring.disconnect")}
+                  </RowMenuItem>
+                </>
+              )}
+            </RowMenu>
+          </>
+        }
+        result={
+          <>
+            <ResultLine
+              outcome={tested}
+              pending={busy && t("monitoring.testing")}
+            />
+            {error ? (
+              <RefusalNote>
+                {refusalText(t, error, PERMISSION, role)}
+              </RefusalNote>
+            ) : null}
+            {same && failing[0] ? (
+              <FieldError>{failureText(failing[0].failure)}</FieldError>
+            ) : failing.length > 0 ? (
+              <ul className="m-0 grid list-none gap-x-3 gap-y-2 p-0 sm:grid-cols-[auto_minmax(0,1fr)]">
+                {failing.map(({ signal, failure, last_sent_at }) => (
+                  <li
+                    key={signal}
+                    className="sm:col-span-2 sm:grid sm:grid-cols-subgrid"
+                  >
+                    <Text weight="medium">{signalName(signal)}</Text>
+                    <div>
+                      <FieldError>
+                        {failureText(
+                          failure,
+                          state === "partly_failing" ? signal : undefined,
+                        )}
+                      </FieldError>
+                      {last_sent_at ? (
+                        <Text variant="sub">{at(last_sent_at)}</Text>
+                      ) : null}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </>
+        }
+      />
       <ConfirmDialog
         open={confirming}
         onOpenChange={(open) => {
@@ -611,21 +643,20 @@ function ConnectionForm({
       <Field key={name}>
         <FieldLabel htmlFor={shared.id}>{t(FIELD_LABELS[name])}</FieldLabel>
         {choices ? (
-          <NativeSelect {...shared}>
+          <SettingInput kind="choice" {...shared}>
             {choices.map(({ value, label }) => (
               <NativeSelectOption key={value} value={value}>
                 {label ? t(label) : value}
               </NativeSelectOption>
             ))}
-          </NativeSelect>
+          </SettingInput>
         ) : (
-          <Input
+          <SettingInput
+            kind={name === "endpoint" ? "address" : "text"}
             {...shared}
-            type={name === "endpoint" ? "url" : "text"}
             placeholder={name === "endpoint" ? "https://" : undefined}
             autoComplete="off"
             autoCapitalize="off"
-            spellCheck={false}
           />
         )}
         <FieldError>{errors.get(name)}</FieldError>
@@ -637,10 +668,10 @@ function ConnectionForm({
       <FieldLabel htmlFor={`${id}-credential`}>
         {t(`monitoring.credential.${credential}`)}
       </FieldLabel>
-      <Input
+      <SettingInput
+        kind="secret"
         id={`${id}-credential`}
         name="credential"
-        type="password"
         value={draft.credentials[destination] ?? ""}
         disabled={busy}
         placeholder={kept ? t("monitoring.credential.keep") : undefined}
@@ -670,9 +701,6 @@ function ConnectionForm({
       <FieldError>{errors.get("credential")}</FieldError>
     </Field>
   );
-  // An address takes the whole width; short values stand two in a row.
-  const [lead, ...rest] = fields;
-  const wide = lead !== "site";
 
   const signalBox = (signal: MonitoringSignal) =>
     signals.length > 1 ? (
@@ -709,11 +737,7 @@ function ConnectionForm({
       : undefined;
 
   return (
-    <form
-      onSubmit={submit}
-      noValidate
-      className="flex max-w-200 flex-col gap-4"
-    >
+    <form onSubmit={submit} noValidate className="flex flex-col gap-4">
       {connection ? (
         <Text variant="sub">{t("monitoring.keepsSending")}</Text>
       ) : null}
@@ -740,15 +764,8 @@ function ConnectionForm({
           ))}
         </RadioGroup>
       </div>
-      {wide ? field(lead) : null}
-      {destination === "custom" ? (
-        credentialField
-      ) : (
-        <div className="grid gap-4 sm:grid-cols-2">
-          {(wide ? rest : fields).map(field)}
-          {credentialField}
-        </div>
-      )}
+      {fields.map(field)}
+      {credentialField}
       <fieldset
         aria-labelledby={`${id}-signals`}
         className="flex min-w-0 flex-col gap-2"

@@ -1,7 +1,6 @@
 export const sharedChannelsKo = {
   "sharedChannels.title": "외부 공유 채널",
   "sharedChannels.hint": "여기서 에이전트가 올린 것은 다른 조직 사람도 봅니다.",
-  "sharedChannels.calls": "에이전트 호출",
   "sharedChannels.callsHint":
     "끄면 이 채널들에서는 모든 에이전트가 답하지 않고 루틴 결과도 올리지 않습니다.",
   "sharedChannels.tools": "연결 도구 사용",
@@ -15,10 +14,10 @@ export const sharedChannelsKo = {
   "sharedChannels.badge": "다른 조직과 공유",
   "sharedChannels.row.off":
     "워크스페이스 설정에서 꺼져 있어 이 채널에서는 답하지 않습니다.",
-  "sharedChannels.row.none": "멘션에 답합니다. 연결 도구와 파일 업로드 꺼짐",
-  "sharedChannels.row.tools": "멘션에 답합니다. 연결 도구 켜짐",
-  "sharedChannels.row.files": "멘션에 답합니다. 파일 업로드 켜짐",
-  "sharedChannels.row.both": "멘션에 답합니다. 연결 도구와 파일 업로드 켜짐",
+  "sharedChannels.row.none": "멘션에 답합니다. 연결 도구와 파일 업로드 끔",
+  "sharedChannels.row.tools": "멘션에 답합니다. 연결 도구 켬",
+  "sharedChannels.row.files": "멘션에 답합니다. 파일 업로드 켬",
+  "sharedChannels.row.both": "멘션에 답합니다. 연결 도구와 파일 업로드 켬",
   "sharedChannels.mentionsOnly":
     "다른 조직과 함께 쓰는 채널이라 멘션만 듣습니다.",
   "sharedChannels.channelToolsHint":
@@ -38,7 +37,6 @@ export const sharedChannelsEn: Record<keyof typeof sharedChannelsKo, string> = {
   "sharedChannels.title": "Shared channels",
   "sharedChannels.hint":
     "People of the other organization also see what agents post here.",
-  "sharedChannels.calls": "Call agents",
   "sharedChannels.callsHint":
     "While off, no agent answers in these channels, and routines post no results there.",
   "sharedChannels.tools": "Use connected tools",
@@ -79,7 +77,6 @@ export const sharedChannelsJa: Record<keyof typeof sharedChannelsKo, string> = {
   "sharedChannels.title": "外部共有チャンネル",
   "sharedChannels.hint":
     "ここでエージェントが投稿したものは、他の組織の人にも見えます。",
-  "sharedChannels.calls": "エージェントの呼び出し",
   "sharedChannels.callsHint":
     "オフにすると、これらのチャンネルではどのエージェントも答えず、ルーティンの結果も投稿しません。",
   "sharedChannels.tools": "接続ツールの使用",

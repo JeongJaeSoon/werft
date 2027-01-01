@@ -31,6 +31,7 @@ import {
   UnansweredAlert,
 } from "../components/unanswered-agents.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
+import { ConcurrentConversations } from "./concurrent-conversations.tsx";
 
 const PERMISSION = "installation.settings.manage";
 
@@ -227,6 +228,7 @@ function Seats() {
       {list.data.unanswered ? (
         <UnansweredAlert unanswered={list.data.unanswered} />
       ) : null}
+      <ConcurrentConversations />
       {tokens.length === 0 ? (
         <EmptyState
           framed
