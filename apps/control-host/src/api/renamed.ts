@@ -1,8 +1,9 @@
 /**
  * The names the API took before the roles became owner, member, team manager,
- * team member and agent manager. A request that still uses one is refused with
- * the name it has now: read as an unknown field it could be left out in
- * silence, and the caller would believe it was saved.
+ * team member and agent manager, and before two archive settings became one. A
+ * request that still uses one is refused with the name it has now: read as an
+ * unknown field it could be left out in silence, and the caller would believe
+ * it was saved.
  */
 export const RENAMED = { reason_code: "renamed" } as const;
 
@@ -14,6 +15,10 @@ const FIELDS: Readonly<Record<string, string>> = {
     "`keep.admin_team_ids` is now `keep.additional_team_ids`",
   "keep.admin_user_ids": "`keep.admin_user_ids` is now `keep.manager_user_ids`",
   ownerless: "`ownerless` is now `without_manager`",
+  session_archive_after_days:
+    "`session_archive_after_days` is now `after_days` of `session_archiving`",
+  session_archive_dry_run:
+    "`session_archive_dry_run` is now `mode` of `session_archiving`: `count` only counts, `move` moves",
 };
 
 const VALUES: Readonly<Record<string, Readonly<Record<string, string>>>> = {

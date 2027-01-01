@@ -113,7 +113,7 @@ outcome: "지표 이름과 라벨과 집계 기준을 확인한다"
 | `werft_worker_startup_duration_seconds` | histogram | `phase`, `start_kind`, `le` | 위 시작의 단계별 시간. `launch`(자리를 받아 worker가 세션을 맡기까지), `workspace`(작업 폴더 준비), `engine`(엔진의 첫 반응까지). bucket 0.5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300초 |
 | `werft_sessions_waiting_for_capacity` | gauge | 없음 | worker를 띄울 node가 없어(`Unschedulable`) 시작을 기다리는 세션 수. Docker에서는 worker 네트워크가 `EXECUTION_NETWORK_LIMIT`에 닿아 기다리는 세션도 센다 |
 | `werft_sessions_unsaved` | gauge | `reason` | 실행 자리를 쥔 세션 가운데 지난 저장이 실패한 것의 수. `background_writer`는 배경 작업이 끝나면 풀린다. 그 밖의 값이 0보다 큰 채로 있으면 그 세션의 worker가 내려갈 때 잃을 작업이 있다([저장하지 못한 worker](/run-server/self-hosting/capacity)) |
-| `werft_warm_seats` | gauge | `state` | 미리 띄웠고 아직 세션을 받지 않은 [데운 자리](/run-server/self-hosting/capacity#데운-자리선택) 수. `starting`(Pod가 뜨는 중이거나 들어갈 node를 기다림), `ready`(worker가 세션을 달라고 묻는 중), `failed`(뜨지 못했거나 죽음. 10분 뒤에 다시 띄운다). 세 값이 늘 나온다 |
+| `werft_warm_seats` | gauge | `state` | 미리 띄웠고 아직 세션을 받지 않은 [예비 실행 자리](/run-server/self-hosting/capacity#데운-자리선택) 수. `starting`(Pod가 뜨는 중이거나 들어갈 node를 기다림), `ready`(worker가 세션을 달라고 묻는 중), `failed`(뜨지 못했거나 죽음. 10분 뒤에 다시 띄운다). 세 값이 늘 나온다 |
 | `werft_seat_handover_requested_total` | counter | 없음 | 자리가 모두 찼을 때, 기다리는 턴에 자리를 넘기려고 배경 작업을 멈추라고 알린 쉬는 worker 수. 자리를 지킨 worker는 로그에 `worker.handover.kept`를 남긴다 |
 | `werft_seat_handover_duration_seconds` | histogram | `le` | 요청부터 자리가 돌아오기까지 걸린 시간. bucket 5, 15, 30, 60, 120, 300초 |
 | `werft_seat_handover_late_total` | counter | 없음 | 알린 뒤 120초가 지나서야 자리가 돌아온 수 |
