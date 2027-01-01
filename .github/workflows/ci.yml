@@ -1757,7 +1757,7 @@ jobs:
           - part: phone
             scenes: phone sizes new-version
           - part: steady
-            scenes: steady frame console
+            scenes: steady frame console one-browser
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/bun-setup
