@@ -768,6 +768,35 @@ describe("나만의 끝난 스레드", () => {
   });
   const closed = { status: "stopped", admission_state: "closed" };
 
+  test("이어 쓸 수 있는지 읽지 못하면 그렇다고 말하고, 다시 읽으면 글 칸이 선다", async () => {
+    const old = thread("결제 테스트 고치기");
+    const path = `GET /v1/sessions/${sessionOf(old)}/conversation`;
+    const reads = around(old);
+    let down = true;
+    renderAt(`/dm/${AGENT.id}?topic=${old.id}`, {
+      ...server([old]),
+      ...workOf(old, { turns: ["고쳐 주세요"], over: closed }),
+      [path]: () =>
+        down
+          ? apiError(500, "INTERNAL", "down", false)
+          : (reads[path] as () => Response)(),
+    });
+    const foot = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>(
+        "section [data-slot=chat-foot], [role=region] [data-slot=chat-foot]",
+      );
+      if (found === null) throw new Error("no foot of the thread");
+      return found;
+    });
+    const again = await within(foot).findByRole("button", {
+      name: "다시 시도",
+    });
+    expect(within(foot).queryAllByRole("textbox").length).toBe(0);
+    down = false;
+    fireEvent.click(again);
+    await within(foot).findByRole("textbox");
+  });
+
   test("쓰고 보내면 나만의 새 스레드가 열린다", async () => {
     const old = thread("결제 테스트 고치기");
     const next = thread("환불 테스트");

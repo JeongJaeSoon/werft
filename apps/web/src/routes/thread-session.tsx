@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link as RouterLink, useNavigate } from "@tanstack/react-router";
 import { ApiError, unwrap } from "@werft-ai/client";
 import type {
@@ -22,11 +22,10 @@ import {
   type ReactNode,
   type SetStateAction,
   useRef,
-  useState,
 } from "react";
 import { MESSAGE_MAX_BYTES } from "../auth/limits.ts";
+import { LoadFailure } from "../components/load-failure.tsx";
 import { reasonKey } from "../components/refusal.ts";
-import { useSentPress } from "../components/sent-press.ts";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { newSessionRefusal } from "./agent-detail/new-session.tsx";
 import { type TalkAgent, talkChanged } from "./dm-talk-data.ts";
@@ -74,7 +73,8 @@ export function ThreadSession({
   const { t } = useI18n();
   // The page says over both what holds the agent itself.
   const { chat, stop } = useSessionChatProps(sessionId);
-  const around = useSessionConversation(sessionId).data;
+  const read = useSessionConversation(sessionId);
+  const around = read.data;
   const before = around?.continues ?? null;
   const next = around?.continued_by ?? null;
   const kin = (label: MessageKey, id: string) => (
@@ -122,6 +122,11 @@ export function ThreadSession({
                   going={around.going_on}
                   draft={draft}
                   onDraftChange={onDraftChange}
+                />
+              ) : read.isError ? (
+                <LoadFailure
+                  error={read.error}
+                  onRetry={() => void read.refetch()}
                 />
               ) : null)}
           </>
@@ -198,9 +203,6 @@ function GoesOn({
   const navigate = useNavigate();
   const attachments = useAttachments(`session:${sessionId}`);
   const attaching = useAttaching(attachments);
-  const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState<string | null>(null);
-  const sent = useSentPress();
   // An answer that never came may still have opened the thread: the same words
   // go out again under the same key.
   const attempt = useRef<{ readonly said: string; readonly key: string }>(null);
@@ -212,21 +214,18 @@ function GoesOn({
     const key = reasonKey(error, REFUSED);
     return key ? t(key) : newSessionRefusal(error, t, locale);
   };
-  if (going.refused !== null && going.refused !== "handed_work")
-    return (
-      <Text variant="meta" data-slot="thread-stays" className="py-2">
-        {t(NOT_GONE_ON[going.refused])}
-      </Text>
-    );
-  const send = async (message: string, fileIds: readonly string[]) => {
-    const said = JSON.stringify([message, fileIds]);
-    if (attempt.current?.said !== said)
-      attempt.current = { said, key: crypto.randomUUID() };
-    const refused = sent();
-    setPending(true);
-    setFailed(null);
-    try {
-      const taken = (await unwrap(
+  const sending = useMutation({
+    mutationFn: async ({
+      message,
+      fileIds,
+    }: {
+      readonly message: string;
+      readonly fileIds: readonly string[];
+    }) => {
+      const said = JSON.stringify([message, fileIds]);
+      if (attempt.current?.said !== said)
+        attempt.current = { said, key: crypto.randomUUID() };
+      return (await unwrap(
         client.POST("/v1/sessions/{id}/continue", {
           params: {
             path: { id: sessionId },
@@ -238,6 +237,8 @@ function GoesOn({
           },
         }),
       )) as ContinueSessionResponse;
+    },
+    onSuccess: async (taken, { message, fileIds }) => {
       attachments.sent(fileIds);
       onDraftChange((now) => (now.trim() === message ? "" : now));
       void talkChanged(queryClient, client, agent.id);
@@ -247,15 +248,17 @@ function GoesOn({
         params: { agentId: agent.id },
         search: threadSearch(team, taken.session_id),
       });
-    } catch (error) {
+    },
+    onError: (error, { fileIds }) => {
       if (filesUnavailable(error)) attachments.lost(fileIds);
-      const why = refusal(error);
-      if (refused(why)) setFailed(why);
-      throw error;
-    } finally {
-      setPending(false);
-    }
-  };
+    },
+  });
+  if (going.refused !== null && going.refused !== "handed_work")
+    return (
+      <Text variant="meta" data-slot="thread-stays" className="py-2">
+        {t(NOT_GONE_ON[going.refused])}
+      </Text>
+    );
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <Text variant="meta" data-slot="thread-goes-on">
@@ -284,11 +287,15 @@ function GoesOn({
         }}
         value={draft}
         onValueChange={onDraftChange}
-        onSend={send}
+        onSend={(message, fileIds) =>
+          sending.mutateAsync({ message, fileIds }).then(() => undefined)
+        }
         attaching={attaching}
-        pending={pending}
+        pending={sending.isPending}
       />
-      <RefusalNote>{failed}</RefusalNote>
+      <RefusalNote>
+        {sending.error === null ? null : refusal(sending.error)}
+      </RefusalNote>
       {stopped || noBudget ? (
         <Text variant="meta">
           {t(stopped ? "dm.composer.stopped" : "budgetZero.composer")}
