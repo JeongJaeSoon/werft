@@ -875,6 +875,45 @@ describe("the time of a direct search", () => {
 });
 
 describe("the start of a process", () => {
+  const samples: [string, string, { path?: string }][] = [
+    ...PACKAGE_RULES.map(({ name, text, path }): (typeof samples)[number] => [
+      name,
+      text,
+      path === undefined ? {} : { path },
+    ]),
+    ...Object.entries(OURS).map(([id, text]): (typeof samples)[number] => [
+      id,
+      text,
+      {},
+    ]),
+  ];
+  const everyRule = new Filter(WERFT_RULES);
+  everyRule.find(WERFT_RULES);
+
+  // A rule not prepared in time would leave its value in a log line.
+  test.each(samples)(
+    "a filter that has read nothing yet finds what one with every rule prepared does: %s",
+    (_, text, where) => {
+      const [first] = everyRule.find(text, where);
+      if (first === undefined) throw new Error("the sample holds nothing");
+      const { start, end } = first;
+      const cut = text.slice(0, start) + text.slice(start, end).slice(0, 3);
+      const filledTo = (length: number) =>
+        `${"word\n".repeat(length / 5)}`.slice(0, length - text.length - 1) +
+        `\n${text}`;
+      for (const read of [
+        text,
+        cut + text.slice(end),
+        filledTo(4 * 1024),
+        filledTo(4 * 1024 + 1),
+      ]) {
+        expect(new Filter(WERFT_RULES).find(read, where)).toEqual(
+          everyRule.find(read, where),
+        );
+      }
+    },
+  );
+
   // Preparing all the rules takes a worker as long as the rest of its start.
   test("prepares them all for its first long text, and not for its log lines", () => {
     // In a process of its own: the tests share one, where they are prepared.

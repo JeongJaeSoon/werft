@@ -9,6 +9,7 @@ import {
   planLaunches,
   SEAT_RULES,
 } from "./launch-order.ts";
+import { planLine } from "./launch-plans.ts";
 import {
   LAUNCH_PASS_INTERVALS,
   launchRetryDelayMs,
@@ -982,11 +983,35 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
   // A session passed over (its image refused, held before launch, raced)
   // leaves its slot to the next in line, so the line is read on past what
   // was planned, with what this pass reserved counted again.
+  /**
+   * Who joined the line since it was read, while a start of this step is out:
+   * left to the next pass they would wait for all of this one's starts. They
+   * do once a plan could not be written, which would fail again each time.
+   */
+  const joinedSince = async (seen: string[]) => {
+    while (free > 0 && starts.length > 0 && !summary.planFailed) {
+      await ctx.starts.room();
+      if (ctx.starts.stopped) return null;
+      lock.throwIfAborted();
+      const planned = await planLine(options);
+      summary.launchPlansHeld.push(...planned.launchPlansHeld);
+      summary.launchPlansWritten.push(...planned.launchPlansWritten);
+      summary.planFailed ||= planned.planFailed;
+      const page = await store.inspectDemand({
+        limit: free,
+        excluding: seen,
+        longWork,
+      });
+      if (page.waiting.length > 0) return page;
+      if (!(await ctx.starts.answered())) return null;
+    }
+    return null;
+  };
   const eligible = async function* (): AsyncGenerator<PlannedLaunch> {
     const seen: string[] = [];
     let page = demand;
     let limit = options.slotLimit;
-    const at = now();
+    let at = now();
     // The seats yields keep for short sessions are the first page's, as many
     // as the store counted in the whole line: a session that just yielded
     // may stand past what was read, and a person's seats come after them.
@@ -1014,7 +1039,14 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
         seen.push(launch.sessionId);
         yield launch;
       }
-      if (launches.length === page.waiting.length && !page.truncated) return;
+      if (launches.length === page.waiting.length && !page.truncated) {
+        const joined = await joinedSince(seen);
+        if (joined === null) return;
+        page = joined;
+        limit = free;
+        at = now();
+        continue;
+      }
       if (free > 0) limit = free;
       // Read to its end for a warm seat: whom it goes to may stand behind
       // sessions that take none.

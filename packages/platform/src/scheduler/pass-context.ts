@@ -90,6 +90,13 @@ export class PassStarts {
     while (this.out.size >= LAUNCH_STARTS_AT_ONCE) await Promise.race(this.out);
   }
 
+  /** Returns once one of those out answered, false when none is out. */
+  async answered(): Promise<boolean> {
+    if (this.out.size === 0) return false;
+    await Promise.race(this.out);
+    return true;
+  }
+
   /** The sender reports what its start did; this only keeps count. */
   send(start: Promise<unknown>): void {
     const tracked: Promise<void> = start

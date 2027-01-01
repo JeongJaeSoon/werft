@@ -1,5 +1,9 @@
 import { DEFAULT_SECURITY_LEVEL } from "@werft-ai/contracts";
-import type { SchedulerLogger } from "./options.ts";
+import type {
+  SchedulerLogger,
+  SchedulerOptions,
+  SchedulerRunSummary,
+} from "./options.ts";
 import {
   type InstalledIsolation,
   lowestOf,
@@ -65,6 +69,38 @@ export function planRowOf(
         deviation: choice.reason,
         decidedBy: "installation",
       };
+}
+
+export type Planning = Pick<
+  SchedulerRunSummary,
+  "launchPlansHeld" | "launchPlansWritten" | "planFailed"
+>;
+
+/**
+ * Writes the launch plans of the sessions waiting for a worker. A failure
+ * does not stop the pass: it launches the sessions that already have a plan,
+ * and says so in its summary.
+ */
+export async function planLine(
+  options: Pick<SchedulerOptions, "store" | "installedIsolation" | "logger">,
+): Promise<Planning> {
+  try {
+    const planned = await writeLaunchPlans({
+      store: options.store,
+      installed: options.installedIsolation,
+      logger: options.logger,
+    });
+    return {
+      launchPlansHeld: planned.held,
+      launchPlansWritten: planned.written,
+      planFailed: planned.failed.length > 0,
+    };
+  } catch (error) {
+    options.logger.error("Launch plans not written", {
+      error,
+    });
+    return { launchPlansHeld: [], launchPlansWritten: [], planFailed: true };
+  }
 }
 
 /**
