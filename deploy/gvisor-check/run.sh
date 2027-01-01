@@ -100,7 +100,8 @@ wait_turn() { # wait_turn <session> <turn>
   fail "turn $2 of $1 ended ${status:-nowhere}"
 }
 pod_of() { kw get pods -l "werft.session-id=$1" --field-selector=status.phase=Running -o 'jsonpath={.items[*].metadata.name}'; }
-in_pod() { kw exec "$1" -c worker -- "${@:2}"; }
+# In the session's checkout; the image's own folder is the worker's code.
+in_pod() { kw exec "$1" -c worker -- env -C /workspace/repo "${@:2}"; }
 
 # What the session runs: 2,000 small files and a commit of them, 300
 # processes, and 500 MB through one. It writes how many milliseconds each took.

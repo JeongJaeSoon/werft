@@ -41,6 +41,8 @@ Standard can be chosen even on a server that has not prepared it, and the server
 
 Whoever installs the server can set the **lowest level** every agent must keep, with a [configuration value](/run-server/self-hosting/reference/configuration). An agent set below it runs at that level. The console only shows it, under **Workspace settings > Runtime > Session rules > Isolation level**. To prepare Standard and Dedicated VM, see [Stronger isolation on the Kubernetes install](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택).
 
+**If several organizations share one server**, we recommend installing on Kubernetes, preparing gVisor, and setting the lowest level to Standard (`worker.lowestIsolation: standard`). A Light session uses the node's kernel directly. If a kernel flaw lets one session out of its container, it can reach other organizations' sessions on the same node. Standard puts gVisor between the session and the node's kernel. Use Dedicated VM for agents that run code you have not seen before or received from outside. A Docker Compose install cannot run sessions as Standard, so give each organization its own server.
+
 <Callout type="warn" title="Do not set a level you have not prepared as the lowest one">
   Sessions that cannot run at that level do not start, and wait.
 </Callout>
