@@ -208,7 +208,10 @@ const refusedByGate = (error: GitHubGateError, refuse: Refuse) =>
       ...(error.offIn === undefined ? {} : { off_in: error.offIn }),
     },
     error.reasonCode === "not_own_pull_request" ||
-      error.reasonCode === "session_stopped"
+      error.reasonCode === "session_stopped" ||
+      error.reasonCode === "mention_not_permitted" ||
+      error.reasonCode === "mention_late" ||
+      error.reasonCode === "mention_base_changed"
       ? { reason: error.message }
       : undefined,
   );
@@ -416,7 +419,7 @@ export function createPullRequestService(
     refuse: Refuse,
     purpose: "pull_request" | "merge" = "pull_request",
     // The session's own closed: the gate checks that it opened it.
-    ending?: { url: string },
+    ending?: { url: string } | Pick<GitHubWork, "merges"> | "other",
   ) {
     try {
       return await forgeOf(
@@ -425,7 +428,13 @@ export function createPullRequestService(
           sessionId,
           purpose,
           repositoryId,
-          ...(ending === undefined ? {} : { pullRequestUrl: ending.url }),
+          ...(ending === undefined
+            ? {}
+            : ending === "other"
+              ? { closesOther: true as const }
+              : "url" in ending
+                ? { pullRequestUrl: ending.url }
+                : ending),
         },
         refuse,
       );
@@ -856,6 +865,8 @@ export function createPullRequestService(
         repositoryId,
         (refusal, extra, ...rest) =>
           call.refuse(refusal, { ...named, ...extra }, ...rest),
+        "pull_request",
+        "other",
       );
       let fields: Fields = named;
       const refuse: Refuse = (refusal, extra, ...rest) =>
@@ -938,6 +949,7 @@ export function createPullRequestService(
         repositoryId,
         refuse,
         "merge",
+        { merges: { number, sha: body.commit_sha } },
       );
       let before: ForgePullRequestDetail;
       try {
@@ -1171,7 +1183,11 @@ export function createPullRequestService(
       actor: PushActor,
       rawSessionId: string,
       number: number,
-      input: { readBody: () => Promise<CommentPullRequestRequest> },
+      input: {
+        readBody: () => Promise<CommentPullRequestRequest>;
+        /** The turn is for a comment, which has a tool of its own to answer. */
+        answersComment?: boolean;
+      },
     ): Promise<CommentPullRequestResponse> {
       const call = await recordedCall(
         actor,
@@ -1180,6 +1196,11 @@ export function createPullRequestService(
         "comment_pull_request",
         input.readBody,
       );
+      if (input.answersComment) {
+        return await call.refuse("github_refused", {
+          reason_code: "answers_comment_only",
+        });
+      }
       const { sessionId, body, recorded, forge } = call;
       const marker = body.marker ?? null;
       const hidden = marker === null ? null : commentMarker(sessionId, marker);

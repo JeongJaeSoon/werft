@@ -12,7 +12,7 @@ import {
 } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { routineRuns, routines, sessions, turns } from "../schema.ts";
-import { wordsFrom } from "../sessions/index.ts";
+import { mentionIdOf, wordsFrom } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 /**
@@ -194,18 +194,20 @@ export async function sessionNeverMerges(
 }
 
 /**
- * Whether the session goes on by itself now, in a turn no person asked for:
- * Werft merges nothing then. Read of the turn that runs, else of the last that
- * started; the agent's own after a push is of the turn before it.
+ * Whose word the session goes on by now. `unasked`: a turn no person asked
+ * for, in which Werft merges nothing. `mentionId`: the comment on GitHub it
+ * goes on for. Read of the turn that runs, else of the last that started; the
+ * agent's own after a push is of the turn before it.
  */
-export async function sessionUnasked(
+export async function sessionAskedBy(
   db: Database,
   sessionId: string,
-): Promise<boolean> {
+): Promise<{ unasked: boolean; mentionId: string | null }> {
   const method = sql`coalesce(${turns.requesterAuth} ->> 'method', '')`;
   const [turn] = await db
     .select({
       unasked: sql<boolean>`${method} = 'wait' AND ${turns.requesterAuth} ->> 'unasked' IS NOT DISTINCT FROM 'true'`,
+      requesterAuth: turns.requesterAuth,
     })
     .from(turns)
     .where(
@@ -215,7 +217,7 @@ export async function sessionUnasked(
         or(
           isNull(turns.requesterKind),
           ne(turns.requesterKind, "agent"),
-          sql`${method} = 'wait'`,
+          sql`${method} IN ('wait', 'github_mention')`,
         ),
       ),
     )
@@ -223,8 +225,15 @@ export async function sessionUnasked(
       sql`${turns.status} IN ('running', 'needs_input') DESC, ${turns.sequence} DESC`,
     )
     .limit(1);
-  return turn?.unasked === true;
+  return {
+    unasked: turn?.unasked === true,
+    mentionId: mentionIdOf(turn?.requesterAuth),
+  };
 }
+
+/** `sessionAskedBy`, for who asks only whether a person did. */
+export const sessionUnasked = async (db: Database, sessionId: string) =>
+  (await sessionAskedBy(db, sessionId)).unasked;
 
 /**
  * Whether an attempt's call reads only now: a look-around run caused any turn

@@ -181,7 +181,7 @@ describe("closing a pull request the session did not open, against the actual SD
       expect(closed).toBe(0);
       expect(requests[0]).toContain(message);
       expect(requests[0]).toContain(
-        "closing one when what the user said fits more than one pull request",
+        "closing one when the user did not ask, or what they said fits more than one pull request",
       );
     }, 90_000);
   }

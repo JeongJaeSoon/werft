@@ -25,7 +25,7 @@ If GitHub asks for a passkey and you land on an empty form, finish the check and
 
 A feature works only when it is on for both the workspace and the agent. An agent manager or an owner turns it on for the agent on its **GitHub** page. Turning one off refuses it from the next call.
 
-With **Merge PRs** on, the agent merges only pull requests a person asked for in writing in that conversation, including ones someone else opened. It never bypasses GitHub's rulesets, and does not merge a pull request that changes the settings files of the [secret check](/integrations/github-work#secret-check).
+With **Merge PRs** on, the agent merges only pull requests a person asked for in writing in that conversation or in [a comment that calls it on GitHub](/integrations/github-work#call-on-github), including ones someone else opened. It never bypasses GitHub's rulesets, and does not merge a pull request that changes the settings files of the [secret check](/integrations/github-work#secret-check).
 
 An agent with **Merge PRs** off cannot push the commits of an open pull request into the branch that pull request merges into either. To also stop the same content from going there as a new commit, protect that branch with [GitHub's rules](#default-branch-protection).
 
@@ -65,7 +65,7 @@ New versions are checked about once a day, or at once with **Check now**. When a
 
 ## Get GitHub events right away [#follow-events]
 
-Without this, [reviews and CI failures](/autonomy/waiting-and-handoffs#opened-reviews) on pull requests an agent opened are checked about once a minute, and skill repositories about once a day. With it, Werft knows within seconds. An App made with **Create a GitHub App** already has the permissions and events.
+Without this, [reviews and CI failures](/autonomy/waiting-and-handoffs#opened-reviews) on pull requests an agent opened, and [comments that call an agent](/integrations/github-work#call-on-github), are checked about once a minute, and skill repositories about once a day. With it, Werft knows within seconds. An App made with **Create a GitHub App** already has the permissions and events. Even without the events, answering a comment takes the **Issues** permission of steps 2 and 3 below. An App connected with its App ID also needs read access to **Actions** and **Checks**. When a permission is missing there is no answer, and the `Comments that call an agent were not read` line in the API logs keeps the `status` GitHub answered with.
 
 1. An owner saves the API's `https` address that GitHub can reach under **Workspace settings > Connections > GitHub**, in **Receiving address** under **Advanced**.
 2. If an App's row shows **Add on GitHub**, open **Permissions & events** in the App's settings on GitHub. Set **Issues** and **Checks** to **Read and write**, and turn on **Pull request**, **Pull request review**, **Pull request review comment**, **Issue comment**, **Issues**, **Check suite** and **Push**.

@@ -1,5 +1,8 @@
 import { createPostgresPullRequests, type Database } from "@werft-ai/db";
-import { createPostgresWorkTakeOver } from "@werft-ai/db/github-work";
+import {
+  createPostgresMentionStore,
+  createPostgresWorkTakeOver,
+} from "@werft-ai/db/github-work";
 import { sanitizeText } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
@@ -27,6 +30,7 @@ export function wireGitHubWork(
   const { gate, store, checkText, logger } = deps;
   const pullRequests = createPostgresPullRequests(db);
   const work = createPostgresWorkTakeOver(db);
+  const mentions = createPostgresMentionStore(db);
   const lineOf = createAgentLineOf(writer);
   return {
     githubWorkFor: (authorization: AuthorizationPolicy) =>
@@ -48,6 +52,8 @@ export function wireGitHubWork(
         work,
         redact: sanitizeText,
         checkText,
+        calledAs: async (repositoryId) =>
+          (await mentions.calledAt(repositoryId))?.slug ?? null,
         logger,
       }),
   };

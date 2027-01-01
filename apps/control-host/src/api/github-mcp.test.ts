@@ -177,6 +177,7 @@ const unusedServices = {
   },
   attachments: { list: unused, attach: unused },
   followReviews: async () => {},
+  mentions: { asked: async () => false, answer: unused },
 };
 
 let client: PGlite;
@@ -556,6 +557,7 @@ describe("the built-in github MCP server on stored rows", () => {
       "mcp__github__open_pull_request",
       "mcp__github__update_pull_request",
       "mcp__github__comment_pull_request",
+      "mcp__github__answer_comment",
       "mcp__github__close_other_pull_request",
       "mcp__github__merge_pull_request",
       "mcp__github__read_merge_status",
@@ -701,6 +703,7 @@ describe("the built-in github MCP server on stored rows", () => {
       "open_pull_request",
       "update_pull_request",
       "comment_pull_request",
+      "answer_comment",
       "close_other_pull_request",
       "merge_pull_request",
       "read_merge_status",

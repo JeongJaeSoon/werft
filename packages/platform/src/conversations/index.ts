@@ -6,6 +6,10 @@ export {
   type CodeChannelJudge,
   keptFromCodeChannel,
 } from "./code-channel-work.ts";
+export {
+  type ConversationCallExecutor,
+  worthAskingAgain,
+} from "./conversation-call-executor.ts";
 export type { TurnChannelSharingNow } from "./conversation-repository-reads.ts";
 export {
   ASKED_BACK_LINE,
@@ -18,6 +22,13 @@ export {
   WOKEN_TASK_LINE,
 } from "./conversation-tasks.ts";
 export type { DmRequester } from "./direct-message-writes.ts";
+export {
+  answerObject,
+  NULLABLE_STRING,
+  nullableOneOf,
+  readJsonAnswer,
+} from "./json-answers.ts";
+export type { M1Release } from "./m1-judge.ts";
 export { messageOrigin } from "./message-origin.ts";
 export {
   mergeSources,

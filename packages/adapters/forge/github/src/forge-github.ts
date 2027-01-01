@@ -17,7 +17,6 @@ import {
   type ForgePullRequest,
   GITHUB_API_BASE,
   type GitCredential,
-  type GitHubApi,
   GitHubAppCheckError,
   type GitHubAppDirectory,
   type GitHubAppInstallationView,
@@ -26,7 +25,7 @@ import {
   GitHubCallError,
   type GitHubConnection,
   type GitHubConnections,
-  type GitHubInstallationRepository,
+  type GitHubMentionApi,
   GitHubPermissionError,
   type GitHubPermissions,
   type GitHubSkillReader,
@@ -46,8 +45,14 @@ import { keptReadsOf } from "./conditional-reads.ts";
 import { githubReason } from "./github-reason.ts";
 import { guardedWrites, mayBeDone } from "./guarded-writes.ts";
 import { createInstallationCredentials } from "./installation-credentials.ts";
-import { installationOf, ownerOf, permissionsOf } from "./installation-view.ts";
+import {
+  installationOf,
+  installationRepositoryOf,
+  ownerOf,
+  permissionsOf,
+} from "./installation-view.ts";
 import { itemReadsOf } from "./item-reads.ts";
+import { mentionCallsOf } from "./mention-calls.ts";
 import { mergeAsyncOf, mergedOf } from "./merge-async.ts";
 import { mergeReadsOf } from "./merge-reads.ts";
 import {
@@ -253,7 +258,7 @@ export function createGitHubConnection(
     beforeWrite: () => Promise<void>,
     repo: RepoRef,
     issued: GitCredential,
-  ): GitHubApi {
+  ): GitHubMentionApi {
     const headers = { authorization: `token ${issued.password}` };
     const target = { owner: repo.owner, repo: repo.name };
     // Every request here that changes something on GitHub goes through this.
@@ -662,6 +667,14 @@ export function createGitHubConnection(
         );
       },
       ...reviewRepliesOf({ call, write, target, headers }),
+      ...mentionCallsOf({
+        once: again.once,
+        write,
+        failed,
+        target,
+        headers,
+        appId: credentials.appId,
+      }),
       async dispatchWorkflow(input) {
         const { status, data } = await sentBefore(
           input.sendBefore,
@@ -742,6 +755,7 @@ export function createGitHubConnection(
     grantedPermissions: granted,
     api: (repo, issued) => apiOf(async () => {}, repo, issued),
     writeApi: apiOf,
+    mentionApi: apiOf,
   };
 }
 
@@ -1119,24 +1133,6 @@ export function createGitHubAppDirectory(
           throw error;
         }
       }),
-  };
-}
-
-function installationRepositoryOf(repository: {
-  id: number | bigint;
-  owner: { login: string };
-  name: string;
-  html_url: string;
-  default_branch?: string;
-  private: boolean;
-}): GitHubInstallationRepository {
-  return {
-    id: Number(repository.id),
-    owner: repository.owner.login,
-    name: repository.name,
-    url: repository.html_url,
-    defaultBranch: repository.default_branch ?? "main",
-    private: repository.private,
   };
 }
 

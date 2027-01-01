@@ -33,6 +33,7 @@ import {
   slackApps,
   slackInstallations,
   slackOutbox,
+  turns,
   workspaces,
 } from "./schema.ts";
 import { noteNoApprover } from "./sessions/no-approver-notices.ts";
@@ -308,6 +309,29 @@ describe("a request refused as NO_APPROVER, through the worker gateway", () => {
         .from(pendingRequests)
         .where(eq(pendingRequests.sessionId, sessionId)),
     ).toEqual([{ requestId: "toolu_waits" }]);
+  });
+
+  test("in a turn a comment on GitHub asked for it is refused though a person could answer, and is to be said there", async () => {
+    const { sessionId, gateway, register } = await asking(false);
+    const mention_id = crypto.randomUUID();
+    await db
+      .update(turns)
+      .set({
+        requesterAuth: { method: "github_mention", root: { mention_id } },
+      })
+      .where(eq(turns.sessionId, sessionId));
+    expect(await register(gateway, "toolu_mention")).toMatchObject({
+      status: 409,
+      code: "NO_APPROVER",
+      message: expect.stringContaining("say with answer_comment"),
+    });
+    expect(
+      await db
+        .select()
+        .from(pendingRequests)
+        .where(eq(pendingRequests.sessionId, sessionId)),
+    ).toEqual([]);
+    expect(await noticeRows(sessionId)).toEqual([]);
   });
 
   test("each request refused is told once of its own", async () => {

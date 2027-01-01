@@ -194,6 +194,7 @@ export const RECEIPT_READERS: Record<ReceiptOperation, Readers> = {
     "open_pull_request",
     "update_pull_request",
     "comment_pull_request",
+    "answer_comment",
     "close_pull_request",
     "attach_repository",
     "call_mcp",
@@ -233,6 +234,8 @@ export const RECEIPT_READERS: Record<ReceiptOperation, Readers> = {
     "rerun_workflow",
     "mint_github_token",
   ),
+  // On the agent it called, or the workspace, where it went to no session.
+  ...read({ ...onSession, ...onAgent, ...ofWorkspace }, "github_mention"),
   ...read(
     { ...onSession, conversation: may("conversation.view") },
     "arm_wait",

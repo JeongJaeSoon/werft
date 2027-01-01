@@ -1,4 +1,12 @@
 export {
+  askerOfSession,
+  budgetRootOfSession,
+  createMentionStoreWith,
+  dropWokenTurns,
+  worksForMention,
+} from "./mention-turns.ts";
+export { clearMentions } from "./mentions-before-older-release.ts";
+export {
   recheckBudgetHeldWaits,
   sessionHasOpenWait,
   shortWaitUntil,

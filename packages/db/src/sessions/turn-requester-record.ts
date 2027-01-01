@@ -41,6 +41,14 @@ export async function turnRequesterRecord(
     const root = requesterRootOf({ ...asked, requesterAuth });
     return { ...own, requesterAuth: { ...woken, root } };
   }
+  if (wokenBy.method === "github_mention") {
+    const { asked_on: requesterAuth, ...woken } = wokenBy;
+    const root = {
+      ...requesterRootOf({ ...asked, requesterAuth }),
+      mention_id: wokenBy.mention_id,
+    };
+    return { ...own, requesterAuth: { ...woken, root } };
+  }
   return {
     ...own,
     requesterAuth: { ...wokenBy, root: requesterRootOf(asked) },

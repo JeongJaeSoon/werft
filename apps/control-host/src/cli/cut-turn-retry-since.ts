@@ -3,6 +3,11 @@ import {
   markPostAuthorsSince,
   takeFreshDatabase,
 } from "@werft-ai/db";
+import {
+  clearMentions,
+  dropMentionsSince,
+  markMentionsSince,
+} from "@werft-ai/db/github-work";
 import { createLogger } from "@werft-ai/observability";
 import { UsageError } from "@werft-ai/platform";
 import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
@@ -18,7 +23,9 @@ import { kubeRequest } from "./kube-request.ts";
  * by itself: every control-host is then of a release that marks what a turn
  * lets out. Written over whatever was there, so running it again later only
  * narrows what is run again. Beside it, and only when none is written yet, the
- * time from which every Slack post a turn is given has its author kept. With
+ * times from which every Slack post a turn is given has its author kept, and
+ * from which calls on GitHub become turns. `--before-older-release` undoes that
+ * last one, with what is left of such calls, ahead of a rollback. With
  * `--after-rollout` (the chart's hook) they are written only once each named
  * Deployment has rolled out and the old Pods' grace has passed; a rollout not
  * over in time writes nothing and exits 0, and the command is run by hand
@@ -28,12 +35,17 @@ import { kubeRequest } from "./kube-request.ts";
 
 const NAME = "cut-turn-retry-since";
 
-export const USAGE = `Usage: bun run apps/control-host/src/cli/cut-turn-retry-since.ts [--after-older-release] [--after-rollout --namespace <namespace> --deployment <name>... --wait-seconds <n> --grace-seconds <n>]
+export const USAGE = `Usage: bun run apps/control-host/src/cli/cut-turn-retry-since.ts [--before-older-release | --after-older-release] [--after-rollout --namespace <namespace> --deployment <name>... --wait-seconds <n> --grace-seconds <n>]
   Writes now as the time from which a cut-off turn that left no trace of reaching outside is run
   again by itself. Run it once every control-host runs this release or later. Running it again
   moves the time to then. Until it is written, no cut-off turn is run again by itself.
   Also writes the time from which the authors of the Slack posts a turn is given are kept, which
-  stays as first written.
+  stays as first written, and lets calls on GitHub start work. Until it is run once, such calls
+  wait; one that waits a day is told to call again.
+  --before-older-release
+                    writes nothing. Run it before going back to a release that takes no calls on
+                    GitHub: calls start no work from then on, those in line are taken out, and what
+                    their work waits for is ended. Run it again until sessions_at_work is empty.
   --after-older-release
                     writes that second time again too: for an installation that went back to a
                     release that kept no authors and was upgraded again.
@@ -55,7 +67,12 @@ type Rollout = {
   graceMs: number;
 };
 
-type Command = { rollout: Rollout | null; afterOlderRelease: boolean };
+type Command =
+  | "before_older_release"
+  | { rollout: Rollout | null; afterOlderRelease: boolean };
+
+/** For a call that was being begun as they were stopped to have its turn. */
+const BEGUN_BY_MS = 30_000;
 
 function seconds(value: string | undefined, option: string): number {
   if (value === undefined || !/^\d+$/.test(value)) {
@@ -68,6 +85,7 @@ export function parseCutTurnRetrySince(argv: string[]): Command {
   const { values } = readArgs(
     argv,
     {
+      "before-older-release": { type: "boolean" },
       "after-older-release": { type: "boolean" },
       "after-rollout": { type: "boolean" },
       namespace: { type: "string" },
@@ -78,6 +96,14 @@ export function parseCutTurnRetrySince(argv: string[]): Command {
     () => new UsageError(withUsage(USAGE, UNREADABLE_ARGS)),
     { positionals: false },
   );
+  if (values["before-older-release"]) {
+    if (Object.keys(values).length > 1) {
+      throw new UsageError(
+        withUsage(USAGE, "--before-older-release takes no other option"),
+      );
+    }
+    return "before_older_release";
+  }
   const afterOlderRelease = values["after-older-release"] === true;
   const rolloutOptions = [
     values.namespace,
@@ -213,7 +239,27 @@ export async function cutTurnRetrySinceMain(
     }
     throw error;
   }
-  const { rollout } = command;
+  if (command === "before_older_release") {
+    return runDatabaseCommand([], io, {
+      name: NAME,
+      exit: EXIT,
+      parse: () => null,
+      run: async (_command, db) => {
+        if (await dropMentionsSince(db)) await io.sleep(BEGUN_BY_MS);
+        const left = await clearMentions(db);
+        return {
+          exit: 0,
+          line: {
+            github_mentions_since: null,
+            turns_withdrawn: left.turnsWithdrawn,
+            waits_ended: left.waitsEnded,
+            sessions_at_work: left.sessionsAtWork,
+          },
+        };
+      },
+    });
+  }
+  const { rollout, afterOlderRelease } = command;
   if (rollout !== null) {
     const waited = await awaitRollout({
       rollout,
@@ -231,6 +277,7 @@ export async function cutTurnRetrySinceMain(
         JSON.stringify({
           cut_turn_retry_since: null,
           post_authors_since: null,
+          github_mentions_since: null,
           pending: waited.pending,
         }),
       );
@@ -245,10 +292,8 @@ export async function cutTurnRetrySinceMain(
       exit: 0,
       line: {
         cut_turn_retry_since: await markCutTurnRetrySince(db),
-        post_authors_since: await markPostAuthorsSince(
-          db,
-          command.afterOlderRelease,
-        ),
+        post_authors_since: await markPostAuthorsSince(db, afterOlderRelease),
+        github_mentions_since: await markMentionsSince(db),
       },
     }),
   });

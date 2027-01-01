@@ -53,6 +53,7 @@ export const GITHUB_TOOL_CHANGES: readonly {
   { added: ["close_other_pull_request", "check_github_switches"] },
   { added: ["read_ci_log", "read_merge_status"] },
   { removed: ["check_github_switches"] },
+  { added: ["answer_comment"] },
 ];
 
 /** The switch a removed tool needed; one not named here needed none. */

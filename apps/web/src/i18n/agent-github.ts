@@ -204,6 +204,14 @@ export const agentGitHubKo = {
     "이 에이전트는 리뷰 승인이 꺼져 있습니다. 에이전트 관리자나 오너가 에이전트 GitHub 설정에서 켤 수 있습니다.",
   "agentGitHub.refusal.not_own_pull_request": "이 세션이 열지 않은 PR",
   "agentGitHub.refusal.agent_deleted": "삭제된 에이전트",
+  "agentGitHub.refusal.mention_not_permitted":
+    "GitHub 댓글을 쓴 사람에게 권한이 없음",
+  "agentGitHub.refusal.mention_late":
+    "GitHub 댓글로 병합을 부탁한 지 한 시간이 넘었고, 그 부탁으로 올린 것이 아닌 새 commit이 있거나 확인할 수 없음",
+  "agentGitHub.refusal.mention_base_changed":
+    "병합을 부탁한 GitHub 댓글을 읽었을 때와 PR의 대상 브랜치가 다르거나, 그때의 대상 브랜치를 알 수 없음",
+  "agentGitHub.refusal.answers_comment_only":
+    "GitHub에서 불려 일할 때는 부른 댓글에만 답함",
   "agentGitHub.refusal.session_stopped": "정지된 세션",
   "agentGitHub.refusalNext.ambiguous_app":
     "{menu.workspaceSettings} > {menu.group.connections} > {menu.github} > 저장소 관리에서 이 저장소를 맡을 App을 고르세요",
@@ -421,6 +429,14 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.refusal.not_own_pull_request":
     "A pull request this session did not open",
   "agentGitHub.refusal.agent_deleted": "Agent deleted",
+  "agentGitHub.refusal.mention_not_permitted":
+    "The GitHub commenter does not have permission",
+  "agentGitHub.refusal.mention_late":
+    "The GitHub comment asked for the merge over an hour before, and the pull request has new commits not pushed for it, or may have",
+  "agentGitHub.refusal.mention_base_changed":
+    "The pull request's base branch is not the one it had when the GitHub comment asking for the merge was read, or that one is not known",
+  "agentGitHub.refusal.answers_comment_only":
+    "Called on GitHub, the agent answers only the comment that called it",
   "agentGitHub.refusal.session_stopped": "Session stopped",
   "agentGitHub.refusalNext.ambiguous_app":
     "Choose the App that handles this repository under {menu.workspaceSettings} > {menu.group.connections} > {menu.github} > Manage repositories",
@@ -637,6 +653,14 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
     "このエージェントはレビュー承認がオフです。エージェント管理者かオーナーがエージェントの GitHub 設定でオンにできます。",
   "agentGitHub.refusal.not_own_pull_request": "このセッションが開いていない PR",
   "agentGitHub.refusal.agent_deleted": "削除されたエージェント",
+  "agentGitHub.refusal.mention_not_permitted":
+    "GitHub のコメントを書いた人に権限がありません",
+  "agentGitHub.refusal.mention_late":
+    "GitHub のコメントでマージを頼まれてから 1 時間を過ぎ、その依頼で push したものではない新しい commit があるか、確認できません",
+  "agentGitHub.refusal.mention_base_changed":
+    "マージを頼んだ GitHub のコメントを読んだ時と PR のマージ先ブランチが違うか、その時のマージ先ブランチが分かりません",
+  "agentGitHub.refusal.answers_comment_only":
+    "GitHub で呼ばれて作業するときは、呼んだコメントにだけ答えます",
   "agentGitHub.refusal.session_stopped": "停止中のセッション",
   "agentGitHub.refusalNext.ambiguous_app":
     "{menu.workspaceSettings} > {menu.group.connections} > {menu.github} > リポジトリを管理 で、このリポジトリを担当する App を選んでください",

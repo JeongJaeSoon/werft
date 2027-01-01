@@ -202,6 +202,55 @@ describe("stop_work in a session", () => {
     expect((await handoffRow(db, theirs)).state).toBe("opening");
   }, 30_000);
 
+  test("a turn a comment on GitHub asked for is offered none of these tools, a person's own each", async () => {
+    const offered = async () => {
+      const tools = parts().flatMap(({ tools: some }) => some ?? []);
+      const call = { sessionId: world.giverSessionId, attemptId };
+      const open = await Promise.all(
+        tools.map(
+          async ({ name, availableTo }) =>
+            [name, await availableTo?.(call as never)] as const,
+        ),
+      );
+      return open.flatMap(([name, available]) => (available ? [name] : []));
+    };
+    const own = await offered();
+    expect(own).toContain("stop_work");
+    expect(own).toContain("propose_routine");
+    const [turn] = await db
+      .select()
+      .from(schema.turns)
+      .where(eq(schema.turns.sessionId, world.giverSessionId));
+    if (turn === undefined) throw new Error("no turn");
+    const mentionId = randomUUID();
+    const asked = (values: object) =>
+      db
+        .update(schema.turns)
+        .set(values as never)
+        .where(eq(schema.turns.id, turn.id));
+    try {
+      await asked({
+        requesterKind: "agent",
+        requesterId: world.giver.agentId,
+        requesterAuth: {
+          method: "github_mention",
+          mention_id: mentionId,
+          root: {
+            requester_kind: "user",
+            requester_id: idOf(world.asker),
+            requester_auth: turn.requesterAuth,
+            via: [],
+            mention_id: mentionId,
+          },
+        },
+      });
+      expect(await offered()).toEqual([]);
+    } finally {
+      const { requesterKind, requesterId, requesterAuth } = turn;
+      await asked({ requesterKind, requesterId, requesterAuth });
+    }
+  }, 30_000);
+
   describe("[보안] a turn no person's new message started", () => {
     const giverTurns = () =>
       db

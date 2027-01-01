@@ -157,7 +157,7 @@ export async function sortMemory(
       if (
         session === undefined ||
         session.forkedFromSessionId !== null ||
-        (await outsiderBefore(db, sessionId, null))
+        (await outsiderBefore(db, sessionId, null, "for_memory"))
       ) {
         return null;
       }

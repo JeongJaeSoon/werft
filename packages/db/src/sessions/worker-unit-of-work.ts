@@ -7,6 +7,7 @@ import {
   ENDED_ATTEMPT_STATES,
   MODEL_NOT_ALLOWED_EVENT_CODE,
   type ModelCutCause,
+  permissionModeOf,
   STOPPED_BY_PERSON_FIELD,
   TURN_INPUT_WAIT_EXPIRED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
@@ -71,7 +72,6 @@ import {
   type SessionBudget,
   type SessionPlacement,
   sameCombination,
-  verifyReleaseSpec,
   type WorkerBinding,
   type WorkerFence,
   type WorkerUnitOfWork,
@@ -106,7 +106,12 @@ import {
 } from "../control-shared.ts";
 import { encodeEventCursor } from "../cursors.ts";
 import { DB_NOW, DB_NOW_EPOCH_MS, dbNow, fromDbNow } from "../db-clock.ts";
-import { sessionGitHubMcpOf } from "../github/index.ts";
+import {
+  claimedForMention,
+  mentionMissedBy,
+  sessionGitHubMcpOf,
+  writerUnseen,
+} from "../github/index.ts";
 import { clearToldDroppedPaths } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -260,6 +265,7 @@ import {
   streamClock,
 } from "./session-events.ts";
 import { sessionRepositoryOf } from "./session-repository.ts";
+import { sessionSpecOf } from "./session-spec-pin.ts";
 import { launchAsks, launchAskUnread, seatHandoverPolls } from "./slot-room.ts";
 import { describeSpecRuntime, specRuntime } from "./spec-runtime.ts";
 import { standingRefusals } from "./standing-refusals.ts";
@@ -1223,6 +1229,12 @@ async function bindingOf(
     providerTokens: session.providerTokens,
     ...(await claimedMcpFieldsOf(tx, session)),
     ...(await releaseRunOf(tx, session)),
+    ...((await claimedForMention(tx, {
+      sessionId: session.id,
+      attemptId: attempt.id,
+    }))
+      ? { askedOnGitHub: true }
+      : {}),
     ...(await builtinToolsOf(tx, session)),
     platformPrompt: session.platformPrompt,
     agentsMd: await sessionAgentsMd(tx, session),
@@ -1298,39 +1310,6 @@ async function workerCannotCarry(
     return { outcome: "renamed_extension_plugins_unsupported" };
   }
   return null;
-}
-
-/**
- * The session's spec, verified against its digests: what a claim runs. A
- * live session always holds one (`sessions_pin_required`), and the claim
- * binds only a session whose spec names a connection and model it runs, so
- * one that does not verify here is a broken row, never a guess.
- */
-function sessionSpecOf(
-  session: Pick<
-    SessionRow,
-    | "id"
-    | "model"
-    | "specSource"
-    | "runtimeSpec"
-    | "specSourceDigest"
-    | "specDigest"
-  >,
-): Pick<WorkerBinding, "spec" | "specDigest" | "model"> {
-  const verdict = verifyReleaseSpec({
-    spec_source: session.specSource,
-    runtime_spec: session.runtimeSpec,
-    spec_source_digest: session.specSourceDigest,
-    spec_digest: session.specDigest,
-  });
-  if (!verdict.ok) {
-    throw new Error(`session ${session.id} has no spec that verifies`);
-  }
-  return {
-    spec: verdict.record.spec_source,
-    specDigest: verdict.record.spec_digest,
-    model: verdict.record.spec_source.model,
-  };
 }
 
 // The configs the session ran before its model moved, for a restore that
@@ -2057,7 +2036,9 @@ export function createPostgresWorkerUnitOfWork(
         if ((draining || modelGone) && !redelivery) return none;
         // A session that takes no new turn (`newTurnHeld`) still finishes
         // the one this attempt already holds.
-        const held = newTurnHeld(fenced.session, overBudget);
+        const held =
+          newTurnHeld(fenced.session, overBudget) ||
+          (!redelivery && (await writerUnseen(tx, turn.requesterAuth)));
         // Ahead of every other way to go at this boundary: none of them
         // waits for the save.
         const saves =
@@ -2075,6 +2056,14 @@ export function createPostgresWorkerUnitOfWork(
           return { ...none, draining: true as const };
         }
         if (held && !redelivery) return none;
+        // The same for a comment on GitHub the claim knew nothing of.
+        if (
+          !redelivery &&
+          (await mentionMissedBy(tx, turn, fence.attemptId)) &&
+          permissionModeOf(sessionSpecOf(fenced.session).spec) === "auto"
+        ) {
+          return { ...none, draining: true as const };
+        }
         // Every slot taken and someone ahead of this session in line: the
         // worker goes, its slot with it, and the turn waits its place.
         const { attempt, session } = fenced;

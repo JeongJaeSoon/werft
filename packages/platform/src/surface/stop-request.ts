@@ -20,7 +20,8 @@ export function isStopRequest(text: string): boolean {
   const word = text
     .normalize("NFKC")
     .trim()
-    .replace(/[.!。]+$/u, "")
+    // Tried once for each run of them, not at each of its characters.
+    .replace(/(?<![.!。])[.!。]+$/u, "")
     .trim()
     .toLowerCase();
   return WORDS.has(word) || WORDS.has(word.replace(/^멈춰\s+/u, "멈춰"));
