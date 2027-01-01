@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Database } from "@werft-ai/db";
-import * as schema from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import {
   releaseSpecColumns,

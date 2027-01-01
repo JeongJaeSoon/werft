@@ -18,7 +18,6 @@ import {
   readSessionConversationResponseSchema,
   type SessionId,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   agents,
   conversationTopics,
@@ -37,6 +36,7 @@ import {
   sessions,
   turns,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { moveToChannel } from "@werft-ai/db/testing/channel-session";
 import {
   fixtureTeam,

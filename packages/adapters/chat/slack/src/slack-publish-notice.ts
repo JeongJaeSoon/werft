@@ -17,6 +17,7 @@ import type {
 import { joinSlackChannel } from "./slack-channel-join.ts";
 import type { SlackBotApi } from "./slack-config-api.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
+import { slackPersonNotice } from "./slack-person-notice.ts";
 import { escapeMrkdwn, plain } from "./slack-prompts.ts";
 
 // Product copy: the card that tells a team's channel one of its agents is
@@ -26,7 +27,6 @@ import { escapeMrkdwn, plain } from "./slack-prompts.ts";
 // the first day, then offers help (kept in step with the shadow day).
 type Copy = {
   title: (name: string) => string;
-  dmTitle: (name: string) => string;
   publisher: string;
   team: string;
   howTitle: string;
@@ -38,7 +38,6 @@ type Copy = {
 const COPY: Readonly<Record<UserLocale, Copy>> = {
   ko: {
     title: (name) => `새 에이전트가 게시됐습니다: ${name}`,
-    dmTitle: (name) => `게시를 마쳤습니다: ${name}`,
     publisher: "게시한 사람",
     team: "담당 팀",
     howTitle: "부르는 법",
@@ -50,7 +49,6 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
   },
   en: {
     title: (name) => `A new agent is published: ${name}`,
-    dmTitle: (name) => `Your agent is published: ${name}`,
     publisher: "Published by",
     team: "Responsible team",
     howTitle: "How to reach it",
@@ -63,7 +61,6 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
   },
   ja: {
     title: (name) => `新しいエージェントを公開しました: ${name}`,
-    dmTitle: (name) => `公開が完了しました: ${name}`,
     publisher: "公開した人",
     team: "担当チーム",
     howTitle: "呼び方",
@@ -99,13 +96,11 @@ export function publishCardParts(
     PublishNoticeTarget,
     "agentName" | "agentSummary" | "emoji" | "teamName" | "locale"
   >,
-  audience: "channel" | "publisher",
   publisherName: string | null,
 ): { title: string; head: unknown[]; tail: unknown[] } {
   const copy = COPY[target.locale];
   const name = clip(target.agentName, 100);
-  const title =
-    audience === "publisher" ? copy.dmTitle(name) : copy.title(name);
+  const title = copy.title(name);
   const summary =
     target.agentSummary === null || target.agentSummary.trim() === ""
       ? null
@@ -146,28 +141,6 @@ export function publishCardParts(
   };
 }
 
-// The card of the team's channel and the publisher's DM share all but the
-// title and the publisher's field, which the publisher does not need told.
-function card(
-  target: Pick<
-    PublishNoticeTarget,
-    "agentName" | "agentSummary" | "emoji" | "teamName" | "locale"
-  >,
-  audience: "channel" | "publisher",
-  publisherName: string | null,
-): { text: string; blocks: unknown[]; locale: UserLocale } {
-  const { title, head, tail } = publishCardParts(
-    target,
-    audience,
-    publisherName,
-  );
-  return {
-    text: escapeMrkdwn(title),
-    blocks: [...head, ...tail],
-    locale: target.locale,
-  };
-}
-
 /** The card, as the outbox row's body: its notification text and its blocks. */
 export function publishNoticeBody(
   target: Pick<
@@ -179,12 +152,32 @@ export function publishNoticeBody(
     | "teamName"
     | "locale"
   >,
-) {
-  return card(target, "channel", target.publisherName);
+): { text: string; blocks: unknown[]; locale: UserLocale } {
+  const { title, head, tail } = publishCardParts(target, target.publisherName);
+  return {
+    text: escapeMrkdwn(title),
+    blocks: [...head, ...tail],
+    locale: target.locale,
+  };
 }
 
 /** The row that tells the person who first published an agent, in a direct message. */
-export function publishDmEntry(target: PublishDmTarget): SurfaceOutboxEntry {
+export function publishDmEntry(
+  target: PublishDmTarget,
+  consoleOrigin: string | null,
+): SurfaceOutboxEntry {
+  const { agentId, agentName, teamName, locale } = target;
+  const {
+    text,
+    blocks: [said, ...foot],
+  } = slackPersonNotice(
+    {
+      kind: "agent_published",
+      facts: { agent: { agent: agentId, name: agentName }, team: teamName },
+    },
+    { locale, workspaceName: null, accounts: {}, consoleOrigin },
+  );
+  const { tail } = publishCardParts(target, null);
   return {
     workspaceId: target.workspaceId,
     agentId: target.agentId.toLowerCase(),
@@ -196,7 +189,12 @@ export function publishDmEntry(target: PublishDmTarget): SurfaceOutboxEntry {
     surfaceUserId: null,
     sessionId: null,
     sessionLinkId: null,
-    body: { tells: "published.person", ...card(target, "publisher", null) },
+    body: {
+      tells: "published.person",
+      text,
+      blocks: [said, ...tail, ...foot],
+      locale,
+    },
     dedupeKey: publishDmKey(target.agentId),
   };
 }
@@ -370,6 +368,7 @@ export type SlackPublishNotice = ReturnType<typeof createSlackPublishNotice>;
 export function createSlackPublishDm(deps: {
   store: PublishDmStore;
   outbox: Pick<SurfaceOutboxWriter, "enqueue">;
+  consoleOrigin: string | null;
   logger: Pick<SlackInboxLogger, "info" | "warn">;
   now?: () => number;
 }) {
@@ -388,10 +387,8 @@ export function createSlackPublishDm(deps: {
       let sent = 0;
       for (const target of page) {
         try {
-          if (
-            (await deps.outbox.enqueue(publishDmEntry(target))) === "enqueued"
-          )
-            sent += 1;
+          const entry = publishDmEntry(target, deps.consoleOrigin);
+          if ((await deps.outbox.enqueue(entry)) === "enqueued") sent += 1;
         } catch (error) {
           deps.logger.warn("Publish DM failed", {
             agent_id: target.agentId,

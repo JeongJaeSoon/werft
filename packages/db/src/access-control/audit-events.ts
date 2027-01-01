@@ -285,6 +285,16 @@ const automatic = sql<boolean>`coalesce(${and(
   ),
 )}, false)`;
 
+// A command on the server says so under one of these, by its operation.
+const operator = sql<boolean>`coalesce(${and(
+  noActor,
+  sql`'operator_cli' IN (
+    ${receipts.result} ->> 'by',
+    ${receipts.result} ->> 'via',
+    ${receipts.result} ->> 'issued_by'
+  )`,
+)}, false)`;
+
 // The first receipt of the request a receipt was written again for; null on
 // that one. The proxy holds a request for 75 seconds at most, so the minutes
 // only keep the read to a few rows of the session. In plain text, since a
@@ -506,6 +516,7 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                       THEN nullif(${receipts.result} ->> 'name', '') END,
                     'outcome', ${receipts.result} ->> 'outcome') END`,
                 automatic,
+                operator,
                 cause: sql<AuditEvent["cause"] | null>`CASE
                   WHEN ${automatic}
                     AND ${receipts.result} ->> 'via' IN ('slack', 'login_provider')
@@ -592,6 +603,7 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
               token_revocation: row.tokenRevocation,
             }),
             ...(row.automatic && { automatic: true as const }),
+            ...(row.operator && { operator: true as const }),
             ...(row.cause && { cause: row.cause }),
             ...(row.recheckOf !== null && { recheck_of: row.recheckOf }),
           };

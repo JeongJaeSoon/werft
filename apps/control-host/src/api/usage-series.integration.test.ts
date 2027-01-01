@@ -9,7 +9,6 @@ import {
   usageSummaryResponseSchema,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createDatabaseIdentityReader,
   createPostgresSessionUnitOfWork,
@@ -20,6 +19,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import {

@@ -6,7 +6,6 @@ import {
   conversationCallKeySchema,
   conversationIdSchema,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   budgetAccounts,
   budgetReservations,
@@ -16,6 +15,7 @@ import {
   memberTeams,
   workspaces,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { createLogger } from "@werft-ai/observability";
 import {

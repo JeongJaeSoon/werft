@@ -584,6 +584,10 @@ async function told() {
 }
 
 const en = SLACK_NOTICE_MESSAGES.en;
+/** How what the agent's managers are told begins. */
+const JOINED = /^Someone from outside joined a channel\n/;
+const LEFT = /^Everyone from outside left the channel\n/;
+const SHARED = /^Another organization joined a channel\n/;
 
 describe("a guest's pause of a channel's agent account", () => {
   const pauses = () => createPostgresSurfaceGuestPauseStore(db);
@@ -608,7 +612,7 @@ describe("a guest's pause of a channel's agent account", () => {
     const admins = [...slackIds.values()].map((channelId) => ({
       channelId,
       threadTs: "",
-      text: en.agentAccountGuestPausedAdmin,
+      text: expect.stringMatching(JOINED),
       kind: "agent_admin_dm" as const,
     }));
     expect(await told()).toEqual(
@@ -688,9 +692,7 @@ describe("a guest's pause of a channel's agent account", () => {
     // A guest who comes and goes again while it stays paused.
     expect(await pauses().guestsLeft(channel)).toBe("told");
     expect(await pausedAt(on.binding.id)).toBe(first);
-    const left = (await told()).filter(
-      (row) => row.text === en.agentAccountGuestsLeftAdmin,
-    );
+    const left = (await told()).filter((row) => LEFT.test(row.text));
     expect(left.map((row) => row.channelId).sort()).toEqual(
       [...slackIds.values()].sort(),
     );
@@ -704,12 +706,12 @@ describe("a guest's pause of a channel's agent account", () => {
     expect(await pausedAt(on.binding.id)).not.toBe(first);
     const rows = await told();
     expect(rows.filter((row) => row.channelId === "C0GUEST")).toHaveLength(2);
-    expect(
-      rows.filter((row) => row.text === en.agentAccountGuestPausedAdmin),
-    ).toHaveLength(2 * slackIds.size);
-    expect(
-      rows.filter((row) => row.text === en.agentAccountGuestsLeftAdmin),
-    ).toHaveLength(slackIds.size);
+    expect(rows.filter((row) => JOINED.test(row.text))).toHaveLength(
+      2 * slackIds.size,
+    );
+    expect(rows.filter((row) => LEFT.test(row.text))).toHaveLength(
+      slackIds.size,
+    );
   });
 
   test("[보안] while the agent is emergency-stopped the pause, which its settings show, is told to no owner, and guests leaving, which nothing else says, is", async () => {
@@ -731,7 +733,7 @@ describe("a guest's pause of a channel's agent account", () => {
       leaseMs: 30_000,
     });
     expect(sent.map(({ kind, body }) => [kind, body.text])).toEqual(
-      Array(2).fill(["agent_admin_dm", en.agentAccountGuestsLeftAdmin]),
+      Array(2).fill(["agent_admin_dm", expect.stringMatching(LEFT)]),
     );
   });
 
@@ -778,7 +780,7 @@ describe("a guest's pause of a channel's agent account", () => {
       ).filter((row) => row.agentId === agentId);
       expect([stopped, sent.map(({ body }) => body.text)]).toEqual([
         stopped,
-        stopped ? [] : Array(slackIds.size).fill(en.channelSharedAdmin),
+        stopped ? [] : Array(slackIds.size).fill(expect.stringMatching(SHARED)),
       ]);
     }
   });

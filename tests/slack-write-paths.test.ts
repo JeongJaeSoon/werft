@@ -183,7 +183,7 @@ test("each call that writes in Slack is one of these", () => {
   expect(directSlackWrites()).toEqual({
     // Alone to the person who wrote or pressed.
     [`${slack}/slack-ask-menu.ts`]: 1,
-    [`${host}/slack/main.ts`]: 1,
+    [`${host}/slack/conversation-tasks.ts`]: 1,
     [`${host}/wiring/slack-account-asks.ts`]: 1,
     [`${slack}/slack-app-home.ts`]: 1,
     // Windows over the Home tab, to a presser confirmed at the press.

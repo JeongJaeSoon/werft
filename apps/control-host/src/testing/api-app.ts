@@ -1,11 +1,11 @@
 import { CSRF_HEADER_NAME, CSRF_HEADER_VALUE } from "@werft-ai/contracts";
-import type * as schema from "@werft-ai/db";
 import {
   createPostgresSessionControl,
   createPostgresSessionReader,
   createPostgresSessionUnitOfWork,
   DatabaseIdentityStore,
 } from "@werft-ai/db";
+import type * as schema from "@werft-ai/db/schema";
 import {
   type LogSink,
   MemoryLogSink,

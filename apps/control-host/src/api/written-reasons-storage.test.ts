@@ -4,7 +4,7 @@ import {
   CSRF_HEADER_VALUE,
   MASKED_HEADER_NAME,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
+import type * as schema from "@werft-ai/db";
 import {
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
@@ -15,6 +15,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as dbTables from "@werft-ai/db/schema";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   createApiKeyService,
@@ -36,7 +37,9 @@ describe("a key pasted into a reason, over the real stores", () => {
     const pasted = generateApiKey();
     const pool = await migratedPGlite();
     try {
-      const db = drizzle(pool, { schema }) as unknown as schema.Database;
+      const db = drizzle(pool, {
+        schema: dbTables,
+      }) as unknown as schema.Database;
       const workspaceId = crypto.randomUUID();
       await db
         .insert(workspaces)

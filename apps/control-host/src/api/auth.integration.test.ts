@@ -18,6 +18,7 @@ import {
   webSessions,
   workspaces,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { type LogRecord, MemoryLogSink } from "@werft-ai/observability";
 import {
   createAuthorizationPolicy,
@@ -78,7 +79,7 @@ class WaitableLogSink extends MemoryLogSink {
 integration("auth API on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
-  let db: NodePgDatabase<typeof schema>;
+  let db: NodePgDatabase<typeof tables>;
   let app: ReturnType<typeof createApiApp>;
   let keys: DatabaseApiKeyStore;
   let now = Date.now();
@@ -87,7 +88,7 @@ integration("auth API on PostgreSQL", () => {
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "auth" });
     pool = new Pool({ connectionString: database.url, max: 8 });
-    db = drizzle(pool, { schema });
+    db = drizzle(pool, { schema: tables });
     ({ app } = testApiApp(
       db,
       ({ db, logger }) => {

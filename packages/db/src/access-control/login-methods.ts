@@ -35,7 +35,6 @@ import {
   writeUserWorkspaceReceipt,
 } from "./login-settings.ts";
 import { inviteStands, isPrimaryOwner, lockedRole } from "./people-locks.ts";
-import { loginMethodChanges } from "./primary-owner.ts";
 import { deletePhotoFrom } from "./profiles.ts";
 import {
   linkProofHolds,
@@ -491,7 +490,5 @@ export function createPostgresLoginMethodStore(db: Database): LoginMethodStore {
     createPassword: (input) => createPassword(db, input),
     list: (userId, sessionId) => listLoginMethods(db, userId, sessionId),
     unlink: (input) => unlinkLoginMethod(db, input),
-    changes: (workspaceId, userId, since) =>
-      loginMethodChanges(db, workspaceId, userId, since),
   };
 }

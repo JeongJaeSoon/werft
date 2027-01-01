@@ -4,6 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import {
   fixtureTeam,
@@ -75,7 +76,7 @@ const adminKey = (): Caller =>
 
 beforeAll(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as Database;
+  db = drizzle(client, { schema: tables }) as unknown as Database;
   await client.query(
     "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
     [workspaceId, `ws-${workspaceId.slice(0, 8)}`],

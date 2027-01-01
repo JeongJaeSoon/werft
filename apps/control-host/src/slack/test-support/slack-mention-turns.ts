@@ -35,11 +35,9 @@ import {
 } from "@werft-ai/platform";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { wireAuthorization } from "../../wiring/authorization.ts";
-import {
-  slackCatalog,
-  slackConversationTasks,
-  slackMentionTurnEndings,
-} from "../main.ts";
+import { slackCatalog } from "../catalog.ts";
+import { slackConversationTasks } from "../conversation-tasks.ts";
+import { slackMentionTurnEndings } from "../mention-turn-endings.ts";
 import {
   BOT_USER,
   CHANNEL,

@@ -14,7 +14,6 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresChannelMemberStore,
   createPostgresChannelReadStore,
@@ -29,6 +28,7 @@ import {
   createPostgresToldFollowUps,
   tellTurnThreads,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { StructuredLogger } from "@werft-ai/observability";

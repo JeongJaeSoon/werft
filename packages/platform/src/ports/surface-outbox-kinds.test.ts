@@ -8,9 +8,7 @@ import {
 import {
   SURFACE_OUTBOX_KIND_TABLE,
   SURFACE_OUTBOX_KIND_VALUES,
-  SURFACE_OUTBOX_UNDER_STOP,
   type SurfaceOutboxKindTable,
-  type SurfaceOutboxUnderStopTable,
   surfaceOutboxKindsSentBy,
   surfaceOutboxLook,
 } from "./surface-outbox-store.ts";
@@ -144,7 +142,7 @@ test("a line of Werft's that names no notice does not compile, nor an agent's th
 });
 
 test("a kind row without its look does not compile", () => {
-  const row = { send: "direct", aiLabelled: true } as const;
+  const row = { send: "direct", aiLabelled: true, underStop: "ends" } as const;
   const table = { ...SURFACE_OUTBOX_KIND_TABLE, reply: row };
   // @ts-expect-error every kind has to say how it looks
   const typed: SurfaceOutboxKindTable = table;
@@ -154,7 +152,7 @@ test("a kind row without its look does not compile", () => {
 test("under an emergency stop only a standing message is edited and only the stop's own line goes; every other kind ends", () => {
   const under = (what: string) =>
     SURFACE_OUTBOX_KIND_VALUES.filter(
-      (kind) => SURFACE_OUTBOX_UNDER_STOP[kind] === what,
+      (kind) => SURFACE_OUTBOX_KIND_TABLE[kind].underStop === what,
     );
   expect(under("edits")).toEqual(["progress", "handoff_line"]);
   expect(under("goes")).toEqual(["emergency_stop_notice"]);
@@ -162,10 +160,26 @@ test("under an emergency stop only a standing message is edited and only the sto
 });
 
 test("a kind without a word for an emergency stop does not compile", () => {
-  const { reply: _, ...table } = SURFACE_OUTBOX_UNDER_STOP;
+  const row = {
+    send: "direct",
+    aiLabelled: true,
+    look: "answer",
+    from: "agent",
+  } as const;
+  const table = { ...SURFACE_OUTBOX_KIND_TABLE, reply: row };
   // @ts-expect-error every kind has to say what a stop makes of it
-  const typed: SurfaceOutboxUnderStopTable = table;
+  const typed: SurfaceOutboxKindTable = table;
+  expect(typed.reply.underStop).toBeUndefined();
+});
+
+test("a kind no feature's file has does not compile, and no file has one the list lacks", () => {
+  const { reply: _, ...table } = SURFACE_OUTBOX_KIND_TABLE;
+  // @ts-expect-error every kind of the list has its row
+  const typed: SurfaceOutboxKindTable = table;
   expect(typed.reply).toBeUndefined();
+  expect(Object.keys(SURFACE_OUTBOX_KIND_TABLE).sort()).toEqual(
+    [...SURFACE_OUTBOX_KIND_VALUES].sort(),
+  );
 });
 
 test("a person's words, a reaction, a routine's line, a budget line, a post of files and a line of handed-on work carry no AI line; every other kind does", () => {

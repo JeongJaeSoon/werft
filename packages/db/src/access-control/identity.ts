@@ -762,6 +762,8 @@ export async function consumePasswordReset(
       status: "succeeded",
       result: {
         issued_by: reset.issuedBy ?? "operator_cli",
+        // Whether it replaced one, which the person is told of.
+        had_password: user.passwordHash !== null,
         sessions_revoked: revoked,
         ...(moved && { emergency_login_before: moved.from }),
       },

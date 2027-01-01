@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Database } from "@werft-ai/db";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresChannelMemberStore,
   createPostgresSlackOutboxStore,
@@ -10,6 +9,7 @@ import {
   registerSlackInstallation,
   verifySlackInstallation,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { withGuestUseOpen } from "@werft-ai/db/testing/linked-slack";
 import { StructuredLogger } from "@werft-ai/observability";
 import { SecretKey } from "@werft-ai/platform";

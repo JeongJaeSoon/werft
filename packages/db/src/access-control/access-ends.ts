@@ -167,6 +167,7 @@ async function disable(
       how: "disabled",
       invites: ended.revokedInviteIds.length,
       agents: agents.map(({ name }) => name),
+      agent_ids: agents.map(({ id }) => id),
     },
     by.providerId,
   );

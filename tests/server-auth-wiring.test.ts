@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as ts from "typescript";
+import { assembledSource } from "../apps/control-host/src/testing/assembled-source.ts";
 
 // The production entry point hands the public auth routes the authorization
 // policy. Without it a provider sign-in test can never finish: it fails
 // closed, and no route test notices, since each builds its own deps. This
-// reads apps/control-host/src/api/server.ts and fails when that hand-over is
-// gone.
+// reads what apps/control-host/src/api/server.ts puts together and fails when
+// that hand-over is gone.
 
 const SERVER = join(
   import.meta.dir,
@@ -20,7 +20,7 @@ const SERVER = join(
 );
 const source = ts.createSourceFile(
   SERVER,
-  readFileSync(SERVER, "utf8"),
+  assembledSource(SERVER),
   ts.ScriptTarget.Latest,
   true,
 );

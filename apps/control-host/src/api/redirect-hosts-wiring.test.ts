@@ -1,13 +1,14 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import ts from "typescript";
+import { assembledSource } from "../testing/assembled-source.ts";
 
 /** The text of each `option` given to every call of `callee` in the file. */
 function given(file: string, callee: string, option: string) {
-  const path = new URL(file, import.meta.url);
+  const path = join(import.meta.dir, file);
   const source = ts.createSourceFile(
-    path.pathname,
-    readFileSync(path, "utf8"),
+    path,
+    assembledSource(path),
     ts.ScriptTarget.Latest,
     true,
   );

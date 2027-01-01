@@ -4,13 +4,13 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { HandoffId, SessionId } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresWorkReadStore,
   type Database,
   sessions,
   turns,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   ANSWER_HANDOFF_TOOL,
   ASK_GIVER_TOOL,

@@ -14,7 +14,6 @@ import {
   sessionShareSchema,
   WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   agentReleases,
   agents,
@@ -39,6 +38,7 @@ import {
   webSessions,
   workspaces,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
   createAuthorizationPolicy,

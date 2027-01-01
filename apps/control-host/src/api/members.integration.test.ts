@@ -20,6 +20,7 @@ import {
   sessions,
   users,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { memberManageAllow } from "@werft-ai/db/testing/member-manage-allow";
 import { MemoryLogSink } from "@werft-ai/observability";
@@ -68,7 +69,7 @@ const ALL = [...SESSION_SCOPE_VALUES] as SessionScope[];
 integration("members and actors over HTTP on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
-  let db: NodePgDatabase<typeof schema>;
+  let db: NodePgDatabase<typeof tables>;
   let app: ReturnType<typeof createApiApp>;
   let keys: DatabaseApiKeyStore;
   let send: TestApiSend;
@@ -77,7 +78,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "members_api" });
     pool = new Pool({ connectionString: database.url, max: 8 });
-    db = drizzle(pool, { schema });
+    db = drizzle(pool, { schema: tables });
     ({ app, send } = testApiApp(
       db,
       ({ db, logger }) => {

@@ -196,7 +196,7 @@ describe("inbox screen", () => {
       "12분",
     ]);
     const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent);
-    expect(tabs).toEqual(["전체 3", "승인 2", "질문 1"]);
+    expect(tabs).toEqual(["전체 3", "승인 2", "질문 1", "알림"]);
   });
 
   test("a kind with nothing waiting has no tab, and with no requests the list says so", async () => {
@@ -205,6 +205,7 @@ describe("inbox screen", () => {
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "전체 1",
       "승인 1",
+      "알림",
     ]);
   });
 
@@ -223,6 +224,7 @@ describe("inbox screen", () => {
     expect(detail).toEqual(expect.arrayContaining(look));
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "전체 0",
+      "알림",
     ]);
   });
 
@@ -575,7 +577,7 @@ describe("inbox screen", () => {
       await waitFor(() =>
         expect(
           screen.getAllByRole("tab").map((tab) => tab.textContent),
-        ).toEqual(["전체 4", "승인 2", "질문 1", "설정 할 일 1"]),
+        ).toEqual(["전체 4", "승인 2", "질문 1", "설정 할 일 1", "알림"]),
       );
       expect(rowLinks().at(-1)).toBe(
         `에이전트 ‘${base.name}’의 Slack 앱을 채널에 초대해 주세요`,
@@ -685,7 +687,7 @@ describe("inbox screen", () => {
       await waitFor(() =>
         expect(
           screen.getAllByRole("tab").map((tab) => tab.textContent),
-        ).toEqual(["전체 4", "승인 2", "질문 1", "설정 할 일 1"]),
+        ).toEqual(["전체 4", "승인 2", "질문 1", "설정 할 일 1", "알림"]),
       );
       expect(rowLinks().at(-1)).toBe(
         "에이전트 ‘내 에이전트’의 Slack 앱을 채널에 초대해 주세요",

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { agentCardRequestSchema, scopesForRole } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
+import type * as schema from "@werft-ai/db";
 import {
   agentAdmins,
   agentReleases,
@@ -17,6 +17,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import {
   type AgentService,
   type AgentStore,
@@ -73,7 +74,7 @@ let db: schema.Database;
 
 beforeAll(async () => {
   pool = await migratedPGlite();
-  db = drizzle(pool, { schema }) as unknown as schema.Database;
+  db = drizzle(pool, { schema: tables }) as unknown as schema.Database;
 });
 
 afterAll(async () => {

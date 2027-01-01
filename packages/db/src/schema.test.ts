@@ -374,6 +374,7 @@ describe("database schema", () => {
       "slack_uninstall_purges",
       "storage_usage",
       "surface_bindings",
+      "system_notices",
       "task_proposal_skips",
       "task_proposal_sources",
       "task_proposals",
