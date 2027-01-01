@@ -92,6 +92,8 @@ These columns may hold words that came from the conversation, and they stay when
 
 Text that another session had already read or been handed before the deletion stays in that session. It goes when that session is deleted too.
 
+In a 1:1 conversation, an answer to another message stays even if it quotes the deleted one. It goes when the message it answers, or the 1:1 conversation, is deleted.
+
 Rows of the audit log stay, but the file list and error text of refused pushes are cleared. Copies already exported and [copies in file storage](/run-server/self-hosting/reference/storage#감사-기록의-사본) keep what was there before.
 
 Copies that are already outside Werft are not deleted. Delete each where you need to:

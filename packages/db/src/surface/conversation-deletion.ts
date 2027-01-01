@@ -58,6 +58,7 @@ import {
 } from "./conversation-hiding.ts";
 import { dmPostsGone } from "./dm-posts.ts";
 import { keepFileOrigins } from "./file-origins.ts";
+import { forgetFilesOfPosts } from "./forgotten-file-names.ts";
 import {
   codeChannelsOf,
   type HidingPlace,
@@ -371,57 +372,20 @@ export function createPostgresConversationDeletion(
       const row = await lockedHidden(tx, workspaceId, hiddenId);
       if (row?.state !== "deleting") return;
       const place = placeOfHidden(workspaceId, row);
-      // The post first, as whoever writes both does.
-      const forgetOf = async (posts: SQL) => {
-        await tx.execute(sql`
-          UPDATE slack_post_authors p SET files = NULL
-          WHERE p.workspace_id = ${workspaceId}::uuid AND p.files IS NOT NULL
-            AND ${posts}`);
-        await tx.execute(sql`
-          DELETE FROM slack_held_files h USING slack_post_authors p
-          WHERE (h.workspace_id, h.team_id, h.channel_id, h.ts)
-              = (p.workspace_id, p.team_id, p.channel_id, p.ts)
-            AND p.workspace_id = ${workspaceId}::uuid AND ${posts}`);
-      };
-      for (const at of await codeChannelsOf(tx, place)) {
-        await forgetOf(sql`p.team_id = ${at.teamId}
-          AND p.channel_id = ${at.channelId}`);
-      }
       const topics = topicsAt(place);
       // The messages that are deleted, wherever in the channel they were
       // written: a talk's own are in no thread.
-      await forgetOf(sql`(p.team_id, p.channel_id, p.ts) IN (
-        SELECT e.team_id, e.channel_id, e.ts FROM conversation_engagements e
-          WHERE e.conversation_turn_id IN (${turnsOf(topics)})
-        UNION SELECT i.slack_team_id, i.slack_channel_id, i.slack_ts
-          FROM conversation_inputs i WHERE i.id IN (${inputsOf(topics)}))`);
-      if (place.thread === null) return;
-      const { teamId, channelId, threadTs } = place.thread;
-      const named = (sources: SQL) => sql`${sources} -> 'direct' @>
-        jsonb_build_array(jsonb_build_object('team_id', p.team_id,
-          'channel_id', p.channel_id, 'ts', p.ts))`;
-      await forgetOf(sql`p.team_id = ${teamId}
-          AND p.channel_id = ${channelId}
-          AND (p.ts = ${threadTs}
-            OR EXISTS (SELECT 1 FROM conversation_inputs i
-              WHERE i.topic_id IN (${topics}) AND i.slack_ts = p.ts)
-            OR EXISTS (SELECT 1 FROM conversation_turns ct
-              WHERE ct.topic_id IN (${topics}) AND ${named(sql`ct.sources`)})
-            OR EXISTS (SELECT 1 FROM hidden_sessions hs
-              JOIN turns t ON t.session_id = hs.session_id
-              WHERE hs.hidden_id = ${hiddenId}::uuid
-                AND ${named(sql`t.sources`)})
-              AND NOT EXISTS (SELECT 1 FROM conversation_topics tp
-                WHERE tp.workspace_id = p.workspace_id
-                  AND tp.slack_team_id = p.team_id
-                  AND tp.slack_channel_id = p.channel_id
-                  AND tp.slack_thread_ts <> ${threadTs}
-                  AND (tp.slack_thread_ts = p.ts
-                    OR EXISTS (SELECT 1 FROM conversation_inputs i
-                      WHERE i.topic_id = tp.id AND i.slack_ts = p.ts)
-                    OR EXISTS (SELECT 1 FROM conversation_turns ct
-                      WHERE ct.topic_id = tp.id
-                        AND ${named(sql`ct.sources`)}))))`);
+      await forgetFilesOfPosts(tx, workspaceId, {
+        channels: await codeChannelsOf(tx, place),
+        thread: place.thread,
+        topics,
+        hiddenId,
+        messages: sql`
+          SELECT e.team_id, e.channel_id, e.ts FROM conversation_engagements e
+            WHERE e.conversation_turn_id IN (${turnsOf(topics)})
+          UNION SELECT i.slack_team_id, i.slack_channel_id, i.slack_ts
+            FROM conversation_inputs i WHERE i.id IN (${inputsOf(topics)})`,
+      });
     });
 
   const handOver = (sessionId: string) =>

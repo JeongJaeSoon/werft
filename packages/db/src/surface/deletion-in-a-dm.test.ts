@@ -81,6 +81,31 @@ const threadUnder = async (s: Scene, ts: string) => ({
   sessionIds: [],
 });
 
+/** The card of a routine, with `word` in it, that the turn of `said` offered. */
+function routineCard(
+  s: Scene,
+  said: { topicId: string; turnId: string },
+  word: string,
+) {
+  return createPostgresRoutineCardStore(db).put({
+    act: "make",
+    workspaceId: s.workspaceId,
+    agentId: s.agentId,
+    place: { topicId: said.topicId, turnId: said.turnId },
+    words: {
+      name: "morning",
+      instructions: `do ${word}`,
+      schedule: { kind: "daily", at: "09:00" },
+      timeZone: "Asia/Tokyo",
+    },
+    target: {
+      installationId: s.installationId,
+      channelId: "C1",
+      threadTs: null,
+    },
+  } as never);
+}
+
 /** `rowsHolding`, but for the fixture's key of a start, which has its words. */
 async function wordsLeft(word: string) {
   const { "idempotency_keys.payload_hash": _, ...left } = await rowsHolding(
@@ -292,7 +317,7 @@ describe("what Werft put up in the DM itself", () => {
   const UPDATED: readonly SurfaceOutboxKind[] = ["progress", "handoff_line"];
   /** A post of `kind` with `word` in it, in no thread unless told. */
   async function post(
-    s: Scene,
+    s: Omit<Scene, "work" | "thread" | "talk">,
     kind: SurfaceOutboxKind,
     word: string,
     {
@@ -348,6 +373,41 @@ describe("what Werft put up in the DM itself", () => {
     expect(await postsWith(kept)).toBe(2);
   });
 
+  test("stays as a thread of the talk that is in no thread of Slack goes", async () => {
+    const s = await scene();
+    const kept = randomUUID();
+    const asked = await s.thread("look into this");
+    await post(s, "routine_notice", kept);
+    await deleted(await hiddenBy(db, s, s.dm.caller, asked.topicId));
+    expect(await postsWith(kept)).toBe(1);
+  });
+
+  test("goes with its talk though it was written after a thread of the talk began", async () => {
+    const s = await scene();
+    const word = randomUUID();
+    const asked = await s.thread("look into this");
+    await s.dm.mirrored(asked.messageId);
+    await post(s, "routine_notice", word);
+    await deleted(await hiddenBy(db, s, s.dm.caller, s.talk.topicId));
+    expect(await postsWith(word)).toBe(0);
+  });
+
+  test.each(["is in Slack", "is not, and Slack has the next talk"] as const)(
+    "goes with a talk written on the web alone that %s",
+    async (where) => {
+      const world = await dmTalkWorld(db);
+      const s = { ...world, dm: await world.person() };
+      const word = randomUUID();
+      const { receipt } = await s.dm.writeOnWeb("hello");
+      if (where === "is in Slack") await s.dm.mirrored(receipt.inputId);
+      await post(s, "routine_notice", word);
+      const id = await hiddenBy(db, s, s.dm.caller, receipt.topicId);
+      if (where !== "is in Slack") await s.dm.writeInSlack("a new talk");
+      await deleted(id);
+      expect(await postsWith(word)).toBe(0);
+    },
+  );
+
   test("of an earlier talk stays as a later one goes", async () => {
     const s = await scene();
     const [word, kept] = [randomUUID(), randomUUID()];
@@ -363,6 +423,7 @@ describe("what Werft put up in the DM itself", () => {
   test("once its talk was hidden is of the next one", async () => {
     const s = await scene();
     const word = randomUUID();
+    await s.thread("look into this");
     const id = await hiddenBy(db, s, s.dm.caller, s.talk.topicId);
     await post(s, "routine_notice", word);
     await deleted(id);
@@ -409,23 +470,7 @@ describe("what Werft put up in the DM itself", () => {
     const s = await scene();
     const word = randomUUID();
     const said = await s.dm.writeInSlack("every morning");
-    await createPostgresRoutineCardStore(db).put({
-      act: "make",
-      workspaceId: s.workspaceId,
-      agentId: s.agentId,
-      place: { topicId: said.topicId, turnId: said.turnId },
-      words: {
-        name: "morning",
-        instructions: `do ${word}`,
-        schedule: { kind: "daily", at: "09:00" },
-        timeZone: "Asia/Tokyo",
-      },
-      target: {
-        installationId: s.installationId,
-        channelId: "C1",
-        threadTs: null,
-      },
-    } as never);
+    await routineCard(s, said, word);
     const lookBack = randomUUID();
     await db.execute(sql`
       INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
@@ -496,6 +541,68 @@ describe("the names of files on posts", () => {
     await remove(beside);
     expect(await rowsHolding(db, word)).toEqual({});
     expect(await rowsHolding(db, kept)).toEqual(NAMED);
+  });
+
+  test("go with a thread on all that its turns and sessions were told of, but for what another thread holds", async () => {
+    const s = await scene();
+    const [word, kept] = [randomUUID(), randomUUID()];
+    const sent = async (name: string) => {
+      const ts = s.nextTs();
+      await withFiles(s, ts, name);
+      return ts;
+    };
+    const sources = (...posts: string[]) =>
+      JSON.stringify({
+        direct: posts.map((ts) => ({
+          team_id: s.dm.place.teamId,
+          channel_id: s.dm.place.channelId,
+          ts,
+        })),
+      });
+    const say = async (threadTs: string, told?: string) => {
+      const said = await s.dm.writeInSlack("look", threadTs);
+      if (told !== undefined) {
+        await db.execute(sql`
+          UPDATE conversation_turns SET sources = ${sources(told)}::jsonb
+          WHERE id = ${said.turnId}::uuid`);
+      }
+      return said;
+    };
+    const root = await sent(word);
+    const own = await sent(word);
+    const told = await sent(word);
+    const gone = await say(root, own);
+
+    const otherRoot = await sent(kept);
+    const otherTold = await sent(kept);
+    const otherInput = await sent(kept);
+    const other = await say(otherRoot, otherTold);
+    const { receipt } = await s.dm.writeOnWeb("and this");
+    await s.dm.mirrored(receipt.inputId);
+    await db.execute(sql`
+      UPDATE conversation_inputs SET slack_ts = ${otherInput},
+        topic_id = ${other.topicId}::uuid
+      WHERE id = ${receipt.inputId}::uuid`);
+    await sent(kept);
+
+    const asked = await s.thread("look into it");
+    await db.execute(sql`
+      UPDATE turns SET sources = ${sources(
+        told,
+        otherRoot,
+        otherTold,
+        otherInput,
+      )}::jsonb
+      WHERE session_id = ${asked.sessionId}::uuid`);
+    const left = async (name: string) =>
+      (await rowsHolding(db, name))["slack_post_authors.files"] ?? 0;
+    expect([await left(word), await left(kept)]).toEqual([3, 4]);
+    await remove({
+      workspaceId: s.workspaceId,
+      topicId: gone.topicId,
+      sessionIds: [asked.sessionId],
+    });
+    expect([await left(word), await left(kept)]).toEqual([0, 4]);
   });
 });
 
@@ -635,6 +742,59 @@ describe("work handed to another agent", () => {
       sessionIds: [receiver],
     });
     expect(await wordsLeft(text)).toEqual({});
+  });
+
+  test("leaves nothing its turn proposed, drafted, read or waits for once the thread is deleted", async () => {
+    const { s, said } = await handed("look", "Asked.");
+    const word = randomUUID();
+    const draft = JSON.stringify({ goal: word });
+    const turn = sql`${said.turnId}::uuid`;
+    const own = sql`gen_random_uuid(), ${s.workspaceId}::uuid, ${s.agentId}::uuid`;
+    const at = sql`${s.dm.conversationId}::uuid, ${said.topicId}::uuid, ${turn}`;
+    const later = sql`now() + interval '1 day'`;
+    const made: Record<string, SQL> = {
+      conversation_turn_repository_reads: sql`
+        (turn_id, repository, kind, path, commit_sha)
+        VALUES (${turn}, 'acme/app', 'file', ${word}, ${"a".repeat(40)})`,
+      web_task_drafts: sql`(turn_id, body, sources)
+        VALUES (${turn}, ${word}, '{}'::jsonb)`,
+      task_proposals: sql`(id, workspace_id, agent_id, conversation_id,
+          topic_id, turn_id, source_ts, draft, state, expires_at)
+        VALUES (${own}, ${at}, ${said.ts}, ${draft}::jsonb, 'open', ${later})`,
+      routine_proposals: sql`(id, workspace_id, agent_id, conversation_id,
+          topic_id, turn_id, installation_id, channel_id, draft, state,
+          expires_at)
+        VALUES (${own}, ${at}, ${s.installationId}::uuid, ${s.dm.channelId},
+          ${draft}::jsonb, 'open', ${later})`,
+      conversation_follow_ups: sql`(id, workspace_id, agent_id,
+          conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id,
+          source_ts, due_at, note, state)
+        VALUES (${own}, ${at}, 'user', ${s.dm.userId}, ${said.ts}, ${later},
+          ${word}, 'pending')`,
+      agent_waits: sql`(id, workspace_id, agent_id, topic_id, armed_turn_id,
+          source_ts, target_kind, repository_id, pull_request_number, note,
+          state, asked_by_kind, asked_by_id, expires_at)
+        VALUES (${own}, ${said.topicId}::uuid, ${turn}, ${said.ts},
+          'pr_merged', 'acme/app', 7, ${word}, 'waiting', 'user',
+          ${s.dm.userId}, ${later})`,
+    };
+    for (const [table, row] of Object.entries(made)) {
+      await db.execute(sql`INSERT INTO ${sql.identifier(table)} ${row}`);
+    }
+    await routineCard(s, said, word);
+    const withWord = async () =>
+      [
+        ...new Set(
+          Object.keys(await rowsHolding(db, word)).map(
+            (column) => column.split(".")[0],
+          ),
+        ),
+      ].sort();
+    expect(await withWord()).toEqual(
+      [...Object.keys(made), "routine_cards", "slack_outbox"].sort(),
+    );
+    await remove(await threadUnder(s, said.ts));
+    expect(await withWord()).toEqual([]);
   });
 
   test("goes with the talk it was handed on in", async () => {

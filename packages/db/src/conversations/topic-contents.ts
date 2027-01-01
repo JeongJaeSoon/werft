@@ -41,7 +41,9 @@ export const messagesGoneTo = (topics: SQL): SQL => sql`
     WHERE o.message_id = went.id AND o.moved_at IS NULL
       AND o.topic_id NOT IN (${topics})
       AND NOT EXISTS (SELECT 1 FROM hidden_conversations hc
-        WHERE ${hidesTopic} AND hc.state IN ('deleting', 'deleted')))`;
+        WHERE ${hidesTopic} AND hc.state IN ('deleting', 'deleted'))
+    -- Looked up for each message: as a join it may read every thread for each.
+    OFFSET 0)`;
 
 /** The ids of the turns that answer the messages `messages` names. */
 export const turnsAnswering = (messages: SQL): SQL =>
