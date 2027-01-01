@@ -108,6 +108,7 @@ beforeEach(async () => {
     workspaceId,
     slackAppId,
     tokenUserId: "U0MAKER",
+    tokenTeamId: null,
     created: {
       appId,
       clientId: "1.2",

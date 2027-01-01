@@ -298,6 +298,13 @@ describe("every call that shows words", () => {
     }
   });
 
+  test("leaves what signs a window's note as it is, whatever it looks like", async () => {
+    const { slack, calls } = slackThatRecords();
+    const view = { type: "modal", external_id: fakeSecret("github-pat") };
+    await slack.updateView("t", { viewId: "V1", view });
+    expect(calls[0]?.body.view).toEqual(view);
+  });
+
   test("sends nothing it could not check", async () => {
     const { slack, calls } = slackThatRecords();
     await expect(

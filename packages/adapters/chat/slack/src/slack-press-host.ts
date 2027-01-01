@@ -12,6 +12,16 @@ export type PressApp = {
   slackAppId: string;
   appId: string;
 };
+/**
+ * Opens the window a press asks for, while its trigger still can, once the
+ * bot is known to be in the press's channel; a string is why it did not.
+ */
+export type OpenWindow = (
+  agentId: string,
+  app: PressApp,
+  at: PressPlace,
+  input: { triggerId: string; view: Record<string, unknown> },
+) => Promise<{ viewId: string; botToken: string } | string>;
 export type PressPlace = {
   teamId: string;
   userId: string;

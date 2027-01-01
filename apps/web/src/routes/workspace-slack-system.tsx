@@ -50,7 +50,11 @@ import {
 import { SlackAppCheck } from "../components/slack-app-check.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useAppServices } from "../services.tsx";
-import { slackFailure } from "./agent-detail/slack/shared.ts";
+import {
+  refusedTeams,
+  slackFailure,
+  teamsOf,
+} from "./agent-detail/slack/shared.ts";
 import { sectionTarget } from "./section-target.ts";
 import type { OnOutcome } from "./workspace-settings.tsx";
 import { reasonCodeOf } from "./workspace-slack.tsx";
@@ -141,6 +145,8 @@ const LAST_KEY: Readonly<Record<LastNotice["status"], MessageKey>> = {
 
 /** Why the system app could not be made, installed or used, in its words. */
 export function slackSystemFailure(error: unknown, t: Translate): string {
+  const teams = refusedTeams(error);
+  if (teams) return t("slackSystem.teamChanged", teams);
   const reason = reasonCodeOf(error);
   const key =
     (isApiError(error) ? ERROR_KEY[error.code] : undefined) ??
@@ -168,11 +174,11 @@ export function SlackSystemSection({
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [tested, setTested] = useState<Outcome | null>(null);
   const apps = useWorkspaceSlackApps();
-  const cutShort =
-    app.data?.state !== "connected" &&
-    (apps.data?.items ?? []).some(
-      ({ slack_app }) => slack_app.kind === "link" && slack_app.uncertain,
-    );
+  const made = apps.data?.items.find(
+    ({ slack_app }) => slack_app.kind === "link",
+  )?.slack_app;
+  const cutShort = app.data?.state !== "connected" && !!made?.uncertain;
+  const change = made?.token_team_changed;
   return (
     <SettingsSection
       {...sectionTarget("slack-system")}
@@ -185,7 +191,15 @@ export function SlackSystemSection({
             {cutShort ? null : (
               <Standing app={app.data} issuerTeam={issuerTeam} />
             )}
-            <NameKeptRow app={app.data} />
+            {change ? (
+              <SettingRow
+                title={t("slack.teamChanged.title")}
+                description={t("slackSystem.teamChanged", teamsOf(change))}
+              />
+            ) : (
+              // Without a token of its own Slack workspace it keeps its name.
+              <NameKeptRow app={app.data} />
+            )}
             {app.data.state === "connected" ? (
               <ConnectedRows app={app.data} onTested={setTested} />
             ) : cutShort ? (

@@ -25,6 +25,7 @@ import {
   unplacedQuery,
 } from "./memory-files-data.ts";
 import { slackAppQuery, slackKey } from "./slack/queries.ts";
+import { teamsOf } from "./slack/shared.ts";
 
 /** Last on the general page, for whoever manages the agent. */
 export function AgentDangerZone({
@@ -179,6 +180,14 @@ export function AgentDangerZone({
               <FieldDescription>
                 {t("agent.deleteSlackAppHint")}
               </FieldDescription>
+              {deletableApp.token_team_changed ? (
+                <FieldDescription>
+                  {t(
+                    "slack.teamChanged.delete",
+                    teamsOf(deletableApp.token_team_changed),
+                  )}
+                </FieldDescription>
+              ) : null}
             </FieldContent>
           </Field>
         ) : null}

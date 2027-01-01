@@ -19,7 +19,7 @@ export const slackInstallApi = defineApi({
     params: agentIdParamsSchema,
     tag: "Agents",
     summary: "Get a single-use link that installs the agent's Slack app",
-    description: `Returns Slack's consent URL for the agent's app with a new OAuth \`state\`, valid ${SLACK_INSTALL_STATE_TTL_SECONDS / 60} minutes; every call makes another. The state is bound to the caller, the workspace, the agent and the app, and only that caller can complete it (\`POST /v1/slack/install/complete\`). The app must be \`created\`: none answers 404, one still being created 409 SLACK_APP_CREATING, one being deleted 409 REVISION_CONFLICT. When the config token belongs to the Slack user who made the app, Slack is first asked whether the app still exists (\`apps.manifest.export\`): when Slack says it does not, the answer is 409 SLACK_APP_GONE; when the check fails any other way, or the token is another Slack user's (GET warns with \`config_token_issuer_changed\`), the link is made anyway. The Slack team it must be installed in is the one the workspace's App Configuration Token belongs to (409 CONFIG_TOKEN_INVALID when none is set). Owners and the agent's managers from a signed-in console; API keys are refused.`,
+    description: `Returns Slack's consent URL for the agent's app with a new OAuth \`state\`, valid ${SLACK_INSTALL_STATE_TTL_SECONDS / 60} minutes; every call makes another. The state is bound to the caller, the workspace, the agent and the app, and only that caller can complete it (\`POST /v1/slack/install/complete\`). The app must be \`created\`: none answers 404, one still being created 409 SLACK_APP_CREATING, one being deleted 409 REVISION_CONFLICT. When the config token belongs to the Slack user who made the app, Slack is first asked whether the app still exists (\`apps.manifest.export\`): when Slack says it does not, the answer is 409 SLACK_APP_GONE; when the check fails any other way, or the token is another Slack user's (GET warns with \`config_token_issuer_changed\`), the link is made anyway. The Slack team it must be installed in is the one the workspace's App Configuration Token belongs to (409 CONFIG_TOKEN_INVALID when none is set). An app made in another Slack workspace than that is refused before Slack is asked anything: 409 SLACK_INSTALL_REJECTED with \`error.details.reason_code\` \`token_team_changed\`, \`made_in_team_id\` and \`token_team_id\`. Owners and the agent's managers from a signed-in console; API keys are refused.`,
     auth: "session",
     success: {
       status: 200,
@@ -35,12 +35,15 @@ export const slackInstallApi = defineApi({
       409: [
         "SLACK_APP_CREATING",
         "SLACK_APP_GONE",
+        "SLACK_INSTALL_REJECTED",
         "REVISION_CONFLICT",
         "CONFIG_TOKEN_INVALID",
       ],
     },
     errorNotes: {
       REVISION_CONFLICT: "Here: the agent's app is being deleted.",
+      SLACK_INSTALL_REJECTED:
+        "Here: the app was made in another Slack workspace than the config token is of.",
     },
     idempotent: false,
   },

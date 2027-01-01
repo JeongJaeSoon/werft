@@ -1,4 +1,4 @@
-import { isChannelThread } from "@werft-ai/contracts";
+import { isChannelThread, type SlackUser } from "@werft-ai/contracts";
 import {
   type BoundReplyStore,
   endsAsking,
@@ -32,6 +32,34 @@ export async function slackNamedAccount(
   const user = await slack.userInfo(botToken, slackUserId);
   if (user.is_bot !== true) return "person";
   return user.deleted === true ? "gone" : "bot";
+}
+
+/**
+ * The account a post came from; null when nothing starts from what it posts.
+ * Slack still lists a deactivated account, and nobody is there to be told of a
+ * task it left. A bot that posts as a user does, with no `bot_id`, is no person
+ * either. `unconfirmed` tells a person whom Slack did not say anything about.
+ */
+export async function writerOf(
+  deps: {
+    slack: Pick<SlackBotApi, "userInfo">;
+    logger: Pick<SlackInboxLogger, "info">;
+  },
+  botToken: string,
+  slackUserId: string,
+  fromBot: boolean,
+  ids: Parameters<SlackInboxLogger["info"]>[1],
+  unconfirmed: () => Promise<void>,
+): Promise<SlackUser | null> {
+  const user = await deps.slack
+    .userInfo(botToken, slackUserId)
+    .catch(async (error: unknown) => {
+      if (!fromBot) await unconfirmed();
+      throw error;
+    });
+  if (user.deleted !== true && fromBot === (user.is_bot === true)) return user;
+  deps.logger.info("Slack account is gone or not as it posts; ignored", ids);
+  return null;
 }
 
 /** How far back the message right before a reply is looked for. */

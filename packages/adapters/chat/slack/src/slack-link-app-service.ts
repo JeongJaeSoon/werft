@@ -25,7 +25,7 @@ import {
   slackAppView,
 } from "./slack-app-service.ts";
 import { SlackApiError, type SlackConfigApi } from "./slack-config-api.ts";
-import type { SlackConfigTokens } from "./slack-config-token.ts";
+import { type SlackConfigTokens, tokenTeamOf } from "./slack-config-token.ts";
 import {
   buildLinkAppManifest,
   slackLinkRedirectUrl,
@@ -225,6 +225,7 @@ export function createSlackLinkAppService(deps: {
           slackAppId: begun.app.id,
           created: made.app,
           tokenUserId: made.tokenUserId,
+          tokenTeamId: await tokenTeamOf(tokens, workspaceId, made.tokenUserId),
         },
       );
       if (record === null) throw answerLost();
