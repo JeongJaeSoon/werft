@@ -18,6 +18,10 @@ RUN --mount=type=bind,source=apps,target=/src/apps \
     --mount=type=bind,source=packages,target=/src/packages \
   cd /src && find apps packages -name package.json -exec cp --parents '{}' /app/ \;
 
+# What the console checks answers with, made from the API's definitions.
+FROM deps AS api-schemas
+RUN bun apps/control-host/scripts/generate-openapi.ts
+
 FROM ${BUN_IMAGE} AS web
 WORKDIR /app
 COPY --from=manifests /app/ ./
@@ -25,6 +29,7 @@ RUN --mount=type=bind,source=scripts/bun-install.sh,target=/tmp/bun-install.sh \
   sh /tmp/bun-install.sh --frozen-lockfile --filter ./apps/web
 COPY apps/web ./apps/web
 COPY packages ./packages
+COPY --from=api-schemas /app/packages/core/src/schemas/responses.gen.ts ./packages/core/src/schemas/
 COPY assets/branding/favicon ./assets/branding/favicon
 RUN bun run --cwd apps/web build \
   && test -f apps/web/dist/index.html \

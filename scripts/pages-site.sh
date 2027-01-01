@@ -39,6 +39,6 @@ fi
 
 mkdir -p "$site/api"
 cp docs/api/index.html docs/api/scalar.js "$site/api/"
-# The committed spec is indented for review; the published one need not be.
+# The spec in the checkout is indented to be read; the published one need not be.
 jq -c . docs/openapi.json > "$site/api/openapi.json"
 ls "$site" "$site/api"

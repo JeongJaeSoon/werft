@@ -44,6 +44,7 @@ shared:
   - packages/system/
   - packages/testkit/
   - packages/ui/
+  - scripts/generate-api.ts
   - tests/support/
 # `always_with` groups name test files a change under any `when` prefix runs
 # whatever it reaches (select-observe.ts newList, integration-jobs.ts
@@ -792,11 +793,12 @@ domains:
       tests/module-load.part-2.test.ts: 90
       tests/architecture.test.ts: 71
     paths:
+      - apps/control-host/src/api/definitions/
       - apps/control-host/src/api/openapi.test.ts
-      - packages/client/src/schema.gen.test.ts
       - packages/core/src/bundle-budget.test.ts
       - tests/a0-deferred-paths.
       - tests/a2-fragments.
+      - tests/api-changes.
       - tests/agent-cost-window.
       - tests/agent-face.
       - tests/agent-told-names.
@@ -829,6 +831,7 @@ domains:
       - tests/egress-ca-sealed-key-readers.
       - tests/env-names.
       - tests/error-output.
+      - tests/generate-api.
       - tests/github-agent-docs.
       - tests/github-merge-words.
       - tests/github-writes.

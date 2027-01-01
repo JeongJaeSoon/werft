@@ -217,7 +217,7 @@ function kindMentionAllowed(hit: string): boolean {
     // The RUNTIME_KIND_VALUES entry, where the value is defined.
     (path === "packages/contracts/src/shared/runtime-kind.ts" &&
       text.join(":") === '  "claude_agent_sdk",') ||
-    path === "apps/control-host/src/api/openapi.ts" ||
+    path.startsWith("apps/control-host/src/api/definitions/") ||
     path === "packages/client/src/schema.gen.ts" ||
     /\.test\.tsx?$/.test(path) ||
     /\/(test-support|fixtures)\//.test(path) ||
@@ -259,7 +259,7 @@ function engineShapeReadAllowed(hit: string): boolean {
     // The public schema describes the engine fields as opaque.
     (path === "packages/contracts/src/api/event.ts" &&
       text === "      native_type: opaque(z.unknown().optional()),") ||
-    path === "apps/control-host/src/api/openapi.ts" ||
+    path.startsWith("apps/control-host/src/api/definitions/") ||
     path === "packages/client/src/schema.gen.ts" ||
     // Tests feed stored v1 events to prove they still read.
     /\.test\.tsx?$/.test(path) ||
@@ -3130,7 +3130,7 @@ async function productLineCounts(): Promise<Record<string, number>> {
     if (basename(directory) === "testkit") continue;
     for (const file of await sourceFiles(join(directory, "src"))) {
       const path = slashed(relative(root, file));
-      if (/\.gen\.tsx?$|(^|\/)testing\/|\/openapi\.ts$/.test(path)) continue;
+      if (/\.gen\.tsx?$|(^|\/)testing\//.test(path)) continue;
       lines[path] = lineCount(await readFile(file, "utf8"));
     }
   }

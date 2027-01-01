@@ -21,3 +21,18 @@
 - PR 본문에 그 기계의 전이 표를 적습니다: 지금 상태 → 다음 상태, 조건, 누가 일으키는지.
 - 허용하는 전이마다 성공 시험을, 막을 전이마다 거절 시험을 하나씩 둡니다.
 - 지켜야 할 성질(예: rollout `on`은 `shadow`에서만 감)을 적고 시험으로 고정합니다.
+
+## API
+
+API 하나의 이름, 경로, 요청과 응답, 오류, 설명은 `apps/control-host/src/api/definitions/`의 기능 파일 한 곳에 적습니다. 서버의 검사, 공개 API 문서, 웹의 타입이 모두 여기서 나옵니다.
+
+API를 하나 더할 때 고치는 파일은 셋입니다.
+
+1. `packages/contracts/src/`의 기능 파일: 요청과 응답의 Zod 스키마
+2. `apps/control-host/src/api/definitions/`의 기능 파일: 정의. 기능 파일을 새로 만들 때만 `definitions/index.ts`에 한 줄을 더합니다.
+3. `apps/control-host/src/api/routes/`의 같은 경로 파일: `serve(router, <기능>Api, { … })`에 처리 함수
+
+- 처리 함수는 확인이 끝난 `params`, `query`, `body`를 받고 응답 값을 돌려줍니다. 정의와 이름, 타입, 상태 코드가 다르면 타입 검사가 실패합니다.
+- 파일 내려받기, 올리기, 스트리밍은 `apiRoute`로 씁니다. 그 밖에 `apiRoute`를 쓰는 옛 API는 `old-routes.ts`에 있고, 이 목록은 줄기만 합니다. 처리 함수를 `serve`로 옮기면 목록에서 뺍니다.
+- `docs/openapi.json`, `packages/client/src/schema.gen.ts`, `packages/core/src/schemas/responses.gen.ts`는 정의에서 만들고 저장소에 넣지 않습니다. 설치, 타입 검사, 시험, 개발 서버가 필요할 때 만듭니다. 직접 만들려면 `bun run api:generate`를 돌립니다.
+- PR이 API를 바꾸면 `check (static)`의 알림과 run 요약에 더한 것, 바뀐 것, 뺀 것과 부르는 쪽이 깨질 수 있는 변화가 나옵니다.
