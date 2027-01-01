@@ -3,33 +3,44 @@ import { join } from "node:path";
 
 const SCENE = "tests/support/memory-grows.scene.ts";
 
-test.each([
-  ["in a test", ""],
-  ["while the file loads", "1"],
-])(
-  "a run that takes memory without end %s, never yielding, fails and names its file",
-  async (_, loading) => {
-    const run = Bun.spawn([process.execPath, "test", `./${SCENE}`], {
-      cwd: join(import.meta.dir, ".."),
-      env: {
-        ...process.env,
-        TEST_MEMORY_LIMIT_MB: "1024",
-        GROW_WHILE_LOADING: loading,
+test.each(["in a test", "while loading", "behind a full pipe"])(
+  "a run that takes memory without end %s, never yielding, is ended and names its file",
+  async (grow) => {
+    // The shell's pipe, whose reader starts late: a stream of this process
+    // would be read right away, and the pipe never full.
+    const run = Bun.spawn(
+      [
+        "sh",
+        "-c",
+        `{ "$1" test "./$2" 2>&1 >/dev/null; echo "exit=$?" >&3; } 3>&2 | { sleep "$3"; cat; }`,
+        "sh",
+        process.execPath,
+        SCENE,
+        grow === "behind a full pipe" ? "3" : "0",
+      ],
+      {
+        cwd: join(import.meta.dir, ".."),
+        env: { ...process.env, TEST_MEMORY_LIMIT_MB: "600", GROW: grow },
+        stdout: "pipe",
+        stderr: "pipe",
       },
-      stdout: "ignore",
-      stderr: "pipe",
-    });
-    const [code, output] = await Promise.all([
-      run.exited,
+    );
+    const [output, ended] = await Promise.all([
+      new Response(run.stdout).text(),
       new Response(run.stderr).text(),
     ]);
-    expect(output).toMatch(
-      new RegExp(
-        `^${SCENE}: stopped, the test process held \\d+ MB of memory, more than the 1024 MB limit`,
-        "m",
+    expect(
+      output
+        .split("\n")
+        .filter((line) => /stopped, the test|still running/.test(line)),
+    ).toEqual([
+      expect.stringMatching(
+        new RegExp(
+          `^${SCENE}: stopped, the test process held \\d+ MB of memory, more than the 600 MB limit`,
+        ),
       ),
-    );
-    expect(code).not.toBe(0);
+    ]);
+    expect(ended).toContain("exit=137");
   },
   30_000,
 );
