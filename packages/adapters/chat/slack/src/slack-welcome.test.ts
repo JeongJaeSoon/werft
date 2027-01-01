@@ -115,9 +115,10 @@ function world(
         expected !== undefined &&
         (held?.state !== expected?.state || held?.error !== expected?.error)
       ) {
-        return;
+        return held;
       }
       if (row) row.membership = membership;
+      return row ? membership : null;
     },
   };
   const approved = new Set<string>();

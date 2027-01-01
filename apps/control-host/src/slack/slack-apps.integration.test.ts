@@ -1116,6 +1116,7 @@ integration("Slack apps and the config token on PostgreSQL", () => {
         slackAppId: begun.app.id,
         created,
         tokenUserId: "U0ISSUER",
+        tokenTeamId: null,
       });
       expect(await store().linkAppClient(workspaceId)).toMatchObject({
         app: { id: begun.app.id, kind: "link", clientId: "1000.9" },

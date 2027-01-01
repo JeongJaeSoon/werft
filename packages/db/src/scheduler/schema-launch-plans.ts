@@ -73,6 +73,8 @@ export const launchPlans = pgTable(
       .$type<RepositoryEnvironment["tools"]>()
       .notNull()
       .default({}),
+    // Written by earlier versions, which installed no tool: a worker now tells
+    // what came of each.
     toolDeviation: text("tool_deviation"),
     // No foreign key: the launch row goes with the session's purge, and the
     // plan stays.

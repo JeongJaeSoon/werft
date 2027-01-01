@@ -238,6 +238,7 @@ function joinSubject(slack: Slack): ChannelJoinSubject {
       bindings: {
         setMembership: async (bindingId, membership) => {
           recorded.push({ bindingId, membership });
+          return membership;
         },
         botRemovedFrom: async () => false,
         lastLeaveNoted: async () => null,

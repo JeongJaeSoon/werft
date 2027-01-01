@@ -1,8 +1,9 @@
 import type { LostBranches, StashLeftOut } from "@werft-ai/contracts";
 import type { ReplacedWorkspace } from "./replaced-workspace.ts";
+import { repositoryWord } from "./repository-word.ts";
 
 /**
- * The line a restored session's first input starts with: the engine finds
+ * The notice a restored session's first input goes with: the engine finds
  * these paths gone and nothing else tells it why. Its names are those the
  * restore read back, which only take a shape that may be shown.
  */
@@ -69,7 +70,7 @@ export function replacedBaseInputLine(replaced: ReplacedWorkspace): string {
   const listed = (label: string, values: readonly string[]) => {
     const named = values
       .slice(0, 20)
-      .map((value) => (value.length > 200 ? `${value.slice(0, 200)}…` : value));
+      .map((value) => repositoryWord(value, 200));
     const more = values.length - named.length;
     return values.length === 0
       ? []

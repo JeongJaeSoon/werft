@@ -34,6 +34,8 @@ export type SurfaceAppRecord = {
   clientId: string | null;
   redirectUrl: string;
   createdByTokenUser: string | null;
+  /** The team of the token that made the app; null when not known. */
+  createdInTeam?: string | null;
   createdAt: Date;
   updatedAt: Date;
   events?: GetSlackAppResponse["events"];
@@ -286,6 +288,8 @@ export interface SurfaceAppStore extends SurfaceAppCleanupStore {
     slackAppId: string;
     created: CreatedSurfaceApp;
     tokenUserId: string;
+    /** The team that token is of; null when it was replaced meanwhile. */
+    tokenTeamId: string | null;
   }): Promise<SurfaceAppRecord>;
   /**
    * In one transaction: reads the actor's right again under lock, seals the

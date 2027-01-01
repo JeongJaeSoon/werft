@@ -106,6 +106,9 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "repository_environment",
   "repository_attachment_config",
   "repository_docker_no_recipient",
+  // Written by a worker: what came of the tool versions the repository's files
+  // ask for (ToolOutcome), when one was installed or could not be had.
+  "tool_versions",
   "isolation_lowered",
   "worker_image_replaced",
   // Stored as `agent_release_changed`, which a running server of an earlier

@@ -96,7 +96,6 @@ test("a plan keeps the revisions, sources and first tool version, without comman
   );
   expect(plan.dockerDeviation).toBe("docker_unavailable");
   expect(plan.tools).toEqual({ node: "22" });
-  expect(plan.toolDeviation).toBe("tool_image_unavailable");
   expect(plan.conflicts).toHaveLength(1);
   expect(plan.repositoryConfigs).toEqual([
     {
@@ -127,6 +126,5 @@ test("a plan keeps the revisions, sources and first tool version, without comman
     docker: false,
     dockerRequested: false,
     tools: {},
-    toolDeviation: null,
   });
 });

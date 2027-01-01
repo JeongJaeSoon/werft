@@ -1100,6 +1100,62 @@ describe("presentTurnEvent", () => {
     });
   });
 
+  test("the repository's tool versions say what runs, and why where it is the image's", () => {
+    const of = { tool: "node", file: ".nvmrc", asked: "22" };
+    const kept = { ...of, kind: "kept", because: "too_new" };
+    const shown = (...outcomes: unknown[]) =>
+      presentTurnEvent({
+        event: "system",
+        data: { type: "system", subtype: "tool_versions", outcomes },
+      }).summary;
+    expect(
+      shown(
+        { ...of, kind: "used", version: "22.20.0", from: "installed" },
+        { ...kept, version: "26.15.1" },
+        { ...kept, version: null },
+        { ...of, kind: "skipped", because: "not_listed" },
+      ),
+    ).toEqual([
+      {
+        key: "session.event.toolUsed",
+        params: { tool: "node", version: "22.20.0", file: ".nvmrc" },
+      },
+      {
+        key: "session.event.toolKept.too_new",
+        params: { name: "node 22", file: ".nvmrc" },
+      },
+      {
+        key: "session.event.toolImageRuns",
+        params: { tool: "node", version: "26.15.1" },
+      },
+      {
+        key: "session.event.toolKept.too_new",
+        params: { name: "node 22", file: ".nvmrc" },
+      },
+      { key: "session.event.toolNone", params: { tool: "node" } },
+      {
+        key: "session.event.toolSkipped.not_listed",
+        params: { name: "node 22", file: ".nvmrc" },
+      },
+    ]);
+    const skipped = { ...of, kind: "skipped", because: "not_listed" };
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: {
+          type: "system",
+          subtype: "tool_versions",
+          outcomes: [skipped],
+          more: 3,
+        },
+      }).summary.at(-1),
+    ).toEqual({ key: "session.event.toolMore", params: { count: "3" } });
+    // A worker ahead of this reader may give a reason it has no words for.
+    expect(
+      shown({ ...kept, version: null, because: "later" }, null, "x"),
+    ).toEqual([{ text: "tool_versions" }]);
+  });
+
   test("a session lowered from the highest level to standard says so without naming a runtime", () => {
     const lowered = {
       type: "system",

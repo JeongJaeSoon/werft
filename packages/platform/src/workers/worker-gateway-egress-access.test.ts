@@ -13,7 +13,7 @@ import type {
 } from "../github/ports/github-packages.ts";
 import { testCatalog } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
-import { PUBLIC_PACKAGE_REGISTRIES } from "./package-registries.ts";
+import { PUBLIC_ROUTE_ORIGINS } from "./package-registries.ts";
 import type { WorkerUnitOfWork } from "./ports/worker-unit-of-work.ts";
 import { createWorkerGateway, type PackagesSwitch } from "./worker-gateway.ts";
 import type { EgressAccess } from "./worker-gateway-egress-record.ts";
@@ -285,17 +285,28 @@ describe("a repository's grant and the access log", () => {
 });
 
 describe("a public registry's grant and the access log", () => {
-  const REGISTRIES = Object.keys(PUBLIC_PACKAGE_REGISTRIES) as Array<
-    keyof typeof PUBLIC_PACKAGE_REGISTRIES
+  const REGISTRIES = Object.keys(PUBLIC_ROUTE_ORIGINS) as Array<
+    keyof typeof PUBLIC_ROUTE_ORIGINS
   >;
 
+  test("[보안] the tools' origins are granted to no proxy that would relay any path there", async () => {
+    const { instance, rows } = gateway("packages");
+    for (const registry of ["tools-node", "tools-github"] as const) {
+      await expect(
+        instance.authorizePackagesEgress({ token: "wek", registry }),
+      ).rejects.toMatchObject({ status: 403 });
+    }
+    expect(rows).toEqual([]);
+  });
+
   test("each registry writes its row before the grant, under its own name", async () => {
-    expect(REGISTRIES).toHaveLength(9);
+    expect(REGISTRIES).toHaveLength(11);
     const { instance, rows } = gateway("packages");
     for (const registry of REGISTRIES) {
       const grant = await instance.authorizePackagesEgress({
         token: "wek",
         registry,
+        toolFiles: true,
         path: "/left-pad/-/left-pad-1.3.0.tgz?token=secret-query",
       });
       expect(grant.counted).toEqual({ route: "packages", route_ref: registry });
@@ -305,7 +316,7 @@ describe("a public registry's grant and the access log", () => {
         attemptId: ATTEMPT,
         route: "packages",
         routeRef: registry,
-        host: new URL(PUBLIC_PACKAGE_REGISTRIES[registry]).hostname,
+        host: new URL(PUBLIC_ROUTE_ORIGINS[registry]).hostname,
         port: 443,
         network: "public",
       })),
@@ -320,6 +331,7 @@ describe("a public registry's grant and the access log", () => {
           gateway("packages", { record }).instance.authorizePackagesEgress({
             token: "wek",
             registry,
+            toolFiles: true,
           }),
         ),
       ]).toEqual([
@@ -340,7 +352,11 @@ describe("a public registry's grant and the access log", () => {
           throw unwritten;
         },
       })
-        .instance.authorizePackagesEgress({ token: "wek", registry })
+        .instance.authorizePackagesEgress({
+          token: "wek",
+          registry,
+          toolFiles: true,
+        })
         .catch((error: unknown) => error);
       expect(refused).toBe(unwritten);
     }

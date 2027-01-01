@@ -38,7 +38,7 @@ outcome: "入力形式と範囲と反映タイミングを調べる"
 | `GITHUB_PACKAGES_API_URL` | `https://api.github.com` | `http(s)` URL | GitHub Packages token スコープ確認先（`GET /user`） |
 | `GITHUB_PACKAGES_NPM_URL` | `https://npm.pkg.github.com` | `http(s)` URL | `github-npm` route の upstream |
 | `GITHUB_PACKAGES_RUBYGEMS_URL` | `https://rubygems.pkg.github.com` | `http(s)` URL | `github-rubygems` route の upstream |
-| `PACKAGE_ADVISORIES_URL` | Werft リポジトリの `package-security-data` ブランチにあるファイル | `https` URL | 悪意があると知られているパッケージの一覧を取得するアドレス。そのファイルをそのまま置く社内のアドレスに変えるときに使う。空なら既定値で、オフにする値はない（[悪意があると知られているバージョン](/agents/web-reading#malicious-packages)） |
+| `PACKAGE_ADVISORIES_URL` | Werft リポジトリの `package-security-data` ブランチにあるファイル | `https` URL | 悪意があると知られているパッケージの一覧を取得するアドレス。そのファイルをそのまま置く社内のアドレスに変えるときに使う。ツールバージョンの一覧は同じフォルダーの `tool-versions-v1.gz` から取得するので、`tool-version-data` ブランチのそのファイルも並べて置く。空なら既定値で、オフにする値はない（[悪意があると知られているバージョン](/agents/web-reading#malicious-packages)） |
 
 - **前段に proxy があれば `CLIENT_IP_HEADER` を決める**: ソケットの相手がプライベートアドレスか loopback だと、ネットワークごとのログイン制限を飛ばします。ヘッダーに値が複数あれば、末尾の項目だけを信頼します。
 - **GitHub Packages のアドレス**: `GITHUB_PACKAGES_API_URL` を自分で決めると、プライベートアドレスと `http` も使えます。メタデータのアドレス、link-local のアドレス、リダイレクトは拒否します。

@@ -35,6 +35,7 @@ import {
   proxyKeepsTo,
   REGISTERED_REDIRECTS,
   REGISTERED_UPSTREAM_ROUTES,
+  TOOL_FILES,
   TOOL_INPUT,
 } from "./headers.ts";
 import { problem, readAtMost, undecided } from "./http.ts";
@@ -538,6 +539,7 @@ export function createEgressAuthorizer(
               .authorizePackagesEgress({
                 ...body,
                 exchangeId: exchangeIdOf(request),
+                toolFiles: proxyKeepsTo(request, TOOL_FILES),
                 registeredPublicDeny: proxyKeepsTo(
                   request,
                   "registered-public-deny",

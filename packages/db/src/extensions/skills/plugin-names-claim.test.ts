@@ -320,6 +320,31 @@ describe("a plugin name two repositories give the engine alike", () => {
     expect(claimed.runtime_config.extensions).toEqual([
       { name: "x:x", digest: a.digest, scope: "workspace" },
     ]);
+    expect(claimed).not.toHaveProperty("registered_skills");
+  }, 60_000);
+
+  test("a claim names the folder of a catalog repository a skill was registered from, by the id GitHub gave it", async () => {
+    await db.insert(schema.catalogRepositories).values(
+      [22, null].map((githubRepositoryId, at) => ({
+        id: `held-${at}`,
+        githubRepositoryId,
+        // Renamed since: the skill was registered under another name.
+        owner: "acme",
+        name: `renamed-${at}`,
+        url: `https://github.com/acme/renamed-${at}.git`,
+        branch: "main",
+        source: "seed",
+      })),
+    );
+    const { workspaceId } = await workspace();
+    const inCatalog = await version(workspaceId, "x:x", "x", 22);
+    const elsewhere = await version(workspaceId, "y:x", "x", 11);
+    const pins = [inCatalog, elsewhere];
+    const { sessionId } = await created(pins, [22, 11]);
+    const claimed = await claim(await launchSession(db, { sessionId }), BOTH);
+    expect(claimed.registered_skills).toEqual([
+      { repository_id: "held-0", path: "x" },
+    ]);
   }, 60_000);
 
   test("a claim fails closed, naming the bundle and binding nothing, when either pinned version has no row", async () => {

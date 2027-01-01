@@ -45,6 +45,8 @@ type Scene = {
   dm?: true;
   /** The thread's session is still being opened by another message. */
   opening?: true;
+  /** The thread's work was bound to it by this very reply. */
+  bound?: true;
   thread?: SlackThreadMessage[] | "refused";
 };
 
@@ -53,8 +55,11 @@ async function reply(text: string, scene: Scene = {}) {
   const sent: string[] = [];
   const held: Record<string, unknown>[] = [];
   const memory = createMemorySlackNoticeSink();
-  const found =
-    scene.opening === true ? { ...link, sessionId: null } : { ...link };
+  const found = {
+    ...link,
+    ...(scene.opening && { sessionId: null }),
+    ...(scene.bound && { openedByTs: "2.0" }),
+  };
   const router = createThreadSessionRouter({
     links: {
       find: async () => found,
@@ -405,6 +410,16 @@ describe("whom a reply calls is read the same wherever it is read", () => {
     const { sent } = await reply(OTHERS, { rollout: "off", dm: true });
     expect(sent).toEqual([OTHERS]);
   });
+});
+
+test("the post that bound work to its thread, received again, starts and sends nothing", async () => {
+  for (const dm of [{ dm: true }, {}] as const) {
+    expect((await reply("go on", { rollout: "off", ...dm })).sent).toEqual([
+      "go on",
+    ]);
+    const again = await reply("go on", { rollout: "off", bound: true, ...dm });
+    expect(again.sent).toEqual([]);
+  }
 });
 
 test("while the thread's session is opened, a reply waits, one that calls another agent alone does not", async () => {

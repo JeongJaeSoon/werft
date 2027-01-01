@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { createHmac } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import {
   type LookBackStopResult,
   type PendingQuestion,
@@ -29,11 +29,13 @@ import {
   type LinkedSubject,
   type McpAccountAskForPress,
   type RoutineProposalStartResult,
+  SecretKey,
   SessionServiceError,
   type SurfaceCardClaim,
   type SurfacePostedCardKey,
   type SurfaceProgressLink,
   type SurfacePromptCard,
+  viewNoteSeals,
 } from "@werft-ai/platform";
 import type { AddressAsker } from "./slack-address-ask.ts";
 import type { DockerBlocker } from "./slack-docker-block.ts";
@@ -50,6 +52,7 @@ import { slackRoutineRunBlocks } from "./slack-routine-notice.ts";
 import { slackRoutineProposalMessage } from "./slack-routine-proposal.ts";
 import type { startFreshPressNotice } from "./slack-stopped-work.ts";
 import { slackTaskProposalMessage } from "./slack-task-proposal.ts";
+import { SLACK_VIEW_UNREADABLE } from "./slack-view-note.ts";
 import { openSlackEventsGate } from "./testing/slack-fakes.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
@@ -90,6 +93,10 @@ const question: PendingQuestion = {
 };
 
 type Call = { method: string; args: unknown[] };
+
+const viewSeals = viewNoteSeals(
+  SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+);
 
 let calls: Call[];
 let role: WorkspaceRole;
@@ -583,6 +590,7 @@ function deps(): SlackInteractionDeps {
       move: async () => "refused",
       redraw: record("home_redraw") as never,
     },
+    viewSeals,
     asked: async (request) => {
       calls.push({ method: "asked", args: [request] });
       return homeAsks;
@@ -676,6 +684,33 @@ function form(payload: unknown) {
   return `payload=${encodeURIComponent(JSON.stringify(payload))}`;
 }
 
+type Window = {
+  callback_id: string;
+  private_metadata: string;
+  external_id?: string;
+};
+
+/** A submit of a window as the service fills it: its note signed for `id`. */
+async function submission(view: Window & { state: unknown }, id = "V1") {
+  const at = { viewId: id, callbackId: view.callback_id };
+  return form({
+    type: "view_submission",
+    api_app_id: APP,
+    team: { id: TEAM },
+    user: { id: LINKED },
+    trigger_id: "trigger-1",
+    view: {
+      ...view,
+      id,
+      external_id: await viewSeals.seal(at, view.private_metadata),
+    },
+  });
+}
+
+/** What a filled window notes. */
+const noteOf = ({ private_metadata: note }: { private_metadata: string }) =>
+  JSON.parse(note);
+
 const asked = slackPromptMessage(
   {
     kind: "permission",
@@ -713,11 +748,16 @@ async function drain() {
 }
 
 // What Slack is answered, with the result of the work run after it.
-async function send(body: string, headers = signed(body), agentId = AGENT) {
+async function send(
+  sent: string | Promise<string>,
+  headers?: ReturnType<typeof signed>,
+  agentId = AGENT,
+) {
+  const body = await sent;
   const outcome = await createSlackInteractionService(deps()).receive({
     agentId,
     rawBody: new TextEncoder().encode(body),
-    ...headers,
+    ...(headers ?? signed(body)),
   });
   await drain();
   return outcome.kind === "ok" && outcome.result === "accepted"
@@ -1342,7 +1382,7 @@ describe("Slack interactions", () => {
     };
     expect(filled.viewId).toBe("V1");
     expect(filled.view.callback_id).toBe(SLACK_QUESTION_VIEW_CALLBACK);
-    expect(JSON.parse(filled.view.private_metadata)).toEqual({
+    expect(noteOf(filled.view)).toEqual({
       s: SESSION,
       r: "q_1",
       c: CHANNEL,
@@ -1435,39 +1475,26 @@ describe("Slack interactions", () => {
     values: Record<string, Record<string, unknown>>,
     metadata: { c?: string } = {},
   ) =>
-    form({
-      type: "view_submission",
-      api_app_id: APP,
-      team: { id: TEAM },
-      user: { id: LINKED },
-      view: {
-        callback_id: SLACK_QUESTION_VIEW_CALLBACK,
-        private_metadata: JSON.stringify({
-          s: SESSION,
-          r: "q_1",
-          c: CHANNEL,
-          m: CARD_TS,
-          t: THREAD_TS,
-          ...metadata,
-        }),
-        state: { values },
-      },
+    submission({
+      callback_id: SLACK_QUESTION_VIEW_CALLBACK,
+      private_metadata: JSON.stringify({
+        s: SESSION,
+        r: "q_1",
+        c: CHANNEL,
+        m: CARD_TS,
+        t: THREAD_TS,
+        ...metadata,
+      }),
+      state: { values },
     });
 
   test("the window that asks before an account is unlinked closes at once, and unlinks it", async () => {
     const account = crypto.randomUUID();
     const result = await send(
-      form({
-        type: "view_submission",
-        api_app_id: APP,
-        team: { id: TEAM },
-        user: { id: LINKED },
-        trigger_id: "trigger-1",
-        view: {
-          callback_id: "home.unlink",
-          private_metadata: JSON.stringify({ p: "slack", a: account }),
-          state: { values: {} },
-        },
+      submission({
+        callback_id: "home.unlink",
+        private_metadata: JSON.stringify({ p: "slack", a: account }),
+        state: { values: {} },
       }),
     );
     expect(result).toMatchObject({ body: { response_action: "clear" } });
@@ -1647,7 +1674,7 @@ describe("Slack interactions", () => {
       ...deps(),
       submitDeadlineMs: 5,
     });
-    const body = submit({ "q0.text": { v: { value: "MySQL" } } });
+    const body = await submit({ "q0.text": { v: { value: "MySQL" } } });
     const outcome = await service.receive({
       agentId: AGENT,
       rawBody: new TextEncoder().encode(body),
@@ -1689,24 +1716,18 @@ describe("Slack interactions", () => {
     test("a note modal still open submits nothing and closes", async () => {
       listed = [{ request_id: "toolu_1", kind: "permission", tool: "Bash" }];
       const result = await send(
-        form({
-          type: "view_submission",
-          api_app_id: APP,
-          team: { id: TEAM },
-          user: { id: LINKED },
-          view: {
-            callback_id: SLACK_NOTE_VIEW_CALLBACK,
-            private_metadata: JSON.stringify({
-              s: SESSION,
-              r: "toolu_1",
-              c: CHANNEL,
-              m: CARD_TS,
-              t: THREAD_TS,
-            }),
-            state: {
-              values: {
-                note: { v: { type: "plain_text_input", value: "Go on" } },
-              },
+        submission({
+          callback_id: SLACK_NOTE_VIEW_CALLBACK,
+          private_metadata: JSON.stringify({
+            s: SESSION,
+            r: "toolu_1",
+            c: CHANNEL,
+            m: CARD_TS,
+            t: THREAD_TS,
+          }),
+          state: {
+            values: {
+              note: { v: { type: "plain_text_input", value: "Go on" } },
             },
           },
         }),
@@ -3210,16 +3231,10 @@ describe("a card's value against the message pressed", () => {
       "q0.text": { v: { value: "MySQL" } },
     },
   ) =>
-    form({
-      type: "view_submission",
-      api_app_id: APP,
-      team: { id: TEAM },
-      user: { id: LINKED },
-      view: {
-        callback_id: callbackId,
-        private_metadata: JSON.stringify(metadata),
-        state: { values },
-      },
+    submission({
+      callback_id: callbackId,
+      private_metadata: JSON.stringify(metadata),
+      state: { values },
     });
   const own = { s: SESSION, r: "q_1", c: CHANNEL, m: CARD_TS, t: THREAD_TS };
 
@@ -3262,7 +3277,7 @@ describe("a card's value against the message pressed", () => {
     const filled = called("viewUpdate")[0]?.args[1] as {
       view: { private_metadata: string };
     };
-    const opened = JSON.parse(filled.view.private_metadata);
+    const opened = noteOf(filled.view);
     // The same form's metadata naming another channel's session on this
     // card: no card of that session.
     const swapped = await send(
@@ -3314,12 +3329,12 @@ describe("a card's value against the message pressed", () => {
       await send(
         press(SLACK_INTERACTION_ACTIONS.questionOpen, { s: SESSION, r: "q_1" }),
       );
-      const opened = JSON.parse(
+      const opened = noteOf(
         (
           called("viewUpdate")[0]?.args[1] as {
             view: { private_metadata: string };
           }
-        ).view.private_metadata,
+        ).view,
       );
       settle();
       reset();
@@ -3936,7 +3951,7 @@ describe("[See all] on a card that cut its request", () => {
     expect(shown()).toContain(permissionAllow);
     expect(shown()).toContain(permissionDeny);
     expect(views().at(-1)?.callback_id).toBe("request.full");
-    expect(JSON.parse(views().at(-1)?.private_metadata ?? "")).toEqual({
+    expect(noteOf(views().at(-1) as View)).toEqual({
       ...value,
       c: CHANNEL,
       m: CARD_TS,
@@ -4153,6 +4168,165 @@ describe("[See all] on a card that cut its request", () => {
   });
 });
 
+describe("a press that opens a window, in a channel slow to read", () => {
+  const A = SLACK_INTERACTION_ACTIONS;
+  const id = crypto.randomUUID();
+  const opens: [string, Record<string, string>][] = [
+    [A.questionOpen, { s: SESSION, r: "q_1" }],
+    [A.permissionSeeAll, { s: SESSION, r: "toolu_1" }],
+    [A.handoffView, { h: id }],
+    [A.routineProposalView, { p: id }],
+  ];
+
+  async function slowly(
+    slow: "agent" | "channel",
+    [actionId, value]: [string, Record<string, string>],
+  ) {
+    const given = deps();
+    const gate = Promise.withResolvers<void>();
+    const service = createSlackInteractionService({
+      ...given,
+      submitDeadlineMs: 20,
+      agents: {
+        async resolveSlackEvent(...args) {
+          if (slow === "agent") await gate.promise;
+          return given.agents.resolveSlackEvent(...args);
+        },
+      },
+      bindings: {
+        ...given.bindings,
+        async findLiveSlackChannel(...args) {
+          if (slow === "channel") await gate.promise;
+          return given.bindings.findLiveSlackChannel(...args);
+        },
+      },
+    });
+    const body = press(actionId, value);
+    const outcome = await service.receive({
+      agentId: AGENT,
+      rawBody: new TextEncoder().encode(body),
+      ...signed(body),
+    });
+    gate.resolve();
+    await drain();
+    return outcome;
+  }
+
+  test.each(
+    opens.flatMap((open) => [
+      ["agent", open] as const,
+      ["channel", open] as const,
+    ]),
+  )(
+    "its %s: opens none once the trigger is past, and says so: %p",
+    async (slow, open) => {
+      expect(await slowly(slow, open)).toMatchObject({ result: "late" });
+      expect(called("view")).toEqual([]);
+      expect(called("viewUpdate")).toEqual([]);
+      expect(called("ephemeral")).toHaveLength(1);
+      expect(JSON.stringify(called("ephemeral")[0]?.args)).toContain(
+        SLACK_NOTICE_MESSAGES.en.failed,
+      );
+    },
+  );
+
+  test("says nothing once it is known that the bot left it", async () => {
+    channelLeft = true;
+    for (const open of opens) {
+      expect(await slowly("channel", open)).toMatchObject({ result: "late" });
+    }
+    expect(called("view")).toEqual([]);
+    expect(called("ephemeral")).toEqual([]);
+  });
+});
+
+describe("[보안] a window whose note is not one signed for it", () => {
+  const { questionOpen, permissionSeeAll, permissionAllow } =
+    SLACK_INTERACTION_ACTIONS;
+  const own = { s: SESSION, r: "q_1", c: CHANNEL, m: CARD_TS, t: THREAD_TS };
+  const values = { "q0.text": { v: { value: "MySQL" } } };
+  const filled = () =>
+    (called("viewUpdate").at(-1)?.args[1] as { view: Window }).view;
+  const other = { ...own, s: LOCKED_SESSION };
+  const submitted = (view: Window, id: string) =>
+    send(
+      form({
+        type: "view_submission",
+        api_app_id: APP,
+        team: { id: TEAM },
+        user: { id: LINKED },
+        view: { ...view, id, state: { values } },
+      }),
+    );
+
+  beforeEach(() => {
+    listed = [{ request_id: "q_1", kind: "question", questions: [question] }];
+  });
+
+  test.each([
+    [
+      "naming another card under the signature it had",
+      { private_metadata: JSON.stringify(other) },
+      "V1",
+    ],
+    ["with no signature", { external_id: "" }, "V1"],
+    ["of another window", {}, "V2"],
+  ] as const)(
+    "%s: its submit answers nothing and it says to open it again",
+    async (_, change, id) => {
+      await send(press(questionOpen, { s: SESSION, r: "q_1" }));
+      const view = filled();
+      const outcome = await submitted({ ...view, ...change }, id);
+      expect(outcome).toMatchObject({
+        result: "refused:view_note",
+        body: { response_action: "update" },
+      });
+      expect(JSON.stringify(outcome)).toContain(SLACK_VIEW_UNREADABLE.en);
+      expect(called("answer")).toEqual([]);
+      // As it was filled, it answers; the note is as it is with no signature.
+      expect(view.private_metadata).toBe(JSON.stringify(own));
+      expect(await submitted(view, "V1")).toMatchObject({ result: "answered" });
+      expect(called("answer")).toHaveLength(1);
+    },
+  );
+
+  test("its button answers nothing and it says to open it again", async () => {
+    homeAsks = {
+      kind: "permission",
+      requestId: "toolu_1",
+      tool: "Bash",
+      input: { command: "ls" },
+      context: {},
+      expiresAt: NOW.toISOString(),
+    };
+    const value = { s: SESSION, r: "toolu_1" };
+    await send(press(permissionSeeAll, value));
+    const view = filled();
+    const pressed = (seal?: string) =>
+      send(
+        form({
+          type: "block_actions",
+          api_app_id: APP,
+          team: { id: TEAM },
+          user: { id: LINKED },
+          container: { type: "view", view_id: "V1" },
+          view: { ...view, external_id: seal, id: "V1", type: "modal" },
+          trigger_id: "trigger-2",
+          actions: [
+            { action_id: permissionAllow, value: JSON.stringify(value) },
+          ],
+        }),
+      );
+    expect(await pressed()).toMatchObject({
+      result: "refused:view_note",
+    });
+    expect(called("answer")).toEqual([]);
+    expect(JSON.stringify(filled())).toContain(SLACK_VIEW_UNREADABLE.en);
+    await pressed(view.external_id);
+    expect(called("answer")).toHaveLength(1);
+  });
+});
+
 // What a press on the Home tab borrows of a thread's own cards, judged there.
 describe("from the Home tab", () => {
   const homePress = (
@@ -4191,7 +4365,7 @@ describe("from the Home tab", () => {
       view: { callback_id: string; private_metadata: string };
     };
     expect(view.callback_id).toBe(SLACK_QUESTION_VIEW_CALLBACK);
-    expect(JSON.parse(view.private_metadata)).toEqual({
+    expect(noteOf(view)).toEqual({
       ...request,
       c: CHANNEL,
       m: CARD_TS,
@@ -4207,6 +4381,7 @@ describe("from the Home tab", () => {
         user: { id: LINKED },
         view: {
           ...view,
+          id: "V1",
           state: { values: { "q0.text": { v: { value: "MySQL" } } } },
         },
       }),

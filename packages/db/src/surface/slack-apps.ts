@@ -286,6 +286,7 @@ function recordFrom(
     clientId: row.clientId,
     redirectUrl: row.redirectUrl,
     createdByTokenUser: row.createdByTokenUser,
+    createdInTeam: row.createdInTeam,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     events: {
@@ -860,6 +861,7 @@ export function createPostgresSlackAppStore(
             appId: input.created.appId,
             clientId: input.created.clientId,
             createdByTokenUser: input.tokenUserId,
+            createdInTeam: input.tokenTeamId,
             signingSecretRef: slackAppSecretRef(row.id, "slack_signing_secret"),
             clientSecretRef: slackAppSecretRef(row.id, "slack_client_secret"),
             updatedAt: DB_NOW,
