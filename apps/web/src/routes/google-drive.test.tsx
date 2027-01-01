@@ -536,11 +536,13 @@ describe("기본 저장 폴더", () => {
     expect(
       await within(pick).findByText(/이 이름으로 새 파일을 만들 수 있는/),
     ).toBeTruthy();
-    expect(
-      api.calls
-        .filter(({ path }) => path === CHOICES)
-        .map(({ search }) => new URLSearchParams(search).get("name")),
-    ).toEqual([null, "회의"]);
+    await waitFor(() =>
+      expect(
+        api.calls
+          .filter(({ path }) => path === CHOICES)
+          .map(({ search }) => new URLSearchParams(search).get("name")),
+      ).toEqual([null, "회의"]),
+    );
     expect(within(pick).getByRole("radio", { name: "영업" })).toBeTruthy();
   });
 

@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import {
+  mkdirSync,
   readdirSync,
   readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { messages, PGlite, type Transaction } from "@electric-sql/pglite";
 import { migrate } from "@werft-ai/db/migrate";
@@ -15,6 +15,12 @@ import { drizzle } from "drizzle-orm/pglite";
 import { DEFAULT_AGENT_BUDGETS_SQL } from "./agent-budgets.ts";
 
 const migrationsFolder = join(import.meta.dir, "..", "..", "db", "migrations");
+
+// Beside what else is made from this checkout and goes with it.
+const CACHE_FOLDER = join(
+  import.meta.dir,
+  "../../../node_modules/.cache/werft-pglite",
+);
 
 let migrated: Promise<Blob> | undefined;
 
@@ -84,16 +90,25 @@ async function readCached(path: string): Promise<Blob | undefined> {
   return undefined;
 }
 
-/** Keeps `dump` for later processes; a cache that cannot be written is skipped. */
+/**
+ * Keeps `dump` for later processes in place of what other migrations made; a
+ * cache that cannot be written is skipped.
+ */
 async function writeCached(path: string, dump: Blob): Promise<void> {
   const parts = [`${path}.${process.pid}`, `${path}.done.${process.pid}`];
   try {
     const bytes = await dump.bytes();
+    mkdirSync(dirname(path), { recursive: true });
     // Renamed into place so a process reading the file never sees half of it.
     await Bun.write(parts[0] as string, bytes);
     renameSync(parts[0] as string, path);
     writeFileSync(parts[1] as string, `${bytes.length} ${sum(bytes)}`);
     renameSync(parts[1] as string, `${path}.done`);
+    for (const name of readdirSync(dirname(path))) {
+      if (/\.tar(\.done)?$/.test(name) && !name.startsWith(basename(path))) {
+        rmSync(join(dirname(path), name), { force: true });
+      }
+    }
   } catch {
     for (const part of parts) {
       try {
@@ -106,7 +121,7 @@ async function writeCached(path: string, dump: Blob): Promise<void> {
 }
 
 export async function migratedDataDir(
-  dir: string = tmpdir(),
+  dir: string = CACHE_FOLDER,
   key: string = cacheKey(),
 ): Promise<Blob> {
   const path = join(dir, `werft-pglite-${key}.tar`);
@@ -420,7 +435,7 @@ function lease(opened: Opened, kept: Opened[]): PGlite {
  * created and migrated on the spot. Running the migrations costs about a
  * second on a CI runner and opening a copy of a migrated data directory a
  * few tenths, so the migrations run once per set of migrations (the data
- * directory is kept in the temp directory), and a database closed by its
+ * directory is kept in node_modules/.cache), and a database closed by its
  * test is put back as it was opened (`remember`) and given to the next one
  * in this process. Two databases open at the same time are never the same.
  *

@@ -476,6 +476,8 @@ const DOCKER_SLOT =
 const ADDED: Readonly<Record<string, string>> = {
   API_MAX_REPLICAS:
     "a fact of the deployment, not a behavior switch: the most apis there may be, which the chart fills in from `api.replicas` or the autoscaler's `maxReplicas` and Compose writes as 1. The api sizes its database pool by it before it can read a setting, and one api cannot count the others that may yet start. No operator sets it",
+  CLAUDE_CODE_TMPDIR:
+    "a fact of the host, not a behavior switch: the engine's own variable for the folder it keeps its files in, handed on to the engine when it is set. The tests set it, so that an engine they start leaves nothing in /tmp. No operator sets it",
   CURL_CA_BUNDLE: TOOL_TRUST,
   EXECUTION_K8S_DOCKER_CPUS: DOCKER_SESSIONS,
   EXECUTION_K8S_DOCKER_DISK_MB: DOCKER_SESSIONS,

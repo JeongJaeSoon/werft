@@ -648,6 +648,7 @@ domains:
       - tests/shard-weights.
       - tests/stack-cleanup.
       - tests/supply-chain.
+      - tests/temp-root.
       - tests/test-files.
       - tests/ui-release.
       - tests/unit-part.

@@ -48,9 +48,9 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
-import { recordingDatabase } from "./testing/a2-statements.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
+import { recordingDatabase } from "./testing/recording-database.ts";
 import { seedSessionCleanup } from "./testing/session-cleanups.ts";
 import {
   releaseSpecColumns,

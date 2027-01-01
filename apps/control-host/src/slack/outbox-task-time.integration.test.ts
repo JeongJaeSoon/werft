@@ -838,11 +838,15 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
         .where(eq(sessions.id, sessionId))
     )[0];
 
+  const nextPass = async () => {
+    await intervalOver();
+    await outboxPass({ closeLinks: true });
+  };
+
+  /** What is said now, and nothing by the pass after. */
   const lastWords = async () => {
-    for (let pass = 0; pass < 3; pass += 1) {
-      await intervalOver();
-      await outboxPass({ closeLinks: true });
-    }
+    await nextPass();
+    await nextPass();
     return slack.updates.map(({ text }) => text.split("\n")[0]);
   };
 
@@ -911,7 +915,7 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
         .where(eq(sessions.id, sessionId));
       await daysPass(sessionId, 13);
       expect(await closeIdle()).toBe(0);
-      await lastWords();
+      await nextPass();
       slack.updates.length = 0;
       const before = posted().length;
       await daysPass(sessionId, 1);
@@ -970,7 +974,7 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
           executionId: null,
         })
         .where(eq(sessions.id, sessionId));
-      await lastWords();
+      await nextPass();
       const before = posted().length;
       await daysPass(sessionId, 14);
       expect(await closeIdle()).toBe(1);
