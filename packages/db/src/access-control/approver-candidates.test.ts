@@ -24,6 +24,7 @@ import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { idOf, person } from "../testing/people.ts";
 import { approverCandidatePages } from "./approver-candidates.ts";
+import { createPostgresOutsiderReads } from "./linked-slack-accounts.ts";
 import { lockApprover, lockRequester } from "./requester-locks.ts";
 import { createPostgresSessionShareStore } from "./session-shares.ts";
 
@@ -250,8 +251,14 @@ test("a request in a session kept private waits for whoever took it over, not fo
             channels: [],
           }),
         },
+        outsiders: createPostgresOutsiderReads(db),
       },
-      { sessionId: randomUUID(), attemptId: "attempt-1", turnId: "1" },
+      {
+        sessionId: randomUUID(),
+        attemptId: "attempt-1",
+        turnId: "1",
+        kind: "permission",
+      },
     );
     return verdict === null;
   };
@@ -294,8 +301,14 @@ describe("a request in a private channel, with no requester", () => {
           turnPlace: async () => at,
         },
         channelMembers,
+        outsiders: createPostgresOutsiderReads(db),
       },
-      { sessionId: randomUUID(), attemptId: "attempt-1", turnId: "1" },
+      {
+        sessionId: randomUUID(),
+        attemptId: "attempt-1",
+        turnId: "1",
+        kind: "permission",
+      },
     );
     expect(verdict).toBeNull();
     expect(asked).toContain(inChannel);

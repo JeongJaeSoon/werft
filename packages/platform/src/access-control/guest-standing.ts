@@ -8,6 +8,7 @@ import {
 import type {
   LinkedSurfaceKind,
   LinkedSurfaceKindCheckable,
+  LinkedSurfaceStanding,
 } from "../surface/ports/linked-surface-people.ts";
 import { MEMBERS_ONLY_ACTIONS } from "./action-rules.ts";
 import type { IdentityReading, SlackGuestSetting } from "./policy.ts";
@@ -63,6 +64,26 @@ export type OutsiderStanding = {
   untold?: true;
 };
 
+/**
+ * Whether someone may not give an approval the work waits on. It runs what it
+ * allows with the rights of the turn's own people, so someone held to the
+ * guest setting or of another organization, an owner too, gives one only where
+ * all of the work was asked for by guests, and never past the one call
+ * (`lasting`). A store that cannot say is a member's work.
+ */
+export async function approvalForMembers(
+  outsider: OutsiderStanding,
+  work: {
+    lasting: boolean;
+    guestsAlone: () => Promise<boolean> | undefined;
+  },
+): Promise<boolean> {
+  if (outsider.guest === undefined && outsider.externalUserId === undefined) {
+    return false;
+  }
+  return work.lasting || (await work.guestsAlone()) !== true;
+}
+
 /** Whether `action` is members' alone, and who asks is known to be none. */
 export async function closedToOutsiders(
   action: AuthorizationAction,
@@ -73,6 +94,62 @@ export async function closedToOutsiders(
   return guest?.reason === "guest_disabled" || externalUserId !== undefined;
 }
 
+export type OutsiderReads = {
+  setting: SlackGuestSetting;
+  /** Without it no one off Slack is known as a guest. */
+  linked: LinkedSurfaceKindCheckable | undefined;
+};
+
+async function standingAs(
+  setting: SlackGuestSetting,
+  {
+    workspaceId,
+    userId,
+    role,
+  }: { workspaceId: string; userId: string; role: WorkspaceRole | null },
+  told: LinkedSurfaceStanding,
+): Promise<OutsiderStanding> {
+  const kind = heldKindOf(told.kind, role);
+  return {
+    ...(kind === null
+      ? {}
+      : {
+          guest: {
+            userId,
+            admitted: await setting.enabled(workspaceId),
+            reason: REASONS[kind],
+          },
+        }),
+    ...(told.external && told.kind !== "guest"
+      ? { externalUserId: userId }
+      : {}),
+    ...(told.kind === "unconfirmed" || told.kind === "unreadable"
+      ? { untold: true as const }
+      : {}),
+  };
+}
+
+/**
+ * Whether someone the approver table names is known to be unable to approve
+ * the work, as a press of theirs is judged. One whose account cannot be told
+ * now may be a member, so they still can.
+ */
+export async function keptFromApproving(
+  deps: OutsiderReads,
+  person: { workspaceId: string; userId: string; role: WorkspaceRole },
+  guestsAlone: () => Promise<boolean>,
+): Promise<boolean> {
+  const told = await deps.linked?.kindOf(person);
+  if (told === undefined || (told.kind !== "guest" && !told.external)) {
+    return false;
+  }
+  const outsider = await standingAs(deps.setting, person, told);
+  return (
+    outsider.guest?.admitted === false ||
+    approvalForMembers(outsider, { lasting: false, guestsAlone })
+  );
+}
+
 /**
  * What the person behind a caller is told to be, themselves or a personal
  * key's creator: one judgement for the console, the API and Slack. A Slack
@@ -81,11 +158,7 @@ export async function closedToOutsiders(
  * later (`judged_again`) both. Empty for a member, for anyone
  * with no linked account, and for a caller no person stands behind.
  */
-export function createOutsiderStanding(deps: {
-  setting: SlackGuestSetting;
-  /** Without it no one off Slack is known as a guest. */
-  linked: LinkedSurfaceKindCheckable | undefined;
-}) {
+export function createOutsiderStanding(deps: OutsiderReads) {
   return async (
     reading: Extract<IdentityReading, { status: "ok" }>,
     surface: AuthorizationSurface,
@@ -109,23 +182,10 @@ export function createOutsiderStanding(deps: {
       linked === undefined || (slack && linked.kind !== "guest")
         ? event
         : linked.kind;
-    const kind = heldKindOf(told, role);
-    return {
-      ...(kind === null
-        ? {}
-        : {
-            guest: {
-              userId,
-              admitted: await deps.setting.enabled(workspaceId),
-              reason: REASONS[kind],
-            },
-          }),
-      ...(linked?.external === true && told !== "guest"
-        ? { externalUserId: userId }
-        : {}),
-      ...(told === "unconfirmed" || told === "unreadable"
-        ? { untold: true as const }
-        : {}),
-    };
+    return standingAs(
+      deps.setting,
+      { workspaceId, userId, role },
+      { kind: told, external: linked?.external === true },
+    );
   };
 }

@@ -12,6 +12,7 @@ import {
   type ApprovalReminderRecipient,
   type ApprovalReminderStage,
   type ApproverCandidate,
+  approvalBar,
   approvalKeptToChannels,
   approvalThreadSays,
   approversOf,
@@ -31,6 +32,7 @@ import {
 } from "drizzle-orm";
 import {
   approverCandidatePages,
+  createPostgresOutsiderReads,
   createPostgresSessionShareStore,
   turnRowPlace,
 } from "../access-control/index.ts";
@@ -139,7 +141,7 @@ type WaitDeps = {
 async function recipientsOf(
   db: Database,
   deps: WaitDeps,
-  turnRowId: number,
+  { sessionId, turnRowId }: { sessionId: string; turnRowId: number },
   stages: readonly ApprovalReminderStage[],
 ) {
   const shares = createPostgresSessionShareStore(db);
@@ -172,7 +174,29 @@ async function recipientsOf(
   )) {
     candidates.push(...page);
   }
-  const approvers = await approversOf(at, candidates, inThread);
+  // A question still open in the group is one an outsider may answer.
+  const [question] = await db
+    .select({ one: sql<number>`1` })
+    .from(pendingRequests)
+    .where(
+      and(
+        eq(pendingRequests.turnId, turnRowId),
+        eq(pendingRequests.kind, "question"),
+        isNull(pendingRequests.answeredAt),
+      ),
+    )
+    .limit(1);
+  const approvers = await approversOf(
+    at,
+    candidates,
+    inThread,
+    question === undefined
+      ? approvalBar(
+          { sessions: shares, outsiders: createPostgresOutsiderReads(db) },
+          { workspaceId, sessionId },
+        )
+      : undefined,
+  );
   const told = stages.map((stage) => ({
     stage,
     recipients: reminderRecipients(stage, {
@@ -383,7 +407,7 @@ export async function remindParkedGroups(
   }
   const told = new Set<SessionId>();
   for (const group of lost) {
-    const to = await recipientsOf(db, deps, group.turnRowId, ["expired"]);
+    const to = await recipientsOf(db, deps, group, ["expired"]);
     if (to === null) continue;
     const sent = await db.transaction(async (tx) => {
       await tx
@@ -413,7 +437,7 @@ export async function remindParkedGroups(
   for (const group of due) {
     const turnRowId = group.turnRowId as number;
     const stages = remindersDue({ ...group, now, waiting: true });
-    const to = await recipientsOf(db, deps, turnRowId, stages);
+    const to = await recipientsOf(db, deps, group, stages);
     if (to === null) continue;
     const sent = await db.transaction(async (tx) => {
       // Judged again under the session row: an answer or a person's pause
@@ -472,7 +496,7 @@ export async function tellParkExpired(
   input: { sessionId: string; turnRowId: number },
   how: Lapse,
 ): Promise<boolean> {
-  const to = await recipientsOf(tx, deps, input.turnRowId, ["expired"]);
+  const to = await recipientsOf(tx, deps, input, ["expired"]);
   return to !== null && tellExpired(tx, deps.notices, { ...input, to }, how);
 }
 

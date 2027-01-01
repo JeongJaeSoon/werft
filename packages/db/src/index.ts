@@ -279,6 +279,7 @@ export * from "./access-control/invites.ts";
 export * from "./access-control/linked-accounts.ts";
 export {
   createPostgresLinkedSlackAccountStore,
+  createPostgresOutsiderReads,
   type LinkedSlackTeam,
   linkedSlackTeams,
 } from "./access-control/linked-slack-accounts.ts";

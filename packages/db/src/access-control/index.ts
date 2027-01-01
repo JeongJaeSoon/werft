@@ -69,6 +69,7 @@ export { guestsAlone } from "./guest-work.ts";
 export { handedScope } from "./handed-scope.ts";
 export { agentOfRoutine, routineRunsNow } from "./identity-reader.ts";
 export {
+  createPostgresOutsiderReads,
   guestTurnClosed,
   heldRequesterKind,
   linkSpeaks,

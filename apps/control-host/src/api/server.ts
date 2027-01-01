@@ -33,6 +33,7 @@ import {
   createPostgresLoginSettingsStore,
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
+  createPostgresOutsiderReads,
   createPostgresProfileStore,
   createPostgresRepositoryAttachments,
   createPostgresRepositoryPins,
@@ -1688,7 +1689,11 @@ const workers = createWorkerGateway({
   pending: createPostgresWorkerPendingStore(db, logger),
   ...requestJudges(
     githubMcpStore,
-    { sessions: sessionShares, channelMembers: slackChannelMembers },
+    {
+      sessions: sessionShares,
+      channelMembers: slackChannelMembers,
+      outsiders: createPostgresOutsiderReads(db),
+    },
     consoleOrigin,
     webReads.notAsked,
   ),

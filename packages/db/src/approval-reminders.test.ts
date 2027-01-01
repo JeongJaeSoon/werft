@@ -48,6 +48,7 @@ import {
 } from "./schema.ts";
 import { cleanupKeepOf } from "./sessions/cleanup-keep.ts";
 import { closeWithoutSurface } from "./sessions/close-participation.ts";
+import { slackPeopleKinds } from "./surface/schema-slack-people.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
@@ -443,6 +444,33 @@ describe("a console session's parked turn", () => {
     expect(await remindParkedGroups(db, ON)).toEqual([]);
     expect(await w.rows()).toEqual([]);
   });
+
+  for (const kind of ["guest", "external"] as const) {
+    test(`a manager told to be ${kind} is reminded of a question, not of an approval they may not give`, async () => {
+      const told = async (asks: "permission" | "question") => {
+        const w = await world({ channel: "web", thread: false });
+        await db
+          .update(pendingRequests)
+          .set({ kind: asks })
+          .where(eq(pendingRequests.requestId, w.requestIds[0] ?? ""));
+        const [install] = await db
+          .select({ id: agentIdentities.installationId })
+          .from(agentIdentities)
+          .where(eq(agentIdentities.agentId, w.agentId));
+        await db.insert(slackPeopleKinds).values({
+          installationId: install?.id ?? "",
+          slackUserId: "U0ADM",
+          kind,
+          seenAt: new Date(),
+        });
+        await w.parkedAgo(30 * HOUR);
+        await remindParkedGroups(db, ON);
+        return (await w.rows()).map((row) => row.channelId).sort();
+      };
+      expect(await told("permission")).toEqual(["U0REQ", "U0REQ"]);
+      expect(await told("question")).toEqual(["U0ADM", "U0REQ", "U0REQ"]);
+    });
+  }
 
   test("an approver with no linked Slack account is told nowhere in Slack", async () => {
     const w = await world({ channel: "web", thread: false });
