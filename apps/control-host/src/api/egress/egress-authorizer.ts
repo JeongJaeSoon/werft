@@ -33,12 +33,14 @@ import {
   EGRESS_EXCHANGE_CALL_HEADER,
   EGRESS_MCP_SESSION_ACCOUNT_HEADER,
   EGRESS_PROVIDER_STATUS_HEADER,
+  EGRESS_TOOL_FOLDER_HEADER,
   EGRESS_TOOL_INPUT_HEADER,
   exchangeIdOf,
   headerOf,
   proxyKeepsTo,
   REGISTERED_REDIRECTS,
   REGISTERED_UPSTREAM_ROUTES,
+  TOOL_FOLDER,
   TOOL_INPUT,
 } from "./headers.ts";
 import { problem, readAtMost, undecided } from "./http.ts";
@@ -527,6 +529,11 @@ export function createEgressAuthorizer(
                 EGRESS_TOOL_INPUT_HEADER,
                 sha256HexSchema,
               ),
+              ...(proxyKeepsTo(request, TOOL_FOLDER)
+                ? {
+                    toolFolder: request.headers.get(EGRESS_TOOL_FOLDER_HEADER),
+                  }
+                : {}),
               exchangeId: exchangeIdOf(request),
               registeredUpstream: proxyKeepsTo(request, "registered-upstream"),
               registeredPrivateUpstream: proxyKeepsTo(

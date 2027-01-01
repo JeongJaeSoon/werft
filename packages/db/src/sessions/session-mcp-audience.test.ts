@@ -360,6 +360,43 @@ test("a new spreadsheet goes to the folder of the account the channel uses, and 
   expect(await places.serverOf(randomUUID())).toBeNull();
 });
 
+describe("what was said of a document's place", () => {
+  const session = () => ({ sessionId: world.sessionId, attemptId: attempt });
+  const store = () => createPostgresWorkspaceMcpEgressStore(db);
+
+  test("is kept once each, of the turn that runs", async () => {
+    await turn(2, { status: "completed" });
+    for (const asked of ["google", "folder", "google"] as const)
+      await store().noteDocumentAsk(session(), asked);
+    expect((await store().documentAsks(session())).sort()).toEqual([
+      "folder",
+      "google",
+    ]);
+    const kept = await db
+      .select({ sequence: turns.sequence, asks: turns.documentAsks })
+      .from(turns)
+      .where(eq(turns.sessionId, world.sessionId))
+      .orderBy(turns.sequence);
+    expect(kept).toEqual([
+      { sequence: 1, asks: ["google", "folder"] },
+      { sequence: 2, asks: null },
+    ]);
+  });
+
+  test("holds while the work goes on, and not for another message or attempt", async () => {
+    await store().noteDocumentAsk(session(), "google");
+    await turn(1, { status: "completed" });
+    await turn(2, { status: "running", askedSequence: 1 });
+    expect(await store().documentAsks(session())).toEqual(["google"]);
+    expect(
+      await store().documentAsks({ ...session(), attemptId: randomUUID() }),
+    ).toEqual([]);
+    await turn(2, { status: "completed", askedSequence: 1 });
+    await turn(3, { status: "running" });
+    expect(await store().documentAsks(session())).toEqual([]);
+  });
+});
+
 describe("a session's channels", () => {
   beforeEach(() => connect(agentSubject(), 4));
 

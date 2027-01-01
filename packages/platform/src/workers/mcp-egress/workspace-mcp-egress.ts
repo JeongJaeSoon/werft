@@ -4,7 +4,6 @@ import {
   type McpConnections,
   refusedCallActor,
   SHARED_TOOLS_ERRORS,
-  type UsedMcpConnection,
   usedConnectionResult,
 } from "../../access-control/index.ts";
 import type { McpConnectionOwner } from "../../access-control/ports/mcp-connection-facts.ts";
@@ -15,7 +14,6 @@ import {
   WorkspaceMcpRemoteError,
 } from "../../extensions/index.ts";
 import type {
-  WorkspaceMcpCallableTools,
   WorkspaceMcpEgressStore,
   WorkspaceMcpRefusalReason,
   WorkspaceMcpRefusalRecord,
@@ -30,6 +28,8 @@ import {
   publicDenyAsked,
   registeredUpstream,
 } from "../private-upstream.ts";
+import { callableOn } from "./callable-on.ts";
+import { type DocumentGate, makesGoogleFile } from "./document-places.ts";
 import { type McpConfirmDeps, useMcpAnswer } from "./mcp-confirm.ts";
 import {
   forbidden,
@@ -137,17 +137,6 @@ function toldOf(
   }
 }
 
-/** What the connection a call uses may call. */
-export const callableOn = (
-  state: WorkspaceMcpSessionState,
-  { owner }: Pick<UsedMcpConnection, "owner">,
-): WorkspaceMcpCallableTools =>
-  (owner === "user"
-    ? state.personConnection
-    : owner === "agent"
-      ? state.agentConnection
-      : null) ?? state;
-
 export type WorkspaceMcpEgressDeps = {
   store: WorkspaceMcpEgressStore;
   /** Says whose connection a call uses, and alone opens it. */
@@ -165,6 +154,8 @@ export type WorkspaceMcpEgressDeps = {
   publicUpstream?: PublicUpstreamGate;
   /** Absent, no call may carry a person's answer. */
   confirms?: McpConfirmDeps;
+  /** Absent, no call makes a file in Google Drive. */
+  documents?: DocumentGate;
   onReceiptError?: (error: unknown) => void;
 };
 
@@ -317,6 +308,30 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
       request.toolInput !== true
     ) {
       return refuse("egress_proxy_outdated");
+    }
+    if (
+      method === "tools/call" &&
+      !request.regrant &&
+      makesGoogleFile(state.url, tool)
+    ) {
+      if (request.toolFolder === undefined || deps.documents === undefined) {
+        return refuse("egress_proxy_outdated");
+      }
+      const why = await deps.documents(fenced, request.toolFolder);
+      if (why !== null) {
+        return refuseMcpCall(
+          store,
+          state,
+          fenced,
+          request,
+          {
+            reason: "document_place",
+            message: "A new file does not go to Google Drive there",
+            agent: agentError("MCP_FILE_NOT_SENT", { fill: { why } }),
+          },
+          deps,
+        );
+      }
     }
     const at = new URL(url);
     let mark: Pick<EgressUpstream, "allow" | "deny"> | null = null;

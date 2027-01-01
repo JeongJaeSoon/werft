@@ -363,6 +363,7 @@ export const TURN_COLUMN_ITEM = {
   fromPersonMessage: "requester",
   forwardAllowedAt: "audit",
   signInAgain: "asks",
+  documentAsks: "asks",
   timeZone: "requester",
 } as const satisfies Record<keyof typeof turns.$inferSelect, Items>;
 

@@ -719,7 +719,11 @@ export {
 } from "./extensions/skills/skill-repository-listing.ts";
 export * from "./extensions/ports/mcp-token-revocations.ts";
 export * from "./extensions/ports/workspace-mcp-store.ts";
-export { createDocumentPlaces } from "./workers/mcp-egress/document-places.ts";
+export type { DocumentAsk } from "./extensions/mcp/document-place.ts";
+export {
+  createDocumentGate,
+  createDocumentPlaces,
+} from "./workers/mcp-egress/document-places.ts";
 export type { GivenMcpConfirm } from "./workers/mcp-egress/mcp-confirm.ts";
 export {
   mcpChoiceMismatch,

@@ -53,6 +53,10 @@ export const EGRESS_BUDGET_WAIT_HEADER = "x-werft-budget-wait";
 export const EGRESS_TOOL_INPUT_HEADER = "x-werft-tool-input";
 // Among the features: the proxy sends that header.
 export const TOOL_INPUT = "tool-input";
+// On the same question: the folder the call names to put something in, `?` for
+// one that cannot be read; and the feature that says the proxy sends it.
+export const EGRESS_TOOL_FOLDER_HEADER = "x-werft-tool-folder";
+export const TOOL_FOLDER = "tool-folder";
 // On a report of a busy answer (throttleSecondsOf): the proxy kept it from
 // the engine and asks the call again in its place, and how many such answers
 // in a row the call has had, this one included. A proxy from before sends 1.

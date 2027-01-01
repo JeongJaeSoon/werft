@@ -188,7 +188,7 @@ export function documentPlaceText({ server, place, named }: PlaceTold): string {
       ].join("\n\n");
     case "ask_folder":
       return [
-        "Make it in Google Drive, in the folder the person names. No default folder is set for this account: ask which folder and make nothing before they answer. Then find it with `search_files`.",
+        "Make it in Google Drive, in the folder the person names. No default folder is set for this account: ask which folder and make nothing before they answer. Then call this tool again with `folder`, and find theirs with `search_files`.",
         ...howInGoogle(server, ", and that folder's ID as `parentId`"),
         readAfter(named),
       ].join("\n\n");

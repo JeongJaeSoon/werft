@@ -32,7 +32,7 @@ import type {
   QueueOwnerKey,
   QueueSourceKey,
 } from "@werft-ai/contracts/queue-keys";
-import type { TextAuthor } from "@werft-ai/platform";
+import type { DocumentAsk, TextAuthor } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -688,6 +688,9 @@ export const turns = pgTable(
     // The MCP servers its person was told under it have no account to use
     // (release-follow.ts), with the connection each was told of. Null: none.
     signInAgain: jsonb("sign_in_again").$type<McpAccountTold[]>(),
+    // What the agent said its person asked of where new documents go
+    // (`DOCUMENT_ASKS`), each once. Null for nothing.
+    documentAsks: text("document_asks").array().$type<DocumentAsk[]>(),
   },
   (table) => [
     check(

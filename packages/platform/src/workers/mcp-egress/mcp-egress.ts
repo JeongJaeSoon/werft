@@ -56,6 +56,11 @@ export type McpEgressRequest = {
   inputHash?: string | undefined;
   /** The proxy says it (it sent `tool-input`). */
   toolInput?: boolean;
+  /**
+   * Of a tool call, the `parentId` it names; null for none, and absent from a
+   * proxy that does not say it (`tool-folder`).
+   */
+  toolFolder?: string | null;
   /** The proxy's id for the exchange asking, the same while it asks again. */
   exchangeId?: string | undefined;
 };

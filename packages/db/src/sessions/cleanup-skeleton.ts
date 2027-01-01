@@ -327,6 +327,7 @@ export const TURN_SKELETON = {
   from_person_message: "keep",
   forward_allowed_at: "keep",
   sign_in_again: NULLED,
+  document_asks: NULLED,
 } as const satisfies Record<string, Left>;
 
 /**

@@ -179,7 +179,7 @@ import { type TellAgent, telling } from "./told-report.ts";
 import { awaited, later, unawaited } from "./unawaited.ts";
 import { unbilledUsage, usageMeter } from "./usage.ts";
 import { usageSender } from "./usage-report.ts";
-import { createAddressNotes, toolInputHashOf } from "./web-addresses.ts";
+import { createAddressNotes, toolInputOf } from "./web-addresses.ts";
 import { WEB_READ_TIMEOUT_MS, webReadAnswer } from "./web-read.ts";
 
 /**
@@ -1217,7 +1217,12 @@ export function startCredentialProxy(
             token,
             route.purpose,
             route.purpose === "mcp" || route.purpose === "packages"
-              ? { ...question, inputHash: undefined, regrant: true }
+              ? {
+                  ...question,
+                  inputHash: undefined,
+                  toolFolder: undefined,
+                  regrant: true,
+                }
               : question,
             exchangeId,
             undefined,
@@ -1254,7 +1259,7 @@ export function startCredentialProxy(
           Object.assign(question, { server, part, ...asked });
           if (body !== undefined) {
             whole = Promise.resolve(body);
-            question.inputHash = toolInputHashOf(server ?? "", body);
+            Object.assign(question, toolInputOf(server ?? "", body));
           }
         }
         if (route.lfs === "batch") {

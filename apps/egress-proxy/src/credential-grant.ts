@@ -277,9 +277,9 @@ export type ExchangeSince = {
  * (`registered-redirects`); and that it reads who a grant charges from its
  * `billing_ref` and marks, and hands the ref back as given (`billing-ref`);
  * and that it says by digest which call of a tool it asks for
- * (`tool-input`).
+ * (`tool-input`), and which folder the call names (`tool-folder`).
  */
-export const EGRESS_FEATURES = `registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,${LINE_CALLER_WAITS},registered-redirects,billing-ref,tool-input`;
+export const EGRESS_FEATURES = `registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,${LINE_CALLER_WAITS},registered-redirects,billing-ref,tool-input,tool-folder`;
 
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;

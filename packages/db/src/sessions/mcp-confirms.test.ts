@@ -297,7 +297,7 @@ describe("an answer to a server's confirmation", () => {
     );
   });
 
-  test.each<[string, (run: Run) => Promise<unknown> | undefined, string]>([
+  test.each<[string, (run: Run) => unknown, string]>([
     [
       "its turn is over",
       (run) =>

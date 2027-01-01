@@ -35,20 +35,44 @@ function jsonOf(text: string): unknown {
 }
 
 /**
- * The digest an approval of an MCP tool call, as it is sent, is kept under.
- * `body` is as `mcpCallOf` let it through: it has no name another parser
- * could take for the arguments. Undefined for any other message.
+ * What the authorizer is told of an MCP tool call, as it is sent: the digest
+ * an approval of it is kept under, and the folder it names. `body` is as
+ * `mcpCallOf` let it through: it has no name another parser could take for
+ * the arguments. Empty for any other message.
  */
-export function toolInputHashOf(
+export function toolInputOf(
   server: string,
   body: Uint8Array,
-): string | undefined {
+): { inputHash?: string; toolFolder?: string } {
   const message = jsonOf(new TextDecoder().decode(body));
-  if (!isRecord(message) || message.method !== "tools/call") return undefined;
+  if (!isRecord(message) || message.method !== "tools/call") return {};
   const { name, arguments: put } = isRecord(message.params)
     ? message.params
     : {};
-  return approvalInputHash(`mcp__${server}__${name}`, put ?? {});
+  const toolFolder = folderIn(put);
+  return {
+    inputHash: approvalInputHash(`mcp__${server}__${name}`, put ?? {}),
+    ...(toolFolder === undefined ? {} : { toolFolder }),
+  };
+}
+
+/**
+ * The `parentId` in a tool's input. One that is no ID, or spelled as another
+ * parser may read it too, is told as `?`, which is no folder's.
+ */
+function folderIn(put: unknown): string | undefined {
+  const named = Object.entries(isRecord(put) ? put : {}).filter(
+    ([key]) => key.replaceAll("_", "").toLowerCase() === "parentid",
+  );
+  const [first] = named;
+  if (first === undefined) return undefined;
+  const [key, id] = first;
+  return named.length === 1 &&
+    key === "parentId" &&
+    typeof id === "string" &&
+    /^[\w-]{1,256}$/.test(id)
+    ? id
+    : "?";
 }
 
 /**

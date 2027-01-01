@@ -12,6 +12,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   blockedWorkspaceMcpTools,
+  type DocumentAskStore,
   deniedMcpTools,
   type McpCallRefusalRecord,
   type McpRefusalCap,
@@ -72,6 +73,7 @@ import {
   recovererOf,
   turnAskedFrom,
 } from "./attempt-requesters.ts";
+import { documentAsks } from "./document-asks.ts";
 import { holdAttemptFence } from "./fence.ts";
 import { recordMcpRefusal } from "./mcp-egress.ts";
 import { insertReceipt, unlinkedReceipt } from "./receipt-writes.ts";
@@ -540,8 +542,10 @@ export function createPostgresWorkspaceMcpEgressStore(
     db: Database,
     refused: { sessionId: string; turn: number; result: McpRefusedResult },
   ) => Promise<McpRefusal | null>,
-): WorkspaceMcpEgressStore & SessionMcpServersReader {
+): WorkspaceMcpEgressStore & SessionMcpServersReader & DocumentAskStore {
   return {
+    ...documentAsks(db),
+
     async sessionServers(sessionId) {
       const [session] = await db
         .select({

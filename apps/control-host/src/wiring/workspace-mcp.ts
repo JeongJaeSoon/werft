@@ -8,6 +8,7 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
   createAgentWorkspaceMcpService,
+  createDocumentGate,
   createDocumentPlaces,
   createMcpConnectionChoice,
   createMcpConnections,
@@ -46,13 +47,19 @@ export const wireDocumentPlaces = (
   access: AgentAccountAccess,
   { folderOf }: Pick<WorkspaceMcpService, "folderOf">,
   tools: SessionToolsGate,
-) =>
-  createDocumentPlaces({
-    store: createPostgresWorkspaceMcpEgressStore(db),
-    tools,
-    chosen: createMcpConnectionChoice({ agentAccount: agentAccountOf(access) }),
-    folderOf,
-  });
+) => createDocumentPlaces(documentPlacesDeps(db, access, folderOf, tools));
+
+const documentPlacesDeps = (
+  db: Database,
+  access: AgentAccountAccess,
+  folderOf: WorkspaceMcpService["folderOf"],
+  tools: SessionToolsGate,
+) => ({
+  store: createPostgresWorkspaceMcpEgressStore(db),
+  tools,
+  chosen: createMcpConnectionChoice({ agentAccount: agentAccountOf(access) }),
+  folderOf,
+});
 
 /**
  * What the calls to a workspace server are judged with. The function that
@@ -64,7 +71,10 @@ export function wireMcpEgress(
   logger: StructuredLogger,
   access: AgentAccountAccess,
   authorization: AuthorizationPolicy,
-  { credentialFor }: Pick<WorkspaceMcpService, "credentialFor">,
+  {
+    credentialFor,
+    keptFolderOf,
+  }: Pick<WorkspaceMcpService, "credentialFor" | "keptFolderOf">,
   tools: SessionToolsGate,
 ) {
   const store = createPostgresWorkspaceMcpEgressStore(db);
@@ -80,6 +90,9 @@ export function wireMcpEgress(
           error: error instanceof Error ? error.name : "error",
         }),
     }),
+    documents: createDocumentGate(
+      documentPlacesDeps(db, access, keptFolderOf, tools),
+    ),
     confirms: {
       store: createPostgresMcpConfirmStore(db),
       authorization,

@@ -12,7 +12,7 @@ import type {
   McpConnectionOwner,
 } from "../../access-control/ports/mcp-connection-facts.ts";
 import type { WorkspaceMcpToolBlocker } from "../../catalog/index.ts";
-import type { McpSeenTools } from "../../extensions/index.ts";
+import type { DocumentAsk, McpSeenTools } from "../../extensions/index.ts";
 import type { GivenMcpConfirm } from "../mcp-egress/mcp-confirm.ts";
 import type {
   McpCallRefusalRecord,
@@ -190,6 +190,19 @@ export type WorkspaceMcpCallRecord = {
 /** The workspace servers a session started with, by name and address. */
 export interface SessionMcpServersReader {
   sessionServers(sessionId: string): Promise<{ name: string; url: string }[]>;
+}
+
+/**
+ * What the agent said its person asked of where new documents go: of the work
+ * the attempt's running turn does, in this turn or in one it goes on from.
+ */
+export interface DocumentAskStore {
+  noteDocumentAsk(
+    at: { sessionId: string; attemptId: string },
+    asked: DocumentAsk,
+  ): Promise<void>;
+  /** Each once, as stored: a later release may have written others. */
+  documentAsks(at: { sessionId: string; attemptId: string }): Promise<string[]>;
 }
 
 export interface WorkspaceMcpEgressStore {
