@@ -8,10 +8,12 @@ import { suiteFiles } from "./test-files.ts";
 export const PARTS = [
   "packages",
   "packages-db",
+  "packages-db-areas",
   "packages-db-sessions",
   "packages-db-surface",
   "worker-web",
   "control-slack",
+  "control-slack-handler",
   "control-api",
   "rest",
   "tests-slow",
@@ -19,10 +21,15 @@ export const PARTS = [
 ] as const;
 export type Part = (typeof PARTS)[number];
 
-// Each about a third of the database fixtures' time, as surface/ is, so no db
-// part nears the job timeout alone.
+// The database fixtures' time in about four equal parts: these, surface/, the
+// other folders of src/, and the files beside them. None nears the job timeout.
 const DB_SESSIONS = ["sessions/", "conversations/", "scheduler/"].map(
   (dir) => `packages/db/src/${dir}`,
+);
+
+// More than half of the Slack role's time.
+const SLACK_HANDLER = ["session-handler", "outbox"].map(
+  (name) => `apps/control-host/src/slack/${name}`,
 );
 
 // The slowest repository tests, about half of tests/ by time.
@@ -33,10 +40,14 @@ export function partOf(path: string): Part {
     return "packages-db-sessions";
   }
   if (path.startsWith("packages/db/src/surface/")) return "packages-db-surface";
+  if (/^packages\/db\/src\/[^/]+\//.test(path)) return "packages-db-areas";
   if (path.startsWith("packages/db/")) return "packages-db";
   if (path.startsWith("packages/")) return "packages";
   if (path.startsWith("apps/worker/") || path.startsWith("apps/web/")) {
     return "worker-web";
+  }
+  if (SLACK_HANDLER.some((prefix) => path.startsWith(prefix))) {
+    return "control-slack-handler";
   }
   if (path.startsWith("apps/control-host/src/slack/")) return "control-slack";
   // The control API tests, the remaining apps and the repository tests each
@@ -58,10 +69,12 @@ export function pick(files: string[], part: Part): string[] {
 export const LABELS: Record<Part, string> = {
   packages: "unit: packages",
   "packages-db": "unit: db",
+  "packages-db-areas": "unit: db areas",
   "packages-db-sessions": "unit: db sessions, conversations, scheduler",
   "packages-db-surface": "unit: db surface",
   "worker-web": "unit: worker, web",
   "control-slack": "unit: control Slack",
+  "control-slack-handler": "unit: control Slack handler, outbox",
   "control-api": "unit: control API",
   rest: "unit: other apps",
   "tests-slow": "unit: slow tests",

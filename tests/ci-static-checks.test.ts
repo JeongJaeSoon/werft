@@ -139,10 +139,13 @@ test("unit parts isolate slow Slack fixtures and reject every empty part", async
     const paths = {
       packages: "packages/a.test.ts",
       "packages-db": "packages/db/a.test.ts",
+      "packages-db-areas": "packages/db/src/usage/a.test.ts",
       "packages-db-sessions": "packages/db/src/sessions/a.test.ts",
       "packages-db-surface": "packages/db/src/surface/a.test.ts",
       "worker-web": "apps/web/a.test.ts",
       "control-slack": "apps/control-host/src/slack/a.test.ts",
+      "control-slack-handler":
+        "apps/control-host/src/slack/session-handler.test.ts",
       "control-api": "apps/control-host/src/api/a.test.ts",
       rest: "apps/egress-proxy/a.test.ts",
       "tests-slow": "tests/ci-a.test.ts",

@@ -64,7 +64,15 @@ describe("unit-part.ts", () => {
       "packages-db-surface",
     );
     expect(partOf("packages/db/src/sessions-extra/a.test.ts")).toBe(
-      "packages-db",
+      "packages-db-areas",
+    );
+    for (const name of ["session-handler.a", "outbox.integration"]) {
+      expect(partOf(`apps/control-host/src/slack/${name}.test.ts`)).toBe(
+        "control-slack-handler",
+      );
+    }
+    expect(partOf("apps/control-host/src/slack/main.test.ts")).toBe(
+      "control-slack",
     );
     expect(partOf("packages/db/scripts/sessions/a.test.ts")).toBe(
       "packages-db",
