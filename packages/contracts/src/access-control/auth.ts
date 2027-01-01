@@ -408,10 +408,9 @@ export const authMeResponseSchema = z
           .strict()
           .exactOptional(),
         /**
-         * For the primary owner: the hidden conversations whose booked
-         * deletion was let go in the last 14 days, as after a restore from a
-         * backup, and not booked again, and when the last one was. The
-         * console shows a notice from it.
+         * For the primary owner: the conversations whose booked deletion
+         * counts its days anew since a restore from a backup in the last 14
+         * days, and when that was. The console shows a notice from it.
          */
         deletions_released: z
           .object({

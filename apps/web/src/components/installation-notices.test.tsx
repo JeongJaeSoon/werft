@@ -109,7 +109,7 @@ describe("the banner for the new primary owner", () => {
     ).toBe("/sessions/hidden");
   });
 
-  test("the deletions let go are told until closed, and again for a later one", async () => {
+  test("the deletions whose days start over are told until closed, and again for a later one", async () => {
     const self = me();
     const released = (count: number, at: string) =>
       open({
@@ -119,7 +119,7 @@ describe("the banner for the new primary owner", () => {
     const user = await setupUser();
     const first = released(2, "2026-12-24T03:00:00.000Z");
     await screen.findByText(
-      /^예약한 대화 삭제 2개가 12월 24일.*에 풀렸습니다\. 대화는 삭제되지 않았고 예약하기 전으로 돌아갔습니다\./,
+      /^데이터베이스가 백업에서 복원된 것 같아 12월 24일.*에 삭제 예정인 대화 2개의 7일을 처음부터 다시 세기 시작했습니다\./,
     );
     expect(
       screen.getByRole("link", { name: "숨긴 대화 열기" }).getAttribute("href"),
@@ -130,7 +130,7 @@ describe("the banner for the new primary owner", () => {
 
     released(1, "2026-12-25T03:00:00.000Z");
     await screen.findByText(
-      /^예약한 대화 삭제 1개가 12월 25일.*에 풀렸습니다\./,
+      /12월 25일.*에 삭제 예정인 대화 1개의 7일을 처음부터/,
     );
   });
 

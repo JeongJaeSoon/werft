@@ -103,9 +103,9 @@ export const shellKo = {
   "shell.slackEnded.open": "Slack 설정 보기",
   "shell.slackEnded.close": "닫기",
   "shell.deletionsReleased.one":
-    "예약한 대화 삭제 1개가 {when}에 풀렸습니다. 대화는 삭제되지 않았고 예약하기 전으로 돌아갔습니다. 삭제가 필요하면 다시 예약하세요.",
+    "데이터베이스가 백업에서 복원된 것 같아 {when}에 삭제 예정인 대화 1개의 7일을 처음부터 다시 세기 시작했습니다. 전에 취소한 삭제라면 숨긴 대화에서 다시 취소하세요.",
   "shell.deletionsReleased":
-    "예약한 대화 삭제 {count}개가 {when}에 풀렸습니다. 대화는 삭제되지 않았고 예약하기 전으로 돌아갔습니다. 삭제가 필요하면 다시 예약하세요.",
+    "데이터베이스가 백업에서 복원된 것 같아 {when}에 삭제 예정인 대화 {count}개의 7일을 처음부터 다시 세기 시작했습니다. 전에 취소한 삭제가 있으면 숨긴 대화에서 다시 취소하세요.",
   "shell.deletionsReleased.close": "닫기",
   "shell.loginMethods.linked":
     "{when}에 내 계정에 로그인 방법이 연결되었습니다: {name}. 내가 하지 않았다면 바로 연결을 해제하고 워크스페이스 오너에게 알리세요.",
@@ -258,9 +258,9 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.slackEnded.open": "See Slack settings",
   "shell.slackEnded.close": "Close",
   "shell.deletionsReleased.one":
-    "1 scheduled conversation deletion was called off on {when}. The conversation was not deleted and is back to how it was before. Schedule it again if you still want it deleted.",
+    "The database seems to have been restored from a backup, so on {when} the 7 days of 1 conversation going to be deleted started over. If you had cancelled that deletion, cancel it again under Hidden conversations.",
   "shell.deletionsReleased":
-    "{count} scheduled conversation deletions were called off on {when}. The conversations were not deleted and are back to how they were before. Schedule them again if you still want them deleted.",
+    "The database seems to have been restored from a backup, so on {when} the 7 days of {count} conversations going to be deleted started over. If you had cancelled any of those deletions, cancel them again under Hidden conversations.",
   "shell.deletionsReleased.close": "Close",
   "shell.loginMethods.linked":
     "A sign-in method was connected to your account on {when}: {name}. If this wasn't you, disconnect it now and tell a workspace owner.",
@@ -414,9 +414,9 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.slackEnded.open": "Slack 設定を見る",
   "shell.slackEnded.close": "閉じる",
   "shell.deletionsReleased.one":
-    "予約した会話の削除 1 件が{when}に解除されました。会話は削除されず、予約する前の状態に戻りました。削除が必要なら、もう一度予約してください。",
+    "データベースがバックアップから復元されたようなので、{when}に削除予定の会話 1 件の 7 日間を最初から数え直しました。以前に取り消した削除なら、「非表示の会話」でもう一度取り消してください。",
   "shell.deletionsReleased":
-    "予約した会話の削除 {count} 件が{when}に解除されました。会話は削除されず、予約する前の状態に戻りました。削除が必要なら、もう一度予約してください。",
+    "データベースがバックアップから復元されたようなので、{when}に削除予定の会話 {count} 件の 7 日間を最初から数え直しました。以前に取り消した削除があれば、「非表示の会話」でもう一度取り消してください。",
   "shell.deletionsReleased.close": "閉じる",
   "shell.loginMethods.linked":
     "{when}にあなたのアカウントにログイン方法が連携されました: {name}。心当たりがない場合は、すぐに連携を解除し、ワークスペースオーナーに知らせてください。",

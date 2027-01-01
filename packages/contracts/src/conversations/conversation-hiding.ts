@@ -190,6 +190,8 @@ export const conversationHidingResponseSchema = z
         delete_after: timestampSchema.nullable(),
         /** As in the list of hidden ones; absent from an older server. */
         returns_when_cancelled: z.boolean().optional(),
+        /** As in the list of hidden ones; absent from an older server. */
+        unused: z.boolean().optional(),
         /** Its content is being deleted, or is; nothing brings it back. */
         deletion: z.enum(CONVERSATION_DELETION_VALUES).nullable(),
         /** Its messages in Slack are still there. */

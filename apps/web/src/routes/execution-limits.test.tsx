@@ -6,6 +6,7 @@ import {
   type InstallationConfig,
   type InstallationConfigKey,
   installationConfigRemovedEnvOf,
+  type UnusedSessions,
 } from "@werft-ai/contracts";
 import { withQueryScope } from "@werft-ai/core";
 import { formatTimestamp } from "@werft-ai/ui";
@@ -41,7 +42,7 @@ import {
   unitsOf,
 } from "./execution-limits-data.ts";
 
-const { act, renderAt, screen, waitFor, within } = await appHarness();
+const { act, cleanup, renderAt, screen, waitFor, within } = await appHarness();
 const { installationConfigQuery } = await import("./audit-export-status.tsx");
 
 const PAGE = "/settings/workspace/limits";
@@ -293,7 +294,7 @@ describe("the page", () => {
       ["stopped", "1일"],
       ["checkpoint", "10 GB"],
       ["storage", "1 GB"],
-      ["cleanup", "정리하지 않음"],
+      ["cleanup", "삭제하지 않음"],
       ["channelKind", "UTC 04:00"],
       ["redirects", "없음"],
       ["archiveMode", "세어 보기만 함"],
@@ -464,7 +465,7 @@ describe("changing one value", () => {
     [
       "cleanup",
       "29",
-      "0(정리하지 않음) 또는 30일부터 3,650일까지 적으세요. 1일 단위까지 적을 수 있습니다.",
+      "0(삭제하지 않음) 또는 30일부터 3,650일까지 적으세요. 1일 단위까지 적을 수 있습니다.",
     ],
     ["channelKind", "24:00", "00:00부터 23:59까지 HH:MM으로 적으세요."],
     [
@@ -648,7 +649,7 @@ describe("the budget month's time zone", () => {
 });
 
 describe("deleting unused sessions", () => {
-  const CLEANUPS = "GET /v1/workspace/session-cleanups";
+  const UNUSED = "/v1/workspace/unused-sessions";
   const primary = (lists: boolean) => ({
     "GET /v1/auth/me": () => {
       const self = me();
@@ -663,16 +664,14 @@ describe("deleting unused sessions", () => {
       });
     },
   });
-  const counted = (deleted: number) => ({
-    [CLEANUPS]: () =>
-      json(200, {
-        counts: { notified: 0, deleted, purging: 0, purged: 0, deferred: 0 },
-        items: [],
-        next_cursor: null,
-      }),
+  const counted = (fields: Partial<UnusedSessions>) => ({
+    [`GET ${UNUSED}`]: () =>
+      json(200, { due: 0, more: false, booked: 0, ...fields }),
   });
+  const asked = ({ calls }: ReturnType<typeof open>["api"]) =>
+    calls.filter(({ path }) => path.startsWith(UNUSED)).map(({ path }) => path);
   const running = config({
-    session_cleanup_after_days: { value: 30, saved: true },
+    session_cleanup_after_days: { value: 60, saved: true },
   });
 
   test("[보안] an owner who is not the primary owner finds it locked, with who may change it", async () => {
@@ -685,80 +684,105 @@ describe("deleting unused sessions", () => {
     );
   });
 
-  test("turning it on asks once, and only a yes sends the period", async () => {
-    const { patches } = open(DEFAULTS, primary(false));
-    const user = await setupUser();
-    const dialog = await openDialog(user, "cleanup");
-    await type(user, input(dialog, "cleanup"), "30");
-    await save(user, dialog);
-    const asked = await screen.findByRole("dialog", {
-      name: "안 쓰는 세션 정리를 켤까요?",
-    });
-    expect(asked.textContent).toContain("30일 동안 쓰지 않은 세션을 숨깁니다.");
-    expect(patches()).toEqual([]);
-    await user.click(within(asked).getByRole("button", { name: "켜기" }));
-    await waitFor(() =>
-      expect(patches()).toEqual([{ session_cleanup_after_days: 30 }]),
-    );
-    await closed();
-  });
+  test.each([
+    [DEFAULTS, "안 쓰는 세션 삭제를 켤까요?", "켜기"],
+    [running, "안 쓰는 세션을 더 일찍 삭제할까요?", "저장"],
+  ] as const)(
+    "turning it on or shortening it says how many go right away, and only a yes sends the period (%#)",
+    async (now, name, yes) => {
+      const { patches, api } = open(now, {
+        ...primary(false),
+        ...counted({ due: 12 }),
+      });
+      const user = await setupUser();
+      const dialog = await openDialog(user, "cleanup");
+      await type(user, input(dialog, "cleanup"), "30");
+      await save(user, dialog);
+      const window = await screen.findByRole("dialog", { name });
+      await within(window).findByText(
+        "지금 세션 12개가 30일 넘게 쓰이지 않았습니다. 저장하면 하루 안에 삭제 예정이 됩니다.",
+      );
+      expect(window.textContent).toContain(
+        "30일 동안 쓰지 않은 세션은 삭제 예정이 되고",
+      );
+      expect(asked(api)).toEqual([UNUSED]);
+      expect(patches()).toEqual([]);
+      await user.click(within(window).getByRole("button", { name: yes }));
+      await waitFor(() =>
+        expect(patches()).toEqual([{ session_cleanup_after_days: 30 }]),
+      );
+      await closed();
+    },
+  );
 
-  test("changing the period of a running one asks nothing", async () => {
+  test.each([
+    [counted({ due: 1000, more: true }), /^지금 세션 1,000개 이상이 30일/],
+    [counted({}), "곧바로 삭제 예정이 될 세션은 없습니다."],
+    [
+      { [`GET ${UNUSED}`]: () => apiError(503, "INTERNAL", "down") },
+      "곧바로 삭제 예정이 될 세션의 수를 세지 못했습니다.",
+    ],
+  ] as const)(
+    "the window says there are more, none, or that they could not be counted (%#)",
+    async (routes, words) => {
+      open(DEFAULTS, { ...primary(false), ...routes });
+      const user = await setupUser();
+      const dialog = await openDialog(user, "cleanup");
+      await type(user, input(dialog, "cleanup"), "30");
+      await save(user, dialog);
+      await screen.findByText(words);
+    },
+  );
+
+  test("a longer period asks nothing", async () => {
     const { patches } = open(running, primary(false));
     const user = await setupUser();
     const dialog = await openDialog(user, "cleanup");
-    await type(user, input(dialog, "cleanup"), "60");
+    await type(user, input(dialog, "cleanup"), "90");
     await save(user, dialog);
     await closed();
-    expect(patches()).toEqual([{ session_cleanup_after_days: 60 }]);
+    expect(patches()).toEqual([{ session_cleanup_after_days: 90 }]);
   });
 
-  test("turning it off says how many are still purged on their day", async () => {
-    const { patches } = open(running, { ...primary(true), ...counted(3) });
+  test("turning it off says how many are still deleted on their day", async () => {
+    const { patches } = open(running, {
+      ...primary(true),
+      ...counted({ booked: 3 }),
+    });
     const user = await setupUser();
     const dialog = await openDialog(user, "cleanup");
     const box = input(dialog, "cleanup");
     await type(user, box, "0");
     await within(dialog).findByText(
-      "이미 숨긴 세션 3개는 다시 보이게 하지 않으면 정해진 날에 삭제됩니다.",
+      "이미 삭제 예정인 세션 3개는 취소하지 않으면 정해진 날에 삭제됩니다.",
     );
-    expect(described(box)).toContain("숨긴 세션 3개는");
-    within(dialog).getByRole("link", { name: "숨긴 세션 보기" });
+    expect(described(box)).toContain("삭제 예정인 세션 3개는");
+    within(dialog).getByRole("link", { name: "삭제 예정인 세션 보기" });
     await save(user, dialog);
     await closed();
     expect(patches()).toEqual([{ session_cleanup_after_days: 0 }]);
   });
 
-  test("[보안] who may not list them is told without a count or a link, and none is asked for", async () => {
-    const { api } = open(running, primary(false));
+  test("without a count it is said all the same, and with none nothing is", async () => {
+    const warning =
+      "이미 삭제 예정인 세션은 취소하지 않으면 정해진 날에 삭제됩니다.";
+    open(running, {
+      ...primary(false),
+      [`GET ${UNUSED}`]: () => apiError(503, "INTERNAL", "down"),
+    });
     const user = await setupUser();
     const dialog = await openDialog(user, "cleanup");
-    const warning =
-      "이미 숨긴 세션은 다시 보이게 하지 않으면 정해진 날에 삭제됩니다.";
-    await type(user, input(dialog, "cleanup"), "60");
-    expect(within(dialog).queryByText(warning) === null).toBe(true);
     await type(user, input(dialog, "cleanup"), "0");
     await within(dialog).findByText(warning);
     expect(within(dialog).queryByRole("link") === null).toBe(true);
-    expect(
-      api.calls.some((call) => call.path === "/v1/workspace/session-cleanups"),
-    ).toBe(false);
-  });
+    cleanup();
 
-  test("with none deleted, turning it off says nothing", async () => {
-    const { api } = open(running, { ...primary(true), ...counted(0) });
-    const user = await setupUser();
-    const dialog = await openDialog(user, "cleanup");
-    await type(user, input(dialog, "cleanup"), "0");
+    const { api } = open(running, { ...primary(true), ...counted({}) });
+    const other = await openDialog(user, "cleanup");
+    await type(user, input(other, "cleanup"), "0");
+    await waitFor(() => expect(asked(api)).toHaveLength(1));
     await waitFor(() =>
-      expect(
-        api.calls.some(
-          (call) => call.path === "/v1/workspace/session-cleanups",
-        ),
-      ).toBe(true),
-    );
-    await waitFor(() =>
-      expect(within(dialog).queryByRole("status") === null).toBe(true),
+      expect(within(other).queryByRole("status") === null).toBe(true),
     );
   });
 });

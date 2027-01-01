@@ -123,7 +123,7 @@ export const auditLogKo = {
     "코드 채널에 있는 사람만 할 수 있는 승인",
   "auditLog.refusal.private_channel_key":
     "비공개 채널의 세션은 키로 볼 수 없음",
-  "auditLog.refusal.cleaned_up": "정리된 세션",
+  "auditLog.refusal.cleaned_up": "삭제되었거나 숨긴 세션",
   "auditLog.refusal.share_view_only": "보기만 할 수 있는 세션",
   "auditLog.refusal.self_protected": "자기 자신에게는 할 수 없음",
   "auditLog.refusal.last_owner": "마지막 오너",
@@ -312,7 +312,7 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
     "Only someone in the code channel can give this approval",
   "auditLog.refusal.private_channel_key":
     "A key cannot see a private channel's session",
-  "auditLog.refusal.cleaned_up": "The session was cleaned up",
+  "auditLog.refusal.cleaned_up": "The session is hidden or deleted",
   "auditLog.refusal.share_view_only": "They may only view the session",
   "auditLog.refusal.self_protected": "Not possible on yourself",
   "auditLog.refusal.last_owner": "The last owner",
@@ -504,7 +504,7 @@ export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
     "コードチャンネルの参加者だけができる承認",
   "auditLog.refusal.private_channel_key":
     "非公開チャンネルのセッションはキーでは表示不可",
-  "auditLog.refusal.cleaned_up": "整理済みのセッション",
+  "auditLog.refusal.cleaned_up": "非表示または削除済みのセッション",
   "auditLog.refusal.share_view_only": "閲覧のみできるセッション",
   "auditLog.refusal.self_protected": "自分自身には実行できない操作",
   "auditLog.refusal.last_owner": "最後のオーナー",

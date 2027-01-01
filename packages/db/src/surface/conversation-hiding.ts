@@ -1438,6 +1438,7 @@ export function createPostgresConversationHiding(
               ? new Date(row.delete_after)
               : null,
           returnsWhenCalledOff: row.returns || takenAlong,
+          unused: row.only_session_id !== null,
           deletion: now === "deleting" || now === "deleted" ? now : null,
           inSlack: row.stands_in_slack,
         },

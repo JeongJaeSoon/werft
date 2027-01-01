@@ -147,12 +147,6 @@ export const SLACK_INTERACTION_ACTIONS = {
    */
   handoffView: "handoff.view",
   /**
-   * [Ask to hide] and [Cancel request], on the messages an earlier release
-   * sent. A press is told where a conversation is hidden now.
-   */
-  hideRequest: "hide.request",
-  hideWithdraw: "hide.withdraw",
-  /**
    * An agent's name on the question whoever put an emoji on a message alone
    * sees, one button each. Its value is a `slackEmojiPickValueSchema`.
    */

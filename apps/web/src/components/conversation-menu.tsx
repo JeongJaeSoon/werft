@@ -23,7 +23,7 @@ import {
   useHide,
   useRereadHidden,
 } from "./hidden-conversation.tsx";
-import { DELETION, topicLink } from "./own-conversation-hiding.tsx";
+import { topicLink } from "./own-conversation-hiding.tsx";
 import { useNotify } from "./toast.tsx";
 
 /** Items of a ⋯ menu, and the window one of them opens. */
@@ -221,7 +221,7 @@ function AlreadyHidden({
   const notify = useNotify();
   const reread = useRereadHidden();
   const words = hidden.deletion
-    ? t(DELETION[hidden.deletion].title)
+    ? t("hiddenConversations.gone.deletedTitle")
     : hidden.delete_after
       ? t("hiddenConversations.menuBooked", {
           at: formatTableDateTime(hidden.delete_after, locale, {

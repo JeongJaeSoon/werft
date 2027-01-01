@@ -81,7 +81,6 @@ const SHEETS: Readonly<Record<string, number>> = {
   "apps/web/src/routes/team-create-dialog.tsx": 1,
   "apps/web/src/routes/team-members.tsx": 1,
   "apps/web/src/routes/teams.tsx": 1,
-  "apps/web/src/routes/unused-sessions.tsx": 1,
   "apps/web/src/routes/workspace-danger.tsx": 1,
   "apps/web/src/routes/workspace-github-app-dialogs.tsx": 2,
   "apps/web/src/routes/workspace-github-repositories.tsx": 2,

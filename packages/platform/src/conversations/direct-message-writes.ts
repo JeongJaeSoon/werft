@@ -182,6 +182,16 @@ export function createDirectMessageWriteService(deps: {
   turns: WebInputTurns;
   moves: DmMoves;
   drafts: { start: WebTaskDraftStart };
+  /**
+   * Calls off the booked deletion of the topic's sessions that nobody used for
+   * long, as a person's message there does: the agent then finds them.
+   */
+  useAgain(thread: {
+    workspaceId: string;
+    conversationId: string;
+    topicId: string;
+    userId: string;
+  }): Promise<void>;
 }) {
   const { authorization } = deps;
   const web = createWebInputService({
@@ -270,8 +280,17 @@ export function createDirectMessageWriteService(deps: {
         agentId,
         personUserId: principal.id,
       });
+      const grant = await grantOn(caller, conversation.id);
+      if (request.topic_id !== null) {
+        await deps.useAgain({
+          workspaceId,
+          conversationId: conversation.id,
+          topicId: request.topic_id,
+          userId: principal.id,
+        });
+      }
       const received = await web.receive({
-        grant: await grantOn(caller, conversation.id),
+        grant,
         workspaceId,
         agentId,
         requesterUserId: parseUserId(principal.id),

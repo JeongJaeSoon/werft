@@ -20,6 +20,7 @@ import {
   createPostgresWaitListStore,
   createPostgresWebTaskDrafts,
   releasedDeletions,
+  releaseUnusedOfTopic,
   rolloutOf,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -204,6 +205,7 @@ export function conversationConsoleRoutes(deps: {
     usage: { usageOf },
     dms,
     moves: deps.moves,
+    useAgain: (thread) => releaseUnusedOfTopic(db, thread),
   });
   const teamTalk = createTeamTalkService({
     ...talkReads,

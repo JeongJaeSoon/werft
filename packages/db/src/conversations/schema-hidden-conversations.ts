@@ -1,10 +1,8 @@
 import {
   CONVERSATION_DELETE_REASON_VALUES,
   CONVERSATION_HIDE_REASON_VALUES,
-  CONVERSATION_HIDE_REQUEST_STATE_VALUES,
   type ConversationDeleteReason,
   type ConversationHideReason,
-  type ConversationHideRequestState,
   type ConversationTopicId,
   HIDDEN_CONVERSATION_REASON_VALUES,
   HIDDEN_CONVERSATION_STATE_VALUES,
@@ -165,7 +163,7 @@ export const conversationHideRequests = pgTable(
     workspaceId: uuid("workspace_id").notNull(),
     sessionId: uuid("session_id").$type<SessionId>(),
     topicId: uuid("topic_id").$type<ConversationTopicId>(),
-    state: text().$type<ConversationHideRequestState>().notNull(),
+    state: text().notNull(),
     /** Null when they chose none. */
     reason: text().$type<ConversationHideReason>(),
     requestedByUserId: uuid("requested_by_user_id").notNull(),
@@ -189,7 +187,7 @@ export const conversationHideRequests = pgTable(
       .where(sql`${table.state} = 'waiting'`),
     check(
       "conversation_hide_requests_value_check",
-      sql`${table.state} IN (${sql.raw(sqlList(CONVERSATION_HIDE_REQUEST_STATE_VALUES))})
+      sql`${table.state} IN ('waiting', 'hidden', 'refused', 'cancelled')
         AND (${table.reason} IS NULL
           OR ${table.reason} IN (${sql.raw(sqlList(CONVERSATION_HIDE_REASON_VALUES))}))
         AND num_nonnulls(${table.sessionId}, ${table.topicId}) > 0

@@ -140,8 +140,8 @@ export const HIDING_WORDS: Readonly<
         };
       case "conversation_deletions_released":
         return {
-          title: "예약한 대화 삭제가 풀렸습니다",
-          body: `예약한 대화 삭제 ${notice.facts.count}개가 풀렸습니다. 대화는 삭제되지 않았고 예약하기 전으로 돌아갔습니다. 삭제가 필요하면 다시 예약하세요.`,
+          title: "삭제 예정인 대화의 7일을 다시 셉니다",
+          body: `데이터베이스가 백업에서 복원된 것 같아, 삭제 예정인 대화 ${notice.facts.count}개의 7일을 오늘부터 다시 셉니다. 전에 취소한 삭제가 있으면 다시 취소하세요.`,
           link: "숨긴 대화 열기",
           path: "/sessions/hidden",
         };
@@ -194,14 +194,8 @@ export const HIDING_WORDS: Readonly<
       case "conversation_deletions_released": {
         const { count } = notice.facts;
         return {
-          title:
-            count === 1
-              ? "Scheduled deletion called off"
-              : "Scheduled deletions called off",
-          body:
-            count === 1
-              ? "1 scheduled conversation deletion was called off. The conversation was not deleted and is back to how it was before. Schedule it again if you still want it deleted."
-              : `${count} scheduled conversation deletions were called off. The conversations were not deleted and are back to how they were before. Schedule them again if you still want them deleted.`,
+          title: "The 7 days before a deletion start over",
+          body: `The database seems to have been restored from a backup, so the 7 days of ${count === 1 ? "1 conversation" : `${count} conversations`} going to be deleted start over today. If you had cancelled a deletion before, cancel it again.`,
           link: "Open hidden conversations",
           path: "/sessions/hidden",
         };
@@ -254,8 +248,8 @@ export const HIDING_WORDS: Readonly<
         };
       case "conversation_deletions_released":
         return {
-          title: "予約した会話の削除が解除されました",
-          body: `予約した会話の削除 ${notice.facts.count} 件が解除されました。会話は削除されず、予約する前の状態に戻りました。削除が必要なら、もう一度予約してください。`,
+          title: "削除予定の会話の 7 日間を数え直します",
+          body: `データベースがバックアップから復元されたようなので、削除予定の会話 ${notice.facts.count} 件の 7 日間を今日から数え直します。以前に取り消した削除があれば、もう一度取り消してください。`,
           link: "非表示の会話を開く",
           path: "/sessions/hidden",
         };

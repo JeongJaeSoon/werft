@@ -143,7 +143,6 @@ const aside: Record<string, { count: number; why: string }> = {
   "apps/web/src/routes/members.tsx": { count: 1, why: CONFIRMED },
   "apps/web/src/routes/ownerless-agents.tsx": { count: 1, why: MOVED },
   "apps/web/src/routes/teams.tsx": { count: 1, why: CONFIRMED },
-  "apps/web/src/routes/unused-sessions.tsx": { count: 1, why: MOVED },
 };
 
 /**

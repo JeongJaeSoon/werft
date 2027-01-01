@@ -452,6 +452,7 @@ export function createConversationHidingService(deps: {
           restored_by: hidden.restoredBy,
           delete_after: hidden.deleteAfter?.toISOString() ?? null,
           returns_when_cancelled: hidden.returnsWhenCalledOff,
+          unused: hidden.unused,
           deletion: hidden.deletion,
           in_slack: hidden.inSlack,
         },

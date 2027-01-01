@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { type Caller, receiptActorOf } from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import {
   advanceUnusedDeletion,
@@ -13,6 +15,8 @@ import {
   insertSystemReceipt,
   lockSessionForControl,
 } from "../sessions/index.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { placeOfRef, sessionsWhereItBegan } from "./hiding-places.ts";
 
 // The booked deletion of a session long unused: its row among the hidden
 // conversations goes with the one of its cleanup, in the same transaction.
@@ -97,3 +101,43 @@ export const releaseUnusedSession = (
   transactionWithBindingRetry(db, (tx, attempt) =>
     releaseUnused(tx, sessionId, by, attempt),
   );
+
+/**
+ * Calls off those of the sessions opened in the topic, which a person wrote in
+ * again. None for the talk itself, which is no thread, and for a topic that is
+ * not of the conversation.
+ */
+export async function releaseUnusedOfTopic(
+  db: Database,
+  {
+    workspaceId,
+    conversationId,
+    topicId,
+    userId,
+  }: {
+    workspaceId: string;
+    conversationId: string;
+    topicId: string;
+    userId: string;
+  },
+): Promise<void> {
+  const [thread] = rowsOf(
+    await db.execute(sql`
+      SELECT 1 FROM conversation_topics
+      WHERE id = ${topicId}::uuid AND NOT floor
+        AND conversation_id = ${conversationId}::uuid`),
+  );
+  const place =
+    thread && (await placeOfRef(db, workspaceId, { by: "id", id: topicId }));
+  if (!place) return;
+  const booked = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      SELECT only_session_id::text AS id FROM hidden_conversations
+      WHERE state = 'delete_scheduled' AND workspace_id = ${workspaceId}::uuid
+        AND only_session_id IN (${sessionsWhereItBegan(place)})
+      ORDER BY only_session_id`),
+  );
+  for (const { id } of booked) {
+    await releaseUnusedSession(db, id, { receiptId: randomUUID(), userId });
+  }
+}

@@ -145,8 +145,8 @@ const SKIPPED = {
 
 /**
  * Carries out every recorded deletion that the database lacks, counts the days
- * of the booked ones that may have been called off since anew, then says so in it, which
- * the slack, scheduler and reconciler roles wait for.
+ * of the booked ones that may have been called off since anew, then says so in
+ * it, which the slack, scheduler and reconciler roles wait for.
  */
 async function replayDeletions(
   db: Database,

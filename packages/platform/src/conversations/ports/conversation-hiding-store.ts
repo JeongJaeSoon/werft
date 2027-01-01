@@ -135,6 +135,8 @@ export type HidingTold = {
     deleteAfter: Date | null;
     /** Calling that off shows it again as before the booking. */
     returnsWhenCalledOff: boolean;
+    /** As in the list: one session alone, which nobody used. */
+    unused: boolean;
     /** Its content is being deleted, or is. */
     deletion: ConversationDeletion | null;
     inSlack: boolean;

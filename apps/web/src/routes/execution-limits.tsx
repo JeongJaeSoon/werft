@@ -8,6 +8,7 @@ import { Link } from "@tanstack/react-router";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type {
   InstallationConfig,
+  UnusedSessions,
   UpdateInstallationConfigResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
@@ -37,6 +38,7 @@ import {
   Link as TextLink,
 } from "@werft-ai/ui";
 import { type ReactNode, useId, useState } from "react";
+import { scopedKey } from "../api/queries.ts";
 import {
   refusalText,
   useHasPermission,
@@ -48,7 +50,6 @@ import { Notes } from "../components/form-row.tsx";
 import { DiskQuotaNotice } from "../components/installation-notices.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { LockedNote } from "../components/locked-note.tsx";
-import { useCleanupCounts } from "../components/session-cleanup-counts.ts";
 import {
   SavedNow,
   SettingsConflict,
@@ -625,6 +626,9 @@ function LimitDialog({
   const value = savedValue(rule, draft);
   const same = (other: unknown) =>
     JSON.stringify(value) === JSON.stringify(other);
+  const deletesMore =
+    (value as number) > 0 &&
+    (entry.value === 0 || (value as number) < (entry.value as number));
 
   const change = (next: Draft) => {
     setDraft(next);
@@ -640,8 +644,8 @@ function LimitDialog({
     if (conflict) return;
     if (value === null) setInvalid(true);
     else if (same(entry.value) && !entry.blocked) onClose();
-    // Turning the cleanup on deletes sessions: said once, before the save.
-    else if (name === "cleanup" && entry.value === 0) setConfirming(true);
+    // What the saved period would spare is deleted: said before the save.
+    else if (name === "cleanup" && deletesMore) setConfirming(true);
     else send();
   };
 
@@ -706,7 +710,9 @@ function LimitDialog({
             )}
           </div>
           <FieldError id={`${id}-error`}>{error}</FieldError>
-          {turningOff ? <CleanupOffNotice id={`${id}-off`} /> : null}
+          {turningOff ? (
+            <CleanupOffNotice id={`${id}-off`} days={entry.value as number} />
+          ) : null}
           <Notes
             id={`${id}-notes`}
             lines={[
@@ -745,9 +751,14 @@ function LimitDialog({
         onOpenChange={(open) => {
           if (!save.isPending) setConfirming(open);
         }}
-        title={t("limits.cleanup.confirmTitle")}
+        title={t(
+          entry.value === 0
+            ? "limits.cleanup.confirmTitle"
+            : "limits.cleanup.confirmShorter",
+        )}
         consequence={
           <span className="flex flex-col gap-2">
+            {confirming ? <CleanupDue days={value as number} /> : null}
             {[
               t("limits.cleanup.confirmDelete", {
                 days: new Intl.NumberFormat(locale).format(Number(value)),
@@ -760,7 +771,9 @@ function LimitDialog({
             ))}
           </span>
         }
-        confirmLabel={t("limits.cleanup.confirm")}
+        confirmLabel={t(
+          entry.value === 0 ? "limits.cleanup.confirm" : "limits.save",
+        )}
         cancelLabel={t("common.cancel")}
         busy={save.isPending}
         onConfirm={send}
@@ -939,14 +952,63 @@ function RedirectsWarning({ config }: { readonly config: InstallationConfig }) {
   );
 }
 
+/** How many sessions a period, in days, leaves to be deleted. */
+function useUnusedSessions(days: number) {
+  const { client } = useWerft();
+  return useQuery({
+    queryKey: scopedKey(client, "unused-sessions", `${days}`),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/workspace/unused-sessions", {
+          params: { query: { after_days: days } },
+        }),
+      ) as Promise<UnusedSessions>,
+    // It is what the next run takes, so it is counted again for each window.
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+}
+
+/** How many sessions the period takes as soon as it is saved. */
+function CleanupDue({ days }: { readonly days: number }) {
+  const { t, locale } = useI18n();
+  const read = useUnusedSessions(days);
+  const number = new Intl.NumberFormat(locale);
+  return (
+    <output className="font-medium text-foreground">
+      {read.data
+        ? t(
+            read.data.more
+              ? "limits.cleanup.dueMore"
+              : read.data.due > 0
+                ? "limits.cleanup.due"
+                : "limits.cleanup.dueNone",
+            { count: number.format(read.data.due), days: number.format(days) },
+          )
+        : t(
+            read.error
+              ? "limits.cleanup.dueUnknown"
+              : "limits.cleanup.dueCounting",
+          )}
+    </output>
+  );
+}
+
 /**
- * Turning the cleanup off stops its notices and hidings, not the deletion of
- * what it already hid: said while 0 is typed over a period.
+ * Turning it off books no deletion more, and calls none off that is booked:
+ * said while 0 is typed over a period.
  */
-function CleanupOffNotice({ id }: { readonly id: string }) {
+function CleanupOffNotice({
+  id,
+  days,
+}: {
+  readonly id: string;
+  readonly days: number;
+}) {
   const { t, locale } = useI18n();
   const lists = useHasPermission("session.workspace_list");
-  const count = useCleanupCounts()?.deleted;
+  const count = useUnusedSessions(days).data?.booked;
   if (count === 0) return null;
   return (
     <Alert variant="amber" role="status">

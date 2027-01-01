@@ -776,6 +776,7 @@ describe("what who opens a conversation is told", () => {
       restoredBy: "you" as const,
       deleteAfter: null,
       returnsWhenCalledOff: false,
+      unused: false,
       deletion: null,
       inSlack: false,
     };
