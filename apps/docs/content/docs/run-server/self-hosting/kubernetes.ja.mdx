@@ -445,15 +445,26 @@ Job が 240 秒以内に終わらないと、設置やアップグレードが�
 
 ### ノードのポートの行を読む [#node-ports]
 
-ネットワークプラグインによっては、worker NetworkPolicy があっても worker が自分のノードのアドレスに届くことがあります。手順 3 の Job はノードの kubelet ポート `10250` と ssh ポート `22` にも接続を試し、判定の行の前に結果を残します。ほかのポートは試さず、EKS ではまだ測定していません。**判定が `isolated` でも、この行を別に読みます。**
+ネットワークプラグインによっては、worker NetworkPolicy があっても worker が自分のノードのアドレスに届くことがあります。手順 3 の Job はノードの IPv4 アドレスで kubelet ポート `10250` と ssh ポート `22` にも接続を試し、判定の行の前に結果を残します。ノードの IPv6 アドレスとほかのポートは試さず、EKS ではまだ測定していません。IPv6 は下の[ネットワークプラグインの設定](#node-ipv6)で確認します。**判定が `isolated` でも、この行を別に読みます。**
 
 | 行 | 意味 | 対処 |
 | --- | --- | --- |
 | `WARNING  node port <ポート> answers …` | worker ラベルを付けた Pod から、自分のノードのそのポートに接続できた | ネットワークプラグインの host ポリシー（対応している場合）やノードのファイアウォールで、Pod からそのポートへの経路を塞ぎます。塞げない場合は、kubelet の anonymous 認証が無効で authorization の方式が `AlwaysAllow` でないことを確認し、ssh が不要なノードでは ssh サーバーを止めます |
-| `ok       node port <ポート> blocked (no answer)` | 5 秒以内に応答がなかった | なし |
+| `ok       node port <ポート> blocked (no answer)` | ノードの IPv4 アドレスから 5 秒以内に応答がなかった | [ネットワークプラグインの設定](#node-ipv6)を確認します |
 | `UNKNOWN  node port <ポート> was not determined: …` | 確認できなかった。塞がれているという意味ではありません。 | 確認が早く終わった場合は、まず判定表の `unproven` を直します。それ以外は、ノードでそのポートを待ち受けるプログラムの有無とネットワークポリシーを確認します |
 
 ログを読めない場合は、同じ `VERSION` で手順 4 のコマンドをもう一度実行します。Job は設置・アップグレードのたびに新しく作られます。
+
+#### ネットワークプラグインの IPv6 設定 [#node-ipv6]
+
+worker NetworkPolicy がノードの IPv6 アドレスにも適用されるように、使っているネットワークプラグインの設定を確認します。クラスタが IPv4 だけを使う場合も確認します。
+
+| ネットワークプラグイン | 設定 | 変更する前に |
+| --- | --- | --- |
+| Calico | manifest でインストールした場合は、`calico-node` DaemonSet の環境変数 `FELIX_IPV6SUPPORT` を `true` にします。ほかの方法でインストールした場合は、[FelixConfiguration](https://docs.tigera.io/calico/latest/reference/resources/felixconfig) の `ipv6Support` が `false` でないことを確認します | ノードが router advertisement で IPv6 の経路を受け取っているか確認します。ノードで `ip -6 route show default` の行に `proto ra` があれば受け取っています。この設定を有効にするとノードがその経路を失うことがあるため、先に影響を確認します |
+| EKS の Amazon VPC CNI（IPv4 クラスタ） | [AWS の VPC CNI のドキュメント](https://github.com/aws/amazon-vpc-cni-k8s#disable_pod_v6-v1150)にある `DISABLE_POD_V6` を `true` にします。`v1.15.0` から使えます。**Werft はこの設定の効果を EKS で測定していません** | クラスタで新しく作るすべての Pod の IPv6 が無効になります。IPv6 を使う Pod がないか確認します |
+
+ここにないプラグインは測定していません。そのプラグインのドキュメントで、NetworkPolicy が IPv6 にも適用されるか確認します。
 
 ## よくある問題 [#자주-막히는-곳]
 
