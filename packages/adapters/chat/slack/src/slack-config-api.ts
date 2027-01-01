@@ -327,6 +327,9 @@ function slackSender(options?: SlackApiOptions) {
           "Content-Type": "application/json; charset=utf-8",
         },
         body: sent,
+        // A connection left idle may be closed as the post goes out on it, and
+        // one that may have been sent is not sent again: each has its own.
+        keepalive: false,
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
