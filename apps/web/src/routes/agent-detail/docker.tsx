@@ -9,7 +9,6 @@ import { useWerft } from "@werft-ai/react";
 import {
   Code,
   ConfirmDialog,
-  Fold,
   formatTimestamp,
   RefusalNote,
   RowLines,
@@ -158,12 +157,8 @@ export function AgentDocker({ detail }: { readonly detail: AgentDetail }) {
         </>
       }
     >
-      {/* What a session with Docker can read is folded only once it is on. */}
-      {enabled ? (
-        <Fold label={t("common.more")} className="-mt-2 mb-2">
-          {t("agent.docker.description.more")}
-        </Fold>
-      ) : (
+      {/* Once it is on, the guide alone says what a session with it can read. */}
+      {enabled ? null : (
         <Text as="p" variant="sub" className="-mt-2 mb-2">
           {t("agent.docker.description.more")}
         </Text>

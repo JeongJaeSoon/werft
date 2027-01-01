@@ -84,8 +84,15 @@ test("keyboard selection confirms blocking, cancels safely and saves only the tw
   const choices = await group();
   expect(screen.getByText("켜짐 (acme/web 저장소의 설정 파일)")).toBeTruthy();
   const credentials = () =>
-    screen.getByText(/그 세션의 도구는 세션 자격을 읽을 수 있습니다/);
-  expect(credentials().closest("details")?.open).toBe(false);
+    screen.queryAllByText(/그 세션의 도구는 세션 자격을 읽을 수 있습니다/);
+  // Once it is on, the guide beside the description says it instead.
+  expect(credentials()).toHaveLength(0);
+  expect(
+    screen
+      .getByRole("link", { name: /^자세히/ })
+      .getAttribute("href")
+      ?.endsWith("#docker-session"),
+  ).toBe(true);
   const follow = choices.getByRole("button", { name: "저장소 설정을 따름" });
   const block = choices.getByRole("button", { name: "막음" });
   const user = await setupUser();
@@ -107,7 +114,7 @@ test("keyboard selection confirms blocking, cancels safely and saves only the tw
     }),
   );
   await screen.findByText("꺼짐 (에이전트 관리자나 오너가 막음)");
-  expect(credentials().closest("details")).toBeNull();
+  expect(credentials()).toHaveLength(1);
   expect(block.getAttribute("aria-pressed")).toBe("true");
   await waitFor(() => expect(follow.hasAttribute("disabled")).toBe(false));
   await user.click(follow);
