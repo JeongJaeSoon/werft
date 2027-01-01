@@ -683,7 +683,7 @@ export function wiredProposalPresses(
 
   /** `slackUserId`'s submit of the window last shown. */
   function submit(slackUserId: string) {
-    const { callback_id, private_metadata } = views.at(-1) ?? {};
+    const { callback_id, private_metadata, external_id } = views.at(-1) ?? {};
     return send({
       type: "view_submission",
       api_app_id: stage.appId,
@@ -693,6 +693,7 @@ export function wiredProposalPresses(
         id: "V0WINDOW",
         callback_id,
         private_metadata,
+        external_id,
         state: { values: {} },
       },
     });

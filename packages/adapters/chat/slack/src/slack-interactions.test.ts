@@ -685,7 +685,11 @@ function form(payload: unknown) {
   return `payload=${encodeURIComponent(JSON.stringify(payload))}`;
 }
 
-type Window = { callback_id: string; private_metadata: string };
+type Window = {
+  callback_id: string;
+  private_metadata: string;
+  external_id?: string;
+};
 
 /** A submit of a window as the service fills it: its note signed for `id`. */
 async function submission(view: Window & { state: unknown }, id = "V1") {
@@ -699,14 +703,14 @@ async function submission(view: Window & { state: unknown }, id = "V1") {
     view: {
       ...view,
       id,
-      private_metadata: await viewSeals.seal(at, view.private_metadata),
+      external_id: await viewSeals.seal(at, view.private_metadata),
     },
   });
 }
 
-/** What a filled window notes, past its signature. */
-const noteOf = ({ private_metadata: signed }: { private_metadata: string }) =>
-  JSON.parse(signed.slice(signed.indexOf(".") + 1));
+/** What a filled window notes. */
+const noteOf = ({ private_metadata: note }: { private_metadata: string }) =>
+  JSON.parse(note);
 
 const asked = slackPromptMessage(
   {
@@ -4263,28 +4267,25 @@ describe("[보안] a window whose note is not one signed for it", () => {
   test.each([
     [
       "naming another card under the signature it had",
-      (signed: string) =>
-        `${signed.slice(0, signed.indexOf("."))}.${JSON.stringify(other)}`,
+      { private_metadata: JSON.stringify(other) },
       "V1",
     ],
-    ["with no signature", () => JSON.stringify(own), "V1"],
-    ["of another window", (signed: string) => signed, "V2"],
+    ["with no signature", { external_id: "" }, "V1"],
+    ["of another window", {}, "V2"],
   ] as const)(
     "%s: its submit answers nothing and it says to open it again",
     async (_, change, id) => {
       await send(press(questionOpen, { s: SESSION, r: "q_1" }));
       const view = filled();
-      const outcome = await submitted(
-        { ...view, private_metadata: change(view.private_metadata) },
-        id,
-      );
+      const outcome = await submitted({ ...view, ...change }, id);
       expect(outcome).toMatchObject({
         result: "refused:view_note",
         body: { response_action: "update" },
       });
       expect(JSON.stringify(outcome)).toContain(SLACK_VIEW_UNREADABLE.en);
       expect(called("answer")).toEqual([]);
-      // As it was filled, it answers.
+      // As it was filled, it answers; the note is as it is with no signature.
+      expect(view.private_metadata).toBe(JSON.stringify(own));
       expect(await submitted(view, "V1")).toMatchObject({ result: "answered" });
       expect(called("answer")).toHaveLength(1);
     },
@@ -4302,7 +4303,7 @@ describe("[보안] a window whose note is not one signed for it", () => {
     const value = { s: SESSION, r: "toolu_1" };
     await send(press(permissionSeeAll, value));
     const view = filled();
-    const pressed = (note: string) =>
+    const pressed = (seal?: string) =>
       send(
         form({
           type: "block_actions",
@@ -4310,19 +4311,19 @@ describe("[보안] a window whose note is not one signed for it", () => {
           team: { id: TEAM },
           user: { id: LINKED },
           container: { type: "view", view_id: "V1" },
-          view: { ...view, private_metadata: note, id: "V1", type: "modal" },
+          view: { ...view, external_id: seal, id: "V1", type: "modal" },
           trigger_id: "trigger-2",
           actions: [
             { action_id: permissionAllow, value: JSON.stringify(value) },
           ],
         }),
       );
-    expect(await pressed(JSON.stringify(noteOf(view)))).toMatchObject({
+    expect(await pressed()).toMatchObject({
       result: "refused:view_note",
     });
     expect(called("answer")).toEqual([]);
     expect(JSON.stringify(filled())).toContain(SLACK_VIEW_UNREADABLE.en);
-    await pressed(view.private_metadata);
+    await pressed(view.external_id);
     expect(called("answer")).toHaveLength(1);
   });
 });

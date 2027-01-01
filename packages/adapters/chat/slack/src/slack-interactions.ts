@@ -149,9 +149,9 @@ import { postWerftEphemeral } from "./slack-sender-name.ts";
 import type { SlackPromptResult } from "./slack-settled-result.ts";
 import { noticeToReader, startFreshPressNotice } from "./slack-stopped-work.ts";
 import {
+  noteIsItsOwn,
   SLACK_VIEW_UNREADABLE,
   slackWithSignedNotes,
-  withReadNote,
 } from "./slack-view-note.ts";
 import { createWaitPress, type WaitTurner } from "./slack-wait-notice.ts";
 import { createWorkPress, type WorkPressDeps } from "./slack-work-stop.ts";
@@ -1439,9 +1439,9 @@ export function createSlackInteractionService(given: SlackInteractionDeps) {
       const home = slackHomeActionsPayloadSchema.safeParse(parsed.data);
       if (home.success) {
         if (home.data.api_app_id !== app.appId) return ok("app_mismatch");
-        const view = await withReadNote(home.data.view, deps.viewSeals);
-        if (view === null) {
-          const { id: viewId } = home.data.view;
+        const { view } = home.data;
+        if (!(await noteIsItsOwn(view, deps.viewSeals))) {
+          const { id: viewId } = view;
           defer(async () => {
             const botToken = await deps.botToken(
               target.workspaceId,
@@ -1459,7 +1459,7 @@ export function createSlackInteractionService(given: SlackInteractionDeps) {
           view.callback_id === SLACK_REQUEST_CALLBACK
             ? requests.press
             : pressHome;
-        return over(agentId, target, { ...home.data, view });
+        return over(agentId, target, home.data);
       }
       const actions = slackBlockActionsPayloadSchema.safeParse(parsed.data);
       if (actions.success) {
@@ -1472,14 +1472,13 @@ export function createSlackInteractionService(given: SlackInteractionDeps) {
         if (submit.data.api_app_id !== app.appId) {
           return ok("app_mismatch", CLEAR);
         }
-        const view = await withReadNote(submit.data.view, deps.viewSeals);
-        if (view === null) {
+        if (!(await noteIsItsOwn(submit.data.view, deps.viewSeals))) {
           return ok("refused:view_note", {
             response_action: "update",
             view: await unreadableView(agentId, target, submit.data),
           });
         }
-        return onSubmit(agentId, target, { ...submit.data, view });
+        return onSubmit(agentId, target, submit.data);
       }
       const chosen = slackMessageActionPayloadSchema.safeParse(parsed.data);
       if (chosen.success) {

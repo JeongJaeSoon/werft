@@ -825,7 +825,7 @@ function pressesOver(services: Services) {
     const view = from.view?.private_metadata
       ? {
           ...from.view,
-          private_metadata: await viewSeals.seal(
+          external_id: await viewSeals.seal(
             {
               viewId: from.view.id,
               callbackId: from.view.callback_id ?? "",

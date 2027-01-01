@@ -15,7 +15,9 @@ const asText = (value: unknown) => (typeof value === "string" ? value : "");
 
 /**
  * Slack, with the note of each window signed as it is filled. A window opens
- * with none: it has no id to sign for until Slack gives it one.
+ * with none: it has no id to sign for until Slack gives it one. The seal is the
+ * window's `external_id`, and the note stays what it is without one: a release
+ * that knows of no seal takes what is pressed in the window.
  */
 export function slackWithSignedNotes<S extends Views>(
   slack: S,
@@ -33,20 +35,28 @@ export function slackWithSignedNotes<S extends Views>(
       const at = { viewId, callbackId: asText(view.callback_id) };
       return slack.updateView(token, {
         viewId,
-        view: { ...view, private_metadata: await seals.seal(at, note) },
+        view: { ...view, external_id: await seals.seal(at, note) },
       });
     },
   };
 }
 
-/** A view as Slack sent it, with its note as it was signed; null for no such note. */
-export async function withReadNote<
-  V extends { id: string; callback_id: string; private_metadata: string },
->(view: V, seals: ViewNoteSeals): Promise<V | null> {
-  if (view.private_metadata === "") return view;
-  const note = await seals.open(
-    { viewId: view.id, callbackId: view.callback_id },
-    view.private_metadata,
+/** Whether the view, as Slack sent it, has no note or one signed for it. */
+export async function noteIsItsOwn(
+  view: {
+    id: string;
+    callback_id: string;
+    private_metadata: string;
+    external_id: string;
+  },
+  seals: ViewNoteSeals,
+): Promise<boolean> {
+  return (
+    view.private_metadata === "" ||
+    seals.holds(
+      { viewId: view.id, callbackId: view.callback_id },
+      view.private_metadata,
+      view.external_id,
+    )
   );
-  return note === null ? null : { ...view, private_metadata: note };
 }
