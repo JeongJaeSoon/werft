@@ -110,7 +110,9 @@ function actorLabel(
   const agent = actor.agent_id
     ? (agents.get(actor.agent_id) ??
       t("auditLog.actor.agent", { id: short(actor.agent_id) }))
-    : null;
+    : actor.agent_hidden
+      ? t("auditLog.actor.agentHidden")
+      : null;
   // A routine's work reads as the routine's whoever the row's actor is: the
   // row names a routine only for the turn the routine's run asked for.
   if (row.routine) {
@@ -172,9 +174,43 @@ function actionLabel(t: Translate, locale: Locale, row: AuditEvent): string {
       RECEIPT_OPERATION_LABELS[locale];
     return Object.hasOwn(labels, action) ? (labels[action] as string) : action;
   }
+  // The same action also reads a chat.
+  if (action === "session.audit_read" && row.target.kind === "conversation")
+    return t("auditLog.action.conversationRead");
   const key = `permission.${action}`;
   return isMessageKey(key) ? t(key) : action;
 }
+
+/** Whose word Werft acted on by itself. */
+const causeName = (t: Translate, cause: NonNullable<AuditEvent["cause"]>) =>
+  cause.kind === "slack"
+    ? "Slack"
+    : (cause.name ?? t("auditLog.cause.signInService"));
+
+/** What a receipt says became of the account there. */
+const CAUSES: Readonly<Record<string, MessageKey>> = {
+  block_member: "auditLog.cause.off",
+  disable_member: "auditLog.cause.off",
+  note_slack_deactivation: "auditLog.cause.off",
+  enable_member: "auditLog.cause.on",
+  unblock_member: "auditLog.cause.on",
+};
+
+function causeLabel(t: Translate, { action, cause }: AuditEvent) {
+  if (!cause) return null;
+  const from = causeName(t, cause);
+  return Object.hasOwn(CAUSES, action)
+    ? t(CAUSES[action] as MessageKey, { from })
+    : from;
+}
+
+/** The action as a line of the list has it: with whose word it was on. */
+const lineAction = (t: Translate, locale: Locale, row: AuditEvent): string =>
+  [
+    actionLabel(t, locale, row),
+    ...(row.cause ? [causeName(t, row.cause)] : []),
+    ...(row.recheck_of ? [t("auditLog.recheck")] : []),
+  ].join(" · ");
 
 /**
  * The target's name. One without says the same whether it was deleted, was
@@ -444,7 +480,7 @@ function Rows({
   const one = (row: AuditEvent, inside: boolean) =>
     line(row, {
       at: timeOf(row.at),
-      action: actionLabel(t, locale, row),
+      action: lineAction(t, locale, row),
       target: targetLabel(t, row),
       inside,
       onPress: () => onPick(row),
@@ -486,7 +522,7 @@ function Rows({
                 {line(first, {
                   at: spanOf(held, timeOf),
                   action: same
-                    ? `${actionLabel(t, locale, first)} · ${t("auditLog.times", { count })}`
+                    ? `${lineAction(t, locale, first)} · ${t("auditLog.times", { count })}`
                     : t("auditLog.looks", { count }),
                   target: same ? targetLabel(t, first) : null,
                   open,
@@ -550,6 +586,7 @@ function Detail({
             <TableTime value={row.at} locale={locale} />,
           ),
           ...item("auditLog.column.actor", actor),
+          ...item("auditLog.cause", causeLabel(t, row)),
           ...item(
             "auditLog.column.target",
             <>
@@ -560,6 +597,10 @@ function Detail({
                 </Text>
               )}
             </>,
+          ),
+          ...item(
+            "auditLog.recheck",
+            row.recheck_of && t("auditLog.recheckWhy"),
           ),
           ...item(
             "auditLog.counted",
