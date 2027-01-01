@@ -29,6 +29,7 @@ import {
   slackAccountStates,
   users,
 } from "./schema.ts";
+import { deletedBy } from "./soft-delete.ts";
 import { rowsOf } from "./statement-rows.ts";
 import {
   type DepartingMember,
@@ -312,6 +313,20 @@ describe.each(KINDS)("by %s, a member who was turned off", (kind) => {
         undefined,
       );
     }
+    expect(await accessOf(db, w.member)).toStartWith("disabled:");
+  });
+
+  test("does not come in with no invite by an account they had disconnected, under another address", async () => {
+    const company = await service(kind);
+    await company.enters(OLD);
+    await db
+      .update(loginMethods)
+      .set(deletedBy(w.userId))
+      .where(
+        and(eq(loginMethods.userId, w.userId), eq(loginMethods.kind, "oidc")),
+      );
+    await press(true);
+    expect((await company.enters(OLD, MOVED)).userId).toBe(undefined);
     expect(await accessOf(db, w.member)).toStartWith("disabled:");
   });
 
@@ -666,6 +681,21 @@ describe("the account of before, once its address has a new one", () => {
     expect(await accessOf(db, w.member)).toStartWith("disabled:");
     expect(await roleOf(userId)).toBe("member");
   });
+
+  test.each(["SCIM", "Google list"] as const)(
+    "by %s, turned off and deleted there, is not turned on by the company account coming back",
+    async (kind) => {
+      const company = await service(kind);
+      await company.has(OLD, address);
+      await company.enters(OLD);
+      await company.has(OLD, address, false);
+      await company.deletes(OLD, address);
+      const { tokenHash } = await invite();
+      await expectSomebodyNew(await byPassword(tokenHash));
+      await company.has(OLD, MOVED);
+      expect(await accessOf(db, w.member)).toBe("disabled:login_provider");
+    },
+  );
 
   test("the company's word is of the new one from then on", async () => {
     const { company, userId } = await startedAnew();
