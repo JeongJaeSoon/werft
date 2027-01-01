@@ -230,6 +230,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   monitoring_signal_states: "source signal failure_reason",
   outcome_refresh_quotas: "quota_key",
   package_advisory_list: "content sha256 checked_sha256",
+  tool_version_list: "content sha256",
   // Only what a public registry gave under that name: no private package's.
   package_alerts: "registry name version advisory_id",
   package_allowances: "registry name version",
