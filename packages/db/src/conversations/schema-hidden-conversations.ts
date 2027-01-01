@@ -74,6 +74,11 @@ export const hiddenConversations = pgTable(
     deleteAfter: timestamp("delete_after", { withTimezone: true }),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     /**
+     * Whether its booked deletion put it out of sight, so that calling that
+     * off shows it again. Null on one an earlier release booked.
+     */
+    deletionHid: boolean("deletion_hid"),
+    /**
      * When Werft itself let its booked deletion go (releaseBookedDeletions),
      * until it is booked again.
      */
