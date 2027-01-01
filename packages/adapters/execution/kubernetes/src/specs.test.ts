@@ -751,6 +751,7 @@ describe("docker session Pod", () => {
   const settings = {
     cpus: 2,
     diskBytes: 8 * 1024 ** 3,
+    gateTargets: [],
     image: `docker-slot@sha256:${"d".repeat(64)}`,
     memoryBytes: 2 * 1024 ** 3,
     namespace: "agents-docker",
@@ -978,8 +979,8 @@ describe("docker session Pod", () => {
       policyDigest: "0".repeat(64),
       startConfigMap: "werft-docker-start-fedcba9876543210",
       storageClass: null,
-    } satisfies typeof settings;
-    for (const key of Object.keys(moved) as Array<keyof typeof settings>) {
+    } satisfies Omit<typeof settings, "gateTargets">;
+    for (const key of Object.keys(moved) as Array<keyof typeof moved>) {
       expect(
         stamp({ ...dockerConfig, docker: { ...settings, [key]: moved[key] } }),
       ).not.toBe(base);

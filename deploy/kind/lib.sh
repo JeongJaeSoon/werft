@@ -283,6 +283,32 @@ docker_rules() {
   docker_refused "an unconfined worker container" "${w}.securityContext.seccompProfile.type = \"Unconfined\""
 }
 
+# pod_security_words: how this API server refuses a privileged worker Pod in a
+# namespace Pod Security enforces a level on, which the scheduler's Docker
+# check reads (docker-check.ts); and that one it only warns in takes the Pod.
+pod_security_words() {
+  local level said pod
+  pod='{"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "x"}, "spec": {"containers": [{"name": "worker", "image": "worker", "securityContext": {"privileged": true}}]}}'
+  for level in baseline restricted warn-only; do
+    kubectl create namespace "words-${level}"
+    if [ "$level" = warn-only ]; then
+      kubectl label namespace "words-${level}" pod-security.kubernetes.io/{warn,audit}=restricted
+      kubectl -n "words-${level}" create --dry-run=server -o name -f - <<<"$pod" ||
+        fail "a namespace that only warns refuses the privileged Pod"
+      continue
+    fi
+    kubectl label namespace "words-${level}" "pod-security.kubernetes.io/enforce=${level}"
+    if said="$(kubectl -n "words-${level}" create --dry-run=server -o name -f - <<<"$pod" 2>&1)"; then
+      fail "a namespace enforcing ${level} admits a privileged Pod"
+    fi
+    echo "${level}: ${said}"
+    if ! grep -qF 'violates PodSecurity' <<<"$said" ||
+      ! grep -qF 'must not set securityContext.privileged=true' <<<"$said"; then
+      fail "Pod Security refuses in other words than the Docker check reads"
+    fi
+  done
+}
+
 # docker_refused <what> <jq filter>, inside docker_rules: the filter's copy of
 # its Pod is refused, and by its policy rather than anything else.
 docker_refused() {

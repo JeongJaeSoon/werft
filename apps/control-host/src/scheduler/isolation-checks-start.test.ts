@@ -39,6 +39,7 @@ const config = {
   docker: {
     cpus: 1,
     diskBytes: 1024 ** 3,
+    gateTargets: [],
     image: `docker@sha256:${"d".repeat(64)}`,
     memoryBytes: 1024 ** 3,
     namespace: "agents-docker",
@@ -61,8 +62,8 @@ class Cluster extends FakeKubernetes {
   }
 
   override async create(...args: Parameters<FakeKubernetes["create"]>) {
-    if (args[0] === "agents-docker" && args[2].metadata.name !== "session") {
-      this.dockerChecks += 1;
+    if (args[2].metadata.name.startsWith("ap-docker-check-")) {
+      if (args[0] === "agents-docker") this.dockerChecks += 1;
       throw new KubernetesApiError(
         500,
         "POST",

@@ -567,6 +567,7 @@ describe("images.yml supply-chain", () => {
     const opened =
       installedIsolation({
         EXECUTION_BACKEND: "kubernetes",
+        EXECUTION_K8S_DOCKER_GATE_TARGETS: "api=werft-api:3000",
         EXECUTION_K8S_DOCKER_IMAGE: `docker@sha256:${"0".repeat(64)}`,
         EXECUTION_K8S_DOCKER_NAMESPACE: "werft-docker",
         EXECUTION_K8S_DOCKER_POLICY_DIGEST: "0".repeat(64),

@@ -5,6 +5,7 @@ import {
   type IsolationChecks,
 } from "@werft-ai/db";
 import {
+  type ClosedService,
   DOCKER_CHECK_COMPLETE,
   type DockerCheckRun,
   type DockerSessionPod,
@@ -359,6 +360,19 @@ const madeAt = ({ metadata }: Pod): number =>
   Date.parse(metadata.creationTimestamp ?? "");
 
 /**
+ * Where this process's database is, which the chart does not know. Without a
+ * host to read, its address counts as one that could not be worked out.
+ */
+export function databaseOf(url: string | undefined): ClosedService {
+  const parsed = URL.parse(url ?? "");
+  return {
+    host: parsed?.hostname.replace(/^\[|\]$/g, "") ?? "",
+    name: "database",
+    port: Number(parsed?.port) || 5432,
+  };
+}
+
+/**
  * The scheduler's isolation checks, in its loop process: the chart's check
  * read into the database, and the Docker gate kept. Null where there is
  * neither (Compose, or both off). `db` may end as soon as `stop` is called:
@@ -402,6 +416,7 @@ export function startIsolationChecks(options: {
                 client: await client,
                 config,
                 image,
+                services: [databaseOf(environment.DATABASE_URL)],
                 signal,
               }),
             complete: DOCKER_CHECK_COMPLETE,

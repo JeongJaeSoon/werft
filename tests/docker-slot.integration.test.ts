@@ -96,6 +96,36 @@ describe.if(enabled)("docker slot start script in a dind image", () => {
     ]);
   });
 
+  test("the Docker check's probe says the rules are cleared only when it reads them back empty", () => {
+    const rules = (...rights: string[]) => {
+      const probe = join(
+        root,
+        "packages/adapters/execution/kubernetes/src/docker-probe.sh",
+      );
+      const result = Bun.spawnSync([
+        "docker",
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        ...rights,
+        "--volume",
+        `${probe}:/probe.sh:ro`,
+        "--entrypoint",
+        "/bin/sh",
+        IMAGE,
+        "-c",
+        // What comes after the rules waits for addresses there are none of.
+        "iptables -A OUTPUT -d 192.0.2.7 -j DROP; iptables -P FORWARD DROP; ip6tables -N kept; timeout 4 /bin/sh /probe.sh '127.0.0.1 9'",
+      ]);
+      return /^werft-docker-probe: rules (\w+)$/m.exec(
+        result.stdout.toString(),
+      )?.[1];
+    };
+    expect(rules("--cap-add", "NET_ADMIN")).toBe("cleared");
+    expect(rules()).toBe("kept");
+  }, 30_000);
+
   test("its dockerd takes every flag the script gives it", () => {
     // The call the run above wrote down.
     const flags = readFileSync(join(guest, "calls"), "utf8")

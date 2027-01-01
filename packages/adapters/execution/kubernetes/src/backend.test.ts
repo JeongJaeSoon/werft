@@ -1424,6 +1424,7 @@ describe("docker sessions", () => {
   const docker = {
     cpus: 1,
     diskBytes: 8 * 1024 ** 3,
+    gateTargets: [],
     image: `registry.local:5000/docker-slot@sha256:${"d".repeat(64)}`,
     memoryBytes: 2 * 1024 ** 3,
     namespace: DOCKER_NS,

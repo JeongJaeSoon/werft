@@ -153,6 +153,15 @@ export type DockerSessionConfig = {
   storageClass: string | null;
   /** The chart's digest of the docker namespace's policies. */
   policyDigest: string;
+  /** The installation's own Services the Docker check must not reach. */
+  gateTargets: readonly ClosedService[];
+};
+
+/** A Service or host closed to workers, by the name a result shows. */
+export type ClosedService = {
+  readonly name: string;
+  readonly host: string;
+  readonly port: number;
 };
 
 export const DEFAULT_DOCKER_DISK_MB = 8192;
@@ -441,6 +450,9 @@ function dockerFromEnv(
         default: DEFAULT_DOCKER_DISK_MB,
         min: 1,
       }) * MiB,
+    gateTargets: gateTargetsOf(
+      required(environment, "EXECUTION_K8S_DOCKER_GATE_TARGETS"),
+    ),
     image: required(environment, "EXECUTION_K8S_DOCKER_IMAGE"),
     memoryBytes:
       integerSetting(environment, "EXECUTION_K8S_DOCKER_MEMORY_MB", {
@@ -455,6 +467,21 @@ function dockerFromEnv(
     ),
     storageClass: nonEmpty(environment.EXECUTION_K8S_DOCKER_STORAGE_CLASS),
   };
+}
+
+/** `<name>=<Service>:<port>` each, apart by spaces. */
+function gateTargetsOf(value: string): ClosedService[] {
+  return value.split(/\s+/).map((entry) => {
+    const [, name, host, port] =
+      /^([a-z][a-z0-9-]*)=([a-z0-9][a-z0-9.-]*):([1-9]\d{0,4})$/.exec(entry) ??
+      [];
+    if (!name || !host || Number(port) > 65535) {
+      throw new Error(
+        `EXECUTION_K8S_DOCKER_GATE_TARGETS ${entry} is not <name>=<Service>:<port>`,
+      );
+    }
+    return { host, name, port: Number(port) };
+  });
 }
 
 /**

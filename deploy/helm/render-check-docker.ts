@@ -715,6 +715,21 @@ export async function checkWorkerDocker(
     fail("the api takes connections from the docker namespace directly");
   }
 
+  // What the Docker check tries: the Services as they are drawn, the internal
+  // one too though allowDirectGateway opens it to the other workers.
+  const targets = schedulerEnv(manifests).EXECUTION_K8S_DOCKER_GATE_TARGETS;
+  const tried = (targets ?? "").split(" ").map((entry) => {
+    const [, name = "", service = "", port] =
+      /^([a-z-]+)=([a-z0-9-]+):(\d+)$/.exec(entry) ?? [];
+    const drawn = find(manifests, "Service", service)?.spec?.ports?.some(
+      (p: { port: number }) => p.port === Number(port),
+    );
+    return drawn ? name : `${entry} (no such Service)`;
+  });
+  if (tried.sort().join(" ") !== "api authorizer internal") {
+    fail(`the Docker check tries ${targets}: ${tried.join(", ")}`);
+  }
+
   // The rules' digest: a hash, and another once the rules are drawn otherwise.
   const digestOf = (args: string[]) => {
     const { ok, out } = helm("template", args);
