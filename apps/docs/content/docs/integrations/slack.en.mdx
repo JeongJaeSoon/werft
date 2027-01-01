@@ -13,6 +13,8 @@ Each agent has its own Slack app. An owner saves a token once, and agent manager
 4. Connect channels with **Add channel**. The app joins public channels by itself.
 5. In a private channel, run `/invite @<agent-slug>`, and then an agent manager clicks **Approve** on the channel's row. Until then the agent does not answer. An owner who does not manage the agent cannot approve it.
 
+A signed-in person can do this through the API too; an API key cannot. Create the app with [`createSlackApp`](/reference/http-api/agents/createSlackApp), start the install with [`startSlackInstall`](/reference/http-api/agents/startSlackInstall), then connect a channel by sending its `channel_id` to [`putSlackBinding`](/reference/http-api/agents/putSlackBinding). In [`listSlackBindings`](/reference/http-api/agents/listSlackBindings), `external_surface_id` is the Slack channel ID of a connected channel.
+
 When a channel's row has a tag, fix it like this.
 
 | Tag | What to do |
