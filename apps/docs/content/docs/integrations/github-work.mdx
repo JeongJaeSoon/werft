@@ -159,7 +159,7 @@ push 기록의 `state`는 `sent`(보냈고 결과를 모름), `pushed`(GitHub가
 
 ## 보낸 명령의 결과 확인하기 [#receipts]
 
-메시지, 세션 제어, push, PR, 계정과 key 관리 같은 명령은 영수증(`receipt`)을 남긴다. 거절된 요청은 오류의 `error.details.receipt_id`로 찾는다. `sessions:read`로 읽고, 비밀 값은 들어가지 않는다.
+메시지, 세션 제어, push, PR, 계정과 key 관리 같은 명령은 영수증(`receipt`)을 남긴다. 거절된 요청은 오류의 `error.details.receipt_id`로 찾는다. `sessions:read`로 읽고, 비밀 값은 들어가지 않는다. 영수증의 내용은 그 세션이나 설정을 볼 수 있는 사람만 읽는다. API 키로는 그 키가 볼 수 있는 세션의 영수증과, 그 키로 부탁했지만 세션이 시작되지 못한 일의 영수증을 전체로 읽는다. 키로 직접 한 그 밖의 일은 결과(`status`, `error.code`)만 읽는다. 읽을 수 없는 영수증은 없는 번호와 똑같이 `404`다.
 
 | `status` | 뜻 |
 | --- | --- |

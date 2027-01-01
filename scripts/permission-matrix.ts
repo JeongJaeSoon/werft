@@ -68,7 +68,7 @@ export async function across(
  * The person made the session, sees it, and may use the agent. It is frozen
  * and the far one is not, so an act on frozen sessions alone reads as "if".
  */
-const near = (person: Person): World => ({
+export const near = (person: Person): World => ({
   agents: {
     relationTo: async (_w, _a, userId) =>
       userId === PEOPLE.outside
@@ -86,7 +86,7 @@ const near = (person: Person): World => ({
   },
 });
 /** Someone else's session, out of its share and out of the channel. */
-const far: World = {
+export const far: World = {
   agents: {
     usageOf: async (_w, _a, who) =>
       who.userId === PEOPLE.outside

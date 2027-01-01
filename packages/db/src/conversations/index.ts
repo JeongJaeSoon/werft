@@ -158,7 +158,12 @@ export {
   topicIdHidden,
 } from "./hidden-conversations.ts";
 export { linkInputAlias, linkIntroductionThread } from "./input-aliases.ts";
-export { inputTexts, leftForLaterTurns, wasRead } from "./input-texts.ts";
+export {
+  inputTexts,
+  leftForLaterTurns,
+  POSTS_OF_TURN,
+  wasRead,
+} from "./input-texts.ts";
 export { batchWaitingUntil } from "./judgment-batches.ts";
 export {
   dropBufferedInputs,
@@ -251,10 +256,18 @@ export {
   deleteInputs,
   deleteTopicContents,
   deleteTurns,
+  emptyTurns,
+  forgetToldOf,
+  inputsWithWords,
+  messagesGoneTo,
   proposalsOfHidden,
+  turnsAnswering,
+  turnsEmptiedWith,
+  turnsGoneWith,
 } from "./topic-contents.ts";
 export {
   createPostgresTalkFoldStore,
+  dropTopicSummariesOfMessages,
   dropTopicSummariesOfSource,
   dropTopicSummariesOfTopics,
 } from "./topic-summaries.ts";

@@ -631,6 +631,7 @@ domains:
       - tests/pages-workflow.
       - tests/prepare-xfs.
       - tests/property-daily.
+      - tests/memory-limit.
       - tests/verify-browser-path.
       - tests/verify-design-compare-cleanup.
       - tests/verify-design-compare.
@@ -853,6 +854,7 @@ domains:
       - tests/assistant-tool-addresses.
       - tests/personal-result-ways.
       - tests/receipt-agent-refs.
+      - tests/receipt-readers.
       - tests/receipt-writes.
       - tests/retired-columns.
       - tests/routine-instruction-writes.

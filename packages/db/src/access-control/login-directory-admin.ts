@@ -151,7 +151,6 @@ export function createPostgresLoginDirectoryAdminStore(
         await writeUserWorkspaceReceipt(tx, audit, "connect_login_directory", {
           provider_id: providerId,
           kind: "google",
-          account_email: accountEmail,
           ...(left > 0 && { members_unlinked: left }),
         });
         return { outcome: "stored" };

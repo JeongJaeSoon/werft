@@ -214,7 +214,7 @@ is_web_path() {
   case "$1" in
     apps/web/* | packages/ui/* | packages/react/* | tests/web-e2e/* | \
       tests/web-snapshots/* | scripts/verify/browser-path.mjs | assets/branding/favicon/* | \
-      .github/scripts/temp-left.ts) return 0 ;;
+      tests/support/run-end.ts | .github/scripts/temp-left.ts) return 0 ;;
     *) return 1 ;;
   esac
 }

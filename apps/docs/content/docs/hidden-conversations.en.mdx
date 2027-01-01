@@ -58,7 +58,7 @@ Press **Restore** under **Hidden conversations**. Owners open it under **Session
 3. Until then, an owner who can delete the conversation can cancel under **Hidden conversations**. Everything, carried-on sessions included, then stays hidden, and the people in [the table above](#who) restore what is theirs. A former team's closed conversation, or a shared session no owner can see, goes back to how it was before if it had not been hidden.
 
 <Callout type="warn" title="Once deletion starts, it cannot be undone">
-  The messages and judgment records of the conversation, and the content and files of its sessions, are deleted. So is a workspace kept because a result was never confirmed. For a conversation you cannot see, check again that the link you were given is the right one.
+  Everything written in the conversation is deleted. An answer given to several messages at once goes with them. [Some things stay](#what-remains). Also deleted are its judgment records and the content and files of its sessions. So is a workspace kept because a result was never confirmed. For a conversation you cannot see, check again that the link you were given is the right one.
 </Callout>
 
 - A scheduled deletion is listed under **Hidden conversations** for the owner who scheduled it, the primary owner and the owners who can see the conversation. For one they cannot see, only its ID, the time of the deletion and the chosen reason are shown. Any other owner finds it by its link and cancels it. In the person's own list it reads **To be deleted**.
@@ -89,6 +89,10 @@ These columns may hold words that came from the conversation, and they stay when
 | A person's own routines with the Werft Assistant | `person_routines.name`, `person_routines.instructions` | Only that person can change or delete them. Deleting a routine erases its name and task |
 | Addresses and paths the sessions reached. Values after a question mark are masked before they are stored | `egress_requests.host`, `egress_requests.path`, `egress_denials.host`, `egress_accesses.host` | Audit records; they cannot be changed |
 | The reason typed to read it in Audit view, or to hide, restore or delete the conversation of someone who left | `authz_decisions.justification` | An audit record; it cannot be changed. Do not copy content into the reason |
+
+Text that another session had already read or been handed before the deletion stays in that session. It goes when that session is deleted too.
+
+In a 1:1 conversation, an answer to another message stays even if it quotes the deleted one. It goes when the message it answers, or the 1:1 conversation, is deleted.
 
 Rows of the audit log stay, but the file list and error text of refused pushes are cleared. Copies already exported and [copies in file storage](/run-server/self-hosting/reference/storage#감사-기록의-사본) keep what was there before.
 
