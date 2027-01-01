@@ -4,6 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { defaultParseSearch } from "@tanstack/react-router";
 import { type ApiClient, unwrap } from "@werft-ai/client";
 import type { SystemNoticeItem, UserLocale } from "@werft-ai/contracts";
 import type { NoticeIcon as IconName } from "@werft-ai/contracts/notices";
@@ -179,10 +180,10 @@ export function useNoticeText(): (
 
 /** Where a notice opens, as the router takes it. */
 export function noticeTarget(path: string) {
-  const { pathname, searchParams, hash } = new URL(path, "https://x.invalid");
+  const { pathname, search, hash } = new URL(path, "https://x.invalid");
   return {
     to: pathname,
-    search: Object.fromEntries(searchParams),
+    search: defaultParseSearch(search),
     hash: hash.slice(1),
   } as never as { to: "/inbox" };
 }

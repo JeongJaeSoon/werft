@@ -1147,6 +1147,15 @@ describe("a private channel session's parked turn, its owner's DM", () => {
     };
     expect(await said(named)).toContain("Roll back the release");
     expect(await said(unnamed)).not.toContain("Roll back the release");
+    // Nor where what Slack is asked of is another person than is told.
+    const { member_of } = named;
+    if (!member_of) throw new Error("no channel named");
+    expect(
+      await said({
+        ...named,
+        member_of: { ...member_of, user_id: crypto.randomUUID() },
+      }),
+    ).not.toContain("Roll back the release");
   });
 
   test("a warm list without the owner writes no DM for them", async () => {

@@ -102,6 +102,7 @@ describe("내 비서의 대화", () => {
       description: null,
       first_written_at: "2026-12-02T01:00:00.000Z",
       written_at: "2026-12-02T01:00:00.000Z",
+      secret_lines: [],
     };
     const folder = crypto.randomUUID();
     const at = `/v1/agents/${ASSISTANT_ID}/memory`;

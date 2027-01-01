@@ -195,7 +195,10 @@ export async function noticesNow(
       .where(eq(sessions.id, sessionId));
     opened.set(sessionId, row?.title ?? null);
   }
-  const primary = notices.some(({ kind }) => kind === "primary_owner_received")
+  const primary = notices.some(
+    ({ kind }) =>
+      kind === "primary_owner_received" || kind === "primary_owner_given",
+  )
     ? await asPrimaryOwner(db, { workspaceId, userId })
     : null;
   return notices.map((notice) =>
@@ -224,10 +227,20 @@ export async function noticesNow(
 }
 
 type AsPrimaryOwner = { still: boolean; deletions: number };
-const ofPrimaryOwner = (notice: Notice, now: AsPrimaryOwner | null): Notice =>
-  notice.kind === "primary_owner_received" && now !== null
-    ? { kind: notice.kind, facts: { ...notice.facts, ...now } }
-    : notice;
+function ofPrimaryOwner(notice: Notice, now: AsPrimaryOwner | null): Notice {
+  if (now === null) return notice;
+  switch (notice.kind) {
+    case "primary_owner_received":
+      return { kind: notice.kind, facts: { ...notice.facts, ...now } };
+    case "primary_owner_given":
+      return {
+        kind: notice.kind,
+        facts: { ...notice.facts, still: now.still },
+      };
+    default:
+      return notice;
+  }
+}
 
 /** Whether they are the primary owner now, and what then waits on them. */
 async function asPrimaryOwner(

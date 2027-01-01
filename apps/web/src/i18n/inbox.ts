@@ -11,6 +11,7 @@ export const inboxKo = {
   "inbox.proposal.expires": "만료",
   "inbox.proposal.runs": "이 루틴의 회차 기록",
   "inbox.proposal.loadFailed": "세션 제안을 불러오지 못했습니다.",
+  "inbox.notice.loadFailed": "알림을 불러오지 못했습니다.",
   "inbox.proposal.retry": "다시 시도",
   "inbox.proposal.more":
     "세션 제안은 {count}건까지 보입니다. 시작하거나 넘기면 나머지가 나옵니다.",
@@ -137,6 +138,7 @@ export const inboxEn: Record<keyof typeof inboxKo, string> = {
   "inbox.proposal.expires": "Expires",
   "inbox.proposal.runs": "Run history of this routine",
   "inbox.proposal.loadFailed": "Session proposals could not be loaded.",
+  "inbox.notice.loadFailed": "Notices could not be loaded.",
   "inbox.proposal.retry": "Try again",
   "inbox.proposal.more":
     "Only {count} session proposals are shown. Start or skip them to see the rest.",
@@ -264,6 +266,7 @@ export const inboxJa: Record<keyof typeof inboxKo, string> = {
   "inbox.proposal.expires": "期限",
   "inbox.proposal.runs": "このルーティンの実行記録",
   "inbox.proposal.loadFailed": "セッションの提案を読み込めませんでした。",
+  "inbox.notice.loadFailed": "通知を読み込めませんでした。",
   "inbox.proposal.retry": "再試行",
   "inbox.proposal.more":
     "セッションの提案は{count}件まで表示しています。開始するかスキップすると残りが表示されます。",

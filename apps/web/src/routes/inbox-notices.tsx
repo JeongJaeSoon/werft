@@ -317,14 +317,25 @@ export function NoticeBody({
           {note}
         </p>
       )}
-      {more.map((one) => (
-        <div key={one.title} className="flex flex-col gap-1 text-control">
+      {more.map(({ title, note: said, open }) => (
+        <div
+          key={open?.path ?? title}
+          className="flex flex-col gap-1 text-control"
+        >
           <h3 className="m-0 break-keep font-semibold text-control wrap-anywhere">
-            {one.title}
+            {title}
           </h3>
           <p className="m-0 whitespace-pre-line break-keep wrap-anywhere">
-            {one.note}
+            {said}
           </p>
+          {open ? (
+            <Link
+              {...noticeTarget(open.path)}
+              className="self-start text-link hover:underline focus-visible:underline"
+            >
+              {open.label}
+            </Link>
+          ) : null}
         </div>
       ))}
       {links.length > 0 ? (

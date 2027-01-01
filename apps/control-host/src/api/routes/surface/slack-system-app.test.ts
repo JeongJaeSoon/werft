@@ -37,6 +37,7 @@ import {
 } from "@werft-ai/db/system-notices";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
+import { databasePolicy } from "@werft-ai/db/testing/policy";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   callerFor,
@@ -282,6 +283,7 @@ async function world(options: { configToken?: boolean; team?: string } = {}) {
     slackMemberNoticeStep(
       {
         db,
+        authorization: databasePolicy(db),
         slack: createSlackBotApi({ apiUrl: slack.url }),
         botToken: (workspace, slackAppId) =>
           slackBotToken(secrets(), workspace, slackAppId),

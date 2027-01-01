@@ -9,6 +9,7 @@ import {
   type MemberNotice,
   type NoticeReader,
   noticeOf,
+  type SessionViewer,
   SYSTEM_NOTICE_KEPT_DAYS,
   SYSTEM_NOTICE_WINDOW_MS,
   type SystemNotice,
@@ -21,6 +22,10 @@ import type { Database } from "../queries.ts";
 import { systemNotices, users, workspaces } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  memorySecretsToTell,
+  type QueuedSecretFiles,
+} from "./memory-secret-notices.ts";
 import {
   byIdAlone,
   managedAmong,
@@ -95,6 +100,55 @@ export async function keepNotices(
   await db.insert(systemNotices).values(theirs).onConflictDoNothing();
 }
 
+/**
+ * Lists the memory files their person was told of, by id and by lines: what
+ * they are called is looked up as the list is read, as `memorySecretsNow` says.
+ */
+export async function keepMemorySecrets(
+  tx: Database,
+  { files, ...to }: NoticeReader & QueuedSecretFiles & { sourceKey: string },
+): Promise<void> {
+  if (files.length === 0) return;
+  await tx
+    .insert(systemNotices)
+    .values({
+      id: randomUUID(),
+      ...to,
+      kind: "memory_secrets_found",
+      facts: { files },
+      createdAt: DB_NOW,
+    })
+    .onConflictDoNothing();
+}
+
+/** The rows with the memory files in them that `viewer` may still change. */
+async function memorySecretsNow(
+  db: Database,
+  reader: NoticeReader,
+  viewer: SessionViewer | null,
+  rows: readonly SystemNotice[],
+): Promise<SystemNotice[]> {
+  const now: SystemNotice[] = [];
+  for (const row of rows) {
+    if (row.notice.kind !== "memory_secrets_found") {
+      now.push(row);
+      continue;
+    }
+    const kept = row.notice.facts as unknown as QueuedSecretFiles;
+    const said = await memorySecretsToTell(
+      db,
+      { viewerOf: async () => viewer },
+      reader,
+      kept,
+    );
+    if (said === null) continue;
+    const { facts } = said;
+    const notice = noticeOf({ kind: row.notice.kind, facts }) as ListedNotice;
+    now.push({ ...row, notice });
+  }
+  return now;
+}
+
 /** What became of a booked deletion, as the rows told of it hold it. */
 type DeletionNow =
   | { state: "cancelled"; byUserId: string | null; returned: boolean }
@@ -102,7 +156,8 @@ type DeletionNow =
 
 /**
  * Turns every notice of the conversation's booked deletion into what became of
- * it, unread again. Who spoke in it is never told who called it off.
+ * it, unread again. Who spoke in it is never told who called it off, and has
+ * back what the booking itself took along. Before the booking is ended.
  */
 export async function settleDeletionNotices(
   tx: Database,
@@ -122,7 +177,13 @@ export async function settleDeletionNotices(
     .set({
       facts: sql`${systemNotices.facts} || ${JSON.stringify(facts)}::jsonb
         || CASE ${systemNotices.kind} WHEN 'conversation_deletion'
-          THEN ${JSON.stringify(over)}::jsonb ELSE '{}'::jsonb END`,
+          THEN ${JSON.stringify(over)}::jsonb
+          ELSE CASE WHEN ${now.state === "cancelled"} AND EXISTS (
+            SELECT 1 FROM hidden_sessions hs
+            WHERE hs.hidden_id = ${hiddenId}::uuid AND hs.by_deletion
+              AND left(hs.session_id::text, 8)
+                = ${systemNotices.facts} #>> '{talk,id}')
+            THEN '{"returned": true}'::jsonb ELSE '{}'::jsonb END END`,
       readAt: null,
     })
     .where(
@@ -208,6 +269,8 @@ export async function listSystemNotices(
   db: Database,
   reader: NoticeReader,
   opens: OpensSession,
+  /** What the reader sees; left out, no memory file is listed. */
+  viewer: SessionViewer | null = null,
 ): Promise<SystemNotice[]> {
   const theirs = and(
     eq(systemNotices.workspaceId, reader.workspaceId),
@@ -240,7 +303,11 @@ export async function listSystemNotices(
     )
   ).filter(({ notice }) => asks(notice));
   const rows = [
-    ...(await withWhatIsLeft(db, reader.workspaceId, newest.map(asNotice))),
+    ...(await withWhatIsLeft(
+      db,
+      reader.workspaceId,
+      await memorySecretsNow(db, reader, viewer, newest.map(asNotice)),
+    )),
     ...older,
   ];
   const now = await noticesNow(
@@ -300,7 +367,12 @@ export const createPostgresSystemNoticeStore = (
   db: Database,
 ): SystemNoticeStore => ({
   list: (reader, viewer) =>
-    listSystemNotices(db, reader, opensAs(db, reader.workspaceId, viewer)),
+    listSystemNotices(
+      db,
+      reader,
+      opensAs(db, reader.workspaceId, viewer),
+      viewer,
+    ),
   markRead: (reader, ids) => markNoticesRead(db, reader, ids),
 });
 

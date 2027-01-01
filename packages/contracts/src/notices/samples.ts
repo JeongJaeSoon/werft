@@ -1,5 +1,6 @@
 import { ENDING_CAUSE_VALUES } from "../domain/unconfirmed-work.ts";
 import type { Notice, NoticeFacts, NoticeKind } from "./index.ts";
+import type { NoticedMemoryFile } from "./memory.ts";
 
 // Every notice in every state it has, with made-up facts: what the tests of
 // each place draw. A notice without one does not compile.
@@ -40,6 +41,13 @@ const NO_ACCOUNTS = {
   invites: 0,
   agents: [],
 } satisfies NoticeFacts<"company_accounts_off">;
+const FILE = {
+  agent: AGENT,
+  document: id(51),
+  name: "deploy.md",
+  folder: { kind: "team", name: "플랫폼 팀" },
+  lines: [3],
+} satisfies NoticedMemoryFile;
 const MAIL = { holder: JIWOO.user, mail: "jiwoo@example.com" };
 
 const booked = {
@@ -125,8 +133,9 @@ export const NOTICE_SAMPLES: {
     first: { from: null, by_operator: true },
   },
   primary_owner_given: {
-    self: { to: DOHYUN, by_operator: false },
-    operator: { to: DOHYUN, by_operator: true },
+    self: { to: DOHYUN, by_operator: false, still: false },
+    operator: { to: DOHYUN, by_operator: true, still: false },
+    back: { to: DOHYUN, by_operator: false, still: true },
   },
   member_access_ended: {
     disabled: {
@@ -205,6 +214,26 @@ export const NOTICE_SAMPLES: {
   malicious_package: {
     workspace: { name: "sample-log-color", version: "2.1.4", mine: false },
     mine: { name: "sample-log-color", version: "2.1.4", mine: true },
+  },
+  memory_secrets_found: {
+    one: { files: [FILE], more: 0 },
+    several: {
+      files: [
+        FILE,
+        {
+          ...FILE,
+          name: null,
+          folder: { kind: "channel", name: "운영" },
+          lines: [1, 2, 3, 4, 5, 6],
+        },
+        { ...FILE, folder: { kind: "person", name: null }, lines: [7, 9] },
+        { ...FILE, folder: { kind: "everyone", name: null } },
+        { ...FILE, folder: { kind: "shared_channel", name: null } },
+        { ...FILE, agent: SETTLER, folder: { kind: null, name: null } },
+      ],
+      more: 2,
+    },
+    one_more: { files: [FILE], more: 1 },
   },
   test: { test: {} as Record<string, never> },
   approval_waiting: {

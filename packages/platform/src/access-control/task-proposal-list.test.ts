@@ -325,32 +325,25 @@ describe("open task proposals, as the list shows them", () => {
         ],
       },
     ]);
-    const asked: (readonly string[])[] = [];
     const service = createTaskProposalListService({
       authorization,
       proposals,
-      channelNames: (caller, agentId, ids) => {
-        asked.push(ids);
-        return channelNames(caller, agentId, ids);
-      },
+      channelNames,
     });
     const lookedAt = async (query: { routine_id?: string }) =>
       (await service.list(person(MEMBER), { ...query, limit: 10 })).items[0]
         ?.looked_at;
     expect(await lookedAt({ routine_id: crypto.randomUUID() })).toEqual([
       { channel_id: "C0SUPPORT", name: "support" },
-      { channel_id: "C0CLOSED", name: null, is_private: true },
-      { channel_id: "C0NEVER", name: null },
+      { channel_id: null, name: null, is_private: true },
+      { channel_id: null, name: null, is_private: true },
     ]);
-    expect(asked).toEqual([["C0SUPPORT", "C0CLOSED"]]);
-    // A list of every routine's names none, and asks about none.
-    expect(await lookedAt({})).toEqual(
-      ["C0SUPPORT", "C0CLOSED", "C0NEVER"].map((channel_id) => ({
-        channel_id,
-        name: null,
-      })),
-    );
-    expect(asked).toHaveLength(1);
+    // A list of every routine's names none.
+    expect(await lookedAt({})).toEqual([
+      { channel_id: "C0SUPPORT", name: null },
+      { channel_id: null, name: null, is_private: true },
+      { channel_id: null, name: null, is_private: true },
+    ]);
   });
 
   test("a key is refused before anything is read, whoever made it", async () => {

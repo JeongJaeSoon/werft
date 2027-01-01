@@ -164,7 +164,7 @@ test("what anybody typed is said as it was typed, whatever its letters", () => {
   }
 });
 
-test("the line above every screen tells of the primary owner's role while the reader has it", () => {
+test("the line above every screen tells of the primary owner's role only as it is now", () => {
   const { handed, handed_with_deletions, first } =
     NOTICE_SAMPLES.primary_owner_received;
   const band = (facts: typeof handed) =>
@@ -174,6 +174,39 @@ test("the line above every screen tells of the primary owner's role while the re
     null,
     null,
   ]);
+  const { self, operator, back } = NOTICE_SAMPLES.primary_owner_given;
+  const given = (facts: typeof self) =>
+    facts && noticeBand({ kind: "primary_owner_given", facts });
+  expect([given(self), given(operator), given(back)]).toEqual([
+    "first",
+    "first",
+    null,
+  ]);
+});
+
+test("of memory with lines that look like a secret it says which file and lines, each with its page", () => {
+  const { several } = NOTICE_SAMPLES.memory_secrets_found;
+  if (several === undefined) throw new Error("no sample");
+  const notice = { kind: "memory_secrets_found", facts: several } as const;
+  const { more, note, open } = drawNotice(notice, "ko");
+  expect(more.map(({ title, note }) => `${title} | ${note}`)).toEqual([
+    "deploy.md | 배포 지기 · 플랫폼 팀 · 3번째 줄",
+    "이름이나 설명에 있는 파일 | 배포 지기 · #운영 · 1번째 줄, 2번째 줄, 3번째 줄, 4번째 줄, 5번째 줄 …",
+    "deploy.md | 배포 지기 · 나와의 개인 대화 · 7번째 줄, 9번째 줄",
+    "deploy.md | 배포 지기 · 모두 · 3번째 줄",
+    "deploy.md | 배포 지기 · 비공개 채널 · 3번째 줄",
+    "deploy.md | 정산 도우미 · 미분류 기억 · 3번째 줄",
+  ]);
+  const [team, , person] = more;
+  const agent = several.files[0]?.agent.agent;
+  const document = several.files[0]?.document;
+  expect(team?.open).toEqual({
+    label: "파일 열기",
+    path: `/agents/${agent}?tab=memory&file=${document}`,
+  });
+  expect(person?.open?.path).toBe(`/dm/${agent}?panel=1&file=${document}`);
+  expect(note).toContain("그 밖에 2개 파일도");
+  expect(open).toBeNull();
 });
 
 test("nothing that only some readers may see is said to the others", () => {

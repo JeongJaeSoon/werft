@@ -13,12 +13,12 @@ import type { Database } from "./queries.ts";
 import { appliedDeletionRecords } from "./schema.ts";
 import { purgeSessionAgain } from "./sessions/index.ts";
 import { deleteConversationAgain } from "./surface/conversation-deletion.ts";
+import { deleteConversationRecordsAgain } from "./surface/conversation-records.ts";
 import {
   hideConversationAgain,
   restoreConversationAgain,
   type WithdrawalUnkept,
-} from "./surface/conversation-hiding.ts";
-import { deleteConversationRecordsAgain } from "./surface/conversation-records.ts";
+} from "./surface/hiding-replay.ts";
 import { removeSlackInstallAgain } from "./surface/slack-install-states.ts";
 import { deleteSlackMessageAgain } from "./surface/slack-source-marks.ts";
 import { purgeSlackInstallAgain } from "./surface/slack-uninstall-purge.ts";

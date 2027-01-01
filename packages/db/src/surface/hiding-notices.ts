@@ -5,6 +5,7 @@ import type {
 import type { NoticedConversation } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { agentIdOfRelease } from "../agents/index.ts";
+import { topicInSlack } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { privateSession, sessionAlias } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -20,7 +21,11 @@ import { settleDeletionNotices } from "./system-notices.ts";
 // Whom the workspace's Slack app tells of a hiding and of a deletion. Nothing
 // said in the conversation goes into a notice, nor who spoke there.
 
-type Held = readonly { id: string; relation: HiddenSessionRelation }[];
+type Held = readonly {
+  id: string;
+  relation: HiddenSessionRelation;
+  by_deletion?: boolean;
+}[];
 
 const uuids = (ids: readonly string[]) => sql`${`{${ids.join(",")}}`}::uuid[]`;
 
@@ -48,6 +53,7 @@ async function talksIn(
     agent_name: string;
     copy: boolean;
     of_team: boolean;
+    topic_in_slack: boolean;
     short_id: string;
   }>(
     await tx.execute(sql`
@@ -55,7 +61,9 @@ async function talksIn(
         a.id::text AS agent_id, a.name AS agent_name, said.copy,
         EXISTS (SELECT 1 FROM conversation_topics tp
           WHERE tp.id = ${place.topicId}::uuid
-            AND tp.conversation_kind = 'team') AS of_team, left(coalesce(said.session_id, (
+            AND tp.conversation_kind = 'team') AS of_team,
+        ${topicInSlack(sql`${place.topicId}::uuid`)} AS topic_in_slack,
+        left(coalesce(said.session_id, (
           SELECT s.id FROM sessions s WHERE s.id = ANY(${of("own")})
             AND s.handed_by_agent_id IS NULL
             AND NOT ${privateSession(sessionAlias("s"))}
@@ -90,6 +98,7 @@ async function talksIn(
         agent_id: row.agent_id,
         agent_name: row.agent_name,
         place: row.copy ? "web" : placeWord(place, row.of_team),
+        in_slack: !row.copy && (place.thread !== null || row.topic_in_slack),
         short_id: row.short_id,
       },
     ]),
@@ -264,6 +273,13 @@ export async function tellOfCancelling(
     const talk = spoke ? talks.get(user_id) : undefined;
     if (spoke && talk === undefined) continue;
     const spokenTo = talk ?? agent;
+    // What the booking took along of one hidden before is back as well.
+    const returned =
+      returns ||
+      (talk !== undefined &&
+        cancelled.held.some(
+          ({ id, by_deletion }) => by_deletion && id.startsWith(talk.short_id),
+        ));
     await enqueueMemberNotice(tx, {
       workspaceId,
       userId: user_id,
@@ -273,7 +289,7 @@ export async function tellOfCancelling(
         hidden_id: spoke || returns ? null : hiddenId,
         short_id:
           talk?.short_id ?? (booked?.name_id ?? cancelled.nameId).slice(0, 8),
-        ...(returns ? { returned: true } : {}),
+        ...(returned ? { returned: true } : {}),
         told_as,
         ...(!spoke && { by_id: cancelled.cancellerId }),
         ...(spokenTo && {

@@ -23,7 +23,7 @@ checkpoint を置く AWS S3 が必要です。ほかの S3 互換ストレージ
 | Docker Engine | 28 以上 |
 | Docker Compose | 2.24.6 以上 |
 | ディスク | `prjquota` で mount した XFS の Docker データルート（Docker Desktop 非対応） |
-| 時刻・起動 | NTP 同期、再起動後の Docker 自動起動 |
+| 時刻・起動 | NTP 同期（`timedatectl show -p NTPSynchronized` が `NTPSynchronized=yes`）、再起動後の Docker 自動起動 |
 | ツール（バンドル設置） | `jq`、`curl`、`openssl`、`sha256sum`、`tar`（gzip 対応）、Docker daemon にアクセスできるアカウント |
 | ツール（checkout 設置） | `git`、`jq`、`curl`、`openssl`、Bun 1.4.5、Docker Buildx プラグイン、Docker daemon にアクセスできるアカウント |
 | object store | 永続 AWS S3 bucket（カスタム endpoint 非対応） |

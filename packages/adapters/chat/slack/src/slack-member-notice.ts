@@ -234,6 +234,11 @@ export function createSlackMemberNotices(
           error: error instanceof Error ? error.message : "error",
         }),
       );
+      await deps.store.collectMemorySecrets().catch((error: unknown) =>
+        deps.logger.warn("Slack memory notices not queued", {
+          error: error instanceof Error ? error.name : "error",
+        }),
+      );
       const swept = { sent: 0, unsent: 0 };
       for (let taken = 0; taken < options.limit; taken += 1) {
         if (Date.now() >= options.deadline) break;

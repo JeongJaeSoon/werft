@@ -1,4 +1,8 @@
-import type { ConversationDeleteReason, UserLocale } from "@werft-ai/contracts";
+import type {
+  ConversationDeleteReason,
+  MemoryFolderKind,
+  UserLocale,
+} from "@werft-ai/contracts";
 import type { Notice } from "@werft-ai/contracts/notices";
 import type { NewAdminFacts } from "../../access-control/ports/identity-store.ts";
 import type { MemberAccessNotice } from "../../access-control/ports/member-store.ts";
@@ -169,8 +173,35 @@ export type MemberNotice =
       kind: "malicious_package_found" | "malicious_package_taken";
       facts: { name: string; version: string };
     }
+  /**
+   * To who may change them: memory files with lines that look like a secret,
+   * never the lines themselves. Counted and judged anew as it is sent.
+   */
+  | {
+      kind: "memory_secrets_found";
+      facts: {
+        files: MemorySecretFile[];
+        /** How many files there are beside those. */
+        more: number;
+      };
+    }
   /** An owner's own trial, from the settings screen. */
   | { kind: "test"; facts: Record<string, never> };
+
+export type MemorySecretFile = {
+  agent_id: string;
+  agent_name: string;
+  document_id: string;
+  /** Null where the name or the description may be what was found. */
+  name: string | null;
+  folder: {
+    /** Null for a file in no folder. */
+    kind: MemoryFolderKind | null;
+    /** The team's or the channel's. */
+    name: string | null;
+  };
+  lines: number[];
+};
 
 /** A conversation by nothing that was said in it, its title included. */
 export type NoticedConversation = {
@@ -178,6 +209,8 @@ export type NoticedConversation = {
   /** Null for a person who may not see the agent as it is sent. */
   agent_name: string | null;
   place: "dm" | "thread" | "web";
+  /** What they wrote may stand in Slack; absent on one an earlier release made. */
+  in_slack?: boolean;
   /** The start of a session's id, as the console shows it. */
   short_id: string;
 };
@@ -213,6 +246,8 @@ export const MEMBER_NOTICE_TO = {
   slack_apps_to_approve: "approver",
   malicious_package_found: "owner",
   malicious_package_taken: "self",
+  // Which of the files they may change is asked of each file besides.
+  memory_secrets_found: "self",
   test: "owner",
 } as const satisfies Record<MemberNotice["kind"], MemberNoticeTo>;
 /**
@@ -228,7 +263,11 @@ export const MEMBER_NOTICE_KINDS: readonly string[] =
  * itself (`receipt:<id>`), never from the moment of asking; only a trial is
  * its own event.
  */
-export type MemberNoticeInput = MemberNotice & {
+export type MemberNoticeInput = Exclude<
+  MemberNotice,
+  // Found by `collectMemorySecrets`, which keeps no name of theirs.
+  { kind: "memory_secrets_found" }
+> & {
   workspaceId: string;
   userId: string;
   sourceKey: string;
@@ -309,6 +348,12 @@ export type MemberNoticeStore = {
    * cannot be reached then is not told later.
    */
   collectScopeAsks(): Promise<void>;
+  /**
+   * Queues, one for each person, a notice of the lines of memory files that
+   * look like a secret and nobody was told of. Files whose people cannot be
+   * reached are looked at again a day later.
+   */
+  collectMemorySecrets(): Promise<void>;
   /**
    * Takes the next notice that is due, or null. Those whose person no longer
    * passes the checks are closed on the way, as are those an install that

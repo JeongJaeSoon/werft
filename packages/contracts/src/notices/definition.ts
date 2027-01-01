@@ -98,8 +98,15 @@ export type NoticeView = {
   lines: readonly (readonly [label: NoticeText, value: NoticeValue])[];
   /** What to do, or what the lines cannot say. */
   note?: NoticeText;
-  /** Further cases told in the same message, each under its own title. */
-  more?: readonly { title: NoticeText; note: NoticeText }[];
+  /**
+   * Further cases told in the same message, each under its own title and, where
+   * it has one, with the way into its own page.
+   */
+  more?: readonly {
+    title: NoticeText;
+    note: NoticeText;
+    open?: { label: NoticeText; path: string };
+  }[];
   /** Places outside the console where its reader can see for themselves. */
   links?: readonly { label: NoticeText; url: string }[];
   /** Where it opens; null for nowhere, which has to be said. */

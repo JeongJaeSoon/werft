@@ -252,7 +252,12 @@ test("a notice is kept by ids alone: no name, title or address that came with it
   expect(await held()).toEqual([
     { holder: who, mail: "before@example.invalid" },
   ]);
-  // Who is no member here has no address to tell of.
+  // Who is no member here has no address to tell of, a member elsewhere or not.
+  const elsewhere = await hidingWorld(db);
+  await db.execute(sql`
+    UPDATE memberships SET workspace_id = ${elsewhere.workspaceId}::uuid
+    WHERE user_id = ${who}::uuid`);
+  expect(await held()).toEqual([{ holder: who }]);
   await db.execute(sql`DELETE FROM memberships WHERE user_id = ${who}::uuid`);
   expect(await held()).toEqual([{ holder: who }]);
 });
@@ -262,13 +267,29 @@ test("the notice of the primary owner's role says whether they have it still", a
     kind: "primary_owner_received",
     facts: { from: null, by_operator: true },
   });
+  await keep(world.primaryOwner, {
+    kind: "primary_owner_given",
+    facts: { to: { user: idOf(world.admin) }, by_operator: true },
+  });
   const bands = async () =>
-    (await listed(world.primaryOwner)).map(({ notice }) => noticeBand(notice));
-  expect(await bands()).toEqual(["rest"]);
+    Object.fromEntries(
+      (await listed(world.primaryOwner)).map(({ notice }) => [
+        notice.kind,
+        noticeBand(notice),
+      ]),
+    );
+  // Both stay listed; only the one that is so now goes above the screens.
+  expect(await bands()).toEqual({
+    primary_owner_received: "rest",
+    primary_owner_given: null,
+  });
   await db.execute(sql`
     UPDATE workspaces SET primary_owner_user_id = ${idOf(world.admin)}::uuid
     WHERE id = ${world.workspaceId}::uuid`);
-  expect(await bands()).toEqual([null]);
+  expect(await bands()).toEqual({
+    primary_owner_received: null,
+    primary_owner_given: "first",
+  });
 });
 
 test("the end of the workspace's Slack app is told to the primary owner, but not of their own doing", async () => {

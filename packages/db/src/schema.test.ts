@@ -252,6 +252,8 @@ describe("database schema", () => {
       "memory_mounts",
       "memory_moves",
       "memory_revisions",
+      "memory_secret_scans",
+      "memory_unsaved_files",
       "memory_workspace_settings",
       "mention_thread_statuses",
       "message_files",

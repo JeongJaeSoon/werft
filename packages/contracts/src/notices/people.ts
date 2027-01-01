@@ -203,7 +203,12 @@ export const PEOPLE_NOTICES = {
     },
   }),
 
-  primary_owner_given: notice<{ to: NoticePerson; by_operator: boolean }>()({
+  primary_owner_given: notice<{
+    to: NoticePerson;
+    by_operator: boolean;
+    /** The reader is the primary owner now, looked at as it is opened. */
+    still?: boolean;
+  }>()({
     to: "self",
     app: "werft",
     old: ["primary_owner_given"],
@@ -213,7 +218,7 @@ export const PEOPLE_NOTICES = {
       "自分のプライマリーオーナーが別の人に変わった",
     ),
     web: "tab",
-    band: true,
+    band: (f) => f.still === false,
     first: true,
     view: (f) => ({
       icon: "crown",

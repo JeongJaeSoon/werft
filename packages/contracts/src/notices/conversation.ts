@@ -459,9 +459,11 @@ export const CONVERSATION_NOTICES = {
       ),
       lines: [],
       note: say(
-        "대화는 계속 숨겨져 있습니다. 삭제하려면 다시 예약하세요.",
-        "The conversations stay hidden. Schedule them again if you still want them deleted.",
-        "会話は引き続き非表示です。削除するには、もう一度予約してください。",
+        "대화는 삭제되지 않았고 예약하기 전으로 돌아갔습니다. 삭제가 필요하면 다시 예약하세요.",
+        count === 1
+          ? "The conversation was not deleted and is back to how it was before. Schedule it again if you still want it deleted."
+          : "The conversations were not deleted and are back to how they were before. Schedule them again if you still want them deleted.",
+        "会話は削除されず、予約する前の状態に戻りました。削除が必要なら、もう一度予約してください。",
       ),
       open: {
         label: say(
@@ -479,11 +481,11 @@ export const CONVERSATION_NOTICES = {
         ),
         who: null,
         fact: say(
-          `대화 ${count}개, 계속 숨겨져 있음`,
+          `대화 ${count}개, 예약하기 전으로 돌아감`,
           count === 1
-            ? "1 conversation, still hidden"
-            : `${count} conversations, still hidden`,
-          `会話 ${count} 件、非表示のまま`,
+            ? "1 conversation, back to how it was before"
+            : `${count} conversations, back to how they were before`,
+          `会話 ${count} 件、予約前の状態に戻った`,
         ),
       },
     }),

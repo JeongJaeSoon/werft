@@ -29,6 +29,9 @@ const talkOf = (facts: NoticedConversation) => ({
   agent: { agent: facts.agent_id, name: facts.agent_name },
 });
 
+const standsInSlack = ({ place, in_slack }: NoticedConversation) =>
+  in_slack ?? place !== "web";
+
 function ownerAdded(facts: NewAdminFacts): NoticeFacts<"owner_added"> {
   const { via, by_id, by_name } = facts;
   return {
@@ -212,7 +215,7 @@ export function noticeOf(row: MemberNotice): Notice {
     case "conversation_hidden_yours":
       return {
         kind: "your_conversation_hidden",
-        facts: { talk: talkOf(row.facts), in_slack: row.facts.place !== "web" },
+        facts: { talk: talkOf(row.facts), in_slack: standsInSlack(row.facts) },
       };
     case "conversation_deletion_scheduled": {
       const { facts } = row;
@@ -233,7 +236,7 @@ export function noticeOf(row: MemberNotice): Notice {
         kind: "your_conversation_deletion",
         facts: {
           talk: talkOf(row.facts),
-          in_slack: row.facts.place !== "web",
+          in_slack: standsInSlack(row.facts),
           at: row.facts.delete_after,
           state: "booked",
         },
@@ -249,6 +252,20 @@ export function noticeOf(row: MemberNotice): Notice {
       return {
         kind: "malicious_package",
         facts: { ...row.facts, mine: row.kind === "malicious_package_taken" },
+      };
+    case "memory_secrets_found":
+      return {
+        kind: row.kind,
+        facts: {
+          files: row.facts.files.map(
+            ({ agent_id, agent_name, document_id, ...file }) => ({
+              ...file,
+              agent: { agent: agent_id, name: agent_name },
+              document: document_id,
+            }),
+          ),
+          more: row.facts.more,
+        },
       };
     case "test":
       return { kind: row.kind, facts: row.facts };

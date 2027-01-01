@@ -4,6 +4,7 @@ import { noticeOf } from "./notice-of-member.ts";
 import {
   MEMBER_NOTICE_TO,
   type MemberNotice,
+  type NoticedConversation,
 } from "./ports/member-notice-store.ts";
 
 const talk = {
@@ -80,8 +81,25 @@ const ROWS: { [Row in MemberNotice as Row["kind"]]: Row["facts"] } = {
   slack_apps_to_approve: { count: 2 },
   malicious_package_found: taken,
   malicious_package_taken: taken,
+  memory_secrets_found: { files: [], more: 0 },
   test: {},
 };
+
+test("what was written may stand in Slack as the ledger says, and by its place where an earlier release did not", () => {
+  const inSlack = (facts: Pick<NoticedConversation, "place" | "in_slack">) =>
+    noticeOf({
+      kind: "conversation_hidden_yours",
+      facts: { ...talk, ...facts },
+    }).facts;
+  expect(inSlack({ place: "dm", in_slack: false })).toMatchObject({
+    in_slack: false,
+  });
+  expect(inSlack({ place: "web", in_slack: true })).toMatchObject({
+    in_slack: true,
+  });
+  expect(inSlack({ place: "dm" })).toMatchObject({ in_slack: true });
+  expect(inSlack({ place: "web" })).toMatchObject({ in_slack: false });
+});
 
 test("an address is its member's where the ledger says whose it is", () => {
   const member = crypto.randomUUID();

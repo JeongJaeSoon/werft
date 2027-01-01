@@ -38,6 +38,7 @@ import {
   emptyAchievementsOf,
   emptyFailuresOf,
   endWorkspaceRetention,
+  forgetEarlierThreads,
   forgetFilesOfInputs,
   insertSystemReceipt,
   lockSessionForControl,
@@ -51,13 +52,10 @@ import {
   hiddenWith,
   lockedHidden,
   placeOfHidden,
-  type WithdrawalUnkept,
-  withdrawAgain,
   withdrawalOf,
-  withdrawalUnkept,
 } from "./conversation-hiding.ts";
 import { dmPostsGone } from "./dm-posts.ts";
-import { keepFileOrigins } from "./file-origins.ts";
+import { keepEarlierFiles, keepFileOrigins } from "./file-origins.ts";
 import { forgetFilesOfPosts } from "./forgotten-file-names.ts";
 import {
   codeChannelsOf,
@@ -66,6 +64,11 @@ import {
   topicsAt,
   topicsWithCodeChannelsAt,
 } from "./hiding-places.ts";
+import {
+  type WithdrawalUnkept,
+  withdrawAgain,
+  withdrawalUnkept,
+} from "./hiding-replay.ts";
 import { deleteLookAroundProposals } from "./look-around-posts.ts";
 import { bookPostRemovals } from "./post-removals.ts";
 import { settleDeletionNotices } from "./system-notices.ts";
@@ -222,6 +225,17 @@ async function deleteAround(
 ): Promise<void> {
   const { workspaceId, thread } = place;
   const topics = topicsWithCodeChannelsAt(place);
+  const talks = rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      SELECT DISTINCT tp.conversation_id::text AS id
+      FROM conversation_topics tp WHERE tp.id IN (${topics})`),
+  );
+  const handedOn = await forgetEarlierThreads(
+    tx,
+    sessionIds,
+    talks.map(({ id }) => id),
+  );
+  await keepEarlierFiles(tx, workspaceId, handedOn);
   await forgetToldOf(tx, {
     topics,
     inputs: inputsOf(topics),

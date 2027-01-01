@@ -137,6 +137,15 @@ export interface WorkReadStore {
     told: { channels: readonly string[] | null; closed: readonly string[] },
   ): Promise<boolean>;
   /**
+   * Keeps that the same turn's session is given words these turns of a
+   * conversation or sessions wrote, before it is. False once the turn has
+   * ended.
+   */
+  keepHeard(
+    call: { sessionId: string; attemptId: string },
+    from: { turnIds: readonly string[]; sessionIds: readonly string[] },
+  ): Promise<boolean>;
+  /**
    * What the turn the attempt runs would save is not, for what its session
    * holds of a package update alone.
    */

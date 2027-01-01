@@ -20,7 +20,11 @@ import { deletionBucket } from "../testing/deletion-bucket.ts";
 import { meanwhile } from "../testing/departing-member.ts";
 import { allowFor } from "../testing/member-manage-allow.ts";
 import { acting, idOf, person } from "../testing/people.ts";
-import { fixtureRelease } from "../testing/spec-pins.ts";
+import {
+  fixtureRelease,
+  SESSION_PIN_SQL_COLUMNS,
+  sessionPinSqlValues,
+} from "../testing/spec-pins.ts";
 import { memoryFoldersOf } from "./index.ts";
 
 // What is a person's alone goes 90 days after their access ended, and nothing
@@ -66,6 +70,16 @@ async function world() {
   await file({ kind: "person", userId: stayer }, "stayers.md");
   // Written by the leaver, and the team's all the same.
   await file({ kind: "everyone" }, "shared.md");
+  // Of each folder, a file that a turn could not save.
+  const sessionId = randomUUID();
+  await db.execute(sql`
+    INSERT INTO sessions (id, owner_id, workspace_id, agent_release_id, created_by_user_id, repository_mode, ${sql.raw(SESSION_PIN_SQL_COLUMNS)})
+    SELECT ${sessionId}::uuid, ${workspaceId}, ${workspaceId}::uuid, r.id, ${stayer}::uuid, 'none', ${sql.raw(sessionPinSqlValues())}
+    FROM agent_releases r WHERE r.agent_id = ${agentId}::uuid LIMIT 1`);
+  await db.execute(sql`
+    INSERT INTO memory_unsaved_files (session_id, path, folder_id, reason, lines, attempt_id)
+    SELECT ${sessionId}::uuid, 'of ' || d.path, d.folder_id, 'size', '{}', 'att'
+    FROM memory_documents d WHERE d.workspace_id = ${workspaceId}::uuid`);
   for (const userId of [leaver, stayer]) {
     await db.execute(sql`
       INSERT INTO view_marks (workspace_id, user_id, view, seen_at)
@@ -97,10 +111,16 @@ async function world() {
           cut_off_at = cut_off_at - ${days} * interval '1 day'
         WHERE ${membership}`),
     async left() {
-      const [row] = rowsOf<{ files: string[]; marks: number }>(
+      const [row] = rowsOf<{
+        files: string[];
+        unsaved: string[];
+        marks: number;
+      }>(
         await db.execute(sql`SELECT
           (SELECT jsonb_agg(path ORDER BY path) FROM memory_documents
             WHERE workspace_id = ${workspaceId}::uuid) AS files,
+          (SELECT jsonb_agg(path ORDER BY path) FROM memory_unsaved_files
+            WHERE session_id = ${sessionId}::uuid) AS unsaved,
           (SELECT count(*)::int FROM view_marks
             WHERE workspace_id = ${workspaceId}::uuid) AS marks`),
       );
@@ -109,8 +129,12 @@ async function world() {
   };
 }
 
-const ALL = { files: ["shared.md", "stayers.md", "theirs.md"], marks: 2 };
-const WITHOUT_THEIRS = { files: ["shared.md", "stayers.md"], marks: 1 };
+const ofFiles = (...files: string[]) => ({
+  files,
+  unsaved: files.map((path) => `of ${path}`),
+});
+const ALL = { ...ofFiles("shared.md", "stayers.md", "theirs.md"), marks: 2 };
+const WITHOUT_THEIRS = { ...ofFiles("shared.md", "stayers.md"), marks: 1 };
 
 const pass = async (
   records: Parameters<typeof purgeDepartedMemory>[1] = "disabled",

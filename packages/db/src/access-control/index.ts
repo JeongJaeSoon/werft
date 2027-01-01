@@ -230,6 +230,7 @@ export {
   createPostgresSlackGuestSetting,
   lockManager,
   newAgentPackages,
+  noteDeletionsReleased,
   setJudgeIfUnset,
 } from "./workspace-settings.ts";
 export {

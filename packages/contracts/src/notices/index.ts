@@ -14,6 +14,7 @@ import {
   drawNoticeRow,
   drawNoticeView,
 } from "./draw.ts";
+import { MEMORY_NOTICES } from "./memory.ts";
 import { PEOPLE_NOTICES } from "./people.ts";
 import { WORK_NOTICES } from "./work.ts";
 import { WORKSPACE_NOTICES } from "./workspace.ts";
@@ -37,6 +38,7 @@ export const NOTICES = {
   ...COMPANY_NOTICES,
   ...ACCOUNT_NOTICES,
   ...WORKSPACE_NOTICES,
+  ...MEMORY_NOTICES,
   ...WORK_NOTICES,
   ...AGENT_NOTICES,
 } as const;

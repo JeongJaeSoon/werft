@@ -41,6 +41,7 @@ import { putWords, rowsHolding } from "../testing/conversation-words.ts";
 import { deletionBucket } from "../testing/deletion-bucket.ts";
 import {
   actIn,
+  askedInSlack,
   carriedOn,
   copyOf,
   deletedBy,
@@ -547,6 +548,8 @@ describe("a deletion carried out", () => {
   test("[보안] whoever could see it is told it is being deleted, then that it was; who could not is told what anyone is of no conversation", async () => {
     const mine = await hidingThread(db, world, thread());
     const dm = await hidingDm(db, world);
+    const spoken = await hidingDm(db, world);
+    await askedInSlack(db, world, spoken);
     const toldOf = async (who: Caller, id: string) => {
       const { workspaceId, userId, viewer } = actIn(world, who);
       return hidingOf().toldOf({
@@ -560,7 +563,7 @@ describe("a deletion carried out", () => {
       const { hidden } = await toldOf(who, id);
       return hidden && [hidden.deletion, hidden.inSlack];
     };
-    for (const id of [mine.sessionId, dm.sessionId])
+    for (const id of [mine.sessionId, dm.sessionId, spoken.sessionId])
       await book(await hidden(id));
     const inDm = async () =>
       (
@@ -581,7 +584,14 @@ describe("a deletion carried out", () => {
         deletion,
         false,
       ]);
-      expect(await inDm()).toEqual([[deletion, false]]);
+      expect(await deletionOf(world.member, spoken.sessionId)).toEqual([
+        deletion,
+        true,
+      ]);
+      expect(await inDm()).toEqual([
+        [deletion, false],
+        [deletion, true],
+      ]);
       expect(await toldOf(world.admin, dm.sessionId)).toEqual(nothing);
     };
     // A booked one may still come back.

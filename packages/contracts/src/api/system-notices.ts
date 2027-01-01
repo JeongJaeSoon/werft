@@ -36,7 +36,13 @@ export const listSystemNoticesResponseSchema = z.object({
       title: partsSchema,
       lines: z.array(z.object({ label: z.string(), value: partsSchema })),
       note: z.string().nullable(),
-      more: z.array(z.object({ title: z.string(), note: z.string() })),
+      more: z.array(
+        z.object({
+          title: z.string(),
+          note: z.string(),
+          open: z.object({ label: z.string(), path: z.string() }).optional(),
+        }),
+      ),
       links: z.array(z.object({ label: z.string(), url: z.string() })),
       open: z.object({ label: z.string(), path: z.string() }).nullable(),
       ref: z.string().nullable(),

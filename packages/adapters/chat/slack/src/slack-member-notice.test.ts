@@ -200,6 +200,7 @@ describe("a pass", () => {
       store: {
         collect: () => Promise.resolve(0),
         collectScopeAsks: () => Promise.reject(new Error("no such table")),
+        collectMemorySecrets: () => Promise.reject(new Error("no such table")),
         claim: () => Promise.resolve(claims.shift() ?? null),
         settle: (claim, result) => {
           settled.push([claim.id, result]);

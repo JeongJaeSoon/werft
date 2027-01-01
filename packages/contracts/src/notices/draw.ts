@@ -20,7 +20,11 @@ export type DrawnNotice = {
   title: NoticePart[];
   lines: { label: string; value: NoticePart[] }[];
   note: string | null;
-  more: { title: string; note: string }[];
+  more: {
+    title: string;
+    note: string;
+    open?: { label: string; path: string } | undefined;
+  }[];
   links: { label: string; url: string }[];
   open: { label: string; path: string } | null;
   ref: string | null;
@@ -98,9 +102,10 @@ export function drawNoticeView(
       return drawn.length === 0 ? [] : [{ label: label[locale], value: drawn }];
     }),
     note: view.note?.[locale] ?? null,
-    more: (view.more ?? []).map(({ title, note }) => ({
+    more: (view.more ?? []).map(({ title, note, open }) => ({
       title: title[locale],
       note: note[locale],
+      ...(open && { open: { label: open.label[locale], path: open.path } }),
     })),
     links: (view.links ?? []).map(({ label, url }) => ({
       label: label[locale],

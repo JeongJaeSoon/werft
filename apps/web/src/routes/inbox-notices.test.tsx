@@ -52,6 +52,23 @@ const ago = (days: number) => ({
 });
 const todo = () => item("member_access_ended", "disabled", ago(3));
 
+const PROPOSAL = {
+  id: crypto.randomUUID(),
+  agent_id: crypto.randomUUID(),
+  agent_name: "배포 지기",
+  routine: null,
+  opened_at: new Date().toISOString(),
+  expires_at: new Date(Date.now() + DAY).toISOString(),
+  title: "보안 경고",
+  goal: "버전을 올립니다",
+  done_when: "테스트 통과",
+  words: "확인해 둘까요?",
+  reason: "알림 2건이 새로 열렸습니다",
+  repository_reads: [],
+  slack_thread: null,
+  withheld: false,
+};
+
 const open = (
   items: readonly SystemNoticeItem[],
   { path = "/inbox?tab=notice", login = HERE } = {},
@@ -118,6 +135,74 @@ describe("the notices tab", () => {
     answers[1]?.(json(200, { items: [] }));
     await screen.findByText("아직 알림이 없습니다.");
     expect(screen.queryByText("불러오지 못했습니다")).toBeNull();
+  });
+
+  test("all and the detail beside it say so as well, and that nothing came only once the notices were read", async () => {
+    const none = () => screen.queryAllByText("받은 것이 없습니다.");
+    const detail = () => screen.queryByRole("complementary", { name: "상세" });
+    const answers: ((answer: Response) => void)[] = [];
+    renderAt("/inbox", {
+      [ME]: () => json(200, me()),
+      "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
+      [NOTICES]: () =>
+        new Promise<Response>((resolve) => void answers.push(resolve)),
+    });
+    await screen.findByRole("tab", { name: /^전체/ });
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await waitFor(() =>
+      expect(document.querySelector("main output")).not.toBeNull(),
+    );
+    expect(none()).toEqual([]);
+    answers[0]?.(apiError(503, "INTERNAL", "Not now"));
+    await screen.findByText("불러오지 못했습니다");
+    expect(none()).toEqual([]);
+    expect(detail()).toBeNull();
+    const user = await setupUser();
+    await user.click(screen.getByRole("button", { name: "다시 시도" }));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    expect(none()).toEqual([]);
+    answers[1]?.(json(200, { items: [] }));
+    // In the list's place and in the detail's.
+    await waitFor(() => expect(none()).toHaveLength(2));
+    expect(detail()).not.toBeNull();
+    expect(screen.queryByText("불러오지 못했습니다")).toBeNull();
+  });
+
+  test("where all lists something else, a line under it says that the notices could not be read, and reads them again", async () => {
+    let down = true;
+    renderAt("/inbox", {
+      [ME]: () => json(200, me()),
+      "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
+      "GET /v1/task-proposals": () =>
+        json(200, { items: [PROPOSAL], next_cursor: null }),
+      [NOTICES]: () =>
+        down
+          ? apiError(503, "INTERNAL", "Not now")
+          : json(200, { items: [todo()] }),
+    });
+    const said = await screen.findByText("알림을 불러오지 못했습니다.");
+    await screen.findByRole("link", { name: PROPOSAL.title });
+    expect(screen.queryByText("불러오지 못했습니다")).toBeNull();
+    down = false;
+    const user = await setupUser();
+    await user.click(
+      within(said.closest("[role=alert]") as HTMLElement).getByRole("button", {
+        name: "다시 시도",
+      }),
+    );
+    await tab("전체 2");
+    expect(screen.queryByText("알림을 불러오지 못했습니다.")).toBeNull();
+  });
+
+  test("each memory file with lines like a secret has its own page to open", async () => {
+    const notice = item("memory_secrets_found", "several");
+    open([notice]);
+    await screen.findAllByText(notice.more[0]?.title as string);
+    expect(
+      screen
+        .getAllByRole("link", { name: "파일 열기" })
+        .map((link) => link.getAttribute("href")),
+    ).toEqual(notice.more.map(({ open: to }) => to?.path as string));
   });
 
   test("lists what is left to do first, then the rest by its day", async () => {

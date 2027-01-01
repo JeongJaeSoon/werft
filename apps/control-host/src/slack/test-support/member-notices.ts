@@ -21,7 +21,12 @@ import {
   webSessions,
   workspaces,
 } from "@werft-ai/db";
-import { callerFor, SecretKey, type UnrecordedAllow } from "@werft-ai/platform";
+import {
+  type AuthorizationPolicy,
+  callerFor,
+  SecretKey,
+  type UnrecordedAllow,
+} from "@werft-ai/platform";
 import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { eq } from "drizzle-orm";
 import { createSlackBotApi, slackBotToken } from "../../wiring/chat-slack.ts";
@@ -29,7 +34,9 @@ import { slackMemberNoticeStep } from "../member-notices.ts";
 
 const TEAM = "T0ACME";
 
-export function memberNoticeWorld() {
+export function memberNoticeWorld(
+  policyOf: (db: Database) => AuthorizationPolicy,
+) {
   const keyHex = randomBytes(32).toString("hex");
   const key = SecretKey.fromHex(keyHex, "TEST_KEY");
   const slack = startFakeSlackApi({ teamId: TEAM });
@@ -42,6 +49,7 @@ export function memberNoticeWorld() {
     slackMemberNoticeStep(
       {
         db,
+        authorization: policyOf(db),
         slack: createSlackBotApi({
           apiUrl: slack.url,
           ...(send === undefined ? {} : { fetch: send as typeof fetch }),

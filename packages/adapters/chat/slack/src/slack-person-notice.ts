@@ -143,9 +143,18 @@ export function slackPersonNotice(
       section(text(`${label}  `, BOLD), ...all(value, false)),
     ),
     drawn.note === null ? [] : [section(text(drawn.note))],
-    ...drawn.more.map(({ title, note }) => [
+    ...drawn.more.map(({ title, note, open }) => [
       section(text(title, BOLD)),
       section(text(note)),
+      ...(open === undefined || consoleOrigin === null
+        ? []
+        : [
+            section({
+              type: "link",
+              url: new URL(open.path, consoleOrigin).toString(),
+              text: open.label,
+            }),
+          ]),
     ]),
     links.map(({ label, url }) => section({ type: "link", url, text: label })),
   ].filter((group) => group.length > 0);

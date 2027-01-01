@@ -643,8 +643,9 @@ describe("[보안] each kind goes only to who may have it at that moment", () =>
       return "not_primary_owner";
     }
     if (needed === "owner" && now === "a member") return "not_an_admin";
-    // It stands for apps as well, and here there are none.
-    return kind === "slack_apps_to_approve" ? "nothing_to_approve" : null;
+    // These stand for something as well, and here there is none.
+    if (kind === "slack_apps_to_approve") return "nothing_to_approve";
+    return kind === "memory_secrets_found" ? "already_settled" : null;
   };
   const tell = (to: Person, kind: MemberNotice["kind"], sourceKey: string) =>
     enqueueMemberNotice(db, {
@@ -657,6 +658,7 @@ describe("[보안] each kind goes only to who may have it at that moment", () =>
   /** What a kind cannot be queued without. */
   const FACTS: Partial<Record<MemberNotice["kind"], object>> = {
     slack_apps_to_approve: { scopes: [] },
+    memory_secrets_found: { files: [] },
     company_accounts_off: {
       disabled: [],
       blocked: [],

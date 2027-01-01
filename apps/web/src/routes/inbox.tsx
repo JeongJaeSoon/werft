@@ -715,7 +715,7 @@ function Inbox() {
   } else {
     body = (
       <>
-        {listed.length === 0 && tab === "notice" && !notices.known ? (
+        {listed.length === 0 && !notices.known ? (
           notices.error ? (
             loadError(notices.error, notices.retry)
           ) : (
@@ -752,22 +752,26 @@ function Inbox() {
             {t("inbox.proposal.more", { count: proposals.items.length })}
           </p>
         ) : null}
-        {proposals.error ? (
-          <div
-            role="alert"
-            className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground"
-          >
-            {t("inbox.proposal.loadFailed")}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={proposals.retry}
+        {[
+          { read: proposals, failed: "inbox.proposal.loadFailed" } as const,
+          // With no row at all, the list's own place says it.
+          ...(listed.length > 0
+            ? [{ read: notices, failed: "inbox.notice.loadFailed" } as const]
+            : []),
+        ].map(({ read: { error, retry }, failed }) =>
+          error ? (
+            <div
+              key={failed}
+              role="alert"
+              className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground"
             >
-              {t("inbox.proposal.retry")}
-            </Button>
-          </div>
-        ) : null}
+              {t(failed)}
+              <Button type="button" variant="outline" size="sm" onClick={retry}>
+                {t("inbox.proposal.retry")}
+              </Button>
+            </div>
+          ) : null,
+        )}
       </>
     );
   }
@@ -811,10 +815,14 @@ function Inbox() {
               label={t("inbox.panel")}
               closeLabel={t("inbox.panelClose")}
               className="p-5"
-              hidden={tab === "notice" && picked === undefined}
+              // The list's own place says that it loads or could not be read.
+              hidden={
+                picked === undefined && (tab === "notice" || !notices.known)
+              }
             >
               {picked === undefined ? (
-                read.data && <p className={EMPTY}>{t("inbox.nothing")}</p>
+                read.data &&
+                notices.known && <p className={EMPTY}>{t("inbox.nothing")}</p>
               ) : (
                 <div data-window-body className="flex min-w-0 flex-col gap-3">
                   <div className="flex min-w-0 flex-col gap-1">
