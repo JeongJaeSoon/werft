@@ -23,8 +23,13 @@ export const BACKGROUND_NEWS_WITHOUT_NOTE = [
 export const BACKGROUND_ENDED = [
   "No background work of yours runs any more. What you write now is posted and calls the person who asked: tell them the result, or what failed.",
   "What you wrote since your turn ended was not posted unless you said `tell_now`, so leave nothing out.",
+  `If you start more background work first, such as a \`sleep\` to the next time they asked to be told at, what you write is posted only after \`${PROGRESS_TOOL}\` with \`tell_now: true\`.`,
   THEIR_LANGUAGE,
 ].join(" ");
+
+/** To `tell_now` in a turn, whose words only its answer posts. */
+export const TOLD_TOO_EARLY =
+  "The note is updated, but nothing was posted: your turn still runs, and until it ends the people read only the note. To tell them at the times they asked for, leave the work and a `sleep` to the next time running in the background and end your turn: you are woken as each ends. Otherwise say it in your answer, and do not say there that you told them before.";
 
 const NOTE_FIRST = `If the progress note still shows a step as not done, call \`${PROGRESS_TOOL}\` first, alone, with every step as it now stands.`;
 

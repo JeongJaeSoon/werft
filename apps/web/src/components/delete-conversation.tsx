@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, Navigate } from "@tanstack/react-router";
+import { Navigate } from "@tanstack/react-router";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type {
   CONVERSATION_DELETE_AFTER_DAYS,
@@ -37,6 +37,7 @@ import {
   counted,
   hiddenConversationsKey,
   hiddenRefusalKey,
+  JustBooked,
   oneHiddenQuery,
   REFUSED,
   ReasonChoice,
@@ -153,9 +154,8 @@ export function DeleteConversationDialog({
   useEffect(() => {
     if (failed) failure.current?.focus();
   }, [failed]);
-  const inDays = (
-    iso = new Date(Date.now() + DELETE_AFTER_DAYS * 86_400_000).toISOString(),
-  ) => formatTableDateTime(iso, locale, { now: Date.now() });
+  const inDays = () =>
+    new Date(Date.now() + DELETE_AFTER_DAYS * 86_400_000).toISOString();
 
   const hide = useHide({ onError: refused, onHidden: onClose });
   const book = useMutation<
@@ -170,19 +170,9 @@ export function DeleteConversationDialog({
     onSuccess: async ({ id, delete_after }) => {
       await leave?.();
       onClose();
-      notify(
-        <span className="flex flex-col items-start gap-1">
-          {t("hiddenConversations.booked", {
-            at: inDays(delete_after ?? undefined),
-          })}
-          <TextLink asChild underline="always">
-            <Link to="/sessions/hidden/$id" params={{ id }}>
-              {t("hiddenConversations.gone.open")}
-            </Link>
-          </TextLink>
-        </span>,
-        { press: true },
-      );
+      notify(<JustBooked id={id} at={delete_after ?? inDays()} />, {
+        press: true,
+      });
       void reread();
     },
     onError: refused,
@@ -299,7 +289,11 @@ export function DeleteConversationDialog({
                   <Lost conversation={conversation} names={names} />
                   <Stays name={name} conversation={conversation} />
                   <Text variant="meta">
-                    {t("hiddenConversations.when", { at: inDays() })}{" "}
+                    {t("hiddenConversations.when", {
+                      at: formatTableDateTime(inDays(), locale, {
+                        now: Date.now(),
+                      }),
+                    })}{" "}
                     {t(
                       archive && archive.reason !== "object_store_disabled"
                         ? "hiddenConversations.backupDeletes"

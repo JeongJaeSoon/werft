@@ -12,6 +12,7 @@ import { lockSessionForControl } from "./control-locks.ts";
 import { INSTALLATION_STORAGE_SCOPE } from "./input-limits.ts";
 import { putAway } from "./put-away.ts";
 import { closeSessionRow } from "./recovery-control.ts";
+import { keepCallersOfTalk } from "./unknown-callers.ts";
 
 // Apart from cleanup-purge.ts: the folder's index gives these out, and the
 // cleanup's modules build SQL from other folders' as they load.
@@ -89,9 +90,7 @@ export async function emptyJoinedSlackTurns(
   install: { workspace_id: string; team_id: string; installation_id: string },
   upTo?: string,
 ) {
-  const [row] = rowsOf<{ emptied: number; unrun: number }>(
-    await tx.execute(sql`
-      WITH joined AS (
+  const joined = sql`
         SELECT l.session_id FROM session_links l
         JOIN sessions s ON s.id = l.session_id
         WHERE l.installation_id = ${install.installation_id}::uuid
@@ -99,7 +98,16 @@ export async function emptyJoinedSlackTurns(
           AND NOT (s.channel IS NOT DISTINCT FROM 'slack'
             AND l.installation_id = (SELECT f.installation_id
               FROM session_links f WHERE f.session_id = s.id
-              ORDER BY f.created_at, f.id LIMIT 1))),
+              ORDER BY f.created_at, f.id LIMIT 1))`;
+  await keepCallersOfTalk(
+    tx,
+    rowsOf<{ session_id: string }>(await tx.execute(joined)).map(
+      ({ session_id }) => session_id,
+    ),
+  );
+  const [row] = rowsOf<{ emptied: number; unrun: number }>(
+    await tx.execute(sql`
+      WITH joined AS (${joined}),
       untold AS (
         UPDATE turns t SET talk_before = NULL
         WHERE t.channel IS DISTINCT FROM 'slack'

@@ -1385,7 +1385,7 @@ describe("the judgment itself", () => {
       ]),
     );
     // The revision may hold any turn since the one before it: the first.
-    expect(held.paths.get("out/a")?.since).toBe(1);
+    expect(held.paths.get("out/a")?.[0]?.since).toBe(1);
     const later = heldOutputs(
       asked(["first", "other", "second", "last"]),
       second,

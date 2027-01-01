@@ -831,6 +831,15 @@ describe("chatItems for background work stopped while idle", () => {
     ]);
   });
 
+  test.each([
+    { commands: [], reason: "worker_gone" },
+    { commands: ["bun"], reason: "asker_gone" },
+  ])("says only that work stopped early: %o", (data) => {
+    expect(shape(chatItems([stopped("5", "1", data)], [], format))).toEqual([
+      ["notice", "session.event.backgroundTasksStopped.workerGone()"],
+    ]);
+  });
+
   test("draws nothing for an event with no command it could name", () => {
     expect(
       chatItems(

@@ -59,6 +59,16 @@ export const workspaceSlugSchema = z
   .max(64)
   .regex(/^[a-z0-9][a-z0-9-]*$/, "must be lowercase kebab-case");
 export const emailSchema = z.email().max(254);
+/** Where the address is of an account whose own went to a newer one. */
+export const FORMER_EMAIL_DOMAIN = "former.invalid";
+/** Whether it is such an address, which nobody has and nobody can be given. */
+export const isFormerEmail = (email: string): boolean =>
+  email.trim().toLowerCase().endsWith(`@${FORMER_EMAIL_DOMAIN}`);
+/** An address an account is to be made or opened with. */
+export const newEmailSchema = emailSchema.refine(
+  (email) => !isFormerEmail(email),
+  `must not be at ${FORMER_EMAIL_DOMAIN}`,
+);
 export const DISPLAY_NAME_MAX = 64;
 /** What a stored name reads as; a name written before the trim rule stays readable. */
 export const displayNameSchema = z.string().min(1).max(DISPLAY_NAME_MAX);
@@ -528,6 +538,16 @@ export type AccessEndedBy = (typeof ACCESS_ENDED_BY_VALUES)[number];
 export const COMPANY_ACCOUNT_OFF = "company_account_off";
 
 /**
+ * `details.reason_code` where a member stays disabled: an invite took their
+ * email to a new account, or a company account of theirs alone.
+ */
+export const MEMBER_REPLACED = "replaced";
+export const MEMBER_SIGN_IN_REPLACED = "sign_in_replaced";
+export type MemberReplaced =
+  | typeof MEMBER_REPLACED
+  | typeof MEMBER_SIGN_IN_REPLACED;
+
+/**
  * What a member can do about a company account that is not known to be theirs,
  * once they are on: sign in some other way and `connect` it, sign in by what
  * they have at most and connect nothing (`earlier`), or `none`: nothing they
@@ -550,8 +570,9 @@ export const memberViewSchema = z
 
 /**
  * Why the caller may not do something to a member: the lower-cased error code
- * the write answers with, `primary_owner` or `company_account_off` (reasons of
- * the write's `REVISION_CONFLICT`), or `unchanged` when it would answer 200 and
+ * the write answers with, `primary_owner`, `company_account_off`, `replaced`
+ * or `sign_in_replaced` (reasons of the write's `REVISION_CONFLICT`), or
+ * `unchanged` when it would answer 200 and
  * change nothing. A list never says `last_owner`: only two owners demoting or
  * disabling each other at once reach it, or a caller whose own sign-in is
  * blocked, and the write's row locks decide.
@@ -563,6 +584,8 @@ export const MEMBER_REFUSAL_VALUES = [
   "member_disabled",
   "account_disabled",
   COMPANY_ACCOUNT_OFF,
+  MEMBER_REPLACED,
+  MEMBER_SIGN_IN_REPLACED,
   "unchanged",
 ] as const;
 export const memberRefusalSchema = z.enum(MEMBER_REFUSAL_VALUES);
@@ -633,6 +656,28 @@ export const memberRowSchema = memberViewSchema
       description:
         "Since when the member cannot sign in or make a personal API key, though they keep their role: their Slack account or their account with a sign-in provider was deactivated and the workspace cannot do without them. Null when they can. Absent from a server older than the field.",
     }),
+    departure: z
+      .object({
+        ended_by: z.enum(ACCESS_ENDED_BY_VALUES).nullable().meta({
+          description:
+            "`manager` when an owner disabled them, `slack` when Slack said their account was deactivated, `login_provider` when a sign-in provider said so of their account with it (`company_account.ended_by` names it). Null for one disabled before Werft kept it.",
+        }),
+        by_name: z.string().nullable().meta({
+          description:
+            "The owner who disabled them, by name. Null where nobody pressed it or Werft did not keep it.",
+        }),
+        slack_deactivated: z.boolean().meta({
+          description:
+            "Whether Slack says the Slack account they had linked is deactivated now: once enabled, they can use the console but not Slack.",
+        }),
+      })
+      .strict()
+      .nullable()
+      .exactOptional()
+      .meta({
+        description:
+          "What disabled the member; `disabled_at` says when. Null while they are not disabled. Absent from a server older than the field.",
+      }),
     company_account: z
       .object({
         ended_by: z.string().nullable().meta({
@@ -658,6 +703,10 @@ export const memberRowSchema = memberViewSchema
         way_in: z.enum(WAY_BACK_IN_VALUES).nullable().meta({
           description:
             "What the member can do about an account that is not taken for theirs by its email, once they are enabled: `connect` it after signing in another way, sign in at most by what they have and connect nothing (`earlier`), or `none`: they have no way to sign in. Null when they have none to connect, unless they are disabled and have no way to sign in.",
+        }),
+        has_password: z.boolean().nullable().exactOptional().meta({
+          description:
+            "Where `way_in` is `none`, whether the member has a password, which would let them in to connect an account while password sign-in is open. Null otherwise. Absent from a server older than the field.",
         }),
       })
       .strict()
@@ -746,7 +795,7 @@ export const inviteSchema = z
   });
 
 export const createInviteRequestSchema = z
-  .object({ email: emailSchema, role: workspaceRoleSchema })
+  .object({ email: newEmailSchema, role: workspaceRoleSchema })
   .strict();
 
 /**
@@ -754,14 +803,6 @@ export const createInviteRequestSchema = z
  * answers when the address belongs to a member whose membership is on.
  */
 export const INVITE_ALREADY_MEMBER = "already_member";
-
-/**
- * `details.reason_code` of the 409 REVISION_CONFLICT that POST /v1/invites
- * answers when the address stays with an account of the workspace, and a
- * sign-in provider that is followed gives it to another account now.
- * `details.member_name` is whose account it is.
- */
-export const INVITE_ADDRESS_STAYS = "address_stays";
 
 /**
  * The only place an invite token ever appears. It is returned once, to the

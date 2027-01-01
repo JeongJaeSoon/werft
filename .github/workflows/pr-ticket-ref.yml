@@ -40,4 +40,4 @@ jobs:
         run: |
           git -c core.quotePath=false diff --name-status --no-renames HEAD^1 HEAD >"$RUNNER_TEMP/changed"
           mapfile -t changed <"$RUNNER_TEMP/changed"
-          bun .github/scripts/pr-ticket-ref.ts "${changed[@]}"
+          bun .github/scripts/changelog-fragment.ts "${changed[@]}"

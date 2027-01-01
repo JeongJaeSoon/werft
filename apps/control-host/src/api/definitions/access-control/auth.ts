@@ -75,7 +75,6 @@ export const authApi = defineApi({
       password: "correct horse battery staple",
       display_name: "Ada Owner",
       workspace_name: "Acme",
-      workspace_slug: "acme",
     },
     success: {
       status: 201,

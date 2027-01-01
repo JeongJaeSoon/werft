@@ -162,6 +162,8 @@
 | `memory_mounts` | `memory` | Logbuch. attempt가 받은 파일별 revision. `memory/memory-store.ts`가 쓴다 |
 | `memory_moves` | `memory` | Logbuch. 사람이 파일을 폴더로 옮기거나 되돌린 일마다 한 줄. id는 그 일의 receipt와 같다. 파일을 삭제하면 함께 지워진다(`memory/memory-moves.ts`) |
 | `memory_revisions` | `memory` | Logbuch. 파일의 revision. `memory/memory-store.ts`가 쓰고, 사람이 고치거나 일부를 삭제한 것은 `memory/memory-files.ts`가 쓴다. 삭제한 글은 줄마다의 해시만 `removed`에 남는다 |
+| `memory_secret_scans` | `memory` | Logbuch. 기억 파일의 지금 글에서 비밀 값처럼 보이는 줄의 번호와, 그 가운데 사람에게 알린 것. 파일마다 한 줄이고 값이나 그 해시는 남기지 않는다. 찾은 규칙의 판을 함께 적어, 글이나 규칙이 바뀌면 reconciler가 다시 본다(`memory/secret-scans.ts`) |
+| `memory_unsaved_files` | `memory` | Logbuch. 세션의 turn이 적었으나 저장하지 않은 파일의 경로와 까닭. 비밀 값은 줄 번호만 둔다. 거둘 때 더하고, 그 폴더를 읽는 다음 turn의 입력에 한 번 넣은 뒤 그다음 turn이 지운다. 저장되거나 세션이 닫히면 바로 지운다(`memory/unsaved-files.ts`) |
 | `memory_workspace_settings` | `memory` | Logbuch. 워크스페이스의 기억 상한. 턴을 내줄 때와 거둘 때 읽는다(`memory/ceiling.ts`, `memory/memory-store.ts`) |
 | `package_advisory_list` | `package-security` | Kiel. 한 행. 지금 쓰는 악성 패키지·고친 버전 목록 파일과, 새 목록을 마지막으로 받아 본 때와 그 결과 |
 | `package_alerts` | `package-security` | Kiel. 워크스페이스의 세션이 설치한 뒤에 악성으로 확인된 버전마다 한 행. 누가 언제 조치를 마쳤는지도 둔다. 세션을 적지 않는다 |

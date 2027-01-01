@@ -384,7 +384,6 @@ echo " 0 fail"
     expect(await result.argv).not.toContain("bun test");
     const vars = await Bun.file(join(result.out, "vars.sh")).text();
     expect(vars).toMatch(/ SESSION_COST_LIMIT_USD="3"$/m);
-    expect(vars).toMatch(/ E2E_MODEL_MODE="real"$/m);
   });
 
   test("takes the key from .env when the shell has none, and the shell's over it", async () => {

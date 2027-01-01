@@ -540,7 +540,12 @@ export function TalkFeed({
       )
       .map((topic) => (
         <li key={`h-${topic.topic_id}`} className="text-center">
-          <HiddenTopicText {...topic} />
+          <HiddenTopicText
+            agentId={agent.id}
+            topicId={topic.topic_id}
+            deletion={topic.deletion}
+            in_slack={topic.in_slack}
+          />
         </li>
       ));
   return (

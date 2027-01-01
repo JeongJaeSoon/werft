@@ -1,6 +1,11 @@
 const FRONT_MATTER = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/;
 /** Whether a file's text starts with its name and description. */
 export const hasFrontMatter = (body: string) => FRONT_MATTER.test(body);
+/** How many lines of a file's text are its name and description. */
+export const frontMatterLines = (body: string): number => {
+  const head = FRONT_MATTER.exec(body)?.[0] ?? "";
+  return head === "" ? 0 : head.replace(/\n$/, "").split("\n").length;
+};
 
 const TABLE_ROW = /^\s*\|/;
 const TABLE_RULE = /^\s*\|(?:\s*:?-+:?\s*\|)+\s*$/;
@@ -18,8 +23,7 @@ export function deleteMemoryLines(
   body: string,
   lines: readonly number[],
 ): { body: string | null; parts: number } | null {
-  const head = FRONT_MATTER.exec(body)?.[0] ?? "";
-  const above = head === "" ? 0 : head.replace(/\n$/, "").split("\n").length;
+  const above = frontMatterLines(body);
   const all = body.replace(/\n$/, "").split("\n");
   const gone = new Set(lines.map((line) => line - 1));
   for (const at of gone) if (at < above || at >= all.length) return null;

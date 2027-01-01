@@ -86,6 +86,7 @@ import { runConversationCallReconciler } from "./conversation-calls.ts";
 import { runDepartedMembers } from "./departed-members.ts";
 import { runEndedAttemptExchangeSettle } from "./ended-attempt-exchanges.ts";
 import { runJudgmentExchangeSettle } from "./judgment-exchanges.ts";
+import { runMemorySecretScan } from "./memory-secrets.ts";
 import { runModelCallDays, runUnreportedModelCalls } from "./model-calls.ts";
 import { runPendingDeletionRecords } from "./pending-deletion-records.ts";
 import { runProviderExchangeReconciler } from "./provider-exchanges.ts";
@@ -357,6 +358,7 @@ export async function reconcilerPass(
     environment,
     logger,
   });
+  await runMemorySecretScan({ db, dryRun, logger });
   // Last: it may spend its whole budget on one large object.
   await runSessionForkCopy({
     logger,

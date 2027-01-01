@@ -22,15 +22,22 @@ import {
 } from "../checkpoints/index.ts";
 import { createSpoolDirectories, spoolBody } from "../disk-spool.ts";
 import type {
+  HandedFile,
   HandedFileReader,
   MessageFileOwner,
   MessageFileStore,
+  NewMessageFile,
   StoredMessageFile,
 } from "./ports/message-files.ts";
 import type { SessionService } from "./session-service.ts";
 
 const uploadKey = (file: { workspaceId: string; id: string }) =>
   `${UPLOADS_OBJECT_PREFIX}${file.workspaceId}/${file.id}`;
+
+/** Where a file no session has its own copy of is. */
+const unstoredAt = (
+  file: Pick<NewMessageFile, "workspaceId" | "id" | "from">,
+) => file.from ?? { key: uploadKey(file), version: null };
 
 type Objects = Pick<CheckpointObjectStore, "putImmutable" | "stream">;
 
@@ -45,7 +52,7 @@ export async function keepMessageFile(
 ): Promise<string> {
   const key = sessionCopyKey(sessionId, file);
   if (file.stored) return key;
-  await copyObject(deps.objects, file, uploadKey(file), key);
+  await copyObject(deps.objects, file, unstoredAt(file), key);
   await deps.store.markStored(file.id);
   return key;
 }
@@ -56,14 +63,14 @@ const sessionCopyKey = (sessionId: string, { id }: { id: string }) =>
 async function copyObject(
   objects: Objects,
   file: { bytes: number; sha256: string },
-  from: string,
+  from: HandedFile["object"],
   to: string,
 ): Promise<void> {
   const put = await objects.putImmutable(to, {
     bytes: file.bytes,
     sha256: file.sha256,
     async *open() {
-      const upload = await objects.stream(from);
+      const upload = await objects.stream(from.key, from.version ?? undefined);
       if (upload === undefined) throw new Error("an upload is not in store");
       yield* upload;
     },
@@ -89,12 +96,19 @@ export async function messageFilesAgain(
       again.push(file.id);
       continue;
     }
-    const copy = { ...sent, ...owner, id: randomUUID().replaceAll("-", "") };
+    const copy = {
+      ...sent,
+      ...owner,
+      id: randomUUID().replaceAll("-", ""),
+      from: null,
+    };
     await deps.store.add(copy);
     await copyObject(
       deps.objects,
       file,
-      stored ? sessionCopyKey(sessionId, file) : uploadKey(file),
+      stored
+        ? { key: sessionCopyKey(sessionId, file), version: null }
+        : unstoredAt(file),
       uploadKey(copy),
     );
     again.push(copy.id);
@@ -211,7 +225,7 @@ export function createMessageFileService(deps: {
       const withheld = await deps.withheld.withheldFiles(sessionId);
       if (
         (handed === null
-          ? withheld.message(turn)
+          ? withheld.message(turn, fileId)
           : (withheld.turn(turn) ?? withheld.output(handed.path, { turn }))) !==
         null
       ) {

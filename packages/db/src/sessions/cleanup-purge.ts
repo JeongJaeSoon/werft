@@ -36,10 +36,12 @@ import {
 } from "./close-participation.ts";
 import { lockSessionForControl } from "./control-locks.ts";
 import { INSTALLATION_STORAGE_SCOPE } from "./input-limits.ts";
+import { purgeMessageFiles } from "./message-files.ts";
 import { recordSessionPurge } from "./purge-again.ts";
 import { removalCause } from "./put-away.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
 import { failForksOf } from "./session-forks.ts";
+import { keepUnknownCallers } from "./unknown-callers.ts";
 import { dropWebAddressesOfSession } from "./web-addresses.ts";
 
 /** The receipt of a deleted session purged. */
@@ -100,7 +102,7 @@ export const PURGED_BY = {
   session_sent_files: "session_id",
   told_errors: "session_id",
   session_file_origins: "session_id",
-  message_files: "session_id",
+  message_files: "here",
   unassigned_sessions: "session_id",
   web_addresses: "here",
   web_read_grants: "session_id",
@@ -270,6 +272,7 @@ export function createPostgresSessionPurge(
       await db.transaction(async (tx) => {
         // No copy of it is opened from here on, past what is kept for one.
         await failForksOf(tx, [sessionId]);
+        await keepUnknownCallers(tx, sessionId);
         await surface.begin(tx, sessionId);
       });
       const of = sql`session_id = ${sessionId}::uuid`;
@@ -309,6 +312,7 @@ export function createPostgresSessionPurge(
           OR execution_id IN (SELECT e.id FROM executions e
             WHERE e.session_id = ${sessionId}::uuid)`);
       done.other += await dropWebAddressesOfSession(db, sessionId);
+      done.other += await purgeMessageFiles(db, sessionId);
       for (const [table, by] of Object.entries(PURGED_BY)) {
         if (by === "session_id") {
           done.other += await gone(

@@ -28,6 +28,8 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
+import { memoryFilesApi } from "../../definitions/memory/memory-files.ts";
+import { serve } from "../../serve.ts";
 import { requireParams, requireQuery } from "../errors.ts";
 
 /** Every body is read once the caller may see the agent. */
@@ -82,6 +84,24 @@ export function registerMemoryFileRoutes(
         () => parseJsonBody(context, editMemoryFileRequestSchema),
       ),
     );
+  });
+
+  serve(router, memoryFilesApi, {
+    getMemoryFileChange: ({ caller, params }) =>
+      service.getMemoryFileChange(
+        caller,
+        params.id,
+        params.document_id,
+        params.revision,
+      ),
+    revertMemoryFile: ({ caller, params, readBody }) =>
+      service.revertMemoryFile(
+        caller,
+        params.id,
+        params.document_id,
+        params.revision,
+        readBody,
+      ),
   });
 
   apiRoute(router, "deleteMemoryFileLines", async (context) => {

@@ -160,6 +160,26 @@ describe("an agent finds its own work", () => {
       deletedAt: new Date(),
     } as never);
 
+  /** The answer of its first turn went up as the post `ts`. */
+  const posted = (sessionId: string, ts: string) =>
+    db.insert(schema.slackOutbox).values({
+      id: randomUUID(),
+      workspaceId: ws,
+      agentId,
+      slackAppId: randomUUID(),
+      installationId,
+      kind: "reply",
+      channelId: PUBLIC,
+      threadTs: ts,
+      sessionId,
+      sessionLinkId: randomUUID(),
+      body: { text: "the answer" },
+      dedupeKey: `reply:${sessionId}`,
+      sourcesTurn: 1,
+      status: "sent",
+      slackTs: ts,
+    } as never);
+
   const lastTurn = async (sessionId: string) =>
     (
       await client.query<{ id: number }>(
@@ -1423,23 +1443,7 @@ describe("an agent finds its own work", () => {
     const mark = `unsaid${randomUUID().slice(0, 8)}`;
     const id = await work({ answer: mark });
     const ts = "1700000000.000700";
-    await db.insert(schema.slackOutbox).values({
-      id: randomUUID(),
-      workspaceId: ws,
-      agentId,
-      slackAppId: randomUUID(),
-      installationId,
-      kind: "reply",
-      channelId: PUBLIC,
-      threadTs: ts,
-      sessionId: id,
-      sessionLinkId: randomUUID(),
-      body: { text: mark },
-      dedupeKey: `reply:${id}`,
-      sourcesTurn: 1,
-      status: "sent",
-      slackTs: ts,
-    } as never);
+    await posted(id, ts);
     expect(await search({ words: [mark] })).toHaveLength(1);
     await deleted(ts);
     expect(await search({ words: [mark] })).toEqual([]);
@@ -1523,7 +1527,7 @@ describe("an agent finds its own work", () => {
     ]);
   });
 
-  test("[보안] the tools that failed in it, listed and read alike, and none of a turn whose words are gone or of a work told without words", async () => {
+  test("[보안] the tools that failed in it, listed and read alike, and none of a turn whose words or answer are gone or of a work told without words", async () => {
     const failedIn = async (id: string, place = inPublic()) => {
       const listed = (await search({}, place)).find((one) => one.id === id);
       const read = await finder().read(place, id);
@@ -1555,6 +1559,28 @@ describe("an agent finds its own work", () => {
     expect(await failedIn(gone)).toHaveLength(1);
     await deleted(ts);
     expect(await failedIn(gone)).toEqual([]);
+
+    const taken = await work();
+    await used(taken, [
+      ["Bash", "failed"],
+      ["Read", "failed"],
+    ]);
+    const post = "1700000900.000200";
+    await posted(taken, post);
+    await db.insert(schema.turns).values({
+      sessionId: taken,
+      sequence: 2,
+      message: "and the other?",
+      status: "completed",
+      attemptId: `att_${randomUUID()}`,
+    } as never);
+    await used(taken, [["Read", "failed"]]);
+    expect(await failedIn(taken)).toEqual([
+      { tool: "Read", times: 2 },
+      { tool: "Bash", times: 1 },
+    ]);
+    await deleted(post);
+    expect(await failedIn(taken)).toEqual([{ tool: "Read", times: 1 }]);
 
     const wordless = await work({
       session: { closedToGuests: true, toldChannelIds: ["C0OTHER"] },

@@ -16,7 +16,7 @@ export const PROGRESS_REMINDER = [
   "`steps`: all of them, as they stand now.",
   "`changed`: what already works differently because of this work. Leave it out if nothing does.",
   "`learned`: the cause or fact you have confirmed. Leave it out if there is none, and never give a guess as one.",
-  "Then go on with the work. Do not write about this reminder.",
+  "Then go on with the work. If they asked to be told at intervals, do not wait here for them: that tool says how. Do not write about this reminder.",
 ].join("\n");
 
 /** How long the work goes on before the model is asked of the step shown. */

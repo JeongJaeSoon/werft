@@ -2,6 +2,7 @@ import {
   GITHUB_MCP_SERVER,
   type GITHUB_MCP_TOOLS,
   type GitHubMcpTool,
+  type LateWorkName,
   type ReceiptOperation,
 } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
@@ -29,6 +30,18 @@ export const GITHUB_TOOL_END_RECEIPTS: Record<WritingTool, ReceiptOperation> = {
   rerun_workflow: "rerun_workflow",
   submit_review: "review_pull_request",
 };
+
+/**
+ * What people are told a call was, once its receipt comes after they heard
+ * that nobody could confirm it. Of any other tool they are told nothing more.
+ */
+export const LATE_WORK_OF_TOOL: Partial<Record<string, LateWorkName>> = {
+  comment_pull_request: "comment",
+  answer_comment: "comment",
+  merge_pull_request: "merge",
+  dispatch_workflow: "workflow_run",
+  rerun_workflow: "workflow_run",
+} satisfies Partial<Record<WritingTool, LateWorkName>>;
 
 /**
  * SQL: whether receipt `s` tells the end of the MCP call `c`. One GitHub did

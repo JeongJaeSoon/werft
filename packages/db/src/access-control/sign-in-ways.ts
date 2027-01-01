@@ -16,6 +16,7 @@ import {
   unprovenOf,
 } from "./company-accounts.ts";
 import { confirmsPerson, passwordOpenTo } from "./login-settings.ts";
+import { cameBack, heldAmong } from "./unlinked-members.ts";
 
 // What each of a person's ways to sign in is worth by what the providers' lists
 // say of its account. Where no provider was ever followed, all of them work.
@@ -147,11 +148,15 @@ export async function waysBackIn(
     .select({
       userId: unlinkedMembers.userId,
       providerId: unlinkedMembers.providerId,
-      apart: sql<boolean>`${unlinkedMembers.unlinkedAt} IS NOT NULL`,
-      held: unlinkedMembers.addressHeld,
     })
     .from(unlinkedMembers)
-    .where(inArray(unlinkedMembers.userId, userIds));
+    .where(
+      and(
+        inArray(unlinkedMembers.userId, userIds),
+        isNotNull(unlinkedMembers.unlinkedAt),
+      ),
+    );
+  const heldOnceIn = await heldAmong(db, userIds, "in");
   const ways = await waysOf(db, userIds, issuers);
   const found = new Map<string, WayBackIn>();
   for (const { userId, off } of people) {
@@ -159,12 +164,12 @@ export async function waysBackIn(
     const toConnect = new Set(
       [
         ...unproven.filter((one) => one.userId === userId),
-        ...apart.filter((one) => one.userId === userId && one.apart),
+        ...apart.filter((one) => one.userId === userId),
         ...(also === undefined ? [] : [{ providerId: also }]),
       ].flatMap(({ providerId }) => issuerOf.get(providerId) ?? []),
     );
     // With their address held, any provider's they have no account of.
-    const held = apart.some((one) => one.userId === userId && one.held);
+    const held = heldOnceIn.has(userId);
     if (held && toConnect.size === 0 && !worksAtAProvider(theirs)) {
       for (const issuer of issuers) toConnect.add(issuer);
     }
@@ -188,6 +193,7 @@ export async function waysBackIn(
       ([...issuers].every((issuer) =>
         theirs.some((way) => way.issuer === issuer),
       ) ||
+        held ||
         unproven.some((one) => one.userId === userId) ||
         (await addressTaken(db, userId)));
     if (none && (off || toConnect.size > 0)) found.set(userId, "none");
@@ -211,21 +217,12 @@ export async function toConnectThemselves(
   userIds: string[],
 ): Promise<Set<string>> {
   if (userIds.length === 0) return new Set();
-  const held = await db
-    .selectDistinct({ userId: unlinkedMembers.userId })
-    .from(unlinkedMembers)
-    .where(
-      and(
-        inArray(unlinkedMembers.userId, userIds),
-        eq(unlinkedMembers.addressHeld, true),
-      ),
-    );
-  if (held.length === 0) return new Set();
+  const ids = [...(await heldAmong(db, userIds))];
+  if (ids.length === 0) return new Set();
   const issuers = new Set(
     (await enabledProviders(db)).map(({ issuer }) => issuer),
   );
   if (issuers.size === 0) return new Set();
-  const ids = held.map(({ userId }) => userId);
   const ways = await waysOf(db, ids, issuers);
   return new Set(ids.filter((id) => !worksAtAProvider(ways.get(id) ?? [])));
 }
@@ -265,6 +262,13 @@ export async function toConnectOnceDeleted(
                 JOIN login_providers p ON p.issuer = m.issuer
                 WHERE p.id = ${providerId}::uuid AND m.user_id = ${users.id}
                   AND m.kind = 'oidc' AND m.deleted_at IS NULL)))`,
+          and(
+            cameBack,
+            sql`EXISTS (SELECT 1 FROM login_methods m
+              JOIN login_providers p ON p.issuer = m.issuer
+              WHERE p.id = ${providerId}::uuid AND m.user_id = ${users.id}
+                AND m.kind = 'oidc' AND m.deleted_at IS NULL)`,
+          ),
         ),
       ),
     )

@@ -22,6 +22,7 @@ import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
 import { ToastProvider } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { emergencyStopLine } from "./agent-detail/emergency-stop.tsx";
+import { useAskedFile } from "./agent-detail/memory-files-data.ts";
 import { aboutOf } from "./agents-phone.tsx";
 import { AssistantTalk, type AssistantView } from "./dm-assistant.tsx";
 import { useDmPanel } from "./dm-panel.tsx";
@@ -65,13 +66,14 @@ export function DmAgentScreen() {
   const { t } = useI18n();
   const { agentId } = useParams({ from: "/authed/dm/$agentId" });
   const search = useSearch({ from: "/authed/dm/$agentId" });
+  const asked = useAskedFile();
   const { agent, assistant, pending, failed } = useDmAgent(agentId);
   if (assistant)
     return (
       <ToastProvider key={agentId} dismissLabel={t("common.dismiss")}>
         <AssistantTalk
           assistant={assistant}
-          view={search.view ?? null}
+          view={search.view ?? (asked === null ? null : "memory")}
           openThread={search.topic ?? null}
           listOpen={search.threads === true}
         />
@@ -123,7 +125,8 @@ function AgentTalk({
   const { opener, phoneOpener, panel } = useDmPanel(agent);
   const stop = agent.emergency_stop;
   const about = [aboutOf(agent), agent.managing_team_name].filter(Boolean);
-  const standing = <RosterStateText state={useTalkStanding(agent)} />;
+  const at = useTalkStanding(agent);
+  const standing = at === null ? null : <RosterStateText state={at} />;
   // On a phone it goes up with the conversation: the header line keeps the
   // name and the state.
   const head = (

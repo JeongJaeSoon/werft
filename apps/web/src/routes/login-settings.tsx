@@ -40,6 +40,10 @@ import {
   CREDENTIAL_LIFETIME_DAYS,
 } from "../auth/limits.ts";
 import { focusLeftBehind, focusOrReason } from "../components/focus.ts";
+import {
+  PasswordLinkDoc,
+  useIdentityProof,
+} from "../components/identity-proof.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
@@ -122,6 +126,12 @@ export function PasswordLoginSettings() {
   const role = useRole();
   const withheld = useWithheldReason("login_method.manage");
   const read = useQuery(loginSettingsQuery(client));
+  // Who may close it is the primary owner, so a missing password is their own.
+  const makesPassword =
+    withheld === undefined &&
+    read.data?.settings.emergency_login.ready === false;
+  const proof = useIdentityProof(makesPassword);
+  const byLink = makesPassword && proof.needsPassword;
   // Back from making the password that closing asks for, it goes on closing.
   const { came: created, forget: forgetCreated } = usePasswordCreated();
   const [editing, setEditing] = useState<Editing>(created ? "close" : null);
@@ -186,7 +196,9 @@ export function PasswordLoginSettings() {
   const closeReason =
     settings.enabled_providers === 0
       ? t("loginProviders.access.reason.noProvider")
-      : undefined;
+      : byLink
+        ? t("loginProviders.access.reason.unready")
+        : undefined;
   const failure = <RefusalNote>{dialogError}</RefusalNote>;
   return (
     <div className={SECTIONS}>
@@ -232,9 +244,17 @@ export function PasswordLoginSettings() {
       <DangerZone {...sectionTarget("danger")} title={t("workspace.danger")}>
         <DangerZoneRow
           title={t("loginProviders.access.close.name")}
-          description={t("loginProviders.access.closeDescription")}
+          description={
+            byLink && !closed ? (
+              <>
+                {t("loginProviders.access.linkFirst")} <PasswordLinkDoc />
+              </>
+            ) : (
+              t("loginProviders.access.closeDescription")
+            )
+          }
           actionLabel={t("loginProviders.access.close")}
-          disabled={change.isPending}
+          disabled={change.isPending || proof.methods.isLoading}
           reason={
             withheld ??
             (closed ? t("loginProviders.access.closedReason") : closeReason)
@@ -244,7 +264,7 @@ export function PasswordLoginSettings() {
         />
       </DangerZone>
       <CreatePasswordDialog
-        open={editing === "close" && !ready}
+        open={editing === "close" && !ready && !byLink}
         onClose={() => open(null)}
         opener={closeRef.current}
         place="login-settings"

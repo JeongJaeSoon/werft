@@ -18,6 +18,7 @@ import {
   EMERGENCY_LOGIN,
   NOT_FOUND,
   PRIMARY_OWNER,
+  REPLACED,
   SessionServiceError,
 } from "./service-errors.ts";
 
@@ -31,6 +32,7 @@ const REFUSALS = {
   emergency_login: EMERGENCY_LOGIN,
   primary_owner: PRIMARY_OWNER,
   company_account_off: COMPANY_ACCOUNT,
+  ...REPLACED,
   elsewhere: () =>
     new SessionServiceError(
       "FORBIDDEN",

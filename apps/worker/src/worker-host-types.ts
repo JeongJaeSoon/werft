@@ -124,6 +124,7 @@ export type RuntimeLaunch = RuntimeResumePlan & {
   allowRules?: RuntimeStart["allowRules"];
   allowRulesLeftOut?: RuntimeStart["allowRulesLeftOut"];
   privateRepositories?: RuntimeStart["privateRepositories"];
+  privateRepositoriesLeftOut?: RuntimeStart["privateRepositoriesLeftOut"];
   /** The claim's; absent is a session with a repository. */
   workspace?: WorkspaceDescriptor;
 };
@@ -362,6 +363,27 @@ export function logFinalized(
         `The turn failed: ${reason ?? "no reason given"}`,
       ),
     }),
+  });
+}
+
+/** Logs how far the interrupt of `turn` has come, and how long it took. */
+export function logInterruptStage(
+  logger: WorkerLogger,
+  sessionId: string,
+  turn: Turn,
+  stage: string,
+  fields: Record<string, unknown>,
+): void {
+  logger.info("worker.turn.interrupt.stage", {
+    ...fields,
+    session_id: sessionId,
+    turn_id: turn.turnId,
+    control_id: turn.controlId ?? null,
+    stage,
+    elapsed_ms:
+      turn.interruptStartedAt === undefined
+        ? null
+        : Math.round(performance.now() - turn.interruptStartedAt),
   });
 }
 

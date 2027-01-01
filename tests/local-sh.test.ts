@@ -1659,10 +1659,9 @@ esac
         );
       }
     }
-    // One from the local layer and one only an overlay builds: the read found
-    // both kinds.
+    // One that compose names and one that up.sh tags: the read found both kinds.
     expect(built).toContain("$1-fake-mcp:latest");
-    expect(built).toContain("werft-worker-deps:$1");
+    expect(built).toContain("werft-worker:$1");
     const lib = await readFile(
       join(root, "scripts/verify/teardown-lib.sh"),
       "utf8",

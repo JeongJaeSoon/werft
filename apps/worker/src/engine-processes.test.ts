@@ -94,6 +94,10 @@ describe("EngineProcesses", () => {
       expect(
         await engines.outsideTasks([11, 12, 13, 14, 15, 16, 99], ["b1"]),
       ).toEqual([15, 16, 99]);
+      // A process named by itself goes with its children.
+      expect(
+        await engines.outsideTasks([11, 12, 13, 14, 15, 16], [], [12]),
+      ).toEqual([11, 14, 15, 16]);
     } finally {
       await rm(procRoot, { force: true, recursive: true });
     }

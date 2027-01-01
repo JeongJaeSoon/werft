@@ -49,7 +49,6 @@ export {
   attemptRequestersOf,
   carryingOnNeedsPerson,
   creditedRequesterKindOf,
-  goesOnFrom,
   outsideRoutineOfTurn,
   outsiderBefore,
   requestAskedOnlyBy,
@@ -63,6 +62,7 @@ export {
 export { auditSlackTextHidden } from "./audit-reads.ts";
 export {
   afterTurnTelling,
+  type BackgroundLost,
   backgroundEndMark,
   backgroundMark,
   heldWith,
@@ -84,7 +84,10 @@ export {
   sessionOutOfSight,
 } from "./cleanup-hidden.ts";
 export type { SessionPurgeParticipation } from "./cleanup-purge.ts";
-export type { SessionCleanupNotices } from "./cleanup-sweep.ts";
+export {
+  type SessionCleanupNotices,
+  startCleanupOver,
+} from "./cleanup-sweep.ts";
 export type { SessionCloseParticipation } from "./close-participation.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";
 export {
@@ -97,6 +100,7 @@ export {
   cancelQueuedInput,
   expireOverdueTerminations,
 } from "./control-unit-of-work.ts";
+export { goesOnFrom } from "./counted-turns.ts";
 export {
   type CutTurnRequesterParticipation,
   requesterStands,
@@ -149,6 +153,7 @@ export {
   type EndingMessages,
   type EndingNoticeOf,
   sessionOfEnding,
+  turnOfEnding,
 } from "./ending-rows.ts";
 export { enqueueWithin } from "./enqueue.ts";
 export { eventWithNeutralFields } from "./event-payload.ts";
@@ -221,8 +226,11 @@ export {
 } from "./mentions-since.ts";
 export {
   attachMessageFiles,
+  createPostgresMessageFiles,
   filesOfInputs,
+  forgetEarlierThreads,
   forgetFilesOfInputs,
+  fromHiddenThread,
   lockMessageFiles,
   messageTurnIs,
   untakenFilesOf,
@@ -658,6 +666,11 @@ export {
   confirmTextAuthors,
   unconfirmedAuthors,
 } from "./unconfirmed-authors.ts";
+export {
+  type HeardBy,
+  keepHeardUnknown,
+  unknownlyCalled,
+} from "./unknown-callers.ts";
 export { queueUnsentTurn } from "./unsent-turns.ts";
 export {
   goesOnFromUpdate,

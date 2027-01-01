@@ -38,7 +38,7 @@ import { lockedTopicHidden } from "./hidden-conversations.ts";
 import { JUDGMENT_BUFFER_TTL_MS } from "./judgment-buffer.ts";
 import { handedUnknownMemory } from "./talk-messages.ts";
 import { wokenTurns } from "./turn-asks.ts";
-import { takeWords } from "./work-reads.ts";
+import { takeUpdates } from "./work-reads.ts";
 
 /** A web turn whose task its person starts from a draft. */
 type DraftingTurn = {
@@ -195,7 +195,7 @@ async function handedMemoryRead(
   readers: MemoryReaders,
   told: SQL,
 ): Promise<boolean> {
-  const { workspaceId, agentId, conversationId, requesterUserId } = turn;
+  const { conversationId } = turn;
   const s = sessionAlias("s");
   const handed = rowsOf<{ folder_ids: string[] | null }>(
     await db.execute(sql`
@@ -209,8 +209,24 @@ async function handedMemoryRead(
         AND t.started_at IS NOT NULL AND ${told}`),
   );
   if (handed.some(({ folder_ids: ids }) => ids === null)) return false;
-  const seen = new Set(handed.flatMap(({ folder_ids: ids }) => ids ?? []));
-  if (seen.size === 0) return true;
+  const seen = handed.flatMap(({ folder_ids: ids }) => ids ?? []);
+  return readsFolders(db, turn, sources, standings, readers, seen);
+}
+
+/** Whether a new session of the DM reads every one of the folders `seen`. */
+export async function readsFolders(
+  db: Database,
+  turn: Pick<
+    DraftingTurn,
+    "workspaceId" | "agentId" | "conversationId" | "requesterUserId"
+  >,
+  sources: StoredSourceSet,
+  standings: readonly AuthorStanding[],
+  readers: MemoryReaders,
+  seen: readonly string[],
+): Promise<boolean> {
+  if (seen.length === 0) return true;
+  const { workspaceId, agentId, conversationId, requesterUserId } = turn;
   const [levels] = rowsOf<{
     agent_access: MemoryTurnReach["agentAccess"] | null;
     ceiling: MemoryTurnReach["ceiling"];
@@ -250,7 +266,7 @@ async function handedMemoryRead(
     readers,
   );
   const reads = new Set(read.map(({ id }) => id));
-  return [...seen].every((id) => reads.has(id));
+  return seen.every((id) => reads.has(id));
 }
 
 /** What a DM's turn held when it was handed out, and may give its thread. */
@@ -274,7 +290,8 @@ export function createTalkToldStoreWith(
               OR EXISTS (SELECT 1 FROM ${wokenTurns} woke
                 WHERE woke.turn_id = ct.id))
           WHERE ct.id = ${turnId}::uuid`);
-        await takeWords(tx, { turnId }, { sessions: work });
+        // Told of each, and of none that one not known called for what it came to.
+        await takeUpdates(tx, { turnId }, { sessions: work });
       });
     },
 

@@ -380,6 +380,9 @@ export const conversationTurns = pgTable(
     // `TalkTold` of a DM's turn as it was last handed out: places and ids,
     // never text. Null where that was not kept.
     told: jsonb().$type<{ sources: StoredSourceSet; notes: boolean }>(),
+    // It read what came of work one not known to be a member called for, or what
+    // the agent said after it had: as judged when it read it. Null otherwise.
+    callerUnknown: boolean("caller_unknown"),
     // The Slack ts of the posts in the turn's text beside its requester's own,
     // each in its topic's channel: whose words it answers. Its sources grow as
     // it reads, these do not. Null where no post but the requester's is.

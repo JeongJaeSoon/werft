@@ -44,7 +44,7 @@ import {
 } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { holdAsTheyReturn } from "./company-accounts.ts";
-import { BLOCK_OFF } from "./member-blocks.ts";
+import { BLOCK_OFF, signInBlocked } from "./member-blocks.ts";
 import { holdPrimaryOwner } from "./people-locks.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
@@ -370,6 +370,8 @@ async function recordOf(
           .select({ email: users.email })
           .from(users)
           .where(eq(users.id, userId));
+  const blocked =
+    primaryOwner !== null && (await signInBlocked(db, primaryOwner));
   return {
     passwordLogin: settings.passwordLogin,
     emergencyLogin: {
@@ -378,7 +380,10 @@ async function recordOf(
       ready:
         primaryOwner !== null &&
         passwordOpenTo(settings, primaryOwner) &&
+        // A block leaves the one way in that closed passwords leave.
+        (!blocked || emergencyLoginOf(settings) === primaryOwner) &&
         (await adminWithPassword(db, primaryOwner)),
+      blocked,
     },
     enabledProviders: await db.$count(
       loginProviders,

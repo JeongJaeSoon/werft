@@ -10,6 +10,7 @@ import type { Database } from "../queries.ts";
 import {
   collectObjectsAgain,
   collectObjectsOfSessionsAgain,
+  fromHiddenThread,
   messageTurnIs,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -77,7 +78,7 @@ const asksFor = sql`(
 /**
  * The session's files: those of the posts that asked for its turns. `all`
  * counts in those of a post that was only read, which are still to be deleted
- * with what the turn took.
+ * with what the turn took, and those from an earlier thread hidden now.
  */
 const filesOf = (sessionId: SQL, all = false) => sql`
   SELECT t.sequence, s.workspace_id, s.agent_release_id, p.ts, file.position,
@@ -115,7 +116,8 @@ const filesOf = (sessionId: SQL, all = false) => sql`
   JOIN sessions s ON s.id = m.session_id
   JOIN turns t ON t.session_id = m.session_id
     AND ${messageTurnIs(sql`t`, sql`m.turn_sequence`)}
-  WHERE m.session_id = ${sessionId}`;
+  WHERE m.session_id = ${sessionId}
+    ${all ? sql`` : sql`AND NOT ${fromHiddenThread(sql`m`)}`}`;
 
 const idOf = (sessionId: string) => sql`${sessionId}::uuid`;
 

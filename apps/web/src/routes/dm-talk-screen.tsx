@@ -44,7 +44,7 @@ import {
  */
 export function DmTalkScreen({
   agent,
-  openThread,
+  openThread: named,
   listOpen,
   head,
   first,
@@ -59,6 +59,9 @@ export function DmTalkScreen({
   readonly head: ReactNode;
 }) {
   const agentId = agent.id;
+  // The link of the talk itself opens no thread beside it.
+  const talkId = useDmTalk(agentId).data?.pages[0]?.topic_id;
+  const openThread = named === talkId ? null : named;
   const navigate = useNavigate();
   const beside = useMediaQuery(TALK_BESIDE_QUERY, true);
   const sideOpen = openThread !== null || listOpen;
@@ -249,7 +252,7 @@ export function TalkThreads({ agentId }: { readonly agentId: string }) {
 export function TalkMenu({ agentId }: { readonly agentId: string }) {
   const topicId = useDmTalk(agentId).data?.pages[0]?.topic_id;
   return topicId ? (
-    <ConversationMenu key={topicId} conversation={topicId} />
+    <ConversationMenu key={topicId} agentId={agentId} conversation={topicId} />
   ) : null;
 }
 
