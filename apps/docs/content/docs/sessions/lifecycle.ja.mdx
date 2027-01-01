@@ -135,7 +135,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .reposi
 
 ## 共有範囲と引き継ぎ [#share-api]
 
-見られる人の種類は[共有範囲](/sessions/start#공유-범위)にあります。取得（[`getSessionShare`](/reference/http-api/sessions/getSessionShare)）と変更（[`setSessionShare`](/reference/http-api/sessions/setSessionShare)）は Web ログインでだけでき、API キーには `403`（`reason_code: web_session_required`）が返ります。
+見られる人の種類は[共有範囲](/sessions/start#공유-범위)にあります。取得（[`getSessionShare`](/reference/http-api/sessions/getSessionShare)）と変更（[`setSessionShare`](/reference/http-api/sessions/setSessionShare)）は Web ログインでだけでき、API キーには `403`（`reason_code: web_session_required`）が返ります。変更するときに `view_only_user_ids` と `view_only_team_ids` に書いた人とチームは、閲覧のみになります。2 つを省くと、すでに共有されている人とチームは以前のままで、新しく書いた側は会話を続けられます。
 
 API では [`POST /v1/sessions/{id}/carry`](/reference/http-api/sessions/carrySession) に最初の `message` と `share_scope`（既定は `private`、担当チームなら `workspace`）を送ります。個人の API キーでは自分だけが見る新しいセッションだけを開け、エージェントキーでは呼び出せません。同じアドレスを `GET` で呼ぶと、引き継がれる言葉を先に読めます。引き継いだ言葉は新しいセッションの `GET /v1/sessions/{id}/carried-turns` で読みます。今続けられるかどうかは、セッション詳細の `carry_on` が知らせます。
 

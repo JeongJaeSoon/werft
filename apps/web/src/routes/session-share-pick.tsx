@@ -21,6 +21,8 @@ import {
   FieldLabel,
   FieldLegend,
   FieldSet,
+  NativeSelect,
+  NativeSelectOption,
   personInitials,
   RemoveButton,
   SearchInput,
@@ -64,20 +66,61 @@ export function useShareAccess(
   return { access: read.data, failed: read.isError };
 }
 
-function AccessText({
+/** Which of those chosen only view the session, and how that changes. */
+export interface ViewOnlyChoice {
+  readonly ids: readonly string[];
+  readonly onChange: (next: readonly string[]) => void;
+}
+
+/**
+ * What one of those chosen may do there. Nobody picks it for whoever could not
+ * go on with the session anyway.
+ */
+function AccessPick({
+  id,
+  name,
   access,
+  failed,
+  viewOnly,
+  disabled,
 }: {
+  readonly id: string;
+  readonly name: string;
+  /** Undefined until read, and when it could not be (`failed`). */
   readonly access: "continue" | "view" | undefined;
+  readonly failed: boolean;
+  readonly viewOnly: ViewOnlyChoice | undefined;
+  readonly disabled: boolean;
 }) {
   const { t } = useI18n();
-  return access === undefined ? null : (
-    <Text as="span" variant="sub" className="flex-none">
-      {t(
-        access === "continue"
-          ? "session.shareChange.continue"
-          : "session.shareChange.view",
-      )}
-    </Text>
+  if (access === undefined && !failed) return null;
+  if (access === "view" || viewOnly === undefined) {
+    return access === undefined ? null : (
+      <Text as="span" variant="sub" className="flex-none">
+        {t(`session.shareChange.${access}`)}
+      </Text>
+    );
+  }
+  const others = viewOnly.ids.filter((one) => one !== id);
+  return (
+    <NativeSelect
+      size="sm"
+      aria-label={t("session.shareChange.access", { name })}
+      value={viewOnly.ids.includes(id) ? "view" : "continue"}
+      disabled={disabled}
+      onChange={(event) =>
+        viewOnly.onChange(
+          event.target.value === "view" ? [...others, id] : others,
+        )
+      }
+    >
+      <NativeSelectOption value="continue">
+        {t("session.shareChange.continue")}
+      </NativeSelectOption>
+      <NativeSelectOption value="view">
+        {t("session.shareChange.view")}
+      </NativeSelectOption>
+    </NativeSelect>
   );
 }
 
@@ -85,13 +128,17 @@ export function TeamPicks({
   managing,
   chosen,
   onChange,
+  viewOnly,
   access,
+  failed,
   disabled,
 }: {
   readonly managing: ManagingTeam | undefined;
   readonly chosen: readonly string[];
   readonly onChange: (next: readonly string[]) => void;
+  readonly viewOnly: ViewOnlyChoice | undefined;
   readonly access: SessionShareAccess | undefined;
+  readonly failed: boolean;
   readonly disabled: boolean;
 }) {
   const { t } = useI18n();
@@ -149,10 +196,15 @@ export function TeamPicks({
                 </Text>
               ) : null}
               {on ? (
-                <AccessText
+                <AccessPick
+                  id={team.id}
+                  name={team.name}
                   access={
                     access?.teams.find((row) => row.team_id === team.id)?.access
                   }
+                  failed={failed}
+                  viewOnly={viewOnly}
+                  disabled={disabled}
                 />
               ) : null}
             </Field>
@@ -287,7 +339,9 @@ export function PeoplePicks({
   onAdd,
   chosen,
   onChange,
+  viewOnly,
   access,
+  failed,
   disabled,
 }: {
   /** Sees it whoever is chosen, so is not offered. */
@@ -299,7 +353,9 @@ export function PeoplePicks({
   readonly onAdd: (person: Person) => void;
   readonly chosen: readonly string[];
   readonly onChange: (next: readonly string[]) => void;
+  readonly viewOnly: ViewOnlyChoice | undefined;
   readonly access: SessionShareAccess | undefined;
+  readonly failed: boolean;
   readonly disabled: boolean;
 }) {
   const { t } = useI18n();
@@ -400,10 +456,15 @@ export function PeoplePicks({
               <li key={id} className={ROW}>
                 <Face person={{ name, photo: person?.photo ?? null }} />
                 <PersonText name={name} teams={person?.teams ?? []} />
-                <AccessText
+                <AccessPick
+                  id={id}
+                  name={name}
                   access={
                     access?.users.find((row) => row.user_id === id)?.access
                   }
+                  failed={failed}
+                  viewOnly={viewOnly}
+                  disabled={disabled}
                 />
                 <RemoveButton
                   aria-label={t("session.shareChange.remove", { name })}
@@ -424,12 +485,15 @@ export function ShareNotes({
   choice,
   managing,
   teamIds,
+  viewOnly,
   access,
   failed,
 }: {
   readonly choice: "team" | "people" | null;
   readonly managing: ManagingTeam | undefined;
   readonly teamIds: readonly string[];
+  /** Those of `choice` picked to only view it. */
+  readonly viewOnly: readonly string[];
   readonly access: SessionShareAccess | undefined;
   /** Who could go on could not be read: they are said to read only. */
   readonly failed: boolean;
@@ -447,19 +511,25 @@ export function ShareNotes({
   const views =
     rows?.some((row) => row.access === "view") === true ||
     (failed && (beyond || choice === "people"));
-  const outside = views || beyond;
+  const outside = views || beyond || viewOnly.length > 0;
   const names = (access?.memory_team_ids ?? []).flatMap(
     (id) => teams.data?.items.find((team) => team.id === id)?.name ?? [],
   );
   const notes = [
-    ...(views
+    ...(views && names.length > 0
       ? [
-          names.length === 0
-            ? t("session.shareChange.noteWhyUnnamed")
-            : t("session.shareChange.noteWhy", {
-                team: new Intl.ListFormat(locale).format(names),
-              }),
+          t("session.shareChange.noteWhy", {
+            team: new Intl.ListFormat(locale).format(names),
+          }),
         ]
+      : []),
+    ...((views && names.length === 0) || viewOnly.length > 0
+      ? [t("session.shareChange.noteWhyUnnamed")]
+      : []),
+    ...(choice === "team" &&
+    viewOnly.length > 0 &&
+    viewOnly.length < teamIds.length
+      ? [t("session.shareChange.noteSeveral")]
       : []),
     ...(outside ? [t("session.shareChange.noteStays")] : []),
     ...(outside || choice === "people"

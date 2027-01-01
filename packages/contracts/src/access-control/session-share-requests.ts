@@ -34,6 +34,20 @@ export const setSessionShareRequestSchema = z
     scope: z.enum(SETTABLE_SESSION_SHARE_SCOPE_VALUES),
     user_ids: z.array(userIdSchema).max(SESSION_SHARE_TARGET_LIMIT).optional(),
     team_ids: z.array(teamIdSchema).max(SESSION_SHARE_TARGET_LIMIT).optional(),
+    view_only_user_ids: z
+      .array(userIdSchema)
+      .max(SESSION_SHARE_TARGET_LIMIT)
+      .optional()
+      .describe(
+        "Those of `user_ids` who only view the session; the others may go on with it. Left out, whoever is named already keeps what they had and the rest may go on.",
+      ),
+    view_only_team_ids: z
+      .array(teamIdSchema)
+      .max(SESSION_SHARE_TARGET_LIMIT)
+      .optional()
+      .describe(
+        "Those of `team_ids` whose people only view the session, as `view_only_user_ids`. Someone in several of the teams may go on when one of them may.",
+      ),
     expected_revision: revisionSchema.optional(),
   })
   .strict()
@@ -52,6 +66,16 @@ export const setSessionShareRequestSchema = z
             body.scope === scope
               ? `scope ${scope} names at least one target`
               : `only scope ${scope} takes ${key}`,
+        });
+      }
+      const named = new Set(body[key]?.map((id) => id.toLowerCase()));
+      if (
+        body[`view_only_${key}`]?.some((id) => !named.has(id.toLowerCase()))
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: [`view_only_${key}`],
+          message: `every one of view_only_${key} is in ${key}`,
         });
       }
     }

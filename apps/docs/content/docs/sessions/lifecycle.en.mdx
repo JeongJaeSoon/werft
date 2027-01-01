@@ -135,7 +135,7 @@ Reference: [`GET /v1/sessions`](/reference/http-api/sessions/listSessions), [`GE
 
 ## Share scope and carrying on [#share-api]
 
-The kinds of viewers are in [Share scope](/sessions/start#공유-범위). Reading it ([`getSessionShare`](/reference/http-api/sessions/getSessionShare)) and changing it ([`setSessionShare`](/reference/http-api/sessions/setSessionShare)) need a web login. API keys get `403` (`reason_code: web_session_required`).
+The kinds of viewers are in [Share scope](/sessions/start#공유-범위). Reading it ([`getSessionShare`](/reference/http-api/sessions/getSessionShare)) and changing it ([`setSessionShare`](/reference/http-api/sessions/setSessionShare)) need a web login. API keys get `403` (`reason_code: web_session_required`). When you change it, whoever is in `view_only_user_ids` and `view_only_team_ids` only views the session. Leave the two out and whoever it is shared with already stays as they were, and whoever you add can continue it.
 
 Over the API, send the first `message` and `share_scope` (`private` by default, `workspace` for the responsible team) to [`POST /v1/sessions/{id}/carry`](/reference/http-api/sessions/carrySession). A person's API key can only open a new session that person alone sees, and an agent key cannot call it. `GET` on the same address reads the words that would come along. Read the carried words with `GET /v1/sessions/{id}/carried-turns` on the new session. `carry_on` in the session detail says whether you can continue it now.
 

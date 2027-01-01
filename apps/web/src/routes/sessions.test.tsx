@@ -6188,6 +6188,32 @@ describe("session runtime", () => {
     );
   });
 
+  test("one it is shared with to view has nothing on the screen to send, stop or end it with, and is told so", async () => {
+    renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, { ...detail, controllable: false, view_only: true }),
+    });
+    await waitFor(() =>
+      expect(
+        document.querySelector("[data-slot=carry-on]")?.textContent,
+      ).toContain("공유받은 세션이라 읽기만 할 수 있습니다."),
+    );
+    expect(document.querySelectorAll("[data-slot=composer]")).toHaveLength(0);
+    expect(screen.queryAllByRole("button", STOP)).toHaveLength(0);
+    expect(screen.queryAllByRole("button", { name: "일시 정지" })).toHaveLength(
+      0,
+    );
+    const menu = screen.queryByRole("button", { name: "세션 메뉴" });
+    if (menu) await (await setupUser()).click(menu);
+    expect(
+      screen
+        .queryAllByRole("menuitem")
+        .map((item) => item.textContent)
+        .filter((text) => /종료|새로 시작|제목/.test(text ?? "")),
+    ).toEqual([]);
+  });
+
   test("a running command keeps its button focused and takes no second press", async () => {
     const user = await setupUser();
     let posts = 0;
