@@ -211,10 +211,12 @@ import {
 import {
   blockRate,
   claimedForThrows,
+  closable,
   nothingHoldsBack,
   outboxRowDue,
   rateBlocks,
   rowsBehindInThread,
+  someRow,
   triesSettled,
   unshownByDm,
   waitsAfter,
@@ -408,27 +410,6 @@ const CARD_RELEASED = sql`
 const settledAs = (rendered: SQL) =>
   sql`CASE WHEN ${showsChoice(rendered)} THEN NULL ELSE 'settled' END`;
 
-/**
- * Whether a row `o` meets `where`, the part of a large statement's condition
- * that reads the row alone. Asked before it, as most passes find none: the
- * statement takes some 300 ms to plan, whatever it finds.
- */
-const someRow = async (db: Database, where: SQL): Promise<boolean> =>
-  rowsOf(
-    await db.execute(sql`SELECT 1 FROM slack_outbox o WHERE ${where} LIMIT 1`),
-  ).length > 0;
-
-/**
- * Whether row `row` is one `closeUnaddressed` closes once nothing takes it. A
- * held row has no thread to check yet; its hold ends it. A model notice an
- * earlier release wrote to a person is never sent; it is left pending rather
- * than closed.
- */
-const closable = (row: SQL) => sql`${row}.status = 'pending'
-  AND ${row}.held_for_input_id IS NULL
-  AND NOT (${row}.kind = 'model_notice' AND ${row}.channel_id ~ '^[UW]')`;
-
-// Whether sent row `o` still shows a choice, so its thing may have moved on.
 const STANDING_CARD = sql`${SENT_CARD} AND o.settle_state IS NULL
   AND ${SHOWS_CHOICE} AND NOT ${saysForGood}`;
 
@@ -462,13 +443,10 @@ function createPostgresSlackCardSettleStore(
           SELECT o.id FROM slack_outbox o
           WHERE ${SENT_CARD} AND o.settle_state IS NULL AND ${saysForGood}
           LIMIT 1000)`);
-      const cards = (await someRow(db, STANDING_CARD))
-        ? await markDueWhere(
-            sql`${STANDING_CARD}
-              AND (${standsOtherwise(db)} OR ${stopUntold(db)} OR ${saysAnew})`,
-          )
-        : 0;
-      return cards + (await markFeetDue(db));
+      const feet = await markFeetDue(db);
+      if (!(await someRow(db, STANDING_CARD))) return feet;
+      const moved = sql`${standsOtherwise(db)} OR ${stopUntold(db)} OR ${saysAnew}`;
+      return feet + (await markDueWhere(sql`${STANDING_CARD} AND (${moved})`));
     },
 
     async markDueAt(card) {
