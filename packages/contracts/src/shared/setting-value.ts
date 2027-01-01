@@ -10,7 +10,7 @@ export * from "./setting-kind.ts";
 export {
   HOST_PORT,
   isHostPort,
-  REMOVED_ENV,
+  REMOVED_ENV_OF,
 } from "./setting-value-checked.ts";
 
 const SWITCH: SwitchValue = { kind: "switch" };

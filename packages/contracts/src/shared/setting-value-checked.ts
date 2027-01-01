@@ -121,7 +121,7 @@ export function isHostPort(text: string): boolean {
  * ignoring one would change security, data or cost: migrate only says it
  * ignored it, and the console names it beside a value that cannot be used.
  */
-export const REMOVED_ENV = {
+export const REMOVED_ENV_OF = {
   pending_request_ttl_sec: ["PENDING_REQUEST_TTL_SEC"],
   storage_limit_bytes: ["STORAGE_LIMIT_BYTES"],
   session_cost_limit_usd: ["SESSION_COST_LIMIT_USD"],

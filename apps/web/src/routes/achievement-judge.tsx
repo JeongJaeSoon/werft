@@ -102,7 +102,7 @@ export function JudgeCard({ reason }: { readonly reason: string | undefined }) {
     );
   }
   if (!judge.data)
-    return <Skeleton height="16rem" label={t("status.loading.title")} />;
+    return <Skeleton lines={4} label={t("status.loading.title")} />;
 
   const { achievement_judge: settings, connections } = judge.data;
   const { usd } = OPERATIONS_MESSAGES[locale].format;

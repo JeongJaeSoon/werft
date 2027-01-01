@@ -20,6 +20,6 @@ export * from "./remember-rule.ts";
 export * from "./runtime-spec.ts";
 export * from "./session-share-scope.ts";
 export * from "./setting-definition.ts";
-export { REMOVED_ENV, type SettingId, VALUES } from "./setting-value.ts";
+export { type SettingId, VALUES } from "./setting-value.ts";
 export * from "./told-error.ts";
 export * from "./workspace-limit.ts";

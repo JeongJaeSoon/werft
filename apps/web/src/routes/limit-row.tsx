@@ -12,7 +12,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   type NumberValue,
-  REMOVED_ENV,
+  REMOVED_ENV_OF,
   useWerft,
   VALUES,
 } from "@werft-ai/react";
@@ -350,14 +350,14 @@ export function LimitRow({
 /** What stays off until a value is saved, and where the unusable one was from. */
 function BlockedNotice({ id }: { readonly id: LimitId }) {
   const { t } = useI18n();
-  const env: Partial<Record<LimitId, readonly string[]>> = REMOVED_ENV;
+  const names: Partial<Record<LimitId, readonly string[]>> = REMOVED_ENV_OF;
   const refused = t(`setting.${id}.refused`);
   return (
     <Alert variant="amber" role="status">
       <AlertDescription>
-        {env[id] === undefined
+        {names[id] === undefined
           ? t("limits.blockedSaved", { refused })
-          : t("limits.blocked", { env: env[id].join(", "), refused })}
+          : t("limits.blocked", { env: names[id].join(", "), refused })}
       </AlertDescription>
     </Alert>
   );
