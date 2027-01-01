@@ -55,7 +55,7 @@
 | Werft의 도구(GitHub, 상태 조회, 맡기기, 대화의 도구) | 도구의 답 전체. 대화의 도구는 `outcome`, `reason` 곁의 `error` |
 | egress proxy의 거절 | HTTP 본문 전체. 상태 줄은 막았으면 `403 Blocked by Werft`, 접속하지 못했으면 `502 Could not connect` |
 | `git push`와 `git fetch` | `remote:` 뒤에 `message`만. git은 JSON을 보여 줄 자리가 없음 |
-| 셸 명령의 결과 아래 | `[Werft] While this command ran:`과 오류. 명령이 도는 동안 막히거나 접속하지 못한 것이 있고 명령이나 출력에 그 이름이 있을 때만. 같은 주소에 나중에 접속했으면 나오지 않음 |
+| 셸 명령의 결과 아래 | `[Werft] While this command ran:`과 오류. 명령이 도는 동안 막히거나 접속하지 못한 것이 있고 명령이나 출력에 그 이름이 있을 때만. pip, npm, Bundler가 범위에 맞는 버전이 없다고 하면, 목록에서 뺀 버전 가운데 그 범위에 맞고 가장 먼저 받을 수 있는 것 하나. 같은 주소에 나중에 접속했으면 나오지 않음 |
 | 바깥 MCP 서버와의 연결이 깨졌을 때 | 도구의 답 전체. 서버가 한 말은 `outside_text`에만 |
 | 턴의 첫머리 | `[Werft] Not available in this turn:`과 오류. MCP 서버를 쓸 수 없어 도구가 빠졌을 때만 |
 

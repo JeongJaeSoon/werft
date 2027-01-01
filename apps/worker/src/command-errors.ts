@@ -1,6 +1,10 @@
 import type { ToldError, ToldErrorsResponse } from "@werft-ai/contracts";
 import { agentErrorJson } from "@werft-ai/contracts/agent-error";
 import type { EndedCommand } from "@werft-ai/runtime-core";
+import {
+  type Requirement,
+  unsatisfiedRequirements,
+} from "./unsatisfied-requirements.ts";
 
 /** The result of a command waits no longer than this for a word under it. */
 const WAIT_MS = 1_000;
@@ -44,6 +48,23 @@ function isOf({ error, names: called }: ToldError, said: string): boolean {
   return called.length > 0 && called.every((name) => names(said, name));
 }
 
+/** Of the versions left out that would do, the one that can be had first. */
+function soonestFor(
+  { name, takes }: Requirement,
+  errors: readonly ToldError[],
+): ToldError | undefined {
+  const from = ({ error }: ToldError) => String(error.retry_after ?? "~");
+  return errors
+    .filter(
+      ({ names: [called, version] }) =>
+        called !== undefined &&
+        version !== undefined &&
+        plain(called) === plain(name) &&
+        takes(version),
+    )
+    .sort((a, b) => from(a).localeCompare(from(b)))[0];
+}
+
 /**
  * What goes under a command's result: many a client says no more than that it
  * was refused, and the reason is Werft's to give. Said even where the output
@@ -58,10 +79,14 @@ export async function commandErrors(
     read(Math.min(Math.ceil(tookMs) + SLACK_MS, 86_400_000)),
     Bun.sleep(waitMs),
   ]).catch(() => undefined);
+  const errors = told?.errors ?? [];
   const said = plain(`${command}\n${output}`);
+  const wanted = unsatisfiedRequirements(output).flatMap(
+    (requirement) => soonestFor(requirement, errors) ?? [],
+  );
   const lines = new Set(
-    (told?.errors ?? [])
-      .filter((one) => isOf(one, said))
+    errors
+      .filter((one) => wanted.includes(one) || isOf(one, said))
       .map(({ error }) => agentErrorJson(error)),
   );
   return lines.size === 0
