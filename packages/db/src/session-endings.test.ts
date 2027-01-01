@@ -1591,7 +1591,7 @@ describe("who is told", () => {
     await wrote(s, "merge_pull_request", id);
     await pass();
     expect(await unconfirmedWorkOf(db, s.sessionId)).toEqual([]);
-    expect((await dm())?.body).toEqual(before?.body ?? {});
+    expect((await dm())?.body).toEqual(before?.body);
     await db
       .update(slackOutbox)
       .set({ status: "failed" })
@@ -3389,13 +3389,15 @@ describe("a session cut off after its last save", () => {
             .select({ id: slackOutbox.id })
             .from(slackOutbox)
             .where(eq(slackOutbox.agentId, w.agentId));
-          const { standing } = await createPostgresSlackOutboxStore(
-            db,
-          ).cards.standing({ id: row?.id ?? "" } as never);
+          const line = await createPostgresSlackOutboxStore(db).cards?.standing(
+            {
+              id: row?.id ?? "",
+            } as never,
+          );
           const mark = (await slackRequestMarksDue(db, 100)).find(
             ({ agentId }) => agentId === w.agentId,
           );
-          return [standing, mark?.wanted];
+          return [line?.standing, mark?.wanted];
         };
         expect(await now()).toEqual(["up", "warning"]);
         await says(s, "go on");
@@ -3443,7 +3445,7 @@ describe("a session cut off after its last save", () => {
         /** Whether its post is to be drawn again. */
         const owed = async () => {
           const { cards } = createPostgresSlackOutboxStore(db);
-          await cards.markDue();
+          await cards?.markDue();
           const [row] = await db
             .select({ state: slackOutbox.settleState })
             .from(slackOutbox)
@@ -3510,9 +3512,9 @@ describe("a session cut off after its last save", () => {
         expect(await lines()).toEqual([NOT_MERGED, UNSURE]);
         await ends(2);
         await pass();
-        expect((await lines())?.toSorted()).toEqual(
-          [NOT_MERGED, COMMENTED, UNSURE].toSorted(),
-        );
+        const all = (await lines()) ?? [];
+        expect(all.at(-1)).toBe(UNSURE);
+        expect([...all].sort()).toEqual([NOT_MERGED, COMMENTED, UNSURE].sort());
       });
     });
 
