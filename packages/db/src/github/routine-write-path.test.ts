@@ -178,6 +178,35 @@ describe("where a request is asked", () => {
     expect(await placeOf(await personAsks(3))).not.toBe("scheduled");
   });
 
+  test("a GitHub comment's turn is asked as its root is, whoever's turn came before it", async () => {
+    const mentioned = async (sequence: number, kind: string, id: string) => {
+      const turnId = await agentAsks(sequence);
+      await db
+        .update(turns)
+        .set({
+          requesterAuth: {
+            method: "github_mention",
+            mention_id: crypto.randomUUID(),
+            root: {
+              requester_kind: kind,
+              requester_id: id,
+              requester_auth: null,
+              via: [],
+            },
+          },
+        } as never)
+        .where(eq(turns.id, turnId));
+      return requestPlaceOf(turnId);
+    };
+    const { routineId } = await routineRun(1);
+    const sender = crypto.randomUUID();
+    const ofPerson = await mentioned(2, "user", sender);
+    expect(ofPerson.place).not.toBe("scheduled");
+    expect(ofPerson.requesterUserId).toBe(sender);
+    await personAsks(3);
+    expect((await mentioned(4, "routine", routineId)).place).toBe("scheduled");
+  });
+
   test("another agent's routine run on the session does not make the agent's turn a routine's", async () => {
     const other = await makeFixtureRelease(db, {
       workspaceId: world.workspaceId,

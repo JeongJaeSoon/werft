@@ -165,6 +165,37 @@ describe("the requester of a request's place", () => {
     ).toBe(actor);
   });
 
+  test("a GitHub comment's turn on work a key started: the maker of that key", async () => {
+    const keyId = randomUUID();
+    await db.insert(apiKeys).values({
+      id: keyId,
+      keyHash: Buffer.from(randomUUID()),
+      ownerId: ws,
+      workspaceId: ws,
+      kind: "personal",
+      createdByUserId: actor,
+      scopes: ["sessions:write"],
+    });
+    expect(
+      await of(
+        await pending({
+          requesterKind: "agent",
+          requesterId: randomUUID(),
+          requesterAuth: {
+            method: "github_mention",
+            mention_id: randomUUID(),
+            root: {
+              requester_kind: "api_key",
+              requester_id: keyId,
+              requester_auth: null,
+              via: [],
+            },
+          },
+        }),
+      ),
+    ).toBe(actor);
+  });
+
   test("a turn a bot asked for, or a key that is gone, has no requester", async () => {
     expect(
       await of(
