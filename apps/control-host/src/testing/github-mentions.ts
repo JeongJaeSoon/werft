@@ -614,9 +614,10 @@ export async function mentionWorld(db: Database) {
     },
     /** Merging is on, for the agent and in the workspace. */
     async mayMerge() {
+      const features = { ...GITHUB_FEATURES_NONE, merge: true };
       await db
         .update(agentGitHubSettings)
-        .set({ features: { ...GITHUB_FEATURES_NONE, merge: true } })
+        .set({ features })
         .where(eq(agentGitHubSettings.agentId, agentId));
       await db
         .update(githubWorkspaceSettings)
