@@ -1,6 +1,11 @@
 import { posix } from "node:path";
 import { type WorkerRuntime, workerRuntimeSchema } from "@werft-ai/contracts";
-import { ENV, NO_PROXY_VALUE } from "@werft-ai/contracts/execution";
+import {
+  ENV,
+  kubernetesNamePart,
+  NO_PROXY_VALUE,
+  podNameFor,
+} from "@werft-ai/contracts/execution";
 import {
   assertRuntimeInstalled,
   CodedError,
@@ -20,6 +25,8 @@ import {
 } from "@werft-ai/platform";
 import type { Pod } from "./client.ts";
 import type { KubernetesBackendConfig } from "./config.ts";
+
+export { podNameFor };
 
 /**
  * Selectable identity. The first three are the K8S CONTRACT the chart's
@@ -336,23 +343,6 @@ function stampOf(
   ]);
 }
 
-const NAME_PART = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
-
-function namePart(kind: string, value: string): string {
-  // Also a label value, so the 63-character bound applies here too.
-  if (!NAME_PART.test(value)) {
-    throw new Error(
-      `${kind} ${value} cannot be used in a Kubernetes name (lowercase letters, digits and '-', at most 63)`,
-    );
-  }
-  return value;
-}
-
-/** Deterministic per launch, so a retried create collides instead of doubling. */
-export function podNameFor(ref: ExecutionRef, installationId: string): string {
-  return `ap-worker-${installationId}-${namePart("Execution id", ref.executionId)}-g${ref.generation}`;
-}
-
 /**
  * Per session, so every generation mounts the same tree. Unlike the Docker
  * volume, a removed PVC's name is safe to reuse: its storage is a new
@@ -362,7 +352,7 @@ export function workspaceClaimNameFor(
   sessionId: string,
   config: Pick<KubernetesBackendConfig, "installationId" | "volumeNamePrefix">,
 ): string {
-  return `${config.volumeNamePrefix}${config.installationId}-${namePart("Session id", sessionId)}`;
+  return `${config.volumeNamePrefix}${config.installationId}-${kubernetesNamePart("Session id", sessionId)}`;
 }
 
 /** New for every create: an old Pod's Secret may still be on its way out. */

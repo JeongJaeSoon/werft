@@ -35,10 +35,18 @@ const WORD = /[A-Za-z0-9]/;
  * may hold one of them.
  */
 export class SecretScrubber {
-  private readonly long: readonly string[];
+  private readonly long: string[];
   private readonly short: readonly string[];
 
-  constructor(values: ReadonlyArray<string | null | undefined>) {
+  /**
+   * `changing` is a value that something else replaces while this process
+   * runs, such as a token the kubelet keeps in a file: read at each text, and
+   * every one read is kept out from then on.
+   */
+  constructor(
+    values: ReadonlyArray<string | null | undefined>,
+    private readonly changing?: () => string,
+  ) {
     const known = [
       ...new Set(
         values.filter(
@@ -52,7 +60,19 @@ export class SecretScrubber {
   }
 
   scrub<T>(value: T, marks: ScrubMarks = {}): T {
+    this.learn();
     return this.walk(value, marks) as T;
+  }
+
+  private learn(): void {
+    let value: string | undefined;
+    try {
+      value = this.changing?.();
+    } catch {
+      // Not there to be read by what runs beside this process either.
+      return;
+    }
+    if (value && !this.long.includes(value)) this.long.push(value);
   }
 
   /**
@@ -78,6 +98,7 @@ export class SecretScrubber {
    * the values or anything else that keeps a file from being sent.
    */
   refuses(text: string, path = ""): boolean {
+    this.learn();
     return (
       this.find(text).length > 0 ||
       findSecrets(text, "file", {

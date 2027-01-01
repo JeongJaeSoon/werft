@@ -55,6 +55,7 @@ import {
 } from "./git-trailers.ts";
 import { handInImagePackages, readImagePackages } from "./image-packages.ts";
 import { placeInstructionFiles } from "./instruction-files.ts";
+import { launchBearer } from "./launch-proof.ts";
 import { sessionMemoryFolder } from "./memory-folder.ts";
 import { messageOf } from "./message-of.ts";
 import {
@@ -152,7 +153,7 @@ export function createWorkerHost(
     overrides.gateway ??
     new HttpWorkerGatewayClient({
       baseUrl: config.gatewayUrl,
-      credential: config.bootstrapNonce,
+      credential: launchBearer(config),
       requestTimeoutMs: config.timeouts.requestTimeoutMs,
       egressBind: egressBind.bind,
       warn,
@@ -277,7 +278,9 @@ export function createWorkerHost(
     engines,
     sealRoot: config.runtime.cwd,
     execution: {
-      bootstrapNonce: config.bootstrapNonce,
+      ...(config.pod === undefined
+        ? { bootstrapNonce: config.bootstrapNonce }
+        : { pod: config.pod }),
       generation: config.executionGeneration,
       id: config.executionId,
     },

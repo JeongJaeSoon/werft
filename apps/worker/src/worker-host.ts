@@ -27,7 +27,6 @@ import {
   isOwnershipLost,
   isRetryable,
   mayBeEgressRefusal,
-  type RuntimeEvent,
   routeRuntimeEvent,
   type TurnEnded,
   WorkerGatewayRequestError,
@@ -71,14 +70,10 @@ import {
   turnStart,
 } from "./telemetry/turn-spans.ts";
 import { ToolAuditCollector } from "./tool-audit.ts";
+import { logEngineAnswer, logInputWritten } from "./turn-input-log.ts";
 import { LIMIT_CUTS, type TurnLimit } from "./turn-limits.ts";
 import { TurnPhases } from "./turn-phases.ts";
-import {
-  answerKind,
-  isActivity,
-  stallClock,
-  watchStall,
-} from "./turn-stall.ts";
+import { isActivity, stallClock, watchStall } from "./turn-stall.ts";
 import { settledWithin, until } from "./waits.ts";
 import { TurnApprovals } from "./worker-host-approvals.ts";
 import { OwedCapture } from "./worker-host-capture.ts";
@@ -129,17 +124,14 @@ export type { WorkerLogger };
 export {
   frameTurn,
   inputUuid,
-  type ObjectStoreAccess,
   OUTSIDE_TURN_CHECKPOINT,
   type OutsideTurnCheckpoint,
   type RuntimeLaunch,
   type RuntimeLauncher,
   type RuntimeRegistry,
-  type TurnOutcome,
   type WorkerGatewaySession,
   type WorkerHostOptions,
   type WorkerRunSummary,
-  type WorkerTerminalStatus,
 } from "./worker-host-types.ts";
 
 /**
@@ -235,10 +227,10 @@ export class WorkerHost {
     this.wakeups = new WakeupNotices(() => this.publisher, options.now);
     this.checkpoints = options.checkpoints;
     // Until a claim names the rest, the nonce and the host's own secrets.
-    this.scrubber = new SecretScrubber([
-      options.execution.bootstrapNonce,
-      ...(options.secrets ?? []),
-    ]);
+    this.scrubber = new SecretScrubber(
+      [options.execution.bootstrapNonce, ...(options.secrets ?? [])],
+      options.execution.pod?.token,
+    );
     this.logger = scrubbingLogger(
       options.logger ?? createConsoleLogger(),
       () => this.scrubber,
@@ -417,10 +409,10 @@ export class WorkerHost {
     if (goingOn()) await this.startup.writeEngineRoutes(claim, goingOn);
 
     // Everything this process holds that the engine's tools could print.
-    this.scrubber = new SecretScrubber([
-      ...claimSecrets(claim, this.options.execution.bootstrapNonce),
-      ...(this.options.secrets ?? []),
-    ]);
+    this.scrubber = new SecretScrubber(
+      claimSecrets(claim, this.options),
+      this.options.execution.pod?.token,
+    );
     if (claim.telemetry?.enabled === true && this.options.telemetry) {
       this.tracing = protectSession(this.options.telemetry, {
         telemetry: claim.telemetry,
@@ -1667,21 +1659,7 @@ export class WorkerHost {
     turn.sent = true;
     this.checkpoints.inputSent?.();
     this.armStall(run, turn);
-    void run.inputWritten?.().then((written) => {
-      if (!written) return;
-      this.logger.info("worker.turn.input_written", { turn_id: turn.turnId });
-    });
-  }
-
-  private noteAnswer(turn: Turn, event: RuntimeEvent): void {
-    if (!turn.sent || turn.answered) return;
-    const kind = answerKind(event);
-    if (kind === undefined) return;
-    turn.answered = true;
-    this.logger.info("worker.turn.engine_answered", {
-      turn_id: turn.turnId,
-      kind,
-    });
+    logInputWritten(this.logger, turn, run);
   }
 
   /**
@@ -2655,7 +2633,7 @@ export class WorkerHost {
             turn.spans.onEvent(event);
             turn.phases.onEvent(event);
             if (isActivity(event, this.eventCodec)) turn.stall?.touch();
-            this.noteAnswer(turn, event);
+            logEngineAnswer(this.logger, turn, event, this.stopping);
           }
           const settling = routeRuntimeEvent(event, {
             public: ({ event: published, maskedSecrets: masked }) => {

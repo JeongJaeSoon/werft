@@ -1018,18 +1018,16 @@ function checkConversationRuntime(
     errors.push(`${label}: the api is handed a shared runtime bearer`);
   }
   // The api reads who it is off its own account token, which its Pod keeps
-  // unmounted by default: a volume of the token and the cluster's CA, there
-  // exactly when the runtime is.
+  // unmounted by default: a volume of the token and the cluster's CA. It is
+  // at the usual place exactly when the runtime is on, which is how the api
+  // knows that, and always at a place of its own for the workers' tokens.
   const apiPod = api === undefined ? undefined : podSpecOf(api);
   const ownAccount = (apiPod?.volumes ?? []).find(
     (volume: { name: string }) => volume.name === API_OWN_ACCOUNT_VOLUME,
   );
-  if ((ownAccount !== undefined) !== enabled) {
-    errors.push(
-      `${label}: the api ${enabled ? "lacks" : "holds"} its own account token volume`,
-    );
-  }
-  if (ownAccount !== undefined) {
+  if (ownAccount === undefined) {
+    errors.push(`${label}: the api lacks its own account token volume`);
+  } else {
     const sources: Array<{
       serviceAccountToken?: {
         audience?: string;
@@ -1038,22 +1036,54 @@ function checkConversationRuntime(
       };
       configMap?: { name?: string };
     }> = ownAccount.projected?.sources ?? [];
-    const mount = (apiPod.containers[0].volumeMounts ?? []).find(
-      (m: { name: string }) => m.name === API_OWN_ACCOUNT_VOLUME,
-    );
+    const mounts: { name: string; mountPath: string; readOnly?: boolean }[] = (
+      apiPod.containers[0].volumeMounts ?? []
+    ).filter((m: { name: string }) => m.name === API_OWN_ACCOUNT_VOLUME);
+    const places = [
+      "/var/run/secrets/werft/api-account",
+      ...(enabled ? ["/var/run/secrets/kubernetes.io/serviceaccount"] : []),
+    ];
     if (
       sources.length !== 2 ||
       sources[0]?.serviceAccountToken?.audience !== undefined ||
       sources[0]?.serviceAccountToken?.path !== "token" ||
       sources[0]?.serviceAccountToken?.expirationSeconds !== 3600 ||
       sources[1]?.configMap?.name !== "kube-root-ca.crt" ||
-      mount?.mountPath !== "/var/run/secrets/kubernetes.io/serviceaccount" ||
-      mount.readOnly !== true
+      mounts.map((m) => m.mountPath).join() !== places.join() ||
+      mounts.some((m) => m.readOnly !== true)
     ) {
       errors.push(
         `${label}: the api's own account volume is not its token (default audience) and the cluster's CA, read-only where the api reads them`,
       );
     }
+  }
+  // The api tells a worker Pod by what the scheduler names it with and by
+  // where the workers' own account is.
+  const envOf = (component: string, name: string) => {
+    const deployment = manifests.find(
+      (m) => m.kind === "Deployment" && componentOf(m) === component,
+    );
+    if (deployment === undefined) return undefined;
+    const env: EnvVar[] = podSpecOf(deployment).containers[0].env ?? [];
+    return env.find((v) => v.name === name)?.value;
+  };
+  const workerNamespaces = manifests
+    .filter((m) => m.kind === "ServiceAccount" && componentOf(m) === "worker")
+    .map((m) => m.metadata.namespace ?? "default");
+  if (
+    envOf("api", "EXECUTION_K8S_WORKER_NAMESPACES") !==
+    workerNamespaces.join(" ")
+  ) {
+    errors.push(
+      `${label}: the api looks for worker Pods in ${envOf("api", "EXECUTION_K8S_WORKER_NAMESPACES")}, not where their account is (${workerNamespaces.join(" ")})`,
+    );
+  }
+  const schedulers = envOf("scheduler", "EXECUTION_INSTALLATION_ID");
+  const apis = envOf("api", "EXECUTION_INSTALLATION_ID");
+  if (!apis || (schedulers !== undefined && schedulers !== apis)) {
+    errors.push(
+      `${label}: the api names worker Pods by installation ${apis}, the scheduler by ${schedulers}`,
+    );
   }
   // The enrolment socket's folder is a Compose volume. No Pod of this chart
   // mounts anything there, so no other Pod can reach a socket the api opens,
@@ -1814,6 +1844,7 @@ const ISOLATION_ENV = [
   "EXECUTION_WORKER_LOWEST_ISOLATION",
   "EXECUTION_K8S_DOCKER_NAMESPACE",
   "EXECUTION_K8S_ISOLATION_CHECK_JOB",
+  "EXECUTION_K8S_WORKER_NAMESPACES",
 ].map((name): [string, string] => {
   const fix = reservedHelper.match(
     new RegExp(`^\\s*"${name}" "([^"]+)"$`, "m"),

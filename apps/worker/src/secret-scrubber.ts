@@ -10,10 +10,14 @@ export const SCRUBBED = REDACTED;
 /** Everything a claim hands this process that the engine's tools could print. */
 export function claimSecrets(
   claim: BootstrapClaimResponse,
-  bootstrapNonce: string,
+  held: {
+    execution: { bootstrapNonce?: string | undefined };
+    secrets?: readonly string[];
+  },
 ): Array<string | undefined> {
   return [
-    bootstrapNonce,
+    held.execution.bootstrapNonce,
+    ...(held.secrets ?? []),
     claim.session_credential,
     claim.runtime_config.provider.auth.token,
     claim.workspace.repository?.access?.token,

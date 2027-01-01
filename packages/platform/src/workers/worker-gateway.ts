@@ -234,6 +234,12 @@ import {
   pollPendingControl,
   quietAnswer,
 } from "./pending-control-wire.ts";
+import {
+  claimedLaunch,
+  podPrincipalOf,
+  type WorkerPodEnrollment,
+  type WorkerPodPrincipal,
+} from "./pod-enrollment.ts";
 import type { McpEgressStore } from "./ports/mcp-egress.ts";
 import type {
   ClaimInput as ClaimInputOf,
@@ -566,6 +572,8 @@ export function createWorkerGateway(
     // the worker reads both as tracing off.
     telemetry?: ClaimTelemetrySource;
     egressTrust?: EgressTrustSource;
+    /** Absent, a worker registers with its launch's nonce alone. */
+    pods?: WorkerPodEnrollment | undefined;
     options: WorkerGatewayOptions;
   } & Parameters<typeof workerReportCalls>[2] &
     Parameters<typeof workerFolderCalls>[2] &
@@ -1490,24 +1498,15 @@ export function createWorkerGateway(
       credentialTtlMs: sessionTokenTtlMs,
     }),
 
+    /** The caller of bootstrapClaim alone: a worker may ask as its own Pod. */
+    authenticateClaim: async (token: string | null) =>
+      (await podPrincipalOf(deps.pods, token)) ?? (await authenticate(token)),
+
     async bootstrapClaim(
-      principal: WorkerPrincipal,
+      principal: WorkerPrincipal | WorkerPodPrincipal,
       request: BootstrapClaimRequest,
     ): Promise<BootstrapClaimResponse> {
-      if (request.credential.kind !== "launch_nonce") {
-        throw new WorkerGatewayError(
-          403,
-          "FORBIDDEN",
-          "workload_identity bootstrap is not available on this backend",
-        );
-      }
-      if (principal.kind !== "bootstrap") {
-        throw new WorkerGatewayError(
-          403,
-          "FORBIDDEN",
-          "bootstrapClaim requires the launch nonce as bearer token",
-        );
-      }
+      const nonceHash = await claimedLaunch(deps.pods, principal, request);
       const at = now();
       const sessionToken = mint("runToken");
       const providerToken = generateEgressToken("provider");
@@ -1527,7 +1526,7 @@ export function createWorkerGateway(
         ...claimable,
         ...egressTrust.input,
         budget,
-        nonceHash: hashWorkerToken(request.credential.nonce),
+        nonceHash,
         executionId: request.execution_id,
         executionGeneration: request.execution_generation,
         ...imagePackages.claimInput(request),

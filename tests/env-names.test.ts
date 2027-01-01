@@ -416,6 +416,7 @@ const SEEN = [
   "WORKER_IMAGE_PREVIOUS",
   "WORKER_IMAGE_PREVIOUS_RUNTIME",
   "WORKER_IMAGE_RUNTIME",
+  "WORKER_LAUNCH_FINGERPRINT",
   "WORKER_LEASE_SAFETY_MARGIN_SEC",
   "WORKER_MAX_TURN_SEC",
   "WORKER_MAX_TURN_TOOL_CALLS",
@@ -591,7 +592,11 @@ const NOT_NAMES_PASSED: Readonly<
   "apps/control-host/src/slack/pass/start.ts": { telemetry: 1 },
   "apps/control-host/src/slack/traced-calls.ts": { telemetry: 1 },
   "apps/control-host/src/wiring/role-telemetry.ts": { service: 1 },
-  "apps/worker/src/config.ts": { egressCredentialUrl: 1, name: 1 },
+  "apps/worker/src/config.ts": {
+    egressCredentialUrl: 1,
+    launchTokenPath: 1,
+    name: 1,
+  },
   "apps/worker/src/conversation/config.ts": { name: 1 },
   "apps/worker/src/workspace.ts": { extra: 1, transport: 1 },
   "packages/adapters/runtimes/claude/src/profile.ts": {

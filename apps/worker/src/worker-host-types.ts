@@ -57,6 +57,7 @@ import type { WorkerTimeouts } from "./config.ts";
 import type { WorkerLogger } from "./console-logger.ts";
 import type { EgressTrustFiles } from "./egress-trust.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
+import { type LaunchProof, launchCredential } from "./launch-proof.ts";
 import type { MemoryHarvested } from "./memory-folder.ts";
 import { messageOf as describe } from "./message-of.ts";
 import { RestoreRefused } from "./restore-plan-parts.ts";
@@ -167,7 +168,7 @@ export type WorkerRunSummary = {
 
 export type WorkerHostOptions = {
   checkpoints: WorkerCheckpointPort;
-  execution: { bootstrapNonce: string; generation: number; id: string };
+  execution: LaunchProof & { generation: number; id: string };
   gateway: WorkerGatewaySession;
   runtimes: RuntimeRegistry;
   timeouts: WorkerTimeouts;
@@ -503,7 +504,7 @@ export const claimRequestOf = ({
   capabilities: WORKER_CAPABILITIES,
   execution_id: execution.id,
   execution_generation: execution.generation,
-  credential: { kind: "launch_nonce", nonce: execution.bootstrapNonce },
+  credential: launchCredential(execution),
   ...(imageRuntime === undefined
     ? {}
     : {

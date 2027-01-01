@@ -53,11 +53,16 @@ async function mapped<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Who may make a call: only the claim also takes a worker's own Pod. */
+type CallerOf<P extends WorkerProtocolRoute> = P extends "/bootstrap-claim"
+  ? Parameters<WorkerGateway["bootstrapClaim"]>[0]
+  : WorkerPrincipal;
+
 // Internal worker protocol. It never shares the /v1 API-key middleware: the
-// bearer token here is a launch nonce (bootstrapClaim only) or the session
-// token bootstrapClaim issued. A session token must name the binding the body
-// acts for (the gateway checks); a launch nonce must be the one the body
-// claims with.
+// bearer token here is a launch nonce or a worker Pod's own account token
+// (bootstrapClaim only), or the session token bootstrapClaim issued. A
+// session token must name the binding the body acts for (the gateway checks);
+// a launch nonce must be the one the body claims with.
 export function registerWorkerRoutes(
   router: ApiRouter,
   gateway: WorkerGateway,
@@ -90,7 +95,7 @@ export function registerWorkerRoutes(
   function call<P extends WorkerProtocolRoute>(
     path: P,
     handle: (
-      principal: WorkerPrincipal,
+      principal: CallerOf<P>,
       body: z.infer<Routes[P]["request"]>,
       token: string | null,
       gone: AbortSignal,
@@ -114,7 +119,13 @@ export function registerWorkerRoutes(
         throw error;
       };
       const token = bearerToken(context.req.header("Authorization"));
-      const authenticate = () => mapped(() => gateway.authenticate(token));
+      const authenticate = () =>
+        mapped(
+          () =>
+            (path === "/bootstrap-claim"
+              ? gateway.authenticateClaim(token)
+              : gateway.authenticate(token)) as Promise<CallerOf<P>>,
+        );
       const first = quiet === undefined ? await authenticate() : undefined;
       // TypeScript widens the generic lookup to the union of every route.
       const body = (await parseJsonBody(

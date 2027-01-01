@@ -221,7 +221,8 @@ Werft는 자기 구성요소의 주소만 스스로 막는다. 부하 분산기,
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | `images.pullSecrets` | 제어 영역 Pod에도 적용. 같은 이름의 Secret이 worker namespace에도 있어야 한다 |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` · `TOLERATIONS` | `worker.nodeSelector` · `worker.tolerations` | JSON 직렬화 |
 | `WORKER_IMAGE` · `WORKER_IMAGES` | `images.registry`, `images.worker.*`, `images.workers` | digest 필수 |
-| `EXECUTION_INSTALLATION_ID` | `installationId` | NetworkPolicy label 겸용 |
+| `EXECUTION_INSTALLATION_ID` | `installationId` | NetworkPolicy label 겸용. scheduler와 API에 같은 값을 넣는다 |
+| `EXECUTION_K8S_WORKER_NAMESPACES` | 자동 생성 | worker Pod가 뜨는 namespace 이름(공백 구분). API가 worker의 ServiceAccount token을 이 namespace의 것만 받는다. 손으로 바꾸지 않는다 |
 | `EXECUTION_WORKSPACE_QUOTA_MB` · `ENFORCED_BY_STORAGE` | `worker.workspace.quotaMb` · `enforcedByStorage` | PVC 크기·강제 선언 |
 | `WORKER_CPUS` · `WORKER_MEMORY_MB` | `worker.cpus` · `worker.memoryMb` | worker CPU·메모리 |
 | `EXECUTION_K8S_WORKER_MEMORY_REQUEST_MB` | `worker.memoryRequestMb` | 비면 쓰지 않음(request = `worker.memoryMb`). 1 이상 `worker.memoryMb` 이하([메모리 request 낮추기와 우선순위](/run-server/self-hosting/capacity#메모리-request-낮추기와-우선순위선택)) |

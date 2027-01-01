@@ -219,7 +219,8 @@ Werft が自分で遮断するのは、自身の構成要素のアドレスだ�
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | `images.pullSecrets` | 制御領域 Pod にも適用。同じ名前の Secret が worker namespace にも必要 |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR`・`TOLERATIONS` | `worker.nodeSelector`・`worker.tolerations` | JSON シリアライズ |
 | `WORKER_IMAGE`・`WORKER_IMAGES` | `images.registry`, `images.worker.*`, `images.workers` | digest 必須 |
-| `EXECUTION_INSTALLATION_ID` | `installationId` | NetworkPolicy ラベル兼用 |
+| `EXECUTION_INSTALLATION_ID` | `installationId` | NetworkPolicy ラベル兼用。scheduler と API に同じ値を入れます |
+| `EXECUTION_K8S_WORKER_NAMESPACES` | 自動生成 | worker Pod が起動する namespace の名前（空白区切り）。API は worker の ServiceAccount token をこの namespace のものだけ受け取ります。手で変えないでください |
 | `EXECUTION_WORKSPACE_QUOTA_MB`・`ENFORCED_BY_STORAGE` | `worker.workspace.quotaMb`・`enforcedByStorage` | PVC 容量・強制宣言 |
 | `WORKER_CPUS`・`WORKER_MEMORY_MB` | `worker.cpus`・`worker.memoryMb` | worker CPU・メモリ |
 | `EXECUTION_K8S_WORKER_MEMORY_REQUEST_MB` | `worker.memoryRequestMb` | 空なら設定しない（request = `worker.memoryMb`）。1 以上 `worker.memoryMb` 以下（[メモリ request の引き下げと優先度](/run-server/self-hosting/capacity#메모리-request-낮추기와-우선순위선택)） |

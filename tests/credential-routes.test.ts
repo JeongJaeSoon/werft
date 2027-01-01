@@ -674,7 +674,7 @@ describe("credential routes end to end", () => {
     // Nor is the engine's own token: it goes down a descriptor the engine
     // closes. Whatever else of the attempt's a tool finds, the
     // scrubber the worker puts in front of its events removes.
-    const held = claimSecrets(claim, bootstrapNonce);
+    const held = claimSecrets(claim, { execution: { bootstrapNonce } });
     expect(printed).not.toContain(claim.runtime_config.provider.auth.token);
     const scrubbed = new SecretScrubber(held).scrub(printed);
     for (const value of held) {
@@ -1401,7 +1401,9 @@ describe("credential routes end to end", () => {
       );
       expect(worker.length).toBeGreaterThan(network.length);
       for (const { args, dump } of worker) {
-        for (const value of claimSecrets(claim, bootstrapNonce)) {
+        for (const value of claimSecrets(claim, {
+          execution: { bootstrapNonce },
+        })) {
           if (value === undefined) continue;
           expect(args.join("\n")).not.toContain(value);
           expect(dump).not.toContain(value);

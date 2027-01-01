@@ -20,7 +20,7 @@ describe("claimSecrets", () => {
       object_store: { access: { token: "weo_1" } },
       packages: { access: { token: "packages-token" } },
     } as unknown as BootstrapClaimResponse;
-    expect(claimSecrets(claim, "nonce")).toContain("wem_1");
+    expect(claimSecrets(claim, { execution: {} })).toContain("wem_1");
   });
 
   test("holds an attached repository's token when the session has no repository", () => {
@@ -36,7 +36,7 @@ describe("claimSecrets", () => {
       object_store: { access: { token: "weo_1" } },
       packages: { access: { token: "packages-token" } },
     } as unknown as BootstrapClaimResponse;
-    expect(claimSecrets(claim, "nonce")).toContain("wer_1");
+    expect(claimSecrets(claim, { execution: {} })).toContain("wer_1");
   });
 });
 

@@ -115,7 +115,6 @@ export * from "./checkpoint-request.ts";
 export * from "./claim-git-identity.ts";
 export * from "./claim-session.ts";
 export * from "./egress-reasons.ts";
-export * from "./history-fetch.ts";
 export * from "./image-packages.ts";
 export * from "./image-runtime.ts";
 export * from "./memory-files.ts";
@@ -170,7 +169,7 @@ export const bootstrapClaimRequestSchema = z
       z.object({ kind: z.literal("launch_nonce"), nonce: z.string().min(1) }),
       z.object({
         kind: z.literal("workload_identity"),
-        job_uid: z.string().min(1),
+        launch: sha256HexSchema,
       }),
     ]),
     // The worker image's own combination (`imageFingerprint()`). The claim is
