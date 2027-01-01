@@ -72,6 +72,7 @@ import { agentCostsOf } from "./agent-costs.ts";
 import { pairTokenSums } from "./cache-hour-writes.ts";
 import { readCostliestSessions } from "./costliest-sessions.ts";
 import { executeWithoutJit, readSnapshot } from "./execute-without-jit.ts";
+import { judgeSpendOf } from "./judge-spend.ts";
 import { readProviderLineAgentWaits } from "./metrics-reader.ts";
 import {
   type RecentAchievementRow,
@@ -467,16 +468,7 @@ async function usageAchievements(
           GROUP BY a.session_id
         ),
         ${incompleteOf(parts)},
-        j AS (
-          SELECT ${achievementJudgments.sessionId} AS session_id,
-                 count(*) FILTER (WHERE ${achievementJudgments.calls} > 0) AS judgments,
-                 sum(${achievementJudgments.calls}) AS calls,
-                 sum(${achievementJudgments.costUsd}) AS cost_usd,
-                 sum(${achievementJudgments.estimatedCalls}) AS estimated_calls
-          FROM ${achievementJudgments}
-          WHERE ${achievementJudgments.sessionId} IN (SELECT id FROM s)
-          GROUP BY ${achievementJudgments.sessionId}
-        ),
+        j AS (${judgeSpendOf(sql`SELECT id FROM s`)}),
         -- The judge's calls of a later part, and of the first those to take
         -- from it: they are told one by one, what no call explains is not.
         later AS (${

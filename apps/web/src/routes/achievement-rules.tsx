@@ -71,7 +71,7 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { RevisionDiff } from "../components/revision-diff.tsx";
 import { SettingsConflict } from "../components/settings-conflict.tsx";
-import { type Translate, useI18n } from "../i18n/i18n.tsx";
+import { useI18n } from "../i18n/i18n.tsx";
 import {
   ACHIEVEMENT_CATEGORY_NAME_MAX,
   ACHIEVEMENT_RULE_DEFINITION_MAX,
@@ -87,6 +87,8 @@ import {
   type Limit,
   pickableTypes,
   ruleChanged,
+  typeFields,
+  typeName,
   typeWithheld,
 } from "./achievement-rule-checks.ts";
 import { PhoneRuleActions, RuleActions } from "./achievement-rules-actions.tsx";
@@ -112,11 +114,6 @@ const NEEDS_REVIEW: ReadonlySet<AchievementEvidenceKind> = new Set([
   "out_file",
   "conversation",
 ]);
-const BUILTIN_FIELDS = {
-  pull_request: "achievementRules.fields.pull_request",
-  code_review: "achievementRules.fields.code_review",
-  document: "achievementRules.fields.document",
-} as const;
 const NEW_TYPE = "__new_type__";
 const EDITOR_ID = "achievement-rule-editor";
 const SMALL_BUTTON = buttonVariants({ variant: "outline", size: "sm" });
@@ -893,13 +890,6 @@ function CategoryForm({
   );
 }
 
-function typeFields(t: Translate, type: AchievementType): string {
-  if (type.builtin && type.key in BUILTIN_FIELDS) {
-    return t(BUILTIN_FIELDS[type.key as keyof typeof BUILTIN_FIELDS]);
-  }
-  return t("achievementRules.fields.custom");
-}
-
 function TypesCard({
   types,
   rules,
@@ -943,7 +933,7 @@ function TypesCard({
         return (
           <SettingRow
             key={type.id}
-            title={<RowName>{type.name}</RowName>}
+            title={<RowName>{typeName(t, type)}</RowName>}
             badge={
               type.builtin ? (
                 <Badge variant="gray">
@@ -1614,7 +1604,7 @@ function RuleEditor({
                   <NativeSelectOption key={option.id} value={option.id}>
                     {t("achievementRules.edit.typeOption", {
                       key: option.key,
-                      name: option.name,
+                      name: typeName(t, option),
                       evidence: t(
                         `achievementRules.evidence.${option.evidence_kind}`,
                       ),

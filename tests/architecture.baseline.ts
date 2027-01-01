@@ -658,6 +658,7 @@ export const pathFixed: readonly string[] = [
   "packages/db/src/slack-wake.ts",
   "packages/db/src/surface/github-work.ts",
   "packages/db/src/surface/turn-clock.ts",
+  "packages/db/src/testing/agent-budget.ts",
   "packages/db/src/testing/archive-bucket.ts",
   "packages/db/src/testing/asking-session.ts",
   "packages/db/src/testing/assistant-calls.ts",

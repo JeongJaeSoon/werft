@@ -290,6 +290,13 @@ export function createAchievementRuleService(deps: {
       const receiptId = newId();
       const result = accepted(
         await store.archiveType({ actor, receiptId, typeId }),
+        {
+          type_in_use: () =>
+            conflict(
+              "type_in_use",
+              "A rule in use counts this type: disable that rule or give it another type first",
+            ),
+        },
       );
       return {
         type: result.type,

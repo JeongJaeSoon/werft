@@ -17,6 +17,37 @@ export const ACHIEVEMENT_TYPE_LIMIT = 50;
 export const ACHIEVEMENT_RULE_LIMIT = 30;
 export const ACHIEVEMENT_TYPE_KEY_PATTERN = /^[a-z][a-z0-9_]{1,40}$/;
 
+/** The names the server gives the built-in types, by key. */
+export const BUILTIN_TYPE_NAMES = {
+  pull_request: "GitHub PR",
+  code_review: "코드 리뷰",
+  document: "문서",
+} as const;
+
+/** A type's name: a built-in's in the reader's language, unless renamed. */
+export function typeName(
+  t: Translate,
+  type: Pick<AchievementType, "builtin" | "key" | "name">,
+): string {
+  const key = type.key as keyof typeof BUILTIN_TYPE_NAMES;
+  return type.builtin && type.name === BUILTIN_TYPE_NAMES[key]
+    ? t(`achievementRules.type.${key}`)
+    : type.name;
+}
+
+/** What an achievement of the type keeps. */
+export function typeFields(
+  t: Translate,
+  type: Pick<AchievementType, "builtin" | "key">,
+): string {
+  const key = type.key as keyof typeof BUILTIN_TYPE_NAMES;
+  return t(
+    type.builtin && key in BUILTIN_TYPE_NAMES
+      ? `achievementRules.fields.${key}`
+      : "achievementRules.fields.custom",
+  );
+}
+
 export const inUse = <T extends { readonly archived_at: string | null }>(
   items: readonly T[],
 ) => items.filter((item) => item.archived_at === null);
