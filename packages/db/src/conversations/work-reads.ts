@@ -475,6 +475,25 @@ export function createWorkReadStoreWith(
         return true;
       }),
 
+    keepHeard: (call, { turnIds, sessionIds }) =>
+      db.transaction(async (tx) => {
+        const turnRowId = await tellRunningSession(
+          tx,
+          call,
+          // As of the routines above.
+          { channels: [], closed: false, staysPrivate: false },
+          (id) => channelOf(tx, id),
+        );
+        if (turnRowId === null) return false;
+        const { sessionId } = call;
+        await takeWords(
+          tx,
+          { sessionId },
+          { sessions: sessionIds, turns: turnIds },
+        );
+        return true;
+      }),
+
     async updateNotSaved({ sessionId, attemptId }) {
       const [turn] = await db
         .select({ sequence: turns.sequence })

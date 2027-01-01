@@ -19,12 +19,14 @@ import {
   createScheduledWorkTool,
   createTurnPeople,
   routineRunCaller,
+  sessionStatusPart,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresTopicTurnContexts } from "../conversations/context-fragments.ts";
 import { createPostgresConversationReadToolStore } from "../conversations/conversation-read-tools.ts";
+import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { keptTurnRequest } from "../conversations/conversation-turn-queue.ts";
 import { createPostgresTaskProposalStore } from "../conversations/task-proposals.ts";
 import { createPostgresTalkFoldStore } from "../conversations/topic-summaries.ts";
@@ -56,6 +58,7 @@ import { rowsHolding } from "../testing/conversation-words.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
+import { followUpTurn } from "../testing/follow-ups.ts";
 import {
   deliverTurn,
   finishTurn,
@@ -64,9 +67,10 @@ import {
 import { deletedBy } from "../testing/hiding.ts";
 import { person } from "../testing/people.ts";
 import { reminderComes, setsReminder } from "../testing/reminders.ts";
+import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { claimLaunch, sampleAppCatalog } from "../testing/sessions.ts";
 import { TEST_MODEL } from "../testing/spec-pins.ts";
-import { setWaitBudget } from "../testing/waits.ts";
+import { setWaitBudget, waitWorld } from "../testing/waits.ts";
 import { createPostgresMentionStore } from "./github-work.ts";
 import {
   createPostgresScheduledWork,
@@ -887,6 +891,137 @@ test("[보안] what a session reads while it runs is kept on the turn that runs,
     sessions: [first.sessionId],
   });
   expect(await marks(sent)).toEqual([null, true]);
+});
+
+/**
+ * A running session asks what it waits for, where `by` noted it; of a turn of
+ * its thread's talk, one that had `heard` of such work or not.
+ */
+async function askedItsWaits(
+  by: "a turn" | "itself",
+  {
+    heard = false,
+    note = "say what it came to" as string | null,
+    over = false,
+  },
+) {
+  const at = await waitWorld(db);
+  const { workspaceId, agentId, sessionId } = at;
+  const { linkId } = await fixtureSessionThread(db, sessionId);
+  // As a thread's own work names it.
+  await client.query(
+    "UPDATE session_links SET surface_ref = 'C1:100.1' WHERE id = $1",
+    [linkId],
+  );
+  const thread = { teamId: "T1", channelId: "C1" };
+  const talks = createPostgresConversationStore(db);
+  const talk = await talks.findOrCreateConversation({
+    kind: "channel",
+    workspaceId,
+    agentId,
+    ...thread,
+  });
+  const topic = await talks.findOrCreateThreadTopic(talk.id, {
+    ...thread,
+    threadTs: "100.1",
+  });
+  const turnId = await followUpTurn(
+    db,
+    { ...at, conversationId: talk.id },
+    topic.id,
+  );
+  if (heard) {
+    await client.query(
+      "UPDATE conversation_turns SET caller_unknown = true WHERE id = $1",
+      [turnId],
+    );
+  }
+  const attemptId = randomUUID();
+  await client.query(
+    `UPDATE turns SET status = 'running', ended_at = NULL, attempt_id = $2
+     WHERE session_id = $1`,
+    [sessionId, attemptId],
+  );
+  const own = by === "itself";
+  await client.query(
+    `INSERT INTO agent_waits (id, workspace_id, agent_id, session_id,
+       armed_turn_sequence, topic_id, armed_turn_id, source_ts, target_kind,
+       repository_id, pull_request_number, note, state, asked_by_kind,
+       asked_by_id, expires_at)
+     VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, 'pr_merged', 'gone',
+       7, $8, 'waiting', 'slack_user', 'U0ASKER', now() + interval '1 day')`,
+    [
+      workspaceId,
+      agentId,
+      ...(own
+        ? [sessionId, 1, null, null, null]
+        : [null, null, topic.id, turnId, "100.2"]),
+      note,
+    ],
+  );
+  const part = sessionStatusPart({
+    version: "test",
+    consoleOrigin: null,
+    authorization: {} as never,
+    store: createPostgresWerftStatusStore(db, {
+      routesOf: async () => NO_CREDENTIAL_ROUTES,
+      minReleaseAgeDays: async () => 7,
+      waits: (ask) => openWaitsOf(db, ask),
+      session: sessionStatusReads(db),
+    }),
+    reads: {
+      ...reads(),
+      callingTurn: async () => ({
+        workspaceId,
+        agentId,
+        sequence: 1,
+        audiences: [],
+        elsewhere: [],
+        askers: [],
+        spoken: true,
+        handed: false,
+      }),
+    },
+    readers: { settle: async () => {} },
+  });
+  const answer = await part.tools?.[0]?.call({ about: "waits" }, {
+    sessionId,
+    attemptId: over ? randomUUID() : attemptId,
+    requestId: "r",
+  } as never);
+  await client.query("DELETE FROM agent_waits WHERE agent_id = $1", [agentId]);
+  const said = JSON.stringify(answer);
+  return {
+    told: said.includes("say what it came to"),
+    waits: said.includes("pr_merged"),
+    marks: await marks(sessionId),
+    keeps: await keeps(sessionId),
+  };
+}
+
+describe("[보안] a session told what its thread's talk waits for, in the words it noted", () => {
+  const TOLD = { told: true, waits: true };
+
+  test("has heard what the turn that wrote them had, and is told nothing where that cannot be kept", async () => {
+    expect(await askedItsWaits("a turn", { heard: true })).toEqual({
+      ...TOLD,
+      marks: [true],
+      keeps: false,
+    });
+    const over = await askedItsWaits("a turn", { heard: true, over: true });
+    expect(over).toMatchObject({ told: false, waits: false });
+  });
+
+  test("keeps what it may where that turn heard of no such work, where nothing was noted, and where the words are its own", async () => {
+    const kept = { marks: [null], keeps: true };
+    expect(await askedItsWaits("a turn", {})).toEqual({ ...TOLD, ...kept });
+    expect(await askedItsWaits("a turn", { heard: true, note: null })).toEqual({
+      told: false,
+      waits: true,
+      ...kept,
+    });
+    expect(await askedItsWaits("itself", {})).toEqual({ ...TOLD, ...kept });
+  });
 });
 
 describe("[보안] a turn of the talk has heard of such work", () => {

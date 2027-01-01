@@ -482,10 +482,10 @@ export type StatusToolDeps<Call> = {
   keepRead?(call: Call, sources: readonly unknown[]): Promise<boolean>;
   /**
    * Keeps that the call's turn hears what these wrote, before it is given any
-   * of it; false for a turn that can hear no more. Absent in a session, which
-   * is told of its own.
+   * of it; false for a turn that can hear no more. What a session wrote itself
+   * is nothing it hears.
    */
-  keepHeard?(call: Call, from: readonly WordsWriter[]): Promise<boolean>;
+  keepHeard(call: Call, from: readonly WordsWriter[]): Promise<boolean>;
   version: string;
   /** Where the screens it names are; null when no console is known. */
   consoleOrigin: string | null;
@@ -809,9 +809,7 @@ export function statusTool<Call extends { requestId: string }>(
         value: Record<string, unknown>,
         words: readonly WordsWriter[] = [],
       ) =>
-        (words.length === 0 ||
-          deps.keepHeard === undefined ||
-          (await deps.keepHeard(call, words))) &&
+        (words.length === 0 || (await deps.keepHeard(call, words))) &&
         (sources.length === 0 ||
           deps.keepRead === undefined ||
           (await deps.keepRead(call, sources)))

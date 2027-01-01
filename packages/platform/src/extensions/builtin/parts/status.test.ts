@@ -315,6 +315,7 @@ const asking =
       authorization,
       askOf: async () =>
         ask === null ? null : { ...place, alone: null, ...ask },
+      keepHeard: async () => true,
       version: "v9.9.9",
       consoleOrigin: "https://werft.example",
     }).call(args, { requestId: "request-1" });
@@ -590,6 +591,7 @@ describe("[보안] who is told what of an agent's standing", () => {
         }).store,
         authorization: policy(),
         askOf: async () => ({ ...place, alone }),
+        keepHeard: async () => true,
         keepRead: async (_call, read) => {
           kept.push(...read);
           return !over;
