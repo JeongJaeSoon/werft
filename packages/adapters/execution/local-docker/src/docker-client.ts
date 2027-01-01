@@ -58,6 +58,17 @@ export function isTransientPullFailure(error: unknown): boolean {
   return error instanceof Error && error.name === "TimeoutError";
 }
 
+/** The line of a pull's progress stream that says it failed, if one does. */
+function pullFailureIn(stream: string): string | undefined {
+  return stream.split("\n").findLast((line) => {
+    try {
+      return typeof JSON.parse(line)?.error === "string";
+    } catch {
+      return false;
+    }
+  });
+}
+
 /**
  * What `x-logging` in infra/compose.core.yml gives the Compose services.
  * Docker's own default never rotates. Kept out of the isolation stamp: a
@@ -289,9 +300,11 @@ export class DockerClient {
     for (let attempt = 1; ; attempt += 1) {
       try {
         const response = await this.request("POST", path);
-        // The pull streams progress JSON until it is done; drain it.
-        await response.text();
-        return;
+        // The pull streams progress JSON until it is done; drain it. Once it
+        // streams, a failure comes as a line of it under the 200 already sent.
+        const failure = pullFailureIn(await response.text());
+        if (failure === undefined) return;
+        throw new DockerApiError(500, "POST", path, failure);
       } catch (error) {
         if (attempt >= PULL_ATTEMPTS || !isTransientPullFailure(error)) {
           throw error;

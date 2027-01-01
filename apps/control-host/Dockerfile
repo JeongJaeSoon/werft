@@ -95,7 +95,7 @@ ENV NODE_ENV=production
 ENV WEB_DIST_DIR=/app/apps/web/dist
 # The Werft version this image is (a release tag or a commit), which the
 # built-in `werft` MCP server answers as and pins its docs links to. images.yml
-# passes it; a local build leaves it empty (0.0.0-unknown). The docs it
+# and scripts/local.sh pass it; empty is 0.0.0-unknown. The docs it
 # answers from are apps/docs/content, copied with apps above; the smoke test
 # checks they are there.
 ARG WERFT_VERSION=

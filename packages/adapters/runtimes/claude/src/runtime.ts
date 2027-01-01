@@ -554,6 +554,8 @@ export function buildSdkOptions(
   const unattended = bypass || config.permissionMode === "auto";
   const settings = {
     attribution: ENGINE_ATTRIBUTION_OFF,
+    // A repository's settings could name models for the engine to go to.
+    fallbackModel: [],
     // A skill is text: a command in its body never runs because it was called.
     disableSkillShellExecution: true,
     ...(config.responseLanguage === undefined

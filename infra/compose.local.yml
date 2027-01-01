@@ -129,6 +129,9 @@ services:
       context: ..
       dockerfile: apps/control-host/Dockerfile
       target: local
+      args: &local-build-args
+        # The commit, from scripts/local.sh; empty is 0.0.0-unknown.
+        WERFT_VERSION: ${WERFT_VERSION:-}
     volumes:
       - ../tests/fixtures/settings:/settings:ro
 
@@ -136,6 +139,7 @@ services:
     build:
       context: ..
       dockerfile: apps/egress-proxy/Dockerfile
+      args: *local-build-args
 
   # A developer's overrides, for the API alone.
   api:
@@ -145,6 +149,7 @@ services:
       # Also the image of scheduler, slack, reconciler and the mock-slack
       # overlay (API_IMAGE), which run testkit and the demo CLIs from it.
       target: local
+      args: *local-build-args
     env_file:
       - path: ../.env
         required: false
