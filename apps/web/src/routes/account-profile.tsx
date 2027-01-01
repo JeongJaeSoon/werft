@@ -20,7 +20,7 @@ import {
   SettingRow,
   SettingsSection,
 } from "@werft-ai/ui";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
 import { useMe, useOwnRoleLabel } from "../auth/guard.tsx";
 import { DISPLAY_NAME_MAX } from "../auth/limits.ts";
 import { MyAvatar } from "../components/agent-avatar.tsx";
@@ -48,6 +48,7 @@ function ProfileSection() {
   const me = useMe();
   const role = useOwnRoleLabel();
   const user = me?.user;
+  const none = t("sessions.none");
   return (
     <SettingsSection
       id={SECTION_ID}
@@ -57,43 +58,26 @@ function ProfileSection() {
         <>
           <SettingRow
             title={t("preferences.name")}
+            status={user?.display_name ?? none}
             actions={
-              <>
-                <Value>{user?.display_name}</Value>
-                {user ? <RenameDialog name={user.display_name} /> : null}
-              </>
+              user ? <RenameDialog name={user.display_name} /> : undefined
             }
           />
-          <SettingRow title={t("preferences.photo")} actions={<MyAvatar />} />
+          <SettingRow title={t("preferences.photo")} status={<MyAvatar />} />
           <SettingRow
             title={t("preferences.email")}
-            actions={
-              <Value>
-                {user ? <span className="font-mono">{user.email}</span> : null}
-              </Value>
+            status={
+              user ? <span className="font-mono">{user.email}</span> : none
             }
           />
-          <SettingRow
-            title={t("preferences.role")}
-            actions={<Value>{role}</Value>}
-          />
+          <SettingRow title={t("preferences.role")} status={role ?? none} />
           <SettingRow
             title={t("preferences.workspace")}
-            actions={<Value>{me?.workspace?.name}</Value>}
+            status={me?.workspace?.name ?? none}
           />
         </>
       }
     />
-  );
-}
-
-/** A row's value. A long one breaks instead of pushing the row's title out. */
-function Value({ children }: { readonly children: ReactNode }) {
-  const { t } = useI18n();
-  return (
-    <span className="text-control [overflow-wrap:anywhere] text-right sm:max-w-96">
-      {children ?? t("sessions.none")}
-    </span>
   );
 }
 

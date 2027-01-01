@@ -31,8 +31,8 @@ export async function startPass(parts: SlackRole) {
     ...slackSend(otel),
   });
   const send = { fetch: calling.fetch };
-  // The pass's one read of the console's settings: the inbox's wait now,
-  // the outbox's hold and switch from the same.
+  // The pass's one read of the console's settings, the inbox's and the
+  // outbox's.
   const config = installationConfigOf(db, logger);
   // Read again when a connection or a repository changed, and now and then
   // whatever the generation says: a restored database's may be lower.

@@ -39,7 +39,7 @@ export const USAGE_BREAKDOWN_MESSAGES: Readonly<
   ko: {
     title: (split) => `${HEAD.ko[split]} 나눠 보기`,
     head: HEAD.ko,
-    noPerson: "사람 없이 시작",
+    noPerson: "사람 외 시작",
     noTeam: "팀 없음",
     emptyPerson: "이 기간에 비용을 쓴 사람이 없습니다.",
     emptyTeam: "이 기간에 비용을 쓴 팀이 없습니다.",

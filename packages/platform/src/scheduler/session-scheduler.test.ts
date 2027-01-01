@@ -1292,6 +1292,8 @@ class FakeBackend implements ExecutionBackend {
   readonly workspacesInUse = new Set<string>();
   /** Listed creation times; a workspace not in here dates from the epoch. */
   readonly workspaceDates = new Map<string, Date>();
+  /** Those a release with one fixed GC age made. */
+  readonly ageFixed = new Set<string>();
   failListWorkspaces = false;
   failRemoveWorkspaceFor = new Set<string>();
   listWorkspaces?: () => Promise<ManagedWorkspace[]>;
@@ -1307,6 +1309,7 @@ class FakeBackend implements ExecutionBackend {
     this.listWorkspaces = async () => {
       if (this.failListWorkspaces) throw new Error("daemon unreachable");
       return [...this.workspaces.entries()].map(([id, sessionId]) => ({
+        ageFixed: this.ageFixed.has(id),
         createdAt: this.workspaceDates.get(id) ?? new Date(0),
         id,
         sessionId,
@@ -1621,7 +1624,8 @@ function harness(
     workerLimits?: () => Promise<WorkerLimits>;
     workerIdleSec?: () => Promise<number>;
     workspaceGc?: boolean;
-    workspaceGcMinAgeSec?: () => Promise<number>;
+    workspaceGcMinAgeSec?: number;
+    workspaceGcSetAgeSec?: () => Promise<number | null>;
     workspaceTtls?: () => Promise<WorkspaceTtls>;
   } = {},
 ) {
@@ -1630,10 +1634,14 @@ function harness(
   // Read by each pass as it runs, so a test can install a runtime between two.
   const installed = { ...(options.installedIsolation ?? INSTALLED) };
   const { logger, records } = recordingLogger();
-  const minAge =
-    options.workspaceGcMinAgeSec === undefined
+  const minAge = {
+    ...(options.workspaceGcMinAgeSec === undefined
       ? {}
-      : { workspaceGcMinAgeSec: options.workspaceGcMinAgeSec };
+      : { workspaceGcMinAgeSec: options.workspaceGcMinAgeSec }),
+    ...(options.workspaceGcSetAgeSec === undefined
+      ? {}
+      : { workspaceGcSetAgeSec: options.workspaceGcSetAgeSec }),
+  };
   const run = () =>
     runScheduler({
       backend,
@@ -7871,7 +7879,7 @@ describe("pass totals", () => {
 
   test("every workspace listed is counted, young or not", async () => {
     const { backend, records, run, store } = harness(3, {
-      workspaceGcMinAgeSec: async () => 3_600,
+      workspaceGcMinAgeSec: 3_600,
     });
     backend.workspaces.set("ap-ws-old", "session-old");
     backend.workspaces.set("ap-ws-young", "session-young");
@@ -8104,7 +8112,7 @@ describe("runScheduler workspace GC", () => {
   for (const via of ["run", "reclaim"] as const) {
     test(`a workspace younger than the GC age is not a candidate (${via})`, async () => {
       // It may be a launch's whose session row is not visible yet.
-      const h = harness(10, { workspaceGcMinAgeSec: async () => 3600 });
+      const h = harness(10, { workspaceGcMinAgeSec: 3_600 });
       h.backend.workspaces.set("ap-ws-young", "session-young");
       h.backend.workspaces.set("ap-ws-old", "session-old");
       h.backend.workspaceDates.set(
@@ -8135,9 +8143,7 @@ describe("runScheduler workspace GC", () => {
   });
 
   test("a GC age of 0 makes a workspace made just now a candidate", async () => {
-    const { backend, run } = harness(10, {
-      workspaceGcMinAgeSec: async () => 0,
-    });
+    const { backend, run } = harness(10, { workspaceGcMinAgeSec: 0 });
     backend.workspaces.set("ap-ws-new", "session-new");
     backend.workspaceDates.set("ap-ws-new", new Date());
 
@@ -8146,13 +8152,52 @@ describe("runScheduler workspace GC", () => {
     expect(summary.workspacesReclaimed).toEqual(["ap-ws-new"]);
   });
 
+  test("a longer age once set holds every workspace not known to be made under the fixed one, whenever it was made", async () => {
+    const ago = (sec: number) => new Date(Date.now() - sec * 1_000);
+    const { backend, run } = harness(10, {
+      workspaceGcSetAgeSec: async () => 86_400,
+    });
+    // The release before made its own after this one's: a rollback between.
+    for (const [id, age, fixed] of [
+      ["ap-ws-older", 10_000, false],
+      ["ap-ws-older-and-past", 90_000, false],
+      ["ap-ws-this", 5_000, true],
+      ["ap-ws-rolled-back", 3_700, false],
+      ["ap-ws-this-and-young", 3_500, true],
+    ] as const) {
+      backend.workspaces.set(id, `session-of-${id}`);
+      backend.workspaceDates.set(id, ago(age));
+      if (fixed) backend.ageFixed.add(id);
+    }
+
+    const summary = await run();
+
+    expect([...summary.workspacesReclaimed].sort()).toEqual([
+      "ap-ws-older-and-past",
+      "ap-ws-this",
+    ]);
+    expect([...backend.workspaces.keys()].sort()).toEqual([
+      "ap-ws-older",
+      "ap-ws-rolled-back",
+      "ap-ws-this-and-young",
+    ]);
+  });
+
+  test("an age once set below the fixed one shortens nothing", async () => {
+    const { backend, run } = harness(10, {
+      workspaceGcSetAgeSec: async () => 0,
+    });
+    backend.workspaces.set("ap-ws-young", "session-young");
+    backend.workspaceDates.set("ap-ws-young", new Date(Date.now() - 3_500_000));
+
+    expect((await run()).workspacesReclaimed).toEqual([]);
+  });
+
   for (const via of ["run", "reclaim"] as const) {
     test(`an unread GC age reclaims no listed workspace, after the pending claims, and fails the pass (${via})`, async () => {
       const h = harness(10, {
-        workspaceGcMinAgeSec: async () => {
-          throw new InstallationConfigUnavailableError(
-            "workspace_gc_min_age_sec",
-          );
+        workspaceGcSetAgeSec: async () => {
+          throw new InstallationConfigUnavailableError(null);
         },
       });
       h.store.pendingClaims.set("session-pending", {
@@ -8177,7 +8222,7 @@ describe("runScheduler workspace GC", () => {
           level: "warn",
           message:
             "Workspace GC age cannot be read; reclaiming no listed workspace",
-          fields: { setting: "workspace_gc_min_age_sec" },
+          fields: { setting: null },
         },
       ]);
     });

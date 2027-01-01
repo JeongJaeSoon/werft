@@ -16,7 +16,7 @@ export const sessionRunErrorsKo = {
   "session.event.error.sessionSpend":
     "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 오너가 " +
     LIMITS.ko +
-    "의 '세션 하나의 비용 최대치'나 '세션 하나의 토큰 최대치'를 올리면 풀립니다.",
+    "의 '세션당 최대 비용'이나 '세션당 최대 토큰'을 올리면 풀립니다.",
   "session.event.error.sessionUnknownPriceTokens":
     "비용을 셀 수 없어 모델을 부르지 않았습니다. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 세션의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문입니다(앞선 호출 때문이면 이 세션에서는 모델을 더 부르지 않습니다). 단가를 아는 모델로 새 세션을 시작하세요. 과금하지 않는 자체 호스팅 모델이면 워크스페이스 오너가 " +
     MODELS.ko +
@@ -42,7 +42,7 @@ export const sessionRunErrorsEn: Record<
     MODELS.en +
     ", send one more message: only then does the session run again, starting with the ones that waited. If the agent was saved with another model instead, one more message runs them on that model.",
   "session.event.error.sessionSpend":
-    "With this call's expected usage, this session would pass its cost or token limit, so the model could not be called. An owner can raise “Most one session may cost” or “Most tokens one session may use” under " +
+    "With this call's expected usage, this session would pass its cost or token limit, so the model could not be called. An owner can raise “Max cost per session” or “Max tokens per session” under " +
     LIMITS.en +
     ".",
   "session.event.error.sessionUnknownPriceTokens":
@@ -72,7 +72,7 @@ export const sessionRunErrorsJa: Record<
   "session.event.error.sessionSpend":
     "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限を超えるため、モデルを呼び出せませんでした。オーナーが「" +
     LIMITS.ja +
-    "」の「1セッションの最大コスト」または「1セッションの最大トークン数」を上げると解除されます。",
+    "」の「セッションあたりの最大コスト」または「セッションあたりの最大トークン数」を上げると解除されます。",
   "session.event.error.sessionUnknownPriceTokens":
     "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルにこの呼び出しに合う単価がないか、このセッションの前の呼び出しに費用を数えられないものがあったためです（後者の場合、このセッションではこれ以上モデルを呼び出しません）。単価が分かるモデルで新しいセッションを始めてください。課金のない自前ホストのモデルなら、ワークスペースオーナーが「" +
     MODELS.ja +

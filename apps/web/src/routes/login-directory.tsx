@@ -14,7 +14,6 @@ import {
   Code,
   ConfirmDialog,
   CopyButton,
-  DisabledReason,
   RefusalNote,
   SettingRow,
   SettingsSection,
@@ -311,50 +310,32 @@ export function AutomaticDeactivation({
   const reason = withheld ?? (on ? undefined : t("loginDirectory.providerOff"));
 
   const scimRows = () => {
-    const toggle = (
-      <Switch
-        aria-label={row}
-        aria-disabled={busy || undefined}
-        checked={Boolean(directory) && on}
-        disabled={reason !== undefined}
-        onCheckedChange={(next) => {
-          if (busy) return;
-          if (!next) return ask("off");
-          acted();
-          make.mutate(undefined);
-        }}
-      />
-    );
     return (
       <>
         <SettingRow
           title={row}
-          description={
-            on
-              ? directory
-                ? undefined
-                : t("loginDirectory.off")
-              : t("loginDirectory.providerOff")
-          }
-          actions={
-            reason === undefined ? (
-              toggle
-            ) : (
-              <DisabledReason reason={reason} label={row}>
-                {toggle}
-              </DisabledReason>
-            )
+          description={on && !directory ? t("loginDirectory.off") : undefined}
+          locked={reason}
+          control={
+            <Switch
+              aria-disabled={busy || undefined}
+              checked={Boolean(directory) && on}
+              onCheckedChange={(next) => {
+                if (busy) return;
+                if (!next) return ask("off");
+                acted();
+                make.mutate(undefined);
+              }}
+            />
           }
         />
         {directory && on ? (
           <>
             <SettingRow
               title={t("loginDirectory.url")}
-              meta={
+              description={
                 scim_url ? (
-                  <Code className="max-w-full truncate" title={scim_url}>
-                    {scim_url}
-                  </Code>
+                  <Code>{scim_url}</Code>
                 ) : (
                   t("loginProviders.redirectUriNone")
                 )
@@ -363,8 +344,8 @@ export function AutomaticDeactivation({
             />
             <SettingRow
               title={t("loginDirectory.token")}
-              meta={token && <Code className="wrap-anywhere">{token}</Code>}
-              description={t(
+              description={token && <Code>{token}</Code>}
+              meta={t(
                 token ? "loginDirectory.tokenOnce" : "loginDirectory.tokenKept",
                 { name },
               )}
@@ -383,9 +364,10 @@ export function AutomaticDeactivation({
             />
             <SettingRow
               title={t("loginDirectory.heard")}
-              meta={
+              status={directory.heard_at ? at(directory.heard_at) : undefined}
+              description={
                 directory.heard_at
-                  ? at(directory.heard_at)
+                  ? undefined
                   : t("loginDirectory.heardNone", { name })
               }
             />
@@ -412,9 +394,7 @@ export function AutomaticDeactivation({
       return (
         <SettingRow
           title={row}
-          description={t(
-            on ? "loginDirectory.google.off" : "loginDirectory.providerOff",
-          )}
+          description={on ? t("loginDirectory.google.off") : undefined}
           actions={connecting(t("loginDirectory.google.connect"))}
         />
       );
@@ -424,7 +404,7 @@ export function AutomaticDeactivation({
       <>
         <SettingRow
           title={row}
-          badge={<Badge variant={tone}>{t(said)}</Badge>}
+          status={<Badge variant={tone}>{t(said)}</Badge>}
           actions={
             <>
               {broken ? connecting(t("loginDirectory.google.again")) : null}
@@ -447,24 +427,18 @@ export function AutomaticDeactivation({
         />
         <SettingRow
           title={t("loginDirectory.google.account")}
-          meta={
-            <span className="wrap-anywhere">{directory.account_email}</span>
-          }
+          description={directory.account_email}
         />
         <SettingRow
           title={t("loginDirectory.google.checked")}
-          meta={
-            <>
-              {heard_at
-                ? at(heard_at)
-                : broken
-                  ? null
-                  : t("loginDirectory.google.checking")}
-              {broken ? (
-                <Text variant="sub">{t(BROKEN[broken.reason])}</Text>
-              ) : null}
-            </>
+          status={
+            heard_at
+              ? at(heard_at)
+              : broken
+                ? undefined
+                : t("loginDirectory.google.checking")
           }
+          description={broken ? t(BROKEN[broken.reason]) : undefined}
         />
       </>
     );

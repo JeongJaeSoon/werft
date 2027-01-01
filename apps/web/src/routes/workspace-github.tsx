@@ -336,6 +336,7 @@ function GitHubConnection({
             body: (
               <ConnectionParts>
                 <SettingsSection
+                  {...sectionTarget("github_ceiling")}
                   titleAs="h3"
                   title={t("connection.features")}
                   description={t("github.ceiling.hint")}

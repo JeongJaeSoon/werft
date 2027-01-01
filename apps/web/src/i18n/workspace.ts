@@ -1,48 +1,30 @@
 export const workspaceKo = {
-  "workspace.name": "워크스페이스 이름",
   "workspace.id": "워크스페이스 ID",
   "workspace.idHint": "API와 CLI에서 씁니다.",
   "workspace.idCopied": "워크스페이스 ID를 복사했습니다.",
-  "workspace.retention": "표시 기간",
-  "workspace.retentionDays": "표시 기간(일)",
   "workspace.retentionHint":
     "감사 기록 화면에 허용·거절한 요청을 이 기간만큼 보여 줍니다. 기록은 지우지 않습니다.",
   "workspace.retentionFoot":
-    "30일보다 짧게 할 수 없고, 프라이머리 오너만 바꿀 수 있습니다.",
-  "workspace.retentionFloor":
-    "감사 기록 화면에는 30일보다 짧게 보여 줄 수 없습니다. 30일 이상(최대 3650일)으로 정하세요.",
-  "workspace.retentionCeiling":
-    "감사 기록 화면에는 최대 {max}일까지 보여 줄 수 있습니다. {max}일 이하로 정하세요.",
-  "workspace.retentionWhole":
-    "표시 기간은 소수 없이 일 단위의 정수로 정하세요.",
+    "{min}보다 짧게 할 수 없고, 프라이머리 오너만 바꿀 수 있습니다.",
   "workspace.retentionSaved": "감사 기록 화면에 {days}일치를 보여 줍니다.",
   "workspace.save": "저장",
   "workspace.channelReading": "채널 읽기 범위",
   "workspace.channelReadingHint":
     "읽은 글은 볼 수 있는 사람에게만 나가고 저장하지 않습니다.",
-  "workspace.channelReadingDays": "처음 읽는 기간",
   "workspace.channelReadingDaysHint":
     "더 필요하면 그 앞의 글도 이어서 읽습니다.",
-  "workspace.channelReadingPosts": "한 번에 읽는 글 수",
-  "workspace.channelReadingDaysValue": "{count}일",
-  "workspace.channelReadingPostsValue": "{count}개",
-  "workspace.channelReadingRange": "1부터 {max}까지의 정수로 정하세요.",
   "workspace.channelReadingSaved": "채널 읽기 범위를 저장했습니다.",
-  "workspace.channelSearch": "공개 채널 검색",
-  "workspace.channelSearchLabel": "공개 채널 검색",
   "workspace.channelSearchDescription":
     "들어가지 않은 공개 채널의 글도 찾아 답합니다.",
   "workspace.channelSearchHint":
     "다른 조직과 공유한 채널, 게스트의 글, 에이전트를 꺼 둔 채널은 찾지 않습니다.",
-  "workspace.channelSearchNeeds": "다시 승인해야 하는 앱 {count}개",
+  "workspace.channelSearchNeeds": "다시 승인할 앱",
+  "workspace.channelSearchNeedsCount": "{count}개",
   "workspace.channelSearchNeedsHint":
     "{apps}. Slack에 검색 권한을 더해야 합니다. 승인하기 전에는 들어간 채널만 읽습니다.",
   "workspace.channelSearchSaved": "공개 채널 검색을 저장했습니다.",
-  "workspace.switchOn": "켜짐",
-  "workspace.switchOff": "꺼짐",
-  "workspace.webFetchLabel": "WebFetch 전에 Anthropic에 도메인 확인하기",
   "workspace.webFetchHint":
-    "기본은 꺼짐입니다. 켜면 WebFetch가 주소를 읽기 전에 api.anthropic.com에 호스트 이름을 묻고, worker가 그 주소에 닿아야 합니다. 모델 연결이 Anthropic이 아니거나 이 주소를 막은 설치에서는 켜면 WebFetch가 실패합니다.",
+    "기본은 끔입니다. 켜면 WebFetch가 주소를 읽기 전에 api.anthropic.com에 호스트 이름을 묻고, worker가 그 주소에 닿아야 합니다. 모델 연결이 Anthropic이 아니거나 이 주소를 막은 설치에서는 켜면 WebFetch가 실패합니다.",
   "workspace.webFetchSavedOn":
     "이제부터 시작하거나 이어지는 세션은 WebFetch 전에 Anthropic에 도메인을 확인합니다.",
   "workspace.webFetchSavedOff":
@@ -147,7 +129,6 @@ export const workspaceKo = {
   "workspace.eventsTitle": "수신 주소",
   "workspace.eventsHint":
     "Slack의 알림이 콘솔과 다른 주소로 들어올 때만 적습니다.",
-  "workspace.eventsLabel": "https 주소",
   "workspace.eventsScope": "이 서버의 모든 워크스페이스에 적용됩니다.",
   "workspace.eventsConsole": "콘솔 주소 사용",
   "workspace.eventsChange": "변경",
@@ -190,8 +171,7 @@ export const workspaceKo = {
     "Slack이 거절했습니다. 요청이 몰렸을 수 있으니 잠시 뒤 다시 보내세요.",
   "workspace.eventsReason.no_answer": "Slack이 답하지 않았습니다.",
   "workspace.eventsReason.not_found": "이 앱은 더 이상 없습니다.",
-  "workspace.webSearch": "웹 검색(WebSearch)",
-  "workspace.webSearchLabel": "세션에서 웹 검색 쓰기",
+  "workspace.webSearch": "웹 검색",
   "workspace.webSearchNote":
     "모델 회사가 검색해 결과만 돌려줍니다. 이 스위치로 에이전트가 주소를 직접 열게 되지는 않습니다.",
   "workspace.webSearchOffNote":
@@ -200,7 +180,6 @@ export const workspaceKo = {
     "이제부터 세션이 웹 검색을 쓸 수 있습니다. {menu.network}에서 끈 에이전트는 쓰지 않습니다.",
   "workspace.webSearchSavedOff":
     "이제부터 세션은 웹 검색을 쓰지 않습니다. 진행 중인 세션도 다음 모델 요청부터 막힙니다.",
-  "workspace.webSearchDomains": "검색 도메인 목록",
   "workspace.webSearchDomainsHint":
     "검색 결과를 좁히는 값입니다. 검색어가 밖으로 나가는 것은 막지 않습니다. 허용 주소와 공개 웹 읽기와는 따로입니다.",
   "workspace.webSearchDomainsNone": "목록 없음(모델이 고름)",
@@ -219,48 +198,30 @@ export const workspaceKo = {
 };
 
 export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
-  "workspace.name": "Workspace name",
   "workspace.id": "Workspace ID",
   "workspace.idHint": "Used in the API and CLI.",
   "workspace.idCopied": "Copied the workspace ID.",
-  "workspace.retention": "Shown period",
-  "workspace.retentionDays": "Days shown",
   "workspace.retentionHint":
     "The audit log shows allowed and denied requests for this long. Records are never deleted.",
   "workspace.retentionFoot":
-    "At least 30 days. Only the primary owner can change this.",
-  "workspace.retentionFloor":
-    "The audit log must show at least 30 days. Choose a number from 30 to 3650.",
-  "workspace.retentionCeiling":
-    "The audit log can show at most {max} days. Choose {max} or fewer.",
-  "workspace.retentionWhole":
-    "Enter the number of days to show as a whole number.",
+    "At least {min}. Only the primary owner can change this.",
   "workspace.retentionSaved": "The audit log shows the last {days} days.",
   "workspace.save": "Save",
   "workspace.channelReading": "Reading range",
   "workspace.channelReadingHint":
     "What it reads goes only to people who can see those posts, and is not stored.",
-  "workspace.channelReadingDays": "First reading period",
   "workspace.channelReadingDaysHint":
     "It goes on to earlier posts when it needs more.",
-  "workspace.channelReadingPosts": "Posts read at a time",
-  "workspace.channelReadingDaysValue": "{count} days",
-  "workspace.channelReadingPostsValue": "{count} posts",
-  "workspace.channelReadingRange": "Enter a whole number from 1 to {max}.",
   "workspace.channelReadingSaved": "Saved the reading range.",
-  "workspace.channelSearch": "Public channel search",
-  "workspace.channelSearchLabel": "Public channel search",
   "workspace.channelSearchDescription":
     "Agents also find messages in public channels they haven't joined.",
   "workspace.channelSearchHint":
     "Channels shared with other organizations, guests' messages and channels where the agent is turned off are skipped.",
-  "workspace.channelSearchNeeds": "Apps that need approval again: {count}",
+  "workspace.channelSearchNeeds": "Apps to approve again",
+  "workspace.channelSearchNeedsCount": "{count}",
   "workspace.channelSearchNeedsHint":
     "{apps}. Slack needs to grant a search permission. Until then they read only the channels they have joined.",
   "workspace.channelSearchSaved": "Saved public channel search.",
-  "workspace.switchOn": "On",
-  "workspace.switchOff": "Off",
-  "workspace.webFetchLabel": "Check the domain with Anthropic before WebFetch",
   "workspace.webFetchHint":
     "Off by default. While on, WebFetch sends the host name to api.anthropic.com before it reads an address, and the worker must reach that host. Where the model connection is not Anthropic or that host is blocked, WebFetch fails while this is on.",
   "workspace.webFetchSavedOn":
@@ -368,7 +329,6 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.eventsTitle": "Receiving address",
   "workspace.eventsHint":
     "Fill this in only when Slack's notifications come in at another address than the console's.",
-  "workspace.eventsLabel": "https address",
   "workspace.eventsScope": "Applies to every workspace on this server.",
   "workspace.eventsConsole": "Uses the console address",
   "workspace.eventsChange": "Change",
@@ -412,8 +372,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "Slack refused. Requests may have piled up; send again in a moment.",
   "workspace.eventsReason.no_answer": "Slack did not answer.",
   "workspace.eventsReason.not_found": "This app no longer exists.",
-  "workspace.webSearch": "Web search (WebSearch)",
-  "workspace.webSearchLabel": "Let sessions use web search",
+  "workspace.webSearch": "Web search",
   "workspace.webSearchNote":
     "The model company searches and returns only the results. This switch does not let the agent open addresses itself.",
   "workspace.webSearchOffNote":
@@ -422,7 +381,6 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "Sessions can use web search from now on, except agents turned off under their {menu.network}.",
   "workspace.webSearchSavedOff":
     "Sessions no longer use web search. Running sessions are refused from their next model call.",
-  "workspace.webSearchDomains": "Search domain list",
   "workspace.webSearchDomainsHint":
     "Narrows search results. It does not keep queries from going out, and it is separate from allowed addresses and public web reads.",
   "workspace.webSearchDomainsNone": "No list (the model chooses)",
@@ -442,48 +400,30 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
 };
 
 export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
-  "workspace.name": "ワークスペース名",
   "workspace.id": "ワークスペース ID",
   "workspace.idHint": "API と CLI で使います。",
   "workspace.idCopied": "ワークスペース ID をコピーしました。",
-  "workspace.retention": "表示期間",
-  "workspace.retentionDays": "表示期間（日）",
   "workspace.retentionHint":
     "監査ログの画面に、許可・拒否されたリクエストをこの期間だけ表示します。記録は削除しません。",
   "workspace.retentionFoot":
-    "最短 30 日です。変更できるのはプライマリーオーナーのみです。",
-  "workspace.retentionFloor":
-    "監査ログの画面には 30 日分以上を表示する必要があります。30〜3650 の数値を入力してください。",
-  "workspace.retentionCeiling":
-    "監査ログの画面に表示できるのは最長 {max} 日分です。{max} 以下の数値を入力してください。",
-  "workspace.retentionWhole":
-    "表示期間は小数を使わず、日数の整数で入力してください。",
+    "最短 {min}です。変更できるのはプライマリーオーナーのみです。",
   "workspace.retentionSaved": "監査ログの画面に {days} 日分を表示します。",
   "workspace.save": "保存",
   "workspace.channelReading": "チャンネルの読み取り範囲",
   "workspace.channelReadingHint":
     "読んだ内容は、その投稿を見られる人にだけ届き、保存されません。",
-  "workspace.channelReadingDays": "最初に読む期間",
   "workspace.channelReadingDaysHint":
     "さらに必要なら、その前の投稿も続けて読みます。",
-  "workspace.channelReadingPosts": "一度に読む投稿数",
-  "workspace.channelReadingDaysValue": "{count}日",
-  "workspace.channelReadingPostsValue": "{count}件",
-  "workspace.channelReadingRange": "1から{max}までの整数で入力してください。",
   "workspace.channelReadingSaved": "チャンネルの読み取り範囲を保存しました。",
-  "workspace.channelSearch": "公開チャンネルの検索",
-  "workspace.channelSearchLabel": "公開チャンネルの検索",
   "workspace.channelSearchDescription":
     "参加していない公開チャンネルの投稿も探して答えます。",
   "workspace.channelSearchHint":
     "他の組織と共有しているチャンネル、ゲストの投稿、エージェントをオフにしたチャンネルは検索しません。",
-  "workspace.channelSearchNeeds": "再承認が必要なアプリ {count} 件",
+  "workspace.channelSearchNeeds": "再承認が必要なアプリ",
+  "workspace.channelSearchNeedsCount": "{count} 件",
   "workspace.channelSearchNeedsHint":
     "{apps}。Slack で検索の権限を追加する必要があります。承認するまでは、参加しているチャンネルだけを読みます。",
   "workspace.channelSearchSaved": "公開チャンネルの検索を保存しました。",
-  "workspace.switchOn": "オン",
-  "workspace.switchOff": "オフ",
-  "workspace.webFetchLabel": "WebFetch の前に Anthropic でドメインを確認",
   "workspace.webFetchHint":
     "既定はオフです。オンにすると、WebFetch はアドレスを読む前に api.anthropic.com にホスト名を問い合わせ、worker からそのホストに接続できる必要があります。モデル接続が Anthropic でない環境や、このホストを遮断している環境では、オンのあいだ WebFetch が失敗します。",
   "workspace.webFetchSavedOn":
@@ -592,7 +532,6 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.eventsTitle": "受信アドレス",
   "workspace.eventsHint":
     "Slack の通知がコンソールとは別のアドレスに届くときだけ入力します。",
-  "workspace.eventsLabel": "https アドレス",
   "workspace.eventsScope":
     "このサーバーのすべてのワークスペースに適用されます。",
   "workspace.eventsConsole": "コンソールのアドレスを使用",
@@ -637,8 +576,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "Slack が拒否しました。リクエストが集中した可能性があるため、少し待ってからもう一度送ってください。",
   "workspace.eventsReason.no_answer": "Slack が応答しませんでした。",
   "workspace.eventsReason.not_found": "このアプリはもうありません。",
-  "workspace.webSearch": "Web 検索(WebSearch)",
-  "workspace.webSearchLabel": "セッションで Web 検索を使う",
+  "workspace.webSearch": "Web 検索",
   "workspace.webSearchNote":
     "モデル会社が検索し、結果だけを返します。このスイッチで、エージェントが自分でアドレスを開けるようになるわけではありません。",
   "workspace.webSearchOffNote":
@@ -647,20 +585,19 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "これからセッションは Web 検索を使えます。{menu.network}でオフにしたエージェントを除きます。",
   "workspace.webSearchSavedOff":
     "これからセッションは Web 検索を使いません。実行中のセッションも次のモデル呼び出しから拒否されます。",
-  "workspace.webSearchDomains": "検索ドメインの一覧",
   "workspace.webSearchDomainsHint":
     "検索結果を絞る値です。検索語が外に出ることは止めません。許可するアドレスや公開 Web の読み取りとは別です。",
-  "workspace.webSearchDomainsNone": "一覧なし(モデルが選ぶ)",
-  "workspace.webSearchDomainsAllow": "許可一覧: これらのドメインの結果だけ",
-  "workspace.webSearchDomainsBlock": "拒否一覧: これらのドメインの結果を除く",
+  "workspace.webSearchDomainsNone": "リストなし(モデルが選ぶ)",
+  "workspace.webSearchDomainsAllow": "許可リスト: これらのドメインの結果だけ",
+  "workspace.webSearchDomainsBlock": "拒否リスト: これらのドメインの結果を除く",
   "workspace.webSearchDomainsLabel": "ドメイン",
   "workspace.webSearchDomainsFieldHint":
     "1 行に 1 つ、example.com や example.com/docs のように scheme なしで書きます。サブドメインも含まれます。",
-  "workspace.webSearchDomainsSave": "一覧を保存",
-  "workspace.webSearchDomainsSaved": "検索ドメインの一覧を保存しました。",
+  "workspace.webSearchDomainsSave": "リストを保存",
+  "workspace.webSearchDomainsSaved": "検索ドメインのリストを保存しました。",
   "workspace.webSearchDomainsInvalid":
     "この行はドメインとして読めません: {domain}",
   "workspace.webSearchDomainsEmpty":
-    "ドメインを 1 つ以上書くか、「一覧なし」を選んでください。",
+    "ドメインを 1 つ以上書くか、「リストなし」を選んでください。",
   "workspace.webSearchDomainsTooMany": "ドメインは {max} 個まで書けます。",
 };

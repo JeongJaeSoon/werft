@@ -11,8 +11,6 @@ import {
   RowAction,
   RowList,
   RowListItem,
-  SegmentedControl,
-  SegmentedControlItem,
   SettingRow,
   SettingsSection,
   StatusText,
@@ -200,38 +198,33 @@ export function GoogleDriveServer({
                 rows={
                   <>
                     <SettingRow
-                      stackOnPhone
                       title={t("drive.range")}
                       description={t("drive.range.body")}
-                      actions={
-                        <SegmentedControl
-                          aria-label={t("drive.range")}
-                          value={server.tool_default}
-                          onValueChange={(next) => {
-                            if (busy || next === server.tool_default) return;
-                            const chosen = Object.fromEntries(
-                              server.tools.flatMap(({ name, choice }) =>
-                                choice ? [[name, choice]] : [],
-                              ),
-                            );
-                            actions.saveRules(
-                              {
-                                tool_default: next as WorkspaceMcpToolDefault,
-                                tool_choices: chosen,
-                                expected_tool_default: server.tool_default,
-                                expected_tool_choices: chosen,
-                              },
-                              () => {},
-                            );
-                          }}
-                        >
-                          {RANGES.map(([value, label]) => (
-                            <SegmentedControlItem key={value} value={value}>
-                              {t(label)}
-                            </SegmentedControlItem>
-                          ))}
-                        </SegmentedControl>
-                      }
+                      choice={{
+                        side: true,
+                        value: server.tool_default,
+                        busy,
+                        options: RANGES.map(([value, label]) => ({
+                          value,
+                          label: t(label),
+                        })),
+                        onChange: (next: WorkspaceMcpToolDefault) => {
+                          const chosen = Object.fromEntries(
+                            server.tools.flatMap(({ name, choice }) =>
+                              choice ? [[name, choice]] : [],
+                            ),
+                          );
+                          actions.saveRules(
+                            {
+                              tool_default: next,
+                              tool_choices: chosen,
+                              expected_tool_default: server.tool_default,
+                              expected_tool_choices: chosen,
+                            },
+                            () => {},
+                          );
+                        },
+                      }}
                     />
                     <SettingRow
                       title={t("drive.range.each")}
@@ -309,7 +302,7 @@ export function GoogleDriveServer({
                     ) : state === "none" ? (
                       <SettingRow
                         title={t("workspaceMcp.layer.workspace")}
-                        badge={stateText}
+                        status={stateText}
                         description={t("drive.workspace.none")}
                         actions={
                           <RowAction

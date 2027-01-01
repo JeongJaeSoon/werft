@@ -116,13 +116,13 @@ export function SlackConnect({
             {record.app_id ? (
               <SettingRow
                 title={t("slack.appId")}
-                meta={<Code>{record.app_id}</Code>}
+                status={<Code>{record.app_id}</Code>}
               />
             ) : null}
             {record.app_id && identity ? (
               <SettingRow
                 title={t("slack.botId")}
-                meta={<Code>{identity.bot_user_id}</Code>}
+                status={<Code>{identity.bot_user_id}</Code>}
               />
             ) : null}
             <SettingRow

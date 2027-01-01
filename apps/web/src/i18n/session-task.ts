@@ -79,7 +79,7 @@ export const sessionTaskEn: Record<keyof typeof sessionTaskKo, string> = {
   "session.workspace.kept": "Saved.",
   "session.workspace.unopened": "Saved, but could not be opened.",
   "session.workspace.gone": "Deleted. The conversation and its outputs stay.",
-  "session.task.title": "Ends when",
+  "session.task.title": "End conditions",
   "session.task.closedTitle": "Why it ended",
   "session.task.soon": "Changing soon",
   "session.task.soon.deleted":

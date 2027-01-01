@@ -30,11 +30,11 @@ import {
 const at = (iso: string) => Date.parse(iso);
 
 describe("untilNextChannelKindCheck", () => {
-  test("waits for the minute of the day, and never runs at once", () => {
-    expect(untilNextChannelKindCheck(at("2026-12-21T03:59:00Z"), 240, 24)).toBe(
+  test("waits for 04:00 UTC, and never runs at once", () => {
+    expect(untilNextChannelKindCheck(at("2026-12-21T03:59:00Z"), 24)).toBe(
       60_000,
     );
-    expect(untilNextChannelKindCheck(at("2026-12-21T04:00:00Z"), 240, 24)).toBe(
+    expect(untilNextChannelKindCheck(at("2026-12-21T04:00:00Z"), 24)).toBe(
       86_400_000,
     );
   });
@@ -43,7 +43,7 @@ describe("untilNextChannelKindCheck", () => {
     let now = at("2026-12-21T00:00:00Z");
     const moments: string[] = [];
     for (let i = 0; i < 4; i += 1) {
-      now += untilNextChannelKindCheck(now, 240, 6);
+      now += untilNextChannelKindCheck(now, 6);
       moments.push(new Date(now).toISOString().slice(11, 16));
     }
     expect(moments).toEqual(["04:00", "10:00", "16:00", "22:00"]);
@@ -64,7 +64,6 @@ let logged: Record<string, unknown>[] = [];
 let warned: Record<string, unknown>[] = [];
 let broken: string | null = null;
 let hours = 24;
-let minute = 240;
 let day = 0;
 
 /** A replica of the slack role, with its own memory and clock. */
@@ -75,14 +74,7 @@ function replica() {
     db,
     secretKey: {} as SecretKey,
     apiUrl: "https://slack.invalid/api",
-    config: {
-      read: async () => ({
-        get: (key) =>
-          (key === "slack_channel_kind_check_utc_minute"
-            ? minute
-            : hours) as never,
-      }),
-    },
+    config: { get: async () => hours as never },
     logger: {
       info: (_message, fields) => logged.push(fields ?? {}),
       warn: (_message, fields) => warned.push(fields ?? {}),
@@ -400,24 +392,6 @@ describe("the scheduled channel kind check", () => {
     expect(asked).toEqual(["C1", "C2"]);
   });
 
-  test("a time moved to within a run of the last one starts no second run", async () => {
-    asked = [];
-    day += 1;
-    const moment = at("2026-12-21T04:00:00Z") + day * 86_400_000;
-    const one = replica();
-    const other = replica();
-    await one.passAt(moment - 1_000);
-    await other.passAt(moment - 1_000);
-    await one.passAt(moment);
-    minute = 250;
-    try {
-      await other.passAt(moment + 10 * 60_000);
-      expect(asked).toEqual(["C1"]);
-    } finally {
-      minute = 240;
-    }
-  });
-
   /** A run that reaches one channel: the pass after the limit ends it. */
   async function shortRun(one: ReturnType<typeof replica>) {
     day += 1;
@@ -609,12 +583,11 @@ describe("the check's step in the slack pass", () => {
   });
 });
 
-describe("the check's settings", () => {
-  test("default to every hour; a save leaves one receipt", async () => {
+describe("the check's setting", () => {
+  test("defaults to every hour; a save leaves one receipt", async () => {
     const store = createPostgresInstallationConfigStore(db);
     const source = createInstallationConfigSource({ store, warn: () => {} });
     const view = await source.view();
-    expect(view.slack_channel_kind_check_utc_minute.default).toBe(240);
     expect(view.slack_channel_kind_check_interval_hours.default).toBe(1);
     const userId = randomUUID();
     await db.insert(schema.users).values({
@@ -626,10 +599,7 @@ describe("the check's settings", () => {
       .insert(schema.memberships)
       .values({ workspaceId, userId, role: "owner" });
     await store.setValues({
-      values: {
-        slack_channel_kind_check_utc_minute: 600,
-        slack_channel_kind_check_interval_hours: 6,
-      },
+      values: { slack_channel_kind_check_interval_hours: 6 },
       audit: {
         userId,
         workspaceId,
@@ -638,7 +608,7 @@ describe("the check's settings", () => {
       },
     });
     const saved = await source.view();
-    expect(saved.slack_channel_kind_check_utc_minute.value).toBe(600);
+    expect(saved.slack_channel_kind_check_interval_hours.value).toBe(6);
     const receipts = await client.query(
       "SELECT 1 FROM receipts WHERE operation = 'update_installation_config'",
     );

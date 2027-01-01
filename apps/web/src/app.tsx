@@ -5,8 +5,18 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { type RenderLink, WerftProvider } from "@werft-ai/react";
-import { cn, TimeDisplayProvider } from "@werft-ai/ui";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import {
+  cn,
+  SettingRowLabelsProvider,
+  TimeDisplayProvider,
+} from "@werft-ai/ui";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { useTimeDisplay } from "./components/time-display.ts";
 import { useToast } from "./components/toast.tsx";
 import { I18nProvider, type Locale, useI18n } from "./i18n/i18n.tsx";
@@ -69,7 +79,16 @@ function Platform({
   readonly services: Services;
   readonly children: ReactNode;
 }) {
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
+  const rowLabels = useMemo(
+    () => ({
+      on: t("limits.switch.on"),
+      off: t("limits.switch.off"),
+      details: t("common.more"),
+      close: t("common.close"),
+    }),
+    [t],
+  );
   // Read at call time: App sets services.onUnauthorized once its router exists.
   const onUnauthorized = useCallback(
     () => services.onUnauthorized(),
@@ -83,9 +102,11 @@ function Platform({
       onUnauthorized={onUnauthorized}
       {...(services.eventRetry ? { eventRetry: services.eventRetry } : {})}
     >
-      <TimeDisplayProvider value={useTimeDisplay()}>
-        {children}
-      </TimeDisplayProvider>
+      <SettingRowLabelsProvider value={rowLabels}>
+        <TimeDisplayProvider value={useTimeDisplay()}>
+          {children}
+        </TimeDisplayProvider>
+      </SettingRowLabelsProvider>
     </WerftProvider>
   );
 }

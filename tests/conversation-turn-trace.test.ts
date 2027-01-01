@@ -168,10 +168,6 @@ async function traced(contentMode: TraceContentMode | "off") {
     spansWanted: () => true,
     ownProcesses: { serviceOf: async () => null },
     drops,
-    sizes: async () => ({
-      maxRequestBytes: 4 * 1024 * 1024,
-      maxBytesPerMinute: 32 * 1024 * 1024,
-    }),
     limits: { fencedGraceSec: 300, maxConcurrent: 8 },
     logger: recordingLogger().logger,
     conversationRuntime: {

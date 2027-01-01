@@ -3,7 +3,7 @@ import type { LoginJoin, LoginProviderView } from "@werft-ai/contracts";
 import {
   Alert,
   AlertDescription,
-  DisabledReason,
+  Badge,
   RefusalNote,
   RowAction,
   SettingRow,
@@ -24,6 +24,9 @@ const open = (provider: LoginProviderView) => provider.jit_role !== null;
 /** Whether letting people in without an invitation would open this service. */
 const canOpen = (provider: LoginProviderView) =>
   provider.allowed_domains.length > 0;
+/** Saved before every issuer needed a domain list to let people in. */
+export const joinsAnyone = (provider: LoginProviderView) =>
+  open(provider) && !canOpen(provider);
 
 /**
  * Who may join, read off the services themselves. A service that needs an
@@ -63,15 +66,6 @@ export function LoginJoinSettings({
     (join === "invited" && !providers.some(canOpen)
       ? t("loginProviders.join.noDomains")
       : undefined);
-  const toggle = (
-    <Switch
-      aria-label={title}
-      aria-busy={saving !== undefined || undefined}
-      checked={join === "invited"}
-      disabled={reason !== undefined}
-      onCheckedChange={(on) => pick(on ? "invited" : "open")}
-    />
-  );
   const names = (which: (provider: LoginProviderView) => boolean) =>
     providers
       .filter(which)
@@ -87,7 +81,17 @@ export function LoginJoinSettings({
           <SettingRow
             title={title}
             description={t(DOES[join ?? "mixed"])}
-            meta={error === null ? null : <RefusalNote>{error}</RefusalNote>}
+            result={error === null ? null : <RefusalNote>{error}</RefusalNote>}
+            locked={join === null ? withheld : reason}
+            control={
+              join === null ? undefined : (
+                <Switch
+                  aria-busy={saving !== undefined || undefined}
+                  checked={join === "invited"}
+                  onCheckedChange={(on) => pick(on ? "invited" : "open")}
+                />
+              )
+            }
             actions={
               join === null ? (
                 <>
@@ -104,13 +108,7 @@ export function LoginJoinSettings({
                     onClick={() => pick("open")}
                   />
                 </>
-              ) : reason === undefined ? (
-                toggle
-              ) : (
-                <DisabledReason reason={reason} label={title}>
-                  {toggle}
-                </DisabledReason>
-              )
+              ) : undefined
             }
           />
           {providers.map((provider) => (
@@ -119,16 +117,18 @@ export function LoginJoinSettings({
               title={t("loginProviders.join.domainsOf", {
                 name: provider.display_name,
               })}
-              meta={
-                <span className="wrap-anywhere">
-                  {provider.allowed_domains.join(", ") ||
-                    t("loginProviders.domainsAny")}
-                </span>
+              status={
+                canOpen(provider) ? undefined : t("loginProviders.domainsAny")
               }
-              // Said before anything is picked, since a pick saves at once.
+              // Shown before anything is picked, since a pick saves at once.
+              badge={
+                joinsAnyone(provider) ? (
+                  <Badge variant="amber">{t("isolationChecks.warning")}</Badge>
+                ) : undefined
+              }
               description={
                 canOpen(provider)
-                  ? undefined
+                  ? provider.allowed_domains.join(", ")
                   : t(
                       open(provider)
                         ? "loginProviders.jitOpen"

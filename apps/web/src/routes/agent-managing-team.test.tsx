@@ -3,7 +3,7 @@ import type {
   AuthMeResponse,
   ManagingTeamChangePreview,
 } from "@werft-ai/contracts";
-import { setupUser, whyNot } from "@werft-ai/ui/test-support/dom";
+import { reasonOf, setupUser, whyNot } from "@werft-ai/ui/test-support/dom";
 import {
   type AgentAdminsHeld,
   agentAdminReads,
@@ -89,6 +89,15 @@ async function opened() {
   return { user, select };
 }
 
+/** Waits for the row to name the team, and hands over where its link goes. */
+async function teamShown(name: string) {
+  const area = await screen.findByRole("region", { name: "담당 팀" });
+  await within(area).findByText(name);
+  return within(area)
+    .getByRole("link", { name: "팀 보기" })
+    .getAttribute("href");
+}
+
 async function managedServer() {
   const server = agentServer();
   await server.routes[`PUT /v1/agents/${AGENT_ID}/managing-team`](
@@ -122,15 +131,13 @@ describe("관리자 탭의 담당 팀", () => {
     ]);
   });
 
-  test("담당 팀 이름은 팀 상세로 가는 링크다", async () => {
+  test("담당 팀 줄에 이름과 팀 상세로 가는 링크가 있다", async () => {
     const server = await managedServer();
     renderAt(ADMINS_TAB, {
       ...meAs(me()),
       ...server.routes,
     });
-    expect(
-      (await screen.findByRole("link", { name: "재무" })).getAttribute("href"),
-    ).toBe(`/teams/${TEAM_ID}`);
+    expect(await teamShown("재무")).toBe(`/teams/${TEAM_ID}`);
   });
 
   test("팀을 골라 확인하면 반영하고, 반영하는 동안 잠그고, 토스트로 알린다", async () => {
@@ -172,9 +179,7 @@ describe("관리자 탭의 담당 팀", () => {
     expect(toast()).toBeUndefined();
     act(() => release());
     await waitFor(() => expect(toast()).toBe("담당 팀을 정했습니다: 영업"));
-    expect(
-      (await screen.findByRole("link", { name: "영업" })).getAttribute("href"),
-    ).toBe(`/teams/${OTHER_TEAM.id}`);
+    expect(await teamShown("영업")).toBe(`/teams/${OTHER_TEAM.id}`);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(
       api.calls.find((c) => c.method === "PUT" && c.path.endsWith("team"))
@@ -222,7 +227,7 @@ describe("관리자 탭의 담당 팀", () => {
     expect(select.disabled).toBe(false);
     expect(toast()).toBeUndefined();
     await user.click(screen.getByRole("button", { name: "취소" }));
-    expect(await screen.findByRole("link", { name: "재무" })).toBeDefined();
+    expect(await teamShown("재무")).toBe(`/teams/${TEAM_ID}`);
   });
 
   test("관리자는 한 줄에 하나씩 어떻게 관리자인지와 함께 보이고, 담당 팀에서 온 사람은 뺄 수 없다", async () => {
@@ -334,7 +339,7 @@ describe("관리자 탭의 담당 팀", () => {
 });
 
 describe("담당 팀의 사람과 바깥 멤버", () => {
-  test("담당 팀 밖에서 에이전트를 읽는 멤버는 설정을 읽기만 하고 바꾸는 버튼은 보지 못한다", async () => {
+  test("담당 팀 밖에서 에이전트를 읽는 멤버는 설정을 읽기만 하고, 바꾸는 버튼은 잠겨 있다", async () => {
     const server = await managedServer();
     const routes = {
       ...meAs(memberMe()),
@@ -344,8 +349,8 @@ describe("담당 팀의 사람과 바깥 멤버", () => {
     const { api } = renderAt(`${DETAIL}?tab=card`, routes);
     expect(await screen.findByText(/^보기만 할 수 있습니다\./)).toBeDefined();
     expect(
-      screen.queryByRole("button", { name: "이름 변경", hidden: true }),
-    ).toBeNull();
+      reasonOf(screen.getByRole("button", { name: "이름 변경", hidden: true })),
+    ).toContain("에이전트 관리자와 오너만");
     const user = await setupUser();
     const menu = agentMenu(screen);
     await menu.ready();
@@ -390,7 +395,9 @@ describe("담당 팀의 사람과 바깥 멤버", () => {
             /^보기만 할 수 있습니다\. 설정은 에이전트 관리자와 오너만/,
           ),
         ).toBeDefined();
-        expect(screen.queryAllByRole("button", rename)).toHaveLength(0);
+        expect(reasonOf(screen.getByRole("button", rename))).toContain(
+          "에이전트 관리자와 오너만",
+        );
         expect(screen.queryAllByRole("alert")).toHaveLength(0);
         expect(api.calls.filter((call) => call.method !== "GET")).toEqual([]);
       });

@@ -16,7 +16,7 @@ const { useCan } = await import("./auth/guard.tsx");
 const { ReasonButton } = await import("./auth/reason-button.tsx");
 const { I18nProvider, useI18n } = await import("./i18n/i18n.tsx");
 const { createServices } = await import("./services.tsx");
-const { WerftProvider } = await import("@werft-ai/react");
+const { VALUES, WerftProvider } = await import("@werft-ai/react");
 
 type Routes = Parameters<typeof fakeApi>[0];
 
@@ -484,7 +484,7 @@ describe("bootstrap", () => {
     ).toEqual([
       limits.EMAIL_MAX,
       limits.DISPLAY_NAME_MAX,
-      limits.WORKSPACE_NAME_MAX,
+      VALUES.workspace_name.max,
     ]);
   });
 
