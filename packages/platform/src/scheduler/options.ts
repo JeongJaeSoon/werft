@@ -23,9 +23,6 @@ export type TurnYieldSettings = {
   holdSec: number;
 };
 
-/** Workspaces made before `before` are judged only once `ageSec` old. */
-export type WorkspacesKept = { ageSec: number; before: Date };
-
 /**
  * How many times one launch may be rebuilt before the scheduler gives up on
  * it. Three covers a teardown that needed a retry and a create that failed
@@ -331,11 +328,12 @@ export type SchedulerOptions = {
    */
   workspaceGcMinAgeSec?: number;
   /**
-   * The longer age an installation once set, for the workspaces made before
-   * the upgrade that fixed it, read once per reclaim. While a read fails no
+   * The longer age an installation once set, in seconds, for the workspaces
+   * not known to be made under the fixed one (`ManagedWorkspace.ageFixed`),
+   * read once per reclaim; null where none was set. While a read fails no
    * listed workspace is reclaimed.
    */
-  workspacesKept?: Setting<WorkspacesKept | null>;
+  workspaceGcSetAgeSec?: Setting<number | null>;
   /**
    * Shutdown: the pass stops where it would stop on losing its lock, so
    * nothing is reserved or launched after it and the next pass re-observes
@@ -354,7 +352,7 @@ export type ReclaimOptions = Pick<
   | "store"
   | "workspaceTtls"
   | "workspaceGcMinAgeSec"
-  | "workspacesKept"
+  | "workspaceGcSetAgeSec"
 >;
 
 /**

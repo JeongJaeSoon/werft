@@ -114,7 +114,7 @@ function pass(backend: ExecutionBackend): Promise<SchedulerRunSummary> {
     workerIdleSec: () => config.get("worker_idle_sec"),
     workerLimits: config.workerLimits,
     workspaceTtls: config.workspaceTtls,
-    workspacesKept: config.workspacesKept,
+    workspaceGcSetAgeSec: config.workspaceGcSetAgeSec,
   });
 }
 
@@ -183,19 +183,6 @@ describe("a scheduler pass whose saved settings are blocked", () => {
 
     expect(summary.yieldsRequested).toEqual([]);
     expect(summary.yieldsWithdrawn).toEqual([]);
-    expect(summary.settingsUnread).toBe(true);
-    expect(exitCodeFor(summary)).toBe(1);
-  });
-
-  test("an age kept from before the upgrade that cannot be read reclaims nothing, and fails the pass", async () => {
-    const gone = crypto.randomUUID();
-    const volumes = new Map([[`ap-ws-it-${gone}-a1b2c3d4`, gone]]);
-    const removed: string[] = [];
-    await block("workspaces_kept");
-
-    const summary = await pass(daemon(volumes, removed));
-
-    expect(removed).toEqual([]);
     expect(summary.settingsUnread).toBe(true);
     expect(exitCodeFor(summary)).toBe(1);
   });

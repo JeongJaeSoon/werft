@@ -1,9 +1,6 @@
 // The installation settings this release no longer has, for an upgrade to name.
 // The saved rows of those with a fixed value stay, so a rollback finds them.
-import {
-  type SessionArchiving,
-  sessionArchivingOfOld,
-} from "@werft-ai/contracts";
+import type { SessionArchiving } from "@werft-ai/contracts";
 import { DEFAULT_WORKSPACE_GC_MIN_AGE_SEC } from "@werft-ai/contracts/execution";
 import { SEAT_RULES } from "@werft-ai/platform";
 import { INGEST_SIZES } from "../ingest/listener.ts";
@@ -46,13 +43,14 @@ export function retiredSettingsIn(
       ? value
       : null;
   };
-  const archiving = sessionArchivingOfOld(saved);
+  // Read together with the two it was (`savedInstallationConfig`).
+  const archiving = saved.session_archiving as SessionArchiving | undefined;
   return [
     ...Object.entries(FIXED_SETTINGS).flatMap(([setting, now]) =>
       changed(setting, now) ? [{ setting, saved: shown(setting), now }] : [],
     ),
     ...Object.entries(MERGED_SETTINGS).flatMap(([setting, start]) =>
-      archiving !== null && changed(setting, start)
+      archiving !== undefined && changed(setting, start)
         ? [
             {
               setting,

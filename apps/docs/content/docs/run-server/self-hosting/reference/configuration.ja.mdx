@@ -50,7 +50,7 @@ outcome: "入力形式と範囲と反映タイミングを調べる"
 
 ## Web で決めるセッションルール [#웹에서-정하는-실행-한도]
 
-オーナーがコンソールの **ワークスペース設定 > 実行環境 > セッションルール**で決めます。設置全体に一つです。**未使用セッションの削除**の期間は、プライマリーオーナーだけが変えます。保存すると API はすぐに、他の replica とループ役割は `10` 秒以内に、整理の作業は次の実行から従います。カッコ内の大文字の名前は、もう読まない以前の環境変数です。
+オーナーがコンソールの **ワークスペース設定 > 実行環境 > セッションルール**で決めます。ほかの画面で決めるものは、その行に画面を書いています。設置全体に一つです。**未使用セッションの削除**の期間は、プライマリーオーナーだけが変えます。保存すると API はすぐに、他の replica とループ役割は `10` 秒以内に、整理の作業は次の実行から従います。カッコ内の大文字の名前は、もう読まない以前の環境変数です。
 
 | 設定（キー / 旧 env） | 既定値 | 範囲・単位 | 超過・ブロック時の動作 |
 | --- | --- | --- | --- |
@@ -69,13 +69,13 @@ outcome: "入力形式と範囲と反映タイミングを調べる"
 | 記録の移動（`session_archiving` / `SESSION_ARCHIVE_AFTER_DAYS`、`SESSION_ARCHIVE_DRY_RUN`） | `{"mode":"count","after_days":180}` | `mode`: `off`・`count`・`move`、`after_days`: `30`–`3650` 日（`off` にはなし） | `off` は移さない、`count` はその期間動きのないセッションの件数だけを記録、`move` はそのイベントを bucket へ移す（[セッションイベント保管](/run-server/self-hosting/reference/storage#세션-이벤트-보관)） |
 | 保存データの整理: 件数の確認のみ（`CHECKPOINT_GC_DRY_RUN`） | `false` | `true`・`false` | `true` は削除せず対象のみ集計（[checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)） |
 | 状態の修復: 記録のみ（`RECONCILER_DRY_RUN`） | `false` | `true`・`false` | `true` は DB 更新せずログのみ（[セッション復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)） |
-| 終了したセッションの Slack 連携を解除（`SLACK_ROLE_CLOSE_LINKS`） | `true` | `true`・`false` | `true` は自然に終わったセッションのスレッドの接続を切る。人が終了したセッションの接続は、この設定に関係なく切れる |
+| 終了したセッションの Slack 連携を解除（`SLACK_ROLE_CLOSE_LINKS`） | `true` | `true`・`false` | **接続 > Slack** で決める。`true` は自然に終わったセッションのスレッドの接続を切る。人が終了したセッションの接続は、この設定に関係なく切れる |
 | 監査ログのコピー（`audit_export_enabled`） | `false` | `true`・`false` | セッションルールではなく**監査ログ > 記録の保管**で決めます。`true` なら監査行を checkpoint bucket にコピー（[監査記録のコピー](/run-server/self-hosting/reference/storage#감사-기록의-사본)）。object store をオフにした設置ではオンにできません |
 | 未使用セッションの削除（`session_cleanup_after_days`、変更はプライマリオーナーのみ） | `0`（オフ） | `0`（オフ）または `30`–`3650` 日 | `7` 日前通知 → 非表示 → `7` 日後 purge（[未使用セッション整理](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)） |
 | 停止中のセッションの作業スペース保管期間（`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`） | `86400`（`1` 日） | `0`–`315360000` 秒 | 経過後に scheduler が workspace 回収（[ストレージ](/run-server/self-hosting/reference/storage)） |
 | 一時停止中のセッションの作業スペース保管期間（`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`） | `86400`（`1` 日） | `0`–`315360000` 秒 | 復元可能な `paused` セッションの workspace 回収 |
 | 待機中のセッションの作業スペース保管期間（`workspace_detached_ttl_sec`、env なし） | `86400`（`1` 日） | `0`–`315360000` 秒 | worker が離れた開いたセッションのうち、最後のターンまで checkpoint が覆っているものの workspace 回収 |
-| 新しいパッケージ版の待機期間（`PACKAGES_MIN_RELEASE_AGE_DAYS`） | `7` | `0`–`3650` 日 | npm、PyPI、RubyGems、Go、crates.io、Maven Central に適用。未満の版を一覧除外し `403` 拒否（[待たない版](/agents/web-reading#package-wait)を除く）。`0` でも、悪意があると知られている版は拒否し、インストールの記録を残す。GitHub など、ほかの場所からの取得には適用されない |
+| 新しいパッケージ版の待機期間（`PACKAGES_MIN_RELEASE_AGE_DAYS`） | `7` | `0`–`3650` 日 | **実行環境 > 外部サイトへのアクセス**で決める。npm、PyPI、RubyGems、Go、crates.io、Maven Central に適用。未満の版を一覧除外し `403` 拒否（[待たない版](/agents/web-reading#package-wait)を除く）。`0` でも、悪意があると知られている版は拒否し、インストールの記録を残す。GitHub など、ほかの場所からの取得には適用されない |
 | park までの待ち時間（`pending_request_park_after_sec`、API 専用） | `300` | `1`–`604800` 秒 | 未応答ターンを park してスロット返却 |
 | park 後の有効期間（`parked_request_ttl_sec`、API 専用） | `604800`（`7` 日） | `1`–`604800` 秒 | 期限切れで要求終了、セッションは `paused` 維持 |
 | Slack イベント全体（`slack_events_global_per_minute`、API 専用） | `1000` | `1`–`100000`/分 | `429 RATE_LIMITED` + `Retry-After` |
@@ -83,8 +83,8 @@ outcome: "入力形式と範囲と反映タイミングを調べる"
 | Slack イベントのボット（`slack_events_bot_per_minute`、API 専用） | `120` | `1`–`100000`/分 | `429 RATE_LIMITED` + `Retry-After` |
 | タスク提案が開いている時間（`task_proposal_open_sec`、API 専用） | `86400`（`1` 日） | `60`–`2592000` 秒 | 期限切れで `expired` 化し開始ボタン削除 |
 | pass ごとに閉じるタスク提案（`task_proposals_closed_per_pass`、API 専用） | `50` | `1`–`10000` 件 | 残りは次の `10` 秒 pass で終了 |
-| パッケージファイルの追加アドレス（`packages_redirect_hosts`） | 空一覧 | `host:port` `0`–`256` 件 | 一覧外・プライベート redirect と Git LFS は `502` |
-| チャンネル公開設定の確認間隔（`slack_channel_kind_check_interval_hours`） | `1` | `1`–`168` 時間 | この間隔ごとに（04:00 UTC から数える）、セッションのあるチャンネルが公開か非公開かを Slack にもう一度問い合わせ、セッションを合わせる。Slack が答えないチャンネルの公開範囲は広げない |
+| パッケージファイルの追加アドレス（`packages_redirect_hosts`） | 空一覧 | `host:port` `0`–`256` 件 | **実行環境 > 外部サイトへのアクセス**で決める。一覧外・プライベート redirect と Git LFS は `502` |
+| チャンネル公開設定の確認間隔（`slack_channel_kind_check_interval_hours`） | `1` | `1`–`168` 時間 | **接続 > Slack** の**詳細設定**で決める。この間隔ごとに（04:00 UTC から数える）、セッションのあるチャンネルが公開か非公開かを Slack にもう一度問い合わせ、セッションを合わせる。Slack が答えないチャンネルの公開範囲は広げない |
 
 - **1 ターンは 60 分まで**: 過ぎると次のツールの手前で `interrupted(ran_long)` として止まり、新しい `queued` ターンが続けます。この時間は変えられません。
 - **動いている worker に反映される時点**: モデルリクエストの再試行回数を変えると、待機中の worker はすぐに、実行中の worker は今のターンが終わってから入れ替わります。アイドルタイムアウトは新しく起動する worker から、無応答のタイムアウトは次のターンから適用されます。
@@ -149,7 +149,7 @@ Werft が自分で遮断するのは、自身の構成要素のアドレスだ�
 | `EGRESS_BODY_ROOM_OTHER_MIB` | メモリ比計算 | `egressProxy.extraEnv` | その他 credential route バッファ（MiB、`32` 未満で警告） |
 | `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | chart 空一覧（Compose はローカルの偽サーバー） | `config.egress.credentialPrivateAllowlist`（api のみ） | 記載された `host:port` の接続・リポジトリ・MCP サーバーのうち network が空のものを、API が起動時にプライベートとして残す。プライベートアドレスの接続・リポジトリを使う間は残す。`EGRESS_CREDENTIAL_ALLOWLIST` にもある項目はプライベートとして残さない。どちらの変数もアドレスは開かない |
 | `EGRESS_PRIVATE_DENY_HOSTS` | 空一覧 | `config.egress.privateDenyHosts` | 内部網接続で常に遮断する host・IP（ポート禁止） |
-| `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` | 空一覧 | `config.egress.packagesRedirectAllowlist` | 未使用（削除対象；セッションルール `packages_redirect_hosts` を使用） |
+| `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` | 空一覧 | `config.egress.packagesRedirectAllowlist` | 未使用（削除対象；**実行環境 > 外部サイトへのアクセス**の `packages_redirect_hosts` を使用） |
 | `INTERNAL_API_PORT` | `3200` | なし | worker・応答サーバー向け `/internal` ポート |
 | `EGRESS_AUTHORIZER_HOST` | `0.0.0.0` | なし | API authorizer listener アドレス |
 | `EGRESS_AUTHORIZER_PORT` | Compose・chart `3100` | 自動生成 | API authorizer ポート（トークンと対で必須） |

@@ -205,6 +205,11 @@ export const updateInstallationConfigRequestSchema = z
       .meta({
         description: `Sent with \`packages_redirect_hosts\`. ${EXPECTED}`,
       }),
+    expected_session_archiving: rule("session_archiving")
+      .optional()
+      .meta({
+        description: `Sent with \`session_archiving\`. ${EXPECTED}`,
+      }),
   })
   .strict();
 

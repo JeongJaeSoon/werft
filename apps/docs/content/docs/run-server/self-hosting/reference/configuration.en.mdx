@@ -50,7 +50,7 @@ A variable you leave unset takes its default. With an invalid value or an empty 
 
 ## Session rules in the web console [#웹에서-정하는-실행-한도]
 
-An owner sets these in the console under **Workspace settings > Runtime > Session rules**. There is one set for the whole installation. Only the primary owner changes the period of **Delete unused sessions**. After saving, the API follows at once, other replicas and loop roles within `10`s, and cleanup jobs from their next run. Uppercase names in parentheses are old environment variables that are no longer read.
+An owner sets these in the console under **Workspace settings > Runtime > Session rules**. A row set on another screen names that screen. There is one set for the whole installation. Only the primary owner changes the period of **Delete unused sessions**. After saving, the API follows at once, other replicas and loop roles within `10`s, and cleanup jobs from their next run. Uppercase names in parentheses are old environment variables that are no longer read.
 
 | Setting (key / legacy env) | Default | Range / unit | When exceeded or blocked |
 | --- | --- | --- | --- |
@@ -69,13 +69,13 @@ An owner sets these in the console under **Workspace settings > Runtime > Sessio
 | Record archiving (`session_archiving` / `SESSION_ARCHIVE_AFTER_DAYS`, `SESSION_ARCHIVE_DRY_RUN`) | `{"mode":"count","after_days":180}` | `mode`: `off`, `count`, `move`; `after_days`: `30`–`3650` days (not with `off`) | `off` moves nothing, `count` logs how many sessions have been idle that long, `move` moves their events to the bucket ([Session event archive](/run-server/self-hosting/reference/storage#세션-이벤트-보관)) |
 | Saved copy cleanup: count only (`CHECKPOINT_GC_DRY_RUN`) | `false` | `true`, `false` | `true` counts without deleting ([Checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)) |
 | State repair: log only (`RECONCILER_DRY_RUN`) | `false` | `true`, `false` | `true` logs actions without DB writes ([Session recovery](/run-server/self-hosting/recover#1-멈춘-세션-복구)) |
-| Unlink ended sessions from Slack (`SLACK_ROLE_CLOSE_LINKS`) | `true` | `true`, `false` | `true` unlinks the threads of sessions that ended on their own. A session a person ended is unlinked whatever this is set to |
+| Unlink ended sessions from Slack (`SLACK_ROLE_CLOSE_LINKS`) | `true` | `true`, `false` | Set under **Connections > Slack**. `true` unlinks the threads of sessions that ended on their own. A session a person ended is unlinked whatever this is set to |
 | Audit log copy (`audit_export_enabled`) | `false` | `true`, `false` | Set under **Audit log > Record keeping**, not in the session rules. `true` copies audit rows to the checkpoint bucket ([Copy of the audit log](/run-server/self-hosting/reference/storage#감사-기록의-사본)). Cannot be turned on with the object store off |
 | Delete unused sessions (`session_cleanup_after_days`, only the primary owner changes it) | `0` (off) | `0` (off) or `30`–`3650` days | Notifies `7`d early → hides → purges `7`d later ([Unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)) |
 | Workspace retention: stopped sessions (`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`) | `86400` (`1`d) | `0`–`315360000`s | Scheduler reclaims workspace after expiry ([Storage](/run-server/self-hosting/reference/storage)) |
 | Workspace retention: paused sessions (`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`) | `86400` (`1`d) | `0`–`315360000`s | Reclaims restorable `paused` session workspace |
 | Workspace retention: idle sessions (`workspace_detached_ttl_sec`, no env) | `86400` (`1`d) | `0`–`315360000`s | Reclaims the workspace of an open session whose worker left, if its checkpoint covers its last turn |
-| New package version delay (`PACKAGES_MIN_RELEASE_AGE_DAYS`) | `7` | `0`–`3650` days | Applies to npm, PyPI, RubyGems, Go, crates.io and Maven Central. Hides newer versions and denies downloads with `403` (except [versions that do not wait](/agents/web-reading#package-wait)). Even at `0`, versions known to be malicious are refused and installs are recorded. Does not apply to downloads from anywhere else, such as GitHub |
+| New package version delay (`PACKAGES_MIN_RELEASE_AGE_DAYS`) | `7` | `0`–`3650` days | Set under **Runtime > Website access**. Applies to npm, PyPI, RubyGems, Go, crates.io and Maven Central. Hides newer versions and denies downloads with `403` (except [versions that do not wait](/agents/web-reading#package-wait)). Even at `0`, versions known to be malicious are refused and installs are recorded. Does not apply to downloads from anywhere else, such as GitHub |
 | Park wait (`pending_request_park_after_sec`, API only) | `300` | `1`–`604800`s | Parks unanswered turn and releases slot |
 | Parked lifetime (`parked_request_ttl_sec`, API only) | `604800` (`7`d) | `1`–`604800`s | Expires parked request, leaving session `paused` |
 | Slack events, all (`slack_events_global_per_minute`, API only) | `1000` | `1`–`100000`/min | `429 RATE_LIMITED` + `Retry-After` |
@@ -83,8 +83,8 @@ An owner sets these in the console under **Workspace settings > Runtime > Sessio
 | Slack events, bots (`slack_events_bot_per_minute`, API only) | `120` | `1`–`100000`/min | `429 RATE_LIMITED` + `Retry-After` |
 | Task proposal open time (`task_proposal_open_sec`, API only) | `86400` (`1`d) | `60`–`2592000`s | Marks proposal `expired` and removes Start button |
 | Task proposals closed per pass (`task_proposals_closed_per_pass`, API only) | `50` | `1`–`10000` | Remaining expired proposals close on next `10`s pass |
-| Extra package file addresses (`packages_redirect_hosts`) | Empty list | `0`–`256` `host:port` entries | Off-list or private redirects and Git LFS return `502` |
-| Channel privacy check interval (`slack_channel_kind_check_interval_hours`) | `1` | `1`–`168` hours | This far apart, counted from 04:00 UTC, asks Slack again whether each channel with sessions is public or private and matches the sessions to it. A channel Slack does not answer for is never widened |
+| Extra package file addresses (`packages_redirect_hosts`) | Empty list | `0`–`256` `host:port` entries | Set under **Runtime > Website access**. Off-list or private redirects and Git LFS return `502` |
+| Channel privacy check interval (`slack_channel_kind_check_interval_hours`) | `1` | `1`–`168` hours | Set under **Connections > Slack**, in **Advanced**. This far apart, counted from 04:00 UTC, asks Slack again whether each channel with sessions is public or private and matches the sessions to it. A channel Slack does not answer for is never widened |
 
 - **A turn lasts up to 60 minutes**: past that it stops before its next tool as `interrupted(ran_long)`, and a new `queued` turn carries on. This time cannot be changed.
 - **When running workers follow a change**: after you change model request retries, idle workers are replaced at once and busy ones after their current turn. The idle timeout applies to workers started from then on, and the no-response timeout from the next turn.
@@ -149,7 +149,7 @@ A value in a list variable replaces the whole default; it is not added to it. Ma
 | `EGRESS_BODY_ROOM_OTHER_MIB` | Derived from memory | `egressProxy.extraEnv` | Other credential route buffer (MiB; warns `< 32`) |
 | `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | Chart empty (local fake servers in Compose) | `config.egress.credentialPrivateAllowlist` (api only) | At start, the API keeps as private the connections, repositories and MCP servers at a listed `host:port` whose network is empty. Keep it while you use connections or repositories on private addresses. An entry that `EGRESS_CREDENTIAL_ALLOWLIST` also has is not kept as private. Neither variable opens an address |
 | `EGRESS_PRIVATE_DENY_HOSTS` | Empty list | `config.egress.privateDenyHosts` | Hosts/IPs always blocked for private connections (no ports) |
-| `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` | Empty list | `config.egress.packagesRedirectAllowlist` | Unused (remove; use the session rule `packages_redirect_hosts`) |
+| `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` | Empty list | `config.egress.packagesRedirectAllowlist` | Unused (remove; use `packages_redirect_hosts` under **Runtime > Website access**) |
 | `INTERNAL_API_PORT` | `3200` | None | `/internal` listener port for workers and response server |
 | `EGRESS_AUTHORIZER_HOST` | `0.0.0.0` | None | API authorizer listener address |
 | `EGRESS_AUTHORIZER_PORT` | Compose/chart `3100` | Auto-generated | API authorizer port (paired with token) |

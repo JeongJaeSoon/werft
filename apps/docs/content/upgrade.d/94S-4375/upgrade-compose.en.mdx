@@ -30,11 +30,11 @@ ORDER BY key;
 ```
 
 - **If you kept the trace limits low**, after the upgrade one request may be 4 MiB and each worker may send 32 MiB a minute. First check that the server collecting your traces can take that much.
-- **If you protected workspaces for longer than 1 hour**, the workspaces made before the upgrade are still kept for the time you set. Those made after it get 1 hour. To keep sessions' workspaces longer, use the retention settings left in the session rules, such as **Workspace retention: stopped sessions**.
+- **If you protected workspaces for longer than 1 hour**, the workspaces an older release made, also while you were rolled back, are still kept for the time you set. Those this release makes get 1 hour. To keep sessions' workspaces longer, use the retention settings left in the session rules, such as **Workspace retention: stopped sessions**.
 - `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC` is no longer read. The upgrade goes through with it set, so just remove it.
 
 **Record archiving** is now one setting, `session_archiving`, in place of `session_archive_after_days` and `session_archive_dry_run`. Migrate carries the saved values over: 0 days becomes "Not moved", counting becomes "Count only", and moving becomes "Move". A program that reads or writes the two through the API has to use the new name.
 
 Settings files you exported before can still be imported. The removed settings are not taken, and the import names them.
 
-**If you roll back to `vPREVIOUS`**, the nine run on the values saved before. Record archiving goes back to its defaults (180 days, count only), so set it again in the console if it was moving records. Those values are carried over when you upgrade again.
+**If you roll back to `vPREVIOUS`**, the nine run on the values saved before. Record archiving runs on its defaults (180 days, count only) while you are rolled back. When you upgrade again, the value you had chosen goes on as it was: if it was "Move", records start moving again. If you saved the days or whether to move in the older release meanwhile, what you saved there is used.

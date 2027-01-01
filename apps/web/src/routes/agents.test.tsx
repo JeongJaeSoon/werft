@@ -8,6 +8,7 @@ import {
   refusalNote,
   rowDetails,
   setupUser,
+  setViewport,
 } from "@werft-ai/ui/test-support/dom";
 import { permissionReason } from "../auth/guard.tsx";
 import type { Locale } from "../i18n/i18n.tsx";
@@ -4101,6 +4102,31 @@ describe("에이전트 상세", () => {
     const basics = document.getElementById("set-basic") as HTMLElement;
     expect(within(basics).getByText(DESCRIPTION)).toBeDefined();
   });
+
+  test.each([
+    [DESCRIPTION, DESCRIPTION],
+    ["", "없음"],
+  ])(
+    "휴대폰의 설명 줄은 적은 설명을, 없으면 '없음'을 값으로 보인다: %p",
+    async (description, shown) => {
+      setViewport({ width: 390, height: 844 });
+      try {
+        const server = agentServer();
+        const detail = server.detail();
+        renderAt(GENERAL, {
+          ...meOk,
+          ...server.routes,
+          [`GET /v1/agents/${AGENT_ID}`]: () =>
+            json(200, { ...detail, agent: { ...detail.agent, description } }),
+        });
+        expect(
+          await screen.findByRole("button", { name: `설명 ${shown}` }),
+        ).toBeDefined();
+      } finally {
+        setViewport({ width: 1440, height: 900 });
+      }
+    },
+  );
 
   test("거절된 이름은 창에 남아 까닭을 보이고, 빈 이름과 바꾸지 않은 이름은 보내지 않는다", async () => {
     const server = agentServer();

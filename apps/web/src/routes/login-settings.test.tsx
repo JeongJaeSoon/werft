@@ -10,6 +10,7 @@ import {
 } from "@werft-ai/contracts";
 import { formatTimestamp } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { translate } from "../i18n/i18n.tsx";
 import { apiError, coAdminMe, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import {
@@ -101,6 +102,15 @@ const closeButton = async () =>
   });
 const closedDialog = () =>
   waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+
+test.each(
+  (["ko", "en", "ja"] as const).map((locale) => [
+    locale,
+    translate(locale, "loginProviders.primaryOwnerOnly"),
+  ]),
+)("the page's note on who may change it ends as a sentence: %s", (_, note) => {
+  expect(note).toMatch(/[.。]$/);
+});
 
 describe("비밀번호 로그인 설정", () => {
   test("프라이머리 오너가 아닌 owner는 읽기만 하고 바꾸는 버튼은 잠긴다", async () => {

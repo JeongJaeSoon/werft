@@ -314,7 +314,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.noOrigin":
     "The console's public address (CONSOLE_ORIGIN) is not set, so no sign-in service can be made. Ask the operator to set it.",
   "loginProviders.primaryOwnerOnly":
-    "Only the primary owner can change who needs an invitation, sign-in services and password login",
+    "Only the primary owner can change who needs an invitation, sign-in services and password login.",
   "loginProviders.join.section": "Joining",
   "loginProviders.join.title": "Invited people only",
   "loginProviders.join.does.invited": "Existing members sign in as before.",
@@ -621,7 +621,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.noOrigin":
     "コンソールの公開アドレス（CONSOLE_ORIGIN）が設定されていないため、ログインサービスを作成できません。運用者に設定を依頼してください。",
   "loginProviders.primaryOwnerOnly":
-    "招待された人のみにする設定、ログインサービス、パスワードログインは、プライマリーオーナーのみ変更できます",
+    "招待された人のみにする設定、ログインサービス、パスワードログインは、プライマリーオーナーのみ変更できます。",
   "loginProviders.join.section": "参加方法",
   "loginProviders.join.title": "招待された人のみ",
   "loginProviders.join.does.invited":

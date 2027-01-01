@@ -11,7 +11,6 @@ import {
   type Database,
   type InstallationConfigStore,
 } from "@werft-ai/db";
-import { WORKSPACES_KEPT_KEY } from "@werft-ai/db/retired-config";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   CATALOG_REFRESH_MS,
@@ -25,15 +24,8 @@ import {
   TURN_TIME_SECONDS,
   type TurnYieldSettings,
   type WorkerLimits,
-  type WorkspacesKept,
   type WorkspaceTtls,
 } from "@werft-ai/platform";
-import { z } from "zod";
-
-const workspacesKeptSchema = z.object({
-  age_sec: z.number(),
-  before: z.coerce.date(),
-});
 
 /** Every role reads on the same clock, so a save reaches them all alike. */
 export const INSTALLATION_CONFIG_TIMING = {
@@ -285,15 +277,13 @@ export function createInstallationConfigSource(options: {
       };
     },
 
-    /** The longer workspace GC age migrate kept for what was made before it. */
-    async workspacesKept(): Promise<WorkspacesKept | null> {
-      const row = (await saved())[WORKSPACES_KEPT_KEY];
-      if (row === undefined) return null;
-      const kept = workspacesKeptSchema.safeParse(row);
-      if (!kept.success) {
-        throw new InstallationConfigUnavailableError(WORKSPACES_KEPT_KEY);
-      }
-      return { ageSec: kept.data.age_sec, before: kept.data.before };
+    /**
+     * The workspace GC age saved while it was a setting, for what was made
+     * then; null where none was, or none that can be read.
+     */
+    async workspaceGcSetAgeSec(): Promise<number | null> {
+      const age = (await saved()).workspace_gc_min_age_sec;
+      return typeof age === "number" ? age : null;
     },
 
     /** What the gateway hands a worker about its workspace, each its own read. */

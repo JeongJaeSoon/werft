@@ -371,6 +371,8 @@ describe("성과 규칙", () => {
     expect(select.textContent).toBe("연결 없음luna-a");
     // What that costs is beside it, before anything is pressed.
     expect(select.closest("li")?.textContent).toContain("AI 규칙은 판정 안 함");
+    // Where the conversation goes is behind [자세히], so the row is marked.
+    within(select.closest("li") as HTMLElement).getByText("경고");
     const card = section("AI 판정 설정");
     await waitFor(() =>
       expect(card?.textContent).toContain(

@@ -1111,6 +1111,7 @@ describe("workspaces", () => {
     await backend.ensureExecution(intent);
     const [workspace] = await backend.listWorkspaces();
     expect(workspace).toMatchObject({
+      ageFixed: true,
       id: workspaceClaimNameFor(intent.sessionId, CLAIM_NAMING),
       sessionId: intent.sessionId,
     });

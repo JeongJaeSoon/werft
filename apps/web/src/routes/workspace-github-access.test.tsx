@@ -88,6 +88,7 @@ const refusal = (status: number, code: string) =>
 
 const featureSwitch = (name: string) =>
   screen.findByRole("switch", { name: new RegExp(`^${name}`) });
+const rowNamed = (control: HTMLElement) => control.closest("li") as HTMLElement;
 const checked = (element: HTMLElement) =>
   element.getAttribute("aria-checked") === "true";
 
@@ -106,6 +107,12 @@ describe("GitHub 연결 › 기능", () => {
     expect(
       edits.compareDocumentPosition(runs) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    // Marked before anything is opened; the others have nothing to warn of.
+    expect(
+      [edits, runs, await featureSwitch("PR 병합")].map(
+        (one) => within(rowNamed(one)).queryByText("경고") !== null,
+      ),
+    ).toEqual([true, true, false]);
     expect(screen.queryByRole("switch", { name: /^Checks/ }) === null).toBe(
       true,
     );

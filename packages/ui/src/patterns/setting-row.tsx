@@ -92,6 +92,11 @@ export type SettingRowProps = {
   readonly badge?: ReactNode | undefined;
   /** One sentence. What narrows the value's meaning comes first. */
   readonly description?: ReactNode | undefined;
+  /**
+   * The description is the value itself, as long as its writer made it: a
+   * phone shows its start where a value stands.
+   */
+  readonly describesValue?: boolean | undefined;
   /** Short facts after the description, on its line: a time, a count. */
   readonly meta?: ReactNode | undefined;
   /** Only in the row's window: a notice, a link to the docs, longer words. */
@@ -565,10 +570,11 @@ function PhoneRow({
   id,
   title,
   badge,
-  description,
+  description: line2,
+  describesValue = false,
   meta,
   details,
-  status,
+  status: state,
   warning,
   locked,
   actions,
@@ -576,6 +582,9 @@ function PhoneRow({
   danger = false,
   ...rest
 }: SettingRowProps): JSX.Element {
+  const asValue = describesValue && there(line2);
+  const description = asValue ? undefined : line2;
+  const status = asValue ? line2 : state;
   const ids = useId();
   const labels = useContext(Labels);
   const opener = useRef<HTMLButtonElement>(null);
@@ -618,13 +627,7 @@ function PhoneRow({
       ? choice?.options.find((one) => one.value === choice.value)
       : undefined;
   const value = picked ?? chosen?.label;
-  const words =
-    there(value) || warning ? (
-      <>
-        {value}
-        {warning && there(value) ? ` (${warning})` : warning}
-      </>
-    ) : undefined;
+  const words = there(value) || warning;
   const over = {
     "data-slot": "setting-row-press",
     "aria-labelledby": `${ids}-title ${ids}-value`,
@@ -677,14 +680,32 @@ function PhoneRow({
         className={cn(
           LINE,
           "flex shrink-9999 items-center justify-end gap-1",
-          words && "min-w-16",
+          words && !warning && "min-w-16",
         )}
       >
         <ValueMarks locked={locked} warning={warning} />
         {chosen?.mark}
-        {words ? (
+        {warning ? (
+          // The warning is whole however long the name is: only what stands
+          // before it gives way.
+          <span
+            className={cn(
+              "grid whitespace-nowrap text-right",
+              there(value) && "grid-cols-[minmax(1.5rem,auto)_auto] gap-x-1",
+            )}
+          >
+            {there(value) ? (
+              <span ref={line} lang={chosen?.lang} className="truncate">
+                {value}
+              </span>
+            ) : null}
+            <span data-slot="setting-row-warning">
+              {there(value) ? ` (${warning})` : warning}
+            </span>
+          </span>
+        ) : words ? (
           <span ref={line} lang={chosen?.lang} className="min-w-0 truncate">
-            {words}
+            {value}
           </span>
         ) : null}
       </span>
@@ -713,7 +734,12 @@ function PhoneRow({
           description={description}
           // The choices there name it whole themselves.
           value={
-            cut && (!choice || warning || there(locked)) ? words : undefined
+            cut && (!choice || warning || there(locked)) ? (
+              <>
+                {value}
+                {warning ? ` (${warning})` : null}
+              </>
+            ) : undefined
           }
           meta={meta}
           details={details}

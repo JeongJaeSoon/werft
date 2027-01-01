@@ -62,6 +62,29 @@ export function sessionArchivingOfOld(
   };
 }
 
+/**
+ * `session_archiving` once `later`, what was saved under the two old ids after
+ * it, is taken: only what was saved there changes, and what cannot be read
+ * changes nothing. Days alone never make a move come sooner.
+ */
+export function sessionArchivingChangedBy(
+  current: SessionArchiving,
+  later: Readonly<Record<string, unknown>>,
+): SessionArchiving {
+  const [daysKey, dryRunKey] = OLD_SESSION_ARCHIVING_KEYS;
+  if (later[daysKey] === 0) return { mode: "off" };
+  const read = sessionArchiveAfterDaysSchema.safeParse(later[daysKey]);
+  if (daysKey in later && !read.success) return current;
+  const before = current.mode === "off" ? undefined : current.after_days;
+  const days = read.data ?? before;
+  if (days === undefined) return current;
+  if (typeof later[dryRunKey] === "boolean")
+    return { mode: later[dryRunKey] ? "count" : "move", after_days: days };
+  return current.mode === "move"
+    ? { mode: "move", after_days: Math.max(days, current.after_days) }
+    : { mode: "count", after_days: days };
+}
+
 export const CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT = 10 * 1024 ** 3;
 
 /** One owner's share of the execution slots, in percent. */

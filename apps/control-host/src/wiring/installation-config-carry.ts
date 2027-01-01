@@ -12,7 +12,6 @@ import {
   snapshotCarryBeforeMigrate,
 } from "@werft-ai/db";
 import {
-  keepWorkspaceGcAge,
   mergeSessionArchiving,
   savedInstallationConfig,
 } from "@werft-ai/db/retired-config";
@@ -60,7 +59,6 @@ export async function migrateStep(
     );
   }
   await requireSnapshotCarry(() => markSnapshotCarry(db));
-  await keepWorkspaceGcAge(db);
   await mergeSessionArchiving(db);
   return removedSettingsIn(env);
 }

@@ -383,6 +383,52 @@ describe("휴대폰", () => {
     ).not.toContain("Off");
   });
 
+  test("경고는 줄어들지 않고, 그 앞의 값만 줄어든다", () => {
+    const { container } = render(
+      list(
+        <>
+          <SettingRow
+            title="접속"
+            description="설명"
+            status="차단"
+            warning="셸 제외"
+          />
+          <SettingRow title="기간" warning="쓸 수 없는 값" />
+        </>,
+      ),
+    );
+    expect(
+      [...container.querySelectorAll("[data-slot=setting-row-warning]")].map(
+        (one) => [one.textContent, one.closest(".truncate")],
+      ),
+    ).toEqual([
+      [" (셸 제외)", null],
+      ["쓸 수 없는 값", null],
+    ]);
+    expect(screen.getByText("차단").className).toContain("truncate");
+    expect(
+      screen.getByRole("button", { name: "접속 차단 (셸 제외)" }),
+    ).toBeTruthy();
+  });
+
+  test("설명이 곧 값이면 값의 자리에 보이고, 없으면 상태가 선다", () => {
+    const row = (description: string | undefined) =>
+      list(
+        <SettingRow
+          title="설명"
+          description={description}
+          describesValue
+          status={description ? undefined : "없음"}
+        />,
+      );
+    const { container, rerender } = render(row("고객 문의를 분류합니다."));
+    const value = () =>
+      container.querySelector("[data-slot=setting-row-value]")?.textContent;
+    expect(value()).toBe("고객 문의를 분류합니다.");
+    rerender(row(undefined));
+    expect(value()).toBe("없음");
+  });
+
   test("할 말이 이름뿐이면 버튼의 일로 바로 가고, 더 있으면 창이 먼저다", async () => {
     const user = await setupUser();
     const pressed: string[] = [];

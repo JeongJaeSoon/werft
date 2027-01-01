@@ -250,6 +250,7 @@ export function AgentBasics({ detail, manages }: SettingsProps) {
             title={labels.description}
             // As long as its writer made it: read where there is room.
             description={agent.description || undefined}
+            describesValue={true}
             status={agent.description ? undefined : t("agent.panel.none")}
             locked={withheld}
             actions={change("description")}

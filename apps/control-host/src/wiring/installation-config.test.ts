@@ -367,26 +367,18 @@ describe("createInstallationConfigSource", () => {
     });
   });
 
-  test("the age kept for older workspaces is none, the row migrate wrote, or refused while it cannot be read", async () => {
+  test("the age older workspaces are kept for is the one saved while it was a setting, and none where that is no number", async () => {
     const memory = memoryStore();
     const { source, advance } = sourceOver(memory);
-    expect(await source.workspacesKept()).toBeNull();
-    memory.saved.workspaces_kept = {
-      age_sec: 86_400,
-      before: "2027-01-01T00:00:00+00:00",
-    };
-    advance(10_000);
-    expect(await source.workspacesKept()).toEqual({
-      ageSec: 86_400,
-      before: new Date("2027-01-01T00:00:00Z"),
-    });
-    memory.saved.workspaces_kept = { age_sec: 86_400 };
-    advance(10_000);
-    const refused = await source.workspacesKept().catch((error) => error);
-    expect(refused).toBeInstanceOf(InstallationConfigUnavailableError);
-    expect((refused as InstallationConfigUnavailableError).key).toBe(
-      "workspaces_kept",
-    );
+    for (const [saved, age] of [
+      [undefined, null],
+      [86_400, 86_400],
+      [{ refused_env: "AGE" }, null],
+    ] as const) {
+      if (saved !== undefined) memory.saved.workspace_gc_min_age_sec = saved;
+      advance(10_000);
+      expect(await source.workspaceGcSetAgeSec()).toBe(age);
+    }
   });
 
   test("a saved value that breaks the key's rule blocks the key instead of running on the default", async () => {
@@ -569,10 +561,6 @@ describe("installationConfigOf, a pass's own source", () => {
       for (const key of Object.keys(FIXED_SETTINGS)) {
         await store.importValue(key, 1);
       }
-      await store.importValue("workspaces_kept", {
-        age_sec: 86_400,
-        before: "2027-01-01T00:00:00+00:00",
-      });
       await store.importValue("worker_idle_sec", 300);
       const source = installationConfigOf(db, { warn: () => {} });
       await source.started;
@@ -671,7 +659,7 @@ describe("migrateStep", () => {
         mode: "count",
         after_days: 90,
       });
-      expect(await source.workspacesKept()).toMatchObject({ ageSec: 86_400 });
+      expect(await source.workspaceGcSetAgeSec()).toBe(86_400);
     } finally {
       await client.close();
     }

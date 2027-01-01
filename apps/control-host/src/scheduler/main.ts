@@ -59,7 +59,7 @@ export async function main(
       const installationConfig = installationConfigOf(db, logger);
       const reclaimBy = {
         workspaceTtls: installationConfig.workspaceTtls,
-        workspacesKept: installationConfig.workspacesKept,
+        workspaceGcSetAgeSec: installationConfig.workspaceGcSetAgeSec,
         ...(options.workspaceGcMinAgeSec === undefined
           ? {}
           : { workspaceGcMinAgeSec: options.workspaceGcMinAgeSec }),

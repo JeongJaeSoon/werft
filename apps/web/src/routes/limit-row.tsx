@@ -78,7 +78,7 @@ type Save = UseMutationResult<
   ApiError,
   {
     readonly value: unknown;
-    /** What a list was changed from; a single value needs none. */
+    /** What several values were changed from; a single one needs none. */
     readonly seen?: unknown;
   }
 >;
@@ -105,7 +105,10 @@ export function useNumberText() {
         currencyDisplay: "narrowSymbol",
       }).format(count);
     const text = new Intl.NumberFormat(locale, number).format(count);
-    return unit === "ratio" ? text : t(`limits.unit.${unit}`, { value: text });
+    if (unit === "ratio") return text;
+    return unit === "day" && count === 1
+      ? t("limits.unit.oneDay", { value: text })
+      : t(`limits.unit.${unit}`, { value: text });
   };
 }
 
@@ -166,8 +169,8 @@ function useSaveLimit(id: LimitId): Save {
         client.PATCH("/v1/installation-config", {
           body: {
             [id]: value,
-            ...(id === "packages_redirect_hosts"
-              ? { expected_packages_redirect_hosts: seen as string[] }
+            ...(id === "packages_redirect_hosts" || id === "session_archiving"
+              ? { [`expected_${id}`]: seen }
               : {}),
           },
         }),
@@ -578,8 +581,11 @@ function LimitDialog({
               }}
             />
           ) : readAgain ? (
-            // Only the hosts are sent with what they were changed from.
-            <SavedNow value={(seen as string[]).join(", ")} />
+            <SavedNow
+              value={
+                Array.isArray(seen) ? seen.join(", ") : valueText(id, seen)
+              }
+            />
           ) : null}
         </div>
       </FormDialog>

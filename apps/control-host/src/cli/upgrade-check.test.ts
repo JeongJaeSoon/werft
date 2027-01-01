@@ -86,6 +86,7 @@ describe("runUpgradeCheck", () => {
       trace_ingest_bytes_per_minute: 1_048_576,
       workspace_gc_min_age_sec: 3600,
       session_archive_dry_run: false,
+      session_archiving: { mode: "move", after_days: 180 },
       worker_idle_sec: 300,
     }));
     expect(code).toBe(0);

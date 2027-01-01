@@ -11,7 +11,6 @@ import {
   type ReclaimOptions,
   type SchedulerLogger,
   type SchedulerRunSummary,
-  type WorkspacesKept,
 } from "./options.ts";
 import type {
   ManagedWorkspace,
@@ -69,20 +68,20 @@ async function workspaceTtlsOf(
 
 /**
  * Whether a listed workspace is old enough for this reclaim to judge; null
- * while the longer age kept from before cannot be read, and then no listed
- * workspace is reclaimed and the pass fails.
+ * while the age once set cannot be read, and then no listed workspace is
+ * reclaimed and the pass fails.
  */
 async function oldEnoughOf(
   options: Pick<
     ReclaimOptions,
-    "logger" | "workspaceGcMinAgeSec" | "workspacesKept"
+    "logger" | "workspaceGcMinAgeSec" | "workspaceGcSetAgeSec"
   >,
-): Promise<((createdAt: Date) => boolean) | null> {
+): Promise<((workspace: ManagedWorkspace) => boolean) | null> {
   const minAgeSec =
     options.workspaceGcMinAgeSec ?? DEFAULT_WORKSPACE_GC_MIN_AGE_SEC;
-  let kept: WorkspacesKept | null;
+  let setAgeSec: number;
   try {
-    kept = await readSetting(options.workspacesKept ?? null);
+    setAgeSec = (await readSetting(options.workspaceGcSetAgeSec ?? null)) ?? 0;
   } catch (error) {
     if (!(error instanceof InstallationConfigUnavailableError)) throw error;
     options.logger.warn(
@@ -92,11 +91,8 @@ async function oldEnoughOf(
     return null;
   }
   const now = Date.now();
-  return (createdAt) => {
-    const ageSec =
-      kept !== null && createdAt < kept.before
-        ? Math.max(minAgeSec, kept.ageSec)
-        : minAgeSec;
+  return ({ ageFixed, createdAt }) => {
+    const ageSec = ageFixed ? minAgeSec : Math.max(minAgeSec, setAgeSec);
     return createdAt.getTime() <= now - ageSec * 1_000;
   };
 }
@@ -159,7 +155,7 @@ export async function collectWorkspaces(
   try {
     const listed = await listWorkspaces.call(backend);
     summary.workspacesScanned = listed.length;
-    workspaces = listed.filter((workspace) => oldEnough(workspace.createdAt));
+    workspaces = listed.filter(oldEnough);
   } catch (error) {
     summary.workspaceScanFailed = true;
     logger.error("Listing workspaces for reclaim failed; none reclaimed", {

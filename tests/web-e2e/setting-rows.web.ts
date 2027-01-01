@@ -311,6 +311,16 @@ const look = (page: Page) =>
         if (Math.max(...middles) - Math.min(...middles) > 10)
           bad("the value is on two lines");
       }
+      // What warns of the value is whole, however long the name is.
+      const state = row.querySelector("[data-slot=setting-row-warning]");
+      if (
+        phone &&
+        state &&
+        (cut(state) ||
+          state.getBoundingClientRect().right >
+            (words as Element).getBoundingClientRect().right + 0.5)
+      )
+        bad("the warning is cut");
       if (
         phone &&
         words &&

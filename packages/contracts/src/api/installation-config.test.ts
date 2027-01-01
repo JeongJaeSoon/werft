@@ -5,6 +5,7 @@ import {
   INSTALLATION_CONFIG_KEYS,
   type InstallationConfigKey,
   installationConfigRemovedEnvOf,
+  sessionArchivingChangedBy,
   sessionArchivingOfOld,
   updateInstallationConfigRequestSchema,
 } from "./installation-config.ts";
@@ -292,6 +293,62 @@ describe("sessionArchivingOfOld", () => {
   ] as const) {
     test(name, () => {
       expect(sessionArchivingOfOld(old)).toEqual(merged);
+    });
+  }
+});
+
+describe("sessionArchivingChangedBy", () => {
+  const off = { mode: "off" } as const;
+  const count = { mode: "count", after_days: 90 } as const;
+  const move = { mode: "move", after_days: 90 } as const;
+  const days = (after_days: unknown) => ({
+    session_archive_after_days: after_days,
+  });
+  const dryRun = (on: unknown) => ({ session_archive_dry_run: on });
+
+  for (const [name, current, later, next] of [
+    [
+      "counting, days alone",
+      count,
+      days(30),
+      { mode: "count", after_days: 30 },
+    ],
+    ["counting, a move alone", count, dryRun(false), move],
+    [
+      "counting, days that cannot be read, moving",
+      count,
+      { ...days(29), ...dryRun(false) },
+      count,
+    ],
+    ["counting, a switch that cannot be read", count, dryRun("false"), count],
+    ["moving, a count alone", move, dryRun(true), count],
+    [
+      "moving, longer days alone",
+      move,
+      days(365),
+      { mode: "move", after_days: 365 },
+    ],
+    ["moving, shorter days alone", move, days(30), move],
+    [
+      "moving, both",
+      move,
+      { ...days(30), ...dryRun(false) },
+      { mode: "move", after_days: 30 },
+    ],
+    ["moving, 0 days", move, days(0), off],
+    ["off, a move alone", off, dryRun(false), off],
+    ["off, a count alone", off, dryRun(true), off],
+    ["off, days alone", off, days(30), { mode: "count", after_days: 30 }],
+    [
+      "off, both",
+      off,
+      { ...days(30), ...dryRun(false) },
+      { mode: "move", after_days: 30 },
+    ],
+    ["off, 0 days and a move", off, { ...days(0), ...dryRun(false) }, off],
+  ] as const) {
+    test(name, () => {
+      expect(sessionArchivingChangedBy(current, later)).toEqual(next);
     });
   }
 });

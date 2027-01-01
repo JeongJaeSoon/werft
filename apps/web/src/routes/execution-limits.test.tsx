@@ -90,12 +90,21 @@ function openAt(
       "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
       [`GET ${API}`]: () => json(200, current),
       [`PATCH ${API}`]: async (request) => {
-        const { expected_packages_redirect_hosts: read, ...changes } =
-          (await request.json()) as Record<string, unknown>;
+        const {
+          expected_packages_redirect_hosts: hosts,
+          expected_session_archiving: archiving,
+          ...changes
+        } = (await request.json()) as Record<string, unknown>;
         if (
-          "packages_redirect_hosts" in changes &&
-          JSON.stringify(read) !==
-            JSON.stringify(current.packages_redirect_hosts.value)
+          Object.entries({
+            packages_redirect_hosts: hosts,
+            session_archiving: archiving,
+          }).some(
+            ([key, read]) =>
+              key in changes &&
+              JSON.stringify(read) !==
+                JSON.stringify(current[key as InstallationConfigKey].value),
+          )
         )
           return apiError(409, "REVISION_CONFLICT", "changed", false, {
             reason_code: "settings_changed",
@@ -119,14 +128,15 @@ function openAt(
   return {
     ...app,
     /** Someone else saves this meanwhile. */
-    savedElsewhere: (hosts: string[]) => {
+    savedElsewhere: (over: Partial<Record<InstallationConfigKey, unknown>>) => {
       current = {
         ...current,
-        packages_redirect_hosts: {
-          ...current.packages_redirect_hosts,
-          value: hosts,
-          saved: true,
-        },
+        ...Object.fromEntries(
+          Object.entries(over).map(([key, value]) => [
+            key,
+            { ...current[key as InstallationConfigKey], value, saved: true },
+          ]),
+        ),
       };
     },
     patches: () =>
@@ -387,6 +397,32 @@ describe("changing one value", () => {
     expect(document.activeElement === (await changeButton(id))).toBe(true);
   });
 
+  test("a keyboard alone changes a value and saves it, and the focus is back on its row", async () => {
+    const { patches } = open();
+    const user = await setupUser();
+    const id = "pending_request_ttl_sec";
+    await rowOf(id);
+    const tabTo = async (wanted: () => Element | null) => {
+      for (let presses = 0; presses < 200; presses++) {
+        if (wanted() !== null && document.activeElement === wanted()) return;
+        await user.tab();
+      }
+      throw new Error("no Tab reached it");
+    };
+    const opener = await changeButton(id);
+    await tabTo(() => opener);
+    await user.keyboard("{Enter}");
+    const dialog = await screen.findByRole("dialog");
+    await tabTo(() => input(dialog, id));
+    await user.keyboard("{Control>}a{/Control}45{Enter}");
+    await closed();
+    expect(patches()).toEqual([{ pending_request_ttl_sec: 2700 }]);
+    within(await rowOf(id)).getByText("45분");
+    await waitFor(async () =>
+      expect(document.activeElement === (await changeButton(id))).toBe(true),
+    );
+  });
+
   test("the value as it is closes without a request; the default goes back in with one press", async () => {
     const id = "pending_request_ttl_sec";
     const { patches } = open(config({ [id]: { value: 7200, saved: true } }));
@@ -602,6 +638,7 @@ describe("moving records", () => {
       const user = await setupUser();
       within(await rowOf(ID)).getByText(text);
       const days = value.mode === "off" ? 180 : value.after_days;
+      let read: unknown = value;
       const sent: unknown[] = [];
       for (const [name, next] of [
         ["건수만 확인", { mode: "count", after_days: days }],
@@ -613,11 +650,46 @@ describe("moving records", () => {
         await save(user, dialog);
         await closed();
         if (JSON.stringify(next) !== JSON.stringify(value) || sent.length > 0)
-          sent.push({ [ID]: next });
+          sent.push({ [ID]: next, expected_session_archiving: read });
+        read = next;
       }
       expect(patches()).toEqual(sent);
     },
   );
+
+  test("days changed in a window opened before someone else chose to only count are refused, and that choice is shown and stays", async () => {
+    const count = { mode: "count", after_days: 90 };
+    const { patches, savedElsewhere } = openTo(
+      ID,
+      config({
+        [ID]: { value: { mode: "move", after_days: 90 }, saved: true },
+      }),
+    );
+    const user = await setupUser();
+    const dialog = await openDialog(user, ID);
+    savedElsewhere({ [ID]: count });
+    const days = within(dialog).getByLabelText("쉰 기간") as HTMLInputElement;
+    await type(user, days, "365");
+    await save(user, dialog);
+    await user.click(
+      await within(dialog).findByRole("button", { name: "최신 상태 불러오기" }),
+    );
+    await within(dialog).findByText("지금 저장된 값: 90일 · 건수만 확인");
+    within(await rowOf(ID)).getByText("90일 · 건수만 확인");
+    await pick(user, dialog, "건수만 확인");
+    await save(user, dialog);
+    await closed();
+    expect(patches()).toEqual([
+      {
+        [ID]: { mode: "move", after_days: 365 },
+        expected_session_archiving: { mode: "move", after_days: 90 },
+      },
+      {
+        [ID]: { mode: "count", after_days: 365 },
+        expected_session_archiving: count,
+      },
+    ]);
+  });
 
   test("the days stand only under what uses them, and moving says it deletes from the database before it is saved", async () => {
     openTo(ID);
@@ -936,7 +1008,7 @@ describe("the extra addresses for package files", () => {
     const dialog = await openDialog(user, ID);
     const box = input(dialog, ID);
     await type(user, box, "cdn.example.com:443");
-    savedElsewhere(["theirs.example.com:443"]);
+    savedElsewhere({ [ID]: ["theirs.example.com:443"] });
     await act(() => services.queryClient.refetchQueries());
     await save(user, dialog);
     await within(dialog).findByText("다른 곳에서 지금 설정을 먼저 바꿨습니다", {
@@ -1235,6 +1307,19 @@ describe("what a field takes is what the server takes", () => {
         text: " a.example:443,, b.example:1 ",
       }),
     ).toEqual(["a.example:443", "b.example:1"]);
+  });
+
+  test("English says days whole, and one of them as one", async () => {
+    openTo(
+      "session_archiving",
+      config({
+        session_archiving: { value: { mode: "count", after_days: 90 } },
+      }),
+      {},
+      "en",
+    );
+    within(await rowOf("session_archiving")).getByText(/^90 days · /);
+    within(await rowOf("workspace_stopped_ttl_sec")).getByText("1 day");
   });
 
   test("a unit changes how a value reads, never the value", () => {

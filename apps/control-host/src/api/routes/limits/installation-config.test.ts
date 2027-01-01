@@ -261,10 +261,12 @@ describe("installation config routes", () => {
     });
   }
 
-  test("PATCH hands the service the list that was read, and answers 409 when it refuses the change for it", async () => {
+  test("PATCH hands the service the values that were read, and answers 409 when it refuses the change for them", async () => {
     const body = {
       packages_redirect_hosts: ["cdn.example.test:443"],
       expected_packages_redirect_hosts: [],
+      session_archiving: { mode: "off" },
+      expected_session_archiving: { mode: "move", after_days: 90 },
     };
     const asked: unknown[] = [];
     const response = await request(

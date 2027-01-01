@@ -12,6 +12,7 @@ import type {
 import { useWerft, VALUES } from "@werft-ai/react";
 import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
+  Badge,
   FieldError,
   FieldLabel,
   RefusalNote,
@@ -160,6 +161,9 @@ export function JudgeCard({ reason }: { readonly reason: string | undefined }) {
           <SettingRow
             id="achievement_judge"
             title={t("achievementRules.judge.judge")}
+            badge={
+              <Badge variant="amber">{t("isolationChecks.warning")}</Badge>
+            }
             description={t("achievementRules.judge.judgeHint")}
             details={t("achievementRules.judge.judgeDetail")}
             locked={reason}

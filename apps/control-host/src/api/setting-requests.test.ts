@@ -59,8 +59,6 @@ const SEEN_OF: Record<string, readonly string[]> = {
 const ONE_VALUE: Record<string, string> = {
   "updateAgent.character":
     "one picture: its kind and its color are picked together",
-  "updateInstallationConfig.session_archiving":
-    "one rule: what to do with idle sessions and after how many days",
 };
 /** POSTs that change a setting under another name than the ones below. */
 const SETTING_POSTS = new Set([

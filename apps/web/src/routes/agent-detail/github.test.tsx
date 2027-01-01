@@ -639,7 +639,7 @@ describe("에이전트 GitHub 쪽", () => {
       switchNamed(name).closest('[role="row"], tr, li') as HTMLElement;
     const expectLocked = (name: string, text: RegExp) => {
       expect(switchNamed(name).disabled).toBe(true);
-      expect(within(rowOf(name)).getByText(text)).toBeTruthy();
+      expect(describedBy(switchNamed(name))).toMatch(text);
     };
     expectLocked(
       "acme/billing-api 사용",
@@ -653,6 +653,13 @@ describe("에이전트 GitHub 쪽", () => {
     expectLocked(WORKFLOWS, /워크스페이스에서 꺼 두었습니다/);
     expectLocked(ACTIONS, /GitHub Enterprise에 있어/);
     expectLocked("PR 리뷰 승인", /리뷰용 App이 없습니다/);
+    // The reason comes first on the row's own line, before anything is opened.
+    const line = (name: string) =>
+      rowOf(name).querySelector("[data-slot=setting-row-below] > span")
+        ?.textContent;
+    expect(line(WORKFLOWS)).toMatch(/^워크스페이스에서 꺼 두었습니다\. ./);
+    expect(line(ACTIONS)).toMatch(/^고른 저장소가 모두 GitHub Enterprise에/);
+    expect(line("PR 리뷰 승인")).toMatch(/^리뷰용 App이 없습니다\. ./);
     // No repository is pinned by the settings any more: those with no reason
     // may change, the one in use included.
     expect(repoSwitch("werft-sandbox").disabled).toBe(false);
@@ -768,8 +775,8 @@ describe("에이전트 GitHub 쪽", () => {
     };
     show(manager, "no_author_app");
     await screen.findByText(/^GitHub가 아직 연결되지 않았습니다\. /);
-    expect(rowNamed(WORKFLOWS).textContent).toContain(
-      "App에 이 권한이 없습니다. 오너에게 요청하세요.",
+    expect(rowNamed(WORKFLOWS).textContent).toMatch(
+      /App에 이 권한이 없습니다\. .*오너에게 요청하세요\./,
     );
     expect(rowNamed("PR 리뷰 승인").textContent).toContain(
       "오너에게 요청하세요.",

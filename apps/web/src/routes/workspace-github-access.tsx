@@ -217,26 +217,29 @@ export function FeatureList({
     const count = agentsUsing(feature);
     const using =
       count === null ? null : t("github.ceiling.agentsUsing", { count });
+    const help =
+      feature === "actions" || feature === "workflows"
+        ? t(`github.feature.${feature}Help`)
+        : undefined;
     return (
       <SettingRow
         key={feature}
         title={featureName(t, feature)}
-        badge={mark(feature)}
+        badge={
+          <>
+            {help === undefined ? null : (
+              <Badge variant="amber">{t("isolationChecks.warning")}</Badge>
+            )}
+            {mark(feature)}
+          </>
+        }
         description={t(`github.feature.${feature}Hint`)}
         meta={
           using !== null && feature === "review" && reviewer
             ? t("github.ceiling.viaApp", { name: reviewer.name, using })
             : using
         }
-        details={
-          feature === "actions" || feature === "workflows"
-            ? t(
-                feature === "actions"
-                  ? "github.feature.actionsHelp"
-                  : "github.feature.workflowsHelp",
-              )
-            : undefined
-        }
+        details={help}
         control={
           <Switch
             checked={on}

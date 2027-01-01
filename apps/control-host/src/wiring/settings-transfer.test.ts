@@ -14,7 +14,6 @@ import {
   createPostgresSettingsTransferStore,
   type Database,
 } from "@werft-ai/db";
-import { WORKSPACES_KEPT_KEY } from "@werft-ai/db/retired-config";
 import {
   acting,
   idOf,
@@ -689,7 +688,7 @@ describe("an import", () => {
   });
 
   test("values earlier releases saved for settings gone since are in no export", async () => {
-    for (const key of [...Object.keys(FIXED_SETTINGS), WORKSPACES_KEPT_KEY]) {
+    for (const key of Object.keys(FIXED_SETTINGS)) {
       await target.db.execute(
         sql`INSERT INTO installation_config (key, value) VALUES (${key}, '7'::jsonb)`,
       );
