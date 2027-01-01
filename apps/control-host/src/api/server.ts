@@ -740,6 +740,7 @@ const sessions = createSessionService({
   releases: { ...agents, ...newSessionGitHubReaders(db) },
   extensions: extensionDeps,
   slackChannels: slackLookups.startChannels,
+  managingChannels: access.managingChannels(slackLookups.startChannels),
   callerLimits: createPostgresCallerLimitGate(db, logger),
   launchable: (spec) => launchableKind(spec.runtime.kind),
   limits: installationConfig.sessionLimits,

@@ -27,6 +27,7 @@ import {
   createPermissionService,
   createReadingPolicy,
   createTeamService,
+  type ManagingChannels,
   type SessionStartChannels,
   type SurfaceAppStore,
 } from "@werft-ai/platform";
@@ -130,8 +131,27 @@ export function wireAuthorization(deps: {
     },
   );
   const guestPauses = createPostgresSurfaceGuestPauseStore(db);
+  // Asked with an agent that is in the channel, where there is one: no other
+  // can say what a private channel is.
+  const managingChannels =
+    (startChannels: SessionStartChannels): ManagingChannels =>
+    async (caller, channelIds, waitMs) => {
+      const bound = await agentsBoundTo(db, caller.ownerId, channelIds);
+      const other = channelIds.every((id) => bound.has(id))
+        ? null
+        : await deps.appStore.findInstalledAgentApp(caller.ownerId);
+      return conversationChannels(startChannels)(
+        caller,
+        channelIds.map((channelId) => {
+          const agentId = bound.get(channelId) ?? other?.agentId;
+          return agentId ? { agentId, channelId } : null;
+        }),
+        waitMs,
+      );
+    };
   return {
     authorization,
+    managingChannels,
     channelMembers,
     guestPauses,
     channelGuests: wireSettledChannelGuests({
@@ -154,22 +174,7 @@ export function wireAuthorization(deps: {
       createTeamService({
         authorization,
         store: createPostgresTeamStore(db),
-        // Asked with an agent that is in the channel, where there is one: no
-        // other can say what a private channel is.
-        async channels(caller, channelIds, waitMs) {
-          const bound = await agentsBoundTo(db, caller.ownerId, channelIds);
-          const other = channelIds.every((id) => bound.has(id))
-            ? null
-            : await deps.appStore.findInstalledAgentApp(caller.ownerId);
-          return conversationChannels(startChannels)(
-            caller,
-            channelIds.map((channelId) => {
-              const agentId = bound.get(channelId) ?? other?.agentId;
-              return agentId ? { agentId, channelId } : null;
-            }),
-            waitMs,
-          );
-        },
+        channels: managingChannels(startChannels),
       }),
     agentAdmins: createAgentAdminService({
       authorization,

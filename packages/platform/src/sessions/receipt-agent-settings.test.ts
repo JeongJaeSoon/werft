@@ -33,12 +33,12 @@ const base = {
 
 const onAgent: Receipt = {
   ...base,
-  operation: "bind_credential",
+  operation: "set_agent_web_search",
   target_ref: {
     resource: { kind: "agent", id: AGENT },
     workspace_id: WORKSPACE,
   },
-  result: { credential_ref: "github" },
+  result: { before: false, after: true },
 };
 const onBinding: Receipt = {
   ...base,
@@ -210,9 +210,15 @@ test("a binding receipt that names no agent is shown to nobody", async () => {
   });
 });
 
-test("a refused start and a session's receipt keep their reads", async () => {
+test("a refused start is read by those inside the agent and who asked for it, a session's receipt by who sees the session", async () => {
   const everyone = { W: "ok", L: "ok", T: "ok", O: "ok" };
-  expect(await readers(refusedStart)).toEqual(everyone);
+  expect(await readers(refusedStart)).toEqual({ ...everyone, O: "NOT_FOUND" });
+  const askedByO = {
+    principal: { kind: "user", id: PEOPLE.O[1] },
+    actor_user_id: PEOPLE.O[1],
+    agent_id: null,
+  } as const;
+  expect(await readers({ ...refusedStart, actor: askedByO })).toEqual(everyone);
   expect(await readers(onSession)).toEqual(everyone);
   expect(await readers(onSession, false)).toEqual({
     W: "NOT_FOUND",

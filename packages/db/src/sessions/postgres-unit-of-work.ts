@@ -150,7 +150,7 @@ import {
   withoutHandedWork,
   wokeTheTurn,
 } from "./handed-participation.ts";
-import { hiddenAgentRefsOn } from "./hidden-agent-refs.ts";
+import { hiddenAgentRefsOn, routineAgentOn } from "./hidden-agent-refs.ts";
 import { acceptanceTransaction, admitInput } from "./input-limits.ts";
 import { markInput } from "./input-mark.ts";
 import {
@@ -1696,6 +1696,8 @@ export function createPostgresSessionReader(
         .limit(1);
       return row ? receiptReadFromRow(row) : null;
     },
+
+    routineAgent: routineAgentOn(db),
 
     hiddenAgentRefs: hiddenAgentRefsOn(db),
 
