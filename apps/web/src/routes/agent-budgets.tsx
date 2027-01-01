@@ -413,7 +413,11 @@ function BudgetRow({
   const date = day === null ? null : monthDate(month, day, locale);
   const runsOut = {
     zero: "—",
-    stop: t("agentBudgets.runsOut.spent"),
+    stop: t(
+      spent < limit
+        ? "agentBudgets.runsOut.tooLittle"
+        : "agentBudgets.runsOut.spent",
+    ),
     near: date ?? t("agentBudgets.runsOut.never"),
     ok: date ?? t("agentBudgets.runsOut.never"),
   }[state];

@@ -65,7 +65,7 @@ export function turnCallUsdOf(
   return pricedBy === "unknown" ? null : costUsd;
 }
 
-/** The usage meteredCallReserve holds:the request's bytes as input tokens. */
+/** The usage meteredCallReserve holds: the request's bytes as input tokens. */
 export function meteredCallUsage(call: {
   model: string;
   maxTokens: number;

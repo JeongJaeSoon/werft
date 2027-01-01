@@ -160,6 +160,10 @@ describe("에이전트 예산 탭", () => {
       screen.getByRole("button", { name: /모두 보기/ }),
     );
     const cells = cellsOf(budgets);
+    // Stopped with some of it left is not used up.
+    expect(
+      cells.filter((line) => line[5] === "멈춤").map((line) => line[6]),
+    ).toEqual(["다 씀", "남은 예산이 모자람"]);
     const states = cells.map((line) => line[5]);
     const inState = (...names: string[]) =>
       states.filter((state) => names.includes(state ?? "")).length;
@@ -170,7 +174,7 @@ describe("에이전트 예산 탭", () => {
     ].map((figure) => figure.textContent);
     expect(figures).toEqual([
       "80% 이상 씀2다 쓰면 모든 일이 멈춤",
-      `멈춤${inState("멈춤", "예산을 기다리는 중")}예산을 다 썼거나 0`,
+      `멈춤${inState("멈춤", "예산을 기다리는 중")}예산이 모자라거나 0`,
       `이번 달 소진 예상 에이전트${dated.length}가장 먼저 더 쓴 이, 12월 18일`,
     ]);
     expect([inState("멈춤"), dated.length]).toEqual([2, 3]);

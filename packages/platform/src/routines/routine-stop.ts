@@ -15,9 +15,8 @@ export type RoutineRunResult = "succeeded" | RoutineRunReason;
  * organization shares it, a guest in a channel no guest may read, instructions
  * that wait for a member, an agent whose budget is used up or was never set, a
  * provider that refuses the connection's key, or a message a run rests on
- * being deleted is not the routine's fault, and a
- * look-around run with nothing changed to look at did not fail: these neither
- * count nor clear the streak.
+ * being deleted is not the routine's fault, and a look-around run with nothing
+ * changed to look at did not fail: these neither count nor clear the streak.
  */
 export function countsTowardStop(reason: RoutineRunReason): boolean {
   switch (reason) {
