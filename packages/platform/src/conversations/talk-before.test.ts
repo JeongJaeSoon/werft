@@ -225,3 +225,31 @@ test("[보안] of a talk that came from more than a thread starts with, a thread
   const own = talkedBefore([message({}, TABLE)], "dm", true)?.text;
   expect((await before(false, own))?.text).toStartWith("You had answered");
 });
+
+test("[보안] a thread that hears answers of the talk is known to have heard it up to the last of them, and one that hears none is not", async () => {
+  const message = (minute: number, answer: boolean) =>
+    ({
+      at: new Date(Date.UTC(2026, 0, 1, 9, minute)),
+      said: "a word",
+      post: null,
+      answer: answer
+        ? {
+            at: new Date(Date.UTC(2026, 0, 1, 10, minute)),
+            text: "an answer",
+            sources: [],
+            posts: [],
+            elsewhere: false,
+            held: { sources: [], notes: false },
+          }
+        : null,
+    }) as unknown as TalkMessage;
+  const heard = async (messages: TalkMessage[], ownWords = false) => {
+    const talk = talkedBefore(messages, "dm", ownWords);
+    if (talk === null) throw new Error("no talk");
+    return (await told({}, { talk })).talkBefore?.heard_until;
+  };
+  const both = [message(2, true), message(1, true), message(3, false)];
+  expect(await heard(both)).toBe("2026-01-01T10:02:00.000Z");
+  expect(await heard(both, true)).toBeUndefined();
+  expect(await heard([message(3, false)])).toBeUndefined();
+});

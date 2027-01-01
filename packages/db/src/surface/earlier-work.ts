@@ -72,9 +72,16 @@ export function createPostgresEarlierWork(db: Database): EarlierWorkStore {
           COALESCE((SELECT jsonb_agg(jsonb_build_object('turn', f.turn,
               'path', f.path, 'bytes', f.bytes, 'sha256', f.sha256,
               'key', f.object_key, 'version', f.object_version,
-              'from', (SELECT m.from_session_ids FROM message_files m
-                WHERE m.session_id = s.id AND m.sha256 = f.sha256
-                  AND m.from_session_ids IS NOT NULL LIMIT 1))
+              'from', (WITH RECURSIVE line (id, ago) AS (
+                  SELECT s.id, 0
+                  UNION ALL
+                  SELECT f.forked_from_session_id, line.ago + 1
+                  FROM line JOIN sessions f ON f.id = line.id
+                  WHERE f.forked_from_session_id IS NOT NULL)
+                SELECT m.from_session_ids FROM line
+                JOIN message_files m ON m.session_id = line.id
+                WHERE m.sha256 = f.sha256 AND m.from_session_ids IS NOT NULL
+                ORDER BY line.ago LIMIT 1))
               ORDER BY f.turn DESC, f.position)
             FROM (SELECT DISTINCT ON (h.path) h.turn_sequence AS turn, h.*
               FROM session_sent_files h

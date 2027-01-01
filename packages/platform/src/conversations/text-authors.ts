@@ -123,9 +123,13 @@ export const toldTalkSchema = z
       )
       .min(1)
       .optional(),
+    heard_until: z.iso.datetime().optional(),
   })
   .strict()
-  .refine(({ text, earlier }) => text !== "" || earlier !== undefined);
+  .refine(
+    ({ text, earlier, heard_until }) =>
+      text !== "" || earlier !== undefined || heard_until !== undefined,
+  );
 
 /**
  * What was said in a DM's talk before a message, word for word, and in
@@ -133,12 +137,15 @@ export const toldTalkSchema = z
  * with that thread; `direct`, the messages and answers those words are of: kept beside the turn's own message, and told and shown no more once one
  * of them is deleted. `folders`: the thread was given no more than this and
  * its person's words, and these are the folders of memory it is made of.
+ * `heard_until`: when the last was given of what the agent had said in the
+ * talk, of which the thread was told some.
  */
 export type ToldTalk = {
   text: string;
   direct: StoredSourceSet["direct"];
   folders?: string[];
   earlier?: ToldThread[];
+  heard_until?: string;
 };
 
 /** An author Slack is asked about, and the channels their posts are in. */

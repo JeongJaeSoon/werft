@@ -857,7 +857,12 @@ function takenOf(
     since: 0,
   }));
   if (taken === null) {
-    // Nothing says what it took.
+    // Nothing says what it took, nor, of a source that is emptied, what was
+    // there of an earlier thread's file.
+    const mayHoldCopies =
+      from.copies.size > 0 &&
+      (revisions.get(session.id) ?? []).length > 0 &&
+      (revisions.get(copied.from?.id ?? "") ?? []).length === 0;
     const all = from.everything === null ? null : asCopied(from.everything);
     if (all === "copied_request" || origins.length > 0) {
       return everything("copied_request");
@@ -879,7 +884,7 @@ function takenOf(
         since: 0,
       })),
       brought:
-        all !== null || unknown.length > 0
+        all !== null || unknown.length > 0 || mayHoldCopies
           ? { ago: 0, since: new Set() }
           : from.brought && { ...from.brought, ago: from.brought.ago + 1 },
     };
@@ -892,9 +897,11 @@ function takenOf(
       ? "copied_request"
       : before !== null
         ? asCopied(before)
-        : covers(unknown, index)
-          ? "source_emptied"
-          : null;
+        : output.sha256 !== null && from.copies.has(output.sha256)
+          ? "earlier_thread"
+          : covers(unknown, index)
+            ? "source_emptied"
+            : null;
     if (why !== null) gone.set(output, why);
   });
   const stands = new Set(
@@ -1159,6 +1166,24 @@ export const keepEarlierFiles = (
   );
 
 /**
+ * The session as it is with no earlier thread hidden. One may be shown again,
+ * so nothing is kept of that it is: what was in such a thread's files stays
+ * where the session had them (`purgeMessageFiles`).
+ */
+const withNoneHidden = (session: SessionRequests): SessionRequests => ({
+  ...session,
+  uploads: session.uploads.map((one) => ({ ...one, hidden: false })),
+  handed: session.handed && {
+    ...session.handed,
+    by: session.handed.by && withNoneHidden(session.handed.by),
+  },
+  copied: session.copied && {
+    ...session.copied,
+    from: session.copied.from && withNoneHidden(session.copied.from),
+  },
+});
+
+/**
  * Keeps, for each session copied from this one or given work by it, what is
  * withheld there once a message this one was asked by is deleted, in Slack or
  * already. Before its content goes, and again on every try of that: what is
@@ -1186,8 +1211,10 @@ export async function keepFileOrigins(
           AND h.receiver_session_id IS NOT NULL) n`),
   );
   if (next.length === 0) return;
-  const session = await requestsOf(db, sessionId);
-  if (session === null || session.workspaceId === null) return;
+  const now = await requestsOf(db, sessionId);
+  if (now === null || now.workspaceId === null) return;
+  const { workspaceId } = now;
+  const session = withNoneHidden(now);
   const revisions = await revisionsOf(db, session);
   const places = [null, ...placesIn(session)];
   for (const { id, through, turn, told } of next) {
@@ -1235,7 +1262,7 @@ export async function keepFileOrigins(
             },
           ];
     });
-    await writeOrigins(db, session.workspaceId, [
+    await writeOrigins(db, workspaceId, [
       ...origins,
       ...(through === null ? [] : attachedTo(session, id, told)),
       { session_id: id, place: null, scope: "known" },

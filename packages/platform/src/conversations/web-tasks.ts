@@ -482,6 +482,12 @@ async function draftOpening(
     readBefore: {
       ...carried.readBefore,
       asked: { inputId: task.inputId, topicId: task.topicId },
+      // The agent wrote the draft in the talk, from what it knew there.
+      talkBefore: {
+        text: "",
+        direct: [],
+        heard_until: new Date().toISOString(),
+      },
     },
     task: taskTerms(accepted, {
       ...draft,

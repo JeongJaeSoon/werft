@@ -198,6 +198,31 @@ describe("deleting the sessions a removed install started", () => {
     },
   );
 
+  test("[보안] keeps of a talk it takes only that one not known had called for work told in it", async () => {
+    const id = await removedThread("web");
+    const earlier = await newPartitionedSession(db, "earlier");
+    await db.execute(sql`
+      UPDATE turns SET caller_unknown = true,
+        started_at = now() - interval '1 hour'
+      WHERE session_id = ${earlier.sessionId}::uuid`);
+    const talk = {
+      text: "said in T1",
+      direct: [{ team_id: "T1", channel_id: "D1", ts: "1.1" }],
+      earlier: [{ session_id: earlier.sessionId }],
+    };
+    await db.execute(sql`
+      UPDATE turns SET talk_before = ${JSON.stringify(talk)}::jsonb
+      WHERE session_id = ${id}::uuid AND sequence = 1`);
+    await purge();
+    expect(
+      rowsOf(
+        await db.execute(sql`
+          SELECT talk_before AS talk, caller_unknown AS unknown FROM turns
+          WHERE session_id = ${id}::uuid AND sequence = 1`),
+      ),
+    ).toEqual([{ talk: null, unknown: true }]);
+  });
+
   test("keeps the sessions of an install that was not removed", async () => {
     const id = await removedThread("slack");
     const kept = await newPartitionedSession(db, "kept");

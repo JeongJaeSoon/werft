@@ -61,6 +61,7 @@ type MessageRow = {
   ts: string | null;
   thread_ts: string | null;
   turn_id: ConversationTurnId | null;
+  answered_at: Date | string | null;
   sources: unknown;
   told: unknown;
   told_work_elsewhere: boolean | null;
@@ -171,7 +172,8 @@ export async function talkMessages(
         LIMIT ${options.limit}
       )
       SELECT p.id, p.at, p.web, p.team_id, p.channel_id, p.ts,
-        pt.slack_thread_ts AS thread_ts, an.id AS turn_id, an.sources, an.told,
+        pt.slack_thread_ts AS thread_ts, an.id AS turn_id,
+        an.ended_at AS answered_at, an.sources, an.told,
         an.told_work_elsewhere,
         COALESCE(an.posts, '[]'::jsonb) AS answer_posts,
         ARRAY(SELECT mt.topic_id::text FROM conversation_message_threads mt
@@ -180,7 +182,7 @@ export async function talkMessages(
       FROM picked p
       JOIN conversation_topics pt ON pt.id = p.topic_id
       LEFT JOIN LATERAL (
-        SELECT ct.id, ct.sources, ct.told,
+        SELECT ct.id, ct.ended_at, ct.sources, ct.told,
           ${toldWorkElsewhere()} AS told_work_elsewhere, (
           SELECT jsonb_agg(jsonb_build_object('team_id', oi.team_id,
             'channel_id', o.channel_id, 'ts', o.slack_ts))
@@ -229,6 +231,9 @@ export async function talkMessages(
           ? null
           : {
               ...(row.turn_id !== null && { turnId: row.turn_id }),
+              ...(row.answered_at !== null && {
+                at: new Date(row.answered_at),
+              }),
               text: answer.text,
               sources,
               elsewhere:

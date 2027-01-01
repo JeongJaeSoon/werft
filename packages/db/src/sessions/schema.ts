@@ -687,6 +687,9 @@ export const turns = pgTable(
     // The MCP servers its person was told under it have no account to use
     // (release-follow.ts), with the connection each was told of. Null: none.
     signInAgain: jsonb("sign_in_again").$type<McpAccountTold[]>(),
+    // Kept as what says who called for it, or for work its session began with,
+    // is emptied: one of them was not known to be a member. Null otherwise.
+    callerUnknown: boolean("caller_unknown"),
   },
   (table) => [
     check(

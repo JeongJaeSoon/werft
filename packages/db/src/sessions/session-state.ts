@@ -336,6 +336,7 @@ export const TURN_COLUMN_ITEM = {
   requesterKind: "requester",
   requesterId: "requester",
   requesterAuth: "requester",
+  callerUnknown: "requester",
   callerChannel: "caller_limit",
   callerLimitDigest: "caller_limit",
   sources: "sources",

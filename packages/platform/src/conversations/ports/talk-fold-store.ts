@@ -35,6 +35,8 @@ export type TalkMessage = {
   answer: {
     /** The turn that gave it. */
     turnId?: ConversationTurnId;
+    /** When it was given; absent where that is not known. */
+    at?: Date;
     text: string;
     sources: SourceKey[];
     posts: SourcePlace[];
