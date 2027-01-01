@@ -40,6 +40,7 @@ import {
   SettingRow,
   SettingsSection,
   Skeleton,
+  StatusText,
   Table,
   TableBody,
   TableCell,
@@ -50,16 +51,12 @@ import {
   TableTime,
   Text,
   Link as TextLink,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
 } from "@werft-ai/ui";
-import { CircleAlert, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import {
   Fragment,
   type ReactElement,
   useEffect,
-  useId,
   useRef,
   useState,
 } from "react";
@@ -73,7 +70,6 @@ import { LOGIN_DOMAIN_PATTERN, LOGIN_DOMAINS_MAX } from "../auth/limits.ts";
 import { focusLeftBehind, focusOrReason } from "../components/focus.ts";
 import { GOOGLE_ISSUER } from "../components/identity-proof.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { LockedNote } from "../components/locked-note.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { useScreenWrite } from "../components/screen-write.ts";
@@ -81,13 +77,14 @@ import { Action } from "../components/setting-action.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { isMessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
+import { LandOnHash } from "./agent-detail/placement.tsx";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import {
   AutomaticDeactivation,
   ToConnectOnceDeleted,
   toConnectQuery,
 } from "./login-directory.tsx";
-import { LoginJoinSettings } from "./login-join.tsx";
+import { joinsAnyone, LoginJoinSettings } from "./login-join.tsx";
 import {
   CredentialLifetimeSettings,
   loginSettingsKey,
@@ -260,7 +257,6 @@ export function LoginProvidersScreen() {
   const { client } = useWerft();
   const owns = useHasPermission(PERMISSION);
   const withheld = useWithheldReason("login_method.manage");
-  const withheldId = useId();
   const list = useQuery(loginProvidersQuery(client, owns));
   const [adding, setAdding] = useState(false);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
@@ -284,7 +280,12 @@ export function LoginProvidersScreen() {
       </Page>
     );
   return (
-    <Page title={t("menu.login")}>
+    <Page
+      title={t("menu.login")}
+      // The lifetimes further down are any owner's to change.
+      description={withheld && t("loginProviders.primaryOwnerOnly")}
+    >
+      <LandOnHash />
       <SectionNavLayout
         label={t("loginProviders.sections")}
         groups={[
@@ -310,11 +311,6 @@ export function LoginProvidersScreen() {
           <LoadFailure error={list.error} onRetry={() => void list.refetch()} />
         ) : (
           <>
-            {/* The lifetimes further down are any owner's to change. */}
-            <LockedNote
-              id={withheldId}
-              reason={withheld && t("loginProviders.primaryOwnerOnly")}
-            />
             <LoginJoinSettings
               providers={list.data.providers}
               withheld={withheld}
@@ -752,23 +748,19 @@ function ProviderSettings({
           <>
             <SettingRow
               title={t("loginProviders.name")}
-              meta={provider.display_name}
+              status={provider.display_name}
               actions={
                 <Action
                   label={t("loginProviders.rename")}
                   reason={withheld}
                   busy={busy}
-                  onClick={(button) => open("name", button)}
+                  onClick={({ currentTarget }) => open("name", currentTarget)}
                 />
               }
             />
             <SettingRow
               title={t("loginProviders.issuer")}
-              meta={
-                <Code className="max-w-full truncate" title={provider.issuer}>
-                  {provider.issuer}
-                </Code>
-              }
+              description={<Code>{provider.issuer}</Code>}
               actions={
                 <CopyButton
                   value={provider.issuer}
@@ -794,14 +786,9 @@ function ProviderSettings({
           <>
             <SettingRow
               title={t("loginProviders.redirectUri")}
-              meta={
+              description={
                 provider.redirect_uri ? (
-                  <Code
-                    className="max-w-full truncate"
-                    title={provider.redirect_uri}
-                  >
-                    {provider.redirect_uri}
-                  </Code>
+                  <Code>{provider.redirect_uri}</Code>
                 ) : (
                   t("loginProviders.redirectUriNone")
                 )
@@ -825,24 +812,23 @@ function ProviderSettings({
             />
             <SettingRow
               title={t("loginProviders.hosts")}
-              meta={provider.endpoint_hosts.map((host) => (
+              description={provider.endpoint_hosts.map((host) => (
                 <Code key={host} className="wrap-anywhere mr-2">
                   {host}
                 </Code>
               ))}
-              description={t("loginProviders.hostsHint")}
+              meta={t("loginProviders.hostsHint")}
             />
             <SettingRow
               title={t("loginProviders.discovery")}
-              meta={
-                // One line: a row's lines stack.
-                <Text as="span" variant="meta">
+              description={
+                <>
                   {t("loginProviders.discoveryChecked")}{" "}
                   <TableTime
                     value={provider.discovery_checked_at}
                     locale={locale}
                   />
-                </Text>
+                </>
               }
               actions={
                 <Action
@@ -867,36 +853,33 @@ function ProviderSettings({
           <>
             <SettingRow
               title={t("loginProviders.clientId")}
-              meta={
+              description={
                 provider.client_id ? (
-                  <Code
-                    className="max-w-full truncate"
-                    title={provider.client_id}
-                  >
-                    {provider.client_id}
-                  </Code>
-                ) : (
-                  t("loginProviders.unset")
-                )
+                  <Code>{provider.client_id}</Code>
+                ) : undefined
               }
+              status={
+                provider.client_id ? undefined : t("loginProviders.unset")
+              }
+              opensAll
               actions={
                 <Action
                   label={t("loginProviders.clientEdit")}
                   reason={withheld ?? locked}
                   busy={busy}
-                  onClick={(button) => open("client", button)}
+                  onClick={({ currentTarget }) => open("client", currentTarget)}
                 />
               }
             />
             <SettingRow
               title={t("loginProviders.authMethod")}
-              meta={t(
+              status={t(
                 `loginProviders.authMethod.${provider.token_auth_method}`,
               )}
             />
             <SettingRow
               title={t("loginProviders.secret")}
-              meta={
+              status={
                 provider.client_secret
                   ? t("loginProviders.secretStored", {
                       last4: provider.client_secret.last4,
@@ -919,7 +902,7 @@ function ProviderSettings({
                   )}
                   reason={withheld}
                   busy={busy}
-                  onClick={(button) => open("secret", button)}
+                  onClick={({ currentTarget }) => open("secret", currentTarget)}
                 />
               }
             />
@@ -934,29 +917,34 @@ function ProviderSettings({
             label={t("loginProviders.rulesEdit")}
             reason={withheld}
             busy={busy}
-            onClick={(button) => open("rules", button)}
+            onClick={({ currentTarget }) => open("rules", currentTarget)}
           />
         }
         rows={
           <>
             <SettingRow
               title={t("loginProviders.domains")}
-              meta={
+              description={provider.allowed_domains.join(", ")}
+              status={
                 provider.allowed_domains.length > 0
-                  ? provider.allowed_domains.join(", ")
+                  ? undefined
                   : t("loginProviders.domainsAny")
               }
             />
             <SettingRow
               title={t("loginProviders.jit")}
+              badge={
+                joinsAnyone(provider) ? (
+                  <Badge variant="amber">{t("isolationChecks.warning")}</Badge>
+                ) : undefined
+              }
+              status={t(
+                provider.jit_role === null
+                  ? "loginProviders.jit.off"
+                  : "loginProviders.jit.member",
+              )}
               meta={
                 <span>
-                  {t(
-                    provider.jit_role === null
-                      ? "loginProviders.jit.off"
-                      : "loginProviders.jit.member",
-                  )}
-                  {" · "}
                   {t("loginProviders.join.elsewhere")}{" "}
                   <TextLink asChild>
                     <Link to={LIST} hash="who">
@@ -965,17 +953,13 @@ function ProviderSettings({
                   </TextLink>
                 </span>
               }
-              // Saved before every issuer needed a domain list for this.
               description={
-                provider.jit_role !== null &&
-                provider.allowed_domains.length === 0
-                  ? t("loginProviders.jitOpen")
-                  : undefined
+                joinsAnyone(provider) ? t("loginProviders.jitOpen") : undefined
               }
             />
             <SettingRow
               title={t("loginProviders.verified")}
-              meta={t(
+              status={t(
                 provider.require_verified_email
                   ? "loginProviders.verified.required"
                   : "loginProviders.verified.optional",
@@ -992,57 +976,43 @@ function ProviderSettings({
             <SettingRow
               title={t("loginProviders.test")}
               badge={
-                provider.tested_at ? null : (
-                  <Tooltip>
-                    <TooltipTrigger asChild={true}>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        className="size-6 text-(color:--werft-tone-caution-fg)"
-                        aria-label={t("loginProviders.neverTested")}
-                        data-slot="never-tested"
-                      >
-                        <CircleAlert aria-hidden="true" className="size-4" />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      {t("loginProviders.error.notTested")}
-                    </TooltipContent>
-                  </Tooltip>
+                elsewhere ? (
+                  <Badge variant="amber">{t("isolationChecks.warning")}</Badge>
+                ) : undefined
+              }
+              status={
+                provider.tested_at ? undefined : (
+                  <StatusText status="wait">
+                    {t("loginProviders.neverTested")}
+                  </StatusText>
                 )
               }
               meta={
-                provider.tested_at || elsewhere ? (
+                provider.tested_at ? (
                   <>
-                    {provider.tested_at ? (
-                      <Text as="span" variant="meta">
-                        {t("loginProviders.testedAt")}{" "}
-                        <TableTime value={provider.tested_at} locale={locale} />
-                      </Text>
-                    ) : null}
-                    {elsewhere ? (
-                      <Text
-                        as="span"
-                        variant="meta"
-                        data-slot="test-elsewhere"
-                        className="text-(color:--werft-tone-caution-fg)"
-                      >
-                        {t("loginProviders.testElsewhere", {
-                          origin: elsewhere,
-                        })}{" "}
-                        <TextLink
-                          underline="always"
-                          href={`${elsewhere}${router.history.createHref(location.href)}`}
-                        >
-                          {t("loginProviders.testElsewhereLink")}
-                        </TextLink>
-                      </Text>
-                    ) : null}
+                    {t("loginProviders.testedAt")}{" "}
+                    <TableTime value={provider.tested_at} locale={locale} />
                   </>
-                ) : null
+                ) : (
+                  t("loginProviders.error.notTested")
+                )
               }
-              description={t("loginProviders.testHint")}
+              // Started here it fails, so that comes first.
+              description={
+                elsewhere ? (
+                  <span data-slot="test-elsewhere">
+                    {t("loginProviders.testElsewhere", { origin: elsewhere })}{" "}
+                    <TextLink
+                      underline="always"
+                      href={`${elsewhere}${router.history.createHref(location.href)}`}
+                    >
+                      {t("loginProviders.testElsewhereLink")}
+                    </TextLink>
+                  </span>
+                ) : (
+                  t("loginProviders.testHint")
+                )
+              }
               actions={
                 <Action
                   label={t("loginProviders.test")}

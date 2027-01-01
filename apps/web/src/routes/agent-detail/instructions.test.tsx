@@ -98,7 +98,7 @@ describe("에이전트 지침 구역", () => {
     });
   });
 
-  test("콘솔 지침 줄은 지침이 마지막으로 바뀐 판을 보인다: 다른 칸만 바꾼 뒤 판이 아니다", async () => {
+  test("지침 줄은 지침이 마지막으로 바뀐 날을 보인다: 다른 칸만 바꾼 날이 아니다", async () => {
     const server = agentServer({
       card: { ...CARD, agents_md: "표로 답한다." },
     });
@@ -131,12 +131,10 @@ describe("에이전트 지침 구역", () => {
       month: "short",
       day: "numeric",
     }).format(new Date(first.created_at));
-    expect(
-      [...found.querySelectorAll("tbody td")].map((cell) => cell.textContent),
-    ).toEqual(["콘솔 지침", "이 화면", day]);
+    expect(within(found).getByText(`마지막 변경 ${day}`)).toBeDefined();
   });
 
-  test("지침을 지운 판에는 콘솔 지침 줄이 없다", async () => {
+  test("지침을 지우면 줄에 '없음'만 있다", async () => {
     const server = agentServer({
       card: { ...CARD, agents_md: "표로 답한다." },
     });
@@ -149,8 +147,8 @@ describe("에이전트 지침 구역", () => {
     );
     renderAt(SETTINGS, routes(server, []));
     const found = await section();
-    expect(within(found).getByText("아직 지침이 없습니다.")).toBeDefined();
-    expect(found.querySelectorAll("tbody td")).toHaveLength(0);
+    expect(within(found).getByText("없음")).toBeDefined();
+    expect(within(found).queryByText(/마지막 변경/)).toBeNull();
   });
 
   test("워크스페이스 멤버인 관리자는 요청 본문이 64 KiB를 넘기 전까지만 저장한다", async () => {

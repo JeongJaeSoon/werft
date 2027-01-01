@@ -8,85 +8,24 @@ import type {
   SettingsTodoItem,
   WebSearchDomains,
 } from "@werft-ai/contracts";
-import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
-import { useValueText as useLimitValueText } from "./execution-limits.tsx";
-import { LIMITS, type LimitName } from "./execution-limits-data.ts";
+import { type NumberValue, type SettingId, VALUES } from "@werft-ai/react";
+import {
+  isMessageKey,
+  type MessageKey,
+  type Translate,
+  useI18n,
+} from "../i18n/i18n.tsx";
+import { isLimit } from "../menu/setting-places.ts";
+import {
+  useValueText as useLimitValueText,
+  useNumberText,
+} from "./limit-row.tsx";
 import { allowedText } from "./network-access-rules.tsx";
 
 export type PlanAdd = SettingsPlan["add"][number];
 export type PlanKeep = SettingsPlan["keep"][number];
 export type PlanLeave = SettingsPlan["leave"][number];
 export type PlanLine = PlanAdd | PlanKeep | PlanLeave;
-
-/** A setting that is on or off. */
-const SWITCHES = {
-  web_search: "workspace.webSearch",
-  public_web_read: "publicWebRead.title",
-  new_agent_packages: "newAgentPackages.label",
-  web_fetch_preflight: "workspace.webFetchLabel",
-  channel_search: "workspace.channelSearchLabel",
-  shared_channel_calls: "settingsTransfer.name.shared_channel_calls",
-  shared_channel_tools: "settingsTransfer.name.shared_channel_tools",
-  shared_channel_files: "settingsTransfer.name.shared_channel_files",
-  audit_slack_text_hidden: "settingsTransfer.name.audit_slack_text_hidden",
-} as const satisfies Record<string, MessageKey>;
-
-const NUMBERS = {
-  channel_history_days: ["day", "workspace.channelReadingDays"],
-  channel_history_posts: ["count", "workspace.channelReadingPosts"],
-  audit_retention_days: ["day", "settingsTransfer.name.audit_retention_days"],
-  pending_request_park_after_sec: [
-    "sec",
-    "settingsTransfer.name.pending_request_park_after_sec",
-  ],
-  parked_request_ttl_sec: [
-    "sec",
-    "settingsTransfer.name.parked_request_ttl_sec",
-  ],
-  slack_events_global_per_minute: [
-    "count",
-    "settingsTransfer.name.slack_events_global_per_minute",
-  ],
-  slack_events_agent_per_minute: [
-    "count",
-    "settingsTransfer.name.slack_events_agent_per_minute",
-  ],
-  slack_events_bot_per_minute: [
-    "count",
-    "settingsTransfer.name.slack_events_bot_per_minute",
-  ],
-  task_proposal_open_sec: [
-    "sec",
-    "settingsTransfer.name.task_proposal_open_sec",
-  ],
-  task_proposals_closed_per_pass: [
-    "count",
-    "settingsTransfer.name.task_proposals_closed_per_pass",
-  ],
-} as const satisfies Record<
-  string,
-  readonly ["day" | "sec" | "count", MessageKey]
->;
-
-/** How long a sign-in or a key lasts; null for no maximum. */
-const LIFETIMES = {
-  web_session_max_days: "credentialLifetimes.kind.web_session_max_days",
-  personal_key_max_days: "credentialLifetimes.kind.personal_key_max_days",
-  agent_key_max_days: "credentialLifetimes.kind.agent_key_max_days",
-} as const satisfies Record<string, MessageKey>;
-
-const OTHERS = {
-  web_search_domains: "workspace.webSearchDomains",
-  achievement_judge: "achievementRules.judge.title",
-  memory_ceiling: "memoryAccess.ceiling.title",
-  github_ceiling: "github.ceiling.title",
-  github_repository_ceiling: "settingsTransfer.name.github_repository_ceiling",
-  github_packages_allowlist: "settingsTransfer.name.github_packages_allowlist",
-} as const satisfies Record<string, MessageKey>;
-
-const LIMIT_BY_ID: ReadonlyMap<string, LimitName> = new Map(
-  Object.entries(LIMITS).map(([name, { key }]) => [key, name as LimitName]),
-);
 
 const FEATURES = {
   workflows: "github.feature.workflows",
@@ -97,74 +36,50 @@ const FEATURES = {
   merge: "github.feature.merge",
 } as const satisfies Record<string, MessageKey>;
 
-/** Every setting this screen has words for. A test keeps it to what moves. */
-export const NAMED_SETTINGS: readonly string[] = [
-  ...Object.keys({ ...SWITCHES, ...NUMBERS, ...LIFETIMES, ...OTHERS }),
-  ...LIMIT_BY_ID.keys(),
-];
-
 const own = <T extends object>(of: T, id: string): id is keyof T & string =>
   Object.hasOwn(of, id);
 
-function settingName(t: Translate, id: string): string {
-  if (own(SWITCHES, id)) return t(SWITCHES[id]);
-  if (own(NUMBERS, id)) return t(NUMBERS[id][1]);
-  if (own(LIFETIMES, id))
-    return t("settingsTransfer.name.lifetime", { kind: t(LIFETIMES[id]) });
-  if (own(OTHERS, id)) return t(OTHERS[id]);
-  const limit = LIMIT_BY_ID.get(id);
-  // One a newer version named: its id is all there is to say.
-  return limit === undefined ? id : t(`limits.${limit}.title`);
-}
+/** Named by its section on its screen, which a line here has to say itself. */
+const LIFETIMES = [
+  "web_session_max_days",
+  "personal_key_max_days",
+  "agent_key_max_days",
+];
 
-const secondsIn = (value: number) =>
-  (
-    [
-      ["day", 86_400],
-      ["hour", 3600],
-      ["min", 60],
-    ] as const
-  ).find(([, size]) => value % size === 0) ?? (["sec", 1] as const);
+function settingName(t: Translate, id: string): string {
+  const here = `settingsTransfer.name.${id}`;
+  if (isMessageKey(here)) return t(here);
+  const key = `setting.${id}.name`;
+  // One a newer version named: its id is all there is to say.
+  if (!isMessageKey(key)) return id;
+  return LIFETIMES.includes(id)
+    ? t("settingsTransfer.name.lifetime", { kind: t(key) })
+    : t(key);
+}
 
 /** A setting's value as its own screen says it. */
 function useSettingValueText() {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const limitText = useLimitValueText();
-  const number = new Intl.NumberFormat(locale);
+  const numberText = useNumberText();
   return (id: string, value: unknown): string => {
-    if (own(SWITCHES, id))
-      return t(value === true ? "limits.switch.on" : "limits.switch.off");
-    if (own(NUMBERS, id)) {
-      const unit = NUMBERS[id][0];
-      const count = value as number;
-      if (unit === "count")
-        return t("settingsTransfer.value.count", {
-          value: number.format(count),
-        });
-      const [name, size] =
-        unit === "sec" ? secondsIn(count) : (["day", 1] as const);
-      return t(`limits.unit.${name}`, { value: number.format(count / size) });
-    }
-    if (own(LIFETIMES, id))
-      return value === null
-        ? t("credentialLifetimes.noMaximum")
-        : t("credentialLifetimes.days", {
-            days: number.format(value as number),
-          });
     // Every address, not how many: importing it opens them.
     if (id === "packages_redirect_hosts")
       return (value as string[]).join(", ") || t("limits.none");
-    if (own(OTHERS, id)) return otherText(t, id, value);
-    const limit = LIMIT_BY_ID.get(id);
-    return limit === undefined ? "—" : limitText(limit, value);
+    if (isLimit(id)) return limitText(id, value);
+    if (!own(VALUES, id)) return "—";
+    const rule = VALUES[id];
+    if (rule.kind === "switch")
+      return t(value === true ? "limits.switch.on" : "limits.switch.off");
+    if (rule.kind === "number")
+      return value === null
+        ? t("credentialLifetimes.noMaximum")
+        : numberText(rule as NumberValue, value as number);
+    return otherText(t, id, value);
   };
 }
 
-function otherText(
-  t: Translate,
-  id: keyof typeof OTHERS,
-  value: unknown,
-): string {
+function otherText(t: Translate, id: SettingId, value: unknown): string {
   switch (id) {
     case "web_search_domains": {
       const list = value as WebSearchDomains | null;
@@ -209,6 +124,8 @@ function otherText(
           )
           .join(", ") || t("limits.none")
       );
+    default:
+      return "—";
   }
 }
 

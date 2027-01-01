@@ -27,8 +27,7 @@ export const teamsKo = {
     "채널 ID(C나 G로 시작)나 채널 링크를 붙여 넣어도 정할 수 있고, 비공개 채널은 이렇게만 정할 수 있습니다. Slack에서 채널 이름을 오른쪽 클릭해 [링크 복사]를 누르면 얻습니다.",
   "teams.channel.hintSearch": "공개 채널은 이름 일부를 입력해 찾아 고릅니다.",
   "teams.channel.change": "관리 채널 바꾸기",
-  "teams.channel.none": "아직 정하지 않았습니다",
-  "teams.channel.current": "지정됨: {channel}",
+  "teams.channel.none": "정하지 않음",
   "teams.channel.unnamed": "이름을 확인하지 못한 채널",
   "teams.channel.placeholder": "#general · C0123ABCD",
   "teams.channel.invalid":
@@ -175,8 +174,7 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.channel.hintSearch":
     "Type part of a public channel's name to find and pick it.",
   "teams.channel.change": "Change managing channel",
-  "teams.channel.none": "Not set yet",
-  "teams.channel.current": "Set: {channel}",
+  "teams.channel.none": "Not set",
   "teams.channel.unnamed": "a channel whose name could not be checked",
   "teams.channel.placeholder": "#general · C0123ABCD",
   "teams.channel.invalid":
@@ -323,8 +321,7 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.channel.hintSearch":
     "公開チャンネルは名前の一部を入力して探し、選びます。",
   "teams.channel.change": "管理チャンネルを変更",
-  "teams.channel.none": "まだ設定されていません",
-  "teams.channel.current": "設定済み: {channel}",
+  "teams.channel.none": "未設定",
   "teams.channel.unnamed": "名前を確認できないチャンネル",
   "teams.channel.placeholder": "#general · C0123ABCD",
   "teams.channel.invalid":

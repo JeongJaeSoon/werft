@@ -1,7 +1,7 @@
 /**
  * Which control was pressed, so what its press came to can be said beside it.
  * The control first, then what stays when that is gone: the "…" button of the
- * menu the pressed item was in.
+ * menu the pressed item was in, or the row whose window it was in.
  */
 export type Press = readonly HTMLElement[];
 
@@ -14,6 +14,17 @@ let refused: Press | null = null;
 let refusals = 0;
 let presses = 0;
 let typed = false;
+const openers = new WeakMap<Element, HTMLElement>();
+/** Says what opened a window that leaves as a button in it is pressed. */
+export function openedBy(dialog: Element, opener: HTMLElement): void {
+  openers.set(dialog, opener);
+}
+/** What opened the window this was in, where that window leaves with it. */
+export function openerOf(element: Element): HTMLElement | undefined {
+  const dialog = element.closest("[role=dialog]");
+  return dialog ? openers.get(dialog) : undefined;
+}
+
 /** Controls the person took the keyboard away from. */
 const left = new WeakSet<EventTarget>();
 const followers = new Set<() => void>();
@@ -25,9 +36,11 @@ function pressOf(target: EventTarget | null): Press | null {
   const press = [at];
   for (;;) {
     const id: string | undefined = at.closest(OPENED)?.id;
-    const opener: HTMLElement | null = id
-      ? document.querySelector(`[aria-controls="${CSS.escape(id)}"]`)
-      : null;
+    const opener: HTMLElement | null | undefined = id
+      ? document.querySelector<HTMLElement>(
+          `[aria-controls="${CSS.escape(id)}"]`,
+        )
+      : openerOf(at);
     if (!opener || press.includes(opener)) return press;
     press.push(opener);
     at = opener;

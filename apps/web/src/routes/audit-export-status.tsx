@@ -40,6 +40,10 @@ export const installationConfigQuery = (client: ApiClient) =>
     },
   });
 
+/** The copy is on and is not being made. */
+export const auditExportWarns = ({ state }: AuditExportStatus) =>
+  state !== "off" && state !== "unavailable" && state !== "running";
+
 /** How the copy of the audit log stands; nothing while it is off. */
 export function AuditExportLine({
   status,

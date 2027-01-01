@@ -173,7 +173,7 @@ describe("[보안] public web reading in the console", () => {
         json(200, { public_web_read: true, receipt_id: RECEIPT_ID }),
     });
     const toggle = await screen.findByRole("switch", {
-      name: "워크스페이스 전체의 공개 웹 읽기",
+      name: "공개 웹 읽기",
     });
     const user = await setupUser();
     await user.click(toggle);

@@ -240,7 +240,19 @@ export {
   ServiceMark,
   type ServiceMarkProps,
 } from "./service-mark.tsx";
-export { SettingRow, type SettingRowProps } from "./setting-row.tsx";
+export {
+  SettingInput,
+  type SettingInputKind,
+  type SettingInputProps,
+} from "./setting-input.tsx";
+export {
+  FOLD_HEAD,
+  type SettingChoice,
+  SettingRow,
+  type SettingRowLabels,
+  SettingRowLabelsProvider,
+  type SettingRowProps,
+} from "./setting-row.tsx";
 export {
   SettingsSection,
   type SettingsSectionProps,

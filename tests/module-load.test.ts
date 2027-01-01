@@ -12,7 +12,7 @@ import {
   sourceFiles,
 } from "./module-load.ts";
 
-test("every platform, db and contracts source file of an import cycle loads as the first module of a process (part 1 of 2)", async () => {
+test("every platform, db and contracts source file of an import cycle loads as the first module of a process (part 1 of 6)", async () => {
   const { checked, failures } = await loadFailures(0);
   expect(checked).toBeGreaterThan(0);
   expect(failures).toEqual([]);

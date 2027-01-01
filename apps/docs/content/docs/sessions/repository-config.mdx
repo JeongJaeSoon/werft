@@ -69,7 +69,7 @@ start:
 | 맞추지 않는다 | 만든 쪽이 체크섬을 공개하지 않는 shellcheck와 protoc, 그 밖의 도구(Rust, Java, Terraform, kubectl 따위), 데이터베이스 같은 서버, `engines`나 `requires-python`에 적은 범위 |
 
 - `22`나 `3.13`처럼 짧게 적으면 그 안에서 받을 수 있는 가장 새 버전을 쓴다. 이미지에 든 버전이 맞으면 받지 않는다.
-- 받으려면 에이전트의 [패키지 받기](/agents/web-reading#package-registries)가 켜져 있어야 한다. 새로 나온 버전은 [기다리는 기간](/agents/web-reading#package-wait)이 지나야 받는다.
+- 받으려면 에이전트의 [패키지 다운로드](/agents/web-reading#package-registries)가 켜져 있어야 한다. 새로 나온 버전은 [기다리는 기간](/agents/web-reading#package-wait)이 지나야 받는다.
 - 첫 명령이 도구를 기다리는 시간은 모두 합쳐 1분까지다. 그 안에 받지 못하거나 받을 수 없는 버전이면 이미지에 든 버전으로 돈다. 까닭은 웹 대화에 남고 에이전트도 안다.
 - 버전만 읽는다. mise의 hook, task, 환경 변수처럼 파일에 적힌 명령은 돌리지 않는다.
 - 한 저장소에서는 도구마다 한 버전만 돈다. 아래 폴더가 다른 버전을 적었으면 에이전트에게 알린다.

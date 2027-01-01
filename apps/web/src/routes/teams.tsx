@@ -132,9 +132,7 @@ function TeamPage({ id }: { readonly id: string }) {
             <>
               <SettingRow
                 title={t("teams.name")}
-                description={
-                  <span className="wrap-anywhere">{team.data.name}</span>
-                }
+                status={team.data.name}
                 actions={
                   may("team.members.manage") ? (
                     <TeamRenameDialog team={team.data} />

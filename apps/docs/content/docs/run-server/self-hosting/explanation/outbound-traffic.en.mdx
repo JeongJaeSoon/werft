@@ -57,7 +57,7 @@ Werft [checks](/integrations/github-work#git-push) a `git push`, then sends it i
 | Traffic | Where to | Default | How to turn it off |
 | --- | --- | --- | --- |
 | Model calls, auto mode decisions | The address registered in the [model connection](/run-server/self-hosting/model-connections) | Off | Turn off or delete the connection. Auto mode decisions cannot be turned off alone |
-| Domain check before WebFetch | `api.anthropic.com` | Off | Turn off "Check the domain with Anthropic before WebFetch" on the **Web search & reading** tab of **Website access** |
+| Domain check before WebFetch | `api.anthropic.com` | Off | Turn off "Domain check" on the **Web search & reading** tab of **Website access** |
 | Outcome decisions | The decision connection's address (default `https://api.openai.com`) | Off | Turn off the decision connection. Depending on the settings, recent conversation may be sent |
 
 With the domain check on and `api.anthropic.com` not allowed, WebFetch fails. If a model connection uses that address, you cannot add it to allowed addresses, so turn the domain check off.

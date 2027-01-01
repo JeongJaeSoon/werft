@@ -253,10 +253,7 @@ function setup(
       serviceOf: async (token) => (token === "slack" ? "werft-slack" : null),
     },
     drops,
-    sizes: async () => ({
-      maxRequestBytes: 1024 * 1024,
-      maxBytesPerMinute: 1024 * 1024,
-    }),
+    sizes: { maxRequestBytes: 1024 * 1024, maxBytesPerMinute: 1024 * 1024 },
     limits: { fencedGraceSec: 300, maxConcurrent: 8 },
     logger: recordingLogger().logger,
     conversationRuntime: runtimeLaneOf(table),

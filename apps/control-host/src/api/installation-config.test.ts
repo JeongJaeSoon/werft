@@ -3,7 +3,9 @@ import {
   type InstallationConfigEntries,
   scopesForRole,
 } from "@werft-ai/contracts";
-import type { AuditExportProgress } from "@werft-ai/db";
+import type { AuditExportProgress, Database } from "@werft-ai/db";
+import { createPostgresInstallationConfigStore } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   addedRedirectHostOverlaps,
   callerFor,
@@ -11,6 +13,8 @@ import {
   liveRuntimes,
   SessionServiceError,
 } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
 import type { InstallationConfigSource } from "../wiring/installation-config.ts";
 import type { CheckpointStorageConfig } from "./checkpoints.ts";
 import {
@@ -20,6 +24,7 @@ import {
 } from "./installation-config.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
+const OWNER = "019a0000-0000-7000-8000-0000000000c1";
 
 const storage = (protection: "locked" | "unversioned") =>
   ({ protection }) as CheckpointStorageConfig;
@@ -51,7 +56,7 @@ const signInAdmin = () =>
   callerFor(
     {
       kind: "user",
-      id: "019a0000-0000-7000-8000-0000000000c1",
+      id: OWNER,
       workspace_id: WORKSPACE,
       role: "owner",
       scopes: [...scopesForRole("owner")],
@@ -304,7 +309,7 @@ test("both the read and the save say whether this deployment can archive, and su
   expect(read.conversation_turns_at_once).toBe(16);
   expect(read.conversation_turns_reported_at).toBe("2026-12-08T03:00:00.000Z");
   rows = [];
-  const saved = await admin.change(owner, { session_archive_dry_run: false });
+  const saved = await admin.change(owner, { checkpoint_gc_dry_run: false });
   expect(saved.session_archive).toEqual(status);
   expect(saved.conversation_runtimes).toBe(0);
   expect(saved.conversation_turns_at_once).toBeNull();
@@ -405,6 +410,57 @@ test("a member who saves installation settings is refused and nothing is stored 
   expect(saves).toEqual([]);
 });
 
+test("a change made from a value that is no longer the saved one is refused, and the saved one stays", async () => {
+  const client = await migratedPGlite();
+  try {
+    const db = drizzle(client, { schema }) as unknown as Database;
+    const owner = signInAdmin();
+    await db
+      .insert(schema.workspaces)
+      .values({ id: WORKSPACE, name: "W", slug: "w-1" });
+    await db.insert(schema.users).values({
+      id: OWNER,
+      email: "owner@example.invalid",
+      displayName: "Owner",
+    });
+    await db
+      .insert(schema.memberships)
+      .values({ workspaceId: WORKSPACE, userId: OWNER, role: "owner" });
+    const store = createPostgresInstallationConfigStore(db);
+    const saved = { mode: "count", after_days: 90 } as const;
+    await store.importValue("session_archiving", saved);
+    const admin = createInstallationConfigAdmin({
+      authorization: authorization(),
+      source: { view: async () => viewWith([]) } as InstallationConfigSource,
+      store: {
+        ...store,
+        savedAddressRefusals: async () => [],
+        auditExportProgress: uncounted,
+      },
+      sessionArchive: { available: true, reason: null },
+      liveRuntimes: noRuntime,
+    });
+    const change = { mode: "move", after_days: 365 } as const;
+    expect(
+      await refusalOf(
+        admin.change(owner, {
+          session_archiving: change,
+          expected_session_archiving: { mode: "move", after_days: 90 },
+        }),
+      ),
+    ).toMatchObject({ details: { reason_code: "settings_changed" } });
+    expect((await store.readAll()).session_archiving).toEqual(saved);
+
+    await admin.change(owner, {
+      session_archiving: change,
+      expected_session_archiving: saved,
+    });
+    expect((await store.readAll()).session_archiving).toEqual(change);
+  } finally {
+    await client.close();
+  }
+}, 60_000);
+
 /**
  * An owner over a saved redirect list and every workspace's allowed
  * addresses, whose store refuses as the Postgres one does under its lock.
@@ -464,7 +520,7 @@ test("[보안] package download hosts a workspace also allows directly are refus
           "free.example.test:443",
           "[FD00::15]:8443",
         ],
-        session_archive_dry_run: false,
+        checkpoint_gc_dry_run: false,
       }),
     ),
   ).toEqual({
@@ -508,9 +564,9 @@ test("a list saved before the overlap was refused stays: other settings still sa
     "cdn.example.test:443",
   ]);
   const answer = await admin.change(signInAdmin(), {
-    session_archive_dry_run: false,
+    checkpoint_gc_dry_run: false,
   });
-  expect(saves).toEqual([{ session_archive_dry_run: false }]);
+  expect(saves).toEqual([{ checkpoint_gc_dry_run: false }]);
   expect(answer.packages_redirect_overlaps).toEqual(["cdn.example.test:443"]);
 });
 

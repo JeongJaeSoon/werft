@@ -1252,10 +1252,9 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     }
   });
 
-  test("the GC age, the switches and the worker idle time reach migrate alone, to be named as ignored; no role is handed them", () => {
+  test("the switches and the worker idle time reach migrate alone, to be named as ignored; no role is handed them", () => {
     const services = layeredServices<ComposeService>(LOCAL_LAYERS);
     for (const [role, key] of [
-      ["scheduler", "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC"],
       ["scheduler", "WORKER_IDLE_TIMEOUT_SEC"],
       ["maintenance", "CHECKPOINT_GC_DRY_RUN"],
       ["slack", "SLACK_ROLE_CLOSE_LINKS"],

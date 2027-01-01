@@ -1171,7 +1171,7 @@ function RepositoryInfo({
         <>
           <SettingRow
             title={t("skills.repos.info.ref")}
-            meta={<Code className="wrap-anywhere">{repository.ref}</Code>}
+            status={<Code className="wrap-anywhere">{repository.ref}</Code>}
             actions={
               removed ? undefined : (
                 <Button
@@ -1198,7 +1198,7 @@ function RepositoryInfo({
           />
           <SettingRow
             title={t("skills.repos.info.commit")}
-            meta={
+            status={
               repository.last_commit === null ? (
                 t("skills.repos.info.noCommit")
               ) : (
@@ -1210,19 +1210,19 @@ function RepositoryInfo({
           />
           <SettingRow
             title={t("skills.repos.info.access")}
-            meta={t(ACCESS_LABEL[repository.access])}
+            status={t(ACCESS_LABEL[repository.access])}
           />
           <SettingRow
             title={t("skills.repos.info.license")}
-            meta={repository.license ?? t("skills.repos.info.noLicense")}
+            status={repository.license ?? t("skills.repos.info.noLicense")}
           />
           <SettingRow
             title={t("skills.repos.info.discovery")}
-            meta={discoveryText(t, repository)}
+            status={discoveryText(t, repository)}
           />
           <SettingRow
             title={t("skills.repos.info.usage")}
-            meta={usageText(t, usage, usage.data, (use) =>
+            status={usageText(t, usage, usage.data, (use) =>
               t("skills.repos.usageValue", {
                 agents: use.agents,
                 sessions: use.sessions,
@@ -1235,11 +1235,11 @@ function RepositoryInfo({
               sync === null ? (
                 t("skills.repos.neverSynced")
               ) : (
-                <Text as="span" variant="meta" className="wrap-anywhere">
+                <>
                   <RelativeTime value={sync.at} locale={locale} now={readAt} />
                   {" · "}
                   {syncText(t, sync, locale)}
-                </Text>
+                </>
               )
             }
             actions={

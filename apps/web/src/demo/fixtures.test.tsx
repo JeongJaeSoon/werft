@@ -390,7 +390,7 @@ describe("데모 픽스처", () => {
     const { api } = renderAt("/settings/workspace/login", routes);
     await screen.findByRole(
       "heading",
-      { name: "로그인·API 키 유효 기간" },
+      { name: "유효 기간" },
       { timeout: 10000 },
     );
     await untilQuiet(api.calls);

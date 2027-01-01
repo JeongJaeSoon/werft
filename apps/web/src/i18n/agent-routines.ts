@@ -4,9 +4,7 @@ export const agentRoutinesKo = {
   "agent.routines.digest.title": "밤사이 루틴 모음",
   "agent.routines.digest.hint":
     "밤사이 실행한 루틴의 결과와 비용을 채널마다 한 번 더 모아 올립니다. 그 채널에 있는 사람은 비용도 봅니다.",
-  "agent.routines.digest.hours": "모으는 시간",
-  "agent.routines.digest.hoursHint":
-    "끝나는 시각에 올립니다. 시간대는 {zone}입니다.",
+  "agent.routines.digest.zone": "시간대는 {zone}입니다.",
   "agent.routines.digest.starts_at": "모으기 시작하는 시각",
   "agent.routines.digest.ends_at": "끝나고 올리는 시각",
   "agent.routines.digest.saved": "모음 설정을 저장했습니다.",
@@ -342,10 +340,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.openProposals": "Open proposals {count}",
   "agent.routines.digest.title": "Overnight digest",
   "agent.routines.digest.hint":
-    "Posts the results and costs of the routines that ran overnight once more, together, in each channel. People in the channel see the costs too.",
-  "agent.routines.digest.hours": "Hours covered",
-  "agent.routines.digest.hoursHint":
-    "Posted when they end. The time zone is {zone}.",
+    "Posts overnight results and costs once more, together, in each channel. People in the channel see the costs too.",
+  "agent.routines.digest.zone": "The time zone is {zone}.",
   "agent.routines.digest.starts_at": "Covers runs from",
   "agent.routines.digest.ends_at": "Ends and is posted at",
   "agent.routines.digest.saved": "Digest setting saved.",
@@ -691,10 +687,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.openProposals": "未対応の提案 {count}",
   "agent.routines.digest.title": "夜間ルーティンのまとめ",
   "agent.routines.digest.hint":
-    "夜間に実行したルーティンの結果と費用を、チャンネルごとにもう一度まとめて投稿します。そのチャンネルにいる人には費用も見えます。",
-  "agent.routines.digest.hours": "まとめる時間",
-  "agent.routines.digest.hoursHint":
-    "終わる時刻に投稿します。タイムゾーンは{zone}です。",
+    "夜間の結果と費用をチャンネルごとにもう一度まとめて投稿します。チャンネルにいる人には費用も見えます。",
+  "agent.routines.digest.zone": "タイムゾーンは{zone}です。",
   "agent.routines.digest.starts_at": "まとめ始める時刻",
   "agent.routines.digest.ends_at": "終わって投稿する時刻",
   "agent.routines.digest.saved": "まとめの設定を保存しました。",

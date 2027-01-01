@@ -125,21 +125,14 @@ function DriveLine({
   title,
   description,
   actions,
-  stackOnPhone = false,
 }: {
   readonly kind: DriveSubject["kind"];
   readonly title: string;
   readonly description: ReactNode;
   readonly actions: ReactNode;
-  readonly stackOnPhone?: boolean;
 }) {
   return kind === "workspace" ? (
-    <SettingRow
-      stackOnPhone={stackOnPhone}
-      title={title}
-      description={description}
-      actions={actions}
-    />
+    <SettingRow title={title} description={description} actions={actions} />
   ) : (
     <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t pt-3">
       <div className="flex min-w-0 flex-1 basis-72 flex-col gap-1">
@@ -174,7 +167,6 @@ export function DriveSlidesOff({
   return (
     <DriveLine
       kind={kind}
-      stackOnPhone
       title={t("drive.slides")}
       description={t("drive.slides.body")}
       actions={
@@ -240,7 +232,7 @@ export function DriveFolder({
             name: folder.name,
           },
         )}
-      </span>
+      </span>{" "}
       <span className="block wrap-anywhere">
         {readersText(t, folder.readers)}
       </span>

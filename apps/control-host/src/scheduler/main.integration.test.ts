@@ -3,9 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  createPostgresInstallationConfigStore,
   executions,
-  installationConfig,
   markDeletionsReplayed,
   recordedExecutionSeats,
   servedBy,
@@ -565,76 +563,65 @@ integration("scheduler pass against Docker and PostgreSQL", () => {
       Name: name,
     });
 
-    // The volume was made just now: only a GC age of 0 lets it be judged,
-    // and the scheduler takes it from the console, not its old variable.
-    await createPostgresInstallationConfigStore(db).importValue(
-      "workspace_gc_min_age_sec",
-      0,
-    );
-    try {
-      await expect(
-        main({
-          ...environment(),
-          EXECUTION_WORKSPACE_QUOTA: "on",
-          EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "3600",
-        }),
-      ).rejects.toThrow("cannot put a size and inode quota");
-    } finally {
-      await db
-        .delete(installationConfig)
-        .where(eq(installationConfig.key, "workspace_gc_min_age_sec"));
-    }
+    // The volume was made just now: only an age of 0 lets it be judged.
+    await expect(
+      main(
+        { ...environment(), EXECUTION_WORKSPACE_QUOTA: "on" },
+        { workspaceGcMinAgeSec: 0 },
+      ),
+    ).rejects.toThrow("cannot put a size and inode quota");
 
     expect(await client.inspectVolume(name)).toBeNull();
   }, 180_000);
 
-  test("a pass reclaims by the console's GC age, not by the old variable", async () => {
-    const closedSession = crypto.randomUUID();
-    sessionIds.push(closedSession);
-    await db.insert(sessions).values({
-      id: closedSession,
-      ownerId: runLabel,
-      repoUrl: "https://example.invalid/repo.git",
-      branch: `session/${closedSession}`,
-      admissionState: "closed",
-    });
+  test("a pass reclaims a closed session's workspace once it is past the age, and never a live session's", async () => {
     const naming = {
       installationId: runLabel,
       volumeLabelNamespace: "werft",
       volumeNamePrefix: "werft-ws-",
     };
     const volumeKeys = volumeLabelsOf(naming);
-    const name = `${workspaceVolumePrefixFor(closedSession, naming)}${crypto.randomUUID().slice(0, 8)}`;
-    await client.createVolume({
-      Driver: "local",
-      Labels: {
-        [volumeKeys.installation]: runLabel,
-        [volumeKeys.managed]: "true",
-        [volumeKeys.sessionId]: closedSession,
-        [volumeKeys.workspaceQuota]: "off",
-      },
-      Name: name,
-    });
-
-    // Made just now: the default age, and the old variable's 3600, keep it
-    // out of this pass; only the console's 0 lets the pass judge it.
-    await createPostgresInstallationConfigStore(db).importValue(
-      "workspace_gc_min_age_sec",
-      0,
-    );
-    try {
-      const summary = await main({
-        ...environment(),
-        EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "3600",
+    const workspaceOf = async (admissionState: "active" | "closed") => {
+      const id = crypto.randomUUID();
+      sessionIds.push(id);
+      await db.insert(sessions).values({
+        id,
+        ownerId: runLabel,
+        repoUrl: "https://example.invalid/repo.git",
+        branch: `session/${id}`,
+        admissionState,
       });
-      expect(summary.workspacesReclaimed).toContain(name);
-    } finally {
-      await db
-        .delete(installationConfig)
-        .where(eq(installationConfig.key, "workspace_gc_min_age_sec"));
-    }
+      const name = `${workspaceVolumePrefixFor(id, naming)}${crypto.randomUUID().slice(0, 8)}`;
+      await client.createVolume({
+        Driver: "local",
+        Labels: {
+          [volumeKeys.installation]: runLabel,
+          [volumeKeys.managed]: "true",
+          [volumeKeys.sessionId]: id,
+          [volumeKeys.workspaceQuota]: "off",
+        },
+        Name: name,
+      });
+      return name;
+    };
+    const closed = await workspaceOf("closed");
+    const live = await workspaceOf("active");
 
-    expect(await client.inspectVolume(name)).toBeNull();
+    // Both were made just now, so within the hour every pass leaves them,
+    // whatever the variable of an earlier release says.
+    const young = await main({
+      ...environment(),
+      EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "0",
+    });
+    expect(young.workspacesReclaimed).not.toContain(closed);
+    expect(await client.inspectVolume(closed)).not.toBeNull();
+
+    const aged = await main(environment(), { workspaceGcMinAgeSec: 0 });
+    expect(aged.workspacesReclaimed).toContain(closed);
+    expect(aged.workspacesReclaimed).not.toContain(live);
+    expect(await client.inspectVolume(closed)).toBeNull();
+    expect(await client.inspectVolume(live)).not.toBeNull();
+    await client.removeVolume(live);
   }, 180_000);
 });
 
