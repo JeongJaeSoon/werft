@@ -234,12 +234,11 @@ describe("a worker killed while its turn waits for an approval", () => {
   test(
     "the request stays, and its answer has a new worker run the call once",
     async () => {
+      // Twice in the script: the engine closes the call that was cut off with a
+      // result of its own, and the answer's turn has the model make it again.
+      const call = write(".kube/asked.txt", "written once\n");
       const created = await api.createSession(
-        scripted(
-          spec("k1"),
-          [write(".kube/asked.txt", "written once\n")],
-          "written",
-        ),
+        scripted(spec("k1"), [call, call], "written"),
       );
       expect(created.status).toBe(201);
       const sessionId = created.body.session_id;
