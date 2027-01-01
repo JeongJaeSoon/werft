@@ -870,6 +870,28 @@ describe("before a turn in line begins", () => {
     expect(posted()).toEqual([expect.stringContaining("Call again")]);
   });
 
+  test("one GitHub names another writer of by then is taken out of line", async () => {
+    world.judges(spawns());
+    const comment = world.github.comments(PULL, teammate, `${CALL} look`);
+    const { sessionId } = (await world.look()) ?? {};
+    comment.author = await world.writer();
+    await world.confirm();
+    expect((await lastTurn(sessionId ?? "")).status).toBe("cancelled");
+    expect(await world.mentionsOf()).toMatchObject([{ outcome: "gone" }]);
+  });
+
+  test("so is one that stood in line past its day, and its writer hears that it is late", async () => {
+    world.judges(spawns());
+    world.github.comments(PULL, teammate, `${CALL} look`);
+    const { sessionId } = (await world.look()) ?? {};
+    await world.ages(25 * HOUR);
+    await world.confirm();
+    expect((await lastTurn(sessionId ?? "")).status).toBe("cancelled");
+    await world.work();
+    expect(await world.mentionsOf()).toMatchObject([{ outcome: "late" }]);
+    expect(posted()).toEqual([expect.stringContaining("Call again")]);
+  });
+
   test("a call is not lost where GitHub does not say who may write", async () => {
     world.judges(spawns());
     world.github.comments(PULL, teammate, `${CALL} look`);
