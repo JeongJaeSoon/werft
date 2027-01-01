@@ -62,7 +62,7 @@ function model(scene: Scene, asked: readonly PermissionRequest[]) {
   const reply = (messages: readonly unknown[]): FakeReply => {
     const all = JSON.stringify(messages);
     const last = JSON.stringify(
-      messages.findLast((m) => (m as { role?: string }).role === "user"),
+      messages.filter((m) => (m as { role?: string }).role === "user").at(-1),
     );
     const who = scene.subagents.find(
       (name) => all.includes(`TASK-${name}.`) && !all.includes("USER-ASKS"),

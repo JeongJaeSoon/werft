@@ -214,7 +214,9 @@ describe("allows of a parked turn the turn that went on with them never used", (
       .where(eq(turns.sessionId, sessionId));
     expect(stages).toHaveLength(1);
     expect(stages[0]?.turnId).toBe(carrying?.id ?? -1);
-    expect(stages[0]?.requestIds.toSorted()).toEqual(requestIds.toSorted());
+    expect([...(stages[0]?.requestIds ?? [])].sort()).toEqual(
+      [...requestIds].sort(),
+    );
     expect(lines).toHaveLength(1);
     expect(
       (["ko", "en", "ja"] as const).map((locale) =>
