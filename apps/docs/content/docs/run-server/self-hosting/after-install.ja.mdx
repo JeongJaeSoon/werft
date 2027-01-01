@@ -70,7 +70,7 @@ LLM サービスを許可するアドレスに入れても、Werft は止めま�
 
 成果の判定に使う `openai_decisions` の接続は **AI モデル**画面になく、アドレスを決めないと `https://api.openai.com` に出ます。[成果のルール](/achievements)の**判定モデルを設定**で、次のどちらかにします。
 
-- **オフにする**: 接続を作らないか、**無効化**します。
+- **オフにする**: 接続を作らないか、**使用停止**します。
 - **社内の LiteLLM に送る**: [設定文書](/run-server/self-hosting/model-connections)で `endpoint` を社内のアドレスにします。LiteLLM が `/v1/decisions` を処理するかは確認できていません。
 
 ### auto mode の判定確認 [#auto-mode-check]
