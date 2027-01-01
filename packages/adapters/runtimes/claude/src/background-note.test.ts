@@ -102,7 +102,10 @@ describe("the model is told whether what it writes is posted", () => {
     expect(told(ledger)).toBe(BACKGROUND_NEWS);
     expect(told(ledger, undefined, false)).toBe(BACKGROUND_NEWS_WITHOUT_NOTE);
     tasks(ledger);
-    expect(told(ledger)).toBe(BACKGROUND_ENDED);
+    expect(told(ledger, undefined, false)).toBe(BACKGROUND_ENDED);
+    // The note is brought up to date before the answer.
+    expect(told(ledger)).toMatch(/^If the progress note still shows a step/);
+    expect(told(ledger)).toEndWith(BACKGROUND_ENDED);
   });
 
   test("not with a person's message, nor at a time it set itself", () => {
