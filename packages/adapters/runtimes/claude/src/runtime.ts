@@ -10,6 +10,7 @@ import {
   type PostToolUseHookInput,
   type Query,
   query,
+  type Settings,
   type SpawnedProcess,
   type SpawnOptions,
 } from "@anthropic-ai/claude-agent-sdk";
@@ -46,9 +47,11 @@ import type { DriverRun, RuntimeHooks } from "./driver.ts";
 import { engineGuardPath, waitForEngineGuard } from "./engine-guard.ts";
 import {
   engineAllowedTools,
+  isGitHubTool,
   MCP_RESOURCE_TOOLS,
   modeSettings,
   TOOL_SEARCH_TOOL,
+  withdrawableGitHubTrust,
 } from "./engine-settings.ts";
 import { unavailableLines } from "./mcp-failures.ts";
 import { MirrorProgress } from "./mirror-progress.ts";
@@ -86,6 +89,7 @@ import {
   RULES_SIZE,
   refusedFileNames,
   rulesSize,
+  type WorkspaceRules,
   workspaceRules,
 } from "./workspace-permissions.ts";
 
@@ -311,9 +315,19 @@ export class ClaudeSdkRuntime {
     const input = new InputStream(resumeNotice(config));
     const abortController = new AbortController();
     const ledger = new TurnLedger(config.resume);
+    let rules: ReturnType<typeof liveAutoMode> | undefined;
+    const writesToGitHub = (tool: string) =>
+      tool === "Bash" || isGitHubTool(tool);
     const options = buildSdkOptions(
       launched,
-      hooks,
+      {
+        ...hooks,
+        liveRules: {
+          sentBack: async (tool, agentId) =>
+            (writesToGitHub(tool) && (await rules?.sentBack(agentId))) || null,
+          judges: (tool) => isGitHubTool(tool) && rules?.withdrawn() === true,
+        },
+      },
       ledger,
       abortController,
       this.processObserver,
@@ -354,27 +368,52 @@ export class ClaudeSdkRuntime {
         hooks: [attachedValuesHook(hooks.repositoryEnvironments, shell.attach)],
       });
     }
-    const { autoMode } = options.settings as {
+    const { autoMode, permissions } = options.settings as {
       autoMode?: typeof PLATFORM_AUTO_MODE;
+      permissions: WorkspaceRules;
     };
     const { allowRules, privateRepositories } = hooks;
     if ((allowRules ?? privateRepositories) && autoMode !== undefined) {
       const { ask, deny } = workspaceRules(launched.cwd, { auto: true });
-      const live = liveAutoMode(
-        autoMode,
-        RULES_SIZE -
+      const under = (told: typeof PLATFORM_AUTO_MODE) => ({
+        autoMode: told,
+        room:
+          RULES_SIZE -
           rulesSize(
             { ask, deny: [...deny, ...(launched.disallowedTools ?? [])] },
-            autoMode,
+            told,
             launched,
           ),
+      });
+      const trust =
+        privateRepositories === undefined
+          ? undefined
+          : withdrawableGitHubTrust(launched.trustedTools ?? [], {
+              permissions,
+              autoMode,
+            });
+      if (trust !== undefined) {
+        options.settings = {
+          ...(options.settings as Settings),
+          ...trust.launched,
+        };
+      }
+      const live = liveAutoMode(
+        { ...trust?.trusted, ...under(autoMode) },
+        trust && { ...trust.judged, ...under(trust.judged.autoMode) },
         { allowRules, privateRepositories },
-        (told) => sdkQuery.applyFlagSettings({ autoMode: told }),
+        (told) =>
+          sdkQuery.applyFlagSettings(
+            told as Parameters<Query["applyFlagSettings"]>[0],
+          ),
         {
           allowRules: hooks.allowRulesLeftOut,
           privateRepositories: hooks.privateRepositoriesLeftOut,
         },
       );
+      if (privateRepositories !== undefined) rules = live;
+      const asRequestStarts: HookCallback = (input) =>
+        live.asRequestStarts(input);
       options.hooks = {
         ...options.hooks,
         UserPromptSubmit: [
@@ -385,6 +424,11 @@ export class ClaudeSdkRuntime {
           ...(options.hooks?.PostToolUse ?? []),
           { matcher: ATTACH_TOOL, hooks: [live.afterAttach] },
         ],
+        PostToolBatch: [
+          ...(options.hooks?.PostToolBatch ?? []),
+          { hooks: [asRequestStarts] },
+        ],
+        SubagentStart: [{ hooks: [asRequestStarts] }],
       };
     }
     const sdkQuery: Query = this.launch({
@@ -1018,6 +1062,10 @@ export function buildSdkOptions(
                   .catch(() => null);
                 if (refusal !== null) return deny(refusal, "hook_deny");
               }
+              const sentBack =
+                (await hooks.liveRules?.sentBack(toolName, input.agent_id)) ??
+                null;
+              if (sentBack !== null) return deny(sentBack, "hook_deny");
               const grantKey =
                 config.classifierApproval === true
                   ? grants.keyOf(toolName, toolInput, input.agent_id)
@@ -1075,7 +1123,8 @@ export function buildSdkOptions(
                 input.tool_use_id,
                 toolName,
                 toolInput,
-                ruleAllowed.has(toolName)
+                ruleAllowed.has(toolName) &&
+                  hooks.liveRules?.judges(toolName) !== true
                   ? "trusted_tool"
                   : unattended
                     ? "permission_mode"

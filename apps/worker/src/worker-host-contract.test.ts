@@ -703,60 +703,68 @@ describe("WorkerHost over a run that implements the contract itself", () => {
     ]);
   });
 
-  test("the engine asks for an attached repository's values, the private repositories and the owners' allow rules under the turn it runs", async () => {
-    const run = new ScriptedRun();
-    const gateway = new FakeWorkerGateway();
-    const asked: unknown[] = [];
-    let launched: RuntimeLaunch | undefined;
-    let answer: unknown;
-    run.onSend = async (sent) => {
-      answer = [
-        await launched?.repositoryEnvironments?.(),
-        await launched?.privateRepositories?.(),
-        await launched?.allowRules?.(),
-      ];
-      finish(run, sent);
-    };
-    const worker = new WorkerHost({
-      checkpoints: unwiredCheckpoints,
-      execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
-      gateway: Object.assign(gateway, {
-        attachedEnvironment: async (request: AttachedEnvironmentRequest) => {
-          asked.push(request);
-          return {
-            repositories: [{ repository_id: "api", env: { STAGE: "test" } }],
-          };
-        },
-        privateRepositories: async (request: PrivateRepositoriesRequest) => {
-          asked.push(request);
-          return { repositories: ["github.com/acme/api"] };
-        },
-        allowRules: async (request: AllowRulesRequest) => {
-          asked.push(request);
-          return { rules: [" Deploys to staging are allowed. "] };
-        },
-      }),
-      runtimes: {
-        launcherFor: () => ({
-          start: (launch) => {
-            launched = launch;
-            return run;
+  test.each([true, false, undefined])(
+    "the engine asks for an attached repository's values, the private repositories (every one: %p) and the owners' allow rules under the turn it runs",
+    async (every) => {
+      const run = new ScriptedRun();
+      const gateway = new FakeWorkerGateway();
+      const asked: unknown[] = [];
+      let launched: RuntimeLaunch | undefined;
+      let answer: unknown;
+      run.onSend = async (sent) => {
+        answer = [
+          await launched?.repositoryEnvironments?.(),
+          await launched?.privateRepositories?.(),
+          await launched?.allowRules?.(),
+        ];
+        finish(run, sent);
+      };
+      const worker = new WorkerHost({
+        checkpoints: unwiredCheckpoints,
+        execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
+        gateway: Object.assign(gateway, {
+          attachedEnvironment: async (request: AttachedEnvironmentRequest) => {
+            asked.push(request);
+            return {
+              repositories: [{ repository_id: "api", env: { STAGE: "test" } }],
+            };
+          },
+          privateRepositories: async (request: PrivateRepositoriesRequest) => {
+            asked.push(request);
+            return { repositories: ["github.com/acme/api"], every };
+          },
+          allowRules: async (request: AllowRulesRequest) => {
+            asked.push(request);
+            return { rules: [" Deploys to staging are allowed. "] };
           },
         }),
-      },
-      timeouts,
-      workspace: noWorkspace,
-    });
-    const turnId = gateway.enqueue("hello");
-    await worker.runLoop();
-    expect(answer).toEqual([
-      [{ repositoryId: "api", values: { STAGE: "test" } }],
-      ["github.com/acme/api"],
-      [" Deploys to staging are allowed. "],
-    ]);
-    const underTurn = expect.objectContaining({ turn_id: turnId });
-    expect(asked).toEqual([underTurn, underTurn, underTurn]);
-  });
+        runtimes: {
+          launcherFor: () => ({
+            start: (launch) => {
+              launched = launch;
+              return run;
+            },
+          }),
+        },
+        timeouts,
+        workspace: noWorkspace,
+      });
+      const turnId = gateway.enqueue("hello");
+      await worker.runLoop();
+      expect(answer).toEqual([
+        [{ repositoryId: "api", values: { STAGE: "test" } }],
+        // A control host from before `every` says nothing of it.
+        { names: ["github.com/acme/api"], every: every === true },
+        [" Deploys to staging are allowed. "],
+      ]);
+      const underTurn = expect.objectContaining({ turn_id: turnId });
+      expect(asked).toEqual([
+        underTurn,
+        expect.objectContaining({ turn_id: turnId, every: true }),
+        underTurn,
+      ]);
+    },
+  );
 
   test("the owners' allow rules and the private repositories that had no room are a line of the log each, which has their number and none of their words", async () => {
     const run = new ScriptedRun();

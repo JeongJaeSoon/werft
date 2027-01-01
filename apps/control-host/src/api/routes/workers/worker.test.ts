@@ -552,14 +552,14 @@ describe("/internal/worker", () => {
 
   test("a session reads which of its own repositories are private, and none where GitHub is not connected", async () => {
     const { binding } = await claimed((await seedSession()).session_id);
-    const ask = (at: typeof app) =>
+    const ask = (at: typeof app, more: object = {}) =>
       at.request("/internal/worker/private-repositories", {
         method: "POST",
         headers: {
           "content-type": "application/json",
           authorization: `Bearer ${binding.session_credential}`,
         },
-        body: JSON.stringify(scope(binding)),
+        body: JSON.stringify({ ...scope(binding), ...more }),
       });
     const connected = createApiApp({
       registerInternalRoutes: (router) =>
@@ -570,9 +570,12 @@ describe("/internal/worker", () => {
             catalog: { connections: {}, repositories: {} },
             checkpoints: acceptAllCheckpoints,
             github: {
-              privateRepositories: async (sessionId: string) => ({
+              privateRepositories: async (
+                sessionId: string,
+                options?: { toAttach?: boolean },
+              ) => ({
                 names: [`github.com/acme/${sessionId}`],
-                every: false,
+                every: options?.toAttach === true,
               }),
             } as unknown as GitHubGate,
             options: {
@@ -583,10 +586,19 @@ describe("/internal/worker", () => {
           }),
         ),
     });
-    expect(await (await ask(connected)).json()).toEqual({
-      repositories: [`github.com/acme/${binding.session_id}`],
-    });
+    const repositories = [`github.com/acme/${binding.session_id}`];
+    // An older worker refuses an answer with a key it does not know.
+    expect(await (await ask(connected)).json()).toEqual({ repositories });
     expect(await (await ask(app)).json()).toEqual({ repositories: [] });
+    const every = { every: true };
+    expect(await (await ask(connected, every)).json()).toEqual({
+      repositories,
+      every: true,
+    });
+    expect(await (await ask(app, every)).json()).toEqual({
+      repositories: [],
+      every: false,
+    });
   });
 
   test("a session reads the allow rules written for it, as written, and none where nothing keeps them", async () => {

@@ -76,7 +76,10 @@ import {
   mergeAsked,
   onlyItsOwn,
 } from "./late-merge.ts";
-import { privateRepositoriesOf } from "./private-repositories.ts";
+import {
+  knownVisibility,
+  privateRepositoriesOf,
+} from "./private-repositories.ts";
 
 /**
  * How long a run may wait to be sent: its branch is held for a minute, and
@@ -158,6 +161,8 @@ export function createGitHubGate(deps: {
   resolver?: GitHubConnectionResolver;
   /** Absent: every conversation read is unavailable. */
   agents?: GitHubAgentContextReader;
+  /** For how long what GitHub said of a repository's visibility stands. */
+  now?: () => number;
 }): GitHubGate &
   GitHubReleaseReadGate &
   GitHubConversationReadGate &
@@ -172,6 +177,7 @@ export function createGitHubGate(deps: {
     createGitHubConnectionResolver({ connections, pins: null });
   /** Installations that may not read issues, each until it is asked again. */
   const withoutIssues = new Map<string, number>();
+  const isPrivate = knownVisibility(deps.now);
 
   const refuse = (reason: GitHubRefusal): never => {
     throw new GitHubGateError(reason, null);
@@ -1094,26 +1100,30 @@ export function createGitHubGate(deps: {
             .map(({ id }) => id)
             .filter((id) => !held.includes(id))
         : [];
-      if (others.length > TO_ATTACH_ASKED) return { names: [], every: false };
+      const tooMany = others.length > TO_ATTACH_ASKED;
       const workspaceId = context.agent?.workspaceId ?? context.ownerId;
       const own = context.repositoryId;
+      const read = (repositoryId: string) =>
+        held.includes(repositoryId)
+          ? gate.grant({
+              sessionId,
+              repositoryId,
+              purpose: "clone",
+              actor: null,
+              optional: true,
+            })
+          : contentsRead({ workspaceId, repositoryId }, "visibility_read");
       const { names, every } = await privateRepositoriesOf(
-        (repositoryId) =>
-          held.includes(repositoryId)
-            ? gate.grant({
-                sessionId,
-                repositoryId,
-                purpose: "clone",
-                actor: null,
-                optional: true,
-              })
-            : contentsRead({ workspaceId, repositoryId }, "visibility_read"),
-        [...held, ...others].flatMap((id) => {
+        (repository) => isPrivate(sessionId, read, repository),
+        [...held, ...(tooMany ? [] : others)].flatMap((id) => {
           const url = catalog.repositories[id]?.url;
           return url === undefined ? [] : [{ id, url }];
         }),
       );
-      return { names, every: every && (own === null || held.includes(own)) };
+      return {
+        names,
+        every: every && !tooMany && (own === null || held.includes(own)),
+      };
     },
 
     async sessionGrant(

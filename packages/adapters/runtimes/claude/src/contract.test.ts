@@ -1736,7 +1736,7 @@ describe("gitEnvironment", () => {
       const told = {
         allowRules: async () => [],
         allowRulesLeftOut: () => {},
-        privateRepositories: async () => [],
+        privateRepositories: async () => ({ names: [], every: false }),
         privateRepositoriesLeftOut: () => {},
       };
       new ClaudeAgentRuntime(deps).start({ ...start, ...told });

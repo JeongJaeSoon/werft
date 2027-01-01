@@ -238,8 +238,10 @@ export class WorkerStartup {
       ...(known === undefined
         ? {}
         : {
-            privateRepositories: async () =>
-              (await known({ ...this.deps.scope })).repositories,
+            privateRepositories: async () => {
+              const told = await known({ ...this.deps.scope, every: true });
+              return { names: told.repositories, every: told.every === true };
+            },
             privateRepositoriesLeftOut: leftOut("private_repositories"),
           }),
       ...(gitEnvironment === undefined ? {} : { gitEnvironment }),

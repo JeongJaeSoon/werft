@@ -11,6 +11,7 @@ import type {
   CheckpointPoint,
   CheckpointPreparation,
   CommandEnded,
+  KnownPrivateRepositories,
   ParkReadiness,
   RepositoryEnvironment,
   SavedCost,
@@ -131,8 +132,15 @@ export type RuntimeHooks = {
   /** What auto mode judges by (`RuntimeStart`). */
   allowRules?: () => Promise<readonly string[]>;
   allowRulesLeftOut?: (count: number) => void;
-  privateRepositories?: () => Promise<readonly string[]>;
+  privateRepositories?: () => Promise<KnownPrivateRepositories>;
   privateRepositoriesLeftOut?: (count: number) => void;
+  /** Set by the run itself, whose rules for auto mode change as it goes. */
+  liveRules?: {
+    /** As `precheckTool`, of a call judged by what holds no longer. */
+    sentBack(tool: string, agentId: string | undefined): Promise<string | null>;
+    /** Whether a tool let past by rule as the run began is judged by now. */
+    judges(tool: string): boolean;
+  };
   /** True as a tool call ends: the turn ends there (`RuntimeHostDeps`). */
   endsTurn?: () => boolean;
   /** What goes under a shell command's result (`RuntimeHostDeps`). */

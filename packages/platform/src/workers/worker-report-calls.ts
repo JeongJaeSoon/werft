@@ -94,8 +94,14 @@ export function workerReportCalls<Principal>(
       request: PrivateRepositoriesRequest,
     ): Promise<PrivateRepositoriesResponse> => {
       const { sessionId } = requireScope(principal, request);
-      const known = await github?.privateRepositories?.(sessionId);
-      return { repositories: [...(known?.names ?? [])] };
+      const every = request.every === true;
+      const known = await github?.privateRepositories?.(sessionId, {
+        toAttach: every,
+      });
+      return {
+        repositories: [...(known?.names ?? [])],
+        ...(every ? { every: known?.every === true } : {}),
+      };
     },
 
     historyFetch: async (

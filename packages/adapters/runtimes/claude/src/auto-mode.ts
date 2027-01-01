@@ -1,3 +1,4 @@
+import type { KnownPrivateRepositories } from "@werft-ai/runtime-core";
 import { z } from "zod";
 import autoSettings from "./settings/auto.json" with { type: "json" };
 
@@ -68,28 +69,61 @@ const asItChanges = (told: LeftOut) => {
   };
 };
 
+/** The flag settings a run is judged under, and the room left beside them. */
+type Judged = {
+  autoMode: typeof PLATFORM_AUTO_MODE;
+  room: number;
+  permissions?: object;
+};
+
+const JUDGED_ANEW =
+  "Nothing ran: which repositories are private changed after this call was checked, or could not be confirmed. Make the same call again, and it is checked by what holds now.";
+
 /**
  * Tells the classifier what holds now, in no more than the `room` left: the
  * owners' allow rules, word for word, and then which repositories are private.
  * What could not be read, or has no room, is left out, which allows less: a
  * repository not named is taken for public. The names go before any rule does,
  * from the last one on: the first is the session's own repository.
+ *
+ * `untrusted` takes the place of `start` while not every repository is private:
+ * in it the platform's GitHub tools are judged too.
+ *
+ * The verdict on a call comes with the reply that makes it, so a call judged
+ * before less was private is sent back once, to be judged anew.
  */
 export function liveAutoMode(
-  autoMode: typeof PLATFORM_AUTO_MODE,
-  room: number,
-  read: { allowRules: Read; privateRepositories: Read },
-  apply: (autoMode: typeof PLATFORM_AUTO_MODE) => Promise<void>,
+  start: Judged,
+  untrusted: Judged | undefined,
+  read: {
+    allowRules: Read;
+    privateRepositories: (() => Promise<KnownPrivateRepositories>) | undefined;
+  },
+  apply: (settings: Omit<Judged, "room">) => Promise<void>,
   /** Called as the number of those with no room changes. */
   leftOut: { allowRules?: LeftOut; privateRepositories?: LeftOut } = {},
 ) {
-  const asked = async (source: Read) =>
-    (await source?.().catch(() => undefined)) ?? [];
+  let judged = start;
   let written: readonly string[] = [];
-  let told = "[[],[]]";
+  let named: readonly string[] = [];
+  // What may be withdrawn is not in what the run was launched with.
+  let told = untrusted === undefined ? "[[],[],true]" : undefined;
+  // How often less became private, how many of those the engine was told of,
+  // and how many it had been when each thread's last request went out: the
+  // calls in its reply were judged by what held then.
+  let lessPrivate = 0;
+  let toldOf = 0;
+  const judgedAt = new Map<string | undefined, number>();
   const rulesLeftOut = asItChanges(leftOut.allowRules);
   const namesLeftOut = asItChanges(leftOut.privateRepositories);
-  const tell = async () => {
+  const tellNow = async () => {
+    const known = (await read
+      .privateRepositories?.()
+      .catch(() => undefined)) ?? { names: [], every: false };
+    const next = known.every ? start : (untrusted ?? start);
+    const withdraws = judged === start && next !== start;
+    judged = next;
+    const { autoMode, room, permissions } = judged;
     let left = room;
     const allow = written.filter((rule) => {
       const size = sentSize(rule) + 1;
@@ -99,32 +133,67 @@ export function liveAutoMode(
     });
     rulesLeftOut(written.length - allow.length);
     left -= sentSize(privateRepositories("")) + 1;
-    const names = await asked(read.privateRepositories);
-    const named = names
+    const before = named;
+    const names = known.names
       .map((name) => `\`${name}\``)
       .filter((name) => {
         left -= sentSize(name);
         return left >= 0;
       });
-    namesLeftOut(names.length - named.length);
+    namesLeftOut(known.names.length - names.length);
     const environment =
-      named.length === 0 ? [] : [privateRepositories(named.join(", "))];
-    const now = JSON.stringify([allow, environment]);
-    if (now === told) return {};
+      names.length === 0 ? [] : [privateRepositories(names.join(", "))];
+    const now = JSON.stringify([allow, environment, judged === start]);
+    if (now === told) return;
+    // Counted before it is applied: a call is never let past by a failure.
+    if (withdraws || before.some((name) => !names.includes(name))) {
+      lessPrivate += 1;
+    }
+    named = names;
     await apply({
-      ...autoMode,
-      allow: [...autoMode.allow, ...allow],
-      environment: [...autoMode.environment, ...environment],
+      autoMode: {
+        ...autoMode,
+        allow: [...autoMode.allow, ...allow],
+        environment: [...autoMode.environment, ...environment],
+      },
+      ...(permissions === undefined ? {} : { permissions }),
     });
     told = now;
-    return {};
+    toldOf = lessPrivate;
+  };
+  // One at a time: two calls of one reply each ask, and see the same change.
+  let telling = Promise.resolve();
+  const tell = () => {
+    const next = telling.then(tellNow);
+    telling = next.catch(() => {});
+    return next;
   };
   return {
     asInputStarts: async () => {
-      written = await asked(read.allowRules);
-      return tell();
+      written = (await read.allowRules?.().catch(() => undefined)) ?? [];
+      await tell();
+      judgedAt.set(undefined, toldOf);
+      return {};
     },
     /** Within a turn, whose allow rules stay those it started with. */
-    afterAttach: tell,
+    afterAttach: async () => {
+      await tell();
+      return {};
+    },
+    /** The thread's next request goes out: a subagent's by its id. */
+    asRequestStarts: async (input: { agent_id?: string }) => {
+      judgedAt.set(input.agent_id, toldOf);
+      return {};
+    },
+    /** Why a call that may write to a repository is sent back; null for none. */
+    sentBack: async (agentId: string | undefined): Promise<string | null> => {
+      try {
+        await tell();
+      } catch {
+        return JUDGED_ANEW;
+      }
+      return (judgedAt.get(agentId) ?? 0) < lessPrivate ? JUDGED_ANEW : null;
+    },
+    withdrawn: () => judged !== start,
   };
 }

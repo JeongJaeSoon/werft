@@ -386,13 +386,25 @@ export type RuntimeStart = {
   /** How many of those had no room and were not handed over, when that changes. */
   allowRulesLeftOut?: (count: number) => void;
   /**
-   * Asked as each input starts and after the agent attached a repository: the
-   * repositories (`<host>/<owner>/<name>`) GitHub now says are private. What
-   * judges a call takes any other for public. Absent, all are.
+   * Asked as each input starts, after the agent attached a repository and
+   * before each call that may write to one.
    */
-  privateRepositories?: () => Promise<readonly string[]>;
+  privateRepositories?: () => Promise<KnownPrivateRepositories>;
   /** How many of those had no room and were not named, when that changes. */
   privateRepositoriesLeftOut?: (count: number) => void;
+};
+
+export type KnownPrivateRepositories = {
+  /**
+   * The repositories (`<host>/<owner>/<name>`) GitHub says are private. What
+   * judges a call takes any other for public.
+   */
+  names: readonly string[];
+  /**
+   * Whether each one the session has or may still attach is. While one is not,
+   * the platform's GitHub tools are judged as any other.
+   */
+  every: boolean;
 };
 
 export type RepositoryEnvironment = {
