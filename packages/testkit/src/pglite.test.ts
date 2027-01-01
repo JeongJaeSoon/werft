@@ -561,6 +561,25 @@ describe("a migrated database used again", () => {
     }
   });
 
+  test("one shut down leaves no memory with the test file that still holds it", async () => {
+    const leases: PGlite[] = [];
+    const memories: WeakRef<ArrayBufferLike>[] = [];
+    for (let at = 0; at < 3; at += 1) {
+      const client = await migratedPGlite();
+      // Its module was reached into, so it is shut down, not kept for another.
+      memories.push(new WeakRef(client.Module.HEAPU8.buffer));
+      await client.close();
+      leases.push(client);
+    }
+    await Bun.sleep(0);
+    Bun.gc(true);
+    // The last may still be on the stack, which the collector reads too.
+    expect(
+      memories.filter((memory) => memory.deref()).length,
+    ).toBeLessThanOrEqual(1);
+    expect(leases.every((client) => client.closed)).toBe(true);
+  });
+
   test("keeps the two kinds of agent budget apart", async () => {
     const budget = "SELECT to_regproc('testkit_agent_budget')::text AS answer";
     for (const [agentBudgets, expected] of [

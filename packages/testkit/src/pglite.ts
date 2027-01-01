@@ -284,7 +284,17 @@ function remember(client: PGlite): () => boolean {
 /** An open database and what returns it to the state it was opened in. */
 interface Opened {
   readonly client: PGlite;
-  readonly putBack: () => boolean;
+  putBack: () => boolean;
+}
+
+/**
+ * Shuts the database down. A test file keeps its lease in a variable until the
+ * process ends, so the lease must not keep the copy `putBack` holds, nor the
+ * WebAssembly memory it writes to: together a few hundred megabytes.
+ */
+function shutDown(opened: Opened): Promise<void> {
+  opened.putBack = () => false;
+  return opened.client.close();
 }
 
 async function openMigrated(agentBudgets: boolean): Promise<Opened> {
@@ -341,14 +351,14 @@ function lease(opened: Opened, kept: Opened[]): PGlite {
     ended = true;
     if (stopped) {
       // It may not shut down either, which is nothing to the test it served.
-      await client.close().catch(() => {});
+      await shutDown(opened).catch(() => {});
     } else if (
       spent ||
       running > 0 ||
       client.isInTransaction() ||
       kept.length >= MOST_IDLE
     ) {
-      await client.close();
+      await shutDown(opened);
     } else {
       kept.push(opened);
     }
@@ -450,5 +460,6 @@ export async function migratedPGlite(
   const kept = idle[`${agentBudgets}`];
   const last = kept.pop();
   if (last?.putBack()) return lease(last, kept);
+  if (last) await shutDown(last);
   return lease(await openMigrated(agentBudgets), kept);
 }
