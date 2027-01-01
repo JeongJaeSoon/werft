@@ -255,6 +255,17 @@ describe("auto mode's allow rules", () => {
     }
   });
 
+  test("[보안] an owner's key reads the rules of neither place", async () => {
+    const { service } = serviceWith();
+    for (const read of [
+      service.ofWorkspace(ownerKey, WORKSPACE),
+      service.ofAgent(ownerKey, AGENT),
+      service.changesOfAgent(ownerKey, AGENT),
+    ]) {
+      expect(await outcome(read)).toMatchObject({ code: "FORBIDDEN" });
+    }
+  });
+
   test("the agent's team and the owners read its rules, with the workspace's apart from them", async () => {
     const { service } = serviceWith();
     const rules = {
