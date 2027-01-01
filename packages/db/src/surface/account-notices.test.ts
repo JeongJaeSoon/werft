@@ -661,6 +661,18 @@ test.each(OVER)(
   },
 );
 
+test("work that waits for a server turned on for the agent stays on the list", async () => {
+  await roleOf("owner");
+  await agentStopped(await session());
+  await run(
+    "INSERT INTO agent_mcp_server_settings (agent_id, server_id, workspace_id, state, state_at) VALUES ($1, $2, $3, 'on', now())",
+    [AGENT, LINEAR, WORKSPACE],
+  );
+  expect(await listed()).toHaveLength(1);
+  await run("UPDATE agent_mcp_server_settings SET state = 'off'");
+  expect(await listed()).toEqual([]);
+});
+
 const queuedBehind = (of: string) =>
   run(
     "INSERT INTO turns (session_id, sequence, message, status) VALUES ($1, 2, 'and this too', 'queued')",
