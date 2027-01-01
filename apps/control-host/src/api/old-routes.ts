@@ -207,7 +207,6 @@ export const OLD_ROUTES = [
   "importInstallationSettings",
   "interruptSession",
   "issuePasswordReset",
-  "linkAgentIdentity",
   "listAchievementCategories",
   "listAchievementRules",
   "listAchievementTypes",

@@ -328,8 +328,8 @@ export async function agentSummaries(
         inArray(slackApps.agentId, found),
       ),
     );
-  // A hand-made app linked through POST /v1/agents/{id}/identities has no
-  // slack_apps row, so the channel reads the identity. A created app's
+  // A hand-made app an earlier version linked has no slack_apps row, so the
+  // channel reads the identity. A created app's
   // delete revokes its identity; one deleted before that did may still have
   // it active, hence the deleted app check.
   const slackInstalled = new Set(

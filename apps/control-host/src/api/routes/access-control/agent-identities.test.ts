@@ -1,16 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
   type AgentIdentity,
-  linkAgentIdentityResponseSchema,
   listAgentIdentitiesResponseSchema,
-  REQUEST_BODY_MAX_BYTES,
   revokeAgentIdentityResponseSchema,
 } from "@werft-ai/contracts";
 import {
   type AgentIdentityService,
   SessionServiceError,
 } from "@werft-ai/platform";
-import { errorOf } from "../../../testing/api-error.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { bearerFor } from "../../test-support/bearer.ts";
 import { registerAgentIdentityRoutes } from "./agent-identities.ts";
@@ -22,7 +19,6 @@ const createApiApp = recordRouteErrors(
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const AGENT = "019a0000-0000-7000-8000-0000000000b1";
 const IDENTITY = "019a0000-0000-7000-8000-0000000000d1";
-const RECEIPT = "019a0000-0000-7000-8000-0000000000e1";
 const owner = {
   Authorization: bearerFor(WORKSPACE),
   "Content-Type": "application/json",
@@ -43,13 +39,6 @@ const VIEW: AgentIdentity = {
   revoked_at: null,
 };
 
-const BODY = {
-  provider: "slack_bot",
-  app_id: "A0APP",
-  team_id: "T0TEAM",
-  credential_ref: "slack-bot-token",
-};
-
 const outage = () =>
   Promise.reject(
     Object.assign(new Error("connection refused"), { code: "ECONNREFUSED" }),
@@ -63,90 +52,6 @@ function app(service: Partial<AgentIdentityService>) {
       }),
   });
 }
-
-function link(api: ReturnType<typeof app>, body: unknown, agent = AGENT) {
-  return api.request(`/v1/agents/${agent}/identities`, {
-    method: "POST",
-    headers: owner,
-    body: JSON.stringify(body),
-  });
-}
-
-describe("POST /v1/agents/{id}/identities", () => {
-  test("links and answers 201 with the receipt", async () => {
-    let asked: unknown;
-    const response = await link(
-      app({
-        linkAgentIdentity: async (_caller, agentId, request) => {
-          asked = { agentId, request };
-          return { agent_identity: VIEW, receipt_id: RECEIPT };
-        },
-      }),
-      BODY,
-    );
-    expect(response.status).toBe(201);
-    expect(
-      linkAgentIdentityResponseSchema.parse(await response.json()).receipt_id,
-    ).toBe(RECEIPT);
-    expect(asked).toEqual({ agentId: AGENT, request: BODY });
-  });
-
-  test("a malformed body, agent id or oversized body never reaches the service", async () => {
-    const untouched = app({});
-    for (const body of [
-      { ...BODY, provider: "github_app" },
-      { ...BODY, app_id: "a lowercase id" },
-      { ...BODY, credential_ref: "Has Spaces" },
-      { ...BODY, token: "xoxb-not-taken" },
-      { provider: "slack_bot", app_id: "A0APP", team_id: "T0TEAM" },
-    ]) {
-      expect((await link(untouched, body)).status).toBe(400);
-    }
-    expect((await link(untouched, BODY, "not-an-agent")).status).toBe(404);
-    expect(
-      (
-        await link(untouched, {
-          ...BODY,
-          pad: "x".repeat(REQUEST_BODY_MAX_BYTES),
-        })
-      ).status,
-    ).toBe(413);
-  });
-
-  test("each refusal keeps its code and status", async () => {
-    const cases: [SessionServiceError, number][] = [
-      [
-        new SessionServiceError("FORBIDDEN", "no", undefined, {
-          reason_code: "role",
-        }),
-        403,
-      ],
-      [new SessionServiceError("NOT_FOUND", "Resource not found"), 404],
-      [new SessionServiceError("SLACK_NOT_INSTALLED", "설치"), 409],
-      [new SessionServiceError("AGENT_IDENTITY_TAKEN", "다른 에이전트"), 409],
-      [new SessionServiceError("ALREADY_EXISTS", "이미"), 409],
-      [new SessionServiceError("CREDENTIAL_REF_IN_USE", "다른 연결"), 409],
-    ];
-    for (const [error, status] of cases) {
-      const response = await link(
-        app({
-          linkAgentIdentity: async () => {
-            throw error;
-          },
-        }),
-        BODY,
-      );
-      expect(response.status).toBe(status);
-      expect(await errorOf(response)).toMatchObject({
-        code: error.code,
-        message: error.message,
-      });
-    }
-    expect((await link(app({ linkAgentIdentity: outage }), BODY)).status).toBe(
-      503,
-    );
-  });
-});
 
 describe("GET /v1/agents/{id}/identities", () => {
   test("lists, refuses and fails closed", async () => {

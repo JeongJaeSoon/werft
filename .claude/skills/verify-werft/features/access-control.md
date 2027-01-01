@@ -163,34 +163,24 @@ Preconditions:
   10. owner가 `ap_web POST "/v1/members/$MEMBER_ID/disable" '{"reason":"verify scenario d"}'` → `200`(`member.disabled_at`이 찬다). 그 뒤 member 개인 key `/v1/auth/me` → `401`, member가 발급한 에이전트 key로 4의 세션 생성 → `201`.
   11. `SELECT action, outcome, reason_code, principal_kind, count(*) FROM authz_decisions WHERE action LIKE 'api_key.%' OR reason_code = 'agent_ceiling' GROUP BY 1,2,3,4` → `api_key.manage allow`(3의 발급과 8의 두 요청), `api_key.manage deny role user`(5의 둘), `api_key.manage_own allow`, `api_key.manage_own deny role api_key`(7의 둘), `session.submit deny agent_ceiling api_key`(4의 둘), `session.read deny agent_ceiling api_key`(4의 읽기들). `SELECT operation, result FROM receipts WHERE operation IN ('create_api_key','revoke_api_key')` → 발급마다 `create_api_key`, 폐기 한 번에 `revoke_api_key`, `result`에는 kind·agent_id·scopes만.
   - 증거는 `| tee "$EVIDENCE/access-control-d.txt"`. 남기기 전에 `werft_`(API key)·`apv_` 값을 가린다.
-- **g. 에이전트의 Slack 앱 연결.** owner bootstrap·login은 [web-login.md](./web-login.md). 에이전트는 d의 2처럼 `ap_web POST /v1/agents`로 둘(`research`→`AID`, `finance`→`BID`) 만든다. c와 같은 스택에서 이어 하면 slug가 겹치니 `g-research`·`g-finance`처럼 바꾼다. 플랫폼이 만든 앱은 c의 3(install complete)이 설치 행과 연결을 함께 만들어 이 route를 부를 일이 없다. 이 route는 예전에 손으로 만들어 등록해 둔 앱을 잇는 경로다. 손으로 만든 앱을 새로 등록하는 길은 없으므로 설치 행(`A0VERIFY`·`T0VERIFY`·bot `B0VERIFY`)을 저장소 함수로 만들고, bot을 바꿔 다시 확인하는 경우(`bot_mismatch`)까지 본다. 아래 함수 호출은 저장소 fixture를 쓰는 내부 진단이다. 사용자 이벤트 수신은 procedures.md의 P-SLACK-INBOUND로 따로 검증한다.
+- **g. 에이전트의 Slack 앱 연결.** c의 3(install complete)이 설치 행과 연결을 함께 만든 뒤 같은 스택에서 이어 한다. `AID`는 그 에이전트이고, 에이전트를 하나 더(`g-finance`→`BID`) d의 2처럼 `ap_web POST /v1/agents`로 만든다. 목록에서 `APP`(`app_id`), `TEAM`(`team_id`), `IID`(`id`)를 읽는다. `resolve`는 내부 진단이다. 사용자 이벤트 수신은 procedures.md의 P-SLACK-INBOUND로 따로 검증한다.
 
   ```sh
   DB='import { Pool } from "pg"; import { drizzle } from "drizzle-orm/node-postgres"; import * as schema from "@werft-ai/db"; import * as platform from "@werft-ai/platform";
   const pool = new Pool({ connectionString: process["env"]["DATABASE_URL"] }); const db = drizzle(pool, { schema });'
-  ap_compose exec -T -w /app/apps/control-host api bun -e "$DB
-  const ids = { appId: \"A0VERIFY\", teamId: \"T0VERIFY\" };
-  await schema.registerSlackInstallation(db, { ...ids, workspaceId: process.argv[1] });
-  console.log((await schema.verifySlackInstallation(db, { ...ids, botUserId: \"B0VERIFY\" })).outcome); await pool.end();" "$WS"
   resolve() { ap_compose exec -T -w /app/apps/control-host api bun -e "$DB
   console.log(JSON.stringify(await (await import("@werft-ai/chat-slack")).agentForSlackEvent(schema.createPostgresAgentIdentityStore(db), JSON.parse(process.argv[1])))); await pool.end();" "$1"; }
-  LINK='{"provider":"slack_bot","app_id":"A0VERIFY","team_id":"T0VERIFY","credential_ref":"slack/research-bot-token"}'
-  resolve '{"appId":"A0VERIFY","teamId":"T0VERIFY"}'          # 연결 전
-  ap_web POST "/v1/agents/$AID/identities" "$LINK"             # IID = agent_identity.id
-  resolve '{"appId":"A0VERIFY","teamId":"T0VERIFY"}'
-  resolve '{"appId":"A0OTHER","teamId":"T0VERIFY"}'
-  resolve "{\"appId\":\"A0VERIFY\",\"teamId\":\"T0VERIFY\",\"agentId\":\"$BID\"}"
-  ap_web POST "/v1/agents/$BID/identities" "$LINK"
-  ap_web POST "/v1/agents/$BID/identities" "$(echo "$LINK" | jq -c '.app_id="A0NOWHERE"')"
-  ap_web GET "/v1/agents/$AID/identities"
+  ap_web GET "/v1/agents/$AID/identities"                      # APP, TEAM, IID
+  resolve "{\"appId\":\"$APP\",\"teamId\":\"$TEAM\"}"
+  resolve "{\"appId\":\"$APP\",\"teamId\":\"$TEAM\",\"agentId\":\"$BID\"}"
   ap_web DELETE "/v1/agents/$AID/identities/$IID"              # 두 번 보낸다
-  resolve '{"appId":"A0VERIFY","teamId":"T0VERIFY"}'
+  resolve "{\"appId\":\"$APP\",\"teamId\":\"$TEAM\"}"
   ap_compose exec -T postgres psql -U postgres -d sessions -c "select external_principal_id, credential_ref, status, revision from agent_identities"
   ap_compose exec -T postgres psql -U postgres -d sessions -c "select operation, result->>'app_id', result->>'revision' from receipts where operation like '%agent_identity'"
-  ap_compose logs api 2>&1 | grep -E 'Agent identity (linked|revoked)'
+  ap_compose logs api 2>&1 | grep 'Agent identity revoked'
   ```
 
-  기대: 연결 전 `{"status":"dropped","reason":"unidentified"}`. 연결 `201`과 `receipt_id`, `bot_user_id: "B0VERIFY"`. 그 뒤 `resolved`이고 `agentId`가 `AID`, `identity.revision` 1, `credentialRef`가 그 이름. 다른 앱은 `not_installed`, `BID` 앞으로 온 이벤트는 `agent_mismatch`. `BID`에 같은 앱 → `409 AGENT_IDENTITY_TAKEN`, 없는 앱 → `409 SLACK_NOT_INSTALLED`. 목록 한 줄. 회수 `200`(`status: revoked`, `revision: 2`, `receipt_id`), 두 번째는 `receipt_id: null`. 회수 뒤 `identity_revoked`. DB는 `B0VERIFY | slack/research-bot-token | revoked | 2`, receipt는 `link_agent_identity`(1)·`revoke_agent_identity`(2), api 로그에 linked·revoked 한 줄씩. 초대·수락한 member(관리자 아님)가 `AID`에 연결하면 `403` `reason_code: "role"`이고 `authz_decisions`에 `binding.manage | deny | role` 한 행. bot token 이름은 그 신원만 쓴다: 다른 신원이 가진 이름으로 연결하면 `409 CREDENTIAL_REF_IN_USE`이고, 회수하면 이름이 풀린다. 증거는 `$EVIDENCE/access-control-g.txt`.
+  기대: 목록 한 줄. `resolved`이고 `agentId`가 `AID`, `identity.revision` 1. `BID` 앞으로 온 이벤트는 `agent_mismatch`. 회수 `200`(`status: revoked`, `revision: 2`, `receipt_id`), 두 번째는 `receipt_id: null`. 회수 뒤 `identity_revoked`. DB는 `revoked | 2`, receipt는 `link_agent_identity`(1)·`revoke_agent_identity`(2), api 로그에 revoked 한 줄. 초대·수락한 member(관리자 아님)가 회수하면 `403` `reason_code: "role"`이고 `authz_decisions`에 `binding.manage | deny | role` 한 행. 화면에서 다시 설치하면 새 연결이 생긴다. 증거는 `$EVIDENCE/access-control-g.txt`.
 - **e. 판정 기록.** 응답 헤더의 `X-Request-Id`로 행을 찾는다(`ap_get`·`ap_post`·`ap_web`이 마지막 응답 헤더를 `$VERIFY_RUN/headers`에 남긴다: `RID=$(sed -n 's/^[Xx]-[Rr]equest-[Ii]d: //p' "$VERIFY_RUN/headers" | tr -d '\r')`).
   - 거절: `web-user.mjs <run id> key owner personal sessions:read` 뒤 `ap_as owner`, 그 key로 `POST /v1/sessions` → `403`. `ap_compose exec -T postgres psql -U postgres -d sessions -c "SELECT action, outcome, reason_code, principal_kind, request_id FROM authz_decisions WHERE request_id = '$RID'"` → `session.submit | deny | role | api_key` 한 행.
   - 승인: [sessions.md](./sessions.md)의 권한 요청 대본으로 `needs_input`을 만들고 owner cookie로 `ap_web POST "/v1/sessions/$SID/answers"`(API key는 `403`). `... FROM authz_decisions d JOIN receipts r ON r.request_id = d.request_id WHERE d.request_id = '$RID'` → `session.approve | allow` 한 행과 `answer` receipt.
@@ -219,7 +209,6 @@ Preconditions:
 - 에이전트 관리자는 에이전트를 만든 사람(과 0142 backfill), 그리고 `POST /v1/agents/{id}/managers`로 지정한 사람·팀이다.
 - b: 팀 목록·상세(`GET /v1/teams`)는 owner만 본다. member는 `GET /v1/my-teams`로 자기가 든 팀의 `id`·`name`만 본다(다른 팀원 없음). 추가 알림은 아직 receipt 기록뿐이다(Slack 알림 없음).
 - f: 본문 검증(`400`)은 판정보다 먼저라 판정 행을 남기지 않는다. 해제한 연결을 다시 `DELETE`하면 `404`다.
-- g: 연결은 확인된(`verified`) 설치에만 된다. `registerSlackInstallation`만 하고 `verifySlackInstallation`을 빠뜨리면 `409 SLACK_NOT_INSTALLED`, 해석은 `installation_unverified`다. 같은 team·app을 다른 bot으로 다시 확인하면 연결은 남아 있어도 해석은 `bot_mismatch`다.
 - e: 감사 열람은 `justification_category`·`justification`·`justification_reference`가 모두 있어야 한다. 하나라도 빠졌거나 공백뿐이면 `403` `justification_required`이고 거절도 판정 행에 남는다. 종류가 정해진 값 밖이면 `400`이다. member의 감사 열람은 범위 밖이면 `404`, 범위 안이면 `403` `role`이다.
 - e: fake model 세션이 `queued`로 머물러도 시나리오에는 상관없다. 종료는 `queued`에서도 `202`다.
 - bootstrap은 cookie를 주지 않는다. 보존 기간을 바꾸기 전에 login한다.

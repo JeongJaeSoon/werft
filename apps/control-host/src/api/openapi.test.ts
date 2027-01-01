@@ -54,7 +54,6 @@ const UNDOCUMENTED_OPERATIONS = new Set<ApiOperationId>([
   "enableUser",
   "getAgent",
   "issuePasswordReset",
-  "linkAgentIdentity",
   "listAssignedAgents",
   "listAgentIdentities",
   "listApiKeys",

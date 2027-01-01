@@ -122,7 +122,6 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "POST /v1/agents/{id}/emergency-stop": "404",
   "POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel": "404",
   "POST /v1/agents/{id}/github/repositories": "404",
-  "POST /v1/agents/{id}/identities": "404",
   "POST /v1/agents/{id}/managing-team/review": "404",
   "POST /v1/agents/{id}/mcp/workspace-servers/{server_id}/disconnect": "404",
   "POST /v1/agents/{id}/mcp/workspace-servers/{server_id}/oauth/complete":
