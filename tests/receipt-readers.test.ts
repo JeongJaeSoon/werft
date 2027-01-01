@@ -5,7 +5,10 @@ import {
   RECEIPT_OPERATION_VALUES,
   type ReceiptRead,
 } from "../packages/contracts/src/index.ts";
-import { readsReceipt } from "../packages/platform/src/sessions/receipt-readers.ts";
+import {
+  RECEIPT_READERS,
+  readsReceipt,
+} from "../packages/platform/src/sessions/receipt-readers.ts";
 import {
   callerOf,
   PEOPLE,
@@ -130,4 +133,31 @@ test("a person's own connection is theirs alone, in whatever case its id was kep
     });
   expect(await read(connected(PEOPLE.primary.toUpperCase()))).toBe(true);
   expect(await read(connected(PEOPLE.outside))).toBe(false);
+});
+
+test("doing it lets a key read only a start of its own that failed", async () => {
+  const whole: string[] = [];
+  for (const operation of RECEIPT_OPERATION_VALUES) {
+    for (const kind of Object.keys(RECEIPT_READERS[operation])) {
+      const receipt = onWorkspace({
+        operation,
+        target_ref: {
+          resource: { kind, id: crypto.randomUUID() },
+          workspace_id: WORKSPACE,
+        },
+      });
+      const reads = await readsReceipt(receipt, callerOf("personal_key"), {
+        did: true,
+        routineAgent: null,
+        allows: async () => false,
+      });
+      if (reads) whole.push(`${operation} on ${kind}`);
+    }
+  }
+  expect(whole.sort()).toEqual([
+    "append_message on agent",
+    "append_message on workspace",
+    "create_session on agent",
+    "create_session on workspace",
+  ]);
 });
