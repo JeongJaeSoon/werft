@@ -24,7 +24,8 @@ import {
 import { settledAdmin } from "../test-support/fake-overview.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { act, renderAt, screen, waitFor, within } = await appHarness();
+const { act, fireEvent, renderAt, screen, waitFor, within } =
+  await appHarness();
 // After the harness: the route module pulls in the UI, which needs the DOM.
 const { refusedBeforeReading, skillRefusalText, uploadFilesOf } = await import(
   "./settings-skills.tsx"
@@ -566,7 +567,7 @@ describe("스킬 상세", () => {
   });
 
   test("대체된 버전은 대체됨으로 보이고, 검토 대신 파일 보기로 간다", async () => {
-    renderAt("/settings/workspace/skills/release-notes", {
+    const { history } = renderAt("/settings/workspace/skills/release-notes", {
       "GET /v1/auth/me": () => json(200, me()),
       ...listed(
         skill({
@@ -584,8 +585,153 @@ describe("스킬 상세", () => {
     if (!superseded) throw new Error("no v1 row");
     const row = within(superseded);
     expect(row.getAllByText("대체됨").length).toBeGreaterThan(0);
-    expect(row.queryByText("승인 대기")).toBe(null);
-    expect(row.getByRole("link").textContent).toBe("파일 보기");
+    expect(row.queryAllByText("승인 대기")).toHaveLength(0);
+    fireEvent.click(row.getByRole("button", { name: /^v1 .*메뉴$/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "파일 보기" }));
+    await waitFor(() =>
+      expect(history.location.pathname).toBe(
+        `/settings/workspace/skills/release-notes/versions/${versionId(1)}`,
+      ),
+    );
+  });
+});
+
+describe("버전 바꾸기와 사용 종료", () => {
+  const AT_DETAIL = "/settings/workspace/skills/release-notes";
+  const agent = (n: number, name: string, pinned: number | null) => ({
+    id: `00000000-0000-4000-8000-0000000000a${n}`,
+    name,
+    pinned_version_id: pinned === null ? null : versionId(pinned),
+  });
+  const three = (over: Partial<Skill> = {}) =>
+    skill({
+      versions: [version(1), version(2, { current: true }), version(3)],
+      agents: [agent(1, "정리 봇", null), agent(2, "문의 봇", 1)],
+      ...over,
+    });
+  const open = (item: Skill, routes: Parameters<typeof renderAt>[1] = {}) =>
+    renderAt(AT_DETAIL, {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...listed(item),
+      ...routes,
+    });
+  const menuOf = async (n: number) => {
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: new RegExp(`^v${n} .*메뉴$`),
+      }),
+    );
+  };
+
+  test("되돌리기는 바뀌는 에이전트와 고정한 에이전트를 말하고, 본 현재 버전과 함께 보낸다", async () => {
+    const { api } = open(three(), {
+      "POST /v1/workspace/skills/release-notes/revert": () =>
+        json(200, {
+          name: "release-notes",
+          from: version(2),
+          to: version(1, { current: true }),
+          receipt_id: RECEIPT_ID,
+        }),
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "v1 버전으로 되돌리기" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("v1 버전으로 되돌릴까요?");
+    expect(dialog.textContent).toContain("에이전트 1개가");
+    expect(dialog.textContent).toContain("정리 봇");
+    expect(dialog.textContent).toContain("문의 봇 (v1)");
+    fireEvent.click(within(dialog).getByRole("button", { name: "되돌리기" }));
+    await screen.findByText("v1 버전으로 되돌렸습니다");
+    expect(
+      api.calls
+        .filter((call) => call.method === "POST")
+        .map((call) => call.body),
+    ).toEqual([
+      { version_id: versionId(1), expected_version_id: versionId(2) },
+    ]);
+  });
+
+  test("다른 사람이 먼저 바꿨으면 창에 그 말을 남긴다", async () => {
+    open(three(), {
+      "POST /v1/workspace/skills/release-notes/revert": () =>
+        apiError(409, "REVISION_CONFLICT", "moved", false, {
+          reason_code: "version_moved",
+        }),
+    });
+    await menuOf(3);
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "현재 버전으로 쓰기" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "바꾸기" }));
+    expect((await refusalNote()).textContent).toContain(
+      "다른 사람이 먼저 바꿨습니다",
+    );
+  });
+
+  test("앞의 승인된 버전이 없거나 저장소의 스킬이면 되돌리기를 누를 수 없다", async () => {
+    open(three({ versions: [version(1, { current: true })] }));
+    const button = await screen.findByRole("button", {
+      name: "이전 버전으로 되돌리기",
+    });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(button);
+    expect(screen.queryAllByRole("alertdialog")).toHaveLength(0);
+  });
+
+  test("현재 버전과 고정한 버전은 사용 종료할 수 없고, 남은 버전은 확인한 뒤 보낸다", async () => {
+    const { api } = open(three(), {
+      [`POST /v1/workspace/skills/versions/${versionId(3)}/archive`]: () =>
+        json(200, {
+          version: version(3, { archived_at: AT }),
+          receipt_id: RECEIPT_ID,
+        }),
+    });
+    for (const n of [1, 2]) {
+      await menuOf(n);
+      const item = await screen.findByRole("menuitem", { name: /^사용 종료/ });
+      expect([n, item.getAttribute("aria-disabled")]).toEqual([n, "true"]);
+      fireEvent.keyDown(item, { key: "Escape" });
+      await waitFor(() =>
+        expect(
+          screen.queryAllByRole("menuitem", { name: /^사용 종료/ }),
+        ).toHaveLength(0),
+      );
+    }
+    await menuOf(3);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "사용 종료" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("되돌릴 수 없습니다");
+    fireEvent.click(within(dialog).getByRole("button", { name: "사용 종료" }));
+    await screen.findByText("v3 버전을 사용 종료했습니다");
+    expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(1);
+  });
+
+  test("끝나지 않은 세션이 있으면 그 수를 말한다", async () => {
+    open(three(), {
+      [`POST /v1/workspace/skills/versions/${versionId(3)}/archive`]: () =>
+        apiError(400, "BAD_REQUEST", "in use", false, {
+          reason_code: "version_in_use",
+          sessions: 4,
+        }),
+    });
+    await menuOf(3);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "사용 종료" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "사용 종료" }));
+    expect((await refusalNote()).textContent).toContain(
+      "세션 4개가 끝나지 않았습니다",
+    );
+  });
+
+  test("멤버에게는 되돌리기도 메뉴도 없다", async () => {
+    open(three(), { "GET /v1/auth/me": () => json(200, memberMe()) });
+    const table = await screen.findByRole("table", { name: "버전 기록" });
+    expect(within(table).queryAllByRole("button")).toHaveLength(0);
+    expect(screen.queryAllByRole("button", { name: /되돌리기/ })).toHaveLength(
+      0,
+    );
   });
 });
 

@@ -6,6 +6,7 @@ import {
   putSkillDefaultInstallRequestSchema,
   registerSkillRequestSchema,
   registerSkillResponseSchema,
+  revertSkillRequestSchema,
   revertSkillResponseSchema,
   reviewSkillVersionRequestSchema,
   SKILL_UPLOAD_BODY_MAX_BYTES,
@@ -73,7 +74,12 @@ export function registerSkillRoutes(router: ApiRouter, service: SkillService) {
 
   apiRoute(router, "revertSkill", async (context) => {
     const params = requireParams(context, skillNameParamsSchema);
-    const reverted = await service.revert(context.get("caller"), params.name);
+    const body = await parseJsonBody(context, revertSkillRequestSchema);
+    const reverted = await service.revert(
+      context.get("caller"),
+      params.name,
+      body,
+    );
     return jsonWithSchema(context, revertSkillResponseSchema, reverted);
   });
 

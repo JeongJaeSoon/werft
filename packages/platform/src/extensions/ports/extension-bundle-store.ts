@@ -201,8 +201,10 @@ export type RevertSkillResult =
       receiptId: string;
     }
   | { outcome: "not_found" | "actor_inactive" | "outranked" }
-  /** No current version, or none approved and not archived below it. */
-  | { outcome: "no_previous_version" }
+  /** The version asked for is not approved, or is archived. */
+  | { outcome: "not_approved" | "archived" }
+  /** The current version is not the one the sender read, or already is the one asked for. */
+  | { outcome: "moved" }
   /** A registered repository's skill follows its repository; the next check would undo the step. */
   | { outcome: "repository_skill" };
 
@@ -230,7 +232,11 @@ export type ArchiveExtensionBundleResult =
    * A scope still attaches it or follows it as the current version, or a
    * live session runs it.
    */
-  | { outcome: "attached" | "in_use" | "current" };
+  | { outcome: "attached" | "current" }
+  | { outcome: "in_use"; sessions: number };
+
+/** An agent that attaches a skill; the version is null when it follows. */
+export type SkillAgent = UsingAgent & { pinnedVersionId: string | null };
 
 /**
  * Stored bundles, one workspace's at a time. A bundle row is only ever written
@@ -305,13 +311,16 @@ export interface ExtensionBundleStore {
     principal: Principal;
   }): Promise<ReviewExtensionBundleResult>;
   /**
-   * Moves the skill's current version one step down: to the highest
-   * approved, not archived version below it. Writes `revert_extension`.
+   * Makes an approved, not archived version the skill's current one, in the
+   * place of `seenBundleId`. Writes `revert_extension`.
    */
   revert(input: {
     receiptId: string;
     workspaceId: string;
     name: string;
+    bundleId: string;
+    /** The current version as the sender read it. */
+    seenBundleId: string;
     principal: Principal;
   }): Promise<RevertSkillResult>;
   /**
@@ -376,7 +385,7 @@ export interface ExtensionBundleStore {
   agentsUsing(
     workspaceId: string,
     userId: string,
-  ): Promise<ReadonlyMap<string, UsingAgent[]>>;
+  ): Promise<ReadonlyMap<string, SkillAgent[]>>;
 }
 
 /** What one row attaches; `bundleId` null for one that follows. */

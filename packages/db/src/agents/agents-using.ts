@@ -24,10 +24,10 @@ export function agentsNamedTo(
 }
 
 /** The rows' agents by what they use, in the rows' order. */
-export function agentsByUse(
-  rows: readonly { use: string; agent: UsingAgent }[],
-): Map<string, UsingAgent[]> {
-  const byUse = new Map<string, UsingAgent[]>();
+export function agentsByUse<Agent extends UsingAgent>(
+  rows: readonly { use: string; agent: Agent }[],
+): Map<string, Agent[]> {
+  const byUse = new Map<string, Agent[]>();
   for (const { use, agent } of rows) {
     const found = byUse.get(use);
     if (found) found.push(agent);

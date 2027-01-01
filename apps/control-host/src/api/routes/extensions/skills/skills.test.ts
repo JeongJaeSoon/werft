@@ -561,18 +561,28 @@ describe("routes of skills registered by GitHub path", () => {
 describe("skill revert", () => {
   const path = `${base}/research/revert`;
 
-  test("answers both versions, and no_previous_version as 400", async () => {
+  const asked = {
+    version_id: VERSION_ID,
+    expected_version_id: crypto.randomUUID(),
+  };
+  const body = JSON.stringify(asked);
+
+  test("answers both versions, and version_moved as 409", async () => {
     const reverted = await send(
       {
-        revert: async (_caller, name) => ({
-          name,
-          from: { ...VERSION, version: 2, review: "approved" },
-          to: { ...VERSION, review: "approved", current: true },
-          receipt_id: VERSION_ID,
-        }),
+        revert: async (_caller, name, request) => {
+          expect(request).toEqual(asked);
+          return {
+            name,
+            from: { ...VERSION, version: 2, review: "approved" },
+            to: { ...VERSION, review: "approved", current: true },
+            receipt_id: VERSION_ID,
+          };
+        },
       },
       "POST",
       path,
+      body,
     );
     expect(reverted.status).toBe(200);
     expect(
@@ -581,16 +591,27 @@ describe("skill revert", () => {
     expect(
       await status(
         send(
-          { revert: fail("BAD_REQUEST", "no_previous_version") },
+          { revert: fail("REVISION_CONFLICT", "version_moved") },
           "POST",
           path,
+          body,
         ),
       ),
-    ).toEqual([400, "BAD_REQUEST", "no_previous_version"]);
+    ).toEqual([409, "REVISION_CONFLICT", "version_moved"]);
     expect(
-      (await send({ revert: fail("NOT_FOUND") }, "POST", path)).status,
+      (await send({ revert: fail("NOT_FOUND") }, "POST", path, body)).status,
     ).toBe(404);
-    expect((await send({}, "POST", `${base}/Bad/revert`)).status).toBe(404);
+    expect(
+      (await send({}, "POST", path, JSON.stringify({ version_id: VERSION_ID })))
+        .status,
+    ).toBe(400);
+    expect(
+      (await send({}, "POST", path, "x".repeat(REQUEST_BODY_MAX_BYTES + 1)))
+        .status,
+    ).toBe(413);
+    expect((await send({}, "POST", `${base}/Bad/revert`, body)).status).toBe(
+      404,
+    );
   });
 });
 

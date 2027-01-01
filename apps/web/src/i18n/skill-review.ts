@@ -24,9 +24,43 @@ export const skillReviewKo = {
   "skills.versions.review": "검토",
   "skills.versions.reviewFor": "{version} 검토",
   "skills.versions.files": "파일 보기",
-  "skills.versions.filesFor": "{version} 파일 보기",
   "skills.versions.upload": "업로드",
   "skills.versions.commit": "커밋 {commit}",
+  "skills.versions.current": "현재",
+  "skills.change.menu": "{version} 메뉴",
+  "skills.change.revert": "v{version} 버전으로 되돌리기",
+  "skills.change.revertAny": "이전 버전으로 되돌리기",
+  "skills.change.revertNone": "이전에 승인된 버전이 없습니다",
+  "skills.change.revertRepository": "저장소의 스킬은 저장소에서 되돌립니다",
+  "skills.change.revertTitle": "v{version} 버전으로 되돌릴까요?",
+  "skills.change.revertConfirm": "되돌리기",
+  "skills.change.reverted": "v{version} 버전으로 되돌렸습니다",
+  "skills.change.forward": "현재 버전으로 쓰기",
+  "skills.change.forwardTitle": "v{version} 버전을 현재 버전으로 쓸까요?",
+  "skills.change.forwardConfirm": "바꾸기",
+  "skills.change.forwarded": "v{version} 버전을 현재 버전으로 바꿨습니다",
+  "skills.change.agents":
+    "다음 턴부터 에이전트 {count}개가 이 버전을 씁니다: {names}",
+  "skills.change.agentsAll": "다음 턴부터 모든 에이전트가 이 버전을 씁니다.",
+  "skills.change.agentsNone":
+    "지금 이 스킬의 현재 버전을 따라가는 에이전트는 없습니다.",
+  "skills.change.pinned": "버전을 고정해 바뀌지 않는 에이전트: {names}",
+  "skills.change.pinnedAll":
+    "워크스페이스가 v{version} 버전으로 고정해, 모든 에이전트가 그 버전을 계속 씁니다.",
+  "skills.change.retire": "사용 종료",
+  "skills.change.retireTitle": "v{version} 버전을 사용 종료할까요?",
+  "skills.change.retireConsequence":
+    "더는 고를 수 없고, 되돌릴 수 없습니다. 기록은 남습니다.",
+  "skills.change.retired": "v{version} 버전을 사용 종료했습니다",
+  "skills.change.retireCurrent":
+    "이전 버전으로 되돌린 뒤 사용 종료할 수 있습니다",
+  "skills.change.retireOnly": "새 버전을 등록한 뒤 사용 종료할 수 있습니다",
+  "skills.change.retirePinned":
+    "{names}의 스킬에서 버전을 바꾼 뒤 사용 종료할 수 있습니다",
+  "skills.change.retirePinnedAll":
+    "워크스페이스 지정에서 버전을 바꾼 뒤 사용 종료할 수 있습니다",
+  "skills.change.inUse":
+    "이 버전으로 시작한 세션 {count}개가 끝나지 않았습니다. 세션이 끝난 뒤 사용 종료해 주세요.",
   "skills.sync.trigger.register": "등록",
   "skills.sync.trigger.webhook": "push",
   "skills.sync.trigger.daily": "하루 한 번 확인",
@@ -99,7 +133,11 @@ export const skillReviewKo = {
     "거절한 버전은 에이전트에 지정할 수 없습니다. 이미 지정된 버전이면 세션 시작을 막습니다.",
   "skills.refused.self_review":
     "직접 등록한 버전은 다른 오너가 승인하거나 거절합니다.",
-  "skills.refused.version_archived": "보관된 버전입니다.",
+  "skills.refused.version_archived": "사용 종료한 버전입니다.",
+  "skills.refused.version_attached":
+    "이 버전으로 고정한 곳이 있습니다. 그곳의 버전을 바꾼 뒤 다시 시도해 주세요.",
+  "skills.refused.version_moved":
+    "다른 사람이 먼저 바꿨습니다. 새로고침한 뒤 다시 시도해 주세요.",
   "skills.refused.name_taken": "다른 출처로 이미 등록한 이름입니다.",
   "skills.refused.source_mismatch":
     "이 스킬은 출처가 다릅니다. 출처를 바꾸려면 다른 이름으로 등록하세요.",
@@ -148,9 +186,44 @@ export const skillReviewEn = {
   "skills.versions.review": "Review",
   "skills.versions.reviewFor": "Review {version}",
   "skills.versions.files": "View files",
-  "skills.versions.filesFor": "View files of {version}",
   "skills.versions.upload": "Upload",
   "skills.versions.commit": "Commit {commit}",
+  "skills.versions.current": "Current",
+  "skills.change.menu": "Menu for {version}",
+  "skills.change.revert": "Go back to v{version}",
+  "skills.change.revertAny": "Go back a version",
+  "skills.change.revertNone": "No earlier approved version",
+  "skills.change.revertRepository":
+    "Revert a repository’s skill in its repository",
+  "skills.change.revertTitle": "Go back to v{version}?",
+  "skills.change.revertConfirm": "Go back",
+  "skills.change.reverted": "Went back to v{version}",
+  "skills.change.forward": "Use as current version",
+  "skills.change.forwardTitle": "Use v{version} as the current version?",
+  "skills.change.forwardConfirm": "Use",
+  "skills.change.forwarded": "v{version} is now the current version",
+  "skills.change.agents":
+    "Agents that use this version from the next turn ({count}): {names}",
+  "skills.change.agentsAll":
+    "Every agent uses this version from the next turn.",
+  "skills.change.agentsNone":
+    "No agent follows this skill’s current version now.",
+  "skills.change.pinned": "Agents pinned to a version, unchanged: {names}",
+  "skills.change.pinnedAll":
+    "The workspace pins v{version}, so every agent keeps using it.",
+  "skills.change.retire": "Retire",
+  "skills.change.retireTitle": "Retire v{version}?",
+  "skills.change.retireConsequence":
+    "It can no longer be chosen, and this cannot be undone. Its history stays.",
+  "skills.change.retired": "Retired v{version}",
+  "skills.change.retireCurrent": "Go back a version first",
+  "skills.change.retireOnly": "Register a new version first",
+  "skills.change.retirePinned":
+    "Change the version in the skills of {names} first",
+  "skills.change.retirePinnedAll":
+    "Change the version in the workspace attachment first",
+  "skills.change.inUse":
+    "Sessions that started with this version and have not ended: {count}. Retire it once they end.",
   "skills.sync.trigger.register": "Registration",
   "skills.sync.trigger.webhook": "Push",
   "skills.sync.trigger.daily": "Daily check",
@@ -223,7 +296,11 @@ export const skillReviewEn = {
     "A rejected version cannot be attached. If it is attached already, it stops sessions from starting.",
   "skills.refused.self_review":
     "Another owner approves or rejects a version you registered.",
-  "skills.refused.version_archived": "This version is archived.",
+  "skills.refused.version_archived": "This version is retired.",
+  "skills.refused.version_attached":
+    "This version is pinned somewhere. Change the version there, then try again.",
+  "skills.refused.version_moved":
+    "Someone else changed it first. Reload and try again.",
   "skills.refused.name_taken":
     "This name is already registered from another source.",
   "skills.refused.source_mismatch":
@@ -274,9 +351,45 @@ export const skillReviewJa = {
   "skills.versions.review": "確認",
   "skills.versions.reviewFor": "{version} を確認",
   "skills.versions.files": "ファイルを表示",
-  "skills.versions.filesFor": "{version} のファイルを表示",
   "skills.versions.upload": "アップロード",
   "skills.versions.commit": "コミット {commit}",
+  "skills.versions.current": "現在",
+  "skills.change.menu": "{version} のメニュー",
+  "skills.change.revert": "v{version} に戻す",
+  "skills.change.revertAny": "前のバージョンに戻す",
+  "skills.change.revertNone": "前に承認されたバージョンがありません",
+  "skills.change.revertRepository": "リポジトリのスキルはリポジトリで戻します",
+  "skills.change.revertTitle": "v{version} に戻しますか？",
+  "skills.change.revertConfirm": "戻す",
+  "skills.change.reverted": "v{version} に戻しました",
+  "skills.change.forward": "現在のバージョンにする",
+  "skills.change.forwardTitle": "v{version} を現在のバージョンにしますか？",
+  "skills.change.forwardConfirm": "変更",
+  "skills.change.forwarded": "v{version} が現在のバージョンです",
+  "skills.change.agents":
+    "次のターンからエージェント {count} 個がこのバージョンを使います: {names}",
+  "skills.change.agentsAll":
+    "次のターンからすべてのエージェントがこのバージョンを使います。",
+  "skills.change.agentsNone":
+    "このスキルの現在のバージョンに追従しているエージェントはありません。",
+  "skills.change.pinned":
+    "バージョンを固定していて変わらないエージェント: {names}",
+  "skills.change.pinnedAll":
+    "ワークスペースが v{version} に固定しているため、すべてのエージェントがそのバージョンを使い続けます。",
+  "skills.change.retire": "利用終了",
+  "skills.change.retireTitle": "v{version} を利用終了にしますか？",
+  "skills.change.retireConsequence":
+    "以後は選べなくなり、元に戻せません。記録は残ります。",
+  "skills.change.retired": "v{version} を利用終了にしました",
+  "skills.change.retireCurrent": "前のバージョンに戻してから利用終了にできます",
+  "skills.change.retireOnly":
+    "新しいバージョンを登録してから利用終了にできます",
+  "skills.change.retirePinned":
+    "{names}のスキルでバージョンを変更してから利用終了にできます",
+  "skills.change.retirePinnedAll":
+    "ワークスペースの指定でバージョンを変更してから利用終了にできます",
+  "skills.change.inUse":
+    "このバージョンで始めたセッション {count} 件が終わっていません。終わってから利用終了にしてください。",
   "skills.sync.trigger.register": "登録",
   "skills.sync.trigger.webhook": "push",
   "skills.sync.trigger.daily": "1 日 1 回の確認",
@@ -349,7 +462,11 @@ export const skillReviewJa = {
     "却下したバージョンはエージェントに指定できません。すでに指定されている場合は、セッションの開始を止めます。",
   "skills.refused.self_review":
     "自分で登録したバージョンは別のオーナーが承認または却下します。",
-  "skills.refused.version_archived": "アーカイブ済みのバージョンです。",
+  "skills.refused.version_archived": "利用終了したバージョンです。",
+  "skills.refused.version_attached":
+    "このバージョンに固定している場所があります。そこでバージョンを変更してからもう一度お試しください。",
+  "skills.refused.version_moved":
+    "ほかの人が先に変更しました。再読み込みしてからもう一度お試しください。",
   "skills.refused.name_taken": "別の出所ですでに登録した名前です。",
   "skills.refused.source_mismatch":
     "このスキルは出所が異なります。出所を変えるには別の名前で登録してください。",

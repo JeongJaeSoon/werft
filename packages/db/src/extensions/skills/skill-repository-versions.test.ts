@@ -1598,6 +1598,8 @@ describe("the controls a repository's skill does not take", () => {
         receiptId: randomUUID(),
         workspaceId: ws.workspaceId,
         name: "skills:pdf",
+        bundleId: randomUUID(),
+        seenBundleId: randomUUID(),
         principal: ws.owner.caller,
       }),
     ).toEqual({ outcome: "repository_skill" });

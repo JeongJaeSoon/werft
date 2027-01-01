@@ -294,10 +294,20 @@ export const skillSchema = z
     workspace_attachment: skillWorkspaceAttachmentSchema.nullable(),
     /** An agent created from now on starts with the skill attached. */
     default_install: z.boolean(),
-    agents: z.array(usingAgentSchema).optional().meta({
-      description:
-        "The agents it is attached to that the caller can see, by name. One `required` for the workspace reaches every agent and is not repeated here.",
-    }),
+    agents: z
+      .array(
+        usingAgentSchema.extend({
+          pinned_version_id: skillVersionIdSchema.nullable().optional().meta({
+            description:
+              "The version the agent names; null when it follows the current one.",
+          }),
+        }),
+      )
+      .optional()
+      .meta({
+        description:
+          "The agents it is attached to that the caller can see, by name. One `required` for the workspace reaches every agent and is not repeated here.",
+      }),
   })
   .strict();
 export type Skill = z.infer<typeof skillSchema>;
@@ -460,6 +470,19 @@ export const agentSkillListSchema = z
   })
   .strict();
 export type AgentSkillList = z.infer<typeof agentSkillListSchema>;
+
+export const revertSkillRequestSchema = z
+  .object({
+    version_id: skillVersionIdSchema.meta({
+      description:
+        "The approved version to make current, before or after the current one.",
+    }),
+    expected_version_id: skillVersionIdSchema.meta({
+      description: "The current version as it was read.",
+    }),
+  })
+  .strict();
+export type RevertSkillRequest = z.infer<typeof revertSkillRequestSchema>;
 
 export const revertSkillResponseSchema = z
   .object({

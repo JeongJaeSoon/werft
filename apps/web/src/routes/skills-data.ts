@@ -213,6 +213,9 @@ export const CHECK_RULE_WHY = {
 const REFUSALS = {
   self_review: "skills.refused.self_review",
   version_archived: "skills.refused.version_archived",
+  version_attached: "skills.refused.version_attached",
+  version_current: "skills.refused.version_moved",
+  version_moved: "skills.refused.version_moved",
   name_taken: "skills.refused.name_taken",
   source_mismatch: "skills.refused.source_mismatch",
   name_retired: "skills.refused.name_retired",

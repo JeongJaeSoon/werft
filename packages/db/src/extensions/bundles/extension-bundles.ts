@@ -1097,22 +1097,21 @@ export function createPostgresExtensionBundleStore(
           return { outcome: "repository_skill" };
         }
         const from = await currentOf(tx, input.workspaceId, input.name);
-        const to =
-          from?.version == null
-            ? undefined
-            : await previousApproved(
-                tx,
-                input.workspaceId,
-                input.name,
-                from.version,
-              );
-        if (!from || !to) return { outcome: "no_previous_version" };
+        const to = await byId(tx, input.workspaceId, input.bundleId);
+        if (to?.name !== input.name) return { outcome: "not_found" };
+        if (to.archivedAt !== null) return { outcome: "archived" };
+        if (to.review !== "approved" || to.version === null) {
+          return { outcome: "not_approved" };
+        }
+        if (from?.id !== input.seenBundleId || from.id === to.id) {
+          return { outcome: "moved" };
+        }
         await makeCurrent(tx, input.workspaceId, input.name, to.id);
         const superseded = await supersedeBelow(
           tx,
           input.workspaceId,
           input.name,
-          to.version as number,
+          to.version,
           actor.userId,
         );
         await writeSucceededReceipt(tx, input.principal, {
@@ -1435,7 +1434,7 @@ export function createPostgresExtensionBundleStore(
         // A version a session that has not ended was started with.
         const pins = await liveSessionsPinning(tx, input.workspaceId, [row.id]);
         if (pins.length > 0) {
-          return { outcome: "in_use" };
+          return { outcome: "in_use", sessions: pins.length };
         }
         const [updated] = await tx
           .update(extensionBundles)
