@@ -98,7 +98,8 @@ fi
 if [ "${1:-}" = down ]; then
   [ "$CLUSTER_PROVIDER" != kind ] ||
     kind delete cluster --name "$CLUSTER_NAME" --kubeconfig "$KUBECONFIG"
-  docker rm -f "$REGISTRY_NAME" >/dev/null 2>&1 || true
+  # -v: the pushed images are in the container's anonymous volume.
+  docker rm -f -v "$REGISTRY_NAME" >/dev/null 2>&1 || true
   exit 0
 fi
 
@@ -412,9 +413,11 @@ if [ "$KIND_MODEL" != none ] && [ "$status" = 0 ]; then
   # shellcheck source=release-key.sh
   . "$root/deploy/kind/release-key.sh"
   kind_owner_cookie() {
+    local setup
+    setup="$(kind_setup_link_token "$fullname")" || return 1
     E2E_API_URL="http://127.0.0.1:${FORWARD_PORT}" \
       E2E_OWNER_SECRET="$(kubectl -n "$NAMESPACE" get secret werft -o 'go-template={{index .data "E2E_OWNER_SECRET" | base64decode}}')" \
-      E2E_SETUP_TOKEN="$(kind_setup_link_token "$fullname")" \
+      E2E_SETUP_TOKEN="$setup" \
       bun run "$root/tests/e2e/owner-cookie.ts"
   }
   # kubectl exec passes no environment: the cookie goes first on stdin.

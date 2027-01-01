@@ -118,7 +118,12 @@ esac`,
       "bash",
       join(kindDir, "release-key.sh"),
     ],
-    { env: { PATH: `${join(dir, "bin")}:${Bun.env.PATH}` } },
+    {
+      env: {
+        PATH: `${join(dir, "bin")}:${Bun.env.PATH}`,
+        KIND_SETUP_LINK_RETRY_SECONDS: "0",
+      },
+    },
   );
   return {
     code: result.exitCode,
@@ -127,17 +132,39 @@ esac`,
   };
 }
 
-test("kind_setup_link_token prints why no link was issued", () => {
-  const refused = setupLink(
-    'echo "timeout exceeded when trying to connect" >&2; exit 1',
-  );
-  expect(refused.err).toContain("no setup link from pod/werft-api-b6f-c4p9k:");
-  expect(refused.err).toContain("timeout exceeded when trying to connect");
-  expect(refused).toMatchObject({ code: 0, out: "" });
+test("kind_setup_link_token fails with the reason once three tries gave no link", () => {
+  for (const [refused, reason] of [
+    [
+      setupLink('echo "timeout exceeded when trying to connect" >&2; exit 1'),
+      "timeout exceeded when trying to connect",
+    ],
+    [setupLink(":", ""), "no Ready api Pod of werft"],
+  ] as const) {
+    expect(refused).toMatchObject({ code: 1, out: "" });
+    expect(refused.err).toContain("no setup link, attempt 3 of 3:");
+    expect(refused.err.split(reason)).toHaveLength(4);
+  }
+});
 
-  const none = setupLink(":", "");
-  expect(none.err).toContain("no setup link: no Ready api Pod of werft");
-  expect(none).toMatchObject({ code: 0, out: "" });
+test("kind_setup_link_token gets its link from a later try", () => {
+  const late = setupLink(
+    `if [ ! -e "${dir}/tried" ]; then : >"${dir}/tried"; echo "unable to upgrade connection" >&2; exit 1; fi`,
+  );
+  expect(late).toMatchObject({ code: 0, out: "issued-token" });
+  expect(late.err).toContain("no setup link, attempt 1 of 3:");
+});
+
+test("kind_setup_link_token does not repeat a command that failed of itself", () => {
+  const refused = setupLink('echo "no such email" >&2; exit 1');
+  expect(refused).toMatchObject({ code: 1, out: "" });
+  expect(refused.err).toContain("no such email");
+  expect(refused.err).not.toContain("attempt 2 of 3");
+});
+
+test("up.sh down removes the registry's volume with its container", () => {
+  expect(readFileSync(join(kindDir, "up.sh"), "utf8")).toMatch(
+    /docker rm (-f -v|-v -f|-fv|-vf) "\$REGISTRY_NAME"/,
+  );
 });
 
 test("kind_setup_link_token says nothing for a new link or an existing owner", () => {
