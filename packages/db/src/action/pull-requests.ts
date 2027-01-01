@@ -15,40 +15,42 @@ import { holdOpened } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
-  pullRequests,
   sessionOutcomes,
   sessionPushes,
   sessions,
 } from "../schema.ts";
 import {
   insertPrincipalReceipt,
+  isPullRequestRow,
   queueAchievementJudgment,
   sessionFrozen,
 } from "../sessions/index.ts";
 import { knownState } from "./push-state.ts";
 
-type Row = typeof pullRequests.$inferSelect;
+type Row = typeof sessionOutcomes.$inferSelect;
+type PullRequestInput = Parameters<PullRequestStore["savePullRequest"]>[0];
+
+const isPullRequest = isPullRequestRow(sessionOutcomes.type);
 
 /** Null for a row of the first versions, which kept its URL alone. */
 function publicPullRequest(row: Row): PullRequest | null {
+  const { head, base } = row.metadata;
   if (
-    row.sessionId === null ||
     row.repositoryId === null ||
-    row.number === null ||
-    row.head === null ||
-    row.base === null ||
-    row.receiptId === null ||
-    row.createdAt === null
+    row.externalId === null ||
+    typeof head !== "string" ||
+    typeof base !== "string" ||
+    row.receiptId === null
   ) {
     return null;
   }
   return {
     session_id: row.sessionId,
     repository_id: row.repositoryId,
-    number: row.number,
+    number: Number(row.externalId),
     url: row.url,
-    head: row.head,
-    base: row.base,
+    head,
+    base,
     created_at: row.createdAt.toISOString(),
     receipt_id: row.receiptId,
   };
@@ -104,28 +106,17 @@ function outcomeTitle(title: string | null): string | null {
 }
 
 /**
- * The `github_pull_request` outcome of a recorded pull request, its agent
- * copied from the session's release. Kept if the session already has one
- * for the URL; a new one queues a judgment of the session.
+ * Records a pull request, its agent copied from the session's release. A row
+ * of the first versions, which kept its URL alone, is filled in, or goes for
+ * this one where its state was not read yet (`pull_requests_follow_outcome`).
  */
-export async function insertPullRequestOutcome(
+async function writePullRequest(
   tx: Database,
-  input: {
-    ownerId: string;
-    sessionId: string;
-    url: string;
-    repositoryId: string;
-    number: number;
-    title: string | null;
-    head: string;
-    base: string;
-    adopted: boolean | null;
-    receiptId: string;
-    createdAt: Date;
-  },
-): Promise<void> {
+  input: PullRequestInput,
+  receiptId: string,
+): Promise<Row | undefined> {
   const release = await sessionRelease(tx, input.sessionId);
-  const inserted = await tx
+  const [row] = await tx
     .insert(sessionOutcomes)
     .values({
       id: randomUUID(),
@@ -138,30 +129,36 @@ export async function insertPullRequestOutcome(
       repositoryId: input.repositoryId,
       externalId: String(input.number),
       state: "open",
-      stateChangedAt: input.createdAt,
+      stateChangedAt: sql`now()`,
       metadata: {
         title: outcomeTitle(input.title),
         head: input.head,
         base: input.base,
-        adopted: input.adopted,
+        adopted: !input.created,
         merge_commit_sha: null,
         additions: null,
         deletions: null,
         changed_files: null,
         commits: null,
       } satisfies GitHubPullRequestOutcomeMetadata,
-      receiptId: input.receiptId,
-      createdAt: input.createdAt,
+      receiptId,
+      createdAt: sql`now()`,
     })
-    .onConflictDoNothing({
+    .onConflictDoUpdate({
       target: [
         sessionOutcomes.sessionId,
         sessionOutcomes.type,
         sessionOutcomes.url,
       ],
+      set: {
+        repositoryId: input.repositoryId,
+        externalId: String(input.number),
+        metadata: sql`${sessionOutcomes.metadata} || jsonb_build_object('head', ${input.head}::text, 'base', ${input.base}::text)`,
+        receiptId,
+      },
     })
-    .returning({ id: sessionOutcomes.id });
-  if (inserted.length > 0) await queueAchievementJudgment(tx, input.sessionId);
+    .returning();
+  return row;
 }
 
 const BRANCH_REF = "refs/heads/";
@@ -217,12 +214,13 @@ async function endOpening(
 /** The write behind the store's, for a caller that holds the transaction. */
 export async function savePullRequest(
   tx: Database,
-  input: Parameters<PullRequestStore["savePullRequest"]>[0],
+  input: PullRequestInput,
 ): Promise<{ pullRequest: PullRequest; created: boolean; receiptId: string }> {
   const { sessionId, url } = input;
   const isIt = and(
-    eq(pullRequests.sessionId, sessionId),
-    eq(pullRequests.url, url),
+    eq(sessionOutcomes.sessionId, sessionId),
+    isPullRequest,
+    eq(sessionOutcomes.url, url),
   );
   // Two calls at once record one pull request.
   await tx
@@ -231,7 +229,7 @@ export async function savePullRequest(
     .where(eq(sessions.id, sessionId))
     .for("update");
   await endOpening(tx, input);
-  const [same] = await tx.select().from(pullRequests).where(isIt).limit(1);
+  const [same] = await tx.select().from(sessionOutcomes).where(isIt).limit(1);
   const recorded = same === undefined ? null : publicPullRequest(same);
   const created = same === undefined && input.created;
   const shown = recorded ?? {
@@ -259,37 +257,10 @@ export async function savePullRequest(
   if (recorded !== null) {
     return { pullRequest: recorded, created: false, receiptId };
   }
-  const values = {
-    sessionId,
-    url,
-    ownerId: input.ownerId,
-    repositoryId: input.repositoryId,
-    number: input.number,
-    head: input.head,
-    base: input.base,
-    receiptId,
-    createdAt: sql`now()`,
-  };
-  // A row that has its URL alone is filled in, not written twice.
-  const [row] =
-    same === undefined
-      ? await tx.insert(pullRequests).values(values).returning()
-      : await tx.update(pullRequests).set(values).where(isIt).returning();
+  const row = await writePullRequest(tx, input, receiptId);
   const pullRequest = row && publicPullRequest(row);
   if (!pullRequest) throw new Error("the pull request was not recorded");
-  await insertPullRequestOutcome(tx, {
-    ownerId: input.ownerId,
-    sessionId,
-    url,
-    repositoryId: input.repositoryId,
-    number: input.number,
-    title: input.title,
-    head: input.head,
-    base: input.base,
-    adopted: !input.created,
-    receiptId,
-    createdAt: new Date(pullRequest.created_at),
-  });
+  if (same === undefined) await queueAchievementJudgment(tx, sessionId);
   if (created) {
     await holdOpened(tx, {
       sessionId,
@@ -365,27 +336,29 @@ export function createPostgresPullRequests(db: Database): PullRequestStore {
     async listPullRequests(ownerId, sessionId) {
       const rows = await db
         .select()
-        .from(pullRequests)
+        .from(sessionOutcomes)
         .where(
           and(
-            eq(pullRequests.ownerId, ownerId),
-            eq(pullRequests.sessionId, sessionId.toLowerCase()),
+            eq(sessionOutcomes.ownerId, ownerId),
+            eq(sessionOutcomes.sessionId, sessionId.toLowerCase()),
+            isPullRequest,
           ),
         )
-        .orderBy(desc(pullRequests.createdAt), desc(pullRequests.url));
+        .orderBy(desc(sessionOutcomes.createdAt), desc(sessionOutcomes.url));
       return rows.flatMap((row) => publicPullRequest(row) ?? []);
     },
 
     async findPullRequest(ownerId, sessionId, repositoryId, number) {
       const [row] = await db
         .select()
-        .from(pullRequests)
+        .from(sessionOutcomes)
         .where(
           and(
-            eq(pullRequests.ownerId, ownerId),
-            eq(pullRequests.sessionId, sessionId.toLowerCase()),
-            eq(pullRequests.repositoryId, repositoryId),
-            eq(pullRequests.number, number),
+            eq(sessionOutcomes.ownerId, ownerId),
+            eq(sessionOutcomes.sessionId, sessionId.toLowerCase()),
+            isPullRequest,
+            eq(sessionOutcomes.repositoryId, repositoryId),
+            eq(sessionOutcomes.externalId, String(number)),
           ),
         )
         .limit(1);
@@ -403,7 +376,7 @@ export function createPostgresPullRequests(db: Database): PullRequestStore {
         // lease too: a read that began before this change must not finish.
         const changed = and(
           eq(sessionOutcomes.sessionId, input.sessionId),
-          eq(sessionOutcomes.type, "github_pull_request"),
+          isPullRequest,
           eq(sessionOutcomes.url, url),
           ne(sessionOutcomes.state, "merged"),
         );
@@ -423,7 +396,14 @@ export function createPostgresPullRequests(db: Database): PullRequestStore {
           const moved = await tx
             .update(sessionOutcomes)
             .set({ state: "closed", stateChangedAt: new Date() })
-            .where(and(changed, eq(sessionOutcomes.state, "open")))
+            .where(
+              and(
+                changed,
+                // One not read yet gets its state from its first read alone.
+                eq(sessionOutcomes.type, "github_pull_request"),
+                eq(sessionOutcomes.state, "open"),
+              ),
+            )
             .returning({ id: sessionOutcomes.id });
           if (moved.length > 0) {
             await queueAchievementJudgment(tx, input.sessionId);

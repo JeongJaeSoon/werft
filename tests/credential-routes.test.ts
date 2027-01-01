@@ -1506,10 +1506,12 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
         connectedByUserId: adminId,
         connectedAt: new Date(),
       });
-      await db.insert(schema.agentWorkspaceMcpServers).values({
+      await db.insert(schema.agentMcpServerSettings).values({
         agentId: release.agentId,
         workspaceId: TEST_OWNER,
         serverId: id,
+        state: "on",
+        stateAt: new Date(),
       });
     }
 

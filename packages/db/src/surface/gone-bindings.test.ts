@@ -93,8 +93,8 @@ async function agentWithApp() {
   await client.query(
     `INSERT INTO agent_identities
        (id, workspace_id, agent_id, provider, installation_id, external_principal_id, credential_ref)
-     VALUES ($1, $2, $3, 'slack_bot', $4, 'U0BOT', 'slack/gone-bot')`,
-    [randomUUID(), workspaceId, id, installation],
+     VALUES ($1, $2, $3, 'slack_bot', $4, 'U0BOT', $5)`,
+    [randomUUID(), workspaceId, id, installation, `slack/${installation}`],
   );
   const appRow = randomUUID();
   await client.query(

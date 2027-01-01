@@ -268,10 +268,15 @@ describe("what the overnight digest reads", () => {
     await reply(sessionId, "Elsewhere.", { channelId: "C2" });
     await usage(sessionId, 65, 0.25);
     await usage(sessionId, 62, 0.5);
-    await db.insert(schema.pullRequests).values({
+    await db.insert(schema.sessionOutcomes).values({
+      id: randomUUID(),
+      ownerId: world.workspaceId,
       sessionId,
+      type: "github_pull_request",
       url: "https://github.com/acme/app/pull/31",
-      number: 31,
+      externalId: "31",
+      state: "open",
+      stateChangedAt: minutesAgo(61),
       createdAt: minutesAgo(61),
     });
     const [channel, ...more] = await read();

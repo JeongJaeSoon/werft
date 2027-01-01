@@ -157,13 +157,7 @@ export async function repositorySkill(
   await db.insert(skillGitSources).values({
     workspaceId: w.ws,
     name,
-    connectionId,
-    installationId: 40,
-    access: "public",
-    repositoryId: 7,
-    repository: "anthropics/skills",
     path: `skills/${dir}`,
-    ref: "main",
     syncEnabled: false,
     repositorySourceId: repositoryId,
     createdBy: userId,

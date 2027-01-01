@@ -49,3 +49,16 @@ export async function markCodeChannelsTold(
         cc.pull_request_shown)
     WHERE ${which} AND cc.state <> 'archived'`);
 }
+
+/** Has the session's code channels take its pull request `at` as told, as it is now. */
+export async function markPullRequestTold(
+  tx: Database,
+  { sessionId, url: at }: { sessionId: string; url: string },
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE code_channels cc SET
+      pull_request_shown = coalesce((SELECT pr.url || ' ' || pr.state
+        FROM (SELECT 1) one ${joinLatestPullRequest("cc.session_id")}
+        WHERE pr.url = ${at}), cc.pull_request_shown)
+    WHERE cc.session_id = ${sessionId}::uuid`);
+}

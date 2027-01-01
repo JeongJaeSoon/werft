@@ -12,7 +12,7 @@ type Entry = WorkspaceMcpStart["servers"][number];
 export type SessionExtensionCandidate = {
   /** As the snapshot would carry it: the tools the agent may call. */
   entry: Entry;
-  /** An agent manager put it on for this agent (`agent_workspace_mcp_servers`). */
+  /** An agent manager put it on for this agent (`agent_mcp_server_settings`). */
   agentLevel: boolean;
   /** The agent's last call to it, from the MCP egress receipts; null for none read. */
   lastCalledAt: Date | null;

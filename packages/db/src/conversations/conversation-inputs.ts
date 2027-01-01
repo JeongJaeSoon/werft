@@ -383,8 +383,7 @@ export function createPostgresConversationInputStore(
       );
       if (membership === undefined) return { outcome: "not_member" };
       // Compared on the text's hash as written, no trimming or normalizing,
-      // so the text itself is not read again; one taken before 0345 without
-      // a hash is hashed here.
+      // so the text itself is not read again.
       const bodyHash = webInputBodyHash(request.body);
       // An input that opened its topic was inserted in the topic's own
       // transaction, whose now() both rows' defaults took.
@@ -398,7 +397,7 @@ export function createPostgresConversationInputStore(
       >(
         await tx.execute(sql`
           SELECT i.id, i.topic_id, i.seq, i.requester_id, i.slack_mirror,
-            COALESCE(i.body_sha256, sha256(convert_to(i.body, 'UTF8'))) = ${bodyHash} AS same_body,
+            i.body_sha256 = ${bodyHash} AS same_body,
             t.conversation_id = ${request.conversationId}::uuid AS same_conversation,
             t.created_at = i.received_at AS opened_topic, t.floor
           FROM conversation_inputs i
@@ -517,8 +516,7 @@ export function createPostgresConversationInputStore(
         }
         topicId = topic.id;
       }
-      // The text goes to the input's turn row, which the input row points at;
-      // the input row keeps a copy for an image before 0345.
+      // The text goes to the input's turn row, which the input row points at.
       const turnId = await insertWebInputTurn(tx, {
         workspaceId: request.workspaceId,
         agentId,
@@ -532,15 +530,14 @@ export function createPostgresConversationInputStore(
           INSERT INTO conversation_inputs (
             id, workspace_id, agent_id, topic_id, seq,
             requester_kind, requester_id,
-            client_message_id, body, body_sha256, conversation_turn_id,
+            client_message_id, body_sha256, conversation_turn_id,
             slack_mirror, time_zone, web_session_id
           )
           SELECT ${randomUUID()}::uuid, ${request.workspaceId}::uuid,
             ${agentId}::uuid, ${topicId}::uuid,
             COALESCE(MAX(i.seq), 0) + 1,
             'user', ${userId},
-            ${request.clientMessageId}, ${request.body}, ${bodyHash},
-            ${turnId}::uuid,
+            ${request.clientMessageId}, ${bodyHash}, ${turnId}::uuid,
             ${slackMirror}, ${request.timeZone ?? null},
             ${request.webSessionId ?? null}::uuid
           FROM conversation_inputs i WHERE i.topic_id = ${topicId}::uuid

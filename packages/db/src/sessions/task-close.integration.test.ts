@@ -102,8 +102,11 @@ integration("a pull request close's reason on PostgreSQL", () => {
   // overlapping transactions.
   test("two passes closing the same tasks at once close each one once, with one receipt and one closed record", async () => {
     const tasks: string[] = [];
-    for (const name of ["race-1", "race-2", "race-3"]) {
-      const { sessionId, ownerId } = await newPartitionedSession(db, name);
+    for (const number of ["11", "12", "13"]) {
+      const { sessionId, ownerId } = await newPartitionedSession(
+        db,
+        `race-${number}`,
+      );
       await db
         .update(sessions)
         .set({ taskClosing: TASK_CLOSING_DEFAULT })
@@ -113,8 +116,8 @@ integration("a pull request close's reason on PostgreSQL", () => {
         ownerId,
         sessionId,
         type: "github_pull_request",
-        url: `https://github.com/acme/app/pull/${name}`,
-        externalId: name,
+        url: `https://github.com/acme/app/pull/${number}`,
+        externalId: number,
         state: "merged",
         stateChangedAt: new Date(),
       });

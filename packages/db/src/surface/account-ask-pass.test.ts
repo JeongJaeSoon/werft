@@ -143,7 +143,7 @@ beforeEach(async () => {
     `DELETE FROM mcp_account_asks; DELETE FROM thread_personal_sessions;
      DELETE FROM slack_outbox; DELETE FROM session_links;
      DELETE FROM workspace_mcp_connections;
-     DELETE FROM agent_workspace_mcp_servers_off;
+     DELETE FROM agent_mcp_server_settings;
      DELETE FROM hidden_conversations; DELETE FROM hidden_sessions;
      DELETE FROM mcp_connection_waits; DELETE FROM receipts;
      DELETE FROM memberships; DELETE FROM agent_admins;
@@ -357,7 +357,7 @@ describe("what a turn says it needs", () => {
 
   test("leaves out a server turned off for the agent, and one that takes no person's account", async () => {
     await run(
-      "INSERT INTO agent_workspace_mcp_servers_off (agent_id, server_id, workspace_id) VALUES ($1, $2, $3)",
+      "INSERT INTO agent_mcp_server_settings (agent_id, server_id, workspace_id, state, state_at) VALUES ($1, $2, $3, 'off', now())",
       [AGENT, CALENDAR, WORKSPACE],
     );
     const of = await threadSession();
@@ -2804,11 +2804,12 @@ describe("when a need is taken up", () => {
     const due = await dueOne();
     expect((await store().standing(due)).askable).toBe(false);
     await run("UPDATE turns SET status = 'completed'");
-    expect((await store().standing(due)).askable).toBe(true);
     await run(
-      "INSERT INTO agent_workspace_mcp_servers_off (agent_id, server_id, workspace_id) VALUES ($1, $2, $3)",
+      "INSERT INTO agent_mcp_server_settings (agent_id, server_id, workspace_id, state, state_at) VALUES ($1, $2, $3, 'on', now())",
       [AGENT, LINEAR, WORKSPACE],
     );
+    expect((await store().standing(due)).askable).toBe(true);
+    await run("UPDATE agent_mcp_server_settings SET state = 'off'");
     expect((await store().standing(due)).askable).toBe(false);
   });
 
