@@ -1,0 +1,78 @@
+name: tool-probe
+# A measurement on a branch of its own, never merged.
+on:
+  push:
+    branches: [JeongJaeSoon/measure-tool-install]
+permissions:
+  contents: read
+jobs:
+  list:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bun-setup
+      - name: The whole list
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          time bun .github/scripts/tool-versions.ts --out first.gz --attested 40
+          ls -l first.gz
+      - name: Again over it, with nothing but attestations new
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          time bun .github/scripts/tool-versions.ts --out second.gz --previous first.gz --attested 0
+          cmp first.gz second.gz && echo "the same bytes"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: tool-versions
+          path: first.gz
+
+  image:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 40
+    env:
+      BEFORE: ghcr.io/jeongjaesoon/werft-worker:v0.10.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the worker image
+        run: |
+          docker build -q -f apps/worker/Dockerfile --target release -t worker:new .
+          docker run --rm --entrypoint sh worker:new -c 'rg --version | head -1; /usr/local/lib/werft/mise --version; command -v mise || echo "mise is off PATH"'
+      - name: The tools, as a session has them
+        run: .github/scripts/image-tools.sh worker:new
+      - name: How long the image takes, before and after
+        if: always()
+        run: |
+          set -euo pipefail
+          docker run -d -p 5000:5000 --name registry ghcr.io/project-zot/zot-minimal:v2.1.2 >/dev/null 2>&1 || docker run -d -p 5000:5000 --name registry public.ecr.aws/docker/library/registry:2 >/dev/null
+          sleep 3
+          docker pull -q "$BEFORE"
+          docker tag "$BEFORE" localhost:5000/worker:before
+          docker tag worker:new localhost:5000/worker:after
+          for t in before after; do
+            docker push -q "localhost:5000/worker:$t"
+            echo "$t: $(docker image inspect -f '{{.Size}}' "localhost:5000/worker:$t") bytes, compressed $(docker manifest inspect --insecure "localhost:5000/worker:$t" | jq '[.layers[].size] | add')"
+          done
+          docker rmi -f "$BEFORE" worker:new localhost:5000/worker:before localhost:5000/worker:after >/dev/null
+          docker builder prune -af >/dev/null
+          now() { date +%s.%N; }
+          since() { awk -v a="$1" -v b="$(now)" 'BEGIN{printf "%.2f", b-a}'; }
+          for round in 1 2 3; do
+            for t in before after; do
+              from=$(now); docker pull -q "localhost:5000/worker:$t" >/dev/null; pulled=$(since "$from")
+              from=$(now); docker run --rm --entrypoint bun "localhost:5000/worker:$t" -e 0; first=$(since "$from")
+              from=$(now); docker run --rm --entrypoint bun "localhost:5000/worker:$t" -e 0; again=$(since "$from")
+              echo "round $round $t: pulled in ${pulled}s, first start ${first}s, next ${again}s"
+              docker rmi -f "localhost:5000/worker:$t" >/dev/null
+            done
+          done
