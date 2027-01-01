@@ -246,7 +246,10 @@ export function AllowRules({
       ) : null}
       {reading ? (
         <Dialog open onOpenChange={(open) => !open && setReading(null)}>
-          <DialogContent onCloseAutoFocus={focusBack(opener)}>
+          <DialogContent
+            className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+            onCloseAutoFocus={focusBack(opener)}
+          >
             <DialogHeader>
               <DialogTitle>{t("allowRules.title")}</DialogTitle>
               <DialogDescription>

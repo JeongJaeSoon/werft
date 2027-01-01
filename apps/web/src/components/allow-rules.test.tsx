@@ -291,6 +291,54 @@ describe("에이전트 화면의 허용 규칙", () => {
     expect(within(dialog).queryAllByRole("link")).toHaveLength(0);
   });
 
+  test.each([
+    ["오너", "owner", "textbox"],
+    ["에이전트 관리자", "admin", "text"],
+    ["멤버", "member", "text"],
+  ] as const)(
+    "%s는 줄에서 잘린 1,024자 규칙을 눌러 끝까지 읽는다",
+    async (_, who, shown) => {
+      const long = `${"가".repeat(1_020)}\n끝.`;
+      const { routes, server } = rulesServer([long], [`위${long}`]);
+      renderAt(IN_AGENT.page, {
+        ...routes,
+        ...(who === "member" ? asReader(server) : {}),
+        ...(who === "owner"
+          ? {}
+          : { "GET /v1/auth/me": () => json(200, memberMe()) }),
+      });
+      const user = await setupUser();
+      for (const [name, reads] of [
+        [long, shown],
+        // The workspace's is read here, and changed in its settings.
+        [`위${long}`, "text"],
+      ] as const) {
+        const row = within(await section())
+          .getAllByRole("button")
+          .find(({ textContent }) => textContent === name);
+        if (!row) throw new Error("no row");
+        await user.click(row);
+        const dialog = await screen.findByRole("dialog");
+        const field = within(dialog).queryByRole("textbox");
+        expect(field !== null).toBe(reads === "textbox");
+        expect(
+          field
+            ? (field as HTMLTextAreaElement).value
+            : (dialog.textContent ?? ""),
+        ).toContain(name);
+        // Longer than a screen, it scrolls in its window.
+        expect(dialog.className).toContain("overflow-y-auto");
+        expect(dialog.className).toContain("max-h-[calc(100dvh-2rem)]");
+        await user.click(
+          within(dialog).getByRole("button", { name: /^(닫기|취소)$/ }),
+        );
+        await waitFor(() =>
+          expect(screen.queryByRole("dialog") === null).toBe(true),
+        );
+      }
+    },
+  );
+
   test("자동 모드로 움직이지 않는 모델로 바꾸면 적용되지 않는다고 말하고, 되돌리면 같은 규칙이 다시 적용된다", async () => {
     const { state, routes, server } = rulesServer([ALLOWED]);
     const patch = `PATCH /v1/agents/${AGENT_ID}`;

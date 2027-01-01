@@ -10,6 +10,18 @@ import { typescriptFiles } from "./typescript-files.ts";
 
 const root = join(import.meta.dir, "..");
 
+// Says what becomes of who wrote a rule once they leave: words in a list, which
+// read nothing. Named any other way, there too, the table counts as read.
+const PERSON_COLUMNS = "packages/db/src/access-control/person-columns.ts";
+const WRITER_COLUMN = '\n  auto_mode_allow_rules: { updated_by: "record" },\n';
+
+const textOf = (file: string) => {
+  const text = readFileSync(file, "utf8");
+  return file === join(root, PERSON_COLUMNS)
+    ? text.replace(WRITER_COLUMN, "\n")
+    : text;
+};
+
 const filesNaming = async (names: RegExp, roots: readonly string[]) => {
   const files = await Promise.all(
     roots.map((directory) =>
@@ -22,7 +34,7 @@ const filesNaming = async (names: RegExp, roots: readonly string[]) => {
   return files
     .flat()
     .filter((file) => !/\/(testing|test-support)\//.test(file))
-    .filter((file) => names.test(readFileSync(file, "utf8")))
+    .filter((file) => names.test(textOf(file)))
     .map((file) => file.slice(root.length + 1))
     .sort();
 };
@@ -41,6 +53,12 @@ test("[보안] the stored allow rules are read for the worker that tells auto mo
     "packages/db/src/migration-safety.ts",
     "packages/db/src/sessions/session-allow-rules.ts",
   ]);
+});
+
+test("[보안] the list of columns that name a person holds the rules' writer alone, and can read nothing", () => {
+  const text = readFileSync(join(root, PERSON_COLUMNS), "utf8");
+  expect(text.split(WRITER_COLUMN)).toHaveLength(2);
+  expect(text).not.toMatch(/\bimport\b|\brequire\b|=>|\bfunction\b|`.*\$\{/);
 });
 
 test("[보안] only the signed-in routes take what changes the allow rules, and no agent's tool", async () => {
