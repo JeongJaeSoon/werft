@@ -51,7 +51,7 @@ Slack 接続後は `/account#linked-accounts` で自分のアカウントを連�
 | 許可するアドレスに LLM サービスと `api.github.com` がない | **ワークスペース設定 > 実行環境 > 外部サイトへのアクセス**と、各エージェントの[許可するアドレス](/agents/network-access) | これらのアドレスも、それを含む `*.` の行もない |
 | 公開 Web の読み取りがオフ | 同じ画面の **Web 検索・Web 閲覧** | ワークスペースとエージェントのどちらもオフ |
 | WebFetch のドメイン確認がオフ | 同じタブの **WebFetch の前に Anthropic でドメインを確認** | オフ |
-| push と PR が GitHub App の名前で出る | 試験用のリポジトリでエージェントに push と PR をさせ、GitHub の作成者と**監査ログ**の**実行したコマンド**を見ます | 作成者が `<App slug>[bot]` で、**push** と **PR作成**の行がある |
+| push と PR が GitHub App の名前で出る | 試験用のリポジトリでエージェントに push と PR をさせ、GitHub の作成者と**監査ログ**の**実行した操作**を見ます | 作成者が `<App slug>[bot]` で、**push** と **PR作成**の行がある |
 | 個人アカウントで得た結果を本人が先に見る | 個人アカウントの MCP サーバーが必要な仕事を頼み、チャンネルに投稿するよう頼みます | 本人が投稿を押すまで[チャンネルに何もない](#personal-mcp-accounts) |
 | worker が隔離されている | `kubectl -n werft-workers logs job/werft-isolation-check`。専用 VM を使うなら `job/werft-isolation-check-vm` も見ます | 最後の行が `isolated` で、[`node port` の行](/run-server/self-hosting/kubernetes#node-ports)に `WARNING` がない。`UNKNOWN` があれば、その表で対処を確認します |
 | worker ノードが安全 | [worker ノードの点検](#node-check) | 五つの項目がすべて正しい |
