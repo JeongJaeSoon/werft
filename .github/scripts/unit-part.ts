@@ -9,6 +9,7 @@ export const PARTS = [
   "packages",
   "packages-db",
   "packages-db-sessions",
+  "packages-db-surface",
   "worker-web",
   "control-slack",
   "control-api",
@@ -18,8 +19,8 @@ export const PARTS = [
 ] as const;
 export type Part = (typeof PARTS)[number];
 
-// About half of the database fixtures' time, so neither db part nears the
-// job timeout alone.
+// Each about a third of the database fixtures' time, as surface/ is, so no db
+// part nears the job timeout alone.
 const DB_SESSIONS = ["sessions/", "conversations/", "scheduler/"].map(
   (dir) => `packages/db/src/${dir}`,
 );
@@ -31,6 +32,7 @@ export function partOf(path: string): Part {
   if (DB_SESSIONS.some((dir) => path.startsWith(dir))) {
     return "packages-db-sessions";
   }
+  if (path.startsWith("packages/db/src/surface/")) return "packages-db-surface";
   if (path.startsWith("packages/db/")) return "packages-db";
   if (path.startsWith("packages/")) return "packages";
   if (path.startsWith("apps/worker/") || path.startsWith("apps/web/")) {
@@ -57,6 +59,7 @@ export const LABELS: Record<Part, string> = {
   packages: "unit: packages",
   "packages-db": "unit: db",
   "packages-db-sessions": "unit: db sessions, conversations, scheduler",
+  "packages-db-surface": "unit: db surface",
   "worker-web": "unit: worker, web",
   "control-slack": "unit: control Slack",
   "control-api": "unit: control API",
