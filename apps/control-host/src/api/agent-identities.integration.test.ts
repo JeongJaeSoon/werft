@@ -121,6 +121,7 @@ integration("agent identities over HTTP on PostgreSQL", () => {
             secrets: { get: async () => null },
             members: { isMember: async () => false },
             connected: async () => new Set<string>(),
+            homeOf: async () => null,
             api: createSlackBotApi({ apiUrl: "http://127.0.0.1:9/api" }),
           }),
         });
