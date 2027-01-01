@@ -1,6 +1,7 @@
 import {
   CHECK_ON_GITHUB,
   DEFAULT_USER_LOCALE,
+  type LateWorkResult,
   SAVES_NEVER_MADE,
   type SaveBlock,
   type SaveBlockKind,
@@ -462,6 +463,7 @@ const WAITS_COPY: Record<
     branch: (branch: string) => string;
     push: string;
     tool: string;
+    toolResult: Record<LateWorkResult, string>;
     other: string;
     goesOn: (savedAt: string) => string;
   }
@@ -471,6 +473,10 @@ const WAITS_COPY: Record<
       `${branch} 브랜치를 올리던 중에 끊겼어요. 올라갔는지는 확인하지 못했어요.`,
     push: "GitHub에 올리던 중에 끊겼어요. 올라갔는지는 확인하지 못했어요.",
     tool: "바깥 도구를 쓰던 중에 끊겼어요. 그 일이 됐는지는 확인하지 못했어요.",
+    toolResult: {
+      done: "바깥 도구를 쓰던 중에 끊겼어요. 그 일은 처리됐어요.",
+      not_done: "바깥 도구를 쓰던 중에 끊겼어요. 그 일은 처리되지 않았어요.",
+    },
     other:
       "바깥에 요청을 보내던 중에 끊겼어요. 그 요청이 반영됐는지는 확인하지 못했어요.",
     goesOn: (savedAt) =>
@@ -481,6 +487,11 @@ const WAITS_COPY: Record<
       `ブランチ ${branch} をプッシュしている途中で途切れました。プッシュできたかどうかは確認できませんでした。`,
     push: "GitHub へプッシュしている途中で途切れました。プッシュできたかどうかは確認できませんでした。",
     tool: "外部ツールを使っている途中で途切れました。その作業が終わったかどうかは確認できませんでした。",
+    toolResult: {
+      done: "外部ツールを使っている途中で途切れました。その作業は完了しました。",
+      not_done:
+        "外部ツールを使っている途中で途切れました。その作業は完了しませんでした。",
+    },
     other:
       "外部にリクエストを送っている途中で途切れました。そのリクエストが反映されたかどうかは確認できませんでした。",
     goesOn: (savedAt) =>
@@ -491,12 +502,30 @@ const WAITS_COPY: Record<
       `I was cut off while pushing the branch ${branch}. I couldn't confirm whether the push went through.`,
     push: "I was cut off while pushing to GitHub. I couldn't confirm whether the push went through.",
     tool: "I was cut off while using an outside tool. I couldn't confirm whether that work was done.",
+    toolResult: {
+      done: "I was cut off while using an outside tool. That work was done.",
+      not_done:
+        "I was cut off while using an outside tool. That work was not done.",
+    },
     other:
       "I was cut off while sending a request outside. I couldn't confirm whether it took effect.",
     goesOn: (savedAt) =>
       `Reply in this thread and I go on from the last save (${savedAt}). The files changed after that are gone.`,
   },
 };
+
+/**
+ * That notice once every outside tool it told of has come out, `results` being
+ * each way one did.
+ */
+export const waitsAtSaveWithResults = (
+  locale: UserLocale,
+  text: string,
+  results: readonly LateWorkResult[],
+): string =>
+  text.replace(WAITS_COPY[locale].tool, () =>
+    results.map((result) => WAITS_COPY[locale].toolResult[result]).join("\n"),
+  );
 
 /**
  * What the thread hears of a session that waits at its last save over `work`

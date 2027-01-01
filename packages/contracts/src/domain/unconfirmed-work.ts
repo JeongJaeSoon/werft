@@ -72,8 +72,14 @@ export const ENDING_TELLS = {
   handed_unconfirmed: "ending.unconfirmed",
 } as const satisfies Record<EndingCause, SlackNoticeName>;
 
+/** How work came out that was confirmed only once its people had been told. */
+export const LATE_WORK_RESULT_VALUES = ["done", "not_done"] as const;
+export type LateWorkResult = (typeof LATE_WORK_RESULT_VALUES)[number];
+
 type EndingNotice = {
   cause: EndingCause;
+  /** Absent while nobody can say how all of the work came out. */
+  result?: LateWorkResult | undefined;
   as: EndingAskedAs | ApiName<EndingAskedAs>;
   agentName: string;
   /** Null when its reader cannot see the session now; its title may be none. */
@@ -119,6 +125,7 @@ const COPY: Record<
     goesOn: string;
     keepChanges: string;
     unconfirmed: string;
+    result: Record<LateWorkResult, string>;
     hidden: string;
     adminHidden: string;
     time: string;
@@ -182,6 +189,10 @@ const COPY: Record<
       "꼭 남겨야 하는 변경이 있으면 지금 그 세션에서 GitHub에 올려 달라고 말해 주세요.",
     unconfirmed:
       "하던 일이 밖에 이미 반영됐을 수 있어요. 끝났는지는 확인하지 못했어요.",
+    result: {
+      done: "하던 일은 처리됐어요.",
+      not_done: "하던 일은 처리되지 않았어요.",
+    },
     hidden:
       "지금은 볼 수 없는 세션이라 내용은 적지 않았어요. 확인이 필요하면 오너에게 세션 ID({id})를 알려 주세요.",
     adminHidden: "볼 수 없는 세션이라 다른 내용은 적지 않았어요.",
@@ -254,6 +265,10 @@ const COPY: Record<
       "If there are changes you need to keep, ask in that session now for them to be pushed to GitHub.",
     unconfirmed:
       "The work in progress may already have taken effect outside. I could not confirm whether it finished.",
+    result: {
+      done: "The work in progress was done.",
+      not_done: "The work in progress was not done.",
+    },
     hidden:
       "You can no longer see this session, so its content is left out. To have it checked, give an owner the session ID {id}.",
     adminHidden: "You cannot see this session, so nothing else of it is here.",
@@ -325,6 +340,10 @@ const COPY: Record<
       "残しておきたい変更があれば、今のうちにそのセッションで GitHub へ push するよう伝えてください。",
     unconfirmed:
       "進行中の作業がすでに外部に反映されている可能性があります。終わったかどうかは確認できませんでした。",
+    result: {
+      done: "進行中だった作業は完了しました。",
+      not_done: "進行中だった作業は完了しませんでした。",
+    },
     hidden:
       "現在は閲覧できないセッションのため、内容は記載していません。確認が必要な場合は、オーナーにセッション ID {id} を伝えてください。",
     adminHidden: "閲覧できないセッションのため、ほかの内容は記載していません。",
@@ -338,6 +357,14 @@ const COPY: Record<
   },
 };
 
+/** An `endingNoticeText` that left the work unconfirmed, with its result. */
+export const endingNoticeWithResult = (
+  locale: UserLocale,
+  text: string,
+  result: LateWorkResult,
+): string =>
+  text.replace(COPY[locale].unconfirmed, () => COPY[locale].result[result]);
+
 /**
  * What the person whose work was cut off is told, the same in Slack and in
  * the console's inbox: what cut it off, then that nobody knows how it ended.
@@ -349,6 +376,7 @@ export function endingNoticeText(
   locale: UserLocale,
   {
     cause,
+    result,
     as,
     agentName,
     session,
@@ -373,7 +401,9 @@ export function endingNoticeText(
       ? SAVES_NEVER_MADE[locale]
       : cause === "handed_unconfirmed"
         ? copy.stillAsked
-        : copy.unconfirmed;
+        : result === undefined
+          ? copy.unconfirmed
+          : copy.result[result];
   const said = (line: string) =>
     line
       .replace("{agent}", () => agentName)

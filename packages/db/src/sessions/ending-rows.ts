@@ -2,6 +2,8 @@ import {
   CUT_OFF_TURN_REASONS,
   checkpointBlockReasonSchema,
   type EndingCause,
+  LATE_WORK_RESULT_VALUES,
+  type LateWorkResult,
   parseSessionId,
   type UnconfirmedWork,
 } from "@werft-ai/contracts";
@@ -216,6 +218,31 @@ const isUnconfirmed = (item: EndingWork) =>
 /** Of an ending's work, what is left unconfirmed. */
 export const unconfirmedOf = (work: readonly EndingWork[] | null) =>
   (work ?? []).filter(isUnconfirmed);
+
+/** The tools whose calls' ends could still come once people were told. */
+const lateTools = (work: readonly EndingWork[] | null) =>
+  (work ?? []).flatMap((item) =>
+    item.kind === "tool" && item.requestIds !== undefined ? [item] : [],
+  );
+
+/**
+ * How work its people were told is unconfirmed came out since: `tools` once
+ * each tool of it did, in every way one of them did; `all` once nothing is
+ * left and it all came out the same.
+ */
+export function lateResultsOf(work: readonly EndingWork[] | null): {
+  tools: LateWorkResult[];
+  all?: LateWorkResult;
+} {
+  const left = unconfirmedOf(work);
+  if (left.some(({ kind }) => kind === "tool")) return { tools: [] };
+  const came = new Set(lateTools(work).map(({ outcome }) => outcome));
+  const tools = LATE_WORK_RESULT_VALUES.filter((result) => came.has(result));
+  const [all, other] = tools;
+  return left.length > 0 || all === undefined || other !== undefined
+    ? { tools }
+    : { tools, all };
+}
 
 /** And what was confirmed as done. */
 export const confirmedOf = (work: readonly EndingWork[] | null) =>
@@ -531,7 +558,10 @@ export function createPostgresEndingNoticeStore(
             agentName:
               ofAgent !== null && named.has(ofAgent) ? row.agentName : null,
             session: sees ? { title } : null,
-            workKinds: unseen ? kindsOf(unconfirmedOf(work)) : [],
+            workKinds: unseen
+              ? kindsOf([...unconfirmedOf(work), ...lateTools(work)])
+              : [],
+            result: lateResultsOf(work).all,
           };
         },
       );

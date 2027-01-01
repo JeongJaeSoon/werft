@@ -3,6 +3,7 @@ import { apiName } from "../domain/api-name.ts";
 import {
   ENDING_ASKED_AS_VALUES,
   ENDING_CAUSE_VALUES,
+  LATE_WORK_RESULT_VALUES,
   UNCONFIRMED_WORK_KIND_VALUES,
 } from "../domain/unconfirmed-work.ts";
 import {
@@ -289,6 +290,8 @@ export const endingNoticeItemSchema = z.object({
   ended_at: timestampSchema,
   // For an owner who cannot see the session; else empty.
   work_kinds: z.array(z.enum(UNCONFIRMED_WORK_KIND_VALUES)),
+  // Absent while nobody can say how all of the work came out.
+  work_result: z.enum(LATE_WORK_RESULT_VALUES).optional(),
   // Of `saves_failing` in a session the caller sees: whether a push to GitHub
   // can keep the work. Absent from an older server.
   pushable: z.boolean().optional(),

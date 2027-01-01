@@ -1,12 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { CHECK_ON_GITHUB, DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
+import {
+  CHECK_ON_GITHUB,
+  DEFAULT_USER_LOCALE,
+  endingNoticeWithResult,
+} from "@werft-ai/contracts";
 import {
   APPROVAL_WAIT_DEDUPE_PREFIX,
   surfaceOutboxSaid,
   waitsAtSaveDedupeKey,
   waitsAtSaveNoticeText,
+  waitsAtSaveWithResults,
 } from "@werft-ai/platform";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { userLocale } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { slackApps, slackInstallations, slackOutbox } from "../schema.ts";
@@ -17,6 +22,7 @@ import {
   type EndingNoticeOf,
   fromToldSession,
   type SessionEndingParts,
+  sessionOfEnding,
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -24,6 +30,7 @@ import { sessionNoticeThread } from "./action-notices.ts";
 import { linkDetached } from "./detached-threads.ts";
 import { enqueueThreadNotice } from "./model-cut-notices.ts";
 import { channelLeft, channelReadByMembersNow } from "./slack-channel-left.ts";
+import { outdatesDraw } from "./slack-shared.ts";
 
 /** A row's key; its fourth part names the person, as an approval wait's does. */
 export const SESSION_ENDING_KEY_PREFIX = "session_ending:";
@@ -168,13 +175,66 @@ async function tellAtSave(
   return true;
 }
 
+/**
+ * Its thread's line and its direct messages keep their words but for what
+ * nobody could confirm; a post Slack has is drawn again from its row.
+ */
+const cameOut: SessionEndingParts["cameOut"] = async (
+  tx,
+  endingId,
+  { tools, all },
+) => {
+  const o = slackOutbox;
+  const rows = await tx
+    .select({ id: o.id, body: o.body, kind: o.kind })
+    .from(o)
+    .where(
+      and(
+        // Whole keys, which the table's index finds.
+        sql`${o.dedupeKey} = ANY (ARRAY(
+          SELECT ${waitsAtSaveDedupeKey(endingId, "")} || l.id FROM session_links l
+            WHERE l.session_id = ${sessionOfEnding(sql`${endingId}::uuid`)}
+          UNION ALL
+          SELECT ${dedupeKeyOf(endingId, "")} || n.user_id FROM session_ending_notices n
+            WHERE n.receipt_id = ${endingId}::uuid))`,
+        inArray(o.status, ["pending", "sending", "sent"]),
+        sql`${o.settleState} IS DISTINCT FROM 'abandoned'`,
+      ),
+    )
+    .for("update");
+  for (const { id, body, kind } of rows) {
+    const locale = body.locale ?? DEFAULT_USER_LOCALE;
+    const text =
+      kind !== "approval_dm"
+        ? tools.length === 0
+          ? body.text
+          : waitsAtSaveWithResults(locale, body.text, tools)
+        : all === undefined
+          ? body.text
+          : endingNoticeWithResult(locale, body.text, all);
+    if (text === body.text) continue;
+    await tx
+      .update(o)
+      .set({
+        body: { ...body, text },
+        // No notice's own mark (`saidMark`): its post shows other words.
+        settleRendered: sql`CASE WHEN ${o.status} = 'pending' AND ${o.claimToken} IS NULL THEN ${o.settleRendered} ELSE 'said:' END`,
+        settleState: sql`nullif(${o.settleState}, 'settled')`,
+        ...outdatesDraw(),
+      })
+      .where(eq(o.id, id));
+  }
+  if (rows.length > 0) await wakeSlack(tx, "outbox");
+};
+
 export const slackEndingNotices: Pick<
   SessionEndingParts,
-  "endingDm" | "tellAtSave"
+  "endingDm" | "tellAtSave" | "cameOut"
 > &
   EndingMessages = {
   endingDm: enqueueEndingDm,
   tellAtSave,
+  cameOut,
   // A line beside a direct message was for the others in its thread.
   messageFailed: (of) => sql`(EXISTS (${endingDmOf(of)} AND o.status = 'failed')
     OR (EXISTS (${expiredLineOf(of)} AND o.status = 'failed')

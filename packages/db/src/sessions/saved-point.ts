@@ -195,7 +195,11 @@ export async function goOnFromSave(
   if (waited) {
     await tx
       .update(sessionEndings)
-      .set(on)
+      .set({
+        ...on,
+        // What its people were told may still be confirmed.
+        nextLookAt: sql`CASE WHEN ${sessionEndings.toldAt} IS NOT NULL THEN ${sessionEndings.nextLookAt} END`,
+      })
       .where(eq(sessionEndings.receiptId, waited.receiptId));
   } else {
     await tx.insert(sessionEndings).values({

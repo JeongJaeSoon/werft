@@ -1,6 +1,7 @@
 import type {
   EndingAskedAs,
   EndingCause,
+  LateWorkResult,
   SessionId,
   UnconfirmedWorkKind,
 } from "@werft-ai/contracts";
@@ -28,6 +29,8 @@ export type EndingWork =
       outcome: EndingWorkOutcome;
       /** When it was called, for the one call GitHub can say the end of. */
       calledAt?: string;
+      /** The requests whose receipts can still say how a GitHub call ended. */
+      requestIds?: string[];
     }
   | { kind: "other"; outcome: "unknown" };
 
@@ -68,6 +71,8 @@ export type UnseenEndingNotice = {
   endedAt: Date;
   /** For an owner who cannot see the session; else empty. */
   workKinds: UnconfirmedWorkKind[];
+  /** Absent while nobody can say how all of the work came out. */
+  result?: LateWorkResult | undefined;
   /** Whether a push to GitHub can keep what the session cannot save. */
   pushable: boolean;
   toldAt: Date;

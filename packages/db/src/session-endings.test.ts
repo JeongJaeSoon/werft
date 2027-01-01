@@ -1540,6 +1540,36 @@ describe("who is told", () => {
     expect(await inbox(w, w.requester)).toEqual([]);
   });
 
+  test.each([
+    ["done", "The work in progress was done.", undefined],
+    ["not_done", "The work in progress was not done.", { status: 405 }],
+  ] as const)(
+    "how a GitHub call of a closed session came out, once its receipt does, where they were told it was unconfirmed: %s",
+    async (result, said, failed) => {
+      const w = await world();
+      await linkSlack(w, w.requester);
+      const s = await working(w);
+      const id = randomUUID();
+      await called(s, GITHUB, "merge_pull_request", id);
+      await end(s, "terminate");
+      expect(await pass()).toBe(1);
+      const unsure = "I could not confirm whether it finished.";
+      const dm = async () => (await dmsOf(w))[0]?.body.text;
+      expect(await dm()).toContain(unsure);
+      await wrote(s, "merge_pull_request", id, failed);
+      expect(await pass()).toBe(0);
+      expect(await dm()).toContain(said);
+      expect(await dm()).not.toContain(unsure);
+      expect(await unconfirmedWorkOf(db, s.sessionId)).toEqual([]);
+
+      await db
+        .update(slackOutbox)
+        .set({ status: "failed" })
+        .where(eq(slackOutbox.agentId, w.agentId));
+      expect(await inbox(w, w.requester)).toMatchObject([{ result }]);
+    },
+  );
+
   test("nobody, of a session an owner hid", async () => {
     const w = await world();
     await linkSlack(w, w.requester);
@@ -3345,6 +3375,112 @@ describe("a session cut off after its last save", () => {
         expect(await now()).toEqual([cameTo, emoji]);
       },
     );
+
+    describe("and says how a GitHub call came out once its receipt does", () => {
+      /** Cut off in the calls, its thread told that nobody could confirm them. */
+      async function toldOf(...tools: GitHubWrite[]) {
+        const w = await world();
+        await linkSlack(w, w.requester);
+        const s = await savedOnce(w);
+        await inPrivateChannel(s, [slackIdOf(w.requester)]);
+        await inThread(s);
+        const calls = tools.map((tool) => ({ tool, id: randomUUID() }));
+        for (const { tool, id } of calls) await called(s, GITHUB, tool, id);
+        await cut(s);
+        expect(await pass()).toBe(1);
+        // Slack has the line, and a redraw has shown it since.
+        await db
+          .update(slackOutbox)
+          .set({
+            status: "sent",
+            slackTs: "101.1",
+            settleRendered: "said:save.waits",
+          })
+          .where(eq(slackOutbox.agentId, w.agentId));
+        const lines = async () => {
+          const [text, ...others] = await threadLines(w);
+          expect(others).toHaveLength(0);
+          return text?.split("\n").slice(0, -1);
+        };
+        expect(await lines()).toEqual([UNSURE]);
+        const ends = (at: number, failed?: Record<string, unknown>) => {
+          const call = calls[at];
+          if (call === undefined) throw new Error("no such call");
+          const end = GITHUB_TOOL_END_RECEIPTS[call.tool];
+          return wrote(s, end, call.id, failed);
+        };
+        /** Whether its post is to be drawn again. */
+        const owed = async () => {
+          const { cards } = createPostgresSlackOutboxStore(db);
+          await cards.markDue();
+          const [row] = await db
+            .select({ state: slackOutbox.settleState })
+            .from(slackOutbox)
+            .where(eq(slackOutbox.agentId, w.agentId));
+          return row?.state === "due";
+        };
+        return { w, s, lines, ends, owed };
+      }
+      type GitHubWrite = keyof typeof GITHUB_TOOL_END_RECEIPTS;
+      const CUT_OFF = "I was cut off while using an outside tool.";
+      const UNSURE = `${CUT_OFF} I couldn't confirm whether that work was done.`;
+      const DONE = `${CUT_OFF} That work was done.`;
+      const NOT_DONE = `${CUT_OFF} That work was not done.`;
+
+      test.each([
+        "comment_pull_request",
+        "merge_pull_request",
+        "dispatch_workflow",
+      ] as const)(
+        "%s was done: the same line, and still only a person's message takes the work on",
+        async (tool) => {
+          const { s, lines, ends, owed } = await toldOf(tool);
+          const before = await turnsOf(s);
+          expect(await owed()).toBe(false);
+          await ends(0);
+          expect(await pass()).toBe(0);
+          expect(await lines()).toEqual([DONE]);
+          expect(await owed()).toBe(true);
+          expect(await readable(s)).toMatchObject({
+            waits: true,
+            unconfirmed_work: [],
+          });
+          expect(await turnsOf(s)).toEqual(before);
+          expect(await wanted(s)).toBe(false);
+        },
+      );
+
+      test("though a person took the work on meanwhile", async () => {
+        const { s, lines, ends } = await toldOf("merge_pull_request");
+        await says(s, "go on");
+        await ends(0);
+        await pass();
+        expect(await lines()).toEqual([DONE]);
+      });
+
+      test("not while GitHub did not answer it, nor while another call is unknown", async () => {
+        const { lines, ends } = await toldOf(
+          "merge_pull_request",
+          "comment_pull_request",
+        );
+        await ends(0, { status: null, unanswered: true });
+        await ends(1);
+        await pass();
+        expect(await lines()).toEqual([UNSURE]);
+      });
+
+      test("each way one did, where GitHub refused one of them", async () => {
+        const { lines, ends } = await toldOf(
+          "merge_pull_request",
+          "comment_pull_request",
+        );
+        await ends(0, { status: 405 });
+        await pass();
+        await ends(1);
+        await pass();
+        expect(await lines()).toEqual([DONE, NOT_DONE]);
+      });
+    });
 
     test.each([
       ["a guest is in it", (s: Working) => companyAlone(s, "guest")],
