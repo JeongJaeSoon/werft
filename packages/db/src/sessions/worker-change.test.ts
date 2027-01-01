@@ -601,6 +601,7 @@ describe("a turn a comment on GitHub asked for", () => {
   test("one no person asked for, and a person's own, stay with the worker there is", async () => {
     await ran("member");
     await comment({ woken: true, unasked: true });
+    await nextWorker();
     expect((await poll()).input?.turn_id).toBe("2");
     await finishTurn(gateway, worker, "2");
     await queue("member");

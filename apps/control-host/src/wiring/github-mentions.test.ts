@@ -183,6 +183,18 @@ describe("who may ask", () => {
     await expectNothingDone();
   });
 
+  test("so is one GitHub calls a bot only by the time it is worked on", async () => {
+    world.judges(spawns());
+    const comment = world.github.comments(PULL, teammate, `${CALL} fix this`);
+    await world.read();
+    comment.author = { ...teammate, isBot: true };
+    await world.work();
+    expect(await world.mentionsOf()).toMatchObject([
+      { outcome: "not_a_person" },
+    ]);
+    await expectNothingDone();
+  });
+
   test("a new session is the writer's own, on their permission", async () => {
     world.judges(spawns());
     const writer = await world.writer();
@@ -596,6 +608,14 @@ describe("called more than once on one issue or pull request", () => {
     ]);
   });
 
+  test("'stop' that calls nobody leaves the request before it alone", async () => {
+    inTurn();
+    world.github.comments(ISSUE, teammate, `${CALL} fix this`);
+    world.github.comments(ISSUE, teammate, "Stop.");
+    await world.look();
+    expect(await outcomes()).toEqual(["working"]);
+  });
+
   test("so does one someone else wrote into its writer's comment", async () => {
     inTurn();
     world.github.comments(ISSUE, teammate, `${CALL} fix this`);
@@ -605,7 +625,7 @@ describe("called more than once on one issue or pull request", () => {
     expect((await outcomes())[0]).toBe("working");
   });
 
-  test("so does one read together with that work's own call", async () => {
+  test("so does one for another agent, read together with it", async () => {
     await world.agent("Guest");
     inTurn();
     world.github.comments(ISSUE, teammate, `${CALL} /reviewer fix this`);
@@ -1786,6 +1806,14 @@ describe("the answer", () => {
     expect(posted()).toEqual([]);
     await answered(sessionId, "It is set.");
     expect(posted()).toEqual([expect.stringContaining("It is set.")]);
+  });
+
+  test("a short answer that is held is not posted: one line says there is none", async () => {
+    world.judges(replies(`It is ${HELD_TEXT}.`));
+    world.github.comments(PULL, teammate, `${CALL} what is it?`);
+    expect(await world.look()).toMatchObject({ outcome: "failed" });
+    expect(posted()).toHaveLength(1);
+    expect(posted()[0]).not.toContain(HELD_TEXT);
   });
 
   test("a model decides once on what could not be posted at first", async () => {

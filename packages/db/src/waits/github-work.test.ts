@@ -1521,6 +1521,39 @@ describe("a turn a comment on GitHub asked for", () => {
       expect(due.map(({ commentId }) => commentId)).toEqual([1]);
     });
 
+    test("a stop already done is known by a call it ended without a word, of the agent it is for", async () => {
+      const store = createPostgresMentionStore(db);
+      const request = await called(1);
+      const { agentId } = world;
+      await store.settle(request, "stopped", { agentId });
+      const stop = await called(2);
+      const ended = (change: Partial<typeof githubMentions.$inferInsert>) =>
+        db
+          .update(githubMentions)
+          .set({
+            outcome: "stopped",
+            answerId: null,
+            calledAt: request.calledAt,
+            settledAt: new Date(),
+            ...change,
+          })
+          .where(eq(githubMentions.id, request.id));
+      expect(await store.calledOff(stop, null)).toBe(true);
+      expect(await store.calledOff(stop, agentId)).toBe(true);
+      expect(await store.calledOff(stop, randomUUID())).toBe(false);
+      for (const change of [
+        { answerId: 9 },
+        { outcome: "answered" },
+        { settledAt: new Date(+stop.calledAt - MINUTE) },
+        { calledAt: new Date(+stop.calledAt + MINUTE) },
+      ]) {
+        await ended(change);
+        expect(await store.calledOff(stop, null)).toBe(false);
+      }
+      await ended({});
+      expect(await store.calledOff(stop, null)).toBe(true);
+    });
+
     /** One of those is handed to the session, and its turn is in line. */
     const inLine = async () => {
       const store = createPostgresMentionStore(db);
