@@ -128,6 +128,13 @@ describe("a session's answer Slack never confirmed", () => {
     // Slack gives an emoji back in its own way, so which it was is not known.
     const thread = ["배포 :x:"];
     expect(await found("배포 ✅", thread, { others: ["배포 ❌"] })).toBe(NONE);
+    // So one of nothing else is matched with no post, its own kind or another.
+    for (const text of [":x:", ":white_check_mark: :tada:"]) {
+      const post = { ts: tsAfter(2), user: "UBOT", text };
+      expect((await lookedUp([asker, post], reply([], "✅"))).did).toEqual([
+        "unconfirmed",
+      ]);
+    }
   });
 
   test("went when its thread has a post that says it, whichever way Slack names its bot", async () => {

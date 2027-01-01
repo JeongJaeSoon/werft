@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
 import type {
   ChannelMemberStore,
   SurfaceCardClaim,
@@ -229,21 +230,42 @@ describe("a direct message that is up, its words written again", () => {
   /** What one pass does to it, and how it leaves it. */
   async function redrawn(
     t: ReturnType<typeof setup>,
-    { channelOf, ...over }: Partial<SurfaceCardClaim> & { channelOf?: string },
+    {
+      channels = [],
+      asks,
+      ...over
+    }: Partial<SurfaceCardClaim> & {
+      channels?: { id: string }[];
+      /** It calls its reader to a request, which waits or takes no answer. */
+      asks?: "waits" | "over";
+    },
     withMembers = true,
   ) {
-    const row = dm(channelOf === undefined ? {} : { channelOf });
+    const row = dm();
+    const member_of = {
+      user_id: ADMIN,
+      channels: channels.map(({ id }) => ({ agent_id: AGENT, channel_id: id })),
+    };
     const claims: SurfaceCardClaim[] = [
       {
         ...row,
+        ...(asks === undefined && {
+          dedupeKey: `session_ending:7:told:${ADMIN}`,
+        }),
         messageTs: "1700000000.000400",
-        rendered: "said:ending.cut_off",
+        rendered: asks === undefined ? "said:ending.cut_off" : null,
         uncertainRev: 0,
         uncertain: false,
         inherited: false,
         attempts: 0,
         ...over,
-        body: { ...row.body, tells: "ending.cut_off", text: "It was merged." },
+        body: {
+          ...row.body,
+          ...(channels.length > 0 && { member_of }),
+          ...(asks === undefined
+            ? { tells: "ending.cut_off", text: "It was merged." }
+            : { called: true }),
+        },
       },
     ];
     const did: string[] = [];
@@ -252,18 +274,26 @@ describe("a direct message that is up, its words written again", () => {
       markDue: async () => 0,
       claim: async () => claims.splice(0),
       standing: async () => ({ standing: "over" }),
+      turnWaits: async () => asks === "waits",
+      skip: async () => did.push("skip"),
       beginSend: async () => new Date(0),
       finish: async () => did.push("finish"),
       abandon: async (_claim: unknown, why: string) => did.push(why),
-      defer: async (_claim: unknown, { error }: { error: string | null }) =>
-        did.push(`later: ${error}`),
+      defer: async (
+        _claim: unknown,
+        { error, failed }: { error: string | null; failed: boolean },
+      ) => did.push(`${failed ? "later" : "kept"}: ${error}`),
     } as unknown as SurfaceOutboxStore["cards"]);
-    return { did, edits: t.slack.updates.map(({ channelId }) => channelId) };
+    return {
+      did,
+      edits: t.slack.updates.map(({ channelId }) => channelId),
+      said: t.slack.updates.map(({ text }) => text),
+    };
   }
 
   test("changes for a reader who is in its private channel, as Slack says then", async () => {
     const t = setup();
-    expect(await redrawn(t, { channelOf: t.inside.id })).toEqual({
+    expect(await redrawn(t, { channels: [t.inside] })).toMatchObject({
       did: ["finish"],
       edits: ["D0ADMIN"],
     });
@@ -273,25 +303,76 @@ describe("a direct message that is up, its words written again", () => {
   test("stays as it is for one who is not, or may not be told of it", async () => {
     const t = setup();
     const left = { did: ["reader_gone"], edits: [] };
-    expect(await redrawn(t, { channelOf: t.outside.id })).toEqual(left);
+    for (const over of [
+      { channels: [t.outside] },
+      { channels: [t.inside], detached: true },
+      { detached: true },
+    ]) {
+      expect(await redrawn(t, over)).toMatchObject(left);
+    }
+  });
+
+  test("stays as it is for one who is in only some of its work's private channels", async () => {
+    const t = setup();
+    for (const channels of [
+      [t.inside, t.outside],
+      [t.outside, t.inside],
+    ]) {
+      expect(await redrawn(t, { channels })).toMatchObject({
+        did: ["reader_gone"],
+        edits: [],
+      });
+    }
+  });
+
+  test("a call to a request says no answer is needed to one who may not give it any more", async () => {
+    const over = { asks: "over", detached: true } as const;
+    for (const kept of [false, true]) {
+      const t = setup();
+      const channels = kept ? [t.inside] : [];
+      expect(await redrawn(t, { ...over, channels })).toMatchObject({
+        did: ["finish"],
+        edits: ["D0ADMIN"],
+        said: [SLACK_NOTICE_MESSAGES.en.approvalCallOver],
+      });
+    }
+  });
+
+  test("a call to a request is kept while its reader is out of the channel, and says so once they are back", async () => {
+    const t = setup();
+    const kept = { did: ["kept: reader_gone"], edits: [] };
+    for (const detached of [false, true]) {
+      expect(
+        await redrawn(t, { asks: "over", channels: [t.outside], detached }),
+      ).toMatchObject(kept);
+    }
     expect(
-      await redrawn(t, { channelOf: t.inside.id, detached: true }),
-    ).toEqual(left);
-    expect(await redrawn(t, { detached: true })).toEqual(left);
+      await redrawn(t, { asks: "over", channels: [t.inside] }),
+    ).toMatchObject({
+      did: ["finish"],
+      said: [SLACK_NOTICE_MESSAGES.en.approvalCallOver],
+    });
+    expect(
+      (await redrawn(t, { asks: "waits", channels: [t.inside] })).did,
+    ).toEqual(["skip"]);
   });
 
   test("waits while Slack does not say, and is given up as it is", async () => {
     const t = setup({ rateLimit: { retryAfter: "2" } });
-    const channelOf = t.inside.id;
-    expect(await redrawn(t, { channelOf })).toEqual({
+    const channels = [t.inside];
+    expect(await redrawn(t, { channels })).toMatchObject({
       did: ["later: member_unconfirmed"],
       edits: [],
     });
     const attempts = SLACK_CARD_SETTLE_TIMING.maxAttempts - 1;
-    expect(await redrawn(t, { channelOf, attempts })).toEqual({
+    expect(await redrawn(t, { channels, attempts })).toMatchObject({
       did: ["member_unconfirmed"],
       edits: [],
     });
+    // A call to a request is asked about again instead.
+    expect(
+      await redrawn(t, { asks: "over", channels, attempts }),
+    ).toMatchObject({ did: ["kept: member_unconfirmed"], edits: [] });
   });
 });
 

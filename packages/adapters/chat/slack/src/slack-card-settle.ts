@@ -11,7 +11,10 @@ import type {
   SurfaceCardSettleStore,
   SurfaceToldPlace,
 } from "@werft-ai/platform";
-import { SURFACE_CARD_SETTLE_WINDOW_MS } from "@werft-ai/platform";
+import {
+  APPROVAL_WAIT_DEDUPE_PREFIX,
+  SURFACE_CARD_SETTLE_WINDOW_MS,
+} from "@werft-ai/platform";
 import { checkedAside } from "@werft-ai/system";
 import { publicChannelsOf } from "./channel-read-audience.ts";
 import { slackPostAgain, slackReplyInstead } from "./outbox-delivery.ts";
@@ -74,6 +77,8 @@ export const SLACK_CARD_SETTLE_TIMING = {
   minLeaseLeftMs: 15_000,
   batchSize: 20,
   retryMs: 30_000,
+  /** Between looks for a reader who is out of the work's private channel. */
+  readerBackMs: 60 * 60_000,
   backoffMs: [30_000, 2 * 60_000, 10 * 60_000, 30 * 60_000],
   /** Failures, rate limits not counted, before a card is given up. */
   maxAttempts: 5,
@@ -508,9 +513,26 @@ export async function settleSlackCards(deps: {
         const reads = claim.body.member_of
           ? await deps.mayRead?.(claim)
           : "yes";
+        // One that asks for an answer ends in words that say nothing of the
+        // work, to whoever may not give it any more; while its reader is out
+        // of the channel it stays, and is looked at again for their return.
+        const asks = claim.dedupeKey.startsWith(APPROVAL_WAIT_DEDUPE_PREFIX);
+        if (
+          asks &&
+          (reads === "no" ||
+            (reads === "unknown" && claim.attempts + 1 >= timing.maxAttempts))
+        ) {
+          await store.defer(claim, {
+            retryInMs: timing.readerBackMs,
+            failed: false,
+            error: reads === "no" ? "reader_gone" : "member_unconfirmed",
+          });
+          pass.deferred += 1;
+          continue;
+        }
         if (
           reads === "no" ||
-          (claim.kind === "approval_dm" && claim.detached === true)
+          (claim.kind === "approval_dm" && !asks && claim.detached === true)
         ) {
           await store.abandon(claim, "reader_gone");
           pass.abandoned += 1;
