@@ -16,6 +16,24 @@ export function shownBody(body: string): string {
   );
 }
 
+/** Numbers of lines, as `2, 5–30`. */
+export function lineRuns(lines: readonly number[]): string {
+  const runs: [first: number, last: number][] = [];
+  for (const line of lines) {
+    const run = runs.at(-1);
+    if (run && line === run[1] + 1) run[1] = line;
+    else runs.push([line, line]);
+  }
+  return runs
+    .map(([first, last]) => (first === last ? first : `${first}–${last}`))
+    .join(", ");
+}
+
+/** Lines above the text itself: its name and description between two rules. */
+export const headLines = (body: string) =>
+  body.slice(0, body.length - withoutFrontMatter(body).length).split("\n")
+    .length - 1;
+
 /** A file's text without its front matter, whose name and description stand above it. */
 export function withoutFrontMatter(body: string): string {
   return body.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "");

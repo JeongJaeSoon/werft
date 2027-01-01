@@ -407,3 +407,21 @@ export const createPostgresSharedChannelsSetting = (
     }),
   ),
 });
+
+/**
+ * Keeps how many booked deletions Werft itself let go and when, for the
+ * console to say. Answers the primary owner, who is told.
+ */
+export async function noteDeletionsReleased(
+  tx: Database,
+  workspaceId: string,
+  count: number,
+  at: Date,
+): Promise<string | null> {
+  const [row] = await tx
+    .update(workspaces)
+    .set({ deletionsReleased: count, deletionsReleasedAt: at })
+    .where(eq(workspaces.id, workspaceId))
+    .returning({ owner: workspaces.primaryOwnerUserId });
+  return row?.owner ?? null;
+}

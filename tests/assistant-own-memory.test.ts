@@ -122,20 +122,25 @@ test("a member reads, changes and deletes what the assistant remembers of them",
   const read = await mine("GET", `/${id}`);
   expect(read.status).toBe(200);
   expect(read.text).toContain("likes tea");
-  const [previewed, edited, cut, gone] = [
+  const [previewed, edited, seen, back, again, cut, gone] = [
     await mine("POST", "/preview", { document_ids: [id] }),
     await mine("PUT", `/${id}`, {
       body: "- likes water\n- likes milk\n",
       revision: 1,
     }),
-    await mine("POST", `/${id}/delete-lines`, { revision: 2, lines: [2] }),
+    await mine("GET", `/${id}/changes/2`),
+    await mine("POST", `/${id}/changes/2/revert`, { revision: 2 }),
+    await mine("GET", `/${id}`),
+    await mine("POST", `/${id}/delete-lines`, { revision: 3, lines: [2] }),
     await mine("POST", "/delete", {
-      files: [{ document_id: id, revision: 3 }],
+      files: [{ document_id: id, revision: 4 }],
     }),
   ];
-  expect([previewed, edited, cut, gone].map(({ status }) => status)).toEqual([
-    200, 200, 200, 200,
-  ]);
+  for (const { status } of [previewed, edited, seen, back, again, cut, gone]) {
+    expect(status).toBe(200);
+  }
+  expect(JSON.parse(seen.text)).toMatchObject({ before: BODY });
+  expect(JSON.parse(again.text)).toMatchObject({ revision: 3, body: BODY });
   expect((await mine("GET", "")).text).not.toContain(id);
 });
 
@@ -147,6 +152,8 @@ test("[보안] and no one else does, an owner included", async () => {
     const asked = [
       ["GET", `/${id}`],
       ["PUT", `/${id}`, { body: "- mine\n", revision: 1 }],
+      ["GET", `/${id}/changes/1`],
+      ["POST", `/${id}/changes/1/revert`, { revision: 1 }],
       ["POST", `/${id}/delete-lines`, { revision: 1, lines: [1] }],
     ] as const;
     for (const [method, path, body] of asked) {

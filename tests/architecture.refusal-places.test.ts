@@ -37,6 +37,10 @@ const allowed: Record<string, { count: number; why: string }> = {
     count: 1,
     why: STATE,
   },
+  "apps/web/src/routes/agent-detail/memory-change.tsx": {
+    count: 1,
+    why: IN_PLACE,
+  },
   "apps/web/src/routes/agent-detail/memory-document.tsx": {
     count: 1,
     why: IN_PLACE,
@@ -113,7 +117,7 @@ const aside: Record<string, { count: number; why: string }> = {
     why: CONFIRMED,
   },
   "apps/web/src/components/conversation-menu.tsx": {
-    count: 1,
+    count: 2,
     why: "a menu's item, which goes as the menu closes",
   },
   "apps/web/src/components/hidden-conversation.tsx": {

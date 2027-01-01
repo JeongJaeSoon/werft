@@ -21,12 +21,20 @@ Hide or delete a conversation from the **⋯** menu of its row in the session li
 | The one-to-one conversation of someone who left | The primary owner, with a written reason | The primary owner, with a written reason |
 
 - Agents and API keys can do neither.
-- **If you are not an owner**, hide your own conversation, and send its link to an owner when it has to be deleted.
-- **An owner given a link** enters the Slack message link, session address or session ID in **Delete by link** under **All sessions > Hidden conversations** and deletes it. A conversation they cannot see is shown without its content, its title or whose it is.
+- **If you are not an owner**, hide your own conversation, and send [its link](#link) to an owner when it has to be deleted.
+- **An owner given a link** enters that link or a session ID in **Delete by link** under **All sessions > Hidden conversations** and deletes it. A conversation they cannot see is shown without its content, its title or whose it is.
 - **When an owner is in the private channel**, that owner deletes it. A channel that Slack says was deleted counts as having no owner. When the app has left the channel or its members cannot be checked, the deletion is refused. Invite the app again, then try again.
 - **To hide a conversation in a private channel**, you have to be an owner who is in that channel and has [linked their Slack account](/my-account) to Werft.
 - **A session opened from a Slack channel's thread**, even one only one person sees, is hidden and deleted by whoever can do so with the thread. The whole thread and every session opened from it go together.
 - **Someone who left** is a person who was [deactivated](/members#offboarding), not one who is suspended. Find their conversation by its link or session ID. The written reason is kept where the reasons of [Audit view](/audit#audit-view) are, so do not copy content into it. When the person comes back, hiding it and showing it again are theirs once more.
+
+### The link to send an owner [#link]
+
+- **A one-to-one conversation held in the console**: press **Copy link** in the menu on the title line of the conversation or of the thread. For a hidden one, copy it from the line left in the conversation, or open it under **My sessions > Hidden conversations**.
+- **A conversation held in Slack**: copy the link of a Slack message. A one-to-one conversation's link can be copied in the console as well.
+- **A session**: send the address of the session's page, or the session ID.
+
+The address the browser shows when you open a one-to-one conversation with an agent may not say which conversation it is. Nothing is found by such an address, so send the one from **Copy link**.
 
 ## What goes together [#together]
 
@@ -44,6 +52,7 @@ Sessions that [carry one on](/sessions/start#carry-on), however many times, go a
 - Running work stops, waiting approvals and questions are cancelled, and work handed to other agents ends. Showing the conversation again does not carry it on by itself.
 - Calling the agent in that thread gets one reply that asks to talk in a new thread. For work moved to a [code channel](/integrations/github-work#code-channel), both places are hidden together.
 - A review or a failed CI run on its pull request starts nothing until the conversation is shown again. To have the session follow the pull request again after that, ask it to.
+- Words that a later thread of a 1:1 conversation took over from the hidden conversation or thread are no longer given to its agent, and the files it took over disappear from lists and downloads. Copies in the later thread's working folder stay, and its agent can read them. What disappeared is back once the conversation or thread is shown again.
 - Slack messages and [the agent's memory](#memory) stay. Delete the messages in Slack yourself.
 - The other people who spoke in it are told once [by Slack DM](/integrations/slack#werft-app). Those who only read it are not told.
 
@@ -55,16 +64,17 @@ Right after hiding, press **Undo** in the notice. Later, press **Show again** un
 
 1. Press **Delete conversation** in the menu and choose one reason. A conversation does not have to be hidden first.
 2. Press **Delete**. It goes out of sight at once, exactly as when hidden, and is scheduled for 7 days later.
-3. Until then, an owner who can delete the conversation can cancel under **Hidden conversations**. Everything, carried-on sessions included, then stays hidden, and the people in [the table above](#who) show again what is theirs. A former team's closed conversation, or a shared session no owner can see, goes back to how it was before if it had not been hidden.
+3. Until then, an owner who can delete the conversation can cancel under **Hidden conversations**. Everything, carried-on sessions included, then goes back to how it was before you pressed delete. A conversation that was showing shows again where it was. One that was hidden stays hidden, and the people in [the table above](#who) show it again. Who can see it is decided by the permissions at the time of cancelling. Stopped work does not carry on by itself.
 
 <Callout type="warn" title="Once deletion starts, it cannot be undone">
   Everything written in the conversation is deleted. An answer given to several messages at once goes with them. [Some things stay](#what-remains). Also deleted are its judgment records and the content and files of its sessions. So is a workspace kept because a result was never confirmed. For a conversation you cannot see, check again that the link you were given is the right one.
 </Callout>
 
 - A scheduled deletion is listed under **Hidden conversations** for the owner who scheduled it, the primary owner and the owners who can see the conversation. For one they cannot see, only its ID, the time of the deletion and the chosen reason are shown. Any other owner finds it by its link and cancels it. In the person's own list it reads **Deletes on** with the date.
+- A conversation to be deleted cannot be hidden. Trying to shows that it is to be deleted and when, and changes nothing.
 - Everyone who spoke in the conversation and the primary owner are told once [by Slack DM](/integrations/slack#werft-app). When it is cancelled, the same people are told so.
 - The schedule stays when the person who made it is no longer an owner or the primary owner changes. When less than a day is left at the change of primary owner, it becomes one day.
-- Restoring or restarting the database can call off a scheduled deletion. The primary owner is told, and it shows as **Deletion called off**. Schedule it again.
+- Restoring or restarting the database can call off a scheduled deletion. The conversation then goes back to how it was before it was scheduled, and the primary owner is told. A hidden one shows as **Deletion called off**. Find one that shows again by its menu or its link. To delete it, schedule it again.
 - A deleted thread stays closed. The fact that a session existed, who started it and where, its cost, and audit records without content stay.
 
 ## The agent's memory [#memory]
@@ -91,6 +101,8 @@ These columns may hold words that came from the conversation, and they stay when
 | The reason typed to read it in Audit view, or to hide, show again or delete the conversation of someone who left | `authz_decisions.justification` | An audit record; it cannot be changed. Do not copy content into the reason |
 
 Text that another session had already read or been handed before the deletion stays in that session. It goes when that session is deleted too.
+
+What a later thread of a 1:1 conversation took over is different. The words handed on from the deleted thread, and the files attached to the first message with their names, are deleted in the later thread as well. A file changed after it was taken over is that thread's own work and stays. What the agent wrote into the later thread's goal stays there too.
 
 In a 1:1 conversation, an answer to another message stays even if it quotes the deleted one. It goes when the message it answers, or the 1:1 conversation, is deleted.
 

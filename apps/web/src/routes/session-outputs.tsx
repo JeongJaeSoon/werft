@@ -569,6 +569,10 @@ const WITHHELD = {
     why: "session.outputs.withheld.source_emptied",
     files: "session.outputs.withheld.source_emptied.files",
   },
+  earlier_thread: {
+    why: "session.outputs.withheld.earlier_thread",
+    files: "session.outputs.withheld.earlier_thread.files",
+  },
 } as const;
 
 /**

@@ -63,6 +63,7 @@ import {
 import { followUpClosedToAsker } from "./turn-asker.ts";
 import { wokenTurns } from "./turn-asks.ts";
 import { conversationTurnHoldsPlace } from "./turn-sources.ts";
+import { anyHeardUnknown } from "./work-reads.ts";
 
 // How a due follow-up wakes: the one place its conditions are judged, and
 // the writes that end one with no turn (a deleted post, a closed app).
@@ -535,6 +536,8 @@ export async function writeWokenTurn(
       tx,
       from.armedTurnId as ConversationTurnId,
     ),
+    // It goes on from what that turn wrote.
+    callerUnknown: (await anyHeardUnknown(tx, [from.armedTurnId])) || null,
     releaseId: turn.releaseId,
     slackInstallationId: from.live.installation_id,
     // Its writer's until queued: no pass ends it in between.

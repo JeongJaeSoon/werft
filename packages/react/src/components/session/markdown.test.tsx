@@ -318,4 +318,43 @@ describe("markdownPieces", () => {
       expect(lines).toContain(piece.from);
     }
   });
+
+  test("mark는 그 줄이 든 제목, 문단, 항목, 표의 행, 코드의 끝에 한 번 그린다", () => {
+    const text = [
+      "# 제목", // 1
+      "",
+      "문단", // 3
+      "",
+      "- 첫째", // 5
+      "  - 안의 것", // 6
+      "- 둘째", // 7
+      "",
+      "| 이름 | 값 |", // 9
+      "| --- | --- |",
+      "| a | b |", // 11
+      "",
+      "```", // 13
+      "code", // 14
+      "```",
+    ].join("\n");
+    for (const line of [1, 3, 5, 6, 7, 11, 14]) {
+      const { container, unmount } = render(
+        <Markdown
+          text={text}
+          mark={(from, to) =>
+            from <= line && line <= to ? <i data-mark={line} /> : null
+          }
+        />,
+      );
+      const marks = container.querySelectorAll("[data-mark]");
+      expect([line, marks.length]).toEqual([line, 1]);
+      expect(marks[0]?.parentElement?.textContent).toContain(
+        text
+          .split("\n")
+          [line - 1]?.match(/[가-힣 ]+$|code|b/)?.[0]
+          ?.trim(),
+      );
+      unmount();
+    }
+  });
 });

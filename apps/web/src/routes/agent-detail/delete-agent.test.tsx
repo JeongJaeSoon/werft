@@ -107,6 +107,7 @@ describe("에이전트 삭제", () => {
         revision: 1,
         name: null,
         description: null,
+        secret_lines: [],
       });
       const when = "2026-12-01T00:00:00.000Z";
       const view = renderAt(SETTINGS, {

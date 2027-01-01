@@ -1,5 +1,6 @@
 import {
   type ConversationTopicId,
+  type ConversationTurnId,
   conversationTopicIdSchema,
   type EngagementKind,
   engagementKindSchema,
@@ -70,6 +71,8 @@ export type MessageIntake = {
   connectionWaitId?: string;
   /** As `ReadBefore.talkBefore`. */
   talkBefore?: ToldTalk;
+  /** As `ReadBefore.wordsOf`. */
+  wordsOf?: ConversationTurnId;
   /** How much of the message, from its start, is its person's own: the platform added the rest. */
   ownMessageLength?: number;
 } & (
@@ -195,6 +198,7 @@ const intakeSchema = z
     written: z.array(writtenPostSchema).optional(),
     connectionWaitId: z.uuid().optional(),
     talkBefore: toldTalkSchema.optional(),
+    wordsOf: z.uuid().optional(),
     ownMessageLength: z.int().nonnegative().optional(),
   })
   .strict()

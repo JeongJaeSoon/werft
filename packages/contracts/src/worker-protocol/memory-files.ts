@@ -38,7 +38,8 @@ export const memoryFoldersMountSchema = z.object({
 // changed too (both are in the file). A file refused only as merged, where what
 // was handed in passed alone, or as changed too much by both to be merged, says
 // `merged`. The worker leaves its folder as the answer says and tells its next
-// turn of the unmerged lines and of the files refused as merged. A file changed
+// turn of the unmerged lines; of every file not saved the server tells it, in
+// its input. A file changed
 // too much by both sessions to be lined up is refused so too, and says more:
 // `held`, the revision this session's file was kept apart as, and `current`,
 // the file as the folder has it, which the worker lays out so that the

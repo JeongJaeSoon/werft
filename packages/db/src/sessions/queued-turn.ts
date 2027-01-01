@@ -77,6 +77,7 @@ export async function insertQueuedTurn(
       sources: input.given.sources,
       textAuthors: input.given.textAuthors,
       talkBefore: input.given.talkBefore ?? null,
+      callerUnknown: input.given.callerUnknown === true ? true : null,
       ownMessageLength:
         input.ownMessageLength ?? input.given.ownMessageLength ?? null,
       ...turnPersonFlags(input),

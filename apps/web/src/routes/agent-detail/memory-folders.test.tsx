@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import {
   AGENT_ID,
   agentServer,
@@ -9,7 +9,7 @@ import {
 import { apiError, json, me } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 
-const { act, fireEvent, renderAt, screen, waitFor, within } =
+const { act, cleanup, fireEvent, renderAt, screen, waitFor, within } =
   await appHarness();
 
 const TAB = `/agents/${AGENT_ID}?tab=memory`;
@@ -26,6 +26,7 @@ const file = (path: string, name: string, over: object = {}) => ({
   description: null,
   first_written_at: AGO(40),
   written_at: AGO(30),
+  secret_lines: [] as number[],
   ...over,
 });
 type File = ReturnType<typeof file>;
@@ -179,6 +180,104 @@ describe("기억 쪽의 폴더와 파일", () => {
       .map((row) => row.textContent);
     expect(read).toContain("비공개 채널이 채널만");
     expect(read).toContain("공개 채널읽지 않음");
+  });
+
+  test("a file with lines that look like a secret is marked, and its lines are gone to, cut and edited from there", async () => {
+    // A row of the table, an item, and the last item.
+    const found = { ...RETRY, secret_lines: [9, 12, 13] };
+    const held = { ...NOTICE, secret_lines: [5] };
+    renderAt(
+      `${TAB}&file=${found.document_id}`,
+      world(() => [
+        folder("everyone", [found, file("plain.md", "다른 기록")]),
+        { ...INCIDENT, files: [held] },
+      ]),
+    );
+    const { user, tree } = await opened();
+    await screen.findByText("비밀 값처럼 보이는 줄이 있는 파일 2개");
+    const row = (name: RegExp) =>
+      tree.getByRole("button", { name }).textContent;
+    expect(row(/^결제사 응답/)).toContain("비밀 값처럼 보이는 줄이 있음");
+    expect(row(/^다른 기록/)).toBe("다른 기록");
+    // A folder says it while it is shut.
+    expect(row(/^#장애-대응/)).not.toContain("비밀 값처럼");
+    await user.click(tree.getByRole("button", { name: /^#장애-대응/ }));
+    expect(row(/^#장애-대응/)).toContain(
+      "비밀 값처럼 보이는 줄이 있는 파일 1개",
+    );
+
+    const doc = within(await article("결제사 응답 다시 보내기"));
+    await doc.findByText("비밀 값처럼 보이는 줄이 3개 있습니다");
+    const marks = () =>
+      [...document.querySelectorAll<HTMLElement>("[data-lines]")].map(
+        (mark) => [mark.dataset.lines, mark.parentElement?.textContent],
+      );
+    expect(marks()).toEqual([
+      ["9", expect.stringContaining("보내지 않는다")],
+      ["12", expect.stringContaining("같은 번호를 쓴다")],
+      ["13", expect.stringContaining("간격을 늘린다")],
+    ]);
+    await user.click(doc.getByRole("button", { name: "12번째 줄" }));
+    expect((document.activeElement as HTMLElement).dataset.lines).toBe("12");
+
+    await user.click(doc.getByRole("button", { name: "원문" }));
+    expect(marks().map(([line]) => line)).toEqual(["9", "12", "13"]);
+
+    await user.click(doc.getByRole("button", { name: "일부 삭제" }));
+    expect(doc.queryByText(/줄이 3개 있습니다/) === null).toBe(true);
+    expect(marks().map(([line]) => line)).toEqual(["9", "12", "13"]);
+    expect(
+      doc
+        .getAllByRole("checkbox")
+        .some((box) => box.getAttribute("aria-checked") === "true"),
+    ).toBe(false);
+    await user.click(doc.getByRole("button", { name: "취소" }));
+
+    await user.click(doc.getByRole("button", { name: "고치기" }));
+    const box = (await doc.findByRole("textbox")) as HTMLTextAreaElement;
+    expect(box.value.slice(0, box.selectionStart).split("\n")).toHaveLength(9);
+  });
+
+  test("past five lines the rest are counted, and one in the name is shown in the source, where the whole file is to be deleted", async () => {
+    const found = { ...RETRY, secret_lines: [2, 5, 9, 10, 12, 13] };
+    renderAt(
+      TAB,
+      world(() => [folder("everyone", [found])]),
+    );
+    const { user } = await opened();
+    const doc = within(await article("결제사 응답 다시 보내기"));
+    await doc.findByText("그 밖에 1줄");
+    expect(doc.queryByRole("button", { name: "13번째 줄" }) === null).toBe(
+      true,
+    );
+    expect(doc.queryByText(/이 파일을 삭제하세요/) === null).toBe(false);
+    await user.click(doc.getByRole("button", { name: "2번째 줄" }));
+    const mark = document.activeElement as HTMLElement;
+    expect(mark.dataset.lines).toBe("2");
+    expect(mark.parentElement?.textContent).toContain("name:");
+  });
+
+  test("an address names the file to open; on a phone one that is gone leaves the list", async () => {
+    const files = [folder("everyone", [RETRY, OUTAGE])];
+    renderAt(
+      `${TAB}&file=${OUTAGE.document_id}`,
+      world(() => files),
+    );
+    await article("12월 장애의 원인");
+    cleanup();
+    setViewport({ width: 390, height: 844 });
+    try {
+      renderAt(
+        `${TAB}&file=${crypto.randomUUID()}`,
+        world(() => files),
+      );
+      const { user, tree } = await opened();
+      expect(screen.queryAllByRole("article")).toHaveLength(0);
+      await user.click(tree.getByRole("button", { name: /^12월 장애/ }));
+      await article("12월 장애의 원인");
+    } finally {
+      setViewport({ width: 1440, height: 900 });
+    }
   });
 
   test("a folder that is not used now says why, and of a channel's two each says which it is", async () => {

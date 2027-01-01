@@ -180,7 +180,7 @@ async function postBy(
 describe("[보안] a direct message's turn given what a thread's work came to", () => {
   test.each([
     ["a package update", true, [true, []]],
-    ["another channel's work closed to guests", false, [false, null]],
+    ["another channel's work closed to guests", false, [true, ["C0OTHER"]]],
   ] as const)("where that is %s", async (_, update, mark) => {
     await threadWork(update, update ? [] : ["C0OTHER"]);
     const { turnId } = await dm.writeOnWeb("make a plan of that");
@@ -197,6 +197,12 @@ describe("[보안] a direct message's turn given what a thread's work came to", 
       .select({ id: schema.conversationTurnSessions.sessionId })
       .from(schema.conversationTurnSessions)
       .where(eq(schema.conversationTurnSessions.turnId, turnId));
+    // The thread it opens is told what that came to, and is marked as it is.
+    const [first] = await db
+      .select({ told: schema.turns.talkBefore })
+      .from(schema.turns)
+      .where(eq(schema.turns.sessionId, opened?.id as never));
+    expect(JSON.stringify(first?.told)).toContain("lib 2.3.0 is held");
     expect(await markOf(opened?.id ?? "")).toEqual([...mark] as never);
   });
 });

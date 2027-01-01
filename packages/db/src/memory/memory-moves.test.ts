@@ -770,6 +770,7 @@ describe("the memory files that no folder could be chosen for", () => {
         revision: 1,
         name: null,
         description: null,
+        secret_lines: [],
         movable: true,
       },
       {
@@ -777,6 +778,7 @@ describe("the memory files that no folder could be chosen for", () => {
         revision: 1,
         name: "How notices are written",
         description: "Short",
+        secret_lines: [],
         movable: true,
       },
     ]);

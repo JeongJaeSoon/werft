@@ -79,6 +79,14 @@ export async function databaseSinceReplay(
 }
 
 /**
+ * Makes the database one that is `restored`, until the API has carried out the
+ * recorded deletions on it: for a copy of a disk, where nothing in it tells.
+ */
+export async function markRestored(tx: Database): Promise<void> {
+  await tx.execute(sql`UPDATE deletion_replay SET written_in = '0'`);
+}
+
+/**
  * Notes, every few minutes, that the marked database is still in use. In no
  * transaction of the caller's, as `markDeletionsReplayed`.
  */

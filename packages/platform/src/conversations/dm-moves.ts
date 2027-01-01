@@ -27,6 +27,7 @@ import {
   RETRYABLE_SESSION_CODES,
   taskTerms,
 } from "./conversation-tasks.ts";
+import type { EarlierWorkStore } from "./earlier-work.ts";
 import type {
   DmTalkMessage,
   DmTalkReadStore,
@@ -159,6 +160,8 @@ export function createDmMoves(deps: {
   stops: Pick<SessionStops, "cancelQueued">;
   interrupts: Pick<InterruptService, "interrupt">;
   talkBefore: TalkBefore;
+  ownWordsBefore?: TalkBefore;
+  earlier?: EarlierWorkStore;
   talk: TalkToldStore;
   channelReads: Pick<ChannelReadGate, "standing">;
   carriedAuthors: CarriedAuthors;
@@ -372,10 +375,20 @@ export function createDmMoves(deps: {
           requesterUserId: dm.userId,
           sources,
         });
-        const { talkBefore, ...told } = await toldTalkBefore(
-          reads.open ? deps : {},
-          { ...ask, ...known },
-        );
+        const { files } = await filesOf(dm, standing.message);
+        const {
+          talkBefore,
+          sources: from,
+          ...told
+        } = await toldTalkBefore(deps, {
+          ...ask,
+          ...known,
+          requesterUserId: dm.userId,
+          reads,
+          team: false,
+          fileCount: files?.ids.length ?? 0,
+        });
+        const ids = [...(files?.ids ?? []), ...told.fileIds];
         const created = await sessions.createSession(caller, {
           idempotencyKey: newKey,
           body: { agent_release_id: dm.releaseId, message: words },
@@ -386,14 +399,16 @@ export function createDmMoves(deps: {
           }),
           shareScope: "private",
           parentConversationId: conversationId,
-          ...(await filesOf(dm, standing.message)),
+          ...(ids.length > 0 && { files: { ids, ofInputs: true } }),
           ...(told.staysPrivate && { staysPrivate: true }),
           ...(reads.elsewhere && {
             closedToGuests: { channels: reads.open ? reads.channels : [] },
           }),
+          ...(told.closedToGuests && { closedToGuests: told.closedToGuests }),
           ...(reads.open && reads.found && { foundBySearch: reads.found }),
+          ...(told.foundBySearch && { foundBySearch: told.foundBySearch }),
           readBefore: {
-            ...(await readBefore(told.sources ?? sources)),
+            ...(await readBefore(from ?? sources)),
             ...(talkBefore && { talkBefore }),
           },
         });

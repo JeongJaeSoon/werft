@@ -32,6 +32,11 @@ export const hidingConversationSchema = z
         channel_name: z.string().nullable(),
         /** Its Slack thread; null for one held in no thread. */
         thread_url: z.string().nullable(),
+        /**
+         * Something written in it stands in Slack, in a thread or not; absent
+         * from an older server.
+         */
+        in_slack: z.boolean().optional(),
       })
       .strict(),
     title: z.string().nullable(),

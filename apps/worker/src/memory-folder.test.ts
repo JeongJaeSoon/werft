@@ -28,7 +28,6 @@ import {
   REQUEST_BODY_MAX_BYTES,
 } from "@werft-ai/contracts";
 import {
-  apartInputLine,
   besideInputLine,
   deferredInputLine,
   droppedInputLine,
@@ -40,7 +39,6 @@ import {
   memoryFolderPath,
   releasedDropped,
   sessionMemoryFolder,
-  unkeptInputLine,
   unmergedInputLine,
 } from "./memory-folder.ts";
 
@@ -717,13 +715,15 @@ describe("the agent's memory folder on a worker", () => {
     expect(readFileSync(fresh, "utf8")).toBe("one\n");
     expect(mode(path)).toBe(0o555);
 
-    // Refused whole: the harvest throws, and putting the folder back drops the edit.
+    // Refused whole: the folder is put back, and the server tells of it.
     write("two\n");
     answer = async () => ({ refused: "turn_not_read_write" });
-    await expect(port.harvest(scope as never)).rejects.toThrow(
-      "turn_not_read_write",
-    );
-    port.turnEnded();
+    expect(await port.harvest(scope as never)).toEqual({
+      changed: 1,
+      taken: 0,
+      unread: 0,
+      refused: "turn_not_read_write",
+    });
     expect(readFileSync(fresh, "utf8")).toBe("one\n");
 
     // An answer that comes after the host stopped waiting changes nothing.
@@ -801,12 +801,17 @@ describe("the agent's memory folder on a worker", () => {
     expect(asked).toEqual([["a.md"], ["b.md"], ["b.md"], ["c.md"]]);
     expect(readdirSync(path).sort()).toEqual(["a.md", "b.md", "c.md"]);
 
-    // Refused part way, the turn's memory ends: what was taken stays, the rest goes.
-    write("d.md", "e.md");
-    await expect(failingAfterFirst("refuse")).rejects.toThrow(
-      "turn_not_read_write",
-    );
-    port.turnEnded();
+    // Refused part way, the rest is handed in all the same, for the server to
+    // tell of: what was taken stays, and the rest goes.
+    asked.length = 0;
+    write("d.md", "e.md", "f.md");
+    expect(await failingAfterFirst("refuse")).toEqual({
+      changed: 3,
+      taken: 1,
+      unread: 0,
+      refused: "turn_not_read_write",
+    });
+    expect(asked).toEqual([["d.md"], ["e.md"], ["f.md"]]);
     expect(readdirSync(path).sort()).toEqual(["a.md", "b.md", "c.md", "d.md"]);
     expect(mode(path)).toBe(0o555);
     // The next turn starts from that: nothing of the ended one is asked again.
@@ -940,7 +945,7 @@ describe("the agent's memory folder on a worker", () => {
     expect(Buffer.from(told?.[1] ?? "").toString()).toBe(told?.[1] ?? "");
   });
 
-  test("a file refused only as merged with another session's change is named to the next turn with its reason, after the unmerged lines; one refused as it was handed in is not", async () => {
+  test("the next turn is told of the unmerged lines; a refused file, merged or as it was handed in, goes back and is the server's to tell", async () => {
     const port = sessionMemoryFolder(home(), {
       memoryFiles: async () => ({
         files: ["deploys.md", "notes.md", "plan.md"].map((path) => ({
@@ -981,7 +986,7 @@ describe("the agent's memory folder on a worker", () => {
       taken: 1,
       unread: 0,
       notice:
-        "Another session changed lines of your memory files that you changed too. Both versions were kept: the other session's line stays where it was, and yours comes right after it. Read these files again and settle the lines when a turn lets you write memory:\n- plan.md: Mine.\n\nYour last changes to these memory files were not kept: merged with another session's changes, each file was refused for the reason beside it. Your folder has them as they were before your last turn. Read them again before you change them:\n- deploys.md (size)",
+        "Another session changed lines of your memory files that you changed too. Both versions were kept: the other session's line stays where it was, and yours comes right after it. Read these files again and settle the lines when a turn lets you write memory:\n- plan.md: Mine.",
     });
     expect(readFileSync(join(path, "deploys.md"), "utf8")).toBe("as it was\n");
     expect(readFileSync(join(path, "plan.md"), "utf8")).toBe(
@@ -989,7 +994,7 @@ describe("the agent's memory folder on a worker", () => {
     );
   });
 
-  test("a file the turn deleted that the server kept, and one held apart from another session's, are laid out as the server has them and named to the next turn, whose changes go in from those revisions", async () => {
+  test("a file the turn deleted that the server kept, named to the next turn, and one held apart from another session's are laid out as the server has them, and the next turn's changes go in from those revisions", async () => {
     const requests: MemoryHarvestRequest[] = [];
     const port = sessionMemoryFolder(home(), {
       memoryFiles: async () => ({
@@ -1043,7 +1048,7 @@ describe("the agent's memory folder on a worker", () => {
       taken: 1,
       unread: 0,
       notice:
-        "Your last changes to these memory files were not merged: you and another session each changed too much of the file to line the two up. Your version of each was kept apart on the server, outside the folder, and your folder now has the other session's version. Read them again and make your changes to that version:\n- big.md\n\nThese memory files you deleted were not deleted: another session changed them after your copy of them was laid out. Your folder now has each as that session left it. Read them, and delete them again only if they should still go:\n- notes.md",
+        "These memory files you deleted were not deleted: another session changed them after your copy of them was laid out. Your folder now has each as that session left it. Read them, and delete them again only if they should still go:\n- notes.md",
     });
     expect(readdirSync(path).sort()).toEqual(["big.md", "notes.md"]);
     expect(readFileSync(join(path, "notes.md"), "utf8")).toBe("Theirs.\n");
@@ -1664,14 +1669,6 @@ describe("what the next turn is told of its memory folder", () => {
     expect((keptInputLine(risky) ?? "").split("\n").slice(1)).toEqual(
       shownRisky,
     );
-    expect((apartInputLine(risky) ?? "").split("\n").slice(1)).toEqual(
-      shownRisky,
-    );
-    expect(
-      (unkeptInputLine(risky.map((path) => ({ path, reason: "size" }))) ?? "")
-        .split("\n")
-        .slice(1),
-    ).toEqual(shownRisky.map((line) => `${line} (size)`));
     expect(
       (unmergedInputLine(risky.map((path) => ({ path, lines: ["- x"] }))) ?? "")
         .split("\n")
@@ -1938,13 +1935,11 @@ describe("what the next turn is told of its memory folder", () => {
       "project_deploys.md",
     ]);
 
-    // A harvest refused whole: what it would have handed in is named.
+    // A harvest refused whole was handed in: none of it is named.
     port.turnStarts("read_write");
     writeFileSync(join(path, "MEMORY.md"), "- changed\n");
-    await expect(port.harvest(SCOPE as never)).rejects.toThrow(
-      "turn_not_read_write",
-    );
-    expect(port.turnEnded()).toEqual(["MEMORY.md"]);
+    await port.harvest(SCOPE as never);
+    expect(port.turnEnded()).toEqual([]);
     expect(readFileSync(join(path, "MEMORY.md"), "utf8")).toBe(
       "- [Deploys](project_deploys.md) - when\n",
     );
@@ -2252,7 +2247,7 @@ describe("files the folder has no room for", () => {
       "r".repeat(32 * 1024 - 10),
     );
     expect(readFileSync(join(path, "notes.md"), "utf8")).toBe("theirs\n");
-    expect(second.notice).toContain("were not merged");
+    expect(second.notice).toBeUndefined();
     port.turnStarts("read_write");
     expect(port.folderNotice()).toBeUndefined();
     expect(await port.harvest({ ...SCOPE, turn_id: "6" } as never)).toEqual({
