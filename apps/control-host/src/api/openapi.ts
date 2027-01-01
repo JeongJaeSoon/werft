@@ -405,6 +405,7 @@ import {
   memoryFileChangeResponseSchema,
   memoryFileParamsSchema,
   memoryFileResponseSchema,
+  memoryFileChangeParamsSchema,
   memoryHeldRevisionParamsSchema,
   memoryHeldRevisionResponseSchema,
   memoryIndexResponseSchema,
@@ -13599,6 +13600,7 @@ export const API_ROUTE_DECLARATIONS = [
                 description: "Short, never an apology first",
                 first_written_at: "2026-12-01T00:00:00.000Z",
                 written_at: "2026-12-05T00:00:00.000Z",
+                secret_lines: [],
               },
             ],
           },
@@ -13637,6 +13639,7 @@ export const API_ROUTE_DECLARATIONS = [
         description: "Short, never an apology first",
         first_written_at: "2026-12-01T00:00:00.000Z",
         written_at: "2026-12-05T00:00:00.000Z",
+        secret_lines: [],
         body: "---\nname: How notices are written\ndescription: Short, never an apology first\n---\n- One thing in each sentence\n",
         changes: [
           {
@@ -13792,6 +13795,7 @@ export const API_ROUTE_DECLARATIONS = [
             description: "Short, never an apology first",
             first_written_at: "2026-10-01T09:00:00.000Z",
             written_at: "2026-10-02T09:00:00.000Z",
+            secret_lines: [],
             agent: { id: EXAMPLE_AGENT_ID, name: "Notices" },
             folder_id: "019a0000-0000-7000-8000-0000000000f1",
           },
@@ -13822,6 +13826,7 @@ export const API_ROUTE_DECLARATIONS = [
             revision: 3,
             name: "How notices are written",
             description: "Short, never an apology first",
+            secret_lines: [],
             movable: true,
           },
         ],
@@ -13848,6 +13853,7 @@ export const API_ROUTE_DECLARATIONS = [
         revision: 3,
         name: "How notices are written",
         description: "Short, never an apology first",
+        secret_lines: [],
         movable: true,
         body: "---\nname: How notices are written\ndescription: Short, never an apology first\n---\n- One thing in each sentence\n",
       },
@@ -18967,11 +18973,10 @@ function paramsSchemaFor(path: string): z.ZodObject {
     return agentWorkspaceMcpToolsParamsSchema;
   if (path === "/v1/agents/{id}/identities/{identity_id}")
     return agentIdentityParamsSchema;
-  if (
-    path === "/v1/agents/{id}/memory/held/{document_id}/{revision}" ||
-    path.startsWith("/v1/agents/{id}/memory/files/{document_id}/changes/")
-  )
+  if (path === "/v1/agents/{id}/memory/held/{document_id}/{revision}")
     return memoryHeldRevisionParamsSchema;
+  if (path.startsWith("/v1/agents/{id}/memory/files/{document_id}/changes/"))
+    return memoryFileChangeParamsSchema;
   if (
     path === "/v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase"
   )

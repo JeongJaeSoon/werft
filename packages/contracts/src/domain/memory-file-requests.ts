@@ -24,6 +24,10 @@ export const memoryFileParamsSchema = z
   .object({ id: z.uuid(), document_id: memoryDocumentIdSchema })
   .strict();
 
+export const memoryFileChangeParamsSchema = memoryFileParamsSchema.extend({
+  revision: z.coerce.number().int().min(1).max(2_147_483_647),
+});
+
 export const revertMemoryFileRequestSchema = z
   .object({
     /** The file's revision as it was shown. */

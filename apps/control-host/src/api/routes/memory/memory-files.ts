@@ -11,11 +11,10 @@ import {
   listMemoryFilesQuerySchema,
   listMemoryFilesResponseSchema,
   listMemoryUnplacedFilesResponseSchema,
-  type MemoryDocumentId,
+  memoryFileChangeParamsSchema,
   memoryFileChangeResponseSchema,
   memoryFileParamsSchema,
   memoryFileResponseSchema,
-  memoryHeldRevisionParamsSchema,
   memoryUnplacedFileResponseSchema,
   moveMemoryFilesBackRequestSchema,
   moveMemoryFilesBackResponseSchema,
@@ -89,28 +88,28 @@ export function registerMemoryFileRoutes(
   });
 
   apiRoute(router, "getMemoryFileChange", async (context) => {
-    const params = requireParams(context, memoryHeldRevisionParamsSchema);
+    const params = requireParams(context, memoryFileChangeParamsSchema);
     return jsonWithSchema(
       context,
       memoryFileChangeResponseSchema,
       await service.getMemoryFileChange(
         context.get("caller"),
         params.id,
-        params.document_id as MemoryDocumentId,
+        params.document_id,
         params.revision,
       ),
     );
   });
 
   apiRoute(router, "revertMemoryFile", async (context) => {
-    const params = requireParams(context, memoryHeldRevisionParamsSchema);
+    const params = requireParams(context, memoryFileChangeParamsSchema);
     return jsonWithSchema(
       context,
       editMemoryFileResponseSchema,
       await service.revertMemoryFile(
         context.get("caller"),
         params.id,
-        params.document_id as MemoryDocumentId,
+        params.document_id,
         params.revision,
         () => parseJsonBody(context, revertMemoryFileRequestSchema),
       ),

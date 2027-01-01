@@ -6,6 +6,7 @@ import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { seedLoginProvider } from "@werft-ai/db/testing/login-provider";
 import { memberManageAllow } from "@werft-ai/db/testing/member-manage-allow";
+import { databasePolicy } from "@werft-ai/db/testing/policy";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { sql } from "drizzle-orm";
@@ -17,7 +18,7 @@ import { memberNoticeWorld } from "./test-support/member-notices.ts";
 // What the workspace's own app tells its members, from the transfer or the
 // revoke to the message the fake Slack holds.
 
-const { slack, step, world } = memberNoticeWorld();
+const { slack, step, world } = memberNoticeWorld(databasePolicy);
 let db: Database;
 let close = async () => {};
 

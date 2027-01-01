@@ -212731,7 +212731,8 @@
                           "name": "How notices are written",
                           "description": "Short, never an apology first",
                           "first_written_at": "2026-12-01T00:00:00.000Z",
-                          "written_at": "2026-12-05T00:00:00.000Z"
+                          "written_at": "2026-12-05T00:00:00.000Z",
+                          "secret_lines": []
                         }
                       ]
                     }
@@ -212992,6 +212993,7 @@
                   "description": "Short, never an apology first",
                   "first_written_at": "2026-12-01T00:00:00.000Z",
                   "written_at": "2026-12-05T00:00:00.000Z",
+                  "secret_lines": [],
                   "body": "---\nname: How notices are written\ndescription: Short, never an apology first\n---\n- One thing in each sentence\n",
                   "changes": [
                     {
@@ -213530,7 +213532,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
             }
           },
           {
@@ -213750,7 +213752,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
             }
           },
           {
@@ -214447,6 +214449,7 @@
                       "description": "Short, never an apology first",
                       "first_written_at": "2026-10-01T09:00:00.000Z",
                       "written_at": "2026-10-02T09:00:00.000Z",
+                      "secret_lines": [],
                       "agent": {
                         "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
                         "name": "Notices"
@@ -214655,6 +214658,7 @@
                       "revision": 3,
                       "name": "How notices are written",
                       "description": "Short, never an apology first",
+                      "secret_lines": [],
                       "movable": true
                     }
                   ]
@@ -214866,6 +214870,7 @@
                   "revision": 3,
                   "name": "How notices are written",
                   "description": "Short, never an apology first",
+                  "secret_lines": [],
                   "movable": true,
                   "body": "---\nname: How notices are written\ndescription: Short, never an apology first\n---\n- One thing in each sentence\n"
                 },

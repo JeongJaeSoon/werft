@@ -84786,7 +84786,8 @@ export interface operations {
                      *               "name": "How notices are written",
                      *               "description": "Short, never an apology first",
                      *               "first_written_at": "2026-12-01T00:00:00.000Z",
-                     *               "written_at": "2026-12-05T00:00:00.000Z"
+                     *               "written_at": "2026-12-05T00:00:00.000Z",
+                     *               "secret_lines": []
                      *             }
                      *           ]
                      *         }
@@ -84915,6 +84916,7 @@ export interface operations {
                      *       "description": "Short, never an apology first",
                      *       "first_written_at": "2026-12-01T00:00:00.000Z",
                      *       "written_at": "2026-12-05T00:00:00.000Z",
+                     *       "secret_lines": [],
                      *       "body": "---\nname: How notices are written\ndescription: Short, never an apology first\n---\n- One thing in each sentence\n",
                      *       "changes": [
                      *         {
@@ -85584,6 +85586,7 @@ export interface operations {
                      *           "description": "Short, never an apology first",
                      *           "first_written_at": "2026-10-01T09:00:00.000Z",
                      *           "written_at": "2026-10-02T09:00:00.000Z",
+                     *           "secret_lines": [],
                      *           "agent": {
                      *             "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
                      *             "name": "Notices"
@@ -85689,6 +85692,7 @@ export interface operations {
                      *           "revision": 3,
                      *           "name": "How notices are written",
                      *           "description": "Short, never an apology first",
+                     *           "secret_lines": [],
                      *           "movable": true
                      *         }
                      *       ]
@@ -85788,6 +85792,7 @@ export interface operations {
                      *       "revision": 3,
                      *       "name": "How notices are written",
                      *       "description": "Short, never an apology first",
+                     *       "secret_lines": [],
                      *       "movable": true,
                      *       "body": "---\nname: How notices are written\ndescription: Short, never an apology first\n---\n- One thing in each sentence\n"
                      *     }
