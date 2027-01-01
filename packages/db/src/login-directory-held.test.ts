@@ -670,7 +670,9 @@ describe("whoever came back apart from their company account", () => {
             }
           },
         ),
-        { runs: RUNS, share: { nth, of: PARTS } },
+        // One case takes about a quarter of a second, and an order that goes
+        // wrong may come up once in a hundred: the daily job's 8 s runs 30.
+        { runs: RUNS, share: { nth, of: PARTS }, dailyTimeLimitMs: 60_000 },
       );
       expect(reached.connected).toBeGreaterThan(0);
       expect(reached.refused).toBeGreaterThan(0);
