@@ -1,4 +1,5 @@
 import { withAlerts } from "./dependabot-packages.ts";
+import type { UpdateUnderWay } from "./ports/package-records.ts";
 import type { PackageSecurityStore } from "./ports/package-security-store.ts";
 import { updatesBlock } from "./repository-updates.ts";
 import { packageKey } from "./vulnerable-packages.ts";
@@ -12,7 +13,11 @@ export type PackageUpdates = (routine: {
   workspaceId: string;
   updatesRepositoryId: string;
 }) => Promise<
-  | { block: "unchanged" | "source_unreadable" }
+  | {
+      block: "unchanged" | "source_unreadable";
+      /** With `unchanged`: an update is open already. */
+      underWay?: UpdateUnderWay;
+    }
   | { block: null; say(room: number): string }
 >;
 
@@ -28,23 +33,34 @@ export const createPackageUpdates =
     store: Pick<PackageSecurityStore, "automaticUpdates" | "updateUnderWay">,
   ): PackageUpdates =>
   async ({ workspaceId, updatesRepositoryId: repositoryId }) => {
-    if (await store.updateUnderWay(workspaceId, repositoryId)) {
-      return { block: "unchanged" };
-    }
+    const underWay = await store.updateUnderWay(workspaceId, repositoryId);
+    if (underWay !== null) return { block: "unchanged", underWay };
     const found = await store.automaticUpdates(workspaceId, repositoryId);
     if (found === null) return { block: "unchanged" };
     const keyOf = (one: { registry: string; name: string; version: string }) =>
       packageKey(one.registry, one.name, one.version);
-    const open = withAlerts(found.packages, found.alerts).filter(
-      ({ pullRequest }) => pullRequest === null,
+    const withTheirs = found.includesAlerts && !found.stale;
+    const taken = new Set(found.packages.map(keyOf));
+    const wanted = withAlerts(found.packages, found.alerts).filter(
+      (one) => withTheirs || taken.has(keyOf(one)),
     );
+    const open = wanted.filter(({ pullRequest }) => pullRequest === null);
     const openKeys = new Set(open.map(keyOf));
-    const packages =
-      found.includesAlerts && !found.stale
-        ? open
-        : found.packages.filter((one) => openKeys.has(keyOf(one)));
+    const packages = withTheirs
+      ? open
+      : found.packages.filter((one) => openKeys.has(keyOf(one)));
     if (packages.length === 0) {
-      return { block: found.unread ? "source_unreadable" : "unchanged" };
+      if (found.unread) return { block: "source_unreadable" };
+      const [theirs] = wanted;
+      if (theirs === undefined) return { block: "unchanged" };
+      return {
+        block: "unchanged",
+        underWay: {
+          by: "pull_request",
+          sessionId: null,
+          pullRequest: found.includesAlerts ? theirs.pullRequest : null,
+        },
+      };
     }
     return {
       block: null,

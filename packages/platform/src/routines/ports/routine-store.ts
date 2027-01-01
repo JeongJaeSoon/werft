@@ -15,6 +15,7 @@ import type {
 import { CodedError } from "@werft-ai/runtime-core";
 import type { Principal, RoleAction } from "../../access-control/index.ts";
 import type { ListChange } from "../../list-change.ts";
+import type { UpdateUnderWay } from "../../package-security/index.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { RoutineTick } from "../routine-tick.ts";
 import type { LookAroundChannel } from "./look-around-channel-store.ts";
@@ -206,6 +207,12 @@ export type RoutineRunRead = Omit<RoutineRunRecord, "reason"> & {
   >[];
   /** Which places it read; null when it was not judged. */
   placeReads: LookAroundPlaceRead[] | null;
+  /**
+   * The open update it was skipped for, its pull request only where `viewer`
+   * may see the session that made it. One made by no session has nothing the
+   * store judges by: whoever shows the run judges who is told of it.
+   */
+  underWay: (Omit<UpdateUnderWay, "sessionId"> & { ofSession: boolean }) | null;
 };
 
 /**
@@ -315,6 +322,8 @@ export type RoutineClaimDecision = RoutineTick & {
   maker?: "in" | "unseen" | undefined;
   /** A look-around routine's marks when its time came, kept with the run. */
   marks?: LookAroundRunMark[] | undefined;
+  /** The open update a time recorded as `unchanged` was skipped for. */
+  underWay?: UpdateUnderWay | undefined;
 };
 
 export type RoutineClaim = {
@@ -500,6 +509,7 @@ export interface RoutineStore {
       | "channel_guests"
       | "unchanged"
       | "source_unreadable",
+    underWay?: UpdateUnderWay,
   ): Promise<RoutineRunRecord>;
   /** The routine's runs, newest scheduled time first. */
   runs(routineId: string): Promise<RoutineRunRecord[]>;

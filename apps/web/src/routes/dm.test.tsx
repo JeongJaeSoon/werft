@@ -579,6 +579,20 @@ describe("웹 DM 화면", () => {
       ],
       [
         message({
+          turns: [
+            ended("budget", {
+              budget_short: true,
+              refusal_reserve_cost_usd: "2.871234",
+              budget_left_usd: "0.990000",
+              budget_line_percent: 100,
+            }),
+          ],
+        }),
+        "이번 달 예산에서 쓴 금액과 진행 중인 호출이 잡아 둔 금액을 빼면 $0.99 남았습니다. 이번 호출의 최대 예상 비용($2.87)이 그보다 커서 모델을 부르지 않았습니다. 워크스페이스 오너에게 월 예산을 올려 달라고 하세요. 예산 보기",
+        true,
+      ],
+      [
+        message({
           turns: [ended("budget", { refusal_reserve_cost_usd: "2.871234" })],
         }),
         "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않았습니다. 다음 달 1일에 풀리고, 그 전에는 워크스페이스 오너가 월 예산을 올리면 풀립니다. 예산 보기",

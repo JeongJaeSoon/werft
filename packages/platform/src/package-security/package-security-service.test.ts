@@ -105,7 +105,7 @@ function service(
       };
     },
     automaticUpdates: async () => null,
-    updateUnderWay: async () => false,
+    updateUnderWay: async () => null,
     claimUpdate: async (_, repositoryId) => {
       if (claimed.has(repositoryId)) return false;
       claimed.add(repositoryId);

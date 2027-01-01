@@ -20,10 +20,12 @@ import {
   channelNamedIn,
   consoleScheduledWork,
   hasAssistantIn,
+  hasSlackAppIn,
   type ScheduledWorkDeps,
 } from "./scheduled-work.ts";
 import {
   type SlackTimeZoneDeps,
+  turnClockNotes,
   waitAskerTimeZoneOf,
 } from "./slack-time-zone.ts";
 
@@ -62,6 +64,7 @@ export function saidWorkParts(
   const stored = createPostgresScheduledWork(db);
   const console = consoleScheduledWork(deps);
   const channelNamed = channelNamedIn({ ...deps, channelIdOf });
+  const clock = turnClockNotes(deps);
   const zoneOf = waitAskerTimeZoneOf(deps);
   const reads = createPostgresWorkReadStore(db);
   const callerOf: PartDeps["callerOf"] = (workspaceId, userId, requestId) =>
@@ -90,7 +93,8 @@ export function saidWorkParts(
             viewerUserId: userId,
           })
         )?.name ?? null,
-      timeZoneOf: ({ workspaceId, agentId, userId }) =>
+      timeZoneOf: async ({ workspaceId, agentId, userId }, call) =>
+        (await clock.zoneOfSessionCall(call)) ??
         zoneOf({
           workspaceId,
           agentId,
@@ -99,6 +103,7 @@ export function saidWorkParts(
       channelNamed: ({ userId, ...agent }, name) =>
         channelNamed(agent, userId, name),
       hasAssistant: hasAssistantIn(db),
+      hasSlackApp: hasSlackAppIn(deps.appStore),
       callerOf,
       consoleOrigin: deps.consoleOrigin,
     }),

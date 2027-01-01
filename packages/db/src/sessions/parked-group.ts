@@ -489,6 +489,25 @@ export async function closeParkedGroup(
 }
 
 /**
+ * Carries on the parked turns that wait for nobody any more, in a session
+ * that takes input. An answer stored before its turn was parked, or while a
+ * pause stood that a resume then took back, closed no group: without this
+ * they would rest until the worker goes.
+ */
+export const carryOnWhereActive = (
+  tx: Database,
+  session: SessionRow,
+  at: Date,
+  sources: ContinuationSources,
+): Promise<ParkedGroupResult> =>
+  closeParkedGroup(
+    tx,
+    { ...session, admissionState: "active" },
+    { by: "answer", at },
+    sources,
+  );
+
+/**
  * The input turn just stored (`sequence`), when a person sent it, to a
  * session the platform's park holds paused with nothing of it still open:
  * each group carries on, its lapsed requests as denials, ahead of the input,

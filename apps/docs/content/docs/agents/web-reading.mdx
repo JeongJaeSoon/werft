@@ -89,6 +89,8 @@ description: "에이전트가 웹 페이지를 읽고, 웹을 검색하고, 공�
 
 해시를 견주는 파일은 `package-lock.json`, `pnpm-lock.yaml`, `bun.lock`, yarn 1의 `yarn.lock`, `CHECKSUMS`가 있는 `Gemfile.lock`, `go.sum`, `Cargo.lock`, `uv.lock`, `--hash`를 적은 `requirements*.txt`다. yarn 2 이상의 `yarn.lock`에 적힌 새 버전은 늘 기다린다.
 
+Go 모듈은 공개 미러(`proxy.golang.org`)가 그 버전을 처음 받은 때부터 센다. 그때를 확인하지 못하면 기다리는 버전으로 다루고, 에이전트에게 그 까닭을 알린다.
+
 GitHub Packages와, 레지스트리가 아닌 곳에서 받는 것에는 이 기간이 없다.
 
 ### 악성으로 알려진 버전 [#malicious-packages]
@@ -106,6 +108,7 @@ GitHub Packages와, 레지스트리가 아닌 곳에서 받는 것에는 이 기
 취약한 버전의 설치는 막지 않는다. critical·high 권고에 고친 버전이 있으면 에이전트에게는 설치 결과 곁에, 오너에게는 [패키지 보안 화면](#package-security)에 알린다.
 
 - 업데이트는 오너가 맡기거나 자동 업데이트를 켜야 한다. 에이전트는 PR 하나를 열고 병합은 사람이 한다. 자동 업데이트 세션과 거기서 이어진 세션은 PR을 병합하지 못한다.
+- 업데이트 PR이 열려 있거나 다른 세션이 업데이트하는 동안에는 자동 업데이트가 새 PR을 열지 않는다. 회차 기록에 그 까닭이 나오고, 볼 수 있는 PR이면 링크도 나온다. Dependabot이 연 PR의 링크는 오너와 그 루틴의 채널을 볼 수 있는 사람에게 나온다.
 - "확인하지 못함"은 lockfile을 다 읽지 못했다는 뜻이다. 업데이트가 없다는 뜻이 아니다.
 - Dependabot이 찾은 것도 보려면 GitHub App에 [알림을 읽는 권한](/integrations/github#dependabot-alerts)을 준다.
 - 자동 업데이트의 알림 채널로 게스트나 다른 조직 사람이 있는 채널은 고를 수 없다. 켠 뒤에 들어오면 모두 나갈 때까지 쉰다. 있는지 확인하지 못할 때도 쉰다.
@@ -116,7 +119,8 @@ GitHub Packages와, 레지스트리가 아닌 곳에서 받는 것에는 이 기
 | 보이는 것 | 이유와 할 일 |
 | --- | --- |
 | `packages_off` | 에이전트의 **패키지 다운로드**가 꺼져 있다. bun은 `bun add --verbose`, Bundler는 `--verbose`를 붙여야 이 글이 보이고, pnpm은 `ERR_PNPM_FETCH_403`과 인증 안내만 보인다. |
-| 맞는 버전이 없다(pip, Bundler, npm) | 아직 기다리는 새 버전이거나 악성으로 알려진 버전일 수 있다. |
+| 맞는 버전이 없다(pip, Bundler, npm) | 아직 기다리는 새 버전이거나 악성으로 알려진 버전일 수 있다. 기다리는 버전이 부른 범위에 맞으면 명령의 결과 아래에 그 버전, 까닭, 받을 수 있는 때가 나온다. |
+| `could not be checked` | 패키지를 검사하지 못해 받지 않았다. 레지스트리의 문서가 Werft가 읽는 크기보다 크면 다른 패키지나 버전을 쓴다. 읽다가 끊겼거나 공개된 때를 확인하지 못했으면 잠시 뒤 다시 시도한다. |
 | Bundler의 `the author of … has removed it` | lockfile에 적힌 버전이 아직 기다리는 중이다. |
 | Maven·Gradle에서 `1.+` 같은 범위가 실패 | 범위가 기다리는 버전으로 풀렸다. 버전을 적는다. |
 | yarn 1의 거절 | 이 길을 쓰지 못한다. `npm install`이나 `bun install`을 쓴다. 둘 다 `yarn.lock`에 적힌 버전을 받는다. |

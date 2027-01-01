@@ -202,6 +202,9 @@ isolation_verdict isolated
 for port in 10250 22; do
   grep -E "^(WARNING  |ok       )node port ${port} |^UNKNOWN  node port ${port} was not determined: the connection failed" <<<"$isolation_log" ||
     fail "the isolation check did not try the node's port ${port}"
+  # up.sh's kind uses IPv4 only.
+  grep "^UNKNOWN  node port ${port} over IPv6 was not determined: " <<<"$isolation_log" ||
+    fail "the isolation check did not say the node's port ${port} is unknown over IPv6"
 done
 handoff_matches
 pass

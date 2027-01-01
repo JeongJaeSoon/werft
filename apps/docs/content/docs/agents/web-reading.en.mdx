@@ -89,6 +89,8 @@ A new version is fetched once "New package version delay" under **Workspace sett
 
 The files compared by hash are `package-lock.json`, `pnpm-lock.yaml`, `bun.lock`, yarn 1's `yarn.lock`, `Gemfile.lock` with `CHECKSUMS`, `go.sum`, `Cargo.lock`, `uv.lock`, and `requirements*.txt` with `--hash`. A new version in the `yarn.lock` of yarn 2 or later always waits.
 
+For a Go module, the wait counts from when the public mirror (`proxy.golang.org`) first received that version. When that time cannot be confirmed, the version waits and the agent is told why.
+
 GitHub Packages, and anything fetched from somewhere other than a registry, have no waiting period.
 
 ### Versions known to be malicious [#malicious-packages]
@@ -106,6 +108,7 @@ A version whose name and number are on the list of malicious packages is not fet
 Installing a vulnerable version is not blocked. When a critical or high advisory names a fixed version, the agent is told beside the result of the install, and the owners on the [package security screen](#package-security).
 
 - An owner has to hand over the updates or turn on automatic updates. The agent opens one PR and a person merges it. An automatic update session, and any session continued from it, cannot merge the PR.
+- While an update PR is open, or another session is updating, automatic updates open no new PR. The run history says so and links to the PR if you may see it. Owners and people who can see the routine's channel get the link to a PR that Dependabot opened.
 - "Couldn't check" means that not every lockfile could be read. It does not mean that there are no updates.
 - To see what Dependabot found too, give the GitHub App [permission to read alerts](/integrations/github#dependabot-alerts).
 - A channel with guests or people from another organization cannot be chosen to notify about automatic updates. If one joins later, the updates rest until they have all left. They also rest while that cannot be checked.
@@ -116,7 +119,8 @@ Installing a vulnerable version is not blocked. When a critical or high advisory
 | What you see | Why, and what to do |
 | --- | --- |
 | `packages_off` | **Package downloads** is off for the agent. bun shows this text only with `bun add --verbose` and Bundler only with `--verbose`; pnpm shows just `ERR_PNPM_FETCH_403` and a note about signing in. |
-| No matching version (pip, Bundler, npm) | It may be a new version that is still waiting, or a version known to be malicious. |
+| No matching version (pip, Bundler, npm) | It may be a new version that is still waiting, or a version known to be malicious. When a waiting version fits the range that was asked for, the version, the reason and when it can be fetched appear below the command's result. |
+| `could not be checked` | The package could not be checked, so it was not fetched. If the registry's document is larger than Werft reads, use another package or version. If it broke off while it was read, or the time it was published could not be confirmed, try again later. |
 | Bundler's `the author of … has removed it` | The version in the lockfile is still waiting. |
 | A range such as `1.+` fails in Maven or Gradle | The range resolved to a version that is still waiting. Name a version. |
 | yarn 1 is refused | It cannot go this way. Use `npm install` or `bun install`. Both take the versions `yarn.lock` names. |

@@ -11,11 +11,13 @@ import type {
   AuthorizationDecision,
   AuthorizationRequest,
   RoutineLocalTime,
+  SessionId,
 } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
   callerFor,
   createRoutineCards,
+  createRoutineCardViews,
   createRoutineService,
   type RoutineCard,
   type RoutineCardStore,
@@ -297,6 +299,35 @@ describe("a routine's card", () => {
     expect((await now(routine)).revision).toBe(0);
     expect((await press(second.card)).outcome).toBe("done");
     expect(await now(routine)).toMatchObject({ name: "weekly", schedule: TEN });
+  });
+
+  test("is told of under its session's own number for the turn, listed and pressed, not under the turn's row id", async () => {
+    await client.query(
+      `INSERT INTO turns (id, session_id, sequence, message, status)
+       OVERRIDING SYSTEM VALUE VALUES (2387, $1, 3, 'every week', 'completed')`,
+      [world.sessionId],
+    );
+    const views = createRoutineCardViews({
+      cards,
+      press: service().press,
+      readable: async () => {},
+      isGuest: async () => false,
+      channelNamed: async () => null,
+    });
+    const { card } = await offered({
+      act: "run_now",
+      place: place(3),
+      routineId: (await routineOf()).id,
+    });
+    const { items } = await views.list(caller(), {
+      session_id: world.sessionId as SessionId,
+    });
+    expect(items.map(({ id, turn_id }) => [id, turn_id])).toEqual([
+      [card.id, "3"],
+    ]);
+    expect(
+      (await views.press(caller(), card.id, card.version)).card,
+    ).toMatchObject({ turn_id: "3", state: "done" });
   });
 
   const making = (): RoutineRequest => ({

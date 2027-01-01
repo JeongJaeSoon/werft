@@ -174,6 +174,10 @@ export const agentRoutinesKo = {
   "agent.routines.run.reason.packages_unread":
     "저장소의 패키지를 확인하지 못했거나, 에이전트의 GitHub 설정에서 저장소가 꺼져 있었습니다",
   "agent.routines.run.reason.unchanged": "바뀐 게 없어 열지 않음",
+  "agent.routines.run.underWay.pull_request":
+    "먼저 연 업데이트 PR이 아직 열려 있어 새로 열지 않음",
+  "agent.routines.run.underWay.session":
+    "다른 세션이 업데이트하는 중이라 새로 열지 않음",
   "agent.routines.run.reason.no_sources": "볼 곳이 없어 열지 않음",
   "agent.routines.sources.none":
     "아직 고른 곳이 없습니다. 볼 채널을 고르면 다음 실행부터 봅니다.",
@@ -512,6 +516,10 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.packages_unread":
     "Could not check the repository's packages, or the repository was off in the agent's GitHub settings",
   "agent.routines.run.reason.unchanged": "Nothing changed, not started",
+  "agent.routines.run.underWay.pull_request":
+    "An earlier update pull request is still open, not started",
+  "agent.routines.run.underWay.session":
+    "Another session was already updating, not started",
   "agent.routines.run.reason.no_sources": "Nothing to look at, not started",
   "agent.routines.sources.none":
     "Nothing chosen yet. Choose channels to watch and the next run looks at them.",
@@ -854,6 +862,9 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.packages_unread":
     "リポジトリのパッケージを確認できなかったか、エージェントの GitHub 設定でリポジトリがオフでした",
   "agent.routines.run.reason.unchanged": "変更がないため実行せず",
+  "agent.routines.run.underWay.pull_request":
+    "先に開いた更新の PR がまだ開いているため実行せず",
+  "agent.routines.run.underWay.session": "別のセッションが更新中のため実行せず",
   "agent.routines.run.reason.no_sources": "確認する場所がないため実行せず",
   "agent.routines.sources.none":
     "まだ選ばれていません。見るチャンネルを選ぶと、次の実行から確認します。",

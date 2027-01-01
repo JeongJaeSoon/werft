@@ -1,3 +1,4 @@
+export { budgetLineOf } from "@werft-ai/contracts";
 export {
   DOCKER_NOT_YET,
   DOCKER_ON_NOT_YET,

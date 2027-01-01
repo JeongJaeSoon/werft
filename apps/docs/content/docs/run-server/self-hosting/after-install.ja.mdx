@@ -53,7 +53,7 @@ Slack 接続後は `/account#linked-accounts` で自分のアカウントを連�
 | WebFetch のドメイン確認がオフ | 同じタブの **ドメインの事前確認** | オフ |
 | push と PR が GitHub App の名前で出る | 試験用のリポジトリでエージェントに push と PR をさせ、GitHub の作成者と**監査ログ**の**実行した操作**を見ます | 作成者が `<App slug>[bot]` で、**push** と **PR作成**の行がある |
 | 個人アカウントで得た結果を本人が先に見る | 個人アカウントの MCP サーバーが必要な仕事を頼み、チャンネルに投稿するよう頼みます | 本人が投稿を押すまで[チャンネルに何もない](#personal-mcp-accounts) |
-| worker が隔離されている | `kubectl -n werft-workers logs job/werft-isolation-check`。専用 VM を使うなら `job/werft-isolation-check-vm` も見ます | 最後の行が `isolated` で、[`node port` の行](/run-server/self-hosting/kubernetes#node-ports)に `WARNING` と `UNKNOWN` がない |
+| worker が隔離されている | `kubectl -n werft-workers logs job/werft-isolation-check`。専用 VM を使うなら `job/werft-isolation-check-vm` も見ます | 最後の行が `isolated` で、[`node port` の行](/run-server/self-hosting/kubernetes#node-ports)に `WARNING` がない。`UNKNOWN` があれば、その表で対処を確認します |
 | worker ノードが安全 | [worker ノードの点検](#node-check) | 五つの項目がすべて正しい |
 
 <Callout type="warn" title="設定ファイルにはキーの末尾 4 文字が入っています">

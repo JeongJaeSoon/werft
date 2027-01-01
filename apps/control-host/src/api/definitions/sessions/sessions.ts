@@ -421,7 +421,7 @@ export const sessionsApi = defineApi({
     tag: "Session control",
     summary: "Restore from the last committed checkpoint or cancel a pause",
     description:
-      "Brings a `stopped` or `paused` session back to `active`, or cancels a pause that is still draining. The receipt result is `{resulting_admission_state, checkpoint_revision, queued_turn_count}`.\n\n- **From `stopped`:** the session is `active` at once, the next worker restores the last committed checkpoint, queued input is dispatched, and the receipt is `succeeded` in the response.\n- **From `paused`:** the session goes `resuming` and a new worker restores the pause's checkpoint. The receipt stays `accepted` until that worker reports ready; then the session is `active` and the receipt `succeeded`. If the restore keeps failing, the receipt fails and the session goes `recovery_required`.\n- **From `pausing`, before the stop is committed:** the pause is cancelled (its receipt fails), the session is `active` again, and this receipt is `succeeded`. Once the stop is committed the answer is `409 PAUSE_COMMITTING`.\n\nEach change is a `status` event with `admission_state` on the stream.",
+      "Brings a `stopped` or `paused` session back to `active`, or cancels a pause that is still draining. The receipt result is `{resulting_admission_state, checkpoint_revision, queued_turn_count}`.\n\n- **From `stopped`:** the session is `active` at once, the next worker restores the last committed checkpoint, queued input is dispatched, and the receipt is `succeeded` in the response.\n- **From `paused`:** the session goes `resuming` and a new worker restores the pause's checkpoint. The receipt stays `accepted` until that worker reports ready; then the session is `active` and the receipt `succeeded`. If the restore keeps failing, the receipt fails and the session goes `recovery_required`. A session paused over requests nobody answered starts no worker yet: it stays `paused` with `pause_reason` `awaiting_input`, the receipt is `succeeded` in the response with `resulting_admission_state` `paused`, and the requests take their answers, the last of which resumes it.\n- **From `pausing`, before the stop is committed:** the pause is cancelled (its receipt fails), the session is `active` again, and this receipt is `succeeded`. Once the stop is committed the answer is `409 PAUSE_COMMITTING`.\n\nEach change is a `status` event with `admission_state` on the stream.",
     scope: "control",
     body: resumeSessionRequestSchema,
     requestExample: { expected_revision: 8 },
@@ -456,7 +456,7 @@ export const sessionsApi = defineApi({
       SOURCE_DELETED:
         "A Slack message among the sources of one of the session's turns was deleted. The session cannot resume; close it.",
       PENDING_REQUESTS_OPEN:
-        "The session's parked turn still has a request that is neither answered nor expired: answer it, or wait for its `expires_at`. Its answer then resumes the session.",
+        "The session is paused for a request alone (`pause_reason` `awaiting_input`) that is neither answered nor expired: answer it, or wait for its `expires_at`. Its answer then resumes the session.",
       FORBIDDEN:
         "Also when an operator revoked the session's execution authority, and when an owner terminated the session (`details.reason_code` `terminated`; its `termination` says when and why): start a new session instead.",
       RECOVERY_REQUIRED:

@@ -26,6 +26,13 @@ export const SENT_FILE_CHECK_VALUES = [
   "unchecked",
 ] as const;
 
+/**
+ * What kept an `unchecked` file from being checked: a password on it, its size,
+ * or a form that is broken or not known.
+ */
+export const UNCHECKED_WHY_VALUES = ["locked", "too_large", "form"] as const;
+export type UncheckedWhy = (typeof UNCHECKED_WHY_VALUES)[number];
+
 /** Why a file the agent picked was not put in Slack. */
 export const SENT_FILE_KEPT_VALUES = [
   ...SENT_FILE_CHECK_VALUES,

@@ -102,17 +102,13 @@ describe("WorkerHost pause", () => {
     const loop = host.runLoop();
 
     await waitFor(() => gateway.questions().length === 1, "the question");
-    gateway.control = PAUSE;
-    await waitFor(
-      () => log.includes("worker.pause.requested"),
-      "the pause to reach the worker",
-    );
-    // Pausing still takes answers for the turn it is draining.
+    // One poll brings both: an answer given before the cut is applied.
     gateway.answer({
       request_id: gateway.requestIdFor("toolu_ls"),
       kind: "permission",
       decision: "allow",
     });
+    gateway.control = PAUSE;
 
     const summary = await loop;
 

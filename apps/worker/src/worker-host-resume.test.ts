@@ -834,6 +834,15 @@ describe("WorkerHost pause withdrawn by a resume", () => {
       { type: "emit", message: resultMessage(SESSION_ID, 2) },
       { type: "await-input" },
     ]);
+    // Cancelled as the poll that brings it is answered, before the worker can
+    // cut the turn: from then on no poll carries it.
+    const poll = gateway.pendingControl.bind(gateway);
+    gateway.pendingControl = async (request) => {
+      const response = await poll(request);
+      if (response.control?.kind === "pause") gateway.control = null;
+      return response;
+    };
+    gateway.pauseRefusal = stale();
     gateway.enqueue("first message");
     const loop = host.runLoop();
 
@@ -843,8 +852,6 @@ describe("WorkerHost pause withdrawn by a resume", () => {
       () => log.includes("worker.pause.requested"),
       "the pause to reach the worker",
     );
-    gateway.control = null;
-    gateway.pauseRefusal = stale();
     gateway.enqueue("second message");
     gateway.answer({
       request_id: gateway.requestIdFor("toolu_ls"),
@@ -854,17 +861,69 @@ describe("WorkerHost pause withdrawn by a resume", () => {
 
     await waitFor(() => gateway.finalized.length === 2, "the second turn");
     host.drain("received SIGTERM");
-    await loop;
+    const summary = await loop;
 
     expect(runtime.inputs.map((input) => input.message)).toEqual([
       "first message",
       "second message",
     ]);
     expect(gateway.finalized.map((done) => done.turn_id)).toEqual(["1", "2"]);
+    expect(log).not.toContain("worker.turn.parking");
+    expect(summary.turns.map((turn) => turn.status)).toEqual([
+      "completed",
+      "completed",
+    ]);
     const pauseReleases = gateway.releases.filter(
       (release) => release.pause_control_id === PAUSE.control_id,
     );
     expect(pauseReleases).toHaveLength(1);
+    expect(log).toContain("worker.pause.withdrawn");
+  });
+
+  test("a pause cancelled once it cut a waiting turn leaves the worker taking the next input", async () => {
+    const { gateway, host, log, runtime } = harness([
+      { type: "await-input" },
+      {
+        type: "permissions",
+        requests: [
+          {
+            input: { command: "ls" },
+            requestId: "req-ls",
+            tool: "Bash",
+            toolUseId: "toolu_ls",
+          },
+        ],
+      },
+      { type: "await-input" },
+      { type: "emit", message: resultMessage(SESSION_ID, 2) },
+      { type: "await-input" },
+    ]);
+    // The resume comes while the cut turn is being saved.
+    const finalize = gateway.finalize.bind(gateway);
+    gateway.finalize = async (request) => {
+      const response = await finalize(request);
+      gateway.control = null;
+      gateway.pauseRefusal = stale();
+      return response;
+    };
+    gateway.enqueue("first message");
+    const loop = host.runLoop();
+
+    await waitFor(() => gateway.questions().length === 1, "the question");
+    gateway.control = PAUSE;
+    gateway.enqueue("second message");
+    await waitFor(() => gateway.finalized.length === 2, "the second turn");
+    host.drain("received SIGTERM");
+    const summary = await loop;
+
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "interrupted", reason: "input_wait_parked" },
+      { turnId: "2", status: "completed", reason: null },
+    ]);
+    expect(runtime.inputs.map((input) => input.message)).toEqual([
+      "first message",
+      "second message",
+    ]);
     expect(log).toContain("worker.pause.withdrawn");
   });
 });

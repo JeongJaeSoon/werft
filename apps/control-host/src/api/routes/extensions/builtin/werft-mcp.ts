@@ -61,6 +61,7 @@ export type WerftMcpPartDeps = {
   waitReader: Pick<WaitGitHubReader, "readToArm">;
   waitEndTextOf: WaitEndText;
   waitTimeZoneOf: WaitAskerTimeZone;
+  timeZoneOfCall: Parameters<typeof waitPart>[0]["timeZoneOfCall"];
   waitTimeTextOf: WaitTimeText;
   waitReadErrorOf: Parameters<typeof waitPart>[0]["readErrorOf"];
   waits?: typeof WAITS;
@@ -124,6 +125,7 @@ export function werftMcpParts(
             reader: deps.waitReader,
             endTextOf: deps.waitEndTextOf,
             timeZoneOf: deps.waitTimeZoneOf,
+            timeZoneOfCall: deps.timeZoneOfCall,
             timeTextOf: deps.waitTimeTextOf,
             readErrorOf: deps.waitReadErrorOf,
             consoleOrigin: deps.consoleOrigin,

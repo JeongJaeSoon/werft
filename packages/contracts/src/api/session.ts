@@ -8,6 +8,7 @@ import {
 } from "../agents/surfaces.ts";
 import {
   BUDGET_OWNER_KIND_VALUES,
+  budgetLinePercentSchema,
   SESSION_REFUSED_LIMIT_VALUES,
 } from "../domain/budget.ts";
 import { conversationIdSchema } from "../domain/conversation.ts";
@@ -273,7 +274,9 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // account spent was under its line: only that call's reserved cost
   // (budget_reserve_cost_usd) went past what was left (budget_left_usd),
   // both amounts there only for who may read the agent's budget, the second
-  // absent for an older refusal. With budget_held beside it, other calls
+  // absent for an older refusal. budget_line_percent, beside the second, is
+  // the share of the monthly budget it was left of: 100 for work someone
+  // asked for, less for the agent's own. With budget_held beside it, other calls
   // held what the call needed until its wait ended: it goes once they end.
   // budget_time_zone, beside budget_owner, is the
   // installation's budget time zone whose next 1st lifts the refusal;
@@ -290,6 +293,7 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
     budget_held: z.literal(true).optional(),
     budget_reserve_cost_usd: costUsdSchema.optional(),
     budget_left_usd: costUsdSchema.optional(),
+    budget_line_percent: budgetLinePercentSchema.optional(),
     budget_time_zone: z.string().min(1).optional(),
     budget_lifts_on: z.iso.date().optional(),
     session_limit: z.enum(SESSION_REFUSED_LIMIT_VALUES).optional(),

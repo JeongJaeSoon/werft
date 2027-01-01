@@ -112,6 +112,7 @@ function werftServer() {
       consoleOrigin: null,
       endTextOf: async (_, at) => at.toISOString(),
       timeZoneOf: async () => null,
+      timeZoneOfCall: async () => null,
       timeTextOf: (at) => at.toISOString(),
     }),
   ];

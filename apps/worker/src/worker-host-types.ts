@@ -632,9 +632,6 @@ export const PACKAGE_RELEASE_MS = 2_000;
 export const RELEASE_RESERVE_MS = 2_000;
 /** The default for `timeouts.toolUseFrameWaitMs`. */
 export const TOOL_USE_FRAME_WAIT_MS = 10_000;
-// A park blocked by something that passes (a tool still running) is asked
-// again a minute later, this many times; then the turn waits live.
-export const PARK_NOT_NOW_MAX = 5;
 /**
  * The most an approval-wait checkpoint may take once its lease is held. Past
  * it the request is registered without one, and a crash leaves the turn unknown

@@ -300,6 +300,7 @@ export const sessionsKo = {
   "session.composer.hintParked":
     "세션이 답을 기다리며 일시 정지했습니다. 요청에 답하면 그 답을 먼저 반영한 뒤 이 메시지를 처리합니다.",
   "session.composer.queued": "기다리는 메시지",
+  "session.answer.paused": "멈춘 세션입니다. 다시 시작하면 답할 수 있습니다.",
   "session.composer.inactive": "멈춘 세션입니다. 다시 시작한 뒤 보내세요.",
   "session.composer.held":
     "세션이 멈춰 있어 메시지를 받지 않습니다. 세션이 다시 이어지면 쓸 수 있습니다.",
@@ -757,6 +758,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.composer.hintParked":
     "The session is paused while it waits for an answer. Once the request is answered, the answer is applied first and then this message runs.",
   "session.composer.queued": "Waiting messages",
+  "session.answer.paused": "This session is stopped. Resume it to answer.",
   "session.composer.inactive": "This session is stopped. Resume it, then send.",
   "session.composer.held":
     "The session is on hold and takes no messages. You can write once it goes on again.",
@@ -1212,6 +1214,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.composer.hintParked":
     "セッションは回答を待ったまま一時停止しています。リクエストに答えると、その回答を先に反映してから、このメッセージを実行します。",
   "session.composer.queued": "待機中のメッセージ",
+  "session.answer.paused": "停止したセッションです。再開すると回答できます。",
   "session.composer.inactive":
     "停止したセッションです。再開してから送ってください。",
   "session.composer.held":

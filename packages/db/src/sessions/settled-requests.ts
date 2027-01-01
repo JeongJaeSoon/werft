@@ -23,7 +23,7 @@ import {
 import { namedPeople } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { pendingRequests } from "../schema.ts";
-import { closedWithWait } from "./pending-status.ts";
+import { closedWithWait, pausedForGood } from "./pending-status.ts";
 
 const SESSION_ENDED_STATES: ReadonlySet<string> = new Set(
   ENDED_ADMISSION_STATES,
@@ -82,10 +82,12 @@ export function closedAs(row: {
   waitEnded: boolean;
   expired: boolean;
   admissionState: string;
+  pauseReason: string | null;
 }): NonNullable<PendingRequestDisplay["closedReason"]> {
   if (isRequestStopReason(row.settledReason)) return row.settledReason;
   if (row.waitEnded) return "wait_ended";
   if (row.expired) return "expired";
+  if (pausedForGood(row)) return "session_paused";
   return SESSION_ENDED_STATES.has(row.admissionState)
     ? "session_closed"
     : "stale";

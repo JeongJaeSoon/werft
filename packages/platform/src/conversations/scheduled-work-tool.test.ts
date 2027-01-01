@@ -101,6 +101,7 @@ function rig(
     assistant?: boolean;
     /** The person may ask the assistant. */
     hasAssistant?: boolean;
+    hasSlackApp?: boolean;
   } = {},
 ) {
   const seen = {
@@ -165,6 +166,7 @@ function rig(
     channelNamed: async (_turn, _caller, name) =>
       name === "#deploys" ? { bindingId: "b1", channelId: HERE } : null,
     hasAssistant: async () => options.hasAssistant ?? true,
+    hasSlackApp: async () => options.hasSlackApp ?? true,
     routineCards: {
       offer: async (_caller, request) => {
         if (options.refusal !== undefined) {
@@ -653,12 +655,49 @@ describe("new work at a set time, asked for in a one-to-one talk", () => {
     const answerOf = async (options: Parameters<typeof rig>[1]) =>
       (await rig([], { place: DM, ...options }).use(MAKE)).answer;
     expect(await answerOf({})).toContain("Werft 비서");
+    expect(await answerOf({ hasSlackApp: false })).toContain("Werft 비서");
     for (const without of [
       { hasAssistant: false },
+      { hasAssistant: false, hasSlackApp: false },
       { standing: "unlinked" as const },
     ]) {
       expect(await answerOf(without)).not.toContain("비서");
     }
+  });
+
+  test("an agent with no Slack app never names the Tasks tab", async () => {
+    for (const hasAssistant of [true, false]) {
+      const { use } = rig([], { place: DM, hasAssistant, hasSlackApp: false });
+      const { answer } = await use(MAKE);
+      expect(answer).not.toContain("탭");
+      expect(answer).toContain("Slack에 연결되어");
+    }
+  });
+
+  test("one time alone is for a task, which sets it itself; in a channel it is a routine's card", async () => {
+    const once = {
+      ...MAKE,
+      changes: {
+        ...MAKE.changes,
+        schedule: { kind: "once", date: "2027-01-05", time: "09:00" },
+      },
+    };
+    const { use, seen } = rig([], { place: DM });
+    const told = await use(once);
+    expect(told.state).toBe("nothing_made");
+    expect(told.note).toContain("spawn_task");
+    expect(told).not.toHaveProperty("answer");
+    expect(seen.offered).toEqual([]);
+    expect(await use({ ...once, channel: "#deploys" })).toMatchObject({
+      state: "card_shown",
+    });
+  });
+
+  test("the answer is in the language of their message, whatever the task's words are in", async () => {
+    const { use } = rig([], { place: DM });
+    const told = await use({ ...MAKE, language: "en" });
+    expect(told.answer).toStartWith("To get this just for yourself");
+    expect((await use(MAKE)).answer).toStartWith("나만 받으려면");
   });
 
   test("with a channel named, a card for a routine there goes up in the talk", async () => {
@@ -720,10 +759,10 @@ describe("new work at a set time, asked for in a one-to-one talk", () => {
 
   test("a time that never comes, and a call that says too little, make nothing", async () => {
     const { use } = rig([], { place: DM });
-    const past = { kind: "once", date: "2026-12-01", time: "09:00" };
-    expect(
-      await use({ ...MAKE, changes: { ...MAKE.changes, schedule: past } }),
-    ).toEqual({ refused: "schedule_unclear" });
+    const none = { ...MAKE.changes, time_zone: "Nowhere/Here" };
+    expect(await use({ ...MAKE, changes: none })).toEqual({
+      refused: "schedule_unclear",
+    });
     // No zone given, and none known of the person's.
     expect(
       await rig([], { place: DM, zone: null }).use({

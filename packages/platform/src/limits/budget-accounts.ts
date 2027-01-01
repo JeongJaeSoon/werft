@@ -142,6 +142,10 @@ export type BudgetHeld = { spent: BudgetAmount; reserved: BudgetAmount };
  */
 export const ROOT_NONE_LIMIT_PERCENT = 80;
 
+/** The share of its limit, in percent, a call of `rootKind` may reach. */
+export const budgetLinePercent = (rootKind: BudgetRootKind): number =>
+  rootKind === "none" ? ROOT_NONE_LIMIT_PERCENT : 100;
+
 /**
  * Whether an agent's budget, as read, takes its own work: not once that work
  * has stopped, which a budget of 0 always has. The judgment is the one a
@@ -209,9 +213,7 @@ export function admitsBudgetReserve(input: {
     (total, amount) => total + (amount ? BigInt(microsOf(amount.costUsd)) : 0n),
     0n,
   );
-  const percent = BigInt(
-    input.rootKind === "none" ? ROOT_NONE_LIMIT_PERCENT : 100,
-  );
+  const percent = BigInt(budgetLinePercent(input.rootKind));
   // used / limit < percent / 100, in integers.
   return used * 100n < BigInt(microsOf(limit.costUsd)) * percent;
 }
@@ -260,7 +262,7 @@ export function budgetLeftUsd(input: {
   held: BudgetHeld | null;
 }): number | null {
   if (input.limit === null) return null;
-  const percent = input.rootKind === "none" ? ROOT_NONE_LIMIT_PERCENT : 100;
+  const percent = budgetLinePercent(input.rootKind);
   const line = Math.floor((microsOf(input.limit.costUsd) * percent) / 100);
   const used =
     microsOf(input.held?.spent.costUsd ?? 0) +

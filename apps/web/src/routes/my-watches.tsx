@@ -16,6 +16,7 @@ import {
 } from "@werft-ai/ui";
 import { ChevronRight } from "lucide-react";
 import { Fragment, type ReactNode, useId, useRef, useState } from "react";
+import { assistantQuery } from "../api/assistant.ts";
 import { agentsQuery } from "../api/queries.ts";
 import { HiddenAgentTile } from "../components/agent-avatar.tsx";
 import { EndedFold } from "../components/ended-fold.tsx";
@@ -140,6 +141,8 @@ function WatchItems({
   const { client } = useWerft();
   const names = useAskerNames(rows);
   const agents = useQuery(agentsQuery(client)).data?.items;
+  // No list of agents holds the reader's assistant.
+  const assistant = useQuery(assistantQuery(client)).data?.assistant;
   return (
     <ul className="m-0 flex list-none flex-col border-t p-0">
       {rows.map((watch) => {
@@ -147,7 +150,9 @@ function WatchItems({
         const { dot, label } = watchState(t, watch);
         const agentId =
           watch.type === "wait" ? watch.wait.agent_id : watch.agent_id;
-        const agent = agents?.find((one) => one.id === agentId)?.name;
+        const agent =
+          agents?.find((one) => one.id === agentId)?.name ??
+          (assistant?.id === agentId ? assistant.name : undefined);
         const asker = askerText(t, names, watch);
         const meta: { readonly key: string; readonly node: ReactNode }[] = [
           {

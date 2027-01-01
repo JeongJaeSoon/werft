@@ -129,6 +129,7 @@ export function workerFolderCalls<Principal>(
         errors: await deps.toldErrors.ofAttempt(
           fence.attemptId,
           request.since_ms,
+          request.max,
         ),
       };
     },
