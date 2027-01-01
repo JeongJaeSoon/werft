@@ -2447,13 +2447,10 @@ jq -r "$q" "${directory}/$f"
         "compose-scenes",
         "otel-ingest",
         "web-e2e",
+        "web-snapshots",
         "test-ops",
       ])
         expect(steps(job)).toContain(want[job]?.[0]?.[1]);
-      // A run that only takes a new baseline goes by another name.
-      expect(steps("web-snapshots")).toContain(
-        `\${{ inputs.update_snapshots && 'Screens for a new baseline' || 'Screens against the baseline' }}`,
-      );
       expect(ci.jobs.e2e?.name).toBe(`e2e (scenario \${{ matrix.shard }}/3)`);
       expect(want["web-e2e"]).toHaveLength(3);
       expect(ci.jobs["web-e2e"]?.name).toBe(`web-e2e (\${{ matrix.part }})`);

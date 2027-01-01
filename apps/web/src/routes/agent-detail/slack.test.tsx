@@ -437,17 +437,6 @@ describe("Slack management", () => {
     },
   );
 
-  test("구역은 다른 연결 화면과 같은 차례로 선다", async () => {
-    renderAt(DETAIL, routes(APP, true));
-    await waitFor(() =>
-      expect(
-        within(screen.getByRole("main"))
-          .getAllByRole("heading", { level: 2 })
-          .map((title) => title.textContent),
-      ).toEqual(["채널", "기능", "앱", "최근 기록", "위험 구역"]),
-    );
-  });
-
   test("offers no channel actions until the bindings say which step it is", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -2395,10 +2384,13 @@ describe("Slack management", () => {
   test("lists its sections in order, and says of the workspace's token only while it does not work, on its own title line", async () => {
     renderAt(DETAIL, routes(APP, true));
     await screen.findByRole("region", { name: "앱" });
-    const headings = screen
-      .getAllByRole("heading", { level: 2 })
-      .map((heading) => heading.textContent);
-    expect(headings).toEqual(["채널", "기능", "앱", "최근 기록", "위험 구역"]);
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByRole("heading", { level: 2 })
+          .map((heading) => heading.textContent),
+      ).toEqual(["채널", "기능", "앱", "최근 기록", "위험 구역"]),
+    );
     expect(screen.queryByRole("region", { name: "앱 생성 토큰" })).toBeNull();
     cleanup();
 

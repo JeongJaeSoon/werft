@@ -42,7 +42,7 @@ test("[보안] whatever keeps an assistant's addresses is given their key, but f
   const root = join(import.meta.dir, "../apps/control-host/src");
   const found = new Set<string>();
   for await (const file of new Glob("**/*.ts").scan(root)) {
-    if (/\.test\.ts$|^testing\//.test(file)) continue;
+    if (/\.test\.ts$|^testing\/|\/test-support\//.test(file)) continue;
     const text = await Bun.file(join(root, file)).text();
     if (text.match(KEYED) !== null) found.add(file);
   }

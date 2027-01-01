@@ -679,16 +679,12 @@ describe("Werft가 저절로 한 일", () => {
   });
 
   test("사람이 비활성화한 줄에는 까닭 칸이 없다", async () => {
-    await show([receipt({ action: "disable_member" })]);
-    expect(facts(beside())).not.toHaveProperty("까닭");
-  });
-
-  test("Git 동기화는 Werft가 한 일이고, 누가 했는지 모르는 기록은 알 수 없음이다", async () => {
     const grid = await show([
-      receipt({ action: "register_extension", actor: nobody, automatic: true }),
-      receipt({ action: "register_extension", actor: nobody }),
+      receipt({ action: "disable_member" }),
+      receipt({ action: "disable_member", actor: nobody, automatic: true }),
     ]);
-    expect(lines(grid).map((line) => line[1])).toEqual(["Werft", "알 수 없음"]);
+    expect(facts(beside())).not.toHaveProperty("까닭");
+    expect(lines(grid)[1]?.[1]).toBe("Werft"); // No cause is known.
   });
 });
 

@@ -17,7 +17,7 @@
 # more are named; every other file counts as 1s. A stale weight only unbalances
 # the shards.
 # .github/scripts/shard-weights.ts prints both from the junit reports of CI
-# runs (last with --target 330, from run 52129760689 of 2026-12-27).
+# runs (last with --target 330, from run 53132227191 of 2027-01-01).
 # A pull request runs the domains that hold a test file its changed paths
 # reach (select-observe.ts select). `inputs` (path prefixes) and `shared`
 # choose instead for a path the tree no longer has, and for every path when
@@ -95,44 +95,91 @@ domains:
       - tests/fixtures/golden/decisions/
     shards: 4
     weights:
-      packages/db/src/surface/answer-resumes.test.ts: 312
-      packages/db/src/usage/model-call-month.test.ts: 188
-      packages/db/src/access-control/session-door.test.ts: 106
-      packages/db/src/conversations/conversation-turn-queue.test.ts: 99
-      packages/testkit/src/pglite.test.ts: 63
-      packages/db/src/surface/deletions-after-restore.test.ts: 52
-      packages/db/src/worker-ownership-lost.test.ts: 38
-      packages/db/src/memory/memory-store.test.ts: 34
-      packages/db/src/waits/woken-turn-ends.test.ts: 34
-      packages/db/src/conversations/ended-turns-cost.test.ts: 33
-      packages/db/src/surface/turn-post-authors.test.ts: 33
-      packages/db/src/surface/detached-threads.test.ts: 33
-      packages/db/src/surface/conversation-deletion.test.ts: 31
-      packages/db/src/allow-check.test.ts: 29
-      packages/db/src/migrate.integration.test.ts: 25
-      packages/db/src/parked-input.test.ts: 24
-      packages/db/src/surface/code-channels.test.ts: 24
-      packages/db/src/waits/turns-taken-back.test.ts: 24
-      packages/db/src/surface/wait-notices.test.ts: 23
-      packages/db/src/timed-park.test.ts: 23
-      packages/db/src/surface/emergency-stop-posts.test.ts: 22
-      packages/db/src/conversations/unasked-turns.test.ts: 21
-      packages/db/src/surface/outside-stop-notices.test.ts: 21
-      packages/db/src/surface/code-channel-hiding.test.ts: 20
-      packages/db/src/conversations/judgment-batches.test.ts: 19
-      packages/db/src/waits/stop-holds.test.ts: 18
-      packages/db/src/surface/attached-session-stops.test.ts: 18
-      packages/db/src/extensions/api-connections/levels.test.ts: 18
-      packages/db/src/surface/conversation-records.test.ts: 18
-      packages/db/src/memory/deletion-records.test.ts: 17
-      packages/db/src/agents/agent-emergency-stop.test.ts: 17
-      packages/db/src/next-input-wait.test.ts: 17
+      packages/db/src/surface/answer-resumes.test.ts: 246
+      packages/db/src/usage/model-call-month.test.ts: 180
+      packages/db/src/login-directory-held.test.ts: 159
+      packages/db/src/login-directory-accounts.test.ts: 104
+      packages/db/src/surface/conversation-deletion.test.ts: 103
+      packages/db/src/waits/github-work.test.ts: 85
+      packages/db/src/surface/goes-on-after-stop.test.ts: 79
+      packages/db/src/access-control/session-door.test.ts: 67
+      packages/db/src/usage/model-call-moved.test.ts: 65
+      packages/db/src/surface/standing-rows.test.ts: 64
+      packages/db/src/workspace-owner-team-manager-migration.test.ts: 64
+      packages/db/src/surface/deletions-after-restore.test.ts: 55
+      packages/db/src/stop-rest.test.ts: 51
+      packages/testkit/src/pglite.test.ts: 51
+      packages/db/src/memory/memory-store.test.ts: 50
+      packages/db/src/waits/turns-taken-back.test.ts: 49
+      packages/db/src/worker-ownership-lost.test.ts: 47
+      packages/db/src/waits/stopped-time-waits.test.ts: 45
+      packages/db/src/surface/detached-threads.test.ts: 42
+      packages/db/src/surface/code-channel-hiding.test.ts: 41
+      packages/db/src/denial-rest.test.ts: 40
+      packages/db/src/waits/woken-turn-ends.test.ts: 39
+      packages/db/src/conversations/ended-turns-cost.test.ts: 39
+      packages/db/src/surface/code-channels.test.ts: 38
+      packages/db/src/surface/turn-post-authors.test.ts: 38
+      packages/db/src/surface/emergency-stop-posts.test.ts: 36
+      packages/db/src/surface/deletion-in-a-dm.test.ts: 36
+      packages/db/src/waits/webhook-to-turn.test.ts: 35
+      packages/db/src/conversations/conversation-turn-queue.test.ts: 35
+      packages/db/src/surface/account-ask-pass.test.ts: 34
+      packages/db/src/conversations/stopped-follow-ups.integration.test.ts: 33
+      packages/db/src/surface/unstarted-requests.test.ts: 33
+      packages/db/src/timed-park.test.ts: 33
+      packages/db/src/surface/wait-notices.test.ts: 32
+      packages/db/src/conversations/closed-work-follow-ups.test.ts: 31
+      packages/db/src/access-control/decision-results.test.ts: 30
+      packages/db/src/surface/withheld-files.test.ts: 30
+      packages/db/src/surface/web-tasks.test.ts: 30
+      packages/db/src/conversations/stopped-follow-ups.test.ts: 29
+      packages/db/src/parked-input.test.ts: 29
+      packages/db/src/surface/dm-moves.test.ts: 29
+      packages/db/src/waits/asker-kind.test.ts: 29
+      packages/db/src/approval-reminders.test.ts: 28
+      packages/db/src/conversations/conversation-turn-queue.integration.test.ts: 28
+      packages/db/src/next-input-wait.test.ts: 28
+      packages/db/src/monitoring/words-open.test.ts: 27
+      packages/db/src/allow-check.test.ts: 27
+      packages/db/src/surface/deletion-by-link.test.ts: 25
+      packages/db/src/model-cut-notices.test.ts: 25
+      packages/db/src/surface/assistant-deletions.test.ts: 25
+      packages/db/src/surface/conversation-hiding.test.ts: 24
+      packages/db/src/surface/muted-lines.test.ts: 24
+      packages/db/src/surface/team-talk-hiding.test.ts: 24
+      packages/db/src/migrate-deadlock.integration.test.ts: 23
+      packages/db/src/memory/deletion-records.test.ts: 23
+      packages/db/src/waits/stop-holds.test.ts: 23
+      packages/db/src/baseline.integration.test.ts: 23
+      packages/db/src/request-denial.test.ts: 23
+      packages/db/src/surface/dm-thread-at-work.test.ts: 22
+      packages/db/src/waits/wait-wakes.test.ts: 22
+      packages/db/src/surface/deletion-of-talk-words.test.ts: 22
+      packages/db/src/cut-off-row.test.ts: 22
+      packages/db/src/surface/look-around-unread.test.ts: 22
+      packages/db/src/login-directories.test.ts: 21
+      packages/db/src/surface/look-around-posts.test.ts: 21
+      packages/db/src/agents/agent-emergency-stop.test.ts: 20
+      packages/db/src/surface/chosen-viewers.test.ts: 20
+      packages/db/src/extensions/api-connections/levels.test.ts: 19
+      packages/db/src/conversations/find-work.test.ts: 18
+      packages/db/src/surface/deletion-of-a-long-dm.test.ts: 18
+      packages/db/src/memory/memory-moves.test.ts: 18
+      packages/db/src/surface/outside-stop-notices.test.ts: 17
+      packages/db/src/memory/memory-files.test.ts: 17
+      packages/db/src/surface/file-origins.test.ts: 17
+      packages/db/src/agents-md-preface.test.ts: 17
+      packages/db/src/conversations/follow-up-wake.test.ts: 17
+      packages/db/src/conversations/unasked-turns.test.ts: 16
+      packages/db/src/surface/repository-docker-notices.test.ts: 16
       packages/db/src/usage/metrics-reader.test.ts: 16
-      packages/db/src/waits/wait-wakes.test.ts: 16
+      packages/db/src/surface/conversation-records.test.ts: 16
       packages/db/src/pool.integration.test.ts: 16
-      packages/db/src/conversations/conversation-turn-queue.integration.test.ts: 16
-      packages/db/src/waits/wait-store.test.ts: 16
-      packages/db/src/app-role-audit.test.ts: 15
+      packages/db/src/surface/attached-session-stops.test.ts: 16
+      packages/db/src/surface/routine-digests.test.ts: 16
+      packages/db/src/surface/thread-question.test.ts: 16
+      packages/db/src/surface/stopped-work-scope.test.ts: 15
     reads_tree:
       - packages/db/src/access-control/read-scope.test.ts
     paths:
@@ -152,31 +199,50 @@ domains:
       - tests/fixtures/golden/db/
     shards: 2
     weights:
-      packages/db/src/session-endings.test.ts: 77
-      packages/db/src/sessions/admission-machine.test.ts: 77
-      packages/db/src/sessions/memory-access-hand-out.integration.test.ts: 67
+      packages/db/src/sessions/admission-machine.test.ts: 134
+      packages/db/src/session-endings.test.ts: 102
+      packages/db/src/sessions/memory-access-hand-out.integration.test.ts: 98
+      packages/db/src/sessions/stopped-unsaved.test.ts: 80
+      packages/db/src/sessions/worker-change.test.ts: 79
+      packages/db/src/sessions/egress-log-reads.integration.test.ts: 64
+      packages/db/src/sessions/revoked-turns.test.ts: 58
       packages/db/src/sessions/seat-handover.integration.test.ts: 56
-      packages/db/src/sessions/worker-change.test.ts: 54
-      packages/db/src/sessions/turn-end-return.integration.test.ts: 54
-      packages/db/src/sessions/attempt-requesters-cost.test.ts: 43
-      packages/db/src/sessions/worker-unit-of-work.integration.test.ts: 41
-      packages/db/src/pending-inbox-count.test.ts: 37
-      packages/db/src/session-write-races.integration.test.ts: 32
-      packages/db/src/sessions/session-allow-scope.test.ts: 32
-      packages/db/src/sessions/cleanup-sweep.test.ts: 29
-      packages/db/src/sessions/emergency-stop.test.ts: 26
-      packages/db/src/sessions/unsaved-leave.test.ts: 24
-      packages/db/src/session-relations.integration.test.ts: 21
-      packages/db/src/sessions/attempt-requesters.test.ts: 20
-      packages/db/src/sessions/cut-turn-retry.test.ts: 19
-      packages/db/src/session-fleet.test.ts: 19
-      packages/db/src/sessions/workspace-volume.test.ts: 18
-      packages/db/src/pending-control-due.test.ts: 18
-      packages/db/src/sessions/revoked-turns.test.ts: 18
-      packages/db/src/sessions/boundary-stop.test.ts: 18
-      packages/db/src/sessions/release-follow.test.ts: 17
-      packages/db/src/parked-requests.integration.test.ts: 16
-      packages/db/src/session-agent-counts.test.ts: 16
+      packages/db/src/pending-inbox-count.test.ts: 54
+      packages/db/src/sessions/unsaved-leave.test.ts: 54
+      packages/db/src/sessions/emergency-stop.test.ts: 54
+      packages/db/src/sessions/workspace-volume.test.ts: 52
+      packages/db/src/sessions/session-allow-scope.test.ts: 45
+      packages/db/src/sessions/worker-unit-of-work.integration.test.ts: 45
+      packages/db/src/sessions/turn-end-return.integration.test.ts: 43
+      packages/db/src/sessions/cut-turn-retry.test.ts: 43
+      packages/db/src/sessions/cut-off-input.test.ts: 40
+      packages/db/src/session-write-races.integration.test.ts: 37
+      packages/db/src/parked-requests.integration.test.ts: 36
+      packages/db/src/session-status-lists.test.ts: 36
+      packages/db/src/sessions/boundary-stop.test.ts: 33
+      packages/db/src/sessions/attempt-requesters-cost.test.ts: 29
+      packages/db/src/sessions/session-event-archives.test.ts: 27
+      packages/db/src/sessions/attempt-requesters.test.ts: 25
+      packages/db/src/pending-control-due.test.ts: 25
+      packages/db/src/sessions/cleanup-sweep.test.ts: 24
+      packages/db/src/sessions/release-follow-permissions.test.ts: 23
+      packages/db/src/sessions/release-follow.test.ts: 21
+      packages/db/src/sessions/retry-restore.test.ts: 19
+      packages/db/src/pending-requests.integration.test.ts: 19
+      packages/db/src/sessions/drain-stall.test.ts: 19
+      packages/db/src/sessions/task-close.test.ts: 18
+      packages/db/src/scheduler/room-wait-slot-return.test.ts: 18
+      packages/db/src/sessions/mcp-confirms.test.ts: 18
+      packages/db/src/sessions/unanswered-standing.test.ts: 18
+      packages/db/src/sessions/background-stop.test.ts: 17
+      packages/db/src/session-fleet.test.ts: 17
+      packages/db/src/session-relations.integration.test.ts: 17
+      packages/db/src/sessions/heartbeat.test.ts: 17
+      packages/db/src/session-agent-counts.test.ts: 17
+      packages/db/src/sessions/token-pause.test.ts: 16
+      packages/db/src/scheduler/line-read-plan.test.ts: 16
+      packages/db/src/sessions/achievement-judgments.integration.test.ts: 15
+      packages/db/src/sessions/stopped-before-answer.test.ts: 15
     reads_tree:
       - packages/db/src/sessions/closed-session.test.ts
     paths:
@@ -219,38 +285,42 @@ domains:
       - tests/until.
     shards: 2
     weights:
-      apps/control-host/src/wiring/background-news.test.ts: 700
-      apps/control-host/src/wiring/sent-files.test.ts: 270
-      apps/control-host/src/wiring/told-sessions.test.ts: 133
-      apps/control-host/src/wiring/after-turn-replies.test.ts: 114
-      apps/control-host/src/main.test.ts: 112
-      apps/control-host/src/api/routes/usage/model-calls.test.ts: 79
-      apps/control-host/src/wiring/after-turn-day.test.ts: 60
-      apps/control-host/src/api/egress/git-push.test.ts: 54
-      tests/lease-clock.integration.test.ts: 51
-      apps/control-host/src/wiring/slack-home.test.ts: 48
-      apps/control-host/src/api/server.integration.test.ts: 43
-      apps/control-host/src/api/skill-repositories.integration.test.ts: 33
-      tests/key-custody.test.ts: 30
-      apps/control-host/src/api/auth.test.ts: 29
-      apps/control-host/src/api/github-mcp.test.ts: 27
-      apps/control-host/src/api/auth-recovery.integration.test.ts: 25
-      apps/control-host/src/api/checkpoints.test.ts: 25
-      apps/control-host/src/api/routes/sessions/session-carry.test.ts: 24
+      apps/control-host/src/wiring/sent-files.test.ts: 198
+      apps/control-host/src/wiring/background-news.test.ts: 162
+      apps/control-host/src/main.test.ts: 131
+      apps/control-host/src/wiring/told-sessions.test.ts: 124
+      apps/control-host/src/api/routes/usage/model-calls.test.ts: 85
+      apps/control-host/src/api/egress/git-push.test.ts: 75
+      apps/control-host/src/api/server.integration.test.ts: 57
+      apps/control-host/src/wiring/after-turn-replies.test.ts: 56
+      apps/control-host/src/wiring/slack-home.test.ts: 54
+      tests/lease-clock.integration.test.ts: 54
+      apps/control-host/src/api/conversation-hiding-table.test.ts: 49
+      apps/control-host/src/api/auth.test.ts: 41
+      apps/control-host/src/wiring/github-mentions.test.ts: 40
+      tests/key-custody.test.ts: 33
+      apps/control-host/src/api/skill-repositories.integration.test.ts: 31
+      apps/control-host/src/api/handoffs.test.ts: 31
+      apps/control-host/src/api/auth-recovery.integration.test.ts: 29
+      apps/control-host/src/api/github-mcp.test.ts: 28
+      apps/control-host/src/api/routes/sessions/session-carry.test.ts: 27
+      apps/control-host/src/wiring/after-turn-day.test.ts: 24
+      apps/control-host/src/api/routes/sessions/session-threads.test.ts: 24
       apps/control-host/src/cli/cli-usage.test.ts: 24
-      apps/control-host/src/api/egress/egress-access-reads.test.ts: 23
+      apps/control-host/src/api/checkpoints.test.ts: 23
       apps/control-host/src/api/handed-cut-off.test.ts: 23
-      apps/control-host/src/api/egress/egress-allow-requests.test.ts: 22
-      apps/control-host/src/api/handoff-places.test.ts: 20
-      apps/control-host/src/api/handoffs.test.ts: 20
-      apps/control-host/src/cli/settings.test.ts: 20
+      apps/control-host/src/api/egress/egress-access-reads.test.ts: 23
+      apps/control-host/src/cli/settings.test.ts: 22
+      apps/control-host/src/api/handoff-places.test.ts: 22
+      apps/control-host/src/wiring/channel-reading.test.ts: 21
+      apps/control-host/src/cli/cli-entry.test.ts: 21
+      apps/control-host/src/wiring/list-views.test.ts: 21
       apps/control-host/src/pass-loop/loop.test.ts: 20
       apps/control-host/src/wiring/address-ask.test.ts: 19
-      apps/control-host/src/wiring/list-views.test.ts: 19
-      apps/control-host/src/api/handoff-stops.test.ts: 17
-      apps/control-host/src/cli/cli-entry.test.ts: 17
+      apps/control-host/src/api/handoff-stops.test.ts: 18
       apps/control-host/src/wiring/bounded-process.test.ts: 17
-      apps/control-host/src/api/handoff-confirmation.test.ts: 15
+      apps/control-host/src/api/session-shares.integration.test.ts: 17
+      apps/control-host/src/api/handoff-confirmation.test.ts: 16
     reads_tree:
       - apps/control-host/src/api/github-work-assembly.test.ts
       - apps/control-host/src/api/master-key-loader.test.ts
@@ -310,34 +380,39 @@ domains:
     # per-test times of one of them, taken when they were still one file.
     shards: 4
     weights:
-      apps/control-host/src/slack/session-handler.integration.test.ts: 504
-      apps/control-host/src/slack/code-channel-work.test.ts: 245
-      apps/control-host/src/slack/handoff-lines.test.ts: 194
-      apps/control-host/src/slack/routine-runs.integration.test.ts: 160
-      apps/control-host/src/slack/outbox.integration.test.ts: 150
-      apps/control-host/src/slack/outbox-after-turn.integration.test.ts: 148
-      apps/control-host/src/slack/outbox-link-close.integration.test.ts: 139
-      apps/control-host/src/slack/handoff-code-channels.test.ts: 137
-      apps/control-host/src/slack/outbox-thread-cards.integration.test.ts: 136
-      apps/control-host/src/slack/outbox-task-time.integration.test.ts: 135
-      apps/control-host/src/slack/outbox-progress-link.integration.test.ts: 131
-      apps/web/src/routes/dm-talk.test.tsx: 70
-      apps/web/src/routes/sessions.test.tsx: 70
-      apps/control-host/src/slack/post-removals.test.ts: 59
-      apps/control-host/src/slack/thread-wait-wakes.test.ts: 52
-      apps/web/src/routes/agents.test.tsx: 39
-      apps/web/src/routes/settings-skill-repositories.test.tsx: 39
-      apps/control-host/src/slack/budget-refusal-place.test.ts: 31
-      apps/control-host/src/slack/handoff-wakes.test.ts: 28
-      apps/control-host/src/slack/web-tasks.test.ts: 28
-      apps/web/src/routes/agent-detail/slack.test.tsx: 28
-      apps/web/src/routes/teams.test.tsx: 28
-      apps/control-host/src/slack/web-turn-endings.test.ts: 23
-      apps/control-host/src/slack/follow-up-code-channels.test.ts: 20
-      apps/control-host/src/slack/woken-turn-tasks.test.ts: 19
-      apps/web/src/components/menu-search.test.tsx: 17
-      apps/web/src/routes/operations.test.tsx: 17
-      apps/control-host/src/slack/outbox-jit.integration.test.ts: 15
+      apps/control-host/src/slack/routine-runs.integration.test.ts: 162
+      apps/control-host/src/slack/code-channel-work.test.ts: 134
+      apps/control-host/src/slack/session-handler-mention-retries.integration.test.ts: 134
+      apps/control-host/src/slack/handoff-lines.test.ts: 130
+      apps/control-host/src/slack/session-handler.integration.test.ts: 119
+      apps/control-host/src/slack/outbox-thread-cards.integration.test.ts: 108
+      apps/control-host/src/slack/session-handler-work-replies.integration.test.ts: 107
+      apps/control-host/src/slack/session-handler-mention-threads.integration.test.ts: 104
+      apps/control-host/src/slack/outbox-after-turn.integration.test.ts: 102
+      apps/control-host/src/slack/session-handler-commands.integration.test.ts: 96
+      apps/control-host/src/slack/outbox-link-close.integration.test.ts: 94
+      apps/control-host/src/slack/outbox-task-time.integration.test.ts: 91
+      apps/control-host/src/slack/handoff-code-channels.test.ts: 87
+      apps/web/src/routes/sessions.test.tsx: 82
+      apps/control-host/src/slack/session-handler-mention-turns.integration.test.ts: 80
+      apps/web/src/routes/dm-talk.test.tsx: 77
+      apps/control-host/src/slack/outbox-progress-link.integration.test.ts: 74
+      apps/control-host/src/slack/outbox.integration.test.ts: 72
+      apps/control-host/src/slack/thread-wait-wakes.test.ts: 59
+      apps/web/src/routes/agents.test.tsx: 49
+      apps/control-host/src/slack/handoff-wakes.test.ts: 42
+      apps/web/src/routes/agent-detail/slack.test.tsx: 42
+      apps/web/src/routes/settings-skill-repositories.test.tsx: 38
+      apps/control-host/src/slack/web-tasks.test.ts: 35
+      apps/control-host/src/slack/woken-turn-tasks.test.ts: 35
+      apps/control-host/src/slack/post-removals.test.ts: 33
+      apps/web/src/routes/teams.test.tsx: 29
+      apps/control-host/src/slack/web-turn-endings.test.ts: 26
+      apps/web/src/components/menu-search.test.tsx: 20
+      apps/control-host/src/slack/budget-refusal-place.test.ts: 18
+      apps/web/src/routes/agent-detail/new-session.test.tsx: 18
+      apps/web/src/routes/operations.test.tsx: 18
+      apps/control-host/src/slack/outbox-jit.integration.test.ts: 16
     reads_tree:
       - apps/web/src/phone-windows.test.ts
       - apps/web/src/routes/workspace-shell-split.test.tsx
@@ -382,12 +457,10 @@ domains:
       - tests/fixtures/test-ops-release-manifest.json
       - tests/object-route-fixture.
     weights:
-      tests/object-store-route.test.ts: 70
-      packages/storage/src/s3-request-bounds.test.ts: 28
-      packages/storage/src/git-workspace-bundle-verifier.test.ts: 20
-      tests/worker-checkpoint-publish.test.ts: 19
-      tests/session-fork-restore.test.ts: 18
-      tests/test-ops-bundle.test.ts: 15
+      tests/object-store-route.test.ts: 40
+      packages/storage/src/s3-request-bounds.test.ts: 29
+      tests/worker-checkpoint-publish.test.ts: 22
+      tests/object-store-cli.test.ts: 21
     paths:
       - packages/storage/
       - packages/testkit/src/localstack.
@@ -444,9 +517,10 @@ domains:
     reads_tree:
       - tests/images.test.ts
     weights:
-      tests/backup-restore.test.ts: 68
-      apps/control-host/src/scheduler/main.integration.test.ts: 42
-      packages/adapters/execution/local-docker/src/workspace-migration.integration.test.ts: 17
+      tests/backup-restore.test.ts: 81
+      apps/control-host/src/scheduler/main.integration.test.ts: 49
+      packages/adapters/execution/local-docker/src/workspace-migration.integration.test.ts: 20
+      tests/images.test.ts: 17
     paths:
       - apps/control-host/src/scheduler/
       - packages/adapters/execution/local-docker/src/backend.
@@ -481,13 +555,14 @@ domains:
     reads_tree:
       - apps/egress-proxy/src/unawaited.test.ts
     weights:
-      packages/adapters/execution/local-docker/src/egress.integration.test.ts: 127
-      apps/egress-proxy/src/credential.test.ts: 34
-      tests/credential-routes.test.ts: 31
-      tests/conversation-runtime-flow.test.ts: 30
+      packages/adapters/execution/local-docker/src/egress.integration.test.ts: 111
+      apps/egress-proxy/src/credential.test.ts: 45
+      tests/package-routes.test.ts: 38
+      tests/credential-routes.test.ts: 26
+      tests/conversation-runtime-flow.test.ts: 25
       apps/egress-proxy/src/credential-provider-line.test.ts: 18
-      apps/egress-proxy/src/credential-exchange-line.test.ts: 16
-      apps/egress-proxy/src/budget-hold.test.ts: 16
+      apps/egress-proxy/src/authorizer-outage.test.ts: 18
+      apps/egress-proxy/src/budget-hold.test.ts: 15
       apps/egress-proxy/src/proxy-queue.test.ts: 15
     paths:
       - apps/egress-proxy/
@@ -523,28 +598,33 @@ domains:
       - infra/
     shards: 2
     weights:
-      packages/adapters/runtimes/claude/src/judged-groups.integration.test.ts: 258
-      tests/select-observe.test.ts: 87
-      packages/adapters/runtimes/claude/src/workspace-permissions-auto.integration.test.ts: 76
-      apps/worker/src/worker-host-outside-turn.test.ts: 76
-      apps/worker/src/session-checkpoints-light.test.ts: 74
-      tests/ci-plan.declaration.test.ts: 62
-      packages/adapters/runtimes/claude/src/tool-catalog.integration.test.ts: 50
+      packages/adapters/runtimes/claude/src/judged-groups.integration.test.ts: 180
+      apps/worker/src/session-checkpoints-light.test.ts: 98
+      apps/worker/src/worker-host-outside-turn.test.ts: 86
+      packages/system/src/secret-filter.test.ts: 74
+      apps/worker/src/attached-checkpoints.test.ts: 50
+      packages/adapters/runtimes/claude/src/classifier-approval.integration.test.ts: 46
       tests/ci-services.test.ts: 44
-      packages/adapters/runtimes/claude/src/runtime.integration.test.ts: 39
-      packages/adapters/runtimes/claude/src/classifier-approval.integration.test.ts: 35
-      tests/ci-plan.test.ts: 35
-      packages/adapters/runtimes/claude/src/workspace-permissions-accept-edits.integration.test.ts: 26
-      apps/worker/src/worker-host.test.ts: 25
-      apps/worker/src/session-checkpoints.test.ts: 21
+      packages/adapters/runtimes/claude/src/workspace-permissions-auto.integration.test.ts: 42
+      packages/adapters/runtimes/claude/src/tool-catalog.integration.test.ts: 37
+      packages/adapters/runtimes/claude/src/runtime.integration.test.ts: 32
+      apps/worker/src/session-checkpoints-scenes.test.ts: 31
+      apps/worker/src/capture-submodules.test.ts: 29
+      tests/release-pr.test.ts: 29
+      packages/adapters/runtimes/claude/src/telemetry-gone.integration.test.ts: 27
+      tests/ci-plan.test.ts: 27
+      apps/worker/src/worker-host.test.ts: 27
+      apps/worker/src/session-checkpoints.test.ts: 25
+      apps/worker/src/contents-on-demand.test.ts: 22
+      packages/adapters/runtimes/claude/src/settings-file-reload.integration.test.ts: 21
+      apps/worker/src/workspace-capture.test.ts: 20
       tests/dev/hot-restart.test.ts: 19
-      apps/worker/src/workspace-capture.test.ts: 19
-      packages/adapters/runtimes/claude/src/settings-file-reload.integration.test.ts: 19
-      packages/adapters/runtimes/claude/src/workspace-permissions-default.integration.test.ts: 19
-      apps/worker/src/worker-host.integration.test.ts: 18
+      tests/select-observe.test.ts: 18
       tests/kata-docker-check.test.ts: 18
       apps/worker/src/object-store.test.ts: 16
-      tests/ci-static-checks.mutate-check.test.ts: 16
+      tests/ci-plan.declaration.test.ts: 16
+      apps/worker/src/worker-host.integration.test.ts: 15
+      apps/worker/src/checkpoint-restore.test.ts: 15
     reads_tree:
       - apps/worker/src/conversation/wording.test.ts
       - apps/worker/src/main.test.ts
@@ -633,7 +713,6 @@ domains:
       - tests/pages-workflow.
       - tests/prepare-xfs.
       - tests/property-daily.
-      - tests/memory-limit.
       - tests/verify-browser-path.
       - tests/verify-design-compare-cleanup.
       - tests/verify-design-compare.
@@ -792,9 +871,10 @@ domains:
     processes: 1
     shards: 2
     weights:
-      tests/module-load.test.ts: 90
-      tests/module-load.part-2.test.ts: 90
-      tests/architecture.test.ts: 71
+      tests/module-load.test.ts: 153
+      tests/module-load.part-2.test.ts: 147
+      tests/architecture.test.ts: 66
+      tests/schema-descriptions.test.ts: 17
     paths:
       - apps/control-host/src/api/definitions/
       - apps/control-host/src/api/openapi.test.ts
@@ -806,7 +886,6 @@ domains:
       - tests/agent-face.
       - tests/agent-told-names.
       - tests/architecture.
-      - tests/bundle-total.
       - tests/code-channel-places.
       - tests/comment-tags.
       - tests/commit-notice-roles.
@@ -847,7 +926,6 @@ domains:
       - tests/module-map.
       - tests/no-former-role-names.
       - tests/no-permission-groups.
-      - tests/old-menu-names.
       - tests/package-security-tables.
       - tests/package-tests-stay-in-package.
       - tests/permission-results.
