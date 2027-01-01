@@ -233,6 +233,24 @@ test("a run that ends early prints what it began and never joined", () => {
   expect(err).toContain("-- long, not waited for:\nso far");
 });
 
+test("every step smoke.sh begins beside the others is waited for, once and later", () => {
+  const lines = readFileSync(join(kindDir, "smoke.sh"), "utf8").split("\n");
+  const named = (verb: string) =>
+    lines.flatMap((line, at) => {
+      const name = line.match(new RegExp(`^\\s*${verb} (\\S+)`))?.[1];
+      return name === undefined ? [] : [{ name, at }];
+    });
+  const begun = named("beside");
+  const joined = named("joined");
+  expect(begun.length).toBeGreaterThan(0);
+  expect(joined.map(({ name }) => name).sort()).toEqual(
+    begun.map(({ name }) => name).sort(),
+  );
+  for (const { name, at } of begun) {
+    expect(joined.find((one) => one.name === name)?.at).toBeGreaterThan(at);
+  }
+});
+
 /** smoke.sh's egress `check`, over a kubectl that answers `exec`. */
 function egressCheck(exec: string, want: string) {
   const script = readFileSync(join(kindDir, "smoke.sh"), "utf8");

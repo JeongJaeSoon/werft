@@ -4,7 +4,7 @@
 
 용어: **필수 check**는 main의 ruleset이 merge 전에 green을 요구하는 이름이다. **집계 job**은 다른 job들의 결과를 읽어 한 이름으로 판정하는 job이다. **gate**는 필수가 아니지만 정해진 동작을 지키는 workflow다.
 
-게시만 하는 workflow(`pages.yml`, `ui-release.yml`, `ci-image-mirror.yml`, `ci-kind-node.yml`)와 `images.yml`의 게시 job은 이 문서가 다루지 않는다. `ci-kind-node.yml`은 그 파일이나 `.github/kind-node-crun/`을 바꾼 PR에서 build job만 돌고, 필수 check가 아니다.
+게시만 하는 workflow(`pages.yml`, `ui-release.yml`, `ci-image-mirror.yml`, `ci-kind-node.yml`)와 `images.yml`의 게시 job은 이 문서가 다루지 않는다. `ci-kind-node.yml`은 그 파일이나 `.github/kind-node-crun/`, `.github/actions/k8s-tools/`를 바꾼 PR에서 build job만 돌고, 필수 check가 아니다.
 
 `images.yml`의 `release-asserts` job은 릴리스 승인(`release-approve`) 앞에서 돈다. 이 job은 게시 전 이미지 두 개(control-host, worker)의 두 플랫폼 버전 label이 `CHANGELOG.md` 맨 위 판과 같은지 본다. 또 저장소가 참조하는 CI 미러 digest가 마지막 미러 run이 복사한 것과 같은지 본다. 릴리스를 내는 길은 [릴리스 PR](release-fragments.md#릴리스-내는-법)의 병합과, 그 뒤 멈춘 것을 main에서 손으로 다시 여는 run뿐이다. 둘 다 같은 검사와 같은 [승인](release-fragments.md#승인할-때)을 거치고, 사람 계정이 시작한 것만 나간다. 손으로 민 `v*` 태그는 아무 workflow도 시작하지 않는다.
 

@@ -15,11 +15,13 @@ on:
     paths:
       - .github/workflows/ci-kind-node.yml
       - .github/kind-node-crun/**
+      - .github/actions/k8s-tools/**
   push:
     branches: [main]
     paths:
       - .github/workflows/ci-kind-node.yml
       - .github/kind-node-crun/**
+      - .github/actions/k8s-tools/**
   workflow_dispatch:
 
 permissions:
