@@ -13,6 +13,7 @@ import {
   Button,
   Code,
   CopyButton,
+  cn,
   formatTableDateTime,
   Page,
   PageBreadcrumb,
@@ -147,9 +148,11 @@ export function useSessionHideMenu(sessionId: string): SessionHostMenu {
 export function CopyTopicLink({
   agentId,
   topicId,
+  className = "text-caption",
 }: {
   readonly agentId: string;
   readonly topicId: string;
+  readonly className?: string;
 }) {
   const { t } = useI18n();
   const notify = useNotify();
@@ -157,7 +160,7 @@ export function CopyTopicLink({
     <CopyButton
       variant="link"
       size="sm"
-      className="h-auto p-0 text-caption"
+      className={cn("h-auto p-0", className)}
       icon="none"
       label={t("hiddenConversations.copyLink")}
       copiedLabel={t("agent.card.copied")}
@@ -308,7 +311,12 @@ export function HiddenTopicText({
               {t("hiddenConversations.gone.open")}
             </Link>
           </TextLink>{" "}
-          <CopyTopicLink agentId={agentId} topicId={topicId} />
+          <CopyTopicLink
+            agentId={agentId}
+            topicId={topicId}
+            // A link within the line, as the one before it.
+            className="ms-1 align-baseline text-[length:inherit] leading-[inherit] underline"
+          />
         </>
       )}
     </Text>
