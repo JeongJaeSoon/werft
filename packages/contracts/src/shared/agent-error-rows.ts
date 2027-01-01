@@ -470,6 +470,10 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     "werft_rule",
     "Nothing was merged: the comment on GitHub that asks for it was written over an hour before its turn began, and the pull request may have changed since. Say so in your answer, and that they can call you again if it is still to be merged.",
   ),
+  MENTION_BASE_CHANGED: final(
+    "werft_rule",
+    "Nothing was merged: the pull request goes into another branch than when the comment on GitHub that asks for the merge was read, or which one it was then is not known, as of a pull request the comment is not on. Say so in your answer, and that they can call you again in a comment on that pull request if it is still to be merged.",
+  ),
   MENTION_NOT_PERMITTED: final(
     "no_permission",
     "Nothing was done: whoever wrote the comment on GitHub that asked for this may not have it done. It takes write access to the repository, a GitHub account linked in Werft and the use of this agent. Say so in your answer.",
