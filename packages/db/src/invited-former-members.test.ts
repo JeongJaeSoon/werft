@@ -683,13 +683,13 @@ describe("the account of before, once its address has a new one", () => {
   });
 
   test.each(["SCIM", "Google list"] as const)(
-    "by %s, turned off and deleted there, is not turned on by the company account coming back",
+    "by %s, turned off there once it had another address, is not turned on as the company turns it on",
     async (kind) => {
       const company = await service(kind);
       await company.has(OLD, address);
       await company.enters(OLD);
-      await company.has(OLD, address, false);
-      await company.deletes(OLD, address);
+      await company.has(OLD, MOVED);
+      await company.has(OLD, MOVED, false);
       const { tokenHash } = await invite();
       await expectSomebodyNew(await byPassword(tokenHash));
       await company.has(OLD, MOVED);
