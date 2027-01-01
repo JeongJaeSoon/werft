@@ -3,7 +3,7 @@
 owner가 워크스페이스에 GitHub App을 등록하고 에이전트 상한을 정하면, 에이전트의 GitHub 설정(저장소 범위·기능·Actions 허용 목록·push 정책) 안에서 세션이 실제 GitHub 저장소를 clone하고, 세션 안의 `git push`로 올리고, PR을 열고, 허용 목록의 workflow를 dispatch한다. 모든 토큰은 GitHub 게이트 한 곳이 발급하고, 발급과 거절은 receipt로 남는다.
 ## Sub-features
 
-- `app-register` `PUT /v1/workspaces/{id}/github-app`(owner, cookie만, master key 필요) → `github_app`(`app_id`, `slug`, `permissions`, `warnings`)과 `set_github_app` receipt. `GET`은 `check.state: "ok"`와 sandbox 저장소의 `installation_id`.
+- `app-register` `PUT /v1/workspaces/{id}/github-apps/author`(owner, cookie만, master key 필요) → `github_app`(`app_id`, `slug`, `permissions`, `warnings`)과 `set_github_app` receipt. `GET`은 `check.state: "ok"`와 sandbox 저장소의 `installation_id`.
 - `ceiling` `GET`·`PUT /v1/workspaces/{id}/github-settings`: `ceiling`(workflows·actions·checks·issues·review), `revision`(처음 0, 쓸 때마다 +1, 다르면 `409 REVISION_CONFLICT`), `apps.author.permissions`. `set_github_ceiling` receipt.
 - `agent-github` 설정(`repositories`, `features`, `actions_allow`)과 push 정책 `push_attached`는 `PUT /v1/agents/{id}/github/settings` `{expected_revision, settings, push_attached}`로 저장한다. `push_attached`는 `settings` 밖의 칸이고, 빼면 첫 저장은 지금 설정의 값(지금 설정이나 그 GitHub 설정이 없으면 `allow`)을, 그 뒤 저장은 행의 값을 그대로 둔다(웹 세션만, API key는 `403 web_session_required`, 어긋난 revision은 `409 REVISION_CONFLICT`). 설정 행이 아직 없는 에이전트의 첫 저장은 `expected_revision: null`이다. 읽기는 `GET /v1/agents/{id}/github`의 `github`·`settings_revision`·`legacy_defaults`·`options`. 설정 행이 생긴 에이전트에 `github`가 든 `POST …/settings` 요청은 `409 github_settings_exist`다. 아래 3단계의 본문 `github`는 행이 없는 에이전트의 첫 설정에만 쓴다.- `clone` 세션 생성(`agent_id`) → worker가 egress proxy로 clone. 시작 저장소 규칙: 요청의 `repository_id`가 있으면 그 저장소, 없으면 설정 행이 있는 에이전트는 저장소 없이 시작해 `attach_repository`로 붙인 저장소를 받아 오고, 행이 없는 에이전트(아래 3단계의 `github`로 설정한 경우)는 지금 설정의 저장소로 시작한다. 게이트가 `mint_github_token`(`purpose: clone`)을 남긴다.
 - `push` 턴 안의 Bash에서 `git push`. 서버가 검사한 뒤 App 이름으로 보내고, `GET …/pushes`에 `sent` → `pushed`(GitHub가 거절하면 `refused`와 `reason`)로 남는다. 보내기 전에 거절한 것은 `git push`의 출력과 `push` receipt에만 있다.
@@ -41,7 +41,7 @@ U=scripts/verify/web-user.mjs
 node $U <run id> bootstrap owner; node $U <run id> login owner; ap_as owner
 WS=$(ap_web GET /v1/auth/me | head -1 | jq -r .workspace.id); printf 'WS=%s\n' "$WS"
 node $U <run id> github-app owner "$WS" "$SANDBOX_APP_ID" | tee "$EVIDENCE/gh-app-put.txt"
-ap_web GET "/v1/workspaces/$WS/github-app" | tee "$EVIDENCE/gh-app-get.txt"
+ap_web GET "/v1/workspaces/$WS/github-apps/author" | tee "$EVIDENCE/gh-app-get.txt"
 ```
 
 기대: PUT `200`, `github_app.app_id`(`$SANDBOX_APP_ID`), `slug: "werft-sandbox-agent"`, `permissions`(지금 App이 가진 권한), `receipt_id`. GET `200`, `check.state: "ok"`, `repositories`의 `sandbox`에 sandbox 설치의 `installation_id`. 키는 어느 응답에도 없다.

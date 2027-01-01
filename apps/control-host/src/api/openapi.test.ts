@@ -75,7 +75,6 @@ const UNDOCUMENTED_OPERATIONS = new Set<ApiOperationId>([
   "revokeApiKey",
   "revokeInvite",
   "setAuditRetention",
-  "setSlackGuest",
   "setWebFetchPreflight",
   "slackLinkCallback",
   "startSlackLink",

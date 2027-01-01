@@ -325,11 +325,6 @@ export const achievementJudgeChangeResponseSchema = z
   })
   .strict();
 
-export const slackGuestRequestSchema = z
-  .object({ slack_guest_enabled: z.boolean() })
-  .strict();
-export const slackGuestResponseSchema = slackGuestRequestSchema;
-
 export const webFetchPreflightRequestSchema = z
   .object({ web_fetch_preflight: z.boolean() })
   .strict();
@@ -937,7 +932,6 @@ export const listInvitesResponseSchema = z
   .strict();
 
 export type AuditRetentionRequest = z.infer<typeof auditRetentionRequestSchema>;
-export type SlackGuestRequest = z.infer<typeof slackGuestRequestSchema>;
 export type WebFetchPreflightRequest = z.infer<
   typeof webFetchPreflightRequestSchema
 >;

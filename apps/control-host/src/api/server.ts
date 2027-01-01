@@ -50,7 +50,6 @@ import {
   createPostgresSettingsDocumentStore,
   createPostgresSlackAppApprovalStore,
   createPostgresSlackConfigTokenStore,
-  createPostgresSlackGuestSetting,
   createPostgresSlackOutboxStore,
   createPostgresSlackSettingsStore,
   createPostgresSurfaceBindingStore,
@@ -2015,7 +2014,6 @@ const app = createApiApp({
     registerWorkspaceRoutesOn(db, router, {
       authorization,
       retention: createPostgresAuditRetention(db),
-      slackGuests: createPostgresSlackGuestSetting(db),
       webFetchPreflight: createPostgresWebFetchPreflightSetting(db),
     });
     registerAuditLogRoutesOn(db, router, authorization);

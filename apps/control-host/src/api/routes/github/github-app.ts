@@ -35,10 +35,6 @@ function target(context: Context<ApiEnvironment>): {
   workspaceId: string;
   ref: GitHubAppRef;
 } {
-  if (context.req.param("role") === undefined) {
-    const { id } = requireParams(context, workspaceParamsSchema);
-    return { workspaceId: id.toLowerCase(), ref: "author" };
-  }
   const { id, role } = requireParams(context, githubAppRoleParamsSchema);
   return { workspaceId: id.toLowerCase(), ref: role.toLowerCase() };
 }
@@ -48,45 +44,32 @@ export function registerGitHubAppRoutes(
   service: GitHubAppService,
   logger?: StructuredLogger,
 ) {
-  for (const [get, put, remove] of [
-    ["getGitHubApp", "putGitHubApp", "deleteGitHubApp"],
-    [
-      "getWorkspaceGitHubApp",
-      "putWorkspaceGitHubApp",
-      "deleteWorkspaceGitHubApp",
-    ],
-  ] as const) {
-    apiRoute(router, get, async (context) => {
-      const { workspaceId, ref } = target(context);
-      const app = await service.describe(
-        context.get("caller"),
-        workspaceId,
-        ref,
-      );
-      return jsonWithSchema(context, getGitHubAppResponseSchema, app);
-    });
+  apiRoute(router, "getWorkspaceGitHubApp", async (context) => {
+    const { workspaceId, ref } = target(context);
+    const app = await service.describe(context.get("caller"), workspaceId, ref);
+    return jsonWithSchema(context, getGitHubAppResponseSchema, app);
+  });
 
-    apiRoute(router, put, async (context) => {
-      const { workspaceId, ref } = target(context);
-      const set = await service.register(
-        context.get("caller"),
-        workspaceId,
-        ref,
-        () => parseJsonBody(context, putGitHubAppRequestSchema),
-      );
-      return jsonWithSchema(context, putGitHubAppResponseSchema, set);
-    });
+  apiRoute(router, "putWorkspaceGitHubApp", async (context) => {
+    const { workspaceId, ref } = target(context);
+    const set = await service.register(
+      context.get("caller"),
+      workspaceId,
+      ref,
+      () => parseJsonBody(context, putGitHubAppRequestSchema),
+    );
+    return jsonWithSchema(context, putGitHubAppResponseSchema, set);
+  });
 
-    apiRoute(router, remove, async (context) => {
-      const { workspaceId, ref } = target(context);
-      const deleted = await service.remove(
-        context.get("caller"),
-        workspaceId,
-        ref,
-      );
-      return jsonWithSchema(context, deleteGitHubAppResponseSchema, deleted);
-    });
-  }
+  apiRoute(router, "deleteWorkspaceGitHubApp", async (context) => {
+    const { workspaceId, ref } = target(context);
+    const deleted = await service.remove(
+      context.get("caller"),
+      workspaceId,
+      ref,
+    );
+    return jsonWithSchema(context, deleteGitHubAppResponseSchema, deleted);
+  });
 
   apiRoute(router, "putWorkspaceGitHubAppWebhookSecret", async (context) => {
     const { workspaceId, ref } = target(context);

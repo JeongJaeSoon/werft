@@ -8,8 +8,7 @@ import { githubRefMatches } from "./github-rules.ts";
 
 /**
  * `author` clones, pushes and opens pull requests; `reviewer` only reviews,
- * since GitHub refuses an approval from the pull request's own author. The
- * `/github-app` routes are the author's.
+ * since GitHub refuses an approval from the pull request's own author.
  */
 export const GITHUB_APP_ROLE_VALUES = ["author", "reviewer"] as const;
 export const githubAppRoleSchema = z.enum(GITHUB_APP_ROLE_VALUES);
