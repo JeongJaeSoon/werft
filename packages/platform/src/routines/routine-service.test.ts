@@ -842,6 +842,30 @@ describe("a routine that updates a repository's packages", () => {
       expect(await run()).toBe("ok");
     },
   );
+
+  test("none opens beside an update open already, which is told without its pull request", async () => {
+    const made = routine({ updatesRepositoryId: REPO });
+    const { service, judged } = world(
+      [readAgent(MANAGER), resumeAgent(MANAGER)],
+      [made],
+    );
+    judged.updates = {
+      block: "unchanged",
+      underWay: {
+        by: "pull_request",
+        sessionId: crypto.randomUUID(),
+        pullRequest: { number: 7, url: "https://example.invalid/pull/7" },
+      },
+    };
+    const refused = await service.runNow(person(MANAGER), made.id).then(
+      () => null,
+      (error: { details?: unknown }) => error.details,
+    );
+    expect(refused).toEqual({
+      reason_code: "unchanged",
+      update_under_way: "pull_request",
+    });
+  });
 });
 
 describe("making a routine", () => {
@@ -3005,6 +3029,7 @@ describe("a routine's runs", () => {
     },
     channels: [],
     placeReads: null,
+    underWay: null,
     endedAt: NOW,
     ...over,
   });
@@ -3184,6 +3209,45 @@ describe("a routine's runs", () => {
       authorization.conversationViewerOf = async () => ({ ...viewer, ...seen });
       expect(await shown()).not.toMatch(/C0OTHER|other-team/);
     }
+  });
+
+  test("[보안] an open pull request no session made goes to who is told of the routine's channel and to an owner signed in; a session's is as the store judged it", async () => {
+    const made = routine({ updatesRepositoryId: REPO, channelId: "C4" });
+    const owner = `workspace.manage workspace ${WORKSPACE} ${MANAGER}`;
+    const { service, runs, named } = world(
+      [readAgent(READER), readAgent(MANAGER), owner],
+      [made],
+    );
+    const pullRequest = { number: 7, url: "https://example.invalid/pull/7" };
+    const by = "pull_request" as const;
+    runs.push(
+      run({ underWay: { by, ofSession: false, pullRequest } }),
+      run({ underWay: { by, ofSession: true, pullRequest } }),
+    );
+    const told = async (caller: Caller) =>
+      (await service.get(caller, made.id, { limit: 20 })).runs.map(
+        ({ update_under_way }) => update_under_way,
+      );
+    const whole = { by, pull_request: pullRequest };
+    expect(await told(person(READER))).toEqual([
+      { by, pull_request: null },
+      whole,
+    ]);
+    expect(await told(person(MANAGER))).toEqual([whole, whole]);
+    const key = callerFor(
+      {
+        kind: "api_key",
+        id: MANAGER,
+        owner_id: WORKSPACE,
+        workspace_id: WORKSPACE,
+        scopes: [...scopesForRole("owner")],
+      },
+      { kind: "api" },
+      crypto.randomUUID(),
+    );
+    expect(await told(key)).toEqual([{ by, pull_request: null }, whole]);
+    named.add("C4");
+    expect(await told(person(READER))).toEqual([whole, whole]);
   });
 
   test("[보안] a run's channels are named as the reader may see them now, each asked once; what was kept stays as it was", async () => {

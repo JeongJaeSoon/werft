@@ -241,10 +241,20 @@ export async function lfsAnswer(response: Response): Promise<unknown> {
   }
 }
 
+/** A body of at most `max` bytes; null for one that is larger or breaks off. */
 export async function readAtMost(
   response: Response,
   max: number,
 ): Promise<Uint8Array<ArrayBuffer> | null> {
+  const body = await readWhole(response, max);
+  return typeof body === "string" ? null : body;
+}
+
+/** A body of at most `max` bytes, or why it was not read to its end. */
+export async function readWhole(
+  response: Response,
+  max: number,
+): Promise<Uint8Array<ArrayBuffer> | "too_large" | "cut_off"> {
   if (response.body === null) return new Uint8Array(0);
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -256,12 +266,12 @@ export async function readAtMost(
       total += next.value.byteLength;
       if (total > max) {
         await reader.cancel();
-        return null;
+        return "too_large";
       }
       chunks.push(next.value);
     }
   } catch {
-    return null;
+    return "cut_off";
   }
   const out = new Uint8Array(total);
   let offset = 0;

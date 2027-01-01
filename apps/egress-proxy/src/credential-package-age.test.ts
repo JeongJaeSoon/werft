@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo, Socket } from "node:net";
 import { parseGrant, startCredentialProxy } from "./credential.ts";
 import { createProxyLogger } from "./logger.ts";
+import { MAX_PACKUMENT_BYTES } from "./package-security/package-age.ts";
 import type { PackageHold } from "./package-security/package-hold-report.ts";
 
 const PROXY_BEARER = "p".repeat(40);
@@ -115,7 +119,11 @@ describe("the packages route's wait on new releases", () => {
     registryPort: number,
     days: number | null = 7,
   ): {
-    get: (path: string, headers?: Record<string, string>) => Promise<Response>;
+    get: (
+      path: string,
+      headers?: Record<string, string>,
+      init?: RequestInit,
+    ) => Promise<Response>;
     logged: string[];
     held: PackageHold[];
     /** What the agent was told: by whose token, the code and what it names. */
@@ -147,8 +155,9 @@ describe("the packages route's wait on new releases", () => {
     servers.push(server);
     return {
       kept,
-      get: (path, headers = {}) =>
+      get: (path, headers = {}, init = {}) =>
         fetch(`http://127.0.0.1:${server.port}/packages/npm${path}`, {
+          ...init,
           headers: { authorization: `Bearer ${SESSION_KEY}`, ...headers },
         }),
       logged,
@@ -351,6 +360,89 @@ describe("the packages route's wait on new releases", () => {
       expect(held).toMatchObject([...reported]);
       expect(held).toHaveLength(reported.length);
     }
+  });
+
+  describe("a package document not read to its end is not handed on, and the log tells why", () => {
+    const reasonsIn = (logged: string[]) =>
+      messages(logged)
+        .filter(
+          ({ message }) =>
+            message === "Credential route package document unusable",
+        )
+        .map(({ fields }) => fields.reason);
+    /** Answers every request with `bytes` of a body said to be `length` long. */
+    async function answering(
+      bytes: number,
+      length: number,
+      then: (socket: Socket) => void,
+    ): Promise<number> {
+      const server = createServer((request, response) => {
+        response.writeHead(200, {
+          "content-length": length,
+          "content-type": "application/json",
+        });
+        response.write(Buffer.alloc(bytes, " "), () => then(request.socket));
+      });
+      servers.push({
+        stop: () => {
+          server.closeAllConnections();
+          server.close();
+        },
+      });
+      await once(server.listen(0, "127.0.0.1"), "listening");
+      return (server.address() as AddressInfo).port;
+    }
+
+    test("one that is too large is refused for good, one that broke off is to be asked for again", async () => {
+      const large = MAX_PACKUMENT_BYTES + 1;
+      for (const [port, reason, code] of [
+        [
+          await answering(large, large, () => {}),
+          "too_large",
+          "package_not_checkable",
+        ],
+        [
+          await answering(10, 1_000, (socket) => socket.destroy()),
+          "cut_off",
+          "package_not_checked",
+        ],
+      ] as const) {
+        const { get, kept, logged } = proxy(port);
+        const response = await get("/left-pad");
+        expect(response.status).toBe(502);
+        await response.body?.cancel();
+        expect(kept).toEqual([[SESSION_KEY, code, "left-pad"]]);
+        expect(reasonsIn(logged)).toEqual([reason]);
+      }
+    });
+
+    test("one whose client left before its end is told to no agent", async () => {
+      let left = new AbortController();
+      let stay = 25;
+      const port = await answering(10, 1_000, () => {
+        setTimeout(() => left.abort(), stay);
+      });
+      const { get, kept, logged } = proxy(port);
+      // Nothing outside the proxy shows that it reads the document by now. One
+      // left before that is logged as another failure: the next stays longer.
+      const early = () =>
+        messages(logged).filter(
+          ({ message }) => message === "Credential route upstream failed",
+        ).length;
+      for (let tried = 1; reasonsIn(logged).length === 0; tried += 1) {
+        left = new AbortController();
+        await expect(
+          get("/npm", {}, { signal: left.signal }),
+        ).rejects.toMatchObject({ name: "AbortError" });
+        while (reasonsIn(logged).length === 0 && early() < tried) {
+          await Bun.sleep(5);
+        }
+        stay *= 2;
+      }
+      await Bun.sleep(50);
+      expect(reasonsIn(logged)).toEqual(["client_left"]);
+      expect(kept).toEqual([]);
+    });
   });
 
   const BUN = { "user-agent": "Bun/1.3.14" };

@@ -586,6 +586,7 @@ describe("who reads a DM through the person's own DM routes", () => {
           budget_short: true,
           refusal_reserve_cost_usd: "2.867200",
           budget_left_usd: "0.994000",
+          budget_line_percent: 100,
         },
       ]),
     ];
@@ -607,6 +608,7 @@ describe("who reads a DM through the person's own DM routes", () => {
         budget_short: true,
         refusal_reserve_cost_usd: sees ? "2.867200" : null,
         budget_left_usd: sees ? "0.994000" : null,
+        budget_line_percent: sees ? 100 : null,
       });
     }
   });

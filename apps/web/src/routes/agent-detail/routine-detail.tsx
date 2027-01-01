@@ -76,11 +76,16 @@ import { usePeopleNames } from "../../components/people-names.ts";
 import { ProposalAnswers } from "../../components/proposal-answers.tsx";
 import { PHONE_LINE, PHONE_ROW } from "../../components/stacked-cells.ts";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
+import { OutsideLink } from "../package-security-windows.tsx";
 import { AgentNotFound } from "./agent-not-found.tsx";
 import { PickChannels, watchedChannels } from "./routine-channels.tsx";
 import { RoutineEditDialog } from "./routine-form.tsx";
 import { RoutineHeld } from "./routine-held.tsx";
-import { runBlocked, runReasons } from "./routine-run-reasons.ts";
+import {
+  runBlocked,
+  runReasons,
+  underWayReason,
+} from "./routine-run-reasons.ts";
 import {
   KindBadge,
   labelOf,
@@ -1266,12 +1271,15 @@ function RunTable({
         </TableHeader>
         <TableBody>
           {runs.map((run) => {
-            const reason = labelOf(runReasons(kind), run.reason);
+            const underWay = run.update_under_way;
+            const reason =
+              underWayReason(underWay?.by) ??
+              labelOf(runReasons(kind), run.reason);
             const state = Object.hasOwn(RUN_STATE, run.state)
               ? RUN_STATE[run.state]
               : RUN_STATE_UNKNOWN;
             // A skip said whole in one line: the server's one row for the times it
-            // was down, and a look-around with nothing new to look at.
+            // was down, and one with nothing new to look at or to update.
             const whole =
               run.state === "skipped" &&
               (run.reason === "server_down" ||
@@ -1311,6 +1319,11 @@ function RunTable({
                       <Text variant="meta" className="whitespace-normal">
                         {t(reason)}
                       </Text>
+                    ) : null}
+                    {underWay?.pull_request ? (
+                      <OutsideLink href={underWay.pull_request.url}>
+                        PR #{underWay.pull_request.number}
+                      </OutsideLink>
                     ) : null}
                     {run.state === "failed" && made && made.count > 0 ? (
                       <Text variant="meta" className="whitespace-normal">

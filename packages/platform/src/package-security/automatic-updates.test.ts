@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { createPackageUpdates } from "./automatic-updates.ts";
 import type {
   DependabotPackage,
+  UpdateUnderWay,
   VulnerablePackage,
 } from "./ports/package-records.ts";
 import type { PackageSecurityStore } from "./ports/package-security-store.ts";
@@ -41,7 +42,7 @@ const alertOf = (name: string, over: Partial<DependabotPackage> = {}) => ({
 });
 const OPEN = { number: 7, url: "https://example.invalid/acme/app/pull/7" };
 
-const updates = (found: Found, underWay = false) =>
+const updates = (found: Found, underWay: UpdateUnderWay | null = null) =>
   createPackageUpdates({
     updateUnderWay: async () => underWay,
     automaticUpdates: async (...of) => {
@@ -60,11 +61,19 @@ test("tells what to update, and to leave the merge to a person", async () => {
   expect(words).not.toContain("did not fit");
 });
 
-test("has nothing to do without packages, or with an update under way", async () => {
+test("has nothing to do without packages, and says so apart from an update under way", async () => {
   for (const found of [null, NONE]) {
     expect(await updates(found)).toEqual({ block: "unchanged" });
   }
-  expect(await updates(FOUND, true)).toEqual({ block: "unchanged" });
+  const underWay = {
+    by: "pull_request" as const,
+    sessionId: crypto.randomUUID(),
+    pullRequest: OPEN,
+  };
+  expect(await updates(FOUND, underWay)).toEqual({
+    block: "unchanged",
+    underWay,
+  });
 });
 
 test("starts nothing from what Dependabot found before its latest read failed, and still leaves its open pull requests alone", async () => {
@@ -113,11 +122,16 @@ test("tells what Dependabot found only where that was included", async () => {
 });
 
 test.each([true, false])(
-  "leaves out what Dependabot has a pull request open for, included or not (%s)",
+  "leaves out what Dependabot has a pull request open for, which is named only where its alerts are included (%s)",
   async (includesAlerts) => {
     const alerts = [alertOf("lib", { pullRequest: OPEN })];
     expect(await updates({ ...FOUND, alerts, includesAlerts })).toEqual({
       block: "unchanged",
+      underWay: {
+        by: "pull_request",
+        sessionId: null,
+        pullRequest: includesAlerts ? OPEN : null,
+      },
     });
     const told = await updates({
       ...FOUND,

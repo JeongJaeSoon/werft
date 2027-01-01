@@ -5,10 +5,22 @@ import type {
 import {
   BUDGET_ACCOUNT_EVENT_MESSAGES,
   BUDGET_SHORT_EVENT_MESSAGES,
+  budgetLineOf,
 } from "@werft-ai/contracts";
 import type { ReactNode } from "react";
 import { OPERATIONS_MESSAGES } from "../components/index.ts";
 import { useBlockText } from "./text.ts";
+
+const RESERVE_WORDS = {
+  asked: "session.event.error.budgetReserveAsked",
+  ownWork: "session.event.error.budgetReserveOwnWork",
+  unknown: "session.event.error.budgetReserve",
+} as const;
+const RESERVE_ASK_WORDS = {
+  asked: "session.usage.budgetReserveAskedAsk",
+  ownWork: "session.usage.budgetReserveOwnWorkAsk",
+  unknown: "session.usage.budgetReserveAsk",
+} as const;
 
 /**
  * The session's own limit, as its usage reads it, else the budget account
@@ -33,6 +45,7 @@ export function BudgetExceeded({
   const owner = refused?.budget_owner;
   const reserve = refused?.budget_reserve_cost_usd;
   const left = refused?.budget_left_usd;
+  const percent = refused?.budget_line_percent;
   const { usd } = OPERATIONS_MESSAGES[locale].format;
   const held = refused?.budget_held === true;
   // An older API answers the cost alone, without budget_short.
@@ -59,10 +72,14 @@ export function BudgetExceeded({
         ? t("session.event.error.budgetHeld")
         : short && reserve !== undefined && left !== undefined
           ? t(
-              setsBudget
-                ? "session.event.error.budgetReserve"
-                : "session.usage.budgetReserveAsk",
-              { cost: usd(reserve), left: usd(left) },
+              (setsBudget ? RESERVE_WORDS : RESERVE_ASK_WORDS)[
+                budgetLineOf(percent)
+              ],
+              {
+                cost: usd(reserve),
+                left: usd(left),
+                ...(percent !== undefined && { percent }),
+              },
             )
           : words !== undefined
             ? date !== undefined

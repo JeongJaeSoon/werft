@@ -16,6 +16,10 @@ export interface ToldErrorStore {
     told: readonly ToldError[],
     reached?: readonly string[],
   ): Promise<boolean>;
-  /** Those of the attempt's last `sinceMs`, the newest last. */
-  ofAttempt(attemptId: string, sinceMs: number): Promise<ToldError[]>;
+  /** The newest `max` of the attempt's last `sinceMs`, the newest last. */
+  ofAttempt(
+    attemptId: string,
+    sinceMs: number,
+    max?: number,
+  ): Promise<ToldError[]>;
 }

@@ -173,7 +173,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   person_routine_runs: "state reason",
   person_routines:
     "agent_kind +name +instructions asked_on came_of schedule time_zone state paused_reason",
-  routine_runs: "state reason notice_ts marks unread_targets place_reads",
+  routine_runs:
+    "state reason notice_ts marks unread_targets place_reads update_under_way",
   routines:
     "+name +instructions schedule time_zone channel_id thread_ts state paused_reason kind sources instructions_by_kind found_by_search updates_repository_id told_updates",
 

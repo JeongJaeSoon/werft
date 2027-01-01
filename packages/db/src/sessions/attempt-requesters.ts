@@ -1286,9 +1286,9 @@ async function anyOutside(
   const workspaceId = (counted[0] ?? began)?.workspaceId ?? null;
   // Whoever is known by what was kept goes first: the rest are read for.
   const read: (() => Promise<boolean>)[] = [];
-  const firstOf = began === undefined ? [] : [began.id];
-  const voices = await voicesOf(db, counted, as === "for_memory", firstOf);
-  for (const voice of voices) {
+  const memory = as === "for_memory";
+  const first = began === undefined ? [] : [began.id];
+  for (const voice of await voicesOf(db, counted, memory, first)) {
     if (voice.by === "asker") {
       if (outside(voice.turn.kind)) return true;
     } else if (voice.by === "answerer") {
