@@ -34,7 +34,7 @@ import {
   useCursorPage,
   useListFrom,
 } from "../components/list-pages.tsx";
-import { LoadFailure } from "../components/load-failure.tsx";
+import { failedRead, LoadFailure } from "../components/load-failure.tsx";
 import { LockedNote } from "../components/locked-note.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { useSentPress } from "../components/sent-press.ts";
@@ -273,11 +273,11 @@ export function AuditLogScreen() {
   const days = useMe()?.workspace?.settings.audit_retention_days;
   const copyId = useId();
   const withheld = useWithheldReason("installation.settings.manage");
-  // Failed or not answered yet, the page only says nothing of the copy.
-  const config = useQuery({
+  const settings = useQuery({
     ...installationConfigQuery(client),
     enabled: withheld === undefined,
-  }).data;
+  });
+  const config = settings.data;
   const exporting = config?.audit_export;
   if (!reads && !manages) return <StatusScreen kind="not-found" />;
   return (
@@ -319,6 +319,16 @@ export function AuditLogScreen() {
                 />
               ) : config && exporting ? (
                 <LimitRow name="auditExport" config={config} />
+              ) : failedRead(settings) ? (
+                <SettingRow
+                  title={t("limits.auditExport.title")}
+                  meta={
+                    <LoadFailure
+                      error={settings.error}
+                      onRetry={() => void settings.refetch()}
+                    />
+                  }
+                />
               ) : null}
             </>
           }

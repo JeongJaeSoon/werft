@@ -498,6 +498,26 @@ describe("설정 › 감사 기록", () => {
     },
   );
 
+  test("사본 설정을 읽지 못하면 그 줄이 그렇게 말하고, 다시 시도하면 설정이 나온다", async () => {
+    const read = withExport(auditExport("off"));
+    let failing = true;
+    renderAt(PAGE, {
+      ...read,
+      "GET /v1/installation-config": () =>
+        failing
+          ? apiError(503, "DEPENDENCY_UNAVAILABLE", "down", true)
+          : read["GET /v1/installation-config"](),
+    });
+    const retry = async () =>
+      within(await copyRow()).findByRole("button", { name: "다시 시도" });
+    const button = await retry();
+    failing = false;
+    await (await setupUser()).click(button);
+    await waitFor(async () =>
+      expect(within(await copyRow()).queryAllByRole("switch").length).toBe(1),
+    );
+  });
+
   test("[보안] 읽기가 거부된 다른 오너는 보존 기간을 읽기만 하고, 기록은 보지 못한다", async () => {
     const { api } = renderAt(PAGE, {
       ...routes(() => page([row({})])),
