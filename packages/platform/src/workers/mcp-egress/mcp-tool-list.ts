@@ -1,4 +1,5 @@
 import { type AgentId, mcpPartUrl } from "@werft-ai/contracts";
+import { usedConnectionMark } from "../../access-control/index.ts";
 import {
   seenMcpTools,
   WORKSPACE_MCP_WORKSPACE,
@@ -9,7 +10,6 @@ import type {
   WorkspaceMcpEgressStore,
   WorkspaceMcpSessionState,
 } from "../ports/workspace-mcp-egress.ts";
-import { usedConnectionMark } from "./mcp-connection.ts";
 
 /** What the egress proxy saw a workspace server list to a session. */
 export type McpToolListReport = {

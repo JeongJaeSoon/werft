@@ -269,7 +269,7 @@ kubectl -n werft get deploy -o wide
 kubectl -n werft get deploy werft-scheduler -o jsonpath='{range .spec.template.spec.containers[?(@.name=="scheduler")].env[*]}{.name}={.value}{"\n"}{end}' | grep -E '^WORKER_IMAGES?='
 ```
 
-The server images in the `IMAGES` column must be those of the release you upgraded to, and `WORKER_IMAGE` or `WORKER_IMAGES` must contain the worker image of that release. Read the digests of the published images from the [release manifest](/run-server/self-hosting/reference/packages#릴리스-manifest-읽기). If you chose it before you confirmed this, confirm it and then send a message to the session again. The session goes on.
+The server images in the `IMAGES` column must be those of the release you upgraded to, and `WORKER_IMAGE` or `WORKER_IMAGES` must contain the worker image of that release. Read the digests of the published images from the [release manifest](/run-server/self-hosting/reference/packages#릴리스-manifest-읽기). If you chose it before you confirmed this, wait until you see the pending reply end in failure, then send the message again. A message sent before that can fail along with it. This can take a few minutes even after you have confirmed the new release.
 
 ### Release that saves only the settings you changed [#바꾼-설정만-저장하는-릴리스]
 

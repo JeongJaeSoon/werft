@@ -157,6 +157,7 @@ import {
   tellWaitEnded,
 } from "./sessions/session-endings.ts";
 import { createPostgresSessionFleet as createSessionFleetWith } from "./sessions/session-fleet.ts";
+import { createPostgresSessionOutcomes as createSessionOutcomesWith } from "./sessions/session-outcomes.ts";
 import type { SignalTelling } from "./sessions/signal-windows.ts";
 import { sessionStatusReads as sessionStatusReadsWith } from "./sessions/status-reads.ts";
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
@@ -193,6 +194,7 @@ import { askedLanguageLine } from "./surface/asked-language.ts";
 import { slackAskerKind } from "./surface/asker-kind.ts";
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
 import { linkedOutsidePublicChannel } from "./surface/closed-slack-place.ts";
+import { markPullRequestTold } from "./surface/code-channel-stops.ts";
 import { endDepartedAsks } from "./surface/departed-asks.ts";
 import { detachingShareStore } from "./surface/detached-threads.ts";
 import {
@@ -296,9 +298,7 @@ export * from "./access-control/view-marks.ts";
 export * from "./access-control/workspace-settings.ts";
 export * from "./action/pull-requests.ts";
 export * from "./action/session-pushes.ts";
-export * from "./agents/agents.ts";
-export * from "./agents/release-mcp.ts";
-export * from "./agents/repository-configs.ts";
+export * from "./agents/exports.ts";
 export { applyDeletionRecords } from "./apply-deletion-records.ts";
 export {
   listSlotHoldingWorkerSessions,
@@ -1204,7 +1204,9 @@ export {
   type WaitWakesApplied,
 } from "./waits/index.ts";
 
-/** The task closes, on the activity and hand-off of a task's threads. */
+/** The outcomes, and the task closes, on the activity and hand-off of a task's threads. */
+export const createPostgresSessionOutcomes = (db: Database) =>
+  createSessionOutcomesWith(db, markPullRequestTold);
 export const createPostgresTaskCloses = (db: Database) =>
   createTaskClosesWith(db, slackSessionCloseParticipation);
 
@@ -1343,19 +1345,6 @@ export {
   credentialLifetimesSection,
   workspaceSettingsSection,
 } from "./access-control/setting-section.ts";
-export * from "./agents/agent-budget.ts";
-export * from "./agents/agent-emergency-stop.ts";
-export { createPostgresAutoModeAllowRuleStore } from "./agents/auto-mode-allow-rules.ts";
-export * from "./agents/channel-search.ts";
-export * from "./agents/dm-enabled.ts";
-export * from "./agents/public-web-read.ts";
-export { agentNameOf } from "./agents/release-agent-name.ts";
-export {
-  type ActiveAgentCard,
-  activeAgentCard,
-} from "./agents/session-agents-md.ts";
-export * from "./agents/web-search.ts";
-export * from "./agents/workspace-emergency-stop.ts";
 export { apiConnectionsSection } from "./extensions/api-connections/setting-section.ts";
 export { mcpServersSection } from "./extensions/mcp/setting-section.ts";
 export {
@@ -1382,7 +1371,6 @@ export {
 } from "./sessions/session-event-archives.ts";
 export * from "./sessions/session-events.ts";
 export { createPostgresSessionForks } from "./sessions/session-forks.ts";
-export * from "./sessions/session-outcomes.ts";
 export { sessionStatesOf } from "./sessions/session-state-sql.ts";
 export * from "./sessions/session-titles.ts";
 export {

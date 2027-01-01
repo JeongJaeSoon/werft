@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
 import { discover } from "../.github/scripts/test-files.ts";
+import { generateApi, generatedFrom } from "./generate-api.ts";
 import {
   defaultJobs,
   runAll,
@@ -247,7 +248,7 @@ export function testRun(
 export function planFor(mode: "typecheck" | "test", files: string[]): Plan {
   return plan(
     mode,
-    files,
+    [...files, ...generatedFrom(files)],
     workspaces(root),
     typecheckTargets(root),
     () => discover(root, ["tests", "packages", "apps"]),
@@ -304,6 +305,7 @@ async function main(args: string[]) {
     console.log(picked.message);
     return 0;
   }
+  generateApi();
   if (picked.run === "typecheck") {
     console.log(picked.label);
     const targets = shardOf(picked.targets, shard) ?? [];

@@ -21,9 +21,9 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createPostgresGitHubGateStore } from "./github/github-settings.ts";
+import { createPostgresSessionOutcomes } from "./index.ts";
 import * as schema from "./schema.ts";
 import { outcomeRefreshQuotas, sessionOutcomes, sessions } from "./schema.ts";
-import { createPostgresSessionOutcomes } from "./sessions/session-outcomes.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 

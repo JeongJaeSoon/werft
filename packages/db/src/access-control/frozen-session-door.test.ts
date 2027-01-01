@@ -22,10 +22,10 @@ import { createPostgresPullRequests } from "../action/pull-requests.ts";
 import {
   createPostgresSessionCleanupAdmin,
   createPostgresSessionControl,
+  createPostgresSessionOutcomes,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { createPostgresSessionOutcomes } from "../sessions/session-outcomes.ts";
 import { insertDecisionModel } from "../testing/decision-model.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { allowFor } from "../testing/member-manage-allow.ts";

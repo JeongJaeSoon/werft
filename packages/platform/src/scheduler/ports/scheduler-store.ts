@@ -264,6 +264,8 @@ export type StoredLaunchIntent = Omit<
 export type ActiveExecution = Omit<StoredLaunchIntent, "operationId"> & {
   backend: ExecutionBackendKind;
   operationId: string | null;
+  /** What its stored plan says: where its resource may be (`ResourceRef`). */
+  docker: boolean;
   /**
    * `terminated` is the kill outbox: a terminate command or the lease-expiry
    * reconciler asked for this generation to go, and the pass tears it down

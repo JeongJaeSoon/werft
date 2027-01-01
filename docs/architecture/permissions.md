@@ -452,8 +452,10 @@ DB의 표와 열 이름은 역할의 이름이 바뀌기 전의 것이 남아 �
 
 | 무엇 | 정하는 코드 |
 | --- | --- |
-| MCP 연결의 차례 | `account-choice.ts`. 누가 보는지는 `session-mcp-audience.ts`, 다시 로그인할 때는 `mcp-egress/mcp-connection.ts` |
-| 연결을 쓰지 않는 자리와 부탁한 사람 | `session-tools-gate.ts`, `attempt-requesters.ts` |
+| MCP 연결의 차례와 자리·시킨 길마다 빼는 연결 | `access-control/use/mcp-connection-rules.ts`의 표. 누가 보는지는 `session-mcp-audience.ts`가 읽는다 |
+| MCP 연결 하나를 고르고 열고 기록하는 일 | `access-control/use/mcp-connection.ts`. 로그인 값을 받는 곳은 여기뿐이다 |
+| 채널에서 본인에게 묻기 | `access-control/use/own-account-ask.ts` |
+| 연결을 쓰지 않는 자리와 부탁한 사람 | `session-tools-gate.ts`, `access-control/attempt-requesters.ts` |
 | 도구의 허용과 차단 | `mcp-tool-decision.ts` |
 | 읽고 적는 기억 | `memory-folders.ts`, 자리는 `memory-audience.ts`([기억의 폴더](#기억의-폴더)) |
 | Werft에서 보는 사람 | `session-shares.ts`([대화와 세션을 누가 보나](view-permissions.md)) |

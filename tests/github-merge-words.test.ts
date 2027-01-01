@@ -76,14 +76,20 @@ describe("merging a pull request", () => {
   });
 
   test.each([
-    ["ko", agentGitHubKo, githubKo, "누가 연 PR이든", "이 세션 동안 허용"],
-    ["en", agentGitHubEn, githubEn, "whoever opened it", "Allow for session"],
+    ["ko", agentGitHubKo, githubKo, "누가 연 PR이든", "이 세션 동안 모두 허용"],
+    [
+      "en",
+      agentGitHubEn,
+      githubEn,
+      "whoever opened it",
+      "Always allow in this session",
+    ],
     [
       "ja",
       agentGitHubJa,
       githubJa,
       "誰が開いた PR でも",
-      "このセッション中は許可",
+      "このセッション中はすべて許可",
     ],
   ] as const)(
     "the GitHub page names the switch as both screens do, and says what it does (%s)",

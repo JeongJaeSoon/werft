@@ -61,6 +61,8 @@ export type GitHubPackageFetchRecord = {
     package: string | null;
     version: string | null;
     reason_code: GitHubPackagesRefusal | null;
+    /** On another receipt too when the proxy asked about the fetch again. */
+    exchange_id?: string;
   };
 };
 

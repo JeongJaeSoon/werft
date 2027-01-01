@@ -1,3 +1,4 @@
+import { ownAccountAllowed } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -28,7 +29,7 @@ export async function serversAllowedInThread(
   );
   return new Set(
     rows
-      .filter(({ chosen }) => chosen === "allow" || chosen === "review")
+      .filter(({ chosen }) => ownAccountAllowed(chosen))
       .map(({ serverId }) => serverId),
   );
 }

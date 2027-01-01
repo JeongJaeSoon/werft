@@ -92,11 +92,12 @@ afterEach(async () => {
   await client.close();
 });
 
-const ask = (body: unknown) =>
+const ask = (body: unknown, headers: Record<string, string> = {}) =>
   authorize(
     new Request(`http://authorizer.invalid${EGRESS_AUTHORIZER_PATH}`, {
       method: "POST",
       headers: {
+        ...headers,
         "content-type": "application/json",
         authorization: `Bearer ${BEARER}`,
       },
@@ -142,6 +143,26 @@ describe("GitHub Packages through the egress authorizer", () => {
       path: "/left-pad",
     });
     expect((await plain.json()).upstream.headers).toEqual([]);
+  });
+
+  test("the receipt keeps the id the proxy asked under, and none when it sent none", async () => {
+    const claim = await claimed(db, gateway);
+    const exchangeId = crypto.randomUUID();
+    for (const headers of [{ "x-werft-exchange-id": exchangeId }, undefined]) {
+      await ask(
+        {
+          token: claim.packages?.access.token ?? "",
+          purpose: "packages",
+          registry: "github-npm",
+          path: "/@acme%2fui",
+        },
+        headers,
+      );
+    }
+    expect(recorded.map(({ result }) => result.exchange_id)).toEqual([
+      exchangeId,
+      undefined,
+    ]);
   });
 
   test("a package outside the allowlist is refused with its receipt", async () => {

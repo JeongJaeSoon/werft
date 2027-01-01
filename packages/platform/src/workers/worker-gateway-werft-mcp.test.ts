@@ -3,6 +3,7 @@ import {
   bootstrapClaimResponseSchema,
   WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
+import { createMcpConnections } from "../access-control/index.ts";
 import { verifyBuiltinMcpGrant } from "../action/github/github-mcp-server.ts";
 import {
   type SessionWorkspaceMcp,
@@ -310,8 +311,11 @@ describe("the built-in werft server's egress route", () => {
       {
         workspaceMcp: {
           store: workspaceStore,
-          tools: openTools,
-          credentialFor: async () => null,
+          connections: createMcpConnections({
+            facts: workspaceStore,
+            tools: openTools,
+            credentialFor: async () => null,
+          }),
         },
         ...(withKey
           ? { werftMcp: { grantKey: async () => KEY, tools: [] } }

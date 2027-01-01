@@ -14,11 +14,13 @@ import {
   type SessionOutcomeCheckError,
 } from "@werft-ai/contracts";
 import type { ClaimedOutcome, SessionOutcomeStore } from "@werft-ai/platform";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, ne, type SQL, sql } from "drizzle-orm";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import type { Database } from "../queries.ts";
 import { outcomeRefreshQuotas, sessionOutcomes, sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { queueAchievementJudgment } from "./achievement-judgments.ts";
+import { isPullRequestRow, UNREAD_PULL_REQUEST } from "./pull-request-rows.ts";
 
 // A unit's hourly budget is this share of its rate limit.
 const BUDGET_SHARE = 0.2;
@@ -26,7 +28,7 @@ const BUDGET_UNKNOWN = 1000;
 
 // Due for a read: never answered, or answered longer ago than the state's
 // interval. A merged one, and one closed over 30 days ago, are not read again.
-const due = sql`${sessionOutcomes.type} = 'github_pull_request'
+const due = sql`${isPullRequestRow(sessionOutcomes.type)}
   AND ${sessionOutcomes.state} <> 'merged'
   AND (${sessionOutcomes.leaseExpiresAt} IS NULL OR ${sessionOutcomes.leaseExpiresAt} < now())
   AND (
@@ -168,8 +170,76 @@ async function spendQuota(
     .where(eq(outcomeRefreshQuotas.quotaKey, quotaKey));
 }
 
+/** Has what tells a session's pull requests in Slack take `url` as told. */
+type PullRequestKnown = (
+  tx: Database,
+  pullRequest: { sessionId: string; url: string },
+) => Promise<void>;
+
+/**
+ * Makes the pull request one like any other, with the state its first read
+ * said. That it was merged or closed is no news: no judgment is queued, no
+ * channel is told, and the rule that closes a task passes it by.
+ */
+async function firstRead(
+  tx: Database,
+  held: SQL | undefined,
+  read: PgUpdateSetSource<typeof sessionOutcomes> &
+    Pick<Row, "state" | "mergedAt" | "closedAt">,
+  metadata: object,
+  known: PullRequestKnown,
+): Promise<boolean> {
+  const [found] = await tx
+    .select({ sessionId: sessionOutcomes.sessionId })
+    .from(sessionOutcomes)
+    .where(held);
+  if (!found) return false;
+  // The lock a save of the same pull request takes first.
+  await tx
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(eq(sessions.id, found.sessionId))
+    .for("update");
+  const [row] = await tx
+    .select()
+    .from(sessionOutcomes)
+    .where(held)
+    .for("update");
+  if (!row) return false;
+  const [saved] = await tx
+    .select({ id: sessionOutcomes.id })
+    .from(sessionOutcomes)
+    .where(
+      and(
+        eq(sessionOutcomes.sessionId, row.sessionId),
+        eq(sessionOutcomes.type, "github_pull_request"),
+        eq(sessionOutcomes.url, row.url),
+      ),
+    );
+  if (saved) {
+    await tx.delete(sessionOutcomes).where(eq(sessionOutcomes.id, row.id));
+    return true;
+  }
+  await tx
+    .update(sessionOutcomes)
+    .set({
+      ...read,
+      type: "github_pull_request",
+      stateChangedAt: read.mergedAt ?? read.closedAt ?? row.stateChangedAt,
+      metadata: {
+        ...row.metadata,
+        ...metadata,
+        ...(read.state === "open" ? {} : { settled_before_read: true }),
+      },
+    })
+    .where(eq(sessionOutcomes.id, row.id));
+  await known(tx, row);
+  return true;
+}
+
 export function createPostgresSessionOutcomes(
   db: Database,
+  known: PullRequestKnown,
 ): SessionOutcomeStore {
   async function owned(ownerId: string, sessionId: string): Promise<boolean> {
     const [row] = await db
@@ -220,7 +290,7 @@ export function createPostgresSessionOutcomes(
           const number = Number(row.externalId);
           // `due` claims pull requests only; a review is never read again.
           if (
-            row.type !== "github_pull_request" ||
+            row.type === "github_review" ||
             row.state === "submitted" ||
             row.repositoryId === null ||
             !Number.isSafeInteger(number)
@@ -276,31 +346,40 @@ export function createPostgresSessionOutcomes(
         return rows.length > 0;
       }
       const state: GitHubPullRequestOutcomeState = check.state;
+      const read = {
+        ...released,
+        state,
+        mergedAt: check.mergedAt,
+        closedAt: check.closedAt,
+        checkError: null,
+        stateCheckedAt: sql`now()`,
+        ...(check.fileChanges === null
+          ? {}
+          : {
+              filesAdded: check.fileChanges.added,
+              filesModified: check.fileChanges.modified,
+              filesRemoved: check.fileChanges.removed,
+            }),
+      };
+      const unread = and(held, eq(sessionOutcomes.type, UNREAD_PULL_REQUEST));
       return db.transaction(async (tx) => {
+        if (await firstRead(tx, unread, read, check.metadata, known)) {
+          return true;
+        }
         const [before] = await tx
           .select({ state: sessionOutcomes.state })
           .from(sessionOutcomes)
           .where(held)
           .for("update");
         if (!before) return false;
+        // One settled before its first read is like any other once it moves.
+        const metadata = sql`${sessionOutcomes.metadata}${before.state === state ? sql`` : sql` - 'settled_before_read'`}`;
         await tx
           .update(sessionOutcomes)
           .set({
-            ...released,
-            state,
+            ...read,
             stateChangedAt: sql`CASE WHEN ${sessionOutcomes.state} = ${state} THEN ${sessionOutcomes.stateChangedAt} ELSE now() END`,
-            mergedAt: check.mergedAt,
-            closedAt: check.closedAt,
-            checkError: null,
-            stateCheckedAt: sql`now()`,
-            metadata: sql`${sessionOutcomes.metadata} || ${JSON.stringify(check.metadata)}::jsonb`,
-            ...(check.fileChanges === null
-              ? {}
-              : {
-                  filesAdded: check.fileChanges.added,
-                  filesModified: check.fileChanges.modified,
-                  filesRemoved: check.fileChanges.removed,
-                }),
+            metadata: sql`${metadata} || ${JSON.stringify(check.metadata)}::jsonb`,
           })
           .where(held);
         // A pull request merged or closed is changed evidence.
@@ -363,6 +442,7 @@ export function createPostgresSessionOutcomes(
           and(
             eq(sessionOutcomes.ownerId, ownerId),
             eq(sessionOutcomes.sessionId, sessionId),
+            ne(sessionOutcomes.type, UNREAD_PULL_REQUEST),
           ),
         )
         .orderBy(asc(sessionOutcomes.createdAt), asc(sessionOutcomes.id));

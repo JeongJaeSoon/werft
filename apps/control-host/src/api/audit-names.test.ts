@@ -49,6 +49,8 @@ const people = {
 };
 type Person = keyof typeof people;
 const key = { ofMember: randomUUID() };
+/** What a key of the agent was refused. */
+const refusal = randomUUID();
 const receipt = {
   call: randomUUID(),
   routine: randomUUID(),
@@ -459,6 +461,20 @@ beforeAll(async () => {
       result: { ...result, outcome: "no_way" },
     })),
   ]);
+  await db.insert(schema.authzDecisions).values({
+    id: refusal,
+    ownerId: WORKSPACE,
+    principalKind: "api_key",
+    principalId: randomUUID(),
+    agentId: AGENT,
+    surface: { kind: "api" },
+    action: "session.submit",
+    resourceKind: "session",
+    outcome: "deny",
+    reasonCode: "agent_ceiling",
+    policyVersion: "m17",
+    requestId: randomUUID(),
+  });
   const authorization = createAuthorizationPolicy({
     identity: createDatabaseIdentityReader(db),
     agents: createDatabaseAgentAuthority(db),
@@ -557,6 +573,49 @@ test.each([
         routine.name !== null,
       );
     }
+  },
+);
+
+test.each([
+  ["admin", true],
+  ["inside", true],
+  ["outside", false],
+] as const)(
+  "the agent that acted is %s's to know as the agent is, in the list, the export, the filter and the count",
+  async (who, told) => {
+    const log = (query: string, accept?: string) =>
+      read(who, `/v1/audit/events${query}`, accept);
+    const listOf = async (query: string) =>
+      listAuditEventsResponseSchema.parse(await (await log(query)).json())
+        .items;
+    const exportOf = async (query: string) =>
+      (await (await log(query, AUDIT_EXPORT_MEDIA_TYPE)).text())
+        .trimEnd()
+        .split("\n")
+        .map((line) => JSON.parse(line))
+        .filter((line) => line.kind !== "end") as AuditEvent[];
+    const acted = [refusal, receipt.call].sort();
+    for (const rows of [await listOf("?limit=100"), await exportOf("")]) {
+      for (const id of acted) {
+        const actor = rows.find((row) => row.id === id)?.actor;
+        expect(actor?.agent_id).toBe(told ? AGENT : null);
+        expect(actor?.agent_hidden).toBe(told ? undefined : true);
+      }
+      // A row no agent acted in is not marked.
+      expect(
+        rows.find((row) => row.id === receipt.revoked)?.actor,
+      ).not.toHaveProperty("agent_hidden");
+      expect(JSON.stringify(rows).includes(AGENT)).toBe(told);
+    }
+    const asked = `?agent_id=${AGENT}`;
+    for (const rows of [await listOf(asked), await exportOf(asked)]) {
+      expect(rows.map(({ id }) => id).sort()).toEqual(told ? acted : []);
+    }
+    const counted = async (agentId: string) =>
+      (await read(who, `/v1/audit/events/counts?agent_id=${agentId}`)).json();
+    const found = await counted(AGENT);
+    expect(found.total.count).toBe(told ? acted.length : 0);
+    if (!told) expect(found).toEqual(await counted(randomUUID()));
   },
 );
 

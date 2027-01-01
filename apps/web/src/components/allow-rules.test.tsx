@@ -328,7 +328,7 @@ describe("에이전트 화면의 허용 규칙", () => {
         ).toContain(name);
         // Longer than a screen, it scrolls in its window.
         expect(dialog.className).toContain("overflow-y-auto");
-        expect(dialog.className).toContain("max-h-[calc(100dvh-2rem)]");
+        expect(dialog.className).toContain("max-h-[calc(100dvh-");
         await user.click(
           within(dialog).getByRole("button", { name: /^(닫기|취소)$/ }),
         );

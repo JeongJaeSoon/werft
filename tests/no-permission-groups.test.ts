@@ -42,7 +42,6 @@ const files = () =>
       "--exclude-standard",
       "*.md",
       "*.mdx",
-      "docs/openapi.json",
       "apps/web/src/*.ts",
       "apps/web/src/*.tsx",
       "packages/contracts/src/*.ts",
@@ -51,6 +50,7 @@ const files = () =>
     { cwd: root, encoding: "utf8" },
   )
     .split("\n")
+    .concat("docs/openapi.json") // Git does not hold it.
     .filter((path) => path && !/\.test\.tsx?$/.test(path));
 
 describe("a role has its permissions itself", () => {

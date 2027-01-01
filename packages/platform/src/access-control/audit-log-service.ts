@@ -54,6 +54,8 @@ const masked = (page: AuditLogPage): AuditLogPage => ({
   })),
 });
 
+const NO_AGENT = "00000000-0000-0000-0000-000000000000";
+
 const capped = (rows: number) => ({
   count: Math.min(rows, AUDIT_COUNT_CAP),
   more: rows > AUDIT_COUNT_CAP,
@@ -72,9 +74,22 @@ export function createAuditLogService(deps: {
       kind: "workspace",
       id: caller.ownerId,
     });
+  // A filter by an agent the caller is not told of finds what one by no agent
+  // finds: nothing.
+  const toldOf = async <Filter extends AuditLogFilter>(
+    caller: Caller,
+    filter: Filter,
+  ): Promise<Filter> => {
+    if (filter.agent_id === undefined) return filter;
+    const [agent] = await targetNames(caller, [
+      { kind: "agent", id: filter.agent_id },
+    ]);
+    return agent?.hidden ? { ...filter, agent_id: NO_AGENT } : filter;
+  };
   // `audit_log.read` opens the rows, not the names in them: each target, and
   // the routine a call's row names beside it, is named only to a caller who
-  // sees that name elsewhere. Why a key was revoked goes with its name, and
+  // sees that name elsewhere, and the agent that acted only to one who is told
+  // of it. Why a key was revoked goes with its name, and
   // the package a session was refused with the session.
   const pageFor = async (
     caller: Caller,
@@ -82,7 +97,12 @@ export function createAuditLogService(deps: {
     cursor: string | undefined,
     limit: number,
   ): Promise<AuditLogPage> => {
-    const page = await reader.page(caller.ownerId, filter, cursor, limit);
+    const page = await reader.page(
+      caller.ownerId,
+      await toldOf(caller, filter),
+      cursor,
+      limit,
+    );
     const { items } = page;
     const names = await targetNames(caller, [
       ...items.map((item) => item.target),
@@ -90,6 +110,7 @@ export function createAuditLogService(deps: {
         kind: "routine",
         id: routine?.id ?? null,
       })),
+      ...items.map(({ actor }) => ({ kind: "agent", id: actor.agent_id })),
     ]);
     const shown = (id: string | null, at: number) => ({
       id: names[at]?.hidden ? null : id,
@@ -99,6 +120,9 @@ export function createAuditLogService(deps: {
       ...page,
       items: items.map(({ package: refused, ...item }, at) => ({
         ...item,
+        ...(names[2 * items.length + at]?.hidden && {
+          actor: { ...item.actor, agent_id: null, agent_hidden: true as const },
+        }),
         target: { ...item.target, ...shown(item.target.id, at) },
         ...(refused && names[at]?.seen && { package: refused }),
         ...(item.routine && {
@@ -108,6 +132,12 @@ export function createAuditLogService(deps: {
           names[at]?.hidden && {
             key_revocation: { name: null, reason: null },
           }),
+        ...(item.cause && {
+          cause: {
+            ...item.cause,
+            name: maskSecretShapes(item.cause.name ?? "") || null,
+          },
+        }),
         ...(item.token_revocation && {
           token_revocation: {
             ...item.token_revocation,
@@ -137,7 +167,7 @@ export function createAuditLogService(deps: {
       // One past the cap tells "more" from exactly the cap.
       const rows = await reader.count(
         caller.ownerId,
-        query,
+        await toldOf(caller, query),
         AUDIT_COUNT_CAP + 1,
       );
       return {

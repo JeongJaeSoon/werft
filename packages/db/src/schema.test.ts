@@ -100,6 +100,7 @@ describe("database schema", () => {
       "agent_github_settings",
       "agent_handoffs",
       "agent_identities",
+      "agent_mcp_server_settings",
       "agent_pushed_branches",
       "agent_releases",
       "agent_routine_digests",

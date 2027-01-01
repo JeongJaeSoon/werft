@@ -253,9 +253,11 @@ export function createPostgresRoutineDigestStore(
             answer.text AS answer, ${refused} AS refused,
             rr.continued_at IS NOT NULL AS continued,
             (SELECT coalesce(json_agg(json_build_object(
-                'number', p.number, 'url', p.url) ORDER BY p.created_at), '[]')
-              FROM pull_requests p
-              WHERE p.session_id = rr.session_id AND p.number IS NOT NULL
+                'number', p.external_id::int, 'url', p.url)
+                ORDER BY p.created_at), '[]')
+              FROM session_outcomes p
+              WHERE p.session_id = rr.session_id AND p.external_id IS NOT NULL
+                AND p.type = 'github_pull_request'
                 AND p.created_at >= rr.created_at
                 AND p.created_at <= coalesce(rr.ended_at, now()))
               AS pull_requests

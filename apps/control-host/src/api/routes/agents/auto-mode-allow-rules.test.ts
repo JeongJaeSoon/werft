@@ -169,6 +169,37 @@ describe("auto mode's allow rules", () => {
     },
   );
 
+  describe("a broken body", () => {
+    // Not JSON, then JSON of another shape, to all four routes that take one.
+    const statuses = async (service: Partial<AutoModeAllowRuleService>) => {
+      const served = app(service);
+      const seen: number[] = [];
+      for (const { path } of PLACES) {
+        for (const [method, at] of [
+          ["POST", path],
+          ["PATCH", `${path}/${RULE_ID}`],
+        ] as const) {
+          for (const body of ["{", JSON.stringify({ text: 1 })]) {
+            const request = { ...sent(method), body };
+            seen.push((await served.request(at, request)).status);
+          }
+        }
+      }
+      return [seen.length, [...new Set(seen)]];
+    };
+
+    test("is 403 from a person who may not write here", async () => {
+      const refuse = async () => {
+        throw new SessionServiceError("FORBIDDEN", "refused");
+      };
+      expect(await statuses({ add: refuse, edit: refuse })).toEqual([8, [403]]);
+    });
+
+    test("is 400 from a person who may", async () => {
+      expect(await statuses(saving().service)).toEqual([8, [400]]);
+    });
+  });
+
   test("the service's refusals keep their status", async () => {
     const seen: number[][] = [];
     for (const code of ["FORBIDDEN", "NOT_FOUND"] as const) {

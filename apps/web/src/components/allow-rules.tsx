@@ -247,7 +247,7 @@ export function AllowRules({
       {reading ? (
         <Dialog open onOpenChange={(open) => !open && setReading(null)}>
           <DialogContent
-            className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+            className="max-h-[calc(100dvh-var(--werft-space-8))] overflow-y-auto"
             onCloseAutoFocus={focusBack(opener)}
           >
             <DialogHeader>

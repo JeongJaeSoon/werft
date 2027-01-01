@@ -242,8 +242,10 @@ Pod has the worker labels too, and stays behind in a namespace workers left.
 
 {{/*
 Where the isolation check runs and what it dials, as JSON: {"namespace",
-"proxy": <host>:<port>, "closed": [<what>=<host>:<port>, ...], "handoff"}.
-The hosts are the kubelet's Service variables, filled when a Pod starts. In a
+"proxy": <host>:<port>, "closed": [<what>=<host>:<port>, ...], "handoff",
+"services": [<what>=<Service>:<port>, ...]}. The last are what a docker
+session's Pod must not reach, by the names the scheduler looks up for its
+Docker check. The hosts are the kubelet's Service variables, filled when a Pod starts. In a
 worker namespace of its own the kubelet gives that Pod none of the release's
 Services, so "handoff" is true: the isolation-check-targets hook, a Pod in the
 release namespace, is given these same variables and hands the addresses over
@@ -261,6 +263,8 @@ render all take one way.
 {{- end }}
 {{- $proxy := "" }}
 {{- $closed := list }}
+{{- /* Docker sessions never reach the internal port directly, whatever allowDirectGateway opens to workers. */}}
+{{- $services := list (printf "internal=%s:3200" (include "ap.apiInternalHost" .)) }}
 {{- range $targets }}
 {{- $service := index . 1 }}
 {{- $host := printf "$(%s_SERVICE_HOST)" ($service | upper | replace "-" "_") }}
@@ -269,9 +273,10 @@ render all take one way.
 {{- $proxy = $address }}
 {{- else }}
 {{- $closed = append $closed (printf "%s=%s" (index . 0) $address) }}
+{{- $services = append $services (printf "%s=%s:%v" (index . 0) $service (index . 2)) }}
 {{- end }}
 {{- end }}
-{{- dict "namespace" $namespace "proxy" $proxy "closed" $closed "handoff" (ne $namespace $release) | toJson }}
+{{- dict "namespace" $namespace "proxy" $proxy "closed" $closed "handoff" (ne $namespace $release) "services" (uniq $services) | toJson }}
 {{- end -}}
 
 {{/*
@@ -729,6 +734,7 @@ the api offer a level no worker runs under.
   "EXECUTION_K8S_DOCKER_NAMESPACE" "set worker.vm.docker"
   "EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE" "leave it out: the chart carries it while docker sessions leave a namespace"
   "EXECUTION_K8S_DOCKER_POLICY_DIGEST" "leave it out: the chart hashes the docker rules it draws"
+  "EXECUTION_K8S_DOCKER_GATE_TARGETS" "leave it out: the chart names the Services the Docker check tries"
   "EXECUTION_K8S_ISOLATION_CHECK_JOB" "set isolationCheck.enabled"
 -}}
 {{- range $name := sortAlpha $names -}}

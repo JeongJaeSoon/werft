@@ -419,7 +419,7 @@ test("deleting a server or an agent takes the agent's tool blocks with it", asyn
   const blocks = async () =>
     (
       await client.query<{ agent_id: string; server_id: string }>(
-        "SELECT agent_id, server_id FROM agent_workspace_mcp_server_tools ORDER BY server_id",
+        "SELECT agent_id, server_id FROM agent_mcp_server_settings WHERE blocked_tools <> '{}' ORDER BY server_id",
       )
     ).rows;
   expect(await blocks()).toEqual([{ agent_id: agentId, server_id: older }]);
@@ -441,7 +441,7 @@ test("deleting a server or an agent takes the agent's tool blocks with it", asyn
     managingTeamId: await fixtureTeam(db, workspaceId),
   });
   await client.query(
-    "INSERT INTO agent_workspace_mcp_server_tools (agent_id, workspace_id, server_id, blocked, changed_by_user_id) VALUES ($1, $2, $3, ARRAY['find'], $4)",
+    "INSERT INTO agent_mcp_server_settings (agent_id, workspace_id, server_id, blocked_tools, blocked_by_user_id, blocked_at) VALUES ($1, $2, $3, ARRAY['find'], $4, now())",
     [other, workspaceId, fresh, admin],
   );
   expect(await blocks()).toEqual([{ agent_id: other, server_id: fresh }]);

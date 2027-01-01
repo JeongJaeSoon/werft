@@ -3,9 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PushReasonCode, PushRefusal } from "@werft-ai/contracts";
 import { type AgentError, agentError } from "@werft-ai/contracts/agent-error";
-import type {
-  AuthorizationPolicy,
-  SessionToolsGate,
+import {
+  type AuthorizationPolicy,
+  refusedCallActor,
+  type SessionToolsGate,
 } from "../../access-control/index.ts";
 import type { ToldErrorStore } from "../../access-control/ports/told-errors.ts";
 import { repositoryBinding } from "../../catalog/index.ts";
@@ -15,7 +16,6 @@ import {
   spoolBody,
 } from "../../disk-spool.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
-import { refusedCallActor } from "../../workers/index.ts";
 import type { PushReceivable } from "../ports/git-push.ts";
 import type { PushOutcome } from "../ports/push-outcome.ts";
 import type {
