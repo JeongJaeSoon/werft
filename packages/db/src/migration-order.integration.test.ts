@@ -125,9 +125,12 @@ integration("the migrations main does not have yet", () => {
   // own head, and the checkout is the two merged. For a push to main it is the
   // last release, with every commit since that added a migration.
   const { env } = process;
-  const onMain = migrationsAt(
-    env.MIGRATION_ORDER_MAIN || git("merge-base", "HEAD", "origin/main"),
-  );
+  // Skipped, this body still runs, and a shallow clone has no main to read.
+  const onMain = testDatabaseUrl()
+    ? migrationsAt(
+        env.MIGRATION_ORDER_MAIN || git("merge-base", "HEAD", "origin/main"),
+      )
+    : new Set<string>();
   const changes = (env.MIGRATION_ORDER_MERGED ?? "")
     .split(" ")
     .filter(Boolean)
