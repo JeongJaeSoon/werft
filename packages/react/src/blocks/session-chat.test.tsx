@@ -4,6 +4,8 @@ import type { ApiClient } from "@werft-ai/client";
 import {
   ENGINE_REQUEST_FAILED,
   type HandoffMessageView,
+  TURN_INPUT_WAIT_PARKED_REASON,
+  TURN_REQUEST_DENIED_REASON,
   type TurnSummary,
 } from "@werft-ai/contracts";
 import type { SessionRestartItem } from "@werft-ai/contracts/watches-api";
@@ -1755,6 +1757,80 @@ describe("chatItems for a turn a budget refused", () => {
       ["reply", "session.event.error.budgetAccountTeam", false],
       ["reply", "Agent SDK assistant request failed", false],
     ]);
+  });
+});
+
+describe("chatItems for a call refused after a stop", () => {
+  const format = ({ key }: { key: string }) => key;
+  const refusedCall = frame("2", "1", "1", {
+    event: "error",
+    data: { code: "authentication_failed", message: ENGINE_REQUEST_FAILED },
+  });
+  const workStopped = (id: string, reason: string) =>
+    frame(id, "1", "1", {
+      event: "system",
+      data: {
+        type: "system",
+        subtype: "background_tasks_stopped",
+        commands: ["npm"],
+        reason,
+      },
+    });
+  const ended = (
+    status: TurnSummary["status"],
+    terminal_reason: string | null,
+  ): TurnSummary => ({
+    ...turn("1", "Ask", null),
+    status,
+    terminal_reason,
+    ended_at: "2026-11-23T01:01:30.000Z",
+  });
+  const STOPPED = "session.event.backgroundTasksStopped.turnInterrupt";
+  const said = (items: ReturnType<typeof chatItems>) =>
+    items.flatMap((item) => ("text" in item ? [item.text] : []));
+
+  test.each([
+    ["a denied request", "interrupted", TURN_REQUEST_DENIED_REASON],
+    ["a person's stop", "interrupted", "aborted_tools"],
+    ["a pause", "interrupted", TURN_INPUT_WAIT_PARKED_REASON],
+    ["a stop of what an answered turn left", "completed", null],
+  ] as const)(
+    "%s says once that the work stopped, and no failure",
+    (_name, status, reason) => {
+      const notice = workStopped("3", "turn_interrupted");
+      // The refusal can reach the stream on either side of the notice.
+      for (const frames of [
+        [refusedCall, notice],
+        [notice, refusedCall],
+      ]) {
+        const words = said(chatItems(frames, [ended(status, reason)], format));
+        expect(words.filter((text) => text === STOPPED)).toHaveLength(1);
+        expect(words).not.toContain(ENGINE_REQUEST_FAILED);
+      }
+    },
+  );
+
+  test("a call that truly failed is still said", () => {
+    const kept: [TurnSummary, SessionEventFrame[]][] = [
+      [ended("failed", "api_error"), [refusedCall]],
+      [
+        ended("completed", null),
+        [workStopped("1", "seat_handover"), refusedCall],
+      ],
+      [
+        ended("interrupted", "aborted_tools"),
+        [
+          frame("2", "1", "1", {
+            event: "error",
+            data: { code: "overloaded", message: ENGINE_REQUEST_FAILED },
+          }),
+        ],
+      ],
+    ];
+    for (const [of, frames] of kept)
+      expect(said(chatItems(frames, [of], format))).toContain(
+        ENGINE_REQUEST_FAILED,
+      );
   });
 });
 

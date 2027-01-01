@@ -404,7 +404,7 @@ export function chatItems(
         : [],
     ),
   );
-  const modelFailed = modelFailures(turns ?? [], formatMessage);
+  const modelFailed = modelFailures(turns ?? [], events, formatMessage);
   // The turns whose stop had reached the worker by the frame being read.
   const stopping = new Set<string | null>();
   const tools = new Map<string, number>();
