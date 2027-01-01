@@ -342,7 +342,7 @@ usage がない応答や途中で切れた応答は、多めに見積もって `
 | `CONVERSATION_TOPICS_DIR` | 応答サーバー | `/conversation` | トピック別一時ディレクトリ tmpfs パス（必須） |
 | `CONVERSATION_STATUS_FILE` | 応答サーバー | `/tmp/conversation-runtime-status.json` | healthcheck 状態ファイル（`200` 秒超で unhealthy） |
 
-様子のおかしい応答サーバーは、オーナーがコンソールの応答サーバー画面（`/conversation-runtimes`）で接続を切ります。処理中のターンは中断し、まだ返信していないメンションと DM はもう一度試します。
+様子のおかしい応答サーバーは、オーナーがコンソールの応答サーバー画面（`/settings/workspace/conversation-runtimes`）で接続を切ります。処理中のターンは中断し、まだ返信していないメンションと DM はもう一度試します。
 
 1. 行の状態が「応答なし」かどうか、最後に要求した日時がいつかを確認します。
 2. その行で **接続を解除** を押します。誰が切ったかは監査記録に残ります。
