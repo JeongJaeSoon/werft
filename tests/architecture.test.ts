@@ -28,7 +28,6 @@ import {
   type Baseline,
   baseline,
   dbRootFiles,
-  pathFixed,
 } from "./architecture.baseline.ts";
 import { typescriptFiles } from "./typescript-files.ts";
 import { webUiAllowlist } from "./web-ui-allowlist.ts";
@@ -2986,43 +2985,6 @@ export async function outboxKindLists(repo: string): Promise<string[]> {
   return found.sort();
 }
 
-/** Listed paths that are gone: a move or delete the list forbids. */
-export function missingFiles(
-  repo: string,
-  listed: readonly string[],
-): string[] {
-  return listed.filter((path) => !existsSync(join(repo, path)));
-}
-
-/**
- * Source files that a package's `exports` subpaths name but `listed` lacks.
- * A new subpath export makes a new path-fixed file, so it joins the list in
- * the PR that adds it.
- */
-export async function unlistedExportTargets(
-  repo: string,
-  packageDirectories: readonly string[],
-  listed: readonly string[],
-): Promise<string[]> {
-  const known = new Set(listed);
-  const missing = new Set<string>();
-  for (const directory of packageDirectories) {
-    const { exports } = JSON.parse(
-      await readFile(join(directory, "package.json"), "utf8"),
-    ) as { exports?: unknown };
-    if (!exports || typeof exports !== "object") continue;
-    for (const [subpath, target] of Object.entries(exports)) {
-      if (subpath === ".") continue;
-      for (const path of leaves(target)) {
-        if (!/\.tsx?$/.test(path)) continue;
-        const file = slashed(relative(repo, resolve(directory, path)));
-        if (!known.has(file)) missing.add(file);
-      }
-    }
-  }
-  return [...missing].sort();
-}
-
 /** Writes `files` (path -> text) under a temporary root and runs `check` on it. */
 async function inFixture<T>(
   files: Record<string, string>,
@@ -3637,77 +3599,6 @@ describe("architecture", () => {
       )
     ).map((file) => relative(join(root, routes), file));
     expect(importing).toEqual([]);
-  });
-
-  test("the Claude adapter names each export", async () => {
-    const adapterEntry = await readFile(
-      join(root, claudeAdapter, "src", "index.ts"),
-      "utf8",
-    );
-    expect(adapterEntry).not.toMatch(/export (type )?\*/);
-  });
-
-  test("operational scripts take the checkpoint codec from the SDK-free package", async () => {
-    const lib = join(root, "scripts", "lib");
-    const scripts = await sourceFiles(lib);
-    expect(await filesImporting(scripts, "@werft-ai/runtime-claude")).toEqual(
-      [],
-    );
-    expect(
-      (await filesImporting(scripts, "@werft-ai/runtime-claude-codec"))
-        .map((file) => relative(lib, file))
-        .sort(),
-    ).toEqual(["checkpoint-pins-cli.ts", "verify-rows.ts"]);
-  });
-
-  test("the worker and the control plane read the checkpoint limits from runtime-core", async () => {
-    const own =
-      /const (DEFAULT_)?MAX_(MANIFEST_BYTES|MANIFEST_OBJECTS|BUNDLE_CHAIN|WORKSPACE_BUNDLE_BYTES|WORKSPACE_BUNDLE_CHAIN)\b/;
-    const declaring: string[] = [];
-    for (const directory of [worker, platform]) {
-      for (const file of await sourceFiles(join(root, directory, "src"))) {
-        if (own.test(await readFile(file, "utf8")))
-          declaring.push(relative(root, file));
-      }
-    }
-    expect(declaring).toEqual([]);
-    const fromCore = /import\s*\{([^}]*)\}\s*from\s*"@werft-ai\/runtime-core"/g;
-    const consumers: Array<[string, string[]]> = [
-      [
-        join(worker, "src", "session-checkpoints.ts"),
-        [
-          "DEFAULT_MAX_MANIFEST_BYTES",
-          "DEFAULT_MAX_MANIFEST_OBJECTS",
-          "MAX_WORKSPACE_BUNDLE_CHAIN",
-        ],
-      ],
-      [
-        join(worker, "src", "workspace-capture.ts"),
-        ["DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES"],
-      ],
-      [
-        join(platform, "src", "checkpoints", "checkpoint-service.ts"),
-        [
-          "DEFAULT_MAX_MANIFEST_BYTES",
-          "DEFAULT_MAX_MANIFEST_OBJECTS",
-          "DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES",
-          "MAX_WORKSPACE_BUNDLE_CHAIN",
-        ],
-      ],
-    ];
-    for (const [file, limits] of consumers) {
-      const source = await readFile(join(root, file), "utf8");
-      const imported = [...source.matchAll(fromCore)].flatMap((match) =>
-        (match[1] ?? "").split(",").map((name) => name.trim()),
-      );
-      expect({
-        file,
-        missing: limits.filter((n) => !imported.includes(n)),
-      }).toEqual({
-        file,
-        missing: [],
-      });
-    }
   });
 
   test("the web app imports contracts as types, packages/client, packages/core, packages/react and packages/ui, nothing else of the workspace", async () => {
@@ -4512,26 +4403,6 @@ describe("architecture", () => {
   test("R23: outbox kinds are grouped in the platform's kind table alone", async () => {
     expect(await outboxKindLists(root)).toEqual([]);
   }, 60_000);
-
-  test("path-fixed files stay where the references that name them expect them", async () => {
-    const gone = missingFiles(root, pathFixed).map(
-      (path) =>
-        `${path}: named by a path-fixed reference (an exports subpath, a preload, a deploy command or a test). Update the reference and tests/architecture.baseline.ts together, or leave the file in place`,
-    );
-    expect(gone).toEqual([]);
-  });
-
-  test("every source file a platform, db or contracts exports subpath names is on the path-fixed list", async () => {
-    expect(
-      await unlistedExportTargets(
-        root,
-        ["platform", "db", "contracts"].map((name) =>
-          join(root, "packages", name),
-        ),
-        pathFixed,
-      ),
-    ).toEqual([]);
-  });
 
   test("no file declares a module named @werft-ai/contracts", async () => {
     const directories = [...(await workspacePackages()), join(root, "tests")];

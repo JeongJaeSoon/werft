@@ -234,12 +234,9 @@ describe("a new backup's manifest", () => {
   });
 });
 
-describe("restore.sh on an older manifest v1", () => {
-  const restoreManifest = async (
-    fields: Record<string, unknown>,
-    run: (result: Awaited<ReturnType<typeof bash>>) => void,
-  ) => {
-    const dir = await mkdtemp(join(tmpdir(), "backup-restore-gitea-"));
+describe("restore.sh --check-only", () => {
+  test("passes a backup of this checkout's migrations", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "backup-restore-manifest-"));
     const bin = await mkdtemp(join(tmpdir(), "backup-restore-bin-"));
     try {
       await writeFile(
@@ -252,7 +249,6 @@ describe("restore.sh on an older manifest v1", () => {
           },
           objects: { bucket: "claude-sessions", count: 0 },
           source: { project: "fixture", checkout_commit: "abc1234" },
-          ...fields,
         }),
       );
       await bash(`source "${lib}"; write_checksums "${dir}"`, repoRoot);
@@ -260,42 +256,18 @@ describe("restore.sh on an older manifest v1", () => {
       await writeFile(join(bin, "docker"), "#!/bin/sh\nexit 0\n", {
         mode: 0o755,
       });
-      run(
-        await bash(
-          `PATH="${bin}:$PATH" scripts/restore.sh "${dir}" --into backup-restore-test --check-only`,
-          repoRoot,
-        ),
+      const result = await bash(
+        `PATH="${bin}:$PATH" scripts/restore.sh "${dir}" --into backup-restore-test --check-only`,
+        repoRoot,
       );
+      expect(result.stderr).toContain("backup matches checkout head");
+      expect(result.stderr).toContain("checks passed");
+      expect(result.exitCode).toBe(0);
     } finally {
       await rm(dir, { force: true, recursive: true });
       await rm(bin, { force: true, recursive: true });
     }
-  };
-
-  // One with Gitea data used to be refused with exit 3; its gitea/ and repos/
-  // are not read now.
-  test.each([
-    [
-      "Gitea data",
-      {
-        gitea: { version: "Gitea version 1.22", dir: "gitea" },
-        repos: { bundled: [], empty: [], dir: "repos" },
-      },
-    ],
-    ["`gitea: null`", { gitea: null, repos: { bundled: [], empty: [] } }],
-    ["no `gitea` at all", {}],
-  ])(
-    "takes one with %s",
-    async (_name, fields) => {
-      await restoreManifest(fields, (result) => {
-        expect(result.stderr).not.toContain("Gitea");
-        expect(result.stderr).toContain("backup matches checkout head");
-        expect(result.stderr).toContain("checks passed");
-        expect(result.exitCode).toBe(0);
-      });
-    },
-    30_000,
-  );
+  }, 30_000);
 });
 
 describe("restore.sh over fake docker and bun", () => {
@@ -934,7 +906,6 @@ describe("backup.sh writers", () => {
         "for last; do :; done",
         'case "$*" in',
         '  *" ps -q --status running "*) case " $FAKE_RUNNING " in *" $last "*) echo "cid-$last" ;; esac ;;',
-        '  "volume inspect "*) [ -n "$FAKE_LEFT_VOLUME" ] ;;',
         '  "ps -q -a --filter label=com.docker.compose.project=fixture --filter label=com.docker.compose.service=scheduler")',
         '    [ -z "$FAKE_INSTALLATION" ] || echo cid-scheduler ;;',
         '  "ps -q --filter label=com.docker.compose.project=fixture --filter label=com.docker.compose.service="*)',
@@ -983,22 +954,6 @@ describe("backup.sh writers", () => {
     );
     expect(result.exitCode).toBe(1);
     expect(await written()).toEqual([]);
-  }, 30_000);
-
-  test("does not wait for a git host", async () => {
-    const result = await backup({ FAKE_RUNNING: "postgres localstack api" });
-    expect(result.stderr).toContain("writers are running: api");
-    expect(result.stderr).not.toContain("gitea-data");
-  }, 30_000);
-
-  // It used to warn that the volume was left out.
-  test("says nothing of a Gitea volume left from an older stack", async () => {
-    const result = await backup({
-      FAKE_RUNNING: "postgres localstack api",
-      FAKE_LEFT_VOLUME: "1",
-    });
-    expect(result.stderr).toContain("writers are running: api");
-    expect(result.stderr).not.toContain("gitea-data");
   }, 30_000);
 
   test("refuses while the reconciler runs", async () => {

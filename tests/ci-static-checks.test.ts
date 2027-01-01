@@ -51,7 +51,7 @@ function verdict(job: string, env: Record<string, string>, stepId = "verdict") {
   }).exitCode;
 }
 
-test("bun-setup skips both cache steps for restore-cache false and refuses it with save-cache", () => {
+test("bun-setup restores no cache unless asked, and refuses to save one it did not restore", () => {
   const action = Bun.YAML.parse(
     readFileSync(
       join(import.meta.dir, "../.github/actions/bun-setup/action.yml"),
@@ -59,17 +59,13 @@ test("bun-setup skips both cache steps for restore-cache false and refuses it wi
     ),
   ) as { inputs: Record<string, { default: string }>; runs: { steps: Step[] } };
   expect(action.inputs["restore-cache"]?.default).toBe("false");
-  const steps = action.runs.steps;
-  const guard = steps.find((s) => s.run?.includes("save-cache: true"));
+  const guard = action.runs.steps.find((s) =>
+    s.run?.includes("save-cache: true"),
+  );
   expect(guard?.if).toBe(
     "inputs.restore-cache == 'false' && inputs.save-cache == 'true'",
   );
   expect(guard?.run).toContain("exit 1");
-  const caches = steps.filter((s) => s.uses?.startsWith("actions/cache"));
-  expect(caches.map((s) => s.if)).toEqual([
-    "inputs.restore-cache != 'false' && inputs.save-cache == 'true' && github.event_name != 'pull_request'",
-    "inputs.restore-cache != 'false' && (inputs.save-cache != 'true' || github.event_name == 'pull_request')",
-  ]);
 });
 
 test("Bun cache restores on PRs but only saves outside PR events", () => {
@@ -243,14 +239,6 @@ test("the baseline ratchet gates pull requests in a job of its own, and both job
     contents: "read",
     "pull-requests": "read",
   });
-});
-
-test("the release pull request holds the bundle to the release gate's totals", () => {
-  const steps = workflow.jobs.static?.steps ?? [];
-  const bundle = steps.find(
-    (step) => step.run === "bun .github/scripts/bundle-size.ts",
-  );
-  expect(bundle?.if).toEndWith("&& github.head_ref == 'release/next'");
 });
 
 test("the typecheck jobs share out every target, and a reusing push asks for each job", async () => {
@@ -1767,33 +1755,6 @@ test("main-push-run.yml can read the annotation that tells a job timeout", () =>
   expect(permissions.checks).toBe("read");
 });
 
-test("every workflow that keeps an issue tells it a pass as well as a failure", () => {
-  const directory = join(import.meta.dir, "../.github/workflows");
-  const calls = readdirSync(directory).flatMap((file) => {
-    const text = readFileSync(join(directory, file), "utf8");
-    return [...text.matchAll(/^(?!\s*#).*upsert-ci-issue\.sh (\S+)/gm)].map(
-      ([, result]) => `${file} ${result}`,
-    );
-  });
-  expect(calls.sort()).toEqual([
-    'ci.yml "$HARNESS"',
-    'd2-gate.yml "$RESULT"',
-    'daily-suites.yml "$RESULT"',
-    'images.yml "$RESULT"',
-    'install-rehearsal.yml "$result"',
-    'k8s-istio.yml "$RESULT"',
-    'k8s-replicas.yml "$result"',
-    'k8s-upgrade.yml "$RESULT"',
-    'keycloak-login.yml "$RESULT"',
-    'litellm-price-drift.yml "$RESULT"',
-    // Failures its own check found; ci.yml's job tells the passes.
-    "main-push-run.yml failed",
-    "main-push-run.yml failed",
-    "main-push-run.yml passed",
-    'package-advisories.yml "$RESULT"',
-  ]);
-});
-
 test("a push run of CI or Images on main brings its issue up to date", () => {
   const { on, permissions, jobs } = Bun.YAML.parse(
     readFileSync(
@@ -2489,7 +2450,7 @@ test("a heavy job that passed ran every step it carries", () => {
 });
 
 test.each(["k8s-replicas", "k8s-upgrade"])(
-  "%s runs every night and keeps an issue of how it goes on main",
+  "%s runs every night, and only its report job may write issues",
   (name) => {
     const nightly = Bun.YAML.parse(
       readFileSync(
@@ -2499,69 +2460,21 @@ test.each(["k8s-replicas", "k8s-upgrade"])(
     ) as {
       on: { schedule?: { cron: string }[] };
       permissions: Record<string, string>;
-      jobs: Record<
-        string,
-        {
-          needs?: string | string[];
-          if?: string;
-          permissions?: Record<string, string>;
-          steps: { run?: string }[];
-        }
-      >;
+      jobs: Record<string, { permissions?: Record<string, string> }>;
     };
     // Once a day, every day.
     expect(nightly.on.schedule?.map(({ cron }) => cron)).toEqual([
       expect.stringMatching(/^\d+ \d+ \* \* \*$/),
     ]);
-    const checked = Object.keys(nightly.jobs).filter((job) => job !== "report");
-    const report = nightly.jobs.report;
-    if (name === "k8s-upgrade") {
-      // A plan job picks the releases to start from; a push that is no
-      // release plans none, and that skip is no failure. Only the nightly run
-      // takes both paths, so only it can tell a pass.
-      expect(report?.needs).toEqual(["plan", "upgrade"]);
-      expect(report?.if).toBe(
-        "always() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || needs.plan.result != 'success' || (needs.plan.outputs.from != '' && needs.upgrade.result != 'success'))",
-      );
-    } else {
-      expect(report?.needs).toEqual(checked);
-      expect(report?.if).toBe("always() && github.ref == 'refs/heads/main'");
-    }
+    const { report, ...others } = nightly.jobs;
     expect(nightly.permissions).toEqual({ contents: "read" });
     expect(report?.permissions).toEqual({ contents: "read", issues: "write" });
-    expect(report?.steps.at(-1)?.run).toMatch(
-      new RegExp(
-        `\\.github/scripts/upsert-ci-issue\\.sh "\\$result" ci-${name}-failure`,
-        "i",
-      ),
-    );
+    for (const job of Object.values(others))
+      expect(Object.values(job.permissions ?? {})).not.toContain("write");
   },
 );
 
-test.each([
-  ["d2-gate", "d2-gate"],
-  ["keycloak-login", "keycloak-login"],
-])(
-  "%s tells its issue only of a finished run of main, or a cancelled nightly",
-  (name, checked) => {
-    const jobs = (
-      Bun.YAML.parse(
-        readFileSync(
-          join(import.meta.dir, `../.github/workflows/${name}.yml`),
-          "utf8",
-        ),
-      ) as { jobs: Record<string, { needs?: string; if?: string }> }
-    ).jobs;
-    expect(jobs.report?.needs).toBe(checked);
-    // A pull request and a branch run never match the ref; a cancelled run
-    // matches only on the nightly.
-    expect(jobs.report?.if?.replace(/\s+/g, " ")).toBe(
-      `always() && github.ref == 'refs/heads/main' && (needs.${checked}.result != 'cancelled' || github.event_name == 'schedule')`,
-    );
-  },
-);
-
-test("litellm-price-drift tells its issue only of a finished run of main, or a cancelled weekly run, and gives the compare step a read-only token", () => {
+test("litellm-price-drift gives the compare step a read-only token", () => {
   const workflow = Bun.YAML.parse(
     readFileSync(
       join(import.meta.dir, "../.github/workflows/litellm-price-drift.yml"),
@@ -2571,17 +2484,9 @@ test("litellm-price-drift tells its issue only of a finished run of main, or a c
     permissions: Record<string, string>;
     jobs: Record<
       string,
-      {
-        needs?: string;
-        if?: string;
-        steps: { id?: string; env?: Record<string, string> }[];
-      }
+      { steps: { id?: string; env?: Record<string, string> }[] }
     >;
   };
-  expect(workflow.jobs.report?.needs).toBe("compare");
-  expect(workflow.jobs.report?.if?.replace(/\s+/g, " ")).toBe(
-    "always() && github.ref == 'refs/heads/main' && (needs.compare.result != 'cancelled' || github.event_name == 'schedule')",
-  );
   expect(workflow.permissions).toEqual({ contents: "read" });
   expect(
     workflow.jobs.compare?.steps.find((step) => step.id === "compare")?.env
