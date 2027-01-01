@@ -266,7 +266,8 @@ describe("담당 팀 밖의 멤버가 여는 1:1 대화", () => {
 
   test("내 세션 목록의 줄은 자기 일의 스레드로 열린다", async () => {
     const { history } = renderAt("/my-sessions", server());
-    fireEvent.click(await screen.findByRole("link", { name: "대화 열기" }));
+    const table = await screen.findByRole("table");
+    fireEvent.click(within(table).getByRole("link", { name: TITLE }));
     await waitFor(() =>
       expect(addressOf(history)).toBe(`/dm/${AGENT_ID}?topic=${THREAD.id}`),
     );
