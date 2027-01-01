@@ -1178,7 +1178,8 @@ export const sessionLinks = pgTable(
 
 // What the `slack` role sends: a linked turn's answer, its failure or input
 // notice, and refusals. A row whose send was under way when its lease ran out
-// becomes `uncertain` and is never sent again.
+// becomes `uncertain`: only an answer is sent again, once its thread is seen to
+// lack it (unsure-answers.ts).
 export const slackOutbox = pgTable(
   "slack_outbox",
   {

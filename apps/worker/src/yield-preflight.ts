@@ -2,8 +2,10 @@ import type { AgentRun } from "@werft-ai/runtime-core";
 import { type BoundaryStopAsk, isOwnStop } from "./boundary-stop.ts";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerTimeouts } from "./config.ts";
+import type { WorkerLogger } from "./console-logger.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
 import { messageOf } from "./message-of.ts";
+import type { Captured } from "./worker-host-types.ts";
 
 /**
  * How long an interrupted turn's capture gets once the engine has stopped.
@@ -28,6 +30,49 @@ export function captureBudgetMs(
     timeouts.interruptCaptureMs ?? INTERRUPT_CAPTURE_MS,
     Math.max(left - END_REPORT_MS, left / 2),
   );
+}
+
+/**
+ * A capture for an interrupted turn, bounded by a budget of its own that
+ * starts once the engine has stopped: the interrupt's effect is already
+ * recorded (engine_stopped), so the capture no longer shares its grace. One
+ * that fails or runs late counts as no checkpoint; a lease it takes after
+ * that is let go as soon as it arrives, since nothing will commit what it
+ * guards. A drain already under way can only cut it shorter
+ * (untilAbandoned).
+ */
+export function withinCaptureBudget(
+  capturing: Promise<Captured>,
+  bound: {
+    budgetMs: number;
+    logger: Pick<WorkerLogger, "warn">;
+    /** The turn, as the log lines name it. */
+    about: Record<string, unknown>;
+    finishCapture(fields: Record<string, unknown>): void;
+  },
+): Promise<Captured> {
+  const { about, budgetMs, logger } = bound;
+  const none: Captured = { lease: null, ref: null, failed: true };
+  const tolerant = capturing.then(
+    (captured) => captured,
+    (error: unknown): Captured => {
+      logger.warn("worker.checkpoint.failed", {
+        ...about,
+        reason: messageOf(error),
+      });
+      return none;
+    },
+  );
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<Captured>((resolve) => {
+    timer = setTimeout(() => {
+      bound.finishCapture({ budget_ms: budgetMs, outcome: "timeout" });
+      logger.warn("worker.checkpoint.late", { ...about, budget_ms: budgetMs });
+      tolerant.then(({ lease }) => lease?.release());
+      resolve(none);
+    }, budgetMs);
+  });
+  return Promise.race([tolerant, late]).finally(() => clearTimeout(timer));
 }
 
 type StopHost = {

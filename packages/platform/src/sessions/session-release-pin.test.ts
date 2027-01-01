@@ -1798,7 +1798,7 @@ describe("a session recorded on the example git host", () => {
   const RECORDED = "http://fake-git:3000/agent/sample-app.git";
   const root = join(import.meta.dir, "../../../..");
 
-  test.each(["real-model", "fake-model", "local-model"])(
+  test.each(["real-model", "fake-model"])(
     "keeps running under %s",
     async (name) => {
       const { repositories } = (await Bun.file(

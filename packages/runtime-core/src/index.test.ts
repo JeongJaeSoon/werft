@@ -55,10 +55,11 @@ describe("runtime-core contracts", () => {
       send: true,
       stopShellTasks: true,
       stopSubagents: true,
+      stopTasks: true,
       backgroundTasks: true,
     } satisfies Record<keyof AgentRun, true>;
     expect(Object.keys(runtimeMembers)).toHaveLength(2);
-    expect(Object.keys(runMethods)).toHaveLength(17);
+    expect(Object.keys(runMethods)).toHaveLength(18);
   });
 
   test("a run without pendingWakeups reads as having none; one with it as it says", () => {
