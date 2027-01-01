@@ -17,7 +17,6 @@ import {
   createIsolatedWorkspace,
   type IsolatedWorkspace,
 } from "@werft-ai/testkit/workspace";
-import { PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE } from "./auto-mode.ts";
 import type { PermissionMode } from "./config.ts";
 import { remoteMcpRelay } from "./remote-mcp.ts";
 import { ClaudeSdkRuntime } from "./runtime.ts";
@@ -73,7 +72,7 @@ async function session(options: {
   permissionMode?: PermissionMode;
   servedTools?: string[];
   disallowedTools?: string[];
-  /** With the platform's longer rules. */
+  /** Told of every tool, which is longer. */
   judgesEveryTool?: true;
   onCall?: (turn: number, call: Call) => void;
   allowRulesLeftOut?: (count: number) => void;
@@ -205,19 +204,16 @@ async function session(options: {
   };
 }
 
-const PLATFORM_ALLOWS = new Set([
-  ...PLATFORM_AUTO_MODE.allow,
-  ...TRUSTED_PLATFORM_AUTO_MODE.allow,
-]);
+const ENGINE_RULES = "$defaults";
 const ownersIn = (context: Context | undefined) =>
-  context?.auto_mode.allow.filter((rule) => !PLATFORM_ALLOWS.has(rule));
+  context?.auto_mode.allow.filter((rule) => rule !== ENGINE_RULES);
 
 const STAGING =
   "스테이징 클러스터(stg-)에 배포해도 됩니다.\n「프로덕션」과 떨어져 있습니다.";
 const PREVIEW = '  Deleting "preview-*" is allowed — `$HOME` is not.  ';
 
 describe("the rules owners wrote for auto mode", () => {
-  test("reach the judge word for word after the platform's own, and a change, a deletion and a failed read hold from the next request", async () => {
+  test("reach the judge word for word beside the engine's own alone, and a change, a deletion and a failed read hold from the next request", async () => {
     const answers: (readonly string[] | Error)[] = [
       [STAGING, PREVIEW],
       [`${STAGING} 2`],
@@ -245,9 +241,8 @@ describe("the rules owners wrote for auto mode", () => {
       }),
     );
     for (const { context } of contexts) {
-      const { allow, soft_deny } = TRUSTED_PLATFORM_AUTO_MODE;
-      expect(context?.auto_mode.allow.slice(0, allow.length)).toEqual(allow);
-      expect(context?.auto_mode.soft_deny).toEqual(soft_deny);
+      expect(context?.auto_mode.allow[0]).toBe(ENGINE_RULES);
+      expect(context?.auto_mode.soft_deny).toEqual([ENGINE_RULES]);
     }
   }, 120_000);
 
@@ -436,8 +431,8 @@ describe("both places full, every tool allowed by name", () => {
     ["emoji", "😀", 2],
     ["quotes", '"', 50],
   ] as const;
-  // Without GitHub the platform's rules are the longer ones, and with it the
-  // private repositories are named too.
+  // Without GitHub the judge is told of every tool, which is longer, and with
+  // it the private repositories are named too.
   const sessions = fillers.flatMap(([name, ...filled]) => [
     [`a session, ${name}`, [], ...filled] as const,
     [

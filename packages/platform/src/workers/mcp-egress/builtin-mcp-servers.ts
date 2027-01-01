@@ -102,9 +102,8 @@ export function builtinMcpServers(deps: {
               // The writes to GitHub of an attached session, of one that may
               // write where anyone reads, and of one a comment there asked,
               // are the engine's auto mode to judge. None of its tools is
-              // trusted, not only the ones that write: a run with a trusted
-              // tool gets auto mode's smaller rules, which allow no pull
-              // request.
+              // trusted, not only the ones that write: auto mode is not told
+              // what each tool does in a run with a trusted one.
               worker.trust &&
                 session.threadAttached !== true &&
                 session.publicInAuto !== true &&
