@@ -705,11 +705,13 @@ function parseSkillFile(
   }
 
   const body = lines.slice(end + 1);
-  // The engine reads ```! as a command wherever it stands in a line.
+  // The engine reads ```! as a command wherever it stands in a line. Asked of
+  // what is registered alone: a stored version is read whatever it holds, and
+  // no session runs the commands in it.
   const slot = body.findIndex(
     (line) => line.includes("!`") || line.includes("```!"),
   );
-  if (slot !== -1) {
+  if (upload && slot !== -1) {
     report(
       path,
       "dynamic_context",

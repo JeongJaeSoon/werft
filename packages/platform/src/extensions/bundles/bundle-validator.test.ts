@@ -205,6 +205,12 @@ describe("SKILL.md frontmatter", () => {
   const withSkill = (content: string) => [
     file("skills/research/SKILL.md", content),
   ];
+  const registered = (content: string) =>
+    validateExtensionBundle(
+      { slug: "research", files: withSkill(content) },
+      DEFAULT_BUNDLE_LIMITS,
+      "upload",
+    );
   const path = "skills/research/SKILL.md";
 
   test.each([
@@ -287,13 +293,16 @@ describe("SKILL.md frontmatter", () => {
   ])("a command slot is refused with its line: %s", (_form, body, line) => {
     const skill = skillMd("research", "", body);
     const before = skill.slice(0, skill.indexOf(body)).split("\n").length - 1;
-    expect(rejected(withSkill(skill))).toEqual([
+    const result = registered(skill);
+    expect(result.ok ? [] : result.issues).toEqual([
       expect.objectContaining({
         path,
         code: "dynamic_context",
         message: expect.stringContaining(`Line ${before + line} `),
       }),
     ]);
+    // A version stored with it stays readable.
+    expect(validate(withSkill(skill)).ok).toBe(true);
   });
 
   test("a code block that explains a command is no command slot", () => {
@@ -303,7 +312,7 @@ describe("SKILL.md frontmatter", () => {
       "Run `ls` now! Then `pwd`.\n",
       "~~~\n! ls\n~~~\n",
     ]) {
-      validate(withSkill(skillMd("research", "", body)));
+      expect(registered(skillMd("research", "", body)).ok).toBe(true);
     }
   });
 
