@@ -87,6 +87,22 @@ export async function clockOfSessionTurn(
   return agent === undefined ? null : personOf(agent, cause);
 }
 
+/** The sequence of the turn an attempt is running, or ran last. */
+export async function lastTurnOfAttempt(
+  db: Database,
+  at: { sessionId: string; attemptId: string },
+): Promise<number | null> {
+  const [turn] = await db
+    .select({ sequence: turns.sequence })
+    .from(turns)
+    .where(
+      and(eq(turns.sessionId, at.sessionId), eq(turns.attemptId, at.attemptId)),
+    )
+    .orderBy(desc(turns.sequence))
+    .limit(1);
+  return turn?.sequence ?? null;
+}
+
 /**
  * A conversation turn a routine's run opened is on the routine's clock. Any
  * other is on that of whoever it answers, or was woken for, and one nobody

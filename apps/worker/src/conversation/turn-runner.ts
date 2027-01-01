@@ -201,8 +201,11 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
  */
 export function laterInstructions(
   tools: readonly string[],
-  /** The turn's `tasks_keep_times`. */
-  tasksKeepTimes = false,
+  /**
+   * The turn's `tasks_keep_times`; `once` where `scheduled_work` takes what
+   * repeats.
+   */
+  tasksKeepTimes: boolean | "once" = false,
 ): string | null {
   const has = (tool: string) =>
     tools.includes(`mcp__${CONVERSATION_TOOL_SERVER}__${tool}`);
@@ -216,6 +219,9 @@ export function laterInstructions(
   }
   const instead = () => {
     if (drafts) return "draft it with propose_routine.";
+    if (tasksKeepTimes === "once") {
+      return `start a task for it with spawn_task: the task sets the time itself and answers here then. Until it has, never say that it is set. To change or cancel one that is set, find its task with find_work and hand their message to it with route_to_task: start no other. Only for something that repeats, such as every morning, call ${SCHEDULED_WORK_TOOL} with make, and never say that anything is set.`;
+    }
     if (tasksKeepTimes) {
       return "start a task for it with spawn_task: the task sets the reminder or drafts the routine. Until it has, never say that it is set.";
     }
@@ -235,16 +241,26 @@ export function laterInstructions(
   ].join(" ");
 }
 
+/** Whether its tasks keep times, and those that repeat too. */
+function keepsTimes(turn: ConversationRuntimeTurn): boolean | "once" {
+  if (turn.tasks_keep_times !== true) return false;
+  const work = turnHandoffTools(turn).find(
+    ({ name }) => name === SCHEDULED_WORK_TOOL,
+  );
+  // The one that takes `make` has what to tell of work that repeats.
+  const { properties } = (work?.input_schema ?? {}) as {
+    properties?: { action?: { enum?: unknown[] } };
+  };
+  return properties?.action?.enum?.includes("make") ? "once" : true;
+}
+
 /**
  * The platform's word to a turn's engine: how it ends, what it may promise,
  * and with repository reads, how to read.
  */
 export function turnInstructions(turn: ConversationRuntimeTurn) {
   const decisions = turnDecisionTools(turn);
-  const later = laterInstructions(
-    turnTools(turn),
-    turn.tasks_keep_times === true,
-  );
+  const later = laterInstructions(turnTools(turn), keepsTimes(turn));
   return [
     {
       text: turn.tasks_read_files

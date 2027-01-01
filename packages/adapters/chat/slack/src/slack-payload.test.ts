@@ -1477,6 +1477,7 @@ describe("Slack payload fixtures: card edits and status writes", () => {
     claim: SurfaceCardClaim,
     card: SurfacePromptCard | null,
     turnWaits = false,
+    forNow = false,
   ) {
     const calls: unknown[] = [];
     const batches = [[claim], []];
@@ -1487,6 +1488,7 @@ describe("Slack payload fixtures: card edits and status writes", () => {
       claim: async () => batches.shift() ?? [],
       card: async () => card,
       turnWaits: async () => turnWaits,
+      standing: async () => ({ standing: "held", forNow }),
       beginSend: async () => new Date(0),
       finish: async (_f: unknown, sent: { rendered: string }) => {
         calls.push(["finish", sent.rendered]);
@@ -1550,6 +1552,12 @@ describe("Slack payload fixtures: card edits and status writes", () => {
       "turn-notice-still-waiting": await edited(
         cardClaim({ dedupeKey: "reply:link-1:1", rendered: "open" }),
         null,
+        true,
+      ),
+      "person-prompt-of-a-paused-session": await edited(
+        cardClaim({ dedupeKey: "owner_prompt:person-1:req-1" }),
+        null,
+        false,
         true,
       ),
     });

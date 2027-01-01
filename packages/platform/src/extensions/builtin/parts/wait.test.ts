@@ -52,6 +52,7 @@ function world(
     outsider?: true;
     time?: WaitTimeOutcome;
     timeEnded?: Date | null;
+    browser?: string;
   } = {},
 ) {
   const times: unknown[] = [];
@@ -111,6 +112,7 @@ function world(
       },
       endTextOf: waitEndTextIn(timeZoneOf),
       timeZoneOf,
+      timeZoneOfCall: async () => options.browser ?? null,
       timeTextOf: waitTimeText,
       readErrorOf: (error) => waitReadError(error, { consoleOrigin: null }),
       consoleOrigin: null,
@@ -439,6 +441,20 @@ describe("set_follow_up", () => {
         "Asia/Seoul",
       ],
     ]);
+  });
+
+  test("a zone the person's browser sent goes before the one in their Slack profile", async () => {
+    const args = { in_days: 1, time: "09:00", note: "Look again." };
+    for (const [browser, zone] of [
+      [undefined, "Asia/Seoul"],
+      ["America/New_York", "America/New_York"],
+    ] as const) {
+      const { timeTool, times } = world(
+        browser === undefined ? {} : { browser },
+      );
+      await timeTool.call(args, CALL);
+      expect(times).toEqual([[CALL, expect.anything(), zone]]);
+    }
   });
 
   test("the time it dropped is named, and so is a zone that is not known", async () => {

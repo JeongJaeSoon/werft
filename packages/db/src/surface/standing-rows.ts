@@ -39,6 +39,7 @@ import {
   goneOnFrom,
   laterTurnAt,
   laterTurnBegan,
+  requestHeldByPause,
   routineTurnStatuses,
   sessionCleanedUp,
   sessionOver,
@@ -85,6 +86,9 @@ const promptRequestId = (row: SQL, prefix: `${string}:`) => {
   const from = prefix.length + 1;
   return sql`substr(${row}.dedupe_key, ${sql.raw(String(from))} + position(':' in substr(${row}.dedupe_key, ${sql.raw(String(from))})))`;
 };
+
+/** What the key of a request's card starts with. */
+const CARD_PREFIXES = ["prompt:", "owner_prompt:", "dm:owner_prompt:"] as const;
 
 // A capturing group would make `substring` give the group back.
 const UUID_AT_END = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$";
@@ -336,8 +340,17 @@ const BY_RULE = [
  */
 const standingOfRow = (db: Database, row: Expression) => {
   const up: StandingMark = "up";
+  const held: StandingMark = "now:held";
   const facts = factsOf(db, row);
   return sql`CASE ${sql.join(
+    CARD_PREFIXES.map(
+      (prefix) =>
+        sql`WHEN ${row}.dedupe_key LIKE ${sql.raw(`'${prefix.replace("_", "\\_")}%'`)}
+        AND EXISTS (${requestHeldByPause(db, promptRequestId(row, prefix), sql`${row}.session_id`)})
+        THEN ${sqlLiterals([held])}`,
+    ),
+    sql` `,
+  )} ${sql.join(
     BY_RULE.map((names) => {
       const [first] = names as [SlackStandingName, ...SlackStandingName[]];
       return sql`WHEN ${row}.body ->> 'tells' IN (${sqlLiterals(names)}) THEN

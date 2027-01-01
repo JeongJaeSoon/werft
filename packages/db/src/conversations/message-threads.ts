@@ -8,22 +8,22 @@ import type {
 import { type SQL, sql } from "drizzle-orm";
 import { findPgError } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
-import { fromTurns } from "../sessions/index.ts";
+import { answeredTurn, fromTurns } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { directSourceDeletedAt } from "./deleted-sources.ts";
 import { openedOnWebIn } from "./turn-sessions.ts";
 
 /**
  * Whether turn `turn` of `session` answers a message of the talk that is still
- * in the session's thread, itself or by going on with the turn that did. What
- * was asked in the thread is answered there alone.
+ * in the session's thread, itself, by going on with the turn that did, or at a
+ * time that turn set. What was asked in the thread is answered there alone.
  */
 export const answersTalk = (of: { session: SQL; turn: SQL }) => sql`EXISTS (
   SELECT 1 ${fromTurns("ot")}
   JOIN conversation_topics tw ON tw.session_id = ot.session_id
   JOIN conversation_message_threads tm ON tm.topic_id = tw.id
     AND tm.moved_at IS NULL
-    AND tm.session_turn = coalesce(ot.asked_sequence, ot.sequence)
+    AND tm.session_turn = ${answeredTurn(sql`ot`)}
   WHERE ot.session_id = ${of.session} AND ot.sequence = ${of.turn})`;
 
 /**
@@ -38,7 +38,7 @@ export const talkWordsAnswered = (of: {
 }) => sql`(
   SELECT t.message ${fromTurns("t")}
   WHERE t.session_id = ${of.session} AND t.sequence > 1
-    AND t.sequence = (SELECT coalesce(ot.asked_sequence, ot.sequence)
+    AND t.sequence = (SELECT ${answeredTurn(sql`ot`)}
       ${fromTurns("ot")}
       WHERE ot.session_id = ${of.session} AND ot.sequence = ${of.turn})
     AND ${answersTalk(of)}

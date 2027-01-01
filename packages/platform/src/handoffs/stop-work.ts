@@ -106,7 +106,12 @@ export function createWorkStops(deps: {
     return stopSession(caller, receiverSessionId, idempotencyKey);
   }
 
-  return { stopSession, stopHandoff };
+  return {
+    stopSession,
+    stopHandoff,
+    /** What `stopHandoff` finds there that has not ended. */
+    handedOn: deps.handoffs.goingFrom,
+  };
 }
 
 export type WorkStops = ReturnType<typeof createWorkStops>;

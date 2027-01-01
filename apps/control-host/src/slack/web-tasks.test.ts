@@ -7,6 +7,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import {
   clientMessageIdSchema,
   type DmMessage,
+  type SessionId,
   scopesForRole,
   type WebSessionId,
   webSessionIdSchema,
@@ -24,8 +25,11 @@ import {
   callerFor,
   createConversationCalls,
   createDirectMessageWriteService,
+  jsonResult,
+  onPersonsClock,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
 import { installedRuntimeKinds } from "../api/catalog-config.ts";
 import { createWebInputConversationTurns } from "../api/conversation-runtime.ts";
 import { hidingBy } from "../testing/handoffs.ts";
@@ -38,6 +42,7 @@ import {
   wokenTurnWorld,
 } from "../testing/woken-turns.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
+import { turnClockNotes } from "../wiring/slack-time-zone.ts";
 
 let w: WokenTurnWorld;
 let me: string;
@@ -51,6 +56,17 @@ beforeAll(async () => {
 afterAll(async () => {
   await w.client.close();
 });
+
+/** What a tool whose answer holds an instant says, on that clock. */
+async function toldBy(zoneOf: () => Promise<string | null>) {
+  const at = "2027-01-04T00:00:00.000Z";
+  const tool = onPersonsClock(
+    { call: async () => jsonResult({ waits: [{ due_at: at }] }) } as never,
+    zoneOf,
+  );
+  const { content } = await tool.call({}, {} as never);
+  return JSON.parse(content[0]?.text ?? "").waits[0].due_at;
+}
 
 const callerOf = (userId: string) =>
   callerFor(
@@ -303,6 +319,38 @@ test("a message's turn and the session it opens are on the zone its browser sent
   const { topic_id, clocks } = await clocksOf(null, "Asia/Tokyo");
   expect(clocks).toEqual([tokyo, tokyo]);
   expect((await clocksOf(topic_id)).clocks).toEqual([person, person] as never);
+});
+
+test("a time a tool gives is told on the clock of whoever asked, in a web one-to-one talk and in the session it opens", async () => {
+  await someone();
+  const clock = turnClockNotes({
+    db: w.db,
+    logger: w.logger,
+    appStore: { findForAgent: async () => null },
+  } as never);
+  await post("상태 알려 줘", [], null, "Asia/Tokyo");
+  const { turnId } = await w.runNext(SPAWN);
+  const inTalk = await toldBy(() => clock.zoneOfConversation(turnId));
+  await w.endings();
+  const sessionId = (await dm()).at(-1)?.session_ids[0] ?? "";
+  const attemptId = randomUUID();
+  await w.db
+    .update(schema.turns)
+    .set({ attemptId })
+    .where(eq(schema.turns.sessionId, sessionId as SessionId));
+  const call = { sessionId, attemptId };
+  expect([
+    inTalk,
+    await toldBy(() => clock.zoneOfSessionCall(call)),
+    // An attempt that runs no turn of it is on no one's.
+    await toldBy(() =>
+      clock.zoneOfSessionCall({ sessionId, attemptId: randomUUID() }),
+    ),
+  ]).toEqual([
+    "2027-01-04 09:00 (Asia/Tokyo)",
+    "2027-01-04 09:00 (Asia/Tokyo)",
+    "2027-01-04T00:00:00.000Z",
+  ]);
 });
 
 /** The turn's tool read a message in Slack. */
