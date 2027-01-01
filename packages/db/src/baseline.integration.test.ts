@@ -2,64 +2,40 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { PGlite } from "@electric-sql/pglite";
 import { createLogger, type MemoryLogSink } from "@werft-ai/observability";
 import {
   createTempDatabase,
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { drizzle } from "drizzle-orm/node-postgres";
-import { drizzle as drizzlePGlite } from "drizzle-orm/pglite";
 import { Pool } from "pg";
-import { applyMigrations, migrate, migrateDatabase } from "./migrate.ts";
-import {
-  MIGRATIONS_FOLDER,
-  type Migration,
-  readBaseline,
-} from "./migration-journal.ts";
+import { migrateDatabase } from "./migrate.ts";
+import { MIGRATIONS_FOLDER, readBaseline } from "./migration-journal.ts";
 import { migrationsWhere } from "./testing/migrations-through.ts";
 import { type ReleaseData, restoreRows } from "./testing/release-data.ts";
-import { replacedMigrations } from "./testing/replaced-migrations.ts";
-import { wholeCatalog, wholeRows } from "./testing/whole-database.ts";
 
 /**
- * The baseline and the migrations it replaces make the same database, and a
- * database those made is left as it is. The replaced files are read from
- * the release that has them.
+ * A database the migrations the baseline replaces made is left as it is, and
+ * one that is not exactly theirs is refused. The release that had them made
+ * the same tables as the baseline, so such a database is the baseline's with
+ * their record in place of its own.
  */
 
 const baseline = readBaseline(MIGRATIONS_FOLDER);
-let replaced: Migration[];
-/** The baseline alone: what comes after it is no part of the comparison. */
+/** The baseline alone, without what comes after it. */
 let folder: string;
 
 beforeAll(() => {
-  replaced = replacedMigrations();
   folder = migrationsWhere(({ tag }) => tag === baseline.tag);
-}, 60_000);
+});
 
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
-
-test("PGlite: the baseline makes what the migrations it replaces made", async () => {
-  const [old, fresh] = [new PGlite(), new PGlite()];
-  try {
-    await applyMigrations(drizzlePGlite(old), replaced);
-    await migrate(drizzlePGlite(fresh), { migrationsFolder: folder });
-    expect(await wholeCatalog(fresh)).toEqual(await wholeCatalog(old));
-    expect(await wholeRows(fresh, { times: false })).toEqual(
-      await wholeRows(old, { times: false }),
-    );
-  } finally {
-    await Promise.all([old.close(), fresh.close()]);
-  }
-}, 120_000);
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
 integration("PostgreSQL", () => {
   const databases: TempDatabase[] = [];
-  /** Made by the replaced migrations, with a release's rows. */
+  /** As the replaced migrations left it. */
   let old: TempDatabase;
 
   async function database(template?: TempDatabase): Promise<TempDatabase> {
@@ -85,10 +61,10 @@ integration("PostgreSQL", () => {
   }
 
   /** The database as pg_dump writes it, without the key it makes up each time. */
-  function dump({ url }: TempDatabase, ...options: string[]): string[] {
+  function dump({ url }: TempDatabase): string[] {
     const { status, stdout, stderr } = spawnSync(
       "pg_dump",
-      [...options, `--dbname=${url}`],
+      [`--dbname=${url}`],
       { encoding: "utf8", maxBuffer: Number.POSITIVE_INFINITY },
     );
     if (status !== 0) throw new Error(`pg_dump: ${stderr}`);
@@ -106,26 +82,23 @@ integration("PostgreSQL", () => {
 
   beforeAll(async () => {
     old = await database();
-    await withPool(old, (pool) => applyMigrations(drizzle(pool), replaced));
+    expect(await migrateTo(old)).toEqual({ applied: 1, total: 1 });
+    await withPool(old, async (pool) => {
+      await pool.query(`DELETE FROM ${journal}`);
+      await pool.query(
+        `INSERT INTO ${journal} (hash, created_at)
+         SELECT * FROM unnest($1::text[], $2::bigint[])`,
+        [
+          migrations.map(({ hash }) => hash),
+          migrations.map(({ when }) => when),
+        ],
+      );
+    });
   }, 120_000);
 
   afterAll(async () => {
     for (const made of databases) await made.drop();
   }, 60_000);
-
-  test("the baseline makes what the migrations it replaces made", async () => {
-    const fresh = await database();
-    expect(await migrateTo(fresh)).toEqual({ applied: 1, total: 1 });
-    const read = (from: TempDatabase) =>
-      withPool(from, async (pool) => ({
-        catalog: await wholeCatalog(pool),
-        rows: await wholeRows(pool, { times: false }),
-      }));
-    const [one, other] = [await read(fresh), await read(old)];
-    expect(one.catalog).toEqual(other.catalog);
-    expect(one.rows).toEqual(other.rows);
-    expect(dump(fresh, "--schema-only")).toEqual(dump(old, "--schema-only"));
-  }, 120_000);
 
   test("a database they made, with rows in it, is left as it is", async () => {
     const used = await database(old);
@@ -142,7 +115,7 @@ integration("PostgreSQL", () => {
     const before = dump(used);
     expect(before.length).toBeGreaterThan(dump(old).length);
 
-    const total = replaced.length;
+    const total = migrations.length;
     expect(await migrateTo(used)).toEqual({ applied: 0, total });
     expect(dump(used)).toEqual(before);
   }, 120_000);

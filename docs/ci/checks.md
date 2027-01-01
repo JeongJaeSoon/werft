@@ -340,7 +340,7 @@ bun run check:fast
 
 `schema.ts`를 고친 뒤 `bun run --cwd packages/db db:generate`를 부르면 `packages/db/migrations/<만든 시각 UTC>_<이름>.sql` 파일 하나가 생긴다. 번호와 snapshot은 없다. 그래서 DB를 바꾸는 PR 둘은 migration 폴더에서 충돌하지 않고, main에 다른 migration이 들어와도 파일을 옮기거나 다시 만들지 않는다.
 
-**baseline.** 가장 앞의 `20261226193415_baseline.sql`은 v0.6.21까지의 migration 607개가 만든 것을 파일 하나로 만든다. 빈 DB는 이 파일부터 돌고, v0.6.21까지 올라온 DB에는 돌지 않는다. `baseline.json`에 그 607개의 이름, 시각, hash가 있다. DB의 적용 기록이 이 목록과 모두 같거나 baseline 하나일 때만 `db:migrate`가 이어 가고, 아니면 아무것도 바꾸지 않고 거절한다. 두 파일은 고치지 않는다. 두 길의 결과가 같은지는 `baseline.integration.test.ts`가 v0.6.21의 파일을 태그에서 꺼내 실제 PostgreSQL에서 견준다.
+**baseline.** 가장 앞의 `20261226193415_baseline.sql`은 v0.6.21까지의 migration 607개가 만든 것을 파일 하나로 만든다. 빈 DB는 이 파일부터 돌고, v0.6.21까지 올라온 DB에는 돌지 않는다. `baseline.json`에 그 607개의 이름, 시각, hash가 있다. DB의 적용 기록이 이 목록과 모두 같거나 baseline 하나일 때만 `db:migrate`가 이어 가고, 아니면 아무것도 바꾸지 않고 거절한다. 두 파일은 고치지 않는다. 이 거절과, v0.6.21까지 올라온 DB를 그대로 두는 것은 `baseline.integration.test.ts`가 실제 PostgreSQL에서 본다.
 
 **baseline이 들어오기 전에 만든 브랜치**는 main을 merge하면 된다. 옛 파일 607개는 충돌 없이 지워지고 자기 migration은 남는다. 자기 migration의 시각이 baseline보다 앞서면 `migration-folder.test.ts`가 그 파일 이름과 돌릴 `git mv` 명령을 낸다. 그 명령을 한 번 돌리면 끝난다. 옛 migration 파일을 읽던 시험이 브랜치에 있으면 `migratedPGlite()`나 `createTempDatabase()`가 주는 지금 schema 위에서 시험하게 고친다.
 
