@@ -646,6 +646,25 @@ test("a thread begun in Slack with no work is called by the words it began with,
   );
 });
 
+test("a thread whose message written on the web has no words left is not one begun in Slack", async () => {
+  const dm = await world.person({ linked: false });
+  const asked = await askedFor(dm, "sort the tickets");
+  const first = async () => (await threadsOf(dm)).items[0]?.first_message;
+  expect(await first()).toMatchObject({ source: "web" });
+  // As one written before there was a talk: its turn is the thread's own.
+  await client.query(
+    "UPDATE conversation_turns SET topic_id = $2 WHERE id = $1",
+    [asked.turnId, asked.topicId],
+  );
+  await client.query(
+    `UPDATE conversation_inputs SET body = '', conversation_turn_id = NULL,
+       body_sha256 = NULL, slack_team_id = $2, slack_channel_id = $3,
+       slack_ts = $4 WHERE id = $1`,
+    [asked.messageId, world.teamId, dm.channelId, world.nextTs()],
+  );
+  expect(await first()).toBeNull();
+});
+
 test("work a person stopped by denying a call is told apart from work stopped otherwise", async () => {
   const dm = await world.person({ linked: false });
   const [denied, stopped] = [

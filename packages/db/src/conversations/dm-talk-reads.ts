@@ -773,6 +773,23 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
             }
             ORDER BY l.rank, us DESC, l.id DESC
             LIMIT ${input.limit + 1}
+          ), first_web AS (
+            -- This and first_other of the page's threads at once, as lasted is.
+            SELECT DISTINCT ON (o.topic_id) o.topic_id, i.id, i.received_at
+            FROM (
+              SELECT page.id AS topic_id, said.id AS input_id
+              FROM page JOIN conversation_inputs said ON said.topic_id = page.id
+              UNION ALL
+              SELECT page.id, mt.message_id
+              FROM page JOIN conversation_message_threads mt ON mt.topic_id = page.id
+            ) o JOIN conversation_inputs i ON i.id = o.input_id
+            WHERE i.client_message_id IS NOT NULL AND NOT ${WORDS_GONE}
+            ORDER BY o.topic_id, i.received_at, i.seq
+          ), first_other AS (
+            SELECT ct.topic_id, min(ct.created_at) AS at
+            FROM ${TURN_FROM} JOIN page ON page.id = ct.topic_id
+            WHERE ct.origin = 'm2' AND ${notWebTurn(sql`q.input_id`)}
+            GROUP BY ct.topic_id
           )
           SELECT tp.id, tp.rank, tp.us::text AS us, tp.created_at, tp.last_at,
             tp.slack_channel_id, tp.slack_thread_ts, tp.open, tp.session_id,
@@ -783,9 +800,7 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
                 AND d.channel_id = tp.slack_channel_id
                 AND d.ts = tp.slack_thread_ts) AS root_deleted,
             first_web.id AS first_web_id, first_web.received_at AS first_web_at,
-            COALESCE((SELECT min(ct.created_at) FROM ${TURN_FROM}
-              WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
-                AND ${notWebTurn(sql`q.input_id`)}),
+            COALESCE(first_other.at,
               CASE WHEN ${SLACK_ROOT_ONLY} THEN tp.created_at END
             ) AS first_other_at,
             coalesce((SELECT jsonb_agg(jsonb_build_object(
@@ -796,14 +811,8 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
               WHERE mt.topic_id = tp.id AND mt.session_turn IS NOT NULL
                 AND tp.session_id IS NOT NULL), '[]'::jsonb) AS from_talk
           FROM page tp
-          LEFT JOIN LATERAL (
-            SELECT i.id, i.received_at FROM conversation_inputs i
-            WHERE i.client_message_id IS NOT NULL AND (i.topic_id = tp.id
-              OR i.id IN (SELECT mt.message_id FROM conversation_message_threads mt
-                WHERE mt.topic_id = tp.id))
-              AND NOT ${WORDS_GONE}
-            ORDER BY i.received_at, i.seq LIMIT 1
-          ) first_web ON true
+          LEFT JOIN first_web ON first_web.topic_id = tp.id
+          LEFT JOIN first_other ON first_other.topic_id = tp.id
           LEFT JOIN LATERAL (
             SELECT ${servedTitle("sessions", { db, viewer: { userId: person, apiKeyId: null } })} AS title,
               ${workStands(db)}
