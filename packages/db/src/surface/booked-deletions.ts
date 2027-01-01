@@ -42,8 +42,12 @@ export function restartBookedDeletions(
       await tx.execute(sql`
         SELECT id::text AS id, workspace_id::text AS workspace_id, hidden_at,
           only_session_id IS NOT NULL AS unused
-        FROM hidden_conversations
-        WHERE state = 'delete_scheduled' ORDER BY id`),
+        FROM hidden_conversations hc
+        WHERE state = 'delete_scheduled'
+          -- One being purged is not put off any more.
+          AND NOT EXISTS (SELECT 1 FROM session_cleanups c
+            WHERE c.session_id = hc.only_session_id AND c.state <> 'deleted')
+        ORDER BY id`),
     );
     if (booked.length === 0) return 0;
     const at = await dbNow(tx);

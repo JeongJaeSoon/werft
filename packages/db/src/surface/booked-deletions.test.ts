@@ -468,6 +468,18 @@ describe("the days the unused session cleanup counts", () => {
         : [{ state: "notified" }, { state: "purging", anew: false }],
     );
   });
+
+  test("one the restore left to the purge is not counted anew, nor told of", async () => {
+    await db.execute(sql`DELETE FROM session_cleanups`);
+    const { sessionId } = await hidingThread(db, world, thread());
+    const { workspaceId } = world;
+    await seedSessionCleanup(db, { sessionId, workspaceId, state: "deleted" });
+    await db.execute(sql`
+      UPDATE session_cleanups SET state = 'purging', purge_claimed_at = 'epoch'
+      WHERE session_id = ${sessionId}::uuid`);
+    await db.execute(markedBy({ loaded: true }));
+    expect(await start(db, "disabled")).toBe(0);
+  });
 });
 
 describe("a copy of the disk put back", () => {
