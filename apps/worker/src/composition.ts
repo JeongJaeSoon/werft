@@ -521,6 +521,9 @@ export function runtimeStart(
       ? {}
       : { repositoryEnvironments: launch.repositoryEnvironments }),
     ...(launch.takeNotes === undefined ? {} : { takeNotes: launch.takeNotes }),
+    ...(launch.allowRules === undefined
+      ? {}
+      : { allowRules: launch.allowRules }),
     ...(launch.privateRepositories === undefined
       ? {}
       : { privateRepositories: launch.privateRepositories }),

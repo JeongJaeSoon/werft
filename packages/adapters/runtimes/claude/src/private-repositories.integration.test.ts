@@ -182,7 +182,7 @@ test("private repositories are named to the judge within the set size, and one p
   const told = names.filter((name) => rules.includes(name));
   expect(told.length).toBeGreaterThan(10);
   expect(told).toEqual(names.slice(0, told.length));
-  expect(rules.length).toBeLessThan(RULES_SIZE);
+  expect(Buffer.byteLength(rules)).toBeLessThan(RULES_SIZE);
   expect(rules).toContain("take a repository for public");
 }, 60_000);
 

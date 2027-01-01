@@ -8,6 +8,7 @@ import {
   createPostgresAgentRoutineDigestStore,
   createPostgresAgentWebSearchStore,
   createPostgresAssistantStore,
+  createPostgresAutoModeAllowRuleStore,
   createPostgresDirectMessageReadStore,
   createPostgresDmSettingsStore,
   createPostgresMemoryAccessStore,
@@ -37,6 +38,7 @@ import {
   createAgentRoutineDigestService,
   createAgentWebSearchService,
   createAssistantService,
+  createAutoModeAllowRuleService,
   createDmSettingsService,
   createMemoryAccessService,
   createMemoryFileService,
@@ -60,6 +62,7 @@ import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
 import { registerAgentBudgetAlertRoutes } from "./routes/agents/agent-budget-alerts.ts";
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
 import { registerAssistantRoutes } from "./routes/agents/assistant.ts";
+import { registerAutoModeAllowRuleRoutes } from "./routes/agents/auto-mode-allow-rules.ts";
 import { registerAgentChannelSearchRoutes } from "./routes/agents/channel-search.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerAgentPublicWebReadRoutes } from "./routes/agents/public-web-read.ts";
@@ -79,7 +82,7 @@ import { registerShadowDayResultRoutes } from "./routes/surface/shadow-day-resul
  * The console's routes on an agent's settings that apply at once, not
  * through a release: its memory, what a harvest left out, its one-to-one
  * conversations, its web search, its search of public channels, its public web
- * read, its routines and their overnight digest, its emergency stop, its monthly budget, whether it
+ * read, auto mode's allow rules (the workspace's too), its routines and their overnight digest, its emergency stop, its monthly budget, whether it
  * speaks first in channels, and what a new agent's first day heard;
  * the workspace's one assistant, and the caller's own routines with it;
  * and the emergency stop of the whole workspace, which applies at once as
@@ -152,6 +155,10 @@ export function agentSettingRoutes(deps: {
     authorization,
     store: createPostgresAgentPublicWebReadStore(db),
   });
+  const allowRules = createAutoModeAllowRuleService({
+    authorization,
+    store: createPostgresAutoModeAllowRuleStore(db),
+  });
   const routineDigest = createAgentRoutineDigestService({
     authorization,
     store: createPostgresAgentRoutineDigestStore(db),
@@ -208,6 +215,7 @@ export function agentSettingRoutes(deps: {
     registerAgentWebSearchRoutes(router, webSearch);
     registerAgentChannelSearchRoutes(router, channelSearch);
     registerAgentPublicWebReadRoutes(router, publicWebRead);
+    registerAutoModeAllowRuleRoutes(router, allowRules);
     registerRoutineRoutes(router, deps.routines());
     registerRoutineCardRoutes(router, consoleRoutineCards(deps));
     registerAgentRoutineDigestRoutes(router, routineDigest);

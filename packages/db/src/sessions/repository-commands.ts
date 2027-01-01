@@ -81,7 +81,7 @@ async function connectionEnvironmentNames(
 
 type AttemptScope = Omit<WorkerScope, "turn_id">;
 
-const fenceScope = (fence: WorkerFence): AttemptScope => ({
+export const fenceScope = (fence: WorkerFence): AttemptScope => ({
   session_id: fence.sessionId,
   attempt_id: fence.attemptId,
   lease_epoch: fence.leaseEpoch,
@@ -155,7 +155,7 @@ export async function finishTurnRepositoryCommands(
   });
 }
 
-function currentAttempt(scope: AttemptScope) {
+export function currentAttempt(scope: AttemptScope) {
   return and(
     eq(attempts.id, scope.attempt_id),
     eq(attempts.sessionId, scope.session_id),

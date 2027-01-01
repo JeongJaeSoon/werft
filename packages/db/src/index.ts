@@ -545,6 +545,7 @@ export {
 } from "./sessions/repository-inputs.ts";
 export { lockedNotRunnable } from "./sessions/runnable-gates.ts";
 export * from "./sessions/scheduler-wake.ts";
+export { sessionAutoModeAllowRules } from "./sessions/session-allow-rules.ts";
 export {
   parkDueRequests,
   timedParkDecision,
@@ -1344,6 +1345,7 @@ export {
 } from "./access-control/setting-section.ts";
 export * from "./agents/agent-budget.ts";
 export * from "./agents/agent-emergency-stop.ts";
+export { createPostgresAutoModeAllowRuleStore } from "./agents/auto-mode-allow-rules.ts";
 export * from "./agents/channel-search.ts";
 export * from "./agents/dm-enabled.ts";
 export * from "./agents/public-web-read.ts";

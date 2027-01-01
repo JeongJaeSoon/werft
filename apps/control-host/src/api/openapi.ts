@@ -32,6 +32,7 @@ import {
   agentAdditionalTeamsChangeResponseSchema,
   agentAdditionalTeamsViewSchema,
   agentApiConnectionParamsSchema,
+  agentAutoModeAllowRuleParamsSchema,
   agentBudgetLimitResponseSchema,
   agentCallerLimitsSchema,
   agentChannelSearchRequestSchema,
@@ -771,6 +772,7 @@ import {
   workspaceEmergencyStopRequestSchema,
   workspaceEmergencyStopResponseSchema,
   workspaceMcpServerListSchema,
+  workspaceAutoModeAllowRuleParamsSchema,
   workspaceMcpServerParamsSchema,
   workspaceMcpServerSchema,
   workspaceParamsSchema,
@@ -815,6 +817,11 @@ import {
   RESPONSE_HEADERS,
   SECURITY_SCHEME_DESCRIPTIONS,
 } from "./openapi-docs.ts";
+import {
+  AUTO_MODE_ALLOW_RULE_REQUEST_COMPONENTS,
+  AUTO_MODE_ALLOW_RULE_RESPONSE_COMPONENTS,
+  AUTO_MODE_ALLOW_RULE_ROUTE_DECLARATIONS,
+} from "./openapi-auto-mode-allow-rules.ts";
 import {
   MODEL_CALL_REQUEST_COMPONENTS,
   MODEL_CALL_RESPONSE_COMPONENTS,
@@ -909,6 +916,7 @@ const requestComponents = {
   UsageToolCallsQuery: usageToolCallsQuerySchema,
   ...MODEL_CALL_REQUEST_COMPONENTS,
   ...PACKAGE_SECURITY_REQUEST_COMPONENTS,
+  ...AUTO_MODE_ALLOW_RULE_REQUEST_COMPONENTS,
   PostSessionMessageRequest: postSessionMessageRequestSchema,
   ListTurnsQuery: listTurnsQuerySchema,
   ListSessionCheckpointsQuery: listSessionCheckpointsQuerySchema,
@@ -1296,6 +1304,7 @@ const responseComponents = {
   UsageToolCallsResponse: usageToolCallsResponseSchema,
   ...MODEL_CALL_RESPONSE_COMPONENTS,
   ...PACKAGE_SECURITY_RESPONSE_COMPONENTS,
+  ...AUTO_MODE_ALLOW_RULE_RESPONSE_COMPONENTS,
   SessionUsageResponse: sessionUsageResponseSchema,
   ListSessionOutputsResponse: listSessionOutputsResponseSchema,
   UploadFileResponse: uploadFileResponseSchema,
@@ -18564,6 +18573,7 @@ export const API_ROUTE_DECLARATIONS = [
   },
   ...MODEL_CALL_ROUTE_DECLARATIONS,
   ...PACKAGE_SECURITY_ROUTE_DECLARATIONS,
+  ...AUTO_MODE_ALLOW_RULE_ROUTE_DECLARATIONS,
 ] as const satisfies readonly RouteDeclaration[];
 
 export const OPENAPI_COMPONENT_SCHEMAS: Record<ComponentName, z.ZodType> = {
@@ -18736,6 +18746,7 @@ const PATH_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
     "The token's id, from the list. Not the token.",
   "api-keys/{id}": "The API key's id.",
   "app-pins/{role}": "The GitHub App role the pin is for.",
+  "auto-mode-allow-rules/{rule_id}": "The allow rule's id, from the list.",
   "apps/{app_id}": "The Slack app's id.",
   "connections/{id}": "The model connection's id.",
   "events/{agent_id}": "The agent whose Slack app sends the events.",
@@ -18890,6 +18901,10 @@ function paramsSchemaFor(path: string): z.ZodObject {
     return agentManagerParamsSchema;
   if (path.startsWith("/v1/agents/{id}/additional-teams/"))
     return agentAdditionalTeamParamsSchema;
+  if (path === "/v1/agents/{id}/auto-mode-allow-rules/{rule_id}")
+    return agentAutoModeAllowRuleParamsSchema;
+  if (path === "/v1/workspaces/{id}/auto-mode-allow-rules/{rule_id}")
+    return workspaceAutoModeAllowRuleParamsSchema;
   if (path.includes("{binding_id}")) return slackBindingParamsSchema;
   if (
     path.startsWith("/v1/workspace/mcp-servers/{id}") ||
