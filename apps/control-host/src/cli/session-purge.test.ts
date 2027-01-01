@@ -149,6 +149,9 @@ const NOTHING = {
   archive_objects: 0,
   objects_not_counted_count: 0,
   uploads: 0,
+  conversations_deleted_count: 0,
+  conversations_waiting_count: 0,
+  conversations_failed_count: 0,
 };
 
 test("with no session due it exits 0, and its one line counts nothing", async () => {

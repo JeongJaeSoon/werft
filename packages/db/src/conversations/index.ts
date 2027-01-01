@@ -139,13 +139,20 @@ export {
 } from "./follow-ups.ts";
 export {
   advanceHiddenDeletion,
+  advanceUnusedDeletion,
   clearHiddenDeletion,
+  deletedBefore,
   deleteHiddenConversation,
+  dropUnusedDeletions,
   hiddenByBooking,
   hiddenInSlack,
   insertHiddenConversation,
+  insertUnusedDeletion,
   keepHiddenApart,
+  markCleared,
+  matchUnusedDeletions,
   putOffHiddenDeletions,
+  restartHiddenDeletion,
   setHiddenDeletion,
   topicInSlack,
 } from "./hidden-conversation-rows.ts";

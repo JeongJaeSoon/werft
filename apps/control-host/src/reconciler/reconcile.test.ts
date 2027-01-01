@@ -124,11 +124,9 @@ describe("reconciler run", () => {
       },
       applySessionCleanup: async () => ({
         periodDays: 30,
-        notified: 4,
+        booked: 4,
         released: 3,
-        deleted: 2,
         closed: 1,
-        deferred: 8,
         held: 5,
         waiting: 6,
         failed: 7,
@@ -187,7 +185,7 @@ describe("reconciler run", () => {
     expect(result.slackMembersPurged).toBe(3);
     expect(result.handOffClosing).toEqual({ filled: 2, cleared: 1 });
     expect(result.taskTimeRules).toEqual({ dormant: 3, closed: 2, held: 1 });
-    expect(result.sessionCleanup).toMatchObject({ notified: 4, deleted: 2 });
+    expect(result.sessionCleanup).toMatchObject({ booked: 4, closed: 1 });
     expect(sink.records).toEqual([
       expect.objectContaining({
         level: "info",
@@ -333,11 +331,9 @@ describe("reconciler run", () => {
         fields: {
           dry_run: false,
           period_days: 30,
-          notified_count: 4,
+          booked_count: 4,
           released_count: 3,
-          deleted_count: 2,
           closed_count: 1,
-          deferred_count: 8,
           held_count: 5,
           waiting_count: 6,
           failed_count: 7,

@@ -116,7 +116,7 @@ describe("sessionCleanupStep", () => {
     await saved(30);
     const log = logger();
     const applied = await sessionCleanupStep(db(), log, ignore)();
-    expect(applied).toMatchObject({ periodDays: 30, notified: 1, failed: 0 });
+    expect(applied).toMatchObject({ periodDays: 30, booked: 1, failed: 0 });
     const { rows } = await client.query<{
       period_days: number;
       session_id: string;
@@ -128,7 +128,7 @@ describe("sessionCleanupStep", () => {
     expect(rows).toEqual([
       {
         session_id: sessionId,
-        state: "notified",
+        state: "deleted",
         period_days: 30,
         slack_notice: "no_thread",
       },
@@ -146,7 +146,7 @@ describe("sessionCleanupStep", () => {
 
   /**
    * A run takes the hour; a later pass that wrongly applied 0 would be turned
-   * away by it instead of letting the told session go, so the test frees it.
+   * away by it, so the test frees it.
    */
   const freeTheHour = () => client.exec("DELETE FROM session_cleanup_sweep");
 
@@ -182,18 +182,18 @@ describe("sessionCleanupStep", () => {
     expect(JSON.stringify(log.lines)).not.toContain(sessionId);
   });
 
-  test("a period that becomes unreadable after a session was told leaves that session as it was, not let go as if the cleanup were off", async () => {
+  test("a period that becomes unreadable after a session's deletion was booked leaves that session as it was, not let go as if the cleanup were off", async () => {
     const sessionId = await longUnused();
     await saved(30);
     expect(await sessionCleanupStep(db(), logger(), ignore)()).toMatchObject({
       periodDays: 30,
-      notified: 1,
+      booked: 1,
     });
     const told = await cleanupState();
     expect(told.rows).toEqual([
       {
         session_id: sessionId,
-        state: "notified",
+        state: "deleted",
         period_days: 30,
         slack_notice: "no_thread",
       },

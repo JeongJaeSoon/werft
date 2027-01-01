@@ -399,11 +399,9 @@ export async function runReconciler(input: {
     input.logger.info("Inactive session cleanup applied", {
       dry_run: dryRun,
       period_days: sessionCleanup.periodDays,
-      notified_count: sessionCleanup.notified,
+      booked_count: sessionCleanup.booked,
       released_count: sessionCleanup.released,
-      deleted_count: sessionCleanup.deleted,
       closed_count: sessionCleanup.closed,
-      deferred_count: sessionCleanup.deferred,
       // Due, but kept: their workspace holds work no checkpoint covers.
       held_count: sessionCleanup.held,
       // Due, but kept by what they wait on or what runs for them.

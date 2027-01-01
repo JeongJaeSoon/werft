@@ -11,9 +11,9 @@ import {
 // which nothing in the database tells from a restart of its server.
 
 const USAGE = `Usage: bun run apps/control-host/src/cli/restart-cleanup-days.ts [--dry-run]
-  Run once after the database is restored, before the services start: the cleanup of unused
-  sessions shows what it had hidden and tells anew, and every scheduled conversation deletion is
-  called off, each conversation as it was before. Run again, it finds only what was counted since
+  Run once after the database is restored, before the services start: the seven days of every
+  deletion that is scheduled, of a conversation and of an unused session, are counted from now.
+  Run again, it counts them from then
   --dry-run  counts what would start over and changes nothing
 Environment: DATABASE_URL (required)
 Output: one line of JSON on stdout

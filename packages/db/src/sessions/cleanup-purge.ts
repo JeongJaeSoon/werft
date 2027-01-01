@@ -5,6 +5,7 @@ import {
   SESSION_PURGE_CLAIM_MS,
   SESSION_PURGE_ROWS_PER_STATEMENT,
   SESSION_PURGES_PER_RUN,
+  SESSIONS_CLEARED_AGAIN_PER_RUN,
   type SessionPurge,
   type SessionPurgeClaim,
   type SessionPurgeRows,
@@ -60,6 +61,8 @@ export type SessionPurgeParticipation = {
     tx: Database,
     session: { sessionId: string; turnIds: readonly number[] },
   ): Promise<number>;
+  /** Nothing of its content is left. */
+  purged(tx: Database, sessionId: string): Promise<void>;
 };
 
 type Purged = {
@@ -147,6 +150,9 @@ export const PURGED_BY = {
 const DENIED = sql`(kind = 'permission' AND (answer ->> 'decision') = 'deny'
   AND tool_use_id IS NOT NULL)`;
 
+/** An earlier release purged `c`, by what that release knew of. */
+const PURGED_BEFORE = sql`(c.state = 'purged' AND c.cleared_at IS NULL)`;
+
 const iso = (value: Date | string) => new Date(value).toISOString();
 
 /**
@@ -191,7 +197,8 @@ export function createPostgresSessionPurge(
         ready: boolean;
       }>(
         await tx.execute(sql`
-          SELECT c.state, c.purge_after <= now() AS due,
+          SELECT c.state,
+            c.purge_after <= now() AND c.slack_notice <> 'pending' AS due,
             coalesce(c.purge_claimed_at <= now() - make_interval(
               secs => ${SESSION_PURGE_CLAIM_MS / 1000}::int), false) AS stale,
             s.admission_state = 'closed'
@@ -234,7 +241,8 @@ export function createPostgresSessionPurge(
         await db.execute(sql`
           SELECT c.session_id AS id FROM session_cleanups c
           WHERE c.state IN ('deleted', 'purging') AND c.purge_after <= now()
-            AND ((c.state = 'deleted' AND NOT ${cleanupLapsed})
+            AND ((c.state = 'deleted' AND c.slack_notice <> 'pending'
+                AND NOT ${cleanupLapsed})
               OR c.purge_claimed_at <= now()
               - make_interval(secs => ${SESSION_PURGE_CLAIM_MS / 1000}::int))
           ORDER BY random() LIMIT ${SESSION_PURGES_PER_RUN}`),
@@ -265,8 +273,9 @@ export function createPostgresSessionPurge(
     async rows(sessionId) {
       const [purging] = rowsOf(
         await db.execute(sql`
-          SELECT 1 FROM session_cleanups
-          WHERE session_id = ${sessionId}::uuid AND state = 'purging'`),
+          SELECT 1 FROM session_cleanups c
+          WHERE session_id = ${sessionId}::uuid
+            AND (state = 'purging' OR ${PURGED_BEFORE})`),
       );
       if (!purging) throw new Error("the session is not being purged");
       await db.transaction(async (tx) => {
@@ -389,7 +398,8 @@ export function createPostgresSessionPurge(
           purged_at: Date | string;
         }>(
           await tx.execute(sql`
-            UPDATE session_cleanups c SET state = 'purged', purged_at = now()
+            UPDATE session_cleanups c SET state = 'purged', purged_at = now(),
+              cleared_at = now()
             WHERE session_id = ${sessionId}::uuid AND state = 'purging'
             RETURNING ${removalCause} AS cause, deleted_at, purged_at`),
         );
@@ -397,6 +407,7 @@ export function createPostgresSessionPurge(
         await tx.execute(sql`
           UPDATE ${sessions} SET ${emptiedColumns(SESSION_SKELETON)}
           WHERE id = ${sessionId}::uuid`);
+        await surface.purged(tx, sessionId);
         await insertSystemReceipt(tx, {
           id: randomUUID(),
           ownerId: session.ownerId,
@@ -428,6 +439,21 @@ export function createPostgresSessionPurge(
         });
         return true;
       });
+    },
+
+    async purgedBefore() {
+      return rowsOf<{ id: string }>(
+        await db.execute(sql`
+          SELECT c.session_id::text AS id FROM session_cleanups c
+          WHERE ${PURGED_BEFORE}
+          ORDER BY random() LIMIT ${SESSIONS_CLEARED_AGAIN_PER_RUN}`),
+      ).map((row) => row.id);
+    },
+
+    async cleared(sessionId) {
+      await db.execute(sql`
+        UPDATE session_cleanups c SET cleared_at = now()
+        WHERE session_id = ${sessionId}::uuid AND ${PURGED_BEFORE}`);
     },
   };
 }

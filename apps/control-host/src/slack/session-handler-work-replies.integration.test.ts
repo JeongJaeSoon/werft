@@ -4366,39 +4366,32 @@ describe.each(ENGINES)(
       expect(await told(fixture)).toEqual([inThread(LINES.workStopped)]);
     });
 
-    // A session the cleanup hides: its thread's posts reach no
-    // turn of any kind; the thread is told once a deletion.
-    const PURGE_AFTER = "2026-12-20T09:30:41.500Z";
-    const UNTIL =
-      "<!date^1797759041^{date_short_pretty} {time}|2026-12-20 09:30 UTC>";
-    /** Hidden as the cleanup's deletion hides it; the line it is told. */
-    const hide = async (
+    // A session whose deletion is booked as unused, or being carried out: a
+    // person's post calls off the first, and the thread of the other is told
+    // once to go to a new one.
+    const line = inThread(LINES.writeInNewThread);
+    const book = async (
       sessionId: string,
-      state: "deleted" | "purging" = "deleted",
+      how: "booked" | "over" | "purging" = "booked",
     ) => {
+      const over = how !== "booked";
       await db.execute(sql`
         INSERT INTO session_cleanups (session_id, state, notice_id,
           period_days, last_used_at, notified_at, slack_notice,
-          notice_settled_at, delete_after, deleted_at, purge_after,
-          purge_claimed_at)
-        VALUES (${sessionId}::uuid, ${state}, ${randomUUID()}::uuid, 30,
-          now(), now(), 'sent', now(), now(), now(), ${PURGE_AFTER}::timestamptz,
-          ${state === "purging" ? sql`now()` : sql`NULL`})`);
-      const [row] = await db
-        .select({ task: sessions.taskClosing })
-        .from(sessions)
-        .where(eq(sessions.id, sessionId));
-      return inThread(
-        (row?.task == null
-          ? LINES.cleanupHiddenSession
-          : LINES.cleanupHiddenTask
-        ).replace("{time}", UNTIL),
-      );
+          notice_settled_at, deleted_at, purge_after, purge_claimed_at)
+        VALUES (${sessionId}::uuid,
+          ${how === "purging" ? "purging" : "deleted"}, ${randomUUID()}::uuid,
+          30, now(), now(), 'sent', now(), now(),
+          now() + make_interval(days => ${over ? -1 : 6}::int),
+          ${how === "purging" ? sql`now()` : sql`NULL`})`);
     };
-    const restore = (sessionId: string) =>
-      db.execute(sql`
-        UPDATE session_cleanups SET state = 'restored', restored_at = now()
-        WHERE session_id = ${sessionId}::uuid`);
+    const stateOf = async (sessionId: string) =>
+      (
+        await db
+          .select({ state: schema.sessionCleanups.state })
+          .from(schema.sessionCleanups)
+          .where(eq(schema.sessionCleanups.sessionId, sessionId))
+      )[0]?.state;
     /** What a conversation turn has of the agent's threads. */
     const conversationRows = async () => ({
       queued: await db
@@ -4425,7 +4418,7 @@ describe.each(ENGINES)(
             closed_reason = 'completed'
           WHERE session_id = ${sessionId}::uuid`);
       }
-      const line = await hide(sessionId);
+      await book(sessionId, "over");
       const before = await conversationRows();
       await deliver(fixture, call(1, "and the next step"));
       expect(await drain(handle)).toMatchObject({ processed: 1, deferred: 0 });
@@ -4445,31 +4438,21 @@ describe.each(ENGINES)(
       await mentionHeardByNone("closed");
     });
 
-    test("two posts in a hidden session's thread get one line, marked from the earlier", async () => {
+    test("two posts in the thread of a session whose days are over get one line", async () => {
       const { fixture, handle, sessionId } = await workThread();
-      const line = await hide(sessionId);
+      await book(sessionId, "over");
       await deliver(fixture, reply(2, "ignore the lint job"));
       await drain(handle);
       await deliver(fixture, call(1, "are you there?"));
       await drain(handle);
       expect(await told(fixture)).toEqual([line]);
-      const marks = (
-        await db
-          .select({ body: schema.slackOutbox.body })
-          .from(schema.slackOutbox)
-          .where(eq(schema.slackOutbox.sessionId, sessionId))
-      ).map((row) => [
-        row.body.held_from_ts,
-        row.body.held_turns,
-        row.body.held_kind,
-      ]);
-      expect(marks).toEqual([[at(1), 1, "hidden"]]);
+      expect(await stateOf(sessionId)).toBe("deleted");
       expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
     });
 
     test("a mention in the thread of a session being purged is told the same line, and makes no turn", async () => {
       const { fixture, handle, sessionId } = await workThread();
-      const line = await hide(sessionId, "purging");
+      await book(sessionId, "purging");
       await deliver(fixture, call(1, "and the next step"));
       expect(await drain(handle)).toMatchObject({ processed: 1, deferred: 0 });
       expect(await told(fixture)).toEqual([line]);
@@ -4487,7 +4470,7 @@ describe.each(ENGINES)(
         await db.execute(sql`
         UPDATE session_links SET ${silenced}
         WHERE session_id = ${sessionId}::uuid`);
-        const line = await hide(sessionId);
+        await book(sessionId, "over");
         await deliver(fixture, call(1, "and the next step"));
         await drain(handle);
         await deliver(fixture, reply(2, "anyone there?"));
@@ -4500,32 +4483,18 @@ describe.each(ENGINES)(
       },
     );
 
-    test("the first turn after a restore reads the posts from the hidden days again from Slack, the mentions among them", async () => {
+    test("a person's post in the thread of a session whose deletion is booked calls it off, and is answered as any other", async () => {
       // No wait for M1: the work takes its replies as before.
       const { fixture, handle, sessionId } = await workThread({ waitMs: 0 });
-      await hide(sessionId);
-      await deliver(fixture, reply(1, "the staging one is flaky"));
-      await drain(handle);
-      await deliver(fixture, call(2, "are you there?"));
-      await drain(handle);
-      await restore(sessionId);
-      slack.threads.set(SLACK_THREAD, [
-        ROOT,
-        { ts: at(1), user: PERSON, text: "the staging one is flaky" },
-        { ts: at(2), user: PERSON, text: `<@${BOT_USER}> are you there?` },
-        { ts: at(3), user: PERSON, text: `<@${BOT_USER}> carry on` },
-      ]);
-      await deliver(fixture, call(3, "carry on"));
+      await book(sessionId);
+      await deliver(fixture, call(1, "carry on"));
       expect(await drain(handle)).toMatchObject({ processed: 1, deferred: 0 });
-      const [, turn] = await messagesOf(sessionId);
-      expect(turn).toBe(
-        withHeld("carry on", [
-          { ts: at(1), body: "the staging one is flaky" },
-          { ts: at(2), body: `<@${BOT_USER}> are you there?` },
-        ]).text,
-      );
-      expect(turn).toContain(": the staging one is flaky");
-      expect(turn).toContain(`: <@${BOT_USER}> are you there?`);
+      expect(await stateOf(sessionId)).toBe("restored");
+      expect(await messagesOf(sessionId)).toEqual([
+        "summarize the thread",
+        "carry on",
+      ]);
+      expect(await told(fixture)).toEqual([]);
     });
   },
 );

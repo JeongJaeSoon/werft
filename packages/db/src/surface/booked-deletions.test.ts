@@ -39,7 +39,7 @@ import {
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import {
   daysCounted,
-  releaseBookedDeletions,
+  restartBookedDeletions,
   startDaysOver,
 } from "./booked-deletions.ts";
 import { createPostgresConversationDeletion } from "./conversation-deletion.ts";
@@ -90,6 +90,24 @@ async function booked(records: Records, hiddenBefore = false) {
   return { ...topic, id: await book(topic.sessionId, records) };
 }
 
+/** The hours each booked deletion has left. */
+const hoursLeftIn = async (of: Database) =>
+  Object.fromEntries(
+    rowsOf<{ id: string; hours: number }>(
+      await of.execute(sql`
+        SELECT id::text AS id,
+          round(extract(epoch FROM delete_after - now()) / 3600)::int AS hours
+        FROM hidden_conversations WHERE state = 'delete_scheduled'
+          AND only_session_id IS NULL`),
+    ).map(({ id, hours }) => [id, hours]),
+  );
+/** As if all but an hour of the days had gone by. */
+const nearlyOver = (of: Database) =>
+  of.execute(sql`
+    UPDATE hidden_conversations SET delete_after = now() + interval '1 hour'
+    WHERE state = 'delete_scheduled' AND only_session_id IS NULL`);
+const WEEK = 7 * 24;
+
 /** What the API does before it takes a request. */
 async function start(of: Database, records: Records): Promise<number> {
   const since = await servedBy(of);
@@ -99,9 +117,9 @@ async function start(of: Database, records: Records): Promise<number> {
       throw new Error(`${key}: ${why}`);
     });
   }
-  const released = await releaseBookedDeletions(of, keys);
+  const restarted = await restartBookedDeletions(of, keys);
   await markDeletionsReplayed(of, since);
-  return released;
+  return restarted;
 }
 
 const bookingsIn = async (of: Database) =>
@@ -120,7 +138,7 @@ describe("a deletion called off after the backup", () => {
     ["in sight", false, undefined],
     ["hidden", false, "hidden"],
   ] as const)(
-    "of what was %s before, with an object store: %p, is not carried out in the restored database",
+    "of what was %s before, with an object store: %p, is not carried out in the restored database before it can be called off again",
     async (how, stored, state) => {
       const bucket = deletionBucket();
       const records = stored ? bucket.store : "disabled";
@@ -134,15 +152,20 @@ describe("a deletion called off after the backup", () => {
       const older = await PGlite.create({ loadDataDir: backup });
       try {
         const back = drizzle(older, { schema }) as unknown as Database;
-        // The bucket says which was called off, so the other stays booked.
+        await nearlyOver(back);
+        // The bucket says which was called off, so the other goes on. Without
+        // one nothing does, and there is a week to call it off again.
         expect(await start(back, records)).toBe(stored ? 0 : 2);
         const bookings = await bookingsIn(back);
-        expect(bookings[mine.id]).toBe(state as string);
-        expect(bookings[beside.id]).toBe(
-          stored ? "delete_scheduled" : (undefined as unknown as string),
+        expect(bookings[mine.id]).toBe(
+          stored ? (state as string) : "delete_scheduled",
+        );
+        expect(await hoursLeftIn(back)).toEqual(
+          stored ? { [beside.id]: 1 } : { [mine.id]: WEEK, [beside.id]: WEEK },
         );
         await back.execute(sql`
-          UPDATE hidden_conversations SET delete_after = now()
+          UPDATE hidden_conversations
+          SET delete_after = delete_after - interval '2 hours'
           WHERE state = 'delete_scheduled'`);
         await createPostgresConversationDeletion(back, records).run((error) => {
           throw error;
@@ -188,12 +211,12 @@ describe("a deletion called off after the backup", () => {
   }, 60_000);
 
   test.each([
-    ["in sight", "let go at the start", false, true],
-    ["hidden", "let go at the start", true, true],
-    ["in sight", "called off after it", false, false],
-    ["hidden", "called off after it", true, false],
+    ["in sight", "counted anew at the start", false, true],
+    ["hidden", "counted anew at the start", true, true],
+    ["in sight", "as the bucket says", false, false],
+    ["hidden", "as the bucket says", true, false],
   ] as const)(
-    "is as it was in a database restored from before its booking: %s, %s",
+    "is as it was once called off in a database restored from before its booking: %s, %s",
     async (_what, _how, before, loaded) => {
       const { store } = deletionBucket();
       const dm = await hidingDm(db, world);
@@ -210,13 +233,10 @@ describe("a deletion called off after the backup", () => {
         const there = createPostgresConversationHiding(back, store);
         if (loaded) await back.execute(markedBy({ loaded }));
         expect(await start(back, store)).toBe(loaded ? 1 : 0);
-        if (!loaded) {
-          // Like a restart: the bucket says the booking stands.
-          expect(await bookingsIn(back)).toEqual({ [id]: "delete_scheduled" });
-          expect(await there.cancelDeletion(act(id))).toEqual({
-            outcome: "done",
-          });
-        }
+        expect(await bookingsIn(back)).toEqual({ [id]: "delete_scheduled" });
+        expect(await there.cancelDeletion(act(id))).toEqual({
+          outcome: "done",
+        });
         expect(await bookingsIn(back)).toEqual(
           before ? { [id]: "hidden" } : {},
         );
@@ -268,11 +288,11 @@ const markedBy = (how: { loaded?: boolean; unusedFor?: string } = {}) => sql`
 describe("a booked deletion when the database server is another", () => {
   test.each([
     ["is kept where the bucket has the record of its hiding", {}, true, 0],
-    ["is let go where the bucket lost it", {}, "lost", 2],
-    ["is let go without an object store", {}, false, 2],
-    ["is let go in a database loaded from a dump", { loaded: true }, true, 2],
+    ["starts over where the bucket lost it", {}, "lost", 2],
+    ["starts over without an object store", {}, false, 2],
+    ["starts over in a database loaded from a dump", { loaded: true }, true, 2],
     [
-      "is let go in one unused for more than a day",
+      "starts over in one unused for more than a day",
       { unusedFor: "25 hours" },
       true,
       2,
@@ -284,14 +304,19 @@ describe("a booked deletion when the database server is another", () => {
     const before = (await booked(records, true)).id;
     const ids = [shown, before];
     if (stored === "lost") bucket.objects.clear();
+    await nearlyOver(db);
     await db.execute(markedBy(how));
     expect(await start(db, records)).toBe(count);
     expect(await start(db, records)).toBe(0);
-    expect(await bookingsIn(db)).toEqual(
-      count === 0
-        ? { [shown]: "delete_scheduled", [before]: "delete_scheduled" }
-        : { [before]: "hidden" },
-    );
+    expect(await bookingsIn(db)).toEqual({
+      [shown]: "delete_scheduled",
+      [before]: "delete_scheduled",
+    });
+    const hours = count === 0 ? 1 : WEEK;
+    expect(await hoursLeftIn(db)).toEqual({
+      [shown]: hours,
+      [before]: hours,
+    });
     const receipts = rowsOf<{ result: unknown }>(
       await db.execute(sql`
         SELECT result FROM receipts
@@ -402,6 +427,7 @@ describe("the days the unused session cleanup counts", () => {
     ["go on where the server was started again", {}, false],
     ["go on where it was not", null, false],
   ] as const)("%s", async (_name, how, anew) => {
+    await db.execute(sql`DELETE FROM session_cleanups`);
     const { sessionId } = await hidingThread(db, world, thread());
     const told = (await hidingThread(db, world, thread())).sessionId;
     const workspaceId = world.workspaceId;
@@ -411,22 +437,7 @@ describe("the days the unused session cleanup counts", () => {
       workspaceId,
       state: "notified",
     });
-    // The cleanup ran an hour ago, so nothing but the restore tells.
-    await db.execute(sql`
-      INSERT INTO session_cleanup_sweep (id, last_run_at)
-      VALUES (true, now() - interval '1 hour')
-      ON CONFLICT (id) DO UPDATE SET last_run_at = EXCLUDED.last_run_at`);
-    if (how) await db.execute(markedBy(how));
-    await start(db, "disabled");
-
-    const states = async () =>
-      rowsOf<{ state: string }>(
-        await db.execute(sql`
-          SELECT state FROM session_cleanups
-          WHERE session_id IN (${sessionId}::uuid, ${told}::uuid)
-          ORDER BY state`),
-      ).map(({ state }) => state);
-    // Once its restore days are over, a closed session is taken to be deleted.
+    // Its days are over, and a closed session is taken to be deleted then.
     await db.execute(sql`
       UPDATE session_cleanups SET purge_after = now() - interval '1 hour'
       WHERE session_id = ${sessionId}::uuid`);
@@ -436,6 +447,15 @@ describe("the days the unused session cleanup counts", () => {
     await db.execute(sql`
       UPDATE turns SET status = 'completed'
       WHERE session_id = ${sessionId}::uuid`);
+    // The cleanup ran an hour ago, so nothing but the restore tells.
+    await db.execute(sql`
+      INSERT INTO session_cleanup_sweep (id, last_run_at)
+      VALUES (true, now() - interval '1 hour')
+      ON CONFLICT (id) DO UPDATE SET last_run_at = EXCLUDED.last_run_at`);
+    if (how) await db.execute(markedBy(how));
+    // The primary owner is told of it with the conversations'.
+    expect(await start(db, "disabled")).toBe(anew ? 1 : 0);
+
     const { claimed } = await createPostgresSessionPurge(
       db,
       "disabled",
@@ -445,7 +465,19 @@ describe("the days the unused session cleanup counts", () => {
       throw error;
     });
     expect(claimed.some((claim) => claim.sessionId === sessionId)).toBe(!anew);
-    expect(await states()).toEqual(anew ? [] : ["notified", "purging"]);
+    expect(
+      rowsOf(
+        await db.execute(sql`
+          SELECT state, purge_after > now() + interval '167 hours' AS anew
+          FROM session_cleanups
+          WHERE session_id IN (${sessionId}::uuid, ${told}::uuid)
+          ORDER BY state`),
+      ),
+    ).toMatchObject(
+      anew
+        ? [{ state: "deleted", anew: true }, { state: "notified" }]
+        : [{ state: "notified" }, { state: "purging", anew: false }],
+    );
   });
 });
 
@@ -475,34 +507,30 @@ describe("a copy of the disk put back", () => {
       const older = await PGlite.create({ loadDataDir: backup });
       try {
         const back = drizzle(older, { schema }) as unknown as Database;
-        const counted = {
-          sessions_told: 1,
-          sessions_hidden: 1,
-          booked_deletions: 2,
-        };
-        const nothing = {
-          sessions_told: 0,
-          sessions_hidden: 0,
-          booked_deletions: 0,
-        };
+        const counted = { unused_sessions: 1, booked_deletions: 2 };
+        await nearlyOver(back);
         expect(await daysCounted(back)).toEqual(counted);
         if (said) {
           // Before the API starts, as no service runs.
           expect(await startDaysOver(back)).toEqual(counted);
-          expect(await bookingsIn(back)).toEqual({ [before.id]: "hidden" });
-          expect(await startDaysOver(back)).toEqual(nothing);
+          expect(await hoursLeftIn(back)).toEqual({
+            [inSight.id]: WEEK,
+            [before.id]: WEEK,
+          });
         }
         // What was booked since the backup is brought back by its record.
-        expect(await start(back, store)).toBe(said ? 1 : 0);
-        expect(await daysCounted(back)).toEqual(
-          said ? nothing : { ...counted, booked_deletions: 3 },
+        expect(await start(back, store)).toBe(said ? 4 : 0);
+        expect(await daysCounted(back)).toEqual({
+          ...counted,
+          booked_deletions: 3,
+        });
+        expect(await hoursLeftIn(back)).toEqual(
+          said
+            ? { [inSight.id]: WEEK, [before.id]: WEEK, [since.id]: WEEK }
+            : { [inSight.id]: 1, [before.id]: 1, [since.id]: WEEK },
         );
-        expect(await sessionHidingOf(back, inSight.sessionId)).toEqual(
-          said ? null : inSight.id,
-        );
-        expect(await sessionHidingOf(back, since.sessionId)).toEqual(
-          said ? null : since.id,
-        );
+        expect(await sessionHidingOf(back, inSight.sessionId)).toBe(inSight.id);
+        expect(await sessionHidingOf(back, since.sessionId)).toBe(since.id);
         expect(await start(back, store)).toBe(0);
       } finally {
         await older.close();

@@ -1,6 +1,7 @@
 import type { UploadsPurge } from "../checkpoints/index.ts";
 import type {
   SessionPurge,
+  SessionPurgeClaim,
   SessionPurgeObjects,
 } from "./ports/session-purge.ts";
 
@@ -21,6 +22,11 @@ export type SessionPurgeRun = {
   archiveObjects: number;
   objectsNotCounted: number;
   uploads: number;
+  /** Sessions an earlier release purged, gone over again. */
+  earlier: number;
+  /** What was still left of those: rows, and objects. */
+  earlierRows: number;
+  earlierObjects: number;
 };
 
 /**
@@ -59,36 +65,65 @@ export async function purgeDeletedSessions(input: {
     archiveObjects: 0,
     objectsNotCounted: 0,
     uploads: 0,
+    earlier: 0,
+    earlierRows: 0,
+    earlierObjects: 0,
   };
   const failed = (error: unknown) => {
     run.failed += 1;
     input.onFailure?.(error);
   };
   const { steps } = input;
-  const { claimed, waiting } = await steps.claim(failed);
-  run.waiting = waiting;
-  for (const claim of claimed) {
-    try {
-      const gone = (await input.objects?.purgeSession(claim.sessionId)) ?? null;
-      const objects: SessionPurgeObjects =
-        gone === null
-          ? { archiveObjects: 0, objects: 0, objectsLeft: "not_counted" }
-          : { ...gone, objectsLeft: 0 };
-      const rows = await steps.rows(claim.sessionId);
-      // False when another run ended it: that run counted it.
-      if (!(await steps.finish(claim, { rows, objects }))) continue;
-      run.purged += 1;
-      if (claim.takenOver) run.takenOver += 1;
-      run.events += rows.events;
-      run.turns += rows.turns;
-      run.checkpoints += rows.checkpoints;
-      run.otherRows += rows.other;
-      run.objects += objects.objects;
-      run.archiveObjects += objects.archiveObjects;
-      if (gone === null) run.objectsNotCounted += 1;
-    } catch (error) {
-      failed(error);
+  const purge = async (claimed: readonly SessionPurgeClaim[]) => {
+    for (const claim of claimed) {
+      try {
+        const gone =
+          (await input.objects?.purgeSession(claim.sessionId)) ?? null;
+        const objects: SessionPurgeObjects =
+          gone === null
+            ? { archiveObjects: 0, objects: 0, objectsLeft: "not_counted" }
+            : { ...gone, objectsLeft: 0 };
+        const rows = await steps.rows(claim.sessionId);
+        // False when another run ended it: that run counted it.
+        if (!(await steps.finish(claim, { rows, objects }))) continue;
+        run.purged += 1;
+        if (claim.takenOver) run.takenOver += 1;
+        run.events += rows.events;
+        run.turns += rows.turns;
+        run.checkpoints += rows.checkpoints;
+        run.otherRows += rows.other;
+        run.objects += objects.objects;
+        run.archiveObjects += objects.archiveObjects;
+        if (gone === null) run.objectsNotCounted += 1;
+      } catch (error) {
+        failed(error);
+      }
     }
+  };
+  // Batch after batch, until one has none ready: what is left is for the next
+  // day, and a run stopped here is taken up by it.
+  for (;;) {
+    const { claimed, waiting } = await steps.claim(failed);
+    run.waiting = waiting;
+    if (claimed.length === 0) break;
+    await purge(claimed);
+  }
+  try {
+    for (const sessionId of await steps.purgedBefore()) {
+      try {
+        const gone = (await input.objects?.purgeSession(sessionId)) ?? null;
+        const rows = await steps.rows(sessionId);
+        await steps.cleared(sessionId);
+        run.earlier += 1;
+        run.earlierRows +=
+          rows.events + rows.turns + rows.checkpoints + rows.other;
+        run.earlierObjects += gone ? gone.objects + gone.archiveObjects : 0;
+      } catch (error) {
+        failed(error);
+      }
+    }
+  } catch (error) {
+    failed(error);
   }
   try {
     run.uploads =

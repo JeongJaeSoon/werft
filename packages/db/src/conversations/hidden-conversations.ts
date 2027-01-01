@@ -411,7 +411,7 @@ export async function bookedDeletions(
       SELECT count(*)::int AS count, min(delete_after) AS first_at
       FROM hidden_conversations
       WHERE workspace_id = ${workspaceId}::uuid
-        AND state = 'delete_scheduled'`),
+        AND state = 'delete_scheduled' AND delete_after > now()`),
   );
   return row?.first_at
     ? { count: row.count, firstAt: new Date(row.first_at) }

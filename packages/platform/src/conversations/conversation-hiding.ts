@@ -138,6 +138,7 @@ function hiddenView(
     justification_required: rights.writtenReason,
     deletion_cancellable: row.callableOff,
     returns_when_cancelled: row.returnsWhenCalledOff,
+    unused: row.unused,
     conversation,
   };
 }
@@ -428,7 +429,8 @@ export function createConversationHidingService(deps: {
     },
 
     async cancelDeletion(caller: Caller, hiddenId: string): Promise<void> {
-      const by = await act(caller, "conversation.delete");
+      // Whoever's 1:1 it is calls off that of an unused session too.
+      const by = await act(caller, "conversation.hide");
       const change = await store.cancelDeletion({ ...by, hiddenId });
       if (change.outcome !== "done") refuse(change);
     },

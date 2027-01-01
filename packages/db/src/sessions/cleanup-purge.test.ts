@@ -589,7 +589,6 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
       await slackSessionCleanupNotices.tell(db, {
         sessionId,
         noticeId: randomUUID(),
-        task: false,
         idleDays: 23,
         deleteAfter: new Date(),
       }),
@@ -1575,6 +1574,7 @@ describe("ending a purge", () => {
       async clear() {
         throw new Error("stopped");
       },
+      async purged() {},
     };
     const [claim] = (await purge(stopping).claim()).claimed;
     if (!claim) throw new Error("not claimed");

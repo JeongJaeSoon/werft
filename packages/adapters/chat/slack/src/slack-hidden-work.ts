@@ -1,33 +1,18 @@
-import type { SlackNotice } from "@werft-ai/contracts";
-import type { BoundReplyStore, HiddenWork } from "@werft-ai/platform";
+import type { BoundReplyStore } from "@werft-ai/platform";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
-import {
-  SESSION_CLEANUP_NOTICE_KEY_PREFIX,
-  slackThreadNoticeDedupeKey,
-} from "./slack-outbox-enqueue.ts";
-import { slackTsBefore } from "./slack-stopped-work.ts";
+import { SESSION_CLEANUP_NOTICE_KEY_PREFIX } from "./slack-outbox-enqueue.ts";
 
 /**
- * The thread line's once-key: one line a deletion (`noticeId`), so a session
- * restored and deleted again is told again. It starts as the cleanup's keys
- * do, so a muted thread, and one told of no turns, hears it as well.
+ * The once-key of the line in the thread of work being deleted: one a deletion
+ * (`noticeId`). It starts as the cleanup's keys do, so a muted thread, and one
+ * told of no turns, hears it as well.
  */
 export function hiddenWorkLineKey(
   place: { installationId: string; surfaceRef: string; sessionId: string },
   noticeId: string,
 ): string {
   return `${SESSION_CLEANUP_NOTICE_KEY_PREFIX}${place.installationId}:${place.surfaceRef}:session_hidden:${place.sessionId}:${noticeId}`;
-}
-
-/** The line: deleted, and the last moment an owner may restore it. */
-export function hiddenWorkNotice(
-  hidden: Pick<HiddenWork, "task" | "purgeAfter">,
-): SlackNotice {
-  return {
-    message: hidden.task ? "cleanupHiddenTask" : "cleanupHiddenSession",
-    time: hidden.purgeAfter,
-  };
 }
 
 /**
@@ -43,14 +28,6 @@ export const adminHiddenLineKey = (
 ): string =>
   `hidden_thread:${hiddenId}${codeChannelId === undefined ? "" : `:${codeChannelId}`}`;
 
-/** The earliest of a post's ts and those of the posts it goes with. */
-export function earliestTs(ts: string, others: readonly string[]): string {
-  return others.reduce(
-    (first, other) => (slackTsBefore(other, first) ? other : first),
-    ts,
-  );
-}
-
 type ThreadPost = {
   workspaceId: string;
   agentId: string;
@@ -61,24 +38,30 @@ type ThreadPost = {
   threadTs: string;
   surfaceRef: string;
   ts: string;
-  /** The posts this one goes with, as one batch. */
-  batchTs: readonly string[];
   slackUserId: string;
   fromBot: boolean;
 };
 
 /**
- * A post in a hidden thread, told of it: true when it is one. Where an owner
- * hid it, a person is asked to write in a new thread, without why, and a bot
- * hears nothing; the cleanup's is `tellHiddenWork`.
+ * A post in a hidden thread: true when nothing more comes of it. Where a person
+ * hid it or its deletion is under way, a person is asked to write in a new
+ * thread, without why, and a bot hears nothing. Where its deletion is booked
+ * for being unused, a person the agent hears calls that off, and their post
+ * goes on as any other.
  */
 export async function tellHiddenThread(
-  deps: Parameters<typeof tellHiddenWork>[0] & {
-    boundReplies: Pick<BoundReplyStore, "hiddenByAdmin" | "hiddenWork">;
+  deps: {
+    boundReplies: Pick<
+      BoundReplyStore,
+      "deletedPosts" | "hiddenByAdmin" | "hiddenWork" | "useAgain"
+    >;
+    notices: Pick<SlackNoticeSink, "recordInThread">;
     logger: Pick<SlackInboxLogger, "info">;
   },
   ids: Record<string, string>,
   post: ThreadPost,
+  /** Whether the agent takes what its writer says. */
+  heard: () => Promise<boolean>,
 ): Promise<boolean> {
   const { installationId, channelId, threadTs } = post;
   const hiding = await deps.boundReplies.hiddenByAdmin({
@@ -119,73 +102,44 @@ export async function tellHiddenThread(
     post.surfaceRef,
   );
   if (hidden === null) return false;
-  deps.logger.info("Slack input to hidden work", ids);
-  await tellHiddenWork(deps, { ...post, hidden });
-  return true;
-}
-
-/**
- * A post in the thread of work the cleanup hides: no turn, judgment, resume
- * or stop is made of it, so nothing of it reaches the session or a
- * conversation turn. A person's post has one line enqueued for the thread, a
- * deletion, marked with where the posts since begin, for the first turn
- * after a restore to read again from Slack; a bot's post, and one with a
- * delete mark, has nothing.
- */
-export async function tellHiddenWork(
-  deps: {
-    boundReplies: Pick<BoundReplyStore, "deletedPosts" | "holdFrom">;
-    notices: Pick<SlackNoticeSink, "recordInThread">;
-  },
-  post: ThreadPost & { hidden: HiddenWork },
-): Promise<void> {
-  if (post.fromBot) return;
+  if (post.fromBot) {
+    deps.logger.info("Slack input to hidden work", ids);
+    return true;
+  }
   const deleted = await deps.boundReplies.deletedPosts(
-    {
-      workspaceId: post.workspaceId,
-      teamId: post.teamId,
-      channelId: post.channelId,
-    },
+    { workspaceId: post.workspaceId, teamId: post.teamId, channelId },
     [post.ts],
   );
-  if (deleted.length > 0) return;
-  const { hidden } = post;
-  const onceKey = hiddenWorkLineKey(
-    {
-      installationId: post.installationId,
-      surfaceRef: post.surfaceRef,
-      sessionId: hidden.sessionId,
-    },
-    hidden.noticeId,
-  );
-  const held = {
-    fromTs: earliestTs(post.ts, post.batchTs),
-    turns: hidden.turns,
-    hidden: true as const,
-  };
+  if (deleted.length > 0) return true;
+  if (hidden.returnable) {
+    if (!(await heard())) return true;
+    if (await deps.boundReplies.useAgain(hidden.sessionId, post)) {
+      deps.logger.info("Slack input keeps unused work", ids);
+      return false;
+    }
+  }
+  deps.logger.info("Slack input to hidden work", ids);
   await deps.notices.recordInThread({
     workspaceId: post.workspaceId,
     agentId: post.agentId,
-    installationId: post.installationId,
+    installationId,
     slackAppId: post.slackAppId,
     teamId: post.teamId,
-    channelId: post.channelId,
-    threadTs: post.threadTs,
+    channelId,
+    threadTs,
     sessionId: hidden.sessionId,
     sessionLinkId: hidden.sessionLinkId,
-    notice: hiddenWorkNotice(hidden),
+    notice: { message: "writeInNewThread" },
     ...(hidden.language === null ? {} : { locale: hidden.language }),
-    onceKey,
+    onceKey: hiddenWorkLineKey(
+      {
+        installationId,
+        surfaceRef: post.surfaceRef,
+        sessionId: hidden.sessionId,
+      },
+      hidden.noticeId,
+    ),
     readerSlackUserId: post.slackUserId,
-    held,
   });
-  // A line said already keeps its row: the mark is moved back for a post
-  // looked at after a later one.
-  await deps.boundReplies.holdFrom({
-    sessionId: hidden.sessionId,
-    dedupeKey: slackThreadNoticeDedupeKey(onceKey),
-    ts: held.fromTs,
-    turns: held.turns,
-    hidden: true,
-  });
+  return true;
 }

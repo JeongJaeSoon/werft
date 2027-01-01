@@ -110,22 +110,18 @@ export type StoppedWork = {
 };
 
 /**
- * Work the cleanup hides (deleted, or being purged), as a post in its thread
- * finds it: the thread's last link, open or closed, is to it. Nothing of a
- * post there reaches the session or a conversation turn; a restore brings the
- * work back as it was.
+ * Work whose deletion is booked for being unused, or that is being deleted, as
+ * a post in its thread finds it: the thread's last link, open or closed, is to
+ * it. Nothing of a post there reaches it while it is.
  */
 export type HiddenWork = {
   sessionId: string;
   /** The thread's link to it; null when that link is closed. */
   sessionLinkId: string | null;
-  /** The notice its deletion followed: a session hidden again has another. */
+  /** The notice its deletion was told by: one booked again has another. */
   noticeId: string;
-  task: boolean;
-  /** The last moment an owner may restore it. */
-  purgeAfter: Date;
-  /** The number of its last turn: none is made while it is hidden. */
-  turns: number;
+  /** A person's post there calls the deletion off (`useAgain`). */
+  returnable: boolean;
   /** The language its release fixes for its answers; null when it fixes none. */
   language: UserLocale | null;
 };
@@ -161,11 +157,20 @@ export interface BoundReplyStore {
   waitsForPerson(sessionId: string): Promise<boolean>;
   /** Whether the user may only view the session now: they carry its work on nowhere. */
   viewsOnly(sessionId: string, userId: string): Promise<boolean>;
-  /** The thread's work when the cleanup hides it; null for any other. */
+  /** The thread's work when it is hidden for being unused; null for any other. */
   hiddenWork(
     installationId: string,
     surfaceRef: string,
   ): Promise<HiddenWork | null>;
+  /**
+   * Calls off the booked deletion of the unused session, as the person's post
+   * in its thread does: it is as it was, and its unused days start over. False
+   * once its days are over.
+   */
+  useAgain(
+    sessionId: string,
+    poster: { workspaceId: string; teamId: string; slackUserId: string },
+  ): Promise<boolean>;
   /**
    * What names the hiding, when an owner hid the thread or the work of its
    * last link, or `inCodeChannel` the work the channel was opened for; null
@@ -182,8 +187,7 @@ export interface BoundReplyStore {
    * where the replies the stop leaves unheard begin (`ts`) and the session's
    * last turn then (`turns`), when the row has no mark, a mark of an earlier
    * turn, or one of this turn with a later ts. Nothing when the line has no
-   * row. `hidden`: the line is a hidden session's, whose mentions went
-   * unanswered too. `bots`: the line is a bot talk's that waited for a
+   * row. `bots`: the line is a bot talk's that waited for a
    * person, whose allowed bots' mentions made no turn.
    */
   holdFrom(hold: {
@@ -191,14 +195,14 @@ export interface BoundReplyStore {
     dedupeKey: string;
     ts: string;
     turns: number;
-    hidden?: true;
     bots?: true;
   }): Promise<void>;
   /**
    * Where the replies the session's stops left unheard begin, for the next
    * turn it takes from its thread: the earliest mark (`holdFrom`) of the
-   * lines said since its last turn, and whether one of those lines was a
-   * hidden session's (`hidden`) or a bot talk's that waited (`bots`). Null
+   * lines said since its last turn, and whether one of those lines was a bot
+   * talk's that waited (`bots`), or a hidden session's (`hidden`), as an
+   * earlier release marked it, whose mentions went unanswered too. Null
    * when no line was marked, or a turn was made since.
    */
   heldSince(

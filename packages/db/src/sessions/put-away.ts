@@ -16,6 +16,41 @@ import { rowsOf } from "../statement-rows.ts";
 // the rest as the `cause` of its `session_cleanups` row. The caller holds the
 // session, and writes the receipt.
 
+/** Until when one unused is kept whole, counted from now. */
+const UNUSED_KEPT_UNTIL = sql`now()
+  + make_interval(days => ${SESSION_CLEANUP_RESTORE_DAYS}::int)`;
+
+/** Whether the booked deletion `c` of an unused session can be called off. */
+export const returnable = sql`(c.state = 'deleted'
+  AND (c.purge_after > now() OR c.slack_notice = 'pending'))`;
+
+/**
+ * The days of the booked deletions of unused sessions run from now for those
+ * `which` holds of, over the row `c`: once the line that tells of one went or
+ * can no longer go, and in a database brought back from a backup.
+ */
+export const countFromNow = (
+  tx: Database,
+  which: SQL,
+  settled?: SQL,
+): Promise<unknown> =>
+  tx.execute(sql`
+    UPDATE session_cleanups c SET purge_after = ${UNUSED_KEPT_UNTIL}
+      ${settled ? sql`, slack_notice = ${settled}, notice_settled_at = now()` : sql``}
+    WHERE c.state = 'deleted' AND ${which}`);
+
+/** The sessions' unused days start over; `which` holds of the row `c`. */
+const keepInUse = (
+  tx: Database,
+  sessionIds: readonly string[],
+  which: SQL,
+): Promise<unknown> =>
+  tx.execute(sql`
+    UPDATE session_cleanups c SET state = 'restored', restored_at = now(),
+      restored_by_user_id = NULL
+    WHERE c.session_id = ANY(${`{${sessionIds.join(",")}}`}::uuid[])
+      AND ${which}`);
+
 /**
  * What put the session of `session_cleanups` row `c` away. A row of an earlier
  * release says no cause, and is told by what else that release kept of it.
@@ -38,8 +73,15 @@ type HiddenByPerson = {
   byDeletion?: boolean | undefined;
 };
 
-/** The cleanup's notice ran out: hidden, and restorable for some days. */
-type HiddenUnused = { cause: "unused"; sessionId: string };
+/** Unused for the whole period: its deletion is booked, and it is hidden. */
+type HiddenUnused = {
+  cause: "unused";
+  sessionId: string;
+  noticeId: string;
+  periodDays: number;
+  /** What tells the last use of session `s` as `a.at`, as SQL to join. */
+  clock: SQL;
+};
 
 /** Closed, and left to the purge, which takes it at once: there is no way back. */
 type Removed = {
@@ -47,16 +89,14 @@ type Removed = {
   sessionId: string;
 };
 
-/** What the cleanup's hiding says in its receipt. */
+/** What the booking of an unused session says in its receipt. */
 type UnusedRow = {
   last_used_at: Date | string;
-  notified_at: Date | string;
-  slack_notice: string;
   deleted_at: Date | string;
   purge_after: Date | string;
 };
 
-/** Answers the row of one hidden as unused; null when its notice was let go. */
+/** Answers the row of one booked as unused; null when it is already. */
 export function putAway(
   tx: Database,
   act: HiddenUnused,
@@ -82,17 +122,35 @@ export async function putAway(
             })),
           )
           .onConflictDoNothing();
+        await keepInUse(
+          tx,
+          act.sessions.map((session) => session.sessionId),
+          returnable,
+        );
       }
       return null;
     case "unused": {
       const [row] = rowsOf<UnusedRow>(
         await tx.execute(sql`
-          UPDATE session_cleanups SET state = 'deleted', cause = 'unused',
-            deleted_at = now(), purge_after = now()
-              + make_interval(days => ${SESSION_CLEANUP_RESTORE_DAYS}::int)
-          WHERE session_id = ${act.sessionId}::uuid AND state = 'notified'
-          RETURNING last_used_at, notified_at, slack_notice, deleted_at,
-            purge_after`),
+          INSERT INTO session_cleanups AS c (session_id, workspace_id, state,
+            cause, notice_id, period_days, last_used_at, notified_at,
+            slack_notice, deleted_at, purge_after)
+          SELECT s.id, s.workspace_id, 'deleted', 'unused',
+            ${act.noticeId}::uuid, ${act.periodDays}::int, a.at, now(),
+            'pending', now(), ${UNUSED_KEPT_UNTIL}
+          FROM sessions s ${act.clock}
+          WHERE s.id = ${act.sessionId}::uuid
+          ON CONFLICT (session_id) DO UPDATE SET state = 'deleted',
+            cause = 'unused', notice_id = EXCLUDED.notice_id,
+            period_days = EXCLUDED.period_days,
+            last_used_at = EXCLUDED.last_used_at,
+            notified_at = EXCLUDED.notified_at, slack_notice = 'pending',
+            notice_settled_at = NULL, delete_after = NULL,
+            deleted_at = EXCLUDED.deleted_at,
+            purge_after = EXCLUDED.purge_after, restored_by_user_id = NULL,
+            deferred_at = NULL, deferred_reason = NULL
+          WHERE c.state IN ('restored', 'notified')
+          RETURNING last_used_at, deleted_at, purge_after`),
       );
       return row ?? null;
     }
@@ -147,10 +205,8 @@ export async function moveHidden(
 
 /**
  * Brings back the sessions hidden with `hiddenId`, or those its deletion took
- * along alone, but for one hidden with another conversation as well. The
- * cleanup of unused sessions, which left them alone, starts its days over: a
- * notice given before is given again, and one it had hidden can be restored
- * for as long as at first.
+ * along alone, but for one hidden with another conversation as well. Each
+ * counts as used now: what was hidden for long is not unused since.
  */
 async function showAgain(
   tx: Database,
@@ -168,17 +224,14 @@ async function showAgain(
           AND hs.hidden_id <> ${hiddenId}::uuid)`),
   ).map((row) => row.id);
   if (shown.length === 0) return;
-  const ids = sql`(${sql.join(
-    shown.map((id) => sql`${id}::uuid`),
-    sql`, `,
-  )})`;
   await tx.execute(sql`
-    DELETE FROM session_cleanups
-    WHERE session_id IN ${ids} AND state = 'notified'`);
-  await tx.execute(sql`
-    UPDATE session_cleanups SET purge_after = greatest(purge_after,
-      now() + make_interval(days => ${SESSION_CLEANUP_RESTORE_DAYS}::int))
-    WHERE session_id IN ${ids} AND state = 'deleted'`);
+    INSERT INTO session_cleanups (session_id, workspace_id, state, notice_id,
+      period_days, last_used_at, notified_at, slack_notice, restored_at)
+    SELECT s.id, s.workspace_id, 'restored', gen_random_uuid(), 30,
+      s.updated_at, now(), 'no_thread', now()
+    FROM sessions s WHERE s.id = ANY(${`{${shown.join(",")}}`}::uuid[])
+    ON CONFLICT (session_id) DO NOTHING`);
+  await keepInUse(tx, shown, sql`c.state NOT IN ('purging', 'purged')`);
 }
 
 type BackFromPerson = {
@@ -188,27 +241,27 @@ type BackFromPerson = {
   byDeletion?: true;
 };
 
-/** One the cleanup hid, as it is once it is back. */
+/** One booked as unused, as it is once it is back. */
 type BackRow = {
   restored_at: Date | string;
   deleted_at: Date | string;
-  notice_id: string;
   deferred_reason:
     | (typeof SESSION_CLEANUP_DEFERRED_REASON_VALUES)[number]
     | null;
 };
 
 /**
- * Undoes `putAway` of the same cause. Of one hidden as unused it answers the
- * row, null when it is no longer to be brought back: by `userId` within its
- * restore days, or once those ran out by the cleanup itself, for the decision
- * `deferred` names, as SQL over the session `s`.
+ * Undoes `putAway` of the same cause. Of one booked as unused it answers the
+ * row, null when it is no longer to be brought back: while its days are not
+ * over by `userId`, null for one Werft does not know or for itself, or once
+ * they are by the cleanup, for the decision `deferred` names, as SQL over the
+ * session `s`.
  */
 export function bringBack(tx: Database, act: BackFromPerson): Promise<null>;
 export function bringBack(
   tx: Database,
   act: { cause: "unused"; sessionId: string } & (
-    | { userId: string }
+    | { userId: string | null }
     | { deferred: SQL }
   ),
 ): Promise<BackRow | null>;
@@ -217,7 +270,7 @@ export async function bringBack(
   act:
     | BackFromPerson
     | ({ cause: "unused"; sessionId: string } & (
-        | { userId: string }
+        | { userId: string | null }
         | { deferred: SQL }
       )),
 ): Promise<BackRow | null> {
@@ -231,7 +284,7 @@ export async function bringBack(
       : { user: sql`NULL::uuid`, open: act.deferred };
   const due =
     "userId" in act
-      ? sql`c.purge_after > now()`
+      ? returnable
       : sql`c.purge_after <= now() AND d.reason IS NOT NULL`;
   const [row] = rowsOf<BackRow>(
     await tx.execute(sql`
@@ -242,7 +295,7 @@ export async function bringBack(
         WHERE s.id = ${act.sessionId}::uuid AND NOT EXISTS (
           SELECT 1 FROM hidden_sessions hs WHERE hs.session_id = s.id)) d
       WHERE c.session_id = d.id AND c.state = 'deleted' AND ${due}
-      RETURNING c.restored_at, c.deleted_at, c.notice_id, c.deferred_reason`),
+      RETURNING c.restored_at, c.deleted_at, c.deferred_reason`),
   );
   return row ?? null;
 }

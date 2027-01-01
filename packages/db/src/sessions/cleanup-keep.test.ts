@@ -224,7 +224,7 @@ describe("what keeps a session from the cleanup", () => {
     expect(await keepOf(sessionId)).toBe("none");
   });
 
-  test("a session whose thread holds an unanswered input still kept is neither told nor deleted; once that input's pass let it go, the session is judged on its clock alone", async () => {
+  test("a session whose thread holds an unanswered input still kept is not booked; once that input's pass let it go, the session is judged on its clock alone", async () => {
     const { sessionId } = await idleSession();
     await unansweredInput(sessionId, new Date(Date.now() + DAY));
     const period = 30 * DAY;
@@ -241,11 +241,7 @@ describe("what keeps a session from the cleanup", () => {
       return {
         on: true,
         state,
-        noticeDue: idle >= period - 7 * DAY,
-        deleteDue: idle >= period,
-        usedSinceNotice: false,
-        noticeSettled: true,
-        deleteAfterPassed: true,
+        due: idle >= period,
         keep: (await keepOf(sessionId)) ?? "none",
       };
     };
@@ -254,7 +250,7 @@ describe("what keeps a session from the cleanup", () => {
     expect(
       await forgetUnansweredInputs(db, new Date(Date.now() + 2 * DAY), 10),
     ).toBe(1);
-    expect(cleanupVerdict(await facts("none"))).toBe("notify");
-    expect(cleanupVerdict(await facts("notified"))).toBe("delete");
+    expect(cleanupVerdict(await facts("none"))).toBe("book");
+    expect(cleanupVerdict(await facts("notified"))).toBe("book");
   });
 });

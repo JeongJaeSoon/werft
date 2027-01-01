@@ -818,21 +818,37 @@ describe("what who opens a conversation is told", () => {
 });
 
 describe("the cleanup of unused sessions", () => {
-  test("restoring gives a session it had deleted before its days again", async () => {
-    const mine = await hidingThread(db, world, thread());
+  const cleanedUp = async (purgeAfter: Date) => {
+    const { sessionId } = await hidingThread(db, world, thread());
     await seedSessionCleanup(db, {
-      sessionId: mine.sessionId,
+      sessionId,
       workspaceId: world.workspaceId,
       state: "deleted",
-      purgeAfter: new Date(Date.now() - 60_000),
+      purgeAfter,
     });
-    const { hiddenId } = await hide(byId(mine.sessionId), world.primaryOwner);
+    return sessionId;
+  };
+  const cleanupOf = (sessionId: string) =>
+    one(sql`
+      SELECT state, restored_at IS NOT NULL AS used FROM session_cleanups
+      WHERE session_id = ${sessionId}::uuid`);
+
+  test("hiding calls off the deletion it booked, and its unused days start anew once in sight", async () => {
+    const sessionId = await cleanedUp(new Date(Date.now() + 3_600_000));
+    const { hiddenId } = await hide(byId(sessionId), world.primaryOwner);
+    expect(await cleanupOf(sessionId)).toEqual({
+      state: "restored",
+      used: true,
+    });
     await store.restore({ ...actIn(world, world.primaryOwner), hiddenId });
-    expect(
-      await one(sql`
-        SELECT state, purge_after > now() + interval '6 days' AS later
-        FROM session_cleanups WHERE session_id = ${mine.sessionId}::uuid`),
-    ).toEqual({ state: "deleted", later: true });
+    expect(await sessionHidingOf(db, sessionId)).toBeNull();
+    expect(await cleanupOf(sessionId)).toMatchObject({ state: "restored" });
+  });
+
+  test("once its days are over, hiding the conversation does not call it off", async () => {
+    const sessionId = await cleanedUp(new Date(Date.now() - 60_000));
+    await hide(byId(sessionId), world.primaryOwner);
+    expect(await cleanupOf(sessionId)).toMatchObject({ state: "deleted" });
   });
 });
 

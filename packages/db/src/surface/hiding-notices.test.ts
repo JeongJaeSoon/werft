@@ -5,6 +5,7 @@ import type { Caller } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { markDeletionsReplayed, servedBy } from "../memory/deletion-replay.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -41,7 +42,7 @@ import {
   shareWith,
 } from "../testing/hiding.ts";
 import { idOf, person } from "../testing/people.ts";
-import { releaseBookedDeletions } from "./booked-deletions.ts";
+import { restartBookedDeletions } from "./booked-deletions.ts";
 import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 import { createPostgresMemberNoticeStore } from "./member-notices.ts";
 import {
@@ -552,14 +553,15 @@ test("a closed team's talk is named as one on the web, and its people are told i
   ]);
 });
 
-test("the primary owner alone is told once of the booked deletions let go", async () => {
+test("the primary owner alone is told once of the booked deletions counted anew", async () => {
   await db.execute(sql`DELETE FROM hidden_conversations`);
   for (let one = 0; one < 2; one += 1) {
     await book((await hidingThread(db, world, ts())).sessionId);
   }
   await db.execute(sql`DELETE FROM slack_member_notices`);
-  expect(await releaseBookedDeletions(db, [])).toBe(2);
-  expect(await releaseBookedDeletions(db, [])).toBe(0);
+  expect(await restartBookedDeletions(db, [])).toBe(2);
+  await markDeletionsReplayed(db, await servedBy(db));
+  expect(await restartBookedDeletions(db, [])).toBe(0);
   expect(await told()).toEqual({
     Owner: [["conversation_deletions_released", { count: 2 }]],
   });

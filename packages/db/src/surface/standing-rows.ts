@@ -316,7 +316,7 @@ const factsOf = (db: Database, row: Expression): Record<StandingFact, SQL> => {
     cleanup_over: sql`NOT EXISTS (
     SELECT 1 FROM session_cleanups sc
     WHERE sc.session_id = ${row}.session_id
-      AND sc.notice_id = ${idAt(row, 2)} AND sc.state = 'notified')`,
+      AND sc.notice_id = ${idAt(row, 2)} AND sc.state = 'deleted')`,
     // The line's own reader keeps it as its work stands (handoff-lines.ts).
     handed_work_over: sql`false`,
     address_settled: addressSettled({

@@ -113,7 +113,6 @@ import {
 import { attemptMayCallProvider } from "./sessions/attempt-may-call.ts";
 import { attemptRestores } from "./sessions/attempt-requesters.ts";
 import { actionsWhileHeld } from "./sessions/available-actions.ts";
-import { createPostgresSessionCleanupAdmin as createSessionCleanupAdminWith } from "./sessions/cleanup-admin.ts";
 import { createPostgresSessionPurge as createSessionPurgeWith } from "./sessions/cleanup-purge.ts";
 import { createPostgresSessionCleanup as createSessionCleanupWith } from "./sessions/cleanup-sweep.ts";
 import { createPostgresConsoleChanges as createConsoleChangesWith } from "./sessions/console-changes.ts";
@@ -333,6 +332,7 @@ export type {
   DueTopicReturns,
   TopicReturnsJudged,
 } from "./conversations/handoff-wakes.ts";
+export { matchUnusedDeletions } from "./conversations/hidden-conversation-rows.ts";
 export {
   bookedDeletions,
   releasedDeletions,
@@ -1218,10 +1218,6 @@ export const createPostgresSessionCleanup = (db: Database) =>
     slackSessionCleanupNotices,
   );
 
-/** The owner's list and restore of the sessions the cleanup told or hid. */
-export const createPostgresSessionCleanupAdmin = (db: Database) =>
-  createSessionCleanupAdminWith(db, sessionSources);
-
 /** The purge of deleted sessions, with what Slack holds of them. */
 export const createPostgresSessionPurge = (
   db: Database,
@@ -1412,10 +1408,7 @@ export { createChannelOwners } from "./surface/channel-owners.ts";
 export * from "./surface/channel-scope.ts";
 export * from "./surface/code-channel-asks.ts";
 export * from "./surface/code-channels.ts";
-export {
-  type ConversationDeletionRun,
-  createPostgresConversationDeletion,
-} from "./surface/conversation-deletion.ts";
+export { createPostgresConversationDeletion } from "./surface/conversation-deletion.ts";
 export { createPostgresConversationHiding } from "./surface/conversation-hiding.ts";
 export * from "./surface/conversation-proposals.ts";
 export { finishEarlierRecordDeletes } from "./surface/conversation-records.ts";

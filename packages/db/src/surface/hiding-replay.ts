@@ -40,8 +40,8 @@ export type WithdrawalUnkept =
 
 /**
  * Hides again, in a restored database, what an owner had hidden: by no one,
- * as its record names no one. A booked deletion is booked again, for the
- * release that follows to let it go. False when it was already.
+ * as its record names no one. A booked deletion is booked again, and what
+ * follows counts its days anew. False when it was already.
  */
 export function hideConversationAgain(
   db: Database,

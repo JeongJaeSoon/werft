@@ -282,7 +282,7 @@ export {
   recordSessionPurge,
 } from "./purge-again.ts";
 export { pushStopped, sessionPushStopped } from "./push-stop.ts";
-export { bringBack, moveHidden, putAway } from "./put-away.ts";
+export { bringBack, moveHidden, putAway, returnable } from "./put-away.ts";
 export {
   questionAskedAgain,
   repliedQuestion,

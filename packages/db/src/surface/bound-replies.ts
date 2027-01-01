@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   type ConversationInputId,
   type ConversationJudgmentId,
@@ -51,6 +52,7 @@ import { emergencyStopHolds } from "./emergency-stop-hold.ts";
 import { handedPostTaken, handedPostUnderWay } from "./handed-posts.ts";
 import { showsProgressMessage } from "./link-posting.ts";
 import { m1GateOpenForWrite } from "./m1-judgments.ts";
+import { releaseUnusedSession } from "./unused-deletions.ts";
 
 const secs = (ms: number) => sql`make_interval(secs => ${ms / 1000})`;
 
@@ -297,13 +299,26 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
       );
     },
 
+    async useAgain(sessionId, { workspaceId, teamId, slackUserId }) {
+      const [account] = rowsOf<{ user_id: string }>(
+        await db.execute(sql`
+          SELECT user_id::text FROM linked_accounts
+          WHERE workspace_id = ${workspaceId}::uuid AND provider = 'slack'
+            AND external_tenant = ${teamId}
+            AND external_user_id = ${slackUserId} AND status = 'active'`),
+      );
+      return releaseUnusedSession(db, sessionId, {
+        receiptId: randomUUID(),
+        userId: account?.user_id ?? null,
+      });
+    },
+
     async holdFrom(hold) {
       // The line's row, by the outbox's key index. A Slack ts orders as the
       // number it reads as. A hidden session's line keeps its kind with it.
       await db.execute(sql`
         UPDATE slack_outbox SET body = body || jsonb_build_object(
           'held_from_ts', ${hold.ts}::text, 'held_turns', ${hold.turns}::int)
-          || ${hold.hidden ? sql`jsonb_build_object('held_kind', 'hidden')` : sql`'{}'::jsonb`}
           || ${hold.bots ? sql`jsonb_build_object('held_kind', 'bot_talk')` : sql`'{}'::jsonb`}
         WHERE dedupe_key = ${hold.dedupeKey}
           AND session_id = ${hold.sessionId}::uuid

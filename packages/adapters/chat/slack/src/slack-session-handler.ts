@@ -1834,18 +1834,29 @@ export function createSlackSessionHandler(
       return;
     }
     // Before any stop, judgment or turn: a hidden thread hears none.
-    const inHidden = await tellHiddenThread(deps, ids, {
-      ...agent,
-      slackAppId: claim.slackAppId,
-      teamId: claim.teamId,
-      channelId: event.channel,
-      threadTs,
-      surfaceRef,
-      ts: event.ts,
-      batchTs: (batch?.posts ?? []).map((p) => p.ts),
-      slackUserId: event.user,
-      fromBot,
-    });
+    const inHidden = await tellHiddenThread(
+      deps,
+      ids,
+      {
+        ...agent,
+        slackAppId: claim.slackAppId,
+        teamId: claim.teamId,
+        channelId: event.channel,
+        threadTs,
+        surfaceRef,
+        ts: event.ts,
+        slackUserId: event.user,
+        fromBot,
+      },
+      async () =>
+        (await deps.audience.unheardReason({
+          agentId: agent.agentId,
+          teamId: claim.teamId,
+          channelId: event.channel,
+          slackUserId: event.user,
+          botToken: await deps.botToken(claim.workspaceId, claim.slackAppId),
+        })) === null,
+    );
     if (inHidden) return;
     // A message showing the channel is otherwise than its binding says: the
     // binding and the channel's sessions follow what Slack says now.

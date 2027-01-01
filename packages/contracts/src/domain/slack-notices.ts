@@ -392,27 +392,16 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // works under.
   lookAroundStartPost:
     "둘러보기 제안에서 작업을 시작했어요. 이 스레드에서 진행해요.",
-  // Once per notice in the thread of a session long unused, its {days} the
-  // days unused it was told at, {time} the earliest it goes (cleanupNoticeText).
-  // It is gone from then on, not on the dot, and a person's post keeps it.
-  cleanupNoticeTask:
-    "이 작업 세션은 {days}일 동안 쓰지 않았어요. {time} 이후에 숨기고, 그 뒤 7일 안에 오너가 다시 보이게 하지 않으면 작업 공간의 파일과 함께 삭제해요. 계속 두려면 이 스레드에 말을 걸어 주세요.",
+  // Once in the thread of a session long unused, as its deletion is booked:
+  // {days} the days unused, {time} the last moment a post there calls it off
+  // (cleanupNoticeSaid). `Own`: a 1:1, whose person may hide it themselves.
+  cleanupNoticeOwn:
+    "{days}일 동안 쓰지 않아 이 세션의 기록과 파일이 지워질 예정입니다. {time} 전에 이 스레드에 글을 쓰면 취소됩니다. 계속 남겨 두려면 콘솔에서 이 대화를 숨기세요. 지금까지 나눈 글은 그대로 남습니다.",
   cleanupNoticeSession:
-    "이 세션은 {days}일 동안 쓰지 않았어요. {time} 이후에 숨기고, 그 뒤 7일 안에 오너가 다시 보이게 하지 않으면 작업 공간의 파일과 함께 삭제해요. 계속 두려면 이 스레드에 말을 걸어 주세요.",
-  // Once per deletion in the thread of a session the cleanup hides, for the
-  // first post there since: {time} the last moment it may be restored. It
-  // names nothing of the session, as anyone's post may bring it.
-  cleanupHiddenTask:
-    "이 작업 세션은 오래 쓰지 않아 숨겼어요. {time}까지는 오너가 다시 보이게 할 수 있어요.",
-  cleanupHiddenSession:
-    "이 세션은 오래 쓰지 않아 숨겼어요. {time}까지는 오너가 다시 보이게 할 수 있어요.",
-  // Once in a thread an owner hid, to whoever writes there next: why is not
-  // said, since all in the thread read it.
+    "{days}일 동안 쓰지 않아 이 세션의 기록과 파일이 지워질 예정입니다. {time} 전에 이 스레드에 글을 쓰면 취소됩니다. 계속 남겨 두려면 오너가 콘솔에서 이 대화를 숨기면 됩니다. 지금까지 나눈 글은 그대로 남습니다.",
+  // Once in a thread that is hidden or deleted, to whoever writes there next:
+  // why is not said, since all in the thread read it.
   writeInNewThread: "새 스레드에서 말해 주세요.",
-  // Once per deletion in the thread of a deleted session put back as its
-  // restore days ran out, a push request or recovery decision still open.
-  cleanupDeferredTask: "이 작업 세션은 정할 일이 남아 정리를 미뤘어요.",
-  cleanupDeferredSession: "이 세션은 정할 일이 남아 정리를 미뤘어요.",
   // Werft's lines about a routine, where its runs go (routineNoticeText):
   // a run's first line and its [Pause], and the grey lines after.
   routineLabel: "루틴",
@@ -801,19 +790,11 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "「{name}」の見回りで、取り組めそうなことが{count}件見つかりました。スレッドの提案ごとに［開始］を押すと作業を開きます。",
     lookAroundStartPost:
       "見回りの提案から作業を始めました。このスレッドで進めます。",
-    cleanupNoticeTask:
-      "この作業セッションは{days}日間使われていません。{time}以降に非表示になり、その後7日以内にオーナーが再表示しなければ、作業スペースのファイルとともに削除されます。残すには、このスレッドで話しかけてください。",
+    cleanupNoticeOwn:
+      "{days}日間使われていないため、このセッションの記録とファイルが削除される予定です。{time}までにこのスレッドに書き込むと取り消されます。残しておくには、コンソールでこの会話を非表示にしてください。これまでのやり取りはそのまま残ります。",
     cleanupNoticeSession:
-      "このセッションは{days}日間使われていません。{time}以降に非表示になり、その後7日以内にオーナーが再表示しなければ、作業スペースのファイルとともに削除されます。残すには、このスレッドで話しかけてください。",
-    cleanupHiddenTask:
-      "この作業セッションは長く使われなかったため非表示になりました。{time}までオーナーが再表示できます。",
-    cleanupHiddenSession:
-      "このセッションは長く使われなかったため非表示になりました。{time}までオーナーが再表示できます。",
+      "{days}日間使われていないため、このセッションの記録とファイルが削除される予定です。{time}までにこのスレッドに書き込むと取り消されます。残しておくには、オーナーがコンソールでこの会話を非表示にしてください。これまでのやり取りはそのまま残ります。",
     writeInNewThread: "新しいスレッドで話しかけてください。",
-    cleanupDeferredTask:
-      "この作業セッションには決めることが残っているため、整理を延期しました。",
-    cleanupDeferredSession:
-      "このセッションには決めることが残っているため、整理を延期しました。",
     routineLabel: "ルーティン",
     routinePause: "停止",
     routineResume: "再開",
@@ -1175,19 +1156,11 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "The '{name}' look-around found {count} things worth doing. Press [Start] on a proposal in the thread to open its task.",
     lookAroundStartPost:
       "Started work from a look-around proposal. It goes on in this thread.",
-    cleanupNoticeTask:
-      "This task session hasn't been used for {days} days. It will be hidden after {time}, and deleted along with the files in its workspace unless an owner shows it again within 7 days. To keep it, write in this thread.",
+    cleanupNoticeOwn:
+      "This session hasn't been used for {days} days, so its record and files are set to be deleted. Write in this thread before {time} to cancel that. To keep it for good, hide this conversation in the console. What was said here stays.",
     cleanupNoticeSession:
-      "This session hasn't been used for {days} days. It will be hidden after {time}, and deleted along with the files in its workspace unless an owner shows it again within 7 days. To keep it, write in this thread.",
-    cleanupHiddenTask:
-      "This task session was hidden after going unused. An owner can show it again until {time}.",
-    cleanupHiddenSession:
-      "This session was hidden after going unused. An owner can show it again until {time}.",
+      "This session hasn't been used for {days} days, so its record and files are set to be deleted. Write in this thread before {time} to cancel that. To keep it for good, an owner can hide this conversation in the console. What was said here stays.",
     writeInNewThread: "Please write to me in a new thread.",
-    cleanupDeferredTask:
-      "This task session still has something to decide, so its cleanup was put off.",
-    cleanupDeferredSession:
-      "This session still has something to decide, so its cleanup was put off.",
     routineLabel: "Routine",
     routinePause: "Pause",
     routineResume: "Turn back on",

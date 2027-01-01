@@ -295,11 +295,6 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     "wait.expired": "waitOver",
     "wait.ended": "waitOver",
 
-    cleanupHiddenTask: "removed",
-    cleanupHiddenSession: "removed",
-    cleanupDeferredTask: "gone",
-    cleanupDeferredSession: "gone",
-
     sessionStopped: "stopped",
     sessionStoppedQueued: "stopped",
     taskStoppedBeforeStart: "stopped",
