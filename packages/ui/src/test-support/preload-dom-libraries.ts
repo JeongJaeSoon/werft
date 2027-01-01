@@ -29,7 +29,7 @@ GlobalRegistrator.register({ url: "https://ui.test/" });
 // and others keep the timers they find while loading, and the window's die
 // with it.
 Object.assign(globalThis, runtime);
-printNodesBriefly({ Node, NodeList, HTMLCollection });
+printNodesBriefly({ Node, Event, NodeList, HTMLCollection });
 try {
   await import("@werft-ai/ui");
 } finally {

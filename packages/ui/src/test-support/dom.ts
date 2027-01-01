@@ -4,6 +4,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { UserEvent } from "@testing-library/user-event";
 
 import { forgetPresses, refusedPress } from "../foundations/pressed.ts";
+import { printNodesBriefly } from "./brief-nodes.ts";
 
 /*
  * Three constraints shape this helper.
@@ -128,6 +129,9 @@ export async function setupDom({
   if (!registered) {
     GlobalRegistrator.register({ url: "https://ui.test/", width, height });
     Object.assign(globalThis, trackedTimers);
+    // Here as well as in the preload, which `bun test` in a package's folder
+    // does not read.
+    printNodesBriefly({ Node, Event, NodeList, HTMLCollection });
     registered = true;
   }
   setViewport({ width, height });
