@@ -227,6 +227,14 @@ A turn waiting on a question or an approval does not hold the pause: it is saved
 
 Reference: [`POST /v1/sessions/{id}/pause`](/reference/http-api/session-control/pauseSession), [`POST /v1/sessions/{id}/resume`](/reference/http-api/session-control/resumeSession)
 
+### When the answer is late [#parked-requests]
+
+When a permission request or a question has no answer by `park_at`, the turn is saved and the session is paused (`pause_reason: awaiting_input`). Set how long that is with `pending_request_park_after_sec` in the [runtime settings](/run-server/self-hosting/reference/configuration).
+
+- In [`GET /v1/sessions/{id}/pending-requests`](/reference/http-api/pending-requests/listPendingRequests), the request's `state` changes from `waiting` to `parked`. You can answer it until `expires_at`.
+- Requests of the same turn share a `group`. Once all of them are answered or expired, the session goes on by itself.
+- While a request is left to answer, `resume` returns `409 PENDING_REQUESTS_OPEN`. Answer it, or wait for `expires_at`.
+
 ### Start over (`restart`) [#restart]
 
 Keeps the files and clears only the conversation context. [Start over](/sessions/start#restart) lists what stays and what is gone.
